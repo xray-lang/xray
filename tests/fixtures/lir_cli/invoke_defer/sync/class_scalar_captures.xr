@@ -1,0 +1,25 @@
+final class Counter {
+    private const _value: Atomic<i64>
+
+    init() { this._value = Atomic<i64>(0) }
+    value() -> i64 { return this._value.load(Ordering.Acquire) }
+
+    storeLater(value: i64) {
+        defer { this._value.store(value, Ordering.Release) }
+    }
+
+    addLater(base: i64) {
+        var delta = 1
+        defer {
+            const value = base + delta
+            this._value.store(value, Ordering.Release)
+        }
+        delta = 9
+    }
+}
+
+const counter = Counter()
+counter.storeLater(17)
+print(counter.value())
+counter.addLater(-31)
+print(counter.value())

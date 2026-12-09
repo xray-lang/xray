@@ -1,0 +1,13 @@
+final class Counter {
+    private const _value: Atomic<i64>
+    init() { this._value = Atomic<i64>(0) }
+
+    copyLater(other: Counter, value: i64) {
+        defer {
+            this._value.store(value, Ordering.Release)
+            other._value.store(value, Ordering.Release)
+        }
+    }
+}
+const counter = Counter()
+counter.copyLater(counter, 7)

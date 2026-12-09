@@ -113,6 +113,14 @@
     "stdout": "8\ntrue\nfalse\nnull\nfalse\nfalse\n",
     "stderr": ""
   },
+  "class_scalar_captures": {
+    "exit": 0,
+    "stdout": "17\n-22\n",
+    "stderr": ""
+  },
+  "other_class_companion_refused": {
+    "lowering_error": ":6:9: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet"
+  },
   "other_class_receiver_refused": {
     "lowering_error": ":5:9: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet"
   }

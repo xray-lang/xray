@@ -24,7 +24,7 @@ static bool lower_cleanup_class_receiver(const Lower *c, const XrXirFunction *f)
     const XrXirFunctionIdentity *method = identity;
     if (identity->cleanup_owner) {
         method = &identities[identity->cleanup_owner - 1];
-        if (identity->method_kind != XR_XIR_MEMBER_HELPER || f->parameter_count != 1 ||
+        if (identity->method_kind != XR_XIR_MEMBER_HELPER ||
             method->nominal_owner != identity->nominal_owner) return false;
     }
     if (method->method_kind != XR_XIR_READ_METHOD || !f->parameter_count) return false;
@@ -39,7 +39,7 @@ static bool lower_cleanup_class_receiver(const Lower *c, const XrXirFunction *f)
 static bool lower_cleanup_receiver_capture(const Lower *c, const XrXirFunction *owner,
     const XrXirInstruction *registration) {
     const XrXirFunction *target = &c->source->functions[registration->immediate];
-    return registration->args[1] == 1 && !owner->operands[registration->args[0]] &&
+    return registration->args[1] && !owner->operands[registration->args[0]] &&
         lower_cleanup_class_receiver(c, target) && lower_cleanup_class_receiver(c, owner) &&
         owner->parameters[0] == target->parameters[0];
 }
@@ -398,7 +398,8 @@ static bool lower_cleanup_admit(Lower *c, const XrXirFunction *f, const XrXirIns
         const XrXirType type = target->parameters[p];
         bool binding = lower_cleanup_cell(c, type);
         /* A defer may join a Thread: the body borrows the handle its scope owns. */
-        if (!binding && !receiver && !lower_cleanup_scalar(type) && !xr_xir_type_is_thread(c->source->types, type))
+        if (!binding && !(receiver && p == 0) && !lower_cleanup_scalar(type) &&
+            (receiver || !xr_xir_type_is_thread(c->source->types, type)))
             return lower_unsupported(c, "cleanup capture is not a scalar or live scalar binding");
         c->scalar_bindings |= binding;
     }
@@ -418,7 +419,7 @@ static bool lower_cleanup_arguments(LowerFunction *f, const XrXirInstruction *re
     bool receiver = lower_cleanup_receiver_capture(f->owner, f->source, registration);
     for (uint32_t a = 0; a < count; ++a) {
         uint32_t value = f->source->operands[registration->args[0] + a];
-        bool good = receiver ? lower_build(f->owner, xr_lir_function_parameter(
+        bool good = receiver && a == 0 ? lower_build(f->owner, xr_lir_function_parameter(
             f->owner->module, f->function, 0, &arguments[a])) : lower_value(f, value, &arguments[a]);
         if (!good) { xr_free(arguments); return false; }
     }

@@ -65,7 +65,7 @@
   "class_receiver": {
     "exit": 1,
     "stdout": "true\n41\n",
-    "stderr": "[Uncaught Cancellation] at {source}:39:1-39:1\n",
+    "stderr": "[Uncaught Cancellation] at {source}:41:1-41:1\n",
     "set_env": {"XRAY_WORKERS": "2"}
   },
   "yield_root_only": {

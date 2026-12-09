@@ -281,6 +281,7 @@ static bool lir_cleanup_captures(const XrLirModule *m, const XrLirFunctionData *
     uint32_t block, const XrLirCleanupBlock *registration, const XrLirFunctionData *target) {
     if (registration->capture_count != target->parameter_count ||
         (registration->capture_count && (!registration->captures || !target->parameter_types))) return false;
+    bool receiver = registration->capture_count && xr_lir_class_payload(m, target->parameter_types[0], NULL);
     uint32_t transfer = f->blocks[block].instruction_count - 1;
     for (uint32_t a = 0; a < registration->capture_count; ++a) {
         uint32_t value = registration->captures[a];
@@ -289,8 +290,9 @@ static bool lir_cleanup_captures(const XrLirModule *m, const XrLirFunctionData *
         XrLirType actual = f->values[value - 1].type, expected = target->parameter_types[a];
         if (actual != expected && !(expected == XR_LIR_I64_REF && actual == XR_LIR_I64_CELL))
             return false;
+        if (receiver && a && !lir_cleanup_scalar(expected) && expected != XR_LIR_I64_REF) return false;
         if (xr_lir_class_payload(m, actual, NULL) &&
-            (xr_lir_class_storage(m, actual) || registration->capture_count != 1 ||
+            (xr_lir_class_storage(m, actual) || a != 0 ||
                 target->consumed_parameter_count || !f->parameter_count ||
                 f->parameters[0] != value || lir_consumed_formal(f, value))) return false;
     }
