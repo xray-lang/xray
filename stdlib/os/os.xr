@@ -36,9 +36,9 @@ final class _CapturedOutput implements Sendable {
 
 // A capture limit bounds retained memory, not pipe progress. Once the limit is
 // reached the reader keeps draining so a child cannot deadlock on a full pipe.
-fn _capturePipe(ends: (i64, i64), maxBytes: i64) -> _CapturedOutput? {
-    defer { __execPipeClose(ends.0, ends.1) }
-    var pipe = Pipe(ends.0, ends.1)
+fn _capturePipe(readEnd: i64, writeEnd: i64, maxBytes: i64) -> _CapturedOutput? {
+    defer { __execPipeClose(readEnd, writeEnd) }
+    var pipe = Pipe(readEnd, writeEnd)
     var out = Array<u8>()
     var truncated = false
     while (true) {
@@ -211,8 +211,8 @@ export fn exec(command: string, maxStdoutBytes: i64 = DEFAULT_EXEC_CAPTURE_BYTES
     var stderrCapture: _CapturedOutput? = null
     var exitCode = -1
     scope {
-        var stdoutTask = go _capturePipe((stdoutRead, stdoutWrite), maxStdoutBytes)
-        var stderrTask = go _capturePipe((stderrRead, stderrWrite), maxStderrBytes)
+        var stdoutTask = go _capturePipe(stdoutRead, stdoutWrite, maxStdoutBytes)
+        var stderrTask = go _capturePipe(stderrRead, stderrWrite, maxStderrBytes)
         exitCode = spawned!.wait()
         stdoutCapture = await stdoutTask
         stderrCapture = await stderrTask
