@@ -410,7 +410,7 @@ export fn setAcceptDeadline(listener: NetListener, deadline: i64) -> bool {
 export fn lastError(handle: NetConn | NetListener) -> NetError? {
     var code = 0
     if (handle is NetConn) {
-        code = __connLastCode((handle as NetConn)._storage)
+        code = __connIoCode(handle as NetConn)
     } else {
         code = __listenerLastCode(handle as NetListener)
     }

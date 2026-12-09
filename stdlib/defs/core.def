@@ -2208,6 +2208,17 @@ module net {
     layer: "runtime"
   }
 
+  fn __connIoCode {
+    signature: "(conn: NetConn): i64"
+    doc: "Portable error code recorded on a connected stream; 0 when none"
+    vm: ""
+    aot: ""
+    argc: 1
+    arg_spec: "v"
+    aot_direct: false
+    layer: "runtime"
+  }
+
   fn __connLastErrno {
     signature: "(conn: NetConn): i64"
     doc: "Raw errno captured for the last failed connection operation"

@@ -26,6 +26,7 @@ export fn bytes(port: i64) {
     assert(!__connIsTLS(conn))
     assert(__setDeadlineDirection(conn, time.monotonic(), 0))
     assert(__tcpReadOwned(conn, 4, deadline) == null)
+    assert(__connIoCode(conn) == 1)
     print(__connLastCode(storage))
     assert(__setDeadlineDirection(conn, 0, 0))
     assert(__setDeadlineDirection(conn, time.monotonic(), 1))
@@ -37,6 +38,7 @@ export fn bytes(port: i64) {
         for (var i = 0; i < len(chunk); i++) { bytes.push(chunk[i]) }
         read = __tcpReadOwned(conn, 4, 0)
     }
+    assert(__connIoCode(conn) == 0)
     print(__connLastCode(storage))
     var edited = bytes
     edited[0] = 19 as u8
@@ -46,6 +48,7 @@ export fn bytes(port: i64) {
     const alias = conn
     __closeConn(alias)
     assert(!__connIsTLS(conn))
+    assert(__connIoCode(conn) == 2)
     print(__connLastCode(storage))
     assert(__tcpReadOwned(conn, 4, 0) == null)
     print(__connLastCode(storage))
@@ -71,6 +74,7 @@ fn waitRead(port: i64, timeout: i64, ready: Atomic<i64>) -> i64 {
     }
     const read = __tcpReadOwned(conn, 4, timeout <= 0 ? deadline : time.monotonic() + timeout)
     assert(read == null)
+    assert(__connIoCode(conn) == __connLastCode(storage))
     print(__connLastCode(storage))
     __closeConn(conn)
     return 0
@@ -186,6 +190,8 @@ def main():
             assert register == native, mode
             print(f"{mode} workers={workers} register/native: {register!r}", flush=True)
         source.write_text("import net\nnet.__tcpReadOwned(null, 1, 1000)\n", encoding="utf-8", newline="\n")
+        refuse(xray, source, workspace, env, b"import requires an exported declaration")
+        source.write_text("import net\nnet.__connIoCode(null)\n", encoding="utf-8", newline="\n")
         refuse(xray, source, workspace, env, b"import requires an exported declaration")
         source.write_text("import net\n", encoding="utf-8", newline="\n")
         module.write_text(MODULE.replace("export fn ownedPeek", "export nosuspend fn ownedPeek"),
