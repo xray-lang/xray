@@ -86,12 +86,14 @@ static bool source_net_declare(SourceContext *ctx) {
             !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE, connected, 1, XR_XIR_I64)) return false;
         SourceName *wrapper = find_name(ctx, ctx->names[m], "NetConn");
         if (wrapper) {
-            XrXirType wire, received, buffer;
+            XrXirType wire, received, buffer, protocol;
             if (wrapper->kind != SOURCE_NOMINAL ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_CLOSE, &wrapper->type, 1, XR_XIR_UNIT) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_IO_CODE, &wrapper->type, 1, XR_XIR_I64) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_FD, &wrapper->type, 1, XR_XIR_I64) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_IS_TLS, &wrapper->type, 1, XR_XIR_BOOL) ||
+                !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=XR_XIR_STRING}, &protocol) ||
+                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL, &wrapper->type, 1, protocol) ||
                 !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_U8}, &wire) ||
                 !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=wire}, &received) ||
                 !source_cell_type(ctx, wire, &buffer))

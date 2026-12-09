@@ -1909,7 +1909,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return false;
 #endif
     case XR_RBC_VALUE_NET_CONNECT: case XR_RBC_VALUE_NET_CONN_CODE:
-    case XR_RBC_VALUE_NET_CONN_CLOSE: case XR_RBC_VALUE_NET_CONN_IS_TLS: {
+    case XR_RBC_VALUE_NET_CONN_CLOSE: case XR_RBC_VALUE_NET_CONN_IS_TLS: case XR_RBC_VALUE_NET_TLS_PROTOCOL: {
         bool connect = a.operation == XR_RBC_VALUE_NET_CONNECT;
         uint32_t object = connect ? a.result : a.source;
         if (!xr_rbc_module_code_owner(module) || !rbc_value_inline(module, code, object, connect))
@@ -1924,6 +1924,14 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             return !a.other && !a.first && !a.count && !a.window &&
                 a.index == XR_NATIVE_CALLABLE_NET_CONN_IS_TLS &&
                 rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
+        if (a.operation == XR_RBC_VALUE_NET_TLS_PROTOCOL) {
+#ifdef XR_PRODUCT_NET_TLS
+            return !a.other && !a.first && !a.count && !a.window && a.index == XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL &&
+                rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_STRING);
+#else
+            return false;
+#endif
+        }
         return connect ? !a.first && !a.count && a.index == XR_NATIVE_CALLABLE_NET_CONNECT_FD &&
             rbc_value_string(module, code, a.source, false) &&
             rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&

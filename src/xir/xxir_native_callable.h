@@ -53,7 +53,7 @@ static inline bool xir_net_native_id(uint32_t id) {
         id == XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE || id == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
         id == XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE || xir_net_owned_read(id) || xir_net_write(id) ||
         id == XR_NATIVE_CALLABLE_NET_HAS_TLS || id == XR_NATIVE_CALLABLE_NET_CONN_IS_TLS ||
-        id == XR_NATIVE_CALLABLE_NET_READ_INTO;
+        id == XR_NATIVE_CALLABLE_NET_READ_INTO || id == XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL;
 }
 
 /* Internal network leaves receive the canonical source wrapper with its
@@ -131,6 +131,9 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
                 !strcmp(canonical->member->name, "__hasTLS") && !strcmp(canonical->member->signature, "(): bool");
         if (id == XR_NATIVE_CALLABLE_NET_CONN_IS_TLS)
             return count == 1 && canonical->member->result == XR_NATIVE_TERM_BOOL && result == XR_XIR_BOOL;
+        if (id == XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL)
+            return count == 1 && canonical->member->result == XR_NATIVE_TERM_NULLABLE_STRING &&
+                xr_xir_type_is_nullable(types, result) && xr_xir_nullable_element(types, result) == XR_XIR_STRING;
         if (id == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL)
             return count == 1 && canonical->member->result == XR_NATIVE_TERM_ARRAY_STRING &&
                 xr_xir_type_is_array(types,result) && xr_xir_array_element(types,result) == XR_XIR_STRING;
@@ -333,6 +336,7 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
     if ((id->native_callable == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
             xir_net_owned_read(id->native_callable) || xir_net_write(id->native_callable) ||
             id->native_callable == XR_NATIVE_CALLABLE_NET_READ_INTO ||
+            id->native_callable == XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL ||
             id->native_callable == XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN ||
             id->native_callable == XR_NATIVE_CALLABLE_NET_HAS_TLS ||
             id->native_callable == XR_NATIVE_CALLABLE_NET_CONN_IO_CODE ||

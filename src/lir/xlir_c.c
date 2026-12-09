@@ -1048,6 +1048,15 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             c->connector = c->runtime = c->arrays = true;
             if (c_located(&v->source)) ++c->location_count;
             break;
+        case XR_LIR_NET_TLS_PROTOCOL:
+#ifdef XR_PRODUCT_NET_TLS
+            c->connector = c->runtime = c->arrays = c->tls_handshakes = true;
+            if (c_located(&v->source)) ++c->location_count;
+            break;
+#else
+            c_error(c, XR_LIR_C_UNSUPPORTED, "TLS protocol provider linkage");
+            return;
+#endif
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_SLEEP_GUARD: case XR_LIR_SLEEP_RAISE: case XR_LIR_SCOPE_DRAIN_SLEEP: case XR_LIR_SCOPE_RAISE_DRAINED:
         case XR_LIR_CHANNEL_SEND_GUARD: case XR_LIR_CHANNEL_RECV_DISCARD_GUARD:

@@ -251,6 +251,42 @@ export fn encryptedShutdown(port: i64) {
 }
 """
 
+PROTOCOL_PLAIN = """
+export fn plainProtocol(port: i64) {
+    const conn = NetConn(__connectFd("127.0.0.1", port, time.monotonic() + 5000))
+    assert(__connIoCode(conn) == 0)
+    print(negotiatedProtocol(conn) == null)
+    assert(__connIoCode(conn) == 0)
+    __closeConn(conn)
+    print(negotiatedProtocol(conn) == null)
+    assert(__connIoCode(conn) == 2)
+}
+"""
+
+PROTOCOL_TLS = """
+export fn secureProtocol(port: i64) {
+    const deadline = time.monotonic() + 5000
+    const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
+    assert(negotiatedProtocol(conn) == null)
+    const wire = wireOffer()
+    assert(__tlsHandshake(conn, "tls.xray.test", deadline, wire) == 0)
+    const selected = negotiatedProtocol(conn)
+    assert(__connIoCode(conn) == 0)
+    assert(__writeBytes(conn, Array<u8>(1, 33 as u8)) == 1)
+    assert(__streamReadOwned(conn, 1, deadline)![0] == 63 as u8)
+    __closeConn(conn)
+    if (selected != null) { print(selected!) } else { print("none") }
+    print(negotiatedProtocol(conn) == null)
+    assert(__connIoCode(conn) == 2)
+}
+"""
+
+
+def shipped_protocol(root):
+    shipped = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
+    start = shipped.index("export fn negotiatedProtocol(")
+    return shipped[start:shipped.index("\n}", start) + 2] + "\n"
+
 
 def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
     observations = []
@@ -280,6 +316,10 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
             exercise = f"net.cancelWrite({port})"
         elif mode == "shutdown-encrypted":
             exercise = f"net.encryptedShutdown({port})"
+        elif mode in ("alpn-selected", "alpn-none"):
+            exercise = f"net.secureProtocol({port})"
+        elif mode == "alpn-plain":
+            exercise = f"net.plainProtocol({port})"
         elif write:
             exercise = f"net.exerciseWrite({port}, {800 if mode == 'write-timeout' else 0})"
         else:
@@ -305,12 +345,15 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
                         while peer.recv(8192):
                             pass
                         observations.append("eof")
-                    elif mode == "read-plain":
+                    elif mode in ("read-plain", "alpn-plain"):
                         observations.append(peer.recv(1))
                     else:
                         with context.wrap_socket(peer, server_side=True, suppress_ragged_eofs=False) as encrypted:
                             observations.append(encrypted.selected_alpn_protocol())
-                            if mode == "owned-read":
+                            if mode in ("alpn-selected", "alpn-none"):
+                                assert encrypted.recv(1) == b"!"
+                                encrypted.sendall(b"?")
+                            elif mode == "owned-read":
                                 encrypted.sendall(bytes([255, 128, 0, 65, 66, 0]))
                                 try:
                                     with encrypted.unwrap():
@@ -392,6 +435,9 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
             "read-cancel": ["h2", "transport retired"],
             "read-plain": [b""],
             "shutdown-encrypted": ["h2", bytes([255, 128, 0, 65])],
+            "alpn-selected": ["h2"],
+            "alpn-none": [None],
+            "alpn-plain": [b""],
         }
         expected_output = {
             "verified": b"0\n13\n3\n1\n0\n0\n",
@@ -405,6 +451,9 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
             "read-cancel": b"90\n3\n0\n",
             "read-plain": b"2\n0\n",
             "shutdown-encrypted": b"false\n6\ntrue\n4\n0\n",
+            "alpn-selected": b"h2\ntrue\n",
+            "alpn-none": b"none\ntrue\n",
+            "alpn-plain": b"true\ntrue\n",
         }
         assert not peer.is_alive() and observations == expected_peer[mode], (mode, observations, result)
         assert not result.stderr and result.stdout == expected_output[mode], (mode, result)
@@ -420,6 +469,16 @@ def verify_tls_products(xray, identity, root, module, source, workspace, env):
     shipped = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
     wrapper = next(line for line in shipped.splitlines() if line.startswith("export fn isTLS("))
     read = shipped[shipped.index("export fn readBytes("):shipped.index("// Drains the whole buffer")]
+    module.write_text(PRODUCT + MODULE + wrapper + "\n" + read + shipped_protocol(root) + PROTOCOL_TLS,
+                      encoding="utf-8", newline="\n")
+    output = workspace / ("alpn.exe" if os.name == "nt" else "alpn")
+    for mode, offer in (("alpn-selected", ["http/1.1", "h2"]), ("alpn-none", ["http/1.1"])):
+        context.set_alpn_protocols(offer)
+        provider = dict(env, SSL_CERT_FILE=str(workspace / "ca.pem"), XRAY_WORKERS="4")
+        register = run_tls_peer(xray, source, output, workspace, provider, context, mode, native=False)
+        native = run_tls_peer(xray, source, output, workspace, provider, context, mode, native=True)
+        assert register == native, mode
+    context.set_alpn_protocols(["h2"])
     module.write_text(PRODUCT + MODULE + wrapper + "\n" + read, encoding="utf-8", newline="\n")
     cases = [(mode, "1") for mode in ("verified", "name", "trust", "deadline", "cancel")]
     cases.extend((mode, "1") for mode in ("owned-read", "read-timeout", "read-truncated", "read-cancel", "read-plain"))
@@ -475,6 +534,11 @@ def verify_tls_capability(xray, root, workspace, module, env, provider_linked):
     expected = b"true\n" if provider_linked else b"false\n"
     assert register.stderr == native.stderr == b"", (register.stderr, native.stderr)
     assert register.stdout == native.stdout == expected, (register.stdout, native.stdout, expected)
+
+    module.write_text("import time\n" + MODULE + shipped_protocol(root) + PROTOCOL_PLAIN, encoding="utf-8", newline="\n")
+    register = run_tls_peer(xray, source, executable, workspace, env, None, "alpn-plain", native=False)
+    native = run_tls_peer(xray, source, executable, workspace, env, None, "alpn-plain", native=True)
+    assert register == native
 
     private = workspace / "private_has_tls.xr"
     private.write_text("import { __hasTLS } from net\nprint(__hasTLS())\n", encoding="utf-8", newline="\n")

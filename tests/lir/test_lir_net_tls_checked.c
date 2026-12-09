@@ -68,7 +68,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
     CHECK(module && module->declarations);
     uint32_t leaf = UINT32_MAX, wrapper = UINT32_MAX, code = UINT32_MAX, listener_code = UINT32_MAX;
-    uint32_t stream_read = UINT32_MAX, read_into = UINT32_MAX;
+    uint32_t stream_read = UINT32_MAX, read_into = UINT32_MAX, protocol = UINT32_MAX;
     uint32_t tcp_write = UINT32_MAX, stream_write = UINT32_MAX, shutdown = UINT32_MAX;
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const XrXirFunctionIdentity *identity = &module->declarations->functions[i];
@@ -93,6 +93,10 @@ static void verify_checked(const XrXirArtifact *artifact) {
             CHECK(read_into == UINT32_MAX);
             read_into = i;
         }
+        if (identity->native_callable == XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL) {
+            CHECK(protocol == UINT32_MAX);
+            protocol = i;
+        }
         if (identity->native_callable == XR_NATIVE_CALLABLE_NET_TCP_WRITE) {
             CHECK(tcp_write == UINT32_MAX);
             tcp_write = i;
@@ -110,7 +114,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
             !memcmp(function->name, name, sizeof(name) - 1)) wrapper = i;
     }
     CHECK(leaf != UINT32_MAX && wrapper != UINT32_MAX && code != UINT32_MAX && listener_code != UINT32_MAX &&
-        stream_read != UINT32_MAX && read_into != UINT32_MAX && tcp_write != UINT32_MAX &&
+        stream_read != UINT32_MAX && read_into != UINT32_MAX && protocol != UINT32_MAX && tcp_write != UINT32_MAX &&
         stream_write != UINT32_MAX && shutdown != UINT32_MAX);
     CHECK(xir_native_callable_verify(module, leaf) == XR_XIR_OK);
     const XrXirFunction *function = &module->functions[leaf];
@@ -155,6 +159,14 @@ static void verify_checked(const XrXirArtifact *artifact) {
     XrXirEffectFacts into = xr_xir_effects_read(effects, read_into);
     CHECK(into.status == XR_XIR_OK && into.control.suspend == XR_XIR_EFFECT_MAY &&
         into.control.throws == XR_XIR_EFFECT_NONE);
+    const XrXirFunction *protocol_function = &module->functions[protocol];
+    CHECK(xir_native_callable_verify(module, protocol) == XR_XIR_OK && protocol_function->parameter_count == 1 &&
+        xir_net_wrapper(module->types, protocol_function->parameters[0], false) &&
+        xr_xir_type_is_nullable(module->types, protocol_function->result) &&
+        xr_xir_nullable_element(module->types, protocol_function->result) == XR_XIR_STRING);
+    XrXirEffectFacts selected = xr_xir_effects_read(effects, protocol);
+    CHECK(selected.status == XR_XIR_OK && selected.control.suspend == XR_XIR_EFFECT_NONE &&
+        selected.control.throws == XR_XIR_EFFECT_NONE);
     const uint32_t writers[] = {tcp_write, stream_write};
     for (unsigned i = 0; i < sizeof(writers) / sizeof(writers[0]); ++i) {
         uint32_t id = writers[i];
@@ -180,6 +192,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     reject_forged_leaf(module, listener_code, "__listenerLastCodx");
     reject_forged_leaf(module, stream_read, "__streamReadOwnex");
     reject_forged_leaf(module, read_into, "__readIntx");
+    reject_forged_leaf(module, protocol, "__tlsNegotiatedProtocox");
     reject_forged_leaf(module, tcp_write, "__tcpWritx");
     reject_forged_leaf(module, stream_write, "__writeBytex");
     reject_forged_leaf(module, shutdown, "__shutdownDirectiox");

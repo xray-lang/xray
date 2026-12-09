@@ -1410,6 +1410,9 @@ def render_net_connect(declarations):
         ('__readInto', 'NET_READ_INTO', 'i64', 'I64',
          (('conn', 'NetConn', 'NET_CONN'), ('buffer', 'ref Array<u8>', 'ARRAY_U8'), ('maxlen', 'i64', 'I64')),
          '', 'net_read_into_yieldable', 'xrt_net_read_into', 'yieldable', ('coro', 'netpoll')),
+        ('__tlsNegotiatedProtocol', 'NET_TLS_PROTOCOL', 'string?', 'NULLABLE_STRING',
+         (('conn', 'NetConn', 'NET_CONN'),),
+         'fresh', 'net_tls_negotiated_protocol', 'xrt_net_tls_negotiated_protocol', 'normal', ()),
     )
     lines, rows = [], []
     for name, identity, result, result_term, params, owner, vm, aot, binding, caps in contracts:

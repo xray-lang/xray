@@ -140,6 +140,43 @@ XRAY_API void xrt_native_net_tls_handshake_drop(XrtNativeTlsWait *wait) {
     if (request) tls_request_drop(request);
 }
 
+XR_FUNC XrtManagedStatus xrt_net_tls_protocol_publish(XrtManagedHeader *connection, const XrtValuePlan *plan,
+    const XrtNativeFileResult *output, size_t temporary_owner_offset) {
+    if (!output) return XRT_MANAGED_ARGUMENT;
+    XrtTlsProtocol protocol = {0};
+    XrtManagedStatus status = xrt_tls_negotiated_protocol(connection, plan, &protocol);
+    if (status != XRT_MANAGED_OK) return status;
+
+    const XrtHostNullableSlots slots = {output->frame, output->destination, output->temporary,
+        output->offset, temporary_owner_offset};
+    XrtManagedRoot *root = NULL;
+    XrtHostNullablePlaces places = {0};
+    status = xrt_native_managed_root_checked(&root);
+    if (status == XRT_MANAGED_OK) status = xrt_host_nullable_prepare(&slots, root, &places);
+    if (status == XRT_MANAGED_OK && places.current && !xrt_backing_string_matches(places.current))
+        status = XRT_MANAGED_ARGUMENT;
+    if (status == XRT_MANAGED_OK && protocol.length) {
+        const XrtBackingTypes *types = NULL;
+        status = xrt_native_values_backings(xrt_value_root_active(), &types);
+        if (status == XRT_MANAGED_OK) status = xrt_string_backing_create(places.temporary.frame,
+            places.temporary.slot, types, (const char *)protocol.bytes, protocol.length, 0);
+    }
+    if (status != XRT_MANAGED_OK) return status;
+    status = xrt_host_nullable_publish(&places, protocol.length != 0);
+    if (status != XRT_MANAGED_OK)
+        XR_CHECK(xrt_managed_slot_drop(places.temporary.frame, places.temporary.slot) == XRT_MANAGED_OK,
+            "an unpublished ALPN result retires its staging owner");
+    return status;
+}
+
+XRAY_API void xrt_native_net_tls_negotiated_protocol(const XrtValueImage *image, uint32_t type,
+    XrtManagedHeader *connection, const XrtNativeFileResult *output, size_t temporary_owner_offset, uint32_t source) {
+    const XrtValuePlan *plan = NULL;
+    XrtManagedStatus status = xrt_native_net_conn_plan(image, type, connection, &plan);
+    if (status == XRT_MANAGED_OK) status = xrt_net_tls_protocol_publish(connection, plan, output, temporary_owner_offset);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
 typedef struct XrtNativeTlsReadRequest {
     XrtBillingOwner *billing;
     XrtScheduler *scheduler;

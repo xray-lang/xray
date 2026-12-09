@@ -3839,6 +3839,25 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
+#ifdef XR_PRODUCT_NET_TLS
+    case XR_RBC_VALUE_NET_TLS_PROTOCOL: {
+        const XrLirValueHome *input = rbc_value_home(activation->code, access.source);
+        const XrtManagedHeader *owner = NULL;
+        XrRbcValueClassResolver classes = {.stack=stack};
+        XrtBoundClass binding = {0};
+        status = rbc_value_class_binding(&classes, input->type, &binding);
+        if (status == XRT_MANAGED_OK)
+            status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), input, &owner);
+        if (status == XRT_MANAGED_OK) {
+            const XrLirValueHome *result = rbc_value_home(activation->code, access.result);
+            const XrtNativeFileResult output = {activation->frame, result->first_owner, result->temporary_first_owner,
+                result->offset};
+            const size_t staging = result->temporary_offset + offsetof(XrtHostNullableOwner, owner);
+            status = xrt_net_tls_protocol_publish((XrtManagedHeader *)owner, binding.plan, &output, staging);
+        }
+        break;
+    }
+#endif
     case XR_RBC_VALUE_NET_SOCKET_FD:
     case XR_RBC_VALUE_NET_CONN_CLOSE: case XR_RBC_VALUE_NET_CONN_CODE: case XR_RBC_VALUE_NET_CONN_IS_TLS:
     case XR_RBC_VALUE_NET_LISTENER_PORT: case XR_RBC_VALUE_NET_LISTENER_CODE:

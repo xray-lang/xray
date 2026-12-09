@@ -1005,6 +1005,14 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, "}, %u);\n", source);
         return true;
     }
+    if (v->op == XR_LIR_NET_TLS_PROTOCOL) {
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_net_tls_negotiated_protocol(&xrl_value_image, %u, ",
+            c->homes->values[v->operands[0]].type);
+        c_value(c, v->operands[0]);
+        c_nullable_destination(c, v->result, source);
+        return true;
+    }
     if (v->op == XR_LIR_NET_CONN_CLOSE || v->op == XR_LIR_NET_LISTENER_CLOSE) {
         const char *operation = v->op == XR_LIR_NET_CONN_CLOSE ? "xrt_native_net_conn_close" : "xrt_native_net_listener_close";
         c_format(c, "    %s(&xrl_value_image, %u, ", operation,

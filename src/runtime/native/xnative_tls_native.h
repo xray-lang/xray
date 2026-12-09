@@ -8,6 +8,9 @@
 
 #include "xnative_value_plan.h"
 #include "xnative_net_read.h"
+
+XR_FUNC XrtManagedStatus xrt_net_tls_protocol_publish(XrtManagedHeader *, const XrtValuePlan *,
+    const XrtNativeFileResult *, size_t temporary_owner_offset);
 #include "xray_native_net_tls.h"
 
 /* The register engine already holds the exact bound connection plan. */

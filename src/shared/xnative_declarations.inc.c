@@ -1401,6 +1401,14 @@ static const XrNativeMemberDeclaration xr_native_net_read_into = {
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_read_into_parameters, 3, XR_NATIVE_TERM_I64
 };
+static const XrNativeParameter xr_native_net_tls_protocol_parameters[] = {
+    {"conn", "NetConn", XR_NATIVE_TERM_NET_CONN, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_net_tls_protocol = {
+    1, "__tlsNegotiatedProtocol", "(conn: NetConn): string?", "string?", 0, 0, XR_NATIVE_RECEIVER_READ,
+    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
+    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_tls_protocol_parameters, 1, XR_NATIVE_TERM_NULLABLE_STRING
+};
 static const XrNativeMemberDeclaration xr_native_sys_once_gate = {
     1, "__onceGate", "(): Atomic<bool>", "Atomic<bool>", 0, 0, XR_NATIVE_RECEIVER_READ,
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
@@ -2002,6 +2010,7 @@ static const XrNativeCallableDeclaration xr_native_callables[] = {
     {XR_NATIVE_CALLABLE_NET_STREAM_WRITE, NULL, &xr_native_net_stream_write, NULL, false, "net", "stdlib/defs/core.def", {{183,227,180,148,1,133,215,190,9,140,62,38,61,215,219,145,199,74,144,135,102,245,153,44,36,229,99,106,56,191,77,42}}},
     {XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN, NULL, &xr_native_net_conn_shutdown, NULL, false, "net", "stdlib/defs/core.def", {{183,227,180,148,1,133,215,190,9,140,62,38,61,215,219,145,199,74,144,135,102,245,153,44,36,229,99,106,56,191,77,42}}},
     {XR_NATIVE_CALLABLE_NET_READ_INTO, NULL, &xr_native_net_read_into, NULL, false, "net", "stdlib/defs/core.def", {{183,227,180,148,1,133,215,190,9,140,62,38,61,215,219,145,199,74,144,135,102,245,153,44,36,229,99,106,56,191,77,42}}},
+    {XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL, NULL, &xr_native_net_tls_protocol, NULL, false, "net", "stdlib/defs/core.def", {{183,227,180,148,1,133,215,190,9,140,62,38,61,215,219,145,199,74,144,135,102,245,153,44,36,229,99,106,56,191,77,42}}},
     {XR_NATIVE_CALLABLE_SYS_ONCE_GATE, NULL, &xr_native_sys_once_gate, NULL, false, "sys", "stdlib/defs/core.def", {{183,227,180,148,1,133,215,190,9,140,62,38,61,215,219,145,199,74,144,135,102,245,153,44,36,229,99,106,56,191,77,42}}},
     {XR_NATIVE_CALLABLE_SYS_ONCE_ACQUIRE, NULL, &xr_native_sys_once_acquire, NULL, false, "sys", "stdlib/defs/core.def", {{183,227,180,148,1,133,215,190,9,140,62,38,61,215,219,145,199,74,144,135,102,245,153,44,36,229,99,106,56,191,77,42}}},
     {XR_NATIVE_CALLABLE_SYS_PIPE_OPEN, NULL, &xr_native_sys_pipe_open, NULL, false, "sys", "stdlib/defs/core.def", {{183,227,180,148,1,133,215,190,9,140,62,38,61,215,219,145,199,74,144,135,102,245,153,44,36,229,99,106,56,191,77,42}}},

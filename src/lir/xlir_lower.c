@@ -7344,12 +7344,22 @@ static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
     XrLirValue handle = {0}, operands[3] = {{0}}, result = {0};
     XrLirOp op;
     uint32_t operation_id = id;
+    uint32_t count = body->parameter_count;
     switch (id) {
     case XR_NATIVE_CALLABLE_NET_CONN_FD: case XR_NATIVE_CALLABLE_NET_LISTENER_FD: op = XR_LIR_NET_SOCKET_FD; break;
     case XR_NATIVE_CALLABLE_NET_LISTENER_PORT: op = XR_LIR_NET_LISTENER_PORT; break;
     case XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE: op = XR_LIR_NET_LISTENER_CODE; break;
     case XR_NATIVE_CALLABLE_NET_CONN_CLOSE: op = XR_LIR_NET_CONN_CLOSE; break;
     case XR_NATIVE_CALLABLE_NET_CONN_IS_TLS: op = XR_LIR_NET_CONN_IS_TLS; break;
+    case XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL:
+#ifdef XR_PRODUCT_NET_TLS
+        op = XR_LIR_NET_TLS_PROTOCOL;
+#else
+        op = XR_LIR_NULLABLE_NONE;
+        operation_id = 0;
+        count = 0;
+#endif
+        break;
     case XR_NATIVE_CALLABLE_NET_CONN_IO_CODE:
         /* After projection, this is the same authenticated storage read. */
         op = XR_LIR_NET_CONN_CODE;
@@ -7363,7 +7373,7 @@ static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
     }
     bool returns_value = result_type != XR_LIR_UNIT;
     XrLirInstruction project = {.op=XR_LIR_CLASS_FIELD,.type=storage,.operands=&handle,.operand_count=1};
-    XrLirInstruction call = {.op=op,.type=result_type,.operands=operands,.operand_count=body->parameter_count,
+    XrLirInstruction call = {.op=op,.type=result_type,.operands=count ? operands : NULL,.operand_count=count,
         .bits=operation_id};
     XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=operands,.operand_count=1};
     XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,
@@ -7388,7 +7398,7 @@ static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
         id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE || id == XR_NATIVE_CALLABLE_NET_CONN_IS_TLS ||
         id == XR_NATIVE_CALLABLE_NET_CONN_IO_CODE ||
         id == XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE || id == XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE ||
-        id == XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN)
+        id == XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN || id == XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL)
         return lower_net_storage_body(c, index, id);
     XrLirFunction function = c->functions[index];
     XrLirBlock block = {0};

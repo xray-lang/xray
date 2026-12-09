@@ -13,6 +13,7 @@
 #ifdef XR_OS_WINDOWS
 #include "os/os_proc.h"
 #endif
+#include <string.h>
 
 typedef enum TlsContextRole { TLS_CLIENT_CONTEXT, TLS_SERVER_CONTEXT } TlsContextRole;
 
@@ -35,6 +36,7 @@ struct XrtTlsStream {
     XrOsTlsClient *client;
     atomic_bool task_active;
     bool charged, verified_handshake;
+    XrtTlsProtocol protocol;
 };
 
 static void tls_context_drop(XrtManagedHeader *header, void *unused) {
@@ -276,8 +278,31 @@ XR_FUNC XrOsTlsStatus xrt_tls_connect_advance(XrtTlsConnect *pending) {
 XR_FUNC XrtManagedStatus xrt_tls_connect_publish(XrtTlsConnect *pending) {
     XrtTlsStream *stream = pending ? xrt_tls_stream_borrow(pending->stream) : NULL;
     if (!stream || !stream->verified_handshake) return XRT_MANAGED_ARGUMENT;
+    const uint8_t *bytes = NULL;
+    size_t length = 0;
+    if (!xr_os_tls_client_alpn(stream->client, &bytes, &length) || length > sizeof(stream->protocol.bytes) ||
+        (length && !bytes)) return XRT_MANAGED_ARGUMENT;
+    /* Read OpenSSL only under provisional handshake ownership. Later I/O
+     * may retire its SSL object while an ALPN query still holds this carrier. */
+    if (length) memcpy(stream->protocol.bytes, bytes, length);
+    stream->protocol.length = (uint8_t)length;
     XrtManagedStatus status = xrt_connect_upgrade_finish(&pending->upgrade, &pending->stream);
     if (status == XRT_MANAGED_OK) *pending = (XrtTlsConnect){0};
+    return status;
+}
+
+XR_FUNC XrtManagedStatus xrt_tls_negotiated_protocol(XrtManagedHeader *connection, const XrtValuePlan *plan,
+    XrtTlsProtocol *protocol) {
+    if (!protocol) return XRT_MANAGED_ARGUMENT;
+    *protocol = (XrtTlsProtocol){0};
+    XrtManagedHeader *carrier = NULL;
+    XrtManagedStatus status = xrt_connect_secure_acquire(connection, plan, &carrier);
+    if (status == XRT_MANAGED_CLOSED) return XRT_MANAGED_OK;
+    if (status != XRT_MANAGED_OK) return status;
+    const XrtTlsStream *stream = xrt_tls_stream_borrow(carrier);
+    if (stream && stream->verified_handshake) *protocol = stream->protocol;
+    else status = XRT_MANAGED_ARGUMENT;
+    xrt_managed_drop(carrier);
     return status;
 }
 

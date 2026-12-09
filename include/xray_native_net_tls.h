@@ -39,6 +39,9 @@ XRAY_API void xrt_native_net_tls_handshake_drop(XrtNativeTlsWait *);
 
 struct XrtNativeTlsReadRequest;
 struct XrtNativeFileResult;
+XRAY_API void xrt_native_net_tls_negotiated_protocol(const XrtValueImage *, uint32_t type,
+    XrtManagedHeader *, const struct XrtNativeFileResult *, size_t temporary_owner_offset, uint32_t source);
+
 typedef struct XrtNativeTlsReadWait {
     struct XrtNativeTlsReadRequest *request;
     XrtTaskHandle ready;
