@@ -178,6 +178,7 @@
     "test_lir_cli_net_connect",
     "test_lir_cli_net_tcp_read",
     "test_lir_cli_net_read_into",
+    "test_lir_cli_net_last_errno",
     "test_lir_cli_net_accept",
     "test_lir_cli_net_tls_checked",
     "test_lir_cli_target_platform",
