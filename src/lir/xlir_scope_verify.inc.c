@@ -21,6 +21,8 @@ static bool lir_scope_operation(const XrLirModule *m, const XrLirFunctionData *f
         return xr_lir_capture_result_type(m,f->values[op->operands[0] - 1].type);
     case XR_LIR_VALUE_RETAIN:
         return xr_lir_capture_result_type(m,op->type);
+    case XR_LIR_CELL_READ:
+        return op->type == XR_LIR_I64 && f->values[op->operands[0] - 1].type == XR_LIR_I64_CELL;
     case XR_LIR_VALUE_DROP:
         return xr_lir_channel_endpoint(f->values[op->operands[0] - 1].type) ||
             xr_lir_capture_result_type(m,f->values[op->operands[0] - 1].type) ||

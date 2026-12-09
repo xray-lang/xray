@@ -1133,24 +1133,33 @@ typedef struct LowerGuardOwners {
     uint32_t *forward;
     XrLirValue *values;
     XrLirType *types;
+    XrLirValue scope_process;
     uint32_t count, original_count;
     uint32_t class_receiver; /* The method's existing retained copy, if any. */
     XrLirType class_parameter_type; /* At most one owner of the receiver's plan at a block entry. */
     bool byte_arrays, capture_carriers, capture_classes, pipe_class, process_class;
 } LowerGuardOwners;
 
-static bool lower_scope_pipe_chain(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
+static uint32_t lower_scope_pipe_chain(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
     uint32_t pipe, handler;
     if (!frontier || frontier >= f->instruction_count || f->instructions[frontier].op != XR_XIR_SCOPE_BEGIN ||
-        xr_xir_cleanup_frontier(f, frontier, &pipe, &handler) != XR_XIR_OK || handler) return false;
+        xr_xir_cleanup_frontier(f, frontier, &pipe, &handler) != XR_XIR_OK || handler) return 0;
+    uint32_t first = pipe;
     for (uint32_t count = 0; count < 2; ++count) {
         uint32_t parent;
         if (!pipe || pipe > f->instruction_count || f->instructions[pipe - 1].op != XR_XIR_CLEANUP_REGISTER ||
             xr_xir_cleanup_frontier(f, pipe, &parent, &handler) != XR_XIR_OK || handler ||
-            !lower_pipe_cleanup_call(c, (uint32_t)f->instructions[pipe - 1].immediate)) return false;
+            !lower_pipe_cleanup_call(c, (uint32_t)f->instructions[pipe - 1].immediate)) return 0;
         pipe = parent;
     }
-    return !pipe;
+    return pipe ? 0 : first;
+}
+
+static bool lower_scope_capture_pending(LowerFunction *f, XrLirBlock block, const XrLirValue *values,
+    bool open, XrLirSource source) {
+    XrLirInstruction capture = {.op=open ? XR_LIR_SCOPE_CAPTURE_OPEN : XR_LIR_SCOPE_CAPTURE_DRAINED,
+        .type=XR_LIR_UNIT,.source=source,.operands=values,.operand_count=open ? 2u : 1u};
+    return lower_build(f->owner,xr_lir_emit_effect(f->owner->module,block,&capture));
 }
 
 static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwners *owners) {
@@ -1248,13 +1257,19 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
     check.edges[0] = (XrLirEdge){normal, owners->values, owners->count};
     check.edges[1] = (XrLirEdge){failure, owners->values, owners->count};
     bool scope_capture = check.op == XR_LIR_SCOPE_AWAIT_CAPTURE;
+    bool scope_process = check.op == XR_LIR_CHECKED_PROCESS_WAIT && owners->scope_process.id;
+    uint32_t scope_pipe = (scope_capture || scope_process) ? lower_scope_pipe_chain(c,f->source,frontier) : 0;
+    if (scope_process && !scope_pipe) return lower_unsupported(c,"scoped Process wait without Pipe cleanup");
+    const XrLirValue *group = scope_process ? &owners->scope_process : check.operands;
     if (!lower_build(c, xr_lir_set_terminator(c->module, entry, &check))) return false;
-    if (scope_capture) {
-        XrLirInstruction drain = {.op=XR_LIR_SCOPE_DRAIN_SUBMIT,.type=XR_LIR_UNIT,
-            .source=source,.operands=check.operands,.operand_count=1};
+    if (scope_capture || scope_process) {
+        XrLirInstruction drain = {.op=scope_process ? XR_LIR_SCOPE_DRAIN_PENDING : XR_LIR_SCOPE_DRAIN_SUBMIT,
+            .type=XR_LIR_UNIT,.source=source,.operands=group,.operand_count=1};
         if (!lower_build(c,xr_lir_emit_effect(c->module,failure,&drain))) return false;
+        if (scope_pipe && !lower_scope_capture_pending(f,failure,group,false,source)) return false;
     }
-    if (!lower_cleanup_unwind(f, failure, frontier, 0, NULL, NULL, xr_lir_pending_cleanup_failure(check.op)))
+    if (!lower_cleanup_unwind(f, failure, scope_pipe ? scope_pipe : frontier, 0, NULL, NULL,
+            scope_pipe || xr_lir_pending_cleanup_failure(check.op)))
         return false;
     for (uint32_t a = 0; a < owners->count; ++a) {
         XrLirValue retired, continued;
@@ -1273,9 +1288,11 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
             .operands=&binding,.operand_count=1,.source=source};
         if (binding.id && !lower_build(c, xr_lir_emit_effect(c->module, failure, &release))) return false;
     }
-    XrLirInstruction rethrow = {.op=scope_capture ? XR_LIR_SCOPE_RAISE_DRAINED : XR_LIR_MANAGED_FAILURE,.type=XR_LIR_UNIT,
-        .bits=scope_capture ? 0 : xr_lir_managed_failure_mode(check.op),
-        .operands=scope_capture ? check.operands : &fault,.operand_count=1,.source=source};
+    XrLirInstruction rethrow = {.op=scope_pipe ? XR_LIR_SCOPE_PROPAGATE_PENDING :
+        scope_capture ? XR_LIR_SCOPE_RAISE_DRAINED : XR_LIR_MANAGED_FAILURE,.type=XR_LIR_UNIT,
+        .bits=scope_capture || scope_pipe ? 0 : xr_lir_managed_failure_mode(check.op),
+        .operands=scope_pipe ? NULL : scope_capture ? group : &fault,
+        .operand_count=scope_pipe ? 0u : 1u,.source=source};
     if (!lower_build(c, xr_lir_set_terminator(c->module, failure, &rethrow))) return false;
     lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);
     lower_guard_forward(owners, f->current, f->cell_count);
@@ -1332,6 +1349,8 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
     bool scope_join = probe->op == XR_LIR_SCOPE_JOIN_CHECK || probe->op == XR_LIR_SCOPE_OPEN_FAILED || scope_body_failure;
     bool scope_sleep = failure_op == XR_LIR_SLEEP_RAISE && frontier < f->source->instruction_count &&
         f->source->instructions[frontier].op == XR_XIR_SCOPE_BEGIN;
+    bool scope_open = probe->op == XR_LIR_SCOPE_OPEN_FAILED;
+    uint32_t scope_pipe = scope_sleep || scope_join ? lower_scope_pipe_chain(c,f->source,frontier) : 0;
     XrLirValue group = {0};
     if (scope_sleep && !lower_value(f, f->source->parameter_count + frontier, &group)) return false;
     if (!f->exits) {
@@ -1349,7 +1368,7 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
             {.target=normal,.argument_count=owners->count,.arguments=owners->values}},.source=probe->source};
     if (!lower_build(c, xr_lir_set_terminator(c->module, entry, &branch))) return false;
     XrLirValue open_failure[2] = {{0}};
-    if (probe->op == XR_LIR_SCOPE_OPEN_FAILED) {
+    if (scope_open) {
         open_failure[0] = probe->operands[0];
         XrLirInstruction take = {.op=XR_LIR_SCOPE_OPEN_STATUS,.type=XR_LIR_I64,
             .source=probe->source,.operands=open_failure,.operand_count=1};
@@ -1361,7 +1380,11 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
         if (!lower_build(c, xr_lir_emit_effect(c->module, cleanup, &drain))) return false;
         failure_op = XR_LIR_SCOPE_RAISE_DRAINED;
     }
-    if (!lower_cleanup_unwind(f, cleanup, frontier, 0, NULL, NULL, false)) return false;
+    if (scope_pipe &&
+        !lower_scope_capture_pending(f,cleanup,scope_open ? open_failure : scope_sleep ? &group : probe->operands,
+            scope_open,probe->source)) return false;
+    if (!lower_cleanup_unwind(f,cleanup,scope_pipe ? scope_pipe : frontier,0,NULL,NULL,scope_pipe != 0))
+        return false;
     for (uint32_t a = 0; a < owners->count; ++a) {
         XrLirValue failed, continued;
         if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a, &continued)) ||
@@ -1373,16 +1396,17 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
     }
     bool awaiting = failure_op == XR_LIR_TASK_AWAIT_RAISE;
     if (!lower_guard_release_tasks(f,b,cleanup,probe->source,awaiting ? probe->operands[0].id : 0)) return false;
-    XrLirInstruction raise = {.op=failure_op,.type=XR_LIR_UNIT,.source=probe->source,
+    XrLirInstruction raise = {.op=scope_pipe ? XR_LIR_SCOPE_PROPAGATE_PENDING : failure_op,
+        .type=XR_LIR_UNIT,.source=probe->source,
         .operands=awaiting ? probe->operands : NULL,.operand_count=awaiting};
     if (deadline) raise.bits = XR_LIR_TEST_DEADLINE_GUARD;
     for (uint32_t p = 0; awaiting && p < f->source->parameter_count; ++p)
         if (f->values[p].id == probe->operands[0].id) raise.bits = XR_LIR_AWAIT_BORROWED;
-    if (scope_sleep || scope_join) {
+    if (!scope_pipe && (scope_sleep || scope_join)) {
         raise.operands = scope_sleep ? &group : probe->operands;
         raise.operand_count = 1;
     }
-    if (probe->op == XR_LIR_SCOPE_OPEN_FAILED) {
+    if (!scope_pipe && scope_open) {
         raise.operands = open_failure;
         raise.operand_count = 2;
     }
