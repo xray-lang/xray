@@ -7,6 +7,8 @@
   "borrowed_discard": {"exit": 0, "stdout": "work\ndone\n", "stderr": ""},
   "borrowed_suspend": {"exit": 0, "stdout": "10\n", "stderr": ""},
   "borrowed_timeout": {"exit": 0, "stdout": "9\n9\n-1\n", "stderr": ""},
+  "discarded_loop": {"exit": 0, "stdout": "13\n", "stderr": ""},
+  "discarded_loop_error": {"exit": 0, "stdout": "alive\n", "stderr": "[Unobserved Error] task #1 (fail), result 0 at {source}:3:19\n"},
   "module_const": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "module_const_typed": {"exit": 0, "stdout": "5\ncaught\n", "stderr": ""},
   "module_const_unobserved": {"exit": 0, "stdout": "alive\n", "stderr": "[Unobserved Error] task #1 (fail), result 0 at {source}:4:7\n"},

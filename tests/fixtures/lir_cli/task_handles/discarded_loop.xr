@@ -1,0 +1,23 @@
+import { CountdownLatch } from sync
+
+const start = CountdownLatch(1)
+const done = CountdownLatch(4)
+const total = Atomic<i64>(0)
+
+fn extra() {
+    start.wait()
+    total.fetchAdd(10)
+    done.done()
+}
+
+for (i in 0..3) {
+    if (i == 0) { go extra() }
+    go fn() {
+        start.wait()
+        total.fetchAdd(i)
+        done.done()
+    }()
+}
+start.done()
+done.wait()
+print(total.load())

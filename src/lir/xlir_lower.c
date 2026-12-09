@@ -203,7 +203,7 @@ typedef struct LowerTaskPredecessor {
     bool multiple;
 } LowerTaskPredecessor;
 
-enum { LOWER_TASK_TEMPORARY = 1, LOWER_TASK_CONSUMING_AWAIT, LOWER_TASK_FIRST_SLOT };
+enum { LOWER_TASK_TEMPORARY = 1, LOWER_TASK_DISCARDED, LOWER_TASK_CONSUMING_AWAIT, LOWER_TASK_FIRST_SLOT };
 
 typedef struct LowerFunction {
     Lower *owner;
@@ -3502,6 +3502,30 @@ static bool lower_capture_owns_atomic(const Lower *c, const XrXirInstruction *re
     return false;
 }
 
+/* A direct go already carries the worker and its scalar captures. The
+ * unobserved literal's Frame would only duplicate those values. Keep the
+ * checked reference itself for lexical, placement and Sendable proofs. */
+static bool lower_direct_worker_reference(Lower *c, const XrXirBlock *block,
+    const XrXirFunction *f, const XrXirInstruction *op) {
+    if (xr_lir_scope_worker_reference(block, f, op)) return true;
+    if (op->op != XR_XIR_FUNCTION_REF || op + 1 >= f->instructions + block->first + block->count)
+        return false;
+    const XrXirInstruction *spawn = op + 1;
+    if (!xr_xir_op_is_spawn(spawn->op) || xr_xir_op_is_scoped_spawn(spawn->op) ||
+        spawn->immediate != op->immediate || op->args[1] > spawn->args[1] ||
+        op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0] ||
+        spawn->args[0] > f->operand_count || spawn->args[1] > f->operand_count - spawn->args[0])
+        return false;
+    for (uint32_t p = 0; p < op->args[1]; ++p) {
+        uint32_t capture = f->operands[op->args[0] + p];
+        if (capture != f->operands[spawn->args[0] + p] ||
+            lir_pod_scalar(lower_type(c, xr_xir_operand_type(f, capture))) >= XR_POD_SCALAR_COUNT)
+            return false;
+    }
+    XirLexicalFunction lexical = {0};
+    return xr_xir_compile_lexical_function(c->request->closed, c->function, &lexical) == XR_XIR_OK;
+}
+
 static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     if (lower_buffer_pointer_operation(op->op)) return lower_buffer_pointer_admit(c, f, op);
     if (lower_buffer_scoped_call(c, op)) return lower_buffer_scoped_admit(c, f, op);
@@ -4316,7 +4340,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             c->instruction = i;
             const XrXirInstruction *instruction = &f->instructions[i];
-            if (xr_lir_scope_worker_reference(block, f, instruction)) {
+            if (lower_direct_worker_reference(c, block, f, instruction)) {
                 if (!lower_scope_reference_uses(c, f, &scope_reference_uses)) { good = false; break; }
                 if (lower_unused_scope_reference(c, f, i, scope_reference_uses)) continue;
             }
@@ -5821,7 +5845,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         !lower_managed_type(f->owner, lower_type(c, op->type)))
         return lower_value(f, op->args[0], &f->values[result]);
     if (op->op == XR_XIR_FUNCTION_REF) {
-        if (xr_lir_scope_worker_reference(&f->source->blocks[b], f->source, op)) {
+        if (lower_direct_worker_reference(c, &f->source->blocks[b], f->source, op)) {
             if (!lower_scope_reference_uses(c, f->source, &f->scope_reference_uses)) return false;
             if (lower_unused_scope_reference(c, f->source, i, f->scope_reference_uses)) return true;
         }
@@ -6676,7 +6700,7 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
 static bool lower_managed_copy(LowerFunction *, uint32_t, XrLirValue, XrLirValue *);
 #include "xlir_lower_string.inc.c"
 #include "xlir_lower_view.inc.c"
-static bool lower_array_task_release(LowerFunction *f, uint32_t b, uint32_t definition) {
+static bool lower_release_task_definition(LowerFunction *f, uint32_t b, uint32_t definition) {
     if (!definition) return true;
     uint32_t owner = f->source->parameter_count + definition - 1;
     XrLirValue value = {0};
@@ -6744,7 +6768,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
     const XrXirInstruction *pipe_close = lower_pipe_cleanup_call(c, c->function);
     c->block = b;
     if (!lower_lexical_block(f, b)) return false;
-    if (f->array_task_resume && !lower_array_task_release(f, b, f->array_task_resume[b])) return false;
+    if (f->array_task_resume && !lower_release_task_definition(f, b, f->array_task_resume[b])) return false;
     uint32_t position = f->phis[b] + (lower_invoke_parameter(f,b) != XR_LIR_TYPE_INVALID);
     if (f->cell_count)
         memset(f->current, 0, (size_t) f->cell_count * sizeof(*f->current));
@@ -6919,7 +6943,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         /* A Thread read retires its Array-read owner itself, after the read. */
         if (!handled && !lower_thread_instruction(f, b, i, &handled)) return false;
         if (f->array_task_release && op->op != XR_XIR_THREAD_JOIN && op->op != XR_XIR_THREAD_DONE &&
-            !lower_array_task_release(f, b, f->array_task_release[i])) return false;
+            !lower_release_task_definition(f, b, f->array_task_release[i])) return false;
         if (!handled && lower_binding_storage(f, op)) {
             XrLirValue arguments[2] = {{0}};
             bool create = op->op == XR_XIR_CELL_NEW, read = op->op == XR_XIR_CELL_READ;
@@ -7031,6 +7055,8 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             }
         } else if (!handled && (xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_CALL || op->op == XR_XIR_PRINT || op->op == XR_XIR_CALL_INDIRECT)) {
             if (!lower_call(f, b, i)) return false;
+            if (f->task_lifetimes && f->task_lifetimes[i] == LOWER_TASK_DISCARDED &&
+                !lower_release_task_definition(f, b, i + 1)) return false;
             if (f->task_lifetimes && f->task_lifetimes[i] >= LOWER_TASK_FIRST_SLOT) {
                 XrLirInstruction track = {.op=XR_LIR_TASK_TRACK,.type=XR_LIR_UNIT,
                     .source=lower_source(c),.bits=f->task_lifetimes[i] - LOWER_TASK_FIRST_SLOT,
@@ -7489,7 +7515,7 @@ static bool lower_task_lifetimes(LowerFunction *f) {
         const XrXirInstruction *op = &body->instructions[i];
         relevant |= lower_array_task_owner(f, op) || (op->op == XR_XIR_ARRAY_PUSH &&
             lower_task_type(f->owner, xr_xir_operand_type(body, op->args[1]))) ||
-            op->op == XR_XIR_GO;
+            (xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op));
     }
     if (!relevant) return true;
     uint32_t *uses = lower_alloc(f->owner, body->instruction_count, sizeof(*uses));
@@ -7522,6 +7548,11 @@ static bool lower_task_lifetimes(LowerFunction *f) {
             xr_xir_op_is_spawn(body->instructions[v - body->parameter_count].op) &&
             !xr_xir_op_is_scoped_spawn(body->instructions[v - body->parameter_count].op)) uses[v - body->parameter_count] = 2;
     }
+    for (uint32_t n = 0; n < lexical.event_count; ++n) {
+        uint32_t value = lexical.events[n].value;
+        if (value >= body->parameter_count && value - body->parameter_count < body->instruction_count &&
+            !uses[value - body->parameter_count]) uses[value - body->parameter_count] = 2;
+    }
     /* A Unit await can omit its result marker. Retire its owned input on
      * the normal landing only when that edge exclusively enters the block. */
     uint8_t *incoming = lower_alloc(f->owner, body->block_count, 1);
@@ -7540,8 +7571,14 @@ static bool lower_task_lifetimes(LowerFunction *f) {
         const XrXirBlock *block = &body->blocks[b];
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             const XrXirInstruction *op = &body->instructions[i];
-            if ((xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op)) || lower_array_task_owner(f, op))
-                ++task_owners;
+            bool ordinary_spawn = xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op);
+            if (ordinary_spawn && status == XR_XIR_OK && !uses[i]) {
+                /* No operand or lexical binding owns the result. The scheduler
+                 * keeps the child alive after the caller drops its handle. */
+                f->task_lifetimes[i] = LOWER_TASK_DISCARDED;
+                continue;
+            }
+            if (ordinary_spawn || lower_array_task_owner(f, op)) ++task_owners;
             uint32_t owner = op->op == XR_XIR_TASK_AWAIT ? lower_observed_local_task(f, block, i, uses, &lexical) : 0;
             if (owner) {
                 awaits[owner - 1] = i + 1;
