@@ -13,10 +13,15 @@ fn exercise() {
     const objects = runtime.liveObjects()
     var retained: Array<i64> = [3, 5]
     retained.push(7)
-    print(runtime.liveBytes() > bytes)
-    print(runtime.liveObjects() > objects)
+    const bytesGrew = runtime.liveBytes() > bytes
+    const objectsGrew = runtime.liveObjects() > objects
     const job = go observe()
-    print(await job)
+    const observed = await job
+    // Formatting Bool creates temporary objects in the worker's shared counters.
+    // Print after the worker has measured its own allocation.
+    print(bytesGrew)
+    print(objectsGrew)
+    print(observed)
     print(retained[2])
 }
 
