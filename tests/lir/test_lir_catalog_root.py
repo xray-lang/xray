@@ -2046,10 +2046,11 @@ def run_json_generic_record_encoding(args, work):
     }
     for provider in providers:
         shutil.copyfile(fixtures / provider, work / provider)
+    warm_env = dict(os.environ, XRAY_STDLIB_PATH=str(args.source_root / "stdlib"))
     for case, (source, diagnostic) in denied_cases.items():
         warm_source = work / f"{case}.xr"
         warm_source.write_bytes(source)
-        warm = invoke(work, f"{case}-warm", [args.binary, "check", warm_source])
+        warm = invoke(work, f"{case}-warm", [args.binary, "check", warm_source], env=warm_env)
         require(warm[:2] == (1, b"") and warm[2].rstrip().endswith(diagnostic), warm)
         cold_source = consumer.parent / warm_source.name
         shutil.copyfile(warm_source, cold_source)
@@ -2099,10 +2100,11 @@ def run_json_generic_class_encoding(args, work):
     }
     for provider in providers:
         shutil.copyfile(fixtures / provider, work / provider)
+    warm_env = dict(os.environ, XRAY_STDLIB_PATH=str(args.source_root / "stdlib"))
     for case, (source, diagnostic) in denied_cases.items():
         warm_source = work / f"{case}.xr"
         warm_source.write_bytes(source)
-        warm = invoke(work, f"{case}-warm", [args.binary, "check", warm_source])
+        warm = invoke(work, f"{case}-warm", [args.binary, "check", warm_source], env=warm_env)
         require(warm[:2] == (1, b"") and warm[2].rstrip().endswith(diagnostic), warm)
         cold_source = consumer.parent / warm_source.name
         shutil.copyfile(warm_source, cold_source)
