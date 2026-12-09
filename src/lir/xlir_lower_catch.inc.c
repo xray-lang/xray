@@ -155,7 +155,8 @@ static XrXirType lower_catch_input(const Lower *c,const XrXirFunction *f,uint32_
         return xr_xir_operand_type(f,producer->args[0]);
     if (producer->op==XR_XIR_PHI && index<f->blocks[block].first)
         return lower_catch_type(c,f,input[1]);
-    return XR_XIR_UNIT;
+    /* A TaskResult.Error projection already recovers its declared fieldless E. */
+    return lower_task_result_error(c,f,producer);
 }
 
 /* Closed Checked verifies exact incoming pairs and dominance on the edge.

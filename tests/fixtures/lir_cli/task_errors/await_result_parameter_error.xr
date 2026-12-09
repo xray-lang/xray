@@ -1,0 +1,33 @@
+enum Failure { First, Second }
+enum OtherFailure { First, Second }
+
+fn work(mode: i64) throws(Failure) -> i64 {
+    if (mode == 1) { throw Failure.Second }
+    return 42
+}
+
+fn report(result: TaskResult<i64, Failure>) {
+    match (result) {
+        TaskResult.Error { error } => {
+            try { throw error }
+            catch (wrong: OtherFailure) { print("wrong error type") }
+            catch (failure: Failure) {
+                match (failure) {
+                    Failure.First => { print("first") },
+                    Failure.Second => { print("second") },
+                }
+            }
+        },
+        TaskResult.Success { value } => { print(value) },
+        _ => { print("unexpected outcome") },
+    }
+}
+
+fn main() {
+    var failed = go work(1)
+    var succeeded = go work(0)
+    report(failed.awaitResult())
+    report(succeeded.awaitResult())
+}
+
+main()

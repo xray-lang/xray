@@ -2,6 +2,7 @@
   "await_i64": {"exit": 0, "stdout": "42\nb failed\n", "stderr": ""},
   "await_result": {"exit": 0, "stdout": "42\nerror\n", "stderr": ""},
   "await_result_variants": {"exit": 0, "stdout": "0\nerror\nerror\nerror\n40\n", "stderr": ""},
+  "await_result_parameter_error": {"exit": 0, "stdout": "second\n42\n", "stderr": ""},
   "await_string": {"exit": 0, "stdout": "v5\nb failed\n", "stderr": ""},
   "await_unit": {"exit": 0, "stdout": "5\nb failed\n", "stderr": ""},
   "await_variants": {"exit": 0, "stdout": "ok 0\nbad\nworse\nworst\nok 40\n", "stderr": ""},
