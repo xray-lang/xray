@@ -141,7 +141,7 @@ class NativeDeclarations(unittest.TestCase):
         header, members = schema.parse_source(source, self.prelude)
         self.assertEqual(header[:3], (13, 'f64', ()))
         admitted = [m for m in members if m.operation != 'NONE']
-        self.assertEqual(len(admitted), 8)
+        self.assertEqual(len(admitted), 9)
         member = next(m for m in admitted if m.operation == 'F64_TRY_PARSE')
         self.assertEqual((member.name, member.operation, member.static, member.lowered,
                           member.allocation, member.failures, member.ownership),
@@ -467,7 +467,7 @@ class StringBuilder {
                     self.assertNotEqual(target.stat().st_mtime_ns, expected[relative][1], relative)
 
     def test_scalar_complete_contracts_and_fail_closed_mutations(self):
-        for stem, identity, total, admitted in [('f64',13,12,8),('bool',14,2,2),('rune',15,6,3)]:
+        for stem, identity, total, admitted in [('f64',13,12,9),('bool',14,2,2),('rune',15,6,3)]:
             source = (ROOT / 'stdlib/types' / (stem+'.xr')).read_text(encoding='utf-8')
             header, members = schema.parse_source(source, self.prelude)
             self.assertEqual((identity,stem,()),header[:3])
@@ -476,6 +476,8 @@ class StringBuilder {
             self.assertNotIn('xr_native_def_'+stem,embed.render(ROOT / 'stdlib/types'))
         bad = [
             ('f64','abs() -> f64','abs() -> i64'),
+            ('f64','sqrt() -> f64','sqrt() -> i64'),
+            ('f64','FLOAT_SQRT allocation=no_heap','FLOAT_SQRT allocation=may_heap'),
             ('f64','FLOAT_TO_I64 allocation=no_heap failures=numeric_range','FLOAT_TO_I64 allocation=no_heap failures=none'),
             ('f64','FLOAT_FLOOR allocation=no_heap','FLOAT_FLOOR allocation=may_heap'),
             ('f64','FLOAT_IS_NAN','UNKNOWN_OPERATION'),
