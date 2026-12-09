@@ -1492,9 +1492,9 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         }
         uint32_t id = v->operands[i];
         if (f->task_parameter_errors && xr_lir_internal_task_borrowed(&f->values[id - 1]) &&
-            xr_lir_internal_task_error(m, f, id) && v->op != XR_LIR_CALL &&
+            xr_lir_internal_task_error(m, f, id) && v->op != XR_LIR_CALL && v->op != XR_LIR_GO &&
             v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL && v->op != XR_LIR_TASK_CANCEL) {
-            message = "typed Task formal requires a direct call or observation";
+            message = "typed Task formal requires a direct call, go or observation";
             goto invalid;
         }
     }
@@ -1858,7 +1858,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if ((v->bits & XR_LIR_GO_THREAD) &&
             (prefix || (v->bits & ~(uint64_t)XR_LIR_GO_THREAD) != XR_LIR_GO_PINNED)) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
-        if (worker->generator || worker->task_parameter_errors) goto invalid;
+        if (worker->generator || (worker->task_parameter_errors &&
+            (prefix || (v->bits & (XR_LIR_GO_THREAD | XR_LIR_GO_MAIN | XR_LIR_GO_BACKGROUND | XR_LIR_GO_PINNED))))) goto invalid;
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
         /* A worker's business error reaches its observer, or its group's
          * join, as the variant ordinal, so only a fieldless error enum
@@ -1871,6 +1872,11 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         for (uint32_t a = 0; a < arguments; ++a) {
             const XrLirValueData *actual = &f->values[v->operands[a + prefix] - 1];
             if (worker->parameter_types[a] != actual->type) goto invalid;
+            if (xr_lir_task_handle(actual->type) && xr_lir_internal_task_error(m, f, v->operands[a + prefix]) !=
+                xr_lir_internal_task_parameter_error(worker, a)) {
+                message = "Task spawn argument and formal have different business error types";
+                goto invalid;
+            }
             if (actual->type == XR_LIR_I64) continue;
             if (worker->consumed_parameter_count || xr_lir_channel_byte_array_endpoint(actual->type)) goto invalid;
             if (xr_lir_channel_endpoint(actual->type) || ((actual->type == XR_LIR_STRING || xr_lir_task_atomic_argument(actual->type) ||
@@ -2755,7 +2761,8 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                 /* A worker's business error is observed only where the
                  * receiver is checked against the worker's signature. */
                 bool typed = xr_lir_internal_task_error(m, f, id + 1) != 0;
-                if (typed && v->op != XR_LIR_CALL && v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL &&
+                if (typed && v->op != XR_LIR_CALL && v->op != XR_LIR_GO && v->op != XR_LIR_TASK_AWAIT &&
+                    v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL &&
                     v->op != XR_LIR_TASK_TIMEOUT_ERROR && v->op != XR_LIR_TASK_CANCEL && !release)
                     error = "typed task requires its verified error receiver";
                 if (!(live[bit / 8] & mask) || (v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_TRACK &&

@@ -2988,9 +2988,9 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             XrLirType formal = lower_type(c, worker->parameters[a]);
             if (xr_lir_channel_byte_array_endpoint(formal))
                 return lower_unsupported(c, "go byte-array channel endpoint argument");
-            /* A Task argument gives the worker an owner of its own. Only the
-             * go that produced a handle names its worker's business error. */
-            bool task = xr_lir_task_handle(formal) && lower_task_error(c, worker->parameters[a]) == XR_XIR_NEVER;
+            /* A direct go retains each Task argument for its worker. */
+            bool task = xr_lir_task_handle(formal) &&
+                (lower_task_error(c, worker->parameters[a]) == XR_XIR_NEVER || op->op == XR_XIR_GO);
             if (!worker->consume_parameter_count && (xr_lir_channel_endpoint(formal) || formal == XR_LIR_STRING ||
                 xr_lir_task_atomic_argument(formal) || task ||
                 (xir_task_local_key_type(c->source->types,worker->parameters[a]) && xr_lir_task_key_argument(c->module,formal))) &&

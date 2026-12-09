@@ -1,0 +1,54 @@
+enum Failure { Bad, Offline }
+
+fn diagnosticWorker(ready: Receiver<i64>, mode: i64) throws(Failure) -> i64 {
+    ready.recv()
+    if (mode == 1) { throw Failure.Offline }
+    if (mode == 2) { assert(false, "worker panic") }
+    return 42
+}
+
+fn diagnosticWatcher(name: string, job: Task<i64, Failure>, notices: Sender<string>) {
+    var handle = job
+    match (handle.awaitResult()) {
+        TaskResult.Success { value: _ } => { notices.send(name + ":completed") },
+        TaskResult.Error { error } => {
+            try { throw error }
+            catch (failure: Failure) {
+                match (failure) {
+                    Failure.Bad => { notices.send(name + ":bad") },
+                    Failure.Offline => { notices.send(name + ":offline") },
+                }
+            }
+        },
+        TaskResult.Panic { info: _ } => { notices.send(name + ":panic") },
+        TaskResult.Cancelled => { notices.send(name + ":cancelled") },
+    }
+}
+
+fn launch(prefix: string, ready: Receiver<i64>, mode: i64, notices: Sender<string>) {
+    var job = go diagnosticWorker(ready, mode)
+    go diagnosticWatcher(prefix + "-job", job, notices)
+    if (mode == 3) { job.cancel() }
+}
+
+fn observe(prefix: string, mode: i64) {
+    const (start, ready) = Channel<i64>(1)
+    const (notices, reports) = Channel<string>(1)
+    launch(prefix, ready, mode, notices)
+    if (mode != 3) { start.send(1) }
+    match (reports.recv()) {
+        Recv.Value { value } => { print(value) },
+        _ => { print("missing report") },
+    }
+    start.close()
+    notices.close()
+}
+
+fn main() {
+    observe("index", 0)
+    observe("delivery", 1)
+    observe("refresh", 2)
+    observe("maintenance", 3)
+}
+
+main()

@@ -295,14 +295,15 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         uint32_t slot=code->locations[access.result].index;
         if (state->state[slot]!=RBC_EMPTY) return false;
         const XrRbcValueCode *worker=xr_rbc_module_value_code(state->module,access.index);
-        if (worker && worker->task_parameter_errors) return false;
+        if (worker && worker->task_parameter_errors && access.window) return false;
         const uint32_t *args = rbc_value_arguments(code, access);
         for (uint32_t p = 0; p < access.count; ++p) {
             if (rbc_task_argument(state->module, code, args[p])) {
                 if (!rbc_value_flow_read(state, code, args[p], &incoming)) return false;
             } else if (code->locations[args[p]].kind == XR_RBC_VALUE_REGISTER &&
                 xr_rbc_task_handle(rbc_register_kind(state->function, code->locations[args[p]].index))) {
-                if (!rbc_task_error_matches(state, code->locations[args[p]].index, 0)) return false;
+                if (!rbc_task_error_matches(state, code->locations[args[p]].index,
+                    rbc_task_formal_error(worker, p))) return false;
             } else if (!rbc_value_flow_bits(state, code, args[p])) return false;
         }
         state->state[slot]=RBC_TASK_OWNED;

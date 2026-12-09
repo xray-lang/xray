@@ -962,6 +962,11 @@ static const char *c_task_worker_prefix(const LirC *c, const XrLirFunctionView *
     return may_suspend ? "xrl_start" : "xrl_worker";
 }
 
+static const char *c_task_argument_member(XrLirType type) {
+    if (type == XR_LIR_I64 || type == XR_LIR_I1) return "scalar";
+    return xr_lir_task_handle(type) ? "task" : "managed";
+}
+
 static void c_task_worker(LirC *c, bool may_suspend) {
     uint32_t count = xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types);
     bool has_state = count != c->view.parameter_count;
@@ -1017,7 +1022,7 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     } else for (uint32_t a = 0; a < count; ++a) {
         if (separated) c_text(c, ", ");
         c_format(c, "args[%" PRIu32 "]", a);
-        if (mixed) c_text(c, c->view.parameter_types[a] == XR_LIR_I64 ? ".as.scalar" : ".as.managed");
+        if (mixed) c_format(c, ".as.%s", c_task_argument_member(c->view.parameter_types[a]));
         separated = true;
     }
     if (has_state) {
@@ -1073,8 +1078,7 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, const
                 xr_lir_task_key_argument(c->request->module,types[a]) ? "TASK_LOCAL_KEY" : "I64";
             break;
         }
-        c_format(c, "{.kind=XRT_TASK_ARGUMENT_%s, .as.%s=", kind,
-            (types[a] == XR_LIR_I64 || types[a] == XR_LIR_I1) ? "scalar" : xr_lir_task_handle(types[a]) ? "task" : "managed");
+        c_format(c, "{.kind=XRT_TASK_ARGUMENT_%s, .as.%s=", kind, c_task_argument_member(types[a]));
         c_value(c, v->operands[a]);
         c_text(c, "}");
     }

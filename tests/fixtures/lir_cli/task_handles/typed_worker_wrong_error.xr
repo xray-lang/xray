@@ -1,0 +1,12 @@
+enum Failure { First, Second }
+enum OtherFailure { First, Second }
+
+fn fail() throws(Failure) -> i64 { throw Failure.Second }
+fn observe(job: Task<i64, OtherFailure>) -> i64 { return 1 }
+
+fn main() {
+    const job = go fail()
+    const observer = go observe(job)
+    print(await observer)
+}
+main()
