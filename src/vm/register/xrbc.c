@@ -586,7 +586,8 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_SCOPE_WATCH_UNIT: case XR_RBC_SCOPE_WATCH_CAPTURE:
         return xr_rbc_module_code_owner(module) && a < registers && b < registers &&
             rbc_register_kind(function,a) == XR_RBC_TASK_GROUP &&
-            rbc_register_kind(function,b) == (op == XR_RBC_SCOPE_WATCH_CAPTURE ? XR_RBC_TASK_CAPTURE : XR_RBC_TASK_UNIT) && !c && pc &&
+            rbc_register_kind(function,b) == (op == XR_RBC_SCOPE_WATCH_CAPTURE ? XR_RBC_TASK_CAPTURE : XR_RBC_TASK_UNIT) &&
+            c < (op == XR_RBC_SCOPE_WATCH_CAPTURE ? XRT_SCOPE_CAPTURE_SLOTS : 1u) && pc &&
             xr_rbc_word_op(function->code[pc - 1]) == XR_RBC_SCOPE_MEMBER &&
             ((function->code[pc - 1] >> 8) & 0xffffu) == (a | (b << 8));
     case XR_RBC_SCOPE_AWAIT_UNIT:

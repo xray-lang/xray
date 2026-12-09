@@ -1681,7 +1681,7 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     case XR_LIR_SCOPE_WATCH_UNIT:
         return rbc_lir_emit(c, XR_RBC_SCOPE_WATCH_UNIT, c->slots[i->operands[0]], c->slots[i->operands[1]], 0, 0);
     case XR_LIR_SCOPE_WATCH_CAPTURE:
-        return rbc_lir_emit(c, XR_RBC_SCOPE_WATCH_CAPTURE, c->slots[i->operands[0]], c->slots[i->operands[1]], 0, 0);
+        return rbc_lir_emit(c, XR_RBC_SCOPE_WATCH_CAPTURE, c->slots[i->operands[0]], c->slots[i->operands[1]], (uint32_t)i->bits, 0);
     case XR_LIR_SCOPE_AWAIT_UNIT:
         return rbc_lir_emit(c, XR_RBC_SCOPE_AWAIT_UNIT, c->slots[i->operands[0]], result, 0, 0);
     case XR_LIR_SCOPE_JOIN_CHECK:

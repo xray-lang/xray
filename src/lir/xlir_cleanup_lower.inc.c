@@ -1130,6 +1130,7 @@ static bool lower_cleanup_arithmetic_edge(LowerFunction *f, uint32_t b, const Xr
 /* Guard successors share the live block owners. The failure edge retires
  * them after the defers and the normal edge resumes with the same owners. */
 typedef struct LowerGuardOwners {
+    bool capture_carriers;
     uint32_t *forward;
     XrLirValue *values;
     XrLirType *types;
@@ -1160,7 +1161,8 @@ static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwn
         if (value->held || (receiver ? class_owner :
                 !bytes && !capture && value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type) &&
                 !xr_lir_iterator_handle(value->type) && !xr_lir_channel_pair(c->module, value->type) &&
-                !xr_lir_string_receive_layout(c->module, value->type)))
+                !xr_lir_string_receive_layout(c->module, value->type) &&
+                !(owners->capture_carriers && xr_lir_capture_result_type(c->module,value->type))))
             return lower_unsupported(c, "guarded cleanup with an unsupported live owner");
         class_owner |= receiver;
         ++owners->count;

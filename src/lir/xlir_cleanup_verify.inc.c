@@ -1249,15 +1249,12 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
                 if (spawn->op != XR_LIR_SCOPED_GO || spawn->operands[0] != probe->operands[0] ||
                     (retire->op != XR_LIR_TASK_RELEASE && retire->op != XR_LIR_SCOPE_WATCH_UNIT &&
                      retire->op != XR_LIR_SCOPE_WATCH_CAPTURE)) return false;
-                if (retire->op != XR_LIR_TASK_RELEASE) {
+                if (retire->op == XR_LIR_SCOPE_WATCH_UNIT) {
                     if (term->op != XR_LIR_CONDBR) return false;
-                    bool capture = retire->op == XR_LIR_SCOPE_WATCH_CAPTURE;
                     uint32_t success = term->edges[1].target - 1;
                     const XrLirInstructionView *await = &f->blocks[success].instructions[0].view;
-                    if (!lir_cleanup_one_predecessor(g,success) ||
-                        await->op != (capture ? XR_LIR_SCOPE_AWAIT_CAPTURE : XR_LIR_SCOPE_AWAIT_UNIT) ||
-                        await->operands[0] != probe->operands[0] ||
-                        (capture && await->type != m->functions[spawn->callee - 1].result)) return false;
+                    if (!lir_cleanup_one_predecessor(g,success) || await->op != XR_LIR_SCOPE_AWAIT_UNIT ||
+                        await->operands[0] != probe->operands[0]) return false;
                 }
             }
             XrLirOp raise = lir_cleanup_guard_raise(probe->op, scoped);
@@ -1273,15 +1270,14 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
                     return false;
             }
         }
-        if (first->op == XR_LIR_SCOPE_AWAIT_UNIT || first->op == XR_LIR_SCOPE_AWAIT_CAPTURE) {
+        if (first->op == XR_LIR_SCOPE_AWAIT_UNIT) {
             if (!lir_cleanup_one_predecessor(g,b)) return false;
             uint32_t pred = g->predecessors[g->offsets[b]];
             const XrLirBlockData *check = &f->blocks[pred];
             const XrLirInstructionView *branch = lir_terminator(f,pred);
             if (check->instruction_count < 4 || branch->op != XR_LIR_CONDBR || branch->edges[1].target != b + 1 ||
                 check->instructions[check->instruction_count - 2].view.op != XR_LIR_SCOPE_SUBMIT_FAILED ||
-                check->instructions[check->instruction_count - 3].view.op !=
-                    (first->op == XR_LIR_SCOPE_AWAIT_CAPTURE ? XR_LIR_SCOPE_WATCH_CAPTURE : XR_LIR_SCOPE_WATCH_UNIT))
+                check->instructions[check->instruction_count - 3].view.op != XR_LIR_SCOPE_WATCH_UNIT)
                 return false;
         }
         if (first->op == XR_LIR_SCOPE_FINISH_OK) {

@@ -84,6 +84,7 @@ def main():
             "os.verifyCaptureTaskFailures()\nos.verifyScopedCapture()\nos.verifyScopedCaptureFailures()\n"
             "os.verifyOnePipe()\n"
             f"assert(os.drainChild({json.dumps(sys.executable)}, {json.dumps(str(child))}) == 47)\n"
+            f"assert(os.drainChild({json.dumps(sys.executable)}, {json.dumps(str(child))}, 1) == 47)\n"
             'print("both streams retired")\n', encoding="utf-8", newline="\n")
         env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR="1")
 
@@ -107,7 +108,7 @@ def main():
         assert built[0] == 0 and not built[2] and executable.is_file(), built
         expected = (0, b"capture owners\ncapture task owners\ncapture task cancellation and panic\n"
                     b"scoped capture owners\ncapture sibling retired\ncapture scope retired\n"
-                    b"capture worker retired\ncancelled capture scope retired\n"
+                    b"capture worker retired\ncapture worker retired\ncancelled capture scope retired\n"
                     b"one pipe retired\nboth streams retired\n", b"")
         for workers in ("1", "4"):
             options = dict(env, XRAY_WORKERS=workers)
@@ -116,10 +117,27 @@ def main():
             assert vm == native == expected, (workers, vm, native)
             print(f"capture owner and genuine dual drain matched with {workers} worker(s)")
 
+        duplicate = work / "duplicate.xr"
+        duplicate.write_text("import os\nos.verifyDuplicateCapture()\n", encoding="utf-8", newline="\n")
+        module.write_text(code + """
+export fn verifyDuplicateCapture() {
+    scope {
+        const pending = go capturedAfter(1, 1)
+        await pending
+        await pending
+    }
+}
+""", encoding="utf-8", newline="\n")
+        rejected = work / "rejected"
+        for mode, args in (("vm", [xray, "run", duplicate]),
+                           ("native", [xray, "build", "--native", duplicate, "-o", rejected])):
+            status, stdout, stderr = run(f"duplicate-scope-{mode}", args)
+            assert status == 1 and not stdout and b"task scope with non-linear body control flow" in stderr
+            assert not rejected.exists()
+
         module.write_text(code.replace("_CapturedOutput", "_OtherOutput"), encoding="utf-8", newline="\n")
         direct = work / "direct.xr"
         direct.write_text("import os\nos.verifyCaptures()\n", encoding="utf-8", newline="\n")
-        rejected = work / "rejected"
         status, stdout, stderr = run("unrelated", [xray, "build", "--native", direct, "-o", rejected])
         assert status == 1 and not stdout and b"task continuation signature" in stderr
         assert not rejected.exists()

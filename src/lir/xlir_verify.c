@@ -1588,6 +1588,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_MODULE_READY && v->op != XR_LIR_STATE_CONSTRUCT &&
         v->op != XR_LIR_STATE_INITIALIZE && v->op != XR_LIR_STATE_REFERENCE &&
         v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_SCOPE_BEGIN &&
+        v->op != XR_LIR_SCOPE_WATCH_CAPTURE && v->op != XR_LIR_SCOPE_AWAIT_CAPTURE &&
         v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_FUNCTION_BIND &&
         v->op != XR_LIR_CHECKED_CHANNEL_FIELD && v->op != XR_LIR_CHECKED_TASK_AGGREGATE &&
         v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_CLASS_FIELD &&
@@ -1919,15 +1920,15 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     if (v->op == XR_LIR_SCOPE_WATCH_UNIT || v->op == XR_LIR_SCOPE_WATCH_CAPTURE) {
         XrLirType task = v->op == XR_LIR_SCOPE_WATCH_CAPTURE ? XR_LIR_TASK_CAPTURE : XR_LIR_TASK_UNIT;
         const XrLirInstructionView *spawn = xr_lir_internal_value_definition(f,v->operands[1]);
-        if (v->type != XR_LIR_UNIT || v->bits || f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP ||
-            !spawn || spawn->op != XR_LIR_SCOPED_GO ||
+        if (v->type != XR_LIR_UNIT || v->bits >= (task == XR_LIR_TASK_CAPTURE ? XR_LIR_SCOPE_CAPTURE_SLOTS : 1u) ||
+            f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP || !spawn || spawn->op != XR_LIR_SCOPED_GO ||
             spawn->type != task || spawn->operands[0] != v->operands[0] ||
             xr_lir_internal_task_error(m,f,v->operands[1]) ||
             xr_lir_internal_value_definition(f,v->operands[0])->bits != XR_LIR_SCOPE_CHECKED) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_SCOPE_AWAIT_CAPTURE) {
-        if (v->bits || !xr_lir_capture_result_type(m,v->type) ||
+        if (v->bits >= XR_LIR_SCOPE_CAPTURE_SLOTS || !xr_lir_capture_result_type(m,v->type) ||
             f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP ||
             xr_lir_internal_value_definition(f,v->operands[0])->bits != XR_LIR_SCOPE_CHECKED) goto invalid;
         return XR_LIR_OK;
@@ -2675,6 +2676,11 @@ static bool lir_tracked_task_operation(const XrLirInstructionView *v) {
     }
 }
 
+typedef struct LirTaskGroupFlow {
+    uint32_t group;
+    XrLirType captures[XR_LIR_SCOPE_CAPTURE_SLOTS];
+} LirTaskGroupFlow;
+
 static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
     const uint8_t *yielding, XrLirDiagnostic *d) {
     uint32_t count = 0;
@@ -2714,7 +2720,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
     if (g->count >= SIZE_MAX / stride) return XR_LIR_OUT_OF_MEMORY;
     uint8_t *rows = xr_calloc((size_t)g->count + 1, stride);
     uint32_t *bits = xr_calloc(f->value_count, sizeof(*bits));
-    uint32_t *incoming_groups = groups ? xr_calloc(g->count, sizeof(*incoming_groups)) : NULL;
+    LirTaskGroupFlow *incoming_groups = groups ? xr_calloc(g->count, sizeof(*incoming_groups)) : NULL;
     if (!rows || !bits || (groups && !incoming_groups)) {
         xr_free(rows); xr_free(bits); xr_free(incoming_groups); return XR_LIR_OUT_OF_MEMORY;
     }
@@ -2728,7 +2734,8 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
         uint32_t b = g->order[n];
         const XrLirBlockData *block = &f->blocks[b];
         const uint8_t *incoming = rows + (size_t)b * stride;
-        uint32_t group = groups ? incoming_groups[b] : 0;
+        LirTaskGroupFlow group_flow = groups ? incoming_groups[b] : (LirTaskGroupFlow){0};
+        uint32_t group = group_flow.group;
         const XrLirInstructionView *origin = g->offsets[b + 1] - g->offsets[b] == 1 ?
             lir_terminator(f,g->predecessors[g->offsets[b]]) : NULL;
         bool managed_task_failure = origin && (origin->op == XR_LIR_CHECKED_TASK_AGGREGATE ||
@@ -2823,6 +2830,22 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                             error = "checked scope submission lacks its failure continuation";
                         bits[id] = 1; /* Group values carry no task-owner ordinal. */
                     }
+                    if (v->op == XR_LIR_SCOPE_WATCH_CAPTURE) {
+                        uint32_t slot = (uint32_t)v->bits;
+                        const XrLirInstructionView *spawn = xr_lir_internal_value_definition(f,v->operands[1]);
+                        if (group_flow.captures[slot]) error = "scope replaces a live capture observer";
+                        group_flow.captures[slot] = m->functions[spawn->callee - 1].result;
+                    }
+                    if (v->op == XR_LIR_SCOPE_AWAIT_CAPTURE) {
+                        uint32_t slot = (uint32_t)v->bits;
+                        if (group_flow.captures[slot] != v->type)
+                            error = "scope capture await requires its exact live observer";
+                        group_flow.captures[slot] = XR_LIR_TYPE_INVALID;
+                    }
+                    if (v->op == XR_LIR_SCOPE_JOIN || v->op == XR_LIR_SCOPE_JOIN_CHECK ||
+                        v->op == XR_LIR_SCOPE_WATCH_UNIT || v->op == XR_LIR_SCOPE_AWAIT_UNIT)
+                        for (uint32_t slot = 0; slot < XR_LIR_SCOPE_CAPTURE_SLOTS; ++slot)
+                            if (group_flow.captures[slot]) error = "scope must finish its explicit capture observers";
                     if (v->op == XR_LIR_SCOPE_JOIN) {
                         const XrLirBlockData *leaving = &f->blocks[v->edges[0].target - 1];
                         /* With an error edge, the normal edge may pass a block
@@ -2846,7 +2869,10 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                         group = 0;
                     }
                     if (v->op == XR_LIR_SCOPE_DRAIN_SLEEP || v->op == XR_LIR_SCOPE_DRAIN_SUBMIT ||
-                        v->op == XR_LIR_SCOPE_JOIN_CHECK || v->op == XR_LIR_SCOPE_OPEN_STATUS) group = 0;
+                        v->op == XR_LIR_SCOPE_JOIN_CHECK || v->op == XR_LIR_SCOPE_OPEN_STATUS) {
+                        group = 0;
+                        group_flow = (LirTaskGroupFlow){0};
+                    }
                     continue;
                 }
                 if (!xr_lir_task_handle(f->values[id].type)) continue;
@@ -2915,9 +2941,12 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                     if (group && (!to || !block->cleanup || to->frontier != block->cleanup->frontier ||
                         block->cleanup->registration))
                         error = "task scope edge escapes its registered frontier";
-                    if (target[0] && incoming_groups[edge->target - 1] != group)
-                        error = "incoming task groups disagree at join";
-                    incoming_groups[edge->target - 1] = group;
+                    group_flow.group = group;
+                    LirTaskGroupFlow *next = &incoming_groups[edge->target - 1];
+                    if (target[0] && (next->group != group ||
+                        memcmp(next->captures,group_flow.captures,sizeof(next->captures))))
+                        error = "incoming task groups or capture observers disagree at join";
+                    *next = group_flow;
                 }
                 if (target[0] && memcmp(target + 1, live, bytes)) error = "incoming task owners disagree at join";
                 if (!target[0]) { target[0] = 1; memcpy(target + 1, live, bytes); }

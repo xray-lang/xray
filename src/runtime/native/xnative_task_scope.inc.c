@@ -12,7 +12,7 @@ struct XrtTaskScope {
     XrtScheduler *scheduler;
     XrtTaskScope *next, **link;
     XrtTask *members;
-    XrtTaskHandle join, observed;
+    XrtTaskHandle join, observed[XRT_SCOPE_CAPTURE_SLOTS];
     void *reserved_frame;
     XrtTaskFrameDrop reserved_drop;
     bool enclosing_mask, body_raised;
@@ -143,15 +143,16 @@ static void scope_record(XrtTaskScope *scope, XrtTaskResult result) {
         scope_cancel_members(scope,result.source_id);
 }
 
-static void scope_release_observed(XrtTaskScope *scope) {
-    XrtTaskHandle task = scope->observed;
-    scope->observed = 0;
+static void scope_release_observed(XrtTaskScope *scope, uint32_t slot) {
+    XrtTaskHandle task = scope->observed[slot];
+    scope->observed[slot] = 0;
     if (task) XR_CHECK(xrt_sched_unwind_release(scope->scheduler,task) == XRT_MANAGED_OK,
         "scope releases its explicit observation once");
 }
 
 static void scope_destroy(XrtTaskScope *scope, bool unwinding) {
-    scope_release_observed(scope);
+    for (uint32_t slot = 0; slot < XRT_SCOPE_CAPTURE_SLOTS; ++slot)
+        scope_release_observed(scope,slot);
     while (scope->members) scope_release_member(scope,scope->members);
     *scope->link = scope->next;
     if (scope->next) scope->next->link = scope->link;
@@ -351,18 +352,19 @@ XRAY_API bool xrt_native_scope_body_failed(const XrtTaskScope *scope) {
     return scope->body_raised;
 }
 
-static void scope_watch(XrtTaskScope *scope, XrtTaskHandle task) {
+static void scope_watch(XrtTaskScope *scope, uint32_t slot, XrtTaskHandle task) {
     XR_CHECK(scope && scope->scheduler == xrt_execution_tasks() && !scope->closed &&
-        !scope->observed && (!!task != scope->body_raised), "checked scope takes its fresh task owner");
-    scope->observed = task;
+        slot < XRT_SCOPE_CAPTURE_SLOTS && !scope->observed[slot] && (!!task != scope->body_raised),
+        "checked scope takes its fresh task owner");
+    scope->observed[slot] = task;
 }
 
 XRAY_API void xrt_native_scope_watch_unit(XrtTaskScope *scope, XrtTaskHandle task) {
-    scope_watch(scope,task);
+    scope_watch(scope,0,task);
 }
 
-XRAY_API void xrt_native_scope_watch_capture(XrtTaskScope *scope, XrtTaskHandle task) {
-    scope_watch(scope,task);
+XRAY_API void xrt_native_scope_watch_capture(XrtTaskScope *scope, uint32_t slot, XrtTaskHandle task) {
+    scope_watch(scope,slot,task);
 }
 
 typedef struct ScopeProbe {
@@ -377,18 +379,19 @@ static void scope_probe(void *context) {
     probe->ready = xrt_native_task_await_probe(probe->task,probe->result,probe->source);
 }
 
-static XrtTaskHandle scope_await_observed(XrtTaskScope *scope, XrtTaskResult *result, uint32_t source) {
-    XR_CHECK(scope && scope->observed && result, "await needs the scope's explicit observer");
-    ScopeProbe probe = {.task=scope->observed,.result=result,.source=source};
+static XrtTaskHandle scope_await_observed(XrtTaskScope *scope, uint32_t slot, XrtTaskResult *result, uint32_t source) {
+    XR_CHECK(scope && slot < XRT_SCOPE_CAPTURE_SLOTS && scope->observed[slot] && result,
+        "await needs the scope's explicit observer");
+    ScopeProbe probe = {.task=scope->observed[slot],.result=result,.source=source};
     return xrt_native_scope_guard(scope,scope_probe,&probe) && !probe.ready ? probe.task : 0;
 }
 
 XRAY_API XrtTaskHandle xrt_native_scope_await_unit(XrtTaskScope *scope, XrtTaskResult *result, uint32_t source) {
-    return scope_await_observed(scope,result,source);
+    return scope_await_observed(scope,0,result,source);
 }
 
-XRAY_API XrtTaskHandle xrt_native_scope_await_capture(XrtTaskScope *scope, XrtTaskResult *result, uint32_t source) {
-    return scope_await_observed(scope,result,source);
+XRAY_API XrtTaskHandle xrt_native_scope_await_capture(XrtTaskScope *scope, uint32_t slot, XrtTaskResult *result, uint32_t source) {
+    return scope_await_observed(scope,slot,result,source);
 }
 
 static void scope_check_unit(void *context) {
@@ -399,11 +402,11 @@ static void scope_check_unit(void *context) {
 }
 
 XRAY_API bool xrt_native_scope_finish_unit(XrtTaskScope *scope, XrtTaskResult result, uint32_t source) {
-    XR_CHECK(scope && scope->observed, "finishing await retires its explicit Unit owner");
+    XR_CHECK(scope && scope->observed[0], "finishing await retires its explicit Unit owner");
     TaskAwaitFailure ready = {result, source};
     bool ok = xrt_native_scope_guard(scope,scope_check_unit,&ready);
     /* Copy a failure into the scope before the child may be reclaimed. */
-    scope_release_observed(scope);
+    scope_release_observed(scope,0);
     return ok;
 }
 
@@ -422,26 +425,27 @@ static void scope_publish_capture(void *context) {
         capture->plan,capture->output,capture->temporary_owner_offset,capture->source);
 }
 
-static bool scope_finish_capture(XrtTaskScope *scope, ScopeCaptureResult *capture) {
-    XR_CHECK(scope && scope->observed, "capture publication needs the live observation owner");
+static bool scope_finish_capture(XrtTaskScope *scope, uint32_t slot, ScopeCaptureResult *capture) {
+    XR_CHECK(scope && slot < XRT_SCOPE_CAPTURE_SLOTS && scope->observed[slot],
+        "capture publication needs the live observation owner");
     bool published = xrt_native_scope_guard(scope,scope_publish_capture,capture);
-    scope_release_observed(scope);
+    scope_release_observed(scope,slot);
     return published;
 }
 
-XRAY_API bool xrt_native_scope_finish_capture(XrtTaskScope *scope, XrtTaskResult result,
+XRAY_API bool xrt_native_scope_finish_capture(XrtTaskScope *scope, uint32_t slot, XrtTaskResult result,
     const XrtValueImage *image, uint32_t type, const XrtNativeFileResult *output,
     size_t temporary_owner_offset, uint32_t source) {
     ScopeCaptureResult capture = {.result=result,.image=image,.output=output,
         .temporary_owner_offset=temporary_owner_offset,.type=type,.source=source};
-    return scope_finish_capture(scope,&capture);
+    return scope_finish_capture(scope,slot,&capture);
 }
 
-XR_FUNC bool xrt_native_scope_finish_capture_plan(XrtTaskScope *scope, XrtTaskResult result,
+XR_FUNC bool xrt_native_scope_finish_capture_plan(XrtTaskScope *scope, uint32_t slot, XrtTaskResult result,
     const XrtValuePlan *plan, const XrtNativeFileResult *output, size_t temporary_owner_offset, uint32_t source) {
     ScopeCaptureResult capture = {.result=result,.plan=plan,.output=output,
         .temporary_owner_offset=temporary_owner_offset,.source=source};
-    return scope_finish_capture(scope,&capture);
+    return scope_finish_capture(scope,slot,&capture);
 }
 
 XRAY_API void *xrt_native_scope_reserved(XrtTaskScope *scope, XrtTaskFrameDrop drop) {

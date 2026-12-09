@@ -12,7 +12,7 @@
 #include "os/os_lock.h"
 #include "os/os_thread.h"
 
-XR_FUNC bool xrt_native_scope_finish_capture_plan(XrtTaskScope *, XrtTaskResult, const XrtValuePlan *,
+XR_FUNC bool xrt_native_scope_finish_capture_plan(XrtTaskScope *, uint32_t slot, XrtTaskResult, const XrtValuePlan *,
     const struct XrtNativeFileResult *, size_t temporary_owner_offset, uint32_t source_id);
 
 typedef struct XrtTask XrtTask;

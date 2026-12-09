@@ -2116,7 +2116,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
             rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_ARRAY_U8);
     case XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE:
-        return owned && !function->cleanup_only && !a.first && !a.index && a.count <= 1 &&
+        return owned && !function->cleanup_only && !a.first && a.index < XRT_SCOPE_CAPTURE_SLOTS && a.count <= 1 &&
             rbc_value_scalar(code,function,a.source,XR_RBC_TASK_GROUP) &&
             rbc_value_scalar(code,function,a.other,XR_RBC_BITS) &&
             rbc_value_host_nullable_element(module,code,a.result) &&

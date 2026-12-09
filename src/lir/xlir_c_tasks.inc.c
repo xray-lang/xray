@@ -2271,6 +2271,9 @@ static void c_checked_string_recv(LirC *c, const XrLirInstructionView *v, uint32
     c_text(c, "      }\n    }\n");
 }
 
+_Static_assert((unsigned)XR_LIR_SCOPE_CAPTURE_SLOTS == (unsigned)XRT_SCOPE_CAPTURE_SLOTS,
+    "the capture continuation and runtime have the same observation slots");
+
 static void c_scope_await_capture(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     const XrLirModule *m = c->request->module;
     const XrLirFunctionData *f = &m->functions[c->function.id - 1];
@@ -2279,9 +2282,10 @@ static void c_scope_await_capture(LirC *c, const XrLirInstructionView *v, uint32
     uint32_t group = v->operands[0];
     ++c->task_pc;
     c_values_ensure(c,site);
-    c_format(c,"    { XrtTaskHandle task = xrt_native_scope_await_capture(v%u, &dependency, %u);\n"
+    uint32_t slot = (uint32_t)v->bits;
+    c_format(c,"    { XrtTaskHandle task = xrt_native_scope_await_capture(v%u, %u, &dependency, %u);\n"
         "      if (task) { if (!frame) frame = xrt_native_scope_take_frame(v%u); frame->group = v%u;\n",
-        group,site,group,group);
+        group,slot,site,group,group);
     c_task_held_views(c,false);
     c_task_frame_fields(c,site,false,false,NULL);
     c_format(c,"        XrtManagedStatus stage = xrt_managed_frame_park(xrl_root, xrl_frame, &frame->owned);\n"
@@ -2290,8 +2294,8 @@ static void c_scope_await_capture(LirC *c, const XrLirInstructionView *v, uint32
     c_task_park_handle(c,"task",site);
     c_format(c,"      } }\n    goto xrl_ready%u;\nxrl_resume%u: ;\n",c->task_pc,c->task_pc);
     c_task_resume_homes(c,site);
-    c_format(c,"xrl_ready%u: ;\n    bool xrl_capture_published%u = xrt_native_scope_finish_capture(v%u, dependency, "
-        "&xrl_value_image, %u",c->task_pc,c->task_pc,group,c->homes->values[normal].type);
+    c_format(c,"xrl_ready%u: ;\n    bool xrl_capture_published%u = xrt_native_scope_finish_capture(v%u, %u, dependency, "
+        "&xrl_value_image, %u",c->task_pc,c->task_pc,group,slot,c->homes->values[normal].type);
     c_nullable_destination(c,normal,site);
     c_format(c,"    if (xrl_capture_published%u) {\n",c->task_pc);
     c_edge(c,&v->edges[0],1,site,1);
@@ -2313,10 +2317,14 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c,"    v%u = xrl_scope_status;\n    xrl_scope_status = XRT_MANAGED_OK;\n",v->result);
         return;
     }
-    if (v->op == XR_LIR_SCOPE_WATCH_UNIT || v->op == XR_LIR_SCOPE_WATCH_CAPTURE) {
-        c_format(c,"    %s(v%u, v%u); v%u = 0;\n",
-            v->op == XR_LIR_SCOPE_WATCH_CAPTURE ? "xrt_native_scope_watch_capture" : "xrt_native_scope_watch_unit",
+    if (v->op == XR_LIR_SCOPE_WATCH_UNIT) {
+        c_format(c,"    xrt_native_scope_watch_unit(v%u, v%u); v%u = 0;\n",
             v->operands[0],v->operands[1],v->operands[1]);
+        return;
+    }
+    if (v->op == XR_LIR_SCOPE_WATCH_CAPTURE) {
+        c_format(c,"    xrt_native_scope_watch_capture(v%u, %u, v%u); v%u = 0;\n",
+            v->operands[0],(uint32_t)v->bits,v->operands[1],v->operands[1]);
         return;
     }
     if (v->op == XR_LIR_SCOPE_AWAIT_CAPTURE) { c_scope_await_capture(c,v,site); return; }

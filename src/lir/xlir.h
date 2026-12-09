@@ -205,7 +205,7 @@ enum {
     XR_LIR_GO_PINNED = 8,
     XR_LIR_GO_THREAD = 16
 };
-enum { XR_LIR_SCOPE_CHECKED = 1 };
+enum { XR_LIR_SCOPE_CHECKED = 1, XR_LIR_SCOPE_CAPTURE_SLOTS = 2 };
 /* TASK_AWAIT_RAISE on a borrowed task parameter leaves the handle with its owner. */
 enum { XR_LIR_AWAIT_BORROWED = 1 };
 enum { XR_LIR_AWAIT_CONSUME = 1 };

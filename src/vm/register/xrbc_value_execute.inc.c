@@ -3191,7 +3191,7 @@ static XrRbcStatus rbc_scope_capture_step(const XrRbcModule *module, XrRbcStack 
         stack->guarded_dependency = (XrtTaskResult){0};
         stack->guarded_wait = stack->resuming_wait = false;
     } else {
-        XrtTaskHandle task = xrt_native_scope_await_capture(group,&result,source);
+        XrtTaskHandle task = xrt_native_scope_await_capture(group,access.index,&result,source);
         if (task) {
             stack->task_wait = task;
             stack->task_wait_source = source;
@@ -3208,7 +3208,7 @@ static XrRbcStatus rbc_scope_capture_step(const XrRbcModule *module, XrRbcStack 
         (void)xrt_native_scope_status(group,prepared,source);
     }
     const XrtNativeFileResult output = {activation->frame, home->first_owner, home->temporary_first_owner, home->offset};
-    const bool published = xrt_native_scope_finish_capture_plan(group,result,plan,&output,
+    const bool published = xrt_native_scope_finish_capture_plan(group,access.index,result,plan,&output,
         home->temporary_offset + type->nullable_payload,source);
     stack->slots[frame->base + access.window].bits = !published;
     frame->pc = pc;

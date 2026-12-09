@@ -617,9 +617,9 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         return true;
     case XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE: {
         uint32_t group = code->locations[access.source].index;
-        if (state->state[group] != RBC_GROUP_CAPTURE_WATCHED || !rbc_bits_destination(state,access.window))
-            return false;
-        state->state[group] = RBC_GROUP_OWNED;
+        uint32_t mask = rbc_scope_capture_mask(state->state[group]), slot = 1u << access.index;
+        if (!(mask & slot) || !rbc_bits_destination(state,access.window)) return false;
+        state->state[group] = rbc_scope_capture_state(mask & ~slot);
         state->state[access.window] = RBC_BITS;
         state->origin[access.window] = index + 1;
         return true;
