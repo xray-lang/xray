@@ -463,7 +463,7 @@ fn _pumpAndHalfClose(src: NetConn, dst: NetConn) -> i64 {
 // Full-duplex relay is source-owned structured concurrency: each direction
 // runs the ordinary source pump, and EOF half-closes the peer write side so
 // request/response protocols can drain without closing either handle.
-export fn copyBidirectional(a: NetConn, b: NetConn) -> CopyBidirectionalResult {
+export fn copyBidirectional(a: NetConn, b: NetConn) throws(NetError) -> CopyBidirectionalResult {
     if (isClosed(a) || isClosed(b)) { throw NetError.Closed }
     if (fd(a) == fd(b)) { throw NetError.Invalid }
     const left = a
@@ -481,7 +481,7 @@ export fn copyBidirectional(a: NetConn, b: NetConn) -> CopyBidirectionalResult {
 
 // ========== UDP ==========
 
-export fn udpBind(port: i64, address: string = "") -> NetConn {
+export fn udpBind(port: i64, address: string = "") throws(NetError) -> NetConn {
     if (port < 0 || port > 65535) { throw NetError.Invalid }
     var storage = __udpBind(port, address)
     if (storage == null) { throw NetError.Io }
@@ -514,7 +514,7 @@ fn _validIpv4MulticastGroup(group: string) -> bool {
 // Open one IPv4 multicast datagram socket. Group syntax and option ranges are
 // source-owned; the leaf below only performs the portable socket operations.
 export fn udpMulticastBind(group: string, port: i64, ttl: i64 = 1,
-                           loopback: bool = false) -> NetConn {
+                           loopback: bool = false) throws(NetError) -> NetConn {
     if (!_validIpv4MulticastGroup(group) || port <= 0 || port > 65535 || ttl < 0 || ttl > 255) {
         throw NetError.Invalid
     }
@@ -531,7 +531,7 @@ fn _deadlineFromTimeout(timeoutMs: i64) -> i64 {
 // Resolve once, send one datagram. Argument and resolution failures throw;
 // socket-layer failures return -1 with the reason on lastError(handle).
 export fn sendTo(handle: NetConn, data: Array<u8>, host: string, port: i64,
-                 timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) -> i64 {
+                 timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) throws(NetError) -> i64 {
     if (port < 0 || port > 65535) { throw NetError.Invalid }
     var addrs = _resolveAddresses(host)
     if (len(addrs) == 0) { throw NetError.Dns }
