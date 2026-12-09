@@ -5702,7 +5702,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         bool good = true;
         bool borrow_receiver = class_field && (f->source->blocks[b].frontier ||
             c->source->declarations->functions[c->function].cleanup_owner) &&
-            (lower_cleanup_boolean_field(c, f->source, op) || lower_cleanup_class_i64_field(c, f->source, op));
+            (lower_cleanup_atomic_field(c, f->source, op) || lower_cleanup_class_i64_field(c, f->source, op));
         for (uint32_t n = 0; n < count && good; ++n)
             good = borrow_receiver ? lower_build(c, xr_lir_function_parameter(c->module, f->function, 0,
                 &arguments[n])) : lower_value(f, aggregate_new ? f->source->operands[op->args[0] + n] : op->args[0], &arguments[n]);

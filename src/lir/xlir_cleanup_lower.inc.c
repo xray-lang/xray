@@ -118,10 +118,10 @@ static bool lower_class_bool_cleanup_chain(const Lower *c, const XrXirFunction *
     return true;
 }
 
-static bool lower_cleanup_boolean_field(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
-    return op && op->op == XR_XIR_CLASS_GET && !op->args[0] &&
-        xr_xir_atomic_element(c->source->types, op->type) == XR_XIR_BOOL &&
-        lower_cleanup_class_receiver(c, f);
+static bool lower_cleanup_atomic_field(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    if (!op || op->op != XR_XIR_CLASS_GET || op->args[0]) return false;
+    XrXirType element = xr_xir_atomic_element(c->source->types, op->type);
+    return lower_cleanup_scalar(element) && lower_cleanup_class_receiver(c, f);
 }
 
 /* A captured binding is read in the callback, after all intervening stores. */
@@ -204,10 +204,10 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
         return xir_task_local_key_type(c->source->types,op->type);
     case XR_XIR_CLASS_GET:
         return xir_task_local_key_type(c->source->types,xr_xir_operand_type(f,op->args[0])) ||
-            lower_cleanup_boolean_field(c, f, op);
+            lower_cleanup_atomic_field(c, f, op);
     case XR_XIR_ATOMIC_LOAD: case XR_XIR_ATOMIC_STORE:
         return op->args[1] && op->args[0] < f->operand_count &&
-            lower_cleanup_boolean_field(c, f, lower_place_definition(f, f->operands[op->args[0]]));
+            lower_cleanup_atomic_field(c, f, lower_place_definition(f, f->operands[op->args[0]]));
     case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE: case XR_XIR_LOCAL_UNINIT:
         /* Verified slot initialization and reads never invoke guest code. */
         return true;

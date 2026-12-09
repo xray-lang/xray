@@ -164,11 +164,11 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_CHANNEL_CLOSE:
         return xr_lir_channel_endpoint(f->values[op->operands[0] - 1].type);
     case XR_LIR_ATOMIC_LOAD: case XR_LIR_ATOMIC_STORE:
-        return f->values[op->operands[0] - 1].type == XR_LIR_ATOMIC_BOOL;
+        return lir_cleanup_scalar(xr_lir_atomic_payload(f->values[op->operands[0] - 1].type));
     case XR_LIR_VALUE_DROP:
         return xr_lir_class_payload(m, f->values[op->operands[0] - 1].type, NULL) ||
             lir_exec_spawn_result(m, f->values[op->operands[0] - 1].type) ||
-            f->values[op->operands[0] - 1].type == XR_LIR_ATOMIC_BOOL ||
+            lir_cleanup_scalar(xr_lir_atomic_payload(f->values[op->operands[0] - 1].type)) ||
             xr_lir_channel_endpoint(f->values[op->operands[0] - 1].type) ||
             xr_lir_channel_pair(m, f->values[op->operands[0] - 1].type) ||
             xr_lir_string_receive_layout(m, f->values[op->operands[0] - 1].type);
