@@ -9,10 +9,14 @@
 #include "xnative_host_process.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
+#include "xnative_string_backing.h"
 #include "xnative_task_record.h"
 #include "xnative_values.h"
+#include "xray_native_runtime.h"
+#include "xray_native_values.h"
 #include "base/xchecks.h"
 #include "os/os_time.h"
+#include <string.h>
 
 struct XrtHostProcess {
     XrtHostProcess *next;
@@ -154,6 +158,20 @@ XR_FUNC XrtHostProcessStart xrt_host_process_spawn(const XrtHostProcessRequest *
     if (retired == XR_OS_IO_OK && closed) process_dispose(list, entry, &policy);
     else process_release(list, entry, 0);
     return (XrtHostProcessStart){.status=status == XR_OS_IO_OK ? retired : status, .cancelled=control.cancelled};
+}
+
+XRAY_API int64_t xrt_native_exec_shell_spawn(const XrtManagedHeader *command, int64_t stdout_token,
+    int64_t stderr_token, uint32_t source) {
+    if (!xrt_backing_string_matches(command)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    const XrtStringBacking *text = (const XrtStringBacking *)command;
+    const XrOsProcessText shell = {text->bytes, text->length};
+    if (!shell.length || memchr(shell.text, 0, shell.length)) return 0;
+    const XrtHostProcessRequest request = {.shell=&shell,
+        .stdio={.tokens={0,stdout_token,stderr_token},.redirected={false,true,true}}};
+    const XrtHostProcessStart result = xrt_host_process_spawn(&request, source);
+    if (result.cancelled.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(result.cancelled, source);
+    if (result.status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(result.status), source);
+    return result.token;
 }
 
 XR_FUNC XrOsIoStatus xrt_host_process_poll(int64_t token, XrOsProcessProgress *output, uint32_t source) {

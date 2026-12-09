@@ -1065,6 +1065,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_HOST_PROCESS_SIGNAL:
             return a == XR_LIR_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I1 &&
                 v->bits == XR_NATIVE_CALLABLE_OS_KILL;
+        case XR_LIR_HOST_EXEC_SHELL_SPAWN:
+            return !f->cleanup_owner && v->bits == XR_NATIVE_CALLABLE_OS_EXEC_SHELL_SPAWN &&
+                v->type == XR_LIR_I64 && a == XR_LIR_STRING && b == XR_LIR_I64 &&
+                f->values[v->operands[2] - 1].type == XR_LIR_I64;
         case XR_LIR_HOST_PROCESS_EXIT:
             return a == XR_LIR_I64 && v->type == XR_LIR_UNIT && !v->result;
         case XR_LIR_HOST_ENVIRONMENT_EDIT: {
@@ -1538,7 +1542,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_HOST_PATH_CLASS && v->op != XR_LIR_HOST_FILE_READ && v->op != XR_LIR_HOST_OPTIONAL_STRING_QUERY &&
         v->op != XR_LIR_HOST_TEXT_RESULT && v->op != XR_LIR_HOST_STRING_QUERY &&
         v->op != XR_LIR_HOST_IDENTITY_QUERY && v->op != XR_LIR_HOST_LOAD_AVERAGE &&
-        v->op != XR_LIR_HOST_PROCESS_SIGNAL && v->op != XR_LIR_HOST_ENVIRONMENT_EDIT &&
+        v->op != XR_LIR_HOST_PROCESS_SIGNAL && v->op != XR_LIR_HOST_EXEC_SHELL_SPAWN && v->op != XR_LIR_HOST_ENVIRONMENT_EDIT &&
         v->op != XR_LIR_HOST_ENVIRONMENT_SNAPSHOT && v->op != XR_LIR_HOST_CHDIR &&
         v->op != XR_LIR_HOST_CHMOD && v->op != XR_LIR_HOST_DIRECTORY &&
         v->op != XR_LIR_NET_RESOLVE && v->op != XR_LIR_NET_CONNECT &&

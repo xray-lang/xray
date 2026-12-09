@@ -3876,6 +3876,18 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
                 (const XrtManagedHeader *)value, source);
         break;
     }
+    case XR_RBC_VALUE_HOST_EXEC_SHELL_SPAWN: {
+        const XrtStringBacking *command = NULL;
+        const XrRbcRegister *out_pipe = rbc_value_register(stack, activation, access.other);
+        const XrRbcRegister *err_pipe = rbc_value_register(stack, activation, access.window);
+        XrRbcRegister *output = rbc_value_register(stack, activation, access.result);
+        if (!out_pipe || !err_pipe || !output) return XR_RBC_INVALID;
+        status = rbc_value_string_borrow(activation, access.source, &command);
+        if (status == XRT_MANAGED_OK)
+            output->bits = (uint64_t)xrt_native_exec_shell_spawn((const XrtManagedHeader *)command,
+                xr_rbc_signed(out_pipe->bits), xr_rbc_signed(err_pipe->bits), source);
+        break;
+    }
     case XR_RBC_VALUE_HOST_PROCESS_SIGNAL: {
         const XrRbcRegister *pid = rbc_value_register(stack, activation, access.source);
         const XrRbcRegister *signal = rbc_value_register(stack, activation, access.other);

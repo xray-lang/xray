@@ -531,6 +531,10 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_HOST_PROCESS_SIGNAL:
         return rbc_value_flow_bits(state, code, access.source) && rbc_value_flow_bits(state, code, access.other) &&
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_HOST_EXEC_SHELL_SPAWN:
+        return rbc_value_flow_read(state, code, access.source, &incoming) &&
+            rbc_value_flow_bits(state, code, access.other) && rbc_value_flow_bits(state, code, access.window) &&
+            rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_HOST_PROCESS_EXIT:
         return rbc_value_flow_bits(state, code, access.source);
     case XR_RBC_VALUE_HOST_DIRECTORY:

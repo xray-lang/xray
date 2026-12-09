@@ -1284,6 +1284,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_NET_TCP_READ_OWNED && a.operation!=XR_RBC_VALUE_NET_STREAM_READ_OWNED &&
         a.operation!=XR_RBC_VALUE_NET_READ_INTO &&
         a.operation!=XR_RBC_VALUE_NET_LISTEN && a.operation!=XR_RBC_VALUE_NET_CONN_SET_DEADLINE &&
+        a.operation!=XR_RBC_VALUE_HOST_EXEC_SHELL_SPAWN &&
         a.operation!=XR_RBC_VALUE_BUFFER_PTR_STORE &&
         a.operation!=XR_RBC_VALUE_BUFFER_PTR_COPY && a.operation!=XR_RBC_VALUE_BUFFER_PTR_MOVE &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH && a.operation!=XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES &&
@@ -1973,6 +1974,12 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return owned && !function->cleanup_only && !a.index && !a.first && !a.count && !a.window &&
             rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
             rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
+            rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
+    case XR_RBC_VALUE_HOST_EXEC_SHELL_SPAWN:
+        return owned && !function->cleanup_only && a.index == XR_NATIVE_CALLABLE_OS_EXEC_SHELL_SPAWN &&
+            !a.first && !a.count && rbc_value_string(module, code, a.source, false) &&
+            rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
+            rbc_value_scalar(code, function, a.window, XR_RBC_BITS) &&
             rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
     case XR_RBC_VALUE_HOST_PROCESS_EXIT:
         return owned && !a.other && !a.result && !a.index &&

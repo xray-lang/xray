@@ -1,0 +1,3 @@
+export fn spawnCaptureShellForProbe(command: string, stdoutToken: i64, stderrToken: i64) -> i64 {
+    return __execShellSpawn(command, stdoutToken, stderrToken)
+}

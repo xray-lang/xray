@@ -221,6 +221,8 @@ XRT_NORETURN XRAY_API void xrt_native_pipe_open_failure(uint64_t failure);
 XRAY_API bool xrt_native_pipe_call_checked(XrtSynchronousRoot wrapper, void *context, uint32_t source_id);
 XRT_NORETURN XRAY_API void xrt_native_pipe_call_failure(uint64_t witness);
 XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source_id);
+XRAY_API int64_t xrt_native_exec_shell_spawn(const struct XrtManagedHeader *command, int64_t stdout_token,
+    int64_t stderr_token, uint32_t source_id);
 XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token, uint32_t source_id);
 
 // End the active synchronous execution with division (420) or modulo (421)

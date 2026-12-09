@@ -88,7 +88,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
         for (uint32_t n = 0; n < view.instruction_count; ++n) {
             XrLirInstructionView instruction; xr_lir_instruction_view(c->input,block,n,&instruction);
             if (rbc_lir_owned_spawn(c, &instruction) || instruction.op == XR_LIR_HOST_PROCESS_EXIT ||
-                instruction.op == XR_LIR_HOST_PROCESS_SIGNAL ||
+                instruction.op == XR_LIR_HOST_PROCESS_SIGNAL || instruction.op == XR_LIR_HOST_EXEC_SHELL_SPAWN ||
                 instruction.op == XR_LIR_UNICODE_HAS_PROPERTY || instruction.op == XR_LIR_MEM_FENCE ||
                 instruction.op == XR_LIR_HOST_DIRECTORY || instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE ||
                 instruction.op == XR_LIR_HOST_PIPE_OPEN || instruction.op == XR_LIR_HOST_PIPE_CLOSE ||
@@ -1023,6 +1023,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         break;
     case XR_LIR_HOST_PROCESS_SIGNAL:
         access.operation = XR_RBC_VALUE_HOST_PROCESS_SIGNAL;
+        break;
+    case XR_LIR_HOST_EXEC_SHELL_SPAWN:
+        access.operation = XR_RBC_VALUE_HOST_EXEC_SHELL_SPAWN;
+        access.index = (uint32_t)i->bits;
+        access.window = i->operands[2];
         break;
     case XR_LIR_HOST_PROCESS_EXIT:
         access.operation = XR_RBC_VALUE_HOST_PROCESS_EXIT;

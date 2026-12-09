@@ -47,7 +47,8 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_HOST_FILE_OPEN_WRITE || v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
         v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
         v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_LOAD_AVERAGE || v->op == XR_LIR_HOST_DIRECTORY ||
-        v->op == XR_LIR_HOST_PROCESS_SIGNAL || v->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
+        v->op == XR_LIR_HOST_PROCESS_SIGNAL || v->op == XR_LIR_HOST_EXEC_SHELL_SPAWN ||
+        v->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
         v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT || v->op == XR_LIR_HOST_CHDIR || v->op == XR_LIR_HOST_CHMOD ||
         v->op == XR_LIR_HOST_PIPE_OPEN || v->op == XR_LIR_CHECKED_PIPE_OPEN || v->op == XR_LIR_HOST_PIPE_CLOSE ||
         v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
@@ -448,6 +449,15 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_text(c, ", ");
         c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        return;
+    }
+    if (v->op == XR_LIR_HOST_EXEC_SHELL_SPAWN) {
+        c_format(c, "    v%" PRIu32 " = xrt_native_exec_shell_spawn(", v->result);
+        for (uint32_t operand = 0; operand < 3; ++operand) {
+            c_value(c, v->operands[operand]);
+            c_text(c, ", ");
+        }
+        c_format(c, "UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
     if (v->op == XR_LIR_HOST_LOAD_AVERAGE) {

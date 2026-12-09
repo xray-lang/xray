@@ -56,11 +56,15 @@ def main() -> None:
         shutil.copytree(root / "stdlib", stdlib)
         with (stdlib / "os/os.xr").open("ab") as module:
             module.write(b"\n" + (fixtures / "capture_close_observer.xr").read_bytes())
+            if os.name == "nt":
+                module.write(b"\n" + (fixtures / "shell_spawn_observer.xr").read_bytes())
         with (stdlib / "sys/sys.xr").open("ab") as module:
             module.write(b"\n" + (fixtures / "guarded_open_observer.xr").read_bytes())
         capture_env = dict(env, XRAY_STDLIB_PATH=str(stdlib))
         cases.append(("capture_close", b"capture pipe endpoint roles\n", []))
         cases.append(("guarded_open", b"pipe open cleanup\nclosed both ends\n", []))
+        if os.name == "nt":
+            cases.append(("shell_spawn", b"shell output roots and bytes\n", []))
         if os.name == "posix":
             cases.append(("guarded_open_exhaustion", b"pipe open cleanup\npipe open cleanup\nrecovered both ends\n",
                           [sys.executable, "-c", limit_descriptors]))
@@ -90,7 +94,7 @@ def main() -> None:
             cwd.mkdir()
             source = fixtures / f"{name}.xr"
             program = cwd / ("probe.exe" if os.name == "nt" else "probe")
-            case_env = capture_env if name in {"capture_close", "guarded_open", "guarded_open_exhaustion"} else env
+            case_env = capture_env if name in {"capture_close", "guarded_open", "guarded_open_exhaustion", "shell_spawn"} else env
             runtime_env = dict(case_env, XRAY_WORKERS="1") if name in {"read_cancel", "write_cancel"} else case_env
             vm = run([*wrapper, binary, "run", source], cwd, "vm", runtime_env)
             built = run([binary, "build", "--native", source, "-o", program], cwd, "build", case_env)
@@ -110,9 +114,10 @@ def main() -> None:
             source = work / f"{private}.xr"
             source.write_text(f"import {{ {private} }} from sys\n", encoding="utf-8")
             reject(source, "1:1: error: import requires an exported declaration")
-        source = work / "__execPipeClose.xr"
-        source.write_text("import { __execPipeClose } from os\n", encoding="utf-8")
-        reject(source, "1:1: error: import requires an exported declaration")
+        for private in ("__execPipeClose", "__execShellSpawn"):
+            source = work / f"{private}.xr"
+            source.write_text(f"import {{ {private} }} from os\n", encoding="utf-8")
+            reject(source, "1:1: error: import requires an exported declaration")
 
         reject(fixtures / "read_nosuspend.xr",
                "3:14: error: declared no_suspend function may suspend or call an unqualified callable. "

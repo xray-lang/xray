@@ -188,23 +188,24 @@ static void argv_stdio(void *context) {
 
 static void system_shell(void *context) {
     (void)context;
-    const XrOsProcessText command = PROCESS_TEXT("echo shell-out&echo shell-err>&2&exit /b 17");
+    static const char command[] = "echo shell-out&echo shell-err>&2&exit /b 17";
     int64_t output[2], error[2];
     CHECK(xrt_native_pipe_open(output, output + 1, 1));
     CHECK(xrt_native_pipe_open(error, error + 1, 1));
-    const XrtHostProcessRequest request = {.shell=&command,
-        .stdio={.tokens={0,output[1],error[1]},.redirected={false,true,true}}};
-    const XrtHostProcessStart child = xrt_host_process_spawn(&request, 1);
-    CHECK(child.status == XR_OS_IO_OK && child.token > 0);
-    CHECK(xrt_native_pipe_close(output[1], 1) && xrt_native_pipe_close(error[1], 1));
-    await_exit(child.token, 17);
     XrtManagedRoot *root = xrt_native_managed_root(1);
     const XrtBackingTypes *types = NULL;
     XrtManagedFrame *frame = open_frame(root, &types);
+    xrt_native_string_create(frame, 1, command, sizeof(command) - 1, 1);
+    XrtManagedHeader *text = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 1, &text) == XRT_MANAGED_OK);
+    const int64_t token = xrt_native_exec_shell_spawn(text, output[1], error[1], 1);
+    CHECK(token > 0 && xrt_managed_slot_drop(frame, 1) == XRT_MANAGED_OK);
+    CHECK(xrt_native_pipe_close(output[1], 1) && xrt_native_pipe_close(error[1], 1));
+    await_exit(token, 17);
     check_pipe(frame, output[0], "shell-out\r\n", sizeof("shell-out\r\n") - 1);
     check_pipe(frame, error[0], "shell-err\r\n", sizeof("shell-err\r\n") - 1);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
-    close_process(child.token);
+    close_process(token);
 }
 
 static bool request_current(void *context) {
