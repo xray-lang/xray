@@ -7,6 +7,11 @@
       "XRAY_WORKERS": "1"
     }
   },
+  "invoke_resume_owner_edges": {
+    "exit": 0,
+    "stdout": "22\n25\n",
+    "stderr": ""
+  },
   "uncaught_error_with_live_task": {
     "exit": 1,
     "stdout": "",

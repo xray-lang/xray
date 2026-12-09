@@ -135,7 +135,7 @@ typedef struct LirC {
     const XrLirHomeEvent **cell_events;
     size_t cell_operation_cursor, cell_scope_cursor;
     _Atomic(XrCompileResourceStatus) value_allocation_failure;
-    size_t home_edge_cursor;
+    size_t home_edge_block_start;
     size_t string_event_cursor, string_workspace_cursor;
     size_t array_stage_event_cursor, array_stage_workspace_cursor;
     size_t map_stage_event_cursor, map_stage_workspace_cursor;
@@ -2415,8 +2415,7 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
     }
     uint32_t produced = xr_lir_edge_parameter_offset(v, 0);
     if (nullable_bytes) {
-        /* Emit the owned success edge before the error edge. The common
-         * home stream visits transfers in that order within a block. */
+        /* Only the successful result carries a managed byte array. */
         c_format(c, "    if (%s.kind != XRT_TASK_ERROR || %s.failure) {\n", result, result);
         c_format(c, "    xrt_native_task_receive_nullable_bytes(%s, ", result);
         if (c->task_live) c_format(c, "xrl_borrowed_invoke%" PRIu32, c->task_pc);

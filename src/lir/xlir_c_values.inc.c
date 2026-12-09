@@ -247,7 +247,7 @@ static void c_values_emit_types(LirC *c) {
 }
 static void c_values_function(LirC *c) {
     c->homes = c->value_homes ? c->value_homes[c->function.id - 1] : NULL;
-    c->home_edge_cursor = 0;
+    c->home_edge_block_start = 0;
     c->string_event_cursor = c->string_workspace_cursor = 0;
     c->array_stage_event_cursor = c->array_stage_workspace_cursor = 0;
     c->map_stage_event_cursor = c->map_stage_workspace_cursor = 0;
@@ -472,12 +472,16 @@ static void c_values_helpers(LirC *c) {
 static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     uint32_t source, uint32_t offset) {
     if (!c->homes) return false;
+    /* Blocks are emitted in order, but a typed error arm can precede the
+     * success arm within the same block. Keep both transfer rows available. */
+    while (c->home_edge_block_start < c->homes->edge_count &&
+        c->homes->edges[c->home_edge_block_start].block < c->block)
+        ++c->home_edge_block_start;
     const XrLirHomeEdge *home = NULL;
-    while (c->home_edge_cursor < c->homes->edge_count) {
-        const XrLirHomeEdge *candidate = &c->homes->edges[c->home_edge_cursor];
-        if (candidate->block > c->block || (candidate->block == c->block && candidate->edge > selected)) break;
-        ++c->home_edge_cursor;
-        if (candidate->block == c->block && candidate->edge == selected) { home = candidate; break; }
+    for (size_t entry = c->home_edge_block_start; entry < c->homes->edge_count; ++entry) {
+        const XrLirHomeEdge *candidate = &c->homes->edges[entry];
+        if (candidate->block != c->block || candidate->edge > selected) break;
+        if (candidate->edge == selected) { home = candidate; break; }
     }
     if (!home) return false;
     bool owned = false;
