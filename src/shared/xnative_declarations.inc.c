@@ -1397,6 +1397,51 @@ static const XrNativeMemberDeclaration xr_native_net_conn_is_tls = {
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_conn_is_tls_parameters, 1, XR_NATIVE_TERM_BOOL
 };
+static const XrNativeParameter xr_native_net_tls_client_context_parameters[] = {
+    {"caFile", "string", XR_NATIVE_TERM_STRING, false, false, false},
+    {"certFile", "string", XR_NATIVE_TERM_STRING, false, false, false},
+    {"keyFile", "string", XR_NATIVE_TERM_STRING, false, false, false},
+    {"verifyPeer", "bool", XR_NATIVE_TERM_BOOL, false, false, false},
+    {"alpnWire", "Array<u8>", XR_NATIVE_TERM_ARRAY_U8, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_net_tls_client_context = {
+    1, "__newTlsClientContext", "(caFile: string, certFile: string, keyFile: string, verifyPeer: bool, alpnWire: Array<u8>): __TlsContextStorage?", "__TlsContextStorage?", 0, 0, XR_NATIVE_RECEIVER_READ,
+    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
+    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_tls_client_context_parameters, 5, XR_NATIVE_TERM_NULLABLE_TLS_CONTEXT_STORAGE
+};
+static const XrNativeParameter xr_native_net_tls_server_context_parameters[] = {
+    {"certFile", "string", XR_NATIVE_TERM_STRING, false, false, false},
+    {"keyFile", "string", XR_NATIVE_TERM_STRING, false, false, false},
+    {"caFile", "string", XR_NATIVE_TERM_STRING, false, false, false},
+    {"requireClientCertificate", "bool", XR_NATIVE_TERM_BOOL, false, false, false},
+    {"alpnWire", "Array<u8>", XR_NATIVE_TERM_ARRAY_U8, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_net_tls_server_context = {
+    1, "__newTlsServerContext", "(certFile: string, keyFile: string, caFile: string, requireClientCertificate: bool, alpnWire: Array<u8>): __TlsContextStorage?", "__TlsContextStorage?", 0, 0, XR_NATIVE_RECEIVER_READ,
+    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
+    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_tls_server_context_parameters, 5, XR_NATIVE_TERM_NULLABLE_TLS_CONTEXT_STORAGE
+};
+static const XrNativeParameter xr_native_net_tls_client_handshake_context_parameters[] = {
+    {"context", "__TlsContextStorage", XR_NATIVE_TERM_TLS_CONTEXT_STORAGE, false, false, false},
+    {"conn", "NetConn", XR_NATIVE_TERM_NET_CONN, false, false, false},
+    {"hostname", "string", XR_NATIVE_TERM_STRING, false, false, false},
+    {"deadlineMs", "i64", XR_NATIVE_TERM_I64, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_net_tls_client_handshake_context = {
+    1, "__tlsClientHandshakeWithContext", "(context: __TlsContextStorage, conn: NetConn, hostname: string, deadlineMs: i64): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
+    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
+    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_tls_client_handshake_context_parameters, 4, XR_NATIVE_TERM_I64
+};
+static const XrNativeParameter xr_native_net_tls_server_handshake_context_parameters[] = {
+    {"context", "__TlsContextStorage", XR_NATIVE_TERM_TLS_CONTEXT_STORAGE, false, false, false},
+    {"conn", "NetConn", XR_NATIVE_TERM_NET_CONN, false, false, false},
+    {"deadlineMs", "i64", XR_NATIVE_TERM_I64, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_net_tls_server_handshake_context = {
+    1, "__tlsServerHandshakeWithContext", "(context: __TlsContextStorage, conn: NetConn, deadlineMs: i64): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
+    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
+    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_tls_server_handshake_context_parameters, 3, XR_NATIVE_TERM_I64
+};
 static const XrNativeParameter xr_native_net_tls_handshake_parameters[] = {
     {"conn", "NetConn", XR_NATIVE_TERM_NET_CONN, false, false, false},
     {"hostname", "string", XR_NATIVE_TERM_STRING, false, false, false},
@@ -2097,6 +2142,10 @@ static const XrNativeCallableDeclaration xr_native_callables[] = {
     {XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE, NULL, &xr_native_net_conn_set_deadline, NULL, false, "net", "stdlib/defs/core.def", {{226,210,12,13,201,16,160,127,64,141,214,45,176,2,133,211,183,31,243,146,255,105,212,191,42,131,121,2,80,12,227,18}}},
     {XR_NATIVE_CALLABLE_NET_HAS_TLS, NULL, &xr_native_net_has_tls, NULL, false, "net", "stdlib/defs/core.def", {{226,210,12,13,201,16,160,127,64,141,214,45,176,2,133,211,183,31,243,146,255,105,212,191,42,131,121,2,80,12,227,18}}},
     {XR_NATIVE_CALLABLE_NET_CONN_IS_TLS, NULL, &xr_native_net_conn_is_tls, NULL, false, "net", "stdlib/defs/core.def", {{226,210,12,13,201,16,160,127,64,141,214,45,176,2,133,211,183,31,243,146,255,105,212,191,42,131,121,2,80,12,227,18}}},
+    {XR_NATIVE_CALLABLE_NET_TLS_CLIENT_CONTEXT, NULL, &xr_native_net_tls_client_context, NULL, false, "net", "stdlib/defs/core.def", {{226,210,12,13,201,16,160,127,64,141,214,45,176,2,133,211,183,31,243,146,255,105,212,191,42,131,121,2,80,12,227,18}}},
+    {XR_NATIVE_CALLABLE_NET_TLS_SERVER_CONTEXT, NULL, &xr_native_net_tls_server_context, NULL, false, "net", "stdlib/defs/core.def", {{226,210,12,13,201,16,160,127,64,141,214,45,176,2,133,211,183,31,243,146,255,105,212,191,42,131,121,2,80,12,227,18}}},
+    {XR_NATIVE_CALLABLE_NET_TLS_CLIENT_HANDSHAKE_CONTEXT, NULL, &xr_native_net_tls_client_handshake_context, NULL, false, "net", "stdlib/defs/core.def", {{226,210,12,13,201,16,160,127,64,141,214,45,176,2,133,211,183,31,243,146,255,105,212,191,42,131,121,2,80,12,227,18}}},
+    {XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT, NULL, &xr_native_net_tls_server_handshake_context, NULL, false, "net", "stdlib/defs/core.def", {{226,210,12,13,201,16,160,127,64,141,214,45,176,2,133,211,183,31,243,146,255,105,212,191,42,131,121,2,80,12,227,18}}},
     {XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE, NULL, &xr_native_net_tls_handshake, NULL, false, "net", "stdlib/defs/core.def", {{226,210,12,13,201,16,160,127,64,141,214,45,176,2,133,211,183,31,243,146,255,105,212,191,42,131,121,2,80,12,227,18}}},
     {XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED, NULL, &xr_native_net_tcp_read_owned, NULL, false, "net", "stdlib/defs/core.def", {{226,210,12,13,201,16,160,127,64,141,214,45,176,2,133,211,183,31,243,146,255,105,212,191,42,131,121,2,80,12,227,18}}},
     {XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED, NULL, &xr_native_net_tls_read_owned, NULL, false, "net", "stdlib/defs/core.def", {{226,210,12,13,201,16,160,127,64,141,214,45,176,2,133,211,183,31,243,146,255,105,212,191,42,131,121,2,80,12,227,18}}},

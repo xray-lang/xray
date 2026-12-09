@@ -24,6 +24,14 @@ export fn handshake(conn: NetConn, hostname: string, wire: Array<u8>) -> i64 {
 export fn connect(port: i64) -> NetConn {
     return NetConn(__connectFd("127.0.0.1", port, 0))
 }
+fn clientPolicy(conn: NetConn, wire: Array<u8>) -> i64 {
+    const context = __newTlsClientContext("ca.pem", "", "", true, wire)
+    return __tlsClientHandshakeWithContext(context!, conn, "localhost", 1000)
+}
+fn serverPolicy(conn: NetConn, wire: Array<u8>) -> i64 {
+    const context = __newTlsServerContext("server.pem", "key.pem", "ca.pem", true, wire)
+    return __tlsServerHandshakeWithContext(context!, conn, 1000)
+}
 export fn readOwned(conn: NetConn) -> Array<u8>? {
     return __tlsReadOwned(conn, 4, 1000)
 }
@@ -584,6 +592,13 @@ def main():
                           encoding="utf-8", newline="\n")
         message = require_refusal(cmd, workspace, env, b"declared no_suspend function may suspend")
         assert b"__tlsHandshake" in message, message
+
+        for wrapper, callee in (("clientPolicy", "__tlsClientHandshakeWithContext"),
+                                ("serverPolicy", "__tlsServerHandshakeWithContext")):
+            module.write_text(MODULE.replace("fn " + wrapper, "nosuspend fn " + wrapper),
+                              encoding="utf-8", newline="\n")
+            message = require_refusal(cmd, workspace, env, b"declared no_suspend function may suspend")
+            assert callee.encode() in message, message
 
         module.write_text(MODULE.replace("export fn readOwned", "export nosuspend fn readOwned"),
                           encoding="utf-8", newline="\n")

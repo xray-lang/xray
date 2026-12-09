@@ -48,6 +48,13 @@ static inline bool xir_net_udp_send(uint32_t id) {
 static inline bool xir_net_read_into(uint32_t id) {
     return id == XR_NATIVE_CALLABLE_NET_READ_INTO || id == XR_NATIVE_CALLABLE_NET_UDP_RECEIVE;
 }
+static inline bool xir_net_tls_context_create(uint32_t id) {
+    return id == XR_NATIVE_CALLABLE_NET_TLS_CLIENT_CONTEXT || id == XR_NATIVE_CALLABLE_NET_TLS_SERVER_CONTEXT;
+}
+static inline bool xir_net_tls_context_handshake(uint32_t id) {
+    return id == XR_NATIVE_CALLABLE_NET_TLS_CLIENT_HANDSHAKE_CONTEXT ||
+        id == XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT;
+}
 static const uint32_t xir_net_native_ids[] = {
     XR_NATIVE_CALLABLE_NET_RESOLVE_ALL, XR_NATIVE_CALLABLE_NET_CONNECT_FD,
     XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE, XR_NATIVE_CALLABLE_NET_CONN_CLOSE,
@@ -64,7 +71,9 @@ static const uint32_t xir_net_native_ids[] = {
     XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL, XR_NATIVE_CALLABLE_NET_CONN_ERRNO,
     XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO, XR_NATIVE_CALLABLE_NET_UDP_BIND,
     XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND, XR_NATIVE_CALLABLE_NET_UDP_SEND,
-    XR_NATIVE_CALLABLE_NET_UDP_RECEIVE, XR_NATIVE_CALLABLE_NET_UDP_PEER_HOST, XR_NATIVE_CALLABLE_NET_UDP_PEER_PORT
+    XR_NATIVE_CALLABLE_NET_UDP_RECEIVE, XR_NATIVE_CALLABLE_NET_UDP_PEER_HOST, XR_NATIVE_CALLABLE_NET_UDP_PEER_PORT,
+    XR_NATIVE_CALLABLE_NET_TLS_CLIENT_CONTEXT, XR_NATIVE_CALLABLE_NET_TLS_SERVER_CONTEXT,
+    XR_NATIVE_CALLABLE_NET_TLS_CLIENT_HANDSHAKE_CONTEXT, XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT
 };
 
 static inline bool xir_net_native_id(uint32_t id) {
@@ -109,7 +118,8 @@ static inline bool xir_net_wrapper(const XrXirTypes *types, XrXirType type, bool
 static inline bool xir_net_native_suspends(uint32_t id) {
     return id == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL || id == XR_NATIVE_CALLABLE_NET_CONNECT_FD ||
         id == XR_NATIVE_CALLABLE_NET_ACCEPT || id == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
-        xir_net_owned_read(id) || xir_net_write(id) || xir_net_udp_send(id) || xir_net_read_into(id);
+        xir_net_tls_context_handshake(id) || xir_net_owned_read(id) || xir_net_write(id) ||
+        xir_net_udp_send(id) || xir_net_read_into(id);
 }
 
 static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types,
@@ -140,6 +150,8 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
             }
             if ((term->type == XR_NATIVE_TERM_NET_CONN || term->type == XR_NATIVE_TERM_NET_LISTENER) &&
                 xir_net_wrapper(types, parameters[p], term->type == XR_NATIVE_TERM_NET_LISTENER)) continue;
+            if (term->type == XR_NATIVE_TERM_TLS_CONTEXT_STORAGE &&
+                xir_native_nominal_identity(types, parameters[p], XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE)) continue;
             if (term->type != XR_NATIVE_TERM_NET_CONN_STORAGE ||
                 !xir_native_nominal_identity(types, parameters[p], XR_NATIVE_DECLARATION_NET_CONN_STORAGE)) return false;
         }
@@ -162,6 +174,13 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
                 xr_xir_type_is_nullable(types, result) &&
                 xir_native_nominal_identity(types, xr_xir_nullable_element(types, result),
                     XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE);
+        if (xir_net_tls_context_create(id))
+            return count == 5 && canonical->member->result == XR_NATIVE_TERM_NULLABLE_TLS_CONTEXT_STORAGE &&
+                xr_xir_type_is_nullable(types, result) &&
+                xir_native_nominal_identity(types, xr_xir_nullable_element(types, result),
+                    XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE);
+        if (xir_net_tls_context_handshake(id))
+            return canonical->member->result == XR_NATIVE_TERM_I64 && result == XR_XIR_I64;
         if (id == XR_NATIVE_CALLABLE_NET_ACCEPT || id == XR_NATIVE_CALLABLE_NET_UDP_BIND ||
             id == XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND)
             return canonical->member->result == XR_NATIVE_TERM_NULLABLE_NET_CONN_STORAGE &&
@@ -358,6 +377,7 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
     if(!native || !native->member || (native->member->parameter_count && !native->member->parameters))
         return XR_XIR_BAD_TYPE;
     if ((id->native_callable == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
+            xir_net_tls_context_create(id->native_callable) || xir_net_tls_context_handshake(id->native_callable) ||
             xir_net_owned_read(id->native_callable) || xir_net_write(id->native_callable) ||
             xir_net_udp_send(id->native_callable) ||
             xir_net_read_into(id->native_callable) || id->native_callable == XR_NATIVE_CALLABLE_NET_UDP_PEER_HOST ||

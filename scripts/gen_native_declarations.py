@@ -1406,6 +1406,22 @@ def render_net_connect(declarations):
         ('__connIsTLS', 'NET_CONN_IS_TLS', 'bool', 'BOOL',
          (('conn', 'NetConn', 'NET_CONN'),),
          '', 'net_conn_is_tls', 'xrt_net_is_tls', 'normal', ()),
+        ('__newTlsClientContext', 'NET_TLS_CLIENT_CONTEXT', '__TlsContextStorage?', 'NULLABLE_TLS_CONTEXT_STORAGE',
+         (('caFile', 'string', 'STRING'), ('certFile', 'string', 'STRING'), ('keyFile', 'string', 'STRING'),
+          ('verifyPeer', 'bool', 'BOOL'), ('alpnWire', 'Array<u8>', 'ARRAY_U8')),
+         'fresh', 'net_tls_client_context_new', 'xrt_net_tls_client_context_new', 'normal', ()),
+        ('__newTlsServerContext', 'NET_TLS_SERVER_CONTEXT', '__TlsContextStorage?', 'NULLABLE_TLS_CONTEXT_STORAGE',
+         (('certFile', 'string', 'STRING'), ('keyFile', 'string', 'STRING'), ('caFile', 'string', 'STRING'),
+          ('requireClientCertificate', 'bool', 'BOOL'), ('alpnWire', 'Array<u8>', 'ARRAY_U8')),
+         'fresh', 'net_tls_server_context_new', 'xrt_net_tls_server_context_new', 'normal', ()),
+        ('__tlsClientHandshakeWithContext', 'NET_TLS_CLIENT_HANDSHAKE_CONTEXT', 'i64', 'I64',
+         (('context', '__TlsContextStorage', 'TLS_CONTEXT_STORAGE'), ('conn', 'NetConn', 'NET_CONN'),
+          ('hostname', 'string', 'STRING'), ('deadlineMs', 'i64', 'I64')),
+         '', 'net_tls_client_handshake_context_yieldable', 'xrt_net_tls_client_handshake_context', 'yieldable', ('coro', 'netpoll')),
+        ('__tlsServerHandshakeWithContext', 'NET_TLS_SERVER_HANDSHAKE_CONTEXT', 'i64', 'I64',
+         (('context', '__TlsContextStorage', 'TLS_CONTEXT_STORAGE'), ('conn', 'NetConn', 'NET_CONN'),
+          ('deadlineMs', 'i64', 'I64')),
+         '', 'net_tls_server_handshake_context_yieldable', 'xrt_net_tls_server_handshake_context', 'yieldable', ('coro', 'netpoll')),
         ('__tlsHandshake', 'NET_TLS_HANDSHAKE', 'i64', 'I64',
          (('conn', 'NetConn', 'NET_CONN'), ('hostname', 'string', 'STRING'),
           ('deadlineMs', 'i64', 'I64'), ('alpnWire', 'Array<u8>', 'ARRAY_U8')),
@@ -1443,12 +1459,15 @@ def render_net_connect(declarations):
             raise ValueError('Net requires its sole governed declaration: ' + name)
         row = matches[0]
         vm_ifdef = 'XR_ENABLE_TLS' if name == '__tlsHandshake' else ''
-        define = 'XRT_ENABLE_TLS' if name in {'__tlsHandshake', '__hasTLS'} else ''
+        context_args = {'__newTlsClientContext': 'sssvv', '__newTlsServerContext': 'sssvv',
+                        '__tlsClientHandshakeWithContext': 'vvsv', '__tlsServerHandshakeWithContext': 'vvv'}
+        arg_spec = context_args.get(name, 'v' * len(params))
+        define = 'XRT_ENABLE_TLS' if name in context_args or name in {'__tlsHandshake', '__hasTLS'} else ''
         if (row.signature, row.argc, row.arg_spec, row.visibility, row.return_ownership,
             row.layer, row.vm, row.vm_binding, row.aot, row.aot_direct, row.caps, row.effect,
             row.allocation, row.suspension_kind, row.link_object, row.aot_kind, row.vm_ifdef,
             row.define, row.ret, row.semantic_intrinsic, row.provider_declaration) != (
-                signature, str(len(params)), 'v' * len(params), 'internal', owner, 'runtime',
+                signature, str(len(params)), arg_spec, 'internal', owner, 'runtime',
                 vm, binding, aot, bool(aot), caps, '', '', '', '', 'method' if aot else '',
                 vm_ifdef, define, 'value', False, None):
             raise ValueError('Net differs from its governed declaration: ' + name)

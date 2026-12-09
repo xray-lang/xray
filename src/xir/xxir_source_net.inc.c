@@ -60,6 +60,22 @@ static bool source_net_listener_declare(SourceContext *ctx, uint32_t module, XrX
         source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE, deadline, 2, XR_XIR_BOOL);
 }
 
+static bool source_net_tls_context_declare(SourceContext *ctx, uint32_t module, XrXirType connection, XrXirType wire) {
+    SourceName *context = find_name(ctx, ctx->names[module], "__TlsContextStorage");
+    if (!context || context->kind != SOURCE_NOMINAL ||
+        !xir_native_nominal_identity(&ctx->types, context->type, XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE))
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "net TLS context storage identity is missing");
+    XrXirType optional;
+    const XrXirType factory[] = {XR_XIR_STRING, XR_XIR_STRING, XR_XIR_STRING, XR_XIR_BOOL, wire};
+    const XrXirType client[] = {context->type, connection, XR_XIR_STRING, XR_XIR_I64};
+    const XrXirType server[] = {context->type, connection, XR_XIR_I64};
+    return source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=context->type}, &optional) &&
+        source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_CLIENT_CONTEXT, factory, 5, optional) &&
+        source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_SERVER_CONTEXT, factory, 5, optional) &&
+        source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_CLIENT_HANDSHAKE_CONTEXT, client, 4, XR_XIR_I64) &&
+        source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT, server, 3, XR_XIR_I64);
+}
+
 static bool source_net_module(SourceContext *ctx, uint32_t module) {
     const XrModuleSpec *spec = ctx->graph->specs + module;
     return spec->authority.kind == XR_MODULE_IDENTITY_STDLIB && spec->authority.namespace_id &&
@@ -104,7 +120,8 @@ static bool source_net_declare(SourceContext *ctx) {
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL, &wrapper->type, 1, protocol) ||
                 !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_U8}, &wire) ||
                 !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=wire}, &received) ||
-                !source_cell_type(ctx, wire, &buffer))
+                !source_cell_type(ctx, wire, &buffer) ||
+                !source_net_tls_context_declare(ctx, m, wrapper->type, wire))
                 return false;
             const XrXirType deadlines[] = {wrapper->type, XR_XIR_I64, XR_XIR_I64};
             const XrXirType shutdown[] = {wrapper->type, XR_XIR_I64};
