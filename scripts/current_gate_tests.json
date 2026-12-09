@@ -184,6 +184,7 @@
     "test_lir_cli_target_platform",
     "test_lir_cli_host_directory",
     "test_lir_cli_host_pipe",
+    "test_lir_cli_os_capture_return",
     "native_host_directory",
     "os_directory_owned",
     "os_file_temp",

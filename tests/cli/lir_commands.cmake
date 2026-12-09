@@ -573,7 +573,7 @@ add_test(NAME test_lir_cli_os_capture_return
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
         --output ${PROJECT_BINARY_DIR}/lir-cli-os-capture-return)
 set_tests_properties(test_lir_cli_os_capture_return PROPERTIES
-    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership;concurrency")
 
 add_test(NAME test_lir_cli_host_file_write
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_host_file_write.py
