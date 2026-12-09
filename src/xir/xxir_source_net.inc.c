@@ -98,10 +98,12 @@ static bool source_net_declare(SourceContext *ctx) {
                 return false;
             const XrXirType handshake[] = {wrapper->type, XR_XIR_STRING, XR_XIR_I64, wire};
             const XrXirType read[] = {wrapper->type, XR_XIR_I64, XR_XIR_I64};
+            const XrXirType write[] = {wrapper->type, wire};
             if (!source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE, handshake, 4, XR_XIR_I64) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED, read, 3, received) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED, read, 3, received) ||
-                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED, read, 3, received))
+                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED, read, 3, received) ||
+                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TCP_WRITE, write, 2, XR_XIR_I64))
                 return false;
         }
         if (!source_net_listener_declare(ctx, m, storage->type)) return false;

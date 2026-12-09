@@ -109,5 +109,7 @@ XR_FUNC XrtTaskHandle xrt_tcp_write_step(XrtTcpWrite *, const uint8_t *bytes, si
     XrtTaskResult wake, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_tcp_write_finish(XrtTcpWrite **, XrtTcpWriteResult *);
 XR_FUNC void xrt_tcp_write_drop(XrtTcpWrite **);
+XR_FUNC XrtManagedStatus xrt_net_tcp_write_begin(XrtNativeTcpWriteWait *, const XrtNativeTcpWriteCall *,
+    const XrtValuePlan *, uint32_t source);
 
 #endif

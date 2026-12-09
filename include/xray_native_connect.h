@@ -60,6 +60,26 @@ XRAY_API void xrt_native_net_tcp_read_finish(XrtNativeTcpReadWait *, const struc
     size_t temporary_owner_offset, uint32_t source);
 XRAY_API void xrt_native_net_tcp_read_drop(XrtNativeTcpReadWait *);
 
+struct XrtTcpWrite;
+typedef struct XrtNativeTcpWriteWait {
+    struct XrtTcpWrite *operation;
+    XrtManagedHeader *bytes;
+    XrtTaskHandle ready;
+    XrtTaskResult cancellation;
+    uint32_t source;
+} XrtNativeTcpWriteWait;
+typedef struct XrtNativeTcpWriteCall {
+    const XrtValueImage *image;
+    uint32_t connection_type;
+    XrtManagedHeader *connection, *bytes;
+} XrtNativeTcpWriteCall;
+
+XRAY_API XrtManagedStatus xrt_native_net_tcp_write_begin(XrtNativeTcpWriteWait *,
+    const XrtNativeTcpWriteCall *, uint32_t source);
+XRAY_API void xrt_native_net_tcp_write_resume(XrtNativeTcpWriteWait *, XrtTaskResult wake);
+XRAY_API int64_t xrt_native_net_tcp_write_finish(XrtNativeTcpWriteWait *, uint32_t source);
+XRAY_API void xrt_native_net_tcp_write_drop(XrtNativeTcpWriteWait *);
+
 typedef struct XrtNativeListenerCall {
     const XrtValueImage *image;
     uint32_t result_type;

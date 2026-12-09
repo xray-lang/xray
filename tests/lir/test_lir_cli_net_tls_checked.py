@@ -28,6 +28,9 @@ export fn readOwned(conn: NetConn) -> Array<u8>? {
 export fn readStream(conn: NetConn) -> Array<u8>? {
     return __streamReadOwned(conn, 4, 1000)
 }
+export fn writeTcp(conn: NetConn, data: Array<u8>) -> i64 {
+    return __tcpWrite(conn, data)
+}
 export fn ioCode(conn: NetConn) -> i64 {
     return __connIoCode(conn)
 }

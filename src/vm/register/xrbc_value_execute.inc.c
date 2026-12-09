@@ -3526,6 +3526,39 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
+    case XR_RBC_VALUE_NET_TCP_WRITE: {
+        if (stack->tcp_write.operation) {
+            stack->resuming_wait = false;
+            xrt_native_net_tcp_write_resume(&stack->tcp_write, stack->guarded_dependency);
+            stack->guarded_dependency = (XrtTaskResult){0};
+        } else {
+            const XrLirValueHome *input = rbc_value_home(activation->code, access.source);
+            RbcValueOrigin data = rbc_value_origin(activation, access.other);
+            const XrLirValueHome *home = data.activation ? rbc_value_home(data.activation->code, data.value) : NULL;
+            XrRbcValueClassResolver classes = {.stack=stack};
+            XrtBoundClass binding = {0};
+            const XrtManagedHeader *owner = NULL, *bytes = NULL;
+            status = rbc_value_class_binding(&classes, input->type, &binding);
+            if (status == XRT_MANAGED_OK)
+                status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), input, &owner);
+            if (status == XRT_MANAGED_OK) status = rbc_value_borrow_header(data, home, &bytes);
+            if (status != XRT_MANAGED_OK) break;
+            const XrtNativeTcpWriteCall call = {.connection=(XrtManagedHeader *)owner, .bytes=(XrtManagedHeader *)bytes};
+            status = xrt_net_tcp_write_begin(&stack->tcp_write, &call, binding.plan, source);
+        }
+        if (status != XRT_MANAGED_OK) break;
+        stack->guarded_wait = stack->tcp_write.ready != NULL;
+        if (stack->guarded_wait) {
+            stack->scheduler = xrt_execution_tasks();
+            stack->task_wait = stack->tcp_write.ready;
+            stack->task_wait_source = source;
+            stack->frames[stack->depth - 1].pc = pc - 1u;
+            return XR_RBC_OK;
+        }
+        rbc_value_register(stack, activation, access.result)->bits =
+            (uint64_t)xrt_native_net_tcp_write_finish(&stack->tcp_write, source);
+        break;
+    }
     case XR_RBC_VALUE_NET_TCP_READ_OWNED: case XR_RBC_VALUE_NET_STREAM_READ_OWNED:
 #ifdef XR_PRODUCT_NET_TLS
     case XR_RBC_VALUE_NET_TLS_READ_OWNED:

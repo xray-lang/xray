@@ -2372,6 +2372,19 @@ module net {
     caps: "coro,netpoll"
   }
 
+  fn __tcpWrite {
+    signature: "(conn: NetConn, data: Array<u8>): i64"
+    doc: "Drain a plain TCP connection with exclusive transport access; return the partial count or -1 when no bytes were written on error"
+    vm: ""
+    aot: ""
+    vm_binding: "yieldable"
+    argc: 2
+    arg_spec: "vv"
+    aot_direct: false
+    layer: "runtime"
+    caps: "coro,netpoll"
+  }
+
   fn __udpBind {
     signature: "(port: i64, addr: string): __NetConnStorage?"
     doc: "Bind a UDP socket; empty addr binds the wildcard address"

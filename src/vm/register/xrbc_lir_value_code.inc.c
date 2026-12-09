@@ -912,6 +912,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index = (uint32_t)i->bits;
         access.window = i->operands[2];
         break;
+    case XR_LIR_NET_TCP_WRITE:
+        access.operation = XR_RBC_VALUE_NET_TCP_WRITE;
+        access.index = (uint32_t)i->bits;
+        break;
     case XR_LIR_NET_TLS_HANDSHAKE:
         access.operation = XR_RBC_VALUE_NET_TLS_HANDSHAKE;
         access.index = (uint32_t)i->bits;
