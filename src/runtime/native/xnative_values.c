@@ -1072,6 +1072,15 @@ XRAY_API void xrt_native_net_conn_close(const XrtValueImage *image, uint32_t typ
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 
+XRAY_API bool xrt_native_net_conn_shutdown(const XrtValueImage *image, uint32_t type,
+    XrtManagedHeader *owner, int64_t direction, uint32_t source) {
+    XrtBoundClass binding = native_class_bound(image, type, source);
+    bool shut_down = false;
+    XrtManagedStatus status = xrt_connect_socket_shutdown(owner, binding.plan, direction, &shut_down);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return shut_down;
+}
+
 XRAY_API bool xrt_native_net_conn_set_deadline(const XrtValueImage *image, uint32_t type,
     XrtManagedHeader *owner, int64_t deadline, int64_t direction, uint32_t source) {
     const XrtValuePlan *plan = NULL;

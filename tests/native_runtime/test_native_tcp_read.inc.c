@@ -4,7 +4,7 @@
  * Licensed under the MIT License
  */
 
-typedef enum ReadCase { READ_DATA, READ_DEADLINE, READ_CANCEL, READ_CLOSE, READ_RESET } ReadCase;
+typedef enum ReadCase { READ_DATA, READ_DEADLINE, READ_CANCEL, READ_CLOSE, READ_RESET, READ_HALF_CLOSE } ReadCase;
 typedef struct TcpReadProbe {
     ReadCase mode;
     uint16_t port;
@@ -54,6 +54,15 @@ static XrtTaskStep resume_read_control(void *context, XrtTaskResult wake) {
         return (XrtTaskStep){.wait_for=XRT_TASK_YIELD,.resume=resume_read_control,.frame=probe,
             .drop_frame=drop_read_control,.wait_source=1};
     switch (probe->mode) {
+    case READ_HALF_CLOSE: {
+        bool shut_down = false;
+        CHECK(xrt_connect_socket_shutdown(probe->connection, probe->plan, 1, &shut_down) == XRT_MANAGED_OK && shut_down);
+        uint8_t byte;
+        CHECK(xr_socket_recv(probe->peer, &byte, sizeof(byte)) == 0);
+        CHECK(xr_socket_send(probe->peer, read_payload, sizeof(read_payload)) == sizeof(read_payload));
+        CHECK(shutdown(probe->peer, XR_SHUT_WR) == 0);
+        break;
+    }
     case READ_DATA:
         CHECK(xr_socket_send(probe->peer, read_payload, sizeof(read_payload)) == sizeof(read_payload));
         CHECK(shutdown(probe->peer, XR_SHUT_WR) == 0);
@@ -166,8 +175,8 @@ static void read_tcp_loopback(void *context) {
     }
 
     const XrtTcpReadOutcome expected[] = {XRT_TCP_READ_BYTES, XRT_TCP_READ_TIMEOUT, XRT_TCP_READ_CANCELLED,
-        XRT_TCP_READ_CLOSED, XRT_TCP_READ_RESET};
-    const int64_t expected_code[] = {0, 1, 9, 2, 3};
+        XRT_TCP_READ_CLOSED, XRT_TCP_READ_RESET, XRT_TCP_READ_BYTES};
+    const int64_t expected_code[] = {0, 1, 9, 2, 3, 0};
     int64_t code = -1;
     CHECK(probe->result.outcome == expected[probe->mode]);
     CHECK(xrt_connect_socket_last_code(probe->connection, plan, &code) == XRT_MANAGED_OK &&
@@ -175,7 +184,7 @@ static void read_tcp_loopback(void *context) {
     CHECK(ready.kind == (probe->mode == READ_CANCEL ? XRT_TASK_CANCELLED : XRT_TASK_VALUE));
     if (probe->mode == READ_CANCEL) CHECK(ready.source_id == 1 && probe->result.cancellation.source_id == 1);
     if (probe->mode == READ_DEADLINE) CHECK(xr_time_monotonic_ms() >= deadline);
-    if (probe->mode == READ_DATA) {
+    if (probe->mode == READ_DATA || probe->mode == READ_HALF_CLOSE) {
         size_t total = 0;
         for (;;) {
             const size_t bytes = probe->result.count;
@@ -214,6 +223,7 @@ static void test_tcp_read(const XrtLocationOwner *locations) {
     const struct { ReadCase mode; uint8_t workers; } cases[] = {
         {READ_DATA,1}, {READ_DEADLINE,1}, {READ_CANCEL,1}, {READ_CLOSE,1}, {READ_RESET,1},
         {READ_DATA,4}, {READ_CANCEL,4},
+        {READ_HALF_CLOSE,1}, {READ_HALF_CLOSE,4},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
         TcpReadProbe probe = {.mode=cases[i].mode,.workers=cases[i].workers};
@@ -225,5 +235,5 @@ static void test_tcp_read(const XrtLocationOwner *locations) {
         CHECK(xrt_value_root_empty(&values) && !probe.operation);
         CHECK(xr_closesocket(probe.listener) == 0);
     }
-    puts("TCP read: binary short reads, EOF, timeout, cancellation, alias close, and reset");
+    puts("TCP read: binary short reads, EOF, timeout, cancellation, alias close, reset, and write half-close");
 }

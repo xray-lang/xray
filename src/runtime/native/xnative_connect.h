@@ -25,6 +25,8 @@ XR_FUNC void xrt_connect_socket_attach(XrtManagedHeader *, xr_socket_t *owned);
 /* A synchronous TCP borrow requires the caller to exclude explicit close
  * and ownership transfer. Upgrading and encrypted connections have no TCP loan. */
 XR_FUNC XrtManagedStatus xrt_connect_socket_close(XrtManagedHeader *, const XrtValuePlan *);
+XR_FUNC XrtManagedStatus xrt_connect_socket_shutdown(XrtManagedHeader *, const XrtValuePlan *,
+    int64_t direction, bool *shut_down);
 XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *, const XrtValuePlan *, xr_socket_t *descriptor);
 /* One snapshot belongs to the authenticated logical connection across TCP and TLS. */
 typedef struct XrtConnectDeadlines {

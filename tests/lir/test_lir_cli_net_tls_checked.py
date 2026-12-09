@@ -10,6 +10,7 @@ from threading import Event, Thread
 
 from test_lir_cli_net_connect import proc, run_product
 from test_lir_cli_net_tcp_read import confirm_binary
+from test_lir_cli_net_tcp_shutdown import shipped_shutdown
 from test_lir_cli_net_tcp_write import shipped_write
 
 
@@ -34,6 +35,9 @@ export fn writeTcp(conn: NetConn, data: Array<u8>) -> i64 {
 }
 export fn writeStream(conn: NetConn, data: Array<u8>) -> i64 {
     return __writeBytes(conn, data)
+}
+export nosuspend fn stopWrite(conn: NetConn) -> bool {
+    return __shutdownDirection(conn, 1)
 }
 export fn ioCode(conn: NetConn) -> i64 {
     return __connIoCode(conn)
@@ -233,6 +237,18 @@ export fn cancelWrite(port: i64) {
     print(task.awaitResult().ordinal)
     print(runtime.finalizerCount())
 }
+
+export fn encryptedShutdown(port: i64) {
+    const deadline = time.monotonic() + 5000
+    const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
+    assert(__tlsHandshake(conn, "tls.xray.test", deadline, wireOffer()) == 0)
+    print(shutdownWrite(conn))
+    print(__connIoCode(conn))
+    print(isTLS(conn))
+    print(writeBytes(conn, Array<u8>([255, 128, 0, 65])))
+    print(__connIoCode(conn))
+    __closeConn(conn)
+}
 """
 
 
@@ -262,6 +278,8 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
             exercise = f"net.failRead({port}, {encrypted}, {timeout})"
         elif mode == "write-cancel":
             exercise = f"net.cancelWrite({port})"
+        elif mode == "shutdown-encrypted":
+            exercise = f"net.encryptedShutdown({port})"
         elif write:
             exercise = f"net.exerciseWrite({port}, {800 if mode == 'write-timeout' else 0})"
         else:
@@ -325,6 +343,11 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
                                         written.extend(chunk)
                                 except (ssl.SSLEOFError, ConnectionResetError):
                                     pass
+                            elif mode == "shutdown-encrypted":
+                                reply = bytearray()
+                                while len(reply) < 4 and (chunk := encrypted.recv(4 - len(reply))):
+                                    reply.extend(chunk)
+                                observations.append(bytes(reply))
             except ssl.SSLError as error:
                 observations.append(error.reason)
             except OSError as error:
@@ -368,6 +391,7 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
             "read-truncated": ["h2", "tcp eof"],
             "read-cancel": ["h2", "transport retired"],
             "read-plain": [b""],
+            "shutdown-encrypted": ["h2", bytes([255, 128, 0, 65])],
         }
         expected_output = {
             "verified": b"0\n13\n3\n1\n0\n0\n",
@@ -380,6 +404,7 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
             "read-truncated": b"6\n2\n0\n0\n",
             "read-cancel": b"90\n3\n0\n",
             "read-plain": b"2\n0\n",
+            "shutdown-encrypted": b"false\n6\ntrue\n4\n0\n",
         }
         assert not peer.is_alive() and observations == expected_peer[mode], (mode, observations, result)
         assert not result.stderr and result.stdout == expected_output[mode], (mode, result)
@@ -418,12 +443,14 @@ def verify_tls_products(xray, identity, root, module, source, workspace, env):
         print(f"stream {mode} register/native: {register!r}", flush=True)
 
     context.num_tickets = 0
-    module.write_text(PRODUCT + PRODUCT_WRITE + MODULE + wrapper + "\n" + read + shipped_write(root),
+    module.write_text(PRODUCT + PRODUCT_WRITE + MODULE + wrapper + "\n" + read + shipped_write(root) + shipped_shutdown(root),
                       encoding="utf-8", newline="\n")
-    for mode in ("write-complete", "write-timeout", "write-cancel"):
+    for mode in ("write-complete", "write-timeout", "write-cancel", "shutdown-encrypted"):
         register = run_tls_peer(xray, source, output, workspace, provider, context, mode, native=False)
         native = run_tls_peer(xray, source, output, workspace, provider, context, mode, native=True)
         assert register == native, mode
+        if mode == "shutdown-encrypted":
+            print(f"TLS shutdown rejection preserves stream register/native: {register!r}", flush=True)
 
 
 def require_refusal(command, workspace, env, message):

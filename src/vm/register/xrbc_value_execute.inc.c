@@ -3736,7 +3736,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     }
 #endif
-    case XR_RBC_VALUE_NET_ACCEPT_DEADLINE: case XR_RBC_VALUE_NET_CONN_SET_DEADLINE: {
+    case XR_RBC_VALUE_NET_ACCEPT_DEADLINE: case XR_RBC_VALUE_NET_CONN_SET_DEADLINE:
+    case XR_RBC_VALUE_NET_CONN_SHUTDOWN: {
         const XrLirValueHome *input = rbc_value_home(activation->code, access.source);
         XrRbcValueClassResolver classes = {.stack=stack};
         XrtBoundClass binding = {0};
@@ -3746,12 +3747,14 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), input, &owner);
         if (status == XRT_MANAGED_OK) {
             bool set = false;
-            int64_t deadline = xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits);
+            int64_t argument = xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits);
             if (access.operation == XR_RBC_VALUE_NET_CONN_SET_DEADLINE) {
                 int64_t direction = xr_rbc_signed(rbc_value_register(stack, activation, access.window)->bits);
-                status = xrt_connect_socket_set_deadline((XrtManagedHeader *)owner, binding.plan, deadline, direction, &set);
-            } else
-                status = xrt_listener_set_deadline((XrtManagedHeader *)owner, binding.plan, deadline, &set);
+                status = xrt_connect_socket_set_deadline((XrtManagedHeader *)owner, binding.plan, argument, direction, &set);
+            } else if (access.operation == XR_RBC_VALUE_NET_CONN_SHUTDOWN)
+                status = xrt_connect_socket_shutdown((XrtManagedHeader *)owner, binding.plan, argument, &set);
+            else
+                status = xrt_listener_set_deadline((XrtManagedHeader *)owner, binding.plan, argument, &set);
             if (status == XRT_MANAGED_OK) rbc_value_register(stack, activation, access.result)->bits = set ? 1 : 0;
         }
         break;

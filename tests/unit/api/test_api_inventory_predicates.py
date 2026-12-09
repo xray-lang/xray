@@ -78,6 +78,7 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
             "net.__streamReadOwned": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
             "net.__tcpWrite": "(conn: NetConn, data: Array<u8>): i64",
             "net.__writeBytes": "(conn: NetConn, data: Array<u8>): i64",
+            "net.__shutdownDirection": "(conn: NetConn, direction: i64): bool",
             "sys.__onceGate": "(): Atomic<bool>",
             "sys.__onceAcquire": "(gate: Atomic<bool>): ()",
         }

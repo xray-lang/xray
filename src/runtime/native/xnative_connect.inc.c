@@ -182,6 +182,39 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_close(XrtManagedHeader *header, cons
     return XRT_MANAGED_OK;
 }
 
+XR_FUNC XrtManagedStatus xrt_connect_socket_shutdown(XrtManagedHeader *header, const XrtValuePlan *plan,
+    int64_t direction, bool *shut_down) {
+    if (!shut_down || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
+        return XRT_MANAGED_ARGUMENT;
+    *shut_down = false;
+    if (direction < 0 || direction > 2) return XRT_MANAGED_OK;
+    XrtConnectSocket *owner = (XrtConnectSocket *)header;
+    xr_lock_acquire(&owner->transport_lock);
+    xr_socket_t socket = XR_INVALID_SOCKET;
+    switch (owner->transport) {
+    case CONNECT_TCP: socket = owner->descriptor; break;
+    case CONNECT_READING: socket = owner->reader->descriptor; break;
+    case CONNECT_WRITING: socket = owner->writer->descriptor; break;
+    case CONNECT_ENCRYPTED: case CONNECT_UPGRADE: owner->last_code = XR_NETERR_TLS; break;
+    case CONNECT_CLOSED: owner->last_code = XR_NETERR_CLOSED; break;
+    }
+    if (socket != XR_INVALID_SOCKET) {
+        const int mode = direction == 0 ? XR_SHUT_RD : direction == 1 ? XR_SHUT_WR : XR_SHUT_RDWR;
+        /* The current owner keeps the descriptor and its pending readiness.
+         * The OS wakes I/O affected by the selected direction. */
+        *shut_down = shutdown(socket, mode) == 0;
+        if (*shut_down) owner->last_code = XR_NETERR_NONE;
+        else {
+            const int error = xr_get_socket_error();
+            if (error == XR_EBADF || error == XR_ENOTCONN) owner->last_code = XR_NETERR_CLOSED;
+            else if (error == XR_ECONNRESET || error == XR_EPIPE) owner->last_code = XR_NETERR_RESET;
+            else owner->last_code = XR_NETERR_IO;
+        }
+    }
+    xr_lock_release(&owner->transport_lock);
+    return XRT_MANAGED_OK;
+}
+
 XR_FUNC XrtManagedStatus xrt_connect_socket_set_deadline(XrtManagedHeader *header, const XrtValuePlan *plan,
     int64_t deadline, int64_t direction, bool *changed) {
     if (!changed || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))

@@ -94,7 +94,9 @@ static bool source_net_declare(SourceContext *ctx) {
                 !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=wire}, &received))
                 return false;
             const XrXirType deadlines[] = {wrapper->type, XR_XIR_I64, XR_XIR_I64};
-            if (!source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE, deadlines, 3, XR_XIR_BOOL))
+            const XrXirType shutdown[] = {wrapper->type, XR_XIR_I64};
+            if (!source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE, deadlines, 3, XR_XIR_BOOL) ||
+                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN, shutdown, 2, XR_XIR_BOOL))
                 return false;
             const XrXirType handshake[] = {wrapper->type, XR_XIR_STRING, XR_XIR_I64, wire};
             const XrXirType read[] = {wrapper->type, XR_XIR_I64, XR_XIR_I64};

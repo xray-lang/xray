@@ -1773,14 +1773,17 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             XR_NATIVE_CALLABLE_NET_LISTENER_PORT : XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE;
         return a.index == callable && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
     }
-    case XR_RBC_VALUE_NET_CONN_SET_DEADLINE: {
-        if (!xr_rbc_module_code_owner(module) || a.index != XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE ||
+    case XR_RBC_VALUE_NET_CONN_SET_DEADLINE: case XR_RBC_VALUE_NET_CONN_SHUTDOWN: {
+        const bool set_deadline = a.operation == XR_RBC_VALUE_NET_CONN_SET_DEADLINE;
+        const uint32_t callable = set_deadline ? XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE :
+            XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN;
+        if (!xr_rbc_module_code_owner(module) || a.index != callable ||
             a.first || a.count || !rbc_value_inline(module, code, a.source, false)) return false;
         const XrtValueImage *image = xr_rbc_module_value_image(module);
         const XrtValueImageType *source = &image->types[rbc_value_home(code, a.source)->type - 1];
         return source->kind == XRT_VALUE_CLASS && source->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
             rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
-            rbc_value_scalar(code, function, a.window, XR_RBC_BITS) &&
+            (set_deadline ? rbc_value_scalar(code, function, a.window, XR_RBC_BITS) : !a.window) &&
             rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
     }
     case XR_RBC_VALUE_NET_ACCEPT: case XR_RBC_VALUE_NET_ACCEPT_DEADLINE: {

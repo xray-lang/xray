@@ -1021,9 +1021,11 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, ", %u);\n", source);
         return true;
     }
-    if (v->op == XR_LIR_NET_ACCEPT_DEADLINE || v->op == XR_LIR_NET_CONN_SET_DEADLINE) {
+    if (v->op == XR_LIR_NET_ACCEPT_DEADLINE || v->op == XR_LIR_NET_CONN_SET_DEADLINE ||
+        v->op == XR_LIR_NET_CONN_SHUTDOWN) {
         const char *operation = v->op == XR_LIR_NET_ACCEPT_DEADLINE ?
-            "xrt_native_net_accept_deadline" : "xrt_native_net_conn_set_deadline";
+            "xrt_native_net_accept_deadline" : v->op == XR_LIR_NET_CONN_SET_DEADLINE ?
+                "xrt_native_net_conn_set_deadline" : "xrt_native_net_conn_shutdown";
         c_format(c, "    v%u = %s(&xrl_value_image, %u, ", v->result, operation,
             c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);

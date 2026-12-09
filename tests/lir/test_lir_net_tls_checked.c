@@ -64,7 +64,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     CHECK(module && module->declarations);
     uint32_t leaf = UINT32_MAX, wrapper = UINT32_MAX, code = UINT32_MAX, listener_code = UINT32_MAX;
     uint32_t stream_read = UINT32_MAX;
-    uint32_t tcp_write = UINT32_MAX, stream_write = UINT32_MAX;
+    uint32_t tcp_write = UINT32_MAX, stream_write = UINT32_MAX, shutdown = UINT32_MAX;
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const XrXirFunctionIdentity *identity = &module->declarations->functions[i];
         const XrXirFunction *function = &module->functions[i];
@@ -92,12 +92,16 @@ static void verify_checked(const XrXirArtifact *artifact) {
             CHECK(stream_write == UINT32_MAX);
             stream_write = i;
         }
+        if (identity->native_callable == XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN) {
+            CHECK(shutdown == UINT32_MAX);
+            shutdown = i;
+        }
         const char name[] = "handshake";
         if (identity->exported && function->name_length == sizeof(name) - 1 &&
             !memcmp(function->name, name, sizeof(name) - 1)) wrapper = i;
     }
     CHECK(leaf != UINT32_MAX && wrapper != UINT32_MAX && code != UINT32_MAX && listener_code != UINT32_MAX &&
-        stream_read != UINT32_MAX && tcp_write != UINT32_MAX && stream_write != UINT32_MAX);
+        stream_read != UINT32_MAX && tcp_write != UINT32_MAX && stream_write != UINT32_MAX && shutdown != UINT32_MAX);
     CHECK(xir_native_callable_verify(module, leaf) == XR_XIR_OK);
     const XrXirFunction *function = &module->functions[leaf];
     CHECK(function->parameter_count == 4 && function->result == XR_XIR_I64 && function->error_type == XR_XIR_NEVER);
@@ -143,6 +147,13 @@ static void verify_checked(const XrXirArtifact *artifact) {
         CHECK(write.status == XR_XIR_OK && write.control.suspend == XR_XIR_EFFECT_MAY &&
             write.control.throws == XR_XIR_EFFECT_NONE);
     }
+    const XrXirFunction *shutdown_fn = &module->functions[shutdown];
+    CHECK(xir_native_callable_verify(module, shutdown) == XR_XIR_OK && shutdown_fn->parameter_count == 2 &&
+        shutdown_fn->result == XR_XIR_BOOL && shutdown_fn->error_type == XR_XIR_NEVER &&
+        xir_net_wrapper(module->types, shutdown_fn->parameters[0], false) && shutdown_fn->parameters[1] == XR_XIR_I64);
+    XrXirEffectFacts stop = xr_xir_effects_read(effects, shutdown);
+    CHECK(stop.status == XR_XIR_OK && stop.control.suspend == XR_XIR_EFFECT_NONE &&
+        stop.control.throws == XR_XIR_EFFECT_NONE);
     xr_xir_compile_effects_free(effects);
     reject_forged_leaf(module, leaf, "handshake");
     reject_forged_leaf(module, code, "__connIoCodx");
@@ -150,6 +161,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     reject_forged_leaf(module, stream_read, "__streamReadOwnex");
     reject_forged_leaf(module, tcp_write, "__tcpWritx");
     reject_forged_leaf(module, stream_write, "__writeBytex");
+    reject_forged_leaf(module, shutdown, "__shutdownDirectiox");
 }
 
 static void write_checked(XrXirCompileContext *context, const char *project, const char *entry,
