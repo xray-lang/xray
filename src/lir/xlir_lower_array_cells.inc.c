@@ -110,6 +110,13 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
             cells->indices[v] = ++count;
         }
     XR_DCHECK(count == cells->count, "physical Cell inventory keeps one owner per constructor");
+    uint32_t capture_owner = 0;
+    if (f->capture_byte_cell) {
+        uint32_t value = f->values[f->capture_byte_cell - 1].id;
+        if (!value || value > function->value_count || !cells->indices[value - 1])
+            return lower_unsupported(c, "capture append lost its local byte buffer");
+        capture_owner = cells->indices[value - 1];
+    }
     for (uint32_t v = 0; v < function->value_count; ++v) {
         const XrLirInstructionView *op = xr_lir_internal_value_definition(function, v + 1);
         if (op && (op->op == XR_LIR_ARRAY_BORROW || op->op == XR_LIR_MAP_BORROW || op->op == XR_LIR_SET_BORROW ||
@@ -119,6 +126,23 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
     for (uint32_t b = 0; b < f->source->block_count; ++b) if (f->reachable[b]) {
         const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
         lower_array_cells_scan_body(cells, b, block);
+        if (capture_owner && lower_cleanup_nil_return(c, f->source, &f->source->blocks[b])) {
+            /* This return has no data use. Keep the buffer through its
+             * lexical close and retire it on the exit itself. */
+            cells->use[(size_t)b * cells->count + capture_owner - 1] |= LOWER_CELL_LIVE_USE;
+        }
+        if (capture_owner && f->exits && f->exits[b].id && f->exits[b].id != f->blocks[b].id) {
+            /* A body-local guard moves ordinary execution to a fresh block.
+             * Each failure successor retires the buffer independently. */
+            while (block->instruction_count) {
+                const XrLirInstructionView *split = &block->instructions[block->instruction_count - 1].view;
+                if (!xr_lir_pending_cleanup_failure(split->op) && split->op != XR_LIR_CHECKED_EMPTY_ARRAY) break;
+                uint32_t successor = split->edges[0].target;
+                block = &function->blocks[successor - 1];
+                lower_array_cells_scan_body(cells, b, block);
+                if (successor == f->exits[b].id) break;
+            }
+        }
         if (block->instruction_count) {
             const XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
             /* This split evaluates the Cell constructor only after the

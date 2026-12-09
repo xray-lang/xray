@@ -356,8 +356,17 @@ static bool lir_cleanup_capture_frame(const XrLirFunctionData *f, const LirGraph
 static bool lir_cleanup_checked_projection(const XrLirModule *m, const XrLirFunctionData *f, const LirGraph *g,
     uint32_t block, const XrLirInstructionView *operation) {
     bool unwrap = operation->op == XR_LIR_NULLABLE_UNWRAP;
-    if ((!unwrap && operation->op != XR_LIR_VALUE_DROP) ||
-        operation != &f->blocks[block].instructions[0].view) return false;
+    if (!unwrap && operation->op != XR_LIR_VALUE_DROP) return false;
+    const XrLirBlockData *landing = &f->blocks[block];
+    const XrLirInstructionView *first = &landing->instructions[0].view;
+    if (operation != first) {
+        if (unwrap) return false;
+        /* Retire a present wrapper after its initial projection, or an
+         * absent wrapper alongside other owners on the same selected edge. */
+        unwrap = first->op == XR_LIR_NULLABLE_UNWRAP && first->operands[0] == operation->operands[0];
+        for (uint32_t i = 0; !unwrap && &landing->instructions[i].view != operation; ++i)
+            if (!lir_cleanup_retirement(landing->instructions[i].view.op)) return false;
+    }
     uint32_t value = operation->operands[0];
     bool capture = unwrap && xr_lir_capture_result_type(m, f->values[value - 1].type) &&
         lir_cleanup_capture_frame(f, g, block);
@@ -1377,10 +1386,15 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             continue;
         }
         if (xr_lir_checked_managed(term->op)) {
-            if (term->op == XR_LIR_CHECKED_CAPTURE_NEW || term->op == XR_LIR_CHECKED_CAPTURE_BYTE) {
+            if (term->op == XR_LIR_CHECKED_CAPTURE_NEW || term->op == XR_LIR_CHECKED_CAPTURE_BYTE ||
+                term->op == XR_LIR_CHECKED_CAPTURE_PUSH) {
                 const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, from);
                 if (!registration || registration->frontier || !lir_cleanup_pipe_closer(&m->functions[from - 1]))
                     return false;
+                if (term->op == XR_LIR_CHECKED_CAPTURE_PUSH) {
+                    const XrLirInstructionView *binding = xr_lir_internal_value_definition(f, term->operands[0]);
+                    if (!binding || binding->op != XR_LIR_CELL_NEW) return false;
+                }
             }
             if (term->op == XR_LIR_CHECKED_PROCESS_WAIT) {
                 for (uint32_t capture = from; capture;) {
@@ -1396,7 +1410,10 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
                     block->instruction_count < 2 || token != &block->instructions[block->instruction_count - 2].view ||
                     token->op != XR_LIR_CLASS_FIELD || token->bits ||
                     !xr_lir_sys_pipe_class(m, f->values[token->operands[0] - 1].type)) return false;
-                for (uint32_t p = 0; p < f->parameter_count; ++p)
+                /* The published module capability is supplied by the caller;
+                 * only explicit guest arguments participate in this guard. */
+                uint32_t arguments = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
+                for (uint32_t p = 0; p < arguments; ++p)
                     if (f->parameter_types[p] != XR_LIR_I64) return false;
             }
             if (term->op == XR_LIR_CHECKED_STRING_RECV) {

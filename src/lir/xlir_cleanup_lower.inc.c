@@ -1262,6 +1262,12 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
     }
     if (check.op == XR_LIR_CHECKED_TASK_AGGREGATE &&
         !lower_guard_release_tasks(f, block, failure, source, 0)) return false;
+    if (f->capture_byte_cell && xr_lir_pending_cleanup_failure(check.op)) {
+        XrLirValue binding = f->values[f->capture_byte_cell - 1];
+        XrLirInstruction release = {.op=XR_LIR_ARRAY_CELL_DROP,.type=XR_LIR_UNIT,
+            .operands=&binding,.operand_count=1,.source=source};
+        if (binding.id && !lower_build(c, xr_lir_emit_effect(c->module, failure, &release))) return false;
+    }
     XrLirInstruction rethrow = {.op=scope_capture ? XR_LIR_SCOPE_RAISE_DRAINED : XR_LIR_MANAGED_FAILURE,.type=XR_LIR_UNIT,
         .bits=scope_capture ? 0 : xr_lir_managed_failure_mode(check.op),
         .operands=scope_capture ? check.operands : &fault,.operand_count=1,.source=source};

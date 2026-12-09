@@ -97,6 +97,14 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
             f->promoted_arrays[array_return->args[0]] = 0;
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             const XrXirInstruction *op = &source->instructions[i];
+            const XrXirInstruction *capture = lower_capture_append(c, source, block->frontier, op);
+            if (capture) {
+                uint32_t owner = capture->args[0] + 1;
+                if (f->capture_byte_cell && f->capture_byte_cell != owner)
+                    return lower_unsupported(c, "capture append requires one local byte buffer");
+                f->capture_byte_cell = owner;
+                f->promoted_arrays[capture->args[0]] = 0;
+            }
             if (f->directory_loop.call && block->frontier && op->op == XR_XIR_CELL_PLACE &&
                 lower_array_element(c, op->type) == XR_LIR_STRING) {
                 /* The checked host failure successor retires this binding in place. */

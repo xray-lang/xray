@@ -1233,6 +1233,19 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         *handled = true;
         access.operation = XR_RBC_VALUE_CHECKED_PROCESS_WAIT;
         return rbc_lir_checked_primitive(c, i, access);
+    case XR_LIR_CHECKED_CAPTURE_PUSH:
+        *handled = true;
+        access.operation = XR_RBC_VALUE_CHECKED_CAPTURE_PUSH;
+        access.source = 0;
+        if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
+        for (size_t w = 0; w < c->homes->workspace_count && w <= UINT32_MAX; ++w) {
+            const XrLirHomeWorkspace *workspace = &c->homes->workspaces[w];
+            if (workspace->block == c->diagnostic->block && workspace->instruction == c->diagnostic->instruction) {
+                access.index = (uint32_t)w;
+                return rbc_lir_checked_primitive(c, i, access);
+            }
+        }
+        return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "capture append lost its local workspace");
     case XR_LIR_MANAGED_FAILURE:
         access.operation = XR_RBC_VALUE_MANAGED_FAILURE;
         access.index = (uint32_t)i->bits;

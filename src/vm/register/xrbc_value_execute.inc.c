@@ -3259,6 +3259,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
                 operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_NEW ||
                 operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_BYTE ||
                 operation.operation == XR_RBC_VALUE_CHECKED_PROCESS_WAIT ||
+                operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_PUSH ||
                 (operation.operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN &&
                  operation.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN)) {
                 xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(preparation), source);
@@ -4332,6 +4333,13 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         if (completed) rbc_value_register(stack, activation, access.result)->bits = (uint64_t)code;
         stack->slots[frame->base + access.window].bits = !completed;
+        break;
+    }
+    case XR_RBC_VALUE_CHECKED_CAPTURE_PUSH: {
+        XrtManagedStatus updated = rbc_value_array_step(module, stack, activation, rbc_capture_push_access(access), source);
+        if (updated != XRT_MANAGED_OK)
+            xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(updated), source);
+        stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = updated != XRT_MANAGED_OK;
         break;
     }
     case XR_RBC_VALUE_CHECKED_PIPE_READ:

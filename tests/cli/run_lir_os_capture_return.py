@@ -43,16 +43,6 @@ def capture_module(root):
     shipped = (root / "stdlib/os/os.xr").read_text(encoding="utf-8")
     read_chunk = next(line for line in shipped.splitlines() if line.startswith("const EXEC_READ_CHUNK_BYTES:"))
     capture = shipped[shipped.index("// A capture limit"):shipped.index("// Path separator")]
-    # Use the shipped drain loop. Close on each normal exit in this focused
-    # probe while exceptional cleanup around Pipe.read has a separate gate.
-    capture = capture.replace("ends: (i64, i64), maxBytes: i64", "readEnd: i64, writeEnd: i64, maxBytes: i64")
-    capture = capture.replace("ends.0", "readEnd").replace("ends.1", "writeEnd")
-    close = "__execPipeClose(readEnd, writeEnd)"
-    assert capture.count(f"    defer {{ {close} }}\n") == 1
-    capture = capture.replace(f"    defer {{ {close} }}\n", "")
-    capture = capture.replace("if (chunk == null) { return null }", f"if (chunk == null) {{ {close}; return null }}")
-    capture = capture.replace("if (len(bytes) == 0) { return ", f"if (len(bytes) == 0) {{ {close}; return ")
-    assert capture.count(close) == 2
     carrier = shipped[shipped.index("final class _CapturedOutput"):shipped.index("// A capture limit")]
     observer = (root / "tests/fixtures/lir_cli/os_capture_return/observer.xr").read_text(encoding="utf-8")
     return ("import sys\nimport time\nimport { Pipe, Process, ProcessOptions } from sys\n" +
@@ -99,6 +89,7 @@ def main():
         emitted = run("generated", [xray, "build", "-c", program, "-o", generated])
         assert emitted[0] == 0 and not emitted[2], emitted
         text = generated.read_text(encoding="utf-8")
+        assert "xrt_native_array_update_place_checked(" in text
         assert "xrt_native_task_receive_nullable_capture(dependency, true," in text
         assert "xrt_native_task_receive_nullable_capture(dependency, false," in text
         assert "xrt_native_task_await_complete_capture(xrt_native_task_local_owner_take(" in text

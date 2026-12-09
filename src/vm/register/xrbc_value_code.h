@@ -193,7 +193,8 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_TASK_CAPTURE_RESULT,
     XR_RBC_VALUE_CHECKED_PIPE_READ,
     XR_RBC_VALUE_CHECKED_CAPTURE_NEW, XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE,
-    XR_RBC_VALUE_CHECKED_CAPTURE_BYTE, XR_RBC_VALUE_CHECKED_PROCESS_WAIT
+    XR_RBC_VALUE_CHECKED_CAPTURE_BYTE, XR_RBC_VALUE_CHECKED_PROCESS_WAIT,
+    XR_RBC_VALUE_CHECKED_CAPTURE_PUSH
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -281,7 +282,7 @@ static inline bool rbc_value_checked_managed(XrRbcValueOperation operation) {
         operation == XR_RBC_VALUE_CHECKED_PIPE_CALL || operation == XR_RBC_VALUE_CHECKED_STRING_RECV ||
         operation == XR_RBC_VALUE_CHECKED_PIPE_READ || operation == XR_RBC_VALUE_CHECKED_CAPTURE_NEW ||
         operation == XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE || operation == XR_RBC_VALUE_CHECKED_CAPTURE_BYTE ||
-        operation == XR_RBC_VALUE_CHECKED_PROCESS_WAIT;
+        operation == XR_RBC_VALUE_CHECKED_PROCESS_WAIT || operation == XR_RBC_VALUE_CHECKED_CAPTURE_PUSH;
 }
 static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || rbc_value_checked_managed(operation);
@@ -289,6 +290,11 @@ static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
 
 static inline XrRbcValueAccess rbc_capture_new_access(XrRbcValueAccess access) {
     return (XrRbcValueAccess){.operation=XR_RBC_VALUE_CLASS_NEW,.result=access.result,.first=access.first,.count=2};
+}
+
+static inline XrRbcValueAccess rbc_capture_push_access(XrRbcValueAccess access) {
+    return (XrRbcValueAccess){.operation=XR_RBC_VALUE_ARRAY,.index=XR_LIR_ARRAY_OP_PUSH,
+        .first=access.first,.count=2,.window=access.index};
 }
 
 /* A read operand of an owner word, resolved once at emission: the payload

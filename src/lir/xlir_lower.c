@@ -218,6 +218,7 @@ typedef struct LowerFunction {
     XrLirBlock active_entry;
     XrLirValue *values, *states, *current, *frame_cells;
     uint8_t *cell_retired, *promoted_arrays, *retired_values, *frame_bindings;
+    uint32_t capture_byte_cell;
     uint32_t *array_values, *array_places, *value_blocks;
     XrLirValue state;
     XrLirType *cell_types, *cell_elements;
@@ -2993,13 +2994,16 @@ static bool lower_capture_constructor_return(const Lower *c, const XrXirFunction
         lower_capture_constructor(c, value - 1);
 }
 
-static bool lower_capture_byte(const Lower *c, const XrXirFunction *f,
-    uint32_t frontier, const XrXirInstruction *op) {
-    if (!op || op->op != XR_XIR_ARRAY_GET || op->type != XR_XIR_U8 ||
-        !lower_lexical_defer_frontier(f, frontier) ||
+static bool lower_capture_defer(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
+    if (!lower_lexical_defer_frontier(f, frontier) ||
         !xir_os_native_scope(c->source->declarations, c->function, c->source->function_count)) return false;
     const XrXirInstruction *registration = &f->instructions[frontier - 1];
-    return registration->immediate >= 0 && lower_pipe_cleanup_call(c, (uint32_t)registration->immediate) &&
+    return registration->immediate >= 0 && lower_pipe_cleanup_call(c, (uint32_t)registration->immediate);
+}
+
+static bool lower_capture_byte(const Lower *c, const XrXirFunction *f,
+    uint32_t frontier, const XrXirInstruction *op) {
+    return op && op->op == XR_XIR_ARRAY_GET && op->type == XR_XIR_U8 && lower_capture_defer(c, f, frontier) &&
         lower_array_element(c, xr_xir_operand_type(f, op->args[0])) == XR_LIR_U8 &&
         xr_xir_operand_type(f, op->args[1]) == XR_XIR_I64;
 }
@@ -3107,6 +3111,16 @@ static const LowerClassCall *lower_cleanup_process_wait(const Lower *c, const Xr
         method->callee == (uint32_t)caller->instructions[consumer - 1].immediate + 1 ? method : NULL;
 }
 
+static const XrXirInstruction *lower_capture_append(const Lower *c, const XrXirFunction *f,
+    uint32_t frontier, const XrXirInstruction *op) {
+    if (op->op != XR_XIR_ARRAY_PUSH || !lower_capture_defer(c, f, frontier) ||
+        xr_xir_operand_type(f, op->args[1]) != XR_XIR_U8) return NULL;
+    const XrXirInstruction *place = lower_place_definition(f, op->args[0]);
+    if (!place || place->op != XR_XIR_CELL_PLACE || lower_array_element(c, place->type) != XR_LIR_U8) return NULL;
+    const XrXirInstruction *cell = lower_place_definition(f, place->args[0]);
+    return cell && cell->op == XR_XIR_CELL_NEW ? place : NULL;
+}
+
 static const XrXirInstruction *lower_cleanup_nil_return(const Lower *c, const XrXirFunction *f,
     const XrXirBlock *block) {
     if (block->count < 2 || !lower_lexical_defer_frontier(f, block->frontier) ||
@@ -3177,7 +3191,7 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
                 (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
     }
     if (lexical_defer) {
-        if (lower_capture_byte(c, f, frontier, op)) return true;
+        if (lower_capture_byte(c, f, frontier, op) || lower_capture_append(c, f, frontier, op)) return true;
         if (op->op == XR_XIR_CLASS_METHOD_REF || op->op == XR_XIR_CALL_INDIRECT) {
             uint32_t consumer = (uint32_t)(op - f->instructions) + (op->op == XR_XIR_CLASS_METHOD_REF);
             if (lower_cleanup_pipe_endpoint(c, f, consumer, NULL) ||
@@ -7040,6 +7054,7 @@ static bool lower_frame_cells(LowerFunction *f) {
     uint8_t *released = lower_alloc(f->owner, function->value_count, 1);
     f->cell_retired = released;
     if (function->value_count && !released) return false;
+    uint32_t capture_cell = f->capture_byte_cell ? f->values[f->capture_byte_cell - 1].id : 0;
     bool consuming_calls = false;
     for (uint32_t b = 0; b < function->block_count; ++b)
         for (uint32_t i = 0; i < function->blocks[b].instruction_count; ++i) {
@@ -7056,7 +7071,8 @@ static bool lower_frame_cells(LowerFunction *f) {
     for (uint32_t b = 0; b < function->block_count; ++b)
         for (uint32_t i = 0; i < function->blocks[b].instruction_count; ++i) {
             const XrLirInstructionView *v = &function->blocks[b].instructions[i].view;
-            if (v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_MAP_CELL_DROP) released[v->operands[0] - 1] = 1;
+            if ((v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_MAP_CELL_DROP) &&
+                v->operands[0] != capture_cell) released[v->operands[0] - 1] = 1;
             if (f->retired_values && (v->op == XR_LIR_ARRAY_DROP || v->op == XR_LIR_MAP_DROP || v->op == XR_LIR_SET_DROP || v->op == XR_LIR_STRING_DROP || v->op == XR_LIR_VALUE_DROP ||
                 xr_lir_string_role(f->owner->module, v) == XR_LIR_STRING_OP_APPEND_OWNED))
                 f->retired_values[v->operands[0] - 1] = 1;

@@ -200,6 +200,19 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
         xr_free(owners.forward);
         return good;
     }
+    if (lower_capture_append(c, f->source, f->source->blocks[b].frontier, op)) {
+        XrLirValue args[2];
+        if (!lower_value(f, op->args[0], &args[0]) || !lower_value(f, op->args[1], &args[1])) return false;
+        XrLirInstruction check = {.op=XR_LIR_CHECKED_CAPTURE_PUSH,.type=XR_LIR_UNIT,
+            .operands=args,.operand_count=2,.source=lower_source(c)};
+        LowerGuardOwners owners = {.byte_arrays=true,.pipe_class=true};
+        bool good = lower_guard_owners(f, f->blocks[b], &owners) &&
+            lower_checked_managed(f, b, 0, check, &owners);
+        xr_free(owners.types);
+        xr_free(owners.values);
+        xr_free(owners.forward);
+        return good;
+    }
     if (op->op == XR_XIR_CELL_PLACE && f->array_places && f->array_places[result] != UINT32_MAX)
         return true;
     if (op->op == XR_XIR_CELL_PLACE)
