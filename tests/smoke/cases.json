@@ -398,7 +398,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http2/http2.xr:711:44: error: projected view root has not completed Source admission"
+        "first_diagnostic": "stdlib/net/net.xr:474:13: error: the Task argument `src` must be Sendable: class `net.NetConn` does not implement Sendable"
       }
     },
     {
@@ -918,7 +918,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http2/http2.xr:711:44: error: projected view root has not completed Source admission"
+        "first_diagnostic": "stdlib/net/net.xr:474:13: error: the Task argument `src` must be Sendable: class `net.NetConn` does not implement Sendable"
       }
     },
     {

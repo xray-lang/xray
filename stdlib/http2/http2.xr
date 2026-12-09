@@ -708,7 +708,8 @@ export final class HpackDecoder {
             var ns = _readString(block, at, limit)
             if (ns[1] < 0) { return null }
             at = ns[1]
-            name = string.fromUtf8Lossy(ns[0][:])
+            const nameBytes = ns[0]
+            name = string.fromUtf8Lossy(nameBytes[:])
         } else {
             var found = this.lookupName(nameIndex)
             if (found == null) { return null }
@@ -717,7 +718,8 @@ export final class HpackDecoder {
         var vs = _readString(block, at, limit)
         if (vs[1] < 0) { return null }
         at = vs[1]
-        return _NameValue(name, string.fromUtf8Lossy(vs[0][:]), at)
+        const valueBytes = vs[0]
+        return _NameValue(name, string.fromUtf8Lossy(valueBytes[:]), at)
     }
 }
 
@@ -943,6 +945,10 @@ fn _validateSetting(id: i64, value: i64) -> i64 {
 // is written until every entry has been judged.
 export fn applySettingsPayload(settings: ref Settings, payload: Array<u8>, start: i64,
                                length: i64) -> i64 {
+    return _applySettingsPayload(settings, payload, start, length)
+}
+
+fn _applySettingsPayload(settings: Settings, payload: Array<u8>, start: i64, length: i64) -> i64 {
     if (length % 6 != 0) { return FRAME_SIZE_ERROR }
     if (start + length > len(payload)) { return FRAME_SIZE_ERROR }
     var i = 0
@@ -1254,7 +1260,8 @@ final class Exchange {
     compact() {
         if (this.pos == 0) { return }
         if (this.pos < DEFAULT_MAX_FRAME_SIZE && this.pos * 2 < len(this.buf)) { return }
-        this.buf = copy this.buf[this.pos:len(this.buf)]
+        const bytes = this.buf
+        this.buf = copy bytes[this.pos:len(bytes)]
         this.pos = 0
     }
 
@@ -1392,8 +1399,7 @@ final class Exchange {
     handleFrame(h: FrameHeader, payloadStart: i64) throws(Http2Error) {
         if (h.kind == FRAME_SETTINGS) {
             if (h.hasFlag(FLAG_ACK)) { return }
-            var err = applySettingsPayload(ref this.peerSettings, this.buf, payloadStart,
-                                           h.length)
+            var err = _applySettingsPayload(this.peerSettings, this.buf, payloadStart, h.length)
             if (err != NO_ERROR) {
                 this.queue(encodeGoaway(this.streamId, err))
                 throw Http2Error.FramingError { reason: "peer sent invalid SETTINGS" }
@@ -1431,7 +1437,8 @@ final class Exchange {
                     this.queue(encodeRstStream(this.streamId, ENHANCE_YOUR_CALM))
                     throw Http2Error.ProtocolError { reason: "response body exceeds the size ceiling" }
                 }
-                this.responseBody.appendFrom(this.buf[bounds[0]:bounds[1]])
+                const bytes = this.buf
+                this.responseBody.appendFrom(bytes[bounds[0]:bounds[1]])
             }
             if (h.length > 0) {
                 // RFC 7540 Section 6.9.1 counts the whole payload, padding
