@@ -12,6 +12,6 @@
   "store_acqrel": {"source_error": ":1:4: error: constructed XIR failed checking at function 2 block 0 instruction 5 (status 3)"},
   "load_acqrel": {"source_error": ":1:4: error: constructed XIR failed checking at function 2 block 0 instruction 4 (status 3)"},
   "wrong_payload": {"source_error": ":3:16: error: expression cannot satisfy its declared type"},
-  "wrong_index": {"source_error": ":3:61: error: Tuple field index exceeds its ordered arity"},
+  "wrong_index": {"source_error": ":3:61: error: E0369: Tuple index out of range"},
   "fake_order": {"source_error": ":4:24: error: expression cannot satisfy its declared type"}
 }

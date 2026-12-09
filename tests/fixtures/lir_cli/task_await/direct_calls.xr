@@ -1,3 +1,5 @@
+fn prefix() -> string { return "saved" }
+
 fn increment(value: i64) -> i64 { return value + 1 }
 
 fn child(value: i64) -> i64 {
@@ -8,7 +10,7 @@ fn child(value: i64) -> i64 {
 fn caller(value: i64) -> i64 {
     const original = value + 7
     const pending = go increment(100)
-    const label = "saved" + " caller"
+    const label = prefix() + " caller"
     const left = child(value)
     const right = child(left)
     print(label)

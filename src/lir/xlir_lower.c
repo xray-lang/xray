@@ -5082,11 +5082,12 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[result]));
     }
     if (op->op == XR_XIR_CONST_STRING) {
+        /* Direct print consumes static bytes at its call site. Taking the
+         * address here would keep a pointer live across intervening awaits. */
+        if (f->local_uses[i] == 1) return true;
         const XrXirLiteral *input = &c->source->declarations->literals[op->immediate];
         XrLirLiteral literal = {0};
         if (!lower_build(c, xr_lir_add_literal(c->module, input->bytes, input->length, &literal))) return false;
-        if (f->local_uses[i] == 1)
-            return lower_build(c, xr_lir_literal_address(c->module, f->blocks[b], literal, &f->values[result]));
         XrLirInstruction owned = {.op=XR_LIR_STRING_LITERAL, .type=XR_LIR_STRING,
             .bits=literal.id, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &owned, &f->values[result]));
@@ -5447,21 +5448,23 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
             return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &print));
         }
         if (xr_xir_operand_type(f->source, value) == XR_XIR_STRING) {
-            XrLirValue argument;
-            if (!lower_value(f, value, &argument)) return false;
             bool literal = value >= f->source->parameter_count &&
                 f->source->instructions[value - f->source->parameter_count].op == XR_XIR_CONST_STRING &&
                 f->local_uses[value - f->source->parameter_count] == 1;
             if (!literal) {
+                XrLirValue argument;
+                if (!lower_value(f, value, &argument)) return false;
                 XrLirInstruction print = {.op=XR_LIR_STRING_PRINT, .type=XR_LIR_UNIT,
                     .operands=&argument, .operand_count=1, .source=lower_source(c)};
                 return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &print));
             }
             const XrXirInstruction *definition = &f->source->instructions[value - f->source->parameter_count];
+            const XrXirLiteral *input = &c->source->declarations->literals[definition->immediate];
+            XrLirLiteral bytes = {0};
             XrLirValue args[2] = {{0}};
-            XrLirInstruction length = {.op=XR_LIR_CONST, .type=XR_LIR_U64,
-                .bits=c->source->declarations->literals[definition->immediate].length};
-            if (!lower_value(f, value, &args[0]) ||
+            XrLirInstruction length = {.op=XR_LIR_CONST, .type=XR_LIR_U64, .bits=input->length};
+            if (!lower_build(c, xr_lir_add_literal(c->module, input->bytes, input->length, &bytes)) ||
+                !lower_build(c, xr_lir_literal_address(c->module, f->blocks[b], bytes, &args[0])) ||
                 !lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &length, &args[1]))) return false;
             XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_UNIT, .operands=args,
                 .operand_count=2, .callee=c->print_string, .source=lower_source(c)};
