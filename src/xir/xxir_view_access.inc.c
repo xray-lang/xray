@@ -719,6 +719,16 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
         }
     }
     if (view_access_structural(op->op)) return XR_XIR_OK;
+    /* Receiving a moved Class parameter stores its identity in a new binding.
+     * Check outstanding loans against the incoming instance before the transfer. */
+    if (op->op==XR_XIR_CELL_NEW_TAKE && op->args[0]<a->body->parameter_count) {
+        uint32_t parameter=op->args[0];
+        XrXirType type=a->body->parameters[parameter];
+        if (xr_xir_type_is_class(types,type) && type==xr_xir_cell_element(types,op->type) &&
+            xr_xir_declared_parameter_mode(types,type,a->body->consume_parameters,
+                a->body->consume_parameter_count,parameter)==XR_PARAM_MOVE)
+            return view_access_use(a,&event->before,parameter,true,false,NULL);
+    }
     if (op->op==XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW) {
         uint32_t source=a->body->operands[op->args[0]];bool sub=op->op==XR_XIR_VIEW_REBORROW;
         XrXirStatus status=sub?XR_XIR_OK:view_access_constructor(a,source);
