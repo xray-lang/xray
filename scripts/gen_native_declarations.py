@@ -1386,6 +1386,9 @@ def render_net_connect(declarations):
         ('__tlsReadOwned', 'NET_TLS_READ_OWNED', 'Array<u8>?', 'NULLABLE_ARRAY_U8',
          (('conn', 'NetConn', 'NET_CONN'), ('maximum', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
          'fresh', '', '', 'yieldable', ('coro', 'netpoll')),
+        ('__streamReadOwned', 'NET_STREAM_READ_OWNED', 'Array<u8>?', 'NULLABLE_ARRAY_U8',
+         (('conn', 'NetConn', 'NET_CONN'), ('maximum', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
+         'fresh', '', '', 'yieldable', ('coro', 'netpoll')),
     )
     lines, rows = [], []
     for name, identity, result, result_term, params, owner, vm, aot, binding, caps in contracts:

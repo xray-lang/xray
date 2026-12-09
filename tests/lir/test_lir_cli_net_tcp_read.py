@@ -179,25 +179,27 @@ def main():
         shutil.copytree(root / "stdlib", stdlib)
         module = stdlib / "net/net.xr"
         source = workspace / "main.xr"
-        module.write_text(MODULE, encoding="utf-8", newline="\n")
         env = dict(os.environ, NO_COLOR="1", XRAY_STDLIB_PATH=str(stdlib))
         cases = [("bytes", "1"), ("timeout", "1"), ("reset", "1"), ("cancel", "1"),
                  ("bytes", "4"), ("cancel", "4")]
-        for mode, workers in cases:
-            options = dict(env, XRAY_WORKERS=workers)
-            register = paired_peer(xray, workspace, options, mode, native=False)
-            native = paired_peer(xray, workspace, options, mode, native=True)
-            assert register == native, mode
-            print(f"{mode} workers={workers} register/native: {register!r}", flush=True)
-        source.write_text("import net\nnet.__tcpReadOwned(null, 1, 1000)\n", encoding="utf-8", newline="\n")
-        refuse(xray, source, workspace, env, b"import requires an exported declaration")
+        for leaf in ("__tcpReadOwned", "__streamReadOwned"):
+            module.write_text(MODULE.replace("__tcpReadOwned", leaf), encoding="utf-8", newline="\n")
+            for mode, workers in cases:
+                options = dict(env, XRAY_WORKERS=workers)
+                register = paired_peer(xray, workspace, options, mode, native=False)
+                native = paired_peer(xray, workspace, options, mode, native=True)
+                assert register == native, (leaf, mode)
+                print(f"{leaf} {mode} workers={workers} register/native: {register!r}", flush=True)
+            source.write_text(f"import net\nnet.{leaf}(null, 1, 1000)\n", encoding="utf-8", newline="\n")
+            refuse(xray, source, workspace, env, b"import requires an exported declaration")
+            source.write_text("import net\n", encoding="utf-8", newline="\n")
+            module.write_text(MODULE.replace("__tcpReadOwned", leaf).replace(
+                "export fn ownedPeek", "export nosuspend fn ownedPeek"), encoding="utf-8", newline="\n")
+            diagnostic = refuse(xray, source, workspace, env, b"declared no_suspend function may suspend")
+            assert leaf.encode("ascii") in diagnostic, diagnostic
+        module.write_text(MODULE, encoding="utf-8", newline="\n")
         source.write_text("import net\nnet.__connIoCode(null)\n", encoding="utf-8", newline="\n")
         refuse(xray, source, workspace, env, b"import requires an exported declaration")
-        source.write_text("import net\n", encoding="utf-8", newline="\n")
-        module.write_text(MODULE.replace("export fn ownedPeek", "export nosuspend fn ownedPeek"),
-                          encoding="utf-8", newline="\n")
-        message = refuse(xray, source, workspace, env, b"declared no_suspend function may suspend")
-        assert b"__tcpReadOwned" in message, message
 
 
 if __name__ == "__main__":

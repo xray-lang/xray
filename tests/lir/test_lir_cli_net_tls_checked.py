@@ -25,6 +25,9 @@ export fn connect(port: i64) -> NetConn {
 export fn readOwned(conn: NetConn) -> Array<u8>? {
     return __tlsReadOwned(conn, 4, 1000)
 }
+export fn readStream(conn: NetConn) -> Array<u8>? {
+    return __streamReadOwned(conn, 4, 1000)
+}
 export fn ioCode(conn: NetConn) -> i64 {
     return __connIoCode(conn)
 }
@@ -311,6 +314,15 @@ def verify_tls_products(xray, identity, root, module, source, workspace, env):
         native = run_tls_peer(xray, source, output, workspace, provider, context, mode, native=True)
         assert register == native, mode
         print(f"{mode} workers={workers} register/native: {register!r}", flush=True)
+
+    module.write_text(PRODUCT.replace("__tlsReadOwned", "__streamReadOwned") + MODULE + wrapper + "\n",
+                      encoding="utf-8", newline="\n")
+    provider = dict(env, SSL_CERT_FILE=str(workspace / "ca.pem"), XRAY_WORKERS="1")
+    for mode in ("owned-read", "read-truncated", "read-cancel"):
+        register = run_tls_peer(xray, source, output, workspace, provider, context, mode, native=False)
+        native = run_tls_peer(xray, source, output, workspace, provider, context, mode, native=True)
+        assert register == native, mode
+        print(f"stream {mode} register/native: {register!r}", flush=True)
 
 
 def require_refusal(command, workspace, env, message):

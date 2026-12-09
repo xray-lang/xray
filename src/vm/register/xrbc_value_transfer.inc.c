@@ -470,7 +470,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_NET_CONNECT:
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
             rbc_value_flow_bits(state, code, access.other) && rbc_value_flow_bits(state, code, access.window);
-    case XR_RBC_VALUE_NET_TCP_READ_OWNED: case XR_RBC_VALUE_NET_TLS_READ_OWNED:
+    case XR_RBC_VALUE_NET_TCP_READ_OWNED: case XR_RBC_VALUE_NET_TLS_READ_OWNED: case XR_RBC_VALUE_NET_STREAM_READ_OWNED:
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
             rbc_value_flow_bits(state, code, access.other) && rbc_value_flow_bits(state, code, access.window);
     case XR_RBC_VALUE_NET_TLS_HANDSHAKE:

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "evidence_scope": "generated-provider-path; binding and tests require build-bound evidence",
-  "leaf_count": 164,
+  "leaf_count": 165,
   "leaves": [
     {
       "symbol": "crypto.__fillRandomBytes",
@@ -1977,6 +1977,25 @@
     {
       "symbol": "net.__shutdownDirection",
       "signature": "(conn: NetConn, direction: i64): bool",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "net.__streamReadOwned",
+      "signature": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [

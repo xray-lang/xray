@@ -5380,6 +5380,7 @@ static bool lower_net_wait(LowerFunction *f, uint32_t b, uint32_t i, uint32_t na
     if (native == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE) operation = XR_LIR_NET_TLS_HANDSHAKE;
     if (native == XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED) operation = XR_LIR_NET_TLS_READ_OWNED;
     if (native == XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED) operation = XR_LIR_NET_TCP_READ_OWNED;
+    if (native == XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED) operation = XR_LIR_NET_STREAM_READ_OWNED;
     XrLirInstruction wait = {
         .op=operation,
         .type=lower_type(c, op->type),.operands=operands,.operand_count=op->args[1],.bits=native,.source=source};

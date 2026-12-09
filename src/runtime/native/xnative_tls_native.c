@@ -258,3 +258,61 @@ XRAY_API void xrt_native_net_tls_read_finish(XrtNativeTlsReadWait *wait, const X
     tls_read_require_outcome(result.outcome, source);
     xrt_net_read_publish(&places, present, source);
 }
+
+XR_FUNC XrtManagedStatus xrt_net_stream_read_begin(XrtNativeStreamReadWait *wait,
+    const XrtNativeTcpReadCall *call, const XrtValuePlan *plan, uint32_t source) {
+    if (!wait || wait->request || wait->ready || !call) return XRT_MANAGED_ARGUMENT;
+    bool secure = false;
+    XrtManagedStatus status = xrt_connect_socket_is_tls(call->connection, plan, &secure);
+    if (status != XRT_MANAGED_OK) return status;
+    /* The TCP acquire checks transport again under its lock. An upgrade
+     * between this observation and acquire never exposes ciphertext as TCP. */
+    if (secure) {
+        const XrtNativeTlsReadCall tls = { .image = call->image, .connection_type = call->connection_type,
+            .connection = call->connection, .maximum = call->maximum, .deadline_ms = call->deadline_ms };
+        status = xrt_net_tls_read_begin(&wait->transport.tls, &tls, plan, source);
+        if (status == XRT_MANAGED_OK) wait->ready = wait->transport.tls.ready;
+    } else {
+        status = xrt_net_tcp_read_begin(&wait->transport.tcp, call, plan, source);
+        if (status == XRT_MANAGED_OK) wait->ready = wait->transport.tcp.ready;
+    }
+    if (status == XRT_MANAGED_OK) {
+        wait->secure = secure;
+        wait->request = true;
+    }
+    return status;
+}
+
+XRAY_API XrtManagedStatus xrt_native_net_stream_read_begin(XrtNativeStreamReadWait *wait,
+    const XrtNativeTcpReadCall *call, uint32_t source) {
+    if (!call) return XRT_MANAGED_ARGUMENT;
+    const XrtValuePlan *plan = NULL;
+    XrtManagedStatus status = xrt_native_net_conn_plan(call->image, call->connection_type, call->connection, &plan);
+    return status == XRT_MANAGED_OK ? xrt_net_stream_read_begin(wait, call, plan, source) : status;
+}
+
+XRAY_API void xrt_native_net_stream_read_resume(XrtNativeStreamReadWait *wait, XrtTaskResult wake) {
+    XR_CHECK(wait && wait->request && wait->ready, "resume an active stream read");
+    if (wait->secure) {
+        xrt_native_net_tls_read_resume(&wait->transport.tls, wake);
+        wait->ready = wait->transport.tls.ready;
+    } else {
+        xrt_native_net_tcp_read_resume(&wait->transport.tcp, wake);
+        wait->ready = wait->transport.tcp.ready;
+    }
+}
+
+XRAY_API void xrt_native_net_stream_read_finish(XrtNativeStreamReadWait *wait,
+    const XrtNativeFileResult *output, size_t offset, uint32_t source) {
+    if (!wait || !wait->request || wait->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    if (wait->secure) xrt_native_net_tls_read_finish(&wait->transport.tls, output, offset, source);
+    else xrt_native_net_tcp_read_finish(&wait->transport.tcp, output, offset, source);
+    *wait = (XrtNativeStreamReadWait){0};
+}
+
+XRAY_API void xrt_native_net_stream_read_drop(XrtNativeStreamReadWait *wait) {
+    if (!wait || !wait->request) return;
+    if (wait->secure) xrt_native_net_tls_read_drop(&wait->transport.tls);
+    else xrt_native_net_tcp_read_drop(&wait->transport.tcp);
+    *wait = (XrtNativeStreamReadWait){0};
+}

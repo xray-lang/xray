@@ -36,7 +36,8 @@ static inline bool xir_native_nominal_identity(const XrXirTypes *types,XrXirType
         !memcmp(native->source_fingerprint,canonical->source_fingerprint.bytes,32);
 }
 static inline bool xir_net_owned_read(uint32_t id) {
-    return id == XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED || id == XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED;
+    return id == XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED || id == XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED ||
+        id == XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED;
 }
 static inline bool xir_net_native_id(uint32_t id) {
     return id == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL || id == XR_NATIVE_CALLABLE_NET_CONNECT_FD ||

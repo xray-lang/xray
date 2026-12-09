@@ -155,6 +155,7 @@ typedef struct {
 #ifdef XR_PRODUCT_NET_TLS
     XrtNativeTlsWait tls_handshake;
     XrtNativeTlsReadWait tls_read;
+    XrtNativeStreamReadWait stream_read;
 #endif
     XrtBoundClass owned_net_listener, owned_net_connection;
     XrtPipeWait pipe_wait;
@@ -954,6 +955,7 @@ static void rbc_drop_waits(XrRbcStack *stack) {
 #ifdef XR_PRODUCT_NET_TLS
     xrt_native_net_tls_handshake_drop(&stack->tls_handshake);
     xrt_native_net_tls_read_drop(&stack->tls_read);
+    xrt_native_net_stream_read_drop(&stack->stream_read);
 #endif
     xrt_native_pipe_drop(&stack->pipe_wait);
     xrt_native_once_gate_drop(&stack->once_wait);

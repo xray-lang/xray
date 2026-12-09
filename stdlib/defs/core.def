@@ -2358,6 +2358,20 @@ module net {
     caps: "coro,netpoll"
   }
 
+  fn __streamReadOwned {
+    signature: "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?"
+    doc: "Read into a fresh Array through the connection's current TCP or TLS transport; null means EOF or a stored error"
+    vm: ""
+    aot: ""
+    vm_binding: "yieldable"
+    argc: 3
+    arg_spec: "vvv"
+    aot_direct: false
+    layer: "runtime"
+    return_ownership: "fresh"
+    caps: "coro,netpoll"
+  }
+
   fn __udpBind {
     signature: "(port: i64, addr: string): __NetConnStorage?"
     doc: "Bind a UDP socket; empty addr binds the wildcard address"

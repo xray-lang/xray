@@ -50,7 +50,7 @@ static void reject_forged_leaf(const XrXirModule *module, uint32_t leaf, const c
     functions[leaf] = module->functions[leaf];
     XrXirType parameters[4];
     uint32_t parameter_count = functions[leaf].parameter_count;
-    CHECK(parameter_count == 1 || parameter_count == 4);
+    CHECK(parameter_count >= 1 && parameter_count <= 4);
     memcpy(parameters, functions[leaf].parameters, parameter_count * sizeof(*parameters));
     parameters[parameter_count - 1] = XR_XIR_STRING;
     functions[leaf].parameters = parameters;
@@ -63,6 +63,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
     CHECK(module && module->declarations);
     uint32_t leaf = UINT32_MAX, wrapper = UINT32_MAX, code = UINT32_MAX, listener_code = UINT32_MAX;
+    uint32_t stream_read = UINT32_MAX;
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const XrXirFunctionIdentity *identity = &module->declarations->functions[i];
         const XrXirFunction *function = &module->functions[i];
@@ -78,11 +79,16 @@ static void verify_checked(const XrXirArtifact *artifact) {
             CHECK(listener_code == UINT32_MAX);
             listener_code = i;
         }
+        if (identity->native_callable == XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED) {
+            CHECK(stream_read == UINT32_MAX);
+            stream_read = i;
+        }
         const char name[] = "handshake";
         if (identity->exported && function->name_length == sizeof(name) - 1 &&
             !memcmp(function->name, name, sizeof(name) - 1)) wrapper = i;
     }
-    CHECK(leaf != UINT32_MAX && wrapper != UINT32_MAX && code != UINT32_MAX && listener_code != UINT32_MAX);
+    CHECK(leaf != UINT32_MAX && wrapper != UINT32_MAX && code != UINT32_MAX && listener_code != UINT32_MAX &&
+        stream_read != UINT32_MAX);
     CHECK(xir_native_callable_verify(module, leaf) == XR_XIR_OK);
     const XrXirFunction *function = &module->functions[leaf];
     CHECK(function->parameter_count == 4 && function->result == XR_XIR_I64 && function->error_type == XR_XIR_NEVER);
@@ -99,6 +105,12 @@ static void verify_checked(const XrXirArtifact *artifact) {
     CHECK(listener_function->parameter_count == 1 && listener_function->result == XR_XIR_I64 &&
         listener_function->error_type == XR_XIR_NEVER);
     CHECK(xir_net_wrapper(module->types, listener_function->parameters[0], true));
+    const XrXirFunction *stream_function = &module->functions[stream_read];
+    CHECK(xir_native_callable_verify(module, stream_read) == XR_XIR_OK);
+    CHECK(stream_function->parameter_count == 3 && stream_function->error_type == XR_XIR_NEVER &&
+        stream_function->parameters[1] == XR_XIR_I64 && stream_function->parameters[2] == XR_XIR_I64 &&
+        xir_net_wrapper(module->types, stream_function->parameters[0], false) &&
+        xr_xir_array_element(module->types, xr_xir_nullable_element(module->types, stream_function->result)) == XR_XIR_U8);
 
     XrXirEffects *effects = NULL;
     CHECK(xr_xir_compile_effects_analyze(artifact, &effects) == XR_XIR_OK);
@@ -108,10 +120,14 @@ static void verify_checked(const XrXirArtifact *artifact) {
         native.control.throws == XR_XIR_EFFECT_NONE);
     CHECK(caller.status == XR_XIR_OK && caller.control.suspend == XR_XIR_EFFECT_MAY &&
         caller.suspend_witness.cause == XR_XIR_EFFECT_CAUSE_CALL && caller.suspend_witness.callee == leaf);
+    XrXirEffectFacts read = xr_xir_effects_read(effects, stream_read);
+    CHECK(read.status == XR_XIR_OK && read.control.suspend == XR_XIR_EFFECT_MAY &&
+        read.control.throws == XR_XIR_EFFECT_NONE);
     xr_xir_compile_effects_free(effects);
     reject_forged_leaf(module, leaf, "handshake");
     reject_forged_leaf(module, code, "__connIoCodx");
     reject_forged_leaf(module, listener_code, "__listenerLastCodx");
+    reject_forged_leaf(module, stream_read, "__streamReadOwnex");
 }
 
 static void write_checked(XrXirCompileContext *context, const char *project, const char *entry,

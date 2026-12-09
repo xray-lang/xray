@@ -6,6 +6,7 @@
 #ifndef XRAY_NATIVE_NET_TLS_H
 #define XRAY_NATIVE_NET_TLS_H
 
+#include "xray_native_connect.h"
 #include "xray_native_task.h"
 #include "xray_native_value_image.h"
 
@@ -57,5 +58,22 @@ XRAY_API void xrt_native_net_tls_read_resume(XrtNativeTlsReadWait *, XrtTaskResu
 XRAY_API void xrt_native_net_tls_read_finish(XrtNativeTlsReadWait *, const struct XrtNativeFileResult *,
     size_t temporary_owner_offset, uint32_t source);
 XRAY_API void xrt_native_net_tls_read_drop(XrtNativeTlsReadWait *);
+
+/* A TLS-enabled SDK uses the established transport without exposing it in the caller. */
+typedef struct XrtNativeStreamReadWait {
+    union {
+        XrtNativeTcpReadWait tcp;
+        XrtNativeTlsReadWait tls;
+    } transport;
+    XrtTaskHandle ready;
+    bool request, secure;
+} XrtNativeStreamReadWait;
+
+XRAY_API XrtManagedStatus xrt_native_net_stream_read_begin(XrtNativeStreamReadWait *,
+    const XrtNativeTcpReadCall *, uint32_t source);
+XRAY_API void xrt_native_net_stream_read_resume(XrtNativeStreamReadWait *, XrtTaskResult wake);
+XRAY_API void xrt_native_net_stream_read_finish(XrtNativeStreamReadWait *, const struct XrtNativeFileResult *,
+    size_t temporary_owner_offset, uint32_t source);
+XRAY_API void xrt_native_net_stream_read_drop(XrtNativeStreamReadWait *);
 
 #endif
