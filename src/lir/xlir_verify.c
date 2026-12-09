@@ -339,29 +339,33 @@ static bool lir_parallel_plan_i64(const XrLirModule *m, XrLirType type) {
         fields[3].flags == XR_LIR_RECORD_PRIVATE;
 }
 
-static XrLirType lir_pipe_call_class(const XrLirModule *m, XrLirType result) {
+static bool lir_pipe_class(const XrLirModule *m, XrLirType pipe) {
     static const char module[] = "stdlib-module-v1:module=3:sys:path=10:sys/sys.xr";
-    XrLirTypeView optional;
     XrLirType payload;
     XrLirRecordIdentity identity;
     const XrLirRecordField *fields;
     uint32_t count;
-    if (xr_lir_type_view(m, result, &optional) != XR_LIR_OK || optional.kind != XR_LIR_TYPE_NULLABLE ||
-        !xr_lir_class_payload(m, optional.element, &payload) || xr_lir_class_parent(m, optional.element) ||
-        !xr_lir_block_owner_type(m, result) || xr_lir_record_identity(m, payload, &identity) != XR_LIR_OK ||
+    if (!xr_lir_class_payload(m, pipe, &payload) || xr_lir_class_parent(m, pipe) ||
+        !xr_lir_block_owner_type(m, pipe) || xr_lir_record_identity(m, payload, &identity) != XR_LIR_OK ||
         !identity.exported || identity.native_id || identity.argument_count || !identity.module || !identity.name ||
         identity.module_length != sizeof(module) - 1 || memcmp(identity.module, module, sizeof(module) - 1) ||
         identity.name_length != sizeof("Pipe") - 1 || memcmp(identity.name, "Pipe", sizeof("Pipe") - 1) ||
         xr_lir_aggregate_fields(m, payload, &fields, &count) != XR_LIR_OK || count != 2)
-        return XR_LIR_TYPE_INVALID;
+        return false;
     static const char *const names[] = {"_readHandle","_writeHandle"};
     for (uint32_t i = 0; i < 2; ++i) {
         size_t length = strlen(names[i]);
         if (fields[i].type != XR_LIR_I64 || !(fields[i].flags & XR_LIR_RECORD_MUTABLE) ||
             !fields[i].name || fields[i].name_length != length || memcmp(fields[i].name, names[i], length))
-            return XR_LIR_TYPE_INVALID;
+            return false;
     }
-    return optional.element;
+    return true;
+}
+
+static XrLirType lir_pipe_call_class(const XrLirModule *m, XrLirType result) {
+    XrLirTypeView optional;
+    return xr_lir_type_view(m, result, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
+        xr_lir_block_owner_type(m, result) && lir_pipe_class(m, optional.element) ? optional.element : XR_LIR_TYPE_INVALID;
 }
 
 static bool lir_exec_spawn_result(const XrLirModule *m, XrLirType result) {
@@ -1203,11 +1207,12 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         }
         case XR_LIR_CHECKED_PIPE_CALL: {
             if (!v->callee || v->callee > m->function_count || !v->source.path || !v->source.path_length ||
-                !v->source.line || !v->source.column || lir_pipe_call_class(m, v->type) == XR_LIR_TYPE_INVALID)
-                return false;
+                !v->source.line || !v->source.column) return false;
             const XrLirFunctionData *target = &m->functions[v->callee - 1];
-            return target->kind == XR_LIR_FUNCTION_DEFINITION && !target->parameter_count &&
-                !target->error && target->result == v->type;
+            if (target->kind != XR_LIR_FUNCTION_DEFINITION || target->parameter_count != v->operand_count ||
+                target->error || target->result != v->type) return false;
+            return v->operand_count == 2 ? a == XR_LIR_I64 && b == XR_LIR_I64 && lir_pipe_class(m, v->type) :
+                !v->operand_count && lir_pipe_call_class(m, v->type) != XR_LIR_TYPE_INVALID;
         }
         case XR_LIR_CHECKED_EXEC_SPAWN: {
             if (!v->callee || v->callee > m->function_count || !v->source.path_length || !v->source.line ||

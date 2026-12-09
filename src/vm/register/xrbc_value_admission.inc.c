@@ -2073,7 +2073,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             a.window < function->register_count && rbc_register_kind(function, a.window) == XR_RBC_CALL_WINDOW &&
             rbc_checked_receivers(module, function, code, pc, (uint32_t)index, a);
     case XR_RBC_VALUE_CHECKED_PIPE_CALL: {
-        if (!owned || function->cleanup_only || (a.source != 0 && a.source != 3) || (!a.source && a.first) || a.count > 1 ||
+        if (!owned || function->cleanup_only || (a.source != 0 && a.source != 2 && a.source != 3) ||
+            (!a.source && a.first) || a.count > 1 ||
             a.index >= module->function_count || a.window >= function->register_count ||
             rbc_register_kind(function, a.window) != XR_RBC_CALL_WINDOW ||
             !rbc_value_scalar(code, function, a.other, XR_RBC_BITS)) return false;
@@ -2091,13 +2092,17 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             if (!code->arguments || a.first > code->argument_count || a.source > code->argument_count - a.first ||
                 !callee->parameters) return false;
             const uint32_t *args = code->arguments + a.first;
-            if (!rbc_value_string(module, code, args[0], false) ||
-                !rbc_value_string(module, callee, callee->parameters[0], false)) return false;
-            for (uint32_t p = 1; p < a.source; ++p)
+            if (a.source == 3 && (!rbc_value_string(module, code, args[0], false) ||
+                !rbc_value_string(module, callee, callee->parameters[0], false))) return false;
+            uint32_t first_scalar = a.source == 3 ? 1u : 0u;
+            for (uint32_t p = first_scalar; p < a.source; ++p)
                 if (!rbc_value_scalar(code, function, args[p], XR_RBC_BITS) ||
                     !rbc_value_scalar(callee, target, callee->parameters[p], XR_RBC_BITS)) return false;
         }
         const XrtValueImageType *type = &image->types[home->type - 1];
+        if (a.source == 2)
+            return type->kind == XRT_VALUE_CLASS && type->owned_count == 1 &&
+                rbc_checked_receivers(module, function, code, pc, (uint32_t)index, a);
         return type->kind == XRT_VALUE_NULLABLE && type->owned_count == 1 && type->nullable_element &&
             type->nullable_element <= image->type_count &&
             image->types[type->nullable_element - 1].kind == XRT_VALUE_CLASS &&

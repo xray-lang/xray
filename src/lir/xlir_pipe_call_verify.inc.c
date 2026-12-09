@@ -40,7 +40,8 @@ static bool lir_pipe_constructor(const XrLirModule *m, uint32_t id, XrLirType pi
     if (!lir_pipe_sync_signature(f, 2) || f->result != pipe || f->block_count != 1 ||
         f->blocks[0].instruction_count > LIR_PIPE_VALUE_LIMIT) return false;
     LirPipeOrigin facts[LIR_PIPE_VALUE_LIMIT + 1] = {0};
-    facts[f->parameters[0]] = facts[f->parameters[1]] = LIR_PIPE_EMPTY_TOKEN;
+    facts[f->parameters[0]] = LIR_PIPE_READ;
+    facts[f->parameters[1]] = LIR_PIPE_WRITE;
     bool made = false;
     const XrLirBlockData *block = &f->blocks[0];
     for (uint32_t n = 0; n < block->instruction_count; ++n) {
@@ -49,21 +50,20 @@ static bool lir_pipe_constructor(const XrLirModule *m, uint32_t id, XrLirType pi
         LirPipeOrigin b = v->operand_count > 1 ? facts[v->operands[1]] : LIR_PIPE_UNKNOWN;
         switch (v->op) {
         case XR_LIR_CALL:
-            if (a != LIR_PIPE_EMPTY_TOKEN || b != LIR_PIPE_EMPTY_TOKEN ||
+            if (a != LIR_PIPE_READ || b != LIR_PIPE_WRITE ||
                 !lir_pipe_initial_fields(m, &m->functions[v->callee - 1], payload)) return false;
             facts[v->result] = LIR_PIPE_INITIAL_FIELDS;
             break;
         case XR_LIR_RECORD_NEW:
-            if (!lir_pipe_initial_fields_type(m, v->type, payload) || a != LIR_PIPE_EMPTY_TOKEN ||
-                b != LIR_PIPE_EMPTY_TOKEN) return false;
+            if (!lir_pipe_initial_fields_type(m, v->type, payload) || a != LIR_PIPE_READ || b != LIR_PIPE_WRITE) return false;
             facts[v->result] = LIR_PIPE_INITIAL_FIELDS;
             break;
         case XR_LIR_RECORD_FIELD:
-            if (a != LIR_PIPE_INITIAL_FIELDS) return false;
-            facts[v->result] = LIR_PIPE_EMPTY_TOKEN;
+            if (a != LIR_PIPE_INITIAL_FIELDS || v->bits > 1) return false;
+            facts[v->result] = v->bits ? LIR_PIPE_WRITE : LIR_PIPE_READ;
             break;
         case XR_LIR_CLASS_NEW:
-            if (made || v->type != pipe || a != LIR_PIPE_EMPTY_TOKEN || b != LIR_PIPE_EMPTY_TOKEN) return false;
+            if (made || v->type != pipe || a != LIR_PIPE_READ || b != LIR_PIPE_WRITE) return false;
             made = true;
             facts[v->result] = LIR_PIPE_OWNER;
             break;
@@ -192,8 +192,13 @@ static bool lir_pipe_call_path(const XrLirModule *m, const XrLirFunctionData *f,
     }
 }
 
-static bool lir_pipe_call_body(const XrLirModule *m, uint32_t id, XrLirType result) {
+static bool lir_pipe_call_body(const XrLirModule *m, uint32_t id, XrLirType result, uint32_t count) {
     const XrLirFunctionData *f = &m->functions[id - 1];
+    if (count == 2) {
+        XrLirType payload;
+        return lir_pipe_class(m, result) && xr_lir_class_payload(m, result, &payload) &&
+            lir_pipe_constructor(m, id, result, payload);
+    }
     XrLirType pipe = lir_pipe_call_class(m, result), payload = XR_LIR_TYPE_INVALID;
     return pipe != XR_LIR_TYPE_INVALID && xr_lir_class_payload(m, pipe, &payload) &&
         lir_pipe_sync_signature(f, 0) && f->block_count <= LIR_PIPE_BLOCK_LIMIT &&

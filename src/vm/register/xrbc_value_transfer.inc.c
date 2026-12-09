@@ -606,9 +606,10 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_CHECKED_PIPE_CALL:
         if (access.source) {
             const uint32_t *arguments = code->arguments + access.first;
-            if (!rbc_value_flow_read(state, code, arguments[0], &incoming) ||
-                !rbc_value_flow_bits(state, code, arguments[1]) ||
-                !rbc_value_flow_bits(state, code, arguments[2])) return false;
+            if (access.source == 3 && !rbc_value_flow_read(state, code, arguments[0], &incoming)) return false;
+            uint32_t first_scalar = access.source == 3 ? 1u : 0u;
+            for (uint32_t p = first_scalar; p < access.source; ++p)
+                if (!rbc_value_flow_bits(state, code, arguments[p])) return false;
         }
         if (!rbc_bits_destination(state, access.window)) return false;
         state->state[access.window] = RBC_BITS;

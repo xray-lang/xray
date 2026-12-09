@@ -2752,6 +2752,34 @@ static uint32_t lower_cleanup_pipe_wrapper(const Lower *c, const XrXirInstructio
     return target + 1;
 }
 
+static uint32_t lower_cleanup_pipe_constructor(const Lower *c, const XrXirInstruction *op) {
+    if (!op || op->op != XR_XIR_CALL || op->args[1] != 2 || op->immediate < 0 ||
+        (uint64_t)op->immediate >= c->source->function_count) return 0;
+    uint32_t target = (uint32_t)op->immediate;
+    const XrXirFunction *body = &c->source->functions[target];
+    const XrXirDeclarations *declarations = c->source->declarations;
+    const XrXirFunctionIdentity *identity = &declarations->functions[target];
+    const XrXirTypeNode *type = xr_xir_type_node(c->source->types, op->type);
+    const XrXirNominalTable *nominals = c->source->types->nominals;
+    if (!xir_sys_native_scope(declarations, target, c->source->function_count) || !type ||
+        !xr_xir_type_is_class(c->source->types, op->type) || !nominals || !nominals->declarations ||
+        type->nominal.declaration >= nominals->count || identity->nominal_owner != type->nominal.declaration + 1 ||
+        identity->method_kind != XR_XIR_CONSTRUCTOR || identity->cleanup_owner || identity->capture_owner ||
+        identity->native_callable || body->result != op->type || body->parameter_count != 2 ||
+        body->parameters[0] != XR_XIR_I64 || body->parameters[1] != XR_XIR_I64 ||
+        !lower_empty_error(body->error_type) || lower_hidden_state(c, target)) return 0;
+    const XrXirNominalDeclaration *nominal = &nominals->declarations[type->nominal.declaration];
+    return nominal->name.length == 4 && !memcmp(nominal->name.bytes, "Pipe", 4) ? target + 1 : 0;
+}
+
+/* An adjacent checked constructor has already furnished the return owner.
+ * Carry that owner through cleanup without retaining after the callbacks. */
+static bool lower_pipe_constructor_return(const Lower *c, const XrXirFunction *f,
+    const XrXirBlock *block, const XrXirInstruction *ret) {
+    return block->frontier && block->count >= 2 && ret->op == XR_XIR_RETURN &&
+        lower_place_definition(f, ret->args[0]) == ret - 1 && lower_cleanup_pipe_constructor(c, ret - 1);
+}
+
 static bool lower_cleanup_pipe_endpoint_site(const Lower *c, const XrXirFunction *caller,
     uint32_t frontier, uint32_t producer) {
     if (!lower_lexical_defer_frontier(caller, frontier)) return false;
@@ -2854,10 +2882,11 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
             if (none && (op == none || op == none + 1)) return true;
         }
         if (lower_cleanup_pipe_open(c, op) || lower_cleanup_pipe_wrapper(c, op) ||
-            lower_cleanup_exec_spawn(c, op) || lower_guarded_unit_call(c, f, op, frontier)) return true;
+            lower_cleanup_pipe_constructor(c, op) || lower_cleanup_exec_spawn(c, op) || lower_guarded_unit_call(c, f, op, frontier)) return true;
         if (op->op == XR_XIR_RETURN) {
             const XrXirInstruction *value = lower_place_definition(f, op->args[0]);
-            if (lower_cleanup_pipe_open(c, value) || lower_cleanup_exec_spawn(c, value)) return true;
+            if (lower_cleanup_pipe_open(c, value) || lower_cleanup_exec_spawn(c, value) ||
+                lower_pipe_constructor_return(c, f, &f->blocks[block], op)) return true;
         }
         if ((op->op == XR_XIR_CALL || op->op == XR_XIR_CALL_INDIRECT) &&
             lower_managed_append_target(c, f, op, frontier)) return true;
@@ -5714,20 +5743,21 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
             return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &read,
                 &f->values[f->source->parameter_count + i]));
         }
-        uint32_t pipe_wrapper = lower_cleanup_pipe_wrapper(c, op);
+        uint32_t pipe_constructor = lower_cleanup_pipe_constructor(c, op);
+        uint32_t pipe_call = pipe_constructor ? pipe_constructor : lower_cleanup_pipe_wrapper(c, op);
         uint32_t exec_spawn = lower_cleanup_exec_spawn(c, op);
-        if (pipe_wrapper || exec_spawn || lower_cleanup_pipe_open(c, op)) {
+        if (pipe_call || exec_spawn || lower_cleanup_pipe_open(c, op)) {
             LowerGuardOwners owners = {0};
             XrLirValue args[3] = {{0}};
-            if (exec_spawn)
-                for (uint32_t n = 0; n < 3; ++n)
-                    if (!lower_value(f, f->source->operands[op->args[0] + n], &args[n])) return false;
+            uint32_t count = exec_spawn ? 3u : pipe_constructor ? 2u : 0u;
+            for (uint32_t n = 0; n < count; ++n)
+                if (!lower_value(f, f->source->operands[op->args[0] + n], &args[n])) return false;
             XrLirInstruction check = {.op=exec_spawn ? XR_LIR_CHECKED_EXEC_SPAWN :
-                pipe_wrapper ? XR_LIR_CHECKED_PIPE_CALL : XR_LIR_CHECKED_PIPE_OPEN,
-                .operands=exec_spawn ? args : NULL,.operand_count=exec_spawn ? 3u : 0,
+                pipe_call ? XR_LIR_CHECKED_PIPE_CALL : XR_LIR_CHECKED_PIPE_OPEN,
+                .operands=count ? args : NULL,.operand_count=count,
                 .type=lower_type(c, op->type),.source=lower_call_point(c)};
             if (exec_spawn) check.callee = c->functions[exec_spawn - 1];
-            else if (pipe_wrapper) check.callee = c->functions[pipe_wrapper - 1];
+            else if (pipe_call) check.callee = c->functions[pipe_call - 1];
             else check.bits = XR_NATIVE_CALLABLE_SYS_PIPE_OPEN;
             bool good = lower_guard_owners(f, f->blocks[b], &owners) &&
                 lower_checked_managed(f, b, f->source->parameter_count + i, check, &owners);
@@ -7323,7 +7353,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
                 lower_cleanup_exec_spawn(c, lower_place_definition(f->source, term->args[0]));
             if (good && !array_exit && !checked_spawn_result &&
                 lower_managed_type(f->owner, lower_type(c, f->source->result)) &&
-                !lower_temp_path_return(f, block, term)) {
+                !lower_temp_path_return(f, block, term) && !lower_pipe_constructor_return(c, f->source, block, term)) {
                 XrLirValue result = {0};
                 good = lower_managed_copy(f, b, value, &result);
                 value = result;

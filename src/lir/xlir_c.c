@@ -2052,14 +2052,17 @@ static void c_checked_direct_call(LirC *c, const XrLirInstructionView *v) {
 static void c_pipe_call_target(LirC *c) {
     uint32_t target = c->function.id;
     bool spawn = c->view.parameter_count == 3;
+    bool endpoints = c->view.parameter_count == 2;
     c_format(c, "typedef struct { XrlLanding_%u result; uint32_t source;", target);
     if (spawn) c_text(c, " XrtManagedHeader *command; int64_t stdout_token, stderr_token;");
+    if (endpoints) c_text(c, " int64_t read, write;");
     c_format(c, " } XrlPipeCall_%u;\n"
         "static void xrl_pipe_call_%u(void *context) {\n"
         "    const XrlPipeCall_%u *call = context;\n    ", target, target, target);
     c_function_name(c, target);
     c_text(c, "(call->result");
     if (spawn) c_text(c, ", call->command, call->stdout_token, call->stderr_token");
+    if (endpoints) c_text(c, ", call->read, call->write");
     if (c_strict_utf8_function(c, target)) c_text(c, ", call->source");
     c_text(c, ");\n}\n");
 }

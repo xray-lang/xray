@@ -18,3 +18,8 @@ export fn closeCapturesInScopeForProbe(read: i64, write: i64, otherRead: i64, ot
 export fn closeDuplicateInScopeForProbe(token: i64) {
     defer { __execPipeClose(token, token) }
 }
+
+export fn constructCaptureInScopeForProbe(read: i64, write: i64, retireRead: i64, retireWrite: i64) -> Pipe {
+    defer { __execPipeClose(retireRead, retireWrite) }
+    return Pipe(read, write)
+}

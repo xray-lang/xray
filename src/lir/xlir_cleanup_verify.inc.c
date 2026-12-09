@@ -1582,8 +1582,10 @@ static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnosti
         for (uint32_t b = 0; b < body->block_count; ++b) {
             const XrLirInstructionView *term = lir_terminator(body, b);
             const XrLirBlockData *block = &body->blocks[b];
-            if (term->op == XR_LIR_CHECKED_PIPE_CALL && !lir_pipe_call_body(m, term->callee, term->type)) {
-                status = xr_lir_internal_error(d, "checked Pipe call must return its provider endpoints in the new Pipe",
+            if (term->op == XR_LIR_CHECKED_PIPE_CALL && !lir_pipe_call_body(m, term->callee, term->type, term->operand_count)) {
+                status = xr_lir_internal_error(d, term->operand_count ?
+                    "checked Pipe constructor must preserve the endpoint roles in the new Pipe" :
+                    "checked Pipe call must return its provider endpoints in the new Pipe",
                     f + 1, b + 1, block->instruction_count, &term->source);
                 break;
             }

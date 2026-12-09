@@ -1637,6 +1637,7 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
         if (status==XRT_MANAGED_OK && escaping && !binding.owner) status=XRT_MANAGED_ARGUMENT;
         if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
     }
+    if (access.count > caller->publication_capacity) return XR_RBC_INVALID;
     size_t window=indirect ? module->functions[frame->function].register_count : (size_t)access.window+1;
     if (frame->base>SIZE_MAX-window) return XR_RBC_OUT_OF_MEMORY;
     size_t base=frame->base+window;
@@ -1784,7 +1785,8 @@ static XrRbcStatus rbc_value_checked_pipe_call(const XrRbcModule *module, XrRbcS
     stack->slots[frame->base + access.window].bits = 0;
     frame->pc = pc;
     XrRbcValueAccess call = {.operation=XR_RBC_VALUE_CALL, .index=access.index,
-        .window=access.window, .result=access.result,.first=access.first,.count=access.source};
+        .window=access.window, .result=access.result, .first=access.first,
+        .count=access.source};
     XrRbcStatus invoked = rbc_value_call(module, stack, caller, call, pc, source);
     if (invoked == XR_RBC_OUT_OF_MEMORY) xrt_native_managed_failure(XRT_MANAGED_OOM, source);
     return invoked;

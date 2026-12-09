@@ -69,6 +69,7 @@ def main() -> None:
         capture_env = dict(env, XRAY_STDLIB_PATH=str(stdlib))
         cases.append(("capture_close", b"capture pipe endpoint roles\n", []))
         cases.append(("capture_close_defer", b"[0, 255, 64, 0]\nboth capture defers retired their endpoints\n", []))
+        cases.append(("capture_constructor_defer", b"[0, 255, 128, 0]\nguarded Pipe construction and EOF\n", []))
         cases.append(("exec_spawn", b"spawn cleanup\nspawn cleanup\nshell helper exit and capture\n", []))
         cases.append(("pipe_endpoints_defer", b"pipe endpoint cleanup\nverified both endpoint roles\n", []))
         cases.append(("guarded_open", b"pipe open cleanup\nclosed both ends\n", []))
@@ -114,9 +115,10 @@ def main() -> None:
             cwd.mkdir()
             source = fixtures / f"{name}.xr"
             program = cwd / ("probe.exe" if os.name == "nt" else "probe")
-            case_env = capture_env if name in {"capture_close", "capture_close_defer", "exec_spawn",
-                                               "pipe_endpoints_defer", "guarded_open",
-                                               "guarded_open_exhaustion", "shell_spawn"} else env
+            case_env = capture_env if name in {
+                "capture_close", "capture_close_defer", "capture_constructor_defer", "exec_spawn",
+                "pipe_endpoints_defer", "guarded_open", "guarded_open_exhaustion", "shell_spawn",
+            } else env
             if name == "argv_spawn":
                 case_env = dict(case_env, XRAY_PROCESS_PROBE_EXE=sys.executable,
                                 XRAY_PROCESS_PROBE_SCRIPT=str(fixtures / "argv_child.py"))
@@ -161,6 +163,21 @@ def main() -> None:
         reject(fixtures / "write_nosuspend.xr",
                "3:14: error: declared no_suspend function may suspend or call an unqualified callable. "
                "Reason writeOnce -> write -> __pipeWrite (suspending operation)")
+
+        sys_module = stdlib / "sys/sys.xr"
+        original = sys_module.read_bytes()
+        read_field = b"this._readHandle = readHandle"
+        write_field = b"this._writeHandle = writeHandle"
+        assert original.count(read_field) == original.count(write_field) == 1
+        sys_module.write_bytes(original.replace(read_field, b"this._readHandle = writeHandle")
+                                       .replace(write_field, b"this._writeHandle = readHandle"))
+        constructor = fixtures / "capture_constructor_defer.xr"
+        reversed_output = work / "reversed-endpoints.out"
+        vm = run([binary, "run", constructor], work, "reversed-endpoints-vm", capture_env)
+        native = run([binary, "build", "--native", constructor, "-o", reversed_output],
+                     work, "reversed-endpoints-build", capture_env)
+        assert vm == native and vm[0] == 1 and not vm[1] and not reversed_output.exists(), (vm, native)
+        assert vm[2].endswith(b"checked Pipe constructor must preserve the endpoint roles in the new Pipe\n"), vm
 
 
 if __name__ == "__main__":

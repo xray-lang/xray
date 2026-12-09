@@ -38,7 +38,7 @@ final class _CapturedOutput implements Sendable {
 // reached the reader keeps draining so a child cannot deadlock on a full pipe.
 fn _capturePipe(readEnd: i64, writeEnd: i64, maxBytes: i64) -> _CapturedOutput? {
     defer { __execPipeClose(readEnd, writeEnd) }
-    var pipe = Pipe(readEnd, writeEnd)
+    const pipe = Pipe(readEnd, writeEnd)
     var out = Array<u8>()
     // Negative means a byte arrived after the retention budget was exhausted.
     var available = maxBytes
