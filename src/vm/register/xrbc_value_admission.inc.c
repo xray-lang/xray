@@ -1226,6 +1226,44 @@ static bool rbc_channel_access_valid(const XrRbcModule *module,const XrRbcValueC
         field.offset<=sum->size && (managed ? sizeof(XrtManagedHeader *) : sizeof(int64_t))<=sum->size-field.offset;
 }
 
+static bool rbc_process_optional_owner(const XrRbcModule *module, const XrRbcValueCode *code,
+    uint32_t operand, XrtValueKind element) {
+    if (!rbc_value_inline(module, code, operand, false)) return false;
+    const XrtValueImage *image = xr_rbc_module_value_image(module);
+    const XrtValueImageType *type = &image->types[rbc_value_home(code, operand)->type - 1];
+    return type->kind == XRT_VALUE_NULLABLE && type->size == sizeof(XrtHostNullableOwner) &&
+        !type->nullable_tag && type->nullable_payload == offsetof(XrtHostNullableOwner, owner) &&
+        type->nullable_element && type->nullable_element <= image->type_count &&
+        image->types[type->nullable_element - 1].kind == element;
+}
+
+static bool rbc_process_optional_token(const XrRbcModule *module, const XrRbcValueCode *code,
+    const XrRbcFunction *function, uint32_t operand) {
+    if (!rbc_value_id(code, operand)) return false;
+    XrRbcValueLocation location = code->locations[operand];
+    if (location.kind != XR_RBC_VALUE_AGGREGATE || !rbc_value_location_valid(function, location)) return false;
+    uint32_t type = function->aggregate_values[location.index].type;
+    return type < module->aggregate_type_count && module->aggregate_types[type].kind == XR_POD_NULLABLE &&
+        module->aggregate_types[type].element == XR_POD_I64;
+}
+
+static bool rbc_process_spawn_access(const XrRbcModule *module, const XrRbcValueCode *code,
+    const XrRbcFunction *function, XrRbcValueAccess access) {
+    if (function->cleanup_only || access.index != XR_NATIVE_CALLABLE_SYS_PROCESS_SPAWN ||
+        access.source || access.other || access.window || !code->arguments || access.count != 9 ||
+        access.first > code->argument_count || access.count > code->argument_count - access.first) return false;
+    const uint32_t *args = code->arguments + access.first;
+    if (!rbc_value_string(module, code, args[0], false) || !rbc_value_array(module, code, args[1], false) ||
+        rbc_value_kind(module, code, args[1]) != XRT_VALUE_ARRAY_STRING ||
+        !rbc_process_optional_owner(module, code, args[2], XRT_VALUE_STRING) ||
+        !rbc_process_optional_owner(module, code, args[3], XRT_VALUE_ARRAY_STRING) ||
+        !rbc_process_optional_owner(module, code, args[4], XRT_VALUE_ARRAY_STRING)) return false;
+    for (uint32_t p = 5; p < 8; ++p)
+        if (!rbc_process_optional_token(module, code, function, args[p])) return false;
+    return rbc_value_scalar(code, function, args[8], XR_RBC_BITS) &&
+        rbc_value_scalar(code, function, access.result, XR_RBC_BITS);
+}
+
 XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     const XrRbcFunction *function, size_t pc) {
     if (!module || !function || !function->code || pc>=function->code_count) return false;
@@ -1284,7 +1322,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_NET_TCP_READ_OWNED && a.operation!=XR_RBC_VALUE_NET_STREAM_READ_OWNED &&
         a.operation!=XR_RBC_VALUE_NET_READ_INTO &&
         a.operation!=XR_RBC_VALUE_NET_LISTEN && a.operation!=XR_RBC_VALUE_NET_CONN_SET_DEADLINE &&
-        a.operation!=XR_RBC_VALUE_HOST_EXEC_SHELL_SPAWN &&
+        a.operation!=XR_RBC_VALUE_HOST_EXEC_SHELL_SPAWN && a.operation!=XR_RBC_VALUE_HOST_PROCESS_SPAWN &&
         a.operation!=XR_RBC_VALUE_BUFFER_PTR_STORE &&
         a.operation!=XR_RBC_VALUE_BUFFER_PTR_COPY && a.operation!=XR_RBC_VALUE_BUFFER_PTR_MOVE &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH && a.operation!=XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES &&
@@ -1989,6 +2027,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
             rbc_value_scalar(code, function, a.window, XR_RBC_BITS) &&
             rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
+    case XR_RBC_VALUE_HOST_PROCESS_SPAWN:
+        return owned && rbc_process_spawn_access(module, code, function, a);
     case XR_RBC_VALUE_HOST_PROCESS_EXIT:
         return owned && !a.other && !a.result && !a.index &&
             rbc_value_scalar(code, function, a.source, XR_RBC_BITS);

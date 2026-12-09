@@ -1084,6 +1084,21 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return !f->cleanup_owner && v->bits == XR_NATIVE_CALLABLE_OS_EXEC_SHELL_SPAWN &&
                 v->type == XR_LIR_I64 && a == XR_LIR_STRING && b == XR_LIR_I64 &&
                 f->values[v->operands[2] - 1].type == XR_LIR_I64;
+        case XR_LIR_HOST_PROCESS_SPAWN: {
+            if (f->cleanup_owner || v->bits != XR_NATIVE_CALLABLE_SYS_PROCESS_SPAWN || v->type != XR_LIR_I64 ||
+                a != XR_LIR_STRING || b != XR_LIR_ARRAY || f->values[v->operands[1] - 1].array_element != XR_LIR_STRING ||
+                f->values[v->operands[8] - 1].type != XR_LIR_I1) return false;
+            for (uint32_t p = 2; p < 8; ++p) {
+                XrLirType type = f->values[v->operands[p] - 1].type;
+                XrLirTypeView optional;
+                if (xr_lir_type_view(m, type, &optional) != XR_LIR_OK || optional.kind != XR_LIR_TYPE_NULLABLE)
+                    return false;
+                if (p == 2 && optional.element != XR_LIR_STRING) return false;
+                if (p > 2 && p < 5 && xr_lir_nullable_array_element(m, type) != XR_LIR_STRING) return false;
+                if (p >= 5 && optional.element != XR_LIR_I64) return false;
+            }
+            return true;
+        }
         case XR_LIR_HOST_PROCESS_EXIT:
             return a == XR_LIR_I64 && v->type == XR_LIR_UNIT && !v->result;
         case XR_LIR_HOST_ENVIRONMENT_EDIT: {
@@ -1557,7 +1572,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_HOST_PATH_CLASS && v->op != XR_LIR_HOST_FILE_READ && v->op != XR_LIR_HOST_OPTIONAL_STRING_QUERY &&
         v->op != XR_LIR_HOST_TEXT_RESULT && v->op != XR_LIR_HOST_STRING_QUERY &&
         v->op != XR_LIR_HOST_IDENTITY_QUERY && v->op != XR_LIR_HOST_PROCESS_TRY_WAIT && v->op != XR_LIR_HOST_LOAD_AVERAGE &&
-        v->op != XR_LIR_HOST_PROCESS_SIGNAL && v->op != XR_LIR_HOST_EXEC_SHELL_SPAWN && v->op != XR_LIR_HOST_ENVIRONMENT_EDIT &&
+        v->op != XR_LIR_HOST_PROCESS_SIGNAL && v->op != XR_LIR_HOST_EXEC_SHELL_SPAWN &&
+        v->op != XR_LIR_HOST_PROCESS_SPAWN && v->op != XR_LIR_HOST_ENVIRONMENT_EDIT &&
         v->op != XR_LIR_HOST_ENVIRONMENT_SNAPSHOT && v->op != XR_LIR_HOST_CHDIR &&
         v->op != XR_LIR_HOST_CHMOD && v->op != XR_LIR_HOST_DIRECTORY &&
         v->op != XR_LIR_NET_RESOLVE && v->op != XR_LIR_NET_CONNECT &&

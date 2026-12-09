@@ -863,6 +863,54 @@ static XrtManagedStatus rbc_value_cell_borrow(const XrRbcModule *module,XrRbcSta
     memcpy(output,payload.address,sizeof(*output));
     return *output ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
 }
+
+static XrtManagedStatus rbc_process_owner(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, uint32_t operand, bool optional, const XrtManagedHeader **output) {
+    RbcValuePayload value;
+    XrtManagedStatus status = rbc_value_payload(module, stack, rbc_value_origin(activation, operand), &value);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!optional) {
+        if (value.size != sizeof(*output) || value.lanes) return XRT_MANAGED_ARGUMENT;
+        memcpy(output, value.address, sizeof(*output));
+        return *output ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    }
+    if (value.size != sizeof(XrtHostNullableOwner) || value.lanes) return XRT_MANAGED_ARGUMENT;
+    XrtHostNullableOwner nullable;
+    memcpy(&nullable, value.address, sizeof(nullable));
+    if (nullable.present > 1 || (nullable.owner != NULL) != (nullable.present != 0))
+        return XRT_MANAGED_ARGUMENT;
+    *output = nullable.owner;
+    return XRT_MANAGED_OK;
+}
+
+static XrtManagedStatus rbc_process_spawn(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
+    const uint32_t *operands = activation->code->arguments + access.first;
+    XrtNativeProcessArguments input = {0};
+    const XrtManagedHeader **owners[] = {&input.program, &input.arguments, &input.cwd,
+        &input.environment_keys, &input.environment_values};
+    for (uint32_t p = 0; p < sizeof(owners) / sizeof(*owners); ++p) {
+        XrtManagedStatus status = rbc_process_owner(module, stack, activation, operands[p], p >= 2, owners[p]);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    const XrRbcFunction *function = &module->functions[activation->function];
+    XrRbcFrame *frame = &stack->frames[activation->depth - 1];
+    XrPodLayout scalar;
+    XR_CHECK(xr_pod_scalar_layout(XR_POD_I64, &scalar), "i64 has a fixed physical layout");
+    for (uint32_t p = 0; p < 3; ++p) {
+        XrRbcValueLocation location = activation->code->locations[operands[p + 5]];
+        const uint8_t *token = xr_rbc_aggregate_value(stack, frame, function->aggregate_values[location.index]);
+        if (token[0] > 1) return XRT_MANAGED_ARGUMENT;
+        input.redirected[p] = token[0] != 0;
+        if (input.redirected[p]) memcpy(&input.tokens[p], token + scalar.alignment, sizeof(input.tokens[p]));
+    }
+    const XrRbcRegister *detached = rbc_value_register(stack, activation, operands[8]);
+    XrRbcRegister *output = rbc_value_register(stack, activation, access.result);
+    if (!detached || !output || detached->bits > 1) return XRT_MANAGED_ARGUMENT;
+    input.detached = detached->bits != 0;
+    output->bits = (uint64_t)xrt_native_process_spawn(&input, source);
+    return XRT_MANAGED_OK;
+}
 #include "xrbc_value_slice_boundary.inc.c"
 static void rbc_value_publication(void *context) {
     RbcValueActivation *activation=context;
@@ -3960,6 +4008,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
                 xr_rbc_signed(out_pipe->bits), xr_rbc_signed(err_pipe->bits), source);
         break;
     }
+    case XR_RBC_VALUE_HOST_PROCESS_SPAWN:
+        status = rbc_process_spawn(module, stack, activation, access, source);
+        break;
     case XR_RBC_VALUE_HOST_PROCESS_SIGNAL: {
         const XrRbcRegister *pid = rbc_value_register(stack, activation, access.source);
         const XrRbcRegister *signal = rbc_value_register(stack, activation, access.other);

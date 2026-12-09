@@ -60,9 +60,11 @@ def main() -> None:
                 module.write(b"\n" + (fixtures / "shell_spawn_observer.xr").read_bytes())
         with (stdlib / "sys/sys.xr").open("ab") as module:
             module.write(b"\n" + (fixtures / "guarded_open_observer.xr").read_bytes())
+            module.write(b"\n" + (fixtures / "argv_spawn_observer.xr").read_bytes())
         capture_env = dict(env, XRAY_STDLIB_PATH=str(stdlib))
         cases.append(("capture_close", b"capture pipe endpoint roles\n", []))
         cases.append(("guarded_open", b"pipe open cleanup\nclosed both ends\n", []))
+        cases.append(("argv_spawn", b"ordinary process argv exit\n", []))
         if os.name == "nt":
             cases.append(("shell_spawn", b"shell output roots and bytes\n", []))
         if os.name == "posix":
@@ -94,7 +96,7 @@ def main() -> None:
             cwd.mkdir()
             source = fixtures / f"{name}.xr"
             program = cwd / ("probe.exe" if os.name == "nt" else "probe")
-            case_env = capture_env if name in {"capture_close", "guarded_open", "guarded_open_exhaustion", "shell_spawn"} else env
+            case_env = capture_env if name in {"capture_close", "guarded_open", "guarded_open_exhaustion", "argv_spawn", "shell_spawn"} else env
             runtime_env = dict(case_env, XRAY_WORKERS="1") if name in {"read_cancel", "write_cancel"} else case_env
             vm = run([*wrapper, binary, "run", source], cwd, "vm", runtime_env)
             built = run([binary, "build", "--native", source, "-o", program], cwd, "build", case_env)
@@ -110,7 +112,7 @@ def main() -> None:
             assert vm == native == (1, b"", f"{source}:{diagnostic}\n".encode()), (source, vm, native)
             assert not rejected.exists(), rejected
 
-        for private in ("__pipeOpen", "__pipeRead", "__pipeWrite", "__pipeClose", "__processTryWait"):
+        for private in ("__pipeOpen", "__pipeRead", "__pipeWrite", "__pipeClose", "__processTryWait", "__processSpawn"):
             source = work / f"{private}.xr"
             source.write_text(f"import {{ {private} }} from sys\n", encoding="utf-8")
             reject(source, "1:1: error: import requires an exported declaration")

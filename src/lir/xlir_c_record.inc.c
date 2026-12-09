@@ -48,6 +48,7 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
         v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_LOAD_AVERAGE || v->op == XR_LIR_HOST_DIRECTORY ||
         v->op == XR_LIR_HOST_PROCESS_SIGNAL || v->op == XR_LIR_HOST_EXEC_SHELL_SPAWN ||
+        v->op == XR_LIR_HOST_PROCESS_SPAWN ||
         v->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
         v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT || v->op == XR_LIR_HOST_CHDIR || v->op == XR_LIR_HOST_CHMOD ||
         v->op == XR_LIR_HOST_PIPE_OPEN || v->op == XR_LIR_CHECKED_PIPE_OPEN || v->op == XR_LIR_HOST_PIPE_CLOSE ||
@@ -363,6 +364,29 @@ static void c_checked_pipe_open(LirC *c, const XrLirInstructionView *v, uint32_t
     c_text(c, "      }\n    }\n");
 }
 
+static void c_process_spawn(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    c_text(c, "    {\n");
+    for (uint32_t p = 2; p < 8; ++p) {
+        c_format(c, "      const %s xrl_process_opt%" PRIu32 " = ",
+            c_type(c, c_value_type(c, v->operands[p])), p);
+        c_value(c, v->operands[p]);
+        c_text(c, ";\n");
+    }
+    c_text(c, "      const XrtNativeProcessArguments xrl_process = {.program=(const struct XrtManagedHeader *)");
+    c_value(c, v->operands[0]);
+    c_text(c, ", .arguments=(const struct XrtManagedHeader *)");
+    c_value(c, v->operands[1]);
+    c_text(c, ",\n        .cwd=xrl_process_opt2.tag ? (const struct XrtManagedHeader *)xrl_process_opt2.payload : NULL,\n"
+        "        .environment_keys=xrl_process_opt3.tag ? (const struct XrtManagedHeader *)xrl_process_opt3.payload : NULL,\n"
+        "        .environment_values=xrl_process_opt4.tag ? (const struct XrtManagedHeader *)xrl_process_opt4.payload : NULL,\n"
+        "        .tokens={xrl_process_opt5.tag ? xrl_process_opt5.payload : 0,\n"
+        "          xrl_process_opt6.tag ? xrl_process_opt6.payload : 0, xrl_process_opt7.tag ? xrl_process_opt7.payload : 0},\n"
+        "        .redirected={xrl_process_opt5.tag != 0, xrl_process_opt6.tag != 0, xrl_process_opt7.tag != 0}, .detached=");
+    c_value(c, v->operands[8]);
+    c_format(c, "};\n      v%" PRIu32 " = xrt_native_process_spawn(&xrl_process, UINT32_C(%" PRIu32 "));\n    }\n",
+        v->result, source);
+}
+
 static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op == XR_LIR_CHECKED_PIPE_OPEN) { c_checked_pipe_open(c, v, source); return; }
     if (v->op == XR_LIR_HOST_PIPE_OPEN) {
@@ -460,6 +484,7 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, "UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
+    if (v->op == XR_LIR_HOST_PROCESS_SPAWN) { c_process_spawn(c, v, source); return; }
     if (v->op == XR_LIR_HOST_LOAD_AVERAGE) {
         c_host_load_average(c, v, source);
         return;
