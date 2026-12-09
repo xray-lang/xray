@@ -1,0 +1,7 @@
+const BASE = 8 * 1024
+const MASK: u8 = 255
+const SLOT = (MASK + 2) << 0
+fn scale() -> i64 { return 4 }
+const SIZE = (comptime scale()) * BASE
+print(SIZE)
+print((0, "field")[SLOT])

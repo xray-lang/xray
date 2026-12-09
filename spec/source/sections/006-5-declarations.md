@@ -42,6 +42,20 @@ var empty: string = ""            // string 必须显式初始化
 
 #### 5.1.2 `const` — 不可变绑定
 
+每个 `const` 都建立只读绑定。对简单名字声明 `const x = E`，下表穷举保证编译期得到值的初始化形式。圆括号分组保留内部表达式的分类。
+
+| 初始化形式 | 编译期保证 |
+|---|---|
+| 整数、浮点、布尔、rune、无插值的 UTF-8 字符串字面量 | 值来自字面量。普通字符串和 raw 字符串适用同一规则。具有明确类型的 `null`、Unit 字面量 `()` 和无载荷 enum 变体也有固定值。 |
+| 已经确定值且在此处可读的常量名 | 复制相应值。例如 `const ROOT = "路"` 后的 `const BASE = ROOT`。模块限定名和选择性导入遵守同一可见性规则。 |
+| 整数常量上的一元 `-`、`~` 和二元 `+ - * / % & \| ^ << >>` | 按普通类型规则确定整数宽度与有符号性，在编译期执行运算。例：`const PAGE = 8 * 1024`。除零等求值错误必须在编译时报出，即使该名字未用于元组下标。 |
+| 两个字符串常量之间的 `+` | 编译期拼接 UTF-8 字节，保留内嵌 NUL。可连续拼接。例：`const PATH = BASE + "/api"`。执行初始化时无字符串拼接操作。 |
+| `comptime expr` 或 `comptime { ... }` | 依 §3 的封闭性、效果及资源限制求值。成功即得到常量，包括准入的聚合值；失败即为编译错误。 |
+
+其他初始化形式只提供绑定的只读保证，包括读取参数或 `var`、普通函数调用、类型转换、比较、条件表达式、字符串插值以及普通聚合构造或字段读取。判断以整条初始化表达式的形式、操作数类型及名字绑定为准。`const x = f()` 沿普通调用路径求值；要求函数在编译期运行时写 `const x = comptime f()`。优化器可以简化普通表达式，优化级别不改变常量资格。
+
+上述保证针对初始化表达式的计算。字符串作为运行时值使用时仍遵守字符串字面量的装载和生命周期规则。`var x = comptime f()` 同样在编译期计算右侧，之后读取可变名字 `x` 取其当时的值。解构和实例的 `const` 字段按各自规则建立只读权限。
+
 <!-- xr-source:example decl-const -->
 ```xray @id=decl-const
 const PI = 3.14159
@@ -1359,6 +1373,20 @@ var empty: string = ""            // string requires an explicit initializer
 - Non-nullable `string`, class instances, `Array` / `Map` / `Set`, `Sender`, `Receiver`, `Task`, function / closure, interface / union, and similar types require an explicit initializer. `var a: Array<T>` does not default-construct an empty array.
 
 #### 5.1.2 `const` — immutable binding
+
+Every `const` creates a read-only binding. For a simple name declaration `const x = E`, the following table lists the initializer forms guaranteed to produce a compile-time value. Parentheses preserve the classification of their contents.
+
+| Initializer form | Compile-time guarantee |
+|---|---|
+| Integer, floating-point, Boolean, rune, or non-interpolated UTF-8 string literal | The literal supplies the value. Ordinary and raw strings follow the same rule. A contextually typed `null`, the Unit literal `()`, and payload-free enum variants also have fixed values. |
+| A visible, readable name with an established constant value | The name supplies that value, as in `const BASE = ROOT` following `const ROOT = "路"`. Module qualification and selective imports follow normal visibility rules. |
+| Unary `-` or `~` and binary `+ - * / % & \| ^ << >>` on integer constants | Evaluation uses ordinary integer width and signedness rules during compilation. For example, `const PAGE = 8 * 1024`. An evaluation error such as division by zero is a compile error even when the binding never appears in a tuple index. |
+| `+` between two string constants | Concatenation joins the UTF-8 bytes during compilation, including embedded NUL bytes. Chaining is allowed, as in `const PATH = BASE + "/api"`. Executing the initializer performs no string concatenation. |
+| `comptime expr` or `comptime { ... }` | Evaluation follows the closure, effect, and resource rules in §3. Success produces a constant, including admitted aggregate values. Failure is a compile error. |
+
+Other initializer forms guarantee only read-only binding permissions. These include reading a parameter or a `var`, ordinary calls, casts, comparisons, conditional expressions, string interpolation, ordinary aggregate construction and field reads. Classification follows the complete initializer, its operand types and the bindings of its names. An ordinary `const x = f()` uses ordinary call evaluation. Write `const x = comptime f()` to require compile-time execution of the function. Optimization can simplify an ordinary expression without changing its constant eligibility.
+
+These guarantees concern computation of the initializer. A string used at runtime still follows the loading and lifetime rules for string literals. In `var x = comptime f()` the right-hand side is evaluated at compile time, and subsequent reads of the mutable name observe its current value. Destructuring and immutable instance fields retain the read-only permissions specified for those forms.
 
 <!-- xr-source:example decl-const -->
 ```xray @id=decl-const

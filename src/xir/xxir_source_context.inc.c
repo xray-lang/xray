@@ -72,6 +72,11 @@ typedef struct SourceJsonRecordReader {
 
 typedef struct SourceContext {
     XrModuleGraph *graph;
+    struct SourceEarlyInteger *early_integers;
+    struct SourceContext *integer_parent;
+    bool require_static_integer;
+    AstNode *integer_site;
+    XrXirType integer_site_type;
     const XrNativePackagePlan *native_package; /* Borrowed for this project file check. */
     XrHirEscapeBuilder *escape_builder; /* Synchronous single-inventory lifetime observer. */
     XrXirEffects *semantic_prepare; /* Private numeric owner before lifetime relocation. */
@@ -135,6 +140,7 @@ typedef struct SourceContext {
     SourceName **names, *locals, *scope;
     AstNode *recursive_initializer;
     AstNode *binding_site;
+    uint32_t constant_initializer_owner; /* Function ordinal + 1, during a constant-form initializer. */
     /* Only the exact operand of the active builtin len can elide a temporary String byte loan. */
     const AstNode *byte_length_operand;
     const char *recursive_name;

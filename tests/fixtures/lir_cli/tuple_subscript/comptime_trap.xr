@@ -1,0 +1,2 @@
+fn slot(n: i64) -> i64 { return 1 / n }
+print((0, 1)[comptime slot(0)])

@@ -1,0 +1,35 @@
+{
+  "text": {
+    "exit": 0,
+    "stdout": "路/v1/api\n路/v1/v2\na\u0000中\napi/v2\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_string_concat_create(": 0
+    }
+  },
+  "runtime_text": {
+    "exit": 0,
+    "stdout": "x/api\n1\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_string_concat_create(": 1
+    }
+  },
+  "integers": {
+    "exit": 0,
+    "stdout": "32768\nfield\n",
+    "stderr": "",
+    "c_count": {
+      "UINT64_C(8192)": 1,
+      "UINT64_C(32768)": 1
+    }
+  },
+  "runtime_branch": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  },
+  "divide_zero": {
+    "source_error": ":2:19: error: division by zero in constant initializer"
+  }
+}

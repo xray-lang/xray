@@ -504,7 +504,7 @@ add_test(NAME test_cli_method_import_visibility
 set_tests_properties(test_cli_method_import_visibility PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;ownership")
 
-foreach(profile IN ITEMS class_enum_field enum_equality tuple_subscript)
+foreach(profile IN ITEMS class_enum_field enum_equality tuple_subscript const_initializers)
     add_test(NAME test_lir_cli_${profile}
         COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
             --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

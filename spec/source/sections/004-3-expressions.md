@@ -149,6 +149,8 @@ unsafe {
 
 可导出结果是准入的标量、String、Unit、Tuple、Nullable、Array及关闭的struct/enum数据；有限递归nominal数据遵守§17.68。内部Class/Function/Cell等可以按其专属规则参与计算，但其身份或外部资源句柄不能成为常量结果。私有字段的常量重放使用§17.67的真实声明绑定，不给使用方私有构造权。类型描述与派生服务不由此成为任意CTFE值或字段权限。
 
+在函数体中，已知整数局部绑定 `const k = 1` 可直接用于 `pair[k]`。`comptime k` 会建立独立的求值作用域，当前不能读取外围局部绑定。当前求值器也会拒绝读取模块 `const` 存储槽，即使其初值为整数字面量。要强制执行计算，可以把所需局部声明放在同一 `comptime { ... }` 块内。
+
 <!-- xr-source:example 004-3-expressions-example-003 -->
 ```xray
 fn fact(n:i64)->i64 { return n==0 ? 1 : n*fact(n-1) }
@@ -492,7 +494,7 @@ var moved = Point{...p, x: 10}
 
 - Map 键是任意表达式，先求键、再求值；条目与展开源按书写顺序各求值一次。裸标识符取其绑定的值。未定义的裸键附提示：若想写字符串键，使用 `"name"`。
 - 空 Array、Map 与无类型实参的 Set 构造需要类型上下文。没有上下文时，Array 元素须有同一类型，Map 的键和值分别须有同一类型；不自动生成联合类型。有上下文时沿用该类型的转换规则；`JSON.Object` 中标量值按已有 JSON widening 进入 `JSON.Value`。
-- 两个显式键在既有键等价关系下相同就是重复。字符串、整数、rune、bool 字面量、无载荷 enum 变体、`comptime` 表达式，以及初值直接或传递地属于这些形式的 const 绑定，是由语法确定的编译期键；这类键的重复报 `E0325: duplicate key "name" in Map literal`。主位置在后一个键，note `the key first appears here` 指向前一个。
+- 两个显式键在既有键等价关系下相同就是重复。字符串、整数、rune、bool 字面量、无载荷 enum 变体、`comptime` 表达式，以及持有该键类型的 §5.1.2 编译期常量名（含整数运算或常量字符串拼接的结果），是由语法确定的编译期键；这类键的重复报 `E0325: duplicate key "name" in Map literal`。主位置在后一个键，note `the key first appears here` 指向前一个。
 - 其他重复在构造时 panic E0434，消息含键及两个显式项的位置，例如 `duplicate key "name" in Map literal (entries at app.xr:3:12 and 3:24)`。检查复用插入时已有的命中结果，不额外查询；来源位置的存储与失败清理由构造器负责。
 - Map 展开按书写顺序覆盖。展开项与显式项相互覆盖不触发重复错误；两个显式项即使被展开隔开也必须互不相同。
 
@@ -950,6 +952,8 @@ Admitted ordinary and higher-order calls, finite recursion and loops use the sam
 
 Exportable results are admitted scalars, String, Unit, Tuple, Nullable, Array and closed struct/enum data; finite recursive nominal data follows17.68. Internal Class/Function/Cell values may participate under their specific rules, but their identities or external resource handles cannot become constant results. Private-field constant replay uses authentic declaration bindings from17.67 without granting private construction authority to consumers. Type-description and derivation services do not thereby become arbitrary CTFE values or field permissions.
 
+A known local integer such as `const k = 1` can be used directly in `pair[k]`. The expression `comptime k` establishes a separate evaluation scope, which currently cannot read an enclosing local binding. The evaluator also currently rejects loading a module `const` slot, including one initialized by an integer literal. Put the required local declarations inside the same `comptime { ... }` block to require evaluation of the calculation.
+
 <!-- xr-source:example 004-3-expressions-example-003 -->
 ```xray
 fn fact(n:i64)->i64 { return n==0 ? 1 : n*fact(n-1) }
@@ -1293,7 +1297,7 @@ var moved = Point{...p, x: 10}
 
 - Every Map key is an expression. Evaluate each key before its value, and all entries and spread sources once in written order. A bare identifier reads its binding. An undefined bare key receives a note suggesting a quoted string key such as `"name"`.
 - Empty Arrays, Maps, and Set construction without type arguments require an expected type. Without context, Array elements need one type, and Map keys and values each need one type; inference does not silently form unions. Existing contextual conversions apply, including scalar widening into JSON.Value in a JSON.Object literal.
-- Two explicit keys equivalent under existing key equivalence are duplicates. The syntactically defined compile-time classes are string, integer, rune and bool literals, payload-free enum variants, comptime expressions, and const bindings initialized directly or transitively from these forms. Duplicates in these classes report `E0325: duplicate key "name" in Map literal`, at the later key, with `the key first appears here` at the first key.
+- Two explicit keys equivalent under existing key equivalence are duplicates. Syntactic compile-time keys include string, integer, rune and bool literals, payload-free enum variants, explicit `comptime` expressions, and names holding compile-time constants of the key type under §5.1.2, including integer arithmetic and constant string concatenation. Duplicates in these classes report `E0325: duplicate key "name" in Map literal`, at the later key, with `the key first appears here` at the first key.
 - Other duplicates panic with E0434 during construction. The message includes the key and both explicit-entry positions, for example `duplicate key "name" in Map literal (entries at app.xr:3:12 and 3:24)`. Reuse the insertion probe's hit result without another lookup; the constructor owns provenance storage and failure cleanup.
 - Map spreads overwrite in written order. Overwriting between a spread and an explicit entry is allowed. Two explicit entries must remain distinct even when a spread separates them.
 

@@ -1,0 +1,40 @@
+import { SECOND, first } from "./support/computed"
+import "./support/computed" as slots
+
+fn pair() -> (i64, string) { return (42, "field") }
+
+fn field<T>(value: (i64, T)) -> T {
+    return value[comptime { var slot = 0; slot += 1; slot }]
+}
+
+class Selector {
+    private static slot() -> i64 { return 1 }
+
+    both() -> string { return this.value() }
+
+    value() -> string {
+        const label: u8 = comptime (255 + 2)
+        const alias = label
+        {
+            const label = 0
+            const choose = fn() -> string { return pair()[alias] }
+            return choose() + pair()[comptime Selector.slot()]
+        }
+    }
+}
+
+fn length() -> i64 { return 2 }
+const SIZE = comptime length()
+fn head(bytes: [u8; SIZE]) -> u8 { return bytes[0] }
+
+fn main() {
+    print(pair()[SECOND])
+    print(pair()[slots.SECOND])
+    print(pair()[comptime first()])
+    print(field(pair()))
+    print(Selector().both())
+    print(head([7, 8]))
+    print(comptime { const p = (0, "closed"); p[comptime 1] })
+}
+
+main()

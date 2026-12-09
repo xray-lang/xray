@@ -1,0 +1,19 @@
+fn fieldTypes<T>() -> i64 {
+    return comptime {
+        const values: Array<T> = []
+        len(values) + 42
+    }
+}
+
+fn label(input: string) -> string {
+    const text = input
+    const data = (42, text)
+    const choose = comptime (true ? 1 : 0)
+    const convert = comptime (1 as u8)
+    const project = comptime (0, 1)[1]
+    return data[choose] + data[convert] + data[project]
+}
+
+print(label("x"))
+print(fieldTypes<string>())
+print(fieldTypes<i64>())

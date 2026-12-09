@@ -8,7 +8,7 @@
  */
 static bool source_tuple_subscript(SourceContext *ctx, AstNode *index, XrXirType tuple, uint32_t *field) {
     SourceStaticInteger integer;
-    if (!source_fold_integer(ctx, index, XR_XIR_UNIT, &integer))
+    if (!source_required_integer(ctx, index, &integer))
         return source_fail(ctx, index, XR_XIR_BAD_TYPE, "Tuple index must be a compile-time integer");
     const XrXirTypeNode *signature = xr_xir_tuple_signature(&ctx->types, tuple);
     uint32_t arity = signature ? signature->parameter_count : 0;
@@ -23,6 +23,14 @@ static bool source_tuple_index_references(AstNode *node, void *owner) {
     SourceContext *ctx = owner;
     if (!node || node->type == AST_LITERAL_INT) return true;
     if (!source_request_poll(ctx, node)) return false;
+    if (node->type == AST_COMPTIME_EXPR) {
+        SourceValue evaluated;
+        SourceEarlyInteger *fact = source_integer_fact(ctx, node);
+        SourceExpectedType expected = {0};
+        if (fact && fact->hint != XR_XIR_UNIT)
+            expected = (SourceExpectedType){.present=true,.type=fact->hint};
+        return source_plan_expression(ctx, node, expected, &evaluated);
+    }
     if (node->type == AST_MEMBER_ACCESS) {
         SourceName *module = visible_name(ctx, node->as.member_access.object->as.variable.name);
         SourceName *target = imported_declaration(ctx, module, node->as.member_access.name);

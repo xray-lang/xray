@@ -1060,7 +1060,7 @@ This section defines the language contract, not implementation admission for eve
 
 #### 2.4.1.1 Fixed Arrays `[T; N]`
 
-`[T; N]` is a fixed-layout array type for `N` elements of type `T`. `N` is part of the type and must evaluate during analysis to a positive compile-time integer expression. The current expression subset includes integer literals, `const` integer identifiers, grouping, unary `-`/`~`, and integer arithmetic/bitwise operators. The current backend encoding limit is 65535 elements.
+`[T; N]` is a fixed-layout array type for `N` elements of type `T`. `N` is part of the type and must evaluate during analysis to a positive compile-time integer expression. The current expression subset includes integer literals, `const` integer identifiers, grouping, unary `-`/`~`, integer arithmetic/bitwise operators, and closed integers produced by explicit `comptime`. The current backend encoding limit is 65535 elements.
 
 The fixed-array language contract permits inline struct fields, local variables and recursively composed element types.
 
@@ -1419,7 +1419,7 @@ var p2 = pair(1, "x")             // (i64, string)
 **Notes**:
 
 - A **single-element tuple** must use a trailing comma `(x,)` — `(x)` without a comma is a grouping parenthesis (a plain expression).
-- `t[I]` reads the zero-based field with its declared type. The index must be a compile-time integer and may use integer literals, known integer `const` bindings and integer arithmetic. Negative, out-of-bounds and runtime indices are compile errors, including for homogeneous tuples.
+- `t[I]` reads the zero-based field with its declared type. The index must be a compile-time integer and may use integer literals, known integer `const` bindings and integer arithmetic. A closed integer produced by explicit `comptime` also qualifies, either directly as `t[comptime chooseSlot()]` or by name as `const i = comptime chooseSlot()` followed by `t[i]`. A generic function body must determine the field index when its definition is checked. Negative, out-of-bounds and runtime indices are compile errors, including for homogeneous tuples.
 - Tuples are **immutable**: `t[0] = v` is a compile error. To modify, build a new tuple.
 
 **Ownership and evaluation contract (frozen 2026-10-05; complete new XIR implementation pending)**: evaluate fields once each, left to right, and preserve their ordered type vector. `()` remains Unit; `(x,)` differs from `x`. Copying, saving parameters, returning, and projecting a field obtain independently owned values according to each field's contract. Copying stops at class and Atomic synchronization identities. Physical sharing does not permit field mutation. Destructuring evaluates its RHS once and prepares every field result before publishing the complete set of bindings; preparation failure releases partial results and publishes no new binding. Arguments and returns use the same Checked type, permission, layout, and value admission; untyped multiple returns or fabricated nominal declarations do not represent tuples.
@@ -2050,6 +2050,8 @@ Admitted ordinary and higher-order calls, finite recursion and loops use the sam
 
 Exportable results are admitted scalars, String, Unit, Tuple, Nullable, Array and closed struct/enum data; finite recursive nominal data follows17.68. Internal Class/Function/Cell values may participate under their specific rules, but their identities or external resource handles cannot become constant results. Private-field constant replay uses authentic declaration bindings from17.67 without granting private construction authority to consumers. Type-description and derivation services do not thereby become arbitrary CTFE values or field permissions.
 
+A known local integer such as `const k = 1` can be used directly in `pair[k]`. The expression `comptime k` establishes a separate evaluation scope, which currently cannot read an enclosing local binding. The evaluator also currently rejects loading a module `const` slot, including one initialized by an integer literal. Put the required local declarations inside the same `comptime { ... }` block to require evaluation of the calculation.
+
 <!-- xr-source:example 004-3-expressions-example-003 -->
 ```xray
 fn fact(n:i64)->i64 { return n==0 ? 1 : n*fact(n-1) }
@@ -2393,7 +2395,7 @@ var moved = Point{...p, x: 10}
 
 - Every Map key is an expression. Evaluate each key before its value, and all entries and spread sources once in written order. A bare identifier reads its binding. An undefined bare key receives a note suggesting a quoted string key such as `"name"`.
 - Empty Arrays, Maps, and Set construction without type arguments require an expected type. Without context, Array elements need one type, and Map keys and values each need one type; inference does not silently form unions. Existing contextual conversions apply, including scalar widening into JSON.Value in a JSON.Object literal.
-- Two explicit keys equivalent under existing key equivalence are duplicates. The syntactically defined compile-time classes are string, integer, rune and bool literals, payload-free enum variants, comptime expressions, and const bindings initialized directly or transitively from these forms. Duplicates in these classes report `E0325: duplicate key "name" in Map literal`, at the later key, with `the key first appears here` at the first key.
+- Two explicit keys equivalent under existing key equivalence are duplicates. Syntactic compile-time keys include string, integer, rune and bool literals, payload-free enum variants, explicit `comptime` expressions, and names holding compile-time constants of the key type under §5.1.2, including integer arithmetic and constant string concatenation. Duplicates in these classes report `E0325: duplicate key "name" in Map literal`, at the later key, with `the key first appears here` at the first key.
 - Other duplicates panic with E0434 during construction. The message includes the key and both explicit-entry positions, for example `duplicate key "name" in Map literal (entries at app.xr:3:12 and 3:24)`. Reuse the insertion probe's hit result without another lookup; the constructor owns provenance storage and failure cleanup.
 - Map spreads overwrite in written order. Overwriting between a spread and an explicit entry is allowed. Two explicit entries must remain distinct even when a spread separates them.
 
@@ -3178,6 +3180,20 @@ var empty: string = ""            // string requires an explicit initializer
 - Non-nullable `string`, class instances, `Array` / `Map` / `Set`, `Sender`, `Receiver`, `Task`, function / closure, interface / union, and similar types require an explicit initializer. `var a: Array<T>` does not default-construct an empty array.
 
 #### 5.1.2 `const` — immutable binding
+
+Every `const` creates a read-only binding. For a simple name declaration `const x = E`, the following table lists the initializer forms guaranteed to produce a compile-time value. Parentheses preserve the classification of their contents.
+
+| Initializer form | Compile-time guarantee |
+|---|---|
+| Integer, floating-point, Boolean, rune, or non-interpolated UTF-8 string literal | The literal supplies the value. Ordinary and raw strings follow the same rule. A contextually typed `null`, the Unit literal `()`, and payload-free enum variants also have fixed values. |
+| A visible, readable name with an established constant value | The name supplies that value, as in `const BASE = ROOT` following `const ROOT = "路"`. Module qualification and selective imports follow normal visibility rules. |
+| Unary `-` or `~` and binary `+ - * / % & \| ^ << >>` on integer constants | Evaluation uses ordinary integer width and signedness rules during compilation. For example, `const PAGE = 8 * 1024`. An evaluation error such as division by zero is a compile error even when the binding never appears in a tuple index. |
+| `+` between two string constants | Concatenation joins the UTF-8 bytes during compilation, including embedded NUL bytes. Chaining is allowed, as in `const PATH = BASE + "/api"`. Executing the initializer performs no string concatenation. |
+| `comptime expr` or `comptime { ... }` | Evaluation follows the closure, effect, and resource rules in §3. Success produces a constant, including admitted aggregate values. Failure is a compile error. |
+
+Other initializer forms guarantee only read-only binding permissions. These include reading a parameter or a `var`, ordinary calls, casts, comparisons, conditional expressions, string interpolation, ordinary aggregate construction and field reads. Classification follows the complete initializer, its operand types and the bindings of its names. An ordinary `const x = f()` uses ordinary call evaluation. Write `const x = comptime f()` to require compile-time execution of the function. Optimization can simplify an ordinary expression without changing its constant eligibility.
+
+These guarantees concern computation of the initializer. A string used at runtime still follows the loading and lifetime rules for string literals. In `var x = comptime f()` the right-hand side is evaluated at compile time, and subsequent reads of the mutable name observe its current value. Destructuring and immutable instance fields retain the read-only permissions specified for those forms.
 
 <!-- xr-source:example decl-const -->
 ```xray

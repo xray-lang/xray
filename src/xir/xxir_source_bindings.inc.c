@@ -17,8 +17,12 @@ static bool source_binding(SourceContext *ctx, AstNode *node, bool top) {
         if(recursive&&!recursive_name)return false;
         ctx->recursive_initializer=recursive?decl->initializer:NULL;
         ctx->recursive_name=recursive_name;
+        uint32_t saved_constant = ctx->constant_initializer_owner;
+        ctx->constant_initializer_owner = decl->is_const && source_constant_tree(ctx, decl->initializer, 0) ?
+            ctx->function + 1 : 0;
         bool built=source_plan_expression(ctx,decl->initializer,
             (SourceExpectedType){decl->type_annotation!=NULL,annotation,false,false},&initial);
+        ctx->constant_initializer_owner = saved_constant;
         ctx->recursive_initializer=saved_initializer;ctx->recursive_name=saved_name;
         ctx->binding_site=saved_binding;
         if(!built)return false;
@@ -70,7 +74,7 @@ static bool source_binding(SourceContext *ctx, AstNode *node, bool top) {
     *symbol=(SourceName){.node=node,.kind=logical_type==XR_XIR_UNIT&&decl->is_const?SOURCE_UNIT_LOCAL:SOURCE_LOCAL,
         /* owned: This AST loan ends with Source construction; HIR/history copy the name. */
         .name=decl->name,.type=logical_type,.module=ctx->module,.mutable=!decl->is_const,.inferred=!decl->type_annotation,
-        .declared_const=decl->is_const,.annotation=annotation,.has_annotation=decl->type_annotation!=NULL,.constant_key=constant,
+        .initializer_locals=ctx->locals,.declared_const=decl->is_const,.annotation=annotation,.has_annotation=decl->type_annotation!=NULL,.constant_key=constant,
         .has_static_integer=has_static_integer,.static_integer=integer.value};
     bool direct_borrowed=false;
     if(!decl->is_const&&!source_local_borrowed_storage(ctx,symbol,&direct_borrowed))return false;

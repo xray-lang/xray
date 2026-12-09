@@ -108,6 +108,8 @@ typedef struct SourceName {
     XrXirConstantKey constant_key;
     int64_t static_integer;
     bool has_static_integer;
+    struct SourceName *initializer_locals;
+    struct SourceName *const_origin; /* Original declaration of a captured const. */
 } SourceName;
 /* SOURCE_UNIT_LOCAL is an initialized logical declaration with no runtime
  * payload. Its index is never an executable value or a capture ordinal.
@@ -2579,6 +2581,7 @@ static bool source_explicit_cast(SourceContext *ctx,AstNode *node,SourceValue *v
     return source_plan_expression(ctx,cast->expr,context,&input) && source_cast_emit(ctx,node,&target,input,value);
 }
 #include "xxir_source_binary_plan.inc.c"
+#include "xxir_source_const_initializer.inc.c"
 static bool source_arithmetic(SourceContext *ctx, AstNode *node, SourceExpectedType expected, SourceValue *value) {
     SourceValue left, right;
     if ((node->type == AST_BINARY_EQ || node->type == AST_BINARY_NE) && source_null_comparison(ctx,ctx->active_expression))
@@ -2594,6 +2597,13 @@ static bool source_arithmetic(SourceContext *ctx, AstNode *node, SourceExpectedT
         XrHirUnary typed;const char *reason=NULL;
         XrXirStatus status=xr_hir_unary_check(&ctx->types,&input,ctx->request,&typed,&reason);
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason);
+        if (source_constant_context(ctx) && xr_xir_type_is_integer(right.type)) {
+            XrXirConstantKey key;
+            if (!source_collection_key(ctx, node->as.unary.operand, right, &key)) return false;
+            if (key.kind == XR_XIR_KEY_SCALAR)
+                return source_constant_int(ctx, right.type, node->type == AST_UNARY_NEG ?
+                    UINT64_C(0) - key.bits : ~key.bits, value);
+        }
         left=(SourceValue){0};
         if(typed.has_seed && !source_recipe_record(ctx,xr_hir_unary_seed_instruction(&typed),&left))return false;
         return source_recipe_record(ctx,xr_hir_unary_instruction(&typed,right.id,left.id),value);
@@ -2616,8 +2626,16 @@ static bool source_arithmetic(SourceContext *ctx, AstNode *node, SourceExpectedT
                 second->expected=(SourceExpectedType){true,left.type, false, false};
             if (!source_plan_complete(ctx,second,&right)) return false;
         }
-        return plan->binary ? source_binary_emit(ctx,plan->binary,left,right,value) :
-            source_binary_apply(ctx,node,node->type,left,right,value);
+        XrHirBinary checked;
+        const XrHirBinary *binary = plan->binary;
+        if (!binary) {
+            if (!source_binary_check(ctx, node, node->type, left.type, right.type, &checked)) return false;
+            binary = &checked;
+        }
+        bool folded = false;
+        if (source_constant_context(ctx) &&
+            !source_constant_binary(ctx, node, binary, left, right, value, &folded)) return false;
+        return folded || source_binary_emit(ctx, binary, left, right, value);
     }
 }
 #include "xxir_source_update.inc.c"
@@ -3817,6 +3835,8 @@ typedef struct SourceCaptureScan {
     AstNode *root;
     SourceName *self;
     bool self_used;
+    bool (*free_name)(void *, const char *);
+    void *free_name_owner;
 } SourceCaptureScan;
 static bool capture_bind(SourceCaptureScan *scan, const char *name, AstNode *node) {
     SourceName *binding = source_alloc(scan->ctx, 1, sizeof(*binding));
@@ -3831,6 +3851,7 @@ static bool capture_name(SourceCaptureScan *scan, const char *name, AstNode *nod
         if (bound == scan->self) scan->self_used = true;
         return true;
     }
+    if (scan->free_name) return scan->free_name(scan->free_name_owner, name);
     SourceName *source = visible_name(ctx, name);
     if (source && source->kind == SOURCE_PENDING)
         return source_fail(ctx, node, XR_XIR_BAD_VALUE, "nested function is used before its declaration completes");
@@ -4011,6 +4032,8 @@ static bool source_capture_parameters(SourceContext *ctx, AstNode *node, const S
         symbol->mutable = p->source->mutable; symbol->inferred = p->source->inferred;
         symbol->direct_borrowed = p->source->direct_borrowed;
         symbol->declared_const = p->source->declared_const;
+        if (symbol->declared_const)
+            symbol->const_origin = p->source->const_origin ? p->source->const_origin : p->source;
         symbol->declaration = p->source->declaration;
         if (symbol->kind == SOURCE_UNIT_LOCAL) {
             if(!source_hir_value_declared(ctx,node,symbol,(SourceValue){.id=UINT32_MAX,.type=XR_XIR_UNIT,.place={0}}))return false;
@@ -4101,7 +4124,7 @@ static bool source_closure(SourceContext *ctx, AstNode *node, SourceExpectedType
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "closure context requires an unsupported parameter mode");
         }
     }
-    SourceCaptureScan scan = {ctx, NULL, NULL, 0, 0, node, NULL, false};
+    SourceCaptureScan scan = {.ctx=ctx,.root=node};
     if(node==ctx->recursive_initializer) {
         if(!capture_bind(&scan,ctx->recursive_name,node))return false;
         scan.self=scan.bound;
@@ -4481,5 +4504,6 @@ static bool source_query_modules(SourceContext *ctx) {
 #include "xxir_literal_pipeline.inc.c"
 #include "xxir_comptime_resolve.inc.c"
 #include "xxir_source_program_comptime.inc.c"
+#include "xxir_source_early_integer.inc.c"
 #include "xxir_source_input.inc.c"
 #include "xxir_source_generation.inc.c"
