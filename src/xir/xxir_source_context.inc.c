@@ -73,6 +73,7 @@ typedef struct SourceJsonRecordReader {
 typedef struct SourceContext {
     XrModuleGraph *graph;
     struct SourceEarlyInteger *early_integers;
+    struct SourceLayoutIntegers *layout_integers;
     struct SourceContext *integer_parent;
     bool require_static_integer;
     AstNode *integer_site;

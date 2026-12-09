@@ -2674,7 +2674,7 @@ var greeting = "Hello, ${name}! Age: ${user.age + 1}"
 
 - `${...}` accepts any expression (calls, object access, arithmetic).
 - Embedded string literals inside `${...}` may use the same quote as the outer template; the lexer matches expression braces by depth and skips nested strings / raw strings / rune literals.
-- The expression's type must be convertible to a string (implement `toString()` or be a primitive).
+- The expression type must support interpolation's text conversion. In a simple `const` initializer, a template with established constant values and built-in conversions produces its complete string during compilation (§5.1.2).
 
 ### 3.16 `yield` Statement
 
@@ -3188,10 +3188,14 @@ Every `const` creates a read-only binding. For a simple name declaration `const 
 | Integer, floating-point, Boolean, rune, or non-interpolated UTF-8 string literal | The literal supplies the value. Ordinary and raw strings follow the same rule. A contextually typed `null`, the Unit literal `()`, and payload-free enum variants also have fixed values. |
 | A visible, readable name with an established constant value | The name supplies that value, as in `const BASE = ROOT` following `const ROOT = "路"`. Module qualification and selective imports follow normal visibility rules. |
 | Unary `-` or `~` and binary `+ - * / % & \| ^ << >>` on integer constants | Evaluation uses ordinary integer width and signedness rules during compilation. For example, `const PAGE = 8 * 1024`. An evaluation error such as division by zero is a compile error even when the binding never appears in a tuple index. |
+| Unary floating-point `-`, or binary `+ - * /` with a floating-point result, on numeric constants | Ordinary numeric rules select conversions and the result width. Each operation rounds to its own `f32` or `f64` precision, including ordinary signed-zero, infinity and NaN behavior. An implicit numeric widening required by the declaration also occurs during compilation. |
 | `+` between two string constants | Concatenation joins the UTF-8 bytes during compilation, including embedded NUL bytes. Chaining is allowed, as in `const PATH = BASE + "/api"`. Executing the initializer performs no string concatenation. |
+| An interpolated string whose fragments are all constants and use built-in text conversion | Formatting and concatenation during compilation produce the same UTF-8 bytes as ordinary interpolation. Given `const version = 1 + 1`, the declaration `const path = "api/v${version}"` produces `"api/v2"`. Executing this initializer performs no formatting or concatenation. |
 | `comptime expr` or `comptime { ... }` | Evaluation follows the closure, effect, and resource rules in §3. Success produces a constant, including admitted aggregate values. Failure is a compile error. |
 
-Other initializer forms guarantee only read-only binding permissions. These include reading a parameter or a `var`, ordinary calls, casts, comparisons, conditional expressions, string interpolation, ordinary aggregate construction and field reads. Classification follows the complete initializer, its operand types and the bindings of its names. An ordinary `const x = f()` uses ordinary call evaluation. Write `const x = comptime f()` to require compile-time execution of the function. Optimization can simplify an ordinary expression without changing its constant eligibility.
+Other initializer forms guarantee only read-only binding permissions. These include reading a parameter or a `var`, ordinary calls, explicit casts, comparisons, conditional expressions, ordinary aggregate construction and field reads. A runtime operand in arithmetic, or any interpolation fragment that needs a runtime value or a user-defined `Stringable.toString()` call, gives the whole initializer ordinary evaluation semantics. Interpolation preserves left-to-right evaluation. Classification follows the complete initializer, its operand types and the bindings of its names. An ordinary `const x = f()` uses ordinary call evaluation. Write `const x = comptime f()` to require compile-time execution of the function. Optimization can simplify an ordinary expression without changing its constant eligibility.
+
+Implicit constant operations use values established when the declaration is checked. When a generic value depends on instance type arguments, place the operations or template inside a single `comptime` expression or block to require the whole computation during compilation of each instance (§3).
 
 These guarantees concern computation of the initializer. A string used at runtime still follows the loading and lifetime rules for string literals. In `var x = comptime f()` the right-hand side is evaluated at compile time, and subsequent reads of the mutable name observe its current value. Destructuring and immutable instance fields retain the read-only permissions specified for those forms.
 

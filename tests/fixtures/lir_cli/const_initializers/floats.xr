@@ -1,0 +1,13 @@
+fn show() -> string {
+    const base: f32 = 16777216.0
+    const one: f32 = 1.0
+    const rounded = (base + one) - base
+    const wide: f64 = one
+    const mixed = (wide + rounded) * 1.25 / 0.5
+    const zero = -0.0
+    const infinity = 1.0 / 0.0
+    const nan = 0.0 / 0.0
+    const text = "${rounded} ${mixed} ${zero} ${infinity} ${nan}"
+    return text
+}
+print(show())

@@ -322,7 +322,7 @@ static bool source_plan_complete_finish(SourceContext *ctx,SourceExpressionPlan 
         plan->read_binding=NULL;plan->read_declared=XR_XIR_UNIT;plan->read_prefix=0;plan->read_claims=0;
         plan->read_member=XR_XIR_UNIT;
     }
-    result=result && source_conversion_emit(ctx,&checked_conversion,&plan->value) && source_query_expression(ctx,node,plan->value.type);
+    result=result && source_initializer_conversion(ctx,node,&checked_conversion,&plan->value) && source_query_expression(ctx,node,plan->value.type);
     if (result && source_root_type(ctx,plan->value.type))
         result = source_root_query_record(ctx,plan->value.id,ctx->query.expression_count - 1,true,false);
     if (result && node->type==AST_GROUPING && plan->left)

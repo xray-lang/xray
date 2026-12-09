@@ -85,6 +85,12 @@ typedef enum SourceKind { SOURCE_SLOT, SOURCE_UNIT_SLOT, SOURCE_FUNCTION, SOURCE
 typedef struct SourceFact SourceFact;
 typedef struct SourceEpoch SourceEpoch;
 typedef struct SourceConditionFlow SourceConditionFlow;
+/* Borrowed from this Source replay's checked comptime site. */
+typedef struct SourceConstantObject {
+    const XrXirValue *value;
+    bool is_null;
+} SourceConstantObject;
+
 typedef struct SourceName {
     struct SourceName *next;
     const char *name, *imported;
@@ -106,6 +112,7 @@ typedef struct SourceName {
     XrXirType annotation;
     bool has_annotation,is_parameter;
     XrXirConstantKey constant_key;
+    SourceConstantObject constant_object;
     int64_t static_integer;
     bool has_static_integer;
     struct SourceName *initializer_locals;
@@ -2413,28 +2420,50 @@ static bool source_literal(SourceContext *ctx, AstNode *node, SourceValue *value
     return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_BOOL, XR_XIR_BOOL, {0, 0}, {0, 0},
         node->as.literal.raw_value.bool_val, {0}}, value);
 }
+#include "xxir_source_const_initializer.inc.c"
+#include "xxir_source_template_constant.inc.c"
 /* An interpolated template is the left-to-right concatenation of its parts; a bool or
  * number part is spelled exactly as `print` writes it. */
 static bool source_template(SourceContext *ctx, AstNode *node, SourceValue *value) {
     TemplateStringNode *template = &node->as.template_str;
     if (template->part_count < 0 || (template->part_count && !template->parts))
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "template string parts are malformed");
+    SourceTemplatePart *parts = NULL;
+    if (source_constant_context(ctx) && template->part_count) {
+        parts = source_alloc(ctx, (size_t)template->part_count, sizeof(*parts));
+        if (!parts) return false;
+    }
     SourceValue result = {0};
     bool started = false;
     for (int i = 0; i < template->part_count; ++i) {
         AstNode *part = template->parts[i];
         SourceValue piece;
-        if (!part || !((ctx)->diagnostic.status == XR_XIR_OK)) return false;
+        if (!part || !source_request_poll(ctx, part)) return false;
         if (part->type == AST_LITERAL_STRING) {
+            if (parts) {
+                parts[i].text = (XrXirLiteral){part->as.literal.raw_value.string_val,part->as.literal.string_length};
+                continue;
+            }
             if (!source_literal(ctx, part, &piece)) return false;
         } else {
             if (!expression(ctx, part, &piece)) return false;
-            if (!source_string_conversion(ctx,part,piece,XR_HIR_CAST_INTERPOLATION,&piece)) return false;
+            if (parts) {
+                bool known;
+                if (!source_template_part(ctx, part, piece, &parts[i], &known)) return false;
+                if (known) continue;
+                /* A pending comptime result still needs an ordinary typed
+                 * conversion in the provisional body. */
+                if (i && !source_template_literal(ctx, node, parts, i, &result)) return false;
+                started = i != 0;
+                parts = NULL;
+            }
+            if (!source_string_conversion(ctx, part, piece, XR_HIR_CAST_INTERPOLATION, &piece)) return false;
         }
         if (!started) { result = piece; started = true; continue; }
         if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONCAT_STRING, XR_XIR_STRING, {result.id, piece.id}, {0}, 0, {0}}, &result))
             return false;
     }
+    if (parts) return source_template_literal(ctx, node, parts, template->part_count, value);
     if (!started) return source_string_literal(ctx, node, "", 0, value);
     *value = result;
     return true;
@@ -2581,7 +2610,6 @@ static bool source_explicit_cast(SourceContext *ctx,AstNode *node,SourceValue *v
     return source_plan_expression(ctx,cast->expr,context,&input) && source_cast_emit(ctx,node,&target,input,value);
 }
 #include "xxir_source_binary_plan.inc.c"
-#include "xxir_source_const_initializer.inc.c"
 static bool source_arithmetic(SourceContext *ctx, AstNode *node, SourceExpectedType expected, SourceValue *value) {
     SourceValue left, right;
     if ((node->type == AST_BINARY_EQ || node->type == AST_BINARY_NE) && source_null_comparison(ctx,ctx->active_expression))
@@ -2597,9 +2625,15 @@ static bool source_arithmetic(SourceContext *ctx, AstNode *node, SourceExpectedT
         XrHirUnary typed;const char *reason=NULL;
         XrXirStatus status=xr_hir_unary_check(&ctx->types,&input,ctx->request,&typed,&reason);
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason);
-        if (source_constant_context(ctx) && xr_xir_type_is_integer(right.type)) {
+        if (source_constant_context(ctx) && xr_xir_type_is_number(right.type)) {
             XrXirConstantKey key;
             if (!source_collection_key(ctx, node->as.unary.operand, right, &key)) return false;
+            if (key.kind == XR_XIR_KEY_SCALAR && xr_xir_float_bits(right.type)) {
+                int64_t result;
+                if (xr_xir_float_negative(right.type, xr_integer_signed_from_bits(key.bits), &result) != XR_XIR_RUN_OK)
+                    return source_fail(ctx, node, XR_XIR_BAD_VALUE, "invalid constant floating-point negation");
+                return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_FLOAT,.type=right.type,.immediate=result}, value);
+            }
             if (key.kind == XR_XIR_KEY_SCALAR)
                 return source_constant_int(ctx, right.type, node->type == AST_UNARY_NEG ?
                     UINT64_C(0) - key.bits : ~key.bits, value);

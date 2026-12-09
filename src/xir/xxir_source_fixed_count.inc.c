@@ -19,6 +19,46 @@ typedef struct SourceEarlyInteger {
     bool ready;
 } SourceEarlyInteger;
 
+/* A signature can need a module constant before its slot is installed.
+ * Keep the result on the declaration, shared by all incoming references in
+ * this Source pass. Local names retain their lexical environment. */
+typedef struct SourceIntegerDeclaration {
+    struct SourceIntegerDeclaration *next;
+    AstNode *declaration;
+    SourceStaticInteger result;
+    bool active;
+} SourceIntegerDeclaration;
+
+typedef struct SourceLayoutIntegers {
+    SourceIntegerDeclaration **buckets;
+} SourceLayoutIntegers;
+
+static SourceIntegerDeclaration *source_layout_integer(SourceContext *ctx, uint32_t module, AstNode *decl) {
+    AstNode *ast = ctx->graph->specs[module].ast;
+    if (!ast || ast->type != AST_PROGRAM || ast->as.program.count <= 0) return NULL;
+    if (!ctx->layout_integers) {
+        ctx->layout_integers = source_alloc(ctx, ctx->module_count, sizeof(*ctx->layout_integers));
+        if (!ctx->layout_integers) return NULL;
+    }
+    size_t buckets = (size_t)ast->as.program.count;
+    SourceLayoutIntegers *table = &ctx->layout_integers[module];
+    if (!table->buckets) {
+        table->buckets = source_alloc(ctx, buckets, sizeof(*table->buckets));
+        if (!table->buckets) return NULL;
+    }
+    SourceIntegerDeclaration **head = &table->buckets[decl->node_id % buckets];
+    for (SourceIntegerDeclaration *entry = *head; entry; entry = entry->next) {
+        if (!source_request_poll(ctx, decl)) return NULL;
+        if (entry->declaration == decl) return entry;
+    }
+    SourceIntegerDeclaration *entry = source_alloc(ctx, 1, sizeof(*entry));
+    if (!entry) return NULL;
+    entry->next = *head;
+    entry->declaration = decl;
+    *head = entry;
+    return entry;
+}
+
 static XrXirArithmetic source_integer_operator(AstNodeType op) {
     static const XrXirArithmetic operations[] = {
         [AST_BINARY_ADD - AST_BINARY_ADD] = XR_XIR_ARITH_ADD,
@@ -110,6 +150,16 @@ static bool source_static_integer_name(SourceContext *ctx, AstNode *node, unsign
     XrXirType hint = XR_XIR_UNIT;
     if (decl->type_annotation && (decl->type_annotation->kind != XR_TREF_SCALAR ||
         !source_type(ctx, decl->type_annotation, &hint) || !xr_xir_type_is_integer(hint))) return false;
+    SourceIntegerDeclaration *entry = NULL;
+    if (ctx->require_static_integer && (!binding || binding->kind == SOURCE_SLOT)) {
+        entry = source_layout_integer(ctx, owner_module, declaration);
+        if (!entry || entry->active) return false;
+        if (xr_xir_type_is_integer(entry->result.type)) {
+            *out = entry->result;
+            return true;
+        }
+        entry->active = true;
+    }
     SourceName *locals = ctx->locals;
     uint32_t module = ctx->module;
     ctx->locals = deferred ? binding->initializer_locals : NULL;
@@ -118,6 +168,10 @@ static bool source_static_integer_name(SourceContext *ctx, AstNode *node, unsign
     ctx->module = module;
     ctx->locals = locals;
     if (ok) out->literal = false;
+    if (entry) {
+        entry->active = false;
+        if (ok) entry->result = *out;
+    }
     return ok;
 }
 

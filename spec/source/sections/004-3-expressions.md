@@ -773,7 +773,7 @@ var greeting = "Hello, ${name}! Age: ${user.age + 1}"
 
 - `${...}` 内任意表达式（含函数调用、对象访问、算术）。
 - `${...}` 内的字符串字面量可使用与外层模板相同的引号；lexer 按表达式大括号深度匹配，并跳过内层字符串 / raw string / rune 字面量。
-- 表达式类型必须可转为字符串（实现 `toString()` 或为基本类型）。
+- 表达式类型必须支持插值的文本转换。简单名字的 `const` 初始化中，值已确定且每个片段使用内建转换的模板在编译期生成完整字符串（§5.1.2）。
 
 ### 3.16 `yield` 语句
 
@@ -1576,7 +1576,7 @@ var greeting = "Hello, ${name}! Age: ${user.age + 1}"
 
 - `${...}` accepts any expression (calls, object access, arithmetic).
 - Embedded string literals inside `${...}` may use the same quote as the outer template; the lexer matches expression braces by depth and skips nested strings / raw strings / rune literals.
-- The expression's type must be convertible to a string (implement `toString()` or be a primitive).
+- The expression type must support interpolation's text conversion. In a simple `const` initializer, a template with established constant values and built-in conversions produces its complete string during compilation (§5.1.2).
 
 ### 3.16 `yield` Statement
 

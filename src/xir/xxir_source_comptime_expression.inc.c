@@ -18,6 +18,14 @@ struct SourceComptimeSite {
     XrXirValue value;
     uint32_t result_arity;
 };
+static const XrXirValue *source_closed_operand(SourceContext *ctx, AstNode *node) {
+    for (const SourceComptimeSite *s = ctx->comptime_input; s; s = s->next) {
+        if (!source_request_poll(ctx, node)) return NULL;
+        if (s->syntax == node && s->module == ctx->module && s->owner == ctx->function)
+            return s->value.type == XR_XIR_UNIT ? NULL : &s->value;
+    }
+    return NULL;
+}
 typedef struct SourceComptimeScope {
     uint32_t function,module,depth,alternatives;
     SourceName *locals,*scope;

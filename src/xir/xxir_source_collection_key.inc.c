@@ -50,10 +50,10 @@ static bool source_collection_key(SourceContext *ctx,AstNode *node,SourceValue v
     }
     bool comptime=node->type==AST_COMPTIME_EXPR;
     bool arithmetic=node->type>=AST_BINARY_ADD && node->type<=AST_BINARY_RSHIFT;
-    bool scalar=arithmetic || node->type==AST_LITERAL_INT || node->type==AST_LITERAL_FLOAT ||
+    bool scalar=(binding && xr_xir_type_is_number(value.type)) || arithmetic || node->type==AST_LITERAL_INT || node->type==AST_LITERAL_FLOAT ||
         node->type==AST_LITERAL_RUNE || node->type==AST_LITERAL_TRUE || node->type==AST_LITERAL_FALSE ||
         node->type==AST_UNARY_NEG || node->type==AST_UNARY_BNOT;
-    bool text=node->type==AST_LITERAL_STRING || node->type==AST_BINARY_ADD;
+    bool text=node->type==AST_LITERAL_STRING || node->type==AST_BINARY_ADD || node->type==AST_TEMPLATE_STRING;
     bool variant=node->type==AST_MEMBER_ACCESS || node->type==AST_NEW_EXPR || node->type==AST_CALL_EXPR;
     if(!comptime && !scalar && !text && !variant)return true;
     uint32_t parameters=ctx->functions[ctx->function].parameter_count;
