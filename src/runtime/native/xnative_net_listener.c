@@ -21,6 +21,7 @@ typedef struct XrtListener {
     xr_mutex_t lock;
     XrtListenerAccept *accepts;
     XrOsAcceptSource source;
+    XrOsAcceptResult last_result;
     uint64_t deadline_ms;
     uint16_t port;
     bool closed;
@@ -100,6 +101,16 @@ XR_FUNC XrtManagedStatus xrt_listener_close(XrtManagedHeader *owner, const XrtVa
 XR_FUNC XrtManagedStatus xrt_listener_port(const XrtManagedHeader *owner, const XrtValuePlan *plan, int64_t *port) {
     if (!port || !xrt_listener_matches(owner, plan)) return XRT_MANAGED_ARGUMENT;
     *port = ((const XrtListener *)owner)->port;
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_listener_last_result(const XrtManagedHeader *header, const XrtValuePlan *plan,
+    XrOsAcceptResult *output) {
+    if (!output || !xrt_listener_matches(header, plan)) return XRT_MANAGED_ARGUMENT;
+    XrtListener *owner = (XrtListener *)header;
+    xr_mutex_lock(&owner->lock);
+    *output = owner->last_result;
+    xr_mutex_unlock(&owner->lock);
     return XRT_MANAGED_OK;
 }
 
@@ -207,6 +218,13 @@ static XrOsAcceptStatus accept_admission(const XrtListener *owner, const XrtList
     return accept_expired(request) ? XR_ACCEPT_TIMEOUT : XR_ACCEPT_UNUSED;
 }
 
+/* Publish terminal decisions under the listener lock, including completions
+ * that the caller will not collect after cancellation. */
+static void accept_record_locked(XrtListenerAccept *request, XrOsAcceptResult result) {
+    request->result = result;
+    if (result.status > XR_ACCEPT_PENDING) request->listener->last_result = result;
+}
+
 static void accept_link(XrtListener *owner, XrtListenerAccept *request) {
     request->next = owner->accepts;
     request->link = &owner->accepts;
@@ -241,7 +259,7 @@ XR_FUNC XrtManagedStatus xrt_listener_accept_start(XrtManagedHeader *header, con
     request->root = root;
     request->deadline_ms = deadline_ms;
     xr_mutex_lock(&owner->lock);
-    request->result.status = accept_admission(owner, request);
+    accept_record_locked(request, (XrOsAcceptResult){.status=accept_admission(owner, request)});
     xr_mutex_unlock(&owner->lock);
     if (request->result.status != XR_ACCEPT_UNUSED) return XRT_MANAGED_OK;
 
@@ -251,11 +269,10 @@ XR_FUNC XrtManagedStatus xrt_listener_accept_start(XrtManagedHeader *header, con
         return status;
     }
     xr_mutex_lock(&owner->lock);
-    request->result.status = accept_admission(owner, request);
-    if (request->result.status == XR_ACCEPT_UNUSED) {
-        request->result = xr_os_accept_start(&owner->source, &request->operation);
-        if (request->result.status == XR_ACCEPT_PENDING) accept_link(owner, request);
-    }
+    XrOsAcceptResult result = {.status=accept_admission(owner, request)};
+    if (result.status == XR_ACCEPT_UNUSED) result = xr_os_accept_start(&owner->source, &request->operation);
+    accept_record_locked(request, result);
+    if (result.status == XR_ACCEPT_PENDING) accept_link(owner, request);
     xr_mutex_unlock(&owner->lock);
     return XRT_MANAGED_OK;
 }
@@ -274,7 +291,7 @@ static void accept_finish_step(XrtListenerAccept *request, XrOsAcceptResult resu
     if (request->interrupted) result = (XrOsAcceptResult){request->interrupted, 0};
     else if (result.status == XR_ACCEPT_OK && accept_expired(request)) result = (XrOsAcceptResult){XR_ACCEPT_TIMEOUT, 0};
     if (result.status == XR_ACCEPT_OK) xrt_connect_socket_attach(request->connection, &peer);
-    request->result = result;
+    accept_record_locked(request, result);
     accept_unlink(request);
     /* A Windows request event must close while the source keeps its Winsock
      * reference. Unlinking under this lock has excluded further interrupts. */
