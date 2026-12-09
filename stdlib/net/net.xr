@@ -344,8 +344,7 @@ export fn readInto(conn: NetConn, buffer: ref Array<u8>, maxlen: i64 = 1048576) 
 
 // Convenience allocation form of readInto. Null covers both EOF and I/O error:
 // lastError(conn) is null exactly when the stream ended cleanly.
-export fn readBytes(conn: NetConn, maxBytes: i64 = 4096) throws(NetError) -> Array<u8>? {
-    if (maxBytes <= 0) { throw NetError.Invalid }
+export fn readBytes(conn: NetConn, maxBytes: i64 = 4096) -> Array<u8>? {
     return __streamReadOwned(conn, maxBytes, 0)
 }
 

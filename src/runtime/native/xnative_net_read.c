@@ -74,10 +74,8 @@ static XrtTaskHandle tcp_read_step(XrtNativeTcpReadRequest *request, XrtTaskResu
 
 XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin(XrtNativeTcpReadWait *wait, const XrtNativeTcpReadCall *call,
     const XrtValuePlan *plan, uint32_t source) {
-    if (!wait || wait->request || wait->ready || !call || !call->connection || call->maximum <= 0 ||
+    if (!wait || wait->request || wait->ready || wait->rejected_limit || !call || !call->connection ||
         call->deadline_ms < 0 || !xrt_class_backing_matches(call->connection, plan)) return XRT_MANAGED_ARGUMENT;
-    const size_t capacity = (size_t)call->maximum;
-    if ((uint64_t)capacity != (uint64_t)call->maximum) return XRT_MANAGED_OVERFLOW;
     XrtValueRoot *values = xrt_value_root_active();
     XrtScheduler *scheduler = xrt_execution_tasks();
     if (!values || values->implicit || !scheduler) return XRT_MANAGED_ARGUMENT;
@@ -85,6 +83,13 @@ XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin(XrtNativeTcpReadWait *wait, cons
     XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
     if (call->connection->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
+    if (call->maximum <= 0) {
+        status = xrt_connect_socket_record_invalid(call->connection, plan);
+        wait->rejected_limit = status == XRT_MANAGED_OK;
+        return status;
+    }
+    const size_t capacity = (size_t)call->maximum;
+    if ((uint64_t)capacity != (uint64_t)call->maximum) return XRT_MANAGED_OVERFLOW;
 
     void *memory = NULL;
     status = xrt_managed_metadata_allocate(billing, sizeof(XrtNativeTcpReadRequest), &memory);
@@ -137,6 +142,14 @@ XRAY_API void xrt_native_net_tcp_read_drop(XrtNativeTcpReadWait *wait) {
 
 XRAY_API void xrt_native_net_tcp_read_finish(XrtNativeTcpReadWait *wait, const XrtNativeFileResult *output,
     size_t temporary_owner_offset, uint32_t source) {
+    if (wait && wait->rejected_limit && !wait->request && !wait->ready && output) {
+        *wait = (XrtNativeTcpReadWait){0};
+        XrtHostNullablePlaces places = {0};
+        XrtManagedStatus status = xrt_net_read_prepare(output, temporary_owner_offset, &places);
+        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+        xrt_net_read_publish(&places, false, source);
+        return;
+    }
     if (!wait || !wait->request || wait->ready || !output || wait->request->scheduler != xrt_execution_tasks())
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     XrtNativeTcpReadRequest *request = wait->request;

@@ -265,6 +265,8 @@ XR_FUNC XrtManagedStatus xrt_net_stream_read_begin(XrtNativeStreamReadWait *wait
     bool secure = false;
     XrtManagedStatus status = xrt_connect_socket_is_tls(call->connection, plan, &secure);
     if (status != XRT_MANAGED_OK) return status;
+    /* Invalid sizes complete without entering either transport. */
+    secure = secure && call->maximum > 0;
     /* The TCP acquire checks transport again under its lock. An upgrade
      * between this observation and acquire never exposes ciphertext as TCP. */
     if (secure) {

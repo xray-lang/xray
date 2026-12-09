@@ -103,24 +103,24 @@ PUBLIC_READ = """
 export fn exerciseReadBytes(port: i64) {
     const deadline = time.monotonic() + 5000
     const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
-    try {
-        readBytes(conn, 0)
-        assert(false)
-    } catch (error: NetError) {
-        assert(error == NetError.Invalid)
-        print("Invalid")
-    }
-    var chunk = try! readBytes(conn, 4)
+    assert(readBytes(conn, 0) == null)
+    assert(__connIoCode(conn) == 8)
+    assert(readBytes(conn, -1) == null)
+    assert(__connIoCode(conn) == 8)
+    print("Invalid")
+    var chunk = readBytes(conn, 4)
     while (chunk != null) {
         const bytes = chunk!
         assert(len(bytes) > 0 && len(bytes) <= 4)
         for (byte in bytes) { print(byte) }
-        chunk = try! readBytes(conn, 4)
+        chunk = readBytes(conn, 4)
     }
-    assert((try! readBytes(conn)) == null)
+    assert(readBytes(conn) == null)
     assert(__connIoCode(conn) == 0)
     print("EOF")
     __closeConn(conn)
+    assert(readBytes(conn, 0) == null)
+    assert(__connIoCode(conn) == 2)
 }
 """
 
@@ -230,12 +230,11 @@ def main():
         source.write_text("import net\nnet.__connIoCode(null)\n", encoding="utf-8", newline="\n")
         refuse(xray, source, workspace, env, b"import requires an exported declaration")
 
-        # Load the production read and its error type while unrelated Net
-        # operations are still being admitted as a whole module.
+        # Load the production read while unrelated Net operations are still
+        # being admitted as a whole module.
         shipped = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
-        error = shipped[shipped.index("export enum NetError"):shipped.index("// Public socket identities")]
         read = shipped[shipped.index("export fn readBytes("):shipped.index("// Drains the whole buffer")]
-        module.write_text(MODULE + error + read + PUBLIC_READ, encoding="utf-8", newline="\n")
+        module.write_text(MODULE + read + PUBLIC_READ, encoding="utf-8", newline="\n")
         register = paired_peer(xray, workspace, env, "public", native=False)
         native = paired_peer(xray, workspace, env, "public", native=True)
         assert register == native

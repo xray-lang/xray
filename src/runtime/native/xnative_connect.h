@@ -36,6 +36,7 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_deadlines(const XrtManagedHeader *, 
     XrtConnectDeadlines *);
 XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *, const XrtValuePlan *, XrOsConnectStatus *);
 XR_FUNC XrtManagedStatus xrt_connect_socket_last_code(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
+XR_FUNC XrtManagedStatus xrt_connect_socket_record_invalid(XrtManagedHeader *, const XrtValuePlan *);
 XR_FUNC XrtManagedStatus xrt_connect_socket_is_tls(const XrtManagedHeader *, const XrtValuePlan *, bool *);
 XR_FUNC XrtManagedStatus xrt_host_connect_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
 

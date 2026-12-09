@@ -240,6 +240,15 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_last_code(const XrtManagedHeader *he
     return XRT_MANAGED_OK;
 }
 
+XR_FUNC XrtManagedStatus xrt_connect_socket_record_invalid(XrtManagedHeader *header, const XrtValuePlan *plan) {
+    if (!connect_storage(plan) || !xrt_class_backing_matches(header, plan)) return XRT_MANAGED_ARGUMENT;
+    XrtConnectSocket *owner = (XrtConnectSocket *)header;
+    xr_lock_acquire(&owner->transport_lock);
+    owner->last_code = owner->transport == CONNECT_CLOSED ? XR_NETERR_CLOSED : XR_NETERR_INVALID;
+    xr_lock_release(&owner->transport_lock);
+    return XRT_MANAGED_OK;
+}
+
 XR_FUNC XrtManagedStatus xrt_connect_socket_is_tls(const XrtManagedHeader *header,
     const XrtValuePlan *plan, bool *tls) {
     if (!tls || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))

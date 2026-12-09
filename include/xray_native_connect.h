@@ -46,6 +46,7 @@ struct XrtNativeFileResult;
 typedef struct XrtNativeTcpReadWait {
     struct XrtNativeTcpReadRequest *request;
     XrtTaskHandle ready;
+    bool rejected_limit;
 } XrtNativeTcpReadWait;
 typedef struct XrtNativeTcpReadCall {
     const XrtValueImage *image;
