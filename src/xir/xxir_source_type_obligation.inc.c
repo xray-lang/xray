@@ -31,6 +31,29 @@ static void source_obligation_type(SourceContext *ctx, XrValueFormatSink sink, X
     if (!source_type_text(ctx, sink, type, 0, true)) source_obligation_text(sink, "?");
     source_obligation_text(sink, "`");
 }
+static bool source_error_bound_failure(SourceContext *ctx, AstNode *node,
+    XrXirType error, XrXirType declared) {
+    char message[sizeof(ctx->diagnostic.message)];
+    SourceObligationText text={message,0,sizeof(message)-1};
+    XrValueFormatSink sink={&text,source_obligation_write};
+    source_obligation_text(sink,
+        "E0331: escaping error exceeds the declared throws type; catch it or declare throws");
+    const XrXirTypeNode *shape=xr_xir_type_node(&ctx->types,error);
+    bool union_type=shape && shape->kind==XR_XIR_TYPE_UNION;
+    uint32_t count=union_type ? shape->parameter_count : 1;
+    const XrXirCallableParameter *members=union_type ? shape->parameters : NULL;
+    bool first=true;
+    for (uint32_t i=0;i<count;++i) {
+        XrXirType member=members ? members[i].type : error;
+        if (xr_xir_error_bound_accepts(&ctx->types,member,declared)) continue;
+        source_obligation_text(sink,first ? " (uncovered: " : " | ");
+        source_obligation_type(ctx,sink,member);
+        first=false;
+    }
+    if (!first) source_obligation_text(sink,")");
+    message[text.used]=0;
+    return source_fail(ctx,node,XR_XIR_BAD_TYPE,message);
+}
 static bool source_obligation_holds(SourceContext *ctx, const XrXirProofContext *proof, XrXirType type, uint32_t markers) {
     return xr_xir_compile_type_markers_prove(&ctx->compile, proof, type, markers) == XR_XIR_OK;
 }

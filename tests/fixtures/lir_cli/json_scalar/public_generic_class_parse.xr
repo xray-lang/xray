@@ -25,11 +25,11 @@ class Receipt {
 }
 
 fn read<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(text)
+    return JSON.parse<T>(text)
 }
 
 fn readPolicy<T: JSON.Decodable>(unknown: JSON.UnknownFields, text: string) throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(text: text, unknown: unknown)
+    return JSON.parse<T>(text: text, unknown: unknown)
 }
 
 fn refuse(text: string) {

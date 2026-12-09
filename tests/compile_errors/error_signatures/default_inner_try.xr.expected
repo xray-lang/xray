@@ -1,2 +1,2 @@
---> 3:24 E0330
-throwing call requires try
+--> 3:24 E0209
+expected 'try { ... }', 'try?' or 'try!'

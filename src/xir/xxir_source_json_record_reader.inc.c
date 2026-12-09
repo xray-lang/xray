@@ -2,8 +2,6 @@
  * Closed record readers keep exact construction within its declaration module. */
 static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, uint32_t function,
     const SourceJsonClassSchema *classes, XrXirOp mode) {
-    AstNode *propagation = source_alloc(ctx, 1, sizeof(*propagation));
-    if (!propagation) return false;
     AstNode *call = site;
     if (site->type != AST_CALL_EXPR) {
         call = source_alloc(ctx, 1, sizeof(*call));
@@ -31,10 +29,7 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
     ctx->debug_function = UINT32_MAX;
     ctx->debug_entry = ctx->debug_jump_entry = false;
 
-    *propagation = (AstNode){.type=AST_TRY_EXPR,.line=site->line,.column=site->column,
-        .as.try_expr={.mode=XR_TRY_PROPAGATE,.operand=call}};
-    SourceExpressionPlan attempt = {.owner=function,.syntax=propagation};
-    SourceExpressionPlan expression = {.owner=function,.syntax=call,.parent=&attempt};
+    SourceExpressionPlan expression = {.owner=function,.syntax=call};
     ctx->active_expression = &expression;
     const XrXirFunction *declaration = &ctx->functions[function];
     SourceValue formals[] = {{.id=0,.type=declaration->parameters[0]},

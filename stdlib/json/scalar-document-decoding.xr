@@ -8,7 +8,7 @@ import {jsonIndexedValue, jsonParseDynamicValue, jsonParseDynamicObject, jsonStr
 export fn jsonParseScalarDocument<T: JSON.Decodable>(
     text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject
 ) throws(JSON.ParseError) -> T {
-    return try __jsonReadScalar<T>(text, unknown)
+    return __jsonReadScalar<T>(text, unknown)
 }
 
 export fn jsonDecodeIntegerValue(value: JSON.Value) -> i64? {
@@ -268,15 +268,15 @@ export fn jsonDecodeNullableValueArrayObject(value: JSON.Object, unknown: JSON.U
 }
 
 export fn jsonParseValueDocument(text: string) throws(JSON.ParseError) -> JSON.Value {
-    return try jsonParseDynamicValue(text)
+    return jsonParseDynamicValue(text)
 }
 
 export fn jsonParseNullableValueDocument(text: string) throws(JSON.ParseError) -> JSON.Value? {
-    return try jsonParseDynamicValue(text)
+    return jsonParseDynamicValue(text)
 }
 
 export fn jsonParseObjectDocument(text: string) throws(JSON.ParseError) -> JSON.Object {
-    return try jsonParseDynamicObject(text)
+    return jsonParseDynamicObject(text)
 }
 
 fn jsonDocumentNumberToken(text: string) throws(JSON.ParseError) -> string {
@@ -306,14 +306,14 @@ fn jsonIntegerTokenError(token: string) -> JSON.ParseError {
 }
 
 export fn jsonParseIntegerDocument(text: string) throws(JSON.ParseError) -> i64 {
-    const token = try jsonDocumentNumberToken(text)
+    const token = jsonDocumentNumberToken(text)
     const value = jsonInteger(token)
     if (value != null) { return value! }
     throw jsonIntegerTokenError(token)
 }
 
 export fn jsonParseFloatDocument(text: string) throws(JSON.ParseError) -> f64 {
-    const token = try jsonDocumentNumberToken(text)
+    const token = jsonDocumentNumberToken(text)
     try {
         return jsonParseFloatToken(token)
     } catch (error: NumberParseError) {
@@ -365,27 +365,27 @@ export fn jsonIsNullDocument(text: string) -> bool {
 
 export fn jsonParseNullableObjectDocument(text: string) throws(JSON.ParseError) -> JSON.Object? {
     if (jsonIsNullDocument(text)) { return null }
-    return try jsonParseDynamicObject(text)
+    return jsonParseDynamicObject(text)
 }
 
 export fn jsonParseNullableIntegerDocument(text: string) throws(JSON.ParseError) -> i64? {
     if (jsonIsNullDocument(text)) { return null }
-    return try jsonParseIntegerDocument(text)
+    return jsonParseIntegerDocument(text)
 }
 
 export fn jsonParseNullableStringDocument(text: string) throws(JSON.ParseError) -> string? {
     if (jsonIsNullDocument(text)) { return null }
-    return try jsonParseStringDocument(text)
+    return jsonParseStringDocument(text)
 }
 
 export fn jsonParseNullableBoolDocument(text: string) throws(JSON.ParseError) -> bool? {
     if (jsonIsNullDocument(text)) { return null }
-    return try jsonParseBoolDocument(text)
+    return jsonParseBoolDocument(text)
 }
 
 export fn jsonParseNullableFloatDocument(text: string) throws(JSON.ParseError) -> f64? {
     if (jsonIsNullDocument(text)) { return null }
-    return try jsonParseFloatDocument(text)
+    return jsonParseFloatDocument(text)
 }
 
 fn jsonScalarToken(bytes: Array<u8>, start: i64, end: i64) -> string {
@@ -394,8 +394,8 @@ fn jsonScalarToken(bytes: Array<u8>, start: i64, end: i64) -> string {
 
 export fn jsonParseIntegerMapDocument(text: string) throws(JSON.ParseError) -> Map<string, i64> {
     const bytes = text.copyBytes()
-    const index = try jsonStrictTokenIndex(bytes)
-    return try jsonIntegerMapFromIndex(bytes, index, 0)
+    const index = jsonStrictTokenIndex(bytes)
+    return jsonIntegerMapFromIndex(bytes, index, 0)
 }
 
 export fn jsonIntegerMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
@@ -421,15 +421,15 @@ export fn jsonIntegerMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64
 
 export fn jsonParseStringMapDocument(text: string) throws(JSON.ParseError) -> Map<string, string> {
     const bytes = text.copyBytes()
-    const index = try jsonStrictTokenIndex(bytes)
-    return try jsonStringMapFromIndex(bytes, index, 0)
+    const index = jsonStrictTokenIndex(bytes)
+    return jsonStringMapFromIndex(bytes, index, 0)
 }
 
 export fn jsonParseNullableStringMapDocument(text: string) throws(JSON.ParseError) -> Map<string, string>? {
     const bytes = text.copyBytes()
-    const index = try jsonStrictTokenIndex(bytes)
+    const index = jsonStrictTokenIndex(bytes)
     if (bytes[index[0]] == 110) { return null }
-    return try jsonStringMapFromIndex(bytes, index, 0)
+    return jsonStringMapFromIndex(bytes, index, 0)
 }
 
 export fn jsonStringMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
@@ -452,20 +452,20 @@ export fn jsonStringMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
 
 export fn jsonParseNullableIntegerMapDocument(text: string) throws(JSON.ParseError) -> Map<string, i64>? {
     if (jsonIsNullDocument(text)) { return null }
-    return try jsonParseIntegerMapDocument(text)
+    return jsonParseIntegerMapDocument(text)
 }
 
 export fn jsonParseBoolMapDocument(text: string) throws(JSON.ParseError) -> Map<string, bool> {
     const bytes = text.copyBytes()
-    const index = try jsonStrictTokenIndex(bytes)
-    return try jsonBoolMapFromIndex(bytes, index, 0)
+    const index = jsonStrictTokenIndex(bytes)
+    return jsonBoolMapFromIndex(bytes, index, 0)
 }
 
 export fn jsonParseNullableBoolMapDocument(text: string) throws(JSON.ParseError) -> Map<string, bool>? {
     const bytes = text.copyBytes()
-    const index = try jsonStrictTokenIndex(bytes)
+    const index = jsonStrictTokenIndex(bytes)
     if (bytes[index[0]] == 110) { return null }
-    return try jsonBoolMapFromIndex(bytes, index, 0)
+    return jsonBoolMapFromIndex(bytes, index, 0)
 }
 
 export fn jsonBoolMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
@@ -487,15 +487,15 @@ export fn jsonBoolMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
 
 export fn jsonParseFloatMapDocument(text: string) throws(JSON.ParseError) -> Map<string, f64> {
     const bytes = text.copyBytes()
-    const index = try jsonStrictTokenIndex(bytes)
-    return try jsonFloatMapFromIndex(bytes, index, 0)
+    const index = jsonStrictTokenIndex(bytes)
+    return jsonFloatMapFromIndex(bytes, index, 0)
 }
 
 export fn jsonParseNullableFloatMapDocument(text: string) throws(JSON.ParseError) -> Map<string, f64>? {
     const bytes = text.copyBytes()
-    const index = try jsonStrictTokenIndex(bytes)
+    const index = jsonStrictTokenIndex(bytes)
     if (bytes[index[0]] == 110) { return null }
-    return try jsonFloatMapFromIndex(bytes, index, 0)
+    return jsonFloatMapFromIndex(bytes, index, 0)
 }
 
 export fn jsonFloatMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
@@ -520,13 +520,13 @@ export fn jsonFloatMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
 
 export fn jsonParseValueArrayDocument(text: string) throws(JSON.ParseError) -> Array<JSON.Value> {
     const bytes = text.copyBytes()
-    const index = try jsonStrictTokenIndex(bytes)
-    return try jsonValueArrayFromIndex(bytes, index, 0)
+    const index = jsonStrictTokenIndex(bytes)
+    return jsonValueArrayFromIndex(bytes, index, 0)
 }
 
 export fn jsonParseNullableValueArrayDocument(text: string) throws(JSON.ParseError) -> Array<JSON.Value>? {
     if (jsonIsNullDocument(text)) { return null }
-    return try jsonParseValueArrayDocument(text)
+    return jsonParseValueArrayDocument(text)
 }
 
 export fn jsonValueArrayFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
@@ -642,22 +642,22 @@ export fn jsonParseBoolArrayDocument(text: string) throws(JSON.ParseError) -> Ar
 
 export fn jsonParseNullableStringArrayDocument(text: string) throws(JSON.ParseError) -> Array<string>? {
     if (jsonIsNullDocument(text)) { return null }
-    return try jsonParseStringArrayDocument(text)
+    return jsonParseStringArrayDocument(text)
 }
 
 export fn jsonParseNullableIntegerArrayDocument(text: string) throws(JSON.ParseError) -> Array<i64>? {
     if (jsonIsNullDocument(text)) { return null }
-    return try jsonParseIntegerArrayDocument(text)
+    return jsonParseIntegerArrayDocument(text)
 }
 
 export fn jsonParseNullableBoolArrayDocument(text: string) throws(JSON.ParseError) -> Array<bool>? {
     if (jsonIsNullDocument(text)) { return null }
-    return try jsonParseBoolArrayDocument(text)
+    return jsonParseBoolArrayDocument(text)
 }
 
 export fn jsonParseNullableFloatArrayDocument(text: string) throws(JSON.ParseError) -> Array<f64>? {
     if (jsonIsNullDocument(text)) { return null }
-    return try jsonParseFloatArrayDocument(text)
+    return jsonParseFloatArrayDocument(text)
 }
 
 export fn jsonParseRecordTokens(text: string, fields: Array<string>, omission: Array<i64>, unknown: JSON.UnknownFields)
@@ -687,7 +687,7 @@ export fn jsonScalarMapArrayRows(index: Array<i64>) -> Array<i64> {
 
 export fn jsonParseRecordArrayTokens(text: string) throws(JSON.ParseError) -> Array<string> {
     const bytes = text.copyBytes()
-    const index = try jsonStrictTokenIndex(bytes)
+    const index = jsonStrictTokenIndex(bytes)
     if (bytes[index[0]] != 91) { throw JSON.ParseError.TypeMismatch }
     var tokens: Array<string> = []
     var row = 3
@@ -700,7 +700,7 @@ export fn jsonParseRecordArrayTokens(text: string) throws(JSON.ParseError) -> Ar
 
 export fn jsonParseRecordMapTokens(text: string) throws(JSON.ParseError) -> Array<(string, string)> {
     const bytes = text.copyBytes()
-    const index = try jsonStrictTokenIndex(bytes)
+    const index = jsonStrictTokenIndex(bytes)
     if (bytes[index[0]] != 123) { throw JSON.ParseError.TypeMismatch }
 
     var entries: Array<(string, string)> = []

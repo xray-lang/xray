@@ -18,7 +18,7 @@ print(quotient)
 print(regex.test(re"(?i)[a-z]+", "ABC"))
 
 var literal_pair = re"(?i)[a-z]+"
-var dynamic_pair = (try regex.compile("[a-z]+", "i"))
+var dynamic_pair = (regex.compile("[a-z]+", "i"))
 print(regex.findText(literal_pair, "ABC"))
 print(regex.findText(dynamic_pair, "ABC"))
 

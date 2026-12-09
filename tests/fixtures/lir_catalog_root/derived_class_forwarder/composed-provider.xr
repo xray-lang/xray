@@ -51,15 +51,15 @@ fn defaultPolicy() -> JSON.UnknownFields {
 fn leaf<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields)
     throws(JSON.ParseError) -> T {
     trace = trace + "l"
-    return try JSON.parse<T>(text, unknown)
+    return JSON.parse<T>(text, unknown)
 }
 
 export fn readNested<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields = defaultPolicy())
     throws(JSON.ParseError) -> T {
-    return try leaf<T>(text, unknown)
+    return leaf<T>(text, unknown)
 }
 
 export fn parseNestedBeforeRetirement(text: string) throws(JSON.ParseError) -> i64 {
-    const value = try readNested<Envelope>(text)
+    const value = readNested<Envelope>(text)
     return value.seal
 }

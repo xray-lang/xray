@@ -1,0 +1,26 @@
+enum PortErr { BadNumber, OutOfRange }
+enum IoErr { Closed, Missing }
+
+fn maybe(n: i64) throws(IoErr | PortErr) -> i64 {
+    if (n == 0) { throw IoErr.Closed }
+    if (n == 1) { throw IoErr.Missing }
+    throw PortErr.BadNumber
+}
+
+fn describe(e: PortErr) {
+    match (e) {
+        PortErr.BadNumber => print("port"),
+        PortErr.OutOfRange => print("out"),
+    }
+}
+
+fn probe(n: i64) {
+    try { print(maybe(n)) }
+    catch (IoErr.Closed) { print("closed") }
+    catch (IoErr.Missing) { print("missing") }
+    catch (e) { describe(e) }
+}
+
+probe(0)
+probe(1)
+probe(2)

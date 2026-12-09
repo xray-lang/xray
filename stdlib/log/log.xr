@@ -84,9 +84,9 @@ fn _jsonAttrs(fields: JSON.Object) throws(JSON.EncodeError) -> string {
     var out = ""
     for (key, value in fields) {
         if (len(out) > 0) { out += "," }
-        out += try JSON.stringify(key)
+        out += JSON.stringify(key)
         out += ":"
-        out += try JSON.stringify(value)
+        out += JSON.stringify(value)
     }
     return out
 }
@@ -95,15 +95,15 @@ fn _formatLine(logger: Logger, level: LogLevel, message: string, fields: JSON.Ob
     if (logger.format == LogFormat.JSON) {
         var out = ""
         out += "{\"level\":"
-        out += try JSON.stringify(_levelName(level))
+        out += JSON.stringify(_levelName(level))
         out += ",\"msg\":"
-        out += try JSON.stringify(message)
+        out += JSON.stringify(message)
         if (logger.source) { out += ",\"source\":true" }
         if (len(logger.jsonContext) > 0) {
             out += ","
             out += logger.jsonContext
         }
-        const attrs = try _jsonAttrs(fields)
+        const attrs = _jsonAttrs(fields)
         if (len(attrs) > 0) {
             out += ","
             out += attrs
@@ -157,7 +157,7 @@ fn _emit(logger: Logger, line: string) {
 
 fn _logAt(logger: Logger, level: LogLevel, message: string, fields: JSON.Object) throws(JSON.EncodeError) {
     if (_levelValue(level) < _levelValue(logger.level)) { return }
-    var line = try _formatLine(logger, level, message, fields)
+    var line = _formatLine(logger, level, message, fields)
     _emit(logger, line)
 }
 
@@ -186,7 +186,7 @@ fn _joinContext(parent: string, child: string, sep: string) -> string {
 }
 
 fn _makeChild(parent: Logger, fields: JSON.Object) throws(JSON.EncodeError) -> Logger {
-    const context = try _jsonAttrs(fields)
+    const context = _jsonAttrs(fields)
     return Logger(
         parent.level,
         parent.format,
@@ -226,19 +226,19 @@ export class Logger {
     }
 
     debug(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
-        try _logAt(this, LogLevel.Debug, message, fields)
+        _logAt(this, LogLevel.Debug, message, fields)
     }
 
     info(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
-        try _logAt(this, LogLevel.Info, message, fields)
+        _logAt(this, LogLevel.Info, message, fields)
     }
 
     warn(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
-        try _logAt(this, LogLevel.Warn, message, fields)
+        _logAt(this, LogLevel.Warn, message, fields)
     }
 
     error(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
-        try _logAt(this, LogLevel.Error, message, fields)
+        _logAt(this, LogLevel.Error, message, fields)
     }
 
     fatal(message: string, fields: JSON.Object = {}) {
@@ -246,24 +246,24 @@ export class Logger {
     }
 
     child(fields: JSON.Object) throws(JSON.EncodeError) -> Logger {
-        return try _makeChild(this, fields)
+        return _makeChild(this, fields)
     }
 }
 
 export fn debug(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
-    try _logAt(_rootLogger(), LogLevel.Debug, message, fields)
+    _logAt(_rootLogger(), LogLevel.Debug, message, fields)
 }
 
 export fn info(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
-    try _logAt(_rootLogger(), LogLevel.Info, message, fields)
+    _logAt(_rootLogger(), LogLevel.Info, message, fields)
 }
 
 export fn warn(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
-    try _logAt(_rootLogger(), LogLevel.Warn, message, fields)
+    _logAt(_rootLogger(), LogLevel.Warn, message, fields)
 }
 
 export fn error(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
-    try _logAt(_rootLogger(), LogLevel.Error, message, fields)
+    _logAt(_rootLogger(), LogLevel.Error, message, fields)
 }
 
 export fn fatal(message: string, fields: JSON.Object = {}) {
@@ -308,5 +308,5 @@ export fn flush() {
 }
 
 export fn child(fields: JSON.Object) throws(JSON.EncodeError) -> Logger {
-    return try _makeChild(_rootLogger(), fields)
+    return _makeChild(_rootLogger(), fields)
 }

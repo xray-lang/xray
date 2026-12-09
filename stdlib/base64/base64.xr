@@ -202,7 +202,7 @@ export fn encode(data: Slice<u8>, options: Base64EncodeOptions = Base64EncodeOpt
 }
 
 export fn decode(text: string, options: Base64DecodeOptions = Base64DecodeOptions()) throws(Base64Error) -> Array<u8> {
-    return try _decodeImpl(text, options)
+    return _decodeImpl(text, options)
 }
 
 export fn isValid(text: string, options: Base64DecodeOptions = Base64DecodeOptions()) -> bool {

@@ -25,12 +25,12 @@ fn defaultPolicy() -> JSON.UnknownFields {
 }
 
 fn leaf<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(unknown: policy, text: text)
+    return JSON.parse<T>(unknown: policy, text: text)
 }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = defaultPolicy())
     throws(JSON.ParseError) -> T {
-    return try leaf<T>(text, policy)
+    return leaf<T>(text, policy)
 }
 
 export fn constructionCount() -> i64 { return constructors }

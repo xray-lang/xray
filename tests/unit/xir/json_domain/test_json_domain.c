@@ -409,9 +409,9 @@ static void record_reader_facts(const XrXirArtifact *artifact) {
 
 static void concrete_record_reader(void) {
     const char text[] = "struct Report {code:i64}\n"
-        "fn read(text:string) throws(JSON.ParseError) -> Report{return try JSON.parse<Report>(text)}\n"
+        "fn read(text:string) throws(JSON.ParseError) -> Report{return JSON.parse<Report>(text)}\n"
         "fn again(text:string) throws(JSON.ParseError) -> Report{"
-        "return try JSON.parse<Report>(text,JSON.UnknownFields.Ignore)}\n"
+        "return JSON.parse<Report>(text,JSON.UnknownFields.Ignore)}\n"
         "print((try! read(\"{\\\"code\\\":1}\")).code)\n"
         "print((try! again(\"{\\\"code\\\":2}\")).code)\n";
     XrXirSourceResult source = {0};
@@ -500,11 +500,11 @@ static void checked_class_constructor(void) {
         "@derive(JSON) class HiddenField { private value:i64; init(value:i64) {this.value=value} }\n"
         "@derive(JSON) class WithDefault { value:i64; init(value:i64=1) {this.value=value} }\n"
         "@derive(JSON) class WithFieldDefault { value:i64=0; init(value:i64) {this.value=value} }\n"
-        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return try JSON.parse<T>(text) }\n"
+        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return JSON.parse<T>(text) }\n"
         "fn middle<T:JSON.Decodable>(text:string, unknown:JSON.UnknownFields)"
-        " throws(JSON.ParseError)->T{ return try JSON.parse<T>(text,unknown) }\n"
+        " throws(JSON.ParseError)->T{ return JSON.parse<T>(text,unknown) }\n"
         "fn readPolicy<T:JSON.Decodable>(text:string, unknown:JSON.UnknownFields=JSON.UnknownFields.Reject)"
-        " throws(JSON.ParseError)->T{ return try middle<T>(text,unknown) }\n"
+        " throws(JSON.ParseError)->T{ return middle<T>(text,unknown) }\n"
         "const record = try! read<Parcel>(\"{\\\"title\\\":\\\"passed\\\",\\\"id\\\":2}\")\n"
         "print(record.title)\n"
         "print((try! readPolicy<Parcel>(\"{\\\"title\\\":\\\"also passed\\\",\\\"id\\\":9}\")).title)\n";
@@ -618,7 +618,7 @@ static void initializer_record_reader(void) {
     const char text[] =
         "struct Report {code:i64}\n"
         "struct Other {code:i64}\n"
-        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return try JSON.parse<T>(text) }\n"
+        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return JSON.parse<T>(text) }\n"
         "fn passthrough<T:JSON.Decodable>(value:T)->T{ return value }\n"
         "const parsed=try! read<Report>(\"{\\\"code\\\":3}\")\n"
         "const untouched=passthrough(Other{code:4})\n"
@@ -632,7 +632,7 @@ static void checked_nested_constructor(void) {
         "@derive(JSON) class Item { id:i64; init(id:i64) {this.id=id} }\n"
         "@derive(JSON) class Batch { first:Item; second:Item\n"
         " init(second:Item,first:Item) {this.first=first; this.second=second} }\n"
-        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return try JSON.parse<T>(text) }\n"
+        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return JSON.parse<T>(text) }\n"
         "const batch=try! read<Batch>(\"{\\\"first\\\":{\\\"id\\\":1},\\\"second\\\":{\\\"id\\\":2}}\")\n"
         "print(batch.first.id)\n";
     checked_constructor_roundtrip(text, sizeof(text) - 1, nested_constructor_inputs);
@@ -702,7 +702,7 @@ static void checked_nullable_constructor(void) {
     const char text[] =
         "@derive(JSON) class Item { id:i64; init(id:i64) {this.id=id} }\n"
         "@derive(JSON) class Batch { item:Item?; init(item:Item?) {this.item=item} }\n"
-        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return try JSON.parse<T>(text) }\n"
+        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return JSON.parse<T>(text) }\n"
         "const batch=try! read<Batch>(\"{\\\"item\\\":{\\\"id\\\":1}}\")\n"
         "print(batch.item != null)\n";
     checked_constructor_roundtrip(text, sizeof(text) - 1, nullable_constructor_edges);
@@ -766,7 +766,7 @@ static void checked_composed_constructor(void) {
         "@derive(JSON) class Item { id:i64; init(id:i64) {this.id=id} }\n"
         "@derive(JSON) class Branch { item:Item?; init(item:Item?) {this.item=item} }\n"
         "@derive(JSON) class Envelope { branch:Branch?; init(branch:Branch?) {this.branch=branch} }\n"
-        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return try JSON.parse<T>(text) }\n"
+        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return JSON.parse<T>(text) }\n"
         "const value=try! read<Envelope>(\"{\\\"branch\\\":{\\\"item\\\":{\\\"id\\\":1}}}\")\n"
         "print(value.branch != null)\n";
     checked_constructor_roundtrip(text, sizeof(text) - 1, composed_constructor_lift);
@@ -844,7 +844,7 @@ static void checked_forwarded_result_binding(void) {
         "@derive(JSON) class Parcel { id:i64; init(id:i64) {this.id=id} }\n"
         "fn policy() -> JSON.UnknownFields { print(\"default\"); return JSON.UnknownFields.Reject }\n"
         "fn via<W:JSON.Decodable,T:JSON.Decodable>(text:string,unknown:JSON.UnknownFields=policy())"
-        " throws(JSON.ParseError)->T{ return try JSON.parse<T>(text,unknown) }\n"
+        " throws(JSON.ParseError)->T{ return JSON.parse<T>(text,unknown) }\n"
         "fn run() { const value=try! via<i64,Parcel>(\"{\\\"id\\\":1}\"); print(value.id) }\n"
         "run()\n";
     checked_constructor_roundtrip(text, sizeof(text) - 1, forwarded_result_binding_facts);
@@ -853,11 +853,11 @@ static void checked_forwarded_result_binding(void) {
 static void nongoverned_class_forwarder(void) {
     const char text[] =
         "@derive(JSON) class Report {code:i64; init(code:i64) {this.code=code} }\n"
-        "fn actual<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T { return try JSON.parse<T>(text) }\n"
+        "fn actual<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T { return JSON.parse<T>(text) }\n"
         "fn read<T:JSON.Decodable>(text:string, unknown:JSON.UnknownFields=JSON.UnknownFields.Reject) throws(JSON.ParseError)->T {\n"
-        "return try loop<T>(text,unknown)\n}\n"
+        "return loop<T>(text,unknown)\n}\n"
         "fn loop<T:JSON.Decodable>(text:string, unknown:JSON.UnknownFields) throws(JSON.ParseError)->T {\n"
-        "return try read<T>(text,unknown)\n}\n"
+        "return read<T>(text,unknown)\n}\n"
         "print((try! actual<Report>(\"{\\\"code\\\":1}\")).code)\n"
         "print((try! read<Report>(\"{\\\"code\\\":2}\")).code)\n";
     XrXirSourceResult source = {0};
@@ -870,7 +870,7 @@ static void nongoverned_class_forwarder(void) {
 static void nongoverned_record_selector(void) {
     const char text[] = "struct Report {code:i64}\n"
         "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T {\n"
-        "return try __jsonReadScalar<T>(text,JSON.UnknownFields.Reject)\n"
+        "return __jsonReadScalar<T>(text,JSON.UnknownFields.Reject)\n"
         "}\n"
         "print((try! read<Report>(\"{\\\"code\\\":1}\")).code)\n";
     XrXirSourceResult source = {0};

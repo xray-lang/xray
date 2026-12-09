@@ -127,7 +127,6 @@
     "CatchHeader",
     "DeferStmt",
     "ScopeStmt",
-    "TryScopeStmt",
     "SelectStmt",
     "SelectArm",
     "RecvArm",
@@ -422,8 +421,7 @@
     "DefaultArm"
   ],
   "011-10-concurrency-and-coroutines-grammar-05": [
-    "ScopeStmt",
-    "TryScopeStmt"
+    "ScopeStmt"
   ],
   "011-10-concurrency-and-coroutines-grammar-06": [
     "MoveExpr"

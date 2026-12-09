@@ -31,11 +31,11 @@ export class Label extends Base {
 }
 
 export fn encodeLabel(label: Label) throws(JSON.EncodeError) -> string {
-    return try forward<Label>(label)
+    return forward<Label>(label)
 }
 
 export fn encodeBase(value: Base) throws(JSON.EncodeError) -> string {
-    return try forward<Base>(value)
+    return forward<Base>(value)
 }
 
 @derive(JSON)

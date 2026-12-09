@@ -12,7 +12,7 @@ fn checkpoint(reject: bool) throws(Failure) {
 fn resume(reject: bool) throws(Failure) {
     const cursor = values()
     print(cursor.next())
-    try checkpoint(reject)
+    checkpoint(reject)
     print(cursor.next())
 }
 try! resume(false)

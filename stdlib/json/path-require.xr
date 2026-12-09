@@ -7,70 +7,70 @@ export fn jsonRequirePathValue(root: JSON.Value, path: JSON.Path) throws(JSON.Pa
 }
 
 export fn jsonRequirePathBool(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> bool {
-    const value = try jsonRequirePathValue(root, path)
+    const value = jsonRequirePathValue(root, path)
     const result = JSON.decode<bool>(value)
     if (result == null) { throw JSON.PathError.TypeMismatch }
     return result!
 }
 
 export fn jsonRequirePathInt(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> i64 {
-    const value = try jsonRequirePathValue(root, path)
+    const value = jsonRequirePathValue(root, path)
     const result = JSON.decode<i64>(value)
     if (result == null) { throw JSON.PathError.TypeMismatch }
     return result!
 }
 
 export fn jsonRequirePathFloat(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> f64 {
-    const value = try jsonRequirePathValue(root, path)
+    const value = jsonRequirePathValue(root, path)
     const result = JSON.decode<f64>(value)
     if (result == null) { throw JSON.PathError.TypeMismatch }
     return result!
 }
 
 export fn jsonRequirePathString(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> string {
-    const value = try jsonRequirePathValue(root, path)
+    const value = jsonRequirePathValue(root, path)
     const result = JSON.decode<string>(value)
     if (result == null) { throw JSON.PathError.TypeMismatch }
     return result!
 }
 
 export fn jsonRequirePathArray(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Array<JSON.Value> {
-    const value = try jsonRequirePathValue(root, path)
+    const value = jsonRequirePathValue(root, path)
     const result = JSON.asArray(value)
     if (result == null) { throw JSON.PathError.TypeMismatch }
     return result!
 }
 
 export fn jsonRequirePathBoolArray(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Array<bool> {
-    const value = try jsonRequirePathValue(root, path)
+    const value = jsonRequirePathValue(root, path)
     const result = JSON.decode<Array<bool>>(value)
     if (result == null) { throw JSON.PathError.TypeMismatch }
     return result!
 }
 
 export fn jsonRequirePathI64Array(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Array<i64> {
-    const value = try jsonRequirePathValue(root, path)
+    const value = jsonRequirePathValue(root, path)
     const result = JSON.decode<Array<i64>>(value)
     if (result == null) { throw JSON.PathError.TypeMismatch }
     return result!
 }
 
 export fn jsonRequirePathF64Array(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Array<f64> {
-    const value = try jsonRequirePathValue(root, path)
+    const value = jsonRequirePathValue(root, path)
     const result = JSON.decode<Array<f64>>(value)
     if (result == null) { throw JSON.PathError.TypeMismatch }
     return result!
 }
 
 export fn jsonRequirePathStringArray(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Array<string> {
-    const value = try jsonRequirePathValue(root, path)
+    const value = jsonRequirePathValue(root, path)
     const result = JSON.decode<Array<string>>(value)
     if (result == null) { throw JSON.PathError.TypeMismatch }
     return result!
 }
 
 export fn jsonRequirePathObject(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> JSON.Object {
-    const value = try jsonRequirePathValue(root, path)
+    const value = jsonRequirePathValue(root, path)
     const result = JSON.asObject(value)
     if (result == null) { throw JSON.PathError.TypeMismatch }
     return result!

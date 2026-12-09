@@ -6,7 +6,7 @@ fn read(view: Slice<u8>, fail: bool) throws(Refusal) -> i64 {
 }
 
 fn forward(view: Slice<u8>, fail: bool) throws(Refusal) -> i64 {
-    return try read(view, fail)
+    return read(view, fail)
 }
 
 fn probe(fail: bool) {

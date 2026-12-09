@@ -23,7 +23,7 @@ export fn makeReport(label: string, code: i64, hidden: f64) -> Report {
 }
 
 export fn writeReport(report: Report) throws(JSON.EncodeError) -> string {
-    return try forward<Report>(report)
+    return forward<Report>(report)
 }
 
 @derive(JSON)
@@ -35,5 +35,5 @@ export struct Vault {
 export struct RuneEntry { mark: rune; pair: (string, rune) }
 
 export fn writeRuneEntry(entry: RuneEntry) throws(JSON.EncodeError) -> string {
-    return try forward<RuneEntry>(entry)
+    return forward<RuneEntry>(entry)
 }

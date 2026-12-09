@@ -25,7 +25,7 @@ fn pickIndex(fails: bool) throws(Failure) -> i64 {
 }
 
 fn readAfterTry(value: Labels, fails: bool) throws(Failure) -> string {
-    const index = try pickIndex(fails)
+    const index = pickIndex(fails)
     return value.words[index]
 }
 

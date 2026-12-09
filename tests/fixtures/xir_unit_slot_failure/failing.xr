@@ -5,5 +5,5 @@ fn stop() throws(base.InitFailure<string>) {
     Coro.yield()
     throw base.InitFailure<string>.Stopped{message:published,count:41+base.next()}
 }
-const unreachable=try stop()
+const unreachable=stop()
 const neverReached:()=print("NEVER")

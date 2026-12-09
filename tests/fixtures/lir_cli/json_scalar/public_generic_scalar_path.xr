@@ -3,13 +3,13 @@ fn find<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) -> T? {
 }
 
 fn requireValue<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> T {
-    return try JSON.require(path: path, root: root)
+    return JSON.require(path: path, root: root)
 }
 
 fn expectPathError<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path, expected: JSON.PathError, label: string) {
     var caught = false
     try {
-        const ignored = try requireValue<T>(root, path)
+        const ignored = requireValue<T>(root, path)
     } catch (error: JSON.PathError) {
         assertEqual(error, expected)
         caught = true

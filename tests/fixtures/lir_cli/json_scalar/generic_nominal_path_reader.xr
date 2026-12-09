@@ -3,10 +3,10 @@ export fn find<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) -> T? {
 }
 
 fn fetch<Marker, T: JSON.Decodable>(marker: Marker, root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> T {
-    return try JSON.require<T>(path: path, root: root)
+    return JSON.require<T>(path: path, root: root)
 }
 
 export fn requireValue<T: JSON.Decodable, Marker>(root: JSON.Value, path: JSON.Path,
     marker: Marker) throws(JSON.PathError) -> T {
-    return try fetch<Marker, T>(marker, root, path)
+    return fetch<Marker, T>(marker, root, path)
 }

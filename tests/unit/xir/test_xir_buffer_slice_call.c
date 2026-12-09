@@ -43,7 +43,7 @@ static const char input[]=
     "const view=buffer.asBytes();if(view[0]!=7 || view[1]!=9 || len(view)!=4){return -3};"
     "if(!buffer.resize(8)){return -4};return 42}\n"
     "export fn scopedError()->i64{var buffer=mem.allocZeroed(4);var caught=false;"
-    "unsafe{try{try mem.withSliceMut<u8>(buffer.borrowPtr(),len(buffer),ref buffer,scopedThrow)}"
+    "unsafe{try{mem.withSliceMut<u8>(buffer.borrowPtr(),len(buffer),ref buffer,scopedThrow)}"
     "catch(error:ScopedError){caught=true}};"
     "const view=buffer.asBytes();if(!caught || view[0]!=7 || len(view)!=4){return -5};"
     "if(!buffer.resize(8)){return -6};return 42}\n"

@@ -173,17 +173,17 @@ int main(void) {
     xr_test_suppress_dialogs();
     static const BodyErrorCase cases[]={
         {"direct declaration","enum Failure{Bad}\nfn worker() throws(Failure)->i64{return 42}\n"
-            "fn caller() throws(Failure)->i64{return try worker()}\n"
+            "fn caller() throws(Failure)->i64{return worker()}\n"
             "export fn answer()->i64{try{return caller()}catch(e:Failure){return 7}}\n",XR_XIR_CALL,false,false},
         {"indirect declaration","enum Failure{Bad}\nfn worker() throws(Failure)->i64{return 42}\n"
-            "fn caller() throws(Failure)->i64{const f=worker;return try f()}\n"
+            "fn caller() throws(Failure)->i64{const f=worker;return f()}\n"
             "export fn answer()->i64{try{return caller()}catch(e:Failure){return 7}}\n",XR_XIR_CALL_INDIRECT,false,false},
         {"default declaration","enum Failure{Bad}\nfn worker() throws(Failure)->i64{return 42}\n"
-            "fn selected(x:i64=try worker())->i64{return x}\n"
-            "fn caller() throws(Failure)->i64{return try selected()}\n"
+            "fn selected(x:i64=worker())->i64{return x}\n"
+            "fn caller() throws(Failure)->i64{return selected()}\n"
             "export fn answer()->i64{try{return caller()}catch(e:Failure){return 7}}\n",XR_XIR_CALL_DEFAULT,false,false},
         {"generic declaration","enum Failure{Bad}\nfn worker<E:Error>(e:E) throws(E)->i64{return 42}\n"
-            "fn caller() throws(Failure)->i64{return try worker<Failure>(Failure.Bad)}\n"
+            "fn caller() throws(Failure)->i64{return worker<Failure>(Failure.Bad)}\n"
             "export fn answer()->i64{try{return caller()}catch(e:Failure){return 7}}\n",XR_XIR_CALL,false,false},
         {"partial enum catch","enum Failure{One,Two}\nfn worker() throws(Failure)->i64{return 42}\n"
             "fn caller() throws(Failure)->i64{try{return worker()}catch(Failure.One){return 7}}\n"

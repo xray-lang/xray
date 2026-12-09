@@ -41,5 +41,5 @@ static bool source_task_timeout_call(SourceContext *ctx,AstNode *node,
     if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_UNION,.parameters=errors,.parameter_count=2},&combined))return false;
     XrXirInstruction invoke = {.op=XR_XIR_TASK_TIMEOUT,.type=combined,.args={input.id,duration.id}};
     return source_task_aggregate_reference(ctx,call->callee,member) &&
-        source_task_invoke(ctx,node,invoke,element,combined,source_local_marked(ctx),output);
+        source_task_invoke(ctx,node,invoke,element,combined,output);
 }

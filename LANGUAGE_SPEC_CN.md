@@ -874,7 +874,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 
 `throws(E)` 中的 `E` 只能是错误枚举、受 `Error` 约束的泛型参数、擦除后的 `Error`、`Never` 或这些错误类型组成的 union；泛型参数可以参与 `E | IoErr` 这样的 union。裸 `throws` 等价于 `throws(Error)`。错误类型随函数签名跨模块传递，不从被调用函数的实现体重新推导。
 
-`go f(...)` 的类型是 `Task<T, E>`，其中 `T` 是返回类型，`E` 来自 `f` 的错误签名；第二个类型参数默认为 `Never`，因此 `Task<T>` 等价于 `Task<T, Never>`。Task 的结果仍须满足可复制与 Sendable 约束。`await task` 只传播 `E`，`E = Never` 时不写 `try`；被等待的任务以取消结束时，等待方自身进入取消展开（§10.3）。取消展开不进入任何函数的错误签名。`TaskResult<T, E>` 有 `Success(T)`、`Error(E)`、`Panic(PanicInfo)`、`Cancelled` 四种结果；`poll()` 的未完成状态用 `TaskResult<T, E>?` 的 `null` 表示（§10.3）。上面的自动生成登记表反映现有实现登记，不能覆盖本节的语言类型合同。
+`go f(...)` 的类型是 `Task<T, E>`，其中 `T` 是返回类型，`E` 来自 `f` 的错误签名；第二个类型参数默认为 `Never`，因此 `Task<T>` 等价于 `Task<T, Never>`。Task 的结果仍须满足可复制与 Sendable 约束。`await task` 只传播 `E`；被等待的任务以取消结束时，等待方自身进入取消展开（§10.3）。取消展开不进入任何函数的错误签名。`TaskResult<T, E>` 有 `Success(T)`、`Error(E)`、`Panic(PanicInfo)`、`Cancelled` 四种结果；`poll()` 的未完成状态用 `TaskResult<T, E>?` 的 `null` 表示（§10.3）。上面的自动生成登记表反映现有实现登记，不能覆盖本节的语言类型合同。
 
 ### 2.3 基本类型
 
@@ -1495,13 +1495,13 @@ fn compose(f: escaping fn(i64) -> i64, g: escaping fn(i64) -> i64) -> fn(i64) ->
 
 在参数类型、参数模式与返回类型均满足原有匹配规则的前提下，错误类型按子集协变：不抛错的函数可赋给任意抛错函数类型，`throws(A)` 可赋给 `throws(A | B)` 或 `throws(Error)`，反向赋值拒绝。这不引入普通参数或返回类型的新协变、逆变规则，也不隐式转换错误载荷。
 
-fn lambda 显式写 `throws(E)` 时，先按该子句检查自身函数体，再按错误子集规则匹配期望类型；期望类型不能放宽显式声明。无显式子句的闭包有期望函数类型时按该类型检查，没有期望类型时才从自身函数体局部推导错误类型。箭头 lambda 不书写该子句。外层 `try` 区域不会延伸到嵌套闭包体。泛型错误参数 `E: Error` 由调用实参推导：传入不抛错函数时可推出 `E = Never`；仅当实例化后的完整错误类型为 `Never` 时才不要求调用点加 `try`，例如签名为 `throws(E | IoErr)` 时仍需标记。
+fn lambda 显式写 `throws(E)` 时，先按该子句检查自身函数体，再按错误子集规则匹配期望类型；期望类型不能放宽显式声明。无显式子句的闭包有期望函数类型时按该类型检查，没有期望类型时才从自身函数体局部推导错误类型。箭头 lambda 不书写该子句。外层 `try` 区域不会延伸到嵌套闭包体。泛型错误参数 `E: Error` 由调用实参推导：传入不抛错函数时可推出 `E = Never`；调用按完整实例化后的错误签名传播。例如 `throws(E | IoErr)` 在 `E = Never` 时仍可能抛出 `IoErr`。
 
 <!-- xr-source:example 003-2-type-system-example-023 -->
 ```xray @fragment
 fn map<T, U, E: Error>(xs: Array<T>, f: fn(T) throws(E) -> U) throws(E) -> Array<U> {
     var out: Array<U> = []
-    for (x in xs) { out.push(try f(x)) }
+    for (x in xs) { out.push(f(x)) }
     return out
 }
 ```
@@ -3255,7 +3255,7 @@ fn runAll() throws { /* body omitted */ }
 ```
 <!-- /xr-source -->
 
-上例只展示签名，函数体以注释省略；普通函数定义必须有函数体。编译器按函数体与被调签名做局部检查：未捕获错误必须包含在声明的错误类型内，超出时报错并建议补上或扩大 `throws(...)`；调用点用 `try` 表达式传播，或在 `try { } catch` 区域内处理（§8）。签名是调用方依据，不依赖全程序错误推导。
+上例只展示签名，函数体以注释省略；普通函数定义必须有函数体。编译器按函数体与被调签名做局部检查：未捕获错误必须包含在声明的错误类型内，超出时报错并建议补上或扩大 `throws(...)`；调用默认传播业务错误，也可在 `try { } catch` 区域内处理（§8）。签名是调用方依据，不依赖全程序错误推导。
 
 入口文件的顶层语句和各模块状态的初始化表达式隐式允许任意错误（§5.2.8），但传播点仍须标记。`fn main()` 是普通具名函数，没有这项许可。闭包的期望类型与局部错误推导见 §2.8.1，不能将闭包推导规则用于省略 `throws` 的普通具名函数。
 
@@ -3282,7 +3282,7 @@ connect("localhost", 443, true)
 - 默认表达式在声明方模块、类型参数和成员权限作用域内按参数类型检查，包括未使用的声明；不引用调用方局部变量。本次调用的形参（包括前面的形参）及 `this` 不在默认表达式作用域内。普通泛型只使用定义处约束，不因某个具体实例而获得额外能力。
 - 接收者或被调用表达式先求值，然后显式实参从左到右求值，最后省略的参数按声明顺序各求值一次。显式实参不执行对应默认表达式。默认表达式可以有普通已准入函数效应；挂起、失败和拥有式结果清理遵循普通调用规则，失败不回滚先前副作用，也不进入尚未开始的被调用函数体。
 - 函数的 `throws(E)` 只约束函数体，不包含调用方执行的参数默认表达式。调用的错误包含被调声明的错误，以及本次实际执行的默认表达式逃逸的错误；显式实参不承担被跳过默认表达式的错误。按实际泛型实参替换后再检查这一规则，不把所有默认值的错误无条件并入函数签名。
-- 默认表达式中的抛错调用仍须在声明处有自己的传播标记，调用方的外层 `try` 不能代替它。例如 `fn f(x: i64 = try read()) {}` 可有不抛错的函数体；省略参数的 `try f()` 承担默认值错误，显式 `f(1)` 不承担。遗漏默认表达式内的 `try` 或省略参数时缺少所需的调用点标记均报错；`try { } catch` 区域仍按 §8 的普通规则处理。
+- 默认表达式在声明处检查。对于 `fn f(x: i64 = read()) {}`，省略实参的 `f()` 承担默认表达式的业务错误，显式 `f(1)` 则不执行默认表达式。调用点按 §8 检查处理后的逃逸错误。
 - 默认表达式可以使用声明方可访问的私有名称；导出调用方不因此获得这些名称的直接访问权限。默认表达式先在声明处检查，再通过同一 Checked 特化与复验管线执行；不能依靠调用方重新绑定名称或运行时 AST 展开绕过权限。构造参数默认值在字段默认初始化及构造器体之前执行，不可观察部分构造的 `this`。
 
 - 普通泛型调用先从显式参数和已有结果期待完成实参推导及完整约束验证，再计算缺省参数；被省略的默认表达式不额外提供调用方类型推导证据。默认表达式自身仍在声明处按泛型参数类型及原约束检查。
@@ -3425,7 +3425,7 @@ greet()                   // 必须显式调用
 - 入口文件是 `xray run`、`xray build` 等命令直接给出的文件。多文件项目的入口文件由 `xray.toml` 的 `[project]`（或 package manifest 的 `[package]`）中的 `main` 字段指定，例如 `main = "src/main.xr"`。
 - **只有入口文件可以包含可执行的顶层语句。** 被导入的模块，顶层只能包含声明（`import`、`export`、函数、类型与接口声明、`extern "C"` 块）以及模块状态的声明与初始化（`const`、`var` 及其初始化表达式）。被导入的模块中出现独立的表达式语句或控制流语句时，编译报错。模块状态按 §11.6 的拓扑序初始化。
 - 入口文件的顶层语句和各模块状态的初始化表达式隐式允许抛任意错误，传播点仍须标记；未捕获时输出 `[Uncaught Error] <值>` 并以退出码 1 结束（§8）。
-- `fn main()` 没有任何特殊含义，和其他具名函数遵守同一规则：省略 `throws` 即不抛错。需要时在入口文件顶层显式调用它，会抛错的写 `try main()`：
+- `fn main()` 没有任何特殊含义，和其他具名函数遵守同一规则：省略 `throws` 即不抛错。入口文件顶层可直接调用 `main()`：
 
 <!-- xr-source:example 006-5-declarations-example-015 -->
 ```xray
@@ -3437,11 +3437,11 @@ fn loadPort(path: string) throws(ConfigErr) -> i64 {
 }
 
 fn main() throws(ConfigErr) {
-    var port = try loadPort("app.toml")
+    var port = loadPort("app.toml")
     print(port)
 }
 
-try main()
+main()
 ```
 <!-- /xr-source -->
 
@@ -3729,7 +3729,7 @@ class Dog extends Animal {
 
 #### 5.3.4 构造器
 
-构造器可以声明 `init(...) throws(E)`；省略子句表示不抛错。构造调用 `Type(...)` 按该签名要求 `try` 或处理区域；构造失败不发布部分初始化的值。方法（包括 static、enum 与运算符方法）采用同样的 `throws(E)` 位置和局部检查规则。
+构造器可以声明 `init(...) throws(E)`；省略子句表示不抛错。构造调用 `Type(...)` 按该签名传播业务错误；构造失败不发布部分初始化的值。方法（包括 static、enum 与运算符方法）采用同样的 `throws(E)` 位置和局部检查规则。
 
 <!-- xr-source:example 006-5-declarations-example-024 -->
 ```xray
@@ -4775,7 +4775,7 @@ Xray 的错误处理分为两个严格分离的通道：
 - **错误是值**：错误载荷是 enum 值；传播不把它转换为 `PanicInfo`。
 - **签名决定错误类型**：省略 `throws` 表示 `Never`，即保证不抛业务错误；`throws(E)` 声明允许逃逸的错误类型，裸 `throws` 等价于 `throws(Error)`。签名和函数类型规则见 §2.2、§5.2。
 - **检查是局部的**：每个函数按自身正文和被调用签名检查错误子集，不分析被调函数体、不做全程序错误推导。没有错误子句的具名函数不会自动获得抛错签名；闭包规则见 §5.2。
-- **传播点可见**：可能抛错的调用必须在 `try`、`try?`、`try!` 表达式或 `try { }` 的保护区域内（§8.1.6）。没有业务错误来源的表达式标记或含普通 catch 的 try 块报 `E0336`；只有 panic handler 的 try 块是独立故障边界，不受这一块级要求限制。
+- **业务错误默认传播**：调用、等待及 scope 退出点按词法处理规则传播业务错误。剩余错误必须由函数签名覆盖。没有业务错误来源的 `try?`、`try!` 或含普通 catch 的 try 块报 `E0336`。只有 panic handler 的 try 块可独立处理故障。
 - **panic 不进入签名**：不抛业务错误的函数仍可能 panic；`try?` 不会吞掉 panic。
 - **`defer` 替代 `finally`**：清理绑定最近的真实 `{}` 块，清理体必须静态证明没有逃逸的业务错误（`E0387`，§8.3.1）。
 
@@ -4855,7 +4855,7 @@ try {
 <!-- /xr-source -->
 
 **规则**：
-- 无类型注解的 `catch (e)` 是 catch-all，匹配所有错误值，绑定的静态类型为内置 `Error`
+- 无类型注解的 `catch (e)` 是 catch-all，匹配所有剩余的业务错误。若按声明、类型实参及词法处理规则，扣除内层和本块前序子句完整处理的错误后，只有一种具体错误枚举能到达该子句，绑定的静态类型就是该枚举。部分模式不排除整个枚举，多种类型、未确定的类型参数、开放的 `Error` 或无可达错误时，绑定类型为 `Error`。
 - 有类型注解的 `catch (e: SomeErr)` 仅当错误值 `is SomeErr` 为真时匹配，其中 `SomeErr` 是具体 enum 错误类型
 - 多个 `catch` 子句按声明顺序匹配，首个匹配者执行
 - 若所有类型化子句均不匹配且没有 catch-all，错误继续向上传播
@@ -4898,7 +4898,7 @@ fn work() throws(NetErr) { throw NetErr.Failed }
 fn main() {
     try { work() } catch (NetErr) { print("failed") } // error: use catch (e: NetErr)
 }
-try main()
+main()
 ```
 <!-- /xr-source -->
 
@@ -4961,14 +4961,14 @@ ADT enum 可让 `match` 在编译期检查错因穷举性。
 
 `go f(...)` 把 `f` 的返回类型与声明错误类型保存在 `Task<T, E>` 中；省略错误参数时 `E = Never`。启动本身不向调用方传播子任务的业务错误，独立子任务失败也不自动取消父任务。
 
-- `await t` 等待结果，成功时返回 `T`，业务错误按 `E` 传播（`E = Never` 时不写 `try`）；子任务 panic 仍走 panic 通道，子任务被取消时等待方进入取消展开（§10.3）。
+- `await t` 等待结果，成功时返回 `T`，业务错误按 `E` 传播；子任务 panic 仍走 panic 通道，子任务被取消时等待方进入取消展开（§10.3）。
 - `t.awaitResult()` 将终态作为四变体 `TaskResult<T, E>` 返回，业务错误不会从该方法重抛；等待者自身的取消仍按取消展开处理。
-- 默认 scope 在子任务失败时取消兄弟；isolated 保留兄弟执行，仅把子任务业务错误汇总为 `TaskFailures<E>`。两者都等待全部成员结束后退出，panic 始终走独立通道，不进入汇总。主体错误集合 B 与直接子任务错误集合 E 分别组成 `B | E` 和 `B | TaskFailures<E>`；B、E 都为 `Never` 时，两种 scope 均免除传播标记。`try scope` 只标记退出处传播，不免除主体内调用的标记。详见 §10.7。
+- 默认 scope 在子任务失败时取消兄弟。isolated 保留兄弟执行，仅把子任务业务错误汇总为 `TaskFailures<E>`。两者都等待全体结束，panic 始终走独立通道。主体错误 B 与直接子任务错误 E 分别组成 `B | E` 和 `B | TaskFailures<E>`，由外围签名或普通 catch 覆盖。详见 §10.7。
 
 <!-- xr-source:example 009-8-error-handling-example-008 -->
 ```xray @fragment
 var task = go fetch(url)
-var value = try await task
+var value = await task
 var outcome = task.awaitResult()
 ```
 <!-- /xr-source -->
@@ -4977,9 +4977,9 @@ var outcome = task.awaitResult()
 
 #### 8.1.6 `try` 表达式与局部错误检查
 
-`try expr` 传播表达式的业务错误；`try? expr` 将业务错误转成 `null`；`try! expr` 在业务错误出现时触发携带该错误值的 panic。后三者都不建立 catch 块。
+普通调用默认传播业务错误。`try? expr` 将业务错误转成 `null`，`try! expr` 将业务错误升级为携带原值的 panic。两种表达式都只转换业务错误。
 
-一个标记覆盖右侧整个非赋值表达式中的调用；括号、参数分隔符和语句结束限定范围。`try?` 与 `??` 连用必须写 `(try? expr) ?? fallback`。等待可能失败的任务时写作 `try await t`。
+`try?` 和 `try!` 覆盖右侧整个非赋值表达式。括号、参数分隔符和语句结束限定范围。`try?` 与 `??` 连用须写 `(try? expr) ?? fallback`。
 
 <!-- xr-source:example 009-8-error-handling-example-009 -->
 ```xray @run
@@ -4988,13 +4988,13 @@ fn parse(s: string) throws(ParseErr) -> i64 {
     if (len(s) == 0) { throw ParseErr.Empty }
     return 42
 }
-fn forward(s: string) throws(ParseErr) -> i64 { return try parse(s) }
+fn forward(s: string) throws(ParseErr) -> i64 { return parse(s) }
 fn main() throws(ParseErr) {
-    print(try forward("ok"))
+    print(forward("ok"))
     print((try? parse("")) ?? 8080)
     print(try! parse("ok"))
 }
-try main()
+main()
 ```
 ```output
 42
@@ -5005,34 +5005,25 @@ try main()
 
 
 
-`try { }` 保护区域内的调用视为已标记；区域不延伸到闭包、嵌套函数或该 try 语句自身的 catch handler。嵌套 handler 仍可处于外层 try 的保护区域内。catch 覆盖的错误从保护块的错误集合中扣除，其余错误与 handler 自身的逃逸错误必须包含在所在函数的声明中。`throw` 直接产生错误，不另加 `try`。入口文件的顶层语句和各模块状态的初始化表达式隐式允许任意错误，但传播调用仍需标记（§5.2.8）。只有入口文件可以写可执行的顶层语句；`main` 是普通函数，省略 `throws` 即不抛错，会抛错的必须显式声明并在入口文件顶层写 `try main()`。
+`try { }` 的 catch 覆盖其主体内相应的业务错误。保护区域不延伸到闭包、嵌套函数或该 try 的 handler。嵌套 handler 可以处于外层 try 的保护区域内。扣除局部处理后仍可逃逸的错误须包含在函数签名中。入口顶层和模块状态初始化按其入口边界传播（§5.2.8）。入口文件可直接调用 `main()`，而 `main` 自身按普通函数检查。
 
-缺少传播标记和签名未声明错误是两类不同诊断（§18.2 的已登记编号，实现待接通）：
-
-<!-- xr-source:example 009-8-error-handling-example-010 -->
-```xray @error=E0330
-enum Failure { Bad }
-fn fail() throws(Failure) { throw Failure.Bad }
-fn main() throws(Failure) { fail() } // error: missing try
-try main()
-```
-<!-- /xr-source -->
+当业务错误未被处理且超出函数签名时，报 `E0331`。
 
 <!-- xr-source:example 009-8-error-handling-example-011 -->
 ```xray @error=E0331
 enum Failure { Bad }
 fn fail() throws(Failure) { throw Failure.Bad }
-fn caller() { try fail() } // error: undeclared escaping error
+fn caller() { fail() } // error: undeclared escaping error
 fn main() { caller() }
-try main()
+main()
 ```
 <!-- /xr-source -->
 
-标记只写在可能产生业务错误的位置。`try`、`try?`、`try!` 的作用范围内没有业务错误来源时，报 `E0336`。含任意普通 catch 的 try 块也要求主体保护区域中存在业务来源；即使同时有 panic handler，也不豁免。只有 panic handler 的 try 块不要求业务来源，也不要求静态证明主体可能 panic；但其内部的表达式标记仍独立检查。
+`try?`、`try!` 和含普通 catch 的 try 块没有业务错误来源时，报 `E0336`。仅含 panic handler 的块可以独立使用，块内的错误表达式仍独立检查。
 
 业务来源包括直接 `throw`、声明可抛的调用，以及暴露业务错误的 `await` 或 `scope`。判断依据是定义处的声明签名：错误类型为 `Never` 的调用不算；错误类型含未替换类型参数的调用算可能抛错，因此泛型体不会因为某次实例化把错误类型变成 `Never` 而报错。调用方看到完整实例化后的 `Never` 时，其多余标记仍报错。实际求值的实参、默认值和生成初始化器按其真实错误合同贡献来源；嵌套函数或闭包的定义体、本语句自己的 handler 不属于主体来源。内层 `try?`、`try!` 或普通 catch 消费了业务错误，也不抹去外层主体中已存在的来源事实；E0336 不兼作死 handler 分析。等待 `Task<T, Never>` 直接写 `await t`，向 channel 发送直接写 `ch.send(v)`。
 
-只有 panic handler 的主体同样许可业务调用，但不捕获它们的错误。剩余业务错误必须由外层普通 catch 或所在函数的 `throws` 接收，否则报 `E0331`。直接 `throw` 本身产生业务错误，不另加 try。panic、取消和业务错误仍是独立通道。
+只有 panic handler 的主体同样许可业务调用，但不捕获它们的错误。剩余业务错误必须由外层普通 catch 或所在函数的 `throws` 接收，否则报 `E0331`。`throw` 直接产生业务错误。panic、取消和业务错误仍是独立通道。
 
 <!-- xr-source:example error-panic-only -->
 ```xray @run
@@ -5062,9 +5053,9 @@ catch panic { print("panic") }
 fn add(a: i64, b: i64) -> i64 { return a + b }
 fn worker() -> i64 { return 1 }
 fn main() {
-    print(try add(1, 2))   // error: redundant try
+    print(try? add(1, 2))   // error: redundant try
     var t = go worker()
-    print(try await t)     // error: redundant try, the task cannot fail
+    print(try! await t)     // error: redundant try, the task cannot fail
 }
 main()
 ```
@@ -5228,10 +5219,10 @@ cleanup 块在退出时读取外部绑定。被读取的可移动 owner 在块�
 <!-- xr-source:example 009-8-error-handling-example-019 -->
 ```xray @fragment
 fn fetch(url: string) throws(IoErr | FetchErr) -> string {
-    var conn = try open(url)
+    var conn = open(url)
     defer { conn.close() }                   // 无论后续如何，conn 一定关闭
 
-    var data = try conn.read()
+    var data = conn.read()
     if (len(data) == 0) {
         throw FetchErr.Empty                 // defer 仍执行
     }
@@ -5283,9 +5274,9 @@ close failed
 enum CloseErr { Failed }
 fn close() throws(CloseErr) { throw CloseErr.Failed }
 fn main() {
-    defer { try close() } // error: error escapes cleanup
+    defer { close() } // error: error escapes cleanup
 }
-try main()
+main()
 ```
 <!-- /xr-source -->
 
@@ -5938,8 +5929,8 @@ enum Failure { Bad }
 fn fail() throws(Failure) { throw Failure.Bad }
 fn main() throws(Failure) {
     const task = go fail()
-    try await task
-    try scope { go fail() }
+    await task
+    scope { go fail() }
     _ = go fail()
 }
 ```
@@ -5956,21 +5947,21 @@ AwaitExpr ::= 'await' UnaryExpr
 ```
 <!-- /xr-source -->
 
-`await` 只作用于 `Task<T, E>`，成功时得到 `T`。等待是可能挂起的操作，不阻塞 OS 线程。`E = Never` 时 `await t` 不抛业务错误，不写 `try`；否则传播标记顺序固定为 `try await t`，在 `try { }` 区域内可直接写 `await t`。
+`await` 只作用于 `Task<T, E>`，成功时得到 `T`。等待可能挂起，但不阻塞 OS 线程。非 `Never` 的业务错误 `E` 在等待处传播，由普通 catch 或当前函数签名覆盖。
 
 <!-- xr-source:example coro-await-forms -->
 ```xray @fragment
 var job = go compute(1)            // Task<i64, Never>
-var n = await job                  // 不抛业务错误，不写 try
+var n = await job                  // 不抛业务错误
 
 var task = go fetch(url)           // fetch 声明了 throws(FetchErr)
-var result = try await task
+var result = await task
 
 var tasks = [go fetch(a), go fetch(b), go fetch(c)]
-var results = try Task.all(tasks)
-var first = try Task.first(tasks)
-var firstOk = try Task.firstSuccess(tasks)
-var bounded = try Task.timeout(task, 1000)
+var results = Task.all(tasks)
+var first = Task.first(tasks)
+var firstOk = Task.firstSuccess(tasks)
+var bounded = Task.timeout(task, 1000)
 ```
 <!-- /xr-source -->
 
@@ -6150,18 +6141,17 @@ select {
 <!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-05 -->
 ```ebnf
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
-TryScopeStmt ::= 'try' ScopeStmt
 ```
 <!-- /xr-source -->
 
-两种 scope 都是语句，不返回聚合值；退出前等待所有成员任务终结和清理完成。会传播业务错误时写 `try scope`，或者将 scope 放入真实 `try { }` 的保护区域。`try scope` 只标记 scope 退出处的隐式传播，不建立保护区域；主体内会抛业务错误的调用仍须有 `try` / `try?` / `try!`，或处于外层真实 try 主体的词法保护区域。保护范围不进入嵌套函数或闭包，也不包含该 try 的同级 handler。
+两种 scope 都是语句，退出前等待所有成员终结并完成清理。业务错误在退出边界默认传播，由外层普通 catch 或函数签名覆盖。主体调用也按相同规则处理。普通 catch 的保护范围属于其主体，嵌套函数和闭包按自己的签名检查。
 
 | 形式 | 子任务失败（含 panic）时 | 结束时 |
 |--|--|--|
 | 默认 `scope` | 取消其余兄弟任务 | 有 panic 时传播首个成功发布的 panic；否则传播首个成功发布的主体或子任务业务错误 |
 | `scope(isolated)` | 兄弟继续执行 | 有 panic 时沿 panic 通道传播；否则优先直接传播主体业务错误，没有主体业务错误时才以 `TaskFailures<E>` 汇总子业务错误 |
 
-设 B 为主体经过局部 catch 后仍会逃逸的业务错误集合（包括 handler 自己抛出的错误），E 为直接 go 子任务声明错误类型的 union。默认 scope 的完整业务错误类型为 `B | E`；isolated 为 `B | TaskFailures<E>`，其中 E=Never 时不产生子业务汇总通道。B、E 都为 Never 时，两种 scope 均免除 scope 传播标记；可能 panic 不改变该规则。这个空通道规则不为所有类型位置定义 `TaskFailures<Never> = Never`。`try?` / `try!` 可以消去相应业务逃逸，不能捕获 panic。最终完整逃逸集合仍须属于所在函数声明，写 try 不扩大签名。
+设 B 为主体经过局部 catch 后仍会逃逸的业务错误集合（包括 handler 自己抛出的错误），E 为直接 go 子任务声明错误类型的 union。默认 scope 的完整业务错误类型为 `B | E`；isolated 为 `B | TaskFailures<E>`，其中 E=Never 时不产生子业务汇总通道。B、E 都为 Never 时，两种 scope 的业务错误类型均为 Never。这个空通道规则不为所有类型位置定义 `TaskFailures<Never> = Never`。`try?` / `try!` 可以消去相应业务逃逸，不能捕获 panic。最终完整逃逸集合仍须属于所在函数声明。
 
 主体正常结束时，先执行主体的 `defer`，再释放所有主体局部绑定，最后等待成员（包括 `defer` 内启动的成员）。因此在 scope 中持有最后一份发送端的 worker 池可以自动关闭并结束。此顺序只规定引用释放时机。主体 Error、Panic 或向外 return/break/continue 时，两种 scope 都取消并 drain 已接管成员。isolated 的子失败本身不取消兄弟。待履行的正常控制转移必须拥有其值并保活主体帧和有效借用；只有 drain 后没有更高优先级失败才履行，不能用 return 吞掉子 panic。多个 panic 选择首个成功发布者，不承诺墙钟顺序；其余失败保留原始载荷用于次级诊断并按唯一拥有责任释放。isolated 主体错误直接传播时，子业务错误仅作次级诊断，不隐式包装主体错误。
 
@@ -7215,7 +7205,7 @@ print(len(empty))           // 0
 
 `TaskResult<T, E>` 的四种终态为 `Success(T)`、`Error(E)`、`Panic(PanicInfo)`、`Cancelled`，括号表示载荷类型。逻辑类型参数 T、E 保持真实声明边界；Error 变体的规范执行载体是 `Error`，擦除不扩大 E 的上界，E 为 `Never` 时不能构造该变体，错误 union 也不因此取得普通值布局。`TaskResult.Panic(info)` 即便在本地构造，完整 PanicInfo 图（包括 cause 与 replacedError）也须拥有式、可复制且 Sendable；此规则不赋予一般 PanicInfo 无条件的 Sendable 资格。
 
-`await task` 成功时返回 T，并按声明传播 `E`（`E = Never` 时不写 `try`）；被等待的任务以 `Cancelled` 结束时，等待方自身进入取消展开（§10.3）；panic 保持独立通道。Task 保留完整拥有式终态，重复观察取得独立逻辑快照，值复制在 class 与同步身份边界停止，不使用 `await (move task)`，也不依引用计数选择单次 take。enum 值提供冷路径属性 `name`、`ordinal` 与方法 `toString()`。
+`await task` 成功时返回 T，并按声明传播 `E`；被等待的任务以 `Cancelled` 结束时，等待方自身进入取消展开（§10.3）；panic 保持独立通道。Task 保留完整拥有式终态，重复观察取得独立逻辑快照，值复制在 class 与同步身份边界停止，不使用 `await (move task)`，也不依引用计数选择单次 take。enum 值提供冷路径属性 `name`、`ordinal` 与方法 `toString()`。
 
 ### 14.18 线程与同步 handle
 
@@ -8771,6 +8761,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0206` | `XR_ERR_SYN_UNCLOSED_BRACKET` | 方括号未闭合 |
 | `E0207` | `XR_ERR_SYN_INVALID_ASSIGN` | 非法赋值目标或形式 |
 | `E0208` | `XR_ERR_SYN_EFFECTLESS_STMT` | 表达式语句没有任何效果，结果被丢弃（见 §1.2.1） |
+| `E0209` | `XR_ERR_SYN_TRY_FORM` | 需要 `try { ... }`、`try?` 或 `try!` |
 
 ### 18.2 编译与静态分析
 
@@ -8803,7 +8794,6 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 
 | 代码 | C 名称 | 触发条件 |
 |--|--|--|
-| `E0330` | `XR_ERR_ANALYZE_TRY_REQUIRED` | 可能抛错的调用缺少 `try`，且不在 `try { }` 保护区域内 |
 | `E0331` | `XR_ERR_ANALYZE_UNDECLARED_ERROR` | 逃逸错误不包含于所在函数声明的错误类型 |
 | `E0332` | `XR_ERR_ANALYZE_ERROR_OVERRIDE` | 实现或覆写的错误类型不是被实现签名的子集 |
 | `E0333` | `XR_ERR_ANALYZE_ERASED_THROWS` | freestanding 或 `@strict(alloc)` 中使用擦除错误类型，包括裸 `throws` 与 `throws(Error)` |
@@ -9050,7 +9040,7 @@ UnaryExpr ::= ('-' | '+' | '!' | '~') UnaryExpr
            |  GoExpr
            |  'unsafe' Block
            |  PostfixExpr
-TryExpr   ::= 'try' ('?' | '!')? TernaryExpr
+TryExpr   ::= 'try' ('?' | '!') TernaryExpr
 GoExpr    ::= 'go' GoOptions? CallExpr
 GoOptions ::= '(' GoOption (',' GoOption)* ')'
 GoOption ::= 'name' ':' StringLiteral | 'main' | 'background' | 'pinned'
@@ -9099,7 +9089,6 @@ ArgumentValue ::= ('ref' | 'move')? Expression
 ```
 <!-- /xr-source -->
 
-`try` 后的下一个 token 为 `{` 时只解析为 `TryStmt`，后接 `scope` 时解析为 `TryScopeStmt`（§10.7），其余情况解析为 `TryExpr`；`try?` / `try!` 不能修饰代码块。`TryExpr` 的操作数从当前位置覆盖到当前表达式边界，且不包含未加括号的赋值运算符。括号、参数分隔符和语句结束仍限定表达式范围。`try?` 与同一未加括号的 `??` 表达式连用时报错，应写 `(try? expr) ?? fallback`。等待的标记顺序是 `try await task`，不是 `await try task`。
 
 函数类型返回 Unit 时省略 `ReturnType`，如 `fn()`、`fn() throws(E)`；类型位置不接受显式 `-> ()`（§2.8）。`extern "C"` 声明与 `CFn` 回调必须不抛错，不能携带抛错签名（§5.2.9）。
 
@@ -9160,7 +9149,6 @@ Statement ::= ExprStmt
            |  ForInPairStmt
            |  MatchStmt
            |  ScopeStmt
-           |  TryScopeStmt
            |  SelectStmt
            |  ProvideStmt
            |  ReturnStmt
@@ -9204,7 +9192,6 @@ DeferStmt ::= 'defer' Block
 
 // go is an expression returning Task<T, E>. It is not a separate statement category (it appears wrapped in ExprStmt).
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
-TryScopeStmt ::= 'try' ScopeStmt
 SelectStmt ::= 'select' '{' SelectArm+ '}'
 SelectArm ::= RecvArm | SendArm | ClosedArm | TimeoutArm | DefaultArm
 RecvArm    ::= Identifier 'from' Expression '=>' Block

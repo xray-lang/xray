@@ -14,18 +14,18 @@ export struct Entry {
 export fn defaults() -> i64 { return used }
 
 fn parse<T: JSON.Decodable>(input: string, policy: JSON.UnknownFields) throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(unknown: policy, text: input)
+    return JSON.parse<T>(unknown: policy, text: input)
 }
 
 export fn read<T: JSON.Decodable>(input: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
     throws(JSON.ParseError) -> T {
-    return try parse<T>(input, policy)
+    return parse<T>(input, policy)
 }
 
 export fn anchored(input: string) throws(JSON.ParseError) -> Map<string, Entry>? {
-    return try read<Map<string, Entry>?>(input)
+    return read<Map<string, Entry>?>(input)
 }
 
 export fn bare(input: string) throws(JSON.ParseError) -> Map<string, Entry> {
-    return try read<Map<string, Entry>>(input)
+    return read<Map<string, Entry>>(input)
 }

@@ -1,10 +1,10 @@
 fn read<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(text)
+    return JSON.parse<T>(text)
 }
 
 fn rejected<T: JSON.Decodable>(text: string, wanted: JSON.ParseError) {
     try {
-        const unexpected = try read<T>(text)
+        const unexpected = read<T>(text)
         assert(false)
     } catch (error: JSON.ParseError) {
         assertEqual(error, wanted)

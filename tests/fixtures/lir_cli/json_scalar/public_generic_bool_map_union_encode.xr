@@ -11,7 +11,7 @@ fn compare(value: string | Map<string, bool>) {
 
 fn afterFailure(value: Map<string, bool> | string) {
     try {
-        const failed = try JSON.stringify(f64.tryParse("1e400")!)
+        const failed = JSON.stringify(f64.tryParse("1e400")!)
         print(failed)
         assert(false)
     } catch (error: JSON.EncodeError) {

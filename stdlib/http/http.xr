@@ -850,7 +850,7 @@ fn _serverResponseFor(value: JSON.Value, keepAlive: bool) throws(JSON.EncodeErro
     if (kind == "int" || kind == "float" || kind == "bool") {
         return responseText(200, string(value), "text/plain; charset=utf-8", null, keepAlive)!
     }
-    const document = try JSON.stringify(value)
+    const document = JSON.stringify(value)
     return responseText(200, document, "application/json; charset=utf-8", null, keepAlive)!
 }
 
@@ -1048,7 +1048,7 @@ fn _serverListen(router: _ServerRouter, port: i64, running: Atomic<bool>) -> boo
          * boundary needs the binding itself proven shared, so bind it once as
          * a const alias of the same atomic and hand that to every task. */
         const shared_running: Atomic<bool> = running
-        try scope {
+        scope {
             go _serverStopWatch(shared_running)
             while (running.load()) {
                 net.setAcceptDeadline(listener!, time.monotonic() + HTTP_SERVER_ACCEPT_POLL_MS)
@@ -1653,18 +1653,18 @@ export class HttpRequest {
     text() -> string { return string.fromUtf8(this.body[:]) }
 
     json<T: JSON.Decodable>() throws(JSON.ParseError) -> T {
-        const text = try jsonBodyText(this.body)
-        return try JSON.parse<T>(text)
+        const text = jsonBodyText(this.body)
+        return JSON.parse<T>(text)
     }
 
     jsonObject() throws(JSON.ParseError) -> JSON.Object {
-        const text = try jsonBodyText(this.body)
-        return try JSON.parseObject(text)
+        const text = jsonBodyText(this.body)
+        return JSON.parseObject(text)
     }
 
     jsonValue() throws(JSON.ParseError) -> JSON.Value {
-        const text = try jsonBodyText(this.body)
-        return try JSON.parseValue(text)
+        const text = jsonBodyText(this.body)
+        return JSON.parseValue(text)
     }
 
     jsonWithRest<T: JSON.Decodable>() -> JSON.WithRest<T> {
@@ -1700,18 +1700,18 @@ export class HttpResponse {
     text() -> string { return string.fromUtf8(this.body[:]) }
 
     json<T: JSON.Decodable>() throws(JSON.ParseError) -> T {
-        const text = try jsonBodyText(this.body)
-        return try JSON.parse<T>(text)
+        const text = jsonBodyText(this.body)
+        return JSON.parse<T>(text)
     }
 
     jsonObject() throws(JSON.ParseError) -> JSON.Object {
-        const text = try jsonBodyText(this.body)
-        return try JSON.parseObject(text)
+        const text = jsonBodyText(this.body)
+        return JSON.parseObject(text)
     }
 
     jsonValue() throws(JSON.ParseError) -> JSON.Value {
-        const text = try jsonBodyText(this.body)
-        return try JSON.parseValue(text)
+        const text = jsonBodyText(this.body)
+        return JSON.parseValue(text)
     }
 
     jsonWithRest<T: JSON.Decodable>() -> JSON.WithRest<T> {
@@ -1738,7 +1738,7 @@ export fn jsonResponse<T: JSON.Encodable>(
     status: i64 = 200,
     headers: Headers? = null
 ) throws(JSON.EncodeError) -> HttpResponse {
-    const body = try JSON.stringify(value)
+    const body = JSON.stringify(value)
     // A response builder owns its header map. Never mutate a borrowed map the
     // caller may reuse for another response.
     var responseHeaders = Headers()
@@ -1761,7 +1761,7 @@ export fn jsonResponse<T: JSON.Encodable>(
 }
 
 export fn json<T: JSON.Encodable>(value: T, status: i64 = 200) throws(JSON.EncodeError) -> HttpResponse {
-    return try jsonResponse(value, status, null)
+    return jsonResponse(value, status, null)
 }
 
 fn _firstAuthorityEnd(raw: string, start: i64) -> i64 {
@@ -2223,7 +2223,7 @@ export fn request(
     var stripSensitive = false
 
     while (true) {
-        var response = try (version == HttpVersion.Http2 ?
+        var response = (version == HttpVersion.Http2 ?
             _singleHttp2Request(current!, currentMethod, requestHeaders, currentBody, requestTimeoutMs, stripSensitive) :
             _singleRequest(current!, currentMethod, requestHeaders, currentBody, requestTimeoutMs, stripSensitive))
         if (!followRedirects || !isRedirectStatus(response.status) || redirects >= redirectLimit) {
@@ -2252,7 +2252,7 @@ export fn request(
 // Transport failures throw HttpError exactly as request() does; an HTTP error
 // status is a completed exchange and is returned with its real status.
 export fn get(url: string) throws(HttpError) -> HttpResponse {
-    return try request(url: url)
+    return request(url: url)
 }
 
 // post performs a POST request carrying body under the given content type. A
@@ -2266,7 +2266,7 @@ export fn post(url: string, contentType: string, body: Array<u8>,
     if (len(authorization) > 0) {
         headers.set("Authorization", authorization)
     }
-    return try request(url: url, method: HttpMethod.post(), headers: headers, body: body)
+    return request(url: url, method: HttpMethod.post(), headers: headers, body: body)
 }
 
 // ResponseHead - Parsed HTTP/1.x response status line and headers.

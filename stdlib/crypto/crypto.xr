@@ -900,5 +900,5 @@ export fn decrypt(key: string, ciphertext: string) throws(CryptoError | Utf8Erro
     }
     var out: Array<u8> = []
     for (var i = 0; i < len(plain) - pad; i++) { out.push(plain[i]) }
-    return try string.fromUtf8(out[:])
+    return string.fromUtf8(out[:])
 }

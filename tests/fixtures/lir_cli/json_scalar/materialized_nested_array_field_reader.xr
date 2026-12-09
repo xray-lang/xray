@@ -19,5 +19,5 @@ export fn decodePacket(value: JSON.Value, unknown: JSON.UnknownFields = JSON.Unk
 export fn decodePacketObject(value: JSON.Object) -> Packet? { return JSON.decodeObject<Packet>(value) }
 
 export fn requirePacket(value: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Packet {
-    return try JSON.require<Packet>(value, path)
+    return JSON.require<Packet>(value, path)
 }

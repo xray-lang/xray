@@ -5,12 +5,12 @@ fn check(value: string, ok: bool) throws(ReadError) -> i64 {
 }
 
 fn joined(name: string, tail: string, ok: bool) throws(ReadError) -> string {
-    const n = try check(name, ok)
+    const n = check(name, ok)
     return tail + string(n) + name
 }
 fn handled(name: string, ok: bool) -> string {
     try {
-        const n = try check(name, ok)
+        const n = check(name, ok)
         return name + "=" + string(n)
     } catch (error: ReadError) {
         return name + "!" + string(match (error) { ReadError.Invalid { count } => count })
@@ -27,7 +27,7 @@ fn asserted(name: string) -> string {
 fn branched(name: string, flag: bool, ok: bool) throws(ReadError) -> string {
     var prefix = "<"
     if (flag) { prefix = "[" }
-    const n = try check(name, ok)
+    const n = check(name, ok)
     return prefix + name + string(n)
 }
 fn repeated(name: string, limit: i64) -> i64 {

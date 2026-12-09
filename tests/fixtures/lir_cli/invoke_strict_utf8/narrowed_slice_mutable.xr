@@ -1,0 +1,7 @@
+fn decode(input: Array<u8>?) {
+    var bytes = input
+    if (bytes == null) { return }
+    var view: MutSlice<u8> = bytes[:]
+    view[0] = 66
+}
+decode([65])

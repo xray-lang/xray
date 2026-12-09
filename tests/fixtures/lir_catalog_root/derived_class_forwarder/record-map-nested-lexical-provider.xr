@@ -25,5 +25,5 @@ export fn defaults() -> i64 { return seen }
 
 export fn report(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
     throws(JSON.ParseError) -> Report {
-    return try JSON.parse<Report>(unknown: policy, text: text)
+    return JSON.parse<Report>(unknown: policy, text: text)
 }

@@ -15,7 +15,7 @@ fn read(header: CsvHeader, reject: bool) throws(Fault) -> string {
 }
 
 fn relay(header: CsvHeader, reject: bool) throws(Fault) -> string {
-    return try read(header, reject)
+    return read(header, reject)
 }
 
 fn first(header: CsvHeader) -> string {

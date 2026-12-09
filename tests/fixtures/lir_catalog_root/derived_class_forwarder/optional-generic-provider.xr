@@ -21,21 +21,21 @@ export struct Hidden {
 export fn observedDefaults() -> i64 { return defaults }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(unknown: policy, text: text)
+    return JSON.parse<T>(unknown: policy, text: text)
 }
 
 export fn readDefault<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(text)
+    return JSON.parse<T>(text)
 }
 
 export fn readingReader(text: string) throws(JSON.ParseError) -> Reading? {
-    return try read<Reading?>(text, JSON.UnknownFields.Ignore)
+    return read<Reading?>(text, JSON.UnknownFields.Ignore)
 }
 
 export fn tinyReader(text: string) throws(JSON.ParseError) -> Tiny? {
-    return try readDefault<Tiny?>(text)
+    return readDefault<Tiny?>(text)
 }
 
 export fn plainReader(text: string) throws(JSON.ParseError) -> Reading {
-    return try readDefault<Reading>(text)
+    return readDefault<Reading>(text)
 }

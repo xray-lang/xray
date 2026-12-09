@@ -12,7 +12,7 @@ fn verify() {
     print(len(words.rows[1]))
 
     try {
-        const result = try read<PublicModel<string>>("{\"rows\":[[\"good\"],[false]]}")
+        const result = read<PublicModel<string>>("{\"rows\":[[\"good\"],[false]]}")
         print(len(result.rows))
         assert(false)
     } catch (error: JSON.ParseError) {
@@ -21,7 +21,7 @@ fn verify() {
     }
 
     try {
-        const result = try shadowRead<PublicModel<string>>("{\"rows\":[[\"accepted by the ordinary parser\"]]}")
+        const result = shadowRead<PublicModel<string>>("{\"rows\":[[\"accepted by the ordinary parser\"]]}")
         print(len(result.rows))
         assert(false)
     } catch (error: JSON.ParseError) {

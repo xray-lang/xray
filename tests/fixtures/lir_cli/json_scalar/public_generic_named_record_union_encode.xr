@@ -16,7 +16,7 @@ fn compare(value: string | Report) {
 fn reportAfterFailure(valid: Report | string) {
     const bad: Report | string = Report{label: "保" + "留", owner: "默" + "认", rate: f64.tryParse("1e400")!}
     try {
-        const unexpected = try forward(bad)
+        const unexpected = forward(bad)
         print(unexpected)
         assert(false)
     } catch (error: JSON.EncodeError) {

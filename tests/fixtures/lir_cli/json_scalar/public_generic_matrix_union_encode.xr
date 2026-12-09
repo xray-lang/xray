@@ -6,7 +6,7 @@ fn printBools(value: string | Array<Array<bool>>) {
 
 fn printFloats(value: string | Array<Array<f64>>) {
     try {
-        print(try forward(value))
+        print(forward(value))
     } catch (error: JSON.EncodeError) {
         print(error)
     }

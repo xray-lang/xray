@@ -15,7 +15,7 @@ fn compare(value: string | Map<string, Report>) {
 
 fn afterFailure(value: Map<string, Report> | string, invalid: string | Map<string, Report>) {
     try {
-        const unexpected = try forward(invalid)
+        const unexpected = forward(invalid)
         print(unexpected)
         assert(false)
     } catch (error: JSON.EncodeError) {

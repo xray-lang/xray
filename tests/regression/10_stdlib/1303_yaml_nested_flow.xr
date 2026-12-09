@@ -21,7 +21,7 @@ fn atStr(v: YamlValue, i: i64) -> string { return yaml.asString(yaml.at(v, i)!) 
 @test
 fn test_nested_flow_mapping() throws(YamlError) {
     var data = "outer: {inner: {a: 1, b: 2}, c: 3}"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var outer = getV(obj, "outer")
     var inner = getV(outer, "inner")
     assertEqual(getInt(inner, "a"), 1)
@@ -34,7 +34,7 @@ fn test_nested_flow_mapping() throws(YamlError) {
 @test
 fn test_flow_sequence_in_flow_mapping() throws(YamlError) {
     var data = "config: {ports: [80, 443, 8080], host: localhost}"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var cfg = getV(obj, "config")
     var ports = getV(cfg, "ports")
     assertEqual(atInt(ports, 0), 80)
@@ -48,7 +48,7 @@ fn test_flow_sequence_in_flow_mapping() throws(YamlError) {
 @test
 fn test_flow_mapping_in_flow_sequence() throws(YamlError) {
     var data = "items: [{name: alice, age: 30}, {name: bob, age: 25}]"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var items = getV(obj, "items")
     var i0 = atV(items, 0)
     var i1 = atV(items, 1)
@@ -63,7 +63,7 @@ fn test_flow_mapping_in_flow_sequence() throws(YamlError) {
 @test
 fn test_nested_flow_sequence() throws(YamlError) {
     var data = "matrix: [[1, 2, 3], [4, 5, 6], [7, 8, 9]]"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var m = getV(obj, "matrix")
     assertEqual(atInt(atV(m, 0), 0), 1)
     assertEqual(atInt(atV(m, 0), 2), 3)
@@ -76,7 +76,7 @@ fn test_nested_flow_sequence() throws(YamlError) {
 @test
 fn test_multiple_flow_mappings() throws(YamlError) {
     var data = "a: {x: 1}\nb: {y: 2}\nc: {z: 3}"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assertEqual(getInt(getV(obj, "a"), "x"), 1)
     assertEqual(getInt(getV(obj, "b"), "y"), 2)
     assertEqual(getInt(getV(obj, "c"), "z"), 3)
@@ -87,7 +87,7 @@ fn test_multiple_flow_mappings() throws(YamlError) {
 @test
 fn test_flow_mapping_mixed_values() throws(YamlError) {
     var data = "mix: {num: 42, str: hello, flag: true, nothing: null}"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var mix = getV(obj, "mix")
     assertEqual(getInt(mix, "num"), 42)
     assertEqual(getStr(mix, "str"), "hello")
@@ -100,7 +100,7 @@ fn test_flow_mapping_mixed_values() throws(YamlError) {
 @test
 fn test_empty_flow_structures() throws(YamlError) {
     var data = "empty_map: {}\nempty_list: []"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assert(yaml.get(obj, "empty_map") != null)
     assert(yaml.get(obj, "empty_list") != null)
     assertEqual(yaml.length(getV(obj, "empty_map")), 0)
@@ -112,7 +112,7 @@ fn test_empty_flow_structures() throws(YamlError) {
 @test
 fn test_deep_nested_flow() throws(YamlError) {
     var data = "deep: {l1: {l2: {l3: 42}}}"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assertEqual(getInt(getV(getV(getV(obj, "deep"), "l1"), "l2"), "l3"), 42)
 }
 
@@ -121,7 +121,7 @@ fn test_deep_nested_flow() throws(YamlError) {
 @test
 fn test_flow_mapping_quoted_keys() throws(YamlError) {
     var data = "data: {\"key one\": 1, 'key two': 2}"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var d = getV(obj, "data")
     assertEqual(getInt(d, "key one"), 1)
     assertEqual(getInt(d, "key two"), 2)
@@ -132,7 +132,7 @@ fn test_flow_mapping_quoted_keys() throws(YamlError) {
 @test
 fn test_complex_yaml_config() throws(YamlError) {
     var data = "app:\n  name: myapp\n  version: 1\n  database:\n    host: localhost\n    port: 5432\n  features: [auth, logging, cache]\n  limits: {max_conn: 100, timeout: 30}"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var app = getV(obj, "app")
     assertEqual(getStr(app, "name"), "myapp")
     assertEqual(getInt(app, "version"), 1)
@@ -152,7 +152,7 @@ fn test_complex_yaml_config() throws(YamlError) {
 @test
 fn test_flow_in_block_sequence() throws(YamlError) {
     var data = "servers:\n  - {host: a.com, port: 80}\n  - {host: b.com, port: 443}"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var servers = getV(obj, "servers")
     var s0 = atV(servers, 0)
     var s1 = atV(servers, 1)
@@ -167,7 +167,7 @@ fn test_flow_in_block_sequence() throws(YamlError) {
 @test
 fn test_block_sequence_nested_mappings() throws(YamlError) {
     var data = "users:\n  - name: Alice\n    age: 30\n  - name: Bob\n    age: 25"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var users = getV(obj, "users")
     assertEqual(getStr(atV(users, 0), "name"), "Alice")
     assertEqual(getInt(atV(users, 0), "age"), 30)
@@ -180,7 +180,7 @@ fn test_block_sequence_nested_mappings() throws(YamlError) {
 @test
 fn test_block_sequence_three_items() throws(YamlError) {
     var data = "tasks:\n  - id: 1\n    status: done\n  - id: 2\n    status: pending\n  - id: 3\n    status: active"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var tasks = getV(obj, "tasks")
     assertEqual(yaml.length(tasks), 3)
     assertEqual(getInt(atV(tasks, 0), "id"), 1)
@@ -194,7 +194,7 @@ fn test_block_sequence_three_items() throws(YamlError) {
 @test
 fn test_block_sequence_mixed_items() throws(YamlError) {
     var data = "items:\n  - simple\n  - {complex: true}\n  - name: nested\n    value: 42"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var items = getV(obj, "items")
     assertEqual(atStr(items, 0), "simple")
     assertEqual(getBool(atV(items, 1), "complex"), true)
@@ -207,7 +207,7 @@ fn test_block_sequence_mixed_items() throws(YamlError) {
 @test
 fn test_deep_block_nesting() throws(YamlError) {
     var data = "l1:\n  l2:\n    l3:\n      value: deep"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assertEqual(getStr(getV(getV(getV(obj, "l1"), "l2"), "l3"), "value"), "deep")
 }
 
@@ -216,7 +216,7 @@ fn test_deep_block_nesting() throws(YamlError) {
 @test
 fn test_block_mapping_with_multiple_sequences() throws(YamlError) {
     var data = "fruits: [apple, banana]\nvegs: [carrot, pea]"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assertEqual(atStr(getV(obj, "fruits"), 0), "apple")
     assertEqual(atStr(getV(obj, "fruits"), 1), "banana")
     assertEqual(atStr(getV(obj, "vegs"), 0), "carrot")
@@ -228,7 +228,7 @@ fn test_block_mapping_with_multiple_sequences() throws(YamlError) {
 @test
 fn test_docker_compose_like() throws(YamlError) {
     var data = "services:\n  web:\n    image: nginx\n    ports: [80, 443]\n  db:\n    image: postgres\n    ports: [5432]"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var svc = getV(obj, "services")
     var web = getV(svc, "web")
     assertEqual(getStr(web, "image"), "nginx")
@@ -244,7 +244,7 @@ fn test_docker_compose_like() throws(YamlError) {
 @test
 fn test_yaml_special_values() throws(YamlError) {
     var data = "t1: true\nt2: false\nn1: null\nn2: ~\ni1: 42\nf1: 3.14"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assertEqual(getBool(obj, "t1"), true)
     assertEqual(getBool(obj, "t2"), false)
     assert(yaml.isNull(getV(obj, "n1")))

@@ -8,7 +8,7 @@ fn resume(reject: bool) throws(Failure) {
     const cursor = "Aé🙂Z".runes()
     print(string(cursor.next()))
     print(cursor.hasNext())
-    try checkpoint(reject)
+    checkpoint(reject)
     print(cursor.hasNext())
     print(string(cursor.next()))
     print(string(cursor.next()))

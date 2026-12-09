@@ -2,7 +2,7 @@ import { TransferError } from "./modules/origin"
 import { forwardUnit } from "./modules/relay"
 
 fn outerUnit() throws(TransferError) {
-    try forwardUnit(false)
+    forwardUnit(false)
     print("outer:unit")
 }
 

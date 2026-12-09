@@ -43,9 +43,9 @@ export fn exerciseCatch() {
 fn initialize(prefix: string) throws(StructuredStartupError | AlternateStartupError) -> i64 {
     print("structured:enter")
     if (shouldFail("alternate")) { throw AlternateStartupError.Refused { code: 7 } }
-    if (shouldFail("structured")) { return try read(prefix, 1) }
-    if (shouldFail("io")) { return try read(prefix, 2) }
-    return try read(prefix, 0)
+    if (shouldFail("structured")) { return read(prefix, 1) }
+    if (shouldFail("io")) { return read(prefix, 2) }
+    return read(prefix, 0)
 }
 
-export const ready: i64 = try initialize("long-")
+export const ready: i64 = initialize("long-")

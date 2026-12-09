@@ -4,7 +4,7 @@ fn check(s: string) throws(Failure) {
     if (s == "abcdefgh") { throw Failure.Long }
 }
 fn run(a: string, b: string) throws(Failure) {
-    try scope {
+    scope {
         go check(a)
         go check(b)
     }

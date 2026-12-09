@@ -11,7 +11,7 @@ export fn find<T: JSON.Decodable>(value: JSON.Value, path: JSON.Path) -> T? {
     return JSON.get<T>(value, path)
 }
 export fn demand<T: JSON.Decodable>(value: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> T {
-    return try JSON.require<T>(value, path)
+    return JSON.require<T>(value, path)
 }
 
 export fn keepDecode(raw: JSON.Value) -> Sample?? { return decode<Sample?>(raw) }
@@ -20,7 +20,7 @@ export fn keepObject(raw: JSON.Object, policy: JSON.UnknownFields) -> Sample?? {
 }
 export fn keepFind(raw: JSON.Value, path: JSON.Path) -> Sample?? { return find<Sample?>(raw, path) }
 export fn keepDemand(raw: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Sample? {
-    return try demand<Sample?>(raw, path)
+    return demand<Sample?>(raw, path)
 }
 export fn keepPlain(raw: JSON.Value) -> Sample? { return decode<Sample>(raw) }
 export fn keepCell(raw: JSON.Value) -> Cell<i64>?? { return decode<Cell<i64>?>(raw) }
@@ -28,7 +28,7 @@ export fn keepTextCell(raw: JSON.Object) -> Cell<string>?? {
     return fromObject<Cell<string>?>(raw, JSON.UnknownFields.Reject)
 }
 export fn keepCellPath(raw: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Cell<i64> {
-    return try demand<Cell<i64>>(raw, path)
+    return demand<Cell<i64>>(raw, path)
 }
 
 export struct Hidden { private label: string }

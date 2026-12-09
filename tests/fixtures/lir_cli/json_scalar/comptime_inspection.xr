@@ -30,7 +30,7 @@ fn obtain(choice: i64) throws(InputError) -> JSON.Value {
 fn inspectFallible(choice: i64) -> string {
     const carried: JSON.Value = "retained"
     try {
-        const value = try obtain(choice)
+        const value = obtain(choice)
         return JSON.kindOf(value)
     } catch (error: InputError) {
         return JSON.kindOf(carried)

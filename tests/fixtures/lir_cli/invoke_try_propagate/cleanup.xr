@@ -5,7 +5,7 @@ fn read<T: JSON.Decodable>(value: T, failed: bool) throws(JSON.ParseError) -> T 
 
 fn forward<T: JSON.Decodable>(value: T, failed: bool) throws(JSON.ParseError) -> T {
     defer { print("cleanup") }
-    return try read<T>(value, failed)
+    return read<T>(value, failed)
 }
 
 print(try! forward(7, false))

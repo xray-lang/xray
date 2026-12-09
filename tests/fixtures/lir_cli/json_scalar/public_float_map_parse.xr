@@ -1,6 +1,6 @@
 fn parse<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
     throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(unknown: policy, text: text)
+    return JSON.parse<T>(unknown: policy, text: text)
 }
 
 fn reject(text: string, want: JSON.ParseError) {

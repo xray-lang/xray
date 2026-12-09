@@ -46,7 +46,7 @@ verify()
 fn verifyEnvelope() {
     const before = defaults()
     try {
-        const invalid = try envelope("{\"details\":{\"entries\":{\"early\":{\"count\":1}},\"tail\":2},\"sequence\":false}")
+        const invalid = envelope("{\"details\":{\"entries\":{\"early\":{\"count\":1}},\"tail\":2},\"sequence\":false}")
         print(invalid.sequence)
         assertEqual(0, 1)
     } catch (error: JSON.ParseError) {

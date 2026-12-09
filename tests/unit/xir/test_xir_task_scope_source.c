@@ -112,11 +112,11 @@ static void rejections(const XrXirCompileContext *context) {
         {"fn bad(){var x=42;scope {go fn(){print(x)}()}}",XR_XIR_BAD_TYPE},
         {"enum ErrorCode{Bad}\nfn bad(){scope(isolated) {go fn() throws(ErrorCode){throw ErrorCode.Bad}()}}",XR_XIR_UNSUPPORTED},
         {"enum ErrorCode{Bad}\nfn bad() throws(ErrorCode){scope {go fn() throws(ErrorCode){throw ErrorCode.Bad}()}}",XR_XIR_BAD_TYPE},
-        {"enum ErrorCode{Bad}\nfn bad(){try scope {go fn() throws(ErrorCode){throw ErrorCode.Bad}()}}",XR_XIR_BAD_TYPE},
+        {"enum ErrorCode{Bad}\nfn bad(){scope {go fn() throws(ErrorCode){throw ErrorCode.Bad}()}}",XR_XIR_BAD_TYPE},
         {"enum WorkError{Failed}\nfn failed() throws(WorkError){throw WorkError.Failed}\nfn worker(){}\n"
-            "fn run() throws(WorkError){scope{go worker();try failed()}}",XR_XIR_BAD_TYPE},
+            "fn run() throws(WorkError){scope{go worker();failed()}}",XR_XIR_BAD_TYPE},
         {"enum WorkError{Failed}\nfn failed() throws(WorkError){throw WorkError.Failed}\nfn worker(){}\n"
-            "fn run(){try scope{go worker();try failed()}}",XR_XIR_BAD_TYPE},
+            "fn run(){scope{go worker();failed()}}",XR_XIR_BAD_TYPE},
         {"fn worker(){}\nfn run()->i64{var values=[42];const view:Slice<i64> =values[:];"
             "scope{go worker();values[0]=1};return view[0]}",XR_XIR_BAD_VALUE},
         {"fn worker(){}\nfn run(){var values=[42];var view:MutSlice<i64> =values[:];"
@@ -127,14 +127,14 @@ static void rejections(const XrXirCompileContext *context) {
         ,{"fn run(){const ch=Channel<i64>(1);select{true to ch=>{} _=>{}}}",XR_XIR_BAD_TYPE}
         ,{"fn run(){const ch=Channel<i64>(1);select{v from ch=>{} after 0=>{} _=>{}}}",XR_XIR_BAD_STRUCTURE}
         ,{"fn worker()->i64{return 42}\nfn run() {var tasks=[go worker()];"
-            "const result=try Task.all((move tasks))}",XR_XIR_BAD_TYPE}
+            "const result=Task.all((move tasks))}",XR_XIR_BAD_TYPE}
         ,{"fn worker()->i64{return 42}\nfn run() {var tasks=[go worker()];"
-            "const result=try Task.first((move tasks))}",XR_XIR_BAD_TYPE}
+            "const result=Task.first((move tasks))}",XR_XIR_BAD_TYPE}
         ,{"fn worker()->i64{return 42}\nfn run(){var tasks=[go worker()];const result=try! Task.all(ref tasks)}",XR_XIR_BAD_TYPE}
         ,{"fn run(){const result=try! Task.first([42])}",XR_XIR_BAD_TYPE}
-        ,{"fn worker()->i64{return 42}\nfn run(){const tasks=[go worker()];const result=try Task.all(tasks)}",XR_XIR_BAD_TYPE}
+        ,{"fn worker()->i64{return 42}\nfn run(){const tasks=[go worker()];const result=Task.all(tasks)}",XR_XIR_BAD_TYPE}
         ,{"fn worker(){}\nfn run(){try! Task.all([go worker()])}",XR_XIR_UNSUPPORTED}
-        ,{"fn run<T:Sendable>(tasks:Array<Task<T>>) {const result=try Task.all(tasks)}",XR_XIR_UNSUPPORTED}
+        ,{"fn run<T:Sendable>(tasks:Array<Task<T>>) {const result=Task.all(tasks)}",XR_XIR_UNSUPPORTED}
         ,{"fn run(tasks:Array<Task<i64>>){defer{try! Task.first(tasks)}}",XR_XIR_BAD_TYPE}
     };
     for(size_t c=0;c<sizeof(cases)/sizeof(*cases);++c) {

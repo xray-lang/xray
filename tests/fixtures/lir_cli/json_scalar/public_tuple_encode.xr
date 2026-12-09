@@ -4,7 +4,7 @@ struct Reading {
 }
 
 fn encode(reading: (string, f64)) throws(JSON.EncodeError) -> string {
-    return try JSON.stringify(reading)
+    return JSON.stringify(reading)
 }
 
 fn verify() {

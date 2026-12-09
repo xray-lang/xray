@@ -54,7 +54,7 @@ export fn fatal446() -> i64 {
     return try! priorFailure()
 }
 fn taskFatal() -> i64 { return fatalPanic() }
-fn singleWorker() throws(Failure) -> i64 { return try oldFailure() }
+fn singleWorker() throws(Failure) -> i64 { return oldFailure() }
 export fn ordinaryTask() -> i64 {
     try { const t = go singleWorker(); return await t }
     catch (e: Failure) { return -1 }
@@ -106,6 +106,6 @@ export fn unsafeOrdinary() -> i64 {
     catch panic (p) { return p.replacedError != null ? p.code : -2 }
 }
 export fn unsafeTask() -> i64 { const task = go unsafeWorker(); return await task }
-export fn singleError() throws(Failure) -> i64 { return try oldFailure() }
-export fn single446() throws(Failure) -> i64 { return try bothFailure() }
+export fn singleError() throws(Failure) -> i64 { return oldFailure() }
+export fn single446() throws(Failure) -> i64 { return bothFailure() }
 print(run())

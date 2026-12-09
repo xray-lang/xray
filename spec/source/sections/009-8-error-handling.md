@@ -22,7 +22,7 @@ Xray 的错误处理分为两个严格分离的通道：
 - **错误是值**：错误载荷是 enum 值；传播不把它转换为 `PanicInfo`。
 - **签名决定错误类型**：省略 `throws` 表示 `Never`，即保证不抛业务错误；`throws(E)` 声明允许逃逸的错误类型，裸 `throws` 等价于 `throws(Error)`。签名和函数类型规则见 §2.2、§5.2。
 - **检查是局部的**：每个函数按自身正文和被调用签名检查错误子集，不分析被调函数体、不做全程序错误推导。没有错误子句的具名函数不会自动获得抛错签名；闭包规则见 §5.2。
-- **传播点可见**：可能抛错的调用必须在 `try`、`try?`、`try!` 表达式或 `try { }` 的保护区域内（§8.1.6）。没有业务错误来源的表达式标记或含普通 catch 的 try 块报 `E0336`；只有 panic handler 的 try 块是独立故障边界，不受这一块级要求限制。
+- **业务错误默认传播**：调用、等待及 scope 退出点按词法处理规则传播业务错误。剩余错误必须由函数签名覆盖。没有业务错误来源的 `try?`、`try!` 或含普通 catch 的 try 块报 `E0336`。只有 panic handler 的 try 块可独立处理故障。
 - **panic 不进入签名**：不抛业务错误的函数仍可能 panic；`try?` 不会吞掉 panic。
 - **`defer` 替代 `finally`**：清理绑定最近的真实 `{}` 块，清理体必须静态证明没有逃逸的业务错误（`E0387`，§8.3.1）。
 
@@ -102,7 +102,7 @@ try {
 <!-- /xr-source -->
 
 **规则**：
-- 无类型注解的 `catch (e)` 是 catch-all，匹配所有错误值，绑定的静态类型为内置 `Error`
+- 无类型注解的 `catch (e)` 是 catch-all，匹配所有剩余的业务错误。若按声明、类型实参及词法处理规则，扣除内层和本块前序子句完整处理的错误后，只有一种具体错误枚举能到达该子句，绑定的静态类型就是该枚举。部分模式不排除整个枚举，多种类型、未确定的类型参数、开放的 `Error` 或无可达错误时，绑定类型为 `Error`。
 - 有类型注解的 `catch (e: SomeErr)` 仅当错误值 `is SomeErr` 为真时匹配，其中 `SomeErr` 是具体 enum 错误类型
 - 多个 `catch` 子句按声明顺序匹配，首个匹配者执行
 - 若所有类型化子句均不匹配且没有 catch-all，错误继续向上传播
@@ -145,7 +145,7 @@ fn work() throws(NetErr) { throw NetErr.Failed }
 fn main() {
     try { work() } catch (NetErr) { print("failed") } // error: use catch (e: NetErr)
 }
-try main()
+main()
 ```
 <!-- /xr-source -->
 
@@ -208,14 +208,14 @@ ADT enum 可让 `match` 在编译期检查错因穷举性。
 
 `go f(...)` 把 `f` 的返回类型与声明错误类型保存在 `Task<T, E>` 中；省略错误参数时 `E = Never`。启动本身不向调用方传播子任务的业务错误，独立子任务失败也不自动取消父任务。
 
-- `await t` 等待结果，成功时返回 `T`，业务错误按 `E` 传播（`E = Never` 时不写 `try`）；子任务 panic 仍走 panic 通道，子任务被取消时等待方进入取消展开（§10.3）。
+- `await t` 等待结果，成功时返回 `T`，业务错误按 `E` 传播；子任务 panic 仍走 panic 通道，子任务被取消时等待方进入取消展开（§10.3）。
 - `t.awaitResult()` 将终态作为四变体 `TaskResult<T, E>` 返回，业务错误不会从该方法重抛；等待者自身的取消仍按取消展开处理。
-- 默认 scope 在子任务失败时取消兄弟；isolated 保留兄弟执行，仅把子任务业务错误汇总为 `TaskFailures<E>`。两者都等待全部成员结束后退出，panic 始终走独立通道，不进入汇总。主体错误集合 B 与直接子任务错误集合 E 分别组成 `B | E` 和 `B | TaskFailures<E>`；B、E 都为 `Never` 时，两种 scope 均免除传播标记。`try scope` 只标记退出处传播，不免除主体内调用的标记。详见 §10.7。
+- 默认 scope 在子任务失败时取消兄弟。isolated 保留兄弟执行，仅把子任务业务错误汇总为 `TaskFailures<E>`。两者都等待全体结束，panic 始终走独立通道。主体错误 B 与直接子任务错误 E 分别组成 `B | E` 和 `B | TaskFailures<E>`，由外围签名或普通 catch 覆盖。详见 §10.7。
 
 <!-- xr-source:example 009-8-error-handling-example-008 -->
 ```xray @fragment
 var task = go fetch(url)
-var value = try await task
+var value = await task
 var outcome = task.awaitResult()
 ```
 <!-- /xr-source -->
@@ -224,9 +224,9 @@ var outcome = task.awaitResult()
 
 #### 8.1.6 `try` 表达式与局部错误检查
 
-`try expr` 传播表达式的业务错误；`try? expr` 将业务错误转成 `null`；`try! expr` 在业务错误出现时触发携带该错误值的 panic。后三者都不建立 catch 块。
+普通调用默认传播业务错误。`try? expr` 将业务错误转成 `null`，`try! expr` 将业务错误升级为携带原值的 panic。两种表达式都只转换业务错误。
 
-一个标记覆盖右侧整个非赋值表达式中的调用；括号、参数分隔符和语句结束限定范围。`try?` 与 `??` 连用必须写 `(try? expr) ?? fallback`。等待可能失败的任务时写作 `try await t`。
+`try?` 和 `try!` 覆盖右侧整个非赋值表达式。括号、参数分隔符和语句结束限定范围。`try?` 与 `??` 连用须写 `(try? expr) ?? fallback`。
 
 <!-- xr-source:example 009-8-error-handling-example-009 -->
 ```xray @run
@@ -235,13 +235,13 @@ fn parse(s: string) throws(ParseErr) -> i64 {
     if (len(s) == 0) { throw ParseErr.Empty }
     return 42
 }
-fn forward(s: string) throws(ParseErr) -> i64 { return try parse(s) }
+fn forward(s: string) throws(ParseErr) -> i64 { return parse(s) }
 fn main() throws(ParseErr) {
-    print(try forward("ok"))
+    print(forward("ok"))
     print((try? parse("")) ?? 8080)
     print(try! parse("ok"))
 }
-try main()
+main()
 ```
 ```output
 42
@@ -252,34 +252,25 @@ try main()
 
 
 
-`try { }` 保护区域内的调用视为已标记；区域不延伸到闭包、嵌套函数或该 try 语句自身的 catch handler。嵌套 handler 仍可处于外层 try 的保护区域内。catch 覆盖的错误从保护块的错误集合中扣除，其余错误与 handler 自身的逃逸错误必须包含在所在函数的声明中。`throw` 直接产生错误，不另加 `try`。入口文件的顶层语句和各模块状态的初始化表达式隐式允许任意错误，但传播调用仍需标记（§5.2.8）。只有入口文件可以写可执行的顶层语句；`main` 是普通函数，省略 `throws` 即不抛错，会抛错的必须显式声明并在入口文件顶层写 `try main()`。
+`try { }` 的 catch 覆盖其主体内相应的业务错误。保护区域不延伸到闭包、嵌套函数或该 try 的 handler。嵌套 handler 可以处于外层 try 的保护区域内。扣除局部处理后仍可逃逸的错误须包含在函数签名中。入口顶层和模块状态初始化按其入口边界传播（§5.2.8）。入口文件可直接调用 `main()`，而 `main` 自身按普通函数检查。
 
-缺少传播标记和签名未声明错误是两类不同诊断（§18.2 的已登记编号，实现待接通）：
-
-<!-- xr-source:example 009-8-error-handling-example-010 -->
-```xray @error=E0330
-enum Failure { Bad }
-fn fail() throws(Failure) { throw Failure.Bad }
-fn main() throws(Failure) { fail() } // error: missing try
-try main()
-```
-<!-- /xr-source -->
+当业务错误未被处理且超出函数签名时，报 `E0331`。
 
 <!-- xr-source:example 009-8-error-handling-example-011 -->
 ```xray @error=E0331
 enum Failure { Bad }
 fn fail() throws(Failure) { throw Failure.Bad }
-fn caller() { try fail() } // error: undeclared escaping error
+fn caller() { fail() } // error: undeclared escaping error
 fn main() { caller() }
-try main()
+main()
 ```
 <!-- /xr-source -->
 
-标记只写在可能产生业务错误的位置。`try`、`try?`、`try!` 的作用范围内没有业务错误来源时，报 `E0336`。含任意普通 catch 的 try 块也要求主体保护区域中存在业务来源；即使同时有 panic handler，也不豁免。只有 panic handler 的 try 块不要求业务来源，也不要求静态证明主体可能 panic；但其内部的表达式标记仍独立检查。
+`try?`、`try!` 和含普通 catch 的 try 块没有业务错误来源时，报 `E0336`。仅含 panic handler 的块可以独立使用，块内的错误表达式仍独立检查。
 
 业务来源包括直接 `throw`、声明可抛的调用，以及暴露业务错误的 `await` 或 `scope`。判断依据是定义处的声明签名：错误类型为 `Never` 的调用不算；错误类型含未替换类型参数的调用算可能抛错，因此泛型体不会因为某次实例化把错误类型变成 `Never` 而报错。调用方看到完整实例化后的 `Never` 时，其多余标记仍报错。实际求值的实参、默认值和生成初始化器按其真实错误合同贡献来源；嵌套函数或闭包的定义体、本语句自己的 handler 不属于主体来源。内层 `try?`、`try!` 或普通 catch 消费了业务错误，也不抹去外层主体中已存在的来源事实；E0336 不兼作死 handler 分析。等待 `Task<T, Never>` 直接写 `await t`，向 channel 发送直接写 `ch.send(v)`。
 
-只有 panic handler 的主体同样许可业务调用，但不捕获它们的错误。剩余业务错误必须由外层普通 catch 或所在函数的 `throws` 接收，否则报 `E0331`。直接 `throw` 本身产生业务错误，不另加 try。panic、取消和业务错误仍是独立通道。
+只有 panic handler 的主体同样许可业务调用，但不捕获它们的错误。剩余业务错误必须由外层普通 catch 或所在函数的 `throws` 接收，否则报 `E0331`。`throw` 直接产生业务错误。panic、取消和业务错误仍是独立通道。
 
 <!-- xr-source:example error-panic-only -->
 ```xray @id=error-panic-only @run
@@ -309,9 +300,9 @@ catch panic { print("panic") }
 fn add(a: i64, b: i64) -> i64 { return a + b }
 fn worker() -> i64 { return 1 }
 fn main() {
-    print(try add(1, 2))   // error: redundant try
+    print(try? add(1, 2))   // error: redundant try
     var t = go worker()
-    print(try await t)     // error: redundant try, the task cannot fail
+    print(try! await t)     // error: redundant try, the task cannot fail
 }
 main()
 ```
@@ -475,10 +466,10 @@ cleanup 块在退出时读取外部绑定。被读取的可移动 owner 在块�
 <!-- xr-source:example 009-8-error-handling-example-019 -->
 ```xray @fragment
 fn fetch(url: string) throws(IoErr | FetchErr) -> string {
-    var conn = try open(url)
+    var conn = open(url)
     defer { conn.close() }                   // 无论后续如何，conn 一定关闭
 
-    var data = try conn.read()
+    var data = conn.read()
     if (len(data) == 0) {
         throw FetchErr.Empty                 // defer 仍执行
     }
@@ -530,9 +521,9 @@ close failed
 enum CloseErr { Failed }
 fn close() throws(CloseErr) { throw CloseErr.Failed }
 fn main() {
-    defer { try close() } // error: error escapes cleanup
+    defer { close() } // error: error escapes cleanup
 }
-try main()
+main()
 ```
 <!-- /xr-source -->
 
@@ -780,7 +771,7 @@ Xray separates two channels:
 - **Errors are values**: error payloads are enum values; propagation does not turn them into `PanicInfo`.
 - **Signatures determine error types**: omitting `throws` means `Never`, a guarantee of no business errors. `throws(E)` declares the permitted escaping error type; bare `throws` means `throws(Error)`. See §2.2 and §5.2 for signatures and callable types.
 - **Checking is local**: each function is checked using its body and callee signatures, without inspecting callee bodies or whole-program error inference. A named function without a clause never acquires an inferred throwing signature; see §5.2 for closures.
-- **Propagation is visible**: potentially throwing calls must occur within a `try`, `try?`, or `try!` expression or the protected region of `try { }` (§8.1.6). An expression marker or a try block with an ordinary catch requires a business-error source, otherwise it reports `E0336`. A try block with only a panic handler is an independent fault boundary and has no such block-level requirement.
+- **Business errors propagate by default**: calls, awaits and scope exits propagate business errors according to lexical handling. The function signature must cover the remainder. A `try?` or `try!` expression or a try block with an ordinary catch requires a business-error source (`E0336`). A try block with only a panic handler can serve as an independent fault boundary.
 - **Panic stays outside signatures**: a non-throwing function may still panic; `try?` never absorbs panic.
 - **`defer` replaces `finally`**: cleanup belongs to the nearest real `{}` block and must statically have no escaping business errors (`E0387`, §8.3.1).
 
@@ -860,7 +851,7 @@ try {
 <!-- /xr-source -->
 
 **Rules**:
-- An untyped `catch (e)` is the catch-all and matches any error value; its binding has the built-in static type `Error`.
+- An untyped `catch (e)` is the catch-all and matches every remaining business error. Its binding has the concrete error enum type when declaration-site contracts, type arguments and lexical handling leave exactly one concrete enum reachable after complete coverage by inner handlers and earlier clauses. Partial patterns do not remove an entire enum. The binding has type `Error` for multiple types, unresolved error parameters, open `Error`, or no reachable errors.
 - A typed `catch (e: SomeErr)` matches only when the error value satisfies `is SomeErr`, where `SomeErr` is a concrete enum error type.
 - Multiple `catch` clauses are tried in declaration order; the first match wins.
 - If every typed clause fails and there is no catch-all, the error continues propagating.
@@ -903,7 +894,7 @@ fn work() throws(NetErr) { throw NetErr.Failed }
 fn main() {
     try { work() } catch (NetErr) { print("failed") } // error: use catch (e: NetErr)
 }
-try main()
+main()
 ```
 <!-- /xr-source -->
 
@@ -966,14 +957,14 @@ ADT enums allow `match` to check exhaustiveness at compile time.
 
 `go f(...)` records the return and declared error types of `f` in `Task<T, E>`; the default error argument is `Never`. Spawning does not propagate the child's business errors to the caller, and an independent child failure does not automatically cancel its parent.
 
-- `await t` waits for `T` and propagates business errors as `E` (no `try` when `E = Never`); child panic stays on the panic channel, and a cancelled child makes the waiter enter cancellation unwinding (§10.3).
+- `await t` waits for `T` and propagates business errors as `E`; child panic stays on the panic channel, and a cancelled child makes the waiter enter cancellation unwinding (§10.3).
 - `t.awaitResult()` returns the four-variant `TaskResult<T, E>` without rethrowing business errors. Cancellation of the waiter itself still unwinds that waiter.
-- Default scope cancels siblings on child failure; isolated scope lets siblings continue and aggregates only child business errors as `TaskFailures<E>`. Both drain all members before exit. Panic always uses its independent channel and never enters the aggregate. Body errors B and direct-child errors E form `B | E` and `B | TaskFailures<E>` respectively; both forms need no propagation marker when B and E are `Never`. `try scope` marks exit propagation without marking calls in its body. See §10.7.
+- Default scope cancels siblings on child failure. Isolated scope lets siblings continue and aggregates child business errors as `TaskFailures<E>`. Both forms drain all members before exit. Panic follows its independent channel. Body errors B and child errors E form `B | E` and `B | TaskFailures<E>` respectively, for the enclosing signature or an ordinary catch to cover. See §10.7.
 
 <!-- xr-source:example 009-8-error-handling-example-008 -->
 ```xray @fragment
 var task = go fetch(url)
-var value = try await task
+var value = await task
 var outcome = task.awaitResult()
 ```
 <!-- /xr-source -->
@@ -982,9 +973,9 @@ Waiting on a child that ended `Cancelled` makes the waiter itself enter cancella
 
 #### 8.1.6 `try` expressions and local error checking
 
-`try expr` propagates business errors; `try? expr` converts them to `null`; `try! expr` turns a business error into a panic carrying that error value. None of these expressions creates a catch block.
+Ordinary calls propagate business errors by default. `try? expr` converts a business error to `null`. `try! expr` raises a panic carrying the original error. The expressions act on business errors.
 
-One marker covers calls in the entire following non-assignment expression. Parentheses, argument separators and statement endings bound its extent. Combine `try?` with `??` as `(try? expr) ?? fallback`. A wait that can fail is marked as `try await t`.
+Each expression covers the entire following non-assignment expression, bounded by parentheses, argument separators and statement endings. Combine `try?` with `??` as `(try? expr) ?? fallback`.
 
 <!-- xr-source:example 009-8-error-handling-example-009 -->
 ```xray @run
@@ -993,13 +984,13 @@ fn parse(s: string) throws(ParseErr) -> i64 {
     if (len(s) == 0) { throw ParseErr.Empty }
     return 42
 }
-fn forward(s: string) throws(ParseErr) -> i64 { return try parse(s) }
+fn forward(s: string) throws(ParseErr) -> i64 { return parse(s) }
 fn main() throws(ParseErr) {
-    print(try forward("ok"))
+    print(forward("ok"))
     print((try? parse("")) ?? 8080)
     print(try! parse("ok"))
 }
-try main()
+main()
 ```
 ```output
 42
@@ -1010,30 +1001,21 @@ try main()
 
 
 
-Calls in the protected `try { }` region count as marked. The region excludes closure bodies, nested functions and that try statement's own catch handlers. A nested handler can still belong to an outer try's protected region. Subtract the errors covered by catch clauses; the remainder and errors escaping handlers must fit the enclosing function's declaration. `throw` produces an error directly and needs no extra `try`. Top-level statements of the entry file and module-state initializers implicitly permit arbitrary errors, but propagation calls still require markers (§5.2.8). Only the entry file may contain executable top-level statements. `main` is an ordinary function: omission of `throws` means no business errors; a throwing `main` must declare them explicitly and be called with `try main()` from the entry file.
+Catch clauses handle matching business errors from the body of `try { }`. Its region excludes closure bodies, nested functions and its own handlers. A nested handler can still belong to an outer protected region. The enclosing function must declare errors that can still escape. Entry-file statements and module-state initializers propagate at their entry boundaries (§5.2.8). The entry file can call `main()` directly, and `main` is checked as an ordinary function.
 
-A missing marker and an undeclared escaping error are distinct diagnostics (registered numbers in §18.2, with implementation pending):
-
-<!-- xr-source:example 009-8-error-handling-example-010 -->
-```xray @error=E0330
-enum Failure { Bad }
-fn fail() throws(Failure) { throw Failure.Bad }
-fn main() throws(Failure) { fail() } // error: missing try
-try main()
-```
-<!-- /xr-source -->
+A business error that escapes beyond the function signature reports `E0331`.
 
 <!-- xr-source:example 009-8-error-handling-example-011 -->
 ```xray @error=E0331
 enum Failure { Bad }
 fn fail() throws(Failure) { throw Failure.Bad }
-fn caller() { try fail() } // error: undeclared escaping error
+fn caller() { fail() } // error: undeclared escaping error
 fn main() { caller() }
-try main()
+main()
 ```
 <!-- /xr-source -->
 
-Markers appear only where business errors can occur. A `try`, `try?` or `try!` whose extent has no business-error source is rejected with `E0336`. A try block with any ordinary catch also requires a source in its protected body; adding a panic handler grants no exemption. A try block with only a panic handler requires neither a business-error source nor static proof that its body may panic, but expression markers within that body are still checked independently.
+`try?`, `try!` and a try block with an ordinary catch report `E0336` when they have no business-error source. A try block with only a panic handler may stand on its own. Error expressions within it are checked independently.
 
 Sources include direct `throw`, calls declared to throw, and `await` or `scope` exposing business errors. The check uses declared signatures at the definition site: a call whose error type is `Never` does not count, and one whose error type mentions an unsubstituted type parameter counts as throwing, so instantiating that generic body with `Never` does not reject the body. A redundant marker at a caller that sees the complete `Never` instantiation still rejects. Actually evaluated arguments, defaults and generated initializers contribute their authentic error contracts. Nested function or closure definitions and the statement's own handlers do not contribute body sources. An inner `try?`, `try!` or ordinary catch consuming an error does not erase a source already present in an outer body; E0336 is not dead-handler analysis. Waiting on a `Task<T, Never>` is written `await t`, and sending on a channel is written `ch.send(v)`.
 
@@ -1067,9 +1049,9 @@ catch panic { print("panic") }
 fn add(a: i64, b: i64) -> i64 { return a + b }
 fn worker() -> i64 { return 1 }
 fn main() {
-    print(try add(1, 2))   // error: redundant try
+    print(try? add(1, 2))   // error: redundant try
     var t = go worker()
-    print(try await t)     // error: redundant try, the task cannot fail
+    print(try! await t)     // error: redundant try, the task cannot fail
 }
 main()
 ```
@@ -1245,10 +1227,10 @@ A cleanup block reads its outer bindings at exit. A movable owner read by the bl
 <!-- xr-source:example 009-8-error-handling-example-019 -->
 ```xray @fragment
 fn fetch(url: string) throws(IoErr | FetchErr) -> string {
-    var conn = try open(url)
+    var conn = open(url)
     defer { conn.close() }                   // conn is guaranteed to close
 
-    var data = try conn.read()
+    var data = conn.read()
     if (len(data) == 0) {
         throw FetchErr.Empty                 // defer still runs
     }
@@ -1300,9 +1282,9 @@ close failed
 enum CloseErr { Failed }
 fn close() throws(CloseErr) { throw CloseErr.Failed }
 fn main() {
-    defer { try close() } // error: error escapes cleanup
+    defer { close() } // error: error escapes cleanup
 }
-try main()
+main()
 ```
 <!-- /xr-source -->
 

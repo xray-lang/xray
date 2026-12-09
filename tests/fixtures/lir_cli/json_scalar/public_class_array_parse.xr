@@ -26,7 +26,7 @@ fn policy() -> JSON.UnknownFields {
 fn rejected(text: string, wanted: JSON.ParseError) {
     const before = constructors
     try {
-        const unexpected = try JSON.parse<Array<Item>>(text)
+        const unexpected = JSON.parse<Array<Item>>(text)
         print(len(unexpected))
         assert(false)
     } catch (error: JSON.ParseError) {

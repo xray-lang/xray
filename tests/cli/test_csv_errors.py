@@ -40,7 +40,7 @@ def main():
         save()
         if rejected:
             assert code == 1 and stdout.read_bytes() == b'', (name, code)
-            assert b'E0330: throwing call requires try or a try body' in stderr.read_bytes(), name
+            assert b'E0331: escaping error exceeds the declared throws type' in stderr.read_bytes(), name
         else:
             assert code == 0 and not stderr.read_bytes(), (name, code, stderr.read_bytes())
             if expected is not None:
@@ -67,7 +67,7 @@ def main():
             ('write', 'csv.stringify(CsvDocument())'),
         ):
             source = out / (name + '-unhandled.xr')
-            source.write_text('import csv\nimport { CsvDocument } from csv\n' + statement + '\n',
+            source.write_text('import csv\nimport { CsvDocument } from csv\nfn unhandled() { ' + statement + ' }\n',
                               encoding='utf-8', newline='\n')
             record['inputs'].append(fact(source))
             for mode in ('check', 'run', 'build'):

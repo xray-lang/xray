@@ -10,7 +10,7 @@ fn typedError() -> i64 {
     const task: Task<i64, WorkError> = go fn() throws(WorkError) -> i64 {
         throw WorkError.Failed{value: 42}
     }()
-    try { return try await task }
+    try { return await task }
     catch (error: WorkError) { return match(error) { WorkError.Failed{value} => value, } }
 }
 export fn main() -> i64 {

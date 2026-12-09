@@ -76,7 +76,7 @@ def method_parameter_cases(args, output, environment):
             '/*é😀*/ init(value:i64,value:i64=0) throws(Fault){this.value=value}\r\n'
             '/*é😀*/ pick(value:i64,value:i64=0) throws(Fault)->i64{return this.value+value}\r\n'
             'other(value:i64,other:i64=0)->i64{return value+other}\r\n}\r\n'
-            'var box=try Box(4)\r\nprint(try box.pick(5))\r\n').encode('utf-8')
+            'var box=Box(4)\r\nprint(box.pick(5))\r\n').encode('utf-8')
     source.write_bytes(text)
     report = output/'method-parameters.json'
     commands = []
@@ -144,8 +144,8 @@ def interface_parameter_cases(args, output, environment):
         'first(value:i64,other:i64) throws(Fault)->i64{return value+other}\r\n'
         'second(value:i64,other:i64) throws(Fault)->i64{return value+other}\r\n'
         '}\r\n'
-        'fn answer<T:Reader>(reader:T) throws(Fault)->i64{return try reader.first(4,5)}\r\n'
-        'print(try answer(Pair{}))\r\n').encode('utf-8')
+        'fn answer<T:Reader>(reader:T) throws(Fault)->i64{return reader.first(4,5)}\r\n'
+        'print(answer(Pair{}))\r\n').encode('utf-8')
     assert len(text) == 455 and hashlib.sha256(text).hexdigest() == 'd390c03a325d97a1c2e234092bebefd24aeb895e67e17cb26fed56907aec8251'
     source.write_bytes(text)
     report = output/'interface-parameters.json'
@@ -230,9 +230,9 @@ def interface_member_cases(args, output, environment):
         'read(value:i64) throws(Fault)->i64{return value}\r\n'
         'next(value:i64) throws(Fault)->i64{return value}\r\n'
         '}\r\n'
-        'fn first<T:Reader>(item:T) throws(Fault)->i64{return try item.read(4)}\r\n'
-        'fn second<T:Writer>(item:T) throws(Fault)->i64{return try item.read(5)}\r\n'
-        'print(try first(Pair{})+try second(Echo{}))\r\n'
+        'fn first<T:Reader>(item:T) throws(Fault)->i64{return item.read(4)}\r\n'
+        'fn second<T:Writer>(item:T) throws(Fault)->i64{return item.read(5)}\r\n'
+        'print(first(Pair{})+second(Echo{}))\r\n'
     ).encode('utf-8')
     assert len(text) == 713 and hashlib.sha256(text).hexdigest() == '7dcc1e33e8a6691c61d0328d6e68a9e5486e536a08e71343e7ef45173d6855a1'
     source.write_bytes(text)
@@ -300,8 +300,8 @@ def nominal_method_cases(args, output, environment):
         '/*é😀*/ pick(delta:i64=0) throws(Fault)->i64{return this.value+delta}\r\n'
         '/*é😀*/ pick(delta:i64=0) throws(Fault)->i64{return this.value+delta}\r\n'
         '}\r\n'
-        'fn first<T>(tag:T) throws(Fault)->i64{var box=try Box();return try box.pick()}\r\n'
-        'print(try first<i64>(0)+try Pair{value:5}.pick())\r\n'
+        'fn first<T>(tag:T) throws(Fault)->i64{var box=Box();return box.pick()}\r\n'
+        'print(first<i64>(0)+try Pair{value:5}.pick())\r\n'
     ).encode('utf-8')
     assert len(text) == 551 and hashlib.sha256(text).hexdigest() == '4c0d9ea033a9724581e496efb2272ef93b1ed8d0929e1e1488e56a3cd6c20b85'
     source.write_bytes(text)
@@ -368,9 +368,9 @@ def closure_parameter_cases(args, output, environment):
             '/*é😀*/ const a=fn(value:i64,value:i64) throws(Fault)->i64{return value+offset}\r\n'
             '/*é😀*/ const b=(value:i64,value:i64)=>value+offset\r\n'
             '/*é😀*/ fn local(value:i64,value:i64) throws(Fault)->i64{return value+offset}\r\n'
-            'return try a(1,2)+b(1,2)+try local(1,2)\r\n'
+            'return a(1,2)+b(1,2)+local(1,2)\r\n'
             '}\r\n'
-            'print(try answer<i64>(0))\r\n').encode('utf-8')
+            'print(answer<i64>(0))\r\n').encode('utf-8')
     assert len(text) == 365 and hashlib.sha256(text).hexdigest() == '49606ae78aec27c81129b9d1de6f6cd40243b775328c1a270668002443662b05'
     source.write_bytes(text)
     report = output/'closure-parameters.json'
@@ -433,7 +433,7 @@ def closure_parameter_cases(args, output, environment):
         'own-generic': ('const f=fn<T>(value:T)->T{return value}\n', 'generic anonymous function syntax is not yet supported by the compiler'),
         'const-capture': ('fn outer(){const value=1;const f=fn(){value=2}}\n', 'assignment requires a mutable binding'),
         'local-name': ('fn outer(){fn local(){};fn local(){}}\n', 'duplicate local name'),
-        'declared-error': ('enum Fault{Bad}\nfn fail() throws(Fault)->i64{throw Fault.Bad}\nconst f:fn() throws(Fault)->i64=fn() throws(Never)->i64{return try fail()}\n', 'E0331: escaping error exceeds the declared throws type; catch it or declare throws'),
+        'declared-error': ('enum Fault{Bad}\nfn fail() throws(Fault)->i64{throw Fault.Bad}\nconst f:fn() throws(Fault)->i64=fn() throws(Never)->i64{return fail()}\n', 'E0331: escaping error exceeds the declared throws type; catch it or declare throws'),
         'context-type': ('const f:fn(i64)->i64=fn(value:string)->i64{return 9}\n', 'callable conversion may only weaken its outer execution contract')}
     guards.update({'self-conflict': ('fn outer(){fn local(local:i64)->i64{return local(0)}}\n', 'indirect call requires its declared signature'), 'this-keyword': ('const f=fn(this:i64)->i64{return this}\n', "'this' is a keyword and cannot be used as an identifier")})
     for name, (program, reason) in guards.items():

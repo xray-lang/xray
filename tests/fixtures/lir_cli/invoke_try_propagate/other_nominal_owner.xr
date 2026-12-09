@@ -2,7 +2,7 @@ import { scalar } from "./modules/origin"
 import { TransferError } from "./modules/other_origin"
 
 fn caller() throws(TransferError) -> i64 {
-    return try scalar(false)
+    return scalar(false)
 }
 
-print(try caller())
+print(caller())

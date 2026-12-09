@@ -1,2 +1,2 @@
 const (ch, rx) = Channel<i64>(1)
-try ch.send(1)
+try! ch.send(1)

@@ -8,5 +8,5 @@ export fn collectionAt<Tag, T: JSON.Decodable>(tag: Tag, root: JSON.Value, path:
 }
 
 export fn requireCollection<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> T {
-    return try JSON.require(root, path)
+    return JSON.require(root, path)
 }

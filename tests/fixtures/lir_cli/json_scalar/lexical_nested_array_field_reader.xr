@@ -15,5 +15,5 @@ export fn defaultsUsed() -> i64 { return defaults }
 
 export fn parsePacket(text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject)
     throws(JSON.ParseError) -> Packet {
-    return try JSON.parse<Packet>(unknown: unknown, text: text)
+    return JSON.parse<Packet>(unknown: unknown, text: text)
 }

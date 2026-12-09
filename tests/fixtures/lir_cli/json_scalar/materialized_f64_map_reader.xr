@@ -13,6 +13,6 @@ export fn find(value: JSON.Value, path: JSON.Path) -> Map<string, f64>? {
 }
 
 export fn requireMap(value: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Map<string, f64> {
-    return try JSON.require<Map<string, f64>>(value, path)
+    return JSON.require<Map<string, f64>>(value, path)
 }
 export fn anchor() -> i64 { return try! JSON.parse<i64>("2") }

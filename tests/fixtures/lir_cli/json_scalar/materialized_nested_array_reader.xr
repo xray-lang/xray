@@ -11,9 +11,9 @@ export fn findOptionalMatrix(root: JSON.Object, path: JSON.Path) -> Array<Array<
 }
 
 export fn requireMatrix(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Array<Array<i64>> {
-    return try JSON.require<Array<Array<i64>>>(root, path)
+    return JSON.require<Array<Array<i64>>>(root, path)
 }
 
 export fn requireOptionalMatrix(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Array<Array<i64>>? {
-    return try JSON.require<Array<Array<i64>>?>(path: path, root: root)
+    return JSON.require<Array<Array<i64>>?>(path: path, root: root)
 }

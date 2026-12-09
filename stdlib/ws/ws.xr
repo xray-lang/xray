@@ -239,7 +239,7 @@ fn _bytesToString(data: Array<u8>, start: i64, end: i64) -> string? {
 }
 
 fn _randomBytes(n: i64) throws(CryptoError) -> Array<u8> {
-    return _hexBytes(try crypto.randomBytes(n))
+    return _hexBytes(crypto.randomBytes(n))
 }
 
 fn _header(headers: string, name: string) -> string? {
@@ -796,8 +796,7 @@ export final class WsMessage {
     text() -> string? {
         const payload = this.data
         if (payload == null) { return null }
-        const bytes = payload!
-        return try? string.fromUtf8(bytes[:])
+        return try? string.fromUtf8(payload[:])
     }
 }
 

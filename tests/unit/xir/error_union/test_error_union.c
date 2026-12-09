@@ -467,7 +467,7 @@ static void history_case(bool erased) {
     XrXirInstance *instance=NULL;CHECK(xr_xir_instance_generation_new(&config,&instance)==XR_XIR_CALL_READY);
     const char *inputs[]={"enum First{Bad{message:string}}\nenum Second{Bad}\n"
         "fn make() throws(First|Second)->i64{throw First.Bad{message:\"owned é\\0界\"}}\nconst f=make\n",
-        "enum Shift{Tag}\nconst shifted=Shift.Tag\nexport fn escaped() throws(First|Second)->i64{return try make()}\n"};
+        "enum Shift{Tag}\nconst shifted=Shift.Tag\nexport fn escaped() throws(First|Second)->i64{return make()}\n"};
     uint32_t escaped=UINT32_MAX;
     for (unsigned i=0;i<2;++i) {
         size_t length=strlen(inputs[i]);char *bytes=xr_malloc(length+1);CHECK(bytes);memcpy(bytes,inputs[i],length+1);
@@ -497,52 +497,52 @@ static void history_case(bool erased) {
 }
 static void inferred_source_cases(void) {
     source_case("enum B{Bad}\nenum A{Bad}\nfn value() throws(B|A)->i64{throw B.Bad}\n"
-        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return try callback()}\n"
+        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return callback()}\n"
         "export fn answer()->i64{try{return wrap(value)}catch(e:B){return 42}catch(e){return -1}}\nprint(answer())\n",
         0,NULL,XR_XIR_OK,42);
 }
 static void inferred_constraints_cases(void) {
     source_case("enum B{Bad{payload:fn()->i64}}\nenum A{Bad}\nfn value() throws(B|A)->i64{return 42}\n"
-        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return try callback()}\n"
+        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return callback()}\n"
         "export fn answer()->i64{try{return wrap(value)}catch(e){return -1}}\nprint(answer())\n",0,NULL,XR_XIR_OK,42);
     source_case("enum B{Bad{payload:fn()->i64}}\nenum A{Bad}\nfn value() throws(B|A)->i64{return 42}\n"
-        "fn wrap<E:Error & Sendable>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return try callback()}\n"
+        "fn wrap<E:Error & Sendable>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return callback()}\n"
         "export fn answer()->i64{try{return wrap(value)}catch(e){return -1}}\nprint(answer())\n",0,NULL,XR_XIR_BAD_TYPE,0);
     source_case("enum B{Bad}\nenum A{Bad}\nfn value() throws(B|A)->i64{throw B.Bad}\n"
-        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return try callback()}\n"
+        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return callback()}\n"
         "fn folded()->i64{try{return wrap(value)}catch(e:B){return 42}catch(e){return -1}}\n"
         "export fn answer()->i64{return comptime folded()}\nprint(answer())\n",0,NULL,XR_XIR_OK,42);
 }
 static void inferred_residual_cases(void) {
     source_case("enum A{Bad}\nfn value() throws(A)->i64{throw A.Bad}\n"
-        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return try callback()}\n"
+        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return callback()}\n"
         "export fn answer()->i64{try{return wrap(value)}catch(e:A){return 42}}\nprint(answer())\n",0,NULL,XR_XIR_OK,42);
     source_case("enum A{Bad}\nfn value()->i64{return 42}\n"
-        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return try callback()}\n"
+        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return callback()}\n"
         "export fn answer()->i64{try{return wrap(value)}catch(e:A){return -1}}\nprint(answer())\n",0,NULL,XR_XIR_OK,42);
     source_case("enum B{Bad}\nenum A{Bad}\nenum C{Bad}\nfn value() throws(B|A|C)->i64{throw C.Bad}\n"
-        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return try callback()}\n"
+        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return callback()}\n"
         "export fn answer()->i64{try{return wrap(value)}catch(e:C){return 42}catch(e){return -1}}\nprint(answer())\n",3,"C",XR_XIR_OK,42);
     source_case("enum B{Bad}\nenum A{Bad}\nfn value() throws(Error)->i64{throw B.Bad}\n"
-        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return try callback()}\n"
+        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return callback()}\n"
         "export fn answer()->i64{try{return wrap(value)}catch(e:B){return 42}catch(e){return -1}}\nprint(answer())\n",0,NULL,XR_XIR_OK,42);
     source_case("enum B{Bad}\nenum A{Bad}\nfn value() throws(B|A)->i64{throw B.Bad}\n"
-        "fn wrap<E:Error,F:Error>(anchor:F,callback:fn() throws(E|F)->i64) throws(E|F)->i64{return try callback()}\n"
+        "fn wrap<E:Error,F:Error>(anchor:F,callback:fn() throws(E|F)->i64) throws(E|F)->i64{return callback()}\n"
         "export fn answer()->i64{try{return wrap(A.Bad,value)}catch(e:B){return 42}catch(e){return -1}}\nprint(answer())\n",0,NULL,XR_XIR_OK,42);
     source_case("enum B{Bad}\nenum A{Bad}\nfn value() throws(B|A)->i64{throw B.Bad}\n"
-        "struct Box<T>{value:T;wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return try callback()}}\n"
+        "struct Box<T>{value:T;wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return callback()}}\n"
         "export fn answer()->i64{const box=Box<i64>{value:1};try{return box.wrap(value)}catch(e:B){return 42}catch(e){return -1}}\nprint(answer())\n",0,NULL,XR_XIR_OK,42);
     source_case("enum A{Bad}\nfn value()->i64{return 42}\n"
-        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return try callback()}\nwrap(value)\n",0,NULL,XR_XIR_BAD_TYPE,0);
+        "fn wrap<E:Error>(callback:fn() throws(E|A)->i64) throws(E|A)->i64{return callback()}\nwrap(value)\n",0,NULL,XR_XIR_BAD_TYPE,0);
     source_case("enum B{Bad}\nenum A{Bad}\nfn value() throws(B|A)->i64{throw B.Bad}\n"
-        "fn wrap<E:Error,F:Error>(callback:fn() throws(E|F)->i64) throws(E|F)->i64{return try callback()}\ntry wrap(value)\n",0,NULL,XR_XIR_BAD_TYPE,0);
+        "fn wrap<E:Error,F:Error>(callback:fn() throws(E|F)->i64) throws(E|F)->i64{return callback()}\ntry wrap(value)\n",0,NULL,XR_XIR_BAD_TYPE,0);
 }
 static void generic_source_cases(void) {
     source_case("enum A{Bad}\nenum B{Bad}\nfn worker() throws(A|B)->i64{throw B.Bad}\n"
-        "export fn answer()->i64{const task:Task<i64,A|B>=go worker();try{return try await task}catch(e:B){return 42}catch(e){return -1}}\nprint(answer())\n",
+        "export fn answer()->i64{const task:Task<i64,A|B>=go worker();try{return await task}catch(e:B){return 42}catch(e){return -1}}\nprint(answer())\n",
         0,NULL,XR_XIR_OK,42);
     source_case("enum A{Bad}\nenum B{Bad}\nfn values()->Iterator<i64,A|B>{yield 1;throw B.Bad}\n"
-        "export fn answer()->i64{const it=values();try{return try it.next()+try it.next()}catch(e:B){return 42}catch(e){return -1}}\nprint(answer())\n",
+        "export fn answer()->i64{const it=values();try{return it.next()+it.next()}catch(e:B){return 42}catch(e){return -1}}\nprint(answer())\n",
         0,NULL,XR_XIR_OK,42);
     source_case("enum A{Bad}\nenum B{Bad}\nenum Tag<E:Error>{Empty}\n"
         "export fn answer()->i64{const n=Tag<Never>.Empty;const a=Tag<A>.Empty;const u=Tag<A|B>.Empty;return 42}\nprint(answer())\n",
@@ -560,7 +560,7 @@ static void generic_source_cases(void) {
         0,NULL,XR_XIR_OK,42);
     source_case("enum A{Bad}\nenum B{Bad}\ninterface Reader<T>{pick<E:Error>(value:T) throws(E|A)->i64}\n"
         "struct Box implements Reader<i64>{pick<E:Error>(value:i64) throws(E|A)->i64{throw A.Bad}}\n"
-        "fn use<T:Reader<i64>>(box:T) throws(A|B)->i64{return try box.pick<A|B>(7)}\n"
+        "fn use<T:Reader<i64>>(box:T) throws(A|B)->i64{return box.pick<A|B>(7)}\n"
         "export fn answer()->i64{try{return use(Box{})}catch(e:A){return 42}catch(e){return -1}}\nprint(answer())\n",0,NULL,XR_XIR_OK,42);
     source_case("enum A{Bad}\nenum B{Bad}\ninterface Reader{read() throws(A)->i64}\n"
         "struct Box implements Reader{read() throws(A|B)->i64{throw B.Bad}}\n",0,NULL,XR_XIR_BAD_TYPE,0);

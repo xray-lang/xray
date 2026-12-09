@@ -2,7 +2,7 @@ import {read, relay} from "./generic-forward"
 
 fn reject(text: string, expected: JSON.ParseError) {
     try {
-        const row = try read<Array<Array<i64>>?>(text)
+        const row = read<Array<Array<i64>>?>(text)
         print(row == null)
         assert(false)
     } catch (error: JSON.ParseError) {

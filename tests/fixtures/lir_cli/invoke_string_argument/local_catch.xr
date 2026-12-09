@@ -7,7 +7,7 @@ fn read(value: string, same: string, ok: bool) throws(ReadError) -> i64 {
 fn probe(ok: bool) {
     const local = "猫\0" + "x"
     try {
-        print(try read(local, local, ok))
+        print(read(local, local, ok))
         print(len(local))
     } catch (error: ReadError) {
         print(match (error) { ReadError.Invalid { count } => count })

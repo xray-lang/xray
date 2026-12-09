@@ -21,7 +21,7 @@ fn verify() {
         relay(view)
         print(view[0])
         try {
-            try putThenStop(view)
+            putThenStop(view)
             assert(false)
         } catch (reason: Stop) {
             assertEqual(reason, Stop.AfterWrite)

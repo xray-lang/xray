@@ -146,7 +146,7 @@ static void scope_raw_controls(const XrXirCompileContext *context) {
 }
 static void scope_typed_exit_controls(const XrXirCompileContext *context) {
     const char text[]="enum Failure{Bad}\nfn worker() throws(Failure){throw Failure.Bad}\n"
-        "fn run() throws(Failure){try scope{go worker()}}";
+        "fn run() throws(Failure){scope{go worker()}}";
     XrXirSourceResult source={0};CHECK(check(context,text,&source,NULL)==XR_XIR_OK);
     const XrXirModule *original=xr_xir_compile_artifact_module(source.checked);
     const XrXirConstruction *construction=xr_xir_compile_artifact_construction(source.checked);
@@ -191,7 +191,7 @@ static void scope_cleanup_error_controls(const XrXirCompileContext *context) {
     const char *text="enum Body{Failed}\nenum Child{Failed}\n"
         "fn bodyError()throws(Body){throw Body.Failed}\n"
         "fn worker()throws(Child){throw Child.Failed}\n"
-        "fn run()throws(Body|Child){try{try scope{go worker();throw Body.Failed}}"
+        "fn run()throws(Body|Child){try{scope{go worker();throw Body.Failed}}"
         "catch(error:Body){throw error}catch(error:Child){throw error}}";
     XrXirSourceResult source={0};CHECK(check(context,text,&source,NULL)==XR_XIR_OK);
     const XrXirModule *original=xr_xir_compile_artifact_module(source.checked);

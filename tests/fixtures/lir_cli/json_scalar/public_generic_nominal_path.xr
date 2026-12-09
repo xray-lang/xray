@@ -19,7 +19,7 @@ struct Message {
 fn expectPathError(root: JSON.Value, path: JSON.Path, expected: JSON.PathError, text: string) {
     var caught = false
     try {
-        const unexpected = try requireValue<Message, bool>(root, path, false)
+        const unexpected = requireValue<Message, bool>(root, path, false)
     } catch (error: JSON.PathError) {
         assertEqual(error, expected)
         print(text)

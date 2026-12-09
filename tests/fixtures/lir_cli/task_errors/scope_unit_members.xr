@@ -3,7 +3,7 @@ fn step(n: i64) throws(Failure) {
     if (n == 3) { throw Failure.Worst }
 }
 fn run(n: i64) throws(Failure) {
-    try scope {
+    scope {
         go step(1)
         go step(n)
         go step(2)

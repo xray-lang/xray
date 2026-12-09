@@ -8,7 +8,7 @@ fn read(which: i64) throws(ReadError) -> Array<u8> {
 
 fn exercise(which: i64) {
     try {
-        const bytes = try read(which)
+        const bytes = read(which)
         print(len(bytes))
         if (len(bytes) > 0) { print(bytes[0] as i64) }
     } catch (e: ReadError) {

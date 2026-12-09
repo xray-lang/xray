@@ -31,7 +31,7 @@ export fn findRows<Tag, T: JSON.Decodable>(tag: Tag, root: JSON.Value, path: JSO
 }
 
 export fn requireRows<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> T {
-    return try JSON.require<T>(root, path)
+    return JSON.require<T>(root, path)
 }
 
 export fn retained(input: JSON.Value) -> Map<string, Ticket>? {

@@ -10,7 +10,7 @@ fn verify(fail: bool) {
     var text = ""
     for (var i = 0; i < 3; i++) { text = text + "a" }
     try {
-        print(try read(fail))
+        print(read(fail))
         print(values[0])
         print(text)
     } catch (e: Failure) {

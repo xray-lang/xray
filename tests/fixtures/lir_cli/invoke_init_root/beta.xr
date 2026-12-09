@@ -11,5 +11,5 @@ fn initialize(seed: i64, fail: bool) throws(BetaStartupError) -> i64 {
 }
 
 const fail: bool = shouldFail("beta")
-const first: i64 = try initialize(alphaReady, fail)
+const first: i64 = initialize(alphaReady, fail)
 export const betaReady: i64 = record("beta:later", first + 1)

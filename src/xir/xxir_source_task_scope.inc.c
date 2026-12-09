@@ -96,15 +96,13 @@ static bool source_task_scope_transfer(SourceContext *ctx,AstNode *node,uint32_t
     }
     return true;
 }
-static bool source_task_scope(SourceContext *ctx,AstNode *node,bool marked) {
+static bool source_task_scope(SourceContext *ctx,AstNode *node) {
     ScopeBlockNode *scope=&node->as.scope_block;SourceFunction *body=ctx->bodies+ctx->function;
     if(!scope->body||scope->body->type!=AST_BLOCK||ctx->identities[ctx->function].cleanup_owner||
         (scope->scope_mode!=XR_SOURCE_SCOPE_NORMAL&&scope->scope_mode!=XR_SOURCE_SCOPE_ISOLATED))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"scope requires a real lexical block and supported mode");
     SourceScopeScan scan={ctx,0,0};if(!source_scope_member(scope->body,&scan))return false;
     if(!scan.count)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"scope has no direct go member; use an ordinary block");
-    SourceTryRegion *region=marked ? source_try_region_begin(ctx,node) : NULL;
-    if(marked&&!region)return false;
     uint32_t frontier=body->frontier;
     SourceTaskScope group={.parent=ctx->task_scope,.function=ctx->function,.handler=body->local_handler,
         .body_error=XR_XIR_NEVER,.child_error=XR_XIR_NEVER,.mode=scope->scope_mode,.error_context=body->error_context};
@@ -114,9 +112,9 @@ static bool source_task_scope(SourceContext *ctx,AstNode *node,bool marked) {
     if(!source_recipe_append(ctx,(XrXirInstruction){XR_XIR_SCOPE_BEGIN,group.group.type,{0},{0},scope->scope_mode,{0}},&group.group))return false;
     ctx->task_scope=&group;bool ok=statement(ctx,scope->body,false);ctx->task_scope=group.parent;
     if(ok&&group.body_error!=XR_XIR_NEVER)
-        ok=source_local_accept(ctx,node,group.body_error,marked||group.handler!=NULL,group.handler,false);
+        ok=source_local_accept(ctx,node,group.body_error,group.handler,false);
     if(ok&&group.child_error!=XR_XIR_NEVER) {
-        ok=source_local_accept(ctx,node,group.child_error,marked||group.handler!=NULL,group.handler,false)&&
+        ok=source_local_accept(ctx,node,group.child_error,group.handler,false)&&
             source_task_type(ctx,node,XR_XIR_UNIT,group.child_error,&group.group.type);
         if(ok) {
             if(body->region_sealed||group.begin>=body->count||
@@ -134,6 +132,5 @@ static bool source_task_scope(SourceContext *ctx,AstNode *node,bool marked) {
             source_recipe_append(ctx,(XrXirInstruction){XR_XIR_CLEANUP_LEAVE,XR_XIR_UNIT,{0},{body->block_count},frontier,{0}},NULL);
         body->frontier=frontier;if(ok)ok=begin_block(ctx);
     } else body->frontier=frontier;
-    if(region)body->active_try=region->parent;
     return ok;
 }

@@ -397,7 +397,7 @@ def check_fence_expectations(root: Path) -> list[str]:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     errors: list[str] = []
-    for expectation in ("", " @run", " @check", " @fragment", " @error=E0330"):
+    for expectation in ("", " @run", " @check", " @fragment", " @error=E0331"):
         source = (
             f"```xray @id=example{expectation}\nprint(1)\n```\n"
             "```output\n1\n```\n\n"
@@ -422,9 +422,8 @@ def check_fence_expectations(root: Path) -> list[str]:
         return errors + [f"cannot load {snippet_path}"]
     snippets = importlib.util.module_from_spec(snippet_spec)
     snippet_spec.loader.exec_module(snippets)
-    for entry in ("main()", "try main()"):
-        if snippets.classify(f"fn main() {{ print(1) }}\n{entry}\n") != "runnable":
-            errors.append(f"entry call silently classified as a fragment: {entry}")
+    if snippets.classify("fn main() { print(1) }\nmain()\n") != "runnable":
+        errors.append("entry call silently classified as a fragment")
     return errors
 
 

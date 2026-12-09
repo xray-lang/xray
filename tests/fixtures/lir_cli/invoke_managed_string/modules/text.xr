@@ -11,7 +11,7 @@ export fn produce(mark: i64) throws(TextFailure) -> string {
 }
 
 export fn forward(mark: i64) throws(TextFailure) -> string {
-    const value = try produce(mark)
+    const value = produce(mark)
     print("relay")
     return value
 }

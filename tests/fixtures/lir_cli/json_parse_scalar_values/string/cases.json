@@ -10,6 +10,6 @@
     "stderr": ""
   },
   "missing_try": {
-    "source_error": ":2:17: error: E0330: throwing call requires try or a try body"
+    "source_error": ":2:17: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `json.ParseError`)"
   }
 }

@@ -31,7 +31,7 @@ fn showPublicFields() {
 }
 struct Reading { measurement: f64 }
 fn encodeReading(number: f64) throws(JSON.EncodeError) -> string {
-    return try JSON.stringify(Reading{measurement: number})
+    return JSON.stringify(Reading{measurement: number})
 }
 fn showEncodeError() {
     try { encodeReading(-infinity()) }

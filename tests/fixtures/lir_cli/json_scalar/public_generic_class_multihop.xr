@@ -23,18 +23,18 @@ class Parcel {
 fn parseLeaf<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields)
     throws(JSON.ParseError) -> T {
     trace = trace + "l"
-    return try JSON.parse<T>(text: text, unknown: unknown)
+    return JSON.parse<T>(text: text, unknown: unknown)
 }
 
 fn middle<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields)
     throws(JSON.ParseError) -> T {
     trace = trace + "m"
-    return try parseLeaf<T>(text: text, unknown: unknown)
+    return parseLeaf<T>(text: text, unknown: unknown)
 }
 
 fn read<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields = defaultPolicy())
     throws(JSON.ParseError) -> T {
-    return try middle<T>(text: text, unknown: unknown)
+    return middle<T>(text: text, unknown: unknown)
 }
 
 fn verify() {

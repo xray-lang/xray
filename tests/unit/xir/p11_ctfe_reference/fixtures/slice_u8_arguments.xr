@@ -15,7 +15,7 @@ fn answer()->i64 {
     {
         const view:Slice<u8>=xs[:]
         total=forward(view)+len(view)+pair(view,view)
-        try { const unexpected=try fail(view); total=total+unexpected }
+        try { const unexpected=fail(view); total=total+unexpected }
         catch(e:Problem) { total=total+len(view) }
     }
     xs[1]=37

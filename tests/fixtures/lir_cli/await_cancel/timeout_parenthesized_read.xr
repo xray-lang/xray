@@ -2,6 +2,6 @@ fn value() -> i64 { return 42 }
 fn main() throws(Timeout) {
     var task = go value()
     var milliseconds = 100
-    print(try Task.timeout(((task)), ((milliseconds))))
+    print(Task.timeout(((task)), ((milliseconds))))
 }
-try main()
+main()

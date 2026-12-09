@@ -38,7 +38,7 @@ fn verify() {
 
     var retained = try! JSON.parse<Array<Array<f64>>>("[[7.25]]")
     try {
-        retained = try JSON.parse<Array<Array<f64>>>("[[1], [2, -1e309]]")
+        retained = JSON.parse<Array<Array<f64>>>("[[1], [2, -1e309]]")
         print("unexpected")
     } catch (fault: JSON.ParseError) { print(fault) }
     print(retained[0][0])

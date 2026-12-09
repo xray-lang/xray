@@ -14,14 +14,14 @@ fn lookup(options: Options, index: i64) throws(Failure) -> string {
 }
 
 fn wrapper(options: Options, index: Index) throws(Failure) -> string {
-    return try lookup(options, index.value)
+    return lookup(options, index.value)
 }
 
 fn run() {
     const names = ["first", "second"]
     const config = Options{ header: Header.Names { values: names } }
     print(try! wrapper(config, Index{ value: 1 }))
-    try { print(try lookup(Options{ header: Header.Names { values: ["temporary"] } }, 7)) }
+    try { print(lookup(Options{ header: Header.Names { values: ["temporary"] } }, 7)) }
     catch (e: Failure) { print(e == Failure.Missing) }
     print(try! lookup(config, 0))
 }

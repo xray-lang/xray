@@ -27,7 +27,7 @@ export fn collectRates(keys: Array<string>, values: Array<f64>) throws(Fault) ->
     var rates = Map<string, f64>()
     var index = 0
     while (index < 3) {
-        const key = try numericKey(keys, index)
+        const key = numericKey(keys, index)
         rates.set(key, values[index])
         index += 1
     }

@@ -1,4 +1,4 @@
 enum Failure { Bad }
 fn read() throws(Failure)->i64{throw Failure.Bad}
-fn value(x:i64=try read())->i64{return x}
-print(try value(42))
+fn value(x:i64=read())->i64{return x}
+print(try? value(42))

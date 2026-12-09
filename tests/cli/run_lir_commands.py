@@ -256,7 +256,7 @@ def main() -> None:
             ("redundant_root_capture_pure", b"E0336: try body has no business-error source"),
             ("redundant_root_capture_root", b"E0336: try body has no business-error source"),
             ("redundant_root_capture_fixed", b"E0336: try body has no business-error source"),
-            ("signature_missing_try", b"E0330: throwing call requires try or a try body"),
+            ("signature_missing_try", b"E0331: escaping error exceeds the declared throws type"),
             ("signature_redundant_try", b"E0336: try expression has no business-error source"),
         )
         for name, diagnostic in rejected_effects:

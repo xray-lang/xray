@@ -11,8 +11,8 @@ fn runCallback(body: fn() throws(CallbackError)) {
 }
 
 runCallback(fn() throws(CallbackError) {
-    const value = try leaf(false)
+    const value = leaf(false)
     print(value)
-    try leaf(true)
+    leaf(true)
     print("unreachable")
 })

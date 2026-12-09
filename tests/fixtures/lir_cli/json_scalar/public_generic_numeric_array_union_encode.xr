@@ -18,7 +18,7 @@ fn runCases() {
     const rejected: Array<f64> = [0.0, f64.tryParse("1e400")!]
     const invalid: i64 | Array<f64> = rejected
     try {
-        print(try forward(invalid))
+        print(forward(invalid))
     } catch (error: JSON.EncodeError) {
         print(error)
     }

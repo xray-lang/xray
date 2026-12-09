@@ -41,14 +41,14 @@ fn verifyArrays(root: JSON.Object, value: JSON.Value) {
     assert(caught == null)
 
     try {
-        const discarded = try requireMaterialized<Array<string>?>(value, ["badWords"])
+        const discarded = requireMaterialized<Array<string>?>(value, ["badWords"])
         print(discarded != null)
     } catch (error: JSON.PathError) {
         assertEqual(error, JSON.PathError.TypeMismatch)
         print("bad array member")
     }
     try {
-        const discarded = try requireMaterialized<Array<i64>?>(value, ["words", -1])
+        const discarded = requireMaterialized<Array<i64>?>(value, ["words", -1])
         print(discarded != null)
     } catch (error: JSON.PathError) {
         assertEqual(error, JSON.PathError.NotFound)
@@ -76,14 +76,14 @@ fn verifyMaps(root: JSON.Object, value: JSON.Value) {
     assert(try! requireMaterialized<Map<string, string>?>(value, ["nil"]) == null)
 
     try {
-        const discarded = try requireMaterialized<Map<string, string>?>(value, ["badNames"])
+        const discarded = requireMaterialized<Map<string, string>?>(value, ["badNames"])
         print(discarded != null)
     } catch (error: JSON.PathError) {
         assertEqual(error, JSON.PathError.TypeMismatch)
         print("bad map member")
     }
     try {
-        const discarded = try requireMaterialized<Map<string, string>?>(value, ["nil", "name"])
+        const discarded = requireMaterialized<Map<string, string>?>(value, ["nil", "name"])
         print(discarded != null)
     } catch (error: JSON.PathError) {
         assertEqual(error, JSON.PathError.NotFound)

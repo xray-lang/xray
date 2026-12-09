@@ -7,7 +7,7 @@ fn mutate(fail: bool) throws(Refusal) -> i64 {
     return 10
 }
 fn relay(fail: bool) throws(Refusal) -> i64 {
-    return try mutate(fail)
+    return mutate(fail)
 }
 fn probe(fail: bool) {
     var view: Slice<u8> = bytes[0:2]

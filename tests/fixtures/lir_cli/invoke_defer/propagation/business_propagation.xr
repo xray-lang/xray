@@ -8,11 +8,11 @@ fn leaf(mark: i64) throws(Refusal) -> i64 {
 
 fn relay(mark: i64) throws(Refusal) -> i64 {
     defer { print(202) }
-    const value = try leaf(mark)
+    const value = leaf(mark)
     print(99)
     return value
 }
 
 print("entered")
-print(try relay(23))
+print(relay(23))
 print("finished")

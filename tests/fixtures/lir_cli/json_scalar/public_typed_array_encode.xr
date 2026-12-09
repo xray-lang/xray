@@ -4,7 +4,7 @@ struct Sample {
 }
 
 fn encodeNumbers(values: Array<f64>) throws(JSON.EncodeError) -> string {
-    return try JSON.stringify(values)
+    return JSON.stringify(values)
 }
 
 fn verify() {

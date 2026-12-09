@@ -1,16 +1,16 @@
 fn forward<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(text)
+    return JSON.parse<T>(text)
 }
-fn integer(text: string) throws(JSON.ParseError) -> i64 { return try forward<i64>(text) }
-fn floating(text: string) throws(JSON.ParseError) -> f64 { return try forward<f64>(text) }
+fn integer(text: string) throws(JSON.ParseError) -> i64 { return forward<i64>(text) }
+fn floating(text: string) throws(JSON.ParseError) -> f64 { return forward<f64>(text) }
 fn namedPolicy() throws(JSON.ParseError) -> i64 {
-    return try JSON.parse<i64>(text: (noteText() ? "17" : "71"), unknown: getPolicy())
+    return JSON.parse<i64>(text: (noteText() ? "17" : "71"), unknown: getPolicy())
 }
 fn explicitReject() throws(JSON.ParseError) -> i64 {
-    return try JSON.parse<i64>("23", unknown: JSON.UnknownFields.Reject)
+    return JSON.parse<i64>("23", unknown: JSON.UnknownFields.Reject)
 }
 fn explicitIgnore() throws(JSON.ParseError) -> f64 {
-    return try JSON.parse<f64>("2.5", unknown: JSON.UnknownFields.Ignore)
+    return JSON.parse<f64>("2.5", unknown: JSON.UnknownFields.Ignore)
 }
 
 var trace:i64 = 0

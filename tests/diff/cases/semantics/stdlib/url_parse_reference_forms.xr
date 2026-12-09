@@ -16,7 +16,7 @@ fn failure(e: UrlError) -> string {
 }
 
 fn describe(text: string) throws(UrlError) -> string {
-    const u = try url.parse(text)
+    const u = url.parse(text)
     return "${u.protocol}|${u.username}|${u.password}|${u.hostname}|${u.port}|${u.pathname}|${u.search}|${u.hash}|${u.origin}\n  ${url.format(u)}"
 }
 

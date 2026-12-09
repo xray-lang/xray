@@ -6,7 +6,7 @@ fn boolRows() {
     print(rows[1][0])
     print(rows[1][1])
     try {
-        rows = try read<Array<Array<bool>>>("[[false],[1]]", JSON.UnknownFields.Ignore)
+        rows = read<Array<Array<bool>>>("[[false],[1]]", JSON.UnknownFields.Ignore)
     } catch (error: JSON.ParseError) {
         print(error)
     }

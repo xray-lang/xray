@@ -57,7 +57,8 @@ static bool source_string_bytes_call(SourceContext *ctx,AstNode *node,SourceValu
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},arguments+i)) return false;
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_VIEW_NEW,result,{0},{0},1,{0}},arguments,3,value);
 }
-static bool source_slice_root(SourceContext *ctx,AstNode *node,SourceValue *root,bool *reborrow) {
+static bool source_slice_root(SourceContext *ctx,AstNode *node,uint32_t view_kind,
+    SourceValue *root,bool *reborrow) {
     while (node && node->type==AST_GROUPING) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         node=node->as.grouping;
@@ -67,13 +68,22 @@ static bool source_slice_root(SourceContext *ctx,AstNode *node,SourceValue *root
     SourceName *binding=visible_name(ctx,node->as.variable.name);
     if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"borrowed range requires a stable typed binding");
+    XrXirType read_type=source_symbol_type(ctx,binding);
     uint32_t kind=0;XrXirType element=XR_XIR_UNIT;
-    *reborrow=source_view_shape(ctx,binding->type,&kind,&element);
+    *reborrow=source_view_shape(ctx,read_type,&kind,&element);
     if (*reborrow) return expression(ctx,node,root);
-    if (!xr_xir_type_is_array(&ctx->types,binding->type))
+    if (!xr_xir_type_is_array(&ctx->types,read_type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"slice operator requires an Array or borrowed view");
-    if (binding->mutable)
+    bool writable=binding->mutable && read_type==binding->type;
+    if (view_kind==XR_XIR_TYPE_MUT_SLICE && !writable)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"mutable view requires an exclusively writable owner");
+    if (binding->mutable) {
+        if (!writable)
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,
+                "borrowed range requires a stable array owner after narrowing; read into a const binding first");
         return source_query_reference(ctx,node,binding,binding,XR_XIR_SOURCE_READ) && source_binding_cell(ctx,binding,root);
+    }
+    /* An immutable binding keeps the same value through the loan. */
     SourceValue value={0};XrXirType cell;
     return expression(ctx,node,&value) && source_cell_type(ctx,value.type,&cell) &&
         source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_NEW,cell,{value.id},{0},0,{0}},root);
@@ -136,7 +146,7 @@ static bool source_slice(SourceContext *ctx,AstNode *node,SourceExpectedType exp
     if (!expected.present || !source_view_shape(ctx,target,&kind,&element))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"slice expression requires an explicit Slice or MutSlice target type");
     AstNode *syntax=node->as.slice_expr.source;SourceValue args[3]={{0}};bool reborrow=false;
-    if (!source_slice_root(ctx,syntax,args,&reborrow)) return false;
+    if (!source_slice_root(ctx,syntax,kind,args,&reborrow)) return false;
     XrXirType source_element=XR_XIR_UNIT;uint32_t parent_kind=0;
     if (reborrow) {
         if (!source_view_shape(ctx,args[0].type,&parent_kind,&source_element) ||
@@ -145,13 +155,6 @@ static bool source_slice(SourceContext *ctx,AstNode *node,SourceExpectedType exp
     } else {
         XrXirType array=xr_xir_cell_element(&ctx->types,args[0].type);
         source_element=xr_xir_array_element(&ctx->types,array);
-        while (syntax && syntax->type==AST_GROUPING) {
-            if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            syntax=syntax->as.grouping;
-        }
-        SourceName *binding=syntax && syntax->type==AST_VARIABLE ? visible_name(ctx,syntax->as.variable.name) : NULL;
-        if (kind==XR_XIR_TYPE_MUT_SLICE && (!binding || !binding->mutable))
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"mutable view requires an exclusively writable owner");
     }
     if (source_element!=element)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"view element differs from its exact root element");

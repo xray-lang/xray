@@ -21,7 +21,7 @@ exercise()
 
 fn strictKind(source: string, kind: XmlErrorKind, expectedLine: i64, expectedColumn: i64) -> bool {
     try {
-        try xml.parse(source)
+        xml.parse(source)
     } catch (error: XmlError) {
         return match (error) {
             XmlError.Parse { diagnostic } =>

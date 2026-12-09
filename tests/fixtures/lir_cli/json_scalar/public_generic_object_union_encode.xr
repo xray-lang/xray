@@ -11,7 +11,7 @@ fn runCases() {
     const object: JSON.Object = {"finite": JSON.value(1.0), "invalid": JSON.value(f64.tryParse("1e400")!)}
     const input: string | JSON.Object = object
     try {
-        print(try forward(input))
+        print(forward(input))
     } catch (error: JSON.EncodeError) {
         print(error)
     }

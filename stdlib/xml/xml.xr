@@ -1092,7 +1092,7 @@ export fn parseFile(path: Path, preserveWhitespace: bool = false,
     if (content == null) {
         throw XmlError.Io { message: "Failed to read file" }
     }
-    return try parse(content!, preserveWhitespace: preserveWhitespace, preserveComments: preserveComments, preserveCData: preserveCData, validateEntities: validateEntities)
+    return parse(content!, preserveWhitespace: preserveWhitespace, preserveComments: preserveComments, preserveCData: preserveCData, validateEntities: validateEntities)
 }
 
 export fn stringify(node: XmlNode, indent: i64 = 0,

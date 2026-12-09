@@ -8,7 +8,7 @@ fn late(gate: Receiver<i64>) throws(Failure) -> i64 {
 }
 fn run() throws(Failure) {
     const (tx, rx) = Channel<i64>(1)
-    try scope {
+    scope {
         go late(rx)
         go early(1)
     }

@@ -2,7 +2,7 @@ import {Packet, defaults, packets, read} from "./generic-forward"
 
 fn reject(text: string, expected: JSON.ParseError, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) {
     try {
-        const unexpected = try read<i64, Map<string, Packet>>(15, text, policy)
+        const unexpected = read<i64, Map<string, Packet>>(15, text, policy)
         print(len(unexpected))
         assert(false)
     } catch (error: JSON.ParseError) {

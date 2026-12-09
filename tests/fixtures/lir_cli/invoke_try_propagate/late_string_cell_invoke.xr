@@ -23,7 +23,7 @@ fn seeingWrite(early: bool) {
 fn lastBorrow(early: bool, reject: bool) throws(Failure) {
     if (early) { return }
     var field = "last"
-    try finish(ref field, reject)
+    finish(ref field, reject)
 }
 
 fn catchLastBorrow(early: bool) {

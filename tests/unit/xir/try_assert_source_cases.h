@@ -72,7 +72,7 @@ static void try_assert_source_rejections(void) {
     static const char prefix[]="enum Failure { Bad }\nfn fail() throws(Failure)->i64 {throw Failure.Bad}\n";
     static const char *const bodies[]={
         "fn run()->i64 {const value=try! fail();return fail()}\n",
-        "fn run()->i64 {const callback=try! fn()->i64 {return fail()};return callback()}\n"
+        "fn run()->i64 {const callback:fn()->i64=fn() throws(Never)->i64 {return fail()};return callback()}\n"
     };
     for(size_t i=0;i<sizeof(bodies)/sizeof(*bodies);++i) {
         char text[1024];int count=snprintf(text,sizeof(text),"%s%s",prefix,bodies[i]);CHECK(count>0 && (size_t)count<sizeof(text));
@@ -80,8 +80,8 @@ static void try_assert_source_rejections(void) {
         XrSourceInput input={.kind=XR_SOURCE_INPUT_TEXT,.value.text={NULL,"try-lexical-errors",text,(size_t)count}};
         XrSourceArtifact *output=NULL;XrSourceFailure failure={0};XrSourceDiagnostic *diagnostic=NULL;
         CHECK(xray_source_build(&input,&options,&output,&failure,&diagnostic)==XR_SOURCE_REJECTED && !output && diagnostic);
-        XrSourceDiagnosticRoot info={0};CHECK(xray_source_diagnostic_root(diagnostic,0,&info)==XR_SOURCE_OK && info.message && strstr(info.message,"E0330:"));
+        XrSourceDiagnosticRoot info={0};CHECK(xray_source_diagnostic_root(diagnostic,0,&info)==XR_SOURCE_OK && info.message && strstr(info.message,"E0331:"));
         xray_source_diagnostic_free(diagnostic);
     }
-    puts("Actual Source lexical continuation ends before later calls and nested function bodies; exact E0330");
+    puts("Actual Source lexical continuation ends before later calls and nested function bodies; exact E0331");
 }

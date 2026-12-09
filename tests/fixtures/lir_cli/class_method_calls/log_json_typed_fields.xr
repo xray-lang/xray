@@ -17,7 +17,7 @@ fn verify() {
     rejected = false
     try {
         const invalid = log.child({"bad": infinity})
-        try invalid.info("never published")
+        invalid.info("never published")
     } catch (error: JSON.EncodeError) {
         rejected = error == JSON.EncodeError.NonFiniteNumber
     }

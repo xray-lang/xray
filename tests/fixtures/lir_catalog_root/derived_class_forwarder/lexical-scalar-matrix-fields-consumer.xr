@@ -2,7 +2,7 @@ import {Matrix, Report, defaultsUsed, parseReport, read} from "./generic-forward
 
 fn reject(text: string, expected: JSON.ParseError) {
     try {
-        const report = try parseReport(text)
+        const report = parseReport(text)
         print(len(report.labels))
         assert(false)
     } catch (error: JSON.ParseError) {
@@ -46,7 +46,7 @@ fn checkRecord() {
         JSON.UnknownFields.Ignore)
     print(labels.rows[1][0])
     try {
-        const invalid = try read<Matrix<string>>("{\"rows\":[[\"first\"],[false]]}")
+        const invalid = read<Matrix<string>>("{\"rows\":[[\"first\"],[false]]}")
         print(len(invalid.rows))
         assert(false)
     } catch (error: JSON.ParseError) {
@@ -58,7 +58,7 @@ fn checkRecord() {
 fn checkCollection() {
     const good = "{\"flags\":[[false]],\"readings\":[[2.5]],\"labels\":[[\"湖\"]]}"
     try {
-        const rows = try read<Array<Report>>("[" + good + ",{\"flags\":[],\"readings\":[],\"labels\":[[true]]}]")
+        const rows = read<Array<Report>>("[" + good + ",{\"flags\":[],\"readings\":[],\"labels\":[[true]]}]")
         print(len(rows))
         assert(false)
     } catch (error: JSON.ParseError) {

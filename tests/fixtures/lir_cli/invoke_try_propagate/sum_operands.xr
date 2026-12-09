@@ -18,7 +18,7 @@ fn run() {
     }
     print(name)
     try {
-        try requireNames(Header.None)
+        requireNames(Header.None)
     } catch (error: Failure) { print(error == Failure.Missing) }
 }
 run()
@@ -32,7 +32,7 @@ fn verifyIterator() {
     var cursor = "雪!绿".runes()
     while (cursor.hasNext()) {
         const value = cursor.next()
-        try { print((try requireRune(value)).toString()) }
+        try { print((requireRune(value)).toString()) }
         catch (error: Failure) { print(error == Failure.Missing) }
     }
 }

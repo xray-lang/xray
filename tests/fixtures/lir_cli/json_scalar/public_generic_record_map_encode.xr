@@ -18,7 +18,7 @@ fn verify() {
     print(tupleText)
     const invalid: Map<string, Reading> = {"x": Reading{label: "∞", rate: f64.tryParse("-1e400")!}}
     try {
-        const discarded = try forward(invalid)
+        const discarded = forward(invalid)
         print(discarded)
     } catch (error: JSON.EncodeError) {
         assertEqual(error, JSON.EncodeError.NonFiniteNumber)

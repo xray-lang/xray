@@ -8,6 +8,7 @@
  * xparse_errors.c - Error signature and propagation expression syntax
  */
 #include "xparse_internal.h"
+#include "shared/xerror_codes.h"
 
 XR_FUNC bool xr_parse_throws_clause(Parser *parser, XrThrowsClause *clause) {
     if (!xr_parser_healthy(parser) || !clause) return false;
@@ -40,24 +41,22 @@ XR_FUNC bool xr_parse_starts_try_block(Parser *parser) {
 XR_FUNC AstNode *xr_parse_try_expression(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     Token keyword = parser->previous;
-    XrTryMode mode = XR_TRY_PROPAGATE;
+    XrTryMode mode;
     if (xr_parser_match(parser, TK_QUESTION)) mode = XR_TRY_OPTIONAL;
     else if (xr_parser_match(parser, TK_NOT)) mode = XR_TRY_ASSERT;
+    else {
+        const char *message = "expected 'try { ... }', 'try?' or 'try!'";
+        if (parser->error_callback) message = "E0209: expected 'try { ... }', 'try?' or 'try!'";
+        xr_parser_error_coded_note(parser, &keyword, XR_ERR_SYN_TRY_FORM, message, NULL);
+        return NULL;
+    }
     bool outer_optional = parser->optional_try_operand;
     int outer_depth = parser->optional_try_bracket_depth;
     if (mode == XR_TRY_OPTIONAL) {
         parser->optional_try_operand = true;
         parser->optional_try_bracket_depth = parser->bracket_depth;
     }
-    AstNode *operand = NULL;
-    if (xr_parser_match(parser, TK_SCOPE)) {
-        if (mode != XR_TRY_PROPAGATE) {
-            xr_parser_error(parser, "scope propagation is written try scope");
-            return NULL;
-        }
-        /* This operand marks exit propagation only, not a try-body region. */
-        operand = xr_parse_scope_block(parser);
-    } else operand = xr_parse_precedence(parser, PREC_TERNARY);
+    AstNode *operand = xr_parse_precedence(parser, PREC_TERNARY);
     parser->optional_try_operand = outer_optional;
     parser->optional_try_bracket_depth = outer_depth;
     if (!xr_parser_healthy(parser) || !operand) return NULL;

@@ -14,7 +14,7 @@ fn values() -> Iterator<i64, PullFailure> {
 }
 fn pureValues() -> Iterator<i64> { yield 19 }
 fn text() throws(PullFailure) -> string { return "owned é\0界" }
-fn part(mark: i64, fail: bool) throws(PullFailure) -> i64 { print(mark);return try element(fail) }
+fn part(mark: i64, fail: bool) throws(PullFailure) -> i64 { print(mark);return element(fail) }
 fn foldedValue() -> i64 { return (try? element(true)) ?? 41 }
 fn divide(divisor: i64) -> i64 { return 1 / divisor }
 const folded = comptime foldedValue()

@@ -419,8 +419,8 @@ static void local_initialization_cycles(void) {
     static const LocalInitializerContract fallible[]={{"Node","ReadErr",1,2}};
     static const LocalErrorCase ring={"generated callable exact error",
         "enum ReadErr{Bad}\nfn read() throws(ReadErr)->i64{throw ReadErr.Bad}\n"
-        "struct Node{first:i64=try read()\nvalue:i64=try Node().value}\n"
-        "const f=fn()->Node{return try Node()}\n"
+        "struct Node{first:i64=read()\nvalue:i64=Node().value}\n"
+        "const f=fn()->Node{return Node()}\n"
         "export fn answer()->i64{try{const n=f();return n.value}catch(e:ReadErr){return 42}}\n",NULL,42};
     local_case_mode(&ring,true,fallible,1,XR_XIR_BAD_TYPE,NULL);
     static const LocalErrorCase owned={"complete generated product error payload",initialization_error_source,NULL,42};
@@ -430,35 +430,31 @@ static void local_initialization_cycles(void) {
     static const LocalErrorCase optional={"per-node optional generated ring",
         "enum ReadErr{Bad}\nfn read() throws(ReadErr)->i64{throw ReadErr.Bad}\n"
         "struct A{value:i64=(try? B().value) ?? 42}\n"
-        "struct B{first:i64=try read()\nvalue:i64=A().value}\n"
+        "struct B{first:i64=read()\nvalue:i64=A().value}\n"
         "const f=fn()->A{return A()}\nexport fn answer()->i64{return f().value}\n",NULL,42};
     local_case_mode(&optional,true,filtered,3,XR_XIR_BAD_TYPE,NULL);
     static const LocalErrorCase generics={"generic generated error substitution",
         "enum Failure<T>{Bad}\nfn read<T>() throws(Failure<T>)->i64{throw Failure<T>.Bad}\n"
-        "struct Node<T>{first:i64=try read<T>()\nvalue:i64=try Node<T>().value}\n"
-        "export fn answer()->i64{const f=fn()->Node<i64>{return try Node<i64>()};"
+        "struct Node<T>{first:i64=read<T>()\nvalue:i64=Node<T>().value}\n"
+        "export fn answer()->i64{const f=fn()->Node<i64>{return Node<i64>()};"
         "try{const n=f();return n.value}catch(e:Failure<i64>){return 42}}\n",NULL,42};
     static const LocalInitializerContract generic[]={{"Node","Failure",1,2}};
     local_case_mode(&generics,true,generic,1,XR_XIR_BAD_TYPE,NULL);
     static const LocalErrorCase argument={"argument helper participates in generated ring",
         "enum ReadErr{Bad}\nfn read() throws(ReadErr)->i64{throw ReadErr.Bad}\n"
-        "fn selectValue(value:i64=try Node().value)->i64{return value}\n"
-        "struct Node{first:i64=try read()\nvalue:i64=try selectValue()}\n"
+        "fn selectValue(value:i64=Node().value)->i64{return value}\n"
+        "struct Node{first:i64=read()\nvalue:i64=selectValue()}\n"
         "export fn answer()->i64{try{const n=Node();return n.value}catch(e:ReadErr){return 42}}\n",NULL,42};
     local_case_mode(&argument,true,fallible,1,XR_XIR_BAD_TYPE,NULL);
     static const LocalErrorCase refusals[]={
-        {"generated closure marker remains required",
-            "enum ReadErr{Bad}\nfn read() throws(ReadErr)->i64{throw ReadErr.Bad}\n"
-            "struct Node{first:i64=try read()\nvalue:i64=try Node().value}\n"
-            "const f=fn()->Node{return Node()}\nexport fn answer()->i64{return 42}\n","E0330",0},
         {"generated closure contextual bound remains required",
             "enum ReadErr{Bad}\nfn read() throws(ReadErr)->i64{throw ReadErr.Bad}\n"
-            "struct Node{first:i64=try read()\nvalue:i64=try Node().value}\n"
-            "const f:fn()->Node=fn()->Node{return try Node()}\nexport fn answer()->i64{return 42}\n","E0331",0},
+            "struct Node{first:i64=read()\nvalue:i64=Node().value}\n"
+            "const f:fn()->Node=fn()->Node{return Node()}\nexport fn answer()->i64{return 42}\n","E0331",0},
         {"declared Error leaf stays broad",
             "fn read() throws(Error)->i64{return 42}\n"
-            "struct Node{first:i64=try read()\nvalue:i64=try Node().value}\n"
-            "export fn answer()->i64{const n=Node();return n.value}\n","E0330",0},
+            "struct Node{first:i64=read()\nvalue:i64=Node().value}\n"
+            "export fn answer()->i64{const n=Node();return n.value}\n","E0331",0},
         {"unready nested callable cannot seed a cycle",
             "struct Loop{value:i64=(fn()->i64{return Loop().value})()}\n"
             "export fn answer()->i64{return 42}\n","not ready for this callable",0}
@@ -603,8 +599,8 @@ int main(int argc,char **argv) {
             {"Unit coalesce order","var calls=0\nfn fallback(){calls+=1}\nexport fn answer()->i64{"
                 "const none:()?=null;const some:()?=();const a:()=none ?? fallback();const b:()=some ?? fallback();return calls==1?42:0}\n",NULL,42},
             {"Unit coalesce checks unreachable RHS","enum Failure{Bad}\nfn value() throws(Failure){}\n"
-                "export fn answer()->i64{const some:()?=();const u:()=some ?? value();return 42}\n","E0330",0},
-            {"Unit missing marker","enum Failure{Bad}\nfn value() throws(Failure){}\nexport fn answer()->i64{value();return 42}\n","E0330",0},
+                "export fn answer()->i64{const some:()?=();const u:()=some ?? value();return 42}\n","E0331",0},
+            {"Unit missing signature coverage","enum Failure{Bad}\nfn value() throws(Failure){}\nexport fn answer()->i64{value();return 42}\n","E0331",0},
             {"Unit wrong error","enum First{Bad}\nenum Second{Bad}\nfn value() throws(First){throw Second.Bad}\n"
                 "export fn answer()->i64{const v=try? value();return 42}\n","E0331",0}
         };
@@ -631,30 +627,30 @@ int main(int argc,char **argv) {
             "export fn answer()->i64{try{return pure()}catch(e){return 7}}\n",NULL,42},
         {"never","fn certain() throws(Never)->i64{return 42}\nexport fn answer()->i64{return certain()}\n",NULL,42},
         {"selected default","enum Failure{Bad}\nfn value() throws(Failure)->i64{throw Failure.Bad}\n"
-            "fn selected(x:i64=try value())->i64{return x}\n"
-            "fn exact() throws(Failure)->i64{return try selected()}\n"
+            "fn selected(x:i64=value())->i64{return x}\n"
+            "fn exact() throws(Failure)->i64{return selected()}\n"
             "export fn answer()->i64{try{return exact()}catch(e){return selected(42)}}\n",NULL,42},
         {"implicit constructor","enum Failure{Bad}\nfn value() throws(Failure)->i64{throw Failure.Bad}\n"
-            "struct Box{value:i64=try value()}\nfn exact() throws(Failure)->Box{return try Box()}\n"
+            "struct Box{value:i64=value()}\nfn exact() throws(Failure)->Box{return Box()}\n"
             "export fn answer()->i64{try{const box=exact();return box.value}catch(e){return 42}}\n",NULL,42},
         {"explicit constructor","enum Failure{Bad}\nfn value() throws(Failure)->i64{throw Failure.Bad}\n"
-            "struct Box{value:i64=try value()\ninit() throws(Failure){}}\n"
+            "struct Box{value:i64=value()\ninit() throws(Failure){}}\n"
             "export fn answer()->i64{try{const box=Box();return box.value}catch(e){return 42}}\n",NULL,42},
         {"catch patterns","enum Failure{One,Two}\nfn value() throws(Failure)->i64{throw Failure.Two}\n"
             "export fn answer()->i64{try{return value()}catch(Failure.One){return 1}catch(Failure.Two){return 42}}\n",NULL,42},
-        {"missing marker","enum Failure{Bad}\nfn value() throws(Failure)->i64{return 1}\n"
-            "export fn answer()->i64{return value()}\n","E0330",0},
+        {"uncovered call","enum Failure{Bad}\nfn value() throws(Failure)->i64{return 1}\n"
+            "export fn answer()->i64{return value()}\n","E0331",0},
         {"undeclared throw","enum Failure{Bad}\nexport fn answer()->i64{throw Failure.Bad}\n","E0331",0},
         {"propagation bound","enum Failure{Bad}\nfn value() throws(Failure)->i64{return 1}\n"
-            "export fn answer()->i64{return try value()}\n","E0331",0},
-        {"default own marker","enum Failure{Bad}\nfn value() throws(Failure)->i64{return 1}\n"
-            "fn selected(x:i64=value())->i64{return x}\nexport fn answer()->i64{return selected(42)}\n","E0330",0},
-        {"default caller marker","enum Failure{Bad}\nfn value() throws(Failure)->i64{return 1}\n"
-            "fn selected(x:i64=try value())->i64{return x}\nexport fn answer()->i64{return selected()}\n","E0330",0},
+            "export fn answer()->i64{return value()}\n","E0331",0},
+        {"explicit argument skips throwing default","enum Failure{Bad}\nfn value() throws(Failure)->i64{return 1}\n"
+            "fn selected(x:i64=value())->i64{return x}\nexport fn answer()->i64{return selected(42)}\n",NULL,42},
+        {"default caller signature","enum Failure{Bad}\nfn value() throws(Failure)->i64{return 1}\n"
+            "fn selected(x:i64=value())->i64{return x}\nexport fn answer()->i64{return selected()}\n","E0331",0},
         {"constructor bound","enum Failure{Bad}\nfn value() throws(Failure)->i64{return 1}\n"
-            "struct Box{value:i64=try value()\ninit(){}}\nexport fn answer()->i64{return 42}\n","E0331",0},
+            "struct Box{value:i64=value()\ninit(){}}\nexport fn answer()->i64{return 42}\n","E0331",0},
         {"closure region","enum Failure{Bad}\nfn value() throws(Failure)->i64{return 1}\n"
-            "export fn answer()->i64{try{const f=fn()->i64{return value()};return f()}catch(e){return 42}}\n","E0330",0},
+            "export fn answer()->i64{try{const f=fn() throws(Never)->i64{return value()};return f()}catch(e){return 42}}\n","E0331",0},
         {"handler region","enum Failure{Bad}\nexport fn answer()->i64{try{throw Failure.Bad}catch(e){throw e}}\n","E0331",0},
         {"incomplete catch","enum Failure{One,Two}\nfn value() throws(Failure)->i64{return 1}\n"
             "export fn answer()->i64{try{return value()}catch(Failure.One){return 42}}\n","E0331",0},
@@ -672,16 +668,16 @@ int main(int argc,char **argv) {
         {"task declared error outcome","enum Failure{Bad}\nfn worker() throws(Failure)->i64{throw Failure.Bad}\n"
             "fn create()->Task<i64,Failure>{return go worker()}\n"
             "export fn answer()->i64{try{const task=create();return await task}catch(e:Failure){return 42}catch(e){return -1}}\n",NULL,42},
-        {"iterator missing marker","enum Failure{Bad}\nfn values()->Iterator<i64,Failure>{yield 1}\n"
-            "export fn answer() throws(Failure)->i64{const it=values();return it.next()}\n","E0330",0},
+        {"iterator default propagation","enum Failure{Bad}\nfn values()->Iterator<i64,Failure>{yield 1}\n"
+            "export fn answer() throws(Failure)->i64{const it=values();return it.next()}\n",NULL,1},
         {"generator missing bound","enum Failure{Bad}\nfn values()->Iterator<i64>{yield 1\nthrow Failure.Bad}\n"
             "export fn answer()->i64{return 42}\n","E0331",0},
         {"generator duplicate bound","enum Failure{Bad}\nfn values() throws(Failure)->Iterator<i64,Failure>{yield 1}\n"
             "export fn answer()->i64{return 42}\n","generator errors belong",0},
         {"defer declaration","enum Failure{Bad}\nfn value() throws(Failure)->i64{return 1}\n"
-            "export fn answer()->i64{defer{const x=try value()};return 42}\n","E0387",0},
+            "export fn answer()->i64{defer{const x=value()};return 42}\n","E0387",0},
         {"generic iterator errors","enum Failure{Bad}\nfn values()->Iterator<i64,Failure>{throw Failure.Bad\nyield 1}\n"
-            "fn consume<E:Error>(it:Iterator<i64,E>) throws(E)->i64{return try it.next()}\n"
+            "fn consume<E:Error>(it:Iterator<i64,E>) throws(E)->i64{return it.next()}\n"
             "export fn answer()->i64{try{return consume(values())}catch(e:Failure){return 42}}\n",NULL,42},
         {"generic task errors","enum Failure{Bad}\nfn worker() throws(Failure)->i64{throw Failure.Bad}\n"
             "fn identity<E:Error & Sendable>(task:Task<i64,E>)->Task<i64,E>{return task}\n"
@@ -707,11 +703,11 @@ int main(int argc,char **argv) {
             "fn values()->Iterator<i64,Failure>{yield 42}\n"
             "export fn answer()->i64{const it=values();try{return it.next()}catch(e){return -1}}\n",NULL,42},
         {"throwing generated initializer cycle","enum Failure{Bad}\nfn read() throws(Failure)->i64{throw Failure.Bad}\n"
-            "struct Loop{first:i64=try read()\nsecond:i64=try Loop().second}\n"
+            "struct Loop{first:i64=read()\nsecond:i64=Loop().second}\n"
             "export fn answer()->i64{return 42}\n",NULL,42},
         {"explicit initializer boundary","enum Failure{Bad}\nvar depth=0\n"
-            "fn read() throws(Failure)->i64{if(depth==0){depth=1;const nested=try Box();return nested.value};return 42}\n"
-            "struct Box{value:i64=try read()\ninit() throws(Failure){}}\n"
+            "fn read() throws(Failure)->i64{if(depth==0){depth=1;const nested=Box();return nested.value};return 42}\n"
+            "struct Box{value:i64=read()\ninit() throws(Failure){}}\n"
             "export fn answer()->i64{try{const box=Box();return box.value}catch(e){return -1}}\n",NULL,42},
         {"nested iterator error name","enum Failure{Bad}\nstruct Box<T>{value:T}\n"
             "fn values()->Iterator<i64,Failure>{yield 42}\n"
@@ -728,9 +724,9 @@ int main(int argc,char **argv) {
             "export fn answer()->i64{const box=Box<Task<i64,Failure>>{value:go worker()};"
             "if(typeName(box)==\"Box<Task<i64, Failure>>\"){return 42};return 0}\n",NULL,42},
         {"comptime own marker","enum Failure{Bad}\nfn pure() throws(Failure)->i64{return 1}\n"
-            "export fn answer()->i64{try{return comptime pure()}catch(e){return 42}}\n","E0330",0},
+            "export fn answer()->i64{try{return comptime pure()}catch(e){return 42}}\n","E0336",0},
         {"comptime fallible helper","enum Failure{Bad}\nfn sourceValue() throws(Failure)->i64{return 7}\n"
-            "fn folded() throws(Failure)->i64{return try comptime try sourceValue()}\n"
+            "fn folded() throws(Failure)->i64{return comptime sourceValue()}\n"
             "export fn answer()->i64{try{return folded()}catch(e){return -1}}\n",NULL,7},
         {"closed Channel send","fn send(ch:Channel<i64>){ch.send(7)}\n"
             "export fn answer()->i64{const ch=Channel<i64>(1);ch.close();try{send(ch);return 0}catch panic(p){return p.code==702?42:0}}\n",NULL,42},
@@ -763,10 +759,10 @@ int main(int argc,char **argv) {
             "const inner:i64?=result!;if(inner==null){return 42};return 1}\n","E0336",0},
         {"optional owning String", "enum Failure{Bad}\nfn value() throws(Failure)->string{return \"é\\0界\"}\n"
             "export fn answer()->i64{const result=try? value();if((result ?? \"missing\")==\"é\\0界\"){return 42};return 0}\n",NULL,42},
-        {"optional does not mark following call", "enum Failure{Bad}\nfn value() throws(Failure)->i64{throw Failure.Bad}\n"
-            "export fn answer()->i64{const optional=try? value();return value()}\n","E0330",0},
-        {"optional does not mark nested function", "enum Failure{Bad}\nfn value() throws(Failure)->i64{throw Failure.Bad}\n"
-            "export fn answer()->i64{const optional=try? (fn()->i64{return value()})();return 42}\n","E0330",0},
+        {"optional does not handle a later call", "enum Failure{Bad}\nfn value() throws(Failure)->i64{throw Failure.Bad}\n"
+            "export fn answer()->i64{const optional=try? value();return value()}\n","E0331",0},
+        {"optional does not handle errors in a nested function", "enum Failure{Bad}\nfn value() throws(Failure)->i64{throw Failure.Bad}\n"
+            "export fn answer()->i64{const optional=try? (fn() throws(Never)->i64{return value()})();return 42}\n","E0331",0},
         {"optional does not weaken producer E", "enum First{Bad}\nenum Second{Bad}\n"
             "fn value() throws(First)->i64{throw Second.Bad}\nexport fn answer()->i64{return (try? value()) ?? 42}\n","E0331",0}
     };

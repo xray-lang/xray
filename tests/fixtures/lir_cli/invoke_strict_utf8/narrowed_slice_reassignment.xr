@@ -1,0 +1,7 @@
+fn decode(input: Array<u8>?) -> string? {
+    var bytes = input
+    if (bytes == null) { return null }
+    bytes = null
+    return try? string.fromUtf8(bytes[:])
+}
+print(decode([65]))

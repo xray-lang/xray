@@ -388,7 +388,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "5eecfce0b3aa4e73a46c524128c5177d0f6f4cd0f4bc4d22da526c547d3ef2ee",
+      "body_sha256": "ab53f909edba6f3bd0058d5655f670322e43797b2ab90afed9148e931f6b35de",
       "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -409,6 +409,14 @@
           "body_sha256": "5eecfce0b3aa4e73a46c524128c5177d0f6f4cd0f4bc4d22da526c547d3ef2ee",
           "observed_mode": "parse",
           "receipt_id": "cn:bca57f5980630a754c417f24036609ab55f50cc9a55d89055838c45b65105891"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/003-2-type-system.md",
+          "source_line": 784,
+          "body_sha256": "ab53f909edba6f3bd0058d5655f670322e43797b2ab90afed9148e931f6b35de",
+          "observed_mode": "parse",
+          "receipt_id": "cn:566569e431bf2e3100cbcccd96ad9cc35f686671396ba4247f131fc951ddbd64"
         }
       ]
     },
@@ -990,7 +998,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "d6be5c2ddace3225878d4ea4307506636212737fd0c6a6a85870c940adff7e60",
+      "body_sha256": "eb317855f2c30b0d7475508125c444a6da6edee84ca6384ce8c6afa470639899",
       "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -1011,6 +1019,14 @@
           "body_sha256": "d6be5c2ddace3225878d4ea4307506636212737fd0c6a6a85870c940adff7e60",
           "observed_mode": "check",
           "receipt_id": "cn:cf348557e0a80c8564e7047b0d58786794e6427bbb54d5b025b157dbaabb6895"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/006-5-declarations.md",
+          "source_line": 326,
+          "body_sha256": "eb317855f2c30b0d7475508125c444a6da6edee84ca6384ce8c6afa470639899",
+          "observed_mode": "check",
+          "receipt_id": "cn:8e8b6847dc61acfe2a5ec89d8668c76e8560e72bc42af1985a511e36d4791a9b"
         }
       ]
     },
@@ -1774,7 +1790,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "7c8e0db347653bf37c8d1e97ea2e7b50c4c54ca9e258fbc8bcba8b1f7ee5b08a",
+      "body_sha256": "74aa6968732246c7b98a335f77df8bbe678878f006995c178f84e9743abbb975",
       "responsibility": "Preserve explicit reject frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -1802,6 +1818,14 @@
           "body_sha256": "7c8e0db347653bf37c8d1e97ea2e7b50c4c54ca9e258fbc8bcba8b1f7ee5b08a",
           "observed_mode": "reject",
           "receipt_id": "cn:209cad4389a25090efead99734734fc684a1c8f71f39ffc77ae66bb4abd91eb9"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 143,
+          "body_sha256": "74aa6968732246c7b98a335f77df8bbe678878f006995c178f84e9743abbb975",
+          "observed_mode": "reject",
+          "receipt_id": "cn:ae9f7e87ea2206ce2ce5c2db0f93e524d40f83f66a8a09691397368375914376"
         }
       ]
     },
@@ -1886,7 +1910,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "cc141f22aa652110f2c47c2c30f20ad79a4f011e7cefa30743466ba4dd6a2b88",
+      "body_sha256": "5e419575226a9be586949a76291612b2a7601401c5ee756943db3047b681d9f1",
       "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -1907,6 +1931,14 @@
           "body_sha256": "cc141f22aa652110f2c47c2c30f20ad79a4f011e7cefa30743466ba4dd6a2b88",
           "observed_mode": "parse",
           "receipt_id": "cn:147e63d159fe86e3231c3a6c29b4111f2cb75ca76cd0913edd3b9b64a9177855"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 217,
+          "body_sha256": "5e419575226a9be586949a76291612b2a7601401c5ee756943db3047b681d9f1",
+          "observed_mode": "parse",
+          "receipt_id": "cn:3f1c692d8fc8cc4a538947f79f8b3d64cf68ec84d1feaa33653060c88e123330"
         }
       ]
     },
@@ -1921,53 +1953,11 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "5d445a3e907104c5397cbd287ce951cc50c83800747e937b0dd38670f730b8ea",
-      "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
+      "body_sha256": "e35fb3892fe48ffc32e8fac927fe009e4bbc19979b801b338014154ef3d79cbe",
+      "responsibility": "Check an escaping business error covered by its declaration and a direct startup call",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
-      },
-      "receipts": [
-        {
-          "kind": "CURRENT_PROTECTED_FRONTEND",
-          "body_sha256": "5d445a3e907104c5397cbd287ce951cc50c83800747e937b0dd38670f730b8ea",
-          "source_line": 216,
-          "receipt_id": "cn:bee6a758cda5767066fdf8732a79a5e73b36139af64d50336fcad5c99df60389"
-        },
-        {
-          "kind": "FIXED_343_PROTECTED_FRONTEND",
-          "source_commit": "8c050f296b83bf551d0ef97f4669cf230621c564",
-          "source": "spec/source/sections/009-8-error-handling.md",
-          "source_line": 216,
-          "body_sha256": "5d445a3e907104c5397cbd287ce951cc50c83800747e937b0dd38670f730b8ea",
-          "observed_mode": "check",
-          "receipt_id": "cn:7c49c57fe88c15b8b7b91158ae8e73f407f1f0dc1fc3e6be4d09dab5842bcfc9"
-        }
-      ]
-    },
-    {
-      "id": "cn:009-8-error-handling:e89ae2823664cef7",
-      "language": "cn",
-      "role": "TRUE_ERROR",
-      "mode": "check",
-      "required_for_task342": true,
-      "source": {
-        "path": "spec/source/sections/009-8-error-handling.md",
-        "matching_bodies": 1,
-        "occurrence": 0
-      },
-      "body_sha256": "e89ae2823664cef74c02851513bc607c432e539febe1de00e9515fa5e27b00dd",
-      "responsibility": "Preserve explicit reject frontend observation; G13 mode remains independent",
-      "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
-      "expected": {
-        "exit": 1,
-        "first_diagnostic": {
-          "path": "@fixture",
-          "line": 3,
-          "column": 29,
-          "message": "error: E0330: throwing call requires try or a try body",
-          "code": "E0330"
-        }
       },
       "receipts": [
         {
@@ -1984,6 +1974,29 @@
           "body_sha256": "e89ae2823664cef74c02851513bc607c432e539febe1de00e9515fa5e27b00dd",
           "observed_mode": "reject",
           "receipt_id": "cn:9a26e36df7e1d2aadabe37f408f47c46b587e76bb3fd2af58b20b87019b6323a"
+        },
+        {
+          "kind": "CURRENT_PROTECTED_FRONTEND",
+          "body_sha256": "5d445a3e907104c5397cbd287ce951cc50c83800747e937b0dd38670f730b8ea",
+          "source_line": 216,
+          "receipt_id": "cn:bee6a758cda5767066fdf8732a79a5e73b36139af64d50336fcad5c99df60389"
+        },
+        {
+          "kind": "FIXED_343_PROTECTED_FRONTEND",
+          "source_commit": "8c050f296b83bf551d0ef97f4669cf230621c564",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 216,
+          "body_sha256": "5d445a3e907104c5397cbd287ce951cc50c83800747e937b0dd38670f730b8ea",
+          "observed_mode": "check",
+          "receipt_id": "cn:7c49c57fe88c15b8b7b91158ae8e73f407f1f0dc1fc3e6be4d09dab5842bcfc9"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 233,
+          "body_sha256": "e35fb3892fe48ffc32e8fac927fe009e4bbc19979b801b338014154ef3d79cbe",
+          "observed_mode": "check",
+          "receipt_id": "cn:e2554c4a7f2b52477b786c1f83f9a342a4aeaf7289469c2f94c580824ca6953e"
         }
       ]
     },
@@ -1998,7 +2011,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "7161574eb3562c3ec4fc75d984f85c5b49babc247cb84a86ab1a09d8d93d70a4",
+      "body_sha256": "a22b7ebe72dd374a7ab05dad4f27d333d3ddfe42bf020fbef3b53e9516b972dc",
       "responsibility": "Preserve explicit reject frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -2007,7 +2020,7 @@
           "path": "@fixture",
           "line": 3,
           "column": 15,
-          "message": "error: E0331: escaping error exceeds the declared throws type; catch it or declare throws",
+          "message": "error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Failure`)",
           "code": "E0331"
         }
       },
@@ -2026,6 +2039,14 @@
           "body_sha256": "7161574eb3562c3ec4fc75d984f85c5b49babc247cb84a86ab1a09d8d93d70a4",
           "observed_mode": "reject",
           "receipt_id": "cn:261fefec2893e4f14713249c99b185a18ab630b95cce2ad72e458f382fa70419"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 270,
+          "body_sha256": "a22b7ebe72dd374a7ab05dad4f27d333d3ddfe42bf020fbef3b53e9516b972dc",
+          "observed_mode": "reject",
+          "receipt_id": "cn:cab7744fc4d050b870c5d7cf8391dddc1cd58d0a957fd68afb7e454edc11c838"
         }
       ]
     },
@@ -2040,7 +2061,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "59663d5cdd80013437d697ce9f0b9ebcc640fc55f4cdb1ec084c496a26ac6411",
+      "body_sha256": "7e009334e8949f5c787301582a2810232af67c2b075fc0fd1e0a2ead20ffb10a",
       "responsibility": "Preserve explicit reject frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -2068,6 +2089,14 @@
           "body_sha256": "59663d5cdd80013437d697ce9f0b9ebcc640fc55f4cdb1ec084c496a26ac6411",
           "observed_mode": "reject",
           "receipt_id": "cn:943542aab8dc97ef82f054392952b390522c7a32ca0cc6e1533e64fbc99d61a8"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 309,
+          "body_sha256": "7e009334e8949f5c787301582a2810232af67c2b075fc0fd1e0a2ead20ffb10a",
+          "observed_mode": "reject",
+          "receipt_id": "cn:0d6a2f92dc10d6638586d74faa85ad4b7644efa2ff0fc639369e10c8605326b4"
         }
       ]
     },
@@ -2222,7 +2251,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "8d4d977492ad8a55f6d7d9908e5782c5611a0fb4f52d7bb0a0f7b3ed91587bbf",
+      "body_sha256": "40702f91bb4368ca6db2a591367e2ef1729e5688e8f9953dfba366da51d298d0",
       "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -2243,6 +2272,14 @@
           "body_sha256": "8d4d977492ad8a55f6d7d9908e5782c5611a0fb4f52d7bb0a0f7b3ed91587bbf",
           "observed_mode": "parse",
           "receipt_id": "cn:464875678964e1ed86b9e7a565b8111190c7830ebaec91dcc35d6059da04c9b0"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 477,
+          "body_sha256": "40702f91bb4368ca6db2a591367e2ef1729e5688e8f9953dfba366da51d298d0",
+          "observed_mode": "parse",
+          "receipt_id": "cn:6b70afb2277a7c09d0fcd8008ad1b4ede8b71fbf35b0113ff89140d9b6461e38"
         }
       ]
     },
@@ -2291,7 +2328,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "213d47310861aa40c011279b807d70f833d14aca34feaf9285ce1fab37f75ae8",
+      "body_sha256": "3aaca225e0880caf91646da2ffa02c29e96836658b05f35ba68362b6cf2db276",
       "responsibility": "Preserve explicit reject frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -2319,6 +2356,14 @@
           "body_sha256": "213d47310861aa40c011279b807d70f833d14aca34feaf9285ce1fab37f75ae8",
           "observed_mode": "reject",
           "receipt_id": "cn:b281dcdc5c587f2cffc1e21553a2f6f60deaa9e23b675a9db7a4edf7953c212f"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 530,
+          "body_sha256": "3aaca225e0880caf91646da2ffa02c29e96836658b05f35ba68362b6cf2db276",
+          "observed_mode": "reject",
+          "receipt_id": "cn:6458e246045c9e569e66b46d291c9357331cc0b71815309676ed4fbf4cf50b83"
         }
       ]
     },
@@ -2720,7 +2765,7 @@
         "path": "spec/source/sections/011-10-concurrency-and-coroutines.md",
         "fence_id": "coro-await-forms"
       },
-      "body_sha256": "059d061249e2348d22473278abc6bb00dd301f83c7e0d5f440f8f0f0cf9dcd08",
+      "body_sha256": "a270bac3beffacccad2170b46ca8a21f58bfc5e81ab98eeccbee7fa68ce0158b",
       "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -2741,6 +2786,14 @@
           "body_sha256": "059d061249e2348d22473278abc6bb00dd301f83c7e0d5f440f8f0f0cf9dcd08",
           "observed_mode": "parse",
           "receipt_id": "cn:5460a03b07764b6efa6c80d89f679685aeb6129c3db9b0997c77280c4222731a"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/011-10-concurrency-and-coroutines.md",
+          "source_line": 131,
+          "body_sha256": "a270bac3beffacccad2170b46ca8a21f58bfc5e81ab98eeccbee7fa68ce0158b",
+          "observed_mode": "parse",
+          "receipt_id": "cn:b2ed41c8a3ecc844fbe8b6fa8f65997996d710e0958e41fc2d5f29dd7e4e32db"
         }
       ]
     },
@@ -3228,7 +3281,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "5eecfce0b3aa4e73a46c524128c5177d0f6f4cd0f4bc4d22da526c547d3ef2ee",
+      "body_sha256": "ab53f909edba6f3bd0058d5655f670322e43797b2ab90afed9148e931f6b35de",
       "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -3249,6 +3302,14 @@
           "body_sha256": "5eecfce0b3aa4e73a46c524128c5177d0f6f4cd0f4bc4d22da526c547d3ef2ee",
           "observed_mode": "parse",
           "receipt_id": "en:e3879593a647daae719a806acc78b6761e3da06a3de154fffaf920cebf82fd5f"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/003-2-type-system.md",
+          "source_line": 1969,
+          "body_sha256": "ab53f909edba6f3bd0058d5655f670322e43797b2ab90afed9148e931f6b35de",
+          "observed_mode": "parse",
+          "receipt_id": "en:2a1e4c4fd086a56be998ab33d0c7f844914421c54a0f58f68ad2b6839ebf0ba7"
         }
       ]
     },
@@ -3789,7 +3850,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "d6be5c2ddace3225878d4ea4307506636212737fd0c6a6a85870c940adff7e60",
+      "body_sha256": "eb317855f2c30b0d7475508125c444a6da6edee84ca6384ce8c6afa470639899",
       "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -3810,6 +3871,14 @@
           "body_sha256": "d6be5c2ddace3225878d4ea4307506636212737fd0c6a6a85870c940adff7e60",
           "observed_mode": "check",
           "receipt_id": "en:391092b326d6ec8fbde1e3dd7b9d73bf8646fcec1efc0e740bc2eb26c992fbb1"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/006-5-declarations.md",
+          "source_line": 1644,
+          "body_sha256": "eb317855f2c30b0d7475508125c444a6da6edee84ca6384ce8c6afa470639899",
+          "observed_mode": "check",
+          "receipt_id": "en:751cffa4a99992162fc0afc8903193c4575b1dfe329cbcb8278ff59dc14b6e17"
         }
       ]
     },
@@ -4580,7 +4649,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "7c8e0db347653bf37c8d1e97ea2e7b50c4c54ca9e258fbc8bcba8b1f7ee5b08a",
+      "body_sha256": "74aa6968732246c7b98a335f77df8bbe678878f006995c178f84e9743abbb975",
       "responsibility": "Preserve explicit reject frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -4608,6 +4677,14 @@
           "body_sha256": "7c8e0db347653bf37c8d1e97ea2e7b50c4c54ca9e258fbc8bcba8b1f7ee5b08a",
           "observed_mode": "reject",
           "receipt_id": "en:d4bd2df21bc5762cf30ca5b7870a5c38a96aa1db6aeae9b40d200e17141272ca"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 901,
+          "body_sha256": "74aa6968732246c7b98a335f77df8bbe678878f006995c178f84e9743abbb975",
+          "observed_mode": "reject",
+          "receipt_id": "en:e8de3501fe97dad59ccf376d3ce148af29b6d90fcd9177ef74a2ab6d1b5b552c"
         }
       ]
     },
@@ -4692,7 +4769,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "cc141f22aa652110f2c47c2c30f20ad79a4f011e7cefa30743466ba4dd6a2b88",
+      "body_sha256": "5e419575226a9be586949a76291612b2a7601401c5ee756943db3047b681d9f1",
       "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -4713,6 +4790,14 @@
           "body_sha256": "cc141f22aa652110f2c47c2c30f20ad79a4f011e7cefa30743466ba4dd6a2b88",
           "observed_mode": "parse",
           "receipt_id": "en:37551ea58382ebe144c19de90a05940991488e3a69c04774634d5c773b92a05b"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 975,
+          "body_sha256": "5e419575226a9be586949a76291612b2a7601401c5ee756943db3047b681d9f1",
+          "observed_mode": "parse",
+          "receipt_id": "en:526791e91735d7da4355d7a87de5ccda3b1c3bacb5d2b7d06aa36060bdd77579"
         }
       ]
     },
@@ -4727,53 +4812,11 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "5d445a3e907104c5397cbd287ce951cc50c83800747e937b0dd38670f730b8ea",
-      "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
+      "body_sha256": "e35fb3892fe48ffc32e8fac927fe009e4bbc19979b801b338014154ef3d79cbe",
+      "responsibility": "Check an escaping business error covered by its declaration and a direct startup call",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
-      },
-      "receipts": [
-        {
-          "kind": "CURRENT_PROTECTED_FRONTEND",
-          "body_sha256": "5d445a3e907104c5397cbd287ce951cc50c83800747e937b0dd38670f730b8ea",
-          "source_line": 904,
-          "receipt_id": "en:36c71e295db3e03bcc0a72d5d5e7173b05e170347b41384e4f9939aabf230455"
-        },
-        {
-          "kind": "FIXED_343_PROTECTED_FRONTEND",
-          "source_commit": "8c050f296b83bf551d0ef97f4669cf230621c564",
-          "source": "spec/source/sections/009-8-error-handling.md",
-          "source_line": 904,
-          "body_sha256": "5d445a3e907104c5397cbd287ce951cc50c83800747e937b0dd38670f730b8ea",
-          "observed_mode": "check",
-          "receipt_id": "en:88e038dfdbcf67e2bfb0d67c50347e0b51a3d9d2947c0377f870c2cffd09f466"
-        }
-      ]
-    },
-    {
-      "id": "en:009-8-error-handling:e89ae2823664cef7",
-      "language": "en",
-      "role": "TRUE_ERROR",
-      "mode": "check",
-      "required_for_task342": true,
-      "source": {
-        "path": "spec/source/sections/009-8-error-handling.md",
-        "matching_bodies": 1,
-        "occurrence": 0
-      },
-      "body_sha256": "e89ae2823664cef74c02851513bc607c432e539febe1de00e9515fa5e27b00dd",
-      "responsibility": "Preserve explicit reject frontend observation; G13 mode remains independent",
-      "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
-      "expected": {
-        "exit": 1,
-        "first_diagnostic": {
-          "path": "@fixture",
-          "line": 3,
-          "column": 29,
-          "message": "error: E0330: throwing call requires try or a try body",
-          "code": "E0330"
-        }
       },
       "receipts": [
         {
@@ -4790,6 +4833,29 @@
           "body_sha256": "e89ae2823664cef74c02851513bc607c432e539febe1de00e9515fa5e27b00dd",
           "observed_mode": "reject",
           "receipt_id": "en:47c9005f719eb746281126337539887fde3e5d32809b699c02fc167dee03452f"
+        },
+        {
+          "kind": "CURRENT_PROTECTED_FRONTEND",
+          "body_sha256": "5d445a3e907104c5397cbd287ce951cc50c83800747e937b0dd38670f730b8ea",
+          "source_line": 904,
+          "receipt_id": "en:36c71e295db3e03bcc0a72d5d5e7173b05e170347b41384e4f9939aabf230455"
+        },
+        {
+          "kind": "FIXED_343_PROTECTED_FRONTEND",
+          "source_commit": "8c050f296b83bf551d0ef97f4669cf230621c564",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 904,
+          "body_sha256": "5d445a3e907104c5397cbd287ce951cc50c83800747e937b0dd38670f730b8ea",
+          "observed_mode": "check",
+          "receipt_id": "en:88e038dfdbcf67e2bfb0d67c50347e0b51a3d9d2947c0377f870c2cffd09f466"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 991,
+          "body_sha256": "e35fb3892fe48ffc32e8fac927fe009e4bbc19979b801b338014154ef3d79cbe",
+          "observed_mode": "check",
+          "receipt_id": "en:70d8ad0ebe3835607b97251c6b56ca9366daf49edf38d805a6130a3a7ec6290a"
         }
       ]
     },
@@ -4804,7 +4870,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "7161574eb3562c3ec4fc75d984f85c5b49babc247cb84a86ab1a09d8d93d70a4",
+      "body_sha256": "a22b7ebe72dd374a7ab05dad4f27d333d3ddfe42bf020fbef3b53e9516b972dc",
       "responsibility": "Preserve explicit reject frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -4813,7 +4879,7 @@
           "path": "@fixture",
           "line": 3,
           "column": 15,
-          "message": "error: E0331: escaping error exceeds the declared throws type; catch it or declare throws",
+          "message": "error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Failure`)",
           "code": "E0331"
         }
       },
@@ -4832,6 +4898,14 @@
           "body_sha256": "7161574eb3562c3ec4fc75d984f85c5b49babc247cb84a86ab1a09d8d93d70a4",
           "observed_mode": "reject",
           "receipt_id": "en:52c3a2c6414084ff46eaf5e117f0a7e5f0f6982829d01dc1d817eac2244821d9"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 1028,
+          "body_sha256": "a22b7ebe72dd374a7ab05dad4f27d333d3ddfe42bf020fbef3b53e9516b972dc",
+          "observed_mode": "reject",
+          "receipt_id": "en:7750012bf01a51335d9671000caa320423cb65dfd2e78b05162eef86b83b5c4a"
         }
       ]
     },
@@ -4846,7 +4920,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "59663d5cdd80013437d697ce9f0b9ebcc640fc55f4cdb1ec084c496a26ac6411",
+      "body_sha256": "7e009334e8949f5c787301582a2810232af67c2b075fc0fd1e0a2ead20ffb10a",
       "responsibility": "Preserve explicit reject frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -4874,6 +4948,14 @@
           "body_sha256": "59663d5cdd80013437d697ce9f0b9ebcc640fc55f4cdb1ec084c496a26ac6411",
           "observed_mode": "reject",
           "receipt_id": "en:c21f7d2ec325ca6b2477b403880ba7cd2fb5666a5346ba7f7937a42535961a25"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 1067,
+          "body_sha256": "7e009334e8949f5c787301582a2810232af67c2b075fc0fd1e0a2ead20ffb10a",
+          "observed_mode": "reject",
+          "receipt_id": "en:61024252bf0d1009cdb51eff5d740ca91d2618d657da41768271966f8122fd7e"
         }
       ]
     },
@@ -5028,7 +5110,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "85b88793f5dee5b8dfd13efe49fd158faddefabd1dd747e90d6b6761979c88fe",
+      "body_sha256": "662dc0d50364f6111ded4ccde8fb145db6b3f8d5cfe0a1e92de1a343a72dd415",
       "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -5049,6 +5131,14 @@
           "body_sha256": "85b88793f5dee5b8dfd13efe49fd158faddefabd1dd747e90d6b6761979c88fe",
           "observed_mode": "parse",
           "receipt_id": "en:c0dfb2fbb77653e1c41f3c22daa2fced11796f0488ae56071f8a93598d5be169"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 1247,
+          "body_sha256": "662dc0d50364f6111ded4ccde8fb145db6b3f8d5cfe0a1e92de1a343a72dd415",
+          "observed_mode": "parse",
+          "receipt_id": "en:c022f5ef524f380a5b63b46b836c94b84d3358908a87cb7473333ececcc0bc30"
         }
       ]
     },
@@ -5097,7 +5187,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "213d47310861aa40c011279b807d70f833d14aca34feaf9285ce1fab37f75ae8",
+      "body_sha256": "3aaca225e0880caf91646da2ffa02c29e96836658b05f35ba68362b6cf2db276",
       "responsibility": "Preserve explicit reject frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -5125,6 +5215,14 @@
           "body_sha256": "213d47310861aa40c011279b807d70f833d14aca34feaf9285ce1fab37f75ae8",
           "observed_mode": "reject",
           "receipt_id": "en:0338b9c0ff76435fa5fd6eb28ee1674313b33c774abe3033d07b804c4c8e89e2"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/009-8-error-handling.md",
+          "source_line": 1300,
+          "body_sha256": "3aaca225e0880caf91646da2ffa02c29e96836658b05f35ba68362b6cf2db276",
+          "observed_mode": "reject",
+          "receipt_id": "en:f89dbc6a5b64cd562084946110e2a82c44af6458e07ff58605b6d10b36d8e547"
         }
       ]
     },
@@ -5526,7 +5624,7 @@
         "path": "spec/source/sections/011-10-concurrency-and-coroutines.md",
         "fence_id": "coro-await-forms"
       },
-      "body_sha256": "3d297de0e0a3cc03666d695e9cabd6540b89971e11ae8b005eb24f64fbe5456b",
+      "body_sha256": "f469fd3398843f31cad596865c6dd876df03ad2d0074c032b7999aa9ea73e096",
       "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -5547,6 +5645,14 @@
           "body_sha256": "3d297de0e0a3cc03666d695e9cabd6540b89971e11ae8b005eb24f64fbe5456b",
           "observed_mode": "parse",
           "receipt_id": "en:cd8705bfd53f19b6e4dee9f293b857d234f8bf84572eadb3b89fb206b12a210a"
+        },
+        {
+          "kind": "TASK_368_FRONTEND",
+          "source": "spec/source/sections/011-10-concurrency-and-coroutines.md",
+          "source_line": 681,
+          "body_sha256": "f469fd3398843f31cad596865c6dd876df03ad2d0074c032b7999aa9ea73e096",
+          "observed_mode": "parse",
+          "receipt_id": "en:a0a9950282cd201c9676e673b1f903f9e92f13caf2cd716a98349f8674c91c6f"
         }
       ]
     },
@@ -6475,7 +6581,17 @@
       "cn:0afedfd5c70a681fac89408ce13fdff2062545c0e87ffbc4e4407dbac5c2ac9f",
       "cn:fd259699b32638dcaeed92efa9f9935af7a506b69a0ac8467b7be7d60ed4902e",
       "cn:ad080bacd9e6fceb03f8f7cb450bc7144f540ee4992ab72500f3affc5a06b538",
-      "cn:8558e4cbbd919e06691bfea49c34552c3c35c4a05ecfc1dc3146456f8f1caaf0"
+      "cn:8558e4cbbd919e06691bfea49c34552c3c35c4a05ecfc1dc3146456f8f1caaf0",
+      "cn:566569e431bf2e3100cbcccd96ad9cc35f686671396ba4247f131fc951ddbd64",
+      "cn:8e8b6847dc61acfe2a5ec89d8668c76e8560e72bc42af1985a511e36d4791a9b",
+      "cn:ae9f7e87ea2206ce2ce5c2db0f93e524d40f83f66a8a09691397368375914376",
+      "cn:3f1c692d8fc8cc4a538947f79f8b3d64cf68ec84d1feaa33653060c88e123330",
+      "cn:e2554c4a7f2b52477b786c1f83f9a342a4aeaf7289469c2f94c580824ca6953e",
+      "cn:cab7744fc4d050b870c5d7cf8391dddc1cd58d0a957fd68afb7e454edc11c838",
+      "cn:0d6a2f92dc10d6638586d74faa85ad4b7644efa2ff0fc639369e10c8605326b4",
+      "cn:6b70afb2277a7c09d0fcd8008ad1b4ede8b71fbf35b0113ff89140d9b6461e38",
+      "cn:6458e246045c9e569e66b46d291c9357331cc0b71815309676ed4fbf4cf50b83",
+      "cn:b2ed41c8a3ecc844fbe8b6fa8f65997996d710e0958e41fc2d5f29dd7e4e32db"
     ],
     "en": [
       "en:6379be5958d7d31617e24e4c0b9074e2c4d6e51887420782e537eaa8c94cf04f",
@@ -6634,7 +6750,17 @@
       "en:436fb9b06828bb939b6219851ba712060da8791ea4cb0b21866a3b7c0de7340b",
       "en:6c10fe2c03a8437519461144eb248f04dabfca6a9f0a413675b034a8a8de25e0",
       "en:7942f5559c59b54306ac365472b76bf0637cc6632eada38459ea9019b1e1f127",
-      "en:8ca3b35233a4db9c20d5b4f0d19918687155d7534ff3658591179b5aaaf40751"
+      "en:8ca3b35233a4db9c20d5b4f0d19918687155d7534ff3658591179b5aaaf40751",
+      "en:2a1e4c4fd086a56be998ab33d0c7f844914421c54a0f58f68ad2b6839ebf0ba7",
+      "en:751cffa4a99992162fc0afc8903193c4575b1dfe329cbcb8278ff59dc14b6e17",
+      "en:e8de3501fe97dad59ccf376d3ce148af29b6d90fcd9177ef74a2ab6d1b5b552c",
+      "en:526791e91735d7da4355d7a87de5ccda3b1c3bacb5d2b7d06aa36060bdd77579",
+      "en:70d8ad0ebe3835607b97251c6b56ca9366daf49edf38d805a6130a3a7ec6290a",
+      "en:7750012bf01a51335d9671000caa320423cb65dfd2e78b05162eef86b83b5c4a",
+      "en:61024252bf0d1009cdb51eff5d740ca91d2618d657da41768271966f8122fd7e",
+      "en:c022f5ef524f380a5b63b46b836c94b84d3358908a87cb7473333ececcc0bc30",
+      "en:f89dbc6a5b64cd562084946110e2a82c44af6458e07ff58605b6d10b36d8e547",
+      "en:a0a9950282cd201c9676e673b1f903f9e92f13caf2cd716a98349f8674c91c6f"
     ]
   }
 }
