@@ -1009,9 +1009,11 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, ", %u);\n", source);
         return true;
     }
-    if (v->op == XR_LIR_NET_CONN_CODE || v->op == XR_LIR_NET_LISTENER_PORT || v->op == XR_LIR_NET_CONN_IS_TLS) {
+    if (v->op == XR_LIR_NET_CONN_CODE || v->op == XR_LIR_NET_LISTENER_PORT ||
+        v->op == XR_LIR_NET_LISTENER_CODE || v->op == XR_LIR_NET_CONN_IS_TLS) {
         const char *operation = "xrt_native_net_listener_port";
         if (v->op == XR_LIR_NET_CONN_CODE) operation = "xrt_native_net_conn_last_code";
+        if (v->op == XR_LIR_NET_LISTENER_CODE) operation = "xrt_native_net_listener_last_code";
         if (v->op == XR_LIR_NET_CONN_IS_TLS) operation = "xrt_native_net_conn_is_tls";
         c_format(c, "    v%" PRIu32 " = %s(&xrl_value_image, %u, ", v->result, operation,
             c->homes->values[v->operands[0]].type);

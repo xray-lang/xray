@@ -1249,6 +1249,15 @@ XRAY_API int64_t xrt_native_net_listener_port(const XrtValueImage *image, uint32
     return port;
 }
 
+XRAY_API int64_t xrt_native_net_listener_last_code(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, uint32_t source) {
+    XrtBoundClass binding = native_class_bound(image, type, source);
+    int64_t code;
+    XrtManagedStatus status = xrt_listener_last_code(owner, binding.plan, &code);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return code;
+}
+
 XRAY_API void xrt_native_net_listener_close(const XrtValueImage *image, uint32_t type,
     XrtManagedHeader *owner, uint32_t source) {
     XrtBoundClass binding = native_class_bound(image, type, source);

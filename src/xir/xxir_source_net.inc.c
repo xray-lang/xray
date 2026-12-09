@@ -52,6 +52,7 @@ static bool source_net_listener_declare(SourceContext *ctx, uint32_t module, XrX
         source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=connection}, &accepted) &&
         source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTEN_FD, parameters, 3, optional) &&
         source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTENER_PORT, &wrapper->type, 1, XR_XIR_I64) &&
+        source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE, &wrapper->type, 1, XR_XIR_I64) &&
         source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE, &wrapper->type, 1, XR_XIR_UNIT) &&
         source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_ACCEPT, &wrapper->type, 1, accepted) &&
         source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE, deadline, 2, XR_XIR_BOOL);

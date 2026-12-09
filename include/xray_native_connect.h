@@ -72,6 +72,8 @@ typedef struct XrtNativeListenerCall {
 XRAY_API void xrt_native_net_listen(const XrtNativeListenerCall *, uint32_t source);
 XRAY_API int64_t xrt_native_net_listener_port(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
+XRAY_API int64_t xrt_native_net_listener_last_code(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, uint32_t source);
 XRAY_API void xrt_native_net_listener_close(const XrtValueImage *, uint32_t type,
     XrtManagedHeader *, uint32_t source);
 XRAY_API bool xrt_native_net_accept_deadline(const XrtValueImage *, uint32_t type,

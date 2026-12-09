@@ -6,6 +6,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from test_lir_cli_net_connect import ipv6_loopback_available, proc, run_product
+from test_lir_cli_net_tcp_read import confirm_binary
 
 
 def check_connection_deadlines(xray, root, fixture, governed_module, workspace, env):
@@ -28,6 +29,50 @@ def check_connection_deadlines(xray, root, fixture, governed_module, workspace, 
     native = run_product([executable], workspace, env)
     assert register.stderr == native.stderr == b"", (register.stderr, native.stderr)
     assert register.stdout == native.stdout == expected, (register.stdout, native.stdout)
+
+
+def check_public_last_error(xray, root, fixture, governed_module, workspace, env):
+    shipped = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
+    codes = "".join(line + "\n" for line in shipped.splitlines() if line.startswith("const _CODE_"))
+    definitions = (
+        shipped[shipped.index("export enum NetError"):shipped.index("// Public socket identities")],
+        shipped[shipped.index("fn _classify("):shipped.index("export final class IpAddress")],
+        shipped[shipped.index("export fn lastError("):shipped.index("export fn lastErrno(")],
+    )
+    # Exercise the unmodified public implementation with the real accept provider.
+    governed_module.write_text(fixture.read_text(encoding="utf-8") + codes + "".join(definitions) + """
+export fn lastErrorExercise() {
+    const listener = NetListener(__listenFd(0, 8, true)!)
+    assert(lastError(listener) == null)
+    assert(__setAcceptDeadline(listener, time.monotonic() + 40))
+    assert(__accept(listener) == null)
+    assert(lastError(listener)! == NetError.Timeout)
+    assert(__setAcceptDeadline(listener, 0))
+    const client = NetConn(__connectFd("127.0.0.1", __listenerPort(listener), time.monotonic() + 2000))
+    assert(lastError(client) == null)
+    const accepted = __accept(listener)!
+    assert(lastError(listener) == null)
+    __closeConn(NetConn(accepted))
+    __closeConn(client)
+    assert(lastError(client)! == NetError.Closed)
+    __closeListener(listener)
+    assert(lastError(listener) == null)
+    assert(__accept(listener) == null)
+    assert(lastError(listener)! == NetError.Closed)
+    print("portable Net errors match")
+}
+""", encoding="utf-8", newline="\n")
+    source = workspace / "last_error.xr"
+    source.write_text("import net\nnet.lastErrorExercise()\n", encoding="utf-8", newline="\n")
+    executable = workspace / ("last_error.exe" if os.name == "nt" else "last_error")
+    register = run_product([xray, "run", source], workspace, env)
+    run_product([xray, "build", source, "-o", executable], workspace, env)
+    confirm_binary(executable)
+    native = run_product([executable], workspace, env)
+    assert register.stderr == native.stderr == b"", (register.stderr, native.stderr)
+    expected = b"portable Net errors match\n"
+    assert register.stdout == native.stdout == expected, (register.stdout, native.stdout)
+    print(register.stdout.decode("ascii"), end="", flush=True)
 
 
 def main():
@@ -77,6 +122,7 @@ def main():
             assert not refused.stdout and b"net native declaration differs from its contract" in refused.stderr, refused
 
         check_connection_deadlines(xray, root, fixture, governed_module, workspace, env)
+        check_public_last_error(xray, root, fixture, governed_module, workspace, env)
 
 
 if __name__ == "__main__":

@@ -897,6 +897,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_NET_CONN_IS_TLS;
         access.index = (uint32_t)i->bits;
         break;
+    case XR_LIR_NET_LISTENER_CODE:
+        access.operation = XR_RBC_VALUE_NET_LISTENER_CODE;
+        access.index = (uint32_t)i->bits;
+        break;
     case XR_LIR_NET_CONN_CLOSE: case XR_LIR_NET_LISTENER_PORT: case XR_LIR_NET_LISTENER_CLOSE:
         access.operation = i->op == XR_LIR_NET_CONN_CLOSE ? XR_RBC_VALUE_NET_CONN_CLOSE :
             i->op == XR_LIR_NET_LISTENER_PORT ? XR_RBC_VALUE_NET_LISTENER_PORT : XR_RBC_VALUE_NET_LISTENER_CLOSE;

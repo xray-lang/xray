@@ -183,7 +183,8 @@ typedef enum XrRbcValueOperation {
     /* Insert the initial i64 before the lane mapper and binary combine. */
     XR_RBC_VALUE_PARALLEL_PLAN_REDUCE,
     XR_RBC_VALUE_PARALLEL_PLAN_MAP,
-    XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO, XR_RBC_VALUE_CHECKED_PIPE_OPEN
+    XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO, XR_RBC_VALUE_CHECKED_PIPE_OPEN,
+    XR_RBC_VALUE_NET_LISTENER_CODE
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

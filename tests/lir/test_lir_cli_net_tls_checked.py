@@ -28,11 +28,22 @@ export fn readOwned(conn: NetConn) -> Array<u8>? {
 export fn ioCode(conn: NetConn) -> i64 {
     return __connIoCode(conn)
 }
+export final class NetListener {
+    private const _storage: __NetListenerStorage
+    init(storage: __NetListenerStorage) { this._storage = storage }
+}
+export fn listenerCode() -> i64 {
+    const listener = NetListener(__listenFd(0, 8, true)!)
+    const code = __listenerLastCode(listener)
+    __closeListener(listener)
+    return code
+}
 """
 INPUT = """import net
 const conn = net.connect(1)
 print(net.handshake(conn, "localhost", Array<u8>()))
 print(net.ioCode(conn))
+print(net.listenerCode())
 """
 
 

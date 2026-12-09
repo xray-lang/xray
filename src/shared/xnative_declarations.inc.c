@@ -1250,6 +1250,14 @@ static const XrNativeMemberDeclaration xr_native_net_listener_port = {
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_listener_port_parameters, 1, XR_NATIVE_TERM_I64
 };
+static const XrNativeParameter xr_native_net_listener_last_code_parameters[] = {
+    {"listener", "NetListener", XR_NATIVE_TERM_NET_LISTENER, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_net_listener_last_code = {
+    1, "__listenerLastCode", "(listener: NetListener): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
+    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
+    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_listener_last_code_parameters, 1, XR_NATIVE_TERM_I64
+};
 static const XrNativeParameter xr_native_net_listener_close_parameters[] = {
     {"listener", "NetListener", XR_NATIVE_TERM_NET_LISTENER, false, false, false},
 };
@@ -1913,6 +1921,7 @@ static const XrNativeCallableDeclaration xr_native_callables[] = {
     {XR_NATIVE_CALLABLE_NET_CONN_CLOSE, NULL, &xr_native_net_conn_close, NULL, false, "net", "stdlib/defs/core.def", {{123,233,109,53,50,243,193,197,102,180,208,30,63,54,249,250,112,236,15,99,247,193,243,180,1,178,119,236,34,69,141,13}}},
     {XR_NATIVE_CALLABLE_NET_LISTEN_FD, NULL, &xr_native_net_listen_fd, NULL, false, "net", "stdlib/defs/core.def", {{123,233,109,53,50,243,193,197,102,180,208,30,63,54,249,250,112,236,15,99,247,193,243,180,1,178,119,236,34,69,141,13}}},
     {XR_NATIVE_CALLABLE_NET_LISTENER_PORT, NULL, &xr_native_net_listener_port, NULL, false, "net", "stdlib/defs/core.def", {{123,233,109,53,50,243,193,197,102,180,208,30,63,54,249,250,112,236,15,99,247,193,243,180,1,178,119,236,34,69,141,13}}},
+    {XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE, NULL, &xr_native_net_listener_last_code, NULL, false, "net", "stdlib/defs/core.def", {{123,233,109,53,50,243,193,197,102,180,208,30,63,54,249,250,112,236,15,99,247,193,243,180,1,178,119,236,34,69,141,13}}},
     {XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE, NULL, &xr_native_net_listener_close, NULL, false, "net", "stdlib/defs/core.def", {{123,233,109,53,50,243,193,197,102,180,208,30,63,54,249,250,112,236,15,99,247,193,243,180,1,178,119,236,34,69,141,13}}},
     {XR_NATIVE_CALLABLE_NET_ACCEPT, NULL, &xr_native_net_accept, NULL, false, "net", "stdlib/defs/core.def", {{123,233,109,53,50,243,193,197,102,180,208,30,63,54,249,250,112,236,15,99,247,193,243,180,1,178,119,236,34,69,141,13}}},
     {XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE, NULL, &xr_native_net_accept_deadline, NULL, false, "net", "stdlib/defs/core.def", {{123,233,109,53,50,243,193,197,102,180,208,30,63,54,249,250,112,236,15,99,247,193,243,180,1,178,119,236,34,69,141,13}}},

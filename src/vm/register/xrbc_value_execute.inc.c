@@ -3664,7 +3664,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     }
     case XR_RBC_VALUE_NET_CONN_CLOSE: case XR_RBC_VALUE_NET_CONN_CODE: case XR_RBC_VALUE_NET_CONN_IS_TLS:
-    case XR_RBC_VALUE_NET_LISTENER_PORT: case XR_RBC_VALUE_NET_LISTENER_CLOSE: {
+    case XR_RBC_VALUE_NET_LISTENER_PORT: case XR_RBC_VALUE_NET_LISTENER_CODE:
+    case XR_RBC_VALUE_NET_LISTENER_CLOSE: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
         const XrtManagedHeader *owner = NULL;
         XrtBoundClass binding = {0};
@@ -3683,9 +3684,12 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             if (status == XRT_MANAGED_OK) rbc_value_register(stack, activation, access.result)->bits = tls;
         } else {
             int64_t result;
-            status = access.operation == XR_RBC_VALUE_NET_CONN_CODE ?
-                xrt_connect_socket_last_code(owner, binding.plan, &result) :
-                xrt_listener_port(owner, binding.plan, &result);
+            if (access.operation == XR_RBC_VALUE_NET_CONN_CODE)
+                status = xrt_connect_socket_last_code(owner, binding.plan, &result);
+            else if (access.operation == XR_RBC_VALUE_NET_LISTENER_CODE)
+                status = xrt_listener_last_code(owner, binding.plan, &result);
+            else
+                status = xrt_listener_port(owner, binding.plan, &result);
             if (status == XRT_MANAGED_OK)
                 rbc_value_register(stack, activation, access.result)->bits = (uint64_t)result;
         }

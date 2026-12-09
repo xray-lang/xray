@@ -14,6 +14,7 @@
 #include "os/os_thread.h"
 #include "os/os_time.h"
 #include "shared/xnative_declaration.h"
+#include "shared/xnet_error.h"
 #include <limits.h>
 
 typedef struct XrtListener {
@@ -112,6 +113,31 @@ XR_FUNC XrtManagedStatus xrt_listener_last_result(const XrtManagedHeader *header
     *output = owner->last_result;
     xr_mutex_unlock(&owner->lock);
     return XRT_MANAGED_OK;
+}
+
+static XrNetErrorKind accept_result_code(XrOsAcceptResult result) {
+    switch (result.status) {
+    case XR_ACCEPT_UNUSED: case XR_ACCEPT_OK: return XR_NETERR_NONE;
+    case XR_ACCEPT_TIMEOUT: return XR_NETERR_TIMEOUT;
+    case XR_ACCEPT_CLOSED: return XR_NETERR_CLOSED;
+    case XR_ACCEPT_CANCELLED: return XR_NETERR_CANCELLED;
+    case XR_ACCEPT_IO:
+        if (result.error == XR_ETIMEDOUT) return XR_NETERR_TIMEOUT;
+        if (result.error == XR_ECONNRESET || result.error == XR_EPIPE) return XR_NETERR_RESET;
+        if (result.error == XR_ECONNREFUSED) return XR_NETERR_REFUSED;
+        if (result.error == XR_EBADF || result.error == XR_ENOTCONN) return XR_NETERR_CLOSED;
+        return XR_NETERR_IO;
+    default: return XR_NETERR_IO;
+    }
+}
+
+XR_FUNC XrtManagedStatus xrt_listener_last_code(const XrtManagedHeader *header, const XrtValuePlan *plan,
+    int64_t *output) {
+    if (!output) return XRT_MANAGED_ARGUMENT;
+    XrOsAcceptResult result;
+    XrtManagedStatus status = xrt_listener_last_result(header, plan, &result);
+    if (status == XRT_MANAGED_OK) *output = accept_result_code(result);
+    return status;
 }
 
 XR_FUNC XrtManagedStatus xrt_listener_deadline(XrtManagedHeader *header, const XrtValuePlan *plan, uint64_t *output) {

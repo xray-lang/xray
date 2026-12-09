@@ -43,6 +43,7 @@ static inline bool xir_net_native_id(uint32_t id) {
         id == XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE || id == XR_NATIVE_CALLABLE_NET_CONN_IO_CODE ||
         id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE ||
         id == XR_NATIVE_CALLABLE_NET_LISTEN_FD || id == XR_NATIVE_CALLABLE_NET_LISTENER_PORT ||
+        id == XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE ||
         id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE || id == XR_NATIVE_CALLABLE_NET_ACCEPT ||
         id == XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE || id == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
         id == XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE || xir_net_owned_read(id) ||
@@ -315,7 +316,8 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
     if ((id->native_callable == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
             xir_net_owned_read(id->native_callable) ||
             id->native_callable == XR_NATIVE_CALLABLE_NET_HAS_TLS ||
-            id->native_callable == XR_NATIVE_CALLABLE_NET_CONN_IO_CODE) &&
+            id->native_callable == XR_NATIVE_CALLABLE_NET_CONN_IO_CODE ||
+            id->native_callable == XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE) &&
         (!function->name || function->name_length != strlen(native->member->name) ||
             memcmp(function->name, native->member->name, function->name_length))) return XR_XIR_BAD_TYPE;
     uint32_t escaping_count=0;

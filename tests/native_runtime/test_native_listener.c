@@ -13,6 +13,7 @@
 #include "runtime/native/xnative_task_record.h"
 #include "runtime/native/xnative_values.h"
 #include "shared/xnative_declaration.h"
+#include "shared/xnet_error.h"
 #include "xray_native_values.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -261,6 +262,13 @@ static void expect_listener_result(const XrtManagedHeader *listener, const XrtVa
     CHECK(observed.status == status && observed.error == error);
 }
 
+static void expect_listener_code(const XrtManagedHeader *listener, const XrtValuePlan *plan,
+    XrNetErrorKind expected) {
+    int64_t code = -1;
+    CHECK(xrt_listener_last_code(listener, plan, &code) == XRT_MANAGED_OK);
+    CHECK(code == expected);
+}
+
 static void take_in_foreign_root(void *context) {
     CHECK(xrt_native_managed_root(1));
     XrtManagedHeader *connection = NULL;
@@ -323,6 +331,7 @@ static void accept_waits(XrtManagedHeader *listener, XrtBoundClass binding, XrtB
     CHECK(xr_thread_join(waiter, NULL) == 0);
     expect_accept(&first, XR_ACCEPT_CANCELLED, &absent);
     expect_listener_result(listener, binding.plan, XR_ACCEPT_CANCELLED, 0);
+    expect_listener_code(listener, binding.plan, XR_NETERR_CANCELLED);
     /* Dropping a pending lease must drain it without closing its listener. */
     xrt_listener_accept_drop(&second);
 }
@@ -565,6 +574,7 @@ static XrtTaskStep accept_task_resume(void *context, XrtTaskResult ready) {
             !result->present && !result->owner);
         expect_listener_result(probe->batch->listener, probe->batch->binding.plan, XR_ACCEPT_IO,
             ACCEPT_TEST_POLL_ERROR);
+        expect_listener_code(probe->batch->listener, probe->batch->binding.plan, XR_NETERR_IO);
     } else {
         CHECK(accepted.status == (probe->mode == ACCEPT_TASK_CLOSE ? XR_ACCEPT_CLOSED : XR_ACCEPT_TIMEOUT) &&
             !result->present && !result->owner);
