@@ -20,6 +20,7 @@
 #include "xnative_net_listener.h"
 #include "xnative_buffer_storage.h"
 #include "xnative_host_stat.h"
+#include "xnative_tls_context_storage.h"
 #include "shared/xnative_declaration.h"
 #include "xnative_managed_root.h"
 #include "xnative_backing_types.h"
@@ -999,11 +1000,39 @@ static bool class_plan_retain(void *plan) {
     return plan && ((XrtValuePlan *)plan)->view.kind == XRT_VALUE_CLASS && xrt_value_plan_retain(plan);
 }
 static void class_plan_drop(void *plan) { xrt_value_plan_drop(plan); }
-XR_FUNCDEF XrtManagedLease xrt_tls_context_storage_lease(const XrtValuePlan *plan) {
+static XrtManagedLease tls_context_storage_lease(const XrtValuePlan *plan) {
     if (!plan || plan->view.kind != XRT_VALUE_CLASS ||
             plan->view.class_storage != XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE)
         return (XrtManagedLease){0};
     return (XrtManagedLease){(void *)plan, class_plan_retain, class_plan_drop};
+}
+static void tls_context_drop(XrtManagedHeader *header, void *unused) {
+    (void)unused;
+    XrtTlsContext *context = (XrtTlsContext *)header;
+    if (context->retire) {
+        context->retire(context);
+        xrt_billing_finalizer_unregister(header->ops->billing);
+    }
+}
+XR_FUNCDEF XrtManagedStatus xrt_tls_context_bind(XrtBillingOwner *billing, const XrtValuePlan *plan,
+    XrtManagedOps **empty) {
+    XrtManagedLease identity = tls_context_storage_lease(plan);
+    if (!identity.context) return XRT_MANAGED_ARGUMENT;
+    const XrtRuntimeTypeSpec schema = {.fixed_size=sizeof(XrtTlsContext), .alignment=alignof(XrtTlsContext),
+        .capacity_offset=SIZE_MAX, .drop_payload=tls_context_drop, .code=identity};
+    XrtRuntimeTypePlan *type = NULL;
+    XrtManagedStatus status = xrt_runtime_type_plan_new(billing, &schema, &type);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, type, empty);
+    xrt_runtime_type_plan_drop(type);
+    return status;
+}
+XR_FUNCDEF bool xrt_tls_context_ops_match(const XrtManagedOps *ops, const XrtValuePlan *plan) {
+    XrtManagedLease identity = tls_context_storage_lease(plan);
+    const XrtRuntimeTypeSpec *schema = NULL;
+    return identity.context &&
+        xrt_managed_ops_producer_borrow(ops, identity.retain, identity.drop, &schema) == XRT_MANAGED_OK &&
+        schema->code.context == plan && schema->fixed_size == sizeof(XrtTlsContext) &&
+        schema->drop_payload == tls_context_drop;
 }
 static bool class_has_guards(const XrtValuePlanSpec *payload) {
     for (size_t i = 0; i < payload->field_count; ++i)

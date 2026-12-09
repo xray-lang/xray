@@ -24,7 +24,6 @@ typedef struct XrtTlsConnectInput {
     XrOsTlsClientOptions peer;
 } XrtTlsConnectInput;
 
-XR_FUNC XrtManagedStatus xrt_tls_context_bind(XrtBillingOwner *, const XrtValuePlan *, XrtManagedOps **);
 XR_FUNC XrtManagedStatus xrt_tls_context_create(XrtManagedFrame *, size_t slot, XrtBoundClass,
     XrOsTlsClientContextOptions, XrOsTlsStatus *);
 XR_FUNC XrtManagedStatus xrt_tls_server_context_create(XrtManagedFrame *, size_t slot, XrtBoundClass,

@@ -331,7 +331,7 @@ XR_FUNC bool xrt_exec_result_class_plan(const XrtValuePlan *);
 XR_FUNC bool xrt_exec_result_class_backing(const XrtManagedHeader *);
 XR_FUNC bool xrt_class_ops_match(const XrtManagedOps *, const XrtValuePlan *expected);
 XR_FUNC bool xrt_class_backing_storage(const XrtManagedHeader *, uint32_t native_id);
-XR_FUNC XrtManagedLease xrt_tls_context_storage_lease(const XrtValuePlan *);
+XR_FUNC XrtManagedStatus xrt_tls_context_bind(XrtBillingOwner *, const XrtValuePlan *, XrtManagedOps **);
 XR_FUNC bool xrt_class_backing_assignable(const XrtManagedHeader *, const XrtValuePlan *expected);
 typedef struct XrtPlanI64ClassFields {
     unsigned char *lifecycle;

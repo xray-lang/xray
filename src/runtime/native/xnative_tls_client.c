@@ -5,6 +5,7 @@
  * Licensed under the MIT License
  */
 #include "xnative_tls_client.h"
+#include "xnative_tls_context_storage.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
 #include "xnative_managed.h"
@@ -14,17 +15,6 @@
 #include "os/os_proc.h"
 #endif
 #include <string.h>
-
-typedef enum TlsContextRole { TLS_CLIENT_CONTEXT, TLS_SERVER_CONTEXT } TlsContextRole;
-
-typedef struct XrtTlsContext {
-    XrtManagedHeader header;
-    TlsContextRole role;
-    union {
-        XrOsTlsClientContext *client;
-        XrOsTlsServerContext *server;
-    } policy;
-} XrtTlsContext;
 
 typedef union TlsContextOptions {
     XrOsTlsClientContextOptions client;
@@ -39,17 +29,11 @@ struct XrtTlsStream {
     XrtTlsProtocol protocol;
 };
 
-static void tls_context_drop(XrtManagedHeader *header, void *unused) {
-    (void)unused;
-    XrtTlsContext *context = (XrtTlsContext *)header;
-    if (context->role == TLS_SERVER_CONTEXT) {
-        if (!context->policy.server) return;
+static void tls_policy_retire(XrtTlsContext *context) {
+    if (context->role == TLS_SERVER_CONTEXT)
         xr_os_tls_server_context_drop(&context->policy.server);
-    } else {
-        if (!context->policy.client) return;
+    else
         xr_os_tls_client_context_drop(&context->policy.client);
-    }
-    xrt_billing_finalizer_unregister(header->ops->billing);
 }
 
 static void tls_stream_discharge(XrtTlsStream *stream) {
@@ -78,24 +62,6 @@ static XrtManagedStatus tls_bind(XrtBillingOwner *billing, const XrtRuntimeTypeS
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_tls_context_bind(XrtBillingOwner *billing, const XrtValuePlan *plan,
-    XrtManagedOps **empty) {
-    XrtManagedLease identity = xrt_tls_context_storage_lease(plan);
-    if (!identity.context) return XRT_MANAGED_ARGUMENT;
-    const XrtRuntimeTypeSpec schema = {.fixed_size=sizeof(XrtTlsContext), .alignment=_Alignof(XrtTlsContext),
-        .capacity_offset=SIZE_MAX, .drop_payload=tls_context_drop, .code=identity};
-    return tls_bind(billing, &schema, empty);
-}
-
-static bool tls_context_ops(const XrtManagedOps *ops, const XrtValuePlan *plan) {
-    XrtManagedLease identity = xrt_tls_context_storage_lease(plan);
-    const XrtRuntimeTypeSpec *schema = NULL;
-    return identity.context &&
-        xrt_managed_ops_producer_borrow(ops, identity.retain, identity.drop, &schema) == XRT_MANAGED_OK &&
-        schema->code.context == plan && schema->fixed_size == sizeof(XrtTlsContext) &&
-        schema->drop_payload == tls_context_drop;
-}
-
 static XrtManagedStatus tls_current_billing(XrtBillingOwner **empty) {
     XrtValueRoot *root = xrt_value_root_active();
     return root ? xrt_native_values_prepare(root, empty) : XRT_MANAGED_ARGUMENT;
@@ -105,7 +71,7 @@ static XrtManagedStatus tls_context_create(XrtManagedFrame *frame, size_t slot, 
     TlsContextRole role, TlsContextOptions options, XrOsTlsStatus *outcome) {
     XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_active());
     if (!root || !frame || xrt_managed_frame_root(frame) != root || !outcome ||
-            !tls_context_ops(binding.ops, binding.plan)) return XRT_MANAGED_ARGUMENT;
+            !xrt_tls_context_ops_match(binding.ops, binding.plan)) return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *current = NULL;
     XrtManagedStatus status = xrt_managed_slot_borrow(frame, slot, &current);
     if (status != XRT_MANAGED_OK || current) return status == XRT_MANAGED_OK ? XRT_MANAGED_ARGUMENT : status;
@@ -124,6 +90,7 @@ static XrtManagedStatus tls_context_create(XrtManagedFrame *frame, size_t slot, 
         xr_os_tls_client_context_new(options.client, &context->policy.client);
     XrtManagedHeader *owner = NULL;
     if (configured == XR_OS_TLS_PREPARED) {
+        context->retire = tls_policy_retire;
         xrt_billing_finalizer_register(billing);
         status = xrt_managed_commit(&pending, &owner);
         if (status == XRT_MANAGED_OK) status = xrt_managed_slot_adopt(frame, slot, &owner);
@@ -217,9 +184,9 @@ static XrtManagedStatus tls_connect_begin(const XrtTlsConnectInput *input,
     TlsContextRole role, XrtTlsConnect *pending, XrOsTlsStatus *outcome) {
     if (!input || !input->connection || !input->context || !pending || pending->stream ||
             pending->upgrade.connection || pending->deadline_ms || !outcome ||
-            !tls_context_ops(input->context->ops, input->context_plan)) return XRT_MANAGED_ARGUMENT;
+            !xrt_tls_context_ops_match(input->context->ops, input->context_plan)) return XRT_MANAGED_ARGUMENT;
     const XrtTlsContext *context = (const XrtTlsContext *)input->context;
-    if (context->role != role || (role == TLS_SERVER_CONTEXT &&
+    if (!context->retire || context->role != role || (role == TLS_SERVER_CONTEXT &&
             (input->peer.hostname || input->peer.hostname_length))) return XRT_MANAGED_ARGUMENT;
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = tls_current_billing(&billing);

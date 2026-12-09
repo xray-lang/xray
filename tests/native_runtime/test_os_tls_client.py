@@ -56,6 +56,9 @@ def check_case(binary, workspace, hostname, expected, *, ca="ca.pem", cert="serv
                     else:
                         with context.wrap_socket(peer, server_side=True) as tls:
                             server_observations.append(tls.selected_alpn_protocol())
+                            # Let both peers finish the handshake before the transport is retired.
+                            with tls.unwrap():
+                                pass
             except OSError as error:
                 server_observations.append(error)
 

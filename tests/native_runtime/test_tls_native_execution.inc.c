@@ -298,6 +298,20 @@ static XrtValuePlan *tls_test_class(XrtBillingOwner *billing, const XrtValuePlan
     return plan;
 }
 
+static XrtValueImagePlans *tls_test_context_image(XrtBillingOwner *billing, XrtBoundClass *binding) {
+    const size_t owner = 0;
+    const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1,
+            .element=1,.class_storage=XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE},
+    };
+    const XrtValueImage image = {.types=types,.type_count=2,.owned_offsets=&owner,.owned_count=1};
+    XrtValueImagePlans *plans = NULL;
+    CHECK(xrt_value_image_bind(billing, &image, (XrtManagedLease){0}, &plans) == XRT_MANAGED_OK);
+    CHECK(xrt_value_image_class(plans, 2, binding) == XRT_MANAGED_OK);
+    return plans;
+}
+
 static XrOsTlsStatus drive_managed_stream(XrtTlsStream *stream, uint64_t deadline) {
     for (;;) {
         XrOsTlsStatus status = xrt_tls_stream_step(stream);
@@ -346,15 +360,14 @@ static void managed_execution(void *userdata) {
     const XrtValuePlanSpec payload_spec = {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1};
     XrtValuePlan *payload = NULL;
     CHECK(xrt_value_plan_new(billing, &payload_spec, &payload) == XRT_MANAGED_OK);
-    XrtValuePlan *certificate_plan = tls_test_class(billing, payload, XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE);
     XrtValuePlan *connection_plan = tls_test_class(billing, payload, XR_NATIVE_DECLARATION_NET_CONN_STORAGE);
-    XrtBoundClass certificate = {.plan=certificate_plan}, connection = {.plan=connection_plan};
+    XrtBoundClass certificate = {0}, connection = {.plan=connection_plan};
+    XrtValueImagePlans *context_image = tls_test_context_image(billing, &certificate);
     XrtValuePlan *wrong = tls_test_class(billing, payload, XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE);
     xrt_value_plan_drop(payload);
     XrtManagedOps *refused = NULL;
     CHECK(xrt_tls_context_bind(billing, connection.plan, &refused) == XRT_MANAGED_ARGUMENT && !refused);
     CHECK(xrt_class_backing_bind(billing, certificate.plan, &refused) == XRT_MANAGED_ARGUMENT && !refused);
-    CHECK(xrt_tls_context_bind(billing, certificate.plan, &certificate.ops) == XRT_MANAGED_OK);
     CHECK(xrt_class_backing_bind(billing, connection.plan, &connection.ops) == XRT_MANAGED_OK);
 
     XrtManagedRoot *root = xrt_native_managed_root(1);
@@ -402,6 +415,10 @@ static void managed_execution(void *userdata) {
     xr_socket_t raw = XR_INVALID_SOCKET;
     CHECK(xrt_connect_socket_borrow(owner, connection.plan, &raw) && raw != XR_INVALID_SOCKET);
     input.context_plan = certificate.plan;
+    XrtTlsConnectInput server_input = input;
+    server_input.peer = (XrOsTlsClientOptions){.deadline_ms=deadline};
+    CHECK(xrt_tls_accept_begin(&server_input, &pending, &tls_status) == XRT_MANAGED_ARGUMENT && !pending.stream);
+    CHECK(xrt_connect_socket_borrow(owner, connection.plan, &raw) && raw != XR_INVALID_SOCKET);
     xrt_billing_owner_fail_after(billing, 0);
     CHECK(xrt_tls_connect_begin(&input, &pending, &tls_status) == XRT_MANAGED_OOM && !pending.stream);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
@@ -454,9 +471,8 @@ static void managed_execution(void *userdata) {
     xrt_managed_drop(owner);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     CHECK(!xrt_billing_finalizer_count(billing));
-    xrt_managed_ops_drop(certificate.ops);
     xrt_managed_ops_drop(connection.ops);
-    xrt_value_plan_drop(certificate_plan);
+    xrt_value_image_drop(&context_image);
     xrt_value_plan_drop(connection_plan);
     xrt_value_plan_drop(wrong);
 }

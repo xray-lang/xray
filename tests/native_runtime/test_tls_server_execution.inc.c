@@ -52,13 +52,12 @@ static void managed_server_execution(void *userdata) {
     const XrtValuePlanSpec payload_spec = {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1};
     XrtValuePlan *payload = NULL;
     CHECK(xrt_value_plan_new(billing, &payload_spec, &payload) == XRT_MANAGED_OK);
-    XrtValuePlan *certificate_plan = tls_test_class(billing, payload, XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE);
     XrtValuePlan *connection_plan = tls_test_class(billing, payload, XR_NATIVE_DECLARATION_NET_CONN_STORAGE);
     XrtValuePlan *listener_plan = tls_test_class(billing, payload, XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE);
     xrt_value_plan_drop(payload);
-    XrtBoundClass certificate = {.plan=certificate_plan}, connection = {.plan=connection_plan},
+    XrtBoundClass certificate = {0}, connection = {.plan=connection_plan},
         listener = {.plan=listener_plan};
-    CHECK(xrt_tls_context_bind(billing, certificate.plan, &certificate.ops) == XRT_MANAGED_OK);
+    XrtValueImagePlans *context_image = tls_test_context_image(billing, &certificate);
     CHECK(xrt_class_backing_bind(billing, connection.plan, &connection.ops) == XRT_MANAGED_OK);
     CHECK(xrt_class_backing_bind(billing, listener.plan, &listener.ops) == XRT_MANAGED_OK);
     XrtScheduler *scheduler = xrt_execution_tasks();
@@ -119,10 +118,9 @@ static void managed_server_execution(void *userdata) {
     xrt_managed_drop(owner);
     xrt_net_poller_drop(&poller);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
-    xrt_managed_ops_drop(certificate.ops);
     xrt_managed_ops_drop(connection.ops);
     xrt_managed_ops_drop(listener.ops);
-    xrt_value_plan_drop(certificate_plan);
+    xrt_value_image_drop(&context_image);
     xrt_value_plan_drop(connection_plan);
     xrt_value_plan_drop(listener_plan);
 }

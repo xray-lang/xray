@@ -12,6 +12,7 @@
  */
 #include "runtime/native/xnative_value_plan.h"
 #include "runtime/native/xnative_value_image.h"
+#include "shared/xnative_declaration.h"
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_map_backing.h"
 #include "runtime/native/xnative_string_backing.h"
@@ -1158,6 +1159,39 @@ static void json_scalar_image(void) {
     puts("JSON scalar image and failure-atomic display passed");
 }
 
+static void tls_context_image(void) {
+    Fixture f;
+    fixture_init(&f, SIZE_MAX, false);
+    XrtBillingStats baseline = xrt_billing_owner_stats(f.billing);
+    const size_t owner = 0;
+    const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,
+            .element=1,.class_storage=XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE},
+    };
+    const XrtValueImage image = {.types=types,.type_count=2,.owned_offsets=&owner,.owned_count=1};
+    XrtValueImagePlans *plans = NULL;
+    for (size_t fail_after = 0; !plans && fail_after < 32; ++fail_after) {
+        xrt_billing_owner_fail_after(f.billing, fail_after);
+        XrtManagedStatus status = xrt_value_image_bind(f.billing, &image, (XrtManagedLease){0}, &plans);
+        xrt_billing_owner_fail_after(f.billing, SIZE_MAX);
+        if (status == XRT_MANAGED_OK) {
+            CHECK(plans && fail_after > 0);
+        } else {
+            CHECK(status == XRT_MANAGED_OOM && !plans);
+            same_bill(&f, baseline);
+        }
+    }
+    XrtBoundClass context = {0};
+    OK(xrt_value_image_class(plans, 2, &context));
+    XrtManagedOps *generic = NULL;
+    STATUS(xrt_class_backing_bind(f.billing, context.plan, &generic), XRT_MANAGED_ARGUMENT);
+    CHECK(!generic && !xrt_billing_finalizer_count(f.billing));
+    xrt_value_image_drop(&plans);
+    same_bill(&f, baseline);
+    fixture_done(&f);
+}
+
 static void path_segment_array_image(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX, false);
@@ -1598,6 +1632,7 @@ int main(void) {
     dynamic_sum_admission(); dynamic_sum_values(); optional_dynamic_sum(); nested_dynamic_sums(); dynamic_sum_image();
     record_with_task_array();
     record_with_string_array_enum();
+    tls_context_image();
     json_scalar_image(); path_segment_array_image(); nested_array_aggregate_fields();
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_F64);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_BOOL);

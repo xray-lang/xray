@@ -13,6 +13,7 @@
 #include "xnative_value_image.h"
 #include "xnative_array_backing.h"
 #include "xnative_map_backing.h"
+#include "shared/xnative_declaration.h"
 #include "base/xchecks.h"
 #include <stdalign.h>
 
@@ -310,7 +311,9 @@ static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage
                             backing->kind = spec.kind;
                         }
                     } else if (spec.kind == XRT_VALUE_CLASS) {
-                        status = xrt_class_backing_bind(billing, plan, &backing->ops);
+                        status = spec.class_storage == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE ?
+                            xrt_tls_context_bind(billing, plan, &backing->ops) :
+                            xrt_class_backing_bind(billing, plan, &backing->ops);
                         if (status == XRT_MANAGED_OK) *backing = (ImageBacking){.plan=plan,.ops=backing->ops,.kind=spec.kind};
                     }
                 }
