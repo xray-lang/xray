@@ -461,7 +461,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_net_symbols[] = {
     {"listen", XLSP_SYM_FUNCTION, "fn(port: i64, backlog?: i64, forceV4?: bool) throws(NetError): NetListener", "", NULL, 0},
     {"accept", XLSP_SYM_FUNCTION, "fn(listener: NetListener): NetConn?", "", NULL, 0},
     {"readInto", XLSP_SYM_FUNCTION, "fn(conn: NetConn, buffer: ref Array<u8>, maxlen?: i64): i64", "", NULL, 0},
-    {"readBytes", XLSP_SYM_FUNCTION, "fn(conn: NetConn, maxBytes?: i64): Array<u8>?", "", NULL, 0},
+    {"readBytes", XLSP_SYM_FUNCTION, "fn(conn: NetConn, maxBytes?: i64) throws(NetError): Array<u8>?", "", NULL, 0},
     {"writeBytes", XLSP_SYM_FUNCTION, "fn(conn: NetConn, data: Array<u8>): i64", "", NULL, 0},
     {"shutdownRead", XLSP_SYM_FUNCTION, "fn(conn: NetConn): bool", "", NULL, 0},
     {"shutdownWrite", XLSP_SYM_FUNCTION, "fn(conn: NetConn): bool", "", NULL, 0},
