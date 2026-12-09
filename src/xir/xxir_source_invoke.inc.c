@@ -93,7 +93,7 @@ static bool source_recipe_record(SourceContext *ctx, XrXirInstruction op, Source
         if (ctx->function != ctx->json_parse.caller || !ctx->active_expression ||
             ctx->active_expression->syntax != ctx->json_parse_call || body->error_context ||
             body->local_handler || !source_local_error(ctx, ctx->json_parse_call,
-                ctx->functions[ctx->function].error_type, true)) return false;
+                ctx->functions[ctx->function].error_type)) return false;
         propagates = true;
         has_error_channel = true;
     }

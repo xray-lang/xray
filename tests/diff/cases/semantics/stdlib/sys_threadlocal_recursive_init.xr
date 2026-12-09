@@ -5,11 +5,11 @@
 import sys
 
 const local = sys.ThreadLocal<i64, sys.ThreadLocalError>(fn() throws(sys.ThreadLocalError) -> i64 {
-    return try local.get()
+    return local.get()
 })
 
 try {
-    print(try local.get())
+    print(local.get())
 } catch (e) {
     print("recursive")
 }

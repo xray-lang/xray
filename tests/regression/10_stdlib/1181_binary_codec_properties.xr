@@ -98,11 +98,11 @@ fn test_base64_independent_all_byte_aggregate() {
 fn test_base64_deterministic_roundtrip_fuzz() throws(Base64Error) {
     for (var length = 0; length <= 128; length++) {
         var input = fuzzBytes(length, 97 + length)
-        var standard = try base64.decode(base64.encode(input[:]))
+        var standard = base64.decode(base64.encode(input[:]))
         assert(sameBytes(input, standard))
 
         var encodedUrl = base64.encode(input[:], urlEncodeOptions())
-        var decodedUrl = try base64.decode(encodedUrl, urlDecodeOptions())
+        var decodedUrl = base64.decode(encodedUrl, urlDecodeOptions())
         assert(sameBytes(input, decodedUrl))
     }
 }
@@ -112,14 +112,14 @@ fn test_hex_full_byte_kat() throws(HexError) {
     var allBytes = Array<u8>(256)
     for (var i = 0; i < 256; i++) { allBytes[i] = i as u8 }
     assertEqual(encoding.hexEncode(allBytes[:]), ALL_BYTES_HEX)
-    assert(sameBytes(try encoding.hexDecode(ALL_BYTES_HEX), allBytes))
+    assert(sameBytes(encoding.hexDecode(ALL_BYTES_HEX), allBytes))
 }
 
 @test
 fn test_hex_deterministic_roundtrip_fuzz() throws(HexError) {
     for (var length = 0; length <= 128; length++) {
         var input = fuzzBytes(length, 193 + length)
-        var decoded = try encoding.hexDecode(encoding.hexEncode(input[:]))
+        var decoded = encoding.hexDecode(encoding.hexEncode(input[:]))
         assert(sameBytes(input, decoded))
     }
 }
@@ -183,12 +183,12 @@ fn test_utf16_supplementary_kat_and_roundtrip() throws(Utf16Error) {
     assertEqual(le[7], 0xD8)
     assertEqual(le[8], 0x1E)
     assertEqual(le[9], 0xDD)
-    assertEqual(try encoding.utf16Decode(le[:]), text)
+    assertEqual(encoding.utf16Decode(le[:]), text)
 
     var be = encoding.utf16Encode(text, utf16EncodeOptions(Endian.BE))
     assertEqual(be[0], 0x00)
     assertEqual(be[1], 0x41)
     assertEqual(be[2], 0xD8)
     assertEqual(be[3], 0x3D)
-    assertEqual(try encoding.utf16Decode(be[:], utf16DecodeOptions(Endian.BE)), text)
+    assertEqual(encoding.utf16Decode(be[:], utf16DecodeOptions(Endian.BE)), text)
 }

@@ -71,18 +71,21 @@ static void clause_states(XrCompilerSession *session) {
     }
 }
 static void expression_modes(XrCompilerSession *session) {
-    const char *sources[] = {"var x = try f() + g() * 2", "var x = try? f()", "var x = try! f()"};
-    for (unsigned i = 0; i < 3; ++i) {
+    const char *sources[] = {"var x = try? f() + g() * 2", "var x = try! f()"};
+    const XrTryMode modes[] = {XR_TRY_OPTIONAL, XR_TRY_ASSERT};
+    for (size_t i = 0; i < sizeof(modes)/sizeof(modes[0]); ++i) {
         AstNode *program = parse(session,sources[i]);
         AstNode *expr = program->as.program.statements[0]->as.var_decl.initializer;
-        CHECK(expr && expr->type == AST_TRY_EXPR && (unsigned)expr->as.try_expr.mode == i);
+        CHECK(expr && expr->type == AST_TRY_EXPR && expr->as.try_expr.mode == modes[i]);
         CHECK(expr->line == 1 && expr->column == 9);
         CHECK(expr->as.try_expr.operand->type == (i ? AST_CALL_EXPR : AST_BINARY_ADD));
         xr_program_destroy(program);
     }
-    AstNode *program = parse(session,"var x = try ready ? f() : g()");
+    AstNode *program = parse(session,"var x = try! ready ? f() : g()");
     CHECK(program->as.program.statements[0]->as.var_decl.initializer->as.try_expr.operand->type == AST_TERNARY);
     xr_program_destroy(program);
+    program = NULL;
+    CHECK(xr_compile_parse(session,"var x = try f()",&program)==XR_PARSE_SYNTAX && !program);
 }
 
 typedef struct RegexDiagnostic { unsigned count; int line, column; const char *expected; } RegexDiagnostic;
@@ -184,12 +187,12 @@ int main(void) {
         "var f = fn<E:Error>() throws(E) -> i64 { return 1 }",
         "type Callback = fn(ref i64, fn() throws(E)) throws(Error) -> fn() throws",
         "type Callback = fn() throws(Never)",
-        "try f()\ntry? f()\ntry! f()\n",
-        "var x = try f() + g() * 2\nvar y = try ready ? f() : g()",
+        "f()\ntry? f()\ntry! f()\n",
+        "var x = try! f() + g() * 2\nvar y = try! ready ? f() : g()",
         "var x = (try? f()) ?? 1\nvar y = try? f(a ?? b)",
-        "var value = try await task\n",
+        "var value = await task\n",
         "try { f() } catch (e) { print(1) }",
-        "fn f() { var g = fn() throws(E) {}\ntry g() }",
+        "fn f() { var g = fn() throws(E) {}\ng() }",
         "var r = re\"(?ims)\\d+/[a-z]+${literal}\"\nvar e = re\"\"",
         "var r = re\"\"\"\n    (?m)^a\\d+\"${literal}\n    \"\"\"\n",
         "var r = [re\"a\", re\"(?i)b\"]\nvar q = 20\n/ 5\n",

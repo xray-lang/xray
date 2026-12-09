@@ -23,7 +23,7 @@ fn run() {
     print(sameOptional(try! selectFlags(false, false)) == null)
     const selected = sameOptional(try! selectFlags(true, false))
     try {
-        const unused = try selectFlags(true, true)
+        const unused = selectFlags(true, true)
         print(unused == null)
     } catch (error: Fault) {
         print(error == Fault.Stop)
@@ -32,7 +32,7 @@ fn run() {
     print(selected!["雪"])
     const landed = try! checkedFlags(false)
     try {
-        const shouldThrow = try checkedFlags(true)
+        const shouldThrow = checkedFlags(true)
         print(len(shouldThrow))
     } catch (error: Fault) {
         print(error == Fault.Stop)
@@ -53,7 +53,7 @@ fn run() {
     local.set("先", true)
     local.set("末", false)
     try {
-        local.set(try flagKey(input, 3), true)
+        local.set(flagKey(input, 3), true)
     } catch (error: Fault) {
         print(error == Fault.Stop)
     }

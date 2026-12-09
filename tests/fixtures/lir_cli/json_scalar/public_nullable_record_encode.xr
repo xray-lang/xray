@@ -15,7 +15,7 @@ struct Profile {
 struct Reading { measurement: f64? }
 
 fn reading(measurement: f64) throws(JSON.EncodeError) -> string {
-    return try JSON.stringify(Reading{measurement: measurement})
+    return JSON.stringify(Reading{measurement: measurement})
 }
 
 fn sideEffect() -> i64? {

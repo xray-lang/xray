@@ -53,29 +53,29 @@ fn borrowedBeforeJoin() {
     scope { go worker(0); const view: Slice<i64> = values[:]; assert(view[0] == 42) }
 }
 fn handledBody() {
-    scope { go worker(0); try { try businessError() } catch (error: WorkError) {} }
+    scope { go worker(0); try { businessError() } catch (error: WorkError) {} }
 }
 fn propagatedBody() throws(WorkError) {
-    try scope { go worker(0); try businessError() }
+    scope { go worker(0); businessError() }
 }
 fn protectedBody() {
     var caught = false
-    try { scope { go worker(0); try businessError() } } catch (error: WorkError) { caught = true }
+    try { scope { go worker(0); businessError() } } catch (error: WorkError) { caught = true }
     assert(caught)
     caught = false
-    try { try propagatedBody() } catch (error: WorkError) { caught = true }
+    try { propagatedBody() } catch (error: WorkError) { caught = true }
     assert(caught)
 }
 fn propagatedChildren() throws(WorkError) {
-    try scope { go businessError(); go worker(0) }
+    scope { go businessError(); go worker(0) }
 }
 fn childErrors() {
     var caught = false
-    try { try propagatedChildren() } catch (error: WorkError) { caught = true }
+    try { propagatedChildren() } catch (error: WorkError) { caught = true }
     assert(caught)
     caught = false
     try {
-        try scope { go payloadError(); go worker(0) }
+        scope { go payloadError(); go worker(0) }
     } catch (error: PayloadError) {
         match (error) {
             PayloadError.Failed { values: items } => { assert(len(items) == 2 && items[0] + items[1] == 42) },
@@ -85,16 +85,16 @@ fn childErrors() {
     assert(caught)
     caught = false
     try {
-        try scope { go businessError(); go payloadError(); go worker(0) }
+        scope { go businessError(); go payloadError(); go worker(0) }
     } catch (error: WorkError) { caught = true }
       catch (error: PayloadError) { caught = true }
     assert(caught)
 }
 export fn returnBoundary() -> i64 {
     try {
-        try scope {
+        scope {
             const task = go payloadError()
-            try { try await task } catch (error) {}
+            try { await task } catch (error) {}
             return 1
         }
     } catch (error: PayloadError) { return 42 }
@@ -103,9 +103,9 @@ export fn breakBoundary() -> i64 {
     var caught = false
     for (var i = 0; i < 1; i++) {
         try {
-            try scope {
+            scope {
                 const task = go payloadError()
-                try { try await task } catch (error) {}
+                try { await task } catch (error) {}
                 break
             }
         } catch (error: PayloadError) { caught = true }
@@ -145,9 +145,9 @@ export fn panicBoundary() -> i64 {
 export fn childFirstFailure() -> i64 {
     var caught = 0
     try {
-        try scope {
+        scope {
             const task = go payloadError()
-            try { try await task } catch (error) {}
+            try { await task } catch (error) {}
             throw WorkError.Failed
         }
     } catch (error: PayloadError) { caught = 42 }
@@ -162,7 +162,7 @@ fn bodyFirstFailure() -> i64 {
     const waiting = Channel<i64>(1)
     var caught = 0
     try {
-        try scope {
+        scope {
             go blockedError(waiting)
             throw PayloadError.Failed { values: [40, 2] }
         }
@@ -254,8 +254,8 @@ fn aggregates() {
         var caught = false
         const task = go aggregateFailure()
         try {
-            if (kind == 0) { const result = try Task.all([task]) }
-            else { const result = try Task.first([task]) }
+            if (kind == 0) { const result = Task.all([task]) }
+            else { const result = Task.first([task]) }
         } catch (error: PayloadError) {
             match (error) {
                 PayloadError.Failed { values: items } => { assert(items[0] + items[1] == 42) },

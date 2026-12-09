@@ -434,8 +434,8 @@ def run_json_public_controls(args, work):
                                      b'const input: JSON.Object = {"items": JSON.value(items)}\n'
                                      b'const value = JSON.decodeObject<R>(input)\n',
                                      b"JSON record field has no admitted value decoder"),
-        "unhandled": (b'var root: JSON.Object = {"a": 1}\nJSON.remove(root, ["a"])\n',
-                      b"E0330: throwing call requires try or a try body"),
+        "unhandled": (b'var root: JSON.Object = {"a": 1}\nfn unhandled() { JSON.remove(root, ["a"]) }\n',
+                      b"E0331: escaping error exceeds the declared throws type"),
     }
     for name, (code, message) in cases.items():
         source = work / (name + ".xr")

@@ -70,7 +70,7 @@ fn badSeparator() throws(CryptoError) -> string {
     throw CryptoError.InvalidLength
 }
 caught = false
-try { receiver().split(try badSeparator()) } catch (e: CryptoError) { caught = true }
+try { receiver().split(badSeparator()) } catch (e: CryptoError) { caught = true }
 assert(caught)
 assertEqual(events, 12)
 print(42)

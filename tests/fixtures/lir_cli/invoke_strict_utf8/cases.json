@@ -1,4 +1,7 @@
 {
+  "narrowed_slice_rebind": {
+    "source_error": ":4:28: error: borrowed range requires a stable array owner after narrowing; read into a const binding first"
+  },
   "window": {
     "exit": 0,
     "stdout": "A\u0000é\n\na\nA\u0000é\n",
@@ -13,6 +16,12 @@
     "exit": 1,
     "stdout": "11\n",
     "stderr": "[Uncaught Panic] E0446: try! failed: Utf8Error.InvalidUtf8\n"
+  },
+  "narrowed_slice_mutable": {
+    "source_error": ":4:30: error: mutable view requires an exclusively writable owner"
+  },
+  "narrowed_slice_reassignment": {
+    "source_error": ":5:33: error: slice operator requires an Array or borrowed view"
   },
   "wrong_family": {
     "source_error": ":3:0: error: view element differs from its exact root element"

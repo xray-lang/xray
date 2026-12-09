@@ -106,8 +106,8 @@ enum Failure { Bad }
 fn fail() throws(Failure) { throw Failure.Bad }
 fn main() throws(Failure) {
     const task = go fail()
-    try await task
-    try scope { go fail() }
+    await task
+    scope { go fail() }
     _ = go fail()
 }
 ```
@@ -124,21 +124,21 @@ AwaitExpr ::= 'await' UnaryExpr
 ```
 <!-- /xr-source -->
 
-`await` 只作用于 `Task<T, E>`，成功时得到 `T`。等待是可能挂起的操作，不阻塞 OS 线程。`E = Never` 时 `await t` 不抛业务错误，不写 `try`；否则传播标记顺序固定为 `try await t`，在 `try { }` 区域内可直接写 `await t`。
+`await` 只作用于 `Task<T, E>`，成功时得到 `T`。等待可能挂起，但不阻塞 OS 线程。非 `Never` 的业务错误 `E` 在等待处传播，由普通 catch 或当前函数签名覆盖。
 
 <!-- xr-source:example coro-await-forms -->
 ```xray @id=coro-await-forms @fragment
 var job = go compute(1)            // Task<i64, Never>
-var n = await job                  // 不抛业务错误，不写 try
+var n = await job                  // 不抛业务错误
 
 var task = go fetch(url)           // fetch 声明了 throws(FetchErr)
-var result = try await task
+var result = await task
 
 var tasks = [go fetch(a), go fetch(b), go fetch(c)]
-var results = try Task.all(tasks)
-var first = try Task.first(tasks)
-var firstOk = try Task.firstSuccess(tasks)
-var bounded = try Task.timeout(task, 1000)
+var results = Task.all(tasks)
+var first = Task.first(tasks)
+var firstOk = Task.firstSuccess(tasks)
+var bounded = Task.timeout(task, 1000)
 ```
 <!-- /xr-source -->
 
@@ -318,11 +318,10 @@ select {
 <!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-05 -->
 ```ebnf
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
-TryScopeStmt ::= 'try' ScopeStmt
 ```
 <!-- /xr-source -->
 
-两种 scope 都是语句，不返回聚合值；退出前等待所有成员任务终结和清理完成。会传播业务错误时写 `try scope`，或者将 scope 放入真实 `try { }` 的保护区域。`try scope` 只标记 scope 退出处的隐式传播，不建立保护区域；主体内会抛业务错误的调用仍须有 `try` / `try?` / `try!`，或处于外层真实 try 主体的词法保护区域。保护范围不进入嵌套函数或闭包，也不包含该 try 的同级 handler。
+两种 scope 都是语句，退出前等待所有成员终结并完成清理。业务错误在退出边界默认传播，由外层普通 catch 或函数签名覆盖。主体调用也按相同规则处理。普通 catch 的保护范围属于其主体，嵌套函数和闭包按自己的签名检查。
 
 | 形式 | 子任务失败（含 panic）时 | 结束时 |
 |--|--|--|
@@ -657,8 +656,8 @@ enum Failure { Bad }
 fn fail() throws(Failure) { throw Failure.Bad }
 fn main() throws(Failure) {
     const task = go fail()
-    try await task
-    try scope { go fail() }
+    await task
+    scope { go fail() }
     _ = go fail()
 }
 ```
@@ -675,21 +674,21 @@ AwaitExpr ::= 'await' UnaryExpr
 ```
 <!-- /xr-source -->
 
-`await` accepts only `Task<T, E>` and produces `T` on success. Waiting may suspend without blocking an OS thread. When `E = Never`, `await t` throws no business error and takes no `try`; otherwise the propagation marker order is `try await t`, and inside a protected `try { }` region `await t` needs no additional marker.
+`await` accepts only `Task<T, E>` and produces `T` on success. Waiting may suspend without blocking an OS thread. An error `E` other than `Never` propagates at the await and must be covered by an ordinary catch or the current function signature.
 
 <!-- xr-source:example coro-await-forms -->
 ```xray @id=coro-await-forms @fragment
 var job = go compute(1)            // Task<i64, Never>
-var n = await job                  // no business error, no try
+var n = await job                  // no business error
 
 var task = go fetch(url)           // fetch declares throws(FetchErr)
-var result = try await task
+var result = await task
 
 var tasks = [go fetch(a), go fetch(b), go fetch(c)]
-var results = try Task.all(tasks)
-var first = try Task.first(tasks)
-var firstOk = try Task.firstSuccess(tasks)
-var bounded = try Task.timeout(task, 1000)
+var results = Task.all(tasks)
+var first = Task.first(tasks)
+var firstOk = Task.firstSuccess(tasks)
+var bounded = Task.timeout(task, 1000)
 ```
 <!-- /xr-source -->
 
@@ -869,11 +868,10 @@ select {
 <!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-05 -->
 ```ebnf
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
-TryScopeStmt ::= 'try' ScopeStmt
 ```
 <!-- /xr-source -->
 
-Both forms are statements without an aggregate value and wait for all members to terminate and finish cleanup before exit. A business-error-producing scope requires `try scope` or an enclosing real protected `try { }` region. `try scope` marks only the implicit exit propagation and creates no protected region: throwing calls in its body still require `try` / `try?` / `try!` or lexical protection by an outer real try body. Protection excludes nested function and closure bodies and that try statement's sibling handlers.
+Both forms are statements and wait for all members to terminate and finish cleanup before exit. Business errors propagate at the exit boundary and must be covered by an enclosing ordinary catch or function signature. Calls within the body follow the same rule. An ordinary catch protects its lexical body. Nested functions and closures use their own signatures.
 
 | Form | On child failure (including panic) | On exit |
 |--|--|--|

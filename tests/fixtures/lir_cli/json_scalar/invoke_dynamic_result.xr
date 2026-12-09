@@ -5,7 +5,7 @@ fn readObject(id: i64) throws(JSON.ParseError) -> JSON.Object {
 }
 
 fn forwardObject(id: i64) throws(JSON.ParseError) -> JSON.Object {
-    return try readObject(id)
+    return readObject(id)
 }
 
 fn readValue(id: i64) throws(JSON.ParseError) -> JSON.Value {
@@ -15,7 +15,7 @@ fn readValue(id: i64) throws(JSON.ParseError) -> JSON.Value {
 }
 
 fn forwardValue(id: i64) throws(JSON.ParseError) -> JSON.Value {
-    return try readValue(id)
+    return readValue(id)
 }
 
 fn inspect(id: i64) {

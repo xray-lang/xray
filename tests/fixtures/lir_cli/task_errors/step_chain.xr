@@ -6,14 +6,14 @@ fn leaf(n: i64) throws(Failure) -> i64 {
     return n
 }
 fn middle(n: i64) throws(Failure) -> i64 {
-    const a = try leaf(n)
+    const a = leaf(n)
     time.sleep(1)
-    const b = try leaf(n + 1)
+    const b = leaf(n + 1)
     return a + b
 }
 fn top(n: i64) throws(Failure) -> i64 {
     const t = go middle(n)
-    const v = try await t
+    const v = await t
     return v * 100
 }
 fn main() {

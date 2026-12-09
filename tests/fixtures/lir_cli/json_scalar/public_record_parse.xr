@@ -12,11 +12,11 @@ struct Reading {
 struct OptionalReading { note: string?; rate: f64?; ready: bool? }
 
 fn readCity(text: string) throws(JSON.ParseError) -> NamedCity {
-    return try JSON.parse(text)
+    return JSON.parse(text)
 }
 
 fn readReading(text: string) throws(JSON.ParseError) -> Reading {
-    return try JSON.parse<Reading>(text)
+    return JSON.parse<Reading>(text)
 }
 
 var order = ""

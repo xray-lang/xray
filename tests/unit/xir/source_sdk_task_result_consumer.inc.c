@@ -107,10 +107,10 @@ static void sdk_task_language_cases(const char *stdlib_path) {
         "}\n"
         "fn panicLocal() throws(UnsafeError) -> i64 {\n"
         "    defer { const ignored = try! failB() }\n"
-        "    return try failLocal()\n"
+        "    return failLocal()\n"
         "}\n"
         "export fn unsafePanicInfo() -> PanicInfo? {\n"
-        "    try { const ignored = try panicLocal() }\n"
+        "    try { const ignored = panicLocal() }\n"
         "    catch (error: UnsafeError) { return null }\n"
         "    catch panic (info) { return info }\n"
         "    return null\n"
@@ -202,7 +202,7 @@ static void sdk_terminal_task_cases(const char *stdlib_path) {
         "export fn arrayTask()->Task<Array<string>>{const t=go array();await t;return t}\n"
         "export fn unitTask()->Task<()>{const t=go unit();await t;return t}\n"
         "export fn nestedTask()->Task<Task<i64>>{const t=go nested();await t;return t}\n"
-        "export fn errorTask()->Task<i64,Failure>{const t=go broken();try{try await t}catch(e){};return t}\n"
+        "export fn errorTask()->Task<i64,Failure>{const t=go broken();try{await t}catch(e){};return t}\n"
         "export fn panicTask()->Task<i64>{const t=go panicValue();try{await t}catch panic(p){};return t}\n";
     static const char *names[]={"numberTask","textTask","arrayTask","unitTask","nestedTask","errorTask","panicTask"};
     XrSourceCompileOptions options=xray_source_compile_options_default();

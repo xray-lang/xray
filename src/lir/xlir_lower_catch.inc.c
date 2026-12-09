@@ -294,6 +294,36 @@ static bool lower_catch_last_members(Lower *c,const XrXirFunction *f,LowerCatchP
     return good;
 }
 
+/* A source catch-all may have a narrow binding even after earlier payload
+ * patterns. Reuse the Checked error analysis to fold a proved rejection edge
+ * that the cheaper chain of nominal filters could not cover. */
+static bool lower_catch_fold_residual(Lower *c,const XrXirFunction *f,LowerCatchPlan *plan) {
+    uint8_t *reachable=NULL;
+    for (uint32_t b=0;b<f->block_count;++b) {
+        const XrXirInstruction *term=lower_term(c,f,b);
+        if (!term) { xr_free(reachable); return false; }
+        if (term->op!=XR_XIR_BRANCH) continue;
+        const XrXirInstruction *test=lower_place_definition(f,term->args[0]);
+        if (!test || test->op!=XR_XIR_ERROR_IS ||
+            !lower_is_error_union(c,lower_catch_type(c,f,test->args[0]))) continue;
+        const XrXirInstruction *exit=lower_term(c,f,term->targets[1]);
+        if (!exit) { xr_free(reachable); return false; }
+        if (exit->op!=XR_XIR_THROW || exit->args[0]!=test->args[0]) continue;
+        if (!reachable) {
+            reachable=lower_alloc(c,f->block_count,1);
+            if (!reachable) return false;
+            const XrXirCompileContext *context=xr_xir_compile_artifact_context(c->request->closed);
+            XrXirStatus status=xir_compile_local_error_reachability(context,c->source,c->function,
+                reachable,f->block_count);
+            if (status!=XR_XIR_OK) { xr_free(reachable); return true; }
+        }
+        if (reachable[b] && reachable[term->targets[0]] && !reachable[term->targets[1]])
+            plan->branches[b]=(XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT,.targets={term->targets[0]}};
+    }
+    xr_free(reachable);
+    return true;
+}
+
 static bool lower_catch_errors(Lower *c, const XrXirFunction *f) {
     if (lower_catch_plan(c, f)) return true;
     LowerCatchPlan *plan = NULL;
@@ -351,7 +381,7 @@ static bool lower_catch_errors(Lower *c, const XrXirFunction *f) {
                 .targets = {target}};
         }
     }
-    return lower_catch_last_members(c,f,plan);
+    return lower_catch_last_members(c,f,plan) && lower_catch_fold_residual(c,f,plan);
 }
 
 static void lower_free_error_plans(Lower *c) {

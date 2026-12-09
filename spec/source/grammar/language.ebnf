@@ -129,7 +129,7 @@ UnaryExpr ::= ('-' | '+' | '!' | '~') UnaryExpr
            |  'unsafe' Block
            |  PostfixExpr
 
-TryExpr   ::= 'try' ('?' | '!')? TernaryExpr
+TryExpr   ::= 'try' ('?' | '!') TernaryExpr
 
 GoExpr    ::= 'go' GoOptions? CallExpr
 
@@ -259,7 +259,6 @@ Statement ::= ExprStmt
            |  ForInPairStmt
            |  MatchStmt
            |  ScopeStmt
-           |  TryScopeStmt
            |  SelectStmt
            |  ProvideStmt
            |  ReturnStmt
@@ -323,8 +322,6 @@ DeferStmt ::= 'defer' Block
 // go is an expression returning Task<T, E>. It is not a separate statement category (it appears wrapped in ExprStmt).
 
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
-
-TryScopeStmt ::= 'try' ScopeStmt
 
 ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
              // provide is recognized only at the start of a statement, before a name and '='.

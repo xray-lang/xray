@@ -2,7 +2,7 @@ import {control, decode, decodeObject, load, requireMap} from "./generic-forward
 
 fn mismatch(value: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
     try {
-        const bad = try requireMap(value, path)
+        const bad = requireMap(value, path)
         print(len(bad))
         assertEqual(0, 1)
     } catch (error: JSON.PathError) {

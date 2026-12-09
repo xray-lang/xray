@@ -1417,7 +1417,7 @@ export fn parseFile(path: Path, strict: bool = false) throws(YamlError) -> YamlV
     if (content == null) {
         throw YamlError.Io { message: "Failed to read file" }
     }
-    return try parse(content!, strict: strict)
+    return parse(content!, strict: strict)
 }
 
 export fn stringify(value: YamlValue, indent: i64 = 2) -> string {

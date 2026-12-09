@@ -41,7 +41,7 @@ def main():
             ("encode_error_bad_variant", b"unknown enum variant"),
             ("policy_bad_variant", b"unknown enum variant"),
             ("policy_unqualified", b"name does not resolve to an admitted nominal type"),
-            ("unhandled", b"E0330"),
+            ("unhandled", b"E0331"),
             ("foreign", b"E0331"),
         ):
             source = fixtures / f"{name}.xr"

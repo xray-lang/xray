@@ -43,7 +43,7 @@ def main():
         ('initialization', 'enum Failure { Broken { message:string } }\n'
          'fn initialize() throws(Failure)->i64 { print("init"); throw Failure.Broken { message:'
          '"owned initialization failure after Program and product destruction" } }\n'
-         'var value=try initialize()\n@before_all\nfn setup() { print("must not run") }\n'
+         'var value=initialize()\n@before_all\nfn setup() { print("must not run") }\n'
          '@test\nfn example() { print("must not run") }\n', ok,
          b'initialization sticky; copied failure survives all producers\n'),
     ]

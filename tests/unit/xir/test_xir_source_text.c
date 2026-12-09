@@ -292,8 +292,8 @@ static void timeout_shape(const XrXirArtifact *artifact) {
 static void timeout_checked(const XrXirSourceRequest *prototype) {
     static const char text[] =
         "enum Failure { Bad }\n"
-        "export fn wait_unit(task: Task<null, Failure>) throws(Failure | Timeout) {try Task.timeout(task, 5)}\n"
-        "export fn wait_value(task: Task<i64>) throws(Timeout) -> i64 {return try Task.timeout(task, 5)}\n";
+        "export fn wait_unit(task: Task<null, Failure>) throws(Failure | Timeout) {Task.timeout(task, 5)}\n"
+        "export fn wait_value(task: Task<i64>) throws(Timeout) -> i64 {return Task.timeout(task, 5)}\n";
     XrXirSourceRequest request = *prototype;
     request.stdlib_path = XR_SOURCE_TEXT_STDLIB;
     XrXirSourceResult source = {0};

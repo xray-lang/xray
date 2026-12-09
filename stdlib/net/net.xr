@@ -192,7 +192,7 @@ fn _dialTcp(host: string, port: i64, deadline: i64) throws(NetError) -> NetConn 
 // primitive, which returns the same handle on success and closes it on
 // failure.
 fn _dialTls(host: string, port: i64, deadline: i64, alpnWire: Array<u8>) throws(NetError) -> NetConn {
-    var conn = try _dialTcp(host, port, deadline)
+    var conn = _dialTcp(host, port, deadline)
     var code = __tlsHandshake(conn, host, deadline, alpnWire)
     if (code != 0) { throw _classify(code) }
     return conn
@@ -204,16 +204,16 @@ fn _dialTls(host: string, port: i64, deadline: i64, alpnWire: Array<u8>) throws(
 export fn dial(host: string, port: i64, options: DialOptions? = null) throws(NetError) -> NetConn {
     var opts = options ?? DialOptions()
     if (port < 0 || port > 65535 || opts.timeoutMs <= 0) { throw NetError.Invalid }
-    var alpnWire = try _encodeAlpnProtocols(opts.alpnProtocols)
+    var alpnWire = _encodeAlpnProtocols(opts.alpnProtocols)
     if (!opts.tls && len(alpnWire) > 0) { throw NetError.Invalid }
     if (opts.tls && !__hasTLS()) { throw NetError.Tls }
     var deadline = time.monotonic() + opts.timeoutMs
-    if (opts.tls) { return try _dialTls(host, port, deadline, alpnWire) }
-    return try _dialTcp(host, port, deadline)
+    if (opts.tls) { return _dialTls(host, port, deadline, alpnWire) }
+    return _dialTcp(host, port, deadline)
 }
 
 export fn dialEndpoint(endpoint: Endpoint, options: DialOptions? = null) throws(NetError) -> NetConn {
-    return try dial(endpoint.host, endpoint.port, options)
+    return dial(endpoint.host, endpoint.port, options)
 }
 
 // Upgrade an established TCP connection to TLS in place (STARTTLS-style
@@ -264,7 +264,7 @@ export final class TlsClientContext {
     static create(caFile: string = "", certFile: string = "", keyFile: string = "",
                   verifyPeer: bool = true,
                   alpnProtocols: Array<string>? = null) throws(NetError) -> TlsClientContext {
-        var alpnWire = try _encodeAlpnProtocols(alpnProtocols)
+        var alpnWire = _encodeAlpnProtocols(alpnProtocols)
         if (!__hasTLS()) { throw NetError.Tls }
         if (_containsZeroByte(caFile) || _containsZeroByte(certFile) ||
             _containsZeroByte(keyFile) || (len(certFile) == 0) != (len(keyFile) == 0)) {
@@ -291,7 +291,7 @@ export final class TlsServerContext {
     static create(certFile: string, keyFile: string, caFile: string = "",
                   requireClientCertificate: bool = false,
                   alpnProtocols: Array<string>? = null) throws(NetError) -> TlsServerContext {
-        var alpnWire = try _encodeAlpnProtocols(alpnProtocols)
+        var alpnWire = _encodeAlpnProtocols(alpnProtocols)
         if (len(certFile) == 0 || len(keyFile) == 0 || _containsZeroByte(certFile) ||
             _containsZeroByte(keyFile) || _containsZeroByte(caFile)) {
             throw NetError.Invalid
@@ -325,7 +325,7 @@ fn _listenChecked(port: i64, backlog: i64, forceV4: bool) throws(NetError) -> Ne
 
 export fn listen(port: i64, backlog: i64 = _DEFAULT_BACKLOG, forceV4: bool = false) throws(NetError) -> NetListener {
     if (port < 0 || port > 65535 || backlog <= 0) { throw NetError.Invalid }
-    return try _listenChecked(port, backlog, forceV4)
+    return _listenChecked(port, backlog, forceV4)
 }
 
 // Null means the accept deadline elapsed or the listener was closed;

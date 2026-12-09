@@ -10,7 +10,7 @@ fn policy() -> JSON.UnknownFields {
 fn expectedFailure<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path, expected: JSON.PathError, label: string) {
     var caught = false
     try {
-        const discarded = try requireCollection<T>(root, path)
+        const discarded = requireCollection<T>(root, path)
     } catch (err: JSON.PathError) {
         assertEqual(err, expected)
         print(label)

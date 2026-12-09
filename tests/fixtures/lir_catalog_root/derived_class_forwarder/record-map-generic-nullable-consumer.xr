@@ -2,7 +2,7 @@ import {Entry, anchored, bare, defaults, read} from "./generic-forward"
 
 fn reject(input: string, error: JSON.ParseError) {
     try {
-        const unexpected = try read<Map<string, Entry>?>(input)
+        const unexpected = read<Map<string, Entry>?>(input)
         print(unexpected == null)
         assert(false)
     } catch (actual: JSON.ParseError) {

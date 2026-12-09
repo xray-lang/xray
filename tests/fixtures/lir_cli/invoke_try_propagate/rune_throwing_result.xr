@@ -21,7 +21,7 @@ fn choose(message: string, options: Options, reject: bool) throws(CsvError) -> r
 }
 
 fn relay(message: string, options: Options, reject: bool) throws(CsvError) -> rune {
-    return try choose(message, options, reject)
+    return choose(message, options, reject)
 }
 
 fn exercise() {

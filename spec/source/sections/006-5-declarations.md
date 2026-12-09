@@ -176,7 +176,7 @@ connect("localhost", 443, true)
 - 默认表达式在声明方模块、类型参数和成员权限作用域内按参数类型检查，包括未使用的声明；不引用调用方局部变量。本次调用的形参（包括前面的形参）及 `this` 不在默认表达式作用域内。普通泛型只使用定义处约束，不因某个具体实例而获得额外能力。
 - 接收者或被调用表达式先求值，然后显式实参从左到右求值，最后省略的参数按声明顺序各求值一次。显式实参不执行对应默认表达式。默认表达式可以有普通已准入函数效应；挂起、失败和拥有式结果清理遵循普通调用规则，失败不回滚先前副作用，也不进入尚未开始的被调用函数体。
 - 函数的 `throws(E)` 只约束函数体，不包含调用方执行的参数默认表达式。调用的错误包含被调声明的错误，以及本次实际执行的默认表达式逃逸的错误；显式实参不承担被跳过默认表达式的错误。按实际泛型实参替换后再检查这一规则，不把所有默认值的错误无条件并入函数签名。
-- 默认表达式中的抛错调用仍须在声明处有自己的传播标记，调用方的外层 `try` 不能代替它。例如 `fn f(x: i64 = try read()) {}` 可有不抛错的函数体；省略参数的 `try f()` 承担默认值错误，显式 `f(1)` 不承担。遗漏默认表达式内的 `try` 或省略参数时缺少所需的调用点标记均报错；`try { } catch` 区域仍按 §8 的普通规则处理。
+- 默认表达式在声明处检查。对于 `fn f(x: i64 = read()) {}`，省略实参的 `f()` 承担默认表达式的业务错误，显式 `f(1)` 则不执行默认表达式。调用点按 §8 检查处理后的逃逸错误。
 - 默认表达式可以使用声明方可访问的私有名称；导出调用方不因此获得这些名称的直接访问权限。默认表达式先在声明处检查，再通过同一 Checked 特化与复验管线执行；不能依靠调用方重新绑定名称或运行时 AST 展开绕过权限。构造参数默认值在字段默认初始化及构造器体之前执行，不可观察部分构造的 `this`。
 
 - 普通泛型调用先从显式参数和已有结果期待完成实参推导及完整约束验证，再计算缺省参数；被省略的默认表达式不额外提供调用方类型推导证据。默认表达式自身仍在声明处按泛型参数类型及原约束检查。
@@ -319,7 +319,7 @@ greet()                   // 必须显式调用
 - 入口文件是 `xray run`、`xray build` 等命令直接给出的文件。多文件项目的入口文件由 `xray.toml` 的 `[project]`（或 package manifest 的 `[package]`）中的 `main` 字段指定，例如 `main = "src/main.xr"`。
 - **只有入口文件可以包含可执行的顶层语句。** 被导入的模块，顶层只能包含声明（`import`、`export`、函数、类型与接口声明、`extern "C"` 块）以及模块状态的声明与初始化（`const`、`var` 及其初始化表达式）。被导入的模块中出现独立的表达式语句或控制流语句时，编译报错。模块状态按 §11.6 的拓扑序初始化。
 - 入口文件的顶层语句和各模块状态的初始化表达式隐式允许抛任意错误，传播点仍须标记；未捕获时输出 `[Uncaught Error] <值>` 并以退出码 1 结束（§8）。
-- `fn main()` 没有任何特殊含义，和其他具名函数遵守同一规则：省略 `throws` 即不抛错。需要时在入口文件顶层显式调用它，会抛错的写 `try main()`：
+- `fn main()` 没有任何特殊含义，和其他具名函数遵守同一规则：省略 `throws` 即不抛错。入口文件顶层可直接调用 `main()`：
 
 <!-- xr-source:example 006-5-declarations-example-015 -->
 ```xray
@@ -331,11 +331,11 @@ fn loadPort(path: string) throws(ConfigErr) -> i64 {
 }
 
 fn main() throws(ConfigErr) {
-    var port = try loadPort("app.toml")
+    var port = loadPort("app.toml")
     print(port)
 }
 
-try main()
+main()
 ```
 <!-- /xr-source -->
 
@@ -1494,7 +1494,7 @@ connect("localhost", 443, true)
 - Default expressions are checked against the parameter type in the declaring module, type-parameter and member-authority scope, including unused declarations; they cannot reference caller locals. Parameters of this invocation (including preceding parameters) and `this` are not in default-expression scope. Ordinary generics use only their definition constraints, without gaining capabilities from a concrete instance.
 - Evaluate the receiver or callee first, explicit arguments left to right next, and omitted trailing defaults once each in declaration order last. An explicit argument suppresses its default. Defaults permit ordinary admitted function effects; suspension, failure and owned-result cleanup follow ordinary call rules. Failure preserves earlier side effects and does not enter a callee body that has not started.
 - A function's `throws(E)` bounds only its body, excluding parameter defaults evaluated by the caller. A call includes the declared callee errors and errors escaping the defaults actually evaluated for that call; explicit arguments incur no errors from skipped defaults. Apply actual generic substitution before checking this rule; do not unconditionally add every default's errors to the function signature.
-- A throwing call inside a default expression still needs its own propagation marker at the declaration; an outer `try` at the caller does not replace it. For example, `fn f(x: i64 = try read()) {}` may have a non-throwing body: omitting the argument in `try f()` incurs the default's errors, whereas `f(1)` does not. Missing the inner `try` or a required marker at an omitting call is an error; ordinary `try { } catch` regions continue to follow §8.
+- Default expressions are checked at their declaration. For `fn f(x: i64 = read()) {}`, a call to `f()` incurs the default expression’s business errors, while `f(1)` skips evaluation of the default expression. The caller checks escaping errors according to §8.
 - Defaults may use private names accessible to their declaration; exported callers gain no direct access to those names. Check defaults at their declaration and execute through the same Checked specialization and revalidation pipeline, without caller-side rebinding or runtime AST expansion that bypasses authority. Constructor argument defaults run before field defaults and the constructor body and cannot observe partially constructed `this`.
 
 - Ordinary generic calls complete type-argument inference and all constraint proofs from explicit arguments and existing result context before evaluating omitted defaults. An omitted default contributes no additional caller-side inference evidence; its definition still checks against the formal generic type and original constraints.
@@ -1637,7 +1637,7 @@ greet()                   // must be called explicitly
 - The entry file is the file given directly to `xray run`, `xray build`, and similar commands. Multi-file projects specify the entry file with the `main` field under `[project]` (or `[package]` for a package manifest), for example `main = "src/main.xr"`.
 - **Only the entry file may contain executable top-level statements.** The top level of an imported module may contain only declarations (`import`, `export`, functions, type and interface declarations, `extern "C"` blocks) and module-state declarations with their initializers (`const`, `var`, and their initializer expressions). A standalone expression statement or control-flow statement in an imported module is a compile error. Module state is initialized in the topological order of §11.6.
 - Top-level statements of the entry file and module-state initializers implicitly allow arbitrary errors; propagation sites still require marking. An uncaught error prints `[Uncaught Error] <value>` and exits with code 1 (§8).
-- `fn main()` has no special meaning and follows the same rules as any named function: omitting `throws` means it does not throw. Call it explicitly from the entry file's top level when needed, writing `try main()` if it can throw:
+- `fn main()` has no special meaning and follows the same rules as any named function: omitting `throws` means it does not throw. The entry file can call `main()` directly at top level:
 
 <!-- xr-source:example 006-5-declarations-example-015 -->
 ```xray
@@ -1649,11 +1649,11 @@ fn loadPort(path: string) throws(ConfigErr) -> i64 {
 }
 
 fn main() throws(ConfigErr) {
-    var port = try loadPort("app.toml")
+    var port = loadPort("app.toml")
     print(port)
 }
 
-try main()
+main()
 ```
 <!-- /xr-source -->
 

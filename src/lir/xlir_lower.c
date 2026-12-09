@@ -36,6 +36,7 @@
 #include "../xir/xxir_class_method_internal.h"
 #include "../xir/xxir_compile_memory.h"
 #include "../xir/xxir_effect_contract_internal.h"
+#include "../xir/xxir_local_errors.h"
 #include "../xir/xxir_class_hierarchy_internal.h"
 #include "../xir/xxir_map.h"
 #include "../xir/xxir_operand_roles.h"

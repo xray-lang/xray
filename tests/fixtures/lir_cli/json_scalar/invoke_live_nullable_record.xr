@@ -1,11 +1,11 @@
 struct Response { text: string; data: JSON.Object }
 fn attempt(text: string) throws(JSON.ParseError) -> JSON.Value {
-    return try JSON.parseValue(text)
+    return JSON.parseValue(text)
 }
 fn verify(input: JSON.Object, text: string) {
     const response = JSON.decodeObject<Response>(input)
     try {
-        const result = try attempt(text)
+        const result = attempt(text)
         print(result)
     } catch (err: JSON.ParseError) {
         assertEqual(err, JSON.ParseError.InvalidSyntax)
@@ -26,7 +26,7 @@ verify({}, "{")
 fn liveOnlyOnSuccess(input: JSON.Object, text: string) {
     const response = JSON.decodeObject<Response>(input)
     try {
-        const result = try attempt(text)
+        const result = attempt(text)
         print(result)
         print(response!.text)
     } catch (err: JSON.ParseError) {

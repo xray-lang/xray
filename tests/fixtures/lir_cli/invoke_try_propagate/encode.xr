@@ -8,7 +8,7 @@ fn observed<T: JSON.Encodable>(value: T, indent: i64 = 0) throws(JSON.EncodeErro
     return "body"
 }
 fn forward<T: JSON.Encodable>(value: T, indent: i64 = 0) throws(JSON.EncodeError) -> string {
-    return try observed<T>(value, indent: indent)
+    return observed<T>(value, indent: indent)
 }
 print(try! forward(valueArg(), indent: indentArg()))
 print(try! forward(7))

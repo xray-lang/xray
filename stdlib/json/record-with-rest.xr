@@ -85,7 +85,7 @@ fn stringArrayField(bytes: Array<u8>, index: Array<i64>, at: i64)
     const end = index[at + 2]
     var entry = at + 3
     while (entry < end) {
-        values.push(try stringField(bytes, index, entry))
+        values.push(stringField(bytes, index, entry))
         entry = index[entry + 2]
     }
     return values
@@ -141,8 +141,8 @@ fn integerArrayField(bytes: Array<u8>, index: Array<i64>, at: i64)
     const end = index[at + 2]
     var entry = at + 3
     while (entry < end) {
-        const token = try numberField(bytes, index, entry)
-        values.push(try jsonParseIntegerDocument(token))
+        const token = numberField(bytes, index, entry)
+        values.push(jsonParseIntegerDocument(token))
         entry = index[entry + 2]
     }
     return values
@@ -229,7 +229,7 @@ fn valueField(bytes: Array<u8>, index: Array<i64>, at: i64) throws(JSON.ParseErr
 
 fn objectField(bytes: Array<u8>, index: Array<i64>, at: i64) throws(JSON.ParseError) -> JSON.Object {
     if (bytes[index[at]] != 123) { throw JSON.ParseError.TypeMismatch }
-    return JSON.asObject(try valueField(bytes, index, at))!
+    return JSON.asObject(valueField(bytes, index, at))!
 }
 
 export fn jsonParseRestObject(bytes: Array<u8>, index: Array<i64>, at: i64) -> JSON.Object {

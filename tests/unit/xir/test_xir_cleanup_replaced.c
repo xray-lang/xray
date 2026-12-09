@@ -315,7 +315,7 @@ static void finish_observation(void *context,XrXirLifecycleEvent event,uint32_t 
 static void sticky_host_guard(void) {
     static const char text[]="enum InitFailure { Failed { text: string } }\n"
         "fn fail() throws(InitFailure) -> i64 { throw InitFailure.Failed { text: \"sticky é\\0界\" } }\n"
-        "const neverPublished = try fail()\nexport fn answer() -> i64 { return 42 }\n";
+        "const neverPublished = fail()\nexport fn answer() -> i64 { return 42 }\n";
     Prepared ready=prepare_text(text,sizeof(text)-1);XrXirInstanceConfig config;
     CHECK(xr_xir_instance_config_init(&config,sizeof(config))==XR_XIR_CALL_READY);XrXirInstance *instance=NULL;
     FinishObservation probe={0};config.trace=finish_observation;config.trace_context=&probe;

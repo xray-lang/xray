@@ -7,13 +7,13 @@ import { XmlNode, XmlName, XmlAttribute, XmlError } from xml
 
 @test
 fn test_parse_basic() throws(XmlError) {
-    var doc = try xml.parse("<root><item>Hello</item></root>")
+    var doc = xml.parse("<root><item>Hello</item></root>")
     assertEqual(xml.tag(doc) ?? "", "root")
 }
 
 @test
 fn test_parse_children() throws(XmlError) {
-    var doc = try xml.parse("<root><item>Hello</item></root>")
+    var doc = xml.parse("<root><item>Hello</item></root>")
     var children = xml.children(doc)
     assertEqual(len(children), 1)
     assertEqual(xml.tag(children[0]) ?? "", "item")
@@ -21,7 +21,7 @@ fn test_parse_children() throws(XmlError) {
 
 @test
 fn test_parse_text() throws(XmlError) {
-    var doc = try xml.parse("<root><item>Hello</item></root>")
+    var doc = xml.parse("<root><item>Hello</item></root>")
     var item = xml.children(doc)[0]
     assertEqual(xml.textContent(item), "Hello")
 }
@@ -30,7 +30,7 @@ fn test_parse_text() throws(XmlError) {
 
 @test
 fn test_parse_attrs() throws(XmlError) {
-    var doc = try xml.parse("<user id=\"123\" name=\"Alice\"/>")
+    var doc = xml.parse("<user id=\"123\" name=\"Alice\"/>")
     assertEqual(xml.attr(doc, "id") ?? "", "123")
     assertEqual(xml.attr(doc, "name") ?? "", "Alice")
 }
@@ -39,7 +39,7 @@ fn test_parse_attrs() throws(XmlError) {
 
 @test
 fn test_parse_deep_nesting() throws(XmlError) {
-    var doc = try xml.parse("<root><a><b><c>deep</c></b></a></root>")
+    var doc = xml.parse("<root><a><b><c>deep</c></b></a></root>")
     var a = xml.children(doc)[0]
     var b = xml.children(a)[0]
     var c = xml.children(b)[0]
@@ -51,7 +51,7 @@ fn test_parse_deep_nesting() throws(XmlError) {
 
 @test
 fn test_parse_multiple_children() throws(XmlError) {
-    var doc = try xml.parse("<list><item>1</item><item>2</item><item>3</item></list>")
+    var doc = xml.parse("<list><item>1</item><item>2</item><item>3</item></list>")
     assertEqual(len(xml.children(doc)), 3)
 }
 
@@ -67,7 +67,7 @@ fn test_create_element() {
 
 @test
 fn test_parse_empty_element() throws(XmlError) {
-    var doc = try xml.parse("<empty/>")
+    var doc = xml.parse("<empty/>")
     assertEqual(xml.tag(doc) ?? "", "empty")
     assertEqual(len(xml.children(doc)), 0)
 }
@@ -76,7 +76,7 @@ fn test_parse_empty_element() throws(XmlError) {
 
 @test
 fn test_parse_preserve_comments() throws(XmlError) {
-    var doc = try xml.parse("<root><!-- comment --><item/></root>",
+    var doc = xml.parse("<root><!-- comment --><item/></root>",
         preserveWhitespace: false, preserveComments: true, preserveCData: true, validateEntities: true)
     assertEqual(len(xml.children(doc)), 2)
 }
@@ -85,7 +85,7 @@ fn test_parse_preserve_comments() throws(XmlError) {
 
 @test
 fn test_stringify_compact() throws(XmlError) {
-    var doc = try xml.parse("<msg>Hi</msg>")
+    var doc = xml.parse("<msg>Hi</msg>")
     var str = xml.stringify(doc, indent: 0, declaration: false, encoding: "UTF-8")
     assertEqual(str, "<msg>Hi</msg>")
 }

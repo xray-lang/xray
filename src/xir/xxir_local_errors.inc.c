@@ -11,6 +11,7 @@
  *   Calls read signatures only. No function body, error summary or proof is
  *   retained after this synchronous check of the actual current input.
  */
+#include "xxir_local_errors.h"
 #include "xxir_native_callable.h"
 #include "xxir_task_result.h"
 
@@ -265,6 +266,20 @@ XR_FUNC XrXirStatus xir_compile_local_errors_verify(const XrXirCompileContext *m
     XrXirModule input=*module;XrXirTypes empty={0};
     if (!input.types) input.types=&empty;
     return local_errors_request(memory,&input,diagnostic);
+}
+XR_FUNC XrXirStatus xir_compile_local_error_reachability(const XrXirCompileContext *memory,
+    const XrXirModule *input,uint32_t function,uint8_t *reachable,uint32_t count) {
+    if (!xir_compile_context_valid(memory) || !input || !input->types || !input->functions ||
+        function>=input->function_count || !reachable || !count || count!=input->functions[function].block_count)
+        return XR_XIR_BAD_STRUCTURE;
+    LocalErrorCfg cfg={.memory=memory,.input=input,.function=function,.block=UINT32_MAX,
+        .instruction=UINT32_MAX};
+    XrXirStatus status=local_error_prepare(&cfg);
+    if (status==XR_XIR_OK) status=local_error_storage(&cfg);
+    if (status==XR_XIR_OK) status=local_error_solve(&cfg);
+    if (status==XR_XIR_OK) memcpy(reachable,cfg.reachable,count);
+    local_error_free(&cfg);
+    return status;
 }
 XR_FUNC XrXirStatus xir_compile_worker_error_verify(const XrXirCompileContext *context,
     const XrXirModule *module,uint32_t function) {

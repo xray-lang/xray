@@ -59,7 +59,7 @@ static bool source_statement_body(SourceContext *ctx, AstNode *node, bool top) {
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (ctx->returned) return source_unreachable_statement(ctx, node);
     switch (node->type) {
-    case AST_SCOPE_BLOCK: return source_task_scope(ctx,node,false);
+    case AST_SCOPE_BLOCK: return source_task_scope(ctx,node);
     case AST_SELECT_STMT: {
         ++ctx->flow_alternatives;
         bool selected=source_facts_kill(ctx,node)&&source_select(ctx,node);
@@ -113,8 +113,6 @@ static bool source_statement_body(SourceContext *ctx, AstNode *node, bool top) {
                     "Bind and await it, use scope, or explicitly discard with '_ = go'");
             return true;
         }
-        if(expr->type==AST_TRY_EXPR&&expr->as.try_expr.operand&&expr->as.try_expr.operand->type==AST_SCOPE_BLOCK)
-            return source_task_scope(ctx,expr->as.try_expr.operand,true);
         bool appended = false;
         if (!source_string_append_statement(ctx, expr, &appended)) return false;
         if (appended) return true;

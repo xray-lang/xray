@@ -4,11 +4,11 @@ fn decode<T: JSON.Decodable>(fallback: T, fail: bool = false) throws(JSON.ParseE
 }
 
 fn relay<T: JSON.Decodable>(value: T, fail: bool = false) throws(JSON.ParseError) -> T {
-    return try decode<T>(value, fail: fail)
+    return decode<T>(value, fail: fail)
 }
 
 fn relayFloat(value: f64) throws(JSON.ParseError) -> f64 {
-    return try decode<f64>(value)
+    return decode<f64>(value)
 }
 
 print(try! relay(42))

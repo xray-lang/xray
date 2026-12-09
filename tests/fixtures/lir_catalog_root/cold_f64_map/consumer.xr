@@ -29,7 +29,7 @@ fn run() {
     print(table.containsKey("absent"))
     const landed = try! checkedRate(9.5, false)
     try {
-        const unused = try checkedRate(3.5, true)
+        const unused = checkedRate(3.5, true)
         print(len(unused))
     } catch (error: Fault) {
         print(error == Fault.Stop)
@@ -42,7 +42,7 @@ fn run() {
     local.set("先", 0.0)
     local.set("末", nan)
     try {
-        local.set(try numericKey(keys, 3), -infinity)
+        local.set(numericKey(keys, 3), -infinity)
     } catch (error: Fault) {
         print(error == Fault.Stop)
     }
@@ -60,7 +60,7 @@ fn run() {
     const absent: Map<string, f64>? = try! selectedRate(1.0, false, false)
     print(absent == null)
     try {
-        const unwanted = try selectedRate(4.0, true, true)
+        const unwanted = selectedRate(4.0, true, true)
         print(unwanted == null)
     } catch (error: Fault) {
         print(error == Fault.Stop)

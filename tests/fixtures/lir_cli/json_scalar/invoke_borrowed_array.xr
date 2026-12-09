@@ -4,7 +4,7 @@ fn keys(source: Array<string>, fail: bool) throws(JSON.ParseError) -> Array<stri
 }
 
 fn forward(source: Array<string>, fail: bool) throws(JSON.ParseError) -> Array<string> {
-    return try keys(source, fail)
+    return keys(source, fail)
 }
 
 fn show(fail: bool) {

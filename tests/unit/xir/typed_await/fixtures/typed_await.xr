@@ -15,11 +15,11 @@ export fn awaitNever() -> string {
 }
 export fn awaitOne() throws(A) -> string {
     const task: Task<string,A> = go failOne()
-    return try await task
+    return await task
 }
 export fn awaitUnion(first: bool) throws(A|B) -> i64 {
     const task: Task<i64,A|B> = go failUnion(first)
-    return try await task
+    return await task
 }
 fn spinning() -> i64 {
     defer { print("child-cleanup") }
@@ -59,6 +59,6 @@ fn observeChild() -> i64 {
 }
 print(observeChild())
 print(awaitNever())
-try { print(try awaitOne()) } catch (e: A) { print("one-error") }
-try { print(try awaitUnion(true)) } catch (e: A) { print("union-a") } catch (e: B) { print("wrong-b") }
-try { print(try awaitUnion(false)) } catch (e: A) { print("wrong-a") } catch (e: B) { print("union-b") }
+try { print(awaitOne()) } catch (e: A) { print("one-error") }
+try { print(awaitUnion(true)) } catch (e: A) { print("union-a") } catch (e: B) { print("wrong-b") }
+try { print(awaitUnion(false)) } catch (e: A) { print("wrong-a") } catch (e: B) { print("union-b") }

@@ -1,5 +1,5 @@
 fn decode(bytes: Slice<u8>) throws(Utf8Error) -> string {
-    const text = try string.fromUtf8(bytes)
+    const text = string.fromUtf8(bytes)
     return text
 }
 

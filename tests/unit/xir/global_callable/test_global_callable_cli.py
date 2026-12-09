@@ -18,7 +18,7 @@ def global_source(root):
         assert match, name
         values.append(b''.join(ast.literal_eval(token).encode('latin1')
                                for token in re.findall(r'"(?:\\.|[^"\\])*"', match[1])))
-    assert len(values[0]) == 704 and hashlib.sha256(values[0]).hexdigest() == 'dce3c1c73444939bce471d91c0e953f63e0b1e6fac273f9922eff8407dfdec23'
+    assert len(values[0]) == 700 and hashlib.sha256(values[0]).hexdigest() == 'b73000549c199fa5789a89765cc23a65a413a8000cee3d490213a7b406761147'
     assert values[1] == b'42 42\ncv\0\xe4\xb8\xad\n'
     return values
 
@@ -82,7 +82,7 @@ def main():
         )
         for name, text, reason in refusals:
             path = directory/(name+'.xr');path.write_text(text, encoding='utf-8');run(name, [binary, 'check', path], refusal=reason)
-    print('Global callable original704: CLI VM/C/MSVC, separate730/unconsumed/ordinary controls and NoSuspend/E refusals PASS')
+    print('Global callable original700: CLI VM/C/MSVC, separate730/unconsumed/ordinary controls and NoSuspend/E refusals PASS')
 
 
 if __name__ == '__main__':main()

@@ -8,7 +8,7 @@ fn load(id: i64) throws(JSON.ParseError) -> JSON.WithRest<Profile> {
     return JSON.WithRest<Profile>{value: Profile{name: "Ada", id: id}, rest: rest}
 }
 fn forward(id: i64) throws(JSON.ParseError) -> JSON.WithRest<Profile> {
-    return try load(id)
+    return load(id)
 }
 fn show(id: i64) {
     try {

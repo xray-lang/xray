@@ -1,2 +1,2 @@
---> 2:1
-expected expression
+--> 1:14 E0209
+expected 'try { ... }', 'try?' or 'try!'

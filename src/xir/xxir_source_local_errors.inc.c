@@ -71,14 +71,6 @@ static bool source_error_clause_type(SourceContext *ctx, AstNode *node,
     if (!source_error_prove(ctx,error)) return false;
     *output=error;return true;
 }
-static bool source_local_marked(SourceContext *ctx) {
-    if (ctx->bodies[ctx->function].local_handler) return true;
-    for (SourceExpressionPlan *plan=ctx->active_expression;plan && plan->owner==ctx->function;plan=plan->parent)
-        if (plan->syntax->type==AST_TRY_EXPR && (plan->syntax->as.try_expr.mode==XR_TRY_PROPAGATE ||
-            plan->syntax->as.try_expr.mode==XR_TRY_ASSERT ||
-            plan->syntax->as.try_expr.mode==XR_TRY_OPTIONAL)) return true;
-    return false;
-}
 static SourceTryRegion *source_try_region_begin(SourceContext *ctx,AstNode *node) {
     SourceFunction *body=&ctx->bodies[ctx->function];
     SourceTryRegion *region=source_alloc(ctx,1,sizeof(*region));
@@ -117,11 +109,29 @@ static bool source_local_escape(SourceContext *ctx,AstNode *node,XrXirType error
     SourceLocalHandler *handlers,bool asserted,XrXirType *output) {
     return source_local_escape_until(ctx,node,error,handlers,NULL,asserted,output);
 }
+/* Record the declared errors delivered to each enclosing catch before that
+ * catch's clauses run. An inner handler can consume part of a union. */
+static bool source_catch_observe(SourceContext *ctx, AstNode *node, XrXirType error,
+    SourceLocalHandler *handlers) {
+    if (error==XR_XIR_NEVER) return true;
+    SourceLocalHandler *boundary=ctx->bodies[ctx->function].catch_inference_boundary;
+    for (SourceLocalHandler *handler=handlers;handler && handler!=boundary;handler=handler->previous) {
+        if (!handler->infer_binding || handler->incoming==XR_XIR_ERROR) continue;
+        XrXirType reached;
+        if (!source_local_escape_until(ctx,node,error,handlers,handler,false,&reached)) return false;
+        if (reached==XR_XIR_NEVER || reached==handler->incoming) continue;
+        XrXirCallableParameter members[]={{handler->incoming,0,0},{reached,0,0}};
+        if (!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_UNION,
+            .parameters=members,.parameter_count=2},&handler->incoming)) return false;
+    }
+    return true;
+}
+static bool source_error_bound_failure(SourceContext *ctx, AstNode *node,
+    XrXirType error, XrXirType declared);
+
 static bool source_local_accept(SourceContext *ctx, AstNode *node, XrXirType error,
-    bool marked, SourceLocalHandler *handlers, bool asserted) {
+    SourceLocalHandler *handlers, bool asserted) {
     source_try_region_error(ctx->bodies[ctx->function].active_try,error);
-    if (error!=XR_XIR_NEVER && error!=XR_XIR_UNIT && !marked)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0330: throwing call requires try or a try body");
     for(SourceTaskScope *scope=ctx->task_scope;scope;scope=scope->parent) if(scope->function==ctx->function) {
         XrXirType body_error=XR_XIR_NEVER;
         if(!source_local_escape_until(ctx,node,error,handlers,scope->handler,asserted,&body_error))return false;
@@ -131,6 +141,7 @@ static bool source_local_accept(SourceContext *ctx, AstNode *node, XrXirType err
                 .parameters=members,.parameter_count=2},&scope->body_error))return false;
         }
     }
+    if (!asserted && !source_catch_observe(ctx,node,error,handlers)) return false;
     if (!source_local_escape(ctx,node,error,handlers,asserted,&error)) return false;
     if (error==XR_XIR_NEVER) return true;
     SourceFunction *body=&ctx->bodies[ctx->function];
@@ -150,14 +161,16 @@ static bool source_local_accept(SourceContext *ctx, AstNode *node, XrXirType err
             .parameters=members,.parameter_count=2},bound)) return false;
         return true;
     }
-    if (!xr_xir_error_bound_accepts(&ctx->types,error,declared))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,ctx->identities[ctx->function].cleanup_owner ?
-            "E0387: defer must handle every business error inside its own body" :
-            "E0331: escaping error exceeds the declared throws type; catch it or declare throws");
+    if (!xr_xir_error_bound_accepts(&ctx->types,error,declared)) {
+        if (ctx->identities[ctx->function].cleanup_owner)
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,
+                "E0387: defer must handle every business error inside its own body");
+        return source_error_bound_failure(ctx,node,error,declared);
+    }
     return true;
 }
-static bool source_local_error(SourceContext *ctx, AstNode *node, XrXirType error, bool call) {
-    return source_local_accept(ctx,node,error,!call || source_local_marked(ctx),
+static bool source_local_error(SourceContext *ctx, AstNode *node, XrXirType error) {
+    return source_local_accept(ctx,node,error,
         ctx->bodies[ctx->function].local_handler,
         ctx->bodies[ctx->function].error_context && ctx->bodies[ctx->function].error_context->asserted);
 }
@@ -224,7 +237,7 @@ static XrXirType source_local_thrown_type(SourceContext *ctx,SourceValue value) 
 }
 #include "xxir_native_callable.h"
 
-/* A propagating try forwards an exact enum or error union into its caller's
+/* A propagating call forwards an exact enum or error union into its caller's
  * declared bound: the same type, or a larger error union holding every member,
  * which lowering reaches by widening. An erased Error bound never forwards. */
 static bool source_local_forwards(const XrXirTypes *types,XrXirType error,XrXirType bound) {
@@ -287,12 +300,13 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
     if (target!=UINT32_MAX) {
         SourceFunction *body=&ctx->bodies[ctx->function];
         if (ctx->bodies[target].infer_initializer) {
-            if ((ctx->task_scope && ctx->task_scope->function==ctx->function) ||
-                (body->infer_errors && !body->infer_initializer)) {
+            if (ctx->bodies[target].initializer_state==SOURCE_INITIALIZER_READY ||
+                (ctx->task_scope && ctx->task_scope->function==ctx->function) ||
+                (!body->infer_initializer && (body->infer_errors || body->local_handler))) {
                 if (!source_initialization_require(ctx,target) ||
                     !source_local_call_error(ctx,target,op->type_arguments[0],op->type_arguments[1],&error)) return false;
                 *has_error_channel=error!=XR_XIR_NEVER;
-                return source_local_error(ctx,node,error,true);
+                return source_local_error(ctx,node,error);
             }
             uint32_t count=op->type_arguments[1];const XrXirType *source=NULL;
             if(!source_local_error_arguments(ctx,op->type_arguments[0],count,&source))return false;
@@ -300,23 +314,21 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
             if(count&&(!arguments||!source_copy_bytes(ctx,node,arguments,source,(size_t)count*sizeof(*arguments))))return false;
             SourcePendingError *site=source_alloc(ctx,1,sizeof(*site));
             if (!site) return false;
-            bool generated=(body->infer_initializer && body->node &&
-                (body->node->type==AST_STRUCT_DECL || body->node->type==AST_CLASS_DECL)) ||
-                (ctx->identities[ctx->function].method_kind==XR_XIR_CONSTRUCTOR &&
-                 ctx->bodies[target].node && ctx->bodies[target].node->type==AST_FIELD_DECL);
             *site=(SourcePendingError){body->pending_errors,body->local_handler,node,target,
-                arguments,count,generated || source_local_marked(ctx),
+                arguments,count,
                 body->error_context && body->error_context->asserted,body->active_try};
             body->pending_errors=site;
+            /* An initializer dependency can be recursive. Its bound is open
+             * here until the initializer graph has reached a fixed point. */
+            if (!site->asserted && !source_catch_observe(ctx,node,XR_XIR_ERROR,site->handler)) return false;
             *has_error_channel=true;
             return true;
         }
         if (!source_local_call_error(ctx,target,op->type_arguments[0],op->type_arguments[1],&error)) return false;
     }
     *has_error_channel=error!=XR_XIR_NEVER;
-    if (!source_local_error(ctx,node,error,true)) return false;
-    if ((op->op!=XR_XIR_CALL && op->op!=XR_XIR_CALL_INDIRECT) || !node || node->type!=AST_TRY_EXPR ||
-        node->as.try_expr.mode!=XR_TRY_PROPAGATE || !ctx->active_expression ||
+    if (!source_local_error(ctx,node,error)) return false;
+    if ((op->op!=XR_XIR_CALL && op->op!=XR_XIR_CALL_INDIRECT) || !ctx->active_expression ||
         ctx->active_expression->owner!=ctx->function || ctx->active_expression->syntax->type!=AST_CALL_EXPR)
         return true;
     const SourceFunction *caller=&ctx->bodies[ctx->function];
@@ -423,20 +435,6 @@ static bool source_initialization_require(SourceContext *ctx,uint32_t function) 
             }
         }
     }
-    for (SourceInitializationFrame *frame=head;frame;frame=frame->next) {
-        if (ctx->bodies[frame->function].initializer_state==SOURCE_INITIALIZER_READY) continue;
-        ctx->function=frame->function;ctx->module=ctx->bodies[ctx->function].module;
-        for (SourcePendingError *site=ctx->bodies[ctx->function].pending_errors;site;site=site->next) {
-            uint32_t target=site->target;XrXirType error=XR_XIR_UNIT;
-            XrXirType dependency=ctx->bodies[target].initializer_state==SOURCE_INITIALIZER_READY ? ctx->functions[target].error_type :
-                ctx->bodies[target].initializer_bound;
-            if (!source_request_poll(ctx,site->node) ||
-                !source_local_substitute_error(ctx,target,site->arguments,site->argument_count,dependency,&error)) goto done;
-            if (error!=XR_XIR_NEVER && !site->marked) {
-                source_fail(ctx,site->node,XR_XIR_BAD_TYPE,"E0330: throwing call requires try or a try body");goto done;
-            }
-        }
-    }
     ctx->function=function;ctx->module=ctx->bodies[function].module;
     if (!source_request_poll(ctx,ctx->bodies[function].node)) goto done;
     for (SourceInitializationFrame *frame=head;frame;frame=frame->next) {
@@ -461,9 +459,6 @@ static bool source_redundant_try(SourceContext *ctx,AstNode *node) {
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,
             "E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic");
     }
-    if(node&&node->type==AST_SCOPE_BLOCK)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,
-            "E0336: try scope exposes no business errors; remove the marker and keep the scope");
     return source_fail(ctx,node,XR_XIR_BAD_TYPE,
         "E0336: try expression has no business-error source; remove the marker and preserve the expression");
 }
@@ -481,7 +476,7 @@ static bool source_local_errors_finish(SourceContext *ctx) {
                 !source_local_declared_error(ctx,site->target,site->arguments,site->argument_count,&error)) goto done;
             source_try_region_error(site->try_region,error);
             if (!ctx->bodies[f].infer_initializer &&
-                !source_local_accept(ctx,site->node,error,site->marked,site->handler,site->asserted)) goto done;
+                !source_local_accept(ctx,site->node,error,site->handler,site->asserted)) goto done;
         }
         for (SourceTryRegion *region=ctx->bodies[f].try_regions;region;region=region->next) {
             if (!source_request_poll(ctx,region->node)) goto done;

@@ -2,7 +2,7 @@ import {defaults, readEntries, readOptionalEntries} from "./generic-forward"
 
 fn reject(text: string, expected: JSON.ParseError) {
     try {
-        const wrong = try readEntries(text)
+        const wrong = readEntries(text)
         print(len(wrong))
     } catch (error: JSON.ParseError) {
         assertEqual(error, expected)
@@ -41,7 +41,7 @@ fn verifyOptional() {
 
     const before = defaults()
     try {
-        const invalid = try readOptionalEntries("{\"early\":{\"count\":1},\"late\":{\"count\":false}}")
+        const invalid = readOptionalEntries("{\"early\":{\"count\":1},\"late\":{\"count\":false}}")
         print(len(invalid!))
         assertEqual(0, 1)
     } catch (error: JSON.ParseError) {

@@ -164,7 +164,7 @@
     "source_error": ":3:56: error: E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic"
   },
   "g11_try": {
-    "source_error": ":2:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+    "source_error": ":2:7: error: E0209: expected 'try { ... }', 'try?' or 'try!'"
   },
   "g11_optional": {
     "source_error": ":2:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
@@ -179,13 +179,15 @@
     "source_error": ":2:1: error: E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic"
   },
   "g11_missing_try": {
-    "source_error": ":3:1: error: E0330: throwing call requires try or a try body"
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Error] E.Bad\n"
   },
   "g11_timeout_missing_try": {
-    "source_error": ":3:6: error: E0330: throwing call requires try or a try body"
+    "source_error": ":4:10: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.Timeout`)"
   },
   "g11_a07_panic_only_undeclared": {
-    "source_error": ":3:18: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
+    "source_error": ":3:18: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Failure`)"
   },
   "g11_a09_handler_only": {
     "source_error": ":2:24: error: E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic"
@@ -197,22 +199,22 @@
     "source_error": ":4:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
   },
   "g11_a14_panic_scope": {
-    "source_error": ":1:5: error: E0336: try scope exposes no business errors; remove the marker and keep the scope"
+    "source_error": ":1:1: error: E0209: expected 'try { ... }', 'try?' or 'try!'"
   },
   "g11_a14_cancel_scope": {
-    "source_error": ":1:5: error: E0336: try scope exposes no business errors; remove the marker and keep the scope"
+    "source_error": ":1:1: error: E0209: expected 'try { ... }', 'try?' or 'try!'"
   },
   "g11_timeout_grouped_move_task": {
-    "source_error": ":2:73: error: Task.timeout takes ordinary readonly Task and i64 arguments"
+    "source_error": ":2:69: error: Task.timeout takes ordinary readonly Task and i64 arguments"
   },
   "g11_timeout_grouped_move_duration": {
-    "source_error": ":2:73: error: Task.timeout takes ordinary readonly Task and i64 arguments"
+    "source_error": ":2:69: error: Task.timeout takes ordinary readonly Task and i64 arguments"
   },
   "g11_timeout_ref_task": {
-    "source_error": ":2:62: error: Task.timeout requires its Task and i64 duration"
+    "source_error": ":2:58: error: Task.timeout requires its Task and i64 duration"
   },
   "g11_timeout_ref_duration": {
-    "source_error": ":2:73: error: Task.timeout requires its Task and i64 duration"
+    "source_error": ":2:69: error: Task.timeout requires its Task and i64 duration"
   },
   "select_send": {
     "exit": 0,

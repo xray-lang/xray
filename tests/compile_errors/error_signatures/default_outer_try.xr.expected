@@ -1,2 +1,2 @@
---> 4:1 E0330
-throwing call requires try
+--> 4:15 E0331
+escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Failure`)

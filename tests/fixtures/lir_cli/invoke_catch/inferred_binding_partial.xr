@@ -1,0 +1,14 @@
+enum PortErr { BadNumber, OutOfRange }
+enum IoErr { Closed, Missing }
+
+fn probe(n: i64) throws(PortErr | IoErr) {
+    if (n < 0) { throw PortErr.BadNumber }
+    throw IoErr.Closed
+}
+
+fn describe(e: PortErr) {}
+
+try { probe(-1) }
+catch (IoErr.Closed) {}
+catch (e) { describe(e) }
+catch (IoErr.Missing) {}

@@ -1,7 +1,7 @@
 import { ReadFailure, read } from "./modules/bytes"
 
 fn relay(mode: i64) throws(ReadFailure) -> Array<u8> {
-    return try read(mode)
+    return read(mode)
 }
 
 fn probe() {

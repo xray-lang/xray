@@ -14,7 +14,7 @@ export struct Dashboard {
 export fn read(value: JSON.Value) -> Dashboard? { return JSON.decode<Dashboard>(value) }
 export fn readObject(value: JSON.Object) -> Dashboard? { return JSON.decodeObject<Dashboard>(value) }
 export fn requireAt(value: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Dashboard {
-    return try JSON.require<Dashboard>(value, path)
+    return JSON.require<Dashboard>(value, path)
 }
 export fn defaultCount() -> i64 { return defaults }
 export fn anchor() -> i64 { return try! JSON.parse<i64>("1") }

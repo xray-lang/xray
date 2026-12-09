@@ -16,7 +16,7 @@ fn verify() {
     {
         var view: MutSlice<u64> = values[1:3]
         try {
-            try store(view, 18446744073709551615)
+            store(view, 18446744073709551615)
             assert(false)
         } catch (reason: Stop) {
             assertEqual(reason, Stop.AfterWrite)

@@ -29,6 +29,6 @@ var df = compress.deflate(data.bytes())
 var zl = compress.zlibCompress(data.bytes())
 emit("roundtrip-formats", textOf(try! compress.gunzip(gz[:])) == data && textOf(try! compress.inflate(df[:])) == data && textOf(try! compress.zlibDecompress(zl[:])) == data)
 emit("truncated-input-classification",
-    rejects(fn() throws(CompressionError) { try compress.gunzip(gz[0:1]) }) &&
-    rejects(fn() throws(CompressionError) { try compress.inflate(df[0:1]) }) &&
-    rejects(fn() throws(CompressionError) { try compress.zlibDecompress(zl[0:1]) }))
+    rejects(fn() throws(CompressionError) { compress.gunzip(gz[0:1]) }) &&
+    rejects(fn() throws(CompressionError) { compress.inflate(df[0:1]) }) &&
+    rejects(fn() throws(CompressionError) { compress.zlibDecompress(zl[0:1]) }))

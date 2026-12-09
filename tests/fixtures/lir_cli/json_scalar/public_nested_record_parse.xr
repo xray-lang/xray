@@ -9,7 +9,7 @@ struct Entry {
 }
 
 fn read(text: string) throws(JSON.ParseError) -> Entry {
-    return try JSON.parse<Entry>(text)
+    return JSON.parse<Entry>(text)
 }
 
 fn expectError(text: string, expected: JSON.ParseError, label: string) {

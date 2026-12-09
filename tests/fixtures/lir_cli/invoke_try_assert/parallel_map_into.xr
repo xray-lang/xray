@@ -9,7 +9,7 @@ fn run() {
     print(output[2])
     print(output[4])
     print(snapshot[0])
-    try { try parallel.mapInto(0..2, ref output, (i) => i, Options(-1)) }
+    try { parallel.mapInto(0..2, ref output, (i) => i, Options(-1)) }
     catch (error: ParallelError) { print(error == ParallelError.NegativeWorkers) }
     print(output[4])
     try! parallel.mapInto(0..0, ref output, (i) => i)

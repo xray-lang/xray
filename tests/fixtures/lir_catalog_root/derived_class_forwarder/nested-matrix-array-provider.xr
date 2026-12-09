@@ -20,9 +20,9 @@ export struct Packet {
 export fn observedDefaults() -> i64 { return defaults }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(unknown: policy, text: text)
+    return JSON.parse<T>(unknown: policy, text: text)
 }
 
 export fn readPackets(text: string) throws(JSON.ParseError) -> Array<Packet> {
-    return try read<Array<Packet>>(text)
+    return read<Array<Packet>>(text)
 }

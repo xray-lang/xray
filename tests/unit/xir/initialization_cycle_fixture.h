@@ -15,8 +15,8 @@ static const char initialization_pure_source[]=
 static const char initialization_error_source[]=
     "enum ReadErr{Bad{code:i64}}\n"
     "fn read() throws(ReadErr)->i64{throw ReadErr.Bad{code:42}}\n"
-    "struct Node{first:i64=try read()\nvalue:i64=try Node().value}\n"
-    "const factory=fn()->Node{return try Node()}\n"
+    "struct Node{first:i64=read()\nvalue:i64=Node().value}\n"
+    "const factory=fn()->Node{return Node()}\n"
     "export fn answer()->i64{try{const n=factory();return n.value}"
     "catch(e:ReadErr){return match(e){ReadErr.Bad{code}=>code,}}}\n"
     "print(answer())\n";

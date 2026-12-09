@@ -23,7 +23,7 @@ fn verify() {
         "bad": Measurement{label: "overflow", reading: infinite}
     }
     try {
-        const invalid = try JSON.stringify(bad)
+        const invalid = JSON.stringify(bad)
         print(invalid)
     } catch (error: JSON.EncodeError) {
         assertEqual(error, JSON.EncodeError.NonFiniteNumber)

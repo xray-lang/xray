@@ -41,25 +41,25 @@ export struct Container {
 export fn observedDefaults() -> i64 { return defaults }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(unknown: policy, text: text)
+    return JSON.parse<T>(unknown: policy, text: text)
 }
 
 export fn readDefault<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(text)
+    return JSON.parse<T>(text)
 }
 
 export fn arrayReader(text: string) throws(JSON.ParseError) -> Array<Reading> {
-    return try read<Array<Reading>>(text, JSON.UnknownFields.Ignore)
+    return read<Array<Reading>>(text, JSON.UnknownFields.Ignore)
 }
 
 export fn recordReader(text: string) throws(JSON.ParseError) -> Reading {
-    return try readDefault<Reading>(text)
+    return readDefault<Reading>(text)
 }
 
 export fn boxReader(text: string) throws(JSON.ParseError) -> Array<Box<i64?>> {
-    return try readDefault<Array<Box<i64?>>>(text)
+    return readDefault<Array<Box<i64?>>>(text)
 }
 
 export fn containerReader(text: string) throws(JSON.ParseError) -> Array<Container> {
-    return try readDefault<Array<Container>>(text)
+    return readDefault<Array<Container>>(text)
 }

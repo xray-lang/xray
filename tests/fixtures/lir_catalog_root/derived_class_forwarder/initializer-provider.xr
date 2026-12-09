@@ -18,7 +18,7 @@ fn defaultPolicy() -> JSON.UnknownFields {
 export fn readReport<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields = defaultPolicy())
     throws(JSON.ParseError) -> T {
     trace = trace + "l"
-    return try JSON.parse<T>(text, unknown)
+    return JSON.parse<T>(text, unknown)
 }
 
 const current = (try! readReport<Report>("{\"id\":4,\"extra\":true}")).note ?? "missing"

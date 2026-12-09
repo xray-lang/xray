@@ -144,22 +144,22 @@ static void initializing_child(unsigned mode) {
     static const char source[]="import { values } from \"./_cleanup_initialized_iterator\"\n"
         "enum InitFailure{Failed{stream:Iterator<i64>}}\n"
         "fn fail()throws(InitFailure)->i64{const it=values(0);print(it.next());throw InitFailure.Failed{stream:it}}\n"
-        "const neverPublished=try fail()\nexport fn answer()->i64{return 42}\n";
+        "const neverPublished=fail()\nexport fn answer()->i64{return 42}\n";
     static const char callee[]="enum InitFailure{Failed{stream:Iterator<i64>}}\n"
         "fn divide(n:i64)->i64{return 1/n}\n"
         "fn values()->Iterator<i64>{defer{const ignored=divide(0)};yield 7}\n"
         "fn fail()throws(InitFailure)->i64{const it=values();print(it.next());throw InitFailure.Failed{stream:it}}\n"
-        "const neverPublished=try fail()\nexport fn answer()->i64{return 42}\n";
+        "const neverPublished=fail()\nexport fn answer()->i64{return 42}\n";
     static const char direct[]="enum InitFailure{Failed{stream:Iterator<i64>}}\n"
         "fn divide(n:i64)->i64{return 1/n}\n"
         "fn values(n:i64)->Iterator<i64>{defer{const ignored=1/n};yield 7}\n"
         "fn fail()throws(InitFailure)->i64{const it=values(0);print(it.next());throw InitFailure.Failed{stream:it}}\n"
-        "const neverPublished=try fail()\nexport fn answer()->i64{return 42}\n";
+        "const neverPublished=fail()\nexport fn answer()->i64{return 42}\n";
     static const char nested[]="enum InitFailure{Failed{stream:Iterator<i64>}}\n"
         "fn divide(n:i64)->i64{return 1/n}\nfn helper(n:i64)->i64{return divide(n)}\n"
         "fn values(n:i64)->Iterator<i64>{defer{const ignored=helper(n)};yield 7}\n"
         "fn fail()throws(InitFailure)->i64{const it=values(0);print(it.next());throw InitFailure.Failed{stream:it}}\n"
-        "const neverPublished=try fail()\nexport fn answer()->i64{return 42}\n";
+        "const neverPublished=fail()\nexport fn answer()->i64{return 42}\n";
     const char *sources[]={source,callee,direct,nested};CHECK(mode<4);
     XrSourceCompileOptions options=xray_source_compile_options_default();options.stdlib_path=XR_PUBLIC_STDLIB;
     XrSourceInput input={.kind=XR_SOURCE_INPUT_TEXT,.value.text={mode?NULL:__FILE__,mode?"initializing-child":NULL,sources[mode],strlen(sources[mode])}};

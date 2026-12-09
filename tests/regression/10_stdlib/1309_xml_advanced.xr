@@ -18,26 +18,26 @@ fn nodeKind(node: XmlNode) -> string {
 
 @test
 fn test_entity_decode_named() throws(XmlError) {
-    var doc = try xml.parse("<root>&lt;hello&gt; &amp; &quot;world&quot; &apos;!</root>")
+    var doc = xml.parse("<root>&lt;hello&gt; &amp; &quot;world&quot; &apos;!</root>")
     assertEqual(xml.textContent(doc), "<hello> & \"world\" '!")
 }
 
 @test
 fn test_entity_decode_numeric_decimal() throws(XmlError) {
-    var doc = try xml.parse("<root>&#65;&#66;&#67;</root>")
+    var doc = xml.parse("<root>&#65;&#66;&#67;</root>")
     assertEqual(xml.textContent(doc), "ABC")
 }
 
 @test
 fn test_entity_decode_numeric_hex() throws(XmlError) {
-    var doc = try xml.parse("<root>&#x41;&#x42;&#x43;</root>")
+    var doc = xml.parse("<root>&#x41;&#x42;&#x43;</root>")
     assertEqual(xml.textContent(doc), "ABC")
 }
 
 @test
 fn test_entity_decode_unicode() throws(XmlError) {
     // &#x4e2d; = 中, &#x6587; = 文
-    var doc = try xml.parse("<root>&#x4e2d;&#x6587;</root>")
+    var doc = xml.parse("<root>&#x4e2d;&#x6587;</root>")
     assertEqual(xml.textContent(doc), "中文")
 }
 
@@ -45,7 +45,7 @@ fn test_entity_decode_unicode() throws(XmlError) {
 
 @test
 fn test_attr_entity_decode() throws(XmlError) {
-    var doc = try xml.parse("<a href=\"a&amp;b\"/>")
+    var doc = xml.parse("<a href=\"a&amp;b\"/>")
     assertEqual(xml.attr(doc, "href") ?? "", "a&b")
 }
 
@@ -53,7 +53,7 @@ fn test_attr_entity_decode() throws(XmlError) {
 
 @test
 fn test_cdata_preserve() throws(XmlError) {
-    var doc = try xml.parse("<root><![CDATA[<not-xml>&]]></root>")
+    var doc = xml.parse("<root><![CDATA[<not-xml>&]]></root>")
     var child = xml.children(doc)[0]
     assertEqual(nodeKind(child), "cdata")
     assertEqual(xml.nodeText(child) ?? "", "<not-xml>&")
@@ -61,7 +61,7 @@ fn test_cdata_preserve() throws(XmlError) {
 
 @test
 fn test_cdata_as_text() throws(XmlError) {
-    var doc = try xml.parse("<root><![CDATA[content]]></root>",
+    var doc = xml.parse("<root><![CDATA[content]]></root>",
         preserveWhitespace: false, preserveComments: false, preserveCData: false, validateEntities: true)
     var child = xml.children(doc)[0]
     assertEqual(nodeKind(child), "text")
@@ -72,7 +72,7 @@ fn test_cdata_as_text() throws(XmlError) {
 
 @test
 fn test_self_closing_with_attrs() throws(XmlError) {
-    var doc = try xml.parse("<root><img src=\"a.png\" alt=\"pic\"/></root>")
+    var doc = xml.parse("<root><img src=\"a.png\" alt=\"pic\"/></root>")
     var img = xml.children(doc)[0]
     assertEqual(xml.tag(img) ?? "", "img")
     assertEqual(xml.attr(img, "src") ?? "", "a.png")
@@ -84,7 +84,7 @@ fn test_self_closing_with_attrs() throws(XmlError) {
 
 @test
 fn test_skip_processing_instruction() throws(XmlError) {
-    var doc = try xml.parse("<?xml version=\"1.0\"?><root>OK</root>")
+    var doc = xml.parse("<?xml version=\"1.0\"?><root>OK</root>")
     assertEqual(xml.tag(doc) ?? "", "root")
 }
 
@@ -133,7 +133,7 @@ fn test_stringify_cdata_with_section_end() throws(XmlError) {
     const encoded = xml.stringify(node)
     const declaration = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
     assertEqual(encoded, declaration + "<root><![CDATA[a]]]]><![CDATA[>b]]></root>")
-    const parsed = try xml.parse(encoded)
+    const parsed = xml.parse(encoded)
     assertEqual(xml.textContent(parsed), "a]]>b")
     const chunks = xml.children(parsed)
     assertEqual(len(chunks), 2)
@@ -147,7 +147,7 @@ fn test_stringify_cdata_with_section_end() throws(XmlError) {
         xml.text("before"), xml.cdata(payload), xml.comment("separator"),
         xml.element("marker"), xml.cdata("<raw>&data"), xml.text("after")
     ])
-    const roundtrip = try xml.parse(xml.stringify(mixed), preserveComments: true)
+    const roundtrip = xml.parse(xml.stringify(mixed), preserveComments: true)
     assertEqual(xml.textContent(roundtrip), "before" + payload + "<raw>&dataafter")
     const children = xml.children(roundtrip)
     assertEqual(len(children), 9)
@@ -171,9 +171,9 @@ fn test_create_document() {
 
 @test
 fn test_stringify_roundtrip() throws(XmlError) {
-    var doc = try xml.parse("<root><item id=\"1\">Hello</item><item id=\"2\">World</item></root>")
+    var doc = xml.parse("<root><item id=\"1\">Hello</item><item id=\"2\">World</item></root>")
     var str = xml.stringify(doc, indent: 0, declaration: false, encoding: "UTF-8")
-    var doc2 = try xml.parse(str)
+    var doc2 = xml.parse(str)
     assertEqual(xml.tag(doc2) ?? "", "root")
     var kids = xml.children(doc2)
     assertEqual(len(kids), 2)
@@ -205,7 +205,7 @@ fn test_parse_report_unknown_entity() {
 fn test_parse_throws_on_no_root() throws(XmlError) {
     var threw = false
     try {
-        try xml.parse("just text, no element")
+        xml.parse("just text, no element")
     } catch (e: XmlError) {
         threw = match (e) {
             XmlError.Parse { diagnostic } => diagnostic.kind == XmlErrorKind.InvalidTag &&
@@ -220,14 +220,14 @@ fn test_parse_throws_on_no_root() throws(XmlError) {
 
 @test
 fn test_whitespace_stripped_by_default() throws(XmlError) {
-    var doc = try xml.parse("<root>  \n  <item/>\n  </root>")
+    var doc = xml.parse("<root>  \n  <item/>\n  </root>")
     assertEqual(len(xml.children(doc)), 1)
     assertEqual(xml.tag(xml.children(doc)[0]) ?? "", "item")
 }
 
 @test
 fn test_whitespace_preserved() throws(XmlError) {
-    var doc = try xml.parse("<root> text </root>",
+    var doc = xml.parse("<root> text </root>",
         preserveWhitespace: true, preserveComments: false, preserveCData: true, validateEntities: true)
     // Should preserve whitespace-only text nodes
     assertEqual(len(xml.children(doc)), 1)
@@ -237,13 +237,13 @@ fn test_whitespace_preserved() throws(XmlError) {
 
 @test
 fn test_skip_doctype() throws(XmlError) {
-    var doc = try xml.parse("<!DOCTYPE html><root>OK</root>")
+    var doc = xml.parse("<!DOCTYPE html><root>OK</root>")
     assertEqual(xml.tag(doc) ?? "", "root")
 }
 
 @test
 fn test_skip_doctype_with_internal_subset() throws(XmlError) {
-    var doc = try xml.parse("<!DOCTYPE root [ <!ELEMENT root (#PCDATA)> ]><root>OK</root>")
+    var doc = xml.parse("<!DOCTYPE root [ <!ELEMENT root (#PCDATA)> ]><root>OK</root>")
     assertEqual(xml.tag(doc) ?? "", "root")
     assertEqual(xml.textContent(doc), "OK")
 }
@@ -252,7 +252,7 @@ fn test_skip_doctype_with_internal_subset() throws(XmlError) {
 
 @test
 fn test_stringify_escapes_text() throws(XmlError) {
-    var doc = try xml.parse("<p>&lt;script&gt;</p>")
+    var doc = xml.parse("<p>&lt;script&gt;</p>")
     var str = xml.stringify(doc, indent: 0, declaration: false, encoding: "UTF-8")
     assertEqual(str, "<p>&lt;script&gt;</p>")
 }
@@ -261,7 +261,7 @@ fn test_stringify_escapes_text() throws(XmlError) {
 
 @test
 fn test_mixed_content() throws(XmlError) {
-    var doc = try xml.parse("<root>Hello<b>World</b>!</root>")
+    var doc = xml.parse("<root>Hello<b>World</b>!</root>")
     var kids = xml.children(doc)
     assertEqual(len(kids), 3)
     assertEqual(nodeKind(kids[0]), "text")

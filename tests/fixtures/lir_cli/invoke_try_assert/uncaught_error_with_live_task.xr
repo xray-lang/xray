@@ -7,4 +7,4 @@ fn work() throws(Problem) {
     throw Problem.Missing
 }
 
-try work()
+work()

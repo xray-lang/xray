@@ -2,7 +2,7 @@ import {Entry, defaultsRun, fromObject, fromValue, at, must, anchor} from "./gen
 
 fn reject(input: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
     try {
-        const value = try must(input, path)
+        const value = must(input, path)
         print(len(value))
         assert(false)
     } catch (error: JSON.PathError) {

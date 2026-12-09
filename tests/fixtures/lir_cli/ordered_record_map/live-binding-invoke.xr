@@ -13,7 +13,7 @@ fn verify() {
     var edited = snapshot
     edited.set("key", Entry{label: "新", value: -9})
     try {
-        const invalid = try checked(edited, true)
+        const invalid = checked(edited, true)
         print(len(invalid))
     } catch (error: Fault) {
         assertEqual(error, Fault.Rejected)

@@ -8,9 +8,9 @@ fn leaf(fail: bool) throws(Refusal) {
 
 fn relay(fail: bool) throws(Refusal) {
     defer { print(202) }
-    try leaf(fail)
+    leaf(fail)
     print(99)
 }
 
-try relay(false)
-try relay(true)
+relay(false)
+relay(true)

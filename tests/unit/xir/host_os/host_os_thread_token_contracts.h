@@ -16,7 +16,7 @@ static const char host_thread_token_tail[]=
  "export fn basic()->i64{var calls=0\nconst local=ThreadLocal<i64,Never>(fn()->i64{calls=calls+1;return 42})\n"
  "assert(try! local.get()==42);assert(try! local.get()==42);assert(calls==1);local.set(7);assert(try! local.get()==7);return 42}\n"
  "export fn retry()->i64{var calls=0\nconst local=ThreadLocal<i64,InitErr>(fn()throws(InitErr)->i64{calls=calls+1;if(calls==1){throw InitErr.Failed}\nreturn 42})\n"
- "var failed=false\ntry{var unused=try local.get()}catch(e){failed=true}\nassert(failed);assert(try! local.get()==42);assert(calls==2);return 42}\n"
+ "var failed=false\ntry{var unused=local.get()}catch(e){failed=true}\nassert(failed);assert(try! local.get()==42);assert(calls==2);return 42}\n"
  "var recursive:ThreadLocal<i64,ThreadLocalError>?=null\n"
  "export fn recursion()->i64{recursive=ThreadLocal<i64,ThreadLocalError>(fn()throws(ThreadLocalError)->i64{return try recursive!.get()})\n"
  "var failed=false\ntry{var unused=try recursive!.get()}catch(e){failed=true}\nassert(failed);recursive!.set(7);assert(try! recursive!.get()==7);return 42}\n"
@@ -24,7 +24,7 @@ static const char host_thread_token_tail[]=
  "var failed=false\ntry{var unused=try! local.get()}catch panic(p){failed=true}\nassert(failed);assert(try! local.get()==42);assert(calls==2);return 42}\n"
  "export fn cancelled()throws(ThreadLocalError)->i64{var key=__threadLocalId()\n"
  "const local=ThreadLocal<i64,Never>(fn()->i64{var unused=__threadLocalAlive(0);return 42})\n"
- "defer{assert(!local._initializing.containsKey(key))}\nreturn try local.get()}\n"
+ "defer{assert(!local._initializing.containsKey(key))}\nreturn local.get()}\n"
  "export fn yielded()->i64{const local=ThreadLocal<i64,Never>(fn()->i64{return 42})\nvar result=try! local.get();Coro.yield();return result}\n"
  "fn child()->i64{return 7}\n"
  "export fn waited()->i64{const local=ThreadLocal<i64,Never>(fn()->i64{return 42})\nvar result=try! local.get()\nvar task=go child()\nvar unused=await task\nreturn result}\n"
@@ -32,7 +32,7 @@ static const char host_thread_token_tail[]=
  "export fn nullable()->i64{var calls=0\nconst local=ThreadLocal<i64?,Never>(fn()->i64?{calls=calls+1;return null})\n"
  "assert(try! local.get()==null);assert(try! local.get()==null);assert(calls==1);return 42}\n"
  "export fn barrier()->i64{const value=try! OsBarrier(1);assert(value.wait());assert(value.wait());return 42}\n"
- "export fn invalidBarrier(parties:i64)->i64{try{var unused=try OsBarrier(parties)}catch(error:BarrierError){\n"
+ "export fn invalidBarrier(parties:i64)->i64{try{var unused=OsBarrier(parties)}catch(error:BarrierError){\n"
  "assert(error==BarrierError.InvalidBarrierParties);return 42}\nreturn -1}\n";
 
 /* Only these exact source-owned bodies are selected. Unsupported unrelated

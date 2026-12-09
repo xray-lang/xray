@@ -6,7 +6,7 @@ enum Selection {
 enum Fault { Rejected }
 
 fn use(operation: fn(Selection) throws(Fault) -> i64, selection: Selection) throws(Fault) -> i64 {
-    return try operation(selection)
+    return operation(selection)
 }
 
 fn read(selection: Selection) throws(Fault) -> i64 {

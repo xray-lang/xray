@@ -3,7 +3,7 @@ import {box, forward} from "./public_generic_encode_provider"
 struct Report { rows: Array<Array<string>> }
 
 fn forwardReport(value: string | Report) throws(JSON.EncodeError) -> string {
-    return try forward(value)
+    return forward(value)
 }
 
 fn verify() {

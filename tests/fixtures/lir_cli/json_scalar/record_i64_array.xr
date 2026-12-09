@@ -25,7 +25,7 @@ fn check(fails: bool) throws(Problem) -> i64 {
 }
 
 fn crossing(bucket: Bucket, fails: bool) throws(Problem) -> i64 {
-    const extra = try check(fails)
+    const extra = check(fails)
     return bucket.values[1] + extra
 }
 

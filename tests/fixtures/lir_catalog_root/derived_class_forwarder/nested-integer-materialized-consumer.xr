@@ -38,7 +38,7 @@ fn verify(root: JSON.Object) {
     const whole = findValue<Array<Array<i64>>>(root["rows"], [])!
     print(whole[2][0])
     try {
-        const unexpected = try demand<Array<Array<i64>>?>(document, ["badTail"])
+        const unexpected = demand<Array<Array<i64>>?>(document, ["badTail"])
         print(unexpected != null)
         assert(false)
     } catch (error: JSON.PathError) {
@@ -46,7 +46,7 @@ fn verify(root: JSON.Object) {
         print(error)
     }
     try {
-        const unexpected = try demand<Array<Array<i64>>>(document, ["rows", -1])
+        const unexpected = demand<Array<Array<i64>>>(document, ["rows", -1])
         print(len(unexpected))
         assert(false)
     } catch (error: JSON.PathError) {

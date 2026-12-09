@@ -10,7 +10,7 @@ fn verifyOrdinary() {
     assert((try! parcel(0)) == null)
 
     try {
-        const discarded = try labels(-1)
+        const discarded = labels(-1)
         print(discarded != null)
     } catch (error: SelectionError) {
         assertEqual(error, SelectionError.Invalid)
@@ -19,7 +19,7 @@ fn verifyOrdinary() {
     const hidden = try? counter(-1)
     assert(hidden == null)
     try {
-        const discarded = try parcel(-1)
+        const discarded = parcel(-1)
         print(discarded != null)
     } catch (error: SelectionError) {
         assertEqual(error, SelectionError.Invalid)
@@ -43,14 +43,14 @@ fn verifyJSON(root: JSON.Value) {
     assert((try? findDocument(root, ["extraDoc"])) == null)
     assert((try? findParcel(root, ["extraParcel"])) == null)
     try {
-        const discarded = try findParcel(root, ["bad"])
+        const discarded = findParcel(root, ["bad"])
         print(discarded != null)
     } catch (error: JSON.PathError) {
         assertEqual(error, JSON.PathError.TypeMismatch)
         print("mismatch")
     }
     try {
-        const discarded = try findDocument(root, ["missing"])
+        const discarded = findDocument(root, ["missing"])
         print(discarded != null)
     } catch (error: JSON.PathError) {
         assertEqual(error, JSON.PathError.NotFound)

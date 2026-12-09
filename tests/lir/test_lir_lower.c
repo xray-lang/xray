@@ -1940,10 +1940,10 @@ static void cold_task_scope(void) {
     xr_lir_lowered_free(&conditional);
     /* The join carries the first member error as the variant's ordinal. */
     XrLirLowered failing = lower_text("enum Failure{Bad}\nfn child() throws(Failure){throw Failure.Bad}\n"
-        "fn run() throws(Failure){try scope{go child()}}\ntry! run()");
+        "fn run() throws(Failure){scope{go child()}}\ntry! run()");
     xr_lir_lowered_free(&failing);
     rejected("enum Failure{Bad{code:i64}}\nfn child() throws(Failure){throw Failure.Bad{code:1}}\n"
-        "fn run() throws(Failure){try scope{go child()}}\ntry! run()", false, "task scope whose error carries fields");
+        "fn run() throws(Failure){scope{go child()}}\ntry! run()", false, "task scope whose error carries fields");
 }
 
 static void throwing_callable_source(void) {
@@ -1952,7 +1952,7 @@ static void throwing_callable_source(void) {
         "fn read(text: string, fail: bool) throws(Failure) -> Item {\n"
         "    if (fail) { throw Failure.Bad }; return Item{label: text}\n}\n"
         "fn receive(callback: fn(string, bool) throws(Failure) -> Item, text: string, fail: bool) throws(Failure) -> Item {\n"
-        "    return try callback(text, fail)\n}\n"
+        "    return callback(text, fail)\n}\n"
         "fn test() {\n"
         "    const reader: fn(string, bool) throws(Failure) -> Item = read;\n"
         "    { const item = try! receive(reader, \"retained\", false); print(item.label) }\n"

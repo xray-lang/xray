@@ -10,7 +10,7 @@ fn document() -> string {
 
 fn verifyError(text: string, expected: JSON.ParseError) {
     try {
-        const unexpected = try JSON.parse<Array<Array<bool>>>(text, JSON.UnknownFields.Ignore)
+        const unexpected = JSON.parse<Array<Array<bool>>>(text, JSON.UnknownFields.Ignore)
         print(len(unexpected))
     } catch (fault: JSON.ParseError) {
         assertEqual(fault, expected)
@@ -41,7 +41,7 @@ fn verify() {
 
     var retained = try! JSON.parse<Array<Array<bool>>>("[[true, true]]")
     try {
-        retained = try JSON.parse<Array<Array<bool>>>("[[false],[true],[false,0]]")
+        retained = JSON.parse<Array<Array<bool>>>("[[false],[true],[false,0]]")
         print("unexpected")
     } catch (fault: JSON.ParseError) {
         assertEqual(fault, JSON.ParseError.TypeMismatch)

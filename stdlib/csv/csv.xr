@@ -155,7 +155,7 @@ fn _validateDialect(delimiter: rune, quoteChar: rune, escapeChar: rune) throws(C
 }
 
 fn _validateWriteOptions(options: _CsvWriteConfig) throws(CsvError) {
-    try _validateDialect(options.delimiter, options.quoteChar, options.escapeChar)
+    _validateDialect(options.delimiter, options.quoteChar, options.escapeChar)
     if (options.linebreak != "\n" && options.linebreak != "\r\n" && options.linebreak != "\r") {
         throw CsvError.InvalidOption { message: "linebreak must be LF, CRLF, or CR" }
     }
@@ -214,7 +214,7 @@ fn _resolveDelimiter(data: string, options: _CsvParseConfig) throws(CsvError) ->
         CsvDelimiter.Exact { delimiter: value } => value,
         CsvDelimiter.Auto         => _detectDelimiter(data, options.quoteChar, options.escapeChar),
     }
-    try _validateDialect(delimiter, options.quoteChar, options.escapeChar)
+    _validateDialect(delimiter, options.quoteChar, options.escapeChar)
     return delimiter
 }
 
@@ -266,14 +266,14 @@ fn _appendRune(state: _CsvState, field: ref string, value: rune,
                options: _CsvParseConfig) throws(CsvError) {
     field += "${value}"
     state.currentFieldBytes = state.currentFieldBytes + _utf8Width(value)
-    try _checkFieldLimit(state, options)
+    _checkFieldLimit(state, options)
 }
 
 fn _appendText(state: _CsvState, field: ref string, value: string,
                options: _CsvParseConfig) throws(CsvError) {
     field += value
     state.currentFieldBytes = state.currentFieldBytes + len(value.bytes())
-    try _checkFieldLimit(state, options)
+    _checkFieldLimit(state, options)
 }
 
 fn _finishField(state: _CsvState, options: _CsvParseConfig, field: ref string) throws(CsvError) {
@@ -368,12 +368,12 @@ fn _consumeRow(state: _CsvState, options: _CsvParseConfig) -> bool {
 }
 
 fn _parseImpl(data: string, options: _CsvParseConfig) throws(CsvError) -> CsvParseReport {
-    try _validateParseOptions(options)
+    _validateParseOptions(options)
     if (options.maxInputBytes > 0 && len(data.bytes()) > options.maxInputBytes) {
         throw CsvError.InputLimitExceeded { limit: options.maxInputBytes }
     }
 
-    var delimiter = try _resolveDelimiter(data, options)
+    var delimiter = _resolveDelimiter(data, options)
     const state = _CsvState(delimiter)
     var explicitHeaders = _explicitHeaders(options.header)
     for (name in explicitHeaders) { state.document.headers.push(name) }
@@ -436,7 +436,7 @@ fn _parseImpl(data: string, options: _CsvParseConfig) throws(CsvError) -> CsvPar
                 parserState = STATE_QUOTE_END
             } else if (newline) {
                 const linebreak = _newlineText(c, newlineWidth)
-                try _appendText(state, ref field, linebreak, options)
+                _appendText(state, ref field, linebreak, options)
                 _observeLinebreak(state, linebreak)
             } else {
                 appendRune = true
@@ -445,7 +445,7 @@ fn _parseImpl(data: string, options: _CsvParseConfig) throws(CsvError) -> CsvPar
             if (state.currentColumn == 0) { state.firstFieldQuoted = true }
             parserState = STATE_QUOTED
         } else if (c == delimiter || newline) {
-            try _finishField(state, options, ref field)
+            _finishField(state, options, ref field)
             parserState = STATE_FIELD_START
             if (newline) {
                 _observeLinebreak(state, _newlineText(c, newlineWidth))
@@ -462,7 +462,7 @@ fn _parseImpl(data: string, options: _CsvParseConfig) throws(CsvError) -> CsvPar
             appendRune = true
             parserState = STATE_UNQUOTED
         }
-        if (appendRune) { try _appendRune(state, ref field, c, options) }
+        if (appendRune) { _appendRune(state, ref field, c, options) }
         bytePos = bytePos + consumedWidth
     }
 
@@ -472,7 +472,7 @@ fn _parseImpl(data: string, options: _CsvParseConfig) throws(CsvError) -> CsvPar
     }
     if (len(field) > 0 || state.currentColumn > 0 || len(state.currentRow) > 0 ||
         parserState == STATE_QUOTED || parserState == STATE_QUOTE_END) {
-        try _finishField(state, options, ref field)
+        _finishField(state, options, ref field)
     }
     if (len(state.currentRow) > 0 && !state.truncated) {
         _consumeRow(state, options)
@@ -511,7 +511,7 @@ export fn parseReport(data: string, delimiter: CsvDelimiter = CsvDelimiter.Exact
         maxFieldBytes: maxFieldBytes,
         maxColumns: maxColumns
     }
-    return try _parseImpl(data, resolved)
+    return _parseImpl(data, resolved)
 }
 
 fn _throwDiagnostic(diagnostic: CsvDiagnostic) throws(CsvError) {
@@ -552,9 +552,9 @@ export fn parse(data: string, delimiter: CsvDelimiter = CsvDelimiter.Exact { del
         maxFieldBytes: maxFieldBytes,
         maxColumns: maxColumns
     }
-    var report = try _parseImpl(data, resolved)
+    var report = _parseImpl(data, resolved)
     if (len(report.diagnostics) > 0) {
-        try _throwDiagnostic(report.diagnostics[0])
+        _throwDiagnostic(report.diagnostics[0])
     }
     return report.document
 }
@@ -624,7 +624,7 @@ export fn stringify(document: CsvDocument, delimiter: rune = ',',
         escapeChar: escapeChar,
         linebreak: linebreak
     }
-    try _validateWriteOptions(resolved)
+    _validateWriteOptions(resolved)
     var out = ""
     if (len(document.headers) > 0) {
         _writeRow(ref out, document.headers, resolved)

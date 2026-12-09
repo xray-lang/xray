@@ -6,7 +6,7 @@ fn decode<T: JSON.Decodable>(fallback: T) throws(JSON.ParseError) -> T {
 }
 
 fn relay<T: JSON.Decodable>(value: T) throws(Other) -> T {
-    return try decode<T>(value)
+    return decode<T>(value)
 }
 
 print(try! relay(42))

@@ -1,6 +1,6 @@
 enum RouteError { Left, Right }
 fn fail(depth:i64) throws(RouteError) -> i64 {
-    if(depth>0) { return try fail(depth-1) }
+    if(depth>0) { return fail(depth-1) }
     throw RouteError.Left
 }
 export fn referenceAnswer()->i64 {

@@ -395,7 +395,7 @@ export class ThreadLocal<T, E: Error> {
         }
 
         var init = this._init
-        var value = try init()
+        var value = init()
         var result = value
         {
             this._lock.lock()

@@ -1529,7 +1529,7 @@ A fn lambda with explicit `throws(E)` first checks its body against that clause,
 ```xray @fragment
 fn map<T, U, E: Error>(xs: Array<T>, f: fn(T) throws(E) -> U) throws(E) -> Array<U> {
     var out: Array<U> = []
-    for (x in xs) { out.push(try f(x)) }
+    for (x in xs) { out.push(f(x)) }
     return out
 }
 ```
@@ -3312,7 +3312,7 @@ connect("localhost", 443, true)
 - Default expressions are checked against the parameter type in the declaring module, type-parameter and member-authority scope, including unused declarations; they cannot reference caller locals. Parameters of this invocation (including preceding parameters) and `this` are not in default-expression scope. Ordinary generics use only their definition constraints, without gaining capabilities from a concrete instance.
 - Evaluate the receiver or callee first, explicit arguments left to right next, and omitted trailing defaults once each in declaration order last. An explicit argument suppresses its default. Defaults permit ordinary admitted function effects; suspension, failure and owned-result cleanup follow ordinary call rules. Failure preserves earlier side effects and does not enter a callee body that has not started.
 - A function's `throws(E)` bounds only its body, excluding parameter defaults evaluated by the caller. A call includes the declared callee errors and errors escaping the defaults actually evaluated for that call; explicit arguments incur no errors from skipped defaults. Apply actual generic substitution before checking this rule; do not unconditionally add every default's errors to the function signature.
-- A throwing call inside a default expression still needs its own propagation marker at the declaration; an outer `try` at the caller does not replace it. For example, `fn f(x: i64 = try read()) {}` may have a non-throwing body: omitting the argument in `try f()` incurs the default's errors, whereas `f(1)` does not. Missing the inner `try` or a required marker at an omitting call is an error; ordinary `try { } catch` regions continue to follow §8.
+- Default expressions are checked at their declaration. For `fn f(x: i64 = read()) {}`, a call to `f()` incurs the default expression’s business errors, while `f(1)` skips evaluation of the default expression. The caller checks escaping errors according to §8.
 - Defaults may use private names accessible to their declaration; exported callers gain no direct access to those names. Check defaults at their declaration and execute through the same Checked specialization and revalidation pipeline, without caller-side rebinding or runtime AST expansion that bypasses authority. Constructor argument defaults run before field defaults and the constructor body and cannot observe partially constructed `this`.
 
 - Ordinary generic calls complete type-argument inference and all constraint proofs from explicit arguments and existing result context before evaluating omitted defaults. An omitted default contributes no additional caller-side inference evidence; its definition still checks against the formal generic type and original constraints.
@@ -3455,7 +3455,7 @@ greet()                   // must be called explicitly
 - The entry file is the file given directly to `xray run`, `xray build`, and similar commands. Multi-file projects specify the entry file with the `main` field under `[project]` (or `[package]` for a package manifest), for example `main = "src/main.xr"`.
 - **Only the entry file may contain executable top-level statements.** The top level of an imported module may contain only declarations (`import`, `export`, functions, type and interface declarations, `extern "C"` blocks) and module-state declarations with their initializers (`const`, `var`, and their initializer expressions). A standalone expression statement or control-flow statement in an imported module is a compile error. Module state is initialized in the topological order of §11.6.
 - Top-level statements of the entry file and module-state initializers implicitly allow arbitrary errors; propagation sites still require marking. An uncaught error prints `[Uncaught Error] <value>` and exits with code 1 (§8).
-- `fn main()` has no special meaning and follows the same rules as any named function: omitting `throws` means it does not throw. Call it explicitly from the entry file's top level when needed, writing `try main()` if it can throw:
+- `fn main()` has no special meaning and follows the same rules as any named function: omitting `throws` means it does not throw. The entry file can call `main()` directly at top level:
 
 <!-- xr-source:example 006-5-declarations-example-015 -->
 ```xray
@@ -3467,11 +3467,11 @@ fn loadPort(path: string) throws(ConfigErr) -> i64 {
 }
 
 fn main() throws(ConfigErr) {
-    var port = try loadPort("app.toml")
+    var port = loadPort("app.toml")
     print(port)
 }
 
-try main()
+main()
 ```
 <!-- /xr-source -->
 
@@ -4800,7 +4800,7 @@ Xray separates two channels:
 - **Errors are values**: error payloads are enum values; propagation does not turn them into `PanicInfo`.
 - **Signatures determine error types**: omitting `throws` means `Never`, a guarantee of no business errors. `throws(E)` declares the permitted escaping error type; bare `throws` means `throws(Error)`. See §2.2 and §5.2 for signatures and callable types.
 - **Checking is local**: each function is checked using its body and callee signatures, without inspecting callee bodies or whole-program error inference. A named function without a clause never acquires an inferred throwing signature; see §5.2 for closures.
-- **Propagation is visible**: potentially throwing calls must occur within a `try`, `try?`, or `try!` expression or the protected region of `try { }` (§8.1.6). An expression marker or a try block with an ordinary catch requires a business-error source, otherwise it reports `E0336`. A try block with only a panic handler is an independent fault boundary and has no such block-level requirement.
+- **Business errors propagate by default**: calls, awaits and scope exits propagate business errors according to lexical handling. The function signature must cover the remainder. A `try?` or `try!` expression or a try block with an ordinary catch requires a business-error source (`E0336`). A try block with only a panic handler can serve as an independent fault boundary.
 - **Panic stays outside signatures**: a non-throwing function may still panic; `try?` never absorbs panic.
 - **`defer` replaces `finally`**: cleanup belongs to the nearest real `{}` block and must statically have no escaping business errors (`E0387`, §8.3.1).
 
@@ -4880,7 +4880,7 @@ try {
 <!-- /xr-source -->
 
 **Rules**:
-- An untyped `catch (e)` is the catch-all and matches any error value; its binding has the built-in static type `Error`.
+- An untyped `catch (e)` is the catch-all and matches every remaining business error. Its binding has the concrete error enum type when declaration-site contracts, type arguments and lexical handling leave exactly one concrete enum reachable after complete coverage by inner handlers and earlier clauses. Partial patterns do not remove an entire enum. The binding has type `Error` for multiple types, unresolved error parameters, open `Error`, or no reachable errors.
 - A typed `catch (e: SomeErr)` matches only when the error value satisfies `is SomeErr`, where `SomeErr` is a concrete enum error type.
 - Multiple `catch` clauses are tried in declaration order; the first match wins.
 - If every typed clause fails and there is no catch-all, the error continues propagating.
@@ -4923,7 +4923,7 @@ fn work() throws(NetErr) { throw NetErr.Failed }
 fn main() {
     try { work() } catch (NetErr) { print("failed") } // error: use catch (e: NetErr)
 }
-try main()
+main()
 ```
 <!-- /xr-source -->
 
@@ -4986,14 +4986,14 @@ ADT enums allow `match` to check exhaustiveness at compile time.
 
 `go f(...)` records the return and declared error types of `f` in `Task<T, E>`; the default error argument is `Never`. Spawning does not propagate the child's business errors to the caller, and an independent child failure does not automatically cancel its parent.
 
-- `await t` waits for `T` and propagates business errors as `E` (no `try` when `E = Never`); child panic stays on the panic channel, and a cancelled child makes the waiter enter cancellation unwinding (§10.3).
+- `await t` waits for `T` and propagates business errors as `E`; child panic stays on the panic channel, and a cancelled child makes the waiter enter cancellation unwinding (§10.3).
 - `t.awaitResult()` returns the four-variant `TaskResult<T, E>` without rethrowing business errors. Cancellation of the waiter itself still unwinds that waiter.
-- Default scope cancels siblings on child failure; isolated scope lets siblings continue and aggregates only child business errors as `TaskFailures<E>`. Both drain all members before exit. Panic always uses its independent channel and never enters the aggregate. Body errors B and direct-child errors E form `B | E` and `B | TaskFailures<E>` respectively; both forms need no propagation marker when B and E are `Never`. `try scope` marks exit propagation without marking calls in its body. See §10.7.
+- Default scope cancels siblings on child failure. Isolated scope lets siblings continue and aggregates child business errors as `TaskFailures<E>`. Both forms drain all members before exit. Panic follows its independent channel. Body errors B and child errors E form `B | E` and `B | TaskFailures<E>` respectively, for the enclosing signature or an ordinary catch to cover. See §10.7.
 
 <!-- xr-source:example 009-8-error-handling-example-008 -->
 ```xray @fragment
 var task = go fetch(url)
-var value = try await task
+var value = await task
 var outcome = task.awaitResult()
 ```
 <!-- /xr-source -->
@@ -5002,9 +5002,9 @@ Waiting on a child that ended `Cancelled` makes the waiter itself enter cancella
 
 #### 8.1.6 `try` expressions and local error checking
 
-`try expr` propagates business errors; `try? expr` converts them to `null`; `try! expr` turns a business error into a panic carrying that error value. None of these expressions creates a catch block.
+Ordinary calls propagate business errors by default. `try? expr` converts a business error to `null`. `try! expr` raises a panic carrying the original error. The expressions act on business errors.
 
-One marker covers calls in the entire following non-assignment expression. Parentheses, argument separators and statement endings bound its extent. Combine `try?` with `??` as `(try? expr) ?? fallback`. A wait that can fail is marked as `try await t`.
+Each expression covers the entire following non-assignment expression, bounded by parentheses, argument separators and statement endings. Combine `try?` with `??` as `(try? expr) ?? fallback`.
 
 <!-- xr-source:example 009-8-error-handling-example-009 -->
 ```xray @run
@@ -5013,13 +5013,13 @@ fn parse(s: string) throws(ParseErr) -> i64 {
     if (len(s) == 0) { throw ParseErr.Empty }
     return 42
 }
-fn forward(s: string) throws(ParseErr) -> i64 { return try parse(s) }
+fn forward(s: string) throws(ParseErr) -> i64 { return parse(s) }
 fn main() throws(ParseErr) {
-    print(try forward("ok"))
+    print(forward("ok"))
     print((try? parse("")) ?? 8080)
     print(try! parse("ok"))
 }
-try main()
+main()
 ```
 ```output
 42
@@ -5030,30 +5030,21 @@ try main()
 
 
 
-Calls in the protected `try { }` region count as marked. The region excludes closure bodies, nested functions and that try statement's own catch handlers. A nested handler can still belong to an outer try's protected region. Subtract the errors covered by catch clauses; the remainder and errors escaping handlers must fit the enclosing function's declaration. `throw` produces an error directly and needs no extra `try`. Top-level statements of the entry file and module-state initializers implicitly permit arbitrary errors, but propagation calls still require markers (§5.2.8). Only the entry file may contain executable top-level statements. `main` is an ordinary function: omission of `throws` means no business errors; a throwing `main` must declare them explicitly and be called with `try main()` from the entry file.
+Catch clauses handle matching business errors from the body of `try { }`. Its region excludes closure bodies, nested functions and its own handlers. A nested handler can still belong to an outer protected region. The enclosing function must declare errors that can still escape. Entry-file statements and module-state initializers propagate at their entry boundaries (§5.2.8). The entry file can call `main()` directly, and `main` is checked as an ordinary function.
 
-A missing marker and an undeclared escaping error are distinct diagnostics (registered numbers in §18.2, with implementation pending):
-
-<!-- xr-source:example 009-8-error-handling-example-010 -->
-```xray @error=E0330
-enum Failure { Bad }
-fn fail() throws(Failure) { throw Failure.Bad }
-fn main() throws(Failure) { fail() } // error: missing try
-try main()
-```
-<!-- /xr-source -->
+A business error that escapes beyond the function signature reports `E0331`.
 
 <!-- xr-source:example 009-8-error-handling-example-011 -->
 ```xray @error=E0331
 enum Failure { Bad }
 fn fail() throws(Failure) { throw Failure.Bad }
-fn caller() { try fail() } // error: undeclared escaping error
+fn caller() { fail() } // error: undeclared escaping error
 fn main() { caller() }
-try main()
+main()
 ```
 <!-- /xr-source -->
 
-Markers appear only where business errors can occur. A `try`, `try?` or `try!` whose extent has no business-error source is rejected with `E0336`. A try block with any ordinary catch also requires a source in its protected body; adding a panic handler grants no exemption. A try block with only a panic handler requires neither a business-error source nor static proof that its body may panic, but expression markers within that body are still checked independently.
+`try?`, `try!` and a try block with an ordinary catch report `E0336` when they have no business-error source. A try block with only a panic handler may stand on its own. Error expressions within it are checked independently.
 
 Sources include direct `throw`, calls declared to throw, and `await` or `scope` exposing business errors. The check uses declared signatures at the definition site: a call whose error type is `Never` does not count, and one whose error type mentions an unsubstituted type parameter counts as throwing, so instantiating that generic body with `Never` does not reject the body. A redundant marker at a caller that sees the complete `Never` instantiation still rejects. Actually evaluated arguments, defaults and generated initializers contribute their authentic error contracts. Nested function or closure definitions and the statement's own handlers do not contribute body sources. An inner `try?`, `try!` or ordinary catch consuming an error does not erase a source already present in an outer body; E0336 is not dead-handler analysis. Waiting on a `Task<T, Never>` is written `await t`, and sending on a channel is written `ch.send(v)`.
 
@@ -5087,9 +5078,9 @@ catch panic { print("panic") }
 fn add(a: i64, b: i64) -> i64 { return a + b }
 fn worker() -> i64 { return 1 }
 fn main() {
-    print(try add(1, 2))   // error: redundant try
+    print(try? add(1, 2))   // error: redundant try
     var t = go worker()
-    print(try await t)     // error: redundant try, the task cannot fail
+    print(try! await t)     // error: redundant try, the task cannot fail
 }
 main()
 ```
@@ -5265,10 +5256,10 @@ A cleanup block reads its outer bindings at exit. A movable owner read by the bl
 <!-- xr-source:example 009-8-error-handling-example-019 -->
 ```xray @fragment
 fn fetch(url: string) throws(IoErr | FetchErr) -> string {
-    var conn = try open(url)
+    var conn = open(url)
     defer { conn.close() }                   // conn is guaranteed to close
 
-    var data = try conn.read()
+    var data = conn.read()
     if (len(data) == 0) {
         throw FetchErr.Empty                 // defer still runs
     }
@@ -5320,9 +5311,9 @@ close failed
 enum CloseErr { Failed }
 fn close() throws(CloseErr) { throw CloseErr.Failed }
 fn main() {
-    defer { try close() } // error: error escapes cleanup
+    defer { close() } // error: error escapes cleanup
 }
-try main()
+main()
 ```
 <!-- /xr-source -->
 
@@ -5987,8 +5978,8 @@ enum Failure { Bad }
 fn fail() throws(Failure) { throw Failure.Bad }
 fn main() throws(Failure) {
     const task = go fail()
-    try await task
-    try scope { go fail() }
+    await task
+    scope { go fail() }
     _ = go fail()
 }
 ```
@@ -6005,21 +5996,21 @@ AwaitExpr ::= 'await' UnaryExpr
 ```
 <!-- /xr-source -->
 
-`await` accepts only `Task<T, E>` and produces `T` on success. Waiting may suspend without blocking an OS thread. When `E = Never`, `await t` throws no business error and takes no `try`; otherwise the propagation marker order is `try await t`, and inside a protected `try { }` region `await t` needs no additional marker.
+`await` accepts only `Task<T, E>` and produces `T` on success. Waiting may suspend without blocking an OS thread. An error `E` other than `Never` propagates at the await and must be covered by an ordinary catch or the current function signature.
 
 <!-- xr-source:example coro-await-forms -->
 ```xray @fragment
 var job = go compute(1)            // Task<i64, Never>
-var n = await job                  // no business error, no try
+var n = await job                  // no business error
 
 var task = go fetch(url)           // fetch declares throws(FetchErr)
-var result = try await task
+var result = await task
 
 var tasks = [go fetch(a), go fetch(b), go fetch(c)]
-var results = try Task.all(tasks)
-var first = try Task.first(tasks)
-var firstOk = try Task.firstSuccess(tasks)
-var bounded = try Task.timeout(task, 1000)
+var results = Task.all(tasks)
+var first = Task.first(tasks)
+var firstOk = Task.firstSuccess(tasks)
+var bounded = Task.timeout(task, 1000)
 ```
 <!-- /xr-source -->
 
@@ -6199,11 +6190,10 @@ select {
 <!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-05 -->
 ```ebnf
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
-TryScopeStmt ::= 'try' ScopeStmt
 ```
 <!-- /xr-source -->
 
-Both forms are statements without an aggregate value and wait for all members to terminate and finish cleanup before exit. A business-error-producing scope requires `try scope` or an enclosing real protected `try { }` region. `try scope` marks only the implicit exit propagation and creates no protected region: throwing calls in its body still require `try` / `try?` / `try!` or lexical protection by an outer real try body. Protection excludes nested function and closure bodies and that try statement's sibling handlers.
+Both forms are statements and wait for all members to terminate and finish cleanup before exit. Business errors propagate at the exit boundary and must be covered by an enclosing ordinary catch or function signature. Calls within the body follow the same rule. An ordinary catch protects its lexical body. Nested functions and closures use their own signatures.
 
 | Form | On child failure (including panic) | On exit |
 |--|--|--|
@@ -7272,7 +7262,7 @@ The built-in `PanicInfo` class has fields `message`, `stack`, `cause`, `code`, `
 
 The four terminal outcomes of `TaskResult<T, E>` are `Success(T)`, `Error(E)`, `Panic(PanicInfo)`, and `Cancelled`; parentheses denote payload types. Logical type arguments T and E retain their actual declaration bounds. The Error variant uses the canonical `Error` execution carrier; erasure does not widen E, `Never` cannot construct that variant, and an error union gains no ordinary value layout. Even a local `TaskResult.Panic(info)` construction requires the entire owned PanicInfo graph, including cause and replacedError, to be copyable and Sendable. This rule does not make general PanicInfo unconditionally Sendable.
 
-`await task` returns T on success and propagates the declared `E` (no `try` when `E = Never`); when the awaited task ends `Cancelled`, the waiter itself enters cancellation unwinding (§10.3); panic keeps its independent channel. A Task retains its complete owned terminal outcome and repeated observations obtain independent logical snapshots, with value copies stopping at class and synchronization identities. There is no `await (move task)` form or reference-count-selected single take. Enum values provide the cold-path `name`, `ordinal`, and `toString()` surface.
+`await task` returns T on success and propagates the declared `E`; when the awaited task ends `Cancelled`, the waiter itself enters cancellation unwinding (§10.3); panic keeps its independent channel. A Task retains its complete owned terminal outcome and repeated observations obtain independent logical snapshots, with value copies stopping at class and synchronization identities. There is no `await (move task)` form or reference-count-selected single take. Enum values provide the cold-path `name`, `ordinal`, and `toString()` surface.
 
 ### 14.18 Thread and Synchronization Handles
 
@@ -8998,6 +8988,7 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 | `E0206` | `XR_ERR_SYN_UNCLOSED_BRACKET` | unclosed bracket |
 | `E0207` | `XR_ERR_SYN_INVALID_ASSIGN` | invalid assignment target or form |
 | `E0208` | `XR_ERR_SYN_EFFECTLESS_STMT` | expression statement has no effect; its result is discarded (see §1.2.1) |
+| `E0209` | `XR_ERR_SYN_TRY_FORM` | Expected `try { ... }`, `try?` or `try!`. |
 
 ### 18.2 Compilation and Static Analysis
 
@@ -9030,7 +9021,6 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 
 | Code | C name | Trigger |
 |--|--|--|
-| `E0330` | `XR_ERR_ANALYZE_TRY_REQUIRED` | Potentially throwing call has no marker or protected try region |
 | `E0331` | `XR_ERR_ANALYZE_UNDECLARED_ERROR` | Escaping error is outside the enclosing declared error type |
 | `E0332` | `XR_ERR_ANALYZE_ERROR_OVERRIDE` | Implementation or override error type is not a subset of its required signature |
 | `E0333` | `XR_ERR_ANALYZE_ERASED_THROWS` | Erased errors in freestanding or @strict(alloc), including bare throws and throws(Error) |
@@ -9277,7 +9267,7 @@ UnaryExpr ::= ('-' | '+' | '!' | '~') UnaryExpr
            |  GoExpr
            |  'unsafe' Block
            |  PostfixExpr
-TryExpr   ::= 'try' ('?' | '!')? TernaryExpr
+TryExpr   ::= 'try' ('?' | '!') TernaryExpr
 GoExpr    ::= 'go' GoOptions? CallExpr
 GoOptions ::= '(' GoOption (',' GoOption)* ')'
 GoOption ::= 'name' ':' StringLiteral | 'main' | 'background' | 'pinned'
@@ -9326,7 +9316,6 @@ ArgumentValue ::= ('ref' | 'move')? Expression
 ```
 <!-- /xr-source -->
 
-When the next token after `try` is `{`, parse only `TryStmt`; before `scope`, parse `TryScopeStmt` (§10.7); otherwise parse `TryExpr`. `try?` / `try!` cannot modify blocks. A `TryExpr` operand extends to the current expression boundary without consuming an unparenthesized assignment operator. Parentheses, argument separators, and statement endings still bound expressions. An unparenthesized combination of `try?` and `??` is an error; write `(try? expr) ?? fallback`. The ordering for marked waits is `try await task`, not `await try task`.
 
 A Unit-returning function type omits `ReturnType`, as in `fn()` or `fn() throws(E)`; explicit `-> ()` is not allowed in type position (§2.8). `extern "C"` declarations and `CFn` callbacks must be non-throwing and cannot carry throwing signatures (§5.2.9).
 
@@ -9387,7 +9376,6 @@ Statement ::= ExprStmt
            |  ForInPairStmt
            |  MatchStmt
            |  ScopeStmt
-           |  TryScopeStmt
            |  SelectStmt
            |  ProvideStmt
            |  ReturnStmt
@@ -9431,7 +9419,6 @@ DeferStmt ::= 'defer' Block
 
 // go is an expression returning Task<T, E>. It is not a separate statement category (it appears wrapped in ExprStmt).
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
-TryScopeStmt ::= 'try' ScopeStmt
 SelectStmt ::= 'select' '{' SelectArm+ '}'
 SelectArm ::= RecvArm | SendArm | ClosedArm | TimeoutArm | DefaultArm
 RecvArm    ::= Identifier 'from' Expression '=>' Block

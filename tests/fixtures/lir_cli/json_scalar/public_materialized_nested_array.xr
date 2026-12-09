@@ -27,14 +27,14 @@ fn verify(root: JSON.Object) {
     print(optional![2][0])
 
     try {
-        const discarded = try requireOptionalMatrix(document, ["badTail"])
+        const discarded = requireOptionalMatrix(document, ["badTail"])
         print(discarded != null)
     } catch (error: JSON.PathError) {
         assertEqual(error, JSON.PathError.TypeMismatch)
         print("bad tail")
     }
     try {
-        const discarded = try requireMatrix(document, ["rows", -1])
+        const discarded = requireMatrix(document, ["rows", -1])
         print(len(discarded))
     } catch (error: JSON.PathError) {
         assertEqual(error, JSON.PathError.NotFound)

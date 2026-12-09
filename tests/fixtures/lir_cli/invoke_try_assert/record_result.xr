@@ -12,7 +12,7 @@ fn lookup(id: i64) throws(Problem) -> Entry {
 }
 
 fn forward(id: i64) throws(Problem) -> Entry {
-    return try lookup(id)
+    return lookup(id)
 }
 
 fn observe(id: i64) {

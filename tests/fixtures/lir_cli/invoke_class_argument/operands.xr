@@ -27,7 +27,7 @@ fn local(ok: bool) -> i64 {
 fn caught(ok: bool) -> i64 {
     const c = Counter()
     try {
-        return try bump(c, ok)
+        return bump(c, ok)
     } catch (error: ReadError) {
         return 100 + c.hits + match (error) { ReadError.Invalid { count } => count }
     }
@@ -35,7 +35,7 @@ fn caught(ok: bool) -> i64 {
 fn propagated(ok: bool) throws(ReadError) -> string {
     const c = Counter()
     c.label = "p"
-    const n = try bump(c, ok)
+    const n = bump(c, ok)
     return string(n) + c.label
 }
 fn formal(c: Counter) -> i64 {

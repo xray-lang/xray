@@ -67,13 +67,15 @@
     "lowering_error": ":12:11: throwing State callback needs a verified synchronous frame is not supported by LIR lowering yet"
   },
   "missing_try": {
-    "source_error": ":4:12: error: E0330: throwing call requires try or a try body"
+    "exit": 0,
+    "stdout": "leaf:value\n17\n",
+    "stderr": ""
   },
   "outside_declared_error": {
-    "source_error": ":4:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
+    "source_error": ":4:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `TransferError`)"
   },
   "other_nominal_owner": {
-    "source_error": ":5:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
+    "source_error": ":5:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `TransferError`)"
   },
   "result": {
     "exit": 0,
@@ -162,7 +164,7 @@
     "stderr": ""
   },
   "wrong_bound": {
-    "source_error": ":9:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
+    "source_error": ":9:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `json.ParseError`)"
   },
   "byte_array_ref": {
     "exit": 0,

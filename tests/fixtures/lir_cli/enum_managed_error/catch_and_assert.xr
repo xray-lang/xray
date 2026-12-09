@@ -7,7 +7,7 @@ fn parse(text: string) throws(ParseError) -> i64 {
 }
 
 fn forward(text: string) throws(ParseError) -> i64 {
-    return try parse(text) + 1
+    return parse(text) + 1
 }
 
 fn maybe(text: string) -> i64 {

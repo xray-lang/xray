@@ -17,7 +17,7 @@ fn label(reject: bool) throws(Fault) -> string {
 }
 
 fn build(names: Array<string>, early: bool) throws(Fault) -> Config {
-    return Config{ header: header(names), label: try label(early) }
+    return Config{ header: header(names), label: label(early) }
 }
 
 fn roundtrip(value: Config, late: bool) throws(Fault) -> Config {

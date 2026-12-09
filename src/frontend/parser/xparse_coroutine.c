@@ -229,7 +229,7 @@ AstNode *xr_parse_await_expr(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_await_expr: NULL parser");
     if (xr_parser_check(parser, TK_TRY)) {
-        xr_parser_error_at_current(parser, "write 'try await', not 'await try'");
+        xr_parser_error_at_current(parser, "write 'await t' to propagate, 'try? await t' for an optional result, or 'try! await t' to assert success");
         return NULL;
     }
     int line = parser->previous.line;  // await keyword already consumed

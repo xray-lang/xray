@@ -2,7 +2,7 @@ import {anchor, decode, decodeNullable, decodeObject, find, requireMap} from "./
 
 fn reject(value: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
     try {
-        const unexpected = try requireMap(value, path)
+        const unexpected = requireMap(value, path)
         print(len(unexpected))
         assert(false)
     } catch (error: JSON.PathError) {

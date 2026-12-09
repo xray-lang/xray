@@ -11,7 +11,7 @@ static const char conversion_source[]=
     " const callback:fn(i64)->i64=fn(value:i64)->i64{return value+1}\r\n"
     " const optional:(fn(i64)->i64)?=callback\r\n"
     " const erased:Error=Failure.Bad{message:\"owned\"};const error:Error?=erased\r\n"
-    " try{return try fail(error)}catch(e:Failure){return pair.0+branch+optional!(27)+(lifted!-7)}catch(e){return -1}\r\n"
+    " try{return fail(error)}catch(e:Failure){return pair.0+branch+optional!(27)+(lifted!-7)}catch(e){return -1}\r\n"
     "}\r\n"
     "const inferred=fn(value:i64){return value+1}\r\n"
     "print(answer(),apply(fn(value:i64)->i64{return value+1}))\r\nprint(\"cv\\0\xe4\xb8\xad\")\r\n";

@@ -11,18 +11,18 @@ class Cursor {
     }
 
     twice(fail: bool) throws(Rejected) -> i64 {
-        const first = try this.step(false)
-        return first + try this.step(fail)
+        const first = this.step(false)
+        return first + this.step(fail)
     }
 }
 
 fn run(fail: bool) throws(Rejected) -> i64 {
     var cursor = Cursor()
-    return try (move cursor).twice(fail)
+    return (move cursor).twice(fail)
 }
 
 print(try! run(false))
-try { print(try run(true)) }
+try { print(run(true)) }
 catch (e: Rejected) {
     match (e) { Rejected.Code { offset } => print(offset) }
 }

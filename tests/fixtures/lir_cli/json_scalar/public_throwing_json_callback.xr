@@ -1,6 +1,6 @@
 fn parseRecord<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields)
     throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(text, policy)
+    return JSON.parse<T>(text, policy)
 }
 
 struct Parcel { count: i64; name: string }
@@ -13,7 +13,7 @@ fn fallback(text: string, policy: JSON.UnknownFields) throws(JSON.ParseError) ->
 fn dispatch(reader: fn(string, JSON.UnknownFields) throws(JSON.ParseError) -> Parcel,
     text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
     throws(JSON.ParseError) -> Parcel {
-    return try reader(text, policy)
+    return reader(text, policy)
 }
 
 fn verify() {

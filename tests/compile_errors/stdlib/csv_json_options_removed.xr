@@ -2,5 +2,5 @@
 import csv
 
 var opts: Map<string, bool> = {"header": true}
-var doc = try csv.parse("a,b", options: opts)
+var doc = csv.parse("a,b", options: opts)
 print(doc)

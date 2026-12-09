@@ -15,5 +15,5 @@ export fn findValue<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) -> T? 
 }
 
 export fn demand<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> T {
-    return try JSON.require<T>(path: path, root: root)
+    return JSON.require<T>(path: path, root: root)
 }

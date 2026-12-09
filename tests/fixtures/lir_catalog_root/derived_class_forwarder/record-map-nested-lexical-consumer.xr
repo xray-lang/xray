@@ -2,7 +2,7 @@ import {defaults, report} from "./generic-forward"
 
 fn reject(text: string, expected: JSON.ParseError) {
     try {
-        const unexpected = try report(text)
+        const unexpected = report(text)
         print(unexpected.tail)
         assert(false)
     } catch (found: JSON.ParseError) {

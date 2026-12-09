@@ -26,10 +26,10 @@
   },
   "coro-await-forms": {
     "fence": "xray @id=coro-await-forms @fragment",
-    "code": "var job = go compute(1)            // Task<i64, Never>\nvar n = await job                  // 不抛业务错误，不写 try\n\nvar task = go fetch(url)           // fetch 声明了 throws(FetchErr)\nvar result = try await task\n\nvar tasks = [go fetch(a), go fetch(b), go fetch(c)]\nvar results = try Task.all(tasks)\nvar first = try Task.first(tasks)\nvar firstOk = try Task.firstSuccess(tasks)\nvar bounded = try Task.timeout(task, 1000)",
+    "code": "var job = go compute(1)            // Task<i64, Never>\nvar n = await job                  // 不抛业务错误\n\nvar task = go fetch(url)           // fetch 声明了 throws(FetchErr)\nvar result = await task\n\nvar tasks = [go fetch(a), go fetch(b), go fetch(c)]\nvar results = Task.all(tasks)\nvar first = Task.first(tasks)\nvar firstOk = Task.firstSuccess(tasks)\nvar bounded = Task.timeout(task, 1000)",
     "trivia": {
       "en": {
-        "13": "                  // no business error, no try\n\n",
+        "13": "                  // no business error\n\n",
         "21": "           // fetch declares throws(FetchErr)\n"
       }
     }
@@ -109,7 +109,7 @@
   },
   "011-10-concurrency-and-coroutines-example-016": {
     "fence": "xray @check",
-    "code": "enum Failure { Bad }\nfn fail() throws(Failure) { throw Failure.Bad }\nfn main() throws(Failure) {\n    const task = go fail()\n    try await task\n    try scope { go fail() }\n    _ = go fail()\n}"
+    "code": "enum Failure { Bad }\nfn fail() throws(Failure) { throw Failure.Bad }\nfn main() throws(Failure) {\n    const task = go fail()\n    await task\n    scope { go fail() }\n    _ = go fail()\n}"
   },
   "011-10-concurrency-and-coroutines-example-017": {
     "fence": "xray @run",

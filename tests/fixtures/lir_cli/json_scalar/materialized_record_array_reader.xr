@@ -48,8 +48,8 @@ export fn findOptionalRows(root: JSON.Object, path: JSON.Path) -> Array<Entry>??
     return JSON.get<Array<Entry>?>(path: path, root: root)
 }
 export fn requireRows(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Array<Entry> {
-    return try JSON.require<Array<Entry>>(root, path)
+    return JSON.require<Array<Entry>>(root, path)
 }
 export fn requireOptionalRows(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Array<Entry>? {
-    return try JSON.require<Array<Entry>?>(root, path)
+    return JSON.require<Array<Entry>?>(root, path)
 }

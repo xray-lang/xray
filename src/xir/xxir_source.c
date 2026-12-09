@@ -197,6 +197,8 @@ typedef struct SourceLocalHandler {
     const XrXirType *types;
     const bool *complete;
     uint32_t count;
+    bool infer_binding;
+    XrXirType incoming;
 } SourceLocalHandler;
 
 typedef struct SourceTryRegion {
@@ -211,7 +213,7 @@ typedef struct SourcePendingError {
     uint32_t target;
     const XrXirType *arguments;
     uint32_t argument_count;
-    bool marked, asserted;
+    bool asserted;
     SourceTryRegion *try_region;
 } SourcePendingError;
 typedef enum SourceInitializerState {
@@ -295,7 +297,7 @@ typedef struct SourceFunction {
     bool constructor_super;
     AstNode *default_expression;
     SourceErrorContext *error_context;
-    SourceLocalHandler *local_handler;
+    SourceLocalHandler *local_handler, *catch_inference_boundary;
     SourceTryRegion *active_try,*try_regions;
     bool infer_errors, infer_initializer;
     uint32_t unsafe_depth;
@@ -2781,7 +2783,7 @@ static bool source_comptime_expression(SourceContext *ctx,AstNode *node,SourceEx
 static bool source_closure(SourceContext *ctx, AstNode *node, SourceExpectedType expected, SourceValue *value);
 static bool source_defer(SourceContext *ctx, AstNode *node);
 static bool source_register_cleanup(SourceContext *,AstNode *,AstNode *,bool);
-static bool source_task_scope(SourceContext *ctx,AstNode *node,bool marked);
+static bool source_task_scope(SourceContext *ctx,AstNode *node);
 static bool source_task_scope_transfer(SourceContext *ctx,AstNode *node,uint32_t frontier);
 static bool source_select(SourceContext *ctx,AstNode *node);
 static bool source_block_functions(SourceContext *ctx,AstNode *block);
@@ -2905,9 +2907,7 @@ static bool expression_structural_body(SourceContext *ctx, AstNode *node, Source
             return source_try_assert(ctx, node, ctx->active_expression->left, value);
         if (node->as.try_expr.mode == XR_TRY_OPTIONAL)
             return source_try_optional(ctx, ctx->active_expression, value);
-        if (node->as.try_expr.mode != XR_TRY_PROPAGATE)
-            return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "try expression mode is not yet supported");
-        return source_plan_complete(ctx, ctx->active_expression->left, value);
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid try expression mode");
     case AST_TERNARY: return source_conditional(ctx, node, context, value);
     case AST_MATCH_EXPR: {
         ++ctx->flow_alternatives;
@@ -4355,10 +4355,8 @@ static bool source_json_parse_readers(SourceContext *ctx) {
         !source_text_same(ctx, space, space->as.variable.name, "JSON"))
         return source_fail(ctx, declaration, XR_XIR_BAD_TYPE, "JSON.parse requires the Reject policy default");
     AstNode *ret = decl->body->as.block.statements[0];
-    AstNode *attempt = ret && ret->type == AST_RETURN_STMT && ret->as.return_stmt.value_count == 1 &&
+    AstNode *site = ret && ret->type == AST_RETURN_STMT && ret->as.return_stmt.value_count == 1 &&
         ret->as.return_stmt.values ? ret->as.return_stmt.values[0] : NULL;
-    AstNode *site = attempt && attempt->type == AST_TRY_EXPR && attempt->as.try_expr.mode == XR_TRY_PROPAGATE ?
-        attempt->as.try_expr.operand : NULL;
     const CallExprNode *call = site && site->type == AST_CALL_EXPR ? &site->as.call_expr : NULL;
     if (!call || !call->callee || call->callee->type != AST_VARIABLE || call->type_arg_count != 1 ||
         !call->type_args || !call->type_args[0] || (call->arg_count != 1 && call->arg_count != 2) || !call->arguments ||

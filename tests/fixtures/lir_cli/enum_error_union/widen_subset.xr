@@ -11,12 +11,12 @@ fn parse(text: string) throws(ParseError) -> i64 {
 fn both(text: string, n: i64) throws(ParseError | IoFail) -> i64 {
     if (n == 99) { throw IoFail.Closed }
     if (n < 0) { throw IoFail.Code { code: n } }
-    return try parse(text) + n
+    return parse(text) + n
 }
 
 fn wider(text: string, n: i64) throws(ParseError | IoFail | Other) -> i64 {
     if (text == "o") { throw Other.Nope }
-    return try both(text, n)
+    return both(text, n)
 }
 
 fn sort(text: string, n: i64) -> string {

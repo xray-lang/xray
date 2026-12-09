@@ -6,7 +6,7 @@ fn checkpoint(reject: bool) throws(Failure) {
 
 fn takeOne(reject: bool) throws(Failure) {
     for (point in "XY".runes()) {
-        try checkpoint(reject)
+        checkpoint(reject)
         print(string(point))
         break
     }

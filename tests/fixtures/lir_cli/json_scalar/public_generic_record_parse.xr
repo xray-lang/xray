@@ -17,14 +17,14 @@ struct Receipt {
 
 fn readInner<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields)
     throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(text: text, unknown: unknown)
+    return JSON.parse<T>(text: text, unknown: unknown)
 }
 fn read<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject)
     throws(JSON.ParseError) -> T {
-    return try readInner<T>(text: text, unknown: unknown)
+    return readInner<T>(text: text, unknown: unknown)
 }
 fn strict<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
-    return try read<T>(text)
+    return read<T>(text)
 }
 
 var order = ""

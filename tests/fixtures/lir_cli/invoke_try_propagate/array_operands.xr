@@ -17,13 +17,13 @@ class Counter {
 
 fn verify(fail: bool) {
     const original = [7]
-    try { print(try first(original, fail)) }
+    try { print(first(original, fail)) }
     catch (e: Failure) { print("read rejected") }
     print(original[0])
 
     var values = original
     var counter = Counter()
-    try { try counter.write(ref values, fail) }
+    try { counter.write(ref values, fail) }
     catch (e: Failure) { print("write rejected") }
     print(values[0])
     print(original[0])

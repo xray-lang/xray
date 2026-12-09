@@ -5,10 +5,10 @@ struct Metadata {
 struct Tag { version: i64 }
 fn infinity() -> f64 { return f64.tryParse("1e400")! }
 fn write(value: Metadata) throws(JSON.EncodeError) -> string {
-    return try JSON.stringify(value)
+    return JSON.stringify(value)
 }
 fn writeTag(value: Tag) throws(JSON.EncodeError) -> string {
-    return try JSON.stringify(value)
+    return JSON.stringify(value)
 }
 fn show(fail: bool) {
     const ratio = fail ? infinity() : 2.0

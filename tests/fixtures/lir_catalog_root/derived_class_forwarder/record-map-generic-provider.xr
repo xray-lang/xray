@@ -15,14 +15,14 @@ export fn defaults() -> i64 { return defaultCalls }
 
 fn decode<Value: JSON.Decodable, Witness: JSON.Decodable>(text: string, unused: Witness, policy: JSON.UnknownFields)
     throws(JSON.ParseError) -> Value {
-    return try JSON.parse<Value>(unknown: policy, text: text)
+    return JSON.parse<Value>(unknown: policy, text: text)
 }
 
 export fn read<Unused: JSON.Decodable, Output: JSON.Decodable>(unused: Unused, text: string,
     policy: JSON.UnknownFields = JSON.UnknownFields.Reject) throws(JSON.ParseError) -> Output {
-    return try decode<Output, Unused>(text, unused, policy)
+    return decode<Output, Unused>(text, unused, policy)
 }
 
 export fn packets(text: string) throws(JSON.ParseError) -> Map<string, Packet> {
-    return try read<bool, Map<string, Packet>>(false, text)
+    return read<bool, Map<string, Packet>>(false, text)
 }

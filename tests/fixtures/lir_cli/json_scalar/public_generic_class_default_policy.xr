@@ -22,7 +22,7 @@ class Parcel {
 
 fn read<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields = defaultPolicy())
     throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(text: text, unknown: unknown)
+    return JSON.parse<T>(text: text, unknown: unknown)
 }
 
 fn verify() {

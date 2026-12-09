@@ -7,6 +7,6 @@ fn load(mode: i64) throws(MissingStartupError | InvalidStartupError) -> i64 {
     return 42
 }
 
-print(try load(0))
-print(try load(1))
+print(load(0))
+print(load(1))
 print("unreachable")

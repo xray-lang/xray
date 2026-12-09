@@ -30,7 +30,7 @@ export fn findBatch(value: JSON.Value, path: JSON.Path) -> Batch? {
 }
 
 export fn requireBatch(value: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Batch {
-    return try JSON.require<Batch>(value, path)
+    return JSON.require<Batch>(value, path)
 }
 
 export fn anchor() -> i64 { return try! JSON.parse<i64>("1") }

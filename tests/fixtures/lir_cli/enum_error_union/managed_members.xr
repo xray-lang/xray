@@ -14,8 +14,8 @@ fn fetch(n: i64, path: string) throws(IoFail) -> i64 {
 }
 
 fn both(text: string, n: i64) throws(ParseError | IoFail) -> i64 {
-    const a = try parse(text)
-    const b = try fetch(n, text)
+    const a = parse(text)
+    const b = fetch(n, text)
     return a + b
 }
 

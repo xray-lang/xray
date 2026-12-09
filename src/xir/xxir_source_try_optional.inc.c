@@ -14,7 +14,7 @@ static bool source_try_optional(SourceContext *ctx,SourceExpressionPlan *plan,So
     SourceHandlerRecipe *route=source_alloc(ctx,1,sizeof(*route));
     if (!local || !type || !complete || !route) return false;
     *type=XR_XIR_ERROR;*complete=true;
-    *local=(SourceLocalHandler){body->local_handler,type,complete,1};
+    *local=(SourceLocalHandler){.previous=body->local_handler,.types=type,.complete=complete,.count=1};
     route->propagation=UINT32_MAX;
     SourceErrorContext handler={.frontier=body->frontier,.route=route};
     SourceErrorContext *outer=body->error_context;

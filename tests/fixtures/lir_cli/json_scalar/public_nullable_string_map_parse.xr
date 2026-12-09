@@ -4,7 +4,7 @@ struct Config {
 }
 
 fn parseAs<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(text)
+    return JSON.parse<T>(text)
 }
 
 fn roots(text: string) {

@@ -5,17 +5,17 @@ fn verify() {
         "{\"猫\":[true,null]}", JSON.UnknownFields.Ignore)
     print(object["猫"]!)
     try {
-        const wrong = try JSON.parse<JSON.Object>("[1]")
+        const wrong = JSON.parse<JSON.Object>("[1]")
     } catch (error: JSON.ParseError) {
         print(error == JSON.ParseError.TypeMismatch)
     }
     try {
-        const duplicate = try JSON.parse<JSON.Value>("{\"a\":1,\"\\u0061\":2}")
+        const duplicate = JSON.parse<JSON.Value>("{\"a\":1,\"\\u0061\":2}")
     } catch (error: JSON.ParseError) {
         print(error == JSON.ParseError.DuplicateField)
     }
     try {
-        const overflow = try JSON.parse<JSON.Value>("1e800")
+        const overflow = JSON.parse<JSON.Value>("1e800")
     } catch (error: JSON.ParseError) {
         print(error == JSON.ParseError.OutOfRange)
     }

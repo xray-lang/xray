@@ -628,7 +628,7 @@ class Inflater {
         var first = 0
         var index = 0
         for (var length = 1; length <= MAX_BITS; length++) {
-            code = code | try this.readBits(1)
+            code = code | this.readBits(1)
             var count = tree.counts[length]
             if (code - count < first) { return tree.symbols[index + (code - first)] }
             index = index + count
@@ -661,7 +661,7 @@ class Inflater {
     readCodeLengths(tree: Huffman, count: i64, lengths: ref Array<i64>) throws(CompressionError) {
         var i = 0
         while (i < count) {
-            var symbol = try this.decodeSymbol(tree)
+            var symbol = this.decodeSymbol(tree)
             if (symbol < 16) {
                 lengths[i] = symbol
                 i++
@@ -669,21 +669,21 @@ class Inflater {
                 // Nothing precedes the first length, so it cannot be repeated.
                 if (i == 0) { throw CompressionError.InvalidData }
                 var previous = lengths[i - 1]
-                var repeat = 3 + try this.readBits(2)
+                var repeat = 3 + this.readBits(2)
                 if (i + repeat > count) { throw CompressionError.InvalidData }
                 for (var k = 0; k < repeat; k++) {
                     lengths[i] = previous
                     i++
                 }
             } else if (symbol == 17) {
-                var repeat = 3 + try this.readBits(3)
+                var repeat = 3 + this.readBits(3)
                 if (i + repeat > count) { throw CompressionError.InvalidData }
                 for (var k = 0; k < repeat; k++) {
                     lengths[i] = 0
                     i++
                 }
             } else if (symbol == 18) {
-                var repeat = 11 + try this.readBits(7)
+                var repeat = 11 + this.readBits(7)
                 if (i + repeat > count) { throw CompressionError.InvalidData }
                 for (var k = 0; k < repeat; k++) {
                     lengths[i] = 0
@@ -701,7 +701,7 @@ class Inflater {
     // wrote, byte by byte.
     codedBlock(litTree: Huffman, distTree: Huffman) throws(CompressionError) {
         while (true) {
-            var symbol = try this.decodeSymbol(litTree)
+            var symbol = this.decodeSymbol(litTree)
             if (symbol < 256) {
                 if (len(this.out) >= this.limit) { throw CompressionError.OutputLimitExceeded }
                 this.out.push(symbol as u8)
@@ -712,13 +712,13 @@ class Inflater {
                 if (lengthIndex >= 29) { throw CompressionError.InvalidData }
                 var length = LENGTH_BASE[lengthIndex]
                 var lengthExtra = LENGTH_EXTRA[lengthIndex]
-                if (lengthExtra > 0) { length = length + try this.readBits(lengthExtra) }
+                if (lengthExtra > 0) { length = length + this.readBits(lengthExtra) }
 
-                var distSymbol = try this.decodeSymbol(distTree)
+                var distSymbol = this.decodeSymbol(distTree)
                 if (distSymbol >= 30) { throw CompressionError.InvalidData }
                 var distance = DIST_BASE[distSymbol]
                 var distExtra = DIST_EXTRA[distSymbol]
-                if (distExtra > 0) { distance = distance + try this.readBits(distExtra) }
+                if (distExtra > 0) { distance = distance + this.readBits(distExtra) }
 
                 // A distance reaching back past the start of the output names
                 // bytes that were never written.
@@ -730,39 +730,39 @@ class Inflater {
     }
 
     dynamicBlock() throws(CompressionError) {
-        var hlit = try this.readBits(5) + 257
-        var hdist = try this.readBits(5) + 1
-        var hclen = try this.readBits(4) + 4
+        var hlit = this.readBits(5) + 257
+        var hdist = this.readBits(5) + 1
+        var hclen = this.readBits(4) + 4
 
         // The code-length lengths arrive in an order that front-loads the ones
         // most often non-zero, so a short block can stop early.
         var clcl = Array<i64>(19, 0)
         for (var i = 0; i < hclen; i++) {
-            clcl[CLCL_ORDER[i]] = try this.readBits(3)
+            clcl[CLCL_ORDER[i]] = this.readBits(3)
         }
-        var clTree = try buildHuffman(clcl, 19)
+        var clTree = buildHuffman(clcl, 19)
 
         // Literal and distance lengths are coded as one run and split
         // afterwards, because a repeat may straddle the boundary between them.
         var all = Array<i64>(hlit + hdist, 0)
-        try this.readCodeLengths(clTree, hlit + hdist, ref all)
+        this.readCodeLengths(clTree, hlit + hdist, ref all)
         var litLengths = copy all[0:hlit]
         var distLengths = copy all[hlit:hlit + hdist]
 
-        try this.codedBlock(try buildHuffman(litLengths, hlit), try buildHuffman(distLengths, hdist))
+        this.codedBlock(buildHuffman(litLengths, hlit), buildHuffman(distLengths, hdist))
     }
 
     run() throws(CompressionError) -> Array<u8> {
         while (true) {
-            var isFinal = try this.readBits(1)
-            var blockType = try this.readBits(2)
+            var isFinal = this.readBits(1)
+            var blockType = this.readBits(2)
             if (blockType == 0) {
-                try this.storedBlock()
+                this.storedBlock()
             } else if (blockType == 1) {
-                try this.codedBlock(try buildHuffman(fixedLiteralLengths(), 288),
-                                try buildHuffman(fixedDistanceLengths(), 30))
+                this.codedBlock(buildHuffman(fixedLiteralLengths(), 288),
+                                buildHuffman(fixedDistanceLengths(), 30))
             } else if (blockType == 2) {
-                try this.dynamicBlock()
+                this.dynamicBlock()
             } else {
                 // BTYPE 3 is reserved and names no coding.
                 throw CompressionError.InvalidData
@@ -776,7 +776,7 @@ class Inflater {
 fn inflateRaw(src: Slice<u8>, limit: i64) throws(CompressionError) -> Array<u8> {
     var owned = copy src[0:len(src)]
     var decoder = Inflater(owned, limit)
-    return try (move decoder).run()
+    return (move decoder).run()
 }
 
 // One deflate stream at the start of src, with the number of bytes it spans.
@@ -794,7 +794,7 @@ class InflatedPrefix {
 
 fn inflatePrefix(src: Slice<u8>, limit: i64) throws(CompressionError) -> InflatedPrefix {
     var decoder = Inflater(copy src[0:len(src)], limit)
-    var out = try decoder.run()
+    var out = decoder.run()
     // Whole bytes still buffered were read ahead of the final block's end.
     return InflatedPrefix(out, decoder.pos - decoder.bitCount / 8)
 }
@@ -892,7 +892,7 @@ fn gunzipMember(data: Slice<u8>, start: i64, out: ref Array<u8>, limit: i64) thr
     }
     if (pos + GZIP_TRAILER_LEN > total) { throw CompressionError.InvalidData }
 
-    var member = try inflatePrefix(data[pos:total], limit - len(out))
+    var member = inflatePrefix(data[pos:total], limit - len(out))
     var payload = member.out
     var trailer = pos + member.consumed
     if (trailer + GZIP_TRAILER_LEN > total) { throw CompressionError.InvalidData }
@@ -917,7 +917,7 @@ fn gunzipMember(data: Slice<u8>, start: i64, out: ref Array<u8>, limit: i64) thr
 export fn gunzip(data: Slice<u8>, maxOutputBytes: i64 = DEFAULT_MAX_OUTPUT_BYTES) throws(CompressionError) -> Array<u8> {
     var total = len(data)
     var out = Array<u8>()
-    var pos = try gunzipMember(data, 0, ref out, maxOutputBytes)
+    var pos = gunzipMember(data, 0, ref out, maxOutputBytes)
     while (pos < total) {
         if ((data[pos] as i64) == 0) {
             while (pos < total) {
@@ -926,7 +926,7 @@ export fn gunzip(data: Slice<u8>, maxOutputBytes: i64 = DEFAULT_MAX_OUTPUT_BYTES
             }
             return out
         }
-        pos = try gunzipMember(data, pos, ref out, maxOutputBytes)
+        pos = gunzipMember(data, pos, ref out, maxOutputBytes)
     }
     return out
 }
@@ -983,7 +983,7 @@ export fn zlibDecompress(data: Slice<u8>, maxOutputBytes: i64 = DEFAULT_MAX_OUTP
         if (total < headerLen + ZLIB_TRAILER_LEN) { throw CompressionError.InvalidData }
     }
 
-    var out = try inflateRaw(data[headerLen:total - ZLIB_TRAILER_LEN], maxOutputBytes)
+    var out = inflateRaw(data[headerLen:total - ZLIB_TRAILER_LEN], maxOutputBytes)
     if (readU32BE(data, total - ZLIB_TRAILER_LEN) != adler32Bytes(out[:])) {
         throw CompressionError.InvalidData
     }
@@ -1022,5 +1022,5 @@ export fn deflate(data: Slice<u8>, level: i64 = DEFAULT_COMPRESSION) -> Array<u8
 // every input goes to the decoder and malformed ones come back as the error.
 // The output may not exceed maxOutputBytes (OutputLimitExceeded).
 export fn inflate(data: Slice<u8>, maxOutputBytes: i64 = DEFAULT_MAX_OUTPUT_BYTES) throws(CompressionError) -> Array<u8> {
-    return try inflateRaw(data, maxOutputBytes)
+    return inflateRaw(data, maxOutputBytes)
 }

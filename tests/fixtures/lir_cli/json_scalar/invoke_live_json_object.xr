@@ -1,5 +1,5 @@
 fn readCount(record: JSON.Object, path: JSON.Path) throws(JSON.PathError) -> i64 {
-    return try JSON.require<i64>(record, path)
+    return JSON.require<i64>(record, path)
 }
 
 fn keepObject() {

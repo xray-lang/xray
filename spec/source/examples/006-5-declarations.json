@@ -100,7 +100,7 @@
   },
   "006-5-declarations-example-015": {
     "fence": "xray",
-    "code": "enum ConfigErr { Missing }\n\nfn loadPort(path: string) throws(ConfigErr) -> i64 {\n    if (path == \"\") { throw ConfigErr.Missing }\n    return 8080\n}\n\nfn main() throws(ConfigErr) {\n    var port = try loadPort(\"app.toml\")\n    print(port)\n}\n\ntry main()"
+    "code": "enum ConfigErr { Missing }\n\nfn loadPort(path: string) throws(ConfigErr) -> i64 {\n    if (path == \"\") { throw ConfigErr.Missing }\n    return 8080\n}\n\nfn main() throws(ConfigErr) {\n    var port = loadPort(\"app.toml\")\n    print(port)\n}\n\nmain()"
   },
   "006-5-declarations-example-016": {
     "fence": "xray",

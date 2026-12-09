@@ -42,7 +42,7 @@ export fn collectFlags(keys: Array<string>) throws(Fault) -> Map<string, bool> {
     var flags = Map<string, bool>()
     var index = 0
     while (index < 3) {
-        const key = try flagKey(keys, index)
+        const key = flagKey(keys, index)
         flags.set(key, index != 2)
         index += 1
     }

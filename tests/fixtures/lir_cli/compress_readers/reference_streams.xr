@@ -19,7 +19,7 @@ fn verify() {
     print(try! string.fromUtf8(joined[0:96]) == repeated &&
         encoding.hexEncode(joined[96:102]) == "00ff80010010")
     try {
-        try compress.gunzip(gzipMembers[:], 101)
+        compress.gunzip(gzipMembers[:], 101)
         print(false)
     } catch (e: CompressionError) {
         match (e) {
@@ -36,7 +36,7 @@ fn verify() {
 
     const invalid = try! encoding.hexDecode("789cedccc10980301044d156c606ec69740713d064898b60f7a60b2f7bfefc174518a269c0b477d30dc2dec6abeee0e9859b026c86fe689c74afed98878b71af33f428f3dd6ac019a1d116449a69a699669a69a6f9abf90153c1e4d6")
     try {
-        try compress.zlibDecompress(invalid[:])
+        compress.zlibDecompress(invalid[:])
         print(false)
     } catch (e: CompressionError) {
         match (e) {
