@@ -37,7 +37,7 @@ set(FUZZ_LINK_OPTIONS
 )
 
 # ============================================================================
-# Lexer Fuzzer (links to xray_core for all dependencies)
+# Lexer Fuzzer (shares the compiler's request-owned lexer)
 # ============================================================================
 
 add_executable(fuzz_lexer
@@ -48,13 +48,12 @@ target_include_directories(fuzz_lexer PRIVATE
     ${XRAY_COMMON_INCLUDES}
 )
 
-# Link to xray_core (lexer depends on SIMD utilities and other modules)
-target_link_libraries(fuzz_lexer PRIVATE xray_core)
+target_link_libraries(fuzz_lexer PRIVATE xray_compiler_parser)
 target_compile_options(fuzz_lexer PRIVATE ${FUZZ_COMPILE_OPTIONS})
 target_link_options(fuzz_lexer PRIVATE ${FUZZ_LINK_OPTIONS})
 
 # ============================================================================
-# Parser Fuzzer (requires xray_core)
+# Parser Fuzzer (uses the compiler's recoverable parse)
 # ============================================================================
 
 add_executable(fuzz_parser
@@ -65,7 +64,7 @@ target_include_directories(fuzz_parser PRIVATE
     ${XRAY_COMMON_INCLUDES}
 )
 
-target_link_libraries(fuzz_parser PRIVATE xray_core)
+target_link_libraries(fuzz_parser PRIVATE xray_compiler_parser)
 target_compile_options(fuzz_parser PRIVATE ${FUZZ_COMPILE_OPTIONS})
 target_link_options(fuzz_parser PRIVATE ${FUZZ_LINK_OPTIONS})
 
@@ -110,7 +109,7 @@ target_include_directories(fuzz_lexer_standalone PRIVATE
     ${XRAY_COMMON_INCLUDES}
 )
 
-target_link_libraries(fuzz_lexer_standalone PRIVATE xray_core)
+target_link_libraries(fuzz_lexer_standalone PRIVATE xray_compiler_parser)
 target_compile_definitions(fuzz_lexer_standalone PRIVATE FUZZ_STANDALONE)
 
 add_executable(fuzz_parser_standalone
@@ -121,7 +120,7 @@ target_include_directories(fuzz_parser_standalone PRIVATE
     ${XRAY_COMMON_INCLUDES}
 )
 
-target_link_libraries(fuzz_parser_standalone PRIVATE xray_core)
+target_link_libraries(fuzz_parser_standalone PRIVATE xray_compiler_parser)
 target_compile_definitions(fuzz_parser_standalone PRIVATE FUZZ_STANDALONE)
 
 add_executable(fuzz_stdlib_data_standalone
