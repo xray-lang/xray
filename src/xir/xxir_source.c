@@ -2441,7 +2441,10 @@ static bool source_template(SourceContext *ctx, AstNode *node, SourceValue *valu
         if (!part || !source_request_poll(ctx, part)) return false;
         if (part->type == AST_LITERAL_STRING) {
             if (parts) {
-                parts[i].text = (XrXirLiteral){part->as.literal.raw_value.string_val,part->as.literal.string_length};
+                size_t length = part->as.literal.string_length;
+                if (length > UINT32_MAX)
+                    return source_fail(ctx, part, XR_XIR_BUDGET, "constant string exceeds the literal length limit");
+                parts[i].text = (XrXirLiteral){part->as.literal.raw_value.string_val,(uint32_t)length};
                 continue;
             }
             if (!source_literal(ctx, part, &piece)) return false;
