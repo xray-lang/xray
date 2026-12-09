@@ -75,9 +75,10 @@ static int run_report(XrRbcOutcome *outcome, XrRbcStatus status) {
             xrt_null_unwrap_report(xrt_locations_get(locations, source_id));
         } else if (xr_rbc_outcome_host_clock_failure(outcome, &clock, &locations)) {
             const XrtSourceLocation *source = xrt_locations_get(locations, clock.source_id);
-            fprintf(stderr, "host clock %u failed at %s:%u:%u\n", clock.kind,
-                source ? source->path : "unknown source", source ? source->line : 0,
-                source ? source->column : 0);
+            fprintf(stderr, "host clock %u failed at ", clock.kind);
+            if (source) (void)fwrite(source->path, 1, source->path_length, stderr);
+            else fputs("unknown source", stderr);
+            fprintf(stderr, ":%u:%u\n", source ? source->line : 0, source ? source->column : 0);
         } else if (xr_rbc_outcome_value_failure(outcome, &value_status, &source_id, &locations)) {
             uint32_t close_id = xr_rbc_outcome_directory_close_source(outcome);
             xrt_value_failure_report_with_directory_close(value_status,

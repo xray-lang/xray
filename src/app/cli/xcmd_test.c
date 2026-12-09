@@ -237,8 +237,10 @@ static void test_report_outcome(TestFile *file, XrRbcStatus status, XrRbcOutcome
         return;
     } else if (xr_rbc_outcome_host_clock_failure(outcome, &clock, &locations)) {
         const XrtSourceLocation *site = xrt_locations_get(locations, clock.source_id);
-        test_diagnostic_format(file, "host clock %u failed at %s:%u:%u\n", clock.kind,
-            site ? site->path : "unknown source", site ? site->line : 0, site ? site->column : 0);
+        test_diagnostic_format(file, "host clock %u failed at ", clock.kind);
+        if (site) test_diagnostic_write(file, site->path, site->path_length);
+        else test_diagnostic_write(file, "unknown source", sizeof("unknown source") - 1);
+        test_diagnostic_format(file, ":%u:%u\n", site ? site->line : 0, site ? site->column : 0);
         return;
     } else if (xr_rbc_outcome_value_failure(outcome, &value, &source, &locations)) {
         const XrtSourceLocation *site = xrt_locations_get(locations, source);
@@ -248,6 +250,11 @@ static void test_report_outcome(TestFile *file, XrRbcStatus status, XrRbcOutcome
         return;
     }
     test_diagnostic_format(file, "register VM execution failed (%u)\n", (unsigned)status);
+}
+
+static bool test_report_location(TestReportBytes *out, const XrtSourceLocation *site) {
+    return test_report_write(out, site->path, site->path_length) &&
+        test_report_format(out, ":%u:%u", site->line, site->column);
 }
 
 static bool test_report_action_message(TestReportBytes *out, XrRbcStatus status,
@@ -280,14 +287,14 @@ static bool test_report_action_message(TestReportBytes *out, XrRbcStatus status,
         const XrtSourceLocation *close = xrt_locations_get(locations, xr_rbc_outcome_directory_close_source(outcome));
         if (!test_report_format(out, "XR_RUN_6002: value operation rejected (status %u)", (unsigned)value))
             return false;
-        if (site && !test_report_format(out, " at %s:%u:%u", site->path, site->line, site->column)) return false;
-        return !close || test_report_format(out, "\nnote: directory cleanup rejected its token at %s:%u:%u",
-            close->path, close->line, close->column);
+        if (site && (!test_report_text(out, " at ") || !test_report_location(out, site))) return false;
+        return !close || (test_report_text(out, "\nnote: directory cleanup rejected its token at ") &&
+            test_report_location(out, close));
     }
     if (xr_rbc_outcome_host_clock_failure(outcome, &clock, &locations)) {
         const XrtSourceLocation *site = xrt_locations_get(locations, clock.source_id);
-        return test_report_format(out, "host clock %u failed at %s:%u:%u", clock.kind,
-            site ? site->path : "unknown source", site ? site->line : 0, site ? site->column : 0);
+        return test_report_format(out, "host clock %u failed at ", clock.kind) &&
+            (site ? test_report_location(out, site) : test_report_text(out, "unknown source:0:0"));
     }
     if (xr_rbc_outcome_output_failure(outcome, &output, &locations))
         return test_report_format(out, "test output failed (operation %u, host error %u)",
