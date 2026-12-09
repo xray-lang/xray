@@ -44,6 +44,18 @@ static bool lower_cleanup_receiver_capture(const Lower *c, const XrXirFunction *
         owner->parameters[0] == target->parameters[0];
 }
 
+/* Closing a borrowed endpoint preserves the scope's original channel owner. */
+static bool lower_cleanup_channel_closer(const Lower *c, const XrXirFunction *f) {
+    if (f->block_count != 1 || f->instruction_count != 2 || f->parameter_count != 1 ||
+        f->blocks[0].frontier || f->blocks[0].panic || f->result != XR_XIR_UNIT ||
+        !lower_empty_error(f->error_type) || f->consume_parameter_count)
+        return false;
+    XrLirType endpoint = lower_type(c, f->parameters[0]);
+    return xr_lir_channel_endpoint(endpoint) && !xr_lir_channel_byte_array_endpoint(endpoint) &&
+        f->instructions[0].op == XR_XIR_CHANNEL_CLOSE && !f->instructions[0].args[0] &&
+        f->instructions[1].op == XR_XIR_RETURN;
+}
+
 /* Recognize the complete Checked body, including the actual constant
  * ordering operand. No new Source name or callable classification is used. */
 static bool lower_class_bool_release(const Lower *c, const XrXirFunction *f, uint32_t *field) {
@@ -156,6 +168,8 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
     switch (op->op) {
     case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP: case XR_XIR_TASK_IS_MAIN:
         return true;
+    case XR_XIR_CHANNEL_CLOSE:
+        return lower_cleanup_channel_closer(c, f);
     case XR_XIR_SLOT_LOAD: case XR_XIR_CLASS_NEW:
         return xir_task_local_key_type(c->source->types,op->type);
     case XR_XIR_CLASS_GET:
@@ -346,6 +360,7 @@ static bool lower_cleanup_admit(Lower *c, const XrXirFunction *f, const XrXirIns
         target->parameter_count != op->args[1] || !target->block_count)
         return lower_unsupported(c, "invalid cleanup body role");
     if (lower_iterator_cleanup_helper(c, index)) return lower_mark(c, index);
+    if (lower_cleanup_channel_closer(c, target)) return lower_mark(c, index);
     bool receiver = lower_cleanup_receiver_capture(c, f, op);
     for (uint32_t p = 0; p < target->parameter_count; ++p) {
         const XrXirType type = target->parameters[p];

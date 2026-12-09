@@ -2941,6 +2941,7 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
             XrLirType type = f->parameter_types[p];
             if (type==XR_LIR_STATE && p+1==f->parameter_count) continue;
             if (xr_lir_iterator_handle(type) && lir_iterator_closer(m, function)) continue;
+            if (xr_lir_channel_endpoint(type) && lir_cleanup_channel_closer(f)) continue;
             /* A borrowed handle its owner's scope keeps alive, for a join. */
             if (xr_lir_task_handle(type)) continue;
             if (f->parameter_count == 1 && !f->consumed_parameter_count &&

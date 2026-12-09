@@ -567,6 +567,52 @@ static void cleanup_requires_a_registered_exit(void) {
     }
 }
 
+static void cleanup_closes_its_forwarded_endpoint(void) {
+    const XrLirType endpoints[] = {XR_LIR_SENDER_STRING, XR_LIR_SENDER_STRING};
+    for (uint32_t selected = 0; selected < 2; ++selected) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction owner = test_function(m, "owner", endpoints, 2, XR_LIR_UNIT);
+        XrLirFunction cleanup = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="close", .name_length=5,
+            .parameters=endpoints, .parameter_count=1, .result=XR_LIR_UNIT, .cleanup_owner=owner.id}, &cleanup));
+        OK(xr_lir_define_function(m, cleanup));
+        XrLirBlock entry = test_block(m, owner, NULL, 0);
+        XrLirBlock active = test_block(m, owner, endpoints, 2);
+        XrLirBlock body = test_block(m, cleanup, NULL, 0);
+        OK(xr_lir_set_entry(m, owner, entry));
+        OK(xr_lir_set_entry(m, cleanup, body));
+        XrLirValue owners[2], moved[2], endpoint;
+        for (uint32_t p = 0; p < 2; ++p) {
+            OK(xr_lir_function_parameter(m, owner, p, &endpoint));
+            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_VALUE_RETAIN,
+                .type=endpoints[p], .operands=&endpoint, .operand_count=1}, &owners[p]));
+            OK(xr_lir_block_parameter(m, active, p, &moved[p]));
+        }
+        OK(xr_lir_internal_cleanup_block(m, entry, 0, cleanup.id, owners, 1));
+        test_branch(m, entry, active, owners, 2);
+        OK(xr_lir_internal_cleanup_block(m, active, cleanup.id, 0, NULL, 0));
+        OK(xr_lir_emit_effect(m, active, &(XrLirInstruction){.op=XR_LIR_CALL, .type=XR_LIR_UNIT,
+            .callee=cleanup, .operands=&moved[selected], .operand_count=1}));
+        for (uint32_t p = 0; p < 2; ++p)
+            OK(xr_lir_emit_effect(m, active, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP,
+                .type=XR_LIR_UNIT, .operands=&moved[p], .operand_count=1}));
+        test_return(m, active, (XrLirValue){0});
+        OK(xr_lir_function_parameter(m, cleanup, 0, &endpoint));
+        OK(xr_lir_emit_effect(m, body, &(XrLirInstruction){.op=XR_LIR_CHANNEL_CLOSE,
+            .type=XR_LIR_UNIT, .operands=&endpoint, .operand_count=1}));
+        test_return(m, body, (XrLirValue){0});
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
+        if (selected) {
+            CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "cleanup frontier"));
+        } else {
+            CHECK(status == XR_LIR_OK);
+        }
+        xr_lir_module_destroy(m);
+    }
+}
+
 static void cleanup_proves_transitive_calls(void) {
     enum { STRAIGHT_LINE, RECURSIVE, CHECKPOINT, MASKED_CHECKPOINT };
     for (unsigned mode = STRAIGHT_LINE; mode <= MASKED_CHECKPOINT; ++mode) {
@@ -3044,6 +3090,7 @@ int main(void) {
     discarded_managed_error_is_released_once();
     error_union_widening();
     cleanup_requires_a_registered_exit();
+    cleanup_closes_its_forwarded_endpoint();
     cleanup_proves_transitive_calls();
     cleanup_suffix_precedes_retirement();
     checked_pipe_call_preserves_its_failure();
