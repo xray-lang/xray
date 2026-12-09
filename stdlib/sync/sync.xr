@@ -405,8 +405,8 @@ export final class Once implements Sendable {
 }
 
 // Barrier — N parties rendezvous; every party blocks until all have arrived.
-export class Barrier {
-    _latch: CountdownLatch
+export class Barrier implements Sendable {
+    private const _latch: CountdownLatch
 
     init(parties: i64) {
         this._latch = CountdownLatch(parties)

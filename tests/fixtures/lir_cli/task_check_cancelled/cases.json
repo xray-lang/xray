@@ -50,6 +50,12 @@
     "stdout": "1\nfalse\n0\n21\ntrue\ntrue\ntrue\n0\n23\n1\nfalse\n0\nfalse\n",
     "stderr": ""
   },
+  "barrier_worker": {
+    "exit": 0,
+    "stdout": "1\ntrue\n2\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
   "class_receiver": {
     "exit": 1,
     "stdout": "true\n41\n",
