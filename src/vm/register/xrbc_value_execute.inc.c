@@ -3889,12 +3889,12 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
-    case XR_RBC_VALUE_NET_WRITE: {
+    case XR_RBC_VALUE_NET_UDP_SEND: case XR_RBC_VALUE_NET_WRITE: {
+        const bool datagram = access.operation == XR_RBC_VALUE_NET_UDP_SEND;
+        bool pending = datagram ? stack->udp_send.operation != NULL : stack->tcp_write.operation != NULL;
 #ifdef XR_PRODUCT_NET_TLS
         const bool stream = access.index == XR_NATIVE_CALLABLE_NET_STREAM_WRITE;
-        const bool pending = stream ? stack->stream_write.request : stack->tcp_write.operation != NULL;
-#else
-        const bool pending = stack->tcp_write.operation != NULL;
+        if (stream) pending = stack->stream_write.request;
 #endif
         if (pending) {
             stack->resuming_wait = false;
@@ -3902,7 +3902,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             if (stream) xrt_native_net_stream_write_resume(&stack->stream_write, stack->guarded_dependency);
             else
 #endif
-                xrt_native_net_tcp_write_resume(&stack->tcp_write, stack->guarded_dependency);
+            if (datagram) xrt_native_net_udp_send_resume(&stack->udp_send, stack->guarded_dependency);
+            else xrt_native_net_tcp_write_resume(&stack->tcp_write, stack->guarded_dependency);
             stack->guarded_dependency = (XrtTaskResult){0};
         } else {
             const XrLirValueHome *input = rbc_value_home(activation->code, access.source);
@@ -3916,15 +3917,27 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
                 status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), input, &owner);
             if (status == XRT_MANAGED_OK) status = rbc_value_borrow_header(data, home, &bytes);
             if (status != XRT_MANAGED_OK) break;
-            const XrtNativeTcpWriteCall call = {.connection=(XrtManagedHeader *)owner, .bytes=(XrtManagedHeader *)bytes};
+            if (datagram) {
+                const XrtStringBacking *address = NULL;
+                status = rbc_value_string_borrow(activation, access.window, &address);
+                if (status != XRT_MANAGED_OK) break;
+                const uint32_t *args = activation->code->arguments + access.first;
+                const XrtNativeUdpSendCall call = {.connection=(XrtManagedHeader *)owner,
+                    .bytes=(XrtManagedHeader *)bytes,.address=address,
+                    .port=xr_rbc_signed(rbc_value_register(stack, activation, args[0])->bits),
+                    .deadline_ms=xr_rbc_signed(rbc_value_register(stack, activation, args[1])->bits)};
+                status = xrt_net_udp_send_begin(&stack->udp_send, &call, binding.plan, source);
+            } else {
+                const XrtNativeTcpWriteCall call = {.connection=(XrtManagedHeader *)owner,.bytes=(XrtManagedHeader *)bytes};
 #ifdef XR_PRODUCT_NET_TLS
-            if (stream) status = xrt_net_stream_write_begin(&stack->stream_write, &call, binding.plan, source);
-            else
+                if (stream) status = xrt_net_stream_write_begin(&stack->stream_write, &call, binding.plan, source);
+                else
 #endif
-                status = xrt_net_tcp_write_begin(&stack->tcp_write, &call, binding.plan, source);
+                    status = xrt_net_tcp_write_begin(&stack->tcp_write, &call, binding.plan, source);
+            }
         }
         if (status != XRT_MANAGED_OK) break;
-        XrtTaskHandle ready = stack->tcp_write.ready;
+        XrtTaskHandle ready = datagram ? stack->udp_send.ready : stack->tcp_write.ready;
 #ifdef XR_PRODUCT_NET_TLS
         if (stream) ready = stack->stream_write.ready;
 #endif
@@ -3941,7 +3954,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (stream) sent = xrt_native_net_stream_write_finish(&stack->stream_write, source);
         else
 #endif
-            sent = xrt_native_net_tcp_write_finish(&stack->tcp_write, source);
+        if (datagram) sent = xrt_native_net_udp_send_finish(&stack->udp_send, source);
+        else sent = xrt_native_net_tcp_write_finish(&stack->tcp_write, source);
         rbc_value_register(stack, activation, access.result)->bits = (uint64_t)sent;
         break;
     }

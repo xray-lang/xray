@@ -1866,7 +1866,7 @@ static uint32_t lower_net_wait_target(const Lower *c, uint32_t function) {
     uint32_t id = c->source->declarations->functions[function].native_callable;
     if (!id && lower_net_read_into_wrapper(c->source, function)) return XR_NATIVE_CALLABLE_NET_READ_INTO;
     return (id == XR_NATIVE_CALLABLE_NET_ACCEPT || id == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
-            xir_net_owned_read(id) || xir_net_write(id) || id == XR_NATIVE_CALLABLE_NET_READ_INTO) &&
+            xir_net_owned_read(id) || xir_net_write(id) || xir_net_udp_send(id) || id == XR_NATIVE_CALLABLE_NET_READ_INTO) &&
         xir_native_callable_verify(c->source, function) == XR_XIR_OK ? id : 0;
 }
 
@@ -3854,14 +3854,15 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             const bool handshake = net_wait == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE;
             const bool into = net_wait == XR_NATIVE_CALLABLE_NET_READ_INTO;
             const bool read = xir_net_owned_read(net_wait);
-            const bool write = xir_net_write(net_wait);
+            const bool datagram = xir_net_udp_send(net_wait);
+            const bool write = xir_net_write(net_wait) || datagram;
 #if !defined(XR_PRODUCT_NET_TLS)
             if (handshake || net_wait == XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED)
                 return lower_unsupported(c, handshake ? "TLS handshake provider linkage" : "TLS read provider linkage");
 #endif
             const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types,
                 c->source->functions[callee].parameters[0]);
-            const uint32_t count = handshake ? 4u : read || into ? 3u : write ? 2u : 1u;
+            const uint32_t count = datagram ? 5u : handshake ? 4u : read || into ? 3u : write ? 2u : 1u;
             if (op->args[1] != count || op->args[0] > f->operand_count ||
                 count > f->operand_count - op->args[0] || !wrapper)
                 return lower_unsupported(c, "Net wait call argument shape");
@@ -6035,7 +6036,7 @@ static bool lower_net_wait(LowerFunction *f, uint32_t b, uint32_t i, uint32_t na
     const XrXirFunction *callee = &c->source->functions[op->immediate];
     const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types, callee->parameters[0]);
     const uint32_t *inputs = f->source->operands + op->args[0];
-    XrLirValue owner = {0}, operands[4] = {{0}};
+    XrLirValue owner = {0}, operands[5] = {{0}};
     const XrLirSource source = lower_source_at(c, true);
     XrLirInstruction project = {.op=XR_LIR_CLASS_FIELD,.type=lower_type(c, wrapper->nominal.fields[0]),
         .operands=&owner,.operand_count=1,.source=source};
@@ -6046,6 +6047,7 @@ static bool lower_net_wait(LowerFunction *f, uint32_t b, uint32_t i, uint32_t na
     if (native == XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED) operation = XR_LIR_NET_STREAM_READ_OWNED;
     if (native == XR_NATIVE_CALLABLE_NET_READ_INTO) operation = XR_LIR_NET_READ_INTO;
     if (xir_net_write(native)) operation = XR_LIR_NET_WRITE;
+    if (xir_net_udp_send(native)) operation = XR_LIR_NET_UDP_SEND;
     XrLirInstruction wait = {
         .op=operation,
         .type=lower_type(c, op->type),.operands=operands,.operand_count=op->args[1],.bits=native,.source=source};

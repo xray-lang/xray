@@ -19,7 +19,7 @@ static XrtTaskHandle native_tls_write_step(XrtNativeTlsWriteRequest *request, Xr
 static XrtManagedStatus native_tls_write_begin(XrtNativeStreamWriteWait *wait, const XrtNativeTcpWriteCall *call,
     const XrtValuePlan *plan, uint32_t source) {
     XrtNetWriteInput input = {0};
-    XrtManagedStatus status = xrt_net_write_capture(&input, call, plan, source);
+    XrtManagedStatus status = xrt_net_write_capture(&input, call->connection, call->bytes, plan, source);
     if (status != XRT_MANAGED_OK) return status;
     if (input.cancellation.kind == XRT_TASK_CANCELLED) {
         wait->cancellation = input.cancellation;

@@ -86,7 +86,7 @@ static void tcp_write_watch(XrtConnectSocket *owner, XrtTcpWrite *write, XrtNetR
     xr_lock_release(&owner->transport_lock);
 }
 
-static XrNetErrorKind tcp_write_code(int error) {
+static XrNetErrorKind socket_write_code(int error) {
     if (error == XR_ETIMEDOUT) return XR_NETERR_TIMEOUT;
     if (error == XR_ECONNRESET || error == XR_EPIPE) return XR_NETERR_RESET;
     if (error == XR_ECONNREFUSED) return XR_NETERR_REFUSED;
@@ -127,7 +127,7 @@ static TcpWriteStep tcp_write_attempt(XrtConnectSocket *owner, XrtTcpWrite *writ
                 xr_lock_release(&owner->transport_lock);
                 return error == XR_EINTR ? TCP_WRITE_PROGRESS : TCP_WRITE_WOULD_BLOCK;
             }
-            code = tcp_write_code(error);
+            code = socket_write_code(error);
         }
     }
     if (write->status == XRT_MANAGED_OK && owner->transport != CONNECT_CLOSED) connect_record(owner, code, error);

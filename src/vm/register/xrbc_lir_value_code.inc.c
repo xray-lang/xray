@@ -1055,6 +1055,13 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         }
         if (!access.first) return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "Net readInto lost its caller workspace");
         break;
+    case XR_LIR_NET_UDP_SEND:
+        access.operation = XR_RBC_VALUE_NET_UDP_SEND;
+        access.index = (uint32_t)i->bits;
+        access.window = i->operands[2];
+        access.count = 2;
+        if (!rbc_lir_value_arguments(c, i->operands + 3, access.count, &access.first)) return false;
+        break;
     case XR_LIR_NET_WRITE:
         access.operation = XR_RBC_VALUE_NET_WRITE;
         access.index = (uint32_t)i->bits;

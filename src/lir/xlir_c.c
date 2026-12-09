@@ -1073,7 +1073,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CHECKED_STRING_RECV: case XR_LIR_CHANNEL_SEND_RAISE:
         case XR_LIR_NET_RESOLVE: case XR_LIR_NET_CONNECT: case XR_LIR_NET_ACCEPT:
         case XR_LIR_NET_TLS_HANDSHAKE: case XR_LIR_NET_TLS_READ_OWNED: case XR_LIR_NET_TCP_READ_OWNED:
-        case XR_LIR_NET_STREAM_READ_OWNED: case XR_LIR_NET_WRITE: case XR_LIR_NET_READ_INTO:
+        case XR_LIR_NET_STREAM_READ_OWNED: case XR_LIR_NET_WRITE: case XR_LIR_NET_UDP_SEND: case XR_LIR_NET_READ_INTO:
         case XR_LIR_HOST_ONCE_ACQUIRE:
         case XR_LIR_HOST_PIPE_READ: case XR_LIR_HOST_PIPE_WRITE: case XR_LIR_CHECKED_PIPE_READ:
         case XR_LIR_SLEEP: case XR_LIR_TASK_YIELD: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
@@ -1103,7 +1103,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             if (v->op == XR_LIR_NET_CONNECT || v->op == XR_LIR_NET_ACCEPT ||
                 v->op == XR_LIR_NET_TCP_READ_OWNED || v->op == XR_LIR_NET_STREAM_READ_OWNED ||
-                v->op == XR_LIR_NET_WRITE || v->op == XR_LIR_NET_READ_INTO) {
+                v->op == XR_LIR_NET_WRITE || v->op == XR_LIR_NET_UDP_SEND || v->op == XR_LIR_NET_READ_INTO) {
                 c->connector = c->arrays = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             }

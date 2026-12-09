@@ -1323,7 +1323,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_FUNCTION_ALIAS && a.operation!=XR_RBC_VALUE_SLICE &&
         a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_WIDEN &&
         a.operation!=XR_RBC_VALUE_HOST_FILE_WRITE && a.operation!=XR_RBC_VALUE_NET_CONNECT &&
-        a.operation!=XR_RBC_VALUE_NET_TLS_HANDSHAKE && a.operation!=XR_RBC_VALUE_NET_TLS_READ_OWNED &&
+        a.operation!=XR_RBC_VALUE_NET_UDP_SEND && a.operation!=XR_RBC_VALUE_NET_TLS_HANDSHAKE && a.operation!=XR_RBC_VALUE_NET_TLS_READ_OWNED &&
         a.operation!=XR_RBC_VALUE_NET_TCP_READ_OWNED && a.operation!=XR_RBC_VALUE_NET_STREAM_READ_OWNED &&
         a.operation!=XR_RBC_VALUE_NET_READ_INTO &&
         a.operation!=XR_RBC_VALUE_NET_LISTEN && a.operation!=XR_RBC_VALUE_NET_CONN_SET_DEADLINE &&
@@ -1917,9 +1917,18 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code, function, a.window, XR_RBC_BITS) &&
             rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_ARRAY_U8);
     }
+    case XR_RBC_VALUE_NET_UDP_SEND:
+        if (a.index != XR_NATIVE_CALLABLE_NET_UDP_SEND || a.count != 2 || !code->arguments ||
+            a.first > code->argument_count || a.count > code->argument_count - a.first ||
+            !rbc_value_string_borrow_operand(module, code, a.window) ||
+            !rbc_value_scalar(code, function, code->arguments[a.first], XR_RBC_BITS) ||
+            !rbc_value_scalar(code, function, code->arguments[a.first + 1], XR_RBC_BITS)) return false;
+        /* Datagram and stream sends share the connection and payload value homes. */
+        /* fall through */
     case XR_RBC_VALUE_NET_WRITE: {
         if (!xr_rbc_module_code_owner(module) ||
-            (a.index != XR_NATIVE_CALLABLE_NET_TCP_WRITE && a.index != XR_NATIVE_CALLABLE_NET_STREAM_WRITE) ||
+            (a.operation == XR_RBC_VALUE_NET_WRITE && a.index != XR_NATIVE_CALLABLE_NET_TCP_WRITE &&
+             a.index != XR_NATIVE_CALLABLE_NET_STREAM_WRITE) ||
             !rbc_value_inline(module, code, a.source, false) ||
             !rbc_value_array(module, code, a.other, false) ||
             rbc_value_kind(module, code, a.other) != XRT_VALUE_ARRAY_U8 ||

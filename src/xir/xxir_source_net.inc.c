@@ -114,6 +114,7 @@ static bool source_net_declare(SourceContext *ctx) {
             const XrXirType handshake[] = {wrapper->type, XR_XIR_STRING, XR_XIR_I64, wire};
             const XrXirType read[] = {wrapper->type, XR_XIR_I64, XR_XIR_I64};
             const XrXirType write[] = {wrapper->type, wire};
+            const XrXirType udp_send[] = {wrapper->type, wire, XR_XIR_STRING, XR_XIR_I64, XR_XIR_I64};
             const XrXirType read_into[] = {wrapper->type, buffer, XR_XIR_I64};
             if (!source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE, handshake, 4, XR_XIR_I64) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED, read, 3, received) ||
@@ -121,7 +122,8 @@ static bool source_net_declare(SourceContext *ctx) {
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED, read, 3, received) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_READ_INTO, read_into, 3, XR_XIR_I64) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TCP_WRITE, write, 2, XR_XIR_I64) ||
-                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_STREAM_WRITE, write, 2, XR_XIR_I64))
+                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_STREAM_WRITE, write, 2, XR_XIR_I64) ||
+                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_UDP_SEND, udp_send, 5, XR_XIR_I64))
                 return false;
         }
         if (!source_net_listener_declare(ctx, m, storage->type)) return false;

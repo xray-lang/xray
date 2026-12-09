@@ -649,6 +649,14 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_NET_CONN_SHUTDOWN:
             return v->type == XR_LIR_I1 && v->bits == XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN &&
                 xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE && b == XR_LIR_I64;
+        case XR_LIR_NET_UDP_SEND:
+            return v->bits == XR_NATIVE_CALLABLE_NET_UDP_SEND && v->type == XR_LIR_I64 &&
+                v->source.path && v->source.line && v->source.column &&
+                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
+                b == XR_LIR_ARRAY && f->values[v->operands[1] - 1].array_element == XR_LIR_U8 &&
+                f->values[v->operands[2] - 1].type == XR_LIR_STRING &&
+                f->values[v->operands[3] - 1].type == XR_LIR_I64 &&
+                f->values[v->operands[4] - 1].type == XR_LIR_I64;
         case XR_LIR_NET_WRITE:
             return (v->bits == XR_NATIVE_CALLABLE_NET_TCP_WRITE || v->bits == XR_NATIVE_CALLABLE_NET_STREAM_WRITE) &&
                 v->type == XR_LIR_I64 &&
@@ -1632,7 +1640,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_NET_CONN_SET_DEADLINE && v->op != XR_LIR_NET_CONN_SHUTDOWN && v->op != XR_LIR_NET_TLS_HANDSHAKE &&
         v->op != XR_LIR_NET_TLS_READ_OWNED && v->op != XR_LIR_NET_TCP_READ_OWNED && v->op != XR_LIR_NET_STREAM_READ_OWNED &&
         v->op != XR_LIR_NET_READ_INTO && v->op != XR_LIR_NET_SOCKET_FD && v->op != XR_LIR_NET_SOCKET_ERRNO &&
-        v->op != XR_LIR_NET_WRITE &&
+        v->op != XR_LIR_NET_WRITE && v->op != XR_LIR_NET_UDP_SEND &&
         v->op != XR_LIR_BUFFER_ALLOC && v->op != XR_LIR_BUFFER_LENGTH && v->op != XR_LIR_BUFFER_BORROW_PTR &&
         v->op != XR_LIR_HOST_PIPE_OPEN && v->op != XR_LIR_CHECKED_PIPE_OPEN && v->op != XR_LIR_CHECKED_EXEC_PIPE_OPEN &&
         v->op != XR_LIR_HOST_PIPE_CLOSE &&

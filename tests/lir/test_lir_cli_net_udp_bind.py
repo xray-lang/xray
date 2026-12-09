@@ -1,4 +1,5 @@
-"""Exercise the shipped UDP binding policy and genuine socket ownership."""
+"""Exercise the shipped UDP bind and send paths against real sockets."""
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import shutil
@@ -90,20 +91,42 @@ export fn bindLifecycle(port: i64, heldUdpPort: i64, ipv6: bool) throws(NetError
     print("datagram-bind")
     multicastLifecycle(port)
 }
+
+export fn sendDatagrams(port: i64, host: string) throws(NetError) {
+    const baseline = runtime.finalizerCount()
+    const sender = udpBind(0, host)
+    const payload = Array<u8>([0, 128, 255, 42])
+    assert(sendTo(sender, payload, host, port, 2000) == 4)
+    assert(sendTo(sender, Array<u8>(), host, port, 0) == 0)
+    close(sender)
+    assert(sendTo(sender, payload, host, port) == -1)
+    assert(runtime.finalizerCount() == baseline)
+    print("datagram-send")
+}
 """
 
 
-def shipped_bind_module(root):
+def shipped_udp_module(root):
     text = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
+    timeout = next(line for line in text.splitlines(keepends=True) if line.startswith("const _DEFAULT_TIMEOUT_MS:"))
     identity = text[text.index("export enum NetError"):text.index("fn _classify")]
+    resolution = text[text.index("fn _orderResolvedAddresses("):text.index("export fn lookup(")]
     wrappers = text[text.index("export fn close("):text.index("export fn negotiatedProtocol(")]
-    bind = text[text.index("export fn udpBind("):text.index("fn _deadlineFromTimeout")]
-    return "import runtime\n" + identity + wrappers + bind + PROBE
+    datagram = text[text.index("export fn udpBind("):text.index("// Receive one datagram")]
+    return "import runtime\nimport time\n" + timeout + identity + resolution + wrappers + datagram + PROBE
+
+
+def confirm_sent_datagrams(receiver):
+    payload, source = receiver.recvfrom(64)
+    empty, empty_source = receiver.recvfrom(64)
+    assert (payload, empty) == (b"\x00\x80\xff*", b""), (payload, empty)
+    assert source[0] == receiver.getsockname()[0] and source[1] > 0 and empty_source == source, (source, empty_source)
 
 
 def main():
     xray, root = (Path(arg).resolve() for arg in sys.argv[1:])
     with (
+        ExitStack() as sockets,
         TemporaryDirectory(prefix="xray-net-udp-bind-") as temp,
         socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp,
         socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as held,
@@ -111,16 +134,27 @@ def main():
         tcp.bind(("127.0.0.1", 0))
         tcp.listen()
         held.bind(("127.0.0.1", 0))
+        held.settimeout(5)
+        held_port = held.getsockname()[1]
         workspace = Path(temp).resolve()
         stdlib = workspace / "stdlib"
         shutil.copytree(root / "stdlib", stdlib)
         # Keep the production wrappers and canonical authority while the rest of
         # the public UDP module still requires its own provider leaves.
-        (stdlib / "net/net.xr").write_text(shipped_bind_module(root), encoding="utf-8", newline="\n")
+        (stdlib / "net/net.xr").write_text(shipped_udp_module(root), encoding="utf-8", newline="\n")
         program = workspace / "main.xr"
-        ipv6 = "true" if ipv6_loopback_available() else "false"
+        receivers = [held]
+        if ipv6_loopback_available():
+            receiver = sockets.enter_context(socket.socket(socket.AF_INET6, socket.SOCK_DGRAM))
+            receiver.bind(("::1", 0))
+            receiver.settimeout(5)
+            receivers.append(receiver)
+        ipv6 = "true" if len(receivers) == 2 else "false"
+        sends = "".join(f'    net.sendDatagrams({peer.getsockname()[1]}, "{peer.getsockname()[0]}")\n'
+                        for peer in receivers)
         program.write_text(
-            f"import net\ntry {{\n    net.bindLifecycle({tcp.getsockname()[1]}, {held.getsockname()[1]}, {ipv6})\n"
+            f"import net\ntry {{\n    net.bindLifecycle({tcp.getsockname()[1]}, {held_port}, {ipv6})\n"
+            f"{sends}"
             "} catch (error) { assert(false) }\n", encoding="utf-8", newline="\n"
         )
         executable = workspace / ("datagram.exe" if os.name == "nt" else "datagram")
@@ -130,10 +164,15 @@ def main():
         for workers in ("1", "4"):
             options = dict(env, XRAY_WORKERS=workers)
             register = run_product([xray, "run", program], workspace, options)
+            for peer in receivers:
+                confirm_sent_datagrams(peer)
             native = run_product([executable], workspace, options)
-            assert register.stdout == native.stdout == b"datagram-bind\nmulticast-bind\n"
+            for peer in receivers:
+                confirm_sent_datagrams(peer)
+            expected = b"datagram-bind\nmulticast-bind\n" + b"datagram-send\n" * len(receivers)
+            assert register.stdout == native.stdout == expected
             assert register.stderr == native.stderr == b""
-            print(f"real UDP bind workers={workers} IPv6={ipv6} register/native: {register.stdout!r}")
+            print(f"real UDP bind and send workers={workers} IPv6={ipv6} register/native: {register.stdout!r}")
 
 
 if __name__ == "__main__":

@@ -495,7 +495,9 @@ set_property(SOURCE "${sched_listener_provider}" PROPERTY COMPILE_DEFINITIONS xr
 set(sched_accept_provider "${PROJECT_SOURCE_DIR}/src/os/os_net_accept.c")
 set_property(SOURCE "${sched_accept_provider}" PROPERTY COMPILE_DEFINITIONS
     xr_os_accept_await=xr_test_os_accept_await xr_os_accept_poller_wait=xr_test_os_accept_poller_wait)
-add_executable(test_native_connect test_native_connect.c test_native_listener.c
+set(sched_udp_provider "${PROJECT_SOURCE_DIR}/src/os/os_net_udp.c")
+set_property(SOURCE "${sched_udp_provider}" PROPERTY COMPILE_DEFINITIONS xr_os_udp_send=xr_test_os_udp_send)
+add_executable(test_native_connect test_native_connect.c test_native_listener.c "${sched_udp_provider}"
     "${sched_listener_provider}" "${sched_connect_provider}" "${sched_accept_provider}")
 target_link_libraries(test_native_connect PRIVATE xray_native_runtime)
 target_include_directories(test_native_connect PRIVATE "${PROJECT_SOURCE_DIR}/src")

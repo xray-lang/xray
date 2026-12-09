@@ -332,6 +332,7 @@ static XrtValueImagePlans *socket_binding(XrtBoundClass *binding) {
 #include "test_native_read_into.inc.c"
 #include "test_native_tcp_read.inc.c"
 #include "test_native_tcp_write.inc.c"
+#include "test_native_udp_send.inc.c"
 
 static void connect_run(void *context) {
     Probe *probe = context;
@@ -454,6 +455,7 @@ int main(int argc, char **argv) {
     CHECK(xr_closesocket(gate.listener) == 0);
     test_tcp_read(locations);
     test_tcp_write(locations);
+    test_udp_send(locations);
     test_native_listener(locations);
     xrt_locations_release(locations);
     xr_winsock_cleanup();

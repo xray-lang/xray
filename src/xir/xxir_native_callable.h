@@ -42,6 +42,9 @@ static inline bool xir_net_owned_read(uint32_t id) {
 static inline bool xir_net_write(uint32_t id) {
     return id == XR_NATIVE_CALLABLE_NET_TCP_WRITE || id == XR_NATIVE_CALLABLE_NET_STREAM_WRITE;
 }
+static inline bool xir_net_udp_send(uint32_t id) {
+    return id == XR_NATIVE_CALLABLE_NET_UDP_SEND;
+}
 static const uint32_t xir_net_native_ids[] = {
     XR_NATIVE_CALLABLE_NET_RESOLVE_ALL, XR_NATIVE_CALLABLE_NET_CONNECT_FD,
     XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE, XR_NATIVE_CALLABLE_NET_CONN_CLOSE,
@@ -57,7 +60,7 @@ static const uint32_t xir_net_native_ids[] = {
     XR_NATIVE_CALLABLE_NET_CONN_FD, XR_NATIVE_CALLABLE_NET_LISTENER_FD,
     XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL, XR_NATIVE_CALLABLE_NET_CONN_ERRNO,
     XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO, XR_NATIVE_CALLABLE_NET_UDP_BIND,
-    XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND
+    XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND, XR_NATIVE_CALLABLE_NET_UDP_SEND
 };
 
 static inline bool xir_net_native_id(uint32_t id) {
@@ -102,7 +105,7 @@ static inline bool xir_net_wrapper(const XrXirTypes *types, XrXirType type, bool
 static inline bool xir_net_native_suspends(uint32_t id) {
     return id == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL || id == XR_NATIVE_CALLABLE_NET_CONNECT_FD ||
         id == XR_NATIVE_CALLABLE_NET_ACCEPT || id == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
-        xir_net_owned_read(id) || xir_net_write(id) || id == XR_NATIVE_CALLABLE_NET_READ_INTO;
+        xir_net_owned_read(id) || xir_net_write(id) || xir_net_udp_send(id) || id == XR_NATIVE_CALLABLE_NET_READ_INTO;
 }
 
 static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types,
@@ -173,6 +176,8 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
             return count == 3 && canonical->member->result == XR_NATIVE_TERM_I64 && result == XR_XIR_I64;
         if (xir_net_write(id))
             return count == 2 && canonical->member->result == XR_NATIVE_TERM_I64 && result == XR_XIR_I64;
+        if (xir_net_udp_send(id))
+            return count == 5 && canonical->member->result == XR_NATIVE_TERM_I64 && result == XR_XIR_I64;
         if (xir_net_owned_read(id))
             return count == 3 && canonical->member->result == XR_NATIVE_TERM_NULLABLE_ARRAY_U8 &&
                 xr_xir_type_is_nullable(types, result) &&
@@ -346,6 +351,7 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
         return XR_XIR_BAD_TYPE;
     if ((id->native_callable == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
             xir_net_owned_read(id->native_callable) || xir_net_write(id->native_callable) ||
+            xir_net_udp_send(id->native_callable) ||
             id->native_callable == XR_NATIVE_CALLABLE_NET_READ_INTO ||
             id->native_callable == XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL ||
             id->native_callable == XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN ||

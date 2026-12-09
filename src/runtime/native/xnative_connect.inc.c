@@ -70,6 +70,41 @@ struct XrtTcpWrite {
     bool complete;
 };
 
+/* The poller can retire its descriptor reference on any thread. It never
+ * owns a guest connection or accesses the task's send or payload. */
+typedef struct XrtDatagramSocket {
+    XrtBillingOwner *billing;
+    xr_socket_t descriptor;
+    atomic_size_t references;
+} XrtDatagramSocket;
+
+static bool datagram_socket_retain(void *context) {
+    XrtDatagramSocket *socket = context;
+    size_t refs = atomic_load_explicit(&socket->references, memory_order_relaxed);
+    while (refs && refs != SIZE_MAX) {
+        if (atomic_compare_exchange_weak_explicit(&socket->references, &refs, refs + 1,
+            memory_order_relaxed, memory_order_relaxed)) return true;
+    }
+    return false;
+}
+
+static void datagram_socket_drop(void *context) {
+    XrtDatagramSocket *socket = context;
+    if (!socket || atomic_fetch_sub_explicit(&socket->references, 1, memory_order_acq_rel) != 1) return;
+    if (socket->descriptor != XR_INVALID_SOCKET) {
+        xr_os_connect_close(&socket->descriptor);
+        xrt_billing_finalizer_unregister(socket->billing);
+    }
+    XrtBillingOwner *billing = socket->billing;
+    xrt_managed_metadata_free(billing, socket, sizeof(*socket));
+    xrt_billing_owner_drop(billing);
+}
+
+typedef struct XrtDatagramWatch {
+    struct XrtDatagramWatch *next;
+    XrtNetReadiness *waiting;
+} XrtDatagramWatch;
+
 typedef struct XrtConnectSocket {
     XrtManagedHeader header;
     xr_lock_t transport_lock;
@@ -77,6 +112,8 @@ typedef struct XrtConnectSocket {
     XrtManagedHeader *encrypted;
     XrtTcpRead *reader;
     XrtTcpWrite *writer;
+    XrtDatagramWatch *datagrams;
+    XrtDatagramSocket *datagram_socket;
     XrtNetReadiness *secure_io_wait;
     XrOsConnectStatus status;
     /* The public descriptor snapshot survives an upgrade that transfers the handle to TLS. */
@@ -99,20 +136,25 @@ static void connect_record(XrtConnectSocket *owner, XrNetErrorKind code, int err
  * Its provider finalizer runs outside the hold. */
 static void connect_socket_close(XrtConnectSocket *owner) {
     xr_lock_acquire(&owner->transport_lock);
-    xr_socket_t descriptor = owner->descriptor;
+    XrtDatagramSocket *datagram = owner->datagram_socket;
+    xr_socket_t descriptor = datagram ? XR_INVALID_SOCKET : owner->descriptor;
     XrtManagedHeader *encrypted = owner->encrypted;
+    owner->datagram_socket = NULL;
     owner->descriptor = XR_INVALID_SOCKET;
     owner->encrypted = NULL;
     if (owner->transport != CONNECT_CLOSED) connect_record(owner, XR_NETERR_CLOSED, 0);
     owner->transport = CONNECT_CLOSED;
     if (owner->reader) xrt_net_ready_cancel(owner->reader->waiting);
     if (owner->writer) xrt_net_ready_cancel(owner->writer->waiting);
+    for (XrtDatagramWatch *watch = owner->datagrams; watch; watch = watch->next)
+        xrt_net_ready_cancel(watch->waiting);
     xrt_net_ready_cancel(owner->secure_io_wait);
     xr_lock_release(&owner->transport_lock);
     if (descriptor != XR_INVALID_SOCKET) {
         xr_os_connect_close(&descriptor);
         xrt_billing_finalizer_unregister(owner->header.ops->billing);
     }
+    datagram_socket_drop(datagram);
     xrt_managed_drop(encrypted);
 }
 
@@ -206,6 +248,22 @@ static XrtManagedStatus connect_udp_open(const XrtHostNullableSlots *output, Xrt
         xr_os_udp_multicast_bind(address->bytes, (uint16_t)port, (uint8_t)ttl, loopback, &descriptor) :
         xr_os_udp_bind((uint16_t)port, address->bytes, &descriptor);
     if (opened) {
+        void *memory = NULL;
+        status = xrt_managed_metadata_allocate(billing, sizeof(XrtDatagramSocket), &memory);
+        if (status == XRT_MANAGED_OK && !xrt_billing_owner_retain(billing)) {
+            xrt_managed_metadata_free(billing, memory, sizeof(XrtDatagramSocket));
+            status = XRT_MANAGED_REFCOUNT;
+        }
+        if (status != XRT_MANAGED_OK) {
+            xr_os_connect_close(&descriptor);
+            xrt_managed_drop(owner);
+            return status;
+        }
+        XrtDatagramSocket *datagram = memory;
+        datagram->billing = billing;
+        datagram->descriptor = descriptor;
+        atomic_init(&datagram->references, 1);
+        ((XrtConnectSocket *)owner)->datagram_socket = datagram;
         connect_socket_attach(owner, &descriptor, CONNECT_DATAGRAM);
         status = xrt_managed_slot_adopt(output->frame, output->temporary, &owner);
     }
@@ -558,6 +616,7 @@ XR_FUNC void xrt_connect_secure_io_complete(XrtManagedHeader *header, const XrtM
 
 #include "xnative_tcp_read.inc.c"
 #include "xnative_tcp_write.inc.c"
+#include "xnative_udp_send.inc.c"
 
 static void connect_request_drop(XrtConnectRequest *request) {
     if (atomic_fetch_sub_explicit(&request->references, 1u, memory_order_acq_rel) != 1u) return;

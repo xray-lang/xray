@@ -7,6 +7,7 @@
 #define XRAY_NATIVE_CONNECT_H
 
 #include "os/os_net_connect.h"
+#include "os/os_net_udp.h"
 #include "shared/xnet_error.h"
 #include "xnative_host_nullable.h"
 #include "xnative_value_image.h"
@@ -122,7 +123,24 @@ XR_FUNC XrtTaskHandle xrt_tcp_write_step(XrtTcpWrite *, const uint8_t *bytes, si
     XrtTaskResult wake, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_tcp_write_finish(XrtTcpWrite **, XrtTcpWriteResult *);
 XR_FUNC void xrt_tcp_write_drop(XrtTcpWrite **);
+
+typedef struct XrtUdpSend XrtUdpSend;
+typedef struct XrtUdpSendResult {
+    int64_t count;
+    XrtTaskResult cancellation;
+} XrtUdpSendResult;
+
+/* The operation copies the destination and retains the connection. The caller
+ * supplies the same bytes at each attempt; no byte pointer survives a wait. */
+XR_FUNC XrtManagedStatus xrt_udp_send_begin(XrtUdpSend **, XrtNetPoller *, XrtManagedHeader *,
+    const XrtValuePlan *, const XrOsUdpDestination *, size_t length, uint64_t absolute_deadline);
+XR_FUNC XrtTaskHandle xrt_udp_send_step(XrtUdpSend *, const uint8_t *, size_t, XrtTaskResult wake, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_udp_send_finish(XrtUdpSend **, XrtUdpSendResult *);
+XR_FUNC void xrt_udp_send_drop(XrtUdpSend **);
+
 XR_FUNC XrtManagedStatus xrt_net_tcp_write_begin(XrtNativeTcpWriteWait *, const XrtNativeTcpWriteCall *,
+    const XrtValuePlan *, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_net_udp_send_begin(XrtNativeUdpSendWait *, const XrtNativeUdpSendCall *,
     const XrtValuePlan *, uint32_t source);
 
 typedef struct XrtNetWriteInput {
@@ -132,7 +150,7 @@ typedef struct XrtNetWriteInput {
     XrtTaskResult cancellation;
 } XrtNetWriteInput;
 
-XR_FUNC XrtManagedStatus xrt_net_write_capture(XrtNetWriteInput *, const XrtNativeTcpWriteCall *,
-    const XrtValuePlan *, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_net_write_capture(XrtNetWriteInput *, XrtManagedHeader *connection,
+    XrtManagedHeader *bytes, const XrtValuePlan *, uint32_t source);
 
 #endif

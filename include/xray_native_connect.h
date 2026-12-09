@@ -103,6 +103,29 @@ XRAY_API void xrt_native_net_tcp_write_resume(XrtNativeTcpWriteWait *, XrtTaskRe
 XRAY_API int64_t xrt_native_net_tcp_write_finish(XrtNativeTcpWriteWait *, uint32_t source);
 XRAY_API void xrt_native_net_tcp_write_drop(XrtNativeTcpWriteWait *);
 
+struct XrtUdpSend;
+typedef struct XrtNativeUdpSendWait {
+    struct XrtUdpSend *operation;
+    XrtManagedHeader *bytes;
+    XrtTaskHandle ready;
+    XrtTaskResult cancellation;
+    uint32_t source;
+} XrtNativeUdpSendWait;
+
+typedef struct XrtNativeUdpSendCall {
+    const XrtValueImage *image;
+    uint32_t connection_type;
+    XrtManagedHeader *connection, *bytes;
+    const struct XrtStringBacking *address;
+    int64_t port, deadline_ms;
+} XrtNativeUdpSendCall;
+
+XRAY_API XrtManagedStatus xrt_native_net_udp_send_begin(XrtNativeUdpSendWait *,
+    const XrtNativeUdpSendCall *, uint32_t source);
+XRAY_API void xrt_native_net_udp_send_resume(XrtNativeUdpSendWait *, XrtTaskResult wake);
+XRAY_API int64_t xrt_native_net_udp_send_finish(XrtNativeUdpSendWait *, uint32_t source);
+XRAY_API void xrt_native_net_udp_send_drop(XrtNativeUdpSendWait *);
+
 typedef struct XrtNativeUdpBindCall {
     const XrtValueImage *image;
     uint32_t result_type;
