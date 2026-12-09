@@ -15,7 +15,7 @@ add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_location
     xnative_array_backing.c xnative_array_ops.c xnative_array_slice.c xnative_map_backing.c xnative_set_backing.c xnative_value_plan.c xnative_value_image.c xnative_capture_backing.c
     xnative_class_array.c xnative_host_path.c xnative_host_file.c xnative_host_file_publish.c
     xnative_host_nullable.c xnative_host_environment.c xnative_host_stat.c
-    xnative_host_temp.c xnative_host_links.c xnative_host_directory.c xnative_host_pipe.c
+    xnative_host_temp.c xnative_host_links.c xnative_host_directory.c xnative_host_pipe.c xnative_host_process.c
     xnative_net_listener.c xnative_buffer_storage.c xnative_unicode.c
     "${PROJECT_SOURCE_DIR}/src/base/xunicode.c"
     "${PROJECT_SOURCE_DIR}/src/os/os_net_resolve.c"
@@ -31,6 +31,7 @@ add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_location
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_temp_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/directory_owned_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/pipe_owned_${native_filesystem_platform}.c"
+    "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/process_owned_${native_filesystem_platform}.c"
     ${native_pipe_dependencies}
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/proc_self_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/system_${native_filesystem_platform}.c"
@@ -70,6 +71,7 @@ else()
     target_compile_definitions(xray_native_runtime_objects PRIVATE _POSIX_C_SOURCE=200809L)
     target_sources(xray_native_runtime_objects PRIVATE "${PROJECT_SOURCE_DIR}/src/os/os_net_connect.c"
         "${PROJECT_SOURCE_DIR}/src/os/unix/exec_fd_unix.c"
+        "${PROJECT_SOURCE_DIR}/src/os/unix/proc_unix.c"
         "${PROJECT_SOURCE_DIR}/src/os/unix/net_readiness_unix.c")
     if(APPLE)
         # The process provider resolves the executable path through this helper.

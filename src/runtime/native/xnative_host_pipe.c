@@ -44,19 +44,6 @@ typedef struct XrtHostPipeTransfer {
     bool cancelling;
 } XrtHostPipeTransfer;
 
-/* Tokens do not recycle even across roots, so a late close cannot identify
- * an unrelated pipe when the operating system reuses one of its handles. */
-static atomic_uint_fast64_t pipe_sequence;
-
-static int64_t pipe_reserve_tokens(void) {
-    uint_fast64_t count = atomic_load_explicit(&pipe_sequence, memory_order_relaxed);
-    while (count <= INT64_MAX - 2) {
-        if (atomic_compare_exchange_weak_explicit(&pipe_sequence, &count, count + 2,
-                memory_order_relaxed, memory_order_relaxed)) return (int64_t)count + 1;
-    }
-    return 0;
-}
-
 static void pipe_link(XrtHostPipes *pipes, XrtHostPipe *pipe) {
     xr_lock_acquire(&pipes->lock);
     pipe->next = pipes->first;
@@ -168,7 +155,7 @@ XR_FUNC XrtHostPipeOpenResult xrt_host_pipe_open(uint32_t source) {
     void *memory = NULL;
     XrOsIoStatus status = policy.alloc(policy.context, sizeof(XrtHostPipe), &memory);
     if (status != XR_OS_IO_OK) return (XrtHostPipeOpenResult){.host=status,.source=source};
-    int64_t token = pipe_reserve_tokens();
+    int64_t token = xrt_host_token_reserve(2);
     if (!token) {
         policy.free(policy.context, memory);
         return (XrtHostPipeOpenResult){.host=XR_OS_IO_OVERFLOW,.source=source};

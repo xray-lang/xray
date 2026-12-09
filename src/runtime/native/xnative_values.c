@@ -28,6 +28,7 @@
 #include "xnative_host_environment.h"
 #include "xnative_host_directory.h"
 #include "xnative_host_pipe.h"
+#include "xnative_host_process.h"
 #include "xnative_host_file.h"
 #include "xnative_host_stat.h"
 #include "xnative_host_io.h"
@@ -93,6 +94,7 @@ struct XrtNativeValues {
     XrOsFileMetadataOwner metadata;
     XrtHostDirectories directories;
     XrtHostPipes pipes;
+    XrtHostProcesses processes;
     /* Handles that runners other than the entry thread left retained. */
     struct MetadataSpill *spilled;
     struct MetadataSpill *pending_path_mutations;
@@ -106,6 +108,17 @@ typedef struct MetadataSpill {
     XrOsFileMetadataOwner owner;
 } MetadataSpill;
 static XR_THREAD_LOCAL XrtValueBinding value_binding;
+static atomic_uint_fast64_t host_token_sequence;
+
+XR_FUNC int64_t xrt_host_token_reserve(unsigned consecutive) {
+    XR_CHECK(consecutive == 1 || consecutive == 2, "host owners reserve one token or a pair of pipe endpoints");
+    uint_fast64_t sequence = atomic_load_explicit(&host_token_sequence, memory_order_relaxed);
+    while (sequence <= (uint_fast64_t)INT64_MAX - consecutive) {
+        if (atomic_compare_exchange_weak_explicit(&host_token_sequence, &sequence, sequence + consecutive,
+                memory_order_relaxed, memory_order_relaxed)) return (int64_t)sequence + 1;
+    }
+    return 0;
+}
 XR_FUNC XrtValueBinding xrt_value_root_bind(XrtValueBinding binding) {
     XrtValueBinding previous = value_binding;
     value_binding = binding;
@@ -349,7 +362,7 @@ XR_FUNC bool xrt_native_values_prepared(const XrtValueRoot *owner) {
             !atomic_load_explicit(&owner->managed->images, memory_order_acquire) &&
             !atomic_load_explicit(&owner->managed->environments, memory_order_acquire) &&
             !owner->managed->directories.first && !owner->managed->environment_snapshots &&
-            !owner->managed->pipes.first && !owner->managed->pipes.retained_transfers &&
+            !owner->managed->pipes.first && !owner->managed->pipes.retained_transfers && !owner->managed->processes.first &&
             !atomic_load_explicit(&owner->managed->literals.tables, memory_order_acquire)));
 }
 XR_FUNC XrtHostDirectories *xrt_native_values_directories(XrtValueRoot *owner, XrtBillingOwner **billing) {
@@ -362,6 +375,12 @@ XR_FUNC XrtHostPipes *xrt_native_values_pipes(XrtValueRoot *owner, XrtBillingOwn
         return NULL;
     if (billing) *billing = owner->managed->billing;
     return &owner->managed->pipes;
+}
+XR_FUNC XrtHostProcesses *xrt_native_values_processes(XrtValueRoot *owner, XrtBillingOwner **billing) {
+    if (!xrt_value_root_storage_empty(owner) || owner->implicit || !owner->managed || owner->managed->retired)
+        return NULL;
+    if (billing) *billing = owner->managed->billing;
+    return &owner->managed->processes;
 }
 XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *owner, const XrtBackingTypes **output) {
     if (!native_values_accepts_work(owner) || !output || *output) return XRT_MANAGED_ARGUMENT;
@@ -3322,10 +3341,12 @@ static XrOsIoStatus native_value_root_drain(XrtValueRoot *owner, XrtMetadataClos
         owner->draining = false;
         return snapshot_status;
     }
+    XrOsIoStatus process_status = xrt_host_processes_drain(&values->processes, billing);
     XrOsIoStatus directory_status = xrt_host_directory_drain(&values->directories, billing);
     XrOsIoStatus pipe_status = xrt_host_pipes_drain(&values->pipes, billing);
-    XrOsIoStatus status = directory_status != XR_OS_IO_OK ? directory_status : pipe_status;
-    if (values->directories.first || values->pipes.first || values->pipes.retained_transfers) {
+    XrOsIoStatus status = process_status != XR_OS_IO_OK ? process_status : directory_status;
+    if (status == XR_OS_IO_OK) status = pipe_status;
+    if (values->processes.first || values->directories.first || values->pipes.first || values->pipes.retained_transfers) {
         owner->draining = false;
         return status;
     }

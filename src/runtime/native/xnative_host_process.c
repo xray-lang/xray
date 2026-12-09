@@ -1,0 +1,226 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://www.xray-lang.org
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xnative_host_process.c - Process groups published only to their owning Root
+ */
+#include "xnative_host_process.h"
+#include "xnative_execution.h"
+#include "xnative_host_io.h"
+#include "xnative_task_record.h"
+#include "xnative_values.h"
+#include "base/xchecks.h"
+#include "os/os_time.h"
+
+struct XrtHostProcess {
+    XrtHostProcess *next;
+    XrOsProcessOwner child;
+    XrtHostPipeStdio staged_stdio;
+    int64_t token;
+    bool busy;
+};
+
+typedef struct ProcessControl {
+    const XrtHostExecutionControl *host;
+    XrtTaskResult cancelled;
+    uint32_t source;
+} ProcessControl;
+
+static bool process_current(void *context) {
+    ProcessControl *control = context;
+    if (control->cancelled.kind == XRT_TASK_CANCELLED) return false;
+    if (xrt_sched_cancel_due(xrt_execution_tasks()) &&
+        xrt_native_task_take_cancel(control->source, &control->cancelled)) return false;
+    return !control->host || control->host->current(control->host->context);
+}
+
+static XrtValueRoot *process_root(uint32_t source) {
+    return xrt_value_root_active() ? xrt_execution_resource_root(source) : NULL;
+}
+
+static XrtHostProcess *process_claim(XrtHostProcesses *list, int64_t token) {
+    if (!list || token <= 0) return NULL;
+    xr_lock_acquire(&list->lock);
+    XrtHostProcess *entry = list->first;
+    while (entry && entry->token != token) entry = entry->next;
+    if (entry && entry->busy) entry = NULL;
+    if (entry) entry->busy = true;
+    xr_lock_release(&list->lock);
+    return entry;
+}
+
+static void process_release(XrtHostProcesses *list, XrtHostProcess *entry, int64_t token) {
+    xr_lock_acquire(&list->lock);
+    entry->token = token;
+    entry->busy = false;
+    xr_lock_release(&list->lock);
+}
+
+static void process_dispose(XrtHostProcesses *list, XrtHostProcess *entry, const XrOsIoPolicy *policy) {
+    XR_CHECK(entry->busy && !entry->child.state, "only the claimed, closed process can leave its Root");
+    xr_lock_acquire(&list->lock);
+    XrtHostProcess **link = &list->first;
+    while (*link != entry) {
+        XR_CHECK(*link, "a busy process remains registered in its Root");
+        link = &(*link)->next;
+    }
+    *link = entry->next;
+    xr_lock_release(&list->lock);
+    xrt_billing_finalizer_unregister(policy->context);
+    policy->free(policy->context, entry);
+}
+
+static XrOsIoStatus process_retire(XrtHostProcess *entry, bool *closed) {
+    const XrOsIoStatus stdio_status = xrt_host_pipe_stdio_close(&entry->staged_stdio);
+    const XrOsIoStatus child_status = xr_os_io_process_close(&entry->child, closed);
+    if (stdio_status != XR_OS_IO_OK) return stdio_status;
+    return child_status;
+}
+
+static XrOsIoStatus process_billing_status(XrtManagedStatus status) {
+    switch (status) {
+    case XRT_MANAGED_LIMIT: return XR_OS_IO_MEMORY_LIMIT;
+    case XRT_MANAGED_OOM: return XR_OS_IO_OUT_OF_MEMORY;
+    case XRT_MANAGED_OVERFLOW: return XR_OS_IO_OVERFLOW;
+    default: return XR_OS_IO_BAD_ARGUMENT;
+    }
+}
+
+static XrOsIoStatus process_prepare(XrtHostProcess *entry, const XrtHostProcessRequest *request,
+    const XrOsIoPolicy *policy, ProcessControl *control, bool *created) {
+    bool attached = false;
+    XrOsIoStatus status = xrt_host_pipe_stdio_copy(&request->stdio, &entry->staged_stdio,
+        &attached, control->source);
+    if (status == XR_OS_IO_OK && attached) {
+        XrOsProcessRequest launch = request->launch;
+        for (size_t stream = 0; stream < 3; ++stream) {
+            launch.streams[stream] = entry->staged_stdio.streams[stream].handle;
+            launch.redirected[stream] = request->stdio.redirected[stream];
+        }
+        const XrOsProcessQuery query = {control, process_current};
+        status = request->shell
+            ? xr_os_io_process_prepare_shell(policy, &query, &launch, request->shell, &entry->child, created)
+            : xr_os_io_process_prepare(policy, &query, &launch, &entry->child, created);
+    }
+    XrOsIoStatus retired = xrt_host_pipe_stdio_close(&entry->staged_stdio);
+    return status == XR_OS_IO_OK ? retired : status;
+}
+
+XR_FUNC XrtHostProcessStart xrt_host_process_spawn(const XrtHostProcessRequest *request, uint32_t source) {
+    XrtValueRoot *root = process_root(source);
+    if (!root || root->implicit || !request) return (XrtHostProcessStart){.status=XR_OS_IO_BAD_ARGUMENT};
+    for (size_t stream = 0; stream < 3; ++stream)
+        if (request->launch.redirected[stream] || request->launch.streams[stream])
+            return (XrtHostProcessStart){.status=XR_OS_IO_BAD_ARGUMENT};
+    ProcessControl control = {.host=xrt_execution_host_control(), .source=source};
+    if (!process_current(&control)) return (XrtHostProcessStart){.status=XR_OS_IO_CANCELLED,.cancelled=control.cancelled};
+
+    XrtBillingOwner *billing = NULL;
+    const XrtManagedStatus prepared = xrt_native_values_prepare(root, &billing);
+    if (prepared != XRT_MANAGED_OK) return (XrtHostProcessStart){.status=process_billing_status(prepared)};
+    XrtHostProcesses *list = xrt_native_values_processes(root, NULL);
+    XR_CHECK(list, "a prepared explicit Root has a process list");
+    const int64_t token = xrt_host_token_reserve(1);
+    if (!token) return (XrtHostProcessStart){.status=XR_OS_IO_OVERFLOW};
+
+    const XrOsIoPolicy policy = xrt_host_io_policy(billing);
+    void *storage = NULL;
+    XrOsIoStatus status = policy.alloc(policy.context, sizeof(XrtHostProcess), &storage);
+    if (status != XR_OS_IO_OK) return (XrtHostProcessStart){.status=status};
+    XrtHostProcess *entry = storage;
+    *entry = (XrtHostProcess){.busy=true};
+    xrt_billing_finalizer_register(billing);
+    xr_lock_acquire(&list->lock);
+    entry->next = list->first;
+    list->first = entry;
+    xr_lock_release(&list->lock);
+
+    bool created = false;
+    status = process_prepare(entry, request, &policy, &control, &created);
+    if (status == XR_OS_IO_OK && !process_current(&control)) status = XR_OS_IO_CANCELLED;
+    if (status == XR_OS_IO_OK && created) {
+        status = xr_os_io_process_start(&entry->child);
+        if (status == XR_OS_IO_OK) {
+            process_release(list, entry, token);
+            return (XrtHostProcessStart){.token=token};
+        }
+        if (status == XR_OS_IO_NOT_FOUND) status = XR_OS_IO_OK;
+    }
+
+    bool closed = false;
+    const XrOsIoStatus retired = process_retire(entry, &closed);
+    if (retired == XR_OS_IO_OK && closed) process_dispose(list, entry, &policy);
+    else process_release(list, entry, 0);
+    return (XrtHostProcessStart){.status=status == XR_OS_IO_OK ? retired : status, .cancelled=control.cancelled};
+}
+
+XR_FUNC XrOsIoStatus xrt_host_process_poll(int64_t token, XrOsProcessProgress *output, uint32_t source) {
+    XrtHostProcesses *list = xrt_native_values_processes(process_root(source), NULL);
+    XrtHostProcess *entry = output ? process_claim(list, token) : NULL;
+    if (!entry) return XR_OS_IO_BAD_ARGUMENT;
+    const XrtHostExecutionControl *control = xrt_execution_host_control();
+    XrOsProcessProgress observed = {0};
+    XrOsIoStatus status = XR_OS_IO_CANCELLED;
+    if (!control || control->current(control->context)) {
+        status = xr_os_io_process_poll(&entry->child, &observed);
+        if (status == XR_OS_IO_OK && control && !control->current(control->context)) status = XR_OS_IO_CANCELLED;
+    }
+    process_release(list, entry, token);
+    if (status == XR_OS_IO_OK) *output = observed;
+    return status;
+}
+
+XR_FUNC XrOsIoStatus xrt_host_process_kill(int64_t token, int64_t signal, bool *sent, uint32_t source) {
+    XrtHostProcesses *list = xrt_native_values_processes(process_root(source), NULL);
+    XrtHostProcess *entry = sent ? process_claim(list, token) : NULL;
+    if (!entry) return XR_OS_IO_BAD_ARGUMENT;
+    const XrtHostExecutionControl *control = xrt_execution_host_control();
+    XrOsIoStatus status = XR_OS_IO_CANCELLED;
+    if (!control || control->current(control->context)) status = xr_os_io_process_kill(&entry->child, signal, sent);
+    process_release(list, entry, token);
+    return status;
+}
+
+XR_FUNC XrOsIoStatus xrt_host_process_close(int64_t token, bool *closed, uint32_t source) {
+    XrtBillingOwner *billing = NULL;
+    XrtHostProcesses *list = xrt_native_values_processes(process_root(source), &billing);
+    XrtHostProcess *entry = closed ? process_claim(list, token) : NULL;
+    if (!entry) return XR_OS_IO_BAD_ARGUMENT;
+    bool disposed = false;
+    const XrOsIoStatus status = process_retire(entry, &disposed);
+    if (status == XR_OS_IO_OK && disposed) {
+        const XrOsIoPolicy policy = xrt_host_io_policy(billing);
+        process_dispose(list, entry, &policy);
+    } else process_release(list, entry, token);
+    if (status == XR_OS_IO_OK) *closed = disposed;
+    return status;
+}
+
+XR_FUNC XrOsIoStatus xrt_host_processes_drain(XrtHostProcesses *list, XrtBillingOwner *billing) {
+    if (!list->first) return XR_OS_IO_OK;
+    const XrOsIoPolicy policy = xrt_host_io_policy(billing);
+    const uint64_t started = xr_time_monotonic_ns();
+    /* The last Root owner can wait for kernel retirement, independent of
+     * scheduler cancellation. A bounded wait retains exact handles on error. */
+    while (list->first) {
+        XrOsIoStatus status = XR_OS_IO_OK;
+        for (XrtHostProcess *entry = list->first, *next; entry; entry = next) {
+            next = entry->next;
+            XR_CHECK(!entry->busy, "all callers have left before Root process retirement");
+            entry->busy = true;
+            bool closed = false;
+            XrOsIoStatus result = process_retire(entry, &closed);
+            if (status == XR_OS_IO_OK) status = result;
+            if (result == XR_OS_IO_OK && closed) process_dispose(list, entry, &policy);
+            else process_release(list, entry, entry->token);
+        }
+        if (status != XR_OS_IO_OK || !list->first) return status;
+        const uint64_t now = xr_time_monotonic_ns();
+        if (!started || now < started) return XR_OS_IO_CLOCK_FAILURE;
+        if (now - started >= UINT64_C(2000000000)) return XR_OS_IO_DEADLINE;
+        xr_time_sleep_ms(1);
+    }
+    return XR_OS_IO_OK;
+}

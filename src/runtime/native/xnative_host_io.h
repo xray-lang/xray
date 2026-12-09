@@ -15,6 +15,8 @@
 
 XR_FUNC XrOsIoPolicy xrt_host_io_policy(XrtBillingOwner *);
 XR_FUNC XrXirValueStatus xrt_host_io_failure(XrOsIoStatus);
+/* Runtime resource tokens never recycle or alias another resource family. */
+XR_FUNC int64_t xrt_host_token_reserve(unsigned consecutive);
 /* Private entry shared by the register VM and matching generated C. */
 XRAY_API bool xrt_native_host_path_pair_bool(uint32_t callable, const XrtStringBacking *,
     const XrtStringBacking *, uint32_t source_id);
