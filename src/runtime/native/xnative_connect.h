@@ -124,19 +124,23 @@ XR_FUNC XrtTaskHandle xrt_tcp_write_step(XrtTcpWrite *, const uint8_t *bytes, si
 XR_FUNC XrtManagedStatus xrt_tcp_write_finish(XrtTcpWrite **, XrtTcpWriteResult *);
 XR_FUNC void xrt_tcp_write_drop(XrtTcpWrite **);
 
-typedef struct XrtUdpSend XrtUdpSend;
-typedef struct XrtUdpSendResult {
+typedef struct XrtDatagram XrtDatagram;
+typedef struct XrtDatagramResult {
     int64_t count;
+    XrOsUdpPeer peer;
     XrtTaskResult cancellation;
-} XrtUdpSendResult;
+} XrtDatagramResult;
 
 /* The operation copies the destination and retains the connection. The caller
  * supplies the same bytes at each attempt; no byte pointer survives a wait. */
-XR_FUNC XrtManagedStatus xrt_udp_send_begin(XrtUdpSend **, XrtNetPoller *, XrtManagedHeader *,
+XR_FUNC XrtManagedStatus xrt_udp_send_begin(XrtDatagram **, XrtNetPoller *, XrtManagedHeader *,
     const XrtValuePlan *, const XrOsUdpDestination *, size_t length, uint64_t absolute_deadline);
-XR_FUNC XrtTaskHandle xrt_udp_send_step(XrtUdpSend *, const uint8_t *, size_t, XrtTaskResult wake, uint32_t source);
-XR_FUNC XrtManagedStatus xrt_udp_send_finish(XrtUdpSend **, XrtUdpSendResult *);
-XR_FUNC void xrt_udp_send_drop(XrtUdpSend **);
+XR_FUNC XrtTaskHandle xrt_udp_send_step(XrtDatagram *, const uint8_t *, size_t, XrtTaskResult wake, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_udp_receive_begin(XrtDatagram **, XrtNetPoller *, XrtManagedHeader *,
+    const XrtValuePlan *, size_t capacity, uint64_t absolute_deadline);
+XR_FUNC XrtTaskHandle xrt_udp_receive_step(XrtDatagram *, uint8_t *, size_t, XrtTaskResult wake, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_datagram_finish(XrtDatagram **, XrtDatagramResult *);
+XR_FUNC void xrt_datagram_drop(XrtDatagram **);
 
 XR_FUNC XrtManagedStatus xrt_net_tcp_write_begin(XrtNativeTcpWriteWait *, const XrtNativeTcpWriteCall *,
     const XrtValuePlan *, uint32_t source);

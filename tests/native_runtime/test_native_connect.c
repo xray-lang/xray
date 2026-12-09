@@ -333,6 +333,7 @@ static XrtValueImagePlans *socket_binding(XrtBoundClass *binding) {
 #include "test_native_tcp_read.inc.c"
 #include "test_native_tcp_write.inc.c"
 #include "test_native_udp_send.inc.c"
+#include "test_native_udp_read.inc.c"
 
 static void connect_run(void *context) {
     Probe *probe = context;
@@ -405,16 +406,22 @@ int main(int argc, char **argv) {
 #ifdef XR_OS_POSIX
     if (argc == 4 && !strcmp(argv[1], "--check-accepted-fd")) return test_native_exec_fd_child(argv[2], argv[3]);
 #endif
-    CHECK(argc == 1);
+    const bool udp4 = argc == 2 && !strcmp(argv[1], "--udp-receive-v4");
+    const bool udp6 = argc == 2 && !strcmp(argv[1], "--udp-receive-v6");
+    CHECK(argc == 1 || udp4 || udp6);
 #ifdef XR_OS_POSIX
-    test_native_exec_fd(argv[0]);
-#else
-    (void)argv;
+    if (argc == 1) test_native_exec_fd(argv[0]);
 #endif
     CHECK(xr_winsock_init() == 0);
     XrtSourceLocation source={.path="connect",.path_length=7,.line=1,.column=1};
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(&source, 1, &locations) == XRT_LOCATION_OK);
+    if (udp4 || udp6) {
+        const int result = test_udp_read(locations, udp6);
+        xrt_locations_release(locations);
+        xr_winsock_cleanup();
+        return result;
+    }
     const ConnectMode modes[] = {ACCEPT, REFUSE, DEADLINE, CANCEL};
     for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
         Probe probe = {.mode=modes[i],.provider_fd=XR_INVALID_SOCKET};

@@ -112,7 +112,7 @@ typedef struct XrtConnectSocket {
     XrtManagedHeader *encrypted;
     XrtTcpRead *reader;
     XrtTcpWrite *writer;
-    XrtDatagramWatch *datagrams;
+    XrtDatagramWatch *datagrams, *datagram_reader;
     XrtDatagramSocket *datagram_socket;
     XrtNetReadiness *secure_io_wait;
     XrOsConnectStatus status;
@@ -616,7 +616,7 @@ XR_FUNC void xrt_connect_secure_io_complete(XrtManagedHeader *header, const XrtM
 
 #include "xnative_tcp_read.inc.c"
 #include "xnative_tcp_write.inc.c"
-#include "xnative_udp_send.inc.c"
+#include "xnative_datagram.inc.c"
 
 static void connect_request_drop(XrtConnectRequest *request) {
     if (atomic_fetch_sub_explicit(&request->references, 1u, memory_order_acq_rel) != 1u) return;

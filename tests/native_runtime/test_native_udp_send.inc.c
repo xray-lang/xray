@@ -34,10 +34,10 @@ XR_FUNC ssize_t xr_os_udp_send(xr_socket_t socket, const XrOsUdpDestination *des
 typedef enum UdpWakeCase { UDP_SEND_NOW, UDP_WAIT_CANCEL, UDP_WAIT_ABANDON } UdpWakeCase;
 
 typedef struct UdpSendProbe {
-    XrtUdpSend *operation;
+    XrtDatagram *operation;
     const uint8_t *bytes;
     size_t length;
-    XrtUdpSendResult result;
+    XrtDatagramResult result;
     UdpWakeCase wake_case;
     bool registered;
 } UdpSendProbe;
@@ -50,7 +50,7 @@ typedef struct UdpSendCase {
 
 static void drop_udp_send_test(void *context) {
     UdpSendProbe *probe = context;
-    xrt_udp_send_drop(&probe->operation);
+    xrt_datagram_drop(&probe->operation);
 }
 
 static XrtTaskStep resume_udp_send_test(void *context, XrtTaskResult wake) {
@@ -61,13 +61,13 @@ static XrtTaskStep resume_udp_send_test(void *context, XrtTaskResult wake) {
     if (wait == XRT_TASK_PARKED) {
         probe->registered = true;
         if (probe->wake_case == UDP_WAIT_ABANDON) {
-            xrt_udp_send_drop(&probe->operation);
+            xrt_datagram_drop(&probe->operation);
             return (XrtTaskStep){0};
         }
     }
     if (wait) return (XrtTaskStep){.wait_for = wait, .resume = resume_udp_send_test,
         .frame = probe, .drop_frame = drop_udp_send_test, .wait_source = 1};
-    CHECK(xrt_udp_send_finish(&probe->operation, &probe->result) == XRT_MANAGED_OK);
+    CHECK(xrt_datagram_finish(&probe->operation, &probe->result) == XRT_MANAGED_OK);
     return (XrtTaskStep){.result = probe->result.cancellation};
 }
 
@@ -163,7 +163,7 @@ static void send_udp_loopback(void *context) {
     /* Two started sends hold the same descriptor. Closing the logical owner
      * must prevent both sends while allowing each to retire its own lease. */
     probe = (UdpSendProbe){.bytes = packet, .length = sizeof(packet)};
-    XrtUdpSend *abandoned = NULL;
+    XrtDatagram *abandoned = NULL;
     CHECK(xrt_udp_send_begin(&probe.operation, poller, sender, binding.plan, &target, probe.length, 0) ==
         XRT_MANAGED_OK);
     CHECK(xrt_udp_send_begin(&abandoned, poller, sender, binding.plan, &target, 0, 0) == XRT_MANAGED_OK);
@@ -175,7 +175,7 @@ static void send_udp_loopback(void *context) {
     CHECK(udp_test_socket_is_open(descriptor) && xrt_billing_finalizer_count(billing) == before + 1);
     check_udp_send_result(scheduler, &probe, -1);
     CHECK(udp_test_socket_is_open(descriptor) && xrt_billing_finalizer_count(billing) == before + 1);
-    xrt_udp_send_drop(&abandoned);
+    xrt_datagram_drop(&abandoned);
     /* A previously abandoned readiness registration can retire its native
      * lease after its task returns. Observe the finalizer's acknowledgement. */
     const uint64_t end = xr_time_monotonic_ms() + 1500;

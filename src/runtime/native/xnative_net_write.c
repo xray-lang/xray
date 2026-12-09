@@ -149,16 +149,16 @@ XRAY_API void xrt_native_net_udp_send_resume(XrtNativeUdpSendWait *wait, XrtTask
 
 XRAY_API void xrt_native_net_udp_send_drop(XrtNativeUdpSendWait *wait) {
     if (!wait) return;
-    xrt_udp_send_drop(&wait->operation);
+    xrt_datagram_drop(&wait->operation);
     xrt_managed_drop(wait->bytes);
     *wait = (XrtNativeUdpSendWait){0};
 }
 
 XRAY_API int64_t xrt_native_net_udp_send_finish(XrtNativeUdpSendWait *wait, uint32_t source) {
     if (!wait || wait->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    XrtUdpSendResult result = {.count=-1,.cancellation=wait->cancellation};
+    XrtDatagramResult result = {.count=-1,.cancellation=wait->cancellation};
     XrtManagedStatus status = result.cancellation.kind == XRT_TASK_CANCELLED ? XRT_MANAGED_OK :
-        xrt_udp_send_finish(&wait->operation, &result);
+        xrt_datagram_finish(&wait->operation, &result);
     xrt_native_net_udp_send_drop(wait);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     xrt_native_task_check_result(result.cancellation, source);

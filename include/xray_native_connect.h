@@ -103,9 +103,9 @@ XRAY_API void xrt_native_net_tcp_write_resume(XrtNativeTcpWriteWait *, XrtTaskRe
 XRAY_API int64_t xrt_native_net_tcp_write_finish(XrtNativeTcpWriteWait *, uint32_t source);
 XRAY_API void xrt_native_net_tcp_write_drop(XrtNativeTcpWriteWait *);
 
-struct XrtUdpSend;
+struct XrtDatagram;
 typedef struct XrtNativeUdpSendWait {
-    struct XrtUdpSend *operation;
+    struct XrtDatagram *operation;
     XrtManagedHeader *bytes;
     XrtTaskHandle ready;
     XrtTaskResult cancellation;
