@@ -70,6 +70,8 @@ def main() -> None:
         cases.append(("capture_close", b"capture pipe endpoint roles\n", []))
         cases.append(("capture_close_defer", b"[0, 255, 64, 0]\nboth capture defers retired their endpoints\n", []))
         cases.append(("capture_constructor_defer", b"[0, 255, 128, 0]\nguarded Pipe construction and EOF\n", []))
+        cases.append(("capture_read_defer", b"[0, 255, 128]\nguarded Pipe read cap and EOF\n", []))
+        cases.append(("capture_read_cancel_defer", b"guarded Pipe read cancelled and cleaned up\n", []))
         cases.append(("exec_spawn", b"spawn cleanup\n" * 2 + b"write close cleanup\n" * 4
                       + b"shell helper exit and capture\n", []))
         cases.append(("pipe_endpoints_defer", b"pipe endpoint cleanup\nverified both endpoint roles\n", []))
@@ -95,6 +97,13 @@ def main() -> None:
         assert wrapper_c.count("xrt_native_pipe_call_checked(") == 1
         assert wrapper_c.count("xrt_native_pipe_call_failure(") == 1
         assert wrapper_c.count("xrt_native_pipe_open(") == 1
+        checked_read = work / "pipe-read-source.c"
+        emitted_read = run([binary, "build", "-c", fixtures / "capture_read_defer.xr", "-o", checked_read],
+                           work, "checked-read-source", capture_env)
+        assert emitted_read[0] == 0 and not emitted_read[2], emitted_read
+        read_c = checked_read.read_text(encoding="utf-8")
+        assert read_c.count("xrt_native_pipe_read_begin_checked(") == 1
+        assert read_c.count("xrt_native_pipe_read_finish_checked(") == 1
         checked_spawn = work / "exec-spawn-source.c"
         emitted_spawn = run([binary, "build", "-c", fixtures / "exec_spawn.xr", "-o", checked_spawn],
                             work, "exec-spawn-source", capture_env)
@@ -120,12 +129,15 @@ def main() -> None:
             program = cwd / ("probe.exe" if os.name == "nt" else "probe")
             case_env = capture_env if name in {
                 "capture_close", "capture_close_defer", "capture_constructor_defer", "exec_spawn",
+                "capture_read_defer", "capture_read_cancel_defer",
                 "pipe_endpoints_defer", "guarded_open", "guarded_open_exhaustion", "shell_spawn",
             } else env
             if name == "argv_spawn":
                 case_env = dict(case_env, XRAY_PROCESS_PROBE_EXE=sys.executable,
                                 XRAY_PROCESS_PROBE_SCRIPT=str(fixtures / "argv_child.py"))
-            runtime_env = dict(case_env, XRAY_WORKERS="1") if name in {"read_cancel", "write_cancel"} else case_env
+            runtime_env = dict(case_env, XRAY_WORKERS="1") if name in {
+                "read_cancel", "write_cancel", "capture_read_cancel_defer",
+            } else case_env
             vm = run([*wrapper, binary, "run", source], cwd, "vm", runtime_env)
             built = run([binary, "build", "--native", source, "-o", program], cwd, "build", case_env)
             assert built[0] == 0 and not built[2] and program.is_file(), (vm, built)
@@ -181,6 +193,17 @@ def main() -> None:
                      work, "reversed-endpoints-build", capture_env)
         assert vm == native and vm[0] == 1 and not vm[1] and not reversed_output.exists(), (vm, native)
         assert vm[2].endswith(b"checked Pipe constructor must preserve the endpoint roles in the new Pipe\n"), vm
+
+        read_call = b"return __pipeRead(this._readHandle, maxBytes)"
+        assert original.count(read_call) == 1
+        sys_module.write_bytes(original.replace(read_call, b"return __pipeRead(this._writeHandle, maxBytes)"))
+        read = fixtures / "capture_read_defer.xr"
+        read_output = work / "unsupported-read-role.out"
+        vm = run([binary, "run", read], work, "unsupported-read-role-vm", capture_env)
+        native = run([binary, "build", "--native", read, "-o", read_output],
+                     work, "unsupported-read-role-build", capture_env)
+        assert vm == native and vm[0] == 1 and not vm[1] and not read_output.exists(), (vm, native)
+        assert vm[2].endswith(b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n"), vm
 
 
 if __name__ == "__main__":

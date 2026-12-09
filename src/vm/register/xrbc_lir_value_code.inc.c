@@ -95,6 +95,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
                 instruction.op == XR_LIR_HOST_PIPE_OPEN || instruction.op == XR_LIR_HOST_PIPE_CLOSE ||
                 instruction.op == XR_LIR_HOST_PIPE_CLEANUP_CLOSE || instruction.op == XR_LIR_HOST_PIPE_CLEANUP_FINISH ||
                 instruction.op == XR_LIR_HOST_PIPE_READ || instruction.op == XR_LIR_HOST_PIPE_WRITE ||
+                instruction.op == XR_LIR_CHECKED_PIPE_READ ||
                 instruction.op == XR_LIR_HOST_ONCE_GATE || instruction.op == XR_LIR_HOST_ONCE_ACQUIRE ||
                 instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
                 (instruction.op >= XR_LIR_HOST_DIRECTORY_FRAME && instruction.op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
@@ -1143,6 +1144,12 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = i->op == XR_LIR_CHECKED_EMPTY_ARRAY ?
             XR_RBC_VALUE_CHECKED_EMPTY_ARRAY : XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED;
         return rbc_lir_checked_primitive(c,i,access);
+    case XR_LIR_CHECKED_PIPE_READ:
+        *handled = true;
+        access.operation = XR_RBC_VALUE_CHECKED_PIPE_READ;
+        access.source = i->operands[0];
+        access.index = i->operands[1];
+        return rbc_lir_checked_primitive(c, i, access);
     case XR_LIR_MANAGED_FAILURE:
         access.operation = XR_RBC_VALUE_MANAGED_FAILURE;
         access.index = (uint32_t)i->bits;

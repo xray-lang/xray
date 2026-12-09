@@ -1091,6 +1091,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_HOST_PIPE_READ:
             return v->bits == XR_NATIVE_CALLABLE_SYS_PIPE_READ && a == XR_LIR_I64 && b == XR_LIR_I64 &&
                 xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
+        case XR_LIR_CHECKED_PIPE_READ:
+            return !f->cleanup_owner && !v->bits && v->source.path_length && v->source.line && v->source.column &&
+                a == XR_LIR_I64 && b == XR_LIR_I64 && xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
         case XR_LIR_HOST_PIPE_WRITE:
             return v->bits == XR_NATIVE_CALLABLE_SYS_PIPE_WRITE && a == XR_LIR_I64 && b == XR_LIR_ARRAY &&
                 f->values[v->operands[1] - 1].array_element == XR_LIR_U8 && v->type == XR_LIR_I64;
@@ -1229,7 +1232,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_CHECKED_NULLABLE_I64_UNWRAP:
             return v->type == XR_LIR_I64 && xr_lir_internal_optional_i64_field(m, a);
         case XR_LIR_MANAGED_FAILURE:
-            return v->type == XR_LIR_UNIT && a == XR_LIR_U64 && v->bits <= XR_LIR_MANAGED_PIPE_ROOT &&
+            return v->type == XR_LIR_UNIT && a == XR_LIR_U64 && v->bits <= XR_LIR_MANAGED_PIPE_READ &&
                 (v->operand_count == 1 || (!v->bits && v->operand_count == 2 && b == XR_LIR_U64));
         case XR_LIR_HOST_DIRECTORY_FRAME: return v->type == XR_LIR_UNIT;
         case XR_LIR_HOST_DIRECTORY_NEXT_CHECKED:

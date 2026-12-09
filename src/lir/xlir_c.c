@@ -1068,7 +1068,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_NET_TLS_HANDSHAKE: case XR_LIR_NET_TLS_READ_OWNED: case XR_LIR_NET_TCP_READ_OWNED:
         case XR_LIR_NET_STREAM_READ_OWNED: case XR_LIR_NET_WRITE: case XR_LIR_NET_READ_INTO:
         case XR_LIR_HOST_ONCE_ACQUIRE:
-        case XR_LIR_HOST_PIPE_READ: case XR_LIR_HOST_PIPE_WRITE:
+        case XR_LIR_HOST_PIPE_READ: case XR_LIR_HOST_PIPE_WRITE: case XR_LIR_CHECKED_PIPE_READ:
         case XR_LIR_SLEEP: case XR_LIR_TASK_YIELD: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
         case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
         case XR_LIR_SCOPE_JOIN_CHECK: case XR_LIR_SCOPE_FINISH_OK:
@@ -1115,7 +1115,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->channels = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             }
-            if (v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE) {
+            if (v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE ||
+                v->op == XR_LIR_CHECKED_PIPE_READ) {
                 c->pipe_transfers = c->arrays = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             }

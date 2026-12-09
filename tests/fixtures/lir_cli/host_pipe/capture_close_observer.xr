@@ -28,3 +28,15 @@ export fn closeCaptureWriteForProbe(write: i64) -> bool {
     defer { print("write close cleanup") }
     return __execPipeCloseWrite(write)
 }
+
+export fn readCaptureInScopeForProbe(read: i64, write: i64, length: i64) -> Array<u8>? {
+    defer { __execPipeClose(read, write) }
+    const pipe = Pipe(read, write)
+    return pipe.read(length)
+}
+
+export fn waitCaptureInScopeForProbe(read: i64, write: i64) {
+    defer { __execPipeClose(read, write) }
+    const pipe = Pipe(read, write)
+    pipe.read(8)
+}

@@ -2415,8 +2415,11 @@ static XrRbcStatus rbc_value_report_managed_failure(XrRbcStack *stack, const XrR
         stack->pipe_call.caller = NULL;
         xrt_execution_rethrow_take(&stack->pipe_call.original);
     }
+    if (access.index == XR_LIR_MANAGED_PIPE_ROOT || access.index == XR_LIR_MANAGED_PIPE_READ) {
+        if (fault->bits != 1) return XR_RBC_INVALID;
+        xrt_native_pipe_call_failure(1);
+    }
     if (access.index == XR_LIR_MANAGED_PIPE_OPEN) xrt_native_pipe_open_failure(fault->bits);
-    if (access.index == XR_LIR_MANAGED_PIPE_ROOT) xrt_native_pipe_call_failure(fault->bits);
     if (access.index == XR_LIR_MANAGED_NULL_UNWRAP) {
         if (fault->bits != 1) return XR_RBC_INVALID;
         xrt_null_unwrap(source);
@@ -3209,8 +3212,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (preparation != XRT_MANAGED_OK) {
             frame = &stack->frames[stack->depth - 1];
             uint64_t fault = (uint64_t)preparation;
-            if (operation.operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN &&
-                operation.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN) {
+            if (operation.operation == XR_RBC_VALUE_CHECKED_PIPE_READ ||
+                (operation.operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN &&
+                 operation.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN)) {
                 xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(preparation), source);
                 fault = 1;
             }
@@ -4217,14 +4221,17 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_HOST_PIPE_OPEN:
         status = rbc_value_host_pipe_open(module, stack, activation, access.result, source, NULL, false);
         break;
+    case XR_RBC_VALUE_CHECKED_PIPE_READ:
     case XR_RBC_VALUE_HOST_PIPE_READ: case XR_RBC_VALUE_HOST_PIPE_WRITE: {
+        const bool checked = access.operation == XR_RBC_VALUE_CHECKED_PIPE_READ;
+        bool begun = true;
         bool write = access.operation == XR_RBC_VALUE_HOST_PIPE_WRITE;
         if (stack->guarded_wait) {
             stack->resuming_wait = false;
             xrt_native_pipe_resume(&stack->pipe_wait, stack->guarded_dependency);
             stack->guarded_dependency = (XrtTaskResult){0};
         } else {
-            rbc_cancel_point(module, stack, source);
+            if (!checked) rbc_cancel_point(module, stack, source);
             int64_t token = xr_rbc_signed(rbc_value_register(stack, activation, access.source)->bits);
             if (write) {
                 const XrtManagedHeader *bytes = NULL;
@@ -4234,8 +4241,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
                 if (status == XRT_MANAGED_OK)
                     status = xrt_native_pipe_write_begin(&stack->pipe_wait, token, bytes, source);
             } else {
-                int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits);
-                status = xrt_native_pipe_read_begin(&stack->pipe_wait, token, length, source);
+                const uint32_t operand = checked ? access.index : access.other;
+                int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, operand)->bits);
+                if (checked) begun = xrt_native_pipe_read_begin_checked(&stack->pipe_wait, token, length,
+                    (XrtTaskResult){0}, source);
+                else status = xrt_native_pipe_read_begin(&stack->pipe_wait, token, length, source);
             }
         }
         if (status != XRT_MANAGED_OK) break;
@@ -4253,8 +4263,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         } else {
             const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
             const XrtNativeFileResult output = {activation->frame, home->first_owner, home->temporary_first_owner, home->offset};
-            xrt_native_pipe_read_finish(&stack->pipe_wait, &output,
-                home->temporary_offset + offsetof(XrtHostNullableOwner, owner), source);
+            const size_t offset = home->temporary_offset + offsetof(XrtHostNullableOwner, owner);
+            if (checked) {
+                const bool completed = begun && xrt_native_pipe_read_finish_checked(&stack->pipe_wait, &output, offset, source);
+                stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = !completed;
+            } else xrt_native_pipe_read_finish(&stack->pipe_wait, &output, offset, source);
         }
         break;
     }

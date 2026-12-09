@@ -452,7 +452,7 @@ static inline bool xr_lir_checked_channel(XrLirOp op) {
 enum {
     XR_LIR_MANAGED_STATUS = 0, XR_LIR_MANAGED_SHIFT = 1, XR_LIR_MANAGED_DIRECT = 2,
     XR_LIR_MANAGED_NULL_UNWRAP = 3, XR_LIR_MANAGED_PIPE_OPEN = 4, XR_LIR_MANAGED_PIPE_CALL = 5,
-    XR_LIR_MANAGED_STRING_RECV = 6, XR_LIR_MANAGED_PIPE_ROOT = 7
+    XR_LIR_MANAGED_STRING_RECV = 6, XR_LIR_MANAGED_PIPE_ROOT = 7, XR_LIR_MANAGED_PIPE_READ = 8
 };
 
 static inline bool xr_lir_checked_sync_call(XrLirOp op) {
@@ -460,13 +460,14 @@ static inline bool xr_lir_checked_sync_call(XrLirOp op) {
 }
 
 static inline bool xr_lir_pending_cleanup_failure(XrLirOp op) {
-    return xr_lir_checked_sync_call(op) || op == XR_LIR_CHECKED_EXEC_PIPE_OPEN;
+    return xr_lir_checked_sync_call(op) || op == XR_LIR_CHECKED_EXEC_PIPE_OPEN || op == XR_LIR_CHECKED_PIPE_READ;
 }
 
 static inline uint32_t xr_lir_managed_failure_mode(XrLirOp op) {
     if (op == XR_LIR_CHECKED_PIPE_OPEN) return XR_LIR_MANAGED_PIPE_OPEN;
     if (op == XR_LIR_CHECKED_EXEC_PIPE_OPEN) return XR_LIR_MANAGED_PIPE_ROOT;
     if (xr_lir_checked_sync_call(op)) return XR_LIR_MANAGED_PIPE_CALL;
+    if (op == XR_LIR_CHECKED_PIPE_READ) return XR_LIR_MANAGED_PIPE_READ;
     if (op == XR_LIR_CHECKED_STRING_RECV) return XR_LIR_MANAGED_STRING_RECV;
     if (op == XR_LIR_CHECKED_DIRECT_CALL) return XR_LIR_MANAGED_DIRECT;
     if (op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) return XR_LIR_MANAGED_NULL_UNWRAP;

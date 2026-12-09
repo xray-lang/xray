@@ -64,7 +64,7 @@ static bool c_task_points(XrLirOp op) {
         op == XR_LIR_NET_ACCEPT || op == XR_LIR_NET_TLS_HANDSHAKE || op == XR_LIR_NET_TLS_READ_OWNED ||
         op == XR_LIR_NET_TCP_READ_OWNED || op == XR_LIR_NET_STREAM_READ_OWNED || op == XR_LIR_NET_WRITE ||
         op == XR_LIR_NET_READ_INTO ||
-        op == XR_LIR_HOST_PIPE_READ ||
+        op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_CHECKED_PIPE_READ ||
         op == XR_LIR_HOST_PIPE_WRITE || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP ||
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
         op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED || op == XR_LIR_TASK_IS_MAIN ||
@@ -723,7 +723,7 @@ static void c_task_frame(LirC *c) {
                 tcp_read = true;
 #endif
             }
-            if (v->op == XR_LIR_HOST_PIPE_READ) pipe_read = true;
+            if (v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_CHECKED_PIPE_READ) pipe_read = true;
             if (v->op == XR_LIR_HOST_PIPE_WRITE) pipe_write = true;
             if (v->op == XR_LIR_HOST_ONCE_ACQUIRE) once_acquire = true;
             if (v->op == XR_LIR_SLEEP || v->op == XR_LIR_SLEEP_GUARD) sleep = true;
@@ -1838,6 +1838,54 @@ static void c_pipe_transfer_instruction(LirC *c, const XrLirInstructionView *v, 
     }
 }
 
+static void c_checked_pipe_read(LirC *c, const XrLirInstructionView *v, uint32_t site) {
+    const XrLirModule *m = c->request->module;
+    XrLirBlockView normal, failure;
+    xr_lir_block_view(m, (XrLirBlock){m,c->function.id,v->edges[0].target}, &normal);
+    xr_lir_block_view(m, (XrLirBlock){m,c->function.id,v->edges[1].target}, &failure);
+    ++c->task_pc;
+    c_values_ensure(c, site);
+    c_text(c, "    { XrtPipeWait empty; XrtPipeWait *wait; bool completed;\n"
+        "      const int64_t token = ");
+    c_value(c, v->operands[0]);
+    c_text(c, ", length = ");
+    c_value(c, v->operands[1]);
+    c_format(c, ";\n      if (token < 0 || length < 0) {\n"
+        "        empty = (XrtPipeWait){0}; wait = &empty; goto xrl_pipe_read_publish%u; }\n",
+        c->task_pc);
+    c_text(c, "      bool fresh = !frame; XrtManagedStatus pipe_stage = XRT_MANAGED_OK;\n"
+        "      if (fresh) { void *storage = NULL;\n"
+        "        pipe_stage = xrt_native_task_frame_allocate_checked(sizeof(*frame), &storage);\n"
+        "        frame = storage; }\n"
+        "      if (pipe_stage == XRT_MANAGED_OK) {\n"
+        "        frame->pipe_token = token; frame->pipe_length = length;\n");
+    c_task_frame_fields(c, site, false, false, NULL);
+    c_text(c, "        pipe_stage = xrt_managed_frame_park(xrl_root, xrl_frame, &frame->owned);\n"
+        "        if (pipe_stage == XRT_MANAGED_OK) frame->root = xrl_root;\n"
+        "      }\n"
+        "      if (pipe_stage != XRT_MANAGED_OK) {\n"
+        "        if (fresh && frame) { xrt_native_task_frame_free(frame); frame = NULL; }\n");
+    c_format(c, "        xrt_native_pipe_read_capture_status(pipe_stage, %u); goto xrl_pipe_read_failure%u; }\n",
+        site, c->task_pc);
+    c_task_park_handle(c, "XRT_TASK_YIELD", site);
+    c_format(c, "xrl_resume%u: ;\n", c->task_pc);
+    c_text(c, "      if (frame->pipe_wait.request) { xrt_native_pipe_resume(&frame->pipe_wait, dependency); completed = true; }\n");
+    c_format(c, "      else completed = xrt_native_pipe_read_begin_checked(&frame->pipe_wait, frame->pipe_token,"
+        " frame->pipe_length, dependency, %u);\n      if (frame->pipe_wait.ready)\n", site);
+    c_task_park_handle(c, "frame->pipe_wait.ready", site);
+    c_task_resume_homes(c, site);
+    c_format(c, "      if (!completed) goto xrl_pipe_read_failure%u;\n"
+        "      wait = &frame->pipe_wait;\nxrl_pipe_read_publish%u: ;\n"
+        "      completed = xrt_native_pipe_read_finish_checked(wait", c->task_pc, c->task_pc);
+    c_nullable_destination(c, normal.parameters[0], site);
+    c_text(c, "      if (completed) {\n");
+    c_edge(c, &v->edges[0], 1, site, 1);
+    c_format(c, "      }\nxrl_pipe_read_failure%u: ;\n      v%u = UINT64_C(1);\n",
+        c->task_pc, failure.parameters[0]);
+    c_edge(c, &v->edges[1], 2, site, 1);
+    c_text(c, "    }\n");
+}
+
 static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     ++c->task_pc;
     c_text(c, "    { XrtSleepWait pending = {0};\n      ");
@@ -2377,6 +2425,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_net_wait_instruction(c, v, site); return;
     }
     if (v->op == XR_LIR_HOST_ONCE_ACQUIRE) { c_once_acquire_instruction(c, v, site); return; }
+    if (v->op == XR_LIR_CHECKED_PIPE_READ) { c_checked_pipe_read(c, v, site); return; }
     if (v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE) {
         c_pipe_transfer_instruction(c, v, site);
         return;

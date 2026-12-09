@@ -1,0 +1,24 @@
+import sys
+import time
+import { waitCaptureInScopeForProbe } from os
+
+fn readPending(read: i64, write: i64, ready: Sender<i64>) {
+    ready.send(1)
+    waitCaptureInScopeForProbe(read, write)
+}
+
+fn verify() {
+    const pipe = sys.Pipe.open()!
+    const (ready, started) = Channel<i64>(1)
+    var task = go readPending(pipe.readEnd(), pipe.writeEnd(), ready)
+    started.recv()
+    time.sleep(25)
+    assert(!pipe.closeRead(), "the guarded read must still own its endpoint")
+    task.cancel()
+    assert(task.awaitResult().ordinal == 3)
+    assert(pipe.read(1) == null, "cleanup must close the reader before task completion")
+    assert(pipe.write(Array<u8>([17])) == -1, "cleanup must also close the writer")
+    print("guarded Pipe read cancelled and cleaned up")
+}
+
+verify()

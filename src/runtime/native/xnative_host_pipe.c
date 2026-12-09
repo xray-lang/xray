@@ -11,6 +11,7 @@
 #include "xnative_host_io.h"
 #include "xnative_host_nullable.h"
 #include "xnative_array_backing.h"
+#include "xnative_status.h"
 #include "xnative_task_record.h"
 #include "xnative_values.h"
 #include "xray_native_pipe.h"
@@ -573,6 +574,51 @@ XRAY_API void xrt_native_pipe_read_finish(XrtPipeWait *output, const XrtNativeFi
     if (host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(host), source);
     if (status == XRT_MANAGED_OK) status = xrt_host_nullable_publish(&places, present);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
+typedef struct XrtPipeReadStart {
+    XrtPipeWait *wait;
+    int64_t token, length;
+    XrtTaskResult dependency;
+    uint32_t source;
+} XrtPipeReadStart;
+
+static void pipe_read_begin_turn(void *context) {
+    const XrtPipeReadStart *read = context;
+    xrt_native_task_check_result(read->dependency, read->source);
+    xrt_native_task_checkpoint(read->source);
+    const XrtManagedStatus status = xrt_native_pipe_read_begin(read->wait, read->token, read->length, read->source);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, read->source);
+}
+
+XRAY_API bool xrt_native_pipe_read_begin_checked(XrtPipeWait *wait, int64_t token, int64_t length,
+    XrtTaskResult dependency, uint32_t source) {
+    if (token < 0 || length < 0) return true;
+    XrtPipeReadStart read = {wait, token, length, dependency, source};
+    return xrt_native_pipe_call_checked(pipe_read_begin_turn, &read, source);
+}
+
+typedef struct XrtPipeReadFinish {
+    XrtPipeWait *wait;
+    const XrtNativeFileResult *result;
+    size_t owner_offset;
+    uint32_t source;
+} XrtPipeReadFinish;
+
+static void pipe_read_finish_turn(void *context) {
+    const XrtPipeReadFinish *read = context;
+    xrt_native_pipe_read_finish(read->wait, read->result, read->owner_offset, read->source);
+}
+
+XRAY_API bool xrt_native_pipe_read_finish_checked(XrtPipeWait *wait, const XrtNativeFileResult *result,
+    size_t owner_offset, uint32_t source) {
+    XrtPipeReadFinish read = {wait, result, owner_offset, source};
+    return xrt_native_pipe_call_checked(pipe_read_finish_turn, &read, source);
+}
+
+XRAY_API void xrt_native_pipe_read_capture_status(XrtManagedStatus status, uint32_t source) {
+    XR_CHECK(status != XRT_MANAGED_OK, "Pipe cleanup carries a failed staging status");
+    xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(status), source);
 }
 
 XRAY_API int64_t xrt_native_pipe_write_finish(XrtPipeWait *output, uint32_t source) {

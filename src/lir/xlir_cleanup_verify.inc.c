@@ -444,6 +444,11 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
             } else if ((xr_lir_channel_wait_guard(call->op) || call->op == XR_LIR_SLEEP_GUARD ||
                     call->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD) && *frontier && !f->cleanup_owner) {
                 continue;
+            } else if (guarded && i + 1 == count && call->op == XR_LIR_CLASS_FIELD &&
+                       block->instructions[count].view.op == XR_LIR_CHECKED_PIPE_READ) {
+                const XrLirInstructionView *read = &block->instructions[count].view;
+                if (read->operands[0] != call->result || call->bits ||
+                    !lir_pipe_class(m, f->values[call->operands[0] - 1].type)) return false;
             } else if (f->cleanup_owner && !*frontier &&
                 (call->op == XR_LIR_GO || call->op == XR_LIR_TASK_RELEASE || call->op == XR_LIR_THREAD_JOIN ||
                     (call->op == XR_LIR_SLEEP && !call->operand_count))) {
@@ -1261,6 +1266,16 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             continue;
         }
         if (xr_lir_checked_managed(term->op)) {
+            if (term->op == XR_LIR_CHECKED_PIPE_READ) {
+                const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, from);
+                const XrLirInstructionView *token = xr_lir_internal_value_definition(f, term->operands[0]);
+                if (!registration || registration->frontier || !lir_cleanup_pipe_closer(&m->functions[from - 1]) ||
+                    block->instruction_count < 2 || token != &block->instructions[block->instruction_count - 2].view ||
+                    token->op != XR_LIR_CLASS_FIELD || token->bits ||
+                    !lir_pipe_class(m, f->values[token->operands[0] - 1].type)) return false;
+                for (uint32_t p = 0; p < f->parameter_count; ++p)
+                    if (f->parameter_types[p] != XR_LIR_I64) return false;
+            }
             if (term->op == XR_LIR_CHECKED_STRING_RECV) {
                 const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, from);
                 if (!registration || registration->frontier ||

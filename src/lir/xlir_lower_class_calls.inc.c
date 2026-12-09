@@ -275,7 +275,8 @@ static bool lower_class_calls_plan(Lower *c, uint32_t function) {
         if (block->panic || block->count < 2) continue;
         for (uint32_t i = block->first; i < block->first + block->count - 1 && !has_site; ++i)
             has_site = lower_class_immediate_call(body,i) &&
-                (!block->frontier || lower_cleanup_pipe_endpoint_site(c, body, block->frontier, i));
+                (!block->frontier || lower_cleanup_pipe_endpoint_site(c, body, block->frontier, i) ||
+                 lower_cleanup_pipe_read_site(c, body, block->frontier, i));
     }
     if (!has_site) return true;
 
@@ -299,7 +300,8 @@ static bool lower_class_calls_plan(Lower *c, uint32_t function) {
         if (block->panic || block->count < 2) continue;
         for (uint32_t i = block->first; i < block->first + block->count - 1 && status == XR_XIR_OK; ++i) {
             if (uses[i] != 1 || !lower_class_immediate_call(body,i) ||
-                (block->frontier && !lower_cleanup_pipe_endpoint_site(c, body, block->frontier, i))) continue;
+                (block->frontier && !lower_cleanup_pipe_endpoint_site(c, body, block->frontier, i) &&
+                 !lower_cleanup_pipe_read_site(c, body, block->frontier, i))) continue;
             if (!c->class_method_index) {
                 status = xir_compile_class_method_index_build(closed,&c->class_method_index,NULL);
                 if (status != XR_XIR_OK) break;

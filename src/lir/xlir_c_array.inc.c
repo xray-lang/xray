@@ -486,7 +486,8 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             c_text(c, "    xrt_native_channel_send_raise(xrl_send_failure);\n");
             return;
         }
-        if (v->bits == XR_LIR_MANAGED_PIPE_CALL || v->bits == XR_LIR_MANAGED_PIPE_ROOT) {
+        if (v->bits == XR_LIR_MANAGED_PIPE_CALL || v->bits == XR_LIR_MANAGED_PIPE_ROOT ||
+            v->bits == XR_LIR_MANAGED_PIPE_READ) {
             c_text(c, "    xrt_native_pipe_call_failure(");
             c_value(c, v->operands[0]);
             c_text(c, ");\n");
