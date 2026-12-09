@@ -12,7 +12,11 @@
   "module_const_unobserved": {"exit": 0, "stdout": "alive\n", "stderr": "[Unobserved Error] task #1 (fail), result 0 at {source}:4:7\n"},
   "module_task_read": {"lowering_error": ":4:20: observable module task storage is not supported by LIR lowering yet"},
   "returned_handle": {"lowering_error": ":3:4: task owner returned from a function is not supported by LIR lowering yet"},
-  "typed_parameter": {"lowering_error": ":4:4: task handle whose worker may throw passed across a function boundary is not supported by LIR lowering yet"},
+  "typed_parameter": {"exit": 0, "stdout": "1\n", "stderr": "[Unobserved Error] task #1 (fail), result 0 at {source}:5:5\n"},
+  "typed_direct_observation": {"exit": 0, "stdout": "42\nsecond\nworker panic\ncancelled\n", "stderr": ""},
+  "typed_wrong_error": {"source_error": ":9:19: error: expression cannot satisfy its declared type"},
+  "typed_worker_argument": {"lowering_error": ":6:11: go worker argument type is not supported by LIR lowering yet"},
+  "typed_indirect_argument": {"lowering_error": ":6:11: typed Task formals require a direct call"},
   "unobserved_panic": {"exit": 1, "stdout": "1\n", "stderr": "[Unobserved Panic] task #1 (boom), result 0 at {source}:7:5\n    panic at {source}:4:5\nXR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"},
   "worker_argument": {"exit": 0, "stdout": "mixed\n40\n9\n9\n4\n", "stderr": ""},
   "worker_outlives_owner": {"exit": 0, "stdout": "launched\nreturned\n5\n", "stderr": ""}

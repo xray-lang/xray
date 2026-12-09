@@ -210,7 +210,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     }
     case XR_RBC_VALUE_TASK_POLL:
-        if (!rbc_task_state(state->state[code->locations[access.source].index])) return false;
+        if (!rbc_task_error_matches(state, code->locations[access.source].index, access.index)) return false;
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_PARALLEL_PLAN_LIMIT:
         return rbc_value_flow_bits(state, code, access.source) &&
@@ -294,16 +294,17 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_TASK_OWNER_SPAWN: {
         uint32_t slot=code->locations[access.result].index;
         if (state->state[slot]!=RBC_EMPTY) return false;
+        const XrRbcValueCode *worker=xr_rbc_module_value_code(state->module,access.index);
+        if (worker && worker->task_parameter_errors) return false;
         const uint32_t *args = rbc_value_arguments(code, access);
         for (uint32_t p = 0; p < access.count; ++p) {
             if (rbc_task_argument(state->module, code, args[p])) {
                 if (!rbc_value_flow_read(state, code, args[p], &incoming)) return false;
             } else if (code->locations[args[p]].kind == XR_RBC_VALUE_REGISTER &&
                 xr_rbc_task_handle(rbc_register_kind(state->function, code->locations[args[p]].index))) {
-                if (!rbc_task_state(state->state[code->locations[args[p]].index])) return false;
+                if (!rbc_task_error_matches(state, code->locations[args[p]].index, 0)) return false;
             } else if (!rbc_value_flow_bits(state, code, args[p])) return false;
         }
-        const XrRbcValueCode *worker=xr_rbc_module_value_code(state->module,access.index);
         state->state[slot]=RBC_TASK_OWNED;
         state->origin[slot]=worker ? worker->error_type : 0;
         return true;
@@ -695,6 +696,10 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         for (uint32_t p=0;p<access.count;++p) {
             uint32_t actual=code->arguments[access.first+p];
             if (!rbc_value_flow_read(state,code,actual,&incoming)) return false;
+            XrRbcValueLocation location = code->locations[actual];
+            if (location.kind == XR_RBC_VALUE_REGISTER &&
+                xr_rbc_task_handle(rbc_register_kind(state->function, location.index)) &&
+                !rbc_task_error_matches(state, location.index, rbc_task_formal_error(callee, p))) return false;
             if (callee && rbc_value_binding(callee, callee->parameters[p]) &&
                 rbc_value_kind(state->module, callee, callee->parameters[p]) == XRT_VALUE_CLASS &&
                 !rbc_value_flow_binding(state, code, actual, true)) return false;

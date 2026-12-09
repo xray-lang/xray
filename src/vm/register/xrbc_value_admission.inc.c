@@ -6,6 +6,8 @@
  *
  * xrbc_value_admission.inc.c - Authentic typed operations and bounded SSA places
  */
+#include "xir/xxir_task_result.h"
+
 static const XrRbcValueCode *rbc_value_code(const XrRbcModule *module, const XrRbcFunction *function) {
     size_t index = (size_t)(function - module->functions);
     if (index >= module->function_count || index > UINT32_MAX) return NULL;
@@ -254,6 +256,15 @@ static bool rbc_task_argument(const XrRbcModule *module, const XrRbcValueCode *c
     return (kind == XRT_VALUE_ATOMIC_I64 || kind == XRT_VALUE_ATOMIC_BOOL ||
         (xrt_value_kind_is_channel_endpoint(kind) && !xrt_value_kind_is_local_channel(kind))) &&
         rbc_value_inline(module,code,value,false);
+}
+static bool rbc_task_error_row(const XrRbcModule *module, uint32_t error) {
+    const XrtValueImage *image = xr_rbc_module_value_image(module);
+    return error && xr_rbc_module_code_owner(module) && image && image->types && error <= image->type_count &&
+        rbc_callable_payloadless_sum_signature(&image->types[error - 1]);
+}
+
+static uint32_t rbc_task_value_error(const XrRbcValueCode *code, uint32_t value) {
+    return code->task_value_errors && rbc_value_id(code, value) ? code->task_value_errors[value] : 0;
 }
 
 /* A worker without typed values takes scalar words, at least one of them a
@@ -1355,7 +1366,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_TASK_POLL: {
         const XrLirValueHome *result = rbc_value_home(code, a.result);
         XrtValueKind success = XRT_VALUE_UNIT;
-        return result && !a.first && !a.index && !a.count && !a.other && !a.window &&
+        return result && !a.first && rbc_task_value_error(code, a.result) == a.index &&
+            (!a.index || rbc_task_error_row(module, a.index)) && !a.count && !a.other && !a.window &&
             rbc_value_inline(module, code, a.result, true) &&
             xrt_task_observation_shape(xr_rbc_module_value_image(module), result->type, &success) &&
             rbc_value_scalar(code, function, a.source, success == XRT_VALUE_ARRAY_I64 ? XR_RBC_TASK_ARRAY_I64 :
@@ -1363,11 +1375,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
                 success == XRT_VALUE_UNIT ? XR_RBC_TASK_UNIT : XR_RBC_TASK_I64);
     }
     case XR_RBC_VALUE_TASK_ERROR_EXACT: {
-        const XrtValueImage *image = xr_rbc_module_value_image(module);
         const XrLirValueHome *home = rbc_value_home(code, a.result);
-        return !a.other && !a.index && image && home && rbc_value_kind(module,code,a.source) == XRT_VALUE_ERASED_ERROR &&
-            rbc_value_inline(module,code,a.source,false) && rbc_error_home(module, code, a.result, home->type, true) &&
-            rbc_callable_payloadless_sum_signature(&image->types[home->type - 1]);
+        return !a.other && !a.index && home && rbc_task_value_error(code, a.source) == home->type &&
+            rbc_task_error_row(module, home->type) && rbc_value_kind(module,code,a.source) == XRT_VALUE_ERASED_ERROR &&
+            rbc_value_inline(module,code,a.source,false) && rbc_error_home(module, code, a.result, home->type, true);
     }
     case XR_RBC_VALUE_SCOPE_ERROR: {
         /* A finished group's first member business error. The join word just
@@ -2380,9 +2391,15 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES: case XR_RBC_VALUE_CLASS_ARRAY_SET:
     case XR_RBC_VALUE_NULLABLE_NONE: case XR_RBC_VALUE_NULLABLE_SOME:
     case XR_RBC_VALUE_NULLABLE_IS_SOME: case XR_RBC_VALUE_NULLABLE_UNWRAP:
-    case XR_RBC_VALUE_SUM_NEW: case XR_RBC_VALUE_SUM_TAG: case XR_RBC_VALUE_SUM_GET: case XR_RBC_VALUE_SUM_TAKE:
+    case XR_RBC_VALUE_SUM_TAG: case XR_RBC_VALUE_SUM_GET: case XR_RBC_VALUE_SUM_TAKE:
     case XR_RBC_VALUE_SUM_WIDEN:
         return rbc_value_inline_access_valid(module,code,function,a);
+    case XR_RBC_VALUE_SUM_NEW: {
+        if (!rbc_value_inline_access_valid(module, code, function, a)) return false;
+        uint32_t error = rbc_task_value_error(code, a.result);
+        return !error || a.index != XR_XIR_TASK_RESULT_ERROR ||
+            (a.count == 1 && rbc_task_value_error(code, code->arguments[a.first]) == error);
+    }
     case XR_RBC_VALUE_RETURN: {
         if (a.result || a.other) return false;
         uint32_t result_type = rbc_result_value_type(code);

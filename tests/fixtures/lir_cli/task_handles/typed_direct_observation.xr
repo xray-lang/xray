@@ -1,0 +1,54 @@
+enum Failure { First, Second }
+enum OtherFailure { First, Second }
+
+fn work(mode: i64, ready: Receiver<i64>) throws(Failure) -> i64 {
+    if (mode == 1) { throw Failure.Second }
+    if (mode == 2) { assert(false, "worker panic") }
+    if (mode == 3) { ready.recv() }
+    return 42
+}
+
+fn observe(job: Task<i64, Failure>) {
+    var handle = job
+    match (handle.awaitResult()) {
+        TaskResult.Success { value } => { print(value) },
+        TaskResult.Error { error } => {
+            try { throw error }
+            catch (other: OtherFailure) { print("wrong error type") }
+            catch (failure: Failure) {
+                match (failure) {
+                    Failure.First => { print("first") },
+                    Failure.Second => { print("second") },
+                }
+            }
+        },
+        TaskResult.Panic { info } => { print(info.message) },
+        TaskResult.Cancelled => { print("cancelled") },
+    }
+}
+
+fn relay(job: Task<i64, Failure>) { observe(job) }
+
+fn confirm(job: Task<i64, Failure>, context: TaskResult<i64, Never>) {
+    var handle = job
+    assert(context.ordinal == 0, "expected the caller's success value")
+    assert(handle.poll() != null, "expected a terminal snapshot")
+}
+
+fn exercise(mode: i64) {
+    const (wake, ready) = Channel<i64>(1)
+    var job = go work(mode, ready)
+    if (mode == 3) { job.cancel() }
+    relay(job)
+    confirm(job, TaskResult<i64, Never>.Success { value: 13 })
+    wake.close()
+}
+
+fn main() {
+    exercise(0)
+    exercise(1)
+    exercise(2)
+    exercise(3)
+}
+
+main()

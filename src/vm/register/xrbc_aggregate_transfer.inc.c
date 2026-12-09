@@ -113,7 +113,11 @@ static bool rbc_aggregate_transfer(RbcStringAdmission *s, uint32_t index) {
             if (value.kind == XR_RBC_CALLABLE_FUNCTION) {
                 if (!rbc_function_state(s->state[r]) || (type.parameters[p].escaping && s->state[r] != RBC_FUNCTION_OWNED) ||
                     !rbc_callable_accepts(s->module, value.type + 1, s->origin[r])) return false;
-            } else if (!rbc_call_parameter_matches(s, r, rbc_callable_value_kind(value))) return false;
+            } else {
+                XrRbcRegisterKind kind = rbc_callable_value_kind(value);
+                if (!rbc_call_parameter_matches(s, r, kind) ||
+                    (xr_rbc_task_handle(kind) && !rbc_task_error_matches(s, r, 0))) return false;
+            }
         }
         if (!rbc_bits_destination(s, access.window)) return false;
         for (uint32_t p = 0; p < type.parameter_count; ++p) s->state[access.window + 1 + p] = RBC_EMPTY;

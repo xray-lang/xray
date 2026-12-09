@@ -10,6 +10,8 @@ static void rbc_lir_value_code_free(XrRbcValueCode *code) {
     if (!code) return;
     xr_free((void *)code->locations);
     xr_free((void *)code->parameters);
+    xr_free((void *)code->task_parameter_errors);
+    xr_free((void *)code->task_value_errors);
     xr_free((void *)code->accesses);
     xr_free((void *)code->owner_plans);
     xr_free((void *)code->literals);
@@ -67,7 +69,7 @@ static bool rbc_lir_value_string_slot(RbcLirCompiler *c, uint64_t slot) {
 }
 static bool rbc_lir_value_needed(RbcLirCompiler *c) {
     /* A generator body parks its frame at each yield through a value word. */
-    if (c->view.error || c->view.generator) return true;
+    if (c->view.error || c->view.generator || c->input->functions[c->function.id - 1].task_parameter_errors) return true;
     XrLirClosureTarget target={0};
     if (xr_lir_closure_target_view(c->input,c->function,&target)==XR_LIR_OK && target.callable) return true;
     for (uint32_t v = 1; v <= c->view.value_count; ++v)
@@ -106,6 +108,25 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
     }
     return false;
 }
+static bool rbc_lir_error_row(RbcLirCompiler *c, XrLirType type, uint32_t *row) {
+    const XrtValuePlan *plan = NULL;
+    return (c->literals->layouts &&
+        xr_lir_value_layouts_lookup(c->literals->layouts, (XrLirValueLayoutKey){type, 0, 0},
+            &plan, row) == XR_LIR_VALUE_LAYOUT_OK) ||
+        rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "business error has no receiving image row");
+}
+
+static XrLirType rbc_lir_task_value_error(const RbcLirCompiler *c, uint32_t value) {
+    const XrLirFunctionData *function = &c->input->functions[c->function.id - 1];
+    XrLirType type = function->values[value - 1].type;
+    if (type == XR_LIR_ERASED_ERROR)
+        return xr_lir_internal_task_error_projection(c->input, function, value);
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(c->input, type);
+    if (!row) return XR_LIR_TYPE_INVALID;
+    if (row->shape.kind == XR_LIR_TYPE_NULLABLE) type = row->shape.element;
+    return xr_lir_internal_task_result_error(c->input, type);
+}
+
 static bool rbc_lir_value_code_prepare(RbcLirCompiler *c) {
     if (!c->typed_values) return true;
     if (c->homes && c->homes->value_count != c->view.value_count)
@@ -120,11 +141,7 @@ static bool rbc_lir_value_code_prepare(RbcLirCompiler *c) {
     code->strict_utf8 = c->input->functions[c->function.id - 1].strict_utf8;
     if (c->view.error) {
         code->error_unit=c->view.result==XR_LIR_UNIT;
-        const XrtValuePlan *plan=NULL;
-        if (!c->literals->layouts ||
-            xr_lir_value_layouts_lookup(c->literals->layouts,(XrLirValueLayoutKey){c->view.error,0,0},
-                &plan,&code->error_type)!=XR_LIR_VALUE_LAYOUT_OK)
-            return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"function error has no receiving image row");
+        if (!rbc_lir_error_row(c, c->view.error, &code->error_type)) return false;
     }
     if (c->view.scope_count) {
         uint32_t *scopes=xr_calloc(c->view.scope_count,sizeof(*scopes));
@@ -157,7 +174,26 @@ static bool rbc_lir_value_code_prepare(RbcLirCompiler *c) {
         code->parameters = parameters; code->parameter_count = c->view.parameter_count;
         memcpy(parameters,c->view.parameters,(size_t)code->parameter_count * sizeof(*parameters));
     }
+    const XrLirType *errors = c->input->functions[c->function.id - 1].task_parameter_errors;
+    if (errors) {
+        uint32_t *rows = xr_calloc(code->parameter_count, sizeof(*rows));
+        if (!rows) return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot own borrowed Task error rows");
+        code->task_parameter_errors = rows;
+        for (uint32_t p = 0; p < code->parameter_count; ++p)
+            if (errors[p] && !rbc_lir_error_row(c, errors[p], &rows[p])) return false;
+    }
+    uint32_t *task_value_errors = NULL;
     for (uint32_t v = 1; v <= c->view.value_count; ++v) {
+        XrLirType error = rbc_lir_task_value_error(c, v);
+        if (error) {
+            if (!task_value_errors) {
+                task_value_errors = xr_calloc(count, sizeof(*task_value_errors));
+                if (!task_value_errors)
+                    return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot own TaskResult value error rows");
+                code->task_value_errors = task_value_errors;
+            }
+            if (!rbc_lir_error_row(c, error, &task_value_errors[v])) return false;
+        }
         code->string_binding_setup |= c->homes && c->homes->owned_frame_needed &&
             xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,v});
         if (rbc_lir_common_value(c, v)) continue;
@@ -748,7 +784,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_TASK_LOCAL_LOOKUP: access.operation = XR_RBC_VALUE_TASK_LOCAL_LOOKUP; break;
     case XR_LIR_TASK_LOCAL_PUSH: access.operation = XR_RBC_VALUE_TASK_LOCAL_PUSH; break;
     case XR_LIR_TASK_LOCAL_POP: access.operation = XR_RBC_VALUE_TASK_LOCAL_POP; break;
-    case XR_LIR_TASK_POLL: access.operation=XR_RBC_VALUE_TASK_POLL; break;
+    case XR_LIR_TASK_POLL:
+        access.operation = XR_RBC_VALUE_TASK_POLL;
+        if (i->bits && !rbc_lir_error_row(c, (XrLirType)i->bits, &access.index)) return false;
+        break;
     case XR_LIR_TASK_TIMEOUT_I64: access.operation=XR_RBC_VALUE_TASK_TIMEOUT_I64; break;
     case XR_LIR_TASK_TIMEOUT_ERROR:
         access.operation=XR_RBC_VALUE_TASK_TIMEOUT_ERROR;

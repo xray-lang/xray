@@ -87,6 +87,44 @@ static void rbc_string_forget_borrows(RbcStringAdmission *s, uint32_t owner) {
             s->state[r] == RBC_STRING_BORROWED && s->origin[r] == owner + 1)
             s->state[r] = RBC_EMPTY;
 }
+static uint32_t rbc_task_formal_error(const XrRbcValueCode *code, uint32_t formal) {
+    return code && code->task_parameter_errors && formal < code->parameter_count ? code->task_parameter_errors[formal] : 0;
+}
+
+static uint32_t rbc_task_formal_error_at(const XrRbcValueCode *code, uint32_t slot) {
+    if (!code || !code->task_parameter_errors) return 0;
+    for (uint32_t p = 0; p < code->parameter_count; ++p) {
+        XrRbcValueLocation parameter = code->locations[code->parameters[p]];
+        if (parameter.kind == XR_RBC_VALUE_REGISTER && parameter.index == slot) return rbc_task_formal_error(code, p);
+    }
+    return 0;
+}
+
+static void rbc_task_forget_borrows(RbcStringAdmission *s, uint32_t owner) {
+    for (uint32_t r = 0; r < s->function->register_count; ++r)
+        if (rbc_register_kind(s->function, r) == XR_RBC_CALL_WINDOW &&
+            s->state[r] == RBC_TASK_BORROWED && s->origin[r] == owner + 1)
+            s->state[r] = RBC_EMPTY;
+}
+
+/* A call window retains its source register as origin. An owned source
+ * records the producing worker's error, while a borrowed source keeps the
+ * formal's register identity and reads its error from the receiving code. */
+static bool rbc_task_error_matches(const RbcStringAdmission *s, uint32_t slot, uint32_t expected) {
+    if (rbc_register_kind(s->function, slot) == XR_RBC_CALL_WINDOW) {
+        if (s->state[slot] != RBC_TASK_BORROWED || !s->origin[slot]) return false;
+        slot = s->origin[slot] - 1;
+        if (slot >= s->function->register_count) return false;
+    }
+    if (!xr_rbc_task_handle(rbc_register_kind(s->function, slot))) return false;
+    if (s->state[slot] == RBC_TASK_OWNED) return s->origin[slot] == expected;
+    if (s->state[slot] != RBC_TASK_BORROWED || slot >= s->function->parameter_count ||
+        s->origin[slot] != slot + 1) return false;
+    const XrRbcValueCode *code = xr_rbc_module_value_code(s->module,
+        (uint32_t)(s->function - s->module->functions));
+    return rbc_task_formal_error_at(code, slot) == expected;
+}
+
 #include "xrbc_array_transfer.inc.c"
 static bool rbc_strings_call(RbcStringAdmission *s, XrRbcOperands v);
 static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v);
@@ -242,6 +280,8 @@ static bool rbc_strings_call(RbcStringAdmission *s, XrRbcOperands v) {
         }
         if (rbc_register_kind(f, v.a + 1 + p) != XR_RBC_CALL_WINDOW ||
             !rbc_call_parameter_matches(s, v.a + 1 + p, kind)) return false;
+        if (xr_rbc_task_handle(kind) &&
+            !rbc_task_error_matches(s, v.a + 1 + p, rbc_task_formal_error_at(receiving, p))) return false;
     }
     for (uint32_t p = 0; p < callee->parameter_count; ++p)
         s->state[v.a + 1 + p] = f->register_kinds ? RBC_EMPTY : RBC_BITS;
@@ -382,6 +422,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
                 if ((r != v.a && s->state[r] == RBC_TASK_OWNED) ||
                     (s->state[r] == RBC_TASK_TRACKED && s->origin[r] == v.b + 1)) return false;
             s->state[v.a] = RBC_TASK_TRACKED;
+            rbc_task_forget_borrows(s, v.a);
             s->origin[v.a] = v.b + 1;
             ++s->tracked_tasks;
             break;
@@ -440,6 +481,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (s->state[v.a] != RBC_TASK_OWNED) return false;
             s->state[v.a] = RBC_EMPTY;
             s->origin[v.a] = 0;
+            rbc_task_forget_borrows(s, v.a);
             break;
         case XR_RBC_CALL: case XR_RBC_CALLN:
             if (!rbc_strings_call(s, v)) return false;
@@ -974,7 +1016,19 @@ static bool rbc_string_block(RbcStringGraph *g, uint32_t index) {
 }
 
 static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFunction *f) {
-    bool managed = rbc_value_code(module, f) != NULL ||
+    const XrRbcValueCode *code = rbc_value_code(module, f);
+    if (code && code->task_parameter_errors) {
+        if (f->cleanup_only || f->callable || code->error_type || !code->parameters || !code->locations) return XR_RBC_INVALID;
+        for (uint32_t p = 0; p < code->parameter_count; ++p) {
+            uint32_t error = rbc_task_formal_error(code, p);
+            if (!error) continue;
+            uint32_t value = code->parameters[p];
+            if (!rbc_value_id(code, value) || code->locations[value].index >= f->parameter_count ||
+                !rbc_value_scalar(code, f, value, XR_RBC_TASK_I64) || !rbc_task_error_row(module, error))
+                return XR_RBC_INVALID;
+        }
+    }
+    bool managed = code != NULL ||
         rbc_managed_kind(f->result_kind) || f->array_access_count != 0;
     bool range = rbc_function_scopes(module, f).count != 0;
     for (size_t n = 0; n < f->aggregate_access_count; ++n) {

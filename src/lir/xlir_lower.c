@@ -809,7 +809,11 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
                 .name_length=(error || recursive_array) ? member.name.length : 0};
         }
     }
-    if (good && named) {
+    if (good && observation && lower_is_fieldless_nominal_enum(c, task_result.error)) {
+        good = lower_receive_type(c, task_result.error) && lower_build(c,
+            xr_lir_internal_task_result_type(c->module, lower_type(c, task_result.error), fields,
+                physical_fields, variants, &c->constructed_types[index]));
+    } else if (good && named) {
         XrLirRecordIdentity identity={.module=description.module.bytes,.module_length=description.module.length,
             .name=description.name.bytes,.name_length=description.name.length,
             .exported=description.definition ? description.definition->exported : description.identity->exported};
@@ -3534,11 +3538,14 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     }
     if (xr_lir_task_handle(lower_type(c, f->result)))
         return lower_unsupported(c, "task owner returned from a function");
-    /* A parameter borrows a handle. Only the go that produced a handle names
-     * its worker's business error, so a typed handle stays with that go. */
-    for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (xr_lir_task_handle(lower_type(c, f->parameters[p])) && lower_task_error(c, f->parameters[p]) != XR_XIR_NEVER)
+    for (uint32_t p = 0; p < f->parameter_count; ++p) {
+        XrXirType error = lower_task_error(c, f->parameters[p]);
+        if (error == XR_XIR_NEVER) continue;
+        if (lower_type(c, f->parameters[p]) != XR_LIR_TASK_I64 || lower_function_error(c, function) ||
+            c->source->declarations->functions[function].cleanup_owner || lower_generator_body(c, function))
             return lower_unsupported(c, "task handle whose worker may throw passed across a function boundary");
+        if (!lower_receive_type(c, error)) return false;
+    }
     if (!lower_timeout_error_types(c,f) || !lower_class_calls_plan(c,function) ||
         !lower_receive_type(c, f->result)) return false;
     if (lower_function_error(c,function)) {
@@ -3858,7 +3865,18 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
         spec.kind = XR_LIR_FUNCTION_EXTERNAL;
         spec.extern_kind = XR_LIR_EXTERN_ASSERT_CONDITION;
     }
-    bool good = lower_build(c, xr_lir_declare_function(c->module, &spec, output));
+    XrLirType *task_errors = NULL;
+    bool good = true;
+    for (uint32_t p = 0; p < f->parameter_count && good; ++p) {
+        XrXirType error = lower_task_error(c, f->parameters[p]);
+        if (error == XR_XIR_NEVER) continue;
+        if (!task_errors) task_errors = lower_alloc(c, count, sizeof(*task_errors));
+        good = task_errors != NULL;
+        if (good) task_errors[p] = lower_type(c, error);
+    }
+    spec.task_parameter_errors = task_errors;
+    if (good) good = lower_build(c, xr_lir_declare_function(c->module, &spec, output));
+    xr_free(task_errors);
     if (good && spec.result == XR_LIR_ARRAY) {
         XrLirArrayShape shape = {lower_array_element(c, f->result)};
         good = lower_build(c, xr_lir_set_array_result(c->module, *output, &shape));
@@ -6066,6 +6084,9 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                     !lower_build(c, xr_lir_nullable_type(c->module, sum, &optional))) return false;
                 XrLirInstruction poll = {.op=XR_LIR_TASK_POLL, .type=optional, .source=lower_call_point(c),
                     .operand_count=1, .operands=&task};
+                XrXirType handle = xr_xir_operand_type(f->source, f->source->instructions[op->immediate].args[0]);
+                XrXirType error = lower_task_error(c, handle);
+                if (error != XR_XIR_NEVER) poll.bits = lower_type(c, error);
                 XrLirInstruction unwrap = {.op=XR_LIR_NULLABLE_UNWRAP, .type=sum, .source=lower_call_point(c),
                     .operand_count=1, .operands=&observation};
                 if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &poll, &observation)) ||
@@ -6181,6 +6202,8 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             if (!lower_value(f, op->args[0], &task)) return false;
             XrLirInstruction poll = {.op=XR_LIR_TASK_POLL, .type=lower_type(c, op->type),
                 .operands=&task, .operand_count=1, .source=lower_call_point(c)};
+            XrXirType error = lower_task_error(c, xr_xir_operand_type(f->source, op->args[0]));
+            if (error != XR_XIR_NEVER) poll.bits = lower_type(c, error);
             if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &poll, &f->values[result]))) return false;
         } else if (!handled && op->op == XR_XIR_TASK_CANCEL) {
             XrLirValue task;

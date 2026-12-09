@@ -173,6 +173,7 @@ static void lir_function_free(XrLirFunctionData *f) {
     xr_free(f->name);
     xr_free(f->parameters);
     xr_free(f->parameter_types);
+    xr_free(f->task_parameter_errors);
     xr_free(f->callable_parameters);
     xr_free(f->consumed_parameters);
     xr_lir_internal_block_multiplicity_free(f->block_multiplicity);
@@ -440,6 +441,9 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
         spec->error || spec->initializer_module || spec->callable_parameter_count)) return false;
     if (!xr_lir_internal_callable_parameters_valid(m, spec->parameters, spec->parameter_count,
         spec->callable_parameters, spec->callable_parameter_count, true)) return false;
+    if (!xr_lir_internal_task_parameters_valid(m, spec->parameters, spec->task_parameter_errors,
+        spec->parameter_count, spec->kind == XR_LIR_FUNCTION_DEFINITION && !spec->error &&
+            !spec->initializer_module && !spec->cleanup_owner && !spec->generator)) return false;
     if (spec->consumed_parameter_count && (!spec->consumed_parameters || spec->kind != XR_LIR_FUNCTION_DEFINITION ||
         spec->error || spec->initializer_module || spec->cleanup_owner)) return false;
     for (uint32_t i = 0; i < spec->consumed_parameter_count; ++i) {
@@ -513,6 +517,11 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
         return true;
     f->parameter_types =
         lir_copy(m, spec->parameters, f->parameter_count, sizeof(*f->parameter_types));
+    if (spec->task_parameter_errors) {
+        f->task_parameter_errors = lir_copy(m, spec->task_parameter_errors, f->parameter_count,
+            sizeof(*f->task_parameter_errors));
+        if (!f->task_parameter_errors) return false;
+    }
     f->parameters = lir_allocate(m, f->parameter_count, sizeof(*f->parameters));
     f->values = lir_allocate(m, f->parameter_count, sizeof(*f->values));
     if (!f->parameter_types || !f->parameters || !f->values)

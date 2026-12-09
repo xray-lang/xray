@@ -3448,6 +3448,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
         request->entry.module != request->module ||
         xr_lir_function_view(request->module, request->entry, &entry) != XR_LIR_OK ||
         entry.kind != XR_LIR_FUNCTION_DEFINITION || entry.error || entry.cleanup_owner ||
+        request->module->functions[request->entry.id - 1].task_parameter_errors ||
         request->module->functions[request->entry.id - 1].test_error_boundary ||
         request->module->functions[request->entry.id - 1].test_deadline_guarded ||
         c_input_slice_result(request->module, entry.result) ||

@@ -86,6 +86,7 @@ typedef struct XrLirFunctionData {
     char *name;
     size_t name_length;
     XrLirType *parameter_types;
+    XrLirType *task_parameter_errors;
     uint32_t *parameters;
     uint32_t parameter_count;
     XrLirType result;
@@ -210,6 +211,10 @@ XR_FUNC bool xr_lir_internal_slice_type(const XrLirModule *, XrLirType);
 
 /* Operand validation may reach a later block before its shape is checked. */
 XR_FUNC bool xr_lir_fieldless_error(const XrLirModule *, XrLirType, uint32_t *variants);
+XR_FUNC XrLirStatus xr_lir_internal_task_result_type(XrLirModule *, XrLirType error,
+    const XrLirRecordField *, uint32_t field_count, const XrLirSumVariant *, XrLirType *);
+XR_FUNC XrLirType xr_lir_internal_task_result_error(const XrLirModule *, XrLirType);
+XR_FUNC XrLirType xr_lir_internal_task_error_projection(const XrLirModule *, const XrLirFunctionData *, uint32_t);
 XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_timeout_union(const XrLirModule *, XrLirType, uint32_t *business_arm);
 XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *, const XrLirFunctionData *,
@@ -266,10 +271,27 @@ static inline bool xr_lir_late_string_cell(const XrLirFunctionData *f, const XrL
 static inline bool xr_lir_internal_task_borrowed(const XrLirValueData *value) {
     return value->parameter && !value->block && xr_lir_task_handle(value->type);
 }
-/* The business error a task handle's worker may return, or zero. A handle is
- * defined in the function that observes it, and only a go names a worker. */
+static inline XrLirType xr_lir_internal_task_parameter_error(const XrLirFunctionData *f, uint32_t p) {
+    return f->task_parameter_errors ? f->task_parameter_errors[p] : XR_LIR_TYPE_INVALID;
+}
+static inline bool xr_lir_internal_task_parameters_valid(const XrLirModule *m,
+    const XrLirType *types, const XrLirType *errors, uint32_t count, bool direct) {
+    if (!errors) return true;
+    if (!direct) return false;
+    bool typed = false;
+    for (uint32_t p = 0; p < count; ++p) {
+        if (!errors[p]) continue;
+        if (types[p] != XR_LIR_TASK_I64 || !xr_lir_fieldless_error(m, errors[p], NULL)) return false;
+        typed = true;
+    }
+    return typed;
+}
+/* A local go names its worker. A borrowed formal carries the exact error
+ * checked at every direct call to its function. */
 static inline XrLirType xr_lir_internal_task_error(const XrLirModule *m,
     const XrLirFunctionData *f, uint32_t handle) {
+    if (handle && handle <= f->value_count && xr_lir_internal_task_borrowed(&f->values[handle - 1]))
+        return xr_lir_internal_task_parameter_error(f, f->values[handle - 1].instruction);
     const XrLirInstructionView *spawn = xr_lir_internal_value_definition(f, handle);
     if (!m || !spawn || (spawn->op != XR_LIR_GO && spawn->op != XR_LIR_SCOPED_GO) ||
         !spawn->callee || spawn->callee > m->function_count) return XR_LIR_TYPE_INVALID;

@@ -2939,6 +2939,7 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
     XrLirFunctionView root;
     if (!output || *output || entry.module != input ||
         xr_lir_function_view(input, entry, &root) != XR_LIR_OK || root.cleanup_owner ||
+        input->functions[entry.id - 1].task_parameter_errors ||
         input->functions[entry.id - 1].test_error_boundary || input->functions[entry.id - 1].test_deadline_guarded)
         return rbc_lir_error(d, XR_RBC_COMPILE_INVALID, "invalid module, root or output",
             (XrLirSource) {0});

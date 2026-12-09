@@ -317,6 +317,10 @@ typedef struct XrRbcValueCode {
     uint32_t value_count;
     const uint32_t *parameters; /* Logical LIR parameter SSA ids, in order. */
     uint32_t parameter_count;
+    const uint32_t *task_parameter_errors; /* Exact error image rows of borrowed formals. */
+    /* Value-indexed error identities of TaskResult, its Nullable wrapper,
+     * and its projected Error owner. Zero means no exact business error. */
+    const uint32_t *task_value_errors;
     /* Bit p is set when formal p is a plain scalar; filled after compilation
      * for the first 64 formals, which every register call window covers. */
     uint64_t scalar_formals;

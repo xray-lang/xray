@@ -13,11 +13,17 @@
 #include "xlir_map.h"
 #include "xlir_pod.h"
 #include "shared/xr_json_arms.h"
+#include "../xir/xxir_prelude_identity.h"
+#include "../xir/xxir_task_result.h"
 #include "xlir_callable_types.inc.c"
 #include "xlir_record_identity.inc.c"
 
 enum { LIR_SUM_PAYLOADLESS_ENUM = 1u << 1, LIR_SUM_ERROR_UNION = 1u << 2,
-    LIR_SUM_JSON_SCALAR = 1u << 3, LIR_SUM_RECURSIVE_ARRAY = 1u << 4 };
+    LIR_SUM_JSON_SCALAR = 1u << 3, LIR_SUM_RECURSIVE_ARRAY = 1u << 4, LIR_SUM_TASK_RESULT = 1u << 8 };
+
+static const XrLirRecordIdentity lir_task_result_identity = {
+    .module = XIR_PRELUDE_CANONICAL, .module_length = sizeof(XIR_PRELUDE_CANONICAL) - 1,
+    .name = "TaskResult", .name_length = sizeof("TaskResult") - 1, .flags = LIR_SUM_TASK_RESULT};
 
 static bool lir_fixed_shape(XrLirTypeView shape) {
     return shape.kind == XR_LIR_TYPE_FIXED_ARRAY && xr_lir_fixed_element_size(shape.element) &&
@@ -535,6 +541,20 @@ static bool lir_error_union_valid(const XrLirModule *m, XrLirTypeView shape, con
 static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordIdentity *identity,
     const XrLirRecordField *fields, const XrLirSumVariant *variants, uint32_t earlier) {
     bool nominal = identity && identity->name;
+    if (nominal && identity->module && lir_record_declaration_equal(identity, &lir_task_result_identity)) {
+        if (identity->flags != LIR_SUM_TASK_RESULT || identity->native_id || identity->exported ||
+            identity->argument_count != 2 || !identity->arguments || shape.count != 4) return false;
+        XrLirRecordArgument success = identity->arguments[0];
+        XrLirRecordArgument error = identity->arguments[1];
+        bool unit = success.type == XR_LIR_UNIT;
+        uint32_t first = !unit;
+        return !error.array_element && error.type < XR_LIR_TYPE_COUNT + earlier &&
+            xr_lir_fieldless_error(m, error.type, NULL) && variants[XR_XIR_TASK_RESULT_SUCCESS].field_count == first &&
+            (unit ? !success.array_element : fields[0].type == success.type && fields[0].array_element == success.array_element) &&
+            variants[XR_XIR_TASK_RESULT_ERROR].field_count == 1 && fields[first].type == XR_LIR_ERASED_ERROR &&
+            variants[XR_XIR_TASK_RESULT_PANIC].field_count == 1 && fields[first + 1].type == XR_LIR_PANIC_INFO &&
+            variants[XR_XIR_TASK_RESULT_CANCELLED].field_count == 0;
+    }
     if (identity && identity->flags == LIR_SUM_JSON_SCALAR)
         return lir_json_scalar_valid(shape, identity, fields, variants);
     /* A regular named sum cannot acquire the compiler's private identity. */
@@ -869,6 +889,23 @@ XR_FUNC XrLirStatus xr_lir_sum_type(XrLirModule *m, const XrLirRecordField *fiel
     const XrLirSumVariant *variants, uint32_t variant_count, XrLirType *output) {
     return lir_sum_type(m,NULL,fields,field_count,variants,variant_count,output);
 }
+XR_FUNC XrLirStatus xr_lir_internal_task_result_type(XrLirModule *m, XrLirType error,
+    const XrLirRecordField *fields, uint32_t field_count, const XrLirSumVariant *variants, XrLirType *output) {
+    if (!fields || field_count < 2 || !variants) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    XrLirRecordArgument arguments[2] = {{XR_LIR_UNIT, 0}, {error, 0}};
+    if (variants[XR_XIR_TASK_RESULT_SUCCESS].field_count)
+        arguments[0] = (XrLirRecordArgument){fields[0].type, fields[0].array_element};
+    XrLirRecordIdentity identity = lir_task_result_identity;
+    identity.arguments = arguments;
+    identity.argument_count = 2;
+    return lir_sum_type(m, &identity, fields, field_count, variants, 4, output);
+}
+
+XR_FUNC XrLirType xr_lir_internal_task_result_error(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    return row && row->shape.kind == XR_LIR_TYPE_SUM && row->record.flags == LIR_SUM_TASK_RESULT &&
+        row->record.argument_count == 2 && row->record.arguments ? row->record.arguments[1].type : XR_LIR_TYPE_INVALID;
+}
 XR_FUNC XrLirStatus xr_lir_error_sum_type(XrLirModule *m, const XrLirRecordIdentity *identity,
     const XrLirRecordField *fields, uint32_t field_count, const XrLirSumVariant *variants,
     uint32_t variant_count, XrLirType *output) {
@@ -1030,7 +1067,6 @@ XR_FUNC bool xr_lir_class_payload(const XrLirModule *m, XrLirType type, XrLirTyp
     return true;
 }
 
-#include "../xir/xxir_prelude_identity.h"
 #include "../xir/xxir_path_prelude.h"
 XR_FUNC bool xr_lir_host_path_class(const XrLirModule *m, XrLirType type) {
     XrLirType payload;

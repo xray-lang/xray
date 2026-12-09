@@ -65,6 +65,56 @@ static void typed_error_cannot_be_erased(void) {
     xr_lir_module_destroy(m);
 }
 
+static void task_observation_preserves_nominal_error(void) {
+    const XrLirRecordField fields[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_ERASED_ERROR}, {.type=XR_LIR_PANIC_INFO}};
+    const XrLirSumVariant arms[] = {{.field_count=1}, {.field_begin=1,.field_count=1},
+        {.field_begin=2,.field_count=1}, {.field_begin=3}};
+    const XrLirSumVariant error_arm = {.name="Bad",.name_length=3};
+    for (uint32_t bad_poll = 0; bad_poll < 2; ++bad_poll) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType actual_error = 0, wrong_error = 0;
+        XrLirRecordIdentity identity = {.module="fixture",.module_length=7,.name="Actual",.name_length=6};
+        OK(xr_lir_error_sum_type(m, &identity, NULL, 0, &error_arm, 1, &actual_error));
+        identity.name = "Wrong";
+        identity.name_length = 5;
+        OK(xr_lir_error_sum_type(m, &identity, NULL, 0, &error_arm, 1, &wrong_error));
+        XrLirType actual = 0, wrong = 0, optional = 0;
+        OK(xr_lir_internal_task_result_type(m, actual_error, fields, 3, arms, &actual));
+        OK(xr_lir_internal_task_result_type(m, wrong_error, fields, 3, arms, &wrong));
+        CHECK(actual != wrong);
+        OK(xr_lir_nullable_type(m, bad_poll ? wrong : actual, &optional));
+        const XrLirType task_type = XR_LIR_TASK_I64;
+        XrLirFunction function = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="observe",.name_length=7,.result=XR_LIR_UNIT,
+            .parameters=&task_type,.parameter_count=1,.task_parameter_errors=&actual_error}, &function));
+        OK(xr_lir_define_function(m, function));
+        XrLirBlock block = test_block(m, function, NULL, 0);
+        OK(xr_lir_set_entry(m, function, block));
+        XrLirValue task = {0}, observation = {0};
+        OK(xr_lir_function_parameter(m, function, 0, &task));
+        XrLirInstruction poll = {.op=XR_LIR_TASK_POLL,.type=optional,.bits=actual_error,.operands=&task,.operand_count=1};
+        if (bad_poll) {
+            CHECK(xr_lir_emit_value(m, block, &poll, &observation) == XR_LIR_VERIFY_ERROR);
+        } else {
+            XrLirValue result = {0}, projected = {0}, erased = {0}, exact = {0};
+            OK(xr_lir_emit_value(m, block, &poll, &observation));
+            OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_NULLABLE_UNWRAP,.type=actual,
+                .operands=&observation,.operand_count=1}, &result));
+            OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_SUM_GET,.type=XR_LIR_ERASED_ERROR,.bits=1,
+                .operands=&result,.operand_count=1}, &projected));
+            OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_VALUE_RETAIN,.type=XR_LIR_ERASED_ERROR,
+                .operands=&projected,.operand_count=1}, &erased));
+            XrLirInstruction convert = {.op=XR_LIR_TASK_ERROR_EXACT,.type=actual_error,.operands=&erased,.operand_count=1};
+            OK(xr_lir_emit_value(m, block, &convert, &exact));
+            exact = (XrLirValue){0};
+            convert.type = wrong_error;
+            CHECK(xr_lir_emit_value(m, block, &convert, &exact) == XR_LIR_VERIFY_ERROR);
+        }
+        xr_lir_module_destroy(m);
+    }
+}
+
 static void invoke_rejects_forged_error(void) {
     for (unsigned mode=0;mode<3;++mode) {
         XrLirModule *m=NULL;
@@ -2984,6 +3034,7 @@ int main(void) {
     foreign_handles();
     verifier_rejections();
     typed_error_cannot_be_erased();
+    task_observation_preserves_nominal_error();
     invoke_rejects_forged_error();
     invoke_must_forward_its_received_error();
     invoke_forwards_local_owner_operands();
