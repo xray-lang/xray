@@ -3,6 +3,13 @@ import sys
 
 fn observe() {
     const command = os.platform() == "windows" ? "set /p =xray-spawn<nul&exit /b 19" : "printf xray-spawn; exit 19"
+    const rejectedOutput = sys.Pipe.open()!
+    const rejectedErrors = sys.Pipe.open()!
+    assert(os.rejectSpawnAndClosePipesForProbe(command, rejectedOutput.readEnd(), rejectedOutput.writeEnd(),
+        rejectedErrors.readEnd(), rejectedErrors.writeEnd()) == null)
+    assert(rejectedOutput.read(1) == null && rejectedErrors.read(1) == null)
+    assert(!rejectedOutput.closeWrite() && !rejectedErrors.closeWrite())
+
     const output = sys.Pipe.open()!
     const errors = sys.Pipe.open()!
     assert(os.spawnExecChildForProbe(command, output.readEnd(), errors.writeEnd()) == null)

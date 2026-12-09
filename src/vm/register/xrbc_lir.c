@@ -983,7 +983,7 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                 }
                 if (i.op == XR_LIR_GO || i.op == XR_LIR_SCOPED_GO || i.op == XR_LIR_CALL ||
                     i.op == XR_LIR_INVOKE || i.op == XR_LIR_FUNCTION_REF || i.op == XR_LIR_GENERATOR_NEW ||
-                    i.op == XR_LIR_CHECKED_DIRECT_CALL || i.op == XR_LIR_CHECKED_PIPE_CALL) {
+                    i.op == XR_LIR_CHECKED_DIRECT_CALL || xr_lir_checked_sync_call(i.op)) {
                     uint32_t mapped = mapping[i.callee - 1];
                     if (rbc_lir_package(mapped) && i.op != XR_LIR_CALL) {
                         rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "package C binding requires a direct call", i.source);

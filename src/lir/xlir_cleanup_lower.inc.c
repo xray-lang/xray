@@ -1214,7 +1214,7 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
     check.edges[0] = (XrLirEdge){normal, owners->values, owners->count};
     check.edges[1] = (XrLirEdge){failure, owners->values, owners->count};
     if (!lower_build(c, xr_lir_set_terminator(c->module, entry, &check)) ||
-        !lower_cleanup_unwind(f, failure, frontier, 0, NULL, NULL, check.op == XR_LIR_CHECKED_PIPE_CALL)) return false;
+        !lower_cleanup_unwind(f, failure, frontier, 0, NULL, NULL, xr_lir_checked_sync_call(check.op))) return false;
     for (uint32_t a = 0; a < owners->count; ++a) {
         XrLirValue retired, continued;
         if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a + produced, &continued)) ||

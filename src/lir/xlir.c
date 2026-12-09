@@ -774,7 +774,7 @@ static bool lir_instruction_copy(XrLirModule *m, uint32_t function, const XrLirI
     }
     if (input->op == XR_LIR_GO || input->op == XR_LIR_SCOPED_GO || input->op == XR_LIR_CALL || input->op == XR_LIR_INVOKE ||
         input->op == XR_LIR_FUNCTION_REF || input->op == XR_LIR_GENERATOR_NEW ||
-        input->op == XR_LIR_CHECKED_DIRECT_CALL || input->op == XR_LIR_CHECKED_PIPE_CALL ||
+        input->op == XR_LIR_CHECKED_DIRECT_CALL || xr_lir_checked_sync_call(input->op) ||
         input->op == XR_LIR_GUARDED_UNIT_CALL) {
         if (!lir_function(m, input->callee)) {
             lir_fail(m, XR_LIR_INVALID_ARGUMENT);

@@ -364,6 +364,23 @@ static XrLirType lir_pipe_call_class(const XrLirModule *m, XrLirType result) {
     return optional.element;
 }
 
+static bool lir_exec_spawn_result(const XrLirModule *m, XrLirType result) {
+    static const char module[] = "stdlib-module-v1:module=3:sys:path=10:sys/sys.xr";
+    XrLirTypeView optional;
+    XrLirRecordIdentity identity;
+    XrLirType payload;
+    const XrLirRecordField *fields;
+    uint32_t count;
+    return xr_lir_type_view(m, result, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
+        xr_lir_class_payload(m, optional.element, &payload) && !xr_lir_class_parent(m, optional.element) &&
+        xr_lir_record_identity(m, payload, &identity) == XR_LIR_OK && identity.exported &&
+        !identity.native_id && !identity.argument_count && identity.module && identity.name &&
+        identity.module_length == sizeof(module) - 1 && !memcmp(identity.module, module, sizeof(module) - 1) &&
+        identity.name_length == sizeof("Process") - 1 && !memcmp(identity.name, "Process", sizeof("Process") - 1) &&
+        xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK && count == 2 &&
+        fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I1;
+}
+
 #include "xlir_pipe_call_verify.inc.c"
 
 static const XrLirInstructionView *lir_terminator(const XrLirFunctionData *, uint32_t);
@@ -1192,6 +1209,16 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return target->kind == XR_LIR_FUNCTION_DEFINITION && !target->parameter_count &&
                 !target->error && target->result == v->type;
         }
+        case XR_LIR_CHECKED_EXEC_SPAWN: {
+            if (!v->callee || v->callee > m->function_count || !v->source.path_length || !v->source.line ||
+                !v->source.column || a != XR_LIR_STRING || b != XR_LIR_I64 ||
+                f->values[v->operands[2] - 1].type != XR_LIR_I64 || !lir_exec_spawn_result(m, v->type)) return false;
+            const XrLirFunctionData *target = &m->functions[v->callee - 1];
+            return target->kind == XR_LIR_FUNCTION_DEFINITION && target->parameter_count == 3 &&
+                target->parameter_types[0] == XR_LIR_STRING && target->parameter_types[1] == XR_LIR_I64 &&
+                target->parameter_types[2] == XR_LIR_I64 && !target->consumed_parameter_count &&
+                !target->error && target->result == v->type;
+        }
         case XR_LIR_CHECKED_NULLABLE_I64_UNWRAP:
             return v->type == XR_LIR_I64 && xr_lir_internal_optional_i64_field(m, a);
         case XR_LIR_MANAGED_FAILURE:
@@ -1622,7 +1649,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO &&
          v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_GENERATOR_NEW && v->op != XR_LIR_CHECKED_DIRECT_CALL &&
-         v->op != XR_LIR_GUARDED_UNIT_CALL && v->op != XR_LIR_CHECKED_PIPE_CALL && v->callee) ||
+         v->op != XR_LIR_GUARDED_UNIT_CALL && !xr_lir_checked_sync_call(v->op) && v->callee) ||
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))
         goto invalid;
     if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
@@ -3893,7 +3920,7 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
                 bool indirect = v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT || guarded;
                 uint32_t callee = indirect && buffer && !guarded ? lir_scoped_target(body, v) : 0;
                 if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE || v->op == XR_LIR_CHECKED_DIRECT_CALL ||
-                    v->op == XR_LIR_CHECKED_PIPE_CALL) callee = v->callee;
+                    xr_lir_checked_sync_call(v->op)) callee = v->callee;
                 if (xr_lir_internal_suspend_point(v->op) || (indirect && !callee) ||
                     (buffer && callee && m->functions[callee - 1].package_blocks)) {
                     status = xr_lir_internal_error(d, buffer ? "Buffer callback may suspend" :

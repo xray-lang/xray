@@ -468,7 +468,7 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
         if (*frontier || lir_terminator(f, b)->op != XR_LIR_MANAGED_FAILURE ||
             !lir_cleanup_one_predecessor(g, b)) return false;
         const XrLirInstructionView *origin = lir_terminator(f, g->predecessors[g->offsets[b]]);
-        return origin->op == XR_LIR_CHECKED_PIPE_CALL && origin->edges[1].target == b + 1;
+        return xr_lir_checked_sync_call(origin->op) && origin->edges[1].target == b + 1;
     }
     return !directory_closed;
 }
@@ -1282,7 +1282,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
                     !lir_cleanup_same_source(&origin->source, &term->source)) return false;
                 for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
                     const XrLirInstructionView *instruction = &block->instructions[i].view;
-                    if (origin->op == XR_LIR_CHECKED_PIPE_CALL) {
+                    if (xr_lir_checked_sync_call(origin->op)) {
                         for (uint32_t a = 0; a < instruction->operand_count; ++a)
                             if (instruction->operands[a] == block->parameters[0]) return false;
                     }
@@ -1509,6 +1509,59 @@ static XrLirStatus lir_cleanup_ordinary_calls(const XrLirModule *m, XrLirDiagnos
     return status;
 }
 
+static bool lir_exec_spawn_intrinsic(const XrLirModule *m, uint32_t id) {
+    const XrLirArrayIntrinsic *array = xr_lir_internal_array_intrinsic(m, id);
+    if (array && array->operation == XR_LIR_ARRAY_OP_NEW && array->result_element == XR_LIR_STRING) return true;
+    for (uint32_t i = 0; i < m->intrinsic_count; ++i) {
+        const XrLirIntrinsic *op = &m->intrinsics[i];
+        if (op->id == id)
+            return xr_lir_map_is_snapshot(op->operation) && xr_lir_map_intrinsic_valid(m, op) &&
+                op->parameters[0] == XR_LIR_MAP_STRING_STRING;
+    }
+    return false;
+}
+
+/* The launch body may fail, but the execution guard cannot park it. Verify
+ * its closed, synchronous operations before giving it a pending cause slot. */
+static bool lir_exec_spawn_calls(const XrLirModule *m, uint32_t function, uint32_t depth,
+    uint32_t *remaining, unsigned *providers) {
+    const XrLirFunctionData *f = &m->functions[function - 1];
+    if (depth == 16 || f->kind != XR_LIR_FUNCTION_DEFINITION || f->error || f->initializer_module ||
+        f->closure.callable || f->generator || f->cleanup_owner || f->has_cleanups ||
+        f->consumed_parameter_count) return false;
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
+            if (!*remaining) return false;
+            --*remaining;
+            const XrLirInstructionView *op = &f->blocks[b].instructions[i].view;
+            switch (op->op) {
+            case XR_LIR_CONST: case XR_LIR_ICMP: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
+            case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME: case XR_LIR_NULLABLE_IS_SOME:
+            case XR_LIR_NULLABLE_UNWRAP: case XR_LIR_RECORD_NEW: case XR_LIR_RECORD_FIELD:
+            case XR_LIR_CLASS_NEW: case XR_LIR_CLASS_FIELD: case XR_LIR_VALUE_RETAIN: case XR_LIR_VALUE_DROP:
+            case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_DROP:
+            case XR_LIR_ARRAY_RETAIN: case XR_LIR_ARRAY_DROP: case XR_LIR_MAP_DROP:
+                break;
+            case XR_LIR_HOST_EXEC_SHELL_SPAWN:
+                *providers |= 1u;
+                break;
+            case XR_LIR_HOST_PROCESS_SPAWN:
+                *providers |= 2u;
+                break;
+            case XR_LIR_CALL_INTRINSIC:
+                if (!lir_exec_spawn_intrinsic(m, op->intrinsic)) return false;
+                break;
+            case XR_LIR_CALL:
+                if (!lir_exec_spawn_calls(m, op->callee, depth + 1, remaining, providers)) return false;
+                break;
+            default:
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnostic *d) {
     enum { UNKNOWN, SAFE_LEAF, NOT_SAFE };
     uint8_t *proofs = NULL, *task_roles = NULL;
@@ -1533,6 +1586,15 @@ static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnosti
                 status = xr_lir_internal_error(d, "checked Pipe call must return its provider endpoints in the new Pipe",
                     f + 1, b + 1, block->instruction_count, &term->source);
                 break;
+            }
+            if (term->op == XR_LIR_CHECKED_EXEC_SPAWN) {
+                uint32_t remaining = 1024;
+                unsigned providers = 0;
+                if (!lir_exec_spawn_calls(m, term->callee, 0, &remaining, &providers) || providers != 3u) {
+                    status = xr_lir_internal_error(d, "checked exec spawn requires its synchronous host launch body",
+                        f + 1, b + 1, block->instruction_count, &term->source);
+                    break;
+                }
             }
             for (uint32_t i = 0; task_roles && i + 1 < block->instruction_count; ++i) {
                 const XrLirInstructionView *call = &block->instructions[i].view;

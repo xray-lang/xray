@@ -2065,7 +2065,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             a.window < function->register_count && rbc_register_kind(function, a.window) == XR_RBC_CALL_WINDOW &&
             rbc_checked_receivers(module, function, code, pc, (uint32_t)index, a);
     case XR_RBC_VALUE_CHECKED_PIPE_CALL: {
-        if (!owned || function->cleanup_only || a.source || a.first || a.count > 1 ||
+        if (!owned || function->cleanup_only || (a.source != 0 && a.source != 3) || (!a.source && a.first) || a.count > 1 ||
             a.index >= module->function_count || a.window >= function->register_count ||
             rbc_register_kind(function, a.window) != XR_RBC_CALL_WINDOW ||
             !rbc_value_scalar(code, function, a.other, XR_RBC_BITS)) return false;
@@ -2074,10 +2074,21 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         const XrtValueImage *image = xr_rbc_module_value_image(module);
         const XrLirValueHome *home = rbc_value_home(code, a.result);
         if (!callee || !callee->homes || !callee->homes->owned_frame_needed || callee->homes->landing_parameter ||
-            callee->error_type || callee->parameter_count || target->parameter_count || target->capture_count ||
+            callee->error_type || callee->parameter_count != a.source || target->parameter_count != a.source ||
+            target->capture_count ||
             target->spill_parameter_count || target->cleanup_only || target->generator_element ||
             !image || !home || !rbc_value_inline(module, code, a.result, true) ||
             home->type != rbc_result_value_type(callee)) return false;
+        if (a.source) {
+            if (!code->arguments || a.first > code->argument_count || a.source > code->argument_count - a.first ||
+                !callee->parameters) return false;
+            const uint32_t *args = code->arguments + a.first;
+            if (!rbc_value_string(module, code, args[0], false) ||
+                !rbc_value_string(module, callee, callee->parameters[0], false)) return false;
+            for (uint32_t p = 1; p < a.source; ++p)
+                if (!rbc_value_scalar(code, function, args[p], XR_RBC_BITS) ||
+                    !rbc_value_scalar(callee, target, callee->parameters[p], XR_RBC_BITS)) return false;
+        }
         const XrtValueImageType *type = &image->types[home->type - 1];
         return type->kind == XRT_VALUE_NULLABLE && type->owned_count == 1 && type->nullable_element &&
             type->nullable_element <= image->type_count &&

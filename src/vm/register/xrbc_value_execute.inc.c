@@ -323,15 +323,17 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
             if (count*stride>*snapshots) *snapshots=count*stride;
         }
         if (access.operation==XR_RBC_VALUE_CALL || access.operation==XR_RBC_VALUE_INVOKE ||
+            access.operation==XR_RBC_VALUE_CHECKED_PIPE_CALL ||
             access.operation==XR_RBC_VALUE_INVOKE_INDIRECT || access.operation==XR_RBC_VALUE_FUNCTION_CALL) {
+            uint32_t count = access.operation == XR_RBC_VALUE_CHECKED_PIPE_CALL ? access.source : access.count;
             size_t bytes=0;
-            for (uint32_t p=0;p<access.count;++p) {
+            for (uint32_t p=0;p<count;++p) {
                 const XrLirValueHome *home=rbc_value_home(code,code->arguments[access.first+p]);
                 size_t size=home && home->owner_count ? 0 : home && home->type ? home->size : 8;
                 if (bytes>SIZE_MAX-size) return false;
                 bytes+=size;
             }
-            if (access.count>*rows) *rows=access.count;
+            if (count>*rows) *rows=count;
             if (bytes>*snapshots) *snapshots=bytes;
             continue;
         }
@@ -1780,7 +1782,7 @@ static XrRbcStatus rbc_value_checked_pipe_call(const XrRbcModule *module, XrRbcS
     stack->slots[frame->base + access.window].bits = 0;
     frame->pc = pc;
     XrRbcValueAccess call = {.operation=XR_RBC_VALUE_CALL, .index=access.index,
-        .window=access.window, .result=access.result};
+        .window=access.window, .result=access.result,.first=access.first,.count=access.source};
     XrRbcStatus invoked = rbc_value_call(module, stack, caller, call, pc, source);
     if (invoked == XR_RBC_OUT_OF_MEMORY) xrt_native_managed_failure(XRT_MANAGED_OOM, source);
     return invoked;

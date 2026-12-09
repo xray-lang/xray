@@ -453,9 +453,13 @@ enum {
     XR_LIR_MANAGED_STRING_RECV = 6
 };
 
+static inline bool xr_lir_checked_sync_call(XrLirOp op) {
+    return op == XR_LIR_CHECKED_PIPE_CALL || op == XR_LIR_CHECKED_EXEC_SPAWN;
+}
+
 static inline uint32_t xr_lir_managed_failure_mode(XrLirOp op) {
     if (op == XR_LIR_CHECKED_PIPE_OPEN) return XR_LIR_MANAGED_PIPE_OPEN;
-    if (op == XR_LIR_CHECKED_PIPE_CALL) return XR_LIR_MANAGED_PIPE_CALL;
+    if (xr_lir_checked_sync_call(op)) return XR_LIR_MANAGED_PIPE_CALL;
     if (op == XR_LIR_CHECKED_STRING_RECV) return XR_LIR_MANAGED_STRING_RECV;
     if (op == XR_LIR_CHECKED_DIRECT_CALL) return XR_LIR_MANAGED_DIRECT;
     if (op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) return XR_LIR_MANAGED_NULL_UNWRAP;
@@ -464,7 +468,7 @@ static inline uint32_t xr_lir_managed_failure_mode(XrLirOp op) {
 
 static inline bool xr_lir_checked_managed(XrLirOp op) {
     return xr_lir_checked_channel(op) || op == XR_LIR_CHECKED_TASK_AGGREGATE || op == XR_LIR_CHECKED_PIPE_OPEN ||
-        op == XR_LIR_CHECKED_PIPE_CALL || op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
+        xr_lir_checked_sync_call(op) || op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
         op == XR_LIR_CHECKED_DIRECT_CALL || op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP ||
         op == XR_LIR_CHECKED_STRING_RECV;
 }

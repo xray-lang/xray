@@ -69,7 +69,7 @@ def main() -> None:
         capture_env = dict(env, XRAY_STDLIB_PATH=str(stdlib))
         cases.append(("capture_close", b"capture pipe endpoint roles\n", []))
         cases.append(("capture_close_defer", b"[0, 255, 64, 0]\nboth capture defers retired their endpoints\n", []))
-        cases.append(("exec_spawn", b"shell helper exit and capture\n", []))
+        cases.append(("exec_spawn", b"spawn cleanup\nspawn cleanup\nshell helper exit and capture\n", []))
         cases.append(("pipe_endpoints_defer", b"pipe endpoint cleanup\nverified both endpoint roles\n", []))
         cases.append(("guarded_open", b"pipe open cleanup\nclosed both ends\n", []))
         cases.append(("argv_spawn", b"ordinary process argv exit\n", []))
@@ -93,6 +93,16 @@ def main() -> None:
         assert wrapper_c.count("xrt_native_pipe_call_checked(") == 1
         assert wrapper_c.count("xrt_native_pipe_call_failure(") == 1
         assert wrapper_c.count("xrt_native_pipe_open(") == 1
+        checked_spawn = work / "exec-spawn-source.c"
+        emitted_spawn = run([binary, "build", "-c", fixtures / "exec_spawn.xr", "-o", checked_spawn],
+                            work, "exec-spawn-source", capture_env)
+        assert emitted_spawn[0] == 0 and not emitted_spawn[2], emitted_spawn
+        spawn_c = checked_spawn.read_text(encoding="utf-8")
+        assert spawn_c.count("xrt_native_pipe_call_checked(") == 2
+        assert spawn_c.count("xrt_native_pipe_call_failure(") == 2
+        assert spawn_c.count("xrt_native_exec_pipe_cleanup_close(") == 2
+        assert spawn_c.count("xrt_native_exec_shell_spawn(") == 1
+        assert spawn_c.count("xrt_native_process_spawn(") == 1
         generated = work / "pipe-source.c"
         emitted = run([binary, "build", "-c", fixtures / "roundtrip.xr", "-o", generated], work, "source")
         assert emitted[0] == 0 and not emitted[2]
@@ -129,7 +139,7 @@ def main() -> None:
             source = work / f"{private}.xr"
             source.write_text(f"import {{ {private} }} from sys\n", encoding="utf-8")
             reject(source, "1:1: error: import requires an exported declaration")
-        for private in ("__execPipeClose", "__execShellSpawn"):
+        for private in ("__execPipeClose", "__execShellSpawn", "_spawnExecChild"):
             source = work / f"{private}.xr"
             source.write_text(f"import {{ {private} }} from os\n", encoding="utf-8")
             reject(source, "1:1: error: import requires an exported declaration")

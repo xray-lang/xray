@@ -1181,7 +1181,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
-        case XR_LIR_CHECKED_PIPE_CALL:
+        case XR_LIR_CHECKED_PIPE_CALL: case XR_LIR_CHECKED_EXEC_SPAWN:
             c->seen[v->callee - 1] |= LIR_C_PIPE_CALL_TARGET;
             c->seen[c->function.id - 1] |= LIR_C_PIPE_CALLER;
             /* Both direct guards preserve one precisely located call edge. */
@@ -2072,11 +2072,17 @@ static void c_checked_direct_call(LirC *c, const XrLirInstructionView *v) {
 
 static void c_pipe_call_target(LirC *c) {
     uint32_t target = c->function.id;
-    c_format(c, "typedef struct { XrlLanding_%u result; uint32_t source; } XrlPipeCall_%u;\n"
+    bool spawn = c->view.parameter_count == 3;
+    c_format(c, "typedef struct { XrlLanding_%u result; uint32_t source;", target);
+    if (spawn) c_text(c, " XrtManagedHeader *command; int64_t stdout_token, stderr_token;");
+    c_format(c, " } XrlPipeCall_%u;\n"
         "static void xrl_pipe_call_%u(void *context) {\n"
-        "    const XrlPipeCall_%u *call = context;\n    ", target, target, target, target);
+        "    const XrlPipeCall_%u *call = context;\n    ", target, target, target);
     c_function_name(c, target);
-    c_text(c, c_strict_utf8_function(c, target) ? "(call->result, call->source);\n}\n" : "(call->result);\n}\n");
+    c_text(c, "(call->result");
+    if (spawn) c_text(c, ", call->command, call->stdout_token, call->stderr_token");
+    if (c_strict_utf8_function(c, target)) c_text(c, ", call->source");
+    c_text(c, ");\n}\n");
 }
 
 static void c_checked_pipe_call(LirC *c, const XrLirInstructionView *v) {
@@ -2087,8 +2093,13 @@ static void c_checked_pipe_call(LirC *c, const XrLirInstructionView *v) {
     xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failure);
     c_format(c, "    { XrlPipeCall_%u call = {", v->callee);
     c_values_call_landing(c, v->callee, normal.parameters[0]);
-    c_format(c, ", UINT32_C(%u)};\n      if (xrt_native_pipe_call_checked(xrl_pipe_call_%u, &call, UINT32_C(%u))) {\n",
-        source, v->callee, source);
+    c_format(c, ", UINT32_C(%u)", source);
+    for (uint32_t a = 0; a < v->operand_count; ++a) {
+        c_text(c, ", ");
+        c_value(c, v->operands[a]);
+    }
+    c_format(c, "};\n      if (xrt_native_pipe_call_checked(xrl_pipe_call_%u, &call, UINT32_C(%u))) {\n",
+        v->callee, source);
     c_edge(c, &v->edges[0], 1, source, 1);
     c_format(c, "      } else { v%u = UINT64_C(1);\n", failure.parameters[0]);
     c_edge(c, &v->edges[1], 2, source, 1);
@@ -2617,7 +2628,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_checked_channel(v->op)) { c_checked_channel(c, v); return; }
     if (v->op == XR_LIR_CHECKED_TASK_AGGREGATE) { c_checked_task_aggregate(c, v); return; }
     if (v->op == XR_LIR_CHECKED_DIRECT_CALL) { c_checked_direct_call(c, v); return; }
-    if (v->op == XR_LIR_CHECKED_PIPE_CALL) { c_checked_pipe_call(c, v); return; }
+    if (xr_lir_checked_sync_call(v->op)) { c_checked_pipe_call(c, v); return; }
     if (v->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) { c_checked_nullable_i64_unwrap(c, v); return; }
     if (v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS) { c_class_array_push_status(c, v); return; }
     if (v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64) {
