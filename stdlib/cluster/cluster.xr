@@ -2641,7 +2641,8 @@ fn _discoveryLoop(socket: move NetConn, selfName: string, expectedHash: u64,
         var departed = _recentDepartureSnapshot(runtimeToken, nowMs)
         if (departed == null) { return }
         if (shouldJoinDiscoveredNode(selfName, connected!, departed!, candidate!, expectedHash)) {
-            var peerHost = copy datagram!.sender.host
+            const sender = datagram!.sender
+            const peerHost = copy sender.host
             var peerPort = candidate!.port
             // End every optional-record projection before `go`: these
             // projections are borrowed places, whereas the coroutine receives
