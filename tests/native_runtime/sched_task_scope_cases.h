@@ -216,7 +216,10 @@ static void scope_pending_pipe_failure(void *context) {
     xrt_native_task_frame_free(frame);
     xrt_native_task_release(worker.input, 1);
     xrt_native_task_release(worker.cleanup, 1);
+    CHECK(!xrt_sched_cancel_masked(scheduler));
+    xrt_sched_set_cancel_mask(scheduler, true);
     xrt_native_scope_capture_drained(scope, 2);
+    CHECK(!xrt_sched_cancel_masked(scheduler));
     CHECK(!scheduler->scopes && !xrt_sched_live(scheduler));
     for (unsigned pipe = 0; pipe < 2; ++pipe) {
         xrt_native_exec_pipe_cleanup_close(reader[pipe], writer[pipe], 2);

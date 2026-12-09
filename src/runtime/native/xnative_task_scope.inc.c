@@ -581,8 +581,13 @@ static void scope_raise_drained_failure(void *context) {
 }
 
 XRAY_API void xrt_native_scope_capture_drained(XrtTaskScope *scope, uint32_t source) {
+    XrtScheduler *scheduler = scope->scheduler;
+    bool enclosing_mask = scope->enclosing_mask;
     ScopeDrainedFailure failure = {scope, source};
     bool completed = xrt_native_pipe_call_checked(scope_raise_drained_failure, &failure, source);
+    /* The synchronous catch restores its caller's mask. Restore the lexical
+     * mask from before the cancel-masked drain after that catch has returned. */
+    xrt_sched_set_cancel_mask(scheduler, enclosing_mask);
     XR_CHECK(!completed, "drained scope failure reaches the outer Pipe cleanup");
 }
 
