@@ -67,6 +67,7 @@ def main() -> None:
             module.write(b"\n" + (fixtures / "guarded_open_observer.xr").read_bytes())
         capture_env = dict(env, XRAY_STDLIB_PATH=str(stdlib))
         cases.append(("capture_close", b"capture pipe endpoint roles\n", []))
+        cases.append(("pipe_endpoints_defer", b"pipe endpoint cleanup\nverified both endpoint roles\n", []))
         cases.append(("guarded_open", b"pipe open cleanup\nclosed both ends\n", []))
         cases.append(("argv_spawn", b"ordinary process argv exit\n", []))
         if os.name == "nt":
@@ -100,7 +101,8 @@ def main() -> None:
             cwd.mkdir()
             source = fixtures / f"{name}.xr"
             program = cwd / ("probe.exe" if os.name == "nt" else "probe")
-            case_env = capture_env if name in {"capture_close", "guarded_open", "guarded_open_exhaustion", "shell_spawn"} else env
+            case_env = capture_env if name in {"capture_close", "pipe_endpoints_defer", "guarded_open",
+                                               "guarded_open_exhaustion", "shell_spawn"} else env
             if name == "argv_spawn":
                 case_env = dict(case_env, XRAY_PROCESS_PROBE_EXE=sys.executable,
                                 XRAY_PROCESS_PROBE_SCRIPT=str(fixtures / "argv_child.py"))
@@ -129,6 +131,8 @@ def main() -> None:
             reject(source, "1:1: error: import requires an exported declaration")
 
         reject(fixtures / "pipe_projection_unguarded.xr", "4:5: cleanup frontier, captures or exit order is invalid")
+        reject(fixtures / "pipe_close_defer_unsupported.xr",
+               "8:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet")
         reject(fixtures / "read_nosuspend.xr",
                "3:14: error: declared no_suspend function may suspend or call an unqualified callable. "
                "Reason readOnce -> read -> __pipeRead (suspending operation)")

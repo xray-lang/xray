@@ -1180,6 +1180,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
 }
 
 static bool lower_empty_error(XrXirType);
+static bool lower_cleanup_pipe_endpoint_site(const Lower *, const XrXirFunction *, uint32_t, uint32_t);
 static bool lower_invoke_array_ref(const Lower *c, XrXirType type) {
     return lower_type(c, type) == XR_LIR_ARRAY_CELL &&
         xr_lir_invoke_array_ref_element(lower_array_element(c, xr_xir_cell_element(c->source->types, type)));
@@ -2716,6 +2717,43 @@ static uint32_t lower_cleanup_pipe_wrapper(const Lower *c, const XrXirInstructio
     return target + 1;
 }
 
+static bool lower_cleanup_pipe_endpoint_site(const Lower *c, const XrXirFunction *caller,
+    uint32_t frontier, uint32_t producer) {
+    if (!lower_lexical_defer_frontier(caller, frontier)) return false;
+    const XrXirInstruction *ref = &caller->instructions[producer], *call = ref + 1;
+    const XrXirInstruction *opened = lower_place_definition(caller, ref->args[0]);
+    return call->op == XR_XIR_CALL_INDIRECT && !call->args[1] && call->type == XR_XIR_I64 &&
+        opened && opened->op == XR_XIR_NULLABLE_UNWRAP &&
+        lower_cleanup_pipe_wrapper(c, lower_place_definition(caller, opened->args[0]));
+}
+
+/* A freshly checked Pipe already has its class bound. Project the getter's
+ * scalar field in the caller so reading it does not open a call frame. */
+static uint32_t lower_cleanup_pipe_endpoint(const Lower *c, const XrXirFunction *caller,
+    uint32_t consumer, uint32_t *receiver) {
+    const LowerClassCall *method = lower_class_call(c, c->function, consumer);
+    if (!method || method->override_count) return 0;
+    const XrXirInstruction *call = &caller->instructions[consumer];
+    const XrXirInstruction *opened = lower_place_definition(caller, method->receiver);
+    if (call->op != XR_XIR_CALL_INDIRECT || call->args[1] || call->type != XR_XIR_I64 ||
+        !opened || opened->op != XR_XIR_NULLABLE_UNWRAP ||
+        !lower_cleanup_pipe_wrapper(c, lower_place_definition(caller, opened->args[0]))) return 0;
+    uint32_t target = method->callee - 1;
+    const XrXirFunction *getter = &c->source->functions[target];
+    const XrXirDeclarations *declarations = c->source->declarations;
+    if (!xir_sys_native_scope(declarations, target, c->source->function_count) ||
+        getter->parameter_count != 1 || getter->parameters[0] != opened->type || getter->result != XR_XIR_I64 ||
+        !lower_empty_error(getter->error_type) || lower_hidden_state(c, target) ||
+        getter->block_count != 1 || getter->instruction_count != 2) return 0;
+    bool read = getter->name_length == 7 && !memcmp(getter->name, "readEnd", 7);
+    bool write = getter->name_length == 8 && !memcmp(getter->name, "writeEnd", 8);
+    const XrXirInstruction *get = getter->instructions, *ret = get + 1;
+    if ((!read && !write) || get->op != XR_XIR_CLASS_GET || get->type != XR_XIR_I64 ||
+        get->args[0] || get->immediate != (int64_t)write || ret->op != XR_XIR_RETURN || ret->args[0] != 1) return 0;
+    if (receiver) *receiver = method->receiver;
+    return 1u + write;
+}
+
 static const XrXirInstruction *lower_cleanup_nil_return(const Lower *c, const XrXirFunction *f,
     const XrXirBlock *block) {
     if (block->count < 2 || !lower_lexical_defer_frontier(f, block->frontier) ||
@@ -2770,6 +2808,10 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
                 (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
     }
     if (lexical_defer) {
+        if (op->op == XR_XIR_CLASS_METHOD_REF || op->op == XR_XIR_CALL_INDIRECT) {
+            uint32_t consumer = (uint32_t)(op - f->instructions) + (op->op == XR_XIR_CLASS_METHOD_REF);
+            if (lower_cleanup_pipe_endpoint(c, f, consumer, NULL)) return true;
+        }
         if (op->op == XR_XIR_NULLABLE_UNWRAP &&
             lower_cleanup_pipe_wrapper(c, lower_place_definition(f, op->args[0]))) return true;
         if (op->op == XR_XIR_NULLABLE_NONE || op->op == XR_XIR_RETURN) {
@@ -5624,6 +5666,16 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     uint32_t frontier = f->source->blocks[b].frontier;
     if (lower_lexical_defer_frontier(f->source, frontier)) {
+        uint32_t receiver;
+        uint32_t endpoint = lower_cleanup_pipe_endpoint(c, f->source, i, &receiver);
+        if (endpoint) {
+            XrLirValue pipe = {0};
+            if (!lower_value(f, receiver, &pipe)) return false;
+            XrLirInstruction read = {.op=XR_LIR_CLASS_FIELD,.type=XR_LIR_I64,.bits=endpoint - 1,
+                .operands=&pipe,.operand_count=1,.source=lower_source(c)};
+            return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &read,
+                &f->values[f->source->parameter_count + i]));
+        }
         uint32_t pipe_wrapper = lower_cleanup_pipe_wrapper(c, op);
         if (pipe_wrapper || lower_cleanup_pipe_open(c, op)) {
             LowerGuardOwners owners = {0};

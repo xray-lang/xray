@@ -1,0 +1,22 @@
+import sys
+import { closeCaptureForProbe } from os
+
+fn acquireEndpoints(write: ref i64) -> i64 {
+    defer { print("pipe endpoint cleanup") }
+    const opened = sys.Pipe.open()
+    if (opened == null) { return -1 }
+    const pipe = opened!
+    write = pipe.writeEnd()
+    return pipe.readEnd()
+}
+
+fn verify() {
+    var write = -1
+    const read = acquireEndpoints(ref write)
+    assert(read > 0 && write > 0 && read != write)
+    assert(closeCaptureForProbe(read, write))
+    assert(!closeCaptureForProbe(read, write))
+    print("verified both endpoint roles")
+}
+
+verify()
