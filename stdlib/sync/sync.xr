@@ -63,48 +63,58 @@ export class Semaphore implements Sendable {
 }
 
 export class CountdownLatch implements Sendable {
-    private const _remaining: Atomic<i64>
-    private const _closed: Atomic<bool>
+    // Open counts are nonnegative. Closing complements the count so observers
+    // keep the final value and a concurrent reset or done cannot change it.
+    private const _state: Atomic<i64>
 
     init(count: i64) {
-        this._remaining = Atomic<i64>(count > 0 ? count : 0)
-        this._closed = Atomic<bool>(false)
+        this._state = Atomic<i64>(count > 0 ? count : 0)
     }
 
-    remaining() -> i64 { return this._remaining.load(Ordering.Acquire) }
-    isClosed() -> bool { return this._closed.load(Ordering.Acquire) }
+    remaining() -> i64 {
+        const state = this._state.load(Ordering.Acquire)
+        return state < 0 ? ~state : state
+    }
+    isClosed() -> bool { return this._state.load(Ordering.Acquire) < 0 }
 
     reset(count: i64) -> bool {
-        if (count < 0 || this.isClosed() || this.remaining() != 0) { return false }
-        this._remaining.store(count, Ordering.Release)
-        return true
+        if (count < 0) { return false }
+        const (_, changed) = this._state.compareExchange(0, count, Ordering.AcquireRelease)
+        return changed
     }
 
     done(count: i64 = 1) -> i64 {
-        if (count <= 0 || this.isClosed()) { return this.remaining() }
+        if (count <= 0) { return this.remaining() }
         while (true) {
-            var current = this.remaining()
+            const current = this._state.load(Ordering.Acquire)
+            if (current < 0) { return ~current }
             if (current == 0) { return 0 }
-            var next = current - count
-            if (next < 0) { next = 0 }
-            var (_, changed) = this._remaining.compareExchange(
-                current, next, Ordering.AcquireRelease)
+            const next = count < current ? current - count : 0
+            const (_, changed) = this._state.compareExchange(current, next, Ordering.AcquireRelease)
             if (changed) { return next }
         }
         return 0
     }
 
-    tryWait() -> bool { return this.remaining() == 0 && !this.isClosed() }
+    tryWait() -> bool { return this._state.load(Ordering.Acquire) == 0 }
 
     wait() -> bool {
-        while (!this.isClosed()) {
-            if (this.remaining() == 0) { return true }
+        while (true) {
+            const state = this._state.load(Ordering.Acquire)
+            if (state <= 0) { return state == 0 }
             time.sleep(1)
         }
         return false
     }
 
-    close() { this._closed.store(true, Ordering.Release) }
+    close() {
+        while (true) {
+            const current = this._state.load(Ordering.Acquire)
+            if (current < 0) { return }
+            const (_, changed) = this._state.compareExchange(current, ~current, Ordering.AcquireRelease)
+            if (changed) { return }
+        }
+    }
 }
 
 export class EventCount implements Sendable {

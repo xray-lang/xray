@@ -50,6 +50,12 @@
     "stdout": "1\nfalse\n0\n21\ntrue\ntrue\ntrue\n0\n23\n1\nfalse\n0\nfalse\n",
     "stderr": ""
   },
+  "countdown_latch_reset": {
+    "exit": 0,
+    "stdout": "256\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "4"}
+  },
   "barrier_worker": {
     "exit": 0,
     "stdout": "1\ntrue\n2\n",

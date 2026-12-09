@@ -1,0 +1,64 @@
+import { CountdownLatch } from sync
+import time
+
+const rounds = 256
+const latch = CountdownLatch(0)
+const phase = Atomic<i64>(-1)
+const finished = Atomic<i64>(-1)
+
+fn waitUntil(value: Atomic<i64>, expected: i64) {
+    var checks = 0
+    while (value.load() < expected) {
+        checks += 1
+        if (checks == 256) {
+            checks = 0
+            time.sleep(1)
+        }
+    }
+}
+
+fn coordinate() -> i64 {
+    var wins: i64 = 0
+    for (i in 0..rounds) {
+        latch.done(2)
+        phase.store(i)
+        if (latch.reset(1)) { wins += 1 }
+        waitUntil(finished, i)
+    }
+    return wins
+}
+
+fn compete() -> i64 {
+    var wins: i64 = 0
+    for (i in 0..rounds) {
+        waitUntil(phase, i)
+        if (latch.reset(2)) { wins += 1 }
+        finished.store(i)
+    }
+    return wins
+}
+
+fn exercise() {
+    const a = go coordinate()
+    const b = go compete()
+    const first = await a
+    const second = await b
+    print(first + second)
+
+    const limit = 9223372036854775807
+    const closed = CountdownLatch(-1)
+    assert(closed.tryWait())
+    assert(!closed.reset(-1))
+    assert(closed.reset(0))
+    assert(closed.reset(limit))
+    assert(!closed.reset(1))
+    closed.close()
+    closed.close()
+    assert(closed.isClosed())
+    assert(closed.remaining() == limit)
+    assert(closed.done(limit) == limit)
+    assert(!closed.reset(0))
+    assert(!closed.wait())
+}
+
+exercise()
