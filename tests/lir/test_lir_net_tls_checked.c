@@ -55,6 +55,11 @@ static void reject_forged_leaf(const XrXirModule *module, uint32_t leaf, const c
     parameters[parameter_count - 1] = XR_XIR_STRING;
     functions[leaf].parameters = parameters;
     CHECK(xir_native_callable_verify(&forged, leaf) != XR_XIR_OK);
+    if (identities[leaf].native_callable == XR_NATIVE_CALLABLE_NET_READ_INTO) {
+        memcpy(parameters, module->functions[leaf].parameters, parameter_count * sizeof(*parameters));
+        parameters[1] = xr_xir_cell_element(module->types, parameters[1]);
+        CHECK(xir_native_callable_verify(&forged, leaf) == XR_XIR_BAD_TYPE);
+    }
     xr_free(identities);
     xr_free(functions);
 }
@@ -63,7 +68,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
     CHECK(module && module->declarations);
     uint32_t leaf = UINT32_MAX, wrapper = UINT32_MAX, code = UINT32_MAX, listener_code = UINT32_MAX;
-    uint32_t stream_read = UINT32_MAX;
+    uint32_t stream_read = UINT32_MAX, read_into = UINT32_MAX;
     uint32_t tcp_write = UINT32_MAX, stream_write = UINT32_MAX, shutdown = UINT32_MAX;
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const XrXirFunctionIdentity *identity = &module->declarations->functions[i];
@@ -84,6 +89,10 @@ static void verify_checked(const XrXirArtifact *artifact) {
             CHECK(stream_read == UINT32_MAX);
             stream_read = i;
         }
+        if (identity->native_callable == XR_NATIVE_CALLABLE_NET_READ_INTO) {
+            CHECK(read_into == UINT32_MAX);
+            read_into = i;
+        }
         if (identity->native_callable == XR_NATIVE_CALLABLE_NET_TCP_WRITE) {
             CHECK(tcp_write == UINT32_MAX);
             tcp_write = i;
@@ -101,7 +110,8 @@ static void verify_checked(const XrXirArtifact *artifact) {
             !memcmp(function->name, name, sizeof(name) - 1)) wrapper = i;
     }
     CHECK(leaf != UINT32_MAX && wrapper != UINT32_MAX && code != UINT32_MAX && listener_code != UINT32_MAX &&
-        stream_read != UINT32_MAX && tcp_write != UINT32_MAX && stream_write != UINT32_MAX && shutdown != UINT32_MAX);
+        stream_read != UINT32_MAX && read_into != UINT32_MAX && tcp_write != UINT32_MAX &&
+        stream_write != UINT32_MAX && shutdown != UINT32_MAX);
     CHECK(xir_native_callable_verify(module, leaf) == XR_XIR_OK);
     const XrXirFunction *function = &module->functions[leaf];
     CHECK(function->parameter_count == 4 && function->result == XR_XIR_I64 && function->error_type == XR_XIR_NEVER);
@@ -135,6 +145,16 @@ static void verify_checked(const XrXirArtifact *artifact) {
     XrXirEffectFacts read = xr_xir_effects_read(effects, stream_read);
     CHECK(read.status == XR_XIR_OK && read.control.suspend == XR_XIR_EFFECT_MAY &&
         read.control.throws == XR_XIR_EFFECT_NONE);
+    const XrXirFunction *into_function = &module->functions[read_into];
+    CHECK(xir_native_callable_verify(module, read_into) == XR_XIR_OK && into_function->parameter_count == 3 &&
+        into_function->result == XR_XIR_I64 && into_function->error_type == XR_XIR_NEVER &&
+        xir_net_wrapper(module->types, into_function->parameters[0], false) &&
+        xr_xir_type_is_cell(module->types, into_function->parameters[1]) &&
+        xr_xir_array_element(module->types, xr_xir_cell_element(module->types, into_function->parameters[1])) == XR_XIR_U8 &&
+        into_function->parameters[2] == XR_XIR_I64);
+    XrXirEffectFacts into = xr_xir_effects_read(effects, read_into);
+    CHECK(into.status == XR_XIR_OK && into.control.suspend == XR_XIR_EFFECT_MAY &&
+        into.control.throws == XR_XIR_EFFECT_NONE);
     const uint32_t writers[] = {tcp_write, stream_write};
     for (unsigned i = 0; i < sizeof(writers) / sizeof(writers[0]); ++i) {
         uint32_t id = writers[i];
@@ -159,6 +179,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     reject_forged_leaf(module, code, "__connIoCodx");
     reject_forged_leaf(module, listener_code, "__listenerLastCodx");
     reject_forged_leaf(module, stream_read, "__streamReadOwnex");
+    reject_forged_leaf(module, read_into, "__readIntx");
     reject_forged_leaf(module, tcp_write, "__tcpWritx");
     reject_forged_leaf(module, stream_write, "__writeBytex");
     reject_forged_leaf(module, shutdown, "__shutdownDirectiox");

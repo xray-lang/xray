@@ -636,6 +636,15 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 v->source.path && v->source.line && v->source.column &&
                 xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
                 b == XR_LIR_ARRAY && f->values[v->operands[1] - 1].array_element == XR_LIR_U8;
+        case XR_LIR_NET_READ_INTO: {
+            const XrLirValueData *cell = &f->values[v->operands[1] - 1];
+            const XrLirInstructionView *origin = xr_lir_internal_value_definition(f, v->operands[1]);
+            return v->type == XR_LIR_I64 && v->bits == XR_NATIVE_CALLABLE_NET_READ_INTO &&
+                v->source.path && v->source.line && v->source.column &&
+                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
+                b == XR_LIR_ARRAY_CELL && cell->array_element == XR_LIR_U8 && origin && origin->op == XR_LIR_CELL_NEW &&
+                f->values[v->operands[2] - 1].type == XR_LIR_I64;
+        }
         case XR_LIR_NET_TCP_READ_OWNED: case XR_LIR_NET_TLS_READ_OWNED: case XR_LIR_NET_STREAM_READ_OWNED: {
             const uint32_t callable = v->op == XR_LIR_NET_TCP_READ_OWNED ? XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED :
                 v->op == XR_LIR_NET_TLS_READ_OWNED ? XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED :
@@ -1532,6 +1541,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_NET_ACCEPT && v->op != XR_LIR_NET_ACCEPT_DEADLINE &&
         v->op != XR_LIR_NET_CONN_SET_DEADLINE && v->op != XR_LIR_NET_CONN_SHUTDOWN && v->op != XR_LIR_NET_TLS_HANDSHAKE &&
         v->op != XR_LIR_NET_TLS_READ_OWNED && v->op != XR_LIR_NET_TCP_READ_OWNED && v->op != XR_LIR_NET_STREAM_READ_OWNED &&
+        v->op != XR_LIR_NET_READ_INTO &&
         v->op != XR_LIR_NET_WRITE &&
         v->op != XR_LIR_BUFFER_ALLOC && v->op != XR_LIR_BUFFER_LENGTH && v->op != XR_LIR_BUFFER_BORROW_PTR &&
         v->op != XR_LIR_HOST_PIPE_OPEN && v->op != XR_LIR_CHECKED_PIPE_OPEN && v->op != XR_LIR_HOST_PIPE_CLOSE &&

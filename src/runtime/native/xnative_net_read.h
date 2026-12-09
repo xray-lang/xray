@@ -19,18 +19,10 @@ typedef struct XrtNetReadResult {
     int64_t count;
 } XrtNetReadResult;
 
-typedef struct XrtNetReadInto {
-    XrtManagedHeader *original, *pending;
-    int64_t maximum;
-    bool prepared;
-} XrtNetReadInto;
-
-/* Only a verified local Array place may prepare or publish. Between them
- * the continuation carries owned values with no Frame or Place pointer. */
-XR_FUNC XrtManagedStatus xrt_net_read_into_prepare(XrtNetReadInto *, XrtPlace, int64_t maximum);
 XR_FUNC XrtManagedStatus xrt_net_read_into_publish(XrtNetReadInto *, XrtPlace, size_t temporary,
     XrtNetReadResult *);
-XR_FUNC void xrt_net_read_into_drop(XrtNetReadInto *);
+XR_FUNC int64_t xrt_net_read_into_finish(XrtNetReadInto *, XrtPlace, size_t temporary,
+    XrtNetReadResult *, XrtManagedStatus, uint32_t source);
 XR_FUNC void xrt_net_read_result_drop(XrtNetReadResult *);
 
 XR_FUNC XrtManagedStatus xrt_net_read_reserve(XrtValueRoot *, size_t capacity, XrtManagedHeader **empty);

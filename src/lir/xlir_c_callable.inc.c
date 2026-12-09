@@ -17,10 +17,18 @@ static bool c_callable_type(LirC *c, XrLirType type, XrLirCallableType *output) 
     if (output) *output = view;
     return true;
 }
+static bool c_net_conn_wrapper(const XrLirModule *module, XrLirType type) {
+    XrLirType payload;
+    const XrLirRecordField *fields = NULL;
+    uint32_t count = 0;
+    return xr_lir_class_payload(module, type, &payload) && !xr_lir_class_storage(module, type) &&
+        !xr_lir_class_parent(module, type) && xr_lir_aggregate_fields(module, payload, &fields, &count) == XR_LIR_OK &&
+        count == 1 && xr_lir_class_storage(module, fields[0].type) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
+}
 static bool c_step_typed_arguments(LirC *c, uint32_t count, const XrLirType *types) {
     for (uint32_t p = 0; p < count; ++p)
         if (types[p] == XR_LIR_U64 || types[p] == XR_LIR_ARRAY || types[p] == XR_LIR_ARRAY_REF ||
-            c_callable_type(c, types[p], NULL)) return true;
+            c_net_conn_wrapper(c->request->module, types[p]) || c_callable_type(c, types[p], NULL)) return true;
     return false;
 }
 static bool c_callable_can_step(const LirC *c, XrLirType type) {

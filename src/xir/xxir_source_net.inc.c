@@ -85,13 +85,14 @@ static bool source_net_declare(SourceContext *ctx) {
             !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE, connected, 1, XR_XIR_I64)) return false;
         SourceName *wrapper = find_name(ctx, ctx->names[m], "NetConn");
         if (wrapper) {
-            XrXirType wire, received;
+            XrXirType wire, received, buffer;
             if (wrapper->kind != SOURCE_NOMINAL ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_CLOSE, &wrapper->type, 1, XR_XIR_UNIT) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_IO_CODE, &wrapper->type, 1, XR_XIR_I64) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_IS_TLS, &wrapper->type, 1, XR_XIR_BOOL) ||
                 !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_U8}, &wire) ||
-                !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=wire}, &received))
+                !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=wire}, &received) ||
+                !source_cell_type(ctx, wire, &buffer))
                 return false;
             const XrXirType deadlines[] = {wrapper->type, XR_XIR_I64, XR_XIR_I64};
             const XrXirType shutdown[] = {wrapper->type, XR_XIR_I64};
@@ -101,10 +102,12 @@ static bool source_net_declare(SourceContext *ctx) {
             const XrXirType handshake[] = {wrapper->type, XR_XIR_STRING, XR_XIR_I64, wire};
             const XrXirType read[] = {wrapper->type, XR_XIR_I64, XR_XIR_I64};
             const XrXirType write[] = {wrapper->type, wire};
+            const XrXirType read_into[] = {wrapper->type, buffer, XR_XIR_I64};
             if (!source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE, handshake, 4, XR_XIR_I64) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED, read, 3, received) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED, read, 3, received) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED, read, 3, received) ||
+                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_READ_INTO, read_into, 3, XR_XIR_I64) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TCP_WRITE, write, 2, XR_XIR_I64) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_STREAM_WRITE, write, 2, XR_XIR_I64))
                 return false;

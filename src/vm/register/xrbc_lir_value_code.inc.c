@@ -952,6 +952,20 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index = (uint32_t)i->bits;
         access.window = i->operands[2];
         break;
+    case XR_LIR_NET_READ_INTO:
+        access.operation = XR_RBC_VALUE_NET_READ_INTO;
+        access.index = (uint32_t)i->bits;
+        access.window = i->operands[2];
+        for (size_t w = 0; w < c->homes->workspace_count; ++w) {
+            const XrLirHomeWorkspace *stage = &c->homes->workspaces[w];
+            if (stage->kind != XR_LIR_HOME_WORKSPACE_NET_READ_INTO || stage->block != c->diagnostic->block ||
+                stage->instruction != c->diagnostic->instruction || stage->value != i->operands[1]) continue;
+            if (w >= UINT32_MAX) return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "Net readInto workspace index exceeds typed code");
+            access.first = (uint32_t)w + 1;
+            break;
+        }
+        if (!access.first) return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "Net readInto lost its caller workspace");
+        break;
     case XR_LIR_NET_WRITE:
         access.operation = XR_RBC_VALUE_NET_WRITE;
         access.index = (uint32_t)i->bits;

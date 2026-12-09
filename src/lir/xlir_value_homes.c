@@ -1212,6 +1212,18 @@ static bool lir_home_positions(LirHomeBuilder *b, const XrLirHomeEvent *const *s
         xr_lir_block_at(c->input, c->function, block, &id); xr_lir_block_view(c->input, id, &view);
         for (uint32_t n = 0; n < view.instruction_count; ++n) {
             XrLirInstructionView instruction; xr_lir_instruction_view(c->input, id, n, &instruction);
+            if (instruction.op == XR_LIR_NET_READ_INTO) {
+                uint32_t value = instruction.operands[1];
+                const XrLirHomeBinding *binding = &b->homes->bindings[value];
+                XrtValuePlanSpec spec;
+                if (binding->kind != XR_LIR_HOME_BINDING_LOCAL || binding->first_owner == SIZE_MAX ||
+                    !lir_home_binding_spec(b, binding->type, &spec) || spec.kind != XRT_VALUE_ARRAY_U8)
+                    return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "Net readInto lost its local byte Array home");
+                XrLirHomeWorkspace stage = {.block=id.id,.instruction=n + 1,.type=binding->type,.value=value,
+                    .kind=XR_LIR_HOME_WORKSPACE_NET_READ_INTO,.temporary_offset=SIZE_MAX,.temporary_first_owner=SIZE_MAX};
+                if (!lir_home_reserve(b, &spec, &stage.offset, &stage.first_owner) ||
+                    !lir_home_append(b, &b->workspaces, &stage)) return false;
+            }
             if (instruction.op == XR_LIR_CALL) {
                 XrLirHomeCall call = {.block=id.id,.instruction=n + 1,.callee=instruction.callee,
                     .result=instruction.result,.first=b->arguments.count,.count=instruction.operand_count,

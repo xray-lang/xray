@@ -62,6 +62,7 @@ static bool c_task_points(XrLirOp op) {
         op == XR_LIR_HOST_ONCE_ACQUIRE || c_channel_wait(op) || op == XR_LIR_NET_RESOLVE || op == XR_LIR_NET_CONNECT ||
         op == XR_LIR_NET_ACCEPT || op == XR_LIR_NET_TLS_HANDSHAKE || op == XR_LIR_NET_TLS_READ_OWNED ||
         op == XR_LIR_NET_TCP_READ_OWNED || op == XR_LIR_NET_STREAM_READ_OWNED || op == XR_LIR_NET_WRITE ||
+        op == XR_LIR_NET_READ_INTO ||
         op == XR_LIR_HOST_PIPE_READ ||
         op == XR_LIR_HOST_PIPE_WRITE || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP ||
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
@@ -507,10 +508,16 @@ static bool c_step_class_receiver(const LirC *c, uint32_t function) {
 
 static bool c_task_class_formal(const LirC *c, uint32_t value) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
-    if (!f->parameter_count || f->parameters[0] != value || !c->homes ||
-        !c_step_class_receiver(c, c->function.id)) return false;
+    if (!f->parameter_count || !c->homes) return false;
     const XrLirValueHome *home = &c->homes->values[value];
-    return home->parameter == 1 && home->owner_count == 1 && home->first_owner == SIZE_MAX;
+    if (!home->parameter || home->owner_count != 1 || home->first_owner != SIZE_MAX) return false;
+    if (home->parameter == 1 && f->parameters[0] == value && c_step_class_receiver(c, c->function.id)) return true;
+    /* Ordered connections in a direct copy step use the same retain/restore
+     * contract as its first Class formal. There is no worker/callable ABI. */
+    return !f->generator && !f->closure.callable && !f->consumed_parameter_count &&
+        !(c->seen[c->function.id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) &&
+        !(c->callable_used && c->callable_used[c->function.id - 1]) &&
+        c_net_conn_wrapper(c->request->module, f->values[value - 1].type);
 }
 
 static bool c_task_managed_leaf(const LirC *c,uint32_t id) {
@@ -644,10 +651,14 @@ static void c_task_frame(LirC *c) {
     if (!(c->seen[c->function.id - 1] & LIR_C_TASK_BODY)) return;
     bool accepts_array_ref = !f->generator &&
         !(c->seen[c->function.id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER));
+    bool net_step = false;
+    for (uint32_t p = 0; p < f->parameter_count && !net_step; ++p)
+        net_step = c_net_conn_wrapper(c->request->module, f->parameter_types[p]) &&
+            c_task_class_formal(c, f->parameters[p]);
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (f->parameter_types[p] != XR_LIR_I64 && f->parameter_types[p] != XR_LIR_U64 &&
             !(accepts_array_ref && f->parameter_types[p] == XR_LIR_ARRAY_REF) &&
-            !(f->generator && f->parameter_types[p] == XR_LIR_I1) && !c_task_callable_parameter(c, f->parameters[p]) &&
+            !((f->generator || net_step) && f->parameter_types[p] == XR_LIR_I1) && !c_task_callable_parameter(c, f->parameters[p]) &&
             !c_task_borrowed_parameter(c, f->parameters[p]) && !xr_lir_task_handle(f->parameter_types[p]) &&
             !(p + 1 == f->parameter_count && f->parameter_types[p] == XR_LIR_STATE)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation parameter type"); return;
@@ -671,7 +682,7 @@ static void c_task_frame(LirC *c) {
     uint32_t epoch = 0;
     bool branched = false, select = false, managed_select = false, sleep = false, group = false, timeout = false;
     bool parks_sleep_failure = false, resolver = false, connector = false, acceptor = false;
-    bool tls_handshake = false, tls_read = false, tcp_read = false, stream_read = false;
+    bool tls_handshake = false, tls_read = false, tcp_read = false, stream_read = false, read_into = false;
     bool tcp_write = false, stream_write = false;
     bool pipe_read = false, pipe_write = false, once_acquire = false;
     for (uint32_t b = 0; b < f->block_count; ++b) {
@@ -698,7 +709,8 @@ static void c_task_frame(LirC *c) {
 #endif
                     tcp_write = true;
             }
-            if (v->op == XR_LIR_NET_STREAM_READ_OWNED) {
+            if (v->op == XR_LIR_NET_READ_INTO) read_into = true;
+            if (v->op == XR_LIR_NET_STREAM_READ_OWNED || v->op == XR_LIR_NET_READ_INTO) {
 #ifdef XR_PRODUCT_NET_TLS
                 stream_read = true;
 #else
@@ -757,6 +769,7 @@ static void c_task_frame(LirC *c) {
     if (resolver) c_text(c, "    XrtResolveWait resolver;\n");
     if (connector) c_text(c, "    XrtConnectWait connector;\n");
     if (acceptor) c_text(c, "    XrtAcceptWait acceptor;\n");
+    if (read_into) c_text(c, "    XrtNetReadInto read_into;\n");
     if (tls_handshake) c_text(c, "    XrtNativeTlsWait tls_handshake; XrtNativeTlsCall tls_input;\n");
     if (tls_read) c_text(c, "    XrtNativeTlsReadWait tls_read; XrtNativeTlsReadCall tls_read_input;\n");
     if (tcp_read) c_text(c, "    XrtNativeTcpReadWait tcp_read; XrtNativeTcpReadCall tcp_read_input;\n");
@@ -867,6 +880,7 @@ static void c_task_frame(LirC *c) {
     }
     if (connector) c_text(c, "    xrt_native_connect_drop(&frame->connector);\n");
     if (acceptor) c_text(c, "    xrt_native_accept_drop(&frame->acceptor);\n");
+    if (read_into) c_text(c, "    xrt_net_read_into_drop(&frame->read_into);\n");
     if (tls_read) c_text(c, "    xrt_native_net_tls_read_drop(&frame->tls_read);\n"
         "    xrt_managed_drop(frame->tls_read_input.connection);\n");
     if (tcp_read) c_text(c, "    xrt_native_net_tcp_read_drop(&frame->tcp_read);\n"
@@ -1648,7 +1662,8 @@ static void c_once_acquire_instruction(LirC *c, const XrLirInstructionView *v, u
 
 /* Reserve the caller chain before handing the live connection to a provider. */
 static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
-    const bool stream = v->op == XR_LIR_NET_STREAM_READ_OWNED;
+    const bool into = v->op == XR_LIR_NET_READ_INTO;
+    const bool stream = v->op == XR_LIR_NET_STREAM_READ_OWNED || into;
     const bool write = v->op == XR_LIR_NET_WRITE;
 #ifdef XR_PRODUCT_NET_TLS
     const bool secure_dispatch = stream;
@@ -1668,6 +1683,13 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
     const char *ready = stream_write ? "frame->stream_write.ready" : write ? "frame->tcp_write.ready" :
         secure_dispatch ? "frame->stream_read.ready" : plain ? "frame->tcp_read.ready" :
         read ? "frame->tls_read.ready" : "frame->tls_handshake.ready";
+    const XrLirHomeBinding *binding = into ? &c->homes->bindings[v->operands[1]] : NULL;
+    const XrLirHomeWorkspace *stage = into ? c_array_workspace(c) : NULL;
+    if (into && (!stage || stage->kind != XR_LIR_HOME_WORKSPACE_NET_READ_INTO || stage->value != v->operands[1] ||
+        binding->kind != XR_LIR_HOME_BINDING_LOCAL || stage->first_owner == binding->first_owner)) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "Net readInto lost its verified caller homes");
+        return;
+    }
     ++c->task_pc;
     XR_CHECK(c->task_parks_frame, "the Net wait has an owning continuation frame");
     c_values_ensure(c, site);
@@ -1675,9 +1697,11 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
         "    { const %s input = {.image=&xrl_value_image,.connection_type=%u,"
         ".connection=(XrtManagedHeader *)", site, call_type, c->homes->values[v->operands[0]].type);
     c_value(c, v->operands[0]);
-    c_text(c, write ? ",.bytes=" : read ? ",.maximum=" : ",.hostname=(const XrtManagedHeader *)");
-    c_value(c, v->operands[1]);
-    if (!write) {
+    if (!into) {
+        c_text(c, write ? ",.bytes=" : read ? ",.maximum=" : ",.hostname=(const XrtManagedHeader *)");
+        c_value(c, v->operands[1]);
+    }
+    if (!write && !into) {
         c_text(c, ",.deadline_ms=");
         c_value(c, v->operands[2]);
     }
@@ -1691,10 +1715,18 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
     uint32_t captures = c_task_frame_captures(c, write ? 2u : read ? 1u : 3u);
     uint32_t tasks = c_task_handle_captures(c);
     c_task_held_views(c, false);
-    c_format(c, "      XrtManagedStatus status = xrt_native_task_park_captures(xrl_root, xrl_frame, &frame->owned,"
+    c_text(c, "      XrtManagedStatus status = XRT_MANAGED_OK;\n");
+    if (into) {
+        c_format(c, "      status = xrt_net_read_into_prepare(&frame->read_into, "
+            "(XrtPlace){.frame=xrl_frame,.slot=%zu,.nulls=XRT_PLACE_NONNULL}, ", binding->first_owner);
+        c_value(c, v->operands[2]);
+        c_text(c, ");\n");
+    }
+    c_format(c, "      if (status == XRT_MANAGED_OK) status = xrt_native_task_park_captures(xrl_root, xrl_frame, &frame->owned,"
         " &(XrtTaskFrameCaptures){captures, %u, %s, %u});\n", captures, tasks ? "tasks" : "NULL", tasks);
-    c_format(c, "      if (status != XRT_MANAGED_OK) { if (fresh) xrt_native_task_frame_free(frame);"
-        " xrt_native_managed_failure(status, %u); }\n", site);
+    c_text(c, "      if (status != XRT_MANAGED_OK) {");
+    if (into) c_text(c, " xrt_net_read_into_drop(&frame->read_into);");
+    c_format(c, " if (fresh) xrt_native_task_frame_free(frame); xrt_native_managed_failure(status, %u); }\n", site);
     c_task_frame_fields(c, site, true, true, NULL);
     c_format(c, "      frame->root = xrl_root; frame->%s = input;\n", input);
     c_task_park_handle(c, "XRT_TASK_YIELD", site);
@@ -1703,8 +1735,8 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
     c_format(c, "    if (frame->%s.%s) xrt_native_net_%s_resume(&frame->%s, dependency);\n"
         "    else {\n", operation, write && !stream_write ? "operation" : "request", operation, operation);
     c_format(c, "      xrt_native_task_check_result(dependency, %u);\n"
-        "      XrtManagedStatus status = xrt_native_net_%s_begin(&frame->%s, &frame->%s, %u);\n",
-        site, operation, operation, input, site);
+        "      XrtManagedStatus status = xrt_native_net_%s%s_begin(&frame->%s, %s&frame->%s, %u);\n",
+        site, operation, into ? "_into" : "", operation, into ? "&frame->read_into, " : "", input, site);
     if (read || write) c_format(c, "      xrt_managed_drop(frame->%s.connection);\n", input);
     else c_tls_input_drop(c);
     if (write) c_format(c, "      xrt_managed_drop(frame->%s.bytes);\n", input);
@@ -1717,6 +1749,15 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
         c_text(c, "    ");
         c_value(c, v->result);
         c_format(c, " = xrt_native_net_%s_finish(&frame->%s, %u);\n", operation, operation, site);
+        return;
+    }
+    if (into) {
+        c_task_resume_homes(c, site);
+        c_text(c, "    ");
+        c_value(c, v->result);
+        c_format(c, " = xrt_native_net_%s_into_finish(&frame->%s, &frame->read_into, "
+            "(XrtPlace){.frame=xrl_frame,.slot=%zu,.nulls=XRT_PLACE_NONNULL}, %zu, %u);\n",
+            operation, operation, binding->first_owner, stage->first_owner, site);
         return;
     }
     if (read) {
@@ -2287,7 +2328,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_NET_CONNECT) { c_net_connect_instruction(c, v, site); return; }
     if (v->op == XR_LIR_NET_ACCEPT) { c_net_accept_instruction(c, v, site); return; }
     if (v->op == XR_LIR_NET_TLS_HANDSHAKE || v->op == XR_LIR_NET_TLS_READ_OWNED ||
-        v->op == XR_LIR_NET_TCP_READ_OWNED || v->op == XR_LIR_NET_STREAM_READ_OWNED || v->op == XR_LIR_NET_WRITE) {
+        v->op == XR_LIR_NET_TCP_READ_OWNED || v->op == XR_LIR_NET_STREAM_READ_OWNED || v->op == XR_LIR_NET_WRITE ||
+        v->op == XR_LIR_NET_READ_INTO) {
         c_net_wait_instruction(c, v, site); return;
     }
     if (v->op == XR_LIR_HOST_ONCE_ACQUIRE) { c_once_acquire_instruction(c, v, site); return; }

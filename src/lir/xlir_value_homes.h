@@ -131,7 +131,8 @@ typedef enum XrLirHomeWorkspaceKind {
     XR_LIR_HOME_WORKSPACE_CLASS_ARRAY_EDIT,
     /* A mutation of a landing Map Cell stages in the caller's landing
      * temporary; it has no offset or slot here. */
-    XR_LIR_HOME_WORKSPACE_LANDING
+    XR_LIR_HOME_WORKSPACE_LANDING,
+    XR_LIR_HOME_WORKSPACE_NET_READ_INTO
 } XrLirHomeWorkspaceKind;
 typedef struct XrLirHomeWorkspace {
     uint32_t block, instruction, type;

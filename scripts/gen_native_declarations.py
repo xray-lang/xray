@@ -1401,6 +1401,9 @@ def render_net_connect(declarations):
         ('__shutdownDirection', 'NET_CONN_SHUTDOWN', 'bool', 'BOOL',
          (('conn', 'NetConn', 'NET_CONN'), ('direction', 'i64', 'I64')),
          '', 'net_shutdown_direction', 'xrt_net_shutdown_direction', 'normal', ()),
+        ('__readInto', 'NET_READ_INTO', 'i64', 'I64',
+         (('conn', 'NetConn', 'NET_CONN'), ('buffer', 'ref Array<u8>', 'ARRAY_U8'), ('maxlen', 'i64', 'I64')),
+         '', 'net_read_into_yieldable', 'xrt_net_read_into', 'yieldable', ('coro', 'netpoll')),
     )
     lines, rows = [], []
     for name, identity, result, result_term, params, owner, vm, aot, binding, caps in contracts:

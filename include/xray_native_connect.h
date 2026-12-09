@@ -7,6 +7,7 @@
 #define XRAY_NATIVE_CONNECT_ENTRY_H
 
 #include "xray_native_managed_root.h"
+#include "xray_native_place.h"
 #include "xray_native_task.h"
 #include "xray_native_value_image.h"
 
@@ -56,6 +57,21 @@ typedef struct XrtNativeTcpReadCall {
     XrtManagedHeader *connection;
     int64_t maximum, deadline_ms;
 } XrtNativeTcpReadCall;
+
+/* Both engines prepare this token on an active local Frame. The detached
+ * continuation holds only owned Headers. Its caller recreates the Place on resume. */
+typedef struct XrtNetReadInto {
+    XrtManagedHeader *original, *pending;
+    int64_t maximum;
+    bool prepared;
+} XrtNetReadInto;
+
+XRAY_API XrtManagedStatus xrt_net_read_into_prepare(XrtNetReadInto *, XrtPlace, int64_t maximum);
+XRAY_API void xrt_net_read_into_drop(XrtNetReadInto *);
+XRAY_API XrtManagedStatus xrt_native_net_tcp_read_into_begin(XrtNativeTcpReadWait *, XrtNetReadInto *,
+    const XrtNativeTcpReadCall *, uint32_t source);
+XRAY_API int64_t xrt_native_net_tcp_read_into_finish(XrtNativeTcpReadWait *, XrtNetReadInto *,
+    XrtPlace, size_t temporary, uint32_t source);
 
 XRAY_API XrtManagedStatus xrt_native_net_tcp_read_begin(XrtNativeTcpReadWait *, const XrtNativeTcpReadCall *, uint32_t source);
 XRAY_API void xrt_native_net_tcp_read_resume(XrtNativeTcpReadWait *, XrtTaskResult);

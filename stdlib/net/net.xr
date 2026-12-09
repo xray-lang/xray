@@ -339,7 +339,7 @@ export fn accept(listener: NetListener) -> NetConn? {
 // ========== Byte I/O ==========
 
 export fn readInto(conn: NetConn, buffer: ref Array<u8>, maxlen: i64 = 1048576) -> i64 {
-    return __readInto(conn, buffer, maxlen)
+    return __readInto(conn, ref buffer, maxlen)
 }
 
 // Convenience allocation form of readInto. Null covers both EOF and I/O error:
@@ -434,7 +434,7 @@ fn _pump(src: NetConn, dst: NetConn, bufferSize: i64, halfCloseOnEof: bool) -> i
     var buffer = Array<u8>(bufferSize)
     var total = 0
     while (true) {
-        var n = __readInto(src, buffer, bufferSize)
+        var n = __readInto(src, ref buffer, bufferSize)
         if (n < 0) { return total }
         if (n == 0) {
             if (halfCloseOnEof) { shutdownWrite(dst) }

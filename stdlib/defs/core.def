@@ -2034,7 +2034,7 @@ module net {
   }
 
   fn __readInto {
-    signature: "(conn: NetConn, buffer: Array<u8>, maxlen: i64): i64"
+    signature: "(conn: NetConn, buffer: ref Array<u8>, maxlen: i64): i64"
     doc: "Read once into a caller buffer; 0 is EOF, -1 is a stored error"
     vm: "net_read_into_yieldable"
     vm_binding: "yieldable"

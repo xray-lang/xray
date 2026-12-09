@@ -1900,7 +1900,7 @@
     },
     {
       "symbol": "net.__readInto",
-      "signature": "(conn: NetConn, buffer: Array<u8>, maxlen: i64): i64",
+      "signature": "(conn: NetConn, buffer: ref Array<u8>, maxlen: i64): i64",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [

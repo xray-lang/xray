@@ -12,7 +12,7 @@ static bool net_read_into_local(XrtPlace place) {
         xrt_managed_frame_root(place.frame) == root;
 }
 
-XR_FUNC XrtManagedStatus xrt_net_read_into_prepare(XrtNetReadInto *into, XrtPlace place, int64_t maximum) {
+XRAY_API XrtManagedStatus xrt_net_read_into_prepare(XrtNetReadInto *into, XrtPlace place, int64_t maximum) {
     if (!into || into->prepared || into->original || into->pending || !net_read_into_local(place))
         return XRT_MANAGED_ARGUMENT;
     const XrtManagedHeader *original = NULL;
@@ -101,9 +101,21 @@ XR_FUNC XrtManagedStatus xrt_net_read_into_publish(XrtNetReadInto *into, XrtPlac
     return status;
 }
 
-XR_FUNC void xrt_net_read_into_drop(XrtNetReadInto *into) {
+XRAY_API void xrt_net_read_into_drop(XrtNetReadInto *into) {
     if (!into) return;
     xrt_managed_drop(into->original);
     xrt_managed_drop(into->pending);
     *into = (XrtNetReadInto){0};
+}
+
+XR_FUNC int64_t xrt_net_read_into_finish(XrtNetReadInto *into, XrtPlace place, size_t temporary,
+    XrtNetReadResult *result, XrtManagedStatus status, uint32_t source) {
+    const XrtTaskResult cancellation = result->cancellation;
+    const int64_t count = result->count;
+    if (status == XRT_MANAGED_OK) status = xrt_net_read_into_publish(into, place, temporary, result);
+    xrt_net_read_result_drop(result);
+    xrt_net_read_into_drop(into);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    xrt_native_task_check_result(cancellation, source);
+    return count;
 }

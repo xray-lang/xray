@@ -154,6 +154,23 @@ XRAY_API XrtManagedStatus xrt_native_net_tcp_read_begin(XrtNativeTcpReadWait *wa
     return status == XRT_MANAGED_OK ? xrt_net_tcp_read_begin(wait, call, plan, source) : status;
 }
 
+XRAY_API XrtManagedStatus xrt_native_net_tcp_read_into_begin(XrtNativeTcpReadWait *wait, XrtNetReadInto *into,
+    const XrtNativeTcpReadCall *call, uint32_t source) {
+    if (!call || !into || !into->prepared) return XRT_MANAGED_ARGUMENT;
+    const XrtValuePlan *plan = NULL;
+    XrtNativeTcpReadCall input = *call;
+    input.maximum = into->maximum;
+    XrtManagedStatus status = xrt_native_net_conn_plan(call->image, call->connection_type, call->connection, &plan);
+    return status == XRT_MANAGED_OK ? xrt_net_tcp_read_begin_reserved(wait, &input, plan, &into->pending, source) : status;
+}
+
+XRAY_API int64_t xrt_native_net_tcp_read_into_finish(XrtNativeTcpReadWait *wait, XrtNetReadInto *into,
+    XrtPlace place, size_t temporary, uint32_t source) {
+    XrtNetReadResult result = {0};
+    XrtManagedStatus status = xrt_net_tcp_read_collect(wait, &result);
+    return xrt_net_read_into_finish(into, place, temporary, &result, status, source);
+}
+
 XRAY_API void xrt_native_net_tcp_read_resume(XrtNativeTcpReadWait *wait, XrtTaskResult wake) {
     XR_CHECK(wait && wait->request && wait->ready && wait->request->scheduler == xrt_execution_tasks(),
         "resume an owned native TCP read in its execution");
