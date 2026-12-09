@@ -326,6 +326,8 @@ static void accept_waits(XrtManagedHeader *listener, XrtBoundClass binding, XrtB
         first.result.status == XR_ACCEPT_PENDING);
     CHECK(xrt_listener_accept_start(listener, binding.plan, connection, deadline, &second) == XRT_MANAGED_OK &&
         second.result.status == XR_ACCEPT_PENDING);
+    /* Either accept may release its listener pin on the provider thread. */
+    CHECK(xr_signed_rc_read(&listener->references) <= -3);
     xr_thread_t waiter;
     CHECK(xr_thread_create(&waiter, drive_accept, &first));
     xrt_listener_accept_cancel(&first);
@@ -475,6 +477,13 @@ static void accept_run(void *context) {
         CHECK(xrt_listener_accept_start(listener, binding.plan, connection, 0, &request) == XRT_MANAGED_OOM);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
         CHECK(request.result.status == XR_ACCEPT_UNUSED && !request.listener);
+        /* An allocation failure never submitted a provider pin. Preparing
+         * the listener graph must also leave the caller's local count alone. */
+        CHECK(xr_signed_rc_read(&listener->references) == 1);
+        XrtManagedPublication publication = {.billing=billing};
+        CHECK(xrt_managed_publication_add(&publication, listener) == XRT_MANAGED_OK);
+        xrt_managed_publication_discard(&publication);
+        CHECK(xr_signed_rc_read(&listener->references) == 1);
         accept_waits(listener, binding, connection);
         accept_cancel_completed(listener, binding, connection, billing, ipv6, (uint16_t)port);
         accept_pair(listener, binding, connection, billing, ipv6, (uint16_t)port);

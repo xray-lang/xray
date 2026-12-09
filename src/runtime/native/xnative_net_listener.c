@@ -77,7 +77,9 @@ XR_FUNC XrtManagedStatus xrt_listener_bind(XrtBillingOwner *billing, XrtManagedL
     XrtRuntimeTypePlan *plan = NULL;
     XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(XrtListener),.alignment=_Alignof(XrtListener),
         .capacity_offset=SIZE_MAX,.drop_payload=listener_drop,.code=identity};
-    XrtManagedStatus status = xrt_runtime_type_plan_new(billing, &spec, &plan);
+    /* The listener lock protects its descriptor and outstanding requests.
+     * Each linked request owns its peer independently of the listener. */
+    XrtManagedStatus status = xrt_runtime_type_plan_new_synchronized(billing, &spec, &plan);
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, plan, empty);
     xrt_runtime_type_plan_drop(plan);
     return status;
@@ -316,7 +318,12 @@ XR_FUNC XrtManagedStatus xrt_listener_accept_start(XrtManagedHeader *header, con
     XrOsAcceptResult result = {.status=accept_admission(owner, request)};
     if (result.status == XR_ACCEPT_UNUSED) result = xr_os_accept_start(&owner->source, &request->operation);
     accept_record_locked(request, result);
-    if (result.status == XR_ACCEPT_PENDING) accept_link(owner, request);
+    if (result.status == XR_ACCEPT_PENDING) {
+        /* The provider may retire this pin while the caller drops its own. */
+        XR_CHECK(xrt_managed_publish(billing, header) == XRT_MANAGED_OK,
+            "a pending accept publishes its synchronized listener");
+        accept_link(owner, request);
+    }
     xr_mutex_unlock(&owner->lock);
     return XRT_MANAGED_OK;
 }
