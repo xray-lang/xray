@@ -1,29 +1,33 @@
 import os
-import { Pipe, Process, spawnArgvForProbe } from sys
+import { Pipe, Process, ProcessOptions } from sys
 
 fn exercise() {
     const windows = os.platform() == "windows"
-    const program = windows ? os.getenv("SystemRoot")! + "\\System32\\cmd.exe" : "/bin/sh"
+    const program = os.getenv("XRAY_PROCESS_PROBE_EXE")!
     const cwd = windows ? os.getenv("SystemRoot")! : "/"
-    const args: Array<string> = windows ? ["/D", "/S", "/V:ON", "/C", "set /p XRAY_PROCESS_IN=&echo !XRAY_ARGV_FRAME_MESSAGE! !XRAY_PROCESS_IN!&exit /b 23"] : ["-c", "test \"$PWD\" = / || exit 7; IFS= read -r line || exit 7; printf '%s %s\\n' \"$XRAY_ARGV_FRAME_MESSAGE\" \"$line\"; exit 23"]
-    const keys: Array<string> = ["XRAY_ARGV_FRAME_MESSAGE"]
-    const values: Array<string> = ["from argv"]
+    const args: Array<string> = ["-I", os.getenv("XRAY_PROCESS_PROBE_SCRIPT")!, cwd, "quoted \"value\\", ""]
+    const environment: Map<string, string> = {"XRAY_ARGV_FRAME_MESSAGE": "from argv", "XRAY_UNUSED": "other"}
     const input = Pipe.open()!
     const out = Pipe.open()!
     const err = Pipe.open()!
-    assert(spawnArgvForProbe(program, args, cwd, keys, values, input.writeEnd(), out.writeEnd(), err.writeEnd(), false) == 0)
-    const token = spawnArgvForProbe(program, args, cwd, keys, values, input.readEnd(), out.writeEnd(), err.writeEnd(), false)
-    assert(token > 0)
-    const child = Process(token, false)
+    assert(Process.spawn("", args, ProcessOptions()) == null)
+    assert(Process.spawn(program, args, ProcessOptions(cwd, environment, input.writeEnd(), out.writeEnd(), err.writeEnd())) == null)
+    const child = Process.spawn(program, args, ProcessOptions(cwd, environment, input.readEnd(), out.writeEnd(), err.writeEnd()))!
+    assert(child.id() > 0)
     assert(input.closeRead() && out.closeWrite() && err.closeWrite())
-    const bytes = windows ? Array<u8>([65, 66, 67, 13, 10]) : Array<u8>([65, 66, 67, 10])
+    const bytes = Array<u8>([65, 66, 67, 0, 128, 255])
     assert(input.write(bytes) == len(bytes) && input.closeWrite())
-    const expected = windows ? Array<u8>([102, 114, 111, 109, 32, 97, 114, 103, 118, 32, 65, 66, 67, 13, 10]) : Array<u8>([102, 114, 111, 109, 32, 97, 114, 103, 118, 32, 65, 66, 67, 10])
+    const expected = Array<u8>([102, 114, 111, 109, 32, 97, 114, 103, 118, 32, 65, 66, 67, 0, 128, 255])
     for (index in 0..len(expected)) {
         const byte = out.read(1)!
         assert(len(byte) == 1 && byte[0] == expected[index])
     }
-    assert(len(err.read(64)!) == 0 && len(out.read(64)!) == 0)
+    const expectedErr = Array<u8>([255, 128, 0, 10])
+    for (index in 0..len(expectedErr)) {
+        const byte = err.read(1)!
+        assert(len(byte) == 1 && byte[0] == expectedErr[index])
+    }
+    assert(len(err.read(1)!) == 0 && len(out.read(1)!) == 0)
     assert(child.wait() == 23 && child.wait() == -1)
     assert(out.close() && err.close())
     print("ordinary process argv exit")

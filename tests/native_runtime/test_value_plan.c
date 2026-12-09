@@ -1548,6 +1548,46 @@ static void nested_matrix_keeps_exact_backing(XrtValueKind kind) {
     fixture_done(&fixture);
 }
 
+static void string_map_constructor_tuple(void) {
+    typedef struct OptionalMap { uint8_t tag; XrtManagedHeader *owner; } OptionalMap;
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX, true);
+    const size_t owner_offset = offsetof(OptionalMap, owner);
+    XrtValuePlan *map = reference(&fixture, XRT_VALUE_MAP_STRING_STRING);
+    XrtValuePlan *optional = new_plan(&fixture, (XrtValuePlanSpec){
+        .kind=XRT_VALUE_NULLABLE,.size=sizeof(OptionalMap),.alignment=alignof(OptionalMap),
+        .owned_offsets=&owner_offset,.owned_count=1,
+        .nullable={offsetof(OptionalMap, tag),owner_offset,map}});
+    const XrtValueSlotSpec field = {.type=optional};
+    XrtValuePlan *tuple = new_plan(&fixture, (XrtValuePlanSpec){
+        .kind=XRT_VALUE_TUPLE,.size=sizeof(OptionalMap),.alignment=alignof(OptionalMap),
+        .owned_offsets=&owner_offset,.owned_count=1,.fields=&field,.field_count=1});
+    XrtManagedOps *ops = NULL;
+    OK(xrt_map_string_value_ops(fixture.billing, &ops));
+    OK(xrt_map_string_create(fixture.frame, 0, ops, NULL, NULL, 0));
+    OK(xrt_map_backing_create(fixture.frame, 1, &fixture.types, NULL, NULL, 0));
+    OptionalMap actual = {.tag=1}, wrong = {.tag=1}, empty = {0}, copied = {0};
+    OK(xrt_managed_slot_borrow(fixture.frame, 0, &actual.owner));
+    OK(xrt_managed_slot_borrow(fixture.frame, 1, &wrong.owner));
+    STATUS(xrt_value_copy_empty(tuple, &wrong, &copied), XRT_MANAGED_ARGUMENT);
+    CHECK(!copied.tag && !copied.owner && xr_signed_rc_read(&wrong.owner->references) == 1);
+    wrong.tag = 0;
+    STATUS(xrt_value_copy_empty(tuple, &wrong, &copied), XRT_MANAGED_ARGUMENT);
+    CHECK(!copied.tag && !copied.owner);
+    OK(xrt_value_copy_empty(tuple, &empty, &copied));
+    CHECK(!copied.tag && !copied.owner);
+    OK(xrt_value_copy_empty(tuple, &actual, &copied));
+    CHECK(copied.tag == 1 && copied.owner == actual.owner);
+    OK(xrt_managed_slot_drop(fixture.frame, 0));
+    CHECK(xrt_map_string_value_matches(copied.owner) && xr_signed_rc_read(&copied.owner->references) == 1);
+    xrt_value_drop(tuple, &copied);
+    xrt_managed_ops_drop(ops);
+    xrt_value_plan_drop(tuple);
+    xrt_value_plan_drop(optional);
+    xrt_value_plan_drop(map);
+    fixture_done(&fixture);
+}
+
 int main(void) {
     raw_image_retirement(); raw_image_failures();
     empty_record_storage(); explicit_record_alignment();
@@ -1563,6 +1603,7 @@ int main(void) {
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_BOOL);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_STRING);
     bool_map_named_record_fields();
+    string_map_constructor_tuple();
     puts("immutable ValuePlan and inline ownership kernel passed");
     return 0;
 }

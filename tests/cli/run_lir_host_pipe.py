@@ -61,7 +61,6 @@ def main() -> None:
                 module.write(b"\n" + (fixtures / "shell_spawn_observer.xr").read_bytes())
         with (stdlib / "sys/sys.xr").open("ab") as module:
             module.write(b"\n" + (fixtures / "guarded_open_observer.xr").read_bytes())
-            module.write(b"\n" + (fixtures / "argv_spawn_observer.xr").read_bytes())
         capture_env = dict(env, XRAY_STDLIB_PATH=str(stdlib))
         cases.append(("capture_close", b"capture pipe endpoint roles\n", []))
         cases.append(("guarded_open", b"pipe open cleanup\nclosed both ends\n", []))
@@ -97,7 +96,10 @@ def main() -> None:
             cwd.mkdir()
             source = fixtures / f"{name}.xr"
             program = cwd / ("probe.exe" if os.name == "nt" else "probe")
-            case_env = capture_env if name in {"capture_close", "guarded_open", "guarded_open_exhaustion", "argv_spawn", "shell_spawn"} else env
+            case_env = capture_env if name in {"capture_close", "guarded_open", "guarded_open_exhaustion", "shell_spawn"} else env
+            if name == "argv_spawn":
+                case_env = dict(case_env, XRAY_PROCESS_PROBE_EXE=sys.executable,
+                                XRAY_PROCESS_PROBE_SCRIPT=str(fixtures / "argv_child.py"))
             runtime_env = dict(case_env, XRAY_WORKERS="1") if name in {"read_cancel", "write_cancel"} else case_env
             vm = run([*wrapper, binary, "run", source], cwd, "vm", runtime_env)
             built = run([binary, "build", "--native", source, "-o", program], cwd, "build", case_env)

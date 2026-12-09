@@ -1,3 +1,0 @@
-export fn spawnArgvForProbe(program: string, argv: Array<string>, cwd: string?, keys: Array<string>?, values: Array<string>?, stdinToken: i64?, stdoutToken: i64?, stderrToken: i64?, detached: bool) -> i64 {
-    return __processSpawn(program, argv, cwd, keys, values, stdinToken, stdoutToken, stderrToken, detached)
-}
