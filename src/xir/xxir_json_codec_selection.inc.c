@@ -95,7 +95,7 @@ XR_FUNC uint32_t xir_json_rest_forwarder_parameter(const XrXirModule *module, ui
     const XrXirFunctionIdentity *identity = &module->declarations->functions[forwarder];
     const XrXirGeneric *generic = &module->generics[forwarder];
     XrXirType record = xir_json_with_rest_payload(module->types, body->result);
-    if (record < XR_XIR_TYPE_PARAMETER_BASE || record >= XR_XIR_TYPE_PARAMETER_LIMIT ||
+    if (!xr_xir_type_is_parameter(record) ||
         body->error_type != XR_XIR_NEVER || identity->nominal_owner || identity->native_callable ||
         identity->capture_owner || identity->cleanup_owner || identity->method_kind || identity->promises)
         return UINT32_MAX;

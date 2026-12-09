@@ -147,7 +147,7 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parseWithRest needs its WithRest and UnknownFields declarations");
     XrXirType record, result;
     if (!source_json_rest_type(ctx, node, context, wrapper->index, &record, &result)) return false;
-    if (record >= XR_XIR_TYPE_PARAMETER_BASE && record < XR_XIR_TYPE_PARAMETER_LIMIT) {
+    if (xr_xir_type_is_parameter(record)) {
         const XrXirGeneric *generic = &ctx->generics[ctx->function];
         uint32_t parameter = record - XR_XIR_TYPE_PARAMETER_BASE;
         if (parameter >= generic->parameter_count || xr_xir_binder_kind(generic, parameter) != XR_XIR_BINDER_TYPE ||

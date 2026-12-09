@@ -97,7 +97,7 @@ XR_FUNC XrXirStatus xir_json_record_call_authorized(const XrXirModule *module, u
         XrXirType payload = rest ? xir_json_with_rest_payload(module->types, call->type) :
             xr_xir_nullable_element(module->types, call->type);
         if (source->stage != XR_XIR_CHECKED || source->linkage_kind != XR_XIR_PROGRAM || !origin->arguments ||
-            parameter < XR_XIR_TYPE_PARAMETER_BASE || parameter >= XR_XIR_TYPE_PARAMETER_LIMIT ||
+            !xr_xir_type_is_parameter(parameter) ||
             (uint32_t)parameter - XR_XIR_TYPE_PARAMETER_BASE >= origin->argument_count ||
             payload != origin->arguments[parameter - XR_XIR_TYPE_PARAMETER_BASE] ||
             call->op != XR_XIR_CALL || call->immediate != target || call->args[0] != selector->args[0] ||

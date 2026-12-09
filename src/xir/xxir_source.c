@@ -1888,7 +1888,7 @@ static bool source_json_require_checked(SourceContext *, AstNode *, XrXirType, X
 
 static bool source_json_deferred_decode(SourceContext *ctx, AstNode *node, XrXirType target,
     const char *diagnostic, bool *deferred) {
-    *deferred = target >= XR_XIR_TYPE_PARAMETER_BASE && target < XR_XIR_TYPE_PARAMETER_LIMIT;
+    *deferred = xr_xir_type_is_parameter(target);
     if (!*deferred) return true;
     const XrXirGeneric *generic = &ctx->generics[ctx->function];
     uint32_t parameter = (uint32_t)target - XR_XIR_TYPE_PARAMETER_BASE;

@@ -5,12 +5,6 @@
 XR_FUNC bool xr_xir_data_union_atom(XrXirType type) {
     return type==XR_XIR_BOOL || type==XR_XIR_RUNE || type==XR_XIR_STRING || xr_xir_type_is_number(type);
 }
-/* A binder id is not a type identity: it must be substituted before a union
- * can be laid out, so a member carrying one is rejected at the declaration. */
-static bool data_union_type_parameter(XrXirType type) {
-    uint32_t id=(uint32_t)type;
-    return id>=XR_XIR_TYPE_PARAMETER_BASE && id<XR_XIR_TYPE_PARAMETER_LIMIT;
-}
 typedef struct DataUnionShapeWork {
     XirDataUnionShapeStep step;
     void *context;
@@ -29,7 +23,7 @@ static bool data_union_shape(const XrXirTypes *types, XrXirType type, DataUnionS
  * only a bare one. An unexpectedly deep type is treated as mentioning one. */
 static bool data_union_mentions_parameter(const XrXirTypes *types, XrXirType type,
     uint32_t depth, DataUnionShapeWork *work) {
-    if (!data_union_shape_step(work) || data_union_type_parameter(type)) return true;
+    if (!data_union_shape_step(work) || xr_xir_type_is_parameter(type)) return true;
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     if(!node)return false;
     if(depth>=64)return true;

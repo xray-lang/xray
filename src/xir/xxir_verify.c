@@ -1328,7 +1328,7 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         bool rest = op->op == XR_XIR_JSON_PARSE_WITH_REST;
         XrXirType target = rest ? xir_json_with_rest_payload(context->module->types, op->type) :
             xr_xir_nullable_element(context->module->types, op->type);
-        if (target < XR_XIR_TYPE_PARAMETER_BASE || target >= XR_XIR_TYPE_PARAMETER_LIMIT ||
+        if (!xr_xir_type_is_parameter(target) ||
             !context->module->generics) return XR_XIR_BAD_TYPE;
         const XrXirGeneric *generic = &context->module->generics[context->location.function];
         uint32_t parameter = (uint32_t)target - XR_XIR_TYPE_PARAMETER_BASE;
