@@ -1791,13 +1791,11 @@ static void inline_arrays_keep_their_element_plan(XrLirType leaf) {
     CHECK(xr_lir_invoke_edge_owner_type(module, mixed));
     CHECK(!xr_lir_invoke_edge_owner_type(module, unrelated));
     CHECK(xr_lir_internal_invoke_result_type(module, optional));
-    const XrLirType invoke_elements[] = {XR_LIR_I1, XR_LIR_I64, XR_LIR_F64, XR_LIR_STRING};
+    const XrLirType invoke_elements[] = {XR_LIR_I1, XR_LIR_I64, XR_LIR_U8, XR_LIR_F64, XR_LIR_STRING};
     for (size_t i = 0; i < sizeof(invoke_elements) / sizeof(*invoke_elements); ++i) {
         LIR(xr_lir_nullable_array_type(module, invoke_elements[i], &other_optional));
         CHECK(xr_lir_internal_invoke_result_type(module, other_optional));
     }
-    LIR(xr_lir_nullable_array_type(module, XR_LIR_U8, &other_optional));
-    CHECK(!xr_lir_internal_invoke_result_type(module, other_optional));
     LIR(xr_lir_array_catalog_install(module));
     LIR(xr_lir_module_finish(module, NULL));
 

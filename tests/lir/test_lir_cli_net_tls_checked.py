@@ -120,6 +120,9 @@ export fn ownedReads(port: i64) {
     const storage = __connectFd("127.0.0.1", port, deadline)
     const conn = NetConn(storage)
     assert(__tlsHandshake(conn, "tls.xray.test", deadline, wireOffer()) == 0)
+    assert(readBytes(conn, 0) == null)
+    assert(__connLastCode(storage) == 8)
+    assert(isTLS(conn))
     assert(__setDeadlineDirection(conn, time.monotonic(), 0))
     assert(__tlsReadOwned(conn, 4, deadline) == null)
     print(__connLastCode(storage))
@@ -391,7 +394,8 @@ def verify_tls_products(xray, identity, root, module, source, workspace, env):
     context.set_alpn_protocols(["h2"])
     shipped = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
     wrapper = next(line for line in shipped.splitlines() if line.startswith("export fn isTLS("))
-    module.write_text(PRODUCT + MODULE + wrapper + "\n", encoding="utf-8", newline="\n")
+    read = shipped[shipped.index("export fn readBytes("):shipped.index("// Drains the whole buffer")]
+    module.write_text(PRODUCT + MODULE + wrapper + "\n" + read, encoding="utf-8", newline="\n")
     cases = [(mode, "1") for mode in ("verified", "name", "trust", "deadline", "cancel")]
     cases.extend((mode, "1") for mode in ("owned-read", "read-timeout", "read-truncated", "read-cancel", "read-plain"))
     cases.extend([("verified", "4"), ("cancel", "4"), ("owned-read", "4"), ("read-cancel", "4")])
@@ -404,7 +408,7 @@ def verify_tls_products(xray, identity, root, module, source, workspace, env):
         assert register == native, mode
         print(f"{mode} workers={workers} register/native: {register!r}", flush=True)
 
-    module.write_text(PRODUCT.replace("__tlsReadOwned", "__streamReadOwned") + MODULE + wrapper + "\n",
+    module.write_text(PRODUCT.replace("__tlsReadOwned", "__streamReadOwned") + MODULE + wrapper + "\n" + read,
                       encoding="utf-8", newline="\n")
     provider = dict(env, SSL_CERT_FILE=str(workspace / "ca.pem"), XRAY_WORKERS="1")
     for mode in ("owned-read", "read-truncated", "read-cancel"):
@@ -414,7 +418,7 @@ def verify_tls_products(xray, identity, root, module, source, workspace, env):
         print(f"stream {mode} register/native: {register!r}", flush=True)
 
     context.num_tickets = 0
-    module.write_text(PRODUCT + PRODUCT_WRITE + MODULE + wrapper + "\n" + shipped_write(root),
+    module.write_text(PRODUCT + PRODUCT_WRITE + MODULE + wrapper + "\n" + read + shipped_write(root),
                       encoding="utf-8", newline="\n")
     for mode in ("write-complete", "write-timeout", "write-cancel"):
         register = run_tls_peer(xray, source, output, workspace, provider, context, mode, native=False)
