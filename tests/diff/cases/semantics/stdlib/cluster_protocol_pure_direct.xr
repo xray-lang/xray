@@ -17,11 +17,11 @@ print(TOPIC_DEFAULT_HOP_LIMIT)
 print(validNodeName("node-a"))
 print(validNodeName(""))
 print(validNodeName("bad\nname"))
-var addr = parseAddress("127.0.0.1:9000")
+var addr = try! parseAddress("127.0.0.1:9000")
 print(addr.host)
 print(addr.port)
 
-var v6 = parseAddress("[::1]:9001")
+var v6 = try! parseAddress("[::1]:9001")
 print(v6.host)
 print(v6.port)
 

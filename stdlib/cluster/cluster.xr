@@ -2804,7 +2804,7 @@ fn _stripIpv6Brackets(host: string) -> string {
 // AOT half stripped brackets but handed the port text straight to
 // getaddrinfo(3), which resolves service names -- so "db:http" refused on one
 // backend and connected to port 80 on the other.
-export fn parseAddress(addr: string) -> Endpoint {
+export fn parseAddress(addr: string) throws(AddressError) -> Endpoint {
     var colon = addr.lastIndexOf(":")
     if (colon <= 0 || colon + 1 >= len(addr)) { throw AddressError.MissingPort { address: addr } }
     var rawHost = addr.slice(0, colon)
@@ -3250,8 +3250,8 @@ export fn start(config: ClusterConfig) -> bool {
 // port, so the grammar has one owner. A malformed address raises AddressError
 // rather than answering false: "you spelled the address wrong" and "the peer
 // did not answer" are different facts.
-export fn join(addr: string) -> bool {
-    var parsed = parseAddress(addr)
+export fn join(addr: string) throws(AddressError) -> bool {
+    var parsed = try parseAddress(addr)
     return _joinPeer(parsed.host, parsed.port)
 }
 
