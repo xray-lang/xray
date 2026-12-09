@@ -77,6 +77,7 @@ def main() -> None:
         cases.append(("capture_byte_defer", b"0\n255\n", []))
         cases.append(("exec_spawn", b"spawn cleanup\n" * 2 + b"write close cleanup\n" * 4
                       + b"shell helper exit and capture\n", []))
+        cases.append(("exec_scope_wait", b"spawn cleanup\nwaited and closed captures after scope drain\n", []))
         cases.append(("exec_result", b"checked exec result and both pipe cleanups\n", []))
         cases.append(("pipe_endpoints_defer", b"pipe endpoint cleanup\nverified both endpoint roles\n", []))
         cases.append(("guarded_open", b"pipe open cleanup\nclosed both ends\n", []))
@@ -141,7 +142,7 @@ def main() -> None:
             source = fixtures / f"{name}.xr"
             program = cwd / ("probe.exe" if os.name == "nt" else "probe")
             case_env = capture_env if name in {
-                "capture_close", "capture_close_defer", "capture_constructor_defer", "exec_spawn",
+                "capture_close", "capture_close_defer", "capture_constructor_defer", "exec_spawn", "exec_scope_wait",
                 "capture_read_defer", "capture_read_cancel_defer", "capture_read_projection", "capture_result_defer",
                 "capture_byte_defer", "exec_result",
                 "pipe_endpoints_defer", "guarded_open", "guarded_open_exhaustion", "shell_spawn",

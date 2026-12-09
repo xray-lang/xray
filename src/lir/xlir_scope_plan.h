@@ -12,11 +12,13 @@ typedef struct XrLirScopePlan {
     uint32_t group, frontier, join_block, normal_block, error_block, member_count;
     uint32_t observed_count;
     uint32_t watched_spawn[XR_LIR_SCOPE_CAPTURE_SLOTS], observed_await[XR_LIR_SCOPE_CAPTURE_SLOTS];
+    bool process_wait;
     /* The members' business error union; Never when no member may throw. */
     XrXirType error;
 } XrLirScopePlan;
 
 XR_FUNC const XrXirFunction *xr_lir_checked_sleep_wrapper(const XrXirModule *, const XrXirInstruction *);
+typedef bool (*XrLirScopeProcessProof)(const void *, const XrXirFunction *, uint32_t frontier, uint32_t producer);
 
 /* A direct spawn carries its actual worker and operands. The source reference
  * for an immediately invoked capture-free literal can therefore be redundant. */
@@ -78,8 +80,8 @@ static inline bool xr_lir_scope_store_observation(const XrXirModule *m, const Xr
 /* Source emits a body block followed by a separate join block. The group's
  * synthetic defer remains active on both successors. Read existing ordinals
  * directly so that cold Checked and warm specializations have one contract. */
-static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFunction *f,
-    uint32_t body, XrLirScopePlan *out) {
+static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFunction *f, uint32_t body,
+    XrLirScopeProcessProof process_proof, const void *proof_context, XrLirScopePlan *out) {
     const XrXirBlock *block = &f->blocks[body];
     const XrXirInstruction *begin = &f->instructions[block->first];
     if (begin->op != XR_XIR_SCOPE_BEGIN || !block->frontier ||
@@ -172,6 +174,15 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
                 if (xr_lir_checked_sleep_wrapper(m, op)) checked_wait = true;
                 else additional_body = true;
                 break;
+            case XR_XIR_CLASS_METHOD_REF:
+            case XR_XIR_CALL_INDIRECT: {
+                bool reference = op->op == XR_XIR_CLASS_METHOD_REF;
+                uint32_t producer = part->first + n - !reference;
+                if (process_proof && (reference || n) && process_proof(proof_context,f,plan.frontier,producer))
+                    plan.process_wait = checked_wait = true;
+                else additional_body = true;
+                break;
+            }
             default: additional_body = true; break;
             }
         }

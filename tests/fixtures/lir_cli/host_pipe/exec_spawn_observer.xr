@@ -1,3 +1,5 @@
+import time
+
 export fn spawnExecChildForProbe(command: string, stdoutWrite: i64, stderrWrite: i64) -> Process? {
     defer { print("spawn cleanup") }
     return _spawnExecChild(command, stdoutWrite, stderrWrite)
@@ -54,6 +56,23 @@ export fn waitWithCaptureClosesForProbe(process: Process, stdoutRead: i64, stdou
     defer { __execPipeClose(stdoutRead, stdoutWrite) }
     defer { __execPipeClose(stderrRead, stderrWrite) }
     return process.wait()
+}
+
+fn _captureWaitWitness() {
+    time.sleep(10)
+}
+
+export fn waitWithScopedCaptureClosesForProbe(process: Process, stdoutRead: i64, stdoutWrite: i64,
+                                             stderrRead: i64, stderrWrite: i64) -> i64 {
+    defer { __execPipeClose(stdoutRead, stdoutWrite) }
+    defer { __execPipeClose(stderrRead, stderrWrite) }
+    var code = -1
+    scope {
+        go _captureWaitWitness()
+        go _captureWaitWitness()
+        code = process.wait()
+    }
+    return code
 }
 
 export fn finishExecResultForProbe(stdoutRead: i64, stdoutWrite: i64, stderrRead: i64, stderrWrite: i64,
