@@ -41312,7 +41312,7 @@
     },
     {
       "case_id": "tests/compile_errors/stdlib/cluster_address_json_field_removed.xr",
-      "source_lf_sha256": "e03a20504c8b92a0ae6ef3a21e1cc589d00ac72f7dca2f10c470e1753f9a0548",
+      "source_lf_sha256": "1b7b43275993f28fc0a64bb5f74a27cfe24c4585c6a16ca3cb22d42734c19494",
       "primary_family": "builtin-method-native-provider-call",
       "secondary_families": [
         "callable-closure-capture",
