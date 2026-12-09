@@ -2770,6 +2770,8 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
                 (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
     }
     if (lexical_defer) {
+        if (op->op == XR_XIR_NULLABLE_UNWRAP &&
+            lower_cleanup_pipe_wrapper(c, lower_place_definition(f, op->args[0]))) return true;
         if (op->op == XR_XIR_NULLABLE_NONE || op->op == XR_XIR_RETURN) {
             const XrXirInstruction *none = lower_cleanup_nil_return(c, f, &f->blocks[block]);
             if (none && (op == none || op == none + 1)) return true;

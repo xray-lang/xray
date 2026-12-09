@@ -177,13 +177,13 @@ export fn exec(command: string, maxStdoutBytes: i64 = DEFAULT_EXEC_CAPTURE_BYTES
 
     const stdoutOpened = sys.Pipe.open()
     if (stdoutOpened == null) { return null }
-    var stdoutPipe = stdoutOpened!
+    const stdoutPipe = stdoutOpened!
     stdoutRead = stdoutPipe.readEnd()
     stdoutWrite = stdoutPipe.writeEnd()
 
     const stderrOpened = sys.Pipe.open()
     if (stderrOpened == null) { return null }
-    var stderrPipe = stderrOpened!
+    const stderrPipe = stderrOpened!
     stderrRead = stderrPipe.readEnd()
     stderrWrite = stderrPipe.writeEnd()
 

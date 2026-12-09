@@ -1,0 +1,10 @@
+import sys
+
+fn unchecked() -> bool {
+    defer { print("cleanup") }
+    const opened = sys.Pipe.open()
+    const pipe = opened!
+    return true
+}
+
+assert(unchecked())

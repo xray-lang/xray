@@ -33,6 +33,7 @@ def main() -> None:
         ("wrapper_defer", b"cleanup\n", []),
         ("pipe_presence_defer", b"pipe check cleanup\npipe check cleanup\npipe presence\n", []),
         ("nil_return_defer", b"inner cleanup\nouter cleanup\nabsent capture with closed channel\n", []),
+        ("pipe_projection_defer", b"checked pipe cleanup\nchecked pipe present\n", []),
     ]
     if os.name == "posix":
         limit_descriptors = (
@@ -42,6 +43,8 @@ def main() -> None:
             "os.execv(sys.argv[1], sys.argv[1:])\n"
         )
         cases.append(("exhaustion", b"pipe exhaustion and recovery\n",
+                      [sys.executable, "-c", limit_descriptors]))
+        cases.append(("pipe_projection_exhaustion", b"checked pipe cleanup\nchecked pipe cleanup\nchecked pipe absent and recovered\n",
                       [sys.executable, "-c", limit_descriptors]))
     args.output.mkdir(parents=True, exist_ok=True)
 
@@ -125,6 +128,7 @@ def main() -> None:
             source.write_text(f"import {{ {private} }} from os\n", encoding="utf-8")
             reject(source, "1:1: error: import requires an exported declaration")
 
+        reject(fixtures / "pipe_projection_unguarded.xr", "4:5: cleanup frontier, captures or exit order is invalid")
         reject(fixtures / "read_nosuspend.xr",
                "3:14: error: declared no_suspend function may suspend or call an unqualified callable. "
                "Reason readOnce -> read -> __pipeRead (suspending operation)")

@@ -1,0 +1,9 @@
+import sys
+
+export fn checkPipeThroughDefer() -> bool {
+    defer { print("checked pipe cleanup") }
+    const opened = sys.Pipe.open()
+    if (opened == null) { return false }
+    const pipe = opened!
+    return true
+}
