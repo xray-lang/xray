@@ -1808,7 +1808,7 @@ static XrLirArrayOperation lower_task_aggregate(const Lower *c, const XrXirInstr
 static uint32_t lower_net_wait_target(const Lower *c, uint32_t function) {
     uint32_t id = c->source->declarations->functions[function].native_callable;
     return (id == XR_NATIVE_CALLABLE_NET_ACCEPT || id == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
-            xir_net_owned_read(id) || id == XR_NATIVE_CALLABLE_NET_TCP_WRITE) &&
+            xir_net_owned_read(id) || xir_net_write(id)) &&
         xir_native_callable_verify(c->source, function) == XR_XIR_OK ? id : 0;
 }
 
@@ -3246,7 +3246,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (net_wait) {
             const bool handshake = net_wait == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE;
             const bool read = xir_net_owned_read(net_wait);
-            const bool write = net_wait == XR_NATIVE_CALLABLE_NET_TCP_WRITE;
+            const bool write = xir_net_write(net_wait);
 #if !defined(XR_PRODUCT_NET_TLS)
             if (handshake || net_wait == XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED)
                 return lower_unsupported(c, handshake ? "TLS handshake provider linkage" : "TLS read provider linkage");
@@ -5392,7 +5392,7 @@ static bool lower_net_wait(LowerFunction *f, uint32_t b, uint32_t i, uint32_t na
     if (native == XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED) operation = XR_LIR_NET_TLS_READ_OWNED;
     if (native == XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED) operation = XR_LIR_NET_TCP_READ_OWNED;
     if (native == XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED) operation = XR_LIR_NET_STREAM_READ_OWNED;
-    if (native == XR_NATIVE_CALLABLE_NET_TCP_WRITE) operation = XR_LIR_NET_TCP_WRITE;
+    if (xir_net_write(native)) operation = XR_LIR_NET_WRITE;
     XrLirInstruction wait = {
         .op=operation,
         .type=lower_type(c, op->type),.operands=operands,.operand_count=op->args[1],.bits=native,.source=source};

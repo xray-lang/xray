@@ -115,4 +115,14 @@ XR_FUNC void xrt_tcp_write_drop(XrtTcpWrite **);
 XR_FUNC XrtManagedStatus xrt_net_tcp_write_begin(XrtNativeTcpWriteWait *, const XrtNativeTcpWriteCall *,
     const XrtValuePlan *, uint32_t source);
 
+typedef struct XrtNetWriteInput {
+    XrtBillingOwner *billing;
+    XrtNetPoller *poller;
+    XrtManagedHeader *bytes;
+    XrtTaskResult cancellation;
+} XrtNetWriteInput;
+
+XR_FUNC XrtManagedStatus xrt_net_write_capture(XrtNetWriteInput *, const XrtNativeTcpWriteCall *,
+    const XrtValuePlan *, uint32_t source);
+
 #endif

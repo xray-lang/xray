@@ -64,7 +64,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     CHECK(module && module->declarations);
     uint32_t leaf = UINT32_MAX, wrapper = UINT32_MAX, code = UINT32_MAX, listener_code = UINT32_MAX;
     uint32_t stream_read = UINT32_MAX;
-    uint32_t tcp_write = UINT32_MAX;
+    uint32_t tcp_write = UINT32_MAX, stream_write = UINT32_MAX;
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const XrXirFunctionIdentity *identity = &module->declarations->functions[i];
         const XrXirFunction *function = &module->functions[i];
@@ -88,12 +88,16 @@ static void verify_checked(const XrXirArtifact *artifact) {
             CHECK(tcp_write == UINT32_MAX);
             tcp_write = i;
         }
+        if (identity->native_callable == XR_NATIVE_CALLABLE_NET_STREAM_WRITE) {
+            CHECK(stream_write == UINT32_MAX);
+            stream_write = i;
+        }
         const char name[] = "handshake";
         if (identity->exported && function->name_length == sizeof(name) - 1 &&
             !memcmp(function->name, name, sizeof(name) - 1)) wrapper = i;
     }
     CHECK(leaf != UINT32_MAX && wrapper != UINT32_MAX && code != UINT32_MAX && listener_code != UINT32_MAX &&
-        stream_read != UINT32_MAX && tcp_write != UINT32_MAX);
+        stream_read != UINT32_MAX && tcp_write != UINT32_MAX && stream_write != UINT32_MAX);
     CHECK(xir_native_callable_verify(module, leaf) == XR_XIR_OK);
     const XrXirFunction *function = &module->functions[leaf];
     CHECK(function->parameter_count == 4 && function->result == XR_XIR_I64 && function->error_type == XR_XIR_NEVER);
@@ -116,12 +120,6 @@ static void verify_checked(const XrXirArtifact *artifact) {
         stream_function->parameters[1] == XR_XIR_I64 && stream_function->parameters[2] == XR_XIR_I64 &&
         xir_net_wrapper(module->types, stream_function->parameters[0], false) &&
         xr_xir_array_element(module->types, xr_xir_nullable_element(module->types, stream_function->result)) == XR_XIR_U8);
-    const XrXirFunction *write_function = &module->functions[tcp_write];
-    CHECK(xir_native_callable_verify(module, tcp_write) == XR_XIR_OK);
-    CHECK(write_function->parameter_count == 2 && write_function->result == XR_XIR_I64 &&
-        write_function->error_type == XR_XIR_NEVER && xir_net_wrapper(module->types, write_function->parameters[0], false) &&
-        xr_xir_array_element(module->types, write_function->parameters[1]) == XR_XIR_U8);
-
     XrXirEffects *effects = NULL;
     CHECK(xr_xir_compile_effects_analyze(artifact, &effects) == XR_XIR_OK);
     XrXirEffectFacts native = xr_xir_effects_read(effects, leaf);
@@ -133,15 +131,25 @@ static void verify_checked(const XrXirArtifact *artifact) {
     XrXirEffectFacts read = xr_xir_effects_read(effects, stream_read);
     CHECK(read.status == XR_XIR_OK && read.control.suspend == XR_XIR_EFFECT_MAY &&
         read.control.throws == XR_XIR_EFFECT_NONE);
-    XrXirEffectFacts write = xr_xir_effects_read(effects, tcp_write);
-    CHECK(write.status == XR_XIR_OK && write.control.suspend == XR_XIR_EFFECT_MAY &&
-        write.control.throws == XR_XIR_EFFECT_NONE);
+    const uint32_t writers[] = {tcp_write, stream_write};
+    for (unsigned i = 0; i < sizeof(writers) / sizeof(writers[0]); ++i) {
+        uint32_t id = writers[i];
+        const XrXirFunction *writer = &module->functions[id];
+        CHECK(xir_native_callable_verify(module, id) == XR_XIR_OK);
+        CHECK(writer->parameter_count == 2 && writer->result == XR_XIR_I64 && writer->error_type == XR_XIR_NEVER &&
+            xir_net_wrapper(module->types, writer->parameters[0], false) &&
+            xr_xir_array_element(module->types, writer->parameters[1]) == XR_XIR_U8);
+        XrXirEffectFacts write = xr_xir_effects_read(effects, id);
+        CHECK(write.status == XR_XIR_OK && write.control.suspend == XR_XIR_EFFECT_MAY &&
+            write.control.throws == XR_XIR_EFFECT_NONE);
+    }
     xr_xir_compile_effects_free(effects);
     reject_forged_leaf(module, leaf, "handshake");
     reject_forged_leaf(module, code, "__connIoCodx");
     reject_forged_leaf(module, listener_code, "__listenerLastCodx");
     reject_forged_leaf(module, stream_read, "__streamReadOwnex");
     reject_forged_leaf(module, tcp_write, "__tcpWritx");
+    reject_forged_leaf(module, stream_write, "__writeBytex");
 }
 
 static void write_checked(XrXirCompileContext *context, const char *project, const char *entry,

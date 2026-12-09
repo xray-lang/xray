@@ -1821,8 +1821,9 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code, function, a.window, XR_RBC_BITS) &&
             rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_ARRAY_U8);
     }
-    case XR_RBC_VALUE_NET_TCP_WRITE: {
-        if (!xr_rbc_module_code_owner(module) || a.index != XR_NATIVE_CALLABLE_NET_TCP_WRITE ||
+    case XR_RBC_VALUE_NET_WRITE: {
+        if (!xr_rbc_module_code_owner(module) ||
+            (a.index != XR_NATIVE_CALLABLE_NET_TCP_WRITE && a.index != XR_NATIVE_CALLABLE_NET_STREAM_WRITE) ||
             !rbc_value_inline(module, code, a.source, false) ||
             !rbc_value_array(module, code, a.other, false) ||
             rbc_value_kind(module, code, a.other) != XRT_VALUE_ARRAY_U8 ||

@@ -221,9 +221,9 @@ XRAY_API void xrt_native_net_tls_read_drop(XrtNativeTlsReadWait *wait) {
     if (request) tls_read_request_drop(request);
 }
 
-static void tls_read_require_outcome(XrOsTlsStatus outcome, uint32_t source) {
+static void tls_io_require_outcome(XrOsTlsStatus outcome, uint32_t source) {
     switch (outcome) {
-    case XR_OS_TLS_READ: case XR_OS_TLS_EOF:
+    case XR_OS_TLS_READ: case XR_OS_TLS_WRITTEN: case XR_OS_TLS_EOF:
     case XR_OS_TLS_TIMEOUT: case XR_OS_TLS_CLOSED: case XR_OS_TLS_CANCELLED:
     case XR_OS_TLS_PROTOCOL: case XR_OS_TLS_VERIFY: case XR_OS_TLS_CONFIG: case XR_OS_TLS_IO: return;
     case XR_OS_TLS_OOM: xrt_native_managed_failure(XRT_MANAGED_OOM, source);
@@ -255,7 +255,7 @@ XRAY_API void xrt_native_net_tls_read_finish(XrtNativeTlsReadWait *wait, const X
     xrt_native_net_tls_read_drop(wait);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     xrt_native_task_check_result(result.cancellation, source);
-    tls_read_require_outcome(result.outcome, source);
+    tls_io_require_outcome(result.outcome, source);
     xrt_net_read_publish(&places, present, source);
 }
 
@@ -318,3 +318,5 @@ XRAY_API void xrt_native_net_stream_read_drop(XrtNativeStreamReadWait *wait) {
     else xrt_native_net_tcp_read_drop(&wait->transport.tcp);
     *wait = (XrtNativeStreamReadWait){0};
 }
+
+#include "xnative_tls_native_write.inc.c"

@@ -17,5 +17,7 @@ XR_FUNC XrtManagedStatus xrt_net_tls_read_begin(XrtNativeTlsReadWait *, const Xr
     const XrtValuePlan *, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_net_stream_read_begin(XrtNativeStreamReadWait *, const XrtNativeTcpReadCall *,
     const XrtValuePlan *, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_net_stream_write_begin(XrtNativeStreamWriteWait *, const XrtNativeTcpWriteCall *,
+    const XrtValuePlan *, uint32_t source);
 
 #endif

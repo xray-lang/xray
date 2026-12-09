@@ -15,10 +15,9 @@ static XrtTaskHandle native_tcp_write_step(XrtNativeTcpWriteWait *wait, XrtTaskR
     return xrt_tcp_write_step(wait->operation, array->elements, array->length, wake, wait->source);
 }
 
-XR_FUNC XrtManagedStatus xrt_net_tcp_write_begin(XrtNativeTcpWriteWait *wait, const XrtNativeTcpWriteCall *call,
+XR_FUNC XrtManagedStatus xrt_net_write_capture(XrtNetWriteInput *input, const XrtNativeTcpWriteCall *call,
     const XrtValuePlan *plan, uint32_t source) {
-    if (!wait || wait->operation || wait->bytes || wait->ready || wait->cancellation.kind == XRT_TASK_CANCELLED ||
-        !call || !xrt_class_backing_matches(call->connection, plan) ||
+    if (!call || !xrt_class_backing_matches(call->connection, plan) ||
         !xrt_backing_array_matches(call->bytes, XRT_BACKING_ARRAY_U8)) return XRT_MANAGED_ARGUMENT;
     const XrtArrayBacking *array = (const XrtArrayBacking *)call->bytes;
     if (array->length > (uint64_t)INT64_MAX) return XRT_MANAGED_OVERFLOW;
@@ -30,7 +29,7 @@ XR_FUNC XrtManagedStatus xrt_net_tcp_write_begin(XrtNativeTcpWriteWait *wait, co
     if (status != XRT_MANAGED_OK) return status;
     if (call->connection->ops->billing != billing || call->bytes->ops->billing != billing)
         return XRT_MANAGED_ARGUMENT;
-    if (xrt_sched_cancel_due(scheduler) && xrt_native_task_take_cancel(source, &wait->cancellation))
+    if (xrt_sched_cancel_due(scheduler) && xrt_native_task_take_cancel(source, &input->cancellation))
         return XRT_MANAGED_OK;
     XrtNetPoller *poller = NULL;
     status = xrt_net_poller_for_execution(scheduler, billing, &poller);
@@ -38,12 +37,28 @@ XR_FUNC XrtManagedStatus xrt_net_tcp_write_begin(XrtNativeTcpWriteWait *wait, co
     /* Retain the exact backing before any socket transfer. The Array's COW
      * mutations in the caller or an alias release or replace their own owner. */
     if (!xrt_managed_retain(call->bytes)) return XRT_MANAGED_REFCOUNT;
-    status = xrt_tcp_write_begin(&wait->operation, poller, call->connection, plan, array->length, 0);
+    *input = (XrtNetWriteInput){.billing=billing,.poller=poller,.bytes=call->bytes};
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_net_tcp_write_begin(XrtNativeTcpWriteWait *wait, const XrtNativeTcpWriteCall *call,
+    const XrtValuePlan *plan, uint32_t source) {
+    if (!wait || wait->operation || wait->bytes || wait->ready || wait->cancellation.kind == XRT_TASK_CANCELLED)
+        return XRT_MANAGED_ARGUMENT;
+    XrtNetWriteInput input = {0};
+    XrtManagedStatus status = xrt_net_write_capture(&input, call, plan, source);
+    if (status != XRT_MANAGED_OK) return status;
+    if (input.cancellation.kind == XRT_TASK_CANCELLED) {
+        wait->cancellation = input.cancellation;
+        return XRT_MANAGED_OK;
+    }
+    const XrtArrayBacking *array = (const XrtArrayBacking *)input.bytes;
+    status = xrt_tcp_write_begin(&wait->operation, input.poller, call->connection, plan, array->length, 0);
     if (status != XRT_MANAGED_OK) {
-        xrt_managed_drop(call->bytes);
+        xrt_managed_drop(input.bytes);
         return status;
     }
-    wait->bytes = call->bytes;
+    wait->bytes = input.bytes;
     wait->source = source;
     wait->ready = native_tcp_write_step(wait, (XrtTaskResult){0});
     return XRT_MANAGED_OK;

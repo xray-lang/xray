@@ -333,7 +333,7 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
         assert not server.is_alive() and observations == expected[mode], (mode, ordinary_workers, observations)
 
 
-def check_managed_write(binary, workspace, *, timeout, ordinary_workers):
+def check_managed_write(binary, workspace, mode, *, ordinary_workers):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.num_tickets = 0
@@ -343,7 +343,6 @@ def check_managed_write(binary, workspace, *, timeout, ordinary_workers):
     settled.unlink(missing_ok=True)
     received = bytearray()
     errors = []
-    mode = "managed-async-write-timeout" if timeout else "managed-async-write"
     with socket.socket(socket.AF_INET) as listener:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
         listener.bind(("127.0.0.1", 0))
@@ -356,7 +355,7 @@ def check_managed_write(binary, workspace, *, timeout, ordinary_workers):
                 with peer:
                     peer.settimeout(6)
                     with context.wrap_socket(peer, server_side=True, suppress_ragged_eofs=False) as tls:
-                        release = settled if timeout else armed
+                        release = armed if mode == "managed-async-write" else settled
                         deadline = monotonic() + 5
                         while not release.is_file() and monotonic() < deadline:
                             sleep(0.001)
@@ -548,8 +547,9 @@ def main():
         for mode in ("managed-exchange", "managed-close", "managed-cancel", "managed-reject"):
             check_managed(binary, workspace, mode)
         for ordinary_workers in (False, True):
-            for timeout in (False, True):
-                check_managed_write(binary, workspace, timeout=timeout, ordinary_workers=ordinary_workers)
+            for mode in ("managed-async-write", "managed-async-write-timeout",
+                         "managed-async-write-close", "managed-async-write-cancel"):
+                check_managed_write(binary, workspace, mode, ordinary_workers=ordinary_workers)
             for mode in ("managed-async-read", "managed-async-close", "managed-async-alias-close",
                          "managed-async-abandon-read", "managed-async-register-oom", "managed-async-cancel", "managed-async-timeout",
                          "managed-async-eof", "managed-async-truncated"):

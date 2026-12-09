@@ -417,9 +417,8 @@ static void managed_execution(void *userdata) {
     CHECK(!xrt_connect_socket_borrow(owner, connection.plan, &raw));
     if (suspended) {
         CHECK(tls_status == XR_OS_TLS_CONNECTED && xrt_billing_finalizer_count(billing) == 1);
-        if (!strcmp(probe->mode, "managed-async-write") || !strcmp(probe->mode, "managed-async-write-timeout"))
-            consume_tls_write(poller, owner, connection.plan, billing,
-                !strcmp(probe->mode, "managed-async-write-timeout"));
+        if (!strncmp(probe->mode, "managed-async-write", sizeof("managed-async-write") - 1))
+            consume_tls_write(poller, owner, connection.plan, billing, probe->mode);
         else consume_tls_read(poller, owner, connection.plan, billing, probe->mode);
         xrt_net_poller_drop(&poller);
     } else

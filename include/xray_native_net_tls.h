@@ -76,4 +76,21 @@ XRAY_API void xrt_native_net_stream_read_finish(XrtNativeStreamReadWait *, const
     size_t temporary_owner_offset, uint32_t source);
 XRAY_API void xrt_native_net_stream_read_drop(XrtNativeStreamReadWait *);
 
+struct XrtNativeTlsWriteRequest;
+typedef struct XrtNativeStreamWriteWait {
+    union {
+        XrtNativeTcpWriteWait tcp;
+        struct XrtNativeTlsWriteRequest *tls;
+    } transport;
+    XrtTaskHandle ready;
+    XrtTaskResult cancellation;
+    bool request, secure;
+} XrtNativeStreamWriteWait;
+
+XRAY_API XrtManagedStatus xrt_native_net_stream_write_begin(XrtNativeStreamWriteWait *,
+    const XrtNativeTcpWriteCall *, uint32_t source);
+XRAY_API void xrt_native_net_stream_write_resume(XrtNativeStreamWriteWait *, XrtTaskResult wake);
+XRAY_API int64_t xrt_native_net_stream_write_finish(XrtNativeStreamWriteWait *, uint32_t source);
+XRAY_API void xrt_native_net_stream_write_drop(XrtNativeStreamWriteWait *);
+
 #endif

@@ -1394,6 +1394,9 @@ def render_net_connect(declarations):
         ('__tcpWrite', 'NET_TCP_WRITE', 'i64', 'I64',
          (('conn', 'NetConn', 'NET_CONN'), ('data', 'Array<u8>', 'ARRAY_U8')),
          '', '', '', 'yieldable', ('coro', 'netpoll')),
+        ('__writeBytes', 'NET_STREAM_WRITE', 'i64', 'I64',
+         (('conn', 'NetConn', 'NET_CONN'), ('data', 'Array<u8>', 'ARRAY_U8')),
+         '', 'net_write_bytes_yieldable', 'xrt_net_write_bytes', 'yieldable', ('coro', 'netpoll')),
     )
     lines, rows = [], []
     for name, identity, result, result_term, params, owner, vm, aot, binding, caps in contracts:

@@ -84,6 +84,11 @@ export fn cancel(port: i64) {
 """
 
 
+def shipped_write(root):
+    net = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
+    return net[net.index("export fn writeBytes("):net.index("export fn shutdownRead(")]
+
+
 def drive(xray, source, workspace, env, mode, native):
     blocked = mode in ("backpressure", "cancel")
     with socket.socket() as listener:
@@ -163,6 +168,18 @@ def main():
             for native in (False, True):
                 drive(xray, source, workspace, env, mode, native=native)
 
+        module.write_text(MODULE.replace("__tcpWrite(", "writeBytes(") + shipped_write(root),
+                          encoding="utf-8", newline="\n")
+        for mode in ("send", "backpressure", "snapshot", "cancel"):
+            print(f"public writeBytes {mode}", flush=True)
+            register = drive(xray, source, workspace, env, mode, native=False)
+            native = drive(xray, source, workspace, env, mode, native=True)
+            if mode != "backpressure":
+                assert register == native
+        source.write_text("import net\nnet.__writeBytes(null, Array<u8>())\n", encoding="utf-8", newline="\n")
+        refuse(xray, source, workspace, env, b"import requires an exported declaration")
+
+        module.write_text(MODULE, encoding="utf-8", newline="\n")
         source.write_text("import net\nnet.__tcpWrite(null, Array<u8>())\n", encoding="utf-8", newline="\n")
         refuse(xray, source, workspace, env, b"import requires an exported declaration")
         source.write_text("import net\n", encoding="utf-8", newline="\n")

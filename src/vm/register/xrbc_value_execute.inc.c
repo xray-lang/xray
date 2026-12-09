@@ -3526,10 +3526,20 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
-    case XR_RBC_VALUE_NET_TCP_WRITE: {
-        if (stack->tcp_write.operation) {
+    case XR_RBC_VALUE_NET_WRITE: {
+#ifdef XR_PRODUCT_NET_TLS
+        const bool stream = access.index == XR_NATIVE_CALLABLE_NET_STREAM_WRITE;
+        const bool pending = stream ? stack->stream_write.request : stack->tcp_write.operation != NULL;
+#else
+        const bool pending = stack->tcp_write.operation != NULL;
+#endif
+        if (pending) {
             stack->resuming_wait = false;
-            xrt_native_net_tcp_write_resume(&stack->tcp_write, stack->guarded_dependency);
+#ifdef XR_PRODUCT_NET_TLS
+            if (stream) xrt_native_net_stream_write_resume(&stack->stream_write, stack->guarded_dependency);
+            else
+#endif
+                xrt_native_net_tcp_write_resume(&stack->tcp_write, stack->guarded_dependency);
             stack->guarded_dependency = (XrtTaskResult){0};
         } else {
             const XrLirValueHome *input = rbc_value_home(activation->code, access.source);
@@ -3544,19 +3554,32 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             if (status == XRT_MANAGED_OK) status = rbc_value_borrow_header(data, home, &bytes);
             if (status != XRT_MANAGED_OK) break;
             const XrtNativeTcpWriteCall call = {.connection=(XrtManagedHeader *)owner, .bytes=(XrtManagedHeader *)bytes};
-            status = xrt_net_tcp_write_begin(&stack->tcp_write, &call, binding.plan, source);
+#ifdef XR_PRODUCT_NET_TLS
+            if (stream) status = xrt_net_stream_write_begin(&stack->stream_write, &call, binding.plan, source);
+            else
+#endif
+                status = xrt_net_tcp_write_begin(&stack->tcp_write, &call, binding.plan, source);
         }
         if (status != XRT_MANAGED_OK) break;
-        stack->guarded_wait = stack->tcp_write.ready != NULL;
+        XrtTaskHandle ready = stack->tcp_write.ready;
+#ifdef XR_PRODUCT_NET_TLS
+        if (stream) ready = stack->stream_write.ready;
+#endif
+        stack->guarded_wait = ready != NULL;
         if (stack->guarded_wait) {
             stack->scheduler = xrt_execution_tasks();
-            stack->task_wait = stack->tcp_write.ready;
+            stack->task_wait = ready;
             stack->task_wait_source = source;
             stack->frames[stack->depth - 1].pc = pc - 1u;
             return XR_RBC_OK;
         }
-        rbc_value_register(stack, activation, access.result)->bits =
-            (uint64_t)xrt_native_net_tcp_write_finish(&stack->tcp_write, source);
+        int64_t sent;
+#ifdef XR_PRODUCT_NET_TLS
+        if (stream) sent = xrt_native_net_stream_write_finish(&stack->stream_write, source);
+        else
+#endif
+            sent = xrt_native_net_tcp_write_finish(&stack->tcp_write, source);
+        rbc_value_register(stack, activation, access.result)->bits = (uint64_t)sent;
         break;
     }
     case XR_RBC_VALUE_NET_TCP_READ_OWNED: case XR_RBC_VALUE_NET_STREAM_READ_OWNED:

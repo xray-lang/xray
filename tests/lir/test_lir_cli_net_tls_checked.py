@@ -6,10 +6,11 @@ import socket
 import ssl
 import sys
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 
 from test_lir_cli_net_connect import proc, run_product
 from test_lir_cli_net_tcp_read import confirm_binary
+from test_lir_cli_net_tcp_write import shipped_write
 
 
 MODULE = """export final class NetConn {
@@ -30,6 +31,9 @@ export fn readStream(conn: NetConn) -> Array<u8>? {
 }
 export fn writeTcp(conn: NetConn, data: Array<u8>) -> i64 {
     return __tcpWrite(conn, data)
+}
+export fn writeStream(conn: NetConn, data: Array<u8>) -> i64 {
+    return __writeBytes(conn, data)
 }
 export fn ioCode(conn: NetConn) -> i64 {
     return __connIoCode(conn)
@@ -188,9 +192,55 @@ export fn cancelRead(port: i64) {
 """
 
 
+PRODUCT_WRITE = """
+export fn exerciseWrite(port: i64, timeout: i64) {
+    const deadline = time.monotonic() + 5000
+    const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
+    assert(__tlsHandshake(conn, "tls.xray.test", deadline, wireOffer()) == 0)
+    assert(isTLS(conn))
+    const bytes = Array<u8>(16 * 1024 * 1024, 165 as u8)
+    assert(__setDeadlineDirection(conn, time.monotonic(), 0))
+    if (timeout != 0) { assert(__setDeadlineDirection(conn, time.monotonic() + timeout, 1)) }
+    print(writeBytes(conn, bytes))
+    print(__connIoCode(conn))
+    __closeConn(conn)
+    assert(isTLS(conn))
+    print(writeBytes(conn, bytes))
+    print(__connIoCode(conn))
+}
+
+fn waitWrite(port: i64, started: Atomic<i64>) -> i64 {
+    const deadline = time.monotonic() + 5000
+    const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
+    assert(__tlsHandshake(conn, "tls.xray.test", deadline, wireOffer()) == 0)
+    const bytes = Array<u8>(16 * 1024 * 1024, 165 as u8)
+    assert(writeBytes(conn, Array<u8>([165])) == 1)
+    started.store(1)
+    return writeBytes(conn, bytes)
+}
+
+export fn cancelWrite(port: i64) {
+    const started = Atomic<i64>(0)
+    var task = go waitWrite(port, started)
+    const deadline = time.monotonic() + 4000
+    while (started.load() == 0 && time.monotonic() < deadline) { time.sleep(1) }
+    assert(started.load() == 1)
+    time.sleep(30)
+    task.cancel()
+    print(task.awaitResult().ordinal)
+    print(runtime.finalizerCount())
+}
+"""
+
+
 def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
     observations = []
+    write = mode in ("write-complete", "write-timeout", "write-cancel")
+    settled = Event()
+    written = bytearray()
     with socket.socket() as listener, socket.socket() as control:
+        if write:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         listener.settimeout(8)
@@ -207,6 +257,10 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
             encrypted = 0 if mode == "read-plain" else 1
             timeout = 500 if mode == "read-timeout" else 5000
             exercise = f"net.failRead({port}, {encrypted}, {timeout})"
+        elif mode == "write-cancel":
+            exercise = f"net.cancelWrite({port})"
+        elif write:
+            exercise = f"net.exerciseWrite({port}, {800 if mode == 'write-timeout' else 0})"
         else:
             exercise = f'print(net.exercise({port}, "{hostname}", {500 if mode == "deadline" else 5000}))'
         source.write_text(f"import net\n{exercise}\n", encoding="utf-8", newline="\n")
@@ -256,9 +310,23 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
                                     encrypted.recv(1)
                                 except (ssl.SSLEOFError, ConnectionError):
                                     observations.append("transport retired")
+                            elif write:
+                                if mode == "write-cancel":
+                                    first = encrypted.recv(1)
+                                    assert first == bytes([165])
+                                    written.extend(first)
+                                if mode in ("write-timeout", "write-cancel"):
+                                    assert settled.wait(8)
+                                try:
+                                    while chunk := encrypted.recv(65536):
+                                        written.extend(chunk)
+                                except (ssl.SSLEOFError, ConnectionResetError):
+                                    pass
             except ssl.SSLError as error:
                 observations.append(error.reason)
             except OSError as error:
+                observations.append(error)
+            except AssertionError as error:
                 observations.append(error)
 
         peer = Thread(target=serve)
@@ -267,7 +335,25 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
         try:
             result = run_product(command, workspace, env)
         finally:
+            settled.set()
             peer.join(timeout=9)
+        if write:
+            assert not peer.is_alive() and observations == ["h2"] and not result.stderr, (mode, observations, result)
+            length = 16 * 1024 * 1024
+            if mode == "write-cancel":
+                assert result.stdout == b"3\n0\n", result
+                assert 1 < len(written) < length and written.count(165) == len(written), len(written)
+                print(f"public write-cancel {'native' if native else 'register'}: {len(written)} peer bytes", flush=True)
+                return result.stdout
+            count, code, closed_write, closed_code = map(int, result.stdout.splitlines())
+            if mode == "write-timeout":
+                assert 0 < count < length and code == 1, result
+            else:
+                assert count == length and code == 0, result
+            assert closed_write == -1 and closed_code == 2, result
+            assert count == len(written) and written.count(165) == count, (mode, count, len(written))
+            print(f"public {mode} {'native' if native else 'register'}: {result.stdout!r}", flush=True)
+            return result.stdout if mode == "write-complete" else (code, closed_write, closed_code)
         expected_peer = {
             "verified": ["h2"],
             "name": ["SSLV3_ALERT_BAD_CERTIFICATE"],
@@ -326,6 +412,14 @@ def verify_tls_products(xray, identity, root, module, source, workspace, env):
         native = run_tls_peer(xray, source, output, workspace, provider, context, mode, native=True)
         assert register == native, mode
         print(f"stream {mode} register/native: {register!r}", flush=True)
+
+    context.num_tickets = 0
+    module.write_text(PRODUCT + PRODUCT_WRITE + MODULE + wrapper + "\n" + shipped_write(root),
+                      encoding="utf-8", newline="\n")
+    for mode in ("write-complete", "write-timeout", "write-cancel"):
+        register = run_tls_peer(xray, source, output, workspace, provider, context, mode, native=False)
+        native = run_tls_peer(xray, source, output, workspace, provider, context, mode, native=True)
+        assert register == native, mode
 
 
 def require_refusal(command, workspace, env, message):
