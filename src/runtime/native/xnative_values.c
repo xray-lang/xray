@@ -1138,6 +1138,15 @@ XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *image, uint3
     return code;
 }
 
+XRAY_API int64_t xrt_native_net_conn_last_errno(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, uint32_t source) {
+    XrtBoundClass binding = native_class(image, type, source);
+    int64_t error;
+    XrtManagedStatus status = xrt_connect_socket_last_errno(owner, binding.plan, &error);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return error;
+}
+
 XRAY_API void xrt_native_host_file_open_write(uint32_t callable, const XrtNativeFileOpen *call, uint32_t source) {
     if (!call || xr_native_host_shape(callable) != XR_NATIVE_HOST_FILE_OPEN_WRITE)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
@@ -1302,6 +1311,15 @@ XRAY_API int64_t xrt_native_net_listener_last_code(const XrtValueImage *image, u
     XrtManagedStatus status = xrt_listener_last_code(owner, binding.plan, &code);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return code;
+}
+
+XRAY_API int64_t xrt_native_net_listener_last_errno(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, uint32_t source) {
+    XrtBoundClass binding = native_class_bound(image, type, source);
+    int64_t error;
+    XrtManagedStatus status = xrt_listener_last_errno(owner, binding.plan, &error);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return error;
 }
 
 XRAY_API void xrt_native_net_listener_close(const XrtValueImage *image, uint32_t type,

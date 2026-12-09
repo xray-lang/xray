@@ -66,7 +66,7 @@ XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **empty, XrtNetPoller *po
         read->connection = header;
         read->result.outcome = XRT_TCP_READ_CLOSED;
         read->complete = true;
-        owner->last_code = XR_NETERR_CLOSED;
+        connect_record(owner, XR_NETERR_CLOSED, 0);
         status = XRT_MANAGED_OK;
     }
     xr_lock_release(&owner->transport_lock);
@@ -102,6 +102,7 @@ static XrNetErrorKind tcp_read_last_code(XrtTcpReadOutcome outcome) {
 static bool tcp_read_attempt(XrtConnectSocket *owner, XrtTcpRead *read, uint8_t *bytes, size_t capacity,
     XrtNetReadyStatus observed) {
     XrtTcpReadOutcome outcome;
+    int error = 0;
     xr_lock_acquire(&owner->transport_lock);
     XR_CHECK(owner->reader == read, "only the reserved reader may touch the TCP descriptor");
     if (read->result.cancellation.kind == XRT_TASK_CANCELLED) outcome = XRT_TCP_READ_CANCELLED;
@@ -116,7 +117,7 @@ static bool tcp_read_attempt(XrtConnectSocket *owner, XrtTcpRead *read, uint8_t 
             outcome = XRT_TCP_READ_BYTES;
         } else if (!received) outcome = XRT_TCP_READ_EOF;
         else {
-            const int error = xr_get_socket_error();
+            error = xr_get_socket_error();
             if (xr_socket_err_is_again(error) || error == XR_EINTR) {
                 xr_lock_release(&owner->transport_lock);
                 return false;
@@ -130,7 +131,7 @@ static bool tcp_read_attempt(XrtConnectSocket *owner, XrtTcpRead *read, uint8_t 
         }
     }
     if (read->status == XRT_MANAGED_OK && owner->transport != CONNECT_CLOSED)
-        owner->last_code = tcp_read_last_code(outcome);
+        connect_record(owner, tcp_read_last_code(outcome), error);
     xr_lock_release(&owner->transport_lock);
     read->result.outcome = outcome;
     read->complete = true;
@@ -190,7 +191,7 @@ XR_FUNC void xrt_tcp_read_drop(XrtTcpRead **owned) {
         read->waiting = NULL;
         owner->reader = NULL;
         if (waiting) {
-            owner->last_code = XR_NETERR_CLOSED;
+            connect_record(owner, XR_NETERR_CLOSED, 0);
             owner->transport = CONNECT_CLOSED;
         } else if (owner->transport == CONNECT_READING) {
             owner->descriptor = read->descriptor;

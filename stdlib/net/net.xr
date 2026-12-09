@@ -418,8 +418,8 @@ export fn lastError(handle: NetConn | NetListener) -> NetError? {
 }
 
 export fn lastErrno(handle: NetConn | NetListener) -> i64 {
-    if (handle is NetConn) { return __connLastErrno(handle as NetConn) }
-    return __listenerLastErrno(handle as NetListener)
+    if (handle is NetConn) { return __connLastErrno(handle) }
+    else { return __listenerLastErrno(handle) }
 }
 
 // ========== Stream copy ==========

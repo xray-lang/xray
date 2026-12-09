@@ -41,6 +41,8 @@ XRAY_API int64_t xrt_native_net_conn_fd(const XrtValueImage *image, uint32_t typ
     const XrtManagedHeader *owner, uint32_t source);
 XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
+XRAY_API int64_t xrt_native_net_conn_last_errno(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, uint32_t source);
 XRAY_API bool xrt_native_net_conn_is_tls(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
 XRAY_API bool xrt_native_net_conn_set_deadline(const XrtValueImage *, uint32_t type,
@@ -116,6 +118,8 @@ XRAY_API int64_t xrt_native_net_listener_fd(const XrtValueImage *image, uint32_t
 XRAY_API int64_t xrt_native_net_listener_port(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
 XRAY_API int64_t xrt_native_net_listener_last_code(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, uint32_t source);
+XRAY_API int64_t xrt_native_net_listener_last_errno(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
 XRAY_API void xrt_native_net_listener_close(const XrtValueImage *, uint32_t type,
     XrtManagedHeader *, uint32_t source);

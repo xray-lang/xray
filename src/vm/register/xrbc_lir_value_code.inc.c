@@ -938,8 +938,8 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             XR_RBC_VALUE_NET_CONN_SHUTDOWN;
         access.index = (uint32_t)i->bits;
         break;
-    case XR_LIR_NET_SOCKET_FD:
-        access.operation = XR_RBC_VALUE_NET_SOCKET_FD;
+    case XR_LIR_NET_SOCKET_FD: case XR_LIR_NET_SOCKET_ERRNO:
+        access.operation = i->op == XR_LIR_NET_SOCKET_FD ? XR_RBC_VALUE_NET_SOCKET_FD : XR_RBC_VALUE_NET_SOCKET_ERRNO;
         access.index = (uint32_t)i->bits;
         break;
     case XR_LIR_NET_TLS_PROTOCOL:

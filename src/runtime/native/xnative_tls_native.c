@@ -100,23 +100,6 @@ XRAY_API void xrt_native_net_tls_handshake_resume(XrtNativeTlsWait *wait, XrtTas
     wait->ready = xrt_tls_handshake_task_step(&request->task, wake, request->source);
 }
 
-/* These scalar codes are the portable std.net classification contract. */
-static XrtManagedStatus tls_native_outcome(XrOsTlsStatus outcome, int64_t *code) {
-    switch (outcome) {
-    case XR_OS_TLS_CONNECTED: *code = 0; return XRT_MANAGED_OK;
-    case XR_OS_TLS_TIMEOUT: *code = 1; return XRT_MANAGED_OK;
-    case XR_OS_TLS_CLOSED: case XR_OS_TLS_EOF: *code = 2; return XRT_MANAGED_OK;
-    case XR_OS_TLS_VERIFY: case XR_OS_TLS_PROTOCOL: case XR_OS_TLS_CONFIG: *code = 6; return XRT_MANAGED_OK;
-    case XR_OS_TLS_IO: *code = 7; return XRT_MANAGED_OK;
-    case XR_OS_TLS_INVALID: *code = 8; return XRT_MANAGED_OK;
-    case XR_OS_TLS_CANCELLED: *code = 9; return XRT_MANAGED_OK;
-    case XR_OS_TLS_OOM: return XRT_MANAGED_OOM;
-    case XR_OS_TLS_LIMIT: return XRT_MANAGED_LIMIT;
-    case XR_OS_TLS_OVERFLOW: return XRT_MANAGED_OVERFLOW;
-    default: return XRT_MANAGED_ARGUMENT;
-    }
-}
-
 XRAY_API XrtManagedStatus xrt_native_net_tls_handshake_finish(XrtNativeTlsWait *wait, XrtNativeTlsResult *out) {
     if (!wait || !wait->request || wait->ready || !out || wait->request->scheduler != xrt_execution_tasks())
         return XRT_MANAGED_ARGUMENT;
@@ -127,7 +110,11 @@ XRAY_API XrtManagedStatus xrt_native_net_tls_handshake_finish(XrtNativeTlsWait *
     if (request->task.poller &&
             !xrt_tls_handshake_task_result(&request->task, &managed, &outcome, &result.cancellation))
         return XRT_MANAGED_ARGUMENT;
-    if (managed == XRT_MANAGED_OK) managed = tls_native_outcome(outcome, &result.code);
+    if (managed == XRT_MANAGED_OK) {
+        XrNetErrorKind code;
+        managed = xrt_tls_handshake_code(outcome, &code);
+        if (managed == XRT_MANAGED_OK) result.code = code;
+    }
     xrt_native_net_tls_handshake_drop(wait);
     if (managed == XRT_MANAGED_OK) *out = result;
     return managed;

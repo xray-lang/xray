@@ -7357,6 +7357,7 @@ static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
     uint32_t count = body->parameter_count;
     switch (id) {
     case XR_NATIVE_CALLABLE_NET_CONN_FD: case XR_NATIVE_CALLABLE_NET_LISTENER_FD: op = XR_LIR_NET_SOCKET_FD; break;
+    case XR_NATIVE_CALLABLE_NET_CONN_ERRNO: case XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO: op = XR_LIR_NET_SOCKET_ERRNO; break;
     case XR_NATIVE_CALLABLE_NET_LISTENER_PORT: op = XR_LIR_NET_LISTENER_PORT; break;
     case XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE: op = XR_LIR_NET_LISTENER_CODE; break;
     case XR_NATIVE_CALLABLE_NET_CONN_CLOSE: op = XR_LIR_NET_CONN_CLOSE; break;
@@ -7403,6 +7404,7 @@ static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
 
 static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
     if (id == XR_NATIVE_CALLABLE_NET_CONN_FD || id == XR_NATIVE_CALLABLE_NET_LISTENER_FD ||
+        id == XR_NATIVE_CALLABLE_NET_CONN_ERRNO || id == XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO ||
         id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE || id == XR_NATIVE_CALLABLE_NET_LISTENER_PORT ||
         id == XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE ||
         id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE || id == XR_NATIVE_CALLABLE_NET_CONN_IS_TLS ||

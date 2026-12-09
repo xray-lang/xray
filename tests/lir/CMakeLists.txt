@@ -412,6 +412,9 @@ set_tests_properties(test_lir_cli_net_tcp_read PROPERTIES LABELS "unit;lir;vm;na
 add_test(NAME test_lir_cli_net_read_into COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_read_into.py"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_net_read_into PROPERTIES LABELS "unit;lir;vm;native;native-runtime;concurrency;ownership" TIMEOUT 100)
+add_test(NAME test_lir_cli_net_last_errno COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_last_errno.py"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_net_last_errno PROPERTIES LABELS "unit;lir;vm;native;native-runtime;concurrency" TIMEOUT 100)
 add_test(NAME test_lir_cli_net_tcp_write COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_tcp_write.py"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_net_tcp_write PROPERTIES LABELS "unit;lir;vm;native;native-runtime;concurrency;ownership" TIMEOUT 100)

@@ -1810,14 +1810,17 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
             rbc_value_scalar(code, function, a.window, XR_RBC_BITS);
     }
-    case XR_RBC_VALUE_NET_SOCKET_FD: {
+    case XR_RBC_VALUE_NET_SOCKET_FD: case XR_RBC_VALUE_NET_SOCKET_ERRNO: {
         if (!xr_rbc_module_code_owner(module) || a.other || a.window || a.first || a.count ||
             !rbc_value_inline(module, code, a.source, false) ||
             !rbc_value_scalar(code, function, a.result, XR_RBC_BITS)) return false;
         const XrtValueImageType *type = &xr_rbc_module_value_image(module)->types[rbc_value_home(code, a.source)->type - 1];
+        const bool fd = a.operation == XR_RBC_VALUE_NET_SOCKET_FD;
+        const uint32_t conn = fd ? XR_NATIVE_CALLABLE_NET_CONN_FD : XR_NATIVE_CALLABLE_NET_CONN_ERRNO;
+        const uint32_t listener = fd ? XR_NATIVE_CALLABLE_NET_LISTENER_FD : XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO;
         return type->kind == XRT_VALUE_CLASS &&
-            ((a.index == XR_NATIVE_CALLABLE_NET_CONN_FD && type->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE) ||
-             (a.index == XR_NATIVE_CALLABLE_NET_LISTENER_FD && type->class_storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE));
+            ((a.index == conn && type->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE) ||
+             (a.index == listener && type->class_storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE));
     }
     case XR_RBC_VALUE_NET_LISTENER_PORT: case XR_RBC_VALUE_NET_LISTENER_CODE:
     case XR_RBC_VALUE_NET_LISTENER_CLOSE: {

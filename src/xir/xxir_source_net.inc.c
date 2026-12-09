@@ -54,6 +54,7 @@ static bool source_net_listener_declare(SourceContext *ctx, uint32_t module, XrX
         source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTENER_FD, &wrapper->type, 1, XR_XIR_I64) &&
         source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTENER_PORT, &wrapper->type, 1, XR_XIR_I64) &&
         source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE, &wrapper->type, 1, XR_XIR_I64) &&
+        source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO, &wrapper->type, 1, XR_XIR_I64) &&
         source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE, &wrapper->type, 1, XR_XIR_UNIT) &&
         source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_ACCEPT, &wrapper->type, 1, accepted) &&
         source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE, deadline, 2, XR_XIR_BOOL);
@@ -91,6 +92,7 @@ static bool source_net_declare(SourceContext *ctx) {
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_CLOSE, &wrapper->type, 1, XR_XIR_UNIT) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_IO_CODE, &wrapper->type, 1, XR_XIR_I64) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_FD, &wrapper->type, 1, XR_XIR_I64) ||
+                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_ERRNO, &wrapper->type, 1, XR_XIR_I64) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_IS_TLS, &wrapper->type, 1, XR_XIR_BOOL) ||
                 !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=XR_XIR_STRING}, &protocol) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL, &wrapper->type, 1, protocol) ||

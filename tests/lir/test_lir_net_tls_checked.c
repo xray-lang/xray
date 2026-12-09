@@ -70,6 +70,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     uint32_t leaf = UINT32_MAX, wrapper = UINT32_MAX, code = UINT32_MAX, listener_code = UINT32_MAX;
     uint32_t stream_read = UINT32_MAX, read_into = UINT32_MAX, protocol = UINT32_MAX;
     uint32_t tcp_write = UINT32_MAX, stream_write = UINT32_MAX, shutdown = UINT32_MAX;
+    uint32_t raw_errno[] = {UINT32_MAX, UINT32_MAX};
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const XrXirFunctionIdentity *identity = &module->declarations->functions[i];
         const XrXirFunction *function = &module->functions[i];
@@ -84,6 +85,12 @@ static void verify_checked(const XrXirArtifact *artifact) {
         if (identity->native_callable == XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE) {
             CHECK(listener_code == UINT32_MAX);
             listener_code = i;
+        }
+        if (identity->native_callable == XR_NATIVE_CALLABLE_NET_CONN_ERRNO ||
+            identity->native_callable == XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO) {
+            bool listener = identity->native_callable == XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO;
+            CHECK(raw_errno[listener] == UINT32_MAX);
+            raw_errno[listener] = i;
         }
         if (identity->native_callable == XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED) {
             CHECK(stream_read == UINT32_MAX);
@@ -132,6 +139,13 @@ static void verify_checked(const XrXirArtifact *artifact) {
     CHECK(listener_function->parameter_count == 1 && listener_function->result == XR_XIR_I64 &&
         listener_function->error_type == XR_XIR_NEVER);
     CHECK(xir_net_wrapper(module->types, listener_function->parameters[0], true));
+    for (unsigned l = 0; l < sizeof(raw_errno) / sizeof(*raw_errno); ++l) {
+        uint32_t id = raw_errno[l];
+        CHECK(id != UINT32_MAX && xir_native_callable_verify(module, id) == XR_XIR_OK);
+        const XrXirFunction *query = &module->functions[id];
+        CHECK(query->parameter_count == 1 && query->result == XR_XIR_I64 && query->error_type == XR_XIR_NEVER &&
+            xir_net_wrapper(module->types, query->parameters[0], l != 0));
+    }
     const XrXirFunction *stream_function = &module->functions[stream_read];
     CHECK(xir_native_callable_verify(module, stream_read) == XR_XIR_OK);
     CHECK(stream_function->parameter_count == 3 && stream_function->error_type == XR_XIR_NEVER &&
@@ -190,6 +204,8 @@ static void verify_checked(const XrXirArtifact *artifact) {
     reject_forged_leaf(module, leaf, "handshake");
     reject_forged_leaf(module, code, "__connIoCodx");
     reject_forged_leaf(module, listener_code, "__listenerLastCodx");
+    reject_forged_leaf(module, raw_errno[0], "__connLastErrnx");
+    reject_forged_leaf(module, raw_errno[1], "__listenerLastErrnx");
     reject_forged_leaf(module, stream_read, "__streamReadOwnex");
     reject_forged_leaf(module, read_into, "__readIntx");
     reject_forged_leaf(module, protocol, "__tlsNegotiatedProtocox");

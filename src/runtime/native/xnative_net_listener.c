@@ -149,6 +149,15 @@ XR_FUNC XrtManagedStatus xrt_listener_last_code(const XrtManagedHeader *header, 
     return status;
 }
 
+XR_FUNC XrtManagedStatus xrt_listener_last_errno(const XrtManagedHeader *header, const XrtValuePlan *plan,
+    int64_t *output) {
+    if (!output) return XRT_MANAGED_ARGUMENT;
+    XrOsAcceptResult result;
+    XrtManagedStatus status = xrt_listener_last_result(header, plan, &result);
+    if (status == XRT_MANAGED_OK) *output = result.error;
+    return status;
+}
+
 XR_FUNC XrtManagedStatus xrt_listener_deadline(XrtManagedHeader *header, const XrtValuePlan *plan, uint64_t *output) {
     if (!output || !xrt_listener_matches(header, plan)) return XRT_MANAGED_ARGUMENT;
     XrtListener *owner = (XrtListener *)header;

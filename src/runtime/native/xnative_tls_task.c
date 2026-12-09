@@ -102,7 +102,7 @@ static XrtTaskHandle handshake_task_step(XrtTlsHandshakeTask *task, XrtTaskResul
             }
         }
     }
-    xrt_tls_connect_drop(&task->pending);
+    xrt_tls_connect_fail(&task->pending, task->outcome);
     task->completed = true;
     return NULL;
 }

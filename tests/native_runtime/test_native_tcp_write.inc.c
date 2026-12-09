@@ -179,6 +179,9 @@ static void write_tcp_loopback(void *context) {
     CHECK(probe->result.code == expected[probe->mode]);
     CHECK(xrt_connect_socket_last_code(probe->connection, probe->plan, &code) == XRT_MANAGED_OK &&
         code == expected[probe->mode]);
+    int64_t raw = -1;
+    CHECK(xrt_connect_socket_last_errno(probe->connection, probe->plan, &raw) == XRT_MANAGED_OK);
+    CHECK(probe->mode == WRITE_RESET ? raw != 0 && raw == probe->result.error : raw == 0);
     CHECK(ready.kind == (probe->mode == WRITE_CANCEL ? XRT_TASK_CANCELLED : XRT_TASK_VALUE));
     if (probe->mode == WRITE_DRAIN) {
         CHECK(probe->result.written == probe->length && probe->received == probe->length && !probe->result.error);
@@ -216,6 +219,8 @@ static void write_tcp_loopback(void *context) {
         CHECK(!xrt_tcp_write_step(probe->operation, probe->bytes, 1, (XrtTaskResult){0}, 1));
         CHECK(xrt_tcp_write_finish(&probe->operation, &broken) == XRT_MANAGED_OK &&
             !broken.written && broken.code != XR_NETERR_NONE);
+        CHECK(xrt_connect_socket_last_errno(probe->connection, probe->plan, &raw) == XRT_MANAGED_OK &&
+            raw != 0 && raw == broken.error);
     }
     CHECK(xrt_connect_socket_close(probe->connection, probe->plan) == XRT_MANAGED_OK);
     CHECK(!socket_is_open(probe->descriptor) && !xrt_billing_finalizer_count(scheduler->billing));

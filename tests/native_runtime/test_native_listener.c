@@ -260,6 +260,8 @@ static void expect_listener_result(const XrtManagedHeader *listener, const XrtVa
     XrOsAcceptResult observed = {0};
     CHECK(xrt_listener_last_result(listener, plan, &observed) == XRT_MANAGED_OK);
     CHECK(observed.status == status && observed.error == error);
+    int64_t raw = -1;
+    CHECK(xrt_listener_last_errno(listener, plan, &raw) == XRT_MANAGED_OK && raw == error);
 }
 
 static void expect_listener_code(const XrtManagedHeader *listener, const XrtValuePlan *plan,

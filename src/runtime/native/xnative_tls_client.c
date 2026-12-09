@@ -165,6 +165,33 @@ XR_FUNC void xrt_tls_connect_drop(XrtTlsConnect *pending) {
     *pending = (XrtTlsConnect){0};
 }
 
+XR_FUNC XrtManagedStatus xrt_tls_handshake_code(XrOsTlsStatus outcome, XrNetErrorKind *code) {
+    switch (outcome) {
+    case XR_OS_TLS_CONNECTED: *code = XR_NETERR_NONE; return XRT_MANAGED_OK;
+    case XR_OS_TLS_TIMEOUT: *code = XR_NETERR_TIMEOUT; return XRT_MANAGED_OK;
+    case XR_OS_TLS_CLOSED: case XR_OS_TLS_EOF: *code = XR_NETERR_CLOSED; return XRT_MANAGED_OK;
+    case XR_OS_TLS_VERIFY: case XR_OS_TLS_PROTOCOL: case XR_OS_TLS_CONFIG:
+        *code = XR_NETERR_TLS;
+        return XRT_MANAGED_OK;
+    case XR_OS_TLS_IO: *code = XR_NETERR_IO; return XRT_MANAGED_OK;
+    case XR_OS_TLS_INVALID: *code = XR_NETERR_INVALID; return XRT_MANAGED_OK;
+    case XR_OS_TLS_CANCELLED: *code = XR_NETERR_CANCELLED; return XRT_MANAGED_OK;
+    case XR_OS_TLS_OOM: return XRT_MANAGED_OOM;
+    case XR_OS_TLS_LIMIT: return XRT_MANAGED_LIMIT;
+    case XR_OS_TLS_OVERFLOW: return XRT_MANAGED_OVERFLOW;
+    default: return XRT_MANAGED_ARGUMENT;
+    }
+}
+
+XR_FUNC void xrt_tls_connect_fail(XrtTlsConnect *pending, XrOsTlsStatus outcome) {
+    XrNetErrorKind code;
+    if (pending && xrt_tls_handshake_code(outcome, &code) == XRT_MANAGED_OK && code != XR_NETERR_NONE)
+        /* A handshake timeout historically exposes ETIMEDOUT. TLS records
+         * have no raw OS errno when their provider returns a typed status. */
+        xrt_connect_upgrade_fail(&pending->upgrade, code, code == XR_NETERR_TIMEOUT ? XR_ETIMEDOUT : 0);
+    xrt_tls_connect_drop(pending);
+}
+
 static XrtManagedStatus tls_prepare_upgrade(XrtManagedHeader *owner, const XrtValuePlan *plan,
     XrtTlsConnect *pending, XrtBillingOwner *billing) {
     XrtManagedStatus status = tls_prepare_stream(billing, &pending->stream);
@@ -177,7 +204,7 @@ static XrtManagedStatus tls_prepare_upgrade(XrtManagedHeader *owner, const XrtVa
 static void tls_settle_preparation(XrtTlsConnect *pending, XrtBillingOwner *billing,
     XrOsTlsStatus outcome, uint64_t deadline) {
     if (outcome != XR_OS_TLS_PREPARED) {
-        xrt_tls_connect_drop(pending);
+        xrt_tls_connect_fail(pending, outcome);
         return;
     }
     XrtTlsStream *stream = (XrtTlsStream *)pending->stream;
@@ -319,7 +346,7 @@ XR_FUNC XrtManagedStatus xrt_tls_connect_step(XrtTlsConnect *pending, XrOsTlsSta
             status = XRT_MANAGED_OK;
         }
     }
-    xrt_tls_connect_drop(pending);
+    xrt_tls_connect_fail(pending, *outcome);
     return status;
 }
 

@@ -1022,7 +1022,8 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (v->op == XR_LIR_NET_CONN_CODE || v->op == XR_LIR_NET_LISTENER_PORT ||
-        v->op == XR_LIR_NET_LISTENER_CODE || v->op == XR_LIR_NET_CONN_IS_TLS || v->op == XR_LIR_NET_SOCKET_FD) {
+        v->op == XR_LIR_NET_LISTENER_CODE || v->op == XR_LIR_NET_CONN_IS_TLS ||
+        v->op == XR_LIR_NET_SOCKET_FD || v->op == XR_LIR_NET_SOCKET_ERRNO) {
         const char *operation = "xrt_native_net_listener_port";
         if (v->op == XR_LIR_NET_CONN_CODE) operation = "xrt_native_net_conn_last_code";
         if (v->op == XR_LIR_NET_LISTENER_CODE) operation = "xrt_native_net_listener_last_code";
@@ -1030,6 +1031,9 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         if (v->op == XR_LIR_NET_SOCKET_FD)
             operation = v->bits == XR_NATIVE_CALLABLE_NET_CONN_FD ?
                 "xrt_native_net_conn_fd" : "xrt_native_net_listener_fd";
+        if (v->op == XR_LIR_NET_SOCKET_ERRNO)
+            operation = v->bits == XR_NATIVE_CALLABLE_NET_CONN_ERRNO ?
+                "xrt_native_net_conn_last_errno" : "xrt_native_net_listener_last_errno";
         c_format(c, "    v%" PRIu32 " = %s(&xrl_value_image, %u, ", v->result, operation,
             c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);

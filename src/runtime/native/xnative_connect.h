@@ -39,6 +39,7 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_deadlines(const XrtManagedHeader *, 
     XrtConnectDeadlines *);
 XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *, const XrtValuePlan *, XrOsConnectStatus *);
 XR_FUNC XrtManagedStatus xrt_connect_socket_last_code(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
+XR_FUNC XrtManagedStatus xrt_connect_socket_last_errno(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
 XR_FUNC XrtManagedStatus xrt_connect_socket_record_invalid(XrtManagedHeader *, const XrtValuePlan *);
 XR_FUNC XrtManagedStatus xrt_connect_socket_is_tls(const XrtManagedHeader *, const XrtValuePlan *, bool *);
 XR_FUNC XrtManagedStatus xrt_host_connect_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
@@ -61,6 +62,7 @@ XR_FUNC bool xrt_connect_upgrade_move_charge(XrtConnectUpgrade *, XrtBillingOwne
 XR_FUNC XrtManagedStatus xrt_connect_upgrade_finish(XrtConnectUpgrade *, XrtManagedHeader **secure);
 XR_FUNC bool xrt_connect_upgrade_live(const XrtConnectUpgrade *);
 XR_FUNC void xrt_connect_upgrade_drop(XrtConnectUpgrade *);
+XR_FUNC void xrt_connect_upgrade_fail(XrtConnectUpgrade *, XrNetErrorKind, int error);
 XR_FUNC XrtManagedStatus xrt_connect_secure_acquire(XrtManagedHeader *, const XrtValuePlan *,
     XrtManagedHeader **empty);
 /* A closed TLS connection returns OK with no carrier. A live acquisition
