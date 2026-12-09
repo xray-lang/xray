@@ -41,6 +41,10 @@ XRAY_API int64_t xrt_native_net_conn_fd(const XrtValueImage *image, uint32_t typ
     const XrtManagedHeader *owner, uint32_t source);
 XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
+XRAY_API int64_t xrt_native_net_udp_peer_port(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, uint32_t source);
+XRAY_API void xrt_native_net_udp_peer_host(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, XrtManagedFrame *, size_t slot, uint32_t source);
 XRAY_API int64_t xrt_native_net_conn_last_errno(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
 XRAY_API bool xrt_native_net_conn_is_tls(const XrtValueImage *, uint32_t type,
@@ -104,6 +108,23 @@ XRAY_API int64_t xrt_native_net_tcp_write_finish(XrtNativeTcpWriteWait *, uint32
 XRAY_API void xrt_native_net_tcp_write_drop(XrtNativeTcpWriteWait *);
 
 struct XrtDatagram;
+typedef struct XrtNativeUdpReceiveWait {
+    struct XrtDatagram *operation;
+    XrtManagedHeader *scratch;
+    XrtTaskHandle ready;
+    XrtTaskResult cancellation;
+    size_t capacity;
+    uint32_t source;
+    bool rejected;
+} XrtNativeUdpReceiveWait;
+
+XRAY_API XrtManagedStatus xrt_native_net_udp_receive_into_begin(XrtNativeUdpReceiveWait *, XrtNetReadInto *,
+    const XrtNativeTcpReadCall *, uint32_t source);
+XRAY_API void xrt_native_net_udp_receive_resume(XrtNativeUdpReceiveWait *, XrtTaskResult);
+XRAY_API int64_t xrt_native_net_udp_receive_into_finish(XrtNativeUdpReceiveWait *, XrtNetReadInto *,
+    XrtPlace, size_t temporary, uint32_t source);
+XRAY_API void xrt_native_net_udp_receive_drop(XrtNativeUdpReceiveWait *);
+
 typedef struct XrtNativeUdpSendWait {
     struct XrtDatagram *operation;
     XrtManagedHeader *bytes;

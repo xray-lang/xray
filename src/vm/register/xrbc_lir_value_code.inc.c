@@ -1018,6 +1018,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             XR_RBC_VALUE_NET_CONN_SHUTDOWN;
         access.index = (uint32_t)i->bits;
         break;
+    case XR_LIR_NET_UDP_PEER_HOST: case XR_LIR_NET_UDP_PEER_PORT:
+        access.operation = i->op == XR_LIR_NET_UDP_PEER_HOST ? XR_RBC_VALUE_NET_UDP_PEER_HOST : XR_RBC_VALUE_NET_UDP_PEER_PORT;
+        access.index = (uint32_t)i->bits;
+        break;
     case XR_LIR_NET_SOCKET_FD: case XR_LIR_NET_SOCKET_ERRNO:
         access.operation = i->op == XR_LIR_NET_SOCKET_FD ? XR_RBC_VALUE_NET_SOCKET_FD : XR_RBC_VALUE_NET_SOCKET_ERRNO;
         access.index = (uint32_t)i->bits;

@@ -3965,12 +3965,13 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
 #endif
     {
         const bool into = access.operation == XR_RBC_VALUE_NET_READ_INTO;
+        const bool udp = into && access.index == XR_NATIVE_CALLABLE_NET_UDP_RECEIVE;
         const XrLirHomeBinding *cell = into ? rbc_value_binding(activation->code, access.other) : NULL;
         const XrtPlace place = into ? (XrtPlace){.frame=activation->frame,.slot=cell->first_owner,
             .nulls=XRT_PLACE_NONNULL} : (XrtPlace){0};
-        bool pending = stack->tcp_read.request != NULL;
+        bool pending = udp ? stack->udp_receive.operation != NULL : stack->tcp_read.request != NULL;
 #ifdef XR_PRODUCT_NET_TLS
-        const bool stream = access.operation == XR_RBC_VALUE_NET_STREAM_READ_OWNED || into;
+        const bool stream = access.operation == XR_RBC_VALUE_NET_STREAM_READ_OWNED || (into && !udp);
         const bool secure = access.operation == XR_RBC_VALUE_NET_TLS_READ_OWNED;
         if (stream) pending = stack->stream_read.request;
         if (secure) pending = stack->tls_read.request != NULL;
@@ -3982,7 +3983,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             else if (secure) xrt_native_net_tls_read_resume(&stack->tls_read, stack->guarded_dependency);
             else
 #endif
-                xrt_native_net_tcp_read_resume(&stack->tcp_read, stack->guarded_dependency);
+            if (udp) xrt_native_net_udp_receive_resume(&stack->udp_receive, stack->guarded_dependency);
+            else xrt_native_net_tcp_read_resume(&stack->tcp_read, stack->guarded_dependency);
             stack->guarded_dependency = (XrtTaskResult){0};
         } else {
             const XrLirValueHome *input = rbc_value_home(activation->code, access.source);
@@ -3995,13 +3997,13 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             if (status != XRT_MANAGED_OK) break;
             const int64_t limit = xr_rbc_signed(rbc_value_register(stack, activation, access.window)->bits);
             if (into) {
-                status = xrt_net_read_into_prepare(&stack->net_read_into, place, limit);
+                status = xrt_net_read_into_prepare(&stack->net_read_into, place, udp ? INT64_MAX : limit);
                 if (status != XRT_MANAGED_OK) break;
             }
             const XrtNativeTcpReadCall call = {.connection=(XrtManagedHeader *)owner,
                 .maximum=into ? stack->net_read_into.maximum :
                     xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits),
-                .deadline_ms=into ? 0 : limit};
+                .deadline_ms=into && !udp ? 0 : limit};
             XrtManagedHeader **scratch = into ? &stack->net_read_into.pending : NULL;
 #ifdef XR_PRODUCT_NET_TLS
             if (stream) status = xrt_net_stream_read_begin_reserved(&stack->stream_read, &call, binding.plan, scratch, source);
@@ -4011,13 +4013,14 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
                 status = xrt_net_tls_read_begin(&stack->tls_read, &tls, binding.plan, source);
             } else
 #endif
-                status = xrt_net_tcp_read_begin_reserved(&stack->tcp_read, &call, binding.plan, scratch, source);
+            if (udp) status = xrt_net_udp_receive_into_begin(&stack->udp_receive, &stack->net_read_into, &call, binding.plan, source);
+            else status = xrt_net_tcp_read_begin_reserved(&stack->tcp_read, &call, binding.plan, scratch, source);
         }
         if (status != XRT_MANAGED_OK) {
             if (into) xrt_net_read_into_drop(&stack->net_read_into);
             break;
         }
-        XrtTaskHandle ready = stack->tcp_read.ready;
+        XrtTaskHandle ready = udp ? stack->udp_receive.ready : stack->tcp_read.ready;
 #ifdef XR_PRODUCT_NET_TLS
         if (stream) ready = stack->stream_read.ready;
         if (secure) ready = stack->tls_read.ready;
@@ -4032,11 +4035,14 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         if (into) {
             const XrLirHomeWorkspace *stage = &activation->code->homes->workspaces[access.first - 1];
+            int64_t count;
+            if (udp) count = xrt_native_net_udp_receive_into_finish(&stack->udp_receive,
+                &stack->net_read_into, place, stage->first_owner, source);
 #ifdef XR_PRODUCT_NET_TLS
-            const int64_t count = xrt_native_net_stream_read_into_finish(&stack->stream_read,
+            else count = xrt_native_net_stream_read_into_finish(&stack->stream_read,
                 &stack->net_read_into, place, stage->first_owner, source);
 #else
-            const int64_t count = xrt_native_net_tcp_read_into_finish(&stack->tcp_read,
+            else count = xrt_native_net_tcp_read_into_finish(&stack->tcp_read,
                 &stack->net_read_into, place, stage->first_owner, source);
 #endif
             rbc_value_register(stack, activation, access.result)->bits = (uint64_t)count;
@@ -4142,6 +4148,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     }
 #endif
+    case XR_RBC_VALUE_NET_UDP_PEER_HOST: case XR_RBC_VALUE_NET_UDP_PEER_PORT:
     case XR_RBC_VALUE_NET_SOCKET_FD: case XR_RBC_VALUE_NET_SOCKET_ERRNO:
     case XR_RBC_VALUE_NET_CONN_CLOSE: case XR_RBC_VALUE_NET_CONN_CODE: case XR_RBC_VALUE_NET_CONN_IS_TLS:
     case XR_RBC_VALUE_NET_LISTENER_PORT: case XR_RBC_VALUE_NET_LISTENER_CODE:
@@ -4154,7 +4161,16 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status == XRT_MANAGED_OK)
             status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), home, &owner);
         if (status != XRT_MANAGED_OK) break;
-        if (access.operation == XR_RBC_VALUE_NET_CONN_CLOSE) {
+        if (access.operation == XR_RBC_VALUE_NET_UDP_PEER_HOST || access.operation == XR_RBC_VALUE_NET_UDP_PEER_PORT) {
+            XrOsUdpPeer peer;
+            status = xrt_connect_socket_udp_peer(owner, binding.plan, &peer);
+            if (status != XRT_MANAGED_OK) break;
+            if (access.operation == XR_RBC_VALUE_NET_UDP_PEER_HOST) {
+                const XrLirValueHome *output = rbc_value_home(activation->code, access.result);
+                xrt_native_string_create(activation->frame, output->temporary_first_owner, peer.host, strlen(peer.host), source);
+                status = rbc_value_publish_leaf(activation, access.result);
+            } else rbc_value_register(stack, activation, access.result)->bits = peer.port;
+        } else if (access.operation == XR_RBC_VALUE_NET_CONN_CLOSE) {
             status = xrt_connect_socket_close((XrtManagedHeader *)owner, binding.plan);
         } else if (access.operation == XR_RBC_VALUE_NET_LISTENER_CLOSE) {
             status = xrt_listener_close((XrtManagedHeader *)owner, binding.plan);

@@ -547,7 +547,7 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
         v->op == XR_LIR_STRING_ORDER ||
         v->op == XR_LIR_STRING_LAST_INDEX_OF || v->op == XR_LIR_UNICODE_PROPERTY_ID ||
         v->op == XR_LIR_ASSERT_CONDITION ||
-        v->op == XR_LIR_HOST_PATH_BOOL || v->op == XR_LIR_HOST_STRING_QUERY ||
+        v->op == XR_LIR_HOST_PATH_BOOL || v->op == XR_LIR_HOST_STRING_QUERY || v->op == XR_LIR_NET_UDP_PEER_HOST ||
         v->op == XR_LIR_STRING_DROP) return true;
     return (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_STRING_CELL) ||
         (v->op == XR_LIR_CELL_READ && v->type == XR_LIR_STRING) ||
@@ -1048,6 +1048,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             c->runtime = c->arrays = true;
             if (c_located(&v->source)) ++c->location_count;
             break;
+        case XR_LIR_NET_UDP_PEER_HOST: case XR_LIR_NET_UDP_PEER_PORT:
         case XR_LIR_NET_SOCKET_FD: case XR_LIR_NET_SOCKET_ERRNO:
         case XR_LIR_NET_CONN_CODE: case XR_LIR_NET_CONN_CLOSE: case XR_LIR_NET_CONN_IS_TLS:
         case XR_LIR_NET_LISTEN: case XR_LIR_NET_UDP_BIND: case XR_LIR_NET_UDP_MULTICAST_BIND:
@@ -1108,7 +1109,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             }
 #ifdef XR_PRODUCT_NET_TLS
-            if (v->op == XR_LIR_NET_STREAM_READ_OWNED || v->op == XR_LIR_NET_READ_INTO ||
+            if (v->op == XR_LIR_NET_STREAM_READ_OWNED ||
+                (v->op == XR_LIR_NET_READ_INTO && v->bits == XR_NATIVE_CALLABLE_NET_READ_INTO) ||
                 (v->op == XR_LIR_NET_WRITE && v->bits == XR_NATIVE_CALLABLE_NET_STREAM_WRITE))
                 c->tls_handshakes = true;
 #endif

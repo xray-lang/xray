@@ -686,6 +686,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_HOST_LOAD_AVERAGE || i->op == XR_LIR_NET_RESOLVE ||
         i->op == XR_LIR_HOST_TEXT_RESULT || i->op == XR_LIR_HOST_STRING_QUERY || i->op == XR_LIR_HOST_DIRECTORY ||
         i->op == XR_LIR_UNICODE_PROPERTY_ID || i->op == XR_LIR_UNICODE_HAS_PROPERTY ||
+        i->op == XR_LIR_NET_UDP_PEER_HOST || i->op == XR_LIR_NET_UDP_PEER_PORT ||
         i->op == XR_LIR_NET_CONNECT || i->op == XR_LIR_NET_SOCKET_FD || i->op == XR_LIR_NET_SOCKET_ERRNO ||
         i->op == XR_LIR_NET_CONN_CODE || i->op == XR_LIR_NET_CONN_CLOSE ||
         i->op == XR_LIR_NET_CONN_IS_TLS || i->op == XR_LIR_NET_TLS_PROTOCOL ||

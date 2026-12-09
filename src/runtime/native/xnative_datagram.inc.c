@@ -114,6 +114,7 @@ static DatagramStep datagram_attempt(XrtDatagram *io, const uint8_t *payload, ui
             xr_os_udp_send(io->socket->descriptor, &io->destination, payload, io->length, &error);
         if (count >= 0 && (io->receive || (size_t)count == io->length)) {
             io->result.count = (int64_t)count;
+            if (io->receive) owner->last_peer = io->result.peer;
             code = XR_NETERR_NONE;
         } else if (count < 0 && (xr_socket_err_is_again(error) || error == XR_EINTR)) {
             if (xr_time_monotonic_ms() < io->deadline) {

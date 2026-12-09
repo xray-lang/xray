@@ -114,6 +114,7 @@ typedef struct XrtConnectSocket {
     XrtTcpWrite *writer;
     XrtDatagramWatch *datagrams, *datagram_reader;
     XrtDatagramSocket *datagram_socket;
+    XrOsUdpPeer last_peer;
     XrtNetReadiness *secure_io_wait;
     XrOsConnectStatus status;
     /* The public descriptor snapshot survives an upgrade that transfers the handle to TLS. */
@@ -394,6 +395,16 @@ static XrNetErrorKind connect_last_code(XrOsConnectStatus status) {
     case XR_OS_CONNECT_INVALID: return XR_NETERR_INVALID;
     default: return XR_NETERR_IO;
     }
+}
+
+XR_FUNC XrtManagedStatus xrt_connect_socket_udp_peer(const XrtManagedHeader *header,
+    const XrtValuePlan *plan, XrOsUdpPeer *peer) {
+    if (!peer || !connect_storage(plan) || !xrt_class_backing_matches(header, plan)) return XRT_MANAGED_ARGUMENT;
+    XrtConnectSocket *owner = (XrtConnectSocket *)header;
+    xr_lock_acquire(&owner->transport_lock);
+    *peer = owner->last_peer;
+    xr_lock_release(&owner->transport_lock);
+    return XRT_MANAGED_OK;
 }
 
 XR_FUNC XrtManagedStatus xrt_connect_socket_last_code(const XrtManagedHeader *header,

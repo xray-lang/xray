@@ -418,6 +418,11 @@ set_tests_properties(test_lir_cli_net_last_errno PROPERTIES LABELS "unit;lir;vm;
 add_test(NAME test_lir_cli_net_udp_bind COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_udp_bind.py"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_net_udp_bind PROPERTIES LABELS "unit;lir;vm;native;native-runtime;ownership" TIMEOUT 100)
+foreach(family IN ITEMS 4 6)
+    add_test(NAME test_lir_cli_net_udp_receive_ipv${family} COMMAND ${XRAY_PYTHON}
+        "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_udp_receive.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" ${family})
+    set_tests_properties(test_lir_cli_net_udp_receive_ipv${family} PROPERTIES LABELS "unit;lir;vm;native;native-runtime;ownership" TIMEOUT 100)
+endforeach()
 add_test(NAME test_lir_cli_net_tcp_write COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_tcp_write.py"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_net_tcp_write PROPERTIES LABELS "unit;lir;vm;native;native-runtime;concurrency;ownership" TIMEOUT 100)

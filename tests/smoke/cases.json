@@ -386,7 +386,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:546:13: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/http/http.xr:1309:40: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `http.HttpError`)"
       }
     },
     {
@@ -398,7 +398,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:546:13: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/http2/http2.xr:711:44: error: projected view root has not completed Source admission"
       }
     },
     {
@@ -442,7 +442,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:546:13: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:273:23: error: name is not an initialized value"
       }
     },
     {
@@ -582,7 +582,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:546:13: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/ws/ws.xr:974:0: error: value mutation requires a mutable named root"
       }
     },
     {
@@ -906,7 +906,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:546:13: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/http/http.xr:1309:40: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `http.HttpError`)"
       }
     },
     {
@@ -918,7 +918,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:546:13: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/http2/http2.xr:711:44: error: projected view root has not completed Source admission"
       }
     },
     {
@@ -946,7 +946,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:546:13: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:273:23: error: name is not an initialized value"
       }
     },
     {
@@ -990,7 +990,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:546:13: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/ws/ws.xr:974:0: error: value mutation requires a mutable named root"
       }
     },
     {

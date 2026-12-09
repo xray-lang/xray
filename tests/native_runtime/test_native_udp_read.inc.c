@@ -143,7 +143,13 @@ static void udp_read_loopback(void *context) {
     probe->destination_length = udp_socket_address(socket, &probe->destination);
 
     XrtNetPoller *poller = NULL;
+    XrtBillingOwner *foreign = NULL;
+    CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &foreign) == XRT_MANAGED_OK);
+    XrtNetPoller *foreign_poller = NULL;
+    CHECK(xrt_net_poller_for_execution(scheduler, foreign, &foreign_poller) == XRT_MANAGED_ARGUMENT && !foreign_poller);
     CHECK(xrt_net_poller_for_execution(scheduler, binding.ops->billing, &poller) == XRT_MANAGED_OK);
+    CHECK(!xrt_net_poller_matches(poller, scheduler, foreign));
+    xrt_billing_owner_drop(foreign);
     XrtTcpRead *wrong_kind = NULL;
     CHECK(xrt_tcp_read_begin(&wrong_kind, poller, probe->connection, probe->plan, 0) == XRT_MANAGED_CLOSED && !wrong_kind);
     xrt_billing_owner_fail_after(binding.ops->billing, 0);

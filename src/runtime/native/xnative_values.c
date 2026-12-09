@@ -205,6 +205,10 @@ static XrtManagedStatus native_values_prepare(XrtValueRoot *owner, XrtBillingOwn
     return XRT_MANAGED_OK;
 }
 
+XR_FUNC bool xrt_native_values_has_billing(const XrtValueRoot *root, const XrtBillingOwner *billing) {
+    return billing && root && root->managed && root->managed->billing == billing;
+}
+
 XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBillingOwner **output) {
     return native_values_prepare(owner, output, NULL);
 }
@@ -1136,6 +1140,26 @@ XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *image, uint3
     XrtManagedStatus status = xrt_connect_socket_last_code(owner, binding.plan, &code);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return code;
+}
+
+static XrOsUdpPeer native_datagram_peer(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, uint32_t source) {
+    XrtBoundClass binding = native_class(image, type, source);
+    XrOsUdpPeer peer;
+    XrtManagedStatus status = xrt_connect_socket_udp_peer(owner, binding.plan, &peer);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return peer;
+}
+
+XRAY_API int64_t xrt_native_net_udp_peer_port(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, uint32_t source) {
+    return native_datagram_peer(image, type, owner, source).port;
+}
+
+XRAY_API void xrt_native_net_udp_peer_host(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, XrtManagedFrame *frame, size_t slot, uint32_t source) {
+    const XrOsUdpPeer peer = native_datagram_peer(image, type, owner, source);
+    xrt_native_string_create(frame, slot, peer.host, strlen(peer.host), source);
 }
 
 XRAY_API int64_t xrt_native_net_conn_last_errno(const XrtValueImage *image, uint32_t type,

@@ -44,6 +44,7 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_set_deadline(XrtManagedHeader *, con
 XR_FUNC XrtManagedStatus xrt_connect_socket_deadlines(const XrtManagedHeader *, const XrtValuePlan *,
     XrtConnectDeadlines *);
 XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *, const XrtValuePlan *, XrOsConnectStatus *);
+XR_FUNC XrtManagedStatus xrt_connect_socket_udp_peer(const XrtManagedHeader *, const XrtValuePlan *, XrOsUdpPeer *);
 XR_FUNC XrtManagedStatus xrt_connect_socket_last_code(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
 XR_FUNC XrtManagedStatus xrt_connect_socket_last_errno(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
 XR_FUNC XrtManagedStatus xrt_connect_socket_record_invalid(XrtManagedHeader *, const XrtValuePlan *);

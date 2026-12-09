@@ -1917,6 +1917,16 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code, function, a.window, XR_RBC_BITS) &&
             rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_ARRAY_U8);
     }
+    case XR_RBC_VALUE_NET_UDP_PEER_HOST: case XR_RBC_VALUE_NET_UDP_PEER_PORT: {
+        if (!xr_rbc_module_code_owner(module) || a.other || !rbc_value_inline(module, code, a.source, false))
+            return false;
+        const XrtValueImageType *type = &xr_rbc_module_value_image(module)->types[rbc_value_home(code, a.source)->type - 1];
+        if (type->kind != XRT_VALUE_CLASS || type->class_storage != XR_NATIVE_DECLARATION_NET_CONN_STORAGE)
+            return false;
+        return a.operation == XR_RBC_VALUE_NET_UDP_PEER_HOST ?
+            a.index == XR_NATIVE_CALLABLE_NET_UDP_PEER_HOST && rbc_value_string(module, code, a.result, true) :
+            a.index == XR_NATIVE_CALLABLE_NET_UDP_PEER_PORT && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
+    }
     case XR_RBC_VALUE_NET_UDP_SEND:
         if (a.index != XR_NATIVE_CALLABLE_NET_UDP_SEND || a.count != 2 || !code->arguments ||
             a.first > code->argument_count || a.count > code->argument_count - a.first ||
@@ -1946,7 +1956,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         const XrLirHomeBinding *binding = rbc_value_binding(code, a.other);
         if (!owner || f >= owner->function_count || !owner->value_homes || !owner->value_codes ||
             owner->value_homes[f] != homes || owner->value_codes[f] != code ||
-            a.index != XR_NATIVE_CALLABLE_NET_READ_INTO || a.count || !a.first ||
+            (a.index != XR_NATIVE_CALLABLE_NET_READ_INTO && a.index != XR_NATIVE_CALLABLE_NET_UDP_RECEIVE) ||
+            a.count || !a.first ||
             !homes || !homes->workspaces || a.first > homes->workspace_count ||
             !binding || binding->kind != XR_LIR_HOME_BINDING_LOCAL ||
             !rbc_value_binding_valid(module, code, function, a.other) ||

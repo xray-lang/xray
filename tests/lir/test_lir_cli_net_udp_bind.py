@@ -112,8 +112,10 @@ def shipped_udp_module(root):
     identity = text[text.index("export enum NetError"):text.index("fn _classify")]
     resolution = text[text.index("fn _orderResolvedAddresses("):text.index("export fn lookup(")]
     wrappers = text[text.index("export fn close("):text.index("export fn negotiatedProtocol(")]
-    datagram = text[text.index("export fn udpBind("):text.index("// Receive one datagram")]
-    return "import runtime\nimport time\n" + timeout + identity + resolution + wrappers + datagram + PROBE
+    datagram = text[text.index("export fn udpBind("):]
+    start = text.index("export final class UdpFrom")
+    sender = text[start:text.index("\n}", start) + 2]
+    return "import runtime\nimport time\n" + timeout + identity + resolution + wrappers + sender + "\n" + datagram
 
 
 def confirm_sent_datagrams(receiver):
@@ -141,7 +143,7 @@ def main():
         shutil.copytree(root / "stdlib", stdlib)
         # Keep the production wrappers and canonical authority while the rest of
         # the public UDP module still requires its own provider leaves.
-        (stdlib / "net/net.xr").write_text(shipped_udp_module(root), encoding="utf-8", newline="\n")
+        (stdlib / "net/net.xr").write_text(shipped_udp_module(root) + PROBE, encoding="utf-8", newline="\n")
         program = workspace / "main.xr"
         receivers = [held]
         if ipv6_loopback_available():

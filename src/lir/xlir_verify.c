@@ -551,6 +551,11 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_NET_CONN_IS_TLS:
             return v->type == XR_LIR_I1 && v->bits == XR_NATIVE_CALLABLE_NET_CONN_IS_TLS &&
                 xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
+        case XR_LIR_NET_UDP_PEER_HOST: case XR_LIR_NET_UDP_PEER_PORT:
+            return xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
+                (v->op == XR_LIR_NET_UDP_PEER_HOST ?
+                    (v->type == XR_LIR_STRING && v->bits == XR_NATIVE_CALLABLE_NET_UDP_PEER_HOST) :
+                    (v->type == XR_LIR_I64 && v->bits == XR_NATIVE_CALLABLE_NET_UDP_PEER_PORT));
         case XR_LIR_NET_TLS_PROTOCOL: {
             XrLirTypeView result;
             return v->bits == XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL &&
@@ -666,7 +671,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_NET_READ_INTO: {
             const XrLirValueData *cell = &f->values[v->operands[1] - 1];
             const XrLirInstructionView *origin = xr_lir_internal_value_definition(f, v->operands[1]);
-            return v->type == XR_LIR_I64 && v->bits == XR_NATIVE_CALLABLE_NET_READ_INTO &&
+            return v->type == XR_LIR_I64 && (v->bits == XR_NATIVE_CALLABLE_NET_READ_INTO || v->bits == XR_NATIVE_CALLABLE_NET_UDP_RECEIVE) &&
                 v->source.path && v->source.line && v->source.column &&
                 xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
                 b == XR_LIR_ARRAY_CELL && cell->array_element == XR_LIR_U8 && origin && origin->op == XR_LIR_CELL_NEW &&
@@ -1633,6 +1638,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_HOST_CHMOD && v->op != XR_LIR_HOST_DIRECTORY &&
         v->op != XR_LIR_NET_RESOLVE && v->op != XR_LIR_NET_CONNECT &&
         v->op != XR_LIR_NET_CONN_CODE && v->op != XR_LIR_NET_CONN_IS_TLS && v->op != XR_LIR_NET_TLS_PROTOCOL &&
+        v->op != XR_LIR_NET_UDP_PEER_HOST && v->op != XR_LIR_NET_UDP_PEER_PORT &&
         v->op != XR_LIR_NET_CONN_CLOSE && v->op != XR_LIR_NET_LISTEN && v->op != XR_LIR_NET_UDP_BIND &&
         v->op != XR_LIR_NET_UDP_MULTICAST_BIND &&
         v->op != XR_LIR_NET_LISTENER_PORT && v->op != XR_LIR_NET_LISTENER_CODE && v->op != XR_LIR_NET_LISTENER_CLOSE &&

@@ -5,6 +5,7 @@
  */
 #include "xnative_net_ready.h"
 #include "xnative_managed.h"
+#include "xnative_values.h"
 #include "xnative_task_record.h"
 #include "base/xchecks.h"
 #include "os/os_net_readiness.h"
@@ -35,13 +36,16 @@ struct XrtNetPoller {
     XrOsNetWake wake;
     atomic_size_t live;
     bool closing;
+    bool execution_shared;
 };
 
 static void ready_release(void *context) {
     XrtNetReadiness *ready = context;
     if (atomic_fetch_sub_explicit(&ready->references, 1u, memory_order_acq_rel) != 1u) return;
     XrtNetPoller *poller = ready->poller;
-    xrt_managed_metadata_free(poller->billing, ready, sizeof(*ready));
+    XrtBillingOwner *billing = ready->owner.billing;
+    xrt_managed_metadata_free(billing, ready, sizeof(*ready));
+    xrt_billing_owner_drop(billing);
     atomic_fetch_sub_explicit(&poller->live, 1, memory_order_release);
 }
 
@@ -222,22 +226,29 @@ XR_FUNC void xrt_net_poller_drop(XrtNetPoller **owned) {
 }
 
 XR_FUNC bool xrt_net_poller_matches(const XrtNetPoller *poller, XrtScheduler *scheduler, XrtBillingOwner *billing) {
-    return poller && poller->scheduler == scheduler && poller->billing == billing;
+    if (!poller || poller->scheduler != scheduler || !billing) return false;
+    return poller->execution_shared ? xrt_native_values_has_billing(xrt_value_root_active(), billing)
+                                    : poller->billing == billing;
 }
 
 XR_FUNC XrtManagedStatus xrt_net_poller_for_execution(XrtScheduler *scheduler, XrtBillingOwner *billing,
     XrtNetPoller **empty) {
-    if (!empty || *empty || !scheduler || scheduler != xrt_execution_tasks() || !scheduler->core || !billing)
+    if (!empty || *empty || !scheduler || scheduler != xrt_execution_tasks() || !scheduler->core ||
+        !xrt_native_values_has_billing(xrt_value_root_active(), billing))
         return XRT_MANAGED_ARGUMENT;
     xrt_sched_lock(scheduler);
     XrtNetPoller *poller = scheduler->net_poller;
+    XrtBillingOwner *infrastructure = scheduler->billing;
+    /* Before the first task is created only the execution root can be active. */
+    if (!infrastructure && scheduler->values == xrt_value_root_active()) infrastructure = billing;
     xrt_sched_unlock(scheduler);
     if (!poller) {
         XrtNetPoller *created = NULL;
-        XrtManagedStatus status = xrt_net_poller_new(scheduler, billing, &created);
+        XrtManagedStatus status = xrt_net_poller_new(scheduler, infrastructure, &created);
         if (status != XRT_MANAGED_OK) return status;
         xrt_sched_lock(scheduler);
         if (!scheduler->net_poller) {
+            created->execution_shared = true;
             scheduler->net_poller = created;
             created = NULL;
         }
@@ -252,14 +263,21 @@ XR_FUNC XrtManagedStatus xrt_net_poller_for_execution(XrtScheduler *scheduler, X
 
 XR_FUNC XrtManagedStatus xrt_net_ready_arm(XrtNetPoller *poller, XrtNetReadyOwner owner,
     xr_socket_t descriptor, bool write, uint64_t deadline, XrtNetReadiness **empty) {
-    if (!poller || poller->scheduler != xrt_execution_tasks() || !owner.context || !owner.retain || !owner.drop ||
-            owner.billing != poller->billing || descriptor == XR_INVALID_SOCKET || !deadline || !empty || *empty)
+    if (!xrt_net_poller_matches(poller, xrt_execution_tasks(), owner.billing) || !owner.context ||
+            !owner.retain || !owner.drop || descriptor == XR_INVALID_SOCKET || !deadline || !empty || *empty)
         return XRT_MANAGED_ARGUMENT;
     void *memory = NULL;
-    XrtManagedStatus status = xrt_managed_metadata_allocate(poller->billing, sizeof(XrtNetReadiness), &memory);
+    XrtManagedStatus status = xrt_managed_metadata_allocate(owner.billing, sizeof(XrtNetReadiness), &memory);
     if (status != XRT_MANAGED_OK) return status;
+    /* The descriptor lease retires when the provider notifies. The scheduler
+     * can hold the registration longer, so it needs its own billing reference. */
+    if (!xrt_billing_owner_retain(owner.billing)) {
+        xrt_managed_metadata_free(owner.billing, memory, sizeof(XrtNetReadiness));
+        return XRT_MANAGED_REFCOUNT;
+    }
     if (!owner.retain(owner.context)) {
-        xrt_managed_metadata_free(poller->billing, memory, sizeof(XrtNetReadiness));
+        xrt_managed_metadata_free(owner.billing, memory, sizeof(XrtNetReadiness));
+        xrt_billing_owner_drop(owner.billing);
         return XRT_MANAGED_REFCOUNT;
     }
     XrtNetReadiness *ready = memory;
@@ -272,8 +290,9 @@ XR_FUNC XrtManagedStatus xrt_net_ready_arm(XrtNetPoller *poller, XrtNetReadyOwne
     if (status == XRT_MANAGED_OK) ready->wait.release = ready_release;
     xrt_sched_unlock(poller->scheduler);
     if (status != XRT_MANAGED_OK) {
-        xrt_managed_metadata_free(poller->billing, ready, sizeof(*ready));
+        xrt_managed_metadata_free(owner.billing, ready, sizeof(*ready));
         owner.drop(owner.context);
+        xrt_billing_owner_drop(owner.billing);
         return status;
     }
     atomic_fetch_add_explicit(&poller->live, 1, memory_order_relaxed);

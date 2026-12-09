@@ -543,7 +543,10 @@ export fn sendTo(handle: NetConn, data: Array<u8>, host: string, port: i64,
 // The sender identity is read back from the handle, so recvFrom assumes one
 // reader per UDP socket.
 export fn recvFrom(handle: NetConn, buffer: ref Array<u8>, timeoutMs: i64 = -1) -> UdpFrom? {
-    var n = __udpRecvInto(handle, buffer, _deadlineFromTimeout(timeoutMs))
+    return _udpFromResult(handle, __udpRecvInto(handle, ref buffer, _deadlineFromTimeout(timeoutMs)))
+}
+
+fn _udpFromResult(handle: NetConn, n: i64) -> UdpFrom? {
     if (n < 0) { return null }
     return UdpFrom(n, __udpFromHost(handle), __udpFromPort(handle))
 }

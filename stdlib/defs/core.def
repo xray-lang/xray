@@ -2454,7 +2454,7 @@ module net {
   }
 
   fn __udpRecvInto {
-    signature: "(conn: NetConn, buffer: Array<u8>, deadlineMs: i64): i64"
+    signature: "(conn: NetConn, buffer: ref Array<u8>, deadlineMs: i64): i64"
     doc: "Receive one datagram into a caller buffer under an absolute deadline; bytes received, or -1 with a stored code"
     vm: "net_udp_recv_into_yieldable"
     vm_binding: "yieldable"

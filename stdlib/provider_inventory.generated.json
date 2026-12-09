@@ -2223,7 +2223,7 @@
     },
     {
       "symbol": "net.__udpRecvInto",
-      "signature": "(conn: NetConn, buffer: Array<u8>, deadlineMs: i64): i64",
+      "signature": "(conn: NetConn, buffer: ref Array<u8>, deadlineMs: i64): i64",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [

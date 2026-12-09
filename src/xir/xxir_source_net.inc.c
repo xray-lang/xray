@@ -121,6 +121,9 @@ static bool source_net_declare(SourceContext *ctx) {
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED, read, 3, received) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_STREAM_READ_OWNED, read, 3, received) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_READ_INTO, read_into, 3, XR_XIR_I64) ||
+                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_UDP_RECEIVE, read_into, 3, XR_XIR_I64) ||
+                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_UDP_PEER_PORT, &wrapper->type, 1, XR_XIR_I64) ||
+                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_UDP_PEER_HOST, &wrapper->type, 1, XR_XIR_STRING) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TCP_WRITE, write, 2, XR_XIR_I64) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_STREAM_WRITE, write, 2, XR_XIR_I64) ||
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_UDP_SEND, udp_send, 5, XR_XIR_I64))

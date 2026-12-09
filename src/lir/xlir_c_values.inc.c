@@ -1018,6 +1018,14 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, "}, %u);\n", source);
         return true;
     }
+    if (v->op == XR_LIR_NET_UDP_PEER_HOST) {
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_net_udp_peer_host(&xrl_value_image, %u, ", c->homes->values[v->operands[0]].type);
+        c_value(c, v->operands[0]);
+        c_format(c, ", xrl_frame, %zu, %u);\n", c->homes->values[v->result].temporary_first_owner, source);
+        c_values_publish_leaf(c, v->result, source);
+        return true;
+    }
     if (v->op == XR_LIR_NET_TLS_PROTOCOL) {
         c_values_ensure(c, source);
         c_format(c, "    xrt_native_net_tls_negotiated_protocol(&xrl_value_image, %u, ",
@@ -1034,12 +1042,13 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, ", %u);\n", source);
         return true;
     }
-    if (v->op == XR_LIR_NET_CONN_CODE || v->op == XR_LIR_NET_LISTENER_PORT ||
+    if (v->op == XR_LIR_NET_UDP_PEER_PORT || v->op == XR_LIR_NET_CONN_CODE || v->op == XR_LIR_NET_LISTENER_PORT ||
         v->op == XR_LIR_NET_LISTENER_CODE || v->op == XR_LIR_NET_CONN_IS_TLS ||
         v->op == XR_LIR_NET_SOCKET_FD || v->op == XR_LIR_NET_SOCKET_ERRNO) {
         const char *operation = "xrt_native_net_listener_port";
         if (v->op == XR_LIR_NET_CONN_CODE) operation = "xrt_native_net_conn_last_code";
         if (v->op == XR_LIR_NET_LISTENER_CODE) operation = "xrt_native_net_listener_last_code";
+        if (v->op == XR_LIR_NET_UDP_PEER_PORT) operation = "xrt_native_net_udp_peer_port";
         if (v->op == XR_LIR_NET_CONN_IS_TLS) operation = "xrt_native_net_conn_is_tls";
         if (v->op == XR_LIR_NET_SOCKET_FD)
             operation = v->bits == XR_NATIVE_CALLABLE_NET_CONN_FD ?

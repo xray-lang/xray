@@ -226,4 +226,79 @@ XRAY_API void xrt_native_net_tcp_read_finish(XrtNativeTcpReadWait *wait, const X
     xrt_net_read_publish(&places, present, source);
 }
 
+static XrtTaskHandle udp_receive_step(XrtNativeUdpReceiveWait *wait, XrtTaskResult wake) {
+    XrtArrayBacking *bytes = (XrtArrayBacking *)wait->scratch;
+    return xrt_udp_receive_step(wait->operation, bytes->elements, wait->capacity, wake, wait->source);
+}
+
+XR_FUNC XrtManagedStatus xrt_net_udp_receive_into_begin(XrtNativeUdpReceiveWait *wait, XrtNetReadInto *into,
+    const XrtNativeTcpReadCall *call, const XrtValuePlan *plan, uint32_t source) {
+    if (!wait || wait->operation || wait->scratch || wait->ready || wait->rejected ||
+        wait->cancellation.kind == XRT_TASK_CANCELLED || !into || !into->prepared || !call ||
+        call->deadline_ms < 0 || !xrt_class_backing_matches(call->connection, plan)) return XRT_MANAGED_ARGUMENT;
+    XrtValueRoot *values = xrt_value_root_active();
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    if (!values || values->implicit || !scheduler) return XRT_MANAGED_ARGUMENT;
+    XrtBillingOwner *billing = NULL;
+    XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
+    if (status != XRT_MANAGED_OK) return status;
+    if (call->connection->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
+    if (into->maximum <= 0) {
+        status = xrt_connect_socket_record_invalid(call->connection, plan);
+        wait->rejected = status == XRT_MANAGED_OK;
+        return status;
+    }
+    if (xrt_sched_cancel_due(scheduler) && xrt_native_task_take_cancel(source, &wait->cancellation))
+        return XRT_MANAGED_OK;
+    XrtNetPoller *poller = NULL;
+    const size_t capacity = (size_t)into->maximum;
+    if ((uint64_t)capacity != (uint64_t)into->maximum) return XRT_MANAGED_OVERFLOW;
+    status = xrt_net_poller_for_execution(scheduler, billing, &poller);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_net_read_storage(values, billing, capacity, &into->pending, &wait->scratch);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_udp_receive_begin(&wait->operation, poller, call->connection, plan, capacity, (uint64_t)call->deadline_ms);
+    if (status != XRT_MANAGED_OK) {
+        xrt_native_net_udp_receive_drop(wait);
+        return status;
+    }
+    wait->capacity = capacity;
+    wait->source = source;
+    wait->ready = udp_receive_step(wait, (XrtTaskResult){0});
+    return XRT_MANAGED_OK;
+}
+
+XRAY_API XrtManagedStatus xrt_native_net_udp_receive_into_begin(XrtNativeUdpReceiveWait *wait, XrtNetReadInto *into,
+    const XrtNativeTcpReadCall *call, uint32_t source) {
+    if (!call) return XRT_MANAGED_ARGUMENT;
+    const XrtValuePlan *plan = NULL;
+    XrtManagedStatus status = xrt_native_net_conn_plan(call->image, call->connection_type, call->connection, &plan);
+    return status == XRT_MANAGED_OK ? xrt_net_udp_receive_into_begin(wait, into, call, plan, source) : status;
+}
+
+XRAY_API void xrt_native_net_udp_receive_resume(XrtNativeUdpReceiveWait *wait, XrtTaskResult wake) {
+    XR_CHECK(wait && wait->ready && wait->scratch && wait->operation, "resume a pending UDP receive");
+    wait->ready = udp_receive_step(wait, wake);
+}
+
+XRAY_API void xrt_native_net_udp_receive_drop(XrtNativeUdpReceiveWait *wait) {
+    if (!wait) return;
+    xrt_datagram_drop(&wait->operation);
+    xrt_managed_drop(wait->scratch);
+    *wait = (XrtNativeUdpReceiveWait){0};
+}
+
+XRAY_API int64_t xrt_native_net_udp_receive_into_finish(XrtNativeUdpReceiveWait *wait, XrtNetReadInto *into,
+    XrtPlace place, size_t temporary, uint32_t source) {
+    if (!wait || wait->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtDatagramResult packet = {.count=-1,.cancellation=wait->cancellation};
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    if (!wait->rejected && packet.cancellation.kind != XRT_TASK_CANCELLED)
+        status = xrt_datagram_finish(&wait->operation, &packet);
+    XrtNetReadResult result = {.count=packet.count,.array=wait->scratch,.cancellation=packet.cancellation};
+    wait->scratch = NULL;
+    xrt_native_net_udp_receive_drop(wait);
+    return xrt_net_read_into_finish(into, place, temporary, &result, status, source);
+}
+
 #include "xnative_net_read_into.inc.c"

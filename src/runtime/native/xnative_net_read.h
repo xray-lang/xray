@@ -35,6 +35,8 @@ XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin(XrtNativeTcpReadWait *, const Xr
     const XrtValuePlan *, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin_reserved(XrtNativeTcpReadWait *, const XrtNativeTcpReadCall *,
     const XrtValuePlan *, XrtManagedHeader **provided, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_net_udp_receive_into_begin(XrtNativeUdpReceiveWait *, XrtNetReadInto *,
+    const XrtNativeTcpReadCall *, const XrtValuePlan *, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_net_tcp_read_collect(XrtNativeTcpReadWait *, XrtNetReadResult *);
 
 #endif
