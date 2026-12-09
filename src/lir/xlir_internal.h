@@ -227,6 +227,7 @@ static inline bool xr_lir_internal_suspend_point(XrLirOp op) {
         op == XR_LIR_NET_TCP_READ_OWNED || op == XR_LIR_NET_STREAM_READ_OWNED || op == XR_LIR_NET_WRITE ||
         op == XR_LIR_NET_READ_INTO ||
         op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_HOST_PIPE_WRITE || op == XR_LIR_CHECKED_PIPE_READ ||
+        op == XR_LIR_CHECKED_PROCESS_WAIT ||
         op == XR_LIR_HOST_ONCE_ACQUIRE || op == XR_LIR_GENERATOR_YIELD || xr_lir_channel_wait_guard(op) || op == XR_LIR_CHANNEL_SEND ||
         op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHECKED_STRING_RECV ||
         op == XR_LIR_CHANNEL_RECV_OR || op == XR_LIR_CHANNEL_SEND_TIMEOUT ||

@@ -85,6 +85,12 @@ typedef struct XrtSleepFailure {
     XrtTaskHandle scope;
     uint64_t primary, secondary;
 } XrtSleepFailure;
+struct XrtNativeClassField;
+/* A false turn parks on sleep.ready or leaves a verified failure pending
+ * for the caller's lexical cleanup. The receiver is borrowed during a turn. */
+XRAY_API bool xrt_native_process_wait_checked(const struct XrtNativeClassField *, XrtSleepWait *,
+    XrtTaskResult, int64_t *result, uint32_t source);
+XRAY_API void xrt_native_process_wait_capture_sleep_failure(XrtSleepFailure, uint32_t source);
 XRAY_API bool xrt_native_sleep_guard_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
 XRAY_API bool xrt_native_sleep_guard_park_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
 XRAY_API bool xrt_native_yield_guard_begin(XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);

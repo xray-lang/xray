@@ -1385,6 +1385,13 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
                 if (!registration || registration->frontier || !lir_cleanup_pipe_closer(&m->functions[from - 1]))
                     return false;
             }
+            if (term->op == XR_LIR_CHECKED_PROCESS_WAIT) {
+                for (uint32_t capture = from; capture;) {
+                    const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, capture);
+                    if (!registration || !lir_cleanup_pipe_closer(&m->functions[capture - 1])) return false;
+                    capture = registration->frontier;
+                }
+            }
             if (term->op == XR_LIR_CHECKED_PIPE_READ) {
                 const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, from);
                 const XrLirInstructionView *token = xr_lir_internal_value_definition(f, term->operands[0]);

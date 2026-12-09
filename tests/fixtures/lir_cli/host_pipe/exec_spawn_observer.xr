@@ -48,3 +48,10 @@ fn _spawnWithScalarCaptures(command: string, initial: _CapturedOutput?) -> bool 
     const capture = ready!
     return capture.truncated && len(capture.bytes) == 1
 }
+
+export fn waitWithCaptureClosesForProbe(process: Process, stdoutRead: i64, stdoutWrite: i64,
+                                       stderrRead: i64, stderrWrite: i64) -> i64 {
+    defer { __execPipeClose(stdoutRead, stdoutWrite) }
+    defer { __execPipeClose(stderrRead, stderrWrite) }
+    return process.wait()
+}

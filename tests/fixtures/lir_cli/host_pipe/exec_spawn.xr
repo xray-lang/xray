@@ -24,8 +24,9 @@ fn observe() {
         assert(len(byte) == 1 && byte[0] == expected[index])
     }
     assert(len(output.read(1)!) == 0 && len(errors.read(1)!) == 0)
-    assert(process.wait() == 19 && process.wait() == -1)
-    assert(output.closeRead() && errors.closeRead())
+    assert(os.waitWithCaptureClosesForProbe(process, output.readEnd(), -1, errors.readEnd(), -1) == 19)
+    assert(process.wait() == -1)
+    assert(!output.closeRead() && !errors.closeRead())
     print("shell helper exit and capture")
 }
 

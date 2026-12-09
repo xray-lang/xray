@@ -35,6 +35,9 @@ typedef struct XrtHostProcessStart {
  * system shell transport. Ordinary refusal returns OK with a zero token. */
 XR_FUNC XrtHostProcessStart xrt_host_process_spawn(const XrtHostProcessRequest *, uint32_t source);
 XR_FUNC XrOsIoStatus xrt_host_process_poll(int64_t token, XrOsProcessProgress *, uint32_t source);
+struct XrtClassFieldAccess;
+XR_FUNC bool xrt_host_process_wait_bound_checked(const struct XrtClassFieldAccess *, XrtSleepWait *,
+    XrtTaskResult, int64_t *result, uint32_t source);
 XR_FUNC XrOsIoStatus xrt_host_process_kill(int64_t token, int64_t signal, bool *sent, uint32_t source);
 /* Close is nonblocking and may be retried with the same token. Shutdown
  * also retires unpublished owners, without guest allocations or callbacks. */

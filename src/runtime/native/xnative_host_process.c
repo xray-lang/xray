@@ -8,6 +8,7 @@
  */
 #include "xnative_host_process.h"
 #include "xnative_array_backing.h"
+#include "xnative_class_array.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
 #include "xnative_string_backing.h"
@@ -275,6 +276,92 @@ XRAY_API bool xrt_native_process_try_wait(int64_t token, int64_t *code, uint32_t
     if (status == XR_OS_IO_OK && !progress.exited) return false;
     *code = status == XR_OS_IO_OK ? progress.code : -1;
     return true;
+}
+
+typedef struct CheckedProcessWait {
+    const XrtNativeClassField *process;
+    const XrtClassFieldAccess *bound;
+    XrtSleepWait *sleep;
+    XrtTaskResult dependency;
+    int64_t *result;
+    uint32_t source;
+    bool done;
+} CheckedProcessWait;
+
+static const void *process_wait_field(const CheckedProcessWait *wait, uint32_t field) {
+    if (wait->bound) {
+        const XrtValuePlan *type = NULL;
+        const void *value = NULL;
+        const XrtManagedStatus status = xrt_class_field_borrow(wait->bound->instance,
+            wait->bound->plan, field, &type, &value);
+        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, wait->source);
+        return value;
+    }
+    const XrtNativeClassField *process = wait->process;
+    return xrt_native_class_field(process->instance, process->image, process->type, field, wait->source);
+}
+
+static void process_wait_close_flag(const CheckedProcessWait *wait) {
+    const uint8_t closed = 0;
+    if (wait->bound) {
+        const XrtManagedStatus status = xrt_class_scalar_field_write(wait->bound->instance, wait->bound->plan, 1,
+            &closed, sizeof(closed));
+        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, wait->source);
+    } else {
+        XrtNativeClassField flag = *wait->process;
+        flag.field = 1;
+        xrt_native_class_scalar_field_write(&flag, &closed, sizeof(closed), wait->source);
+    }
+}
+
+static void process_wait_turn(void *context) {
+    CheckedProcessWait *wait = context;
+    if (wait->sleep->ready) {
+        xrt_native_task_check_result(wait->dependency, wait->source);
+        xrt_native_sleep_finish(wait->sleep, wait->source);
+    }
+    const uint8_t *open = process_wait_field(wait, 1);
+    if (!*open) {
+        *wait->result = -1;
+        wait->done = true;
+        return;
+    }
+    int64_t token;
+    memcpy(&token, process_wait_field(wait, 0), sizeof(token));
+    do {
+        if (xrt_native_process_try_wait(token, wait->result, wait->source)) {
+            process_wait_close_flag(wait);
+            wait->done = true;
+            return;
+        }
+        if (!xrt_native_task_cancel_masked()) xrt_native_task_checkpoint(wait->source);
+        xrt_native_sleep_park_begin(1, wait->sleep, wait->source);
+    } while (!wait->sleep->ready);
+}
+
+static bool process_wait_checked(CheckedProcessWait wait) {
+    if (!xrt_native_pipe_call_checked(process_wait_turn, &wait, wait.source)) xrt_native_sleep_drop(wait.sleep);
+    return wait.done;
+}
+
+XRAY_API bool xrt_native_process_wait_checked(const XrtNativeClassField *process, XrtSleepWait *sleep,
+    XrtTaskResult dependency, int64_t *result, uint32_t source) {
+    return process_wait_checked((CheckedProcessWait){.process=process,.sleep=sleep,
+        .dependency=dependency,.result=result,.source=source});
+}
+
+XR_FUNC bool xrt_host_process_wait_bound_checked(const XrtClassFieldAccess *process, XrtSleepWait *sleep,
+    XrtTaskResult dependency, int64_t *result, uint32_t source) {
+    return process_wait_checked((CheckedProcessWait){.bound=process,.sleep=sleep,
+        .dependency=dependency,.result=result,.source=source});
+}
+
+static void process_wait_sleep_failure(void *context) {
+    xrt_native_sleep_raise(*(XrtSleepFailure *)context);
+}
+
+XRAY_API void xrt_native_process_wait_capture_sleep_failure(XrtSleepFailure failure, uint32_t source) {
+    (void)xrt_native_pipe_call_checked(process_wait_sleep_failure, &failure, source);
 }
 
 XR_FUNC XrOsIoStatus xrt_host_process_kill(int64_t token, int64_t signal, bool *sent, uint32_t source) {

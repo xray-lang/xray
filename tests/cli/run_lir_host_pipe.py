@@ -113,12 +113,13 @@ def main() -> None:
         assert emitted_spawn[0] == 0 and not emitted_spawn[2], emitted_spawn
         spawn_c = checked_spawn.read_text(encoding="utf-8")
         assert spawn_c.count("xrt_native_pipe_call_checked(") == 3
-        assert spawn_c.count("xrt_native_pipe_call_failure(") == 5
-        assert spawn_c.count("xrt_native_exec_pipe_cleanup_close(") == 4
+        assert spawn_c.count("xrt_native_pipe_call_failure(") == 6
+        assert spawn_c.count("xrt_native_exec_pipe_cleanup_close(") == 6
         assert spawn_c.count("xrt_native_exec_shell_spawn(") == 1
         assert spawn_c.count("xrt_native_process_spawn(") == 1
         assert spawn_c.count("xrt_native_exec_pipe_close_write(") == 3
         assert spawn_c.count("xrt_native_exec_pipe_open_checked(") == 2
+        assert spawn_c.count("xrt_native_process_wait_checked(") == 1
         generated = work / "pipe-source.c"
         emitted = run([binary, "build", "-c", fixtures / "roundtrip.xr", "-o", generated], work, "source")
         assert emitted[0] == 0 and not emitted[2]

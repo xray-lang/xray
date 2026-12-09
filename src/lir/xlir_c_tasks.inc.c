@@ -64,7 +64,7 @@ static bool c_task_points(XrLirOp op) {
         op == XR_LIR_NET_ACCEPT || op == XR_LIR_NET_TLS_HANDSHAKE || op == XR_LIR_NET_TLS_READ_OWNED ||
         op == XR_LIR_NET_TCP_READ_OWNED || op == XR_LIR_NET_STREAM_READ_OWNED || op == XR_LIR_NET_WRITE ||
         op == XR_LIR_NET_READ_INTO ||
-        op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_CHECKED_PIPE_READ ||
+        op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_CHECKED_PIPE_READ || op == XR_LIR_CHECKED_PROCESS_WAIT ||
         op == XR_LIR_HOST_PIPE_WRITE || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP ||
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
         op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED || op == XR_LIR_TASK_IS_MAIN ||
@@ -729,7 +729,8 @@ static void c_task_frame(LirC *c) {
             if (v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_CHECKED_PIPE_READ) pipe_read = true;
             if (v->op == XR_LIR_HOST_PIPE_WRITE) pipe_write = true;
             if (v->op == XR_LIR_HOST_ONCE_ACQUIRE) once_acquire = true;
-            if (v->op == XR_LIR_SLEEP || v->op == XR_LIR_SLEEP_GUARD) sleep = true;
+            if (v->op == XR_LIR_SLEEP || v->op == XR_LIR_SLEEP_GUARD || v->op == XR_LIR_CHECKED_PROCESS_WAIT)
+                sleep = true;
             if (xr_lir_task_timeout(v->op)) timeout = true;
             if (v->op == XR_LIR_TASK_TRACK && v->bits >= c->task_owner_slots)
                 c->task_owner_slots = (uint32_t)v->bits + 1;
@@ -1889,6 +1890,37 @@ static void c_checked_pipe_read(LirC *c, const XrLirInstructionView *v, uint32_t
     c_text(c, "    }\n");
 }
 
+static void c_checked_process_wait(LirC *c, const XrLirInstructionView *v, uint32_t site) {
+    const XrLirModule *m = c->request->module;
+    XrLirBlockView normal, failure;
+    xr_lir_block_view(m, (XrLirBlock){m,c->function.id,v->edges[0].target}, &normal);
+    xr_lir_block_view(m, (XrLirBlock){m,c->function.id,v->edges[1].target}, &failure);
+    uint32_t step = ++c->task_pc, result = normal.parameters[0], fault = failure.parameters[0];
+    if (c->homes->owned_frame_needed) c_values_ensure(c, site);
+    c_format(c, "    { XrtSleepWait pending = {0};\n"
+        "      goto xrl_process_poll%u;\nxrl_resume%u: ;\n", step, step);
+    if (c->task_parks_frame) c_task_resume_homes(c, site);
+    else c_task_restore_values(c, site);
+    c_format(c, "      pending = frame->sleep; frame->sleep = (XrtSleepWait){0};\n"
+        "xrl_process_poll%u: ;\n"
+        "      const XrtNativeClassField process = {", step);
+    c_value(c, v->operands[0]);
+    c_format(c, ", &xrl_value_image, UINT32_C(%u), 0};\n"
+        "      if (xrt_native_process_wait_checked(&process, &pending, dependency, &v%u, %u)) {\n",
+        c->homes->values[v->operands[0]].type, result, site);
+    c_edge(c, &v->edges[0], 1, site, 1);
+    c_format(c, "      }\n      if (pending.ready) {\n"
+        "        bool fresh = !frame;\n"
+        "        if (fresh) frame = xrt_native_sleep_guard_spill(sizeof(*frame), &pending, &xrl_sleep_failure, %u);\n"
+        "        if (!frame) goto xrl_sleep_done%u;\n", site, step);
+    c_guarded_sleep_park(c, site, fault);
+    c_format(c, "      }\n      goto xrl_process_failed%u;\n"
+        "xrl_sleep_done%u: ;\n      xrt_native_process_wait_capture_sleep_failure(xrl_sleep_failure, %u);\n"
+        "xrl_process_failed%u: ;\n      v%u = UINT64_C(1);\n", step, step, site, step, fault);
+    c_edge(c, &v->edges[1], 2, site, 1);
+    c_text(c, "    }\n");
+}
+
 static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     ++c->task_pc;
     c_text(c, "    { XrtSleepWait pending = {0};\n      ");
@@ -2480,6 +2512,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_HOST_ONCE_ACQUIRE) { c_once_acquire_instruction(c, v, site); return; }
     if (v->op == XR_LIR_CHECKED_PIPE_READ) { c_checked_pipe_read(c, v, site); return; }
+    if (v->op == XR_LIR_CHECKED_PROCESS_WAIT) { c_checked_process_wait(c, v, site); return; }
     if (v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE) {
         c_pipe_transfer_instruction(c, v, site);
         return;

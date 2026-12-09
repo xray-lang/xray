@@ -1228,6 +1228,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_CHECKED_CAPTURE_BYTE;
         access.index = i->operands[1];
         return rbc_lir_checked_primitive(c, i, access);
+    case XR_LIR_CHECKED_PROCESS_WAIT:
+        *handled = true;
+        access.operation = XR_RBC_VALUE_CHECKED_PROCESS_WAIT;
+        return rbc_lir_checked_primitive(c, i, access);
     case XR_LIR_MANAGED_FAILURE:
         access.operation = XR_RBC_VALUE_MANAGED_FAILURE;
         access.index = (uint32_t)i->bits;

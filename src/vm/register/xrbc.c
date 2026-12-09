@@ -36,6 +36,7 @@
 #include "runtime/native/xnative_connect.h"
 #include "runtime/native/xnative_net_listener.h"
 #include "runtime/native/xnative_net_read.h"
+#include "runtime/native/xnative_host_process.h"
 #ifdef XR_PRODUCT_NET_TLS
 #include "runtime/native/xnative_tls_native.h"
 #endif

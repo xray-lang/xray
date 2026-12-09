@@ -1299,7 +1299,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     XrRbcValueOperation origin = receiver && a.index < code->access_count ?
         code->accesses[a.index].operation : a.operation;
     bool register_guard = origin == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE ||
-        origin == XR_RBC_VALUE_CHECKED_PIPE_OPEN;
+        origin == XR_RBC_VALUE_CHECKED_PIPE_OPEN || origin == XR_RBC_VALUE_CHECKED_PROCESS_WAIT;
     bool checked = rbc_value_checked_primitive(a.operation);
     bool push_status = a.operation == XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS;
     bool requires_frame = directory || push_status || ((receiver || checked) && !register_guard) ||
@@ -2150,6 +2150,27 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
             a.window < function->register_count && rbc_register_kind(function, a.window) == XR_RBC_CALL_WINDOW &&
             rbc_checked_receivers(module, function, code, pc, (uint32_t)index, a);
+    case XR_RBC_VALUE_CHECKED_PROCESS_WAIT: {
+        if (!owned || function->cleanup_only || a.first || a.index || a.count > 1 ||
+            !xr_rbc_module_code_owner(module) || !rbc_value_inline(module, code, a.source, false) ||
+            !rbc_value_scalar(code, function, a.result, XR_RBC_BITS) ||
+            !rbc_value_scalar(code, function, a.other, XR_RBC_BITS) ||
+            a.window >= function->register_count || rbc_register_kind(function, a.window) != XR_RBC_CALL_WINDOW)
+            return false;
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrLirValueHome *home = rbc_value_home(code, a.source);
+        const XrtValueImageType *process = &image->types[home->type - 1];
+        if (process->kind != XRT_VALUE_CLASS || process->class_storage || process->class_parent ||
+            !process->element || process->element > image->type_count) return false;
+        const XrtValueImageType *fields = &image->types[process->element - 1];
+        if (fields->kind != XRT_VALUE_RECORD || fields->field_count != 2 || !image->slots ||
+            fields->first_field > image->slot_count || image->slot_count - fields->first_field < 2) return false;
+        const XrtValueImageSlot *slots = image->slots + fields->first_field;
+        return rbc_image_value_kind(image, slots[0].type) == XRT_VALUE_I64 &&
+            rbc_image_value_kind(image, slots[1].type) == XRT_VALUE_BOOL &&
+            (slots[1].flags & XRT_VALUE_FIELD_MUTABLE) &&
+            rbc_checked_receivers(module, function, code, pc, (uint32_t)index, a);
+    }
     case XR_RBC_VALUE_HOST_PIPE_WRITE:
         return owned && !function->cleanup_only && !a.first && !a.count && !a.window &&
             a.index == XR_NATIVE_CALLABLE_SYS_PIPE_WRITE && xr_rbc_module_code_owner(module) &&

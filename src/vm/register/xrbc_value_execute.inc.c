@@ -3258,6 +3258,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             if (operation.operation == XR_RBC_VALUE_CHECKED_PIPE_READ ||
                 operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_NEW ||
                 operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_BYTE ||
+                operation.operation == XR_RBC_VALUE_CHECKED_PROCESS_WAIT ||
                 (operation.operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN &&
                  operation.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN)) {
                 xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(preparation), source);
@@ -4297,6 +4298,40 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (loaded != XRT_MANAGED_OK)
             xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(loaded), source);
         stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = loaded != XRT_MANAGED_OK;
+        break;
+    }
+    case XR_RBC_VALUE_CHECKED_PROCESS_WAIT: {
+        RbcValueOrigin origin = rbc_value_origin(activation, access.source);
+        const XrLirValueHome *home = origin.activation ? rbc_value_home(origin.activation->code, origin.value) : NULL;
+        const XrtManagedHeader *owner = NULL;
+        XrtManagedStatus borrowed = home ? rbc_value_borrow_header(origin, home, &owner) : XRT_MANAGED_ARGUMENT;
+        const XrLirValueHome *receiver = rbc_value_home(activation->code, access.source);
+        XrtBoundClass binding = {0};
+        if (borrowed == XRT_MANAGED_OK)
+            borrowed = stack->layout ? xrt_module_layout_class(stack->layout, receiver->type, &binding) :
+                xrt_value_image_class(rbc_value_plan_owner(stack)->plans, receiver->type, &binding);
+        XrRbcFrame *frame = &stack->frames[activation->depth - 1];
+        if (borrowed != XRT_MANAGED_OK) {
+            xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(borrowed), source);
+            stack->slots[frame->base + access.window].bits = 1;
+            break;
+        }
+        const XrtClassFieldAccess process = {(XrtManagedHeader *)owner, binding.plan, 0};
+        int64_t code = 0;
+        bool completed = xrt_host_process_wait_bound_checked(&process, &stack->sleep,
+            stack->guarded_dependency, &code, source);
+        stack->resuming_wait = false;
+        stack->guarded_dependency = (XrtTaskResult){0};
+        stack->guarded_wait = stack->sleep.ready != 0;
+        if (stack->guarded_wait) {
+            stack->scheduler = xrt_execution_tasks();
+            stack->task_wait = stack->sleep.ready;
+            stack->task_wait_source = source;
+            frame->pc = pc - 1;
+            return XR_RBC_OK;
+        }
+        if (completed) rbc_value_register(stack, activation, access.result)->bits = (uint64_t)code;
+        stack->slots[frame->base + access.window].bits = !completed;
         break;
     }
     case XR_RBC_VALUE_CHECKED_PIPE_READ:

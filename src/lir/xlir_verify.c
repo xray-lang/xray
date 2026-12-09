@@ -1060,6 +1060,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_CHECKED_PIPE_READ:
             return !f->cleanup_owner && !v->bits && v->source.path_length && v->source.line && v->source.column &&
                 a == XR_LIR_I64 && b == XR_LIR_I64 && xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
+        case XR_LIR_CHECKED_PROCESS_WAIT:
+            return !f->cleanup_owner && !v->bits && v->source.path_length && v->source.line && v->source.column &&
+                v->type == XR_LIR_I64 && xr_lir_sys_process_class(m, a);
         case XR_LIR_HOST_PIPE_WRITE:
             return v->bits == XR_NATIVE_CALLABLE_SYS_PIPE_WRITE && a == XR_LIR_I64 && b == XR_LIR_ARRAY &&
                 f->values[v->operands[1] - 1].array_element == XR_LIR_U8 && v->type == XR_LIR_I64;
