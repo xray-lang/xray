@@ -1595,7 +1595,9 @@ static const XrRbcValueAccess *rbc_pipe_cleanup_access(const XrRbcFunction *targ
  * value activation would introduce a new and unnecessary failure point. */
 static uint32_t rbc_pipe_cleanup_source(const XrRbcModule *module, const XrRbcFunction *target,
     const XrRbcValueCode *code, bool references[2]) {
-    if (!target->cleanup_only || !code || code->parameter_count != 2 || !target->source_ids) return 0;
+    if (!target->cleanup_only || !code || code->parameter_count != 2 || !code->parameters ||
+        !code->accesses || !target->code || !target->source_ids || target->source_id_count != target->code_count)
+        return 0;
     uint32_t ends[2], pc = 0;
     for (uint32_t p = 0; p < 2; ++p) {
         uint32_t formal = code->parameters[p];

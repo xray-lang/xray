@@ -782,6 +782,9 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_CALL: case XR_RBC_VALUE_INVOKE: case XR_RBC_VALUE_INVOKE_INDIRECT: {
         bool indirect=access.operation==XR_RBC_VALUE_INVOKE_INDIRECT;
         const XrRbcValueCode *callee=indirect ? NULL : xr_rbc_module_value_code(state->module,access.index);
+        const XrRbcFunction *cleanup = access.operation == XR_RBC_VALUE_CALL ?
+            &state->module->functions[access.index] : NULL;
+        if (!rbc_scope_pipe_call(state,cleanup,callee)) return false;
         for (uint32_t p=0;p<access.count;++p) {
             uint32_t actual=code->arguments[access.first+p];
             if (!rbc_value_flow_read(state,code,actual,&incoming)) return false;
