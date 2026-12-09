@@ -8,8 +8,8 @@ fn run() -> i64 {
     values.push((11, false))
 
     var item = first<(i64, bool)>(values)
-    if (item.1) {
-        return item.0
+    if (item[1]) {
+        return item[0]
     }
     return 0
 }

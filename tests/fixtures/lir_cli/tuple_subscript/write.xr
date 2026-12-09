@@ -1,0 +1,1 @@
+fn main() { var t = (1, true); t[0] = 2 }

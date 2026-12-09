@@ -1,0 +1,2 @@
+import "./support/positions" as positions
+fn main() { print((42, true)[positions.HIDDEN]) }

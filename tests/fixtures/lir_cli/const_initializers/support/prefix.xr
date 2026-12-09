@@ -1,0 +1,1 @@
+export const PREFIX = "路" + "/v1"

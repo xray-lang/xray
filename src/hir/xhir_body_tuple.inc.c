@@ -75,21 +75,6 @@ XR_FUNC XrXirStatus xr_hir_tuple_arity(const XrXirTypes *types,XrXirType type,ui
     if(status!=XR_XIR_OK)return status;
     return view.count==count?XR_XIR_OK:body_tuple_failure(reason,XR_XIR_BAD_TYPE,"Tuple requires its exact ordered arity");
 }
-XR_FUNC XrXirStatus xr_hir_tuple_index(const char *name,size_t length,
-    XrCompileRequestControl *control,uint32_t *out,const char **reason) {
-    if(reason)*reason=NULL;
-    if(!name||!out)return XR_XIR_BAD_STRUCTURE;
-    if(!length)return body_tuple_failure(reason,XR_XIR_BAD_TYPE,"Tuple field index is empty");
-    uint32_t index=0;
-    for(size_t p=0;p<length;++p) {
-        if(!(p%64)){XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;}
-        unsigned char digit=(unsigned char)name[p];
-        if(digit<'0'||digit>'9'||index>(UINT32_MAX-(digit-'0'))/10)
-            return body_tuple_failure(reason,XR_XIR_BAD_TYPE,"Tuple field requires a bounded decimal index");
-        index=index*10+(digit-'0');
-    }
-    XrXirStatus status=body_poll(control);if(status==XR_XIR_OK)*out=index;return status;
-}
 XR_FUNC bool xr_hir_body_tuple_info(const XrHirBody *body,XrHirTupleShape shape,XrHirTupleInfo *out) {
     if(!body||body->ended||shape.owner!=body||shape.index>=body->tuples.count||!out)return false;
     HirBodyTuple tuple=((HirBodyTuple *)body->tuples.items)[shape.index];

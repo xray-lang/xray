@@ -193,14 +193,14 @@ export fn exec(command: string, maxStdoutBytes: i64 = DEFAULT_EXEC_CAPTURE_BYTES
     const stdoutOpened = __execPipeOpen()
     if (stdoutOpened == null) { return null }
     const stdoutEnds = stdoutOpened!
-    stdoutRead = stdoutEnds.0
-    stdoutWrite = stdoutEnds.1
+    stdoutRead = stdoutEnds[0]
+    stdoutWrite = stdoutEnds[1]
 
     const stderrOpened = __execPipeOpen()
     if (stderrOpened == null) { return null }
     const stderrEnds = stderrOpened!
-    stderrRead = stderrEnds.0
-    stderrWrite = stderrEnds.1
+    stderrRead = stderrEnds[0]
+    stderrWrite = stderrEnds[1]
 
     const spawned = _spawnExecChild(command, stdoutWrite, stderrWrite)
     if (spawned == null) { return null }

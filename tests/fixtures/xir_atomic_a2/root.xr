@@ -21,9 +21,9 @@ export fn main() -> i64 {
     const boolpair = logic.compareExchange(true, false)
     logic.store(true)
     const boolold = logic.swap(false)
-    print(text.label(), before, swapped, pair.0, pair.1, failed.0, failed.1,
+    print(text.label(), before, swapped, pair[0], pair[1], failed[0], failed[1],
         alias.load(), alias.toString(), prior, previous, numeric.load(Ordering.Acquire),
-        floatpair.0, floatpair.1, numeric.toString(), old, boolpair.0,
-        boolpair.1, boolold, logic.load(), logic.toString())
+        floatpair[0], floatpair[1], numeric.toString(), old, boolpair[0],
+        boolpair[1], boolold, logic.load(), logic.toString())
     return before
 }

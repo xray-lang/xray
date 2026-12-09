@@ -16,7 +16,7 @@ export fn referenceAnswer() -> i64 {
     trace = 0
     try {
         const result = (...saved(), failing(), late())
-        return result.3
+        return result[3]
     } catch panic (panic: PanicInfo) {
         return panic.code * 100 + trace
     }

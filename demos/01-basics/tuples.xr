@@ -1,5 +1,5 @@
 // Demo: Tuples — first-class heterogeneous fixed-arity values
-// Covers literals, type annotations, .N field access, multi-return,
+// Covers literals, type annotations, [N] field access, multi-return,
 // destructuring, match patterns, spread, and tuple as a generic argument.
 //
 // Run: xray demos/01-basics/tuples.xr
@@ -10,21 +10,21 @@ var single = (42,)                     // unary tuple needs trailing comma
 var pair = (1, "hello")                // arity 2, heterogeneous
 var triple = (true, 3.14, "go")        // arity 3
 print(pair)
-print(triple.0)
-print(triple.1)
-print(triple.2)
+print(triple[0])
+print(triple[1])
+print(triple[2])
 
 // === Type annotations ===
 var p: (i64, i64) = (3, 4)
 var kv: (string, i64) = ("score", 100)
-print("${p.0}, ${p.1}")
-print("${kv.0}=${kv.1}")
+print("${p[0]}, ${p[1]}")
+print("${kv[0]}=${kv[1]}")
 
-// === .N field access (chained) ===
+// === [N] field access (chained) ===
 var nested: ((i64, i64), string) = ((10, 20), "label")
-print(nested.0.0)                      // 10
-print(nested.0.1)                      // 20
-print(nested.1)                        // label
+print(nested[0][0])                      // 10
+print(nested[0][1])                      // 20
+print(nested[1])                        // label
 
 // === Multi-return functions ===
 fn divmod(a: i64, b: i64) -> (i64, i64) {
@@ -89,11 +89,11 @@ print("dist^2 = ${dist(...p1, ...p2)}")
 var head = (1, 2)
 var tail = (3, 4, 5)
 var all = (...head, ...tail)
-print("concat.0 = ${all.0}, concat.4 = ${all.4}")
+print("concat[0] = ${all[0]}, concat[4] = ${all[4]}")
 
 // === User generic over tuples ===
 fn first<A, B>(t: (A, B)) -> A {
-    return t.0
+    return t[0]
 }
 fn pair_of<A, B>(a: A, b: B) -> (A, B) {
     return (a, b)

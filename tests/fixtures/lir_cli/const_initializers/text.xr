@@ -1,0 +1,17 @@
+import { PREFIX } from "./support/prefix"
+import "./support/prefix" as routes
+
+const ALIAS = PREFIX
+const PATH = (ALIAS + "/api") + ""
+fn bound() -> string {
+    const suffix = r"/v2"
+    const path = routes.PREFIX + suffix
+    return path
+}
+
+print(PATH)
+print(bound())
+const binary = "a\0" + "中"
+print(binary)
+const fromTemplate = comptime { const v = 2; "api/v${v}" }
+print(fromTemplate)

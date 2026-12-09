@@ -3,5 +3,5 @@
 // Out-of-range indices are caught at compile time.
 fn main() {
     var t = (1, 2, 3)
-    print(t.5)
+    print(t[5])
 }

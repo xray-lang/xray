@@ -1,0 +1,9 @@
+fn path<T>() -> string {
+    return comptime {
+        const items: Array<T> = []
+        const version = len(items) + 2
+        "api/v${version}"
+    }
+}
+print(path<i64>())
+print(path<string>())

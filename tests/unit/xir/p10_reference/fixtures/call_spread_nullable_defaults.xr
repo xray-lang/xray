@@ -11,10 +11,10 @@ export fn referenceAnswer() -> i64 {
     const narrow: (i8, i8) = numbers
     const missing: i8? = null
     const optional = triple(...(null, 7), missing)
-    if (optional.0 != null || optional.2 != null) { return 0 }
-    const seven = optional.1
+    if (optional[0] != null || optional[2] != null) { return 0 }
+    const seven = optional[1]
     if (seven == null) { return 0 }
     if ((seven as i64) != 7) { return 0 }
     const called = add(...saved())
-    return trace * 100000 + called * 100 + (narrow.0 as i64) * 10 + (narrow.1 as i64)
+    return trace * 100000 + called * 100 + (narrow[0] as i64) * 10 + (narrow[1] as i64)
 }

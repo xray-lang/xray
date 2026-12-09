@@ -12,4 +12,4 @@ for ((name, n) in pairs) {
 }
 const saved = first(pairs)
 pairs = [("replacement", 1)]
-print("${saved.0}:${saved.1 + 1}")
+print("${saved[0]}:${saved[1] + 1}")

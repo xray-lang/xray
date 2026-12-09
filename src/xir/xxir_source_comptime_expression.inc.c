@@ -18,6 +18,14 @@ struct SourceComptimeSite {
     XrXirValue value;
     uint32_t result_arity;
 };
+static const XrXirValue *source_closed_operand(SourceContext *ctx, AstNode *node) {
+    for (const SourceComptimeSite *s = ctx->comptime_input; s; s = s->next) {
+        if (!source_request_poll(ctx, node)) return NULL;
+        if (s->syntax == node && s->module == ctx->module && s->owner == ctx->function)
+            return s->value.type == XR_XIR_UNIT ? NULL : &s->value;
+    }
+    return NULL;
+}
 typedef struct SourceComptimeScope {
     uint32_t function,module,depth,alternatives;
     SourceName *locals,*scope;
@@ -167,8 +175,12 @@ static bool source_comptime_call(SourceContext *ctx,AstNode *node,uint32_t helpe
     return source_recipe_record(ctx,call,value);
 }
 static bool source_comptime_expression(SourceContext *ctx,AstNode *node,SourceExpectedType expected,SourceValue *value) {
+    if (node == ctx->integer_site && ctx->integer_site_type != XR_XIR_UNIT)
+        expected = (SourceExpectedType){.present=true,.type=ctx->integer_site_type};
     uint32_t owner=ctx->function,module=ctx->module,helper=UINT32_MAX;
     if (!source_comptime_thunk(ctx,node,expected,&helper)) return false;
+    if (ctx->generics[helper].parameter_count && source_integer_fact(ctx, node))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "static integer must be independent of generic specialization");
     uint32_t declaration=ctx->bodies[owner].declaration;
     for (const SourceComptimeSite *previous=ctx->comptime_sites;previous;previous=previous->next) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;

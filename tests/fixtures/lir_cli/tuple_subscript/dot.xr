@@ -1,0 +1,1 @@
+fn main() { const t = (1, true); print(t.0) }

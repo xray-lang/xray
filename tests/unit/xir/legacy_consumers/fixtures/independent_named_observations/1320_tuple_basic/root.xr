@@ -6,13 +6,13 @@
 @test
 fn test_tuple_literal_and_field() {
     var t = (1, 2, 3)
-    var p19TupleValue0 = t.0
+    var p19TupleValue0 = t[0]
     assertEqual(p19TupleValue0, 1)
     print(p19TupleValue0)
-    var p19TupleValue1 = t.1
+    var p19TupleValue1 = t[1]
     assertEqual(p19TupleValue1, 2)
     print(p19TupleValue1)
-    var p19TupleValue2 = t.2
+    var p19TupleValue2 = t[2]
     assertEqual(p19TupleValue2, 3)
     print(p19TupleValue2)
 }
@@ -20,13 +20,13 @@ fn test_tuple_literal_and_field() {
 @test
 fn test_tuple_heterogeneous() {
     var t = (10, "hi", true)
-    var p19TupleValue3 = t.0
+    var p19TupleValue3 = t[0]
     assertEqual(p19TupleValue3, 10)
     print(p19TupleValue3)
-    var p19TupleValue4 = t.1
+    var p19TupleValue4 = t[1]
     assertEqual(p19TupleValue4, "hi")
     print(p19TupleValue4)
-    var p19TupleValue5 = t.2
+    var p19TupleValue5 = t[2]
     assertEqual(p19TupleValue5, true)
     print(p19TupleValue5)
 }
@@ -50,10 +50,10 @@ fn make_pair() -> (i64, string) {
 @test
 fn test_tuple_function_return_field_access() {
     var r = make_pair()
-    var p19TupleValue8 = r.0
+    var p19TupleValue8 = r[0]
     assertEqual(p19TupleValue8, 7)
     print(p19TupleValue8)
-    var p19TupleValue9 = r.1
+    var p19TupleValue9 = r[1]
     assertEqual(p19TupleValue9, "ok")
     print(p19TupleValue9)
 }
@@ -71,18 +71,18 @@ fn test_tuple_function_return_destructure() {
 
 @test
 fn test_tuple_nested_field_access() {
-    // Tuples can contain tuples; .N is still constant-time per level.
+    // Tuples can contain tuples; [N] is still constant-time per level.
     var t = ((1, 2), (3, 4))
-    var p19TupleValue12 = t.0.0
+    var p19TupleValue12 = t[0][0]
     assertEqual(p19TupleValue12, 1)
     print(p19TupleValue12)
-    var p19TupleValue13 = t.0.1
+    var p19TupleValue13 = t[0][1]
     assertEqual(p19TupleValue13, 2)
     print(p19TupleValue13)
-    var p19TupleValue14 = t.1.0
+    var p19TupleValue14 = t[1][0]
     assertEqual(p19TupleValue14, 3)
     print(p19TupleValue14)
-    var p19TupleValue15 = t.1.1
+    var p19TupleValue15 = t[1][1]
     assertEqual(p19TupleValue15, 4)
     print(p19TupleValue15)
 }
@@ -91,7 +91,7 @@ fn test_tuple_nested_field_access() {
 fn test_tuple_unary() {
     // Single-element tuple is structurally distinct from a scalar.
     var t = (99,)
-    var p19TupleValue16 = t.0
+    var p19TupleValue16 = t[0]
     assertEqual(p19TupleValue16, 99)
     print(p19TupleValue16)
 }

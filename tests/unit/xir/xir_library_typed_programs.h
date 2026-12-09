@@ -89,7 +89,7 @@ static const char library_member_witness_consumer[]=
     "export fn result()->i64{const box=lib.make();if(box.text!=\"owned\"){return 0;};if(box.choose<string>(\"member\")!=\"member\"){return 0;};if(lib.Box<i64>.echo<i64>(41)!=41){return 0;};if(box.read()!=41){return 0;};return lib.extract<lib.Box<i64>>(box);}\n"
 ;
 static const char library_carrier_member_definition[]=
-    "export struct Envelope<T>{const entries:Array<(T,string?)>;const text:string;first()->T{return this.entries[0].0;}}\n"
+    "export struct Envelope<T>{const entries:Array<(T,string?)>;const text:string;first()->T{return this.entries[0][0];}}\n"
     "export fn make<T>(value:T)->Envelope<T>{const text:string?=\"owned\";const item:(T,string?)=(value,text);return Envelope<T>{entries:[item],text:\"owned\"};}\n"
     "export struct Counter{n:i64;init(value:i64){this.n=value;}ref bump(){this.n=this.n+1;}read()->i64{return this.n;}}\n"
     "export struct Dispatch{const invoke:fn(i64)->i64;run(value:i64)->i64{return (this.invoke)(value);}}\n"
@@ -101,7 +101,7 @@ static const char library_carrier_member_definition[]=
 static const char library_carrier_member_consumer[]=
     "import \"./carrier_member\" as lib;\n"
     "struct Local{const prefix:Array<string>;}\n"
-    "export fn result()->i64{const envelope=lib.make<i64>(41);if(envelope.text!=\"owned\"){return 0;};if(envelope.entries[0].1==null){return 0;};if(envelope.first()!=41){return 0;};var counter=lib.Counter(40);counter.bump();if(counter.read()!=41){return 0;};const dispatch=lib.Dispatch{invoke:lib.increment()};if(dispatch.run(40)!=41){return 0;};return lib.apply(lib.increment(),40);}\n"
+    "export fn result()->i64{const envelope=lib.make<i64>(41);if(envelope.text!=\"owned\"){return 0;};if(envelope.entries[0][1]==null){return 0;};if(envelope.first()!=41){return 0;};var counter=lib.Counter(40);counter.bump();if(counter.read()!=41){return 0;};const dispatch=lib.Dispatch{invoke:lib.increment()};if(dispatch.run(40)!=41){return 0;};return lib.apply(lib.increment(),40);}\n"
 ;
 static const char library_enum_owned_definition[]=
     "export enum Packet<T>{Empty,Value{item:T,text:string},Other{item:T} item(fallback:T)->T{return match(this){Packet.Empty=>fallback,Packet.Value{item}=>item,Packet.Other{item}=>item,};}}\n"

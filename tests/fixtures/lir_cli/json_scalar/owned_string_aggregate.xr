@@ -28,18 +28,18 @@ fn via(cb: fn(i64) -> (JSON.Value, string), id: i64) -> (JSON.Value, string) {
 
 fn observe() {
     const mixed = via(tupleValue, 7)
-    const child = Child(mixed.0, mixed.1, JSON.value("水"))
+    const child = Child(mixed[0], mixed[1], JSON.value("水"))
     const before = child.first
     update(child, JSON.value(string(42) + "雨"))
     print(before)
     print(child.first)
     print(child.label)
     print(child.last)
-    print(mixed.0)
+    print(mixed[0])
     const other = via(tupleValue, 9)
     const items: Array<(JSON.Value, string)> = [mixed, other]
-    print(items[0].1)
-    print(items[1].0)
-    print(items[1].1)
+    print(items[0][1])
+    print(items[1][0])
+    print(items[1][1])
 }
 observe()

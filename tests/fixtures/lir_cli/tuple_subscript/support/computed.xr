@@ -1,0 +1,8 @@
+fn second() -> i64 {
+    var slot = 0
+    while (slot < 1) { slot += 1 }
+    return slot
+}
+
+export const SECOND = comptime second()
+export fn first() -> i64 { return 0 }

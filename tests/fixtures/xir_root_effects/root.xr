@@ -16,12 +16,12 @@ export fn selfPure()->i64{return selfPure()}
 export fn pureA()->i64{return pureB()}
 export fn pureB()->i64{return pureA()}
 export fn mutableRead()->i64{return mutableScalar}
-export fn mutableAtomicContainerRead()->Atomic<i64>{return mutableAtomicContainer.0}
+export fn mutableAtomicContainerRead()->Atomic<i64>{return mutableAtomicContainer[0]}
 export fn projection()->i64{state[0]=9;return state[0]}
 export fn constRead()->i64{return scalar}
 export fn constAtomicRead()->Atomic<i64>{return atomic}
 export fn atomicParameter(value:Atomic<i64>)->Atomic<i64>{return value}
-export fn atomicSnapshot()->Atomic<i64>{return atomicParameter(mutableAtomicContainer.0)}
+export fn atomicSnapshot()->Atomic<i64>{return atomicParameter(mutableAtomicContainer[0])}
 export fn constBoxRead()->Box{return box}
 export fn local()->i64{var n=1;n+=2;return n}
 export fn localCell()->i64{var n=1;const update=fn(){n+=1};n+=2;return n}

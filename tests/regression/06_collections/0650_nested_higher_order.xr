@@ -198,7 +198,7 @@ fn test_reduce_to_map() {
     var seed: Map<string, i64> = {}
     var obj = pairs.reduce(fn(acc, pair) {
         var next = copy(acc)
-        next.set(pair.0, pair.1)
+        next.set(pair[0], pair[1])
         return next
     }, seed)
     assertEqual(obj.get("a"), 1)

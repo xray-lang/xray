@@ -72,13 +72,13 @@ fn test_comptime_block_returns_tuple_value() {
         var base = comptime 20
         return (base, base + 2, "runtime")
     }
-    assertEqual(runtime.0, 20)
-    assertEqual(runtime.1, 22)
-    assertEqual(runtime.2, "runtime")
+    assertEqual(runtime[0], 20)
+    assertEqual(runtime[1], 22)
+    assertEqual(runtime[2], "runtime")
 
-    var picked = comptime (BLOCK_TUPLE.0 + BLOCK_TUPLE.1)
+    var picked = comptime (BLOCK_TUPLE[0] + BLOCK_TUPLE[1])
     assertEqual(picked, 21)
-    assertEqual(BLOCK_TUPLE.2, "block")
+    assertEqual(BLOCK_TUPLE[2], "block")
 }
 
 @test

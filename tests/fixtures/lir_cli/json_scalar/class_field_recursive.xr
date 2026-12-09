@@ -38,5 +38,5 @@ fn snapshot() -> (JSON.Value, JSON.Value) {
 }
 
 const saved = snapshot()
-print(JSON.asArray(JSON.asObject(saved.0)!["rows"])![0])
-print(JSON.asArray(saved.1)![1])
+print(JSON.asArray(JSON.asObject(saved[0])!["rows"])![0])
+print(JSON.asArray(saved[1])![1])

@@ -16,10 +16,10 @@ static const char source_copy_fixture[] =
     "var nested=[[3]];var other=copy nested;nested[0][0]=8\n"
     "var item=Box(4);var alias=copy item;alias.value=5\n"
     "var record={value:[7]};var part=copy record.value;record.value[0]=10\n"
-    "var tuple=([11],[12]);var field=copy tuple.0;field[0]=13\n"
+    "var tuple=([11],[12]);var field=copy tuple[0];field[0]=13\n"
     "var scalar=41;var scalarCopy=copy scalar;scalar=0\n"
     "return saved[0]==1 && other[0][0]==3 && item.value==5 && part[0]==7 && "
-    "tuple.0[0]==11 && field[0]==13 && scalarCopy==41 && copy(41)==42 ?42:0}\n"
+    "tuple[0][0]==11 && field[0]==13 && scalarCopy==41 && copy(41)==42 ?42:0}\n"
     "export fn kept()->string{var a=[\"A\\0B\",\"other\"];var b=copy a;"
     "a[0]=\"changed\";return b[0]}\n";
 #endif

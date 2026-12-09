@@ -14,8 +14,8 @@ fn classify(value: i64??) -> i64 {
 export fn referenceAnswer() -> i64 {
     const result: ((), i64?, i64, (), i64??, string) = (...widen<i64?>((null, 7)), ...(...(layer<i64?>(null), "a\0b"),))
     const hinted: (i8?, i8) = (...((null, 7)),)
-    if (hinted.0 != null || hinted.1 != 7) { return 0 }
-    const begin: () = result.0
-    const end: () = result.3
-    return missing(result.1) * 100000 + result.2 * 1000 + classify(result.4) * 10 + len(result.5)
+    if (hinted[0] != null || hinted[1] != 7) { return 0 }
+    const begin: () = result[0]
+    const end: () = result[3]
+    return missing(result[1]) * 100000 + result[2] * 1000 + classify(result[4]) * 10 + len(result[5])
 }

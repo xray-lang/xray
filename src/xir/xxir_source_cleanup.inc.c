@@ -14,7 +14,7 @@ static bool source_register_cleanup(SourceContext *ctx,AstNode *node,AstNode *bl
     SourceFunction *owner = &ctx->bodies[outer];
     if (!block || block->type != AST_BLOCK || !owner->lexical_depth)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "defer requires an enclosing real block and a block body");
-    SourceCaptureScan scan = {ctx, NULL, NULL, 0, 0, NULL, NULL, false};
+    SourceCaptureScan scan = {.ctx=ctx};
     if (!restore_binding && !capture_scan(block, &scan)) return false;
     /* Preserve the method receiver's formal position in its lexical helper,
      * independently of the order in which the defer mentions its captures. */

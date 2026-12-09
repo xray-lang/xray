@@ -4,11 +4,11 @@ struct CtPair {
 }
 
 const CT_TUPLE = comptime (1, (2, 3), "tail")
-const CT_PAIR = comptime CtPair{x: CT_TUPLE.1.0, y: CT_TUPLE.1.1}
+const CT_PAIR = comptime CtPair{x: CT_TUPLE[1][0], y: CT_TUPLE[1][1]}
 
 @test
 fn test_comptime_tuple_field_access() {
-    var value = comptime (CT_TUPLE.0 + CT_TUPLE.1.0 + CT_TUPLE.1.1)
+    var value = comptime (CT_TUPLE[0] + CT_TUPLE[1][0] + CT_TUPLE[1][1])
     assertEqual(value, 6)
 }
 
@@ -22,7 +22,7 @@ fn test_comptime_struct_field_access() {
 fn test_comptime_field_access_in_block_assert() {
     comptime {
         compile_assert(CT_PAIR.x == 2, "x should come from nested tuple")
-        compile_assert(CT_TUPLE.2 == "tail", "tuple tail should be available")
+        compile_assert(CT_TUPLE[2] == "tail", "tuple tail should be available")
     }
     assertEqual(true, true)
 }

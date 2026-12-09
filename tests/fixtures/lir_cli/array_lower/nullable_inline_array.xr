@@ -36,8 +36,8 @@ fn exercise() {
     print(row.name == "旧\0猫")
     print(row.number)
     const tuple = tuples()![0]
-    print(tuple.0)
-    print(tuple.1)
+    print(tuple[0])
+    print(tuple[1])
 }
 
 exercise()

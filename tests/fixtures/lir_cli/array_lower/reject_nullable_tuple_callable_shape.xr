@@ -1,6 +1,6 @@
 fn score(pair: (i64, i64)?) -> i64 {
     const row = pair ?? (0, 0)
-    return row.0 + row.1
+    return row[0] + row[1]
 }
 
 const stored = score

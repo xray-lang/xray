@@ -586,9 +586,9 @@ export fn resolve(base: string, relative: string) throws(UrlError) -> string {
     if (hashAt >= 0) { baseAbsolute = base.slice(0, hashAt) }
     var bp = parse(baseAbsolute)
     var parts = splitReference(relative)
-    var relPath = parts.0
-    var relQuery = parts.1
-    var relHash = parts.2
+    var relPath = parts[0]
+    var relQuery = parts[1]
+    var relHash = parts[2]
 
     if (relative.startsWith("//")) {
         var authorityEnd = findChar(relative, "/", 2, len(relPath))

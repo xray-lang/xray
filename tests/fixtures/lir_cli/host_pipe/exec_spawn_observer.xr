@@ -27,13 +27,13 @@ fn _spawnWithScalarCaptures(command: string, initial: _CapturedOutput?) -> bool 
     const stdoutEnds = __execPipeOpen()
     if (stdoutEnds == null) { return false }
     const stdout = stdoutEnds!
-    stdoutRead = stdout.0
-    stdoutWrite = stdout.1
+    stdoutRead = stdout[0]
+    stdoutWrite = stdout[1]
     const stderrEnds = __execPipeOpen()
     if (stderrEnds == null) { return false }
     const stderr = stderrEnds!
-    stderrRead = stderr.0
-    stderrWrite = stderr.1
+    stderrRead = stderr[0]
+    stderrWrite = stderr[1]
 
     const spawned = _spawnExecChild(command, stdoutWrite, stderrWrite)
     if (spawned == null) { return false }

@@ -1,0 +1,1 @@
+fn read(i: i64) -> i64 { return (0, 1)[comptime i] }

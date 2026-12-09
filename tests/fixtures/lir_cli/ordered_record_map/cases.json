@@ -13,6 +13,9 @@
     "stdout": "",
     "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
   },
+  "constant_duplicate": {
+    "source_error": ":4:66: error: E0325: duplicate key \"p雪\" in Map literal"
+  },
   "duplicate": {
     "exit": 1,
     "stdout": "",

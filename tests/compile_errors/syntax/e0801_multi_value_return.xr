@@ -3,4 +3,4 @@ fn pair() -> (i64, i64) {
     return 1, 2
 }
 var p = pair()
-print(p.0)
+print(p[0])

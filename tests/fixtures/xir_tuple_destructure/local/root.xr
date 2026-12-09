@@ -33,6 +33,6 @@ export fn make() -> (string,Array<i64>,(i64,string),i64,(),string,i64,Atomic<i64
     assert(shared.fetchAdd(2)==9)
     assert(atomic.load()==11)
     const value = extract<i64>((generic,word))
-    print("destructure",getter(),sequence,items[0],copy[0],nested.0,single,value)
+    print("destructure",getter(),sequence,items[0],copy[0],nested[0],single,value)
     return (getter(),copy,nested,sequence,unit,single,value,shared)
 }

@@ -75,7 +75,6 @@ XR_FUNC XrXirStatus xr_hir_tuple_arity(const XrXirTypes *,XrXirType,uint32_t,XrC
 /* The interner is synchronous. The returned identity is checked in its actual
  * receiving pool; input fields are copied before a callback can grow it. */
 XR_FUNC XrXirStatus xr_hir_tuple_type(const XrHirTuplePool *,const XrXirCallableParameter *,uint32_t,XrXirType *,const char **);
-XR_FUNC XrXirStatus xr_hir_tuple_index(const char *,size_t,XrCompileRequestControl *,uint32_t *,const char **);
 XR_FUNC XrXirStatus xr_hir_body_tuple_receive(XrHirBody *,const XrXirTypes *,XrXirType,XrCompileRequestControl *,XrHirTupleShape *,const char **);
 XR_FUNC bool xr_hir_body_tuple_info(const XrHirBody *,XrHirTupleShape,XrHirTupleInfo *);
 XR_FUNC XrXirStatus xr_hir_body_tuple_context(XrHirBody *,const XrHirTupleContextInput *,XrCompileRequestControl *,XrHirTupleContext *,const char **);

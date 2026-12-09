@@ -9,19 +9,19 @@ fn relay_strings(callback: fn((string, (string, i64))) -> (string, (string, i64)
 
 fn exercise(seed: i64) {
     const bits = relay_bits(fn(pair: (i64, i64)) -> (i64, i64) {
-        return (pair.0 + seed, pair.1)
+        return (pair[0] + seed, pair[1])
     }, (17, 20))
-    print(bits.0 + bits.1)
+    print(bits[0] + bits[1])
 
     const original = ("item-${seed}", ("entry-${seed}", 37))
     const copied = relay_strings(fn(pair: (string, (string, i64))) -> (string, (string, i64)) {
         return pair
     }, original)
-    print(copied.0)
-    print(copied.1.0)
-    print(copied.1.1 + seed)
-    print(original.0)
-    print(original.1.0)
+    print(copied[0])
+    print(copied[1][0])
+    print(copied[1][1] + seed)
+    print(original[0])
+    print(original[1][0])
 }
 
 exercise(5)
@@ -31,9 +31,9 @@ fn stored_identity(pair: (string, (string, i64))) -> (string, (string, i64)) {
 }
 const stored = stored_identity
 const received = stored(("kept", ("module", 42)))
-print(received.0)
-print(received.1.0)
-print(received.1.1)
+print(received[0])
+print(received[1][0])
+print(received[1][1])
 
 struct Entry {
     name: string
@@ -41,9 +41,9 @@ struct Entry {
 }
 
 fn score(pair: (Entry, (string?, Array<i64>))) -> i64 {
-    print(pair.0.name)
-    print(pair.1.0 ?? "none")
-    return pair.0.number + pair.1.1[0]
+    print(pair[0].name)
+    print(pair[1][0] ?? "none")
+    return pair[0].number + pair[1][1][0]
 }
 
 const stored_score = score
@@ -67,12 +67,12 @@ final class Payload {
 }
 
 fn read_wrapped(pair: (Payload?, Array<(string, i64)>?)) -> i64 {
-    const payload = pair.0!
+    const payload = pair[0]!
     assert(payload.stopped())
     print(payload.text())
-    const item = pair.1![0]
-    print(item.0)
-    return item.1
+    const item = pair[1]![0]
+    print(item[0])
+    return item[1]
 }
 
 const stored_wrapped = read_wrapped

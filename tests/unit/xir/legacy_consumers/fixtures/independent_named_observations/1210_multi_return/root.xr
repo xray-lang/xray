@@ -69,10 +69,10 @@ fn quadruple() -> (i64, i64, i64, i64) {
 fn test_partial_capture() {
     // Tuple field access lets callers pick only the elements they need
     var q = quadruple()
-    var p19TupleValue7 = q.0
+    var p19TupleValue7 = q[0]
     assertEqual(p19TupleValue7, 1)
     print(p19TupleValue7)
-    var p19TupleValue8 = q.1
+    var p19TupleValue8 = q[1]
     assertEqual(p19TupleValue8, 2)
     print(p19TupleValue8)
 }

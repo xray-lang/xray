@@ -114,6 +114,7 @@
   "module_handle_escape": {"lowering_error": ":3:21: observable module task storage is not supported by LIR lowering yet"},
   "module_handle_write": {"lowering_error": ":3:1: escaping or writable module task cell is not supported by LIR lowering yet"},
   "direct_call_panic": {"exit": 1, "stdout": "waiting\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "folded_label": {"exit": 0, "stdout": "api/v2\n42\n", "stderr": "", "c_count": {"xrt_native_string_concat_create(": 0}},
   "direct_calls": {"exit": 0, "stdout": "saved caller\n150\n150\n", "stderr": ""},
   "nested": {"exit": 0, "stdout": "1\n42\n42\n", "stderr": ""},
   "nested_panic": {"exit": 1, "stdout": "7\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},

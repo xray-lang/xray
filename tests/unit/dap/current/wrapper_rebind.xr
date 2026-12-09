@@ -16,6 +16,6 @@ fn inspect()->i64 {
     const textChoice:DataChoice=DataChoice.Text{text:"new"}
     const emptyChoice:DataChoice=DataChoice.Empty
     const replacementText:string="fresh"
-    return pair.0+(optional ?? -1)+choiceScore(choice)+beforePair.0+(beforeOptional ?? -1)+choiceScore(beforeChoice)
+    return pair[0]+(optional ?? -1)+choiceScore(choice)+beforePair[0]+(beforeOptional ?? -1)+choiceScore(beforeChoice)
 }
 print(inspect())

@@ -1,0 +1,28 @@
+import { FIRST } from "./support/positions"
+import "./support/positions" as positions
+
+var calls = 0
+
+fn values() -> (i64, string) {
+    calls += 1
+    return (42, "field")
+}
+
+fn first<T>(pair: (T, string)) -> T {
+    return pair[FIRST]
+}
+
+fn main() {
+    const pair = values()
+    const BASE: u8 = 0
+    const nested = (pair, 42)
+    const rows: Array<(i64, string)> = [pair]
+    var i = 0
+    print(first(pair))
+    print(nested[0][BASE + 1])
+    print(rows[i][positions.SECOND])
+    print(values()[1 - 1])
+    print(calls)
+}
+
+main()

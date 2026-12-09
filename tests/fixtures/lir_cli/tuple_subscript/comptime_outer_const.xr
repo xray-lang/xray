@@ -1,0 +1,1 @@
+fn read() -> i64 { const k = 1; return (0, 1)[comptime k] }

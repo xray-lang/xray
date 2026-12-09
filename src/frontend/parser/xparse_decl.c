@@ -1577,7 +1577,7 @@ AstNode *xr_parse_index_access(Parser *parser, AstNode *array) {
     XR_DCHECK(parser != NULL, "parse_index_access: NULL parser");
     int line = parser->previous.line;
 
-    // '[' already consumed
+    Token index_start = parser->current;
 
     AstNode *start = NULL;
     AstNode *end = NULL;
@@ -1642,6 +1642,7 @@ AstNode *xr_parse_index_access(Parser *parser, AstNode *array) {
         node->as.optional_chain.implicit_link = true;
         return node;
     }
+    if (start && !start->column) start->column = index_start.column;
     // Create index access node
     return xr_ast_index_get(parser->compiler_session, array, start, line);
 }
@@ -1666,11 +1667,7 @@ AstNode *xr_parse_member_access(Parser *parser, AstNode *object) {
 
     XrTokenType t = parser->current.type;
 
-    // Accept identifier, any keyword (keyword range TK_FIRST_KEYWORD..TK_LAST_KEYWORD),
-    // or an integer literal for tuple field access (`tuple.0`, `tuple.1`).
-    // The integer text is stored verbatim as the member name; the analyzer
-    // recognises digit-only names on tuple-typed receivers.
-    if (t == TK_NAME || t == TK_LITERAL_INT || (t >= TK_FIRST_KEYWORD && t <= TK_LAST_KEYWORD)) {
+    if (t == TK_NAME || (t >= TK_FIRST_KEYWORD && t <= TK_LAST_KEYWORD)) {
         do {
             xr_parser_advance(parser);
             if (!xr_parser_healthy(parser)) return NULL;

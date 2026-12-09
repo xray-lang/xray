@@ -1633,11 +1633,10 @@ TEST(parser_bare_lambda_in_expression_position) {
 
 TEST(parser_tuple_field_access) {
     setup();
-    /* `t.0` parses as AST_MEMBER_ACCESS with member name "0" -- the
-     * analyzer recognises digit-only names on tuple receivers. */
-    AstNode *expr = parse_expr("t.0");
-    ASSERT_EQ_INT(expr->type, AST_MEMBER_ACCESS);
-    ASSERT_STR_EQ(expr->as.member_access.name, "0");
+    AstNode *expr = parse_expr("t[0]");
+    ASSERT_EQ_INT(expr->type, AST_INDEX_GET);
+    ASSERT_EQ_INT(expr->as.index_get.index->type, AST_LITERAL_INT);
+    ASSERT_EQ_INT(expr->as.index_get.index->as.literal.raw_value.int_val, 0);
     teardown();
 }
 
@@ -1768,15 +1767,12 @@ TEST(parser_map_and_struct_spreads_keep_written_order_and_spans) {
 
 TEST(parser_tuple_field_access_chained) {
     setup();
-    /* `t.0.1` -- the lexer recognises that the second digit run starts
-     * right after a member-access dot and refuses to extend it into a
-     * float literal, so the chain tokenises as `t . 0 . 1`. */
-    AstNode *expr = parse_expr("t.0.1");
-    ASSERT_EQ_INT(expr->type, AST_MEMBER_ACCESS);
-    ASSERT_STR_EQ(expr->as.member_access.name, "1");
-    AstNode *inner = expr->as.member_access.object;
-    ASSERT_EQ_INT(inner->type, AST_MEMBER_ACCESS);
-    ASSERT_STR_EQ(inner->as.member_access.name, "0");
+    AstNode *expr = parse_expr("t[0][1]");
+    ASSERT_EQ_INT(expr->type, AST_INDEX_GET);
+    ASSERT_EQ_INT(expr->as.index_get.index->as.literal.raw_value.int_val, 1);
+    AstNode *inner = expr->as.index_get.array;
+    ASSERT_EQ_INT(inner->type, AST_INDEX_GET);
+    ASSERT_EQ_INT(inner->as.index_get.index->as.literal.raw_value.int_val, 0);
     teardown();
 }
 

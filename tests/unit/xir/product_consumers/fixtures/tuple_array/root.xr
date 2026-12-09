@@ -4,6 +4,6 @@ fn answer() -> i64 {
  builder.append("abcdefghijklmnopqrstu")
  rows.push((builder.toString(), builder.toString()))
  builder.clear()
- return len(rows[0].0) + len(rows[0].1)
+ return len(rows[0][0]) + len(rows[0][1])
 }
 export fn consumerAnswer() -> i64 { return answer() }

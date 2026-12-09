@@ -1,0 +1,5 @@
+fn choose(input: i64) -> i64 {
+    const result = input == 0 ? 7 : 1 / input
+    return result
+}
+print(choose(0))

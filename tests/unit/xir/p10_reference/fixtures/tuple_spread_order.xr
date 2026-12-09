@@ -17,7 +17,7 @@ export fn referenceAnswer() -> i64 {
     trace = 0
     source = [3, 7]
     const result = (...saved(), replace(), ...tail())
-    var copy = result.0
+    var copy = result[0]
     copy[0] = 23
-    return trace * 100000000 + result.0[0] * 1000000 + result.1 * 10000 + result.2 * 100 + result.3 + len(result.4) + copy[0] + source[0]
+    return trace * 100000000 + result[0][0] * 1000000 + result[1] * 10000 + result[2] * 100 + result[3] + len(result[4]) + copy[0] + source[0]
 }

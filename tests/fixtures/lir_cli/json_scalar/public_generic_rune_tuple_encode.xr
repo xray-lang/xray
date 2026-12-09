@@ -34,7 +34,7 @@ fn run() {
     assert(direct == (try! write(array)))
     assert(direct == (try! forward(tuple)))
     print(direct)
-    print(tuple.1.0)
+    print(tuple[1][0])
     print(evaluations)
 
     const reading = Reading<string>{label: label(), position: (2, '雪')}
@@ -51,7 +51,7 @@ fn run() {
         caught = error == JSON.EncodeError.NonFiniteNumber
     }
     print(caught)
-    print(invalid.0)
+    print(invalid[0])
     print(evaluations)
 }
 

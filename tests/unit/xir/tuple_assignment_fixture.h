@@ -34,5 +34,5 @@ static const char tuple_assignment_source[]=
     "}\n"
     "export fn kept()->string{var left=\"A\\0B\";var right=\"ok\";(left,right)=(right,left);return right}\n";
 static const char *const tuple_assignment_names[]={"answer","kept"};
-static const char tuple_demo_expected[]="(1, \"hello\")\ntrue\n3.14\ngo\n3, 4\nscore=100\n10\n20\nlabel\n17/5 = 3 rem 2\nfirst slot only: 3\nafter swap: a=2, b=1\na=1\nb=2\nc=3\norigin\ny-axis\nx-axis\ndiagonal\ngeneral\n42\n-1\ndist^2 = 25\nconcat.0 = 1, concat.4 = 5\n7\ntrue\n";
+static const char tuple_demo_expected[]="(1, \"hello\")\ntrue\n3.14\ngo\n3, 4\nscore=100\n10\n20\nlabel\n17/5 = 3 rem 2\nfirst slot only: 3\nafter swap: a=2, b=1\na=1\nb=2\nc=3\norigin\ny-axis\nx-axis\ndiagonal\ngeneral\n42\n-1\ndist^2 = 25\nconcat[0] = 1, concat[4] = 5\n7\ntrue\n";
 #endif

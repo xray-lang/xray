@@ -13,8 +13,8 @@ export fn referenceAnswer() -> i64 {
     const counter = Counter(17)
     const source: (Array<Array<i64>>, Counter, i64??, i64??) = ([inner], counter, layer<i64?>(null), null)
     const copied = (...source,)
-    var changed = copied.0
+    var changed = copied[0]
     changed[0].push(13)
-    copied.1.value = 19
-    return source.0[0][0] * 100000 + len(source.0[0]) * 10000 + len(changed[0]) * 1000 + classify(copied.2) * 100 + classify(copied.3) * 10 + source.1.value
+    copied[1].value = 19
+    return source[0][0][0] * 100000 + len(source[0][0]) * 10000 + len(changed[0]) * 1000 + classify(copied[2]) * 100 + classify(copied[3]) * 10 + source[1].value
 }
