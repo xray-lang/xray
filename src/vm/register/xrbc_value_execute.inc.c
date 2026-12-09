@@ -1561,6 +1561,7 @@ static XR_AINLINE void rbc_value_leave(XrRbcStack *stack, RbcValueActivation *ac
     }
     stack->values->top = caller;
     rbc_value_retire_activation(stack->values, activation);
+    rbc_drop_frame_tasks_after(stack, stack->depth - 1);
     stack->cell_count = frame->cell_base; stack->spill_count = frame->spill_base; --stack->depth;
 }
 /* A landing call runs its callee on the argument inside the call's own result
@@ -1875,6 +1876,7 @@ static void rbc_value_unwind_to_caller(XrRbcStack *stack, RbcValueActivation *ca
         xrt_managed_metadata_free(runtime->billing, child, child->bytes);
     }
     if (stack->depth > caller->depth) {
+        rbc_drop_frame_tasks_after(stack, caller->depth);
         const XrRbcFrame *first_child = &stack->frames[caller->depth];
         stack->depth = caller->depth;
         stack->cell_count = first_child->cell_base;
@@ -2388,9 +2390,12 @@ static XrtManagedStatus rbc_value_checked_task_aggregate(const XrRbcModule *modu
     XrtValueKind item = result == XR_RBC_TASK_UNIT ? XRT_VALUE_ARRAY_TASK_UNIT :
         result == XR_RBC_TASK_STRING ? XRT_VALUE_ARRAY_TASK_STRING : XRT_VALUE_ARRAY_TASK_I64;
     XrtTaskHandle task = 0;
-    XrtManagedStatus status = xrt_native_task_array_aggregate_checked(item,
-        access.index == XR_LIR_ARRAY_OP_TASK_FIRST, items, access.source, source, &task);
+    XrtManagedStatus status = rbc_reserve_frame_task(stack);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_native_task_array_aggregate_checked(item,
+            access.index == XR_LIR_ARRAY_OP_TASK_FIRST, items, access.source, source, &task);
     if (status == XRT_MANAGED_OK) {
+        rbc_record_frame_task(stack, code, code->locations[access.result].index, task);
         output->bits = xr_rbc_task_bits(task);
         stack->scheduler = xrt_execution_tasks();
     }
@@ -3448,6 +3453,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         XrtManagedStatus status = rbc_reserve_task_owners(stack,function,pc);
         if (status == XRT_MANAGED_OK)
             status = rbc_submit_owned_task(stack, activation, access, source, group ? group->handle : NULL, &task);
+        if (status == XRT_MANAGED_OK)
+            rbc_record_frame_task(stack, activation->code, activation->code->locations[access.result].index, task);
         rbc_scope_submit_status(group,status,source);
         rbc_value_register(stack,activation,access.result)->bits=xr_rbc_task_bits(task);
         stack->frames[stack->depth-1].pc=pc + (group != NULL);

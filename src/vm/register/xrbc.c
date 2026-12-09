@@ -112,6 +112,12 @@ typedef struct {
     size_t spill_base;
     size_t aggregate_base;
 } XrRbcFrame;
+typedef struct {
+    XrtTaskHandle handle;
+    const XrRbcValueCode *code;
+    size_t depth;
+    uint32_t slot;
+} RbcFrameTask;
 struct XrRbcOwnedJson {
     _Atomic(int32_t) references;
     _Alignas(uint64_t) XrRbcCodeLease code;
@@ -143,6 +149,9 @@ typedef struct {
     XrtTaskHandle task_wait, timeout_wait;
     XrtTaskLocalOwners task_owners;
     XrtTaskHandle inline_task_owners[XRT_TASK_LOCAL_OWNER_INLINE];
+    RbcFrameTask inline_frame_tasks[XRT_TASK_LOCAL_OWNER_INLINE];
+    RbcFrameTask *frame_tasks;
+    size_t frame_task_count, frame_task_capacity;
     uint32_t task_wait_source;
     bool await_result;
     bool worker_failed;
@@ -287,6 +296,79 @@ static bool xr_rbc_grow(void **storage, size_t *capacity, size_t count, size_t i
     *storage = grown;
     *capacity = next;
     return true;
+}
+
+/* A register can borrow a Task, and two array reads can own the same handle.
+ * Record each acquired reference separately, only after its producer succeeds.
+ * Live entries of nested calls follow those of their callers across suspensions. */
+static RbcFrameTask *rbc_frame_tasks(XrRbcStack *stack) {
+    return stack->frame_tasks ? stack->frame_tasks : stack->inline_frame_tasks;
+}
+
+static XrtManagedStatus rbc_reserve_frame_task(XrRbcStack *stack) {
+    size_t count = stack->frame_task_count;
+    if (count < XRT_TASK_LOCAL_OWNER_INLINE || count < stack->frame_task_capacity) return XRT_MANAGED_OK;
+    void *storage = stack->frame_tasks;
+    if (count == SIZE_MAX || !xr_rbc_grow(&storage, &stack->frame_task_capacity, count + 1, sizeof(RbcFrameTask)))
+        return XRT_MANAGED_OOM;
+    if (!stack->frame_tasks) memcpy(storage, stack->inline_frame_tasks, sizeof(stack->inline_frame_tasks));
+    stack->frame_tasks = storage;
+    return XRT_MANAGED_OK;
+}
+
+static void rbc_record_frame_task(XrRbcStack *stack, const XrRbcValueCode *code, uint32_t slot, XrtTaskHandle handle) {
+    XR_DCHECK(handle && (stack->frame_task_count < XRT_TASK_LOCAL_OWNER_INLINE ||
+        stack->frame_task_count < stack->frame_task_capacity), "a Task producer reserved its owner before acquiring it");
+    rbc_frame_tasks(stack)[stack->frame_task_count++] = (RbcFrameTask){handle, code, stack->depth, slot};
+}
+
+static bool rbc_take_frame_task(XrRbcStack *stack, uint32_t slot, XrtTaskHandle handle) {
+    RbcFrameTask *tasks = rbc_frame_tasks(stack);
+    for (size_t i = stack->frame_task_count; i && tasks[i - 1].depth == stack->depth; --i) {
+        if (tasks[i - 1].slot == slot && tasks[i - 1].handle == handle) {
+            tasks[i - 1] = tasks[--stack->frame_task_count];
+            return true;
+        }
+    }
+    return false;
+}
+
+static void rbc_unwind_task(XrtScheduler *scheduler, XrtTaskHandle handle) {
+    XR_CHECK(xrt_sched_unwind_release(scheduler, handle) == XRT_MANAGED_OK,
+        "retiring a VM frame releases its remaining Task owners once");
+}
+
+/* The native continuation visits its live values in SSA order. Typed spill
+ * layouts may assign registers in another order, notably a checked aggregate's
+ * landing register. Consult only the saved owners and the immutable value map. */
+static XR_NOINLINE void rbc_drop_frame_task_row(XrtScheduler *scheduler, const RbcFrameTask *row, size_t count) {
+    XrtTaskHandle slots[XR_RBC_REGISTER_COUNT_MAX] = {0};
+    for (size_t i = 0; i < count; ++i) slots[row[i].slot] = row[i].handle;
+    const XrRbcValueCode *code = row->code;
+    if (code && code->locations) {
+        for (size_t v = 1; v <= code->value_count; ++v) {
+            XrRbcValueLocation location = code->locations[v];
+            if (location.kind == XR_RBC_VALUE_REGISTER && location.index < XR_RBC_REGISTER_COUNT_MAX &&
+                slots[location.index]) {
+                rbc_unwind_task(scheduler, slots[location.index]);
+                slots[location.index] = NULL;
+            }
+        }
+    }
+    /* Plain scalar code allocates its Task registers in value order. */
+    xrt_sched_local_owners_drop(scheduler, (XrtTaskLocalOwners){slots, XR_RBC_REGISTER_COUNT_MAX});
+}
+
+static void rbc_drop_frame_tasks_after(XrRbcStack *stack, size_t depth) {
+    RbcFrameTask *tasks = rbc_frame_tasks(stack);
+    while (stack->frame_task_count && tasks[stack->frame_task_count - 1].depth > depth) {
+        size_t end = stack->frame_task_count;
+        size_t first = end - 1;
+        while (first && tasks[first - 1].depth == tasks[end - 1].depth) --first;
+        stack->frame_task_count = first;
+        if (end - first == 1) rbc_unwind_task(stack->scheduler, tasks[first].handle);
+        else rbc_drop_frame_task_row(stack->scheduler, tasks + first, end - first);
+    }
 }
 
 static bool xr_rbc_cells_reserve(XrRbcStack *stack, size_t count) {
@@ -958,6 +1040,8 @@ static bool rbc_task_cancel_masked(const XrRbcModule *module, const XrRbcStack *
     return false;
 }
 static XrtManagedStatus rbc_reserve_task_owners(XrRbcStack *stack, const XrRbcFunction *function, size_t pc) {
+    XrtManagedStatus status = rbc_reserve_frame_task(stack);
+    if (status != XRT_MANAGED_OK) return status;
     if (pc >= function->code_count || xr_rbc_word_op(function->code[pc]) != XR_RBC_TASK_TRACK)
         return XRT_MANAGED_OK;
     uint32_t count = stack->entries[stack->frames[stack->depth - 1].function].task_owner_slots;
@@ -1756,6 +1840,7 @@ static void xr_rbc_root(void *context) {
     }
     while (execution->stack.group) rbc_scope_pop(&execution->stack);
     rbc_value_unwind_guarded_calls(&execution->stack);
+    rbc_drop_frame_tasks_after(&execution->stack, 0);
     if (!completed) xrt_execution_rethrow_take(&failure);
 }
 
@@ -2733,6 +2818,8 @@ static void xr_rbc_stack_free(XrRbcStack *stack) {
     if (stack->task_owners.slots != stack->inline_task_owners) xr_free(stack->task_owners.slots);
     while (stack->group) rbc_scope_pop(stack);
     rbc_value_unwind_guarded_calls(stack);
+    rbc_drop_frame_tasks_after(stack, 0);
+    xr_free(stack->frame_tasks);
     xrt_execution_failure_drop(&stack->pipe_call.original);
     xr_rbc_values_free(stack);
     xrt_managed_ops_drop(stack->owned_net_listener.ops);

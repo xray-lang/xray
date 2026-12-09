@@ -461,11 +461,15 @@ static XrtManagedStatus rbc_task_array_step(const XrRbcModule *module, XrRbcStac
         result->bits=(uint64_t)xrt_native_task_array_length(owner,source);
         return XRT_MANAGED_OK;
     }
+    status = rbc_reserve_frame_task(stack);
+    if (status != XRT_MANAGED_OK) return status;
+    uint32_t slot = activation->code->locations[access.result].index;
     if (access.index==XR_LIR_ARRAY_OP_TASK_FIRST || access.index==XR_LIR_ARRAY_OP_TASK_ALL_I64) {
         XrtTaskHandle task=0;
         status=access.index==XR_LIR_ARRAY_OP_TASK_FIRST ? xrt_native_task_first_checked((XrtManagedHeader *)owner,source,&task) :
             xrt_native_task_all_i64_checked((XrtManagedHeader *)owner,source,&task);
         if (status==XRT_MANAGED_OK) {
+            rbc_record_frame_task(stack, activation->code, slot, task);
             result->bits=xr_rbc_task_bits(task);
             stack->scheduler=xrt_execution_tasks();
         }
@@ -476,7 +480,9 @@ static XrtManagedStatus rbc_task_array_step(const XrRbcModule *module, XrRbcStac
     if (!index) return XRT_MANAGED_ARGUMENT;
     int64_t at;
     memcpy(&at,&index->bits,sizeof(at));
-    result->bits=xr_rbc_task_bits(xrt_native_task_array_get(owner,at,source));
+    XrtTaskHandle task = xrt_native_task_array_get(owner,at,source);
+    rbc_record_frame_task(stack, activation->code, slot, task);
+    result->bits=xr_rbc_task_bits(task);
     if (!stack->scheduler) stack->scheduler=xrt_execution_tasks();
     return XRT_MANAGED_OK;
 }

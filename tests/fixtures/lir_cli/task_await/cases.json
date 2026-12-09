@@ -127,6 +127,7 @@
   "unit_sync_owned": {"exit": 0, "stdout": "9\n", "stderr": ""},
   "unit_cancel": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:1:28-1:28\n"},
   "unit_panic": {"exit": 1, "stdout": "7\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "unwind_unobserved_error": {"exit": 1, "stdout": "7\n", "stderr": "[Unobserved Error] task #1 (fail), result 0 at {source}:12:11\n[Unobserved Error] task #2 (fail), result 0 at {source}:13:11\n[Uncaught Panic] E0420: division by zero\n"},
   "unit_unobserved": {"exit": 1, "stdout": "7\n", "stderr": "[Unobserved Panic] task #1 (fail), result 420 at {source}:3:5\n    panic at {source}:1:19\n[Uncaught Panic] E0420: division by zero\n"},
   "unit_unobserved_sender": {"exit": 1, "stdout": "3\n", "stderr": "[Unobserved Panic] task #1 (worker), result 702 at {source}:7:5\n    panic at {source}:3:5\n[Uncaught Panic] E0702: cannot send on a closed channel\n"},
   "unit_unobserved_string_sender": {"exit": 1, "stdout": "3\n", "stderr": "[Unobserved Panic] task #1 (worker), result 702 at {source}:7:5\n    panic at {source}:3:5\n[Uncaught Panic] E0702: cannot send on a closed channel\n"},
