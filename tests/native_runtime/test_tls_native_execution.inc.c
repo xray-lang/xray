@@ -327,6 +327,8 @@ static void exchange_managed_stream(XrtTlsStream *stream) {
     CHECK(xrt_tls_stream_poll_socket(stream) == XR_INVALID_SOCKET);
 }
 
+#include "test_tls_native_write.inc.c"
+
 static void managed_execution(void *userdata) {
     const TlsExecutionProbe *probe = userdata;
     XrtBillingOwner *billing = NULL;
@@ -415,7 +417,10 @@ static void managed_execution(void *userdata) {
     CHECK(!xrt_connect_socket_borrow(owner, connection.plan, &raw));
     if (suspended) {
         CHECK(tls_status == XR_OS_TLS_CONNECTED && xrt_billing_finalizer_count(billing) == 1);
-        consume_tls_read(poller, owner, connection.plan, billing, probe->mode);
+        if (!strcmp(probe->mode, "managed-async-write") || !strcmp(probe->mode, "managed-async-write-timeout"))
+            consume_tls_write(poller, owner, connection.plan, billing,
+                !strcmp(probe->mode, "managed-async-write-timeout"));
+        else consume_tls_read(poller, owner, connection.plan, billing, probe->mode);
         xrt_net_poller_drop(&poller);
     } else
     if (!strcmp(probe->mode, "managed-exchange") || !strcmp(probe->mode, "managed-close")) {

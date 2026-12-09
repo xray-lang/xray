@@ -333,6 +333,58 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
         assert not server.is_alive() and observations == expected[mode], (mode, ordinary_workers, observations)
 
 
+def check_managed_write(binary, workspace, *, timeout, ordinary_workers):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.num_tickets = 0
+    context.load_cert_chain(workspace / "server.pem", workspace / "key.pem")
+    armed, settled = workspace / "write-armed", workspace / "write-settled"
+    armed.unlink(missing_ok=True)
+    settled.unlink(missing_ok=True)
+    received = bytearray()
+    errors = []
+    mode = "managed-async-write-timeout" if timeout else "managed-async-write"
+    with socket.socket(socket.AF_INET) as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(8)
+
+        def serve():
+            try:
+                peer, _ = listener.accept()
+                with peer:
+                    peer.settimeout(6)
+                    with context.wrap_socket(peer, server_side=True, suppress_ragged_eofs=False) as tls:
+                        release = settled if timeout else armed
+                        deadline = monotonic() + 5
+                        while not release.is_file() and monotonic() < deadline:
+                            sleep(0.001)
+                        assert release.is_file()
+                        try:
+                            while chunk := tls.recv(65536):
+                                received.extend(chunk)
+                        except (ssl.SSLEOFError, ConnectionResetError):
+                            pass
+            except (AssertionError, OSError) as error:
+                errors.append(error)
+
+        server = Thread(target=serve)
+        server.start()
+        try:
+            port = listener.getsockname()[1]
+            assert run([binary, port, "tls.xray.test", "ca.pem", 5000, int(ordinary_workers), 0, mode], workspace) == (
+                mode.encode() + b"\n"
+            )
+        finally:
+            server.join(timeout=9)
+    assert not server.is_alive() and not errors and armed.is_file(), (mode, errors)
+    count = int(settled.read_text())
+    expected = bytes((i * 29 + 128) % 256 for i in range(256))
+    assert len(received) == count and received == (expected * ((count + 255) // 256))[:count], (mode, count, len(received))
+    print(f"{mode} (ordinary workers={ordinary_workers}): {count} verified peer bytes", flush=True)
+
+
 def check_managed_server(binary, workspace, mode, *, ordinary_workers=False):
     port_file = workspace / "server-port"
     armed_file = workspace / "server-armed"
@@ -496,6 +548,8 @@ def main():
         for mode in ("managed-exchange", "managed-close", "managed-cancel", "managed-reject"):
             check_managed(binary, workspace, mode)
         for ordinary_workers in (False, True):
+            for timeout in (False, True):
+                check_managed_write(binary, workspace, timeout=timeout, ordinary_workers=ordinary_workers)
             for mode in ("managed-async-read", "managed-async-close", "managed-async-alias-close",
                          "managed-async-abandon-read", "managed-async-register-oom", "managed-async-cancel", "managed-async-timeout",
                          "managed-async-eof", "managed-async-truncated"):

@@ -60,16 +60,18 @@ XR_FUNC void xrt_connect_upgrade_drop(XrtConnectUpgrade *);
 XR_FUNC XrtManagedStatus xrt_connect_secure_acquire(XrtManagedHeader *, const XrtValuePlan *,
     XrtManagedHeader **empty);
 /* A closed TLS connection returns OK with no carrier. A live acquisition
- * snapshots the original connection's read deadline with its carrier. */
+ * snapshots the relevant directional deadline with its carrier. */
 XR_FUNC XrtManagedStatus xrt_connect_secure_read_acquire(XrtManagedHeader *, const XrtValuePlan *,
+    XrtManagedHeader **empty, uint64_t *deadline);
+XR_FUNC XrtManagedStatus xrt_connect_secure_write_acquire(XrtManagedHeader *, const XrtValuePlan *,
     XrtManagedHeader **empty, uint64_t *deadline);
 /* A successful lock authorizes one nonblocking provider operation. A
  * published readiness pointer is borrowed from the task until it clears it. */
-XR_FUNC bool xrt_connect_secure_read_lock(XrtManagedHeader *, const XrtManagedHeader *carrier);
-XR_FUNC void xrt_connect_secure_read_unlock(XrtManagedHeader *);
-XR_FUNC void xrt_connect_secure_read_watch(XrtManagedHeader *, const XrtManagedHeader *carrier, XrtNetReadiness *);
-XR_FUNC void xrt_connect_secure_read_unwatch(XrtManagedHeader *, XrtNetReadiness *);
-XR_FUNC void xrt_connect_secure_read_complete(XrtManagedHeader *, const XrtManagedHeader *carrier,
+XR_FUNC bool xrt_connect_secure_io_lock(XrtManagedHeader *, const XrtManagedHeader *carrier);
+XR_FUNC void xrt_connect_secure_io_unlock(XrtManagedHeader *);
+XR_FUNC void xrt_connect_secure_io_watch(XrtManagedHeader *, const XrtManagedHeader *carrier, XrtNetReadiness *);
+XR_FUNC void xrt_connect_secure_io_unwatch(XrtManagedHeader *, XrtNetReadiness *);
+XR_FUNC void xrt_connect_secure_io_complete(XrtManagedHeader *, const XrtManagedHeader *carrier,
     const XrNetErrorKind *, bool retired);
 
 typedef struct XrtTcpRead XrtTcpRead;

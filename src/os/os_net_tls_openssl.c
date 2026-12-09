@@ -575,7 +575,10 @@ XR_FUNC XrOsTlsStatus xr_os_tls_client_step(XrOsTlsClient *client) {
     default: status = XR_OS_TLS_INVALID; break;
     }
     ERR_clear_error();
-    if (client->deadline_ms <= xr_time_monotonic_ms()) return tls_complete(client, XR_OS_TLS_TIMEOUT, 0);
+    /* SSL_write_ex may have accepted the record before returning. Preserve
+     * that count even when the caller cannot start another record on time. */
+    if (status != XR_OS_TLS_WRITTEN && client->deadline_ms <= xr_time_monotonic_ms())
+        return tls_complete(client, XR_OS_TLS_TIMEOUT, 0);
     if (status == XR_OS_TLS_WANT_READ || status == XR_OS_TLS_WANT_WRITE) {
         client->status = status;
         return status;

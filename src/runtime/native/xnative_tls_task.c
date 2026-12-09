@@ -150,9 +150,9 @@ XR_FUNC void xrt_tls_handshake_task_drop(XrtTlsHandshakeTask *task) {
     *task = (XrtTlsHandshakeTask){0};
 }
 
-static bool tls_read_code(XrOsTlsStatus outcome, XrNetErrorKind *code) {
+static bool tls_io_code(XrOsTlsStatus outcome, XrNetErrorKind *code) {
     switch (outcome) {
-    case XR_OS_TLS_READ: case XR_OS_TLS_EOF: *code = XR_NETERR_NONE; break;
+    case XR_OS_TLS_READ: case XR_OS_TLS_WRITTEN: case XR_OS_TLS_EOF: *code = XR_NETERR_NONE; break;
     case XR_OS_TLS_TIMEOUT: *code = XR_NETERR_TIMEOUT; break;
     case XR_OS_TLS_CLOSED: *code = XR_NETERR_CLOSED; break;
     case XR_OS_TLS_CANCELLED: *code = XR_NETERR_CANCELLED; break;
@@ -165,8 +165,8 @@ static bool tls_read_code(XrOsTlsStatus outcome, XrNetErrorKind *code) {
 
 static void tls_read_record_outcome(XrtTlsReadTask *task) {
     XrNetErrorKind code;
-    const bool report = tls_read_code(task->outcome, &code);
-    xrt_connect_secure_read_complete(task->connection, task->carrier, report ? &code : NULL,
+    const bool report = tls_io_code(task->outcome, &code);
+    xrt_connect_secure_io_complete(task->connection, task->carrier, report ? &code : NULL,
         xrt_tls_stream_poll_socket(task->stream) == XR_INVALID_SOCKET);
 }
 
@@ -195,9 +195,9 @@ XR_FUNC XrtManagedStatus xrt_tls_read_task_begin(XrtTlsReadTask *task, XrtNetPol
         .stream=stream,.deadline=deadline};
     xr_lock_init(&task->hold);
     task->outcome = XR_OS_TLS_CLOSED;
-    if (stream && xrt_connect_secure_read_lock(connection, carrier)) {
+    if (stream && xrt_connect_secure_io_lock(connection, carrier)) {
         task->outcome = xrt_tls_stream_read(stream, maximum, deadline);
-        xrt_connect_secure_read_unlock(connection);
+        xrt_connect_secure_io_unlock(connection);
     }
     task->completed = task->outcome != XR_OS_TLS_PREPARED;
     if (stream && task->completed) tls_read_record_outcome(task);
@@ -222,28 +222,28 @@ XR_FUNC XrtTaskHandle xrt_tls_read_task_step(XrtTlsReadTask *task, XrtTaskResult
     const bool cancelled = task->closing || task->cancellation.kind == XRT_TASK_CANCELLED;
     XrOsTlsStatus observed = XR_OS_TLS_PREPARED;
     if (task->waiting) {
-        xrt_connect_secure_read_unwatch(task->connection, task->waiting);
+        xrt_connect_secure_io_unwatch(task->connection, task->waiting);
         if (cancelled) xrt_net_ready_cancel(task->waiting);
         if (!tls_ready_take(&task->waiting, &observed)) {
-            xrt_connect_secure_read_watch(task->connection, task->carrier, task->waiting);
+            xrt_connect_secure_io_watch(task->connection, task->carrier, task->waiting);
             xr_lock_release(&task->hold);
             return XRT_TASK_YIELD;
         }
     }
     XrtTaskHandle wait = NULL;
     if (cancelled) read_task_stop(task, XR_OS_TLS_CANCELLED);
-    else if (!xrt_connect_secure_read_lock(task->connection, task->carrier))
+    else if (!xrt_connect_secure_io_lock(task->connection, task->carrier))
         read_task_stop(task, XR_OS_TLS_CLOSED);
     else {
         if (observed != XR_OS_TLS_PREPARED && observed != XR_OS_TLS_TIMEOUT) read_task_stop(task, observed);
         else task->outcome = xrt_tls_stream_step(task->stream);
-        xrt_connect_secure_read_unlock(task->connection);
+        xrt_connect_secure_io_unlock(task->connection);
         if (task->outcome == XR_OS_TLS_WANT_READ || task->outcome == XR_OS_TLS_WANT_WRITE) {
             XrtManagedStatus armed = tls_ready_arm(task->poller, task->carrier,
                 xrt_tls_stream_poll_socket(task->stream),
                 task->outcome, task->deadline, &task->waiting);
             if (armed == XRT_MANAGED_OK) {
-                xrt_connect_secure_read_watch(task->connection, task->carrier, task->waiting);
+                xrt_connect_secure_io_watch(task->connection, task->carrier, task->waiting);
                 wait = XRT_TASK_PARKED;
             } else read_task_stop(task, tls_ready_failure(armed));
         } else task->completed = true;
@@ -293,7 +293,7 @@ XR_FUNC void xrt_tls_read_task_drop(XrtTlsReadTask *task) {
     if (task->waiting) {
         XR_CHECK(xrt_connect_socket_close(task->connection, task->plan) == XRT_MANAGED_OK,
             "an abandoned read revokes its authenticated connection");
-        xrt_connect_secure_read_unwatch(task->connection, task->waiting);
+        xrt_connect_secure_io_unwatch(task->connection, task->waiting);
         xrt_net_ready_abandon(&task->waiting);
     } else if (!task->completed) {
         read_task_stop(task, XR_OS_TLS_CLOSED);
@@ -304,3 +304,5 @@ XR_FUNC void xrt_tls_read_task_drop(XrtTlsReadTask *task) {
     xrt_managed_drop(task->connection);
     *task = (XrtTlsReadTask){0};
 }
+
+#include "xnative_tls_write_task.inc.c"

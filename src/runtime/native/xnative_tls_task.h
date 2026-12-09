@@ -70,4 +70,31 @@ XR_FUNC XrtManagedStatus xrt_tls_read_task_finish(XrtTlsReadTask *, uint8_t *, s
  * external waits. It has also excluded any competing close requester. */
 XR_FUNC void xrt_tls_read_task_drop(XrtTlsReadTask *);
 
+typedef struct XrtTlsWriteResult {
+    XrOsTlsStatus outcome;
+    size_t count;
+    XrtTaskResult cancellation;
+} XrtTlsWriteResult;
+
+/* One task owns the TLS claim. It borrows the original bytes for each step and
+ * the OS provider owns the current record while waiting for readiness. */
+typedef struct XrtTlsWriteTask {
+    XrtNetPoller *poller;
+    XrtNetReadiness *waiting;
+    XrtManagedHeader *connection, *carrier;
+    const XrtValuePlan *plan;
+    XrtTlsStream *stream;
+    uint64_t deadline;
+    size_t length;
+    XrtTlsWriteResult result;
+    bool record_active, completed, delivered;
+} XrtTlsWriteTask;
+
+XR_FUNC XrtManagedStatus xrt_tls_write_task_begin(XrtTlsWriteTask *, XrtNetPoller *, XrtManagedHeader *,
+    const XrtValuePlan *, size_t length, uint64_t deadline);
+XR_FUNC XrtTaskHandle xrt_tls_write_task_step(XrtTlsWriteTask *, const uint8_t *, size_t length,
+    XrtTaskResult wake, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_tls_write_task_finish(XrtTlsWriteTask *, XrtTlsWriteResult *);
+XR_FUNC void xrt_tls_write_task_drop(XrtTlsWriteTask *);
+
 #endif
