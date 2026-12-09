@@ -1,0 +1,39 @@
+enum Status { Timeout, Closed }
+enum Flag { Off, On }
+
+var reads: i64 = 0
+fn readStatus(status: Status?) -> Status? {
+    reads += 1
+    return status
+}
+
+fn timeout(connected: bool, status: Status?) -> bool {
+    return connected && readStatus(status) == Status.Timeout
+}
+
+fn compare(left: Status?, right: Status?) {
+    print(left == right)
+    print(left != right)
+}
+
+fn first(values: Slice<i64>) -> i64 { return values[0] }
+
+fn exercise(flag: Flag?) {
+    compare(null, null)
+    compare(Status.Timeout, null)
+    compare(null, Status.Timeout)
+    compare(Status.Closed, Status.Closed)
+    compare(Status.Closed, Status.Timeout)
+    print(Flag.On != flag)
+    assertEqual(flag, flag)
+    print(timeout(false, Status.Timeout))
+    print(reads)
+    print(timeout(true, null))
+    print(timeout(true, Status.Closed))
+    print(timeout(true, Status.Timeout))
+    print(reads)
+    const values = [37]
+    print(first(values[:]))
+}
+
+exercise(Flag.On)

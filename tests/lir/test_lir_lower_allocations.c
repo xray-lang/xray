@@ -505,6 +505,10 @@ int main(void) {
     source_fixture_free(&fixture);
     supported_length();
     callback_loan_lowering_failures();
+    all_workspace_failures(
+        "enum Color { Red, Blue }\n"
+        "fn same(a:Color?,b:Color?)->bool{return a==b}\n"
+        "print(same(null,Color.Blue))\n");
     all_workspace_failures("const n=6*7\nconst f=(n as f64)/2.0\nconst b=f>20.0\nprint(n)\n");
     all_workspace_failures(
         "enum Failure { Bad }\n"

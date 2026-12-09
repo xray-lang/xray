@@ -11,23 +11,33 @@
  *   comparison of the payload type, with ownership only for managed String.
  */
 
-static XrLirType lower_nullable_equality_payload(const LowerFunction *f, const XrXirInstruction *op) {
-    if (op->op != XR_XIR_EQUAL) return XR_LIR_TYPE_INVALID;
+static XrXirType lower_nullable_equality_type(const LowerFunction *f, const XrXirInstruction *op) {
+    if (op->op != XR_XIR_EQUAL) return XR_XIR_UNIT;
     const XrXirTypes *types = f->owner->source->types;
     XrXirType left = xr_xir_operand_type(f->source, op->args[0]);
     if (left != xr_xir_operand_type(f->source, op->args[1]) || !xr_xir_type_is_nullable(types, left))
-        return XR_LIR_TYPE_INVALID;
+        return XR_XIR_UNIT;
     XrXirType element = xr_xir_nullable_element(types, left);
     /* f32 storage is admitted, but the register VM does not yet execute f32 comparison. */
     if (element != XR_XIR_STRING && element != XR_XIR_BOOL && element != XR_XIR_F64 &&
-        !xr_xir_type_is_integer(element)) return XR_LIR_TYPE_INVALID;
-    return lower_type(f->owner, element);
+        !xr_xir_type_is_integer(element) && !lower_enum_equality_type(f->owner, element)) return XR_XIR_UNIT;
+    return left;
 }
 
-static bool lower_define_nullable_equality(Lower *c, XrLirType optional, XrLirType payload) {
+static bool lower_define_nullable_equality(Lower *c, XrXirType type) {
+    if (!c->nullable_equal) {
+        c->nullable_equal = lower_alloc(c, c->source->types->count, sizeof(*c->nullable_equal));
+        if (!c->nullable_equal) return false;
+    }
+    const uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
+    if (c->nullable_equal[index].id) return true;
+    const XrXirType element = xr_xir_nullable_element(c->source->types, type);
+    const XrLirType optional = lower_type(c, type), payload = lower_type(c, element);
+    const bool tagged = xr_xir_type_is_enum(c->source->types, element);
     const bool owned = payload == XR_LIR_STRING;
     char name[48];
-    int length = snprintf(name, sizeof(name), "xrt_nullable_%s_equal", xr_lir_type_name(payload));
+    int length = tagged ? snprintf(name, sizeof(name), "xrt_nullable_enum_%u_equal", index) :
+        snprintf(name, sizeof(name), "xrt_nullable_%s_equal", xr_lir_type_name(payload));
     if (length <= 0 || (size_t)length >= sizeof(name))
         return lower_error(c, XR_LIR_VERIFY_ERROR, "Nullable comparison lost its builtin payload name"), false;
     const XrLirType parameters[2] = {optional, optional};
@@ -79,6 +89,13 @@ static bool lower_define_nullable_equality(Lower *c, XrLirType optional, XrLirTy
         XrLirInstruction unwrap = {.op=XR_LIR_NULLABLE_UNWRAP, .type=payload,
             .operand_count=1, .operands=&both_values[i]};
         if (!lower_build(c, xr_lir_emit_value(c->module, both, &unwrap, &payloads[i]))) return false;
+        if (tagged) {
+            XrLirValue ordinal = {0};
+            XrLirInstruction tag = {.op=XR_LIR_SUM_TAG, .type=XR_LIR_I64,
+                .operand_count=1, .operands=&payloads[i]};
+            if (!lower_build(c, xr_lir_emit_value(c->module, both, &tag, &ordinal))) return false;
+            payloads[i] = ordinal;
+        }
     }
     equal.op = owned ? XR_LIR_STRING_EQUAL : payload == XR_LIR_F64 ? XR_LIR_FCMP : XR_LIR_ICMP;
     equal.operands = payloads;
@@ -97,16 +114,16 @@ static bool lower_define_nullable_equality(Lower *c, XrLirType optional, XrLirTy
         .operand_count=1, .operands=&finish_values[2]};
     if (!lower_build(c, xr_lir_set_terminator(c->module, both, &done)) ||
         !lower_build(c, xr_lir_set_terminator(c->module, finish, &ret))) return false;
-    c->nullable_equal[payload] = function;
+    c->nullable_equal[index] = function;
     return true;
 }
 
-static bool lower_emit_nullable_equality(LowerFunction *f, uint32_t b, XrLirType payload,
+static bool lower_emit_nullable_equality(LowerFunction *f, uint32_t b, XrXirType type,
     XrLirValue *inputs, XrLirPredicate predicate, XrLirValue *result) {
     Lower *c = f->owner;
-    const XrLirType optional = c->module->functions[f->function.id - 1].values[inputs[0].id - 1].type;
-    if (!c->nullable_equal[payload].id && !lower_define_nullable_equality(c, optional, payload)) return false;
-    XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_I1, .callee=c->nullable_equal[payload],
+    if (!lower_define_nullable_equality(c, type)) return false;
+    XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_I1,
+        .callee=c->nullable_equal[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE],
         .operand_count=2, .operands=inputs, .source=lower_source(c)};
     if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, result))) return false;
     if (predicate == XR_LIR_EQ) return true;

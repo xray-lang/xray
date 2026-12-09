@@ -1,0 +1,4 @@
+enum Status { Timeout, Closed { code: i64 } }
+
+fn same(left: Status?, right: Status?) -> bool { return left == right }
+print(same(null, null))

@@ -1,0 +1,5 @@
+enum Status { Timeout, Closed }
+enum Flag { Timeout, Closed }
+
+fn same(left: Status?, right: Flag?) -> bool { return left == right }
+print(same(null, null))

@@ -134,7 +134,8 @@ typedef struct Lower {
     /* Per Checked function: consuming twin and LOWER_FORMAL_* per formal. */
     XrLirFunction *consuming;
     uint8_t **consumed;
-    XrLirFunction nullable_equal[XR_LIR_STRING + 1], math_lerp, math_sqrt;
+    XrLirFunction *nullable_equal; /* Indexed by the checked nullable type's constructed ordinal. */
+    XrLirFunction math_lerp, math_sqrt;
     XrXirType json_scalar_array_element[XR_XIR_JSON_ARM_COUNT];
     XrLirFunction json_scalar_array[XR_XIR_JSON_ARM_COUNT];
     XrLirType json_scalar_map_type[XR_XIR_JSON_ARM_COUNT];
@@ -5382,15 +5383,18 @@ static bool lower_enum_tag(LowerFunction *f, uint32_t block, XrLirValue input, X
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &tag, output));
 }
 
-static bool lower_payloadless_enum_equality(const LowerFunction *f, const XrXirInstruction *op) {
-    const Lower *c = f->owner;
+static bool lower_enum_equality_type(const Lower *c, XrXirType type) {
     const XrXirTypes *types = c->source->types;
-    XrXirType type = xr_xir_operand_type(f->source, op->args[0]);
-    /* Different nominal enums can have the same physical sum shape. */
-    if (type != xr_xir_operand_type(f->source, op->args[1]) || !xr_xir_type_is_enum(types, type)) return false;
+    if (!xr_xir_type_is_enum(types, type)) return false;
     XrXirTypeDescription description = {0};
     return xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),
         types, type, &description) == XR_XIR_OK && !description.field_count;
+}
+
+static bool lower_payloadless_enum_equality(const LowerFunction *f, const XrXirInstruction *op) {
+    XrXirType type = xr_xir_operand_type(f->source, op->args[0]);
+    /* Different nominal enums can have the same physical sum shape. */
+    return type == xr_xir_operand_type(f->source, op->args[1]) && lower_enum_equality_type(f->owner, type);
 }
 
 #include "xlir_lower_nullable_equality.inc.c"
@@ -5995,9 +5999,9 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         for (uint32_t a = 0; a < instruction.operand_count; ++a)
             if (!lower_value(f, op->args[a], &operands[a]))
                 return false;
-        XrLirType nullable_payload = lower_nullable_equality_payload(f, op);
-        if (nullable_payload)
-            return lower_emit_nullable_equality(f, b, nullable_payload, operands, instruction.predicate, &f->values[result]);
+        XrXirType optional = lower_nullable_equality_type(f, op);
+        if (optional != XR_XIR_UNIT)
+            return lower_emit_nullable_equality(f, b, optional, operands, instruction.predicate, &f->values[result]);
         if (op->op == XR_XIR_EQUAL && lower_payloadless_enum_equality(f, op))
             for (uint32_t a = 0; a < 2; ++a)
                 if (!lower_enum_tag(f, b, operands[a], &operands[a])) return false;
@@ -6446,9 +6450,9 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirInstruction compare={.op=lower_operation(&comparison_owner,&target->instructions[0]),
             .type=XR_LIR_I1,.predicate=lower_predicate(&target->instructions[0]),
             .operands=tagged?tags:arguments,.operand_count=2,.source=call.source};
-        XrLirType nullable_payload = lower_nullable_equality_payload(&comparison_owner, &target->instructions[0]);
-        if (good && nullable_payload)
-            good = lower_emit_nullable_equality(f, b, nullable_payload, arguments, compare.predicate, &condition);
+        XrXirType optional = lower_nullable_equality_type(&comparison_owner, &target->instructions[0]);
+        if (good && optional != XR_XIR_UNIT)
+            good = lower_emit_nullable_equality(f, b, optional, arguments, compare.predicate, &condition);
         else if (good)
             good=lower_build(c,xr_lir_emit_value(c->module,f->blocks[b],&compare,&condition));
         arguments[0]=condition; arguments[1]=arguments[2];
@@ -9315,10 +9319,8 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         LowerFunction context = {.owner=&c, .source=function};
         for (uint32_t i = 0; good && i < function->instruction_count; ++i) {
             const XrXirInstruction *op = &function->instructions[i];
-            XrLirType payload = lower_nullable_equality_payload(&context, op);
-            if (!payload || c.nullable_equal[payload].id) continue;
-            XrLirType optional = lower_type(&c, xr_xir_operand_type(function, op->args[0]));
-            good = lower_define_nullable_equality(&c, optional, payload);
+            XrXirType optional = lower_nullable_equality_type(&context, op);
+            if (optional != XR_XIR_UNIT) good = lower_define_nullable_equality(&c, optional);
         }
     }
     for (XrXirJsonArm arm = 0; good && arm < XR_XIR_JSON_ARM_COUNT; ++arm)
@@ -9362,6 +9364,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     xir_compile_view_root_resolver_free(c.pointer_roots);
     xr_lir_module_destroy(c.module);
     xr_free(c.functions);
+    xr_free(c.nullable_equal);
     xr_free(c.json_branch_encoders);
     xr_free(c.checked_append_targets);
     if (c.consumed) {

@@ -108,8 +108,8 @@ static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView sour
         }
         rows[target] = row;
     }
-    for (XrLirType payload = XR_LIR_I1; good && payload <= XR_LIR_STRING; ++payload) {
-        const uint32_t target = c->nullable_equal[payload].id;
+    for (uint32_t i = 0; good && c->nullable_equal && i < c->source->types->count; ++i) {
+        const uint32_t target = c->nullable_equal[i].id;
         if (target) {
             rows[target] = (XrLirSliceFunctionFact){.function=target,.parameter_count=2,
                 .result_parameter=UINT32_MAX,.available=true};
