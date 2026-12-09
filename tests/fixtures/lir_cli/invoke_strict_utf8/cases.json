@@ -27,6 +27,17 @@
     "stdout": "A\u0000é\nrejected\n",
     "stderr": ""
   },
+  "resumed_window": {
+    "exit": 0,
+    "stdout": "A\u0000é\n",
+    "stderr": ""
+  },
+  "live_window_across_suspend": {
+    "exit": 0,
+    "stdout": "A\u0000é\n",
+    "stderr": "",
+    "native_lowering_error": ":0:0: task continuation with managed or borrowed local storage"
+  },
   "ws_message": {
     "stdlib_class": [
       "ws",

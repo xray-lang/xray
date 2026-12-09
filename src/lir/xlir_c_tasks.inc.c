@@ -888,6 +888,13 @@ static void c_task_frame(LirC *c) {
         }
         bool local_home = !c->task_live[id].spilled && c->homes &&
             (c->homes->values[id].value_home || c->homes->values[id].owner_count);
+        /* A byte Slice may use its ordinary local keeper within one turn.
+         * The resume liveness rows keep any crossing loan out of this path. */
+        XrLirSliceIntrinsic view = {0};
+        bool local_byte_view = !c->task_live[id].spilled && definition && c->homes &&
+            c->homes->values[id].view_storage == XR_LIR_SLICE_STORAGE_LOCAL_KEEPER &&
+            c_view_intrinsic(c, definition, &view) && view.operation == XR_LIR_SLICE_OP_NEW &&
+            view.element == XR_LIR_U8 && c_view_value_valid(c, c->homes, id);
         /* A direct call may use the borrow while its caller's frame is active.
          * A continuation must never save the place of that caller's array. */
         bool active_array_ref = type == XR_LIR_ARRAY_REF && !c->task_live[id].spilled &&
@@ -896,7 +903,7 @@ static void c_task_frame(LirC *c) {
         if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_home && !optional_i64 &&
             !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only &&
             !local_error && !state && !managed_leaf && !active_array_ref && type != XR_LIR_TASK_GROUP &&
-            !xr_lir_task_handle(type) && !scalar && !cleanup_cell) {
+            !xr_lir_task_handle(type) && !scalar && !cleanup_cell && !local_byte_view) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation with managed or borrowed local storage");
             return;
         }
