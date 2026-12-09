@@ -1130,15 +1130,28 @@ static bool lower_cleanup_arithmetic_edge(LowerFunction *f, uint32_t b, const Xr
 /* Guard successors share the live block owners. The failure edge retires
  * them after the defers and the normal edge resumes with the same owners. */
 typedef struct LowerGuardOwners {
-    bool capture_carriers;
     uint32_t *forward;
     XrLirValue *values;
     XrLirType *types;
     uint32_t count, original_count;
     uint32_t class_receiver; /* The method's existing retained copy, if any. */
     XrLirType class_parameter_type; /* At most one owner of the receiver's plan at a block entry. */
-    bool byte_arrays, capture_carriers, pipe_class;
+    bool byte_arrays, capture_carriers, pipe_class, process_class;
 } LowerGuardOwners;
+
+static bool lower_scope_pipe_chain(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
+    uint32_t pipe, handler;
+    if (!frontier || frontier >= f->instruction_count || f->instructions[frontier].op != XR_XIR_SCOPE_BEGIN ||
+        xr_xir_cleanup_frontier(f, frontier, &pipe, &handler) != XR_XIR_OK || handler) return false;
+    for (uint32_t count = 0; count < 2; ++count) {
+        uint32_t parent;
+        if (!pipe || pipe > f->instruction_count || f->instructions[pipe - 1].op != XR_XIR_CLEANUP_REGISTER ||
+            xr_xir_cleanup_frontier(f, pipe, &parent, &handler) != XR_XIR_OK || handler ||
+            !lower_pipe_cleanup_call(c, (uint32_t)f->instructions[pipe - 1].immediate)) return false;
+        pipe = parent;
+    }
+    return !pipe;
+}
 
 static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwners *owners) {
     Lower *c = f->owner;
@@ -1155,14 +1168,14 @@ static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwn
         bool receiver = ((v + 1 == owners->class_receiver ||
                 (value->parameter && value->block == entry.id && value->type == owners->class_parameter_type)) &&
             xr_lir_class_payload(c->module, value->type, NULL)) ||
-            (owners->pipe_class && xr_lir_sys_pipe_class(c->module, value->type));
+            (owners->pipe_class && xr_lir_sys_pipe_class(c->module, value->type)) ||
+            (owners->process_class && xr_lir_sys_process_class(c->module, value->type));
         bool bytes = owners->byte_arrays && value->type == XR_LIR_ARRAY && value->array_element == XR_LIR_U8;
         bool capture = owners->capture_carriers && xr_lir_capture_result_type(c->module, value->type);
         if (value->held || (receiver ? class_owner :
                 !bytes && !capture && value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type) &&
                 !xr_lir_iterator_handle(value->type) && !xr_lir_channel_pair(c->module, value->type) &&
-                !xr_lir_string_receive_layout(c->module, value->type) &&
-                !(owners->capture_carriers && xr_lir_capture_result_type(c->module,value->type))))
+                !xr_lir_string_receive_layout(c->module, value->type)))
             return lower_unsupported(c, "guarded cleanup with an unsupported live owner");
         class_owner |= receiver;
         ++owners->count;

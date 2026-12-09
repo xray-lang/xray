@@ -62,6 +62,19 @@ static inline bool xr_lir_scope_observed_result(const XrLirScopePlan *scope, con
     return false;
 }
 
+/* A verified observation can overwrite a local nullable binding defined
+ * before the group. The ordinary local Cell check still prohibits escape. */
+static inline bool xr_lir_scope_store_observation(const XrXirModule *m, const XrXirFunction *f,
+    const XrLirScopePlan *scope, const XrXirInstruction *write) {
+    uint32_t target = write->args[0], source = write->args[1];
+    if (target < f->parameter_count || target >= scope->group || source < f->parameter_count ||
+        source - f->parameter_count >= (uint32_t)(write - f->instructions)) return false;
+    const XrXirInstruction *cell = &f->instructions[target - f->parameter_count];
+    const XrXirInstruction *result = &f->instructions[source - f->parameter_count];
+    return cell->op == XR_XIR_CELL_NEW && xr_lir_scope_observed_result(scope, result) &&
+        xr_xir_type_is_nullable(m->types, result->type) && xr_xir_cell_element(m->types, cell->type) == result->type;
+}
+
 /* Source emits a body block followed by a separate join block. The group's
  * synthetic defer remains active on both successors. Read existing ordinals
  * directly so that cold Checked and warm specializations have one contract. */
@@ -135,7 +148,8 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
                 additional_body |= xr_xir_operand_type(f,op->args[0]) != XR_XIR_I64;
                 break;
             case XR_XIR_CELL_WRITE:
-                additional_body |= xr_xir_operand_type(f,op->args[1]) != XR_XIR_I64;
+                additional_body |= xr_xir_operand_type(f,op->args[1]) != XR_XIR_I64 &&
+                    !xr_lir_scope_store_observation(m,f,&plan,op);
                 break;
             case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_CLOSE:
                 endpoint_effect = true;

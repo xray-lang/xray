@@ -344,7 +344,8 @@ static bool lir_cleanup_capture_frame(const XrLirFunctionData *f, const LirGraph
     while (block != g->entry) {
         block = g->idom[block];
         if (block >= g->count) return false;
-        if (xr_lir_checked_sync_call(lir_terminator(f, block)->op)) return true;
+        XrLirOp origin = lir_terminator(f, block)->op;
+        if (xr_lir_checked_sync_call(origin) || origin == XR_LIR_SCOPE_AWAIT_CAPTURE) return true;
     }
     return false;
 }

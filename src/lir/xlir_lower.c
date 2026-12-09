@@ -2120,17 +2120,29 @@ static XrLirPredicate lower_predicate(const XrXirInstruction *op);
 #include "xlir_sleep_lower.inc.c"
 static bool lower_scope_checked(const LowerFunction *, uint32_t frontier);
 
-static uint32_t lower_scope_observation(LowerFunction *f, uint32_t frontier, uint32_t instruction) {
+static const XrLirScopePlan *lower_scope_observation_plan(LowerFunction *f, uint32_t frontier) {
     if (f->observation_frontier != frontier) {
         f->observation_frontier = frontier;
         f->observation_plan = (XrLirScopePlan){0};
         uint32_t body = f->source->instructions[frontier - 1].targets[0];
         (void)xr_lir_scope_plan(f->owner->source,f->source,body,&f->observation_plan);
     }
-    const XrLirScopePlan *scope = &f->observation_plan;
+    return &f->observation_plan;
+}
+
+static uint32_t lower_scope_observation(LowerFunction *f, uint32_t frontier, uint32_t instruction) {
+    const XrLirScopePlan *scope = lower_scope_observation_plan(f,frontier);
     for (uint32_t slot = 0; slot < scope->observed_count; ++slot)
         if (instruction == scope->watched_spawn[slot] || instruction == scope->observed_await[slot]) return slot + 1;
     return 0;
+}
+
+static LowerGuardOwners lower_scope_guard_owners(LowerFunction *f, uint32_t frontier) {
+    const XrLirScopePlan *scope = lower_scope_observation_plan(f,frontier);
+    bool capture = scope->observed_count &&
+        lower_task_type(f->owner,f->source->instructions[scope->watched_spawn[0]].type) == XR_LIR_TASK_CAPTURE;
+    bool exec = capture && lower_scope_pipe_chain(f->owner,f->source,frontier);
+    return (LowerGuardOwners){.capture_carriers=capture,.process_class=exec};
 }
 
 /* Managed operands admitted to checked calls borrow their caller owner,
@@ -6300,7 +6312,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         if (good && lower_scope_checked(f,body->frontier)) {
             XrLirInstruction guard = {.op=XR_LIR_SCOPE_SUBMIT_FAILED,.type=XR_LIR_I1,
                 .source=call.source,.operands=arguments,.operand_count=1};
-            LowerGuardOwners owners = {0};
+            LowerGuardOwners owners = lower_scope_guard_owners(f,body->frontier);
             good = lower_guard_owners(f,f->blocks[b],&owners) &&
                 lower_guard_split(f,b,&guard,XR_LIR_SCOPE_RAISE_DRAINED,&owners,true);
             xr_free(owners.types);
@@ -6862,7 +6874,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             if (checked) {
                 XrLirInstruction guard = {.op=XR_LIR_SCOPE_OPEN_FAILED,.type=XR_LIR_I1,.source=begin.source,
                     .operands=&f->values[result],.operand_count=1};
-                LowerGuardOwners owners = {0};
+                LowerGuardOwners owners = lower_scope_guard_owners(f,block->frontier);
                 bool ok = lower_guard_owners(f,f->blocks[b],&owners) &&
                     lower_guard_split(f,b,&guard,XR_LIR_SCOPE_RAISE_OPEN,&owners,true);
                 xr_free(owners.types);
@@ -7613,7 +7625,7 @@ static bool lower_guarded_scope_wait(LowerFunction *f, uint32_t b, const XrXirIn
         if (!slot) return lower_unsupported(c,"scope capture without its verified observer");
         guard.bits = slot - 1;
     }
-    LowerGuardOwners owners = {.capture_carriers=capture};
+    LowerGuardOwners owners = lower_scope_guard_owners(f,f->source->blocks[b].frontier);
     bool ok = lower_guard_owners(f,f->blocks[b],&owners) && (capture ?
         lower_checked_managed(f,b,result,guard,&owners) :
         lower_guard_split(f,b,&guard,XR_LIR_SCOPE_RAISE_DRAINED,&owners,true));

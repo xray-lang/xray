@@ -48,15 +48,17 @@ fn scopedPipePresence(readEnd: i64) -> i64 {
 }
 
 fn scopedCapturePair(a: i64, b: i64) -> i64 {
+    var first: _CapturedOutput? = null
+    var second: _CapturedOutput? = null
     var presence = 0
     scope {
         const left = go capturedAfter(2, a)
         const right = go capturedAfter(10, b)
-        const first = await left
-        const second = await right
-        if (first != null) { presence = presence + 1 }
-        if (second != null) { presence = presence + 2 }
+        first = await left
+        second = await right
     }
+    if (first != null) { presence = presence + 1 }
+    if (second != null) { presence = presence + 2 }
     return presence
 }
 

@@ -18,9 +18,12 @@ static bool lir_scope_operation(const XrLirModule *m, const XrLirFunctionData *f
         return xr_lir_channel_endpoint(f->values[op->result - 1].state_reference.payload);
     case XR_LIR_NULLABLE_IS_SOME:
         return xr_lir_capture_result_type(m,f->values[op->operands[0] - 1].type);
+    case XR_LIR_VALUE_RETAIN:
+        return xr_lir_capture_result_type(m,op->type);
     case XR_LIR_VALUE_DROP:
         return xr_lir_channel_endpoint(f->values[op->operands[0] - 1].type) ||
-            xr_lir_capture_result_type(m,f->values[op->operands[0] - 1].type);
+            xr_lir_capture_result_type(m,f->values[op->operands[0] - 1].type) ||
+            xr_lir_sys_process_class(m,f->values[op->operands[0] - 1].type);
     case XR_LIR_CONST:
         return op->type == XR_LIR_I64 || op->type == XR_LIR_I1;
     case XR_LIR_ICMP:
