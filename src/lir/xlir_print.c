@@ -227,7 +227,8 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
             v->op == XR_LIR_HOST_PROCESS_SIGNAL || v->op == XR_LIR_HOST_EXEC_SHELL_SPAWN ||
             v->op == XR_LIR_HOST_PROCESS_SPAWN || v->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
             v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT || v->op == XR_LIR_HOST_CHDIR ||
-            v->op == XR_LIR_HOST_PIPE_OPEN || v->op == XR_LIR_CHECKED_PIPE_OPEN || v->op == XR_LIR_HOST_PIPE_CLOSE ||
+            v->op == XR_LIR_HOST_PIPE_OPEN || v->op == XR_LIR_CHECKED_PIPE_OPEN || v->op == XR_LIR_CHECKED_EXEC_PIPE_OPEN ||
+            v->op == XR_LIR_HOST_PIPE_CLOSE ||
             v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE ||
             v->op == XR_LIR_HOST_ONCE_GATE || v->op == XR_LIR_HOST_ONCE_ACQUIRE ||
             v->op == XR_LIR_HOST_CHMOD || v->op == XR_LIR_HOST_DIRECTORY) {

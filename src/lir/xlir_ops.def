@@ -425,3 +425,4 @@ XR_LIR_OP(HOST_PIPE_CLEANUP_CLOSE, "host_pipe_cleanup_close", 2)
 XR_LIR_OP(HOST_PIPE_CLEANUP_FINISH, "host_pipe_cleanup_finish", 0)
 /* The normal edge receives Process? and the failure edge the pending cause. */
 XR_LIR_OP(CHECKED_EXEC_SPAWN, "checked_exec_spawn", 3)
+XR_LIR_OP(CHECKED_EXEC_PIPE_OPEN, "checked_exec_pipe_open", 0)

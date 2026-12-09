@@ -3500,6 +3500,13 @@ static bool source_resolved_identity(SourceContext *ctx, const XrModuleSpec *spe
 #include "xxir_source_unicode.inc.c"
 #include "xxir_source_crypto.inc.c"
 #include "xxir_source_math.inc.c"
+static bool source_optional_pipe_tokens(SourceContext *ctx, XrXirType *result) {
+    XrXirCallableParameter *pair = source_alloc(ctx, 2, sizeof(*pair));
+    if (!pair) return false;
+    pair[0] = pair[1] = (XrXirCallableParameter){.type=XR_XIR_I64};
+    return source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_TUPLE,.parameters=pair,.parameter_count=2}, result) &&
+        source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=*result}, result);
+}
 #include "xxir_source_sys.inc.c"
 #include "xxir_source_net.inc.c"
 #include "xxir_source_path_native.inc.c"

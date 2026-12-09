@@ -100,12 +100,13 @@ def main() -> None:
                             work, "exec-spawn-source", capture_env)
         assert emitted_spawn[0] == 0 and not emitted_spawn[2], emitted_spawn
         spawn_c = checked_spawn.read_text(encoding="utf-8")
-        assert spawn_c.count("xrt_native_pipe_call_checked(") == 2
-        assert spawn_c.count("xrt_native_pipe_call_failure(") == 2
-        assert spawn_c.count("xrt_native_exec_pipe_cleanup_close(") == 2
+        assert spawn_c.count("xrt_native_pipe_call_checked(") == 3
+        assert spawn_c.count("xrt_native_pipe_call_failure(") == 5
+        assert spawn_c.count("xrt_native_exec_pipe_cleanup_close(") == 4
         assert spawn_c.count("xrt_native_exec_shell_spawn(") == 1
         assert spawn_c.count("xrt_native_process_spawn(") == 1
-        assert spawn_c.count("xrt_native_exec_pipe_close_write(") == 1
+        assert spawn_c.count("xrt_native_exec_pipe_close_write(") == 3
+        assert spawn_c.count("xrt_native_exec_pipe_open_checked(") == 2
         generated = work / "pipe-source.c"
         emitted = run([binary, "build", "-c", fixtures / "roundtrip.xr", "-o", generated], work, "source")
         assert emitted[0] == 0 and not emitted[2]
@@ -143,7 +144,7 @@ def main() -> None:
             source = work / f"{private}.xr"
             source.write_text(f"import {{ {private} }} from sys\n", encoding="utf-8")
             reject(source, "1:1: error: import requires an exported declaration")
-        for private in ("__execPipeClose", "__execPipeCloseWrite", "__execShellSpawn", "_spawnExecChild"):
+        for private in ("__execPipeClose", "__execPipeCloseWrite", "__execPipeOpen", "__execShellSpawn", "_spawnExecChild"):
             source = work / f"{private}.xr"
             source.write_text(f"import {{ {private} }} from os\n", encoding="utf-8")
             reject(source, "1:1: error: import requires an exported declaration")

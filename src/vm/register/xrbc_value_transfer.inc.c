@@ -667,8 +667,11 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
                         return access.index == expected && code->homes &&
                             code->homes->owned_frame_needed && rbc_string_exit(state);
                     }
-                    if (landed == XR_RBC_VALUE_CHECKED_PIPE_OPEN)
-                        return access.index == XR_LIR_MANAGED_PIPE_OPEN && rbc_string_exit(state);
+                    if (landed == XR_RBC_VALUE_CHECKED_PIPE_OPEN) {
+                        uint32_t expected = code->accesses[fault.index].index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN ?
+                            XR_LIR_MANAGED_PIPE_ROOT : XR_LIR_MANAGED_PIPE_OPEN;
+                        return access.index == expected && rbc_string_exit(state);
+                    }
                     if (landed == XR_RBC_VALUE_CHECKED_PIPE_CALL)
                         return access.index == XR_LIR_MANAGED_PIPE_CALL && rbc_string_exit(state);
                     if (landed == XR_RBC_VALUE_CHECKED_STRING_RECV)

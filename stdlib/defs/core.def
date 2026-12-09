@@ -953,6 +953,20 @@ module os {
     return_ownership: "fresh"
   }
 
+  fn __execPipeOpen {
+    signature: "(): (i64, i64)?"
+    doc: "Open shell capture endpoints owned by the current execution root"
+    vm: ""
+    aot: ""
+    argc: 0
+    arg_spec: ""
+    aot_direct: false
+    link_object: false
+    layer: "system"
+    visibility: "internal"
+    return_ownership: "fresh"
+  }
+
   fn __platform {
     signature: "(): string"
     doc: "Host operating system name"

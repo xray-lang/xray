@@ -20,6 +20,14 @@ static inline bool xir_sys_pipe_can_suspend(uint32_t id) {
 static inline bool xir_sys_pipe_array(const XrXirTypes *types,XrXirType type) {
     return xr_xir_type_is_array(types,type) && xr_xir_array_element(types,type)==XR_XIR_U8;
 }
+static inline bool xir_optional_pipe_tokens(const XrXirTypes *types,XrXirType result) {
+    const XrXirTypeNode *nullable=xr_xir_type_node(types,result);
+    if(!nullable || nullable->kind!=XR_XIR_TYPE_NULLABLE || nullable->parameter_span)return false;
+    const XrXirTypeNode *pair=xr_xir_type_node(types,nullable->element);
+    return pair && pair->kind==XR_XIR_TYPE_TUPLE && !pair->parameter_span && pair->parameter_count==2 && pair->parameters &&
+        pair->parameters[0].type==XR_XIR_I64 && !pair->parameters[0].mode &&
+        pair->parameters[1].type==XR_XIR_I64 && !pair->parameters[1].mode;
+}
 static inline bool xir_sys_pipe_signature(uint32_t id,const XrXirTypes *types,
     const XrXirType *parameters,uint32_t count,XrXirType result,XrXirType error) {
     if(!xir_sys_pipe_id(id) || !types || error!=XR_XIR_NEVER)return false;
@@ -51,12 +59,9 @@ static inline bool xir_sys_pipe_signature(uint32_t id,const XrXirTypes *types,
             (bytes?!xir_sys_pipe_array(types,parameters[p]):parameters[p]!=XR_XIR_I64))return false;
     }
     if(at>=2)return result==(at==2?XR_XIR_I64:XR_XIR_BOOL);
+    if(!at)return xir_optional_pipe_tokens(types,result);
     const XrXirTypeNode *nullable=xr_xir_type_node(types,result);
-    if(!nullable || nullable->kind!=XR_XIR_TYPE_NULLABLE || nullable->parameter_span)return false;
-    if(at==1)return xir_sys_pipe_array(types,nullable->element);
-    const XrXirTypeNode *pair=xr_xir_type_node(types,nullable->element);
-    return pair && pair->kind==XR_XIR_TYPE_TUPLE && !pair->parameter_span && pair->parameter_count==2 && pair->parameters &&
-        pair->parameters[0].type==XR_XIR_I64 && !pair->parameters[0].mode &&
-        pair->parameters[1].type==XR_XIR_I64 && !pair->parameters[1].mode;
+    return nullable && nullable->kind==XR_XIR_TYPE_NULLABLE && !nullable->parameter_span &&
+        xir_sys_pipe_array(types,nullable->element);
 }
 #endif // XXIR_SYS_PIPE_NATIVE_H

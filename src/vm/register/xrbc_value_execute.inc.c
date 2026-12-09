@@ -1579,6 +1579,64 @@ static XrtManagedStatus rbc_value_landing_argument(RbcValueActivation *caller, X
     if (status == XRT_MANAGED_OK) status = rbc_value_place((RbcValueOrigin){caller, from}, false, 0, &origin);
     return status == XRT_MANAGED_OK ? xrt_place_move_replace(to, origin, NULL) : status;
 }
+
+static void *rbc_value_i64_ref_storage(const XrRbcModule *, XrRbcStack *, RbcValueOrigin, uint32_t);
+
+static const XrRbcValueAccess *rbc_pipe_cleanup_access(const XrRbcFunction *target,
+    const XrRbcValueCode *code, uint32_t pc) {
+    if (pc >= target->code_count) return NULL;
+    uint32_t word = target->code[pc], index = word >> 16;
+    return xr_rbc_word_op(word) == XR_RBC_VALUE_ACCESS && index < code->access_count ? &code->accesses[index] : NULL;
+}
+
+/* A verified capture closer performs only scalar reads and one Root action.
+ * Its failure path already has an original cause, so entering a heap-backed
+ * value activation would introduce a new and unnecessary failure point. */
+static uint32_t rbc_pipe_cleanup_source(const XrRbcModule *module, const XrRbcFunction *target,
+    const XrRbcValueCode *code, bool references[2]) {
+    if (!target->cleanup_only || !code || code->parameter_count != 2 || !target->source_ids) return 0;
+    uint32_t ends[2], pc = 0;
+    for (uint32_t p = 0; p < 2; ++p) {
+        uint32_t formal = code->parameters[p];
+        references[p] = rbc_value_i64_ref(module, code, formal);
+        ends[p] = formal;
+        if (references[p]) {
+            const XrRbcValueAccess *read = rbc_pipe_cleanup_access(target, code, pc++);
+            if (!read || read->operation != XR_RBC_VALUE_BINDING_READ || read->source != formal) return 0;
+            ends[p] = read->result;
+        } else if (!rbc_value_scalar(code, target, formal, XR_RBC_BITS)) return 0;
+    }
+    const XrRbcValueAccess *close = rbc_pipe_cleanup_access(target, code, pc);
+    if (!close || close->operation != XR_RBC_VALUE_HOST_PIPE_CLEANUP_CLOSE || close->source != ends[0] ||
+        close->other != ends[1] || target->code_count != pc + 2) return 0;
+    uint32_t word = target->code[pc + 1], result = word >> 16;
+    if (xr_rbc_word_op(word) == XR_RBC_OWNER_RETURN) {
+        if (result >= code->access_count || code->accesses[result].operation != XR_RBC_VALUE_RETURN ||
+            code->accesses[result].source) return 0;
+    } else if (xr_rbc_word_op(word) != XR_RBC_RET0) return 0;
+    return target->source_ids[pc];
+}
+
+static XrRbcStatus rbc_pipe_cleanup_call(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *caller, XrRbcValueAccess access, const bool references[2], uint32_t source) {
+    const uint32_t *arguments = rbc_value_arguments(caller->code, access);
+    if (!arguments || access.count != 2) return XR_RBC_INVALID;
+    int64_t ends[2];
+    for (uint32_t p = 0; p < 2; ++p) {
+        RbcValueOrigin origin = rbc_value_origin(caller, arguments[p]);
+        const void *storage;
+        if (references[p]) storage = rbc_value_i64_ref_storage(module, stack, origin, source);
+        else {
+            const XrRbcRegister *value = rbc_value_register(stack, origin.activation, origin.value);
+            storage = value ? &value->bits : NULL;
+        }
+        if (!storage) return XR_RBC_INVALID;
+        memcpy(&ends[p], storage, sizeof(ends[p]));
+    }
+    xrt_native_exec_pipe_cleanup_close(ends[0], ends[1], source);
+    return XR_RBC_OK;
+}
+
 static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *caller, XrRbcValueAccess access, size_t pc, uint32_t source) {
     size_t parent=stack->depth-1;
@@ -1618,6 +1676,14 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
     }
     const XrRbcFunction *callee=&module->functions[access.index];
     const XrRbcValueCode *receiving=xr_rbc_module_value_code(module,access.index);
+    if (!indirect && !invoke && callee->cleanup_only) {
+        bool references[2];
+        uint32_t close = rbc_pipe_cleanup_source(module, callee, receiving, references);
+        if (close) {
+            frame->pc = pc;
+            return rbc_pipe_cleanup_call(module, stack, caller, access, references, close);
+        }
+    }
     if (indirect_invoke && (!receiving || receiving->error_type!=expected_error)) return XR_RBC_INVALID;
     uint32_t captures=indirect ? callee->capture_count : 0;
     for (uint32_t p=0;receiving && p<access.count;++p) {
@@ -2260,7 +2326,7 @@ static XrtManagedStatus rbc_value_host_directory(XrRbcStack *stack,
 }
 
 static XrtManagedStatus rbc_value_host_pipe_open(const XrRbcModule *module, XrRbcStack *stack,
-    RbcValueActivation *activation, uint32_t value, uint32_t source, uint64_t *fault) {
+    RbcValueActivation *activation, uint32_t value, uint32_t source, uint64_t *fault, bool capture) {
     RbcValuePayload output;
     XrtManagedStatus status = rbc_value_payload(module, stack, rbc_value_origin(activation, value), &output);
     if (status != XRT_MANAGED_OK) return status;
@@ -2272,7 +2338,8 @@ static XrtManagedStatus rbc_value_host_pipe_open(const XrRbcModule *module, XrRb
     int64_t ends[2] = {0};
     bool opened = false;
     if (fault) {
-        *fault = xrt_native_pipe_open_checked(&ends[0], &ends[1], &opened, source);
+        *fault = capture ? xrt_native_exec_pipe_open_checked(&ends[0], &ends[1], &opened, source) :
+            xrt_native_pipe_open_checked(&ends[0], &ends[1], &opened, source);
         if (*fault) return XRT_MANAGED_OK;
     } else opened = xrt_native_pipe_open(&ends[0], &ends[1], source);
     memset(output.address, 0, output.size);
@@ -2349,6 +2416,7 @@ static XrRbcStatus rbc_value_report_managed_failure(XrRbcStack *stack, const XrR
         xrt_execution_rethrow_take(&stack->pipe_call.original);
     }
     if (access.index == XR_LIR_MANAGED_PIPE_OPEN) xrt_native_pipe_open_failure(fault->bits);
+    if (access.index == XR_LIR_MANAGED_PIPE_ROOT) xrt_native_pipe_call_failure(fault->bits);
     if (access.index == XR_LIR_MANAGED_NULL_UNWRAP) {
         if (fault->bits != 1) return XR_RBC_INVALID;
         xrt_null_unwrap(source);
@@ -3140,7 +3208,13 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status!=XR_RBC_OK) return status;
         if (preparation != XRT_MANAGED_OK) {
             frame = &stack->frames[stack->depth - 1];
-            stack->slots[frame->base + operation.window].bits = (uint64_t)preparation;
+            uint64_t fault = (uint64_t)preparation;
+            if (operation.operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN &&
+                operation.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN) {
+                xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(preparation), source);
+                fault = 1;
+            }
+            stack->slots[frame->base + operation.window].bits = fault;
             frame->pc = pc;
             return XR_RBC_OK;
         }
@@ -4137,10 +4211,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         return rbc_value_checked_pipe_call(module, stack, activation, access, pc, source);
     case XR_RBC_VALUE_CHECKED_PIPE_OPEN:
         status = rbc_value_host_pipe_open(module, stack, activation, access.result, source,
-            &stack->slots[stack->frames[activation->depth - 1].base + access.window].bits);
+            &stack->slots[stack->frames[activation->depth - 1].base + access.window].bits,
+            access.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN);
         break;
     case XR_RBC_VALUE_HOST_PIPE_OPEN:
-        status = rbc_value_host_pipe_open(module, stack, activation, access.result, source, NULL);
+        status = rbc_value_host_pipe_open(module, stack, activation, access.result, source, NULL, false);
         break;
     case XR_RBC_VALUE_HOST_PIPE_READ: case XR_RBC_VALUE_HOST_PIPE_WRITE: {
         bool write = access.operation == XR_RBC_VALUE_HOST_PIPE_WRITE;

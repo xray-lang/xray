@@ -1091,7 +1091,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.source = i->operand_count;
         if (access.source && !rbc_lir_value_arguments(c, i->operands, access.source, &access.first)) return false;
         return rbc_lir_checked_primitive(c, i, access);
-    case XR_LIR_CHECKED_PIPE_OPEN:
+    case XR_LIR_CHECKED_PIPE_OPEN: case XR_LIR_CHECKED_EXEC_PIPE_OPEN:
         *handled = true;
         access.operation = XR_RBC_VALUE_CHECKED_PIPE_OPEN;
         access.index = (uint32_t)i->bits;

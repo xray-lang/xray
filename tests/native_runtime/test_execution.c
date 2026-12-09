@@ -3759,11 +3759,14 @@ static void managed_nullable_bytes_result(void) {
     xrt_locations_release(owner);
 }
 
+typedef enum PipeOpenCheck { PIPE_OPEN_DIRECT, PIPE_OPEN_PACKED, PIPE_OPEN_PENDING } PipeOpenCheck;
+
 typedef struct PipeOpenRequest {
     unsigned polls, cancel_at;
     XrXirValueStatus expected;
     size_t allocations;
-    bool retire_prior, retired_prior, checked;
+    bool retire_prior, retired_prior;
+    PipeOpenCheck check;
     int64_t read, write;
     XrtBillingOwner *billing;
     void *reserved;
@@ -3785,7 +3788,10 @@ static void controlled_pipe_open(void *context) {
         before = xrt_billing_owner_stats(prior_billing);
         const unsigned cancel_at = request->cancel_at;
         request->cancel_at = 0;
-        CHECK(xrt_native_pipe_open(&prior_read, &prior_write, 0));
+        if (request->check == PIPE_OPEN_PENDING) {
+            bool opened = false;
+            CHECK(xrt_native_exec_pipe_open_checked(&prior_read, &prior_write, &opened, 0) == 0 && opened);
+        } else CHECK(xrt_native_pipe_open(&prior_read, &prior_write, 0));
         request->cancel_at = cancel_at;
     }
     if (request->expected != XR_XIR_VALUE_CANCELLED) {
@@ -3808,7 +3814,11 @@ static void controlled_pipe_open(void *context) {
     }
     XrtHostPipeOpenResult result = {0};
     uint64_t saved = 0;
-    if (request->checked) {
+    if (request->check == PIPE_OPEN_PENDING) {
+        bool opened = true;
+        saved = xrt_native_exec_pipe_open_checked(&request->read, &request->write, &opened, 1);
+        CHECK(saved == 1 && opened);
+    } else if (request->check == PIPE_OPEN_PACKED) {
         bool opened = true;
         saved = xrt_native_pipe_open_checked(&request->read, &request->write, &opened, 1);
         CHECK(saved && opened);
@@ -3816,18 +3826,26 @@ static void controlled_pipe_open(void *context) {
         result = xrt_host_pipe_open(1);
         CHECK(!result.read_token && !result.write_token && result.source == 1);
     }
-    CHECK(xrt_native_exec_pipe_close(prior_read, prior_write, 0));
-    CHECK(!xrt_native_exec_pipe_close(prior_read, prior_write, 0));
+    if (request->check == PIPE_OPEN_PENDING) {
+        xrt_native_exec_pipe_cleanup_close(-1, -1, 0);
+        xrt_native_exec_pipe_cleanup_close(prior_read, prior_write, 0);
+        CHECK(!xrt_native_exec_pipe_close(prior_read, -1, 0));
+        CHECK(!xrt_native_exec_pipe_close_write(prior_write, 0));
+    } else {
+        CHECK(xrt_native_exec_pipe_close(prior_read, prior_write, 0));
+        CHECK(!xrt_native_exec_pipe_close(prior_read, prior_write, 0));
+    }
     const XrtBillingStats after = xrt_billing_owner_stats(prior_billing);
     CHECK(after.bytes == before.bytes + request->reserved_bytes &&
         after.blocks == before.blocks + (request->reserved != NULL));
     request->retired_prior = true;
-    if (request->checked) xrt_native_pipe_open_failure(saved);
+    if (request->check == PIPE_OPEN_PENDING) xrt_native_pipe_call_failure(saved);
+    if (request->check == PIPE_OPEN_PACKED) xrt_native_pipe_open_failure(saved);
     xrt_host_pipe_open_raise(&result);
     CHECK(false);
 }
 
-static void managed_host_pipe_open_failure(bool retire_prior, bool checked) {
+static void managed_host_pipe_open_failure(bool retire_prior, PipeOpenCheck check) {
     XrtLocationOwner *owner = locations("pipe-open.xr");
     static const struct {
         unsigned cancel_at;
@@ -3840,7 +3858,7 @@ static void managed_host_pipe_open_failure(bool retire_prior, bool checked) {
     };
     for (size_t stage = 0; stage < sizeof(stages) / sizeof(*stages); ++stage) {
         PipeOpenRequest request = {.cancel_at=stages[stage].cancel_at, .expected=stages[stage].status,
-            .allocations=stages[stage].allocations, .retire_prior=retire_prior, .checked=checked, .read=-13, .write=-17};
+            .allocations=stages[stage].allocations, .retire_prior=retire_prior, .check=check, .read=-13, .write=-17};
         XrtHostExecutionControl control = {.context=&request, .current=pipe_open_current};
         XrtValueRoot root = {.byte_limit=request.expected == XR_XIR_VALUE_MEMORY_LIMIT ? 8u * 1024u * 1024u : 0};
         XrtExecutionFailure failure = {0};
@@ -4086,9 +4104,10 @@ int main(int argc, char **argv) {
     posix_environment_mutation();
 #endif
     managed_host_pipe();
-    managed_host_pipe_open_failure(false, false);
-    managed_host_pipe_open_failure(true, false);
-    managed_host_pipe_open_failure(true, true);
+    managed_host_pipe_open_failure(false, PIPE_OPEN_DIRECT);
+    managed_host_pipe_open_failure(true, PIPE_OPEN_DIRECT);
+    managed_host_pipe_open_failure(true, PIPE_OPEN_PACKED);
+    managed_host_pipe_open_failure(true, PIPE_OPEN_PENDING);
     managed_pipe_wrapper_failures();
     managed_pipe_cleanup_failures();
     managed_host_pipe_task_cancellation(false);

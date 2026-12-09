@@ -9,3 +9,32 @@ export fn rejectSpawnAndClosePipesForProbe(command: string, stdoutRead: i64, std
     defer { __execPipeClose(stderrRead, stderrWrite) }
     return _spawnExecChild(command, stdoutRead, stderrWrite)
 }
+
+export fn spawnWithScalarCapturesForProbe(command: string) -> bool {
+    var stdoutRead = -1
+    var stdoutWrite = -1
+    var stderrRead = -1
+    var stderrWrite = -1
+    defer { __execPipeClose(stdoutRead, stdoutWrite) }
+    defer { __execPipeClose(stderrRead, stderrWrite) }
+
+    const stdoutEnds = __execPipeOpen()
+    if (stdoutEnds == null) { return false }
+    const stdout = stdoutEnds!
+    stdoutRead = stdout.0
+    stdoutWrite = stdout.1
+    const stderrEnds = __execPipeOpen()
+    if (stderrEnds == null) { return false }
+    const stderr = stderrEnds!
+    stderrRead = stderr.0
+    stderrWrite = stderr.1
+
+    const spawned = _spawnExecChild(command, stdoutWrite, stderrWrite)
+    if (spawned == null) { return false }
+    const stdoutClosed = __execPipeCloseWrite(stdoutWrite)
+    const stderrClosed = __execPipeCloseWrite(stderrWrite)
+    if (stdoutClosed) { stdoutWrite = -1 }
+    if (stderrClosed) { stderrWrite = -1 }
+    if (stdoutClosed == false) { return false }
+    return stderrClosed
+}

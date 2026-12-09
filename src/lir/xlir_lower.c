@@ -2883,8 +2883,15 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
             uint32_t consumer = (uint32_t)(op - f->instructions) + (op->op == XR_XIR_CLASS_METHOD_REF);
             if (lower_cleanup_pipe_endpoint(c, f, consumer, NULL)) return true;
         }
-        if (op->op == XR_XIR_NULLABLE_UNWRAP &&
-            lower_cleanup_pipe_wrapper(c, lower_place_definition(f, op->args[0]))) return true;
+        if (op->op == XR_XIR_NULLABLE_UNWRAP) {
+            const XrXirInstruction *opened = lower_place_definition(f, op->args[0]);
+            if (lower_cleanup_pipe_wrapper(c, opened) || lower_cleanup_pipe_open(c, opened)) return true;
+        }
+        if (op->op == XR_XIR_TUPLE_FIELD && op->type == XR_XIR_I64) {
+            const XrXirInstruction *unwrapped = lower_place_definition(f, op->args[0]);
+            if (unwrapped && unwrapped->op == XR_XIR_NULLABLE_UNWRAP &&
+                lower_cleanup_pipe_open(c, lower_place_definition(f, unwrapped->args[0]))) return true;
+        }
         if (op->op == XR_XIR_NULLABLE_NONE || op->op == XR_XIR_RETURN) {
             const XrXirInstruction *none = lower_cleanup_nil_return(c, f, &f->blocks[block]);
             if (none && (op == none || op == none + 1)) return true;
@@ -5762,13 +5769,16 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
             uint32_t count = exec_spawn ? 3u : pipe_constructor ? 2u : 0u;
             for (uint32_t n = 0; n < count; ++n)
                 if (!lower_value(f, f->source->operands[op->args[0] + n], &args[n])) return false;
+            bool capture_open = !pipe_call && !exec_spawn &&
+                c->source->declarations->functions[op->immediate].native_callable == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN;
             XrLirInstruction check = {.op=exec_spawn ? XR_LIR_CHECKED_EXEC_SPAWN :
-                pipe_call ? XR_LIR_CHECKED_PIPE_CALL : XR_LIR_CHECKED_PIPE_OPEN,
+                pipe_call ? XR_LIR_CHECKED_PIPE_CALL :
+                capture_open ? XR_LIR_CHECKED_EXEC_PIPE_OPEN : XR_LIR_CHECKED_PIPE_OPEN,
                 .operands=count ? args : NULL,.operand_count=count,
                 .type=lower_type(c, op->type),.source=lower_call_point(c)};
             if (exec_spawn) check.callee = c->functions[exec_spawn - 1];
             else if (pipe_call) check.callee = c->functions[pipe_call - 1];
-            else check.bits = XR_NATIVE_CALLABLE_SYS_PIPE_OPEN;
+            else check.bits = capture_open ? XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN : XR_NATIVE_CALLABLE_SYS_PIPE_OPEN;
             bool good = lower_guard_owners(f, f->blocks[b], &owners) &&
                 lower_checked_managed(f, b, f->source->parameter_count + i, check, &owners);
             xr_free(owners.types);
@@ -5903,7 +5913,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         /* Host failures retain the extern invocation site, which a
          * source-less synthetic host body cannot supply. */
         call.op = host;
-        call.bits = native;
+        call.bits = native == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN ? XR_NATIVE_CALLABLE_SYS_PIPE_OPEN : native;
         call.callee = (XrLirFunction){0};
         good = lower_host_call(c,f->blocks[b],&call,arguments,fields,lower_host_path_count(native,shape),
             &f->values[f->source->parameter_count + i]);
@@ -7761,8 +7771,10 @@ static bool lower_host_function(Lower *c, uint32_t index) {
         return lower_build(c, xr_lir_emit_effect(c->module, block, &exit)) &&
             lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
     }
+    uint32_t native = c->source->declarations->functions[index].native_callable;
     XrLirInstruction call = {.op=operation, .type=lower_type(c, body->result),
-        .operands=arguments, .operand_count=body->parameter_count, .bits=c->source->declarations->functions[index].native_callable};
+        .operands=arguments, .operand_count=body->parameter_count,
+        .bits=native == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN ? XR_NATIVE_CALLABLE_SYS_PIPE_OPEN : native};
     if (!lower_host_call(c,block,&call,arguments,fields,paths,&result)) return false;
     XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
     return lower_build(c, xr_lir_set_terminator(c->module, block, &ret));

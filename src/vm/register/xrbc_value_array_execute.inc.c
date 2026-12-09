@@ -112,27 +112,33 @@ static XrtManagedStatus rbc_value_array_new(XrRbcStack *stack,RbcValueActivation
     return xrt_array_backing_string_create(activation->frame,slot,types,
         (XrtStringBacking *const *)activation->snapshots,access.count,access.count);
 }
-static XrtManagedStatus rbc_value_i64_ref_step(const XrRbcModule *module,XrRbcStack *stack,
-    RbcValueActivation *activation,RbcValueOrigin origin,XrRbcValueAccess access,uint32_t source) {
-    bool read=access.operation==XR_RBC_VALUE_BINDING_READ;
-    if (!origin.activation || (!read && access.operation!=XR_RBC_VALUE_BINDING_WRITE)) return XRT_MANAGED_ARGUMENT;
+static void *rbc_value_i64_ref_storage(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueOrigin origin, uint32_t source) {
+    if (!origin.activation) return NULL;
     XrRbcRegister *reference=rbc_value_register(stack,origin.activation,origin.value);
-    XrRbcRegister *value=rbc_value_register(stack,activation,read ? access.result : access.other);
-    if (!reference || !value) return XRT_MANAGED_ARGUMENT;
+    if (!reference) return NULL;
     const XrRbcFunction *function=&module->functions[origin.activation->function];
     if (rbc_value_scalar(origin.activation->code,function,origin.value,XR_RBC_I64_BINDING)) {
         XrRbcRegister *cell=xr_rbc_cell(stack,module,reference->bits,XR_RBC_BITS);
-        if (!cell) return XRT_MANAGED_ARGUMENT;
-        if (read) value->bits=cell->bits;
-        else cell->bits=value->bits;
-    } else {
-        if (!rbc_value_scalar(origin.activation->code,function,origin.value,XR_RBC_STATE_REF)) return XRT_MANAGED_ARGUMENT;
-        const XrtModuleAccess *state=reference->state_ref;
-        if (!state || state->kind!=XRT_VALUE_I64 || !state->is_mutable) return XRT_MANAGED_ARGUMENT;
-        xr_rbc_state_ready(state, source);
-        if (read) memcpy(&value->bits,state->payload,sizeof(value->bits));
-        else memcpy(state->payload,&value->bits,sizeof(value->bits));
+        return cell ? &cell->bits : NULL;
     }
+    if (!rbc_value_scalar(origin.activation->code,function,origin.value,XR_RBC_STATE_REF)) return NULL;
+    const XrtModuleAccess *state=reference->state_ref;
+    if (!state || state->kind!=XRT_VALUE_I64 || !state->is_mutable) return NULL;
+    xr_rbc_state_ready(state, source);
+    return state->payload;
+}
+
+static XrtManagedStatus rbc_value_i64_ref_step(const XrRbcModule *module,XrRbcStack *stack,
+    RbcValueActivation *activation,RbcValueOrigin origin,XrRbcValueAccess access,uint32_t source) {
+    bool read=access.operation==XR_RBC_VALUE_BINDING_READ;
+    if (!read && access.operation!=XR_RBC_VALUE_BINDING_WRITE) return XRT_MANAGED_ARGUMENT;
+    XrRbcRegister *value=rbc_value_register(stack,activation,read ? access.result : access.other);
+    if (!value) return XRT_MANAGED_ARGUMENT;
+    void *storage=rbc_value_i64_ref_storage(module,stack,origin,source);
+    if (!storage) return XRT_MANAGED_ARGUMENT;
+    if (read) memcpy(&value->bits,storage,sizeof(value->bits));
+    else memcpy(storage,&value->bits,sizeof(value->bits));
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus rbc_value_binding_step(const XrRbcModule *module,XrRbcStack *stack,

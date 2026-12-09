@@ -75,13 +75,9 @@ static bool source_sys_declare(SourceContext *ctx) {
                 if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_U8},&result) ||
                     !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=result},&result))return false;
                 break;
-            case XR_NATIVE_TERM_NULLABLE_I64_PAIR: {
-                XrXirCallableParameter *pair=source_alloc(ctx,2,sizeof(*pair));if(!pair)return false;
-                pair[0]=(XrXirCallableParameter){.type=XR_XIR_I64};pair[1]=pair[0];
-                if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_TUPLE,.parameters=pair,.parameter_count=2},&result) ||
-                    !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=result},&result))return false;
+            case XR_NATIVE_TERM_NULLABLE_I64_PAIR:
+                if (!source_optional_pipe_tokens(ctx, &result)) return false;
                 break;
-            }
             default:return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"sys result requires its governed exact type");
             }
             if(!xir_sys_native_signature(id,&ctx->types,parameters,count,result,XR_XIR_NEVER))

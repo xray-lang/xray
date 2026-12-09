@@ -1617,14 +1617,17 @@ def render_os_exec_shell_spawn(declarations):
     ], ['    {XR_NATIVE_CALLABLE_OS_EXEC_SHELL_SPAWN, NULL, &xr_native_os_exec_shell_spawn, NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT}']
 
 
-def render_os_exec_pipe_close(declarations):
+def render_os_exec_pipe_resources(declarations):
     lines, rows = [], []
     contracts = (
-        ('__execPipeClose', 'xr_native_os_exec_pipe_close', 'OS_EXEC_PIPE_CLOSE', ('readToken', 'writeToken')),
-        ('__execPipeCloseWrite', 'xr_native_os_exec_pipe_close_write', 'OS_EXEC_PIPE_CLOSE_WRITE', ('writeToken',)),
+        ('__execPipeClose', 'pipe_close', ('readToken', 'writeToken'), 'bool', 'BOOL'),
+        ('__execPipeCloseWrite', 'pipe_close_write', ('writeToken',), 'bool', 'BOOL'),
+        ('__execPipeOpen', 'pipe_open', (), '(i64, i64)?', 'NULLABLE_I64_PAIR'),
     )
-    for name, symbol, identity, parameters in contracts:
-        signature = '(' + ', '.join(parameter + ': i64' for parameter in parameters) + '): bool'
+    for name, operation, parameters, result, term in contracts:
+        symbol = 'xr_native_os_exec_' + operation
+        identity = 'OS_EXEC_' + operation.upper()
+        signature = '(' + ', '.join(parameter + ': i64' for parameter in parameters) + '): ' + result
         count = len(parameters)
         candidates = [r for r in declarations if r.module == 'os' and r.name == name]
         if len(candidates) != 1:
@@ -1637,14 +1640,17 @@ def render_os_exec_pipe_close(declarations):
                 signature, str(count), 'i' * count, 'internal', '', '', 'fresh', 'system', '', '', False, '',
                 '', 'normal', '', '', 'value', False, None, (), ''):
             raise ValueError('Shell capture cleanup differs from its complete source contract: ' + name)
-        lines += [f'static const XrNativeParameter {symbol}_parameters[] = {{']
-        lines += [f'    {{"{parameter}", "i64", XR_NATIVE_TERM_I64, false, false, false}},' for parameter in parameters]
+        operands = 'NULL'
+        if parameters:
+            operands = symbol + '_parameters'
+            lines += [f'static const XrNativeParameter {operands}[] = {{']
+            lines += [f'    {{"{parameter}", "i64", XR_NATIVE_TERM_I64, false, false, false}},' for parameter in parameters]
+            lines += ['};']
         lines += [
-            '};',
             f'static const XrNativeMemberDeclaration {symbol} = {{',
-            f'    1, "{name}", "{signature}", "bool", 0, 0, XR_NATIVE_RECEIVER_READ,',
+            f'    1, "{name}", "{signature}", "{result}", 0, 0, XR_NATIVE_RECEIVER_READ,',
             '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-            f'    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, {symbol}_parameters, {count}, XR_NATIVE_TERM_BOOL,',
+            f'    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, {operands}, {count}, XR_NATIVE_TERM_{term},',
             '};',
         ]
         rows += [f'    {{XR_NATIVE_CALLABLE_{identity}, NULL, &{symbol}, NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT}}']
@@ -2381,7 +2387,7 @@ def render_unicode_callable(root, decoder, lossy, declarations):
     path_host_lines, path_host_rows = render_path_host_facts(declarations)
     buffer_lines += path_host_lines
     buffer_rows += path_host_rows
-    exec_lines, exec_rows = render_os_exec_pipe_close(declarations)
+    exec_lines, exec_rows = render_os_exec_pipe_resources(declarations)
     buffer_lines += exec_lines
     buffer_rows += exec_rows
     shell_lines, shell_rows = render_os_exec_shell_spawn(declarations)

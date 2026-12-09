@@ -188,25 +188,25 @@ export fn exec(command: string, maxStdoutBytes: i64 = DEFAULT_EXEC_CAPTURE_BYTES
     defer { __execPipeClose(stdoutRead, stdoutWrite) }
     defer { __execPipeClose(stderrRead, stderrWrite) }
 
-    const stdoutOpened = sys.Pipe.open()
+    const stdoutOpened = __execPipeOpen()
     if (stdoutOpened == null) { return null }
-    const stdoutPipe = stdoutOpened!
-    stdoutRead = stdoutPipe.readEnd()
-    stdoutWrite = stdoutPipe.writeEnd()
+    const stdoutEnds = stdoutOpened!
+    stdoutRead = stdoutEnds.0
+    stdoutWrite = stdoutEnds.1
 
-    const stderrOpened = sys.Pipe.open()
+    const stderrOpened = __execPipeOpen()
     if (stderrOpened == null) { return null }
-    const stderrPipe = stderrOpened!
-    stderrRead = stderrPipe.readEnd()
-    stderrWrite = stderrPipe.writeEnd()
+    const stderrEnds = stderrOpened!
+    stderrRead = stderrEnds.0
+    stderrWrite = stderrEnds.1
 
     const spawned = _spawnExecChild(command, stdoutWrite, stderrWrite)
     if (spawned == null) { return null }
 
     // Process.spawn borrows redirection endpoints. The parent must close both
     // write ends before waiting, otherwise EOF can never reach the readers.
-    var stdoutWriteClosed = stdoutPipe.closeWrite()
-    var stderrWriteClosed = stderrPipe.closeWrite()
+    const stdoutWriteClosed = __execPipeCloseWrite(stdoutWrite)
+    const stderrWriteClosed = __execPipeCloseWrite(stderrWrite)
     if (stdoutWriteClosed) { stdoutWrite = -1 }
     if (stderrWriteClosed) { stderrWrite = -1 }
     var stdoutCapture: _CapturedOutput? = null

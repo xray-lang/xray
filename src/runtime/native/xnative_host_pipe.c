@@ -317,6 +317,23 @@ XRAY_API bool xrt_native_exec_pipe_close_write(int64_t write_token, uint32_t sou
     return exec_pipe_close(-1, write_token, source, &closed) == XR_OS_IO_OK && closed;
 }
 
+typedef struct ExecPipeOpen {
+    int64_t *read_token, *write_token;
+    bool *opened;
+    uint32_t source;
+} ExecPipeOpen;
+
+static void exec_pipe_open(void *context) {
+    ExecPipeOpen *open = context;
+    *open->opened = xrt_native_pipe_open(open->read_token, open->write_token, open->source);
+}
+
+XRAY_API uint64_t xrt_native_exec_pipe_open_checked(int64_t *read_token, int64_t *write_token,
+    bool *opened, uint32_t source) {
+    ExecPipeOpen open = {read_token, write_token, opened, source};
+    return xrt_native_pipe_call_checked(exec_pipe_open, &open, source) ? 0 : 1;
+}
+
 XRAY_API void xrt_native_exec_pipe_cleanup_close(int64_t read_token, int64_t write_token, uint32_t source) {
     bool closed = false;
     XrOsIoStatus failure = exec_pipe_close(read_token, write_token, source, &closed);

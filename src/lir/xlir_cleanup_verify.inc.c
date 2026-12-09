@@ -167,6 +167,7 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         return f->values[op->operands[0] - 1].type == XR_LIR_ATOMIC_BOOL;
     case XR_LIR_VALUE_DROP:
         return xr_lir_class_payload(m, f->values[op->operands[0] - 1].type, NULL) ||
+            lir_exec_spawn_result(m, f->values[op->operands[0] - 1].type) ||
             f->values[op->operands[0] - 1].type == XR_LIR_ATOMIC_BOOL ||
             xr_lir_channel_endpoint(f->values[op->operands[0] - 1].type) ||
             xr_lir_channel_pair(m, f->values[op->operands[0] - 1].type) ||
@@ -223,6 +224,15 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_NULLABLE_IS_SOME:
         /* The verified presence test reads only the initialized tag. */
         return true;
+    case XR_LIR_RECORD_FIELD: {
+        XrLirType type = f->values[op->operands[0] - 1].type;
+        XrLirTypeView layout;
+        const XrLirRecordField *fields;
+        uint32_t count;
+        return op->type == XR_LIR_I64 && xr_lir_type_view(m, type, &layout) == XR_LIR_OK &&
+            layout.kind == XR_LIR_TYPE_TUPLE && xr_lir_aggregate_fields(m, type, &fields, &count) == XR_LIR_OK &&
+            count == 2 && fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I64;
+    }
     case XR_LIR_RECORD_NEW: {
         XrLirTypeView shape;
         const XrLirRecordField *fields;
@@ -365,7 +375,8 @@ static bool lir_cleanup_pipe_projection(const XrLirFunctionData *f, const LirGra
         begin = g->offsets[block];
         if (g->offsets[block + 1] - begin != 1) return false;
         const XrLirInstructionView *origin = lir_terminator(f, g->predecessors[begin]);
-        return origin->op == XR_LIR_CHECKED_PIPE_CALL && origin->edges[0].target == block + 1;
+        return (origin->op == XR_LIR_CHECKED_PIPE_CALL || (read && origin->op == XR_LIR_CHECKED_EXEC_PIPE_OPEN)) &&
+            origin->edges[0].target == block + 1;
     }
     return false;
 }
@@ -472,7 +483,7 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
         if (*frontier || lir_terminator(f, b)->op != XR_LIR_MANAGED_FAILURE ||
             !lir_cleanup_one_predecessor(g, b)) return false;
         const XrLirInstructionView *origin = lir_terminator(f, g->predecessors[g->offsets[b]]);
-        return xr_lir_checked_sync_call(origin->op) && origin->edges[1].target == b + 1;
+        return xr_lir_pending_cleanup_failure(origin->op) && origin->edges[1].target == b + 1;
     }
     return !directory_closed;
 }
@@ -1286,7 +1297,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
                     !lir_cleanup_same_source(&origin->source, &term->source)) return false;
                 for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
                     const XrLirInstructionView *instruction = &block->instructions[i].view;
-                    if (xr_lir_checked_sync_call(origin->op)) {
+                    if (xr_lir_pending_cleanup_failure(origin->op)) {
                         for (uint32_t a = 0; a < instruction->operand_count; ++a)
                             if (instruction->operands[a] == block->parameters[0]) return false;
                     }
