@@ -54,7 +54,7 @@ print(levels[0][0][0])
 print(decoded[0][0][0])
 print(JSON.get<Array<Array<string>>>(document, ["wrong"]) == null)
 try {
-    const wrong = try JSON.require<Array<Array<string>>>(document, ["wrong"])
+    const wrong = JSON.require<Array<Array<string>>>(document, ["wrong"])
     print(len(wrong))
 } catch (err: JSON.PathError) {
     print(err == JSON.PathError.TypeMismatch)

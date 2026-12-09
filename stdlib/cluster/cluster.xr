@@ -3252,7 +3252,7 @@ export fn start(config: ClusterConfig) -> bool {
 // rather than answering false: "you spelled the address wrong" and "the peer
 // did not answer" are different facts.
 export fn join(addr: string) throws(AddressError) -> bool {
-    var parsed = try parseAddress(addr)
+    var parsed = parseAddress(addr)
     return _joinPeer(parsed.host, parsed.port)
 }
 

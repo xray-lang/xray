@@ -1,12 +1,12 @@
 struct Labels { items: Array<string?> }
 
 fn parseForward<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(text)
+    return JSON.parse<T>(text)
 }
 
 fn checkError(text: string, expected: JSON.ParseError) {
     try {
-        const failed = try parseForward<Array<i64?>>(text)
+        const failed = parseForward<Array<i64?>>(text)
         print(len(failed))
     } catch (fault: JSON.ParseError) {
         print(fault == expected)

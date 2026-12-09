@@ -669,7 +669,7 @@ export fn jsonParseRecordTokens(text: string, fields: Array<string>, omission: A
 }
 
 export fn jsonParseScalarMapArrayIndex(bytes: Array<u8>) throws(JSON.ParseError) -> Array<i64> {
-    const index = try jsonStrictTokenIndex(bytes)
+    const index = jsonStrictTokenIndex(bytes)
     if (bytes[index[0]] != 91) { throw JSON.ParseError.TypeMismatch }
     return index
 }

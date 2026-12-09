@@ -16,7 +16,7 @@ fn copiedRows(row: Map<string, i64>, replacement: Map<string, i64>) -> Array<Map
 }
 
 fn encode<T: JSON.Encodable>(input: T) throws(JSON.EncodeError) -> string {
-    return try JSON.stringify(input)
+    return JSON.stringify(input)
 }
 
 const first: Map<string, i64> = {"value": 7}

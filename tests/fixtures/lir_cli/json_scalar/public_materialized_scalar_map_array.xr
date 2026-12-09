@@ -23,14 +23,14 @@ fn verify(root: JSON.Object) {
     assert(JSON.get<Array<Map<string, f64>>>(document, ["ints"]) == null)
 
     try {
-        const unexpected = try requireRows<Array<Map<string, i64>>>(document, ["badTail"])
+        const unexpected = requireRows<Array<Map<string, i64>>>(document, ["badTail"])
         assert(len(unexpected) < 0)
     } catch (error: JSON.PathError) {
         assertEqual(error, JSON.PathError.TypeMismatch)
         print("mismatch")
     }
     try {
-        const unexpected = try JSON.require<Array<Map<string, i64>>>(document, ["missing"])
+        const unexpected = JSON.require<Array<Map<string, i64>>>(document, ["missing"])
         assert(len(unexpected) < 0)
     } catch (error: JSON.PathError) {
         assertEqual(error, JSON.PathError.NotFound)

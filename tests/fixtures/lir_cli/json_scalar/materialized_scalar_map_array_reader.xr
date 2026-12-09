@@ -7,7 +7,7 @@ export fn readObjectRows<T: JSON.Decodable>(value: JSON.Object) -> T? {
 }
 
 export fn requireRows<T: JSON.Decodable>(value: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> T {
-    return try JSON.require<T>(value, path)
+    return JSON.require<T>(value, path)
 }
 
 export fn integerRows(value: JSON.Value) -> Array<Map<string, i64>>? {

@@ -1,7 +1,7 @@
 export fn parseRows<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(text)
+    return JSON.parse<T>(text)
 }
 
 export fn parseIntegerRows(text: string) throws(JSON.ParseError) -> Array<Map<string, i64>> {
-    return try parseRows<Array<Map<string, i64>>>(text)
+    return parseRows<Array<Map<string, i64>>>(text)
 }

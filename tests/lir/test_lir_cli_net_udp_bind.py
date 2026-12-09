@@ -25,7 +25,7 @@ fn rejects(port: i64, address: string, invalid: bool) -> bool {
 }
 
 fn wildcardOpens() throws(NetError) -> bool {
-    const wildcard = try udpBind(0)
+    const wildcard = udpBind(0)
     return fd(wildcard) >= 0
 }
 
@@ -36,7 +36,7 @@ export fn bindLifecycle(port: i64, heldUdpPort: i64, ipv6: bool) throws(NetError
     assert(rejects(heldUdpPort, "127.0.0.1", false))
 
     const baseline = runtime.finalizerCount()
-    const conn = try udpBind(port, "127.0.0.1")
+    const conn = udpBind(port, "127.0.0.1")
     const alias = conn
     assert(runtime.finalizerCount() == baseline + 1)
     assert(fd(alias) >= 0 && !isTLS(alias))
@@ -45,13 +45,13 @@ export fn bindLifecycle(port: i64, heldUdpPort: i64, ipv6: bool) throws(NetError
     close(conn)
     assert(fd(conn) == -1 && runtime.finalizerCount() == baseline)
 
-    const rebound = try udpBind(port, "127.0.0.1")
+    const rebound = udpBind(port, "127.0.0.1")
     assert(fd(rebound) >= 0)
     close(rebound)
-    assert(try wildcardOpens())
+    assert(wildcardOpens())
     assert(runtime.finalizerCount() == baseline)
     if (ipv6) {
-        const loopback = try udpBind(0, "::1")
+        const loopback = udpBind(0, "::1")
         assert(fd(loopback) >= 0)
         close(loopback)
     }

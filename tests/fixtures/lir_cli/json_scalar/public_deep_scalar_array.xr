@@ -1,5 +1,5 @@
 fn parseTree<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
-    return try JSON.parse<T>(text)
+    return JSON.parse<T>(text)
 }
 
 fn decodeTree<T: JSON.Decodable>(value: JSON.Value) -> T? {
@@ -22,13 +22,13 @@ fn verify() {
     print(decoded[0][0][0])
     print(JSON.get<Array<Array<Array<bool>>>>(document, ["wrong"]) == null)
     try {
-        const rejected = try JSON.require<Array<Array<Array<bool>>>>(document, ["wrong"])
+        const rejected = JSON.require<Array<Array<Array<bool>>>>(document, ["wrong"])
         print(len(rejected))
     } catch (fault: JSON.PathError) {
         print(fault == JSON.PathError.TypeMismatch)
     }
     try {
-        const rejected = try JSON.parse<Array<Array<Array<f64>>>>("[[[1.25],[1e400]]]")
+        const rejected = JSON.parse<Array<Array<Array<f64>>>>("[[[1.25],[1e400]]]")
         print(len(rejected))
     } catch (fault: JSON.ParseError) {
         print(fault == JSON.ParseError.OutOfRange)
@@ -62,7 +62,7 @@ fn verifyNullableLeaves() {
     print(floats[0][1]!)
     print(1.0 / floats[0][2]!)
     try {
-        const extra = try parseTree<Array<Array<i64?>>>("[[null,1.0]]")
+        const extra = parseTree<Array<Array<i64?>>>("[[null,1.0]]")
         print(len(extra))
     } catch (fault: JSON.ParseError) {
         print(fault == JSON.ParseError.TypeMismatch)

@@ -2,7 +2,7 @@ import {parseRows, parseIntegerRows} from "./generic-forward"
 
 fn expectIntegerError(text: string, expected: JSON.ParseError) {
     try {
-        const rows = try parseIntegerRows(text)
+        const rows = parseIntegerRows(text)
         assert(len(rows) < 0)
     } catch (error: JSON.ParseError) {
         assertEqual(error, expected)
@@ -11,7 +11,7 @@ fn expectIntegerError(text: string, expected: JSON.ParseError) {
 
 fn expectFloatRange(text: string) {
     try {
-        const rows = try JSON.parse<Array<Map<string, f64>>>(text)
+        const rows = JSON.parse<Array<Map<string, f64>>>(text)
         assert(len(rows) < 0)
     } catch (error: JSON.ParseError) {
         assertEqual(error, JSON.ParseError.OutOfRange)
@@ -43,7 +43,7 @@ expectIntegerError("[true,]", JSON.ParseError.InvalidSyntax)
 expectIntegerError("[{}] false", JSON.ParseError.InvalidSyntax)
 expectFloatRange("[{},{\"ratio\":1e309}]")
 try {
-    const rows = try parseRows<Array<Map<string, string>>?>("[{\"v\":\"雪\"},{\"v\":null}]")
+    const rows = parseRows<Array<Map<string, string>>?>("[{\"v\":\"雪\"},{\"v\":null}]")
     assert(rows != null && len(rows!) < 0)
 } catch (error: JSON.ParseError) {
     assertEqual(error, JSON.ParseError.TypeMismatch)
