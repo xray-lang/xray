@@ -2345,38 +2345,61 @@ static void c_unit_step_call(LirC *c, const XrLirInstructionView *v, uint32_t si
 
 /* A typed direct call into a step body. A pending child spills this caller as
  * an ordinary step call does. The finished result either rebuilds the
- * fieldless error for the error edge or carries the scalar to the value edge. */
+ * fieldless error for the error edge or publishes the value on the success edge. */
 static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
     XrLirBlockView normal;
     xr_lir_block_view(c->request->module, (XrLirBlock){c->request->module, c->function.id, v->edges[0].target}, &normal);
     const char *result = c->task_live ? "dependency" : "xrl_invoked";
+    const bool nullable_bytes = xr_lir_nullable_array_element(c->request->module, v->type) == XR_LIR_U8;
+    if (nullable_bytes) c_values_ensure(c, site);
     if (c->task_live) {
         ++c->task_pc;
+        if (nullable_bytes) c_format(c, "    bool xrl_borrowed_invoke%" PRIu32 " = false;\n", c->task_pc);
         c_text(c, "    { XrtTaskStep child = "); c_fresh_step_call(c, v->callee);
         c_step_call_arguments(c, v, false);
         c_text(c, ");\n      if (child.wait_for) {\n");
         c_spill_step_caller(c, site);
         c_task_save(c, site);
         c_text(c, "        return child;\n      }\n      dependency = child.result;\n    }\n");
-        c_format(c, "    if (dependency.kind != XRT_TASK_ERROR && (dependency.kind != XRT_TASK_VALUE || dependency.failure))\n"
-            "        xrt_native_task_check_result(dependency, %" PRIu32 ");\n    goto xrl_ready%" PRIu32 ";\n",
-            site, c->task_pc);
+        if (!nullable_bytes)
+            c_format(c, "    if (dependency.kind != XRT_TASK_ERROR && (dependency.kind != XRT_TASK_VALUE || dependency.failure))\n"
+                "        xrt_native_task_check_result(dependency, %" PRIu32 ");\n", site);
+        c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
         c_task_restore(c, site);
+        if (nullable_bytes) {
+            c->array_frame_block = 0;
+            c_values_ensure(c, site);
+            c_format(c, "    xrl_borrowed_invoke%" PRIu32 " = true;\n", c->task_pc);
+        }
         c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
     } else {
         c_text(c, "    { XrtTaskResult xrl_invoked = xrt_native_task_drive_step("); c_fresh_step_call(c, v->callee);
         c_step_call_arguments(c, v, false);
         c_format(c, "), %" PRIu32 ");\n", site);
     }
-    c_task_error_edge(c, &v->edges[1], result, site);
     uint32_t produced = xr_lir_edge_parameter_offset(v, 0);
-    if (produced) {
-        c_text(c, "    ");
-        c_value(c, normal.parameters[0]);
-        c_format(c, " = (%s)%s.value;\n", c_type(c, c_value_type(c, normal.parameters[0])), result);
+    if (nullable_bytes) {
+        /* Emit the owned success edge before the error edge. The common
+         * home stream visits transfers in that order within a block. */
+        c_format(c, "    if (%s.kind != XRT_TASK_ERROR || %s.failure) {\n", result, result);
+        c_format(c, "    xrt_native_task_receive_nullable_bytes(%s, ", result);
+        if (c->task_live) c_format(c, "xrl_borrowed_invoke%" PRIu32, c->task_pc);
+        else c_text(c, "false");
+        c_nullable_destination(c, normal.parameters[0], site);
+    } else {
+        c_task_error_edge(c, &v->edges[1], result, site);
+        if (produced) {
+            c_text(c, "    ");
+            c_value(c, normal.parameters[0]);
+            c_format(c, " = (%s)%s.value;\n", c_type(c, c_value_type(c, normal.parameters[0])), result);
+        }
     }
     c_edge(c, &v->edges[0], 1, site, produced);
+    if (nullable_bytes) {
+        c_text(c, "    }\n");
+        c_task_error_edge(c, &v->edges[1], result, site);
+    }
     if (!c->task_live) c_text(c, "    }\n");
 }
 

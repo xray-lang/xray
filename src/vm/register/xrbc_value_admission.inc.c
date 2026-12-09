@@ -973,7 +973,8 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
             return rbc_value_host_nullable_backing(module,code,result,element->kind);
         /* These exact backings use the same tag and distinct landing owners as host results. */
         if (element->kind==XRT_VALUE_ARRAY_BOOL || element->kind==XRT_VALUE_ARRAY_I64 ||
-            element->kind==XRT_VALUE_ARRAY_F64 || element->kind==XRT_VALUE_ARRAY_STRING)
+            element->kind==XRT_VALUE_ARRAY_U8 || element->kind==XRT_VALUE_ARRAY_F64 ||
+            element->kind==XRT_VALUE_ARRAY_STRING)
             return rbc_value_host_nullable_backing(module,code,result,element->kind);
         if (element->kind==XRT_VALUE_ARRAY_INLINE && element->element && element->element<type->nullable_element &&
             ((image->types[element->element-1].kind==XRT_VALUE_RECORD &&

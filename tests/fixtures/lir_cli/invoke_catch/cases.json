@@ -4,6 +4,11 @@
     "stdout": "7\n11\n11\n99\n13\n7\n11\n42\n13\n",
     "stderr": ""
   },
+  "nullable_byte_array": {
+    "exit": 0,
+    "stdout": "255\n0\ntrue\nInvalid\n",
+    "stderr": ""
+  },
   "ordered_propagation": {
     "exit": 1,
     "stdout": "11\n22\n",

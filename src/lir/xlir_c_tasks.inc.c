@@ -130,12 +130,13 @@ static bool c_compact_recursive_step(LirC *c, uint32_t id, const XrLirFunctionDa
     return recursive;
 }
 
-/* A typed step callee returns its fieldless error as an error result. Only a
- * scalar result travels beside it, so the caller needs no landing. */
+/* A typed step returns its fieldless error separately from its success value.
+ * Nullable bytes reuse the existing owned step result and caller landing. */
 static bool c_step_invoke_callee(const LirC *c, uint32_t callee) {
     const XrLirFunctionData *f = &c->request->module->functions[callee - 1];
     return xr_lir_fieldless_error(c->request->module, f->error, NULL) && !f->cleanup_owner &&
-        (f->result == XR_LIR_UNIT || f->result == XR_LIR_I64 || f->result == XR_LIR_U64);
+        (f->result == XR_LIR_UNIT || f->result == XR_LIR_I64 || f->result == XR_LIR_U64 ||
+            xr_lir_nullable_array_element(c->request->module, f->result) == XR_LIR_U8);
 }
 
 static bool c_step_invoke(const LirC *c, uint32_t caller, const XrLirInstructionView *v) {
@@ -224,7 +225,7 @@ static void c_task_calls(LirC *c) {
                         continue;
                     }
                     if (v->op == XR_LIR_INVOKE && !c_step_invoke_callee(c, v->callee)) {
-                        c_error(c, XR_LIR_C_UNSUPPORTED, "typed suspending call requires a scalar result and a fieldless error");
+                        c_error(c, XR_LIR_C_UNSUPPORTED, "typed suspending call requires a supported result and a fieldless error");
                         return;
                     }
                     if (v->op != XR_LIR_CALL && v->op != XR_LIR_CALL_INDIRECT &&
@@ -278,6 +279,8 @@ static void c_task_calls(LirC *c) {
                 }
                 if ((v->op != XR_LIR_CALL && !c_step_invoke(c, id, v)) || !c_task_step(c, v->callee) ||
                     !c_located(&v->source)) continue;
+                /* An owned Invoke already reserves its location at admission. */
+                if (v->op == XR_LIR_INVOKE && c_status_result_point(c, v->type)) continue;
                 if (c->location_count == UINT32_MAX) {
                     c_error(c, XR_LIR_C_UNSUPPORTED, "task call source map overflow");
                     return;
