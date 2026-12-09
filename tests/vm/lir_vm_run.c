@@ -17,6 +17,8 @@
 #include "../lir/lir_host_loop_fixture.h"
 #include "vm/register/xrbc_lir.h"
 #include "lir_vm_result_report.h"
+#include "os/os_thread.h"
+#include "os/os_time.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -193,9 +195,68 @@ static int run_test_session(XrRbcTestSession *session, uint32_t action_count, bo
     return result;
 }
 
+typedef struct ExecutionDeadline {
+    xr_mutex_t lock;
+    xr_cond_t changed;
+    uint64_t start;
+    bool finished;
+} ExecutionDeadline;
+
+static uint64_t execution_remaining(const ExecutionDeadline *deadline) {
+    const uint64_t duration = UINT64_C(2000000000);
+    uint64_t now = xr_time_monotonic_ns();
+    if (now < deadline->start || now - deadline->start >= duration) return 0;
+    return duration - (now - deadline->start);
+}
+
+static _Noreturn void execution_deadline_exceeded(void) {
+    static const char message[] = "lir_vm_run: prepared execution exceeded its 2 second deadline\n";
+    (void)xrt_io_write(2, message, sizeof(message) - 1);
+    _Exit(124);
+}
+
+static void *watch_execution_deadline(void *context) {
+    ExecutionDeadline *deadline = context;
+    xr_mutex_lock(&deadline->lock);
+    while (!deadline->finished) {
+        uint64_t remaining = execution_remaining(deadline);
+        if (!remaining) execution_deadline_exceeded();
+        (void)xr_cond_wait_for_ns(&deadline->changed, &deadline->lock, remaining);
+    }
+    xr_mutex_unlock(&deadline->lock);
+    return NULL;
+}
+
+/* A timeout retires this dedicated test process. Its compiler input is already
+ * retired, and ordinary completion must still retire every VM owner in process. */
+static XrRbcOutcome *run_with_execution_deadline(XrRbcExecution *execution) {
+    ExecutionDeadline deadline = {0};
+    xr_thread_t watchdog;
+    xr_mutex_init(&deadline.lock);
+    xr_cond_init(&deadline.changed);
+    deadline.start = xr_time_monotonic_ns();
+    if (!deadline.start || !xr_thread_create(&watchdog, watch_execution_deadline, &deadline)) {
+        fputs("lir_vm_run: cannot start execution deadline\n", stderr);
+        _Exit(2);
+    }
+    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+    xr_mutex_lock(&deadline.lock);
+    if (!execution_remaining(&deadline)) execution_deadline_exceeded();
+    deadline.finished = true;
+    xr_cond_signal(&deadline.changed);
+    xr_mutex_unlock(&deadline.lock);
+    if (xr_thread_join(watchdog, NULL) != 0) {
+        fputs("lir_vm_run: cannot retire execution deadline\n", stderr);
+        _Exit(2);
+    }
+    xr_cond_destroy(&deadline.changed);
+    xr_mutex_destroy(&deadline.lock);
+    return outcome;
+}
+
 int main(int argc, char **argv) {
     bool twice = false, optimize = false, test_plan = false, retry_first = false, defer_close = false;
-    bool hosted = false;
+    bool hosted = false, execution_deadline = false;
     SessionRequestMode mode = SESSION_REQUEST_NONE;
     bool valid = argc >= 2 && argc <= 8;
     const char *stdlib = NULL, *test_name = NULL, *session_name = NULL, *roams = NULL;
@@ -208,6 +269,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--test") && !test_name && i + 1 < argc) test_name = argv[++i];
         else if (!strcmp(argv[i], "--test-plan") && !test_plan) test_plan = true;
         else if (!strcmp(argv[i], "--hosted") && !hosted) hosted = true;
+        else if (!strcmp(argv[i], "--execution-deadline") && !execution_deadline) execution_deadline = true;
         else if (!strcmp(argv[i], "--test-session") && !session_name && i + 1 < argc)
             session_name = argv[++i];
         else if (!strcmp(argv[i], "--retry-first") && !retry_first) retry_first = true;
@@ -217,13 +279,14 @@ int main(int argc, char **argv) {
             if (mode == SESSION_REQUEST_NONE) valid = false;
         } else valid = false;
     }
-    if (!valid || (roams && (twice || hosted || test_name || test_plan || session_name)) ||
+    if (!valid || (execution_deadline && (roams || twice || hosted || test_name || test_plan || session_name)) ||
+        (roams && (twice || hosted || test_name || test_plan || session_name)) ||
         (test_plan && test_name) || (session_name && (test_plan || test_name || twice)) ||
         (hosted && (test_plan || test_name || session_name || twice)) ||
         ((retry_first || defer_close || mode != SESSION_REQUEST_NONE) && !session_name) ||
         (retry_first && defer_close) || (mode != SESSION_REQUEST_NONE && (retry_first || defer_close))) {
         fputs("usage: lir_vm_run <source.xr> [--twice] [--optimize] [--stdlib <directory>] "
-            "[--root-roams 0|1 | --hosted | --test NAME | --test-plan | --test-session NAME "
+            "[--root-roams 0|1 | --hosted | --execution-deadline | --test NAME | --test-plan | --test-session NAME "
             "[--retry-first | --defer-close | --allow-action | --cancel-action]]\n", stderr);
         return 2;
     }
@@ -254,6 +317,8 @@ int main(int argc, char **argv) {
             const XrtHostLoop loop = host_loop_fixture(&host);
             outcome = xr_rbc_execution_run_hosted(execution, &loop, host_loop_run, &host, receives_temp);
             host_loop_destroy(&host);
+        } else if (status == XR_RBC_OK && execution_deadline) {
+            outcome = run_with_execution_deadline(execution);
         } else if (status == XR_RBC_OK) {
             outcome = xr_rbc_execution_run(execution);
         }
@@ -273,11 +338,11 @@ int main(int argc, char **argv) {
                 _Exit(1);
             }
         }
-        result = (test_name || test_plan || hosted) && report_test_failure(outcome) ? 1 :
+        result = (test_name || test_plan || hosted || execution_deadline) && report_test_failure(outcome) ? 1 :
             lir_vm_result_report(outcome, status);
         xr_rbc_outcome_free(&outcome);
-        if (hosted && retired != XR_OS_IO_OK) {
-            fputs("hosted execution did not retire\n", stderr);
+        if ((hosted || execution_deadline) && retired != XR_OS_IO_OK) {
+            fputs(hosted ? "hosted execution did not retire\n" : "timed execution did not retire\n", stderr);
             result = 2;
         }
     }

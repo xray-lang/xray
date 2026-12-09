@@ -41,6 +41,11 @@ add_test(NAME test_lir_cli_module_state
 set_tests_properties(test_lir_cli_module_state PROPERTIES
     TIMEOUT 180 PROCESSORS 1 RUN_SERIAL TRUE LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_stdlib_data_seed_replay
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/fuzz/replay_stdlib_data_seeds.py
+        --vm-runner $<TARGET_FILE:lir_vm_run> --output ${PROJECT_BINARY_DIR}/stdlib-data-seed-replay)
+set_tests_properties(test_stdlib_data_seed_replay PROPERTIES TIMEOUT 140 LABELS "cli;stdlib;security;vm")
+
 add_test(NAME test_lir_cli_array_native
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_array_native.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
