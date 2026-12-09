@@ -62,7 +62,7 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
         data = inventory.build_inventory(ROOT)
         private = [row for row in data["items"] if row.get("internal")]
         expected = {"crypto": 2, "io": 37, "math": 28, "mem": 19,
-                    "net": 34, "os": 23, "path": 3, "regex": 2, "runtime": 5,
+                    "net": 35, "os": 23, "path": 3, "regex": 2, "runtime": 5,
                     "sys": 18, "time": 5}
         self.assertEqual(sum(expected.values()), len(private))
         self.assertEqual(expected, {module: sum(row["namespace"] == module for row in private)
@@ -72,6 +72,7 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
         self.assertIn("net.__connLastCode", net_symbols)
         self.assertNotIn("net.__lastConnectCode", net_symbols)
         signatures = {
+            "net.__connIoCode": "(conn: NetConn): i64",
             "net.__tcpReadOwned": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
             "net.__tlsReadOwned": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
             "sys.__onceGate": "(): Atomic<bool>",
