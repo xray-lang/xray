@@ -46,7 +46,8 @@ static bool map_shape(const XrtMapBacking *map) {
 static bool map_scalar_shape(const XrtMapBacking *map) {
     return xrt_backing_collection_matches((const XrtManagedHeader *)map, XRT_VALUE_MAP_STRING_I64) && map_shape(map);
 }
-static XrtManagedStatus map_snapshot_fill(XrtArrayBacking *array, const XrtMapBacking *map, XrtBackingArrayKind kind) {
+static XrtManagedStatus map_snapshot_fill(XrtArrayBacking *array, const XrtMapBacking *map,
+    XrtBackingArrayKind kind, bool keys) {
     size_t count = 0;
     for (size_t i = 0; i < map->order_count; ++i) {
         size_t ordinal = map->rows[i].order;
@@ -55,9 +56,11 @@ static XrtManagedStatus map_snapshot_fill(XrtArrayBacking *array, const XrtMapBa
         const XrtMapBackingRow *entry = &map->rows[ordinal - 1];
         if (!entry->key || entry->entry_order != i) return XRT_MANAGED_ARGUMENT;
         if (kind == XRT_BACKING_ARRAY_STRING) {
-            XrtManagedHeader *key = &entry->key->managed;
-            if (!xrt_managed_retain(key)) return XRT_MANAGED_REFCOUNT;
-            memcpy(array->elements + count * sizeof(key), &key, sizeof(key));
+            XrtStringBacking *string = keys ? entry->key : entry->string_value;
+            if (!string) return XRT_MANAGED_ARGUMENT;
+            XrtManagedHeader *owner = &string->managed;
+            if (!xrt_managed_retain(owner)) return XRT_MANAGED_REFCOUNT;
+            memcpy(array->elements + count * sizeof(owner), &owner, sizeof(owner));
         } else if (kind == XRT_BACKING_ARRAY_BOOL) {
             if ((uint64_t)entry->value > 1) return XRT_MANAGED_ARGUMENT;
             array->elements[count] = (uint8_t)entry->value;
@@ -73,12 +76,12 @@ XR_FUNCDEF XrtManagedStatus xrt_map_backing_snapshot_held(XrtManagedFrame *frame
     bool integer = xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_I64);
     bool boolean = !integer && xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_BOOL);
     bool floating = !integer && !boolean && xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_F64);
-    XrtBackingArrayKind kind = keys ? XRT_BACKING_ARRAY_STRING : boolean ? XRT_BACKING_ARRAY_BOOL :
+    bool strings = xrt_map_string_value_matches(owner);
+    XrtBackingArrayKind kind = keys || strings ? XRT_BACKING_ARRAY_STRING : boolean ? XRT_BACKING_ARRAY_BOOL :
         floating ? XRT_BACKING_ARRAY_F64 : XRT_BACKING_ARRAY_I64;
     if (!types || !types->arrays[kind] ||
-        !(integer || boolean || floating ||
-          (keys && (xrt_map_string_value_matches(owner) || xrt_map_json_value_plan(owner) ||
-              xrt_map_record_value_plan(owner)))) ||
+        !(integer || boolean || floating || strings ||
+          (keys && (xrt_map_json_value_plan(owner) || xrt_map_record_value_plan(owner)))) ||
         !map_shape(map))
         return XRT_MANAGED_ARGUMENT;
     size_t stride = xrt_backing_array_stride(kind);
@@ -87,11 +90,11 @@ XR_FUNCDEF XrtManagedStatus xrt_map_backing_snapshot_held(XrtManagedFrame *frame
     size_t bytes = sizeof(XrtArrayBacking) + map->length * stride;
     XrtManagedStatus status = xrt_managed_slot_prepare(frame, slot, types->arrays[kind], bytes, &pending);
     if (status == XRT_MANAGED_OK) {
-        status = map_snapshot_fill((XrtArrayBacking *)pending, map, kind);
+        status = map_snapshot_fill((XrtArrayBacking *)pending, map, kind, keys);
         if (status == XRT_MANAGED_OK) status = xrt_managed_slot_commit(frame, slot);
         if (status != XRT_MANAGED_OK)
             XR_CHECK(xrt_managed_slot_abort(frame, slot) == XRT_MANAGED_OK,
-                "a failed Map snapshot retires every pending key owner");
+                "a failed Map snapshot retires every retained string owner");
     }
     return status;
 }
