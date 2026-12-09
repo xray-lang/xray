@@ -4,7 +4,9 @@
  * Licensed under the MIT License
  */
 
-typedef enum ReadCase { READ_DATA, READ_DEADLINE, READ_CANCEL, READ_CLOSE, READ_RESET, READ_HALF_CLOSE } ReadCase;
+typedef enum ReadCase {
+    READ_DATA, READ_DEADLINE, READ_CANCEL, READ_CLOSE, READ_RESET, READ_HALF_CLOSE, READ_INTO
+} ReadCase;
 typedef struct TcpReadProbe {
     ReadCase mode;
     uint16_t port;
@@ -82,7 +84,7 @@ static XrtTaskStep resume_read_control(void *context, XrtTaskResult wake) {
         probe->peer = XR_INVALID_SOCKET;
         break;
     }
-    case READ_DEADLINE: CHECK(false); break;
+    case READ_DEADLINE: case READ_INTO: CHECK(false); break;
     }
     return (XrtTaskStep){0};
 }
@@ -91,6 +93,12 @@ static XrtTaskStep start_read_control(void *context, uint32_t role, const int64_
     (void)role; (void)args;
     CHECK(!count);
     return resume_read_control(context, (XrtTaskResult){0});
+}
+
+static void publish_into_tcp_peer(void *context) {
+    TcpReadProbe *probe = context;
+    CHECK(xr_socket_send(probe->peer, into_payload, sizeof(into_payload)) == sizeof(into_payload));
+    CHECK(shutdown(probe->peer, XR_SHUT_WR) == 0);
 }
 
 static void read_tcp_loopback(void *context) {
@@ -122,6 +130,14 @@ static void read_tcp_loopback(void *context) {
     XrtNetPoller *poller = NULL;
     XrtBillingOwner *billing = scheduler->billing;
     CHECK(xrt_net_poller_for_execution(scheduler, billing, &poller) == XRT_MANAGED_OK);
+    if (probe->mode == READ_INTO) {
+        check_native_read_into(probe->connection, plan, publish_into_tcp_peer, probe);
+        CHECK(xrt_connect_socket_close(probe->connection, plan) == XRT_MANAGED_OK);
+        CHECK(!xrt_billing_finalizer_count(billing) && !socket_is_open(probe->descriptor));
+        CHECK(xr_closesocket(probe->peer) == 0);
+        CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+        return;
+    }
 
     memcpy(probe->bytes, read_sentinel, sizeof(probe->bytes));
     const uint64_t deadline = xr_time_monotonic_ms() + (probe->mode == READ_DEADLINE ? 70u : 3000u);
@@ -223,7 +239,7 @@ static void test_tcp_read(const XrtLocationOwner *locations) {
     const struct { ReadCase mode; uint8_t workers; } cases[] = {
         {READ_DATA,1}, {READ_DEADLINE,1}, {READ_CANCEL,1}, {READ_CLOSE,1}, {READ_RESET,1},
         {READ_DATA,4}, {READ_CANCEL,4},
-        {READ_HALF_CLOSE,1}, {READ_HALF_CLOSE,4},
+        {READ_HALF_CLOSE,1}, {READ_HALF_CLOSE,4}, {READ_INTO,1}, {READ_INTO,4},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
         TcpReadProbe probe = {.mode=cases[i].mode,.workers=cases[i].workers};
@@ -236,4 +252,5 @@ static void test_tcp_read(const XrtLocationOwner *locations) {
         CHECK(xr_closesocket(probe.listener) == 0);
     }
     puts("TCP read: binary short reads, EOF, timeout, cancellation, alias close, reset, and write half-close");
+    puts("TCP read into: active-place publication, preserved capacity, COW, timeout, and clean EOF");
 }

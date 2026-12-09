@@ -329,6 +329,16 @@ static void exchange_managed_stream(XrtTlsStream *stream) {
 
 #include "test_tls_native_write.inc.c"
 
+#define XR_TEST_NET_READ_INTO_TLS
+#include "test_native_read_into.inc.c"
+#undef XR_TEST_NET_READ_INTO_TLS
+
+static void publish_into_tls_peer(void *context) {
+    (void)context;
+    FILE *notice = fopen("read-armed", "wb");
+    CHECK(notice && fclose(notice) == 0);
+}
+
 static void managed_execution(void *userdata) {
     const TlsExecutionProbe *probe = userdata;
     XrtBillingOwner *billing = NULL;
@@ -419,6 +429,8 @@ static void managed_execution(void *userdata) {
         CHECK(tls_status == XR_OS_TLS_CONNECTED && xrt_billing_finalizer_count(billing) == 1);
         if (!strncmp(probe->mode, "managed-async-write", sizeof("managed-async-write") - 1))
             consume_tls_write(poller, owner, connection.plan, billing, probe->mode);
+        else if (!strcmp(probe->mode, "managed-async-read-into"))
+            check_native_read_into(owner, connection.plan, publish_into_tls_peer, NULL);
         else consume_tls_read(poller, owner, connection.plan, billing, probe->mode);
         xrt_net_poller_drop(&poller);
     } else

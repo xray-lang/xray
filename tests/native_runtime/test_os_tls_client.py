@@ -270,7 +270,8 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
                             assert tls.recv(1) == b""
                             with tls.unwrap():
                                 observations.append("close alert")
-                        elif mode in ("managed-async-read", "managed-async-eof", "managed-async-truncated"):
+                        elif mode in ("managed-async-read", "managed-async-eof", "managed-async-truncated",
+                                      "managed-async-read-into"):
                             deadline = monotonic() + 5
                             while not notice.is_file() and monotonic() < deadline:
                                 sleep(0.001)
@@ -280,6 +281,11 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
                                 observations.append(tls.recv(1))
                             elif mode == "managed-async-eof":
                                 observations.append("send close alert")
+                                with tls.unwrap():
+                                    observations.append("peer close alert")
+                            elif mode == "managed-async-read-into":
+                                tls.sendall(bytes([255, 128, 0, 65, 66, 0]))
+                                observations.append("payload before close alert")
                                 with tls.unwrap():
                                     observations.append("peer close alert")
                             else:
@@ -321,6 +327,7 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
             "managed-cancel": ["transport closed"],
             "managed-reject": ["verification failed"],
             "managed-async-read": ["verified", "transport closed"],
+            "managed-async-read-into": ["verified", "payload before close alert", "transport closed"],
             "managed-async-eof": ["verified", "send close alert", "transport closed"],
             "managed-async-truncated": ["verified", "transport eof without alert"],
             "managed-async-close": ["verified", "transport closed"],
@@ -552,7 +559,7 @@ def main():
                 check_managed_write(binary, workspace, mode, ordinary_workers=ordinary_workers)
             for mode in ("managed-async-read", "managed-async-close", "managed-async-alias-close",
                          "managed-async-abandon-read", "managed-async-register-oom", "managed-async-cancel", "managed-async-timeout",
-                         "managed-async-eof", "managed-async-truncated"):
+                         "managed-async-eof", "managed-async-truncated", "managed-async-read-into"):
                 check_managed(binary, workspace, mode, ordinary_workers=ordinary_workers)
             for mode in ("server-exchange", "server-reject", "server-close", "server-cancel", "server-timeout"):
                 check_managed_server(binary, workspace, mode, ordinary_workers=ordinary_workers)

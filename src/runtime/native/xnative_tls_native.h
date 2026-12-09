@@ -7,6 +7,7 @@
 #define XNATIVE_TLS_NATIVE_H
 
 #include "xnative_value_plan.h"
+#include "xnative_net_read.h"
 #include "xray_native_net_tls.h"
 
 /* The register engine already holds the exact bound connection plan. */
@@ -17,6 +18,9 @@ XR_FUNC XrtManagedStatus xrt_net_tls_read_begin(XrtNativeTlsReadWait *, const Xr
     const XrtValuePlan *, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_net_stream_read_begin(XrtNativeStreamReadWait *, const XrtNativeTcpReadCall *,
     const XrtValuePlan *, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_net_stream_read_begin_reserved(XrtNativeStreamReadWait *,
+    const XrtNativeTcpReadCall *, const XrtValuePlan *, XrtManagedHeader **provided, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_net_stream_read_collect(XrtNativeStreamReadWait *, XrtNetReadResult *);
 XR_FUNC XrtManagedStatus xrt_net_stream_write_begin(XrtNativeStreamWriteWait *, const XrtNativeTcpWriteCall *,
     const XrtValuePlan *, uint32_t source);
 

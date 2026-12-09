@@ -146,6 +146,7 @@ typedef struct XrtNativeTlsReadRequest {
     XrtTlsReadTask task;
     XrtManagedHeader *array;
     XrtTaskResult cancellation;
+    size_t maximum;
     uint32_t source;
 } XrtNativeTlsReadRequest;
 
@@ -157,8 +158,8 @@ static void tls_read_request_drop(XrtNativeTlsReadRequest *request) {
     xrt_billing_owner_drop(billing);
 }
 
-XR_FUNC XrtManagedStatus xrt_net_tls_read_begin(XrtNativeTlsReadWait *wait, const XrtNativeTlsReadCall *call,
-    const XrtValuePlan *plan, uint32_t source) {
+static XrtManagedStatus native_tls_read_begin_reserved(XrtNativeTlsReadWait *wait, const XrtNativeTlsReadCall *call,
+    const XrtValuePlan *plan, XrtManagedHeader **provided, uint32_t source) {
     if (!wait || wait->request || wait->ready || !call || !call->connection || call->maximum <= 0 ||
         call->deadline_ms < 0 || !xrt_class_backing_matches(call->connection, plan)) return XRT_MANAGED_ARGUMENT;
     const size_t capacity = (size_t)call->maximum;
@@ -179,14 +180,14 @@ XR_FUNC XrtManagedStatus xrt_net_tls_read_begin(XrtNativeTlsReadWait *wait, cons
         return XRT_MANAGED_REFCOUNT;
     }
     XrtNativeTlsReadRequest *request = memory;
-    *request = (XrtNativeTlsReadRequest){.billing=billing,.scheduler=scheduler,.source=source};
+    *request = (XrtNativeTlsReadRequest){.billing=billing,.scheduler=scheduler,.source=source,.maximum=capacity};
     if (xrt_sched_cancel_due(scheduler) && xrt_native_task_take_cancel(source, &request->cancellation)) {
         wait->request = request;
         return XRT_MANAGED_OK;
     }
 
     XrtNetPoller *poller = NULL;
-    status = xrt_net_read_reserve(values, capacity, &request->array);
+    status = xrt_net_read_storage(values, billing, capacity, provided, &request->array);
     if (status == XRT_MANAGED_OK) status = xrt_net_poller_for_execution(scheduler, billing, &poller);
     const uint64_t deadline = call->deadline_ms ? (uint64_t)call->deadline_ms : UINT64_MAX;
     if (status == XRT_MANAGED_OK) status = xrt_tls_read_task_begin(&request->task, poller, call->connection,
@@ -198,6 +199,11 @@ XR_FUNC XrtManagedStatus xrt_net_tls_read_begin(XrtNativeTlsReadWait *wait, cons
     wait->request = request;
     wait->ready = xrt_tls_read_task_step(&request->task, (XrtTaskResult){0}, source);
     return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_net_tls_read_begin(XrtNativeTlsReadWait *wait, const XrtNativeTlsReadCall *call,
+    const XrtValuePlan *plan, uint32_t source) {
+    return native_tls_read_begin_reserved(wait, call, plan, NULL, source);
 }
 
 XRAY_API XrtManagedStatus xrt_native_net_tls_read_begin(XrtNativeTlsReadWait *wait, const XrtNativeTlsReadCall *call,
@@ -221,46 +227,68 @@ XRAY_API void xrt_native_net_tls_read_drop(XrtNativeTlsReadWait *wait) {
     if (request) tls_read_request_drop(request);
 }
 
-static void tls_io_require_outcome(XrOsTlsStatus outcome, uint32_t source) {
+static XrtManagedStatus tls_io_status(XrOsTlsStatus outcome) {
     switch (outcome) {
     case XR_OS_TLS_READ: case XR_OS_TLS_WRITTEN: case XR_OS_TLS_EOF:
     case XR_OS_TLS_TIMEOUT: case XR_OS_TLS_CLOSED: case XR_OS_TLS_CANCELLED:
-    case XR_OS_TLS_PROTOCOL: case XR_OS_TLS_VERIFY: case XR_OS_TLS_CONFIG: case XR_OS_TLS_IO: return;
-    case XR_OS_TLS_OOM: xrt_native_managed_failure(XRT_MANAGED_OOM, source);
-    case XR_OS_TLS_LIMIT: xrt_native_managed_failure(XRT_MANAGED_LIMIT, source);
-    case XR_OS_TLS_OVERFLOW: xrt_native_managed_failure(XRT_MANAGED_OVERFLOW, source);
-    case XR_OS_TLS_INVALID: xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    default: xrt_value_failure(XR_XIR_VALUE_IO, source);
+    case XR_OS_TLS_PROTOCOL: case XR_OS_TLS_VERIFY: case XR_OS_TLS_CONFIG: case XR_OS_TLS_IO:
+        return XRT_MANAGED_OK;
+    case XR_OS_TLS_OOM: return XRT_MANAGED_OOM;
+    case XR_OS_TLS_LIMIT: return XRT_MANAGED_LIMIT;
+    case XR_OS_TLS_OVERFLOW: return XRT_MANAGED_OVERFLOW;
+    default: return XRT_MANAGED_ARGUMENT;
     }
+}
+
+static void tls_io_require_outcome(XrOsTlsStatus outcome, uint32_t source) {
+    XrtManagedStatus status = tls_io_status(outcome);
+    if (status == XRT_MANAGED_ARGUMENT && outcome != XR_OS_TLS_INVALID) xrt_value_failure(XR_XIR_VALUE_IO, source);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
+static XrtManagedStatus native_tls_read_collect(XrtNativeTlsReadWait *wait, XrtNetReadResult *result,
+    XrOsTlsStatus *outcome) {
+    if (!wait || !wait->request || wait->ready || !result || result->array ||
+        wait->request->scheduler != xrt_execution_tasks()) return XRT_MANAGED_ARGUMENT;
+    XrtNativeTlsReadRequest *request = wait->request;
+    XrtTlsReadResult actual = {.cancellation=request->cancellation,.outcome=XR_OS_TLS_CANCELLED};
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    if (actual.cancellation.kind != XRT_TASK_CANCELLED) {
+        XrtArrayBacking *bytes = (XrtArrayBacking *)request->array;
+        status = xrt_tls_read_task_finish(&request->task, bytes->elements, request->maximum, &actual);
+    }
+    if (status == XRT_MANAGED_OK) {
+        int64_t count = actual.outcome == XR_OS_TLS_READ ? (int64_t)actual.count :
+            actual.outcome == XR_OS_TLS_EOF ? 0 : -1;
+        *result = (XrtNetReadResult){.array=request->array,.count=count,.cancellation=actual.cancellation};
+        request->array = NULL;
+        *outcome = actual.outcome;
+    }
+    xrt_native_net_tls_read_drop(wait);
+    return status;
 }
 
 XRAY_API void xrt_native_net_tls_read_finish(XrtNativeTlsReadWait *wait, const XrtNativeFileResult *output,
     size_t temporary_owner_offset, uint32_t source) {
-    if (!wait || !wait->request || wait->ready || !output || wait->request->scheduler != xrt_execution_tasks())
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    XrtNativeTlsReadRequest *request = wait->request;
-    XrtTlsReadResult result = {.cancellation=request->cancellation};
-    if (result.cancellation.kind == XRT_TASK_CANCELLED) {
-        xrt_native_net_tls_read_drop(wait);
-        xrt_native_task_check_result(result.cancellation, source);
-        return;
-    }
+    if (!output) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     XrtHostNullablePlaces places = {0};
-    XrtManagedStatus status = xrt_net_read_prepare(output, temporary_owner_offset, &places);
-    XrtArrayBacking *array = (XrtArrayBacking *)request->array;
-    if (status == XRT_MANAGED_OK)
-        status = xrt_tls_read_task_finish(&request->task, array->elements, array->capacity, &result);
-    const bool present = status == XRT_MANAGED_OK && result.outcome == XR_OS_TLS_READ;
-    if (present) status = xrt_net_read_stage(&places, &request->array, result.count);
-    xrt_native_net_tls_read_drop(wait);
+    XrtNetReadResult result = {0};
+    XrOsTlsStatus outcome = XR_OS_TLS_INVALID;
+    XrtManagedStatus status = native_tls_read_collect(wait, &result, &outcome);
+    const XrtTaskResult cancellation = result.cancellation;
+    if (status == XRT_MANAGED_OK && cancellation.kind != XRT_TASK_CANCELLED)
+        status = xrt_net_read_prepare(output, temporary_owner_offset, &places);
+    const bool present = status == XRT_MANAGED_OK && result.count > 0 && cancellation.kind != XRT_TASK_CANCELLED;
+    if (present) status = xrt_net_read_stage(&places, &result.array, (size_t)result.count);
+    xrt_net_read_result_drop(&result);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    xrt_native_task_check_result(result.cancellation, source);
-    tls_io_require_outcome(result.outcome, source);
+    xrt_native_task_check_result(cancellation, source);
+    tls_io_require_outcome(outcome, source);
     xrt_net_read_publish(&places, present, source);
 }
 
-XR_FUNC XrtManagedStatus xrt_net_stream_read_begin(XrtNativeStreamReadWait *wait,
-    const XrtNativeTcpReadCall *call, const XrtValuePlan *plan, uint32_t source) {
+XR_FUNC XrtManagedStatus xrt_net_stream_read_begin_reserved(XrtNativeStreamReadWait *wait,
+    const XrtNativeTcpReadCall *call, const XrtValuePlan *plan, XrtManagedHeader **provided, uint32_t source) {
     if (!wait || wait->request || wait->ready || !call) return XRT_MANAGED_ARGUMENT;
     bool secure = false;
     XrtManagedStatus status = xrt_connect_socket_is_tls(call->connection, plan, &secure);
@@ -272,10 +300,10 @@ XR_FUNC XrtManagedStatus xrt_net_stream_read_begin(XrtNativeStreamReadWait *wait
     if (secure) {
         const XrtNativeTlsReadCall tls = { .image = call->image, .connection_type = call->connection_type,
             .connection = call->connection, .maximum = call->maximum, .deadline_ms = call->deadline_ms };
-        status = xrt_net_tls_read_begin(&wait->transport.tls, &tls, plan, source);
+        status = native_tls_read_begin_reserved(&wait->transport.tls, &tls, plan, provided, source);
         if (status == XRT_MANAGED_OK) wait->ready = wait->transport.tls.ready;
     } else {
-        status = xrt_net_tcp_read_begin(&wait->transport.tcp, call, plan, source);
+        status = xrt_net_tcp_read_begin_reserved(&wait->transport.tcp, call, plan, provided, source);
         if (status == XRT_MANAGED_OK) wait->ready = wait->transport.tcp.ready;
     }
     if (status == XRT_MANAGED_OK) {
@@ -283,6 +311,11 @@ XR_FUNC XrtManagedStatus xrt_net_stream_read_begin(XrtNativeStreamReadWait *wait
         wait->request = true;
     }
     return status;
+}
+
+XR_FUNC XrtManagedStatus xrt_net_stream_read_begin(XrtNativeStreamReadWait *wait,
+    const XrtNativeTcpReadCall *call, const XrtValuePlan *plan, uint32_t source) {
+    return xrt_net_stream_read_begin_reserved(wait, call, plan, NULL, source);
 }
 
 XRAY_API XrtManagedStatus xrt_native_net_stream_read_begin(XrtNativeStreamReadWait *wait,
@@ -310,6 +343,19 @@ XRAY_API void xrt_native_net_stream_read_finish(XrtNativeStreamReadWait *wait,
     if (wait->secure) xrt_native_net_tls_read_finish(&wait->transport.tls, output, offset, source);
     else xrt_native_net_tcp_read_finish(&wait->transport.tcp, output, offset, source);
     *wait = (XrtNativeStreamReadWait){0};
+}
+
+XR_FUNC XrtManagedStatus xrt_net_stream_read_collect(XrtNativeStreamReadWait *wait, XrtNetReadResult *result) {
+    if (!wait || !wait->request || wait->ready || !result || result->array) return XRT_MANAGED_ARGUMENT;
+    XrOsTlsStatus outcome = XR_OS_TLS_INVALID;
+    XrtManagedStatus status = wait->secure ? native_tls_read_collect(&wait->transport.tls, result, &outcome) :
+        xrt_net_tcp_read_collect(&wait->transport.tcp, result);
+    if (status == XRT_MANAGED_OK && wait->secure) {
+        status = tls_io_status(outcome);
+        if (status != XRT_MANAGED_OK) xrt_net_read_result_drop(result);
+    }
+    xrt_native_net_stream_read_drop(wait);
+    return status;
 }
 
 XRAY_API void xrt_native_net_stream_read_drop(XrtNativeStreamReadWait *wait) {

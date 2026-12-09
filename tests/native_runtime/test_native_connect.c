@@ -329,6 +329,7 @@ static XrtValueImagePlans *socket_binding(XrtBoundClass *binding) {
     return plans;
 }
 
+#include "test_native_read_into.inc.c"
 #include "test_native_tcp_read.inc.c"
 #include "test_native_tcp_write.inc.c"
 

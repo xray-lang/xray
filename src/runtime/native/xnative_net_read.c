@@ -5,6 +5,7 @@
  */
 #include "xnative_net_read.h"
 #include "base/xchecks.h"
+#include "base/xsigned_rc.h"
 #include "xnative_array_backing.h"
 #include "xnative_task_record.h"
 
@@ -14,6 +15,7 @@ typedef struct XrtNativeTcpReadRequest {
     XrtTcpRead *read;
     XrtManagedHeader *array;
     XrtTaskResult cancellation;
+    size_t maximum;
     uint32_t source;
 } XrtNativeTcpReadRequest;
 
@@ -31,6 +33,26 @@ XR_FUNC XrtManagedStatus xrt_net_read_reserve(XrtValueRoot *values, size_t capac
     if (status == XRT_MANAGED_OK) status = xrt_managed_slot_take(staging, 0, empty);
     XR_CHECK(xrt_managed_frame_leave(root, staging) == XRT_MANAGED_OK, "the read staging frame is complete");
     return status;
+}
+
+XR_FUNC XrtManagedStatus xrt_net_read_storage(XrtValueRoot *values, XrtBillingOwner *billing, size_t maximum,
+    XrtManagedHeader **provided, XrtManagedHeader **empty) {
+    if (!provided) return xrt_net_read_reserve(values, maximum, empty);
+    XrtManagedHeader *owner = *provided;
+    if (!empty || *empty || !xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_U8) ||
+        owner->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
+    const XrtArrayBacking *bytes = (const XrtArrayBacking *)owner;
+    if (bytes->capacity < maximum || bytes->length) return XRT_MANAGED_ARGUMENT;
+    if (!xr_signed_rc_unique(&owner->references)) return XRT_MANAGED_REFCOUNT;
+    *empty = owner;
+    *provided = NULL;
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNC void xrt_net_read_result_drop(XrtNetReadResult *result) {
+    if (!result) return;
+    xrt_managed_drop(result->array);
+    *result = (XrtNetReadResult){0};
 }
 
 XR_FUNC XrtManagedStatus xrt_net_read_prepare(const XrtNativeFileResult *output, size_t temporary,
@@ -69,11 +91,11 @@ static void tcp_read_request_drop(XrtNativeTcpReadRequest *request) {
 
 static XrtTaskHandle tcp_read_step(XrtNativeTcpReadRequest *request, XrtTaskResult wake) {
     XrtArrayBacking *array = (XrtArrayBacking *)request->array;
-    return xrt_tcp_read_step(request->read, array->elements, array->capacity, wake, request->source);
+    return xrt_tcp_read_step(request->read, array->elements, request->maximum, wake, request->source);
 }
 
-XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin(XrtNativeTcpReadWait *wait, const XrtNativeTcpReadCall *call,
-    const XrtValuePlan *plan, uint32_t source) {
+XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin_reserved(XrtNativeTcpReadWait *wait,
+    const XrtNativeTcpReadCall *call, const XrtValuePlan *plan, XrtManagedHeader **provided, uint32_t source) {
     if (!wait || wait->request || wait->ready || wait->rejected_limit || !call || !call->connection ||
         call->deadline_ms < 0 || !xrt_class_backing_matches(call->connection, plan)) return XRT_MANAGED_ARGUMENT;
     XrtValueRoot *values = xrt_value_root_active();
@@ -99,14 +121,14 @@ XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin(XrtNativeTcpReadWait *wait, cons
         return XRT_MANAGED_REFCOUNT;
     }
     XrtNativeTcpReadRequest *request = memory;
-    *request = (XrtNativeTcpReadRequest){.billing=billing,.scheduler=scheduler,.source=source};
+    *request = (XrtNativeTcpReadRequest){.billing=billing,.scheduler=scheduler,.source=source,.maximum=capacity};
     if (xrt_sched_cancel_due(scheduler) && xrt_native_task_take_cancel(source, &request->cancellation)) {
         wait->request = request;
         return XRT_MANAGED_OK;
     }
 
     XrtNetPoller *poller = NULL;
-    status = xrt_net_read_reserve(values, capacity, &request->array);
+    status = xrt_net_read_storage(values, billing, capacity, provided, &request->array);
     if (status == XRT_MANAGED_OK) status = xrt_net_poller_for_execution(scheduler, billing, &poller);
     if (status == XRT_MANAGED_OK)
         status = xrt_tcp_read_begin(&request->read, poller, call->connection, plan, (uint64_t)call->deadline_ms);
@@ -117,6 +139,11 @@ XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin(XrtNativeTcpReadWait *wait, cons
     wait->request = request;
     wait->ready = tcp_read_step(request, (XrtTaskResult){0});
     return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin(XrtNativeTcpReadWait *wait, const XrtNativeTcpReadCall *call,
+    const XrtValuePlan *plan, uint32_t source) {
+    return xrt_net_tcp_read_begin_reserved(wait, call, plan, NULL, source);
 }
 
 XRAY_API XrtManagedStatus xrt_native_net_tcp_read_begin(XrtNativeTcpReadWait *wait, const XrtNativeTcpReadCall *call,
@@ -140,32 +167,46 @@ XRAY_API void xrt_native_net_tcp_read_drop(XrtNativeTcpReadWait *wait) {
     if (request) tcp_read_request_drop(request);
 }
 
+XR_FUNC XrtManagedStatus xrt_net_tcp_read_collect(XrtNativeTcpReadWait *wait, XrtNetReadResult *result) {
+    if (!wait || wait->ready || !result || result->array) return XRT_MANAGED_ARGUMENT;
+    if (wait->rejected_limit && !wait->request) {
+        *wait = (XrtNativeTcpReadWait){0};
+        *result = (XrtNetReadResult){.count=-1};
+        return XRT_MANAGED_OK;
+    }
+    XrtNativeTcpReadRequest *request = wait->request;
+    if (!request || request->scheduler != xrt_execution_tasks()) return XRT_MANAGED_ARGUMENT;
+    XrtTcpReadResult actual = {.cancellation=request->cancellation};
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    int64_t count = -1;
+    if (actual.cancellation.kind != XRT_TASK_CANCELLED) {
+        status = xrt_tcp_read_finish(&request->read, &actual);
+        if (status == XRT_MANAGED_OK && actual.outcome == XRT_TCP_READ_BYTES) count = (int64_t)actual.count;
+        else if (status == XRT_MANAGED_OK && actual.outcome == XRT_TCP_READ_EOF) count = 0;
+    }
+    if (status == XRT_MANAGED_OK) {
+        *result = (XrtNetReadResult){.array=request->array,.count=count,.cancellation=actual.cancellation};
+        request->array = NULL;
+    }
+    xrt_native_net_tcp_read_drop(wait);
+    return status;
+}
+
 XRAY_API void xrt_native_net_tcp_read_finish(XrtNativeTcpReadWait *wait, const XrtNativeFileResult *output,
     size_t temporary_owner_offset, uint32_t source) {
-    if (wait && wait->rejected_limit && !wait->request && !wait->ready && output) {
-        *wait = (XrtNativeTcpReadWait){0};
-        XrtHostNullablePlaces places = {0};
-        XrtManagedStatus status = xrt_net_read_prepare(output, temporary_owner_offset, &places);
-        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-        xrt_net_read_publish(&places, false, source);
-        return;
-    }
-    if (!wait || !wait->request || wait->ready || !output || wait->request->scheduler != xrt_execution_tasks())
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    XrtNativeTcpReadRequest *request = wait->request;
-    XrtTcpReadResult result = {.cancellation=request->cancellation};
-    if (result.cancellation.kind == XRT_TASK_CANCELLED) {
-        xrt_native_net_tcp_read_drop(wait);
-        xrt_native_task_check_result(result.cancellation, source);
-        return;
-    }
+    if (!output) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     XrtHostNullablePlaces places = {0};
-    XrtManagedStatus status = xrt_net_read_prepare(output, temporary_owner_offset, &places);
-    if (status == XRT_MANAGED_OK) status = xrt_tcp_read_finish(&request->read, &result);
-    const bool present = status == XRT_MANAGED_OK && result.outcome == XRT_TCP_READ_BYTES;
-    if (present) status = xrt_net_read_stage(&places, &request->array, result.count);
-    xrt_native_net_tcp_read_drop(wait);
+    XrtNetReadResult result = {0};
+    XrtManagedStatus status = xrt_net_tcp_read_collect(wait, &result);
+    const XrtTaskResult cancellation = result.cancellation;
+    if (status == XRT_MANAGED_OK && cancellation.kind != XRT_TASK_CANCELLED)
+        status = xrt_net_read_prepare(output, temporary_owner_offset, &places);
+    const bool present = status == XRT_MANAGED_OK && result.count > 0 && cancellation.kind != XRT_TASK_CANCELLED;
+    if (present) status = xrt_net_read_stage(&places, &result.array, (size_t)result.count);
+    xrt_net_read_result_drop(&result);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    xrt_native_task_check_result(result.cancellation, source);
+    xrt_native_task_check_result(cancellation, source);
     xrt_net_read_publish(&places, present, source);
 }
+
+#include "xnative_net_read_into.inc.c"
