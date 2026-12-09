@@ -513,7 +513,7 @@ static inline bool xr_lir_record_array_element_supported(const XrLirModule *modu
 /* A record can keep a snapshot of the scheduler-leased Array. The common
  * value plan owns the backing; direct Task registers retain their own path. */
 static inline bool xr_lir_record_array_field_supported(const XrLirModule *m, XrLirType element, bool writable) {
-    return xr_lir_record_array_element_supported(m, element) ||
+    return element == XR_LIR_U8 || xr_lir_record_array_element_supported(m, element) ||
         (!writable && (element == XR_LIR_TASK_I64 || element == XR_LIR_TASK_UNIT || element == XR_LIR_TASK_STRING));
 }
 /* The caller consumes Checked's allocation-cycle result before admitting this shape. */
