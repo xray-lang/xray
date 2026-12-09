@@ -615,6 +615,15 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         state->state[access.window] = RBC_BITS;
         state->origin[access.window] = index + 1;
         return true;
+    case XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE: {
+        uint32_t group = code->locations[access.source].index;
+        if (state->state[group] != RBC_GROUP_CAPTURE_WATCHED || !rbc_bits_destination(state,access.window))
+            return false;
+        state->state[group] = RBC_GROUP_OWNED;
+        state->state[access.window] = RBC_BITS;
+        state->origin[access.window] = index + 1;
+        return true;
+    }
     case XR_RBC_VALUE_CHECKED_PIPE_READ:
         if (!rbc_value_flow_bits(state, code, access.source) || !rbc_value_flow_bits(state, code, access.index) ||
             !rbc_bits_destination(state, access.window)) return false;

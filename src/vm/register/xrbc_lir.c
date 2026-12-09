@@ -715,7 +715,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_SCOPE_JOIN_CHECK || i->op == XR_LIR_SCOPE_FINISH_OK ||
         i->op == XR_LIR_SCOPE_OPEN_FAILED || i->op == XR_LIR_SCOPE_RAISE_OPEN ||
         i->op == XR_LIR_SCOPE_SUBMIT_FAILED || i->op == XR_LIR_SCOPE_DRAIN_SUBMIT || i->op == XR_LIR_SCOPE_OPEN_STATUS ||
-        i->op == XR_LIR_SCOPE_WATCH_UNIT || i->op == XR_LIR_SCOPE_AWAIT_UNIT ||
+        i->op == XR_LIR_SCOPE_WATCH_UNIT || i->op == XR_LIR_SCOPE_AWAIT_UNIT || i->op == XR_LIR_SCOPE_WATCH_CAPTURE ||
         i->op == XR_LIR_TASK_YIELD || i->op == XR_LIR_SLEEP_GUARD || i->op == XR_LIR_SLEEP_RAISE ||
         i->op == XR_LIR_SLEEP || i->op == XR_LIR_GO || i->op == XR_LIR_PANIC_INFO_CODE || i->op == XR_LIR_PANIC_INFO_MESSAGE || i->op == XR_LIR_TASK_ERROR_EXACT ||
         i->op == XR_LIR_TASK_LOCAL_LOOKUP || i->op == XR_LIR_TASK_LOCAL_PUSH || i->op == XR_LIR_TASK_LOCAL_POP ||
@@ -1680,6 +1680,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_SCOPE_DRAIN_SUBMIT, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_SCOPE_WATCH_UNIT:
         return rbc_lir_emit(c, XR_RBC_SCOPE_WATCH_UNIT, c->slots[i->operands[0]], c->slots[i->operands[1]], 0, 0);
+    case XR_LIR_SCOPE_WATCH_CAPTURE:
+        return rbc_lir_emit(c, XR_RBC_SCOPE_WATCH_CAPTURE, c->slots[i->operands[0]], c->slots[i->operands[1]], 0, 0);
     case XR_LIR_SCOPE_AWAIT_UNIT:
         return rbc_lir_emit(c, XR_RBC_SCOPE_AWAIT_UNIT, c->slots[i->operands[0]], result, 0, 0);
     case XR_LIR_SCOPE_JOIN_CHECK:

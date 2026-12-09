@@ -12,7 +12,7 @@ struct XrtTaskScope {
     XrtScheduler *scheduler;
     XrtTaskScope *next, **link;
     XrtTask *members;
-    XrtTaskHandle join, observed_unit;
+    XrtTaskHandle join, observed;
     void *reserved_frame;
     XrtTaskFrameDrop reserved_drop;
     bool enclosing_mask, body_raised;
@@ -143,15 +143,15 @@ static void scope_record(XrtTaskScope *scope, XrtTaskResult result) {
         scope_cancel_members(scope,result.source_id);
 }
 
-static void scope_release_observed_unit(XrtTaskScope *scope) {
-    XrtTaskHandle task = scope->observed_unit;
-    scope->observed_unit = 0;
+static void scope_release_observed(XrtTaskScope *scope) {
+    XrtTaskHandle task = scope->observed;
+    scope->observed = 0;
     if (task) XR_CHECK(xrt_sched_unwind_release(scope->scheduler,task) == XRT_MANAGED_OK,
-        "scope releases its explicit Unit observation once");
+        "scope releases its explicit observation once");
 }
 
 static void scope_destroy(XrtTaskScope *scope, bool unwinding) {
-    scope_release_observed_unit(scope);
+    scope_release_observed(scope);
     while (scope->members) scope_release_member(scope,scope->members);
     *scope->link = scope->next;
     if (scope->next) scope->next->link = scope->link;
@@ -351,28 +351,44 @@ XRAY_API bool xrt_native_scope_body_failed(const XrtTaskScope *scope) {
     return scope->body_raised;
 }
 
-XRAY_API void xrt_native_scope_watch_unit(XrtTaskScope *scope, XrtTaskHandle task) {
+static void scope_watch(XrtTaskScope *scope, XrtTaskHandle task) {
     XR_CHECK(scope && scope->scheduler == xrt_execution_tasks() && !scope->closed &&
-        !scope->observed_unit && (!!task != scope->body_raised), "checked scope takes its fresh task owner");
-    scope->observed_unit = task;
+        !scope->observed && (!!task != scope->body_raised), "checked scope takes its fresh task owner");
+    scope->observed = task;
 }
 
-typedef struct ScopeUnitProbe {
+XRAY_API void xrt_native_scope_watch_unit(XrtTaskScope *scope, XrtTaskHandle task) {
+    scope_watch(scope,task);
+}
+
+XRAY_API void xrt_native_scope_watch_capture(XrtTaskScope *scope, XrtTaskHandle task) {
+    scope_watch(scope,task);
+}
+
+typedef struct ScopeProbe {
     XrtTaskHandle task;
     XrtTaskResult *result;
     uint32_t source;
     bool ready;
-} ScopeUnitProbe;
+} ScopeProbe;
 
-static void scope_probe_unit(void *context) {
-    ScopeUnitProbe *probe = context;
+static void scope_probe(void *context) {
+    ScopeProbe *probe = context;
     probe->ready = xrt_native_task_await_probe(probe->task,probe->result,probe->source);
 }
 
+static XrtTaskHandle scope_await_observed(XrtTaskScope *scope, XrtTaskResult *result, uint32_t source) {
+    XR_CHECK(scope && scope->observed && result, "await needs the scope's explicit observer");
+    ScopeProbe probe = {.task=scope->observed,.result=result,.source=source};
+    return xrt_native_scope_guard(scope,scope_probe,&probe) && !probe.ready ? probe.task : 0;
+}
+
 XRAY_API XrtTaskHandle xrt_native_scope_await_unit(XrtTaskScope *scope, XrtTaskResult *result, uint32_t source) {
-    XR_CHECK(scope && scope->observed_unit && result, "await needs the scope's explicit Unit owner");
-    ScopeUnitProbe probe = {.task=scope->observed_unit,.result=result,.source=source};
-    return xrt_native_scope_guard(scope,scope_probe_unit,&probe) && !probe.ready ? probe.task : 0;
+    return scope_await_observed(scope,result,source);
+}
+
+XRAY_API XrtTaskHandle xrt_native_scope_await_capture(XrtTaskScope *scope, XrtTaskResult *result, uint32_t source) {
+    return scope_await_observed(scope,result,source);
 }
 
 static void scope_check_unit(void *context) {
@@ -383,12 +399,49 @@ static void scope_check_unit(void *context) {
 }
 
 XRAY_API bool xrt_native_scope_finish_unit(XrtTaskScope *scope, XrtTaskResult result, uint32_t source) {
-    XR_CHECK(scope && scope->observed_unit, "finishing await retires its explicit Unit owner");
+    XR_CHECK(scope && scope->observed, "finishing await retires its explicit Unit owner");
     TaskAwaitFailure ready = {result, source};
     bool ok = xrt_native_scope_guard(scope,scope_check_unit,&ready);
     /* Copy a failure into the scope before the child may be reclaimed. */
-    scope_release_observed_unit(scope);
+    scope_release_observed(scope);
     return ok;
+}
+
+typedef struct ScopeCaptureResult {
+    XrtTaskResult result;
+    const XrtValueImage *image;
+    const XrtValuePlan *plan;
+    const XrtNativeFileResult *output;
+    size_t temporary_owner_offset;
+    uint32_t type, source;
+} ScopeCaptureResult;
+
+static void scope_publish_capture(void *context) {
+    const ScopeCaptureResult *capture = context;
+    task_receive_nullable(capture->result,true,XRT_TASK_NULLABLE_CAPTURE,capture->image,capture->type,
+        capture->plan,capture->output,capture->temporary_owner_offset,capture->source);
+}
+
+static bool scope_finish_capture(XrtTaskScope *scope, ScopeCaptureResult *capture) {
+    XR_CHECK(scope && scope->observed, "capture publication needs the live observation owner");
+    bool published = xrt_native_scope_guard(scope,scope_publish_capture,capture);
+    scope_release_observed(scope);
+    return published;
+}
+
+XRAY_API bool xrt_native_scope_finish_capture(XrtTaskScope *scope, XrtTaskResult result,
+    const XrtValueImage *image, uint32_t type, const XrtNativeFileResult *output,
+    size_t temporary_owner_offset, uint32_t source) {
+    ScopeCaptureResult capture = {.result=result,.image=image,.output=output,
+        .temporary_owner_offset=temporary_owner_offset,.type=type,.source=source};
+    return scope_finish_capture(scope,&capture);
+}
+
+XR_FUNC bool xrt_native_scope_finish_capture_plan(XrtTaskScope *scope, XrtTaskResult result,
+    const XrtValuePlan *plan, const XrtNativeFileResult *output, size_t temporary_owner_offset, uint32_t source) {
+    ScopeCaptureResult capture = {.result=result,.plan=plan,.output=output,
+        .temporary_owner_offset=temporary_owner_offset,.source=source};
+    return scope_finish_capture(scope,&capture);
 }
 
 XRAY_API void *xrt_native_scope_reserved(XrtTaskScope *scope, XrtTaskFrameDrop drop) {

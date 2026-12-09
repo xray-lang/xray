@@ -181,7 +181,8 @@
     X(TEST_RAISE_DEADLINE, NONE) \
     X(RUNE_IS_WHITESPACE, AB) \
     X(SCOPE_WATCH_UNIT, AB) \
-    X(SCOPE_AWAIT_UNIT, AB)
+    X(SCOPE_AWAIT_UNIT, AB) \
+    X(SCOPE_WATCH_CAPTURE, AB)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,

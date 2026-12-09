@@ -11,7 +11,7 @@ enum { RBC_BITS, RBC_STRING_BORROWED, RBC_STRING_OWNED, RBC_CELL_BORROWED,
        RBC_ARRAY_REF_CELL, RBC_ARRAY_REF_STATE, RBC_ARRAY_REF_FORMAL, RBC_ARRAY_REF_CAPTURED,
        RBC_VIEW_FRAME, RBC_VIEW_CELL, RBC_VIEW_SLICE, RBC_VIEW_RETURNED, RBC_FUNCTION, RBC_FUNCTION_OWNED, RBC_CAPTURED_CELL,
        RBC_SLICE_BORROWED, RBC_HELD_WIDE, RBC_HELD_BYTE, RBC_TASK_OWNED, RBC_GROUP_OWNED, RBC_GROUP_DRAINED,
-       RBC_TASK_BORROWED, RBC_TASK_TRACKED, RBC_GROUP_WATCHED };
+       RBC_TASK_BORROWED, RBC_TASK_TRACKED, RBC_GROUP_WATCHED, RBC_GROUP_CAPTURE_WATCHED };
 static bool rbc_function_state(uint8_t state) { return state == RBC_FUNCTION || state == RBC_FUNCTION_OWNED; }
 /* A task parameter, or a call argument, borrows an owner that outlives it. */
 static bool rbc_task_state(uint8_t state) { return state == RBC_TASK_OWNED || state == RBC_TASK_BORROWED; }
@@ -295,7 +295,8 @@ static bool rbc_strings_call(RbcStringAdmission *s, XrRbcOperands v) {
 }
 static bool rbc_group_live(const RbcStringAdmission *s) {
     for (uint32_t r = 0; r < s->function->register_count; ++r)
-        if (s->state[r] == RBC_GROUP_OWNED || s->state[r] == RBC_GROUP_DRAINED || s->state[r] == RBC_GROUP_WATCHED) return true;
+        if (s->state[r] == RBC_GROUP_OWNED || s->state[r] == RBC_GROUP_DRAINED ||
+            s->state[r] == RBC_GROUP_WATCHED || s->state[r] == RBC_GROUP_CAPTURE_WATCHED) return true;
     return false;
 }
 static bool rbc_string_exit(const RbcStringAdmission *s) {
@@ -361,9 +362,9 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_SCOPE_MEMBER:
             if (s->state[v.a] != RBC_GROUP_OWNED || s->state[v.b] != RBC_TASK_OWNED) return false;
             break;
-        case XR_RBC_SCOPE_WATCH_UNIT:
+        case XR_RBC_SCOPE_WATCH_UNIT: case XR_RBC_SCOPE_WATCH_CAPTURE:
             if (s->state[v.a] != RBC_GROUP_OWNED || s->state[v.b] != RBC_TASK_OWNED) return false;
-            s->state[v.a] = RBC_GROUP_WATCHED;
+            s->state[v.a] = v.op == XR_RBC_SCOPE_WATCH_CAPTURE ? RBC_GROUP_CAPTURE_WATCHED : RBC_GROUP_WATCHED;
             s->state[v.b] = RBC_EMPTY;
             break;
         case XR_RBC_SCOPE_AWAIT_UNIT:
@@ -373,7 +374,8 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             break;
         case XR_RBC_SCOPE_OPEN_FAILED: case XR_RBC_SCOPE_SUBMIT_FAILED: case XR_RBC_SCOPE_OPEN_STATUS:
             if ((s->state[v.a] != RBC_GROUP_OWNED &&
-                !(v.op == XR_RBC_SCOPE_SUBMIT_FAILED && s->state[v.a] == RBC_GROUP_WATCHED)) ||
+                !(v.op == XR_RBC_SCOPE_SUBMIT_FAILED &&
+                    (s->state[v.a] == RBC_GROUP_WATCHED || s->state[v.a] == RBC_GROUP_CAPTURE_WATCHED))) ||
                 !rbc_bits_destination(s,v.b)) return false;
             s->state[v.b] = RBC_BITS;
             break;
@@ -394,7 +396,8 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_SCOPE_DRAIN_SUBMIT:
         case XR_RBC_SCOPE_JOIN_CHECK:
             if (s->state[v.a] != RBC_GROUP_OWNED &&
-                !(v.op == XR_RBC_SCOPE_DRAIN_SUBMIT && s->state[v.a] == RBC_GROUP_WATCHED)) return false;
+                !(v.op == XR_RBC_SCOPE_DRAIN_SUBMIT &&
+                    (s->state[v.a] == RBC_GROUP_WATCHED || s->state[v.a] == RBC_GROUP_CAPTURE_WATCHED))) return false;
             s->state[v.a] = RBC_GROUP_DRAINED;
             if (v.op == XR_RBC_SCOPE_JOIN_CHECK) {
                 if (!rbc_bits_destination(s,v.b)) return false;
@@ -827,7 +830,8 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
             /* Registration and owner transfer belong to the adjacent spawn. */
             uint32_t word = f->code[pc];
             XrRbcOp op = xr_rbc_word_op(word);
-            if (op == XR_RBC_SCOPE_MEMBER || op == XR_RBC_TASK_TRACK || op == XR_RBC_SCOPE_WATCH_UNIT)
+            if (op == XR_RBC_SCOPE_MEMBER || op == XR_RBC_TASK_TRACK || op == XR_RBC_SCOPE_WATCH_UNIT ||
+                op == XR_RBC_SCOPE_WATCH_CAPTURE)
                 return XR_RBC_INVALID;
             if (g->count == UINT32_MAX) return XR_RBC_INVALID;
             g->indices[pc] = (uint32_t)g->count++;

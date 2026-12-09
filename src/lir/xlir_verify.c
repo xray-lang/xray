@@ -1751,7 +1751,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
               v->op != XR_LIR_SCOPE_OPEN_FAILED && v->op != XR_LIR_SCOPE_RAISE_OPEN &&
               v->op != XR_LIR_SCOPE_SUBMIT_FAILED && v->op != XR_LIR_SCOPE_DRAIN_SUBMIT &&
               v->op != XR_LIR_SCOPE_OPEN_STATUS && v->op != XR_LIR_SCOPE_WATCH_UNIT &&
-              v->op != XR_LIR_SCOPE_AWAIT_UNIT))) goto invalid;
+              v->op != XR_LIR_SCOPE_AWAIT_UNIT && v->op != XR_LIR_SCOPE_WATCH_CAPTURE &&
+              v->op != XR_LIR_SCOPE_AWAIT_CAPTURE))) goto invalid;
         if (definition && definition->op == XR_LIR_LITERAL_ADDR &&
             !(v->op == XR_LIR_CALL && !a && v->callee && v->callee <= m->function_count &&
               m->functions[v->callee - 1].kind == XR_LIR_FUNCTION_EXTERNAL &&
@@ -1932,12 +1933,19 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (v->type != XR_LIR_TASK_GROUP || v->bits > XR_LIR_SCOPE_CHECKED) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_SCOPE_WATCH_UNIT) {
+    if (v->op == XR_LIR_SCOPE_WATCH_UNIT || v->op == XR_LIR_SCOPE_WATCH_CAPTURE) {
+        XrLirType task = v->op == XR_LIR_SCOPE_WATCH_CAPTURE ? XR_LIR_TASK_CAPTURE : XR_LIR_TASK_UNIT;
         const XrLirInstructionView *spawn = xr_lir_internal_value_definition(f,v->operands[1]);
         if (v->type != XR_LIR_UNIT || v->bits || f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP ||
             !spawn || spawn->op != XR_LIR_SCOPED_GO ||
-            spawn->type != XR_LIR_TASK_UNIT || spawn->operands[0] != v->operands[0] ||
+            spawn->type != task || spawn->operands[0] != v->operands[0] ||
             xr_lir_internal_task_error(m,f,v->operands[1]) ||
+            xr_lir_internal_value_definition(f,v->operands[0])->bits != XR_LIR_SCOPE_CHECKED) goto invalid;
+        return XR_LIR_OK;
+    }
+    if (v->op == XR_LIR_SCOPE_AWAIT_CAPTURE) {
+        if (v->bits || !xr_lir_capture_result_type(m,v->type) ||
+            f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP ||
             xr_lir_internal_value_definition(f,v->operands[0])->bits != XR_LIR_SCOPE_CHECKED) goto invalid;
         return XR_LIR_OK;
     }
@@ -2208,6 +2216,7 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                  v->op == XR_LIR_SCOPE_OPEN_FAILED || v->op == XR_LIR_SCOPE_RAISE_OPEN ||
                  v->op == XR_LIR_SCOPE_SUBMIT_FAILED || v->op == XR_LIR_SCOPE_DRAIN_SUBMIT ||
                  v->op == XR_LIR_SCOPE_OPEN_STATUS || v->op == XR_LIR_SCOPE_WATCH_UNIT || v->op == XR_LIR_SCOPE_AWAIT_UNIT ||
+                 v->op == XR_LIR_SCOPE_WATCH_CAPTURE || v->op == XR_LIR_SCOPE_AWAIT_CAPTURE ||
                  v->op == XR_LIR_SLEEP_GUARD || v->op == XR_LIR_SLEEP_RAISE || xr_lir_channel_wait_guard(v->op) || v->op == XR_LIR_CHANNEL_SEND_RAISE) &&
                 !xr_lir_test_deadline_guard(v->op, v->bits) &&
                 (!f->has_cleanups || !block->cleanup || !block->cleanup->frontier))
@@ -2667,7 +2676,7 @@ static bool lir_dominates_use(const XrLirFunctionData *f, const LirGraph *g, uin
 /* A spawn publishes one linear owner. At a join every incoming path must
  * bring the same live set, including backedges to a previously visited
  * block. Only task-typed values take a bit in these per-block states. */
-static bool lir_scope_operation(const XrLirFunctionData *, const XrLirInstructionView *);
+static bool lir_scope_operation(const XrLirModule *, const XrLirFunctionData *, const XrLirInstructionView *);
 static bool lir_scope_body(const XrLirModule *, const XrLirFunctionData *, uint32_t, const LirGraph *, uint32_t);
 
 static bool lir_tracked_task_operation(const XrLirInstructionView *v) {
@@ -2781,7 +2790,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                 if (group) error = "task scope replaces a live group";
                 group = v->result;
             }
-            if (group && !lir_scope_operation(f,v))
+            if (group && !lir_scope_operation(m,f,v))
                 error = "task scope body has an operation without a guarded exit";
             if (group && xr_lir_internal_value_definition(f,group)->bits == XR_LIR_SCOPE_CHECKED &&
                 (v->op == XR_LIR_CHANNEL_SEND || v->op == XR_LIR_CHANNEL_CLOSE || v->op == XR_LIR_STATE_REFERENCE ||
@@ -2823,7 +2832,8 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                         const XrLirInstructionView *next = i + 1 < block->instruction_count ?
                             &block->instructions[i + 1].view : NULL;
                         bool retired = next && ((next->op == XR_LIR_TASK_RELEASE && next->operands[0] == v->result) ||
-                            (next->op == XR_LIR_SCOPE_WATCH_UNIT && next->operands[1] == v->result));
+                            ((next->op == XR_LIR_SCOPE_WATCH_UNIT || next->op == XR_LIR_SCOPE_WATCH_CAPTURE) &&
+                             next->operands[1] == v->result));
                         if (!retired) error = "scope membership must immediately retire its local task handle";
                         if (xr_lir_internal_value_definition(f,id + 1)->bits == XR_LIR_SCOPE_CHECKED &&
                             (i + 2 >= block->instruction_count || block->instructions[i + 2].view.op != XR_LIR_SCOPE_SUBMIT_FAILED))
@@ -2875,7 +2885,8 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                 uint8_t mask = (uint8_t)(1u << (bit % 8));
                 uint32_t slot = xr_lir_internal_task_owner_slot(f,id + 1);
                 bool release = v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_UNWIND_RELEASE ||
-                    v->op == XR_LIR_TASK_AWAIT_RAISE || v->op == XR_LIR_SCOPE_WATCH_UNIT || consumes;
+                    v->op == XR_LIR_TASK_AWAIT_RAISE || v->op == XR_LIR_SCOPE_WATCH_UNIT ||
+                    v->op == XR_LIR_SCOPE_WATCH_CAPTURE || consumes;
                 if (consumes != (slot && v->op == XR_LIR_TASK_AWAIT) || (slot && v->op != XR_LIR_TASK_TRACK && !consumes))
                     error = "task tracking only permits consuming its verified await operand";
                 /* A worker's business error is observed only where the

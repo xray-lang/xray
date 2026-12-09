@@ -2027,7 +2027,7 @@ XRAY_API void xrt_native_task_copy_managed(XrtTaskResult result, XrtTaskResultKi
     xrt_native_task_take_managed(result, expected, frame, slot, source);
 }
 static void task_receive_nullable(XrtTaskResult result, bool borrowed, XrtTaskResultKind expected,
-    const XrtValueImage *image, uint32_t type,
+    const XrtValueImage *image, uint32_t type, const XrtValuePlan *bound,
     const XrtNativeFileResult *output, size_t temporary_owner_offset, uint32_t source) {
     XrtManagedHeader *owner = !borrowed && xrt_task_managed_kind(result.kind) ? result.managed : NULL;
     if (result.kind != expected || result.failure) {
@@ -2036,7 +2036,8 @@ static void task_receive_nullable(XrtTaskResult result, bool borrowed, XrtTaskRe
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     }
     XrtValueRoot *values = xrt_value_root_active();
-    XrtManagedRoot *root = xrt_native_values_existing_root(values);
+    XrtManagedRoot *root = bound && output ? xrt_managed_frame_root(output->frame) :
+        xrt_native_values_existing_root(values);
     XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
     XrtHostNullablePlaces places = {0};
     if (root && output && task_result_shape(&result)) {
@@ -2044,8 +2045,8 @@ static void task_receive_nullable(XrtTaskResult result, bool borrowed, XrtTaskRe
             output->offset, temporary_owner_offset};
         status = xrt_host_nullable_prepare(&slots, root, &places);
         if (status == XRT_MANAGED_OK && expected == XRT_TASK_NULLABLE_CAPTURE) {
-            const XrtValuePlan *plan = NULL;
-            status = xrt_native_values_optional_element(values, image, type, &plan);
+            const XrtValuePlan *plan = bound;
+            if (!plan) status = xrt_native_values_optional_element(values, image, type, &plan);
             if (status == XRT_MANAGED_OK && (!xrt_capture_result_class_plan(plan) ||
                 (result.managed && !xrt_class_backing_matches(result.managed, plan)) ||
                 (places.current && !xrt_class_backing_matches(places.current, plan))))
@@ -2071,13 +2072,13 @@ static void task_receive_nullable(XrtTaskResult result, bool borrowed, XrtTaskRe
 }
 XRAY_API void xrt_native_task_receive_nullable_bytes(XrtTaskResult result, bool borrowed,
     const XrtNativeFileResult *output, size_t temporary_owner_offset, uint32_t source) {
-    task_receive_nullable(result, borrowed, XRT_TASK_NULLABLE_ARRAY_U8, NULL, 0,
+    task_receive_nullable(result, borrowed, XRT_TASK_NULLABLE_ARRAY_U8, NULL, 0, NULL,
         output, temporary_owner_offset, source);
 }
 XRAY_API void xrt_native_task_receive_nullable_capture(XrtTaskResult result, bool borrowed,
     const XrtValueImage *image, uint32_t type, const XrtNativeFileResult *output,
     size_t temporary_owner_offset, uint32_t source) {
-    task_receive_nullable(result, borrowed, XRT_TASK_NULLABLE_CAPTURE, image, type,
+    task_receive_nullable(result, borrowed, XRT_TASK_NULLABLE_CAPTURE, image, type, NULL,
         output, temporary_owner_offset, source);
 }
 XRAY_API void xrt_native_task_take_string(XrtTaskResult result, XrtManagedFrame *frame, size_t slot, uint32_t source) {

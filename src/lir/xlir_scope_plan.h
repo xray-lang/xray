@@ -27,9 +27,10 @@ static inline bool xr_lir_scope_worker_reference(const XrXirBlock *block,
         xr_xir_op_is_scoped_spawn(op[1].op) && op[1].immediate == op->immediate;
 }
 
-/* The first observation consumes a directly preceding local Unit/Never
- * spawn. Its implicit failure edge cannot recover inside the scope. */
-static inline bool xr_lir_scope_unit_await(const XrXirModule *m, const XrXirFunction *f,
+/* A direct observation consumes the preceding local spawn. Its implicit
+ * failure edge cannot recover inside the scope. The lowerer authenticates
+ * the exact nominal type of a nullable observation. */
+static inline bool xr_lir_scope_observed_await(const XrXirModule *m, const XrXirFunction *f,
     uint32_t block, const XrXirInstruction *await) {
     const XrXirBlock *body = &f->blocks[block];
     if (await->op != XR_XIR_TASK_AWAIT || !body->frontier || body->frontier >= f->instruction_count || body->count < 2 ||
@@ -40,7 +41,8 @@ static inline bool xr_lir_scope_unit_await(const XrXirModule *m, const XrXirFunc
         await->args[0] != f->parameter_count + body->first + body->count - 2)
         return false;
     const XrXirTypeNode *type = xr_xir_type_node(m->types, await[-1].type);
-    if (!type || type->kind != XR_XIR_TYPE_TASK || type->element != XR_XIR_UNIT || type->result != XR_XIR_NEVER)
+    if (!type || type->kind != XR_XIR_TYPE_TASK || type->result != XR_XIR_NEVER ||
+        (type->element != XR_XIR_UNIT && !xr_xir_type_is_nullable(m->types,type->element)))
         return false;
     const XrXirBlock *error = &f->blocks[block + 1], *normal = &f->blocks[block + 2];
     const XrXirInstruction *marker = &f->instructions[error->first];
@@ -91,7 +93,7 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
                     join = op;
                     join_block = part;
                     plan.join_block = b;
-                } else if (!plan.watched_spawn && xr_lir_scope_unit_await(m,f,b,op)) {
+                } else if (!plan.watched_spawn && xr_lir_scope_observed_await(m,f,b,op)) {
                     plan.watched_spawn = (uint32_t)(op - f->instructions);
                     await_error = op->targets[1];
                     checked_wait = true;
@@ -120,6 +122,18 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
             case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_CLOSE:
                 endpoint_effect = true;
                 break;
+            case XR_XIR_INVOKE_RESULT:
+                additional_body |= !plan.watched_spawn || op->immediate != plan.watched_spawn;
+                break;
+            case XR_XIR_NULLABLE_IS_SOME: {
+                uint32_t value = op->args[0];
+                const XrXirInstruction *result = value >= f->parameter_count &&
+                    value - f->parameter_count < f->instruction_count ?
+                    &f->instructions[value - f->parameter_count] : NULL;
+                additional_body |= !plan.watched_spawn || !result || result->op != XR_XIR_INVOKE_RESULT ||
+                    result->immediate != plan.watched_spawn;
+                break;
+            }
             case XR_XIR_TIMER_AFTER_MS: case XR_XIR_TASK_YIELD:
                 checked_wait = true;
                 break;

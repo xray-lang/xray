@@ -479,7 +479,7 @@ static inline bool xr_lir_checked_managed(XrLirOp op) {
     return xr_lir_checked_channel(op) || op == XR_LIR_CHECKED_TASK_AGGREGATE || op == XR_LIR_CHECKED_PIPE_OPEN ||
         xr_lir_pending_cleanup_failure(op) || op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
         op == XR_LIR_CHECKED_DIRECT_CALL || op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP ||
-        op == XR_LIR_CHECKED_STRING_RECV;
+        op == XR_LIR_CHECKED_STRING_RECV || op == XR_LIR_SCOPE_AWAIT_CAPTURE;
 }
 static inline bool xr_lir_channel_wait_guard(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;

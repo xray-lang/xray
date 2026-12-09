@@ -1225,8 +1225,15 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
     check.edge_count = 2;
     check.edges[0] = (XrLirEdge){normal, owners->values, owners->count};
     check.edges[1] = (XrLirEdge){failure, owners->values, owners->count};
-    if (!lower_build(c, xr_lir_set_terminator(c->module, entry, &check)) ||
-        !lower_cleanup_unwind(f, failure, frontier, 0, NULL, NULL, xr_lir_pending_cleanup_failure(check.op))) return false;
+    bool scope_capture = check.op == XR_LIR_SCOPE_AWAIT_CAPTURE;
+    if (!lower_build(c, xr_lir_set_terminator(c->module, entry, &check))) return false;
+    if (scope_capture) {
+        XrLirInstruction drain = {.op=XR_LIR_SCOPE_DRAIN_SUBMIT,.type=XR_LIR_UNIT,
+            .source=source,.operands=check.operands,.operand_count=1};
+        if (!lower_build(c,xr_lir_emit_effect(c->module,failure,&drain))) return false;
+    }
+    if (!lower_cleanup_unwind(f, failure, frontier, 0, NULL, NULL, xr_lir_pending_cleanup_failure(check.op)))
+        return false;
     for (uint32_t a = 0; a < owners->count; ++a) {
         XrLirValue retired, continued;
         if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a + produced, &continued)) ||
@@ -1238,9 +1245,9 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
     }
     if (check.op == XR_LIR_CHECKED_TASK_AGGREGATE &&
         !lower_guard_release_tasks(f, block, failure, source, 0)) return false;
-    XrLirInstruction rethrow = {.op=XR_LIR_MANAGED_FAILURE,.type=XR_LIR_UNIT,
-        .bits=xr_lir_managed_failure_mode(check.op),
-        .operands=&fault,.operand_count=1,.source=source};
+    XrLirInstruction rethrow = {.op=scope_capture ? XR_LIR_SCOPE_RAISE_DRAINED : XR_LIR_MANAGED_FAILURE,.type=XR_LIR_UNIT,
+        .bits=scope_capture ? 0 : xr_lir_managed_failure_mode(check.op),
+        .operands=scope_capture ? check.operands : &fault,.operand_count=1,.source=source};
     if (!lower_build(c, xr_lir_set_terminator(c->module, failure, &rethrow))) return false;
     lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);
     lower_guard_forward(owners, f->current, f->cell_count);

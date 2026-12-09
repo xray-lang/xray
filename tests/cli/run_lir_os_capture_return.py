@@ -81,7 +81,8 @@ def main():
         child.write_text(CHILD, encoding="utf-8", newline="\n")
         program = work / "main.xr"
         program.write_text("import os\nos.verifyCaptures()\nos.verifyCaptureTasks()\n"
-            "os.verifyCaptureTaskFailures()\nos.verifyOnePipe()\n"
+            "os.verifyCaptureTaskFailures()\nos.verifyScopedCapture()\nos.verifyScopedCaptureFailures()\n"
+            "os.verifyOnePipe()\n"
             f"assert(os.drainChild({json.dumps(sys.executable)}, {json.dumps(str(child))}) == 47)\n"
             'print("both streams retired")\n', encoding="utf-8", newline="\n")
         env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR="1")
@@ -100,10 +101,13 @@ def main():
         assert "xrt_native_task_receive_nullable_capture(dependency, true," in text
         assert "xrt_native_task_receive_nullable_capture(dependency, false," in text
         assert "xrt_native_task_await_complete_capture(xrt_native_task_local_owner_take(" in text
+        assert "xrt_native_scope_finish_capture(" in text
         executable = work / ("capture.exe" if os.name == "nt" else "capture")
         built = run("build", [xray, "build", "--native", program, "-o", executable])
         assert built[0] == 0 and not built[2] and executable.is_file(), built
         expected = (0, b"capture owners\ncapture task owners\ncapture task cancellation and panic\n"
+                    b"scoped capture owners\ncapture sibling retired\ncapture scope retired\n"
+                    b"capture worker retired\ncancelled capture scope retired\n"
                     b"one pipe retired\nboth streams retired\n", b"")
         for workers in ("1", "4"):
             options = dict(env, XRAY_WORKERS=workers)
@@ -119,6 +123,14 @@ def main():
         status, stdout, stderr = run("unrelated", [xray, "build", "--native", direct, "-o", rejected])
         assert status == 1 and not stdout and b"task continuation signature" in stderr
         assert not rejected.exists()
+
+        scoped = work / "scoped.xr"
+        scoped.write_text("import os\nos.verifyScopedCapture()\n", encoding="utf-8", newline="\n")
+        for mode, args in (("vm", [xray, "run", scoped]),
+                           ("native", [xray, "build", "--native", scoped, "-o", rejected])):
+            status, stdout, stderr = run(f"unrelated-scope-{mode}", args)
+            assert status == 1 and not stdout and b"task scope with an unsupported observed result" in stderr
+            assert not rejected.exists()
 
         foreign = work / "foreign.xr"
         carrier = code[code.index("final class _CapturedOutput"):code.index("// A capture limit")]

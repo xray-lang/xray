@@ -1206,6 +1206,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = i->op == XR_LIR_CHECKED_EMPTY_ARRAY ?
             XR_RBC_VALUE_CHECKED_EMPTY_ARRAY : XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED;
         return rbc_lir_checked_primitive(c,i,access);
+    case XR_LIR_SCOPE_AWAIT_CAPTURE:
+        *handled = true;
+        access.operation = XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE;
+        access.source = i->operands[0];
+        return rbc_lir_checked_primitive(c,i,access);
     case XR_LIR_CHECKED_PIPE_READ:
         *handled = true;
         access.operation = XR_RBC_VALUE_CHECKED_PIPE_READ;

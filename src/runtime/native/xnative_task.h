@@ -12,6 +12,9 @@
 #include "os/os_lock.h"
 #include "os/os_thread.h"
 
+XR_FUNC bool xrt_native_scope_finish_capture_plan(XrtTaskScope *, XrtTaskResult, const XrtValuePlan *,
+    const struct XrtNativeFileResult *, size_t temporary_owner_offset, uint32_t source_id);
+
 typedef struct XrtTask XrtTask;
 /* Padding that keeps a field written by one set of threads off the cache
  * lines another set reads or writes, whatever the base alignment: Apple's

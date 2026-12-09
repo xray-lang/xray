@@ -490,11 +490,14 @@ XR_RBC_CASE(SCOPE_JOIN_ERROR) {
     if (typed) XR_RBC_REG(XR_RBC_B()) = error;
     XR_RBC_NEXT();
 }
-XR_RBC_CASE(SCOPE_WATCH_UNIT) {
+XR_RBC_CASE(SCOPE_WATCH_UNIT)
+XR_RBC_CASE(SCOPE_WATCH_CAPTURE) {
     RbcTaskGroup *group = stack->group;
     if (!group || group->depth != stack->depth || group->slot != XR_RBC_A() || !group->checked)
         return XR_RBC_INVALID;
-    xrt_native_scope_watch_unit(group->handle,xr_rbc_task(XR_RBC_REG(XR_RBC_B())));
+    XrtTaskHandle task = xr_rbc_task(XR_RBC_REG(XR_RBC_B()));
+    if (xr_rbc_word_op(instruction) == XR_RBC_SCOPE_WATCH_CAPTURE) xrt_native_scope_watch_capture(group->handle,task);
+    else xrt_native_scope_watch_unit(group->handle,task);
     XR_RBC_REG(XR_RBC_B()) = 0;
     XR_RBC_NEXT();
 }

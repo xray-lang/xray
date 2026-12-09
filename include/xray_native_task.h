@@ -173,6 +173,10 @@ XRAY_API bool xrt_native_scope_body_failed(const XrtTaskScope *);
 XRAY_API void xrt_native_scope_watch_unit(XrtTaskScope *, XrtTaskHandle);
 XRAY_API XrtTaskHandle xrt_native_scope_await_unit(XrtTaskScope *, XrtTaskResult *, uint32_t source_id);
 XRAY_API bool xrt_native_scope_finish_unit(XrtTaskScope *, XrtTaskResult, uint32_t source_id);
+/* A capture uses the group's own handle until the verified destination
+ * has either published its owner or transferred the original failure. */
+XRAY_API void xrt_native_scope_watch_capture(XrtTaskScope *, XrtTaskHandle);
+XRAY_API XrtTaskHandle xrt_native_scope_await_capture(XrtTaskScope *, XrtTaskResult *, uint32_t source_id);
 /* Borrow the reserved storage to protect worker formals before the first
  * member can start. The group drops these owners unless a suspension takes it. */
 XRAY_API void *xrt_native_scope_reserved(XrtTaskScope *, XrtTaskFrameDrop);
@@ -284,6 +288,9 @@ struct XrtNativeFileResult;
 XRAY_API void xrt_native_task_receive_nullable_bytes(XrtTaskResult, bool borrowed,
     const struct XrtNativeFileResult *, size_t temporary_owner_offset, uint32_t source_id);
 XRAY_API void xrt_native_task_receive_nullable_capture(XrtTaskResult, bool borrowed,
+    const struct XrtValueImage *, uint32_t type, const struct XrtNativeFileResult *,
+    size_t temporary_owner_offset, uint32_t source_id);
+XRAY_API bool xrt_native_scope_finish_capture(XrtTaskScope *, XrtTaskResult,
     const struct XrtValueImage *, uint32_t type, const struct XrtNativeFileResult *,
     size_t temporary_owner_offset, uint32_t source_id);
 /* Probe has no scheduling side effects. A pending probe preserves output.

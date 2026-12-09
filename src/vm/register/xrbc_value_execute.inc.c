@@ -3173,6 +3173,48 @@ static XrRbcStatus rbc_typed_timeout_write(const XrRbcModule *module,XrRbcStack 
     return XR_RBC_OK;
 }
 
+static XrtTaskScope *rbc_scope_capture_group(const XrRbcStack *stack,
+    const XrRbcValueCode *code, uint32_t value) {
+    const RbcTaskGroup *group = stack->group;
+    return group && group->checked && group->depth == stack->depth &&
+        group->slot == code->locations[value].index ? group->handle : NULL;
+}
+
+static XrRbcStatus rbc_scope_capture_step(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, size_t pc, uint32_t source) {
+    XrtTaskScope *group = rbc_scope_capture_group(stack,activation->code,access.source);
+    if (!group) return XR_RBC_INVALID;
+    XrtTaskResult result = {0};
+    XrRbcFrame *frame = &stack->frames[activation->depth - 1];
+    if (stack->guarded_wait) {
+        result = stack->guarded_dependency;
+        stack->guarded_dependency = (XrtTaskResult){0};
+        stack->guarded_wait = stack->resuming_wait = false;
+    } else {
+        XrtTaskHandle task = xrt_native_scope_await_capture(group,&result,source);
+        if (task) {
+            stack->task_wait = task;
+            stack->task_wait_source = source;
+            stack->guarded_wait = true;
+            frame->pc = pc - 1;
+            return XR_RBC_OK;
+        }
+    }
+    const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
+    const XrtValuePlan *plan = NULL;
+    const XrtValueImageType *type = &activation->image->types[home->type - 1];
+    if (result.kind == XRT_TASK_NULLABLE_CAPTURE && !result.failure) {
+        XrtManagedStatus prepared = rbc_value_image_plan(module,stack,type->nullable_element,&plan);
+        (void)xrt_native_scope_status(group,prepared,source);
+    }
+    const XrtNativeFileResult output = {activation->frame, home->first_owner, home->temporary_first_owner, home->offset};
+    const bool published = xrt_native_scope_finish_capture_plan(group,result,plan,&output,
+        home->temporary_offset + type->nullable_payload,source);
+    stack->slots[frame->base + access.window].bits = !published;
+    frame->pc = pc;
+    return XR_RBC_OK;
+}
+
 static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc, uint32_t source) {
     RbcValueActivation *activation=stack->values ? stack->values->top : NULL;
@@ -3218,6 +3260,12 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
                 (operation.operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN &&
                  operation.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN)) {
                 xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(preparation), source);
+                fault = 1;
+            }
+            if (operation.operation == XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE) {
+                XrtTaskScope *group = rbc_scope_capture_group(stack,code,operation.source);
+                if (!group) return XR_RBC_INVALID;
+                (void)xrt_native_scope_status(group,preparation,source);
                 fault = 1;
             }
             stack->slots[frame->base + operation.window].bits = fault;
@@ -3345,6 +3393,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc = pc;
         return XR_RBC_OK;
     }
+    if (access.operation == XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE)
+        return rbc_scope_capture_step(module,stack,activation,access,pc,source);
     if (access.operation == XR_RBC_VALUE_TASK_CAPTURE_RESULT) {
         if (activation->awaited_kind != XRT_TASK_NULLABLE_CAPTURE) return XR_RBC_INVALID;
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);

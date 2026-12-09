@@ -27,6 +27,83 @@ export fn verifyCaptureTasks() {
     print("capture task owners")
 }
 
+fn scopedCapturePresence(delay: i64, length: i64) -> i64 {
+    var present = 0
+    scope {
+        const child = go capturedAfter(delay, length)
+        const result = await child
+        if (result != null) { present = 47 }
+    }
+    return present
+}
+
+fn scopedPipePresence(readEnd: i64) -> i64 {
+    var present = 0
+    scope {
+        const child = go _capturePipe(readEnd, -1, 2)
+        const result = await child
+        if (result != null) { present = 47 }
+    }
+    return present
+}
+
+export fn verifyScopedCapture() {
+    assert(scopedCapturePresence(5, 3) == 47)
+    assert(scopedCapturePresence(5, -1) == 0)
+    const pipe = sys.Pipe.open()!
+    assert(pipe.write(Array<u8>([0, 128, 255])) == 3)
+    assert(pipe.closeWrite())
+    assert(scopedPipePresence(pipe.readEnd()) == 47)
+    print("scoped capture owners")
+}
+
+fn pendingCaptureSibling(tx: Sender<i64>) {
+    defer { print("capture sibling retired") }
+    tx.send(1)
+    time.sleep(10000)
+}
+
+fn failedScopedCapture(rx: Receiver<i64>) -> _CapturedOutput? {
+    rx.recv()
+    assert(false, "scoped capture worker failed")
+    return null
+}
+
+fn failedCaptureScope() {
+    defer { print("capture scope retired") }
+    const (tx, rx) = Channel<i64>(1)
+    scope {
+        go pendingCaptureSibling(tx)
+        const child = go failedScopedCapture(rx)
+        await child
+    }
+}
+
+fn parkedScopedCapture(tx: Sender<i64>) -> _CapturedOutput? {
+    defer { print("capture worker retired") }
+    tx.send(1)
+    time.sleep(10000)
+    return null
+}
+
+fn cancelledCaptureScope(tx: Sender<i64>) {
+    defer { print("cancelled capture scope retired") }
+    scope {
+        const child = go parkedScopedCapture(tx)
+        await child
+    }
+}
+
+export fn verifyScopedCaptureFailures() {
+    var failed = go failedCaptureScope()
+    assert(failed.awaitResult().ordinal == 2)
+    const (tx, rx) = Channel<i64>(1)
+    var cancelled = go cancelledCaptureScope(tx)
+    rx.recv()
+    cancelled.cancel()
+    assert(cancelled.awaitResult().ordinal == 3)
+}
+
 fn cancelledCaptureWaiter() {
     var pending = go capturedAfter(500, 1)
     pending.cancel()
