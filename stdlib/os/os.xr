@@ -216,17 +216,19 @@ export fn exec(command: string, maxStdoutBytes: i64 = DEFAULT_EXEC_CAPTURE_BYTES
     var stderrCapture: _CapturedOutput? = null
     var exitCode = -1
     scope {
-        var stdoutTask = go _capturePipe(stdoutRead, stdoutWrite, maxStdoutBytes)
-        var stderrTask = go _capturePipe(stderrRead, stderrWrite, maxStderrBytes)
+        const stdoutTask = go _capturePipe(stdoutRead, stdoutWrite, maxStdoutBytes)
+        const stderrTask = go _capturePipe(stderrRead, stderrWrite, maxStderrBytes)
         exitCode = process.wait()
         stdoutCapture = await stdoutTask
         stderrCapture = await stderrTask
     }
 
-    if (!stdoutWriteClosed || !stderrWriteClosed ||
-        stdoutCapture == null || stderrCapture == null) {
-        return null
-    }
-    return ExecResult(stdoutCapture!.bytes, stderrCapture!.bytes, exitCode,
-                      stdoutCapture!.truncated, stderrCapture!.truncated)
+    if (!stdoutWriteClosed || !stderrWriteClosed) { return null }
+    const stdout = stdoutCapture
+    if (stdout == null) { return null }
+    const output = stdout!
+    const stderr = stderrCapture
+    if (stderr == null) { return null }
+    const errors = stderr!
+    return ExecResult(output.bytes, errors.bytes, exitCode, output.truncated, errors.truncated)
 }

@@ -183,15 +183,16 @@ def main() -> None:
 
         os_module = stdlib / "os/os.xr"
         os_source = os_module.read_bytes()
-        for probe, presence in (
-            ("capture_read_projection", b"    if (chunk == null) { return -1 }"),
-            ("exec_spawn", b"    if (spawned == null) { return false }"),
+        for kind, probe, presence in (
+            ("read", "capture_read_projection", b"    if (chunk == null) { return -1 }"),
+            ("process", "exec_spawn", b"    if (spawned == null) { return false }"),
+            ("capture", "exec_spawn", b"    if (ready == null) { return false }"),
         ):
             assert os_source.count(presence) == 1
             projection = fixtures / f"{probe}.xr"
             for case, guard in (("missing", b""), ("inverted", presence.replace(b"==", b"!="))):
                 os_module.write_bytes(os_source.replace(presence, guard))
-                label = f"{probe}-projection-{case}"
+                label = f"{kind}-projection-{case}"
                 forbidden = work / f"{label}.out"
                 vm = run([binary, "run", projection], work, f"{label}-vm", capture_env)
                 native = run([binary, "build", "--native", projection, "-o", forbidden],

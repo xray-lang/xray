@@ -11,6 +11,10 @@ export fn rejectSpawnAndClosePipesForProbe(command: string, stdoutRead: i64, std
 }
 
 export fn spawnWithScalarCapturesForProbe(command: string) -> bool {
+    return _spawnWithScalarCaptures(command, _CapturedOutput(Array<u8>([17]), true))
+}
+
+fn _spawnWithScalarCaptures(command: string, initial: _CapturedOutput?) -> bool {
     var stdoutRead = -1
     var stdoutWrite = -1
     var stderrRead = -1
@@ -38,6 +42,9 @@ export fn spawnWithScalarCapturesForProbe(command: string) -> bool {
     if (stderrClosed) { stderrWrite = -1 }
     if (stdoutClosed == false) { return false }
     var captured: _CapturedOutput? = null
-    if (stderrClosed) { captured = null }
-    return stderrClosed && captured == null
+    if (stderrClosed) { captured = initial }
+    const ready = captured
+    if (ready == null) { return false }
+    const capture = ready!
+    return capture.truncated && len(capture.bytes) == 1
 }

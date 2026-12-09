@@ -1136,7 +1136,7 @@ typedef struct LowerGuardOwners {
     uint32_t count, original_count;
     uint32_t class_receiver; /* The method's existing retained copy, if any. */
     XrLirType class_parameter_type; /* At most one owner of the receiver's plan at a block entry. */
-    bool byte_arrays;
+    bool byte_arrays, capture_carriers;
 } LowerGuardOwners;
 
 static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwners *owners) {
@@ -1155,8 +1155,9 @@ static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwn
                 (value->parameter && value->block == entry.id && value->type == owners->class_parameter_type)) &&
             xr_lir_class_payload(c->module, value->type, NULL);
         bool bytes = owners->byte_arrays && value->type == XR_LIR_ARRAY && value->array_element == XR_LIR_U8;
+        bool capture = owners->capture_carriers && xr_lir_capture_result_type(c->module, value->type);
         if (value->held || (receiver ? class_owner :
-                !bytes && value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type) &&
+                !bytes && !capture && value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type) &&
                 !xr_lir_iterator_handle(value->type) && !xr_lir_channel_pair(c->module, value->type) &&
                 !xr_lir_string_receive_layout(c->module, value->type)))
             return lower_unsupported(c, "guarded cleanup with an unsupported live owner");

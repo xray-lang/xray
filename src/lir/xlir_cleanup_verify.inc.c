@@ -339,15 +339,27 @@ static bool lir_cleanup_read_receiver_drop(const XrLirFunctionData *f, const Lir
         field->operands[0] == read->edges[0].arguments[owner->instruction - 1];
 }
 
+/* Checked synchronous calls reserve their complete value frame at entry. */
+static bool lir_cleanup_capture_frame(const XrLirFunctionData *f, const LirGraph *g, uint32_t block) {
+    while (block != g->entry) {
+        block = g->idom[block];
+        if (block >= g->count) return false;
+        if (xr_lir_checked_sync_call(lir_terminator(f, block)->op)) return true;
+    }
+    return false;
+}
+
 /* The checked operation has prepared the receiving frame. After testing the
  * tag, the present successor can retain the fresh owner and the absent
  * successor can discard the empty result without raising. */
-static bool lir_cleanup_checked_projection(const XrLirFunctionData *f, const LirGraph *g,
+static bool lir_cleanup_checked_projection(const XrLirModule *m, const XrLirFunctionData *f, const LirGraph *g,
     uint32_t block, const XrLirInstructionView *operation) {
     bool unwrap = operation->op == XR_LIR_NULLABLE_UNWRAP;
     if ((!unwrap && operation->op != XR_LIR_VALUE_DROP) ||
         operation != &f->blocks[block].instructions[0].view) return false;
     uint32_t value = operation->operands[0];
+    bool capture = unwrap && xr_lir_capture_result_type(m, f->values[value - 1].type) &&
+        lir_cleanup_capture_frame(f, g, block);
     for (uint32_t remaining = f->block_count; remaining; --remaining) {
         uint32_t begin = g->offsets[block];
         if (g->offsets[block + 1] - begin != 1) return false;
@@ -382,8 +394,9 @@ static bool lir_cleanup_checked_projection(const XrLirFunctionData *f, const Lir
                 constant->bits ? LIR_PIPE_TRUE : LIR_PIPE_FALSE);
         }
         if (!tag || tag->op != XR_LIR_NULLABLE_IS_SOME || tag->operands[0] != value || !sense ||
-            (sense == (edge ? LIR_PIPE_ABSENT : LIR_PIPE_PRESENT)) != unwrap || !body->parameter_count ||
-            body->parameters[0] != value) return false;
+            (sense == (edge ? LIR_PIPE_ABSENT : LIR_PIPE_PRESENT)) != unwrap) return false;
+        if (capture) return true;
+        if (!body->parameter_count || body->parameters[0] != value) return false;
         begin = g->offsets[block];
         if (g->offsets[block + 1] - begin != 1) return false;
         const XrLirInstructionView *origin = lir_terminator(f, g->predecessors[begin]);
@@ -419,15 +432,18 @@ static bool lir_cleanup_capture_transfer(const XrLirModule *m, const XrLirFuncti
     if (operation->op == XR_LIR_NULLABLE_NONE || operation->op == XR_LIR_VALUE_RETAIN)
         type = operation->type;
     else if (operation->op == XR_LIR_VALUE_DROP)
-        type = f->values[operation->operands[0] - 1].type;
-    else return false;
-    if (!xr_lir_capture_result_type(m, type)) return false;
-    while (block != g->entry) {
-        block = g->idom[block];
-        if (block >= g->count) return false;
-        if (xr_lir_checked_sync_call(lir_terminator(f, block)->op)) return true;
+        return xr_lir_capture_result_type(m, f->values[operation->operands[0] - 1].type);
+    else if (operation->op == XR_LIR_CLASS_FIELD)
+        return xr_lir_capture_class(m, f->values[operation->operands[0] - 1].type) &&
+            lir_cleanup_capture_frame(f, g, block);
+    else if (operation->op == XR_LIR_ARRAY_DROP) {
+        const XrLirInstructionView *field = xr_lir_internal_value_definition(f, operation->operands[0]);
+        return field && field->op == XR_LIR_CLASS_FIELD &&
+            xr_lir_capture_class(m, f->values[field->operands[0] - 1].type) &&
+            lir_cleanup_capture_frame(f, g, block);
     }
-    return false;
+    else return false;
+    return xr_lir_capture_result_type(m, type) && lir_cleanup_capture_frame(f, g, block);
 }
 
 static bool lir_cleanup_capture_some(const XrLirModule *m, const XrLirFunctionData *f, const LirGraph *g,
@@ -521,7 +537,7 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
                 continue;
             } else if (guarded && !lir_cleanup_nopanic(m, f, call) &&
                 !lir_cleanup_capture_transfer(m, f, g, (uint32_t)(block - f->blocks), call) &&
-                !lir_cleanup_checked_projection(f, g, (uint32_t)(block - f->blocks), call) &&
+                !lir_cleanup_checked_projection(m, f, g, (uint32_t)(block - f->blocks), call) &&
                 !lir_cleanup_read_receiver_drop(f, g, (uint32_t)(block - f->blocks), call) &&
                 !lir_cleanup_capture_some(m, f, g, (uint32_t)(block - f->blocks), call) &&
                 !lir_directory_nopanic_name(m, f, names, (uint32_t)(block - f->blocks), call) &&

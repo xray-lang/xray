@@ -264,17 +264,20 @@ static XrLirType lower_constructed_type(const Lower *c, XrXirType type) {
 }
 static bool lower_is_fieldless_nominal_enum(const Lower *, XrXirType);
 
-static bool lower_task_capture_result(const Lower *c, XrXirType type) {
+static bool lower_os_capture_class(const Lower *c, XrXirType type) {
     static const char owner[] = "stdlib-module-v1:module=2:os:path=8:os/os.xr";
     XrXirTypeDescription shape = {0};
-    const XrXirType element = xr_xir_nullable_element(c->source->types, type);
-    return element != XR_XIR_UNIT &&
+    return type != XR_XIR_UNIT &&
         xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),
-            c->source->types, element, &shape) == XR_XIR_OK &&
+            c->source->types, type, &shape) == XR_XIR_OK &&
         shape.kind == XR_XIR_TYPE_NOMINAL && shape.nominal_kind == XR_XIR_NOMINAL_CLASS &&
         shape.module.length == sizeof(owner) - 1 && !memcmp(shape.module.bytes, owner, sizeof(owner) - 1) &&
         shape.name.length == sizeof("_CapturedOutput") - 1 &&
         !memcmp(shape.name.bytes, "_CapturedOutput", sizeof("_CapturedOutput") - 1);
+}
+
+static bool lower_task_capture_result(const Lower *c, XrXirType type) {
+    return lower_os_capture_class(c, xr_xir_nullable_element(c->source->types, type));
 }
 
 /* A handle's physical type is its result lane. An observer rebuilds a
@@ -3040,11 +3043,14 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
         if (op->op == XR_XIR_NULLABLE_UNWRAP) {
             const XrXirInstruction *opened = lower_place_definition(f, op->args[0]);
             if (lower_cleanup_pipe_wrapper(c, opened) || lower_cleanup_pipe_open(c, opened) ||
-                lower_cleanup_exec_spawn(c, opened)) return true;
+                lower_cleanup_exec_spawn(c, opened) ||
+                lower_task_capture_result(c, xr_xir_operand_type(f, op->args[0]))) return true;
             /* The LIR cleanup verifier checks this candidate's exact Some edge. */
             if (opened && lower_array_element(c, op->type) == XR_LIR_U8 &&
                 lower_cleanup_pipe_read(c, f, (uint32_t)(opened - f->instructions), frontier)) return true;
         }
+        if (op->op == XR_XIR_CLASS_GET && lower_os_capture_class(c, xr_xir_operand_type(f, op->args[0])))
+            return true;
         if (op->op == XR_XIR_TUPLE_FIELD && op->type == XR_XIR_I64) {
             const XrXirInstruction *unwrapped = lower_place_definition(f, op->args[0]);
             if (unwrapped && unwrapped->op == XR_XIR_NULLABLE_UNWRAP &&
@@ -5972,13 +5978,13 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         uint32_t pipe_call = pipe_constructor ? pipe_constructor : lower_cleanup_pipe_wrapper(c, op);
         uint32_t exec_spawn = lower_cleanup_exec_spawn(c, op);
         if (pipe_call || exec_spawn || lower_cleanup_pipe_open(c, op)) {
-            LowerGuardOwners owners = {0};
             XrLirValue args[3] = {{0}};
             uint32_t count = exec_spawn ? 3u : pipe_constructor ? 2u : 0u;
             for (uint32_t n = 0; n < count; ++n)
                 if (!lower_value(f, f->source->operands[op->args[0] + n], &args[n])) return false;
             bool capture_open = !pipe_call && !exec_spawn &&
                 c->source->declarations->functions[op->immediate].native_callable == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN;
+            LowerGuardOwners owners = {.capture_carriers=capture_open || exec_spawn};
             XrLirInstruction check = {.op=exec_spawn ? XR_LIR_CHECKED_EXEC_SPAWN :
                 pipe_call ? XR_LIR_CHECKED_PIPE_CALL :
                 capture_open ? XR_LIR_CHECKED_EXEC_PIPE_OPEN : XR_LIR_CHECKED_PIPE_OPEN,
