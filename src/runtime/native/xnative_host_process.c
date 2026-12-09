@@ -7,6 +7,7 @@
  * xnative_host_process.c - Process groups published only to their owning Root
  */
 #include "xnative_host_process.h"
+#include "xnative_array_backing.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
 #include "xnative_string_backing.h"
@@ -160,18 +161,92 @@ XR_FUNC XrtHostProcessStart xrt_host_process_spawn(const XrtHostProcessRequest *
     return (XrtHostProcessStart){.status=status == XR_OS_IO_OK ? retired : status, .cancelled=control.cancelled};
 }
 
-XRAY_API int64_t xrt_native_exec_shell_spawn(const XrtManagedHeader *command, int64_t stdout_token,
-    int64_t stderr_token, uint32_t source) {
-    if (!xrt_backing_string_matches(command)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    const XrtStringBacking *text = (const XrtStringBacking *)command;
-    const XrOsProcessText shell = {text->bytes, text->length};
-    if (!shell.length || memchr(shell.text, 0, shell.length)) return 0;
-    const XrtHostProcessRequest request = {.shell=&shell,
-        .stdio={.tokens={0,stdout_token,stderr_token},.redirected={false,true,true}}};
-    const XrtHostProcessStart result = xrt_host_process_spawn(&request, source);
+static int64_t process_publish(XrtHostProcessStart result, uint32_t source) {
     if (result.cancelled.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(result.cancelled, source);
     if (result.status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(result.status), source);
     return result.token;
+}
+
+static XrOsProcessText process_text_view(const XrtManagedHeader *owner) {
+    const XrtStringBacking *text = (const XrtStringBacking *)owner;
+    return (XrOsProcessText){text->bytes, text->length};
+}
+
+static XrOsIoStatus process_text_rows(const XrtArrayBacking *array, XrOsProcessText *rows, ProcessControl *control) {
+    for (size_t i = 0; i < array->length; ++i) {
+        if ((i & 63u) == 0 && !process_current(control)) return XR_OS_IO_CANCELLED;
+        const XrtStringBacking *value = NULL;
+        if (xrt_array_backing_string_at(array, i, &value) != XRT_MANAGED_OK || !value)
+            return XR_OS_IO_BAD_ARGUMENT;
+        rows[i] = process_text_view((const XrtManagedHeader *)value);
+    }
+    return XR_OS_IO_OK;
+}
+
+static XrtHostProcessStart process_spawn_arguments(const XrtNativeProcessArguments *input, uint32_t source) {
+    const XrtArrayBacking *arguments = (const XrtArrayBacking *)input->arguments;
+    const XrtArrayBacking *keys = (const XrtArrayBacking *)input->environment_keys;
+    const XrtArrayBacking *values = (const XrtArrayBacking *)input->environment_values;
+    const XrOsProcessText cwd = input->cwd ? process_text_view(input->cwd) : (XrOsProcessText){0};
+    XrtHostProcessRequest request = {.launch={.program=process_text_view(input->program),
+        .argument_count=arguments->length, .cwd=input->cwd ? &cwd : NULL,
+        .environment_count=keys ? keys->length : 0, .detached=input->detached}};
+    if (!request.launch.program.length || (keys && keys->length != values->length)) return (XrtHostProcessStart){0};
+    for (size_t stream = 0; stream < 3; ++stream) {
+        request.stdio.tokens[stream] = input->tokens[stream];
+        request.stdio.redirected[stream] = input->redirected[stream];
+    }
+    const size_t capacity = SIZE_MAX / sizeof(XrOsProcessText);
+    if (arguments->length > capacity || request.launch.environment_count > (capacity - arguments->length) / 2)
+        return (XrtHostProcessStart){.status=XR_OS_IO_OVERFLOW};
+    const size_t total = arguments->length + 2 * request.launch.environment_count;
+    if (!total) return xrt_host_process_spawn(&request, source);
+
+    ProcessControl control = {.host=xrt_execution_host_control(),.source=source};
+    if (!process_current(&control)) return (XrtHostProcessStart){.status=XR_OS_IO_CANCELLED,.cancelled=control.cancelled};
+    XrtValueRoot *root = process_root(source);
+    if (!root || root->implicit) return (XrtHostProcessStart){.status=XR_OS_IO_BAD_ARGUMENT};
+    XrtBillingOwner *billing = NULL;
+    XrtManagedStatus managed = xrt_native_values_prepare(root, &billing);
+    if (managed != XRT_MANAGED_OK) return (XrtHostProcessStart){.status=process_billing_status(managed)};
+    const XrOsIoPolicy policy = xrt_host_io_policy(billing);
+    void *storage = NULL;
+    XrOsIoStatus status = policy.alloc(policy.context, total * sizeof(XrOsProcessText), &storage);
+    if (status != XR_OS_IO_OK) return (XrtHostProcessStart){.status=status};
+    XrOsProcessText *argv = storage;
+    XrOsProcessText *environment_keys = argv + arguments->length;
+    XrOsProcessText *environment_values = environment_keys + request.launch.environment_count;
+    status = process_text_rows(arguments, argv, &control);
+    if (status == XR_OS_IO_OK && keys) status = process_text_rows(keys, environment_keys, &control);
+    if (status == XR_OS_IO_OK && values) status = process_text_rows(values, environment_values, &control);
+    request.launch.arguments = argv;
+    request.launch.env_keys = environment_keys;
+    request.launch.env_values = environment_values;
+    const XrtHostProcessStart result = status == XR_OS_IO_OK ? xrt_host_process_spawn(&request, source) :
+        (XrtHostProcessStart){.status=status,.cancelled=control.cancelled};
+    policy.free(policy.context, storage);
+    return result;
+}
+
+XRAY_API int64_t xrt_native_process_spawn(const XrtNativeProcessArguments *input, uint32_t source) {
+    if (!input || !xrt_backing_string_matches(input->program) ||
+        !xrt_backing_array_matches(input->arguments, XRT_BACKING_ARRAY_STRING) ||
+        (input->cwd && !xrt_backing_string_matches(input->cwd)) ||
+        (!!input->environment_keys != !!input->environment_values) ||
+        (input->environment_keys && (!xrt_backing_array_matches(input->environment_keys, XRT_BACKING_ARRAY_STRING) ||
+                                     !xrt_backing_array_matches(input->environment_values, XRT_BACKING_ARRAY_STRING))))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    return process_publish(process_spawn_arguments(input, source), source);
+}
+
+XRAY_API int64_t xrt_native_exec_shell_spawn(const XrtManagedHeader *command, int64_t stdout_token,
+    int64_t stderr_token, uint32_t source) {
+    if (!xrt_backing_string_matches(command)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    const XrOsProcessText shell = process_text_view(command);
+    if (!shell.length || memchr(shell.text, 0, shell.length)) return 0;
+    const XrtHostProcessRequest request = {.shell=&shell,
+        .stdio={.tokens={0,stdout_token,stderr_token},.redirected={false,true,true}}};
+    return process_publish(xrt_host_process_spawn(&request, source), source);
 }
 
 XR_FUNC XrOsIoStatus xrt_host_process_poll(int64_t token, XrOsProcessProgress *output, uint32_t source) {

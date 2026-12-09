@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 #include <windows.h>
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "process %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
@@ -41,6 +42,13 @@ typedef struct ProcessProbe {
 
 static int child_argv_stdio(int argc, char **argv) {
     CHECK(argc == 4 && strcmp(argv[2], "space and \"quote\"\\") == 0 && !argv[3][0]);
+    wchar_t cwd[4096], windows[4096];
+    DWORD cwd_length = GetCurrentDirectoryW(sizeof(cwd) / sizeof(*cwd), cwd);
+    UINT windows_length = GetWindowsDirectoryW(windows, sizeof(windows) / sizeof(*windows));
+    CHECK(cwd_length && cwd_length < sizeof(cwd) / sizeof(*cwd));
+    CHECK(windows_length && windows_length < sizeof(windows) / sizeof(*windows) && !_wcsicmp(cwd, windows));
+    const char *environment = getenv("XRAY_OWNED_PROCESS_ARGV_VALUE");
+    CHECK(environment && strcmp(environment, "with spaces = value") == 0);
     CHECK(_setmode(_fileno(stdin), _O_BINARY) >= 0);
     CHECK(_setmode(_fileno(stdout), _O_BINARY) >= 0);
     CHECK(_setmode(_fileno(stderr), _O_BINARY) >= 0);
@@ -153,38 +161,79 @@ static void invalid_process(void *context) {
     CHECK(xrt_native_process_try_wait(token, &code, 1) && code == -1);
 }
 
+static XrtManagedHeader *borrow_argument(XrtManagedFrame *frame, size_t slot) {
+    XrtManagedHeader *owner = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, slot, &owner) == XRT_MANAGED_OK && owner);
+    return owner;
+}
+
+static int64_t spawn_argv_frame(const ProcessProbe *probe, int64_t stdin_token, const int64_t output[2],
+    int64_t stderr_token) {
+    enum { PROGRAM, CWD, FIRST, SECOND, THIRD, KEY, VALUE, ARGV, ENV_KEYS, ENV_VALUES, SLOTS };
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    const XrtBackingTypes *types = NULL;
+    CHECK(xrt_managed_frame_enter(root, SLOTS, &frame) == XRT_MANAGED_OK);
+    CHECK(xrt_native_values_backings(xrt_value_root_current(1), &types) == XRT_MANAGED_OK);
+    xrt_native_string_create(frame, PROGRAM, probe->executable.text, probe->executable.length, 1);
+    wchar_t windows[4096];
+    char cwd[4096];
+    UINT length = GetWindowsDirectoryW(windows, sizeof(windows) / sizeof(*windows));
+    CHECK(length && length < sizeof(windows) / sizeof(*windows));
+    const int cwd_length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, windows, (int)length,
+        cwd, sizeof(cwd), NULL, NULL);
+    CHECK(cwd_length > 0);
+    xrt_native_string_create(frame, CWD, cwd, (size_t)cwd_length, 1);
+    static const XrOsProcessText strings[] = {
+        PROCESS_TEXT("--owned-child"), PROCESS_TEXT("space and \"quote\"\\"), PROCESS_TEXT(""),
+        PROCESS_TEXT("XRAY_OWNED_PROCESS_ARGV_VALUE"), PROCESS_TEXT("with spaces = value")
+    };
+    for (size_t i = 0; i < sizeof(strings) / sizeof(*strings); ++i)
+        xrt_native_string_create(frame, FIRST + i, strings[i].text, strings[i].length, 1);
+    XrtStringBacking *argv[] = {(XrtStringBacking *)borrow_argument(frame, FIRST),
+        (XrtStringBacking *)borrow_argument(frame, SECOND), (XrtStringBacking *)borrow_argument(frame, THIRD)};
+    XrtStringBacking *keys[] = {(XrtStringBacking *)borrow_argument(frame, KEY)};
+    XrtStringBacking *values[] = {(XrtStringBacking *)borrow_argument(frame, VALUE)};
+    CHECK(xrt_array_backing_string_create(frame, ARGV, types, argv, 3, 3) == XRT_MANAGED_OK);
+    CHECK(xrt_array_backing_string_create(frame, ENV_KEYS, types, keys, 1, 1) == XRT_MANAGED_OK);
+    CHECK(xrt_array_backing_string_create(frame, ENV_VALUES, types, values, 1, 1) == XRT_MANAGED_OK);
+    XrtNativeProcessArguments input = {.program=borrow_argument(frame, PROGRAM), .arguments=borrow_argument(frame, ARGV),
+        .cwd=borrow_argument(frame, CWD), .environment_keys=borrow_argument(frame, ENV_KEYS),
+        .environment_values=borrow_argument(frame, ENV_VALUES),
+        .tokens={stdin_token,output[0],stderr_token},.redirected={true,true,true}};
+    XrtNativeProcessArguments mismatch = input;
+    mismatch.environment_values = input.arguments;
+    CHECK(xrt_native_process_spawn(&mismatch, 1) == 0);
+    CHECK(xrt_native_process_spawn(&input, 1) == 0);
+    input.tokens[1] = output[1];
+    const int64_t token = xrt_native_process_spawn(&input, 1);
+    CHECK(token > 0 && xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+    return token;
+}
+
 static void argv_stdio(void *context) {
     const ProcessProbe *probe = context;
-    const XrOsProcessText arguments[] = {
-        PROCESS_TEXT("--owned-child"), PROCESS_TEXT("space and \"quote\"\\"), PROCESS_TEXT("")
-    };
     int64_t input[2], output[2], error[2];
     CHECK(xrt_native_pipe_open(input, input + 1, 1));
     CHECK(xrt_native_pipe_open(output, output + 1, 1));
     CHECK(xrt_native_pipe_open(error, error + 1, 1));
-    XrtHostProcessRequest request = {.launch={.program=probe->executable,.arguments=arguments,.argument_count=3},
-        .stdio={.tokens={input[0],output[0],error[1]},.redirected={true,true,true}}};
-    XrtHostProcessStart child = xrt_host_process_spawn(&request, 1);
-    CHECK(child.status == XR_OS_IO_OK && !child.token);
-    request.stdio.tokens[1] = output[1];
-    child = xrt_host_process_spawn(&request, 1);
-    CHECK(child.status == XR_OS_IO_OK && child.token > 0);
-    CHECK(!xrt_native_pipe_close(child.token, 1));
+    int64_t token = spawn_argv_frame(probe, input[0], output, error[1]);
+    CHECK(!xrt_native_pipe_close(token, 1));
     invalid_process(&output[0]);
     XrtValueRoot foreign = {0};
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded_owned(locations, &failure, invalid_process, &child.token, &foreign) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded_owned(locations, &failure, invalid_process, &token, &foreign) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&foreign));
     CHECK(xrt_native_pipe_close(input[0], 1) && xrt_native_pipe_close(output[1], 1) && xrt_native_pipe_close(error[1], 1));
     XrtManagedRoot *root = xrt_native_managed_root(1);
     const XrtBackingTypes *types = NULL;
     XrtManagedFrame *frame = open_frame(root, &types);
     pipe_write(frame, types, input[1]);
-    await_exit(child.token, 23);
+    await_exit(token, 23);
     check_pipe(frame, output[0], output_bytes, sizeof(output_bytes));
     check_pipe(frame, error[0], error_bytes, sizeof(error_bytes));
-    close_process(child.token);
-    invalid_process(&child.token);
+    close_process(token);
+    invalid_process(&token);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
 }
 
