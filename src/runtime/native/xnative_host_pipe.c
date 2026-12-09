@@ -312,6 +312,11 @@ XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token
     return closed;
 }
 
+XRAY_API bool xrt_native_exec_pipe_close_write(int64_t write_token, uint32_t source) {
+    bool closed = false;
+    return exec_pipe_close(-1, write_token, source, &closed) == XR_OS_IO_OK && closed;
+}
+
 XRAY_API void xrt_native_exec_pipe_cleanup_close(int64_t read_token, int64_t write_token, uint32_t source) {
     bool closed = false;
     XrOsIoStatus failure = exec_pipe_close(read_token, write_token, source, &closed);

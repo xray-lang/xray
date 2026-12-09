@@ -14,7 +14,9 @@ fn observe() {
     const errors = sys.Pipe.open()!
     assert(os.spawnExecChildForProbe(command, output.readEnd(), errors.writeEnd()) == null)
     const process = os.spawnExecChildForProbe(command, output.writeEnd(), errors.writeEnd())!
-    assert(output.closeWrite() && errors.closeWrite())
+    assert(!os.closeCaptureWriteForProbe(output.readEnd()))
+    assert(os.closeCaptureWriteForProbe(output.writeEnd()) && os.closeCaptureWriteForProbe(errors.writeEnd()))
+    assert(!os.closeCaptureWriteForProbe(output.writeEnd()))
     const expected = Array<u8>([120, 114, 97, 121, 45, 115, 112, 97, 119, 110])
     for (index in 0..len(expected)) {
         const byte = output.read(1)!
@@ -22,7 +24,7 @@ fn observe() {
     }
     assert(len(output.read(1)!) == 0 && len(errors.read(1)!) == 0)
     assert(process.wait() == 19 && process.wait() == -1)
-    assert(output.close() && errors.close())
+    assert(output.closeRead() && errors.closeRead())
     print("shell helper exit and capture")
 }
 

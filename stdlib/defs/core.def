@@ -939,6 +939,20 @@ module os {
     return_ownership: "fresh"
   }
 
+  fn __execPipeCloseWrite {
+    signature: "(writeToken: i64): bool"
+    doc: "Close a shell capture write endpoint owned by the current execution root"
+    vm: ""
+    aot: ""
+    argc: 1
+    arg_spec: "i"
+    aot_direct: false
+    link_object: false
+    layer: "system"
+    visibility: "internal"
+    return_ownership: "fresh"
+  }
+
   fn __platform {
     signature: "(): string"
     doc: "Host operating system name"

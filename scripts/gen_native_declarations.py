@@ -1618,28 +1618,37 @@ def render_os_exec_shell_spawn(declarations):
 
 
 def render_os_exec_pipe_close(declarations):
-    candidates = [r for r in declarations if r.module == 'os' and r.name == '__execPipeClose']
-    if len(candidates) != 1:
-        raise ValueError('Shell capture cleanup requires its sole governed declaration')
-    row = candidates[0]
-    if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
-            row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct, row.aot_kind,
-            row.link_object, row.vm_binding, row.vm_ifdef, row.define, row.ret,
-            row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
-            '(readToken: i64, writeToken: i64): bool', '2', 'ii', 'internal', '', '', 'fresh', 'system', '', '', False, '',
-            '', 'normal', '', '', 'value', False, None, (), ''):
-        raise ValueError('Shell capture cleanup differs from its complete source contract')
-    return [
-        'static const XrNativeParameter xr_native_os_exec_pipe_close_parameters[] = {',
-        '    {"readToken", "i64", XR_NATIVE_TERM_I64, false, false, false},',
-        '    {"writeToken", "i64", XR_NATIVE_TERM_I64, false, false, false},',
-        '};',
-        'static const XrNativeMemberDeclaration xr_native_os_exec_pipe_close = {',
-        '    1, "__execPipeClose", "(readToken: i64, writeToken: i64): bool", "bool", 0, 0, XR_NATIVE_RECEIVER_READ,',
-        '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-        '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_os_exec_pipe_close_parameters, 2, XR_NATIVE_TERM_BOOL,',
-        '};',
-    ], ['    {XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE, NULL, &xr_native_os_exec_pipe_close, NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT}']
+    lines, rows = [], []
+    contracts = (
+        ('__execPipeClose', 'xr_native_os_exec_pipe_close', 'OS_EXEC_PIPE_CLOSE', ('readToken', 'writeToken')),
+        ('__execPipeCloseWrite', 'xr_native_os_exec_pipe_close_write', 'OS_EXEC_PIPE_CLOSE_WRITE', ('writeToken',)),
+    )
+    for name, symbol, identity, parameters in contracts:
+        signature = '(' + ', '.join(parameter + ': i64' for parameter in parameters) + '): bool'
+        count = len(parameters)
+        candidates = [r for r in declarations if r.module == 'os' and r.name == name]
+        if len(candidates) != 1:
+            raise ValueError('Shell capture cleanup requires its sole governed declaration: ' + name)
+        row = candidates[0]
+        if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
+                row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct, row.aot_kind,
+                row.link_object, row.vm_binding, row.vm_ifdef, row.define, row.ret,
+                row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
+                signature, str(count), 'i' * count, 'internal', '', '', 'fresh', 'system', '', '', False, '',
+                '', 'normal', '', '', 'value', False, None, (), ''):
+            raise ValueError('Shell capture cleanup differs from its complete source contract: ' + name)
+        lines += [f'static const XrNativeParameter {symbol}_parameters[] = {{']
+        lines += [f'    {{"{parameter}", "i64", XR_NATIVE_TERM_I64, false, false, false}},' for parameter in parameters]
+        lines += [
+            '};',
+            f'static const XrNativeMemberDeclaration {symbol} = {{',
+            f'    1, "{name}", "{signature}", "bool", 0, 0, XR_NATIVE_RECEIVER_READ,',
+            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
+            f'    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, {symbol}_parameters, {count}, XR_NATIVE_TERM_BOOL,',
+            '};',
+        ]
+        rows += [f'    {{XR_NATIVE_CALLABLE_{identity}, NULL, &{symbol}, NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT}}']
+    return lines, rows
 
 
 def path_host_fact_declarations(declarations):

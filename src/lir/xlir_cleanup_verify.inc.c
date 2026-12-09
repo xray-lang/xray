@@ -209,6 +209,10 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_HOST_PROCESS_EXIT:
         /* Process exit and a refused host authority never enter a guest panic landing. */
         return true;
+    case XR_LIR_HOST_PIPE_CLOSE:
+        /* The write-only capture leaf reports host failures as false and
+         * works on the existing Root without a guest call frame or allocation. */
+        return !f->cleanup_owner && op->bits == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE_WRITE;
     case XR_LIR_CELL_NEW:
         return op->type == XR_LIR_I64_CELL || op->type == XR_LIR_ARRAY_CELL;
     case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE: {

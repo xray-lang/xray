@@ -1082,6 +1082,8 @@ class SysDylibDeclarations(unittest.TestCase):
 
 
 class ShellCaptureCleanupDeclarations(unittest.TestCase):
+    close_names = ('__execPipeClose', '__execPipeCloseWrite')
+
     @classmethod
     def setUpClass(cls):
         sys.path.insert(0, str(ROOT / 'tools/stdlibgen'))
@@ -1128,13 +1130,15 @@ class ShellCaptureCleanupDeclarations(unittest.TestCase):
     def test_cleanup_has_no_legacy_provider(self):
         from stdlibgen import unique_vm_binding_entries, emit_aot_methods, emit_driver_metadata, emit_provider_aot_sources, parse_def_metadata
         lines, rows = schema.render_os_exec_pipe_close(self.declarations)
-        self.assertEqual(len(rows), 1)
-        self.assertIn('XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE', rows[0])
+        self.assertEqual(len(rows), len(self.close_names))
+        self.assertIn('{XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE,', rows[0])
+        self.assertIn('{XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE_WRITE,', rows[1])
         self.assertIn('XR_NATIVE_TERM_BOOL', '\n'.join(lines))
-        row = next(r for r in self.declarations if r.module == 'os' and r.name == '__execPipeClose')
-        self.assertNotIn(row, unique_vm_binding_entries(self.declarations))
+        for row in self.declarations:
+            if row.module == 'os' and row.name in self.close_names:
+                self.assertNotIn(row, unique_vm_binding_entries(self.declarations))
         entries, constants, _, _, enums, _, native_classes, *_ = parse_def_metadata(ROOT)
-        without = [r for r in entries if not (r.module == 'os' and r.name == '__execPipeClose')]
+        without = [r for r in entries if not (r.module == 'os' and r.name in self.close_names)]
         self.assertEqual(emit_aot_methods(entries, constants, enums, native_classes),
                          emit_aot_methods(without, constants, enums, native_classes))
         self.assertEqual(emit_driver_metadata(entries, constants), emit_driver_metadata(without, constants))
@@ -1160,6 +1164,13 @@ class ShellCaptureCleanupDeclarations(unittest.TestCase):
                 'nosuspend (readToken: i64, writeToken: i64): bool'):
             with self.subTest(signature=signature), self.assertRaises(ValueError):
                 schema.render_os_exec_pipe_close([replace(r, signature=signature) if r is row else r for r in self.declarations])
+        write_only = next(r for r in self.declarations if r.module == 'os' and r.name == '__execPipeCloseWrite')
+        for changed in ([r for r in self.declarations if r is not write_only], self.declarations + [write_only],
+                        [replace(r, visibility='public') if r is write_only else r for r in self.declarations],
+                        [replace(r, signature='(writeToken: string): bool') if r is write_only else r
+                         for r in self.declarations]):
+            with self.assertRaises(ValueError):
+                schema.render_os_exec_pipe_close(changed)
 
 
 class PathCurrentDirectoryDeclarations(unittest.TestCase):

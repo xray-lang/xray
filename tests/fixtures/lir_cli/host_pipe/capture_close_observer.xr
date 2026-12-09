@@ -23,3 +23,8 @@ export fn constructCaptureInScopeForProbe(read: i64, write: i64, retireRead: i64
     defer { __execPipeClose(retireRead, retireWrite) }
     return Pipe(read, write)
 }
+
+export fn closeCaptureWriteForProbe(write: i64) -> bool {
+    defer { print("write close cleanup") }
+    return __execPipeCloseWrite(write)
+}

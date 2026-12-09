@@ -4193,7 +4193,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             const XrRbcRegister *write = rbc_value_register(stack, activation, access.other);
             if (!write) return XR_RBC_INVALID;
             output->bits = xrt_native_exec_pipe_close(token, xr_rbc_signed(write->bits), source);
-        } else output->bits = xrt_native_pipe_close(token, source);
+        } else if (access.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE_WRITE)
+            output->bits = xrt_native_exec_pipe_close_write(token, source);
+        else output->bits = xrt_native_pipe_close(token, source);
         break;
     }
     case XR_RBC_VALUE_HOST_TEXT_RESULT:

@@ -70,7 +70,8 @@ def main() -> None:
         cases.append(("capture_close", b"capture pipe endpoint roles\n", []))
         cases.append(("capture_close_defer", b"[0, 255, 64, 0]\nboth capture defers retired their endpoints\n", []))
         cases.append(("capture_constructor_defer", b"[0, 255, 128, 0]\nguarded Pipe construction and EOF\n", []))
-        cases.append(("exec_spawn", b"spawn cleanup\nspawn cleanup\nshell helper exit and capture\n", []))
+        cases.append(("exec_spawn", b"spawn cleanup\n" * 2 + b"write close cleanup\n" * 4
+                      + b"shell helper exit and capture\n", []))
         cases.append(("pipe_endpoints_defer", b"pipe endpoint cleanup\nverified both endpoint roles\n", []))
         cases.append(("guarded_open", b"pipe open cleanup\nclosed both ends\n", []))
         cases.append(("argv_spawn", b"ordinary process argv exit\n", []))
@@ -104,6 +105,7 @@ def main() -> None:
         assert spawn_c.count("xrt_native_exec_pipe_cleanup_close(") == 2
         assert spawn_c.count("xrt_native_exec_shell_spawn(") == 1
         assert spawn_c.count("xrt_native_process_spawn(") == 1
+        assert spawn_c.count("xrt_native_exec_pipe_close_write(") == 1
         generated = work / "pipe-source.c"
         emitted = run([binary, "build", "-c", fixtures / "roundtrip.xr", "-o", generated], work, "source")
         assert emitted[0] == 0 and not emitted[2]
@@ -141,7 +143,7 @@ def main() -> None:
             source = work / f"{private}.xr"
             source.write_text(f"import {{ {private} }} from sys\n", encoding="utf-8")
             reject(source, "1:1: error: import requires an exported declaration")
-        for private in ("__execPipeClose", "__execShellSpawn", "_spawnExecChild"):
+        for private in ("__execPipeClose", "__execPipeCloseWrite", "__execShellSpawn", "_spawnExecChild"):
             source = work / f"{private}.xr"
             source.write_text(f"import {{ {private} }} from os\n", encoding="utf-8")
             reject(source, "1:1: error: import requires an exported declaration")

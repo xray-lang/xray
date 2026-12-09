@@ -406,7 +406,10 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         bool exec = v->bits == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE;
         c_text(c, "    ");
         c_value(c, v->result);
-        c_text(c, exec ? " = xrt_native_exec_pipe_close(" : " = xrt_native_pipe_close(");
+        if (exec) c_text(c, " = xrt_native_exec_pipe_close(");
+        else if (v->bits == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE_WRITE)
+            c_text(c, " = xrt_native_exec_pipe_close_write(");
+        else c_text(c, " = xrt_native_pipe_close(");
         c_value(c, v->operands[0]);
         if (exec) {
             c_text(c, ", ");

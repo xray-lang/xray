@@ -1078,7 +1078,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         }
         case XR_LIR_HOST_PIPE_CLOSE:
             return a == XR_LIR_I64 && v->type == XR_LIR_I1 &&
-                ((v->bits == XR_NATIVE_CALLABLE_SYS_PIPE_CLOSE && v->operand_count == 1) ||
+                (((v->bits == XR_NATIVE_CALLABLE_SYS_PIPE_CLOSE ||
+                   v->bits == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE_WRITE) && v->operand_count == 1) ||
                  (v->bits == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE && v->operand_count == 2 && b == XR_LIR_I64));
         case XR_LIR_HOST_ONCE_GATE:
             return !f->cleanup_owner && v->bits == XR_NATIVE_CALLABLE_SYS_ONCE_GATE &&

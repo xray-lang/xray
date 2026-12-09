@@ -2709,6 +2709,14 @@ static bool lower_cleanup_pipe_open(const Lower *c, const XrXirInstruction *op) 
         lower_host_abi(c, (uint32_t)op->immediate, fields) == XR_NATIVE_HOST_PIPE_OPEN;
 }
 
+static bool lower_cleanup_pipe_close_write(const Lower *c, const XrXirInstruction *op) {
+    if (op->op != XR_XIR_CALL || op->args[1] != 1 || op->type != XR_XIR_BOOL || op->immediate < 0 ||
+        (uint64_t)op->immediate >= c->source->function_count) return false;
+    uint32_t target = (uint32_t)op->immediate, fields[2];
+    return c->source->declarations->functions[target].native_callable == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE_WRITE &&
+        lower_host_abi(c, target, fields) == XR_NATIVE_HOST_PIPE_CLOSE;
+}
+
 static uint32_t lower_cleanup_exec_spawn(const Lower *c, const XrXirInstruction *op) {
     static const char name[] = "_spawnExecChild";
     if (!op || op->op != XR_XIR_CALL || op->args[1] != 3 || op->immediate < 0 ||
@@ -2882,7 +2890,8 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
             if (none && (op == none || op == none + 1)) return true;
         }
         if (lower_cleanup_pipe_open(c, op) || lower_cleanup_pipe_wrapper(c, op) ||
-            lower_cleanup_pipe_constructor(c, op) || lower_cleanup_exec_spawn(c, op) || lower_guarded_unit_call(c, f, op, frontier)) return true;
+            lower_cleanup_pipe_constructor(c, op) || lower_cleanup_pipe_close_write(c, op) ||
+            lower_cleanup_exec_spawn(c, op) || lower_guarded_unit_call(c, f, op, frontier)) return true;
         if (op->op == XR_XIR_RETURN) {
             const XrXirInstruction *value = lower_place_definition(f, op->args[0]);
             if (lower_cleanup_pipe_open(c, value) || lower_cleanup_exec_spawn(c, value) ||
@@ -3598,7 +3607,8 @@ static XrLirOp lower_inline_host_operation(uint32_t callable) {
     case XR_NATIVE_HOST_FILE_MODE_CHANGE: return XR_LIR_HOST_CHMOD;
     case XR_NATIVE_HOST_PIPE_OPEN: return XR_LIR_HOST_PIPE_OPEN;
     case XR_NATIVE_HOST_PIPE_CLOSE:
-        return callable == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE ? XR_LIR_HOST_PIPE_CLOSE : XR_LIR_OP_COUNT;
+        return callable == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE || callable == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE_WRITE ?
+            XR_LIR_HOST_PIPE_CLOSE : XR_LIR_OP_COUNT;
     case XR_NATIVE_HOST_FILE_WRITE_BYTES: case XR_NATIVE_HOST_FILE_WRITE_STRING:
         return XR_LIR_HOST_FILE_WRITE;
     default: return XR_LIR_OP_COUNT;
