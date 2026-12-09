@@ -28,6 +28,7 @@
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_stack.h"
+#include "runtime/native/xnative_status.h"
 #include "xray_native_channel.h"
 #include "xray_native_iterator.h"
 #include "xray_native_resolve.h"
