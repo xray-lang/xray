@@ -314,7 +314,8 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
         return XR_XIR_BAD_TYPE;
     if ((id->native_callable == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
             xir_net_owned_read(id->native_callable) ||
-            id->native_callable == XR_NATIVE_CALLABLE_NET_HAS_TLS) &&
+            id->native_callable == XR_NATIVE_CALLABLE_NET_HAS_TLS ||
+            id->native_callable == XR_NATIVE_CALLABLE_NET_CONN_IO_CODE) &&
         (!function->name || function->name_length != strlen(native->member->name) ||
             memcmp(function->name, native->member->name, function->name_length))) return XR_XIR_BAD_TYPE;
     uint32_t escaping_count=0;

@@ -25,10 +25,14 @@ export fn connect(port: i64) -> NetConn {
 export fn readOwned(conn: NetConn) -> Array<u8>? {
     return __tlsReadOwned(conn, 4, 1000)
 }
+export fn ioCode(conn: NetConn) -> i64 {
+    return __connIoCode(conn)
+}
 """
 INPUT = """import net
 const conn = net.connect(1)
 print(net.handshake(conn, "localhost", Array<u8>()))
+print(net.ioCode(conn))
 """
 
 
@@ -343,7 +347,11 @@ def main():
         source = workspace / "main.xr"
         source.write_text(INPUT, encoding="utf-8", newline="\n")
 
-        run_product([checked, workspace, source, stdlib], workspace, env)
+        packet = workspace / "net.checked"
+        run_product([checked, "write", workspace, source, stdlib, packet], workspace, env)
+        module.unlink()
+        run_product([checked, "read", packet], workspace, env)
+        module.write_text(MODULE, encoding="utf-8", newline="\n")
         run_product([xray, "check", source], workspace, env)
         if identity is None:
             output = workspace / ("tls.exe" if os.name == "nt" else "tls")
