@@ -1,0 +1,50 @@
+struct Registration {
+    name: string
+    generation: i64
+    notifications: Sender<string>
+}
+
+var registrations: Array<Registration> = []
+
+fn register(name: string, generation: i64) -> Receiver<string> {
+    const (notifications, receiver) = Channel<string>(1)
+    registrations.push(Registration{name: name, generation: generation, notifications: notifications})
+    return receiver
+}
+
+fn publish(name: string, generation: i64, outcome: string) -> bool {
+    for (var i = 0; i < len(registrations); i++) {
+        const registration = registrations[i]
+        if (registration.name == name && registration.generation == generation) {
+            assert(registration.notifications.trySend(outcome) == SendResult.Sent)
+            return true
+        }
+    }
+    return false
+}
+
+fn checkSnapshot(first: Receiver<string>) {
+    const before = registrations
+    const second = register("refresh", 12)
+    assert(len(before) == 1 && len(registrations) == 2)
+    assert(before[0].generation == 4 && before[0].name == "delivery")
+    print(publish("delivery", 3, "stale"))
+    print(publish("delivery", 4, "offline"))
+    match (first.tryRecv()) {
+        Recv.Value { value } => print(value),
+        _ => assert(false),
+    }
+    registrations = []
+    assert(len(registrations) == 0)
+    assert(second.isClosed())
+    assert(!first.isClosed())
+    assert(!before[0].notifications.isClosed())
+}
+
+fn verify() {
+    const first = register("delivery", 4)
+    checkSnapshot(first)
+    assert(first.isClosed())
+}
+
+verify()
