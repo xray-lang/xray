@@ -1393,7 +1393,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
         }
         if (xr_lir_checked_managed(term->op)) {
             if (term->op == XR_LIR_CHECKED_CAPTURE_NEW || term->op == XR_LIR_CHECKED_CAPTURE_BYTE ||
-                term->op == XR_LIR_CHECKED_CAPTURE_PUSH) {
+                term->op == XR_LIR_CHECKED_CAPTURE_PUSH || term->op == XR_LIR_CHECKED_CAPTURE_EMPTY) {
                 const bool exec_result = term->op == XR_LIR_CHECKED_CAPTURE_NEW && xr_lir_exec_result_class(m, term->type);
                 const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, from);
                 if (!registration || !lir_cleanup_pipe_closer(&m->functions[from - 1])) return false;

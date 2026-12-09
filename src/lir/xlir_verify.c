@@ -1212,6 +1212,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_CHECKED_CAPTURE_BYTE:
             return v->type == XR_LIR_U8 && a == XR_LIR_ARRAY && b == XR_LIR_I64 &&
                 f->values[v->operands[0] - 1].array_element == XR_LIR_U8;
+        case XR_LIR_CHECKED_CAPTURE_EMPTY: return v->type == XR_LIR_ARRAY;
         case XR_LIR_CHECKED_CAPTURE_PUSH:
             return v->type == XR_LIR_UNIT && a == XR_LIR_ARRAY_CELL && b == XR_LIR_U8 &&
                 f->values[v->operands[0] - 1].array_element == XR_LIR_U8;
@@ -1376,7 +1377,9 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
             if (offset) {
                 uint32_t result = target->parameters[0];
                 if (!result || result > f->value_count ||
-                    f->values[result - 1].type != (e ? XR_LIR_U64 : v->type)) return false;
+                    f->values[result - 1].type != (e ? XR_LIR_U64 : v->type) ||
+                    (!e && v->op == XR_LIR_CHECKED_CAPTURE_EMPTY &&
+                     f->values[result - 1].array_element != XR_LIR_U8)) return false;
             }
             for (uint32_t a = 0; a < edge->argument_count; ++a) {
                 uint32_t incoming = edge->arguments[a], parameter = target->parameters[a + offset];

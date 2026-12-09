@@ -3260,6 +3260,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
                 operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_BYTE ||
                 operation.operation == XR_RBC_VALUE_CHECKED_PROCESS_WAIT ||
                 operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_PUSH ||
+                operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY ||
                 (operation.operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN &&
                  operation.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN)) {
                 xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(preparation), source);
@@ -4333,6 +4334,15 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         if (completed) rbc_value_register(stack, activation, access.result)->bits = (uint64_t)code;
         stack->slots[frame->base + access.window].bits = !completed;
+        break;
+    }
+    case XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY: {
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+        XrtManagedStatus created = xrt_native_array_empty_checked(activation->frame, home->first_owner,
+            XRT_BACKING_ARRAY_U8);
+        if (created == XRT_MANAGED_OK) activation->backings_ready = true;
+        else xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(created), source);
+        stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = created != XRT_MANAGED_OK;
         break;
     }
     case XR_RBC_VALUE_CHECKED_CAPTURE_PUSH: {

@@ -2173,6 +2173,13 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             (slots[1].flags & XRT_VALUE_FIELD_MUTABLE) &&
             rbc_checked_receivers(module, function, code, pc, (uint32_t)index, a);
     }
+    case XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY:
+        return owned && !function->cleanup_only && !a.source && !a.first && a.count <= 1 &&
+            a.window < function->register_count && rbc_register_kind(function, a.window) == XR_RBC_CALL_WINDOW &&
+            rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
+            rbc_checked_array_home(module, code, function, a) &&
+            rbc_value_kind(module, code, a.result) == XRT_VALUE_ARRAY_U8 &&
+            rbc_checked_receivers(module, function, code, pc, (uint32_t)index, a);
     case XR_RBC_VALUE_CHECKED_CAPTURE_PUSH: {
         if (!owned || function->cleanup_only || a.source || a.result || a.count > 1 ||
             a.window >= function->register_count || rbc_register_kind(function, a.window) != XR_RBC_CALL_WINDOW ||

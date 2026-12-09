@@ -662,6 +662,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_CHECKED_CHANNEL_FIELD:
     case XR_RBC_VALUE_CHECKED_CHANNEL_NEW:
     case XR_RBC_VALUE_CHECKED_EMPTY_ARRAY:
+    case XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY:
         if ((access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_FIELD ?
                 !rbc_value_flow_read(state,code,access.source,&incoming) :
                 (access.source && !rbc_value_flow_bits(state,code,access.source))) ||
@@ -719,7 +720,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
                     if (landed == XR_RBC_VALUE_CHECKED_PIPE_READ)
                         return access.index == XR_LIR_MANAGED_PIPE_READ && rbc_string_exit(state);
                     if (landed == XR_RBC_VALUE_CHECKED_CAPTURE_NEW || landed == XR_RBC_VALUE_CHECKED_CAPTURE_BYTE ||
-                        landed == XR_RBC_VALUE_CHECKED_PROCESS_WAIT || landed == XR_RBC_VALUE_CHECKED_CAPTURE_PUSH)
+                        landed == XR_RBC_VALUE_CHECKED_PROCESS_WAIT || landed == XR_RBC_VALUE_CHECKED_CAPTURE_PUSH ||
+                        landed == XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY)
                         return access.index == XR_LIR_MANAGED_PIPE_ROOT && rbc_string_exit(state);
                     if (landed == XR_RBC_VALUE_CHECKED_STRING_RECV)
                         return access.index == XR_LIR_MANAGED_STRING_RECV && rbc_string_exit(state);

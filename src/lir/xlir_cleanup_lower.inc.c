@@ -1240,6 +1240,10 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
             !lower_build(c, xr_lir_set_array_shape(c->module, continued, &shape)) ||
             !lower_build(c, xr_lir_set_array_shape(c->module, retired, &shape))) return false;
     }
+    if (check.op == XR_LIR_CHECKED_CAPTURE_EMPTY) {
+        const XrLirArrayShape shape = {XR_LIR_U8};
+        if (!lower_build(c, xr_lir_set_array_shape(c->module, f->values[result], &shape))) return false;
+    }
     check.edge_count = 2;
     check.edges[0] = (XrLirEdge){normal, owners->values, owners->count};
     check.edges[1] = (XrLirEdge){failure, owners->values, owners->count};

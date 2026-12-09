@@ -245,6 +245,20 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
         return lower_value(f,op->args[0],&inputs[0]) && lower_value(f,op->args[1],&inputs[1]) &&
             lower_build(c,xr_lir_emit_value(c->module,f->blocks[b],&push,&f->values[result]));
     }
+    if (op->op == XR_XIR_ARRAY_NEW && f->capture_byte_cell && !op->args[1] &&
+        lower_capture_defer(c, f->source, f->source->blocks[b].frontier)) {
+        const XrXirInstruction *binding = lower_place_definition(f->source, f->capture_byte_cell - 1);
+        if (binding && binding->args[0] == result && lower_array_element(c, op->type) == XR_LIR_U8) {
+            XrLirInstruction check = {.op=XR_LIR_CHECKED_CAPTURE_EMPTY,.type=XR_LIR_ARRAY,.source=lower_source(c)};
+            LowerGuardOwners owners = {.byte_arrays=true,.pipe_class=true};
+            bool good = lower_guard_owners(f, f->blocks[b], &owners) &&
+                lower_checked_managed(f, b, result, check, &owners);
+            xr_free(owners.types);
+            xr_free(owners.values);
+            xr_free(owners.forward);
+            return good;
+        }
+    }
     XrLirArrayOperation operation;
     switch (op->op) {
         case XR_XIR_ARRAY_NEW: operation = XR_LIR_ARRAY_OP_NEW; break;

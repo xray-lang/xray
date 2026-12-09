@@ -683,6 +683,7 @@ XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
         if (xr_lir_callable_type_view(m, input->type, &signature) == XR_LIR_OK)
             return signature.result_element;
     }
+    if (v->op == XR_LIR_CHECKED_CAPTURE_EMPTY) return XR_LIR_U8;
     if (v->op == XR_LIR_CHECKED_EMPTY_ARRAY) {
         const XrLirArrayIntrinsic *shape = v->bits <= UINT32_MAX
             ? xr_lir_internal_array_intrinsic(m, (uint32_t)v->bits) : NULL;

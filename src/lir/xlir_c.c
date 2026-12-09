@@ -1181,7 +1181,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
-        case XR_LIR_CHECKED_CAPTURE_NEW: case XR_LIR_CHECKED_CAPTURE_BYTE: case XR_LIR_CHECKED_CAPTURE_PUSH:
+        case XR_LIR_CHECKED_CAPTURE_NEW: case XR_LIR_CHECKED_CAPTURE_BYTE:
+        case XR_LIR_CHECKED_CAPTURE_PUSH: case XR_LIR_CHECKED_CAPTURE_EMPTY:
             c->runtime = c->arrays = true;
             if (c_located(&v->source)) ++c->location_count;
             break;
@@ -2145,6 +2146,27 @@ static void c_checked_capture_byte(LirC *c, const XrLirInstructionView *v) {
     c_text(c, "      }\n    }\n");
 }
 
+static void c_checked_capture_empty(LirC *c, const XrLirInstructionView *v) {
+    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    const XrLirModule *module = c->request->module;
+    XrLirBlockView normal, failure;
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &normal);
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failure);
+    const XrLirValueHome *home = &c->homes->values[normal.parameters[0]];
+    if (!c->homes->owned_frame_needed || home->owner_count != 1 || home->first_owner >= c->homes->frame.slot_count) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "capture buffer requires its verified byte Array receiving home");
+        return;
+    }
+    c_checked_managed_frame(c);
+    c_format(c, "        xrl_checked_status = xrt_native_array_empty_checked(xrl_frame, %zu, "
+        "XRT_BACKING_ARRAY_U8);\n      if (xrl_checked_status == XRT_MANAGED_OK) {\n", home->first_owner);
+    c_edge(c, &v->edges[0], 1, source, 1);
+    c_format(c, "      } else xrt_native_pipe_managed_pending(xrl_checked_status, UINT32_C(%u));\n"
+        "      v%u = UINT64_C(1);\n", source, failure.parameters[0]);
+    c_edge(c, &v->edges[1], 2, source, 1);
+    c_text(c, "    }\n");
+}
+
 static void c_checked_capture_push(LirC *c, const XrLirInstructionView *v) {
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
     const XrLirModule *module = c->request->module;
@@ -2697,6 +2719,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_CHECKED_CAPTURE_NEW) { c_checked_capture_new(c, v); return; }
     if (v->op == XR_LIR_CHECKED_CAPTURE_BYTE) { c_checked_capture_byte(c, v); return; }
     if (v->op == XR_LIR_CHECKED_CAPTURE_PUSH) { c_checked_capture_push(c, v); return; }
+    if (v->op == XR_LIR_CHECKED_CAPTURE_EMPTY) { c_checked_capture_empty(c, v); return; }
     if (v->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) { c_checked_nullable_i64_unwrap(c, v); return; }
     if (v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS) { c_class_array_push_status(c, v); return; }
     if (v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64) {

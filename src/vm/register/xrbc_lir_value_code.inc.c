@@ -363,6 +363,11 @@ static bool rbc_lir_checked_primitive(RbcLirCompiler *c, const XrLirInstructionV
             return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"checked empty Array requires its exact result home");
         access.index = c->homes->values[access.result].type;
     }
+    if (access.operation == XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY) {
+        if (!c->homes || !c->homes->values[access.result].type)
+            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "capture buffer lost its byte Array home");
+        access.index = c->homes->values[access.result].type;
+    }
     bool forwards = i->edges[0].argument_count || i->edges[1].argument_count;
     access.count = forwards;
     XrRbcValueAccess failed = {.operation=XR_RBC_VALUE_CHECKED_ERROR,.index=origin,.result=access.other};
@@ -1233,6 +1238,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_CHECKED_PROCESS_WAIT:
         *handled = true;
         access.operation = XR_RBC_VALUE_CHECKED_PROCESS_WAIT;
+        return rbc_lir_checked_primitive(c, i, access);
+    case XR_LIR_CHECKED_CAPTURE_EMPTY:
+        *handled = true;
+        access.operation = XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY;
         return rbc_lir_checked_primitive(c, i, access);
     case XR_LIR_CHECKED_CAPTURE_PUSH:
         *handled = true;
