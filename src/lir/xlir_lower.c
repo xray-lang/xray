@@ -2778,9 +2778,10 @@ static uint32_t lower_cleanup_pipe_wrapper(const Lower *c, const XrXirInstructio
     uint32_t target = (uint32_t)op->immediate;
     const XrXirFunction *body = &c->source->functions[target];
     const XrXirDeclarations *declarations = c->source->declarations;
-    if (!xir_sys_native_scope(declarations, target, c->source->function_count)) return 0;
+    const XrXirTypes *types = c->source->types;
+    if (!types || !xir_sys_native_scope(declarations, target, c->source->function_count)) return 0;
     const XrXirFunctionIdentity *identity = &declarations->functions[target];
-    const XrXirNominalTable *nominals = c->source->types->nominals;
+    const XrXirNominalTable *nominals = types->nominals;
     if (!identity->nominal_owner || !nominals || !nominals->declarations || identity->nominal_owner > nominals->count ||
         identity->method_kind != XR_XIR_STATIC_METHOD || identity->member_access != XR_XIR_MEMBER_PUBLIC ||
         identity->cleanup_owner || identity->capture_owner || identity->native_callable) return 0;
@@ -2801,11 +2802,12 @@ static uint32_t lower_cleanup_pipe_constructor(const Lower *c, const XrXirInstru
     uint32_t target = (uint32_t)op->immediate;
     const XrXirFunction *body = &c->source->functions[target];
     const XrXirDeclarations *declarations = c->source->declarations;
+    const XrXirTypes *types = c->source->types;
+    if (!types || !xir_sys_native_scope(declarations, target, c->source->function_count)) return 0;
     const XrXirFunctionIdentity *identity = &declarations->functions[target];
-    const XrXirTypeNode *type = xr_xir_type_node(c->source->types, op->type);
-    const XrXirNominalTable *nominals = c->source->types->nominals;
-    if (!xir_sys_native_scope(declarations, target, c->source->function_count) || !type ||
-        !xr_xir_type_is_class(c->source->types, op->type) || !nominals || !nominals->declarations ||
+    const XrXirTypeNode *type = xr_xir_type_node(types, op->type);
+    const XrXirNominalTable *nominals = types->nominals;
+    if (!type || !xr_xir_type_is_class(types, op->type) || !nominals || !nominals->declarations ||
         type->nominal.declaration >= nominals->count || identity->nominal_owner != type->nominal.declaration + 1 ||
         identity->method_kind != XR_XIR_CONSTRUCTOR || identity->cleanup_owner || identity->capture_owner ||
         identity->native_callable || body->result != op->type || body->parameter_count != 2 ||
@@ -2927,12 +2929,12 @@ static const LowerClassCall *lower_cleanup_pipe_read(const Lower *c, const XrXir
     uint32_t target = method->callee - 1;
     const XrXirFunction *f = &c->source->functions[target];
     const XrXirDeclarations *d = c->source->declarations;
-    if (!xir_sys_native_scope(d, target, c->source->function_count) || !f->name || f->name_length != 4 ||
+    const XrXirTypes *types = c->source->types;
+    if (!types || !xir_sys_native_scope(d, target, c->source->function_count) || !f->name || f->name_length != 4 ||
         memcmp(f->name, "read", 4) || f->parameter_count != 2 || f->parameters[1] != XR_XIR_I64 ||
         f->result != call->type || !lower_empty_error(f->error_type) || lower_hidden_state(c, target) ||
         d->functions[target].method_kind != XR_XIR_READ_METHOD ||
         d->functions[target].member_access != XR_XIR_MEMBER_PUBLIC || !lower_pipe_read_body(c, f)) return NULL;
-    const XrXirTypes *types = c->source->types;
     const XrXirTypeNode *pipe = xr_xir_type_node(types, f->parameters[0]);
     const XrXirNominalTable *nominals = types->nominals;
     if (!pipe || !xr_xir_type_is_class(types, f->parameters[0]) || !nominals || !nominals->declarations ||
