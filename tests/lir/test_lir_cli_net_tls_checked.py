@@ -543,6 +543,17 @@ def verify_tls_capability(xray, root, workspace, module, env, provider_linked):
     assert register.stderr == native.stderr == b"", (register.stderr, native.stderr)
     assert register.stdout == native.stdout == expected, (register.stdout, native.stdout, expected)
 
+    module.write_text(MODULE + """
+fn emptyPolicy() -> __TlsContextStorage? { return null }
+fn policyIsAbsent(policy: __TlsContextStorage?) -> bool { return policy == null }
+export fn emptyPolicyIsAbsent() -> bool { return policyIsAbsent(emptyPolicy()) }
+""", encoding="utf-8", newline="\n")
+    source.write_text("import net\nprint(net.emptyPolicyIsAbsent())\n", encoding="utf-8", newline="\n")
+    register = run_product([xray, "run", source], workspace, env)
+    run_product([xray, "build", source, "-o", executable], workspace, env)
+    native = run_product([executable], workspace, env)
+    assert register.stdout == native.stdout == b"true\n" and register.stderr == native.stderr == b""
+
     module.write_text("import time\n" + MODULE + shipped_protocol(root) + PROTOCOL_PLAIN, encoding="utf-8", newline="\n")
     register = run_tls_peer(xray, source, executable, workspace, env, None, "alpn-plain", native=False)
     native = run_tls_peer(xray, source, executable, workspace, env, None, "alpn-plain", native=True)

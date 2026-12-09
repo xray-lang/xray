@@ -14,6 +14,7 @@
 #include "lir/xlir_internal.h"
 #include "lir/xlir_builtin_admission.h"
 #include "shared/xr_value_format_core.h"
+#include "shared/xnative_declaration.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "xray_native_function.h"
 #include "xray_native_array_slice.h"
@@ -906,7 +907,41 @@ static void record_map_layouts(void) {
     CHECK(atomic_load(&owner.audit.final) == 1);
 }
 
+static void tls_policy_layout(void) {
+    const char owner[] = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
+    const char name[] = "__TlsContextStorage";
+    const XrLirRecordField field = {.name="field",.name_length=5,.type=XR_LIR_I64};
+    enum { VALID, RECORD_WITH_FIELD, CLASS_WITH_FIELD, EXPORTED, FOREIGN };
+    for (int example = VALID; example <= FOREIGN; ++example) {
+        XrLirModule *module = NULL;
+        LIR(xr_lir_module_create(NULL, &module));
+        XrLirRecordIdentity identity = {.module=owner,.module_length=sizeof(owner)-1,.name=name,
+            .name_length=sizeof(name)-1,.native_id=XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE};
+        if (example == FOREIGN) {
+            identity.module = "project";
+            identity.module_length = 7;
+        }
+        identity.exported = example == EXPORTED;
+        XrLirType type = XR_LIR_TYPE_INVALID;
+        XrLirStatus status;
+        if (example == RECORD_WITH_FIELD)
+            status = xr_lir_record_type(module, &identity, &field, 1, &type);
+        else if (example == CLASS_WITH_FIELD)
+            status = xr_lir_internal_named_class_type(module, &identity, &field, 1, 0, &type);
+        else
+            status = xr_lir_internal_named_class_type(module, &identity, NULL, 0, 0, &type);
+        if (example == VALID) {
+            LIR(status);
+            CHECK(xr_lir_class_storage(module, type) == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE);
+        } else {
+            CHECK(status == XR_LIR_INVALID_ARGUMENT && !type && module->type_count == 0);
+        }
+        xr_lir_module_destroy(module);
+    }
+}
+
 int main(void) {
+    tls_policy_layout();
     record_map_layouts();
     natural_layouts(); creator_retirement(); failures_and_boundaries(); inline_overflow(); callable_layouts();
     slice_layouts(); cell_layouts(); inline_array_layouts(); error_metadata_rewrite(); throwing_callable_layouts();

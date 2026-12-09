@@ -79,10 +79,11 @@ static uint32_t class_cycle_edge_count(const XrXirTypes *types, uint32_t index, 
         const XrXirNominalIdentity *identity = definition ? NULL : &table->identities[declaration];
         uint32_t fields = definition ? definition->field_count : identity->field_count;
         uint32_t native = definition ? definition->native.native_id : identity->native.native_id;
-        /* File and socket storage own host descriptors without guest reference edges. */
+        /* These host resources have no edges to Xray class instances. */
         if (native == XR_NATIVE_DECLARATION_FILE_STORAGE && !fields && !node->nominal.field_count) return 0;
         uint32_t parent = definition ? definition->parent : identity->parent;
-        if ((native == XR_NATIVE_DECLARATION_NET_CONN_STORAGE || native == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE) &&
+        if ((native == XR_NATIVE_DECLARATION_NET_CONN_STORAGE || native == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
+                native == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE) &&
             !parent && !fields && !node->nominal.field_count &&
             xir_native_nominal_identity(types, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + index), native)) return 0;
         if (native == XR_NATIVE_DECLARATION_FILE_STAT &&
