@@ -25,6 +25,17 @@ export fn verifyOnePipe() {
     assert(result != null && result!.truncated)
     const bytes = result!.bytes
     assert(len(bytes) == 2 && bytes[0] == 128 as u8 && bytes[1] == 128 as u8)
+
+    const exact = sys.Pipe.open()!
+    assert(exact.write(Array<u8>([0, 255])) == 2 && exact.closeWrite())
+    const exactResult = _capturePipe(exact.readEnd(), -1, 2)
+    assert(exactResult != null && !exactResult!.truncated)
+    assert(len(exactResult!.bytes) == 2 && exactResult!.bytes[1] == 255 as u8)
+
+    const empty = sys.Pipe.open()!
+    assert(empty.closeWrite())
+    const emptyResult = _capturePipe(empty.readEnd(), -1, 0)
+    assert(emptyResult != null && !emptyResult!.truncated && len(emptyResult!.bytes) == 0)
     print("one pipe retired")
 }
 

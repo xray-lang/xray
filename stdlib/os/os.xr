@@ -40,21 +40,23 @@ fn _capturePipe(readEnd: i64, writeEnd: i64, maxBytes: i64) -> _CapturedOutput? 
     defer { __execPipeClose(readEnd, writeEnd) }
     var pipe = Pipe(readEnd, writeEnd)
     var out = Array<u8>()
-    var truncated = false
+    // Negative means a byte arrived after the retention budget was exhausted.
+    var available = maxBytes
     while (true) {
-        var chunk = pipe.read(EXEC_READ_CHUNK_BYTES)
+        const chunk = pipe.read(EXEC_READ_CHUNK_BYTES)
         if (chunk == null) { return null }
-        if (len(chunk!) == 0) { return _CapturedOutput(out, truncated) }
+        if (len(chunk!) == 0) { return _CapturedOutput(out, available < 0) }
 
-        var available = maxBytes - len(out)
         if (available <= 0) {
-            truncated = true
+            available = -1
             continue
         }
         var take = len(chunk!)
         if (take > available) {
             take = available
-            truncated = true
+            available = -1
+        } else {
+            available = available - take
         }
         for (var i = 0; i < take; i++) { out.push(chunk![i]) }
     }
