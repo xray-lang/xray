@@ -99,6 +99,15 @@ XR_FUNC XrtManagedStatus xrt_listener_close(XrtManagedHeader *owner, const XrtVa
     return XRT_MANAGED_OK;
 }
 
+XR_FUNC XrtManagedStatus xrt_listener_fd(const XrtManagedHeader *header, const XrtValuePlan *plan, int64_t *descriptor) {
+    if (!descriptor || !xrt_listener_matches(header, plan)) return XRT_MANAGED_ARGUMENT;
+    XrtListener *owner = (XrtListener *)header;
+    xr_mutex_lock(&owner->lock);
+    *descriptor = owner->closed ? -1 : (int64_t)owner->source.descriptor;
+    xr_mutex_unlock(&owner->lock);
+    return XRT_MANAGED_OK;
+}
+
 XR_FUNC XrtManagedStatus xrt_listener_port(const XrtManagedHeader *owner, const XrtValuePlan *plan, int64_t *port) {
     if (!port || !xrt_listener_matches(owner, plan)) return XRT_MANAGED_ARGUMENT;
     *port = ((const XrtListener *)owner)->port;

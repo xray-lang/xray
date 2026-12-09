@@ -369,15 +369,18 @@ export fn shutdown(conn: NetConn) -> bool {
 
 export fn close(handle: NetConn | NetListener) {
     if (handle is NetConn) {
-        __closeConn(handle as NetConn)
+        __closeConn(handle)
     } else {
-        __closeListener(handle as NetListener)
+        __closeListener(handle)
     }
 }
 
 export fn fd(handle: NetConn | NetListener) -> i64 {
-    if (handle is NetConn) { return __connFd(handle as NetConn) }
-    return __listenerFd(handle as NetListener)
+    if (handle is NetConn) {
+        return __connFd(handle)
+    } else {
+        return __listenerFd(handle)
+    }
 }
 
 export fn isClosed(handle: NetConn | NetListener) -> bool { return fd(handle) < 0 }

@@ -78,6 +78,8 @@ typedef struct XrtConnectSocket {
     XrtTcpWrite *writer;
     XrtNetReadiness *secure_io_wait;
     XrOsConnectStatus status;
+    /* The public descriptor snapshot survives an upgrade that transfers the handle to TLS. */
+    int64_t socket_id;
     XrNetErrorKind last_code;
     ConnectTransport transport;
     XrtConnectDeadlines deadlines;
@@ -159,6 +161,7 @@ XR_FUNC void xrt_connect_socket_attach(XrtManagedHeader *header, xr_socket_t *ow
     socket->status = XR_OS_CONNECT_OK;
     xrt_billing_finalizer_register(header->ops->billing);
     socket->descriptor = *owned;
+    socket->socket_id = (int64_t)*owned;
     socket->transport = CONNECT_TCP;
     *owned = XR_INVALID_SOCKET;
     xr_lock_release(&socket->transport_lock);
@@ -174,6 +177,17 @@ XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *header, const Xrt
     if (current == XR_INVALID_SOCKET) return false;
     *descriptor = current;
     return true;
+}
+
+XR_FUNC XrtManagedStatus xrt_connect_socket_fd(const XrtManagedHeader *header,
+    const XrtValuePlan *plan, int64_t *descriptor) {
+    if (!descriptor || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
+        return XRT_MANAGED_ARGUMENT;
+    XrtConnectSocket *owner = (XrtConnectSocket *)header;
+    xr_lock_acquire(&owner->transport_lock);
+    *descriptor = owner->transport == CONNECT_CLOSED ? -1 : owner->socket_id;
+    xr_lock_release(&owner->transport_lock);
+    return XRT_MANAGED_OK;
 }
 
 XR_FUNC XrtManagedStatus xrt_connect_socket_close(XrtManagedHeader *header, const XrtValuePlan *plan) {

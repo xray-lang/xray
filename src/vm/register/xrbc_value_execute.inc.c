@@ -3785,6 +3785,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
+    case XR_RBC_VALUE_NET_SOCKET_FD:
     case XR_RBC_VALUE_NET_CONN_CLOSE: case XR_RBC_VALUE_NET_CONN_CODE: case XR_RBC_VALUE_NET_CONN_IS_TLS:
     case XR_RBC_VALUE_NET_LISTENER_PORT: case XR_RBC_VALUE_NET_LISTENER_CODE:
     case XR_RBC_VALUE_NET_LISTENER_CLOSE: {
@@ -3806,7 +3807,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             if (status == XRT_MANAGED_OK) rbc_value_register(stack, activation, access.result)->bits = tls;
         } else {
             int64_t result;
-            if (access.operation == XR_RBC_VALUE_NET_CONN_CODE)
+            if (access.operation == XR_RBC_VALUE_NET_SOCKET_FD)
+                status = access.index == XR_NATIVE_CALLABLE_NET_CONN_FD ?
+                    xrt_connect_socket_fd(owner, binding.plan, &result) : xrt_listener_fd(owner, binding.plan, &result);
+            else if (access.operation == XR_RBC_VALUE_NET_CONN_CODE)
                 status = xrt_connect_socket_last_code(owner, binding.plan, &result);
             else if (access.operation == XR_RBC_VALUE_NET_LISTENER_CODE)
                 status = xrt_listener_last_code(owner, binding.plan, &result);

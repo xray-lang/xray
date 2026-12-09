@@ -10,10 +10,19 @@ export final class NetListener {
     init(storage: __NetListenerStorage) { this._storage = storage }
 }
 
+fn socketDescriptor(handle: NetConn | NetListener) -> i64 {
+    if (handle is NetConn) {
+        return __connFd(handle)
+    } else {
+        return __listenerFd(handle)
+    }
+}
+
 export fn exercise(address: string, force: i64) {
     const listener = NetListener(__listenFd(0, 8, force != 0)!)
     assert(__listenerLastCode(listener) == 0)
     const port = __listenerPort(listener)
+    assert(socketDescriptor(listener) >= 0)
     print(port > 0)
     print(!__setAcceptDeadline(listener, -1))
     print(__setAcceptDeadline(listener, time.monotonic() + 40))
@@ -27,9 +36,16 @@ export fn exercise(address: string, force: i64) {
     print(accepted != null)
     assert(__listenerLastCode(listener) == 0)
     print(runtime.finalizerCount())
-    __closeConn(NetConn(accepted!))
-    __closeConn(NetConn(client))
+    const acceptedConn = NetConn(accepted!)
+    const clientConn = NetConn(client)
+    const acceptedFd = socketDescriptor(acceptedConn)
+    const clientFd = socketDescriptor(clientConn)
+    assert(acceptedFd >= 0 && clientFd >= 0 && acceptedFd != clientFd)
+    __closeConn(acceptedConn)
+    assert(socketDescriptor(acceptedConn) == -1 && socketDescriptor(clientConn) == clientFd)
+    __closeConn(clientConn)
     __closeListener(listener)
+    assert(socketDescriptor(clientConn) == -1 && socketDescriptor(listener) == -1)
     assert(__listenerLastCode(listener) == 0)
     print(__accept(listener) == null)
     assert(__listenerLastCode(listener) == 2)

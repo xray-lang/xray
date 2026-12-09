@@ -1120,6 +1120,15 @@ XRAY_API bool xrt_native_net_conn_is_tls(const XrtValueImage *image, uint32_t ty
     return tls;
 }
 
+XRAY_API int64_t xrt_native_net_conn_fd(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, uint32_t source) {
+    XrtBoundClass binding = native_class(image, type, source);
+    int64_t descriptor;
+    XrtManagedStatus status = xrt_connect_socket_fd(owner, binding.plan, &descriptor);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return descriptor;
+}
+
 XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *image, uint32_t type,
     const XrtManagedHeader *owner, uint32_t source) {
     XrtBoundClass binding = native_class(image, type, source);
@@ -1266,6 +1275,15 @@ XRAY_API uint8_t xrt_native_buffer_storage_resize(const XrtValueImage *image, ui
     XrtManagedStatus status = xrt_buffer_storage_resize(owner, binding, length, &resized);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return resized;
+}
+
+XRAY_API int64_t xrt_native_net_listener_fd(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, uint32_t source) {
+    XrtBoundClass binding = native_class_bound(image, type, source);
+    int64_t descriptor;
+    XrtManagedStatus status = xrt_listener_fd(owner, binding.plan, &descriptor);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return descriptor;
 }
 
 XRAY_API int64_t xrt_native_net_listener_port(const XrtValueImage *image, uint32_t type,

@@ -937,6 +937,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             XR_RBC_VALUE_NET_CONN_SHUTDOWN;
         access.index = (uint32_t)i->bits;
         break;
+    case XR_LIR_NET_SOCKET_FD:
+        access.operation = XR_RBC_VALUE_NET_SOCKET_FD;
+        access.index = (uint32_t)i->bits;
+        break;
     case XR_LIR_NET_LISTENER_CODE:
         access.operation = XR_RBC_VALUE_NET_LISTENER_CODE;
         access.index = (uint32_t)i->bits;
