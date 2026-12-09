@@ -8,11 +8,11 @@ fn pair(level: Level) -> (Level, string, bool, Only, i64) {
 }
 
 fn read(row: (Level, string, bool, Only, i64)) {
-    print(row.0 == Level.Urgent)
-    print(row.1)
-    print(row.2)
-    print(row.3 == Only.Arm)
-    print(row.4)
+    print(row[0] == Level.Urgent)
+    print(row[1])
+    print(row[2])
+    print(row[3] == Only.Arm)
+    print(row[4])
 }
 
 fn check(fail: bool) throws(Fault) -> i64 {
@@ -26,9 +26,9 @@ fn verify() {
     const retained = pair(Level.Urgent)
     read(retained)
     read(pair(Level.Normal))
-    print(retained.1)
+    print(retained[1])
     try { check(true) } catch (error: Fault) {
-        print(errorPair(error).0 == Fault.Received)
+        print(errorPair(error)[0] == Fault.Received)
     }
 }
 verify()

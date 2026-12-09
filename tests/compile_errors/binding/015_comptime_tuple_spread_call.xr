@@ -3,4 +3,4 @@ fn runtimeTuple() -> (i64, i64) {
 }
 
 var values = comptime (...runtimeTuple(), 3)
-print(values.0)
+print(values[0])

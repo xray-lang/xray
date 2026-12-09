@@ -3,4 +3,4 @@ fn runtimeOnly() -> i64 {
 }
 
 var values = comptime (1, runtimeOnly())
-print(values.0)
+print(values[0])

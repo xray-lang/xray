@@ -121,29 +121,29 @@
   },
   "types-tuple": {
     "fence": "xray @id=types-tuple",
-    "code": "// 字面量\nvar t = (1, 2, 3)                 // 类型推断为 (i64, i64, i64)\nvar h = (10, \"hi\", true)          // 异构元组\nvar single = (99,)                // 单元素元组：注意尾逗号\n\n// 类型注解\nvar p: (i64, string) = (7, \"ok\")\n\n// 字段访问：.N（N 是编译期常量整数下标）\nvar first = t.0                   // 1\nvar mid   = t.1                   // 2\nvar nest  = ((1, 2), (3, 4))\nvar a     = nest.0.0              // 1\nvar b     = nest.1.1              // 4\n\n// 函数返回与解构\nfn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }\nvar (q, r) = divmod(17, 5)        // tuple destructure\n\n// 泛型\nfn pair<A, B>(a: A, b: B) -> (A, B) { return (a, b) }\nvar p2 = pair(1, \"x\")             // (i64, string)",
+    "code": "// 字面量\nvar t = (1, 2, 3)                 // 类型推断为 (i64, i64, i64)\nvar h = (10, \"hi\", true)          // 异构元组\nvar single = (99,)                // 单元素元组：注意尾逗号\n\n// 类型注解\nvar p: (i64, string) = (7, \"ok\")\n\n// 字段下标从 0 开始，可以是编译期整数表达式\nvar first = t[0]                   // 1\nconst FIRST = 0\nvar mid   = t[FIRST + 1]                   // 2\nvar nest  = ((1, 2), (3, 4))\nvar a     = nest[0][0]              // 1\nvar b     = nest[1][1]              // 4\n\n// 函数返回与解构\nfn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }\nvar (q, r) = divmod(17, 5)        // tuple destructure\n\n// 泛型\nfn pair<A, B>(a: A, b: B) -> (A, B) { return (a, b) }\nvar p2 = pair(1, \"x\")             // (i64, string)",
     "trivia": {
       "en": {
         "0": "// Literals\n",
         "10": "                 // type inferred as (i64, i64, i64)\n",
         "20": "          // heterogeneous tuple\n",
         "27": "                // single-element tuple: note trailing comma\n\n// Type annotation\n",
-        "41": "\n\n// Field access: .N (N is a compile-time constant integer index)\n",
-        "81": "              // 4\n\n// Function return and destructuring\n",
-        "123": "        // tuple destructure\n\n// Generic\n"
+        "41": "\n\n// Zero-based fields accept compile-time integer expressions\n",
+        "97": "              // 4\n\n// Function return and destructuring\n",
+        "139": "        // tuple destructure\n\n// Generic\n"
       }
     }
   },
   "003-2-type-system-example-019": {
     "fence": "xray",
-    "code": "fn main() {\n    var pair = (1, \"hello\")\n    print(pair.0)   // 输出：1\n    print(pair.1)   // 输出：hello\n    var (a, b) = pair    // 解构\n    print(a)        // 输出：1\n    print(b)        // 输出：hello\n}\n\nmain()",
+    "code": "fn main() {\n    var pair = (1, \"hello\")\n    print(pair[0])   // 输出：1\n    print(pair[1])   // 输出：hello\n    var (a, b) = pair    // 解构\n    print(a)        // 输出：1\n    print(b)        // 输出：hello\n}\n\nmain()",
     "trivia": {
       "en": {
-        "19": "   // prints 1\n    ",
-        "25": "   // prints hello\n    ",
-        "33": "    // destructuring\n    ",
-        "37": "        // prints 1\n    ",
-        "41": "        // prints hello\n"
+        "20": "   // prints 1\n    ",
+        "27": "   // prints hello\n    ",
+        "35": "    // destructuring\n    ",
+        "39": "        // prints 1\n    ",
+        "43": "        // prints hello\n"
       }
     }
   },

@@ -11,7 +11,7 @@ fn inspect() {
     print(decimal)
     print(optional == null)
     print(len(items))
-    print(pair.0)
+    print(pair[0])
     print(shared)
 }
 inspect()

@@ -36,7 +36,7 @@ static const char pipe_wrappers[]=
  " assert(len(bytes)==5&&bytes[0]==0&&bytes[1]==255&&bytes[2]==13&&bytes[3]==10&&bytes[4]==42)\n"
  " assert(p.close());return 42}\n"
  "export fn deferEnds()->(i64,i64){var opened=Pipe.open();assert(opened!=null);var p=opened!\n"
- " var result=(p.readEnd(),p.writeEnd());defer{__pipeClose(result.0);__pipeClose(result.1)};return result}\n"
+ " var result=(p.readEnd(),p.writeEnd());defer{__pipeClose(result[0]);__pipeClose(result[1])};return result}\n"
  "export fn ctfeOpen()->(i64,i64)?{return __pipeOpen()}\n"
  "export fn ctfeRead()->Array<u8>?{return __pipeRead(1,0)}\n"
  "export fn ctfeWrite()->i64{var data:Array<u8>=[];return __pipeWrite(1,data)}\n"

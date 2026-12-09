@@ -114,14 +114,14 @@ static XrXirStatus source_operation(const XrXirCompileContext *context,unsigned 
         }
         CHECK(snprintf(library,sizeof(library),
             "export struct Inner{private value:string;static inner()->Inner{return Inner{value:\"ab\"}};get()->i64{return len(this.value)}}\n"
-            "export struct Outer{private secret:(%s);static outer()->Outer{const value=Inner.inner();return Outer{secret:(%s)}};get()->i64{return this.secret.0.get()+40}}\n",types,values)>0);
+            "export struct Outer{private secret:(%s);static outer()->Outer{const value=Inner.inner();return Outer{secret:(%s)}};get()->i64{return this.secret[0].get()+40}}\n",types,values)>0);
     }
     if (mode==8) {
         CHECK(snprintf(root,sizeof(root),"import {Inner} from \"./private\"\n"
             "export fn run()->i64{const value=comptime Inner<string>.inner(\"ab\");return len(value.get())+40+later()}\n"
-            "fn later()->i64{const pair:(i64,string)=comptime (0,\"ok\");return pair.0}\n")>0);
+            "fn later()->i64{const pair:(i64,string)=comptime (0,\"ok\");return pair[0]}\n")>0);
         CHECK(snprintf(library,sizeof(library),
-            "export struct Inner<T>{private value:(T,T);static inner(value:T)->Inner<T>{return Inner<T>{value:(value,value)}};get()->T{return this.value.0}}\n")>0);
+            "export struct Inner<T>{private value:(T,T);static inner(value:T)->Inner<T>{return Inner<T>{value:(value,value)}};get()->T{return this.value[0]}}\n")>0);
     }
     XrCompilerSession *session=NULL;XrCompileResourceStatus created=xr_compile_session_new(context->resources,&session);
     if (created!=XR_COMPILE_RESOURCE_OK) return p11_resource_status(created);

@@ -23,7 +23,7 @@ CASES = [
   'const e0=entries[0];const e3=entries[3];'
   'return len(first)==4 && first[0]==7 && first[3]==7 && '
   'second[0]==7 && second[1]==7 && second[2]==8 && second[3]==8 && '
-  'len(entries)==4 && e0.0==0 && e0.1==7 && e3.0==3 && e3.1==8}\n',
+  'len(entries)==4 && e0[0]==0 && e0[1]==7 && e3[0]==3 && e3[1]==8}\n',
   'import {inspectDefaults} from "./defaults-values"\nprint(comptime inspectDefaults())\n',
   b'true\n'),
  ('order-runtime',

@@ -8,6 +8,6 @@ export fn referenceAnswer() -> i64 {
     counter = 0
     const original = (next, 7)
     const copied = (...original,)
-    const callback = copied.0
-    return callback() * 10 + identity(copied.1)
+    const callback = copied[0]
+    return callback() * 10 + identity(copied[1])
 }

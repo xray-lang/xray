@@ -2581,7 +2581,7 @@ XrDestructurePattern *xr_pattern_array(XrCompilerSession *session, XrDestructure
 // pattern `()`, count == 1 the unary form `(x,)`. Storage shape
 // matches array pattern so visitors that walk children can reuse
 // the array.elements traversal; the PATTERN_TUPLE tag tells the
-// lowerer to emit .N field reads instead of [i] index loads.
+// lowerer to emit static tuple field reads.
 XrDestructurePattern *xr_pattern_tuple(XrCompilerSession *session, XrDestructurePattern **elements,
                                        int count) {
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;

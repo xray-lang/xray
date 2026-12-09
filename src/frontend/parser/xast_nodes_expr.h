@@ -117,7 +117,7 @@ typedef struct ArrayLiteralNode {
 
 // Tuple literal node — `()`, `(x,)`, `(a, b, ...)`.
 // Distinct from ArrayLiteral: tuples are heterogeneous, fixed-arity,
-// and indexed via the dedicated `.N` field access (not `[i]`).
+// and indexed by compile-time integers.
 //
 // Elements may include AST_SPREAD_EXPR nodes — `(...t, x)` splices the
 // tuple `t` into the literal at compile time. The arity of every spread

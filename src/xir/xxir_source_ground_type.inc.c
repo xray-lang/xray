@@ -82,6 +82,14 @@ static bool source_ground_type(SourceContext *ctx,AstNode *node,uint32_t depth,S
     if (node->type==AST_INDEX_GET) {
         SourceExpectedType receiver;
         if (!source_ground_type(ctx,node->as.index_get.array,depth+1,&receiver)) return false;
+        if (receiver.present && xr_hir_tuple_kind(&ctx->types,receiver.type)!=XR_HIR_TUPLE_OTHER) {
+            uint32_t field=0;
+            if (!source_tuple_subscript(ctx,node->as.index_get.index,receiver.type,&field)) return false;
+            XrXirType type=XR_XIR_UNIT;const char *reason=NULL;
+            XrXirStatus status=xr_hir_tuple_field_type(&ctx->types,receiver.type,field,ctx->request,&type,&reason);
+            if(status!=XR_XIR_OK)return source_fail(ctx,node->as.index_get.index,status,reason?reason:"Tuple field type is invalid");
+            *output=(SourceExpectedType){true,type,false,false};return true;
+        }
         if (receiver.present && xr_xir_type_is_array(&ctx->types,receiver.type))
             *output=(SourceExpectedType){true,xr_xir_array_element(&ctx->types,receiver.type), false, false};
         if(receiver.present && xr_xir_type_is_fixed_array(&ctx->types,receiver.type))
@@ -199,14 +207,6 @@ static bool source_ground_type(SourceContext *ctx,AstNode *node,uint32_t depth,S
         else if (native->operation == XR_NATIVE_OPERATION_ARRAY_RESERVE)
             *output = receiver;
         return true;
-    }
-    if (!call && receiver.present && xr_hir_tuple_kind(&ctx->types,receiver.type)==XR_HIR_TUPLE_ORDERED) {
-        uint32_t field=0;
-        if (!source_tuple_index(ctx,member,member->as.member_access.name,&field)) return false;
-        XrXirType type=XR_XIR_UNIT;const char *reason=NULL;
-        XrXirStatus status=xr_hir_tuple_field_type(&ctx->types,receiver.type,field,ctx->request,&type,&reason);
-        if(status!=XR_XIR_OK)return source_fail(ctx,member,status,reason?reason:"Tuple field type is invalid");
-        *output=(SourceExpectedType){true,type,false,false};return true;
     }
     if (!receiver.present || !xr_xir_type_is_nominal(&ctx->types,receiver.type)) return true;
     const XrXirTypeNode *found=xr_xir_type_node(&ctx->types,receiver.type);

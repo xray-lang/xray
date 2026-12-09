@@ -279,10 +279,8 @@ static bool source_member_value(SourceContext *ctx, AstNode *node, SourceTypeArg
         return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_CAPACITY, XR_XIR_I64,
             {receiver.id, 0}, {0}, 0, {0}}, value) && source_array_member_reference(ctx, node, member);
     }
-    if (xr_hir_tuple_kind(&ctx->types,receiver.type)==XR_HIR_TUPLE_ORDERED) {
-        if (type_arguments->count) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Tuple field has no method type arguments");
-        return source_tuple_field(ctx,node,receiver,value);
-    }
+    if (xr_hir_tuple_kind(&ctx->types, receiver.type) == XR_HIR_TUPLE_ORDERED)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0368: Tuple fields require a compile-time integer subscript");
     if ((uint32_t)receiver.type >= XR_XIR_TYPE_PARAMETER_BASE &&
         (uint32_t)receiver.type < XR_XIR_TYPE_PARAMETER_LIMIT) {
         SourceRequirementValueRequest request = {receiver,type_arguments,expected};

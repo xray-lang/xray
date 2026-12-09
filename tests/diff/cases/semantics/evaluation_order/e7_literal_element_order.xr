@@ -29,7 +29,7 @@ fn main() {
 
     print("-- tuple --")
     var tup = (t("t1", 1), t("t2", 2))
-    print(tup.0)
+    print(tup[0])
 
     print("-- spread in place --")
     print(three(t("head", 1), ...(t("p1", 2), t("p2", 3))))

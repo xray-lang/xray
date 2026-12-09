@@ -4158,7 +4158,7 @@ TEST(source_owner_tuple_array_elements) {
         " builder.append(\"abcdefghijklmnopqrstu\")\n"
         " rows.push((builder.toString(), builder.toString()))\n"
         " builder.clear()\n"
-        " return len(rows[0].0) + len(rows[0].1)\n"
+        " return len(rows[0][0]) + len(rows[0][1])\n"
         "}\n";
     SourceBuildFixture fixture;
     ASSERT_TRUE(source_build_fixture_init(&fixture, source, NULL));
@@ -4189,7 +4189,7 @@ TEST(source_owner_repeated_tuple_elements) {
         " builder.append(\"abcdefghijklmn\")\n"
         " var p = duplicate(builder.toString())\n"
         " builder.clear()\n"
-        " return len(p.0) + len(p.1) + len(p.2)\n"
+        " return len(p[0]) + len(p[1]) + len(p[2])\n"
         "}\n";
     SourceBuildFixture fixture;
     ASSERT_TRUE(source_build_fixture_init(&fixture, source, NULL));

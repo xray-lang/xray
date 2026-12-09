@@ -1,2 +1,2 @@
---> 4:1 E0373
-Cannot assign to tuple field '.0': tuples are immutable
+--> 4:3
+expected member name

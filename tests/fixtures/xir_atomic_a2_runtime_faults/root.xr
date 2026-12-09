@@ -10,7 +10,7 @@ export fn main() -> string {
     const retained = alias()
     if (retained.load() != 8.0) { return "bad alias" }
     const receipt = value.compareExchange(1.5, 2.0)
-    if (!receipt.1) { return "bad CAS" }
+    if (!receipt[1]) { return "bad CAS" }
     return value.toString()
 }
 export fn snapshot() -> f64 { return value.load() }

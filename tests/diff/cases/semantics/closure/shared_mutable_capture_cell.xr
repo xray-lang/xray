@@ -29,22 +29,22 @@ fn makeTriple() -> (fn() -> i64, fn() -> i64, fn() -> i64) {
 }
 
 var p = makePair()
-var inc = p.0
-var get = p.1
+var inc = p[0]
+var get = p[1]
 print(inc())
 print(inc())
 print(get())
 
 var q = makePairReaderFirst()
-var inc2 = q.0
-var get2 = q.1
+var inc2 = q[0]
+var get2 = q[1]
 print(inc2())
 print(get2())
 
 var t = makeTriple()
-var ta = t.0
-var tb = t.1
-var tc = t.2
+var ta = t[0]
+var tb = t[1]
+var tc = t[2]
 print(ta())
 print(tc())
 print(tb())

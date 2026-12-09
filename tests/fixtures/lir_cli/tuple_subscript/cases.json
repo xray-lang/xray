@@ -1,0 +1,40 @@
+{
+  "positions": {
+    "exit": 0,
+    "stdout": "42\nfield\nfield\n42\n2\n",
+    "stderr": ""
+  },
+  "bool_index": {
+    "source_error": ":1:29: error: Tuple index must be a compile-time integer"
+  },
+  "dot": {
+    "source_error": ":1:42: error: expected member name"
+  },
+  "float_index": {
+    "source_error": ":1:29: error: Tuple index must be a compile-time integer"
+  },
+  "mutable_index": {
+    "source_error": ":1:37: error: Tuple index must be a compile-time integer"
+  },
+  "negative": {
+    "source_error": ":1:29: error: E0369: Tuple index out of range"
+  },
+  "past_end": {
+    "source_error": ":1:29: error: E0369: Tuple index out of range"
+  },
+  "private_index": {
+    "source_error": ":2:40: error: Tuple index must be a compile-time integer"
+  },
+  "runtime_const": {
+    "source_error": ":1:53: error: Tuple index must be a compile-time integer"
+  },
+  "runtime_parameter": {
+    "source_error": ":1:40: error: Tuple index must be a compile-time integer"
+  },
+  "unit": {
+    "source_error": ":1:22: error: E0369: Tuple index out of range"
+  },
+  "write": {
+    "source_error": ":1:32: error: E0373: Tuple fields are immutable"
+  }
+}

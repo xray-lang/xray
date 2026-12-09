@@ -5,7 +5,7 @@ fn optional_pair(show: bool) -> (i64, i64)? {
 
 const get_pair = optional_pair
 const pair = get_pair(true) ?? (0, 0)
-print(pair.0 + pair.1)
+print(pair[0] + pair[1])
 print(get_pair(false) == null)
 
 fn wrap<T>(item: T) -> T? { return item }
@@ -16,8 +16,8 @@ fn read_optional(row: (string, i64)??) -> i64 {
         return 0
     }
     const actual = row! ?? ("inner", 1)
-    print(actual.0)
-    return actual.1
+    print(actual[0])
+    return actual[1]
 }
 
 const call_optional = read_optional

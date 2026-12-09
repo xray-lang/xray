@@ -21,6 +21,6 @@ general
 42
 -1
 dist^2 = 25
-concat.0 = 1, concat.4 = 5
+concat[0] = 1, concat[4] = 5
 7
 true

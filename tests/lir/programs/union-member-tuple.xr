@@ -11,26 +11,26 @@ enum Shape {
 
 fn first(v: Pair | bool) -> string {
     return match (v) {
-        is Pair p => p.1 + string(p.0),
+        is Pair p => p[1] + string(p[0]),
         is bool => "flag",
     }
 }
 
 fn sum(v: Pair | bool) -> i64 {
-    if (v is Pair) { return v.0 + len(v.1) }
+    if (v is Pair) { return v[0] + len(v[1]) }
     return -1
 }
 
 fn named(v: Named | bool) -> string {
     return match (v) {
-        is Named n => (n.0 ?? "anon") + string(n.1),
+        is Named n => (n[0] ?? "anon") + string(n[1]),
         is bool => "flag",
     }
 }
 
 fn locate(s: Shape) -> i64 {
     return match (s) {
-        Shape.Point { at } => at.0 * 10 + at.1,
+        Shape.Point { at } => at[0] * 10 + at[1],
         Shape.Empty => -1,
     }
 }

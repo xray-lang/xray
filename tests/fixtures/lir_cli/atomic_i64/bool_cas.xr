@@ -9,19 +9,19 @@ fn verify(current: bool, expected: bool, desired: bool, observed: bool, succeede
 fn exercise(cell: Atomic<bool>, current: bool, expected: bool, desired: bool) {
     cell.store(current, Ordering.Release)
     const a = cell.compareExchange(expected, desired, Ordering.Relaxed)
-    verify(current, expected, desired, a.0, a.1, cell.load(Ordering.Acquire))
+    verify(current, expected, desired, a[0], a[1], cell.load(Ordering.Acquire))
     cell.store(current)
     const b = cell.compareExchange(expected, desired, Ordering.Acquire)
-    verify(current, expected, desired, b.0, b.1, cell.load())
+    verify(current, expected, desired, b[0], b[1], cell.load())
     cell.store(current)
     const c = cell.compareExchange(expected, desired, Ordering.Release)
-    verify(current, expected, desired, c.0, c.1, cell.load())
+    verify(current, expected, desired, c[0], c[1], cell.load())
     cell.store(current)
     const d = cell.compareExchange(expected, desired, Ordering.AcquireRelease)
-    verify(current, expected, desired, d.0, d.1, cell.load())
+    verify(current, expected, desired, d[0], d[1], cell.load())
     cell.store(current, Ordering.Relaxed)
     const e = cell.compareExchange(expected, desired, Ordering.SeqCst)
-    verify(current, expected, desired, e.0, e.1, cell.load(Ordering.Relaxed))
+    verify(current, expected, desired, e[0], e[1], cell.load(Ordering.Relaxed))
 }
 
 fn relay(cell: Atomic<bool>) -> Atomic<bool> { return cell }

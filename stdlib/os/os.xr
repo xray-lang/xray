@@ -37,8 +37,8 @@ final class _CapturedOutput implements Sendable {
 // A capture limit bounds retained memory, not pipe progress. Once the limit is
 // reached the reader keeps draining so a child cannot deadlock on a full pipe.
 fn _capturePipe(ends: (i64, i64), maxBytes: i64) -> _CapturedOutput? {
-    defer { __execPipeClose(ends.0, ends.1) }
-    var pipe = Pipe(ends.0, ends.1)
+    defer { __execPipeClose(ends[0], ends[1]) }
+    var pipe = Pipe(ends[0], ends[1])
     var out = Array<u8>()
     var truncated = false
     while (true) {

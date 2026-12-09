@@ -15,8 +15,8 @@ export fn local()->i64{var f=plain;f=other;return f()}
 export fn localRoot()->i64{var f=plain;f=rootLeaf;return f()}
 export fn phi(flag:bool)->i64{const f=flag ? plain : other;return f()}
 export fn phiRoot(flag:bool)->i64{const f=flag ? plain : rootLeaf;return f()}
-export fn tuple()->i64{const pair=(plain,other);return pair.0()+pair.1()}
-export fn tupleFixed()->i64{const pair:(fn()->i64,i64)=(plain,1);return pair.0()}
+export fn tuple()->i64{const pair=(plain,other);return pair[0]()+pair[1]()}
+export fn tupleFixed()->i64{const pair:(fn()->i64,i64)=(plain,1);return pair[0]()}
 export fn array()->i64{const callbacks=[plain,other];return callbacks[0]()}
 export fn arrayRoot()->i64{const callbacks=[plain,rootLeaf];return callbacks[0]()}
 export fn arrayFixed()->i64{const callbacks:Array<fn()->i64>=[plain];return callbacks[0]()}

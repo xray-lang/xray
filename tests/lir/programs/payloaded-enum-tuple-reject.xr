@@ -5,4 +5,4 @@ enum Level {
 
 fn carry(level: Level) -> (Level, bool) { return (level, true) }
 const pair = carry(Level.Urgent { label: "雪" })
-print(pair.1)
+print(pair[1])

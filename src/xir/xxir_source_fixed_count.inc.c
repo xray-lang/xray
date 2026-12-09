@@ -1,23 +1,23 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
- * Fixed-size annotations and repeat counts share the typed integer evaluator.
+ * Fixed array counts and tuple subscripts share the typed integer evaluator.
  * A literal-only operand takes its arithmetic context from its typed peer. */
 #include "xxir_scalar.h"
 #include "shared/xr_integer_conversion_core.h"
 
-typedef struct SourceLengthInteger {
+typedef struct SourceStaticInteger {
     int64_t value;
     XrXirType type;
     bool literal;
-} SourceLengthInteger;
+} SourceStaticInteger;
 
 static bool source_direct_integer(SourceContext *, AstNode *, SourceInteger *);
 static SourceName *visible_name(SourceContext *, const char *);
 static bool source_exported_const(SourceContext *, const SourceName *);
-static bool source_length_integer(SourceContext *, AstNode *, XrXirType,
-    unsigned, uint32_t *, SourceLengthInteger *);
+static bool source_static_integer(SourceContext *, AstNode *, XrXirType,
+    unsigned, uint32_t *, SourceStaticInteger *);
 
-static bool source_length_name(SourceContext *ctx, AstNode *node, unsigned depth,
-    uint32_t *steps, SourceLengthInteger *out) {
+static bool source_static_integer_name(SourceContext *ctx, AstNode *node, unsigned depth,
+    uint32_t *steps, SourceStaticInteger *out) {
     const char *name = NULL;
     uint32_t owner_module = ctx->module;
     SourceName *binding = NULL;
@@ -42,11 +42,11 @@ static bool source_length_name(SourceContext *ctx, AstNode *node, unsigned depth
     if (binding && (binding->mutable || (imported && !source_exported_const(ctx, binding)))) return false;
     if (binding && xr_xir_type_is_integer(binding->type)) {
         if (binding->constant_key.kind == XR_XIR_KEY_SCALAR) {
-            *out = (SourceLengthInteger){xr_integer_signed_from_bits(binding->constant_key.bits), binding->type, false};
+            *out = (SourceStaticInteger){xr_integer_signed_from_bits(binding->constant_key.bits), binding->type, false};
             return true;
         }
-        if (binding->has_length_integer) {
-            *out = (SourceLengthInteger){binding->length_integer, binding->type, false};
+        if (binding->has_static_integer) {
+            *out = (SourceStaticInteger){binding->static_integer, binding->type, false};
             return true;
         }
     }
@@ -76,21 +76,21 @@ static bool source_length_name(SourceContext *ctx, AstNode *node, unsigned depth
     uint32_t module = ctx->module;
     ctx->locals = NULL;
     ctx->module = owner_module;
-    bool ok = source_length_integer(ctx, decl->initializer, hint, depth + 1, steps, out);
+    bool ok = source_static_integer(ctx, decl->initializer, hint, depth + 1, steps, out);
     ctx->module = module;
     ctx->locals = locals;
     if (ok) out->literal = false;
     return ok;
 }
 
-static bool source_length_integer(SourceContext *ctx, AstNode *node, XrXirType hint,
-    unsigned depth, uint32_t *steps, SourceLengthInteger *out) {
+static bool source_static_integer(SourceContext *ctx, AstNode *node, XrXirType hint,
+    unsigned depth, uint32_t *steps, SourceStaticInteger *out) {
     if (!node || depth >= 128 || !*steps || !source_request_poll(ctx, node)) return false;
     --*steps;
     if (node->type == AST_GROUPING)
-        return source_length_integer(ctx, node->as.grouping, hint, depth + 1, steps, out);
+        return source_static_integer(ctx, node->as.grouping, hint, depth + 1, steps, out);
     if (node->type == AST_VARIABLE || node->type == AST_MEMBER_ACCESS)
-        return source_length_name(ctx, node, depth, steps, out);
+        return source_static_integer_name(ctx, node, depth, steps, out);
     if (node->type == AST_LITERAL_INT || node->type == AST_UNARY_NEG) {
         SourceInteger literal;
         if (!source_direct_integer(ctx, node, &literal)) return false;
@@ -102,13 +102,13 @@ static bool source_length_integer(SourceContext *ctx, AstNode *node, XrXirType h
             XrXirStatus status = xr_hir_literal_check(&ctx->types, &input, ctx->request, &checked, &reason);
             if (status != XR_XIR_OK)
                 return status == XR_XIR_BAD_TYPE ? false : source_fail(ctx, node, status, reason);
-            *out = (SourceLengthInteger){xr_integer_signed_from_bits(checked.bits), checked.type, true};
+            *out = (SourceStaticInteger){xr_integer_signed_from_bits(checked.bits), checked.type, true};
             return true;
         }
     }
-    SourceLengthInteger left, right;
+    SourceStaticInteger left, right;
     if (node->type == AST_UNARY_NEG || node->type == AST_UNARY_BNOT) {
-        if (!source_length_integer(ctx, node->as.unary.operand, hint, depth + 1, steps, &left)) return false;
+        if (!source_static_integer(ctx, node->as.unary.operand, hint, depth + 1, steps, &left)) return false;
         uint64_t bits = (uint64_t)left.value;
         bits = node->type == AST_UNARY_NEG ? UINT64_C(0) - bits : ~bits;
         *out = left;
@@ -118,13 +118,13 @@ static bool source_length_integer(SourceContext *ctx, AstNode *node, XrXirType h
     }
     if (node->type < AST_BINARY_ADD || node->type > AST_BINARY_RSHIFT) return false;
     bool shift = node->type == AST_BINARY_LSHIFT || node->type == AST_BINARY_RSHIFT;
-    bool have_left = source_length_integer(ctx, node->as.binary.left, hint, depth + 1, steps, &left);
+    bool have_left = source_static_integer(ctx, node->as.binary.left, hint, depth + 1, steps, &left);
     if (!have_left && shift) return false;
     XrXirType right_hint = shift ? XR_XIR_UNIT : (have_left && !left.literal ? left.type : hint);
-    if (!source_length_integer(ctx, node->as.binary.right, right_hint, depth + 1, steps, &right)) return false;
+    if (!source_static_integer(ctx, node->as.binary.right, right_hint, depth + 1, steps, &right)) return false;
     if (!have_left || (!shift && left.literal && !right.literal && left.type != right.type)) {
         if (right.literal || (!have_left && hint == right.type)) return false;
-        if (!source_length_integer(ctx, node->as.binary.left, right.type, depth + 1, steps, &left)) return false;
+        if (!source_static_integer(ctx, node->as.binary.left, right.type, depth + 1, steps, &left)) return false;
     }
     if (!shift && xr_xir_integer_signed(left.type) != xr_xir_integer_signed(right.type)) return false;
     XrXirType type = !shift && xr_xir_integer_bits(right.type) > xr_xir_integer_bits(left.type) ? right.type : left.type;
@@ -145,13 +145,13 @@ static bool source_length_integer(SourceContext *ctx, AstNode *node, XrXirType h
     return xr_xir_integer_arithmetic(xr_xir_integer_format(type), operations[node->type - AST_BINARY_ADD],
         left.value, right.value, &out->value) == XR_XIR_RUN_OK;
 }
-static bool source_fold_length(SourceContext *ctx, AstNode *node, XrXirType hint, SourceLengthInteger *out) {
+static bool source_fold_integer(SourceContext *ctx, AstNode *node, XrXirType hint, SourceStaticInteger *out) {
     uint32_t steps = ctx->compile.limits.instructions;
-    return source_length_integer(ctx, node, hint, 0, &steps, out);
+    return source_static_integer(ctx, node, hint, 0, &steps, out);
 }
 static bool source_fixed_count(SourceContext *ctx, AstNode *node, uint32_t *out) {
-    SourceLengthInteger integer;
-    if (!source_fold_length(ctx, node, XR_XIR_UNIT, &integer) || integer.value <= 0 || integer.value > 65535)
+    SourceStaticInteger integer;
+    if (!source_fold_integer(ctx, node, XR_XIR_UNIT, &integer) || integer.value <= 0 || integer.value > 65535)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "fixed array length must be a constant integer from 1 to 65535");
     *out = (uint32_t)integer.value;
     return true;

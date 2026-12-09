@@ -12,5 +12,5 @@ export fn referenceAnswer() -> i64 {
     const nothing: () = (...empty(),)
     const result = (marker(), ...empty(), ...(), 7)
     const one = (...(...(11,),),)
-    return trace * 100 + result.1 * 10 + one.0
+    return trace * 100 + result[1] * 10 + one[0]
 }

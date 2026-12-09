@@ -1398,12 +1398,13 @@ var single = (99,)                // single-element tuple: note trailing comma
 // Type annotation
 var p: (i64, string) = (7, "ok")
 
-// Field access: .N (N is a compile-time constant integer index)
-var first = t.0                   // 1
-var mid   = t.1                   // 2
+// Zero-based fields accept compile-time integer expressions
+var first = t[0]                   // 1
+const FIRST = 0
+var mid   = t[FIRST + 1]                   // 2
 var nest  = ((1, 2), (3, 4))
-var a     = nest.0.0              // 1
-var b     = nest.1.1              // 4
+var a     = nest[0][0]              // 1
+var b     = nest[1][1]              // 4
 
 // Function return and destructuring
 fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
@@ -1418,8 +1419,8 @@ var p2 = pair(1, "x")             // (i64, string)
 **Notes**:
 
 - A **single-element tuple** must use a trailing comma `(x,)` — `(x)` without a comma is a grouping parenthesis (a plain expression).
-- In field access `t.N`, N **must be an integer literal**; using a variable or string is the compile error `XR_ERR_ANALYZE_TUPLE_FIELD_NAME` / `_RANGE`.
-- Tuples are **immutable**: `t.0 = v` is a compile error. To modify, build a new tuple.
+- `t[I]` reads the zero-based field with its declared type. The index must be a compile-time integer and may use integer literals, known integer `const` bindings and integer arithmetic. Negative, out-of-bounds and runtime indices are compile errors, including for homogeneous tuples.
+- Tuples are **immutable**: `t[0] = v` is a compile error. To modify, build a new tuple.
 
 **Ownership and evaluation contract (frozen 2026-10-05; complete new XIR implementation pending)**: evaluate fields once each, left to right, and preserve their ordered type vector. `()` remains Unit; `(x,)` differs from `x`. Copying, saving parameters, returning, and projecting a field obtain independently owned values according to each field's contract. Copying stops at class and Atomic synchronization identities. Physical sharing does not permit field mutation. Destructuring evaluates its RHS once and prepares every field result before publishing the complete set of bindings; preparation failure releases partial results and publishes no new binding. Arguments and returns use the same Checked type, permission, layout, and value admission; untyped multiple returns or fabricated nominal declarations do not represent tuples.
 
@@ -1433,8 +1434,8 @@ Sendable is the conjunction of all fields; this family does not automatically ex
 ```xray
 fn main() {
     var pair = (1, "hello")
-    print(pair.0)   // prints 1
-    print(pair.1)   // prints hello
+    print(pair[0])   // prints 1
+    print(pair[1])   // prints hello
     var (a, b) = pair    // destructuring
     print(a)        // prints 1
     print(b)        // prints hello
@@ -1648,7 +1649,7 @@ Rules `N-1` … `N-13` in this section are normative. Each has a conformance cas
 
 **N-1** Only **simple bindings** narrow, named by a bare identifier: local `var` / `const` bindings, parameters, and a top-level `const` of the current module. A top-level `var` never narrows, because any called function can assign it. A `const` imported from another module never narrows; extract a local binding (N-3) when one is needed.
 
-**N-2** The following positions **never narrow**, even after a null check or an `is` check: field access `p.f`, `this.f`, index `a[i]`, tuple component `t.0`, call results `f()`, and any other non-identifier expression. A check on such a position determines the type of the check expression itself only; it does not affect later accesses spelled the same way.
+**N-2** The following positions **never narrow**, even after a null check or an `is` check: field access `p.f`, `this.f`, index `a[i]`, tuple component `t[0]`, call results `f()`, and any other non-identifier expression. A check on such a position determines the type of the check expression itself only; it does not affect later accesses spelled the same way.
 
 > Rationale: only a simple binding has all of its write sites statically enumerable; a top-level `const` has none after its initialization. Fields and elements can change through an alias, another coroutine, or a method call; narrowing them would require place equivalence plus alias invalidation analysis, whose cost and uncertainty exceed the benefit.
 

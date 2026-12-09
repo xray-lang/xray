@@ -531,7 +531,7 @@ def test_runner_owned_task_results_and_output(xray: Path) -> None:
          'const second=await task; return second[0][0] }\nprint(main())\n', "owned\n", None),
         ('fn worker()->(i64,string) { Coro.yield(); return (42,"owned") }\n'
          "fn main()->i64 { const task=go worker(); const first=await task; "
-         "const second=await task; return second.0 }\nprint(main())\n", "42\n", None),
+         "const second=await task; return second[0] }\nprint(main())\n", "42\n", None),
         ("fn leaf()->i64 { Coro.yield(); return 42 }\n"
          "fn worker()->Task<i64> { Coro.yield(); return go leaf() }\n"
          "fn main()->i64 { const outer=go worker(); const inner=await outer; "
