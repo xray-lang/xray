@@ -192,7 +192,8 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_HOST_PIPE_CLEANUP_CLOSE, XR_RBC_VALUE_HOST_PIPE_CLEANUP_FINISH,
     XR_RBC_VALUE_TASK_CAPTURE_RESULT,
     XR_RBC_VALUE_CHECKED_PIPE_READ,
-    XR_RBC_VALUE_CHECKED_CAPTURE_NEW, XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE
+    XR_RBC_VALUE_CHECKED_CAPTURE_NEW, XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE,
+    XR_RBC_VALUE_CHECKED_CAPTURE_BYTE
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -279,7 +280,7 @@ static inline bool rbc_value_checked_managed(XrRbcValueOperation operation) {
         operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP || operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN ||
         operation == XR_RBC_VALUE_CHECKED_PIPE_CALL || operation == XR_RBC_VALUE_CHECKED_STRING_RECV ||
         operation == XR_RBC_VALUE_CHECKED_PIPE_READ || operation == XR_RBC_VALUE_CHECKED_CAPTURE_NEW ||
-        operation == XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE;
+        operation == XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE || operation == XR_RBC_VALUE_CHECKED_CAPTURE_BYTE;
 }
 static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || rbc_value_checked_managed(operation);

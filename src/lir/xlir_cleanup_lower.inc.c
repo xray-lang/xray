@@ -1136,7 +1136,7 @@ typedef struct LowerGuardOwners {
     uint32_t count, original_count;
     uint32_t class_receiver; /* The method's existing retained copy, if any. */
     XrLirType class_parameter_type; /* At most one owner of the receiver's plan at a block entry. */
-    bool byte_arrays, capture_carriers;
+    bool byte_arrays, capture_carriers, pipe_class;
 } LowerGuardOwners;
 
 static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwners *owners) {
@@ -1151,9 +1151,10 @@ static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwn
     for (uint32_t v = 0; v < function->value_count; ++v) {
         if (!owners->forward[v]) continue;
         const XrLirValueData *value = &function->values[v];
-        bool receiver = (v + 1 == owners->class_receiver ||
+        bool receiver = ((v + 1 == owners->class_receiver ||
                 (value->parameter && value->block == entry.id && value->type == owners->class_parameter_type)) &&
-            xr_lir_class_payload(c->module, value->type, NULL);
+            xr_lir_class_payload(c->module, value->type, NULL)) ||
+            (owners->pipe_class && xr_lir_sys_pipe_class(c->module, value->type));
         bool bytes = owners->byte_arrays && value->type == XR_LIR_ARRAY && value->array_element == XR_LIR_U8;
         bool capture = owners->capture_carriers && xr_lir_capture_result_type(c->module, value->type);
         if (value->held || (receiver ? class_owner :

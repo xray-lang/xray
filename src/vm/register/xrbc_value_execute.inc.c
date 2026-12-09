@@ -3257,6 +3257,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             uint64_t fault = (uint64_t)preparation;
             if (operation.operation == XR_RBC_VALUE_CHECKED_PIPE_READ ||
                 operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_NEW ||
+                operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_BYTE ||
                 (operation.operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN &&
                  operation.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN)) {
                 xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(preparation), source);
@@ -4279,6 +4280,23 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (created != XRT_MANAGED_OK)
             xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(created), source);
         stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = created != XRT_MANAGED_OK;
+        break;
+    }
+    case XR_RBC_VALUE_CHECKED_CAPTURE_BYTE: {
+        RbcValueOrigin origin = rbc_value_origin(activation, access.source);
+        const XrLirValueHome *home = origin.activation ? rbc_value_home(origin.activation->code, origin.value) : NULL;
+        const XrtManagedHeader *array = NULL;
+        XrtManagedStatus loaded = rbc_value_borrow_header(origin, home, &array);
+        if (loaded == XRT_MANAGED_OK) {
+            uint8_t byte;
+            const XrRbcRegister *index = rbc_value_register(stack, activation, access.index);
+            loaded = xrt_native_capture_byte_get(array, xr_rbc_signed(index->bits), &byte);
+            if (loaded == XRT_MANAGED_OK)
+                rbc_value_register(stack, activation, access.result)->bits = byte;
+        }
+        if (loaded != XRT_MANAGED_OK)
+            xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(loaded), source);
+        stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = loaded != XRT_MANAGED_OK;
         break;
     }
     case XR_RBC_VALUE_CHECKED_PIPE_READ:

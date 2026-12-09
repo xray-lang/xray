@@ -2965,6 +2965,17 @@ static bool lower_capture_constructor_return(const Lower *c, const XrXirFunction
         lower_capture_constructor(c, value - 1);
 }
 
+static bool lower_capture_byte(const Lower *c, const XrXirFunction *f,
+    uint32_t frontier, const XrXirInstruction *op) {
+    if (!op || op->op != XR_XIR_ARRAY_GET || op->type != XR_XIR_U8 ||
+        !lower_lexical_defer_frontier(f, frontier) ||
+        !xir_os_native_scope(c->source->declarations, c->function, c->source->function_count)) return false;
+    const XrXirInstruction *registration = &f->instructions[frontier - 1];
+    return registration->immediate >= 0 && lower_pipe_cleanup_call(c, (uint32_t)registration->immediate) &&
+        lower_array_element(c, xr_xir_operand_type(f, op->args[0])) == XR_LIR_U8 &&
+        xr_xir_operand_type(f, op->args[1]) == XR_XIR_I64;
+}
+
 static const XrXirInstruction *lower_cleanup_nil_return(const Lower *c, const XrXirFunction *f,
     const XrXirBlock *block) {
     if (block->count < 2 || !lower_lexical_defer_frontier(f, block->frontier) ||
@@ -3035,6 +3046,7 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
                 (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
     }
     if (lexical_defer) {
+        if (lower_capture_byte(c, f, frontier, op)) return true;
         if (op->op == XR_XIR_CLASS_METHOD_REF || op->op == XR_XIR_CALL_INDIRECT) {
             uint32_t consumer = (uint32_t)(op - f->instructions) + (op->op == XR_XIR_CLASS_METHOD_REF);
             if (lower_cleanup_pipe_endpoint(c, f, consumer, NULL) ||
@@ -3070,7 +3082,8 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
             if (lower_cleanup_pipe_open(c, value) || lower_cleanup_exec_spawn(c, value) ||
                 lower_pipe_constructor_return(c, f, &f->blocks[block], op) ||
                 lower_pipe_read_return(c, f, &f->blocks[block], op) ||
-                lower_capture_constructor_return(c, f, &f->blocks[block], op)) return true;
+                lower_capture_constructor_return(c, f, &f->blocks[block], op) ||
+                (value == op - 1 && lower_capture_byte(c, f, frontier, value))) return true;
         }
         if ((op->op == XR_XIR_CALL || op->op == XR_XIR_CALL_INDIRECT) &&
             lower_managed_append_target(c, f, op, frontier)) return true;
@@ -5966,7 +5979,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
             if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &field, &args[0]))) return false;
             XrLirInstruction check = {.op=XR_LIR_CHECKED_PIPE_READ,.type=lower_type(c, op->type),
                 .operands=args,.operand_count=2,.source=field.source};
-            LowerGuardOwners owners = {.class_receiver=pipe.id};
+            LowerGuardOwners owners = {.class_receiver=pipe.id,.byte_arrays=true};
             bool good = lower_guard_owners(f, f->blocks[b], &owners) &&
                 lower_checked_managed(f, b, f->source->parameter_count + i, check, &owners);
             xr_free(owners.types);

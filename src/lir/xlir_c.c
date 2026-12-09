@@ -1178,7 +1178,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
-        case XR_LIR_CHECKED_CAPTURE_NEW:
+        case XR_LIR_CHECKED_CAPTURE_NEW: case XR_LIR_CHECKED_CAPTURE_BYTE:
             c->runtime = c->arrays = true;
             if (c_located(&v->source)) ++c->location_count;
             break;
@@ -2121,6 +2121,26 @@ static void c_checked_capture_new(LirC *c, const XrLirInstructionView *v) {
     c_text(c, "    }\n");
 }
 
+static void c_checked_capture_byte(LirC *c, const XrLirInstructionView *v) {
+    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    const XrLirModule *module = c->request->module;
+    XrLirBlockView normal, failure;
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &normal);
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failure);
+    c_text(c, "    { XrtManagedStatus lookup = xrt_native_capture_byte_get(");
+    c_value(c, v->operands[0]);
+    c_text(c, ", ");
+    c_value(c, v->operands[1]);
+    c_text(c, ", &");
+    c_value(c, normal.parameters[0]);
+    c_text(c, ");\n      if (lookup == XRT_MANAGED_OK) {\n");
+    c_edge(c, &v->edges[0], 1, source, 1);
+    c_format(c, "      } else { xrt_native_pipe_managed_pending(lookup, UINT32_C(%u));\n"
+        "        v%u = UINT64_C(1);\n", source, failure.parameters[0]);
+    c_edge(c, &v->edges[1], 2, source, 1);
+    c_text(c, "      }\n    }\n");
+}
+
 static void c_checked_class_array_edit(LirC *c, const XrLirInstructionView *v) {
     bool shift = v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64;
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
@@ -2645,6 +2665,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_CHECKED_DIRECT_CALL) { c_checked_direct_call(c, v); return; }
     if (xr_lir_checked_sync_call(v->op)) { c_checked_pipe_call(c, v); return; }
     if (v->op == XR_LIR_CHECKED_CAPTURE_NEW) { c_checked_capture_new(c, v); return; }
+    if (v->op == XR_LIR_CHECKED_CAPTURE_BYTE) { c_checked_capture_byte(c, v); return; }
     if (v->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) { c_checked_nullable_i64_unwrap(c, v); return; }
     if (v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS) { c_class_array_push_status(c, v); return; }
     if (v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64) {

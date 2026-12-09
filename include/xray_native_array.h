@@ -191,6 +191,7 @@ XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *
 /* String GET returns a synchronous borrow, not a new owner. */
 XRAY_API void xrt_native_array_get(const XrtManagedHeader *, XrtBackingArrayKind,
     int64_t index, XrtArrayItem *output, uint32_t source_id);
+XRAY_API XrtManagedStatus xrt_native_capture_byte_get(const XrtManagedHeader *, int64_t index, uint8_t *byte);
 /* Keep the Array live while its String is borrowed and retained. Publish the
  * new owner in the caller's temporary slot, preserving the slot on failure. */
 XRAY_API void xrt_native_array_string_read_copy(XrtManagedFrame *, size_t slot,

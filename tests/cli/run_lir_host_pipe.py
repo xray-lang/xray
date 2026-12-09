@@ -74,6 +74,7 @@ def main() -> None:
         cases.append(("capture_read_cancel_defer", b"guarded Pipe read cancelled and cleaned up\n", []))
         cases.append(("capture_read_projection", b"Pipe read presence and owned byte length\n", []))
         cases.append(("capture_result_defer", b"[0, 255, 128, 0]\nguarded capture result and EOF\n", []))
+        cases.append(("capture_byte_defer", b"0\n255\n", []))
         cases.append(("exec_spawn", b"spawn cleanup\n" * 2 + b"write close cleanup\n" * 4
                       + b"shell helper exit and capture\n", []))
         cases.append(("pipe_endpoints_defer", b"pipe endpoint cleanup\nverified both endpoint roles\n", []))
@@ -132,6 +133,7 @@ def main() -> None:
             case_env = capture_env if name in {
                 "capture_close", "capture_close_defer", "capture_constructor_defer", "exec_spawn",
                 "capture_read_defer", "capture_read_cancel_defer", "capture_read_projection", "capture_result_defer",
+                "capture_byte_defer",
                 "pipe_endpoints_defer", "guarded_open", "guarded_open_exhaustion", "shell_spawn",
             } else env
             if name == "argv_spawn":
@@ -170,6 +172,16 @@ def main() -> None:
                      work, "capture-close-duplicate-build", capture_env)
         assert vm == native and vm[0] == 1 and not vm[1] and not duplicate_output.exists(), (vm, native)
         assert vm[2].endswith(b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n"), vm
+
+        bounds_source = fixtures / "capture_byte_bounds_defer.xr"
+        bounds_program = work / ("capture-byte-bounds.exe" if os.name == "nt" else "capture-byte-bounds")
+        built = run([binary, "build", "--native", bounds_source, "-o", bounds_program],
+                    work, "capture-byte-bounds-build", capture_env)
+        assert built[0] == 0 and not built[2] and bounds_program.is_file(), built
+        vm = run([binary, "run", bounds_source], work, "capture-byte-bounds-vm", capture_env)
+        native = run([bounds_program], work, "capture-byte-bounds-native", capture_env)
+        assert vm == native and vm[0] == 1 and not vm[1], (vm, native)
+        assert vm[2].startswith(b"XR_RUN_6002: value operation rejected (status 6) at "), vm
 
         reject(fixtures / "pipe_projection_unguarded.xr", "4:5: cleanup frontier, captures or exit order is invalid")
         reject(fixtures / "pipe_close_defer_unsupported.xr",

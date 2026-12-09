@@ -196,7 +196,7 @@ static bool lir_pipe_call_body(const XrLirModule *m, uint32_t id, XrLirType resu
     const XrLirFunctionData *f = &m->functions[id - 1];
     if (count == 2) {
         XrLirType payload;
-        return lir_pipe_class(m, result) && xr_lir_class_payload(m, result, &payload) &&
+        return xr_lir_sys_pipe_class(m, result) && xr_lir_class_payload(m, result, &payload) &&
             lir_pipe_constructor(m, id, result, payload);
     }
     XrLirType pipe = lir_pipe_call_class(m, result), payload = XR_LIR_TYPE_INVALID;

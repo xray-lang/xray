@@ -2977,6 +2977,14 @@ XRAY_API void xrt_native_array_get(const XrtManagedHeader *array, XrtBackingArra
     XrtManagedStatus status=xrt_array_backing_get((const XrtArrayBacking *)array,kind,index,output);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
 }
+XRAY_API XrtManagedStatus xrt_native_capture_byte_get(const XrtManagedHeader *array, int64_t index, uint8_t *byte) {
+    if (!byte) return XRT_MANAGED_ARGUMENT;
+    XrtArrayItem item = {0};
+    const XrtManagedStatus status = xrt_array_backing_get((const XrtArrayBacking *)array,
+        XRT_BACKING_ARRAY_U8, index, &item);
+    if (status == XRT_MANAGED_OK) *byte = item.value.u8;
+    return status;
+}
 XRAY_API void xrt_native_array_string_read_copy(XrtManagedFrame *frame, size_t slot,
     const XrtManagedHeader *array, int64_t index, uint32_t source_id) {
     XrtArrayItem item = {0};

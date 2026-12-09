@@ -1,0 +1,26 @@
+import sys
+import { captureByteInScopeForProbe, captureByteThenReadForProbe } from os
+
+fn checkByte(index: i64, expected: i64) {
+    const pipe = sys.Pipe.open()!
+    const bytes = Array<u8>([0, 255])
+    const value = captureByteInScopeForProbe(pipe.readEnd(), pipe.writeEnd(), bytes, index)
+    assert(value as i64 == expected && bytes[index] as i64 == expected)
+    assert(pipe.read(1) == null)
+    assert(pipe.write(Array<u8>([1])) == -1)
+    print(value)
+}
+
+checkByte(0, 0)
+checkByte(1, 255)
+
+fn checkLivePipe() {
+    const pipe = sys.Pipe.open()!
+    assert(pipe.write(Array<u8>([128])) == 1)
+    const captured = captureByteThenReadForProbe(pipe.readEnd(), pipe.writeEnd())
+    assert(captured != null && captured![0] == 128 as u8)
+    assert(pipe.read(1) == null)
+    assert(pipe.write(Array<u8>([1])) == -1)
+}
+
+checkLivePipe()

@@ -1067,6 +1067,29 @@ XR_FUNC bool xr_lir_class_payload(const XrLirModule *m, XrLirType type, XrLirTyp
     return true;
 }
 
+XR_FUNC bool xr_lir_sys_pipe_class(const XrLirModule *m, XrLirType pipe) {
+    static const char module[] = "stdlib-module-v1:module=3:sys:path=10:sys/sys.xr";
+    XrLirType payload;
+    XrLirRecordIdentity identity;
+    const XrLirRecordField *fields;
+    uint32_t count;
+    if (!xr_lir_class_payload(m, pipe, &payload) || xr_lir_class_parent(m, pipe) ||
+        !xr_lir_block_owner_type(m, pipe) || xr_lir_record_identity(m, payload, &identity) != XR_LIR_OK ||
+        !identity.exported || identity.native_id || identity.argument_count || !identity.module || !identity.name ||
+        identity.module_length != sizeof(module) - 1 || memcmp(identity.module, module, sizeof(module) - 1) ||
+        identity.name_length != sizeof("Pipe") - 1 || memcmp(identity.name, "Pipe", sizeof("Pipe") - 1) ||
+        xr_lir_aggregate_fields(m, payload, &fields, &count) != XR_LIR_OK || count != 2)
+        return false;
+    static const char *const names[] = {"_readHandle","_writeHandle"};
+    for (uint32_t i = 0; i < 2; ++i) {
+        size_t length = strlen(names[i]);
+        if (fields[i].type != XR_LIR_I64 || !(fields[i].flags & XR_LIR_RECORD_MUTABLE) ||
+            !fields[i].name || fields[i].name_length != length || memcmp(fields[i].name, names[i], length))
+            return false;
+    }
+    return true;
+}
+
 XR_FUNC bool xr_lir_sys_process_class(const XrLirModule *m, XrLirType type) {
     static const char module[] = "stdlib-module-v1:module=3:sys:path=10:sys/sys.xr";
     XrLirType payload;

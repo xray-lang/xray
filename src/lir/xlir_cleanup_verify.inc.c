@@ -525,7 +525,7 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
                        block->instructions[count].view.op == XR_LIR_CHECKED_PIPE_READ) {
                 const XrLirInstructionView *read = &block->instructions[count].view;
                 if (read->operands[0] != call->result || call->bits ||
-                    !lir_pipe_class(m, f->values[call->operands[0] - 1].type)) return false;
+                    !xr_lir_sys_pipe_class(m, f->values[call->operands[0] - 1].type)) return false;
             } else if (f->cleanup_owner && !*frontier &&
                 (call->op == XR_LIR_GO || call->op == XR_LIR_TASK_RELEASE || call->op == XR_LIR_THREAD_JOIN ||
                     (call->op == XR_LIR_SLEEP && !call->operand_count))) {
@@ -1380,7 +1380,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             continue;
         }
         if (xr_lir_checked_managed(term->op)) {
-            if (term->op == XR_LIR_CHECKED_CAPTURE_NEW) {
+            if (term->op == XR_LIR_CHECKED_CAPTURE_NEW || term->op == XR_LIR_CHECKED_CAPTURE_BYTE) {
                 const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, from);
                 if (!registration || registration->frontier || !lir_cleanup_pipe_closer(&m->functions[from - 1]))
                     return false;
@@ -1391,7 +1391,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
                 if (!registration || registration->frontier || !lir_cleanup_pipe_closer(&m->functions[from - 1]) ||
                     block->instruction_count < 2 || token != &block->instructions[block->instruction_count - 2].view ||
                     token->op != XR_LIR_CLASS_FIELD || token->bits ||
-                    !lir_pipe_class(m, f->values[token->operands[0] - 1].type)) return false;
+                    !xr_lir_sys_pipe_class(m, f->values[token->operands[0] - 1].type)) return false;
                 for (uint32_t p = 0; p < f->parameter_count; ++p)
                     if (f->parameter_types[p] != XR_LIR_I64) return false;
             }
