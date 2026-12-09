@@ -883,6 +883,17 @@ XR_RBC_CASE(CALL) {
     stack->frames[stack->depth - 1].pc = pc;
 #else
     frame->pc = pc;
+    if (callee->cleanup_only && callee->parameter_count == 2 && !callee->spill_parameter_count) {
+        const XrRbcValueCode *cleanup = xr_rbc_module_value_code(module, target);
+        bool references[2];
+        uint32_t cleanup_source = rbc_pipe_cleanup_source(module, callee, cleanup, references);
+        if (cleanup_source && !references[0] && !references[1]) {
+            xrt_native_exec_pipe_cleanup_close(xr_rbc_signed(XR_RBC_REG(XR_RBC_A() + 1)),
+                xr_rbc_signed(XR_RBC_REG(XR_RBC_A() + 2)), cleanup_source);
+            XR_RBC_SLOT(XR_RBC_A()) = (XrRbcRegister){0};
+            XR_RBC_NEXT();
+        }
+    }
     // Admission places the complete argument window at the caller's top.
     // Its end already fits the allocated stack, so this base cannot overflow.
     XR_DCHECK(base <= stack->slot_capacity, "call base belongs to the allocated register stack");
