@@ -182,17 +182,21 @@ def main() -> None:
 
         os_module = stdlib / "os/os.xr"
         os_source = os_module.read_bytes()
-        presence = b"    if (chunk == null) { return -1 }"
-        assert os_source.count(presence) == 1
-        projection = fixtures / "capture_read_projection.xr"
-        for case, guard in (("missing", b""), ("inverted", b"    if (chunk != null) { return -1 }")):
-            os_module.write_bytes(os_source.replace(presence, guard))
-            forbidden = work / f"read-projection-{case}.out"
-            vm = run([binary, "run", projection], work, f"read-projection-{case}-vm", capture_env)
-            native = run([binary, "build", "--native", projection, "-o", forbidden],
-                         work, f"read-projection-{case}-build", capture_env)
-            assert vm == native and vm[0] == 1 and not vm[1] and not forbidden.exists(), (vm, native)
-            assert vm[2].endswith(b"cleanup frontier, captures or exit order is invalid\n"), vm
+        for probe, presence in (
+            ("capture_read_projection", b"    if (chunk == null) { return -1 }"),
+            ("exec_spawn", b"    if (spawned == null) { return false }"),
+        ):
+            assert os_source.count(presence) == 1
+            projection = fixtures / f"{probe}.xr"
+            for case, guard in (("missing", b""), ("inverted", presence.replace(b"==", b"!="))):
+                os_module.write_bytes(os_source.replace(presence, guard))
+                label = f"{probe}-projection-{case}"
+                forbidden = work / f"{label}.out"
+                vm = run([binary, "run", projection], work, f"{label}-vm", capture_env)
+                native = run([binary, "build", "--native", projection, "-o", forbidden],
+                             work, f"{label}-build", capture_env)
+                assert vm == native and vm[0] == 1 and not vm[1] and not forbidden.exists(), (vm, native)
+                assert vm[2].endswith(b"cleanup frontier, captures or exit order is invalid\n"), vm
         os_module.write_bytes(os_source)
 
         sys_module = stdlib / "sys/sys.xr"

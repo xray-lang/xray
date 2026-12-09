@@ -342,10 +342,10 @@ static bool lir_cleanup_read_receiver_drop(const XrLirFunctionData *f, const Lir
 /* The checked operation has prepared the receiving frame. After testing the
  * tag, the present successor can retain the fresh owner and the absent
  * successor can discard the empty result without raising. */
-static bool lir_cleanup_pipe_projection(const XrLirFunctionData *f, const LirGraph *g,
+static bool lir_cleanup_checked_projection(const XrLirFunctionData *f, const LirGraph *g,
     uint32_t block, const XrLirInstructionView *operation) {
-    bool read = operation->op == XR_LIR_NULLABLE_UNWRAP;
-    if ((!read && operation->op != XR_LIR_VALUE_DROP) ||
+    bool unwrap = operation->op == XR_LIR_NULLABLE_UNWRAP;
+    if ((!unwrap && operation->op != XR_LIR_VALUE_DROP) ||
         operation != &f->blocks[block].instructions[0].view) return false;
     uint32_t value = operation->operands[0];
     for (uint32_t remaining = f->block_count; remaining; --remaining) {
@@ -382,21 +382,28 @@ static bool lir_cleanup_pipe_projection(const XrLirFunctionData *f, const LirGra
                 constant->bits ? LIR_PIPE_TRUE : LIR_PIPE_FALSE);
         }
         if (!tag || tag->op != XR_LIR_NULLABLE_IS_SOME || tag->operands[0] != value || !sense ||
-            (sense == (edge ? LIR_PIPE_ABSENT : LIR_PIPE_PRESENT)) != read || !body->parameter_count ||
+            (sense == (edge ? LIR_PIPE_ABSENT : LIR_PIPE_PRESENT)) != unwrap || !body->parameter_count ||
             body->parameters[0] != value) return false;
+        begin = g->offsets[block];
+        if (g->offsets[block + 1] - begin != 1) return false;
+        const XrLirInstructionView *origin = lir_terminator(f, g->predecessors[begin]);
+        if ((origin->op != XR_LIR_CHECKED_PIPE_CALL && origin->op != XR_LIR_CHECKED_PIPE_READ &&
+             origin->op != XR_LIR_CHECKED_EXEC_SPAWN &&
+             !(unwrap && origin->op == XR_LIR_CHECKED_EXEC_PIPE_OPEN)) ||
+            origin->edges[0].target != block + 1) return false;
         uint32_t tested = 1;
         for (uint32_t i = 0; i + 1 < body->instruction_count; ++i) {
             const XrLirInstructionView *instruction = &body->instructions[i].view;
             if (instruction == condition || instruction == tag || instruction == constant) ++tested;
-            else if (!lir_cleanup_read_receiver_drop(f, g, block, instruction)) return false;
+            else if (origin->op == XR_LIR_CHECKED_EXEC_SPAWN && instruction->op == XR_LIR_STRING_DROP) {
+                /* The success edge may retire the now-unused command owner. */
+                const XrLirValueData *command = &f->values[instruction->operands[0] - 1];
+                if (!command->parameter || command->block != block + 1 || !command->instruction ||
+                    command->instruction > origin->edges[0].argument_count ||
+                    origin->edges[0].arguments[command->instruction - 1] != origin->operands[0]) return false;
+            } else if (!lir_cleanup_read_receiver_drop(f, g, block, instruction)) return false;
         }
-        if (tested != (constant ? 4u : 2u)) return false;
-        begin = g->offsets[block];
-        if (g->offsets[block + 1] - begin != 1) return false;
-        const XrLirInstructionView *origin = lir_terminator(f, g->predecessors[begin]);
-        return (origin->op == XR_LIR_CHECKED_PIPE_CALL || origin->op == XR_LIR_CHECKED_PIPE_READ ||
-                (read && origin->op == XR_LIR_CHECKED_EXEC_PIPE_OPEN)) &&
-            origin->edges[0].target == block + 1;
+        return tested == (constant ? 4u : 2u);
     }
     return false;
 }
@@ -480,7 +487,7 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
                 /* Inspect other function bodies after their SSA and operands have been validated. */
                 continue;
             } else if (guarded && !lir_cleanup_nopanic(m, f, call) &&
-                !lir_cleanup_pipe_projection(f, g, (uint32_t)(block - f->blocks), call) &&
+                !lir_cleanup_checked_projection(f, g, (uint32_t)(block - f->blocks), call) &&
                 !lir_cleanup_read_receiver_drop(f, g, (uint32_t)(block - f->blocks), call) &&
                 !lir_directory_nopanic_name(m, f, names, (uint32_t)(block - f->blocks), call) &&
                 !lir_transparent_frontier(m, owner, *frontier)) return false;

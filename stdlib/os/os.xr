@@ -204,6 +204,7 @@ export fn exec(command: string, maxStdoutBytes: i64 = DEFAULT_EXEC_CAPTURE_BYTES
 
     const spawned = _spawnExecChild(command, stdoutWrite, stderrWrite)
     if (spawned == null) { return null }
+    const process = spawned!
 
     // Process.spawn borrows redirection endpoints. The parent must close both
     // write ends before waiting, otherwise EOF can never reach the readers.
@@ -217,7 +218,7 @@ export fn exec(command: string, maxStdoutBytes: i64 = DEFAULT_EXEC_CAPTURE_BYTES
     scope {
         var stdoutTask = go _capturePipe(stdoutRead, stdoutWrite, maxStdoutBytes)
         var stderrTask = go _capturePipe(stderrRead, stderrWrite, maxStderrBytes)
-        exitCode = spawned!.wait()
+        exitCode = process.wait()
         stdoutCapture = await stdoutTask
         stderrCapture = await stderrTask
     }
