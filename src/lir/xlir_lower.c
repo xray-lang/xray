@@ -2112,7 +2112,7 @@ static XrNativeHostShape lower_host_abi(const Lower *, uint32_t, uint32_t fields
 static XrLirPredicate lower_predicate(const XrXirInstruction *op);
 #include "xlir_cleanup_lower.inc.c"
 #include "xlir_sleep_lower.inc.c"
-static bool lower_scope_timer(const LowerFunction *, uint32_t frontier);
+static bool lower_scope_checked(const LowerFunction *, uint32_t frontier);
 
 /* Managed operands admitted to checked calls borrow their caller owner,
  * which the selected edges move or retire. */
@@ -2964,6 +2964,7 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
     if (!cleanup_body && frontier && frontier < f->instruction_count &&
         f->instructions[frontier].op == XR_XIR_SCOPE_BEGIN) {
         if (xr_xir_op_is_scoped_spawn(op->op) || op->op == XR_XIR_SCOPE_JOIN || op->op == XR_XIR_CHANNEL_SEND ||
+            xr_lir_scope_unit_await(c->source,f,block,op) ||
             op->op == XR_XIR_TIMER_AFTER_MS || xr_lir_checked_sleep_wrapper(c->source,op) ||
             op->op == XR_XIR_CHANNEL_CLOSE || (op->op == XR_XIR_SLOT_LOAD &&
                 (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
@@ -3953,7 +3954,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     uint32_t count = 1;
     queue[0] = 0;
     seen[0] = 1;
-    uint8_t *local_uses = NULL, *scope_reference_uses = NULL;
+    uint8_t *local_uses = NULL, *scope_reference_uses = NULL, *scope_owner_uses = NULL;
     bool good = true;
     bool cleanup_body = c->source->declarations->functions[function].cleanup_owner != 0;
     const XrXirInstruction *directory_close = lower_directory_cleanup_call(c, function);
@@ -3989,6 +3990,15 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
                 /* The join rebuilds a member error from its variant ordinal. */
                 if (!reason && scope.error != XR_XIR_NEVER && !lower_is_fieldless_nominal_enum(c, scope.error))
                     reason = "task scope whose error carries fields";
+                if (!reason && scope.watched_spawn) {
+                    if (!scope_owner_uses) {
+                        scope_owner_uses = lower_alloc(c,f->instruction_count,1);
+                        if (!scope_owner_uses) { good = false; break; }
+                        lower_count_operand_uses(c,f,scope_owner_uses);
+                    }
+                    if (scope_owner_uses[scope.watched_spawn - 1] != 1)
+                        reason = "task scope with an aliased observed child";
+                }
                 if (reason) { good = lower_unsupported(c, reason); break; }
                 continue;
             }
@@ -4058,6 +4068,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     xr_free(queue);
     xr_free(local_uses);
     xr_free(scope_reference_uses);
+    xr_free(scope_owner_uses);
     return good;
 }
 
@@ -6037,11 +6048,15 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                                                       &f->values[f->source->parameter_count + i]));
     if (good && scoped) {
         XrLirValue *child = &f->values[f->source->parameter_count + i];
-        XrLirInstruction release = {.op = XR_LIR_TASK_RELEASE, .type = XR_LIR_UNIT,
-            .operands = child, .operand_count = 1, .source = call.source};
-        good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &release));
+        const XrXirBlock *body = &f->source->blocks[b];
+        bool watched = i + 1 < body->first + body->count &&
+            xr_lir_scope_unit_await(c->source,f->source,b,op + 1);
+        XrLirValue observation[] = {arguments[0], *child};
+        XrLirInstruction retire = {.op = watched ? XR_LIR_SCOPE_WATCH_UNIT : XR_LIR_TASK_RELEASE, .type = XR_LIR_UNIT,
+            .operands = watched ? observation : child, .operand_count = watched ? 2 : 1, .source = call.source};
+        good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &retire));
         *child = (XrLirValue){0};
-        if (good && lower_scope_timer(f,f->source->blocks[b].frontier)) {
+        if (good && lower_scope_checked(f,body->frontier)) {
             XrLirInstruction guard = {.op=XR_LIR_SCOPE_SUBMIT_FAILED,.type=XR_LIR_I1,
                 .source=call.source,.operands=arguments,.operand_count=1};
             LowerGuardOwners owners = {0};
@@ -6599,7 +6614,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                 .operands=&token, .operand_count=1, .source=lower_call_point(c)};
             if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &close))) return false;
         } else if (!handled && op->op == XR_XIR_SCOPE_BEGIN) {
-            bool checked = lower_scope_timer(f,block->frontier);
+            bool checked = lower_scope_checked(f,block->frontier);
             XrLirInstruction begin = {.op = XR_LIR_SCOPE_BEGIN, .type = XR_LIR_TASK_GROUP, .source = lower_source(c),
                 .bits=checked ? XR_LIR_SCOPE_CHECKED : 0};
             if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &begin, &f->values[result]))) return false;
@@ -7325,7 +7340,7 @@ static bool lower_guarded_discard_await(LowerFunction *f, uint32_t b, const XrXi
     return ok;
 }
 
-static bool lower_scope_timer(const LowerFunction *f, uint32_t frontier) {
+static bool lower_scope_checked(const LowerFunction *f, uint32_t frontier) {
     if (!frontier) return false;
     for (uint32_t b = 0; b < f->source->block_count; ++b) {
         const XrXirBlock *block = &f->source->blocks[b];
@@ -7333,17 +7348,20 @@ static bool lower_scope_timer(const LowerFunction *f, uint32_t frontier) {
         for (uint32_t n = 0; n < block->count; ++n) {
             const XrXirInstruction *op = &f->source->instructions[block->first + n];
             if (op->op == XR_XIR_TIMER_AFTER_MS || op->op == XR_XIR_TASK_YIELD ||
-                xr_lir_checked_sleep_wrapper(f->owner->source,op)) return true;
+                xr_lir_checked_sleep_wrapper(f->owner->source,op) ||
+                xr_lir_scope_unit_await(f->owner->source,f->source,b,op)) return true;
         }
     }
     return false;
 }
 
-static bool lower_guarded_scope_join(LowerFunction *f, uint32_t b, const XrXirInstruction *term) {
+static bool lower_guarded_scope_wait(LowerFunction *f, uint32_t b, const XrXirInstruction *term) {
     Lower *c = f->owner;
+    bool joining = term->op == XR_XIR_SCOPE_JOIN;
+    uint32_t owner = joining ? term->args[0] : f->source->parameter_count + f->source->blocks[b].frontier;
     XrLirValue group = {0};
-    if (!lower_value(f,term->args[0],&group)) return false;
-    XrLirInstruction guard = {.op=XR_LIR_SCOPE_JOIN_CHECK,.type=XR_LIR_I1,
+    if (!lower_value(f,owner,&group)) return false;
+    XrLirInstruction guard = {.op=joining ? XR_LIR_SCOPE_JOIN_CHECK : XR_LIR_SCOPE_AWAIT_UNIT,.type=XR_LIR_I1,
         .source=lower_source(c),.operands=&group,.operand_count=1};
     LowerGuardOwners owners = {0};
     bool ok = lower_guard_owners(f,f->blocks[b],&owners) &&
@@ -7357,7 +7375,7 @@ static bool lower_guarded_scope_join(LowerFunction *f, uint32_t b, const XrXirIn
     XrLirInstruction branch = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.source=guard.source,.edge_count=1};
     if (f->cell_count)
         memcpy(&f->states[(size_t)b * f->cell_count], f->current, (size_t)f->cell_count * sizeof(*f->current));
-    ok = lower_build(c,xr_lir_emit_effect(c->module,f->blocks[b],&finish)) &&
+    ok = (!joining || lower_build(c,xr_lir_emit_effect(c->module,f->blocks[b],&finish))) &&
         lower_edge(f,b,term->targets[0],&branch.edges[0]) && lower_selected_edges(f,b,&branch) &&
         lower_managed_release_block(f,b,&branch) && lower_lexical_terminator(f,b,NULL) &&
         lower_build(c,xr_lir_set_terminator(c->module,f->blocks[b],&branch));
@@ -7431,7 +7449,8 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     }
     if (lower_cleanup_discard_await(c, f->source, block->frontier, term, f->scope_reference_uses))
         return lower_guarded_discard_await(f,b,term);
-    if (term->op == XR_XIR_SCOPE_JOIN && lower_scope_timer(f,block->frontier)) return lower_guarded_scope_join(f,b,term);
+    if ((term->op == XR_XIR_SCOPE_JOIN && lower_scope_checked(f,block->frontier)) ||
+        xr_lir_scope_unit_await(c->source,f->source,b,term)) return lower_guarded_scope_wait(f,b,term);
     bool directory_closed = false, pipe_closed = false;
     if (!lower_cleanup_block(f, b, term)) return false;
     const XrXirInstruction *directory_tail = f->directory_first_tail ? lower_directory_tail(c, f->source, b) : NULL;

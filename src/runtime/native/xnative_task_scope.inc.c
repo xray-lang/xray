@@ -12,7 +12,7 @@ struct XrtTaskScope {
     XrtScheduler *scheduler;
     XrtTaskScope *next, **link;
     XrtTask *members;
-    XrtTaskHandle join;
+    XrtTaskHandle join, observed_unit;
     void *reserved_frame;
     XrtTaskFrameDrop reserved_drop;
     bool enclosing_mask, body_raised;
@@ -143,7 +143,15 @@ static void scope_record(XrtTaskScope *scope, XrtTaskResult result) {
         scope_cancel_members(scope,result.source_id);
 }
 
+static void scope_release_observed_unit(XrtTaskScope *scope) {
+    XrtTaskHandle task = scope->observed_unit;
+    scope->observed_unit = 0;
+    if (task) XR_CHECK(xrt_sched_unwind_release(scope->scheduler,task) == XRT_MANAGED_OK,
+        "scope releases its explicit Unit observation once");
+}
+
 static void scope_destroy(XrtTaskScope *scope, bool unwinding) {
+    scope_release_observed_unit(scope);
     while (scope->members) scope_release_member(scope,scope->members);
     *scope->link = scope->next;
     if (scope->next) scope->next->link = scope->link;
@@ -341,6 +349,46 @@ XRAY_API bool xrt_native_scope_status(XrtTaskScope *scope, XrtManagedStatus stat
 
 XRAY_API bool xrt_native_scope_body_failed(const XrtTaskScope *scope) {
     return scope->body_raised;
+}
+
+XRAY_API void xrt_native_scope_watch_unit(XrtTaskScope *scope, XrtTaskHandle task) {
+    XR_CHECK(scope && scope->scheduler == xrt_execution_tasks() && !scope->closed &&
+        !scope->observed_unit && (!!task != scope->body_raised), "checked scope takes its fresh task owner");
+    scope->observed_unit = task;
+}
+
+typedef struct ScopeUnitProbe {
+    XrtTaskHandle task;
+    XrtTaskResult *result;
+    uint32_t source;
+    bool ready;
+} ScopeUnitProbe;
+
+static void scope_probe_unit(void *context) {
+    ScopeUnitProbe *probe = context;
+    probe->ready = xrt_native_task_await_probe(probe->task,probe->result,probe->source);
+}
+
+XRAY_API XrtTaskHandle xrt_native_scope_await_unit(XrtTaskScope *scope, XrtTaskResult *result, uint32_t source) {
+    XR_CHECK(scope && scope->observed_unit && result, "await needs the scope's explicit Unit owner");
+    ScopeUnitProbe probe = {.task=scope->observed_unit,.result=result,.source=source};
+    return xrt_native_scope_guard(scope,scope_probe_unit,&probe) && !probe.ready ? probe.task : 0;
+}
+
+static void scope_check_unit(void *context) {
+    const TaskAwaitFailure *ready = context;
+    task_await_failure(context);
+    if (ready->result.kind != XRT_TASK_VALUE)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,ready->source);
+}
+
+XRAY_API bool xrt_native_scope_finish_unit(XrtTaskScope *scope, XrtTaskResult result, uint32_t source) {
+    XR_CHECK(scope && scope->observed_unit, "finishing await retires its explicit Unit owner");
+    TaskAwaitFailure ready = {result, source};
+    bool ok = xrt_native_scope_guard(scope,scope_check_unit,&ready);
+    /* Copy a failure into the scope before the child may be reclaimed. */
+    scope_release_observed_unit(scope);
+    return ok;
 }
 
 XRAY_API void *xrt_native_scope_reserved(XrtTaskScope *scope, XrtTaskFrameDrop drop) {

@@ -427,3 +427,6 @@ XR_LIR_OP(HOST_PIPE_CLEANUP_FINISH, "host_pipe_cleanup_finish", 0)
 XR_LIR_OP(CHECKED_EXEC_SPAWN, "checked_exec_spawn", 3)
 XR_LIR_OP(CHECKED_EXEC_PIPE_OPEN, "checked_exec_pipe_open", 0)
 XR_LIR_OP(CHECKED_PIPE_READ, "checked_pipe_read", 2)
+/* Transfer the submitted Unit owner into its group's single explicit observation. */
+XR_LIR_OP(SCOPE_WATCH_UNIT, "scope_watch_unit", 2)
+XR_LIR_OP(SCOPE_AWAIT_UNIT, "scope_await_unit", 1)

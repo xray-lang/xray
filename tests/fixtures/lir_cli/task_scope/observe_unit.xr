@@ -1,0 +1,16 @@
+import time
+fn ready() { print("ready child") }
+fn pending() { time.sleep(2); print("pending child") }
+fn owner() {
+    scope {
+        const child = go ready()
+        await child
+    }
+    print("ready observed")
+    scope {
+        const child = go pending()
+        await child
+    }
+    print("pending observed")
+}
+owner()

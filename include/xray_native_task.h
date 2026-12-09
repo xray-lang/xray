@@ -169,6 +169,10 @@ XRAY_API XrtTaskHandle xrt_native_scope_submit_scalar(XrtTaskScope *, XrtNativeT
     const int64_t *, uint32_t count, uint32_t source_id);
 XRAY_API bool xrt_native_scope_status(XrtTaskScope *, XrtManagedStatus, uint32_t source_id);
 XRAY_API bool xrt_native_scope_body_failed(const XrtTaskScope *);
+/* The checked scope takes a submitted Unit task's local owner. */
+XRAY_API void xrt_native_scope_watch_unit(XrtTaskScope *, XrtTaskHandle);
+XRAY_API XrtTaskHandle xrt_native_scope_await_unit(XrtTaskScope *, XrtTaskResult *, uint32_t source_id);
+XRAY_API bool xrt_native_scope_finish_unit(XrtTaskScope *, XrtTaskResult, uint32_t source_id);
 /* Borrow the reserved storage to protect worker formals before the first
  * member can start. The group drops these owners unless a suspension takes it. */
 XRAY_API void *xrt_native_scope_reserved(XrtTaskScope *, XrtTaskFrameDrop);

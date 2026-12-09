@@ -1,0 +1,22 @@
+import time
+fn blocked(tx: Sender<i64>) {
+    defer { print("child retired") }
+    tx.send(1)
+    time.sleep(10000)
+    print("unreachable child")
+}
+fn failAfter(rx: Receiver<i64>) {
+    rx.recv()
+    assert(false, "scope Unit failed")
+}
+fn owner() {
+    defer { print("owner retired") }
+    const (tx, rx) = Channel<i64>(1)
+    scope {
+        go blocked(tx)
+        const child = go failAfter(rx)
+        await child
+    }
+    print("unreachable owner")
+}
+owner()

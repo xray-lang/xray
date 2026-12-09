@@ -490,6 +490,37 @@ XR_RBC_CASE(SCOPE_JOIN_ERROR) {
     if (typed) XR_RBC_REG(XR_RBC_B()) = error;
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(SCOPE_WATCH_UNIT) {
+    RbcTaskGroup *group = stack->group;
+    if (!group || group->depth != stack->depth || group->slot != XR_RBC_A() || !group->checked)
+        return XR_RBC_INVALID;
+    xrt_native_scope_watch_unit(group->handle,xr_rbc_task(XR_RBC_REG(XR_RBC_B())));
+    XR_RBC_REG(XR_RBC_B()) = 0;
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(SCOPE_AWAIT_UNIT) {
+    RbcTaskGroup *group = stack->group;
+    if (!group || group->depth != stack->depth || group->slot != XR_RBC_A() || !group->checked)
+        return XR_RBC_INVALID;
+    uint32_t source = XR_RBC_SOURCE();
+    XrtTaskResult result = {0};
+    if (stack->guarded_wait) {
+        result = stack->guarded_dependency;
+        stack->guarded_wait = stack->resuming_wait = false;
+        stack->guarded_dependency = (XrtTaskResult){0};
+    } else {
+        XrtTaskHandle task = xrt_native_scope_await_unit(group->handle,&result,source);
+        if (task) {
+            stack->task_wait = task;
+            stack->task_wait_source = source;
+            stack->guarded_wait = true;
+            frame->pc = pc - 1;
+            return XR_RBC_OK;
+        }
+    }
+    XR_RBC_REG(XR_RBC_B()) = !xrt_native_scope_finish_unit(group->handle,result,source);
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(SCOPE_DRAIN_SLEEP)
 XR_RBC_CASE(SCOPE_DRAIN_SUBMIT)
 XR_RBC_CASE(SCOPE_JOIN_CHECK) {

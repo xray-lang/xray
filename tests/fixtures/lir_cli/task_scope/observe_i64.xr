@@ -1,0 +1,5 @@
+fn worker() -> i64 { return 47 }
+scope {
+    const child = go worker()
+    await child
+}

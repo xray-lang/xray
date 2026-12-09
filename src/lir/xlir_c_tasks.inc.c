@@ -75,7 +75,8 @@ static bool c_task_points(XrLirOp op) {
         op == XR_LIR_SCOPE_DRAIN_SLEEP || op == XR_LIR_SCOPE_RAISE_DRAINED ||
         op == XR_LIR_SCOPE_JOIN_CHECK || op == XR_LIR_SCOPE_FINISH_OK ||
         op == XR_LIR_SCOPE_OPEN_FAILED || op == XR_LIR_SCOPE_RAISE_OPEN || op == XR_LIR_SCOPE_OPEN_STATUS ||
-        op == XR_LIR_SCOPE_SUBMIT_FAILED || op == XR_LIR_SCOPE_DRAIN_SUBMIT;
+        op == XR_LIR_SCOPE_SUBMIT_FAILED || op == XR_LIR_SCOPE_DRAIN_SUBMIT ||
+        op == XR_LIR_SCOPE_WATCH_UNIT || op == XR_LIR_SCOPE_AWAIT_UNIT;
 }
 
 
@@ -2248,6 +2249,27 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_SCOPE_OPEN_STATUS) {
         c_format(c,"    v%u = xrl_scope_status;\n    xrl_scope_status = XRT_MANAGED_OK;\n",v->result);
+        return;
+    }
+    if (v->op == XR_LIR_SCOPE_WATCH_UNIT) {
+        c_format(c,"    xrt_native_scope_watch_unit(v%u, v%u); v%u = 0;\n",
+            v->operands[0],v->operands[1],v->operands[1]);
+        return;
+    }
+    if (v->op == XR_LIR_SCOPE_AWAIT_UNIT) {
+        uint32_t group = v->operands[0];
+        ++c->task_pc;
+        c_format(c,"    { XrtTaskHandle task = xrt_native_scope_await_unit(v%u, &dependency, %u);\n"
+            "      if (task) { if (!frame) frame = xrt_native_scope_take_frame(v%u); frame->group = v%u;\n",
+            group,site,group,group);
+        c_task_save(c,site);
+        c_format(c,"        return (XrtTaskStep){.wait_for=task,.frame=frame,.resume=%s%u,.drop_frame=xrl_task_drop%u,"
+            ".cancel_masked=xrt_native_task_cancel_masked(),.wait_source=%u}; } }\n"
+            "    goto xrl_ready%u;\nxrl_resume%u: ;\n",
+            c->view.parameter_count ? "xrl_restore" : "xrl_f",c->function.id,c->function.id,site,c->task_pc,c->task_pc);
+        c_task_restore_values(c,site);
+        c_format(c,"xrl_ready%u: v%u = !xrt_native_scope_finish_unit(v%u, dependency, %u);\n",
+            c->task_pc,v->result,group,site);
         return;
     }
     if (v->op == XR_LIR_SCOPE_SUBMIT_FAILED) {

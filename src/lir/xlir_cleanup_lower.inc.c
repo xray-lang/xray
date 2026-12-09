@@ -1281,8 +1281,8 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
     XrLirBlock entry = f->blocks[b], cleanup = {0}, normal = {0};
     XrLirValue pending = {0};
     bool deadline = xr_lir_test_deadline_guard(probe->op, probe->bits);
-    bool scope_submit = probe->op == XR_LIR_SCOPE_SUBMIT_FAILED;
-    bool scope_join = probe->op == XR_LIR_SCOPE_JOIN_CHECK || probe->op == XR_LIR_SCOPE_OPEN_FAILED || scope_submit;
+    bool scope_body_failure = probe->op == XR_LIR_SCOPE_SUBMIT_FAILED || probe->op == XR_LIR_SCOPE_AWAIT_UNIT;
+    bool scope_join = probe->op == XR_LIR_SCOPE_JOIN_CHECK || probe->op == XR_LIR_SCOPE_OPEN_FAILED || scope_body_failure;
     bool scope_sleep = failure_op == XR_LIR_SLEEP_RAISE && frontier < f->source->instruction_count &&
         f->source->instructions[frontier].op == XR_XIR_SCOPE_BEGIN;
     XrLirValue group = {0};
@@ -1308,7 +1308,7 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
             .source=probe->source,.operands=open_failure,.operand_count=1};
         if (!lower_build(c, xr_lir_emit_value(c->module,cleanup,&take,&open_failure[1]))) return false;
     }
-    if (scope_sleep || scope_submit) {
+    if (scope_sleep || scope_body_failure) {
         XrLirInstruction drain = {.op=scope_sleep ? XR_LIR_SCOPE_DRAIN_SLEEP : XR_LIR_SCOPE_DRAIN_SUBMIT,.type=XR_LIR_UNIT,
             .source=probe->source,.operands=scope_sleep ? &group : probe->operands,.operand_count=1};
         if (!lower_build(c, xr_lir_emit_effect(c->module, cleanup, &drain))) return false;
