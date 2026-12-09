@@ -1,7 +1,7 @@
 struct Entry { text: string }
-fn build() {
-    const key = "p" + "雪"
+fn build(prefix: string) {
+    const key = prefix + "雪"
     const rows: Map<string, Entry> = {key: Entry{text: "first"}, key: Entry{text: "second"}}
     print(len(rows))
 }
-build()
+build("p")
