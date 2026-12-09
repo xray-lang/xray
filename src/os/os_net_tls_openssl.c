@@ -434,6 +434,12 @@ static XrOsTlsStatus tls_complete(XrOsTlsClient *client, XrOsTlsStatus status, s
     client->count = count;
     if (status == XR_OS_TLS_CONNECTED) client->verified = true;
     if (status == XR_OS_TLS_EOF) client->peer_closed = true;
+#ifdef XR_OS_WINDOWS
+    /* With unread peer handshake bytes, closesocket can reset the connection
+     * before the peer receives OpenSSL's fatal verification alert. */
+    if (status == XR_OS_TLS_VERIFY && client->socket != XR_INVALID_SOCKET)
+        (void)shutdown(client->socket, XR_SHUT_WR);
+#endif
     if (status != XR_OS_TLS_CONNECTED && status != XR_OS_TLS_READ &&
             status != XR_OS_TLS_WRITTEN && status != XR_OS_TLS_EOF)
         tls_transport_retire(client);
