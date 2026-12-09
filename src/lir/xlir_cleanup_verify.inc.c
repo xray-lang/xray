@@ -1128,6 +1128,10 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
                     !lir_cleanup_same_source(&origin->source, &term->source)) return false;
                 for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
                     const XrLirInstructionView *instruction = &block->instructions[i].view;
+                    if (origin->op == XR_LIR_CHECKED_PIPE_CALL) {
+                        for (uint32_t a = 0; a < instruction->operand_count; ++a)
+                            if (instruction->operands[a] == block->parameters[0]) return false;
+                    }
                     if (!lir_cleanup_retirement(instruction->op) &&
                         !(instruction->op == XR_LIR_CALL && m->functions[instruction->callee - 1].cleanup_owner == owner))
                         return false;
@@ -1371,6 +1375,11 @@ static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnosti
         for (uint32_t b = 0; b < body->block_count; ++b) {
             const XrLirInstructionView *term = lir_terminator(body, b);
             const XrLirBlockData *block = &body->blocks[b];
+            if (term->op == XR_LIR_CHECKED_PIPE_CALL && !lir_pipe_call_body(m, term->callee, term->type)) {
+                status = xr_lir_internal_error(d, "checked Pipe call must return its provider endpoints in the new Pipe",
+                    f + 1, b + 1, block->instruction_count, &term->source);
+                break;
+            }
             for (uint32_t i = 0; task_roles && i + 1 < block->instruction_count; ++i) {
                 const XrLirInstructionView *call = &block->instructions[i].view;
                 if (call->op != XR_LIR_CALL || !task_roles[call->callee - 1])

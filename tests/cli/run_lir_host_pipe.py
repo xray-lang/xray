@@ -30,6 +30,7 @@ def main() -> None:
         ("read_cancel", b"pipe read cancelled and retired\n", []),
         ("roundtrip", b"0\n128\n255\n", []),
         ("write_cancel", b"pipe write cancelled and retired\n", []),
+        ("wrapper_defer", b"cleanup\n", []),
     ]
     if os.name == "posix":
         limit_descriptors = (
@@ -70,6 +71,14 @@ def main() -> None:
         generated_guard = guarded_c.read_text(encoding="utf-8")
         assert generated_guard.count("xrt_native_pipe_open_checked(") == 1
         assert generated_guard.count("xrt_native_pipe_open_failure(") == 1
+        checked_wrapper = work / "pipe-wrapper-source.c"
+        emitted_wrapper = run([binary, "build", "-c", fixtures / "wrapper_defer.xr", "-o", checked_wrapper],
+                              work, "wrapper-source")
+        assert emitted_wrapper[0] == 0 and not emitted_wrapper[2], emitted_wrapper
+        wrapper_c = checked_wrapper.read_text(encoding="utf-8")
+        assert wrapper_c.count("xrt_native_pipe_call_checked(") == 1
+        assert wrapper_c.count("xrt_native_pipe_call_failure(") == 1
+        assert wrapper_c.count("xrt_native_pipe_open(") == 1
         generated = work / "pipe-source.c"
         emitted = run([binary, "build", "-c", fixtures / "roundtrip.xr", "-o", generated], work, "source")
         assert emitted[0] == 0 and not emitted[2]

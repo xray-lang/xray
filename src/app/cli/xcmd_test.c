@@ -205,7 +205,7 @@ static int test_panic_write(void *context, const void *bytes, size_t length) {
 }
 
 static void test_report_outcome(TestFile *file, XrRbcStatus status, XrRbcOutcome *outcome) {
-    const XrtLocationOwner *locations;
+    const XrtLocationOwner *locations = NULL;
     const XrtErrorSnapshot *error = xr_rbc_outcome_uncaught_error(outcome);
     const XrtTryAssertFailure *assertion = xr_rbc_outcome_try_assert(outcome);
     const char *message;
@@ -218,6 +218,11 @@ static void test_report_outcome(TestFile *file, XrRbcStatus status, XrRbcOutcome
     const XrtDeadlockReport *deadlock = xr_rbc_outcome_deadlock(outcome);
     if (status == XR_RBC_TEST_TIMEOUT) {
         (void)xrt_test_timeout_format(xr_rbc_outcome_test_timeout_location(outcome), &sink);
+        return;
+    }
+    if (status == XR_RBC_CLEANUP_DOUBLE_FAILURE) {
+        const XrtExecutionFailure *failure = xr_rbc_outcome_cleanup_failure(outcome, &locations);
+        (void)xrt_execution_cleanup_failure_format(locations, failure, &sink);
         return;
     }
     if (error) {
@@ -262,7 +267,7 @@ static bool test_report_action_message(TestReportBytes *out, XrRbcStatus status,
     uint32_t code, source;
     const char *message;
     size_t length;
-    const XrtLocationOwner *locations;
+    const XrtLocationOwner *locations = NULL;
     XrtArithmeticPanic panic;
     XrXirValueStatus value;
     XrtHostClockFailure clock;
@@ -273,6 +278,10 @@ static bool test_report_action_message(TestReportBytes *out, XrRbcStatus status,
     const XrtDeadlockReport *deadlock = xr_rbc_outcome_deadlock(outcome);
     if (status == XR_RBC_TEST_TIMEOUT)
         return xrt_test_timeout_format(xr_rbc_outcome_test_timeout_location(outcome), &sink);
+    if (status == XR_RBC_CLEANUP_DOUBLE_FAILURE) {
+        const XrtExecutionFailure *failure = xr_rbc_outcome_cleanup_failure(outcome, &locations);
+        return xrt_execution_cleanup_failure_format(locations, failure, &sink);
+    }
     if (error) return xrt_uncaught_error_format(error, &sink);
     if (deadlock) return xrt_deadlock_format(deadlock, &sink);
     if (assertion) return xrt_try_assert_format(assertion, &sink);
@@ -338,7 +347,8 @@ static bool test_run_action(TestFile *file, uint32_t action, const TestOptions *
             if (status == XR_RBC_TEST_TIMEOUT)
                 *case_status = TEST_REPORT_TIMEOUT;
             else if (status == XR_RBC_TYPED_PANIC || status == XR_RBC_MESSAGE_PANIC || status == XR_RBC_TRY_ASSERT ||
-                status == XR_RBC_NULL_UNWRAP || status == XR_RBC_UNCAUGHT_ERROR || status == XR_RBC_DEADLOCK)
+                status == XR_RBC_NULL_UNWRAP || status == XR_RBC_UNCAUGHT_ERROR || status == XR_RBC_DEADLOCK ||
+                status == XR_RBC_CLEANUP_DOUBLE_FAILURE)
                 *case_status = TEST_REPORT_FAILED;
         }
         test_report_action_failure(file, role, status, outcome, cause);

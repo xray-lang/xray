@@ -43,8 +43,6 @@ static int diagnostic_stderr(void *context, const void *bytes, size_t length) {
 
 static const XrValueFormatSink stderr_sink = {NULL, diagnostic_stderr};
 
-static void diagnostic_text(const char *text) { (void)xr_value_format_text(stderr_sink, text); }
-
 static bool diagnostic_number(XrValueFormatSink sink, uint32_t number) {
     char bytes[20];
     return xr_value_format_write(sink, bytes, unsigned_decimal(bytes, number));
@@ -87,11 +85,14 @@ static bool diagnostic_location(XrValueFormatSink sink, const XrtSourceMap *map,
             xr_value_format_text(sink, ":") && diagnostic_number(sink, location->end_column)));
 }
 
-XR_FUNC void xrt_temp_failure_report(const XrtSourceLocation *source) {
+XR_FUNC bool xrt_temp_failure_format(const XrtSourceLocation *source, const XrValueFormatSink *sink) {
     XrtSourceMap map = {source, source ? 1u : 0u, NULL, 0};
-    diagnostic_text("XR_RUN_6020: temporary path rollback is unresolved at ");
-    (void)diagnostic_location(stderr_sink, &map, source ? 1u : 0u);
-    diagnostic_text("\n");
+    return sink && xr_value_format_text(*sink, "XR_RUN_6020: temporary path rollback is unresolved at ") &&
+        diagnostic_location(*sink, &map, source ? 1u : 0u) && xr_value_format_text(*sink, "\n");
+}
+
+XR_FUNC void xrt_temp_failure_report(const XrtSourceLocation *source) {
+    (void)xrt_temp_failure_format(source, &stderr_sink);
 }
 XR_FUNC bool xrt_value_failure_format(XrXirValueStatus status, const XrtSourceLocation *source,
     const XrtSourceLocation *close, const XrValueFormatSink *sink) {
@@ -125,19 +126,20 @@ XR_FUNC void xrt_null_unwrap_report(const XrtSourceLocation *source) {
     (void)xrt_null_unwrap_format(source, &stderr_sink);
 }
 
+XR_FUNC bool xrt_output_failure_format(const XrtSourceMap *map, XrtOutputFailure output, const XrValueFormatSink *sink) {
+    XrtIoResult failure = output.io;
+    if (failure.broken_pipe) return true;
+    if (!sink || !xr_value_format_text(*sink, "xray: output ") ||
+        !xr_value_format_text(*sink, output.operation == XRT_OUTPUT_FLUSH ? "flush" : "write") ||
+        !xr_value_format_text(*sink, " failed at ") || !diagnostic_location(*sink, map, output.source_id)) return false;
+    if (failure.domain == XRT_IO_NONE) return xr_value_format_text(*sink, " [no system code]\n");
+    return xr_value_format_text(*sink, failure.domain == XRT_IO_WINDOWS ? " [win32=" : " [errno=") &&
+        diagnostic_number(*sink, failure.code) && xr_value_format_text(*sink, "]\n");
+}
+
 XR_FUNC XR_NORET void xrt_output_exit(const XrtSourceMap *map, XrtIoResult failure,
     XrtOutputOperation operation, uint32_t id) {
-    if (!failure.broken_pipe) {
-        diagnostic_text("xray: output ");
-        diagnostic_text(operation == XRT_OUTPUT_FLUSH ? "flush" : "write");
-        diagnostic_text(" failed at ");
-        (void)diagnostic_location(stderr_sink, map, id);
-        if (failure.domain != XRT_IO_NONE) {
-            diagnostic_text(failure.domain == XRT_IO_WINDOWS ? " [win32=" : " [errno=");
-            (void)diagnostic_number(stderr_sink, failure.code); diagnostic_text("]");
-        } else diagnostic_text(" [no system code]");
-        diagnostic_text("\n");
-    }
+    (void)xrt_output_failure_format(map, (XrtOutputFailure){.io=failure,.operation=operation,.source_id=id}, &stderr_sink);
     _Exit(74);
 }
 
@@ -177,13 +179,17 @@ XRAY_API void xrt_print_string(const char *bytes, size_t byte_length, uint32_t s
     print_record(bytes, byte_length, true, source_location_id);
 }
 
+XR_FUNC bool xrt_clock_failure_format(const XrtSourceMap *map, XrtHostClockFailure failure, const XrValueFormatSink *sink) {
+    const char *clock = failure.kind == 1 ? "realtime" : failure.kind == 2 ? "process-cpu" :
+        failure.kind == 4 ? "utc-offset" : "monotonic";
+    const char *reason = failure.reason == XRT_CLOCK_OUT_OF_RANGE ? " out of range at " : " read failed at ";
+    return sink && xr_value_format_text(*sink, "xray: host clock ") && xr_value_format_text(*sink, clock) &&
+        xr_value_format_text(*sink, reason) && diagnostic_location(*sink, map, failure.source_id) &&
+        xr_value_format_text(*sink, "\n");
+}
+
 XR_FUNC XR_NORET void xrt_clock_exit(const XrtSourceMap *map, XrtHostClockFailure failure) {
-    diagnostic_text("xray: host clock ");
-    diagnostic_text(failure.kind == 1 ? "realtime" : failure.kind == 2 ? "process-cpu" :
-        failure.kind == 4 ? "utc-offset" : "monotonic");
-    diagnostic_text(failure.reason == XRT_CLOCK_OUT_OF_RANGE ? " out of range at " : " read failed at ");
-    (void)diagnostic_location(stderr_sink, map, failure.source_id);
-    diagnostic_text("\n");
+    (void)xrt_clock_failure_format(map, failure, &stderr_sink);
     _Exit(1);
 }
 

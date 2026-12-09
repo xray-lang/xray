@@ -407,3 +407,6 @@ XR_LIR_OP(CHECKED_PIPE_OPEN, "checked_pipe_open", 0)
 XR_LIR_OP(NET_LISTENER_CODE, "net_listener_code", 1)
 XR_LIR_OP(NET_STREAM_READ_OWNED, "net_stream_read_owned", 3)
 XR_LIR_OP(NET_WRITE, "net_write", 2)
+/* The normal edge owns the nullable Pipe. The failure edge carries an opaque
+ * witness for the original execution failure. */
+XR_LIR_OP(CHECKED_PIPE_CALL, "checked_pipe_call", 0)

@@ -57,7 +57,8 @@ typedef enum XrtExecutionFailureKind {
     XRT_FAILURE_UNCAUGHT_ERROR,
     XRT_FAILURE_TEMP,
     XRT_FAILURE_DEADLOCK,
-    XRT_FAILURE_TEST_TIMEOUT
+    XRT_FAILURE_TEST_TIMEOUT,
+    XRT_FAILURE_CLEANUP_DOUBLE
 } XrtExecutionFailureKind;
 
 typedef struct XrtTempFailure {
@@ -130,21 +131,31 @@ typedef struct XrtAliveReport {
     uint32_t after_ms, alive, listed;
     XrtTaskRow tasks[XRT_TASK_ROWS];
 } XrtAliveReport;
+typedef union XrtExecutionFailureDetail {
+    XrtOutputFailure output;
+    XrtArithmeticPanic panic;
+    XrtHostClockFailure clock;
+    XrtValueFailure value;
+    struct { uint32_t code, source_id; XrtManagedHeader *message; } message;
+    XrtTryAssertFailure *assertion;
+    XrtErrorSnapshot *error;
+    XrtDeadlockReport *deadlock;
+    uint32_t test_timeout_source;
+} XrtExecutionFailureDetail;
+
 typedef struct XrtExecutionFailure {
     /* Present for XRT_FAILURE_TEMP: the leaf that could not roll back. */
     uint32_t temp_source;
     XrtExecutionFailureKind kind;
-    union {
-        XrtOutputFailure output;
-        XrtArithmeticPanic panic;
-        XrtHostClockFailure clock;
-        XrtValueFailure value;
-        struct { uint32_t code, source_id; XrtManagedHeader *message; } message;
-        XrtTryAssertFailure *assertion;
-        XrtErrorSnapshot *error;
-        XrtDeadlockReport *deadlock;
-        uint32_t test_timeout_source;
-    } detail;
+    XrtExecutionFailureDetail detail;
+    /* A double fault keeps the original kind with detail above. It takes the
+     * cleanup cause inline, even when both failures are out of memory. */
+    XrtExecutionFailureKind original_kind;
+    struct {
+        uint32_t temp_source;
+        XrtExecutionFailureKind kind;
+        XrtExecutionFailureDetail detail;
+    } cleanup;
 } XrtExecutionFailure;
 XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure);
 /* A message failure owns one fixed String and a typed error owns its
@@ -153,6 +164,10 @@ XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure);
 XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *);
 XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *, XrtExecutionFailure *empty);
 XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned);
+XR_FUNC XR_NORET void xrt_execution_cleanup_rethrow_take(XrtExecutionFailure *original, XrtExecutionFailure *cleanup);
+static inline bool xrt_execution_failure_is_fatal(const XrtExecutionFailure *failure) {
+    return failure->kind == XRT_FAILURE_CLEANUP_DOUBLE || failure->kind == XRT_FAILURE_TEMP;
+}
 /* Task-local landing pad. It shares the current execution's values and source
  * map; its recovery target expires when this synchronous step returns. */
 /* The root of the current run names a caller-owned value it may write
@@ -337,6 +352,7 @@ XR_FUNC bool xrt_execution_atomic_step(XrtValueRoot *, XrtBillingOwner *, const 
     XrtSynchronousRoot, void *context, XrtExecutionFailure *failure);
 XR_FUNC XR_NORET void xrt_output_exit(const XrtSourceMap *map, XrtIoResult failure,
     XrtOutputOperation operation, uint32_t source_id);
+XR_FUNC void xrt_execution_cleanup_failure_report(const XrtLocationOwner *, const XrtExecutionFailure *);
 XR_FUNC XR_NORET void xrt_execution_timer_clock_failure(uint32_t source_id);
 XR_FUNC XR_NORET void xrt_clock_exit(const XrtSourceMap *map, XrtHostClockFailure failure);
 XR_FUNC void xrt_value_failure_report(XrXirValueStatus, const XrtSourceLocation *);
@@ -359,6 +375,11 @@ XR_FUNC bool xrt_try_assert_value(const XrtTryAssertFailure *,XrtTryAssertValue 
 /* A scalar field's type and bits; a String field reports false. */
 XR_FUNC bool xrt_try_assert_field(const XrtTryAssertFailure *,uint32_t field,uint32_t *scalar,uint64_t *bits);
 struct XrValueFormatSink;
+XR_FUNC bool xrt_output_failure_format(const XrtSourceMap *, XrtOutputFailure, const struct XrValueFormatSink *);
+XR_FUNC bool xrt_clock_failure_format(const XrtSourceMap *, XrtHostClockFailure, const struct XrValueFormatSink *);
+XR_FUNC bool xrt_temp_failure_format(const XrtSourceLocation *, const struct XrValueFormatSink *);
+XR_FUNC bool xrt_execution_cleanup_failure_format(const XrtLocationOwner *, const XrtExecutionFailure *,
+    const struct XrValueFormatSink *);
 XR_FUNC bool xrt_test_timeout_format(const XrtSourceLocation *, const struct XrValueFormatSink *);
 XR_FUNC void xrt_diagnostic_write_escaped(const char *bytes, size_t length);
 /* Format the owned cause synchronously without changing its lifetime or output stream. */

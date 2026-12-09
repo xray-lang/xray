@@ -149,7 +149,8 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
     }
     lir_print_text(p, xr_lir_op_name(v->op));
     if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_CALL ||
-        v->op == XR_LIR_INVOKE || v->op == XR_LIR_CHECKED_DIRECT_CALL || v->op == XR_LIR_GUARDED_UNIT_CALL) {
+        v->op == XR_LIR_INVOKE || v->op == XR_LIR_CHECKED_DIRECT_CALL || v->op == XR_LIR_CHECKED_PIPE_CALL ||
+        v->op == XR_LIR_GUARDED_UNIT_CALL) {
         if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
             if (v->bits & XR_LIR_GO_MAIN) lir_print_text(p, " main");
             if (v->bits & XR_LIR_GO_PINNED) lir_print_text(p, " pinned");
@@ -162,7 +163,7 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         lir_print_text(p, "(");
         lir_print_values(p, v->operands, v->operand_count);
         lir_print_text(p, ")");
-        if (v->op == XR_LIR_INVOKE || v->op == XR_LIR_CHECKED_DIRECT_CALL) {
+        if (v->op == XR_LIR_INVOKE || v->op == XR_LIR_CHECKED_DIRECT_CALL || v->op == XR_LIR_CHECKED_PIPE_CALL) {
             lir_print_text(p," normal ");
             lir_print_edge(p,&v->edges[0]);
             lir_print_text(p, v->op == XR_LIR_INVOKE ? " error " : " failure ");

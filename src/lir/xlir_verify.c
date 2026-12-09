@@ -318,6 +318,33 @@ static bool lir_parallel_plan_i64(const XrLirModule *m, XrLirType type) {
         fields[3].flags == XR_LIR_RECORD_PRIVATE;
 }
 
+static XrLirType lir_pipe_call_class(const XrLirModule *m, XrLirType result) {
+    static const char module[] = "stdlib-module-v1:module=3:sys:path=10:sys/sys.xr";
+    XrLirTypeView optional;
+    XrLirType payload;
+    XrLirRecordIdentity identity;
+    const XrLirRecordField *fields;
+    uint32_t count;
+    if (xr_lir_type_view(m, result, &optional) != XR_LIR_OK || optional.kind != XR_LIR_TYPE_NULLABLE ||
+        !xr_lir_class_payload(m, optional.element, &payload) || xr_lir_class_parent(m, optional.element) ||
+        !xr_lir_block_owner_type(m, result) || xr_lir_record_identity(m, payload, &identity) != XR_LIR_OK ||
+        !identity.exported || identity.native_id || identity.argument_count || !identity.module || !identity.name ||
+        identity.module_length != sizeof(module) - 1 || memcmp(identity.module, module, sizeof(module) - 1) ||
+        identity.name_length != sizeof("Pipe") - 1 || memcmp(identity.name, "Pipe", sizeof("Pipe") - 1) ||
+        xr_lir_aggregate_fields(m, payload, &fields, &count) != XR_LIR_OK || count != 2)
+        return XR_LIR_TYPE_INVALID;
+    static const char *const names[] = {"_readHandle","_writeHandle"};
+    for (uint32_t i = 0; i < 2; ++i) {
+        size_t length = strlen(names[i]);
+        if (fields[i].type != XR_LIR_I64 || !(fields[i].flags & XR_LIR_RECORD_MUTABLE) ||
+            !fields[i].name || fields[i].name_length != length || memcmp(fields[i].name, names[i], length))
+            return XR_LIR_TYPE_INVALID;
+    }
+    return optional.element;
+}
+
+#include "xlir_pipe_call_verify.inc.c"
+
 static const XrLirInstructionView *lir_terminator(const XrLirFunctionData *, uint32_t);
 #include "xlir_state_verify.inc.c"
 #include "xlir_array_verify.inc.c"
@@ -1063,10 +1090,18 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 target->parameter_types[0] == a && target->result == XR_LIR_U64 &&
                 xr_lir_class_payload(m, a, NULL);
         }
+        case XR_LIR_CHECKED_PIPE_CALL: {
+            if (!v->callee || v->callee > m->function_count || !v->source.path || !v->source.path_length ||
+                !v->source.line || !v->source.column || lir_pipe_call_class(m, v->type) == XR_LIR_TYPE_INVALID)
+                return false;
+            const XrLirFunctionData *target = &m->functions[v->callee - 1];
+            return target->kind == XR_LIR_FUNCTION_DEFINITION && !target->parameter_count &&
+                !target->error && target->result == v->type;
+        }
         case XR_LIR_CHECKED_NULLABLE_I64_UNWRAP:
             return v->type == XR_LIR_I64 && xr_lir_internal_optional_i64_field(m, a);
         case XR_LIR_MANAGED_FAILURE:
-            return v->type == XR_LIR_UNIT && a == XR_LIR_U64 && v->bits <= XR_LIR_MANAGED_PIPE_OPEN &&
+            return v->type == XR_LIR_UNIT && a == XR_LIR_U64 && v->bits <= XR_LIR_MANAGED_PIPE_CALL &&
                 (v->operand_count == 1 || (!v->bits && v->operand_count == 2 && b == XR_LIR_U64));
         case XR_LIR_HOST_DIRECTORY_FRAME: return v->type == XR_LIR_UNIT;
         case XR_LIR_HOST_DIRECTORY_NEXT_CHECKED:
@@ -1483,7 +1518,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO &&
          v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_GENERATOR_NEW && v->op != XR_LIR_CHECKED_DIRECT_CALL &&
-         v->op != XR_LIR_GUARDED_UNIT_CALL && v->callee) ||
+         v->op != XR_LIR_GUARDED_UNIT_CALL && v->op != XR_LIR_CHECKED_PIPE_CALL && v->callee) ||
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))
         goto invalid;
     if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
@@ -2037,6 +2072,9 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                     index + 1, b + 1, i + 1, &v->source);
             if (v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS && !lir_checked_append_body(f))
                 return xr_lir_internal_error(d, "Class append status requires its synchronous borrow body",
+                    index + 1, b + 1, i + 1, &v->source);
+            if (v->callee > m->function_count)
+                return xr_lir_internal_error(d, "callee is outside its module",
                     index + 1, b + 1, i + 1, &v->source);
             if (v->callee && lir_checked_append_body(&m->functions[v->callee - 1]) !=
                 (v->op == XR_LIR_CHECKED_DIRECT_CALL))
@@ -3722,8 +3760,8 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
                 bool guarded = v->op == XR_LIR_GUARDED_UNIT_CALL;
                 bool indirect = v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT || guarded;
                 uint32_t callee = indirect && buffer && !guarded ? lir_scoped_target(body, v) : 0;
-                if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE || v->op == XR_LIR_CHECKED_DIRECT_CALL)
-                    callee = v->callee;
+                if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE || v->op == XR_LIR_CHECKED_DIRECT_CALL ||
+                    v->op == XR_LIR_CHECKED_PIPE_CALL) callee = v->callee;
                 if (xr_lir_internal_suspend_point(v->op) || (indirect && !callee) ||
                     (buffer && callee && m->functions[callee - 1].package_blocks)) {
                     status = xr_lir_internal_error(d, buffer ? "Buffer callback may suspend" :

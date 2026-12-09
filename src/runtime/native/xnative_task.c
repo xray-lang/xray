@@ -1394,7 +1394,7 @@ static bool task_caught(XrtScheduler *s,XrtExecutionFailure *failure) {
     dispatch->task = NULL;
     /* A failed host rollback has a single receiver on the execution binding;
      * it must leave this execution with that receiver intact. */
-    if (!t || failure->kind==XRT_FAILURE_TEMP) return false;
+    if (!t || xrt_execution_failure_is_fatal(failure)) return false;
     t->failure=*failure;
     *failure=(XrtExecutionFailure){0};
     step_end(s,t,&(XrtTaskStep){.result=xrt_task_failure_result(&t->failure)});

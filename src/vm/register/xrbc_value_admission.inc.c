@@ -1946,6 +1946,26 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
             a.window < function->register_count && rbc_register_kind(function, a.window) == XR_RBC_CALL_WINDOW &&
             rbc_checked_receivers(module, function, code, pc, (uint32_t)index, a);
+    case XR_RBC_VALUE_CHECKED_PIPE_CALL: {
+        if (!owned || function->cleanup_only || a.source || a.first || a.count > 1 ||
+            a.index >= module->function_count || a.window >= function->register_count ||
+            rbc_register_kind(function, a.window) != XR_RBC_CALL_WINDOW ||
+            !rbc_value_scalar(code, function, a.other, XR_RBC_BITS)) return false;
+        const XrRbcFunction *target = &module->functions[a.index];
+        const XrRbcValueCode *callee = xr_rbc_module_value_code(module, a.index);
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrLirValueHome *home = rbc_value_home(code, a.result);
+        if (!callee || !callee->homes || !callee->homes->owned_frame_needed || callee->homes->landing_parameter ||
+            callee->error_type || callee->parameter_count || target->parameter_count || target->capture_count ||
+            target->spill_parameter_count || target->cleanup_only || target->generator_element ||
+            !image || !home || !rbc_value_inline(module, code, a.result, true) ||
+            home->type != rbc_result_value_type(callee)) return false;
+        const XrtValueImageType *type = &image->types[home->type - 1];
+        return type->kind == XRT_VALUE_NULLABLE && type->owned_count == 1 && type->nullable_element &&
+            type->nullable_element <= image->type_count &&
+            image->types[type->nullable_element - 1].kind == XRT_VALUE_CLASS &&
+            rbc_checked_receivers(module, function, code, pc, (uint32_t)index, a);
+    }
     case XR_RBC_VALUE_HOST_PIPE_READ:
         return owned && !function->cleanup_only && !a.first && !a.count && !a.window &&
             a.index == XR_NATIVE_CALLABLE_SYS_PIPE_READ && xr_rbc_module_code_owner(module) &&
@@ -2124,7 +2144,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_kind(module,code,receiver) == XRT_VALUE_ARRAY_STRING;
     }
     case XR_RBC_VALUE_MANAGED_FAILURE: {
-        if (a.result || a.index > XR_LIR_MANAGED_PIPE_OPEN || (a.index && a.other) ||
+        if (a.result || a.index > XR_LIR_MANAGED_PIPE_CALL || (a.index && a.other) ||
             !rbc_value_scalar(code,function,a.source,XR_RBC_BITS)) return false;
         if (!a.other) return true;
         if (!code->directory_frame_source || !pc || !rbc_value_scalar(code,function,a.other,XR_RBC_BITS))

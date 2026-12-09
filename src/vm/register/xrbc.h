@@ -646,7 +646,8 @@ typedef enum {
     /* A generator body parked at a yield. Its own Iterator resumes it; this
      * is never the outcome of an execution. */
     XR_RBC_GENERATOR_YIELD,
-    XR_RBC_TEST_TIMEOUT
+    XR_RBC_TEST_TIMEOUT,
+    XR_RBC_CLEANUP_DOUBLE_FAILURE
 } XrRbcStatus;
 
 // Failure leaves the output untouched. Register 255 is reserved; every
@@ -722,6 +723,7 @@ XR_FUNC void xr_rbc_execution_enable_try_trace(XrRbcExecution *);
  * execution for another free attempt and cannot restart the guest. */
 XR_FUNC XrOsIoStatus xr_rbc_execution_free(XrRbcExecution **execution);
 XR_FUNC XrRbcStatus xr_rbc_outcome_status(const XrRbcOutcome *outcome);
+XR_FUNC const XrtExecutionFailure *xr_rbc_outcome_cleanup_failure(const XrRbcOutcome *, const XrtLocationOwner **);
 // Query handles must be live. False preserves every output; true copies bits
 // or scalar facts and borrows locations only through the outcome's lifetime.
 // Failure outcomes keep their owner independently of the executable. Retain

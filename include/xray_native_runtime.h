@@ -215,6 +215,11 @@ XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, ui
 XRAY_API uint64_t xrt_native_pipe_open_checked(int64_t *read_token, int64_t *write_token,
     bool *opened, uint32_t source_id);
 XRT_NORETURN XRAY_API void xrt_native_pipe_open_failure(uint64_t failure);
+/* The generated wrapper receives its exact caller-owned result through
+ * context. After a false return the verified synchronous cleanup runs before
+ * the caller consumes its failure witness. */
+XRAY_API bool xrt_native_pipe_call_checked(XrtSynchronousRoot wrapper, void *context, uint32_t source_id);
+XRT_NORETURN XRAY_API void xrt_native_pipe_call_failure(uint64_t witness);
 XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source_id);
 XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token, uint32_t source_id);
 

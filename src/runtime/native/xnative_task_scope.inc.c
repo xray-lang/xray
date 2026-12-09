@@ -328,6 +328,7 @@ static void scope_publish_submit_failure(void *context) {
 XRAY_API bool xrt_native_scope_guard(XrtTaskScope *scope, void (*operation)(void *), void *context) {
     if (scope->body_raised || scope->closed) return false;
     if (xrt_execution_task_guard(operation,context,&scope->body_failure)) return true;
+    if (scope->body_failure.kind == XRT_FAILURE_CLEANUP_DOUBLE) xrt_execution_rethrow_take(&scope->body_failure);
     scope->body_raised = true;
     return false;
 }

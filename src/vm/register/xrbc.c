@@ -167,6 +167,15 @@ typedef struct {
     bool resuming_wait;
     bool guarded_wait, guarded_dispatch;
     size_t guarded_calls;
+    /* The verified wrapper cannot suspend or recursively enter this landing.
+     * While unwinding, the failed CFG edge owns original through this slot. */
+    struct {
+        struct RbcValueActivation *caller;
+        XrtManagedFrame *boundary;
+        uint32_t window;
+        bool unwinding;
+        XrtExecutionFailure original;
+    } pipe_call;
     XrtTaskResult guarded_dependency;
     XrtManagedStatus scope_open_status;
     XrRbcRegister *slots;
@@ -1583,12 +1592,30 @@ static void xr_rbc_dispatch_task(void *context) {
     /* Nested callbacks share one register loop. Keep their real activation
      * marks when the actor publishes a wait and install a fresh landing
      * on the next turn. */
-    XrtExecutionFailure failure = {0};
-    stack->guarded_dispatch = true;
-    bool completed = xrt_execution_task_guard(xr_rbc_dispatch, execution, &failure);
-    stack->guarded_dispatch = false;
-    if (!completed && failure.kind == XRT_FAILURE_TRY_ASSERT) xr_rbc_try_trace(execution, execution->pending);
-    if (!completed) xrt_execution_rethrow_take(&failure);
+    for (;;) {
+        XrtExecutionFailure failure = {0};
+        stack->guarded_dispatch = true;
+        bool completed = xrt_execution_task_guard(xr_rbc_dispatch, execution, &failure);
+        stack->guarded_dispatch = false;
+        if (completed) break;
+        if (stack->pipe_call.unwinding && failure.kind != XRT_FAILURE_CLEANUP_DOUBLE) {
+            stack->pipe_call.unwinding = false;
+            stack->pipe_call.caller = NULL;
+            xrt_execution_cleanup_rethrow_take(&stack->pipe_call.original, &failure);
+        }
+        if (stack->pipe_call.caller && !xrt_execution_failure_is_fatal(&failure)) {
+            rbc_value_unwind_to_caller(stack, stack->pipe_call.caller, stack->pipe_call.boundary);
+            const XrRbcFrame *caller = &stack->frames[stack->depth - 1];
+            stack->slots[caller->base + stack->pipe_call.window].bits = 1;
+            /* The register carries only a branch witness. The original cause
+             * and any owned message stay here through the caller's cleanup. */
+            stack->pipe_call.original = failure;
+            stack->pipe_call.unwinding = true;
+            continue;
+        }
+        if (failure.kind == XRT_FAILURE_TRY_ASSERT) xr_rbc_try_trace(execution, execution->pending);
+        xrt_execution_rethrow_take(&failure);
+    }
     if (stack->guarded_calls && execution->pending->status == XR_RBC_OK && !stack->task_wait)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);
 }
@@ -1688,7 +1715,7 @@ static void xr_rbc_root(void *context) {
     XrtExecutionFailure failure = {0};
     bool completed = xrt_execution_task_guard(rbc_root_run, execution, &failure);
     rbc_drop_waits(&execution->stack);
-    if (!completed && execution->stack.group && failure.kind != XRT_FAILURE_TEMP) {
+    if (!completed && execution->stack.group && !xrt_execution_failure_is_fatal(&failure)) {
         execution->scope_failure = failure;
         failure = (XrtExecutionFailure){0};
         completed = xrt_execution_task_guard(rbc_root_unwind_groups, execution, &failure);
@@ -2363,7 +2390,7 @@ static XrtTaskStep rbc_worker_step(XrRbcExecution *child, const XrtTaskResult *d
     XrtExecutionFailure failure = {0};
     RbcWorkerDispatch dispatch = {child, dependency};
     bool ok = xrt_execution_task_step(&child->values, rbc_worker_dispatch, &dispatch, &failure);
-    if (!ok && child->stack.group && failure.kind != XRT_FAILURE_TEMP && !child->scope_failure.kind) {
+    if (!ok && child->stack.group && !xrt_execution_failure_is_fatal(&failure) && !child->scope_failure.kind) {
         rbc_drop_waits(&child->stack);
         child->scope_failure = failure;
         failure = (XrtExecutionFailure){0};
@@ -2668,6 +2695,7 @@ static void xr_rbc_stack_free(XrRbcStack *stack) {
     if (stack->task_owners.slots != stack->inline_task_owners) xr_free(stack->task_owners.slots);
     while (stack->group) rbc_scope_pop(stack);
     rbc_value_unwind_guarded_calls(stack);
+    xrt_execution_failure_drop(&stack->pipe_call.original);
     xr_rbc_values_free(stack);
     xrt_managed_ops_drop(stack->owned_net_listener.ops);
     xrt_managed_ops_drop(stack->owned_net_connection.ops);
@@ -2748,7 +2776,9 @@ static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution, XrRbcRunHooks 
             xrt_run_embedded_owned_controlled(outcome->locations, &outcome->failure, root, context,
                 &execution->values, hooks.control);
     }
-    if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_OUTPUT)
+    if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_CLEANUP_DOUBLE)
+        outcome->status = XR_RBC_CLEANUP_DOUBLE_FAILURE;
+    else if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_OUTPUT)
         outcome->status = XR_RBC_OUTPUT_FAILURE;
     else if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_TYPED_PANIC)
         outcome->status = XR_RBC_TYPED_PANIC;
@@ -2878,6 +2908,13 @@ XR_FUNC XrRbcStatus xr_rbc_test_close_failure(XrOsIoStatus status, XrtLocationOw
 
 XR_FUNC XrRbcStatus xr_rbc_outcome_status(const XrRbcOutcome *outcome) {
     return outcome ? outcome->status : XR_RBC_INVALID;
+}
+
+XR_FUNC const XrtExecutionFailure *xr_rbc_outcome_cleanup_failure(const XrRbcOutcome *outcome,
+    const XrtLocationOwner **locations) {
+    if (!outcome || outcome->status != XR_RBC_CLEANUP_DOUBLE_FAILURE || !locations) return NULL;
+    *locations = outcome->locations;
+    return &outcome->failure;
 }
 
 XR_FUNC bool xr_rbc_outcome_bits(const XrRbcOutcome *outcome, uint64_t *output) {

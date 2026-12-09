@@ -55,7 +55,8 @@ enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TA
     LIR_C_CALLED_FROM_ROOT = 256u, LIR_C_NONROOT_USE = 512u, LIR_C_GUARDED_SEND = 1024u, LIR_C_GUARDED_SLEEP = 2048u,
     LIR_C_COMPACT_STEP = 4096u, LIR_C_COMPACT_READY_LEAF = 8192u, LIR_C_GUARDED_AWAIT = 16384u,
     LIR_C_TIMEOUT_ROOT_STEP = 32768u, LIR_C_TASK_SPLIT = 65536u,
-    LIR_C_DIRECT_RESULT_TARGET = 131072u, LIR_C_DIRECT_RESULT_PENDING = 262144u };
+    LIR_C_DIRECT_RESULT_TARGET = 131072u, LIR_C_DIRECT_RESULT_PENDING = 262144u,
+    LIR_C_PIPE_CALL_TARGET = 524288u, LIR_C_PIPE_CALLER = 1048576u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -1144,6 +1145,11 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
+        case XR_LIR_CHECKED_PIPE_CALL:
+            c->seen[v->callee - 1] |= LIR_C_PIPE_CALL_TARGET;
+            c->seen[c->function.id - 1] |= LIR_C_PIPE_CALLER;
+            /* Both direct guards preserve one precisely located call edge. */
+            /* fall through */
         case XR_LIR_CHECKED_DIRECT_CALL:
             c_visit(c, v->callee);
             c->runtime = true;
@@ -2028,6 +2034,31 @@ static void c_checked_direct_call(LirC *c, const XrLirInstructionView *v) {
     c_text(c, "      }\n    }\n");
 }
 
+static void c_pipe_call_target(LirC *c) {
+    uint32_t target = c->function.id;
+    c_format(c, "typedef struct { XrlLanding_%u result; uint32_t source; } XrlPipeCall_%u;\n"
+        "static void xrl_pipe_call_%u(void *context) {\n"
+        "    const XrlPipeCall_%u *call = context;\n    ", target, target, target, target);
+    c_function_name(c, target);
+    c_text(c, c_strict_utf8_function(c, target) ? "(call->result, call->source);\n}\n" : "(call->result);\n}\n");
+}
+
+static void c_checked_pipe_call(LirC *c, const XrLirInstructionView *v) {
+    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    const XrLirModule *module = c->request->module;
+    XrLirBlockView normal, failure;
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &normal);
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failure);
+    c_format(c, "    { XrlPipeCall_%u call = {", v->callee);
+    c_values_call_landing(c, v->callee, normal.parameters[0]);
+    c_format(c, ", UINT32_C(%u)};\n      if (xrt_native_pipe_call_checked(xrl_pipe_call_%u, &call, UINT32_C(%u))) {\n",
+        source, v->callee, source);
+    c_edge(c, &v->edges[0], 1, source, 1);
+    c_format(c, "      } else { v%u = UINT64_C(1);\n", failure.parameters[0]);
+    c_edge(c, &v->edges[1], 2, source, 1);
+    c_text(c, "      }\n    }\n");
+}
+
 static void c_checked_class_array_edit(LirC *c, const XrLirInstructionView *v) {
     bool shift = v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64;
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
@@ -2551,6 +2582,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_checked_channel(v->op)) { c_checked_channel(c, v); return; }
     if (v->op == XR_LIR_CHECKED_TASK_AGGREGATE) { c_checked_task_aggregate(c, v); return; }
     if (v->op == XR_LIR_CHECKED_DIRECT_CALL) { c_checked_direct_call(c, v); return; }
+    if (v->op == XR_LIR_CHECKED_PIPE_CALL) { c_checked_pipe_call(c, v); return; }
     if (v->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) { c_checked_nullable_i64_unwrap(c, v); return; }
     if (v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS) { c_class_array_push_status(c, v); return; }
     if (v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64) {
@@ -3233,6 +3265,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         }
         c_signature(c, false);
         uint32_t roles = c->seen[c->function.id - 1];
+        if (roles & LIR_C_PIPE_CALL_TARGET) c_pipe_call_target(c);
         if (roles & LIR_C_TASK_WORKER) c_task_worker(c, false);
         if (roles & LIR_C_STEP_WORKER) c_task_worker(c, true);
         if ((roles & LIR_C_TASK_BODY) && c->view.parameter_count)
@@ -3277,6 +3310,13 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c->cold_count = 0;
         c_declarations(c);
         c_task_dispatch(c);
+        if (c->seen[c->function.id - 1] & LIR_C_PIPE_CALLER) {
+            /* As in the register VM, establish the caller's result frame
+             * before executing any of its cleanup registrations. */
+            c->block = c->view.entry;
+            c->instruction = 1;
+            c_values_ensure(c, 0);
+        }
         c_format(c, "    goto bb%" PRIu32 ";\n", c->view.entry);
         uint32_t *layout = c_block_layout(c);
         if (!layout) return;

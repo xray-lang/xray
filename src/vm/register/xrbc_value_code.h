@@ -184,7 +184,8 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_PARALLEL_PLAN_REDUCE,
     XR_RBC_VALUE_PARALLEL_PLAN_MAP,
     XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO, XR_RBC_VALUE_CHECKED_PIPE_OPEN,
-    XR_RBC_VALUE_NET_LISTENER_CODE, XR_RBC_VALUE_NET_STREAM_READ_OWNED, XR_RBC_VALUE_NET_WRITE
+    XR_RBC_VALUE_NET_LISTENER_CODE, XR_RBC_VALUE_NET_STREAM_READ_OWNED, XR_RBC_VALUE_NET_WRITE,
+    XR_RBC_VALUE_CHECKED_PIPE_CALL
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -267,7 +268,8 @@ static inline bool rbc_value_checked_managed(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY || rbc_value_checked_channel(operation) ||
         operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE || operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH ||
         operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64 || operation == XR_RBC_VALUE_CHECKED_DIRECT_CALL ||
-        operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP || operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN;
+        operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP || operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN ||
+        operation == XR_RBC_VALUE_CHECKED_PIPE_CALL;
 }
 static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || rbc_value_checked_managed(operation);

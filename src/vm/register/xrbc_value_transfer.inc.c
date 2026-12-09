@@ -582,6 +582,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     }
     case XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED:
     case XR_RBC_VALUE_CHECKED_PIPE_OPEN:
+    case XR_RBC_VALUE_CHECKED_PIPE_CALL:
     case XR_RBC_VALUE_CHECKED_CHANNEL_FIELD:
     case XR_RBC_VALUE_CHECKED_CHANNEL_NEW:
     case XR_RBC_VALUE_CHECKED_EMPTY_ARRAY:
@@ -634,6 +635,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
                     }
                     if (landed == XR_RBC_VALUE_CHECKED_PIPE_OPEN)
                         return access.index == XR_LIR_MANAGED_PIPE_OPEN && rbc_string_exit(state);
+                    if (landed == XR_RBC_VALUE_CHECKED_PIPE_CALL)
+                        return access.index == XR_LIR_MANAGED_PIPE_CALL && rbc_string_exit(state);
                     if (landed == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE)
                         return !access.index && rbc_string_exit(state);
                 }

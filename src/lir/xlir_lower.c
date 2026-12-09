@@ -2642,6 +2642,29 @@ static bool lower_cleanup_pipe_open(const Lower *c, const XrXirInstruction *op) 
         lower_host_abi(c, (uint32_t)op->immediate, fields) == XR_NATIVE_HOST_PIPE_OPEN;
 }
 
+static uint32_t lower_cleanup_pipe_wrapper(const Lower *c, const XrXirInstruction *op) {
+    if (!op || op->op != XR_XIR_CALL || op->args[1] || op->immediate < 0 ||
+        (uint64_t)op->immediate >= c->source->function_count) return 0;
+    uint32_t target = (uint32_t)op->immediate;
+    const XrXirFunction *body = &c->source->functions[target];
+    const XrXirDeclarations *declarations = c->source->declarations;
+    if (!xir_sys_native_scope(declarations, target, c->source->function_count)) return 0;
+    const XrXirFunctionIdentity *identity = &declarations->functions[target];
+    const XrXirNominalTable *nominals = c->source->types->nominals;
+    if (!identity->nominal_owner || !nominals || !nominals->declarations || identity->nominal_owner > nominals->count ||
+        identity->method_kind != XR_XIR_STATIC_METHOD || identity->member_access != XR_XIR_MEMBER_PUBLIC ||
+        identity->cleanup_owner || identity->capture_owner || identity->native_callable) return 0;
+    const XrXirNominalDeclaration *nominal = &nominals->declarations[identity->nominal_owner - 1];
+    XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+    if (nominal->name.length != 4 || memcmp(nominal->name.bytes, "Pipe", 4) ||
+        !body->name || body->name_length != 4 || memcmp(body->name,"open",4) ||
+        !body->block_count || body->parameter_count || body->result != op->type ||
+        !lower_empty_error(body->error_type) || lower_hidden_state(c, target) ||
+        xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend) != XR_XIR_OK ||
+        suspend != XR_XIR_EFFECT_NONE) return 0;
+    return target + 1;
+}
+
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
     const XrXirInstruction *op, bool cleanup_body, uint8_t **local_uses) {
     if (op->op == XR_XIR_TASK_CHECK_CANCELLED || op->op == XR_XIR_TASK_YIELD) return true;
@@ -2678,7 +2701,8 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
                 (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
     }
     if (lexical_defer) {
-        if (lower_cleanup_pipe_open(c, op) || lower_guarded_unit_call(c, f, op, frontier)) return true;
+        if (lower_cleanup_pipe_open(c, op) || lower_cleanup_pipe_wrapper(c, op) ||
+            lower_guarded_unit_call(c, f, op, frontier)) return true;
         if (op->op == XR_XIR_RETURN && lower_cleanup_pipe_open(c, lower_place_definition(f, op->args[0])))
             return true;
         if ((op->op == XR_XIR_CALL || op->op == XR_XIR_CALL_INDIRECT) &&
@@ -5494,10 +5518,13 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     uint32_t frontier = f->source->blocks[b].frontier;
     if (lower_lexical_defer_frontier(f->source, frontier)) {
-        if (lower_cleanup_pipe_open(c, op)) {
+        uint32_t pipe_wrapper = lower_cleanup_pipe_wrapper(c, op);
+        if (pipe_wrapper || lower_cleanup_pipe_open(c, op)) {
             LowerGuardOwners owners = {0};
-            XrLirInstruction check = {.op=XR_LIR_CHECKED_PIPE_OPEN,.type=lower_type(c, op->type),
-                .bits=XR_NATIVE_CALLABLE_SYS_PIPE_OPEN,.source=lower_call_point(c)};
+            XrLirInstruction check = {.op=pipe_wrapper ? XR_LIR_CHECKED_PIPE_CALL : XR_LIR_CHECKED_PIPE_OPEN,
+                .type=lower_type(c, op->type),.source=lower_call_point(c)};
+            if (pipe_wrapper) check.callee = c->functions[pipe_wrapper - 1];
+            else check.bits = XR_NATIVE_CALLABLE_SYS_PIPE_OPEN;
             bool good = lower_guard_owners(f, f->blocks[b], &owners) &&
                 lower_checked_managed(f, b, f->source->parameter_count + i, check, &owners);
             xr_free(owners.types);

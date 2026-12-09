@@ -46,6 +46,12 @@ static void run_try_trace(const XrRbcOutcome *outcome) {
 
 static int run_report(XrRbcOutcome *outcome, XrRbcStatus status) {
     if (status == XR_RBC_OK) return XR_CLI_EXIT_OK;
+    if (status == XR_RBC_CLEANUP_DOUBLE_FAILURE) {
+        const XrtLocationOwner *locations = NULL;
+        const XrtExecutionFailure *failure = xr_rbc_outcome_cleanup_failure(outcome, &locations);
+        xrt_execution_cleanup_failure_report(locations, failure);
+        return 70;
+    }
     XrtArithmeticPanic panic;
     XrtTempFailure temp = {0};
     const XrtLocationOwner *locations;

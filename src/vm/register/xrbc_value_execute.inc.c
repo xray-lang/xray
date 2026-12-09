@@ -54,7 +54,7 @@ typedef struct RbcFormalOwner {
     size_t slot;
 } RbcFormalOwner;
 /* Only xr_rbc_dispatch_task handles this private interpreter return. */
-static const XrRbcStatus rbc_guarded_dispatch_needed = (XrRbcStatus)(XR_RBC_TEST_TIMEOUT + 1);
+static const XrRbcStatus rbc_guarded_dispatch_needed = (XrRbcStatus)(XR_RBC_CLEANUP_DOUBLE_FAILURE + 1);
 
 typedef struct RbcGuardedCall {
     XrtManagedHeader *release;
@@ -1494,6 +1494,11 @@ static XR_AINLINE void rbc_value_leave(XrRbcStack *stack, RbcValueActivation *ac
         stack->slots[base + activation->invoke_status].bits = failed ? 1u : 0u;
     }
     RbcValueActivation *caller = activation->previous;
+    if (caller && caller == stack->pipe_call.caller && !stack->pipe_call.unwinding) {
+        XR_CHECK(xrt_managed_frame_boundary(stack->values->root) == stack->pipe_call.boundary,
+            "a returning Pipe call retires its own managed frames");
+        stack->pipe_call.caller = NULL;
+    }
     if (caller && caller->guard && caller->guard->release && caller->depth == stack->depth - 1) {
         XR_CHECK(xrt_managed_frame_boundary(stack->values->root) == caller->guard->boundary,
             "a returning callback retires its own managed frames");
@@ -1713,29 +1718,55 @@ static XrRbcStatus rbc_value_guarded_unit_call(const XrRbcModule *module, XrRbcS
     return invoked;
 }
 
+static XrRbcStatus rbc_value_checked_pipe_call(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *caller, XrRbcValueAccess access, size_t pc, uint32_t source) {
+    XrRbcFrame *frame = &stack->frames[stack->depth - 1];
+    if (!stack->guarded_dispatch) {
+        frame->pc = pc - 1;
+        return rbc_guarded_dispatch_needed;
+    }
+    if (stack->pipe_call.caller) return XR_RBC_INVALID;
+    stack->pipe_call.caller = caller;
+    stack->pipe_call.boundary = xrt_managed_frame_boundary(stack->values->root);
+    stack->pipe_call.window = access.window;
+    stack->slots[frame->base + access.window].bits = 0;
+    frame->pc = pc;
+    XrRbcValueAccess call = {.operation=XR_RBC_VALUE_CALL, .index=access.index,
+        .window=access.window, .result=access.result};
+    XrRbcStatus invoked = rbc_value_call(module, stack, caller, call, pc, source);
+    if (invoked == XR_RBC_OUT_OF_MEMORY) xrt_native_managed_failure(XRT_MANAGED_OOM, source);
+    return invoked;
+}
+
+/* Retire the call's managed frames before their VM homes. The borrowed caller
+ * keeps its frame, register window and call progress. */
+static void rbc_value_unwind_to_caller(XrRbcStack *stack, RbcValueActivation *caller,
+    XrtManagedFrame *boundary) {
+    XrRbcValueRuntime *runtime = stack->values;
+    XR_CHECK(xrt_managed_frame_unwind(runtime->root, boundary) == XRT_MANAGED_OK,
+        "a failed call only unwinds its own managed frames");
+    while (runtime->top != caller) {
+        RbcValueActivation *child = runtime->top;
+        runtime->top = child->previous;
+        xrt_managed_drop(child->awaited_owner);
+        xrt_managed_metadata_free(runtime->billing, child, child->bytes);
+    }
+    if (stack->depth > caller->depth) {
+        const XrRbcFrame *first_child = &stack->frames[caller->depth];
+        stack->depth = caller->depth;
+        stack->cell_count = first_child->cell_base;
+        stack->spill_count = first_child->spill_base;
+    }
+    while (stack->closure_scope_count && stack->closure_scopes[stack->closure_scope_count - 1].depth > caller->depth)
+        --stack->closure_scope_count;
+}
+
 static void rbc_value_unwind_guarded_calls(XrRbcStack *stack) {
     if (!stack->guarded_calls) return;
-    XrRbcValueRuntime *runtime = stack->values;
-    for (RbcValueActivation *caller = runtime->top; caller && stack->guarded_calls; caller = caller->previous) {
+    for (RbcValueActivation *caller = stack->values->top; caller && stack->guarded_calls; caller = caller->previous) {
         RbcGuardedCall *guard = caller->guard;
         if (!guard || !guard->release) continue;
-        XR_CHECK(xrt_managed_frame_unwind(runtime->root, guard->boundary) == XRT_MANAGED_OK,
-            "the callback only unwinds its own managed frames");
-        /* The Frame walk retires managed payloads before their VM homes. */
-        while (runtime->top != caller) {
-            RbcValueActivation *child = runtime->top;
-            runtime->top = child->previous;
-            xrt_managed_drop(child->awaited_owner);
-            xrt_managed_metadata_free(runtime->billing, child, child->bytes);
-        }
-        if (stack->depth > caller->depth) {
-            const XrRbcFrame *first_child = &stack->frames[caller->depth];
-            stack->depth = caller->depth;
-            stack->cell_count = first_child->cell_base;
-            stack->spill_count = first_child->spill_base;
-        }
-        while (stack->closure_scope_count && stack->closure_scopes[stack->closure_scope_count - 1].depth > caller->depth)
-            --stack->closure_scope_count;
+        rbc_value_unwind_to_caller(stack, caller, guard->boundary);
         xrt_native_atomic_bool_store(guard->release, false, XR_ORDER_RELEASE, 0);
         xrt_managed_drop(guard->release);
         guard->release = NULL;
@@ -2233,6 +2264,14 @@ static XrRbcStatus rbc_value_report_managed_failure(XrRbcStack *stack, const XrR
     const XrRbcValueCode *code, XrRbcValueAccess access, uint32_t source) {
     const XrRbcRegister *fault = rbc_value_scalar_place(stack,frame,code,access.source);
     if (!fault || !fault->bits) return XR_RBC_INVALID;
+    if (access.index == XR_LIR_MANAGED_PIPE_CALL) {
+        if (fault->bits != 1 || !stack->pipe_call.unwinding || !stack->values ||
+            stack->values->top != stack->pipe_call.caller)
+            return XR_RBC_INVALID;
+        stack->pipe_call.unwinding = false;
+        stack->pipe_call.caller = NULL;
+        xrt_execution_rethrow_take(&stack->pipe_call.original);
+    }
     if (access.index == XR_LIR_MANAGED_PIPE_OPEN) xrt_native_pipe_open_failure(fault->bits);
     if (access.index == XR_LIR_MANAGED_NULL_UNWRAP) {
         if (fault->bits != 1) return XR_RBC_INVALID;
@@ -3845,6 +3884,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth - 1].pc = pc - 1;
         return XR_RBC_OK;
     }
+    case XR_RBC_VALUE_CHECKED_PIPE_CALL:
+        return rbc_value_checked_pipe_call(module, stack, activation, access, pc, source);
     case XR_RBC_VALUE_CHECKED_PIPE_OPEN:
         status = rbc_value_host_pipe_open(module, stack, activation, access.result, source,
             &stack->slots[stack->frames[activation->depth - 1].base + access.window].bits);

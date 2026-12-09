@@ -74,7 +74,7 @@ static XrtTaskStep task_call_resume(void *context, XrtTaskResult input) {
         XrtExecutionFailure failure = {0};
         bool returned = xrt_execution_task_guard(task_call_return, &call, &failure);
         if (owns_input) xrt_managed_drop(input.managed);
-        if (!returned && failure.kind == XRT_FAILURE_TEMP) xrt_execution_rethrow_take(&failure);
+        if (!returned && xrt_execution_failure_is_fatal(&failure)) xrt_execution_rethrow_take(&failure);
         if (!returned) call.next = (XrtTaskStep){.result=xrt_task_failure_result(&failure)};
         else if (call.next.result.failure && !xrt_execution_failure_copy(call.next.result.failure, &failure))
             xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, call.next.result.source_id);

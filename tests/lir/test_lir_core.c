@@ -14,6 +14,10 @@
 #include "lir/xlir_sccp.h"
 #include "lir/xlir_owner_elide.h"
 #include "base/xmalloc.h"
+#include "shared/xnative_declaration.h"
+#include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_values.h"
+#include "vm/register/xrbc_lir.h"
 #include "lir_slice_callable_fixture.h"
 #include "lir_slice_callback_loan_fixture.h"
 
@@ -614,6 +618,251 @@ static void cleanup_suffix_precedes_retirement(void) {
         }
         xr_lir_module_destroy(module);
     }
+}
+
+static XrLirFunction pipe_call_target(XrLirModule *m, XrLirType *result) {
+    static const char module[] = "stdlib-module-v1:module=3:sys:path=10:sys/sys.xr";
+    const XrLirRecordIdentity identity = {.module=module, .module_length=sizeof(module)-1,
+        .name="Pipe", .name_length=4, .exported=1};
+    const XrLirRecordField fields[] = {
+        {.name="_readHandle", .name_length=11, .type=XR_LIR_I64, .flags=XR_LIR_RECORD_MUTABLE},
+        {.name="_writeHandle", .name_length=12, .type=XR_LIR_I64, .flags=XR_LIR_RECORD_MUTABLE},
+    };
+    XrLirType pipe = 0, pair = 0, ends = 0;
+    OK(xr_lir_internal_named_class_type(m, &identity, fields, 2, 0, &pipe));
+    OK(xr_lir_nullable_type(m, pipe, result));
+    OK(xr_lir_tuple_i64_type(m, 2, &pair));
+    OK(xr_lir_nullable_type(m, pair, &ends));
+    XrLirFunction f = test_function(m, "Pipe_open", NULL, 0, *result);
+    XrLirBlock entry = test_block(m, f, NULL, 0), yes = test_block(m, f, &pipe, 1);
+    XrLirBlock no = test_block(m, f, &pipe, 1);
+    OK(xr_lir_set_entry(m, f, entry));
+    XrLirValue invalid = test_constant(m, entry, XR_LIR_I64, UINT64_MAX);
+    XrLirValue args[] = {invalid,invalid}, owner, endpoints, tag;
+    OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_CLASS_NEW,.type=pipe,
+        .operands=args,.operand_count=2}, &owner));
+    OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_HOST_PIPE_OPEN,.type=ends,
+        .bits=XR_NATIVE_CALLABLE_SYS_PIPE_OPEN,.source={"sys.xr",6,243,20,243,20}}, &endpoints));
+    OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_NULLABLE_IS_SOME,.type=XR_LIR_I1,
+        .operands=&endpoints,.operand_count=1}, &tag));
+    OK(xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
+        .operands=&tag,.operand_count=1,.edges={{yes,&owner,1},{no,&owner,1}},.edge_count=2}));
+    XrLirValue unpacked, value;
+    OK(xr_lir_block_parameter(m, yes, 0, &owner));
+    OK(xr_lir_emit_value(m, yes, &(XrLirInstruction){.op=XR_LIR_NULLABLE_UNWRAP,.type=pair,
+        .operands=&endpoints,.operand_count=1,.source={"sys.xr",6,245,23,245,23}}, &unpacked));
+    for (uint32_t field = 0; field < 2; ++field) {
+        OK(xr_lir_emit_value(m, yes, &(XrLirInstruction){.op=XR_LIR_RECORD_FIELD,.type=XR_LIR_I64,
+            .operands=&unpacked,.operand_count=1,.bits=field}, &value));
+        XrLirValue write[] = {owner,value};
+        OK(xr_lir_emit_effect(m, yes, &(XrLirInstruction){.op=XR_LIR_CLASS_SCALAR_WRITE,.type=XR_LIR_UNIT,
+            .operands=write,.operand_count=2,.bits=field}));
+    }
+    OK(xr_lir_emit_value(m, yes, &(XrLirInstruction){.op=XR_LIR_NULLABLE_SOME,.type=*result,
+        .operands=&owner,.operand_count=1}, &value));
+    OK(xr_lir_emit_effect(m, yes, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
+        .operands=&owner,.operand_count=1}));
+    test_return(m, yes, value);
+    OK(xr_lir_block_parameter(m, no, 0, &owner));
+    OK(xr_lir_emit_effect(m, no, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
+        .operands=&owner,.operand_count=1}));
+    OK(xr_lir_emit_value(m, no, &(XrLirInstruction){.op=XR_LIR_NULLABLE_NONE,.type=*result}, &value));
+    test_return(m, no, value);
+    return f;
+}
+
+static XrLirFunction pipe_ignores_open_result(XrLirModule *m, XrLirType result) {
+    XrLirTypeView option;
+    XrLirType pair = 0, endpoints = 0;
+    OK(xr_lir_type_view(m, result, &option));
+    OK(xr_lir_tuple_i64_type(m, 2, &pair));
+    OK(xr_lir_nullable_type(m, pair, &endpoints));
+    XrLirFunction f = test_function(m, "discarded_pipe", NULL, 0, result);
+    XrLirBlock entry = test_block(m, f, NULL, 0);
+    OK(xr_lir_set_entry(m, f, entry));
+    XrLirValue invalid = test_constant(m, entry, XR_LIR_I64, UINT64_MAX);
+    XrLirValue fields[] = {invalid,invalid}, owner, ignored, none;
+    OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_CLASS_NEW,.type=option.element,
+        .operands=fields,.operand_count=2}, &owner));
+    OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_HOST_PIPE_OPEN,.type=endpoints,
+        .bits=XR_NATIVE_CALLABLE_SYS_PIPE_OPEN,.source={"sys.xr",6,243,20,243,20}}, &ignored));
+    OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
+        .operands=&owner,.operand_count=1}));
+    OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_NULLABLE_NONE,.type=result}, &none));
+    test_return(m, entry, none);
+    return f;
+}
+
+typedef struct PipeCallProbe {
+    bool fail_open, fail_cleanup;
+    unsigned provider_polls, cleanup_prints;
+    XrtBillingOwner *billing;
+} PipeCallProbe;
+
+static bool pipe_call_current(void *context) {
+    PipeCallProbe *probe = context;
+    if (!probe->provider_polls++ && probe->fail_open) {
+        XrtValueRoot *root = xrt_execution_resource_root(0);
+        CHECK(xrt_native_values_prepare(root, &probe->billing) == XRT_MANAGED_OK);
+        CHECK(xrt_billing_owner_retain(probe->billing));
+        xrt_billing_owner_fail_after(probe->billing, 0);
+    }
+    return true;
+}
+
+static void pipe_call_cleanup_output(void *context, bool entering) {
+    PipeCallProbe *probe = context;
+    if (!entering) return;
+    ++probe->cleanup_prints;
+    if (probe->fail_cleanup) {
+        for (uint32_t id = 1; ; ++id) {
+            const XrtSourceLocation *site = xrt_execution_location(id);
+            CHECK(site);
+            if (site->line == 4 && site->column == 5) xrt_static_panic(420, "cleanup failed", id);
+        }
+    }
+}
+
+static void run_checked_pipe_call(XrLirModule *m, XrLirFunction caller) {
+    XrRbcProgram *program = NULL;
+    XrRbcCompileDiagnostic diagnostic = {0};
+    XrRbcCompileStatus compiled = xr_rbc_compile(m, caller, &program, &diagnostic);
+    if (compiled != XR_RBC_COMPILE_OK) fprintf(stderr, "%s\n", diagnostic.message);
+    CHECK(compiled == XR_RBC_COMPILE_OK);
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        PipeCallProbe probe = {.fail_open=mode != 0, .fail_cleanup=mode == 2};
+        XrtHostExecutionControl control = {.context=&probe, .current=pipe_call_current};
+        XrRbcExecution *execution = NULL;
+        CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
+        xrt_stdout_set_guard(pipe_call_cleanup_output, &probe);
+        XrRbcOutcome *outcome = xr_rbc_execution_run_controlled(execution, &control);
+        xrt_stdout_set_guard(NULL, NULL);
+        CHECK(probe.provider_polls >= 1 && probe.cleanup_prints == 1);
+        if (mode == 0) CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK);
+        else if (mode == 1) {
+            XrXirValueStatus value = XR_XIR_VALUE_OK;
+            uint32_t id = 0;
+            const XrtLocationOwner *locations = NULL;
+            CHECK(xr_rbc_outcome_value_failure(outcome, &value, &id, &locations));
+            CHECK(value == XR_XIR_VALUE_OOM);
+            const XrtSourceLocation *source = xrt_locations_get(locations, id);
+            CHECK(source && source->line == 243 && source->column == 20);
+        } else {
+            CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_CLEANUP_DOUBLE_FAILURE);
+            const XrtLocationOwner *locations = NULL;
+            const XrtExecutionFailure *failure = xr_rbc_outcome_cleanup_failure(outcome, &locations);
+            CHECK(failure && failure->kind == XRT_FAILURE_CLEANUP_DOUBLE && failure->original_kind == XRT_FAILURE_VALUE &&
+                failure->detail.value.status == XR_XIR_VALUE_OOM);
+            CHECK(failure->cleanup.kind == XRT_FAILURE_TYPED_PANIC && failure->cleanup.detail.panic.code == 420 &&
+                !strcmp(failure->cleanup.detail.panic.static_message, "cleanup failed"));
+            const XrtSourceLocation *original = xrt_locations_get(locations, failure->detail.value.source_id);
+            const XrtSourceLocation *cleanup = xrt_locations_get(locations, failure->cleanup.detail.panic.source_id);
+            CHECK(original && original->line == 243 && original->column == 20);
+            CHECK(cleanup && cleanup->line == 4 && cleanup->column == 5);
+        }
+        CHECK(xr_rbc_execution_free(&execution) == XR_OS_IO_OK);
+        xr_rbc_outcome_free(&outcome);
+        if (probe.billing) xrt_billing_owner_drop(probe.billing);
+    }
+    xr_rbc_program_destroy(program);
+}
+
+static void checked_pipe_call_preserves_its_failure(void) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    XrLirType result = 0, witness = XR_LIR_U64;
+    XrLirFunction wrapper = pipe_call_target(m, &result);
+    XrLirFunction ignored = pipe_ignores_open_result(m, result);
+    XrLirFunction caller = test_function(m, "caller", NULL, 0, XR_LIR_UNIT), cleanup = {0};
+    OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="cleanup",.name_length=7,
+        .result=XR_LIR_UNIT,.cleanup_owner=caller.id}, &cleanup));
+    OK(xr_lir_define_function(m, cleanup));
+    XrLirBlock body = test_block(m, cleanup, NULL, 0);
+    OK(xr_lir_set_entry(m, cleanup, body));
+    XrLirFunction print = test_print_declaration(m);
+    XrLirValue marker = test_constant(m, body, XR_LIR_I64, 41);
+    OK(xr_lir_emit_effect(m, body, &(XrLirInstruction){.op=XR_LIR_CALL,.type=XR_LIR_UNIT,
+        .callee=print, .operands=&marker, .operand_count=1,.source={"probe.xr",8,4,5,4,15}}));
+    test_return(m, body, (XrLirValue){0});
+    XrLirBlock entry = test_block(m, caller, NULL, 0), active = test_block(m, caller, NULL, 0);
+    XrLirBlock normal = test_block(m, caller, &result, 1), failed = test_block(m, caller, &witness, 1);
+    OK(xr_lir_set_entry(m, caller, entry));
+    OK(xr_lir_internal_cleanup_block(m, entry, 0, cleanup.id, NULL, 0));
+    test_branch(m, entry, active, NULL, 0);
+    OK(xr_lir_internal_cleanup_block(m, active, cleanup.id, 0, NULL, 0));
+    OK(xr_lir_internal_cleanup_block(m, normal, cleanup.id, 0, NULL, 0));
+    OK(xr_lir_internal_cleanup_block(m, failed, cleanup.id, 0, NULL, 0));
+    XrLirValue unrelated = test_constant(m, active, witness, 1), value, fault;
+    XrLirSource site = {"probe.xr",8,3,9,3,20};
+    OK(xr_lir_set_terminator(m, active, &(XrLirInstruction){.op=XR_LIR_CHECKED_PIPE_CALL,.type=result,
+        .callee=wrapper,.edges={{.target=normal},{.target=failed}},.edge_count=2,.source=site}));
+    XrLirInstruction clean = {.op=XR_LIR_CALL,.type=XR_LIR_UNIT,.callee=cleanup};
+    OK(xr_lir_block_parameter(m, normal, 0, &value));
+    OK(xr_lir_emit_effect(m, normal, &clean));
+    OK(xr_lir_emit_effect(m, normal, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
+        .operands=&value,.operand_count=1}));
+    test_return(m, normal, (XrLirValue){0});
+    OK(xr_lir_block_parameter(m, failed, 0, &fault));
+    OK(xr_lir_emit_effect(m, failed, &clean));
+    OK(xr_lir_set_terminator(m, failed, &(XrLirInstruction){.op=XR_LIR_MANAGED_FAILURE,.type=XR_LIR_UNIT,
+        .operands=&fault,.operand_count=1,.bits=XR_LIR_MANAGED_PIPE_CALL,.source=site}));
+    XrLirDiagnostic diagnostic = {0};
+    XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
+    if (status != XR_LIR_OK)
+        fprintf(stderr, "checked Pipe call at %u/%u/%u: %s\n", diagnostic.function, diagnostic.block,
+            diagnostic.instruction, diagnostic.message);
+    CHECK(status == XR_LIR_OK);
+    run_checked_pipe_call(m, caller);
+
+    XrLirInstructionView *raise = &m->functions[caller.id-1].blocks[failed.id-1].instructions[1].view;
+    XrLirInstructionView saved = *raise;
+    raise->bits = XR_LIR_MANAGED_PIPE_OPEN;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    *raise = saved;
+    raise->operands = &unrelated.id;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    *raise = saved;
+    ++raise->source.line;
+    ++raise->source.end_line;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    *raise = saved;
+    XrLirInstructionView *call = &m->functions[caller.id-1].blocks[active.id-1].instructions[1].view;
+    call->callee = UINT32_MAX;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    call->callee = ignored.id;
+    CHECK(xr_lir_verify(m, &diagnostic) == XR_LIR_VERIFY_ERROR &&
+        strstr(diagnostic.message, "must return its provider endpoints"));
+    call->callee = wrapper.id;
+    XrLirInstructionView *read = &m->functions[wrapper.id-1].blocks[1].instructions[1].view;
+    CHECK(read->op == XR_LIR_RECORD_FIELD && !read->bits);
+    read->bits = 1;
+    CHECK(xr_lir_verify(m, &diagnostic) == XR_LIR_VERIFY_ERROR &&
+        strstr(diagnostic.message, "must return its provider endpoints"));
+    read->bits = 0;
+    XrLirBlockData *landing = &m->functions[caller.id-1].blocks[failed.id-1];
+    XrLirInstructionData run = landing->instructions[0];
+    landing->instructions[0].view = saved;
+    --landing->instruction_count;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    landing->instructions[0] = run;
+    ++landing->instruction_count;
+    XrLirInstructionView *provider = &m->functions[wrapper.id-1].blocks[0].instructions[2].view;
+    CHECK(provider->op == XR_LIR_HOST_PIPE_OPEN);
+    saved = *provider;
+    provider->op = XR_LIR_NULLABLE_NONE;
+    provider->bits = 0;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    *provider = saved;
+    OK(xr_lir_verify(m, NULL));
+    XrLirModule *copy = NULL;
+    OK(xr_lir_rebuild(m, &copy));
+    OK(xr_lir_verify(copy, NULL));
+    xr_lir_module_destroy(copy);
+    copy = NULL;
+    OK(xr_lir_inline(m, &copy));
+    OK(xr_lir_verify(copy, NULL));
+    xr_lir_module_destroy(copy);
+    xr_lir_module_destroy(m);
 }
 
 static void suspension_landing_requires_the_original_failure(bool sleep) {
@@ -2746,6 +2995,7 @@ int main(void) {
     cleanup_requires_a_registered_exit();
     cleanup_proves_transitive_calls();
     cleanup_suffix_precedes_retirement();
+    checked_pipe_call_preserves_its_failure();
     suspension_landing_requires_the_original_failure(false);
     suspension_landing_requires_the_original_failure(true);
     cleanup_invoke_checks_the_complete_callee();

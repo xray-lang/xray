@@ -3863,6 +3863,79 @@ static void managed_host_pipe_open_failure(bool retire_prior, bool checked) {
     xrt_locations_release(owner);
 }
 
+typedef struct PipeWrapperRun {
+    XrtLocationOwner *locations;
+    bool oom, double_fault, nested;
+    unsigned cleanups;
+    int64_t read_token, write_token;
+} PipeWrapperRun;
+
+static void pipe_wrapper_open(void *context) {
+    PipeWrapperRun *run = context;
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *child = NULL;
+    managed_require(xrt_managed_frame_enter(root, 1, &child));
+    if (run->oom) {
+        XrtBillingOwner *billing = NULL;
+        managed_require(xrt_native_values_prepare(xrt_execution_resource_root(1), &billing));
+        xrt_billing_owner_fail_after(billing, 0);
+    }
+    CHECK(xrt_native_pipe_open(&run->read_token, &run->write_token, 1));
+    managed_require(xrt_managed_frame_leave(root, child));
+}
+
+static void pipe_wrapper_root(void *context) {
+    PipeWrapperRun *run = context;
+    XrtManagedRoot *root = xrt_native_managed_root(2);
+    XrtManagedFrame *caller = NULL;
+    managed_require(xrt_managed_frame_enter(root, 1, &caller));
+    bool opened = xrt_native_pipe_call_checked(pipe_wrapper_open, run, 2);
+    CHECK(xrt_managed_frame_boundary(root) == caller);
+    ++run->cleanups;
+    if (opened) {
+        CHECK(xrt_native_exec_pipe_close(run->read_token, run->write_token, 2));
+        managed_require(xrt_managed_frame_leave(root, caller));
+        return;
+    }
+    if (run->nested) {
+        PipeWrapperRun inner = {.oom=true};
+        XrtValueRoot values = {0};
+        XrtExecutionFailure failure = {0};
+        CHECK(xrt_run_embedded_owned(run->locations, &failure, pipe_wrapper_root, &inner, &values) ==
+            XRT_EXECUTION_FAILURE);
+        CHECK(inner.cleanups == 1 && failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == 1 &&
+            failure.detail.value.status == XR_XIR_VALUE_OOM && xrt_value_root_empty(&values));
+        xrt_execution_failure_drop(&failure);
+    }
+    if (run->double_fault) xrt_static_panic(420, "cleanup failed", 2);
+    xrt_native_pipe_call_failure(1);
+}
+
+static void managed_pipe_wrapper_failures(void) {
+    const XrtSourceLocation locations[] = {{"sys.xr",6,243,20,243,20},{"cleanup.xr",10,3,13,3,13}};
+    XrtLocationOwner *owner = NULL;
+    CHECK(xrt_locations_create(locations, 2, &owner) == XRT_LOCATION_OK);
+    for (unsigned turn = 0; turn < 4; ++turn) {
+        PipeWrapperRun run = {.locations=owner,.oom=!(turn % 2),.double_fault=turn == 0,.nested=true};
+        XrtValueRoot values = {0};
+        XrtExecutionFailure failure = {0};
+        XrtExecutionStatus status = xrt_run_embedded_owned(owner, &failure, pipe_wrapper_root, &run, &values);
+        CHECK(run.cleanups == 1 && xrt_value_root_empty(&values));
+        CHECK(status == (run.oom ? XRT_EXECUTION_FAILURE : XRT_EXECUTION_COMPLETED));
+        if (run.oom) {
+            CHECK(failure.kind == (run.double_fault ? XRT_FAILURE_CLEANUP_DOUBLE : XRT_FAILURE_VALUE));
+            CHECK(failure.detail.value.status == XR_XIR_VALUE_OOM && failure.detail.value.source_id == 1);
+        }
+        if (run.double_fault) {
+            CHECK(failure.original_kind == XRT_FAILURE_VALUE && failure.cleanup.kind == XRT_FAILURE_TYPED_PANIC);
+            CHECK(failure.cleanup.detail.panic.code == 420 && failure.cleanup.detail.panic.source_id == 2);
+            CHECK(!strcmp(failure.cleanup.detail.panic.static_message, "cleanup failed"));
+        }
+        xrt_execution_failure_drop(&failure);
+    }
+    xrt_locations_release(owner);
+}
+
 typedef struct PipeCancelObservation {
     bool checked, retired;
 } PipeCancelObservation;
@@ -3961,6 +4034,7 @@ int main(int argc, char **argv) {
     managed_host_pipe_open_failure(false, false);
     managed_host_pipe_open_failure(true, false);
     managed_host_pipe_open_failure(true, true);
+    managed_pipe_wrapper_failures();
     managed_host_pipe_task_cancellation(false);
     managed_host_pipe_task_cancellation(true);
     managed_bound_pipe_read();
