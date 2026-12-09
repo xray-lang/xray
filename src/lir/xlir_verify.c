@@ -2532,14 +2532,14 @@ static bool lir_invoke_borrowed_array_cell(const XrLirFunctionData *f,
     return false;
 }
 
-/* An unscoped landing can also retire a dominating JSON container Cell or an
- * exact Array Cell the direct invoke just borrowed. */
+/* An unscoped landing can retire an owned container or the exact Array Cell
+ * passed by reference. Cell flow checks the original binding on every path. */
 static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *invoke, const XrLirBlockData *block, const XrLirInstructionView *branch) {
     if (!block->parameter_count || branch->op != XR_LIR_BR ||
         !branch->edges[0].argument_count || branch->edges[0].arguments[0] != block->parameters[0]) return false;
     const bool unscoped = !block->cleanup || !block->cleanup->frontier;
-    bool retires_borrowed_array = false;
+    bool retires_array = false;
     for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
         const XrLirInstructionView *v = &block->instructions[i].view;
         if ((v->op == XR_LIR_MAP_CELL_DROP || v->op == XR_LIR_ARRAY_CELL_DROP) && unscoped) {
@@ -2549,8 +2549,11 @@ static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionDa
             if (!cell || cell->op != XR_LIR_CELL_NEW) return false;
             bool borrowed_array = v->op == XR_LIR_ARRAY_CELL_DROP &&
                 lir_invoke_borrowed_array_cell(f, invoke, v->operands[0]);
-            if (!borrowed_array && !xr_lir_invoke_landing_cell(m, &f->values[v->operands[0] - 1])) return false;
-            retires_borrowed_array |= borrowed_array;
+            const XrLirValueData *owner = &f->values[v->operands[0] - 1];
+            bool local_bytes = invoke->op == XR_LIR_INVOKE && v->op == XR_LIR_ARRAY_CELL_DROP &&
+                xr_lir_byte_array_cell(owner);
+            if (!borrowed_array && !local_bytes && !xr_lir_invoke_landing_cell(m, owner)) return false;
+            retires_array |= borrowed_array || local_bytes;
             continue;
         }
         if (v->op != XR_LIR_STRING_DROP && v->op != XR_LIR_ARRAY_DROP &&
@@ -2562,7 +2565,7 @@ static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionDa
         for (uint32_t p = 1; p < block->parameter_count; ++p) received |= v->operands[0] == block->parameters[p];
         if (!received) return false;
     }
-    return block->parameter_count > 1 || retires_borrowed_array;
+    return block->parameter_count > 1 || retires_array;
 }
 
 static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirFunctionData *f,

@@ -587,6 +587,9 @@ static inline bool xr_lir_invoke_managed_nullable(const XrLirModule *m,
 static inline bool xr_lir_invoke_array_ref_element(XrLirType element) {
     return xr_lir_internal_array_family(element) < XR_LIR_ARRAY_VALUE_FAMILIES;
 }
+static inline bool xr_lir_byte_array_cell(const XrLirValueData *value) {
+    return value->type == XR_LIR_ARRAY_CELL && value->array_element == XR_LIR_U8;
+}
 static inline bool xr_lir_invoke_landing_cell(const XrLirModule *m, const XrLirValueData *value) {
     return value->type == XR_LIR_MAP_JSON_CELL || xr_lir_local_map_binding_payload(m, value->type) ||
         (value->type == XR_LIR_ARRAY_CELL && (xr_lir_json_scalar_type(m, value->array_element) ||

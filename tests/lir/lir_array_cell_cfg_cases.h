@@ -6,7 +6,62 @@
  *
  * lir_array_cell_cfg_cases.h - Physical Array Cell instances survive selected CFG edges
  */
+static void byte_cell_invoke_landing(void) {
+    enum { VALID, DOUBLE_RETIRE, WRONG_ELEMENT };
+    for (unsigned mode = VALID; mode <= WRONG_ELEMENT; ++mode) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_array_module_create(NULL, &m));
+        XrLirType error = try_error_type(m, "Failure");
+        XrLirFunction leaf = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name = "leaf", .name_length = 4,
+            .result = XR_LIR_UNIT, .error = error}, &leaf));
+        OK(xr_lir_define_function(m, leaf));
+        XrLirBlock body = test_block(m, leaf, NULL, 0);
+        OK(xr_lir_set_entry(m, leaf, body));
+        XrLirInstruction ret = {.op = XR_LIR_RET, .type = XR_LIR_UNIT};
+        OK(xr_lir_set_terminator(m, body, &ret));
+
+        XrLirFunction caller = test_function(m, "caller", NULL, 0, XR_LIR_UNIT);
+        XrLirBlock call = test_block(m, caller, NULL, 0), success = test_block(m, caller, NULL, 0);
+        XrLirBlock failed = test_block(m, caller, &error, 1), panic = test_block(m, caller, &error, 1);
+        OK(xr_lir_set_entry(m, caller, call));
+        uint32_t constructor = 0;
+        XrLirType element = mode == WRONG_ELEMENT ? XR_LIR_I64 : XR_LIR_U8;
+        OK(xr_lir_array_operation(m, element, XR_LIR_ARRAY_OP_NEW, &constructor));
+        XrLirValue array = {0}, cell = {0}, received = {0}, forwarded = {0};
+        OK(xr_lir_emit_value(m, call, &(XrLirInstruction){.op = XR_LIR_CALL_INTRINSIC,
+            .type = XR_LIR_ARRAY, .intrinsic = constructor}, &array));
+        OK(xr_lir_emit_value(m, call, &(XrLirInstruction){.op = XR_LIR_CELL_NEW,
+            .type = XR_LIR_ARRAY_CELL, .operands = &array, .operand_count = 1}, &cell));
+        OK(xr_lir_emit_effect(m, call, &(XrLirInstruction){.op = XR_LIR_ARRAY_DROP,
+            .type = XR_LIR_UNIT, .operands = &array, .operand_count = 1}));
+        OK(xr_lir_set_terminator(m, call, &(XrLirInstruction){.op = XR_LIR_INVOKE,
+            .type = XR_LIR_UNIT, .callee = leaf, .edges = {{success, NULL, 0}, {failed, NULL, 0}}, .edge_count = 2}));
+        XrLirInstruction retire = {.op = XR_LIR_ARRAY_CELL_DROP, .type = XR_LIR_UNIT,
+            .operands = &cell, .operand_count = 1};
+        OK(xr_lir_emit_effect(m, success, &retire));
+        OK(xr_lir_set_terminator(m, success, &ret));
+        OK(xr_lir_emit_effect(m, failed, &retire));
+        if (mode == DOUBLE_RETIRE) OK(xr_lir_emit_effect(m, failed, &retire));
+        OK(xr_lir_block_parameter(m, failed, 0, &received));
+        OK(xr_lir_set_terminator(m, failed, &(XrLirInstruction){.op = XR_LIR_BR,
+            .type = XR_LIR_UNIT, .edges = {{panic, &received, 1}}, .edge_count = 1}));
+        OK(xr_lir_block_parameter(m, panic, 0, &forwarded));
+        XrLirLiteral metadata = {0};
+        OK(xr_lir_error_literal(m, error, &metadata));
+        OK(xr_lir_set_terminator(m, panic, &(XrLirInstruction){.op = XR_LIR_PANIC_ERROR,
+            .type = XR_LIR_UNIT, .operands = &forwarded, .operand_count = 1, .bits = metadata.id,
+            .source = {"frame.xr", 8, 2, 1, 2, 4}}));
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
+        CHECK(status == (mode == VALID ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
+        if (mode == DOUBLE_RETIRE) CHECK(strstr(diagnostic.message, "use follows release"));
+        xr_lir_module_destroy(m);
+    }
+}
+
 static void array_cell_cfg(void) {
+    byte_cell_invoke_landing();
     for (unsigned scenario = 0; scenario < 6; ++scenario) {
         XrLirModule *module = NULL;
         OK(xr_lir_array_module_create(NULL, &module));
