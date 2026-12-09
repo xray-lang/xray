@@ -150,6 +150,25 @@ export fn verifyDuplicateCapture() {
         assert status == 1 and not stdout and b"task continuation signature" in stderr
         assert not rejected.exists()
 
+        # Use the published module for the direct caller of os.exec. Each real
+        # child writes a MiB to both pipes even when the retained limit is zero.
+        module.write_bytes((root / "stdlib/os/os.xr").read_bytes())
+        exec_probe = root / "tests/fixtures/lir_cli/os_capture_return/exec_result_suspend.xr"
+        exec_c = work / "exec-result.c"
+        emitted = run("exec-result-c", [xray, "build", "-c", exec_probe, "-o", exec_c])
+        assert emitted[0] == 0 and not emitted[2], emitted
+        generated = exec_c.read_text(encoding="utf-8")
+        assert "xrt_native_task_receive_exec_result(dependency, false, &xrl_value_image" in generated
+        assert "xrt_native_task_receive_exec_result(dependency, true, &xrl_value_image" in generated
+        native_exec = work / ("exec-result.exe" if os.name == "nt" else "exec-result")
+        built = run("exec-result-native", [xray, "build", "--native", exec_probe, "-o", native_exec])
+        assert built[0] == 0 and not built[2] and native_exec.is_file(), built
+        for workers in ("1", "4"):
+            options = dict(env, XRAY_WORKERS=workers, XRAY_OS_CAPTURE_PYTHON=sys.executable,
+                           XRAY_OS_CAPTURE_CHILD=str(child))
+            result = run(f"exec-result-native-{workers}", [native_exec], options)
+            assert result == (0, b"both ExecResult owners survived native suspension\n", b""), (workers, result)
+
 
 if __name__ == "__main__":
     main()

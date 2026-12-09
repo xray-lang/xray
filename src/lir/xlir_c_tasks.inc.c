@@ -665,14 +665,26 @@ static bool c_task_branch_spills(LirC *c, const XrLirFunctionData *f, uint32_t s
     return true;
 }
 
+static bool c_task_exec_pipe_row(const XrLirModule *module, XrLirType type) {
+    XrLirTypeView optional, pair;
+    const XrLirRecordField *fields;
+    uint32_t count;
+    return xr_lir_type_view(module, type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
+        xr_lir_type_view(module, optional.element, &pair) == XR_LIR_OK && pair.kind == XR_LIR_TYPE_TUPLE &&
+        xr_lir_aggregate_fields(module, optional.element, &fields, &count) == XR_LIR_OK &&
+        count == 2 && fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I64;
+}
+
 static void c_task_frame(LirC *c) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c->task_parks_frame = false;
     bool result_method = c_direct_step_result_method(c, c->function.id);
-    bool capture_result = !f->error && !f->generator && !f->initializer_module &&
+    bool exec_result = xr_lir_exec_result_optional(c->request->module, f->result);
+    bool direct_nullable_class = !f->error && !f->generator && !f->initializer_module &&
         !(c->seen[c->function.id - 1] & LIR_C_TASK_WORKER) &&
         !(c->callable_used && c->callable_used[c->function.id - 1]) &&
-        xr_lir_capture_result_type(c->request->module, f->result);
+        (xr_lir_capture_result_type(c->request->module, f->result) ||
+            (!(c->seen[c->function.id - 1] & LIR_C_STEP_WORKER) && exec_result));
     bool result_calls = false, capture_await = false;
     c->task_parks_aggregates = false;
     c->task_owner_slots = 0;
@@ -694,7 +706,7 @@ static void c_task_frame(LirC *c) {
     if ((f->error && !(c->seen[c->function.id - 1] & LIR_C_TIMEOUT_ROOT_STEP) &&
             !xr_lir_fieldless_error(c->request->module, f->error, NULL)) ||
         (!xr_lir_task_continuation_result(f->result, f->array_result) &&
-            !(f->result == XR_LIR_I1 && c_step_class_receiver(c, c->function.id)) && !result_method && !capture_result &&
+            !(f->result == XR_LIR_I1 && c_step_class_receiver(c, c->function.id)) && !result_method && !direct_nullable_class &&
             xr_lir_nullable_array_element(c->request->module, f->result) != XR_LIR_U8 &&
             xr_lir_class_storage(c->request->module, f->result) != XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
             !(f->result == XR_LIR_ARRAY && f->array_result == XR_LIR_STRING))) {
@@ -895,12 +907,17 @@ static void c_task_frame(LirC *c) {
             c->homes->values[id].view_storage == XR_LIR_SLICE_STORAGE_LOCAL_KEEPER &&
             c_view_intrinsic(c, definition, &view) && view.operation == XR_LIR_SLICE_OP_NEW &&
             view.element == XR_LIR_U8 && c_view_value_valid(c, c->homes, id);
+        /* A scalar Pipe-open row can be an ordinary block argument. It stays
+         * in the local C activation until the read and write tokens are split. */
+        bool local_pipe_row = exec_result && !c->task_live[id].spilled && !definition && f->values[id - 1].parameter &&
+            c_task_exec_pipe_row(c->request->module, type) && c->homes &&
+            !c->homes->values[id].parameter && !c->homes->values[id].landing;
         /* A direct call may use the borrow while its caller's frame is active.
          * A continuation must never save the place of that caller's array. */
         bool active_array_ref = type == XR_LIR_ARRAY_REF && !c->task_live[id].spilled &&
             (binding == XR_LIR_HOME_BINDING_PARAMETER || binding == XR_LIR_HOME_BINDING_CELL_BORROW);
         bool scalar = (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
-        if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_home && !optional_i64 &&
+        if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_home && !local_pipe_row && !optional_i64 &&
             !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only &&
             !local_error && !state && !managed_leaf && !active_array_ref && type != XR_LIR_TASK_GROUP &&
             !xr_lir_task_handle(type) && !scalar && !cleanup_cell && !local_byte_view) {

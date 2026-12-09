@@ -1279,6 +1279,26 @@ XR_FUNCDEF bool xrt_capture_result_class_plan(const XrtValuePlan *plan) {
 XR_FUNCDEF bool xrt_capture_result_class_backing(const XrtManagedHeader *owner) {
     return xrt_capture_result_class_plan(class_backing_plan(owner));
 }
+XR_FUNCDEF bool xrt_exec_result_class_plan(const XrtValuePlan *plan) {
+    static const XrtValueKind kinds[] = {XRT_VALUE_ARRAY_U8, XRT_VALUE_ARRAY_U8, XRT_VALUE_I64,
+        XRT_VALUE_BOOL, XRT_VALUE_BOOL};
+    static const char *const names[] = {"stdout", "stderr", "exitCode", "stdoutTruncated", "stderrTruncated"};
+    if (!plan || plan->view.kind != XRT_VALUE_CLASS || plan->view.class_parent || plan->view.class_storage ||
+        !plan->view.element) return false;
+    const XrtValuePlanSpec *row = &plan->view.element->view;
+    if (row->kind != XRT_VALUE_RECORD || row->field_count != sizeof(kinds) / sizeof(kinds[0]) ||
+        row->owned_count != 2 || row->dynamic_owners) return false;
+    for (size_t i = 0; i < row->field_count; ++i) {
+        const XrtValueSlotSpec *slot = &row->fields[i];
+        size_t length = strlen(names[i]);
+        if (slot->flags != XRT_VALUE_FIELD_MUTABLE || slot->type->view.kind != kinds[i] ||
+            !slot->name || slot->name_length != length || memcmp(slot->name, names[i], length)) return false;
+    }
+    return true;
+}
+XR_FUNCDEF bool xrt_exec_result_class_backing(const XrtManagedHeader *owner) {
+    return xrt_exec_result_class_plan(class_backing_plan(owner));
+}
 XR_FUNCDEF bool xrt_class_ops_match(const XrtManagedOps *ops, const XrtValuePlan *expected) {
     const XrtRuntimeTypeSpec *physical = NULL;
     return expected && xrt_managed_ops_producer_borrow(ops, class_plan_retain, class_plan_drop, &physical) == XRT_MANAGED_OK &&

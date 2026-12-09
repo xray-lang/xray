@@ -57,14 +57,16 @@ typedef enum XrtTaskResultKind {
     XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED, XRT_TASK_STRING, XRT_TASK_ARRAY_I64,
     /* Internal resumable call results and the private OS capture task. */
     XRT_TASK_ARRAY_STRING, XRT_TASK_NET_SOCKET,
-    /* A null managed field is None. Some owns the Array or capture class. */
+    /* A null managed field is None. Some owns the Array or Class. */
     XRT_TASK_NULLABLE_ARRAY_U8,
-    XRT_TASK_NULLABLE_CAPTURE
+    XRT_TASK_NULLABLE_CAPTURE,
+    XRT_TASK_NULLABLE_EXEC_RESULT
 } XrtTaskResultKind;
 static inline bool xrt_task_managed_kind(XrtTaskResultKind kind) {
     return kind == XRT_TASK_STRING || kind == XRT_TASK_ARRAY_I64 ||
         kind == XRT_TASK_ARRAY_STRING || kind == XRT_TASK_NET_SOCKET ||
-        kind == XRT_TASK_NULLABLE_ARRAY_U8 || kind == XRT_TASK_NULLABLE_CAPTURE;
+        kind == XRT_TASK_NULLABLE_ARRAY_U8 || kind == XRT_TASK_NULLABLE_CAPTURE ||
+        kind == XRT_TASK_NULLABLE_EXEC_RESULT;
 }
 struct XrtExecutionFailure;
 typedef struct XrtTaskResult {
@@ -300,6 +302,9 @@ struct XrtNativeFileResult;
 XRAY_API void xrt_native_task_receive_nullable_bytes(XrtTaskResult, bool borrowed,
     const struct XrtNativeFileResult *, size_t temporary_owner_offset, uint32_t source_id);
 XRAY_API void xrt_native_task_receive_nullable_capture(XrtTaskResult, bool borrowed,
+    const struct XrtValueImage *, uint32_t type, const struct XrtNativeFileResult *,
+    size_t temporary_owner_offset, uint32_t source_id);
+XRAY_API void xrt_native_task_receive_exec_result(XrtTaskResult, bool borrowed,
     const struct XrtValueImage *, uint32_t type, const struct XrtNativeFileResult *,
     size_t temporary_owner_offset, uint32_t source_id);
 XRAY_API bool xrt_native_scope_finish_capture(XrtTaskScope *, uint32_t slot, XrtTaskResult,

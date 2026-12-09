@@ -327,6 +327,8 @@ XR_FUNC bool xrt_class_task_key_backing(const XrtManagedHeader *);
 XR_FUNC bool xrt_class_backing_matches(const XrtManagedHeader *, const XrtValuePlan *expected);
 XR_FUNC bool xrt_capture_result_class_plan(const XrtValuePlan *);
 XR_FUNC bool xrt_capture_result_class_backing(const XrtManagedHeader *);
+XR_FUNC bool xrt_exec_result_class_plan(const XrtValuePlan *);
+XR_FUNC bool xrt_exec_result_class_backing(const XrtManagedHeader *);
 XR_FUNC bool xrt_class_ops_match(const XrtManagedOps *, const XrtValuePlan *expected);
 XR_FUNC bool xrt_class_backing_storage(const XrtManagedHeader *, uint32_t native_id);
 XR_FUNC XrtManagedLease xrt_tls_context_storage_lease(const XrtValuePlan *);
