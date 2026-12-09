@@ -54,6 +54,8 @@ XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *, const XrtBac
  * live. This path does not allocate or leave the current recovery target. */
 XR_FUNC XrtManagedStatus xrt_native_values_bound_class_plan(const XrtValueRoot *,
     const XrtValueImage *, uint32_t type, const XrtValuePlan **empty);
+XR_FUNC XrtManagedStatus xrt_native_values_optional_element(const XrtValueRoot *,
+    const XrtValueImage *, uint32_t type, const XrtValuePlan **empty);
 /* Resolve the authenticated private NetConn row of the calling code image. */
 XR_FUNC XrtManagedStatus xrt_native_net_conn_plan(const XrtValueImage *, uint32_t type, const XrtManagedHeader *,
     const XrtValuePlan **empty);

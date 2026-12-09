@@ -982,11 +982,13 @@ XR_FUNC void xrt_sched_close_wait(XrtScheduler *s,XrtTaskHandle id) {
     xrt_sched_unlock(s);
 }
 static bool task_result_shape(const XrtTaskResult *result) {
-    if ((unsigned)result->kind > XRT_TASK_NULLABLE_ARRAY_U8) return false;
+    if ((unsigned)result->kind > XRT_TASK_NULLABLE_CAPTURE) return false;
     if (!xrt_task_managed_kind(result->kind)) return true;
     if (result->failure) return false;
     if (result->kind == XRT_TASK_NULLABLE_ARRAY_U8)
         return !result->managed || xrt_backing_array_matches(result->managed, XRT_BACKING_ARRAY_U8);
+    if (result->kind == XRT_TASK_NULLABLE_CAPTURE)
+        return !result->managed || xrt_capture_result_class_backing(result->managed);
     return result->managed != NULL;
 }
 
@@ -1141,7 +1143,8 @@ XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, 
             if (success_kind != XRT_VALUE_I64 &&
                 !(success_kind == XRT_VALUE_UNIT && result.value == 0)) return XRT_MANAGED_ARGUMENT;
             break;
-        case XRT_TASK_ARRAY_STRING: case XRT_TASK_NET_SOCKET: case XRT_TASK_NULLABLE_ARRAY_U8:
+        case XRT_TASK_ARRAY_STRING: case XRT_TASK_NET_SOCKET:
+        case XRT_TASK_NULLABLE_ARRAY_U8: case XRT_TASK_NULLABLE_CAPTURE:
             return XRT_MANAGED_ARGUMENT;
         case XRT_TASK_STRING: case XRT_TASK_ARRAY_I64:
             if (success_kind != (result.kind == XRT_TASK_STRING ? XRT_VALUE_STRING : XRT_VALUE_ARRAY_I64) ||
@@ -2003,7 +2006,8 @@ XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source)
             .source_id=result.source_id ? result.source_id : source,.cancel_scope=result.cancel_scope});
 }
 XRAY_API void xrt_native_task_take_managed(XrtTaskResult result, XrtTaskResultKind expected, XrtManagedFrame *frame, size_t slot, uint32_t source) {
-    if (!xrt_task_managed_kind(expected) || expected == XRT_TASK_NULLABLE_ARRAY_U8 ||
+    if (!xrt_task_managed_kind(expected) ||
+        expected == XRT_TASK_NULLABLE_ARRAY_U8 || expected == XRT_TASK_NULLABLE_CAPTURE ||
         result.kind != expected || !result.managed) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     bool backing = expected != XRT_TASK_ARRAY_STRING ||
         xrt_backing_array_matches(result.managed, XRT_BACKING_ARRAY_STRING);
@@ -2016,27 +2020,37 @@ XRAY_API void xrt_native_task_take_managed(XrtTaskResult result, XrtTaskResultKi
     }
 }
 XRAY_API void xrt_native_task_copy_managed(XrtTaskResult result, XrtTaskResultKind expected, XrtManagedFrame *frame, size_t slot, uint32_t source) {
-    if (!xrt_task_managed_kind(expected) || expected == XRT_TASK_NULLABLE_ARRAY_U8 ||
+    if (!xrt_task_managed_kind(expected) ||
+        expected == XRT_TASK_NULLABLE_ARRAY_U8 || expected == XRT_TASK_NULLABLE_CAPTURE ||
         result.kind != expected || !result.managed) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     if (!xrt_managed_retain(result.managed)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
     xrt_native_task_take_managed(result, expected, frame, slot, source);
 }
-XRAY_API void xrt_native_task_receive_nullable_bytes(XrtTaskResult result, bool borrowed,
+static void task_receive_nullable(XrtTaskResult result, bool borrowed, XrtTaskResultKind expected,
+    const XrtValueImage *image, uint32_t type,
     const XrtNativeFileResult *output, size_t temporary_owner_offset, uint32_t source) {
     XrtManagedHeader *owner = !borrowed && xrt_task_managed_kind(result.kind) ? result.managed : NULL;
-    if (result.kind != XRT_TASK_NULLABLE_ARRAY_U8 || result.failure) {
+    if (result.kind != expected || result.failure) {
         xrt_managed_drop(owner);
         xrt_native_task_check_result(result, source);
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     }
-    XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_active());
+    XrtValueRoot *values = xrt_value_root_active();
+    XrtManagedRoot *root = xrt_native_values_existing_root(values);
     XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
     XrtHostNullablePlaces places = {0};
     if (root && output && task_result_shape(&result)) {
         const XrtHostNullableSlots slots = {output->frame, output->destination, output->temporary,
             output->offset, temporary_owner_offset};
         status = xrt_host_nullable_prepare(&slots, root, &places);
-        if (status == XRT_MANAGED_OK && places.current &&
+        if (status == XRT_MANAGED_OK && expected == XRT_TASK_NULLABLE_CAPTURE) {
+            const XrtValuePlan *plan = NULL;
+            status = xrt_native_values_optional_element(values, image, type, &plan);
+            if (status == XRT_MANAGED_OK && (!xrt_capture_result_class_plan(plan) ||
+                (result.managed && !xrt_class_backing_matches(result.managed, plan)) ||
+                (places.current && !xrt_class_backing_matches(places.current, plan))))
+                status = XRT_MANAGED_ARGUMENT;
+        } else if (status == XRT_MANAGED_OK && places.current &&
             !xrt_backing_array_matches(places.current, XRT_BACKING_ARRAY_U8)) status = XRT_MANAGED_ARGUMENT;
     }
     if (status == XRT_MANAGED_OK && result.managed && borrowed) {
@@ -2051,9 +2065,20 @@ XRAY_API void xrt_native_task_receive_nullable_bytes(XrtTaskResult result, bool 
     if (status == XRT_MANAGED_OK) status = xrt_host_nullable_publish(&places, staged);
     if (status != XRT_MANAGED_OK && staged)
         XR_CHECK(xrt_managed_slot_drop(places.temporary.frame, places.temporary.slot) == XRT_MANAGED_OK,
-            "failed nullable result publication retires its staged Array");
+            "failed nullable result publication retires its staged owner");
     xrt_managed_drop(owner);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+XRAY_API void xrt_native_task_receive_nullable_bytes(XrtTaskResult result, bool borrowed,
+    const XrtNativeFileResult *output, size_t temporary_owner_offset, uint32_t source) {
+    task_receive_nullable(result, borrowed, XRT_TASK_NULLABLE_ARRAY_U8, NULL, 0,
+        output, temporary_owner_offset, source);
+}
+XRAY_API void xrt_native_task_receive_nullable_capture(XrtTaskResult result, bool borrowed,
+    const XrtValueImage *image, uint32_t type, const XrtNativeFileResult *output,
+    size_t temporary_owner_offset, uint32_t source) {
+    task_receive_nullable(result, borrowed, XRT_TASK_NULLABLE_CAPTURE, image, type,
+        output, temporary_owner_offset, source);
 }
 XRAY_API void xrt_native_task_take_string(XrtTaskResult result, XrtManagedFrame *frame, size_t slot, uint32_t source) {
     xrt_native_task_take_managed(result, XRT_TASK_STRING, frame, slot, source);

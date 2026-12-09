@@ -646,6 +646,9 @@ static void c_task_frame(LirC *c) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c->task_parks_frame = false;
     bool result_method = c_direct_step_result_method(c, c->function.id);
+    bool capture_result = !f->error && !f->generator && !f->initializer_module &&
+        !(c->seen[c->function.id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) &&
+        !(c->callable_used && c->callable_used[c->function.id - 1]) && c_step_capture_result(c, f->result);
     bool result_calls = false;
     c->task_parks_aggregates = false;
     c->task_owner_slots = 0;
@@ -667,7 +670,7 @@ static void c_task_frame(LirC *c) {
     if ((f->error && !(c->seen[c->function.id - 1] & LIR_C_TIMEOUT_ROOT_STEP) &&
             !xr_lir_fieldless_error(c->request->module, f->error, NULL)) ||
         (!xr_lir_task_continuation_result(f->result, f->array_result) &&
-            !(f->result == XR_LIR_I1 && c_step_class_receiver(c, c->function.id)) && !result_method &&
+            !(f->result == XR_LIR_I1 && c_step_class_receiver(c, c->function.id)) && !result_method && !capture_result &&
             xr_lir_nullable_array_element(c->request->module, f->result) != XR_LIR_U8 &&
             xr_lir_class_storage(c->request->module, f->result) != XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
             !(f->result == XR_LIR_ARRAY && f->array_result == XR_LIR_STRING))) {

@@ -1187,6 +1187,13 @@ static const XrtValuePlan *native_host_optional_element(const XrtValueImage *ima
     return element;
 }
 
+XR_FUNC XrtManagedStatus xrt_native_values_optional_element(const XrtValueRoot *root,
+    const XrtValueImage *image, uint32_t type, const XrtValuePlan **empty) {
+    if (!root || !native_values_accepts_work(root) || !root->managed || !empty || *empty)
+        return XRT_MANAGED_ARGUMENT;
+    return native_host_optional_element_status(root->managed, image, type, empty);
+}
+
 XRAY_API void xrt_native_net_udp_bind(const XrtNativeUdpBindCall *call, uint32_t source) {
     if (!call) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     const XrtValuePlan *element = native_host_optional_element(call->image, call->result_type, source);

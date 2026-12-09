@@ -1,0 +1,62 @@
+fn capturedAfter(delay: i64, length: i64) -> _CapturedOutput? {
+    if (delay > 0) { time.sleep(delay) }
+    if (length < 0) { return null }
+    var bytes = Array<u8>(length, 255 as u8)
+    const result = _CapturedOutput(bytes, true)
+    if (length > 0) { bytes[0] = 0 as u8 }
+    return result
+}
+
+export fn verifyCaptures() {
+    assert(capturedAfter(0, -1) == null)
+    const ready = capturedAfter(0, 1)
+    assert(ready != null && ready!.truncated && ready!.bytes[0] == 255 as u8)
+    const pending = capturedAfter(1, 0)
+    assert(pending != null && len(pending!.bytes) == 0 && pending!.truncated)
+    assert(capturedAfter(1, -1) == null)
+    print("capture owners")
+}
+
+export fn verifyOnePipe() {
+    const pipe = sys.Pipe.open()!
+    assert(pipe.write(Array<u8>(3, 128 as u8)) == 3)
+    assert(pipe.closeWrite())
+    const result = _capturePipe(pipe.readEnd(), -1, 2)
+    assert(result != null && result!.truncated)
+    const bytes = result!.bytes
+    assert(len(bytes) == 2 && bytes[0] == 128 as u8 && bytes[1] == 128 as u8)
+    print("one pipe retired")
+}
+
+fn verifyCapture(readEnd: i64, keep: i64) -> i64 {
+    const result = _capturePipe(readEnd, -1, keep)
+    if (result == null || !result!.truncated) { return -1 }
+    const bytes = result!.bytes
+    if (keep == 0 && len(bytes) == 0) { return 0 }
+    if (len(bytes) == 3 && bytes[0] == 0 as u8 && bytes[1] == 128 as u8 && bytes[2] == 255 as u8) {
+        return 3
+    }
+    return -2
+}
+
+fn drainReady(pid: i64, outRead: i64, errRead: i64) -> i64 {
+    const child = Process(pid, false)
+    const pendingOut = go verifyCapture(outRead, 3)
+    const pendingErr = go verifyCapture(errRead, 0)
+    const code = child.wait()
+    const stdout = await pendingOut
+    const stderr = await pendingErr
+    if (code == 47 && stdout == 3 && stderr == 0) { return code }
+    return -4
+}
+
+export fn drainChild(program: string, script: string) -> i64 {
+    const out = sys.Pipe.open()!
+    const err = sys.Pipe.open()!
+    var args = Array<string>()
+    args.push(script)
+    const child = sys.Process.spawn(program, args, ProcessOptions(null, null, null, out.writeEnd(), err.writeEnd()))!
+    assert(out.closeWrite())
+    assert(err.closeWrite())
+    return drainReady(child.id(), out.readEnd(), err.readEnd())
+}

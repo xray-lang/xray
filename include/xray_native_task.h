@@ -57,12 +57,14 @@ typedef enum XrtTaskResultKind {
     XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED, XRT_TASK_STRING, XRT_TASK_ARRAY_I64,
     /* Internal resumable call results, not public Task handle families. */
     XRT_TASK_ARRAY_STRING, XRT_TASK_NET_SOCKET,
-    /* A null managed field is None. Some owns its Array even at length zero. */
-    XRT_TASK_NULLABLE_ARRAY_U8
+    /* A null managed field is None. Some owns the Array or capture class. */
+    XRT_TASK_NULLABLE_ARRAY_U8,
+    XRT_TASK_NULLABLE_CAPTURE
 } XrtTaskResultKind;
 static inline bool xrt_task_managed_kind(XrtTaskResultKind kind) {
     return kind == XRT_TASK_STRING || kind == XRT_TASK_ARRAY_I64 ||
-        kind == XRT_TASK_ARRAY_STRING || kind == XRT_TASK_NET_SOCKET || kind == XRT_TASK_NULLABLE_ARRAY_U8;
+        kind == XRT_TASK_ARRAY_STRING || kind == XRT_TASK_NET_SOCKET ||
+        kind == XRT_TASK_NULLABLE_ARRAY_U8 || kind == XRT_TASK_NULLABLE_CAPTURE;
 }
 struct XrtExecutionFailure;
 typedef struct XrtTaskResult {
@@ -277,6 +279,9 @@ struct XrtNativeFileResult;
  * slot remains separate from the caller's current result. */
 XRAY_API void xrt_native_task_receive_nullable_bytes(XrtTaskResult, bool borrowed,
     const struct XrtNativeFileResult *, size_t temporary_owner_offset, uint32_t source_id);
+XRAY_API void xrt_native_task_receive_nullable_capture(XrtTaskResult, bool borrowed,
+    const struct XrtValueImage *, uint32_t type, const struct XrtNativeFileResult *,
+    size_t temporary_owner_offset, uint32_t source_id);
 /* Probe has no scheduling side effects. A pending probe preserves output.
  * Only the outermost root may drive work with await. Both entries rethrow a
  * stored execution failure with its original payload and source location. */

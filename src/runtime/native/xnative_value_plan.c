@@ -1268,6 +1268,17 @@ XR_FUNCDEF bool xrt_class_task_key_backing(const XrtManagedHeader *owner) {
 XR_FUNCDEF bool xrt_class_backing_matches(const XrtManagedHeader *owner, const XrtValuePlan *expected) {
     return expected && class_backing_plan(owner) == expected;
 }
+XR_FUNCDEF bool xrt_capture_result_class_plan(const XrtValuePlan *plan) {
+    if (!plan || plan->view.kind != XRT_VALUE_CLASS || plan->view.class_parent || plan->view.class_storage ||
+        !plan->view.element) return false;
+    const XrtValuePlanSpec *row = &plan->view.element->view;
+    return row->kind == XRT_VALUE_RECORD && row->field_count == 2 && row->owned_count == 1 &&
+        !row->dynamic_owners && !row->fields[0].flags && !row->fields[1].flags &&
+        row->fields[0].type->view.kind == XRT_VALUE_ARRAY_U8 && row->fields[1].type->view.kind == XRT_VALUE_BOOL;
+}
+XR_FUNCDEF bool xrt_capture_result_class_backing(const XrtManagedHeader *owner) {
+    return xrt_capture_result_class_plan(class_backing_plan(owner));
+}
 XR_FUNCDEF bool xrt_class_ops_match(const XrtManagedOps *ops, const XrtValuePlan *expected) {
     const XrtRuntimeTypeSpec *physical = NULL;
     return expected && xrt_managed_ops_producer_borrow(ops, class_plan_retain, class_plan_drop, &physical) == XRT_MANAGED_OK &&

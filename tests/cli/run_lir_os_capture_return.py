@@ -1,0 +1,128 @@
+"""Verify the owned OS capture result on both sides of a suspension."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+
+CHILD = """
+import os
+import sys
+from threading import Thread
+
+written = {}
+
+def write(fd, prefix):
+    count = 0
+    with os.fdopen(os.dup(fd), "wb", buffering=0) as stream:
+        for _ in range(128):
+            data = memoryview(prefix * 2048)
+            while data:
+                size = stream.write(data)
+                if not size:
+                    return
+                data = data[size:]
+                count += size
+    written[fd] = count
+
+stdout = Thread(target=write, args=(1, bytes([0, 128, 255, 65])))
+stderr = Thread(target=write, args=(2, bytes([255, 0, 129, 66])))
+stdout.start()
+stderr.start()
+stdout.join()
+stderr.join()
+sys.exit(47 if written == {1: 1048576, 2: 1048576} else 48)
+"""
+
+
+def capture_module(root):
+    shipped = (root / "stdlib/os/os.xr").read_text(encoding="utf-8")
+    read_chunk = next(line for line in shipped.splitlines() if line.startswith("const EXEC_READ_CHUNK_BYTES:"))
+    capture = shipped[shipped.index("// A capture limit"):shipped.index("// Path separator")]
+    # Use the shipped drain loop. Close on each normal exit in this focused
+    # probe while exceptional cleanup around Pipe.read has a separate gate.
+    capture = capture.replace("ends: (i64, i64), maxBytes: i64", "readEnd: i64, writeEnd: i64, maxBytes: i64")
+    capture = capture.replace("ends.0", "readEnd").replace("ends.1", "writeEnd")
+    close = "__execPipeClose(readEnd, writeEnd)"
+    assert capture.count(f"    defer {{ {close} }}\n") == 1
+    capture = capture.replace(f"    defer {{ {close} }}\n", "")
+    capture = capture.replace("if (chunk == null) { return null }", f"if (chunk == null) {{ {close}; return null }}")
+    capture = capture.replace("if (len(chunk!) == 0) { return ", f"if (len(chunk!) == 0) {{ {close}; return ")
+    assert capture.count(close) == 2
+    carrier = shipped[shipped.index("final class _CapturedOutput"):shipped.index("// A capture limit")]
+    observer = (root / "tests/fixtures/lir_cli/os_capture_return/observer.xr").read_text(encoding="utf-8")
+    return ("import sys\nimport time\nimport { Pipe, Process, ProcessOptions } from sys\n" +
+            read_chunk + "\n" + carrier + capture + observer)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    xray, root, output = (item.resolve() for item in (args.binary, args.root, args.output))
+    sys.path.insert(0, str(root / "scripts"))
+    from xray_process import run_child
+
+    output.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="capture-result-", dir=output) as directory:
+        work = Path(directory)
+        stdlib = work / "stdlib"
+        shutil.copytree(root / "stdlib", stdlib)
+        module = stdlib / "os/os.xr"
+        code = capture_module(root)
+        module.write_text(code, encoding="utf-8", newline="\n")
+        child = work / "dual-bytes.py"
+        child.write_text(CHILD, encoding="utf-8", newline="\n")
+        program = work / "main.xr"
+        program.write_text("import os\nos.verifyCaptures()\nos.verifyOnePipe()\n"
+            f"assert(os.drainChild({json.dumps(sys.executable)}, {json.dumps(str(child))}) == 47)\n"
+            'print("both streams retired")\n', encoding="utf-8", newline="\n")
+        env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR="1")
+
+        def run(label, argv, options=env):
+            stdout, stderr = work / f"{label}.stdout", work / f"{label}.stderr"
+            with stdout.open("wb") as out, stderr.open("wb") as err:
+                status = run_child(list(map(str, argv)), cwd=work, env=options,
+                                   stdin=subprocess.DEVNULL, stdout=out, stderr=err, timeout=30)
+            return status, stdout.read_bytes(), stderr.read_bytes()
+
+        generated = work / "capture.c"
+        emitted = run("generated", [xray, "build", "-c", program, "-o", generated])
+        assert emitted[0] == 0 and not emitted[2], emitted
+        text = generated.read_text(encoding="utf-8")
+        assert "xrt_native_task_receive_nullable_capture(dependency, true," in text
+        assert "xrt_native_task_receive_nullable_capture(dependency, false," in text
+        executable = work / ("capture.exe" if os.name == "nt" else "capture")
+        built = run("build", [xray, "build", "--native", program, "-o", executable])
+        assert built[0] == 0 and not built[2] and executable.is_file(), built
+        expected = (0, b"capture owners\none pipe retired\nboth streams retired\n", b"")
+        for workers in ("1", "4"):
+            options = dict(env, XRAY_WORKERS=workers)
+            vm = run(f"vm-{workers}", [xray, "run", program], options)
+            native = run(f"native-{workers}", [executable], options)
+            assert vm == native == expected, (workers, vm, native)
+            print(f"capture owner and genuine dual drain matched with {workers} worker(s)")
+
+        module.write_text(code.replace("_CapturedOutput", "_OtherOutput"), encoding="utf-8", newline="\n")
+        rejected = work / "rejected"
+        status, stdout, stderr = run("unrelated", [xray, "build", "--native", program, "-o", rejected])
+        assert status == 1 and not stdout and b"task continuation signature" in stderr
+        assert not rejected.exists()
+
+        foreign = work / "foreign.xr"
+        carrier = code[code.index("final class _CapturedOutput"):code.index("// A capture limit")]
+        show = code[code.index("fn capturedAfter("):code.index("export fn verifyOnePipe(")]
+        foreign.write_text("import time\n" + carrier + show + "verifyCaptures()\n", encoding="utf-8", newline="\n")
+        status, stdout, stderr = run("foreign", [xray, "build", "--native", foreign, "-o", rejected])
+        assert status == 1 and not stdout and b"task continuation signature" in stderr
+        assert not rejected.exists()
+
+
+if __name__ == "__main__":
+    main()
