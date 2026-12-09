@@ -1194,7 +1194,8 @@ XR_FUNC XrtManagedStatus xrt_native_values_optional_element(const XrtValueRoot *
     return native_host_optional_element_status(root->managed, image, type, empty);
 }
 
-XRAY_API void xrt_native_net_udp_bind(const XrtNativeUdpBindCall *call, uint32_t source) {
+static void native_net_udp_open(const XrtNativeUdpBindCall *call, bool multicast, int64_t ttl,
+    bool loopback, uint32_t source) {
     if (!call) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     const XrtValuePlan *element = native_host_optional_element(call->image, call->result_type, source);
     const uint32_t type = call->image->types[call->result_type - 1].nullable_element;
@@ -1202,8 +1203,19 @@ XRAY_API void xrt_native_net_udp_bind(const XrtNativeUdpBindCall *call, uint32_t
     if (binding.plan != element) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     const XrtHostNullableSlots result = {call->frame, call->destination, call->temporary,
         call->offset, call->temporary_owner_offset};
-    XrtManagedStatus status = xrt_net_udp_bind(&result, binding, call->port, call->address);
+    XrtManagedStatus status = multicast ?
+        xrt_net_udp_multicast_bind(&result, binding, call->address, call->port, ttl, loopback) :
+        xrt_net_udp_bind(&result, binding, call->port, call->address);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
+XRAY_API void xrt_native_net_udp_bind(const XrtNativeUdpBindCall *call, uint32_t source) {
+    native_net_udp_open(call, false, 0, false, source);
+}
+
+XRAY_API void xrt_native_net_udp_multicast_bind(const XrtNativeUdpMulticastBindCall *call, uint32_t source) {
+    if (!call) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    native_net_udp_open(&call->bind, true, call->ttl, call->loopback, source);
 }
 
 XRAY_API void xrt_native_net_listen(const XrtNativeListenerCall *call, uint32_t source) {

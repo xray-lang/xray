@@ -25,6 +25,8 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_prepare(XrtBoundClass, XrtManagedHea
 XR_FUNC void xrt_connect_socket_attach(XrtManagedHeader *, xr_socket_t *owned);
 XR_FUNC XrtManagedStatus xrt_net_udp_bind(const XrtHostNullableSlots *, XrtBoundClass,
     int64_t port, const struct XrtStringBacking *address);
+XR_FUNC XrtManagedStatus xrt_net_udp_multicast_bind(const XrtHostNullableSlots *, XrtBoundClass,
+    const struct XrtStringBacking *group, int64_t port, int64_t ttl, bool loopback);
 /* A synchronous TCP borrow requires the caller to exclude explicit close
  * and ownership transfer. Upgrading and encrypted connections have no TCP loan. */
 XR_FUNC XrtManagedStatus xrt_connect_socket_fd(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);

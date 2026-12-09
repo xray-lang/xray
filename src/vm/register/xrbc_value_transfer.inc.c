@@ -518,6 +518,13 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_NET_UDP_BIND:
         return rbc_value_flow_bits(state, code, access.source) &&
             rbc_value_flow_read(state, code, access.other, &incoming);
+    case XR_RBC_VALUE_NET_UDP_MULTICAST_BIND: {
+        const uint32_t *args = code->arguments + access.first;
+        return rbc_value_flow_read(state, code, args[0], &incoming) &&
+            rbc_value_flow_bits(state, code, args[1]) &&
+            rbc_value_flow_bits(state, code, args[2]) &&
+            rbc_value_flow_bits(state, code, args[3]);
+    }
     case XR_RBC_VALUE_HOST_OPTIONAL_STRING_QUERY:
         return !access.source || rbc_value_flow_read(state, code, access.source, &incoming);
     case XR_RBC_VALUE_HOST_PATH_CLASS:

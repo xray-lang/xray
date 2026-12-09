@@ -56,7 +56,8 @@ static const uint32_t xir_net_native_ids[] = {
     XR_NATIVE_CALLABLE_NET_CONN_SHUTDOWN, XR_NATIVE_CALLABLE_NET_READ_INTO,
     XR_NATIVE_CALLABLE_NET_CONN_FD, XR_NATIVE_CALLABLE_NET_LISTENER_FD,
     XR_NATIVE_CALLABLE_NET_TLS_PROTOCOL, XR_NATIVE_CALLABLE_NET_CONN_ERRNO,
-    XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO, XR_NATIVE_CALLABLE_NET_UDP_BIND
+    XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO, XR_NATIVE_CALLABLE_NET_UDP_BIND,
+    XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND
 };
 
 static inline bool xir_net_native_id(uint32_t id) {
@@ -154,9 +155,9 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
                 xr_xir_type_is_nullable(types, result) &&
                 xir_native_nominal_identity(types, xr_xir_nullable_element(types, result),
                     XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE);
-        if (id == XR_NATIVE_CALLABLE_NET_ACCEPT || id == XR_NATIVE_CALLABLE_NET_UDP_BIND)
-            return count == (id == XR_NATIVE_CALLABLE_NET_ACCEPT ? 1u : 2u) &&
-                canonical->member->result == XR_NATIVE_TERM_NULLABLE_NET_CONN_STORAGE &&
+        if (id == XR_NATIVE_CALLABLE_NET_ACCEPT || id == XR_NATIVE_CALLABLE_NET_UDP_BIND ||
+            id == XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND)
+            return canonical->member->result == XR_NATIVE_TERM_NULLABLE_NET_CONN_STORAGE &&
                 xr_xir_type_is_nullable(types, result) &&
                 xir_native_nominal_identity(types, xr_xir_nullable_element(types, result),
                     XR_NATIVE_DECLARATION_NET_CONN_STORAGE);
@@ -355,7 +356,8 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
             id->native_callable == XR_NATIVE_CALLABLE_NET_CONN_ERRNO ||
             id->native_callable == XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO ||
             id->native_callable == XR_NATIVE_CALLABLE_NET_LISTENER_LAST_CODE ||
-            id->native_callable == XR_NATIVE_CALLABLE_NET_UDP_BIND) &&
+            id->native_callable == XR_NATIVE_CALLABLE_NET_UDP_BIND ||
+            id->native_callable == XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND) &&
         (!function->name || function->name_length != strlen(native->member->name) ||
             memcmp(function->name, native->member->name, function->name_length))) return XR_XIR_BAD_TYPE;
     uint32_t escaping_count=0;

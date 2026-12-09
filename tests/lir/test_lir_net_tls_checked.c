@@ -61,7 +61,8 @@ static void reject_forged_leaf(const XrXirModule *module, uint32_t leaf, const c
         parameters[1] = xr_xir_cell_element(module->types, parameters[1]);
         CHECK(xir_native_callable_verify(&forged, leaf) == XR_XIR_BAD_TYPE);
     }
-    if (identities[leaf].native_callable == XR_NATIVE_CALLABLE_NET_UDP_BIND) {
+    if (identities[leaf].native_callable == XR_NATIVE_CALLABLE_NET_UDP_BIND ||
+        identities[leaf].native_callable == XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND) {
         functions[leaf] = module->functions[leaf];
         functions[leaf].result = XR_XIR_I64;
         CHECK(xir_native_callable_verify(&forged, leaf) == XR_XIR_BAD_TYPE);
@@ -76,7 +77,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     uint32_t leaf = UINT32_MAX, wrapper = UINT32_MAX, code = UINT32_MAX, listener_code = UINT32_MAX;
     uint32_t stream_read = UINT32_MAX, read_into = UINT32_MAX, protocol = UINT32_MAX;
     uint32_t tcp_write = UINT32_MAX, stream_write = UINT32_MAX, shutdown = UINT32_MAX;
-    uint32_t raw_errno[] = {UINT32_MAX, UINT32_MAX}, udp_bind = UINT32_MAX;
+    uint32_t raw_errno[] = {UINT32_MAX, UINT32_MAX}, udp_bind = UINT32_MAX, multicast_bind = UINT32_MAX;
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const XrXirFunctionIdentity *identity = &module->declarations->functions[i];
         const XrXirFunction *function = &module->functions[i];
@@ -126,13 +127,17 @@ static void verify_checked(const XrXirArtifact *artifact) {
             CHECK(udp_bind == UINT32_MAX);
             udp_bind = i;
         }
+        if (identity->native_callable == XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND) {
+            CHECK(multicast_bind == UINT32_MAX);
+            multicast_bind = i;
+        }
         const char name[] = "handshake";
         if (identity->exported && function->name_length == sizeof(name) - 1 &&
             !memcmp(function->name, name, sizeof(name) - 1)) wrapper = i;
     }
     CHECK(leaf != UINT32_MAX && wrapper != UINT32_MAX && code != UINT32_MAX && listener_code != UINT32_MAX &&
         stream_read != UINT32_MAX && read_into != UINT32_MAX && protocol != UINT32_MAX && tcp_write != UINT32_MAX &&
-        stream_write != UINT32_MAX && shutdown != UINT32_MAX && udp_bind != UINT32_MAX);
+        stream_write != UINT32_MAX && shutdown != UINT32_MAX && udp_bind != UINT32_MAX && multicast_bind != UINT32_MAX);
     CHECK(xir_native_callable_verify(module, leaf) == XR_XIR_OK);
     const XrXirFunction *function = &module->functions[leaf];
     CHECK(function->parameter_count == 4 && function->result == XR_XIR_I64 && function->error_type == XR_XIR_NEVER);
@@ -219,6 +224,14 @@ static void verify_checked(const XrXirArtifact *artifact) {
     XrXirEffectFacts datagram = xr_xir_effects_read(effects, udp_bind);
     CHECK(datagram.status == XR_XIR_OK && datagram.control.suspend == XR_XIR_EFFECT_NONE &&
         datagram.control.throws == XR_XIR_EFFECT_NONE);
+    const XrXirFunction *multicast = &module->functions[multicast_bind];
+    CHECK(xir_native_callable_verify(module, multicast_bind) == XR_XIR_OK && multicast->parameter_count == 4 &&
+        multicast->parameters[0] == XR_XIR_STRING && multicast->parameters[1] == XR_XIR_I64 &&
+        multicast->parameters[2] == XR_XIR_I64 && multicast->parameters[3] == XR_XIR_BOOL &&
+        multicast->result == bind->result);
+    XrXirEffectFacts join = xr_xir_effects_read(effects, multicast_bind);
+    CHECK(join.status == XR_XIR_OK && join.control.suspend == XR_XIR_EFFECT_NONE &&
+        join.control.throws == XR_XIR_EFFECT_NONE);
     xr_xir_compile_effects_free(effects);
     reject_forged_leaf(module, leaf, "handshake");
     reject_forged_leaf(module, code, "__connIoCodx");
@@ -232,6 +245,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     reject_forged_leaf(module, stream_write, "__writeBytex");
     reject_forged_leaf(module, shutdown, "__shutdownDirectiox");
     reject_forged_leaf(module, udp_bind, "__udpBinx");
+    reject_forged_leaf(module, multicast_bind, "__udpMulticastBinx");
 }
 
 static void write_checked(XrXirCompileContext *context, const char *project, const char *entry,

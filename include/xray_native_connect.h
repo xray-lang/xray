@@ -114,6 +114,14 @@ typedef struct XrtNativeUdpBindCall {
 
 XRAY_API void xrt_native_net_udp_bind(const XrtNativeUdpBindCall *, uint32_t source);
 
+typedef struct XrtNativeUdpMulticastBindCall {
+    XrtNativeUdpBindCall bind;
+    int64_t ttl;
+    bool loopback;
+} XrtNativeUdpMulticastBindCall;
+
+XRAY_API void xrt_native_net_udp_multicast_bind(const XrtNativeUdpMulticastBindCall *, uint32_t source);
+
 typedef struct XrtNativeListenerCall {
     const XrtValueImage *image;
     uint32_t result_type;

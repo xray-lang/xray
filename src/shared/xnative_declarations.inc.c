@@ -1268,6 +1268,17 @@ static const XrNativeMemberDeclaration xr_native_net_udp_bind = {
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_udp_bind_parameters, 2, XR_NATIVE_TERM_NULLABLE_NET_CONN_STORAGE
 };
+static const XrNativeParameter xr_native_net_udp_multicast_bind_parameters[] = {
+    {"group", "string", XR_NATIVE_TERM_STRING, false, false, false},
+    {"port", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"ttl", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"loopback", "bool", XR_NATIVE_TERM_BOOL, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_net_udp_multicast_bind = {
+    1, "__udpMulticastBind", "(group: string, port: i64, ttl: i64, loopback: bool): __NetConnStorage?", "__NetConnStorage?", 0, 0, XR_NATIVE_RECEIVER_READ,
+    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
+    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_udp_multicast_bind_parameters, 4, XR_NATIVE_TERM_NULLABLE_NET_CONN_STORAGE
+};
 static const XrNativeParameter xr_native_net_listener_port_parameters[] = {
     {"listener", "NetListener", XR_NATIVE_TERM_NET_LISTENER, false, false, false},
 };
@@ -2033,6 +2044,7 @@ static const XrNativeCallableDeclaration xr_native_callables[] = {
     {XR_NATIVE_CALLABLE_NET_CONN_CLOSE, NULL, &xr_native_net_conn_close, NULL, false, "net", "stdlib/defs/core.def", {{248,108,59,195,141,193,21,154,247,84,11,9,90,243,38,20,141,57,155,65,178,5,198,80,9,123,118,84,140,125,153,29}}},
     {XR_NATIVE_CALLABLE_NET_LISTEN_FD, NULL, &xr_native_net_listen_fd, NULL, false, "net", "stdlib/defs/core.def", {{248,108,59,195,141,193,21,154,247,84,11,9,90,243,38,20,141,57,155,65,178,5,198,80,9,123,118,84,140,125,153,29}}},
     {XR_NATIVE_CALLABLE_NET_UDP_BIND, NULL, &xr_native_net_udp_bind, NULL, false, "net", "stdlib/defs/core.def", {{248,108,59,195,141,193,21,154,247,84,11,9,90,243,38,20,141,57,155,65,178,5,198,80,9,123,118,84,140,125,153,29}}},
+    {XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND, NULL, &xr_native_net_udp_multicast_bind, NULL, false, "net", "stdlib/defs/core.def", {{248,108,59,195,141,193,21,154,247,84,11,9,90,243,38,20,141,57,155,65,178,5,198,80,9,123,118,84,140,125,153,29}}},
     {XR_NATIVE_CALLABLE_NET_LISTENER_PORT, NULL, &xr_native_net_listener_port, NULL, false, "net", "stdlib/defs/core.def", {{248,108,59,195,141,193,21,154,247,84,11,9,90,243,38,20,141,57,155,65,178,5,198,80,9,123,118,84,140,125,153,29}}},
     {XR_NATIVE_CALLABLE_NET_CONN_FD, NULL, &xr_native_net_conn_fd, NULL, false, "net", "stdlib/defs/core.def", {{248,108,59,195,141,193,21,154,247,84,11,9,90,243,38,20,141,57,155,65,178,5,198,80,9,123,118,84,140,125,153,29}}},
     {XR_NATIVE_CALLABLE_NET_LISTENER_FD, NULL, &xr_native_net_listener_fd, NULL, false, "net", "stdlib/defs/core.def", {{248,108,59,195,141,193,21,154,247,84,11,9,90,243,38,20,141,57,155,65,178,5,198,80,9,123,118,84,140,125,153,29}}},

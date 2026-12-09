@@ -1327,6 +1327,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_NET_TCP_READ_OWNED && a.operation!=XR_RBC_VALUE_NET_STREAM_READ_OWNED &&
         a.operation!=XR_RBC_VALUE_NET_READ_INTO &&
         a.operation!=XR_RBC_VALUE_NET_LISTEN && a.operation!=XR_RBC_VALUE_NET_CONN_SET_DEADLINE &&
+        a.operation!=XR_RBC_VALUE_NET_UDP_MULTICAST_BIND &&
         a.operation!=XR_RBC_VALUE_HOST_EXEC_SHELL_SPAWN && a.operation!=XR_RBC_VALUE_HOST_PROCESS_SPAWN &&
         a.operation!=XR_RBC_VALUE_BUFFER_PTR_STORE &&
         a.operation!=XR_RBC_VALUE_BUFFER_PTR_COPY && a.operation!=XR_RBC_VALUE_BUFFER_PTR_MOVE &&
@@ -1825,6 +1826,18 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             type->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
             rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
             rbc_value_string_borrow_operand(module, code, a.other);
+    }
+    case XR_RBC_VALUE_NET_UDP_MULTICAST_BIND: {
+        const XrtValueImageType *type = rbc_value_host_nullable_element(module, code, a.result);
+        if (!owned || a.index != XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND || !type ||
+            type->kind != XRT_VALUE_CLASS || type->class_storage != XR_NATIVE_DECLARATION_NET_CONN_STORAGE ||
+            a.source || a.other || a.window || a.count != 4 || !code->arguments ||
+            a.first > code->argument_count || a.count > code->argument_count - a.first) return false;
+        const uint32_t *args = code->arguments + a.first;
+        return rbc_value_string_borrow_operand(module, code, args[0]) &&
+            rbc_value_scalar(code, function, args[1], XR_RBC_BITS) &&
+            rbc_value_scalar(code, function, args[2], XR_RBC_BITS) &&
+            rbc_value_scalar(code, function, args[3], XR_RBC_BITS);
     }
     case XR_RBC_VALUE_NET_SOCKET_FD: case XR_RBC_VALUE_NET_SOCKET_ERRNO: {
         if (!xr_rbc_module_code_owner(module) || a.other || a.window || a.first || a.count ||

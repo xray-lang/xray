@@ -997,6 +997,13 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_NET_UDP_BIND;
         access.index = (uint32_t)i->bits;
         break;
+    case XR_LIR_NET_UDP_MULTICAST_BIND:
+        access.operation = XR_RBC_VALUE_NET_UDP_MULTICAST_BIND;
+        access.index = (uint32_t)i->bits;
+        access.source = access.other = 0;
+        access.count = i->operand_count;
+        if (!rbc_lir_value_arguments(c, i->operands, access.count, &access.first)) return false;
+        break;
     case XR_LIR_NET_CONN_SET_DEADLINE:
         access.operation = XR_RBC_VALUE_NET_CONN_SET_DEADLINE;
         access.index = (uint32_t)i->bits;

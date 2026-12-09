@@ -607,10 +607,15 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 xr_lir_type_view(m, v->type, &result) == XR_LIR_OK && result.kind == XR_LIR_TYPE_NULLABLE &&
                 xr_lir_class_storage(m, result.element) == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE;
         }
-        case XR_LIR_NET_UDP_BIND: {
+        case XR_LIR_NET_UDP_BIND: case XR_LIR_NET_UDP_MULTICAST_BIND: {
+            const bool multicast = v->op == XR_LIR_NET_UDP_MULTICAST_BIND;
+            if (multicast) {
+                if (a != XR_LIR_STRING || b != XR_LIR_I64 || v->bits != XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND ||
+                    f->values[v->operands[2] - 1].type != XR_LIR_I64 || f->values[v->operands[3] - 1].type != XR_LIR_I1)
+                    return false;
+            } else if (a != XR_LIR_I64 || b != XR_LIR_STRING || v->bits != XR_NATIVE_CALLABLE_NET_UDP_BIND) return false;
             XrLirTypeView result;
-            return a == XR_LIR_I64 && b == XR_LIR_STRING && v->bits == XR_NATIVE_CALLABLE_NET_UDP_BIND &&
-                xr_lir_type_view(m, v->type, &result) == XR_LIR_OK && result.kind == XR_LIR_TYPE_NULLABLE &&
+            return xr_lir_type_view(m, v->type, &result) == XR_LIR_OK && result.kind == XR_LIR_TYPE_NULLABLE &&
                 xr_lir_class_storage(m, result.element) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
         }
         case XR_LIR_NET_LISTENER_PORT: case XR_LIR_NET_LISTENER_CODE:
@@ -1621,6 +1626,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_NET_RESOLVE && v->op != XR_LIR_NET_CONNECT &&
         v->op != XR_LIR_NET_CONN_CODE && v->op != XR_LIR_NET_CONN_IS_TLS && v->op != XR_LIR_NET_TLS_PROTOCOL &&
         v->op != XR_LIR_NET_CONN_CLOSE && v->op != XR_LIR_NET_LISTEN && v->op != XR_LIR_NET_UDP_BIND &&
+        v->op != XR_LIR_NET_UDP_MULTICAST_BIND &&
         v->op != XR_LIR_NET_LISTENER_PORT && v->op != XR_LIR_NET_LISTENER_CODE && v->op != XR_LIR_NET_LISTENER_CLOSE &&
         v->op != XR_LIR_NET_ACCEPT && v->op != XR_LIR_NET_ACCEPT_DEADLINE &&
         v->op != XR_LIR_NET_CONN_SET_DEADLINE && v->op != XR_LIR_NET_CONN_SHUTDOWN && v->op != XR_LIR_NET_TLS_HANDSHAKE &&

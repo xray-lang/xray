@@ -84,11 +84,13 @@ static bool source_net_declare(SourceContext *ctx) {
             return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "net connection storage identity is missing");
         const XrXirType connect[] = {XR_XIR_STRING, XR_XIR_I64, XR_XIR_I64}, connected[] = {storage->type};
         const XrXirType bind[] = {XR_XIR_I64, XR_XIR_STRING};
+        const XrXirType multicast[] = {XR_XIR_STRING, XR_XIR_I64, XR_XIR_I64, XR_XIR_BOOL};
         XrXirType datagram;
         if (!source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONNECT_FD, connect, 3, storage->type) ||
             !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE, connected, 1, XR_XIR_I64) ||
             !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=storage->type}, &datagram) ||
-            !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_UDP_BIND, bind, 2, datagram)) return false;
+            !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_UDP_BIND, bind, 2, datagram) ||
+            !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_UDP_MULTICAST_BIND, multicast, 4, datagram)) return false;
         SourceName *wrapper = find_name(ctx, ctx->names[m], "NetConn");
         if (wrapper) {
             XrXirType wire, received, buffer, protocol;

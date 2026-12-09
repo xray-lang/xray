@@ -29,6 +29,37 @@ fn wildcardOpens() throws(NetError) -> bool {
     return fd(wildcard) >= 0
 }
 
+fn rejectsMulticast(group: string, port: i64, ttl: i64) -> bool {
+    try {
+        close(udpMulticastBind(group, port, ttl))
+        return false
+    } catch (NetError.Invalid) {
+        return true
+    } catch (error) {
+        return false
+    }
+}
+
+fn multicastLifecycle(port: i64) throws(NetError) {
+    const group = "239.255.42.77"
+    assert(rejectsMulticast("127.0.0.1", port, 1))
+    assert(rejectsMulticast("239.255.42.256", port, 1))
+    assert(rejectsMulticast(group, 0, 1) && rejectsMulticast(group, 65536, 1))
+    assert(rejectsMulticast(group, port, -1) && rejectsMulticast(group, port, 256))
+    const baseline = runtime.finalizerCount()
+    const quiet = udpMulticastBind(group, port)
+    const loopback = udpMulticastBind(group, port, 0, true)
+    assert(fd(quiet) >= 0 && fd(loopback) >= 0 && fd(quiet) != fd(loopback))
+    assert(!isTLS(quiet) && !isTLS(loopback) && runtime.finalizerCount() == baseline + 2)
+    close(quiet)
+    assert(fd(loopback) >= 0 && runtime.finalizerCount() == baseline + 1)
+    close(loopback)
+    assert(fd(quiet) == -1 && fd(loopback) == -1 && runtime.finalizerCount() == baseline)
+    const replacement = udpBind(port)
+    close(replacement)
+    print("multicast-bind")
+}
+
 export fn bindLifecycle(port: i64, heldUdpPort: i64, ipv6: bool) throws(NetError) {
     assert(rejects(-1, "", true) && rejects(65536, "", true))
     assert(rejects(0, "not-an-address", false))
@@ -57,6 +88,7 @@ export fn bindLifecycle(port: i64, heldUdpPort: i64, ipv6: bool) throws(NetError
     }
     assert(runtime.finalizerCount() == baseline)
     print("datagram-bind")
+    multicastLifecycle(port)
 }
 """
 
@@ -65,7 +97,7 @@ def shipped_bind_module(root):
     text = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
     identity = text[text.index("export enum NetError"):text.index("fn _classify")]
     wrappers = text[text.index("export fn close("):text.index("export fn negotiatedProtocol(")]
-    bind = text[text.index("export fn udpBind("):text.index("fn _validIpv4MulticastGroup")]
+    bind = text[text.index("export fn udpBind("):text.index("fn _deadlineFromTimeout")]
     return "import runtime\n" + identity + wrappers + bind + PROBE
 
 
@@ -99,7 +131,7 @@ def main():
             options = dict(env, XRAY_WORKERS=workers)
             register = run_product([xray, "run", program], workspace, options)
             native = run_product([executable], workspace, options)
-            assert register.stdout == native.stdout == b"datagram-bind\n"
+            assert register.stdout == native.stdout == b"datagram-bind\nmulticast-bind\n"
             assert register.stderr == native.stderr == b""
             print(f"real UDP bind workers={workers} IPv6={ipv6} register/native: {register.stdout!r}")
 

@@ -3808,7 +3808,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status == XRT_MANAGED_OK) rbc_value_register(stack, activation, access.result)->bits = result;
         break;
     }
-    case XR_RBC_VALUE_NET_UDP_BIND: {
+    case XR_RBC_VALUE_NET_UDP_BIND: case XR_RBC_VALUE_NET_UDP_MULTICAST_BIND: {
+        const bool multicast = access.operation == XR_RBC_VALUE_NET_UDP_MULTICAST_BIND;
+        const uint32_t *args = multicast ? activation->code->arguments + access.first : NULL;
+        const uint32_t address_id = multicast ? args[0] : access.other;
+        const uint32_t port_id = multicast ? args[1] : access.source;
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
         const uint32_t type = activation->image->types[home->type - 1].nullable_element;
         XrtBoundClass binding = {0};
@@ -3818,12 +3822,17 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             status = rbc_value_net_binding(&classes, type, XR_NATIVE_DECLARATION_NET_CONN_STORAGE,
                 &stack->owned_net_connection, &binding);
         const XrtStringBacking *address = NULL;
-        if (status == XRT_MANAGED_OK) status = rbc_value_string_borrow(activation, access.other, &address);
+        if (status == XRT_MANAGED_OK) status = rbc_value_string_borrow(activation, address_id, &address);
         if (status != XRT_MANAGED_OK) break;
         const XrtHostNullableSlots output = {activation->frame, home->first_owner, home->temporary_first_owner,
             home->offset, home->temporary_offset + offsetof(XrtHostNullableOwner, owner)};
-        const int64_t port = xr_rbc_signed(rbc_value_register(stack, activation, access.source)->bits);
-        status = xrt_net_udp_bind(&output, binding, port, address);
+        const int64_t port = xr_rbc_signed(rbc_value_register(stack, activation, port_id)->bits);
+        if (multicast) {
+            const int64_t ttl = xr_rbc_signed(rbc_value_register(stack, activation, args[2])->bits);
+            const uint64_t loop = rbc_value_register(stack, activation, args[3])->bits;
+            if (loop > 1) return XR_RBC_INVALID;
+            status = xrt_net_udp_multicast_bind(&output, binding, address, port, ttl, loop != 0);
+        } else status = xrt_net_udp_bind(&output, binding, port, address);
         break;
     }
     case XR_RBC_VALUE_NET_LISTEN: {
