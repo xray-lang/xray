@@ -6,24 +6,37 @@
  *
  * lir_array_cell_cfg_cases.h - Physical Array Cell instances survive selected CFG edges
  */
+#include "lir/xlir_internal.h"
+
 static void byte_cell_invoke_landing(void) {
     enum { VALID, DOUBLE_RETIRE, WRONG_ELEMENT };
     for (unsigned mode = VALID; mode <= WRONG_ELEMENT; ++mode) {
         XrLirModule *m = NULL;
         OK(xr_lir_array_module_create(NULL, &m));
-        XrLirType error = try_error_type(m, "Failure");
+        XrLirType error = XR_LIR_TYPE_INVALID;
+        const XrLirRecordIdentity identity = {.module = "fixture", .module_length = 7,
+            .name = "Failure", .name_length = 7};
+        const XrLirSumVariant variant = {.name = "Missing", .name_length = 7};
+        OK(xr_lir_error_sum_type(m, &identity, NULL, 0, &variant, 1, &error));
         XrLirFunction leaf = {0};
         OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name = "leaf", .name_length = 4,
             .result = XR_LIR_UNIT, .error = error}, &leaf));
         OK(xr_lir_define_function(m, leaf));
-        XrLirBlock body = test_block(m, leaf, NULL, 0);
+        XrLirBlock body = {0};
+        OK(xr_lir_add_block(m, leaf, NULL, 0, &body));
         OK(xr_lir_set_entry(m, leaf, body));
         XrLirInstruction ret = {.op = XR_LIR_RET, .type = XR_LIR_UNIT};
         OK(xr_lir_set_terminator(m, body, &ret));
 
-        XrLirFunction caller = test_function(m, "caller", NULL, 0, XR_LIR_UNIT);
-        XrLirBlock call = test_block(m, caller, NULL, 0), success = test_block(m, caller, NULL, 0);
-        XrLirBlock failed = test_block(m, caller, &error, 1), panic = test_block(m, caller, &error, 1);
+        XrLirFunction caller = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name = "caller", .name_length = 6,
+            .result = XR_LIR_UNIT}, &caller));
+        OK(xr_lir_define_function(m, caller));
+        XrLirBlock call = {0}, success = {0}, failed = {0}, panic = {0};
+        OK(xr_lir_add_block(m, caller, NULL, 0, &call));
+        OK(xr_lir_add_block(m, caller, NULL, 0, &success));
+        OK(xr_lir_add_block(m, caller, &error, 1, &failed));
+        OK(xr_lir_add_block(m, caller, &error, 1, &panic));
         OK(xr_lir_set_entry(m, caller, call));
         uint32_t constructor = 0;
         XrLirType element = mode == WRONG_ELEMENT ? XR_LIR_I64 : XR_LIR_U8;
