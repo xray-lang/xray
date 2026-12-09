@@ -6978,7 +6978,7 @@ print(a[0], a[1])           // head head
 ```
 <!-- /xr-source -->
 
-同源 Array 清单保留完整32成员：30个实例方法、1个静态方法和1个属性。当前结构化声明准入27个成员（25个实例方法、withCapacity和capacity）；sort当前仅接Array<i64>的零实参升序调用，比较器与其它元素类型仍拒绝。未准入的五个实例方法为iterator、entriesIterator、ptr、mutPtr和toString。操作身份来自 `stdlib/types/array.xr` 的同源结构化声明，名字只用于查找。准入是编译/执行边界，完整安全、资源与性能资格仍须各批实际证据。
+同源 Array 清单保留全部 32 个成员，包括 30 个实例方法、1 个静态方法和 1 个属性。当前准入 28 个成员，包括 26 个实例方法、withCapacity 和 capacity。sort 当前仅接收 Array<i64> 的零实参升序调用，比较器与其他元素类型仍拒绝。toString 复用现役 Array 容器显示。未准入的四个实例方法为 iterator、entriesIterator、ptr 和 mutPtr。操作身份来自 `stdlib/types/array.xr` 的同源结构化声明，名字只用于查找。准入是编译和执行边界，完整安全、资源与性能资格仍须各批实际证据。
 
 这些 READ 回调/查询先取得 receiver 的拥有式快照，再按源码顺序各求实参一次；reduce 的顺序为 receiver、callback、initial。map/filter/forEach 按递增索引执行，可接受声明允许的省略尾 index 回调；find/findIndex/every/some 按单元素 bool 回调短路。空 reduce 返回 initial，空 every 为 true，空 some/contains 为 false，无匹配 find 为 none、findIndex/indexOf 为 -1。contains/indexOf 在定义处要求 T:Equal；join 本片只支持 string/bool/rune/已准入数值，separator 默认为空字符串并保留 UTF-8/NUL 字节。ref clear 使用既有可写 place 与写回合同，复制值保持独立。回调继续使用普通间接调用的 throw/panic/suspend/取消与所有权管线，不能从未来实例补足约束。本段冻结操作合同，完整回归、安全、OOM 与物理释放资格以实际批次证据为准。
 

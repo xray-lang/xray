@@ -233,6 +233,7 @@ def array_recipe_contracts(binder):
         'ARRAY_CONTAINS': ('contains', 'READ', f'(value: {binder}) -> bool', ordinary, 'owned'),
         'ARRAY_INDEX_OF': ('indexOf', 'READ', f'(value: {binder}) -> i64', ordinary, 'owned'),
         'ARRAY_JOIN': ('join', 'READ', '(separator?: string) -> string', ordinary, 'owned'),
+        'ARRAY_TO_STRING': ('toString', 'READ', '() -> string', ordinary, 'owned'),
         'ARRAY_CLEAR': ('clear', 'REF', '()', ordinary, 'unit'),
         'ARRAY_REVERSE': ('reverse', 'REF', f'() -> Array<{binder}>', ordinary, 'owned'),
         'ARRAY_SORT': ('sort', 'REF', f'(compareFn?: fn(a: {binder}, b: {binder}) -> i64) -> Array<{binder}>', ordinary, 'owned'),

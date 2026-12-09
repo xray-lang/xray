@@ -132,8 +132,15 @@ class NativeDeclarations(unittest.TestCase):
                          ('READ', 'owned', 0, 'ARRAY_ENTRIES', 'ARRAY_INDEX_ELEMENT'))
         clear = next(member for member in members if member.name == 'clear')
         self.assertEqual((clear.receiver, clear.ownership, clear.result), ('REF', 'unit', ('tuple', ())))
+        display = next(member for member in members if member.name == 'toString')
+        self.assertEqual((display.receiver, display.ownership, len(display.parameters),
+                          display.operation, schema.simple_term(display.result, 'T')),
+                         ('READ', 'owned', 0, 'ARRAY_TO_STRING', 'STRING'))
+        with self.assertRaises(ValueError):
+            schema.parse_source(self.source.replace('toString() -> string', 'toString(separator: string) -> string'),
+                                self.prelude)
         self.assertEqual({m.name for m in members if m.operation == 'NONE'},
-                         {'ptr', 'mutPtr', 'toString',
+                         {'ptr', 'mutPtr',
                           'iterator', 'entriesIterator'})
 
     def test_binary64_owned_text_conversion_contract(self):

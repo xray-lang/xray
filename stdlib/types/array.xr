@@ -67,6 +67,7 @@ struct Array<T> {
     ref repeatFrom(distance: i64, count: i64) -> Array<u8>
     // All arrays, including Array<byte>, render the "[a, b]" container form.
     // Decode UTF-8 byte arrays explicitly with string.fromUtf8().
+    // @native-operation ARRAY_TO_STRING allocation=may_heap failures=allocation,retain,limit ownership=owned
     toString() -> string
     // Iteration protocol — used by for-in lowering. Users can also
     // call them directly; iterator()/next() yields elements, while

@@ -1404,6 +1404,7 @@ static bool source_range_is(SourceContext *ctx,XrXirType type);
 static bool source_range_length(SourceContext *ctx,AstNode *node,SourceValue receiver,SourceValue *value);
 static bool source_range_index(SourceContext *ctx,AstNode *node,SourceValue receiver,AstNode *index,SourceValue *value);
 static bool source_mem_length(SourceContext *ctx,AstNode *node,SourceValue receiver,SourceValue *value);
+static bool source_scalar_text(SourceContext *, AstNode *, SourceValue, XrHirCastRole, SourceValue *);
 #include "xxir_source_array.inc.c"
 #include "xxir_source_pointer.inc.c"
 static bool source_hash_for_each(SourceContext *ctx, AstNode *node, const SourceValue *evaluated,
@@ -1521,7 +1522,6 @@ static SourceName *source_builtin_value(SourceContext *ctx, AstNode *node, const
     return intrinsic && intrinsic->id == XR_CORE_BUILTIN_ASSERT ?
         source_core_assertion(ctx, node, intrinsic->id) : NULL;
 }
-static bool source_scalar_text(SourceContext *ctx,AstNode *node,SourceValue input,XrHirCastRole role,SourceValue *value);
 static bool source_string_conversion(SourceContext *, AstNode *, SourceValue, XrHirCastRole, SourceValue *);
 #include "xxir_source_rune.inc.c"
 #include "xxir_source_json_class_decode.inc.c"

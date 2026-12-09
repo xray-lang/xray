@@ -111,6 +111,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             ("contains", "ARRAY_CONTAINS", "read", "owned", ordinary),
             ("indexOf", "ARRAY_INDEX_OF", "read", "owned", ordinary),
             ("join", "ARRAY_JOIN", "read", "owned", ordinary),
+            ("toString", "ARRAY_TO_STRING", "read", "owned", ordinary),
             ("map", "ARRAY_MAP", "read", "owned", callback),
             ("filter", "ARRAY_FILTER", "read", "owned", callback),
             ("reduce", "ARRAY_REDUCE", "read", "owned", callback),
@@ -131,8 +132,8 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                 self.assertEqual(ownership, entry["ownership"])
                 self.assertEqual(failures, entry["failures"])
         unadmitted = [entry for entry in members if not entry["xir_admitted"]]
-        self.assertEqual(5, len(unadmitted))
-        self.assertEqual({"ptr", "mutPtr", "toString",
+        self.assertEqual(4, len(unadmitted))
+        self.assertEqual({"ptr", "mutPtr",
                           "iterator", "entriesIterator"}, {entry["name"] for entry in unadmitted})
         self.assertTrue(all(entry["operation"] == "NONE" for entry in unadmitted))
         self.assertTrue(all(entry["allocation"] == "unknown" for entry in unadmitted))

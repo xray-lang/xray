@@ -361,6 +361,16 @@ static bool source_array_call(SourceContext *ctx, AstNode *node, const SourceVal
         (call->arg_count && !call->arguments))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array method requires its declared arguments");
     switch (member->operation) {
+    case XR_NATIVE_OPERATION_ARRAY_TO_STRING: {
+        if (call->arg_count)
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array toString takes no arguments");
+        SourceValue array;
+        if (evaluated) array = *evaluated;
+        else if (!expression(ctx, access->object, &array)) return false;
+        return source_scalar_text(ctx, node, array, XR_HIR_CAST_TEXT, value) &&
+            source_array_member_reference(ctx, node, member) &&
+            source_array_call_signature(ctx, node, &(SourceNativeCallShape){array.type, NULL, 0}, value->type);
+    }
     case XR_NATIVE_OPERATION_ARRAY_BYTE_APPEND: case XR_NATIVE_OPERATION_ARRAY_BYTE_REPEAT:
         return source_byte_array_call(ctx,node,member,value);
     case XR_NATIVE_OPERATION_ARRAY_RESERVE: {
