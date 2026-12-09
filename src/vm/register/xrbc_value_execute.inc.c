@@ -2161,7 +2161,7 @@ static XrtManagedStatus rbc_value_host_directory(XrRbcStack *stack,
 }
 
 static XrtManagedStatus rbc_value_host_pipe_open(const XrRbcModule *module, XrRbcStack *stack,
-    RbcValueActivation *activation, uint32_t value, uint32_t source) {
+    RbcValueActivation *activation, uint32_t value, uint32_t source, uint64_t *fault) {
     RbcValuePayload output;
     XrtManagedStatus status = rbc_value_payload(module, stack, rbc_value_origin(activation, value), &output);
     if (status != XRT_MANAGED_OK) return status;
@@ -2171,7 +2171,11 @@ static XrtManagedStatus rbc_value_host_pipe_open(const XrRbcModule *module, XrRb
     const XrtValueImageType *pair = &image->types[optional->nullable_element - 1];
     const XrtValueImageSlot *fields = image->slots + pair->first_field;
     int64_t ends[2] = {0};
-    bool opened = xrt_native_pipe_open(&ends[0], &ends[1], source);
+    bool opened = false;
+    if (fault) {
+        *fault = xrt_native_pipe_open_checked(&ends[0], &ends[1], &opened, source);
+        if (*fault) return XRT_MANAGED_OK;
+    } else opened = xrt_native_pipe_open(&ends[0], &ends[1], source);
     memset(output.address, 0, output.size);
     if (opened) {
         uint8_t *payload = output.address + optional->nullable_payload;
@@ -2229,6 +2233,7 @@ static XrRbcStatus rbc_value_report_managed_failure(XrRbcStack *stack, const XrR
     const XrRbcValueCode *code, XrRbcValueAccess access, uint32_t source) {
     const XrRbcRegister *fault = rbc_value_scalar_place(stack,frame,code,access.source);
     if (!fault || !fault->bits) return XR_RBC_INVALID;
+    if (access.index == XR_LIR_MANAGED_PIPE_OPEN) xrt_native_pipe_open_failure(fault->bits);
     if (access.index == XR_LIR_MANAGED_NULL_UNWRAP) {
         if (fault->bits != 1) return XR_RBC_INVALID;
         xrt_null_unwrap(source);
@@ -3782,8 +3787,12 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth - 1].pc = pc - 1;
         return XR_RBC_OK;
     }
+    case XR_RBC_VALUE_CHECKED_PIPE_OPEN:
+        status = rbc_value_host_pipe_open(module, stack, activation, access.result, source,
+            &stack->slots[stack->frames[activation->depth - 1].base + access.window].bits);
+        break;
     case XR_RBC_VALUE_HOST_PIPE_OPEN:
-        status = rbc_value_host_pipe_open(module, stack, activation, access.result, source);
+        status = rbc_value_host_pipe_open(module, stack, activation, access.result, source, NULL);
         break;
     case XR_RBC_VALUE_HOST_PIPE_READ: case XR_RBC_VALUE_HOST_PIPE_WRITE: {
         bool write = access.operation == XR_RBC_VALUE_HOST_PIPE_WRITE;

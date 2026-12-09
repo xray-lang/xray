@@ -210,6 +210,55 @@ XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, ui
     return true;
 }
 
+enum { PIPE_OPEN_MANAGED = 1, PIPE_OPEN_HOST, PIPE_OPEN_TASK_CANCELLED };
+
+XRAY_API uint64_t xrt_native_pipe_open_checked(int64_t *read_token, int64_t *write_token,
+    bool *opened, uint32_t source) {
+    XR_CHECK(read_token && write_token && read_token != write_token && opened,
+        "checked pipe open has distinct, verified output fields");
+    XrtHostPipeOpenResult result = xrt_host_pipe_open(source);
+    if (result.cancelled.kind == XRT_TASK_CANCELLED)
+        return ((uint64_t)result.cancelled.source_id << 32) | PIPE_OPEN_TASK_CANCELLED;
+    if (result.managed != XRT_MANAGED_OK)
+        return ((uint64_t)result.source << 32) | ((uint32_t)result.managed << 8) | PIPE_OPEN_MANAGED;
+    if (result.host != XR_OS_IO_OK)
+        return ((uint64_t)result.source << 32) | ((uint32_t)result.host << 8) | PIPE_OPEN_HOST;
+    *opened = result.read_token != 0;
+    if (*opened) {
+        *read_token = result.read_token;
+        *write_token = result.write_token;
+    }
+    return 0;
+}
+
+_Noreturn XRAY_API void xrt_native_pipe_open_failure(uint64_t failure) {
+    uint32_t source = (uint32_t)(failure >> 32), code = (uint32_t)failure >> 8;
+    XrtHostPipeOpenResult result = {.source=source};
+    switch (failure & 255u) {
+    case PIPE_OPEN_MANAGED:
+        XR_CHECK(code && code <= XRT_MANAGED_DUPLICATE_KEY, "checked pipe allocation failed");
+        result.managed = (XrtManagedStatus)code;
+        break;
+    case PIPE_OPEN_HOST:
+        XR_CHECK(code && code <= XR_OS_IO_CLOCK_FAILURE, "checked host pipe open failed");
+        result.host = (XrOsIoStatus)code;
+        break;
+    case PIPE_OPEN_TASK_CANCELLED: {
+        /* The first request fixes the scope for this task. Ordinary cleanup
+         * masks delivery and does not replace that request. */
+        XrtTask *task = xrt_task_current(xrt_execution_tasks());
+        XR_CHECK(!code && task && task->cancel_delivered, "pipe open delivered its task cancellation");
+        result.cancelled = (XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=source,
+            .cancel_scope=task->cancel_scope};
+        break;
+    }
+    default:
+        XR_CHECK(false, "checked pipe failure has a producer");
+    }
+    xrt_host_pipe_open_raise(&result);
+    XR_UNREACHABLE();
+}
+
 static XrOsIoStatus pipe_close_endpoint(XrtHostPipes *pipes, XrtBillingOwner *billing,
     int64_t token, const XrOsPipeEnd *required, bool *closed) {
     *closed = false;

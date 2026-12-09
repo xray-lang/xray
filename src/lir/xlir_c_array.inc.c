@@ -482,6 +482,12 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         return;
     }
     if (v->op == XR_LIR_MANAGED_FAILURE) {
+        if (v->bits == XR_LIR_MANAGED_PIPE_OPEN) {
+            c_text(c, "    xrt_native_pipe_open_failure(");
+            c_value(c, v->operands[0]);
+            c_text(c, ");\n");
+            return;
+        }
         if (v->bits == XR_LIR_MANAGED_NULL_UNWRAP) {
             c_format(c, "    xrt_null_unwrap(UINT32_C(%" PRIu32 "));\n", source);
             return;

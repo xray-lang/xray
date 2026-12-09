@@ -55,8 +55,21 @@ def main() -> None:
         shutil.copytree(root / "stdlib", stdlib)
         with (stdlib / "os/os.xr").open("ab") as module:
             module.write(b"\n" + (fixtures / "capture_close_observer.xr").read_bytes())
+        with (stdlib / "sys/sys.xr").open("ab") as module:
+            module.write(b"\n" + (fixtures / "guarded_open_observer.xr").read_bytes())
         capture_env = dict(env, XRAY_STDLIB_PATH=str(stdlib))
         cases.append(("capture_close", b"capture pipe endpoint roles\n", []))
+        cases.append(("guarded_open", b"pipe open cleanup\nclosed both ends\n", []))
+        if os.name == "posix":
+            cases.append(("guarded_open_exhaustion", b"pipe open cleanup\npipe open cleanup\nrecovered both ends\n",
+                          [sys.executable, "-c", limit_descriptors]))
+        guarded_c = work / "guarded-pipe-source.c"
+        emitted_guard = run([binary, "build", "-c", fixtures / "guarded_open.xr", "-o", guarded_c],
+                            work, "guarded-source", capture_env)
+        assert emitted_guard[0] == 0 and not emitted_guard[2], emitted_guard
+        generated_guard = guarded_c.read_text(encoding="utf-8")
+        assert generated_guard.count("xrt_native_pipe_open_checked(") == 1
+        assert generated_guard.count("xrt_native_pipe_open_failure(") == 1
         generated = work / "pipe-source.c"
         emitted = run([binary, "build", "-c", fixtures / "roundtrip.xr", "-o", generated], work, "source")
         assert emitted[0] == 0 and not emitted[2]
@@ -68,7 +81,7 @@ def main() -> None:
             cwd.mkdir()
             source = fixtures / f"{name}.xr"
             program = cwd / ("probe.exe" if os.name == "nt" else "probe")
-            case_env = capture_env if name == "capture_close" else env
+            case_env = capture_env if name in {"capture_close", "guarded_open", "guarded_open_exhaustion"} else env
             runtime_env = dict(case_env, XRAY_WORKERS="1") if name in {"read_cancel", "write_cancel"} else case_env
             vm = run([*wrapper, binary, "run", source], cwd, "vm", runtime_env)
             built = run([binary, "build", "--native", source, "-o", program], cwd, "build", case_env)

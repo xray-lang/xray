@@ -1,0 +1,7 @@
+import sys
+
+var ends = sys.openPipeThroughCleanupForProbe()
+assert(ends != null)
+var pipe = sys.Pipe(ends!.0, ends!.1)
+assert(pipe.close())
+print("closed both ends")

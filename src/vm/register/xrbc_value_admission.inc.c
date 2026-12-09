@@ -1240,11 +1240,13 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     bool directory = (a.operation >= XR_RBC_VALUE_HOST_DIRECTORY_FRAME &&
         a.operation <= XR_RBC_VALUE_HOST_DIRECTORY_FAIL && !receiver) ||
         a.operation == XR_RBC_VALUE_CHECKED_ARRAY_PUSH;
-    bool aggregate = a.operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE ||
-        (receiver && a.index < code->access_count && code->accesses[a.index].operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE);
+    XrRbcValueOperation origin = receiver && a.index < code->access_count ?
+        code->accesses[a.index].operation : a.operation;
+    bool register_guard = origin == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE ||
+        origin == XR_RBC_VALUE_CHECKED_PIPE_OPEN;
     bool checked = rbc_value_checked_primitive(a.operation);
     bool push_status = a.operation == XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS;
-    bool requires_frame = directory || push_status || ((receiver || checked) && !aggregate) ||
+    bool requires_frame = directory || push_status || ((receiver || checked) && !register_guard) ||
         (a.operation == XR_RBC_VALUE_MANAGED_FAILURE && a.other);
     if ((directory || receiver || checked || push_status || a.operation == XR_RBC_VALUE_MANAGED_FAILURE) &&
         (!xr_rbc_module_code_owner(module) || (directory && !code->directory_frame_source) ||
@@ -1917,6 +1919,13 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return owned && !function->cleanup_only && !a.source && !a.other && !a.first && !a.count && !a.window &&
             a.index == XR_NATIVE_CALLABLE_SYS_PIPE_OPEN && xr_rbc_module_code_owner(module) &&
             rbc_value_pipe_open_home(module, code, a.result);
+    case XR_RBC_VALUE_CHECKED_PIPE_OPEN:
+        return owned && !function->cleanup_only && !a.source && !a.first && a.count <= 1 &&
+            a.index == XR_NATIVE_CALLABLE_SYS_PIPE_OPEN && xr_rbc_module_code_owner(module) &&
+            rbc_value_pipe_open_home(module, code, a.result) &&
+            rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
+            a.window < function->register_count && rbc_register_kind(function, a.window) == XR_RBC_CALL_WINDOW &&
+            rbc_checked_receivers(module, function, code, pc, (uint32_t)index, a);
     case XR_RBC_VALUE_HOST_PIPE_READ:
         return owned && !function->cleanup_only && !a.first && !a.count && !a.window &&
             a.index == XR_NATIVE_CALLABLE_SYS_PIPE_READ && xr_rbc_module_code_owner(module) &&
@@ -2095,7 +2104,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_kind(module,code,receiver) == XRT_VALUE_ARRAY_STRING;
     }
     case XR_RBC_VALUE_MANAGED_FAILURE: {
-        if (a.result || a.index > XR_LIR_MANAGED_NULL_UNWRAP || (a.index && a.other) ||
+        if (a.result || a.index > XR_LIR_MANAGED_PIPE_OPEN || (a.index && a.other) ||
             !rbc_value_scalar(code,function,a.source,XR_RBC_BITS)) return false;
         if (!a.other) return true;
         if (!code->directory_frame_source || !pc || !rbc_value_scalar(code,function,a.other,XR_RBC_BITS))

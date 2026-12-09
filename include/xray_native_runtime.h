@@ -201,9 +201,20 @@ XRAY_API int64_t xrt_runtime_live_objects(uint32_t source_id);
 /* Read process-wide live backing bytes owned by shared synchronization objects. */
 XRAY_API int64_t xrt_runtime_shared_bytes(uint32_t source_id);
 
+#ifdef __cplusplus
+#define XRT_NORETURN [[noreturn]]
+#else
+#define XRT_NORETURN _Noreturn
+#endif
+
 /* Open both endpoints together. The active root owns their OS handles.
  * A false result leaves the two distinct token fields untouched. */
 XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, uint32_t source_id);
+/* A checked open publishes endpoint tokens only on success. The caller
+ * must run its registered cleanup before raising a nonzero result. */
+XRAY_API uint64_t xrt_native_pipe_open_checked(int64_t *read_token, int64_t *write_token,
+    bool *opened, uint32_t source_id);
+XRT_NORETURN XRAY_API void xrt_native_pipe_open_failure(uint64_t failure);
 XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source_id);
 XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token, uint32_t source_id);
 
@@ -213,11 +224,6 @@ XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token
 // bindings, codes or ids violate host preconditions and abort. Embedded roots
 // capture facts for the host; standalone roots render once and exit with 1,
 // even if the diagnostic sink fails. No guest cleanup or exit callback runs.
-#ifdef __cplusplus
-#define XRT_NORETURN [[noreturn]]
-#else
-#define XRT_NORETURN _Noreturn
-#endif
 XRT_NORETURN XRAY_API void xrt_arithmetic_panic(uint32_t code, uint32_t source_id);
 XRAY_API uint32_t xrt_native_rune_from_i64(int64_t value, uint32_t source_id);
 XRAY_API bool xrt_native_rune_is_whitespace(uint64_t value, uint32_t source_id);

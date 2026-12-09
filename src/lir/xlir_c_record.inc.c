@@ -49,7 +49,7 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_LOAD_AVERAGE || v->op == XR_LIR_HOST_DIRECTORY ||
         v->op == XR_LIR_HOST_PROCESS_SIGNAL || v->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
         v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT || v->op == XR_LIR_HOST_CHDIR || v->op == XR_LIR_HOST_CHMOD ||
-        v->op == XR_LIR_HOST_PIPE_OPEN || v->op == XR_LIR_HOST_PIPE_CLOSE ||
+        v->op == XR_LIR_HOST_PIPE_OPEN || v->op == XR_LIR_CHECKED_PIPE_OPEN || v->op == XR_LIR_HOST_PIPE_CLOSE ||
         v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
         (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
         v->op == XR_LIR_CLASS_SCALAR_WRITE || v->op == XR_LIR_CLASS_STRING_WRITE ||
@@ -346,7 +346,24 @@ static void c_record_value_copy_end(LirC *c, const XrLirValueHome *home, uint32_
         home->offset, home->temporary_offset, home->size, home->temporary_offset, home->size);
 }
 
+static void c_checked_pipe_open(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    const XrLirModule *module = c->request->module;
+    XrLirBlockView normal, failure;
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &normal);
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failure);
+    uint32_t result = normal.parameters[0], fault = failure.parameters[0];
+    c_format(c, "    { bool xrl_opened;\n      v%" PRIu32 " = (%s){0};\n"
+        "      v%" PRIu32 " = xrt_native_pipe_open_checked(&v%" PRIu32 ".payload.f0, &v%" PRIu32 ".payload.f1, "
+        "&xrl_opened, UINT32_C(%" PRIu32 "));\n      if (!v%" PRIu32 ") { v%" PRIu32 ".tag = xrl_opened;\n",
+        result, c_type(c, v->type), fault, result, result, source, fault, result);
+    c_edge(c, &v->edges[0], 1, source, 1);
+    c_text(c, "      } else {\n");
+    c_edge(c, &v->edges[1], 2, source, 1);
+    c_text(c, "      }\n    }\n");
+}
+
 static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    if (v->op == XR_LIR_CHECKED_PIPE_OPEN) { c_checked_pipe_open(c, v, source); return; }
     if (v->op == XR_LIR_HOST_PIPE_OPEN) {
         c_text(c, "    ");
         c_value(c, v->result);

@@ -992,6 +992,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_HOST_DIRECTORY_FRAME;
         c->value_code->directory_frame_source = c->current_source_id;
         break;
+    case XR_LIR_CHECKED_PIPE_OPEN:
+        *handled = true;
+        access.operation = XR_RBC_VALUE_CHECKED_PIPE_OPEN;
+        access.index = (uint32_t)i->bits;
+        return rbc_lir_checked_primitive(c, i, access);
     case XR_LIR_CHECKED_CHANNEL_NEW: case XR_LIR_CHECKED_CHANNEL_FIELD:
         *handled = true;
         access.operation = i->op == XR_LIR_CHECKED_CHANNEL_FIELD ? XR_RBC_VALUE_CHECKED_CHANNEL_FIELD :

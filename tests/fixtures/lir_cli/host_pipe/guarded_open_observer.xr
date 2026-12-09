@@ -1,0 +1,4 @@
+export fn openPipeThroughCleanupForProbe() -> (i64, i64)? {
+    defer { print("pipe open cleanup") }
+    return __pipeOpen()
+}

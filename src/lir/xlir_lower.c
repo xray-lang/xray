@@ -2633,6 +2633,13 @@ static bool lower_guarded_unit_call(const Lower *c, const XrXirFunction *f, cons
         callable->result == XR_XIR_UNIT && callable->element == XR_XIR_NEVER;
 }
 
+static bool lower_cleanup_pipe_open(const Lower *c, const XrXirInstruction *op) {
+    uint32_t fields[2] = {0};
+    return op && op->op == XR_XIR_CALL && !op->args[1] && op->immediate >= 0 &&
+        (uint64_t)op->immediate < c->source->function_count &&
+        lower_host_abi(c, (uint32_t)op->immediate, fields) == XR_NATIVE_HOST_PIPE_OPEN;
+}
+
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
     const XrXirInstruction *op, bool cleanup_body, uint8_t **local_uses) {
     if (op->op == XR_XIR_TASK_CHECK_CANCELLED || op->op == XR_XIR_TASK_YIELD) return true;
@@ -2669,7 +2676,9 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
                 (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
     }
     if (lexical_defer) {
-        if (lower_guarded_unit_call(c, f, op, frontier)) return true;
+        if (lower_cleanup_pipe_open(c, op) || lower_guarded_unit_call(c, f, op, frontier)) return true;
+        if (op->op == XR_XIR_RETURN && lower_cleanup_pipe_open(c, lower_place_definition(f, op->args[0])))
+            return true;
         if ((op->op == XR_XIR_CALL || op->op == XR_XIR_CALL_INDIRECT) &&
             lower_managed_append_target(c, f, op, frontier)) return true;
         /* The object and field place instructions describe the receiver and
@@ -5472,6 +5481,17 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     uint32_t frontier = f->source->blocks[b].frontier;
     if (lower_lexical_defer_frontier(f->source, frontier)) {
+        if (lower_cleanup_pipe_open(c, op)) {
+            LowerGuardOwners owners = {0};
+            XrLirInstruction check = {.op=XR_LIR_CHECKED_PIPE_OPEN,.type=lower_type(c, op->type),
+                .bits=XR_NATIVE_CALLABLE_SYS_PIPE_OPEN,.source=lower_call_point(c)};
+            bool good = lower_guard_owners(f, f->blocks[b], &owners) &&
+                lower_checked_managed(f, b, f->source->parameter_count + i, check, &owners);
+            xr_free(owners.types);
+            xr_free(owners.values);
+            xr_free(owners.forward);
+            return good;
+        }
         if (lower_guarded_unit_call(c, f->source, op, frontier)) {
             XrLirValue arguments[2];
             if (!lower_build(c, xr_lir_function_parameter(c->module, f->function, 1, &arguments[0])) ||
