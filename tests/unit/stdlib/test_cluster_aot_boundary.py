@@ -137,7 +137,10 @@ class ClusterAotBoundaryTests(unittest.TestCase):
         self.assertIn("endpoint!.ready.trySend(1)", cluster_xr)
         self.assertIn("fn _readPeerFrame(runtimeToken: i64, peerGeneration: i64,", cluster_xr)
         self.assertIn("peer.queuedBytes >= OUTPUT_QUEUE_HIGH_WATERMARK_BYTES", cluster_xr)
-        self.assertIn("Coro.yield()", cluster_xr)
+        writer = cluster_xr.split("fn _peerWriteLoop(", 1)[1].split("\nfn _drivePeer(", 1)[0]
+        self.assertIn("rearm.trySend(1)", writer)
+        self.assertIn("Task.yieldNow()", writer)
+        self.assertLess(writer.index("rearm.trySend(1)"), writer.index("Task.yieldNow()"))
         self.assertIn("kind == FRAME_CORO_EXIT", cluster_xr)
         self.assertIn("fn _advanceMissedHeartbeat", cluster_xr)
         self.assertIn("var peers = _peerTransportHealthSnapshots(token)", cluster_xr)
