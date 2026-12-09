@@ -386,6 +386,7 @@ def parse_source(source, prelude):
                 'FLOAT_FLOOR': ('floor', '() -> i64', 'no_heap', 'numeric_range'),
                 'FLOAT_CEIL': ('ceil', '() -> i64', 'no_heap', 'numeric_range'),
                 'FLOAT_ROUND': ('round', '() -> i64', 'no_heap', 'numeric_range'),
+                'FLOAT_SQRT': ('sqrt', '() -> f64', 'no_heap', 'none'),
                 'FLOAT_IS_NAN': ('isNaN', '() -> bool', 'no_heap', 'none')},
             14: {'BOOL_TO_STRING': ('toString', '() -> string', 'may_heap', 'allocation,retain,limit'),
                  'BOOL_TRY_PARSE': ('tryParse', '(text: string) -> bool?', 'may_heap', 'allocation,retain,limit')},
@@ -1126,6 +1127,7 @@ INTRINSICS = (
     (2, 'string', 'STRING_STARTS_WITH', 'READ', True, 'xr_xir_string_starts_with'),
     (3, 'string', 'STRING_ENDS_WITH', 'READ', True, 'xr_xir_string_ends_with'),
     (4, 'string', 'STRING_SLICE', 'READ', True, 'xr_xir_string_slice'),
+    (5, 'f64', 'FLOAT_SQRT', 'READ', True, 'xrt_f64_sqrt'),
 )
 
 

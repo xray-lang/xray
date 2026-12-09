@@ -19,6 +19,7 @@ class f64 {
     ceil() -> i64
     // @native-operation FLOAT_ROUND allocation=no_heap failures=numeric_range ownership=owned
     round() -> i64
+    // @native-operation FLOAT_SQRT allocation=no_heap failures=none ownership=owned
     sqrt() -> f64
     pow(exp: f64) -> f64
     // @native-operation FLOAT_IS_NAN allocation=no_heap failures=none ownership=owned

@@ -1,0 +1,12 @@
+fn root(x: f64) -> f64 { return x.sqrt() }
+
+fn length(x: f64, y: f64) -> f64 {
+    return (x * x + y * y).sqrt()
+}
+
+const compileTime = comptime root(81.0)
+print(length(3.0, 4.0))
+print(compileTime)
+print(root(-0.0))
+print(root(-1.0))
+print(root(1.0 / 0.0))

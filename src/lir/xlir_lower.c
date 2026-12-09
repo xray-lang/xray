@@ -133,7 +133,7 @@ typedef struct Lower {
     /* Per Checked function: consuming twin and LOWER_FORMAL_* per formal. */
     XrLirFunction *consuming;
     uint8_t **consumed;
-    XrLirFunction nullable_equal[XR_LIR_STRING + 1], math_lerp;
+    XrLirFunction nullable_equal[XR_LIR_STRING + 1], math_lerp, math_sqrt;
     XrXirType json_scalar_array_element[XR_XIR_JSON_ARM_COUNT];
     XrLirFunction json_scalar_array[XR_XIR_JSON_ARM_COUNT];
     XrLirType json_scalar_map_type[XR_XIR_JSON_ARM_COUNT];
@@ -1043,9 +1043,11 @@ static uint32_t lower_string_test_selector(XrNativeIntrinsicImplementation imple
     }
 }
 
-static XrLirOp lower_string_intrinsic_operation(const XrXirInstruction *instruction) {
+static XrLirOp lower_intrinsic_operation(const XrXirInstruction *instruction) {
     const XrNativeIntrinsicDeclaration *call = xr_xir_intrinsic(instruction->immediate);
     if (!call) return XR_LIR_OP_INVALID;
+    if (call->implementation == XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_SQRT)
+        return instruction->type == XR_XIR_F64 && instruction->args[1] == 1 ? XR_LIR_CALL : XR_LIR_OP_INVALID;
     if (call->implementation == XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_SLICE)
         return instruction->type == XR_XIR_STRING && instruction->args[1] == 3 ? XR_LIR_STRING_SLICE : XR_LIR_OP_INVALID;
     if (lower_string_test_selector(call->implementation) != UINT32_MAX)
@@ -1055,7 +1057,7 @@ static XrLirOp lower_string_intrinsic_operation(const XrXirInstruction *instruct
 
 static bool lower_known(const XrXirInstruction *instruction) {
     switch (instruction->op) {
-        case XR_XIR_CALL_INTRINSIC: return lower_string_intrinsic_operation(instruction) != XR_LIR_OP_INVALID;
+        case XR_XIR_CALL_INTRINSIC: return lower_intrinsic_operation(instruction) != XR_LIR_OP_INVALID;
         case XR_XIR_INVOKE_RESULT: case XR_XIR_INVOKE_DISCARD: case XR_XIR_INVOKE_ERROR:
             return true;
         case XR_XIR_STRUCT_NEW: case XR_XIR_STRUCT_GET:
@@ -5138,15 +5140,22 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         return good;
     }
     if (op->op == XR_XIR_CALL_INTRINSIC) {
-        XrLirOp operation = lower_string_intrinsic_operation(op);
+        XrLirOp operation = lower_intrinsic_operation(op);
         const XrNativeIntrinsicDeclaration *intrinsic = xr_xir_intrinsic(op->immediate);
         if (operation == XR_LIR_OP_INVALID || !intrinsic || op->args[0] > f->source->operand_count ||
             op->args[1] > f->source->operand_count - op->args[0])
             return lower_unsupported(c, xr_xir_op_name(op->op));
         XrLirValue args[3] = {{0}};
-        uint32_t operand_count = operation == XR_LIR_STRING_TEST ? 2u : 3u;
+        uint32_t operand_count = op->args[1];
         for (uint32_t a = 0; a < operand_count; ++a)
             if (!lower_value(f, f->source->operands[op->args[0] + a], &args[a])) return false;
+        if (operation == XR_LIR_CALL) {
+            XrLirFunction target = {0};
+            if (!lower_math_declare_external(c, XR_LIR_EXTERN_MATH_SQRT, &target)) return false;
+            XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_F64, .callee=target,
+                .operands=args, .operand_count=operand_count, .source=lower_source(c)};
+            return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[result]));
+        }
         if (operation == XR_LIR_STRING_TEST) {
             XrLirInstruction test = {.op=operation, .type=XR_LIR_I1,
                 .operands=args, .operand_count=operand_count, .bits=lower_string_test_selector(intrinsic->implementation),
