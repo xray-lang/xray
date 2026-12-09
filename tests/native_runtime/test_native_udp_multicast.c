@@ -69,15 +69,19 @@ static void wait_readable(xr_socket_t descriptor) {
 #endif
 }
 
-static void receive_one_datagram(void) {
+static void receive_one_datagram(const char *literal) {
     xr_socket_t receiver = XR_INVALID_SOCKET, sender = XR_INVALID_SOCKET;
-    CHECK(xr_os_udp_bind(0, "127.0.0.1", &receiver));
-    CHECK(xr_os_udp_bind(0, "127.0.0.1", &sender));
-    struct sockaddr_in destination = {0}, source = {0};
-    AddressLength length = (AddressLength)sizeof(destination);
-    CHECK(getsockname(receiver, (struct sockaddr *)&destination, &length) == 0);
-    length = (AddressLength)sizeof(source);
-    CHECK(getsockname(sender, (struct sockaddr *)&source, &length) == 0);
+    CHECK(xr_os_udp_bind(0, literal, &receiver));
+    CHECK(xr_os_udp_bind(0, literal, &sender));
+    struct sockaddr_storage destination = {0}, source = {0};
+    AddressLength destination_length = (AddressLength)sizeof(destination);
+    AddressLength source_length = (AddressLength)sizeof(source);
+    CHECK(getsockname(receiver, (struct sockaddr *)&destination, &destination_length) == 0);
+    CHECK(getsockname(sender, (struct sockaddr *)&source, &source_length) == 0);
+    CHECK(source.ss_family == destination.ss_family && (source.ss_family == AF_INET || source.ss_family == AF_INET6));
+    const uint16_t source_port = ntohs(source.ss_family == AF_INET ? ((struct sockaddr_in *)&source)->sin_port :
+        ((struct sockaddr_in6 *)&source)->sin6_port);
+    CHECK(source_port != 0);
 
     XrOsUdpPeer peer = {.host="unchanged",.port=42};
     int error = 0;
@@ -87,31 +91,31 @@ static void receive_one_datagram(void) {
 
     const char packet[] = {'a', 0, 'c', 'd', 'e'};
     CHECK(sendto(sender, packet, (int)sizeof(packet), 0, (const struct sockaddr *)&destination,
-        (AddressLength)sizeof(destination)) == (int)sizeof(packet));
+        destination_length) == (int)sizeof(packet));
     wait_readable(receiver);
     CHECK(xr_os_udp_receive(receiver, contents, sizeof(contents) - 1, &peer, &error) == 3);
     CHECK(error == 0 && memcmp(contents, packet, 3) == 0 && contents[3] == UINT8_MAX);
-    CHECK(strcmp(peer.host, "127.0.0.1") == 0 && peer.port == ntohs(source.sin_port));
+    CHECK(strcmp(peer.host, literal) == 0 && peer.port == source_port);
 
     const char short_packet[] = {0, 'z'};
     CHECK(sendto(sender, short_packet, (int)sizeof(short_packet), 0, (const struct sockaddr *)&destination,
-        (AddressLength)sizeof(destination)) == (int)sizeof(short_packet));
+        destination_length) == (int)sizeof(short_packet));
     wait_readable(receiver);
     CHECK(xr_os_udp_receive(receiver, contents, sizeof(contents), &peer, &error) == 2);
     CHECK(error == 0 && memcmp(contents, short_packet, 2) == 0 && contents[2] == 'c');
 
     CHECK(sendto(sender, "", 0, 0, (const struct sockaddr *)&destination,
-        (AddressLength)sizeof(destination)) == 0);
+        destination_length) == 0);
     wait_readable(receiver);
     peer = (XrOsUdpPeer){.host="before empty",.port=42};
     CHECK(xr_os_udp_receive(receiver, contents, sizeof(contents), &peer, &error) == 0);
-    CHECK(error == 0 && strcmp(peer.host, "127.0.0.1") == 0 && peer.port == ntohs(source.sin_port));
+    CHECK(error == 0 && strcmp(peer.host, literal) == 0 && peer.port == source_port);
     CHECK(xr_os_udp_receive(receiver, contents, sizeof(contents), &peer, &error) == -1);
-    CHECK(xr_socket_err_is_again(error) && strcmp(peer.host, "127.0.0.1") == 0 &&
-        peer.port == ntohs(source.sin_port));
+    CHECK(xr_socket_err_is_again(error) && strcmp(peer.host, literal) == 0 &&
+        peer.port == source_port);
     xr_os_connect_close(&receiver);
     CHECK(xr_os_udp_receive(receiver, contents, sizeof(contents), &peer, &error) == -1);
-    CHECK(error == XR_EBADF && strcmp(peer.host, "127.0.0.1") == 0 && peer.port == ntohs(source.sin_port));
+    CHECK(error == XR_EBADF && strcmp(peer.host, literal) == 0 && peer.port == source_port);
     xr_os_connect_close(&sender);
 }
 
@@ -121,8 +125,11 @@ int main(void) {
     CHECK(!xr_os_udp_destination("localhost", 0, &destination) && destination.address.ss_family == AF_INET6);
     CHECK(!xr_os_udp_destination("", 0, &destination));
     CHECK(send_loopback("127.0.0.1"));
-    if (send_loopback("::1")) puts("real IPv6 UDP binary and empty packets");
-    receive_one_datagram();
+    receive_one_datagram("127.0.0.1");
+    if (send_loopback("::1")) {
+        receive_one_datagram("::1");
+        puts("real IPv6 UDP binary and empty packets with numeric sender");
+    }
 
     const char group[] = "239.255.42.77";
     xr_socket_t reservation = XR_INVALID_SOCKET;
