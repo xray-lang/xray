@@ -399,6 +399,11 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
     /* A worker with no value homes, only ever a Thread's scalar body here,
      * returns its scalar in a register. */
     uint32_t result_type = rbc_result_value_type(callee);
+    const XrtValueImage *image = xr_rbc_module_value_image(module);
+    if (xrt_value_image_capture_result(image, result_type))
+        return !callee->error_type && worker->result_kind == XR_RBC_BITS &&
+            !(a.window & (XR_RBC_SPAWN_THREAD | XR_RBC_SPAWN_BACKGROUND)) &&
+            rbc_value_scalar(caller, function, a.result, XR_RBC_TASK_CAPTURE);
     bool result = result_type ? rbc_image_value_kind(xr_rbc_module_value_image(module), result_type) == expected :
         !array && !string;
     return (managed || string || array || callee->error_type || (a.window & XR_RBC_SPAWN_THREAD)) && result &&
@@ -1471,6 +1476,9 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_TASK_ARRAY_RESULT: return !a.source && !a.other && rbc_value_container(module, code, a.result, true) &&
         rbc_value_kind(module, code, a.result) == XRT_VALUE_ARRAY_I64;
     case XR_RBC_VALUE_TASK_STRING_RESULT: return !a.source && !a.other && rbc_value_string(module, code, a.result, true);
+    case XR_RBC_VALUE_TASK_CAPTURE_RESULT:
+        return owned && !a.source && !a.other && !a.index && rbc_value_host_nullable_element(module, code, a.result) &&
+            xrt_value_image_capture_result(xr_rbc_module_value_image(module), rbc_value_home(code, a.result)->type);
     case XR_RBC_VALUE_TASK_OWNER_SPAWN: return rbc_task_spawn_valid(module, code, function, a);
     case XR_RBC_VALUE_STRING_RUNES:
         return !a.index && !a.other && !a.window && !a.first && !a.count &&

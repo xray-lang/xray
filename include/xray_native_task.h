@@ -55,7 +55,7 @@ XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_
 
 typedef enum XrtTaskResultKind {
     XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED, XRT_TASK_STRING, XRT_TASK_ARRAY_I64,
-    /* Internal resumable call results, not public Task handle families. */
+    /* Internal resumable call results and the private OS capture task. */
     XRT_TASK_ARRAY_STRING, XRT_TASK_NET_SOCKET,
     /* A null managed field is None. Some owns the Array or capture class. */
     XRT_TASK_NULLABLE_ARRAY_U8,
@@ -354,6 +354,7 @@ XRAY_API void xrt_native_task_local_owner_store(XrtTaskLocalOwners, uint32_t slo
 XRAY_API XrtTaskHandle xrt_native_task_local_owner_take(XrtTaskLocalOwners, uint32_t slot);
 XRAY_API void xrt_native_task_local_owners_drop(XrtTaskLocalOwners);
 XRAY_API void xrt_native_task_await_complete_owned(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
+XRAY_API void xrt_native_task_await_complete_capture(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
 /* Raise an awaited failure through a borrowed handle, which stays with its owner. */
 _Noreturn XRAY_API void xrt_native_task_await_raise_borrowed(XrtTaskResult, uint32_t source_id);
 /* Consume a pending request at a language cancellation checkpoint. */

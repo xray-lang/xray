@@ -16,6 +16,27 @@
 
 #include <string.h>
 
+/* Register task receivers require the fixed private capture carrier. The
+ * code-owned image retains the nominal plan used to match the actual result. */
+static inline bool xrt_value_image_capture_result(const XrtValueImage *image, uint32_t type) {
+    if (!image || !image->types || !image->slots || !type || type > image->type_count) return false;
+    const XrtValueImageType *optional = &image->types[type - 1];
+    if (optional->kind != XRT_VALUE_NULLABLE || !optional->nullable_element ||
+        optional->nullable_element >= type) return false;
+    const XrtValueImageType *cls = &image->types[optional->nullable_element - 1];
+    if (cls->kind != XRT_VALUE_CLASS || cls->class_parent || cls->class_storage ||
+        !cls->element || cls->element >= optional->nullable_element) return false;
+    const XrtValueImageType *payload = &image->types[cls->element - 1];
+    if (payload->kind != XRT_VALUE_RECORD || payload->field_count != 2 || payload->owned_count != 1 ||
+        payload->dynamic_owners || payload->first_field > image->slot_count ||
+        image->slot_count - payload->first_field < 2) return false;
+    const XrtValueImageSlot *fields = image->slots + payload->first_field;
+    return !fields[0].flags && !fields[1].flags &&
+        fields[0].type && fields[0].type < cls->element && fields[1].type && fields[1].type < cls->element &&
+        image->types[fields[0].type - 1].kind == XRT_VALUE_ARRAY_U8 &&
+        image->types[fields[1].type - 1].kind == XRT_VALUE_BOOL;
+}
+
 /* An Atomic field is admitted in a class payload, never in an ordinary
  * record value. The payload may have a row in a shared value image. */
 static inline bool xrt_value_image_record_has_atomic_field(const XrtValueImage *image,

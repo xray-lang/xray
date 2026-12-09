@@ -1850,16 +1850,17 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     if (v->op == XR_LIR_TASK_TRACK) {
         XrLirType task = f->values[v->operands[0] - 1].type;
         if (v->type != XR_LIR_UNIT || v->bits >= XR_LIR_TASK_OWNER_MAX ||
-            (task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_UNIT) ||
+            (task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_UNIT && task != XR_LIR_TASK_CAPTURE) ||
             xr_lir_internal_task_borrowed(&f->values[v->operands[0] - 1]) ||
             xr_lir_internal_task_error(m, f, v->operands[0])) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_AWAIT) {
         XrLirType task = f->values[v->operands[0] - 1].type;
-        if (!xr_lir_task_handle(task) || v->type != xr_lir_task_payload(task)) goto invalid;
+        if (!xr_lir_task_handle(task) || (task == XR_LIR_TASK_CAPTURE ?
+            !xr_lir_capture_result_type(m, v->type) : v->type != xr_lir_task_payload(task))) goto invalid;
         if (v->bits && (v->bits != XR_LIR_AWAIT_CONSUME ||
-            (task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_UNIT) ||
+            (task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_UNIT && task != XR_LIR_TASK_CAPTURE) ||
             v->edge_count != 1 || xr_lir_internal_task_borrowed(&f->values[v->operands[0] - 1])))
             goto invalid;
         return XR_LIR_OK;
@@ -1952,6 +1953,10 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if ((v->bits & XR_LIR_GO_THREAD) &&
             (prefix || (v->bits & ~(uint64_t)XR_LIR_GO_THREAD) != XR_LIR_GO_PINNED)) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
+        const bool capture = v->type == XR_LIR_TASK_CAPTURE;
+        if (capture && (!xr_lir_capture_result_type(m, worker->result) || worker->error ||
+            (v->bits & (XR_LIR_GO_THREAD | XR_LIR_GO_BACKGROUND)) || !(v->bits & XR_LIR_GO_MAY_SUSPEND)))
+            goto invalid;
         if (worker->generator || (worker->task_parameter_errors &&
             (prefix || (v->bits & (XR_LIR_GO_THREAD | XR_LIR_GO_MAIN | XR_LIR_GO_BACKGROUND | XR_LIR_GO_PINNED))))) goto invalid;
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
@@ -1960,7 +1965,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
          * crosses the task. */
         if (worker->error && !xr_lir_fieldless_error(m,worker->error,NULL)) goto invalid;
         if (worker->kind == XR_LIR_FUNCTION_EXTERNAL || worker->initializer_module || worker->cleanup_owner ||
-            worker->test_error_boundary || worker->test_deadline_guarded || worker->result != xr_lir_task_payload(v->type) ||
+            worker->test_error_boundary || worker->test_deadline_guarded ||
+            (!capture && worker->result != xr_lir_task_payload(v->type)) ||
             (v->type == XR_LIR_TASK_ARRAY_I64 && worker->array_result != XR_LIR_I64) ||
             arguments != v->operand_count - prefix || v->callee == m->startup_entry) goto invalid;
         for (uint32_t a = 0; a < arguments; ++a) {

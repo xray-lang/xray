@@ -2144,11 +2144,17 @@ _Noreturn XRAY_API void xrt_native_task_await_raise_borrowed(XrtTaskResult resul
     xrt_native_task_check_result(result, source);
     xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
 }
-XRAY_API void xrt_native_task_await_complete_owned(XrtTaskHandle id, XrtTaskResult result, uint32_t source) {
+static void task_await_complete_owned(XrtTaskHandle id, XrtTaskResult result, XrtTaskResultKind expected, uint32_t source) {
     if (result.failure || result.kind == XRT_TASK_CANCELLED || result.kind == XRT_TASK_PANIC)
         xrt_native_task_await_raise(id, result, source);
     check_status(release_owner(xrt_execution_tasks(), id), source);
-    if (result.kind != XRT_TASK_VALUE) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    if (result.kind != expected) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+}
+XRAY_API void xrt_native_task_await_complete_owned(XrtTaskHandle id, XrtTaskResult result, uint32_t source) {
+    task_await_complete_owned(id, result, XRT_TASK_VALUE, source);
+}
+XRAY_API void xrt_native_task_await_complete_capture(XrtTaskHandle id, XrtTaskResult result, uint32_t source) {
+    task_await_complete_owned(id, result, XRT_TASK_NULLABLE_CAPTURE, source);
 }
 XRAY_API XrtTaskHandle xrt_native_task_timeout_start(XrtTaskHandle input, int64_t milliseconds, uint32_t source,
     void *fresh_frame, XrtTaskFrameDrop drop) {

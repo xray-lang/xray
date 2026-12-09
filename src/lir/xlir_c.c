@@ -680,33 +680,12 @@ static const char *c_task_owner_kind(XrLirType type) {
     if (type == XR_LIR_ARRAY) return "XRT_TASK_ARRAY_I64";
     return type == XR_LIR_STRING ? "XRT_TASK_STRING" : NULL;
 }
-/* The stdlib capture carrier has one managed Array and one immutable flag.
- * Its exact nominal plan is checked again when the caller receives the owner. */
-static bool c_step_capture_result(const LirC *c, XrLirType type) {
-    static const char owner[] = "stdlib-module-v1:module=2:os:path=8:os/os.xr";
-    const XrLirModule *module = c->request->module;
-    XrLirTypeView optional;
-    XrLirType payload;
-    XrLirRecordIdentity identity;
-    const XrLirRecordField *fields;
-    uint32_t count;
-    return xr_lir_type_view(module, type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
-        xr_lir_class_payload(module, optional.element, &payload) && !xr_lir_class_parent(module, optional.element) &&
-        xr_lir_record_identity(module, payload, &identity) == XR_LIR_OK && !identity.native_id &&
-        !identity.exported && !identity.argument_count && identity.module_length == sizeof(owner) - 1 &&
-        !memcmp(identity.module, owner, sizeof(owner) - 1) && identity.name_length == sizeof("_CapturedOutput") - 1 &&
-        !memcmp(identity.name, "_CapturedOutput", sizeof("_CapturedOutput") - 1) &&
-        xr_lir_aggregate_fields(module, payload, &fields, &count) == XR_LIR_OK && count == 2 &&
-        fields[0].type == XR_LIR_ARRAY && fields[0].array_element == XR_LIR_U8 && !fields[0].flags &&
-        fields[1].type == XR_LIR_I1 && !fields[1].flags;
-}
-
 static const char *c_step_owner_kind(const LirC *c, XrLirType type, XrLirType element) {
     if (xr_lir_class_storage(c->request->module, type) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE)
         return "XRT_TASK_NET_SOCKET";
     if (xr_lir_nullable_array_element(c->request->module, type) == XR_LIR_U8)
         return "XRT_TASK_NULLABLE_ARRAY_U8";
-    if (c_step_capture_result(c, type)) return "XRT_TASK_NULLABLE_CAPTURE";
+    if (xr_lir_capture_result_type(c->request->module, type)) return "XRT_TASK_NULLABLE_CAPTURE";
     if (type == XR_LIR_ARRAY && element == XR_LIR_STRING) return "XRT_TASK_ARRAY_STRING";
     return c_task_owner_kind(type);
 }
@@ -2658,7 +2637,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         XrLirType element = v->result ? caller->values[v->result - 1].array_element : XR_LIR_TYPE_INVALID;
         const char *owner_kind = forward ? NULL : c_step_owner_kind(c, v->type, element);
         const bool nullable_bytes = xr_lir_nullable_array_element(c->request->module, v->type) == XR_LIR_U8;
-        const bool capture = c_step_capture_result(c, v->type);
+        const bool capture = xr_lir_capture_result_type(c->request->module, v->type);
         const char *receive = capture ? "xrt_native_task_receive_nullable_capture" :
             nullable_bytes ? "xrt_native_task_receive_nullable_bytes" : NULL;
         if (owner_kind) c_values_ensure(c, site);
@@ -2818,7 +2797,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         const char *owner_kind = c_step_owner_kind(c, c->view.result, body->array_result);
         if (owner_kind) {
             const bool nullable = xr_lir_nullable_array_element(c->request->module, c->view.result) == XR_LIR_U8 ||
-                c_step_capture_result(c, c->view.result);
+                xr_lir_capture_result_type(c->request->module, c->view.result);
             c_text(c, "    { XrtManagedHeader *value = ");
             if (nullable) {
                 c_value(c, v->operands[0]);

@@ -1083,6 +1083,7 @@ static XrRbcRegisterKind rbc_lir_register_kind(RbcLirCompiler *c, uint32_t value
     if (type == XR_LIR_TASK_UNIT) return XR_RBC_TASK_UNIT;
     if (type == XR_LIR_TASK_STRING) return XR_RBC_TASK_STRING;
     if (type == XR_LIR_TASK_ARRAY_I64) return XR_RBC_TASK_ARRAY_I64;
+    if (type == XR_LIR_TASK_CAPTURE) return XR_RBC_TASK_CAPTURE;
     if (type == XR_LIR_TASK_GROUP) return XR_RBC_TASK_GROUP;
     if (type == XR_LIR_I64_CELL) return XR_RBC_I64_BINDING;
     if (rbc_lir_callable_type(c->input, type)) return XR_RBC_FUNCTION;
@@ -1166,7 +1167,8 @@ static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i
     if (i->op != XR_LIR_GO && i->op != XR_LIR_SCOPED_GO) return false;
     /* A worker that may throw reports its error through its typed code. Only
      * the access row carries the mark that starts a Thread. */
-    if (i->type == XR_LIR_TASK_STRING || i->type == XR_LIR_TASK_ARRAY_I64 || (i->bits & XR_LIR_GO_THREAD) ||
+    if (i->type == XR_LIR_TASK_STRING || i->type == XR_LIR_TASK_ARRAY_I64 || i->type == XR_LIR_TASK_CAPTURE ||
+        (i->bits & XR_LIR_GO_THREAD) ||
         c->input->functions[i->callee - 1].error) return true;
     for (uint32_t p = i->op == XR_LIR_SCOPED_GO; p < i->operand_count; ++p) {
         XrLirType type = rbc_lir_value_type(c, i->operands[p]);
@@ -1764,6 +1766,14 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         XrLirBlockView target;
         xr_lir_block_view(c->input, (XrLirBlock){c->input,c->function.id,edge.target}, &target);
         uint32_t formal = target.parameters[0], home = c->slots[formal];
+        if (xr_lir_capture_result_type(c->input, i->type)) {
+            bool scratch = false;
+            return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]],
+                owned ? XR_RBC_AWAIT_OWNED_CAPTURE : XR_RBC_AWAIT_MANAGED, 0) &&
+                (!edge.argument_count || rbc_lir_copies(c, edge, 1, 1, true, &scratch)) &&
+                rbc_lir_value_append(c, (XrRbcValueAccess){.operation=XR_RBC_VALUE_TASK_CAPTURE_RESULT,.result=formal}) &&
+                rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);
+        }
         if (i->type == XR_LIR_STRING || i->type == XR_LIR_ARRAY) {
             bool array = i->type == XR_LIR_ARRAY;
             bool scratch = false;

@@ -17,47 +17,74 @@ export fn verifyCaptures() {
     print("capture owners")
 }
 
-export fn verifyOnePipe() {
+export fn verifyCaptureTasks() {
+    var first = go capturedAfter(1, 1)
+    var second = go capturedAfter(1, -1)
+    const some = await first
+    const absent = await second
+    assert(some != null && some!.truncated && len(some!.bytes) == 1 && some!.bytes[0] == 255 as u8)
+    assert(absent == null)
+    print("capture task owners")
+}
+
+fn cancelledCaptureWaiter() {
+    var pending = go capturedAfter(500, 1)
+    pending.cancel()
+    const result = await pending
+    assert(result != null)
+}
+
+fn brokenCapture() -> _CapturedOutput? {
+    time.sleep(1)
+    assert(false, "capture worker failed")
+    return null
+}
+
+fn failedCaptureWaiter() {
+    var pending = go brokenCapture()
+    const result = await pending
+    assert(result != null)
+}
+
+export fn verifyCaptureTaskFailures() {
+    var cancelled = go cancelledCaptureWaiter()
+    assert(cancelled.awaitResult().ordinal == 3)
+    var failed = go failedCaptureWaiter()
+    assert(failed.awaitResult().ordinal == 2)
+    print("capture task cancellation and panic")
+}
+
+fn bufferedCapture(written: i64, keep: i64) -> _CapturedOutput? {
     const pipe = sys.Pipe.open()!
-    assert(pipe.write(Array<u8>(3, 128 as u8)) == 3)
+    if (written > 0) { assert(pipe.write(Array<u8>(written, 128 as u8)) == written) }
     assert(pipe.closeWrite())
-    const result = _capturePipe(pipe.readEnd(), -1, 2)
+    return _capturePipe(pipe.readEnd(), -1, keep)
+}
+
+export fn verifyOnePipe() {
+    const result = bufferedCapture(3, 2)
     assert(result != null && result!.truncated)
     const bytes = result!.bytes
     assert(len(bytes) == 2 && bytes[0] == 128 as u8 && bytes[1] == 128 as u8)
-
-    const exact = sys.Pipe.open()!
-    assert(exact.write(Array<u8>([0, 255])) == 2 && exact.closeWrite())
-    const exactResult = _capturePipe(exact.readEnd(), -1, 2)
-    assert(exactResult != null && !exactResult!.truncated)
-    assert(len(exactResult!.bytes) == 2 && exactResult!.bytes[1] == 255 as u8)
-
-    const empty = sys.Pipe.open()!
-    assert(empty.closeWrite())
-    const emptyResult = _capturePipe(empty.readEnd(), -1, 0)
-    assert(emptyResult != null && !emptyResult!.truncated && len(emptyResult!.bytes) == 0)
+    const exact = bufferedCapture(2, 2)
+    assert(exact != null && !exact!.truncated && len(exact!.bytes) == 2)
+    assert(exact!.bytes[1] == 128 as u8)
+    const empty = bufferedCapture(0, 0)
+    assert(empty != null && !empty!.truncated && len(empty!.bytes) == 0)
     print("one pipe retired")
-}
-
-fn verifyCapture(readEnd: i64, keep: i64) -> i64 {
-    const result = _capturePipe(readEnd, -1, keep)
-    if (result == null || !result!.truncated) { return -1 }
-    const bytes = result!.bytes
-    if (keep == 0 && len(bytes) == 0) { return 0 }
-    if (len(bytes) == 3 && bytes[0] == 0 as u8 && bytes[1] == 128 as u8 && bytes[2] == 255 as u8) {
-        return 3
-    }
-    return -2
 }
 
 fn drainReady(pid: i64, outRead: i64, errRead: i64) -> i64 {
     const child = Process(pid, false)
-    const pendingOut = go verifyCapture(outRead, 3)
-    const pendingErr = go verifyCapture(errRead, 0)
+    const pendingOut = go _capturePipe(outRead, -1, 3)
+    const pendingErr = go _capturePipe(errRead, -1, 0)
     const code = child.wait()
     const stdout = await pendingOut
     const stderr = await pendingErr
-    if (code == 47 && stdout == 3 && stderr == 0) { return code }
+    if (stdout == null || stderr == null || !stdout!.truncated || !stderr!.truncated) { return -1 }
+    const bytes = stdout!.bytes
+    if (code == 47 && len(stderr!.bytes) == 0 && len(bytes) == 3 &&
+        bytes[0] == 0 as u8 && bytes[1] == 128 as u8 && bytes[2] == 255 as u8) { return code }
     return -4
 }
 

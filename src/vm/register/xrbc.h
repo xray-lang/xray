@@ -324,11 +324,11 @@ typedef struct {
  * continuation consumes. THREAD_JOIN never takes XR_RBC_AWAIT_COMPLETION. */
 typedef enum XrRbcAwaitMode {
     XR_RBC_AWAIT_I64, XR_RBC_AWAIT_UNIT, XR_RBC_AWAIT_MANAGED, XR_RBC_AWAIT_COMPLETION,
-    XR_RBC_AWAIT_OWNED_I64, XR_RBC_AWAIT_OWNED_UNIT
+    XR_RBC_AWAIT_OWNED_I64, XR_RBC_AWAIT_OWNED_UNIT, XR_RBC_AWAIT_OWNED_CAPTURE
 } XrRbcAwaitMode;
 
 static inline bool xr_rbc_consuming_await(uint32_t mode) {
-    return mode == XR_RBC_AWAIT_OWNED_I64 || mode == XR_RBC_AWAIT_OWNED_UNIT;
+    return mode == XR_RBC_AWAIT_OWNED_I64 || mode == XR_RBC_AWAIT_OWNED_UNIT || mode == XR_RBC_AWAIT_OWNED_CAPTURE;
 }
 
 typedef enum XrRbcRegisterKind {
@@ -344,11 +344,13 @@ typedef enum XrRbcRegisterKind {
     XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY_I64,
     XR_RBC_ARRAY_BOOL, XR_RBC_ARRAY_BOOL_CELL, XR_RBC_ARRAY_BOOL_REF,
     XR_RBC_ARRAY_U32, XR_RBC_ARRAY_U32_CELL, XR_RBC_ARRAY_U32_REF,
+    XR_RBC_TASK_CAPTURE,
     XR_RBC_REGISTER_KIND_COUNT
 } XrRbcRegisterKind;
 
 static inline bool xr_rbc_task_kind(XrRbcRegisterKind kind) {
-    return kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT || kind == XR_RBC_TASK_STRING || kind == XR_RBC_TASK_ARRAY_I64;
+    return kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT || kind == XR_RBC_TASK_STRING ||
+        kind == XR_RBC_TASK_ARRAY_I64 || kind == XR_RBC_TASK_CAPTURE;
 }
 /* A worker's business error is not part of the register kind: the typed flow
  * records it as the owned handle's origin. */

@@ -958,7 +958,7 @@ static bool rbc_tracked_task_word(const RbcStringAdmission *s, XrRbcOperands v, 
     case XR_RBC_VALUE_ACCESS: {
         const XrRbcValueCode *code = rbc_value_code(s->module,s->function);
         XrRbcValueOperation operation = code->accesses[v.immediate].operation;
-        if (operation == XR_RBC_VALUE_DROP || operation == XR_RBC_VALUE_EDGE ||
+        if (operation == XR_RBC_VALUE_TASK_CAPTURE_RESULT || operation == XR_RBC_VALUE_DROP || operation == XR_RBC_VALUE_EDGE ||
             operation == XR_RBC_VALUE_COPY || operation == XR_RBC_VALUE_MOVE) return true;
         if (operation != XR_RBC_VALUE_TASK_OWNER_SPAWN) return false;
         /* Both forms of spawn must immediately register their new owner. */

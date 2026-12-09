@@ -1067,6 +1067,26 @@ XR_FUNC bool xr_lir_class_payload(const XrLirModule *m, XrLirType type, XrLirTyp
     return true;
 }
 
+/* Source authority admits one nullable carrier. Actual publications still
+ * compare the arriving Class against the expected receiving plan. */
+XR_FUNC bool xr_lir_capture_result_type(const XrLirModule *module, XrLirType type) {
+    static const char owner[] = "stdlib-module-v1:module=2:os:path=8:os/os.xr";
+    XrLirTypeView optional;
+    XrLirType payload;
+    XrLirRecordIdentity identity;
+    const XrLirRecordField *fields;
+    uint32_t count;
+    return xr_lir_type_view(module, type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
+        xr_lir_class_payload(module, optional.element, &payload) && !xr_lir_class_parent(module, optional.element) &&
+        xr_lir_record_identity(module, payload, &identity) == XR_LIR_OK && !identity.native_id &&
+        !identity.exported && !identity.argument_count && identity.module_length == sizeof(owner) - 1 &&
+        !memcmp(identity.module, owner, sizeof(owner) - 1) && identity.name_length == sizeof("_CapturedOutput") - 1 &&
+        !memcmp(identity.name, "_CapturedOutput", sizeof("_CapturedOutput") - 1) &&
+        xr_lir_aggregate_fields(module, payload, &fields, &count) == XR_LIR_OK && count == 2 &&
+        fields[0].type == XR_LIR_ARRAY && fields[0].array_element == XR_LIR_U8 && !fields[0].flags &&
+        fields[1].type == XR_LIR_I1 && !fields[1].flags;
+}
+
 #include "../xir/xxir_path_prelude.h"
 XR_FUNC bool xr_lir_host_path_class(const XrLirModule *m, XrLirType type) {
     XrLirType payload;

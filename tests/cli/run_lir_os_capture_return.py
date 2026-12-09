@@ -80,7 +80,8 @@ def main():
         child = work / "dual-bytes.py"
         child.write_text(CHILD, encoding="utf-8", newline="\n")
         program = work / "main.xr"
-        program.write_text("import os\nos.verifyCaptures()\nos.verifyOnePipe()\n"
+        program.write_text("import os\nos.verifyCaptures()\nos.verifyCaptureTasks()\n"
+            "os.verifyCaptureTaskFailures()\nos.verifyOnePipe()\n"
             f"assert(os.drainChild({json.dumps(sys.executable)}, {json.dumps(str(child))}) == 47)\n"
             'print("both streams retired")\n', encoding="utf-8", newline="\n")
         env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR="1")
@@ -98,10 +99,12 @@ def main():
         text = generated.read_text(encoding="utf-8")
         assert "xrt_native_task_receive_nullable_capture(dependency, true," in text
         assert "xrt_native_task_receive_nullable_capture(dependency, false," in text
+        assert "xrt_native_task_await_complete_capture(xrt_native_task_local_owner_take(" in text
         executable = work / ("capture.exe" if os.name == "nt" else "capture")
         built = run("build", [xray, "build", "--native", program, "-o", executable])
         assert built[0] == 0 and not built[2] and executable.is_file(), built
-        expected = (0, b"capture owners\none pipe retired\nboth streams retired\n", b"")
+        expected = (0, b"capture owners\ncapture task owners\ncapture task cancellation and panic\n"
+                    b"one pipe retired\nboth streams retired\n", b"")
         for workers in ("1", "4"):
             options = dict(env, XRAY_WORKERS=workers)
             vm = run(f"vm-{workers}", [xray, "run", program], options)
@@ -110,14 +113,16 @@ def main():
             print(f"capture owner and genuine dual drain matched with {workers} worker(s)")
 
         module.write_text(code.replace("_CapturedOutput", "_OtherOutput"), encoding="utf-8", newline="\n")
+        direct = work / "direct.xr"
+        direct.write_text("import os\nos.verifyCaptures()\n", encoding="utf-8", newline="\n")
         rejected = work / "rejected"
-        status, stdout, stderr = run("unrelated", [xray, "build", "--native", program, "-o", rejected])
+        status, stdout, stderr = run("unrelated", [xray, "build", "--native", direct, "-o", rejected])
         assert status == 1 and not stdout and b"task continuation signature" in stderr
         assert not rejected.exists()
 
         foreign = work / "foreign.xr"
         carrier = code[code.index("final class _CapturedOutput"):code.index("// A capture limit")]
-        show = code[code.index("fn capturedAfter("):code.index("export fn verifyOnePipe(")]
+        show = code[code.index("fn capturedAfter("):code.index("export fn verifyCaptureTasks(")]
         foreign.write_text("import time\n" + carrier + show + "verifyCaptures()\n", encoding="utf-8", newline="\n")
         status, stdout, stderr = run("foreign", [xray, "build", "--native", foreign, "-o", rejected])
         assert status == 1 and not stdout and b"task continuation signature" in stderr
