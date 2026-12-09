@@ -560,7 +560,7 @@ static void generic_source_cases(void) {
         0,NULL,XR_XIR_OK,42);
     source_case("enum A{Bad}\nenum B{Bad}\ninterface Reader<T>{pick<E:Error>(value:T) throws(E|A)->i64}\n"
         "struct Box implements Reader<i64>{pick<E:Error>(value:i64) throws(E|A)->i64{throw A.Bad}}\n"
-        "fn use<T:Reader<i64>>(box:T) throws(A|B)->i64{return try box.pick<A|B>(7)}\n"
+        "fn use<T:Reader<i64>>(box:T) throws(A|B)->i64{return box.pick<A|B>(7)}\n"
         "export fn answer()->i64{try{return use(Box{})}catch(e:A){return 42}catch(e){return -1}}\nprint(answer())\n",0,NULL,XR_XIR_OK,42);
     source_case("enum A{Bad}\nenum B{Bad}\ninterface Reader{read() throws(A)->i64}\n"
         "struct Box implements Reader{read() throws(A|B)->i64{throw B.Bad}}\n",0,NULL,XR_XIR_BAD_TYPE,0);

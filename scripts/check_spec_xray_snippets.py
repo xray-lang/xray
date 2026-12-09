@@ -14,7 +14,7 @@ from pathlib import Path
 
 ELLIPSIS_RE = re.compile(r"(^|[^.])\.\.\.($|[^.])")
 ERROR_MARK_RE = re.compile(r"编译错误|error\[E\d{4}\]|// error:")
-MAIN_CALL_RE = re.compile(r"^(?:try[ \t]+)?main\(\)\s*$", re.M)
+MAIN_CALL_RE = re.compile(r"^main\(\)\s*$", re.M)
 MODE_RE = re.compile(r"@(?:check|run|fragment|error=E\d{4})\Z")
 PRIMARY_ERROR_RE = re.compile(r"^(.+):(\d+):(\d+):\s*error(?:\[(E\d{4})\])?:\s*(?:(E\d{4}):)?", re.M)
 WORD_RE = re.compile(r"(?:[^\W\d]|_)\w*", re.UNICODE)
