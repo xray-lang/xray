@@ -4008,7 +4008,6 @@ static bool source_capture_parameters(SourceContext *ctx, AstNode *node, const S
     body->root_capture_names = scan->count ? source_alloc(ctx,scan->count,sizeof(*body->root_capture_names)) : NULL;
     if (scan->count && (!body->root_captures || !body->root_capture_names)) return false;
     for (SourceCapture *p = scan->captures; p; p = p->next) {
-        body->root_capture_names[p->index] = p->source->name;
         SourceName *symbol = add_name(ctx, &ctx->locals, p->source->name, node);
         if (!symbol) return false;
         symbol->kind = p->source->kind; symbol->index = p->index; symbol->type = p->source->type;
@@ -4020,12 +4019,12 @@ static bool source_capture_parameters(SourceContext *ctx, AstNode *node, const S
             if(!source_hir_value_declared(ctx,node,symbol,(SourceValue){.id=UINT32_MAX,.type=XR_XIR_UNIT,.place={0}}))return false;
             continue;
         }
-        body->root_captures[p->index] = p->source->inferred && !p->source->construction;
         if (p->source->construction && ctx->identities[ctx->function].cleanup_owner) {
             symbol->construction = true; body->constructor_captured = true; body->constructor_shared = true;
             uint32_t count = xr_xir_type_node(&ctx->types, symbol->type)->nominal.field_count;
             body->constructor_places = count ? source_alloc(ctx, count, sizeof(*body->constructor_places)) : NULL;
             if (count && !body->constructor_places) return false;
+            if (count) body->root_capture_names[p->index] = p->source->name;
             for (uint32_t f = 0; f < count; ++f) {
                 body->constructor_places[f] = p->index + f;
                 if (!source_constructor_storage_type(ctx, symbol->type, f, &body->parameters[p->index + f])) return false;
@@ -4033,6 +4032,8 @@ static bool source_capture_parameters(SourceContext *ctx, AstNode *node, const S
             XrHirBodyBinding binding={0};if(!source_hir_binding_register(ctx,symbol,&binding))return false;
             continue;
         }
+        body->root_capture_names[p->index] = p->source->name;
+        body->root_captures[p->index] = p->source->inferred && !p->source->construction;
         XrXirType type = symbol->type;
         if (symbol->mutable && !symbol->direct_borrowed && !source_cell_type(ctx, type, &type)) return false;
         body->parameters[p->index] = type;
