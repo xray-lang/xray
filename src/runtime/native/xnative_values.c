@@ -1828,7 +1828,8 @@ typedef struct XrtCheckedCapture {
 
 static void capture_class_turn(void *context) {
     const XrtCheckedCapture *capture = context;
-    if (!xrt_value_image_capture_class(capture->image, capture->type))
+    if (!xrt_value_image_capture_class(capture->image, capture->type) &&
+        !xrt_value_image_exec_result_class(capture->image, capture->type))
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, capture->source);
     xrt_native_class_create(capture->frame, capture->staged, capture->image,
         capture->type, capture->row, capture->source);

@@ -459,11 +459,17 @@ static bool lir_cleanup_capture_transfer(const XrLirModule *m, const XrLirFuncti
 static bool lir_cleanup_capture_some(const XrLirModule *m, const XrLirFunctionData *f, const LirGraph *g,
     uint32_t block, const XrLirInstructionView *operation) {
     const XrLirBlockData *body = &f->blocks[block];
-    if (operation->op != XR_LIR_NULLABLE_SOME || !xr_lir_capture_result_type(m, operation->type) ||
+    bool exec_result = operation->op == XR_LIR_NULLABLE_SOME && xr_lir_exec_result_optional(m, operation->type);
+    if (operation->op != XR_LIR_NULLABLE_SOME ||
+        (!exec_result && !xr_lir_capture_result_type(m, operation->type)) ||
         operation != &body->instructions[0].view || !body->parameter_count ||
         operation->operands[0] != body->parameters[0] || !lir_cleanup_one_predecessor(g, block)) return false;
     const XrLirInstructionView *factory = lir_terminator(f, g->predecessors[g->offsets[block]]);
-    return factory->op == XR_LIR_CHECKED_CAPTURE_NEW && factory->edges[0].target == block + 1;
+    if (factory->op != XR_LIR_CHECKED_CAPTURE_NEW || factory->edges[0].target != block + 1) return false;
+    if (!exec_result) return true;
+    const XrLirInstructionView *ret = lir_terminator(f, block);
+    return xr_lir_exec_result_class(m, factory->type) && ret->op == XR_LIR_RET &&
+        ret->operand_count == 1 && ret->operands[0] == operation->result;
 }
 
 static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, const LirGraph *g,
@@ -1388,9 +1394,17 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
         if (xr_lir_checked_managed(term->op)) {
             if (term->op == XR_LIR_CHECKED_CAPTURE_NEW || term->op == XR_LIR_CHECKED_CAPTURE_BYTE ||
                 term->op == XR_LIR_CHECKED_CAPTURE_PUSH) {
+                const bool exec_result = term->op == XR_LIR_CHECKED_CAPTURE_NEW && xr_lir_exec_result_class(m, term->type);
                 const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, from);
-                if (!registration || registration->frontier || !lir_cleanup_pipe_closer(&m->functions[from - 1]))
-                    return false;
+                if (!registration || !lir_cleanup_pipe_closer(&m->functions[from - 1])) return false;
+                if (exec_result) {
+                    uint32_t outer = registration->frontier;
+                    registration = lir_cleanup_registration(m, owner, outer);
+                    const XrLirInstructionView *some = &f->blocks[term->edges[0].target - 1].instructions[0].view;
+                    if (!registration || !lir_cleanup_pipe_closer(&m->functions[outer - 1]) ||
+                        !lir_cleanup_capture_some(m, f, g, term->edges[0].target - 1, some)) return false;
+                }
+                if (registration->frontier) return false;
                 if (term->op == XR_LIR_CHECKED_CAPTURE_PUSH) {
                     const XrLirInstructionView *binding = xr_lir_internal_value_definition(f, term->operands[0]);
                     if (!binding || binding->op != XR_LIR_CELL_NEW) return false;

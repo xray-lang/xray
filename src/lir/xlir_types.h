@@ -176,6 +176,8 @@ XR_FUNC XrLirType xr_lir_class_ref_payload(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_host_path_class(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_capture_result_type(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_capture_class(const XrLirModule *, XrLirType);
+XR_FUNC bool xr_lir_exec_result_class(const XrLirModule *, XrLirType);
+XR_FUNC bool xr_lir_exec_result_optional(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_class_storage(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_class_bool_clear_shape(const XrLirModule *, XrLirType receiver, uint64_t path);
 /* Zero means a root class. This fact grants no implicit upcast or dispatch. */

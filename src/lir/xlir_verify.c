@@ -1201,8 +1201,14 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_CHECKED_NULLABLE_I64_UNWRAP:
             return v->type == XR_LIR_I64 && xr_lir_internal_optional_i64_field(m, a);
         case XR_LIR_CHECKED_CAPTURE_NEW:
-            return xr_lir_capture_class(m, v->type) && a == XR_LIR_ARRAY && b == XR_LIR_I1 &&
-                f->values[v->operands[0] - 1].array_element == XR_LIR_U8;
+            if (v->operand_count == 2)
+                return xr_lir_capture_class(m, v->type) && a == XR_LIR_ARRAY && b == XR_LIR_I1 &&
+                    f->values[v->operands[0] - 1].array_element == XR_LIR_U8;
+            return v->operand_count == 5 && xr_lir_exec_result_class(m, v->type) && a == XR_LIR_ARRAY &&
+                b == XR_LIR_ARRAY && f->values[v->operands[0] - 1].array_element == XR_LIR_U8 &&
+                f->values[v->operands[1] - 1].array_element == XR_LIR_U8 &&
+                f->values[v->operands[2] - 1].type == XR_LIR_I64 &&
+                f->values[v->operands[3] - 1].type == XR_LIR_I1 && f->values[v->operands[4] - 1].type == XR_LIR_I1;
         case XR_LIR_CHECKED_CAPTURE_BYTE:
             return v->type == XR_LIR_U8 && a == XR_LIR_ARRAY && b == XR_LIR_I64 &&
                 f->values[v->operands[0] - 1].array_element == XR_LIR_U8;

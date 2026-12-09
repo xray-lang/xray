@@ -77,6 +77,7 @@ def main() -> None:
         cases.append(("capture_byte_defer", b"0\n255\n", []))
         cases.append(("exec_spawn", b"spawn cleanup\n" * 2 + b"write close cleanup\n" * 4
                       + b"shell helper exit and capture\n", []))
+        cases.append(("exec_result", b"checked exec result and both pipe cleanups\n", []))
         cases.append(("pipe_endpoints_defer", b"pipe endpoint cleanup\nverified both endpoint roles\n", []))
         cases.append(("guarded_open", b"pipe open cleanup\nclosed both ends\n", []))
         cases.append(("argv_spawn", b"ordinary process argv exit\n", []))
@@ -120,6 +121,14 @@ def main() -> None:
         assert spawn_c.count("xrt_native_exec_pipe_close_write(") == 3
         assert spawn_c.count("xrt_native_exec_pipe_open_checked(") == 2
         assert spawn_c.count("xrt_native_process_wait_checked(") == 1
+        checked_result = work / "exec-result-source.c"
+        emitted_result = run([binary, "build", "-c", fixtures / "exec_result.xr", "-o", checked_result],
+                             work, "exec-result-source", capture_env)
+        assert emitted_result[0] == 0 and not emitted_result[2], emitted_result
+        result_c = checked_result.read_text(encoding="utf-8")
+        assert result_c.count("xrt_native_capture_class_create_checked(") == 1
+        assert result_c.count("xrt_native_exec_pipe_cleanup_close(") == 2
+        assert result_c.count("xrt_native_pipe_call_failure(") == 1
         generated = work / "pipe-source.c"
         emitted = run([binary, "build", "-c", fixtures / "roundtrip.xr", "-o", generated], work, "source")
         assert emitted[0] == 0 and not emitted[2]
@@ -134,10 +143,10 @@ def main() -> None:
             case_env = capture_env if name in {
                 "capture_close", "capture_close_defer", "capture_constructor_defer", "exec_spawn",
                 "capture_read_defer", "capture_read_cancel_defer", "capture_read_projection", "capture_result_defer",
-                "capture_byte_defer",
+                "capture_byte_defer", "exec_result",
                 "pipe_endpoints_defer", "guarded_open", "guarded_open_exhaustion", "shell_spawn",
             } else env
-            if name == "argv_spawn":
+            if name in {"argv_spawn", "exec_result"}:
                 case_env = dict(case_env, XRAY_PROCESS_PROBE_EXE=sys.executable,
                                 XRAY_PROCESS_PROBE_SCRIPT=str(fixtures / "argv_child.py"))
             runtime_env = dict(case_env, XRAY_WORKERS="1") if name in {
@@ -222,6 +231,24 @@ def main() -> None:
                      work, "foreign-capture-build", capture_env)
         assert vm == native and vm[0] == 1 and not vm[1] and not foreign_result.exists(), (vm, native)
         assert vm[2].endswith(b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n"), vm
+        os_module.write_bytes(os_source)
+
+        result_source = fixtures / "exec_result.xr"
+        second_cleanup = rb"    defer \{ __execPipeClose\(stderrRead, stderrWrite\) }\r?\n(?=    if \(exitCode < 0\))"
+        assert len(re.findall(second_cleanup, os_source)) == 1
+        for label, source, diagnostic in (
+            ("missing-result-cleanup", re.sub(second_cleanup, b"", os_source),
+             b"cleanup frontier, captures or exit order is invalid\n"),
+            ("foreign-exec-result", re.sub(rb"\bExecResult\b", b"ForeignExecResult", os_source),
+             b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n"),
+        ):
+            os_module.write_bytes(source)
+            forbidden = work / f"{label}.out"
+            vm = run([binary, "run", result_source], work, f"{label}-vm", capture_env)
+            native = run([binary, "build", "--native", result_source, "-o", forbidden],
+                         work, f"{label}-build", capture_env)
+            assert vm == native and vm[0] == 1 and not vm[1] and not forbidden.exists(), (vm, native)
+            assert vm[2].endswith(diagnostic), vm
         os_module.write_bytes(os_source)
 
         sys_module = stdlib / "sys/sys.xr"

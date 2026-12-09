@@ -2133,9 +2133,11 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_checked_receivers(module, function, code, pc, (uint32_t)index, a);
     case XR_RBC_VALUE_CHECKED_CAPTURE_NEW: {
         const XrLirValueHome *home = rbc_value_home(code, a.result);
-        return owned && !function->cleanup_only && !a.source && !a.index && a.count <= 1 &&
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        return owned && !function->cleanup_only && !a.source && a.count <= 1 &&
             xr_rbc_module_code_owner(module) && home &&
-            xrt_value_image_capture_class(xr_rbc_module_value_image(module), home->type) &&
+            (a.index == 5 ? xrt_value_image_exec_result_class(image, home->type) :
+                !a.index && xrt_value_image_capture_class(image, home->type)) &&
             a.window < function->register_count && rbc_register_kind(function, a.window) == XR_RBC_CALL_WINDOW &&
             rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
             rbc_value_inline_access_valid(module, code, function, rbc_capture_new_access(a)) &&

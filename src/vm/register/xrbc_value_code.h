@@ -289,7 +289,8 @@ static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
 }
 
 static inline XrRbcValueAccess rbc_capture_new_access(XrRbcValueAccess access) {
-    return (XrRbcValueAccess){.operation=XR_RBC_VALUE_CLASS_NEW,.result=access.result,.first=access.first,.count=2};
+    return (XrRbcValueAccess){.operation=XR_RBC_VALUE_CLASS_NEW,.result=access.result,.first=access.first,
+        .count=access.index ? access.index : 2};
 }
 
 static inline XrRbcValueAccess rbc_capture_push_access(XrRbcValueAccess access) {

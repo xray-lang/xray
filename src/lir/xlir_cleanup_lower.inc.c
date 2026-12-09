@@ -1136,7 +1136,7 @@ typedef struct LowerGuardOwners {
     uint32_t count, original_count;
     uint32_t class_receiver; /* The method's existing retained copy, if any. */
     XrLirType class_parameter_type; /* At most one owner of the receiver's plan at a block entry. */
-    bool byte_arrays, capture_carriers, pipe_class, process_class;
+    bool byte_arrays, capture_carriers, capture_classes, pipe_class, process_class;
 } LowerGuardOwners;
 
 static bool lower_scope_pipe_chain(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
@@ -1171,7 +1171,8 @@ static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwn
             (owners->pipe_class && xr_lir_sys_pipe_class(c->module, value->type)) ||
             (owners->process_class && xr_lir_sys_process_class(c->module, value->type));
         bool bytes = owners->byte_arrays && value->type == XR_LIR_ARRAY && value->array_element == XR_LIR_U8;
-        bool capture = owners->capture_carriers && xr_lir_capture_result_type(c->module, value->type);
+        bool capture = (owners->capture_carriers && xr_lir_capture_result_type(c->module, value->type)) ||
+            (owners->capture_classes && xr_lir_capture_class(c->module, value->type));
         if (value->held || (receiver ? class_owner :
                 !bytes && !capture && value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type) &&
                 !xr_lir_iterator_handle(value->type) && !xr_lir_channel_pair(c->module, value->type) &&

@@ -55,3 +55,12 @@ export fn waitWithCaptureClosesForProbe(process: Process, stdoutRead: i64, stdou
     defer { __execPipeClose(stderrRead, stderrWrite) }
     return process.wait()
 }
+
+export fn finishExecResultForProbe(stdoutRead: i64, stdoutWrite: i64, stderrRead: i64, stderrWrite: i64,
+                                  stdout: Array<u8>, stderr: Array<u8>, exitCode: i64,
+                                  stdoutTruncated: bool, stderrTruncated: bool) -> ExecResult? {
+    defer { __execPipeClose(stdoutRead, stdoutWrite) }
+    defer { __execPipeClose(stderrRead, stderrWrite) }
+    if (exitCode < 0) { return null }
+    return ExecResult(stdout, stderr, exitCode, stdoutTruncated, stderrTruncated)
+}

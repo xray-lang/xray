@@ -630,13 +630,15 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         state->state[access.window] = RBC_BITS;
         state->origin[access.window] = index + 1;
         return true;
-    case XR_RBC_VALUE_CHECKED_CAPTURE_NEW:
-        if (!rbc_value_flow_read(state, code, code->arguments[access.first], &incoming) ||
-            !rbc_value_flow_bits(state, code, code->arguments[access.first + 1]) ||
-            !rbc_bits_destination(state, access.window)) return false;
+    case XR_RBC_VALUE_CHECKED_CAPTURE_NEW: {
+        XrRbcValueAccess create = rbc_capture_new_access(access);
+        for (uint32_t p = 0; p < create.count; ++p)
+            if (!rbc_value_flow_read(state, code, code->arguments[create.first + p], &incoming)) return false;
+        if (!rbc_bits_destination(state, access.window)) return false;
         state->state[access.window] = RBC_BITS;
         state->origin[access.window] = index + 1;
         return true;
+    }
     case XR_RBC_VALUE_CHECKED_CAPTURE_BYTE:
         if (!rbc_value_flow_read(state, code, access.source, &incoming) ||
             !rbc_value_flow_bits(state, code, access.index) || !rbc_bits_destination(state, access.window)) return false;

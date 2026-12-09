@@ -1222,6 +1222,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         *handled = true;
         access.operation = XR_RBC_VALUE_CHECKED_CAPTURE_NEW;
         access.source = 0;
+        access.index = i->operand_count == 5 ? 5 : 0;
         return rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first) &&
             rbc_lir_checked_primitive(c, i, access);
     case XR_LIR_CHECKED_CAPTURE_BYTE:

@@ -2111,9 +2111,10 @@ static void c_checked_capture_new(LirC *c, const XrLirInstructionView *v) {
         home->temporary_first_owner != home->first_owner, "capture creation has a verified row and separate slots");
     c_checked_managed_frame(c);
     c_format(c, "      { const %s capture = {", c_type(c, payload));
-    c_value(c, v->operands[0]);
-    c_text(c, ", ");
-    c_value(c, v->operands[1]);
+    for (uint32_t a = 0; a < v->operand_count; ++a) {
+        if (a) c_text(c, ", ");
+        c_value(c, v->operands[a]);
+    }
     c_format(c, "};\n        if (xrt_native_capture_class_create_checked(xrl_frame, %zu, %zu, "
         "&xrl_value_image, UINT32_C(%u), &capture, UINT32_C(%u))) {\n",
         home->temporary_first_owner, home->first_owner, home->type, source);

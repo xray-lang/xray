@@ -34,6 +34,30 @@ static inline bool xrt_value_image_capture_class(const XrtValueImage *image, uin
         image->types[fields[1].type - 1].kind == XRT_VALUE_BOOL;
 }
 
+/* Checked ExecResult creation also verifies the public physical field contract.
+ * The receiving plan remains the same plan later used to publish Some. */
+static inline bool xrt_value_image_exec_result_class(const XrtValueImage *image, uint32_t type) {
+    static const XrtValueKind kinds[] = {XRT_VALUE_ARRAY_U8, XRT_VALUE_ARRAY_U8, XRT_VALUE_I64, XRT_VALUE_BOOL, XRT_VALUE_BOOL};
+    static const char *const names[] = {"stdout", "stderr", "exitCode", "stdoutTruncated", "stderrTruncated"};
+    if (!image || !image->types || !image->slots || !image->names || !type || type > image->type_count) return false;
+    const XrtValueImageType *cls = &image->types[type - 1];
+    if (cls->kind != XRT_VALUE_CLASS || cls->class_parent || cls->class_storage ||
+        !cls->element || cls->element >= type) return false;
+    const XrtValueImageType *row = &image->types[cls->element - 1];
+    if (row->kind != XRT_VALUE_RECORD || row->field_count != sizeof(kinds) / sizeof(kinds[0]) ||
+        row->owned_count != 2 || row->dynamic_owners || row->first_field > image->slot_count ||
+        row->field_count > image->slot_count - row->first_field) return false;
+    for (uint32_t i = 0; i < row->field_count; ++i) {
+        const XrtValueImageSlot *field = &image->slots[row->first_field + i];
+        size_t length = strlen(names[i]);
+        if (!field->type || field->type >= cls->element || image->types[field->type - 1].kind != kinds[i] ||
+            field->flags != XRT_VALUE_FIELD_MUTABLE || field->name_length != length ||
+            field->name_offset > image->name_bytes || length > image->name_bytes - field->name_offset ||
+            memcmp(image->names + field->name_offset, names[i], length)) return false;
+    }
+    return true;
+}
+
 static inline bool xrt_value_image_capture_result(const XrtValueImage *image, uint32_t type) {
     if (!image || !image->types || !type || type > image->type_count) return false;
     const XrtValueImageType *optional = &image->types[type - 1];

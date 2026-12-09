@@ -2947,41 +2947,43 @@ static bool lower_pipe_read_return(const Lower *c, const XrXirFunction *f,
         lower_cleanup_pipe_read(c, f, (uint32_t)(ret - f->instructions - 1), block->frontier);
 }
 
-/* The private capture constructor only initializes its two immutable fields.
- * Preserve the evaluated Array and boolean as actual constructor operands. */
-static bool lower_capture_constructor(const Lower *c, const XrXirInstruction *op) {
-    if (!op || op->op != XR_XIR_CALL || op->args[1] != 2 || op->immediate < 0 ||
-        (uint64_t)op->immediate >= c->source->function_count) return false;
+/* A checked constructor may replace only a field-for-field initializer. */
+static uint32_t lower_capture_constructor(const Lower *c, const XrXirInstruction *op) {
+    if (!op || op->op != XR_XIR_CALL || (op->args[1] != 2 && op->args[1] != 5) || op->immediate < 0 ||
+        (uint64_t)op->immediate >= c->source->function_count) return 0;
     uint32_t target = (uint32_t)op->immediate;
+    uint32_t count = op->args[1];
     const XrXirFunction *f = &c->source->functions[target];
     const XrXirDeclarations *d = c->source->declarations;
+    if (!xir_os_native_scope(d, target, c->source->function_count)) return 0;
     const XrXirFunctionIdentity *identity = &d->functions[target];
     const XrXirTypes *types = c->source->types;
     const XrXirTypeNode *type = xr_xir_type_node(types, op->type);
-    const XrXirNominalTable *nominals = types->nominals;
-    static const char name[] = "_CapturedOutput";
-    if (!xir_os_native_scope(d, target, c->source->function_count) ||
-        identity->method_kind != XR_XIR_CONSTRUCTOR || identity->cleanup_owner || identity->capture_owner ||
-        identity->native_callable || f->parameter_count != 2 || f->consume_parameter_count ||
+    XrLirType result = lower_type(c, op->type);
+    if (identity->method_kind != XR_XIR_CONSTRUCTOR || identity->cleanup_owner || identity->capture_owner ||
+        identity->native_callable || f->parameter_count != count || f->consume_parameter_count ||
         f->result != op->type || !lower_empty_error(f->error_type) || lower_hidden_state(c, target) ||
-        !type || !xr_xir_type_is_class(types, op->type) || !nominals || !nominals->declarations ||
-        type->nominal.declaration >= nominals->count || identity->nominal_owner != type->nominal.declaration + 1 ||
-        lower_array_element(c, f->parameters[0]) != XR_LIR_U8 || f->parameters[1] != XR_XIR_BOOL ||
-        f->block_count != 1 || f->instruction_count != 8 || f->blocks[0].frontier || f->blocks[0].panic)
-        return false;
-    const XrXirNominalDeclaration *cls = &nominals->declarations[type->nominal.declaration];
-    if (cls->name.length != sizeof(name) - 1 || memcmp(cls->name.bytes, name, sizeof(name) - 1)) return false;
+        !type || !xr_xir_type_is_class(types, op->type) || identity->nominal_owner != type->nominal.declaration + 1 ||
+        lower_array_element(c, f->parameters[0]) != XR_LIR_U8 ||
+        f->block_count != 1 || f->instruction_count != 3 * count + 2 || f->blocks[0].frontier || f->blocks[0].panic)
+        return 0;
+    if (count == 2 ? !xr_lir_capture_class(c->module, result) || f->parameters[1] != XR_XIR_BOOL :
+        !xr_lir_exec_result_class(c->module, result) || lower_array_element(c, f->parameters[1]) != XR_LIR_U8 ||
+        f->parameters[2] != XR_XIR_I64 || f->parameters[3] != XR_XIR_BOOL || f->parameters[4] != XR_XIR_BOOL)
+        return 0;
     const XrXirInstruction *v = f->instructions;
-    for (uint32_t p = 0; p < 2; ++p) {
+    const XrXirInstruction *create = &v[3 * count];
+    if (create->op != XR_XIR_CLASS_NEW || create->type != f->result || create->args[1] != count ||
+        create->args[0] > f->operand_count || count > f->operand_count - create->args[0] ||
+        create[1].op != XR_XIR_RETURN || create[1].args[0] != 4 * count) return 0;
+    for (uint32_t p = 0; p < count; ++p) {
         if (v[p].op != XR_XIR_LOCAL_UNINIT || v[p].type != f->parameters[p] ||
-            v[2 + p].op != XR_XIR_LOCAL_WRITE || v[2 + p].args[0] != 2 + p || v[2 + p].args[1] != p ||
-            v[4 + p].op != XR_XIR_LOCAL_READ || v[4 + p].args[0] != 2 + p ||
-            v[4 + p].type != f->parameters[p]) return false;
+            v[count + p].op != XR_XIR_LOCAL_WRITE ||
+            v[count + p].args[0] != count + p || v[count + p].args[1] != p ||
+            v[2 * count + p].op != XR_XIR_LOCAL_READ || v[2 * count + p].args[0] != count + p ||
+            v[2 * count + p].type != f->parameters[p] || f->operands[create->args[0] + p] != 3 * count + p) return 0;
     }
-    return v[6].op == XR_XIR_CLASS_NEW && v[6].type == f->result && v[6].args[1] == 2 &&
-        v[6].args[0] <= f->operand_count && f->operand_count - v[6].args[0] >= 2 &&
-        f->operands[v[6].args[0]] == 6 && f->operands[v[6].args[0] + 1] == 7 &&
-        v[7].op == XR_XIR_RETURN && v[7].args[0] == 8;
+    return count;
 }
 
 static bool lower_capture_constructor_return(const Lower *c, const XrXirFunction *f,
@@ -2989,7 +2991,7 @@ static bool lower_capture_constructor_return(const Lower *c, const XrXirFunction
     if (!lower_lexical_defer_frontier(f, block->frontier) || block->count < 2 ||
         ret->op != XR_XIR_RETURN || lower_place_definition(f, ret->args[0]) != ret - 1) return false;
     const XrXirInstruction *value = ret - 1;
-    if (value->op != XR_XIR_NULLABLE_SOME) return lower_capture_constructor(c, value);
+    if (value->op != XR_XIR_NULLABLE_SOME) return lower_capture_constructor(c, value) == 2;
     return block->count >= 3 && lower_place_definition(f, value->args[0]) == value - 1 &&
         lower_capture_constructor(c, value - 1);
 }
@@ -6093,13 +6095,15 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     uint32_t frontier = f->source->blocks[b].frontier;
     if (lower_lexical_defer_frontier(f->source, frontier)) {
-        if (lower_capture_constructor(c, op)) {
-            XrLirValue args[2];
-            for (uint32_t a = 0; a < 2; ++a)
+        uint32_t capture_fields = lower_capture_constructor(c, op);
+        if (capture_fields) {
+            XrLirValue args[5];
+            for (uint32_t a = 0; a < capture_fields; ++a)
                 if (!lower_value(f, f->source->operands[op->args[0] + a], &args[a])) return false;
             XrLirInstruction check = {.op=XR_LIR_CHECKED_CAPTURE_NEW,.type=lower_type(c, op->type),
-                .operands=args,.operand_count=2,.source=lower_source(c)};
-            LowerGuardOwners owners = {.byte_arrays=true};
+                .operands=args,.operand_count=capture_fields,.source=lower_source(c)};
+            LowerGuardOwners owners = {.byte_arrays=true,.capture_carriers=capture_fields == 5,
+                .capture_classes=capture_fields == 5};
             bool good = lower_guard_owners(f, f->blocks[b], &owners) &&
                 lower_checked_managed(f, b, f->source->parameter_count + i, check, &owners);
             xr_free(owners.types);

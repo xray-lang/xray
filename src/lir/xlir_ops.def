@@ -430,7 +430,7 @@ XR_LIR_OP(CHECKED_PIPE_READ, "checked_pipe_read", 2)
 /* Transfer the submitted Unit owner into its group's single explicit observation. */
 XR_LIR_OP(SCOPE_WATCH_UNIT, "scope_watch_unit", 2)
 XR_LIR_OP(SCOPE_AWAIT_UNIT, "scope_await_unit", 1)
-XR_LIR_OP(CHECKED_CAPTURE_NEW, "checked_capture_new", 2)
+XR_LIR_OP(CHECKED_CAPTURE_NEW, "checked_capture_new", -1)
 XR_LIR_OP(SCOPE_WATCH_CAPTURE, "scope_watch_capture", 2)
 XR_LIR_OP(SCOPE_AWAIT_CAPTURE, "scope_await_capture", 1)
 XR_LIR_OP(CHECKED_CAPTURE_BYTE, "checked_capture_byte", 2)
