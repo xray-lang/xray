@@ -4,6 +4,16 @@
     "stdout": "prefix\namount\nr=12\nprefix\namount\nr=16\n9\n4\n",
     "stderr": ""
   },
+  "direct_step_optional_class": {
+    "exit": 0,
+    "stdout": "true\ntrue\nfalse\nfalse\ntrue\ntrue\n",
+    "stderr": ""
+  },
+  "direct_step_string_argument": {
+    "exit": 0,
+    "stdout": "message\ntrue\ngo-message\nfalse\n",
+    "stderr": ""
+  },
   "payloadless_enum_argument": {
     "exit": 0,
     "stdout": "method\n4\n4\n",

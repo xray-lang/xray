@@ -530,6 +530,23 @@ static bool c_step_class_receiver(const LirC *c, uint32_t function) {
     return true;
 }
 
+static bool c_direct_read_step(const LirC *c, uint32_t function) {
+    const XrLirFunctionData *f = &c->request->module->functions[function - 1];
+    return !f->generator && !f->closure.callable && !f->consumed_parameter_count &&
+        !(c->seen[function - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) &&
+        !(c->callable_used && c->callable_used[function - 1]);
+}
+
+static bool c_step_struct_arguments(LirC *c, uint32_t function) {
+    const XrLirFunctionData *f = &c->request->module->functions[function - 1];
+    uint32_t count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
+    if (c_step_class_receiver(c, function) || c_step_typed_arguments(c, count, f->parameter_types)) return true;
+    if (!c_direct_read_step(c, function)) return false;
+    for (uint32_t p = 0; p < count; ++p)
+        if (xr_lir_optional_class_reference(c->request->module, f->parameter_types[p])) return true;
+    return false;
+}
+
 static bool c_task_class_formal(const LirC *c, uint32_t value) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     if (!f->parameter_count || !c->homes) return false;
@@ -581,7 +598,9 @@ static bool c_task_borrowed_parameter(LirC *c, uint32_t id) {
     if (xr_lir_channel_endpoint(value->type) || xr_lir_task_atomic_argument(value->type) ||
         xr_lir_task_key_argument(c->request->module,value->type) || c_task_class_formal(c, id)) return true;
     if (value->type != XR_LIR_ARRAY && value->type != XR_LIR_STRING) return false;
-    return c_step_typed_arguments(c,count,f->parameter_types) ||
+    bool typed = c_direct_read_step(c, c->function.id) ? c_step_struct_arguments(c, c->function.id) :
+        c_step_typed_arguments(c, count, f->parameter_types);
+    return typed ||
         (value->type == XR_LIR_STRING && (f->generator ||
             xr_lir_task_mixed_parameters(c->request->module, count, f->parameter_types)));
 }
@@ -691,6 +710,7 @@ static void c_task_frame(LirC *c) {
     if (!(c->seen[c->function.id - 1] & LIR_C_TASK_BODY)) return;
     bool accepts_array_ref = !f->generator &&
         !(c->seen[c->function.id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER));
+    bool direct_read = c_direct_read_step(c, c->function.id);
     bool net_step = false;
     for (uint32_t p = 0; p < f->parameter_count && !net_step; ++p)
         net_step = c_net_conn_wrapper(c->request->module, f->parameter_types[p]) &&
@@ -698,6 +718,7 @@ static void c_task_frame(LirC *c) {
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (f->parameter_types[p] != XR_LIR_I64 && f->parameter_types[p] != XR_LIR_U64 &&
             !(accepts_array_ref && f->parameter_types[p] == XR_LIR_ARRAY_REF) &&
+            !(direct_read && xr_lir_optional_class_reference(c->request->module, f->parameter_types[p])) &&
             !((f->generator || net_step) && f->parameter_types[p] == XR_LIR_I1) && !c_task_callable_parameter(c, f->parameters[p]) &&
             !c_task_borrowed_parameter(c, f->parameters[p]) && !xr_lir_task_handle(f->parameter_types[p]) &&
             !(p + 1 == f->parameter_count && f->parameter_types[p] == XR_LIR_STATE)) {
@@ -706,7 +727,7 @@ static void c_task_frame(LirC *c) {
     if ((f->error && !(c->seen[c->function.id - 1] & LIR_C_TIMEOUT_ROOT_STEP) &&
             !xr_lir_fieldless_error(c->request->module, f->error, NULL)) ||
         (!xr_lir_task_continuation_result(f->result, f->array_result) &&
-            !(f->result == XR_LIR_I1 && c_step_class_receiver(c, c->function.id)) && !result_method && !direct_nullable_class &&
+            !(f->result == XR_LIR_I1 && (direct_read || c_step_class_receiver(c, c->function.id))) && !result_method && !direct_nullable_class &&
             xr_lir_nullable_array_element(c->request->module, f->result) != XR_LIR_U8 &&
             xr_lir_class_storage(c->request->module, f->result) != XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
             !(f->result == XR_LIR_ARRAY && f->array_result == XR_LIR_STRING))) {
@@ -920,10 +941,14 @@ static void c_task_frame(LirC *c) {
          * A continuation must never save the place of that caller's array. */
         bool active_array_ref = type == XR_LIR_ARRAY_REF && !c->task_live[id].spilled &&
             (binding == XR_LIR_HOME_BINDING_PARAMETER || binding == XR_LIR_HOME_BINDING_CELL_BORROW);
+        /* The incoming tagged handle belongs to the direct call. Only an
+         * ordinary activation-owned copy can be live after suspension. */
+        bool entry_optional = direct_read && !c->task_live[id].spilled && f->values[id - 1].parameter &&
+            !f->values[id - 1].block && xr_lir_optional_class_reference(c->request->module, type);
         bool scalar = (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
         if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_home && !local_pipe_row && !optional_i64 &&
             !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only &&
-            !local_error && !state && !managed_leaf && !active_array_ref && type != XR_LIR_TASK_GROUP &&
+            !local_error && !state && !managed_leaf && !active_array_ref && !entry_optional && type != XR_LIR_TASK_GROUP &&
             !xr_lir_task_handle(type) && !scalar && !cleanup_cell && !local_byte_view) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation with managed or borrowed local storage");
             return;

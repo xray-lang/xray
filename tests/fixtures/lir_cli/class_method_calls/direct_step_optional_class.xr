@@ -1,0 +1,28 @@
+import time
+import runtime
+
+final class Mark {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+
+fn checkAfterPause(mark: Mark?, pause: i64) -> bool {
+    if (pause > 0) { time.sleep(pause) }
+    if (mark == null) { return false }
+    return mark!.value == 41
+}
+
+fn exercise() {
+    print(checkAfterPause(Mark(41), 0))
+    print(checkAfterPause(Mark(41), 2))
+    print(checkAfterPause(null, 0))
+    print(checkAfterPause(null, 2))
+}
+
+const beforeBytes = runtime.liveBytes()
+const beforeObjects = runtime.liveObjects()
+exercise()
+const afterBytes = runtime.liveBytes()
+const afterObjects = runtime.liveObjects()
+print(afterBytes == beforeBytes)
+print(afterObjects == beforeObjects)
