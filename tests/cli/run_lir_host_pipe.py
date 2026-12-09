@@ -61,12 +61,14 @@ def main() -> None:
         shutil.copytree(root / "stdlib", stdlib)
         with (stdlib / "os/os.xr").open("ab") as module:
             module.write(b"\n" + (fixtures / "capture_close_observer.xr").read_bytes())
+            module.write(b"\n" + (fixtures / "exec_spawn_observer.xr").read_bytes())
             if os.name == "nt":
                 module.write(b"\n" + (fixtures / "shell_spawn_observer.xr").read_bytes())
         with (stdlib / "sys/sys.xr").open("ab") as module:
             module.write(b"\n" + (fixtures / "guarded_open_observer.xr").read_bytes())
         capture_env = dict(env, XRAY_STDLIB_PATH=str(stdlib))
         cases.append(("capture_close", b"capture pipe endpoint roles\n", []))
+        cases.append(("exec_spawn", b"shell helper exit and capture\n", []))
         cases.append(("pipe_endpoints_defer", b"pipe endpoint cleanup\nverified both endpoint roles\n", []))
         cases.append(("guarded_open", b"pipe open cleanup\nclosed both ends\n", []))
         cases.append(("argv_spawn", b"ordinary process argv exit\n", []))
@@ -101,7 +103,7 @@ def main() -> None:
             cwd.mkdir()
             source = fixtures / f"{name}.xr"
             program = cwd / ("probe.exe" if os.name == "nt" else "probe")
-            case_env = capture_env if name in {"capture_close", "pipe_endpoints_defer", "guarded_open",
+            case_env = capture_env if name in {"capture_close", "exec_spawn", "pipe_endpoints_defer", "guarded_open",
                                                "guarded_open_exhaustion", "shell_spawn"} else env
             if name == "argv_spawn":
                 case_env = dict(case_env, XRAY_PROCESS_PROBE_EXE=sys.executable,

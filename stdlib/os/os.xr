@@ -158,6 +158,17 @@ export fn freeMemory() -> i64 { return __freeMemory() }
 export fn uptime() -> f64 { return __uptime() }
 export fn loadavg() -> Array<f64>? { return __loadavg() }
 
+fn _spawnExecChild(command: string, stdoutWrite: i64, stderrWrite: i64) -> Process? {
+    if (platform() == "windows") {
+        const id = __execShellSpawn(command, stdoutWrite, stderrWrite)
+        if (id <= 0) { return null }
+        return Process(id, false)
+    }
+    const args: Array<string> = ["-c", command]
+    return sys.Process.spawn("/bin/sh", args,
+        ProcessOptions(null, null, null, stdoutWrite, stderrWrite))
+}
+
 // Shell execution is source-owned composition over the typed process and pipe
 // resources. Both output streams are byte arrays: a child may emit embedded
 // NUL or invalid UTF-8, so decoding belongs to the caller's declared protocol.
@@ -187,16 +198,7 @@ export fn exec(command: string, maxStdoutBytes: i64 = DEFAULT_EXEC_CAPTURE_BYTES
     stderrRead = stderrPipe.readEnd()
     stderrWrite = stderrPipe.writeEnd()
 
-    var spawned: Process? = null
-    if (platform() == "windows") {
-        var id = __execShellSpawn(command, stdoutWrite, stderrWrite)
-        if (id > 0) { spawned = Process(id, false) }
-    } else {
-        var program = "/bin/sh"
-        var args: Array<string> = ["-c", command]
-        spawned = sys.Process.spawn(program, args,
-            ProcessOptions(null, null, null, stdoutWrite, stderrWrite))
-    }
+    const spawned = _spawnExecChild(command, stdoutWrite, stderrWrite)
     if (spawned == null) { return null }
 
     // Process.spawn borrows redirection endpoints. The parent must close both
