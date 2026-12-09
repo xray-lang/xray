@@ -712,6 +712,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         xr_lir_channel_wait_guard(i->op) || i->op == XR_LIR_CHANNEL_SEND_RAISE || i->op == XR_LIR_CHANNEL_SELECT || i->op == XR_LIR_CHANNEL_SEND || i->op == XR_LIR_CHANNEL_RECV || i->op == XR_LIR_CHANNEL_RECV_OR ||
         i->op == XR_LIR_SCOPE_BEGIN || i->op == XR_LIR_SCOPE_JOIN || i->op == XR_LIR_SCOPED_GO ||
         i->op == XR_LIR_SCOPE_DRAIN_SLEEP || i->op == XR_LIR_SCOPE_RAISE_DRAINED ||
+        i->op == XR_LIR_SCOPE_DRAIN_PENDING || i->op == XR_LIR_SCOPE_CAPTURE_DRAINED ||
+        i->op == XR_LIR_SCOPE_CAPTURE_OPEN || i->op == XR_LIR_SCOPE_PROPAGATE_PENDING ||
         i->op == XR_LIR_SCOPE_JOIN_CHECK || i->op == XR_LIR_SCOPE_FINISH_OK ||
         i->op == XR_LIR_SCOPE_OPEN_FAILED || i->op == XR_LIR_SCOPE_RAISE_OPEN ||
         i->op == XR_LIR_SCOPE_SUBMIT_FAILED || i->op == XR_LIR_SCOPE_DRAIN_SUBMIT || i->op == XR_LIR_SCOPE_OPEN_STATUS ||
@@ -1670,6 +1672,10 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_SCOPE_SUBMIT_FAILED, c->slots[i->operands[0]], result, 0, 0);
     case XR_LIR_SCOPE_RAISE_OPEN:
         return rbc_lir_emit(c, XR_RBC_SCOPE_RAISE_OPEN, c->slots[i->operands[0]], c->slots[i->operands[1]], 0, 0);
+    case XR_LIR_SCOPE_CAPTURE_OPEN:
+        return rbc_lir_emit(c, XR_RBC_SCOPE_CAPTURE_OPEN, c->slots[i->operands[0]], c->slots[i->operands[1]], 0, 0);
+    case XR_LIR_SCOPE_PROPAGATE_PENDING:
+        return rbc_lir_emit(c, XR_RBC_SCOPE_PROPAGATE_PENDING, 0, 0, 0, 0);
     case XR_LIR_SCOPE_JOIN:
         if (i->edge_count == 2) return rbc_lir_scope_error_join(c, i);
         return rbc_lir_emit(c, XR_RBC_SCOPE_JOIN, c->slots[i->operands[0]], 0, 0, 0) &&
@@ -1678,6 +1684,10 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_SCOPE_DRAIN_SLEEP, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_SCOPE_DRAIN_SUBMIT:
         return rbc_lir_emit(c, XR_RBC_SCOPE_DRAIN_SUBMIT, c->slots[i->operands[0]], 0, 0, 0);
+    case XR_LIR_SCOPE_DRAIN_PENDING:
+        return rbc_lir_emit(c, XR_RBC_SCOPE_DRAIN_PENDING, c->slots[i->operands[0]], 0, 0, 0);
+    case XR_LIR_SCOPE_CAPTURE_DRAINED:
+        return rbc_lir_emit(c, XR_RBC_SCOPE_CAPTURE_DRAINED, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_SCOPE_WATCH_UNIT:
         return rbc_lir_emit(c, XR_RBC_SCOPE_WATCH_UNIT, c->slots[i->operands[0]], c->slots[i->operands[1]], 0, 0);
     case XR_LIR_SCOPE_WATCH_CAPTURE:

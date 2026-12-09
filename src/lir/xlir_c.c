@@ -557,7 +557,8 @@ static uint32_t c_block_group(const LirC *c, const XrLirFunctionData *f, uint32_
     const XrLirInstructionView *first = &block->instructions[0].view;
     if (first->op == XR_LIR_CALL && first->callee == block->cleanup->frontier) return 0;
     if (first->op == XR_LIR_SCOPE_OPEN_STATUS || first->op == XR_LIR_SCOPE_DRAIN_SLEEP ||
-        first->op == XR_LIR_SCOPE_DRAIN_SUBMIT || first->op == XR_LIR_SCOPE_FINISH_OK) return 0;
+        first->op == XR_LIR_SCOPE_DRAIN_SUBMIT || first->op == XR_LIR_SCOPE_DRAIN_PENDING ||
+        first->op == XR_LIR_SCOPE_CAPTURE_DRAINED || first->op == XR_LIR_SCOPE_FINISH_OK) return 0;
     const XrLirFunctionData *helper = &c->request->module->functions[block->cleanup->frontier - 1];
     if (helper->cleanup_owner != c->function.id || !helper->cleanup_registration) return 0;
     const XrLirBlockData *origin = &f->blocks[helper->cleanup_registration - 1];
@@ -1076,6 +1077,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_SCOPE_OPEN_FAILED: case XR_LIR_SCOPE_RAISE_OPEN:
         case XR_LIR_SCOPE_OPEN_STATUS:
         case XR_LIR_SCOPE_SUBMIT_FAILED: case XR_LIR_SCOPE_DRAIN_SUBMIT:
+        case XR_LIR_SCOPE_DRAIN_PENDING: case XR_LIR_SCOPE_CAPTURE_DRAINED:
+        case XR_LIR_SCOPE_CAPTURE_OPEN: case XR_LIR_SCOPE_PROPAGATE_PENDING:
         case XR_LIR_SCOPE_WATCH_UNIT: case XR_LIR_SCOPE_AWAIT_UNIT:
         case XR_LIR_SCOPE_WATCH_CAPTURE: case XR_LIR_SCOPE_AWAIT_CAPTURE:
         case XR_LIR_TASK_AWAIT_DISCARD_GUARD: case XR_LIR_TASK_AWAIT_RAISE: case XR_LIR_TASK_TIMEOUT_UNIT: case XR_LIR_TASK_TIMEOUT_I64: case XR_LIR_TASK_TIMEOUT_ERROR:

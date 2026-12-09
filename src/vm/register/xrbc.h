@@ -182,7 +182,11 @@
     X(RUNE_IS_WHITESPACE, AB) \
     X(SCOPE_WATCH_UNIT, AB) \
     X(SCOPE_AWAIT_UNIT, AB) \
-    X(SCOPE_WATCH_CAPTURE, ABC)
+    X(SCOPE_WATCH_CAPTURE, ABC) \
+    X(SCOPE_DRAIN_PENDING, A) \
+    X(SCOPE_CAPTURE_DRAINED, A) \
+    X(SCOPE_CAPTURE_OPEN, AB) \
+    X(SCOPE_PROPAGATE_PENDING, NONE)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -292,7 +296,8 @@ static inline bool xr_rbc_op_is_held(uint32_t op) {
 static inline bool xr_rbc_op_is_exit(uint32_t op) {
     return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC || op == XR_RBC_TASK_RAISE_CANCEL ||
         op == XR_RBC_CHANNEL_SEND_RAISE || op == XR_RBC_SLEEP_RAISE || op == XR_RBC_TASK_AWAIT_RAISE || op == XR_RBC_TASK_AWAIT_RAISE_BORROWED ||
-        op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN || op == XR_RBC_TEST_RAISE_DEADLINE;
+        op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN ||
+        op == XR_RBC_SCOPE_PROPAGATE_PENDING || op == XR_RBC_TEST_RAISE_DEADLINE;
 }
 
 static inline bool xr_rbc_arithmetic_panic_code(uint64_t code) {

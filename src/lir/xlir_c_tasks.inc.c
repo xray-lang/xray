@@ -76,6 +76,8 @@ static bool c_task_points(XrLirOp op) {
         op == XR_LIR_SCOPE_JOIN_CHECK || op == XR_LIR_SCOPE_FINISH_OK ||
         op == XR_LIR_SCOPE_OPEN_FAILED || op == XR_LIR_SCOPE_RAISE_OPEN || op == XR_LIR_SCOPE_OPEN_STATUS ||
         op == XR_LIR_SCOPE_SUBMIT_FAILED || op == XR_LIR_SCOPE_DRAIN_SUBMIT ||
+        op == XR_LIR_SCOPE_DRAIN_PENDING || op == XR_LIR_SCOPE_CAPTURE_DRAINED ||
+        op == XR_LIR_SCOPE_CAPTURE_OPEN || op == XR_LIR_SCOPE_PROPAGATE_PENDING ||
         op == XR_LIR_SCOPE_WATCH_UNIT || op == XR_LIR_SCOPE_AWAIT_UNIT ||
         op == XR_LIR_SCOPE_WATCH_CAPTURE || op == XR_LIR_SCOPE_AWAIT_CAPTURE;
 }
@@ -1499,7 +1501,7 @@ static uint32_t c_task_handle_captures(LirC *c) {
     return tasks;
 }
 
-static void c_guarded_sleep_park(LirC *c, uint32_t site, uint32_t result) {
+static bool c_guarded_sleep_park(LirC *c, uint32_t site, uint32_t result) {
     uint32_t captures = c_task_frame_captures(c, 0);
     c_task_held_views(c, false);
     if (c->task_parks_frame || captures) {
@@ -1517,6 +1519,7 @@ static void c_guarded_sleep_park(LirC *c, uint32_t site, uint32_t result) {
         "        return (XrtTaskStep){.wait_for=pending.ready, .resume=%s%u, .frame=frame, .drop_frame=xrl_task_drop%u,"
         " .cancel_masked=xrt_native_task_cancel_masked(), .wait_source=%u};\n",
         c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, site);
+    return c->task_parks_frame || captures;
 }
 
 static void c_net_resolve_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
@@ -1909,14 +1912,22 @@ static void c_checked_process_wait(LirC *c, const XrLirInstructionView *v, uint3
         "      if (xrt_native_process_wait_checked(&process, &pending, dependency, &v%u, %u)) {\n",
         c->homes->values[v->operands[0]].type, result, site);
     c_edge(c, &v->edges[0], 1, site, 1);
-    c_format(c, "      }\n      if (pending.ready) {\n"
-        "        bool fresh = !frame;\n"
-        "        if (fresh) frame = xrt_native_sleep_guard_spill(sizeof(*frame), &pending, &xrl_sleep_failure, %u);\n"
-        "        if (!frame) goto xrl_sleep_done%u;\n", site, step);
-    c_guarded_sleep_park(c, site, fault);
-    c_format(c, "      }\n      goto xrl_process_failed%u;\n"
-        "xrl_sleep_done%u: ;\n      xrt_native_process_wait_capture_sleep_failure(xrl_sleep_failure, %u);\n"
-        "xrl_process_failed%u: ;\n      v%u = UINT64_C(1);\n", step, step, site, step, fault);
+    c_text(c, "      }\n      if (pending.ready) {\n");
+    uint32_t group = c_current_group(c);
+    if (group) {
+        c_format(c, "        if (!frame) frame = xrt_native_scope_take_frame(v%u);\n"
+            "        const bool fresh = false; (void)fresh;\n", group);
+    } else {
+        c_format(c, "        bool fresh = !frame;\n"
+            "        if (fresh) frame = xrt_native_sleep_guard_spill(sizeof(*frame), &pending, &xrl_sleep_failure, %u);\n"
+            "        if (!frame) goto xrl_sleep_done%u;\n", site, step);
+    }
+    bool sleep_landing = c_guarded_sleep_park(c, site, fault);
+    c_format(c, "      }\n      goto xrl_process_failed%u;\n", step);
+    if (!group || sleep_landing)
+        c_format(c, "xrl_sleep_done%u: ;\n      xrt_native_process_wait_capture_sleep_failure(xrl_sleep_failure, %u);\n",
+            step, site);
+    c_format(c, "xrl_process_failed%u: ;\n      v%u = UINT64_C(1);\n", step, fault);
     c_edge(c, &v->edges[1], 2, site, 1);
     c_text(c, "    }\n");
 }
@@ -2309,8 +2320,14 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c,"    v%u = xrl_scope_status != XRT_MANAGED_OK;\n",v->result);
         return;
     }
-    if (v->op == XR_LIR_SCOPE_RAISE_OPEN) {
-        c_format(c,"    xrt_native_scope_raise_open((XrtManagedStatus)v%u, %u);\n",v->operands[1],site);
+    if (v->op == XR_LIR_SCOPE_RAISE_OPEN || v->op == XR_LIR_SCOPE_CAPTURE_OPEN) {
+        c_format(c,"    %s((XrtManagedStatus)v%u, %u);\n",
+            v->op == XR_LIR_SCOPE_RAISE_OPEN ? "xrt_native_scope_raise_open" : "xrt_native_scope_capture_open",
+            v->operands[1],site);
+        return;
+    }
+    if (v->op == XR_LIR_SCOPE_PROPAGATE_PENDING) {
+        c_text(c,"    xrt_native_pipe_call_failure(1);\n");
         return;
     }
     if (v->op == XR_LIR_SCOPE_OPEN_STATUS) {
@@ -2348,12 +2365,16 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c,"    v%u = xrt_native_scope_body_failed(v%u);\n",v->result,v->operands[0]);
         return;
     }
-    if (v->op == XR_LIR_SCOPE_DRAIN_SLEEP || v->op == XR_LIR_SCOPE_DRAIN_SUBMIT || v->op == XR_LIR_SCOPE_JOIN_CHECK) {
+    if (v->op == XR_LIR_SCOPE_DRAIN_SLEEP || v->op == XR_LIR_SCOPE_DRAIN_SUBMIT ||
+        v->op == XR_LIR_SCOPE_DRAIN_PENDING || v->op == XR_LIR_SCOPE_JOIN_CHECK) {
         uint32_t group = v->operands[0];
         bool checking = v->op == XR_LIR_SCOPE_JOIN_CHECK;
         ++c->task_pc;
         if (v->op == XR_LIR_SCOPE_DRAIN_SLEEP)
             c_format(c,"    xrt_native_scope_sleep_failure(v%u, xrl_sleep_failure);\n",group);
+        if (v->op == XR_LIR_SCOPE_DRAIN_PENDING)
+            c_format(c,"    if (!xrt_native_scope_accept_pipe_failure(v%u)) "
+                "xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, %u);\n",group,site);
         c_format(c,"    { void *storage = frame; XrtTaskHandle join = xrt_native_scope_poll(v%u,&storage,&dependency,%u);\n"
             "      if (join) { frame = storage; frame->group = v%u;\n",group,site,group);
         c_task_save(c, site);
@@ -2365,9 +2386,12 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         if (checking) c_format(c,"    v%u = dependency.kind != XRT_TASK_VALUE || dependency.failure;\n",v->result);
         return;
     }
-    if (v->op == XR_LIR_SCOPE_RAISE_DRAINED || v->op == XR_LIR_SCOPE_FINISH_OK) {
+    if (v->op == XR_LIR_SCOPE_CAPTURE_DRAINED || v->op == XR_LIR_SCOPE_RAISE_DRAINED ||
+        v->op == XR_LIR_SCOPE_FINISH_OK) {
+        const char *finish = v->op == XR_LIR_SCOPE_CAPTURE_DRAINED ? "xrt_native_scope_capture_drained" :
+            v->op == XR_LIR_SCOPE_FINISH_OK ? "xrt_native_scope_finish_ready" : "xrt_native_scope_raise_drained";
         c_format(c,"    if (frame) frame->group = NULL;\n    %s(v%u, %u);\n",
-            v->op == XR_LIR_SCOPE_FINISH_OK ? "xrt_native_scope_finish_ready" : "xrt_native_scope_raise_drained",v->operands[0],site);
+            finish,v->operands[0],site);
         return;
     }
     if (v->op == XR_LIR_SLEEP_RAISE) {

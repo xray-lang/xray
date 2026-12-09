@@ -461,12 +461,21 @@ XRAY_API bool xrt_native_pipe_call_checked(XrtSynchronousRoot wrapper, void *con
     return completed;
 }
 
-XRAY_API_NORET void xrt_native_pipe_call_failure(uint64_t witness) {
+XR_FUNC bool xrt_execution_take_pipe_failure(XrtExecutionFailure *empty) {
     const XrtExecutionBinding *binding = current_execution;
-    XR_CHECK(witness == 1 && binding && binding->target && *binding->pipe_pending,
-        "only the verified cleanup edge can finish its Pipe failure");
+    if (!binding || !binding->target || !*binding->pipe_pending) return false;
+    XR_CHECK(empty && !empty->kind, "moving a Pipe failure needs an empty destination");
+    *empty = *binding->failure;
+    *binding->failure = (XrtExecutionFailure){0};
     *binding->pipe_pending = false;
-    execution_publish_failure(binding, *binding->failure);
+    return true;
+}
+
+XRAY_API_NORET void xrt_native_pipe_call_failure(uint64_t witness) {
+    XrtExecutionFailure failure = {0};
+    XR_CHECK(witness == 1 && xrt_execution_take_pipe_failure(&failure),
+        "only the verified cleanup edge can finish its Pipe failure");
+    xrt_execution_rethrow_take(&failure);
 }
 
 XR_FUNC void xrt_execution_pipe_cleanup_failure(XrXirValueStatus status, uint32_t source) {

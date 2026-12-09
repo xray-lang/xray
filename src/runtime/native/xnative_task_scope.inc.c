@@ -499,6 +499,13 @@ XRAY_API void xrt_native_scope_sleep_failure(XrtTaskScope *scope, XrtSleepFailur
     XR_CHECK(!completed, "a failed scope timer supplies a pending exit");
 }
 
+XRAY_API bool xrt_native_scope_accept_pipe_failure(XrtTaskScope *scope) {
+    if (!scope || scope->scheduler != xrt_execution_tasks() || scope->body_raised || scope->closed ||
+        !xrt_execution_take_pipe_failure(&scope->body_failure)) return false;
+    scope->body_raised = true;
+    return true;
+}
+
 XRAY_API XrtTaskHandle xrt_native_scope_join_handle(XrtTaskScope *scope, uint32_t source) {
     /* Only the scope's own task reads or closes it here; leave locks. */
     scope->enclosing_mask = xrt_sched_cancel_masked(scope->scheduler);
@@ -561,4 +568,27 @@ XRAY_API void xrt_native_scope_finish_ready(XrtTaskScope *scope, uint32_t source
 _Noreturn XRAY_API void xrt_native_scope_raise_drained(XrtTaskScope *scope, uint32_t source) {
     scope_finish_result(scope,scope_drained_result(scope,source),source,true);
     xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+}
+
+typedef struct ScopeDrainedFailure {
+    XrtTaskScope *scope;
+    uint32_t source;
+} ScopeDrainedFailure;
+
+static void scope_raise_drained_failure(void *context) {
+    const ScopeDrainedFailure *failure = context;
+    xrt_native_scope_raise_drained(failure->scope, failure->source);
+}
+
+XRAY_API void xrt_native_scope_capture_drained(XrtTaskScope *scope, uint32_t source) {
+    ScopeDrainedFailure failure = {scope, source};
+    bool completed = xrt_native_pipe_call_checked(scope_raise_drained_failure, &failure, source);
+    XR_CHECK(!completed, "drained scope failure reaches the outer Pipe cleanup");
+}
+
+XRAY_API void xrt_native_scope_capture_open(XrtManagedStatus status, uint32_t source) {
+    XR_CHECK(status != XRT_MANAGED_OK, "failed scope preparation has a status to capture");
+    ScopeSubmitFailure failure = {status, source};
+    bool completed = xrt_native_pipe_call_checked(scope_publish_submit_failure, &failure, source);
+    XR_CHECK(!completed, "failed scope preparation reaches the outer Pipe cleanup");
 }

@@ -593,20 +593,27 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_SCOPE_AWAIT_UNIT:
     case XR_RBC_SCOPE_DRAIN_SLEEP:
     case XR_RBC_SCOPE_DRAIN_SUBMIT:
+    case XR_RBC_SCOPE_DRAIN_PENDING:
+    case XR_RBC_SCOPE_CAPTURE_DRAINED:
     case XR_RBC_SCOPE_JOIN_CHECK:
     case XR_RBC_SCOPE_OPEN_FAILED:
     case XR_RBC_SCOPE_SUBMIT_FAILED:
     case XR_RBC_SCOPE_OPEN_STATUS:
     case XR_RBC_SCOPE_FINISH_OK:
     case XR_RBC_SCOPE_RAISE_OPEN:
+    case XR_RBC_SCOPE_CAPTURE_OPEN:
     case XR_RBC_SCOPE_RAISE_DRAINED:
         return xr_rbc_module_code_owner(module) && a < registers && !c &&
             rbc_register_kind(function,a) == XR_RBC_TASK_GROUP &&
             (op == XR_RBC_SCOPE_JOIN_CHECK || op == XR_RBC_SCOPE_AWAIT_UNIT || op == XR_RBC_SCOPE_OPEN_FAILED || op == XR_RBC_SCOPE_SUBMIT_FAILED ||
-                op == XR_RBC_SCOPE_OPEN_STATUS || op == XR_RBC_SCOPE_RAISE_OPEN ?
+                op == XR_RBC_SCOPE_OPEN_STATUS || op == XR_RBC_SCOPE_RAISE_OPEN || op == XR_RBC_SCOPE_CAPTURE_OPEN ?
                 b < registers && rbc_register_kind(function,b) == XR_RBC_BITS : !b) &&
             (op != XR_RBC_SCOPE_DRAIN_SLEEP || function->spill_count - function->reference_spill_count -
-                function->spill_parameter_count >= XR_RBC_SLEEP_FAILURE_SLOTS);
+                function->spill_parameter_count >= XR_RBC_SLEEP_FAILURE_SLOTS) &&
+            (op != XR_RBC_SCOPE_CAPTURE_OPEN || (pc && xr_rbc_word_base(function->code[pc - 1]) ==
+                (XR_RBC_SCOPE_OPEN_STATUS | (a << 8) | (b << 16))));
+    case XR_RBC_SCOPE_PROPAGATE_PENDING:
+        return xr_rbc_module_code_owner(module) && !function->cleanup_only && !a && !b && !c;
     case XR_RBC_SCOPE_BEGIN: case XR_RBC_SCOPE_JOIN: case XR_RBC_SCOPE_MEMBER: {
         if (a >= registers || rbc_register_kind(function, a) != XR_RBC_TASK_GROUP || c)
             return false;

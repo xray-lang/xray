@@ -470,6 +470,16 @@ XR_RBC_CASE(SCOPE_RAISE_OPEN) {
     if (status == XRT_MANAGED_OK) return XR_RBC_INVALID;
     xrt_native_scope_raise_open(status, XR_RBC_SOURCE());
 }
+XR_RBC_CASE(SCOPE_CAPTURE_OPEN) {
+    XrtManagedStatus status = (XrtManagedStatus)XR_RBC_REG(XR_RBC_B());
+    if (status == XRT_MANAGED_OK || (stack->group && stack->group->depth == stack->depth))
+        return XR_RBC_INVALID;
+    xrt_native_scope_capture_open(status, XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(SCOPE_PROPAGATE_PENDING) {
+    xrt_native_pipe_call_failure(1);
+}
 XR_RBC_CASE(SCOPE_MEMBER) {
     /* The spawn before this word consumes it; reaching it on its own means
      * control entered between a spawn and its group. */
@@ -526,18 +536,22 @@ XR_RBC_CASE(SCOPE_AWAIT_UNIT) {
 }
 XR_RBC_CASE(SCOPE_DRAIN_SLEEP)
 XR_RBC_CASE(SCOPE_DRAIN_SUBMIT)
+XR_RBC_CASE(SCOPE_DRAIN_PENDING)
 XR_RBC_CASE(SCOPE_JOIN_CHECK) {
     RbcTaskGroup *group = stack->group;
     if (!group || group->depth != stack->depth || group->slot != XR_RBC_A()) return XR_RBC_INVALID;
     uint32_t source = XR_RBC_SOURCE();
-    bool checking = xr_rbc_word_op(instruction) == XR_RBC_SCOPE_JOIN_CHECK;
+    XrRbcOp op = xr_rbc_word_op(instruction);
+    bool checking = op == XR_RBC_SCOPE_JOIN_CHECK;
     if (!group->join) {
-        if (xr_rbc_word_op(instruction) == XR_RBC_SCOPE_DRAIN_SLEEP) {
+        if (op == XR_RBC_SCOPE_DRAIN_SLEEP) {
             XrtSleepFailure failure = {0};
             size_t slot = frame->spill_base + (function->spill_count - XR_RBC_SLEEP_FAILURE_SLOTS);
             memcpy(&failure, &stack->spills[slot], sizeof(failure));
             xrt_native_scope_sleep_failure(group->handle, failure);
         }
+        if (op == XR_RBC_SCOPE_DRAIN_PENDING && !xrt_native_scope_accept_pipe_failure(group->handle))
+            return XR_RBC_INVALID;
         group->join = xrt_native_scope_join_handle(group->handle, source);
     }
     bool ready = false;
@@ -555,6 +569,7 @@ XR_RBC_CASE(SCOPE_JOIN_CHECK) {
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(SCOPE_RAISE_DRAINED)
+XR_RBC_CASE(SCOPE_CAPTURE_DRAINED)
 XR_RBC_CASE(SCOPE_FINISH_OK) {
     RbcTaskGroup *group = stack->group;
     if (!group || group->depth != stack->depth || group->slot != XR_RBC_A() || !group->join)
@@ -562,6 +577,10 @@ XR_RBC_CASE(SCOPE_FINISH_OK) {
     uint32_t source = XR_RBC_SOURCE();
     if (xr_rbc_word_op(instruction) == XR_RBC_SCOPE_FINISH_OK) {
         xrt_native_scope_finish_ready(rbc_scope_take(stack), source);
+        XR_RBC_NEXT();
+    }
+    if (xr_rbc_word_op(instruction) == XR_RBC_SCOPE_CAPTURE_DRAINED) {
+        xrt_native_scope_capture_drained(rbc_scope_take(stack), source);
         XR_RBC_NEXT();
     }
     xrt_native_scope_raise_drained(rbc_scope_take(stack), source);

@@ -827,6 +827,10 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         }
         uint32_t producer=access.operation==XR_RBC_VALUE_CHECKED_ERROR &&
             rbc_value_checked_managed(call.operation) ? index+1 : 0;
+        if (producer && call.operation == XR_RBC_VALUE_CHECKED_PROCESS_WAIT && rbc_group_live(state)) {
+            if (state->scope_pipe_failure != RBC_SCOPE_PIPE_CLEAR) return false;
+            state->scope_pipe_failure = RBC_SCOPE_PIPE_PROCESS;
+        }
         return !access.result || rbc_value_flow_write(state,code,access.result,
             (RbcValueEdgeState){.value={producer,RBC_BITS}});
     }

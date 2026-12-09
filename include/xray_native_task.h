@@ -189,6 +189,11 @@ XRAY_API XrtTaskHandle xrt_native_scope_await_capture(XrtTaskScope *, uint32_t s
 XRAY_API void *xrt_native_scope_reserved(XrtTaskScope *, XrtTaskFrameDrop);
 XRAY_API void *xrt_native_scope_take_frame(XrtTaskScope *);
 XRAY_API void xrt_native_scope_sleep_failure(XrtTaskScope *, XrtSleepFailure);
+/* The pending cause moves into the group before a drain can suspend. The
+ * selected failure moves back into the execution for its outer Pipe defers. */
+XRAY_API bool xrt_native_scope_accept_pipe_failure(XrtTaskScope *);
+XRAY_API void xrt_native_scope_capture_drained(XrtTaskScope *, uint32_t source_id);
+XRAY_API void xrt_native_scope_capture_open(XrtManagedStatus, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_scope_join_handle(XrtTaskScope *, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_scope_poll(XrtTaskScope *, void **frame, XrtTaskResult *, uint32_t source_id);
 XRAY_API void xrt_native_scope_finish(XrtTaskScope *, XrtTaskResult, uint32_t source_id);
