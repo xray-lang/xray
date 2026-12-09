@@ -530,9 +530,9 @@ fn _readString(src: Array<u8>, pos: i64, limit: i64) -> (Array<u8>, i64) {
 // ---- HPACK dynamic table (RFC 7541 Section 4) ----
 
 // Entry 0 is the most recently added, which is the order HPACK indices use.
-// The table is small by construction -- 4096 bytes of budget against a 32
-// byte per-entry overhead caps it at 128 entries -- so the shift on eviction
-// is bounded and cheap.
+// The capacity bounds the number of dynamic entries. With the default
+// budget of 4096 bytes and at least 32 bytes charged per entry, the table
+// can hold at most 128 entries.
 final class HpackTable {
     names: Array<string>
     values: Array<string>
@@ -620,8 +620,10 @@ export final class HeaderList {
 // decode to the wrong headers.
 export final class HpackDecoder {
     table: HpackTable
+    private const tableSizeLimit: i64
 
     init(maxTableSize: i64 = DEFAULT_HEADER_TABLE_SIZE) {
+        this.tableSizeLimit = maxTableSize
         this.table = HpackTable(maxTableSize)
     }
 
@@ -682,7 +684,7 @@ export final class HpackDecoder {
                 // Section 6.3 caps the new size at the value the decoder
                 // advertised in SETTINGS_HEADER_TABLE_SIZE. The C decoder
                 // took whatever the peer asked for.
-                if (r[0] > DEFAULT_HEADER_TABLE_SIZE) { return null }
+                if (r[0] > this.tableSizeLimit) { return null }
                 this.table.setMaxSize(r[0])
             } else {
                 // Literal without indexing / never indexed (6.2.2, 6.2.3).
