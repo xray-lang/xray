@@ -126,3 +126,56 @@ XR_FUNC bool xr_os_udp_multicast_bind(const char *group, uint16_t port, uint8_t 
     xr_os_connect_close(&descriptor);
     return false;
 }
+
+XR_FUNC ssize_t xr_os_udp_receive(xr_socket_t descriptor, uint8_t *bytes, size_t capacity,
+    XrOsUdpPeer *peer, int *error) {
+    if (!error) return -1;
+    if (!bytes || !capacity || !peer) {
+        *error = UDP_INVALID_ARGUMENT;
+        return -1;
+    }
+
+    union {
+        struct sockaddr_storage storage;
+        struct sockaddr_in ipv4;
+        struct sockaddr_in6 ipv6;
+    } address = {0};
+    XrUdpAddressLength address_length = (XrUdpAddressLength)sizeof(address);
+    const size_t extent = capacity > (size_t)INT_MAX ? (size_t)INT_MAX : capacity;
+#ifdef XR_OS_WINDOWS
+    ssize_t count = recvfrom(descriptor, (char *)bytes, (int)extent, 0,
+        (struct sockaddr *)&address.storage, &address_length);
+#else
+    const ssize_t count = recvfrom(descriptor, bytes, extent, 0,
+        (struct sockaddr *)&address.storage, &address_length);
+#endif
+    if (count < 0) {
+        *error = xr_get_socket_error();
+#ifdef XR_OS_WINDOWS
+        /* Winsock fills the prefix and discards the excess for UDP. */
+        if (*error == WSAEMSGSIZE) count = (ssize_t)extent;
+#endif
+        if (count < 0) return -1;
+    }
+
+    XrOsUdpPeer received = {0};
+    const int family = address.storage.ss_family;
+    const void *host;
+    if (family == AF_INET && address_length >= (XrUdpAddressLength)sizeof(address.ipv4)) {
+        host = &address.ipv4.sin_addr;
+        received.port = ntohs(address.ipv4.sin_port);
+    } else if (family == AF_INET6 && address_length >= (XrUdpAddressLength)sizeof(address.ipv6)) {
+        host = &address.ipv6.sin6_addr;
+        received.port = ntohs(address.ipv6.sin6_port);
+    } else {
+        *error = UDP_INVALID_ARGUMENT;
+        return -1;
+    }
+    if (!inet_ntop(family, host, received.host, sizeof(received.host))) {
+        *error = xr_get_socket_error();
+        return -1;
+    }
+    *peer = received;
+    *error = 0;
+    return count;
+}
