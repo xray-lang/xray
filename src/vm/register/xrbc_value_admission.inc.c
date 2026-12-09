@@ -2145,10 +2145,11 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
                 .operation=XR_RBC_VALUE_CHANNEL_NEW,.source=a.source,.result=a.result}) &&
             rbc_checked_receivers(module,function,code,pc,(uint32_t)index,a);
     case XR_RBC_VALUE_CHECKED_STRING_RECV:
-        return !a.index && !a.first && a.count <= 1 && a.window < function->register_count &&
+        return !a.first && a.count <= 1 && a.window < function->register_count &&
             rbc_register_kind(function, a.window) == XR_RBC_CALL_WINDOW &&
             rbc_value_kind(module, code, a.source) == XRT_VALUE_RECEIVER_STRING &&
             rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
+            (!a.index || rbc_value_scalar(code, function, a.index, XR_RBC_BITS)) &&
             rbc_channel_access_valid(module,code,function,(XrRbcValueAccess){
                 .operation=XR_RBC_VALUE_CHANNEL_RECV,.source=a.source,.result=a.result}) &&
             rbc_checked_receivers(module,function,code,pc,(uint32_t)index,a);

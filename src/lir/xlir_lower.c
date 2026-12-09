@@ -2416,8 +2416,12 @@ static bool lower_cleanup_receive_candidate(const Lower *c, const XrXirFunction 
 
 static bool lower_cleanup_string_receive(const Lower *c, const XrXirFunction *f,
     uint32_t frontier, const XrXirInstruction *op) {
-    if (!lower_cleanup_receive_candidate(c, f, frontier, op) ||
-        lower_type(c, xr_xir_operand_type(f, op->args[0])) != XR_LIR_RECEIVER_STRING) return false;
+    bool timed = op->op == XR_XIR_CHANNEL_RECV_TIMEOUT;
+    if ((op->op != XR_XIR_CHANNEL_RECV && !timed) || !lower_lexical_defer_frontier(f, frontier) ||
+        (timed && (op->args[1] != 2 || f->operand_count < 2 || op->args[0] > f->operand_count - 2)))
+        return false;
+    uint32_t receiver = timed ? f->operands[op->args[0]] : op->args[0];
+    if (lower_type(c, xr_xir_operand_type(f, receiver)) != XR_LIR_RECEIVER_STRING) return false;
     uint32_t parent, handler;
     if (xr_xir_cleanup_frontier(f, frontier, &parent, &handler) != XR_XIR_OK || parent || handler)
         return false;
@@ -3754,12 +3758,13 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             bool guarded_arithmetic = !cleanup_body && block->frontier && lower_cleanup_arithmetic(instruction);
             bool directory_operation = instruction == directory_loop.unwrap || instruction == directory_loop.length ||
                 instruction == directory_loop.push || (array_return && instruction >= array_return);
-            bool discarded_receive = false, string_receive = false;
+            bool discarded_receive = false;
             if (!cleanup_body && lower_cleanup_receive_candidate(c, f, block->frontier, instruction)) {
                 if (!lower_scope_reference_uses(c, f, &scope_reference_uses)) { good = false; break; }
                 discarded_receive = !scope_reference_uses[i];
-                string_receive = !discarded_receive && lower_cleanup_string_receive(c, f, block->frontier, instruction);
             }
+            bool string_receive = !cleanup_body && !discarded_receive &&
+                lower_cleanup_string_receive(c, f, block->frontier, instruction);
             bool discarded_await = false, checked_aggregate = false;
             if (!cleanup_body && block->frontier && (instruction->op == XR_XIR_ARRAY_NEW || lower_task_aggregate(c, instruction))) {
                 if (!lower_scope_reference_uses(c, f, &scope_reference_uses)) { good = false; break; }
@@ -6117,23 +6122,26 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                 if (f->lexical.count && !lower_lexical_events(f,b,f->lexical.after[i])) return false;
                 continue;
             }
-            if (lower_cleanup_string_receive(c, f->source, block->frontier, op)) {
-                XrLirValue receiver = {0};
-                LowerGuardOwners owners = {0};
-                XrLirInstruction check = {.op=XR_LIR_CHECKED_STRING_RECV,.type=lower_type(c,op->type),
-                    .operands=&receiver,.operand_count=1,.source=lower_source(c)};
-                bool ok = lower_value(f, op->args[0], &receiver) &&
-                    lower_guard_owners(f, f->blocks[b], &owners) &&
-                    lower_checked_managed(f, b, result, check, &owners);
-                xr_free(owners.types);
-                xr_free(owners.values);
-                xr_free(owners.forward);
-                if (!ok) return false;
-                if (f->array_values && f->array_values[result] != UINT32_MAX)
-                    f->current[f->array_values[result]] = f->values[result];
-                if (f->lexical.count && !lower_lexical_events(f,b,f->lexical.after[i])) return false;
-                continue;
-            }
+        }
+        if (lower_cleanup_string_receive(c, f->source, block->frontier, op)) {
+            bool timed = op->op == XR_XIR_CHANNEL_RECV_TIMEOUT;
+            const uint32_t *inputs = timed ? f->source->operands + op->args[0] : op->args;
+            XrLirValue arguments[2];
+            LowerGuardOwners owners = {0};
+            XrLirInstruction check = {.op=XR_LIR_CHECKED_STRING_RECV,.type=lower_type(c,op->type),
+                .operands=arguments,.operand_count=1u+timed,.source=lower_source(c)};
+            bool ok = lower_value(f, inputs[0], &arguments[0]) &&
+                (!timed || lower_value(f, inputs[1], &arguments[1])) &&
+                lower_guard_owners(f, f->blocks[b], &owners) &&
+                lower_checked_managed(f, b, result, check, &owners);
+            xr_free(owners.types);
+            xr_free(owners.values);
+            xr_free(owners.forward);
+            if (!ok) return false;
+            if (f->array_values && f->array_values[result] != UINT32_MAX)
+                f->current[f->array_values[result]] = f->values[result];
+            if (f->lexical.count && !lower_lexical_events(f,b,f->lexical.after[i])) return false;
+            continue;
         }
         if (lower_cleanup_channel_send(c,f->source,b,op)) {
             if (!lower_cleanup_guard_edge(f,b,op)) return false;

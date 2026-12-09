@@ -2314,8 +2314,10 @@ static XrRbcStatus rbc_value_report_managed_failure(XrRbcStack *stack, const XrR
     if (!fault || !fault->bits) return XR_RBC_INVALID;
     if (access.index == XR_LIR_MANAGED_STRING_RECV) {
         RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
-        if (fault->bits != 1 || !activation || activation->depth != stack->depth ||
-            activation->send_failure.kind != XRT_SEND_CANCELLED) return XR_RBC_INVALID;
+        if (fault->bits != 1 || !activation || activation->depth != stack->depth) return XR_RBC_INVALID;
+        XrtChannelSendFailureKind kind = activation->send_failure.kind;
+        if (kind != XRT_SEND_CANCELLED && kind != XRT_CHANNEL_GUARD_RANGE && kind != XRT_CHANNEL_GUARD_CLOCK)
+            return XR_RBC_INVALID;
         xrt_native_channel_send_raise(activation->send_failure);
     }
     if (access.index == XR_LIR_MANAGED_PIPE_CALL) {
@@ -2665,12 +2667,18 @@ static XrtManagedStatus rbc_checked_string_recv(const XrRbcModule *module, XrRbc
     XrtChannelStringResult answer;
     bool failed;
     if (stack->guarded_wait) {
-        failed = xrt_native_channel_string_recv_guard_resume(&stack->channel_wait, stack->guarded_dependency,
-            &answer, &activation->send_failure, source);
+        failed = access.index ? xrt_native_channel_string_recv_timeout_guard_resume(&stack->channel_wait,
+            stack->guarded_dependency, &answer, &activation->send_failure, source) :
+            xrt_native_channel_string_recv_guard_resume(&stack->channel_wait, stack->guarded_dependency,
+                &answer, &activation->send_failure, source);
         stack->guarded_wait = stack->resuming_wait = false;
         stack->guarded_dependency = (XrtTaskResult){0};
     } else {
-        failed = xrt_native_channel_string_recv_guard(endpoint, &stack->channel_wait, &answer,
+        if (access.index) {
+            int64_t duration = xr_rbc_signed(rbc_value_register(stack, activation, access.index)->bits);
+            failed = xrt_native_channel_string_recv_timeout_guard(endpoint, duration, &stack->channel_wait, &answer,
+                &activation->send_failure, source);
+        } else failed = xrt_native_channel_string_recv_guard(endpoint, &stack->channel_wait, &answer,
             &activation->send_failure, source);
         if (stack->channel_wait.ready) {
             stack->scheduler = xrt_execution_tasks();

@@ -281,6 +281,48 @@ static void check_stats(XrtBillingOwner *billing, XrtBillingStats before) {
     XrtBillingStats after = xrt_billing_owner_stats(billing);
     CHECK(before.bytes == after.bytes && before.blocks == after.blocks);
 }
+
+static void raise_channel_failure(void *context) {
+    xrt_native_channel_send_raise(*(const XrtChannelSendFailure *)context);
+}
+
+static void guarded_string_clock_failure(Fixture *f) {
+    size_t owned = 0;
+    XrtValuePlanSpec spec = {.kind=XRT_VALUE_STRING,.size=sizeof(XrtManagedHeader *),
+        .alignment=_Alignof(XrtManagedHeader *),.owned_count=1,.owned_offsets=&owned};
+    XrtValuePlan *element = NULL;
+    XrtChannelPair pair = {0};
+    OK(xrt_value_plan_new(f->types->billing, &spec, &element));
+    OK(xrt_channel_new(f->types, element, 0, 1, &pair));
+    xrt_value_plan_drop(element);
+    uint64_t good = f->now + 10 * MS;
+    for (unsigned rewind = 0; rewind < 2; ++rewind) {
+        XrtChannelI64Wait wait = {0};
+        XrtChannelStringResult answer;
+        XrtChannelSendFailure failure;
+        f->now = rewind ? good : 0;
+        bool failed = xrt_native_channel_string_recv_timeout_guard(pair.receiver, 9, &wait, &answer, &failure, 1);
+        if (rewind) {
+            CHECK(!failed && wait.ready);
+            f->now -= MS;
+        }
+        if (wait.ready) {
+            XrtTaskResult ready = {0};
+            OK(xrt_sched_await(f->scheduler, wait.ready, &ready));
+            failed = xrt_native_channel_string_recv_timeout_guard_resume(&wait, ready, &answer, &failure, 1);
+        }
+        CHECK(failed && !answer.value && !wait.ready && !wait.operation);
+        CHECK(!xrt_sched_timer_pending(f->scheduler));
+        XrtExecutionFailure reported = {0};
+        CHECK(!xrt_execution_task_guard(raise_channel_failure, &failure, &reported));
+        CHECK(reported.kind == XRT_FAILURE_HOST_CLOCK && reported.detail.clock.source_id == 1 &&
+            reported.detail.clock.kind == 3 && reported.detail.clock.reason == XRT_CLOCK_READ_FAILED);
+        xrt_execution_failure_drop(&reported);
+    }
+    f->now = good;
+    xrt_managed_drop(pair.sender);
+    xrt_managed_drop(pair.receiver);
+}
 static void test_reuse_and_shutdown(Fixture *f) {
     pair_new(f, 0);
     f->now += 100 * MS;
@@ -312,7 +354,7 @@ static void virtual_cases(void *context) {
     f->scheduler = xrt_execution_tasks(); f->now = 10 * MS;
     OK(xrt_sched_timer_clock(f->scheduler, (XrtTimerClock){simulated_now, simulated_sleep, f}));
     test_operations(f); facade_channel_timeout(f); test_select(f); facade_positive_wait_budget(f);
-    facade_wakeup_retry(f); test_clock_failure(f); test_reuse_and_shutdown(f);
+    facade_wakeup_retry(f); test_clock_failure(f); guarded_string_clock_failure(f); test_reuse_and_shutdown(f);
 }
 typedef struct TimedFrame {
     Fixture *fixture;

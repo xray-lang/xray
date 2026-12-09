@@ -580,6 +580,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP: case XR_RBC_VALUE_CHECKED_DIRECT_CALL:
     case XR_RBC_VALUE_CHECKED_STRING_RECV:
         if (!rbc_value_flow_read(state, code, access.source, &incoming) ||
+            (access.operation == XR_RBC_VALUE_CHECKED_STRING_RECV && access.index &&
+             !rbc_value_flow_bits(state, code, access.index)) ||
             !rbc_bits_destination(state, access.window)) return false;
         state->state[access.window] = RBC_BITS;
         state->origin[access.window] = index + 1;

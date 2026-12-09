@@ -513,7 +513,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_CHANNEL_RECV_DISCARD_GUARD:
             return v->type == XR_LIR_I1 && (a == XR_LIR_RECEIVER_I64 || a == XR_LIR_RECEIVER_STRING);
         case XR_LIR_CHECKED_STRING_RECV:
-            return a == XR_LIR_RECEIVER_STRING && xr_lir_string_receive_layout(m, v->type);
+            return a == XR_LIR_RECEIVER_STRING && (v->operand_count == 1 ||
+                (v->operand_count == 2 && b == XR_LIR_I64)) && xr_lir_string_receive_layout(m, v->type);
         case XR_LIR_CHANNEL_SEND: return v->type == XR_LIR_I64 &&
             ((a == XR_LIR_SENDER_I64 && b == XR_LIR_I64) || (a == XR_LIR_SENDER_STRING && b == XR_LIR_STRING));
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:

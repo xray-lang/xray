@@ -2153,19 +2153,24 @@ static void c_checked_string_recv(LirC *c, const XrLirInstructionView *v, uint32
     xr_lir_block_view(m, (XrLirBlock){m,c->function.id,v->edges[0].target}, &normal);
     xr_lir_block_view(m, (XrLirBlock){m,c->function.id,v->edges[1].target}, &failed);
     uint32_t result = normal.parameters[0];
+    bool timed = v->operand_count == 2;
     ++c->task_pc;
     c_values_ensure(c, site);
-    c_text(c, "    { XrtChannelI64Wait pending = {0}; XrtChannelStringResult answer; bool failed;\n"
-        "      failed = xrt_native_channel_string_recv_guard(");
+    c_format(c, "    { XrtChannelI64Wait pending = {0}; XrtChannelStringResult answer; bool failed;\n"
+        "      failed = xrt_native_channel_string_recv%s_guard(", timed ? "_timeout" : "");
     c_value(c, v->operands[0]);
+    if (timed) {
+        c_text(c, ", ");
+        c_value(c, v->operands[1]);
+    }
     c_format(c, ", &pending, &answer, &xrl_send_failure, %u);\n      if (pending.ready) {\n", site);
     c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill", "xrt_native_task_cancel_masked()", true);
     c_format(c, "      }\n      goto xrl_channel_ready%u;\nxrl_resume%u: ;\n", c->task_pc, c->task_pc);
     if (c->task_parks_frame) c_task_resume_homes(c, site);
     else c_task_restore_values(c, site);
-    c_format(c, "      failed = xrt_native_channel_string_recv_guard_resume(&frame->wait, dependency, "
+    c_format(c, "      failed = xrt_native_channel_string_recv%s_guard_resume(&frame->wait, dependency, "
         "&answer, &xrl_send_failure, %u);\nxrl_channel_ready%u: ;\n"
-        "      if (!failed) { ", site, c->task_pc);
+        "      if (!failed) { ", timed ? "_timeout" : "", site, c->task_pc);
     c_value(c, result);
     c_format(c, " = (%s){0};\n      ", c_type(c, v->type));
     c_value(c, result);

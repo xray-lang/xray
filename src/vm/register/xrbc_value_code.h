@@ -249,6 +249,7 @@ typedef struct XrRbcValueAccess {
      * common checked receivers use index to name their producing access. */
     /* CHECKED_TASK_AGGREGATE uses first/source for the complete item span and
      * index for the aggregate role. count stays the selected-edge flag. */
+    /* CHECKED_STRING_RECV uses index for an optional timeout operand. */
     /* CLASS_ATOMIC_I64_RMW names the field in index, order in first, and subtraction in count. */
     /* CHECKED_CLASS_ARRAY_PUSH uses first for the item's SSA ID and its
      * replacement workspace, in that order. SHIFT uses only the workspace.

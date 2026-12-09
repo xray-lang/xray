@@ -346,7 +346,7 @@ XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *wait
 
 typedef struct ScopeChannelCall {
     XrtManagedHeader *endpoint, *text;
-    bool string;
+    bool string, timed;
     XrtChannelI64Wait *wait;
     XrtChannelStringResult *answer;
     XrtTaskResult dependency;
@@ -367,8 +367,10 @@ static void scope_channel_send(void *context) {
 static void scope_channel_recv(void *context) {
     ScopeChannelCall *call = context;
     if (call->string) {
-        XrtChannelStringResult result = xrt_native_channel_string_recv_begin(
-            xrt_execution_tasks(), call->endpoint, call->wait, call->source);
+        if (call->timed) xrt_native_task_checkpoint(call->source);
+        XrtChannelStringResult result = call->timed ?
+            xrt_native_channel_string_recv_timeout_begin(call->endpoint, call->value, call->wait, call->source) :
+            xrt_native_channel_string_recv_begin(xrt_execution_tasks(), call->endpoint, call->wait, call->source);
         if (call->answer) *call->answer = result;
         else xrt_managed_drop(result.value);
         return;
@@ -380,7 +382,9 @@ static void scope_channel_resume(void *context) {
     ScopeChannelCall *call = context;
     xrt_native_task_check_result(call->dependency, call->source);
     if (call->string) {
-        XrtChannelStringResult result = xrt_native_channel_string_finish(call->wait, call->source);
+        XrtChannelStringResult result = call->timed ?
+            xrt_native_channel_string_timed_finish(call->wait, call->source) :
+            xrt_native_channel_string_finish(call->wait, call->source);
         if (call->answer) *call->answer = result;
         else xrt_managed_drop(result.value);
     } else (void)xrt_native_channel_i64_finish(call->wait, call->source);
@@ -398,6 +402,12 @@ static bool channel_send_guard(void (*operation)(void *), ScopeChannelCall *call
     } else if (failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED) {
         *out = (XrtChannelSendFailure){.kind=XRT_SEND_CANCELLED, .source=failure.detail.value.source_id,
             .cancel_scope=failure.detail.value.cancel_scope};
+    } else if (call->timed && failure.kind == XRT_FAILURE_TYPED_PANIC &&
+        failure.detail.panic.code == XR_ERR_OVERFLOW && !failure.detail.panic.static_message) {
+        *out = (XrtChannelSendFailure){.kind=XRT_CHANNEL_GUARD_RANGE, .source=failure.detail.panic.source_id};
+    } else if (call->timed && failure.kind == XRT_FAILURE_HOST_CLOCK &&
+        failure.detail.clock.kind == 3 && failure.detail.clock.reason == XRT_CLOCK_READ_FAILED) {
+        *out = (XrtChannelSendFailure){.kind=XRT_CHANNEL_GUARD_CLOCK, .source=failure.detail.clock.source_id};
     } else {
         xrt_execution_rethrow_take(&failure);
     }
@@ -447,8 +457,25 @@ XRAY_API bool xrt_native_channel_string_recv_guard_resume(XrtChannelI64Wait *wai
     ScopeChannelCall call = {.string=true, .wait=wait, .answer=answer, .dependency=dependency, .source=source};
     return channel_send_guard(scope_channel_resume, &call, failure);
 }
+XRAY_API bool xrt_native_channel_string_recv_timeout_guard(XrtManagedHeader *receiver, int64_t ms,
+    XrtChannelI64Wait *empty, XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source) {
+    if (!answer) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    *answer = (XrtChannelStringResult){0};
+    ScopeChannelCall call = {.endpoint=receiver, .string=true, .timed=true, .wait=empty,
+        .answer=answer, .value=ms, .source=source};
+    return channel_send_guard(scope_channel_recv, &call, failure);
+}
+XRAY_API bool xrt_native_channel_string_recv_timeout_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
+    XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source) {
+    if (!answer) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    *answer = (XrtChannelStringResult){0};
+    ScopeChannelCall call = {.string=true, .timed=true, .wait=wait, .answer=answer, .dependency=dependency, .source=source};
+    return channel_send_guard(scope_channel_resume, &call, failure);
+}
 _Noreturn XRAY_API void xrt_native_channel_send_raise(XrtChannelSendFailure failure) {
     if (failure.kind == XRT_SEND_CLOSED) xrt_typed_panic(XR_ERR_CORO_CHANNEL_CLOSED, failure.source);
+    if (failure.kind == XRT_CHANNEL_GUARD_RANGE) xrt_typed_panic(XR_ERR_OVERFLOW, failure.source);
+    if (failure.kind == XRT_CHANNEL_GUARD_CLOCK) xrt_execution_timer_clock_failure(failure.source);
     if (failure.kind == XRT_SEND_CANCELLED)
         xrt_value_failure_publish((XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
             .source_id=failure.source, .cancel_scope=failure.cancel_scope});
