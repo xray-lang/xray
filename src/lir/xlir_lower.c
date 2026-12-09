@@ -7508,6 +7508,113 @@ static bool lower_tracked_task_operation(XrXirOp op) {
 /* A push retains its element. An array read or race produces an owner, which a completed
  * await has already observed. Retire direct expression temporaries at those
  * points, before the surrounding loop can re-enter their defining block. */
+static bool lower_task_prefix_terminator(XrXirOp op) {
+    return op == XR_XIR_RETURN || op == XR_XIR_JUMP || op == XR_XIR_BRANCH ||
+        op == XR_XIR_TASK_AWAIT || op == XR_XIR_TASK_AWAIT_RESULT || op == XR_XIR_SCOPE_JOIN ||
+        op == XR_XIR_CLEANUP_REGISTER || op == XR_XIR_CLEANUP_LEAVE || op == XR_XIR_INVOKE ||
+        op == XR_XIR_TASK_TIMEOUT || op == XR_XIR_THROW;
+}
+
+/* Two paths carrying ordered prefixes of different lengths disagree only
+ * on the intervening owners. Record that half-open interval. */
+static void lower_task_prefix_difference(uint32_t *ends, uint32_t a, uint32_t b) {
+    if (a == b) return;
+    uint32_t first = a < b ? a : b, end = a < b ? b : a;
+    if (ends[first] < end) ends[first] = end;
+}
+
+typedef struct LowerTaskPrefix {
+    uint32_t parent, before, after, required_before, required_after;
+    bool on_path;
+} LowerTaskPrefix;
+
+/* A persistent spawn must occur on a path to normal return. Number its
+ * constructors along one real path, then compare the prefixes on every
+ * edge. A loop or bypass can only invalidate the owners it actually crosses.
+ * If the required owners themselves disagree, leave their existing plan
+ * alone (in particular, a loop can use a consuming await). */
+static uint32_t lower_keep_discarded_tasks(LowerFunction *f, LowerTaskPrefix *state, uint32_t *ends) {
+    const XrXirFunction *body = f->source;
+    uint32_t normal = 0, required = 0, last = 0;
+    for (uint32_t n = 0; n < f->ordered; ++n) {
+        uint32_t b = f->order[n];
+        const XrXirBlock *block = &body->blocks[b];
+        const XrXirInstruction *term = &body->instructions[block->first + block->count - 1];
+        if (!lower_task_prefix_terminator(term->op)) return 0;
+        if (term->op == XR_XIR_RETURN) normal = b + 1;
+        for (uint32_t i = block->first; i < block->first + block->count; ++i) {
+            const XrXirInstruction *op = &body->instructions[i];
+            /* These guarded exits presently require no transient task owners. */
+            if (block->frontier && (lower_cleanup_class_array_edit(f->owner, body, block->frontier, op) ||
+                lower_cleanup_class_shift_result(f->owner, body, block->frontier, op))) return 0;
+            if (lower_persistent_task(f, i)) required = b + 1;
+            if (f->task_lifetimes[i] == LOWER_TASK_DISCARDED) last = b + 1;
+        }
+        uint32_t count = lower_edge_count(f->owner, body, term);
+        for (uint32_t e = 0; e < count; ++e) {
+            uint32_t target = term->targets[e];
+            if (n < f->next[target] && !state[target].parent) state[target].parent = b + 1;
+        }
+    }
+    uint32_t exit_block = normal ? normal : required ? required : last;
+    if (!exit_block) return 0;
+    for (uint32_t b = exit_block; b; b = state[b - 1].parent) state[b - 1].on_path = true;
+    for (uint32_t n = 0; n < f->ordered; ++n) {
+        uint32_t b = f->order[n];
+        LowerTaskPrefix *row = &state[b];
+        if (row->parent) {
+            row->before = state[row->parent - 1].after;
+            row->required_before = state[row->parent - 1].required_after;
+        }
+        row->after = row->before;
+        row->required_after = row->required_before;
+        const XrXirBlock *block = &body->blocks[b];
+        for (uint32_t i = block->first; i < block->first + block->count; ++i) {
+            if (lower_persistent_task(f, i)) {
+                if (!row->on_path) return 0;
+                ++row->required_after;
+                ++row->after;
+            } else if (row->on_path && f->task_lifetimes[i] == LOWER_TASK_DISCARDED) {
+                ++row->after;
+            }
+        }
+    }
+    memset(ends, 0, (size_t)body->instruction_count * sizeof(*ends));
+    const LowerTaskPrefix *exit = &state[exit_block - 1];
+    for (uint32_t n = 0; n < f->ordered; ++n) {
+        uint32_t b = f->order[n];
+        const XrXirBlock *block = &body->blocks[b];
+        const XrXirInstruction *term = &body->instructions[block->first + block->count - 1];
+        if (term->op == XR_XIR_RETURN) {
+            if (state[b].required_after != exit->required_after) return 0;
+            lower_task_prefix_difference(ends, state[b].after, exit->after);
+        }
+        uint32_t count = lower_edge_count(f->owner, body, term);
+        for (uint32_t e = 0; e < count; ++e) {
+            const LowerTaskPrefix *target = &state[term->targets[e]];
+            if (state[b].required_after != target->required_before) return 0;
+            lower_task_prefix_difference(ends, state[b].after, target->before);
+        }
+    }
+    uint32_t index = 0, end = 0, kept = 0;
+    for (uint32_t n = 0; n < f->ordered; ++n) {
+        uint32_t b = f->order[n];
+        if (!state[b].on_path) continue;
+        const XrXirBlock *block = &body->blocks[b];
+        for (uint32_t i = block->first; i < block->first + block->count; ++i) {
+            bool discarded = f->task_lifetimes[i] == LOWER_TASK_DISCARDED;
+            if (!discarded && !lower_persistent_task(f, i)) continue;
+            if (end < ends[index]) end = ends[index];
+            if (discarded && index >= end) {
+                f->task_lifetimes[i] = 0;
+                ++kept;
+            }
+            ++index;
+        }
+    }
+    return kept;
+}
+
 static bool lower_task_lifetimes(LowerFunction *f) {
     const XrXirFunction *body = f->source;
     bool relevant = false;
@@ -7566,6 +7673,7 @@ static bool lower_task_lifetimes(LowerFunction *f) {
     uint32_t *awaits = lower_alloc(f->owner, body->instruction_count, sizeof(*awaits));
     if (!awaits) { xr_free(incoming); xr_free(uses); return false; }
     uint32_t task_owners = 0, consumed = 0;
+    bool discarded = false;
     for (uint32_t b = 0; b < body->block_count; ++b) {
         if (!f->reachable[b]) continue;
         const XrXirBlock *block = &body->blocks[b];
@@ -7573,9 +7681,9 @@ static bool lower_task_lifetimes(LowerFunction *f) {
             const XrXirInstruction *op = &body->instructions[i];
             bool ordinary_spawn = xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op);
             if (ordinary_spawn && status == XR_XIR_OK && !uses[i]) {
-                /* No operand or lexical binding owns the result. The scheduler
-                 * keeps the child alive after the caller drops its handle. */
+                /* A proven discard can retire early if it cannot live in the activation prefix. */
                 f->task_lifetimes[i] = LOWER_TASK_DISCARDED;
+                discarded = true;
                 continue;
             }
             if (ordinary_spawn || lower_array_task_owner(f, op)) ++task_owners;
@@ -7605,6 +7713,12 @@ static bool lower_task_lifetimes(LowerFunction *f) {
             }
             f->task_lifetimes[def] = LOWER_TASK_TEMPORARY;
         }
+    }
+    if (discarded) {
+        LowerTaskPrefix *state = lower_alloc(f->owner, body->block_count, sizeof(*state));
+        if (!state) { xr_free(awaits); xr_free(incoming); xr_free(uses); return false; }
+        task_owners += lower_keep_discarded_tasks(f, state, uses);
+        xr_free(state);
     }
     /* An implicit failure can abandon this activation. Only introduce the
      * consuming path when all its ordinary local Task owners are protected. */
@@ -7677,10 +7791,7 @@ static bool lower_local_task_owners(LowerFunction *f) {
         const XrXirBlock *block = &body->blocks[b];
         const XrXirInstruction *term = lower_term(f->owner, body, b);
         if (!term) { good = false; break; }
-        if (term->op != XR_XIR_RETURN && term->op != XR_XIR_JUMP && term->op != XR_XIR_BRANCH &&
-            term->op != XR_XIR_TASK_AWAIT && term->op != XR_XIR_TASK_AWAIT_RESULT && term->op != XR_XIR_SCOPE_JOIN &&
-            term->op != XR_XIR_CLEANUP_REGISTER && term->op != XR_XIR_CLEANUP_LEAVE &&
-            term->op != XR_XIR_INVOKE && term->op != XR_XIR_TASK_TIMEOUT && term->op != XR_XIR_THROW) {
+        if (!lower_task_prefix_terminator(term->op)) {
             good = lower_unsupported(f->owner, "task owner across an exceptional exit"); break;
         }
         for (uint32_t i = 0; i < block->count; ++i) {
