@@ -45,9 +45,10 @@ static XrtTaskStep start_tcp_write(void *context, uint32_t role, const int64_t *
     return resume_tcp_write(context, (XrtTaskResult){0});
 }
 
-static bool tcp_write_peer_read(TcpWriteProbe *probe) {
+static bool tcp_write_peer_read(TcpWriteProbe *probe, int wait_ms) {
     uint8_t data[8192];
-    ssize_t size = xr_socket_recv(probe->peer, data, sizeof(data));
+    ssize_t size = wait_ms ? xr_recv_timeout(probe->peer, data, sizeof(data), wait_ms) :
+        xr_socket_recv(probe->peer, data, sizeof(data));
     if (size < 0) {
         const int error = xr_get_socket_error();
         CHECK(xr_socket_err_is_again(error) || error == XR_EINTR);
@@ -62,9 +63,10 @@ static bool tcp_write_peer_read(TcpWriteProbe *probe) {
 
 static void check_write_prefix(TcpWriteProbe *probe) {
     const uint64_t end = xr_time_monotonic_ms() + 5000;
-    while (!tcp_write_peer_read(probe)) {
-        CHECK(xr_time_monotonic_ms() < end);
-        xr_thread_sleep_ms(1);
+    for (;;) {
+        const uint64_t now = xr_time_monotonic_ms();
+        CHECK(now < end);
+        if (tcp_write_peer_read(probe, (int)(end - now))) break;
     }
     CHECK(probe->received == probe->result.written);
 }
@@ -77,7 +79,7 @@ static XrtTaskStep resume_write_peer(void *context, XrtTaskResult wake) {
     const XrtTaskStep pending = {.wait_for = XRT_TASK_YIELD, .resume = resume_write_peer, .frame = probe,
         .drop_frame = drop_write_peer, .wait_source = 1};
     if (probe->mode == WRITE_DRAIN) {
-        CHECK(!tcp_write_peer_read(probe));
+        CHECK(!tcp_write_peer_read(probe, 0));
         return probe->received == probe->length ? (XrtTaskStep){0} : pending;
     }
     if (!atomic_load_explicit(&probe->parked, memory_order_acquire)) return pending;
