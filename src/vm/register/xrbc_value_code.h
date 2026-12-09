@@ -271,7 +271,7 @@ static inline bool rbc_value_checked_managed(XrRbcValueOperation operation) {
         operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE || operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH ||
         operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64 || operation == XR_RBC_VALUE_CHECKED_DIRECT_CALL ||
         operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP || operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN ||
-        operation == XR_RBC_VALUE_CHECKED_PIPE_CALL;
+        operation == XR_RBC_VALUE_CHECKED_PIPE_CALL || operation == XR_RBC_VALUE_CHECKED_STRING_RECV;
 }
 static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || rbc_value_checked_managed(operation);
