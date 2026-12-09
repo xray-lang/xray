@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "os/os_net_udp.h"
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,7 +27,44 @@ static MulticastOption option(xr_socket_t descriptor, int name) {
     return value;
 }
 
+static bool send_loopback(const char *literal) {
+    xr_socket_t reader = XR_INVALID_SOCKET, writer = XR_INVALID_SOCKET;
+    if (!xr_os_udp_bind(0, literal, &reader)) return false;
+    CHECK(xr_os_udp_bind(0, literal, &writer));
+    struct sockaddr_storage bound = {0};
+    AddressLength length = (AddressLength)sizeof(bound);
+    CHECK(getsockname(reader, (struct sockaddr *)&bound, &length) == 0);
+    CHECK(bound.ss_family == AF_INET || bound.ss_family == AF_INET6);
+    const uint16_t port = ntohs(bound.ss_family == AF_INET ? ((struct sockaddr_in *)&bound)->sin_port :
+        ((struct sockaddr_in6 *)&bound)->sin6_port);
+    CHECK(port != 0);
+
+    XrOsUdpDestination destination;
+    CHECK(xr_os_udp_destination(literal, port, &destination));
+    const uint8_t packet[] = {0, 128, 255, 10};
+    int error = 0;
+    CHECK(xr_os_udp_send(writer, &destination, packet, (size_t)INT_MAX + 1, &error) == -1 && error != 0);
+    CHECK(xr_os_udp_send(XR_INVALID_SOCKET, &destination, packet, sizeof(packet), &error) == -1 && error == XR_EBADF);
+    CHECK(xr_os_udp_send(writer, &destination, packet, sizeof(packet), &error) == (ssize_t)sizeof(packet) && error == 0);
+    CHECK(xr_os_udp_send(writer, &destination, NULL, 0, &error) == 0 && error == 0);
+
+    uint8_t received[16];
+    CHECK(xr_recv_timeout(reader, received, sizeof(received), 1500) == (ssize_t)sizeof(packet));
+    CHECK(memcmp(received, packet, sizeof(packet)) == 0);
+    CHECK(xr_recv_timeout(reader, received, sizeof(received), 1500) == 0);
+    xr_os_connect_close(&writer);
+    xr_os_connect_close(&reader);
+    return true;
+}
+
 int main(void) {
+    XrOsUdpDestination destination = {0};
+    CHECK(xr_os_udp_destination("::1", 0, &destination) && destination.address.ss_family == AF_INET6);
+    CHECK(!xr_os_udp_destination("localhost", 0, &destination) && destination.address.ss_family == AF_INET6);
+    CHECK(!xr_os_udp_destination("", 0, &destination));
+    CHECK(send_loopback("127.0.0.1"));
+    if (send_loopback("::1")) puts("real IPv6 UDP binary and empty packets");
+
     const char group[] = "239.255.42.77";
     xr_socket_t reservation = XR_INVALID_SOCKET;
     CHECK(xr_os_udp_bind(0, "", &reservation));
@@ -48,10 +86,10 @@ int main(void) {
     CHECK(xr_os_udp_multicast_bind(group, port, 17, true, &reader));
     CHECK(option(reader, IP_MULTICAST_TTL) == 17 && option(reader, IP_MULTICAST_LOOP) == 1);
 
-    CHECK(inet_pton(AF_INET, group, &address.sin_addr) == 1);
-    const char packet[] = {0, 'u', 'd', 'p'};
-    CHECK(sendto(writer, packet, (int)sizeof(packet), 0, (const struct sockaddr *)&address,
-        (AddressLength)sizeof(address)) == (int)sizeof(packet));
+    CHECK(xr_os_udp_destination(group, port, &destination));
+    const uint8_t packet[] = {0, 'u', 'd', 'p'};
+    int error = 0;
+    CHECK(xr_os_udp_send(writer, &destination, packet, sizeof(packet), &error) == (ssize_t)sizeof(packet) && error == 0);
     char received[sizeof(packet)] = {0};
     CHECK(xr_recv_timeout(reader, received, sizeof(received), 1500) == (ssize_t)sizeof(received));
     CHECK(memcmp(received, packet, sizeof(received)) == 0);

@@ -11,13 +11,17 @@
 #endif
 #include "os_net_udp.h"
 #include "os_exec_fd.h"
+#include <limits.h>
+#include <string.h>
 
 #ifdef XR_OS_WINDOWS
 typedef int XrUdpAddressLength;
 typedef DWORD XrUdpMulticastOption;
+enum { UDP_INVALID_ARGUMENT = WSAEINVAL, UDP_MESSAGE_TOO_LARGE = WSAEMSGSIZE };
 #else
 typedef socklen_t XrUdpAddressLength;
 typedef unsigned char XrUdpMulticastOption;
+enum { UDP_INVALID_ARGUMENT = EINVAL, UDP_MESSAGE_TOO_LARGE = EMSGSIZE };
 #endif
 
 /* The successful descriptor carries one Winsock startup reference to its owner. */
@@ -36,25 +40,58 @@ static xr_socket_t udp_socket(int family) {
     return descriptor;
 }
 
+XR_FUNC bool xr_os_udp_destination(const char *literal, uint16_t port, XrOsUdpDestination *output) {
+    if (!literal || !output) return false;
+    struct sockaddr_in ipv4 = {.sin_family=AF_INET,.sin_port=htons(port)};
+    if (inet_pton(AF_INET, literal, &ipv4.sin_addr) == 1) {
+        *output = (XrOsUdpDestination){.length=sizeof(ipv4)};
+        memcpy(&output->address, &ipv4, sizeof(ipv4));
+        return true;
+    }
+    struct sockaddr_in6 ipv6 = {.sin6_family=AF_INET6,.sin6_port=htons(port)};
+    if (inet_pton(AF_INET6, literal, &ipv6.sin6_addr) != 1) return false;
+    *output = (XrOsUdpDestination){.length=sizeof(ipv6)};
+    memcpy(&output->address, &ipv6, sizeof(ipv6));
+    return true;
+}
+
+XR_FUNC ssize_t xr_os_udp_send(xr_socket_t descriptor, const XrOsUdpDestination *destination,
+    const uint8_t *bytes, size_t length, int *error) {
+    if (!error) return -1;
+    if (!destination || (!bytes && length) ||
+        !((destination->address.ss_family == AF_INET && destination->length == sizeof(struct sockaddr_in)) ||
+            (destination->address.ss_family == AF_INET6 && destination->length == sizeof(struct sockaddr_in6)))) {
+        *error = UDP_INVALID_ARGUMENT;
+        return -1;
+    }
+    if (length > INT_MAX) {
+        *error = UDP_MESSAGE_TOO_LARGE;
+        return -1;
+    }
+    const uint8_t empty = 0;
+    if (!bytes) bytes = &empty;
+    const struct sockaddr *address = (const struct sockaddr *)&destination->address;
+    const XrUdpAddressLength address_length = (XrUdpAddressLength)destination->length;
+#ifdef XR_OS_WINDOWS
+    const ssize_t sent = sendto(descriptor, (const char *)bytes, (int)length, 0, address, address_length);
+#else
+    const ssize_t sent = sendto(descriptor, bytes, length, 0, address, address_length);
+#endif
+    *error = sent == XR_SOCKET_ERROR ? xr_get_socket_error() : 0;
+    return sent;
+}
+
 XR_FUNC bool xr_os_udp_bind(uint16_t port, const char *literal, xr_socket_t *empty) {
     if (!literal || !empty || *empty != XR_INVALID_SOCKET || xr_winsock_init() != 0) return false;
-    struct sockaddr_in ipv4 = {.sin_family=AF_INET,.sin_port=htons(port)};
-    struct sockaddr_in6 ipv6 = {.sin6_family=AF_INET6,.sin6_port=htons(port)};
-    const struct sockaddr *address;
-    XrUdpAddressLength length;
-    if (!*literal || inet_pton(AF_INET, literal, &ipv4.sin_addr) == 1) {
-        address = (const struct sockaddr *)&ipv4;
-        length = (XrUdpAddressLength)sizeof(ipv4);
-    } else if (inet_pton(AF_INET6, literal, &ipv6.sin6_addr) == 1) {
-        address = (const struct sockaddr *)&ipv6;
-        length = (XrUdpAddressLength)sizeof(ipv6);
-    } else {
+    XrOsUdpDestination destination;
+    if (!xr_os_udp_destination(*literal ? literal : "0.0.0.0", port, &destination)) {
         xr_winsock_cleanup();
         return false;
     }
-    xr_socket_t descriptor = udp_socket(address->sa_family);
+    xr_socket_t descriptor = udp_socket(destination.address.ss_family);
     if (descriptor == XR_INVALID_SOCKET) return false;
-    if (bind(descriptor, address, length) == 0) {
+    if (bind(descriptor, (const struct sockaddr *)&destination.address,
+        (XrUdpAddressLength)destination.length) == 0) {
         *empty = descriptor;
         return true;
     }

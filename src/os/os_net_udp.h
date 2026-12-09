@@ -8,6 +8,18 @@
 
 #include "os_net_connect.h"
 
+typedef struct XrOsUdpDestination {
+    struct sockaddr_storage address;
+    size_t length;
+} XrOsUdpDestination;
+
+/* Parse an IPv4 or IPv6 literal. The destination is unchanged on failure. */
+XR_FUNC bool xr_os_udp_destination(const char *literal, uint16_t port, XrOsUdpDestination *output);
+/* Attempt one send on a nonblocking socket. Zero bytes still sends a datagram.
+ * On failure, error receives the raw socket error. */
+XR_FUNC ssize_t xr_os_udp_send(xr_socket_t descriptor, const XrOsUdpDestination *destination,
+    const uint8_t *bytes, size_t length, int *error);
+
 /* The caller owns the nonblocking socket on success. An empty literal
  * selects the IPv4 wildcard. Every other literal must be a numeric address. */
 XR_FUNC bool xr_os_udp_bind(uint16_t port, const char *literal, xr_socket_t *empty);
