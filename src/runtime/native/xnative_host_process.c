@@ -190,6 +190,18 @@ XR_FUNC XrOsIoStatus xrt_host_process_poll(int64_t token, XrOsProcessProgress *o
     return status;
 }
 
+XRAY_API bool xrt_native_process_try_wait(int64_t token, int64_t *code, uint32_t source) {
+    XR_CHECK(code, "a verified Process poll supplies its nullable payload");
+    ProcessControl control = {.source=source};
+    if (!process_current(&control)) xrt_native_task_check_result(control.cancelled, source);
+    XrOsProcessProgress progress = {0};
+    const XrOsIoStatus status = xrt_host_process_poll(token, &progress, source);
+    if (status == XR_OS_IO_CANCELLED) xrt_value_failure(XR_XIR_VALUE_CANCELLED, source);
+    if (status == XR_OS_IO_OK && !progress.exited) return false;
+    *code = status == XR_OS_IO_OK ? progress.code : -1;
+    return true;
+}
+
 XR_FUNC XrOsIoStatus xrt_host_process_kill(int64_t token, int64_t signal, bool *sent, uint32_t source) {
     XrtHostProcesses *list = xrt_native_values_processes(process_root(source), NULL);
     XrtHostProcess *entry = sent ? process_claim(list, token) : NULL;

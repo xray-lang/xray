@@ -1,4 +1,4 @@
-import { Pipe } from sys
+import { Pipe, Process } from sys
 import { spawnCaptureShellForProbe } from os
 
 fn exerciseShell() {
@@ -7,13 +7,18 @@ fn exerciseShell() {
     const command = "set /p \"=out\" <nul&echo err>&2&exit /b 17"
     assert(spawnCaptureShellForProbe(command, stdout.readEnd(), stderr.writeEnd()) == 0)
     assert(spawnCaptureShellForProbe("", stdout.writeEnd(), stderr.writeEnd()) == 0)
-    assert(spawnCaptureShellForProbe(command, stdout.writeEnd(), stderr.writeEnd()) > 0)
+    const token = spawnCaptureShellForProbe(command, stdout.writeEnd(), stderr.writeEnd())
+    assert(token > 0)
+    const process = Process(token, false)
+    const unowned = Process(stdout.readEnd(), false)
+    assert(unowned.tryWait()! == -1)
     assert(stdout.closeWrite() && stderr.closeWrite())
     const out = stdout.read(8)!
     const err = stderr.read(8)!
     assert(len(out) == 3 && out[0] == 111 && out[1] == 117 && out[2] == 116)
     assert(len(err) == 5 && err[0] == 101 && err[1] == 114 && err[2] == 114 && err[3] == 13 && err[4] == 10)
     assert(len(stdout.read(8)!) == 0 && len(stderr.read(8)!) == 0)
+    assert(process.wait() == 17 && process.wait() == -1)
     assert(stdout.close() && stderr.close())
     print("shell output roots and bytes")
 }

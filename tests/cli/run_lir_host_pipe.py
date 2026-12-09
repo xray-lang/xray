@@ -110,7 +110,7 @@ def main() -> None:
             assert vm == native == (1, b"", f"{source}:{diagnostic}\n".encode()), (source, vm, native)
             assert not rejected.exists(), rejected
 
-        for private in ("__pipeOpen", "__pipeRead", "__pipeWrite", "__pipeClose"):
+        for private in ("__pipeOpen", "__pipeRead", "__pipeWrite", "__pipeClose", "__processTryWait"):
             source = work / f"{private}.xr"
             source.write_text(f"import {{ {private} }} from sys\n", encoding="utf-8")
             reject(source, "1:1: error: import requires an exported declaration")

@@ -3406,7 +3406,7 @@ static XrNativeHostShape lower_host_abi(const Lower *c, uint32_t function, uint3
     if (body->block_count || shape == XR_NATIVE_HOST_NONE) return XR_NATIVE_HOST_NONE;
     if (shape == XR_NATIVE_HOST_PROCESS_EXIT || shape == XR_NATIVE_HOST_IDENTITY_QUERY ||
         shape == XR_NATIVE_HOST_LOAD_AVERAGE || shape == XR_NATIVE_HOST_PROCESS_SIGNAL ||
-        shape == XR_NATIVE_HOST_EXEC_SHELL_SPAWN ||
+        shape == XR_NATIVE_HOST_EXEC_SHELL_SPAWN || shape == XR_NATIVE_HOST_PROCESS_TRY_WAIT ||
         shape == XR_NATIVE_HOST_ENVIRONMENT_EDIT || shape == XR_NATIVE_HOST_ENVIRONMENT_SNAPSHOT ||
         shape == XR_NATIVE_HOST_PIPE_OPEN || shape == XR_NATIVE_HOST_PIPE_CLOSE ||
         shape == XR_NATIVE_HOST_PIPE_READ || shape == XR_NATIVE_HOST_PIPE_WRITE)
@@ -3437,6 +3437,7 @@ static XrLirOp lower_inline_host_operation(uint32_t callable) {
     case XR_NATIVE_HOST_LOAD_AVERAGE: return XR_LIR_HOST_LOAD_AVERAGE;
     case XR_NATIVE_HOST_PROCESS_SIGNAL: return XR_LIR_HOST_PROCESS_SIGNAL;
     case XR_NATIVE_HOST_EXEC_SHELL_SPAWN: return XR_LIR_HOST_EXEC_SHELL_SPAWN;
+    case XR_NATIVE_HOST_PROCESS_TRY_WAIT: return XR_LIR_HOST_PROCESS_TRY_WAIT;
     case XR_NATIVE_HOST_ENVIRONMENT_EDIT: return XR_LIR_HOST_ENVIRONMENT_EDIT;
     case XR_NATIVE_HOST_ENVIRONMENT_SNAPSHOT: return XR_LIR_HOST_ENVIRONMENT_SNAPSHOT;
     case XR_NATIVE_HOST_CWD_CHANGE: return XR_LIR_HOST_CHDIR;
@@ -7453,6 +7454,7 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     case XR_NATIVE_HOST_PROCESS_EXIT: operation = XR_LIR_HOST_PROCESS_EXIT; break;
     case XR_NATIVE_HOST_PROCESS_SIGNAL: operation = XR_LIR_HOST_PROCESS_SIGNAL; break;
     case XR_NATIVE_HOST_EXEC_SHELL_SPAWN: operation = XR_LIR_HOST_EXEC_SHELL_SPAWN; break;
+    case XR_NATIVE_HOST_PROCESS_TRY_WAIT: operation = XR_LIR_HOST_PROCESS_TRY_WAIT; break;
     case XR_NATIVE_HOST_ENVIRONMENT_EDIT: operation = XR_LIR_HOST_ENVIRONMENT_EDIT; break;
     case XR_NATIVE_HOST_ENVIRONMENT_SNAPSHOT: operation = XR_LIR_HOST_ENVIRONMENT_SNAPSHOT; break;
     case XR_NATIVE_HOST_CWD_CHANGE: operation = XR_LIR_HOST_CHDIR; break;

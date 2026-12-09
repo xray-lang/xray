@@ -149,6 +149,8 @@ static void invalid_process(void *context) {
     CHECK(sentinel.exited && sentinel.code == 99);
     bool closed = false;
     CHECK(xrt_host_process_close(token, &closed, 1) == XR_OS_IO_BAD_ARGUMENT && !closed);
+    int64_t code = 42;
+    CHECK(xrt_native_process_try_wait(token, &code, 1) && code == -1);
 }
 
 static void argv_stdio(void *context) {
@@ -202,6 +204,8 @@ static void system_shell(void *context) {
     CHECK(token > 0 && xrt_managed_slot_drop(frame, 1) == XRT_MANAGED_OK);
     CHECK(xrt_native_pipe_close(output[1], 1) && xrt_native_pipe_close(error[1], 1));
     await_exit(token, 17);
+    int64_t code = 0;
+    CHECK(xrt_native_process_try_wait(token, &code, 1) && code == 17);
     check_pipe(frame, output[0], "shell-out\r\n", sizeof("shell-out\r\n") - 1);
     check_pipe(frame, error[0], "shell-err\r\n", sizeof("shell-err\r\n") - 1);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
@@ -243,6 +247,8 @@ static void held_child(void *context) {
         probe->child = OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
         CHECK(probe->child && WaitForSingleObject(probe->child, 0) == WAIT_TIMEOUT);
         probe->token = child.token;
+        int64_t code = 42;
+        CHECK(!xrt_native_process_try_wait(child.token, &code, 1) && code == 42);
         if (probe->kill) {
             bool sent = false;
             CHECK(xrt_host_process_kill(child.token, 15, &sent, 1) == XR_OS_IO_OK && sent);

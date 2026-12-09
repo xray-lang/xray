@@ -403,8 +403,12 @@ typedef enum XrRbcAggregateOperation {
     XR_RBC_BOXED_FIELD, XR_RBC_BOXED_PRESENT, XR_RBC_BOXED_TAKE,
     XR_RBC_BOXED_STATE_READ, XR_RBC_BOXED_STATE_WRITE,
     XR_RBC_BOXED_STATE_CONSTRUCT, XR_RBC_BOXED_STATE_INITIALIZE,
-    XR_RBC_AGGREGATE_UPDATE
+    XR_RBC_AGGREGATE_UPDATE, XR_RBC_NULLABLE_PROCESS_WAIT
 } XrRbcAggregateOperation;
+static inline bool xr_rbc_nullable_operation(XrRbcAggregateOperation operation) {
+    return (operation >= XR_RBC_NULLABLE_NONE && operation <= XR_RBC_NULLABLE_UNWRAP) ||
+        operation == XR_RBC_NULLABLE_PROCESS_WAIT;
+}
 typedef struct XrRbcAggregateAccess {
     XrRbcAggregateOperation operation;
     uint32_t destination, source;
