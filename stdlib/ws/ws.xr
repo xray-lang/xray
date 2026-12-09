@@ -850,8 +850,8 @@ export final class WsConn {
     private _conn: NetConn?
     private _isServer: bool
     private _rbuf: Array<u8>
-    private _fragBuf: Array<u8>?
-    private _fragBinary: bool
+    private _fragBuf: Array<u8>
+    private _fragOpcode: i64  // Zero while idle, otherwise the initial text or binary opcode.
     private _closed: bool
     private _maxMessage: i64
     url: string
@@ -867,8 +867,8 @@ export final class WsConn {
         this._conn = conn
         this._isServer = isServer
         this._rbuf = Array<u8>()
-        this._fragBuf = null
-        this._fragBinary = false
+        this._fragBuf = Array<u8>()
+        this._fragOpcode = 0
         this._closed = conn == null
         this._maxMessage = maxMessage
         this.url = url
@@ -965,17 +965,18 @@ export final class WsConn {
             if (opcode == _OP_PONG) { continue }
 
             if (opcode == _OP_CONTINUATION) {
-                if (this._fragBuf == null) {
+                if (this._fragOpcode == 0) {
                     return this._fail(_WS_CLOSE_PROTOCOL_ERROR, "protocol error")
                 }
-                if (len(this._fragBuf!) + len(payload) > this._maxMessage) {
+                if (len(this._fragBuf) + len(payload) > this._maxMessage) {
                     return this._fail(_WS_CLOSE_TOO_LARGE, "message too large")
                 }
-                for (var i = 0; i < len(payload); i++) { this._fragBuf!.push(payload[i]) }
+                for (var i = 0; i < len(payload); i++) { this._fragBuf.push(payload[i]) }
                 if (parsed!.fin) {
-                    var whole = this._fragBuf!
-                    var binary = this._fragBinary
-                    this._fragBuf = null
+                    var whole = this._fragBuf
+                    var binary = this._fragOpcode == _OP_BINARY
+                    this._fragBuf = Array<u8>()
+                    this._fragOpcode = 0
                     if (!binary && !_isValidUtf8(whole)) {
                         return this._fail(_WS_CLOSE_PROTOCOL_ERROR, "invalid utf8")
                     }
@@ -984,13 +985,13 @@ export final class WsConn {
                 continue
             }
 
-            if (this._fragBuf != null) {
+            if (this._fragOpcode != 0) {
                 return this._fail(_WS_CLOSE_PROTOCOL_ERROR, "protocol error")
             }
             var binary = opcode == _OP_BINARY
             if (!parsed!.fin) {
                 this._fragBuf = payload
-                this._fragBinary = binary
+                this._fragOpcode = opcode
                 continue
             }
             if (!binary && !_isValidUtf8(payload)) {
