@@ -23,6 +23,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
@@ -400,6 +404,9 @@ static void run_client(uint16_t port, const char *host, const char *ca, int wait
 #include "test_tls_native_abi.inc.c"
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    CHECK(_setmode(_fileno(stdout), _O_BINARY) != -1);
+#endif
     if (argc == 2 && !strcmp(argv[1], "--make-identity")) {
         make_identity();
         return 0;
