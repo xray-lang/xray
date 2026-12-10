@@ -1,0 +1,17 @@
+import ws
+
+fn selected(fields: string, supported: Array<string>) -> string? {
+    const request = "GET /chat HTTP/1.1\r\nHost: example.com\r\n" +
+        "Connection: Upgrade\r\nUpgrade: websocket\r\n" +
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n" +
+        fields + "\r\n"
+    return ws.parseUpgradeRequest(request, supported)!.protocol
+}
+
+const lines = "Sec-WebSocket-Protocol: chat\r\nsEc-WebSocket-Protocol: rooms, SuperChat\r\n"
+const combined = "Sec-WebSocket-Protocol: chat, rooms, SuperChat\r\n"
+assert(selected(lines, ["SuperChat", "chat"]) == "SuperChat")
+assert(selected(combined, ["SuperChat", "chat"]) == "SuperChat")
+assert(selected(lines, ["superchat", "rooms"]) == "rooms")
+assert(selected(combined, ["Chat"]) == null)
+assert(selected(lines, ["chat", "SuperChat"]) == "chat")

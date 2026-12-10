@@ -582,7 +582,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/ws/ws.xr:1186:17: error: the Task argument `conn` must be Sendable: class `net.NetConn` does not implement Sendable"
+        "first_diagnostic": "stdlib/ws/ws.xr:1154:17: error: the Task argument `conn` must be Sendable: class `net.NetConn` does not implement Sendable"
       }
     },
     {
@@ -990,7 +990,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/ws/ws.xr:1186:17: error: the Task argument `conn` must be Sendable: class `net.NetConn` does not implement Sendable"
+        "first_diagnostic": "stdlib/ws/ws.xr:1154:17: error: the Task argument `conn` must be Sendable: class `net.NetConn` does not implement Sendable"
       }
     },
     {

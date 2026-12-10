@@ -14,7 +14,6 @@ import { DialOptions, NetConn, NetError, NetListener } from net
 import time
 
 const _GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-const _B64_STD = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 const _OP_CONTINUATION = 0
 const _OP_TEXT = 1
 const _OP_BINARY = 2
@@ -163,46 +162,6 @@ fn _hexBytes(hex: string) -> Array<u8> {
     return out
 }
 
-fn _base64Encode(data: Array<u8>) -> string {
-    var n = len(data)
-    var out = ""
-    var i = 0
-    while (i + 3 <= n) {
-        var b0 = data[i] as i64
-        var b1 = data[i + 1] as i64
-        var b2 = data[i + 2] as i64
-        var _encodedRune0 = _B64_STD.runes().nth(b0 >> 2)
-        out += "${_encodedRune0}"
-        var _encodedRune1 = _B64_STD.runes().nth(((b0 & 3) << 4) | (b1 >> 4))
-        out += "${_encodedRune1}"
-        var _encodedRune2 = _B64_STD.runes().nth(((b1 & 15) << 2) | (b2 >> 6))
-        out += "${_encodedRune2}"
-        var _encodedRune3 = _B64_STD.runes().nth(b2 & 63)
-        out += "${_encodedRune3}"
-        i = i + 3
-    }
-    var rem = n - i
-    if (rem == 1) {
-        var b0 = data[i] as i64
-        var _encodedRune4 = _B64_STD.runes().nth(b0 >> 2)
-        out += "${_encodedRune4}"
-        var _encodedRune5 = _B64_STD.runes().nth((b0 & 3) << 4)
-        out += "${_encodedRune5}"
-        out += "=="
-    } else if (rem == 2) {
-        var b0 = data[i] as i64
-        var b1 = data[i + 1] as i64
-        var _encodedRune6 = _B64_STD.runes().nth(b0 >> 2)
-        out += "${_encodedRune6}"
-        var _encodedRune7 = _B64_STD.runes().nth(((b0 & 3) << 4) | (b1 >> 4))
-        out += "${_encodedRune7}"
-        var _encodedRune8 = _B64_STD.runes().nth((b1 & 15) << 2)
-        out += "${_encodedRune8}"
-        out += "="
-    }
-    return out
-}
-
 fn _isDigit(c: rune) -> bool {
     var n = c.toUInt32()
     return n >= 48 && n <= 57
@@ -242,29 +201,32 @@ fn _randomBytes(n: i64) throws(CryptoError) -> Array<u8> {
     return _hexBytes(crypto.randomBytes(n))
 }
 
+fn _headerValue(line: string, lowerName: string) -> string? {
+    var colon = line.indexOf(":")
+    if (colon <= 0 || text.lower(line.slice(0, colon)) != lowerName) { return null }
+    return _trim(line.slice(colon + 1))
+}
+
 fn _header(headers: string, name: string) -> string? {
     var headerName = text.lower(name)
     var start = 0
     while (start < len(headers)) {
         var end = _indexOfFrom(headers, "\r\n", start)
         if (end < 0) { end = len(headers) }
-        var line = headers.slice(start, end)
-        var colon = line.indexOf(":")
-        if (colon > 0 && text.lower(line.slice(0, colon)) == headerName) {
-            return _trim(line.slice(colon + 1))
-        }
+        if (end == start) { break }
+        var value = _headerValue(headers.slice(start, end), headerName)
+        if (value != null) { return value }
         start = end + 2
     }
     return null
 }
 
-fn _headerHasToken(value: string, token: string) -> bool {
-    var needle = text.lower(token)
+fn _offersProtocol(value: string, protocol: string) -> bool {
     var start = 0
     while (start <= len(value)) {
         var comma = _indexOfFrom(value, ",", start)
         var end = comma >= 0 ? comma : len(value)
-        if (text.lower(_trim(value.slice(start, end))) == needle) { return true }
+        if (_trim(value.slice(start, end)) == protocol) { return true }
         if (comma < 0) { break }
         start = comma + 1
     }
@@ -348,22 +310,28 @@ fn _hostHeader(url: WsUrl) -> string {
 export fn acceptKey(secKey: string) -> string {
     var digestBytes = _hexBytes(crypto.sha1(secKey + _GUID))
     if (len(digestBytes) != 20) { return "" }
-    return _base64Encode(digestBytes)
+    return base64.encode(digestBytes[:])
 }
 
 export fn randomKey() -> string {
     var bytes = try! _randomBytes(16)
-    return _base64Encode(bytes)
+    return base64.encode(bytes[:])
 }
 
 fn _pickSubprotocol(headers: string, serverProtocols: Array<string>) -> string? {
-    var offered = _header(headers, "Sec-WebSocket-Protocol")
-    if (offered == null) { return null }
-    for (var i = 0; i < len(serverProtocols); i++) {
-        if (_headerHasToken(offered!, serverProtocols[i])) {
-            return serverProtocols[i]
+    var best = len(serverProtocols)
+    for (line in try! headers.split("\r\n")) {
+        if (len(line) == 0 || best == 0) { break }
+        var offered = _headerValue(line, "sec-websocket-protocol")
+        if (offered == null) { continue }
+        for (var i = 0; i < best; i++) {
+            if (_offersProtocol(offered!, serverProtocols[i])) {
+                best = i
+                break
+            }
         }
     }
+    if (best < len(serverProtocols)) { return serverProtocols[best] }
     return null
 }
 
