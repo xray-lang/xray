@@ -21,6 +21,10 @@ on:
         description: Capture original standard library product outputs on Windows and macOS
         type: boolean
         default: false
+      intel_macos_receipts:
+        description: Use Intel macOS for standard library receipts and static TLS checks
+        type: boolean
+        default: false
       scheduler_stress:
         description: Run every concurrency fixture for 1000 random schedules
         type: boolean
@@ -59,7 +63,7 @@ jobs:
         include:
           - os: windows-2022
             name: Native Windows (MSVC x64)
-          - os: macos-latest
+          - os: ${{ inputs.stdlib_receipts && inputs.intel_macos_receipts && 'macos-15-intel' || 'macos-latest' }}
             name: Native macOS (Ninja Release)
           - os: ubuntu-24.04
             name: Native Linux (ubuntu-24.04)
@@ -563,7 +567,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, macos-latest]
+        os:
+          - windows-2022
+          - ${{ inputs.intel_macos_receipts && 'macos-15-intel' || 'macos-latest' }}
     env:
       PYTHONUTF8: '1'
     steps:
