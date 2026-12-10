@@ -489,14 +489,40 @@ static void c_fresh_step_call(LirC *c, uint32_t callee) {
     else c_format(c, "xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}", callee);
 }
 
-enum { C_TASK_CELL_PIPE_CAPTURE = 1, C_TASK_CELL_OTHER_ADDRESS_USE = 2 };
+enum { C_TASK_CELL_PIPE_CAPTURE = 1, C_TASK_CELL_OTHER_ADDRESS_USE = 2, C_TASK_CELL_TURN_BORROW = 4 };
 
-/* Final LIR has already checked the closer's exact reference arguments and
- * one synchronous host close. No other borrower may keep a stack address. */
-static uint8_t c_task_cell_use(const LirC *c, const XrLirInstructionView *v, uint32_t argument) {
+/* Final LIR admits I64_REF only as an entry parameter. Scan a target once:
+ * a scalar read or write never stores the caller's address for a later turn. */
+static bool c_task_scalar_ref_leaf(const XrLirFunctionData *f) {
+    if (f->block_count != 1 || f->error || f->has_cleanups || f->cleanup_owner ||
+        f->closure.callable || f->blocks[0].cleanup)
+        return false;
+    const XrLirBlockData *block = f->blocks;
+    for (uint32_t i = 0; i < block->instruction_count; ++i) {
+        const XrLirInstructionView *use = &block->instructions[i].view;
+        for (uint32_t a = 0; a < use->operand_count; ++a) {
+            if (f->values[use->operands[a] - 1].type != XR_LIR_I64_REF) continue;
+            if (a || (use->op != XR_LIR_CELL_READ && use->op != XR_LIR_CELL_WRITE)) return false;
+        }
+    }
+    return true;
+}
+
+/* Preserve the synchronous Pipe closer admitted by final LIR. Every other
+ * admitted address use must end before the enclosing task can suspend. */
+static uint8_t c_task_cell_use(LirC *c, const XrLirInstructionView *v, uint32_t argument) {
     if (!argument && (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE)) return 0;
     if (v->op == XR_LIR_CALL && v->callee) {
         const XrLirFunctionData *callback = &c->request->module->functions[v->callee - 1];
+        if (argument < callback->parameter_count && callback->parameter_types[argument] == XR_LIR_I64_REF &&
+            !c_task_step(c, v->callee)) {
+            uint32_t *flags = &c->seen[v->callee - 1];
+            if (!(*flags & LIR_C_SCALAR_REF_SCANNED)) {
+                *flags |= LIR_C_SCALAR_REF_SCANNED;
+                if (c_task_scalar_ref_leaf(callback)) *flags |= LIR_C_SCALAR_REF_LEAF;
+            }
+            if (*flags & LIR_C_SCALAR_REF_LEAF) return C_TASK_CELL_TURN_BORROW;
+        }
         if (callback->cleanup_owner == c->function.id && callback->block_count == 1 &&
             argument < callback->parameter_count && callback->parameter_types[argument] == XR_LIR_I64_REF &&
             callback->blocks[0].instruction_count >= 2) {
@@ -898,8 +924,8 @@ static void c_task_frame(LirC *c) {
             c_task_borrowed_parameter(c, id) || c_task_owned_leaf(c, id) || (c->homes && c->homes->values[id].literal_borrow));
         /* The driver keeps both the root capability and its read-only worker view alive. */
         bool state = type == XR_LIR_STATE && f->parameter_count && id == f->parameters[f->parameter_count - 1];
-        bool cleanup_cell = type == XR_LIR_I64_CELL && definition && definition->op == XR_LIR_CELL_NEW &&
-            c->task_live[id].cell_use == C_TASK_CELL_PIPE_CAPTURE;
+        bool turn_cell = type == XR_LIR_I64_CELL && definition && definition->op == XR_LIR_CELL_NEW &&
+            c->task_live[id].cell_use && !(c->task_live[id].cell_use & C_TASK_CELL_OTHER_ADDRESS_USE);
         bool optional_i64 = xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
             shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
         bool channel_result = definition && (definition->op == XR_LIR_CHANNEL_RECV ||
@@ -954,12 +980,12 @@ static void c_task_frame(LirC *c) {
         if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_home && !local_pipe_row && !optional_i64 &&
             !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only &&
             !local_error && !state && !managed_leaf && !active_array_ref && !entry_optional && type != XR_LIR_TASK_GROUP &&
-            !xr_lir_task_handle(type) && !scalar && !cleanup_cell && !local_byte_view) {
+            !xr_lir_task_handle(type) && !scalar && !turn_cell && !local_byte_view) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation with managed or borrowed local storage");
             return;
         }
         if (c->task_live[id].spilled)
-            c_format(c, "    %s v%" PRIu32 ";\n", cleanup_cell ? "int64_t" : c_type(c, type), id);
+            c_format(c, "    %s v%" PRIu32 ";\n", turn_cell ? "int64_t" : c_type(c, type), id);
     }
     c->task_parks_frame |= c->task_parks_aggregates;
     if (managed && (group || c->task_parks_frame)) c_text(c, "    XrtManagedFrame *owned; XrtManagedRoot *root;\n");
