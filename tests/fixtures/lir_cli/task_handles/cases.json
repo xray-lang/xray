@@ -10,6 +10,8 @@
   "discarded_loop": {"exit": 0, "stdout": "13\n", "stderr": ""},
   "discarded_loop_error": {"exit": 0, "stdout": "alive\n", "stderr": "[Unobserved Error] task #1 (fail), result 0 at {source}:3:19\n"},
   "discarded_mixed_panic": {"exit": 1, "stdout": "7\n", "stderr": "[Unobserved Panic] task #1 (fail), result 420 at {source}:7:5\n    panic at {source}:3:25\n[Uncaught Panic] E0420: division by zero\n"},
+  "inferred_outcome": {"exit": 0, "stdout": "0\n", "stderr": ""},
+  "inferred_poll": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "module_const": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "module_const_typed": {"exit": 0, "stdout": "5\ncaught\n", "stderr": ""},
   "module_const_unobserved": {"exit": 0, "stdout": "alive\n", "stderr": "[Unobserved Error] task #1 (fail), result 0 at {source}:4:7\n"},
