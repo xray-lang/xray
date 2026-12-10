@@ -28,7 +28,9 @@ def main():
     source = args.source.resolve()
     args.work.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix='managed-public-', dir=args.work)).resolve()
-    runtime_sources = ['xnative_managed', 'xnative_managed_root', 'xnative_place']
+    runtime_sources = [source / 'src/base/xtarget_data_layout.c']
+    runtime_sources.extend(source / 'src/runtime/native' / (name + '.c')
+                           for name in ('xnative_managed', 'xnative_managed_root', 'xnative_place'))
 
     def compile_file(path, name, private=False, cpp=False):
         obj = work / (name + ('.obj' if args.kind == 'msvc' else '.o'))
@@ -55,8 +57,7 @@ def main():
         run(command, work)
         return run([product], work)
 
-    objects = [compile_file(source / 'src/runtime/native' / (name + '.c'), name, private=True)
-               for name in runtime_sources]
+    objects = [compile_file(path, path.stem, private=True) for path in runtime_sources]
     # The owner lock waits through the POSIX thread primitives; Windows locks are inline.
     platform_objects = [] if args.kind == 'msvc' else [
         compile_file(source / 'src/os/unix/thread_unix.c', 'thread_unix', private=True)]
@@ -68,8 +69,7 @@ def main():
         clients[name] = client, link_and_run(name, client, objects)
     amalg = work / 'managed_amalg.c'
     amalg.write_text('#define xray_amalg_c 1\n' + ''.join(
-        '#include ' + json.dumps((source / 'src/runtime/native' / (name + '.c')).as_posix()) + '\n'
-        for name in runtime_sources), encoding='ascii')
+        '#include ' + json.dumps(path.as_posix()) + '\n' for path in runtime_sources), encoding='ascii')
     amalg_object = compile_file(amalg, 'managed_amalg', private=True)
     for name, (client, expected) in clients.items():
         actual = link_and_run(name + '-amalgamated', client, [amalg_object, *platform_objects])

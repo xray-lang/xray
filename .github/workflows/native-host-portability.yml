@@ -990,10 +990,9 @@ jobs:
     env:
       ASAN_OPTIONS: abort_on_error=1:detect_leaks=0
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-      # Red for reasons outside the runtime: a litmus program still uses the
-      # removed single-value Channel form, the plan cache emits no decision
-      # report, and the public header client does not compile.
-      XRAY_LABEL_EXCLUDED: ^(concurrency_litmus|program_plan_cache_qualification|native_managed_public_native)$
+      # The litmus program uses the removed single-value Channel form,
+      # and the plan cache emits no decision report.
+      XRAY_LABEL_EXCLUDED: ^(concurrency_litmus|program_plan_cache_qualification)$
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -1062,10 +1061,9 @@ jobs:
     timeout-minutes: 90
     env:
       TSAN_OPTIONS: halt_on_error=1
-      # Red for reasons outside the runtime: a litmus program still uses the
-      # removed single-value Channel form, the plan cache emits no decision
-      # report, and the public header client does not compile.
-      XRAY_LABEL_EXCLUDED: ^(concurrency_litmus|program_plan_cache_qualification|native_managed_public_native)$
+      # The litmus program uses the removed single-value Channel form,
+      # and the plan cache emits no decision report.
+      XRAY_LABEL_EXCLUDED: ^(concurrency_litmus|program_plan_cache_qualification)$
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
