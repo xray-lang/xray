@@ -12,6 +12,7 @@ from test_lir_cli_net_connect import proc, run_product
 from test_lir_cli_net_tcp_read import confirm_binary
 from test_lir_cli_net_tcp_shutdown import shipped_shutdown
 from test_lir_cli_net_tcp_write import shipped_write
+from xraytest.tls import alert_reason
 
 
 MODULE = """export final class NetConn {
@@ -400,7 +401,7 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
                                     reply.extend(chunk)
                                 observations.append(bytes(reply))
             except ssl.SSLError as error:
-                observations.append(error.reason)
+                observations.append(alert_reason(error))
             except OSError as error:
                 observations.append(error)
             except AssertionError as error:
@@ -433,8 +434,8 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
             return result.stdout if mode == "write-complete" else (code, closed_write, closed_code)
         expected_peer = {
             "verified": ["h2"],
-            "name": ["SSLV3_ALERT_BAD_CERTIFICATE"],
-            "trust": ["TLSV1_ALERT_UNKNOWN_CA"],
+            "name": ["TLS_ALERT_BAD_CERTIFICATE"],
+            "trust": ["TLS_ALERT_UNKNOWN_CA"],
             "deadline": [True, "eof"],
             "cancel": [True, "eof"],
             "owned-read": ["h2", "transport retired"],

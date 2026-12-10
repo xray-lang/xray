@@ -10,6 +10,7 @@ from time import monotonic, sleep
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc
+from xraytest.tls import alert_reason
 
 
 def run(command, workspace):
@@ -221,7 +222,7 @@ def check_server(binary, workspace, *, require=False, identity=None, offer=("h2"
                         with tls.unwrap():
                             observations.append("both alerts")
             except ssl.SSLError as error:
-                observations.append(error.reason if alert else error)
+                observations.append(alert_reason(error) if alert else error)
             except Exception as error:
                 observations.append(error)
 
@@ -446,7 +447,7 @@ def check_managed_server(binary, workspace, mode, *, ordinary_workers=False):
         except ConnectionResetError as error:
             observations.append("closed" if aborting else error)
         except ssl.SSLError as error:
-            observations.append(error.reason if mode == "server-reject" else error)
+            observations.append(alert_reason(error) if mode == "server-reject" else error)
         except Exception as error:
             observations.append(error)
 
@@ -459,7 +460,7 @@ def check_managed_server(binary, workspace, mode, *, ordinary_workers=False):
         client.join(timeout=12)
     expected = {
         "server-exchange": ["http/1.1", "both alerts"],
-        "server-reject": ["SSLV3_ALERT_HANDSHAKE_FAILURE"],
+        "server-reject": ["TLS_ALERT_HANDSHAKE_FAILURE"],
         "server-close": ["closed"],
         "server-cancel": ["closed"],
         "server-timeout": ["closed"],
@@ -498,7 +499,7 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
                         with tls.unwrap():
                             observations.append("both alerts")
             except ssl.SSLError as error:
-                observations.append(error.reason if mode in ("abi-reject", "abi-wrong-ca") else error)
+                observations.append(alert_reason(error) if mode in ("abi-reject", "abi-wrong-ca") else error)
             except Exception as error:
                 observations.append(error)
 
@@ -521,12 +522,12 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
             server.join(timeout=9)
         expected = {
             "abi-exchange": ["h2", "both alerts"],
-            "abi-reject": ["SSLV3_ALERT_BAD_CERTIFICATE"],
+            "abi-reject": ["TLS_ALERT_BAD_CERTIFICATE"],
             "abi-cancel": [True, "closed"],
             "abi-abandon": [True, "closed"],
             "abi-platform-disabled": [False, "closed"],
         "abi-missing-ca": [False, "closed"],
-        "abi-wrong-ca": ["TLSV1_ALERT_UNKNOWN_CA"],
+        "abi-wrong-ca": ["TLS_ALERT_UNKNOWN_CA"],
         }
         assert not server.is_alive() and observations == expected[mode], observations
 
@@ -563,8 +564,8 @@ def main():
         check_server(binary, workspace, offer=())
         check_server(binary, workspace, offer=("xray-test",), alpn_mismatch=True)
         check_server(binary, workspace, require=True, identity="client.pem")
-        check_server(binary, workspace, require=True, alert="SSLV3_ALERT_HANDSHAKE_FAILURE")
-        check_server(binary, workspace, require=True, identity="untrusted-client.pem", alert="TLSV1_ALERT_UNKNOWN_CA")
+        check_server(binary, workspace, require=True, alert="TLS_ALERT_HANDSHAKE_FAILURE")
+        check_server(binary, workspace, require=True, identity="untrusted-client.pem", alert="TLS_ALERT_UNKNOWN_CA")
         for mode in ("managed-exchange", "managed-close", "managed-cancel", "managed-reject"):
             check_managed(binary, workspace, mode)
         for ordinary_workers in (False, True):
