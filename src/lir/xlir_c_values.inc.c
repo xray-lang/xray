@@ -359,16 +359,11 @@ static void c_values_replace_arguments(LirC *c, uint32_t value) {
     const XrLirValueHome *home = &c->homes->values[value];
     XR_CHECK(home->owner_count && !home->parameter && home->temporary_offset != SIZE_MAX,
         "an inline replacement has its own real value and staging owner homes");
-    const XrtValuePlanSpec *spec = &c->value_types->rows[home->type - 1].spec;
+    if (!c_value_helper_use(c, home->type, LIR_C_VALUE_REPLACE_SPEC)) return;
     c_text(c, "&(XrtInlineValueHome){xrl_frame, ");
     c_format(c, "(void *)((unsigned char *)xrl_payload + %zu), (void *)((unsigned char *)xrl_payload + %zu), %zu, %zu},\n",
         home->offset, home->temporary_offset, home->first_owner, home->temporary_first_owner);
-    c_format(c, "        &(XrtInlineValueSpec){%zu, %zu, (const size_t[]){", spec->size, spec->alignment);
-    for (size_t i = 0; i < spec->owned_count && c_request_poll(c); ++i) {
-        if (i) c_text(c, ", ");
-        c_format(c, "%zu", spec->owned_offsets[i]);
-    }
-    c_format(c, "}, %zu}, ", spec->owned_count);
+    c_format(c, "        &xrl_replace_spec_%" PRIu32 ", ", home->type);
 }
 static void c_values_replace_begin(LirC *c, uint32_t value, uint32_t source) {
     c_values_ensure(c, source);

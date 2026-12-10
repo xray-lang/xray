@@ -14,7 +14,7 @@
  *   so a frame spec is a static constant. Only the functions an output uses
  *   are emitted; they are spliced in ahead of the frame specs at the end.
  */
-enum { LIR_C_VALUE_DROP = 1u, LIR_C_VALUE_COPY = 2u, LIR_C_VALUE_HOME = 4u };
+enum { LIR_C_VALUE_DROP = 1u, LIR_C_VALUE_COPY = 2u, LIR_C_VALUE_HOME = 4u, LIR_C_VALUE_REPLACE_SPEC = 8u };
 typedef enum LirCValueWalk {
     LIR_C_WALK_DROP,
     LIR_C_WALK_RETAIN,
@@ -259,6 +259,19 @@ static void c_frame_entry_helpers(LirC *c) {
             "    return root;\n}\n");
     c_text(c, "#undef XRL_FRAME_OUTLINE\n");
 }
+/* The physical plan is immutable. Share its owner offsets across all
+ * replacement sites of this type while keeping their two Frame homes local. */
+static void c_value_replace_spec(LirC *c, size_t row) {
+    const XrtValuePlanSpec *spec = &c->value_types->rows[row].spec;
+    c_format(c, "static const size_t xrl_replace_offsets_%zu[] = {", row + 1);
+    for (size_t i = 0; i < spec->owned_count && c_request_poll(c); ++i) {
+        if (i) c_text(c, ", ");
+        c_format(c, "%zu", spec->owned_offsets[i]);
+    }
+    c_format(c, "};\nstatic const XrtInlineValueSpec xrl_replace_spec_%zu = "
+        "{%zu, %zu, xrl_replace_offsets_%zu, %zu};\n",
+        row + 1, spec->size, spec->alignment, row + 1, spec->owned_count);
+}
 /* Emits the used helpers in type order and moves them to the insertion
  * point recorded before the first frame spec. */
 static void c_value_helpers_splice(LirC *c) {
@@ -271,6 +284,7 @@ static void c_value_helpers_splice(LirC *c) {
         homes |= (uses & LIR_C_VALUE_HOME) != 0;
         if (uses & LIR_C_VALUE_DROP) c_value_drop_helper(c, i);
         if (uses & LIR_C_VALUE_COPY) c_value_copy_helper(c, i);
+        if (uses & LIR_C_VALUE_REPLACE_SPEC) c_value_replace_spec(c, i);
     }
     if (homes) {
         c_text(c, "typedef struct XrlHomeDrop { void (*drop)(void *); } XrlHomeDrop;\n"
