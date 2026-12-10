@@ -54,9 +54,9 @@ static const XrtRuntimeTypeSpec tls_stream_type = {
     .capacity_offset=SIZE_MAX, .drop_payload=tls_stream_drop
 };
 
-static XrtManagedStatus tls_bind(XrtBillingOwner *billing, const XrtRuntimeTypeSpec *spec, XrtManagedOps **empty) {
+static XrtManagedStatus tls_bind_stream(XrtBillingOwner *billing, XrtManagedOps **empty) {
     XrtRuntimeTypePlan *type = NULL;
-    XrtManagedStatus status = xrt_runtime_type_plan_new(billing, spec, &type);
+    XrtManagedStatus status = xrt_runtime_type_plan_new_synchronized(billing, &tls_stream_type, &type);
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, type, empty);
     xrt_runtime_type_plan_drop(type);
     return status;
@@ -113,7 +113,7 @@ XR_FUNC XrtManagedStatus xrt_tls_server_context_create(XrtManagedFrame *frame, s
 
 static XrtManagedStatus tls_prepare_stream(XrtBillingOwner *billing, XrtManagedHeader **empty) {
     XrtManagedOps *ops = NULL;
-    XrtManagedStatus status = tls_bind(billing, &tls_stream_type, &ops);
+    XrtManagedStatus status = tls_bind_stream(billing, &ops);
     XrtManagedPending pending = {0};
     if (status == XRT_MANAGED_OK) status = xrt_managed_prepare(ops, sizeof(XrtTlsStream), &pending);
     if (status == XRT_MANAGED_OK) {

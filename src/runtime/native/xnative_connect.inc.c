@@ -164,13 +164,22 @@ static void connect_socket_drop(XrtManagedHeader *header, void *context) {
     connect_socket_close((XrtConnectSocket *)header);
 }
 
+static XrtManagedStatus connect_socket_owners(XrtManagedHeader *header, void *unused,
+    XrtManagedOwnerVisitor visit, void *context) {
+    (void)unused;
+    XrtConnectSocket *owner = (XrtConnectSocket *)header;
+    xr_lock_acquire(&owner->transport_lock);
+    XrtManagedStatus status = visit(context, &owner->encrypted);
+    xr_lock_release(&owner->transport_lock);
+    return status;
+}
+
 XR_FUNC XrtManagedStatus xrt_host_connect_bind(XrtBillingOwner *billing, XrtManagedLease identity,
     XrtManagedOps **empty) {
     XrtRuntimeTypePlan *plan = NULL;
-    const size_t child = offsetof(XrtConnectSocket, encrypted);
     XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(XrtConnectSocket),.alignment=_Alignof(XrtConnectSocket),
-        .capacity_offset=SIZE_MAX,.child_offsets=&child,.child_count=1,.drop_payload=connect_socket_drop,.code=identity};
-    XrtManagedStatus status = xrt_runtime_type_plan_new(billing, &spec, &plan);
+        .capacity_offset=SIZE_MAX,.drop_payload=connect_socket_drop,.code=identity};
+    XrtManagedStatus status = xrt_runtime_type_plan_new_dynamic(billing, &spec, connect_socket_owners, &plan);
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, plan, empty);
     xrt_runtime_type_plan_drop(plan);
     return status;
@@ -497,6 +506,12 @@ XR_FUNC XrtManagedStatus xrt_connect_upgrade_finish(XrtConnectUpgrade *upgrade, 
             !secure || !*secure || (*secure)->ops->billing != upgrade->connection->ops->billing)
         return XRT_MANAGED_ARGUMENT;
     XrtConnectSocket *owner = (XrtConnectSocket *)upgrade->connection;
+    /* A shared connection can expose the carrier as soon as the lock opens.
+     * While the connection is local, its first publication visits this edge. */
+    if (xr_signed_rc_read(&owner->header.references) < 0) {
+        XrtManagedStatus published = xrt_managed_publish(owner->header.ops->billing, *secure);
+        if (published != XRT_MANAGED_OK) return published;
+    }
     xr_lock_acquire(&owner->transport_lock);
     XrtManagedStatus status = XRT_MANAGED_CLOSED;
     if (owner->transport == CONNECT_UPGRADE) {

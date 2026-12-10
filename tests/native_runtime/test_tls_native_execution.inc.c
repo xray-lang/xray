@@ -421,6 +421,9 @@ static void managed_execution(void *userdata) {
     CHECK(xrt_managed_slot_borrow(frame, 1, &owner) == XRT_MANAGED_OK && owner);
     CHECK(xrt_managed_retain(owner));
     CHECK(xrt_billing_finalizer_count(billing) == 2);
+    const bool suspended = !strncmp(probe->mode, "managed-async-", sizeof("managed-async-") - 1);
+    if (suspended || !strcmp(probe->mode, "managed-exchange"))
+        CHECK(xrt_managed_publish(billing, owner) == XRT_MANAGED_OK);
 
     const uint64_t deadline = operation_deadline();
     XrtTlsConnectInput input = {.connection=owner,.connection_plan=connection.plan,.context=policy_owner,
@@ -445,7 +448,6 @@ static void managed_execution(void *userdata) {
     CHECK(xrt_managed_slot_drop(frame, 2) == XRT_MANAGED_OK && xrt_billing_finalizer_count(billing) == 2);
     CHECK(xrt_managed_slot_drop(frame, 3) == XRT_MANAGED_OK && xrt_billing_finalizer_count(billing) == 1);
 
-    const bool suspended = !strncmp(probe->mode, "managed-async-", sizeof("managed-async-") - 1);
     XrtNetPoller *poller = NULL;
     if (suspended) CHECK(xrt_net_poller_new(scheduler, billing, &poller) == XRT_MANAGED_OK);
     if (!strcmp(probe->mode, "managed-cancel"))
@@ -471,6 +473,11 @@ static void managed_execution(void *userdata) {
     if (!strcmp(probe->mode, "managed-exchange") || !strcmp(probe->mode, "managed-close")) {
         CHECK(tls_status == XR_OS_TLS_CONNECTED && xrt_billing_finalizer_count(billing) == 1);
         CHECK(xrt_connect_secure_acquire(owner, connection.plan, &alias) == XRT_MANAGED_OK);
+        if (!strcmp(probe->mode, "managed-close")) {
+            CHECK(xr_signed_rc_read(&alias->references) > 0);
+            CHECK(xrt_managed_publish(billing, owner) == XRT_MANAGED_OK);
+        }
+        CHECK(xr_signed_rc_read(&owner->references) < 0 && xr_signed_rc_read(&alias->references) < 0);
         XrtTlsStream *stream = xrt_tls_stream_borrow(alias);
         CHECK(stream && !xrt_tls_stream_borrow(owner));
         if (!strcmp(probe->mode, "managed-exchange")) exchange_managed_stream(stream);
