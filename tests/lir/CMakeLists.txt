@@ -359,10 +359,11 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
         --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
         --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
         --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/catalog-root" --group "${catalog_group}" ${lir_c_native_options} ${catalog_native_build_options})
-    # The JSON groups run several optimized VM/native pairs sequentially.
-    # Keep the per-command watchdog and give the aggregate MSVC group longer.
+    # Each command keeps its own watchdog. The aggregate allows for sequential
+    # optimized host builds, including all 14 parse-with-rest programs on macOS.
     set(catalog_timeout 120)
-    if(WIN32 AND NOT catalog_group STREQUAL "root")
+    if((WIN32 AND NOT catalog_group STREQUAL "root") OR
+            (CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND catalog_group STREQUAL "json_parse_with_rest"))
         set(catalog_timeout 240)
     endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
