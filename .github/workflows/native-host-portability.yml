@@ -980,7 +980,8 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
     name: Current gates (ASan + UBSan + paranoid)
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # The current gates can take 79 minutes before the runtime labels and artifact upload.
+    timeout-minutes: 120
     env:
       ASAN_OPTIONS: abort_on_error=1:detect_leaks=0
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
