@@ -824,7 +824,8 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
                 xr_xir_array_element(c->source->types, member.type) == type) carrier = XR_LIR_ARRAY;
             else if (!lower_sum_payload_carrier(c, type, member.type, &carrier, &element)) { good = false; break; }
             if (error && carrier != XR_LIR_STRING && lir_pod_scalar(carrier) >= XR_POD_SCALAR_COUNT &&
-                !(kind == LOWER_ERROR_STRUCTURED && xr_lir_class_payload(c->module,carrier,NULL))) {
+                !(kind == LOWER_ERROR_STRUCTURED && (xr_lir_class_payload(c->module,carrier,NULL) ||
+                    lower_is_fieldless_nominal_enum(c,member.type)))) {
                 good = lower_unsupported(c,"error enum field other than a scalar or String"); break;
             }
             fields[physical_fields++] = (XrLirRecordField){.type=carrier,.array_element=element,
@@ -8906,7 +8907,8 @@ static LowerErrorKind lower_error_enum_kind(const Lower *c,XrXirType type) {
         if (xr_xir_compile_description_field(context,&description,n,&field)!=XR_XIR_OK ||
             !field.resolved || field.type==XR_XIR_UNIT) return LOWER_ERROR_OTHER;
         if (lower_error_field(c,field.type)) continue;
-        if (!lower_error_class(c,field.type)) return LOWER_ERROR_FIELD;
+        if (!lower_is_fieldless_nominal_enum(c,field.type) && !lower_error_class(c,field.type))
+            return LOWER_ERROR_FIELD;
         kind=LOWER_ERROR_STRUCTURED;
     }
     return kind;

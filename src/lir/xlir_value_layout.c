@@ -780,6 +780,13 @@ static bool rewrite_name(ErrorRewrite *r) {
     r->next += length; r->remaining -= length;
     return true;
 }
+static bool rewrite_enum_names(ErrorRewrite *r, const XrtValuePlanSpec *child) {
+    uint32_t variants;
+    if (child->field_count || !rewrite_name(r) || !rewrite_copy(r,&variants) || variants != child->sum.variant_count)
+        return false;
+    for (uint32_t v=0; v<variants; ++v) if (!rewrite_name(r)) return false;
+    return true;
+}
 static bool rewrite_error_class(ErrorRewrite *r, const XrtValuePlanSpec *class_plan) {
     XrtValuePlanSpec body;
     uint32_t fields;
@@ -789,10 +796,7 @@ static bool rewrite_error_class(ErrorRewrite *r, const XrtValuePlanSpec *class_p
         XrtValuePlanSpec child;
         if (xrt_value_plan_view(body.fields[f].type,&child) != XRT_MANAGED_OK) return false;
         if (child.kind != XRT_VALUE_SUM) continue;
-        uint32_t variants;
-        if (child.field_count || !rewrite_name(r) || !rewrite_copy(r,&variants) || variants != child.sum.variant_count)
-            return false;
-        for (uint32_t v=0; v<variants; ++v) if (!rewrite_name(r)) return false;
+        if (!rewrite_enum_names(r,&child)) return false;
     }
     return true;
 }
@@ -828,7 +832,8 @@ static XrLirValueLayoutStatus rewrite_enum(const XrLirValueLayouts *set, ErrorRe
             if (!rewrite_word(r, id) || !rewrite_copy(r, &word) || !rewrite_name(r)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
             XrtValuePlanSpec field;
             if (xrt_value_plan_view(plan,&field) != XRT_MANAGED_OK ||
-                (field.kind == XRT_VALUE_CLASS && !rewrite_error_class(r,&field)))
+                (field.kind == XRT_VALUE_CLASS && !rewrite_error_class(r,&field)) ||
+                (field.kind == XRT_VALUE_SUM && !rewrite_enum_names(r,&field)))
                 return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         }
     }

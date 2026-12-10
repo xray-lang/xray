@@ -591,6 +591,10 @@ static bool error_field(XrtErrorCursor *cursor,const XrtValueImage *image,size_t
         if (!xr_pod_scalar_layout(scalar,&layout) || !layout.size) return false;
         width=layout.size;
         alignment=layout.alignment;
+    } else if (type->kind==XRT_VALUE_SUM && !type->field_count && !type->sum_tag && type->variant_count) {
+        width=type->size;
+        alignment=type->alignment;
+        if (!alignment || (alignment & (alignment-1))) return false;
     } else if (type->kind!=XRT_VALUE_STRING && type->kind!=XRT_VALUE_CLASS) return false;
     return width==type->size && *offset<=size && width<=size-*offset && *offset%alignment==0;
 }
@@ -644,7 +648,7 @@ static int error_view_read(const void *context,XrValueFormatNode node,XrValueFor
 /* The admitted class reporter has one field level. A nominal enum field
  * keeps its name and active tag; scalar and String fields use their existing
  * error formatting. The layout and field names come from the actual image. */
-static bool error_class_enum(XrtErrorCursor *cursor,const XrtValueImageType *row,
+static bool error_enum_names(XrtErrorCursor *cursor,const XrtValueImageType *row,
     const uint8_t *value,XrValueFormatView *view) {
     uint32_t count=0,length=0;
     if (row->field_count || row->sum_tag || !error_name(cursor,&view->name,&length) ||
@@ -700,7 +704,7 @@ static bool error_class(XrtErrorCursor *cursor,const XrtValueImage *image,uint32
         } else {
             if (value && xrt_class_field_borrow(object,plan,f,&selected,&bytes)!=XRT_MANAGED_OK) return false;
             if (field->kind==XRT_VALUE_SUM) {
-                if (!error_class_enum(cursor,field,bytes,&view)) return false;
+                if (!error_enum_names(cursor,field,bytes,&view)) return false;
             } else if (error_image_scalar(field->kind)==XR_POD_SCALAR_COUNT) {
                 return false;
             } else if (value) {
@@ -726,6 +730,16 @@ typedef struct XrtErrorEnum {
     const uint8_t *value;
     size_t value_size;
 } XrtErrorEnum;
+
+static bool error_structured_field(XrtErrorCursor *cursor,const XrtValueImage *image,uint32_t id,
+    const XrtErrorClassPlans *plans,const uint8_t *value,XrValueFormatSink sink) {
+    const XrtValueImageType *type=&image->types[id-1];
+    if (type->kind==XRT_VALUE_CLASS) return error_class(cursor,image,id,plans,value,sink);
+    XrValueFormatView view={0};
+    return type->kind==XRT_VALUE_SUM && error_enum_names(cursor,type,value,&view) &&
+        (!value || xr_value_format_value((XrValueFormatReader){&view,error_view_read,NULL},
+            (XrValueFormatNode){0},sink,1));
+}
 
 static bool error_header(XrtErrorCursor *cursor,uint32_t *kind) {
     uint32_t version=0,form=0;
@@ -779,8 +793,8 @@ static bool error_enum(XrtErrorCursor *cursor,const XrtValueImage *image,const u
             const XrtValueImageSlot *slot=&image->slots[row->first_field+variant->first_field+f];
             uint32_t id,offset;
             if (!error_field(cursor,image,row->size,&id,&offset) || slot->type!=id || slot->offset!=offset ||
-                (image->types[id-1].kind==XRT_VALUE_CLASS &&
-                    !error_class(cursor,image,id,NULL,NULL,(XrValueFormatSink){0}))) return false;
+                ((image->types[id-1].kind==XRT_VALUE_CLASS || image->types[id-1].kind==XRT_VALUE_SUM) &&
+                    !error_structured_field(cursor,image,id,NULL,NULL,(XrValueFormatSink){0}))) return false;
         }
     }
     out->selected=selected;
@@ -841,9 +855,9 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
         if (!error_field(&scan,image,value_size,&id,&offset)) return XRT_MANAGED_ARGUMENT;
         const XrtValueImageType *field=&image->types[id-1];
         size_t length=0;
-        if (field->kind==XRT_VALUE_CLASS) {
+        if (field->kind==XRT_VALUE_CLASS || field->kind==XRT_VALUE_SUM) {
             XrtErrorText measure={.capacity=SIZE_MAX};
-            if (!error_class(&scan,image,id,plans,value+offset,(XrValueFormatSink){&measure,error_text_write}))
+            if (!error_structured_field(&scan,image,id,plans,value+offset,(XrValueFormatSink){&measure,error_text_write}))
                 return XRT_MANAGED_ARGUMENT;
             length=measure.count;
         } else if (field->kind==XRT_VALUE_STRING) {
@@ -889,8 +903,8 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
         uint32_t id,offset;
         size_t begin=text.count;
         bool good=error_field(&active,image,value_size,&id,&offset);
-        if (good && image->types[id-1].kind==XRT_VALUE_CLASS) {
-            good=error_class(&active,image,id,plans,value+offset,(XrValueFormatSink){&text,error_text_write});
+        if (good && (image->types[id-1].kind==XRT_VALUE_CLASS || image->types[id-1].kind==XRT_VALUE_SUM)) {
+            good=error_structured_field(&active,image,id,plans,value+offset,(XrValueFormatSink){&text,error_text_write});
             values[f]=(XrtErrorField){.text=text.bytes+begin,.size=text.count-begin,.rendered=true};
         } else if (good) {
             good=error_scalar_field(&image->types[id-1],value+offset,&values[f]);

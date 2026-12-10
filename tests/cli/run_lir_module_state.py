@@ -70,6 +70,14 @@ def main() -> None:
             else:
                 assert not native.stderr, (name, native.stderr)
 
+    source = fixtures / "module_initializer_enum_error.xr"
+    executable = work / ("enum_error.exe" if os.name == "nt" else "enum_error")
+    vm = run("module_enum_error_vm", [str(binary), "run", str(source)], 1)
+    run("module_enum_error_build", [str(binary), "build", "--native", str(source), "-o", str(executable)], 0)
+    native = run("module_enum_error_native", [str(executable)], 1)
+    assert vm.stdout == native.stdout == b"42\n"
+    assert vm.stderr == native.stderr == b'[Uncaught Error] Failure.Unsupported(WireVersion.Http2, "request")\n'
+
     missing_key = fixtures / "module_state_string_map_missing.xr"
     missing_output = work / ("missing_key.exe" if os.name == "nt" else "missing_key")
     vm = run("map_missing_key_vm", [str(binary), "run", str(missing_key)], 1)
@@ -88,6 +96,7 @@ def main() -> None:
     assert not wrong_output.exists()
 
     for name, diagnostic in (
+        ("module_initializer_enum_error_wrong_type", b"expression cannot satisfy its declared type"),
         ("module_state_byte_sender_worker", b"GO target requires the current instance root execution"),
         ("module_state_byte_sender_borrow", b"mutable borrow of module byte-sender array"),
     ):
