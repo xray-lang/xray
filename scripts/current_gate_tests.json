@@ -275,6 +275,7 @@
     "test_cli_resource_profiles_test_role"
   ],
   "native": [
+    "test_cli_forwarded_ref_callback",
     "test_cli_resource_profiles_native",
     "test_lir_cli_host_links",
     "test_lir_cli_nosuspend_packages",

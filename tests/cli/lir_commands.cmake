@@ -20,6 +20,11 @@ add_test(NAME test_lir_cli_commands
 set_tests_properties(test_lir_cli_commands PROPERTIES
     TIMEOUT 180 PROCESSORS 1 RUN_SERIAL TRUE LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_cli_forwarded_ref_callback
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/test_forwarded_ref_callback.py
+        $<TARGET_FILE:xray> ${PROJECT_SOURCE_DIR}/tests/unit/xir/p11_ctfe_reference/fixtures/ref_closure_generic_context.xr)
+set_tests_properties(test_cli_forwarded_ref_callback PROPERTIES TIMEOUT 90 LABELS "cli;xir;ctfe;native;ownership")
+
 add_test(NAME test_lir_cli_effects
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_commands.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
