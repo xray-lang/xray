@@ -155,7 +155,7 @@ typedef struct LirC {
     uint32_t landing_argument;
     /* Text offset where the generated value home helpers are spliced in. */
     size_t value_helper_at;
-    bool frame_payload_helper, frame_locations_helper;
+    bool frame_payload_helper, frame_locations_helper, frame_require_payload_helper;
     /* Text span of a standalone value image, removed when no code names it. */
     size_t value_image_begin, value_image_end;
 } LirC;

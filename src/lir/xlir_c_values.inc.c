@@ -319,6 +319,16 @@ static void c_values_ensure(LirC *c, uint32_t source) {
     XR_CHECK(c->homes && c->homes->owned_frame_needed, "owned production has a stable receiving frame");
     if (c->array_frame_block && c->array_frame_block == c->block) return;
     bool waiting = c->instruction && c_values_unadopted(c, c->instruction - 1, false);
+    bool string_binding = (c->seen[c->function.id - 1] & LIR_C_FUNCTION_STRING_BINDING) != 0;
+    /* Keep the ready check inline for ordinary loops. Large generated
+     * decoders can otherwise add thousands of cold branches to one C body. */
+    if (c->view.block_count >= 256 && !waiting && !c->binding_forwarding && !string_binding) {
+        c->frame_require_payload_helper = true;
+        c_format(c, "    xrl_require_payload(&xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload, ", c->function.id);
+        c_owned_source(c, source);
+        c_text(c, ");\n");
+        return;
+    }
     c_text(c, "    if (!xrl_frame) {\n");
     if (waiting) {
         /* Until every formal has an owner in this frame, failure must retire
@@ -349,7 +359,7 @@ static void c_values_ensure(LirC *c, uint32_t source) {
         c_text(c, "        xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n");
     /* Preparing string bindings can fail; it waits until no formal is held
      * only by its C parameter. */
-    if (c->seen[c->function.id - 1] & LIR_C_FUNCTION_STRING_BINDING) {
+    if (string_binding) {
         if (waiting) c->binding_prepare_deferred = true;
         else c_format(c, "        xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "));\n", source);
     }
