@@ -555,6 +555,67 @@ jobs:
             build/lir-cli-array-native/**/*.stdout
             build/lir-cli-array-native/**/*.stderr
 
+  static-tls-products:
+    if: inputs.stdlib_receipts
+    name: Static TLS products (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-latest]
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Build pinned Windows static OpenSSL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $provider = Join-Path $env:RUNNER_TEMP 'xray-tls-vcpkg'
+          git init --quiet $provider
+          git -C $provider fetch --quiet --depth=1 https://github.com/microsoft/vcpkg.git 2e873fa0a7685804126a8de40866dc8643f5a4aa
+          git -C $provider checkout --quiet --detach FETCH_HEAD
+          & "$provider/bootstrap-vcpkg.bat" -disableMetrics
+          & "$provider/vcpkg.exe" install openssl:x64-windows-static "--vcpkg-root=$provider"
+          "OPENSSL_ROOT_DIR=$provider/installed/x64-windows-static" >> $env:GITHUB_ENV
+      - name: Select macOS OpenSSL
+        if: runner.os == 'macOS'
+        run: |
+          brew list --versions openssl@3 || brew install openssl@3
+          echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+      - name: Build static TLS products
+        shell: python
+        run: |
+          import os, pathlib, subprocess, sys
+          provider = pathlib.Path(os.environ['OPENSSL_ROOT_DIR'])
+          options = ['-DENABLE_TLS=ON', '-DOPENSSL_USE_STATIC_LIBS=ON', f'-DOPENSSL_ROOT_DIR={provider}']
+          if sys.platform == 'win32':
+              subprocess.run(['cmd', '/d', '/c', 'chcp 65001'], check=True)
+              options.append('-DOPENSSL_MSVC_STATIC_RT=ON')
+          subprocess.run(['cmake', '--preset', 'default', *options], check=True)
+          subprocess.run(['cmake', '--build', 'build', '--parallel', '4', '--target',
+                          'xray', 'test_os_tls_client', 'test_lir_net_tls_checked', 'xray_native_tls_sdk'], check=True)
+      - name: Verify provider and product TLS peers
+        run: >-
+          ctest --test-dir build --output-on-failure --no-tests=error
+          -R "^(native_tls_client|test_lir_cli_net_tls_checked)$" --output-junit "${{ github.workspace }}/build/static-tls.xml"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: static-tls-${{ matrix.os }}-${{ github.sha }}
+          path: build/static-tls.xml
+          if-no-files-found: warn
+
   windows-string-shard:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
     name: Windows String shard ${{ matrix.shard }}
