@@ -251,6 +251,9 @@ def check_server(binary, workspace, *, require=False, identity=None, offer=("h2"
 def check_managed(binary, workspace, mode, *, ordinary_workers=False):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
+    # A managed close can retire the transport as soon as the handshake succeeds.
+    # This peer verifies that handshake without sending resumption tickets afterward.
+    context.num_tickets = 0
     context.load_cert_chain(workspace / "server.pem", workspace / "key.pem")
     observations = []
     notice = workspace / "read-armed"
