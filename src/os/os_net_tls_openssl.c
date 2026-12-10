@@ -9,6 +9,10 @@
 #include "base/xmalloc.h"
 #include "base/xio_policy.inc.h"
 #include <limits.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "crypt32.lib")
+#pragma comment(lib, "user32.lib")
+#endif
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <openssl/sslerr.h>

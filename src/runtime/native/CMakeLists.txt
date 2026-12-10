@@ -87,7 +87,6 @@ target_sources(xray_native_runtime_objects PRIVATE xnative_channel.c xnative_cha
 # Build the private transport only against a real provider. The installed
 # product does not claim TLS until its runtime dependency is staged.
 if(ENABLE_TLS)
-    find_package(OpenSSL 3.0 QUIET COMPONENTS SSL Crypto)
     if(OpenSSL_FOUND)
         add_library(xray_os_tls_client STATIC "${PROJECT_SOURCE_DIR}/src/os/os_net_tls_openssl.c")
         target_include_directories(xray_os_tls_client PRIVATE "${PROJECT_SOURCE_DIR}/src")

@@ -472,6 +472,9 @@ def verify_tls_products(xray, identity, root, module, source, workspace, env):
     run_product([identity, "--make-identity"], workspace, env)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
+    # These single-use peers do not resume sessions. Avoid a ticket write racing
+    # the client closing immediately after its verified handshake.
+    context.num_tickets = 0
     context.load_cert_chain(workspace / "server.pem", workspace / "key.pem")
     context.set_alpn_protocols(["h2"])
     shipped = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
@@ -509,7 +512,6 @@ def verify_tls_products(xray, identity, root, module, source, workspace, env):
         assert register == native, mode
         print(f"stream {mode} register/native: {register!r}", flush=True)
 
-    context.num_tickets = 0
     module.write_text(PRODUCT + PRODUCT_WRITE + MODULE + wrapper + "\n" + read + shipped_write(root) + shipped_shutdown(root),
                       encoding="utf-8", newline="\n")
     for mode in ("write-complete", "write-timeout", "write-cancel", "shutdown-encrypted"):
