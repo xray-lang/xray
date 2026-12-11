@@ -37,6 +37,8 @@ def check_public_last_error(xray, root, fixture, governed_module, workspace, env
     definitions = (
         shipped[shipped.index("export enum NetError"):shipped.index("// Public socket identities")],
         shipped[shipped.index("fn _classify("):shipped.index("export final class IpAddress")],
+        shipped[shipped.index("fn _orderResolvedAddresses("):shipped.index("export fn lookup(")],
+        shipped[shipped.index("fn _dialTcp("):shipped.index("fn _dialTls(")],
         shipped[shipped.index("export fn lastError("):shipped.index("export fn lastErrno(")],
     )
     # Exercise the unmodified public implementation with the real accept provider.
@@ -48,7 +50,8 @@ export fn lastErrorExercise() {
     assert(__accept(listener) == null)
     assert(lastError(listener)! == NetError.Timeout)
     assert(__setAcceptDeadline(listener, 0))
-    const client = NetConn(__connectFd("127.0.0.1", __listenerPort(listener), time.monotonic() + 2000))
+    // Resolving a hostname parks the caller before the connect result is returned.
+    const client = try! _dialTcp("localhost", __listenerPort(listener), time.monotonic() + 5000)
     assert(lastError(client) == null)
     const accepted = __accept(listener)!
     assert(lastError(listener) == null)

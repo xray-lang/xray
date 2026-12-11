@@ -1494,7 +1494,7 @@ static void c_signature(LirC *c, bool definition) {
                 c_text(c, "typedef struct {");
                 for (uint32_t p = 0; p < count; ++p)
                     c_format(c, " %s p%" PRIu32 ";", c_type(c,c->view.parameter_types[p]), p);
-                if (c_direct_step_result_method(c, c->function.id))
+                if (c_direct_step_result_target(c, c->function.id))
                     c_text(c, " XrlDirectStepResult *result_out; XrlDirectStepResult ***result_pending;");
                 c_format(c, " } XrlStepArgs%" PRIu32 ";\n", c->function.id);
             }
@@ -2634,9 +2634,16 @@ static void c_direct_step_result_receive(LirC *c, uint32_t value, const char *sl
 
 static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     const XrLirModule *module = c->request->module;
+    bool invoke = v->op == XR_LIR_INVOKE;
+    uint32_t value = v->result;
+    if (invoke) {
+        XrLirBlockView normal;
+        xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &normal);
+        value = normal.parameters[0];
+    }
     bool managed = c_direct_class_result(module, module->functions[v->callee - 1].result);
-    if (managed && v->result) {
-        const XrLirValueHome *home = &c->homes->values[v->result];
+    if (managed && value) {
+        const XrLirValueHome *home = &c->homes->values[value];
         if (home->owner_count != 1 || home->parameter || home->offset == SIZE_MAX ||
             home->temporary_offset == SIZE_MAX) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "direct class step result needs a writable owner and staging");
@@ -2644,7 +2651,7 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
         }
         c_values_ensure(c, site);
         c_text(c, "    { XrlDirectStepResult xrl_immediate = {.landing=&(XrlResultHome){");
-        c_values_replace_arguments(c, v->result);
+        c_values_replace_arguments(c, value);
         c_text(c, "}}; ");
     } else c_text(c, managed ? "    { XrlDirectStepResult xrl_immediate = {.discard=true}; " :
         "    { XrlDirectStepResult xrl_immediate = {0}; ");
@@ -2658,27 +2665,32 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
     c_format(c, "%" PRIu32 "); }\n", site);
     if (!c->task_live) {
         c_text(c, "        *xrl_pending = &xrl_immediate;\n      }\n");
-        c_format(c, "      (void)xrt_native_task_drive_step(child, %" PRIu32 ");\n", site);
-        c_direct_step_result_receive(c, v->result, "xrl_immediate", site);
+        c_format(c, "      %sxrt_native_task_drive_step(child, %" PRIu32 ");\n", invoke ? "XrtTaskResult xrl_outcome = " : "(void)", site);
+        if (invoke) c_task_error_edge(c, &v->edges[1], "xrl_outcome", site);
+        c_direct_step_result_receive(c, value, "xrl_immediate", site);
         c_text(c, "    }\n");
+        if (invoke) c_edge(c, &v->edges[0], 1, site, 1);
         return;
     }
     ++c->task_pc;
     c_spill_step_caller(c, site);
     c_task_save(c, site);
     if (managed) c_format(c, "        frame->step_result = (XrlDirectStepResult){.discard=%s};\n",
-        v->result ? "false" : "true");
+        value ? "false" : "true");
     c_text(c, "        *xrl_pending = &frame->step_result;\n        return child;\n      }\n");
     c_format(c, "      xrt_native_task_check_result(child.result, %" PRIu32 ");\n", site);
-    c_direct_step_result_receive(c, v->result, "xrl_immediate", site);
+    if (invoke) c_task_error_edge(c, &v->edges[1], "child.result", site);
+    c_direct_step_result_receive(c, value, "xrl_immediate", site);
     c_format(c, "    }\n    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
     c_task_restore(c, site);
-    if (managed && v->result) {
+    if (managed && value) {
         c->array_frame_block = 0;
         c_values_ensure(c, site);
     }
-    c_direct_step_result_receive(c, v->result, "frame->step_result", site);
+    if (invoke) c_task_error_edge(c, &v->edges[1], "dependency", site);
+    c_direct_step_result_receive(c, value, "frame->step_result", site);
     c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
+    if (invoke) c_edge(c, &v->edges[0], 1, site, 1);
 }
 
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
@@ -2798,7 +2810,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_channel_stream(v->op)) { c_channel_stream(c, v); return; }
     if (c_task_points(v->op)) { c_task_instruction(c, v); return; }
     if (xr_lir_generator_op(v->op)) { c_generator_instruction(c, v); return; }
-    if (v->op == XR_LIR_INVOKE && c_task_call_site(c, v)) { c_task_invoke(c, v); return; }
+    if (v->op == XR_LIR_INVOKE && c_task_call_site(c, v) && !c_direct_step_result_call(c, v)) {
+        c_task_invoke(c, v);
+        return;
+    }
     if (c_task_call_site(c, v)) {
         bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
         uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
@@ -2961,7 +2976,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_RET && c_task_step(c, c->function.id)) {
         if (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) return;
-        if (c_direct_step_result_method(c, c->function.id)) {
+        if (c_direct_step_result_target(c, c->function.id)) {
             if (c_direct_class_result(c->request->module, c->view.result)) {
                 c_direct_class_step_return(c, v->operands[0]);
                 return;

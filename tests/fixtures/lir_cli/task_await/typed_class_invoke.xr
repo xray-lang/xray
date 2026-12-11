@@ -1,0 +1,43 @@
+import time
+
+enum Fault { First, Second }
+
+class Box {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+
+const entered = Atomic<bool>(false)
+
+fn make(mode: i64) throws(Fault) -> Box {
+    if (mode == 5) {
+        entered.store(true)
+        time.sleep(60000)
+    }
+    if (mode >= 2) { time.sleep(2) }
+    if (mode == 1) { throw Fault.First }
+    if (mode == 3) { throw Fault.Second }
+    if (mode == 4) { assert(false, "class result panic") }
+    return Box(10 + mode)
+}
+
+fn read(mode: i64) -> i64 {
+    try { return make(mode).value }
+    catch (e) { return e == Fault.First ? -1 : -2 }
+}
+
+print(read(0))
+print(read(1))
+print(read(2))
+print(read(3))
+
+fn observeFailures() {
+    var panicked = go read(4)
+    print(panicked.awaitResult().ordinal)
+    var pending = go read(5)
+    while (!entered.load()) { time.sleep(1) }
+    pending.cancel()
+    print(pending.awaitResult().ordinal)
+}
+
+observeFailures()
