@@ -12,10 +12,10 @@ from test_lir_cli_net_connect import run_product
 from test_lir_cli_net_tcp_read import confirm_binary
 
 
-def listen(sock):
+def listen(sock, timeout):
     sock.bind(("127.0.0.1", 0))
     sock.listen(2)
-    sock.settimeout(8)
+    sock.settimeout(timeout)
     return sock.getsockname()[1]
 
 
@@ -70,8 +70,10 @@ def exchange(command, data, control, tls, operation, workspace, env):
     service.start()
     try:
         result = run_product(command, workspace, env)
-    finally:
+    except AssertionError as error:
         service.join(10)
+        raise AssertionError(f"TLS peer observations: {observations!r}") from error
+    service.join(10)
     assert not service.is_alive() and observations == ["closed"], observations
     assert result.stderr == b"" and result.stdout == b"true\ntrue\n2\ntrue\ntrue\n0\n0\n", result
 
@@ -91,7 +93,9 @@ def main():
                 with socket.socket() as data, socket.socket() as control:
                     if operation == "write":
                         data.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
-                    port, ctl = listen(data), listen(control)
+                    # The VM compiles the input before dialing. Keep the peer
+                    # available throughout the product's startup budget.
+                    port, ctl = listen(data, 30), listen(control, 8)
                     source = workspace / "teardown.xr"
                     settings = (f'const operation = "{operation}"\nconst cancel = {str(cancel).lower()}\n'
                                 f"const port = {port}\nconst controlPort = {ctl}\n")
@@ -99,8 +103,11 @@ def main():
                     native = workspace / ("teardown.exe" if os.name == "nt" else "teardown")
                     run_product([cli, "build", source, "-o", native], workspace, env)
                     confirm_binary(native)
-                    for product in ([cli, "run", source], [native]):
-                        exchange(product, data, control, tls, operation, workspace, env)
+                    for backend, product in (("vm", [cli, "run", source]), ("native", [native])):
+                        try:
+                            exchange(product, data, control, tls, operation, workspace, env)
+                        except AssertionError as error:
+                            raise AssertionError(f"{backend} {operation} cancel={cancel}") from error
 
 
 if __name__ == "__main__":
