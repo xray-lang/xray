@@ -1625,14 +1625,18 @@ class _HttpRequestUrl {
     }
 }
 
-// HttpRequest is the typed server handler input. Query parameters preserve
-// duplicates through url.QueryParams; route parameters are available by name.
+fn bodyText(body: Array<u8>) throws(Utf8Error) -> string {
+    return string.fromUtf8(body[:])
+}
+
 fn jsonBodyText(body: Array<u8>) throws(JSON.ParseError) -> string {
-    const text = try? string.fromUtf8(body[:])
+    const text = try? bodyText(body)
     if (text == null) { throw JSON.ParseError.InvalidSyntax }
     return text!
 }
 
+// HttpRequest is the typed server handler input. Query parameters preserve
+// duplicates through url.QueryParams; route parameters are available by name.
 export class HttpRequest {
     method: HttpMethod
     path: string
@@ -1660,7 +1664,7 @@ export class HttpRequest {
         this.params = params
     }
 
-    text() -> string { return string.fromUtf8(this.body[:]) }
+    text() throws(Utf8Error) -> string { return bodyText(this.body) }
 
     json<T: JSON.Decodable>() throws(JSON.ParseError) -> T {
         const text = jsonBodyText(this.body)
@@ -1708,7 +1712,7 @@ export class HttpResponse {
 
     isSuccess() -> bool { return this.status >= 200 && this.status < 300 }
 
-    text() -> string { return string.fromUtf8(this.body[:]) }
+    text() throws(Utf8Error) -> string { return bodyText(this.body) }
 
     json<T: JSON.Decodable>() throws(JSON.ParseError) -> T {
         const text = jsonBodyText(this.body)

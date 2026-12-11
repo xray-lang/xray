@@ -69,6 +69,26 @@ fn test_malformed_wire_headers_return_null() {
 }
 
 @test
+fn test_text_body_utf8() {
+    const data = "雪".copyBytes()
+    const request = http.HttpRequest(http.HttpMethod.get(), "/", QueryParams(), Headers(),
+        data, len(data), Map<string, string>())
+    const response = http.HttpResponse(http.HttpVersion.Http1, 200, "OK", Headers(), data)
+    assertEqual(try! request.text(), "雪")
+    assertEqual(try! response.text(), "雪")
+
+    const invalid: Array<u8> = [255]
+    request.body = invalid
+    response.body = invalid
+    var rejected = 0
+    try { request.text() }
+    catch (e: Utf8Error) { if (e == Utf8Error.InvalidUtf8) { rejected += 1 } }
+    try { response.text() }
+    catch (e: Utf8Error) { if (e == Utf8Error.InvalidUtf8) { rejected += 1 } }
+    assertEqual(rejected, 2)
+}
+
+@test
 fn test_http_length_bounds() {
     const request = "POST / HTTP/1.1\r\nContent-Length: "
     const end = "\r\n\r\n"
