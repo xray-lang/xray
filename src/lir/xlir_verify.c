@@ -2039,6 +2039,21 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                  (v->bits & ~(uint64_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN)))) goto invalid;
             if (actual->type == XR_LIR_I64 || (actual->type == XR_LIR_I1 && mixed_parameters)) continue;
             if (worker->consumed_parameter_count || xr_lir_channel_byte_array_endpoint(actual->type)) goto invalid;
+            if (mixed_parameters && xr_lir_task_callable_argument(m, actual->type)) {
+                uint32_t value = v->operands[a + prefix];
+                const XrLirInstructionView *origin = xr_lir_internal_value_definition(f, value);
+                while (origin && origin->op == XR_LIR_FUNCTION_WEAKEN && origin->operand_count == 1 &&
+                    origin->operands[0] < value) {
+                    value = origin->operands[0];
+                    origin = xr_lir_internal_value_definition(f, value);
+                }
+                XrLirCallableType signature;
+                if (xr_lir_callable_type_view(m, actual->type, &signature) != XR_LIR_OK ||
+                    (signature.flags & XR_LIR_CALLABLE_C_ABI) || v->op != XR_LIR_GO ||
+                    (v->bits & ~((uint64_t)XR_LIR_GO_MAY_SUSPEND)) ||
+                    !origin || origin->op != XR_LIR_FUNCTION_REF || origin->operand_count) goto invalid;
+                continue;
+            }
             if (xr_lir_channel_endpoint(actual->type) || ((actual->type == XR_LIR_STRING || xr_lir_task_atomic_argument(actual->type) ||
                 xr_lir_task_handle(actual->type) ||
                 xr_lir_task_class_argument(m,actual->type)) && mixed_parameters)) continue;

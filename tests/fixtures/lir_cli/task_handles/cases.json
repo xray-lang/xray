@@ -1,4 +1,8 @@
 {
+  "named_worker_callbacks": {"exit": 0, "stdout": "110\n1001\n101\n42\n", "stderr": ""},
+  "reject_worker_callback_root": {"source_error": ":4:18: error: function body's root execution effect exceeds its declared callable bound"},
+  "reject_worker_plain_callback": {"source_error": ":3:18: error: the Task argument `callback` must be Sendable: `fn() -> i64` is a function value, which is not Sendable"},
+  "reject_worker_plain_callback_field": {"source_error": ":7:11: error: the Task argument `routes` must be Sendable: in field `callback` of `Routes`, `fn() -> i64` is a function value, which is not Sendable"},
   "local_sendable_capture": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "reject_sendable_cell_capture": {"source_error": ":3:11: error: sendable function captures must be immutable and Sendable"},
   "reject_sendable_class_capture": {"source_error": ":6:11: error: sendable function captures must be immutable and Sendable"},

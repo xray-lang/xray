@@ -166,6 +166,8 @@ XR_FUNC bool xrt_value_plan_is_recursive_array_sum(const XrtValuePlan *);
 XR_FUNC bool xrt_value_plan_retain(XrtValuePlan *);
 XR_FUNC void xrt_value_plan_drop(XrtValuePlan *);
 /* All returned slices and dependency pointers borrow the retained plan. */
+XR_FUNC bool xrt_value_plan_bind_native_entry(XrtValuePlan *, const void *);
+XR_FUNC bool xrt_value_plan_matches_native_entry(const XrtValuePlan *, const void *);
 XR_FUNC XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *, XrtValuePlanSpec *);
 XR_FUNC bool xrt_value_plan_has_local_channel(const XrtValuePlan *);
 /* Ordinary record plans with fixed ownership may back an immutable row box. */

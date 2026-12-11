@@ -1160,6 +1160,13 @@ static const char *c_task_argument_member(XrLirType type) {
     return xr_lir_task_handle(type) ? "task" : "managed";
 }
 
+static void c_task_read_mixed_argument(LirC *c, uint32_t index) {
+    XrLirType type = c->view.parameter_types[index];
+    if (xr_lir_task_callable_argument(c->request->module, type))
+        c_format(c, "*xrt_task_argument_function(&args[%u])", index);
+    else c_format(c, "args[%u].as.%s", index, c_task_argument_member(type));
+}
+
 static void c_task_worker(LirC *c, bool may_suspend) {
     uint32_t count = xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types);
     bool has_state = count != c->view.parameter_count;
@@ -1177,9 +1184,10 @@ static void c_task_worker(LirC *c, bool may_suspend) {
         c_text(c, "    return "); c_fresh_step_call(c, c->function.id);
         if (mixed && c_step_struct_arguments(c, c->function.id)) {
             c_format(c, ", &(XrlStepArgs%u){", c->function.id);
-            for (uint32_t p = 0; p < count; ++p)
-                c_format(c, "%s.p%u=args[%u].as.%s", p ? ", " : "", p, p,
-                    c_task_argument_member(c->view.parameter_types[p]));
+            for (uint32_t p = 0; p < count; ++p) {
+                c_format(c, "%s.p%u=", p ? ", " : "", p);
+                c_task_read_mixed_argument(c, p);
+            }
             c_text(c, "}");
         } else c_text(c, owned ? ", context" : count ? ", args" : "");
         c_format(c, "%s);\n}\n", has_state ? ", xrt_native_worker_state()" : "");
@@ -1221,8 +1229,8 @@ static void c_task_worker(LirC *c, bool may_suspend) {
         separated = true;
     } else for (uint32_t a = 0; a < count; ++a) {
         if (separated) c_text(c, ", ");
-        c_format(c, "args[%" PRIu32 "]", a);
-        if (mixed) c_format(c, ".as.%s", c_task_argument_member(c->view.parameter_types[a]));
+        if (mixed) c_task_read_mixed_argument(c, a);
+        else c_format(c, "args[%" PRIu32 "]", a);
         separated = true;
     }
     if (has_state) {
@@ -1264,6 +1272,12 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, const
     c_text(c, "(const XrtTaskArgument[]){");
     for (uint32_t a = 0; a < v->operand_count; ++a) {
         if (a) c_text(c, ", ");
+        if (xr_lir_task_callable_argument(c->request->module, types[a])) {
+            c_text(c, "{.kind=XRT_TASK_ARGUMENT_STATIC_FUNCTION, .as.function=(const XrtFunction[]){");
+            c_value(c, v->operands[a]);
+            c_text(c, "}}");
+            continue;
+        }
         const char *kind;
         switch (types[a]) {
         case XR_LIR_SENDER_I64: kind = "SENDER_I64"; break;

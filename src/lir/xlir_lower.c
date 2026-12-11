@@ -3719,6 +3719,22 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             has_managed = true;
             if (xr_lir_channel_byte_array_endpoint(formal))
                 return lower_unsupported(c, "go byte-array channel endpoint argument");
+            if (xr_lir_task_callable_argument(c->module, formal)) {
+                const XrXirTypeNode *shape = xr_xir_type_node(c->source->types, worker->parameters[a]);
+                if (op->op != XR_XIR_GO || !shape || !(shape->flags & XR_XIR_CALLABLE_SENDABLE) ||
+                    xr_xir_operand_type(f, value) != worker->parameters[a])
+                    return lower_unsupported(c, "worker callable parameter");
+                const XrXirInstruction *origin = lower_place_definition(f, value);
+                while (origin && (origin->op == XR_XIR_COPY || origin->op == XR_XIR_FUNCTION_WEAKEN) &&
+                    origin->args[0] < value) {
+                    value = origin->args[0];
+                    origin = lower_place_definition(f, value);
+                }
+                if (!origin || origin->op != XR_XIR_FUNCTION_REF || origin->args[1] ||
+                    lower_hidden_state(c, (uint32_t)origin->immediate))
+                    return lower_unsupported(c, "worker callable environment");
+                continue;
+            }
             if (lower_net_launch_move(c, op, a, lower_place_definition(f, value))) continue;
             /* A direct go retains each Task argument for its worker. */
             bool task = xr_lir_task_handle(formal) &&

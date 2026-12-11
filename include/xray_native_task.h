@@ -5,6 +5,7 @@
  */
 #ifndef XRAY_NATIVE_TASK_H
 #define XRAY_NATIVE_TASK_H
+#include "xray_native_function.h"
 #include "xray_native_managed.h"
 #include "xray_native_managed_root.h"
 #include <stdbool.h>
@@ -259,12 +260,19 @@ typedef enum XrtTaskArgumentKind {
     XRT_TASK_ARGUMENT_SENDER_STRING, XRT_TASK_ARGUMENT_RECEIVER_STRING, XRT_TASK_ARGUMENT_STRING,
     XRT_TASK_ARGUMENT_TASK_LOCAL_KEY, XRT_TASK_ARGUMENT_ATOMIC_I64, XRT_TASK_ARGUMENT_TASK,
     XRT_TASK_ARGUMENT_ATOMIC_BOOL, XRT_TASK_ARGUMENT_NET_LISTENER, XRT_TASK_ARGUMENT_NET_CONN,
-    XRT_TASK_ARGUMENT_BOOL
+    XRT_TASK_ARGUMENT_BOOL, XRT_TASK_ARGUMENT_STATIC_FUNCTION
 } XrtTaskArgumentKind;
 typedef struct XrtTaskArgument {
     XrtTaskArgumentKind kind;
-    union { int64_t scalar; struct XrtManagedHeader *endpoint; struct XrtManagedHeader *managed; XrtTaskHandle task; } as;
+    union {
+        int64_t scalar; struct XrtManagedHeader *endpoint; struct XrtManagedHeader *managed; XrtTaskHandle task;
+        const XrtFunction *function; /* borrowed input only */
+        size_t function_offset;     /* stored snapshot relative to this argument */
+    } as;
 } XrtTaskArgument;
+static inline const XrtFunction *xrt_task_argument_function(const XrtTaskArgument *stored) {
+    return (const XrtFunction *)((const unsigned char *)stored + stored->as.function_offset);
+}
 /* The worker borrows an ordered snapshot of count tagged arguments for its
  * first turn. Every managed argument occurrence retains one reference, and
  * every Task handle one owner, including repeated handles. A parked worker

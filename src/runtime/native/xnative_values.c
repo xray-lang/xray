@@ -2598,6 +2598,10 @@ XRAY_API XrtFunction xrt_native_environment_create(XrtManagedFrame *frame, size_
     if (status == XRT_MANAGED_OK) status = xrt_managed_slot_borrow(frame,slot,&owner);
     XrtEnvironmentBorrow view = {0};
     if (status == XRT_MANAGED_OK) status = xrt_environment_borrow(type,owner,&view);
+    /* Only a successfully constructed Env establishes the entry identity.
+     * Its receiving plan holds the code lease until the last owner drops. */
+    if (status == XRT_MANAGED_OK && !xrt_value_plan_bind_native_entry((XrtValuePlan *)plan, input->entry))
+        status = XRT_MANAGED_ARGUMENT;
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
     return (XrtFunction){input->entry,(uintptr_t)view.payload,owner};
 }

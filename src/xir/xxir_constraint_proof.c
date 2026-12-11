@@ -423,6 +423,9 @@ static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environm
         if (!required) return XR_XIR_OK;
     }
     const XrXirTypeNode *expression=xr_xir_type_node(types,type);
+    if (expression && expression->kind == XR_XIR_TYPE_CALLABLE && required == XR_XIR_CONSTRAINT_SENDABLE &&
+        (expression->flags & XR_XIR_CALLABLE_SENDABLE))
+        return xr_xir_callable_flags_valid(expression->flags) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
     if (expression && expression->kind==XR_XIR_TYPE_DATA_UNION) {
         if(required & ~XR_XIR_CONSTRAINT_SENDABLE)return XR_XIR_BAD_TYPE;
         if(!xr_xir_data_union_shape(types,type))return XR_XIR_BAD_TYPE;

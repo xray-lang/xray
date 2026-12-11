@@ -36,6 +36,9 @@
 
 struct XrtValuePlan {
     _Atomic(int32_t) references;
+    /* Established once by the native environment factory. The plan owns the
+     * code lease and outlives every Env that can receive this entry. */
+    _Atomic(const void *) native_entry;
     bool checked_leaf_owners;
     bool class_payload_only;
     bool collection_union;
@@ -802,6 +805,7 @@ static XrtManagedStatus plan_allocate(XrtBillingOwner *billing, const XrtValuePl
     }
     XrtValuePlan *plan = memory;
     atomic_init(&plan->references, -1);
+    atomic_init(&plan->native_entry, NULL);
     plan->checked_leaf_owners = false;
     plan->collection_union = false;
     plan->local_channel = false;
@@ -966,6 +970,18 @@ XR_FUNCDEF void xrt_value_plan_drop(XrtValuePlan *plan) {
         }
     }
 }
+XR_FUNCDEF bool xrt_value_plan_bind_native_entry(XrtValuePlan *plan, const void *entry) {
+    if (!plan || plan->view.kind != XRT_VALUE_ENVIRONMENT || !entry) return false;
+    const void *expected = NULL;
+    return atomic_compare_exchange_strong_explicit(&plan->native_entry, &expected, entry,
+        memory_order_acq_rel, memory_order_acquire) || expected == entry;
+}
+
+XR_FUNCDEF bool xrt_value_plan_matches_native_entry(const XrtValuePlan *plan, const void *entry) {
+    return plan && entry && plan->view.kind == XRT_VALUE_ENVIRONMENT &&
+        atomic_load_explicit(&plan->native_entry, memory_order_acquire) == entry;
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *plan, XrtValuePlanSpec *view) {
     if (!plan || !view) return XRT_MANAGED_ARGUMENT;
     *view = plan->view;

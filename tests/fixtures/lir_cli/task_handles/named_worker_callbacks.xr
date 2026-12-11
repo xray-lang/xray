@@ -1,0 +1,24 @@
+nosuspend fn one() -> i64 { return 1 }
+nosuspend fn ten() -> i64 { return 10 }
+
+nosuspend fn invoke(left: escaping nosuspend sendable fn() -> i64, scale: i64,
+    right: escaping nosuspend sendable fn() -> i64) -> i64 {
+    return left() * scale + right()
+}
+
+fn delayed(callback: escaping nosuspend sendable fn() -> i64) -> i64 {
+    Task.yieldNow()
+    return callback() + 32
+}
+
+fn run() {
+    const first = go invoke(one, 100, ten)
+    const second = go invoke(ten, 100, one)
+    const repeated = go invoke(one, 100, one)
+    print(await first)
+    print(await second)
+    print(await repeated)
+    const parked = go delayed(ten)
+    print(await parked)
+}
+run()

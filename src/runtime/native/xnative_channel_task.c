@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "xnative_channel.h"
+#include "xnative_capture_backing.h"
 #include "xnative_task.h"
 #include "xnative_task_record.h"
 #include "xnative_backing_types.h"
@@ -105,6 +106,24 @@ XR_FUNC void xrt_atomic_task_publish_arguments(void *context) {
 static bool task_argument_scalar(XrtTaskArgumentKind kind) {
     return kind == XRT_TASK_ARGUMENT_I64 || kind == XRT_TASK_ARGUMENT_BOOL;
 }
+static XrtManagedHeader *task_argument_owner(const XrtTaskArgument *stored) {
+    return stored->kind == XRT_TASK_ARGUMENT_STATIC_FUNCTION ?
+        xrt_task_argument_function(stored)->owner : stored->as.managed;
+}
+
+static bool task_static_function_matches(const XrtFunction *binding) {
+    XrtEnvironmentBorrow environment = {0};
+    XrtValuePlanSpec shape, signature;
+    return binding && binding->entry && binding->owner &&
+        xrt_environment_borrow_owned(binding->owner, &environment) == XRT_MANAGED_OK &&
+        binding->environment == (uintptr_t)environment.payload &&
+        xrt_value_plan_matches_native_entry(environment.plan, binding->entry) &&
+        xrt_value_plan_view(environment.plan, &shape) == XRT_MANAGED_OK &&
+        shape.kind == XRT_VALUE_ENVIRONMENT && !shape.capture_count &&
+        xrt_value_plan_view(shape.entry.signature, &signature) == XRT_MANAGED_OK &&
+        !(signature.signature.flags & XRT_VALUE_C_ABI);
+}
+
 static void drop_task_arguments(void *context) {
     XrtTaskArgument *values = context;
     ChannelTaskArguments *owner = (ChannelTaskArguments *)values - 1;
@@ -116,7 +135,7 @@ static void drop_task_arguments(void *context) {
         if (values[i].kind == XRT_TASK_ARGUMENT_TASK) {
             XrtManagedStatus status = xrt_sched_unwind_release(owner->scheduler, values[i].as.task);
             XR_CHECK(status == XRT_MANAGED_OK, "a Task argument releases the owner it retained");
-        } else if (!task_argument_scalar(values[i].kind)) xrt_managed_drop(values[i].as.managed);
+        } else if (!task_argument_scalar(values[i].kind)) xrt_managed_drop(task_argument_owner(&values[i]));
     }
     if (owner->bytes) xrt_managed_metadata_free(owner->scheduler->billing,owner,owner->bytes);
 }
@@ -159,6 +178,11 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
     XrtScheduler *s = xrt_execution_tasks();
     XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
     size_t bytes = overhead + count * sizeof(XrtTaskArgument);
+    for (uint32_t i = 0; i < count; ++i) {
+        if (borrowed[i].kind != XRT_TASK_ARGUMENT_STATIC_FUNCTION) continue;
+        if (bytes > SIZE_MAX - sizeof(XrtFunction)) xrt_native_managed_failure(XRT_MANAGED_OVERFLOW,source);
+        bytes += sizeof(XrtFunction);
+    }
     if (bytes > INT32_MAX) xrt_native_managed_failure(XRT_MANAGED_OVERFLOW,source);
     /* A few arguments ride in the task record's start storage: no block per
      * spawn, and none left freed behind each task while many are queued. */
@@ -170,6 +194,7 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
     ChannelTaskArguments *owner = memory;
     *owner = (ChannelTaskArguments){.scheduler=s,.bytes=held ? 0u : (uint32_t)bytes};
     XrtTaskArgument *values = (XrtTaskArgument *)(owner + 1);
+    XrtFunction *bindings = (XrtFunction *)(values + count);
     bool publishes_net_handle = false;
     for (uint32_t i = 0; i < count; ++i) {
         XrtTaskArgument value = borrowed[i];
@@ -181,6 +206,16 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
                 drop_task_arguments(values);
                 xrt_native_managed_failure(status,source);
             }
+        } else if (value.kind == XRT_TASK_ARGUMENT_STATIC_FUNCTION) {
+            if (!task_static_function_matches(value.as.function)) status = XRT_MANAGED_ARGUMENT;
+            else if (!xrt_managed_retain(value.as.function->owner)) status = XRT_MANAGED_REFCOUNT;
+            if (status != XRT_MANAGED_OK) {
+                drop_task_arguments(values);
+                xrt_native_managed_failure(status, source);
+            }
+            *bindings = *value.as.function;
+            value.as.function_offset = (size_t)((unsigned char *)bindings - (unsigned char *)&values[i]);
+            ++bindings;
         } else if (value.kind == XRT_TASK_ARGUMENT_BOOL && (uint64_t)value.as.scalar > 1u) {
             drop_task_arguments(values);
             xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
@@ -212,7 +247,7 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
         XrtManagedPublication publication = {.billing=s->billing};
         for (uint32_t i = 0; i < count; ++i)
             if (!task_argument_scalar(values[i].kind) && values[i].kind != XRT_TASK_ARGUMENT_TASK)
-                (void)xrt_managed_publication_add(&publication, values[i].as.managed);
+                (void)xrt_managed_publication_add(&publication, task_argument_owner(&values[i]));
         status = xrt_managed_publication_commit(&publication);
         if (status != XRT_MANAGED_OK) {
             drop_task_arguments(values);
