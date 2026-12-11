@@ -1,4 +1,5 @@
 {
+  "json_rest_method": {"exit": 0, "stdout": "7\n7\n{\"extra\":true}\ntrue\n", "stderr": ""},
   "scalar_tuple_result": {"exit": 0, "stdout": "2\n6\nfalse\n2\n2\ntrue\nnegative length\n", "stderr": ""},
   "direct_error_with_live_tasks": {
     "exit": 0,

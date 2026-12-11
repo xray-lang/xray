@@ -95,9 +95,12 @@ XR_FUNC uint32_t xir_json_rest_forwarder_parameter(const XrXirModule *module, ui
     const XrXirFunctionIdentity *identity = &module->declarations->functions[forwarder];
     const XrXirGeneric *generic = &module->generics[forwarder];
     XrXirType record = xir_json_with_rest_payload(module->types, body->result);
+    bool ordinary = !identity->nominal_owner && identity->method_kind == XR_XIR_NON_MEMBER;
+    bool instance = identity->nominal_owner && identity->method_kind == XR_XIR_READ_METHOD;
     if (!xr_xir_type_is_parameter(record) ||
-        body->error_type != XR_XIR_NEVER || identity->nominal_owner || identity->native_callable ||
-        identity->capture_owner || identity->cleanup_owner || identity->method_kind || identity->promises)
+        (body->error_type != XR_XIR_NEVER && !json_codec_enum(module->types, body->error_type, "ParseError")) ||
+        (!ordinary && !instance) ||
+        identity->native_callable || identity->capture_owner || identity->cleanup_owner || identity->promises)
         return UINT32_MAX;
     uint32_t parameter = record - XR_XIR_TYPE_PARAMETER_BASE;
     if (parameter >= generic->parameter_count || !generic->constraints ||
