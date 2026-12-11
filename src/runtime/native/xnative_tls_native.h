@@ -13,10 +13,14 @@ XR_FUNC XrtManagedStatus xrt_net_tls_protocol_publish(XrtManagedHeader *, const 
     const XrtNativeFileResult *, size_t temporary_owner_offset);
 #include "xray_native_net_tls.h"
 
+XR_FUNC XrtManagedStatus xrt_net_tls_server_context(const XrtNativeTlsServerContextCall *, XrtBoundClass);
+
 /* The register engine already holds the exact bound connection plan. */
 XR_FUNC XrtManagedStatus xrt_net_tls_handshake_begin(XrtNativeTlsWait *, const XrtNativeTlsCall *,
     const XrtValuePlan *, uint32_t source);
 
+XR_FUNC XrtManagedStatus xrt_net_tls_handshake_server_begin(XrtNativeTlsWait *, const XrtNativeTlsServerCall *,
+    const XrtValuePlan *connection, const XrtValuePlan *context, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_net_tls_read_begin(XrtNativeTlsReadWait *, const XrtNativeTlsReadCall *,
     const XrtValuePlan *, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_net_stream_read_begin(XrtNativeStreamReadWait *, const XrtNativeTcpReadCall *,

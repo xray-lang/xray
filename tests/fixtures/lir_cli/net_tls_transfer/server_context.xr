@@ -1,0 +1,38 @@
+import net
+import time
+import runtime
+
+fn serve() throws(net.NetError) {
+    const protocols = ["h2", "http/1.1"]
+    const policy = net.TlsServerContext.create("server.pem", "key.pem", "ca.pem", true, protocols)
+    const listener = net.listen(0, 4, true)
+    const signal = net.dial("127.0.0.1", controlPort)
+    const port = net.port(listener)
+    const address: Array<u8> = [(port / 256) as u8, (port % 256) as u8]
+    assert(net.writeBytes(signal, address) == 2)
+    net.close(signal)
+    for (var index = 0; index < attempts; index++) {
+        net.setAcceptDeadline(listener, time.monotonic() + 5000)
+        const conn = net.accept(listener)!
+        try {
+            policy.accept(conn, timeoutMs)
+            print(net.isTLS(conn))
+            print(net.negotiatedProtocol(conn)!)
+            net.setReadDeadline(conn, time.monotonic() + 5000)
+            var bytes = Array<u8>(1)
+            print(net.readInto(conn, ref bytes, 1))
+            print(bytes[0])
+            const answer: Array<u8> = [73]
+            print(net.writeBytes(conn, answer))
+        } catch (error: net.NetError) {
+            print(error == net.NetError.Tls)
+            print(error == net.NetError.Timeout)
+            print(net.isTLS(conn))
+        }
+        net.close(conn)
+    }
+    net.close(listener)
+}
+
+try! serve()
+print(runtime.finalizerCount())

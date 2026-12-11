@@ -82,6 +82,14 @@ static void managed_server_execution(void *userdata) {
     const uint64_t deadline = timeout ? xr_time_monotonic_ms() + 350 : operation_deadline();
     XrtTlsConnectInput input = {.connection=owner,.connection_plan=connection.plan,.context=policy,
         .context_plan=certificate.plan,.peer={.deadline_ms=deadline}};
+    XrtNativeTlsWait invalid = {0};
+    XrtNativeTlsServerCall call = {.connection=owner,.context=policy,.deadline_ms=(int64_t)deadline};
+    CHECK(xrt_net_tls_handshake_server_begin(&invalid, &call, connection.plan, connection.plan, 1) == XRT_MANAGED_ARGUMENT);
+    CHECK(!invalid.request && !invalid.ready && xrt_billing_finalizer_count(billing) == 2);
+    xrt_billing_owner_fail_after(billing, 0);
+    CHECK(xrt_net_tls_handshake_server_begin(&invalid, &call, connection.plan, certificate.plan, 1) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    CHECK(!invalid.request && !invalid.ready && xrt_billing_finalizer_count(billing) == 2);
     XrtTlsConnect pending = {0};
     CHECK(xrt_tls_connect_begin(&input, &pending, &status) == XRT_MANAGED_ARGUMENT && !pending.stream);
     xr_socket_t raw = XR_INVALID_SOCKET;

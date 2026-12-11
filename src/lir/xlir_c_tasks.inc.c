@@ -51,6 +51,11 @@ static bool c_channel_checked(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR;
 }
 
+static void c_tls_server_input_drop(LirC *c) {
+    c_text(c, "    xrt_managed_drop(frame->tls_server_input.connection);\n"
+        "    xrt_managed_drop((XrtManagedHeader *)frame->tls_server_input.context);\n");
+}
+
 static void c_tls_input_drop(LirC *c) {
     c_text(c, "    xrt_managed_drop(frame->tls_input.connection);\n"
         "    xrt_managed_drop((XrtManagedHeader *)frame->tls_input.hostname);\n"
@@ -915,7 +920,7 @@ static void c_task_frame(LirC *c) {
     if (connector) c_text(c, "    XrtConnectWait connector;\n");
     if (acceptor) c_text(c, "    XrtAcceptWait acceptor;\n");
     if (read_into) c_text(c, "    XrtNetReadInto read_into;\n");
-    if (tls_handshake) c_text(c, "    XrtNativeTlsWait tls_handshake; XrtNativeTlsCall tls_input;\n");
+    if (tls_handshake) c_text(c, "    XrtNativeTlsWait tls_handshake; XrtNativeTlsCall tls_input; XrtNativeTlsServerCall tls_server_input;\n");
     if (tls_read) c_text(c, "    XrtNativeTlsReadWait tls_read; XrtNativeTlsReadCall tls_read_input;\n");
     if (tcp_read) c_text(c, "    XrtNativeTcpReadWait tcp_read; XrtNativeTcpReadCall tcp_read_input;\n");
     if (udp_receive) c_text(c, "    XrtNativeUdpReceiveWait udp_receive; XrtNativeTcpReadCall udp_receive_input;\n");
@@ -1070,6 +1075,7 @@ static void c_task_frame(LirC *c) {
     if (tls_handshake) {
         c_text(c, "    xrt_native_net_tls_handshake_drop(&frame->tls_handshake);\n");
         c_tls_input_drop(c);
+        c_tls_server_input_drop(c);
     }
     if (once_acquire) c_text(c, "    xrt_native_once_gate_drop(&frame->once_wait);\n");
     if (pipe_read || pipe_write) c_text(c, "    xrt_native_pipe_drop(&frame->pipe_wait);\n");
@@ -1652,7 +1658,7 @@ static void c_task_park_leaf(LirC *c, uint32_t site, const char *member, const c
 /* Prepare all fallible work before the scheduler owns the continuation. Its
  * old fields and the active homes stay intact if a later capture fails. */
 typedef enum NetCapture {
-    NET_CAPTURE_NONE, NET_CAPTURE_CONNECTION, NET_CAPTURE_WRITE, NET_CAPTURE_HANDSHAKE, NET_CAPTURE_DATAGRAM
+    NET_CAPTURE_NONE, NET_CAPTURE_CONNECTION, NET_CAPTURE_WRITE, NET_CAPTURE_HANDSHAKE, NET_CAPTURE_SERVER, NET_CAPTURE_DATAGRAM
 } NetCapture;
 
 static uint32_t c_task_frame_captures(LirC *c, NetCapture net_inputs) {
@@ -1666,7 +1672,9 @@ static uint32_t c_task_frame_captures(LirC *c, NetCapture net_inputs) {
         if (net_inputs == NET_CAPTURE_HANDSHAKE)
             c_text(c, "            {NULL, (XrtManagedHeader *)input.hostname},\n"
                 "            {NULL, (XrtManagedHeader *)input.alpn},\n");
-        captures = net_inputs == NET_CAPTURE_CONNECTION ? 1u : net_inputs == NET_CAPTURE_WRITE ? 2u : 3u;
+        if (net_inputs == NET_CAPTURE_SERVER) c_text(c, "            {NULL, (XrtManagedHeader *)input.context},\n");
+        captures = net_inputs == NET_CAPTURE_CONNECTION ? 1u :
+            net_inputs == NET_CAPTURE_WRITE || net_inputs == NET_CAPTURE_SERVER ? 2u : 3u;
     }
     for (uint32_t p = 0; p < f->parameter_count; ++p) {
         uint32_t id = f->parameters[p];
@@ -1887,6 +1895,7 @@ static void c_once_acquire_instruction(LirC *c, const XrLirInstructionView *v, u
 static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     const bool into = v->op == XR_LIR_NET_READ_INTO;
     const bool udp_receive = into && v->bits == XR_NATIVE_CALLABLE_NET_UDP_RECEIVE;
+    const bool server = v->op == XR_LIR_NET_TLS_HANDSHAKE && v->bits == XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT;
     const bool stream = v->op == XR_LIR_NET_STREAM_READ_OWNED || (into && !udp_receive);
     const bool datagram = v->op == XR_LIR_NET_UDP_SEND;
     const bool write = datagram || v->op == XR_LIR_NET_WRITE;
@@ -1902,9 +1911,9 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
     const char *operation = udp_receive ? "udp_receive" : datagram ? "udp_send" : stream_write ? "stream_write" : write ? "tcp_write" :
         secure_dispatch ? "stream_read" : plain ? "tcp_read" : read ? "tls_read" : "tls_handshake";
     const char *call_type = datagram ? "XrtNativeUdpSendCall" : write ? "XrtNativeTcpWriteCall" : plain ? "XrtNativeTcpReadCall" :
-        read ? "XrtNativeTlsReadCall" : "XrtNativeTlsCall";
+        read ? "XrtNativeTlsReadCall" : server ? "XrtNativeTlsServerCall" : "XrtNativeTlsCall";
     const char *input = udp_receive ? "udp_receive_input" : datagram ? "udp_send_input" : stream_write ? "stream_write_input" : write ? "tcp_write_input" :
-        secure_dispatch ? "stream_read_input" : plain ? "tcp_read_input" : read ? "tls_read_input" : "tls_input";
+        secure_dispatch ? "stream_read_input" : plain ? "tcp_read_input" : read ? "tls_read_input" : server ? "tls_server_input" : "tls_input";
     const char *ready = udp_receive ? "frame->udp_receive.ready" : datagram ? "frame->udp_send.ready" : stream_write ? "frame->stream_write.ready" : write ? "frame->tcp_write.ready" :
         secure_dispatch ? "frame->stream_read.ready" : plain ? "frame->tcp_read.ready" :
         read ? "frame->tls_read.ready" : "frame->tls_handshake.ready";
@@ -1922,7 +1931,10 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
         "    { const %s input = {.image=&xrl_value_image,.connection_type=%u,"
         ".connection=(XrtManagedHeader *)", site, call_type, c->homes->values[v->operands[0]].type);
     c_value(c, v->operands[0]);
-    if (!into) {
+    if (server) {
+        c_format(c, ",.context_type=%u,.context=(const XrtManagedHeader *)", c->homes->values[v->operands[1]].type);
+        c_value(c, v->operands[1]);
+    } else if (!into) {
         c_text(c, write ? ",.bytes=" : read ? ",.maximum=" : ",.hostname=(const XrtManagedHeader *)");
         c_value(c, v->operands[1]);
     }
@@ -1937,7 +1949,7 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
         c_text(c, ",.deadline_ms=");
         c_value(c, v->operands[2]);
     }
-    if (!read && !write) {
+    if (!read && !write && !server) {
         c_text(c, ",.alpn=(const XrtManagedHeader *)");
         c_value(c, v->operands[3]);
     }
@@ -1945,7 +1957,7 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
         "      bool fresh = !frame;\n"
         "      if (fresh) frame = xrt_native_task_frame_allocate(sizeof(*frame), %u);\n", site);
     const NetCapture net_inputs = datagram ? NET_CAPTURE_DATAGRAM : write ? NET_CAPTURE_WRITE :
-        read ? NET_CAPTURE_CONNECTION : NET_CAPTURE_HANDSHAKE;
+        read ? NET_CAPTURE_CONNECTION : server ? NET_CAPTURE_SERVER : NET_CAPTURE_HANDSHAKE;
     uint32_t captures = c_task_frame_captures(c, net_inputs);
     uint32_t tasks = c_task_handle_captures(c);
     c_task_held_views(c, false);
@@ -1971,8 +1983,9 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
         "    else {\n", operation, udp_receive || (write && !stream_write) ? "operation" : "request", operation, operation);
     c_format(c, "      xrt_native_task_check_result(dependency, %u);\n"
         "      XrtManagedStatus status = xrt_native_net_%s%s_begin(&frame->%s, %s&frame->%s, %u);\n",
-        site, operation, into ? "_into" : "", operation, into ? "&frame->read_into, " : "", input, site);
+        site, operation, into ? "_into" : server ? "_server" : "", operation, into ? "&frame->read_into, " : "", input, site);
     if (read || write) c_format(c, "      xrt_managed_drop(frame->%s.connection);\n", input);
+    else if (server) c_tls_server_input_drop(c);
     else c_tls_input_drop(c);
     if (write) c_format(c, "      xrt_managed_drop(frame->%s.bytes);\n", input);
     if (datagram) c_format(c, "      xrt_managed_drop((XrtManagedHeader *)frame->%s.address);\n", input);

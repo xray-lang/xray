@@ -13,6 +13,7 @@
 #include "base/xmax_align.h"
 #include "xnative_task.h"
 #include "xnative_values.h"
+#include "xnative_tls_context_storage.h"
 #include "xnative_json_host.h"
 #include "xnative_value_image.h"
 #include "xray_native_values.h"
@@ -1049,6 +1050,17 @@ static XrtManagedStatus native_class_bound_lookup(const XrtValueRoot *root, cons
     return bound ? xrt_value_image_class(bound->plans, type, binding) : XRT_MANAGED_ARGUMENT;
 }
 
+XR_FUNC XrtManagedStatus xrt_native_tls_context_plan(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, const XrtValuePlan **empty) {
+    if (!image || !type || !owner || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XrtBoundClass binding = {0};
+    XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), image, type, &binding);
+    if (status != XRT_MANAGED_OK) return status;
+    if (owner->ops != binding.ops || !xrt_tls_context_ops_match(owner->ops, binding.plan)) return XRT_MANAGED_ARGUMENT;
+    *empty = binding.plan;
+    return XRT_MANAGED_OK;
+}
+
 XR_FUNC XrtManagedStatus xrt_native_net_conn_plan(const XrtValueImage *image, uint32_t type,
     const XrtManagedHeader *owner, const XrtValuePlan **empty) {
     if (!image || !type || !owner || !empty || *empty) return XRT_MANAGED_ARGUMENT;
@@ -1225,6 +1237,15 @@ XR_FUNC XrtManagedStatus xrt_native_values_optional_element(const XrtValueRoot *
     if (!root || !native_values_accepts_work(root) || !root->managed || !empty || *empty)
         return XRT_MANAGED_ARGUMENT;
     return native_host_optional_element_status(root->managed, image, type, empty);
+}
+
+XR_FUNC XrtBoundClass xrt_native_tls_context_result_binding(const XrtValueImage *image, uint32_t type, uint32_t source) {
+    const XrtValuePlan *element = native_host_optional_element(image, type, source);
+    const uint32_t inner = image->types[type - 1].nullable_element;
+    XrtBoundClass binding = native_class(image, inner, source);
+    if (binding.plan != element || !xrt_tls_context_ops_match(binding.ops, binding.plan))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    return binding;
 }
 
 static void native_net_udp_open(const XrtNativeUdpBindCall *call, bool multicast, int64_t ttl,

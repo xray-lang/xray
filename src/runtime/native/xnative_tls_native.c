@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "xnative_tls_native.h"
+#include "xnative_tls_context_storage.h"
 #include "xnative_tls_task.h"
 #include "xnative_array_backing.h"
 #include "xnative_net_read.h"
@@ -12,6 +13,52 @@
 #include "xnative_values.h"
 #include "xray_native_values.h"
 #include "base/xchecks.h"
+
+static const char *tls_policy_path(const XrtManagedHeader *owner) {
+    if (!xrt_backing_string_matches(owner)) return NULL;
+    const XrtStringBacking *text = (const XrtStringBacking *)owner;
+    if (text->length >= text->capacity || text->bytes[text->length] || memchr(text->bytes, 0, text->length))
+        return NULL;
+    return (const char *)text->bytes;
+}
+
+XR_FUNC XrtManagedStatus xrt_net_tls_server_context(const XrtNativeTlsServerContextCall *call, XrtBoundClass binding) {
+    if (!call || !xrt_tls_context_ops_match(binding.ops, binding.plan) ||
+        !xrt_backing_array_matches(call->alpn, XRT_BACKING_ARRAY_U8)) return XRT_MANAGED_ARGUMENT;
+    const XrtArrayBacking *wire = (const XrtArrayBacking *)call->alpn;
+    XrOsTlsServerContextOptions options = {.cert_file=tls_policy_path(call->cert_file),
+        .key_file=tls_policy_path(call->key_file),.ca_file=tls_policy_path(call->ca_file),
+        .alpn=wire->elements,.alpn_length=wire->length,.require_client_certificate=call->require_client_certificate};
+    if (!options.cert_file || !options.key_file || !options.ca_file || wire->length > wire->capacity)
+        return XRT_MANAGED_ARGUMENT;
+    if (!options.ca_file[0]) options.ca_file = NULL;
+    const XrtHostNullableSlots slots = {call->frame, call->destination, call->temporary,
+        call->offset, call->temporary_owner_offset};
+    XrtManagedRoot *root = NULL;
+    XrtHostNullablePlaces places = {0};
+    XrtManagedStatus status = xrt_native_managed_root_checked(&root);
+    if (status == XRT_MANAGED_OK) status = xrt_host_nullable_prepare(&slots, root, &places);
+    if (status != XRT_MANAGED_OK) return status;
+    if (places.current && !xrt_tls_context_ops_match(places.current->ops, binding.plan)) return XRT_MANAGED_ARGUMENT;
+    XrOsTlsStatus outcome = XR_OS_TLS_INVALID;
+    status = xrt_tls_server_context_create(call->frame, call->temporary, binding, options, &outcome);
+    if (status != XRT_MANAGED_OK) return status;
+    if (outcome == XR_OS_TLS_OOM) return XRT_MANAGED_OOM;
+    if (outcome == XR_OS_TLS_LIMIT) return XRT_MANAGED_LIMIT;
+    if (outcome == XR_OS_TLS_OVERFLOW) return XRT_MANAGED_OVERFLOW;
+    status = xrt_host_nullable_publish(&places, outcome == XR_OS_TLS_PREPARED);
+    if (status != XRT_MANAGED_OK && outcome == XR_OS_TLS_PREPARED)
+        XR_CHECK(xrt_managed_slot_drop(call->frame, call->temporary) == XRT_MANAGED_OK,
+            "a rejected TLS context publication releases its staged owner");
+    return status;
+}
+
+XRAY_API void xrt_native_tls_server_context(const XrtNativeTlsServerContextCall *call, uint32_t source) {
+    if (!call) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtBoundClass binding = xrt_native_tls_context_result_binding(call->image, call->result_type, source);
+    XrtManagedStatus status = xrt_net_tls_server_context(call, binding);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
 
 typedef struct XrtNativeTlsRequest {
     XrtBillingOwner *billing;
@@ -29,24 +76,27 @@ static void tls_request_drop(XrtNativeTlsRequest *request) {
     xrt_billing_owner_drop(billing);
 }
 
-XR_FUNC XrtManagedStatus xrt_net_tls_handshake_begin(XrtNativeTlsWait *wait, const XrtNativeTlsCall *call,
-    const XrtValuePlan *plan, uint32_t source) {
-    if (!wait || wait->request || wait->ready || !call || !call->connection ||
-            !xrt_class_backing_matches(call->connection, plan) ||
-            !xrt_backing_string_matches(call->hostname) ||
-            !xrt_backing_array_matches(call->alpn, XRT_BACKING_ARRAY_U8)) return XRT_MANAGED_ARGUMENT;
+static XrtManagedStatus tls_wait_begin(XrtNativeTlsWait *wait, const XrtTlsConnectInput *input,
+    const XrtArrayBacking *alpn, uint32_t source) {
+    const XrtValuePlan *plan = input->connection_plan;
+    XrtManagedHeader *connection = input->connection;
+    if (!wait || wait->request || wait->ready || !connection || !xrt_class_backing_matches(connection, plan))
+        return XRT_MANAGED_ARGUMENT;
     XrtValueRoot *root = xrt_value_root_active();
     XrtScheduler *scheduler = xrt_execution_tasks();
     if (!root || root->implicit || !scheduler) return XRT_MANAGED_ARGUMENT;
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus managed = xrt_native_values_prepare(root, &billing);
     if (managed != XRT_MANAGED_OK) return managed;
-    const XrtManagedHeader *connection = call->connection;
-    const XrtStringBacking *hostname = (const XrtStringBacking *)call->hostname;
-    const XrtArrayBacking *alpn = (const XrtArrayBacking *)call->alpn;
-    if (!xrt_connect_io_billing(connection, plan, billing) || alpn->length > alpn->capacity)
+    if (!xrt_connect_io_billing(connection, plan, billing) || (alpn && alpn->length > alpn->capacity))
         return XRT_MANAGED_ARGUMENT;
 
+    if (input->context) {
+        if (!xrt_tls_context_ops_match(input->context->ops, input->context_plan) ||
+                input->context->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
+        const XrtTlsContext *policy = (const XrtTlsContext *)input->context;
+        if (!policy->retire || policy->role != TLS_SERVER_CONTEXT) return XRT_MANAGED_ARGUMENT;
+    }
     void *memory = NULL;
     managed = xrt_managed_metadata_allocate(billing, sizeof(XrtNativeTlsRequest), &memory);
     if (managed != XRT_MANAGED_OK) return managed;
@@ -64,10 +114,11 @@ XR_FUNC XrtManagedStatus xrt_net_tls_handshake_begin(XrtNativeTlsWait *wait, con
     XrtNetPoller *poller = NULL;
     managed = xrt_net_poller_for_execution(scheduler, billing, &poller);
     XrtTlsConnect pending = {0};
-    XrOsTlsClientOptions peer = {.hostname=hostname->bytes,.hostname_length=hostname->length,
-        .deadline_ms=call->deadline_ms > 0 ? (uint64_t)call->deadline_ms : 0};
-    if (managed == XRT_MANAGED_OK) managed = xrt_tls_connect_default_begin(call->connection, plan,
-        peer, alpn->elements, alpn->length, &pending, &request->immediate);
+    if (managed == XRT_MANAGED_OK) {
+        managed = input->context ? xrt_tls_accept_begin(input, &pending, &request->immediate) :
+            xrt_tls_connect_default_begin(connection, plan, input->peer, alpn->elements, alpn->length,
+                &pending, &request->immediate);
+    }
     if (managed == XRT_MANAGED_CLOSED) {
         request->immediate = XR_OS_TLS_CLOSED;
         managed = XRT_MANAGED_OK;
@@ -83,6 +134,36 @@ XR_FUNC XrtManagedStatus xrt_net_tls_handshake_begin(XrtNativeTlsWait *wait, con
     if (request->task.poller)
         wait->ready = xrt_tls_handshake_task_step(&request->task, (XrtTaskResult){0}, request->source);
     return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_net_tls_handshake_begin(XrtNativeTlsWait *wait, const XrtNativeTlsCall *call,
+    const XrtValuePlan *plan, uint32_t source) {
+    if (!call || !xrt_backing_string_matches(call->hostname) ||
+            !xrt_backing_array_matches(call->alpn, XRT_BACKING_ARRAY_U8)) return XRT_MANAGED_ARGUMENT;
+    const XrtStringBacking *hostname = (const XrtStringBacking *)call->hostname;
+    const XrtTlsConnectInput input = {.connection=call->connection,.connection_plan=plan,
+        .peer={.hostname=hostname->bytes,.hostname_length=hostname->length,
+            .deadline_ms=call->deadline_ms > 0 ? (uint64_t)call->deadline_ms : 0}};
+    return tls_wait_begin(wait, &input, (const XrtArrayBacking *)call->alpn, source);
+}
+
+XR_FUNC XrtManagedStatus xrt_net_tls_handshake_server_begin(XrtNativeTlsWait *wait,
+    const XrtNativeTlsServerCall *call, const XrtValuePlan *connection, const XrtValuePlan *context, uint32_t source) {
+    if (!call || !call->context || !context) return XRT_MANAGED_ARGUMENT;
+    const XrtTlsConnectInput input = {.connection=call->connection,.connection_plan=connection,
+        .context=call->context,.context_plan=context,
+        .peer={.deadline_ms=call->deadline_ms > 0 ? (uint64_t)call->deadline_ms : 0}};
+    return tls_wait_begin(wait, &input, NULL, source);
+}
+
+XRAY_API XrtManagedStatus xrt_native_net_tls_handshake_server_begin(XrtNativeTlsWait *wait,
+    const XrtNativeTlsServerCall *call, uint32_t source) {
+    if (!call) return XRT_MANAGED_ARGUMENT;
+    const XrtValuePlan *connection = NULL, *context = NULL;
+    XrtManagedStatus status = xrt_native_net_conn_plan(call->image, call->connection_type, call->connection, &connection);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_native_tls_context_plan(call->image, call->context_type, call->context, &context);
+    return status == XRT_MANAGED_OK ? xrt_net_tls_handshake_server_begin(wait, call, connection, context, source) : status;
 }
 
 XRAY_API XrtManagedStatus xrt_native_net_tls_handshake_begin(XrtNativeTlsWait *wait, const XrtNativeTlsCall *call,

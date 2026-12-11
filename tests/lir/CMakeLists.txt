@@ -446,6 +446,10 @@ if(TARGET xray_native_tls_sdk)
         "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_tls_transfer.py"
         $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" ${tls_identity_driver})
     set_tests_properties(test_lir_cli_net_tls_transfer PROPERTIES TIMEOUT 90 LABELS "lir;vm;native;tls;concurrency")
+    add_test(NAME test_lir_cli_net_tls_server_context COMMAND ${XRAY_PYTHON}
+        "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_tls_server_context.py"
+        $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" ${tls_identity_driver})
+    set_tests_properties(test_lir_cli_net_tls_server_context PROPERTIES TIMEOUT 90 LABELS "lir;vm;native;tls;ownership")
 endif()
 add_test(NAME test_lir_cli_net_tls_checked COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_tls_checked.py"
     $<TARGET_FILE:test_lir_net_tls_checked> $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" ${tls_identity_driver})

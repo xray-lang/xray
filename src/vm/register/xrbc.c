@@ -173,7 +173,7 @@ typedef struct {
     XrtNativeStreamReadWait stream_read;
     XrtNativeStreamWriteWait stream_write;
 #endif
-    XrtBoundClass owned_net_listener, owned_net_connection;
+    XrtBoundClass owned_net_listener, owned_net_connection, owned_tls_context;
     XrtPipeWait pipe_wait;
     XrtOnceGateWait once_wait;
     RbcTaskGroup *group;
@@ -2880,6 +2880,7 @@ static void xr_rbc_stack_free(XrRbcStack *stack) {
     xr_free(stack->frame_tasks);
     xrt_execution_failure_drop(&stack->pipe_call.original);
     xr_rbc_values_free(stack);
+    xrt_managed_ops_drop(stack->owned_tls_context.ops);
     xrt_managed_ops_drop(stack->owned_net_listener.ops);
     xrt_managed_ops_drop(stack->owned_net_connection.ops);
     xrt_value_image_drop(&stack->plans);

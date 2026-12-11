@@ -1066,7 +1066,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             c->connector = c->runtime = c->arrays = true;
             if (c_located(&v->source)) ++c->location_count;
             break;
-        case XR_LIR_NET_TLS_PROTOCOL:
+        case XR_LIR_NET_TLS_SERVER_CONTEXT: case XR_LIR_NET_TLS_PROTOCOL:
 #ifdef XR_PRODUCT_NET_TLS
             c->connector = c->runtime = c->arrays = c->tls_handshakes = true;
             if (c_located(&v->source)) ++c->location_count;

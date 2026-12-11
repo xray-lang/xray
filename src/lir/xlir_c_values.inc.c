@@ -1005,6 +1005,23 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, ", %s, %u);\n", v->op == XR_LIR_BUFFER_PTR_MOVE ? "true" : "false", source);
         return true;
     }
+    if (v->op == XR_LIR_NET_TLS_SERVER_CONTEXT) {
+        const XrLirValueHome *home = &c->homes->values[v->result];
+        const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];
+        XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && home->temporary_offset != SIZE_MAX &&
+            optional->nullable_payload <= SIZE_MAX - home->temporary_offset, "verified TLS context result owner offset");
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_tls_server_context(&(XrtNativeTlsServerContextCall){.image=&xrl_value_image, "
+            ".result_type=%u, .frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu, .temporary_owner_offset=%zu",
+            home->type, home->first_owner, home->temporary_first_owner, home->offset, home->temporary_offset + optional->nullable_payload);
+        const char *fields[] = {"cert_file", "key_file", "ca_file", "require_client_certificate", "alpn"};
+        for (uint32_t i = 0; i < 5; ++i) {
+            c_format(c, ", .%s=%s", fields[i], i == 3 ? "" : "(const XrtManagedHeader *)");
+            c_value(c, v->operands[i]);
+        }
+        c_format(c, "}, %u);\n", source);
+        return true;
+    }
     if (v->op == XR_LIR_NET_LISTEN || v->op == XR_LIR_NET_UDP_BIND || v->op == XR_LIR_NET_UDP_MULTICAST_BIND) {
         const bool multicast = v->op == XR_LIR_NET_UDP_MULTICAST_BIND;
         const bool datagram = v->op != XR_LIR_NET_LISTEN;

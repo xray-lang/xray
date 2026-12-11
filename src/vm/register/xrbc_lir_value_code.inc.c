@@ -1009,8 +1009,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_NET_UDP_BIND;
         access.index = (uint32_t)i->bits;
         break;
-    case XR_LIR_NET_UDP_MULTICAST_BIND:
-        access.operation = XR_RBC_VALUE_NET_UDP_MULTICAST_BIND;
+    case XR_LIR_NET_UDP_MULTICAST_BIND: case XR_LIR_NET_TLS_SERVER_CONTEXT:
+        access.operation = i->op == XR_LIR_NET_TLS_SERVER_CONTEXT ?
+            XR_RBC_VALUE_NET_TLS_SERVER_CONTEXT : XR_RBC_VALUE_NET_UDP_MULTICAST_BIND;
         access.index = (uint32_t)i->bits;
         access.source = access.other = 0;
         access.count = i->operand_count;
@@ -1086,8 +1087,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_NET_TLS_HANDSHAKE;
         access.index = (uint32_t)i->bits;
         access.window = i->operands[2];
-        access.count = 1;
-        if (!rbc_lir_value_arguments(c, i->operands + 3, access.count, &access.first)) return false;
+        if (i->bits == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE) {
+            access.count = 1;
+            if (!rbc_lir_value_arguments(c, i->operands + 3, access.count, &access.first)) return false;
+        }
         break;
     case XR_LIR_NET_CONNECT: case XR_LIR_NET_CONN_CODE:
         access.operation = i->op == XR_LIR_NET_CONNECT ? XR_RBC_VALUE_NET_CONNECT : XR_RBC_VALUE_NET_CONN_CODE;

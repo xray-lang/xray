@@ -24,6 +24,25 @@ typedef struct XrtNativeTlsCall {
     int64_t deadline_ms;
 } XrtNativeTlsCall;
 
+typedef struct XrtNativeTlsServerContextCall {
+    const XrtValueImage *image;
+    uint32_t result_type;
+    XrtManagedFrame *frame;
+    size_t destination, temporary, offset, temporary_owner_offset;
+    const XrtManagedHeader *cert_file, *key_file, *ca_file, *alpn;
+    bool require_client_certificate;
+} XrtNativeTlsServerContextCall;
+
+XRAY_API void xrt_native_tls_server_context(const XrtNativeTlsServerContextCall *, uint32_t source);
+
+typedef struct XrtNativeTlsServerCall {
+    const XrtValueImage *image;
+    uint32_t connection_type, context_type;
+    XrtManagedHeader *connection;
+    const XrtManagedHeader *context;
+    int64_t deadline_ms;
+} XrtNativeTlsServerCall;
+
 typedef struct XrtNativeTlsResult {
     int64_t code;
     XrtTaskResult cancellation;
@@ -33,6 +52,8 @@ typedef struct XrtNativeTlsResult {
  * keeps the wait in its resumable activation until finish or unwind. */
 XRAY_API XrtManagedStatus xrt_native_net_tls_handshake_begin(XrtNativeTlsWait *, const XrtNativeTlsCall *,
     uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_net_tls_handshake_server_begin(XrtNativeTlsWait *,
+    const XrtNativeTlsServerCall *, uint32_t source);
 XRAY_API void xrt_native_net_tls_handshake_resume(XrtNativeTlsWait *, XrtTaskResult wake);
 XRAY_API XrtManagedStatus xrt_native_net_tls_handshake_finish(XrtNativeTlsWait *, XrtNativeTlsResult *);
 XRAY_API void xrt_native_net_tls_handshake_drop(XrtNativeTlsWait *);

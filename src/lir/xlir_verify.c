@@ -612,6 +612,15 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 xr_lir_type_view(m, v->type, &result) == XR_LIR_OK && result.kind == XR_LIR_TYPE_NULLABLE &&
                 xr_lir_class_storage(m, result.element) == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE;
         }
+        case XR_LIR_NET_TLS_SERVER_CONTEXT: {
+            const XrLirValueData *wire = &f->values[v->operands[4] - 1];
+            XrLirTypeView result;
+            return v->bits == XR_NATIVE_CALLABLE_NET_TLS_SERVER_CONTEXT && a == XR_LIR_STRING && b == XR_LIR_STRING &&
+                f->values[v->operands[2] - 1].type == XR_LIR_STRING && f->values[v->operands[3] - 1].type == XR_LIR_I1 &&
+                wire->type == XR_LIR_ARRAY && wire->array_element == XR_LIR_U8 &&
+                xr_lir_type_view(m, v->type, &result) == XR_LIR_OK && result.kind == XR_LIR_TYPE_NULLABLE &&
+                xr_lir_class_storage(m, result.element) == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE;
+        }
         case XR_LIR_NET_UDP_BIND: case XR_LIR_NET_UDP_MULTICAST_BIND: {
             const bool multicast = v->op == XR_LIR_NET_UDP_MULTICAST_BIND;
             if (multicast) {
@@ -640,6 +649,12 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 xr_lir_class_storage(m, result.element) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
         }
         case XR_LIR_NET_TLS_HANDSHAKE: {
+            if (v->bits == XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT)
+                return v->operand_count == 3 && v->type == XR_LIR_I64 && v->source.path && v->source.line &&
+                    v->source.column && xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
+                    xr_lir_class_storage(m, b) == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE &&
+                    f->values[v->operands[2] - 1].type == XR_LIR_I64;
+            if (v->operand_count != 4) return false;
             const XrLirValueData *wire = &f->values[v->operands[3] - 1];
             return v->type == XR_LIR_I64 && v->bits == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE &&
                 v->source.path && v->source.line && v->source.column &&
@@ -1646,7 +1661,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_NET_CONN_CODE && v->op != XR_LIR_NET_CONN_IS_TLS && v->op != XR_LIR_NET_TLS_PROTOCOL &&
         v->op != XR_LIR_NET_UDP_PEER_HOST && v->op != XR_LIR_NET_UDP_PEER_PORT &&
         v->op != XR_LIR_NET_CONN_CLOSE && v->op != XR_LIR_NET_LISTEN && v->op != XR_LIR_NET_UDP_BIND &&
-        v->op != XR_LIR_NET_UDP_MULTICAST_BIND &&
+        v->op != XR_LIR_NET_UDP_MULTICAST_BIND && v->op != XR_LIR_NET_TLS_SERVER_CONTEXT &&
         v->op != XR_LIR_NET_LISTENER_PORT && v->op != XR_LIR_NET_LISTENER_CODE && v->op != XR_LIR_NET_LISTENER_CLOSE &&
         v->op != XR_LIR_NET_ACCEPT && v->op != XR_LIR_NET_ACCEPT_DEADLINE &&
         v->op != XR_LIR_NET_CONN_SET_DEADLINE && v->op != XR_LIR_NET_CONN_SHUTDOWN && v->op != XR_LIR_NET_TLS_HANDSHAKE &&

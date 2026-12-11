@@ -506,7 +506,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
             rbc_value_flow_read(state, code, access.other, &incoming) &&
             rbc_value_flow_bits(state, code, access.window) &&
-            rbc_value_flow_read(state, code, code->arguments[access.first], &incoming) &&
+            (access.index == XR_NATIVE_CALLABLE_NET_TLS_SERVER_HANDSHAKE_CONTEXT ||
+                rbc_value_flow_read(state, code, code->arguments[access.first], &incoming)) &&
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_BUFFER_BORROW_PTR:
         return rbc_value_flow_read(state, code, access.source, &incoming);
@@ -537,6 +538,12 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_NET_UDP_BIND:
         return rbc_value_flow_bits(state, code, access.source) &&
             rbc_value_flow_read(state, code, access.other, &incoming);
+    case XR_RBC_VALUE_NET_TLS_SERVER_CONTEXT: {
+        const uint32_t *args = code->arguments + access.first;
+        return rbc_value_flow_read(state, code, args[0], &incoming) && rbc_value_flow_read(state, code, args[1], &incoming) &&
+            rbc_value_flow_read(state, code, args[2], &incoming) && rbc_value_flow_bits(state, code, args[3]) &&
+            rbc_value_flow_read(state, code, args[4], &incoming);
+    }
     case XR_RBC_VALUE_NET_UDP_MULTICAST_BIND: {
         const uint32_t *args = code->arguments + access.first;
         return rbc_value_flow_read(state, code, args[0], &incoming) &&
