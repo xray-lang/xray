@@ -1,4 +1,5 @@
 {
+  "direct_nullable_string": {"exit": 0, "stdout": "absent\npresent\n\npresent\nname-2\nabsent\npresent\nzero\nabsent\npresent\nname-2\nfailure-4\nabsent\npresent\n\npresent\nname-2\nabsent\npresent\nzero\nabsent\npresent\nname-2\nfailure-4\ntrue\n", "stderr": ""},
   "direct_owned_tuple": {"exit": 0, "stdout": "201\ncopy\nowner-1\n1\n255\n201\ncopy\nowner-1\n1\n255\nerror-2\n201\ncopy\nowner-1\n1\n255\n201\ncopy\nowner-1\n1\n255\nerror-2\ntrue\n", "stderr": ""},
   "direct_string_error": {"exit": 0, "stdout": "first-1\nlast-2\nmissing\nnormal\nlast-2\nfirst-1\nlast-2\nmissing\nnormal\nlast-2\ntrue\n", "stderr": ""},
   "direct_zero_arg_error": {"exit": 0, "stdout": "zero\nround-1\nround-2\n", "stderr": ""},
