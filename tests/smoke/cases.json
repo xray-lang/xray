@@ -210,7 +210,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:35:20: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.Utf8Error`)"
+        "first_diagnostic": "stdlib/http/http.xr:1069:21: error: the Task argument `router` must be Sendable: class `http._ServerRouter` does not implement Sendable"
       }
     },
     {
@@ -382,7 +382,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:1280:31: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `http.HttpError`)"
+        "first_diagnostic": "stdlib/http/http.xr:1069:21: error: the Task argument `router` must be Sendable: class `http._ServerRouter` does not implement Sendable"
       }
     },
     {
@@ -870,7 +870,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:35:20: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.Utf8Error`)"
+        "first_diagnostic": "stdlib/http/http.xr:1069:21: error: the Task argument `router` must be Sendable: class `http._ServerRouter` does not implement Sendable"
       }
     },
     {
@@ -890,7 +890,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:1280:31: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `http.HttpError`)"
+        "first_diagnostic": "stdlib/http/http.xr:1069:21: error: the Task argument `router` must be Sendable: class `http._ServerRouter` does not implement Sendable"
       }
     },
     {
