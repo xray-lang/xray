@@ -82,7 +82,8 @@ static bool lower_recovery_plan(Lower *c, const uint32_t *roots, uint32_t root_c
     uint8_t *seen = lower_alloc(c, count, 1);
     uint32_t *queue = lower_alloc(c, count, sizeof(*queue));
     c->recovered = lower_alloc(c, count, 1);
-    bool good = seen && queue && c->recovered;
+    c->cleanup_landed = lower_alloc(c, count, 1);
+    bool good = seen && queue && c->recovered && c->cleanup_landed;
     uint32_t queued = 0;
     for (uint32_t r = 0; good && r < root_count; ++r)
         if (roots[r] < count && !seen[roots[r]]) seen[roots[r]] = 1, queue[queued++] = roots[r];
@@ -120,13 +121,14 @@ static bool lower_recovery_plan(Lower *c, const uint32_t *roots, uint32_t root_c
 }
 
 /* Marks the lowered functions a handler can be active in, and refuses a
- * program in which one of them still fails without a failure edge. Cleanup
- * bodies keep their own proof that they cannot panic. */
+ * program in which one of them still fails without a failure edge. A
+ * cleanup body keeps its own proof that it cannot panic unless it lands
+ * its failures. */
 static bool lower_recovery_mark(Lower *c) {
     if (!c->recovery) return true;
     for (uint32_t f = 0; f < c->source->function_count; ++f) {
         if (!c->recovered[f] || !c->active[f] || !c->functions[f].id ||
-            c->source->declarations->functions[f].cleanup_owner) continue;
+            (c->source->declarations->functions[f].cleanup_owner && !c->cleanup_landed[f])) continue;
         XrLirFunctionData *data = &c->module->functions[c->functions[f].id - 1];
         if (data->kind == XR_LIR_FUNCTION_DEFINITION) data->recovered = true;
     }

@@ -91,5 +91,20 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     }
+  },
+  "defer_panic_return_inside": {
+    "exit": 0,
+    "stdout": "work\nouter defer\ncaught panic 420\nwork\n1\nouter defer\n5\ndone\n",
+    "stderr": ""
+  },
+  "defer_panic_owner_inside": {
+    "exit": 0,
+    "stdout": "caught panic 420\ndefer 7\nb!\ndone\n",
+    "stderr": ""
+  },
+  "defer_panic_double_fault": {
+    "exit": 70,
+    "stdout": "",
+    "stderr": "[Fatal Cleanup] E0420: division by zero\n[Prior Panic] E0420: division by zero\n"
   }
 }

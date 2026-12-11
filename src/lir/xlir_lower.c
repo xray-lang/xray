@@ -120,6 +120,7 @@ typedef struct Lower {
      * every handler still ends the program where it happens. */
     bool recovery;
     uint8_t *recovered; /* per source function: a handler can be active in it */
+    uint8_t *cleanup_landed; /* per source function: a cleanup body that lands its own failures */
     XirViewRootResolver *pointer_roots;
     const XrXirModule *source;
     XrLirModule *module;
@@ -3747,8 +3748,16 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
                 !(guarded_arithmetic && arithmetic == ARITHMETIC_ALLOWED) &&
                 !lower_cleanup_instruction(c, f, b, instruction, cleanup_body, &local_uses) &&
                 !lower_fast_cleanup_operation(c, instruction)) {
-                good = lower_unsupported(c, "operation needs a panic landing with active cleanup");
-                break;
+                /* So does a cleanup body a handler can be active in, whose
+                 * owner escalates the failure through FAIL_DOUBLE; the
+                 * verifier then checks every point of that body. */
+                uint32_t body = (uint32_t)(f - c->source->functions);
+                if (cleanup_body && c->recovery && c->cleanup_landed && c->recovered[body]) {
+                    c->cleanup_landed[body] = 1;
+                } else {
+                    good = lower_unsupported(c, "operation needs a panic landing with active cleanup");
+                    break;
+                }
             }
             if (!lower_admit_instruction(c, f, instruction)) {
                 good = false;
@@ -8561,6 +8570,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     }
     xr_free(c.active);
     xr_free(c.recovered);
+    xr_free(c.cleanup_landed);
     xr_free(c.queue);
     lower_modules_free(&c);
     return good ? XR_LIR_OK : (c.status == XR_LIR_OK ? XR_LIR_VERIFY_ERROR : c.status);

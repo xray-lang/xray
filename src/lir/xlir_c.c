@@ -704,7 +704,7 @@ static bool c_export_instruction(XrLirOp op) {
         case XR_LIR_FCMP: case XR_LIR_ITOF:
         case XR_LIR_CALL: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
         /* A live failure edge needs the runtime, which the closure refuses. */
-        case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN:
+        case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN: case XR_LIR_FAIL_DOUBLE:
             return true;
         default:
             return false;
@@ -941,6 +941,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_FAIL_RETURN:
             if (c_landing_live(c, c->block)) c->runtime = true;
+            break;
+        case XR_LIR_FAIL_DOUBLE:
             break;
         case XR_LIR_REPLACED_ERROR_LEAVE: case XR_LIR_RECOVERY_SET: case XR_LIR_UNWIND_BEGIN:
         case XR_LIR_UNWIND_END: case XR_LIR_PANIC_TAKE:
@@ -3454,6 +3456,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         case XR_LIR_FAIL_BR:
             c_failure_branch(c, v);
+            break;
+        /* The verified exit was normal or a business error's propagation,
+         * which the cleanup body's failure replaces. */
+        case XR_LIR_FAIL_DOUBLE:
+            c_format(c, "    v%" PRIu32 " = v%" PRIu32 ";\n", v->result, v->operands[1]);
             break;
         case XR_LIR_FAIL_RETURN:
             /* The landing released this frame's owners. The frame leaves as

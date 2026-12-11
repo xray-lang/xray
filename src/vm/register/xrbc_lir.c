@@ -170,6 +170,9 @@ typedef struct {
      * for its failure point's FAIL_STATUS, and of the UNWIND_BEGIN that waits
      * for its UNWIND_END; SIZE_MAX when none waits. */
     size_t recovery_mark, unwind_skip;
+    /* The marked point is a cleanup call, whose landing restores the
+     * cancellation mask the call raised. */
+    bool recovery_masked;
     /* Per block: the JMP word of the RECOVERY_MARK an INVOKE left for the
      * dispatch block its error edge enters, which reads the status first;
      * SIZE_MAX when none waits. */
@@ -355,7 +358,7 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
     case XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED: case XR_LIR_HOST_DIRECTORY_RETURN_GUARD:
     case XR_LIR_HOST_DIRECTORY_FAIL: case XR_LIR_MANAGED_FAILURE: case XR_LIR_CHECKED_ARRAY_PUSH:
     case XR_LIR_ARRAY_HELD_GET: case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH:
-    case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN: return true;
+    case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN: case XR_LIR_FAIL_DOUBLE: return true;
     case XR_LIR_RUNE_ORDINAL:
         return source == XR_LIR_RUNE && i->type == XR_LIR_U32;
     case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
@@ -868,7 +871,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_NEG: case XR_LIR_DIV: case XR_LIR_REM: case XR_LIR_ICMP:
     case XR_LIR_CALL: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
     case XR_LIR_ARITHMETIC_PANIC:
-    case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN:
+    case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN: case XR_LIR_FAIL_DOUBLE:
     case XR_LIR_RECOVERY_SET: case XR_LIR_UNWIND_BEGIN: case XR_LIR_UNWIND_END: case XR_LIR_PANIC_TAKE:
     case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT: case XR_LIR_RETURN_ERROR: case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
     case XR_LIR_REPLACED_ERROR_ENTER: case XR_LIR_REPLACED_ERROR_LEAVE:
@@ -1704,7 +1707,10 @@ static bool rbc_lir_failure_branch(RbcLirCompiler *c, const XrLirInstructionView
         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure edge has no marked failure point");
     if (!rbc_lir_failure_edge(c, i, arguments, &failure) || !rbc_lir_edge(c, i->edges[0], 1)) return false;
     size_t landing = c->code_count;
-    if (!rbc_lir_emit(c, XR_RBC_FAIL_STATUS, c->slots[i->operands[0]], 0, 0, 0) || !rbc_lir_edge(c, failure, 2))
+    bool masked = c->recovery_masked;
+    c->recovery_masked = false;
+    if ((masked && !rbc_lir_emit(c, XR_RBC_TASK_RESTORE_CLEANUP, 0, 0, 0, 0)) ||
+        !rbc_lir_emit(c, XR_RBC_FAIL_STATUS, c->slots[i->operands[0]], 0, 0, 0) || !rbc_lir_edge(c, failure, 2))
         return false;
     if (!xr_rbc_jump(&c->code[mark], mark, landing, c->code_count))
         return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "failure point exceeds jump encoding");
@@ -2023,6 +2029,12 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         if (!c->view.recovered)
             return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure landing is reachable in the interpreter");
         return rbc_lir_emit(c, XR_RBC_FAIL_RETURN, 0, 0, 0, 0);
+    /* The verified exit was normal or a business error's propagation, which
+     * the cleanup body's failure replaces. */
+    case XR_LIR_FAIL_DOUBLE:
+        if (!c->view.recovered)
+            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure landing is reachable in the interpreter");
+        return rbc_lir_emit(c, XR_RBC_MOV, c->slots[i->result], c->slots[i->operands[1]], 0, 0);
     case XR_LIR_RECOVERY_SET:
         return rbc_lir_emit(c, XR_RBC_RECOVERY_SET, 0, 0, 0, i->bits);
     case XR_LIR_UNWIND_BEGIN:
@@ -2570,6 +2582,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
                     if (c->recovery_mark != SIZE_MAX)
                         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure point lost its status check");
                     c->recovery_mark = c->code_count + 1;
+                    c->recovery_masked = cleanup;
                     if (!rbc_lir_emit(c, XR_RBC_RECOVERY_MARK, 0, 0, 0, 0) || !rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0))
                         return false;
                 }

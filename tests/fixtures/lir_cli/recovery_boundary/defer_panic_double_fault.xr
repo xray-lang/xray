@@ -1,0 +1,15 @@
+fn work(zero: i64) -> i64 {
+    defer { print(1 / zero) }
+    return 10 / zero
+}
+
+fn main() {
+    try {
+        print(work(0))
+    } catch panic (p) {
+        print("caught panic ${p.code}")
+    }
+    print("done")
+}
+
+main()

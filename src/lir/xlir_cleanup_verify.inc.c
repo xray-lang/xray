@@ -157,6 +157,7 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         /* Recording the error in flight runs no guest code. */
         return f->fast;
     case XR_LIR_RECOVERY_SET: case XR_LIR_UNWIND_BEGIN: case XR_LIR_PANIC_TAKE: case XR_LIR_FAIL_STATUS:
+    case XR_LIR_FAIL_DOUBLE:
         /* Moving the recovery count or a failure runs no guest code. */
         return true;
     case XR_LIR_PANIC_INFO_CODE: case XR_LIR_PANIC_INFO_MESSAGE:
@@ -317,6 +318,10 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
                 !xr_lir_class_bool_cleanup(m, call->callee, NULL)) return false;
             continue;
         }
+        /* A cleanup body that lands its failures ends the block with its
+         * status read; both edges continue at the registration above it. */
+        if (call->op == XR_LIR_FAIL_STATUS && phase == CLEANUPS && i && lir_cleanup_landed_point(block, i - 1))
+            continue;
         if (call->op != XR_LIR_CALL || !m->functions[call->callee - 1].cleanup_owner) {
             if (phase != BODY) {
                 /* The cleanups an error's propagation ran have ended. */

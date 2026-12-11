@@ -192,9 +192,20 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
         m->functions[op->callee - 1].kind == XR_LIR_FUNCTION_EXTERNAL &&
         (m->functions[op->callee - 1].extern_kind == XR_LIR_EXTERN_PRINT_I64 ||
          m->functions[op->callee - 1].extern_kind == XR_LIR_EXTERN_PRINT_STRING)) return false;
-    /* The cleanup verifier proves that cleanup code cannot panic. */
+    /* The cleanup verifier proves that cleanup code cannot panic, unless the
+     * body lands its own failures. A landing runs such a body between
+     * UNWIND_BEGIN and UNWIND_END, where the runtime ends the process for any
+     * failure it raises as a double fault. */
     if (op->op == XR_LIR_CALL && op->callee && op->callee <= m->function_count &&
-        m->functions[op->callee - 1].cleanup_owner) return false;
+        m->functions[op->callee - 1].cleanup_owner) {
+        if (!m->functions[op->callee - 1].recovered || !fails[op->callee - 1]) return false;
+        for (uint32_t j = i; j-- > 0;) {
+            XrLirOp prior = data->instructions[j].view.op;
+            if (prior == XR_LIR_UNWIND_END) break;
+            if (prior == XR_LIR_UNWIND_BEGIN) return false;
+        }
+        return i + 3 != data->instruction_count || data->instructions[i + 1].view.op != XR_LIR_FAIL_STATUS;
+    }
     bool point = lir_fail_point(m, f, block, op) || (lir_fail_call_edge(m, f, block, op) && fails[op->callee - 1]);
     if (!point) return false;
     return i + 3 != data->instruction_count || data->instructions[i + 1].view.op != XR_LIR_FAIL_STATUS;
@@ -490,10 +501,14 @@ static XrLirStatus lir_fail_shape(const XrLirModule *m, const XrLirFunctionData 
             const XrLirInstructionView *op = &block->instructions[i].view;
             bool valid = true;
             if (op->op == XR_LIR_FAIL_RETURN) valid = status[op->operands[0] - 1] != 0;
+            /* The exit a cleanup body fails in is a normal exit (0) or a
+             * business error's propagation (1), so the escalated status is
+             * the body's own failure. An exit that is already failing runs
+             * its cleanup code between UNWIND_BEGIN and UNWIND_END, where
+             * the runtime ends the process for a second failure. */
             if (op->op == XR_LIR_FAIL_DOUBLE) {
                 const XrLirInstructionView *outer = xr_lir_internal_value_definition(f, op->operands[0]);
-                valid = status[op->operands[1] - 1] && (status[op->operands[0] - 1] ||
-                    (outer && outer->op == XR_LIR_CONST && outer->bits == 0));
+                valid = status[op->operands[1] - 1] && outer && outer->op == XR_LIR_CONST && outer->bits <= 1;
             }
             if (!valid) {
                 result = xr_lir_internal_error(d, "failure status does not come from a failure edge",

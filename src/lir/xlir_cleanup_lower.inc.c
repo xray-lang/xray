@@ -432,8 +432,13 @@ static bool lower_cleanup_call(LowerFunction *f, XrLirBlock block, uint32_t fron
     return good;
 }
 
-static bool lower_cleanup_unwind(LowerFunction *f, XrLirBlock block, uint32_t frontier, uint32_t target,
-    bool *directory_closed) {
+static bool lower_fail_cleanup(LowerFunction *, uint32_t, uint32_t, uint32_t);
+/* Runs the cleanup code from FRONTIER up to TARGET. On an exit of source
+ * block LANDED - 1 a body that lands its own failures returns them to a
+ * failure edge that escalates OUTER, the exit's status; LANDED 0 runs the
+ * calls without edges. */
+static bool lower_cleanup_unwind_from(LowerFunction *f, XrLirBlock block, uint32_t frontier, uint32_t target,
+    bool *directory_closed, uint32_t landed, uint32_t outer) {
     bool ordinary_cleanup = false;
     while (frontier != target) {
         uint32_t parent, handler;
@@ -452,9 +457,19 @@ static bool lower_cleanup_unwind(LowerFunction *f, XrLirBlock block, uint32_t fr
             ordinary_cleanup = true;
         }
         if (!lower_cleanup_call(f, block, frontier)) return false;
+        uint32_t body = (uint32_t)registration->immediate;
+        if (landed && f->owner->cleanup_landed && body < f->owner->source->function_count &&
+            f->owner->cleanup_landed[body]) {
+            if (!lower_fail_cleanup(f, landed - 1, parent, outer)) return false;
+            block = f->blocks[landed - 1];
+        }
         frontier = parent;
     }
     return true;
+}
+static bool lower_cleanup_unwind(LowerFunction *f, XrLirBlock block, uint32_t frontier, uint32_t target,
+    bool *directory_closed) {
+    return lower_cleanup_unwind_from(f, block, frontier, target, directory_closed, 0, 0);
 }
 
 static bool lower_cleanup_frame_type(const Lower *c, XrXirType type) {
@@ -1065,7 +1080,12 @@ static bool lower_cleanup_exit(LowerFunction *f, uint32_t block, const XrXirInst
         (term->op == XR_XIR_THROW || term->op == XR_XIR_CLEANUP_ERROR);
     bool entered = false;
     if (replaced && !lower_replaced_error(f, f->blocks[block], term->args[0], &entered)) return false;
-    if (!lower_cleanup_unwind(f, f->blocks[block], frontier, target, normal ? directory_closed : NULL))
+    /* A panic's own landing unwinds its cleanup code where a failure is a
+     * double fault. */
+    bool escalates = term->op != XR_XIR_PANIC_ERROR && f->owner->recovery;
+    uint32_t outer = term->op == XR_XIR_THROW || term->op == XR_XIR_CLEANUP_ERROR;
+    if (!lower_cleanup_unwind_from(f, f->blocks[block], frontier, target, normal ? directory_closed : NULL,
+            escalates ? block + 1 : 0, outer))
         return false;
     if (replaced && !lower_replaced_error(f, f->blocks[block], 0, &entered)) return false;
     if (!*directory_closed || f->directory_scalar_frame) return true;
