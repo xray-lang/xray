@@ -70,7 +70,7 @@ def real_functions(root):
     names = ("readInto", "shutdownWrite", "_clampCopyBuffer", "_pump", "copy")
     functions = [re.search(rf"(?m)^(?:export )?fn {name}\([^\n]+\n(?:.*\n)*?^}}\n", source).group() for name in names]
     constants = re.findall(r"(?m)^const (?:_DIRECTION_WRITE|_[A-Z]+_COPY_BUFFER):[^\n]+", source)
-    klass = re.search(r"(?m)^export final class NetConn \{\n(?:.*\n)*?^}\n", source).group()
+    klass = re.search(r"(?m)^export final class NetConn implements Sendable \{\n(?:.*\n)*?^}\n", source).group()
     return "\n".join(["import time", *constants, klass, *functions, APPLICATION])
 
 
