@@ -45,7 +45,7 @@ _Static_assert(XRT_TASK_LOCAL_OWNER_MAX == UINT8_MAX + 1u,
 typedef struct LirCConstructedType {
     XrLirTypeView shape;
     XrLirTypeLayout layout;
-    bool step_callable, string_map_callable, step_error_checked, step_string_error, step_tuple_checked, step_owned_tuple;
+    bool step_callable, string_map_callable, step_error_checked, step_payload_error, step_tuple_checked, step_owned_tuple;
     uint32_t pod_index;
     char name[32];
 } LirCConstructedType;
@@ -2635,28 +2635,44 @@ static void c_direct_step_result_receive(LirC *c, uint32_t value, const char *sl
 /* The scheduler carries the nominal variant ordinal. Only a direct caller
  * supplies this result slot, which owns the payload until the error edge
  * restores its typed home or a cancelled continuation drops its frame. */
-static void c_string_error_payload(LirC *c, XrLirType type, bool returning) {
+static void c_direct_error_payload(LirC *c, XrLirType type, bool returning, const char *slot) {
     const XrLirTypeData *data = &c->request->module->types[type - XR_LIR_TYPE_COUNT];
     for (uint32_t v = 0; v < data->variant_count && c_request_poll(c); ++v) {
         const XrLirSumVariant *variant = &data->variants[v];
         if (!variant->field_count) continue;
         c_format(c, "        case %u: ", v);
-        c_format(c, returning ? "owner = incoming.payload.variant%u.f%u;" :
-            "incoming.payload.variant%u.f%u = owner;", v, variant->field_begin);
+        if (data->fields[variant->field_begin].type == XR_LIR_STRING) {
+            c_format(c, returning ? "owner = incoming.payload.variant%u.f%u;" :
+                "incoming.payload.variant%u.f%u = owner;", v, variant->field_begin);
+        } else {
+            uint32_t variants = xr_lir_internal_enum_tag_count(c->request->module,data->fields[variant->field_begin].type);
+            if (!variants) {
+                c_error(c, XR_LIR_C_INVALID_LIR, "direct error payload has no nominal ordinal");
+                return;
+            }
+            if (variants > 1) {
+                if (returning) c_format(c,"xrl_result_out->second = incoming.payload.variant%u.f%u.tag;",v,variant->field_begin);
+                else {
+                    unsigned bits = variants <= 256 ? 8 : variants <= 65536 ? 16 : 32;
+                    c_format(c,"if ((uint64_t)%s.second >= %u) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0); "
+                        "incoming.payload.variant%u.f%u.tag = (uint%u_t)%s.second;",slot,variants,v,variant->field_begin,bits,slot);
+                }
+            }
+        }
         c_text(c, " break;\n");
     }
 }
 
-static void c_string_error_return(LirC *c, uint32_t value) {
+static void c_direct_error_return(LirC *c, uint32_t value) {
     const XrLirType type = c->view.error;
     c_format(c, "    { %s incoming = ", c_type(c, type));
     c_value(c, value);
     const XrLirTypeData *data = &c->request->module->types[type - XR_LIR_TYPE_COUNT];
     c_text(c, data->variant_count > 1 ? "; uint32_t ordinal = incoming.tag;\n" : "; uint32_t ordinal = 0;\n");
-    c_text(c, "      XrtManagedHeader *owner = NULL;\n      switch (ordinal) {\n");
-    c_string_error_payload(c, type, true);
+    c_text(c, "      if (!xrl_result_out || xrl_result_out->owner) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);\n"
+        "      XrtManagedHeader *owner = NULL;\n      switch (ordinal) {\n");
+    c_direct_error_payload(c, type, true, NULL);
     c_text(c, "        default: break;\n      }\n"
-        "      if (!xrl_result_out || xrl_result_out->owner) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);\n"
         "      if (owner && !xrt_managed_retain(owner)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, 0);\n"
         "      xrl_result_out->owner = owner; xrl_result_out->ready = true;\n");
     c_values_leave(c, 0);
@@ -2665,7 +2681,7 @@ static void c_string_error_return(LirC *c, uint32_t value) {
 
 static void c_direct_error_edge(LirC *c, const XrLirInstructionView *v, const char *result,
         const char *slot, uint32_t site) {
-    if (!c_string_error_step(c, v->callee)) {
+    if (!c_direct_payload_error_step(c, v->callee)) {
         c_task_error_edge(c, &v->edges[1], result, site);
         return;
     }
@@ -2683,7 +2699,7 @@ static void c_direct_error_edge(LirC *c, const XrLirInstructionView *v, const ch
         c_format(c, "      incoming.tag = (uint%u_t)%s.value;\n", width, result);
     }
     c_format(c, "      switch (%s.value) {\n", result);
-    c_string_error_payload(c, type, false);
+    c_direct_error_payload(c, type, false, slot);
     c_text(c, "        default: break;\n      }\n");
     const XrLirValueHome *home = &c->homes->values[value];
     c_value_drop_home(c, home->type, "xrl_payload", home->offset);
@@ -2696,14 +2712,14 @@ static void c_direct_error_edge(LirC *c, const XrLirInstructionView *v, const ch
 static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     const XrLirModule *module = c->request->module;
     bool invoke = v->op == XR_LIR_INVOKE;
-    bool string_error = invoke && c_string_error_step(c, v->callee);
+    bool payload_error = invoke && c_direct_payload_error_step(c, v->callee);
     uint32_t produced = invoke ? xr_lir_edge_parameter_offset(v, 0) : 0;
     uint32_t value = v->result;
     if (invoke) {
         XrLirBlockView normal;
         xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &normal);
         value = produced ? normal.parameters[0] : 0;
-        if (string_error) {
+        if (payload_error) {
             XrLirBlockView failed;
             xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failed);
             if (!failed.parameter_count || c_value_type(c, failed.parameters[0]) != module->functions[v->callee - 1].error) {
@@ -2770,7 +2786,7 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
         c_adopt_step_caller(c);
     } else c_spill_step_caller(c, site);
     c_task_save(c, site);
-    if (managed || string_error) c_format(c, "        frame->step_result = (XrlDirectStepResult){.discard=%s};\n",
+    if (managed || payload_error) c_format(c, "        frame->step_result = (XrlDirectStepResult){.discard=%s};\n",
         value ? "false" : "true");
     if (staged) c_text(c,"        frame->step_result.staged = &frame->staged_result;\n");
     c_text(c, "        *xrl_pending = &frame->step_result;\n");
@@ -2781,7 +2797,7 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
     c_direct_step_result_receive(c, value, "xrl_immediate", site);
     c_format(c, "    }\n    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
     c_task_restore(c, site);
-    if ((managed && value) || string_error) {
+    if ((managed && value) || payload_error) {
         c->array_frame_block = 0;
         c_values_ensure(c, site);
     }
@@ -3062,8 +3078,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     /* A step reports its fieldless business error as an error result whose
      * value is the variant ordinal; its caller or observer rebuilds E. */
     if (v->op == XR_LIR_RETURN_ERROR && c_task_step(c, c->function.id)) {
-        if (c_string_error_step(c, c->function.id)) {
-            c_string_error_return(c, v->operands[0]);
+        if (c_direct_payload_error_step(c, c->function.id)) {
+            c_direct_error_return(c, v->operands[0]);
             return;
         }
         uint32_t variants = 0;

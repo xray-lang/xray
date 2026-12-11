@@ -1,4 +1,9 @@
 {
+  "direct_nested_enum_error": {
+    "exit": 0,
+    "stdout": "missing\nmissing\nbad-1\nbad-1\ntrue\ntrue\ntrue\ntrue\n4\n4\nmissing\nmissing\nbad-1\nbad-1\ntrue\ntrue\ntrue\ntrue\n4\n4\ntrue\n",
+    "stderr": ""
+  },
   "direct_nullable_string": {"exit": 0, "stdout": "absent\npresent\n\npresent\nname-2\nabsent\npresent\nzero\nabsent\npresent\nname-2\nfailure-4\nabsent\npresent\n\npresent\nname-2\nabsent\npresent\nzero\nabsent\npresent\nname-2\nfailure-4\ntrue\n", "stderr": ""},
   "direct_owned_tuple": {"exit": 0, "stdout": "201\ncopy\nowner-1\n1\n255\n201\ncopy\nowner-1\n1\n255\nerror-2\n201\ncopy\nowner-1\n1\n255\n201\ncopy\nowner-1\n1\n255\nerror-2\ntrue\n", "stderr": ""},
   "direct_string_error": {"exit": 0, "stdout": "first-1\nlast-2\nmissing\nnormal\nlast-2\nfirst-1\nlast-2\nmissing\nnormal\nlast-2\ntrue\n", "stderr": ""},

@@ -201,17 +201,19 @@ static void c_task_transfer_types(LirC *c) {
         if (checked->shape.kind != XR_LIR_TYPE_SUM || checked->step_error_checked) continue;
         checked->step_error_checked = true;
         const XrLirTypeData *data = &m->types[type - XR_LIR_TYPE_COUNT];
-        bool has_payload = false;
+        bool has_string = false;
         for (uint32_t v = 0; v < data->variant_count && c_request_poll(c); ++v) {
             const XrLirSumVariant *variant = &data->variants[v];
             if (!variant->field_count) continue;
-            if (variant->field_count != 1 || data->fields[variant->field_begin].type != XR_LIR_STRING) {
-                has_payload = false;
+            XrLirType field = data->fields[variant->field_begin].type;
+            if (variant->field_count != 1 || (field != XR_LIR_STRING && !xr_lir_internal_enum_tag_count(m,field))) {
+                has_string = false;
                 break;
             }
-            has_payload = true;
+            has_string |= field == XR_LIR_STRING;
         }
-        checked->step_string_error = has_payload;
+        /* The receiving error home must have an owner slot. */
+        checked->step_payload_error = has_string;
     }
 }
 
@@ -238,15 +240,15 @@ static bool c_private_direct_step(const LirC *c, uint32_t id) {
         !f->scope_count && !f->generator && !f->cleanup_owner && !f->consumed_parameter_count;
 }
 
-/* A direct caller can receive one active string owner with its nominal
- * variant ordinal. Spawned tasks have no corresponding result destination. */
-static bool c_string_error_step(const LirC *c, uint32_t id) {
+/* A private direct caller receives the outer variant and its active string
+ * owner or nested enum tag. Spawned tasks have no such result destination. */
+static bool c_direct_payload_error_step(const LirC *c, uint32_t id) {
     const XrLirModule *m = c->request->module;
     const XrLirFunctionData *f = &m->functions[id - 1];
     return c_private_direct_step(c, id) &&
         (f->result == XR_LIR_UNIT || xr_lir_class_reference_field_type(m, f->result) || c_step_staged_value(c, f->result)) &&
         f->error >= XR_LIR_TYPE_COUNT && f->error - XR_LIR_TYPE_COUNT < c->constructed_count &&
-        c->constructed_types[f->error - XR_LIR_TYPE_COUNT].step_string_error;
+        c->constructed_types[f->error - XR_LIR_TYPE_COUNT].step_payload_error;
 }
 
 static bool c_direct_class_result(const XrLirModule *module, XrLirType type) {
@@ -260,7 +262,7 @@ static bool c_owned_direct_step(const LirC *c, uint32_t id) {
 }
 
 static bool c_step_implicit_result_arg(const LirC *c, uint32_t id) {
-    return c_string_error_step(c, id) || c_owned_direct_step(c, id);
+    return c_direct_payload_error_step(c, id) || c_owned_direct_step(c, id);
 }
 
 /* The direct result destination is an ABI argument even if Xray has no
@@ -271,7 +273,7 @@ static const char *c_step_resume_symbol(const LirC *c) {
 
 static bool c_step_invoke_callee(const LirC *c, uint32_t callee) {
     const XrLirFunctionData *f = &c->request->module->functions[callee - 1];
-    if (c_typed_class_step(c, callee) || c_typed_pair_step(c,callee) || c_string_error_step(c, callee)) return true;
+    if (c_typed_class_step(c, callee) || c_typed_pair_step(c,callee) || c_direct_payload_error_step(c, callee)) return true;
     return xr_lir_fieldless_error(c->request->module, f->error, NULL) && !f->cleanup_owner &&
         (f->result == XR_LIR_UNIT || f->result == XR_LIR_I64 || f->result == XR_LIR_U64 ||
             xr_lir_nullable_array_element(c->request->module, f->result) == XR_LIR_U8);
@@ -752,7 +754,7 @@ static bool c_task_class_formal(const LirC *c, uint32_t value) {
     const XrLirValueHome *home = &c->homes->values[value];
     if (!home->parameter || home->owner_count != 1 || home->first_owner != SIZE_MAX) return false;
     if (home->parameter == 1 && f->parameters[0] == value && c_step_class_receiver(c, c->function.id)) return true;
-    if (c_step_owned_tuple(c, f->result) && c_string_error_step(c, c->function.id) &&
+    if (c_step_owned_tuple(c, f->result) && c_direct_payload_error_step(c, c->function.id) &&
         home->parameter <= f->parameter_count && f->parameters[home->parameter - 1] == value) {
         XrLirType type = f->parameter_types[home->parameter - 1];
         if (xr_lir_class_payload(c->request->module, type, NULL) && !xr_lir_class_storage(c->request->module, type))
@@ -934,7 +936,7 @@ static void c_task_frame(LirC *c) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation parameter type"); return;
         }
     if ((f->error && !(c->seen[c->function.id - 1] & LIR_C_TIMEOUT_ROOT_STEP) &&
-            !xr_lir_fieldless_error(c->request->module, f->error, NULL) && !c_string_error_step(c, c->function.id)) ||
+            !xr_lir_fieldless_error(c->request->module, f->error, NULL) && !c_direct_payload_error_step(c, c->function.id)) ||
         (!xr_lir_task_continuation_result(f->result, f->array_result) &&
             !direct_result && !direct_nullable_class &&
             xr_lir_nullable_array_element(c->request->module, f->result) != XR_LIR_U8 &&

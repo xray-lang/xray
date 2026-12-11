@@ -166,6 +166,12 @@ static bool lir_type_element_valid(const XrLirModule *m, XrLirTypeView shape, Xr
     return element == XR_LIR_TYPE_INVALID;
 }
 
+XR_FUNC uint32_t xr_lir_internal_enum_tag_count(const XrLirModule *module, XrLirType type) {
+    const XrLirTypeData *data = xr_lir_internal_constructed_data(module,type);
+    if (!data || data->shape.kind != XR_LIR_TYPE_SUM || data->record.flags != LIR_SUM_PAYLOADLESS_ENUM)
+        return 0;
+    return data->variant_count;
+}
 static bool lir_payloadless_nominal_enum(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     return data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.name && !data->fields;

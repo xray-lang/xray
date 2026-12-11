@@ -409,6 +409,7 @@ static inline bool xr_lir_internal_state_group_leaf(const XrLirModule *m, XrLirT
 XR_FUNC XrLirStatus xr_lir_internal_recursive_array_sum(XrLirModule *, const XrLirRecordIdentity *,
     XrLirRecordField *, uint32_t field_count, const XrLirSumVariant *, uint32_t variant_count, XrLirType *);
 XR_FUNC bool xr_lir_recursive_array_sum_type(const XrLirModule *, XrLirType);
+XR_FUNC uint32_t xr_lir_internal_enum_tag_count(const XrLirModule *, XrLirType);
 XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *, const XrLirRecordIdentity *,
     const XrLirSumVariant *, uint32_t variant_count, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_internal_json_scalar_type(XrLirModule *, XrLirType *);
