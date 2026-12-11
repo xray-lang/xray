@@ -666,7 +666,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     if (string_role >= XR_LIR_STRING_OP_END) return false;
     if (i->op == XR_LIR_RECORD_NEW || i->op == XR_LIR_RECORD_FIELD ||
         i->op == XR_LIR_CLASS_NEW || i->op == XR_LIR_PROTECTED_I64_NEW || i->op == XR_LIR_PROTECTED_I64_READ ||
-        i->op == XR_LIR_PROTECTED_I64_CALL ||
+        i->op == XR_LIR_PROTECTED_I64_CALL || i->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE ||
         i->op == XR_LIR_GUARDED_CLASS_SLOT_READ || i->op == XR_LIR_CLASS_FIELD || i->op == XR_LIR_CLASS_SCALAR_WRITE ||
         i->op == XR_LIR_CLASS_REFERENCE_CLEAR || i->op == XR_LIR_CLASS_I64_REF_CALL ||
         i->op == XR_LIR_CLASS_STRING_WRITE || i->op == XR_LIR_CLASS_ARRAY_WRITE ||

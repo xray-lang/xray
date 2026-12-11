@@ -13,16 +13,35 @@ PROBE = """
 final class _SlotProbe<T: Sendable> implements Sendable {
     private const storage: __ProtectedSlotStorage
     private const readers: Atomic<i64>
+    private const writer: Atomic<bool>
     init(value: T) {
         this.storage = __ProtectedSlotStorage(value)
         this.readers = Atomic<i64>(0)
+        this.writer = Atomic<bool>(false)
     }
     read(body: fn(T) -> i64) -> i64 {
         this.readers.fetchAdd(1, Ordering.AcquireRelease)
         defer { this.readers.fetchSub(1, Ordering.AcquireRelease) }
         return body(this.storage.snapshot<T>())
     }
-    write<U>(body: fn(ref T) -> U) -> U { return this.storage.withWrite<T>(body) }
+    private acquireWriter() {
+        while (true) {
+            const (_, acquired) = this.writer.compareExchange(false, true, Ordering.AcquireRelease)
+            if (acquired) { return }
+            time.sleep(1)
+        }
+    }
+    write<U>(body: fn(ref T) -> U) -> U {
+        this.acquireWriter()
+        defer { this.writer.store(false, Ordering.Release) }
+        return this.storage.withWrite<T>(body)
+    }
+    tryWrite<U>(body: fn(ref T) -> U) -> U? {
+        const (_, acquired) = this.writer.compareExchange(false, true, Ordering.AcquireRelease)
+        if (!acquired) { return null }
+        defer { this.writer.store(false, Ordering.Release) }
+        return this.storage.withWrite<T>(body)
+    }
     get() -> T { return this.storage.snapshot<T>() }
 }
 
@@ -33,6 +52,9 @@ fn changeThenPanic(v: ref i64) -> i64 { v += 4; return 1 / (v - v) }
 const failed = __ProtectedSlotStorage(43)
 fn failWriter() -> i64 { return failed.withWrite<i64>(changeThenPanic) }
 fn successfulWrite() -> i64 { return slotProbe.write(increase) }
+fn tryAgain() -> i64 { return slotProbe.tryWrite(increase) ?? -1 }
+fn failGuarded(v: ref i64) -> i64 { return 1 / 0 }
+fn failWhileLocked() -> i64 { return slotProbe.write(failGuarded) }
 fn readAfterFailure() -> i64 { return failed.snapshot<i64>() }
 export fn writeSlotProbe() -> i64 {
     print(successfulWrite())
@@ -42,6 +64,12 @@ export fn writeSlotProbe() -> i64 {
         _ => print("unexpected"),
     }
     print(slotProbe.get())
+    var locked = go failWhileLocked()
+    match (locked.awaitResult()) {
+        TaskResult.Panic { info } => print(info.code),
+        _ => print("unexpected"),
+    }
+    print(tryAgain())
     return readAfterFailure()
 }
 export fn runSlotProbe() -> i64 {
@@ -84,7 +112,7 @@ def main():
         vm = run("run", source)
         run("build", "--native", source, "-o", native)
         built = proc.run([native], cwd=work, env=env, timeout=30)
-        assert built.ok and vm.stdout == built.stdout == b"48\n420\n43\n47\n", (vm.stdout, built.stdout, built.stderr)
+        assert built.ok and vm.stdout == built.stdout == b"48\n420\n43\n420\n50\n47\n", (vm.stdout, built.stdout, built.stderr)
 
         source.write_text("fn hold(s: __ProtectedSlotStorage) {}\n", encoding="utf-8")
         run("check", source, expected=b"internal to the standard module")

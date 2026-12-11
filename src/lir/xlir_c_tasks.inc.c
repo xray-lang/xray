@@ -821,6 +821,19 @@ static bool c_task_reloaded_leaf(LirC *c, uint32_t id) {
     return c_task_managed_leaf(c, id) && (c_task_borrowed_parameter(c, id) || !c_task_owned_leaf(c, id));
 }
 
+/* Weakening a captureless function may create one borrowed alias for a
+ * synchronous use. Both its constructor and alias must have no owner home. */
+static bool c_task_static_callable_alias(const LirC *c, const XrLirFunctionData *f,
+    const XrLirInstructionView *op) {
+    if (!c->homes || op->op != XR_LIR_FUNCTION_WEAKEN || op->operand_count != 1) return false;
+    uint32_t input = op->operands[0];
+    const XrLirInstructionView *origin = xr_lir_internal_value_definition(f, input);
+    return origin && origin->op == XR_LIR_FUNCTION_REF && !origin->operand_count &&
+        !c->homes->values[input].owner_count && !c->homes->values[op->result].owner_count &&
+        c->homes->values[input].transport == XR_LIR_CALLABLE_TRANSPORT_FRAME &&
+        c->homes->values[op->result].transport == XR_LIR_CALLABLE_TRANSPORT_FRAME;
+}
+
 static bool c_task_callable_parameter(LirC *c, uint32_t id) {
     const XrLirValueData *v = &c->request->module->functions[c->function.id - 1].values[id - 1];
     return v->parameter && !v->block && c_callable_type(c, v->type, NULL);
@@ -1112,7 +1125,8 @@ static void c_task_frame(LirC *c) {
             (type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_STATE_REF ||
              inline_aggregate || definition->op == XR_LIR_CLASS_REF_STATE ||
              definition->op == XR_LIR_LITERAL_ADDR ||
-             (definition->op == XR_LIR_FUNCTION_REF && (!definition->operand_count || state_context)));
+             (definition->op == XR_LIR_FUNCTION_REF && (!definition->operand_count || state_context)) ||
+             c_task_static_callable_alias(c, f, definition));
         bool managed_leaf = c_task_managed_leaf(c,id) && (!c->task_live[id].spilled ||
             c_task_borrowed_parameter(c, id) || c_task_owned_leaf(c, id) || (c->homes && c->homes->values[id].literal_borrow));
         /* The driver keeps both the root capability and its read-only worker view alive. */

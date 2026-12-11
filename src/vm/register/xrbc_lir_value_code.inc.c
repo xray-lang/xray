@@ -738,6 +738,17 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             }
         }
         break;
+    case XR_LIR_GUARDED_CLASS_SLOT_WRITE: {
+        XrLirInstructionView release;
+        if (!xr_lir_class_guard_cleanup(c->input, i->callee, false, &release))
+            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "protected slot edit lost its writer lock release");
+        access.operation = XR_RBC_VALUE_GUARDED_CLASS_SLOT_WRITE;
+        access.index = rbc_lir_callable_ordinal(c, rbc_lir_value_type(c, i->operands[0])) + 1;
+        access.first = (uint32_t)i->bits;
+        access.count = (uint32_t)release.bits;
+        access.window = (uint32_t)(release.bits >> 32);
+        break;
+    }
     case XR_LIR_PROTECTED_I64_CALL:
         access.operation = XR_RBC_VALUE_PROTECTED_I64_CALL;
         access.index = rbc_lir_callable_ordinal(c, rbc_lir_value_type(c, i->operands[0])) + 1;

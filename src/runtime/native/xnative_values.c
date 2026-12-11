@@ -2013,23 +2013,29 @@ XRAY_API void xrt_native_cleanup_class_read_release(const XrtManagedHeader *owne
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 
-/* The immutable field pins the handle throughout the synchronous read. Any
- * failure before producing the snapshot exits the same logical lock scope. */
-XR_FUNC XrtManagedStatus xrt_guarded_slot_read(const XrtManagedHeader *receiver, const XrtValuePlan *plan,
-    uint32_t field, uint32_t release_field, uint32_t nested, bool counted, uint32_t source, int64_t *output) {
+/* A managed receiver pins the verified immutable slot throughout the access. */
+XR_FUNC XrtManagedStatus xrt_class_protected_slot_borrow(const XrtManagedHeader *receiver, const XrtValuePlan *plan,
+    uint32_t field, XrtManagedHeader **slot) {
+    if (!slot || *slot) return XRT_MANAGED_ARGUMENT;
     const XrtValuePlan *selected = NULL;
     const void *location = NULL;
     XrtManagedStatus status = xrt_class_field_borrow(receiver, plan, field, &selected, &location);
     XrtValuePlanSpec shape;
-    if (status == XRT_MANAGED_OK && (!output || xrt_value_plan_view(selected, &shape) != XRT_MANAGED_OK ||
-        shape.kind != XRT_VALUE_CLASS || shape.class_storage != XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE ||
-        shape.size != sizeof(XrtManagedHeader *))) status = XRT_MANAGED_ARGUMENT;
-    if (status == XRT_MANAGED_OK) {
-        XrtManagedHeader *slot;
-        memcpy(&slot, location, sizeof(slot));
-        status = protected_i64_snapshot(slot, output);
-        if (status == XRT_MANAGED_OK) return status;
-    }
+    if (status != XRT_MANAGED_OK) return status;
+    if (xrt_value_plan_view(selected, &shape) != XRT_MANAGED_OK || shape.kind != XRT_VALUE_CLASS ||
+        shape.class_storage != XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE || shape.size != sizeof(*slot))
+        return XRT_MANAGED_ARGUMENT;
+    memcpy(slot, location, sizeof(*slot));
+    return *slot ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+}
+
+/* Failure before producing the snapshot exits the same logical lock scope. */
+XR_FUNC XrtManagedStatus xrt_guarded_slot_read(const XrtManagedHeader *receiver, const XrtValuePlan *plan,
+    uint32_t field, uint32_t release_field, uint32_t nested, bool counted, uint32_t source, int64_t *output) {
+    XrtManagedHeader *slot = NULL;
+    XrtManagedStatus status = output ? xrt_class_protected_slot_borrow(receiver, plan, field, &slot) : XRT_MANAGED_ARGUMENT;
+    if (status == XRT_MANAGED_OK) status = protected_i64_snapshot(slot, output);
+    if (status == XRT_MANAGED_OK) return status;
     bool mask = xrt_native_task_mask_cleanup();
     XR_CHECK(xrt_class_atomic_release(receiver, plan, nested, release_field, counted, source) == XRT_MANAGED_OK,
         "failed snapshot retires its verified logical claim");
@@ -2104,6 +2110,42 @@ XRAY_API int64_t xrt_native_protected_i64_call(XrtManagedHeader *slot,
     xrt_execution_finish_frames(caller, completed);
     xrt_protected_i64_end_write(&call.write);
     if (!completed) xrt_execution_rethrow_take(&failure);
+    return call.result;
+}
+
+typedef struct NativeGuardedSlotWrite {
+    const XrtNativeClassField *field;
+    const XrtValuePlan *plan;
+    int64_t (*entry)(uintptr_t, XrtNativeI64Ref);
+    uintptr_t environment;
+    uint32_t source;
+    int64_t result;
+} NativeGuardedSlotWrite;
+
+static void native_guarded_slot_write(void *context) {
+    NativeGuardedSlotWrite *call = context;
+    XrtManagedHeader *slot = NULL;
+    XrtManagedStatus status = xrt_class_protected_slot_borrow(call->field->instance, call->plan, call->field->field, &slot);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, call->source);
+    call->result = xrt_native_protected_i64_call(slot, call->entry, call->environment, call->source);
+}
+
+XRAY_API int64_t xrt_native_guarded_slot_write(const XrtNativeClassField *field,
+    uint32_t release_field, uint32_t nested, int64_t (*entry)(uintptr_t, XrtNativeI64Ref),
+    uintptr_t environment, uint32_t source) {
+    const XrtBoundClass binding = native_class_bound(field->image, field->type, source);
+    const XrtExecutionFrameBoundary boundary = xrt_execution_frame_boundary(xrt_value_root_current(source));
+    NativeGuardedSlotWrite call = {field, binding.plan, entry, environment, source, 0};
+    XrtExecutionFailure failure = {0};
+    bool completed = xrt_execution_task_guard(native_guarded_slot_write, &call, &failure);
+    xrt_execution_finish_frames(boundary, completed);
+    if (!completed) {
+        bool mask = xrt_native_task_mask_cleanup();
+        XR_CHECK(xrt_class_atomic_release(field->instance, binding.plan, nested, release_field, false, source) == XRT_MANAGED_OK,
+            "a failed protected edit retires its verified writer lock");
+        xrt_native_task_restore_cleanup_mask(mask);
+        xrt_execution_rethrow_take(&failure);
+    }
     return call.result;
 }
 

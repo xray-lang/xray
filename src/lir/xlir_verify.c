@@ -314,6 +314,14 @@ static bool lir_signature_matches(const XrLirModule *m, const XrLirFunctionData 
     return true;
 }
 
+static bool lir_protected_i64_callback(const XrLirModule *m, XrLirType type) {
+    XrLirCallableType signature;
+    return xr_lir_callable_type_view(m, type, &signature) == XR_LIR_OK &&
+        !(signature.flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature.throws && signature.result == XR_LIR_I64 &&
+        signature.parameter_count == 1 && signature.parameters[0].mode == XR_PARAM_REF &&
+        signature.parameters[0].type == XR_LIR_I64_REF && !signature.parameters[0].escaping;
+}
+
 static bool lir_parallel_callback(const XrLirModule *m, XrLirType type, uint32_t count,
     XrLirType parameter, XrLirType result) {
     XrLirCallableType signature;
@@ -736,16 +744,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         }
         case XR_LIR_VALUE_DROP:
             return v->type == XR_LIR_UNIT && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
-        case XR_LIR_PROTECTED_I64_CALL: {
-            XrLirCallableType signature;
+        case XR_LIR_PROTECTED_I64_CALL:
             return !v->callee && !v->bits && !v->edge_count && v->type == XR_LIR_I64 &&
-                v->source.path && v->source.line && v->source.column &&
-                xr_lir_class_storage(m, b) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
-                xr_lir_callable_type_view(m, a, &signature) == XR_LIR_OK &&
-                !(signature.flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature.throws && signature.result == XR_LIR_I64 &&
-                signature.parameter_count == 1 && signature.parameters[0].mode == XR_PARAM_REF &&
-                signature.parameters[0].type == XR_LIR_I64_REF && !signature.parameters[0].escaping;
-        }
+                v->source.path && v->source.line && v->source.column && lir_protected_i64_callback(m, a) &&
+                xr_lir_class_storage(m, b) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
         case XR_LIR_PROTECTED_I64_READ:
             return !v->callee && !v->bits && !v->edge_count && v->type == XR_LIR_I64 &&
                 xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
@@ -1699,7 +1701,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_CHECKED_CLASS_ARRAY_PUSH && v->op != XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 &&
         v->op != XR_LIR_CLASS_ARRAY_PUSH_STATUS &&
         v->op != XR_LIR_MANAGED_FAILURE &&
-        v->op != XR_LIR_CLEANUP_CLASS_BOOL_CLEAR && v->op != XR_LIR_CLEANUP_CLASS_READ_RELEASE && v->op != XR_LIR_GUARDED_CLASS_SLOT_READ && v->op != XR_LIR_CLASS_ATOMIC_I64_RMW &&
+        v->op != XR_LIR_CLEANUP_CLASS_BOOL_CLEAR && v->op != XR_LIR_CLEANUP_CLASS_READ_RELEASE && v->op != XR_LIR_GUARDED_CLASS_SLOT_READ && v->op != XR_LIR_GUARDED_CLASS_SLOT_WRITE && v->op != XR_LIR_CLASS_ATOMIC_I64_RMW &&
         v->op != XR_LIR_STATE_GROUP_INITIALIZE && v->op != XR_LIR_SLICE_CLEANUP &&
         v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
@@ -1709,7 +1711,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO &&
          v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_GENERATOR_NEW && v->op != XR_LIR_CHECKED_DIRECT_CALL &&
-         !xr_lir_guarded_call(v->op) && v->op != XR_LIR_GUARDED_CLASS_SLOT_READ && v->op != XR_LIR_CLASS_I64_REF_CALL && !xr_lir_checked_sync_call(v->op) && v->callee) ||
+         !xr_lir_guarded_call(v->op) && v->op != XR_LIR_GUARDED_CLASS_SLOT_READ && v->op != XR_LIR_GUARDED_CLASS_SLOT_WRITE && v->op != XR_LIR_CLASS_I64_REF_CALL && !xr_lir_checked_sync_call(v->op) && v->callee) ||
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))
         goto invalid;
     if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
@@ -1868,6 +1870,15 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             v->type != XR_LIR_I64 || v->edge_count || f->parameters[0] != v->operands[0] ||
             lir_consumed_formal(f, v->operands[0]) || !xr_lir_class_protected_slot_field(m, f->parameter_types[0], v->bits) ||
             !v->callee || v->callee > m->function_count) goto invalid;
+        return XR_LIR_OK;
+    }
+    if (v->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE) {
+        message = "protected edit requires its receiver, writer registration and exact ref callback";
+        if (!v->source.path || !v->source.line || !v->source.column || f->cleanup_owner || f->consumed_parameter_count ||
+            f->parameter_count != 2 || !v->callee || v->callee > m->function_count || v->edge_count ||
+            f->parameters[0] != v->operands[1] || f->parameters[1] != v->operands[0] ||
+            !xr_lir_class_protected_slot_field(m, f->parameter_types[0], v->bits) || v->type != XR_LIR_I64 ||
+            !lir_protected_i64_callback(m, f->parameter_types[1])) goto invalid;
         return XR_LIR_OK;
     }
     if (xr_lir_guarded_call(v->op)) {
@@ -2363,7 +2374,7 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                  !xr_lir_class_guard_cleanup(m, v->callee, true, NULL)))
                 return xr_lir_internal_error(d, "protected snapshot requires its active registered cleanup",
                     index + 1, b + 1, i + 1, &v->source);
-            if (xr_lir_guarded_call(v->op) &&
+            if ((xr_lir_guarded_call(v->op) || v->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE) &&
                 (!f->has_cleanups || !block->cleanup || block->cleanup->frontier != v->callee ||
                  f->callable_parameter_count != 1 || !f->callable_parameters ||
                  f->callable_parameters[0].parameter != 1 ||
@@ -4150,7 +4161,8 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
                         f + 1, b + 1, i + 1, &v->source);
                     break;
                 }
-                bool guarded = xr_lir_guarded_call(v->op) || v->op == XR_LIR_PROTECTED_I64_CALL;
+                bool guarded = xr_lir_guarded_call(v->op) || v->op == XR_LIR_PROTECTED_I64_CALL ||
+                    v->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE;
                 bool indirect = v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT || guarded;
                 uint32_t callee = indirect && buffer && !guarded ? lir_scoped_target(body, v) : 0;
                 if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE || v->op == XR_LIR_CLASS_I64_REF_CALL || v->op == XR_LIR_CHECKED_DIRECT_CALL ||

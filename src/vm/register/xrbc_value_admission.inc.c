@@ -1356,7 +1356,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_STRING_APPEND_BINDING &&
         a.operation!=XR_RBC_VALUE_FUNCTION_NEW && a.operation!=XR_RBC_VALUE_FUNCTION_CALL &&
         a.operation!=XR_RBC_VALUE_GUARDED_UNIT_CALL && a.operation!=XR_RBC_VALUE_GUARDED_I64_CALL &&
-        a.operation!=XR_RBC_VALUE_GUARDED_I64_READ_CALL && a.operation!=XR_RBC_VALUE_GUARDED_CLASS_SLOT_READ && a.operation!=XR_RBC_VALUE_CLASS_I64_REF_CALL &&
+        a.operation!=XR_RBC_VALUE_GUARDED_CLASS_SLOT_WRITE && a.operation!=XR_RBC_VALUE_GUARDED_I64_READ_CALL && a.operation!=XR_RBC_VALUE_GUARDED_CLASS_SLOT_READ && a.operation!=XR_RBC_VALUE_CLASS_I64_REF_CALL &&
         a.operation!=XR_RBC_VALUE_PARALLEL_RANGE && a.operation!=XR_RBC_VALUE_PARALLEL_MAP &&
         a.operation!=XR_RBC_VALUE_PARALLEL_REDUCE && a.operation!=XR_RBC_VALUE_PARALLEL_MAP_INTO &&
         a.operation!=XR_RBC_VALUE_PARALLEL_PLAN_RANGE && a.operation!=XR_RBC_VALUE_PARALLEL_PLAN_REDUCE &&
@@ -2730,18 +2730,31 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             image->types[slot - 1].class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
             rbc_value_class_release_valid(module, code, cleanup) && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
     }
-    case XR_RBC_VALUE_PROTECTED_I64_CALL: {
+    case XR_RBC_VALUE_GUARDED_CLASS_SLOT_WRITE: case XR_RBC_VALUE_PROTECTED_I64_CALL: {
+        bool guarded = a.operation == XR_RBC_VALUE_GUARDED_CLASS_SLOT_WRITE;
         if (!xr_rbc_module_code_owner(module) || !function->source_ids || function->source_id_count != function->code_count ||
-            !function->source_ids[pc] || a.first || a.count || a.window || !a.index || a.index > module->callable_type_count ||
+            !function->source_ids[pc] || !a.index || a.index > module->callable_type_count ||
             !module->callable_types || a.index != rbc_value_signature(module, code, a.source) ||
             !rbc_value_scalar(code, function, a.result, XR_RBC_BITS) || !rbc_value_inline(module, code, a.other, false))
             return false;
         const XrLirValueHome *slot = rbc_value_home(code, a.other);
         const XrtValueImage *image = xr_rbc_module_value_image(module);
         const XrRbcCallableType *signature = &module->callable_types[a.index - 1];
-        return slot && image && image->types && slot->type && slot->type <= image->type_count &&
-            image->types[slot->type - 1].kind == XRT_VALUE_CLASS &&
-            image->types[slot->type - 1].class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
+        uint32_t type = slot ? slot->type : 0;
+        if (guarded) {
+            if (!rbc_class_read_receiver(module, code, a.other) || !module->function_callable_parameters ||
+                code->parameter_count != 2 || !code->parameters || a.other != code->parameters[0] ||
+                a.source != code->parameters[1]) return false;
+            XrRbcFunctionCallableParameters formals = module->function_callable_parameters[function - module->functions];
+            if (formals.count != 1 || !formals.rows || formals.rows[0].parameter != 1 ||
+                formals.rows[0].contract.mode != XR_PARAM_READ || formals.rows[0].contract.escaping ||
+                !rbc_value_class_release_valid(module, code, (XrRbcValueAccess){.operation=XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR,
+                    .source=a.other, .index=a.count, .other=a.window})) return false;
+            type = rbc_immutable_class_field(image, type, a.first);
+        } else if (a.first || a.count || a.window) return false;
+        return image && image->types && type && type <= image->type_count &&
+            image->types[type - 1].kind == XRT_VALUE_CLASS &&
+            image->types[type - 1].class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
             !(signature->flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature->error_type &&
             signature->result.kind == XR_RBC_CALLABLE_SCALAR && signature->result.type == XR_POD_I64 &&
             signature->parameter_count == 1 && signature->parameters && !signature->parameters[0].escaping &&

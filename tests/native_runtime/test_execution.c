@@ -706,23 +706,37 @@ static void protected_edit_trial(void *data) {
     (void)xrt_native_protected_i64_call(trial->slot, protected_edit, (uintptr_t)trial, 1);
 }
 
+typedef struct GuardedSlotEditTrial {
+    XrtNativeClassField field;
+    ProtectedEditTrial edit;
+} GuardedSlotEditTrial;
+
+static void guarded_slot_edit_trial(void *context) {
+    GuardedSlotEditTrial *trial = context;
+    (void)xrt_native_guarded_slot_write(&trial->field, 1, 0, protected_edit, (uintptr_t)&trial->edit, 1);
+}
+
 static void guarded_slot_snapshot(void) {
-    enum { SLOT_TYPE = 2, WRAPPER_TYPE = 5 };
+    enum { SLOT_TYPE = 2, WRAPPER_TYPE = 5, WRITER_TYPE = 8 };
     static const size_t owned[] = {0, sizeof(void *)};
     static const XrtValueImageSlot fields[] = {{.type=SLOT_TYPE,.name_length=4},
-        {.type=3,.offset=sizeof(void *),.name_offset=4,.name_length=5}};
+        {.type=3,.offset=sizeof(void *),.name_offset=4,.name_length=5},
+        {.type=SLOT_TYPE,.name_length=4},{.type=6,.offset=sizeof(void *),.name_offset=9,.name_length=4}};
     static const XrtValueImageType types[] = {
         {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
         {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=1,
             .class_storage=XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE},
         {.kind=XRT_VALUE_ATOMIC_I64,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
         {.kind=XRT_VALUE_RECORD,.size=2*sizeof(void *),.alignment=alignof(void *),.owned_count=2,.field_count=2},
-        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=4}
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=4},
+        {.kind=XRT_VALUE_ATOMIC_BOOL,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_RECORD,.size=2*sizeof(void *),.alignment=alignof(void *),.owned_count=2,.first_field=2,.field_count=2},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=7}
     };
-    static const XrtValueImage image = {.types=types,.type_count=5,.slots=fields,.slot_count=2,
-        .owned_offsets=owned,.owned_count=2,.names="slotcount",.name_bytes=9};
+    static const XrtValueImage image = {.types=types,.type_count=8,.slots=fields,.slot_count=4,
+        .owned_offsets=owned,.owned_count=2,.names="slotcountheld",.name_bytes=13};
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(xrt_native_managed_root(1), 3, &frame));
+    managed_require(xrt_managed_frame_enter(xrt_native_managed_root(1), 5, &frame));
     xrt_native_protected_i64_create(frame, 0, &image, SLOT_TYPE, 41, 1);
     xrt_native_atomic_i64_new(frame, 1, 2, 1);
     XrtManagedHeader *payload[2] = {0}, *wrapper = NULL;
@@ -755,6 +769,28 @@ static void guarded_slot_snapshot(void) {
     CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
     xrt_execution_failure_drop(&failure);
     CHECK(xrt_native_protected_i64_read(trial.slot, 1) == 46);
+
+    XrtManagedHeader *pair[] = {payload[0], NULL}, *writer_owner = NULL;
+    xrt_native_atomic_bool_new(frame, 3, true, 1);
+    managed_require(xrt_managed_slot_borrow(frame, 3, &pair[1]));
+    xrt_native_class_create(frame, 4, &image, WRITER_TYPE, pair, 1);
+    managed_require(xrt_managed_slot_borrow(frame, 4, &writer_owner));
+    GuardedSlotEditTrial scoped = {.field={writer_owner, &image, WRITER_TYPE, 0}, .edit={.slot=payload[0]}};
+    CHECK(xrt_native_guarded_slot_write(&scoped.field, 1, 0, protected_edit, (uintptr_t)&scoped.edit, 1) == 58);
+    CHECK(xrt_native_atomic_bool_load(pair[1], XR_ORDER_ACQUIRE, 1));
+    scoped.edit.panic = true;
+    CHECK(!xrt_execution_task_guard(guarded_slot_edit_trial, &scoped, &failure) && scoped.edit.entries == 2);
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!xrt_native_atomic_bool_load(pair[1], XR_ORDER_ACQUIRE, 1));
+    CHECK(xrt_native_protected_i64_read(payload[0], 1) == 50);
+    xrt_native_atomic_bool_store(pair[1], true, XR_ORDER_RELEASE, 1);
+    managed_require(xrt_protected_i64_begin_read(payload[0], &reader));
+    CHECK(!xrt_execution_task_guard(guarded_slot_edit_trial, &scoped, &failure) && scoped.edit.entries == 2);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!xrt_native_atomic_bool_load(pair[1], XR_ORDER_ACQUIRE, 1) && *reader.value == 50);
+    xrt_protected_i64_end_read(&reader);
     managed_require(xrt_managed_frame_leave(xrt_native_managed_root(1), frame));
 }
 

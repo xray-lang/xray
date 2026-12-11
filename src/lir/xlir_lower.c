@@ -2032,7 +2032,8 @@ static void lower_local_use(const XrXirFunction *f, const XrXirInstruction *user
     XrXirOp producer = f->instructions[index].op;
     bool direct;
     if (producer == XR_XIR_CONST_STRING) direct = user->op == XR_XIR_PRINT && user->args[1] == 1;
-    else if (producer == XR_XIR_CLASS_GET) direct = (lower_atomic_fetch_rmw(user) || user->op == XR_XIR_PROTECTED_SLOT_READ) && !ordinal;
+    else if (producer == XR_XIR_CLASS_GET) direct = (lower_atomic_fetch_rmw(user) || user->op == XR_XIR_PROTECTED_SLOT_READ ||
+        user->op == XR_XIR_PROTECTED_SLOT_REF) && !ordinal;
     else return;
     uses[index] = direct && local && !uses[index] ? 1 : 2;
 }
@@ -2067,7 +2068,7 @@ static uint8_t *lower_local_uses(Lower *c, const XrXirFunction *f) {
             } else {
                 uint32_t count = op->op == XR_XIR_RETURN ? f->result != XR_XIR_UNIT : arity[op->op];
                 for (uint32_t a = 0; a < count; ++a) {
-                    bool local = op->op == XR_XIR_PROTECTED_SLOT_READ && i > block->first &&
+                    bool local = (op->op == XR_XIR_PROTECTED_SLOT_READ || op->op == XR_XIR_PROTECTED_SLOT_REF) && i > block->first &&
                         op->args[a] == f->parameter_count + i - 1;
                     lower_local_use(f, op, a, op->args[a], local, uses);
                 }
@@ -2723,24 +2724,36 @@ static bool lower_class_i64_atomic_field(const Lower *c, const XrXirFunction *f,
         lower_cleanup_class_receiver(c, f);
 }
 
-/* A snapshot under a single defer borrows its slot directly from an
- * immutable receiver field. No temporary handle is retained before the
- * checked snapshot can retire the registration on failure. */
+/* A read or write under one defer borrows its slot from an immutable receiver
+ * field. The fused operation owns every failure from that access onwards. */
 static const XrXirInstruction *lower_guarded_slot_field(const Lower *c, const XrXirFunction *f,
     uint32_t b, const XrXirInstruction *op, const uint8_t *uses) {
     const XrXirBlock *block = &f->blocks[b];
     uint32_t at = (uint32_t)(op - f->instructions);
     if (!uses || !block->frontier || !lower_cleanup_class_receiver(c, f)) return NULL;
-    if (op->op == XR_XIR_PROTECTED_SLOT_READ && at > block->first) --at;
+    if (op->op == XR_XIR_CALL_INDIRECT) {
+        if (at - block->first < 2) return NULL;
+        at -= 2;
+    } else if (op->op == XR_XIR_PROTECTED_SLOT_READ || op->op == XR_XIR_PROTECTED_SLOT_REF) {
+        if (at == block->first) return NULL;
+        --at;
+    }
     if (at + 1 >= block->first + block->count || uses[at] != 1) return NULL;
-    const XrXirInstruction *field = &f->instructions[at], *read = field + 1;
+    const XrXirInstruction *field = &f->instructions[at], *slot = field + 1;
+    bool write = slot->op == XR_XIR_PROTECTED_SLOT_REF;
+    if (write) {
+        if (at + 2 >= block->first + block->count || f->parameter_count != 2 ||
+            xr_xir_cell_element(c->source->types, slot->type) != XR_XIR_I64) return NULL;
+        const XrXirInstruction *call = slot + 1;
+        if (call->op != XR_XIR_CALL_INDIRECT || call->immediate != 1 || call->args[1] != 1 ||
+            call->type != XR_XIR_I64 || f->operands[call->args[0]] != f->parameter_count + at + 1) return NULL;
+    } else if (slot->op != XR_XIR_PROTECTED_SLOT_READ || slot->type != XR_XIR_I64 || op->op == XR_XIR_CALL_INDIRECT) return NULL;
     uint32_t parent, handler;
     if (field->op != XR_XIR_CLASS_GET || field->args[0] || field->immediate < 0 ||
-        read->op != XR_XIR_PROTECTED_SLOT_READ || read->type != XR_XIR_I64 ||
-        read->args[0] != f->parameter_count + at || (op != field && op != read) ||
+        slot->args[0] != f->parameter_count + at ||
         !xr_lir_class_protected_slot_field(c->module, lower_type(c, f->parameters[0]), (uint64_t)field->immediate) ||
         xr_xir_cleanup_frontier(f, block->frontier, &parent, &handler) != XR_XIR_OK || parent || handler ||
-        !lower_class_release_chain(c, f, block->frontier, true)) return NULL;
+        !lower_class_release_chain(c, f, block->frontier, !write)) return NULL;
     return field;
 }
 
@@ -3489,7 +3502,8 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
         if (lower_cleanup_class_array_place(c, f, op) || lower_cleanup_class_array_edit(c, f, frontier, op) ||
             lower_cleanup_class_i64_field(c, f, op) || lower_cleanup_class_shift_result(c, f, frontier, op))
             return true;
-        if (op->op == XR_XIR_CLASS_GET || op->op == XR_XIR_PROTECTED_SLOT_READ) {
+        if (op->op == XR_XIR_CLASS_GET || op->op == XR_XIR_PROTECTED_SLOT_READ ||
+            op->op == XR_XIR_PROTECTED_SLOT_REF || op->op == XR_XIR_CALL_INDIRECT) {
             if (!*local_uses) *local_uses = lower_local_uses(c, f);
             if (lower_guarded_slot_field(c, f, block, op, *local_uses)) return true;
         }
@@ -6427,8 +6441,20 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     if (op->op == XR_XIR_CALL_INDIRECT && i > f->source->blocks[b].first && op->args[1] == 1 &&
         f->source->operands[op->args[0]] == f->source->parameter_count + i - 1 &&
         op[-1].op == XR_XIR_PROTECTED_SLOT_REF) {
-        if (f->source->blocks[b].frontier || op->type != XR_XIR_I64)
-            return lower_unsupported(c, "protected scalar write callback result or cleanup frontier");
+        if (op->type != XR_XIR_I64)
+            return lower_unsupported(c, "protected scalar write callback result");
+        uint32_t frontier = f->source->blocks[b].frontier;
+        if (frontier) {
+            const XrXirInstruction *field = lower_guarded_slot_field(c, f->source, b, op, f->local_uses);
+            if (!field) return lower_unsupported(c, "protected edit requires an immutable slot and a single writer release");
+            XrLirValue operands[2];
+            if (!lower_value(f, (uint32_t)op->immediate, &operands[0]) ||
+                !lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &operands[1]))) return false;
+            XrLirInstruction call = {.op=XR_LIR_GUARDED_CLASS_SLOT_WRITE, .type=XR_LIR_I64,
+                .operands=operands, .operand_count=2, .bits=(uint64_t)field->immediate, .source=lower_source(c),
+                .callee=lower_cleanup_target(f, &f->source->instructions[frontier - 1])};
+            return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[f->source->parameter_count + i]));
+        }
         XrLirValue operands[2];
         if (!lower_value(f, (uint32_t)op->immediate, &operands[0]) ||
             !lower_value(f, op[-1].args[0], &operands[1])) return false;
