@@ -57,11 +57,11 @@ def main():
         run(command, work)
         return run([product], work)
 
+    # POSIX lock helpers have internal linkage in an amalgamation. Include their
+    # implementation first so its feature macros also precede system headers.
+    if os.name != 'nt':
+        runtime_sources.insert(0, source / 'src/os/unix/thread_unix.c')
     objects = [compile_file(path, path.stem, private=True) for path in runtime_sources]
-    # The owner lock waits through the POSIX thread primitives; Windows locks are inline.
-    platform_objects = [] if args.kind == 'msvc' else [
-        compile_file(source / 'src/os/unix/thread_unix.c', 'thread_unix', private=True)]
-    objects += platform_objects
     clients = {}
     for name, cpp in [('managed_public_client', False), ('managed_public_cpp', True)]:
         path = source / 'tests/native_runtime' / (name + ('.cpp' if cpp else '.c'))
@@ -72,7 +72,7 @@ def main():
         '#include ' + json.dumps(path.as_posix()) + '\n' for path in runtime_sources), encoding='ascii')
     amalg_object = compile_file(amalg, 'managed_amalg', private=True)
     for name, (client, expected) in clients.items():
-        actual = link_and_run(name + '-amalgamated', client, [amalg_object, *platform_objects])
+        actual = link_and_run(name + '-amalgamated', client, [amalg_object])
         if actual != expected:
             raise AssertionError(f'{name}: separate and amalgamated client output differs: {expected!r} != {actual!r}')
     print('public-only C11 and opaque C++ clients match across separate and amalgamated implementations', flush=True)
