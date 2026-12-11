@@ -1,6 +1,9 @@
 """Exercise Net Task transfers before and after the stdlib exposes Sendable."""
 
 import argparse
+import os
+import socketserver
+import threading
 from pathlib import Path
 import subprocess
 import sys
@@ -8,6 +11,13 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.net_transfer import prepare_stdlib
+
+
+class DatagramReply(socketserver.BaseRequestHandler):
+    def handle(self):
+        marker, sock = self.request
+        if marker == bytes([73]):
+            sock.sendto(bytes([74]), self.client_address)
 
 
 def main():
@@ -25,11 +35,19 @@ def main():
         private = Path(temp)
         stdlib = private / "stdlib"
         prepare_stdlib(source, stdlib)
-        result = subprocess.run([
-            sys.executable, "-X", "utf8", str(source / "tests/cli/run_lir_invoke_try_assert.py"),
-            "--binary", str(args.binary.resolve()), "--root", str(private),
-            "--compiler", args.compiler, "--fixtures", str(fixtures), "--output", str(output),
-        ])
+        with socketserver.UDPServer(("127.0.0.1", 0), DatagramReply) as peer:
+            environment = dict(os.environ, XRAY_TEST_NET_UDP_PORT=str(peer.server_address[1]))
+            worker = threading.Thread(target=peer.serve_forever)
+            worker.start()
+            try:
+                result = subprocess.run([
+                    sys.executable, "-X", "utf8", str(source / "tests/cli/run_lir_invoke_try_assert.py"),
+                    "--binary", str(args.binary.resolve()), "--root", str(private),
+                    "--compiler", args.compiler, "--fixtures", str(fixtures), "--output", str(output),
+                ], env=environment)
+            finally:
+                peer.shutdown()
+                worker.join()
     return result.returncode
 
 
