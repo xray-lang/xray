@@ -151,9 +151,9 @@ static XrLirModule *make_loop(void) {
     OK(xr_lir_module_finish(m, NULL));
     return m;
 }
-static void print_value(XrLirModule *m, XrLirBlock b, XrLirFunction print, uint64_t bits) {
+static void print_value(XrLirModule *m, XrLirBlock b, uint64_t bits) {
     XrLirValue value = test_constant(m, b, XR_LIR_I64, bits);
-    XrLirInstruction call = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT, .callee = print,
+    XrLirInstruction call = {.op = XR_LIR_PRINT, .type = XR_LIR_UNIT,
         .operands = &value, .operand_count = 1, .source = {"effects.xr", 10, (uint32_t)bits, 1, (uint32_t)bits, 2}};
     OK(xr_lir_emit_effect(m, b, &call));
 }
@@ -161,20 +161,19 @@ static XrLirModule *make_effects(void) {
     XrLirModule *m = NULL; OK(xr_lir_module_create(NULL, &m));
     XrLirFunction root = test_function(m, "root", NULL, 0, XR_LIR_I64);
     XrLirFunction helper = test_function(m, "helper", NULL, 0, XR_LIR_I64);
-    XrLirFunction print = test_print_declaration(m);
     XrLirBlock entry = test_block(m, root, NULL, 0), done = test_block(m, root, NULL, 0);
     XrLirBlock dead = test_block(m, root, NULL, 0), body = test_block(m, helper, NULL, 0);
     OK(xr_lir_set_entry(m, root, entry)); OK(xr_lir_set_entry(m, helper, body));
-    print_value(m, entry, print, 1);
+    print_value(m, entry, 1);
     XrLirInstruction call = {.op = XR_LIR_CALL, .type = XR_LIR_I64, .callee = helper,
         .source = {"effects.xr", 10, 2, 1, 2, 2}};
     XrLirValue unused; OK(xr_lir_emit_value(m, entry, &call, &unused));
     XrLirValue yes = test_constant(m, entry, XR_LIR_I1, 1);
     conditional(m, entry, yes, (XrLirEdge){done, NULL, 0}, (XrLirEdge){dead, NULL, 0});
-    print_value(m, dead, print, 99); test_branch(m, dead, done, NULL, 0);
-    print_value(m, done, print, 3);
+    print_value(m, dead, 99); test_branch(m, dead, done, NULL, 0);
+    print_value(m, done, 3);
     test_return(m, done, test_constant(m, done, XR_LIR_I64, 0));
-    print_value(m, body, print, 2);
+    print_value(m, body, 2);
     test_return(m, body, test_constant(m, body, XR_LIR_I64, 7));
     OK(xr_lir_module_finish(m, NULL));
     return m;
@@ -287,7 +286,7 @@ static void test_api_and_graph(void) {
     CHECK(xr_lir_sccp(m, &out) == XR_LIR_INVALID_ARGUMENT && out == occupied);
     CHECK(xr_lir_module_is_readable(m));
     xr_lir_module_destroy(out); xr_lir_module_destroy(m);
-    m = NULL; OK(xr_lir_module_create(NULL, &m)); test_print_declaration(m);
+    m = NULL; OK(xr_lir_module_create(NULL, &m)); test_clock_declaration(m);
     OK(xr_lir_module_finish(m, NULL)); out = NULL; OK(xr_lir_sccp(m, &out));
     CHECK(xr_lir_function_count(out) == 1); xr_lir_module_destroy(out); xr_lir_module_destroy(m);
     m = optimize_and_retire(make_fold());
@@ -303,7 +302,8 @@ static void test_api_and_graph(void) {
     m = optimize_and_retire(make_loop()); CHECK(blocks_in(m, 0) == 4 && count_op(m, 0, XR_LIR_CONDBR) == 1);
     xr_lir_module_destroy(m);
     m = optimize_and_retire(make_effects());
-    CHECK(blocks_in(m, 0) == 2 && count_op(m, 0, XR_LIR_CALL) == 3 && count_op(m, 1, XR_LIR_CALL) == 1);
+    CHECK(blocks_in(m, 0) == 2 && count_op(m, 0, XR_LIR_CALL) == 1 && count_op(m, 0, XR_LIR_PRINT) == 2 &&
+        count_op(m, 1, XR_LIR_PRINT) == 1);
     XrLirInstructionView first = instruction_at(m, 0, 0, 1), unused = instruction_at(m, 0, 0, 2);
     CHECK(first.source.line == 1 && unused.source.line == 2 && unused.type == XR_LIR_I64 && unused.result);
     CHECK(first.source.path_length == 10 && !memcmp(first.source.path, "effects.xr", 10));
@@ -332,9 +332,9 @@ int main(int argc, char **argv) {
             CHECK(run_vm(optimize_and_retire(make_case(names[i]))) == answers[i]);
         }
         uint64_t n = 12;
-        CHECK(run_vm_function(optimize_and_retire(test_fib()), 1, &n, 1) == 144);
+        CHECK(run_vm_function(optimize_and_retire(test_fib()), 0, &n, 1) == 144);
         n = 100;
-        CHECK(run_vm_function(optimize_and_retire(test_sum()), 1, &n, 1) == 4950);
+        CHECK(run_vm_function(optimize_and_retire(test_sum()), 0, &n, 1) == 4950);
         puts("Sparse integer propagation and owned reconstruction passed");
         return 0;
     }

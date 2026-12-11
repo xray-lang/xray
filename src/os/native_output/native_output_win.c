@@ -14,6 +14,7 @@
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <windows.h>
 
 static bool broken_pipe(DWORD code) {
@@ -51,4 +52,29 @@ XR_FUNCDEF XrtIoResult xrt_io_write(unsigned stream, const char *bytes, size_t l
         length -= written;
     }
     return (XrtIoResult){0};
+}
+
+/* One WriteFile per buffer keeps a short line in a single write. */
+XR_FUNCDEF XrtIoResult xrt_io_write_spans(unsigned stream, XrtIoSpan *spans, size_t count) {
+    char buffer[4096];
+    size_t used = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const XrtIoSpan span = spans[i];
+        if (!span.length) continue;
+        if (span.length > sizeof buffer - used) {
+            if (used) {
+                XrtIoResult result = xrt_io_write(stream, buffer, used);
+                if (result.failed) return result;
+                used = 0;
+            }
+            if (span.length > sizeof buffer) {
+                XrtIoResult result = xrt_io_write(stream, span.bytes, span.length);
+                if (result.failed) return result;
+                continue;
+            }
+        }
+        memcpy(buffer + used, span.bytes, span.length);
+        used += span.length;
+    }
+    return used ? xrt_io_write(stream, buffer, used) : (XrtIoResult){0};
 }

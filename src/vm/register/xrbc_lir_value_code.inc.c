@@ -816,7 +816,27 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation=XR_RBC_VALUE_ARRAY_UNHOLD;
         access.window=c->slots[i->operands[0]];
         break;
-    case XR_LIR_STRING_PRINT: access.operation = XR_RBC_VALUE_STRING_PRINT; break;
+    case XR_LIR_PRINT: {
+        /* Only a line with a String operand needs typed code; a line of
+         * scalars is one PRINT word. The span holds ids, then kinds. */
+        bool text = false;
+        for (uint32_t a = 0; a < i->operand_count; ++a)
+            text |= rbc_lir_value_type(c, i->operands[a]) == XR_LIR_STRING;
+        if (!text) return true;
+        if (i->operand_count > UINT32_MAX / 2)
+            return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "print operands exceed typed arguments");
+        uint32_t *line = xr_malloc((size_t)i->operand_count * 2 * sizeof(*line));
+        if (!line) return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate print operands");
+        for (uint32_t a = 0; a < i->operand_count; ++a) {
+            line[a] = i->operands[a];
+            line[i->operand_count + a] = rbc_lir_print_kind(rbc_lir_value_type(c, i->operands[a]));
+        }
+        access = (XrRbcValueAccess){.operation = XR_RBC_VALUE_PRINT, .count = i->operand_count};
+        bool stored = rbc_lir_value_arguments(c, line, i->operand_count * 2, &access.first);
+        xr_free(line);
+        if (!stored) return false;
+        break;
+    }
     case XR_LIR_STRING_LEN: case XR_LIR_STRING_HELD_LEN: access.operation = XR_RBC_VALUE_STRING_LENGTH; break;
     case XR_LIR_STRING_HOLD: access.operation = XR_RBC_VALUE_STRING_HOLD; break;
     case XR_LIR_STRING_UNHOLD: access.operation = XR_RBC_VALUE_STRING_UNHOLD; break;

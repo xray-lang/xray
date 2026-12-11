@@ -16,6 +16,7 @@
 #include "base/xmalloc.h"
 #include <inttypes.h>
 
+/* Counts calls to `callee`, or PRINT instructions when callee is zero. */
 static size_t calls_to(XrLirModule *m, uint32_t ordinal, uint32_t callee) {
     XrLirFunction f; XrLirFunctionView fv; size_t count = 0;
     OK(xr_lir_function_at(m, ordinal, &f)); OK(xr_lir_function_view(m, f, &fv));
@@ -24,7 +25,7 @@ static size_t calls_to(XrLirModule *m, uint32_t ordinal, uint32_t callee) {
         OK(xr_lir_block_at(m, f, b, &block)); OK(xr_lir_block_view(m, block, &bv));
         for (uint32_t n = 0; n < bv.instruction_count; ++n) {
             XrLirInstructionView v; OK(xr_lir_instruction_view(m, block, n, &v));
-            count += v.op == XR_LIR_CALL && v.callee == callee;
+            count += callee ? v.op == XR_LIR_CALL && v.callee == callee : v.op == XR_LIR_PRINT;
         }
     }
     return count;
@@ -63,8 +64,8 @@ static XrLirValue call_value(XrLirModule *m, XrLirBlock b, XrLirFunction callee,
         .source = {"caller.xr", 9, 4, 1, 4, 7}};
     OK(xr_lir_emit_value(m, b, &v, &result)); return result;
 }
-static void output_value(XrLirModule *m, XrLirBlock b, XrLirFunction print, XrLirValue value, uint32_t line) {
-    XrLirInstruction v = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT, .callee = print,
+static void output_value(XrLirModule *m, XrLirBlock b, XrLirValue value, uint32_t line) {
+    XrLirInstruction v = {.op = XR_LIR_PRINT, .type = XR_LIR_UNIT,
         .operands = &value, .operand_count = 1, .source = {"callee.xr", 9, line, 1, line, 5}};
     OK(xr_lir_emit_effect(m, b, &v));
 }
@@ -123,21 +124,20 @@ static XrLirModule *make_nested(void) {
 static XrLirModule *make_effects(void) {
     XrLirModule *m = NULL; OK(xr_lir_module_create(NULL, &m));
     XrLirFunction root = test_function(m, "root", NULL, 0, XR_LIR_I64);
-    XrLirFunction helper = test_function(m, "unit", NULL, 0, XR_LIR_UNIT), print = test_print_declaration(m);
+    XrLirFunction helper = test_function(m, "unit", NULL, 0, XR_LIR_UNIT);
     XrLirBlock a = test_block(m, root, NULL, 0), b = test_block(m, helper, NULL, 0);
     OK(xr_lir_set_entry(m, root, a)); OK(xr_lir_set_entry(m, helper, b));
-    output_value(m, a, print, test_constant(m, a, XR_LIR_I64, 1), 1);
+    output_value(m, a, test_constant(m, a, XR_LIR_I64, 1), 1);
     XrLirInstruction call = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT, .callee = helper,
         .source = {"caller.xr", 9, 4, 1, 4, 7}}; OK(xr_lir_emit_effect(m, a, &call));
-    output_value(m, a, print, test_constant(m, a, XR_LIR_I64, 3), 3);
+    output_value(m, a, test_constant(m, a, XR_LIR_I64, 3), 3);
     test_return(m, a, test_constant(m, a, XR_LIR_I64, 0));
-    output_value(m, b, print, test_constant(m, b, XR_LIR_I64, 2), 2);
+    output_value(m, b, test_constant(m, b, XR_LIR_I64, 2), 2);
     test_return(m, b, (XrLirValue){0}); OK(xr_lir_module_finish(m, NULL)); return m;
 }
 static XrLirModule *make_loop(void) {
     XrLirModule *m = NULL; OK(xr_lir_module_create(NULL, &m)); XrLirType type = XR_LIR_I64;
     XrLirFunction root = test_function(m, "root", NULL, 0, type), helper = test_function(m, "step", &type, 1, type);
-    XrLirFunction print = test_print_declaration(m);
     XrLirBlock entry = test_block(m, root, NULL, 0), loop = test_block(m, root, &type, 1);
     XrLirBlock body = test_block(m, root, NULL, 0), done = test_block(m, root, NULL, 0);
     XrLirBlock callee = test_block(m, helper, NULL, 0);
@@ -146,12 +146,12 @@ static XrLirModule *make_loop(void) {
     test_branch(m, entry, loop, &zero, 1); OK(xr_lir_block_parameter(m, loop, 0, &i));
     XrLirValue cond = test_binary(m, loop, XR_LIR_ICMP, i, limit, XR_LIR_LT);
     conditional(m, loop, cond, (XrLirEdge){body, NULL, 0}, (XrLirEdge){done, NULL, 0});
-    output_value(m, body, print, i, 1); XrLirValue next = call_value(m, body, helper, i);
+    output_value(m, body, i, 1); XrLirValue next = call_value(m, body, helper, i);
     test_branch(m, body, loop, &next, 1);
-    output_value(m, done, print, i, 3); test_return(m, done, zero);
+    output_value(m, done, i, 3); test_return(m, done, zero);
     OK(xr_lir_function_parameter(m, helper, 0, &n));
     XrLirValue ten = test_constant(m, callee, type, 10), one = test_constant(m, callee, type, 1);
-    output_value(m, callee, print, test_binary(m, callee, XR_LIR_ADD, n, ten, XR_LIR_PREDICATE_NONE), 2);
+    output_value(m, callee, test_binary(m, callee, XR_LIR_ADD, n, ten, XR_LIR_PREDICATE_NONE), 2);
     test_return(m, callee, test_binary(m, callee, XR_LIR_ADD, n, one, XR_LIR_PREDICATE_NONE));
     OK(xr_lir_module_finish(m, NULL)); return m;
 }
@@ -200,7 +200,7 @@ static void test_structure(void) {
     m = inline_and_retire(make_twice(20)); CHECK(calls_to(m, 0, 2) > 0 && calls_to(m, 0, 2) < 20); xr_lir_module_destroy(m);
     m = inline_and_retire(make_nested()); CHECK(calls_to(m, 0, 2) == 0 && calls_to(m, 0, 3) == 1);
     CHECK(calls_to(m, 1, 3) == 0); xr_lir_module_destroy(m);
-    m = inline_and_retire(make_effects()); CHECK(calls_to(m, 0, 2) == 0 && calls_to(m, 0, 3) == 3);
+    m = inline_and_retire(make_effects()); CHECK(calls_to(m, 0, 2) == 0 && calls_to(m, 0, 0) == 3);
     XrLirFunction root; XrLirFunctionView fv; OK(xr_lir_function_at(m, 0, &root)); OK(xr_lir_function_view(m, root, &fv));
     for (uint32_t b = 0; b < fv.block_count; ++b) {
         XrLirBlock block; XrLirBlockView view; OK(xr_lir_block_at(m, root, b, &block)); OK(xr_lir_block_view(m, block, &view));
@@ -219,7 +219,7 @@ static void test_noreturn_and_api(void) {
     OK(xr_lir_module_finish(m, NULL)); OK(xr_lir_inline(m, &out)); XrLirModule *occupied = out;
     CHECK(xr_lir_inline(m, &out) == XR_LIR_INVALID_ARGUMENT && out == occupied);
     xr_lir_module_destroy(out); xr_lir_module_destroy(m); m = NULL; OK(xr_lir_module_create(NULL, &m));
-    test_print_declaration(m); OK(xr_lir_module_finish(m, NULL)); out = NULL; OK(xr_lir_inline(m, &out));
+    test_clock_declaration(m); OK(xr_lir_module_finish(m, NULL)); out = NULL; OK(xr_lir_inline(m, &out));
     CHECK(xr_lir_function_count(out) == 1); xr_lir_module_destroy(out); xr_lir_module_destroy(m);
     m = NULL; OK(xr_lir_module_create(NULL, &m));
     XrLirFunction root = test_function(m, "root", NULL, 0, XR_LIR_UNIT), spin = test_function(m, "spin", NULL, 0, XR_LIR_UNIT);
@@ -301,8 +301,8 @@ int main(int argc, char **argv) {
             CHECK(run_function(make_case(names[i]), 0, NULL, 0) == answers[i]);
             CHECK(run_function(inline_and_retire(make_case(names[i])), 0, NULL, 0) == answers[i]);
         }
-        uint64_t n = 12; CHECK(run_function(inline_and_retire(test_fib()), 1, &n, 1) == 144);
-        n = 100; CHECK(run_function(inline_and_retire(test_sum()), 1, &n, 1) == 4950);
+        uint64_t n = 12; CHECK(run_function(inline_and_retire(test_fib()), 0, &n, 1) == 144);
+        n = 100; CHECK(run_function(inline_and_retire(test_sum()), 0, &n, 1) == 4950);
         puts("Bounded call expansion, stable prefixes and ownership passed"); return 0;
     }
     CHECK(argc == 3 || argc == 4); XrLirModule *m = make_case(argv[1]);

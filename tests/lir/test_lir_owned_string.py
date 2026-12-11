@@ -172,21 +172,21 @@ static XrtManagedStatus observed_locations(XrtManagedRoot *root, const XrtManage
 }
 '''
     if watch_f64:
-        text += r'''static unsigned negative_zero_created;
+        # Interpolation and display() bill each f64 String they create;
+        # print(-0.0) formats the scalar itself and creates none.
+        text += r'''static unsigned f64_created;
 static void observed_f64(XrtManagedFrame *frame, size_t slot, uint64_t bits, uint32_t source) {
     XrtBillingOwner *billing = NULL;
     if (xrt_native_values_prepare(xrt_value_root_active(), &billing) != XRT_MANAGED_OK) abort();
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_native_string_f64_create(frame, slot, bits, source);
-    if (bits == UINT64_C(0x8000000000000000)) {
-        XrtManagedHeader *header = NULL;
-        if (xrt_managed_slot_borrow(frame, slot, &header) != XRT_MANAGED_OK || !header) abort();
-        const XrtStringBacking *value = (const XrtStringBacking *)header;
-        XrtBillingStats after = xrt_billing_owner_stats(billing);
-        if (value->length != 4 || memcmp(value->bytes, "-0.0", 4) ||
-            after.bytes <= before.bytes || after.blocks <= before.blocks) abort();
-        ++negative_zero_created;
-    }
+    XrtManagedHeader *header = NULL;
+    if (xrt_managed_slot_borrow(frame, slot, &header) != XRT_MANAGED_OK || !header) abort();
+    const XrtStringBacking *value = (const XrtStringBacking *)header;
+    XrtBillingStats after = xrt_billing_owner_stats(billing);
+    if (bits == UINT64_C(0x8000000000000000) || !value->length ||
+        after.bytes <= before.bytes || after.blocks <= before.blocks) abort();
+    ++f64_created;
 }
 #define xrt_native_string_f64_create(frame,slot,bits,source) observed_f64((frame),(slot),(bits),(source))
 '''
@@ -231,7 +231,7 @@ static void observe(void *data) {
     if minimum_frames:
         text += f'    if (left - before < {minimum_frames}u) abort();\n'
     if watch_f64:
-        text += '    if (negative_zero_created != o->visits + 1) abort();\n'
+        text += '    if (f64_created != 4 * (o->visits + 1)) abort();\n'
     text += r'''    ++o->visits;
 }
 int main(void) {

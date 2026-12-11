@@ -1277,7 +1277,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_TASK_OWNER_SPAWN && a.operation!=XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE &&
         a.operation!=XR_RBC_VALUE_TASK_ERROR && a.operation!=XR_RBC_VALUE_SCOPE_ERROR &&
         a.operation!=XR_RBC_VALUE_GENERATOR_NEW && a.operation!=XR_RBC_VALUE_CHANNEL_MERGE &&
-        (a.first || a.count || a.window)) return false;
+        a.operation!=XR_RBC_VALUE_PRINT && (a.first || a.count || a.window)) return false;
     if (a.operation!=XR_RBC_VALUE_STRING_LITERAL && a.operation!=XR_RBC_VALUE_STATE_CONSTRUCT &&
         a.operation!=XR_RBC_VALUE_STATE_INITIALIZE && a.operation!=XR_RBC_VALUE_STATE_GROUP_INITIALIZE &&
         a.operation!=XR_RBC_VALUE_CALL && a.operation!=XR_RBC_VALUE_TASK_OWNER_SPAWN &&
@@ -1620,8 +1620,18 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.result && !a.other && !rbc_value_cell(module,code,a.source,false) && rbc_value_owner(module,code,a.source,false) &&
             !rbc_value_home(code,a.source)->parameter &&
             (!rbc_value_function(module,code,a.source,false) || rbc_value_home(code,a.source)->owner_count==1);
-    case XR_RBC_VALUE_STRING_PRINT:
-        return !a.result && !a.other && rbc_value_string(module,code,a.source,false);
+    case XR_RBC_VALUE_PRINT: {
+        if (a.result || a.source || a.other || a.index || a.window || !a.count || !code->arguments ||
+            a.first > code->argument_count || a.count > (code->argument_count - a.first) / 2) return false;
+        const uint32_t *line = rbc_value_arguments(code, a);
+        for (uint32_t p = 0; p < a.count; ++p) {
+            uint32_t kind = line[a.count + p];
+            if (kind >= XR_RBC_PRINT_KIND_COUNT || !(kind == XR_RBC_PRINT_STRING ?
+                    rbc_value_string_borrow_operand(module, code, line[p]) :
+                    rbc_value_scalar(code, function, line[p], XR_RBC_BITS))) return false;
+        }
+        return true;
+    }
     case XR_RBC_VALUE_ASSERT_CONDITION:
         return !a.result && !a.index && rbc_value_scalar(code,function,a.source,XR_RBC_BITS) &&
             rbc_value_string_borrow_operand(module,code,a.other);

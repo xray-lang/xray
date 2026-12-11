@@ -191,15 +191,9 @@ static void small_result(bool unit) {
 }
 static void output_call(const char *kind) {
     XrLirBlock b = root_block();
-    XrLirType i64 = XR_LIR_I64;
-    XrLirFunction print;
-    XrLirFunctionSpec spec = {.name = "xrt_print_i64", .name_length = 13,
-        .parameters = &i64, .parameter_count = 1, .result = XR_LIR_UNIT,
-        .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_PRINT_I64};
-    OK(xr_lir_declare_function(module, &spec, &print));
     XrLirValue value = constant(b, XR_LIR_I64, 5);
-    XrLirInstruction call = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT,
-        .callee = print, .operands = &value, .operand_count = 1};
+    XrLirInstruction call = {.op = XR_LIR_PRINT, .type = XR_LIR_UNIT,
+        .operands = &value, .operand_count = 1};
     if (strcmp(kind, "output-unknown")) {
         static const char path[] = "odd\"\\\303\251\n.xr";
         call.source = (XrLirSource) {path, sizeof(path) - 1, 4, 3, 4, 3};
@@ -237,15 +231,10 @@ static void typed_output(const char *name) {
     XrLirFunction initialize = function("initializer", NULL, 0, XR_LIR_UNIT);
     XrLirBlock init = block(initialize, NULL, 0);
     OK(xr_lir_set_entry(module, initialize, init));
-    XrLirFunction print;
-    XrLirFunctionSpec spec = {.name = "xrt_print_i64", .name_length = 13,
-        .parameters = &i64, .parameter_count = 1, .result = XR_LIR_UNIT,
-        .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_PRINT_I64};
-    OK(xr_lir_declare_function(module, &spec, &print));
     XrLirValue value = constant(init, i64, 5);
     static const char path[] = "typed-root.xr";
-    XrLirInstruction output = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT,
-        .callee = print, .operands = &value, .operand_count = 1,
+    XrLirInstruction output = {.op = XR_LIR_PRINT, .type = XR_LIR_UNIT,
+        .operands = &value, .operand_count = 1,
         .source = {path, sizeof(path) - 1, 2, 1, 2, 1}};
     OK(xr_lir_emit_effect(module, init, &output));
     ret(init, (XrLirValue) {0});
@@ -408,13 +397,13 @@ static void emit(const char *name, const char *path) {
     if (!strcmp(name, "clock-output"))
         CHECK(strstr(output.bytes, "v1 = xrt_clock_monotonic_nanos(UINT32_C(0));"));
     if (!strncmp(name, "output-", 7)) {
-        CHECK(strstr(output.bytes, "xrt_print_i64(v1, UINT32_C("));
+        CHECK(strstr(output.bytes, "{xrl_print_text0, xrt_print_text_i64(xrl_print_text0, (int64_t)v1)}"));
         if (!strcmp(name, "output-unknown"))
             CHECK(strstr(output.bytes, "xrt_standalone_source_map = { NULL, UINT32_C(0), xrl_functions, ") &&
-                  strstr(output.bytes, "xrt_print_i64(v1, UINT32_C(0));"));
+                  strstr(output.bytes, "xrt_print_line(xrl_print_pieces, UINT32_C(1), UINT32_C(0));"));
         else
             CHECK(strstr(output.bytes, "\\303\\251\\012.xr") &&
-                  strstr(output.bytes, "xrt_print_i64(v1, UINT32_C(1));"));
+                  strstr(output.bytes, "xrt_print_line(xrl_print_pieces, UINT32_C(1), UINT32_C(1));"));
     }
     if (path) {
         FILE *file = fopen(path, "wb");

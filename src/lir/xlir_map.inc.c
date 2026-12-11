@@ -146,7 +146,8 @@ XR_FUNC XrLirStatus xr_lir_map_catalog_install(XrLirModule *m, bool slices, bool
 XR_FUNC bool xr_lir_string_read_operand(const XrLirModule *m, const XrLirInstructionView *v, uint32_t a) {
     if (!m || !v || a >= v->operand_count) return false;
     switch (v->op) {
-    case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN: case XR_LIR_STRING_PRINT:
+    /* PRINT only reads each operand, a String among them. */
+    case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN: case XR_LIR_PRINT:
     case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_ORDER: case XR_LIR_STRING_TEST:
     case XR_LIR_STRING_INDEX_OF: case XR_LIR_STRING_LAST_INDEX_OF:
         return true;

@@ -41,16 +41,16 @@ static XrtModuleStatus observed_publish(XrtModuleRef *reference) {
     if (status == XRT_MANAGED_OK) { CHECK(active && active->state); active->armed = true; }
     return status;
 }
-static void observed_print(int64_t value, uint32_t source) {
-    CHECK(active); ++active->prints; xrt_print_i64(value, source);
+static void observed_print(const XrtPrintPiece *pieces, uint32_t count, uint32_t source) {
+    CHECK(active); ++active->prints; xrt_print_line(pieces, count, source);
 }
 #define xrt_native_managed_root observed_root
 #define xrt_module_publish observed_publish
-#define xrt_print_i64 observed_print
+#define xrt_print_line observed_print
 #include "GENERATED"
 #undef xrt_native_managed_root
 #undef xrt_module_publish
-#undef xrt_print_i64
+#undef xrt_print_line
 static void execute(void *context) {
     Probe *probe = context; active = probe;
     xrl_invoke(&probe->result, probe->state);

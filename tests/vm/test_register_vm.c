@@ -930,7 +930,7 @@ static void test_prepare_unreachable(void) {
     XrRbcFunction functions[] = {
         {&root, 1, NULL, 0, 1, 0, NULL, 0, 0},
         {code, 4, &constant, 1, 3, 0, NULL, 0, 0}};
-    const XrRbcNativeKind native = XR_RBC_NATIVE_PRINT_I64;
+    const XrRbcNativeKind native = XR_RBC_NATIVE_UTC_OFFSET_AT;
     XrRbcModule module = {functions, 2, &native, 1, NULL, 0};
     const uint32_t invalid[] = {
         XR_RBC_TASK_CHECK_CANCELLED | (1u << 8), XR_RBC_TASK_CHECK_CANCELLED | (1u << 16),
@@ -990,16 +990,20 @@ static void test_prepare_unreachable(void) {
     xrt_locations_release(owner);
 }
 
-static void test_native_print(void) {
-    uint32_t code[4];
-    const uint64_t constants[] = {(uint64_t) INT64_MIN};
-    immediate(code, 0, XR_RBC_LOADK, 253, 0);
-    immediate(code, 1, XR_RBC_LOADI, 254, 0);
-    immediate(code, 2, XR_RBC_CALLN, 252, 0);
-    emit(code, 3, XR_RBC_RET0, 0, 0, 0);
-    XrRbcFunction function = {code, 4, constants, 1, 255, 0, NULL, 0, 0};
-    const XrRbcNativeKind natives[] = {XR_RBC_NATIVE_PRINT_I64};
-    XrRbcModule module = {&function, 1, natives, 1, NULL, 0};
+/* One PRINT word writes a line of scalars: an i64, a bool, a rune and -0.0. */
+static void test_print_word(void) {
+    uint32_t code[6];
+    const uint64_t constants[] = {(uint64_t)INT64_MIN, UINT64_C(0x8000000000000000), 4,
+        252u | (uint64_t)XR_RBC_PRINT_I64 << 8, 253u | (uint64_t)XR_RBC_PRINT_BOOL << 8,
+        254u | (uint64_t)XR_RBC_PRINT_RUNE << 8, 251u | (uint64_t)XR_RBC_PRINT_F64 << 8};
+    immediate(code, 0, XR_RBC_LOADK, 252, 0);
+    immediate(code, 1, XR_RBC_LOADI, 253, 1);
+    immediate(code, 2, XR_RBC_LOADI, 254, 'x');
+    immediate(code, 3, XR_RBC_LOADK, 251, 1);
+    immediate(code, 4, XR_RBC_PRINT, 0, 2);
+    emit(code, 5, XR_RBC_RET0, 0, 0, 0);
+    XrRbcFunction function = {code, 6, constants, 7, 255, 0, NULL, 0, 0};
+    XrRbcModule module = {&function, 1, NULL, 0, NULL, 0};
     uint64_t result;
     CHECK(execute(&module, 0, NULL, 0, &result) == XR_RBC_OK);
 }
@@ -1050,7 +1054,7 @@ static void test_owned_execution(void) {
     module.native_count = 1;
     CHECK(xr_rbc_module_prepare(&module, 0, &argument, 1, owner, &execution) == XR_RBC_INVALID);
     CHECK(!execution);
-    const XrRbcNativeKind actual[] = {XR_RBC_NATIVE_PRINT_I64};
+    const XrRbcNativeKind actual[] = {XR_RBC_NATIVE_UTC_OFFSET_AT};
     module.natives = actual;
     function.parameter_count = function.register_count = 3;
     function.code_count = 2;
@@ -1168,12 +1172,12 @@ static void test_source_maps(void) {
         {caller, 5, NULL, 0, 3, 0, ids, 5, 0},
         {callee, 2, NULL, 0, 2, 2, callee_ids, 2, 0},
         {callee, 2, NULL, 0, 2, 2, callee_ids, 2, 0}};
-    XrRbcNativeKind native = XR_RBC_NATIVE_PRINT_I64;
+    XrRbcNativeKind native = XR_RBC_NATIVE_UTC_OFFSET_AT;
     XrRbcModule module = {functions, 3, &native, 1, NULL, 0};
     XrtSourceLocation location = {"raw.xr", 6, 7, 3, 7, 4};
     XrtLocationOwner *owner = NULL;
     CHECK(xrt_locations_create(&location, 1, &owner) == XRT_LOCATION_OK);
-    // A print precedes CALL; even an unreachable callee's bad metadata must reject preparation.
+    // A native call precedes CALL; even an unreachable callee's bad metadata must reject preparation.
     for (size_t f = 0; f < 3; ++f) {
         XrRbcFunction original = functions[f];
         for (unsigned kind = 0; kind < 4; ++kind) {
@@ -1275,39 +1279,41 @@ static void test_cells(void) {
 
 #include "register_sparse_cell_cases.h"
 
-static void test_literal_validation(void) {
-    uint32_t code[3];
-    immediate(code, 0, XR_RBC_PRINT_LITERAL, 0, 0);
-    emit(code, 1, XR_RBC_RET0, 0, 0, 0);
-    emit(code, 2, XR_RBC_RET0, 0, 0, 0);
-    XrRbcFunction functions[] = {{code + 2, 1, NULL, 0, 1, 0, NULL, 0, 0},
-        {code, 2, NULL, 0, 1, 0, NULL, 0, 0}};
-    XrRbcLiteral literal = {"A\0\xc3\xa9", 4};
-    XrRbcModule module = {functions, 2, NULL, 0, &literal, 1};
+static void test_print_validation(void) {
+    uint32_t root = XR_RBC_RET0, code[4];
+    uint64_t constants[] = {2, 0u | (uint64_t)XR_RBC_PRINT_I64 << 8, 1u | (uint64_t)XR_RBC_PRINT_F64 << 8};
+    immediate(code, 0, XR_RBC_LOADI, 0, 5);
+    immediate(code, 1, XR_RBC_LOADI, 1, 7);
+    immediate(code, 2, XR_RBC_PRINT, 0, 0);
+    emit(code, 3, XR_RBC_RET0, 0, 0, 0);
+    XrRbcFunction functions[] = {{&root, 1, NULL, 0, 1, 0, NULL, 0, 0},
+        {code, 4, constants, 3, 2, 0, NULL, 0, 0}};
+    XrRbcModule module = {functions, 2, NULL, 0, NULL, 0};
     uint64_t bits = 99;
     CHECK(execute(&module, 0, NULL, 0, &bits) == XR_RBC_OK && !bits);
-    // Even an unreachable literal instruction is checked before publication.
-    immediate(code, 0, XR_RBC_PRINT_LITERAL, 0, 1);
+    // Even an unreachable line's shape is checked before publication.
+    const uint64_t counts[] = {0, 3}, operands[] = {2, (uint64_t)XR_RBC_PRINT_STRING << 8,
+        (uint64_t)XR_RBC_PRINT_KIND_COUNT << 8, 1u << 16};
+    for (size_t n = 0; n < sizeof(counts) / sizeof(counts[0]); ++n) {
+        constants[0] = counts[n];
+        reject_prepare(&module, 0, NULL, 0);
+    }
+    constants[0] = 2;
+    for (size_t n = 0; n < sizeof(operands) / sizeof(operands[0]); ++n) {
+        constants[1] = operands[n];
+        reject_prepare(&module, 0, NULL, 0);
+    }
+    constants[1] = (uint64_t)XR_RBC_PRINT_I64 << 8;
+    immediate(code, 2, XR_RBC_PRINT, 1, 0);
     reject_prepare(&module, 0, NULL, 0);
-    immediate(code, 0, XR_RBC_PRINT_LITERAL, 1, 0);
+    immediate(code, 2, XR_RBC_PRINT, 0, 3);
     reject_prepare(&module, 0, NULL, 0);
-    immediate(code, 0, XR_RBC_PRINT_LITERAL, 0, 0);
-    module.literals = NULL;
-    reject_prepare(&module, 0, NULL, 0);
-    module.literals = &literal;module.literal_count = 0;
-    reject_prepare(&module, 0, NULL, 0);
-    module.literal_count = 65537;
-    reject_prepare(&module, 0, NULL, 0);
-    module.literal_count = 1;literal.bytes = NULL;
-    reject_prepare(&module, 0, NULL, 0);
-    literal.length = 0;
+    immediate(code, 2, XR_RBC_PRINT, 0, 0);
     CHECK(execute(&module, 0, NULL, 0, &bits) == XR_RBC_OK && !bits);
-    literal.bytes = "x";literal.length = SIZE_MAX;
-    reject_prepare(&module, 0, NULL, 0);
     uint32_t word = 719;
-    CHECK(xr_rbc_encode(&word, (XrRbcOperands){XR_RBC_PRINT_LITERAL, 0, 0, 0, UINT16_MAX}));
+    CHECK(xr_rbc_encode(&word, (XrRbcOperands){XR_RBC_PRINT, 0, 0, 0, UINT16_MAX}));
     uint32_t saved = word;
-    CHECK(!xr_rbc_encode(&word, (XrRbcOperands){XR_RBC_PRINT_LITERAL, 0, 0, 0, 65536}));
+    CHECK(!xr_rbc_encode(&word, (XrRbcOperands){XR_RBC_PRINT, 0, 0, 0, 65536}));
     CHECK(word == saved);
 }
 
@@ -1783,13 +1789,13 @@ int main(int argc, char **argv) {
     test_f64_negation();
     test_spill_branches();
     test_spills();
-    if (argc == 2 && strcmp(argv[1], "--native-print") == 0) {
-        test_native_print();
+    if (argc == 2 && strcmp(argv[1], "--print") == 0) {
+        test_print_word();
         return 0;
     }
     test_offset_window();
     test_stdlib_math_lerp();
-    test_literal_validation();
+    test_print_validation();
     test_cells(); test_sparse_cell_ordinals();
     test_encoding();
     test_task_words();

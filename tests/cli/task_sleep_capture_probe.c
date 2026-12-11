@@ -53,17 +53,20 @@ static bool refuse_second_capture(XrtSleepWait *wait, XrtSleepFailure *failure, 
     return failed;
 }
 
-static void observe_print(const char *bytes, size_t size, uint32_t source) {
-    if (size == 7 && !memcmp(bytes, "cleanup", size)) {
+/* The program prints the cleanup text, the panicked task's ordinal and
+ * whether the channel closed. */
+static void observe_print(const XrtPrintPiece *pieces, uint32_t count, uint32_t source) {
+    char panic[XRT_PRINT_TEXT_MAX];
+    size_t length = xrt_print_text_i64(panic, XRT_TASK_PANIC);
+    CHECK(count == 1);
+    if (pieces[0].length == 7 && !memcmp(pieces[0].bytes, "cleanup", 7)) {
         CHECK(sleep_source && !raises);
         ++cleanups;
+    } else if (pieces[0].length == length && !memcmp(pieces[0].bytes, panic, length)) {
+        CHECK(raises == 1);
+        ++outcomes;
     }
-    xrt_print_string(bytes, size, source);
-}
-static void observe_result(int64_t result, uint32_t source) {
-    CHECK(raises == 1 && result == XRT_TASK_PANIC);
-    ++outcomes;
-    xrt_print_i64(result, source);
+    xrt_print_line(pieces, count, source);
 }
 static _Noreturn void observe_raise(XrtSleepFailure failure) {
     CHECK(cleanups == 1 && failure.kind == XRT_FAILURE_VALUE && failure.code == (reuse ? XR_XIR_VALUE_BAD_ARGUMENT : XR_XIR_VALUE_REFCOUNT_LIMIT) &&
@@ -74,8 +77,7 @@ static _Noreturn void observe_raise(XrtSleepFailure failure) {
 
 #define xrt_native_sleep_guard_park refuse_second_capture
 #define xrt_native_sleep_raise observe_raise
-#define xrt_print_string observe_print
-#define xrt_print_i64 observe_result
+#define xrt_print_line observe_print
 #define main task_program_main
 #include "task_program.inc"
 #undef main

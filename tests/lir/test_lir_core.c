@@ -698,11 +698,6 @@ static void cleanup_invoke_checks_the_complete_callee(void) {
         body = test_block(module, cleanup, NULL, 0);
         OK(xr_lir_set_entry(module, cleanup, body));
         test_return(module, body, (XrLirValue){0});
-        XrLirFunction print = {0};
-        if (mode == EFFECT_ON_FAILURE)
-            OK(xr_lir_declare_function(module, &(XrLirFunctionSpec){.name = "xrt_print_i64", .name_length = 13,
-                .parameters = &scalar, .parameter_count = 1, .result = XR_LIR_UNIT,
-                .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_PRINT_I64}, &print));
 
         XrLirBlock registration = test_block(module, owner, NULL, 0);
         XrLirBlock call = test_block(module, owner, NULL, 0);
@@ -726,8 +721,8 @@ static void cleanup_invoke_checks_the_complete_callee(void) {
             OK(xr_lir_internal_cleanup_block(module, exits[e], cleanup.id, 0, NULL, 0));
             if (e && mode == EFFECT_ON_FAILURE) {
                 XrLirValue extra = test_constant(module, failed, scalar, 42);
-                OK(xr_lir_emit_effect(module, failed, &(XrLirInstruction){.op = XR_LIR_CALL,
-                    .type = XR_LIR_UNIT, .callee = print, .operands = &extra, .operand_count = 1}));
+                OK(xr_lir_emit_effect(module, failed, &(XrLirInstruction){.op = XR_LIR_PRINT,
+                    .type = XR_LIR_UNIT, .operands = &extra, .operand_count = 1}));
             }
             OK(xr_lir_emit_effect(module, exits[e], &(XrLirInstruction){.op = XR_LIR_CALL,
                 .type = XR_LIR_UNIT, .callee = cleanup}));
@@ -1617,17 +1612,13 @@ static void queries(void) {
     XrLirModule *fib = test_fib(), *sum = test_sum();
     OK(xr_lir_verify(fib, NULL));
     OK(xr_lir_verify(sum, NULL));
-    CHECK(xr_lir_function_count(fib) == 3);
+    CHECK(xr_lir_function_count(fib) == 2);
     XrLirFunction function = {0};
     XrLirFunctionView view;
     OK(xr_lir_function_at(fib, 0, &function));
     OK(xr_lir_function_view(fib, function, &view));
-    CHECK(view.kind == XR_LIR_FUNCTION_EXTERNAL && view.extern_kind == XR_LIR_EXTERN_PRINT_I64 &&
-          view.parameter_count == 1 && view.parameter_types[0] == XR_LIR_I64 &&
-          view.result == XR_LIR_UNIT);
-    OK(xr_lir_function_at(fib, 1, &function));
-    OK(xr_lir_function_view(fib, function, &view));
-    CHECK(view.entry == 1 && view.block_count == 3 && !memcmp(view.name, "fib", 3));
+    CHECK(view.entry == 1 && view.block_count == 3 && !memcmp(view.name, "fib", 3) &&
+          view.parameter_count == 1 && view.parameter_types[0] == XR_LIR_I64 && view.result == XR_LIR_I64);
     XrLirBlock block = {0};
     XrLirBlockView block_view;
     XrLirInstructionView instruction;
@@ -1640,11 +1631,11 @@ static void queries(void) {
     XrLirType type = XR_LIR_UNIT;
     OK(xr_lir_value_type(fib, (XrLirValue) {fib, function.id, instruction.result}, &type));
     CHECK(type == XR_LIR_I1);
-    CHECK(xr_lir_function_at(fib, 3, &function) == XR_LIR_INVALID_ARGUMENT && !function.id);
+    CHECK(xr_lir_function_at(fib, 2, &function) == XR_LIR_INVALID_ARGUMENT && !function.id);
     CHECK(xr_lir_instruction_view(fib, block, UINT32_MAX, &instruction) ==
               XR_LIR_INVALID_ARGUMENT &&
           !instruction.op);
-    CHECK(xr_lir_define_function(fib, (XrLirFunction) {fib, 2}) == XR_LIR_INVALID_STATE);
+    CHECK(xr_lir_define_function(fib, (XrLirFunction) {fib, 1}) == XR_LIR_INVALID_STATE);
     OK(xr_lir_verify(fib, NULL));
     xr_lir_module_destroy(fib);
     xr_lir_module_destroy(sum);
@@ -1763,31 +1754,31 @@ static void foreign_handles(void) {
 static void verifier_rejections(void) {
     XrLirModule *m = test_fib();
     XrLirDiagnostic d;
-    XrLirInstructionView *constant = &m->functions[1].blocks[0].instructions[0].view;
+    XrLirInstructionView *constant = &m->functions[0].blocks[0].instructions[0].view;
     constant->type = XR_LIR_F64;
-    CHECK(xr_lir_verify(m, &d) == XR_LIR_VERIFY_ERROR && d.function == 2);
+    CHECK(xr_lir_verify(m, &d) == XR_LIR_VERIFY_ERROR && d.function == 1);
     constant->type = XR_LIR_I64;
-    XrLirInstructionView *comparison = &m->functions[1].blocks[0].instructions[1].view;
+    XrLirInstructionView *comparison = &m->functions[0].blocks[0].instructions[1].view;
     uint32_t *arguments = (uint32_t *) comparison->operands, saved = arguments[0];
     arguments[0] = UINT32_MAX;
     CHECK(xr_lir_verify(m, &d) == XR_LIR_VERIFY_ERROR);
     arguments[0] = saved;
-    XrLirInstructionView *call = &m->functions[1].blocks[2].instructions[2].view;
+    XrLirInstructionView *call = &m->functions[0].blocks[2].instructions[2].view;
     CHECK(call->op == XR_LIR_CALL);
     call->type = XR_LIR_F64;
     CHECK(xr_lir_verify(m, &d) == XR_LIR_VERIFY_ERROR);
     call->type = XR_LIR_I64;
-    --m->functions[1].blocks[0].instruction_count;
+    --m->functions[0].blocks[0].instruction_count;
     CHECK(xr_lir_verify(m, &d) == XR_LIR_VERIFY_ERROR);
-    ++m->functions[1].blocks[0].instruction_count;
+    ++m->functions[0].blocks[0].instruction_count;
     OK(xr_lir_verify(m, &d));
     xr_lir_module_destroy(m);
     m = test_sum();
-    XrLirEdgeView *edge = &m->functions[1].blocks[0].instructions[2].view.edges[0];
+    XrLirEdgeView *edge = &m->functions[0].blocks[0].instructions[2].view.edges[0];
     --edge->argument_count;
     CHECK(xr_lir_verify(m, &d) == XR_LIR_VERIFY_ERROR);
     ++edge->argument_count;
-    XrLirInstructionView *add = &m->functions[1].blocks[2].instructions[0].view;
+    XrLirInstructionView *add = &m->functions[0].blocks[2].instructions[0].view;
     arguments = (uint32_t *) add->operands;
     saved = arguments[0];
     arguments[0] = add->result;
@@ -1799,7 +1790,7 @@ static void verifier_rejections(void) {
 
 static void definition_prevalidation_rejections(void) {
     XrLirModule *m = test_fib();
-    XrLirFunctionData *f = &m->functions[1];
+    XrLirFunctionData *f = &m->functions[0];
     XrLirBlockData *later = &f->blocks[2];
     XrLirInstructionView *comparison = &f->blocks[0].instructions[1].view;
     uint32_t *arguments = (uint32_t *)comparison->operands;
@@ -1814,7 +1805,7 @@ static void definition_prevalidation_rejections(void) {
     later->instructions = NULL;
     CHECK(!xr_lir_internal_value_definition(f, target));
     CHECK(xr_lir_verify(m, &diagnostic) == XR_LIR_VERIFY_ERROR &&
-          diagnostic.status == XR_LIR_VERIFY_ERROR && diagnostic.function == 2 &&
+          diagnostic.status == XR_LIR_VERIFY_ERROR && diagnostic.function == 1 &&
           diagnostic.block == 3 && diagnostic.instruction == 0);
     later->instructions = storage;
     uint32_t count = later->instruction_count, coordinate = value->instruction;
@@ -1823,12 +1814,12 @@ static void definition_prevalidation_rejections(void) {
     value->instruction = later->instruction_capacity;
     CHECK(!xr_lir_internal_value_definition(f, target));
     CHECK(xr_lir_verify(m, &diagnostic) == XR_LIR_VERIFY_ERROR &&
-          diagnostic.status == XR_LIR_VERIFY_ERROR && diagnostic.function == 2 &&
+          diagnostic.status == XR_LIR_VERIFY_ERROR && diagnostic.function == 1 &&
           diagnostic.block == 3 && diagnostic.instruction == 0);
     later->instruction_count = count;
     value->instruction = count;
     CHECK(!xr_lir_internal_value_definition(f, target));
-    CHECK(xr_lir_verify(m, &diagnostic) == XR_LIR_VERIFY_ERROR && diagnostic.function == 2);
+    CHECK(xr_lir_verify(m, &diagnostic) == XR_LIR_VERIFY_ERROR && diagnostic.function == 1);
     value->instruction = coordinate;
     CHECK(xr_lir_verify(m, &diagnostic) == XR_LIR_VERIFY_ERROR &&
           strstr(diagnostic.message, "dominate"));
@@ -2205,52 +2196,46 @@ static void intrinsic_query_and_transfer(void) {
     CHECK(xr_lir_module_create(&registry, &copy) == XR_LIR_INVALID_ARGUMENT && !copy);
 }
 
+/* One PRINT line borrows a literal String among scalar operands. Each attack
+ * builds a malformed PRINT that the verifier refuses at emission. */
 static XrLirModule *literal_program(uint32_t attack) {
     XrLirModule *m = NULL;OK(xr_lir_module_create(NULL, &m));
     unsigned char bytes[] = {'A', 0, 0xc3, 0xa9};
     XrLirLiteral literal = {0};OK(xr_lir_add_literal(m, bytes, sizeof(bytes), &literal));
     memset(bytes, 0xa5, sizeof(bytes));
-    XrLirType parameters[] = {XR_LIR_PTR, XR_LIR_U64};
-    XrLirFunction print = {0};
-    XrLirFunctionSpec external = {.name="xrt_print_string", .name_length=16, .parameters=parameters,
-        .parameter_count=2, .result=XR_LIR_UNIT, .kind=XR_LIR_FUNCTION_EXTERNAL,
-        .extern_kind=XR_LIR_EXTERN_PRINT_STRING};
-    OK(xr_lir_declare_function(m, &external, &print));
-    XrLirFunction f = test_function(m, "literal", NULL, 0, attack == 4 ? XR_LIR_PTR : XR_LIR_UNIT);
+    XrLirFunction f = test_function(m, "literal", NULL, 0, XR_LIR_UNIT);
     XrLirBlock block = test_block(m, f, NULL, 0);OK(xr_lir_set_entry(m, f, block));
-    XrLirValue args[2] = {{0}};
-    if (attack == 1) {
-        literal.id = 2;
-        CHECK(xr_lir_literal_address(m, block, literal, &args[0]) == XR_LIR_INVALID_ARGUMENT && !args[0].id);
+    XrLirValue text = {0}, operands[5] = {{0}};
+    XrLirInstruction make = {.op=XR_LIR_STRING_LITERAL, .type=XR_LIR_STRING, .bits=literal.id};
+    OK(xr_lir_emit_value(m, block, &make, &text));
+    operands[0] = text;
+    operands[1] = test_constant(m, block, XR_LIR_I64, 7);
+    operands[2] = test_constant(m, block, XR_LIR_U8, 255);
+    operands[3] = test_constant(m, block, XR_LIR_F64, UINT64_C(0x8000000000000000));
+    operands[4] = test_constant(m, block, XR_LIR_I1, 1);
+    XrLirInstruction print = {.op=XR_LIR_PRINT, .type=XR_LIR_UNIT, .operands=operands, .operand_count=5};
+    if (attack == 1) print.operand_count = 0;
+    if (attack == 2) operands[1] = test_constant(m, block, XR_LIR_PTR, 0);
+    if (attack == 3) print.bits = 1;
+    if (attack == 4) operands[2] = test_constant(m, block, XR_LIR_U64, 3);
+    if (attack == 5) {
+        XrLirInstruction cell = {.op=XR_LIR_CELL_NEW, .type=XR_LIR_STRING_CELL, .operands=&text, .operand_count=1};
+        OK(xr_lir_emit_value(m, block, &cell, &operands[1]));
+    }
+    if (attack == 6) {
+        XrLirValue unit = {0};
+        print.type = XR_LIR_I64;
+        CHECK(xr_lir_emit_value(m, block, &print, &unit) != XR_LIR_OK && !unit.id);
         xr_lir_module_destroy(m);return NULL;
     }
-    if (attack == 2) {
-        XrLirModule *other = NULL;OK(xr_lir_module_create(NULL, &other));
-        XrLirLiteral foreign = {0};OK(xr_lir_add_literal(other, "x", 1, &foreign));
-        CHECK(xr_lir_literal_address(m, block, foreign, &args[0]) == XR_LIR_INVALID_ARGUMENT && !args[0].id);
-        xr_lir_module_destroy(other);xr_lir_module_destroy(m);return NULL;
-    }
-    if (attack == 3) args[0] = test_constant(m, block, XR_LIR_PTR, 0);
-    else OK(xr_lir_literal_address(m, block, literal, &args[0]));
-    if (attack == 4) {
-        XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=args, .operand_count=1};
-        CHECK(xr_lir_set_terminator(m, block, &ret) == XR_LIR_VERIFY_ERROR);
-        xr_lir_module_destroy(m);return NULL;
-    }
-    args[1] = test_constant(m, block, XR_LIR_U64, attack == 5 ? 3 : sizeof(bytes));
-    XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_UNIT, .callee=print,
-        .operands=args, .operand_count=2};
-    if (attack == 3 || attack == 5) {
-        CHECK(xr_lir_emit_effect(m, block, &call) == XR_LIR_VERIFY_ERROR);
-        xr_lir_module_destroy(m);return NULL;
-    }
-    if (attack != 7) OK(xr_lir_emit_effect(m, block, &call));
-    if (attack == 6) OK(xr_lir_emit_effect(m, block, &call));
-    XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT};OK(xr_lir_set_terminator(m, block, &ret));
     if (attack) {
-        CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+        CHECK(xr_lir_emit_effect(m, block, &print) == XR_LIR_VERIFY_ERROR);
         xr_lir_module_destroy(m);return NULL;
     }
+    OK(xr_lir_emit_effect(m, block, &print));
+    XrLirInstruction drop = {.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT, .operands=&text, .operand_count=1};
+    OK(xr_lir_emit_effect(m, block, &drop));
+    XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT};OK(xr_lir_set_terminator(m, block, &ret));
     OK(xr_lir_module_finish(m, NULL));return m;
 }
 static void literal_ownership(void) {
@@ -2273,7 +2258,7 @@ static void literal_ownership(void) {
         CHECK(length == sizeof(expected) && !memcmp(bytes, expected, sizeof(expected)));
         OK(xr_lir_verify(copies[i], NULL));xr_lir_module_destroy(copies[i]);
     }
-    for (uint32_t attack = 1; attack <= 7; ++attack) CHECK(!literal_program(attack));
+    for (uint32_t attack = 1; attack <= 6; ++attack) CHECK(!literal_program(attack));
 }
 
 static void clock_signatures(void) {

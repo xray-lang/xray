@@ -489,8 +489,6 @@ static bool c_runtime_call(LirC *c, const XrLirInstructionView *v) {
  * entry must fail the emission instead of borrowing another entry's name. */
 static const char *c_external_name(XrLirExternKind kind) {
     switch (kind) {
-    case XR_LIR_EXTERN_PRINT_I64: return "xrt_print_i64";
-    case XR_LIR_EXTERN_PRINT_STRING: return "xrt_print_string";
     case XR_LIR_EXTERN_ASSERT_CONDITION: return "xrt_assert_condition";
     default: {
         const char *host_name = xr_lir_host_external(kind).name;
@@ -536,7 +534,7 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
         v->op == XR_LIR_STRING_RUNE || v->op == XR_LIR_STRING_CONCAT ||
         v->op == XR_LIR_STRING_SLICE || v->op == XR_LIR_STRING_REPLACE ||
         v->op == XR_LIR_STRING_RETAIN ||
-        v->op == XR_LIR_STRING_PRINT || v->op == XR_LIR_STRING_LEN || v->op == XR_LIR_STRING_BYTE_LEN ||
+        v->op == XR_LIR_PRINT || v->op == XR_LIR_STRING_LEN || v->op == XR_LIR_STRING_BYTE_LEN ||
         v->op == XR_LIR_I64_TRY_PARSE || v->op == XR_LIR_F64_TRY_PARSE || v->op == XR_LIR_BOOL_TRY_PARSE ||
         v->op == XR_LIR_STRING_EQUAL || v->op == XR_LIR_STRING_INDEX_OF || v->op == XR_LIR_STRING_TEST ||
         v->op == XR_LIR_STRING_ORDER ||
@@ -850,7 +848,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_STRING_REPLACE:
         case XR_LIR_HOST_STRING_QUERY:
         case XR_LIR_STRING_RETAIN:
-        case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP: case XR_LIR_STRING_PRINT:
+        case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP: case XR_LIR_PRINT:
         case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN: case XR_LIR_STRING_EQUAL:
         case XR_LIR_STRING_INDEX_OF: case XR_LIR_STRING_LAST_INDEX_OF: case XR_LIR_STRING_TEST:
         case XR_LIR_UNICODE_PROPERTY_ID:
@@ -878,9 +876,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_error(c, XR_LIR_C_UNSUPPORTED, "intrinsic has no native implementation");
             break;
         }
-        case XR_LIR_LITERAL_ADDR: case XR_LIR_STRING_LITERAL:
+        case XR_LIR_STRING_LITERAL:
             c->used_literals[v->bits - 1] |= C_LITERAL_BYTES;
-            c->literal_set |= v->op == XR_LIR_STRING_LITERAL;
+            c->literal_set = true;
             break;
         case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
         case XR_LIR_NULLABLE_IS_SOME: case XR_LIR_NULLABLE_UNWRAP:
@@ -1443,11 +1441,6 @@ static void c_signature(LirC *c, bool definition) {
     }
     c_text(c, definition ? ") {\n" : ");\n");
 }
-static bool c_literal_value(LirC *c, uint32_t id) {
-    const XrLirFunctionData *function = &c->request->module->functions[c->function.id - 1];
-    const XrLirInstructionView *definition = xr_lir_internal_value_definition(function, id);
-    return definition && definition->op == XR_LIR_LITERAL_ADDR;
-}
 /* A Map index that repeats unchanged across its loop keeps its first result
  * until an edge enters the loop again. */
 /* A cached literal whose only uses are the suffix of held appends, the key
@@ -1550,7 +1543,7 @@ static void c_declarations(LirC *c) {
             if (c_aliased(c, id) || c_fused(c, id) || c_values_declare(c, id)) continue;
             bool module_array = c->homes && c->homes->values[id].module_array_slot;
             c_format(c, "    %s v%" PRIu32 "%s;\n",
-                c_literal_value(c, id) ? "const void *" : c_type(c, c_value_type(c, id)), id,
+                c_type(c, c_value_type(c, id)), id,
                 module_array ? " = NULL" : "");
             c_format(c, "    (void)&v%" PRIu32 ";\n", id);
         }
@@ -2751,9 +2744,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     switch (v->op) {
-        case XR_LIR_LITERAL_ADDR:
-            c_format(c, "    v%" PRIu32 " = xrl_literal%" PRIu64 ";\n", v->result, v->bits);
-            break;
         case XR_LIR_CONST:
             if (v->type == XR_LIR_RUNE)
                 c_format(c, "    v%" PRIu32 " = UINT64_C(%" PRIu64 ");\n", v->result, v->bits);
@@ -2835,7 +2825,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             const bool math_lerp = callee.kind == XR_LIR_FUNCTION_EXTERNAL &&
                 callee.extern_kind == XR_LIR_EXTERN_STDLIB_MATH_LERP;
             const bool runtime = callee.kind == XR_LIR_FUNCTION_EXTERNAL && !math_lerp;
-            const bool string_output = runtime && callee.extern_kind == XR_LIR_EXTERN_PRINT_STRING;
             const bool package = callee.kind == XR_LIR_FUNCTION_EXTERNAL &&
                 callee.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64;
             if (package) c_text(c, callee.package_blocks ? "xrt_package_call_blocking_i64" : "xrt_package_call_i64");
@@ -2853,7 +2842,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             for (uint32_t a = 0; a < v->operand_count && c->status == XR_LIR_C_OK; ++a) {
                 if (a)
                     c_text(c, ", ");
-                if (string_output && a == 1) c_text(c, "(size_t)");
                 if (callee.extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION && a == 1)
                     c_text(c, "(const XrtStringBacking *)");
                 c_consumed_argument(c, &callee, v, a);

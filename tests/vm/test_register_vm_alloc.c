@@ -212,9 +212,9 @@ static void entry_initialization(void) {
     XR_CHECK(execution->entries[0].count==1 && execution->entries[0].registers[0]==1 &&
         !execution->stack.slots[1].string,"unused managed locals always start empty");
     xr_rbc_execution_free(&execution);
-    immediate(code,0,XR_RBC_LOADI,1,7);immediate(code,1,XR_RBC_LOADI,2,0);
+    immediate(code,0,XR_RBC_LOADI,1,0);immediate(code,1,XR_RBC_LOADI,2,0);
     immediate(code,2,XR_RBC_CALLN,0,0);emit(code,3,XR_RBC_RET,0,0,0);
-    const XrRbcNativeKind native=XR_RBC_NATIVE_PRINT_I64;
+    const XrRbcNativeKind native=XR_RBC_NATIVE_SYS_THREAD_YIELD;
     function=(XrRbcFunction){.code=code,.code_count=4,.register_count=3};
     module.natives=&native;module.native_count=1;
     XR_CHECK(xr_rbc_module_prepare(&module,0,NULL,0,owner,&execution)==XR_RBC_OK,"native entry prepared");

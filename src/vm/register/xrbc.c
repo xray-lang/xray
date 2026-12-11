@@ -535,9 +535,17 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_MAP_MEMO_KEEP:
         if (!xr_rbc_module_code_owner(module) || a + 1u >= registers || b >= registers || c) return false;
         break;
-    case XR_RBC_PRINT_LITERAL:
-        if (a || index >= module->literal_count) return false;
+    case XR_RBC_PRINT: {
+        if (a || index >= function->constant_count) return false;
+        uint64_t count = function->constants[index];
+        if (!count || count > function->constant_count - index - 1) return false;
+        for (uint64_t n = 1; n <= count; ++n) {
+            uint64_t operand = function->constants[index + n];
+            if (xr_rbc_print_kind(operand) >= XR_RBC_PRINT_STRING || xr_rbc_print_register(operand) >= registers)
+                return false;
+        }
         break;
+    }
     case XR_RBC_CELL_NEW:
         if (a >= registers || index >= function->cell_count) return false;
         break;
@@ -1030,6 +1038,63 @@ XR_STATIC_ASSERT(sizeof(RbcTaskArguments) % _Alignof(RbcTaskArgument) == 0,
     "task argument headers align their trailing formals");
 static bool rbc_spawn_group(const XrRbcStack *, const XrRbcFunction *, size_t pc, RbcTaskGroup **);
 static void rbc_scope_submit_status(const RbcTaskGroup *, XrtManagedStatus, uint32_t source);
+
+/* A PRINT line formats each scalar operand into its own text slot; a String
+ * operand lends its bytes in place. Lines longer than RBC_PRINT_INLINE
+ * operands take one temporary block for their pieces and slots. */
+enum { RBC_PRINT_INLINE = 16 };
+typedef struct RbcPrintLine {
+    XrtPrintPiece *pieces;
+    char (*text)[XRT_PRINT_TEXT_MAX];
+    XrtPrintPiece inline_pieces[RBC_PRINT_INLINE];
+    char inline_text[RBC_PRINT_INLINE][XRT_PRINT_TEXT_MAX];
+} RbcPrintLine;
+
+static bool rbc_print_open(RbcPrintLine *line, uint32_t count) {
+    line->pieces = line->inline_pieces;
+    line->text = line->inline_text;
+    if (count <= RBC_PRINT_INLINE) return true;
+    XrtPrintPiece *block = xr_malloc((size_t)count * (sizeof(XrtPrintPiece) + XRT_PRINT_TEXT_MAX));
+    if (!block) return false;
+    line->pieces = block;
+    line->text = (char (*)[XRT_PRINT_TEXT_MAX])(void *)(block + count);
+    return true;
+}
+
+static void rbc_print_close(RbcPrintLine *line, uint32_t count, uint32_t source) {
+    xrt_print_line(line->pieces, count, source);
+    if (line->pieces != line->inline_pieces) xr_free(line->pieces);
+}
+
+/* Registers keep a U8 zero-extended, so it prints as an I64. */
+static XrtPrintPiece rbc_print_scalar(char *text, uint32_t kind, uint64_t bits, uint32_t source) {
+    switch (kind) {
+    case XR_RBC_PRINT_BOOL: return bits ? (XrtPrintPiece){"true", 4} : (XrtPrintPiece){"false", 5};
+    case XR_RBC_PRINT_F64: return (XrtPrintPiece){text, xrt_print_text_f64(text, bits)};
+    case XR_RBC_PRINT_RUNE: return (XrtPrintPiece){text, xrt_print_text_rune(text, bits, source)};
+    default: {
+        int64_t value;
+        memcpy(&value, &bits, sizeof(value));
+        return (XrtPrintPiece){text, xrt_print_text_i64(text, value)};
+    }
+    }
+}
+
+/* The scalar PRINT word: constants[shape] is the operand count, then one
+ * descriptor per operand, register in the low byte and print kind above it. */
+static XR_NOINLINE void rbc_print_registers(const XrRbcFunction *function, const XrRbcRegister *registers,
+    uint32_t shape, uint32_t source) {
+    const uint64_t *operands = function->constants + shape;
+    uint32_t count = (uint32_t)operands[0];
+    RbcPrintLine line;
+    if (!rbc_print_open(&line, count)) xrt_native_managed_failure(XRT_MANAGED_OOM, source);
+    for (uint32_t n = 0; n < count; ++n) {
+        uint64_t operand = operands[n + 1];
+        line.pieces[n] = rbc_print_scalar(line.text[n], (uint32_t)xr_rbc_print_kind(operand),
+            registers[xr_rbc_print_register(operand)].bits, source);
+    }
+    rbc_print_close(&line, count, source);
+}
 #include "xrbc_value_execute.inc.c"
 
 static XrtTaskStep xr_rbc_task_start(void *, uint32_t, const int64_t *, uint32_t);

@@ -58,7 +58,7 @@
     X(JMP, SJ)                                                                                     \
     X(CALL, ABX)                                                                                   \
     X(CALLN, ABX)                                                                                  \
-    X(PRINT_LITERAL, ABX)                                                                          \
+    X(PRINT, ABX)                                                                                  \
     X(CELL_NEW, ABX)                                                                               \
     X(CELL_READ, AB)                                                                               \
     X(CELL_WRITE, AB)                                                                              \
@@ -502,10 +502,23 @@ typedef struct {
     uint32_t name_length;
 } XrRbcFunction;
 
+/* How PRINT formats one operand. A u8 register holds its zero-extended
+ * value, which prints as the same decimal as I64. */
+typedef enum XrRbcPrintKind {
+    XR_RBC_PRINT_I64, XR_RBC_PRINT_F64, XR_RBC_PRINT_RUNE, XR_RBC_PRINT_BOOL,
+    XR_RBC_PRINT_STRING, XR_RBC_PRINT_KIND_COUNT
+} XrRbcPrintKind;
+
+/* A PRINT shape descriptor: the operand's register and its kind. */
+static inline uint32_t xr_rbc_print_register(uint64_t descriptor) { return (uint8_t)descriptor; }
+static inline uint64_t xr_rbc_print_kind(uint64_t descriptor) { return descriptor >> 8; }
+static inline uint64_t xr_rbc_print_descriptor(XrRbcPrintKind kind, uint32_t slot) {
+    return (uint64_t)kind << 8 | (uint8_t)slot;
+}
+
 // The native set is closed. Dispatch calls each typed function directly;
 // no native function pointer or pointer into a movable frame is stored.
 typedef enum XrRbcNativeKind {
-    XR_RBC_NATIVE_PRINT_I64,
     XR_RBC_NATIVE_CLOCK_REALTIME,
     XR_RBC_NATIVE_CLOCK_CPU,
     XR_RBC_NATIVE_CLOCK_MONOTONIC,
@@ -672,8 +685,8 @@ typedef struct XrRbcOutcome XrRbcOutcome;
 // stack allocation failures remain execution-time concerns. Output is empty on entry;
 // failure never publishes one.
 // CALL A,Bx returns into A; the callee starts at A+1, the caller's top argument
-// window. CALLN selects a fixed native kind with Bx. Integer output reads
-// value/id at A+1/A+2; clocks read id at A+1 and return I64 bits into A.
+// window. CALLN selects a fixed native kind with Bx. Clocks read id at A+1
+// and return I64 bits into A.
 // UTC offset reads timestamp/id at A+1/A+2 and also returns I64 bits into A.
 // PACKAGE_CALL_I64 reads and replaces scalar A. Bx is an index in the exact
 // code owner's typed package table. Raw modules have no package call authority.
@@ -682,8 +695,11 @@ typedef struct XrRbcOutcome XrRbcOutcome;
 // each executes the following JMP only when the comparison is true.
 // FLEK writes A with the F64 comparison B <= constants[C]. Its eight-bit C
 // field is a constant index, including 255, rather than a register operand.
-// PRINT_LITERAL reserves A as zero and selects immutable bytes by Bx; its
-// location is the instruction's source map entry, never a scalar register.
+// PRINT reserves A as zero and writes one line of scalar registers. Bx selects
+// its shape in the constant pool: the operand count N (at least one), then N
+// descriptors, each a register in the low byte and its XrRbcPrintKind in the
+// next. Its location is the instruction's source map entry. A line with a
+// String operand is instead a typed value access over the String's home.
 // Registers hold 64-bit lanes, so a narrow integer result is computed at full
 // width and then normalized: ZEXT keeps the low C bits of B and clears the
 // rest, SEXT sign-extends them. C is the lane width, exactly 8, 16 or 32.

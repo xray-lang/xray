@@ -130,7 +130,7 @@ typedef struct Lower {
     LowerCatchPlan *catch_errors;
     uint8_t *cleanup_leaves;
     XrLirType owned_i64_cell, owned_map_cell, json_scalar, json_map, buffer_storage, buffer_pointer, readonly_pointer;
-    XrLirFunction *functions, print, print_string, clocks[4];
+    XrLirFunction *functions, clocks[4];
     /* Per Checked function: consuming twin and LOWER_FORMAL_* per formal. */
     XrLirFunction *consuming;
     uint8_t **consumed;
@@ -156,7 +156,7 @@ typedef struct Lower {
     XrLirStateLayout state_layout;
     uint32_t *state_slots, **module_cells, *script_locals;
     uint8_t *state_required, *worker_modes;
-    bool prints, string_prints, arrays, views, displays, string_appends, ranges, scalar_bindings, maps;
+    bool arrays, views, displays, string_appends, ranges, scalar_bindings, maps;
     bool strict_utf8, lossy_utf8;
     uint8_t clock_kinds;
 } Lower;
@@ -324,6 +324,12 @@ static bool lower_local_array_move_type(const Lower *c, XrXirType type) {
 static bool lower_set_borrow(LowerFunction *,uint32_t,XrLirValue *);
 static bool lower_managed_type(const Lower *c, XrLirType type) {
     return xr_lir_block_owner_type(c->module, type);
+}
+/* XIR types whose text PRINT formats itself; their LIR types are exactly
+ * the ones xr_lir_print_operand admits. */
+static bool lower_print_direct(XrXirType type) {
+    return type == XR_XIR_I64 || type == XR_XIR_U8 || type == XR_XIR_F64 || type == XR_XIR_RUNE ||
+        type == XR_XIR_BOOL || type == XR_XIR_STRING;
 }
 static XrLirOp lower_retain_operation(XrLirType type) {
     return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) || xr_lir_iterator_handle(type) ? XR_LIR_VALUE_RETAIN : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_RETAIN :
@@ -1854,8 +1860,7 @@ static void lower_local_use(const XrXirFunction *f, const XrXirInstruction *user
     uint32_t index = value - f->parameter_count;
     XrXirOp producer = f->instructions[index].op;
     bool direct;
-    if (producer == XR_XIR_CONST_STRING) direct = user->op == XR_XIR_PRINT && user->args[1] == 1;
-    else if (producer == XR_XIR_CLASS_GET) direct = lower_atomic_fetch_rmw(user) && !ordinal;
+    if (producer == XR_XIR_CLASS_GET) direct = lower_atomic_fetch_rmw(user) && !ordinal;
     else return;
     uses[index] = direct && local && !uses[index] ? 1 : 2;
 }
@@ -2658,7 +2663,7 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
         }
         if (owner && xr_xir_op_is_spawn(owner->op) && !xr_xir_op_is_scoped_spawn(owner->op)) return true;
     }
-    if (lower_cleanup_safe(c, f, op, local_uses)) return true;
+    if (lower_cleanup_safe(c, f, op)) return true;
     if (!cleanup_body && frontier && frontier < f->instruction_count &&
         f->instructions[frontier].op == XR_XIR_SCOPE_BEGIN) {
         if (xr_xir_op_is_scoped_spawn(op->op) || op->op == XR_XIR_SCOPE_JOIN || op->op == XR_XIR_CHANNEL_SEND ||
@@ -3255,18 +3260,17 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         return lower_mark(c,callee);
     }
     if (op->op == XR_XIR_PRINT) {
-        if (op->args[1] != 1 || op->args[0] >= f->operand_count)
-            return lower_unsupported(c, "print other than one supported value");
-        uint32_t value = f->operands[op->args[0]];
-        XrXirType type = xr_xir_operand_type(f, value);
-        if (!lower_receive_type(c, type)) return false;
-        if (type != XR_XIR_U8 && xr_lir_display_type(c->module, lower_type(c, type))) {
+        if (!op->args[1]) return lower_unsupported(c, "print without an argument");
+        if (op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0])
+            return lower_unsupported(c, "print argument range");
+        for (uint32_t a = 0; a < op->args[1]; ++a) {
+            XrXirType type = xr_xir_operand_type(f, f->operands[op->args[0] + a]);
+            if (!lower_receive_type(c, type)) return false;
+            if (lower_print_direct(type)) continue;
+            if (!xr_lir_display_type(c->module, lower_type(c, type)))
+                return lower_unsupported(c, "print of a value without display text");
             c->displays = true;
-            c->string_prints = true;
-        } else if (type == XR_XIR_STRING || type == XR_XIR_F64 || type == XR_XIR_RUNE) {
-            c->string_prints = true;
-        } else if (type == XR_XIR_I64 || type == XR_XIR_U8) c->prints = true;
-        else return lower_unsupported(c, "print other than one supported value");
+        }
     }
     return true;
 }
@@ -5082,9 +5086,6 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[result]));
     }
     if (op->op == XR_XIR_CONST_STRING) {
-        /* Direct print consumes static bytes at its call site. Taking the
-         * address here would keep a pointer live across intervening awaits. */
-        if (f->local_uses[i] == 1) return true;
         const XrXirLiteral *input = &c->source->declarations->literals[op->immediate];
         XrLirLiteral literal = {0};
         if (!lower_build(c, xr_lir_add_literal(c->module, input->bytes, input->length, &literal))) return false;
@@ -5381,6 +5382,29 @@ static bool lower_net_wait(LowerFunction *f, uint32_t b, uint32_t i, uint32_t na
         &f->values[f->source->parameter_count + i]));
 }
 
+/* One PRINT writes the whole line. A value without a PRINT format first
+ * becomes its display String, which PRINT borrows like any other String. */
+static bool lower_print(LowerFunction *f, uint32_t b, const XrXirInstruction *op) {
+    Lower *c = f->owner;
+    XrLirValue *operands = lower_alloc(c, op->args[1], sizeof(*operands));
+    if (!operands) return false;
+    bool good = true;
+    for (uint32_t a = 0; a < op->args[1] && good; ++a) {
+        uint32_t value = f->source->operands[op->args[0] + a];
+        good = lower_value(f, value, &operands[a]);
+        if (good && !lower_print_direct(xr_xir_operand_type(f->source, value))) {
+            XrLirValue text = {0};
+            good = lower_display(f, b, operands[a], &text);
+            operands[a] = text;
+        }
+    }
+    XrLirInstruction print = {.op=XR_LIR_PRINT, .type=XR_LIR_UNIT,
+        .operands=operands, .operand_count=op->args[1], .source=lower_source(c)};
+    good = good && lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &print));
+    xr_free(operands);
+    return good;
+}
+
 static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
@@ -5415,62 +5439,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
             .operands=&array,.operand_count=1,.source=lower_source(c)};
         return lower_build(c,xr_lir_emit_value(c->module,f->blocks[b],&begin,&f->values[f->source->parameter_count+i]));
     }
-    if (op->op == XR_XIR_PRINT && op->args[1] == 1) {
-        uint32_t value = f->source->operands[op->args[0]];
-        if (xr_xir_operand_type(f->source, value) != XR_XIR_U8 &&
-            xr_lir_display_type(c->module, lower_type(c, xr_xir_operand_type(f->source, value)))) {
-            XrLirValue argument = {0}, text = {0};
-            if (!lower_value(f, value, &argument) || !lower_display(f, b, argument, &text)) return false;
-            XrLirInstruction print = {.op=XR_LIR_STRING_PRINT, .type=XR_LIR_UNIT,
-                .operands=&text, .operand_count=1, .source=lower_source(c)};
-            return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &print));
-        }
-        if (xr_xir_operand_type(f->source, value) == XR_XIR_U8) {
-            XrLirValue argument = {0}, widened = {0};
-            if (!lower_value(f, value, &argument)) return false;
-            XrLirInstruction cast = {.op=XR_LIR_INTCAST, .type=XR_LIR_I64,
-                .operands=&argument, .operand_count=1, .source=lower_source(c)};
-            if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &cast, &widened))) return false;
-            XrLirInstruction print = {.op=XR_LIR_CALL, .type=XR_LIR_UNIT, .callee=c->print,
-                .operands=&widened, .operand_count=1, .source=lower_source(c)};
-            return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &print));
-        }
-        XrXirType print_type = xr_xir_operand_type(f->source, value);
-        if (print_type == XR_XIR_F64 || print_type == XR_XIR_RUNE) {
-            XrLirValue argument = {0}, text = {0};
-            if (!lower_value(f, value, &argument)) return false;
-            XrLirInstruction format = {.op=print_type == XR_XIR_RUNE ? XR_LIR_STRING_RUNE : XR_LIR_STRING_F64,
-                .type=XR_LIR_STRING,
-                .operands=&argument, .operand_count=1, .source=lower_source(c)};
-            if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &format, &text))) return false;
-            XrLirInstruction print = {.op=XR_LIR_STRING_PRINT, .type=XR_LIR_UNIT,
-                .operands=&text, .operand_count=1, .source=lower_source(c)};
-            return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &print));
-        }
-        if (xr_xir_operand_type(f->source, value) == XR_XIR_STRING) {
-            bool literal = value >= f->source->parameter_count &&
-                f->source->instructions[value - f->source->parameter_count].op == XR_XIR_CONST_STRING &&
-                f->local_uses[value - f->source->parameter_count] == 1;
-            if (!literal) {
-                XrLirValue argument;
-                if (!lower_value(f, value, &argument)) return false;
-                XrLirInstruction print = {.op=XR_LIR_STRING_PRINT, .type=XR_LIR_UNIT,
-                    .operands=&argument, .operand_count=1, .source=lower_source(c)};
-                return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &print));
-            }
-            const XrXirInstruction *definition = &f->source->instructions[value - f->source->parameter_count];
-            const XrXirLiteral *input = &c->source->declarations->literals[definition->immediate];
-            XrLirLiteral bytes = {0};
-            XrLirValue args[2] = {{0}};
-            XrLirInstruction length = {.op=XR_LIR_CONST, .type=XR_LIR_U64, .bits=input->length};
-            if (!lower_build(c, xr_lir_add_literal(c->module, input->bytes, input->length, &bytes)) ||
-                !lower_build(c, xr_lir_literal_address(c->module, f->blocks[b], bytes, &args[0])) ||
-                !lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &length, &args[1]))) return false;
-            XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_UNIT, .operands=args,
-                .operand_count=2, .callee=c->print_string, .source=lower_source(c)};
-            return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &call));
-        }
-    }
+    if (op->op == XR_XIR_PRINT) return lower_print(f, b, op);
     uint32_t frontier = f->source->blocks[b].frontier;
     if (lower_lexical_defer_frontier(f->source, frontier)) {
         if (lower_guarded_unit_call(c, f->source, op, frontier)) {
@@ -5503,7 +5472,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     bool direct = op->op == XR_XIR_CALL || spawn || method;
     uint32_t callee_index = method ? method->callee - 1 : (uint32_t)op->immediate;
     uint32_t parameters = op->args[1] + (method ? 1u : 0u);
-    XrLirFunction selected = direct ? c->functions[callee_index] : c->print;
+    XrLirFunction selected = direct ? c->functions[callee_index] : (XrLirFunction){0};
     uint32_t hidden = direct && !spawn ? lower_hidden_state(c,callee_index) : 0;
     if (method && !lower_class_dispatch(f,method,op,&selected,&hidden)) return false;
     if (hidden > UINT32_MAX - parameters) return lower_unsupported(c, "module argument count");
@@ -8124,24 +8093,6 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         good = lower_build(&c, xr_lir_array_catalog_install(c.module));
     if (good && c.state_layout.slot_count)
         good = lower_build(&c, xr_lir_set_state_layout(c.module, &c.state_layout));
-    if (good && c.prints) {
-        XrLirType integer = XR_LIR_I64;
-        XrLirFunctionSpec spec = {.name = "xrt_print_i64",
-                                  .name_length = 13,
-                                  .parameters = &integer,
-                                  .parameter_count = 1,
-                                  .result = XR_LIR_UNIT,
-                                  .kind = XR_LIR_FUNCTION_EXTERNAL,
-                                  .extern_kind = XR_LIR_EXTERN_PRINT_I64};
-        good = lower_build(&c, xr_lir_declare_function(c.module, &spec, &c.print));
-    }
-    if (good && c.string_prints) {
-        XrLirType parameters[] = {XR_LIR_PTR, XR_LIR_U64};
-        XrLirFunctionSpec spec = {.name="xrt_print_string", .name_length=16, .parameters=parameters,
-            .parameter_count=2, .result=XR_LIR_UNIT, .kind=XR_LIR_FUNCTION_EXTERNAL,
-            .extern_kind=XR_LIR_EXTERN_PRINT_STRING};
-        good = lower_build(&c, xr_lir_declare_function(c.module, &spec, &c.print_string));
-    }
     static const char *clock_names[] = {"xrt_clock_realtime_nanos",
         "xrt_clock_process_cpu_nanos", "xrt_clock_monotonic_nanos", "xrt_clock_utc_offset_at"};
     for (uint32_t kind=0; kind<4 && good; ++kind) if (c.clock_kinds & (1u << kind)) {

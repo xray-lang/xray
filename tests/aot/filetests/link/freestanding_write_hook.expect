@@ -6,7 +6,7 @@ contains="system_libs": []
 contains="defines": ["XRT_IMPL", "XRAY_PROFILE_FREESTANDING=1"]
 c_contains=#include "xrt_core_freestanding.h"
 c_contains=xrt_print(
-c_contains=xrt_print_i64
+c_contains=xrt_print_line
 c_not_contains=printf(
 c_not_contains=putchar(
 not_contains=xray_rt_coro

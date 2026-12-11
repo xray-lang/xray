@@ -1105,8 +1105,13 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK &&
                 shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I1;
         }
-        case XR_LIR_STRING_DROP: case XR_LIR_STRING_PRINT:
+        case XR_LIR_STRING_DROP:
             return v->type == XR_LIR_UNIT && a == XR_LIR_STRING;
+        case XR_LIR_PRINT:
+            if (v->type != XR_LIR_UNIT || !v->operand_count || v->bits) return false;
+            for (uint32_t p = 0; p < v->operand_count; ++p)
+                if (!xr_lir_print_operand(f->values[v->operands[p] - 1].type)) return false;
+            return true;
         case XR_LIR_STRING_CELL_DROP:
             return v->type == XR_LIR_UNIT && a == XR_LIR_STRING_CELL;
         case XR_LIR_ADD:
@@ -1254,16 +1259,6 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
         }
     }
     return true;
-}
-
-static bool lir_literal_call(const XrLirModule *m, const XrLirFunctionData *f,
-    const XrLirInstructionView *v) {
-    if (v->operand_count != 2) return false;
-    const XrLirInstructionView *address = xr_lir_internal_value_definition(f, v->operands[0]);
-    const XrLirInstructionView *length = xr_lir_internal_value_definition(f, v->operands[1]);
-    return address && address->op == XR_LIR_LITERAL_ADDR && address->bits && address->bits <= m->literal_count &&
-        length && length->op == XR_LIR_CONST && length->type == XR_LIR_U64 &&
-        length->bits == m->literals[address->bits - 1].length;
 }
 
 /* The formal named by this SSA ID is one the caller transfers. */
@@ -1421,7 +1416,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                               : v->predicate != XR_LIR_PREDICATE_NONE)
         goto invalid;
     if (!xr_lir_atomic_op(v->op) &&
-        v->op != XR_LIR_CONST && v->op != XR_LIR_LITERAL_ADDR &&
+        v->op != XR_LIR_CONST &&
         v->op != XR_LIR_STRING_LITERAL && v->op != XR_LIR_MODULE_BEGIN &&
         v->op != XR_LIR_MODULE_READY && v->op != XR_LIR_STATE_CONSTRUCT &&
         v->op != XR_LIR_STATE_INITIALIZE && v->op != XR_LIR_STATE_REFERENCE &&
@@ -1568,20 +1563,12 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
               v->op != XR_LIR_SCOPE_OPEN_FAILED && v->op != XR_LIR_SCOPE_RAISE_OPEN &&
               v->op != XR_LIR_SCOPE_SUBMIT_FAILED && v->op != XR_LIR_SCOPE_DRAIN_SUBMIT &&
               v->op != XR_LIR_SCOPE_OPEN_STATUS))) goto invalid;
-        if (definition && definition->op == XR_LIR_LITERAL_ADDR &&
-            !(v->op == XR_LIR_CALL && !a && v->callee && v->callee <= m->function_count &&
-              m->functions[v->callee - 1].kind == XR_LIR_FUNCTION_EXTERNAL &&
-              m->functions[v->callee - 1].extern_kind == XR_LIR_EXTERN_PRINT_STRING)) goto invalid;
     }
     for (uint32_t e = 0; e < v->edge_count; ++e)
         for (uint32_t a = 0; a < v->edges[e].argument_count; ++a) {
             const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v->edges[e].arguments[a]);
-            if (definition && (definition->op == XR_LIR_LITERAL_ADDR || definition->op == XR_LIR_SCOPE_BEGIN)) goto invalid;
+            if (definition && definition->op == XR_LIR_SCOPE_BEGIN) goto invalid;
         }
-    if (v->op == XR_LIR_LITERAL_ADDR) {
-        if (v->type != XR_LIR_PTR || !v->bits || v->bits > m->literal_count) goto invalid;
-        return XR_LIR_OK;
-    }
     if (v->op >= XR_LIR_ARRAY_HOLD && v->op <= XR_LIR_ARRAY_HELD_LEN) {
         if (!lir_held_instruction(f, v)) goto invalid;
         return XR_LIR_OK;
@@ -1809,8 +1796,6 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                                    callee->result))
             goto invalid;
         if (v->op == XR_LIR_INVOKE && !lir_invoke_forwarded(m, f, v)) goto invalid;
-        if (callee->kind == XR_LIR_FUNCTION_EXTERNAL && callee->extern_kind == XR_LIR_EXTERN_PRINT_STRING &&
-            !lir_literal_call(m, f, v)) goto invalid;
         if (!xr_lir_internal_array_instruction(m, f, v)) goto invalid;
         return XR_LIR_OK;
     }
@@ -2855,42 +2840,11 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
         XrLirHostExternal host = xr_lir_host_external(f->extern_kind);
         if (host.name) return xr_lir_host_external_signature(host, f->name, f->name_length,
             f->parameter_types, f->parameter_count, f->result);
-        if (f->result != XR_LIR_UNIT) return false;
-        if (f->extern_kind == XR_LIR_EXTERN_PRINT_STRING)
-            return f->parameter_count == 2 && f->parameter_types[0] == XR_LIR_PTR &&
-                f->parameter_types[1] == XR_LIR_U64 && f->name_length == sizeof("xrt_print_string") - 1 &&
-                !memcmp(f->name, "xrt_print_string", sizeof("xrt_print_string") - 1);
-        return f->extern_kind == XR_LIR_EXTERN_PRINT_I64 && f->parameter_count == 1 &&
-            f->parameter_types[0] == XR_LIR_I64 && f->name_length == sizeof("xrt_print_i64") - 1 &&
-            !memcmp(f->name, "xrt_print_i64", sizeof("xrt_print_i64") - 1);
+        return false;
     }
     return f->kind == XR_LIR_FUNCTION_DEFINITION && f->extern_kind == XR_LIR_EXTERN_NONE &&
            f->defined && f->entry && f->entry <= f->block_count && f->blocks &&
            f->block_count <= f->block_capacity && !f->blocks[f->entry - 1].parameter_count;
-}
-
-static XrLirStatus lir_literal_consumers(const XrLirFunctionData *f, uint32_t function,
-    uint8_t *uses, XrLirDiagnostic *d) {
-    if (f->value_count) memset(uses, 0, f->value_count);
-    for (uint32_t b = 0; b < f->block_count; ++b)
-        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
-            const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
-            for (uint32_t a = 0; a < v->operand_count; ++a) {
-                uint32_t id = v->operands[a];
-                const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
-                if (definition && definition->op == XR_LIR_LITERAL_ADDR && uses[id - 1] < 2)
-                    ++uses[id - 1];
-            }
-        }
-    for (uint32_t id = 1; id <= f->value_count; ++id) {
-        const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
-        if (definition && definition->op == XR_LIR_LITERAL_ADDR && uses[id - 1] != 1) {
-            const XrLirValueData *value = &f->values[id - 1];
-            return xr_lir_internal_error(d, "literal address requires one direct output consumer",
-                function, value->block, value->instruction + 1, &definition->source);
-        }
-    }
-    return XR_LIR_OK;
 }
 
 static bool lir_cfg_cell(const XrLirModule *m, XrLirType type);
@@ -3519,8 +3473,6 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             memset(seen, 0, f->value_count);
         bool scopes = false;
         XrLirStatus status = lir_definitions(m, index, seen, &scopes, d);
-        if (status == XR_LIR_OK)
-            status = lir_literal_consumers(f, index + 1, seen, d);
         if (status != XR_LIR_OK) { xr_free(seen); return status; }
         LirGraph graph = {0};
         status = lir_graph_create(f, &graph);

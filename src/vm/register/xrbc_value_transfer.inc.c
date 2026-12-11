@@ -835,8 +835,13 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         if (rbc_value_function(state->module,code,access.source,false))
             rbc_function_liveness(state)[access.source]=(RbcFunctionFlow){0};
         return true;
-    case XR_RBC_VALUE_STRING_PRINT:
+    case XR_RBC_VALUE_PRINT: {
+        const uint32_t *line = code->arguments + access.first;
+        for (uint32_t p = 0; p < access.count; ++p)
+            if (line[access.count + p] != XR_RBC_PRINT_STRING && !rbc_value_flow_bits(state, code, line[p]))
+                return false;
         return true;
+    }
     case XR_RBC_VALUE_ASSERT_CONDITION:
         return rbc_value_flow_bits(state,code,access.source) &&
             rbc_value_flow_read(state,code,access.other,&incoming);

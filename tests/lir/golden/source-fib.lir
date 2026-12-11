@@ -1,11 +1,10 @@
 module {
-  extern @xrt_print_i64(i64) -> unit
   func @"f0_$init"() -> unit {
     entry ^b0
   ^b0:
     %0 = const i64 10
     %1 = call @f1_fib(%0)
-    call @xrt_print_i64(%1)
+    print unit %1
     ret
   }
   func @f1_fib(%0: i64) -> i64 {

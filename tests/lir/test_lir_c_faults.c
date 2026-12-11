@@ -78,8 +78,6 @@ static bool cancel_now(const void *context) { return *(const bool *) context; }
 /* The generated C must name exactly one runtime entry per registered external
  * kind. An unregistered kind has no entry and must not inherit one. */
 static void external_runtime_names(void) {
-    CHECK(!strcmp(c_external_name(XR_LIR_EXTERN_PRINT_I64), "xrt_print_i64"));
-    CHECK(!strcmp(c_external_name(XR_LIR_EXTERN_PRINT_STRING), "xrt_print_string"));
     CHECK(!strcmp(c_external_name(XR_LIR_EXTERN_CLOCK_REALTIME), "xrt_clock_realtime_nanos"));
     CHECK(!strcmp(c_external_name(XR_LIR_EXTERN_CLOCK_CPU), "xrt_clock_process_cpu_nanos"));
     CHECK(!strcmp(c_external_name(XR_LIR_EXTERN_CLOCK_MONOTONIC), "xrt_clock_monotonic_nanos"));
@@ -239,24 +237,19 @@ static void literal_memory_boundaries(void) {
     const unsigned char bytes[] = {'A', 0, 0xc3, 0xa9};
     XrLirLiteral literal = {0};
     CHECK(xr_lir_add_literal(module, bytes, sizeof(bytes), &literal) == XR_LIR_OK);
-    const XrLirType parameters[] = {XR_LIR_PTR, XR_LIR_U64};
-    XrLirFunction print = {0}, entry = {0};
-    XrLirFunctionSpec spec = {.name = "xrt_print_string", .name_length = 16,
-        .parameters = parameters, .parameter_count = 2, .result = XR_LIR_UNIT,
-        .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_PRINT_STRING};
-    CHECK(xr_lir_declare_function(module, &spec, &print) == XR_LIR_OK);
-    spec = (XrLirFunctionSpec){.name = "literal", .name_length = 7, .result = XR_LIR_I64};
+    XrLirFunction entry = {0};
+    XrLirFunctionSpec spec = {.name = "literal", .name_length = 7, .result = XR_LIR_I64};
     CHECK(xr_lir_declare_function(module, &spec, &entry) == XR_LIR_OK);
     CHECK(xr_lir_define_function(module, entry) == XR_LIR_OK);
     XrLirBlock block = {0};
     CHECK(xr_lir_add_block(module, entry, NULL, 0, &block) == XR_LIR_OK);
     CHECK(xr_lir_set_entry(module, entry, block) == XR_LIR_OK);
-    XrLirValue arguments[2] = {{0}}, answer = {0};
-    CHECK(xr_lir_literal_address(module, block, literal, &arguments[0]) == XR_LIR_OK);
-    XrLirInstruction op = {.op = XR_LIR_CONST, .type = XR_LIR_U64, .bits = sizeof(bytes)};
-    CHECK(xr_lir_emit_value(module, block, &op, &arguments[1]) == XR_LIR_OK);
-    op = (XrLirInstruction){.op = XR_LIR_CALL, .type = XR_LIR_UNIT,
-        .callee = print, .operands = arguments, .operand_count = 2};
+    XrLirValue text = {0}, answer = {0};
+    XrLirInstruction op = {.op = XR_LIR_STRING_LITERAL, .type = XR_LIR_STRING, .bits = literal.id};
+    CHECK(xr_lir_emit_value(module, block, &op, &text) == XR_LIR_OK);
+    op = (XrLirInstruction){.op = XR_LIR_PRINT, .type = XR_LIR_UNIT, .operands = &text, .operand_count = 1};
+    CHECK(xr_lir_emit_effect(module, block, &op) == XR_LIR_OK);
+    op = (XrLirInstruction){.op = XR_LIR_STRING_DROP, .type = XR_LIR_UNIT, .operands = &text, .operand_count = 1};
     CHECK(xr_lir_emit_effect(module, block, &op) == XR_LIR_OK);
     op = (XrLirInstruction){.op = XR_LIR_CONST, .type = XR_LIR_I64, .bits = 42};
     CHECK(xr_lir_emit_value(module, block, &op, &answer) == XR_LIR_OK);
@@ -273,7 +266,7 @@ static void literal_memory_boundaries(void) {
     xr_compile_resources_release(resources);
     memset(&request, 0xa5, sizeof(request));
     CHECK(strstr(output.bytes, "0x41,0x00,0xc3,0xa9,0") &&
-          strstr(output.bytes, "xrt_print_string(") && output.entry_result == XR_LIR_I64);
+          strstr(output.bytes, "xrt_print_line(") && output.entry_result == XR_LIR_I64);
     xr_lir_c_output_free(&output);
     CHECK(!runtime_live && !runtime_bytes);
     puts("literal used-set OOM/held/control and retired-producer output ownership PASS");

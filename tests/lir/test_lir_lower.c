@@ -1652,7 +1652,7 @@ static void checked_empty_array_contract(void) {
     CHECK(failure->instruction_count == 2);
     XrLirInstructionView *print = &failure->instructions[0].view;
     XrLirInstructionView *terminate = &failure->instructions[1].view;
-    CHECK(print->op == XR_LIR_CALL && print->operand_count == 1 &&
+    CHECK(print->op == XR_LIR_PRINT && print->operand_count == 1 &&
         print->operands[0] == activation->parameters[0] && terminate->op == XR_LIR_MANAGED_FAILURE);
 
     uint64_t family = site->bits;

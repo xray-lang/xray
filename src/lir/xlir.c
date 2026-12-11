@@ -323,13 +323,6 @@ XR_FUNC XrLirStatus xr_lir_literal_view(const XrLirModule *m, XrLirLiteral liter
     *bytes = m->literals[literal.id - 1].bytes;
     *length = m->literals[literal.id - 1].length;return XR_LIR_OK;
 }
-XR_FUNC XrLirStatus xr_lir_literal_address(XrLirModule *m, XrLirBlock block,
-    XrLirLiteral literal, XrLirValue *output) {
-    if (!m || literal.module != m || !literal.id || literal.id > m->literal_count)
-        return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
-    XrLirInstruction op = {.op=XR_LIR_LITERAL_ADDR, .type=XR_LIR_PTR, .bits=literal.id};
-    return xr_lir_emit_value(m, block, &op, output);
-}
 
 XR_FUNC bool xr_lir_math_lerp_external_signature(const char *name, size_t length,
     const XrLirType *parameters, uint32_t count, XrLirType result) {
@@ -471,15 +464,7 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
     XrLirHostExternal host = xr_lir_host_external(spec->extern_kind);
     if (host.name) return xr_lir_host_external_signature(host, spec->name, spec->name_length,
         spec->parameters, spec->parameter_count, spec->result);
-    if (spec->result != XR_LIR_UNIT) return false;
-    if (spec->extern_kind == XR_LIR_EXTERN_PRINT_STRING)
-        return spec->name_length == sizeof("xrt_print_string") - 1 &&
-            !memcmp(spec->name, "xrt_print_string", sizeof("xrt_print_string") - 1) &&
-            spec->parameter_count == 2 && spec->parameters[0] == XR_LIR_PTR && spec->parameters[1] == XR_LIR_U64;
-    return spec->extern_kind == XR_LIR_EXTERN_PRINT_I64 &&
-        spec->name_length == sizeof("xrt_print_i64") - 1 &&
-        !memcmp(spec->name, "xrt_print_i64", sizeof("xrt_print_i64") - 1) &&
-        spec->parameter_count == 1 && spec->parameters[0] == XR_LIR_I64;
+    return false;
 }
 
 static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,

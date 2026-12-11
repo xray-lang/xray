@@ -41,21 +41,11 @@ static XrRbcProgram *from_lir(const char *path, bool known, bool point, uint32_t
     bool arithmetic = panic_code != 0;
     XrLirModule *module = NULL;
     OK(xr_lir_module_create(NULL, &module));
-    XrLirFunction root = {0}, print = {0};
+    XrLirFunction root = {0};
     XrLirFunctionSpec spec = {.name = "root", .name_length = 4,
         .result = arithmetic ? XR_LIR_I64 : XR_LIR_UNIT};
     OK(xr_lir_declare_function(module, &spec, &root));
     OK(xr_lir_define_function(module, root));
-    XrLirType type = XR_LIR_I64, string_types[] = {XR_LIR_PTR, XR_LIR_U64};
-    if (!arithmetic) {
-        spec = (XrLirFunctionSpec) {.name = "xrt_print_i64", .name_length = 13,
-            .parameters = &type, .parameter_count = 1, .result = XR_LIR_UNIT,
-            .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_PRINT_I64};
-        if (string_output) spec = (XrLirFunctionSpec){.name="xrt_print_string", .name_length=16,
-            .parameters=string_types, .parameter_count=2, .result=XR_LIR_UNIT,
-            .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=XR_LIR_EXTERN_PRINT_STRING};
-        OK(xr_lir_declare_function(module, &spec, &print));
-    }
     XrLirBlock block = {0};
     OK(xr_lir_add_block(module, root, NULL, 0, &block));
     OK(xr_lir_set_entry(module, root, block));
@@ -84,22 +74,24 @@ static XrRbcProgram *from_lir(const char *path, bool known, bool point, uint32_t
         instruction = (XrLirInstruction) {.op = XR_LIR_RET, .type = XR_LIR_UNIT,
             .operands = &result, .operand_count = 1};
     } else {
-        XrLirValue arguments[2] = {value, {0}};
-        XrLirLiteral literal = {0};
+        XrLirValue text = value;
         if (string_output) {
             const unsigned char bytes[] = {'A', 0, 0xc3, 0xa9};
+            XrLirLiteral literal = {0};
             OK(xr_lir_add_literal(module, bytes, sizeof(bytes), &literal));
-            OK(xr_lir_literal_address(module, block, literal, &arguments[0]));
-            XrLirInstruction length = {.op=XR_LIR_CONST, .type=XR_LIR_U64, .bits=sizeof(bytes)};
-            OK(xr_lir_emit_value(module, block, &length, &arguments[1]));
+            XrLirInstruction make = {.op = XR_LIR_STRING_LITERAL, .type = XR_LIR_STRING, .bits = literal.id};
+            OK(xr_lir_emit_value(module, block, &make, &text));
         }
         if (known) source = (XrLirSource) {path, strlen(path), 7, 9, point ? 7u : 8u, point ? 9u : 11u};
-        instruction = (XrLirInstruction) {.op = XR_LIR_CALL, .type = XR_LIR_UNIT,
-            .callee = print, .operands = arguments, .operand_count = string_output ? 2u : 1u, .source = source};
+        instruction = (XrLirInstruction) {.op = XR_LIR_PRINT, .type = XR_LIR_UNIT,
+            .operands = &text, .operand_count = 1, .source = source};
         OK(xr_lir_emit_effect(module, block, &instruction));
-        if (string_output) OK(xr_lir_literal_address(module, block, literal, &arguments[0]));
         if (known) instruction.source.line = instruction.source.end_line = 8;
         OK(xr_lir_emit_effect(module, block, &instruction)); // Must never follow a failed first print.
+        if (string_output) {
+            XrLirInstruction drop = {.op = XR_LIR_STRING_DROP, .type = XR_LIR_UNIT, .operands = &text, .operand_count = 1};
+            OK(xr_lir_emit_effect(module, block, &drop));
+        }
         instruction = (XrLirInstruction) {.op = XR_LIR_RET, .type = XR_LIR_UNIT};
     }
     OK(xr_lir_set_terminator(module, block, &instruction));
@@ -261,7 +253,7 @@ static void nested_root(void *data) {
     nested->outcome = xr_rbc_execution_run(nested->execution);
     ++nested->after_inner;
     if (nested->outer_panic) xrt_arithmetic_panic(421, 1);
-    xrt_print_i64(555, 1);
+    xrt_print_line(&(XrtPrintPiece){"555", 3}, 1, 1);
     ++nested->after_outer;
 }
 

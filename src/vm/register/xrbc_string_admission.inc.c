@@ -467,7 +467,12 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_LOADK: case XR_RBC_LOADI:
             if (!rbc_bits_destination(s, v.a)) return false;
             s->state[v.a] = RBC_BITS; break;
-        case XR_RBC_PRINT_LITERAL: break;
+        case XR_RBC_PRINT: {
+            const uint64_t *shape = s->function->constants + v.immediate;
+            for (uint64_t n = 1; n <= shape[0]; ++n)
+                if (s->state[xr_rbc_print_register(shape[n])] != RBC_BITS) return false;
+            break;
+        }
         case XR_RBC_MAP_MEMO:
             if (s->state[v.a] != RBC_BITS || s->state[v.a + 1u] != RBC_BITS || !rbc_bits_destination(s, v.b))
                 return false;

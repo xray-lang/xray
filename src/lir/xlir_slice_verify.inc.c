@@ -255,8 +255,7 @@ static bool lir_slice_callable_frontier(const XrLirModule *m, const XrLirFunctio
 static bool lir_slice_call_conflict(const XrLirModule *m, const XrLirInstructionView *v, const LirSliceFlow *flow) {
     if (m->functions[v->callee - 1].kind == XR_LIR_FUNCTION_EXTERNAL) {
         XrLirExternKind kind = m->functions[v->callee - 1].extern_kind;
-        if (kind == XR_LIR_EXTERN_PRINT_I64 || kind == XR_LIR_EXTERN_PRINT_STRING ||
-            (kind >= XR_LIR_EXTERN_CLOCK_REALTIME && kind <= XR_LIR_EXTERN_UTC_OFFSET_AT)) return false;
+        if (kind >= XR_LIR_EXTERN_CLOCK_REALTIME && kind <= XR_LIR_EXTERN_UTC_OFFSET_AT) return false;
     }
     XrLirSliceFunctionFact callee; XrLirSliceFactsView facts;
     if (xr_lir_internal_slice_function_fact(m, v->callee, &callee) != XR_LIR_OK || !callee.available ||

@@ -85,15 +85,20 @@ static XrtManagedStatus observe_projection(const XrtInlineValueHome *home,
     return status;
 }
 
-static void observe_cleanup(const char *bytes, size_t size, uint32_t source) {
-    CHECK(size == 7 && !memcmp(bytes, "cleanup", size) && injected && !failures && !cleanups);
-    ++cleanups;
-    xrt_print_string(bytes, size, source);
-}
-static void observe_result(int64_t result, uint32_t source) {
-    CHECK(result == XRT_TASK_PANIC && cleanups == 1 && failures == 1);
-    ++results;
-    xrt_print_i64(result, source);
+/* The program prints the cleanup text, then the panicked task's ordinal. */
+static void observe_print(const XrtPrintPiece *pieces, uint32_t count, uint32_t source) {
+    char panic[XRT_PRINT_TEXT_MAX];
+    size_t length = xrt_print_text_i64(panic, XRT_TASK_PANIC);
+    CHECK(count == 1);
+    if (pieces[0].length == 7 && !memcmp(pieces[0].bytes, "cleanup", 7)) {
+        CHECK(injected && !failures && !cleanups);
+        ++cleanups;
+    } else {
+        CHECK(pieces[0].length == length && !memcmp(pieces[0].bytes, panic, length));
+        CHECK(cleanups == 1 && failures == 1);
+        ++results;
+    }
+    xrt_print_line(pieces, count, source);
 }
 static _Noreturn void observe_raise(XrtManagedStatus status, uint32_t source) {
     CHECK(injected && cleanups == 1 && source && source <= xrt_standalone_source_map.count);
@@ -107,8 +112,7 @@ static _Noreturn void observe_raise(XrtManagedStatus status, uint32_t source) {
 #define xrt_managed_frame_enter_payload observe_frame
 #define xrt_native_channel_new_checked observe_construct
 #define xrt_inline_value_replace observe_projection
-#define xrt_print_string observe_cleanup
-#define xrt_print_i64 observe_result
+#define xrt_print_line observe_print
 #define xrt_native_managed_failure observe_raise
 #define main task_program_main
 #include "task_program.inc"

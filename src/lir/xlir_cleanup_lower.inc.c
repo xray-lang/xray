@@ -137,21 +137,11 @@ static const XrXirInstruction *lower_directory_cleanup_call(const Lower *c, uint
         lower_host_abi(c, callee, fields) == XR_NATIVE_HOST_DIRECTORY ? op : NULL;
 }
 
-static bool lower_cleanup_literal(Lower *c, const XrXirFunction *f,
-    const XrXirInstruction *literal, uint8_t **uses) {
-    if (!literal || literal->op != XR_XIR_CONST_STRING) return false;
-    if (!*uses) *uses = lower_local_uses(c, f);
-    uint32_t index = (uint32_t)(literal - f->instructions);
-    return *uses && (*uses)[index] == 1 && lower_literal_valid(c, f, index);
-}
-
 /* This subset has no guest panic port. Output, string formatting and string
  * concatenation fail only through the host failure policy, as allocation does:
- * they never reach a guest panic landing. A direct literal output creates no
- * String owner; other String values are owners the ordinary ownership pass
- * retires on every exit. */
-static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
-    uint8_t **local_uses) {
+ * they never reach a guest panic landing. String values are owners the
+ * ordinary ownership pass retires on every exit. */
+static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     uint32_t function = (uint32_t)(f - c->source->functions);
     switch (op->op) {
     case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP: case XR_XIR_TASK_IS_MAIN:
@@ -171,7 +161,7 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
     case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT:
         return lower_cleanup_scalar(op->type);
     case XR_XIR_CONST_STRING:
-        return lower_cleanup_literal(c, f, op, local_uses) || op->type == XR_XIR_STRING;
+        return op->type == XR_XIR_STRING;
     case XR_XIR_TO_STRING: {
         XrXirType from = xr_xir_operand_type(f, op->args[0]);
         return op->type == XR_XIR_STRING && (from == XR_XIR_I64 || from == XR_XIR_F64);
@@ -209,12 +199,13 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
     case XR_XIR_NULLABLE_SOME: case XR_XIR_NULLABLE_NONE:
         return xr_xir_nominal_native_ordering(c->source->types, xr_xir_nullable_element(c->source->types, op->type)) &&
             lower_cleanup_class_receiver(c, f);
-    case XR_XIR_PRINT: {
-        if (op->args[1] != 1 || op->args[0] >= f->operand_count) return false;
-        uint32_t value = f->operands[op->args[0]];
-        return xr_xir_operand_type(f, value) == XR_XIR_I64 || xr_xir_operand_type(f, value) == XR_XIR_STRING ||
-            lower_cleanup_literal(c, f, lower_place_definition(f, value), local_uses);
-    }
+    case XR_XIR_PRINT:
+        /* PRINT formats its own operands; a display conversion is not in this subset. */
+        if (!op->args[1] || op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0])
+            return false;
+        for (uint32_t a = 0; a < op->args[1]; ++a)
+            if (!lower_print_direct(xr_xir_operand_type(f, f->operands[op->args[0] + a]))) return false;
+        return true;
     case XR_XIR_RETURN:
         return f->result == XR_XIR_UNIT || lower_cleanup_scalar(f->result);
     case XR_XIR_THROW:
@@ -240,15 +231,13 @@ static bool lower_cleanup_direct_call(Lower *c,uint32_t target,bool masked,uint3
     if(f->block_count!=1 || !f->instruction_count || f->instruction_count>*work ||
         f->instructions[f->instruction_count-1].op!=XR_XIR_RETURN) return false;
     *work-=f->instruction_count;
-    uint8_t *uses=NULL;
     bool safe=true;
     for(uint32_t i=0;i+1<f->instruction_count && safe;++i) {
         const XrXirInstruction *inner=&f->instructions[i];
         if(inner->op==XR_XIR_CALL && inner->immediate>=0 && (uint64_t)inner->immediate<c->source->function_count)
             safe=lower_cleanup_direct_call(c,(uint32_t)inner->immediate,masked,depth+1,work);
-        else safe=(masked && inner->op==XR_XIR_TASK_CHECK_CANCELLED) || lower_cleanup_safe(c,f,inner,&uses);
+        else safe=(masked && inner->op==XR_XIR_TASK_CHECK_CANCELLED) || lower_cleanup_safe(c,f,inner);
     }
-    xr_free(uses);
     return safe;
 }
 
@@ -314,7 +303,6 @@ static bool lower_cleanup_direct_leaf(Lower *c, uint32_t function) {
     uint8_t *proof = &c->cleanup_leaves[function];
     if (*proof != UNKNOWN) return *proof == SAFE;
     const XrXirFunction *f = &c->source->functions[function];
-    uint8_t *local_uses = NULL;
     bool safe = true;
     for (uint32_t b = 0; b < f->block_count && safe; ++b) {
         const XrXirBlock *block = &f->blocks[b];
@@ -324,12 +312,11 @@ static bool lower_cleanup_direct_leaf(Lower *c, uint32_t function) {
             /* A division whose divisor is proved nonzero cannot fault. */
             bool division = (op->op == XR_XIR_DIV_INT || op->op == XR_XIR_REM_INT) && op->type == XR_XIR_I64 &&
                 lower_cleanup_nonzero(c, f, b, op->args[1]);
-            safe = (division || lower_cleanup_safe(c, f, op, &local_uses)) &&
+            safe = (division || lower_cleanup_safe(c, f, op)) &&
                 !(op->op == XR_XIR_CLEANUP_REGISTER &&
                   lower_directory_cleanup_call(c, (uint32_t)op->immediate));
         }
     }
-    xr_free(local_uses);
     *proof = safe ? SAFE : UNSAFE;
     return safe;
 }
@@ -562,7 +549,7 @@ static bool lower_allocation_cleanup_chain(LowerFunction *f, XrLirBlock block, u
             if (!lower_build(c, xr_lir_emit_value(c->module, block, &input, &evaluated))) return false;
             value = evaluated;
         }
-        XrLirInstruction output = {.op=XR_LIR_CALL,.type=XR_LIR_UNIT,.callee=c->print,
+        XrLirInstruction output = {.op=XR_LIR_PRINT,.type=XR_LIR_UNIT,
             .operands=&value,.operand_count=1,.source=print_source};
         if (!lower_build(c, xr_lir_emit_effect(c->module, block, &output))) return false;
         uint32_t parent, handler;

@@ -1,0 +1,8 @@
+fn word(n: i64) -> string { return "w${n}" }
+
+const words = [word(1), word(2), word(3)]
+for (w in words) {
+    print(w, len(w), w == "w2")
+}
+print("", "", "")
+print("a", "", "b")

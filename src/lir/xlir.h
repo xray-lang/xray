@@ -272,8 +272,6 @@ typedef enum XrLirFunctionKind {
 } XrLirFunctionKind;
 typedef enum XrLirExternKind {
     XR_LIR_EXTERN_NONE,
-    XR_LIR_EXTERN_PRINT_I64,
-    XR_LIR_EXTERN_PRINT_STRING,
     XR_LIR_EXTERN_CLOCK_REALTIME,
     XR_LIR_EXTERN_CLOCK_CPU,
     XR_LIR_EXTERN_CLOCK_MONOTONIC,
@@ -465,6 +463,13 @@ static inline bool xr_lir_checked_managed(XrLirOp op) {
 }
 static inline bool xr_lir_channel_wait_guard(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;
+}
+
+/* The operand types PRINT formats itself. Every other printable value is
+ * first converted to its display String. */
+static inline bool xr_lir_print_operand(XrLirType type) {
+    return type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_F64 || type == XR_LIR_RUNE ||
+        type == XR_LIR_I1 || type == XR_LIR_STRING;
 }
 
 static inline bool xr_lir_typed_invoke(XrLirOp op) {

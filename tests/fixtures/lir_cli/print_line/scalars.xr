@@ -1,0 +1,9 @@
+fn zero() -> f64 { return 0.0 }
+
+const small: u8 = 200
+const tiny: u8 = 0
+const z = zero()
+print(42)
+print(-9223372036854775807 - 1, 9223372036854775807)
+print(small, tiny, 1.0, -0.0, z / z, 1.0 / z, -1.0 / z, 0.1)
+print('a', 'é', '中', true, false, "", "text", 2.5)
