@@ -84,7 +84,7 @@ static inline bool xir_net_native_id(uint32_t id) {
 
 /* Internal network leaves receive the canonical source wrapper with its
  * sole immutable private native storage field. */
-static inline bool xir_net_wrapper(const XrXirTypes *types, XrXirType type, bool listener) {
+static inline bool xir_net_wrapper(const XrXirTypes *types, XrXirType type, bool listener, bool require_sendable) {
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
     uint32_t storage = listener ? XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE : XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
     const char *canonical_name = listener ? "NetListener" : "NetConn";
@@ -101,8 +101,10 @@ static inline bool xir_net_wrapper(const XrXirTypes *types, XrXirType type, bool
     static const char module[] = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
     XrXirLiteral owner = full ? full->module : id->module;
     XrXirLiteral name = full ? full->name : id->name;
+    uint32_t class_flags = full ? full->flags : id->flags;
     if ((full ? full->kind : id->kind) != XR_XIR_NOMINAL_CLASS ||
-        (full ? full->flags : id->flags) != (XR_XIR_NOMINAL_FINAL | XR_XIR_NOMINAL_SENDABLE) ||
+        (class_flags != (XR_XIR_NOMINAL_FINAL | XR_XIR_NOMINAL_SENDABLE) &&
+            (require_sendable || class_flags != XR_XIR_NOMINAL_FINAL)) ||
         !(full ? full->exported : id->exported) || (full ? full->parent : id->parent) ||
         (full ? full->field_count : id->field_count) != 1 ||
         (full ? full->native.native_id : id->native.native_id) ||
@@ -149,7 +151,7 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
                 if (xr_xir_type_is_array(types, array) && xr_xir_array_element(types, array) == XR_XIR_U8) continue;
             }
             if ((term->type == XR_NATIVE_TERM_NET_CONN || term->type == XR_NATIVE_TERM_NET_LISTENER) &&
-                xir_net_wrapper(types, parameters[p], term->type == XR_NATIVE_TERM_NET_LISTENER)) continue;
+                xir_net_wrapper(types, parameters[p], term->type == XR_NATIVE_TERM_NET_LISTENER, false)) continue;
             if (term->type == XR_NATIVE_TERM_TLS_CONTEXT_STORAGE &&
                 xir_native_nominal_identity(types, parameters[p], XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE)) continue;
             if (term->type != XR_NATIVE_TERM_NET_CONN_STORAGE ||

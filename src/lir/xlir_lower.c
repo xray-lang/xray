@@ -2024,7 +2024,8 @@ static const XrXirInstruction *lower_place_definition(const XrXirFunction *f, ui
 
 static bool lower_net_task_argument(Lower *c, XrXirType type, XrLirType formal) {
     uint32_t storage = xr_lir_net_argument_storage(c->module, formal);
-    return storage && xir_net_wrapper(c->source->types, type, storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE);
+    return storage && xir_net_wrapper(c->source->types, type,
+        storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE, true);
 }
 
 /* The packet retains the exact socket owner taken from this formal's source Cell. */
