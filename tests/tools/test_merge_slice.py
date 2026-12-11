@@ -62,7 +62,8 @@ class QueueTests(unittest.TestCase):
         files = {
             "version.py": "fixture root",
             "scripts/current_gate_tests.json": json.dumps({"common": sorted(FIXTURE_TESTS), "execution64": [],
-                                                          "native": [], "windows": ["windows_only"]}),
+                                                          "native": [], "temporary_directory_hosts": [],
+                                                          "windows": ["windows_only"]}),
             "scripts/check_meta_ownership.py": "print('ownership inventory passed')\n",
             "tests/smoke/cases.json": json.dumps(smoke),
             "tests/smoke/original-baseline.json": "{}",
