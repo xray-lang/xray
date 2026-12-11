@@ -1417,7 +1417,8 @@ XR_FUNC XrtManagedStatus xrt_plan_i64_class_fields(XrtManagedHeader *owner, cons
 
     unsigned char *payload = (unsigned char *)owner + class_payload_offset(row);
     bool *states_busy = (bool *)(payload + row->size) + states;
-    if (*states_busy || !xrt_class_backing_assignable(payload_child(payload, fields[0].offset), options))
+    if (*states_busy || ((bool *)(payload + row->size))[lifecycle] ||
+        !xrt_class_backing_assignable(payload_child(payload, fields[0].offset), options))
         return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *list = payload_child(payload, fields[states].offset);
     XrtManagedHeader *empty_list = payload_child(payload, fields[empty].offset);
@@ -1450,9 +1451,10 @@ XR_FUNCDEF XrtManagedStatus xrt_class_field_borrow(const XrtManagedHeader *owner
     const XrtValuePlanSpec *type = &slot->type->view;
     const unsigned char *fields = (const unsigned char *)owner + class_payload_offset(row);
     const void *payload = fields + slot->offset;
+    if ((slot->flags & XRT_VALUE_FIELD_MUTABLE) && ((const bool *)(fields + row->size))[index])
+        return XRT_MANAGED_ARGUMENT;
     if (writable_class_map(type)) {
-        if (((slot->flags & XRT_VALUE_FIELD_MUTABLE) && ((const bool *)(fields + row->size))[index]) ||
-            !class_leaf_matches(slot->type, payload_child(payload, 0), false)) return XRT_MANAGED_ARGUMENT;
+        if (!class_leaf_matches(slot->type, payload_child(payload, 0), false)) return XRT_MANAGED_ARGUMENT;
     } else if (((slot->flags & XRT_VALUE_FIELD_MUTABLE) && !writable_class_scalar(type)) ||
         !class_sum_value_valid(slot->type, payload)) {
         return XRT_MANAGED_ARGUMENT;
@@ -1460,6 +1462,39 @@ XR_FUNCDEF XrtManagedStatus xrt_class_field_borrow(const XrtManagedHeader *owner
     *empty_type = slot->type;
     *empty_payload = payload;
     return XRT_MANAGED_OK;
+}
+
+/* The caller owns the instance for this entire synchronous operation. */
+static XrtManagedStatus class_edit_i64(unsigned char *destination, bool *busy, XrtClassI64Edit edit, void *context) {
+    XrtManagedSlotLocation guard = {.busy=busy};
+    XrtManagedStatus status = xrt_managed_domain_enter(guard);
+    if (status != XRT_MANAGED_OK) return status;
+    status = edit(context, (int64_t *)destination);
+    xrt_managed_domain_leave(guard);
+    return status;
+}
+
+static XrtManagedStatus class_store_i64(void *context, int64_t *destination) {
+    *destination = *(const int64_t *)context;
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_class_edit_i64_field(const XrtClassFieldAccess *access,
+    XrtClassI64Edit edit, void *context) {
+    if (!access || !edit) return XRT_MANAGED_ARGUMENT;
+    const XrtValueSlotSpec *slot;
+    const XrtValuePlanSpec *row;
+    XrtManagedStatus status = class_field_slot(access->instance, access->plan, access->index, &slot, &row);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtManagedHeader *owner = access->instance;
+    if (!(slot->flags & XRT_VALUE_FIELD_MUTABLE) || slot->type->view.kind != XRT_VALUE_I64 ||
+        class_backing_plan(owner)->view.class_storage || xr_signed_rc_read(&owner->references) <= 0)
+        return XRT_MANAGED_ARGUMENT;
+    unsigned char *fields = (unsigned char *)access->instance + class_payload_offset(row);
+    if (!xrt_managed_retain(owner)) return XRT_MANAGED_REFCOUNT;
+    status = class_edit_i64(fields + slot->offset, (bool *)(fields + row->size) + access->index, edit, context);
+    xrt_managed_drop(owner);
+    return status;
 }
 
 /* Borrow a String only for an immediate read from the live class. A
@@ -1567,6 +1602,12 @@ XR_FUNCDEF XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *owner
         return XRT_MANAGED_ARGUMENT;
     unsigned char *fields = (unsigned char *)owner + class_payload_offset(row);
     unsigned char *destination = fields + slot->offset;
+    bool *busy = (bool *)(fields + row->size) + index;
+    if (type->kind == XRT_VALUE_I64) {
+        int64_t value;
+        memcpy(&value, bytes, sizeof(value));
+        return class_edit_i64(destination, busy, class_store_i64, &value);
+    }
     if (writable_class_map(type))
         return class_map_field_replace(slot, destination, &((bool *)(fields + row->size))[index], bytes);
     if (!class_sum_value_valid(slot->type, bytes)) return XRT_MANAGED_ARGUMENT;

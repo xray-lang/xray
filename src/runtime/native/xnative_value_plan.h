@@ -360,6 +360,12 @@ XR_FUNC XrtManagedStatus xrt_class_field_borrow(const XrtManagedHeader *,
 XR_FUNC XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *,
     const XrtValuePlan *expected, size_t index, const void *bytes, size_t size);
 struct XrtClassFieldAccess;
+typedef XrtManagedStatus (*XrtClassI64Edit)(void *context, int64_t *field);
+/* The callback receives the live slot of an executor-confined ordinary Class.
+ * It must return normally without suspending or retaining the slot pointer.
+ * Completed writes survive a failure result. */
+XR_FUNC XrtManagedStatus xrt_class_edit_i64_field(const struct XrtClassFieldAccess *,
+    XrtClassI64Edit, void *context);
 XR_FUNC XrtManagedStatus xrt_class_optional_reference_copy(const struct XrtClassFieldAccess *,
     XrtManagedFrame *, size_t destination, size_t offset);
 XR_FUNC XrtManagedStatus xrt_class_reference_field_clear(const struct XrtClassFieldAccess *);

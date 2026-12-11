@@ -14,6 +14,7 @@
 #include "runtime/native/xnative_value_image.h"
 #include "shared/xnative_declaration.h"
 #include "runtime/native/xnative_array_backing.h"
+#include "runtime/native/xnative_class_array.h"
 #include "runtime/native/xnative_map_backing.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "xray_native_function.h"
@@ -1249,6 +1250,83 @@ static void path_segment_array_image(void) {
     fixture_done(&fixture);
 }
 
+typedef struct ScalarFieldEdit {
+    XrtClassFieldAccess access;
+    XrtManagedFrame *frame;
+    const void *address;
+    uint32_t calls;
+    bool drop_binding;
+} ScalarFieldEdit;
+
+static XrtManagedStatus edit_scalar_field(void *context, int64_t *field) {
+    ScalarFieldEdit *edit = context;
+    const XrtClassFieldAccess access = edit->access;
+    const XrtValuePlan *type = NULL;
+    const void *bytes = NULL;
+    const int64_t value = 90;
+    CHECK(field == edit->address);
+    ++edit->calls;
+    if (edit->drop_binding) OK(xrt_managed_slot_drop(edit->frame, 0));
+    STATUS(xrt_class_field_borrow(access.instance, access.plan, 0, &type, &bytes), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_class_scalar_field_write(access.instance, access.plan, 0, &value, sizeof(value)), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_class_edit_i64_field(&access, edit_scalar_field, edit), XRT_MANAGED_ARGUMENT);
+    OK(xrt_class_field_borrow(access.instance, access.plan, 1, &type, &bytes));
+    CHECK(*(const int64_t *)bytes == 7);
+    *field += 5;
+    return XRT_MANAGED_BOUNDS;
+}
+
+static void scalar_field_exclusivity(void) {
+    Fixture f;
+    fixture_init(&f, SIZE_MAX, true);
+    XrtValuePlan *integer = scalar(&f, XRT_VALUE_I64, sizeof(int64_t), alignof(int64_t));
+    const XrtValueSlotSpec fields[] = {
+        {.type=integer,.flags=XRT_VALUE_FIELD_MUTABLE,.name="value",.name_length=5},
+        {.type=integer,.offset=sizeof(int64_t),.name="other",.name_length=5}
+    };
+    XrtValuePlan *row = new_plan(&f, (XrtValuePlanSpec){.kind=XRT_VALUE_RECORD,.fields=fields,
+        .field_count=2,.size=2*sizeof(int64_t),.alignment=alignof(int64_t)});
+    const size_t owner_offset = 0;
+    XrtValuePlan *plan = new_plan(&f, (XrtValuePlanSpec){.kind=XRT_VALUE_CLASS,.element=row,
+        .size=sizeof(void *),.alignment=alignof(void *),.owned_offsets=&owner_offset,.owned_count=1});
+    XrtManagedOps *ops = NULL;
+    OK(xrt_class_backing_bind(f.billing, plan, &ops));
+    const int64_t values[] = {10,7};
+    OK(xrt_class_create(f.frame, 0, ops, values));
+    ScalarFieldEdit edit = {.access={.plan=plan},.frame=f.frame};
+    OK(xrt_managed_slot_borrow(f.frame, 0, &edit.access.instance));
+    const XrtValuePlan *type = NULL;
+    OK(xrt_class_field_borrow(edit.access.instance, plan, 0, &type, &edit.address));
+    CHECK(type == integer);
+    XrtClassFieldAccess other = edit.access;
+    other.index = 1;
+    STATUS(xrt_class_edit_i64_field(&other, edit_scalar_field, &edit), XRT_MANAGED_ARGUMENT);
+    other.index = 2;
+    STATUS(xrt_class_edit_i64_field(&other, edit_scalar_field, &edit), XRT_MANAGED_BOUNDS);
+    other.plan = row;
+    STATUS(xrt_class_edit_i64_field(&other, edit_scalar_field, &edit), XRT_MANAGED_ARGUMENT);
+    atomic_store(&edit.access.instance->references, INT32_MAX);
+    STATUS(xrt_class_edit_i64_field(&edit.access, edit_scalar_field, &edit), XRT_MANAGED_REFCOUNT);
+    atomic_store(&edit.access.instance->references, 1);
+    STATUS(xrt_class_edit_i64_field(&edit.access, edit_scalar_field, &edit), XRT_MANAGED_BOUNDS);
+    CHECK(edit.calls == 1 && *(const int64_t *)edit.address == 15);
+    OK(xrt_class_scalar_field_write(edit.access.instance, plan, 0, &values[0], sizeof(values[0])));
+    edit.drop_binding = true;
+    STATUS(xrt_class_edit_i64_field(&edit.access, edit_scalar_field, &edit), XRT_MANAGED_BOUNDS);
+    CHECK(edit.calls == 2);
+    OK(xrt_class_create(f.frame, 0, ops, values));
+    edit.access.instance = NULL;
+    OK(xrt_managed_slot_borrow(f.frame, 0, &edit.access.instance));
+    OK(xrt_managed_publish(f.billing, edit.access.instance));
+    STATUS(xrt_class_edit_i64_field(&edit.access, edit_scalar_field, &edit), XRT_MANAGED_ARGUMENT);
+    CHECK(edit.calls == 2);
+    xrt_managed_ops_drop(ops);
+    xrt_value_plan_drop(plan);
+    xrt_value_plan_drop(row);
+    xrt_value_plan_drop(integer);
+    fixture_done(&f);
+}
+
 static void bool_map_named_record_fields(void) {
     typedef struct OptionalMap { uint8_t tag; XrtManagedHeader *owner; } OptionalMap;
     typedef struct NestedMap { uint8_t tag; OptionalMap payload; } NestedMap;
@@ -1742,6 +1820,7 @@ int main(void) {
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_F64);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_BOOL);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_STRING);
+    scalar_field_exclusivity();
     bool_map_named_record_fields();
     replace_string_map_class_field();
     string_map_constructor_tuple();
