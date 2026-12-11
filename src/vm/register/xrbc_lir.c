@@ -707,7 +707,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_SUM_NEW || i->op == XR_LIR_SUM_TAG || i->op == XR_LIR_SUM_GET || i->op == XR_LIR_SUM_TAKE ||
         i->op == XR_LIR_SUM_WIDEN ||
         xr_lir_typed_invoke(i->op) || i->op == XR_LIR_RETURN_ERROR || i->op == XR_LIR_PANIC_ERROR ||
-        i->op == XR_LIR_UNCAUGHT_ERROR ||
+        i->op == XR_LIR_UNCAUGHT_ERROR || i->op == XR_LIR_REPLACED_ERROR_ENTER ||
         i->op == XR_LIR_HOST_FILE_OPEN_WRITE || i->op == XR_LIR_HOST_FILE_CLOSE || i->op == XR_LIR_HOST_FILE_WRITE ||
         i->op == XR_LIR_HOST_PATH_CLASS || i->op == XR_LIR_HOST_FILE_READ || i->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
         i->op == XR_LIR_HOST_PROCESS_EXIT || i->op == XR_LIR_HOST_PROCESS_SIGNAL ||
@@ -860,6 +860,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_ARITHMETIC_PANIC:
     case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN:
     case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT: case XR_LIR_RETURN_ERROR: case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
+    case XR_LIR_REPLACED_ERROR_ENTER: case XR_LIR_REPLACED_ERROR_LEAVE:
     case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE:
     case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT:
     case XR_LIR_STRING_SLICE: case XR_LIR_STRING_REPLACE:
@@ -1784,6 +1785,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, rbc_lir_deadline_guard(c, i) ? XR_RBC_TEST_RAISE_DEADLINE : XR_RBC_TASK_RAISE_CANCEL, 0, 0, 0, 0);
     case XR_LIR_TASK_CHECK_CANCELLED:
         return rbc_lir_emit(c, XR_RBC_TASK_CHECK_CANCELLED, 0, 0, 0, 0);
+    case XR_LIR_REPLACED_ERROR_LEAVE:
+        return rbc_lir_emit(c, XR_RBC_REPLACED_ERROR_LEAVE, 0, 0, 0, 0);
     case XR_LIR_TASK_IS_MAIN:
         return rbc_lir_emit(c, XR_RBC_TASK_IS_MAIN, result, 0, 0, 0);
     case XR_LIR_THREAD_DONE: case XR_LIR_THREAD_JOIN:

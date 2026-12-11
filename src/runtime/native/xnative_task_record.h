@@ -129,6 +129,9 @@ struct XrtTask {
      * borrows: a failure unwinds it only down to where the root stood, and
      * the record never destroys it. */
     bool borrowed_frame_root;
+    /* A step ended with business errors in flight (see XrtExec): they wait,
+     * parked by the record's address, for its next step. */
+    bool replaced_parked;
     XrtManagedRoot *frame_root;
     TaskStart start;
     /* The copied arguments: inline after the record, or in their own block

@@ -49,6 +49,26 @@
     "stdout": "work\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
   },
+  "defer_panic_error_nested": {
+    "exit": 1,
+    "stdout": "quiet cleanup\ncaught quiet\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] LookupError.Failed(7, false)\n"
+  },
+  "defer_panic_after_error": {
+    "exit": 1,
+    "stdout": "cleanup ok\ncaught\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "task_defer_panic_error": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
+  },
+  "cancel_cleanup_panic_outside": {
+    "exit": 70,
+    "stdout": "child-cleanup\n",
+    "stderr": "[Fatal Cleanup] E0445: cleanup-cancel\n    at {raw_source}:5:9\n[Prior Cancellation]\n"
+  },
   "defer_panic_error_inside": {
     "exit": 0,
     "stdout": "work\ncaught panic 420\ndone\n",

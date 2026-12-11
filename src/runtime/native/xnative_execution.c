@@ -31,6 +31,7 @@
 #include "os/os_thread.h"
 #include "os/os_time.h"
 #include "shared/xerror_codes.h"
+#include "shared/xr_error_core.h"
 #include "shared/xr_time_offset.h"
 #include "shared/xr_value_format_core.h"
 #include "shared/xr_float_to_decimal.h"
@@ -408,12 +409,15 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
     bool *mask = xrt_sched_cancel_mask_slot(tasks);
     bool previous_mask = mask && *mask;
     const uint32_t depth = landing_depth(tasks);
-    /* A failed task step leaves its recovery count behind. */
+    /* A failed task step leaves its recovery count and the errors it had
+     * in flight behind. */
     const uint32_t recovery = loop.exec.recovery;
+    struct XrtReplacedError *const replaced = loop.exec.replaced;
     bind_execution(&loop);
     if (XRT_SETJMP(target) != 0) {
         landing_receive(&loop);
         loop.exec.recovery = recovery;
+        xrt_replaced_errors_drop(&loop.exec, replaced);
         landing_restore(tasks,depth);
         if (mask) *mask = previous_mask;
         if (!caught(context, failure)) {
@@ -474,14 +478,22 @@ XR_FUNCDEF XrtStatus xrt_failure_status(const XrtExecutionFailure *failure) {
     }
 }
 
-static XR_NORET void panic_fatal(XrtExecutionBinding *);
+static XR_NORET void panic_fatal(XrtExecutionBinding *, const XrtExec *);
+/* A panic in cleanup code that runs because the task's cancellation is
+ * unwinding is a double fault wherever it happens. */
+static bool cancellation_unwinding(const XrtExecutionBinding *binding) {
+    const XrtTask *t = binding->tasks ? xrt_task_current(binding->tasks) : NULL;
+    return t && t->unwinding_cancel;
+}
 XR_FUNCDEF XrtStatus xrt_fail_publish(XrtExec *exec, XrtExecutionFailure owned) {
     XrtExecutionBinding *binding = exec_binding(exec);
     XR_CHECK(binding && binding->failure && exec->status == XRT_STATUS_OK,
         "a context holds one pending failure until its receiver takes it");
     *binding->failure = owned;
     exec->status = xrt_failure_status(&owned);
-    if (XR_UNLIKELY(exec->status == XRT_STATUS_PANIC && !exec->recovery)) panic_fatal(binding);
+    if (XR_UNLIKELY(exec->status == XRT_STATUS_PANIC) && (!exec->recovery ||
+            (cancellation_unwinding(binding) && binding->tasks->owns_process)))
+        panic_fatal(binding, exec);
     return exec->status;
 }
 
@@ -1036,6 +1048,86 @@ XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtEx
     return true;
 }
 
+static void error_snapshot_drop(XrtErrorSnapshot *error) {
+    if (error && atomic_fetch_sub_explicit(&error->references,1,memory_order_acq_rel) == 1) {
+        XrtBillingOwner *billing=error->billing;
+        xrt_managed_metadata_free(billing,error,error->allocation);
+        xrt_billing_owner_drop(billing);
+    }
+}
+
+/* A business error whose propagation is running cleanup code. A panic in
+ * that code replaces it, and a report of the panic names it. */
+struct XrtReplacedError {
+    struct XrtReplacedError *previous;
+    XrtErrorSnapshot *error;
+    /* While the innermost entry's task is suspended, the chain waits in
+     * the parked list under the task's address. */
+    const void *parked_task;
+    struct XrtReplacedError *parked_next;
+};
+/* Zero is the unlocked state on every platform. Only a task suspended in
+ * cleanup code that an error's propagation runs parks here. */
+static xr_lock_t parked_lock;
+static XrtReplacedError *parked_chains;
+XR_FUNC void xrt_replaced_errors_park(const void *task, XrtReplacedError *chain) {
+    XRT_PROVEN(task && chain, "a suspended task parks its errors in flight");
+    chain->parked_task = task;
+    xr_lock_acquire(&parked_lock);
+    chain->parked_next = parked_chains;
+    parked_chains = chain;
+    xr_lock_release(&parked_lock);
+}
+XR_FUNC XrtReplacedError *xrt_replaced_errors_unpark(const void *task) {
+    xr_lock_acquire(&parked_lock);
+    XrtReplacedError **link = &parked_chains;
+    while (*link && (*link)->parked_task != task) link = &(*link)->parked_next;
+    XrtReplacedError *chain = *link;
+    if (chain) *link = chain->parked_next;
+    xr_lock_release(&parked_lock);
+    XRT_PROVEN(chain, "a resumed task finds the errors it parked");
+    chain->parked_task = NULL;
+    chain->parked_next = NULL;
+    return chain;
+}
+XR_FUNC void xrt_execution_replaced_error_enter(const XrtValueImage *image, const uint8_t *metadata,
+    size_t metadata_size, const void *error, size_t error_size, const XrtErrorClassPlans *plans) {
+    XrtExec *exec = xrt_exec_current();
+    XrtExecutionBinding *binding = exec_binding(exec);
+    XrtReplacedError *entry = xr_malloc(sizeof(*entry));
+    XrtErrorClassPlans native = {image, native_error_class_plan};
+    XrtErrorSnapshot *snapshot = NULL;
+    XrtManagedStatus status = entry ? error_snapshot_create(binding->strings, NULL, image, metadata, metadata_size,
+        error, error_size, plans ? plans : &native, &snapshot) : XRT_MANAGED_OOM;
+    if (status != XRT_MANAGED_OK) {
+        xr_free(entry);
+        (void)xrt_fail_managed(exec, status, 0);
+        xrt_exec_raise(exec);
+    }
+    *entry = (XrtReplacedError){exec->replaced, snapshot, NULL, NULL};
+    exec->replaced = entry;
+}
+XRAY_API void xrt_replaced_error_enter(const XrtValueImage *image, const uint8_t *metadata, size_t metadata_size,
+    const void *error, size_t error_size) {
+    xrt_execution_replaced_error_enter(image, metadata, metadata_size, error, error_size, NULL);
+}
+XRAY_API void xrt_replaced_error_leave(void) {
+    XrtExec *exec = xrt_exec_current();
+    XrtReplacedError *entry = exec->replaced;
+    XRT_PROVEN(entry, "a cleanup leaves only an error it entered");
+    exec->replaced = entry->previous;
+    error_snapshot_drop(entry->error);
+    xr_free(entry);
+}
+XR_FUNC void xrt_replaced_errors_drop(XrtExec *exec, XrtReplacedError *kept) {
+    while (exec->replaced && exec->replaced != kept) {
+        XrtReplacedError *entry = exec->replaced;
+        exec->replaced = entry->previous;
+        error_snapshot_drop(entry->error);
+        xr_free(entry);
+    }
+}
+
 XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *failure) {
     if (!failure) return;
     XrtManagedHeader *message = failure->kind == XRT_FAILURE_MESSAGE_PANIC ? failure->detail.message.message : NULL;
@@ -1046,11 +1138,7 @@ XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *failure) {
     *failure = (XrtExecutionFailure){0};
     xr_free(deadlock);
     xrt_managed_drop(message);
-    if (error && atomic_fetch_sub_explicit(&error->references,1,memory_order_acq_rel) == 1) {
-        XrtBillingOwner *billing=error->billing;
-        xrt_managed_metadata_free(billing,error,error->allocation);
-        xrt_billing_owner_drop(billing);
-    }
+    error_snapshot_drop(error);
 }
 XR_FUNC bool xrt_temp_failure_take(XrtTempFailure *received, XrtTempFailure *empty) {
     if (!received || !received->owner || !empty || empty->owner) return false;
@@ -1927,6 +2015,11 @@ XR_FUNC bool xrt_uncaught_error_format(const XrtErrorSnapshot *failure, const Xr
     XrValueFormatReader reader={failure,error_snapshot_read,error_snapshot_child};
     return failure && sink && xr_value_format_uncaught(reader,(XrValueFormatNode){failure,0},*sink,0,0);
 }
+XR_FUNC bool xrt_replaced_error_format(const XrtErrorSnapshot *error, const XrValueFormatSink *sink) {
+    XrValueFormatReader reader={error,error_snapshot_read,error_snapshot_child};
+    return error && sink && xr_value_format_text(*sink,"[Replaced Error] ") &&
+        xr_value_format_value(reader,(XrValueFormatNode){error,0},*sink,0) && xr_value_format_text(*sink,"\n");
+}
 XR_FUNC bool xrt_try_assert_report(const XrtTryAssertFailure *failure) {
     return xrt_try_assert_format(failure,&(XrValueFormatSink){NULL,panic_write});
 }
@@ -1954,54 +2047,78 @@ XR_FUNC bool xrt_message_panic_report(uint32_t code, const char *message, size_t
     return xrt_message_panic_format(code, message, length, source, &(XrValueFormatSink){NULL, panic_write});
 }
 /* Reports a panic that no recovery boundary takes, on standard error. */
-static void panic_report(const XrtSourceMap *map, const XrtExecutionFailure *failure) {
-    if (failure->kind == XRT_FAILURE_NULL_UNWRAP) {
-        uint32_t id = failure->detail.panic.source_id;
-        xrt_null_unwrap_report(id && id <= map->count ? &map->locations[id - 1] : NULL);
-        return;
-    }
-    if (failure->kind == XRT_FAILURE_VALUE) {
-        uint32_t id = failure->detail.value.source_id;
-        const XrtSourceLocation *source = id && id <= map->count ? &map->locations[id - 1] : NULL;
-        uint32_t close_id = failure->detail.value.directory_close_source_id;
-        const XrtSourceLocation *close = close_id && close_id <= map->count ? &map->locations[close_id - 1] : NULL;
-        xrt_value_failure_report_with_directory_close(failure->detail.value.status, source, close);
-        return;
-    }
-    if (failure->kind == XRT_FAILURE_TRY_ASSERT) {
-        if (!xrt_try_assert_report(failure->detail.assertion)) {
-            static const char fallback[] = "XR_RUN_6005: cannot render uncaught try assertion\n";
-            (void)xrt_io_write(2, fallback, sizeof(fallback) - 1);
-        }
-        return;
-    }
-    if (failure->kind == XRT_FAILURE_MESSAGE_PANIC) {
+static const XrtSourceLocation *panic_source(const XrtSourceMap *map, uint32_t id) {
+    return id && id <= map->count ? &map->locations[id - 1] : NULL;
+}
+static void panic_format(const XrtSourceMap *map, const XrtExecutionFailure *failure, const XrValueFormatSink *sink) {
+    bool written;
+    switch (failure->kind) {
+    case XRT_FAILURE_NULL_UNWRAP:
+        written = xrt_null_unwrap_format(panic_source(map, failure->detail.panic.source_id), sink);
+        break;
+    case XRT_FAILURE_VALUE:
+        written = xrt_value_failure_format(failure->detail.value.status,
+            panic_source(map, failure->detail.value.source_id),
+            panic_source(map, failure->detail.value.directory_close_source_id), sink);
+        break;
+    case XRT_FAILURE_TRY_ASSERT:
+        written = xrt_try_assert_format(failure->detail.assertion, sink);
+        break;
+    case XRT_FAILURE_MESSAGE_PANIC: {
         const XrtStringBacking *message = (const XrtStringBacking *)failure->detail.message.message;
-        uint32_t id = failure->detail.message.source_id;
-        const XrtSourceLocation *source = id && id <= map->count ? &map->locations[id - 1] : NULL;
-        if (!xrt_message_panic_report(failure->detail.message.code, message->bytes, message->length, source)) {
-            static const char fallback[] = "XR_RUN_6005: cannot render uncaught message panic\n";
-            (void)xrt_io_write(2, fallback, sizeof(fallback) - 1);
-        }
-        return;
+        written = xrt_message_panic_format(failure->detail.message.code, message->bytes, message->length,
+            panic_source(map, failure->detail.message.source_id), sink);
+        break;
     }
-    XR_CHECK(failure->kind == XRT_FAILURE_TYPED_PANIC, "Native failure has a known physical carrier");
-    XrValueFormatSink sink = {NULL, panic_write};
-    if (!xrt_typed_panic_format(&failure->detail.panic, &sink)) {
-        static const char fallback[] = "XR_RUN_6005: cannot render uncaught typed panic\n";
+    default:
+        XR_CHECK(failure->kind == XRT_FAILURE_TYPED_PANIC, "Native failure has a known physical carrier");
+        written = xrt_typed_panic_format(&failure->detail.panic, sink);
+        break;
+    }
+    if (!written) {
+        static const char fallback[] = "XR_RUN_6005: cannot render uncaught panic\n";
         (void)xrt_io_write(2, fallback, sizeof(fallback) - 1);
     }
+}
+/* A double fault reports the panic under its own tag. */
+static int fatal_cleanup_write(void *context, const void *bytes, size_t length) {
+    static const char uncaught[] = "[Uncaught Panic]", fatal[] = "[Fatal Cleanup]";
+    bool *first = context;
+    if (*first) {
+        *first = false;
+        if (length >= sizeof(uncaught) - 1 && !memcmp(bytes, uncaught, sizeof(uncaught) - 1)) {
+            if (!panic_write(NULL, fatal, sizeof(fatal) - 1)) return 0;
+            bytes = (const char *)bytes + sizeof(uncaught) - 1;
+            length -= sizeof(uncaught) - 1;
+        }
+    }
+    return !length || panic_write(NULL, bytes, length);
 }
 
 /* A panic outside every recovery boundary ends the program where it happens:
  * nothing unwinds and no defer runs, and output already written stays. The
  * first thread to get here reports; any other waits for the exit. */
-static XR_NORET void panic_fatal(XrtExecutionBinding *binding) {
+static XR_NORET void panic_fatal(XrtExecutionBinding *binding, const XrtExec *exec) {
     static _Atomic(bool) claimed;
     if (atomic_exchange_explicit(&claimed, true, memory_order_acq_rel))
         for (;;) xr_time_sleep_ms(1000);
     (void)xrt_io_flush_stdout();
-    panic_report(&binding->map, binding->failure);
+    /* A panic in cleanup code that cancellation is unwinding is a double
+     * fault. One that a business error's propagation is running replaces
+     * that error, which the report names. */
+    if (cancellation_unwinding(binding)) {
+        bool first = true;
+        panic_format(&binding->map, binding->failure, &(XrValueFormatSink){&first, fatal_cleanup_write});
+        static const char prior[] = "[Prior Cancellation]\n";
+        (void)xrt_io_write(2, prior, sizeof(prior) - 1);
+        _Exit(XR_ERROR_CORE_DEFER_THROW_EXIT);
+    }
+    const XrValueFormatSink sink = {NULL, panic_write};
+    panic_format(&binding->map, binding->failure, &sink);
+    if (exec->replaced && !xrt_replaced_error_format(exec->replaced->error, &sink)) {
+        static const char fallback[] = "XR_RUN_6005: cannot render the replaced error\n";
+        (void)xrt_io_write(2, fallback, sizeof(fallback) - 1);
+    }
     if (binding->fatal_observer) binding->fatal_observer(binding->fatal_context, binding->failure);
     _Exit(1);
 }
@@ -2032,7 +2149,7 @@ static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFa
         xrt_execution_failure_drop(failure);
         _Exit(1);
     }
-    panic_report(map, failure);
+    panic_format(map, failure, &(XrValueFormatSink){NULL, panic_write});
     xrt_execution_failure_drop(failure);
     _Exit(1);
 }

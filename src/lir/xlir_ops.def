@@ -415,3 +415,8 @@ XR_LIR_OP(FAIL_RETURN, "fail_return", 1)
 /* The status after a cleanup fails while its frame leaves with the first
  * status: a panic or cancellation becomes fatal, anything else a panic. */
 XR_LIR_OP(FAIL_DOUBLE, "fail_double", 2)
+/* A business error's propagation runs the cleanup code between enter and
+ * leave. A panic there replaces it, and the report of the panic names it.
+ * Enter borrows the error; bits names its error metadata literal. */
+XR_LIR_OP(REPLACED_ERROR_ENTER, "replaced_error_enter", 1)
+XR_LIR_OP(REPLACED_ERROR_LEAVE, "replaced_error_leave", 0)

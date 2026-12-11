@@ -1,5 +1,0 @@
-{
-  "forbidden_active_panic": {
-    "lowering_error": ":4:9: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
-  }
-}

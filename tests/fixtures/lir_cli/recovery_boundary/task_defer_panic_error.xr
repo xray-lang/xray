@@ -1,0 +1,13 @@
+enum Failure { Bad }
+
+fn work(zero: i64) throws(Failure) -> i64 {
+    defer { print(1 / zero) }
+    throw Failure.Bad
+}
+
+fn child() -> i64 {
+    try { return work(0) } catch (e: Failure) { return -1 }
+}
+
+const t = go child()
+print(await t)

@@ -1448,7 +1448,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_CLASS_FIELD &&
         v->op != XR_LIR_CLASS_IS &&
         v->op != XR_LIR_PANIC_ERROR && v->op != XR_LIR_UNCAUGHT_ERROR &&
-        v->op != XR_LIR_ARITHMETIC_PANIC &&
+        v->op != XR_LIR_REPLACED_ERROR_ENTER && v->op != XR_LIR_ARITHMETIC_PANIC &&
         v->op != XR_LIR_SUM_NEW && v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE &&
         v->op != XR_LIR_HOST_PATH_BOOL &&
         v->op != XR_LIR_HOST_FILE_OPEN_WRITE && v->op != XR_LIR_HOST_FILE_CLOSE && v->op != XR_LIR_HOST_FILE_WRITE &&
@@ -1692,6 +1692,18 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if ((function != m->startup_entry && !f->test_error_boundary) || where.path || where.path_length ||
                 where.line || where.column || where.end_line || where.end_column) goto invalid;
         }
+        return XR_LIR_OK;
+    }
+    if (v->op == XR_LIR_REPLACED_ERROR_ENTER || v->op == XR_LIR_REPLACED_ERROR_LEAVE) {
+        if (v->type != XR_LIR_UNIT || v->result || v->edge_count) goto invalid;
+        if (v->op == XR_LIR_REPLACED_ERROR_LEAVE) {
+            if (v->bits) goto invalid;
+            return XR_LIR_OK;
+        }
+        XrLirRecordIdentity identity = {0};
+        XrLirType error = f->values[v->operands[0] - 1].type;
+        if (!xr_lir_error_sum_identity(m, error, &identity) || v->bits > UINT32_MAX ||
+            !xr_lir_error_literal_matches(m, error, (uint32_t)v->bits)) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_TRACK) {

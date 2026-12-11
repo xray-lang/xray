@@ -179,6 +179,11 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, uint8_t *output, XrLirDi
                 if (!message && f->fast && (op->op == XR_LIR_FAIL_STATUS || op->op == XR_LIR_FAIL_BR ||
                         op->op == XR_LIR_FAIL_RETURN || op->op == XR_LIR_FAIL_DOUBLE))
                     message = "a function outside every recovery boundary has a failure edge";
+                /* Inside a boundary a panic unwinds the frames of the error
+                 * it would replace, so only code outside names that error. */
+                if (!message && !f->fast &&
+                        (op->op == XR_LIR_REPLACED_ERROR_ENTER || op->op == XR_LIR_REPLACED_ERROR_LEAVE))
+                    message = "a function inside a recovery boundary names a replaced error";
                 if (!message && !f->fast && op->callee && op->callee <= count &&
                     m->functions[op->callee - 1].kind == XR_LIR_FUNCTION_DEFINITION && m->functions[op->callee - 1].fast)
                     message = "code inside a recovery boundary reaches a function outside every boundary";

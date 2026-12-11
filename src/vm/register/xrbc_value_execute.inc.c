@@ -3139,6 +3139,18 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc=pc;
         return XR_RBC_OK;
     }
+    if (access.operation==XR_RBC_VALUE_REPLACED_ERROR) {
+        RbcValuePayload value={0};
+        XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.source),&value);
+        if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+        const XrRbcLiteral *metadata=&module->literals[access.index];
+        XrRbcValueClassResolver resolver={stack};
+        XrtErrorClassPlans plans={&resolver,rbc_error_class_plan};
+        xrt_execution_replaced_error_enter(xr_rbc_module_value_image(module),(const uint8_t *)metadata->bytes,
+            metadata->length,value.address,value.size,&plans);
+        stack->frames[stack->depth-1].pc=pc;
+        return XR_RBC_OK;
+    }
     if (access.operation==XR_RBC_VALUE_PANIC_ERROR || access.operation==XR_RBC_VALUE_UNCAUGHT_ERROR) {
         bool panic=access.operation==XR_RBC_VALUE_PANIC_ERROR;
         if ((panic && !source) || (!panic && stack->depth!=1)) return XR_RBC_INVALID;

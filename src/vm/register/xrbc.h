@@ -179,7 +179,8 @@
     X(TASK_TRACK, AB) \
     X(TEST_BEGIN_DEADLINE_UNWIND, A) \
     X(TEST_RAISE_DEADLINE, NONE) \
-    X(RUNE_IS_WHITESPACE, AB)
+    X(RUNE_IS_WHITESPACE, AB) \
+    X(REPLACED_ERROR_LEAVE, NONE)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,

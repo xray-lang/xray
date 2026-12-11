@@ -838,7 +838,8 @@ static bool rbc_value_string_append_valid(const XrRbcModule *module,const XrRbcV
 static bool rbc_value_typed_error_op(XrRbcValueOperation operation) {
     return operation==XR_RBC_VALUE_INVOKE || operation==XR_RBC_VALUE_INVOKE_INDIRECT || operation==XR_RBC_VALUE_INVOKE_RESULT ||
         operation==XR_RBC_VALUE_INVOKE_ERROR || operation==XR_RBC_VALUE_RETURN_ERROR ||
-        operation==XR_RBC_VALUE_PANIC_ERROR || operation==XR_RBC_VALUE_UNCAUGHT_ERROR;
+        operation==XR_RBC_VALUE_PANIC_ERROR || operation==XR_RBC_VALUE_UNCAUGHT_ERROR ||
+        operation==XR_RBC_VALUE_REPLACED_ERROR;
 }
 
 /* The operation's arm was selected from the canonical LIR union. Reprove
@@ -2283,7 +2284,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     }
     case XR_RBC_VALUE_RETURN_ERROR:
         return !a.result && !a.other && !a.index && rbc_error_home(module,code,a.source,code->error_type,false);
-    case XR_RBC_VALUE_PANIC_ERROR: case XR_RBC_VALUE_UNCAUGHT_ERROR: {
+    case XR_RBC_VALUE_PANIC_ERROR: case XR_RBC_VALUE_UNCAUGHT_ERROR: case XR_RBC_VALUE_REPLACED_ERROR: {
         if (a.operation==XR_RBC_VALUE_UNCAUGHT_ERROR) {
             const XrRbcCodeOwner *owner=xr_rbc_module_code_owner(module);
             size_t ordinal = (size_t)(function - module->functions);

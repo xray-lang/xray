@@ -1023,6 +1023,28 @@ static bool lower_cleanup_scalar_frame(const Lower *c, const XrXirFunction *f) {
     return true;
 }
 
+/* Marks the cleanup code a business error's propagation runs. A panic
+ * there replaces the error, and the report of the panic names it. An error
+ * whose local representation has no error metadata, as some a handler in
+ * the same function receives, leaves its cleanup code unmarked. */
+static bool lower_replaced_error(LowerFunction *f, XrLirBlock block, uint32_t error, bool *entered) {
+    Lower *c = f->owner;
+    XrLirValue value = {0};
+    XrLirLiteral metadata = {0};
+    XrLirInstruction mark = {.op = XR_LIR_REPLACED_ERROR_LEAVE, .type = XR_LIR_UNIT, .source = lower_source(c)};
+    if (error) {
+        XrLirRecordIdentity identity = {0};
+        if (!lower_value(f, error, &value)) return false;
+        XrLirType type = c->module->functions[f->function.id - 1].values[value.id - 1].type;
+        if (!xr_lir_error_sum_identity(c->module, type, &identity)) return true;
+        if (!lower_build(c, xr_lir_error_literal(c->module, type, &metadata))) return false;
+        mark = (XrLirInstruction){.op = XR_LIR_REPLACED_ERROR_ENTER, .type = XR_LIR_UNIT,
+            .operands = &value, .operand_count = 1, .bits = metadata.id, .source = mark.source};
+    } else if (!*entered) return true;
+    *entered = error != 0;
+    return lower_build(c, xr_lir_emit_effect(c->module, block, &mark));
+}
+
 static bool lower_cleanup_exit(LowerFunction *f, uint32_t block, const XrXirInstruction *term,
     bool *directory_closed) {
     uint32_t frontier = f->source->blocks[block].frontier;
@@ -1035,8 +1057,15 @@ static bool lower_cleanup_exit(LowerFunction *f, uint32_t block, const XrXirInst
      * cleanup runs. */
     if (term->op == XR_XIR_PANIC_ERROR && f->owner->fast) return true;
     bool normal = (term->op == XR_XIR_RETURN || term->op == XR_XIR_CLEANUP_LEAVE) && !target;
+    /* There a panic in the cleanup code replaces the error it propagates,
+     * and the report of the panic names that error. */
+    bool replaced = f->owner->fast && frontier != target &&
+        (term->op == XR_XIR_THROW || term->op == XR_XIR_CLEANUP_ERROR);
+    bool entered = false;
+    if (replaced && !lower_replaced_error(f, f->blocks[block], term->args[0], &entered)) return false;
     if (!lower_cleanup_unwind(f, f->blocks[block], frontier, target, normal ? directory_closed : NULL))
         return false;
+    if (replaced && !lower_replaced_error(f, f->blocks[block], 0, &entered)) return false;
     if (!*directory_closed || f->directory_scalar_frame) return true;
     f->directory_scalar_frame = lower_cleanup_scalar_frame(f->owner, f->source);
     return f->directory_scalar_frame || lower_unsupported(f->owner, "directory cleanup requires a scalar frame");

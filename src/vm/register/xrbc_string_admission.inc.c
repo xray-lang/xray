@@ -432,7 +432,8 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             break;
         case XR_RBC_SLEEP_RAISE: case XR_RBC_CHANNEL_SEND_RAISE: case XR_RBC_TASK_RAISE_CANCEL:
         case XR_RBC_TEST_RAISE_DEADLINE: return rbc_string_exit(s);
-        case XR_RBC_TASK_CHECK_CANCELLED: case XR_RBC_TASK_MASK_CLEANUP: case XR_RBC_TASK_RESTORE_CLEANUP: break;
+        case XR_RBC_TASK_CHECK_CANCELLED: case XR_RBC_TASK_MASK_CLEANUP: case XR_RBC_TASK_RESTORE_CLEANUP:
+        case XR_RBC_REPLACED_ERROR_LEAVE: break;
         case XR_RBC_TASK_CANCEL:
             if (!rbc_task_state(s->state[v.a])) return false;
             break;

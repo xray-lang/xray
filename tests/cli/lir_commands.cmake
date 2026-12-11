@@ -514,7 +514,7 @@ foreach(enum_profile IN ITEMS class_enum_field enum_equality)
         TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 endforeach()
 
-foreach(defer_profile IN ITEMS sync lowering source propagation panic caught task_exit)
+foreach(defer_profile IN ITEMS sync source propagation panic caught task_exit)
     add_test(NAME test_lir_cli_defer_${defer_profile}
         COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
             --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

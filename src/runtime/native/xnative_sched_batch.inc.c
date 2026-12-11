@@ -69,9 +69,13 @@ static void batch_run(XrtSchedCore *m, XrtBatchWork work) {
     if (!work.cancelled) {
         XrtExec *exec = xrt_exec_boundary();
         const uint32_t outer = exec->recovery;
+        struct XrtReplacedError *const outer_replaced = exec->replaced;
         exec->recovery = work.batch->recovery;
+        exec->replaced = NULL;
         batch_guard(batch_run_lane, &work, &failure);
+        xrt_replaced_errors_drop(exec, NULL);
         exec->recovery = outer;
+        exec->replaced = outer_replaced;
     }
     xrt_core_lock(m);
     if (failure.kind && !work.batch->failure.kind) {

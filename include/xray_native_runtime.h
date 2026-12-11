@@ -64,10 +64,13 @@ typedef uint8_t XrtStatus;
 /* The visible prefix of an execution context. Only the runtime writes it.
  * recovery counts the recovery boundaries around the running code. At zero
  * a panic ends the program where it happens: no defer runs and nothing
- * unwinds. The count belongs to the running task and moves with it. */
+ * unwinds. The count belongs to the running task and moves with it.
+ * replaced lists, innermost first, the business errors whose propagation
+ * is running cleanup code: a panic there replaces the first of them. */
 typedef struct XrtExec {
     XrtStatus status;
     uint32_t recovery;
+    struct XrtReplacedError *replaced;
 } XrtExec;
 /* The context of the activation running on this thread, NULL outside one. */
 XRAY_API XrtExec *xrt_exec_current(void);
@@ -279,6 +282,12 @@ XRT_NORETURN XRAY_API void xrt_try_assert_panic(const struct XrtValueImage *imag
 XRT_NORETURN XRAY_API void xrt_uncaught_error(const struct XrtValueImage *image, const uint8_t *metadata,
     size_t metadata_size, const void *error, size_t error_size);
 #undef XRT_NORETURN
+/* A business error's propagation runs cleanup code between enter and
+ * leave. A panic there, outside every recovery boundary, replaces it and
+ * its report names it. */
+XRAY_API void xrt_replaced_error_enter(const struct XrtValueImage *image, const uint8_t *metadata,
+    size_t metadata_size, const void *error, size_t error_size);
+XRAY_API void xrt_replaced_error_leave(void);
 /* Status forms of the failures above. Each records its failure in the
  * context, sets its status and returns it; none of them leaves the caller. */
 XRAY_API XrtStatus xrt_fail_typed(XrtExec *exec, uint32_t code, uint32_t source_id);

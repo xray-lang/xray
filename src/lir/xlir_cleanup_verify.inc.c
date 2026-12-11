@@ -148,6 +148,9 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_STATE_READ: case XR_LIR_VALUE_RETAIN: case XR_LIR_PARAMETER_ADOPT:
         return xr_lir_class_payload(m, op->type, NULL);
     case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_IS_MAIN: return true;
+    case XR_LIR_REPLACED_ERROR_ENTER: case XR_LIR_REPLACED_ERROR_LEAVE:
+        /* Recording the error in flight runs no guest code. */
+        return f->fast;
     case XR_LIR_TASK_CANCEL: {
         const XrLirInstructionView *owner = xr_lir_internal_value_definition(f, op->operands[0]);
         return owner && owner->op == XR_LIR_GO;
@@ -286,7 +289,9 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
         }
         if (call->op != XR_LIR_CALL || !m->functions[call->callee - 1].cleanup_owner) {
             if (phase != BODY) {
-                if (!lir_cleanup_retirement(call->op)) return false;
+                /* The cleanups an error's propagation ran have ended. */
+                if (!lir_cleanup_retirement(call->op) &&
+                    !(f->fast && call->op == XR_LIR_REPLACED_ERROR_LEAVE)) return false;
                 phase = RETIREMENT;
             } else if (*frontier && !f->cleanup_owner && lir_task_scope_frontier(m,f,owner,*frontier) &&
                 (call->op == XR_LIR_SCOPE_BEGIN || call->op == XR_LIR_CHANNEL_SEND ||
@@ -365,6 +370,9 @@ static bool lir_cleanup_invoke_shape(const XrLirModule *m, const XrLirFunctionDa
     const XrLirBlockData *failure = &f->blocks[failed];
     const XrLirInstructionView *first = &failure->instructions[0].view;
     const XrLirInstructionView *exit = lir_terminator(f, failed);
+    /* Outside every boundary the landing first names the error it carries. */
+    if (f->fast && first->op == XR_LIR_REPLACED_ERROR_ENTER && failure->instruction_count > 1)
+        first = &failure->instructions[1].view;
     if (call->type != XR_LIR_UNIT && !lir_cleanup_scalar(call->type)) return false;
     /* A handler in the same scope is reached by an ordinary branch; the scope's
      * own exits still run its cleanups, so the landing runs none. */

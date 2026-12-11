@@ -199,12 +199,12 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
     } else if (v->op == XR_LIR_ARITHMETIC_PANIC) {
         lir_print_format(p, " E%04" PRIu64, v->bits);
     } else if (v->op == XR_LIR_RET || v->op == XR_LIR_RETURN_ERROR ||
-               v->op == XR_LIR_PANIC_ERROR || v->op == XR_LIR_UNCAUGHT_ERROR) {
+               v->op == XR_LIR_PANIC_ERROR || v->op == XR_LIR_UNCAUGHT_ERROR || v->op == XR_LIR_REPLACED_ERROR_ENTER) {
         if (v->operand_count) {
             lir_print_text(p, " ");
             lir_print_value(p, v->operands[0]);
         }
-        if (v->op == XR_LIR_PANIC_ERROR || v->op == XR_LIR_UNCAUGHT_ERROR)
+        if (v->op == XR_LIR_PANIC_ERROR || v->op == XR_LIR_UNCAUGHT_ERROR || v->op == XR_LIR_REPLACED_ERROR_ENTER)
             lir_print_format(p,", metadata #%" PRIu64,v->bits);
     } else {
         XrLirType displayed = v->type;

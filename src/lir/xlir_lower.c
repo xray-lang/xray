@@ -3703,7 +3703,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             if ((block->frontier || cleanup_body) && !directory_operation && !discarded_receive && !discarded_await && !checked_aggregate &&
                 !(guarded_arithmetic && arithmetic == ARITHMETIC_ALLOWED) &&
                 !lower_cleanup_instruction(c, f, b, instruction, cleanup_body, &local_uses) &&
-                (cleanup_body || !lower_fast_cleanup_operation(c, instruction))) {
+                !lower_fast_cleanup_operation(c, instruction)) {
                 good = lower_unsupported(c, "operation needs a panic landing with active cleanup");
                 break;
             }

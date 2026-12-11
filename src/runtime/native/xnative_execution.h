@@ -82,6 +82,8 @@ XR_FUNC XrtStatus xrt_fail_typed_error(XrtExec *, const struct XrtValueImage *,
 XR_FUNC XR_NORET void xrt_execution_typed_error(const struct XrtValueImage *,
     const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size,
     uint32_t source, const XrtErrorClassPlans *);
+XR_FUNC void xrt_execution_replaced_error_enter(const struct XrtValueImage *,
+    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size, const XrtErrorClassPlans *);
 typedef struct XrtValueFailure {
     XrXirValueStatus status;
     uint32_t source_id;
@@ -408,6 +410,13 @@ XR_FUNC bool xrt_message_panic_format(uint32_t code, const char *, size_t, const
 XR_FUNC bool xrt_value_failure_format(XrXirValueStatus, const XrtSourceLocation *primary,
     const XrtSourceLocation *close, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_null_unwrap_format(const XrtSourceLocation *, const struct XrValueFormatSink *);
+XR_FUNC bool xrt_replaced_error_format(const XrtErrorSnapshot *, const struct XrValueFormatSink *);
+typedef struct XrtReplacedError XrtReplacedError;
+/* Drops the errors in flight above kept, which a failed step left behind. */
+XR_FUNC void xrt_replaced_errors_drop(XrtExec *, XrtReplacedError *kept);
+/* A task suspended with errors in flight parks them until its next step. */
+XR_FUNC void xrt_replaced_errors_park(const void *task, XrtReplacedError *);
+XR_FUNC XrtReplacedError *xrt_replaced_errors_unpark(const void *task);
 XR_FUNC bool xrt_try_assert_report(const XrtTryAssertFailure *);
 XR_FUNC bool xrt_uncaught_error_report(const XrtErrorSnapshot *);
 /* The current execution's location for a source id, NULL for none. */

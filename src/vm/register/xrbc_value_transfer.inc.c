@@ -727,7 +727,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     }
     case XR_RBC_VALUE_UNCAUGHT_ERROR:
         return !rbc_scope_current(state) && rbc_value_flow_read(state,code,access.source,&incoming);
-    case XR_RBC_VALUE_PANIC_ERROR:
+    case XR_RBC_VALUE_PANIC_ERROR: case XR_RBC_VALUE_REPLACED_ERROR:
         return rbc_value_flow_read(state,code,access.source,&incoming);
     case XR_RBC_VALUE_RETURN: case XR_RBC_VALUE_RETURN_ERROR: {
         if (rbc_scope_current(state)) return false;

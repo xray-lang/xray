@@ -934,7 +934,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_FAIL_RETURN:
             if (c_landing_live(c, c->block)) c->runtime = true;
             break;
-        case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
+        case XR_LIR_REPLACED_ERROR_LEAVE:
+            c->runtime=true;
+            break;
+        case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR: case XR_LIR_REPLACED_ERROR_ENTER:
             c->runtime=true;
             c->error_metadata=true;
             c->used_literals[v->bits-1]|=C_LITERAL_ERROR_METADATA;
@@ -3281,8 +3284,12 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_format(c, "    xrt_arithmetic_panic(UINT32_C(%" PRIu64 "), UINT32_C(%" PRIu32 "));\n",
                 v->bits, ++c->location_cursor);
             break;
-        case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR: {
-            const char *reporter=v->op==XR_LIR_PANIC_ERROR ? "xrt_try_assert_panic" : "xrt_uncaught_error";
+        case XR_LIR_REPLACED_ERROR_LEAVE:
+            c_text(c,"    xrt_replaced_error_leave();\n");
+            break;
+        case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR: case XR_LIR_REPLACED_ERROR_ENTER: {
+            const char *reporter=v->op==XR_LIR_PANIC_ERROR ? "xrt_try_assert_panic" :
+                v->op==XR_LIR_UNCAUGHT_ERROR ? "xrt_uncaught_error" : "xrt_replaced_error_enter";
             c_format(c,"    %s(&xrl_value_image, xrl_error_metadata%" PRIu64 ", sizeof(xrl_error_metadata%" PRIu64
                 "), &",reporter,v->bits,v->bits);
             c_value(c,v->operands[0]);

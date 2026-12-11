@@ -114,8 +114,13 @@ XRAY_API bool xrt_native_task_take_cancel(uint32_t source, XrtTaskResult *out) {
     xrt_sched_lock(s);
     bool taken = task->cancel_requested && !task->cancel_delivered;
     if (taken) {
+        /* Cancellation cannot be caught: once delivered, the task only
+         * unwinds. */
         task->cancel_delivered = true;
+        task->unwinding_cancel = true;
         *out = (XrtTaskResult){.kind=XRT_TASK_CANCELLED, .source_id=task->cancel_source ? task->cancel_source : source, .cancel_scope=task->cancel_scope};
+        /* The unwinding task's result names this delivery. */
+        task->cancel_source = out->source_id;
     }
     xrt_sched_unlock(s);
     return taken;

@@ -669,7 +669,10 @@ static XrtTaskStep invoke(XrtTask *t) {
     t->native_cancel_mask=t->step.cancel_masked;
     const int64_t *arguments=t->arguments;
     if (t->cancel_requested && !t->cancel_delivered && (!t->step.resume || t->cancel_resume)) {
+        /* Cancellation cannot be caught: once delivered, the task only
+         * unwinds. */
         t->cancel_delivered = true;
+        t->unwinding_cancel = true;
         XrtTaskResult cancellation = {.kind=XRT_TASK_CANCELLED, .source_id=t->cancel_source, .cancel_scope=t->cancel_scope};
         if (t->step.resume) return t->step.resume(t->step.frame,cancellation);
         return (XrtTaskStep){.result=cancellation};
@@ -1372,7 +1375,13 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
      * code again. */
     XrtExec *exec = xrt_exec_boundary();
     const uint32_t outer = exec->recovery;
+    struct XrtReplacedError *const outer_replaced = exec->replaced;
     exec->recovery = t->recovery;
+    exec->replaced = NULL;
+    if (XR_UNLIKELY(t->replaced_parked)) {
+        t->replaced_parked = false;
+        exec->replaced = xrt_replaced_errors_unpark(t);
+    }
 #if XR_SCHEDULER_TRACE
     scheduler_trace_start(scheduler_trace_row(s, t->id), false);
 #endif
@@ -1384,7 +1393,16 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
     XR_CHECK(!xrt_sched_lock_depth(s), "a step starts outside every scheduler operation");
     XrtTaskStep next=invoke(t);
     t->recovery = exec->recovery;
+    /* A completed task has left every cleanup it entered. */
+    if (XR_UNLIKELY(exec->replaced != NULL)) {
+        if (next.wait_for) {
+            xrt_replaced_errors_park(t, exec->replaced);
+            t->replaced_parked = true;
+            exec->replaced = NULL;
+        } else xrt_replaced_errors_drop(exec, NULL);
+    }
     exec->recovery = outer;
+    exec->replaced = outer_replaced;
     if (t->own_frame_root) XR_CHECK(dispatch_bind_frames(dispatch, dispatch->idle_frames) == &t->frame_root,
         "a task step restores its native frame binding");
     dispatch->task = NULL;

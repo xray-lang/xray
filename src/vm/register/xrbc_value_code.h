@@ -183,7 +183,10 @@ typedef enum XrRbcValueOperation {
     /* Insert the initial i64 before the lane mapper and binary combine. */
     XR_RBC_VALUE_PARALLEL_PLAN_REDUCE,
     XR_RBC_VALUE_PARALLEL_PLAN_MAP,
-    XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO
+    XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO,
+    /* source is the business error whose propagation runs the cleanup code
+     * up to REPLACED_ERROR_LEAVE; index is its error metadata literal. */
+    XR_RBC_VALUE_REPLACED_ERROR
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

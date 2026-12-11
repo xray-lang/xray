@@ -1,4 +1,9 @@
 {
+  "cleanup_panic_on_return": {
+    "exit": 1,
+    "stdout": "11\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
   "assertion_panic": {
     "exit": 1,
     "stdout": "1\n301\n",

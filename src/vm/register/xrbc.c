@@ -686,6 +686,9 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_TASK_CHECK_CANCELLED:
         if (a || b || c) return false;
         break;
+    case XR_RBC_REPLACED_ERROR_LEAVE:
+        if (!xr_rbc_module_code_owner(module) || a || b || c) return false;
+        break;
     case XR_RBC_TASK_MASK_CLEANUP: case XR_RBC_TASK_RESTORE_CLEANUP:
         if (!xr_rbc_module_code_owner(module) || a || b || c) return false;
         break;

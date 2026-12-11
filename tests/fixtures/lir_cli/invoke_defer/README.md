@@ -8,7 +8,7 @@ Each directory is a separate profile for `run_lir_invoke_try_assert.py`. Pass th
 
 `sync/shared_exit` crosses the same two registrations on normal and business-error paths. It distinguishes leaving the inner block from returning from the function. `sync/per_iteration` checks one cleanup per iteration across continue, fallthrough and break.
 
-`lowering/forbidden_active_panic` passes Source checking and then requires the same lowering refusal at the dynamic division in VM, C emission and native build. The commands produce no stdout, C source or executable.
+`panic/cleanup_panic_on_return` divides by zero in a cleanup that a normal return runs. Outside every recovery boundary the panic ends the program there: the return value is never printed.
 
 `source/forbidden_escape` pins E0387 for a business error that escapes a cleanup body.
 
@@ -20,7 +20,7 @@ Each directory is a separate profile for `run_lir_invoke_try_assert.py`. Pass th
 
 `panic/assertion_panic` requires the callee's cleanup before the business failure becomes E0446 and the caller's cleanup during panic unwinding. A later registration remains unexecuted.
 
-Clean Windows Release `f24409284` stops at `CLEANUP_REGISTER` after Source checking. The synchronous profile and lowering refusal target the subsequent synchronous implementation. The propagation and panic runtime byte oracles cover later execution support.
+Clean Windows Release `f24409284` stops at `CLEANUP_REGISTER` after Source checking. The synchronous profile targets the subsequent synchronous implementation. The propagation and panic runtime byte oracles cover later execution support.
 
 ## Suspending cleanup
 

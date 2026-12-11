@@ -776,6 +776,10 @@ XR_RBC_CASE(TASK_MASK_CLEANUP) {
     (void)xrt_native_task_mask_cleanup();
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(REPLACED_ERROR_LEAVE) {
+    xrt_replaced_error_leave();
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(TASK_RESTORE_CLEANUP) {
     xrt_native_task_restore_cleanup_mask(rbc_task_cancel_masked(module, stack));
     XR_RBC_NEXT();
