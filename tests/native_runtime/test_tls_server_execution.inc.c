@@ -96,6 +96,7 @@ static void managed_server_execution(void *userdata) {
     CHECK(xrt_tls_handshake_task_adopt(&rejected, poller, &pending, listener.plan) == XRT_MANAGED_ARGUMENT);
     CHECK(!rejected.poller && xrt_tls_connect_poll_socket(&pending) == raw);
     const TlsHandshakeAction action = !strcmp(probe->mode, "server-close") ? CLOSE_HANDSHAKE :
+        !strcmp(probe->mode, "server-alias-close") ? CLOSE_HANDSHAKE_ALIAS :
         !strcmp(probe->mode, "server-cancel") ? CANCEL_HANDSHAKE : KEEP_HANDSHAKE;
     status = consume_tls_handshake(poller, &pending, connection.plan, action, "server-armed");
     CHECK(!xrt_connect_socket_borrow(owner, connection.plan, &raw));
@@ -127,7 +128,7 @@ static void managed_server_execution(void *userdata) {
 
 static void run_managed_server(const char *mode, bool ordinary_workers) {
     CHECK(!strcmp(mode, "server-exchange") || !strcmp(mode, "server-reject") ||
-        !strcmp(mode, "server-close") || !strcmp(mode, "server-cancel") || !strcmp(mode, "server-timeout"));
+        !strcmp(mode, "server-close") || !strcmp(mode, "server-alias-close") || !strcmp(mode, "server-cancel") || !strcmp(mode, "server-timeout"));
     TlsExecutionProbe probe = {.mode=mode,.ordinary_workers=ordinary_workers};
     const XrtSourceLocation source = {.path="test-tls-server",.path_length=15,.line=1,.column=1};
     XrtLocationOwner *locations = NULL;

@@ -74,7 +74,13 @@ static XrtTaskHandle handshake_task_step(XrtTlsHandshakeTask *task, XrtTaskResul
     const bool cancelled = task->closing || task->cancellation.kind == XRT_TASK_CANCELLED;
     if (cancelled) xrt_net_ready_cancel(task->waiting);
     XrOsTlsStatus observed = XR_OS_TLS_PREPARED;
-    if (task->waiting && !tls_ready_take(&task->waiting, &observed)) return XRT_TASK_YIELD;
+    if (task->waiting) {
+        xrt_connect_secure_io_unwatch(task->pending.upgrade.connection, task->waiting);
+        if (!tls_ready_take(&task->waiting, &observed)) {
+            xrt_connect_upgrade_watch(&task->pending.upgrade, task->waiting);
+            return XRT_TASK_YIELD;
+        }
+    }
     if (cancelled) task->outcome = XR_OS_TLS_CANCELLED;
     else if (observed != XR_OS_TLS_PREPARED && observed != XR_OS_TLS_TIMEOUT) task->outcome = observed;
     else {
@@ -88,7 +94,10 @@ static XrtTaskHandle handshake_task_step(XrtTlsHandshakeTask *task, XrtTaskResul
             XrtManagedStatus armed = tls_ready_arm(task->poller, task->pending.stream,
                 xrt_tls_connect_poll_socket(&task->pending),
                 task->outcome, task->pending.deadline_ms, &task->waiting);
-            if (armed == XRT_MANAGED_OK) return XRT_TASK_PARKED;
+            if (armed == XRT_MANAGED_OK) {
+                xrt_connect_upgrade_watch(&task->pending.upgrade, task->waiting);
+                return XRT_TASK_PARKED;
+            }
             task->outcome = tls_ready_failure(armed);
         } else if (task->outcome == XR_OS_TLS_CONNECTED) {
             tls_task_cancellation((XrtTaskResult){0}, source, &task->cancellation);
@@ -145,7 +154,10 @@ XR_FUNC bool xrt_tls_handshake_task_result(XrtTlsHandshakeTask *task, XrtManaged
 
 XR_FUNC void xrt_tls_handshake_task_drop(XrtTlsHandshakeTask *task) {
     if (!task || !task->poller) return;
-    xrt_net_ready_abandon(&task->waiting);
+    if (task->waiting) {
+        xrt_connect_secure_io_unwatch(task->pending.upgrade.connection, task->waiting);
+        xrt_net_ready_abandon(&task->waiting);
+    }
     xrt_tls_connect_drop(&task->pending);
     *task = (XrtTlsHandshakeTask){0};
 }

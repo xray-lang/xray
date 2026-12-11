@@ -598,16 +598,28 @@ XR_FUNC void xrt_connect_secure_io_unlock(XrtManagedHeader *header) {
     xr_lock_release(&((XrtConnectSocket *)header)->transport_lock);
 }
 
+static void connect_tls_watch_locked(XrtConnectSocket *owner, XrtNetReadiness *waiting, bool live) {
+    if (live) {
+        XR_CHECK(waiting && !owner->secure_io_wait, "one claimed TLS operation publishes its wait once");
+        owner->secure_io_wait = waiting;
+    } else xrt_net_ready_cancel(waiting);
+}
+
 XR_FUNC void xrt_connect_secure_io_watch(XrtManagedHeader *header, const XrtManagedHeader *carrier,
     XrtNetReadiness *waiting) {
-    if (!xrt_connect_secure_io_lock(header, carrier)) {
-        xrt_net_ready_cancel(waiting);
-        return;
-    }
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
-    XR_CHECK(waiting && !owner->secure_io_wait, "one claimed TLS operation publishes its wait once");
-    owner->secure_io_wait = waiting;
-    xrt_connect_secure_io_unlock(header);
+    xr_lock_acquire(&owner->transport_lock);
+    connect_tls_watch_locked(owner, waiting, connect_secure_io_current(owner, carrier));
+    xr_lock_release(&owner->transport_lock);
+}
+
+/* The handshake has the descriptor until publication. An alias can still
+ * close the connection before or after the handshake registers its wait. */
+XR_FUNC void xrt_connect_upgrade_watch(const XrtConnectUpgrade *upgrade, XrtNetReadiness *waiting) {
+    XrtConnectSocket *owner = (XrtConnectSocket *)upgrade->connection;
+    xr_lock_acquire(&owner->transport_lock);
+    connect_tls_watch_locked(owner, waiting, owner->transport == CONNECT_UPGRADE);
+    xr_lock_release(&owner->transport_lock);
 }
 
 XR_FUNC void xrt_connect_secure_io_unwatch(XrtManagedHeader *header, XrtNetReadiness *waiting) {

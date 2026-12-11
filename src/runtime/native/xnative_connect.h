@@ -67,6 +67,7 @@ XR_FUNC bool xrt_connect_upgrade_move_charge(XrtConnectUpgrade *, XrtBillingOwne
 /* Successful finish moves the secure carrier into the original connection. A
  * closed race leaves it with the caller, which must retire it. */
 XR_FUNC XrtManagedStatus xrt_connect_upgrade_finish(XrtConnectUpgrade *, XrtManagedHeader **secure);
+XR_FUNC void xrt_connect_upgrade_watch(const XrtConnectUpgrade *, XrtNetReadiness *);
 XR_FUNC bool xrt_connect_upgrade_live(const XrtConnectUpgrade *);
 XR_FUNC void xrt_connect_upgrade_drop(XrtConnectUpgrade *);
 XR_FUNC void xrt_connect_upgrade_fail(XrtConnectUpgrade *, XrNetErrorKind, int error);

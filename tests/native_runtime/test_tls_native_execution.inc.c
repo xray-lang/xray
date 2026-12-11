@@ -193,7 +193,7 @@ static void consume_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, cons
     if (alias_close || fail_registration) check_closed_tls_read(poller, owner, plan, deadline);
 }
 
-typedef enum TlsHandshakeAction { KEEP_HANDSHAKE, CLOSE_HANDSHAKE, CANCEL_HANDSHAKE } TlsHandshakeAction;
+typedef enum TlsHandshakeAction { KEEP_HANDSHAKE, CLOSE_HANDSHAKE, CLOSE_HANDSHAKE_ALIAS, CANCEL_HANDSHAKE } TlsHandshakeAction;
 
 typedef struct TlsHandshakeProbe {
     XrtTlsHandshakeTask operation;
@@ -247,7 +247,10 @@ static XrtTaskStep control_tls_handshake(void *context, XrtTaskResult wake) {
     CHECK(!xrt_connect_socket_borrow(probe->connection, probe->plan, &forbidden));
     CHECK(xrt_connect_secure_acquire(probe->connection, probe->plan, &secure) == XRT_MANAGED_CLOSED && !secure);
     if (probe->action == CLOSE_HANDSHAKE) CHECK(xrt_tls_handshake_task_request_close(&probe->operation));
-    else CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->consumer, 1) == XRT_MANAGED_OK);
+    else if (probe->action == CLOSE_HANDSHAKE_ALIAS) {
+        CHECK(xrt_connect_socket_close(probe->connection, probe->plan) == XRT_MANAGED_OK);
+        CHECK(xrt_connect_socket_close(probe->connection, probe->plan) == XRT_MANAGED_OK);
+    } else CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->consumer, 1) == XRT_MANAGED_OK);
     return (XrtTaskStep){0};
 }
 

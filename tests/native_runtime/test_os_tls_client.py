@@ -406,7 +406,7 @@ def check_managed_server(binary, workspace, mode, *, ordinary_workers=False):
     port_file.unlink(missing_ok=True)
     armed_file.unlink(missing_ok=True)
     observations = []
-    aborting = mode in ("server-close", "server-cancel", "server-timeout")
+    aborting = mode in ("server-close", "server-alias-close", "server-cancel", "server-timeout")
     context = ssl.create_default_context(cafile=str(workspace / "ca.pem"))
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.set_alpn_protocols(["h2", "http/1.1"])
@@ -462,6 +462,7 @@ def check_managed_server(binary, workspace, mode, *, ordinary_workers=False):
         "server-exchange": ["http/1.1", "both alerts"],
         "server-reject": ["TLS_ALERT_HANDSHAKE_FAILURE"],
         "server-close": ["closed"],
+        "server-alias-close": ["closed"],
         "server-cancel": ["closed"],
         "server-timeout": ["closed"],
     }
@@ -576,7 +577,7 @@ def main():
                          "managed-async-abandon-read", "managed-async-register-oom", "managed-async-cancel", "managed-async-timeout",
                          "managed-async-eof", "managed-async-truncated", "managed-async-read-into"):
                 check_managed(binary, workspace, mode, ordinary_workers=ordinary_workers)
-            for mode in ("server-exchange", "server-reject", "server-close", "server-cancel", "server-timeout"):
+            for mode in ("server-exchange", "server-reject", "server-close", "server-alias-close", "server-cancel", "server-timeout"):
                 check_managed_server(binary, workspace, mode, ordinary_workers=ordinary_workers)
             abi_cases = ("abi-exchange", "abi-reject", "abi-cancel", "abi-abandon", "abi-wrong-ca")
             if os.name == "nt":
