@@ -3325,15 +3325,18 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         status = rbc_value_host_file(module, stack, activation, access, source);
         break;
     case XR_RBC_VALUE_NET_RESOLVE: {
-        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+        XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations,
+            rbc_value_home(activation->code, access.result)->first_owner);
+        if (!home) return XR_RBC_INVALID;
         rbc_cancel_point(module, stack, source);
+        XrtManagedHeader *resolved = NULL;
         if (stack->resolver.ready) {
-            status = xrt_native_resolve_finish(&stack->resolver, activation->frame, home->first_owner);
+            status = xrt_native_resolve_finish(&stack->resolver, &resolved);
         } else {
             const XrtStringBacking *hostname = NULL;
             status = rbc_value_string_borrow(activation, access.source, &hostname);
             if (status == XRT_MANAGED_OK)
-                status = xrt_native_resolve_begin(hostname, &stack->resolver, activation->frame, home->first_owner);
+                status = xrt_native_resolve_begin(hostname, &stack->resolver, &resolved);
             if (status == XRT_MANAGED_OK && stack->resolver.ready) {
                 stack->scheduler = xrt_execution_tasks();
                 stack->task_wait = stack->resolver.ready;
@@ -3342,6 +3345,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
                 return XR_RBC_OK;
             }
         }
+        if (resolved) xrt_managed_home_store(home, resolved);
         break;
     }
     case XR_RBC_VALUE_NET_CONNECT: {

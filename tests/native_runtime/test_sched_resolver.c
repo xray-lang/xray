@@ -94,7 +94,7 @@ static XrtTaskStep resolver_resume(void *context, XrtTaskResult ready) {
         CHECK(xrt_managed_slot_borrow(probe->frame, 1, &owner) == XRT_MANAGED_OK && !owner);
     } else {
         CHECK(ready.kind == XRT_TASK_VALUE);
-        CHECK(xrt_native_resolve_finish(&probe->lookup, probe->frame, 1) == XRT_MANAGED_OK);
+        CHECK(SLOT_INTO(probe->frame, 1, xrt_native_resolve_finish(&probe->lookup, &slot_out)) == XRT_MANAGED_OK);
         CHECK(xrt_managed_slot_borrow(probe->frame, 1, &owner) == XRT_MANAGED_OK);
         CHECK(xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_STRING));
         const XrtArrayBacking *rows = (const XrtArrayBacking *)owner;
@@ -119,7 +119,8 @@ static XrtTaskStep resolver_start(void *context, uint32_t role, const int64_t *a
     slot_keep(probe->frame, 0, xrt_native_string_create("localhost", sizeof("localhost") - 1, 1));
     XrtManagedHeader *host = NULL;
     CHECK(xrt_managed_slot_borrow(probe->frame, 0, &host) == XRT_MANAGED_OK && host);
-    CHECK(xrt_native_resolve_begin((const XrtStringBacking *)host, &probe->lookup, probe->frame, 1) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(probe->frame, 1, xrt_native_resolve_begin((const XrtStringBacking *)host, &probe->lookup,
+        &slot_out)) == XRT_MANAGED_OK);
     CHECK(probe->lookup.request && probe->lookup.ready == XRT_TASK_PARKED);
     CHECK(xrt_sched_spawn(s, resolver_peer, probe, 0, NULL, 0, &probe->peer) == XRT_MANAGED_OK);
     return (XrtTaskStep){.wait_for=probe->lookup.ready,.resume=resolver_resume,.frame=probe,

@@ -17,13 +17,12 @@ typedef struct XrtResolveWait {
 } XrtResolveWait;
 
 /* Shared generated-C and register entry points for private net.__resolveAll.
- * A nonzero ready owns one wait. Otherwise the operation is complete and
- * result_slot owns its fresh Array<String>. The caller retires a pending wait
- * on any abrupt exit. The hostname is borrowed solely during begin. */
+ * A nonzero ready owns one wait. Otherwise the operation is complete and the
+ * empty output receives its fresh Array<String>. The caller retires a pending
+ * wait on any abrupt exit. The hostname is borrowed solely during begin. */
 XRAY_API XrtManagedStatus xrt_native_resolve_begin(const struct XrtStringBacking *,
-    XrtResolveWait *, XrtManagedFrame *, size_t result_slot);
-XRAY_API XrtManagedStatus xrt_native_resolve_finish(XrtResolveWait *,
-    XrtManagedFrame *, size_t result_slot);
+    XrtResolveWait *, XrtManagedHeader **empty);
+XRAY_API XrtManagedStatus xrt_native_resolve_finish(XrtResolveWait *, XrtManagedHeader **empty);
 XRAY_API void xrt_native_resolve_drop(XrtResolveWait *);
 
 #endif

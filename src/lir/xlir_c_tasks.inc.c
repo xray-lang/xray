@@ -1438,10 +1438,13 @@ static void c_net_resolve_instruction(LirC *c, const XrLirInstructionView *v, ui
     const XrLirValueHome *home=&c->homes->values[v->result];
     c_values_ensure(c,site);
     c_format(c, "    { XrtResolveWait pending = {0};\n"
+        "      XrtManagedHeader *xrl_resolved = NULL;\n"
         "      xrt_native_task_checkpoint(%u);\n"
         "      XrtManagedStatus status = xrt_native_resolve_begin((const struct XrtStringBacking *)",site);
     c_value(c,v->operands[0]);
-    c_format(c,", &pending, xrl_frame, %zu);\n",home->first_owner);
+    c_text(c,", &pending, &xrl_resolved);\n      if (xrl_resolved) ");
+    c_frame_home_store(c,home->first_owner);
+    c_text(c,"xrl_resolved);\n");
     c_array_require(c,site);
     c_format(c,"      if (!pending.ready) goto xrl_dns_done%u;\n",c->task_pc);
     c_text(c,"      bool fresh = !frame;\n"
@@ -1457,8 +1460,11 @@ static void c_net_resolve_instruction(LirC *c, const XrLirInstructionView *v, ui
         ".drop_frame=xrl_task_drop%u,.cancel_masked=xrt_native_task_cancel_masked(),.wait_source=%u};\n",
         c->function.id,c->function.id,site);
     c_task_restore_frame(c,site);
-    c_format(c,"      status = xrt_native_resolve_finish(&frame->resolver, xrl_frame, %zu);\n",
-        home->first_owner);
+    c_text(c,"      { XrtManagedHeader *xrl_resolved_late = NULL;\n"
+        "        status = xrt_native_resolve_finish(&frame->resolver, &xrl_resolved_late);\n"
+        "        if (xrl_resolved_late) ");
+    c_frame_home_store(c,home->first_owner);
+    c_text(c,"xrl_resolved_late); }\n");
     c_array_require(c,site);
     c_format(c,"xrl_dns_done%u: ;\n    }\n",c->task_pc);
 }
