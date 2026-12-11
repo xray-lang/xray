@@ -1,4 +1,9 @@
 {
+  "map_field": {
+    "exit": 0,
+    "stdout": "initial\ninitial\ntrue\nreplacement\nsnapshot\nsource\nsnapshot\n",
+    "stderr": ""
+  },
   "roundtrip": {
     "exit": 0,
     "stdout": "true\n雪/new\ntrue\n雪/label\ninitial\n雪/old\n",

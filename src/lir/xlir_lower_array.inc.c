@@ -159,7 +159,7 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
     if (!read && !shift) {
         XrLirType type = lower_value_type(f, args[1]);
         if ((whole && xr_lir_class_scalar_field_supported(c->module, type)) ||
-            (op->op != XR_XIR_ARRAY_PUSH && xr_lir_json_map_element(c->module, type)))
+            (op->op != XR_XIR_ARRAY_PUSH && xr_lir_writable_class_map(c->module, type)))
             operation = XR_LIR_CLASS_SCALAR_WRITE;
         if (whole && xr_lir_class_string_field_supported(c->module, type)) operation = XR_LIR_CLASS_STRING_WRITE;
     }

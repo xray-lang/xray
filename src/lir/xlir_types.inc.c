@@ -443,7 +443,7 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
             (xr_lir_class_reference_field_type(m, field.type) || xr_lir_optional_class_reference(m, field.type));
         bool class_field = allow_class_fields && (xr_lir_atomic_handle(field.type) ||
             xr_lir_internal_class_only_field(m, field.type) ||
-            xr_lir_json_map_element(m, field.type) || replaceable || recursive_array ||
+            xr_lir_writable_class_map(m, field.type) || replaceable || recursive_array ||
             (!(field.flags & XR_LIR_RECORD_MUTABLE) && xr_lir_recursive_array_sum_type(m, field.type)) ||
             (matrix && (field.flags & XR_LIR_RECORD_MUTABLE)) || guarded_reference);
         if (!lir_record_text_valid(field.name,field.name_length) ||

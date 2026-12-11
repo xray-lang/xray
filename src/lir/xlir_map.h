@@ -50,6 +50,9 @@ static inline XrLirType xr_lir_json_map_element(const XrLirModule *module, XrLir
     return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ? shape.element : XR_LIR_TYPE_INVALID;
 }
+static inline bool xr_lir_writable_class_map(const XrLirModule *module, XrLirType type) {
+    return type == XR_LIR_MAP_STRING_STRING || xr_lir_json_map_element(module, type);
+}
 static inline XrLirType xr_lir_record_map_element(const XrLirModule *module, XrLirType type) {
     XrLirTypeView shape;
     return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&

@@ -1,0 +1,41 @@
+class Route {
+    params: Map<string, string>
+    private saved: Map<string, string>
+
+    init(params: Map<string, string>) {
+        this.params = params
+        this.saved = params
+    }
+
+    save(params: Map<string, string>) { this.saved = params }
+    savedId() -> string { return this.saved["id"] }
+}
+
+enum Stop { Done }
+
+fn replaceThenThrow(route: Route) throws(Stop) {
+    var params = Map<string, string>()
+    params.set("id", "replacement")
+    route.params = params
+    throw Stop.Done
+}
+
+fn verify() {
+    var params: Map<string, string> = {"id": "initial"}
+    const route = Route(params)
+    const alias = route
+    var snapshot = route.params
+    snapshot.set("id", "snapshot")
+    params.set("id", "source")
+    print(route.params["id"])
+    print(alias.savedId())
+    alias.save(snapshot)
+    try { replaceThenThrow(alias) } catch (e: Stop) { print(e == Stop.Done) }
+    route.params = alias.params
+    print(route.params["id"])
+    print(route.savedId())
+    print(params["id"])
+    print(snapshot["id"])
+}
+
+verify()

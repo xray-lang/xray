@@ -1327,6 +1327,51 @@ static void bool_map_named_record_fields(void) {
     fixture_done(&fixture);
 }
 
+static void replace_string_map_class_field(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX, true);
+    const size_t owner_at = 0;
+    XrtValuePlan *map = reference(&fixture, XRT_VALUE_MAP_STRING_STRING);
+    const XrtValueSlotSpec field = {.type=map,.name="params",.name_length=6,.flags=XRT_VALUE_FIELD_MUTABLE};
+    XrtValuePlan *record = new_plan(&fixture, (XrtValuePlanSpec){.kind=XRT_VALUE_RECORD,
+        .size=sizeof(void *),.alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,
+        .fields=&field,.field_count=1});
+    XrtValuePlan *class_plan = new_plan(&fixture, (XrtValuePlanSpec){.kind=XRT_VALUE_CLASS,
+        .size=sizeof(void *),.alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,.element=record});
+    XrtManagedOps *map_ops = NULL, *class_ops = NULL;
+    OK(xrt_map_string_value_ops(fixture.billing, &map_ops));
+    OK(xrt_class_backing_bind(fixture.billing, class_plan, &class_ops));
+    OK(xrt_map_string_create(fixture.frame, 0, map_ops, NULL, NULL, 0));
+    OK(xrt_map_string_create(fixture.frame, 1, map_ops, NULL, NULL, 0));
+    OK(xrt_map_backing_create(fixture.frame, 2, &fixture.types, NULL, NULL, 0));
+    XrtManagedHeader *original = NULL, *replacement = NULL, *wrong_family = NULL, *instance = NULL;
+    OK(xrt_managed_slot_borrow(fixture.frame, 0, &original));
+    OK(xrt_managed_slot_borrow(fixture.frame, 1, &replacement));
+    OK(xrt_managed_slot_borrow(fixture.frame, 2, &wrong_family));
+    OK(xrt_class_create(fixture.frame, 3, class_ops, &original));
+    OK(xrt_managed_slot_borrow(fixture.frame, 3, &instance));
+    STATUS(xrt_class_scalar_field_write(instance, class_plan, 0, &wrong_family, sizeof(wrong_family)), XRT_MANAGED_ARGUMENT);
+    atomic_store(&replacement->references, INT32_MAX);
+    STATUS(xrt_class_scalar_field_write(instance, class_plan, 0, &replacement, sizeof(replacement)), XRT_MANAGED_REFCOUNT);
+    atomic_store(&replacement->references, 1);
+    const XrtValuePlan *read_type = NULL;
+    const void *read_value = NULL;
+    OK(xrt_class_field_borrow(instance, class_plan, 0, &read_type, &read_value));
+    CHECK(read_type == map && *(XrtManagedHeader *const *)read_value == original);
+    CHECK(xr_signed_rc_read(&original->references) == 2 && xr_signed_rc_read(&wrong_family->references) == 1);
+    OK(xrt_class_scalar_field_write(instance, class_plan, 0, &replacement, sizeof(replacement)));
+    OK(xrt_class_scalar_field_write(instance, class_plan, 0, &replacement, sizeof(replacement)));
+    CHECK(xr_signed_rc_read(&original->references) == 1 && xr_signed_rc_read(&replacement->references) == 2);
+    OK(xrt_managed_slot_drop(fixture.frame, 3));
+    CHECK(xr_signed_rc_read(&replacement->references) == 1);
+    xrt_managed_ops_drop(class_ops);
+    xrt_managed_ops_drop(map_ops);
+    xrt_value_plan_drop(class_plan);
+    xrt_value_plan_drop(record);
+    xrt_value_plan_drop(map);
+    fixture_done(&fixture);
+}
+
 static void nested_array_aggregate_fields(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX, true);
@@ -1638,6 +1683,7 @@ int main(void) {
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_BOOL);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_STRING);
     bool_map_named_record_fields();
+    replace_string_map_class_field();
     string_map_constructor_tuple();
     puts("immutable ValuePlan and inline ownership kernel passed");
     return 0;

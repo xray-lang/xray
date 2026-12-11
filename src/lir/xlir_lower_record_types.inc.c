@@ -160,7 +160,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
                 (xr_lir_readonly_class_map(field) && !(member.flags & XR_XIR_FIELD_MUTABLE)) ||
                 xr_lir_class_payload(c->module, field, NULL) ||
                 xr_lir_atomic_handle(field) ||
-                xr_lir_internal_class_only_field(c->module, field) || xr_lir_json_map_element(c->module, field))) ||
+                xr_lir_internal_class_only_field(c->module, field) || xr_lir_writable_class_map(c->module, field))) ||
             xr_lir_inline_aggregate_type(c->module, field))) good = lower_unsupported(c, "record field has no canonical physical carrier");
         fields[n] = (XrLirRecordField){member.name.bytes, member.name.length, field, member.flags, element};
     }

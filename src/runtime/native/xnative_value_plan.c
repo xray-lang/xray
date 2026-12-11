@@ -282,7 +282,7 @@ static bool writable_class_scalar(const XrtValuePlanSpec *spec) {
     return xrt_class_scalar_field_supported(spec->kind) || class_only_field(spec);
 }
 static bool writable_class_map(const XrtValuePlanSpec *spec) {
-    return spec->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
+    return spec->kind == XRT_VALUE_MAP_STRING_STRING || spec->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
 }
 static bool writable_class_string(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_STRING || (spec->kind == XRT_VALUE_NULLABLE &&
