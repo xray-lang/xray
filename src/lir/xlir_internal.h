@@ -102,6 +102,8 @@ typedef struct XrLirFunctionData {
     XrLirFunctionKind kind;
     XrLirExternKind extern_kind;
     bool defined, package_main_only, package_pinned, package_blocks;
+    bool cannot_fail; /* Declared summary. */
+    bool may_fail; /* Verified fact, published with the finished module. */
     XrLirType generator;
     uint32_t entry;
     XrLirBlockData *blocks;

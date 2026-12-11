@@ -3321,6 +3321,7 @@ static XrLirStatus lir_held_chains(const XrLirModule *m, const XrLirFunctionData
 #include "xlir_cell_verify.inc.c"
 #include "xlir_callable_scope_verify.inc.c"
 #include "xlir_slice_verify.inc.c"
+#include "xlir_fail_facts.inc.c"
 
 typedef struct LirStartupRole {
     uint32_t initializer, call_block, ready_block;
@@ -3749,7 +3750,8 @@ static XrLirStatus lir_verify(const XrLirModule *m, XrLirDiagnostic *d,XrLirCall
 }
 
 XR_FUNC XrLirStatus xr_lir_verify(const XrLirModule *m, XrLirDiagnostic *d) {
-    return lir_verify(m, d, NULL, NULL);
+    XrLirStatus status = lir_verify(m, d, NULL, NULL);
+    return status == XR_LIR_OK ? lir_fail_facts(m, NULL, d) : status;
 }
 /* The producer retires its own metadata allocation, including when a builder
  * is compiled with an independent allocation provider for failure injection. */
@@ -3765,7 +3767,12 @@ XR_FUNC XrLirStatus xr_lir_internal_finish_verify(XrLirModule *m, XrLirDiagnosti
     if (m->function_count && !multiplicity)
         return lir_status_error(d,XR_LIR_OUT_OF_MEMORY,"cannot own block construction multiplicity");
     XrLirStatus status = lir_verify(m, d, &pending, multiplicity);
+    uint8_t *fails = status == XR_LIR_OK && m->function_count ? xr_calloc(m->function_count, sizeof(*fails)) : NULL;
+    if (status == XR_LIR_OK && m->function_count && !fails)
+        status = lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cannot own the failure facts");
+    if (status == XR_LIR_OK) status = lir_fail_facts(m, fails, d);
     if (status == XR_LIR_OK) {
+        for (uint32_t f = 0; f < m->function_count; ++f) m->functions[f].may_fail = fails[f] != 0;
         m->callable_facts = pending;
         for (uint32_t f=0;f<m->function_count;++f) {
             XR_CHECK(!m->functions[f].block_multiplicity,"finished block facts publish once into their actual function");
@@ -3778,5 +3785,6 @@ XR_FUNC XrLirStatus xr_lir_internal_finish_verify(XrLirModule *m, XrLirDiagnosti
     else xr_lir_callable_facts_destroy(pending);
     for (uint32_t f=0;f<m->function_count;++f) xr_free(multiplicity[f].may_repeat);
     xr_free(multiplicity);
+    xr_free(fails);
     return status;
 }

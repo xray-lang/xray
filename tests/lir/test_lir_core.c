@@ -2694,7 +2694,107 @@ static void task_owner_borrowed(void) {
     }
 }
 
+/* A function may fail when its body has a failure point or it calls one that
+ * may fail, through any cycle of the call graph. A declaration states its own
+ * summary, and a definition that claims it cannot fail must not reach one. */
+static XrLirFunction fail_fact_function(XrLirModule *m, const char *name, bool claim) {
+    XrLirType parameter = XR_LIR_I64;
+    XrLirFunctionSpec spec = {.name = name, .name_length = strlen(name), .parameters = &parameter,
+        .parameter_count = 1, .result = XR_LIR_I64, .cannot_fail = claim};
+    XrLirFunction f = {0};
+    OK(xr_lir_declare_function(m, &spec, &f));
+    OK(xr_lir_define_function(m, f));
+    return f;
+}
+static void fail_fact_body(XrLirModule *m, XrLirFunction f, XrLirOp op, XrLirFunction callee) {
+    XrLirBlock entry = test_block(m, f, NULL, 0);
+    OK(xr_lir_set_entry(m, f, entry));
+    XrLirValue input;
+    OK(xr_lir_function_parameter(m, f, 0, &input));
+    XrLirValue result = op == XR_LIR_CALL ? test_call(m, entry, callee, input) :
+        test_binary(m, entry, op, input, op == XR_LIR_DIV ? input : test_constant(m, entry, XR_LIR_I64, 2), 0);
+    test_return(m, entry, result);
+}
+static bool fail_fact(XrLirModule *m, XrLirFunction f) {
+    XrLirFunctionView view;
+    OK(xr_lir_function_view(m, f, &view));
+    return view.may_fail;
+}
+static void function_failure_facts(void) {
+    for (unsigned quiet_print = 0; quiet_print < 2; ++quiet_print) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType type = XR_LIR_I64;
+        XrLirFunctionSpec print_spec = {.name = "xrt_print_i64", .name_length = 13, .parameters = &type,
+            .parameter_count = 1, .result = XR_LIR_UNIT, .kind = XR_LIR_FUNCTION_EXTERNAL,
+            .extern_kind = XR_LIR_EXTERN_PRINT_I64, .cannot_fail = quiet_print != 0};
+        XrLirFunction print = {0};
+        OK(xr_lir_declare_function(m, &print_spec, &print));
+        XrLirFunction leaf = fail_fact_function(m, "leaf", true);
+        XrLirFunction divider = fail_fact_function(m, "divider", false);
+        XrLirFunction calls_leaf = fail_fact_function(m, "calls_leaf", false);
+        XrLirFunction calls_divider = fail_fact_function(m, "calls_divider", false);
+        XrLirFunction ring_a = fail_fact_function(m, "ring_a", false);
+        XrLirFunction ring_b = fail_fact_function(m, "ring_b", false);
+        XrLirFunction ring_c = fail_fact_function(m, "ring_c", false);
+        XrLirFunction quiet_a = fail_fact_function(m, "quiet_a", false);
+        XrLirFunction quiet_b = fail_fact_function(m, "quiet_b", false);
+        XrLirFunction printer = fail_fact_function(m, "printer", false);
+        fail_fact_body(m, leaf, XR_LIR_ADD, (XrLirFunction){0});
+        fail_fact_body(m, divider, XR_LIR_DIV, (XrLirFunction){0});
+        fail_fact_body(m, calls_leaf, XR_LIR_CALL, leaf);
+        fail_fact_body(m, calls_divider, XR_LIR_CALL, divider);
+        /* ring_a -> ring_b -> ring_c -> ring_a, and ring_c also divides through its callee. */
+        fail_fact_body(m, ring_a, XR_LIR_CALL, ring_b);
+        fail_fact_body(m, ring_b, XR_LIR_CALL, ring_c);
+        {
+            XrLirBlock entry = test_block(m, ring_c, NULL, 0);
+            OK(xr_lir_set_entry(m, ring_c, entry));
+            XrLirValue input;
+            OK(xr_lir_function_parameter(m, ring_c, 0, &input));
+            XrLirValue first = test_call(m, entry, ring_a, input);
+            test_return(m, entry, test_binary(m, entry, XR_LIR_ADD, first, test_call(m, entry, divider, input), 0));
+        }
+        fail_fact_body(m, quiet_a, XR_LIR_CALL, quiet_b);
+        fail_fact_body(m, quiet_b, XR_LIR_CALL, quiet_a);
+        {
+            XrLirBlock entry = test_block(m, printer, NULL, 0);
+            OK(xr_lir_set_entry(m, printer, entry));
+            XrLirValue input;
+            OK(xr_lir_function_parameter(m, printer, 0, &input));
+            XrLirInstruction call = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT, .callee = print,
+                .operands = &input, .operand_count = 1};
+            OK(xr_lir_emit_effect(m, entry, &call));
+            test_return(m, entry, input);
+        }
+        XrLirDiagnostic diagnostic = {0};
+        CHECK(xr_lir_module_finish(m, &diagnostic) == XR_LIR_OK);
+        CHECK(!fail_fact(m, leaf) && fail_fact(m, divider));
+        CHECK(!fail_fact(m, calls_leaf) && fail_fact(m, calls_divider));
+        CHECK(fail_fact(m, ring_a) && fail_fact(m, ring_b) && fail_fact(m, ring_c));
+        CHECK(!fail_fact(m, quiet_a) && !fail_fact(m, quiet_b));
+        CHECK(fail_fact(m, print) == !quiet_print && fail_fact(m, printer) == !quiet_print);
+        xr_lir_module_destroy(m);
+    }
+    /* A claim that a body contradicts is rejected, directly or through a callee. */
+    for (unsigned through_call = 0; through_call < 2; ++through_call) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction divider = fail_fact_function(m, "divider", !through_call);
+        fail_fact_body(m, divider, XR_LIR_DIV, (XrLirFunction){0});
+        if (through_call) {
+            XrLirFunction liar = fail_fact_function(m, "liar", true);
+            fail_fact_body(m, liar, XR_LIR_CALL, divider);
+        }
+        XrLirDiagnostic diagnostic = {0};
+        CHECK(xr_lir_module_finish(m, &diagnostic) == XR_LIR_VERIFY_ERROR &&
+            strstr(diagnostic.message, "claims it cannot fail"));
+        xr_lir_module_destroy(m);
+    }
+}
+
 int main(void) {
+    function_failure_facts();
     task_owner_protocol();
     task_owner_branches();
     task_owner_borrowed();

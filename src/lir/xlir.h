@@ -388,6 +388,10 @@ typedef struct XrLirFunctionView {
      * only through its Iterator: GENERATOR_NEW binds its arguments and each
      * pull resumes it until its next GENERATOR_YIELD or its return. */
     XrLirType generator;
+    /* The declared summary, and the verified fact of a finished module: the
+     * function can leave through a panic, a business error or a physical
+     * failure. */
+    bool cannot_fail, may_fail;
 } XrLirFunctionView;
 /* The Xray name of a function: its symbol without the identity prefix that
  * lowering adds and without the suffix of a consuming twin. A name the
