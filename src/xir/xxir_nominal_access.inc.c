@@ -32,15 +32,74 @@ static bool json_prelude_enum_type(const XrXirNominalIdentity *identity) {
     return false;
 }
 
-XR_FUNC XrXirStatus xr_xir_compile_nominal_access(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t function, XrXirType type, uint32_t field, XrXirNominalAccess access) {
+/* A direct import may expose an already-public nominal as the exact result
+ * of its public top-level function. Only the type and public reads travel
+ * with that value. Its constructor, mutation and module bindings stay with
+ * their declaration owner and ordinary direct imports. */
+static XrXirStatus result_access_step(XirResultAccess *search) {
+    if (!search->remaining) return XR_XIR_BUDGET;
+    --search->remaining;
+    return xir_receive_step(search->control, &search->rows);
+}
+
+static XrXirStatus result_import_edge(XirResultAccess *search,
+    const XrXirSourceModule *source, uint32_t target) {
+    if (source->dependency_count && !source->dependencies) return XR_XIR_BAD_STRUCTURE;
+    for (uint32_t i = 0; i < source->dependency_count; ++i) {
+        XrXirStatus status = result_access_step(search);
+        if (status != XR_XIR_OK) return status;
+        if (source->dependencies[i] == target) return XR_XIR_OK;
+    }
+    return XR_XIR_BAD_TYPE;
+}
+
+static XrXirStatus result_signature_access(const XrXirModule *module, uint32_t caller,
+    uint32_t owner, XrXirType type, uint32_t row, XirResultAccess *search) {
+    XrXirStatus status = result_access_step(search);
+    if (status != XR_XIR_OK) return status;
+    const XrXirDeclarations *scope = module->declarations;
+    const XrXirFunctionIdentity *id = &scope->functions[row];
+    if (module->functions[row].result != type || id->exported != 1 || id->module == caller ||
+        id->module == owner || id->module >= scope->module_count || id->nominal_owner ||
+        id->method_kind != XR_XIR_NON_MEMBER || id->cleanup_owner || id->capture_owner ||
+        id->test_role || id->member_access != XR_XIR_MEMBER_PUBLIC) return XR_XIR_BAD_TYPE;
+    status = result_import_edge(search, &scope->modules[caller], id->module);
+    if (status != XR_XIR_OK) return status;
+    return result_import_edge(search, &scope->modules[id->module], owner);
+}
+
+static XrXirStatus imported_function_returns(const XrXirModule *module, uint32_t caller,
+    uint32_t owner, XrXirType type, XirResultAccess *search) {
+    if (!search || !module->functions) return XR_XIR_BAD_TYPE;
+    XrXirStatus status = xir_receive_poll(search->control);
+    if (status != XR_XIR_OK) return status;
+    uint32_t *hint = &search->hints[(caller ^ (uint32_t)type) % 16u];
+    if (*hint && *hint <= module->function_count) {
+        status = result_signature_access(module, caller, owner, type, *hint-1, search);
+        if (status != XR_XIR_BAD_TYPE) return status;
+    }
+    for (uint32_t row = 0; row < module->function_count; ++row) {
+        status = result_signature_access(module, caller, owner, type, row, search);
+        if (status == XR_XIR_OK) *hint = row + 1;
+        if (status != XR_XIR_BAD_TYPE) return status;
+    }
+    return XR_XIR_BAD_TYPE;
+}
+
+XR_FUNC XrXirStatus xir_nominal_result_access(const XrXirCompileContext *compile_context,
+    const XrXirModule *module, uint32_t function, XrXirType type, uint32_t field,
+    XrXirNominalAccess access, XirResultAccess *search) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
 
     if (!module || !module->declarations || !module->types || !module->types->nominals ||
+        !module->declarations->modules || !module->declarations->functions ||
         function >= module->function_count ||
         access < XR_XIR_NOMINAL_CONSTRUCT || access > XR_XIR_NOMINAL_TYPE ||
         ((access == XR_XIR_NOMINAL_CONSTRUCT || access == XR_XIR_NOMINAL_TYPE) && field)) return XR_XIR_BAD_STRUCTURE;
     const XrXirDeclarations *scope = module->declarations;
     const XrXirFunctionIdentity *caller = &scope->functions[function];
+    if (caller->module >= scope->module_count || (scope->modules[caller->module].dependency_count &&
+        !scope->modules[caller->module].dependencies)) return XR_XIR_BAD_STRUCTURE;
     const XrXirNominalTable *table = module->types->nominals;
     const XrXirTypeNode *node = xr_xir_type_node(module->types,type);
     if (!node || node->kind != XR_XIR_TYPE_NOMINAL) return XR_XIR_BAD_TYPE;
@@ -64,7 +123,13 @@ XR_FUNC XrXirStatus xr_xir_compile_nominal_access(const XrXirCompileContext *com
 
         if (!xr_xir_module_imports(scope, caller->module, declaring_module) &&
             !(access == XR_XIR_NOMINAL_TYPE && (json_prelude_enum_type(&identity) ||
-                xir_path_prelude_type(scope, table, declaration)))) return XR_XIR_BAD_TYPE;
+                xir_path_prelude_type(scope, table, declaration)))) {
+            if (!identity.exported || identity.native.native_id ||
+                (identity.kind != XR_XIR_NOMINAL_STRUCT && identity.kind != XR_XIR_NOMINAL_CLASS) ||
+                (access != XR_XIR_NOMINAL_TYPE && access != XR_XIR_NOMINAL_READ)) return XR_XIR_BAD_TYPE;
+            XrXirStatus status = imported_function_returns(module, caller->module, declaring_module, type, search);
+            if (status != XR_XIR_OK) return status;
+        }
     }
     if (access == XR_XIR_NOMINAL_TYPE) return XR_XIR_OK;
     if(xir_native_opaque_nominal(identity.native.native_id) && access!=XR_XIR_NOMINAL_READ)
@@ -85,6 +150,12 @@ XR_FUNC XrXirStatus xr_xir_compile_nominal_access(const XrXirCompileContext *com
     return XR_XIR_OK;
 }
 
+XR_FUNC XrXirStatus xr_xir_compile_nominal_access(const XrXirCompileContext *context,
+    const XrXirModule *module, uint32_t function, XrXirType type, uint32_t field,
+    XrXirNominalAccess access) {
+    return xir_nominal_result_access(context, module, function, type, field, access, NULL);
+}
+
 #include "xxir_buffer_storage_auth.h"
 static XrXirStatus type_access_edge(const XrXirTypes *types, XrXirType type,
     uint32_t earlier, unsigned char *pending,bool storage_scope) {
@@ -96,7 +167,7 @@ static XrXirStatus type_access_edge(const XrXirTypes *types, XrXirType type,
     if (index >= earlier) return XR_XIR_BAD_TYPE;
     return xir_type_pending_mark(pending,index);
 }
-XR_FUNC XrXirStatus xr_xir_compile_type_access_scratch(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t function, XrXirType type, XirTypeScratch *scratch) {
+XR_FUNC XrXirStatus xir_type_result_access(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t function, XrXirType type, XirTypeScratch *scratch, XirResultAccess *search) {
     XrXirStatus allocation_status = XR_XIR_OK;
     if (!xir_compile_context_valid(compile_context) || !scratch ||
         scratch->resources!=compile_context->resources) return XR_XIR_BAD_STRUCTURE;
@@ -118,7 +189,7 @@ XR_FUNC XrXirStatus xr_xir_compile_type_access_scratch(const XrXirCompileContext
         if (status!=XR_XIR_OK || !found) break;
         const XrXirTypeNode *node = &types->nodes[i];
         if (node->kind == XR_XIR_TYPE_NOMINAL) {
-            status = xr_xir_compile_nominal_access(remaining, module, function, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+i), 0, XR_XIR_NOMINAL_TYPE);
+            status = xir_nominal_result_access(remaining, module, function, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+i), 0, XR_XIR_NOMINAL_TYPE, search);
             for (uint32_t a = 0; a < node->nominal.argument_count && status == XR_XIR_OK; ++a)
                 status = type_access_edge(types, node->nominal.arguments[a], i, pending,storage_scope);
         } else if (node->kind == XR_XIR_TYPE_CALLABLE || node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_UNION || node->kind==XR_XIR_TYPE_DATA_UNION) {
@@ -139,6 +210,11 @@ XR_FUNC XrXirStatus xr_xir_compile_type_access_scratch(const XrXirCompileContext
         else status = XR_XIR_BAD_TYPE;
     }
     return status;
+}
+
+XR_FUNC XrXirStatus xr_xir_compile_type_access_scratch(const XrXirCompileContext *context,
+    const XrXirModule *module, uint32_t function, XrXirType type, XirTypeScratch *scratch) {
+    return xir_type_result_access(context, module, function, type, scratch, NULL);
 }
 
 XR_FUNC XrXirStatus xr_xir_compile_type_access(const XrXirCompileContext *compile_context,

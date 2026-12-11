@@ -12,6 +12,7 @@
 #include "xir_construction_fixture.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_internal.h"
+#include "xir/xxir_result_access_internal.h"
 #include "xir/xxir_intrinsic.h"
 #include "xir/xxir_cell_provenance_internal.h"
 #include "hir/xhir_escape.h"
@@ -1207,12 +1208,80 @@ static XrXirType nominal_authority_instance(const XrXirModule *module) {
     }
     CHECK(result!=XR_XIR_UNIT);return result;
 }
+static bool cancel_import_search(const void *context) {
+    unsigned *polls = (unsigned *)context;
+    return ++*polls == 2;
+}
+static void imported_result_authority(const XrXirCompileContext *context, const XrXirModule *checked,
+    XrXirType pair) {
+    XirResultAccess search = {.remaining=1000};
+    uint32_t imported[] = {1, 2};
+    XrXirSourceModule modules[] = {
+        {.name="consumer",.name_length=8,.dependencies=imported,.dependency_count=1,.initializer=0},
+        {.name="bridge",.name_length=6,.dependencies=imported+1,.dependency_count=1,.initializer=1},
+        {.name="alpha",.name_length=5,.initializer=2}
+    };
+    XrXirFunctionIdentity ids[] = {{.module=0},{.module=1},{.module=2},{.module=1,.exported=1}};
+    XrXirFunction bodies[4] = {{0}};
+    bodies[3].result = pair;
+    XrXirDeclarations declarations = {.modules=modules,.module_count=3,.functions=ids,.entry_function=0};
+    XrXirModule module = {.function_count=4,.functions=bodies,.declarations=&declarations,.types=checked->types};
+    CHECK(xir_nominal_result_access(context,&module,0,pair,0,XR_XIR_NOMINAL_TYPE,&search)==XR_XIR_OK);
+    CHECK(xir_nominal_result_access(context,&module,0,pair,0,XR_XIR_NOMINAL_READ,&search)==XR_XIR_OK);
+    CHECK(xir_nominal_result_access(context,&module,0,pair,1,XR_XIR_NOMINAL_READ,&search)==XR_XIR_BAD_TYPE);
+    CHECK(xir_nominal_result_access(context,&module,0,pair,0,XR_XIR_NOMINAL_WRITE,&search)==XR_XIR_BAD_TYPE);
+    CHECK(xir_nominal_result_access(context,&module,0,pair,0,XR_XIR_NOMINAL_CONSTRUCT,&search)==XR_XIR_BAD_TYPE);
+    CHECK(xr_xir_compile_nominal_access(context,&module,0,pair,0,XR_XIR_NOMINAL_READ)==XR_XIR_BAD_TYPE);
+    XirResultAccess exhausted = {.remaining=5};
+    CHECK(xir_nominal_result_access(context,&module,0,pair,0,XR_XIR_NOMINAL_READ,&exhausted)==XR_XIR_BUDGET);
+    CHECK(!exhausted.remaining);
+    XrCompileRequestControl expired = {0};
+    XrCompileRequestOptions options = {.deadline_mode=XR_COMPILE_DEADLINE_AFTER};
+    CHECK(xr_compile_request_control_init(&options,&expired)==XR_COMPILE_RESOURCE_OK);
+    XirResultAccess interrupted = {.control=&expired,.remaining=100};
+    CHECK(xir_nominal_result_access(context,&module,0,pair,0,XR_XIR_NOMINAL_READ,&interrupted)==XR_XIR_DEADLINE);
+    CHECK(interrupted.remaining==100);
+    unsigned polls = 0;
+    XrCompileRequestControl cancel = {0};
+    options = (XrCompileRequestOptions){.cancel_poll=cancel_import_search,.cancel_context=&polls};
+    CHECK(xr_compile_request_control_init(&options,&cancel)==XR_COMPILE_RESOURCE_OK);
+    XirResultAccess bounded = {.control=&cancel,.remaining=1000};
+    XrXirFunctionIdentity many_ids[100] = {{0}};
+    XrXirFunction many_bodies[100] = {{0}};
+    XrXirDeclarations many_declarations = declarations;
+    many_declarations.functions = many_ids;
+    XrXirModule many = module;
+    many.declarations = &many_declarations;
+    many.functions = many_bodies;
+    many.function_count = 100;
+    CHECK(xir_nominal_result_access(context,&many,0,pair,0,XR_XIR_NOMINAL_READ,&bounded)==XR_XIR_CANCELLED);
+    CHECK(polls==2 && bounded.remaining==936);
+    ids[0].module = 3;
+    CHECK(xir_nominal_result_access(context,&module,0,pair,0,XR_XIR_NOMINAL_READ,&search)==XR_XIR_BAD_STRUCTURE);
+    ids[0].module = 0;
+    declarations.functions = NULL;
+    CHECK(xir_nominal_result_access(context,&module,0,pair,0,XR_XIR_NOMINAL_READ,&search)==XR_XIR_BAD_STRUCTURE);
+    declarations.functions = ids;
+    bodies[3].result = XR_XIR_STRING;
+    CHECK(xir_nominal_result_access(context,&module,0,pair,0,XR_XIR_NOMINAL_TYPE,&search)==XR_XIR_BAD_TYPE);
+    bodies[3].result = pair;
+    ids[3].exported = 0;
+    CHECK(xir_nominal_result_access(context,&module,0,pair,0,XR_XIR_NOMINAL_READ,&search)==XR_XIR_BAD_TYPE);
+    ids[3].exported = 1;
+    modules[1].dependency_count = 0;
+    CHECK(xir_nominal_result_access(context,&module,0,pair,0,XR_XIR_NOMINAL_READ,&search)==XR_XIR_BAD_TYPE);
+    modules[1].dependency_count = 1;
+    modules[0].dependency_count = 0;
+    CHECK(xir_nominal_result_access(context,&module,0,pair,0,XR_XIR_NOMINAL_READ,&search)==XR_XIR_BAD_TYPE);
+}
+
 static void nominal_member_authority(void) {
     XrXirArtifact *checked = nominal_checked_fixture(suite_context, 3), *decoded = NULL, *closed = NULL, *lowered = NULL;
     const XrXirModule *module = xr_xir_compile_artifact_module(checked);
     XrXirType instance=nominal_authority_instance(module);
     XrXirFunctionIdentity *ids = (XrXirFunctionIdentity *) module->declarations->functions;
     XrXirCompileContext access=consumer_context_default();
+    imported_result_authority(&access,module,instance);
     CHECK(xr_xir_compile_nominal_access(&access, module, 4, XR_XIR_UNIT, 0, XR_XIR_NOMINAL_READ) == XR_XIR_BAD_TYPE);
     CHECK(xr_xir_compile_nominal_access(&access, module, 4, XR_XIR_I64, 0, XR_XIR_NOMINAL_READ) == XR_XIR_BAD_TYPE);
     CHECK(xr_xir_compile_nominal_access(&access, module, 4, (XrXirType)65535, 0, XR_XIR_NOMINAL_READ) == XR_XIR_BAD_TYPE);

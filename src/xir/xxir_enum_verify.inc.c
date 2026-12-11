@@ -44,7 +44,7 @@ static XrXirStatus enum_uses(const Graph *graph, const XrXirFunction *function,
     if (!tag && (construct ? op->args[1] != (unit_payload ? 0u : variant->field_count) : op->args[1] >= variant->field_count))
         return XR_XIR_BAD_STRUCTURE;
     uint32_t first = tag || construct ? 0 : variant->field_begin + op->args[1];
-    status = xr_xir_compile_nominal_access(&context->remaining, context->module, context->location.function, type, first, construct ? XR_XIR_NOMINAL_CONSTRUCT : tag ? XR_XIR_NOMINAL_TYPE : XR_XIR_NOMINAL_READ);
+    status = xir_nominal_result_access(&context->remaining, context->module, context->location.function, type, first, construct ? XR_XIR_NOMINAL_CONSTRUCT : tag ? XR_XIR_NOMINAL_TYPE : XR_XIR_NOMINAL_READ, &context->result_access);
     if (status != XR_XIR_OK) return status;
     if (unit_payload) {
         if (d) return xr_xir_compile_type_substitution_matches(&context->remaining,types,

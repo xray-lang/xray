@@ -17,7 +17,7 @@ static XrXirStatus path_field_type(const XrXirInstruction *op,
         table->identities[node->nominal.declaration].native.native_id)==XR_NATIVE_DECLARATION_FILE_STAT)
         return XR_XIR_BAD_TYPE;
     uint32_t field = (uint32_t)op->immediate;
-    XrXirStatus status = xr_xir_compile_nominal_access(&context->remaining, context->module, context->location.function, parent, field, XR_XIR_NOMINAL_READ);
+    XrXirStatus status = xir_nominal_result_access(&context->remaining, context->module, context->location.function, parent, field, XR_XIR_NOMINAL_READ, &context->result_access);
     if (status != XR_XIR_OK) return status;
     if (types->nominals->declarations) {
         const XrXirNominalDeclaration *declaration = &types->nominals->declarations[node->nominal.declaration];
