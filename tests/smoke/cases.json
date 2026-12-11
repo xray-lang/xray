@@ -210,7 +210,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:36:61: error: E0326: Map literal values have different types: string and i64"
+        "first_diagnostic": "demos/06-networking/http_server.xr:35:20: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.Utf8Error`)"
       }
     },
     {
@@ -321,13 +321,9 @@
       "id": "stdlib/cluster/cluster.xr",
       "path": "stdlib/cluster/cluster.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/cluster/cluster.xr:1528:27: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "stdlib/compress/compress.xr",
@@ -386,7 +382,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:1312:40: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `http.HttpError`)"
+        "first_diagnostic": "stdlib/http/http.xr:1280:31: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `http.HttpError`)"
       }
     },
     {
@@ -874,20 +870,16 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:36:61: error: E0326: Map literal values have different types: string and i64"
+        "first_diagnostic": "demos/06-networking/http_server.xr:35:20: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.Utf8Error`)"
       }
     },
     {
       "id": "native:stdlib/cluster/cluster.xr",
       "path": "stdlib/cluster/cluster.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/cluster/cluster.xr:1528:27: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "native:stdlib/http/http.xr",
@@ -898,7 +890,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:1312:40: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `http.HttpError`)"
+        "first_diagnostic": "stdlib/http/http.xr:1280:31: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `http.HttpError`)"
       }
     },
     {
