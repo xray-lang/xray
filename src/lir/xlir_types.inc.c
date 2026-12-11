@@ -1286,6 +1286,11 @@ static XrLirType lir_class_cleanup_field(const XrLirModule *m, XrLirType type, u
         !(fields[index].flags & XR_LIR_RECORD_MUTABLE) ? fields[index].type : XR_LIR_TYPE_INVALID;
 }
 
+XR_FUNC bool xr_lir_class_protected_slot_field(const XrLirModule *m, XrLirType receiver, uint64_t field) {
+    return field <= UINT32_MAX && xr_lir_class_storage(m, lir_class_cleanup_field(m, receiver, (uint32_t)field)) ==
+        XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
+}
+
 XR_FUNC bool xr_lir_class_release_shape(const XrLirModule *m, XrLirType receiver, uint64_t path, bool counted) {
     /* The cleanup borrows each constructor-installed handle without a
      * replacement guard, so both fields must be immutable. */

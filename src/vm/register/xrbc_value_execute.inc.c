@@ -4585,6 +4585,24 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = (uint64_t)checked;
         break;
     }
+    case XR_RBC_VALUE_GUARDED_CLASS_SLOT_READ: {
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
+        XrRbcRegister *result = rbc_value_register(stack, activation, access.result);
+        if (!home || !result) return XR_RBC_INVALID;
+        const XrtManagedHeader *receiver = NULL;
+        status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), home, &receiver);
+        XrtBoundClass binding = {0};
+        if (status == XRT_MANAGED_OK)
+            status = stack->layout ? xrt_module_layout_class(stack->layout, home->type, &binding) :
+                xrt_value_image_class(rbc_value_plan_owner(stack)->plans, home->type, &binding);
+        if (status == XRT_MANAGED_OK) {
+            int64_t value;
+            status = xrt_guarded_slot_read(receiver, binding.plan, access.index, access.first, access.other,
+                access.count != 0, source, &value);
+            if (status == XRT_MANAGED_OK) memcpy(&result->bits, &value, sizeof(value));
+        }
+        break;
+    }
     case XR_RBC_VALUE_PROTECTED_I64_READ: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
         XrRbcRegister *result = rbc_value_register(stack, activation, access.result);

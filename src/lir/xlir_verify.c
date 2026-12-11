@@ -1689,7 +1689,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_CHECKED_CLASS_ARRAY_PUSH && v->op != XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 &&
         v->op != XR_LIR_CLASS_ARRAY_PUSH_STATUS &&
         v->op != XR_LIR_MANAGED_FAILURE &&
-        v->op != XR_LIR_CLEANUP_CLASS_BOOL_CLEAR && v->op != XR_LIR_CLEANUP_CLASS_READ_RELEASE && v->op != XR_LIR_CLASS_ATOMIC_I64_RMW &&
+        v->op != XR_LIR_CLEANUP_CLASS_BOOL_CLEAR && v->op != XR_LIR_CLEANUP_CLASS_READ_RELEASE && v->op != XR_LIR_GUARDED_CLASS_SLOT_READ && v->op != XR_LIR_CLASS_ATOMIC_I64_RMW &&
         v->op != XR_LIR_STATE_GROUP_INITIALIZE && v->op != XR_LIR_SLICE_CLEANUP &&
         v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
@@ -1699,7 +1699,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO &&
          v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_GENERATOR_NEW && v->op != XR_LIR_CHECKED_DIRECT_CALL &&
-         !xr_lir_guarded_call(v->op) && v->op != XR_LIR_CLASS_I64_REF_CALL && !xr_lir_checked_sync_call(v->op) && v->callee) ||
+         !xr_lir_guarded_call(v->op) && v->op != XR_LIR_GUARDED_CLASS_SLOT_READ && v->op != XR_LIR_CLASS_I64_REF_CALL && !xr_lir_checked_sync_call(v->op) && v->callee) ||
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))
         goto invalid;
     if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
@@ -1850,6 +1850,14 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             xr_lir_aggregate_fields(m, payload, &fields, &count) != XR_LIR_OK ||
             v->bits >= count || fields[v->bits].type != XR_LIR_I64 ||
             !(fields[v->bits].flags & XR_LIR_RECORD_MUTABLE)) goto invalid;
+        return XR_LIR_OK;
+    }
+    if (v->op == XR_LIR_GUARDED_CLASS_SLOT_READ) {
+        message = "guarded slot snapshot requires its immutable field and receiver";
+        if (!v->source.path || !v->source.line || !v->source.column || f->cleanup_owner || !f->parameter_count ||
+            v->type != XR_LIR_I64 || v->edge_count || f->parameters[0] != v->operands[0] ||
+            lir_consumed_formal(f, v->operands[0]) || !xr_lir_class_protected_slot_field(m, f->parameter_types[0], v->bits) ||
+            !v->callee || v->callee > m->function_count) goto invalid;
         return XR_LIR_OK;
     }
     if (xr_lir_guarded_call(v->op)) {
@@ -2340,6 +2348,11 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                     return xr_lir_internal_error(d, "task unwind release requires a guarded failure exit",
                         index + 1, b + 1, i + 1, &v->source);
             }
+            if (v->op == XR_LIR_GUARDED_CLASS_SLOT_READ &&
+                (!f->has_cleanups || !block->cleanup || block->cleanup->frontier != v->callee ||
+                 !xr_lir_class_guard_cleanup(m, v->callee, true, NULL)))
+                return xr_lir_internal_error(d, "protected snapshot requires its active registered cleanup",
+                    index + 1, b + 1, i + 1, &v->source);
             if (xr_lir_guarded_call(v->op) &&
                 (!f->has_cleanups || !block->cleanup || block->cleanup->frontier != v->callee ||
                  f->callable_parameter_count != 1 || !f->callable_parameters ||

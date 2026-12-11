@@ -1405,6 +1405,17 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         }
         break;
     }
+    case XR_LIR_GUARDED_CLASS_SLOT_READ: {
+        XrLirInstructionView cleanup;
+        if (!xr_lir_class_guard_cleanup(c->input, i->callee, true, &cleanup))
+            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "guarded slot read lost its registered release");
+        access.operation = XR_RBC_VALUE_GUARDED_CLASS_SLOT_READ;
+        access.index = (uint32_t)i->bits;
+        access.first = (uint32_t)cleanup.bits;
+        access.other = (uint32_t)(cleanup.bits >> 32);
+        access.count = cleanup.op == XR_LIR_CLEANUP_CLASS_READ_RELEASE;
+        break;
+    }
     case XR_LIR_PROTECTED_I64_READ: case XR_LIR_PROTECTED_I64_NEW:
         access.operation = i->op == XR_LIR_PROTECTED_I64_READ ? XR_RBC_VALUE_PROTECTED_I64_READ : XR_RBC_VALUE_PROTECTED_I64_NEW;
         break;

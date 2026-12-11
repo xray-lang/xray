@@ -12,15 +12,24 @@ from xraytest import proc
 PROBE = """
 final class _SlotProbe<T: Sendable> implements Sendable {
     private const storage: __ProtectedSlotStorage
-    init(value: T) { this.storage = __ProtectedSlotStorage(value) }
+    private const readers: Atomic<i64>
+    init(value: T) {
+        this.storage = __ProtectedSlotStorage(value)
+        this.readers = Atomic<i64>(0)
+    }
+    read(body: fn(T) -> i64) -> i64 {
+        this.readers.fetchAdd(1, Ordering.AcquireRelease)
+        defer { this.readers.fetchSub(1, Ordering.AcquireRelease) }
+        return body(this.storage.snapshot<T>())
+    }
     get() -> T { return this.storage.snapshot<T>() }
 }
 
 const slotProbe = _SlotProbe<i64>(41)
-fn readSlotProbe() -> i64 { return slotProbe.get() }
+fn readSlotProbe() -> i64 { return slotProbe.read((v) => v + 1) }
 export fn runSlotProbe() -> i64 {
     var reader = go readSlotProbe()
-    return await reader + 1
+    return await reader + slotProbe.get() - 41
 }
 """
 

@@ -1356,7 +1356,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_STRING_APPEND_BINDING &&
         a.operation!=XR_RBC_VALUE_FUNCTION_NEW && a.operation!=XR_RBC_VALUE_FUNCTION_CALL &&
         a.operation!=XR_RBC_VALUE_GUARDED_UNIT_CALL && a.operation!=XR_RBC_VALUE_GUARDED_I64_CALL &&
-        a.operation!=XR_RBC_VALUE_GUARDED_I64_READ_CALL && a.operation!=XR_RBC_VALUE_CLASS_I64_REF_CALL &&
+        a.operation!=XR_RBC_VALUE_GUARDED_I64_READ_CALL && a.operation!=XR_RBC_VALUE_GUARDED_CLASS_SLOT_READ && a.operation!=XR_RBC_VALUE_CLASS_I64_REF_CALL &&
         a.operation!=XR_RBC_VALUE_PARALLEL_RANGE && a.operation!=XR_RBC_VALUE_PARALLEL_MAP &&
         a.operation!=XR_RBC_VALUE_PARALLEL_REDUCE && a.operation!=XR_RBC_VALUE_PARALLEL_MAP_INTO &&
         a.operation!=XR_RBC_VALUE_PARALLEL_PLAN_RANGE && a.operation!=XR_RBC_VALUE_PARALLEL_PLAN_REDUCE &&
@@ -2718,6 +2718,17 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             xr_error_metadata_u32(bytes+XR_ERROR_METADATA_HEADER_BYTES)==a.other &&
             xr_error_metadata_u32(bytes+XR_ERROR_METADATA_HEADER_BYTES+4)==image->types[home->type-1].size &&
             xr_error_metadata_u32(bytes+XR_ERROR_METADATA_HEADER_BYTES+8)==home->type;
+    }
+    case XR_RBC_VALUE_GUARDED_CLASS_SLOT_READ: {
+        const XrLirValueHome *receiver = rbc_class_read_receiver(module, code, a.source);
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        uint32_t slot = receiver ? rbc_immutable_class_field(image, receiver->type, a.index) : 0;
+        XrRbcValueAccess cleanup = {.operation=a.count ? XR_RBC_VALUE_CLEANUP_CLASS_READ_RELEASE : XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR,
+            .source=a.source,.index=a.first,.other=a.other};
+        return !a.window && a.count <= 1 && function->source_ids && function->source_id_count == function->code_count &&
+            function->source_ids[pc] && slot && slot <= image->type_count && image->types[slot - 1].kind == XRT_VALUE_CLASS &&
+            image->types[slot - 1].class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
+            rbc_value_class_release_valid(module, code, cleanup) && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
     }
     case XR_RBC_VALUE_PROTECTED_I64_NEW: case XR_RBC_VALUE_PROTECTED_I64_READ: {
         bool create = a.operation == XR_RBC_VALUE_PROTECTED_I64_NEW;

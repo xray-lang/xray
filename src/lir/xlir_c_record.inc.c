@@ -55,7 +55,8 @@ static void c_class_ref_instruction(LirC *c, const XrLirInstructionView *v, uint
 static bool c_record_point(const XrLirInstructionView *v) {
     if (v->op == XR_LIR_CLASS_I64_REF_CALL) return true;
     return v->op == XR_LIR_RECORD_NEW || v->op == XR_LIR_RECORD_FIELD ||
-        v->op == XR_LIR_CLASS_NEW || v->op == XR_LIR_PROTECTED_I64_NEW || v->op == XR_LIR_PROTECTED_I64_READ || v->op == XR_LIR_CLASS_FIELD ||
+        v->op == XR_LIR_CLASS_NEW || v->op == XR_LIR_PROTECTED_I64_NEW || v->op == XR_LIR_PROTECTED_I64_READ ||
+        v->op == XR_LIR_GUARDED_CLASS_SLOT_READ || v->op == XR_LIR_CLASS_FIELD ||
         v->op == XR_LIR_CLASS_ADOPT ||
         v->op == XR_LIR_HOST_FILE_OPEN_WRITE || v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
         v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
@@ -612,6 +613,21 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     bool owned = c->homes && c->homes->values[destination].owner_count;
     if (v->op == XR_LIR_VALUE_DROP) {
         if (owned) { c_values_replace_begin(c, destination, source); c_text(c, "NULL"); c_values_replace_end(c, source); }
+        return;
+    }
+    if (v->op == XR_LIR_GUARDED_CLASS_SLOT_READ) {
+        XrLirInstructionView cleanup;
+        if (!xr_lir_class_guard_cleanup(c->request->module, v->callee, true, &cleanup)) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "guarded slot lost its registered release");
+            return;
+        }
+        const XrLirValueHome *home = &c->homes->values[v->operands[0]];
+        c_format(c, "    v%" PRIu32 " = xrt_native_guarded_slot_read(&(XrtNativeClassField){", v->result);
+        c_value(c, v->operands[0]);
+        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")}, UINT32_C(%" PRIu32
+            "), UINT32_C(%" PRIu32 "), %s, UINT32_C(%" PRIu32 "));\n", home->type, (uint32_t)v->bits,
+            (uint32_t)cleanup.bits, (uint32_t)(cleanup.bits >> 32),
+            cleanup.op == XR_LIR_CLEANUP_CLASS_READ_RELEASE ? "true" : "false", source);
         return;
     }
     if (v->op == XR_LIR_PROTECTED_I64_READ) {

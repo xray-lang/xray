@@ -2032,7 +2032,7 @@ static void lower_local_use(const XrXirFunction *f, const XrXirInstruction *user
     XrXirOp producer = f->instructions[index].op;
     bool direct;
     if (producer == XR_XIR_CONST_STRING) direct = user->op == XR_XIR_PRINT && user->args[1] == 1;
-    else if (producer == XR_XIR_CLASS_GET) direct = lower_atomic_fetch_rmw(user) && !ordinal;
+    else if (producer == XR_XIR_CLASS_GET) direct = (lower_atomic_fetch_rmw(user) || user->op == XR_XIR_PROTECTED_SLOT_READ) && !ordinal;
     else return;
     uses[index] = direct && local && !uses[index] ? 1 : 2;
 }
@@ -2066,7 +2066,11 @@ static uint8_t *lower_local_uses(Lower *c, const XrXirFunction *f) {
                 }
             } else {
                 uint32_t count = op->op == XR_XIR_RETURN ? f->result != XR_XIR_UNIT : arity[op->op];
-                for (uint32_t a = 0; a < count; ++a) lower_local_use(f, op, a, op->args[a], false, uses);
+                for (uint32_t a = 0; a < count; ++a) {
+                    bool local = op->op == XR_XIR_PROTECTED_SLOT_READ && i > block->first &&
+                        op->args[a] == f->parameter_count + i - 1;
+                    lower_local_use(f, op, a, op->args[a], local, uses);
+                }
             }
         }
     }
@@ -2717,6 +2721,27 @@ static bool lower_class_i64_atomic_field(const Lower *c, const XrXirFunction *f,
     return field && field->op == XR_XIR_CLASS_GET && !field->args[0] &&
         xr_xir_atomic_element(c->source->types, field->type) == XR_XIR_I64 &&
         lower_cleanup_class_receiver(c, f);
+}
+
+/* A snapshot under a single defer borrows its slot directly from an
+ * immutable receiver field. No temporary handle is retained before the
+ * checked snapshot can retire the registration on failure. */
+static const XrXirInstruction *lower_guarded_slot_field(const Lower *c, const XrXirFunction *f,
+    uint32_t b, const XrXirInstruction *op, const uint8_t *uses) {
+    const XrXirBlock *block = &f->blocks[b];
+    uint32_t at = (uint32_t)(op - f->instructions);
+    if (!uses || !block->frontier || !lower_cleanup_class_receiver(c, f)) return NULL;
+    if (op->op == XR_XIR_PROTECTED_SLOT_READ && at > block->first) --at;
+    if (at + 1 >= block->first + block->count || uses[at] != 1) return NULL;
+    const XrXirInstruction *field = &f->instructions[at], *read = field + 1;
+    uint32_t parent, handler;
+    if (field->op != XR_XIR_CLASS_GET || field->args[0] || field->immediate < 0 ||
+        read->op != XR_XIR_PROTECTED_SLOT_READ || read->type != XR_XIR_I64 ||
+        read->args[0] != f->parameter_count + at || (op != field && op != read) ||
+        !xr_lir_class_protected_slot_field(c->module, lower_type(c, f->parameters[0]), (uint64_t)field->immediate) ||
+        xr_xir_cleanup_frontier(f, block->frontier, &parent, &handler) != XR_XIR_OK || parent || handler ||
+        !lower_class_release_chain(c, f, block->frontier, true)) return NULL;
+    return field;
 }
 
 static bool lower_cleanup_class_shift_result(const Lower *, const XrXirFunction *,
@@ -3464,6 +3489,10 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
         if (lower_cleanup_class_array_place(c, f, op) || lower_cleanup_class_array_edit(c, f, frontier, op) ||
             lower_cleanup_class_i64_field(c, f, op) || lower_cleanup_class_shift_result(c, f, frontier, op))
             return true;
+        if (op->op == XR_XIR_CLASS_GET || op->op == XR_XIR_PROTECTED_SLOT_READ) {
+            if (!*local_uses) *local_uses = lower_local_uses(c, f);
+            if (lower_guarded_slot_field(c, f, block, op, *local_uses)) return true;
+        }
         bool atomic_field = lower_class_i64_atomic_field(c, f, op);
         if (atomic_field || lower_atomic_fetch_rmw(op)) {
             if (!*local_uses) *local_uses = lower_local_uses(c, f);
@@ -5962,6 +5991,19 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         return lower_receive_type(c, union_type) && lower_receive_type(c, op->type) &&
             lower_value(f, op->args[0], &input) &&
             lower_data_union_project(f, b, union_type, op->type, input, &f->values[result]);
+    }
+    if (f->source->blocks[b].frontier && (op->op == XR_XIR_CLASS_GET || op->op == XR_XIR_PROTECTED_SLOT_READ)) {
+        const XrXirInstruction *field = lower_guarded_slot_field(c, f->source, b, op, f->local_uses);
+        if (field) {
+            if (field == op) return true;
+            XrLirValue receiver;
+            if (!lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &receiver))) return false;
+            uint32_t frontier = f->source->blocks[b].frontier;
+            XrLirInstruction read = {.op=XR_LIR_GUARDED_CLASS_SLOT_READ,.type=XR_LIR_I64,.operands=&receiver,
+                .operand_count=1,.bits=(uint64_t)field->immediate,.source=lower_source(c),
+                .callee=lower_cleanup_target(f, &f->source->instructions[frontier - 1])};
+            return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &read, &f->values[result]));
+        }
     }
     bool class_new = op->op == XR_XIR_CLASS_NEW;
     bool class_field = op->op == XR_XIR_CLASS_GET;

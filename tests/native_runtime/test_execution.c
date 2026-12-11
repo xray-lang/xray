@@ -43,6 +43,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdalign.h>
 #include <string.h>
 #if defined(XR_OS_WINDOWS)
 #include <windows.h>
@@ -683,7 +684,46 @@ static void once_gate_runtime(void) {
     xrt_locations_release(map);
 }
 
+static void guarded_slot_snapshot(void) {
+    enum { SLOT_TYPE = 2, WRAPPER_TYPE = 5 };
+    static const size_t owned[] = {0, sizeof(void *)};
+    static const XrtValueImageSlot fields[] = {{.type=SLOT_TYPE,.name_length=4},
+        {.type=3,.offset=sizeof(void *),.name_offset=4,.name_length=5}};
+    static const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=1,
+            .class_storage=XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE},
+        {.kind=XRT_VALUE_ATOMIC_I64,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_RECORD,.size=2*sizeof(void *),.alignment=alignof(void *),.owned_count=2,.field_count=2},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=4}
+    };
+    static const XrtValueImage image = {.types=types,.type_count=5,.slots=fields,.slot_count=2,
+        .owned_offsets=owned,.owned_count=2,.names="slotcount",.name_bytes=9};
+    XrtManagedFrame *frame = NULL;
+    managed_require(xrt_managed_frame_enter(xrt_native_managed_root(1), 3, &frame));
+    xrt_native_protected_i64_create(frame, 0, &image, SLOT_TYPE, 41, 1);
+    xrt_native_atomic_i64_new(frame, 1, 2, 1);
+    XrtManagedHeader *payload[2] = {0}, *wrapper = NULL;
+    managed_require(xrt_managed_slot_borrow(frame, 0, &payload[0]));
+    managed_require(xrt_managed_slot_borrow(frame, 1, &payload[1]));
+    xrt_native_class_create(frame, 2, &image, WRAPPER_TYPE, payload, 1);
+    managed_require(xrt_managed_slot_borrow(frame, 2, &wrapper));
+    const XrtValuePlan *plan = NULL;
+    managed_require(xrt_native_values_bound_class_plan(xrt_value_root_current(1), &image, WRAPPER_TYPE, &plan));
+    XrtProtectedI64Write writer = {0};
+    managed_require(xrt_protected_i64_begin_write(payload[0], &writer));
+    int64_t result = 17;
+    CHECK(xrt_guarded_slot_read(wrapper, plan, 0, 1, 0, true, 1, &result) == XRT_MANAGED_ARGUMENT);
+    CHECK(result == 17 && xrt_native_atomic_i64_load(payload[1], XR_ORDER_ACQUIRE, 1) == 1);
+    *writer.value = 42;
+    xrt_protected_i64_end_write(&writer);
+    CHECK(xrt_native_guarded_slot_read(&(XrtNativeClassField){wrapper, &image, WRAPPER_TYPE, 0}, 1, 0, true, 1) == 42);
+    CHECK(xrt_native_atomic_i64_load(payload[1], XR_ORDER_ACQUIRE, 1) == 1);
+    managed_require(xrt_managed_frame_leave(xrt_native_managed_root(1), frame));
+}
+
 static void native_unit_guard_root(void *data) {
+    guarded_slot_snapshot();
     static const size_t owned[] = {0};
     static const XrtValueImageSlot field[] = {{.type=1,.name_length=4}};
     static const XrtValueImageType types[] = {
