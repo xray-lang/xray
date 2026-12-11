@@ -195,6 +195,50 @@ static void *protected_reader(void *context) {
     CHECK(!reader.owner && !reader.value);
     return NULL;
 }
+static void protected_owner_snapshots(Fixture *f, XrtManagedOps *ops) {
+    const int64_t sample = 42;
+    OK(xrt_array_backing_i64_create(f->frame, 3, &f->types, &sample, 1, 1));
+    XrtManagedHeader *array = borrow(f, 3), *empty = NULL;
+    STATUS(xrt_protected_owner_create(f->frame, 4, ops, XRT_VALUE_STRING, array), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_protected_owner_create(f->frame, 4, f->types.string, XRT_VALUE_ARRAY_I64, array), XRT_MANAGED_ARGUMENT);
+    atomic_store(&f->audit.remaining, 0);
+    STATUS(xrt_protected_owner_create(f->frame, 3, ops, XRT_VALUE_ARRAY_I64, array), XRT_MANAGED_OOM);
+    atomic_store(&f->audit.remaining, SIZE_MAX);
+    CHECK(borrow(f, 3) == array && xr_signed_rc_read(&array->references) == 1);
+    OK(xrt_protected_owner_create(f->frame, 3, ops, XRT_VALUE_ARRAY_I64, array));
+    XrtManagedHeader *slot = borrow(f, 3);
+    CHECK(xr_signed_rc_read(&array->references) == -1);
+    OK(xrt_managed_publish(f->billing, slot));
+    XrtProtectedI64Write denied = {0};
+    STATUS(xrt_protected_i64_begin_write(slot, &denied), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_protected_owner_snapshot(slot, XRT_VALUE_STRING, &empty), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_protected_owner_snapshot(borrow(f, 0), XRT_VALUE_ARRAY_I64, &empty), XRT_MANAGED_ARGUMENT);
+    CHECK(!empty && !denied.owner && !denied.value);
+    OK(xrt_protected_owner_snapshot(slot, XRT_VALUE_ARRAY_I64, &empty));
+    CHECK(empty == array && xr_signed_rc_read(&array->references) == -2);
+    OK(xrt_managed_slot_drop(f->frame, 3));
+    CHECK(((XrtArrayBacking *)empty)->length == 1 && xr_signed_rc_read(&empty->references) == -1);
+    xrt_managed_drop(empty);
+
+    /* An executor may retire its immortal literal while its protected slot
+     * escapes. The private child must thaw into an independently counted value. */
+    OK(xrt_string_backing_create(f->frame, 3, &f->types, "text", 4, 0));
+    XrtManagedHeader *text = borrow(f, 3), *literal[1] = {NULL};
+    XrtManagedImmortal marking = {.marked={.billing=f->billing}, .shared={.billing=f->billing}};
+    OK(xrt_managed_immortal_add(&marking, text));
+    OK(xrt_managed_immortal_commit(&marking, literal));
+    CHECK(literal[0] == text && xr_signed_rc_immortal(&text->references));
+    OK(xrt_protected_owner_create(f->frame, 3, ops, XRT_VALUE_STRING, text));
+    slot = borrow(f, 3);
+    OK(xrt_managed_thaw_shared(&slot));
+    empty = NULL;
+    OK(xrt_protected_owner_snapshot(slot, XRT_VALUE_STRING, &empty));
+    CHECK(empty != text && xr_signed_rc_read(&empty->references) == -2);
+    xrt_managed_immortal_release(literal, 1);
+    OK(xrt_managed_slot_drop(f->frame, 3));
+    CHECK(((XrtStringBacking *)empty)->length == 4 && memcmp(((XrtStringBacking *)empty)->bytes, "text", 4) == 0);
+    xrt_managed_drop(empty);
+}
 static void overlapping_cell_reads(void) {
     Fixture f;
     fixture_init(&f, SIZE_MAX, true);
@@ -211,6 +255,7 @@ static void overlapping_cell_reads(void) {
     uint8_t empty_row = 0;
     STATUS(xrt_class_create(f.frame, 0, ops, &empty_row), XRT_MANAGED_ARGUMENT);
     OK(xrt_protected_i64_create(f.frame, 0, ops, 19));
+    protected_owner_snapshots(&f, ops);
     xrt_managed_ops_drop(ops);
     XrtManagedHeader *number = borrow(&f, 0);
     CHECK(xrt_class_backing_matches(number, slot) && !xrt_class_backing_matches(number, other_slot));
