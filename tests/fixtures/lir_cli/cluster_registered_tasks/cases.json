@@ -1,0 +1,12 @@
+{
+  "lifecycle": {
+    "exit": 0,
+    "stdout": "normal\nerror\npanic\ncancelled\nrestart and reuse\n",
+    "stderr": ""
+  },
+  "competing_names": {
+    "exit": 0,
+    "stdout": "one live owner\n",
+    "stderr": ""
+  }
+}

@@ -50,6 +50,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_cluster_symbols[] = {
     {"decodeCoroMonitor", XLSP_SYM_FUNCTION, "fn(payload: Array<u8>): string?", "", NULL, 0},
     {"encodeCoroExit", XLSP_SYM_FUNCTION, "fn(value: ClusterCoroExit): Array<u8>?", "", NULL, 0},
     {"decodeCoroExit", XLSP_SYM_FUNCTION, "fn(payload: Array<u8>): ClusterCoroExit?", "", NULL, 0},
+    {"registerTask", XLSP_SYM_FUNCTION, "fn(name: string, task: Task<T, E>): bool", "", NULL, 0},
     {"computeHandshakeProof", XLSP_SYM_FUNCTION, "fn(secret: string, nonce: Array<u8>): Array<u8>?", "", NULL, 0},
     {"handshakeProofEqual", XLSP_SYM_FUNCTION, "fn(left: Array<u8>, right: Array<u8>): bool", "", NULL, 0},
     {"heartbeatIsDead", XLSP_SYM_FUNCTION, "fn(phi: f64, samples: i64, elapsedMs: i64, missedHeartbeats: i64, timeoutMs: i64, maxMissedHeartbeats: i64): bool", "", NULL, 0},
@@ -130,7 +131,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_cluster_symbols[] = {
     {"ClusterInfo", XLSP_SYM_CLASS, "type ClusterInfo", "Class type", NULL, 0},
     {"AddressError", XLSP_SYM_CLASS, "type AddressError", "Enum type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_CLUSTER_SYMBOL_COUNT 95
+#define GEN_XLSP_STDLIB_CLUSTER_SYMBOL_COUNT 96
 
 // codegen module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_codegen_symbols[] = {

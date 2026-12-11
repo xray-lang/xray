@@ -43,6 +43,7 @@ import crypto
 import math
 import mem
 import { Buffer } from mem
+import "std/cluster/_task_watch" as taskWatch
 import net
 import {
     DialOptions,
@@ -185,15 +186,9 @@ struct _NodeMonitor {
 }
 
 struct _RemoteMonitor {
-    id: i64
     peerGeneration: i64
     coroutineName: string
     notifications: Sender<string>
-}
-
-struct _RemoteMonitorRegistration {
-    id: i64
-    peerGeneration: i64
 }
 
 struct _NodeDownMonitors {
@@ -318,7 +313,6 @@ const _discoveryNextToken: Atomic<i64> = Atomic<i64>(0)
 const _runtimeNextToken: Atomic<i64> = Atomic<i64>(0)
 const _runtimeActiveToken: Atomic<i64> = Atomic<i64>(0)
 const _peerNextGeneration: Atomic<i64> = Atomic<i64>(0)
-const _monitorNextId: Atomic<i64> = Atomic<i64>(0)
 // Serializes source generation retirement with non-suspending node-down
 // publication. This closes the check/publish window while keeping generation
 // and notification policy in source.
@@ -342,6 +336,7 @@ var _sourceListener: _SourceListener? = null
 var _sourceTlsResources: _ClusterTlsResources? = null
 const _monitorStateLock: Atomic<bool> = Atomic<bool>(false)
 var _monitorRuntimeToken = 0
+var _taskDirectory = taskWatch.Directory()
 var _nodeMonitors: Array<_NodeMonitor> = []
 var _remoteMonitors: Array<_RemoteMonitor> = []
 var _recentDepartures: Array<_RecentDeparture> = []
@@ -614,6 +609,7 @@ fn _clearMonitorStateLocked(token: i64) {
     _nodeMonitors = []
     _remoteMonitors = []
     _recentDepartures = []
+    _taskDirectory.retire(token)
     _monitorRuntimeToken = 0
     _monitorStateLock.store(false)
     _closeChannels(channels)
@@ -634,7 +630,7 @@ fn _activateRuntimeGeneration(token: i64) -> bool {
     _peerDirectoryLock.store(false)
     _lockMonitorState()
     if (_monitorRuntimeToken != 0 || len(_nodeMonitors) != 0 || len(_remoteMonitors) != 0 ||
-        len(_recentDepartures) != 0) {
+        len(_recentDepartures) != 0 || !_taskDirectory.activate(token)) {
         _monitorStateLock.store(false)
         _runtimeDecisionLock.store(false)
         return false
@@ -805,51 +801,34 @@ fn _registerNodeMonitor(token: i64, monitorTarget: string,
     return true
 }
 
-fn _registerRemoteMonitor(token: i64, nodeName: string, coroutineName: string,
-                          notifications: Sender<string>) -> _RemoteMonitorRegistration? {
-    var peerGeneration = _peerGeneration(nodeName)
-    if (peerGeneration == 0) { return null }
-    var id = _monitorNextId.fetchAdd(1) + 1
-    if (id <= 0) { return null }
+// The wire identifies an exit by generation and name. Keep one outstanding
+// request per pair, and install all subscribers before a reply can drain them.
+fn _registerRemoteMonitor(token: i64, peerGeneration: i64, coroutineName: string,
+                          notifications: Sender<string>, request: Array<u8>) -> i64 {
     _lockMonitorState()
     if (_monitorRuntimeToken != token) {
         _monitorStateLock.store(false)
-        return null
+        return _PEER_QUEUE_STOPPED
     }
-    _remoteMonitors.push(_RemoteMonitor{
-        id: id,
-        peerGeneration: peerGeneration,
-        coroutineName: coroutineName,
-        notifications: notifications,
-    })
-    _monitorStateLock.store(false)
-    var current = _peerName(peerGeneration)
-    if (current == null || current! != nodeName) {
-        _unregisterRemoteMonitor(token, id)
-        return null
-    }
-    return _RemoteMonitorRegistration{ id: id, peerGeneration: peerGeneration }
-}
-
-fn _unregisterRemoteMonitor(token: i64, id: i64) -> bool {
-    _lockMonitorState()
-    if (_monitorRuntimeToken != token) {
-        _monitorStateLock.store(false)
-        return false
-    }
-    var removed = false
-    var retained: Array<_RemoteMonitor> = []
+    var outstanding = false
     for (var i = 0; i < len(_remoteMonitors); i++) {
-        var entry = _remoteMonitors[i]
-        if (!removed && entry.id == id) {
-            removed = true
-        } else {
-            retained.push(entry)
+        const entry = _remoteMonitors[i]
+        if (entry.peerGeneration == peerGeneration && entry.coroutineName == coroutineName) {
+            outstanding = true
+            break
         }
     }
-    _remoteMonitors = retained
+    var admission = _PEER_QUEUE_ACCEPTED
+    if (!outstanding) { admission = _enqueuePeerFrame(peerGeneration, request) }
+    if (admission == _PEER_QUEUE_ACCEPTED) {
+        _remoteMonitors.push(_RemoteMonitor{
+            peerGeneration: peerGeneration,
+            coroutineName: coroutineName,
+            notifications: notifications,
+        })
+    }
     _monitorStateLock.store(false)
-    return removed
+    return admission
 }
 
 fn _takeRemoteExitMonitors(token: i64, peerGeneration: i64,
@@ -879,11 +858,6 @@ fn _notifyRemoteExit(peerGeneration: i64, coroutineName: string, reason: string)
     if (token == 0 || _peerName(peerGeneration) == null) { return }
     var matched = _takeRemoteExitMonitors(token, peerGeneration, coroutineName)
     _publishOneShot(matched, reason)
-}
-
-fn _peerIdentityCurrent(peerGeneration: i64, expectedName: string) -> bool {
-    var current = _peerName(peerGeneration)
-    return current != null && current! == expectedName
 }
 
 fn _sourceStateSnapshot(runtimeToken: i64) -> _ClusterSourceState? {
@@ -1518,37 +1492,29 @@ fn _stopPeerTransports(runtimeToken: i64) {
     }
 }
 
-// Every protocol decision after one complete bounded source-read frame is
-// keyed by a process-unique peer generation, so a retiring transport cannot
-// address a replacement peer.
-fn _forwardRemoteMonitor(peerGeneration: i64, name: string) {
-    var requester = _peerName(peerGeneration)
-    if (requester == null) { return }
-    var requesterName = requester!
-    const notifications = Coro.monitor(name)
-    defer { notifications.close() }
-    while (true) {
-        match (notifications.recvTimeout(_REMOTE_MONITOR_POLL_MS)) {
-            Recv.Value { value: reason } => {
-                if (!_peerIdentityCurrent(peerGeneration, requesterName)) { return }
-                var exited: ClusterCoroExit = ClusterCoroExit{ name: name, reason: reason }
-                var response = encodeCoroExit(exited)
-                if (response != null) { _enqueueControlFrame(peerGeneration, response!) }
-                return
-            },
-            Recv.Closed => {
-                if (!_peerIdentityCurrent(peerGeneration, requesterName)) { return }
-                var exited: ClusterCoroExit = ClusterCoroExit{ name: name, reason: "noproc" }
-                var response = encodeCoroExit(exited)
-                if (response != null) { _enqueueControlFrame(peerGeneration, response!) }
-                return
-            },
-            Recv.Timeout => {
-                if (!_peerIdentityCurrent(peerGeneration, requesterName)) { return }
-            },
-            Recv.Empty => {},
+// Register a live Task in the current generation for remote name-based monitoring.
+export fn registerTask<T: Sendable, E: Error & Sendable>(name: string, task: Task<T, E>) -> bool {
+    const token = _runtimeActiveToken.load()
+    return token != 0 && validCoroutineName(name) && _taskDirectory.register(token, name, task)
+}
+
+fn _sendRemoteExit(peerGeneration: i64, name: string, reason: string) {
+    const response = encodeCoroExit(ClusterCoroExit{ name: name, reason: reason })
+    if (response != null) { _enqueueControlFrame(peerGeneration, response!) }
+}
+
+fn _forwardRemoteMonitor(peerGeneration: i64, name: string, state: Atomic<i64>, wake: Sender<i64>) {
+    var status = state.load()
+    while (status == taskWatch.LIVE) {
+        if (_peerName(peerGeneration) == null) { return }
+        if (wake.isClosed() && state.load() == taskWatch.LIVE) {
+            _sendRemoteExit(peerGeneration, name, "noproc")
+            return
         }
+        time.sleep(_REMOTE_MONITOR_POLL_MS)
+        status = state.load()
     }
+    if (status != taskWatch.RETIRED) { _sendRemoteExit(peerGeneration, name, taskWatch.exitReason(status)) }
 }
 
 fn _finishPeerDeparture(token: i64, peerGeneration: i64,
@@ -1647,7 +1613,9 @@ fn _dispatchInboundFrame(runtimeToken: i64, peerGeneration: i64, receivedAtMs: i
     if (frame!.kind == FRAME_CORO_MONITOR) {
         var name = decodeCoroMonitor(frame!.payload)
         if (name == null) { return false }
-        go _forwardRemoteMonitor(peerGeneration, name!)
+        const watch = _taskDirectory.lookup(runtimeToken, name!)
+        if (watch == null) { _sendRemoteExit(peerGeneration, name!, "noproc") }
+        else { go(main) _forwardRemoteMonitor(peerGeneration, name!, watch!.state, watch!.wake) }
         return true
     }
     if (frame!.kind == FRAME_CORO_EXIT) {
@@ -3148,18 +3116,16 @@ export fn monitor(name: string, coroName: string? = null) -> Receiver<string>? {
         notifications.close()
         return null
     }
-    var registration = _registerRemoteMonitor(token, name, coroName!, notifications)
-    if (registration == null) {
+    const peerGeneration = _peerGeneration(name)
+    if (peerGeneration == 0) {
         notifications.close()
         return null
     }
-    var peerGeneration = registration!.peerGeneration
-    var admission = _enqueuePeerFrame(peerGeneration, request!)
+    const admission = _registerRemoteMonitor(token, peerGeneration, coroName!, notifications, request!)
     if (admission != _PEER_QUEUE_ACCEPTED) {
         if (admission == _PEER_QUEUE_FULL || admission == _PEER_QUEUE_INVALID) {
             _disconnectPeer(peerGeneration)
         }
-        _unregisterRemoteMonitor(token, registration!.id)
         notifications.close()
         return null
     }

@@ -1040,6 +1040,7 @@ foreach(XRAY_SOURCELESS_MODULE ${XRAY_STDLIB_SOURCELESS_MODULES})
         "--native-only-module" "${XRAY_SOURCELESS_MODULE}")
 endforeach()
 set(XRAY_STDLIB_EMBEDDED_DEPENDENCIES
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/cluster/_task_watch.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/_lexical.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/syntax.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/inspection.xr"
