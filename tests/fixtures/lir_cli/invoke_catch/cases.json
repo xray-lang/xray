@@ -1,4 +1,6 @@
 {
+  "scalar_array_tuple": {"exit": 0, "stdout": "-7\n1.5\ntrue\n", "stderr": ""},
+  "owned_array_tuple": {"exit": 0, "stdout": "201\nnew\nheader\n1\n255\nrefused\n201\nnew\nheader\n1\n255\n1\n", "stderr": ""},
   "inferred_nested_prefix": {
     "exit": 0,
     "stdout": "negative\nnegative\nmiddle\nmiddle\nport\nlarge\nouter\n",

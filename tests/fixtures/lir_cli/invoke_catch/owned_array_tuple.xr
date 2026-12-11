@@ -1,0 +1,31 @@
+enum ResponseFailure { Refused { reason: string } }
+
+fn fields(refused: bool, names: Array<string>) throws(ResponseFailure) ->
+    (i64, Array<string>, Array<string>, Array<u8>) {
+    const bytes = Array<u8>([0, 255])
+    if (refused) { throw ResponseFailure.Refused { reason: "refused" } }
+    return (201, names, names, bytes)
+}
+
+fn receive(refused: bool, names: Array<string>) {
+    try {
+        const row = fields(refused, names)
+        var copyNames = row[1]
+        copyNames.push("new")
+        print(row[0])
+        print(copyNames[1])
+        print(row[2][0])
+        print(len(row[2]))
+        print(row[3][1])
+    } catch (e: ResponseFailure) {
+        match (e) {
+            ResponseFailure.Refused { reason } => { print(reason) },
+        }
+    }
+}
+
+const names = ["header"]
+receive(false, names)
+receive(true, names)
+receive(false, names)
+print(len(names))

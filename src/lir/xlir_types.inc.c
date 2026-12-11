@@ -173,8 +173,7 @@ static bool lir_payloadless_nominal_enum(const XrLirModule *m, XrLirType type) {
 
 XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLirType array_element) {
     if (type == XR_LIR_ARRAY)
-        return array_element == XR_LIR_I64 || array_element == XR_LIR_U8 || array_element == XR_LIR_I1 ||
-            array_element == XR_LIR_F64 || array_element == XR_LIR_STRING ||
+        return xr_lir_tuple_scalar_array_element(array_element) ||
             xr_lir_array_collection_backing(m, array_element) || xr_lir_class_replaceable_inline_element(m, array_element) ||
             xr_lir_recursive_array_element(m, array_element);
     XrLirTypeView shape;

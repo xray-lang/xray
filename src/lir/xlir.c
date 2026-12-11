@@ -402,9 +402,14 @@ XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType 
         const XrLirRecordField *fields = NULL;
         uint32_t count = 0;
         if (xr_lir_aggregate_fields(m, type, &fields, &count) != XR_LIR_OK || !count) return false;
-        for (uint32_t i = 0; i < count; ++i)
-            if (fields[i].array_element || lir_pod_scalar(fields[i].type) >= XR_POD_SCALAR_COUNT ||
-                fields[i].type == XR_LIR_UNIT) return false;
+        for (uint32_t i = 0; i < count; ++i) {
+            XrLirType element = fields[i].array_element;
+            if (element) {
+                if (fields[i].type != XR_LIR_ARRAY || !xr_lir_tuple_scalar_array_element(element)) return false;
+            } else if (fields[i].type == XR_LIR_UNIT || lir_pod_scalar(fields[i].type) >= XR_POD_SCALAR_COUNT) {
+                return false;
+            }
+        }
         return true;
     }
     /* A packed Nullable return needs a supported physical type at every level. */

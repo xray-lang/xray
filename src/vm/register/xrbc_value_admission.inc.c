@@ -960,13 +960,14 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
     if (!aggregate && kind == XRT_VALUE_TUPLE) {
         const XrtValueImage *image = xr_rbc_module_value_image(module);
         uint32_t type = rbc_result_value_type(callee);
-        if (!rbc_value_exact_home(module, code, result, type, true) || !rbc_inline_tuple_result(image, type))
-            return false;
+        if (!rbc_value_exact_home(module, code, result, type, true)) return false;
         const XrtValueImageType *tuple = rbc_select_tuple(image, type);
-        if (!tuple || !tuple->field_count) return false;
+        if (!tuple || !tuple->size || !tuple->field_count) return false;
         for (uint32_t i = 0; i < tuple->field_count; ++i) {
             XrtValueKind field = rbc_image_value_kind(image, image->slots[tuple->first_field + i].type);
-            if (field < XRT_VALUE_BOOL || field > XRT_VALUE_F64) return false;
+            bool scalar_array = field == XRT_VALUE_ARRAY_I64 || field == XRT_VALUE_ARRAY_U8 ||
+                field == XRT_VALUE_ARRAY_BOOL || field == XRT_VALUE_ARRAY_F64 || field == XRT_VALUE_ARRAY_STRING;
+            if ((field < XRT_VALUE_BOOL || field > XRT_VALUE_F64) && !scalar_array) return false;
         }
         return true;
     }

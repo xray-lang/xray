@@ -166,6 +166,10 @@ XR_FUNC XrLirStatus xr_lir_record_identity(const XrLirModule *, XrLirType, XrLir
 /* A class owns one Header and uses a fixed nominal Field payload plan. The
  * payload type describes the allocation's fields, not the class value ABI. */
 /* Shared tuple-field admission for Checked lowering and raw LIR types. */
+static inline bool xr_lir_tuple_scalar_array_element(XrLirType element) {
+    return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_I1 ||
+        element == XR_LIR_F64 || element == XR_LIR_STRING;
+}
 XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
 XR_FUNC bool xr_lir_class_payload(const XrLirModule *, XrLirType, XrLirType *);
 XR_FUNC bool xr_lir_sys_process_class(const XrLirModule *, XrLirType);
