@@ -1522,6 +1522,9 @@ static void nested_matrix_keeps_exact_backing(XrtValueKind kind) {
         OK(xrt_array_backing_string_create(fixture.frame, 0, &fixture.types, items, 1, 1));
         OK(xrt_managed_slot_drop(fixture.frame, 1));
         OK(xrt_array_backing_i64_create(fixture.frame, 1, &fixture.types, &other, 1, 1));
+    } else if (kind == XRT_VALUE_ARRAY_U8) {
+        OK(xrt_array_backing_u8_create(fixture.frame, 0, &fixture.types, &bit, 1, 1));
+        OK(xrt_array_backing_bool_create(fixture.frame, 1, &fixture.types, &bit, 1, 1));
     } else if (kind == XRT_VALUE_ARRAY_BOOL) {
         OK(xrt_array_backing_bool_create(fixture.frame, 0, &fixture.types, &bit, 1, 1));
         OK(xrt_array_backing_u8_create(fixture.frame, 1, &fixture.types, &bit, 1, 1));
@@ -1565,7 +1568,7 @@ static void nested_matrix_keeps_exact_backing(XrtValueKind kind) {
     OK(xrt_array_backing_inline_aggregate_append(binding, fixture.frame, 3, rows, row_plan, &row));
     CHECK(((const XrtArrayBacking *)current)->length == 2);
 
-    if (kind == XRT_VALUE_ARRAY_BOOL) {
+    if (kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_U8) {
         OK(xrt_managed_slot_drop(fixture.frame, 1));
         wrong_row = NULL;
         OK(xrt_array_backing_i64_create(fixture.frame, 1, &fixture.types, &other, 1, 1));
@@ -1679,6 +1682,7 @@ int main(void) {
     record_with_string_array_enum();
     tls_context_image();
     json_scalar_image(); path_segment_array_image(); nested_array_aggregate_fields();
+    nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_U8);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_F64);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_BOOL);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_STRING);

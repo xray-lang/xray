@@ -173,7 +173,8 @@ XR_FUNC bool xr_xir_type_is_class(const XrXirTypes *types, XrXirType type);
 XR_FUNC bool xr_xir_type_is_owned(const XrXirTypes *types, XrXirType type);
 XR_FUNC XrXirType xr_xir_cell_element(const XrXirTypes *types, XrXirType type);
 XR_FUNC XrXirType xr_xir_array_element(const XrXirTypes *types, XrXirType type);
-/* The first inner Array in a bounded Array chain ending in i64. */
+/* The first inner Array in a bounded Array chain ending in the exact leaf. */
+XR_FUNC XrXirType xr_xir_nested_array_element_for_leaf(const XrXirTypes *, XrXirType type, XrXirType leaf);
 XR_FUNC XrXirType xr_xir_nested_i64_array_element(const XrXirTypes *, XrXirType type);
 XR_FUNC uint32_t xr_xir_type_span(const XrXirTypes *types, XrXirType type);
 /* Structural admission precedes declaration-context constraint proofs. */

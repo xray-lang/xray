@@ -300,7 +300,8 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
     if (shape.kind == XR_LIR_TYPE_ARRAY_ELEMENT) {
         XrLirType nested = xr_lir_array_inner_element(m, shape.element);
         if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
-            (shape.element != XR_LIR_I64 && shape.element != XR_LIR_F64 && shape.element != XR_LIR_I1 &&
+            (shape.element != XR_LIR_I64 && shape.element != XR_LIR_U8 &&
+                shape.element != XR_LIR_F64 && shape.element != XR_LIR_I1 &&
                 shape.element != XR_LIR_STRING && !nested && !xr_lir_nullable_array_row(m, shape.element) &&
                 !xr_lir_scalar_map_type(shape.element)))
             return false;

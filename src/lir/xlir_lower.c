@@ -642,6 +642,10 @@ static bool lower_build(Lower *c, XrLirStatus status) {
 static bool lower_receive_type(Lower *, XrXirType);
 static bool lower_receive_enum_sum(Lower *, XrXirType);
 #include "xlir_lower_callable_types.inc.c"
+static XrXirType lower_nested_array_element(const Lower *c, XrXirType type) {
+    XrXirType inner = xir_json_nested_scalar_array_element(c->source->types, type);
+    return inner ? inner : xr_xir_nested_array_element_for_leaf(c->source->types, type, XR_XIR_U8);
+}
 #include "xlir_lower_record_types.inc.c"
 
 /* A missing Array carrier can have a finite source type but no value plan:
@@ -923,7 +927,7 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
         return lower_receive_buffer_carrier(c, XR_NATIVE_DECLARATION_BUFFER_STORAGE,
             XR_NATIVE_BUFFER_STORAGE_NAME, sizeof(XR_NATIVE_BUFFER_STORAGE_NAME) - 1, &c->buffer_storage);
     if (lower_json_map_type(c, type)) return lower_receive_json_map(c);
-    XrXirType nested = xir_json_nested_scalar_array_element(c->source->types, type);
+    XrXirType nested = lower_nested_array_element(c, type);
     if (nested) return lower_receive_array_collection(c, nested);
     XrXirType map_item = xir_json_scalar_map_array_element(c->source->types, type);
     if (map_item) return lower_receive_array_collection(c, map_item);

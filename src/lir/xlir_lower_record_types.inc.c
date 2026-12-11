@@ -321,7 +321,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 good = lower_receive_type(c, dependency);
                 continue;
             }
-            XrXirType nested_element = xir_json_nested_scalar_array_element(c->source->types, dependency);
+            XrXirType nested_element = lower_nested_array_element(c, dependency);
             if (nested_element && (((record && !class_type) || tuple || node->kind == XR_XIR_TYPE_NULLABLE) ||
                 (class_field && xr_xir_array_element(c->source->types, nested_element) == XR_XIR_STRING))) {
                 c->arrays = true;

@@ -213,6 +213,12 @@ static bool record_checked_array(const XrtValuePlanSpec *spec) {
         spec->element->view.json_scalar && spec->element->view.sum.variant_count == XR_XIR_JSON_ARM_COUNT);
 }
 
+/* Byte Arrays also occur as leaves of a nested row. Validate their producer
+ * before copying ownership into a record or tuple, like the other row kinds. */
+static bool record_checked_array_owner(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_ARRAY_U8 || record_checked_array(spec);
+}
+
 static bool record_map_kind(XrtValueKind kind) {
     return kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
         readonly_class_map_kind(kind) || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
@@ -251,7 +257,7 @@ static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
         for (size_t i = 0; i < spec->field_count; ++i)
             if (spec->fields[i].type->checked_leaf_owners ||
                 record_map_kind(spec->fields[i].type->view.kind) ||
-                record_checked_array(&spec->fields[i].type->view) ||
+                record_checked_array_owner(&spec->fields[i].type->view) ||
                 class_reference_array(&spec->fields[i].type->view) ||
                 class_recursive_array(&spec->fields[i].type->view) || class_record_array(&spec->fields[i].type->view)) return true;
     }
@@ -1192,7 +1198,7 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
                 if (payload_child(bytes, shape->owned_offsets[i])) return false;
             leaf += shape->owned_count;
         } else {
-            if ((check_leaf || record_map_kind(shape->kind) || record_checked_array(shape) ||
+            if ((check_leaf || record_map_kind(shape->kind) || record_checked_array_owner(shape) ||
                 class_reference_array(shape) || class_record_array(shape) || class_recursive_array(shape) || xrt_value_kind_is_channel_endpoint(shape->kind) ||
                 xrt_value_kind_is_task_array(shape->kind)) &&
                 (offset || !class_leaf_matches(part, payload_child(bytes, 0), class_field))) return false;

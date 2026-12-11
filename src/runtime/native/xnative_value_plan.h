@@ -212,7 +212,7 @@ static inline bool xrt_value_json_scalar_array_kind(XrtValueKind kind) {
 }
 
 static inline bool xrt_value_kind_is_nested_array_leaf(XrtValueKind kind) {
-    return kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_BOOL ||
+    return kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_BOOL ||
         kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING;
 }
 
