@@ -1,0 +1,5 @@
+import cluster
+
+fn valid() -> bool { return cluster.validNodeName("worker") }
+var task = go valid()
+print(await task)

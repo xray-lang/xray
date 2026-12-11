@@ -14,6 +14,11 @@
     "stdout": "true\n",
     "stderr": ""
   },
+  "worker_valid_name": {
+    "exit": 0,
+    "stdout": "true\n",
+    "stderr": ""
+  },
   "worker_start": {
     "source_error": ":7:5: error: GO target requires the current instance root execution"
   }
