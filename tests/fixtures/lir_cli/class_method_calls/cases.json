@@ -1,4 +1,9 @@
 {
+  "catch_payload_scope": {
+    "exit": 0,
+    "stdout": "42\nmiss-1\nother-2\n42\n42\nmiss-1\nother-2\n42\ntrue\n",
+    "stderr": ""
+  },
   "direct_function_class_result": {
     "exit": 0,
     "stdout": "zero\nready-41\n1\nafter-42\n7\nready-41\n1\nafter-42\n7\ntrue\ncancelled\ncancelled\ntrue\ntrue\n",

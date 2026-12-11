@@ -48,8 +48,19 @@ static bool source_catch_pattern_type(SourceContext *ctx, AstNode *pattern, XrXi
         return source_fail(ctx, pattern, XR_XIR_BAD_TYPE, "catch pattern must state the enum's type arguments");
     return source_nominal_apply(ctx, owner, arguments.refs, arguments.count, type);
 }
+/* Only the enum tag can reject this arm. Its payload bindings become live
+ * together on the accepted edge, never while the sibling handlers are tested. */
+static bool source_catch_flat_variant(const SourceMatchArm *arm) {
+    if (arm->count != 1) return false;
+    const SourceMatchPattern *variant = arm->patterns;
+    if (!variant->selection.owner || variant->node->type != AST_PATTERN_ADT) return false;
+    for (uint32_t i = 0; i < variant->count; ++i) {
+        const SourceMatchPattern *field = variant->fields[i];
+        if (field && !field->binding && !field->any) return false;
+    }
+    return true;
+}
 static bool source_catch_pattern(SourceContext *ctx, AstNode *root, XrXirType *type, SourceMatchArm *arm) {
-    ctx->bodies[ctx->function].lexical_unresolved=true;
     uint32_t count = 1;
     AstNode **alternatives = &root;
     if (root->type == AST_PATTERN_MULTI) {
@@ -59,8 +70,9 @@ static bool source_catch_pattern(SourceContext *ctx, AstNode *root, XrXirType *t
         alternatives = root->as.pattern_multi.patterns;
     }
     if (!alternatives[0] || !source_catch_pattern_type(ctx, alternatives[0], type)) return false;
-    XrHirBodyScope typed_scope={0};if(!source_hir_scope_enter(ctx,root,&typed_scope))return false;
-    arm->typed_scope=ctx->bodies[ctx->function].typed_scope;
+    XrHirBodyScope previous = {0};
+    if (!source_hir_scope_declare(ctx,root,&previous,&arm->typed_scope)) return false;
+    ctx->bodies[ctx->function].typed_scope = arm->typed_scope;
     arm->count = count; arm->bindings = NULL;
     arm->patterns = source_alloc(ctx, count, sizeof(*arm->patterns));
     if (!arm->patterns) return false;
@@ -73,7 +85,9 @@ static bool source_catch_pattern(SourceContext *ctx, AstNode *root, XrXirType *t
                 return source_fail(ctx, alternatives[i], XR_XIR_BAD_TYPE, "alternative is missing a common binding");
         }
     }
-    source_hir_scope_leave(ctx,typed_scope);return true;
+    ctx->bodies[ctx->function].typed_scope = previous;
+    if (!source_catch_flat_variant(arm)) ctx->bodies[ctx->function].lexical_unresolved = true;
+    return true;
 }
 /* A handler without an error predecessor is checked but never executed: its
  * pattern bindings name a placeholder that no published graph can reference. */
@@ -87,7 +101,13 @@ static bool source_catch_body(SourceContext *ctx, XrCatchClause *clause, SourceM
     SourceValue error, bool test_pattern, SourceMatchFailure **failures, uint32_t *accepted) {
     SourceName *locals = ctx->locals, *scope = ctx->scope;
     XrHirBodyScope typed_scope=ctx->bodies[ctx->function].typed_scope;
-    if(arm && arm->typed_scope.owner)ctx->bodies[ctx->function].typed_scope=arm->typed_scope;
+    if (arm && arm->typed_scope.owner) {
+        if (error.id != UINT32_MAX && test_pattern && source_catch_flat_variant(arm)) {
+            if (!source_match_variant_test(ctx,arm->patterns->selection.variant,error,failures)) return false;
+            test_pattern = false;
+        }
+        if (!source_hir_scope_activate(ctx,arm->typed_scope,typed_scope)) return false;
+    }
     else {XrHirBodyScope previous={0};if(!source_hir_scope_enter(ctx,clause->body,&previous))return false;}
     if (clause->var_name) {
         SourceName *binding = source_alloc(ctx,1,sizeof(*binding));
@@ -145,6 +165,7 @@ static bool source_dead_catch(SourceContext *ctx, XrCatchClause *clause, SourceM
     if (ok && region) ok=source_catch_snapshot(ctx,region);
     i = 0;
     for (SourceLoop *loop = ctx->loop; loop; loop = loop->parent) *loop = loops[i++];
+    if (clause->pattern) saved.lexical_unresolved = true;
     saved.saw_return = body->saw_return;
     saved.initialization_regions=body->initialization_regions;
     if (ok) ok=source_plan_discard(ctx,saved.expression_count);
