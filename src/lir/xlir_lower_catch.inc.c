@@ -29,6 +29,12 @@ static bool lower_is_error_union(const Lower *c,XrXirType type) {
         lower_error_union_member(c,type,node->parameters[0].type,&variant);
 }
 
+/* A function a panic handler can be active in lands each failure point on
+ * its own, so a catch inside a try body is an ordinary join. */
+static bool lower_catch_recovered(const Lower *c, const XrXirFunction *f) {
+    return c->recovery && c->recovered && c->recovered[f - c->source->functions];
+}
+
 static XrXirType lower_catch_type(const Lower *c, const XrXirFunction *f, uint32_t value) {
     const LowerCatchPlan *plan = lower_catch_plan(c, f);
     if (!plan || value < f->parameter_count || value - f->parameter_count >= f->instruction_count)
@@ -117,7 +123,8 @@ static const XrXirInstruction *lower_catch_predecessor(const Lower *c, const XrX
     uint32_t block,const uint32_t *input) {
     const XrXirBlock *pred=&f->blocks[input[0]];
     const XrXirInstruction *jump=&f->instructions[pred->first+pred->count-1];
-    if (jump->targets[0]!=block || (pred->panic && !lower_unreachable_panic_handler(c, f, pred))) return NULL;
+    if (jump->targets[0]!=block || (pred->panic && !lower_unreachable_panic_handler(c, f, pred) &&
+        !lower_catch_recovered(c, f))) return NULL;
     /* Leaving an active cleanup scope for the handler releases it first; a
      * handler in the same scope is reached by an ordinary jump. */
     XrXirOp exit = pred->frontier && pred->frontier!=f->blocks[block].frontier ? XR_XIR_CLEANUP_ERROR : XR_XIR_JUMP;
@@ -139,7 +146,8 @@ static XrXirType lower_catch_input(const Lower *c,const XrXirFunction *f,uint32_
     const uint32_t *input,const uint8_t *uses) {
     const XrXirInstruction *jump=lower_catch_predecessor(c,f,block,input);
     if (!jump) return XR_XIR_UNIT;
-    const XrXirInstruction *call=lower_forwarded_error_call(f,input[0],input[1],block,jump->op);
+    const XrXirInstruction *call=lower_forwarded_error_call(f,input[0],input[1],block,jump->op,
+        lower_catch_recovered(c,f));
     if (call) {
         /* The terminator and handler PHI are the only uses of the released error edge. */
         if (jump->op==XR_XIR_CLEANUP_ERROR && uses[f->blocks[input[0]].first]!=2)
@@ -167,7 +175,7 @@ static XrXirType lower_catch_join_type(const Lower *c,const XrXirFunction *f,uin
     const XrXirInstruction *phi = &f->instructions[join->first];
     /* A join inside an active cleanup scope is a catch that keeps control in
      * that scope; the scope's own exits still run its cleanups. */
-    if (join->panic || !phi->args[1]) return XR_XIR_UNIT;
+    if ((join->panic && !lower_catch_recovered(c, f)) || !phi->args[1]) return XR_XIR_UNIT;
     XrXirType exact = XR_XIR_NEVER;
     for (uint32_t a = 0; a < phi->args[1]; a += 2) {
         const uint32_t *input = &f->operands[phi->args[0] + a];
@@ -391,7 +399,7 @@ static bool lower_catch_errors(Lower *c, const XrXirFunction *f) {
             if ((exit->op==XR_XIR_JUMP || exit->op==XR_XIR_CLEANUP_ERROR) &&
                 plan->types[f->blocks[exit->targets[0]].first] &&
                 lower_forwarded_error_call(f,failed,f->parameter_count+f->blocks[failed].first,
-                    exit->targets[0],exit->op)==term)
+                    exit->targets[0],exit->op,lower_catch_recovered(c,f))==term)
                 plan->predecessors[failed] = b + 1;
         } else if (term->op == XR_XIR_BRANCH) {
             const XrXirInstruction *test = lower_place_definition(f, term->args[0]);

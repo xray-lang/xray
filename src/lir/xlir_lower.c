@@ -2275,8 +2275,12 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         (!lower_core_empty_invoke(c, f, call) &&
             !(call->type == XR_XIR_UNIT ? lower_is_plain_error_enum(c, error) :
                 xr_lir_fieldless_error(c->module, lower_type(c, error), NULL))))) return false;
+    /* Where a panic handler can be active the call lands its other
+     * failures through its error dispatch. */
+    bool recovered = c->recovery && c->recovered && c->recovered[f - c->source->functions];
     if (lower_invoke_local_owner(c, f, call) &&
-        (lower_empty_error(error) || normal->frontier || failure->frontier || normal->panic)) return false;
+        (lower_empty_error(error) || normal->frontier || failure->frontier || (normal->panic && !recovered)))
+        return false;
     uint32_t origin = (uint32_t)(call - f->instructions);
     const XrXirInstruction *first = &f->instructions[normal->first];
     if (call->type != XR_XIR_UNIT &&
@@ -2284,7 +2288,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             (first->op == XR_XIR_INVOKE_DISCARD && first->type == XR_XIR_UNIT)))) return false;
     const XrXirInstruction *marker = &f->instructions[failure->first];
     const XrXirInstruction *exit=lower_invoke_landing_exit(f,failure);
-    if (!exit || failure->panic || marker->op!=XR_XIR_INVOKE_ERROR ||
+    if (!exit || (failure->panic && !recovered) || marker->op!=XR_XIR_INVOKE_ERROR ||
         marker->type!=XR_XIR_ERROR || marker->immediate!=origin) return false;
     bool original_error = exit->args[0] == f->parameter_count + failure->first;
     bool asserted = exit->op == XR_XIR_PANIC_ERROR && original_error;
@@ -2297,7 +2301,8 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         bool caught = lower_invoke_failure_predecessor(c,f,call->targets[1]) != 0 &&
             ((exit->op==XR_XIR_CLEANUP_ERROR && original_error) ||
              (exit->op==XR_XIR_JUMP && lower_is_scalar_error_enum(c,callee->error_type)));
-        return failure->frontier == normal->frontier && !normal->panic && (propagated || asserted || caught) &&
+        return failure->frontier == normal->frontier && (!normal->panic || recovered) &&
+            (propagated || asserted || caught) &&
             (call->type == XR_XIR_UNIT || lower_cleanup_scalar(call->type)) &&
             lower_is_plain_error_enum(c, callee->error_type) && lower_cleanup_direct_leaf(c, target);
     }

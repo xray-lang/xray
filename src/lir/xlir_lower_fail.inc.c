@@ -460,9 +460,9 @@ static bool lower_fail_invoke_dispatch(LowerFunction *f, uint32_t b, XrLirInstru
     /* The startup entry publishes or reports its module's error directly. */
     if (f->function.id == c->module->startup_entry || function->initializer_module ||
         !lower_fail_call_blocks(f) || !lower_fail_admitted(f, b)) return true;
-    /* Its landing would leave without the cleanup code or the handler. */
-    if (c->recovery && (f->source->blocks[b].frontier || lower_recovery_handler(c, f->source, b)))
-        return lower_unsupported(c, "business-error call with active cleanup or a panic handler");
+    /* With cleanup code or a panic handler active, any other failure runs
+     * the cleanup code and enters the handler as a failure point does. */
+    bool landed = c->recovery && (f->source->blocks[b].frontier || lower_recovery_handler(c, f->source, b));
     uint32_t tasks = 0;
     if (!lower_task_releases(f, b, c->instruction, (XrLirBlock){0}, XR_LIR_TASK_UNWIND_RELEASE, call->source, 0,
             LOWER_NO_BLOCK, LOWER_NO_BLOCK, &tasks)) return false;
@@ -531,7 +531,25 @@ static bool lower_fail_invoke_dispatch(LowerFunction *f, uint32_t b, XrLirInstru
             lower_build(c, xr_lir_block_parameter(c->module, landing, 0, &delivered));
         branch.edges[1].target = landing;
         good = good && lower_build(c, xr_lir_set_terminator(c->module, dispatch, &branch));
-        for (uint32_t a = release_count; good && a-- > 0;) {
+        if (landed) {
+            /* The landing judges each owner by the value the call's error
+             * edge passes for the dispatch formal that receives it; the
+             * first formal is the delivered error, which the edge does not
+             * pass. */
+            XrLirValue *sources = lower_alloc(c, (size_t)release_count + 1, sizeof(*sources));
+            good = good && sources;
+            for (uint32_t a = 0; good && a < release_count; ++a) {
+                sources[a] = released[a];
+                for (uint32_t p = 1; p < count && p <= call->edges[1].argument_count; ++p)
+                    if (forwarded[p].id == released[a].id) sources[a] = call->edges[1].arguments[p - 1];
+            }
+            good = good && lower_recovery_role(f, dispatch, f->source->blocks[b].frontier) &&
+                lower_fail_landing(f, b, landing, released_types, sources, release_count);
+            xr_free(sources);
+            if (good) call->edges[1].target = dispatch;
+            release_count = 0;
+        }
+        for (uint32_t a = release_count; good && !landed && a-- > 0;) {
             XrLirValue retired;
             good = lower_build(c, xr_lir_block_parameter(c->module, landing, a + 1, &retired));
             XrLirInstruction drop = {.op=lower_fail_release(f, released_types[a + 1]),
@@ -540,7 +558,7 @@ static bool lower_fail_invoke_dispatch(LowerFunction *f, uint32_t b, XrLirInstru
         }
         XrLirInstruction leave = {.op=XR_LIR_FAIL_RETURN,.type=XR_LIR_UNIT,.operands=&delivered,.operand_count=1,
             .source=source};
-        good = good && lower_build(c, xr_lir_set_terminator(c->module, landing, &leave));
+        good = good && (landed || lower_build(c, xr_lir_set_terminator(c->module, landing, &leave)));
         if (good) call->edges[1].target = dispatch;
         xr_free(released_types);
         xr_free(released);
