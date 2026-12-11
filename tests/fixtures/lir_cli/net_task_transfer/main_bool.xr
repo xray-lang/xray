@@ -1,0 +1,22 @@
+import net
+import time
+fn acceptPeer(listener: net.NetListener, key: i64, label: string, secret: string, tls: bool) -> i64 {
+    assert(Task.isMain())
+    const peer = net.accept(listener)!
+    net.close(peer)
+    if (secret != "s" || label != "a") { return -1 }
+    if (tls) { return key + 7 }
+    return key
+}
+fn exercise(flag: i64) throws(net.NetError) -> i64 {
+    var listener = net.listen(0,3,true)
+    const conn = net.dial("127.0.0.1",net.port(listener))
+    net.setAcceptDeadline(listener,time.monotonic()+3000)
+    var worker = go(main) acceptPeer(listener,23,"a","s",flag != 0)
+    const result = await worker
+    net.close(listener)
+    net.close(conn)
+    return result
+}
+print(try! exercise(0))
+print(try! exercise(1))

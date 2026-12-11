@@ -3707,10 +3707,16 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         }
         if (xr_xir_type_is_thread(c->source->types, op->type) && c->worker_modes[target] != 1 + XR_LIR_GO_SYNC)
             return lower_unsupported(c, "sys.Thread.spawn body that may suspend");
+        bool has_boolean = false, has_managed = false;
         for (uint32_t a = 0; a < worker->parameter_count; ++a) {
             if (worker->parameters[a] == XR_XIR_I64) continue;
             uint32_t value = f->operands[first + a];
             XrLirType formal = lower_type(c, worker->parameters[a]);
+            if (formal == XR_LIR_I1 && xr_xir_operand_type(f, value) == XR_XIR_BOOL) {
+                has_boolean = true;
+                continue;
+            }
+            has_managed = true;
             if (xr_lir_channel_byte_array_endpoint(formal))
                 return lower_unsupported(c, "go byte-array channel endpoint argument");
             if (lower_net_launch_move(c, op, a, lower_place_definition(f, value))) continue;
@@ -3730,6 +3736,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                 argument->type != worker->parameters[a])
                 return lower_unsupported(c, "go worker argument type");
         }
+        if (has_boolean && !has_managed) return lower_unsupported(c, "go worker argument type");
         return lower_direct_call_valid(c, target, typed) && lower_mark(c, target);
     }
     if (op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT) {

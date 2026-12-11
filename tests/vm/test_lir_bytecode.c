@@ -2289,6 +2289,78 @@ static void test_literal_ownership(void) {
     }
 }
 
+/* Both an integer and a boolean occupy XR_RBC_BITS. A typed task packet
+ * authenticates their logical identities even when their payloads equal one. */
+static void test_mixed_task_boolean(void) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    const XrLirType formals[] = {XR_LIR_STRING, XR_LIR_I64, XR_LIR_I1};
+    XrLirFunction worker = test_function(m, "worker", formals, 3, XR_LIR_I64);
+    XrLirBlock body = test_block(m, worker, NULL, 0);
+    OK(xr_lir_set_entry(m, worker, body));
+    test_return(m, body, parameter(m, worker, 1));
+    XrLirFunction root = test_function(m, "root", NULL, 0, XR_LIR_I64);
+    XrLirBlock entry = test_block(m, root, NULL, 0);
+    OK(xr_lir_set_entry(m, root, entry));
+    XrLirLiteral literal = {0};
+    OK(xr_lir_add_literal(m, "packet", 6, &literal));
+    XrLirValue operands[3], task;
+    XrLirInstruction string = {.op=XR_LIR_STRING_LITERAL,.type=XR_LIR_STRING,.bits=literal.id};
+    OK(xr_lir_emit_value(m, entry, &string, &operands[0]));
+    operands[1] = test_constant(m, entry, XR_LIR_I64, 1);
+    operands[2] = test_constant(m, entry, XR_LIR_I1, 1);
+    XrLirInstruction spawn = {.op=XR_LIR_GO,.type=XR_LIR_TASK_I64,.callee=worker,.operands=operands,.operand_count=3};
+    OK(xr_lir_emit_value(m, entry, &spawn, &task));
+    XrLirInstruction release = {.op=XR_LIR_TASK_RELEASE,.type=XR_LIR_UNIT,.operands=&task,.operand_count=1};
+    OK(xr_lir_emit_effect(m, entry, &release));
+    XrLirInstruction drop = {.op=XR_LIR_STRING_DROP,.type=XR_LIR_UNIT,.operands=operands,.operand_count=1};
+    OK(xr_lir_emit_effect(m, entry, &drop));
+    test_return(m, entry, operands[1]);
+    OK(xr_lir_module_finish(m, NULL));
+    XrRbcProgram *program = NULL;
+    CHECK(xr_rbc_compile(m, root, &program, NULL) == XR_RBC_COMPILE_OK);
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    bool checked = false;
+    for (uint32_t n = 0; n < module->function_count; ++n) {
+        const XrRbcFunction *function = &module->functions[n];
+        const XrRbcValueCode *code = xr_rbc_module_value_code(module, n);
+        if (!code) continue;
+        for (size_t pc = 0; pc < function->code_count; ++pc) {
+            uint32_t word = function->code[pc], index = word >> 16;
+            if ((word & 65535u) != XR_RBC_VALUE_ACCESS || index >= code->access_count ||
+                code->accesses[index].operation != XR_RBC_VALUE_TASK_OWNER_SPAWN) continue;
+            CHECK(xr_rbc_value_instruction_valid(module, function, pc));
+            uint32_t *args = (uint32_t *)code->arguments + code->accesses[index].first;
+            CHECK(!rbc_value_boolean(code, args[1]) && rbc_value_boolean(code, args[2]));
+            uint32_t integer = args[1], boolean = args[2];
+            args[2] = integer;
+            CHECK(!xr_rbc_value_instruction_valid(module, function, pc));
+            args[2] = boolean;
+            args[1] = boolean;
+            CHECK(!xr_rbc_value_instruction_valid(module, function, pc));
+            args[1] = integer;
+            CHECK(xr_rbc_value_instruction_valid(module, function, pc));
+            XrRbcValueLocation location = code->locations[boolean];
+            CHECK(location.kind == XR_RBC_VALUE_REGISTER);
+            for (size_t at = 0; at < pc; ++at) {
+                uint32_t original = function->code[at];
+                if (xr_rbc_word_op(original) != XR_RBC_LOADI || ((original >> 8) & 255u) != location.index) continue;
+                uint32_t *instruction = (uint32_t *)&function->code[at];
+                *instruction = (original & 65535u) | (2u << 16);
+                uint64_t bits = 0;
+                XrRbcStatus refused = execute(program, NULL, 0, &bits);
+                *instruction = original;
+                CHECK(refused == XR_RBC_VALUE_FAILURE && execute(program, NULL, 0, &bits) == XR_RBC_OK && bits == 1);
+                checked = true;
+                break;
+            }
+        }
+    }
+    CHECK(checked);
+    xr_rbc_program_destroy(program);
+    xr_lir_module_destroy(m);
+}
+
 static void test_string_edge_swap(void) {
     XrLirModule *m = NULL; OK(xr_lir_module_create(NULL,&m));
     XrLirType flag = XR_LIR_I1, types[] = {XR_LIR_STRING,XR_LIR_STRING};
@@ -2767,6 +2839,7 @@ int main(int argc, char **argv) {
     test_scalar_spills();
     test_sequential_string_owners();
     test_loop_string_temporaries();
+    test_mixed_task_boolean();
     test_string_edge_swap();
     test_literal_ownership();
     test_cell_escape_rejections();

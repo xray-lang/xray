@@ -2016,6 +2016,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (worker->generator || (worker->task_parameter_errors &&
             (prefix || (v->bits & (XR_LIR_GO_THREAD | XR_LIR_GO_MAIN | XR_LIR_GO_BACKGROUND | XR_LIR_GO_PINNED))))) goto invalid;
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
+        bool mixed_parameters = xr_lir_task_mixed_parameters(m, arguments, worker->parameter_types);
         /* A worker's business error reaches its observer, or its group's
          * join, as the variant ordinal, so only a fieldless error enum
          * crosses the task. */
@@ -2036,11 +2037,11 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (xr_lir_net_argument_storage(m, actual->type) &&
                 ((v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) ||
                  (v->bits & ~(uint64_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN)))) goto invalid;
-            if (actual->type == XR_LIR_I64) continue;
+            if (actual->type == XR_LIR_I64 || (actual->type == XR_LIR_I1 && mixed_parameters)) continue;
             if (worker->consumed_parameter_count || xr_lir_channel_byte_array_endpoint(actual->type)) goto invalid;
             if (xr_lir_channel_endpoint(actual->type) || ((actual->type == XR_LIR_STRING || xr_lir_task_atomic_argument(actual->type) ||
                 xr_lir_task_handle(actual->type) ||
-                xr_lir_task_class_argument(m,actual->type)) && xr_lir_task_mixed_parameters(m, arguments,worker->parameter_types))) continue;
+                xr_lir_task_class_argument(m,actual->type)) && mixed_parameters)) continue;
             if (arguments != 1 || (v->bits & XR_LIR_GO_MAY_SUSPEND) || actual->type != XR_LIR_ARRAY || actual->array_element != XR_LIR_I64 ||
                 worker->values[worker->parameters[a] - 1].array_element != XR_LIR_I64) goto invalid;
         }

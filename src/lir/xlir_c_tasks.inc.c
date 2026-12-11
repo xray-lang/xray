@@ -779,6 +779,8 @@ static void c_task_frame(LirC *c) {
     bool accepts_array_ref = !f->generator &&
         !(c->seen[c->function.id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER));
     bool direct_read = c_direct_read_step(c, c->function.id);
+    uint32_t argument_count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
+    bool mixed_parameters = xr_lir_task_mixed_parameters(c->request->module, argument_count, f->parameter_types);
     bool net_step = false;
     for (uint32_t p = 0; p < f->parameter_count && !net_step; ++p)
         net_step = c_net_conn_wrapper(c->request->module, f->parameter_types[p]) &&
@@ -787,7 +789,7 @@ static void c_task_frame(LirC *c) {
         if (f->parameter_types[p] != XR_LIR_I64 && f->parameter_types[p] != XR_LIR_U64 &&
             !(accepts_array_ref && f->parameter_types[p] == XR_LIR_ARRAY_REF) &&
             !(direct_read && xr_lir_optional_class_reference(c->request->module, f->parameter_types[p])) &&
-            !((f->generator || net_step) && f->parameter_types[p] == XR_LIR_I1) && !c_task_callable_parameter(c, f->parameters[p]) &&
+            !((f->generator || net_step || mixed_parameters) && f->parameter_types[p] == XR_LIR_I1) && !c_task_callable_parameter(c, f->parameters[p]) &&
             !c_task_borrowed_parameter(c, f->parameters[p]) && !xr_lir_task_handle(f->parameter_types[p]) &&
             !(p + 1 == f->parameter_count && f->parameter_types[p] == XR_LIR_STATE)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation parameter type"); return;
@@ -1271,6 +1273,7 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, const
         case XR_LIR_STRING: kind = "STRING"; break;
         case XR_LIR_ATOMIC_I64: kind = "ATOMIC_I64"; break;
         case XR_LIR_ATOMIC_BOOL: kind = "ATOMIC_BOOL"; break;
+        case XR_LIR_I1: kind = "BOOL"; break;
         default:
             kind = xr_lir_task_handle(types[a]) ? "TASK" :
                 xr_lir_task_key_argument(c->request->module,types[a]) ? "TASK_LOCAL_KEY" :

@@ -348,6 +348,8 @@ typedef struct XrRbcValueCode {
     /* Value-indexed error identities of TaskResult, its Nullable wrapper,
      * and its projected Error owner. Zero means no exact business error. */
     const uint32_t *task_value_errors;
+    /* Sealed SSA identities of boolean words in a shared scalar register or spill. */
+    const uint8_t *boolean_values;
     /* Bit p is set when formal p is a plain scalar; filled after compilation
      * for the first 64 formals, which every register call window covers. */
     uint64_t scalar_formals;
@@ -379,6 +381,11 @@ typedef struct XrRbcValueCode {
     uint32_t scope_count;
     uint32_t process_constructor_source; /* Eager allocation uses the verified constructor's first owning instruction. */
 } XrRbcValueCode;
+
+static inline bool rbc_value_boolean(const XrRbcValueCode *code, uint32_t value) {
+    return code && code->boolean_values && value && value <= code->value_count &&
+        ((code->boolean_values[value / 8u] >> (value % 8u)) & 1u);
+}
 
 static inline bool rbc_value_checked_class_edit(const XrRbcValueCode *code, XrRbcValueAccess access,
     XrRbcValueAccess *edit) {

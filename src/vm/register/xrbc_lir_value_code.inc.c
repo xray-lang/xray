@@ -12,6 +12,7 @@ static void rbc_lir_value_code_free(XrRbcValueCode *code) {
     xr_free((void *)code->parameters);
     xr_free((void *)code->task_parameter_errors);
     xr_free((void *)code->task_value_errors);
+    xr_free((void *)code->boolean_values);
     xr_free((void *)code->accesses);
     xr_free((void *)code->owner_plans);
     xr_free((void *)code->literals);
@@ -185,6 +186,7 @@ static bool rbc_lir_value_code_prepare(RbcLirCompiler *c) {
         for (uint32_t p = 0; p < code->parameter_count; ++p)
             if (errors[p] && !rbc_lir_error_row(c, errors[p], &rows[p])) return false;
     }
+    uint8_t *boolean_values = NULL;
     uint32_t *task_value_errors = NULL;
     for (uint32_t v = 1; v <= c->view.value_count; ++v) {
         XrLirType error = rbc_lir_task_value_error(c, v);
@@ -200,6 +202,15 @@ static bool rbc_lir_value_code_prepare(RbcLirCompiler *c) {
         code->string_binding_setup |= c->homes && c->homes->owned_frame_needed &&
             xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,v});
         if (rbc_lir_common_value(c, v)) continue;
+        if (c->input->functions[c->function.id - 1].values[v - 1].type == XR_LIR_I1) {
+            if (!boolean_values) {
+                boolean_values = xr_calloc((size_t)c->view.value_count / 8u + 1u, 1);
+                if (!boolean_values)
+                    return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot own boolean value identities");
+                code->boolean_values = boolean_values;
+            }
+            boolean_values[v / 8u] |= (uint8_t)(1u << (v % 8u));
+        }
         if (c->aggregate_home && c->aggregate_home[v] != UINT32_MAX)
             locations[v] = (XrRbcValueLocation){XR_RBC_VALUE_AGGREGATE,c->aggregate_home[v]};
         else if (c->spill_home[v] != UINT32_MAX)

@@ -296,6 +296,7 @@ XRAY_API void xrt_native_generator_arguments_new(XrtManagedFrame *frame, size_t 
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     for (uint32_t a = 0; a < count; ++a)
         if (arguments[a].kind != XRT_TASK_ARGUMENT_I64 &&
+            !(arguments[a].kind == XRT_TASK_ARGUMENT_BOOL && (uint64_t)arguments[a].as.scalar <= 1u) &&
             (arguments[a].kind != XRT_TASK_ARGUMENT_STRING || !xrt_backing_string_matches(arguments[a].as.managed)))
             xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     NativeStepProducer *producer = xrt_native_generator_frame_allocate(sizeof(*producer), source);

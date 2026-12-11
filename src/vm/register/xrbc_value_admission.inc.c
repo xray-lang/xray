@@ -332,7 +332,8 @@ static bool rbc_generator_new_valid(const XrRbcModule *module, const XrRbcValueC
         if (rbc_value_string(module, callee, formal, false)) {
             if (!rbc_value_string_borrow_operand(module, caller, args[p])) return false;
         } else if (!rbc_value_scalar(callee, body, formal, XR_RBC_BITS) ||
-            !rbc_value_scalar(caller, function, args[p], XR_RBC_BITS)) return false;
+            !rbc_value_scalar(caller, function, args[p], XR_RBC_BITS) ||
+            rbc_value_boolean(caller, args[p]) != rbc_value_boolean(callee, formal)) return false;
     }
     return true;
 }
@@ -376,7 +377,8 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
     for (uint32_t p = 0; p < a.count; ++p) {
         uint32_t param = callee->parameters[p];
         if (rbc_value_scalar(callee, worker, param, XR_RBC_BITS)) {
-            if (!rbc_value_scalar(caller, function, args[p], XR_RBC_BITS)) return false;
+            if (!rbc_value_scalar(caller, function, args[p], XR_RBC_BITS) ||
+                rbc_value_boolean(caller, args[p]) != rbc_value_boolean(callee, param)) return false;
             continue;
         }
         XrRbcRegisterKind task = worker->register_kinds && p < worker->register_count ? worker->register_kinds[p] : XR_RBC_BITS;

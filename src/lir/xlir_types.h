@@ -237,7 +237,7 @@ static inline bool xr_lir_task_mixed_parameters(const XrLirModule *module, uint3
     for (uint32_t i = 0; i < count; ++i) {
         if (xr_lir_channel_endpoint(types[i]) || types[i] == XR_LIR_STRING || xr_lir_task_atomic_argument(types[i]) ||
             xr_lir_task_handle(types[i]) || xr_lir_task_class_argument(module,types[i])) managed = true;
-        else if (types[i] != XR_LIR_I64) return false;
+        else if (types[i] != XR_LIR_I64 && types[i] != XR_LIR_I1) return false;
     }
     return managed;
 }

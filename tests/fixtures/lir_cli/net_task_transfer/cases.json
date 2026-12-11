@@ -97,5 +97,14 @@
       "XRAY_WORKERS": "4",
       "XRAY_SCHEDULER_SEED": "17"
     }
+  },
+  "main_bool": {
+    "exit": 0,
+    "stdout": "23\n30\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
   }
 }

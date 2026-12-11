@@ -2785,6 +2785,10 @@ static XrtManagedStatus rbc_capture_arguments(XrRbcStack *stack, RbcValueActivat
             arg->place = (XrtExternalOwner){.owner=&arg->owner, .busy=&arg->busy, .preflight=rbc_argument_readonly};
         } else {
             arg->bits = rbc_value_register(stack, activation, values[p])->bits;
+            if (rbc_value_boolean(activation->code, values[p]) && arg->bits > 1u) {
+                rbc_task_args_drop(args);
+                return XRT_MANAGED_ARGUMENT;
+            }
             /* The worker holds an owner of its own for its whole run. */
             const XrRbcFunction *receiver = &stack->task_owner->module->functions[access.index];
             if (receiver->register_kinds && p < receiver->register_count && xr_rbc_task_handle(receiver->register_kinds[p])) {

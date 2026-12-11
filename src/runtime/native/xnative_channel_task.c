@@ -102,6 +102,9 @@ XR_FUNC void xrt_atomic_task_publish_arguments(void *context) {
         if (values[i].kind == XRT_TASK_ARGUMENT_ATOMIC_I64) xrt_native_atomic_i64_publish(values[i].as.managed);
 }
 
+static bool task_argument_scalar(XrtTaskArgumentKind kind) {
+    return kind == XRT_TASK_ARGUMENT_I64 || kind == XRT_TASK_ARGUMENT_BOOL;
+}
 static void drop_task_arguments(void *context) {
     XrtTaskArgument *values = context;
     ChannelTaskArguments *owner = (ChannelTaskArguments *)values - 1;
@@ -113,7 +116,7 @@ static void drop_task_arguments(void *context) {
         if (values[i].kind == XRT_TASK_ARGUMENT_TASK) {
             XrtManagedStatus status = xrt_sched_unwind_release(owner->scheduler, values[i].as.task);
             XR_CHECK(status == XRT_MANAGED_OK, "a Task argument releases the owner it retained");
-        } else if (values[i].kind != XRT_TASK_ARGUMENT_I64) xrt_managed_drop(values[i].as.managed);
+        } else if (!task_argument_scalar(values[i].kind)) xrt_managed_drop(values[i].as.managed);
     }
     if (owner->bytes) xrt_managed_metadata_free(owner->scheduler->billing,owner,owner->bytes);
 }
@@ -178,7 +181,10 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
                 drop_task_arguments(values);
                 xrt_native_managed_failure(status,source);
             }
-        } else if (value.kind != XRT_TASK_ARGUMENT_I64) {
+        } else if (value.kind == XRT_TASK_ARGUMENT_BOOL && (uint64_t)value.as.scalar > 1u) {
+            drop_task_arguments(values);
+            xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+        } else if (!task_argument_scalar(value.kind)) {
             if (!task_managed_argument_matches(value)) status = XRT_MANAGED_ARGUMENT;
             else if (!xrt_managed_retain(value.as.managed)) status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {
@@ -205,7 +211,7 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
     if (publishes_net_handle || s->requested_workers > 1) {
         XrtManagedPublication publication = {.billing=s->billing};
         for (uint32_t i = 0; i < count; ++i)
-            if (values[i].kind != XRT_TASK_ARGUMENT_I64 && values[i].kind != XRT_TASK_ARGUMENT_TASK)
+            if (!task_argument_scalar(values[i].kind) && values[i].kind != XRT_TASK_ARGUMENT_TASK)
                 (void)xrt_managed_publication_add(&publication, values[i].as.managed);
         status = xrt_managed_publication_commit(&publication);
         if (status != XRT_MANAGED_OK) {
