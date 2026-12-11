@@ -50,10 +50,11 @@ static bool rbc_value_string(const XrRbcModule *module, const XrRbcValueCode *co
     return rbc_value_string_shape(module,code,value,destination) &&
         !rbc_value_home(code,value)->literal_borrow;
 }
-static bool rbc_value_string_destination(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value) {
-    if (!xr_rbc_module_code_owner(module) || !rbc_value_string_shape(module,code,value,true)) return false;
+static bool rbc_value_leaf_destination(const XrRbcModule *module, const XrRbcValueCode *code, uint32_t value) {
     const XrLirValueHome *home=rbc_value_home(code,value);
     const XrtValueImage *image=xr_rbc_module_value_image(module);
+    if (!xr_rbc_module_code_owner(module) || !home || !image || !image->types || !home->type ||
+        home->type > image->type_count) return false;
     const XrtValueImageType *type=&image->types[home->type-1];
     const XrtManagedFrameSpec *frame=&code->homes->frame;
     if (home->literal_borrow || type->size!=sizeof(XrtManagedHeader *) ||
@@ -69,6 +70,9 @@ static bool rbc_value_string_destination(const XrRbcModule *module,const XrRbcVa
         for (size_t p=0;p<n;++p) if (slots[n]==slots[p] || offsets[n]==offsets[p]) return false;
     }
     return true;
+}
+static bool rbc_value_string_destination(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value) {
+    return rbc_value_string_shape(module, code, value, true) && rbc_value_leaf_destination(module, code, value);
 }
 static bool rbc_value_string_borrow_operand(const XrRbcModule *module, const XrRbcValueCode *code,
     uint32_t value) {
@@ -104,6 +108,16 @@ static bool rbc_value_array(const XrRbcModule *module,const XrRbcValueCode *code
         home->size==sizeof(XrtManagedHeader *) && code->locations[value].kind==XR_RBC_VALUE_NOWHERE &&
         (!destination || (!home->parameter && home->offset!=SIZE_MAX && home->temporary_offset!=SIZE_MAX &&
             home->temporary_first_owner<code->homes->frame.slot_count));
+}
+static bool rbc_protected_payload(const XrRbcModule *module, const XrRbcValueCode *code,
+    const XrRbcFunction *function, uint32_t value, bool create) {
+    XrtValueKind kind = rbc_value_kind(module, code, value);
+    return ((kind == XRT_VALUE_UNIT || kind == XRT_VALUE_I64) &&
+            rbc_value_scalar(code, function, value, XR_RBC_BITS)) ||
+        (kind == XRT_VALUE_STRING && (create ? rbc_value_string_borrow_operand(module, code, value) :
+            rbc_value_string_destination(module, code, value))) ||
+        (kind == XRT_VALUE_ARRAY_I64 && rbc_value_array(module, code, value, !create) &&
+            (create || rbc_value_leaf_destination(module, code, value)));
 }
 static bool rbc_value_module_array(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, uint32_t value) {
@@ -2738,7 +2752,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.window && a.count <= 1 && function->source_ids && function->source_id_count == function->code_count &&
             function->source_ids[pc] && slot && slot <= image->type_count && image->types[slot - 1].kind == XRT_VALUE_CLASS &&
             image->types[slot - 1].class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
-            rbc_value_class_release_valid(module, code, cleanup) && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
+            rbc_value_class_release_valid(module, code, cleanup) &&
+            rbc_protected_payload(module, code, function, a.result, false);
     }
     case XR_RBC_VALUE_GUARDED_CLASS_SLOT_WRITE: case XR_RBC_VALUE_PROTECTED_I64_CALL: {
         bool guarded = a.operation == XR_RBC_VALUE_GUARDED_CLASS_SLOT_WRITE;
@@ -2777,14 +2792,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         const XrtValueImage *image = xr_rbc_module_value_image(module);
         const XrLirValueHome *slot = rbc_value_home(code, storage);
         uint32_t value = create ? a.source : a.result;
-        XrtValueKind kind = rbc_value_kind(module, code, value);
-        bool payload = ((kind == XRT_VALUE_UNIT || kind == XRT_VALUE_I64) &&
-                rbc_value_scalar(code, function, value, XR_RBC_BITS)) ||
-            (kind == XRT_VALUE_STRING && (create ? rbc_value_string_borrow_operand(module, code, value) :
-                rbc_value_string_destination(module, code, value))) ||
-            (kind == XRT_VALUE_ARRAY_I64 && rbc_value_array(module, code, value, !create));
         return xr_rbc_module_code_owner(module) && !a.index && !a.other && !a.first && !a.count && !a.window &&
-            payload &&
+            rbc_protected_payload(module, code, function, value, create) &&
             rbc_value_inline(module, code, storage, create) && slot && image && image->types &&
             slot->type && slot->type <= image->type_count && image->types[slot->type - 1].kind == XRT_VALUE_CLASS &&
             image->types[slot->type - 1].class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;

@@ -755,6 +755,12 @@ static void guarded_slot_snapshot(void) {
     xrt_protected_i64_end_write(&writer);
     CHECK(xrt_native_guarded_slot_read(&(XrtNativeClassField){wrapper, &image, WRAPPER_TYPE, 0}, 1, 0, true, 1) == 42);
     CHECK(xrt_native_atomic_i64_load(payload[1], XR_ORDER_ACQUIRE, 1) == 1);
+    CHECK(xrt_guarded_slot_owner_read(wrapper, plan, 0, 1, 0, true, 1, frame, 4, XRT_VALUE_STRING) ==
+        XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_native_atomic_i64_load(payload[1], XR_ORDER_ACQUIRE, 1) == 0);
+    XrtManagedHeader *unchanged = NULL;
+    managed_require(xrt_managed_slot_borrow(frame, 4, &unchanged));
+    CHECK(!unchanged);
     ProtectedEditTrial trial = {.slot=payload[0]};
     XrtExecutionFailure failure = {0};
     XrtProtectedI64Read reader = {0};
@@ -791,6 +797,27 @@ static void guarded_slot_snapshot(void) {
     xrt_execution_failure_drop(&failure);
     CHECK(!xrt_native_atomic_bool_load(pair[1], XR_ORDER_ACQUIRE, 1) && *reader.value == 50);
     xrt_protected_i64_end_read(&reader);
+
+    xrt_native_string_create(frame, 0, "held", 4, 1);
+    XrtManagedHeader *text = NULL;
+    managed_require(xrt_managed_slot_borrow(frame, 0, &text));
+    xrt_native_protected_owner_create(frame, 3, &image, SLOT_TYPE, XRT_VALUE_STRING, text, 1);
+    payload[0] = NULL;
+    managed_require(xrt_managed_slot_borrow(frame, 3, &payload[0]));
+    xrt_native_class_create(frame, 2, &image, WRAPPER_TYPE, payload, 1);
+    wrapper = NULL;
+    managed_require(xrt_managed_slot_borrow(frame, 2, &wrapper));
+    xrt_native_atomic_i64_store(payload[1], 2, XR_ORDER_RELEASE, 1);
+    int32_t held = xr_signed_rc_read(&text->references);
+    CHECK(xrt_guarded_slot_owner_read(wrapper, plan, 0, 1, 0, true, 1, frame, SIZE_MAX, XRT_VALUE_STRING) ==
+        XRT_MANAGED_ARGUMENT);
+    CHECK(xr_signed_rc_read(&text->references) == held && xrt_native_atomic_i64_load(payload[1], XR_ORDER_ACQUIRE, 1) == 1);
+    xrt_native_guarded_slot_owner_read(frame, 4, XRT_VALUE_STRING,
+        &(XrtNativeClassField){wrapper, &image, WRAPPER_TYPE, 0}, 1, 0, true, 1);
+    XrtManagedHeader *snapshot = NULL;
+    managed_require(xrt_managed_slot_borrow(frame, 4, &snapshot));
+    CHECK(snapshot == text && xr_signed_rc_read(&text->references) == held - 1 &&
+        xrt_native_atomic_i64_load(payload[1], XR_ORDER_ACQUIRE, 1) == 1);
     managed_require(xrt_managed_frame_leave(xrt_native_managed_root(1), frame));
 }
 

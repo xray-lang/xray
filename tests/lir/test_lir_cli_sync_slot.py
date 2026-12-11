@@ -43,11 +43,22 @@ final class _SlotProbe<T: Sendable> implements Sendable {
         return this.storage.withWrite<T>(body)
     }
     get() -> T { return this.storage.snapshot<T>() }
+    private pauseAndClaim() {
+        time.sleep(1)
+        this.readers.fetchAdd(1, Ordering.AcquireRelease)
+    }
+    guarded() -> T {
+        this.pauseAndClaim()
+        defer { this.readers.fetchSub(1, Ordering.AcquireRelease) }
+        return this.storage.snapshot<T>()
+    }
+    readerCount() -> i64 { return this.readers.load(Ordering.Acquire) }
 }
 
 const wordSlot = _SlotProbe<string>("hello")
 const arraySlot = _SlotProbe<Array<i64>>([3, 5, 8])
 fn readWord() -> string { return wordSlot.get() }
+fn guardedWord() -> string { return wordSlot.guarded() }
 fn readArray() -> i64 {
     var copy = arraySlot.get()
     copy.push(13)
@@ -59,6 +70,11 @@ export fn readOwners() {
     var array = go readArray()
     print(await array)
     print(len(arraySlot.get()))
+    var guarded = go guardedWord()
+    print(await guarded)
+    print(wordSlot.readerCount())
+    print(len(arraySlot.guarded()))
+    print(arraySlot.readerCount())
 }
 
 const slotProbe = _SlotProbe<i64>(41)
@@ -135,7 +151,7 @@ def main():
         vm = run("run", source)
         run("build", "--native", source, "-o", native)
         built = proc.run([native], cwd=work, env=env, timeout=30)
-        assert built.ok and vm.stdout == built.stdout == b"hello\n4\n3\n", (vm.stdout, built.stdout, built.stderr)
+        assert built.ok and vm.stdout == built.stdout == b"hello\n4\n3\nhello\n0\n3\n0\n", (vm.stdout, built.stdout, built.stderr)
 
         source.write_text("fn hold(s: __ProtectedSlotStorage) {}\n", encoding="utf-8")
         run("check", source, expected=b"internal to the standard module")

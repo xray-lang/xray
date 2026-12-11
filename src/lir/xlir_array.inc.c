@@ -644,7 +644,7 @@ XR_FUNC XrLirStatus xr_lir_array_intrinsic_view(const XrLirModule *m, uint32_t i
 XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
     const XrLirFunctionData *f, const XrLirInstructionView *v) {
     if (!xr_lir_internal_array_type(v->type)) return XR_LIR_TYPE_INVALID;
-    if (v->op == XR_LIR_PROTECTED_SLOT_READ) return XR_LIR_I64;
+    if (v->op == XR_LIR_PROTECTED_SLOT_READ || v->op == XR_LIR_GUARDED_CLASS_SLOT_READ) return XR_LIR_I64;
     if (v->op == XR_LIR_NET_RESOLVE || v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT) return XR_LIR_STRING;
     if (v->op == XR_LIR_PARALLEL_MAP || v->op == XR_LIR_PARALLEL_PLAN_MAP) {
         uint32_t callback = v->op == XR_LIR_PARALLEL_PLAN_MAP ? 4u : 3u;

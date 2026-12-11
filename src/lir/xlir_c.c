@@ -56,7 +56,7 @@ enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TA
     LIR_C_COMPACT_STEP = 4096u, LIR_C_COMPACT_READY_LEAF = 8192u, LIR_C_GUARDED_AWAIT = 16384u,
     LIR_C_TIMEOUT_ROOT_STEP = 32768u, LIR_C_TASK_SPLIT = 65536u,
     LIR_C_DIRECT_RESULT_TARGET = 131072u, LIR_C_DIRECT_RESULT_PENDING = 262144u,
-    LIR_C_PIPE_CALL_TARGET = 524288u, LIR_C_PIPE_CALLER = 1048576u,
+    LIR_C_PIPE_CALL_TARGET = 524288u, LIR_C_EAGER_RESULT_FRAME = 1048576u,
     LIR_C_SCALAR_REF_SCANNED = 2097152u, LIR_C_SCALAR_REF_LEAF = 4194304u };
 
 /* What a literal is used as; one literal can be both. */
@@ -738,6 +738,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (!c_request_poll(c))
         return;
+    if (v->op == XR_LIR_GUARDED_CLASS_SLOT_READ && v->type != XR_LIR_I64)
+        c->seen[c->function.id - 1] |= LIR_C_EAGER_RESULT_FRAME;
     if (v->callee && v->callee <= c->request->module->function_count) {
         bool root_call = c->function.id == c->request->entry.id && (v->op == XR_LIR_CALL ||
             (v->op == XR_LIR_INVOKE && c->request->module->functions[v->callee - 1].initializer_module));
@@ -1191,7 +1193,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_CHECKED_PIPE_CALL: case XR_LIR_CHECKED_EXEC_SPAWN:
             c->seen[v->callee - 1] |= LIR_C_PIPE_CALL_TARGET;
-            c->seen[c->function.id - 1] |= LIR_C_PIPE_CALLER;
+            c->seen[c->function.id - 1] |= LIR_C_EAGER_RESULT_FRAME;
             /* Both direct guards preserve one precisely located call edge. */
             /* fall through */
         case XR_LIR_CHECKED_DIRECT_CALL:
@@ -3697,7 +3699,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c->cold_count = 0;
         c_declarations(c);
         c_task_dispatch(c);
-        if (c->seen[c->function.id - 1] & LIR_C_PIPE_CALLER) {
+        if (c->seen[c->function.id - 1] & LIR_C_EAGER_RESULT_FRAME) {
             /* As in the register VM, establish the caller's result frame
              * before executing any of its cleanup registrations. */
             c->block = c->view.entry;

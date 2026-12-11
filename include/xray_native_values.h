@@ -117,6 +117,8 @@ typedef struct XrtNativeClassField {
 /* The verified synchronous entry borrows its environment. If it fails, the
  * registered atomic Boolean is cleared or the integer reader count is decremented before the failure
  * leaves the caller. The normal exit runs its ordinary lexical cleanup. */
+XRAY_API void xrt_native_guarded_slot_owner_read(XrtManagedFrame *, size_t destination, XrtValueKind,
+    const XrtNativeClassField *, uint32_t release_field, uint32_t nested, bool counted, uint32_t source);
 XRAY_API int64_t xrt_native_guarded_slot_read(const XrtNativeClassField *, uint32_t release_field,
     uint32_t nested, bool counted, uint32_t source);
 XRAY_API int64_t xrt_native_guarded_i64_call(int64_t (*entry)(uintptr_t, int64_t), uintptr_t environment,

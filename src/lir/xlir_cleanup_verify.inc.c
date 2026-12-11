@@ -481,6 +481,19 @@ static bool lir_cleanup_capture_some(const XrLirModule *m, const XrLirFunctionDa
         ret->operand_count == 1 && ret->operands[0] == operation->result;
 }
 
+/* Returning a snapshot retains it after the last logical lock release.
+ * Keep only the exact result that the ordinary return will transfer. */
+static bool lir_cleanup_snapshot_return(const XrLirBlockData *block, uint32_t i) {
+    if (i < 2 || i + 1 >= block->instruction_count) return false;
+    const XrLirInstructionView *read = &block->instructions[i - 2].view;
+    const XrLirInstructionView *release = &block->instructions[i - 1].view;
+    const XrLirInstructionView *hold = &block->instructions[i].view;
+    const XrLirInstructionView *ret = &block->instructions[block->instruction_count - 1].view;
+    return read->op == XR_LIR_GUARDED_CLASS_SLOT_READ && release->op == XR_LIR_CALL &&
+        release->callee == read->callee && (hold->op == XR_LIR_STRING_RETAIN || hold->op == XR_LIR_ARRAY_RETAIN) &&
+        hold->type == read->type && hold->operands[0] == read->result && ret->op == XR_LIR_RET && ret->operand_count == 1 &&
+        ret->operands[0] == hold->result;
+}
 static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, const LirGraph *g,
     const uint8_t *names, uint32_t owner, const XrLirBlockData *block, uint32_t count, uint32_t *frontier,
     bool guarded_arithmetic, bool *scalar_frame) {
@@ -527,7 +540,8 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
         }
         if (call->op != XR_LIR_CALL || !m->functions[call->callee - 1].cleanup_owner) {
             if (phase != BODY) {
-                if (!lir_cleanup_retirement(call->op)) return false;
+                if (!lir_cleanup_retirement(call->op) &&
+                    !(phase == CLEANUPS && !*frontier && lir_cleanup_snapshot_return(block, i))) return false;
                 phase = RETIREMENT;
             } else if (*frontier && !f->cleanup_owner && lir_task_scope_frontier(m,f,owner,*frontier) &&
                 (lir_scope_callable_marker(call) || call->op == XR_LIR_SCOPE_BEGIN || call->op == XR_LIR_CHANNEL_SEND ||

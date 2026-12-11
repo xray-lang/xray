@@ -1928,12 +1928,17 @@ XRAY_API void xrt_native_protected_owner_create(XrtManagedFrame *frame, size_t s
     XrtManagedStatus status = xrt_protected_owner_create(frame, slot, binding.ops, kind, initial);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
-XRAY_API void xrt_native_protected_owner_read(XrtManagedFrame *frame, size_t slot, XrtManagedHeader *storage,
-    XrtValueKind kind, uint32_t source) {
+static XrtManagedStatus protected_owner_read_into(XrtManagedFrame *frame, size_t slot,
+    XrtManagedHeader *storage, XrtValueKind kind) {
     XrtManagedHeader *value = NULL;
     XrtManagedStatus status = xrt_protected_owner_snapshot(storage, kind, &value);
     if (status == XRT_MANAGED_OK) status = xrt_managed_slot_replace(frame, slot, &value);
     xrt_managed_drop(value);
+    return status;
+}
+XRAY_API void xrt_native_protected_owner_read(XrtManagedFrame *frame, size_t slot, XrtManagedHeader *storage,
+    XrtValueKind kind, uint32_t source) {
+    XrtManagedStatus status = protected_owner_read_into(frame, slot, storage, kind);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 
@@ -2096,18 +2101,37 @@ XR_FUNC XrtManagedStatus xrt_class_protected_slot_borrow(const XrtManagedHeader 
     return *slot ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
 }
 
-/* Failure before producing the snapshot exits the same logical lock scope. */
-XR_FUNC XrtManagedStatus xrt_guarded_slot_read(const XrtManagedHeader *receiver, const XrtValuePlan *plan,
-    uint32_t field, uint32_t release_field, uint32_t nested, bool counted, uint32_t source, int64_t *output) {
-    XrtManagedHeader *slot = NULL;
-    XrtManagedStatus status = output ? xrt_class_protected_slot_borrow(receiver, plan, field, &slot) : XRT_MANAGED_ARGUMENT;
-    if (status == XRT_MANAGED_OK) status = protected_i64_snapshot(slot, output);
+/* Failure before publishing a snapshot exits the same logical lock scope. */
+static XrtManagedStatus guarded_snapshot_finish(XrtManagedStatus status, const XrtManagedHeader *receiver,
+    const XrtValuePlan *plan, uint32_t release_field, uint32_t nested, bool counted, uint32_t source) {
     if (status == XRT_MANAGED_OK) return status;
     bool mask = xrt_native_task_mask_cleanup();
     XR_CHECK(xrt_class_atomic_release(receiver, plan, nested, release_field, counted, source) == XRT_MANAGED_OK,
         "failed snapshot retires its verified logical claim");
     xrt_native_task_restore_cleanup_mask(mask);
     return status;
+}
+XR_FUNC XrtManagedStatus xrt_guarded_slot_read(const XrtManagedHeader *receiver, const XrtValuePlan *plan,
+    uint32_t field, uint32_t release_field, uint32_t nested, bool counted, uint32_t source, int64_t *output) {
+    XrtManagedHeader *slot = NULL;
+    XrtManagedStatus status = output ? xrt_class_protected_slot_borrow(receiver, plan, field, &slot) : XRT_MANAGED_ARGUMENT;
+    if (status == XRT_MANAGED_OK) status = protected_i64_snapshot(slot, output);
+    return guarded_snapshot_finish(status, receiver, plan, release_field, nested, counted, source);
+}
+XR_FUNC XrtManagedStatus xrt_guarded_slot_owner_read(const XrtManagedHeader *receiver, const XrtValuePlan *plan, uint32_t field,
+    uint32_t release_field, uint32_t nested, bool counted, uint32_t source, XrtManagedFrame *frame,
+    size_t destination, XrtValueKind kind) {
+    XrtManagedHeader *slot = NULL;
+    XrtManagedStatus status = xrt_class_protected_slot_borrow(receiver, plan, field, &slot);
+    if (status == XRT_MANAGED_OK) status = protected_owner_read_into(frame, destination, slot, kind);
+    return guarded_snapshot_finish(status, receiver, plan, release_field, nested, counted, source);
+}
+XRAY_API void xrt_native_guarded_slot_owner_read(XrtManagedFrame *frame, size_t destination, XrtValueKind kind,
+    const XrtNativeClassField *field, uint32_t release_field, uint32_t nested, bool counted, uint32_t source) {
+    const XrtBoundClass binding = native_class_bound(field->image, field->type, source);
+    XrtManagedStatus status = xrt_guarded_slot_owner_read(field->instance, binding.plan, field->field,
+        release_field, nested, counted, source, frame, destination, kind);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 
 XRAY_API int64_t xrt_native_guarded_slot_read(const XrtNativeClassField *field, uint32_t release_field,

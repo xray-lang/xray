@@ -2748,7 +2748,9 @@ static const XrXirInstruction *lower_guarded_slot_field(const Lower *c, const Xr
         const XrXirInstruction *call = slot + 1;
         if (call->op != XR_XIR_CALL_INDIRECT || call->immediate != 1 || call->args[1] != 1 ||
             call->type != XR_XIR_I64 || f->operands[call->args[0]] != f->parameter_count + at + 1) return NULL;
-    } else if (slot->op != XR_XIR_PROTECTED_SLOT_READ || slot->type != XR_XIR_I64 || op->op == XR_XIR_CALL_INDIRECT) return NULL;
+    } else if (slot->op != XR_XIR_PROTECTED_SLOT_READ || op->op == XR_XIR_CALL_INDIRECT ||
+        (slot->type != XR_XIR_I64 && slot->type != XR_XIR_STRING && lower_array_element(c, slot->type) != XR_LIR_I64))
+        return NULL;
     uint32_t parent, handler;
     if (field->op != XR_XIR_CLASS_GET || field->args[0] || field->immediate < 0 ||
         slot->args[0] != f->parameter_count + at ||
@@ -3515,6 +3517,11 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
             lower_cleanup_exec_spawn(c, op) || lower_guarded_call(c, f, op, frontier)) return true;
         if (op->op == XR_XIR_RETURN) {
             const XrXirInstruction *value = lower_place_definition(f, op->args[0]);
+            if (value && value == op - 1 && value->op == XR_XIR_PROTECTED_SLOT_READ &&
+                value->type == f->result && (f->result == XR_XIR_STRING || lower_array_element(c, f->result) == XR_LIR_I64)) {
+                if (!*local_uses) *local_uses = lower_local_uses(c, f);
+                if (lower_guarded_slot_field(c, f, block, value, *local_uses)) return true;
+            }
             if (lower_cleanup_pipe_open(c, value) || lower_cleanup_exec_spawn(c, value) ||
                 lower_pipe_constructor_return(c, f, &f->blocks[block], op) ||
                 lower_pipe_read_return(c, f, &f->blocks[block], op) ||
@@ -6060,7 +6067,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             XrLirValue receiver;
             if (!lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &receiver))) return false;
             uint32_t frontier = f->source->blocks[b].frontier;
-            XrLirInstruction read = {.op=XR_LIR_GUARDED_CLASS_SLOT_READ,.type=XR_LIR_I64,.operands=&receiver,
+            XrLirInstruction read = {.op=XR_LIR_GUARDED_CLASS_SLOT_READ,.type=lower_type(c, op->type),.operands=&receiver,
                 .operand_count=1,.bits=(uint64_t)field->immediate,.source=lower_source(c),
                 .callee=lower_cleanup_target(f, &f->source->instructions[frontier - 1])};
             return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &read, &f->values[result]));

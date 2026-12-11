@@ -622,7 +622,14 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             return;
         }
         const XrLirValueHome *home = &c->homes->values[v->operands[0]];
-        c_format(c, "    v%" PRIu32 " = xrt_native_guarded_slot_read(&(XrtNativeClassField){", v->result);
+        if (v->type == XR_LIR_I64) {
+            c_format(c, "    v%" PRIu32 " = xrt_native_guarded_slot_read(&(XrtNativeClassField){", v->result);
+        } else {
+            const XrLirValueHome *result = &c->homes->values[v->result];
+            c_values_ensure(c, source);
+            c_format(c, "    xrt_native_guarded_slot_owner_read(xrl_frame, %zu, %s, &(XrtNativeClassField){",
+                result->first_owner, v->type == XR_LIR_STRING ? "XRT_VALUE_STRING" : "XRT_VALUE_ARRAY_I64");
+        }
         c_value(c, v->operands[0]);
         c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")}, UINT32_C(%" PRIu32
             "), UINT32_C(%" PRIu32 "), %s, UINT32_C(%" PRIu32 "));\n", home->type, (uint32_t)v->bits,
