@@ -5,7 +5,7 @@ import subprocess
 
 from run import ROOT
 
-ENTRY = "static XrtTaskStep invoke(XrtTask *t) {"
+ENTRY = "static XrtTaskStep enter(XrtTask *t) {"
 SCALAR_ENTRY = "static XrtTaskResult scalar_entry(XrtNativeTaskWorker function, const int64_t *arguments, uint32_t count) {"
 OWNED_SCALAR_ENTRY = "static XrtTaskResult scalar_owned_entry(XrtNativeTaskOwnedStart function, void *context) {"
 TRACE = """
@@ -38,7 +38,7 @@ def build_observer(directory, revision):
     for entry in (SCALAR_ENTRY, OWNED_SCALAR_ENTRY):
         instrumented = instrumented.replace(entry, entry + "\n    bench_task_entry();")
     unit.write_text(instrumented.replace(ENTRY, ENTRY +
-        "\n    if (!t->step.resume && !t->start.leaf && !t->isolated_scalar) bench_task_entry();"), encoding="utf-8")
+        "\n    if (t->entry_kind != TASK_ENTRY_LEAF && !t->isolated_scalar) bench_task_entry();"), encoding="utf-8")
     subprocess.run(["cmake", "--preset", "default"], cwd=source, check=True)
     subprocess.run(["cmake", "--build", "build", "--target", "xray", "--parallel", "4"],
                    cwd=source, check=True)
