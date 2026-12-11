@@ -99,6 +99,9 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
                 instruction.op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 || instruction.op == XR_LIR_TASK_LOCAL_POP ||
                 instruction.op == XR_LIR_MANAGED_FAILURE ||
                 instruction.op == XR_LIR_PARALLEL_PLAN_LIMIT ||
+                /* A caught PanicInfo lands in a typed home even when the
+                 * handler never reads it. */
+                (instruction.op == XR_LIR_PANIC_TAKE && instruction.result) ||
                 rbc_lir_scalar_ref_call(c,&instruction)) return true;
             if ((instruction.op == XR_LIR_STATE_CONSTRUCT || instruction.op == XR_LIR_STATE_INITIALIZE) &&
                 rbc_lir_value_string_slot(c,instruction.bits)) return true;

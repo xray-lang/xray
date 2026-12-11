@@ -1,0 +1,21 @@
+fn fib(n: i64, d: i64) -> i64 {
+    if (n < 2) { return n / d }
+    return fib(n - 1, d) + fib(n - 2, d)
+}
+
+fn guarded(d: i64) -> i64 {
+    var r = -1
+    try { r = 10 / d } catch panic (p) { print("caught") }
+    return r
+}
+
+fn main() {
+    print(guarded(0))
+    print(guarded(5))
+    defer { print("main cleanup") }
+    print(fib(10, 1))
+    print(fib(3, 0))
+    print("unreachable")
+}
+
+main()

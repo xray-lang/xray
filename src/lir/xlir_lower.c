@@ -111,9 +111,10 @@ typedef enum LowerErrorKind {
 
 typedef struct Lower {
     const XrLirLowerRequest *request;
-    /* The program runs outside every recovery boundary: a panic ends it
-     * where it happens, so no code gets a panic landing or reports a panic
-     * status. */
+    /* The program owns its process: code outside every recovery boundary
+     * ends the program where a panic happens, so it gets no panic landing
+     * and reports no panic status. Without a reachable handler that is all
+     * of its code. */
     bool fast;
     /* The program owns its process and reaches a panic handler: code a
      * handler can be active in lands every failure, and a panic outside
@@ -171,6 +172,11 @@ typedef struct Lower {
     bool strict_utf8, lossy_utf8;
     uint8_t clock_kinds;
 } Lower;
+
+/* Whether source function F runs only outside every recovery boundary. */
+static bool lower_source_fast(const Lower *c, uint32_t f) {
+    return c->fast && !(c->recovery && c->recovered && c->recovered[f]);
+}
 typedef struct LowerArrayCells {
     XrLirValue *owners;
     uint32_t *indices;
@@ -2782,7 +2788,7 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
  * active cleanup. Exits, business errors and suspension keep their cleanup
  * shapes: they still run the cleanups. */
 static bool lower_fast_cleanup_operation(const Lower *c, const XrXirInstruction *op) {
-    if (!c->fast) return false;
+    if (!lower_source_fast(c, c->function)) return false;
     switch (op->op) {
     case XR_XIR_INVOKE: case XR_XIR_INVOKE_RESULT: case XR_XIR_INVOKE_DISCARD: case XR_XIR_INVOKE_ERROR:
     case XR_XIR_THROW: case XR_XIR_PANIC_ERROR: case XR_XIR_RETURN:
@@ -3743,7 +3749,8 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
                 arithmetic = lower_cleanup_scalar_frame(c, f) ? ARITHMETIC_ALLOWED : ARITHMETIC_REFUSED;
             /* With a handler every failure point lands; the LIR verifier
              * rejects one that does not. */
-            if ((block->frontier || cleanup_body) && !(c->recovery && !cleanup_body) &&
+            if ((block->frontier || cleanup_body) &&
+                !(!lower_source_fast(c, (uint32_t)(f - c->source->functions)) && c->recovery && !cleanup_body) &&
                 !directory_operation && !discarded_receive && !discarded_await && !checked_aggregate &&
                 !(guarded_arithmetic && arithmetic == ARITHMETIC_ALLOWED) &&
                 !lower_cleanup_instruction(c, f, b, instruction, cleanup_body, &local_uses) &&
@@ -8515,6 +8522,13 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         good = lower_wrapper(&c, program_entry, &entry);
     for (uint32_t id = 0; good && c.fast && id < c.module->function_count; ++id)
         c.module->functions[id].fast = c.module->functions[id].kind == XR_LIR_FUNCTION_DEFINITION;
+    /* A function a handler can be active in is not, nor are its twins. */
+    for (uint32_t f = 0; good && c.recovery && f < source->function_count; ++f) {
+        XrLirFunction bodies[3] = {c.functions[f], c.consuming ? c.consuming[f] : (XrLirFunction){0},
+            c.checked_append_targets ? c.checked_append_targets[f] : (XrLirFunction){0}};
+        for (uint32_t k = 0; c.recovered[f] && k < 3; ++k)
+            if (bodies[k].id) c.module->functions[bodies[k].id - 1].fast = false;
+    }
     if (good) good = lower_recovery_mark(&c);
     if (good)
         good = lower_build(&c, xr_lir_module_finish(c.module, NULL));

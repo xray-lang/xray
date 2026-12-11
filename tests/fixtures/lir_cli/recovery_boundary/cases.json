@@ -106,5 +106,10 @@
     "exit": 70,
     "stdout": "",
     "stderr": "[Fatal Cleanup] E0420: division by zero\n[Prior Panic] E0420: division by zero\n"
+  },
+  "fast_outside_handler": {
+    "exit": 1,
+    "stdout": "caught\n-1\n2\n55\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
   }
 }

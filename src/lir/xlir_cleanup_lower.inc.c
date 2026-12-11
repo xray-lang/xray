@@ -1072,11 +1072,12 @@ static bool lower_cleanup_exit(LowerFunction *f, uint32_t block, const XrXirInst
     else if (term->op != XR_XIR_RETURN && term->op != XR_XIR_THROW && term->op != XR_XIR_PANIC_ERROR) return true;
     /* Outside every recovery boundary the panic ends the program before any
      * cleanup runs. */
-    if (term->op == XR_XIR_PANIC_ERROR && f->owner->fast) return true;
+    bool fast = lower_source_fast(f->owner, (uint32_t)(f->source - f->owner->source->functions));
+    if (term->op == XR_XIR_PANIC_ERROR && fast) return true;
     bool normal = (term->op == XR_XIR_RETURN || term->op == XR_XIR_CLEANUP_LEAVE) && !target;
     /* There a panic in the cleanup code replaces the error it propagates,
      * and the report of the panic names that error. */
-    bool replaced = f->owner->fast && frontier != target &&
+    bool replaced = fast && frontier != target &&
         (term->op == XR_XIR_THROW || term->op == XR_XIR_CLEANUP_ERROR);
     bool entered = false;
     if (replaced && !lower_replaced_error(f, f->blocks[block], term->args[0], &entered)) return false;

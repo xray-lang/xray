@@ -95,7 +95,6 @@ static bool lower_recovery_plan(Lower *c, const uint32_t *roots, uint32_t root_c
             c->recovered[f] = 1, queue[queued++] = f;
     if (good && queued) {
         c->recovery = true;
-        c->fast = false;
         good = lower_recovery_reach(c, c->recovered, queue, queued);
         for (uint32_t f = 0; good && f < count && !indirect; ++f) {
             const XrXirFunction *body = &c->source->functions[f];

@@ -945,8 +945,13 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_FAIL_DOUBLE:
             break;
         case XR_LIR_REPLACED_ERROR_LEAVE: case XR_LIR_RECOVERY_SET: case XR_LIR_UNWIND_BEGIN:
-        case XR_LIR_UNWIND_END: case XR_LIR_PANIC_TAKE:
+        case XR_LIR_UNWIND_END:
             c->runtime=true;
+            break;
+        case XR_LIR_PANIC_TAKE:
+            /* The taken PanicInfo is a managed value kept in a frame home. */
+            c->runtime=true;
+            c->inline_values=true;
             break;
         case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR: case XR_LIR_REPLACED_ERROR_ENTER:
             c->runtime=true;

@@ -37,7 +37,7 @@ static XrLirOp lower_fail_release(const LowerFunction *f, XrLirType type) {
 static bool lower_fail_admitted(const LowerFunction *f, uint32_t b) {
     /* Outside every recovery boundary a failure never comes back as a panic
      * status, and a business error leaves through its INVOKE edge. */
-    if (f->owner->fast) return false;
+    if (lower_source_fast(f->owner, (uint32_t)(f->source - f->owner->source->functions))) return false;
     const XrLirFunctionData *function = &f->owner->module->functions[f->function.id - 1];
     /* Managed Cells are retired by the function's normal exits, which a
      * failure landing is not, and never cross an edge. A failure point can
