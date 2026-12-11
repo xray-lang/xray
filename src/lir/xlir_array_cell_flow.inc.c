@@ -77,7 +77,7 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
     if (type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF)
         return lir_cfg_string_use(m, v, argument, type);
     if (xr_lir_class_ref_payload(m, type))
-        return v->op == XR_LIR_CALL || (argument == 0 &&
+        return v->op == XR_LIR_CALL || (v->op == XR_LIR_CALL_INDIRECT && argument > 0) || (argument == 0 &&
             (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CLASS_CELL_DROP));
     if (lir_cfg_reference(m, type))
         return v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE ||
@@ -122,6 +122,9 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
             }
             if (!lir_cfg_cell_use(flow->module, v, a, value))
                 return xr_lir_internal_error(d, "Managed Cell handle cannot escape its activation",
+                    function, block + 1, i + 1, &v->source);
+            if (xr_lir_class_ref_payload(flow->module, type) && v->op == XR_LIR_CALL_INDIRECT && !owner)
+                return xr_lir_internal_error(d, "indirect Class borrow requires its local owning binding",
                     function, block + 1, i + 1, &v->source);
             if (xr_lir_class_ref_payload(flow->module, type) && !value->parameter && !owner &&
                 (v->op != XR_LIR_CALL || value->block != block + 1 || i == 0 || body->instructions[i - 1].view.result != id))

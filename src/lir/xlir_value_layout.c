@@ -190,8 +190,11 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
             XrLirValueLayoutStatus status = need_shaped_type(set, signature.result, signature.result_element, type);
             if (status == XR_LIR_VALUE_LAYOUT_OK && signature.throws)
                 status = need_type(set, signature.error_type, type);
-            for (uint32_t p = 0; p < signature.parameter_count && status == XR_LIR_VALUE_LAYOUT_OK; ++p)
-                status = need_shaped_type(set, signature.parameters[p].type, signature.parameters[p].array_element, type);
+            for (uint32_t p = 0; p < signature.parameter_count && status == XR_LIR_VALUE_LAYOUT_OK; ++p) {
+                XrLirCallableParameter parameter = signature.parameters[p];
+                XrLirType payload = xr_lir_class_ref_payload(module, parameter.type);
+                status = need_shaped_type(set, payload ? payload : parameter.type, parameter.array_element, type);
+            }
             if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
         } else if (shape.kind == XR_LIR_TYPE_FIXED_ARRAY) {
             /* The element is a plain scalar row, so the fixed plan's size and
@@ -509,7 +512,8 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
         spec->signature.parameters = signature.parameter_count ? parameters : NULL;
         for (uint32_t p = 0; p < signature.parameter_count; ++p) {
             XrLirCallableParameter parameter = signature.parameters[p];
-            parameters[p] = (XrtValueParameterSpec){.type=shaped_dependency(set, parameter.type, parameter.array_element),
+            XrLirType payload = xr_lir_class_ref_payload(module, parameter.type);
+            parameters[p] = (XrtValueParameterSpec){.type=shaped_dependency(set, payload ? payload : parameter.type, parameter.array_element),
                 .mode=parameter.mode, .escaping=parameter.escaping};
         }
         return;

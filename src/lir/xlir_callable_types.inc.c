@@ -69,7 +69,10 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
                 parameter.mode != XR_PARAM_READ || parameter.escaping)) return false;
         if (parameter.escaping && (parameter.type < XR_LIR_TYPE_COUNT ||
             m->types[parameter.type - XR_LIR_TYPE_COUNT].shape.kind != XR_LIR_TYPE_CALLABLE)) return false;
-        bool reference = parameter.type == XR_LIR_I64_CELL || parameter.type == XR_LIR_STRING_CELL ||
+        bool class_ref = xr_lir_class_ref_payload(m, parameter.type) != XR_LIR_TYPE_INVALID;
+        if (class_ref && (c_abi || type->throws || type->result != XR_LIR_UNIT || type->parameter_count != 1))
+            return false;
+        bool reference = class_ref || parameter.type == XR_LIR_I64_CELL || parameter.type == XR_LIR_STRING_CELL ||
             parameter.type == XR_LIR_ARRAY_CELL || parameter.type == XR_LIR_ARRAY_REF ||
             parameter.type == XR_LIR_STRING_REF ||
             (parameter.type >= XR_LIR_TYPE_COUNT &&

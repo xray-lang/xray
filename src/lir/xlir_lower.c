@@ -4332,7 +4332,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         if (xr_lir_class_ref_payload(c->module, lower_type(c, f->parameters[p]))) {
             XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
             const XrXirFunctionIdentity *identity = &c->source->declarations->functions[function];
-            if (identity->capture_count || identity->cleanup_owner || lower_function_error(c, function) ||
+            if (p < identity->capture_count || identity->cleanup_owner || lower_function_error(c, function) ||
                 xr_xir_compile_specialization_suspend(c->request->closed, function, &suspend) != XR_XIR_OK ||
                 suspend != XR_XIR_EFFECT_NONE)
                 return lower_unsupported(c, "Class ref requires an ordinary synchronous direct entry");
@@ -4827,13 +4827,16 @@ static bool lower_frame_bindings(LowerFunction *f) {
     for (uint32_t i = 0; i < source->instruction_count; ++i) {
         const XrXirInstruction *op = &source->instructions[i];
         bool call = op->op == XR_XIR_CALL || op->op == XR_XIR_CLEANUP_REGISTER;
-        if (!call && op->op != XR_XIR_FUNCTION_REF) continue;
+        bool indirect = op->op == XR_XIR_CALL_INDIRECT;
+        if (!call && !indirect && op->op != XR_XIR_FUNCTION_REF) continue;
         uint32_t target = call ? c->functions[(uint32_t)op->immediate].id : 0;
         if (call && !target) continue;
         const XrLirFunctionData *callee = call ? &c->module->functions[target - 1] : NULL;
         for (uint32_t p = 0; p < op->args[1]; ++p) {
             uint32_t value = source->operands[op->args[0] + p];
-            bool class_ref = call && xr_lir_class_ref_payload(c->module, callee->parameter_types[p]);
+            bool class_ref = (call && xr_lir_class_ref_payload(c->module, callee->parameter_types[p])) ||
+                (indirect && xr_lir_class_ref_payload(c->module, lower_type(c, xr_xir_operand_type(source, value))));
+            if (indirect && (!class_ref || lower_module_cell(c, c->function, value) != UINT32_MAX)) continue;
             if (call && ((!class_ref && callee->parameter_types[p] != XR_LIR_I64_REF) ||
                 lower_module_cell(c,c->function,value) != UINT32_MAX)) continue;
             if (!class_ref && lower_type(c, xr_xir_operand_type(source, value)) != XR_LIR_I64_CELL &&

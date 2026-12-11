@@ -1,0 +1,12 @@
+final class Connection { number: i64; init() { this.number = 0 } }
+
+fn accept(handler: escaping fn(ref Connection)) {
+    var local = Connection()
+    handler(ref local)
+}
+
+fn schedule(handler: escaping fn(ref Connection)) {
+    scope { go accept(handler) }
+}
+
+schedule(fn(conn: ref Connection) { conn.number = 1 })

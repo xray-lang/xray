@@ -218,10 +218,42 @@ static void state_class_ref(void) {
     }
 }
 
+/* The explicit ref mode and exact class must agree before an indirect signature exists. */
+static void local_class_callable_signature(void) {
+    enum { VALID, ORDINARY_CLASS, READ_REFERENCE, FOREIGN_ABI, REFERENCE_CAPTURE };
+    for (unsigned scenario = VALID; scenario <= REFERENCE_CAPTURE; ++scenario) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirRecordIdentity identity = {.module="state", .module_length=5, .name="Local", .name_length=5};
+        XrLirType payload, reference, signature = XR_LIR_TYPE_INVALID;
+        OK(xr_lir_internal_named_class_type(m, &identity, NULL, 0, XR_LIR_TYPE_INVALID, &payload));
+        OK(xr_lir_class_ref_type(m, payload, &reference));
+        XrLirCallableParameter argument = {.type=scenario == ORDINARY_CLASS ? payload : reference,
+            .mode=scenario == READ_REFERENCE ? XR_PARAM_READ : XR_PARAM_REF};
+        XrLirCallableType shape = {.parameters=&argument, .parameter_count=1, .result=XR_LIR_UNIT};
+        if (scenario == FOREIGN_ABI) shape.flags = XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND;
+        if (scenario == REFERENCE_CAPTURE) {
+            shape.parameters = NULL;
+            shape.parameter_count = 0;
+        }
+        XrLirStatus result = xr_lir_callable_type(m, &shape, &signature);
+        if (scenario == VALID || scenario == REFERENCE_CAPTURE) CHECK(result == XR_LIR_OK);
+        else CHECK(result == XR_LIR_INVALID_ARGUMENT && signature == XR_LIR_TYPE_INVALID);
+        if (scenario == REFERENCE_CAPTURE) {
+            XrLirBlock entry;
+            XrLirFunction target = class_ref_test_function(m, "holder", reference, &entry);
+            CHECK(xr_lir_set_closure_target(m, target, (XrLirClosureTarget){.callable=signature,
+                .capture_count=1}) == XR_LIR_INVALID_ARGUMENT);
+        }
+        xr_lir_module_destroy(m);
+    }
+}
+
 int main(void) {
     state_ownership(); state_rejections();
     state_json_map_rejections();
     state_class_ref();
+    local_class_callable_signature();
     puts("State layout ownership and capability rejection passed");
     return 0;
 }

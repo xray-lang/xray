@@ -555,10 +555,11 @@ typedef struct {
 typedef enum XrRbcCallableValueKind {
     XR_RBC_CALLABLE_SCALAR, XR_RBC_CALLABLE_REFERENCE,
     XR_RBC_CALLABLE_AGGREGATE, XR_RBC_CALLABLE_FUNCTION, XR_RBC_CALLABLE_BINDING, XR_RBC_CALLABLE_CELL,
-    XR_RBC_CALLABLE_HOME
+    XR_RBC_CALLABLE_HOME, XR_RBC_CALLABLE_CLASS_REF
 } XrRbcCallableValueKind;
 /* Hidden CELL captures and typed HOME signatures name exact ValueImage rows.
- * HOME is used for inline-element Arrays with ordinary typed call homes. */
+ * HOME is used for inline-element Arrays with ordinary typed call homes.
+ * CLASS_REF names the class payload of a borrowed activation binding. */
 typedef struct XrRbcCallableValue { XrRbcCallableValueKind kind; uint32_t type; } XrRbcCallableValue;
 typedef struct XrRbcCallableParameter {
     XrRbcCallableValue value;

@@ -73,6 +73,11 @@ static bool rbc_value_scope(const XrRbcModule *module,const XrRbcValueCode *code
 }
 static bool rbc_value_callable_argument(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,uint32_t value,XrRbcCallableValue expected) {
+    if (expected.kind == XR_RBC_CALLABLE_CLASS_REF) {
+        const XrLirHomeBinding *binding = rbc_value_binding(code, value);
+        return binding && binding->kind == XR_LIR_HOME_BINDING_LOCAL &&
+            binding->type == expected.type && rbc_value_binding_valid(module, code, function, value);
+    }
     if (expected.kind==XR_RBC_CALLABLE_CELL)
         return rbc_value_cell(module,code,value,false) && rbc_value_home(code,value)->type==expected.type;
     if (expected.kind==XR_RBC_CALLABLE_FUNCTION)

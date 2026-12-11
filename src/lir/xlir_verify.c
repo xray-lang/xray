@@ -3148,7 +3148,7 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
             (type == XR_LIR_I64_REF && (f->kind != XR_LIR_FUNCTION_DEFINITION || f->closure.callable)))
             return false;
         if (xr_lir_class_ref_payload(m, type) &&
-            (++class_refs > 1 || f->kind != XR_LIR_FUNCTION_DEFINITION || f->closure.callable || f->error ||
+            (++class_refs > 1 || f->kind != XR_LIR_FUNCTION_DEFINITION || f->error ||
              f->generator || f->cleanup_owner || f->initializer_module || m->state_entry == function)) return false;
     }
     if ((f->package_main_only || f->package_pinned || f->package_blocks) &&

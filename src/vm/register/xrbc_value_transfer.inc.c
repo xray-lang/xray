@@ -419,8 +419,12 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             rbc_value_flow_read(state, code, access.other, &incoming);
     case XR_RBC_VALUE_FUNCTION_CALL:
         if (!rbc_value_flow_read(state,code,access.source,&incoming)) return false;
-        for (uint32_t p=0;p<access.count;++p)
-            if (!rbc_value_flow_read(state,code,code->arguments[access.first+p],&incoming)) return false;
+        for (uint32_t p=0;p<access.count;++p) {
+            uint32_t actual = code->arguments[access.first+p];
+            if (!rbc_value_flow_read(state,code,actual,&incoming)) return false;
+            if (rbc_value_binding(code, actual) && rbc_value_kind(state->module, code, actual) == XRT_VALUE_CLASS &&
+                !rbc_value_flow_binding(state, code, actual, true)) return false;
+        }
         if (!access.result) return true;
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS},
             .scope=rbc_value_function(state->module,code,access.result,false) ? 2u : 0u});

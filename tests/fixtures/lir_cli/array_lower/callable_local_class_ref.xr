@@ -1,0 +1,25 @@
+final class Connection {
+    number: i64
+    init(number: i64) { this.number = number }
+}
+
+fn dispatch(handler: escaping fn(ref Connection)) {
+    var conn = Connection(7)
+    const previous = conn
+    handler(ref conn)
+    print(previous.number)
+    print(conn.number)
+}
+
+fn named(conn: ref Connection) {
+    conn = Connection(13)
+}
+
+fn exercise(number: i64) {
+    dispatch(named)
+    dispatch(fn(conn: ref Connection) {
+        conn = Connection(number)
+    })
+}
+
+exercise(29)
