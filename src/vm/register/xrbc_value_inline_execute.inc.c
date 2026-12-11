@@ -362,6 +362,14 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                 }
                 XrRbcRegister *item=rbc_value_register(stack,activation,access.other);
                 if (!item) return XRT_MANAGED_ARGUMENT;
+                if (member->kind == XRT_VALUE_ARRAY_F64) {
+                    double value;
+                    memcpy(&value, &item->bits, sizeof(value));
+                    return class_set ? xrt_class_array_field_set_f64(&field_access, activation->frame,
+                        workspace->first_owner, types, xr_rbc_signed(index->bits), value) :
+                        xrt_class_array_field_push_f64(&field_access, activation->frame,
+                            workspace->first_owner, types, value);
+                }
                 return class_set ? xrt_class_array_field_set_i64(&field_access, activation->frame,
                     workspace->first_owner, types, xr_rbc_signed(index->bits), xr_rbc_signed(item->bits)) :
                     xrt_class_array_field_push(&field_access, activation->frame,

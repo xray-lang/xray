@@ -35,11 +35,11 @@ enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5, XR_LIR_ARRAY_TASK_FAMILIES = 3,
 enum { XR_LIR_ARRAY_CATALOG_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES * (XR_LIR_ARRAY_OP_RESERVE + 3) + 4 };
 
 static inline bool xr_lir_writable_class_array_element_supported(XrLirType element) {
-    return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_STRING;
+    return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_F64 || element == XR_LIR_STRING;
 }
 
 static inline bool xr_lir_readonly_class_array_element(XrLirType element) {
-    return element == XR_LIR_I1 || element == XR_LIR_F64;
+    return element == XR_LIR_I1;
 }
 
 static inline bool xr_lir_class_array_field_supported(XrLirType element, bool writable) {

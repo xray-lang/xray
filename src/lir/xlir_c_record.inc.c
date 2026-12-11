@@ -151,6 +151,7 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     if (push) operation = string_item ? "push_string" : row_item ? "push_row" : "push";
     if (repeat) operation = "repeat_bytes";
     if (set) operation = string_item ? "set_string" : "set_i64";
+    if (item_type == XR_LIR_F64 && (push || set)) operation = set ? "set_f64" : "push_f64";
     if (checked) c_text(c, "        xrl_checked_status = ");
     else c_text(c, "    ");
     c_format(c, "xrt_native_class_array_field_%s(&(XrtNativeClassField){", checked ? "push_checked" : operation);

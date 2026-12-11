@@ -128,7 +128,8 @@ static XrtBackingArrayKind array_backing_kind(XrtValueKind kind) {
     }
 }
 static XrtBackingArrayKind writable_class_array_kind(XrtValueKind kind) {
-    return kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING ?
+    return kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 ||
+        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING ?
         array_backing_kind(kind) : XRT_BACKING_ARRAY_COUNT;
 }
 

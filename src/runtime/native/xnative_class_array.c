@@ -141,6 +141,20 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_set_i64(const XrtClassFieldAcc
     };
     return class_array_field_update(access, frame, workspace, types, &update);
 }
+XR_FUNCDEF XrtManagedStatus xrt_class_array_field_set_f64(const XrtClassFieldAccess *access,
+    XrtManagedFrame *frame, size_t workspace, const XrtBackingTypes *types, int64_t index, double item) {
+    const XrtArrayUpdate update = {
+        .operation=XRT_ARRAY_UPDATE_SET, .index=index, .item={.kind=XRT_BACKING_ARRAY_F64,.value.f64=item}
+    };
+    return class_array_field_update(access, frame, workspace, types, &update);
+}
+XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_f64(const XrtClassFieldAccess *access,
+    XrtManagedFrame *frame, size_t workspace, const XrtBackingTypes *types, double item) {
+    const XrtArrayUpdate update = {
+        .operation=XRT_ARRAY_UPDATE_PUSH, .item={.kind=XRT_BACKING_ARRAY_F64,.value.f64=item}
+    };
+    return class_array_field_update(access, frame, workspace, types, &update);
+}
 
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_set_string(const XrtClassFieldAccess *access,
     XrtManagedFrame *frame, size_t workspace, const XrtBackingTypes *types, int64_t index, const XrtStringBacking *item) {

@@ -35,7 +35,7 @@ static inline bool xr_lir_rune_array_operation(XrLirArrayOperation operation) {
 }
 
 static inline bool xr_lir_class_array_set_element_supported(XrLirType element) {
-    return element == XR_LIR_I64 || element == XR_LIR_STRING;
+    return element == XR_LIR_I64 || element == XR_LIR_F64 || element == XR_LIR_STRING;
 }
 
 static inline bool xr_lir_array_binding_update(XrLirArrayOperation operation) {

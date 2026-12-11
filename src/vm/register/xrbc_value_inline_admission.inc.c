@@ -57,7 +57,8 @@ static bool rbc_class_inline_array(const XrtValueImage *image, const XrtValueIma
 }
 
 static bool rbc_writable_class_array(XrtValueKind kind) {
-    return kind==XRT_VALUE_ARRAY_I64 || kind==XRT_VALUE_ARRAY_U8 || kind==XRT_VALUE_ARRAY_STRING;
+    return kind==XRT_VALUE_ARRAY_I64 || kind==XRT_VALUE_ARRAY_U8 ||
+        kind==XRT_VALUE_ARRAY_F64 || kind==XRT_VALUE_ARRAY_STRING;
 }
 static bool rbc_writable_class_string(const XrtValueImage *image, const XrtValueImageType *type) {
     if (!image->owned_offsets) return false;
@@ -324,7 +325,8 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             if (!rbc_value_scalar(code,function,a.other,XR_RBC_BITS) ||
                 !rbc_value_scalar(code,function,count,XR_RBC_BITS)) return false;
         } else if (class_set) {
-            if ((member->kind != XRT_VALUE_ARRAY_I64 && member->kind != XRT_VALUE_ARRAY_STRING) ||
+            if ((member->kind != XRT_VALUE_ARRAY_I64 && member->kind != XRT_VALUE_ARRAY_F64 &&
+                member->kind != XRT_VALUE_ARRAY_STRING) ||
                 a.count != 1 || !code->arguments ||
                 a.first >= code->argument_count ||
                 !rbc_value_scalar(code, function, code->arguments[a.first], XR_RBC_BITS)) return false;

@@ -110,7 +110,7 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
         if (!root || intermediate) { *handled = false; return true; }
         const XrXirInstruction *field = lower_place_definition(f->source, operands[0]);
         if (!xr_lir_class_array_set_element_supported(lower_array_element(c, field->type)))
-            return lower_unsupported(c, "indexed assignment requires a writable Class Array<i64> or Array<string> field");
+            return lower_unsupported(c, "indexed assignment requires a writable Class Array<i64>, Array<f64> or Array<string> field");
         XrLirValue arguments[3];
         if (!lower_value(f, root->args[0], &arguments[0]) || !lower_value(f, operands[1], &arguments[1]) ||
             !lower_value(f, operands[2], &arguments[2])) return false;

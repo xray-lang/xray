@@ -174,6 +174,10 @@ XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *,
     XrtManagedFrame *, size_t workspace, const void *item_row, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_set_i64(const XrtNativeClassField *,
     XrtManagedFrame *, size_t workspace, int64_t index, int64_t item, uint32_t source_id);
+XRAY_API void xrt_native_class_array_field_set_f64(const XrtNativeClassField *,
+    XrtManagedFrame *, size_t workspace, int64_t index, double item, uint32_t source_id);
+XRAY_API void xrt_native_class_array_field_push_f64(const XrtNativeClassField *,
+    XrtManagedFrame *, size_t workspace, double item, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_set_string(const XrtNativeClassField *,
     XrtManagedFrame *, size_t workspace, int64_t index, const XrtStringBacking *item, uint32_t source_id);
 /* Executes a numbered synchronous path operation. The String is borrowed for

@@ -427,6 +427,66 @@ static void class_array_update_failure_preserves_the_field(bool byte_array) {
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&backings);
     xrt_value_image_drop(&bound); owner_drop(&owner); CHECK(owner.audit.final==1);
 }
+static void class_f64_array_writes_preserve_snapshots(void) {
+    const size_t offset = 0;
+    const XrtValueImageSlot field = {.type=1,.flags=XRT_VALUE_FIELD_MUTABLE,.name_length=5};
+    const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_ARRAY_F64,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1,.field_count=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1,.element=2}
+    };
+    const XrtValueImage image = {.types=types,.type_count=3,.slots=&field,.slot_count=1,
+        .owned_offsets=&offset,.owned_count=1,.names="items",.name_bytes=5};
+    Owner owner;
+    owner_new(&owner,SIZE_MAX);
+    XrtValueImagePlans *bound=NULL;
+    XrtBoundClass holder={0};
+    XrtBackingTypes backings={0};
+    XrtManagedRoot *root=NULL;
+    XrtManagedFrame *frame=NULL;
+    MANAGED(xrt_value_image_bind(owner.billing,&image,(XrtManagedLease){0},&bound));
+    MANAGED(xrt_value_image_class(bound,3,&holder));
+    MANAGED(xrt_backing_types_init(owner.billing,&backings));
+    MANAGED(xrt_managed_root_new(owner.billing,&root));
+    MANAGED(xrt_managed_frame_enter(root,4,&frame));
+    const double initial = -0.0;
+    const uint64_t payload = UINT64_C(0x7ff8000000000123);
+    double value;
+    memcpy(&value,&payload,sizeof(value));
+    MANAGED(xrt_array_backing_f64_create(frame,0,&backings,&initial,1,1));
+    XrtManagedHeader *old=NULL, *instance=NULL, *current=NULL;
+    MANAGED(xrt_managed_slot_borrow(frame,0,&old));
+    MANAGED(xrt_class_create(frame,1,holder.ops,&old));
+    MANAGED(xrt_managed_slot_borrow(frame,1,&instance));
+    const XrtClassFieldAccess access = {instance,holder.plan,0};
+    const XrtBillingStats before=xrt_billing_owner_stats(owner.billing);
+    CHECK(xrt_class_array_field_set_i64(&access,frame,2,&backings,0,1)==XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_class_array_field_set_f64(&access,frame,2,&backings,-1,value)==XRT_MANAGED_BOUNDS);
+    CHECK(xrt_class_array_field_set_f64(&access,frame,2,&backings,1,value)==XRT_MANAGED_BOUNDS);
+    xrt_billing_owner_fail_after(owner.billing,0);
+    CHECK(xrt_class_array_field_set_f64(&access,frame,2,&backings,0,value)==XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(owner.billing,SIZE_MAX);
+    const XrtBillingStats after=xrt_billing_owner_stats(owner.billing);
+    CHECK(before.bytes==after.bytes && before.blocks==after.blocks);
+    MANAGED(xrt_class_array_field_copy(&access,frame,3));
+    MANAGED(xrt_managed_slot_borrow(frame,3,&current));
+    CHECK(current==old);
+    MANAGED(xrt_class_array_field_set_f64(&access,frame,2,&backings,0,value));
+    MANAGED(xrt_class_array_field_copy(&access,frame,3));
+    current=NULL;
+    MANAGED(xrt_managed_slot_borrow(frame,3,&current));
+    CHECK(current!=old);
+    CHECK(!memcmp(((const XrtArrayBacking *)current)->elements,&payload,sizeof(payload)));
+    CHECK(!memcmp(((const XrtArrayBacking *)old)->elements,&initial,sizeof(initial)));
+    XrtManagedHeader *work=NULL;
+    MANAGED(xrt_managed_slot_borrow(frame,2,&work));
+    CHECK(!work);
+    MANAGED(xrt_managed_root_destroy(&root));
+    xrt_backing_types_drop(&backings);
+    xrt_value_image_drop(&bound);
+    owner_drop(&owner);
+    CHECK(owner.audit.final==1);
+}
 static void class_string_array_set_preserves_owners(void) {
     const size_t offset = 0;
     const XrtValueImageSlot field = {.type=1,.flags=XRT_VALUE_FIELD_MUTABLE,.name_length=5};
@@ -2884,6 +2944,7 @@ int main(void) {
     class_array_update_failure_preserves_the_field(false);
     class_array_update_failure_preserves_the_field(true);
     class_string_array_set_preserves_owners();
+    class_f64_array_writes_preserve_snapshots();
     derived_classes_keep_concrete_identity();
     nested_classes_keep_exact_owner_plans();
     nested_class_owners_are_checked_before_publication();
