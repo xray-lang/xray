@@ -2068,11 +2068,13 @@ fn _readHttpResponse(conn: NetConn, method: string) -> _HttpResponseBytes? {
             head = parseResponseHead(headText!)
             if (head == null) { return null }
             head!.headerBytes = headEnd
-            if (!_responseAllowsBody(head!.status) || method == "HEAD") {
+            // Successful CONNECT switches protocols at the end of its header section.
+            if (!_responseAllowsBody(head!.status) || method == "HEAD" ||
+                (method == "CONNECT" && head!.status >= 200 && head!.status < 300)) {
                 return _HttpResponseBytes(head!, Array<u8>())
             }
             if (head!.contentLength > HTTP_MAX_RESPONSE_BYTES) { return null }
-            closeDelimited = !head!.chunked && head!.contentLength < 0 && !head!.keepAlive
+            closeDelimited = !head!.chunked && head!.contentLength < 0
         }
 
         if (head!.chunked) {
