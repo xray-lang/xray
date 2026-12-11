@@ -466,6 +466,13 @@ XRAY_API XrtExec *xrt_exec_boundary(void) {
     return current_execution ? &current_execution->exec : &unbound_execution.exec;
 }
 
+XRAY_API void xrt_exec_check_outside(void) {
+    if (!current_execution || !current_execution->exec.recovery) return;
+    fprintf(stderr, "[Fatal] fast code entered inside %u recovery boundaries\n",
+        (unsigned)current_execution->exec.recovery);
+    abort();
+}
+
 /* The context a caller holds is the first member of its binding. */
 static XrtExecutionBinding *exec_binding(XrtExec *exec) {
     return (XrtExecutionBinding *)exec;

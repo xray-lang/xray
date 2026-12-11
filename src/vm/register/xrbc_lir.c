@@ -2324,10 +2324,13 @@ static size_t rbc_lir_successors(const RbcLirCompiler *c, size_t pc, size_t out[
         out[0] = rbc_lir_jump_target(c, pc);
         return 1;
     }
-    if (xr_rbc_op_is_exit(op) ||
-        ((op == XR_RBC_VALUE_ACCESS || op == XR_RBC_OWNER_RETURN) && c->value_code &&
-            (word >> 16) < c->value_code->access_count &&
-            c->value_code->accesses[word >> 16].operation == XR_RBC_VALUE_RETURN) ||
+    XrRbcValueOperation leaving = (op == XR_RBC_VALUE_ACCESS || op == XR_RBC_OWNER_RETURN) && c->value_code &&
+        (word >> 16) < c->value_code->access_count ? c->value_code->accesses[word >> 16].operation : XR_RBC_VALUE_EDGE;
+    /* A value word that leaves the activation, as runtime admission counts it. */
+    if (xr_rbc_op_is_exit(op) || leaving == XR_RBC_VALUE_RETURN || leaving == XR_RBC_VALUE_RETURN_ERROR ||
+        leaving == XR_RBC_VALUE_PANIC_ERROR || leaving == XR_RBC_VALUE_UNCAUGHT_ERROR ||
+        leaving == XR_RBC_VALUE_HOST_DIRECTORY_FAIL || leaving == XR_RBC_VALUE_MANAGED_FAILURE ||
+        leaving == XR_RBC_VALUE_FAIL_RETURN ||
         xr_rbc_aggregate_return_word(c->aggregate_accesses, c->aggregate_access_count, word)) return 0;
     XR_DCHECK(pc + 1 < c->code_count, "emitted fallthrough stays inside its function");
     out[0] = pc + 1;

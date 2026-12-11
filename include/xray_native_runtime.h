@@ -83,6 +83,10 @@ XRAY_API XrtExec *xrt_exec_current(void);
  * while a business error returns to that entry. A failure recorded there is
  * a checked fault, as a failure outside an activation always was. */
 XRAY_API XrtExec *xrt_exec_boundary(void);
+/* Code compiled to run only outside every recovery boundary checks, in
+ * revalidating builds, that it does: the process aborts when a boundary is
+ * active around it. */
+XRAY_API void xrt_exec_check_outside(void);
 
 /* Read-only queries over the same Unicode data as the compiler. The name's
  * owning String remains live for this synchronous borrow. */

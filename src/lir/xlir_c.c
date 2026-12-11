@@ -119,6 +119,7 @@ typedef struct LirC {
     uint32_t location_count, location_cursor;
     bool runtime, runtime_header, f64, state, arrays, views, displays, tuple_displays, json_displays, maps, sets, i64_refs;
     bool string_values, inline_values, callables, cells, binding_forwarding;
+    bool recovery_sets; /* the module has a panic handler */
     bool host_path_pair, host_text_result, host_directory, json_host_result;
     XrLirStateLayout state_layout;
     XrtBillingOwner *value_billing;
@@ -466,6 +467,7 @@ static void c_parameter(LirC *c, uint32_t p) {
 }
 #include "xlir_c_nullable.inc.c"
 static bool c_task_step(const LirC *c, uint32_t id);
+static bool c_recovery_function(const LirC *c);
 static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v);
 #include "xlir_c_callable.inc.c"
 static bool c_export_type(XrLirType type) {
@@ -944,8 +946,11 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_FAIL_DOUBLE:
             break;
-        case XR_LIR_REPLACED_ERROR_LEAVE: case XR_LIR_RECOVERY_SET: case XR_LIR_UNWIND_BEGIN:
-        case XR_LIR_UNWIND_END:
+        case XR_LIR_RECOVERY_SET:
+            c->runtime=true;
+            c->recovery_sets=true;
+            break;
+        case XR_LIR_REPLACED_ERROR_LEAVE: case XR_LIR_UNWIND_BEGIN: case XR_LIR_UNWIND_END:
             c->runtime=true;
             break;
         case XR_LIR_PANIC_TAKE:
@@ -1616,6 +1621,7 @@ static bool c_error_twin(LirC *c, uint32_t id) {
     return view.error && !c_status_result_point(c, view.result) && !c_slice_type(c, view.result);
 }
 /* Whether the body takes the execution context as its first parameter. */
+static bool c_value_paranoid(void);
 static bool c_recovery_function(const LirC *c) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     for (uint32_t b = 0; b < f->block_count; ++b)
@@ -1924,8 +1930,13 @@ static void c_declarations(LirC *c) {
         if (!c_landing_formal(c, p)) c_format(c, "    (void)p%" PRIu32 ";\n", p);
     if (c_exec_form(c, c->function.id)) c_text(c, "    (void)xrl_exec;\n");
     /* Panic handlers move the recovery count relative to the count at entry. */
+    /* A task step resumed inside a try body reads the count of that body and
+     * takes the count at entry back from it. */
     if (c_recovery_function(c))
-        c_format(c, "    const uint32_t xrl_recovery = %s->recovery;\n", c_exec(c));
+        c_format(c, "    %suint32_t xrl_recovery = %s->recovery;\n", c->task_live ? "" : "const ", c_exec(c));
+    /* A revalidating compiler makes code that runs only outside every
+     * recovery boundary check that it does, in programs with a handler. */
+    if (c_value_paranoid() && c->recovery_sets && c->view.fast) c_text(c, "    xrt_exec_check_outside();\n");
     if (c->view.error && !c_task_step(c,c->function.id)) {
         if (c->view.result!=XR_LIR_UNIT && !c_values_owned_type(c,c->view.result) &&
             !c_error_twin(c, c->function.id))

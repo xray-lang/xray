@@ -848,6 +848,50 @@ static void c_task_frame(LirC *c) {
     c_text(c, f->generator ? "    xrt_native_generator_frame_free(frame);\n}\n" : "    xrt_native_task_frame_free(frame);\n}\n");
 }
 
+/* The recovery count of each block of a function with panic handlers,
+ * relative to the count at entry: zero at entry, then as each RECOVERY_SET
+ * sets it. Returns NULL for a function without handlers or out of memory;
+ * the caller frees it. */
+static uint32_t *c_recovery_levels(LirC *c, const XrLirFunctionData *f) {
+    if (!c_recovery_function(c) || !f->block_count) return NULL;
+    uint32_t count = f->block_count;
+    void *memory = NULL;
+    uint32_t *level = NULL, *stack = NULL;
+    uint8_t *seen = NULL;
+    if (c_resource(c, xr_compile_resources_calloc(c->request->resources, count, sizeof(*level), &memory)))
+        level = memory;
+    memory = NULL;
+    if (level && c_resource(c, xr_compile_resources_calloc(c->request->resources, count, sizeof(*stack), &memory)))
+        stack = memory;
+    memory = NULL;
+    if (stack && c_resource(c, xr_compile_resources_calloc(c->request->resources, count, 1, &memory)))
+        seen = memory;
+    if (!seen) {
+        xr_compile_resources_free(level);
+        xr_compile_resources_free(stack);
+        return NULL;
+    }
+    uint32_t depth = 0;
+    if (f->entry && f->entry <= count) level[f->entry - 1] = 0, seen[f->entry - 1] = 1, stack[depth++] = f->entry - 1;
+    while (depth) {
+        uint32_t b = stack[--depth], current = level[b];
+        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
+            const XrLirInstructionView *op = &f->blocks[b].instructions[i].view;
+            if (op->op == XR_LIR_RECOVERY_SET) current = (uint32_t)op->bits;
+            for (uint32_t e = 0; e < op->edge_count && e < 2; ++e) {
+                uint32_t target = op->edges[e].target;
+                if (!target || target > count || seen[target - 1]) continue;
+                seen[target - 1] = 1;
+                level[target - 1] = current;
+                stack[depth++] = target - 1;
+            }
+        }
+    }
+    xr_compile_resources_free(seen);
+    xr_compile_resources_free(stack);
+    return level;
+}
+
 static void c_task_dispatch(LirC *c) {
     if (!c->task_live) return;
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
@@ -879,12 +923,16 @@ static void c_task_dispatch(LirC *c) {
         break;
     }
     uint32_t pc = 0;
+    uint32_t *levels = c_recovery_levels(c, f);
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];
+        uint32_t level = levels ? levels[b] : 0;
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
+            if (block->instructions[i].view.op == XR_LIR_RECOVERY_SET) level = (uint32_t)block->instructions[i].view.bits;
             if (!c_task_boundary(c, &block->instructions[i].view)) continue;
             ++pc;
             c_format(c, "        if (frame->pc == %" PRIu32 ") {\n", pc);
+            if (level) c_format(c, "            xrl_recovery -= UINT32_C(%" PRIu32 ");\n", level);
             for (uint32_t id = 1; id <= f->value_count; ++id)
                 if (c_task_spilled(c, id, pc) && !c->task_live[id].parked_aggregate && !c_task_managed_leaf(c,id) &&
                     !c_task_channel_owners(c, f->values[id - 1].type)) {
@@ -895,6 +943,7 @@ static void c_task_dispatch(LirC *c) {
             c_format(c, "            goto xrl_resume%" PRIu32 ";\n        }\n", pc);
         }
     }
+    xr_compile_resources_free(levels);
     c->task_pc = 0;
     c_text(c, "    }\n");
 }

@@ -251,28 +251,36 @@ static bool rbc_lir_value_invoke(RbcLirCompiler *c,const XrLirInstructionView *i
     XrRbcValueAccess returned={.operation=XR_RBC_VALUE_INVOKE_RESULT,.index=origin,.result=access.result};
     c->invoke_edges=true;
     /* In a recovered function an error edge that reads the status first
-     * lands the callee's other failures: they resume at the mark, which the
-     * dispatch block's failure branch addresses. */
+     * lands the callee's other failures: they resume at the mark, which
+     * forwards the error edge's owners as the business error path does and
+     * then enters the landing the dispatch block's failure branch emits. */
+    size_t mark=SIZE_MAX;
     if (c->view.recovered && error.instruction_count) {
         XrLirInstructionView read;
         xr_lir_instruction_view(c->input,(XrLirBlock){c->input,c->function.id,failure.target},0,&read);
         if (read.op==XR_LIR_FAIL_STATUS) {
             if (c->dispatch_marks[failure.target]!=SIZE_MAX)
                 return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"dispatch block has two marked calls");
-            c->dispatch_marks[failure.target]=c->code_count+1;
+            mark=c->code_count+1;
             if (!rbc_lir_emit(c,XR_RBC_RECOVERY_MARK,0,0,0,0) || !rbc_lir_emit(c,XR_RBC_JMP,0,0,0,0)) return false;
         }
     }
-    return rbc_lir_value_arguments(c,i->operands,i->operand_count,&access.first) &&
-        rbc_lir_value_append(c,access) &&
-        rbc_lir_emit(c,XR_RBC_EQI,access.window,0,0,0) &&
-        rbc_lir_emit(c,XR_RBC_JMP,0,0,0,forwards ? 3 : 2) &&
-        rbc_lir_value_append(c,failed) &&
-        (!forwards || rbc_lir_value_edge(c,failure,2,1,false)) &&
-        rbc_lir_jump(c,failure.target) &&
-        rbc_lir_value_append(c,returned) &&
-        (!forwards || rbc_lir_value_edge(c,i->edges[0],1,xr_lir_edge_parameter_offset(i,0),false)) &&
-        rbc_lir_jump(c,i->edges[0].target);
+    if (!rbc_lir_value_arguments(c,i->operands,i->operand_count,&access.first) ||
+        !rbc_lir_value_append(c,access) ||
+        !rbc_lir_emit(c,XR_RBC_EQI,access.window,0,0,0) ||
+        !rbc_lir_emit(c,XR_RBC_JMP,0,0,0,forwards ? 3 : 2) ||
+        !rbc_lir_value_append(c,failed) ||
+        (forwards && !rbc_lir_value_edge(c,failure,2,1,false)) ||
+        !rbc_lir_jump(c,failure.target) ||
+        !rbc_lir_value_append(c,returned) ||
+        (forwards && !rbc_lir_value_edge(c,i->edges[0],1,xr_lir_edge_parameter_offset(i,0),false)) ||
+        !rbc_lir_jump(c,i->edges[0].target)) return false;
+    if (mark==SIZE_MAX) return true;
+    if (!xr_rbc_jump(&c->code[mark],mark,c->code_count,c->code_count+1))
+        return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"failure point exceeds jump encoding");
+    if (forwards && !rbc_lir_value_edge(c,failure,2,1,false)) return false;
+    c->dispatch_marks[failure.target]=c->code_count;
+    return rbc_lir_emit(c,XR_RBC_JMP,0,0,0,0);
 }
 /* A Thread handle is read without suspending. A String or Array result
  * reaches its home through the same value step as an awaited one. */
