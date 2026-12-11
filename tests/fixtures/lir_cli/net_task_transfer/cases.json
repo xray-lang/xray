@@ -79,5 +79,14 @@
       "XRAY_WORKERS": "4",
       "XRAY_SCHEDULER_SEED": "17"
     }
+  },
+  "shutdown_parked_read": {
+    "exit": 0,
+    "stdout": "true\nclosed\n1\n-1\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
   }
 }

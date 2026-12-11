@@ -125,6 +125,7 @@ typedef struct XrtConnectSocket {
     ConnectTransport transport;
     XrtConnectDeadlines deadlines;
     bool established_tls;
+    bool read_shutdown, write_shutdown;
 } XrtConnectSocket;
 
 static XrtManagedStatus net_descriptor_create(XrtBillingOwner *billing, xr_socket_t descriptor, XrtNetDescriptor **out) {
@@ -388,11 +389,22 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_shutdown(XrtManagedHeader *header, c
     }
     if (socket != XR_INVALID_SOCKET) {
         const int mode = direction == 0 ? XR_SHUT_RD : direction == 1 ? XR_SHUT_WR : XR_SHUT_RDWR;
-        /* The current owner keeps the descriptor and its pending readiness.
-         * The OS wakes I/O affected by the selected direction. */
         *shut_down = shutdown(socket, mode) == 0;
-        if (*shut_down) connect_record(owner, XR_NETERR_NONE, 0);
-        else {
+        if (*shut_down) {
+            if (owner->transport == CONNECT_TCP) {
+                /* A local half-close need not signal OS readiness. A racing
+                 * registration observes the same flags under transport_lock. */
+                if (direction != 1) {
+                    owner->read_shutdown = true;
+                    if (owner->reader) xrt_net_ready_cancel(owner->reader->waiting);
+                }
+                if (direction != 0) {
+                    owner->write_shutdown = true;
+                    if (owner->writer) xrt_net_ready_cancel(owner->writer->waiting);
+                }
+            }
+            connect_record(owner, XR_NETERR_NONE, 0);
+        } else {
             const int error = xr_get_socket_error();
             XrNetErrorKind code = XR_NETERR_IO;
             if (error == XR_EBADF || error == XR_ENOTCONN) code = XR_NETERR_CLOSED;

@@ -35,7 +35,7 @@ XR_FUNC XrtManagedStatus xrt_tcp_write_begin_billed(XrtTcpWrite **empty, XrtNetP
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
     xr_lock_acquire(&owner->transport_lock);
     status = XRT_MANAGED_CLOSED;
-    if (owner->transport == CONNECT_TCP && !owner->writer) {
+    if (owner->transport == CONNECT_TCP && !owner->writer && !owner->write_shutdown) {
         XR_CHECK(!owner->writer && owner->descriptor != XR_INVALID_SOCKET, "a TCP connection owns one socket");
         status = XRT_MANAGED_OK;
         if (!length) {
@@ -47,7 +47,7 @@ XR_FUNC XrtManagedStatus xrt_tcp_write_begin_billed(XrtTcpWrite **empty, XrtNetP
             status = connect_hold_descriptor(owner,&write->socket);
             if (status == XRT_MANAGED_OK) owner->writer = write;
         } else status = XRT_MANAGED_ARGUMENT;
-    } else if (owner->transport == CONNECT_CLOSED) {
+    } else if (owner->transport == CONNECT_CLOSED || owner->write_shutdown) {
         write->result.code = XR_NETERR_CLOSED;
         write->complete = true;
         connect_record(owner, XR_NETERR_CLOSED, 0);
@@ -73,7 +73,7 @@ static void tcp_write_watch(XrtConnectSocket *owner, XrtTcpWrite *write, XrtNetR
     xr_lock_acquire(&owner->transport_lock);
     XR_CHECK(owner->writer == write && !write->waiting, "publish the current writer's readiness");
     write->waiting = waiting;
-    if (owner->transport == CONNECT_CLOSED) xrt_net_ready_cancel(waiting);
+    if (owner->transport == CONNECT_CLOSED || owner->write_shutdown) xrt_net_ready_cancel(waiting);
     xr_lock_release(&owner->transport_lock);
 }
 
@@ -95,7 +95,7 @@ static TcpWriteStep tcp_write_attempt(XrtConnectSocket *owner, XrtTcpWrite *writ
     XR_CHECK(owner->writer == write && write->result.written < write->length,
         "only the reserved TCP writer sends the unsent suffix");
     if (write->result.cancellation.kind == XRT_TASK_CANCELLED) code = XR_NETERR_CANCELLED;
-    else if (owner->transport == CONNECT_CLOSED || observed == XRT_NET_READY_CANCELLED) code = XR_NETERR_CLOSED;
+    else if (owner->transport == CONNECT_CLOSED || owner->write_shutdown || observed == XRT_NET_READY_CANCELLED) code = XR_NETERR_CLOSED;
     else if (observed == XRT_NET_READY_TIMEOUT || xr_time_monotonic_ms() >= write->deadline) code = XR_NETERR_TIMEOUT;
     else if (observed != XRT_NET_READY) code = XR_NETERR_IO;
     else {

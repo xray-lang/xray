@@ -4,7 +4,7 @@
  * Licensed under the MIT License
  */
 
-typedef enum WriteCase { WRITE_DRAIN, WRITE_EXPIRE, WRITE_CLOSE, WRITE_CANCEL, WRITE_RESET } WriteCase;
+typedef enum WriteCase { WRITE_DRAIN, WRITE_EXPIRE, WRITE_CLOSE, WRITE_CANCEL, WRITE_RESET, WRITE_SHUT, WRITE_SHUT_BOTH } WriteCase;
 
 typedef struct TcpWriteProbe {
     WriteCase mode;
@@ -85,7 +85,11 @@ static XrtTaskStep resume_write_peer(void *context, XrtTaskResult wake) {
     }
     if (!atomic_load_explicit(&probe->parked, memory_order_acquire) ||
         (probe->read_side && !atomic_load_explicit(&probe->read_side->armed,memory_order_acquire))) return pending;
-    if (probe->mode == WRITE_CLOSE) {
+    if (probe->mode == WRITE_SHUT || probe->mode == WRITE_SHUT_BOTH) {
+        bool changed = false;
+        CHECK(xrt_connect_socket_shutdown(probe->connection,probe->plan,probe->mode == WRITE_SHUT ? 1 : 2,&changed) ==
+            XRT_MANAGED_OK && changed);
+    } else if (probe->mode == WRITE_CLOSE) {
         CHECK(xrt_connect_socket_close(probe->connection, probe->plan) == XRT_MANAGED_OK);
     } else if (probe->mode == WRITE_CANCEL) {
         CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->task, 1) == XRT_MANAGED_OK);
@@ -154,12 +158,13 @@ static void write_tcp_loopback(void *context) {
     xr_socket_t live = XR_INVALID_SOCKET;
     CHECK(xrt_connect_socket_borrow(probe->connection, probe->plan, &live) && live == probe->descriptor);
     check_empty_tcp_write(probe, poller, XR_NETERR_NONE);
-    const uint64_t now = xr_time_monotonic_ms(), due = now + (probe->mode == WRITE_EXPIRE ? 500 : 5000);
+    const bool shutdown_test = probe->mode == WRITE_SHUT || probe->mode == WRITE_SHUT_BOTH;
+    const uint64_t now = xr_time_monotonic_ms(), due = shutdown_test ? 0 : now + (probe->mode == WRITE_EXPIRE ? 500 : 5000);
     bool changed = false;
     CHECK(xrt_connect_socket_set_deadline(probe->connection, probe->plan, (int64_t)due, 1, &changed) ==
         XRT_MANAGED_OK && changed);
     CHECK(xrt_tcp_write_begin(&probe->operation, poller, probe->connection, probe->plan, probe->length,
-        now + 8000) == XRT_MANAGED_OK);
+        shutdown_test ? 0 : now + 8000) == XRT_MANAGED_OK);
     XrtTcpWrite *other = NULL;
     XrtConnectUpgrade upgrade = {0};
     CHECK(xrt_tcp_write_begin(&other, poller, probe->connection, probe->plan, probe->length, 0) ==
@@ -167,10 +172,11 @@ static void write_tcp_loopback(void *context) {
     CHECK(xrt_connect_upgrade_begin(probe->connection, probe->plan, &upgrade) == XRT_MANAGED_CLOSED);
 
     TcpReadProbe reverse = {0};
-    if (probe->mode == WRITE_CLOSE || probe->mode == WRITE_CANCEL || probe->mode == WRITE_EXPIRE) {
+    if (probe->mode == WRITE_CLOSE || probe->mode == WRITE_CANCEL || probe->mode == WRITE_EXPIRE ||
+        probe->mode == WRITE_SHUT || probe->mode == WRITE_SHUT_BOTH) {
         probe->read_side = &reverse;
         atomic_init(&reverse.armed,false);
-        CHECK(xrt_tcp_read_begin(&reverse.operation,poller,probe->connection,probe->plan,now+8000) == XRT_MANAGED_OK);
+        CHECK(xrt_tcp_read_begin(&reverse.operation,poller,probe->connection,probe->plan,shutdown_test ? 0 : now+8000) == XRT_MANAGED_OK);
         CHECK(xrt_sched_spawn(scheduler,start_tcp_reader,&reverse,0,NULL,0,&reverse.consumer) == XRT_MANAGED_OK);
     }
     CHECK(xrt_sched_spawn(scheduler, start_tcp_write, probe, 0, NULL, 0, &probe->task) == XRT_MANAGED_OK);
@@ -185,7 +191,7 @@ static void write_tcp_loopback(void *context) {
         CHECK(xrt_sched_release(scheduler, peer_task) == XRT_MANAGED_OK);
     }
     const XrNetErrorKind expected[] = {XR_NETERR_NONE, XR_NETERR_TIMEOUT, XR_NETERR_CLOSED,
-        XR_NETERR_CANCELLED, XR_NETERR_RESET};
+        XR_NETERR_CANCELLED, XR_NETERR_RESET, XR_NETERR_CLOSED, XR_NETERR_CLOSED};
     int64_t code = -1;
     CHECK(probe->result.code == expected[probe->mode]);
     CHECK(xrt_connect_socket_last_code(probe->connection, probe->plan, &code) == XRT_MANAGED_OK &&
@@ -204,7 +210,8 @@ static void write_tcp_loopback(void *context) {
     if (probe->mode == WRITE_CANCEL) CHECK(probe->result.cancellation.source_id == 1);
     if (probe->read_side) {
         CHECK(atomic_load_explicit(&reverse.armed,memory_order_acquire));
-        if (probe->mode != WRITE_CLOSE) {
+        bool read_closed = probe->mode == WRITE_CLOSE || probe->mode == WRITE_SHUT_BOTH;
+        if (!read_closed) {
             const uint8_t marker = 0x53;
             CHECK(xr_socket_send(probe->peer,&marker,1) == 1);
             CHECK(xrt_billing_finalizer_count(scheduler->billing) == 1);
@@ -213,13 +220,18 @@ static void write_tcp_loopback(void *context) {
         CHECK(xrt_sched_await(scheduler,reverse.consumer,&read_result) == XRT_MANAGED_OK &&
             read_result.kind == XRT_TASK_VALUE);
         CHECK(xrt_sched_release(scheduler,reverse.consumer) == XRT_MANAGED_OK);
-        if (probe->mode == WRITE_CLOSE) CHECK(reverse.result.outcome == XRT_TCP_READ_CLOSED && !reverse.result.count);
+        if (read_closed) CHECK(reverse.result.outcome == XRT_TCP_READ_CLOSED && !reverse.result.count);
         else CHECK(reverse.result.outcome == XRT_TCP_READ_BYTES && reverse.result.count == 1 && reverse.bytes[0] == 0x53);
         probe->read_side = NULL;
     }
     if (probe->mode == WRITE_EXPIRE || probe->mode == WRITE_CANCEL) {
         CHECK(xrt_connect_socket_borrow(probe->connection, probe->plan, &live) && live == probe->descriptor);
         CHECK(shutdown(live, XR_SHUT_WR) == 0);
+        check_write_prefix(probe);
+    }
+    if (shutdown_test) {
+        CHECK(socket_is_open(probe->descriptor) && xrt_billing_finalizer_count(scheduler->billing) == 1);
+        check_empty_tcp_write(probe,poller,XR_NETERR_CLOSED);
         check_write_prefix(probe);
     }
     if (probe->mode == WRITE_CLOSE) {
@@ -257,6 +269,7 @@ static void write_tcp_loopback(void *context) {
 static void test_tcp_write(const XrtLocationOwner *locations) {
     const struct { WriteCase mode; uint8_t workers; } cases[] = {
         {WRITE_DRAIN, 1}, {WRITE_EXPIRE, 1}, {WRITE_CLOSE, 4}, {WRITE_CANCEL, 4}, {WRITE_RESET, 1},
+        {WRITE_SHUT,1}, {WRITE_SHUT_BOTH,4},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
         TcpWriteProbe probe = {.mode = cases[i].mode, .workers = cases[i].workers,

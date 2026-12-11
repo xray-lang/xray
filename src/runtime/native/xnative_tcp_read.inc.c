@@ -34,7 +34,7 @@ XR_FUNC XrtManagedStatus xrt_tcp_read_begin_billed(XrtTcpRead **empty, XrtNetPol
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
     xr_lock_acquire(&owner->transport_lock);
     status = XRT_MANAGED_CLOSED;
-    if (owner->transport == CONNECT_TCP && !owner->reader) {
+    if (owner->transport == CONNECT_TCP && !owner->reader && !owner->read_shutdown) {
         XR_CHECK(!owner->reader && owner->descriptor != XR_INVALID_SOCKET, "a usable TCP connection owns one socket");
         /* Connect and accept hand over native-width sockets. Set nonblocking
          * explicitly before a worker can invoke recv on either provenance. */
@@ -46,7 +46,7 @@ XR_FUNC XrtManagedStatus xrt_tcp_read_begin_billed(XrtTcpRead **empty, XrtNetPol
             status = connect_hold_descriptor(owner,&read->socket);
             if (status == XRT_MANAGED_OK) owner->reader = read;
         }
-    } else if (owner->transport == CONNECT_CLOSED) {
+    } else if (owner->transport == CONNECT_CLOSED || owner->read_shutdown) {
         read->connection = header;
         read->result.outcome = XRT_TCP_READ_CLOSED;
         read->complete = true;
@@ -72,7 +72,7 @@ static void tcp_read_set_wait(XrtConnectSocket *owner, XrtTcpRead *read, XrtNetR
     xr_lock_acquire(&owner->transport_lock);
     XR_CHECK(owner->reader == read && !read->waiting, "publish only the current TCP read's registration");
     read->waiting = waiting;
-    if (owner->transport == CONNECT_CLOSED) xrt_net_ready_cancel(waiting);
+    if (owner->transport == CONNECT_CLOSED || owner->read_shutdown) xrt_net_ready_cancel(waiting);
     xr_lock_release(&owner->transport_lock);
 }
 
@@ -96,7 +96,7 @@ static bool tcp_read_attempt(XrtConnectSocket *owner, XrtTcpRead *read, uint8_t 
     xr_lock_acquire(&owner->transport_lock);
     XR_CHECK(owner->reader == read, "only the reserved reader may touch the TCP descriptor");
     if (read->result.cancellation.kind == XRT_TASK_CANCELLED) outcome = XRT_TCP_READ_CANCELLED;
-    else if (owner->transport == CONNECT_CLOSED || observed == XRT_NET_READY_CANCELLED) outcome = XRT_TCP_READ_CLOSED;
+    else if (owner->transport == CONNECT_CLOSED || owner->read_shutdown || observed == XRT_NET_READY_CANCELLED) outcome = XRT_TCP_READ_CLOSED;
     else if (observed == XRT_NET_READY_TIMEOUT || xr_time_monotonic_ms() >= read->deadline) outcome = XRT_TCP_READ_TIMEOUT;
     else if (observed != XRT_NET_READY) outcome = XRT_TCP_READ_IO;
     else {
