@@ -30,6 +30,7 @@ typedef struct ClassCycleFrame {
 typedef struct ClassCycleWalk {
     const XrXirTypes *types;
     const uint8_t *derived;
+    bool only_integer_slots;
     ClassCycleVertex *vertices;
     ClassCycleFrame *frames;
     uint32_t *active;
@@ -45,7 +46,8 @@ static bool class_cycle_leaf(XrXirType type) {
         type == XR_XIR_BUFFER_STORAGE || xr_xir_type_is_number(type);
 }
 
-static uint32_t class_cycle_edge_count(const XrXirTypes *types, uint32_t index, bool *unknown) {
+static uint32_t class_cycle_edge_count(const ClassCycleWalk *walk, uint32_t index, bool *unknown) {
+    const XrXirTypes *types = walk->types;
     const XrXirTypeNode *node = &types->nodes[index];
     if (node->parameter_span) {
         *unknown = true;
@@ -82,6 +84,9 @@ static uint32_t class_cycle_edge_count(const XrXirTypes *types, uint32_t index, 
         /* These host resources have no edges to Xray class instances. */
         if (native == XR_NATIVE_DECLARATION_FILE_STORAGE && !fields && !node->nominal.field_count) return 0;
         uint32_t parent = definition ? definition->parent : identity->parent;
+        if (native == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE && walk->only_integer_slots &&
+            !parent && !fields && !node->nominal.field_count &&
+            xir_native_nominal_identity(types, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + index), native)) return 0;
         if ((native == XR_NATIVE_DECLARATION_NET_CONN_STORAGE || native == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
                 native == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE) &&
             !parent && !fields && !node->nominal.field_count &&
@@ -113,7 +118,7 @@ static void class_cycle_enter(ClassCycleWalk *walk, uint32_t index) {
     ClassCycleVertex *vertex = &walk->vertices[index];
     vertex->number = vertex->low = ++walk->numbered;
     vertex->active = true;
-    uint32_t count = class_cycle_edge_count(walk->types, index, &vertex->unknown);
+    uint32_t count = class_cycle_edge_count(walk, index, &vertex->unknown);
     walk->frames[walk->depth++] = (ClassCycleFrame){index, 0, count};
     walk->active[walk->active_count++] = index;
 }
@@ -178,6 +183,27 @@ static XrXirStatus class_cycle_walk(ClassCycleWalk *walk, XrCompileRequestContro
     return xir_receive_poll(control);
 }
 
+/* The private storage currently erases its payload type. Only a closed
+ * program whose actual factories all install an integer proves that this
+ * storage cannot own a Class. A mere reference to its name is insufficient. */
+static XrXirStatus class_cycle_integer_slots(const XrXirModule *module, XrCompileRequestControl *control,
+    uint32_t *steps, bool *only_integer_slots) {
+    bool found = false;
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrXirFunction *body = &module->functions[f];
+        for (uint32_t i = 0; i < body->instruction_count; ++i) {
+            XrXirStatus status = xir_receive_step(control, steps);
+            if (status != XR_XIR_OK) return status;
+            const XrXirInstruction *op = &body->instructions[i];
+            if (op->op != XR_XIR_PROTECTED_SLOT_NEW) continue;
+            if (xr_xir_operand_type(body, op->args[0]) != XR_XIR_I64) return XR_XIR_OK;
+            found = true;
+        }
+    }
+    *only_integer_slots = found;
+    return XR_XIR_OK;
+}
+
 XR_FUNC XrXirStatus xr_xir_class_cycles_build(const XrXirArtifact *artifact, XrXirClassCycles **empty,
     XrCompileRequestControl *control) {
     if (!artifact || !empty || *empty) return XR_XIR_BAD_STRUCTURE;
@@ -199,14 +225,20 @@ XR_FUNC XrXirStatus xr_xir_class_cycles_build(const XrXirArtifact *artifact, XrX
     uint8_t *derived = xir_compile_calloc(context, declarations, sizeof(*derived), &status);
     if (status == XR_XIR_OK) {
         uint32_t steps = 0;
+        bool has_protected_slot = false;
         for (uint32_t n = 0; status == XR_XIR_OK && n < declarations; ++n) {
             uint32_t parent = nominals->declarations ? nominals->declarations[n].parent : nominals->identities[n].parent;
+            uint32_t native = nominals->declarations ? nominals->declarations[n].native.native_id :
+                nominals->identities[n].native.native_id;
+            has_protected_slot |= native == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
             if (parent > declarations) status = XR_XIR_BAD_STRUCTURE;
             else if (parent) derived[parent - 1] = 1;
             if (status == XR_XIR_OK) status = xir_receive_step(control, &steps);
         }
         ClassCycleWalk walk = {.types=types, .derived=derived, .vertices=vertices,
             .frames=frames, .active=active, .kinds=(uint8_t *)(cycles + 1)};
+        if (status == XR_XIR_OK && has_protected_slot)
+            status = class_cycle_integer_slots(module, control, &steps, &walk.only_integer_slots);
         if (status == XR_XIR_OK && count) status = class_cycle_walk(&walk, control);
     }
     xr_compile_resources_free(derived);

@@ -736,6 +736,12 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         }
         case XR_LIR_VALUE_DROP:
             return v->type == XR_LIR_UNIT && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
+        case XR_LIR_PROTECTED_I64_READ:
+            return !v->callee && !v->bits && !v->edge_count && v->type == XR_LIR_I64 &&
+                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
+        case XR_LIR_PROTECTED_I64_NEW:
+            return !v->callee && !v->bits && !v->edge_count && a == XR_LIR_I64 &&
+                xr_lir_class_storage(m, v->type) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
         case XR_LIR_RECORD_NEW: case XR_LIR_CLASS_NEW: {
             XrLirType target = v->type;
             if (v->op == XR_LIR_CLASS_NEW &&

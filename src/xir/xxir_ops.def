@@ -311,3 +311,6 @@ XR_XIR_OP(TASK_YIELD,7,UNIT,0,0,0)
 
 /* Transfer the exact exclusive view owner without creating a new loan. */
 XR_XIR_OP(VIEW_MOVE,7,OWNED,1,0,0)
+/* The owning Sync module creates an opaque, synchronized slot from a Sendable value. */
+XR_XIR_OP(PROTECTED_SLOT_NEW,7,OWNED,1,0,0)
+XR_XIR_OP(PROTECTED_SLOT_READ,7,VALUE,1,0,0)

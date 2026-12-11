@@ -1405,6 +1405,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         }
         break;
     }
+    case XR_LIR_PROTECTED_I64_READ: case XR_LIR_PROTECTED_I64_NEW:
+        access.operation = i->op == XR_LIR_PROTECTED_I64_READ ? XR_RBC_VALUE_PROTECTED_I64_READ : XR_RBC_VALUE_PROTECTED_I64_NEW;
+        break;
     case XR_LIR_RECORD_NEW: case XR_LIR_CLASS_NEW:
         access.operation=i->op==XR_LIR_CLASS_NEW ? XR_RBC_VALUE_CLASS_NEW : XR_RBC_VALUE_RECORD_NEW;
         if (i->op == XR_LIR_CLASS_NEW && c->current_source_id && rbc_lir_process_constructor(c, i))

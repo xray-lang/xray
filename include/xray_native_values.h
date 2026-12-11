@@ -78,6 +78,9 @@ _Noreturn XRAY_API void xrt_native_managed_call_failure(uint64_t, uint32_t call_
 /* Generated callers supply an exact type id from their own receiving image.
  * The constructor row is complete and borrowed until the call returns. A
  * field read is a synchronous borrow under the caller's live class owner. */
+XRAY_API int64_t xrt_native_protected_i64_read(XrtManagedHeader *, uint32_t source_id);
+XRAY_API void xrt_native_protected_i64_create(XrtManagedFrame *, size_t slot, const XrtValueImage *,
+    uint32_t type, int64_t initial, uint32_t source_id);
 XRAY_API void xrt_native_class_create(XrtManagedFrame *, size_t slot,
     const XrtValueImage *, uint32_t type, const void *row, uint32_t source_id);
 XRAY_API bool xrt_native_capture_class_create_checked(XrtManagedFrame *, size_t staged, size_t result,

@@ -12,6 +12,7 @@
 #include "runtime/native/xnative_value_image.h"
 #include "runtime/native/xnative_map_backing.h"
 #include "lir/xlir_internal.h"
+#include "lir/xlir_verify.h"
 #include "lir/xlir_builtin_admission.h"
 #include "shared/xr_value_format_core.h"
 #include "shared/xnative_declaration.h"
@@ -907,6 +908,37 @@ static void record_map_layouts(void) {
     CHECK(atomic_load(&owner.audit.final) == 1);
 }
 
+static void protected_slot_operations(XrLirModule *module, XrLirType slot_type) {
+    XrLirFunction function;
+    const XrLirType formals[] = {XR_LIR_I64, slot_type};
+    LIR(xr_lir_declare_function(module, &(XrLirFunctionSpec){.name="slot",.name_length=4,
+        .parameters=formals,.parameter_count=2,.result=XR_LIR_I64}, &function));
+    LIR(xr_lir_define_function(module, function));
+    XrLirBlock block;
+    LIR(xr_lir_add_block(module, function, NULL, 0, &block));
+    LIR(xr_lir_set_entry(module, function, block));
+    XrLirValue initial, created, result;
+    LIR(xr_lir_function_parameter(module, function, 0, &initial));
+    LIR(xr_lir_emit_value(module, block, &(XrLirInstruction){.op=XR_LIR_PROTECTED_I64_NEW,
+        .type=slot_type,.operands=&initial,.operand_count=1}, &created));
+    LIR(xr_lir_emit_value(module, block, &(XrLirInstruction){.op=XR_LIR_PROTECTED_I64_READ,
+        .type=XR_LIR_I64,.operands=&created,.operand_count=1}, &result));
+    LIR(xr_lir_emit_effect(module, block, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
+        .operands=&created,.operand_count=1}));
+    LIR(xr_lir_set_terminator(module, block, &(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,
+        .operands=&result,.operand_count=1}));
+    LIR(xr_lir_verify(module, NULL));
+    XrLirInstructionData *ops = module->functions[function.id-1].blocks[block.id-1].instructions;
+    const uint32_t *argument = ops[1].view.operands;
+    ops[1].view.operands = &initial.id;
+    CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
+    ops[1].view.operands = argument;
+    ops[0].view.callee = function.id;
+    CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
+    ops[0].view.callee = 0;
+    LIR(xr_lir_verify(module, NULL));
+}
+
 static void opaque_storage_layout(uint32_t native_id, const char *owner, const char *name) {
     const XrLirRecordField field = {.name="field",.name_length=5,.type=XR_LIR_I64};
     enum { VALID, RECORD_WITH_FIELD, CLASS_WITH_FIELD, EXPORTED, FOREIGN };
@@ -931,6 +963,7 @@ static void opaque_storage_layout(uint32_t native_id, const char *owner, const c
         if (example == VALID) {
             LIR(status);
             CHECK(xr_lir_class_storage(module, type) == native_id);
+            if (native_id == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE) protected_slot_operations(module, type);
         } else {
             CHECK(status == XR_LIR_INVALID_ARGUMENT && !type && module->type_count == 0);
         }

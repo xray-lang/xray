@@ -1883,6 +1883,22 @@ XRAY_API void xrt_native_class_create(XrtManagedFrame *frame, size_t slot, const
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
 
+XRAY_API void xrt_native_protected_i64_create(XrtManagedFrame *frame, size_t slot, const XrtValueImage *image,
+    uint32_t type, int64_t initial, uint32_t source) {
+    XrtBoundClass binding = native_class(image, type, source);
+    XrtManagedStatus status = xrt_protected_i64_create(frame, slot, binding.ops, initial);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
+XRAY_API int64_t xrt_native_protected_i64_read(XrtManagedHeader *owner, uint32_t source) {
+    XrtProtectedI64Read claim = {0};
+    XrtManagedStatus status = xrt_protected_i64_begin_read(owner, &claim);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    int64_t value = *claim.value;
+    xrt_protected_i64_end_read(&claim);
+    return value;
+}
+
 typedef struct XrtCheckedCapture {
     XrtManagedFrame *frame;
     size_t staged, destination;

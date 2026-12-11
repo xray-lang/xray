@@ -1119,6 +1119,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_INVOKE_RESULT: case XR_XIR_INVOKE_DISCARD: case XR_XIR_INVOKE_ERROR:
             return true;
         case XR_XIR_STRUCT_NEW: case XR_XIR_STRUCT_GET:
+        case XR_XIR_PROTECTED_SLOT_NEW: case XR_XIR_PROTECTED_SLOT_READ:
         case XR_XIR_CLASS_NEW: case XR_XIR_CLASS_GET:
         case XR_XIR_OBJECT_PLACE: case XR_XIR_FIELD_PLACE: case XR_XIR_CELL_PROJECT: case XR_XIR_CLASS_SET:
         case XR_XIR_FUNCTION_REF: case XR_XIR_FUNCTION_WEAKEN: case XR_XIR_CALL_INDIRECT:
@@ -3682,6 +3683,12 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             xr_xir_tuple_signature(c->source->types, input) || xir_json_encoding_union(c->source->types, input))
             return lower_admit_json_encoder(c, input, XIR_JSON_ENCODING_DEPTH);
     }
+    if (op->op == XR_XIR_PROTECTED_SLOT_READ)
+        return op->type == XR_XIR_I64 && xr_lir_class_storage(c->module,
+            lower_type(c, xr_xir_operand_type(f, op->args[0]))) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
+    if (op->op == XR_XIR_PROTECTED_SLOT_NEW)
+        return xr_xir_operand_type(f, op->args[0]) == XR_XIR_I64 &&
+            xr_lir_class_storage(c->module, lower_type(c, op->type)) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
     if (op->op == XR_XIR_STRING_RUNES) return lower_iterator_type(c, op->type) == XR_LIR_ITERATOR_RUNE;
     if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD || lower_iterator_pull(op->op)) return lower_generator_admit(c, f, op);
     if (op->op == XR_XIR_CLASS_METHOD_REF) {
@@ -5997,6 +6004,13 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     if (op->op == XR_XIR_NULLABLE_NONE || op->op == XR_XIR_NULLABLE_SOME ||
         op->op == XR_XIR_NULLABLE_IS_SOME || op->op == XR_XIR_NULLABLE_UNWRAP)
         return lower_nullable_instruction(f, b, i);
+    if (op->op == XR_XIR_PROTECTED_SLOT_NEW || op->op == XR_XIR_PROTECTED_SLOT_READ) {
+        XrLirValue input;
+        if (!lower_value(f, op->args[0], &input)) return false;
+        XrLirInstruction slot = {.op=op->op == XR_XIR_PROTECTED_SLOT_NEW ? XR_LIR_PROTECTED_I64_NEW : XR_LIR_PROTECTED_I64_READ,
+            .type=lower_type(c, op->type),.operands=&input,.operand_count=1,.source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &slot, &f->values[result]));
+    }
     if (op->op == XR_XIR_STRING_RUNES) {
         XrLirValue text = {0};
         if (!lower_value(f, op->args[0], &text)) return false;

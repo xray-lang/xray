@@ -2719,6 +2719,17 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             xr_error_metadata_u32(bytes+XR_ERROR_METADATA_HEADER_BYTES+4)==image->types[home->type-1].size &&
             xr_error_metadata_u32(bytes+XR_ERROR_METADATA_HEADER_BYTES+8)==home->type;
     }
+    case XR_RBC_VALUE_PROTECTED_I64_NEW: case XR_RBC_VALUE_PROTECTED_I64_READ: {
+        bool create = a.operation == XR_RBC_VALUE_PROTECTED_I64_NEW;
+        uint32_t storage = create ? a.result : a.source;
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrLirValueHome *slot = rbc_value_home(code, storage);
+        return xr_rbc_module_code_owner(module) && !a.index && !a.other && !a.first && !a.count && !a.window &&
+            rbc_value_scalar(code, function, create ? a.source : a.result, XR_RBC_BITS) &&
+            rbc_value_inline(module, code, storage, create) && slot && image && image->types &&
+            slot->type && slot->type <= image->type_count && image->types[slot->type - 1].kind == XRT_VALUE_CLASS &&
+            image->types[slot->type - 1].class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
+    }
     case XR_RBC_VALUE_CLASS_ATOMIC_I64_RMW:
         return rbc_value_class_atomic_rmw_valid(module, code, function, a);
     case XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR: case XR_RBC_VALUE_CLEANUP_CLASS_READ_RELEASE:

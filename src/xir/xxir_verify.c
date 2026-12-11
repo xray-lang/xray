@@ -431,6 +431,19 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
             return XR_XIR_BAD_TYPE;
     }
     uint32_t caller_id = (uint32_t) (function - module->functions);
+    if (op->op == XR_XIR_PROTECTED_SLOT_NEW || op->op == XR_XIR_PROTECTED_SLOT_READ) {
+        if (op->args[0] >= (uint64_t)function->parameter_count + function->instruction_count) return XR_XIR_BAD_VALUE;
+        XrXirType storage = op->op == XR_XIR_PROTECTED_SLOT_NEW ? op->type : xr_xir_operand_type(function, op->args[0]);
+        const XrXirDeclarations *decls = module->declarations;
+        if (op->args[1] || op->immediate || op->targets[0] || op->targets[1] ||
+            op->type_arguments[0] || op->type_arguments[1] || !decls || !decls->functions || !decls->modules ||
+            decls->functions[caller_id].module >= decls->module_count ||
+            !xir_native_nominal_identity(module->types, storage, XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE))
+            return XR_XIR_BAD_STRUCTURE;
+        const XrXirSourceModule *owner = &decls->modules[decls->functions[caller_id].module];
+        if (owner->lexical_scope || !owner->name || owner->name_length != sizeof(XR_NATIVE_PROTECTED_SLOT_MODULE) - 1 ||
+            memcmp(owner->name, XR_NATIVE_PROTECTED_SLOT_MODULE, owner->name_length)) return XR_XIR_BAD_TYPE;
+    }
     if (op->op == XR_XIR_INVOKE_JSON_PARSE &&
         !xir_json_codec_site_at(construction, caller_id, instruction_index))
         return XR_XIR_BAD_STRUCTURE;
@@ -1429,6 +1442,13 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         if (!xr_xir_type_is_nullable(context->module->types, expected) ||
             (op->op == XR_XIR_NULLABLE_UNWRAP && xr_xir_nullable_element(context->module->types, expected) != op->type))
             return XR_XIR_BAD_TYPE;
+    }
+    if (op->op == XR_XIR_PROTECTED_SLOT_NEW || op->op == XR_XIR_PROTECTED_SLOT_READ) {
+        expected = xr_xir_operand_type(function, op->args[0]);
+        XrXirType payload = op->op == XR_XIR_PROTECTED_SLOT_NEW ? expected : op->type;
+        XrXirStatus status = xr_xir_compile_type_constraints(&context->remaining, context->module,
+            context->location.function, payload, (XrXirConstraint){.markers=XR_XIR_CONSTRAINT_SENDABLE});
+        if (status != XR_XIR_OK) return status;
     }
     if (op->op == XR_XIR_RUNE_TO_INTEGER) {
         if (op->type != XR_XIR_I64 && op->type != XR_XIR_U32) return XR_XIR_BAD_TYPE;

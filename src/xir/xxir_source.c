@@ -2298,6 +2298,20 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                 }
             }
             if (!expression(ctx, member->object, &receiver)) return false;
+            const XrXirTypeNode *slot = xr_xir_type_node(&ctx->types, receiver.type);
+            if (slot && slot->kind == XR_XIR_TYPE_NOMINAL &&
+                ctx->nominals.declarations[slot->nominal.declaration].native.native_id ==
+                    XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE) {
+                SourceName *owner = ctx->nominal_sources[slot->nominal.declaration];
+                if (!owner || owner->module != ctx->module || !source_text_same(ctx, node, member->name, "snapshot") ||
+                    call->arg_count || call->type_arg_count != 1 || !call->type_args)
+                    return source_fail(ctx, node, XR_XIR_BAD_TYPE, "private slot snapshot requires its payload type");
+                XrXirType payload;
+                if (!source_type(ctx, call->type_args[0], &payload)) return false;
+                return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PROTECTED_SLOT_READ,.type=payload,
+                        .args={receiver.id,0}}, value) &&
+                    source_query_target_token_reference(ctx, callee, owner->declaration, XR_XIR_SOURCE_CALL);
+            }
             if (xr_xir_type_is_thread(&ctx->types,receiver.type))
                 return source_thread_member(ctx,node,receiver,true,value);
             const XrXirTypeNode *iterator=xr_xir_type_node(&ctx->types,receiver.type);
