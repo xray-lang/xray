@@ -3,6 +3,21 @@
 import http
 import { Headers, HttpError, urlEncode, urlDecode, responseText } from http
 
+@test
+fn test_http_length_bounds() {
+    const request = "POST / HTTP/1.1\r\nContent-Length: "
+    const end = "\r\n\r\n"
+    const largest = http.parseRequestHead(request + "9223372036854775807" + end)
+    assert(largest != null)
+    assertEqual(largest!.contentLength, 9223372036854775807)
+    assert(http.parseRequestHead(request + "9223372036854775808" + end) == null)
+    assert(http.parseRequestHead(request + "+1" + end) == null)
+    assert(http.parseRequestText(request + "9223372036854775807" + end, 0) == null)
+    assert(http.parseRequestText(request + "0001" + end + "x", 1) != null)
+    assert(http.parseChunkedBody("7fffffffffffffff\r\n", 0) == null)
+    assert(http.parseChunkedBody("1\r\nx\r\n0\r\n\r\n", 1) != null)
+}
+
 fn withHeader(name: string, value: string) -> Headers {
     var headers = Headers()
     headers.add(name, value)
