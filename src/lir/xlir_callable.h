@@ -71,6 +71,7 @@ XR_FUNC XrLirStatus xr_lir_callable_type_view(const XrLirModule *, XrLirType, Xr
 /* Call operands can forget NoSuspend. All other signature components, including
  * parameter modes, escape contracts and the C ABI bit, remain exact. */
 XR_FUNC bool xr_lir_callable_accepts(const XrLirModule *, XrLirType expected, XrLirType actual);
+XR_FUNC bool xr_lir_class_callback_signature(const XrLirModule *, const XrLirCallableType *);
 /* This closed entry role has no captures or language-level hidden parameters. */
 XR_FUNC bool xr_lir_assertion_entry_signature(const XrLirType *, uint32_t count, XrLirType result);
 /* Physical callable thunks in this compatible signature family receive an

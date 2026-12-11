@@ -49,7 +49,8 @@ static bool rbc_lir_callable_value(const XrLirModule *input, const XrRbcProgram 
     XrLirTypeView view;
     bool scoped_bytes = xr_lir_type_view(input, type, &view) == XR_LIR_OK &&
         view.kind == XR_LIR_TYPE_SLICE && view.element == XR_LIR_U8 && view.count == 1;
-    if (scoped_bytes || inline_array || xr_lir_json_map_element(input,type) || rbc_lir_inline_signature_home_type(input, type) ||
+    if (scoped_bytes || inline_array ||
+        (xr_lir_class_payload(input, type, NULL) && !xr_lir_class_storage(input, type)) || xr_lir_json_map_element(input,type) || rbc_lir_inline_signature_home_type(input, type) ||
         rbc_lir_nullable_json_scalar(input, type) ||
         rbc_lir_payloadless_sum_signature(input, type) ||
         (type >= XR_LIR_TYPE_COUNT && xr_lir_nullable_array_element(input, type))) {

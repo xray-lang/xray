@@ -1,0 +1,38 @@
+class Request {
+    number: i64
+    init(number: i64) { this.number = number }
+}
+
+class Response {
+    number: i64
+    init(number: i64) { this.number = number }
+}
+
+nosuspend fn fast(req: Request) -> Response { return Response(req.number + 2) }
+
+fn now(callback: escaping nosuspend sendable fn(Request) -> Response) -> i64 {
+    return callback(Request(38)).number
+}
+
+fn serve(callback: escaping sendable fn(Request) -> Response) -> i64 {
+    const req = Request(41)
+    Task.yieldNow()
+    callback(req)
+    const result = callback(req)
+    Task.yieldNow()
+    return result.number
+}
+
+fn run(delta: i64) {
+    const extra = delta
+    const wait: sendable fn(Request) -> Response = fn(req: Request) -> Response {
+        Task.yieldNow()
+        return Response(req.number + extra)
+    }
+    const one = go serve(wait)
+    const two = go serve(fast)
+    print(await one)
+    print(await two)
+    print(now(fast))
+}
+run(1)

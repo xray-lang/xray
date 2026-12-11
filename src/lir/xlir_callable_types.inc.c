@@ -32,6 +32,16 @@ XR_FUNC bool xr_lir_callable_invocation_source(const XrLirCallableType *signatur
     return xr_lir_assertion_entry_signature(parameters, 2, signature->result);
 }
 
+/* The ordinary Xray step ABI carries one borrowed class argument and one
+ * owned class result. Governed storage and place references have other ABIs. */
+XR_FUNC bool xr_lir_class_callback_signature(const XrLirModule *module, const XrLirCallableType *signature) {
+    return signature && !signature->throws && !(signature->flags & XR_LIR_CALLABLE_C_ABI) &&
+        signature->parameter_count == 1 && signature->parameters && signature->parameters[0].mode == XR_PARAM_READ &&
+        xr_lir_class_payload(module, signature->parameters[0].type, NULL) &&
+        xr_lir_class_payload(module, signature->result, NULL) &&
+        !xr_lir_class_storage(module, signature->parameters[0].type) && !xr_lir_class_storage(module, signature->result);
+}
+
 static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallableType *type,
     uint32_t ordinal) {
     if (!type || type->parameter_count > 65536 ||
@@ -40,7 +50,8 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
         !xr_lir_internal_type_valid(m, type->result, true) || type->result == XR_LIR_I64_REF ||
         xr_lir_local_map_binding_payload(m, type->result) ||
         type->result >= XR_LIR_TYPE_COUNT + ordinal ||
-        (type->result >= XR_LIR_TYPE_COUNT && m->types[type->result - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_CLASS) ||
+        (type->result >= XR_LIR_TYPE_COUNT && m->types[type->result - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_CLASS &&
+            !xr_lir_class_callback_signature(m, type)) ||
         !lir_callable_array_shape(m, type->result, type->result_element, ordinal)) return false;
     if (type->throws != (type->error_type != XR_LIR_TYPE_INVALID) ||
         (type->throws && (type->error_type >= XR_LIR_TYPE_COUNT + ordinal ||
@@ -57,7 +68,8 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
         if (!xr_lir_internal_type_valid(m, parameter.type, false) || parameter.type == XR_LIR_I64_REF ||
             xr_lir_local_map_binding_payload(m, parameter.type) ||
             parameter.type >= XR_LIR_TYPE_COUNT + ordinal ||
-            (parameter.type >= XR_LIR_TYPE_COUNT && m->types[parameter.type - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_CLASS) ||
+            (parameter.type >= XR_LIR_TYPE_COUNT && m->types[parameter.type - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_CLASS &&
+                !xr_lir_class_callback_signature(m, type)) ||
             !xr_param_mode_is_valid(parameter.mode) ||
             ((c_abi || parameter.mode != XR_PARAM_READ) && (xr_lir_inline_array_ordinal(m, parameter.array_element) ||
                 xr_lir_nullable_array_element(m, parameter.type))) ||

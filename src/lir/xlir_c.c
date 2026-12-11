@@ -2589,7 +2589,8 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
         xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &normal);
         value = normal.parameters[0];
     }
-    bool managed = c_direct_class_result(module, module->functions[v->callee - 1].result);
+    bool indirect = v->op == XR_LIR_CALL_INDIRECT;
+    bool managed = indirect || c_direct_class_result(module, module->functions[v->callee - 1].result);
     if (managed && value) {
         const XrLirValueHome *home = &c->homes->values[value];
         if (home->owner_count != 1 || home->parameter || home->offset == SIZE_MAX ||
@@ -2603,7 +2604,7 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
         c_text(c, "}}; ");
     } else c_text(c, managed ? "    { XrlDirectStepResult xrl_immediate = {.discard=true}; " :
         "    { XrlDirectStepResult xrl_immediate = {0}; ");
-    bool prepared = c->task_live && c_typed_pair_step(c,v->callee);
+    bool prepared = !indirect && c->task_live && c_typed_pair_step(c,v->callee);
     c_text(c, "XrlDirectStepResult **xrl_pending = NULL;\n");
     if (prepared) {
         c_format(c,"      XrlStepArgs%u xrl_call = {",v->callee);
@@ -2614,8 +2615,11 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
             c->function.id,c->function.id,site);
     } else {
         c_text(c,"      XrtTaskStep child = ");
-        c_fresh_step_call(c, v->callee);
-        c_step_call_arguments(c, v, true);
+        if (indirect) c_callable_invocation(c, v, site, true);
+        else {
+            c_fresh_step_call(c, v->callee);
+            c_step_call_arguments(c, v, true);
+        }
     }
     c_text(c, ");\n      if (child.wait_for) {\n"
         "        if (!xrl_pending) { if (child.drop_frame) child.drop_frame(child.frame); "
@@ -2780,7 +2784,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (c_task_call_site(c, v)) {
         bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
         uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
-        if (c_direct_step_result_call(c, v)) { c_direct_step_result_call_instruction(c, v, site); return; }
+        if (c_direct_step_result_call(c, v) ||
+            c_indirect_class_step(c, &c->request->module->functions[c->function.id - 1], v)) {
+            c_direct_step_result_call_instruction(c, v, site);
+            return;
+        }
         bool cleanup = v->op == XR_LIR_CALL && c->request->module->functions[v->callee - 1].cleanup_owner != 0;
         const XrLirBlockData *call_block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
         bool parks_sleep_failure = cleanup &&

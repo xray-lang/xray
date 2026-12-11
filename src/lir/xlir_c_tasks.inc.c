@@ -205,17 +205,25 @@ static bool c_direct_class_result(const XrLirModule *module, XrLirType type) {
     if (xr_lir_capture_result_type(module, type) || xr_lir_exec_result_optional(module, type)) return false;
     return xr_lir_optional_class_reference(module, type) || xr_lir_class_reference_field_type(module, type);
 }
-/* These results go to the ordinary direct caller. Spawned workers
- * and stored callables still use their own step result ABI. */
+/* Direct calls and ordinary unary class callbacks return through the
+ * same owning result slot. The scheduler never receives a raw class pointer. */
 static bool c_direct_step_result_target(const LirC *c, uint32_t function) {
     const XrLirModule *module = c->request->module;
     const XrLirFunctionData *f = &module->functions[function - 1];
     if (c_typed_class_step(c, function) || c_typed_pair_step(c,function)) return true;
     return (c->seen[function - 1] & LIR_C_TASK_BODY) && !f->error && !f->initializer_module &&
-        !f->scope_count && !f->generator && c_step_class_receiver(c, function) &&
+        !f->scope_count && !f->generator && (c_step_class_receiver(c, function) || c_class_callback_target(c, function)) &&
         (xr_lir_internal_optional_i64_field(module, f->result) || c_direct_step_tuple(module, f->result) ||
             (!f->consumed_parameter_count && c_direct_class_result(module, f->result)));
 }
+static bool c_indirect_class_step(const LirC *c, const XrLirFunctionData *caller, const XrLirInstructionView *v) {
+    if (v->op != XR_LIR_CALL_INDIRECT || v->operand_count != 2) return false;
+    XrLirType type = caller->values[v->operands[0] - 1].type;
+    XrLirCallableType signature;
+    return c_callable_can_step(c, type) && xr_lir_callable_type_view(c->request->module, type, &signature) == XR_LIR_OK &&
+        xr_lir_class_callback_signature(c->request->module, &signature);
+}
+
 static bool c_direct_step_result_call(const LirC *c, const XrLirInstructionView *v) {
     return (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) && v->callee &&
         c_direct_step_result_target(c, v->callee);
@@ -252,13 +260,23 @@ static void c_task_calls(LirC *c) {
                     } else if (!v->callee || !c_task_step(c, v->callee)) continue;
                     if (v->op == XR_LIR_FUNCTION_REF) {
                         const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
-                        if (target->error || (target->result != XR_LIR_I64 && target->result != XR_LIR_U64 && target->result != XR_LIR_UNIT)) {
+                        bool class_result = c_class_callback_target(c, v->callee);
+                        if (class_result) {
+                            if (!c_direct_step_result_target(c, v->callee)) {
+                                c_error(c, XR_LIR_C_UNSUPPORTED, "class callback requires a resumable owned result");
+                                return;
+                            }
+                            c->seen[v->callee - 1] |= LIR_C_DIRECT_RESULT_TARGET;
+                            c->direct_step_results = true;
+                        }
+                        if (target->error || (!class_result && target->result != XR_LIR_I64 && target->result != XR_LIR_U64 && target->result != XR_LIR_UNIT)) {
                             c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires a scalar result"); return;
                         }
                         bool state_only = target->closure.state_capture && !target->closure.capture_count;
                         const uint32_t argument_count = target->parameter_count - state_only;
                         for (uint32_t p = 0; p < argument_count; ++p)
-                            if (target->parameter_types[p] != XR_LIR_I64 && target->parameter_types[p] != XR_LIR_U64) {
+                            if (target->parameter_types[p] != XR_LIR_I64 && target->parameter_types[p] != XR_LIR_U64 &&
+                                !(class_result && p == target->closure.capture_count)) {
                                 c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires scalar captures and parameters"); return;
                             }
                         for (uint32_t t = 0; t < c->constructed_count; ++t)
@@ -286,12 +304,12 @@ static void c_task_calls(LirC *c) {
                         c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires ordinary direct step transport");
                         return;
                     }
-                    if (c_direct_step_result_call(c, v)) {
+                    if (c_direct_step_result_call(c, v) || c_indirect_class_step(c, f, v)) {
                         if (block->cleanup && block->cleanup->frontier) {
                             c_error(c, XR_LIR_C_UNSUPPORTED, "direct result call with a live cleanup before caller-frame allocation");
                             return;
                         }
-                        c->seen[v->callee - 1] |= LIR_C_DIRECT_RESULT_TARGET;
+                        if (v->callee) c->seen[v->callee - 1] |= LIR_C_DIRECT_RESULT_TARGET;
                         c->direct_step_results = true;
                     }
                     if (root_driver || (id == c->request->entry.id && !(c->seen[id - 1] & LIR_C_TASK_BODY))) continue;
@@ -613,6 +631,7 @@ static bool c_step_struct_arguments(LirC *c, uint32_t function) {
     const XrLirFunctionData *f = &c->request->module->functions[function - 1];
     uint32_t count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
     if (c_typed_class_step(c, function) || c_typed_pair_step(c,function) || c_step_class_receiver(c, function) ||
+        c_class_callback_target(c, function) ||
         c_step_typed_arguments(c, count, f->parameter_types)) return true;
     if (!c_direct_read_step(c, function)) return false;
     for (uint32_t p = 0; p < count; ++p)
@@ -626,6 +645,8 @@ static bool c_task_class_formal(const LirC *c, uint32_t value) {
     const XrLirValueHome *home = &c->homes->values[value];
     if (!home->parameter || home->owner_count != 1 || home->first_owner != SIZE_MAX) return false;
     if (home->parameter == 1 && f->parameters[0] == value && c_step_class_receiver(c, c->function.id)) return true;
+    if (home->parameter == f->closure.capture_count + 1 && home->parameter <= f->parameter_count &&
+        f->parameters[home->parameter - 1] == value && c_class_callback_target(c, c->function.id)) return true;
     /* Ordered connections in a direct copy step use the same retain/restore
      * contract as its first Class formal. There is no worker/callable ABI. */
     return !f->generator && !f->closure.callable && !f->consumed_parameter_count &&
@@ -870,7 +891,7 @@ static void c_task_frame(LirC *c) {
             if (xr_lir_task_timeout(v->op)) timeout = true;
             if (v->op == XR_LIR_TASK_TRACK && v->bits >= c->task_owner_slots)
                 c->task_owner_slots = (uint32_t)v->bits + 1;
-            result_calls |= c_direct_step_result_call(c, v);
+            result_calls |= c_direct_step_result_call(c, v) || c_indirect_class_step(c, f, v);
             if (v->op == XR_LIR_CALL && c_task_call_site(c, v) &&
                 block->instructions[block->instruction_count - 1].view.op == XR_LIR_SLEEP_RAISE)
                 parks_sleep_failure = true;

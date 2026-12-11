@@ -1,0 +1,45 @@
+import runtime
+import time
+
+class Request {
+    number: i64
+    init(number: i64) { this.number = number }
+}
+
+class Response {
+    number: i64
+    init(number: i64) { this.number = number }
+}
+
+fn wait() -> i64 {
+    time.sleep(60000)
+    return 0
+}
+
+fn serve(callback: escaping sendable fn(Request) -> Response) -> i64 {
+    const req = Request(41)
+    return callback(req).number
+}
+
+fn cancel(delta: i64) {
+    const extra = delta
+    const callback: sendable fn(Request) -> Response = fn(req: Request) -> Response {
+        const result = Response(req.number + extra)
+        Task.yieldNow()
+        print(result.number)
+        var child = go wait()
+        child.cancel()
+        const value = await child
+        return Response(result.number + value)
+    }
+    var worker = go serve(callback)
+    print(worker.awaitResult().ordinal)
+}
+
+fn run() {
+    cancel(1)
+    const before = runtime.liveBytes()
+    cancel(2)
+    print(runtime.liveBytes() == before)
+}
+run()

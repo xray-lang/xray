@@ -24,7 +24,11 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
     const XrXirTypeNode *result = xr_xir_type_node(c->source->types, node->result);
     if (result && result->kind == XR_XIR_TYPE_CALLABLE)
         return lower_unsupported(c, "owned callable result transport");
-    if (xr_xir_type_is_class(c->source->types, node->result))
+    bool class_pair = !throws && !(node->flags & XR_XIR_CALLABLE_C_ABI) &&
+        xr_xir_type_is_class(c->source->types, node->result) && node->parameter_count == 1 &&
+        node->parameters[0].mode == XR_PARAM_READ &&
+        xr_xir_type_is_class(c->source->types, node->parameters[0].type);
+    if (xr_xir_type_is_class(c->source->types, node->result) && !class_pair)
         return lower_unsupported(c, "class callable result transport");
     if (!lower_receive_type(c, node->result)) return false;
     bool c_abi = (node->flags & XR_XIR_CALLABLE_C_ABI) != 0;
@@ -47,7 +51,7 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
             good = lower_unsupported(c, "nested or reference callable parameter transport");
             break;
         }
-        if (xr_xir_type_is_class(c->source->types, source.type)) {
+        if (xr_xir_type_is_class(c->source->types, source.type) && !class_pair) {
             good = lower_unsupported(c, "class callable parameter transport");
             break;
         }

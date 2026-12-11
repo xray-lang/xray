@@ -87,6 +87,19 @@ static bool c_callable_point(LirC *c, const XrLirInstructionView *v) {
         ((v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) &&
          c_value_type(c, v->operands[0]) == XR_LIR_I64_CELL) || c_i64_ref_point(c,v);
 }
+static bool c_class_callback_target(const LirC *c, uint32_t function) {
+    const XrLirModule *module = c->request->module;
+    const XrLirFunctionData *body = &module->functions[function - 1];
+    XrLirCallableType signature;
+    if (!body->closure.callable || body->closure.state_capture || body->consumed_parameter_count ||
+        body->parameter_count != body->closure.capture_count + 1 ||
+        xr_lir_callable_type_view(module, body->closure.callable, &signature) != XR_LIR_OK ||
+        !xr_lir_class_callback_signature(module, &signature)) return false;
+    for (uint32_t p = 0; p < body->closure.capture_count; ++p)
+        if (body->parameter_types[p] != XR_LIR_I64) return false;
+    return true;
+}
+
 static const char *c_callable_parameter_type(LirC *c, XrLirCallableParameter parameter) {
     if (parameter.mode != XR_PARAM_REF) return c_type(c, parameter.type);
     if (xr_lir_class_ref_payload(c->request->module, parameter.type)) return "XrtPlace";
@@ -261,8 +274,10 @@ static void c_callable_types(LirC *c) {
             steps = true;
             XrLirCallableType signature;
             c_callable_type(c, XR_LIR_TYPE_COUNT + t, &signature);
-            c_format(c, "    XrlStepValue (*k%" PRIu32 ")(uintptr_t", XR_LIR_TYPE_COUNT + t);
-            c_callable_parameters(c, signature, false); c_text(c, ", XrlColdStep *);\n");
+            bool class_result = xr_lir_class_callback_signature(c->request->module, &signature);
+            c_format(c, "    %s (*k%" PRIu32 ")(uintptr_t", class_result ? "XrtTaskStep" : "XrlStepValue", XR_LIR_TYPE_COUNT + t);
+            c_callable_parameters(c, signature, false);
+            c_text(c, class_result ? ", XrlDirectStepResult *, XrlDirectStepResult ***);\n" : ", XrlColdStep *);\n");
         }
         if (steps) c_text(c, "};\n");
         c_text(c, "} XrlFnEntry;\n");
@@ -469,6 +484,51 @@ static void c_callable_step_thunk(LirC *c, XrLirFunction function, XrLirFunction
     if (outlined) c_text(c,"#endif\n");
 }
 
+static void c_callable_class_step_thunk(LirC *c, XrLirFunction function, XrLirClosureTarget closure,
+    XrLirCallableType signature) {
+    c_format(c, "static XrtTaskStep xrl_step_thunk_%u(uintptr_t context", function.id);
+    c_callable_parameters(c, signature, true);
+    c_text(c, ", XrlDirectStepResult *out, XrlDirectStepResult ***pending) {\n    (void)context;\n");
+    if (closure.capture_count)
+        c_format(c, "    const XrlFnEnv_%u *env = (const void *)context;\n", function.id);
+    c_format(c, "    return xrl_step_body%u(NULL, (XrtTaskResult){0}, &(XrlStepArgs%u){", function.id, function.id);
+    for (uint32_t p = 0; p <= closure.capture_count; ++p) {
+        if (p) c_text(c, ", ");
+        c_callable_step_argument(c, p, closure.capture_count);
+    }
+    c_text(c, ", .result_out=out, .result_pending=pending});\n}\n");
+}
+
+/* A non-suspending implementation still has a synchronous entry when called
+ * through its original bound. Its step adapter completes into the caller's
+ * actual home, or a temporary owned frame for a discarded return. */
+static void c_callable_class_ready_thunk(LirC *c, uint32_t function, XrLirCallableType signature) {
+    uint32_t result_type = c_callable_result_type(c, signature);
+    c_format(c, "static XrtTaskStep xrl_step_thunk_%u(uintptr_t context", function);
+    c_callable_parameters(c, signature, true);
+    c_text(c, ", XrlDirectStepResult *out, XrlDirectStepResult ***pending) {\n"
+        "    (void)pending;\n"
+        "    XrtManagedRoot *root = NULL; XrtManagedFrame *discard = NULL;\n");
+    c_format(c, "    XrlLandingValue_%u landing;\n", result_type);
+    c_text(c, "    if (out->landing) {\n"
+        "        const XrtInlineValueHome *home = out->landing->home;\n");
+    c_format(c, "        landing = (XrlLandingValue_%u){home->frame, home->first_owner, "
+        "home->temporary_first_owner, home->value, home->temporary};\n", result_type);
+    c_text(c, "    } else {\n"
+        "        if (!out->discard) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);\n"
+        "        root = xrt_native_managed_root(0);\n"
+        "        XrtManagedStatus status = xrt_managed_frame_enter(root, 2, &discard);\n"
+        "        XrtManagedSlotLocation value = {0}, temporary = {0};\n"
+        "        if (status == XRT_MANAGED_OK) status = xrt_managed_slot_location(discard, 0, &value);\n"
+        "        if (status == XRT_MANAGED_OK) status = xrt_managed_slot_location(discard, 1, &temporary);\n"
+        "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n");
+    c_format(c, "        landing = (XrlLandingValue_%u){discard, 0, 1, value.owner, temporary.owner};\n"
+        "    }\n    xrl_thunk_%u(context, landing, a0);\n", result_type, function);
+    c_text(c, "    if (discard) { XrtManagedStatus status = xrt_managed_frame_leave(root, discard);\n"
+        "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0); }\n"
+        "    out->ready = true;\n    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}};\n}\n");
+}
+
 static void c_callable_entries(LirC *c) {
     if (!c->callables) return;
     for (uint32_t n = 0; n < c->closure_count && c_request_poll(c); ++n) {
@@ -491,8 +551,11 @@ static void c_callable_entries(LirC *c) {
         if (c_task_step(c, function.id)) {
             const XrLirFunctionData *f=&c->request->module->functions[function.id - 1];
             LirCCallableGuard guard=c_callable_step_guard(c,f);
-            if (guard.test) c_callable_step_thunk(c,function,target,closure,signature,guard,true);
-            c_callable_step_thunk(c,function,target,closure,signature,guard,false);
+            if (c_class_callback_target(c, function.id)) c_callable_class_step_thunk(c, function, closure, signature);
+            else {
+                if (guard.test) c_callable_step_thunk(c,function,target,closure,signature,guard,true);
+                c_callable_step_thunk(c,function,target,closure,signature,guard,false);
+            }
             c_format(c, "static const XrlFnEntry xrl_entry_%" PRIu32 " = {.k%" PRIu32 "=xrl_step_thunk_%" PRIu32 "};\n",
                 function.id, step_type, function.id);
             continue;
@@ -534,7 +597,9 @@ static void c_callable_entries(LirC *c) {
             c_text(c, "error");
         }
         c_text(c, void_result ? ");\n    return;\n}\n" : ");\n}\n");
-        if (step_type) {
+        if (step_type && xr_lir_class_callback_signature(c->request->module, &signature))
+            c_callable_class_ready_thunk(c, function.id, signature);
+        else if (step_type) {
             c_format(c, "static XrlStepValue xrl_step_thunk_%" PRIu32 "(uintptr_t context", function.id);
             c_callable_parameters(c, signature, true); c_text(c, ", XrlColdStep *cold) {\n    (void)cold;\n    ");
             if (signature.result == XR_LIR_U64) c_text(c, "return XRL_STEP_READY(xrt_task_scalar_from_u64(");
@@ -580,7 +645,7 @@ static void c_callable_landing(LirC *c, uint32_t destination) {
 static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32_t source, bool step) {
     bool owned = v->result && c_values_owned_type(c,v->type);
     c_callable_entry(c, v->operands[0], step);
-    if (owned) c_callable_landing(c, v->result);
+    if (owned && !step) c_callable_landing(c, v->result);
     for (uint32_t p = 1; p < v->operand_count; ++p) {
         c_text(c, ", ");
         if (c_indirect_parameter(c, c_value_type(c, v->operands[p]))) c_text(c, "&");
@@ -590,7 +655,8 @@ static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32
     if (c_callable_type(c, c_value_type(c, v->operands[0]), &signature) &&
         xr_lir_callable_invocation_source(&signature))
         c_format(c, ", UINT32_C(%" PRIu32 ")", source);
-    if (step) c_text(c, ", &cold");
+    if (step) c_text(c, xr_lir_class_callback_signature(c->request->module, &signature) ?
+        ", &xrl_immediate, &xrl_pending" : ", &cold");
 }
 /* Both native callable entries use the same checked lexical release. */
 static void c_guarded_unit_release(LirC *c, const XrLirInstructionView *v, uint32_t source) {
