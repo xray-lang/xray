@@ -1059,23 +1059,7 @@ export fn connect(url: string, options: WsConnectOptions? = null) -> WsConn {
     return WsConn(live, false, url, null, opts.maxMessageSize)
 }
 
-// Accept and upgrade one client, then run the handler for its lifetime.
-// Per-connection service context, shared read-only into each connection
-// coroutine. Boxing the handler in a const-shareable object (rather than
-// passing the function value straight into `go`) is what the AOT
-// cross-execution transfer planner can verify — the same shape http's server
-// uses for its route snapshot.
-final class _WsServeCtx {
-    handler: fn(ref WsConn)
-    maxMessage: i64
-
-    init(handler: escaping fn(ref WsConn), maxMessage: i64) {
-        this.handler = handler
-        this.maxMessage = maxMessage
-    }
-}
-
-fn _wsServeConn(conn: move NetConn, ctx: _WsServeCtx) {
+fn _wsServeConn(conn: move NetConn, handler: escaping sendable fn(ref WsConn), maxMessage: i64) {
     var live = conn
     var head = _wsReadHandshake(live, 30000)
     if (head == null) {
@@ -1094,8 +1078,8 @@ fn _wsServeConn(conn: move NetConn, ctx: _WsServeCtx) {
         net.close(live)
         return
     }
-    var wsconn = WsConn(live, true, request!.requestTarget, null, ctx.maxMessage)
-    ctx.handler(ref wsconn)
+    var wsconn = WsConn(live, true, request!.requestTarget, null, maxMessage)
+    handler(ref wsconn)
     wsconn.close()
 }
 
@@ -1134,7 +1118,7 @@ fn _wsListen(port: i64) -> NetListener? {
 // the accept loop; the scope waits for in-flight handlers before returning.
 export fn serve(
     port: i64,
-    handler: escaping fn(ref WsConn),
+    handler: escaping sendable fn(ref WsConn),
     running: Atomic<bool>,
     maxMessage: i64 = _WS_MAX_MESSAGE_BYTES
 ) -> bool {
@@ -1142,7 +1126,6 @@ export fn serve(
     var maybeListener = _wsListen(port)
     if (maybeListener == null) { return false }
     var live = maybeListener!
-    const ctx = _WsServeCtx(handler, maxMessage)
     var healthy = true
     scope {
         while (running.load()) {
@@ -1151,7 +1134,7 @@ export fn serve(
             if (accepted != null) {
                 var client: NetConn = accepted!
                 accepted = null
-                go _wsServeConn(move client, ctx)
+                go _wsServeConn(move client, handler, maxMessage)
                 continue
             }
             var err = net.lastError(live)

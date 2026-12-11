@@ -666,110 +666,38 @@ export fn router<T>() -> Router<T> {
     return Router<T>()
 }
 
-class _ServerRouteMatch {
-    value: JSON.Value
-    handler: fn(HttpRequest) -> HttpResponse
-    hasHandler: bool
-    params: Map<string, string>
-
-    init(
-        value: JSON.Value,
-        params: Map<string, string>,
-        handler: escaping fn(HttpRequest) -> HttpResponse,
-        hasHandler: bool
-    ) {
-        this.value = value
-        this.params = params
-        this.handler = handler
-        this.hasHandler = hasHandler
-    }
+enum _ServerRouteAction {
+    Static { response: _StaticResponse },
+    Handler { callback: sendable fn(HttpRequest) -> HttpResponse },
 }
 
-class _ServerRouteEntry {
+struct _ServerRouteEntry {
     method: string
     path: string
-    value: JSON.Value
-    handler: fn(HttpRequest) -> HttpResponse
-    hasHandler: bool
-
-    init(
-        method: string,
-        path: string,
-        value: JSON.Value,
-        handler: escaping fn(HttpRequest) -> HttpResponse,
-        hasHandler: bool
-    ) {
-        this.method = method
-        this.path = path
-        this.value = value
-        this.handler = handler
-        this.hasHandler = hasHandler
-    }
+    action: _ServerRouteAction
 }
 
-fn _serverDefaultHandler(req: HttpRequest) -> HttpResponse {
-    return HttpResponse(
-        HttpVersion.Http1,
-        500,
-        "Internal Server Error",
-        Headers(),
-        Array<u8>(0)
-    )
+struct _ServerRouteMatch {
+    action: _ServerRouteAction
+    params: Map<string, string>
 }
 
-class _ServerRouter {
-    routes: Array<_ServerRouteEntry>
+fn _findServerRoute(routes: Array<_ServerRouteEntry>, method: string, path: string) -> _ServerRouteMatch? {
+    var m = _routeMethodKey(method)
+    if (len(m) == 0 || !_routeValidPath(path)) { return null }
 
-    init() {
-        this.routes = []
-    }
-
-    add<T: JSON.Encodable>(method: string, path: string, value: T) -> bool {
-        return this.addRouteJson(method, path, JSON.value(value), _serverDefaultHandler, false)
-    }
-
-    addHandler(method: string, path: string, handler: escaping fn(HttpRequest) -> HttpResponse) -> bool {
-        var value: JSON.Value = JSON.value({})
-        return this.addRouteJson(method, path, value, handler, true)
-    }
-
-    addRouteJson(
-        method: string,
-        path: string,
-        value: JSON.Value,
-        handler: escaping fn(HttpRequest) -> HttpResponse,
-        hasHandler: bool
-    ) -> bool {
-        var m = _routeMethodKey(method)
-        if (len(m) == 0 || !_routePatternValid(path)) { return false }
-        for (var i = 0; i < len(this.routes); i++) {
-            var entry = this.routes[i]
-            if (entry.method == m && entry.path == path) {
-                this.routes[i] = _ServerRouteEntry(m, path, value, handler, hasHandler)
-                return true
-            }
+    var dynamicMatch: _ServerRouteMatch? = null
+    for (var i = 0; i < len(routes); i++) {
+        var entry = routes[i]
+        if (entry.method != m) { continue }
+        var params = _matchRoutePath(entry.path, path)
+        if (params != null) {
+            var found = _ServerRouteMatch{action: entry.action, params: params!}
+            if (_routePatternIsStatic(entry.path)) { return found }
+            if (dynamicMatch == null) { dynamicMatch = found }
         }
-        this.routes.push(_ServerRouteEntry(m, path, value, handler, hasHandler))
-        return true
     }
-
-    find(method: string, path: string) -> _ServerRouteMatch? {
-        var m = _routeMethodKey(method)
-        if (len(m) == 0 || !_routeValidPath(path)) { return null }
-
-        var dynamicMatch: _ServerRouteMatch? = null
-        for (var i = 0; i < len(this.routes); i++) {
-            var entry = this.routes[i]
-            if (entry.method != m) { continue }
-            var params = _matchRoutePath(entry.path, path)
-            if (params != null) {
-                var found = _ServerRouteMatch(entry.value, params!, entry.handler, entry.hasHandler)
-                if (_routePatternIsStatic(entry.path)) { return found }
-                if (dynamicMatch == null) { dynamicMatch = found }
-            }
-        }
-        return dynamicMatch
-    }
+    return dynamicMatch
 }
 
 fn _serverTargetPath(requestTarget: string) -> string {
@@ -827,7 +755,7 @@ fn _serverHeadersFrom(value: JSON.Value) -> Headers? {
     return headers
 }
 
-fn _serverArrayResponse(arr: Array<JSON.Value>, keepAlive: bool) -> string {
+fn _serverArrayResponse(arr: Array<JSON.Value>) -> _StaticResponse {
     var status = 200
     var contentType = "text/plain; charset=utf-8"
     var body = ""
@@ -839,29 +767,29 @@ fn _serverArrayResponse(arr: Array<JSON.Value>, keepAlive: bool) -> string {
     if (len(arr) >= 4) {
         var parsedHeaders = _serverHeadersFrom(arr[3])
         if (parsedHeaders == null) {
-            return _serverStatusResponse(500, "Internal Server Error", false)
+            return _staticErrorResponse()
         }
         headers = parsedHeaders!
     }
 
-    var text = responseText(status, body, contentType, headers, keepAlive)
+    var text = _prepareTextResponse(status, body, contentType, headers)
     if (text != null) { return text! }
-    return _serverStatusResponse(500, "Internal Server Error", false)
+    return _staticErrorResponse()
 }
 
-fn _serverResponseFor(value: JSON.Value, keepAlive: bool) throws(JSON.EncodeError) -> string {
-    if (JSON.isNull(value)) { return _serverStatusResponse(204, "", keepAlive) }
+fn _serverResponseFor(value: JSON.Value) throws(JSON.EncodeError) -> _StaticResponse {
+    if (JSON.isNull(value)) { return _prepareTextResponse(204, "", "text/plain; charset=utf-8", null)! }
     const array = JSON.asArray(value)
-    if (array != null) { return _serverArrayResponse(array!, keepAlive) }
+    if (array != null) { return _serverArrayResponse(array!) }
     const kind = JSON.kindOf(value)
     if (kind == "string") {
-        return responseText(200, string(value), "text/plain; charset=utf-8", null, keepAlive)!
+        return _prepareTextResponse(200, string(value), "text/plain; charset=utf-8", null)!
     }
     if (kind == "int" || kind == "float" || kind == "bool") {
-        return responseText(200, string(value), "text/plain; charset=utf-8", null, keepAlive)!
+        return _prepareTextResponse(200, string(value), "text/plain; charset=utf-8", null)!
     }
     const document = JSON.stringify(value)
-    return responseText(200, document, "application/json; charset=utf-8", null, keepAlive)!
+    return _prepareTextResponse(200, document, "application/json; charset=utf-8", null)!
 }
 
 fn _serverResponseHead(response: HttpResponse, keepAlive: bool) -> string? {
@@ -921,36 +849,33 @@ fn _serverGracefulClose(conn: NetConn) {
     net.shutdownRead(conn)
 }
 
-fn _serverDispatch(router: _ServerRouter, conn: NetConn, msg: _HttpRequestBytes) -> bool {
+fn _serverDispatch(routes: Array<_ServerRouteEntry>, conn: NetConn, msg: _HttpRequestBytes) -> bool {
     var path = _serverTargetPath(msg.head.requestTarget)
-    var found = router.find(msg.head.method, path)
+    var found = _findServerRoute(routes, msg.head.method, path)
     if (found == null) {
         return _serverWriteAll(conn, _serverStatusResponse(404, "Not Found", msg.head.keepAlive)) &&
                msg.head.keepAlive
     }
 
-    if (found!.hasHandler) {
-        const req = _serverRequest(msg, found!.params)
-        if (req == null) {
-            _serverWriteAll(conn, _serverStatusResponse(400, "Bad Request", false))
-            return false
-        }
-        const handler = found!.handler
-        return _serverWriteHttpResponse(conn, handler(req!), msg.head.keepAlive)
-    }
-
-    try {
-        const response = _serverResponseFor(found!.value, msg.head.keepAlive)
-        return _serverWriteAll(conn, response) && msg.head.keepAlive
-    } catch (error: JSON.EncodeError) {
-        _serverWriteAll(conn, _serverStatusResponse(500, "Internal Server Error", false))
-        return false
+    match (found!.action) {
+        _ServerRouteAction.Handler { callback } => {
+            const req = _serverRequest(msg, found!.params)
+            if (req == null) {
+                _serverWriteAll(conn, _serverStatusResponse(400, "Bad Request", false))
+                return false
+            }
+            return _serverWriteHttpResponse(conn, callback(req!), msg.head.keepAlive)
+        },
+        _ServerRouteAction.Static { response } => {
+            const keep = msg.head.keepAlive && !response.close
+            return _serverWriteAll(conn, response.text(keep)) && keep
+        },
     }
 }
 
 fn _serveHttpConnection(
     conn: move NetConn,
-    router: _ServerRouter,
+    routes: Array<_ServerRouteEntry>,
     running: Atomic<bool>
 ) -> bool {
     var live = conn
@@ -982,7 +907,7 @@ fn _serveHttpConnection(
 
             var msg = _parseRequestBytes(raw, start, headEnd, head!, HTTP_SERVER_MAX_BODY_BYTES)
             if (msg != null) {
-                var keep = _serverDispatch(router, live, msg!)
+                var keep = _serverDispatch(routes, live, msg!)
                 if (!keep) {
                     _serverGracefulClose(live)
                     return true
@@ -1039,15 +964,11 @@ fn _serverListenSocket(port: i64) -> NetListener? {
     }
 }
 
-fn _serverListen(router: _ServerRouter, port: i64, running: Atomic<bool>) -> bool {
+fn _serverListen(routes: Array<_ServerRouteEntry>, port: i64, running: Atomic<bool>) -> bool {
     if (!running.load()) { return false }
     var listener = _serverListenSocket(port)
     if (listener == null) { return false }
 
-    // `const` keeps this binding fixed.
-    // `copy router` retains the same `_ServerRouter` class identity.
-    // Connections using this binding refer to that same router.
-    const snapshot: _ServerRouter = copy router
     var healthy = true
     try {
         // The watcher converts an ordinary lifecycle transition into a failing
@@ -1066,7 +987,7 @@ fn _serverListen(router: _ServerRouter, port: i64, running: Atomic<bool>) -> boo
                 if (conn != null) {
                     var accepted: NetConn = conn!
                     conn = null
-                    go _serveHttpConnection(move accepted, snapshot, shared_running)
+                    go _serveHttpConnection(move accepted, routes, shared_running)
                     continue
                 }
                 var err = net.lastError(listener!)
@@ -1090,29 +1011,39 @@ fn _serverListen(router: _ServerRouter, port: i64, running: Atomic<bool>) -> boo
 // an immutable snapshot and then runs one structured coroutine per accepted
 // connection.  There is no hidden module-global server or route registry.
 export class Server {
-    private router: _ServerRouter
+    private routes: Array<_ServerRouteEntry>
 
     init() {
-        this.router = _ServerRouter()
+        this.routes = []
     }
 
     route<T: JSON.Encodable>(method: string, path: string, value: T) -> bool {
-        return this.router.add(method, path, value)
+        const response = try? _serverResponseFor(JSON.value(value))
+        return this.addRoute(method, path, _ServerRouteAction.Static { response: response ?? _staticErrorResponse() })
     }
 
-    routeHandler(
-        method: string,
-        path: string,
-        handler: escaping fn(HttpRequest) -> HttpResponse
-    ) -> bool {
-        return this.router.addHandler(method, path, handler)
+    routeHandler(method: string, path: string, handler: escaping sendable fn(HttpRequest) -> HttpResponse) -> bool {
+        return this.addRoute(method, path, _ServerRouteAction.Handler { callback: handler })
     }
 
-    // Listen while the caller-owned synchronization capability remains true.
-    // A false initial value is rejected.  Setting it to false stops accept and
-    // lets the structured scope drain active keep-alive connections promptly.
+    private addRoute(method: string, path: string, action: _ServerRouteAction) -> bool {
+        var m = _routeMethodKey(method)
+        if (len(m) == 0 || !_routePatternValid(path)) { return false }
+        const route = _ServerRouteEntry{method: m, path: path, action: action}
+        for (var i = 0; i < len(this.routes); i++) {
+            var entry = this.routes[i]
+            if (entry.method == m && entry.path == path) {
+                this.routes[i] = route
+                return true
+            }
+        }
+        this.routes.push(route)
+        return true
+    }
+
+    // Array value semantics keep the routes seen by active connections stable.
     listen(port: i64, running: Atomic<bool>) -> bool {
-        return _serverListen(this.router, port, running)
+        return _serverListen(this.routes, port, running)
     }
 }
 
@@ -2888,6 +2819,28 @@ export fn responseText(
     headers: Headers? = null,
     keepAlive: bool = true
 ) -> string? {
+    const response = _prepareTextResponse(status, body, contentType, headers)
+    if (response == null) { return null }
+    return response!.text(keepAlive)
+}
+
+struct _StaticResponse {
+    head: string
+    body: string
+    close: bool
+
+    text(keepAlive: bool) -> string {
+        return this.head + (keepAlive ? "Connection: keep-alive\r\n\r\n" : "Connection: close\r\n\r\n") + this.body
+    }
+}
+
+fn _staticErrorResponse() -> _StaticResponse {
+    var response = _prepareTextResponse(500, "Internal Server Error", "text/plain; charset=utf-8", null)!
+    response.close = true
+    return response
+}
+
+fn _prepareTextResponse(status: i64, body: string, contentType: string, headers: Headers?) -> _StaticResponse? {
     var ct = contentType
     if (len(ct) == 0) { ct = "text/plain; charset=utf-8" }
     if (!_headerValueValid(ct)) { return null }
@@ -2916,8 +2869,5 @@ export fn responseText(
     for (var i = 0; i < len(custom); i++) {
         _appendHeader(ref out, custom[i][0], custom[i][1])
     }
-    _appendHeader(ref out, "Connection", keepAlive ? "keep-alive" : "close")
-    out += "\r\n"
-    out += body
-    return out
+    return _StaticResponse{head: out, body: body, close: false}
 }

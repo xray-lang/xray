@@ -271,6 +271,10 @@ def main() -> None:
 
         verify_nosuspend_declarations(effects)
 
+        handlers = effects / "stdlib_connection_callbacks.xr"
+        checked = run("stdlib-connection-callbacks-check", [binary, "check", handlers], 0)
+        assert not checked.stdout and not checked.stderr
+
         source = effects / "root_callable_domains.xr"
         checked = run("root-callable-domains-check", [binary, "check", source], 0)
         assert not checked.stdout and not checked.stderr
