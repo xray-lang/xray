@@ -104,38 +104,6 @@ typedef struct TaskArrayPublication {
     XrtManagedHeader *array;
 } TaskArrayPublication;
 
-typedef struct ForeignTaskArray {
-    XrtManagedHeader *array;
-    XrtTaskHandle task;
-} ForeignTaskArray;
-
-static void task_array_foreign_publication(void *context) {
-    const ForeignTaskArray *foreign = context;
-    XrtBillingOwner *billing = NULL;
-    CHECK(xrt_native_values_prepare(xrt_execution_tasks()->values, &billing) == XRT_MANAGED_OK);
-    CHECK(xrt_managed_publish(billing, foreign->array) == XRT_MANAGED_ARGUMENT);
-    CHECK(xr_signed_rc_read(&foreign->array->references) == 1);
-
-    XrtManagedRoot *root = xrt_native_managed_root(1);
-    XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root, 2, &frame) == XRT_MANAGED_OK);
-    uint32_t owners = atomic_load_explicit(&foreign->task->owners, memory_order_relaxed);
-    CHECK(SLOT_INTO(frame, 0, xrt_native_task_array_create_checked(XRT_VALUE_ARRAY_TASK_I64, &foreign->task, 1, &slot_out)) ==
-        XRT_MANAGED_ARGUMENT);
-    XrtManagedHeader *array = NULL;
-    CHECK(xrt_managed_slot_borrow(frame, 0, &array) == XRT_MANAGED_OK && !array);
-
-    slot_keep(frame, 0, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64, NULL, 0, 1));
-    CHECK(xrt_managed_slot_borrow(frame, 0, &array) == XRT_MANAGED_OK && array);
-    XrtPlace binding = {.frame=frame, .slot=0, .nulls=XRT_PLACE_NONNULL};
-    CHECK(xrt_native_task_array_push_checked(binding, foreign->task) == XRT_MANAGED_ARGUMENT);
-    XrtManagedHeader *unchanged = NULL;
-    CHECK(xrt_managed_slot_borrow(frame, 0, &unchanged) == XRT_MANAGED_OK && unchanged == array);
-    CHECK(xrt_native_task_array_length(array, 1) == 0);
-    CHECK(owners == atomic_load_explicit(&foreign->task->owners, memory_order_relaxed));
-    CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
-}
-
 static void task_array_publication(void *context) {
     TaskArrayPublication *test = context;
     XrtManagedRoot *root = xrt_native_managed_root(1);
@@ -148,10 +116,6 @@ static void task_array_publication(void *context) {
     CHECK(xrt_managed_slot_take(frame, 0, &test->array) == XRT_MANAGED_OK);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
 
-    XrtExecutionFailure failure = {0};
-    ForeignTaskArray foreign = {test->array, task};
-    CHECK(xrt_run_embedded(test->locations, &failure, task_array_foreign_publication, &foreign) ==
-        XRT_EXECUTION_COMPLETED);
     xrt_native_task_release(task, 1);
     CHECK(xrt_managed_publish(xrt_execution_tasks()->billing, test->array) == XRT_MANAGED_OK);
     CHECK(xr_signed_rc_read(&test->array->references) == -1);

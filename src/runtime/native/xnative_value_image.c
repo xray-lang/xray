@@ -253,12 +253,12 @@ static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage
     XrtManagedStatus status = XRT_MANAGED_OK;
     if (json_type) {
         XrtValuePlanSpec capture = {0};
-        if (json_type > image->type_count ||
-            image->types[json_type - 1].variant_count != XR_XIR_JSON_ARM_COUNT ||
-            !xrt_value_image_json_scalar_shape(image, json_type - 1) ||
-            xrt_value_plan_view(json_plan, &capture) != XRT_MANAGED_OK ||
-            !xrt_value_plan_json_capture(&capture))
-            status = XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(json_type <= image->type_count &&
+            image->types[json_type - 1].variant_count == XR_XIR_JSON_ARM_COUNT &&
+            xrt_value_image_json_scalar_shape(image, json_type - 1) &&
+            xrt_value_plan_view(json_plan, &capture) == XRT_MANAGED_OK && xrt_value_plan_json_capture(&capture),
+            "an owned JSON type binds to a JSON capture plan");
+        (void)capture;
     }
     XrtValueImagePlans *set = NULL;
     ImageScratch scratch = {0};
@@ -335,7 +335,7 @@ XR_FUNCDEF XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *billing, const
 XR_FUNCDEF XrtManagedStatus xrt_value_image_bind_owned_json(XrtBillingOwner *billing,
     const XrtValueImage *image, XrtManagedLease code, uint32_t type, const XrtValuePlan *capture,
     XrtValueImagePlans **output) {
-    if (!type || !capture) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(type && capture, "an owned JSON image names its type and capture plan");
     return image_bind(billing, image, code, type, capture, output);
 }
 XR_FUNCDEF uint32_t xrt_value_image_count(const XrtValueImagePlans *set) { return set ? set->count : 0; }
@@ -347,16 +347,18 @@ XR_FUNCDEF XrtManagedStatus xrt_value_image_get(const XrtValueImagePlans *set, u
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_image_json_map(const XrtValueImagePlans *set, uint32_t id,
     XrtBoundJsonMap *empty) {
-    if (!set || !id || id > set->count || !empty || empty->element || empty->ops || empty->boxes ||
-        !set->backings || set->backings[id - 1].kind != XRT_VALUE_MAP_STRING_JSON_SCALAR) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(set && id && id <= set->count && empty && !empty->element && !empty->ops && !empty->boxes &&
+        set->backings && set->backings[id - 1].kind == XRT_VALUE_MAP_STRING_JSON_SCALAR,
+        "an image id names a JSON Map plan");
     ImageBacking backing = set->backings[id - 1];
     *empty = (XrtBoundJsonMap){backing.plan,backing.ops,backing.boxes};
     return XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_image_record_map(const XrtValueImagePlans *set, uint32_t id,
     XrtBoundRecordMap *empty) {
-    if (!set || !id || id > set->count || !empty || empty->element || empty->ops || empty->boxes ||
-        !set->backings || set->backings[id - 1].kind != XRT_VALUE_MAP_STRING_RECORD) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(set && id && id <= set->count && empty && !empty->element && !empty->ops && !empty->boxes &&
+        set->backings && set->backings[id - 1].kind == XRT_VALUE_MAP_STRING_RECORD,
+        "an image id names a record Map plan");
     ImageBacking backing = set->backings[id - 1];
     *empty = (XrtBoundRecordMap){backing.plan, backing.ops, backing.boxes};
     return XRT_MANAGED_OK;

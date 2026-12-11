@@ -384,26 +384,28 @@ static XrtManagedStatus byte_receive_take(XrtChannelWait *wait, XrtManagedHeader
     XrtChannelResult *result) {
     bool ready = false;
     XrtManagedStatus status = xrt_channel_wait_take(wait, wait->endpoint->queue->element, empty, &ready, result);
-    return status == XRT_MANAGED_OK && !ready ? XRT_MANAGED_ARGUMENT : status;
+    XRT_PROVEN(status != XRT_MANAGED_OK || ready, "a settled byte receive has its result");
+    return status;
 }
 
 static XrtManagedStatus byte_receive_check_owner(const ChannelQueue *queue) {
     /* A register worker has its own bound value root. The scheduler's
      * billing keeps tasks, while only the active root owns this endpoint. */
     XrtValueRoot *active = xrt_value_root_active();
-    if (!active || !active->managed) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(active && active->managed, "a byte receive runs in a root that holds native values");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(active, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    return queue->billing == billing ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(queue->billing == billing, "a byte receive drains an endpoint of its active root");
+    return XRT_MANAGED_OK;
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_begin(XrtScheduler *scheduler, XrtManagedHeader *receiver,
     XrtChannelI64Wait *wait, XrtManagedHeader **empty, XrtChannelResult *result) {
     const XrtValuePlan *plan = xrt_channel_endpoint_plan(receiver, XRT_VALUE_RECEIVER_ARRAY_U8);
-    if (!scheduler || scheduler != xrt_execution_tasks() || !scheduler->core || scheduler->disposing ||
-        !plan || !wait || wait->operation || wait->ready || !empty || *empty || !result)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(scheduler && scheduler == xrt_execution_tasks() && scheduler->core && !scheduler->disposing &&
+        plan && wait && !wait->operation && !wait->ready && empty && !*empty && result,
+        "a byte receive starts from an empty wait on a byte receiver of a live scheduler");
     ChannelEndpoint *end = (ChannelEndpoint *)receiver;
     XrtManagedStatus status = atomic_load_explicit(&scheduler->fault, memory_order_relaxed);
     if (status != XRT_MANAGED_OK) return status;
@@ -427,15 +429,15 @@ XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_begin(XrtScheduler *scheduler
 
 XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_finish(XrtChannelI64Wait *wait,
     XrtManagedHeader **empty, XrtChannelResult *result) {
-    if (!wait || wait->ready != XRT_TASK_PARKED || !wait->operation ||
-        wait->operation->wake.ready != parked_receive_ready || !empty || *empty || !result)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(wait && wait->ready == XRT_TASK_PARKED && wait->operation &&
+        wait->operation->wake.ready == parked_receive_ready && empty && !*empty && result,
+        "a byte receive finishes a parked receive into an empty output");
     const ChannelParkedReceive *receive = (const ChannelParkedReceive *)wait->operation;
     XrtScheduler *scheduler = xrt_execution_tasks();
-    if (!scheduler || receive->scheduler != scheduler) return XRT_MANAGED_ARGUMENT;
-    const XrtTask *task = xrt_task_current(scheduler);
-    if (receive->park.task ? receive->park.task != task : task && !task->root_continuation)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(scheduler && receive->scheduler == scheduler, "a byte receive finishes in its own execution");
+    XRT_PROVEN(receive->park.task ? receive->park.task == xrt_task_current(scheduler) :
+        !xrt_task_current(scheduler) || xrt_task_current(scheduler)->root_continuation,
+        "a byte receive finishes in the task that parked it");
     XrtManagedStatus status = byte_receive_check_owner(wait->operation->endpoint->queue);
     if (status == XRT_MANAGED_OK) status = byte_receive_take(wait->operation, empty, result);
     if (status == XRT_MANAGED_OK) xrt_native_channel_i64_wait_drop(wait);
@@ -443,12 +445,13 @@ XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_finish(XrtChannelI64Wait *wai
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_once_recv_take(XrtChannelI64Wait *wait, int64_t *token, XrtChannelResult *result) {
-    if (!wait || !wait->operation || wait->operation->held || !token || !result) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(wait && wait->operation && !wait->operation->held && token && result,
+        "a Once receive takes from its own parked receive");
     XrtChannelWait *operation = wait->operation;
     const XrtValuePlan *element = xrt_channel_endpoint_i64_plan(&operation->endpoint->header, XRT_VALUE_RECEIVER_I64);
     bool ready = false;
     XrtManagedStatus status = xrt_channel_wait_take(operation, element, token, &ready, result);
-    if (status == XRT_MANAGED_OK && !ready) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(status != XRT_MANAGED_OK || ready, "a settled Once receive has its token");
     if (status == XRT_MANAGED_OK) xrt_native_channel_i64_wait_drop(wait);
     return status;
 }
@@ -456,8 +459,9 @@ XR_FUNC XrtManagedStatus xrt_channel_once_recv_take(XrtChannelI64Wait *wait, int
 XR_FUNC XrtManagedStatus xrt_channel_once_recv_begin(XrtScheduler *scheduler, XrtManagedHeader *receiver,
     XrtChannelI64Wait *empty, int64_t *token, XrtChannelResult *result) {
     const XrtValuePlan *element = xrt_channel_endpoint_i64_plan(receiver, XRT_VALUE_RECEIVER_I64);
-    if (!scheduler || scheduler != xrt_execution_tasks() || !scheduler->core || scheduler->disposing ||
-        !element || !empty || empty->operation || empty->ready || !token || !result) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(scheduler && scheduler == xrt_execution_tasks() && scheduler->core && !scheduler->disposing &&
+        element && empty && !empty->operation && !empty->ready && token && result,
+        "a Once receive starts from an empty wait on an integer receiver of a live scheduler");
     XrtChannelWait *operation = NULL;
     XrtManagedStatus status = wait_new((ChannelEndpoint *)receiver, element, NULL, (XrtChannelWake){0}, scheduler, &operation);
     if (status != XRT_MANAGED_OK) return status;

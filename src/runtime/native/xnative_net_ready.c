@@ -176,8 +176,8 @@ static void *ready_worker(void *context) {
 
 XR_FUNC XrtManagedStatus xrt_net_poller_new(XrtScheduler *scheduler, XrtBillingOwner *billing,
     XrtNetPoller **empty) {
-    if (!scheduler || scheduler != xrt_execution_tasks() || !billing || !empty || *empty)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(scheduler && scheduler == xrt_execution_tasks() && billing && empty && !*empty,
+        "a socket poller is made into an empty output for its own execution");
     void *memory = NULL;
     XrtManagedStatus status = xrt_managed_metadata_allocate(billing, sizeof(XrtNetPoller), &memory);
     if (status != XRT_MANAGED_OK) return status;
@@ -227,8 +227,8 @@ XR_FUNC bool xrt_net_poller_matches(const XrtNetPoller *poller, XrtScheduler *sc
 
 XR_FUNC XrtManagedStatus xrt_net_poller_for_execution(XrtScheduler *scheduler, XrtBillingOwner *billing,
     XrtNetPoller **empty) {
-    if (!empty || *empty || !scheduler || scheduler != xrt_execution_tasks() || !scheduler->core || !billing)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty && scheduler && scheduler == xrt_execution_tasks() && scheduler->core && billing,
+        "a socket poller is lent into an empty output of its own execution");
     xrt_sched_lock(scheduler);
     XrtNetPoller *poller = scheduler->net_poller;
     xrt_sched_unlock(scheduler);
@@ -245,16 +245,17 @@ XR_FUNC XrtManagedStatus xrt_net_poller_for_execution(XrtScheduler *scheduler, X
         xrt_sched_unlock(scheduler);
         xrt_net_poller_drop(&created);
     }
-    if (!xrt_net_poller_matches(poller, scheduler, billing)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_net_poller_matches(poller, scheduler, billing),
+        "an execution keeps one socket poller under its own billing");
     *empty = poller;
     return XRT_MANAGED_OK;
 }
 
 XR_FUNC XrtManagedStatus xrt_net_ready_arm(XrtNetPoller *poller, XrtNetReadyOwner owner,
     xr_socket_t descriptor, bool write, uint64_t deadline, XrtNetReadiness **empty) {
-    if (!poller || poller->scheduler != xrt_execution_tasks() || !owner.context || !owner.retain || !owner.drop ||
-            owner.billing != poller->billing || descriptor == XR_INVALID_SOCKET || !deadline || !empty || *empty)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(poller && poller->scheduler == xrt_execution_tasks() && owner.context && owner.retain && owner.drop &&
+        owner.billing == poller->billing && descriptor != XR_INVALID_SOCKET && deadline && empty && !*empty,
+        "a socket wait arms a live descriptor with its owner, deadline and empty output on its execution's poller");
     void *memory = NULL;
     XrtManagedStatus status = xrt_managed_metadata_allocate(poller->billing, sizeof(XrtNetReadiness), &memory);
     if (status != XRT_MANAGED_OK) return status;

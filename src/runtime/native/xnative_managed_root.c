@@ -444,7 +444,7 @@ XRAY_API XrtManagedStatus xrt_managed_frame_park(XrtManagedRoot *root, XrtManage
 }
 XRAY_API XrtManagedStatus xrt_managed_frame_park_captures(XrtManagedRoot *root, XrtManagedFrame *active,
     XrtManagedFrame **parked, const XrtManagedFrameCapture *captures, size_t count) {
-    if (!captures && count) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(captures || !count, "parked captures are listed when there are any");
     XrtManagedStatus status = XRT_MANAGED_OK;
     size_t acquired = 0;
     for (; acquired < count; ++acquired) {

@@ -284,10 +284,10 @@ typedef struct ArrayShiftI64 {
     XrtArrayI64Shift result;
 } ArrayShiftI64;
 static XrtManagedStatus array_shift_read(XrtManagedHeader *value, void *context) {
-    if (!xrt_backing_array_matches(value, XRT_BACKING_ARRAY_I64)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_array_matches(value, XRT_BACKING_ARRAY_I64), "a shift names an Int Array");
     const XrtArrayBacking *array = (const XrtArrayBacking *)value;
-    if (array->length > array->capacity || array->capacity > (SIZE_MAX - sizeof(*array)) / sizeof(int64_t) ||
-        array->length > (size_t)INT64_MAX) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(array->length <= array->capacity && array->capacity <= (SIZE_MAX - sizeof(*array)) / sizeof(int64_t) &&
+        array->length <= (size_t)INT64_MAX, "a live Array keeps its length within an allocated capacity");
     ArrayShiftI64 *shift = context;
     shift->source = array;
     shift->result.present = array->length != 0;
@@ -337,7 +337,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_get(const XrtArrayBacking *array,
     XrtBackingArrayKind kind, int64_t index, XrtArrayItem *output) {
     if (kind == XRT_BACKING_ARRAY_RUNE) {
         XrtArrayItem rune = {.kind = kind};
-        if (!output) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(output, "a read names its output");
         XrtManagedStatus status = xrt_array_backing_rune_at(array, index < 0 ? SIZE_MAX : (size_t)index,
             &rune.value.rune);
         if (status == XRT_MANAGED_OK) *output = rune;
@@ -353,7 +353,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_get(const XrtArrayBacking *array,
     case XRT_BACKING_ARRAY_I64: memcpy(&item.value.i64, element, sizeof(item.value.i64)); break;
     case XRT_BACKING_ARRAY_U8: memcpy(&item.value.u8, element, sizeof(item.value.u8)); break;
     case XRT_BACKING_ARRAY_BOOL:
-        if (*element > 1) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(*element <= 1, "a Bool row holds zero or one");
         item.value.u8 = *element;
         break;
     case XRT_BACKING_ARRAY_U32: memcpy(&item.value.u32, element, sizeof(item.value.u32)); break;

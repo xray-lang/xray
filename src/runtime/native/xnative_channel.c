@@ -171,8 +171,9 @@ XR_FUNC XrtManagedStatus xrt_channel_stream_adopt(XrtManagedHeader *receiver, Xr
     const XrtTaskHandle *pumps, uint32_t count) {
     ChannelEndpoint *end = channel_endpoint(receiver);
     void *lease = NULL, *memory = NULL;
-    XrtManagedStatus status = end && !end->sender && end->queue && s && (pumps || !count) ?
-        XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(end && !end->sender && end->queue && s && (pumps || !count),
+        "a stream adopts its pumps on its receiving end");
+    XrtManagedStatus status = XRT_MANAGED_OK;
     if (status == XRT_MANAGED_OK && count) status = xrt_sched_handles_lease(s, &lease);
     if (status == XRT_MANAGED_OK && count)
         status = xrt_managed_metadata_allocate(end->queue->billing, (size_t)count * sizeof(*pumps), &memory);
@@ -180,15 +181,12 @@ XR_FUNC XrtManagedStatus xrt_channel_stream_adopt(XrtManagedHeader *receiver, Xr
         memcpy(memory, pumps, (size_t)count * sizeof(*pumps));
         ChannelQueue *q = end->queue;
         channel_lock(q);
-        if (q->pumps) status = XRT_MANAGED_ARGUMENT;
-        else {
-            q->pump_lease = lease;
-            q->pumps = memory;
-            q->pump_count = count;
-        }
+        XRT_PROVEN(!q->pumps, "a stream adopts its pumps once");
+        q->pump_lease = lease;
+        q->pumps = memory;
+        q->pump_count = count;
         channel_unlock(q);
-        if (status == XRT_MANAGED_OK) return status;
-        xrt_managed_metadata_free(end->queue->billing, memory, (size_t)count * sizeof(*pumps));
+        return XRT_MANAGED_OK;
     }
     if (s) for (uint32_t i = 0; i < count; ++i) (void)xrt_sched_unwind_release(s, pumps[i]);
     xrt_sched_handles_release(lease, NULL, 0);

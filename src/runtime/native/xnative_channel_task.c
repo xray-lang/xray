@@ -348,8 +348,7 @@ XR_FUNC XrtChannelArrayU8Result xrt_channel_array_u8_recv_step(XrtScheduler *sch
 
 XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_recv_begin(XrtScheduler *scheduler,
     XrtManagedHeader *endpoint, XrtChannelI64Wait *empty, uint32_t source) {
-    if (!empty || empty->ready || empty->operation)
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(empty && !empty->ready && !empty->operation, "a byte receive starts from an empty wait");
     if (scheduler && XR_UNLIKELY(xrt_sched_cancel_due(scheduler))) {
         XrtExec *exec = xrt_exec_current();
         (void)xrt_sched_checkpoint(exec, scheduler, source);

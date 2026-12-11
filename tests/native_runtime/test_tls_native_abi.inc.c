@@ -12,8 +12,6 @@ static const XrtValueImageType tls_abi_types[] = {
 };
 static const XrtValueImage tls_abi_image = {.types=tls_abi_types,.type_count=2,.owned_count=1,
     .owned_offsets=&tls_abi_owner};
-static const XrtValueImage tls_abi_foreign_image = {.types=tls_abi_types,.type_count=2,.owned_count=1,
-    .owned_offsets=&tls_abi_owner};
 
 typedef struct TlsAbiProbe {
     XrtNativeTlsWait wait;
@@ -146,14 +144,6 @@ static void tls_abi_execution(void *userdata) {
         .call={.image=&tls_abi_image,.connection_type=2,.connection=owner,.hostname=hostname,
             .alpn=alpn,.deadline_ms=(int64_t)operation_deadline()}};
     atomic_init(&probe.armed, false);
-    XrtNativeTlsCall invalid = probe.call;
-    invalid.image = &tls_abi_foreign_image;
-    CHECK(xrt_native_net_tls_handshake_begin(&probe.wait, &invalid, 1) == XRT_MANAGED_ARGUMENT &&
-        !probe.wait.request && !probe.wait.ready && xrt_connect_socket_borrow(owner, plan, &raw));
-    invalid = probe.call;
-    invalid.alpn = hostname;
-    CHECK(xrt_native_net_tls_handshake_begin(&probe.wait, &invalid, 1) == XRT_MANAGED_ARGUMENT &&
-        !probe.wait.request && !probe.wait.ready && xrt_connect_socket_borrow(owner, plan, &raw));
     xrt_billing_owner_fail_after(billing, 0);
     CHECK(xrt_native_net_tls_handshake_begin(&probe.wait, &probe.call, 1) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);

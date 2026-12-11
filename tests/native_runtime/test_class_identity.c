@@ -867,8 +867,7 @@ static void buffer_pointer_copy_control(XrtManagedFrame *frame, XrtBoundClass bu
     uint8_t byte = 0;
     OK(xrt_buffer_pointer_load(output, pointer, 31, &byte));
     CHECK(byte == 7);
-    CHECK(xrt_buffer_pointer_copy(qualified, readonly, output, pointer, 1, false) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_buffer_pointer_copy(output, pointer, qualified, readonly, -1, false) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_pointer_copy(output, pointer, qualified, readonly, -1, false) == XRT_MANAGED_BOUNDS);
     OK(xrt_managed_slot_drop(frame, 4));
 
     OK(SLOT_INTO(frame, 4, xrt_buffer_pointer_offset(pointer, output, 1, &slot_out)));
@@ -946,13 +945,10 @@ static void buffer_storage_ownership(void) {
     OK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
     OK(xrt_billing_owner_new(NULL, SIZE_MAX, &foreign_billing));
     OK(xrt_billing_track_live_values(billing, NULL));
-    XrtValueImagePlans *plans = NULL, *other_plans = NULL;
+    XrtValueImagePlans *plans = NULL;
     OK(xrt_value_image_bind(billing, &storage_image, (XrtManagedLease){0}, &plans));
-    OK(xrt_value_image_bind(billing, &storage_image, (XrtManagedLease){0}, &other_plans));
-    XrtBoundClass buffer = {0}, other = {0}, ordinary = {0}, pointer = {0}, readonly = {0};
+    XrtBoundClass buffer = {0}, pointer = {0}, readonly = {0};
     OK(xrt_value_image_class(plans, 2, &buffer));
-    OK(xrt_value_image_class(other_plans, 2, &other));
-    OK(xrt_value_image_class(plans, 4, &ordinary));
     OK(xrt_value_image_class(plans, 6, &pointer));
     OK(xrt_value_image_class(plans, 8, &readonly));
 
@@ -964,20 +960,11 @@ static void buffer_storage_ownership(void) {
     OK(xrt_managed_frame_enter(foreign_root, 1, &foreign_frame));
     uint32_t zeroed = XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED;
     uint32_t aligned = XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED;
-    CHECK(SLOT_INTO(frame, 0, xrt_buffer_storage_allocate(ordinary, zeroed, 16, 0, &slot_out)) == XRT_MANAGED_ARGUMENT);
-    CHECK(SLOT_INTO(frame, 0, xrt_buffer_storage_allocate((XrtBoundClass){buffer.plan, other.ops}, zeroed, 16, 0, &slot_out)) ==
-        XRT_MANAGED_ARGUMENT);
-    CHECK(SLOT_INTO(frame, 0, xrt_buffer_storage_allocate(buffer, zeroed, -1, 0, &slot_out)) == XRT_MANAGED_ARGUMENT);
-    CHECK(SLOT_INTO(frame, 0, xrt_buffer_storage_allocate(buffer, aligned, 1, 3, &slot_out)) == XRT_MANAGED_ARGUMENT);
-    CHECK(SLOT_INTO(frame, 0, xrt_buffer_storage_allocate(buffer, aligned, 1, 0, &slot_out)) == XRT_MANAGED_ARGUMENT);
-    CHECK(SLOT_INTO(frame, 0, xrt_buffer_storage_allocate(buffer, zeroed, 1, 8, &slot_out)) == XRT_MANAGED_ARGUMENT);
-
     OK(SLOT_INTO(frame, 0, xrt_buffer_storage_allocate(buffer, zeroed, 4096, 0, &slot_out)));
     XrtManagedHeader *owner = slot_owner(frame, 0);
     const uint8_t *bytes = NULL;
     size_t length = 0;
     int64_t observed = -1;
-    CHECK(xrt_buffer_storage_length(owner, other, &observed) == XRT_MANAGED_ARGUMENT && observed == -1);
     OK(xrt_buffer_storage_length(owner, buffer, &observed));
     OK(xrt_buffer_storage_bytes(owner, buffer, &bytes, &length));
     CHECK(observed == 4096 && length == 4096 && bytes);
@@ -1020,7 +1007,6 @@ static void buffer_storage_ownership(void) {
         CHECK(before.blocks == after.blocks && before.bytes == after.bytes &&
             slot_owner(frame, 0) == owner && !slot_owner(frame, 1));
     }
-    CHECK(SLOT_INTO(frame, 1, xrt_buffer_storage_borrow_pointer(ordinary, owner, buffer, &slot_out)) == XRT_MANAGED_ARGUMENT);
     OK(SLOT_INTO(frame, 1, xrt_buffer_storage_borrow_pointer(pointer, owner, buffer, &slot_out)));
     OK(SLOT_INTO(frame, 2, xrt_buffer_storage_borrow_pointer(pointer, owner, buffer, &slot_out)));
     XrtManagedHeader *first = slot_owner(frame, 1), *second = slot_owner(frame, 2);
@@ -1030,7 +1016,7 @@ static void buffer_storage_ownership(void) {
     offset = SIZE_MAX;
     CHECK(xrt_buffer_pointer_range(second, pointer, owner, buffer, 4097, &offset) == XRT_MANAGED_BOUNDS &&
         offset == SIZE_MAX);
-    CHECK(xrt_buffer_pointer_range(first, pointer, owner, buffer, -1, &offset) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_pointer_range(first, pointer, owner, buffer, -1, &offset) == XRT_MANAGED_BOUNDS);
     OK(xrt_buffer_pointer_store(first, pointer, 13, 69));
     OK(SLOT_INTO(frame, 3, xrt_buffer_pointer_offset(pointer, first, 14, &slot_out)));
     XrtManagedHeader *shifted = slot_owner(frame, 3);
@@ -1039,7 +1025,7 @@ static void buffer_storage_ownership(void) {
     CHECK(byte == 69);
     OK(SLOT_INTO(frame, 4, xrt_buffer_pointer_readonly(readonly, shifted, pointer, &slot_out)));
     OK(xrt_buffer_pointer_load(slot_owner(frame, 4), readonly, -1, &byte));
-    CHECK(byte == 69 && xrt_buffer_pointer_store(slot_owner(frame, 4), readonly, -1, 55) == XRT_MANAGED_ARGUMENT);
+    CHECK(byte == 69);
     OK(xrt_managed_slot_drop(frame, 4));
     OK(xrt_managed_slot_drop(frame, 3));
 
@@ -1190,7 +1176,6 @@ static void buffer_storage_ownership(void) {
     OK(xrt_managed_root_destroy(&foreign_root));
     OK(xrt_managed_root_destroy(&root));
     CHECK(xrt_billing_live_values(billing, &live) && !live.bytes && !live.objects);
-    xrt_value_image_drop(&other_plans);
     xrt_value_image_drop(&plans);
     xrt_billing_owner_drop(foreign_billing);
     xrt_billing_owner_drop(billing);

@@ -170,12 +170,14 @@ static XrtManagedStatus module_binding_guard(void *context, XrtPlaceAction actio
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus module_byte_sender_array_copy_guard(void *context, XrtPlaceAction action) {
-    return action == XRT_PLACE_COPY_FROM ? module_binding_guard(context, action) : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(action == XRT_PLACE_COPY_FROM, "a byte-sender State Array is only copied out of its place");
+    return module_binding_guard(context, action);
 }
 static XrtModuleStatus module_external_owner(const XrtModuleRef *reference, size_t leaf,
     XrtExternalOwner *out, bool checked_replacement) {
     XRT_PROVEN(out && module_reference_valid(reference), "a State binding has a reference and output");
-    if (!module_slot_accessible(reference->state, reference->slot)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(module_slot_accessible(reference->state, reference->slot),
+        "the compiler confines byte-sender State members to the root execution");
     XrtModuleState *state = reference->state;
     const ModuleType *type = module_slot_type(state, reference->slot);
     const XrtValuePlanSpec *spec = &type->spec;
@@ -571,7 +573,8 @@ XRAY_API XrtModuleStatus xrt_module_construct(XrtModuleState *state, uint32_t sl
     const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
     XRT_PROVEN((spec->flags & XRT_MODULE_SLOT_MUTABLE) && !state->flags[slot] &&
         state->modules[spec->module] == MODULE_INITIALIZING, "its initializer constructs a mutable member once");
-    if (!module_slot_accessible(state, slot)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(module_slot_accessible(state, slot),
+        "the compiler confines byte-sender State members to the root execution");
     XrtManagedStatus status = module_initial_copy(state, slot, value);
     if (status != XRT_MANAGED_OK) return status;
     state->flags[slot] = SLOT_CONSTRUCTED;
@@ -822,7 +825,8 @@ XRAY_API XrtModuleStatus xrt_module_copy(const XrtModuleRef *reference, void *em
 }
 XRAY_API XrtModuleStatus xrt_module_reference_access(const XrtModuleRef *reference, XrtModuleAccess *out) {
     XRT_PROVEN(out && module_reference_valid(reference), "an access view has a reference and output");
-    if (!module_slot_accessible(reference->state, reference->slot)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(module_slot_accessible(reference->state, reference->slot),
+        "the compiler confines byte-sender State members to the root execution");
     XrtModuleState *state = reference->state;
     const XrtModuleSlotSpec *slot = &state->layout->view.slots[reference->slot];
     const ModuleType *type = module_slot_type(state, reference->slot);

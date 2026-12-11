@@ -17,6 +17,7 @@
 #include "xnative_channel.h"
 #include "xnative_task.h"
 #include "xnative_execution.h"
+#include "xnative_status.h"
 #include "xray_native_channel.h"
 #include "xray_native_iterator.h"
 #include "xray_native_values.h"
@@ -196,17 +197,21 @@ static XrtManagedStatus pump_spawn(XrtScheduler *scheduler, XrtManagedHeader *so
 static void stream_check(XrtManagedStatus status, uint32_t source) {
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
+
+XR_UNUSED static bool stream_sources_match(XrtManagedHeader *const *sources, uint32_t count, bool iterator) {
+    for (uint32_t i = 0; i < count; ++i)
+        if (iterator ? !xrt_native_iterator_matches(sources[i]) :
+            !xrt_channel_endpoint_matches(sources[i], XRT_VALUE_RECEIVER_I64)) return false;
+    return true;
+}
+
 /* The stream's sender belongs to its pumps alone and the creator gets only
- * the receiver, so the stream ends once the last pump does. Every source is
- * validated before the first pump starts. */
+ * the receiver, so the stream ends once the last pump does. */
 static void stream_open(XrtManagedFrame *frame, size_t slot, int64_t capacity,
     XrtManagedHeader *const *sources, uint32_t count, bool iterator, uint32_t source) {
     XrtScheduler *s = xrt_execution_tasks();
-    if (!s || !count || count > XRT_STREAM_SOURCES || !sources) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    for (uint32_t i = 0; i < count; ++i)
-        if (iterator ? !xrt_native_iterator_matches(sources[i]) :
-            !xrt_channel_endpoint_matches(sources[i], XRT_VALUE_RECEIVER_I64))
-            xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(s && count && count <= XRT_STREAM_SOURCES && sources && stream_sources_match(sources, count, iterator),
+        "a stream opens on its execution from one to the admitted number of sources of its kind");
     XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values, &s->billing);
     stream_check(status, source);
     const XrtChannelTypes *types = NULL;

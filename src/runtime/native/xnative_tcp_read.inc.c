@@ -25,10 +25,11 @@ static void tcp_read_release(void *context) {
 
 XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **empty, XrtNetPoller *poller, XrtManagedHeader *header,
     const XrtValuePlan *plan, uint64_t deadline) {
-    if (!empty || *empty || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty && connect_storage(plan) && xrt_class_backing_matches(header, plan),
+        "a TCP read starts into an empty record with a connection of its own plan");
     XrtBillingOwner *billing = header->ops->billing;
-    if (!xrt_net_poller_matches(poller, xrt_execution_tasks(), billing)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_net_poller_matches(poller, xrt_execution_tasks(), billing),
+        "a TCP read waits on the poller of its own execution");
     void *memory = NULL;
     XrtManagedStatus status = xrt_managed_metadata_allocate(billing, sizeof(XrtTcpRead), &memory);
     if (status != XRT_MANAGED_OK) return status;
@@ -51,16 +52,21 @@ XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **empty, XrtNetPoller *po
         XR_CHECK(!owner->reader && owner->descriptor != XR_INVALID_SOCKET, "a usable TCP connection owns one socket");
         /* Connect and accept hand over native-width sockets. Set nonblocking
          * explicitly before a worker can invoke recv on either provenance. */
-        status = XRT_MANAGED_ARGUMENT;
+        read->connection = header;
+        status = XRT_MANAGED_OK;
         if (xr_socket_set_nonblocking(owner->descriptor) == 0) {
             if (owner->deadlines.read_ms && owner->deadlines.read_ms < read->deadline)
                 read->deadline = owner->deadlines.read_ms;
-            read->connection = header;
             read->descriptor = owner->descriptor;
             owner->descriptor = XR_INVALID_SOCKET;
             owner->reader = read;
             owner->transport = CONNECT_READING;
-            status = XRT_MANAGED_OK;
+        } else {
+            /* The host refused the socket mode: the read fails like any
+             * other socket error and the connection keeps its socket. */
+            read->result.outcome = XRT_TCP_READ_IO;
+            read->complete = true;
+            owner->last_code = XR_NETERR_IO;
         }
     } else if (owner->transport == CONNECT_CLOSED) {
         read->connection = header;
@@ -205,7 +211,7 @@ XR_FUNC void xrt_tcp_read_drop(XrtTcpRead **owned) {
 }
 
 XR_FUNC XrtManagedStatus xrt_tcp_read_finish(XrtTcpRead **owned, XrtTcpReadResult *out) {
-    if (!owned || !*owned || !out || !(*owned)->complete) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owned && *owned && out && (*owned)->complete, "a TCP read is finished once after it completed");
     XrtTcpRead *read = *owned;
     XrtManagedStatus status = read->status;
     if (status == XRT_MANAGED_OK) *out = read->result;

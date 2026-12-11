@@ -59,7 +59,7 @@ static size_t array_bytes(size_t prefix, size_t stride, size_t capacity) {
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_growth_capacity(size_t prefix, size_t current,
     size_t required, size_t stride, size_t *output) {
-    if (!stride || !output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(stride && output, "a growth names its stride and its output");
     size_t maximum = (SIZE_MAX - prefix) / stride;
     if (maximum > INT64_MAX) maximum = INT64_MAX;
     if (required > maximum) return XRT_MANAGED_OVERFLOW;
@@ -219,7 +219,7 @@ static void array_inline_dynamic_drop(XrtManagedHeader *owner, void *plan) {
 static XrtManagedStatus array_inline_dynamic_owners(XrtManagedHeader *owner, void *plan,
     XrtManagedOwnerVisitor visit, void *context) {
     const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
-    if (array->length > array->capacity) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(array->length <= array->capacity, "a live Array keeps its length within capacity");
     size_t stride;
     unsigned char *row = array_inline_dynamic_rows(owner, plan, &stride);
     for (size_t i = 0; i < array->length; ++i) {
@@ -281,17 +281,14 @@ XR_FUNCDEF void xrt_array_json_inputs_drop(XrtJsonArrayInputs *inputs) {
 XR_FUNCDEF XrtManagedStatus xrt_array_json_inputs_pin(const void *rows, size_t count,
     XrtJsonArrayInputs *inputs) {
     const size_t stride = json_array_stride();
-    if (inputs->rows || inputs->count || (count && (!rows || (uintptr_t)rows % alignof(uint64_t))))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(!inputs->rows && !inputs->count && (!count || (rows && !((uintptr_t)rows % alignof(uint64_t)))),
+        "JSON rows are aligned and pinned into empty inputs");
     if (count > SIZE_MAX / stride) return XRT_MANAGED_OVERFLOW;
     inputs->rows = rows;
     while (inputs->count < count) {
         const unsigned char *row = inputs->rows + inputs->count * stride;
         XrtManagedHeader *owner = json_array_row_owner(row);
-        if (!xrt_value_json_input_valid(NULL, row)) {
-            xrt_array_json_inputs_drop(inputs);
-            return XRT_MANAGED_ARGUMENT;
-        }
+        XRT_PROVEN(xrt_value_json_input_valid(NULL, row), "compiled code passes admitted JSON values");
         if (owner && !xrt_managed_retain(owner)) {
             xrt_array_json_inputs_drop(inputs);
             return XRT_MANAGED_REFCOUNT;
@@ -312,10 +309,10 @@ static const XrtRuntimeTypeSpec *array_inline_type(XrtManagedOps *ops, XrtValueP
 
 static XrtManagedStatus array_inline_json_create(XrtManagedOps *ops, const XrtRuntimeTypeSpec *spec,
     size_t capacity, XrtJsonArrayInputs *inputs, XrtManagedHeader **empty) {
-    if (inputs->count > capacity) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(inputs->count <= capacity, "pinned JSON rows fit the requested capacity");
     for (size_t row = 0; row < inputs->count; ++row)
-        if (!xrt_value_json_input_valid(spec->code.context, inputs->rows + row * spec->stride))
-            return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(xrt_value_json_input_valid(spec->code.context, inputs->rows + row * spec->stride),
+            "pinned JSON rows are values of the Array element");
     size_t bytes = array_bytes(spec->fixed_size, spec->stride, capacity);
     if (!bytes) return XRT_MANAGED_OVERFLOW;
     XrtManagedPending pending = {0};
@@ -356,7 +353,7 @@ static XrtManagedStatus array_inline_dynamic_create(XrtManagedOps *ops, const Xr
     return array_finish(&pending, count, XRT_MANAGED_OK, empty);
 }
 
-static bool array_inline_matrix_row_valid(XrtValueKind kind, const void *row) {
+XR_UNUSED static bool array_inline_matrix_row_valid(XrtValueKind kind, const void *row) {
     XrtManagedHeader *owner = NULL;
     memcpy(&owner, row, sizeof(owner));
     switch (kind) {
@@ -422,15 +419,15 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(
     }
     if (element.kind == XRT_VALUE_SUM && !element.json_scalar) {
         for (size_t row = 0; row < count; ++row)
-            if (!xrt_array_backing_sum_row_valid(&element, (const unsigned char *)rows + row * spec->stride))
-                return XRT_MANAGED_ARGUMENT;
+            XRT_PROVEN(xrt_array_backing_sum_row_valid(&element, (const unsigned char *)rows + row * spec->stride),
+                "enum rows carry a declared variant of the element");
     }
     if (element.dynamic_owners)
         return array_inline_dynamic_create(ops, spec, rows, count, capacity, bytes, empty);
     if (xrt_value_kind_is_matrix_row(element.kind)) {
         for (size_t row = 0; row < count; ++row)
-            if (!array_inline_matrix_row_valid(element.kind, (const unsigned char *)rows + row * spec->stride))
-                return XRT_MANAGED_ARGUMENT;
+            XRT_PROVEN(array_inline_matrix_row_valid(element.kind, (const unsigned char *)rows + row * spec->stride),
+                "matrix rows are Arrays of the row family");
     }
     XrtManagedPending pending = {0};
     status = array_prepare(ops, bytes, capacity, &pending);
@@ -458,7 +455,7 @@ static XrtManagedStatus array_json_project_initialize(XrtManagedHeader *pending,
         const void *row = NULL;
         XrtManagedStatus status = projection->next(projection->context,&row);
         if (status != XRT_MANAGED_OK) return status;
-        if (!row) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(row, "a JSON projection yields a row for each counted element");
         status = xrt_value_copy_empty(projection->element,row,
             (unsigned char *)array + layout->fixed_size + i * layout->stride);
         if (status != XRT_MANAGED_OK) return status;
@@ -467,7 +464,7 @@ static XrtManagedStatus array_json_project_initialize(XrtManagedHeader *pending,
     const void *row = NULL;
     XrtManagedStatus status = projection->next(projection->context,&row);
     if (status != XRT_MANAGED_OK) return status;
-    if (row) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(!row, "a JSON projection yields no rows beyond its count");
     return XRT_MANAGED_OK;
 }
 
@@ -646,11 +643,11 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
     bool enumeration = shape.kind == XRT_VALUE_SUM && !shape.json_scalar &&
         (xrt_value_spec_payloadless_sum(&shape) || xrt_value_plan_array_sum(&shape) ||
             xrt_value_plan_is_recursive_array_sum(element));
-    if (!row || layout->code.context != element || (!xrt_value_kind_has_fields(shape.kind) &&
-        !xrt_value_plan_nested_array_element(&shape) && !enumeration) ||
-        (enumeration && !xrt_array_backing_sum_row_valid(&shape, row)) ||
-        (xrt_value_kind_is_matrix_row(shape.kind) && !array_inline_matrix_row_valid(shape.kind, row)))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(row && layout->code.context == element && (xrt_value_kind_has_fields(shape.kind) ||
+        xrt_value_plan_nested_array_element(&shape) || enumeration) &&
+        (!enumeration || xrt_array_backing_sum_row_valid(&shape, row)) &&
+        (!xrt_value_kind_is_matrix_row(shape.kind) || array_inline_matrix_row_valid(shape.kind, row)),
+        "an aggregate append names an admitted row of the Array's element");
     return inline_array_edit(binding, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
 }
 
@@ -658,8 +655,9 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_edit_pinned(XrtPlace binding,
     XrtManagedOps *ops, const XrtJsonArrayInputs *input, bool setting, int64_t index) {
     XrtValuePlanSpec element;
     const XrtRuntimeTypeSpec *layout = array_inline_type(ops, &element);
-    if (!input || input->count != 1 || !element.json_scalar ||
-        !xrt_value_json_input_valid(layout->code.context, input->rows)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(input && input->count == 1 && element.json_scalar &&
+        xrt_value_json_input_valid(layout->code.context, input->rows),
+        "a JSON Array edit names one pinned value of the element");
     return inline_array_edit(binding, ops, (InlineArrayEdit){.layout=layout,
         .row=input->rows, .row_owner=json_array_row_owner(input->rows), .setting=setting, .index=index});
 }

@@ -194,9 +194,9 @@ XRAY_API XrtBillingStats xrt_billing_owner_stats(XrtBillingOwner *owner) {
 
 XR_FUNCDEF XrtManagedStatus xrt_billing_track_live_values(XrtBillingOwner *owner,
     const XrtBillingOwner *parent) {
-    if (!owner || owner->live_values || (parent && !parent->live_values) ||
-        xr_signed_rc_read(&owner->references) != -1 || atomic_load(&owner->allocations) != 1)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner && !owner->live_values && (!parent || parent->live_values) &&
+        xr_signed_rc_read(&owner->references) == -1 && atomic_load(&owner->allocations) == 1,
+        "live tracking starts on a fresh unshared billing owner under a tracking parent");
     XrtLiveValueDomain *live = parent ? parent->live_values : NULL;
     if (live) {
         if (!xr_signed_rc_retain(&live->references)) return XRT_MANAGED_REFCOUNT;
@@ -590,21 +590,22 @@ XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_value(XrtBillingOwner *own
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_dynamic(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners payload_owners, XrtRuntimeTypePlan **output) {
-    if (!spec || !spec->drop_payload || spec->thaw_payload || !payload_owners) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(spec && spec->drop_payload && !spec->thaw_payload && payload_owners,
+        "a dynamic type drops and visits its payload owners");
     return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, payload_owners, NULL, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_shared_payload(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners payload_owners,
     XrtManagedSharePayload share_payload, XrtRuntimeTypePlan **output) {
-    if (!share_payload) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(share_payload, "a shared payload type names its share callback");
     XrtManagedStatus status = xrt_runtime_type_plan_new_dynamic(owner, spec, payload_owners, output);
     if (status == XRT_MANAGED_OK) (*output)->share_payload = share_payload;
     return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_tagged(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtManagedChildActive child_active, XrtRuntimeTypePlan **output) {
-    if (!spec || !child_active || (!spec->child_count && !spec->tail_child_count) ||
-        spec->drop_payload || spec->thaw_payload) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(spec && child_active && (spec->child_count || spec->tail_child_count) &&
+        !spec->drop_payload && !spec->thaw_payload, "a tagged type selects among its declared children");
     return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, NULL, child_active, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_synchronized(XrtBillingOwner *owner,

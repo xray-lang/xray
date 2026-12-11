@@ -333,12 +333,13 @@ static void pipe_transfer_retire(void *context) {
 
 static XrtManagedStatus pipe_transfer_begin(XrtPipeWait *output, int64_t token,
     XrOsPipeEnd end, const uint8_t *bytes, size_t length, uint32_t source) {
-    if (!output || output->request || output->ready || output->host_cancelled) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(output && !output->request && !output->ready && !output->host_cancelled,
+        "a pipe transfer starts from an empty wait");
     XrtScheduler *scheduler = xrt_execution_tasks();
     XrtBillingOwner *billing = NULL;
     XrtHostPipes *pipes = xrt_native_values_pipes(xrt_execution_resource_root(source), &billing);
     if (!pipes || token <= 0) return XRT_MANAGED_OK;
-    if (!scheduler) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(scheduler, "a pipe transfer runs inside a bound execution");
     const XrtHostExecutionControl *control = xrt_execution_host_control();
     if (control && !control->current(control->context)) {
         output->host_cancelled = true;
@@ -363,7 +364,9 @@ static XrtManagedStatus pipe_transfer_begin(XrtPipeWait *output, int64_t token,
         case XR_OS_IO_OUT_OF_MEMORY: return XRT_MANAGED_OOM;
         case XR_OS_IO_MEMORY_LIMIT: return XRT_MANAGED_LIMIT;
         case XR_OS_IO_OVERFLOW: return XRT_MANAGED_OVERFLOW;
-        default: return XRT_MANAGED_ARGUMENT;
+        /* A fixed-size request reports any other failure only after the
+         * execution's billing owner has closed. */
+        default: return XRT_MANAGED_CLOSED;
         }
     }
     if (!xrt_billing_owner_retain(billing)) {
@@ -398,7 +401,8 @@ static XrtManagedStatus pipe_transfer_begin(XrtPipeWait *output, int64_t token,
 
 XRAY_API XrtManagedStatus xrt_native_pipe_read_begin(XrtPipeWait *output,
     int64_t token, int64_t length, uint32_t source) {
-    if (!output || output->request || output->ready || output->host_cancelled) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(output && !output->request && !output->ready && !output->host_cancelled,
+        "a pipe read starts from an empty wait");
     if (length < 0) return XRT_MANAGED_OK;
 #if SIZE_MAX < INT64_MAX
     if ((uint64_t)length > SIZE_MAX) return XRT_MANAGED_OVERFLOW;
@@ -408,9 +412,10 @@ XRAY_API XrtManagedStatus xrt_native_pipe_read_begin(XrtPipeWait *output,
 
 XRAY_API XrtManagedStatus xrt_native_pipe_write_begin(XrtPipeWait *output,
     int64_t token, const XrtManagedHeader *bytes, uint32_t source) {
-    if (!xrt_backing_array_matches(bytes, XRT_BACKING_ARRAY_U8)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_array_matches(bytes, XRT_BACKING_ARRAY_U8) &&
+        ((const XrtArrayBacking *)bytes)->length <= ((const XrtArrayBacking *)bytes)->capacity,
+        "a pipe write sends a byte Array");
     const XrtArrayBacking *array = (const XrtArrayBacking *)bytes;
-    if (array->length > array->capacity) return XRT_MANAGED_ARGUMENT;
     if (array->length > INT64_MAX) return XRT_MANAGED_OVERFLOW;
     return pipe_transfer_begin(output, token, XR_OS_PIPE_WRITE, array->elements, array->length, source);
 }
@@ -479,8 +484,9 @@ static XrOsIoStatus pipe_transfer_finish(XrtPipeWait *output, uint32_t source) {
 XRAY_API XrtManagedHeader *xrt_native_pipe_read_finish(XrtPipeWait *output, uint32_t source) {
     XrtHostPipeTransfer *transfer = pipe_transfer_ready(output, source);
     XrtValueRoot *root = xrt_value_root_active();
-    XrtManagedStatus status = xrt_native_values_existing_root(root) && (!transfer || transfer->end == XR_OS_PIPE_READ) ?
-        XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_native_values_existing_root(root) && (!transfer || transfer->end == XR_OS_PIPE_READ),
+        "a pipe read finishes a read transfer inside a live root");
+    XrtManagedStatus status = XRT_MANAGED_OK;
     XrtManagedHeader *made = NULL;
     if (transfer && status == XRT_MANAGED_OK && pipe_transfer_status(transfer) == XR_OS_IO_OK &&
             transfer->cancelled.kind != XRT_TASK_CANCELLED) {
@@ -510,7 +516,7 @@ XRAY_API int64_t xrt_native_pipe_write_finish(XrtPipeWait *output, uint32_t sour
     XrOsPipeEnd end = transfer->end;
     size_t count = transfer->progress.count;
     XrOsIoStatus host = pipe_transfer_finish(output, source);
-    if (end != XR_OS_PIPE_WRITE) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(end == XR_OS_PIPE_WRITE, "a pipe write finishes a write transfer");
     if (host == XR_OS_IO_END) return -1;
     if (host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(host), source);
     if (count > INT64_MAX) xrt_native_managed_failure(XRT_MANAGED_OVERFLOW, source);

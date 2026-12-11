@@ -159,8 +159,8 @@ static void task_call_start(void *context) {
 
 XRAY_API XrtTaskStep xrt_native_task_start_caller(XrtTaskStep (*start)(void *), void *context,
     size_t size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty, uint32_t source) {
-    if (!start || !empty || *empty || !resume || !drop || size < sizeof(XrtTaskCaller))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(start && empty && !*empty && resume && drop && size >= sizeof(XrtTaskCaller),
+        "a task call starts with its entry, resume, drop and an empty caller frame");
     TaskCallAllocation allocation = {0};
     XrtManagedStatus status = task_call_allocate(&allocation, size);
     if (status != XRT_MANAGED_OK) {
@@ -171,12 +171,11 @@ XRAY_API XrtTaskStep xrt_native_task_start_caller(XrtTaskStep (*start)(void *), 
     XrtExecutionFailure failure = {0};
     bool returned = xrt_execution_task_guard(task_call_start, &call, &failure);
     XrtTaskStep child = call.step;
-    if (!returned || !child.wait_for || !child.resume) {
+    XRT_PROVEN(!returned || !child.wait_for || child.resume, "a suspended first step names its resume");
+    if (!returned || !child.wait_for) {
         task_call_release_reserved(allocation);
         if (!returned) xrt_execution_rethrow_take(&failure);
-        if (!child.wait_for) return child;
-        if (child.drop_frame) child.drop_frame(child.frame);
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+        return child;
     }
     if (child.resume == task_call_resume) {
         /* The child already owns its chain. Linking never allocates after a
@@ -222,13 +221,13 @@ static void native_unit_turn(void *context) {
     NativeUnitTurn *turn = context;
     const XrtTaskStep *inner = &turn->guard->inner;
     turn->next = turn->start ? turn->start(turn->context) : inner->resume(inner->frame, turn->input);
-    if (turn->next.wait_for && turn->next.resume) return;
-    if (!turn->next.wait_for) {
-        if (xrt_task_managed_kind(turn->next.result.kind)) xrt_managed_drop(turn->next.result.managed);
-        xrt_native_task_check_result(turn->next.result, turn->guard->source);
-        if (turn->next.result.kind == XRT_TASK_VALUE) return;
+    if (turn->next.wait_for) {
+        XRT_PROVEN(turn->next.resume, "a suspended guarded unit step names its resume");
+        return;
     }
-    xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, turn->guard->source);
+    if (xrt_task_managed_kind(turn->next.result.kind)) xrt_managed_drop(turn->next.result.managed);
+    xrt_native_task_check_result(turn->next.result, turn->guard->source);
+    XRT_PROVEN(turn->next.result.kind == XRT_TASK_VALUE, "a finished guarded unit step returns a unit value");
 }
 
 static XrtTaskStep native_unit_step_resume(void *data, XrtTaskResult input);
@@ -294,10 +293,8 @@ XR_FUNC XrtTaskStep xrt_task_guarded_unit_step(XrtTaskStep (*start)(void *), voi
 XR_FUNC XrtTaskStep xrt_task_guarded_unit_start_caller(XrtTaskStep (*start)(void *), void *context,
     size_t size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty, XrtManagedHeader *cell, uint32_t source) {
     NativeGuardedUnit *guard = native_unit_reserve(cell, source);
-    if (!empty || *empty || !resume || !drop || size < sizeof(XrtTaskCaller)) {
-        native_unit_step_drop(guard);
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    }
+    XRT_PROVEN(empty && !*empty && resume && drop && size >= sizeof(XrtTaskCaller),
+        "a guarded task call has its resume, drop and an empty caller frame");
     NativeUnitTurn turn = {.guard=guard, .start=start, .context=context};
     XrtManagedStatus status = task_call_allocate(&turn.reservation, size);
     if (status != XRT_MANAGED_OK) {

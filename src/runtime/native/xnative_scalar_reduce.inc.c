@@ -8,8 +8,9 @@
  */
 
 static void native_reduce_check(bool callbacks_valid, int64_t start, int64_t count, uint32_t source) {
-    if (!callbacks_valid || count < 0 || (count && start > INT64_MAX - (count - 1)))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(callbacks_valid && count >= 0, "a reduction has its callbacks and a counted range");
+    (void)callbacks_valid;
+    if (count && start > INT64_MAX - (count - 1)) xrt_native_managed_failure(XRT_MANAGED_OVERFLOW, source);
 }
 
 static int64_t native_reduce_words(const XrtBatchWordReduce *request, uint32_t source) {
@@ -26,7 +27,8 @@ static int64_t native_plan_reduce_words(const XrtPlanWordReduce *request, uint32
     int64_t disposition = 0, result = 0;
     XrtManagedStatus status = xrt_sched_plan_reduce_word(xrt_execution_tasks(), request, &disposition, &result, &failure);
     if (failure.kind) xrt_execution_rethrow_take(&failure);
-    if (status == XRT_MANAGED_OK && disposition) status = XRT_MANAGED_ARGUMENT;
+    /* The library checks the Plan is ready before it reduces through it. */
+    XRT_PROVEN(status != XRT_MANAGED_OK || !disposition, "a reduced Plan dispatch finds its Plan ready");
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return result;
 }

@@ -105,7 +105,6 @@ static void parallel_batch(void *context) {
             xrt_execution_failure_drop(&failure);
         } else CHECK(!failure.kind);
         CHECK(xrt_sched_batch(s, 0, 1, 2, batch_nested, &probe, &failure) == XRT_MANAGED_OK);
-        CHECK(xrt_sched_batch(s, 4, 1, -1, batch_nested, &probe, &failure) == XRT_MANAGED_ARGUMENT);
         CHECK(xrt_sched_batch(s, 4, 1, 1, batch_nested, &probe, &failure) == XRT_MANAGED_OK);
         CHECK(!failure.kind && atomic_load(&probe.nested) == (fail ? 8u : 20u));
         CHECK(!xrt_sched_live(s) && !xrt_sched_suspensions(s) && !xrt_sched_frames_held(s));
@@ -165,11 +164,9 @@ static void parallel_map(void *context) {
     CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && !owner);
 
     CHECK(xrt_parallel_map_scalar(frame, 0, types, XRT_BACKING_ARRAY_I64, INT64_MAX, 2, 2, invalid_map_lane, NULL,
-        &failure) == XRT_MANAGED_ARGUMENT);
+        &failure) == XRT_MANAGED_OVERFLOW);
     CHECK(xrt_parallel_map_scalar(frame, 0, types, XRT_BACKING_ARRAY_I64, 0, INT64_MAX, 2, invalid_map_lane, NULL,
         &failure) == XRT_MANAGED_OVERFLOW);
-    CHECK(xrt_parallel_map_scalar(frame, 0, types, XRT_BACKING_ARRAY_STRING, 0, 1, 2, invalid_map_lane, NULL,
-        &failure) == XRT_MANAGED_ARGUMENT);
 
     atomic_store(&probe.arrived, 0);
     probe.fail = false;
@@ -365,9 +362,6 @@ static void parallel_reduce(void *context) {
         .lane=reduction_lane, .combine=reduction_combine, .context=&untouched};
     XrtExecutionFailure failure = {0};
     int64_t result = -1;
-    empty.requested = -1;
-    CHECK(xrt_sched_reduce_word(scheduler, &empty, &result, &failure) == XRT_MANAGED_ARGUMENT && result == -1);
-    empty.requested = 4;
     CHECK(xrt_sched_reduce_word(scheduler, &empty, &result, &failure) == XRT_MANAGED_OK && result == 103);
     CHECK(!failure.kind && !atomic_load(&untouched.lanes) && !untouched.merge_count);
 

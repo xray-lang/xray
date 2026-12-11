@@ -96,10 +96,9 @@ static XrtManagedStatus task_array_publication_owners(XrtManagedHeader *owner, v
     (void)visitor;
     const XrtTaskArrayDomain *domain = context;
     const XrtScheduler *s = xrt_execution_tasks();
-    if (!s) return XRT_MANAGED_ARGUMENT;
-    const XrtTaskArrayDomain *registered = atomic_load_explicit(
-        &s->task_arrays[task_array_family(domain->kind)], memory_order_acquire);
-    return domain == registered ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s && domain == atomic_load_explicit(&s->task_arrays[task_array_family(domain->kind)],
+        memory_order_acquire), "only the origin execution publishes its own Task Array");
+    return XRT_MANAGED_OK;
 }
 static void task_array_share_payload(void *context) {
     const XrtTaskArrayDomain *domain = context;
@@ -174,8 +173,8 @@ static void task_array_detach(XrtScheduler *s) {
     }
 }
 static XrtManagedStatus task_array_append_row(XrtScheduler *s, XrtArrayBacking *array, XrtTaskHandle id) {
-    if (!id || id == XRT_TASK_PARKED || id == XRT_TASK_YIELD || id->scheduler != s)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(id && id != XRT_TASK_PARKED && id != XRT_TASK_YIELD && id->scheduler == s,
+        "a Task Array row is a task handle of its own scheduler");
     XrtManagedStatus status = xrt_sched_retain(s,id);
     if (status == XRT_MANAGED_OK) {
         memcpy(array->elements + array->length * sizeof(id), &id, sizeof(id));

@@ -83,7 +83,6 @@ static void managed_server_execution(void *userdata) {
     XrtTlsConnectInput input = {.connection=owner,.connection_plan=connection.plan,.context=policy,
         .context_plan=certificate.plan,.peer={.deadline_ms=deadline}};
     XrtTlsConnect pending = {0};
-    CHECK(xrt_tls_connect_begin(&input, &pending, &status) == XRT_MANAGED_ARGUMENT && !pending.stream);
     xr_socket_t raw = XR_INVALID_SOCKET;
     CHECK(xrt_connect_socket_borrow(owner, connection.plan, &raw) && raw != XR_INVALID_SOCKET);
     CHECK(xrt_tls_accept_begin(&input, &pending, &status) == XRT_MANAGED_OK && status == XR_OS_TLS_PREPARED);
@@ -92,9 +91,6 @@ static void managed_server_execution(void *userdata) {
     CHECK(xrt_managed_slot_drop(frame, 0) == XRT_MANAGED_OK && xrt_billing_finalizer_count(billing) == 1);
     XrtNetPoller *poller = NULL;
     CHECK(xrt_net_poller_new(scheduler, billing, &poller) == XRT_MANAGED_OK);
-    XrtTlsHandshakeTask rejected = {0};
-    CHECK(xrt_tls_handshake_task_adopt(&rejected, poller, &pending, listener.plan) == XRT_MANAGED_ARGUMENT);
-    CHECK(!rejected.poller && xrt_tls_connect_poll_socket(&pending) == raw);
     const TlsHandshakeAction action = !strcmp(probe->mode, "server-close") ? CLOSE_HANDSHAKE :
         !strcmp(probe->mode, "server-cancel") ? CANCEL_HANDSHAKE : KEEP_HANDSHAKE;
     status = consume_tls_handshake(poller, &pending, connection.plan, action, "server-armed");

@@ -89,9 +89,6 @@ static void check_reused_tls_read(TlsReadProbe *probe, XrtNetPoller *poller, Xrt
     const XrtValuePlan *plan, XrtScheduler *scheduler) {
     const uint8_t first[] = {0xff, 0x80, 0, 0x41};
     CHECK(probe->result.count == sizeof(first) && !memcmp(probe->bytes, first, sizeof(first)));
-    XrtTlsReadResult duplicate = {.outcome=XR_OS_TLS_INVALID,.count=20};
-    CHECK(xrt_tls_read_task_finish(&probe->operation, probe->bytes, sizeof(probe->bytes), &duplicate) == XRT_MANAGED_ARGUMENT);
-    CHECK(duplicate.outcome == XR_OS_TLS_INVALID && duplicate.count == 20);
 
     xrt_tls_read_task_drop(&probe->operation);
     CHECK(xrt_tls_read_task_begin(&probe->operation, poller, owner, plan, sizeof(probe->bytes),
@@ -130,11 +127,7 @@ static void consume_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, cons
     uint64_t deadline = operation_deadline();
     if (timeout) deadline = xr_time_monotonic_ms() + 350;
     if (alias_close) deadline = UINT64_MAX;
-    CHECK(xrt_tls_read_task_begin(&probe.operation, poller, owner, plan, 0, deadline) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_tls_read_task_begin(&probe.operation, poller, owner, plan, sizeof(probe.bytes), 0) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_tls_read_task_begin(&probe.operation, poller, owner, plan, sizeof(probe.bytes), deadline) == XRT_MANAGED_OK);
-    CHECK(xrt_tls_read_task_finish(&probe.operation, probe.bytes, sizeof(probe.bytes), &probe.result) == XRT_MANAGED_ARGUMENT);
-    CHECK(!memcmp(probe.bytes, untouched_tls_buffer, sizeof(probe.bytes)));
     XrtTlsReadTask competing = {0};
     CHECK(xrt_tls_read_task_begin(&competing, poller, owner, plan, 1, operation_deadline()) == XRT_MANAGED_CLOSED);
     if (!strcmp(mode, "managed-async-abandon-read")) {
@@ -184,9 +177,6 @@ static void consume_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, cons
         }
     }
     CHECK(xrt_tls_stream_poll_socket(probe.operation.stream) == XR_INVALID_SOCKET);
-    XrtTlsReadResult duplicate = {.outcome=XR_OS_TLS_INVALID,.count=20};
-    CHECK(xrt_tls_read_task_finish(&probe.operation, probe.bytes, sizeof(probe.bytes), &duplicate) == XRT_MANAGED_ARGUMENT);
-    CHECK(duplicate.outcome == XR_OS_TLS_INVALID && duplicate.count == 20);
     CHECK(!xrt_billing_finalizer_count(billing));
     CHECK(xrt_sched_release(scheduler, probe.consumer) == XRT_MANAGED_OK);
     xrt_tls_read_task_drop(&probe.operation);
@@ -262,7 +252,6 @@ static XrOsTlsStatus consume_tls_handshake(XrtNetPoller *poller, XrtTlsConnect *
     TlsHandshakeProbe probe = {.connection=pending->upgrade.connection,.plan=plan,.action=action,.notice=notice};
     atomic_init(&probe.armed, false);
     XrtScheduler *scheduler = xrt_execution_tasks();
-    CHECK(xrt_tls_connect_publish(pending) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_tls_handshake_task_adopt(&probe.operation, poller, pending, plan) == XRT_MANAGED_OK);
     CHECK(!pending->stream && !pending->upgrade.connection);
     CHECK(xrt_sched_spawn(scheduler, start_tls_handshake, &probe, 0, NULL, 0, &probe.consumer) == XRT_MANAGED_OK);
@@ -337,11 +326,7 @@ static void managed_execution(void *userdata) {
     XrtValuePlan *certificate_plan = tls_test_class(billing, payload, XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE);
     XrtValuePlan *connection_plan = tls_test_class(billing, payload, XR_NATIVE_DECLARATION_NET_CONN_STORAGE);
     XrtBoundClass certificate = {.plan=certificate_plan}, connection = {.plan=connection_plan};
-    XrtValuePlan *wrong = tls_test_class(billing, payload, XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE);
     xrt_value_plan_drop(payload);
-    XrtManagedOps *refused = NULL;
-    CHECK(xrt_tls_context_bind(billing, connection.plan, &refused) == XRT_MANAGED_ARGUMENT && !refused);
-    CHECK(xrt_class_backing_bind(billing, certificate.plan, &refused) == XRT_MANAGED_ARGUMENT && !refused);
     CHECK(xrt_tls_context_bind(billing, certificate.plan, &certificate.ops) == XRT_MANAGED_OK);
     CHECK(xrt_class_backing_bind(billing, connection.plan, &connection.ops) == XRT_MANAGED_OK);
 
@@ -384,12 +369,10 @@ static void managed_execution(void *userdata) {
 
     const uint64_t deadline = operation_deadline();
     XrtTlsConnectInput input = {.connection=owner,.connection_plan=connection.plan,.context=policy_owner,
-        .context_plan=wrong,.peer={.hostname=probe->host,.hostname_length=strlen(probe->host),.deadline_ms=deadline}};
+        .context_plan=certificate.plan,.peer={.hostname=probe->host,.hostname_length=strlen(probe->host),.deadline_ms=deadline}};
     XrtTlsConnect pending = {0};
-    CHECK(xrt_tls_connect_begin(&input, &pending, &tls_status) == XRT_MANAGED_ARGUMENT);
     xr_socket_t raw = XR_INVALID_SOCKET;
     CHECK(xrt_connect_socket_borrow(owner, connection.plan, &raw) && raw != XR_INVALID_SOCKET);
-    input.context_plan = certificate.plan;
     xrt_billing_owner_fail_after(billing, 0);
     CHECK(xrt_tls_connect_begin(&input, &pending, &tls_status) == XRT_MANAGED_OOM && !pending.stream);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
@@ -442,7 +425,6 @@ static void managed_execution(void *userdata) {
     xrt_managed_ops_drop(connection.ops);
     xrt_value_plan_drop(certificate_plan);
     xrt_value_plan_drop(connection_plan);
-    xrt_value_plan_drop(wrong);
 }
 
 static void run_managed(uint16_t port, const char *host, const char *ca, const char *mode, bool ordinary_workers) {

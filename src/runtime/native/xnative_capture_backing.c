@@ -109,8 +109,12 @@ static bool json_environment_child_active(const XrtManagedHeader *owner, size_t 
 
 static XrtManagedStatus json_environment_bind(XrtCaptureType *type, size_t count, size_t *offsets) {
     const XrtValuePlanSpec *shape = &type->shape;
-    if (!count || sizeof(XrtManagedHeader) % shape->alignment ||
-        !json_environment_offsets(shape, count, offsets, NULL)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(count && !(sizeof(XrtManagedHeader) % shape->alignment),
+        "a JSON environment has owner lanes and a header-compatible alignment");
+    /* The merge fills offsets, so it runs outside the proof. */
+    bool merged = json_environment_offsets(shape, count, offsets, NULL);
+    XRT_PROVEN(merged, "the JSON lanes and fixed owners fill exactly the counted children");
+    (void)merged;
     XrtRuntimeTypeSpec physical = {.fixed_size=type->object_bytes,
         .alignment=shape->alignment > alignof(XrtManagedHeader) ? shape->alignment : alignof(XrtManagedHeader),
         .capacity_offset=SIZE_MAX, .child_offsets=offsets, .child_count=count,

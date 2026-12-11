@@ -855,8 +855,9 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
         size_t length=0;
         if (field->kind==XRT_VALUE_CLASS) {
             XrtErrorText measure={.capacity=SIZE_MAX};
-            if (!error_class(&scan,image,id,plans,value+offset,(XrValueFormatSink){&measure,error_text_write}))
-                return XRT_MANAGED_ARGUMENT;
+            bool measured=error_class(&scan,image,id,plans,value+offset,(XrValueFormatSink){&measure,error_text_write});
+            XRT_PROVEN(measured, "compiled error metadata describes each class field");
+            (void)measured;
             length=measure.count;
         } else if (field->kind==XRT_VALUE_STRING) {
             const XrtStringBacking *string=error_string(value,offset);

@@ -554,9 +554,8 @@ static void local_byte_sender_array_state(void) {
         int64_t token;
         XrtManagedHeader *sender;
     } Route;
-    Audit audit = {0}, foreign_audit = {0};
+    Audit audit = {0};
     XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
-    XrtBillingOwner *foreign_billing = billing_new(&foreign_audit, SIZE_MAX);
     const size_t owner_offsets[] = {0, offsetof(Route, sender)};
     const XrtValueImageSlot route_fields[] = {
         {.type=1,.offset=offsetof(Route,token),.name_length=5},
@@ -572,12 +571,9 @@ static void local_byte_sender_array_state(void) {
     const XrtValueImage route_image = {.types=route_types,.type_count=4,.slots=route_fields,.slot_count=2,
         .owned_offsets=owner_offsets,.owned_count=2,.names="tokensender",.name_bytes=11};
     const XrtModuleSpec module = {0};
-    XrtModuleSlotSpec slot = {0,4,0,0,sizeof(void *),alignof(void *)};
+    const XrtModuleSlotSpec slot = {0,4,XRT_MODULE_SLOT_MUTABLE,0,sizeof(void *),alignof(void *)};
     const XrtModuleLayoutSpec spec = {&route_image,&module,1,NULL,0,&slot,1,sizeof(void *),alignof(void *)};
     XrtModuleLayout *layout = NULL, *other_layout = NULL;
-    BAD(xrt_module_layout_new(billing, &spec, (XrtManagedLease){0}, &layout));
-    CHECK(!layout);
-    slot.flags = XRT_MODULE_SLOT_MUTABLE;
     OK(xrt_module_layout_new(billing, &spec, (XrtManagedLease){0}, &layout));
     OK(xrt_module_layout_new(billing, &spec, (XrtManagedLease){0}, &other_layout));
     XrtModuleState *state = NULL;
@@ -590,20 +586,17 @@ static void local_byte_sender_array_state(void) {
         .alignment=alignof(void *),.owned_offsets=owner_offsets,.owned_count=1};
     XrtValuePlan *byte_plan = NULL;
     OK(xrt_value_plan_new(billing, &byte_spec, &byte_plan));
-    XrtChannelTypes local_types = {0}, foreign_types = {0};
+    XrtChannelTypes local_types = {0};
     OK(xrt_channel_types_init(billing, &local_types));
-    OK(xrt_channel_types_init(foreign_billing, &foreign_types));
-    XrtChannelPair local = {0}, foreign = {0};
+    XrtChannelPair local = {0};
     OK(xrt_channel_new(&local_types, byte_plan, 1, 1, &local));
-    OK(xrt_channel_new(&foreign_types, byte_plan, 1, 1, &foreign));
 
     XrtManagedRoot *root = NULL;
     XrtManagedFrame *frame = NULL;
     OK(xrt_managed_root_new(billing, &root));
     OK(xrt_managed_frame_enter(root, 5, &frame));
-    Route good = {7,local.sender}, bad = {9,foreign.sender};
+    Route good = {7,local.sender};
     OK(SLOT_INTO(frame, 0, xrt_array_backing_inline_create(binding.ops, &good, 1, 1, &slot_out)));
-    OK(SLOT_INTO(frame, 1, xrt_array_backing_inline_create(binding.ops, &bad, 1, 1, &slot_out)));
     OK(SLOT_INTO(frame, 2, xrt_array_backing_inline_create(other_binding.ops, &good, 1, 1, &slot_out)));
     OK(SLOT_INTO(frame, 3, xrt_array_backing_inline_create(binding.ops, NULL, 0, 0, &slot_out)));
     XrtManagedHeader *original = borrow(frame, 0), *empty = borrow(frame, 3);
@@ -615,10 +608,6 @@ static void local_byte_sender_array_state(void) {
     XrtExternalOwner external;
     OK(xrt_module_external_owner(ref, 0, &external));
     XrtPlace binding_place = {.external=&external,.nulls=XRT_PLACE_NONNULL};
-    const XrtManagedHeader *borrowed = NULL;
-    BAD(xrt_place_borrow(binding_place, &borrowed));
-    BAD(xrt_place_copy_replace(binding_place,
-        (XrtPlace){.frame=frame,.slot=1,.nulls=XRT_PLACE_NONNULL}, NULL));
     OK(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=4,.nulls=XRT_PLACE_NULLABLE}, binding_place, NULL));
     CHECK(borrow(frame, 4) == original);
     const XrtBillingStats before = xrt_billing_owner_stats(billing);
@@ -637,22 +626,15 @@ static void local_byte_sender_array_state(void) {
     xrt_managed_drop(snapshot);
     OK(xrt_channel_is_closed(local.receiver, &closed));
     CHECK(closed);
-    OK(xrt_channel_is_closed(foreign.receiver, &closed));
-    CHECK(!closed);
     xrt_module_state_drop(&state);
     OK(xrt_managed_root_destroy(&root));
     xrt_managed_drop(local.receiver);
-    xrt_managed_drop(foreign.sender);
-    xrt_managed_drop(foreign.receiver);
     xrt_value_plan_drop(byte_plan);
     xrt_channel_types_drop(&local_types);
-    xrt_channel_types_drop(&foreign_types);
     xrt_module_layout_drop(&layout);
     xrt_module_layout_drop(&other_layout);
     xrt_billing_owner_drop(billing);
-    xrt_billing_owner_drop(foreign_billing);
-    CHECK(!audit.leases && !audit.bytes && !audit.blocks &&
-        !foreign_audit.leases && !foreign_audit.bytes && !foreign_audit.blocks);
+    CHECK(!audit.leases && !audit.bytes && !audit.blocks);
 }
 
 static void allocation_failures(void) {

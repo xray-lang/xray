@@ -29,7 +29,7 @@ static XrtTask *thread_of(XrtScheduler *s, XrtTaskHandle id) {
 
 static XrtManagedStatus sched_thread_wait(XrtScheduler *s, XrtTaskHandle id, uint32_t source) {
     XrtTask *t = thread_of(s, id);
-    if (!t) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(t, "a thread handle names a live thread of its execution");
     if (atomic_load_explicit(&t->state, memory_order_acquire) == TASK_DONE) return XRT_MANAGED_OK;
     XrtBlockingCall call = {.operation = "Thread.join", .policy = XRT_BLOCKING_EAGER, .source_id = source};
     xrt_blocking_enter(&call);

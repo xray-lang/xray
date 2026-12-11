@@ -93,8 +93,8 @@ static XR_AINLINE bool sched_batch_work(XrtScheduler *s, XrtRunner *self) {
 
 static XrtManagedStatus sched_batch(XrtScheduler *s, XrtBatch *batch, uint64_t grain,
     int64_t requested, XrtExecutionFailure *failure) {
-    if (!s || xrt_execution_tasks() != s || !grain || requested < 0 || !batch->callback ||
-        !failure || failure->kind) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s && xrt_execution_tasks() == s && grain && requested >= 0 && batch->callback &&
+        failure && !failure->kind, "a batch runs on its own execution with a lane body and an empty failure");
     if (!batch->count) return XRT_MANAGED_OK;
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
@@ -168,7 +168,8 @@ static void batch_reduce_merge(void *context) {
 
 XR_FUNC XrtManagedStatus xrt_sched_reduce_word(XrtScheduler *scheduler, const XrtBatchWordReduce *request,
     int64_t *result, XrtExecutionFailure *failure) {
-    if (!request || !result || !request->lane || !request->combine) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(request && result && request->lane && request->combine,
+        "a word reduction names its lane body, its combiner and its output");
     XrtBatchWordPartials partials;
     partials.request = request;
     XrtBatch batch = {.callback=batch_reduce_lane, .context=&partials, .count=request->count};
@@ -200,8 +201,8 @@ static void parallel_range_lane(void *context, uint32_t lane, uint64_t begin, ui
 
 XRAY_API void xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers,
     void (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source) {
-    if (!body || count < 0 || (count && start > INT64_MAX - (count - 1)))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(body && count >= 0 && (!count || start <= INT64_MAX - (count - 1)),
+        "a parallel range has a body and a count that Range keeps inside i64");
     XrtParallelRange range = {start, body, environment};
     XrtExecutionFailure failure = {0};
     XrtManagedStatus status = xrt_sched_batch(xrt_execution_tasks(), (uint64_t)count, 128, workers,

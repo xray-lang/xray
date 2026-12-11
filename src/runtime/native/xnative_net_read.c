@@ -7,6 +7,7 @@
 #include "base/xchecks.h"
 #include "xnative_array_backing.h"
 #include "xnative_task_record.h"
+#include "xnative_status.h"
 
 typedef struct XrtNativeTcpReadRequest {
     XrtBillingOwner *billing;
@@ -49,17 +50,19 @@ static XrtTaskHandle tcp_read_step(XrtNativeTcpReadRequest *request, XrtTaskResu
 
 XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin(XrtNativeTcpReadWait *wait, const XrtNativeTcpReadCall *call,
     const XrtValuePlan *plan, uint32_t source) {
-    if (!wait || wait->request || wait->ready || !call || !call->connection || call->maximum <= 0 ||
-        call->deadline_ms < 0 || !xrt_class_backing_matches(call->connection, plan)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(wait && !wait->request && !wait->ready && call && call->connection &&
+        xrt_class_backing_matches(call->connection, plan), "a TCP read starts from an empty wait with a connection");
+    XRT_PROVEN(call->maximum > 0 && call->deadline_ms >= 0,
+        "a governed TCP read passes a positive maximum and a non-negative deadline");
     const size_t capacity = (size_t)call->maximum;
     if ((uint64_t)capacity != (uint64_t)call->maximum) return XRT_MANAGED_OVERFLOW;
     XrtValueRoot *values = xrt_value_root_active();
     XrtScheduler *scheduler = xrt_execution_tasks();
-    if (!values || values->implicit || !scheduler) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(values && !values->implicit && scheduler, "a TCP read runs inside a bound execution");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (call->connection->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(call->connection->ops->billing == billing, "a TCP read uses a connection of its own execution");
 
     void *memory = NULL;
     status = xrt_managed_metadata_allocate(billing, sizeof(XrtNativeTcpReadRequest), &memory);
@@ -91,7 +94,7 @@ XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin(XrtNativeTcpReadWait *wait, cons
 
 XRAY_API XrtManagedStatus xrt_native_net_tcp_read_begin(XrtNativeTcpReadWait *wait, const XrtNativeTcpReadCall *call,
     uint32_t source) {
-    if (!call) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(call, "a TCP read names its call");
     const XrtValuePlan *plan = NULL;
     XrtManagedStatus status = xrt_native_net_conn_plan(call->image, call->connection_type, call->connection, &plan);
     return status == XRT_MANAGED_OK ? xrt_net_tcp_read_begin(wait, call, plan, source) : status;
@@ -111,8 +114,8 @@ XRAY_API void xrt_native_net_tcp_read_drop(XrtNativeTcpReadWait *wait) {
 }
 
 XRAY_API XrtManagedHeader *xrt_native_net_tcp_read_finish(XrtNativeTcpReadWait *wait, uint32_t source) {
-    if (!wait || !wait->request || wait->ready || wait->request->scheduler != xrt_execution_tasks())
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(wait && wait->request && !wait->ready && wait->request->scheduler == xrt_execution_tasks(),
+        "a TCP read finishes a woken wait of its own execution");
     XrtNativeTcpReadRequest *request = wait->request;
     XrtTcpReadResult result = {.cancellation=request->cancellation};
     if (result.cancellation.kind == XRT_TASK_CANCELLED) {

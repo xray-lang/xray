@@ -31,21 +31,21 @@ static void tls_request_drop(XrtNativeTlsRequest *request) {
 
 XR_FUNC XrtManagedStatus xrt_net_tls_handshake_begin(XrtNativeTlsWait *wait, const XrtNativeTlsCall *call,
     const XrtValuePlan *plan, uint32_t source) {
-    if (!wait || wait->request || wait->ready || !call || !call->connection ||
-            !xrt_class_backing_matches(call->connection, plan) ||
-            !xrt_backing_string_matches(call->hostname) ||
-            !xrt_backing_array_matches(call->alpn, XRT_BACKING_ARRAY_U8)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(wait && !wait->request && !wait->ready && call && call->connection &&
+        xrt_class_backing_matches(call->connection, plan) && xrt_backing_string_matches(call->hostname) &&
+        xrt_backing_array_matches(call->alpn, XRT_BACKING_ARRAY_U8),
+        "a TLS handshake starts from an empty wait with a connection, a hostname and ALPN bytes");
     XrtValueRoot *root = xrt_value_root_active();
     XrtScheduler *scheduler = xrt_execution_tasks();
-    if (!root || root->implicit || !scheduler) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(root && !root->implicit && scheduler, "a TLS handshake runs inside a bound execution");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus managed = xrt_native_values_prepare(root, &billing);
     if (managed != XRT_MANAGED_OK) return managed;
     const XrtManagedHeader *connection = call->connection;
     const XrtStringBacking *hostname = (const XrtStringBacking *)call->hostname;
     const XrtArrayBacking *alpn = (const XrtArrayBacking *)call->alpn;
-    if (connection->ops->billing != billing || alpn->length > alpn->capacity)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(connection->ops->billing == billing && alpn->length <= alpn->capacity,
+        "a TLS handshake uses a connection and ALPN bytes of its own execution");
 
     void *memory = NULL;
     managed = xrt_managed_metadata_allocate(billing, sizeof(XrtNativeTlsRequest), &memory);
@@ -87,7 +87,7 @@ XR_FUNC XrtManagedStatus xrt_net_tls_handshake_begin(XrtNativeTlsWait *wait, con
 
 XRAY_API XrtManagedStatus xrt_native_net_tls_handshake_begin(XrtNativeTlsWait *wait, const XrtNativeTlsCall *call,
     uint32_t source) {
-    if (!call) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(call, "a TLS handshake names its call");
     const XrtValuePlan *plan = NULL;
     XrtManagedStatus managed = xrt_native_net_conn_plan(call->image, call->connection_type, call->connection, &plan);
     return managed == XRT_MANAGED_OK ? xrt_net_tls_handshake_begin(wait, call, plan, source) : managed;
@@ -113,20 +113,20 @@ static XrtManagedStatus tls_native_outcome(XrOsTlsStatus outcome, int64_t *code)
     case XR_OS_TLS_OOM: return XRT_MANAGED_OOM;
     case XR_OS_TLS_LIMIT: return XRT_MANAGED_LIMIT;
     case XR_OS_TLS_OVERFLOW: return XRT_MANAGED_OVERFLOW;
-    default: return XRT_MANAGED_ARGUMENT;
+    default: XRT_PROVEN(false, "a finished handshake reports a handshake outcome"); XR_UNREACHABLE();
     }
 }
 
 XRAY_API XrtManagedStatus xrt_native_net_tls_handshake_finish(XrtNativeTlsWait *wait, XrtNativeTlsResult *out) {
-    if (!wait || !wait->request || wait->ready || !out || wait->request->scheduler != xrt_execution_tasks())
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(wait && wait->request && !wait->ready && out && wait->request->scheduler == xrt_execution_tasks(),
+        "a TLS handshake finishes a woken wait of its own execution");
     XrtNativeTlsRequest *request = wait->request;
     XrtNativeTlsResult result = {.cancellation=request->cancellation};
     XrOsTlsStatus outcome = request->immediate;
     XrtManagedStatus managed = XRT_MANAGED_OK;
-    if (request->task.poller &&
-            !xrt_tls_handshake_task_result(&request->task, &managed, &outcome, &result.cancellation))
-        return XRT_MANAGED_ARGUMENT;
+    const bool completed = !request->task.poller ||
+        xrt_tls_handshake_task_result(&request->task, &managed, &outcome, &result.cancellation);
+    XRT_PROVEN(completed, "a woken TLS handshake has completed");
     if (managed == XRT_MANAGED_OK) managed = tls_native_outcome(outcome, &result.code);
     xrt_native_net_tls_handshake_drop(wait);
     if (managed == XRT_MANAGED_OK) *out = result;
@@ -159,17 +159,19 @@ static void tls_read_request_drop(XrtNativeTlsReadRequest *request) {
 
 XR_FUNC XrtManagedStatus xrt_net_tls_read_begin(XrtNativeTlsReadWait *wait, const XrtNativeTlsReadCall *call,
     const XrtValuePlan *plan, uint32_t source) {
-    if (!wait || wait->request || wait->ready || !call || !call->connection || call->maximum <= 0 ||
-        call->deadline_ms < 0 || !xrt_class_backing_matches(call->connection, plan)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(wait && !wait->request && !wait->ready && call && call->connection &&
+        xrt_class_backing_matches(call->connection, plan), "a TLS read starts from an empty wait with a connection");
+    XRT_PROVEN(call->maximum > 0 && call->deadline_ms >= 0,
+        "a governed TLS read passes a positive maximum and a non-negative deadline");
     const size_t capacity = (size_t)call->maximum;
     if ((uint64_t)capacity != (uint64_t)call->maximum) return XRT_MANAGED_OVERFLOW;
     XrtValueRoot *values = xrt_value_root_active();
     XrtScheduler *scheduler = xrt_execution_tasks();
-    if (!values || values->implicit || !scheduler) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(values && !values->implicit && scheduler, "a TLS read runs inside a bound execution");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (call->connection->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(call->connection->ops->billing == billing, "a TLS read uses a connection of its own execution");
 
     void *memory = NULL;
     status = xrt_managed_metadata_allocate(billing, sizeof(XrtNativeTlsReadRequest), &memory);
@@ -202,7 +204,7 @@ XR_FUNC XrtManagedStatus xrt_net_tls_read_begin(XrtNativeTlsReadWait *wait, cons
 
 XRAY_API XrtManagedStatus xrt_native_net_tls_read_begin(XrtNativeTlsReadWait *wait, const XrtNativeTlsReadCall *call,
     uint32_t source) {
-    if (!call) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(call, "a TLS read names its call");
     const XrtValuePlan *plan = NULL;
     XrtManagedStatus status = xrt_native_net_conn_plan(call->image, call->connection_type, call->connection, &plan);
     return status == XRT_MANAGED_OK ? xrt_net_tls_read_begin(wait, call, plan, source) : status;
@@ -229,14 +231,15 @@ static void tls_read_require_outcome(XrOsTlsStatus outcome, uint32_t source) {
     case XR_OS_TLS_OOM: xrt_native_managed_failure(XRT_MANAGED_OOM, source);
     case XR_OS_TLS_LIMIT: xrt_native_managed_failure(XRT_MANAGED_LIMIT, source);
     case XR_OS_TLS_OVERFLOW: xrt_native_managed_failure(XRT_MANAGED_OVERFLOW, source);
-    case XR_OS_TLS_INVALID: xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    /* Only a closed billing owner makes the read's storage request invalid. */
+    case XR_OS_TLS_INVALID: xrt_native_managed_failure(XRT_MANAGED_CLOSED, source);
     default: xrt_value_failure(XR_XIR_VALUE_IO, source);
     }
 }
 
 XRAY_API XrtManagedHeader *xrt_native_net_tls_read_finish(XrtNativeTlsReadWait *wait, uint32_t source) {
-    if (!wait || !wait->request || wait->ready || wait->request->scheduler != xrt_execution_tasks())
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(wait && wait->request && !wait->ready && wait->request->scheduler == xrt_execution_tasks(),
+        "a TLS read finishes a woken wait of its own execution");
     XrtNativeTlsReadRequest *request = wait->request;
     XrtTlsReadResult result = {.cancellation=request->cancellation};
     if (result.cancellation.kind == XRT_TASK_CANCELLED) {

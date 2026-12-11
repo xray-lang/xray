@@ -95,10 +95,8 @@ XRAY_API void xrt_native_iterator_producer_new(XrtManagedFrame *frame, size_t sl
     const XrtIteratorProducer *producer, void *state, uint32_t source) {
     NativeIterator pending = {.input.generator = {producer, state},
         .kind = rune ? ITERATOR_RUNE_PRODUCER : ITERATOR_I64_PRODUCER};
-    if (!producer || !producer->resume || !producer->release || !state) {
-        if (producer && producer->release && state) producer->release(state);
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    }
+    XRT_PROVEN(producer && producer->resume && producer->release && state,
+        "an iterator producer names its callbacks and state");
     XrtExec *exec = xrt_exec_current();
     struct XrtNativeValues *values = native_values(exec, source);
     xrt_exec_bridge(exec);
@@ -117,9 +115,8 @@ XRAY_API void xrt_native_iterator_producer_new(XrtManagedFrame *frame, size_t sl
  * The immutable String is borrowed until slot initialization acquires it. */
 XRAY_API void xrt_native_iterator_rune_new(XrtManagedFrame *frame, size_t slot,
     const XrtStringBacking *text, uint32_t source) {
-    XrtValueRoot *owner = native_frame_execution(frame);
-    if (!owner || !xrt_backing_string_matches((const XrtManagedHeader *)text))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtValueRoot *owner = native_frame_execution(frame, source);
+    XRT_PROVEN(xrt_backing_string_matches((const XrtManagedHeader *)text), "a rune iterator walks a String");
     XrtManagedStatus status = native_iterator_ops(owner->managed);
     NativeIterator pending = {.input.runes = {.text = text}, .kind = ITERATOR_STRING_RUNES};
     const XrtManagedSlotConstruction init = {.initialize=iterator_initialize,.finish=iterator_finish,.context=&pending};
@@ -131,7 +128,8 @@ XRAY_API void xrt_native_iterator_rune_new(XrtManagedFrame *frame, size_t slot,
 }
 
 static NativeIterator *native_iterator(XrtManagedHeader *owner, bool rune, uint32_t source) {
-    if (!iterator_matches(owner, rune)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(iterator_matches(owner, rune), "an iterator operation receives an iterator of its element kind");
+    (void)rune; (void)source;
     return (NativeIterator *)owner;
 }
 
@@ -289,8 +287,8 @@ static const XrtIteratorProducer native_step_producer = {native_step_resume, nat
 
 XRAY_API void xrt_native_generator_scalars_new(XrtManagedFrame *frame, size_t slot, bool rune, XrtGeneratorStart start,
     const int64_t *arguments, uint32_t count, uint32_t source) {
-    if (!start || count > XRT_GENERATOR_ARGUMENTS || (count && !arguments))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(start && count <= XRT_GENERATOR_ARGUMENTS && (!count || arguments),
+        "the LIR verifier bounds generator arguments");
     NativeStepProducer *producer = xrt_native_generator_frame_allocate(sizeof(*producer), source);
     producer->start = start;
     producer->count = count;
@@ -300,12 +298,11 @@ XRAY_API void xrt_native_generator_scalars_new(XrtManagedFrame *frame, size_t sl
 
 XRAY_API void xrt_native_generator_arguments_new(XrtManagedFrame *frame, size_t slot, bool rune,
     XrtNativeTaskOwnedStart start, const XrtTaskArgument *arguments, uint32_t count, uint32_t source) {
-    if (!start || !count || count > XRT_GENERATOR_ARGUMENTS || !arguments)
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(start && count && count <= XRT_GENERATOR_ARGUMENTS && arguments,
+        "the LIR verifier bounds generator arguments");
     for (uint32_t a = 0; a < count; ++a)
-        if (arguments[a].kind != XRT_TASK_ARGUMENT_I64 &&
-            (arguments[a].kind != XRT_TASK_ARGUMENT_STRING || !xrt_backing_string_matches(arguments[a].as.managed)))
-            xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+        XRT_PROVEN(arguments[a].kind == XRT_TASK_ARGUMENT_I64 || (arguments[a].kind == XRT_TASK_ARGUMENT_STRING &&
+            xrt_backing_string_matches(arguments[a].as.managed)), "a generator argument is an i64 or a String");
     NativeStepProducer *producer = xrt_native_generator_frame_allocate(sizeof(*producer), source);
     producer->start_arguments = start;
     for (uint32_t a = 0; a < count; ++a) {

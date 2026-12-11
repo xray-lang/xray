@@ -831,8 +831,6 @@ static void record_map_layouts(void) {
         MANAGED(xrt_value_image_record_map(bound, map_ids[i], &bindings[i]));
         CHECK(element == bindings[i].element && view(map).element == element &&
             xrt_map_record_ops_plan(bindings[i].ops) == element && bindings[i].boxes);
-        CHECK(xrt_value_image_record_map(bound, record_ids[i], &(XrtBoundRecordMap){0}) == XRT_MANAGED_ARGUMENT);
-        CHECK(xrt_value_image_json_map(bound, map_ids[i], &(XrtBoundJsonMap){0}) == XRT_MANAGED_ARGUMENT);
     }
     CHECK(bindings[0].element != bindings[1].element);
     const XrtValuePlan *nullable = NULL;

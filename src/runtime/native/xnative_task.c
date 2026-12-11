@@ -150,9 +150,9 @@ static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *
     /* A thread is waited for by the end of the program, as a task that is
      * not background, even when a background task starts it. */
     bool thread = (start.source_id & XRT_TASK_SITE_THREAD) != 0;
-    if ((marked && (scope || event)) || (pinned && (event || route != TASK_ROUTE_WORKER)) ||
-        (thread && (!pinned || marked || scope)) || start.background || start.pinned || start.thread)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(!((marked && (scope || event)) || (pinned && (event || route != TASK_ROUTE_WORKER)) ||
+        (thread && (!pinned || marked || scope)) || start.background || start.pinned || start.thread),
+        "a spawn site carries only the mark combinations the verifier admits");
     start.source_id &= ~XRT_TASK_SITE_MARKS;
     start.background = !event && !thread && (marked || (current && current->start.background));
     start.pinned = pinned;
@@ -600,7 +600,7 @@ static XrtManagedStatus release_owner(XrtScheduler *s, XrtTaskHandle id) {
 static XrtManagedStatus release_shared_task_owner(XrtScheduler *s, XrtTaskHandle id) {
     if (xrt_execution_tasks() == s) return release_owner(s, id);
     XrtTask *task = task_of(s, id);
-    if (!task) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(task, "a released handle names a live task");
     XrtManagedStatus status;
     if (!count_release(&task->owners, &status)) return status;
 
@@ -1130,7 +1130,7 @@ XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, 
                 "a task result matches its observed success type");
             break;
         case XRT_TASK_ARRAY_STRING: case XRT_TASK_NET_SOCKET: case XRT_TASK_NULLABLE_ARRAY_U8:
-            return XRT_MANAGED_ARGUMENT;
+            XRT_PROVEN(false, "a polled task result has an observable success type"); XR_UNREACHABLE();
         case XRT_TASK_STRING: case XRT_TASK_ARRAY_I64:
             XRT_PROVEN(success_kind == (result.kind == XRT_TASK_STRING ? XRT_VALUE_STRING : XRT_VALUE_ARRAY_I64) &&
                 result.managed, "a task result matches its observed success type");
@@ -1228,7 +1228,7 @@ static void root_hand_back(XrtScheduler *s,XrtTask *t) {
     if (dependency) xrt_sched_unpin(s,dependency);
     finish_step(s,t);
 }
-static bool yield_step_valid(const XrtTaskStep *step) {
+XR_UNUSED static bool yield_step_valid(const XrtTaskStep *step) {
     return step->resume && (!!step->frame == !!step->drop_frame) && !step->completion_only;
 }
 /* Under the lock, for the entry thread while the root continuation is
@@ -1293,7 +1293,7 @@ static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
     t->step=*next;
     if (!parks) xrt_park_settle(t);
     if (yielding) {
-        if (!yield_step_valid(next)) fault=XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(yield_step_valid(next), "a yielding step keeps its resume and the frame it owns");
         t->cancel_resume=!next->cancel_masked;
     }
     else if (parks) {}
@@ -1932,14 +1932,14 @@ XRAY_API void xrt_native_task_local_pop(uint32_t source) {
 XRAY_API XrtManagedStatus xrt_native_task_park_captures(XrtManagedRoot *root, XrtManagedFrame *active,
     XrtManagedFrame **parked, const XrtTaskFrameCaptures *captures) {
     XrtScheduler *scheduler = xrt_execution_tasks();
-    if (!scheduler || !active || !captures || (!captures->tasks && captures->task_count))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(scheduler && active && captures && (captures->tasks || !captures->task_count),
+        "a park captures its tasks from an active frame of a bound execution");
     XrtManagedStatus status = XRT_MANAGED_OK;
     size_t acquired = 0;
     for (; acquired < captures->task_count; ++acquired) {
         XrtTaskFrameCapture task = captures->tasks[acquired];
+        XRT_PROVEN(!task.held || task.held == task.borrowed, "a held capture names the task it borrows");
         if (!task.held) status = xrt_sched_retain(scheduler, task.borrowed);
-        else if (task.held != task.borrowed) status = XRT_MANAGED_ARGUMENT;
         if (status != XRT_MANAGED_OK) break;
     }
     if (status == XRT_MANAGED_OK)
@@ -2047,13 +2047,14 @@ XRAY_API XrtTaskResult xrt_native_thread_join(XrtTaskHandle id, uint32_t source)
     XrtTaskResult result = {0};
     check_status(sched_thread_wait(scheduler, id, source), source);
     check_status(xrt_sched_poll(scheduler, id, &ready, &result), source);
-    if (!ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(ready, "a joined thread has finished");
     xrt_native_task_check_result(result, source);
     return result;
 }
 XRAY_API bool xrt_native_thread_done(XrtTaskHandle id, uint32_t source) {
     XrtTask *t = thread_of(xrt_execution_tasks(), id);
-    if (!t) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(t, "a thread handle names a live thread of its execution");
+    (void)source;
     return atomic_load_explicit(&t->state, memory_order_acquire) == TASK_DONE;
 }
 XRAY_API bool xrt_native_task_try_ready(XrtTaskHandle id,XrtTaskResult *out,uint32_t source) {
@@ -2090,13 +2091,14 @@ _Noreturn XRAY_API void xrt_native_task_await_raise(XrtTaskHandle id, XrtTaskRes
 }
 _Noreturn XRAY_API void xrt_native_task_await_raise_borrowed(XrtTaskResult result, uint32_t source) {
     xrt_native_task_check_result(result, source);
-    xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(false, "a raising borrowed await holds a failed, panicked or cancelled result");
+    XR_UNREACHABLE();
 }
 XRAY_API void xrt_native_task_await_complete_owned(XrtTaskHandle id, XrtTaskResult result, uint32_t source) {
     if (result.failure || result.kind == XRT_TASK_CANCELLED || result.kind == XRT_TASK_PANIC)
         xrt_native_task_await_raise(id, result, source);
     check_status(release_owner(xrt_execution_tasks(), id), source);
-    if (result.kind != XRT_TASK_VALUE) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(result.kind == XRT_TASK_VALUE, "an owned await completes with a scalar value");
 }
 XRAY_API XrtTaskHandle xrt_native_task_timeout_start(XrtTaskHandle input, int64_t milliseconds, uint32_t source,
     void *fresh_frame, XrtTaskFrameDrop drop) {
@@ -2496,7 +2498,7 @@ XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t sour
  * scheduler before shutdown destroys the records, so a value drained after
  * the scheduler releases nothing. */
 XR_FUNC XrtManagedStatus xrt_sched_handles_lease(XrtScheduler *s, void **empty) {
-    if (!s || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s && empty && !*empty, "a handle lease is made into an empty output");
     XrtTaskArrayDomain *domain = NULL;
     XrtManagedStatus status = task_array_setup(s, XRT_VALUE_ARRAY_TASK_UNIT, &domain);
     if (status != XRT_MANAGED_OK) return status;

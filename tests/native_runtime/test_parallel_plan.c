@@ -141,17 +141,6 @@ static void plan_single_lane(uintptr_t environment, int64_t state, int64_t index
     atomic_fetch_add_explicit(visits, 1, memory_order_relaxed);
 }
 
-static void rejected_plan_call(void *context) {
-    XrtNativeClassField *field = context;
-    (void)xrt_native_parallel_plan_i64(field, 1, 3, 0, 0, 0, plan_forbidden, 0, 1);
-}
-
-static void check_rejected_plan(XrtNativeClassField field) {
-    XrtExecutionFailure failure = {0};
-    CHECK(!xrt_execution_task_guard(rejected_plan_call, &field, &failure) && failure.kind);
-    xrt_execution_failure_drop(&failure);
-}
-
 typedef struct PlanReduceProbe {
     PlanProbe *plan;
     unsigned merged;
@@ -312,18 +301,6 @@ static void parallel_plan(void *context) {
         .submitter=xr_thread_current_id()};
     CHECK(xrt_native_parallel_plan_i64(&probe.lifecycle, 1, 3, 0, 0, 0, plan_forbidden, 0, 1) == 0);
 
-    XrtNativeClassField wrong_field = probe.lifecycle;
-    wrong_field.field = 1;
-    check_rejected_plan(wrong_field);
-    XrtNativeClassField wrong_class = probe.lifecycle;
-    wrong_class.type = 4;
-    check_rejected_plan(wrong_class);
-    const int64_t invalid = 9, ready = 0;
-    xrt_native_class_scalar_field_write(&probe.lifecycle, &invalid, sizeof(invalid), 1);
-    check_rejected_plan(probe.lifecycle);
-    CHECK(plan_lifecycle(&probe) == invalid);
-    xrt_native_class_scalar_field_write(&probe.lifecycle, &ready, sizeof(ready), 1);
-
     atomic_uint single_visits = 0;
     CHECK(xrt_native_parallel_plan_i64(&probe.lifecycle, 1, 3, 7, 256, 1,
         plan_single_lane, (uintptr_t)&single_visits, 1) == 0);
@@ -367,10 +344,6 @@ static void parallel_plan(void *context) {
         if (probe.close) CHECK(xrt_billing_owner_stats(billing).blocks + 1 == before.blocks);
     }
     CHECK(xrt_native_parallel_plan_i64(&probe.lifecycle, 1, 3, 0, 512, 0, plan_forbidden, 0, 1) == 1);
-    PlanMapIntoProbe closed = {.plan=&probe, .frame=frame};
-    XrtExecutionFailure closed_failure = {0};
-    CHECK(!xrt_execution_task_guard(exercise_plan_map_into, &closed, &closed_failure) && closed_failure.kind);
-    xrt_execution_failure_drop(&closed_failure);
     XrtNativeClassField states = probe.lifecycle;
     states.field = 1;
     slot_keep(frame, 4, xrt_native_class_array_field_copy(&states, 1));

@@ -440,7 +440,7 @@ void channel_i64_suspend_cases(const XrtChannelTypes *, XrtValuePlan *);
 void channel_timeout_cases(const XrtChannelTypes *, XrtValuePlan *);
 void channel_scheduler_cases(const XrtChannelTypes *, XrtValuePlan *);
 void channel_wait_cases(const XrtChannelTypes *, XrtValuePlan *);
-void channel_byte_suspend_cases(const XrtChannelTypes *);
+void channel_byte_suspend_cases(void);
 
 int main(void) {
     checked_channel_constructor(XRT_VALUE_I64);
@@ -455,7 +455,7 @@ int main(void) {
     OK(xrt_value_plan_new(f.billing, &i64, &f.i64));
     OK(xrt_value_plan_new(f.billing, &unit, &f.unit));
     XrtBillingStats before = xrt_billing_owner_stats(f.billing);
-    channel_byte_suspend_cases(&f.types); check_usage(&f, before);
+    channel_byte_suspend_cases(); check_usage(&f, before);
     channel_i64_suspend_cases(&f.types, f.i64); check_usage(&f, before);
     channel_timeout_cases(&f.types, f.i64); check_usage(&f, before);
     channel_scheduler_cases(&f.types, f.i64); check_usage(&f, before);

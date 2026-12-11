@@ -88,7 +88,7 @@ XR_FUNCDEF bool xrt_map_scalar_ops_match(const XrtManagedOps *ops) {
     return (spec = xrt_managed_ops_producer_spec(ops, backing_producer_retain, backing_producer_drop)) != NULL && spec->code.context == &map_scalar_producer;
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_bool_value_ops(XrtBillingOwner *billing, XrtManagedOps **output) {
-    if (!billing || !output || *output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(billing && output && !*output, "a Map value factory binds into an empty output");
     XrtRuntimeTypeSpec spec = map_i64_spec;
     spec.code.context = (void *)&map_bool_producer;
     return backing_bind(billing, spec, SIZE_MAX, output);
@@ -98,7 +98,7 @@ XR_FUNCDEF bool xrt_map_bool_ops_match(const XrtManagedOps *ops) {
     return (spec = xrt_managed_ops_producer_spec(ops, backing_producer_retain, backing_producer_drop)) != NULL && spec->code.context == &map_bool_producer;
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_f64_value_ops(XrtBillingOwner *billing, XrtManagedOps **output) {
-    if (!billing || !output || *output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(billing && output && !*output, "a Map value factory binds into an empty output");
     XrtRuntimeTypeSpec spec = map_i64_spec;
     spec.code.context = (void *)&map_f64_producer;
     return backing_bind(billing, spec, SIZE_MAX, output);
@@ -141,8 +141,9 @@ static bool map_owned_tail(const XrtRuntimeTypeSpec *spec) {
 XR_FUNCDEF XrtManagedStatus xrt_map_json_value_ops(XrtBillingOwner *billing,
     const XrtValuePlan *value, XrtManagedOps **output) {
     XrtValuePlanSpec shape;
-    if (xrt_value_plan_view(value, &shape) != XRT_MANAGED_OK || !shape.json_scalar)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_value_plan_view(value, &shape) == XRT_MANAGED_OK && shape.json_scalar,
+        "a JSON Map stores JSON scalar values");
+    (void)shape;
     XrtManagedLease identity = {(void *)value, map_json_plan_retain, map_json_plan_drop};
     return map_owned_ops(billing, identity, output);
 }
@@ -169,7 +170,8 @@ static void map_record_plan_drop(void *plan) { xrt_value_plan_drop(plan); }
 XR_FUNCDEF XrtManagedStatus xrt_map_record_value_ops(XrtBillingOwner *billing,
     const XrtValuePlan *value, XrtManagedOps **output) {
     XrtValuePlanSpec shape;
-    if (!xrt_value_plan_fixed_record(value, &shape)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_value_plan_fixed_record(value, &shape), "a record Map stores fixed records");
+    (void)shape;
     if (!xrt_value_plan_retain((XrtValuePlan *)value)) return XRT_MANAGED_REFCOUNT;
     XrtManagedLease identity = {(void *)value, map_record_plan_retain, map_record_plan_drop};
     XrtManagedStatus status = map_owned_ops(billing, identity, output);

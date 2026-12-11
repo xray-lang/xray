@@ -214,15 +214,17 @@ XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBilli
 
 XR_FUNCDEF XrtManagedStatus xrt_native_values_prepare_in_domain(XrtValueRoot *owner,
     const XrtBillingOwner *domain_owner) {
-    if (!xrt_value_root_empty(owner) || !xrt_billing_tracks_live_values(domain_owner))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_value_root_empty(owner) && xrt_billing_tracks_live_values(domain_owner),
+        "a fresh root joins a live-tracking billing domain");
     XrtBillingOwner *billing = NULL;
     return native_values_prepare(owner, &billing, domain_owner);
 }
 
 XR_FUNC XrtManagedStatus xrt_native_values_prepare_child(XrtValueRoot *child, const XrtValueRoot *parent) {
-    if (!xrt_value_root_empty(child) || !native_values_accepts_work(parent) || child == parent)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_value_root_empty(child) && parent && child != parent,
+        "a fresh child root is monitored by a distinct parent");
+    XrtManagedStatus admitted = native_values_admit(parent);
+    if (admitted != XRT_MANAGED_OK) return admitted;
     const XrtBillingOwner *monitoring_parent = parent->managed ? parent->managed->billing : NULL;
     if (!xrt_billing_tracks_live_values(monitoring_parent)) return XRT_MANAGED_OK;
     return xrt_native_values_prepare_in_domain(child, monitoring_parent);
@@ -242,9 +244,14 @@ XR_FUNC bool xrt_native_values_live_counters(const XrtValueRoot *owner, XrtManag
 }
 
 static XrtManagedLiveValues runtime_live_values(uint32_t source_id) {
+    const XrtValueRoot *root = xrt_value_root_current(source_id);
+    XrtManagedStatus admitted = native_values_admit(root);
+    if (admitted != XRT_MANAGED_OK) xrt_native_managed_failure(admitted, source_id);
     XrtManagedLiveValues counts = {0};
-    if (!xrt_native_values_live_counters(xrt_value_root_current(source_id), &counts))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
+    /* The compiler turns on live tracking for every program that reads it. */
+    bool tracked = xrt_native_values_live_counters(root, &counts);
+    XRT_PROVEN(tracked, "a program that reads live values runs with live tracking");
+    (void)tracked;
     return counts;
 }
 XRAY_API int64_t xrt_runtime_live_bytes(uint32_t source_id) {
@@ -277,9 +284,10 @@ XR_FUNC XrtManagedStatus xrt_native_values_stat_prepare(XrtValueRoot *owner, Xrt
 }
 XR_FUNC XrtManagedStatus xrt_native_values_metadata_reserve(XrtValueRoot *owner, XrtBillingOwner *billing,
     XrOsFileMetadataOwner **output) {
-    if (!native_values_accepts_work(owner) || owner->implicit || !owner->managed ||
-        owner->managed->billing != billing || !output || *output)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner && !owner->implicit && output && !*output, "a metadata record is reserved into an empty output");
+    XrtManagedStatus admitted = native_values_admit(owner);
+    if (admitted != XRT_MANAGED_OK) return admitted;
+    XRT_PROVEN(owner->managed && owner->managed->billing == billing, "a metadata record is billed to its root");
     void *memory = NULL;
     XrtManagedStatus status = xrt_managed_metadata_allocate(billing, sizeof(MetadataSpill), &memory);
     if (status == XRT_MANAGED_OK) {
@@ -321,8 +329,8 @@ XR_FUNC void xrt_native_values_adopt_metadata(XrtValueRoot *owner, XrOsFileMetad
 
 XR_FUNC XrtManagedStatus xrt_native_environment_snapshot_prepare(XrtValueRoot *root, XrtBillingOwner *billing,
     XrtHostEnvironmentRetry **empty) {
-    if (!xrt_value_root_storage_empty(root) || root->implicit || !root->managed || root->managed->retired ||
-        !billing || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_value_root_storage_empty(root) && !root->implicit && root->managed && !root->managed->retired &&
+        billing && empty && !*empty, "an environment snapshot registers in a live prepared root");
     if (!xrt_billing_owner_retain(billing)) return XRT_MANAGED_REFCOUNT;
     void *storage = NULL;
     XrtManagedStatus status = xrt_managed_metadata_allocate(billing, sizeof(XrtHostEnvironmentRetry), &storage);
@@ -555,12 +563,18 @@ static XrtBoundInlineArray native_inline_array(XrtExec *exec, const XrtValueImag
     return binding;
 }
 
-/* A frame-taking entry runs only inside the receiving activation. */
-static XrtValueRoot *native_frame_execution(XrtManagedFrame *frame) {
+/* A frame-taking entry runs only inside the receiving activation. A root
+ * that holds a failed host handle refuses the work; any other mismatch is a
+ * runtime bug. */
+static XrtValueRoot *native_frame_execution(XrtManagedFrame *frame, uint32_t source) {
     XrtValueRoot *owner = xrt_value_root_active();
-    if (!owner || owner->implicit || !native_values_accepts_work(owner)) return NULL;
-    XrtManagedRoot *root = xrt_native_values_existing_root(owner);
-    return root && xrt_managed_frame_root(frame) == root ? owner : NULL;
+    XRT_PROVEN(owner && !owner->implicit, "frame values run inside an owned execution");
+    XrtManagedStatus admitted = native_values_admit(owner);
+    if (admitted != XRT_MANAGED_OK) xrt_native_managed_failure(admitted, source);
+    XRT_PROVEN(xrt_native_values_existing_root(owner) &&
+        xrt_managed_frame_root(frame) == xrt_native_values_existing_root(owner), "a frame belongs to the active root");
+    (void)frame;
+    return owner;
 }
 
 /* The active execution that already owns its Root; checked constructors run
@@ -624,8 +638,9 @@ static XrtManagedStatus parallel_map_construct(XrtManagedFrame *frame, size_t sl
 static XrtManagedStatus parallel_map(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, XrtBackingArrayKind kind, int64_t start, int64_t count, int64_t workers,
     XrtParallelMapLane callback, void *context, XrtExecutionFailure *failure) {
-    if (!callback || count < 0 || workers < 0 || !failure || failure->kind ||
-        (count && start > INT64_MAX - (count - 1))) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(callback && count >= 0 && workers >= 0 && failure && !failure->kind,
+        "a parallel map has its callback, a counted range and an empty failure record");
+    if (count && start > INT64_MAX - (count - 1)) return XRT_MANAGED_OVERFLOW;
     if ((uint64_t)count > SIZE_MAX) return XRT_MANAGED_OVERFLOW;
     XrtParallelMapRequest request = {start, count, workers, callback, context};
     return parallel_map_construct(frame, slot, types, kind, (size_t)count, parallel_map_run, &request, failure);
@@ -634,7 +649,7 @@ static XrtManagedStatus parallel_map(XrtManagedFrame *frame, size_t slot,
 XR_FUNCDEF XrtManagedStatus xrt_parallel_map_scalar(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, XrtBackingArrayKind kind, int64_t start, int64_t count, int64_t workers,
     XrtParallelMapLane callback, void *context, XrtExecutionFailure *failure) {
-    if (kind == XRT_BACKING_ARRAY_STRING) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(kind != XRT_BACKING_ARRAY_STRING, "a scalar parallel map names a scalar family");
     return parallel_map(frame, slot, types, kind, start, count, workers, callback, context, failure);
 }
 
@@ -671,15 +686,18 @@ static XrtManagedStatus parallel_plan_map_run(const void *context, unsigned char
     dispatch.context = &run;
     int64_t disposition = 0;
     XrtManagedStatus status = xrt_sched_plan_i64(xrt_execution_tasks(), &dispatch, &disposition, failure);
-    if (status == XRT_MANAGED_OK && !failure->kind && disposition) return XRT_MANAGED_ARGUMENT;
+    /* The library checks the Plan is ready before it maps through it. */
+    XRT_PROVEN(status != XRT_MANAGED_OK || failure->kind || !disposition,
+        "a mapped Plan dispatch finds its Plan ready");
     return status;
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_parallel_plan_map_scalar(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, XrtBackingArrayKind kind, const XrtPlanI64Dispatch *plan, int64_t start,
     XrtParallelPlanMapLane callback, void *context, XrtExecutionFailure *failure) {
-    if (kind == XRT_BACKING_ARRAY_STRING || !plan || !callback || plan->count < 0 || plan->workers < 0 ||
-        !failure || failure->kind || (plan->count && start > INT64_MAX - (plan->count - 1))) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(kind != XRT_BACKING_ARRAY_STRING && plan && callback && plan->count >= 0 && plan->workers >= 0 &&
+        failure && !failure->kind, "a scalar Plan map has its callback, a counted range and an empty failure record");
+    if (plan->count && start > INT64_MAX - (plan->count - 1)) return XRT_MANAGED_OVERFLOW;
     XrtParallelPlanMap request = {plan, start, callback, context};
     if ((uint64_t)plan->count > SIZE_MAX) return XRT_MANAGED_OVERFLOW;
     return parallel_map_construct(frame, slot, types, kind,
@@ -745,9 +763,9 @@ static XrtManagedStatus parallel_map_into(const XrtPlace *binding, const XrtBack
     XrtBackingArrayKind kind, uint64_t count, XrtParallelMapFill fill, const void *context,
     XrtExecutionFailure *failure) {
     const size_t stride = xrt_backing_array_stride(kind);
-    if (!xrt_execution_tasks() || !binding || binding->nulls != XRT_PLACE_NONNULL || !types ||
-        !stride || kind == XRT_BACKING_ARRAY_STRING || !types->arrays[kind] || !failure || failure->kind)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_execution_tasks() && binding && binding->nulls == XRT_PLACE_NONNULL && types &&
+        stride && kind != XRT_BACKING_ARRAY_STRING && types->arrays[kind] && failure && !failure->kind,
+        "a parallel map into an Array runs in an execution on a non-null scalar Array place");
     if (count > (SIZE_MAX - sizeof(XrtArrayBacking)) / stride)
         return XRT_MANAGED_OVERFLOW;
     XrtPlaceUpdate update = {0};
@@ -755,10 +773,9 @@ static XrtManagedStatus parallel_map_into(const XrtPlace *binding, const XrtBack
     if (status != XRT_MANAGED_OK) return status;
     XrtManagedHeader *owner = xrt_place_update_owner(&update);
     XrtArrayBacking *array = (XrtArrayBacking *)owner;
-    if (!xrt_backing_array_matches(owner, kind) || array->length > array->capacity)
-        status = XRT_MANAGED_ARGUMENT;
-    else
-        status = map_into_dispatch(&update, types->arrays[kind], array, (size_t)count, stride, fill, context, failure);
+    XRT_PROVEN(xrt_backing_array_matches(owner, kind) && array->length <= array->capacity,
+        "a mapped Array place holds an Array of the mapped family");
+    status = map_into_dispatch(&update, types->arrays[kind], array, (size_t)count, stride, fill, context, failure);
     /* The update ends after the join, so every worker has released its bytes. */
     xrt_place_update_end(&update);
     return status;
@@ -767,8 +784,9 @@ static XrtManagedStatus parallel_map_into(const XrtPlace *binding, const XrtBack
 XR_FUNCDEF XrtManagedStatus xrt_parallel_map_into_scalar(const XrtPlace *binding,
     const XrtBackingTypes *types, XrtBackingArrayKind kind,
     const XrtParallelMapRequest *request, XrtExecutionFailure *failure) {
-    if (!request || !request->callback || request->count < 0 || request->workers < 0 ||
-        (request->count && request->start > INT64_MAX - (request->count - 1))) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(request && request->callback && request->count >= 0 && request->workers >= 0,
+        "a parallel map into an Array has its callback and a counted range");
+    if (request->count && request->start > INT64_MAX - (request->count - 1)) return XRT_MANAGED_OVERFLOW;
     return parallel_map_into(binding, types, kind, (uint64_t)request->count,
         parallel_map_run, request, failure);
 }
@@ -777,8 +795,9 @@ XR_FUNCDEF XrtManagedStatus xrt_parallel_plan_map_into_scalar(const XrtPlace *bi
     const XrtBackingTypes *types, XrtBackingArrayKind kind,
     const XrtPlanI64Dispatch *plan, int64_t start, XrtParallelPlanMapLane callback,
     void *context, XrtExecutionFailure *failure) {
-    if (!plan || !callback || plan->count < 0 || plan->workers < 0 ||
-        (plan->count && start > INT64_MAX - (plan->count - 1))) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(plan && callback && plan->count >= 0 && plan->workers >= 0,
+        "a Plan map into an Array has its callback and a counted range");
+    if (plan->count && start > INT64_MAX - (plan->count - 1)) return XRT_MANAGED_OVERFLOW;
     XrtParallelPlanMap request = {plan, start, callback, context};
     return parallel_map_into(binding, types, kind, (uint64_t)plan->count,
         parallel_plan_map_run, &request, failure);
@@ -790,7 +809,7 @@ typedef struct XrtNativeMapScalar {
     uintptr_t environment;
 } XrtNativeMapScalar;
 
-static bool native_map_scalar_body_valid(XrtBackingArrayKind kind, XrtNativeScalarMapper body) {
+XR_UNUSED static bool native_map_scalar_body_valid(XrtBackingArrayKind kind, XrtNativeScalarMapper body) {
     switch (kind) {
     case XRT_BACKING_ARRAY_I64: return body.i64 != NULL;
     case XRT_BACKING_ARRAY_U8: return body.u8 != NULL;
@@ -824,8 +843,8 @@ static void native_map_scalar_lane(void *context, uint32_t lane, int64_t start,
 XRAY_API void xrt_native_parallel_map_scalar(XrtManagedFrame *frame, size_t slot, XrtBackingArrayKind kind,
     int64_t start, int64_t count, int64_t workers, XrtNativeScalarMapper body,
     uintptr_t environment, uint32_t source) {
-    XrtValueRoot *owner = native_frame_execution(frame);
-    if (!owner || !native_map_scalar_body_valid(kind, body)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtValueRoot *owner = native_frame_execution(frame, source);
+    XRT_PROVEN(native_map_scalar_body_valid(kind, body), "a scalar map body matches its result family");
     const XrtBackingTypes *types = NULL;
     XrtExecutionFailure failure = {0};
     XrtNativeMapScalar map = {kind, body, environment};
@@ -861,8 +880,8 @@ static void native_map_string_lane(void *context, uint32_t lane, int64_t start,
 
 XRAY_API void xrt_native_parallel_map_string(XrtManagedFrame *frame, size_t slot, int64_t start,
     int64_t count, int64_t workers, XrtFunction body, XrtNativeStringMapLane lane, uint32_t source) {
-    XrtValueRoot *owner = native_frame_execution(frame);
-    if (!owner || !body.entry || !lane) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtValueRoot *owner = native_frame_execution(frame, source);
+    XRT_PROVEN(body.entry && lane, "a String map names its body and lane");
     const XrtBackingTypes *types = NULL;
     XrtExecutionFailure failure = {0};
     XrtNativeStringMap map = {body, lane, source};
@@ -877,8 +896,9 @@ XRAY_API void xrt_native_parallel_map_string(XrtManagedFrame *frame, size_t slot
 XRAY_API void xrt_native_parallel_map_into_scalar(const XrtPlace *binding,
     XrtBackingArrayKind kind, int64_t start, int64_t count,
     int64_t workers, XrtNativeScalarMapper body, uintptr_t environment, uint32_t source) {
-    XrtValueRoot *owner = binding ? xrt_value_root_current(source) : NULL;
-    if (!owner || !native_map_scalar_body_valid(kind, body)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(binding && native_map_scalar_body_valid(kind, body),
+        "a scalar map into an Array names its place and body");
+    XrtValueRoot *owner = xrt_value_root_current(source);
     const XrtBackingTypes *types = NULL;
     XrtExecutionFailure failure = {0};
     XrtNativeMapScalar map = {kind, body, environment};
@@ -972,11 +992,11 @@ XRAY_API void xrt_native_array_inline_aggregate_append(XrtPlace place,
 }
 static void native_array_json_edit(XrtPlace place, const XrtValueImage *image,
     uint32_t type, const void *row, bool setting, int64_t index, uint32_t source) {
-    XrtValueRoot *owner = native_frame_execution(place.frame);
+    XrtValueRoot *owner = native_frame_execution(place.frame, source);
     const XrtValueImageType *element = native_image_element(image, type, XRT_VALUE_ARRAY_INLINE);
-    if (!owner || !row || !element ||
-        !xrt_value_image_json_scalar_shape(image, (uint32_t)(element - image->types)))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(row && element && xrt_value_image_json_scalar_shape(image, (uint32_t)(element - image->types)),
+        "a JSON Array edit names a JSON scalar Array type and its row");
+    (void)element;
 
     /* The pinned input survives a cold element lookup that runs provider code. */
     uint64_t snapshot[2];
@@ -1024,22 +1044,26 @@ static XrtManagedStatus native_class_lookup(struct XrtNativeValues *values, cons
 /* Borrow the already bound plan without reopening the value root or image cache. */
 static XrtManagedStatus native_class_bound_lookup(const XrtValueRoot *root, const XrtValueImage *image,
     uint32_t type, XrtBoundClass *binding) {
-    if (!root || !native_values_accepts_work(root) || !root->managed) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(root, "a bound class lookup runs inside an execution");
+    XrtManagedStatus admitted = native_values_admit(root);
+    if (admitted != XRT_MANAGED_OK) return admitted;
+    XRT_PROVEN(root->managed, "a bound class lives in a prepared root");
     const struct XrtNativeValues *values = root->managed;
     if (values->state && values->state_image == image) return xrt_module_state_class(values->state, type, binding);
     NativeEnvironmentImage *head = atomic_load_explicit(&values->images, memory_order_acquire);
     const NativeEnvironmentImage *bound = find_environment_image(head, image, (XrtManagedLease){0});
-    return bound ? xrt_value_image_class(bound->plans, type, binding) : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(bound, "a bound class lookup finds its image already bound");
+    return xrt_value_image_class(bound->plans, type, binding);
 }
 
 XR_FUNC XrtManagedStatus xrt_native_net_conn_plan(const XrtValueImage *image, uint32_t type,
     const XrtManagedHeader *owner, const XrtValuePlan **empty) {
-    if (!image || !type || !owner || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(image && type && owner && empty && !*empty, "a connection plan lookup fills an empty output");
     XrtBoundClass binding = {0};
     XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), image, type, &binding);
     if (status != XRT_MANAGED_OK) return status;
-    if (!xrt_connect_socket_binding_matches(binding) || !xrt_class_backing_matches(owner, binding.plan))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_connect_socket_binding_matches(binding) && xrt_class_backing_matches(owner, binding.plan),
+        "a connection is an instance of its bound socket class");
     *empty = binding.plan;
     return XRT_MANAGED_OK;
 }
@@ -1063,7 +1087,7 @@ static XrtBoundClass native_class_raise(const XrtValueImage *image, uint32_t typ
 
 XR_FUNC XrtManagedStatus xrt_native_values_bound_class_plan(const XrtValueRoot *root,
     const XrtValueImage *image, uint32_t type, const XrtValuePlan **empty) {
-    if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty, "a bound class plan is delivered into an empty output");
     XrtBoundClass binding = {0};
     XrtManagedStatus status = native_class_bound_lookup(root, image, type, &binding);
     if (status == XRT_MANAGED_OK) *empty = binding.plan;
@@ -1078,7 +1102,7 @@ static XrtBoundClass native_class_bound(const XrtValueImage *image, uint32_t typ
 
 XRAY_API XrtManagedStatus xrt_native_net_connect_begin(XrtConnectWait *wait,
     const XrtNativeConnectCall *call, uint32_t source) {
-    if (!call) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(call, "a connect call has its arguments");
     XrtBoundClass binding = native_class_raise(call->image, call->type, source);
     XrOsConnectStatus status;
     return xrt_native_connect_begin(call->address, call->port, call->deadline, binding, wait,
@@ -1327,11 +1351,12 @@ XRAY_API bool xrt_native_net_accept_deadline(const XrtValueImage *image, uint32_
 
 XRAY_API XrtManagedStatus xrt_native_net_accept_begin(XrtAcceptWait *wait,
     const XrtNativeNetAcceptCall *call, uint32_t source) {
-    if (!call) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(call, "an accept call has its arguments");
     const XrtValuePlan *element = native_host_optional_element_raise(call->image, call->result_type, source);
     uint32_t type = call->image->types[call->result_type - 1].nullable_element;
     XrtBoundClass connection = native_class_raise(call->image, type, source);
-    if (connection.plan != element) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(connection.plan == element, "the accept result type matches its connection class");
+    (void)element;
     XrtBoundClass listener = native_class_bound(call->image, call->listener_type, source);
     XrtNativeAcceptCall request = {.listener=call->listener,.listener_plan=listener.plan,.connection=connection,
         .output={.frame=call->frame,.destination=call->destination,.offset=call->offset}};
@@ -1498,8 +1523,8 @@ XRAY_API XrtManagedHeader *xrt_native_host_text_result(uint32_t callable, const 
 }
 
 XRAY_API bool xrt_os_identity(uint32_t callable, uint32_t source, int64_t *payload) {
-    if (!payload || xr_native_host_shape(callable) != XR_NATIVE_HOST_IDENTITY_QUERY)
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(payload && xr_native_host_shape(callable) == XR_NATIVE_HOST_IDENTITY_QUERY,
+        "the compiler pairs an identity query with its callable");
     XrOsOptionalI64 identity = {0};
     XrOsIoStatus status = callable == XR_NATIVE_CALLABLE_OS_UID ?
         xr_os_io_uid(&identity) : xr_os_io_gid(&identity);
@@ -1528,7 +1553,7 @@ static XrOsSystemOwner *native_system_owner(NativeSystemCall *call, bool owns_ha
     if (!owns_handle) return &call->local;
     /* Prepare independently owned storage before the provider acquires its
      * right or handle. Returning a failed close must not require allocation. */
-    if (call->root->implicit) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(!call->root->implicit, "a handle-owning system query runs inside an owned execution");
     XrtManagedStatus status = xrt_native_values_prepare(call->root, &call->billing);
     void *storage = NULL;
     if (status == XRT_MANAGED_OK)
@@ -1798,18 +1823,20 @@ static XrtManagedStatus class_atomic_cell(const XrtManagedHeader *owner, const X
     XrtManagedStatus status = xrt_class_field_borrow(owner, plan, field, &selected, &location);
     if (status != XRT_MANAGED_OK) return status;
     XrtValuePlanSpec shape;
-    if (xrt_value_plan_view(selected, &shape) != XRT_MANAGED_OK || shape.kind != kind ||
-        shape.size != sizeof(XrtManagedHeader *)) return XRT_MANAGED_ARGUMENT;
+    bool viewed = xrt_value_plan_view(selected, &shape) == XRT_MANAGED_OK;
+    XRT_PROVEN(viewed && shape.kind == kind && shape.size == sizeof(XrtManagedHeader *),
+        "an atomic class field holds one cell handle of its kind");
+    (void)viewed;
     XrtManagedHeader *cell = NULL;
     memcpy(&cell, location, sizeof(cell));
-    if (!xrt_native_atomic_matches(cell, kind)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_native_atomic_matches(cell, kind), "an atomic class field holds a cell of its kind");
     *output = cell;
     return XRT_MANAGED_OK;
 }
 
 XR_FUNC XrtManagedStatus xrt_class_atomic_i64_rmw(const XrtManagedHeader *owner,
     const XrtValuePlan *plan, uint32_t field, int64_t operand, bool subtract, uint32_t order, uint32_t source, int64_t *previous) {
-    if (!previous || order > XR_ORDER_SEQ_CST) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(previous && order <= XR_ORDER_SEQ_CST, "atomic operands are proven by the verifier");
     XrtManagedHeader *cell = NULL;
     XrtManagedStatus status = class_atomic_cell(owner, plan, field, XRT_VALUE_ATOMIC_I64, &cell);
     if (status == XRT_MANAGED_OK)
@@ -1819,15 +1846,17 @@ XR_FUNC XrtManagedStatus xrt_class_atomic_i64_rmw(const XrtManagedHeader *owner,
 
 XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_borrow(const XrtManagedHeader *owner,
     const XrtValuePlan *plan, uint32_t nested, uint32_t field, XrtManagedHeader **cell) {
-    if (!owner || !plan || !cell || *cell) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner && plan && cell && !*cell, "a cleanup cell borrow fills an empty output");
     if (nested) {
         const void *location = NULL;
         const XrtValuePlan *selected = NULL;
         XrtManagedStatus status = xrt_class_field_borrow(owner, plan, nested - 1, &selected, &location);
         XrtValuePlanSpec shape;
         if (status != XRT_MANAGED_OK) return status;
-        if (xrt_value_plan_view(selected, &shape) != XRT_MANAGED_OK || shape.kind != XRT_VALUE_CLASS ||
-            shape.class_storage || shape.size != sizeof(owner)) return XRT_MANAGED_ARGUMENT;
+        bool viewed = xrt_value_plan_view(selected, &shape) == XRT_MANAGED_OK;
+        XRT_PROVEN(viewed && shape.kind == XRT_VALUE_CLASS && !shape.class_storage && shape.size == sizeof(owner),
+            "a nested cleanup field holds a class reference");
+        (void)viewed;
         memcpy(&owner, location, sizeof(owner));
         plan = selected;
     }
@@ -2057,19 +2086,18 @@ static void native_json_host_read(void *context) {
     xrt_exec_bridge(exec);
     /* This is the first use of the image in a fresh root. All ordinary JSON
      * operations then find this entry without a second plan identity. */
-    if (values->state || atomic_load_explicit(&values->images, memory_order_acquire))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);
+    XRT_PROVEN(!values->state && !atomic_load_explicit(&values->images, memory_order_acquire),
+        "an embedded JSON read starts in a fresh root");
     const XrtNativeJsonHostValue *value = call->value;
     NativeEnvironmentImage *image = NULL;
     XrtManagedStatus status = native_image_create(values, value->image, (XrtManagedLease){0},
         value->type, value->plan, &image);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);
     NativeEnvironmentImage *empty = NULL;
-    if (!atomic_compare_exchange_strong_explicit(&values->images, &empty, image,
-        memory_order_release, memory_order_relaxed)) {
-        native_image_free(values, image);
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);
-    }
+    bool published = atomic_compare_exchange_strong_explicit(&values->images, &empty, image,
+        memory_order_release, memory_order_relaxed);
+    XRT_PROVEN(published, "only this read publishes the first image of its fresh root");
+    (void)published;
     call->result = call->read(value + 1);
 }
 
@@ -2104,8 +2132,9 @@ static const XrtTaskResult *native_observed_panic(XrtExec *exec, const XrtManage
 }
 XRAY_API uint32_t xrt_native_task_error_ordinal(const XrtManagedHeader *owner, uint32_t variants, uint32_t source) {
     const XrtTaskResult *result = xrt_task_failure_snapshot_borrow(owner);
-    if (!result || result->kind != XRT_TASK_ERROR || result->failure || result->value < 0 ||
-        (uint64_t)result->value >= variants) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(result && result->kind == XRT_TASK_ERROR && !result->failure && result->value >= 0 &&
+        (uint64_t)result->value < variants, "an error ordinal reads an error result of its declared enum");
+    (void)variants; (void)source;
     return (uint32_t)result->value;
 }
 XRAY_API int64_t xrt_native_panic_info_code(const XrtManagedHeader *owner, uint32_t source) {
@@ -2177,8 +2206,8 @@ static void native_plan_i64_lane(void *context, uint32_t lane, int64_t state, ui
 XRAY_API int64_t xrt_native_parallel_plan_i64(const XrtNativeClassField *lifecycle,
     uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers,
     void (*body)(uintptr_t, int64_t, int64_t), uintptr_t environment, uint32_t source) {
-    if (!body || count < 0 || (count && start > INT64_MAX - (count - 1)))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(body && count >= 0, "a Plan dispatch has its body and a counted range");
+    if (count && start > INT64_MAX - (count - 1)) xrt_native_managed_failure(XRT_MANAGED_OVERFLOW, source);
     const XrtClassFieldAccess field = native_class_field(lifecycle, source);
     XrtNativePlanI64 native = {start, body, environment};
     const XrtPlanI64Dispatch request = {.instance=field.instance, .plan=field.plan,
@@ -2198,7 +2227,7 @@ typedef struct XrtNativePlanMap {
     uintptr_t environment;
 } XrtNativePlanMap;
 
-static bool native_plan_map_body_valid(XrtBackingArrayKind kind, XrtNativePlanScalarMapper body) {
+XR_UNUSED static bool native_plan_map_body_valid(XrtBackingArrayKind kind, XrtNativePlanScalarMapper body) {
     switch (kind) {
     case XRT_BACKING_ARRAY_I64: return body.i64 != NULL;
     case XRT_BACKING_ARRAY_U8: return body.u8 != NULL;
@@ -2233,8 +2262,8 @@ XRAY_API void xrt_native_parallel_plan_map_scalar(XrtManagedFrame *frame, size_t
     const XrtNativeClassField *lifecycle, uint32_t lanes_field, uint32_t empty_field,
     int64_t start, int64_t count, int64_t workers, XrtNativePlanScalarMapper body,
     uintptr_t environment, uint32_t source) {
-    XrtValueRoot *owner = native_frame_execution(frame);
-    if (!owner || !native_plan_map_body_valid(kind, body)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtValueRoot *owner = native_frame_execution(frame, source);
+    XRT_PROVEN(native_plan_map_body_valid(kind, body), "a scalar Plan map body matches its result family");
     const XrtClassFieldAccess field = native_class_field(lifecycle, source);
     const XrtPlanI64Dispatch plan = {.instance=field.instance, .plan=field.plan,
         .lifecycle_field=lifecycle->field, .lanes_field=lanes_field, .empty_field=empty_field,
@@ -2256,8 +2285,9 @@ XRAY_API void xrt_native_parallel_plan_map_into_scalar(const XrtPlace *binding,
     XrtBackingArrayKind kind, const XrtNativeClassField *lifecycle, uint32_t lanes_field,
     uint32_t empty_field, int64_t start, int64_t count, int64_t workers, XrtNativePlanScalarMapper body,
     uintptr_t environment, uint32_t source) {
-    XrtValueRoot *owner = binding ? xrt_value_root_current(source) : NULL;
-    if (!owner || !native_plan_map_body_valid(kind, body)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(binding && native_plan_map_body_valid(kind, body),
+        "a scalar Plan map into an Array names its place and body");
+    XrtValueRoot *owner = xrt_value_root_current(source);
     const XrtClassFieldAccess field = native_class_field(lifecycle, source);
     const XrtPlanI64Dispatch plan = {.instance=field.instance, .plan=field.plan,
         .lifecycle_field=lifecycle->field, .lanes_field=lanes_field, .empty_field=empty_field,
@@ -2298,13 +2328,13 @@ XRAY_API XrtManagedHeader *xrt_native_class_string_field_copy(const XrtNativeCla
 }
 XRAY_API bool xrt_native_host_chdir(const XrtManagedHeader *path, const XrtValueImage *image,
     uint32_t type, uint32_t source) {
-    if (!xrt_value_image_io_path_shape(image, type)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(xrt_value_image_io_path_shape(image, type), "chdir takes a Path");
     const XrtBoundClass binding = native_class_bound(image, type, source);
     return xrt_host_chdir_bound(path, binding.plan, source);
 }
 XRAY_API bool xrt_native_host_chmod(const XrtManagedHeader *path, const XrtValueImage *image,
     uint32_t type, int64_t mode, uint32_t source) {
-    if (!xrt_value_image_io_path_shape(image, type)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(xrt_value_image_io_path_shape(image, type), "chmod takes a Path");
     const XrtBoundClass binding = native_class_bound(image, type, source);
     return xrt_host_chmod_bound(path, binding.plan, mode, source);
 }
@@ -2330,7 +2360,7 @@ XRAY_API void xrt_native_class_array_field_replace(const XrtNativeClassField *fi
 }
 static XrtManagedStatus native_class_array_edit(XrtValueRoot *owner, const XrtNativeClassField *field,
     XrtClassFieldAccess *access, const XrtBackingTypes **types) {
-    if (!owner || !field) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner && field, "a class Array edit names its execution and field");
     struct XrtNativeValues *values = NULL;
     XrtBoundClass binding = {0};
     XrtManagedStatus status = native_values_prepare_root(owner, &values);
@@ -3031,8 +3061,8 @@ XRAY_API bool xrt_native_map_f64_get(const XrtManagedHeader *map, const XrtStrin
     _Static_assert(sizeof(double) == sizeof(int64_t), "F64 Map storage preserves the entire scalar lane");
     bool found = false;
     int64_t bits = 0;
-    XrtManagedStatus status = value ? xrt_map_f64_get_bits((const XrtMapBacking *)map, key, &bits, &found) :
-        XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(value, "an f64 Map lookup has its output");
+    XrtManagedStatus status = xrt_map_f64_get_bits((const XrtMapBacking *)map, key, &bits, &found);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
     memcpy(value, &bits, sizeof(bits));
     return found;
@@ -3097,7 +3127,7 @@ typedef struct NativeMapValuesResolve {
 static XrtManagedStatus native_map_values_resolve(void *context, XrtBoundInlineArray *out) {
     const NativeMapValuesResolve *call = context;
     XrtValueRoot *owner = xrt_value_root_active();
-    if (!owner || !owner->managed || !call->image) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner && owner->managed && call->image, "Map values resolve inside a prepared execution");
     return native_inline_array_lookup(owner->managed,call->image,call->type,out);
 }
 XRAY_API XrtManagedHeader *xrt_native_map_json_values(const XrtValueImage *image,
@@ -3220,13 +3250,12 @@ XRAY_API XrtManagedHeader *xrt_native_tuple_display_create(const XrtValueImage *
 
 XR_FUNCDEF XrtManagedStatus xrt_json_display_create(const XrtValueImage *image, uint32_t type,
     const XrtValuePlan *plan, const void *bytes, XrtManagedHeader **empty) {
-    if (!bytes || !empty || *empty || !image || !image->types || !type || type > image->type_count ||
-        !xrt_value_image_json_scalar_shape(image, type - 1))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(bytes && empty && !*empty && image && image->types && type && type <= image->type_count &&
+        xrt_value_image_json_scalar_shape(image, type - 1), "a JSON display reads a JSON scalar into an empty output");
 
     uint64_t snapshot[2];
     memcpy(snapshot, bytes, sizeof(snapshot));
-    if (!xrt_value_json_input_valid(plan, snapshot)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_value_json_input_valid(plan, snapshot), "a displayed JSON scalar is a valid value");
     XrtManagedHeader *pin = NULL;
     if (xrt_value_json_owns(((const unsigned char *)snapshot)[0])) {
         memcpy(&pin, snapshot + 1, sizeof(pin));
@@ -3236,14 +3265,15 @@ XR_FUNCDEF XrtManagedStatus xrt_json_display_create(const XrtValueImage *image, 
     /* Binding metadata and the output may both invoke the provider; the
      * pinned input survives either. */
     XrtValueRoot *owner = xrt_value_root_active();
-    XrtManagedStatus status = owner && !owner->implicit && owner->managed &&
-        xrt_native_values_existing_root(owner) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
-    if (status == XRT_MANAGED_OK && !plan) {
+    XRT_PROVEN(owner && !owner->implicit && owner->managed && xrt_native_values_existing_root(owner),
+        "a JSON display runs inside the receiving activation");
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    if (!plan) {
         struct XrtNativeValues *values = owner->managed;
         const XrtModuleState *state = image == values->state_image ? values->state : NULL;
         status = native_capture_plan(values, image, state, (XrtManagedLease){0}, type, &plan);
-        if (status == XRT_MANAGED_OK && !xrt_value_json_input_valid(plan, snapshot))
-            status = XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(status != XRT_MANAGED_OK || xrt_value_json_input_valid(plan, snapshot),
+            "a displayed JSON scalar is a valid value of its bound plan");
     }
     const XrtBackingTypes *types = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, &types);

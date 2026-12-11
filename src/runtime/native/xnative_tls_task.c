@@ -57,11 +57,11 @@ static void tls_task_cancellation(XrtTaskResult wake, uint32_t source, XrtTaskRe
 
 XR_FUNC XrtManagedStatus xrt_tls_handshake_task_adopt(XrtTlsHandshakeTask *task, XrtNetPoller *poller,
     XrtTlsConnect *prepared, const XrtValuePlan *connection_plan) {
-    if (!task || task->poller || !prepared || !prepared->deadline_ms || !prepared->upgrade.connection ||
-            !xrt_tls_stream_borrow(prepared->stream) ||
-            !xrt_class_backing_matches(prepared->upgrade.connection, connection_plan) ||
-            !xrt_net_poller_matches(poller, xrt_execution_tasks(), prepared->upgrade.connection->ops->billing))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(task && !task->poller && prepared && prepared->deadline_ms && prepared->upgrade.connection &&
+        xrt_tls_stream_borrow(prepared->stream) &&
+        xrt_class_backing_matches(prepared->upgrade.connection, connection_plan) &&
+        xrt_net_poller_matches(poller, xrt_execution_tasks(), prepared->upgrade.connection->ops->billing),
+        "an empty handshake task adopts a prepared stream with its deadline on its execution's poller");
     *task = (XrtTlsHandshakeTask){.poller=poller,.pending=*prepared,.connection_plan=connection_plan};
     xr_lock_init(&task->hold);
     *prepared = (XrtTlsConnect){0};
@@ -172,18 +172,19 @@ static void tls_read_record_outcome(XrtTlsReadTask *task) {
 
 XR_FUNC XrtManagedStatus xrt_tls_read_task_begin(XrtTlsReadTask *task, XrtNetPoller *poller,
     XrtManagedHeader *connection, const XrtValuePlan *plan, size_t maximum, uint64_t deadline) {
-    if (!task || task->connection || !connection || !connection->ops || !plan || !maximum || !deadline ||
-            !xrt_net_poller_matches(poller, xrt_execution_tasks(), connection->ops->billing))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(task && !task->connection && connection && connection->ops && plan && maximum && deadline &&
+        xrt_net_poller_matches(poller, xrt_execution_tasks(), connection->ops->billing),
+        "an empty TLS read task starts with a connection, a size and a deadline on its execution's poller");
     XrtManagedHeader *carrier = NULL;
     XrtManagedStatus status = xrt_connect_secure_read_acquire(connection, plan, &carrier, &deadline);
     if (status != XRT_MANAGED_OK) return status;
     XrtTlsStream *stream = NULL;
     if (carrier) {
         stream = xrt_tls_stream_borrow(carrier);
-        if (!stream || !xrt_tls_stream_claim(stream)) {
+        XRT_PROVEN(stream, "an encrypted connection carries a TLS stream");
+        if (!xrt_tls_stream_claim(stream)) {
             xrt_managed_drop(carrier);
-            return stream ? XRT_MANAGED_CLOSED : XRT_MANAGED_ARGUMENT;
+            return XRT_MANAGED_CLOSED;
         }
     }
     if (!xrt_managed_retain(connection)) {
@@ -266,23 +267,22 @@ XR_FUNC void xrt_tls_read_task_request_close(XrtTlsReadTask *task) {
 
 XR_FUNC XrtManagedStatus xrt_tls_read_task_finish(XrtTlsReadTask *task, uint8_t *destination,
     size_t capacity, XrtTlsReadResult *output) {
-    if (!task || !task->connection || (!destination && capacity) || !output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(task && task->connection && (destination || !capacity) && output,
+        "a TLS read result is delivered from a live task into a span and an output");
     xr_lock_acquire(&task->hold);
-    XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
-    if (task->completed && !task->delivered) {
-        XrtTlsReadResult result = {.outcome=task->outcome,.cancellation=task->cancellation};
-        status = XRT_MANAGED_OK;
-        if (result.outcome == XR_OS_TLS_READ) {
-            const uint8_t *record = NULL;
-            if (!xrt_tls_stream_record(task->stream, &record, &result.count) || !record || !result.count)
-                status = XRT_MANAGED_ARGUMENT;
-            else if (result.count > capacity) status = XRT_MANAGED_BOUNDS;
-            else memcpy(destination, record, result.count);
-        }
-        if (status == XRT_MANAGED_OK) {
-            *output = result;
-            task->delivered = true;
-        }
+    XRT_PROVEN(task->completed && !task->delivered, "a TLS read delivers its completed result once");
+    XrtTlsReadResult result = {.outcome=task->outcome,.cancellation=task->cancellation};
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    if (result.outcome == XR_OS_TLS_READ) {
+        const uint8_t *record = NULL;
+        const bool held = xrt_tls_stream_record(task->stream, &record, &result.count);
+        XRT_PROVEN(held && record && result.count, "a successful TLS read holds a nonempty record");
+        if (result.count > capacity) status = XRT_MANAGED_BOUNDS;
+        else memcpy(destination, record, result.count);
+    }
+    if (status == XRT_MANAGED_OK) {
+        *output = result;
+        task->delivered = true;
     }
     xr_lock_release(&task->hold);
     return status;

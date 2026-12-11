@@ -15,6 +15,7 @@
 #define XNATIVE_HOST_NULLABLE_H
 #include "base/xdefs.h"
 #include "xnative_managed_root.h"
+#include "xnative_status.h"
 
 typedef struct XrtHostNullableOwner {
     uint8_t present;
@@ -35,7 +36,7 @@ static inline XrtManagedStatus xrt_host_nullable_deliver(const XrtHostNullableSl
     XrtManagedStatus status, XrtManagedHeader *made) {
     const bool present = made != NULL;
     uint8_t *tag = status == XRT_MANAGED_OK ? xrt_managed_frame_scalar_byte(output->frame, output->offset) : NULL;
-    if (status == XRT_MANAGED_OK && !tag) status = XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(status != XRT_MANAGED_OK || tag, "a Nullable home names a tag byte inside its frame");
     if (status == XRT_MANAGED_OK)
         status = present ? xrt_managed_slot_replace(output->frame, output->destination, &made) :
             xrt_managed_slot_drop(output->frame, output->destination);

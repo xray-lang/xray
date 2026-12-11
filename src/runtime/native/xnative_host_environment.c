@@ -99,9 +99,9 @@ static bool host_environment_current(void *billing) {
 XRAY_API bool xrt_native_host_environment_edit(uint32_t callable, const XrtManagedHeader *name,
     const XrtManagedHeader *value, uint32_t source) {
     const uint32_t arity = xr_native_host_environment_edit_arity(callable);
-    if (!arity || !xrt_backing_string_matches(name) ||
-        (arity == 2 ? !xrt_backing_string_matches(value) : value != NULL))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(arity && xrt_backing_string_matches(name) &&
+        (arity == 2 ? xrt_backing_string_matches(value) : value == NULL),
+        "an environment edit names its callable and passes Strings for its arity");
 
     XrtValueRoot *execution = xrt_value_root_current(source);
     const XrtStringBacking *key = (const XrtStringBacking *)name;
@@ -176,7 +176,7 @@ XR_FUNC XrtHostEnvironmentResult xrt_host_environment_snapshot_read(XrtValueRoot
     const XrtHostExecutionControl *control, XrtEnvironmentSnapshotCloser close_snapshot, XrtManagedHeader **empty) {
     XrtManagedRoot *frame_root = xrt_native_values_existing_root(call);
     XRT_PROVEN(close_snapshot && empty && !*empty, "a snapshot has a closer and an empty output");
-    if (!frame_root) return (XrtHostEnvironmentResult){.managed=XRT_MANAGED_ARGUMENT};
+    XRT_PROVEN(frame_root, "an environment snapshot runs inside its activation");
 
     XrtHostEnvironmentResult result = {0};
     XrtHostEnvironmentBuild build = {.control=control};

@@ -104,11 +104,12 @@ static XrtManagedStatus module_layout_slots(XrtModuleLayout *layout) {
         XRT_PROVEN(slot->type && slot->type <= layout->view.type_count && slot->module < layout->view.module_count &&
             !(slot->flags & ~XRT_MODULE_SLOT_MUTABLE), "a compiled slot names its type and module");
         const ModuleType *type = &layout->types[slot->type - 1];
-        /* The direct slot ABI admits only its supported binding families. */
-        if ((xrt_value_plan_has_local_channel(type->plan) &&
-                !(type->local_byte_sender_array && (slot->flags & XRT_MODULE_SLOT_MUTABLE))) ||
-            type->spec.kind == XRT_VALUE_ARRAY_BOOL || type->spec.kind == XRT_VALUE_ARRAY_RUNE)
-            return XRT_MANAGED_ARGUMENT;
+        /* The direct slot ABI admits only its supported binding families; the
+         * LIR State verifier rejects every other member type. */
+        XRT_PROVEN((!xrt_value_plan_has_local_channel(type->plan) ||
+                (type->local_byte_sender_array && (slot->flags & XRT_MODULE_SLOT_MUTABLE))) &&
+            type->spec.kind != XRT_VALUE_ARRAY_BOOL && type->spec.kind != XRT_VALUE_ARRAY_RUNE,
+            "a State slot holds a binding family the direct slot ABI supports");
         /* Lowering rejects member types the runtime cannot store. */
         bool aligned = module_align(&end, slot->alignment);
         XRT_PROVEN(type->supported && slot->size == type->spec.size && slot->alignment == type->spec.alignment &&

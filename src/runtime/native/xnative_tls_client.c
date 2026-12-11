@@ -8,6 +8,7 @@
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
 #include "xnative_managed.h"
+#include "xnative_status.h"
 #include "xnative_values.h"
 #include "base/xchecks.h"
 
@@ -76,13 +77,13 @@ static XrtManagedStatus tls_bind(XrtBillingOwner *billing, const XrtRuntimeTypeS
 XR_FUNC XrtManagedStatus xrt_tls_context_bind(XrtBillingOwner *billing, const XrtValuePlan *plan,
     XrtManagedOps **empty) {
     XrtManagedLease identity = xrt_tls_context_storage_lease(plan);
-    if (!identity.context) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(identity.context, "a TLS context binds a TLS context storage plan");
     const XrtRuntimeTypeSpec schema = {.fixed_size=sizeof(XrtTlsContext), .alignment=_Alignof(XrtTlsContext),
         .capacity_offset=SIZE_MAX, .drop_payload=tls_context_drop, .code=identity};
     return tls_bind(billing, &schema, empty);
 }
 
-static bool tls_context_ops(const XrtManagedOps *ops, const XrtValuePlan *plan) {
+XR_UNUSED static bool tls_context_ops(const XrtManagedOps *ops, const XrtValuePlan *plan) {
     XrtManagedLease identity = xrt_tls_context_storage_lease(plan);
     const XrtRuntimeTypeSpec *schema = NULL;
     return identity.context &&
@@ -93,21 +94,22 @@ static bool tls_context_ops(const XrtManagedOps *ops, const XrtValuePlan *plan) 
 
 static XrtManagedStatus tls_current_billing(XrtBillingOwner **empty) {
     XrtValueRoot *root = xrt_value_root_active();
-    return root ? xrt_native_values_prepare(root, empty) : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(root, "TLS storage is made inside a bound execution");
+    return xrt_native_values_prepare(root, empty);
 }
 
 static XrtManagedStatus tls_context_create(XrtManagedFrame *frame, size_t slot, XrtBoundClass binding,
     TlsContextRole role, TlsContextOptions options, XrOsTlsStatus *outcome) {
     XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_active());
-    if (!root || !frame || xrt_managed_frame_root(frame) != root || !outcome ||
-            !tls_context_ops(binding.ops, binding.plan)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(root && frame && xrt_managed_frame_root(frame) == root && outcome &&
+        tls_context_ops(binding.ops, binding.plan), "a TLS context is made in its own frame from its bound class");
     XrtManagedHeader *current = NULL;
-    XrtManagedStatus status = xrt_managed_slot_borrow(frame, slot, &current);
-    if (status != XRT_MANAGED_OK || current) return status == XRT_MANAGED_OK ? XRT_MANAGED_ARGUMENT : status;
+    XRT_PROVEN(xrt_managed_slot_borrow(frame, slot, &current) == XRT_MANAGED_OK && !current,
+        "a TLS context is made into an empty slot");
     XrtBillingOwner *billing = NULL;
-    status = tls_current_billing(&billing);
+    XrtManagedStatus status = tls_current_billing(&billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (billing != binding.ops->billing) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(billing == binding.ops->billing, "a TLS context class belongs to its own execution");
 
     XrtManagedPending pending = {0};
     status = xrt_managed_prepare(binding.ops, sizeof(XrtTlsContext), &pending);
@@ -183,17 +185,19 @@ static void tls_settle_preparation(XrtTlsConnect *pending, XrtBillingOwner *bill
 
 static XrtManagedStatus tls_connect_begin(const XrtTlsConnectInput *input,
     TlsContextRole role, XrtTlsConnect *pending, XrOsTlsStatus *outcome) {
-    if (!input || !input->connection || !input->context || !pending || pending->stream ||
-            pending->upgrade.connection || pending->deadline_ms || !outcome ||
-            !tls_context_ops(input->context->ops, input->context_plan)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(input && input->connection && input->context && pending && !pending->stream &&
+        !pending->upgrade.connection && !pending->deadline_ms && outcome &&
+        tls_context_ops(input->context->ops, input->context_plan),
+        "a TLS handshake starts from an empty preparation with a connection and a TLS context");
     const XrtTlsContext *context = (const XrtTlsContext *)input->context;
-    if (context->role != role || (role == TLS_SERVER_CONTEXT &&
-            (input->peer.hostname || input->peer.hostname_length))) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(context->role == role && (role != TLS_SERVER_CONTEXT ||
+        (!input->peer.hostname && !input->peer.hostname_length)),
+        "a TLS context serves only its own role and a server names no peer");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = tls_current_billing(&billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (!input->connection->ops || input->connection->ops->billing != billing ||
-            input->context->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(input->connection->ops && input->connection->ops->billing == billing &&
+        input->context->ops->billing == billing, "a TLS handshake uses a connection and a context of its own execution");
     status = tls_prepare_upgrade(input->connection, input->connection_plan, pending, billing);
     if (status != XRT_MANAGED_OK) return status;
     XrtTlsStream *stream = (XrtTlsStream *)pending->stream;
@@ -208,12 +212,12 @@ static XrtManagedStatus tls_connect_begin(const XrtTlsConnectInput *input,
 XR_FUNC XrtManagedStatus xrt_tls_connect_default_begin(XrtManagedHeader *owner, const XrtValuePlan *plan,
     XrOsTlsClientOptions peer, const uint8_t *alpn, size_t alpn_length, XrtTlsConnect *pending,
     XrOsTlsStatus *outcome) {
-    if (!owner || !pending || pending->stream || pending->upgrade.connection || pending->deadline_ms || !outcome)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner && pending && !pending->stream && !pending->upgrade.connection && !pending->deadline_ms && outcome,
+        "a TLS handshake starts from an empty preparation with a connection");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = tls_current_billing(&billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (!owner->ops || owner->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner->ops && owner->ops->billing == billing, "a TLS handshake uses a connection of its own execution");
     status = tls_prepare_upgrade(owner, plan, pending, billing);
     if (status != XRT_MANAGED_OK) return status;
     XrOsTlsClientContext *policy = NULL;
@@ -249,16 +253,16 @@ XR_FUNC XrOsTlsStatus xrt_tls_connect_advance(XrtTlsConnect *pending) {
 }
 
 XR_FUNC XrtManagedStatus xrt_tls_connect_publish(XrtTlsConnect *pending) {
-    XrtTlsStream *stream = pending ? xrt_tls_stream_borrow(pending->stream) : NULL;
-    if (!stream || !stream->verified_handshake) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(pending && xrt_tls_stream_borrow(pending->stream) &&
+        xrt_tls_stream_borrow(pending->stream)->verified_handshake, "only a verified handshake publishes its stream");
     XrtManagedStatus status = xrt_connect_upgrade_finish(&pending->upgrade, &pending->stream);
     if (status == XRT_MANAGED_OK) *pending = (XrtTlsConnect){0};
     return status;
 }
 
 XR_FUNC XrtManagedStatus xrt_tls_connect_step(XrtTlsConnect *pending, XrOsTlsStatus *outcome) {
-    if (!pending || !pending->stream || !pending->upgrade.connection || !outcome)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(pending && pending->stream && pending->upgrade.connection && outcome,
+        "a TLS handshake steps a live preparation");
     *outcome = xrt_tls_connect_advance(pending);
     if (*outcome == XR_OS_TLS_WANT_READ || *outcome == XR_OS_TLS_WANT_WRITE) return XRT_MANAGED_OK;
     XrtManagedStatus status = XRT_MANAGED_OK;

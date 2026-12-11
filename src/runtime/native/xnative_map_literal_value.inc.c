@@ -198,19 +198,19 @@ XRAY_API XrtManagedHeader *xrt_native_map_string_index(const XrtManagedHeader *m
 
 static XrtManagedStatus native_json_map_binding(struct XrtNativeValues *values,
     const XrtValueImage *image, uint32_t type, bool cold, XrtBoundJsonMap *binding) {
-    if (!values || !image) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(values && image, "a JSON Map binding names its image inside a prepared root");
     if (values->state && values->state_image == image)
         return xrt_module_state_json_map(values->state, type, binding);
     XrtManagedLease code = {0};
     const XrtValueImagePlans *plans = NULL;
-    if (cold) {
+    /* A read usually finds the image its literal already bound in this root; a Map built in
+     * another root reaches here unbound, so the read binds it the same way a literal does. */
+    NativeEnvironmentImage *ready = cold ? NULL :
+        find_environment_image(atomic_load_explicit(&values->images,memory_order_acquire),image,code);
+    if (ready) plans = ready->plans;
+    else {
         XrtManagedStatus status = native_image_plans(values,image,code,&plans);
         if (status != XRT_MANAGED_OK) return status;
-    } else {
-        NativeEnvironmentImage *ready = find_environment_image(
-            atomic_load_explicit(&values->images,memory_order_acquire),image,code);
-        if (!ready) return XRT_MANAGED_ARGUMENT;
-        plans = ready->plans;
     }
     return xrt_value_image_json_map(plans,type,binding);
 }
@@ -219,13 +219,14 @@ XR_FUNCDEF XrtManagedHeader *xrt_map_json_literal_values_publish(
     const XrtMapLiteral *literal, const XrtMapJsonValueInput *inputs, XrtMapJsonResolve resolve,
     void *context, uint32_t source) {
     XrtValueRoot *owner = xrt_value_root_current(source);
+    XRT_PROVEN(resolve, "a JSON Map literal names its binding resolver");
     /* Metadata allocation can run provider callbacks before exact plan
      * identity is known. Pin the incoming String keys and spread owners
      * first; the constructor checks their exact plans before publication. */
     XrtManagedStatus status = xrt_map_json_literal_values_retain(literal, inputs, NULL);
     bool held = status == XRT_MANAGED_OK;
     XrtBoundJsonMap binding = {0};
-    if (held) status = resolve ? resolve(context,&binding) : XRT_MANAGED_ARGUMENT;
+    if (held) status = resolve(context,&binding);
     const XrtBackingTypes *types = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, &types);
 
@@ -308,19 +309,17 @@ typedef struct NativeRecordMap {
 static XrtManagedStatus native_record_map_binding(const NativeRecordMap *address, bool cold, XrtBoundRecordMap *binding) {
     XrtValueRoot *owner = xrt_value_root_active();
     struct XrtNativeValues *values = owner ? owner->managed : NULL;
-    if (!values || !address->image) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(values && address->image, "a record Map binding names its image inside a prepared root");
     if (values->state && values->state_image == address->image)
         return xrt_module_state_record_map(values->state, address->type, binding);
     const XrtValueImagePlans *plans = NULL;
     XrtManagedLease code = {0};
-    if (cold) {
+    NativeEnvironmentImage *ready = cold ? NULL :
+        find_environment_image(atomic_load_explicit(&values->images, memory_order_acquire), address->image, code);
+    if (ready) plans = ready->plans;
+    else {
         XrtManagedStatus status = native_image_plans(values, address->image, code, &plans);
         if (status != XRT_MANAGED_OK) return status;
-    } else {
-        NativeEnvironmentImage *ready = find_environment_image(
-            atomic_load_explicit(&values->images, memory_order_acquire), address->image, code);
-        if (!ready) return XRT_MANAGED_ARGUMENT;
-        plans = ready->plans;
     }
     return xrt_value_image_record_map(plans, address->type, binding);
 }

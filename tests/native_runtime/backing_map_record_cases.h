@@ -40,11 +40,9 @@ static void record_map_order_and_replacement(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
     XrtValuePlan *plan = map_record_row_plan(fixture.billing, "label");
-    XrtValuePlan *sibling = map_record_row_plan(fixture.billing, "other");
-    XrtManagedOps *map_ops = NULL, *boxes = NULL, *sibling_boxes = NULL;
+    XrtManagedOps *map_ops = NULL, *boxes = NULL;
     OK(xrt_map_record_value_ops(fixture.billing, plan, &map_ops));
     OK(xrt_map_record_box_bind(fixture.billing, plan, &boxes));
-    OK(xrt_map_record_box_bind(fixture.billing, sibling, &sibling_boxes));
     XrtStringBacking *first = map_key(&fixture, 0, "z", 1);
     XrtStringBacking *second = map_key(&fixture, 1, "a", 1);
     XrtStringBacking *third = map_key(&fixture, 2, "m", 1);
@@ -55,7 +53,6 @@ static void record_map_order_and_replacement(void) {
     CHECK(!scratch.label && !scratch.score);
     row = (MapRecordRow){&next->managed, -7};
     OK(SLOT_INTO(fixture.frame, 6, xrt_map_record_box_create(boxes, &row, &scratch, &slot_out)));
-    OK(SLOT_INTO(fixture.frame, 7, xrt_map_record_box_create(sibling_boxes, &row, &scratch, &slot_out)));
     XrtMapRecordInput entries[] = {{first, borrow(&fixture, 5)}, {second, borrow(&fixture, 6)}};
     OK(SLOT_INTO(fixture.frame, 8, xrt_map_record_create(map_ops, entries, 2, &slot_out)));
     const XrtMapBacking *snapshot = (const XrtMapBacking *)borrow(&fixture, 8);
@@ -64,11 +61,6 @@ static void record_map_order_and_replacement(void) {
     bool found = true;
     OK(xrt_map_record_get(snapshot, plan, third, &scratch, &found));
     CHECK(!found && !scratch.label);
-    BAD(xrt_map_record_get(snapshot, sibling, first, &scratch, &found));
-    CHECK(!found && !scratch.label);
-    const XrtMapRecordInput wrong = {second, borrow(&fixture, 7)};
-    BAD(SLOT_INTO(fixture.frame, 8, xrt_map_record_create(map_ops, &wrong, 1, &slot_out)));
-    CHECK(borrow(&fixture, 8) == &snapshot->managed);
     OK(xrt_backing_slot_copy(fixture.frame, 9, (XrtManagedHeader *)&snapshot->managed));
     const XrtPlace place = {.frame=fixture.frame, .slot=8, .nulls=XRT_PLACE_NONNULL};
     const XrtMapRecordInput edit = {first, entries[1].box};
@@ -123,10 +115,8 @@ static void record_map_order_and_replacement(void) {
     record_map_read(overlaid, plan, first, "old", 9007199254740993LL);
     record_map_read(changed, plan, first, "next", -7);
 
-    xrt_managed_ops_drop(sibling_boxes);
     xrt_managed_ops_drop(boxes);
     xrt_managed_ops_drop(map_ops);
-    xrt_value_plan_drop(sibling);
     xrt_value_plan_drop(plan);
     fixture_done(&fixture);
 }

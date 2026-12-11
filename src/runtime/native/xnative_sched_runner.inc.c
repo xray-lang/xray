@@ -1264,8 +1264,9 @@ static void sched_pinned_discard(XrtScheduler *s, XrtRunner *w) {
  * other threads. */
 static XrtManagedStatus sched_pinned_open(XrtScheduler *s, XrtRunner **out) {
     XrtSchedCore *m = s->core;
-    if (!m->loaned || !s->billing || m->failed || atomic_load_explicit(&m->closing, memory_order_relaxed))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(m->loaned && s->billing, "a pinned runner borrows a bound execution and its billing");
+    /* A failed or closing core starts no more threads. */
+    if (m->failed || atomic_load_explicit(&m->closing, memory_order_relaxed)) return XRT_MANAGED_CLOSED;
     sched_ensure_monitor(s);
     if (!m->monitor_started) return XRT_MANAGED_LIMIT;
     void *memory = NULL;

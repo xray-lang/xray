@@ -60,7 +60,7 @@ static XrtManagedStatus map_snapshot_fill(XrtArrayBacking *array, const XrtMapBa
             if (!xrt_managed_retain(key)) return XRT_MANAGED_REFCOUNT;
             memcpy(array->elements + count * sizeof(key), &key, sizeof(key));
         } else if (kind == XRT_BACKING_ARRAY_BOOL) {
-            if ((uint64_t)entry->value > 1) return XRT_MANAGED_ARGUMENT;
+            XRT_PROVEN((uint64_t)entry->value <= 1, "a Bool Map holds zero or one");
             array->elements[count] = (uint8_t)entry->value;
         } else memcpy(array->elements + count * sizeof(entry->value), &entry->value, sizeof(entry->value));
         array->length = ++count;
@@ -540,12 +540,12 @@ static void map_arrays_finish(void *context) {
 
 static XrtManagedStatus map_from_arrays_held(XrtManagedOps *ops, const XrtManagedHeader *keys,
     const XrtManagedHeader *values, XrtBackingArrayKind kind, XrtManagedHeader **empty) {
-    if (!xrt_backing_array_matches(keys, XRT_BACKING_ARRAY_STRING) || !xrt_backing_array_matches(values, kind))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_array_matches(keys, XRT_BACKING_ARRAY_STRING) && xrt_backing_array_matches(values, kind),
+        "a Map is built from a String key Array and a value Array of its family");
     MapArrays arrays = {(const XrtArrayBacking *)keys, (const XrtArrayBacking *)values, kind};
     size_t count = arrays.keys->length, capacity = 0;
-    if (count != arrays.values->length || count > arrays.keys->capacity || count > arrays.values->capacity)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(count == arrays.values->length && count <= arrays.keys->capacity && count <= arrays.values->capacity,
+        "the decoder pairs every key with one value");
     XrtManagedStatus status = map_capacity(0, count, &capacity);
     if (status != XRT_MANAGED_OK) return status;
     const XrtManagedSlotConstruction construction = {map_arrays_initialize, map_arrays_finish, &arrays};
@@ -555,19 +555,19 @@ static XrtManagedStatus map_from_arrays_held(XrtManagedOps *ops, const XrtManage
 
 XR_FUNCDEF XrtManagedStatus xrt_map_string_from_arrays_held(XrtManagedOps *ops,
     const XrtManagedHeader *keys, const XrtManagedHeader *values, XrtManagedHeader **empty) {
-    if (!xrt_map_string_ops_match(ops)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_map_string_ops_match(ops), "a Map construction uses the Ops of its family");
     return map_from_arrays_held(ops, keys, values, XRT_BACKING_ARRAY_STRING, empty);
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_map_bool_from_arrays_held(XrtManagedOps *ops,
     const XrtManagedHeader *keys, const XrtManagedHeader *values, XrtManagedHeader **empty) {
-    if (!xrt_map_bool_ops_match(ops)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_map_bool_ops_match(ops), "a Map construction uses the Ops of its family");
     return map_from_arrays_held(ops, keys, values, XRT_BACKING_ARRAY_BOOL, empty);
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_map_f64_from_arrays_held(XrtManagedOps *ops,
     const XrtManagedHeader *keys, const XrtManagedHeader *values, XrtManagedHeader **empty) {
-    if (!xrt_map_f64_ops_match(ops)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_map_f64_ops_match(ops), "a Map construction uses the Ops of its family");
     return map_from_arrays_held(ops, keys, values, XRT_BACKING_ARRAY_F64, empty);
 }
 
@@ -596,7 +596,7 @@ typedef struct MapStringEdit {
 static XrtManagedStatus map_string_edit_plan(XrtManagedHeader *owner, void *context) {
     MapStringEdit *edit = context;
     edit->source = (XrtMapBacking *)owner;
-    if (!xrt_map_string_value_matches(owner) || !map_shape(edit->source)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_map_string_value_matches(owner) && map_shape(edit->source), "a String Map edit names a whole String Map");
     return map_edit_shape(edit->source, XRT_MAP_UPDATE_SET, edit->key, &edit->plan);
 }
 
@@ -607,13 +607,10 @@ static XrtManagedStatus map_string_set_copy(MapDestination *destination, XrtMana
     if (status != XRT_MANAGED_OK) return status;
     for (size_t ordinal = 0; ordinal < edit->source->length && status == XRT_MANAGED_OK; ++ordinal) {
         size_t entry = map_order_entry(edit->source, ordinal);
-        if (entry == SIZE_MAX) { status = XRT_MANAGED_ARGUMENT; break; }
+        XRT_PROVEN(entry != SIZE_MAX, "every ordinal below the length names a live entry");
         const XrtMapBackingRow *row = &edit->source->rows[entry];
         const XrtStringBacking *stored = entry + 1 == edit->plan.probe.entry_id ? value : row->string_value;
-        if (!xrt_backing_string_matches((const XrtManagedHeader *)stored)) {
-            status = XRT_MANAGED_ARGUMENT;
-            break;
-        }
+        XRT_PROVEN(xrt_backing_string_matches((const XrtManagedHeader *)stored), "a String Map row holds a String");
         status = map_string_insert(map, row->key, stored);
     }
     if (status == XRT_MANAGED_OK && !edit->plan.probe.entry_id)
@@ -623,8 +620,8 @@ static XrtManagedStatus map_string_set_copy(MapDestination *destination, XrtMana
 
 XR_FUNCDEF XrtManagedStatus xrt_map_string_set_place(XrtPlace place,
     XrtBillingOwner *billing, const XrtStringBacking *key, const XrtStringBacking *value) {
-    if (!billing || !xrt_backing_string_matches((const XrtManagedHeader *)key) ||
-        !xrt_backing_string_matches((const XrtManagedHeader *)value)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(billing && xrt_backing_string_matches((const XrtManagedHeader *)key) &&
+        xrt_backing_string_matches((const XrtManagedHeader *)value), "a String Map set names its billing, key and value");
     XrtPlaceUpdate held = {0};
     XrtManagedStatus status = xrt_place_update_begin(place, &held);
     if (status != XRT_MANAGED_OK) return status;
@@ -678,22 +675,22 @@ XR_FUNCDEF XrtManagedStatus xrt_map_backing_get(const XrtMapBacking *map,
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_bool_get(const XrtMapBacking *map,
     const XrtStringBacking *key, bool *value, bool *found) {
-    if (!xrt_backing_collection_matches((const XrtManagedHeader *)map, XRT_VALUE_MAP_STRING_BOOL) ||
-        !map_shape(map) || !xrt_backing_string_matches((const XrtManagedHeader *)key) || !value || !found)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_collection_matches((const XrtManagedHeader *)map, XRT_VALUE_MAP_STRING_BOOL) &&
+        map_shape(map) && xrt_backing_string_matches((const XrtManagedHeader *)key) && value && found,
+        "a read names a whole Bool Map and a key");
     const XrtMapBackingRow *match = NULL;
     XrtManagedStatus status = map_find(map, key, NULL, &match);
     if (status != XRT_MANAGED_OK) return status;
-    if (match && (uint64_t)match->value > 1) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(!match || (uint64_t)match->value <= 1, "a Bool Map holds zero or one");
     *value = match && match->value;
     *found = match != NULL;
     return XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_f64_get_bits(const XrtMapBacking *map,
     const XrtStringBacking *key, int64_t *value, bool *found) {
-    if (!xrt_backing_collection_matches((const XrtManagedHeader *)map, XRT_VALUE_MAP_STRING_F64) ||
-        !map_shape(map) || !xrt_backing_string_matches((const XrtManagedHeader *)key) || !value || !found)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_collection_matches((const XrtManagedHeader *)map, XRT_VALUE_MAP_STRING_F64) &&
+        map_shape(map) && xrt_backing_string_matches((const XrtManagedHeader *)key) && value && found,
+        "a read names a whole Float Map and a key");
     const XrtMapBackingRow *match = NULL;
     XrtManagedStatus status = map_find(map, key, NULL, &match);
     if (status != XRT_MANAGED_OK) return status;
@@ -830,7 +827,7 @@ XR_FUNCDEF XrtManagedStatus xrt_map_update_place(XrtPlace binding,
 
 static XrtManagedStatus map_set_local(XrtManagedFrame *frame, size_t binding,
     XrtBillingOwner *billing, const XrtStringBacking *key, int64_t value, XrtValueKind kind) {
-    if (!billing) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(billing, "a local Map set names its billing");
     const XrtMapUpdate update = {XRT_MAP_UPDATE_SET, key, value};
     MapBindingUpdate edit = {.update=&update, .kind=kind};
     XrtManagedStatus status = xrt_managed_slot_edit_local(frame, binding, map_binding_try, &edit);

@@ -12,8 +12,8 @@ typedef struct MapJsonEdit {
 static XrtManagedStatus map_json_edit_plan(XrtManagedHeader *owner, void *context) {
     MapJsonEdit *edit = context;
     edit->source = (XrtMapBacking *)owner;
-    if (!xrt_map_json_value_matches(owner,edit->binding->element) || !map_shape(edit->source))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_map_json_value_matches(owner,edit->binding->element) && map_shape(edit->source),
+        "a JSON Map edit names a whole Map of its element");
     return map_edit_shape(edit->source,edit->operation,edit->key,&edit->plan);
 }
 
@@ -37,11 +37,12 @@ static XrtManagedStatus map_json_update_unique(const MapJsonEdit *edit, XrtManag
         map_clear_publish(map,true);
         return XRT_MANAGED_OK;
     }
-    return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(false, "a JSON Map update is a set, remove or clear");
+    XR_UNREACHABLE();
 }
 static XrtManagedStatus map_json_update_append(XrtMapBacking *map, const XrtStringBacking *key,
     XrtManagedHeader *value, const XrtValuePlan *plan) {
-    if (!map_json_box_matches(value,plan)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(map_json_box_matches(value,plan), "a JSON Map row holds a box of its element");
     MapProbe probe;
     XrtManagedStatus status = map_probe(map,key,&probe);
     return status == XRT_MANAGED_OK ? map_owned_publish(map,key,value,probe) : status;
@@ -54,7 +55,7 @@ static XrtManagedStatus map_json_update_copy(const MapJsonEdit *edit,
     if (edit->operation != XRT_MAP_UPDATE_CLEAR) {
         for (size_t ordinal = 0; ordinal < edit->source->length && status == XRT_MANAGED_OK; ++ordinal) {
             size_t entry = map_order_entry(edit->source,ordinal);
-            if (entry == SIZE_MAX) { status = XRT_MANAGED_ARGUMENT; break; }
+            XRT_PROVEN(entry != SIZE_MAX, "every ordinal below the length names a live entry");
             bool match = entry + 1 == edit->plan.probe.entry_id;
             if (match && edit->operation == XRT_MAP_UPDATE_REMOVE) continue;
             const XrtMapBackingRow *row = &edit->source->rows[entry];
@@ -68,20 +69,20 @@ static XrtManagedStatus map_json_update_copy(const MapJsonEdit *edit,
 
 XR_FUNCDEF XrtManagedStatus xrt_map_json_update_place(XrtPlace place,
     const XrtMapJsonUpdate *update, bool *removed) {
-    if (!update || !update->resolve || !removed) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(update && update->resolve && removed, "a JSON Map update names its resolver and removed flag");
     const XrtMapJsonUpdate input = *update;
-    if (input.operation != XRT_MAP_UPDATE_SET && input.operation != XRT_MAP_UPDATE_REMOVE &&
-        input.operation != XRT_MAP_UPDATE_CLEAR) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(input.operation == XRT_MAP_UPDATE_SET || input.operation == XRT_MAP_UPDATE_REMOVE ||
+        input.operation == XRT_MAP_UPDATE_CLEAR, "a JSON Map update is a set, remove or clear");
     XrtManagedHeader *key = (XrtManagedHeader *)input.key;
-    if (input.operation != XRT_MAP_UPDATE_CLEAR && !xrt_backing_string_matches(key))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(input.operation == XRT_MAP_UPDATE_CLEAR || xrt_backing_string_matches(key),
+        "a keyed JSON Map update names a String key");
     /* Resolving a cold image may run the allocator before the box is made. */
     uint64_t scalar[2];
     XrtManagedHeader *value_owner = NULL;
     if (input.operation == XRT_MAP_UPDATE_SET) {
-        if (!input.scalar || (uintptr_t)input.scalar % _Alignof(uint64_t)) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(input.scalar && !((uintptr_t)input.scalar % _Alignof(uint64_t)), "a JSON Map set names an aligned value");
         memcpy(scalar, input.scalar, sizeof(scalar));
-        if (!xrt_value_json_input_valid(NULL, scalar)) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(xrt_value_json_input_valid(NULL, scalar), "compiled code passes admitted JSON values");
         value_owner = map_json_input_owner(scalar);
     }
     XrtPlaceUpdate held = {0};
@@ -100,7 +101,8 @@ XR_FUNCDEF XrtManagedStatus xrt_map_json_update_place(XrtPlace place,
     }
     XrtBoundJsonMap binding = {0};
     if (status == XRT_MANAGED_OK) status = input.resolve(input.context, &binding);
-    if (status == XRT_MANAGED_OK && !map_json_binding_valid(&binding)) status = XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(status != XRT_MANAGED_OK || map_json_binding_valid(&binding),
+        "a resolved JSON Map binding names Ops and boxes of its element");
     MapJsonEdit edit = {.binding=&binding,.operation=input.operation,.key=input.key};
     if (status == XRT_MANAGED_OK) status = map_json_edit_plan(xrt_place_update_owner(&held),&edit);
     XrtManagedHeader *box = NULL;

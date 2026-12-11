@@ -220,8 +220,9 @@ XRAY_API void xrt_native_atomic_bool_store(XrtManagedHeader *owner, bool value, 
     XRT_PROVEN(!value && order == XR_ORDER_RELEASE && native_once_gate_matches(owner),
         "any other Bool store releases a Once gate");
     NativeOnceGate *gate = (NativeOnceGate *)owner;
-    if (!atomic_exchange_explicit(&gate->cell.bits, 0, memory_order_release))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    bool held = atomic_exchange_explicit(&gate->cell.bits, 0, memory_order_release) != 0;
+    XRT_PROVEN(held, "only the holder of a Once gate releases it");
+    (void)held; (void)source;
     native_once_gate_return(gate);
 }
 XRAY_API bool xrt_native_atomic_bool_swap(XrtManagedHeader *owner, bool value, uint32_t order, uint32_t source) {
@@ -258,7 +259,7 @@ static XrtManagedStatus native_once_initialize(XrtManagedHeader *owner, void *da
     atomic_init(&gate->cell.bits, 0);
     gate->cell.kind = 0;
     gate->ends = (XrtChannelPair){0};
-    if (!atomic_is_lock_free(&gate->cell.bits)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(atomic_is_lock_free(&gate->cell.bits), "supported hosts keep a word-sized atomic lock free");
     XrtManagedStatus status = xrt_channel_new(init->types, init->element, 1, init->source, &gate->ends);
     if (status == XRT_MANAGED_OK) status = xrt_managed_publish(init->types->billing, gate->ends.sender);
     if (status == XRT_MANAGED_OK) status = xrt_managed_publish(init->types->billing, gate->ends.receiver);
@@ -316,13 +317,13 @@ XRAY_API void xrt_native_once_gate_drop(XrtOnceGateWait *wait) {
 
 XRAY_API bool xrt_native_once_gate_acquire(XrtManagedHeader *owner, XrtOnceGateWait *empty, uint32_t source) {
     XrtScheduler *scheduler = xrt_execution_tasks();
-    if (!native_once_gate_matches(owner) || !scheduler ||
-        !empty || empty->gate || empty->channel.operation || empty->channel.ready)
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(native_once_gate_matches(owner) && scheduler &&
+        empty && !empty->gate && !empty->channel.operation && !empty->channel.ready,
+        "a Once acquisition runs inside an execution on its gate into an empty wait");
     XrtBillingOwner *billing = scheduler->billing;
     XrtManagedStatus status = billing ? XRT_MANAGED_OK : xrt_native_values_prepare(scheduler->values, &billing);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    if (owner->ops->billing != billing) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(owner->ops->billing == billing, "a Once gate is acquired inside the execution that made it");
     xrt_native_task_checkpoint(source);
     NativeOnceGate *gate = (NativeOnceGate *)owner;
     const XrtValuePlan *plan = xrt_channel_endpoint_i64_plan(gate->ends.receiver, XRT_VALUE_RECEIVER_I64);
@@ -352,12 +353,13 @@ XRAY_API bool xrt_native_once_gate_acquire(XrtManagedHeader *owner, XrtOnceGateW
 }
 
 XRAY_API void xrt_native_once_gate_finish(XrtOnceGateWait *wait, XrtTaskResult result, uint32_t source) {
-    if (!wait || !native_once_gate_matches(wait->gate) || !wait->channel.operation || !wait->channel.ready)
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(wait && native_once_gate_matches(wait->gate) && wait->channel.operation && wait->channel.ready,
+        "a Once acquisition resumes its own settled wait");
     if (result.kind != XRT_TASK_VALUE || result.failure) {
         xrt_native_once_gate_drop(wait);
         xrt_native_task_check_result(result, source);
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+        XRT_PROVEN(false, "a Once wait resumes with its token or with a failure");
+        XR_UNREACHABLE();
     }
     int64_t token = 0;
     XrtChannelResult outcome = XRT_CHANNEL_EMPTY;

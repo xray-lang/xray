@@ -427,8 +427,8 @@ static XrtManagedStatus pod_scalar_display(
     case XR_POD_RUNE: {
         uint64_t rune;
         memcpy(&rune, value, sizeof(rune));
-        return xr_text_rune_is_scalar(rune) ?
-            xrt_string_backing_rune_create(types, (uint32_t)rune, empty) : XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(xr_text_rune_is_scalar(rune), "an admitted Rune is a Unicode scalar value");
+        return xrt_string_backing_rune_create(types, (uint32_t)rune, empty);
     }
 #define POD_SIGNED(kind, type) case kind: { type bits; memcpy(&bits, value, sizeof(bits)); signed_value = bits; break; }
     POD_SIGNED(XR_POD_I8, int8_t)

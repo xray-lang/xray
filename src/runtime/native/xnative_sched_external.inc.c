@@ -8,11 +8,13 @@
  */
 XR_FUNC XrtManagedStatus xrt_sched_external_arm(XrtScheduler *s, XrtParkRevoke revoke,
     XrtTaskFrameDrop retire, void *context, XrtExternalWait *wait) {
-    if (!s || !s->core || !revoke || !retire || !wait || wait->scheduler) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s && s->core && revoke && retire && wait && !wait->scheduler,
+        "an external producer arms an empty wait with its revoke and retire");
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
     XrtTaskPark park = {0};
-    XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
+    /* A closing core accepts no new producer. */
+    XrtManagedStatus status = XRT_MANAGED_CLOSED;
     if (!atomic_load_explicit(&m->closing, memory_order_relaxed)) {
         status = m->external_waits == SIZE_MAX ? XRT_MANAGED_LIMIT :
             xrt_sched_park_arm(s, revoke, context, &park);

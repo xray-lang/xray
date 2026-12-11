@@ -13,7 +13,7 @@ static bool map_record_box_shape(const XrtRuntimeTypeSpec *spec, const XrtValueP
         spec->fixed_size == sizeof(XrtManagedHeader) + row.size &&
         spec->capacity_offset == SIZE_MAX && spec->child_count == row.owned_count;
 }
-static bool map_record_box_matches(const XrtManagedHeader *box, const XrtValuePlan *plan) {
+XR_UNUSED static bool map_record_box_matches(const XrtManagedHeader *box, const XrtValuePlan *plan) {
     const XrtRuntimeTypeSpec *spec = box ?
         xrt_managed_producer_spec(box, map_record_box_plan_retain, map_record_box_plan_drop) : NULL;
     return spec && map_record_box_shape(spec, plan);
@@ -28,7 +28,7 @@ static const XrtRuntimeTypeSpec *map_record_box_ops(const XrtManagedOps *ops, co
 static XrtManagedStatus map_record_box_copy(XrtManagedOps *ops, const XrtValuePlan *plan,
     const void *row, XrtManagedHeader **empty) {
     const XrtRuntimeTypeSpec *spec = map_record_box_ops(ops, plan);
-    if (!spec) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(spec, "record boxes are built from the box Ops of their plan");
     XrtManagedPending pending = {0};
     XrtManagedStatus status = xrt_managed_prepare(ops, spec->fixed_size, &pending);
     if (status == XRT_MANAGED_OK) status = xrt_value_copy_empty(plan, row, pending.value + 1);
@@ -40,7 +40,8 @@ static XrtManagedStatus map_record_box_copy(XrtManagedOps *ops, const XrtValuePl
 XR_FUNCDEF XrtManagedStatus xrt_map_record_box_bind(XrtBillingOwner *billing,
     const XrtValuePlan *plan, XrtManagedOps **output) {
     XrtValuePlanSpec row;
-    if (!billing || !output || *output || !xrt_value_plan_fixed_record(plan, &row)) return XRT_MANAGED_ARGUMENT;
+    const bool fixed = xrt_value_plan_fixed_record(plan, &row);
+    XRT_PROVEN(billing && output && !*output && fixed, "a record box binding names a fixed record and an empty output");
     if (!xrt_value_plan_retain((XrtValuePlan *)plan)) return XRT_MANAGED_REFCOUNT;
     size_t local[8], *offsets = local;
     void *allocated = NULL;
@@ -81,9 +82,9 @@ XR_FUNCDEF XrtManagedStatus xrt_map_record_box_create(
     XrtManagedOps *ops, const void *row, void *scratch, XrtManagedHeader **empty) {
     const XrtRuntimeTypeSpec *spec = ops ?
         xrt_managed_ops_producer_spec(ops, map_record_box_plan_retain, map_record_box_plan_drop) : NULL;
-    if (!spec) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(spec, "record boxes are built from record box Ops");
     const XrtValuePlan *plan = spec->code.context;
-    if (!map_record_box_shape(spec, plan)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(map_record_box_shape(spec, plan), "record box Ops bind a fixed record of their plan");
     XrtManagedStatus status = xrt_value_copy_empty(plan, row, scratch);
     if (status != XRT_MANAGED_OK) return status;
     MapRecordBoxConstruction input = {plan, scratch};
@@ -125,7 +126,7 @@ static void map_record_finish(void *context) {
 XR_FUNCDEF XrtManagedStatus xrt_map_record_create(
     XrtManagedOps *ops, const XrtMapRecordInput *entries, size_t count, XrtManagedHeader **empty) {
     const XrtValuePlan *plan = xrt_map_record_ops_plan(ops);
-    if (!plan || (count && !entries)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(plan && (!count || entries), "a record Map construction names record Map Ops and its entries");
     size_t capacity = 0;
     XrtManagedStatus status = map_capacity(0, count, &capacity);
     if (status != XRT_MANAGED_OK) return status;
@@ -133,10 +134,8 @@ XR_FUNCDEF XrtManagedStatus xrt_map_record_create(
     for (; input.pinned < count; ++input.pinned) {
         const XrtMapRecordInput *entry = &entries[input.pinned];
         XrtManagedHeader *key = (XrtManagedHeader *)entry->key;
-        if (!xrt_backing_string_matches(key) || !map_record_box_matches(entry->box, plan)) {
-            status = XRT_MANAGED_ARGUMENT;
-            break;
-        }
+        XRT_PROVEN(xrt_backing_string_matches(key) && map_record_box_matches(entry->box, plan),
+            "record Map entries pair a String key with a box of the element");
         if (!xrt_managed_retain(key)) { status = XRT_MANAGED_REFCOUNT; break; }
         if (!xrt_managed_retain(entry->box)) {
             xrt_managed_drop(key);
@@ -155,19 +154,20 @@ XR_FUNCDEF XrtManagedStatus xrt_map_record_create(
 
 XR_FUNCDEF XrtManagedStatus xrt_map_record_at(const XrtMapBacking *map, const XrtValuePlan *plan,
     const XrtStringBacking *key, const void **empty) {
-    if (!plan || xrt_map_record_value_plan((const XrtManagedHeader *)map) != plan || !map_shape(map) ||
-        !xrt_backing_string_matches((const XrtManagedHeader *)key) || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(plan && xrt_map_record_value_plan((const XrtManagedHeader *)map) == plan && map_shape(map) &&
+        xrt_backing_string_matches((const XrtManagedHeader *)key) && empty && !*empty,
+        "a record Map read names a whole Map of its element, a String key and an empty output");
     const XrtMapBackingRow *match = NULL;
     XrtManagedStatus status = map_find(map, key, NULL, &match);
     if (status == XRT_MANAGED_OK && match) {
-        if (!map_record_box_matches(match->value_owner, plan)) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(map_record_box_matches(match->value_owner, plan), "a record Map row holds a box of its element");
         *empty = match->value_owner + 1;
     }
     return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_record_get(const XrtMapBacking *map, const XrtValuePlan *plan,
     const XrtStringBacking *key, void *output, bool *found) {
-    if (!found) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(found, "a record Map read names its found flag");
     const void *row = NULL;
     XrtManagedStatus status = xrt_map_record_at(map, plan, key, &row);
     if (status == XRT_MANAGED_OK && row && output) status = xrt_value_copy_empty(plan, row, output);
@@ -184,8 +184,8 @@ typedef struct MapRecordEdit {
 
 static XrtManagedStatus map_record_edit_plan(XrtManagedHeader *owner, void *context) {
     MapRecordEdit *pending = context;
-    if (xrt_map_record_value_plan(owner) != pending->plan || !map_shape((const XrtMapBacking *)owner))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_map_record_value_plan(owner) == pending->plan && map_shape((const XrtMapBacking *)owner),
+        "a record Map edit names a whole Map of its element");
     pending->source = (XrtMapBacking *)owner;
     return map_edit_shape(pending->source, XRT_MAP_UPDATE_SET, pending->entry.key, &pending->edit);
 }
@@ -196,10 +196,10 @@ static XrtManagedStatus map_record_edit_copy(const MapRecordEdit *pending,
     if (status != XRT_MANAGED_OK) return status;
     for (size_t i = 0; i < pending->source->length && status == XRT_MANAGED_OK; ++i) {
         size_t index = map_order_entry(pending->source, i);
-        if (index == SIZE_MAX) { status = XRT_MANAGED_ARGUMENT; break; }
+        XRT_PROVEN(index != SIZE_MAX, "every ordinal below the length names a live entry");
         const XrtMapBackingRow *row = &pending->source->rows[index];
         XrtManagedHeader *box = index + 1 == pending->edit.probe.entry_id ? pending->entry.box : row->value_owner;
-        if (!map_record_box_matches(box, pending->plan)) { status = XRT_MANAGED_ARGUMENT; break; }
+        XRT_PROVEN(map_record_box_matches(box, pending->plan), "a record Map row holds a box of its element");
         status = map_record_insert(map, row->key, box);
     }
     if (status == XRT_MANAGED_OK && !pending->edit.probe.entry_id)
@@ -249,18 +249,18 @@ static XrtManagedStatus map_record_set(XrtPlace place,
 XR_FUNCDEF XrtManagedStatus xrt_map_record_set_place(XrtPlace place,
     XrtManagedOps *ops, const XrtMapRecordInput *entry) {
     const XrtValuePlan *plan = xrt_map_record_ops_plan(ops);
-    if (!plan || !entry || !xrt_backing_string_matches((const XrtManagedHeader *)entry->key) ||
-        !map_record_box_matches(entry->box, plan)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(plan && entry && xrt_backing_string_matches((const XrtManagedHeader *)entry->key) &&
+        map_record_box_matches(entry->box, plan), "a record Map set names a String key and a box of the element");
     return map_record_set(place, ops, (MapRecordEdit){.plan=plan,.entry=*entry}, NULL, NULL);
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_map_record_set_value(XrtPlace place,
     const XrtBoundRecordMap *binding, const XrtStringBacking *key, const void *row) {
-    if (!binding || !binding->element || xrt_map_record_ops_plan(binding->ops) != binding->element ||
-        !map_record_box_ops(binding->boxes, binding->element) || !row ||
-        !xrt_backing_string_matches((const XrtManagedHeader *)key) ||
-        !place.frame || place.external || place.nulls != XRT_PLACE_NONNULL)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(binding && binding->element && xrt_map_record_ops_plan(binding->ops) == binding->element &&
+        map_record_box_ops(binding->boxes, binding->element) && row &&
+        xrt_backing_string_matches((const XrtManagedHeader *)key) &&
+        place.frame && !place.external && place.nulls == XRT_PLACE_NONNULL,
+        "a record Map value set names its bound element, a String key, a row and a frame place");
     const MapRecordEdit edit = {.plan=binding->element, .entry.key=(XrtStringBacking *)key};
     return map_record_set(place, binding->ops, edit, binding->boxes, row);
 }

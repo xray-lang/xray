@@ -895,15 +895,6 @@ static void json_scalar_image(void) {
     xrt_managed_drop(kept);
     xrt_value_image_drop(&set);
 
-    types[3].flags = 0;
-    OK(xrt_value_image_bind(f.billing, &image, (XrtManagedLease){0}, &set));
-    plan = NULL;
-    OK(xrt_value_image_get(set, 4, &plan));
-    OK(xrt_value_plan_view(plan, &view));
-    CHECK(!view.json_scalar);
-    STATUS(SLOT_INTO(f.frame, 0, xrt_string_backing_json_display_held(&f.types, &image, 4, value, &slot_out)), XRT_MANAGED_ARGUMENT);
-    xrt_value_image_drop(&set);
-
     fixture_done(&f);
     puts("JSON scalar image and failure-atomic display passed");
 }

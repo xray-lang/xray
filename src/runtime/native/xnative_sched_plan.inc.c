@@ -22,8 +22,8 @@ typedef struct XrtPlanI64Run {
 } XrtPlanI64Run;
 
 XR_FUNC XrtManagedStatus xrt_sched_plan_limit(XrtScheduler *scheduler, int64_t requested, int64_t *result) {
-    if (!scheduler || scheduler != xrt_execution_tasks() || !scheduler->core || requested < 0 || !result)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(scheduler && scheduler == xrt_execution_tasks() && scheduler->core && requested >= 0 && result,
+        "a Plan asks its own execution for a checked worker count");
     xrt_core_lock(scheduler->core);
     const int64_t quota = scheduler->core->proc_quota;
     xrt_core_unlock(scheduler->core);
@@ -51,10 +51,10 @@ static XrtManagedStatus plan_begin(XrtPlanI64Run *run, int64_t *disposition) {
     const XrtArrayBacking *empty = (const XrtArrayBacking *)run->fields.empty;
     int64_t lifecycle;
     memcpy(&lifecycle, run->fields.lifecycle, sizeof(lifecycle));
-    if (lifecycle < PLAN_READY || lifecycle > PLAN_CLOSED || empty->length ||
-        states->length > states->capacity || states->length > XR_MAX_WORKERS ||
-        (lifecycle == PLAN_CLOSED ? states != empty : !states->length))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(lifecycle >= PLAN_READY && lifecycle <= PLAN_CLOSED && !empty->length &&
+        states->length <= states->capacity && states->length <= XR_MAX_WORKERS &&
+        (lifecycle == PLAN_CLOSED ? states == empty : states->length != 0),
+        "a Plan keeps its lifecycle and lane states consistent");
     if (lifecycle == PLAN_CLOSING || lifecycle == PLAN_CLOSED) {
         *disposition = PLAN_DISPATCH_CLOSED;
     } else if (lifecycle == PLAN_ACTIVE) {
@@ -78,7 +78,7 @@ static XrtManagedStatus plan_finish(XrtPlanI64Run *run, XrtManagedHeader **retir
         plan_set_lifecycle(run->fields, PLAN_READY);
         return XRT_MANAGED_OK;
     }
-    if (lifecycle != PLAN_CLOSING) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(lifecycle == PLAN_CLOSING, "an active Plan dispatch ends active or closing");
     XrtManagedSlotLocation guard = {.owner=run->fields.states, .busy=run->fields.states_busy};
     XrtManagedStatus status = xrt_managed_domain_enter(guard);
     if (status != XRT_MANAGED_OK) return status;
@@ -96,9 +96,9 @@ typedef XrtManagedStatus (*XrtPlanDispatchOperation)(XrtScheduler *, XrtPlanI64R
 static XrtManagedStatus plan_dispatch(XrtScheduler *scheduler, const XrtPlanI64Dispatch *request,
     XrtPlanDispatchOperation operation, void *context,
     int64_t *result, XrtExecutionFailure *failure) {
-    if (!scheduler || scheduler != xrt_execution_tasks() || !scheduler->core || !request ||
-        request->count < 0 || request->workers < 0 ||
-        !result || !failure || failure->kind) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(scheduler && scheduler == xrt_execution_tasks() && scheduler->core && request &&
+        request->count >= 0 && request->workers >= 0 && result && failure && !failure->kind,
+        "a Plan dispatch runs on its own execution with checked counts and an empty failure");
     XrtPlanI64Run run = {.request=request};
     int64_t disposition = PLAN_DISPATCH_COMPLETE;
     XrtSchedCore *core = scheduler->core;
@@ -137,7 +137,7 @@ static XrtManagedStatus plan_for_each(XrtScheduler *scheduler, XrtPlanI64Run *ru
 
 XR_FUNC XrtManagedStatus xrt_sched_plan_i64(XrtScheduler *scheduler, const XrtPlanI64Dispatch *request,
     int64_t *result, XrtExecutionFailure *failure) {
-    if (!request || !request->callback) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(request && request->callback, "a Plan dispatch names its lane body");
     return plan_dispatch(scheduler, request, plan_for_each, NULL, result, failure);
 }
 
@@ -170,8 +170,8 @@ static XrtManagedStatus plan_reduce(XrtScheduler *scheduler, XrtPlanI64Run *plan
 
 XR_FUNC XrtManagedStatus xrt_sched_plan_reduce_word(XrtScheduler *scheduler, const XrtPlanWordReduce *request,
     int64_t *disposition, int64_t *result, XrtExecutionFailure *failure) {
-    if (!request || !request->lane || !request->combine || !result || result == disposition)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(request && request->lane && request->combine && result && result != disposition,
+        "a Plan reduction names its lane body, its combiner and two outputs");
     XrtPlanReduceRun run = {.request=request, .result=request->initial};
     XrtManagedStatus status = plan_dispatch(scheduler, &request->dispatch, plan_reduce, &run, disposition, failure);
     if (status == XRT_MANAGED_OK && !failure->kind && *disposition == PLAN_DISPATCH_COMPLETE)

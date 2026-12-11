@@ -21,7 +21,7 @@
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
 typedef struct ListenerProbe {
-    XrtValueImagePlans *plans, *foreign_plans;
+    XrtValueImagePlans *plans;
     unsigned polls, stop_at, openings;
     uint16_t port;
     bool armed;
@@ -106,24 +106,12 @@ static void listener_run(void *context) {
     XrtBillingOwner *billing = NULL;
     CHECK(xrt_native_values_prepare(xrt_value_root_current(1), &billing) == XRT_MANAGED_OK);
     CHECK(xrt_value_image_bind(billing, &listener_image, (XrtManagedLease){0}, &probe->plans) == XRT_MANAGED_OK);
-    CHECK(xrt_value_image_bind(billing, &listener_image, (XrtManagedLease){0}, &probe->foreign_plans) == XRT_MANAGED_OK);
-    XrtBoundClass binding = {0}, foreign = {0};
+    XrtBoundClass binding = {0};
     CHECK(xrt_value_image_class(probe->plans, 2, &binding) == XRT_MANAGED_OK);
-    CHECK(xrt_value_image_class(probe->foreign_plans, 2, &foreign) == XRT_MANAGED_OK);
-    CHECK(binding.plan != foreign.plan);
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter_layout(root, &listener_layout, &frame) == XRT_MANAGED_OK);
     const XrtListenerOptions options = {.backlog=8,.force_ipv4=true};
-    XrtBoundClass mismatch = {.ops=binding.ops,.plan=foreign.plan};
-    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(mismatch, options, 1, &slot_out)) == XRT_MANAGED_ARGUMENT);
-    XrtBillingOwner *unrelated = NULL;
-    XrtBoundClass foreign_budget = {.plan=binding.plan};
-    CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &unrelated) == XRT_MANAGED_OK);
-    CHECK(xrt_class_backing_bind(unrelated, foreign_budget.plan, &foreign_budget.ops) == XRT_MANAGED_OK);
-    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(foreign_budget, options, 1, &slot_out)) == XRT_MANAGED_ARGUMENT && !probe->openings);
-    xrt_managed_ops_drop(foreign_budget.ops);
-    xrt_billing_owner_drop(unrelated);
     xrt_billing_owner_fail_after(billing, 0);
     CHECK(SLOT_INTO(frame, 0, xrt_listener_open(binding, options, 1, &slot_out)) == XRT_MANAGED_OOM && !probe->openings);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
@@ -134,9 +122,7 @@ static void listener_run(void *context) {
     XrtManagedHeader *owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner);
     int64_t port;
-    CHECK(xrt_listener_port(owner, foreign.plan, &port) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_listener_port(owner, binding.plan, &port) == XRT_MANAGED_OK && port == probe->port);
-    CHECK(xrt_listener_close(owner, foreign.plan) == XRT_MANAGED_ARGUMENT && xrt_billing_finalizer_count(billing) == 1);
     CHECK(xrt_listener_close(owner, binding.plan) == XRT_MANAGED_OK && xrt_billing_finalizer_count(billing) == 0);
     CHECK(xrt_listener_close(owner, binding.plan) == XRT_MANAGED_OK && xrt_billing_finalizer_count(billing) == 0);
     CHECK(xrt_listener_port(owner, binding.plan, &port) == XRT_MANAGED_OK && port == probe->port);
@@ -157,7 +143,6 @@ static void listener_run_probe(const XrtLocationOwner *locations, unsigned stop_
     if (stop_at)
         CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
     xrt_execution_failure_drop(&failure);
-    xrt_value_image_drop(&probe.foreign_plans);
     xrt_value_image_drop(&probe.plans);
     CHECK(probe.polls == stop_at);
     CHECK(probe.openings == (stop_at == 0 || stop_at == 3 ? 1u : 0u));
@@ -241,18 +226,8 @@ static void expect_accept(XrtListenerAccept *request, XrOsAcceptStatus expected,
     CHECK((*connection != NULL) == (expected == XR_ACCEPT_OK));
 }
 
-static void take_in_foreign_root(void *context) {
-    CHECK(xrt_native_managed_root(1));
-    XrtManagedHeader *connection = NULL;
-    XrOsAcceptResult result = {XR_ACCEPT_IO, 123};
-    CHECK(xrt_listener_accept_take(context, &result, &connection) == XRT_MANAGED_ARGUMENT);
-    CHECK(result.status == XR_ACCEPT_IO && result.error == 123 && !connection);
-}
-
-static void accept_exchange(const XrtLocationOwner *locations, XrtListenerAccept *request, xr_socket_t peer,
+static void accept_exchange(XrtListenerAccept *request, xr_socket_t peer,
     XrtBoundClass connection, XrtBillingOwner *billing) {
-    XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded(locations, &failure, take_in_foreign_root, request) == XRT_EXECUTION_COMPLETED);
     XrtManagedHeader *accepted = NULL;
     expect_accept(request, XR_ACCEPT_OK, &accepted);
     CHECK(xrt_billing_finalizer_count(billing) == 2);
@@ -402,17 +377,14 @@ static void accept_pair(XrtManagedHeader *listener, XrtBoundClass binding, XrtBo
 }
 
 static void accept_run(void *context) {
-    const XrtLocationOwner *locations = context;
+    (void)context;
     XrtBillingOwner *billing = NULL;
     CHECK(xrt_native_values_prepare(xrt_value_root_current(1), &billing) == XRT_MANAGED_OK);
-    XrtValueImagePlans *plans = NULL, *other_plans = NULL;
+    XrtValueImagePlans *plans = NULL;
     CHECK(xrt_value_image_bind(billing, &listener_image, (XrtManagedLease){0}, &plans) == XRT_MANAGED_OK);
-    CHECK(xrt_value_image_bind(billing, &listener_image, (XrtManagedLease){0}, &other_plans) == XRT_MANAGED_OK);
-    XrtBoundClass binding = {0}, connection = {0}, other_listener = {0}, other_connection = {0};
+    XrtBoundClass binding = {0}, connection = {0};
     CHECK(xrt_value_image_class(plans, 2, &binding) == XRT_MANAGED_OK);
     CHECK(xrt_value_image_class(plans, 3, &connection) == XRT_MANAGED_OK);
-    CHECK(xrt_value_image_class(other_plans, 2, &other_listener) == XRT_MANAGED_OK);
-    CHECK(xrt_value_image_class(other_plans, 3, &other_connection) == XRT_MANAGED_OK);
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter_layout(root, &listener_layout, &frame) == XRT_MANAGED_OK);
@@ -426,10 +398,6 @@ static void accept_run(void *context) {
         int64_t port = 0;
         CHECK(xrt_listener_port(listener, binding.plan, &port) == XRT_MANAGED_OK && port > 0 && port <= UINT16_MAX);
         XrtListenerAccept request = {0};
-        XrtBoundClass mismatch = {.ops=connection.ops,.plan=other_connection.plan};
-        CHECK(xrt_listener_accept_start(listener, other_listener.plan, connection, 0, &request) == XRT_MANAGED_ARGUMENT);
-        CHECK(xrt_listener_accept_start(listener, binding.plan, binding, 0, &request) == XRT_MANAGED_ARGUMENT);
-        CHECK(xrt_listener_accept_start(listener, binding.plan, mismatch, 0, &request) == XRT_MANAGED_ARGUMENT);
         xrt_billing_owner_fail_after(billing, 0);
         CHECK(xrt_listener_accept_start(listener, binding.plan, connection, 0, &request) == XRT_MANAGED_OOM);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
@@ -444,7 +412,7 @@ static void accept_run(void *context) {
         CHECK(xr_thread_create(&worker, drive_accept, &request));
         xr_socket_t peer = loopback_peer(ipv6, (uint16_t)port);
         CHECK(xr_thread_join(worker, NULL) == 0);
-        accept_exchange(locations, &request, peer, connection, billing);
+        accept_exchange(&request, peer, connection, billing);
         CHECK(xrt_listener_close(listener, binding.plan) == XRT_MANAGED_OK);
         CHECK(xrt_billing_finalizer_count(billing) == 0);
         if (ipv6) break;
@@ -459,7 +427,6 @@ static void accept_run(void *context) {
     CHECK(xrt_listener_port(listener, binding.plan, &port) == XRT_MANAGED_OK && port > 0 && port <= UINT16_MAX);
     accept_close_waits(listener, binding, connection, billing, (uint16_t)port);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
-    xrt_value_image_drop(&other_plans);
     xrt_value_image_drop(&plans);
 }
 
@@ -559,18 +526,6 @@ static XrtTaskStep accept_task_begin(void *context, uint32_t role, const int64_t
         XrtBillingOwner *billing = NULL;
         CHECK(xrt_native_values_prepare(xrt_value_root_current(1), &billing) == XRT_MANAGED_OK);
         XrOsAcceptResult sentinel = {XR_ACCEPT_IO, 233};
-        XrtBillingOwner *unrelated = NULL;
-        XrtNativeAcceptCall foreign = call;
-        foreign.connection.ops = NULL;
-        CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &unrelated) == XRT_MANAGED_OK);
-        CHECK(xrt_class_backing_bind(unrelated, foreign.connection.plan, &foreign.connection.ops) == XRT_MANAGED_OK);
-        XrtListenerAccept rejected = {0};
-        CHECK(xrt_listener_accept_start(foreign.listener, foreign.listener_plan, foreign.connection,
-            0, &rejected) == XRT_MANAGED_ARGUMENT && !rejected.listener);
-        CHECK(xrt_native_accept_begin(&foreign, &probe->wait, &sentinel) == XRT_MANAGED_ARGUMENT &&
-            sentinel.status == XR_ACCEPT_IO && sentinel.error == 233 && !probe->wait.request);
-        xrt_managed_ops_drop(foreign.connection.ops);
-        xrt_billing_owner_drop(unrelated);
         xrt_billing_owner_fail_after(billing, 0);
         CHECK(xrt_native_accept_begin(&call, &probe->wait, &sentinel) == XRT_MANAGED_OOM &&
             sentinel.status == XR_ACCEPT_IO && sentinel.error == 233 && !probe->wait.request);
@@ -683,7 +638,7 @@ XR_FUNC void test_native_listener(const XrtLocationOwner *locations) {
     for (unsigned stop_at = 0; stop_at <= 3; ++stop_at)
         listener_run_probe(locations, stop_at);
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded(locations, &failure, accept_run, (void *)locations) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, accept_run, NULL) == XRT_EXECUTION_COMPLETED);
     XrtValueRoot values = {0};
     CHECK(xrt_run_embedded_owned(locations, &failure, accept_scheduler_run, NULL, &values) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&values));
