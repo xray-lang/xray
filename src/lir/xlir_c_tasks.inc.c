@@ -1688,11 +1688,11 @@ static bool c_guarded_sleep_park(LirC *c, uint32_t site, uint32_t result) {
     uint32_t captures = c_task_frame_captures(c, NET_CAPTURE_NONE);
     c_task_held_views(c, false);
     if (c->task_parks_frame || captures) {
-        c_format(c, "        if (xrt_native_sleep_guard_park(&pending, &xrl_sleep_failure, %s, %s, %u, %u)) {\n"
-            "            if (fresh) { xrt_native_task_frame_free(frame); frame = NULL; }\n"
-            "            v%u = 1; goto xrl_sleep_done%u;\n        }\n",
+        c_format(c, "        if (xrt_native_sleep_guard_park(&pending, &xrl_sleep_failure, %s, %s, %u, %u)) {\n",
             c->task_parks_frame ? "xrl_root, xrl_frame, &frame->owned" : "NULL, NULL, NULL",
-            captures ? "captures" : "NULL", captures, site, result, c->task_pc);
+            captures ? "captures" : "NULL", captures, site);
+        c_text(c, "            if (fresh) { xrt_native_task_frame_free(frame); frame = NULL; }\n");
+        c_format(c, "            v%u = 1; goto xrl_sleep_done%u;\n        }\n", result, c->task_pc);
     }
     if (c->task_parks_frame) c_text(c, "        if (xrl_frame) frame->root = xrl_root;\n");
     c_task_frame_fields(c, site, true, false, NULL);

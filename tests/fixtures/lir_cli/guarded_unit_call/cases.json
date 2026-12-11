@@ -117,5 +117,16 @@
       "xrt_native_task_stage_step(": 1,
       "xrt_native_task_publish_step(": 1
     }
+  },
+  "park_contending_guards": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "101\n102\n103\n",
+    "stderr": "",
+    "c_count": {
+      "if (xrt_native_sleep_guard_park(": 2
+    }
   }
 }
