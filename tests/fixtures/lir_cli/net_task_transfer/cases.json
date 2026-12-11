@@ -1,4 +1,10 @@
 {
+  "suspending_class_ref_connection": {
+    "exit": 0,
+    "stdout": "1\n0\n3\n1\n0\n3\ntrue\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "4", "XRAY_SCHEDULER_SEED": "17"}
+  },
   "main_published_bytes": {
     "exit": 0,
     "stdout": "41\n41\n41\n",

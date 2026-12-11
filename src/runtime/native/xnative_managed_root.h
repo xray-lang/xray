@@ -55,6 +55,9 @@ XR_FUNC XrtManagedStatus xrt_managed_slot_construct(XrtManagedFrame *, size_t,
 /* Borrow the actual Root of a live frame for a nested ordinary temporary
  * frame. This neither extends its lifetime nor authorizes a guest operation. */
 XR_FUNC XrtManagedRoot *xrt_managed_frame_root(XrtManagedFrame *);
+/* Compare addresses on the current activation chain before touching a proposed
+ * caller frame. Another task may be parking its distinct frame concurrently. */
+XR_FUNC bool xrt_managed_root_has_active_frame(const XrtManagedRoot *, const XrtManagedFrame *);
 XR_FUNC bool xrt_managed_frame_uses_billing(const XrtManagedFrame *, const XrtBillingOwner *);
 /* Borrow one scalar byte in the frame after excluding every owner field. */
 XR_FUNC uint8_t *xrt_managed_frame_scalar_byte(XrtManagedFrame *, size_t offset);

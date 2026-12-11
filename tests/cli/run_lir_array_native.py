@@ -35,7 +35,7 @@ def main() -> None:
              "range_fill", "panic_range_negative", "panic_range_reversed", "panic_range_end",
              "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
              "array_move_parameter", "panic_array_move_parameter_bounds",
-             "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_cancel",
+             "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
              "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
              "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
@@ -140,7 +140,6 @@ def main() -> None:
     }
 
     lower_refusals = {
-        "reject_class_local_ref_yield_helper": b"Class ref requires an ordinary synchronous direct entry",
         "reject_scalar_ref_indirect_suspend": b"scalar reference callback requires a synchronous integer leaf",
         "reject_scalar_ref_indirect_capture": b"function reference with a scalar ref parameter",
         "reject_class_i64_ref_call_nested": b"class field reference requires a synchronous integer leaf",

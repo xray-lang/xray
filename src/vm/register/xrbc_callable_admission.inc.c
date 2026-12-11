@@ -301,6 +301,25 @@ static bool rbc_owned_capture_slot(const XrtValueImage *image, uint32_t environm
         row->capture_count <= image->slot_count - row->first_capture &&
         image->slots[row->first_capture + parameter].type == type;
 }
+static bool rbc_scoped_class_ref_target(const XrRbcModule *module, const XrRbcFunction *target) {
+    if (!xr_rbc_module_code_owner(module) || !target->callable || target->callable > module->callable_type_count ||
+        target->state_capture || !target->unit_result || target->generator_element || target->cleanup_only ||
+        target->capture_count >= target->parameter_count || target->parameter_count - target->capture_count != 1)
+        return false;
+    XrRbcCallableType type = module->callable_types[target->callable - 1];
+    if (type.flags || type.error_type || !rbc_callable_unit_result(&type) || type.parameter_count != 1 ||
+        type.parameters[0].mode != XR_PARAM_REF || type.parameters[0].value.kind != XR_RBC_CALLABLE_CLASS_REF ||
+        (target->capture_count && !target->captures)) return false;
+    const XrtValueImage *image = xr_rbc_module_value_image(module);
+    uint32_t payload = type.parameters[0].value.type;
+    if (!image || !image->types || !payload || payload > image->type_count ||
+        image->types[payload - 1].kind != XRT_VALUE_CLASS || image->types[payload - 1].class_storage) return false;
+    for (uint32_t p = 0; p < target->capture_count; ++p)
+        if (target->captures[p].kind != XR_RBC_CALLABLE_SCALAR || target->captures[p].type != XR_POD_I64)
+            return false;
+    return true;
+}
+
 static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
     if (!rbc_callable_signatures_valid(m)) return false;
     for (size_t n = 0; n < m->function_count; ++n) {
@@ -316,6 +335,7 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
             (f->environment_count ? !f->environments : f->environments != NULL) ||
             (!m->callable_type_count && (f->environment_count || f->environment_size)) ||
             f->environment_count > UINT16_MAX + 1u) return false;
+        if (f->scoped_class_ref && !rbc_scoped_class_ref_target(m, f)) return false;
         if (f->register_callables ? f->register_callable_count != f->register_count :
             f->register_callable_count != 0) return false;
         for (uint32_t p = 0; p < f->capture_count; ++p) {

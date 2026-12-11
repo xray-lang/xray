@@ -1035,6 +1035,52 @@ static XrtManagedStatus native_class_lookup(struct XrtNativeValues *values, cons
     return status == XRT_MANAGED_OK ? xrt_value_image_class(plans, type, binding) : status;
 }
 
+/* A resumed callback uses the same task's frame root, even on another worker.
+ * The parent may have unlinked its frame; its owning continuation still holds
+ * both the original stable slot and the root's mutation domain. */
+static XrtManagedRoot *native_current_frame_root(void) {
+    XrtManagedRoot **current = native_frame_root_slot(xrt_value_root_active());
+    return current ? *current : NULL;
+}
+
+XRAY_API XrtManagedStatus xrt_native_local_class_ref(const XrtValueImage *image, uint32_t type,
+    XrtPlace place, XrtScopedFrameSlot *empty) {
+    if (!empty || empty->owner || empty->root || empty->current || empty->busy ||
+        !place.frame || place.external || place.nulls != XRT_PLACE_NONNULL || !image || !image->types ||
+        !type || type > image->type_count || image->types[type - 1].kind != XRT_VALUE_CLASS ||
+        image->types[type - 1].class_storage) return XRT_MANAGED_ARGUMENT;
+    XrtManagedRoot *root = native_current_frame_root();
+    if (!xrt_managed_root_has_active_frame(root, place.frame)) return XRT_MANAGED_ARGUMENT;
+    XrtManagedSlotLocation slot = {0};
+    XrtManagedStatus status = xrt_managed_slot_location(place.frame, place.slot, &slot);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!slot.owner || !*slot.owner || !slot.busy || *slot.busy || !slot.pending ||
+        slot.pending->value || slot.pending->allocation_bytes) return XRT_MANAGED_ARGUMENT;
+    XrtValueRoot *execution = native_frame_execution(place.frame);
+    if (!execution) return XRT_MANAGED_ARGUMENT;
+    status = xrt_managed_domain_enter(slot);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtBoundClass class = {0};
+    status = native_class_lookup(execution->managed, image, type, &class);
+    if (status == XRT_MANAGED_OK && !xrt_class_backing_assignable(*slot.owner, class.plan))
+        status = XRT_MANAGED_ARGUMENT;
+    xrt_managed_domain_leave(slot);
+    if (status != XRT_MANAGED_OK) return status;
+    *empty = (XrtScopedFrameSlot){.owner=slot.owner, .busy=slot.busy, .root=root, .current=native_current_frame_root};
+    return XRT_MANAGED_OK;
+}
+
+XRAY_API XrtManagedStatus xrt_native_local_class_ref_place(const XrtScopedFrameSlot *binding,
+    XrtExternalOwner *turn, XrtPlace *output) {
+    if (!output || !turn || !binding || binding->current != native_current_frame_root ||
+        !binding->owner || !binding->busy || !binding->root || binding->root != native_current_frame_root())
+        return XRT_MANAGED_ARGUMENT;
+    *turn = (XrtExternalOwner){.owner=binding->owner, .busy=binding->busy,
+        .context=(void *)binding, .preflight=xrt_scoped_frame_slot_access};
+    *output = (XrtPlace){.external=turn, .nulls=XRT_PLACE_NONNULL};
+    return XRT_MANAGED_OK;
+}
+
 #include "xnative_connect.h"
 #include "xnative_net_listener.h"
 #include "xnative_buffer_storage.h"

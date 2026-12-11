@@ -466,7 +466,7 @@ static void c_callable_step_thunk(LirC *c, XrLirFunction function, XrLirFunction
     c_format(c,"    XrtTaskStep step = xrl_step_body%" PRIu32 "(NULL, (XrtTaskResult){0}",function.id);
     const uint32_t non_state = target.parameter_count - closure.state_capture;
     if (non_state) {
-        if (c_step_typed_arguments(c,non_state,target.parameter_types))
+        if (xr_lir_scoped_class_ref_target(c->request->module, f) || c_step_typed_arguments(c,non_state,target.parameter_types))
             c_format(c,", &(XrlStepArgs%" PRIu32 "){",function.id);
         else c_text(c,", (const int64_t[]){");
         for (uint32_t p=0; p<non_state; ++p) {
@@ -551,7 +551,8 @@ static void c_callable_entries(LirC *c) {
         }
         if (c_task_step(c, function.id)) {
             const XrLirFunctionData *f=&c->request->module->functions[function.id - 1];
-            LirCCallableGuard guard=c_callable_step_guard(c,f);
+            LirCCallableGuard guard = xr_lir_scoped_class_ref_target(c->request->module, f) ?
+                (LirCCallableGuard){0} : c_callable_step_guard(c, f);
             if (c_class_callback_target(c, function.id)) c_callable_class_step_thunk(c, function, closure, signature);
             else {
                 if (guard.test) c_callable_step_thunk(c,function,target,closure,signature,guard,true);

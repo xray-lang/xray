@@ -2447,7 +2447,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         .aggregate_arguments=c->aggregate_arguments, .aggregate_argument_count=c->aggregate_argument_count,
         .register_callables=c->register_callables,
         .register_callable_count=c->register_callables ? c->register_count : 0,
-        .captures=c->captures, .capture_count=target.capture_count, .state_capture=target.state_capture,
+        .captures=c->captures, .capture_count=target.capture_count, .state_capture=target.state_capture, .scoped_class_ref=target.scoped_class_ref,
         .environments=c->environments, .environment_count=(uint32_t)c->environment_count,
         .environment_size=c->environment_size,
         .cleanup_only=c->view.cleanup_owner!=0, .unit_result=c->view.result==XR_LIR_UNIT, .bool_result=c->view.result==XR_LIR_I1,

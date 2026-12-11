@@ -4494,7 +4494,9 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             const XrXirFunctionIdentity *identity = &c->source->declarations->functions[function];
             if (p < identity->capture_count || identity->cleanup_owner || lower_function_error(c, function) ||
                 xr_xir_compile_specialization_suspend(c->request->closed, function, &suspend) != XR_XIR_OK ||
-                suspend != XR_XIR_EFFECT_NONE)
+                (suspend != XR_XIR_EFFECT_NONE && (!c->closure_types || !c->closure_types[function] ||
+                    lower_type(c, f->result) != XR_LIR_UNIT ||
+                    p != identity->capture_count || p + 1 != f->parameter_count)))
                 return lower_unsupported(c, "Class ref requires an ordinary synchronous direct entry");
             if (class_ref) return lower_unsupported(c, "multiple Class refs in one call");
             class_ref = true;
@@ -4816,10 +4818,17 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
                 lower_build(c, xr_lir_set_array_shape(c->module, value, &shape));
         }
     }
-    if (good && !consumed_count && c->closure_types && c->closure_types[index])
-        good = lower_build(c, xr_lir_set_closure_target(c->module, *output,
-            (XrLirClosureTarget){.callable=c->closure_types[index],
-                .capture_count=c->source->declarations->functions[index].capture_count, .state_capture=hidden != 0}));
+    if (good && !consumed_count && c->closure_types && c->closure_types[index]) {
+        XrLirClosureTarget closure = {.callable=c->closure_types[index],
+            .capture_count=identity->capture_count, .state_capture=hidden != 0};
+        if (f->parameter_count && xr_lir_class_ref_payload(c->module, parameters[f->parameter_count - 1])) {
+            XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+            if (xr_xir_compile_specialization_suspend(c->request->closed, index, &suspend) != XR_XIR_OK)
+                good = lower_unsupported(c, "unresolved class ref callback suspension effect");
+            else closure.scoped_class_ref = suspend != XR_XIR_EFFECT_NONE;
+        }
+        if (good) good = lower_build(c, xr_lir_set_closure_target(c->module, *output, closure));
+    }
     xr_free(name);
     xr_free(parameters);
     xr_free(contracts);

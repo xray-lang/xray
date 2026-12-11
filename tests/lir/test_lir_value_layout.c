@@ -431,7 +431,7 @@ static void cell_layouts(void) {
     XrLirFunction target = {0};
     LIR(xr_lir_declare_function(module,&(XrLirFunctionSpec){.name="cells",.name_length=5,
         .parameters=cells,.parameter_count=2,.result=XR_LIR_I64},&target));
-    LIR(xr_lir_set_closure_target(module,target,(XrLirClosureTarget){callable,2,false}));
+    LIR(xr_lir_set_closure_target(module,target,(XrLirClosureTarget){.callable=callable, .capture_count=2}));
     LIR(xr_lir_define_function(module,target));
     XrLirBlock entry = {0}; XrLirValue input = {0}, result = {0};
     LIR(xr_lir_add_block(module,target,NULL,0,&entry)); LIR(xr_lir_set_entry(module,target,entry));

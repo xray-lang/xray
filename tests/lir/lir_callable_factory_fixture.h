@@ -24,7 +24,7 @@ static void callable_factory_fixture_mode(XrLirModule **output, XrLirFunction *r
     XrLirFunctionSpec spec = {.name="captured", .name_length=8, .parameters=integers,
         .parameter_count=2, .result=XR_LIR_I64};
     OK(xr_lir_declare_function(c.module, &spec, &target));
-    OK(xr_lir_set_closure_target(c.module, target, (XrLirClosureTarget){callable, 1, false}));
+    OK(xr_lir_set_closure_target(c.module, target, (XrLirClosureTarget){.callable=callable, .capture_count=1}));
     OK(xr_lir_define_function(c.module, target));
     XrLirBlock block;
     OK(xr_lir_add_block(c.module, target, NULL, 0, &block));

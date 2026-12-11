@@ -499,7 +499,7 @@ typedef struct {
      * sole construction and retire with the owning activation's spill bank. */
     const struct XrRbcCallableValue *captures;
     uint32_t capture_count;
-    bool state_capture;
+    bool state_capture, scoped_class_ref;
     /* The sealed code owner authenticates compiler-generated cleanup bodies. */
     bool cleanup_only;
     const XrRbcEnvironment *environments;

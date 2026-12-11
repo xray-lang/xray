@@ -109,7 +109,7 @@ static FactsFixture facts_fixture(uint32_t aliases) {
     XrLirType integers[] = {XR_LIR_I64, XR_LIR_I64};
     f.leaf = facts_function(f.module, &(XrLirFunctionSpec){.name="leaf", .name_length=4,
         .parameters=integers, .parameter_count=2, .result=XR_LIR_I64});
-    OK(xr_lir_set_closure_target(f.module, f.leaf, (XrLirClosureTarget){f.strong, 1, false}));
+    OK(xr_lir_set_closure_target(f.module, f.leaf, (XrLirClosureTarget){.callable=f.strong, .capture_count=1}));
     XrLirBlock block = facts_block(f.module, f.leaf);
     facts_return(f.module, block, facts_parameter(f.module, f.leaf, 1));
     XrLirType callbacks[] = {f.weak, f.weak};
@@ -123,7 +123,7 @@ static FactsFixture facts_fixture(uint32_t aliases) {
     XrLirType hidden[] = {f.weak, XR_LIR_I64};
     f.hidden = facts_function(f.module, &(XrLirFunctionSpec){.name="hidden", .name_length=6,
         .parameters=hidden, .parameter_count=2, .result=XR_LIR_I64});
-    OK(xr_lir_set_closure_target(f.module, f.hidden, (XrLirClosureTarget){f.weak, 1, false}));
+    OK(xr_lir_set_closure_target(f.module, f.hidden, (XrLirClosureTarget){.callable=f.weak, .capture_count=1}));
     facts_return(f.module, facts_block(f.module, f.hidden), facts_parameter(f.module, f.hidden, 1));
     f.factory = facts_function(f.module, &(XrLirFunctionSpec){.name="factory", .name_length=7,
         .parameters=integers, .parameter_count=1, .result=f.weak});
@@ -136,7 +136,7 @@ static FactsFixture facts_fixture(uint32_t aliases) {
     XrLirType cell_parameters[] = {cell, XR_LIR_I64};
     XrLirFunction cell_target = facts_function(f.module, &(XrLirFunctionSpec){.name="cell_target", .name_length=11,
         .parameters=cell_parameters, .parameter_count=2, .result=XR_LIR_I64});
-    OK(xr_lir_set_closure_target(f.module, cell_target, (XrLirClosureTarget){f.strong, 1, false}));
+    OK(xr_lir_set_closure_target(f.module, cell_target, (XrLirClosureTarget){.callable=f.strong, .capture_count=1}));
     facts_return(f.module, facts_block(f.module, cell_target), facts_parameter(f.module, cell_target, 1));
     f.root = facts_function(f.module, &(XrLirFunctionSpec){.name="root", .name_length=4, .result=XR_LIR_UNIT});
     block = facts_block(f.module, f.root);

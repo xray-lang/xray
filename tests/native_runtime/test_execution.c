@@ -814,6 +814,35 @@ static void native_unit_guard_root(void *data) {
     managed_require(xrt_managed_slot_borrow(frame, 0, &held));
     xrt_native_class_create(frame, 1, &image, 3, &held, 1);
     managed_require(xrt_managed_slot_borrow(frame, 1, &instance));
+    XrtPlace local = {.frame=frame, .slot=1, .nulls=XRT_PLACE_NONNULL}, through = {0};
+    XrtScopedFrameSlot lent = {0}, rejected = {0};
+    XrtExternalOwner turn = {0};
+    CHECK(xrt_native_local_class_ref(&image, 3, (XrtPlace){.frame=frame, .slot=0, .nulls=XRT_PLACE_NONNULL},
+        &rejected) == XRT_MANAGED_ARGUMENT && !rejected.owner);
+    managed_require(xrt_native_local_class_ref(&image, 3, local, &lent));
+    XrtManagedFrame *parked = NULL;
+    managed_require(xrt_managed_frame_park(root, frame, &parked));
+    managed_require(xrt_native_local_class_ref_place(&lent, &turn, &through));
+    const XrtManagedHeader *borrowed = NULL;
+    managed_require(xrt_place_borrow(through, &borrowed));
+    CHECK(borrowed == instance);
+    /* Another task's frame root can share the entire billing owner. It still
+     * cannot bind the suspended caller's slot, or obtain a place to it. */
+    XrtManagedRoot *foreign = NULL;
+    managed_require(xrt_managed_root_new(billing, &foreign));
+    XrtManagedRoot **previous = xrt_value_frame_root_bind(&foreign);
+    XrtPlace unchanged = local;
+    CHECK(xrt_native_local_class_ref(&image, 3, local, &rejected) == XRT_MANAGED_ARGUMENT && !rejected.owner);
+    XrtExternalOwner other_turn = {0};
+    CHECK(xrt_native_local_class_ref_place(&lent, &other_turn, &unchanged) == XRT_MANAGED_ARGUMENT &&
+        unchanged.frame == frame && !unchanged.external && !other_turn.owner);
+    borrowed = NULL;
+    CHECK(xrt_place_borrow(through, &borrowed) == XRT_MANAGED_ARGUMENT && !borrowed);
+    CHECK(xrt_value_frame_root_bind(previous) == &foreign);
+    managed_require(xrt_managed_root_destroy(&foreign));
+    XrtManagedFrameLocations restored = {0};
+    managed_require(xrt_managed_frame_resume(root, &parked, &restored));
+    CHECK(restored.frame == frame && !parked);
     NativeUnitGuardProbe probe = {.release={instance, &image, 3, 0}};
     const XrtBillingStats before = xrt_billing_owner_stats(billing);
     XrtExecutionFailure failure = {0};

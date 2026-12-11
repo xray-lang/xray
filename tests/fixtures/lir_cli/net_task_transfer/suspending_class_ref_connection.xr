@@ -1,0 +1,45 @@
+import net
+import time
+import runtime
+final class Connection {
+    conn: net.NetConn
+    init(conn: net.NetConn) { this.conn = conn }
+}
+fn run(conn: net.NetConn, cb: escaping sendable fn(ref Connection)) {
+    var local = Connection(conn)
+    cb(ref local)
+}
+fn receive(local: ref Connection) {
+    Task.yieldNow()
+    assert(net.writeBytes(local.conn, [81]) == 1)
+    var b = Array<u8>(1)
+    print(net.readInto(local.conn, ref b, 1))
+}
+fn observe(socket: net.NetConn, client: net.NetConn, cancel: i64) {
+    var reader = go run(socket, receive)
+    var arrived = Array<u8>(1)
+    assert(net.readInto(client,ref arrived,1) == 1 && arrived[0] == 81)
+    time.sleep(25)
+    if (cancel != 0) { reader.cancel() }
+    else { assert(net.writeBytes(client, [77]) == 1) }
+    print(reader.awaitResult().ordinal)
+}
+fn test(cancel: i64) throws(net.NetError) -> i64 {
+    const listener = net.listen(0,2,true)
+    const client = net.dial("127.0.0.1",net.port(listener))
+    const socket = net.accept(listener)!
+    net.close(listener)
+    observe(socket, client, cancel)
+    net.close(socket)
+    net.close(client)
+    return 1
+}
+fn main() {
+    try! test(0)
+    try! test(1)
+    const before = runtime.liveBytes()
+    try! test(0)
+    try! test(1)
+    print(runtime.liveBytes() == before)
+}
+main()

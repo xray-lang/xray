@@ -9,7 +9,7 @@ static void callable_cell_c_fixture(XrLirModule **output, XrLirFunction *root, b
     XrLirFunction worker = {0};
     OK(xr_lir_declare_function(c.module,&(XrLirFunctionSpec){.name="cell_worker",.name_length=11,
         .parameters=&cell,.parameter_count=1,.result=XR_LIR_I64},&worker));
-    OK(xr_lir_set_closure_target(c.module,worker,(XrLirClosureTarget){callable,1,false}));
+    OK(xr_lir_set_closure_target(c.module,worker,(XrLirClosureTarget){.callable=callable, .capture_count=1}));
     OK(xr_lir_define_function(c.module,worker));
     XrLirBlock entry = {0}, join = {0}; XrLirValue formal = {0};
     OK(xr_lir_add_block(c.module,worker,NULL,0,&entry)); OK(xr_lir_set_entry(c.module,worker,entry));

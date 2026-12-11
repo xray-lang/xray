@@ -20,6 +20,11 @@ typedef struct PlaceLocation {
     XrtPlaceNull nulls;
     bool entered;
 } PlaceLocation;
+XR_FUNCDEF XrtManagedStatus xrt_scoped_frame_slot_access(void *context, XrtPlaceAction action) {
+    const XrtScopedFrameSlot *slot = context;
+    return slot && slot->root && slot->current && slot->current() == slot->root && action != XRT_PLACE_MOVE_FROM ?
+        XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+}
 static XrtManagedStatus place_location(XrtPlace place, PlaceLocation *output) {
     if ((place.nulls != XRT_PLACE_NONNULL && place.nulls != XRT_PLACE_NULLABLE) ||
         (!!place.frame == !!place.external)) return XRT_MANAGED_ARGUMENT;
@@ -29,6 +34,11 @@ static XrtManagedStatus place_location(XrtPlace place, PlaceLocation *output) {
         if (status != XRT_MANAGED_OK) return status;
     } else {
         if (!place.external->owner || !place.external->preflight) return XRT_MANAGED_ARGUMENT;
+        /* A parked task's busy flag is single-executor storage. Reject a
+         * foreign executor before attempting to acquire that flag. */
+        if (place.external->preflight == xrt_scoped_frame_slot_access &&
+            xrt_scoped_frame_slot_access(place.external->context, XRT_PLACE_BORROW) != XRT_MANAGED_OK)
+            return XRT_MANAGED_ARGUMENT;
         location.slot.owner = place.external->owner;
         location.slot.busy = place.external->busy;
         location.slot.cell_domain = place.external->cell_domain;

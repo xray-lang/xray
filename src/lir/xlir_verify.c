@@ -4115,6 +4115,7 @@ static bool lir_scalar_ref_callback(const XrLirFunctionData *f) {
 
 static bool lir_class_ref_formal(const XrLirModule *m, const XrLirFunctionData *f) {
     if (f->field_ref_target || lir_scalar_ref_callback(f)) return true;
+    if (xr_lir_scoped_class_ref_target(m, f)) return false;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (xr_lir_class_ref_payload(m, f->parameter_types[p])) return true;
     return false;

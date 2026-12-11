@@ -1,4 +1,6 @@
 {
+  "suspending_class_ref_rebind": {"exit": 0, "stdout": "42\n74\n", "stderr": ""},
+  "reject_worker_ref_argument": {"source_error": ":6:0: error: go argument access mode is not admitted"},
   "worker_local_class_ref": {"exit": 0, "stdout": "41\n42\n", "stderr": ""},
   "reject_worker_module_class_ref": {"source_error": ":10:11: error: GO target requires the current instance root execution"},
   "reject_callback_module_with_class_ref": {"source_error": ":12:11: error: function body's root execution effect exceeds its declared callable bound"},

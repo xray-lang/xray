@@ -13,6 +13,7 @@
 #ifndef XRAY_NATIVE_VALUES_H
 #define XRAY_NATIVE_VALUES_H
 #include "xray_native_managed_root.h"
+#include "xray_native_place.h"
 #include "xray_native_string_value.h"
 #include "xray_native_function.h"
 #include "xray_native_value_image.h"
@@ -53,6 +54,11 @@ XRAY_API uint8_t xrt_native_buffer_storage_resize(const XrtValueImage *, uint32_
  * scalar and POD-only code does not call this function or allocate a root.
  * The execution owns all frames before entering fallible generated code. */
 XRAY_API XrtManagedRoot *xrt_native_managed_root(uint32_t source_id);
+/* The caller lends one live local class slot until its synchronous or parked
+ * child activation finishes. Its registered frame owns the slot throughout.
+ * This descriptor can be copied within that activation, never to another task. */
+XRAY_API XrtManagedStatus xrt_native_local_class_ref(const XrtValueImage *, uint32_t type, XrtPlace, XrtScopedFrameSlot *empty);
+XRAY_API XrtManagedStatus xrt_native_local_class_ref_place(const XrtScopedFrameSlot *, XrtExternalOwner *turn, XrtPlace *output);
 /* Borrow the root of the active, explicit execution. Failure preserves the
  * null receiver and returns the original preparation status to its caller. */
 XRAY_API XrtManagedStatus xrt_native_managed_root_checked(XrtManagedRoot **empty);

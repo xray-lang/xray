@@ -48,6 +48,8 @@ typedef struct XrLirClosureTarget {
     XrLirType callable;
     uint32_t capture_count;
     bool state_capture;
+    /* Its final ref borrows an actual local slot through same-task suspension. */
+    bool scoped_class_ref;
 } XrLirClosureTarget;
 
 /* FUNCTION_SCOPE_ENTER borrows an optional parent scope operand and produces

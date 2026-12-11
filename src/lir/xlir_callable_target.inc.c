@@ -32,7 +32,8 @@ XR_FUNC bool xr_lir_internal_callable_parameters_valid(const XrLirModule *module
 XR_FUNC bool xr_lir_internal_closure_target_valid(const XrLirModule *m,
     const XrLirFunctionData *function) {
     XrLirClosureTarget target = function->closure;
-    if (!target.callable) return !target.capture_count && !target.state_capture;
+    if (!target.callable) return !target.capture_count && !target.state_capture && !target.scoped_class_ref;
+    if (target.scoped_class_ref && !xr_lir_scoped_class_ref_target(m, function)) return false;
     XrLirCallableType signature;
     bool assertion = function->kind == XR_LIR_FUNCTION_EXTERNAL &&
         function->extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION;

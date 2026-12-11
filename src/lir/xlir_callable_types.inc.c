@@ -42,6 +42,21 @@ XR_FUNC bool xr_lir_class_callback_signature(const XrLirModule *module, const Xr
         !xr_lir_class_storage(module, signature->parameters[0].type) && !xr_lir_class_storage(module, signature->result);
 }
 
+XR_FUNC bool xr_lir_scoped_class_ref_target(const XrLirModule *m, const XrLirFunctionData *f) {
+    XrLirCallableType signature;
+    if (!f->closure.scoped_class_ref || !f->closure.callable || f->closure.state_capture || f->scope_count || f->generator ||
+        f->initializer_module || f->cleanup_owner || f->error || f->result != XR_LIR_UNIT ||
+        f->parameter_count != f->closure.capture_count + 1 ||
+        xr_lir_callable_type_view(m, f->closure.callable, &signature) != XR_LIR_OK || signature.throws ||
+        (signature.flags & (XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND)) || signature.parameter_count != 1 ||
+        signature.parameters[0].mode != XR_PARAM_REF) return false;
+    XrLirType payload = xr_lir_class_ref_payload(m, signature.parameters[0].type);
+    if (!payload || xr_lir_class_storage(m, payload)) return false;
+    for (uint32_t p = 0; p < f->closure.capture_count; ++p)
+        if (f->parameter_types[p] != XR_LIR_I64) return false;
+    return true;
+}
+
 static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallableType *type,
     uint32_t ordinal) {
     if (!type || type->parameter_count > 65536 ||

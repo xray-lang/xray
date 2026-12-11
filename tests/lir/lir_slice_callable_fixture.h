@@ -84,7 +84,7 @@ static XrLirModule *slice_callable_fixture(SliceCallableCase shape) {
             {.type=contexts?callable:XR_LIR_I64,.mode=XR_PARAM_READ},{.type=XR_LIR_I64,.mode=XR_PARAM_READ}};
         OK(xr_lir_callable_type(m,&(XrLirCallableType){.parameters=parameters,.parameter_count=application_count,
             .result=XR_LIR_I64},&dispatch_type));
-        OK(xr_lir_set_closure_target(m,apply,(XrLirClosureTarget){dispatch_type,0,false}));
+        OK(xr_lir_set_closure_target(m,apply,(XrLirClosureTarget){.callable=dispatch_type}));
     }
     XrLirValue capture={0},callback_parameter={0};
     OK(xr_lir_function_parameter(m,target,0,&capture));
