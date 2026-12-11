@@ -378,6 +378,10 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
         # Each class-default native fixture compiles a large generated C source.
         set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
     endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND catalog_group STREQUAL "json_public_records")
+        # This group builds its warm/cold record fixtures sequentially.
+        set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
+    endif()
     if(catalog_native_build_options)
         set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
         set(catalog_timeout 240)
@@ -449,7 +453,7 @@ if(TARGET xray_native_tls_sdk)
     add_test(NAME test_lir_cli_net_tls_server_context COMMAND ${XRAY_PYTHON}
         "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_tls_server_context.py"
         $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" ${tls_identity_driver})
-    set_tests_properties(test_lir_cli_net_tls_server_context PROPERTIES TIMEOUT 90 LABELS "lir;vm;native;tls;ownership")
+    set_tests_properties(test_lir_cli_net_tls_server_context PROPERTIES TIMEOUT 90 LABELS "lir;vm;native;tls;ownership;concurrency")
 endif()
 add_test(NAME test_lir_cli_net_tls_checked COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_tls_checked.py"
     $<TARGET_FILE:test_lir_net_tls_checked> $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" ${tls_identity_driver})
