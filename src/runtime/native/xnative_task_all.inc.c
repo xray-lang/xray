@@ -75,8 +75,8 @@ static void all_publish(XrtScheduler *s, XrtTask *promise, XrtTask *failure,
         return;
     }
     promise->state=TASK_RESOLVING;
-    promise->registration.promise.revoke=NULL;
-    promise->registration.promise.context=NULL;
+    promise->promise.revoke=NULL;
+    promise->promise.context=NULL;
     XrtManagedHeader *values=NULL;
     XrtManagedStatus status=failure ? XRT_MANAGED_ARGUMENT : all_collect(s,array,&values);
     XrtTaskResult result = {.kind=XRT_TASK_ARRAY_I64,.managed=values};
@@ -85,10 +85,7 @@ static void all_publish(XrtScheduler *s, XrtTask *promise, XrtTask *failure,
         promise->step.result=result;
     } else {
         xrt_managed_drop(values);
-        XrtExecutionFailure failed={.kind=XRT_FAILURE_VALUE,
-            .detail.value={.status=xrt_managed_value_status(status),.source_id=source}};
-        promise->step.result=xrt_task_failure_result(&failed);
-        store_task_failure(s,promise,&promise->step.result,&failed);
+        promise->step.result=promise_failure(s,promise,status,source);
     }
     finish(s,promise);
 }

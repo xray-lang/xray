@@ -62,8 +62,8 @@ static void timeout_finish(XrtTaskTimeout *wait, XrtTaskResult result, bool expi
     XrtScheduler *s = wait->scheduler;
     XrtTaskHandle observer = wait->observation;
     XrtTask *promise = task_of(s,observer);
-    promise->registration.promise.revoke = NULL;
-    promise->registration.promise.context = NULL;
+    promise->promise.revoke = NULL;
+    promise->promise.context = NULL;
     timeout_detach(wait,true);
     XrtManagedStatus status = resolve_promise(s,observer,result,expired);
     if (status != XRT_MANAGED_OK) {
@@ -191,6 +191,10 @@ static XrtManagedStatus task_timeout_locked(XrtScheduler *s, XrtTaskHandle input
     if (status != XRT_MANAGED_OK) return status;
     void *storage = NULL;
     status = xrt_managed_metadata_allocate(s->billing,sizeof(XrtTaskTimeout),&storage);
+    /* The observation's cold block is made now, so that reporting a result
+     * it could not keep needs no allocation. */
+    XrtTaskCold *cold = NULL;
+    if (status == XRT_MANAGED_OK) status = task_cold(s,task_of(s,observer),&cold);
     if (status == XRT_MANAGED_OK) status = xrt_sched_retain(s,input);
     if (status != XRT_MANAGED_OK) {
         if (storage) xrt_managed_metadata_free(s->billing,storage,sizeof(XrtTaskTimeout));

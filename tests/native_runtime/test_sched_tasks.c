@@ -731,7 +731,10 @@ static void promise_fanout(void *context) {
     CHECK(xrt_native_task_await(next,1).value==42);
     xrt_native_task_release(next,1);
     XrtBillingStats after = xrt_billing_owner_stats(s->billing);
-    CHECK(after.blocks==idle.blocks && after.bytes==idle.bytes && after.allocations==idle.allocations+1);
+    /* An event takes its record and its cold block; the block may come from
+     * a processor's cache, which charges no new allocation. */
+    CHECK(after.blocks==idle.blocks && after.bytes==idle.bytes);
+    CHECK(after.allocations==idle.allocations+1 || after.allocations==idle.allocations+2);
     XrtTaskHandle abandoned=0;
     CHECK(xrt_sched_promise(s,&abandoned)==XRT_MANAGED_OK);
     first=second=0;

@@ -119,12 +119,19 @@ XRAY_API bool xrt_native_task_take_cancel(uint32_t source, XrtTaskResult *out) {
     return taken;
 }
 
+/* A member's links live in its cold block, which its admission made. */
+static XrtTaskCold *scope_member(const XrtTask *task) {
+    XrtTaskCold *cold = task_cold_existing(task);
+    XR_DCHECK(cold && cold->scope, "a scope member has its cold block");
+    return cold;
+}
 static void scope_release_member(XrtTaskScope *scope, XrtTask *task) {
-    *task->registration.member.link = task->registration.member.next;
-    if (task->registration.member.next) task->registration.member.next->registration.member.link = task->registration.member.link;
-    task->scope = NULL;
-    task->registration.member.link = NULL;
-    task->registration.member.next = NULL;
+    XrtTaskCold *member = scope_member(task);
+    *member->member_link = member->member_next;
+    if (member->member_next) scope_member(member->member_next)->member_link = member->member_link;
+    member->scope = NULL;
+    member->member_link = NULL;
+    member->member_next = NULL;
     xrt_sched_unpin(scope->scheduler,task);
 }
 
@@ -132,7 +139,7 @@ static void scope_cancel_members(XrtTaskScope *scope, uint32_t source) {
     if (scope->cancelling) return;
     scope->cancelling = true;
     scope->cancel_source = source;
-    for (XrtTask *task = scope->members; task; task = task->registration.member.next)
+    for (XrtTask *task = scope->members; task; task = scope_member(task)->member_next)
         request_cancel(scope->scheduler,task,source,scope->join);
 }
 
@@ -182,7 +189,7 @@ static void scope_finish(XrtTaskScope *scope) {
 }
 
 static void scope_member_finished(XrtScheduler *s, XrtTask *task) {
-    XrtTaskScope *scope = task->scope;
+    XrtTaskScope *scope = task_scope(task);
     XR_CHECK(scope->scheduler == s && scope->pending, "completed task must be a pending scope member");
     --scope->pending;
     if (task->step.result.kind == XRT_TASK_PANIC || task->step.result.kind == XRT_TASK_ERROR)
@@ -259,17 +266,20 @@ static bool scope_admits(const XrtScheduler *s, const XrtTaskScope *scope) {
     return scope->scheduler == s && !scope->closed;
 }
 
-/* Called under the scheduler lock on a fresh, unpublished record, so no
- * allocation can fail between creating the child and acquiring it here. */
+/* Called under the scheduler lock on a fresh, unpublished record whose cold
+ * block is made, so no allocation can fail between creating the child and
+ * acquiring it here. */
 static void scope_admit(XrtScheduler *s, XrtTaskScope *scope, XrtTask *task) {
     task_watch(task);
     /* A fresh record: its own references keep the count far from the top. */
     atomic_fetch_add_explicit(&task->refs, 1u, memory_order_relaxed);
-    task->scope = scope;
+    XrtTaskCold *member = task_cold_existing(task);
+    XR_CHECK(member, "a scoped child's cold block precedes its admission");
+    member->scope = scope;
     task->observed = true;
-    task->registration.member.next = scope->members;
-    task->registration.member.link = &scope->members;
-    if (task->registration.member.next) task->registration.member.next->registration.member.link = &task->registration.member.next;
+    member->member_next = scope->members;
+    member->member_link = &scope->members;
+    if (member->member_next) scope_member(member->member_next)->member_link = &member->member_next;
     scope->members = task;
     ++scope->pending;
     if (scope->cancelling) request_cancel(s,task,scope->cancel_source,scope->join);
@@ -465,7 +475,7 @@ static XrtTaskHandle scope_submit_worker(XrtTaskScope *scope, XrtNativeTaskWorke
     XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source, TaskRoute route) {
     if (scope->closed || scope->body_raised) return 0;
     XrtTaskHandle child = 0;
-    TaskStart start = {.launch={.leaf=leaf,.native=step},.info={.source_id=source}};
+    TaskStart start = {.leaf=leaf,.native=step,.source_id=source};
     XrtManagedStatus status = (!!leaf != !!step) ?
         submit(scope->scheduler,start,arguments,count,&child,route,scope) : XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK) return child;
