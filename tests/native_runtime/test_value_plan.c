@@ -1496,6 +1496,61 @@ static void matrix_sum_owners(Fixture *fixture, XrtValuePlan *matrix, XrtManaged
     xrt_value_plan_drop(record);
 }
 
+static void record_array_replacement_preserves_owners(void) {
+    Fixture f;
+    fixture_init(&f, SIZE_MAX, true);
+    XrtValuePlan *plan = record_plan(&f);
+    XrtManagedOps *ops = NULL;
+    OK(xrt_array_backing_inline_bind(f.billing, plan, &ops));
+    Record prior = {owned_string(&f,"before"), owned_string(&f,"retained"), 1};
+    Record next = {owned_string(&f,"after"), owned_string(&f,"later"), 2};
+    OK(xrt_array_backing_inline_create(f.frame, 0, ops, &prior, 1, 2));
+    XrtPlace binding = {.frame=f.frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
+    XrtManagedHeader *original = NULL, *read = NULL, *temporary = NULL;
+    OK(xrt_managed_slot_borrow(f.frame, 0, &original));
+    XrtValuePlan *other_plan=record_plan(&f);
+    STATUS(xrt_array_backing_inline_record_set(binding, 1, ops, other_plan, 0, &next), XRT_MANAGED_ARGUMENT);
+    xrt_value_plan_drop(other_plan);
+    XrtBillingStats baseline = xrt_billing_owner_stats(f.billing);
+    STATUS(xrt_array_backing_inline_record_set(binding, 1, ops, plan, -1, &next), XRT_MANAGED_BOUNDS);
+    STATUS(xrt_array_backing_inline_record_set(binding, 1, ops, plan, 1, &next), XRT_MANAGED_BOUNDS);
+    atomic_store(&next.right->references, INT32_MAX);
+    STATUS(xrt_array_backing_inline_record_set(binding, 1, ops, plan, 0, &next), XRT_MANAGED_REFCOUNT);
+    CHECK(xr_signed_rc_read(&next.left->references)==1);
+    atomic_store(&next.right->references, 1);
+    OK(xrt_managed_slot_borrow(f.frame, 1, &temporary));
+    CHECK(!temporary);
+    same_bill(&f,baseline);
+
+    xrt_billing_owner_fail_after(f.billing,0);
+    OK(xrt_array_backing_inline_record_set(binding, 1, ops, plan, 0, &next));
+    xrt_billing_owner_fail_after(f.billing,SIZE_MAX);
+    OK(xrt_managed_slot_borrow(f.frame, 0, &read));
+    CHECK(read==original && ((const XrtArrayBacking *)read)->length==1);
+    CHECK(xr_signed_rc_read(&prior.left->references)==1 && xr_signed_rc_read(&next.left->references)==2);
+    CHECK(xrt_managed_retain(original));
+    xrt_billing_owner_fail_after(f.billing,0);
+    STATUS(xrt_array_backing_inline_record_set(binding, 1, ops, plan, 0, &prior), XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(f.billing,SIZE_MAX);
+    read=NULL;
+    OK(xrt_managed_slot_borrow(f.frame, 0, &read));
+    CHECK(read==original);
+    OK(xrt_array_backing_inline_record_set(binding, 1, ops, plan, 0, &prior));
+    read=NULL;
+    OK(xrt_managed_slot_borrow(f.frame, 0, &read));
+    CHECK(read!=original);
+    const void *old_row=NULL, *new_row=NULL;
+    OK(xrt_array_backing_inline_at((const XrtArrayBacking *)original, plan, 0, &old_row));
+    OK(xrt_array_backing_inline_at((const XrtArrayBacking *)read, plan, 0, &new_row));
+    CHECK(((const Record *)old_row)->number==2 && ((const Record *)new_row)->number==1);
+    xrt_managed_drop(original);
+    xrt_value_drop(plan,&prior);
+    xrt_value_drop(plan,&next);
+    xrt_managed_ops_drop(ops);
+    xrt_value_plan_drop(plan);
+    fixture_done(&f);
+}
+
 static void nested_matrix_keeps_exact_backing(XrtValueKind kind) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX, true);
@@ -1682,6 +1737,7 @@ int main(void) {
     record_with_string_array_enum();
     tls_context_image();
     json_scalar_image(); path_segment_array_image(); nested_array_aggregate_fields();
+    record_array_replacement_preserves_owners();
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_U8);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_F64);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_BOOL);

@@ -1356,7 +1356,6 @@ fn _enqueuePeerFrame(peerGeneration: i64, wire: Array<u8>) -> i64 {
     }
     var owned = _copyBytes(wire, 0, len(wire))
     if (owned == null) { return _PEER_QUEUE_INVALID }
-    var wake: Sender<i64>? = null
     var outcome = _PEER_QUEUE_STOPPED
     _lockPeerTransport()
     for (var i = 0; i < len(_peerTransports); i++) {
@@ -1370,13 +1369,12 @@ fn _enqueuePeerFrame(peerGeneration: i64, wire: Array<u8>) -> i64 {
         peer.outbound.push(owned!)
         peer.queuedBytes = peer.queuedBytes + len(owned!)
         if (peer.queuedBytes >= OUTPUT_QUEUE_HIGH_WATERMARK_BYTES) { peer.full = true }
-        wake = peer.endpoint.wake
         _peerTransports[i] = peer
-        outcome = _PEER_QUEUE_ACCEPTED
-        break
+        _peerTransportLock.store(false)
+        peer.endpoint.wake.trySend(1)
+        return _PEER_QUEUE_ACCEPTED
     }
     _peerTransportLock.store(false)
-    if (wake != null) { wake!.trySend(1) }
     return outcome
 }
 

@@ -186,8 +186,10 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
             binding->first_owner < c->homes->frame.slot_count &&
             workspace->first_owner != binding->first_owner,
             "verified local inline Array edit has an exact distinct pending home");
+        bool record_set = setting && xr_lir_inline_array_aggregate_element(c->request->module, element);
         if (setting)
-            c_text(c, json ? "    xrt_native_array_json_set(" : "    xrt_native_array_inline_nested_set(");
+            c_text(c, json ? "    xrt_native_array_json_set(" :
+                record_set ? "    xrt_native_array_inline_record_set(" : "    xrt_native_array_inline_nested_set(");
         else
             c_text(c, json ? "    xrt_native_array_json_append(" :
                 aggregate ? "    xrt_native_array_inline_aggregate_append(" : "    xrt_native_array_inline_class_append(");
@@ -198,7 +200,7 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
             c_value(c, v->operands[1]);
             c_text(c, ", ");
         }
-        c_text(c, json || (!setting && aggregate) ? "&" : "(XrtManagedHeader *)");
+        c_text(c, json || record_set || (!setting && aggregate) ? "&" : "(XrtManagedHeader *)");
         c_value(c, v->operands[v->operand_count - 1]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         return;

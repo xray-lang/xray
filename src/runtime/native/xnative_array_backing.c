@@ -582,14 +582,25 @@ static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *con
     size_t index = edit->setting ? (size_t)edit->index : array->length;
     unsigned char *slot = tail + index * layout->stride;
     if (edit->aggregate) {
-        XrtManagedStatus status = xrt_value_copy_empty(layout->code.context, edit->row, slot);
+        /* A complete incoming row must be retained before publication. A
+         * spare tail row can stage it without allocating or changing length. */
+        if (edit->setting && array->length == array->capacity) return XRT_MANAGED_OK;
+        unsigned char *staged = edit->setting ? tail + array->length * layout->stride : slot;
+        XrtManagedStatus status = xrt_value_copy_empty(layout->code.context, edit->row, staged);
         if (status != XRT_MANAGED_OK) return status;
         /* An incoming owner may refer back to the source Array. */
         if (!xr_signed_rc_unique(&owner->references)) {
-            xrt_value_drop(layout->code.context, slot);
+            xrt_value_drop(layout->code.context, staged);
             return XRT_MANAGED_OK;
         }
-        ++array->length;
+        if (edit->setting) {
+            for (size_t i = 0; i < layout->stride; ++i) {
+                unsigned char old = slot[i];
+                slot[i] = staged[i];
+                staged[i] = old;
+            }
+            xrt_value_drop(layout->code.context, staged);
+        } else ++array->length;
         edit->applied = true;
         return XRT_MANAGED_OK;
     }
@@ -686,6 +697,17 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
             !array_inline_collection_row_valid(&shape, row)))
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, frame, temporary, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_record_set(XrtPlace binding,
+    size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, int64_t index, const void *row) {
+    const XrtRuntimeTypeSpec *layout = NULL;
+    XrtValuePlanSpec shape;
+    XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!row || layout->code.context != element || shape.kind != XRT_VALUE_RECORD) return XRT_MANAGED_ARGUMENT;
+    return inline_array_edit(binding, binding.frame, temporary, ops,
+        (InlineArrayEdit){.layout=layout,.row=row,.index=index,.setting=true,.aggregate=true});
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace binding,

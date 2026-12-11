@@ -97,7 +97,9 @@ XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *m, XrLirTyp
     XrLirArrayOperation operation) {
     if (operation == XR_LIR_ARRAY_OP_PUSH) return xr_lir_inline_array_push_element(m, element);
     return operation == XR_LIR_ARRAY_OP_SET && xr_lir_inline_array_ordinal(m, element) &&
-        (xr_lir_json_scalar_type(m, element) || xr_lir_array_collection_backing(m, element));
+        (xr_lir_json_scalar_type(m, element) || xr_lir_array_collection_backing(m, element) ||
+            (xr_lir_inline_array_aggregate_element(m, element) &&
+                m->types[element-XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_RECORD));
 }
 /* JSON.Path uses an ordinary string | i64 with exactly two payload arms. */
 static bool lir_json_path_segment(const XrLirTypeData *data) {

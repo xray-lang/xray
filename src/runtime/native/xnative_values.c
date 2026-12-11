@@ -965,6 +965,15 @@ XRAY_API void xrt_native_array_inline_aggregate_append(XrtPlace place, size_t te
         binding.ops, binding.element, row);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
+XRAY_API void xrt_native_array_inline_record_set(XrtPlace place, size_t temporary,
+    const XrtValueImage *image, uint32_t type, int64_t index, const void *row, uint32_t source) {
+    XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_current(source));
+    if (!root || xrt_managed_frame_root(place.frame) != root)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtBoundInlineArray binding = native_inline_array(image, type, source);
+    XrtManagedStatus status = xrt_array_backing_inline_record_set(place, temporary, binding.ops, binding.element, index, row);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
 XRAY_API void xrt_native_array_inline_nested_set(XrtPlace place, size_t temporary,
     const XrtValueImage *image, uint32_t type, int64_t index, XrtManagedHeader *item, uint32_t source) {
     XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_current(source));
