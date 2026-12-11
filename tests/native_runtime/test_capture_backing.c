@@ -13,6 +13,7 @@
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_capture_backing.h"
 #include "base/xmalloc.h"
+#include "shared/xnative_declaration.h"
 #include "os/os_thread.h"
 #include <limits.h>
 #include <stdalign.h>
@@ -199,11 +200,24 @@ static void overlapping_cell_reads(void) {
     fixture_init(&f, SIZE_MAX, true);
     XrtValuePlan *integer = integer_plan(&f), *cell = cell_plan(&f, integer);
     XrtManagedOps *ops = NULL;
-    STATUS(xrt_protected_i64_bind(f.billing, cell, &ops), XRT_MANAGED_ARGUMENT);
-    OK(xrt_protected_i64_bind(f.billing, integer, &ops));
+    size_t zero = 0;
+    XrtValuePlan *row = plan_new(&f, (XrtValuePlanSpec){.kind=XRT_VALUE_RECORD,.size=1,.alignment=1});
+    XrtValuePlanSpec hidden = {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),
+        .owned_offsets=&zero,.owned_count=1,.element=row,.class_storage=XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE};
+    XrtValuePlan *slot = plan_new(&f, hidden), *other_slot = plan_new(&f, hidden);
+    STATUS(xrt_class_backing_bind(f.billing, cell, &ops), XRT_MANAGED_ARGUMENT);
+    OK(xrt_class_backing_bind(f.billing, slot, &ops));
+    CHECK(xrt_class_ops_match(ops, slot) && !xrt_class_ops_match(ops, other_slot));
+    uint8_t empty_row = 0;
+    STATUS(xrt_class_create(f.frame, 0, ops, &empty_row), XRT_MANAGED_ARGUMENT);
     OK(xrt_protected_i64_create(f.frame, 0, ops, 19));
     xrt_managed_ops_drop(ops);
     XrtManagedHeader *number = borrow(&f, 0);
+    CHECK(xrt_class_backing_matches(number, slot) && !xrt_class_backing_matches(number, other_slot));
+    CHECK(xrt_class_backing_storage(number, XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE));
+    xrt_value_plan_drop(other_slot);
+    xrt_value_plan_drop(slot);
+    xrt_value_plan_drop(row);
     XrtCaptureType *ordinary = type_new(&f, cell);
     OK(xrt_i64_cell_create(f.frame, 1, ordinary, 20));
     XrtProtectedI64Write wrong = {0};

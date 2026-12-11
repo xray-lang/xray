@@ -1092,6 +1092,52 @@ static void buffer_pointer_copy_control(XrtManagedFrame *frame, XrtBoundClass bu
     OK(xrt_managed_slot_drop(frame, 3));
 }
 
+/* A normal owned class field must retain the exact protected slot from this
+ * receiving image while the private factory alone can construct its backing. */
+static void protected_slot_field(void) {
+    const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,
+            .element=1,.class_storage=XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE},
+        {.kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.field_count=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=3}
+    };
+    const XrtValueImageSlot fields[] = {{.type=2,.name_length=5}};
+    const XrtValueImage storage = {.types=types,.type_count=4,.slots=fields,.slot_count=1,
+        .owned_offsets=class_owned,.owned_count=1,.names="_slot",.name_bytes=5};
+    XrtBillingOwner *billing = NULL;
+    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
+    XrtValueImagePlans *first = NULL, *second = NULL;
+    OK(xrt_value_image_bind(billing, &storage, (XrtManagedLease){0}, &first));
+    OK(xrt_value_image_bind(billing, &storage, (XrtManagedLease){0}, &second));
+    XrtBoundClass slot = {0}, wrapper = {0}, foreign = {0};
+    OK(xrt_value_image_class(first, 2, &slot));
+    OK(xrt_value_image_class(first, 4, &wrapper));
+    OK(xrt_value_image_class(second, 4, &foreign));
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    OK(xrt_managed_root_new(billing, &root));
+    OK(xrt_managed_frame_enter(root, 2, &frame));
+    OK(xrt_protected_i64_create(frame, 0, slot.ops, 21));
+    XrtManagedHeader *owner = slot_owner(frame, 0);
+    CHECK(xrt_class_create(frame, 1, foreign.ops, &owner) == XRT_MANAGED_ARGUMENT && !slot_owner(frame, 1));
+    OK(xrt_class_create(frame, 1, wrapper.ops, &owner));
+    xrt_value_image_drop(&first);
+    xrt_value_image_drop(&second);
+    OK(xrt_managed_slot_drop(frame, 0));
+    OK(xrt_managed_publish(billing, slot_owner(frame, 1)));
+    CHECK(xr_signed_rc_read(&owner->references) == -1);
+    XrtProtectedI64Write write = {0};
+    OK(xrt_protected_i64_begin_write(owner, &write));
+    OK(xrt_managed_slot_drop(frame, 1));
+    *write.value *= 2;
+    CHECK(*write.value == 42);
+    xrt_protected_i64_end_write(&write);
+    OK(xrt_managed_frame_leave(root, frame));
+    OK(xrt_managed_root_destroy(&root));
+    xrt_billing_owner_drop(billing);
+}
+
 static void buffer_storage_ownership(void) {
     static const XrtValueImageType types[] = {
         {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
@@ -1370,6 +1416,7 @@ static void buffer_storage_ownership(void) {
 }
 
 int main(void) {
+    protected_slot_field();
     buffer_storage_ownership();
     class_string_matrix_append();
     inline_class_append();

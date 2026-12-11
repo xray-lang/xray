@@ -547,7 +547,8 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
     if (spec->class_storage == XR_NATIVE_DECLARATION_FILE_STAT)
         return !spec->class_parent && xrt_host_stat_row_matches(&spec->element->view);
     if (spec->class_storage) {
-        bool storage = spec->class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE ||
+        bool storage = spec->class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE ||
+            spec->class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE ||
             spec->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ||
             spec->class_storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
             spec->class_storage == XR_NATIVE_DECLARATION_BUFFER_STORAGE ||
@@ -1044,6 +1045,7 @@ static bool class_plan_retain(void *plan) {
     return plan && ((XrtValuePlan *)plan)->view.kind == XRT_VALUE_CLASS && xrt_value_plan_retain(plan);
 }
 static void class_plan_drop(void *plan) { xrt_value_plan_drop(plan); }
+#include "xnative_protected_slot.inc.c"
 static XrtManagedLease tls_context_storage_lease(const XrtValuePlan *plan) {
     if (!plan || plan->view.kind != XRT_VALUE_CLASS ||
             plan->view.class_storage != XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE)
@@ -1097,6 +1099,8 @@ XR_FUNCDEF XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *billing,
     const XrtValuePlan *class_plan, XrtManagedOps **empty) {
     if (!class_plan || class_plan->view.kind != XRT_VALUE_CLASS) return XRT_MANAGED_ARGUMENT;
     XrtManagedLease identity = {(void *)class_plan, class_plan_retain, class_plan_drop};
+    if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE)
+        return protected_i64_bind(billing, identity, empty);
     if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE)
         return xrt_host_file_bind(billing, identity, empty);
     if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE)

@@ -315,6 +315,16 @@ static inline bool xrt_value_plan_json_capture(const XrtValuePlanSpec *shape) {
  * own reference when it receives the lease; ValuePlan never owns that plan. */
 XR_FUNC XrtManagedLease xrt_value_plan_lease(XrtValuePlan *);
 
+/* A protected scalar has a distinct provider identity and its own reader
+ * count. Its checked claims pin the actual slot through return or unwind. */
+typedef struct XrtProtectedI64Read { XrtManagedHeader *owner; const int64_t *value; } XrtProtectedI64Read;
+typedef struct XrtProtectedI64Write { XrtManagedHeader *owner; int64_t *value; } XrtProtectedI64Write;
+XR_FUNC XrtManagedStatus xrt_protected_i64_create(XrtManagedFrame *, size_t slot, XrtManagedOps *, int64_t initial);
+XR_FUNC XrtManagedStatus xrt_protected_i64_begin_read(XrtManagedHeader *, XrtProtectedI64Read *empty);
+XR_FUNC void xrt_protected_i64_end_read(XrtProtectedI64Read *);
+XR_FUNC XrtManagedStatus xrt_protected_i64_begin_write(XrtManagedHeader *, XrtProtectedI64Write *empty);
+XR_FUNC void xrt_protected_i64_end_write(XrtProtectedI64Write *);
+
 /* Fixed-size object backing for an inline payload following its Header.
  * Shifted offsets borrow scratch through binding, then belong to Ops. */
 XR_FUNC XrtManagedStatus xrt_inline_payload_backing_bind(XrtBillingOwner *,
