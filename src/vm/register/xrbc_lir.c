@@ -343,7 +343,8 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
     case XR_LIR_FUNCTION_REF: case XR_LIR_BR: case XR_LIR_RET:
     case XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED: case XR_LIR_HOST_DIRECTORY_RETURN_GUARD:
     case XR_LIR_HOST_DIRECTORY_FAIL: case XR_LIR_MANAGED_FAILURE: case XR_LIR_CHECKED_ARRAY_PUSH:
-    case XR_LIR_ARRAY_HELD_GET: case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: return true;
+    case XR_LIR_ARRAY_HELD_GET: case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH:
+    case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN: return true;
     case XR_LIR_RUNE_ORDINAL:
         return source == XR_LIR_RUNE && i->type == XR_LIR_U32;
     case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
@@ -826,6 +827,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_NEG: case XR_LIR_DIV: case XR_LIR_REM: case XR_LIR_ICMP:
     case XR_LIR_CALL: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
     case XR_LIR_ARITHMETIC_PANIC:
+    case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN:
     case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT: case XR_LIR_RETURN_ERROR: case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
     case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE:
     case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT:
@@ -1510,6 +1512,14 @@ static bool rbc_lir_edge(RbcLirCompiler *c, XrLirEdgeView edge, uint32_t ordinal
         rbc_lir_jump(c, edge.target);
 }
 
+/* A block that leaves with a failure status is entered only by a failure
+ * edge, which this interpreter never takes. */
+static bool rbc_lir_failure_landing(const RbcLirCompiler *c, XrLirBlock block, const XrLirBlockView *view) {
+    XrLirInstructionView last;
+    xr_lir_instruction_view(c->input, block, view->instruction_count - 1, &last);
+    return last.op == XR_LIR_FAIL_RETURN;
+}
+
 static bool rbc_lir_conditional(RbcLirCompiler *c, const XrLirInstructionView *i) {
     // A two-operand internal conditional carries its sole-use integer predicate.
     bool comparison = i->operand_count == 2;
@@ -1846,6 +1856,12 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     case XR_LIR_ICMP: return rbc_lir_comparison(c, i);
     case XR_LIR_BR: return rbc_lir_edge(c, i->edges[0],1);
     case XR_LIR_CONDBR: return rbc_lir_conditional(c, i);
+    /* A failure in this interpreter raises where it happens, so the status a
+     * failure edge reads is always clear here and its landing never runs. */
+    case XR_LIR_FAIL_STATUS: return true;
+    case XR_LIR_FAIL_BR: return rbc_lir_edge(c, i->edges[0], 1);
+    case XR_LIR_FAIL_RETURN:
+        return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure landing is reachable in the interpreter");
     case XR_LIR_ARITHMETIC_PANIC:
         if (!c->current_source_id || !xr_rbc_arithmetic_panic_code(i->bits))
             return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "arithmetic panic lacks a verified fault and source");
@@ -2321,6 +2337,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         xr_lir_block_at(c->input, c->function, b, &block);
         xr_lir_block_view(c->input, block, &bv);
         c->blocks[block.id] = c->code_count;
+        if (rbc_lir_failure_landing(c, block, &bv)) continue;
         for (uint32_t n = 0; n < bv.instruction_count; ++n) {
             XrLirInstructionView i;
             xr_lir_instruction_view(c->input, block, n, &i);

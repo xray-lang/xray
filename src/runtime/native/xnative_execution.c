@@ -2015,6 +2015,10 @@ XR_FUNC XrtStatus xrt_fail_static(XrtExec *exec, uint32_t code, const char *mess
     return xrt_fail_publish(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TYPED_PANIC,
         .detail.panic=(XrtArithmeticPanic){.code=code, .source_id=source_id, .static_message=message}});
 }
+XRAY_API_NORET void xrt_exec_leave(XrtExec *exec) {
+    XRT_PROVEN(exec && exec->status != XRT_STATUS_OK, "generated code leaves only with a recorded failure");
+    xrt_exec_raise(exec);
+}
 XRAY_API XrtStatus xrt_fail_typed(XrtExec *exec, uint32_t code, uint32_t source_id) {
     return xrt_fail_static(exec, code, NULL, source_id);
 }

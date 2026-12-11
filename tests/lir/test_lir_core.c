@@ -2796,10 +2796,11 @@ static void function_failure_facts(void) {
 /* A failure edge follows exactly one failure point. Its status is read only
  * by the FAIL_BR right after it; the failure edge carries every owner alive
  * at the failure point, but never the failed result; FAIL_RETURN leaves only
- * with a status that came from a failure edge. */
+ * with a status that came from a failure edge. A division keeps its edge even
+ * when a transform has made its divisor provably nonzero. */
 static void failure_edges(void) {
     enum { VALID, DROP_MISSING, DOUBLE_RELEASE, STATUS_REUSED, STATUS_MISPLACED, QUIET_POINT,
-        FORGED_RETURN, FORWARDS_RESULT, LIE, VARIANTS };
+        FORGED_RETURN, FORWARDS_RESULT, LIE, PROVED_DIVISION, VARIANTS };
     for (unsigned variant = VALID; variant < VARIANTS; ++variant) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
@@ -2823,7 +2824,9 @@ static void failure_edges(void) {
         XrLirInstruction text = {.op = XR_LIR_STRING_LITERAL, .type = XR_LIR_STRING, .bits = literal.id};
         XrLirValue owner;
         OK(xr_lir_emit_value(m, entry, &text, &owner));
-        XrLirValue result = test_call(m, entry, variant == QUIET_POINT ? adder : divider, input);
+        XrLirValue result = variant == PROVED_DIVISION ?
+            test_binary(m, entry, XR_LIR_DIV, input, test_constant(m, entry, XR_LIR_I64, 2), 0) :
+            test_call(m, entry, variant == QUIET_POINT ? adder : divider, input);
         XrLirInstruction read = {.op = XR_LIR_FAIL_STATUS, .type = XR_LIR_U8};
         XrLirValue status;
         OK(xr_lir_emit_value(m, entry, &read, &status));
@@ -2880,6 +2883,9 @@ static void failure_edges(void) {
                     block->instructions[block->instruction_count - 3].view.op == XR_LIR_CALL);
                 xr_lir_module_destroy(copy);
             }
+        } else if (variant == PROVED_DIVISION) {
+            if (finished != XR_LIR_OK) fprintf(stderr, "proved division: %s\n", diagnostic.message);
+            CHECK(finished == XR_LIR_OK);
         } else {
             if (finished != XR_LIR_VERIFY_ERROR || !strstr(diagnostic.message, expected[variant]))
                 fprintf(stderr, "failure edge variant %u: %d %s\n", variant, (int)finished, diagnostic.message);

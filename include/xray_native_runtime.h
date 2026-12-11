@@ -241,6 +241,9 @@ XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token
 #else
 #define XRT_NORETURN _Noreturn
 #endif
+/* Transitional: leaves generated code whose caller cannot yet test the
+ * status. The context already holds the failure; its landing pad takes it. */
+XRT_NORETURN XRAY_API void xrt_exec_leave(XrtExec *exec);
 XRT_NORETURN XRAY_API void xrt_arithmetic_panic(uint32_t code, uint32_t source_id);
 XRAY_API uint32_t xrt_native_rune_from_i64(int64_t value, uint32_t source_id);
 XRAY_API bool xrt_native_rune_is_whitespace(uint64_t value, uint32_t source_id);

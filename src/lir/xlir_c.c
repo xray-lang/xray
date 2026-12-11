@@ -890,6 +890,18 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
         case XR_LIR_RETURN_ERROR:
             break;
+        case XR_LIR_FAIL_STATUS: {
+            /* Only a point that writes its status can precede the edge. */
+            const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
+            XrLirOp point = c->instruction > 1 ? block->instructions[c->instruction - 2].view.op : XR_LIR_OP_INVALID;
+            if (point != XR_LIR_DIV && point != XR_LIR_REM)
+                c_error(c, XR_LIR_C_UNSUPPORTED, "failure edge after an operation without a C status");
+            c->runtime = true;
+            break;
+        }
+        case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN:
+            c->runtime = true;
+            break;
         case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
             c->runtime=true;
             c->error_metadata=true;
@@ -1818,8 +1830,35 @@ static void c_conditional(LirC *c, const XrLirInstructionView *v) {
     c_text(c, arithmetic ? "    } }\n" : "    }\n");
 }
 
+/* The status value of the failure edge after the current instruction, or 0.
+ * The failure point writes it; FAIL_STATUS itself emits nothing. */
+static uint32_t c_failure_status(const LirC *c) {
+    const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
+    if (c->instruction >= block->instruction_count) return 0;
+    const XrLirInstructionView *next = &block->instructions[c->instruction].view;
+    return next->op == XR_LIR_FAIL_STATUS ? next->result : 0;
+}
+static void c_failure_branch(LirC *c, const XrLirInstructionView *v) {
+    XrLirBlockView failure;
+    const XrLirModule *module = c->request->module;
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failure);
+    /* Edges are emitted in their order: home transfers are read in sequence. */
+    c_text(c, "    if (");
+    c_value(c, v->operands[0]);
+    c_text(c, " == 0) {\n");
+    c_edge(c, &v->edges[0], 1, 0, 0);
+    c_format(c, "    } else {\n      v%" PRIu32 " = ", failure.parameters[0]);
+    c_value(c, v->operands[0]);
+    c_text(c, ";\n");
+    c_edge(c, &v->edges[1], 2, 0, 1);
+    c_text(c, "    }\n");
+}
+
 static void c_division(LirC *c, const XrLirInstructionView *v) {
     bool guarded = c_arithmetic_point(c, v);
+    uint32_t status = c_failure_status(c);
+    /* A divisor proven nonzero here never fails. */
+    if (!guarded && status) c_format(c, "    v%" PRIu32 " = 0;\n", status);
     if (guarded) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
         /* One volatile read keeps host constant propagation from diagnosing
@@ -1828,9 +1867,16 @@ static void c_division(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "    { volatile int64_t xrl_guard = ");
         c_value(c, v->operands[1]);
         c_text(c, ";\n    int64_t xrl_divisor = xrl_guard;\n");
-        c_format(c, "    if (xrl_divisor == INT64_C(0)) "
-            "xrt_arithmetic_panic(UINT32_C(%u), UINT32_C(%" PRIu32 "));\n",
-            v->op == XR_LIR_DIV ? 420u : 421u, source);
+        if (status)
+            /* The failure edge after the division reads the recorded status;
+             * the context is fetched only on the failing path. */
+            c_format(c, "    v%" PRIu32 " = 0;\n    if (xrl_divisor == INT64_C(0)) { v%" PRIu32
+                " = (uint8_t)xrt_fail_typed(xrt_exec_current(), UINT32_C(%u), UINT32_C(%" PRIu32 ")); "
+                "xrl_divisor = INT64_C(1); }\n", status, status, v->op == XR_LIR_DIV ? 420u : 421u, source);
+        else
+            c_format(c, "    if (xrl_divisor == INT64_C(0)) "
+                "xrt_arithmetic_panic(UINT32_C(%u), UINT32_C(%" PRIu32 "));\n",
+                v->op == XR_LIR_DIV ? 420u : 421u, source);
     }
     /* Select the wrapping pair before C can evaluate signed overflow. */
     c_format(c, "    v%" PRIu32 " = ", v->result);
@@ -2993,6 +3039,17 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_value(c, v->operands[0]);
             }
             c_text(c, ";\n");
+            break;
+        case XR_LIR_FAIL_STATUS:
+            break;
+        case XR_LIR_FAIL_BR:
+            c_failure_branch(c, v);
+            break;
+        case XR_LIR_FAIL_RETURN:
+            /* The landing released this frame's owners. The frame leaves as
+             * on a return; the context keeps the failure for its landing pad. */
+            c_values_leave(c, 0);
+            c_text(c, "    xrt_exec_leave(xrt_exec_current());\n");
             break;
         default:
             XR_CHECK(false, "C instruction passed admission");

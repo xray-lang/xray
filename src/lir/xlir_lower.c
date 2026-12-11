@@ -2057,6 +2057,7 @@ static bool lower_unused_scope_reference(Lower *c, const XrXirFunction *body, ui
 static XrNativeHostShape lower_host_abi(const Lower *, uint32_t, uint32_t fields[2]);
 static XrLirPredicate lower_predicate(const XrXirInstruction *op);
 #include "xlir_cleanup_lower.inc.c"
+#include "xlir_lower_fail.inc.c"
 #include "xlir_sleep_lower.inc.c"
 static bool lower_scope_timer(const LowerFunction *, uint32_t frontier);
 
@@ -6157,6 +6158,8 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                 if (!lower_build(c,xr_lir_emit_effect(c->module,f->blocks[b],&track))) return false;
             }
         } else if (!handled && !lower_emit_scalar(f, b, i)) return false;
+        if (!handled && (op->op == XR_XIR_DIV_INT || op->op == XR_XIR_REM_INT) && lower_fail_division(f, b, op) &&
+            !lower_fail_edge(f, b)) return false;
         if (f->array_values && f->array_values[result] != UINT32_MAX) {
             uint32_t cell = f->array_values[result];
             f->current[cell] = f->values[result];

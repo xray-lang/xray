@@ -596,6 +596,11 @@ static void fixed_division_source(const char *text, bool slot_frontier) {
                     continue;
                 CHECK(v.type == XR_LIR_I64 && constants[v.operands[1]]);
                 CHECK(!constants[v.operands[0]] && v.source.path && v.source.line && v.source.column);
+                if (i + 1 < bv.instruction_count) {
+                    XrLirInstructionView next;
+                    OK(xr_lir_instruction_view(output.module, block, i + 1, &next));
+                    CHECK(next.op != XR_LIR_FAIL_STATUS);
+                }
                 ++lir_ops;
             }
         }
@@ -604,9 +609,10 @@ static void fixed_division_source(const char *text, bool slot_frontier) {
     CHECK(lir_ops == source_ops);
     xr_lir_lowered_free(&output);
 }
-static void dynamic_division_source(const char *text) {
+/* Temporaries may still be alive at the division, so only a minimum is fixed. */
+static void dynamic_division_owners(const char *text, unsigned minimum_owners) {
     XrLirLowered output = lower_text(text);
-    unsigned operations = 0;
+    unsigned operations = 0, owners = 0;
     for (uint32_t f = 0; f < xr_lir_function_count(output.module); ++f) {
         XrLirFunction function; XrLirFunctionView view;
         OK(xr_lir_function_at(output.module, f, &function));
@@ -621,14 +627,34 @@ static void dynamic_division_source(const char *text) {
                 if (v.op == XR_LIR_DIV || v.op == XR_LIR_REM) {
                     CHECK(v.type == XR_LIR_I64 && v.source.path && v.source.line && v.source.column);
                     ++operations;
+                    /* A division that can fail ends its block with a failure edge. */
+                    XrLirInstructionView status, branch, leave;
+                    CHECK(i + 3 == bv.instruction_count);
+                    OK(xr_lir_instruction_view(output.module, block, i + 1, &status));
+                    OK(xr_lir_instruction_view(output.module, block, i + 2, &branch));
+                    CHECK(status.op == XR_LIR_FAIL_STATUS && branch.op == XR_LIR_FAIL_BR &&
+                        branch.operands[0] == status.result);
+                    XrLirBlock landing = {output.module, function.id, branch.edges[1].target};
+                    XrLirBlockView lv;
+                    OK(xr_lir_block_view(output.module, landing, &lv));
+                    OK(xr_lir_instruction_view(output.module, landing, lv.instruction_count - 1, &leave));
+                    CHECK(leave.op == XR_LIR_FAIL_RETURN && leave.operands[0] == lv.parameters[0]);
+                    /* Each owner alive at the division is released once on the landing. */
+                    CHECK(lv.instruction_count == lv.parameter_count);
+                    owners += lv.parameter_count - 1;
                 }
             }
         }
     }
-    CHECK(operations > 0);
+    CHECK(operations > 0 && (minimum_owners ? owners >= minimum_owners : !owners));
     xr_lir_lowered_free(&output);
 }
+static void dynamic_division_source(const char *text) {
+    dynamic_division_owners(text, 0);
+}
 static void fixed_division(const char *fixtures) {
+    dynamic_division_owners("fn f(n:i64,d:i64)->i64{\nconst s=\"q\"+n.toString()\nconst q=n/d\nprint(s)\nreturn q\n}\n"
+        "print(f(8,2))\n", 1);
     dynamic_division_source("fn quotient(n:i64,d:i64)->i64{return n/d}\nprint(quotient(8,2))\n");
     dynamic_division_source("fn remainder(n:i64,d:i64)->i64{return n%d}\nprint(remainder(8,2))\n");
     fixed_division_source("fn quotient(n:i64)->i64{return n/2}\nprint(quotient(8))\n", false);

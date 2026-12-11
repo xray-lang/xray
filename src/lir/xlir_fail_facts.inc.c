@@ -153,7 +153,11 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, uint8_t *output, XrLirDi
                     bool call = (point->op == XR_LIR_CALL) && point->callee && point->callee <= count;
                     if (call && m->functions[point->callee - 1].error)
                         message = "failure edge follows a call that can return a business error";
-                    else if (!lir_fail_point(m, f, b + 1, point) && !(call && fails[point->callee - 1]))
+                    /* A divisor may become provably nonzero only after a
+                     * transform such as inlining a constant argument; the
+                     * edge then stays and is never taken. */
+                    else if (!lir_fail_point(m, f, b + 1, point) && !(call && fails[point->callee - 1]) &&
+                        !((point->op == XR_LIR_DIV || point->op == XR_LIR_REM) && point->type == XR_LIR_I64))
                         message = "failure edge follows an operation that cannot fail";
                 } else if (op->op == XR_LIR_FUNCTION_REF && op->callee && op->callee <= count &&
                     xr_lir_callable_type_view(m, op->type, &signature) == XR_LIR_OK &&

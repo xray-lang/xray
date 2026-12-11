@@ -75,6 +75,18 @@ static inline bool xr_lir_function_exit(XrLirOp op) {
     return op == XR_LIR_RET || op == XR_LIR_RETURN_ERROR;
 }
 
+/* The release that retires an owner of this type on a failure landing, or
+ * XR_LIR_OP_INVALID when no single release does. Lowering and inlining build
+ * landings from the same set. */
+static inline XrLirOp xr_lir_internal_failure_release(const XrLirModule *m, XrLirType type) {
+    if (type == XR_LIR_STRING) return XR_LIR_STRING_DROP;
+    if (type == XR_LIR_SET_I64) return XR_LIR_SET_DROP;
+    if (xr_lir_map_element(type)) return XR_LIR_MAP_DROP;
+    if (xr_lir_channel_endpoint(type) || xr_lir_iterator_handle(type) || xr_lir_channel_pair(m, type))
+        return XR_LIR_VALUE_DROP;
+    return XR_LIR_OP_INVALID;
+}
+
 /* sink_first aliases the aligned tail of the one may_repeat allocation and
  * exists only for functions with physical cleanup candidates. */
 typedef struct XrLirBlockConstructionFacts {
