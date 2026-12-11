@@ -31,6 +31,8 @@ typedef struct XrtNativeI64Ref {
 struct XrtNativeClassField;
 XRAY_API int64_t xrt_native_call_i64_field(const struct XrtNativeClassField *,
     int64_t (*entry)(XrtNativeI64Ref), uint32_t source);
+XRAY_API int64_t xrt_native_protected_i64_call(XrtManagedHeader *,
+    int64_t (*entry)(uintptr_t, XrtNativeI64Ref), uintptr_t environment, uint32_t source);
 typedef XrtManagedStatus XrtModuleStatus;
 typedef struct XrtModuleSpec { uint32_t first_dependency, dependency_count; } XrtModuleSpec;
 enum { XRT_MODULE_SLOT_MUTABLE = 1u };

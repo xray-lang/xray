@@ -684,6 +684,28 @@ static void once_gate_runtime(void) {
     xrt_locations_release(map);
 }
 
+typedef struct ProtectedEditTrial {
+    XrtManagedHeader *slot;
+    unsigned entries;
+    bool panic;
+} ProtectedEditTrial;
+
+static int64_t protected_edit(uintptr_t environment, XrtNativeI64Ref reference) {
+    ProtectedEditTrial *trial = (ProtectedEditTrial *)environment;
+    CHECK(reference.address && !reference.module);
+    XrtProtectedI64Read contested = {0};
+    CHECK(xrt_protected_i64_begin_read(trial->slot, &contested) == XRT_MANAGED_ARGUMENT && !contested.owner);
+    ++trial->entries;
+    *reference.address += 2;
+    if (trial->panic) xrt_arithmetic_panic(420, 1);
+    return *reference.address + 10;
+}
+
+static void protected_edit_trial(void *data) {
+    ProtectedEditTrial *trial = data;
+    (void)xrt_native_protected_i64_call(trial->slot, protected_edit, (uintptr_t)trial, 1);
+}
+
 static void guarded_slot_snapshot(void) {
     enum { SLOT_TYPE = 2, WRAPPER_TYPE = 5 };
     static const size_t owned[] = {0, sizeof(void *)};
@@ -719,6 +741,20 @@ static void guarded_slot_snapshot(void) {
     xrt_protected_i64_end_write(&writer);
     CHECK(xrt_native_guarded_slot_read(&(XrtNativeClassField){wrapper, &image, WRAPPER_TYPE, 0}, 1, 0, true, 1) == 42);
     CHECK(xrt_native_atomic_i64_load(payload[1], XR_ORDER_ACQUIRE, 1) == 1);
+    ProtectedEditTrial trial = {.slot=payload[0]};
+    XrtExecutionFailure failure = {0};
+    XrtProtectedI64Read reader = {0};
+    managed_require(xrt_protected_i64_begin_read(trial.slot, &reader));
+    CHECK(!xrt_execution_task_guard(protected_edit_trial, &trial, &failure) && !trial.entries);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT);
+    xrt_execution_failure_drop(&failure);
+    xrt_protected_i64_end_read(&reader);
+    CHECK(xrt_native_protected_i64_call(trial.slot, protected_edit, (uintptr_t)&trial, 1) == 54);
+    trial.panic = true;
+    CHECK(!xrt_execution_task_guard(protected_edit_trial, &trial, &failure) && trial.entries == 2);
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
+    xrt_execution_failure_drop(&failure);
+    CHECK(xrt_native_protected_i64_read(trial.slot, 1) == 46);
     managed_require(xrt_managed_frame_leave(xrt_native_managed_root(1), frame));
 }
 

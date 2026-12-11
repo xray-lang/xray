@@ -2080,6 +2080,33 @@ XRAY_API int64_t xrt_native_call_i64_field(const XrtNativeClassField *field,
     return call.result;
 }
 
+typedef struct NativeProtectedI64Call {
+    int64_t (*entry)(uintptr_t, XrtNativeI64Ref);
+    uintptr_t environment;
+    XrtProtectedI64Write write;
+    int64_t result;
+} NativeProtectedI64Call;
+
+static void native_protected_i64_invoke(void *context) {
+    NativeProtectedI64Call *call = context;
+    call->result = call->entry(call->environment, (XrtNativeI64Ref){.address=call->write.value});
+}
+
+XRAY_API int64_t xrt_native_protected_i64_call(XrtManagedHeader *slot,
+    int64_t (*entry)(uintptr_t, XrtNativeI64Ref), uintptr_t environment, uint32_t source) {
+    if (!entry) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    const XrtExecutionFrameBoundary caller = xrt_execution_frame_boundary(xrt_value_root_current(source));
+    NativeProtectedI64Call call = {.entry=entry, .environment=environment};
+    XrtManagedStatus status = xrt_protected_i64_begin_write(slot, &call.write);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    XrtExecutionFailure failure = {0};
+    bool completed = xrt_execution_task_guard(native_protected_i64_invoke, &call, &failure);
+    xrt_execution_finish_frames(caller, completed);
+    xrt_protected_i64_end_write(&call.write);
+    if (!completed) xrt_execution_rethrow_take(&failure);
+    return call.result;
+}
+
 static void native_unit_call(void *data) {
     const NativeUnitCall *call = data;
     call->entry(call->environment);
