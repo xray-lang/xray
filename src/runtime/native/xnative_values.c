@@ -1907,21 +1907,42 @@ XRAY_API int64_t xrt_native_host_file_write(uint32_t callable, const XrtNativeFi
     if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source);
     return count;
 }
+static XrtBoundClass native_class_for_borrowed_frame(XrtManagedFrame *frame, size_t slot,
+    const XrtValueImage *image, uint32_t type, uint32_t source) {
+    XrtBoundClass binding = {0};
+    XrtValueRoot *owner = native_frame_execution(frame);
+    XrtManagedSlotLocation guard = {0};
+    XrtManagedStatus status = owner ? xrt_managed_slot_location(frame, slot, &guard) : XRT_MANAGED_ARGUMENT;
+    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    /* Generated inputs borrow from this execution. Cold image
+     * allocation must not retire the receiving execution's frame. */
+    status = native_class_lookup(owner->managed, image, type, &binding);
+    xrt_managed_domain_leave(guard);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return binding;
+}
+XRAY_API void xrt_native_protected_owner_create(XrtManagedFrame *frame, size_t slot, const XrtValueImage *image,
+    uint32_t type, XrtValueKind kind, XrtManagedHeader *initial, uint32_t source) {
+    XrtBoundClass binding = native_class_for_borrowed_frame(frame, slot, image, type, source);
+    XrtManagedStatus status = xrt_protected_owner_create(frame, slot, binding.ops, kind, initial);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+XRAY_API void xrt_native_protected_owner_read(XrtManagedFrame *frame, size_t slot, XrtManagedHeader *storage,
+    XrtValueKind kind, uint32_t source) {
+    XrtManagedHeader *value = NULL;
+    XrtManagedStatus status = xrt_protected_owner_snapshot(storage, kind, &value);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_replace(frame, slot, &value);
+    xrt_managed_drop(value);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
 XRAY_API void xrt_native_class_create(XrtManagedFrame *frame, size_t slot, const XrtValueImage *image,
     uint32_t type, const void *row, uint32_t source) {
     XrtBoundClass binding = {0};
     const XrtValueImageType *payload = native_image_element(image, type, XRT_VALUE_CLASS);
     if (payload && payload->dynamic_owners) {
-        XrtValueRoot *owner = native_frame_execution(frame);
-        XrtManagedSlotLocation guard = {0};
-        XrtManagedStatus status = owner ? xrt_managed_slot_location(frame, slot, &guard) : XRT_MANAGED_ARGUMENT;
-        if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
-        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-        /* Generated input fields borrow from this execution. Cold image
-         * allocation must not retire the receiving execution's frame. */
-        status = native_class_lookup(owner->managed, image, type, &binding);
-        xrt_managed_domain_leave(guard);
-        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+        binding = native_class_for_borrowed_frame(frame, slot, image, type, source);
     } else {
         binding = native_class(image, type, source);
     }

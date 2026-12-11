@@ -3744,12 +3744,14 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         return xr_xir_cell_element(c->source->types, op->type) == XR_XIR_I64 &&
             xr_lir_class_storage(c->module, lower_type(c, xr_xir_operand_type(f, op->args[0]))) ==
                 XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
-    if (op->op == XR_XIR_PROTECTED_SLOT_READ)
-        return op->type == XR_XIR_I64 && xr_lir_class_storage(c->module,
-            lower_type(c, xr_xir_operand_type(f, op->args[0]))) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
-    if (op->op == XR_XIR_PROTECTED_SLOT_NEW)
-        return xr_xir_operand_type(f, op->args[0]) == XR_XIR_I64 &&
-            xr_lir_class_storage(c->module, lower_type(c, op->type)) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
+    if (op->op == XR_XIR_PROTECTED_SLOT_NEW || op->op == XR_XIR_PROTECTED_SLOT_READ) {
+        bool create = op->op == XR_XIR_PROTECTED_SLOT_NEW;
+        XrXirType input = xr_xir_operand_type(f, op->args[0]);
+        XrXirType payload = create ? input : op->type;
+        return (payload == XR_XIR_I64 || payload == XR_XIR_STRING || lower_array_element(c, payload) == XR_LIR_I64) &&
+            xr_lir_class_storage(c->module, lower_type(c, create ? op->type : input)) ==
+                XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
+    }
     if (op->op == XR_XIR_STRING_RUNES) return lower_iterator_type(c, op->type) == XR_LIR_ITERATOR_RUNE;
     if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD || lower_iterator_pull(op->op)) return lower_generator_admit(c, f, op);
     if (op->op == XR_XIR_CLASS_METHOD_REF) {
@@ -6096,7 +6098,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     if (op->op == XR_XIR_PROTECTED_SLOT_NEW || op->op == XR_XIR_PROTECTED_SLOT_READ) {
         XrLirValue input;
         if (!lower_value(f, op->args[0], &input)) return false;
-        XrLirInstruction slot = {.op=op->op == XR_XIR_PROTECTED_SLOT_NEW ? XR_LIR_PROTECTED_I64_NEW : XR_LIR_PROTECTED_I64_READ,
+        XrLirInstruction slot = {.op=op->op == XR_XIR_PROTECTED_SLOT_NEW ? XR_LIR_PROTECTED_SLOT_NEW : XR_LIR_PROTECTED_SLOT_READ,
             .type=lower_type(c, op->type),.operands=&input,.operand_count=1,.source=lower_source(c)};
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &slot, &f->values[result]));
     }

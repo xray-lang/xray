@@ -927,9 +927,9 @@ static void protected_slot_operations(XrLirModule *module, XrLirType slot_type) 
     LIR(xr_lir_set_entry(module, function, block));
     XrLirValue initial, created, result;
     LIR(xr_lir_function_parameter(module, function, 0, &initial));
-    LIR(xr_lir_emit_value(module, block, &(XrLirInstruction){.op=XR_LIR_PROTECTED_I64_NEW,
+    LIR(xr_lir_emit_value(module, block, &(XrLirInstruction){.op=XR_LIR_PROTECTED_SLOT_NEW,
         .type=slot_type,.operands=&initial,.operand_count=1}, &created));
-    LIR(xr_lir_emit_value(module, block, &(XrLirInstruction){.op=XR_LIR_PROTECTED_I64_READ,
+    LIR(xr_lir_emit_value(module, block, &(XrLirInstruction){.op=XR_LIR_PROTECTED_SLOT_READ,
         .type=XR_LIR_I64,.operands=&created,.operand_count=1}, &result));
     LIR(xr_lir_emit_effect(module, block, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
         .operands=&created,.operand_count=1}));

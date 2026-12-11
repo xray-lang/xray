@@ -748,12 +748,14 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return !v->callee && !v->bits && !v->edge_count && v->type == XR_LIR_I64 &&
                 v->source.path && v->source.line && v->source.column && lir_protected_i64_callback(m, a) &&
                 xr_lir_class_storage(m, b) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
-        case XR_LIR_PROTECTED_I64_READ:
-            return !v->callee && !v->bits && !v->edge_count && v->type == XR_LIR_I64 &&
-                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
-        case XR_LIR_PROTECTED_I64_NEW:
-            return !v->callee && !v->bits && !v->edge_count && a == XR_LIR_I64 &&
-                xr_lir_class_storage(m, v->type) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
+        case XR_LIR_PROTECTED_SLOT_NEW: case XR_LIR_PROTECTED_SLOT_READ: {
+            bool create = v->op == XR_LIR_PROTECTED_SLOT_NEW;
+            XrLirType payload = create ? a : v->type;
+            return !v->callee && !v->bits && !v->edge_count &&
+                xr_lir_class_storage(m, create ? v->type : a) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
+                (payload == XR_LIR_I64 || payload == XR_LIR_STRING || (payload == XR_LIR_ARRAY &&
+                    (!create || f->values[v->operands[0] - 1].array_element == XR_LIR_I64)));
+        }
         case XR_LIR_RECORD_NEW: case XR_LIR_CLASS_NEW: {
             XrLirType target = v->type;
             if (v->op == XR_LIR_CLASS_NEW &&

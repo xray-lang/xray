@@ -4645,29 +4645,51 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
-    case XR_RBC_VALUE_PROTECTED_I64_READ: {
-        const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
-        XrRbcRegister *result = rbc_value_register(stack, activation, access.result);
-        if (!home || !result) return XR_RBC_INVALID;
+    case XR_RBC_VALUE_PROTECTED_SLOT_READ: {
+        RbcValueOrigin origin = rbc_value_origin(activation, access.source);
+        if (!origin.activation) return XR_RBC_INVALID;
         const XrtManagedHeader *owner = NULL;
-        status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), home, &owner);
-        if (status == XRT_MANAGED_OK) {
+        status = rbc_value_borrow_header(origin, rbc_value_home(origin.activation->code, origin.value), &owner);
+        if (status != XRT_MANAGED_OK) break;
+        XrtValueKind kind = rbc_value_kind(module, activation->code, access.result);
+        if (kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64) {
+            const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+            xrt_native_protected_owner_read(activation->frame, home->temporary_first_owner, (XrtManagedHeader *)owner,
+                kind, source);
+            status = rbc_value_publish_leaf(activation, access.result);
+        } else {
+            XrRbcRegister *result = rbc_value_register(stack, activation, access.result);
+            if (!result) return XR_RBC_INVALID;
             int64_t value = xrt_native_protected_i64_read((XrtManagedHeader *)owner, source);
             memcpy(&result->bits, &value, sizeof(value));
         }
         break;
     }
-    case XR_RBC_VALUE_PROTECTED_I64_NEW: {
+    case XR_RBC_VALUE_PROTECTED_SLOT_NEW: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-        const XrRbcRegister *input = rbc_value_register(stack, activation, access.source);
-        if (!home || !input) return XR_RBC_INVALID;
-        int64_t initial;
-        memcpy(&initial, &input->bits, sizeof(initial));
+        if (!home) return XR_RBC_INVALID;
         XrtBoundClass binding = {0};
         status = stack->layout ? xrt_module_layout_class(stack->layout, home->type, &binding) :
             xrt_value_image_class(rbc_value_plan_owner(stack)->plans, home->type, &binding);
-        if (status == XRT_MANAGED_OK)
+        if (status != XRT_MANAGED_OK) break;
+        XrtValueKind kind = rbc_value_kind(module, activation->code, access.source);
+        if (kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64) {
+            const XrtManagedHeader *initial = NULL;
+            if (kind == XRT_VALUE_STRING) {
+                const XrtStringBacking *string = NULL;
+                status = rbc_value_string_borrow(activation, access.source, &string);
+                if (status == XRT_MANAGED_OK) initial = &string->managed;
+            } else status = rbc_value_array_borrow(stack, activation, access.source, &initial);
+            if (status == XRT_MANAGED_OK)
+                status = xrt_protected_owner_create(activation->frame, home->temporary_first_owner, binding.ops,
+                    kind, (XrtManagedHeader *)initial);
+        } else {
+            const XrRbcRegister *input = rbc_value_register(stack, activation, access.source);
+            if (!input) return XR_RBC_INVALID;
+            int64_t initial;
+            memcpy(&initial, &input->bits, sizeof(initial));
             status = xrt_protected_i64_create(activation->frame, home->temporary_first_owner, binding.ops, initial);
+        }
         if (status == XRT_MANAGED_OK) status = rbc_value_publish_leaf(activation, access.result);
         break;
     }

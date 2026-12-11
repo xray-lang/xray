@@ -30,7 +30,7 @@ typedef struct ClassCycleFrame {
 typedef struct ClassCycleWalk {
     const XrXirTypes *types;
     const uint8_t *derived;
-    bool only_integer_slots;
+    bool only_leaf_slots;
     ClassCycleVertex *vertices;
     ClassCycleFrame *frames;
     uint32_t *active;
@@ -84,7 +84,7 @@ static uint32_t class_cycle_edge_count(const ClassCycleWalk *walk, uint32_t inde
         /* These host resources have no edges to Xray class instances. */
         if (native == XR_NATIVE_DECLARATION_FILE_STORAGE && !fields && !node->nominal.field_count) return 0;
         uint32_t parent = definition ? definition->parent : identity->parent;
-        if (native == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE && walk->only_integer_slots &&
+        if (native == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE && walk->only_leaf_slots &&
             !parent && !fields && !node->nominal.field_count &&
             xir_native_nominal_identity(types, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + index), native)) return 0;
         if ((native == XR_NATIVE_DECLARATION_NET_CONN_STORAGE || native == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
@@ -184,10 +184,10 @@ static XrXirStatus class_cycle_walk(ClassCycleWalk *walk, XrCompileRequestContro
 }
 
 /* The private storage currently erases its payload type. Only a closed
- * program whose actual factories all install an integer proves that this
+ * program whose actual factories all install values without Class edges proves this
  * storage cannot own a Class. A mere reference to its name is insufficient. */
-static XrXirStatus class_cycle_integer_slots(const XrXirModule *module, XrCompileRequestControl *control,
-    uint32_t *steps, bool *only_integer_slots) {
+static XrXirStatus class_cycle_leaf_slots(const XrXirModule *module, XrCompileRequestControl *control,
+    uint32_t *steps, bool *only_leaf_slots) {
     bool found = false;
     for (uint32_t f = 0; f < module->function_count; ++f) {
         const XrXirFunction *body = &module->functions[f];
@@ -196,11 +196,13 @@ static XrXirStatus class_cycle_integer_slots(const XrXirModule *module, XrCompil
             if (status != XR_XIR_OK) return status;
             const XrXirInstruction *op = &body->instructions[i];
             if (op->op != XR_XIR_PROTECTED_SLOT_NEW) continue;
-            if (xr_xir_operand_type(body, op->args[0]) != XR_XIR_I64) return XR_XIR_OK;
+            XrXirType payload = xr_xir_operand_type(body, op->args[0]);
+            if (payload != XR_XIR_I64 && payload != XR_XIR_STRING &&
+                xr_xir_array_element(module->types, payload) != XR_XIR_I64) return XR_XIR_OK;
             found = true;
         }
     }
-    *only_integer_slots = found;
+    *only_leaf_slots = found;
     return XR_XIR_OK;
 }
 
@@ -238,7 +240,7 @@ XR_FUNC XrXirStatus xr_xir_class_cycles_build(const XrXirArtifact *artifact, XrX
         ClassCycleWalk walk = {.types=types, .derived=derived, .vertices=vertices,
             .frames=frames, .active=active, .kinds=(uint8_t *)(cycles + 1)};
         if (status == XR_XIR_OK && has_protected_slot)
-            status = class_cycle_integer_slots(module, control, &steps, &walk.only_integer_slots);
+            status = class_cycle_leaf_slots(module, control, &steps, &walk.only_leaf_slots);
         if (status == XR_XIR_OK && count) status = class_cycle_walk(&walk, control);
     }
     xr_compile_resources_free(derived);

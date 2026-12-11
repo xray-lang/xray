@@ -2762,13 +2762,20 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             signature->parameters[0].mode == XR_PARAM_REF && signature->parameters[0].value.kind == XR_RBC_CALLABLE_I64_REF &&
             signature->parameters[0].value.type == XR_POD_I64;
     }
-    case XR_RBC_VALUE_PROTECTED_I64_NEW: case XR_RBC_VALUE_PROTECTED_I64_READ: {
-        bool create = a.operation == XR_RBC_VALUE_PROTECTED_I64_NEW;
+    case XR_RBC_VALUE_PROTECTED_SLOT_NEW: case XR_RBC_VALUE_PROTECTED_SLOT_READ: {
+        bool create = a.operation == XR_RBC_VALUE_PROTECTED_SLOT_NEW;
         uint32_t storage = create ? a.result : a.source;
         const XrtValueImage *image = xr_rbc_module_value_image(module);
         const XrLirValueHome *slot = rbc_value_home(code, storage);
+        uint32_t value = create ? a.source : a.result;
+        XrtValueKind kind = rbc_value_kind(module, code, value);
+        bool payload = ((kind == XRT_VALUE_UNIT || kind == XRT_VALUE_I64) &&
+                rbc_value_scalar(code, function, value, XR_RBC_BITS)) ||
+            (kind == XRT_VALUE_STRING && (create ? rbc_value_string_borrow_operand(module, code, value) :
+                rbc_value_string_destination(module, code, value))) ||
+            (kind == XRT_VALUE_ARRAY_I64 && rbc_value_array(module, code, value, !create));
         return xr_rbc_module_code_owner(module) && !a.index && !a.other && !a.first && !a.count && !a.window &&
-            rbc_value_scalar(code, function, create ? a.source : a.result, XR_RBC_BITS) &&
+            payload &&
             rbc_value_inline(module, code, storage, create) && slot && image && image->types &&
             slot->type && slot->type <= image->type_count && image->types[slot->type - 1].kind == XRT_VALUE_CLASS &&
             image->types[slot->type - 1].class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
