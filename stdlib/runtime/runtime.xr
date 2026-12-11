@@ -49,15 +49,10 @@ export fn finalizerCount() -> i64 {
     return __finalizerCount()
 }
 
-// Live bytes held by SYNC_SHARED system-heap objects. This is the one domain a
-// coroutine's teardown never bounds, so a monotonic rise here is the cheap
-// production signal of a shared-domain cycle leak.
+// Live bytes of shared synchronization storage (channels, atomic cells and once
+// gates), counted process-wide. That storage outlives the task that created it,
+// so no task teardown bounds it, and a monotonic rise here is the cheap
+// production signal of a cycle leaking through shared state.
 export fn sharedBytes() -> i64 {
     return __sharedLiveBytes()
-}
-
-// Memory allocated into the MODULE_STATIC class and module arena, which only
-// grows.
-export fn staticBytes() -> i64 {
-    return __staticAllocBytes()
 }

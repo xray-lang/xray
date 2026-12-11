@@ -2128,7 +2128,6 @@ def render_runtime_counters(declarations):
         ('__liveObjects', 'runtime_live_objects', 'xr_aot_runtime_live_objects', 'RUNTIME_LIVE_OBJECTS'),
         ('__finalizerCount', 'runtime_finalizer_count', 'xr_aot_runtime_finalizer_count', 'RUNTIME_FINALIZER_COUNT'),
         ('__sharedLiveBytes', 'runtime_shared_bytes', 'xr_aot_runtime_shared_bytes', 'RUNTIME_SHARED_LIVE_BYTES'),
-        ('__staticAllocBytes', 'runtime_static_bytes', 'xr_aot_runtime_static_bytes', 'RUNTIME_STATIC_ALLOC_BYTES'),
     )
     lines, rows = [], []
     for ordinal, (name, vm, aot, identity) in enumerate(contracts, 1):

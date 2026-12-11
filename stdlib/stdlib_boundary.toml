@@ -147,8 +147,8 @@ layer = "L0"
 policy = "xray_semantic"
 semantic_source = "stdlib/runtime/runtime.xr"
 public_native = []
-private_native_sources = ["stdlib/runtime/*.c"]
-private_native_reason = "Private reclamation-domain and system-heap counter reads consumed by runtime.xr"
+private_native_sources = ["src/runtime/native/xnative_values.c"]
+private_native_reason = "Private execution-domain and shared synchronization counter reads consumed by runtime.xr"
 perf_suite = "stdlib/runtime"
 
 [[module]]
