@@ -517,7 +517,7 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
             if (!*scalar_frame) *scalar_frame = lir_cleanup_scalar_frame(f);
             return *scalar_frame;
         }
-        if (call->op == XR_LIR_GUARDED_UNIT_CALL) {
+        if (xr_lir_guarded_call(call->op)) {
             const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, call->callee);
             if (phase != BODY || *frontier != call->callee || !registration || registration->frontier ||
                 registration->capture_count != 1 || registration->captures[0] != call->operands[1] ||

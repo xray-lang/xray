@@ -2029,6 +2029,25 @@ XRAY_API void xrt_native_guarded_unit_call(void (*entry)(uintptr_t), uintptr_t e
     xrt_execution_rethrow_take(&failure);
 }
 
+typedef struct NativeGuardedI64Call {
+    int64_t (*entry)(uintptr_t, int64_t);
+    uintptr_t environment;
+    int64_t argument, result;
+} NativeGuardedI64Call;
+
+static void native_guarded_i64_invoke(uintptr_t context) {
+    NativeGuardedI64Call *call = (NativeGuardedI64Call *)context;
+    call->result = call->entry(call->environment, call->argument);
+}
+
+XRAY_API int64_t xrt_native_guarded_i64_call(int64_t (*entry)(uintptr_t, int64_t), uintptr_t environment,
+    int64_t argument, const XrtNativeClassField *release, uint32_t nested, uint32_t source) {
+    XR_CHECK(entry, "the verified integer callback is present");
+    NativeGuardedI64Call call = {.entry=entry,.environment=environment,.argument=argument};
+    xrt_native_guarded_unit_call(native_guarded_i64_invoke, (uintptr_t)&call, release, nested, source);
+    return call.result;
+}
+
 static XrtManagedHeader *native_guarded_release_cell(const XrtNativeClassField *release,
     uint32_t nested, uint32_t source) {
     XrtBoundClass binding = native_class_bound(release->image, release->type, source);
@@ -2049,7 +2068,15 @@ XRAY_API XrtTaskStep xrt_native_guarded_unit_start_caller(XrtTaskStep (*start)(v
     const XrtNativeClassField *release, uint32_t nested, uint32_t source) {
     XR_CHECK(start && release, "the verified Step entry and release descriptor are present");
     return xrt_task_guarded_unit_start_caller(start, context, size, resume, drop, empty,
-        native_guarded_release_cell(release, nested, source), source);
+        native_guarded_release_cell(release, nested, source), source, false);
+}
+
+XRAY_API XrtTaskStep xrt_native_guarded_i64_start_caller(XrtTaskStep (*start)(void *), void *context,
+    size_t size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty,
+    const XrtNativeClassField *release, uint32_t nested, uint32_t source) {
+    XR_CHECK(start && release, "the verified Step entry and release descriptor are present");
+    return xrt_task_guarded_unit_start_caller(start, context, size, resume, drop, empty,
+        native_guarded_release_cell(release, nested, source), source, true);
 }
 
 /* A Class-identity union has no stored tag. The live instance header keeps its

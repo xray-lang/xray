@@ -117,6 +117,17 @@
   "sys_once_private": {
     "source_error": ":1:1: error: import requires an exported declaration"
   },
+  "scalar_read_callback": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "true\n42\nfalse\n3\nfalse\nread failed\nfalse\n40\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_guarded_i64_start_caller(": 1
+    }
+  },
   "wait_release_native": {
     "exit": 0,
     "set_env": {

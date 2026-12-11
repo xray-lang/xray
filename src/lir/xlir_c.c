@@ -99,7 +99,7 @@ typedef struct LirC {
     uint32_t *literal_locals; /* literal ordinal - 1 -> function whose local for it is declared */
     LirCConstructedType *constructed_types;
     bool step_callables, compact_steps, task_splits, direct_step_results;
-    bool unit_step_callers;
+    bool unit_step_callers, guarded_i64_step_callers;
     uint32_t constructed_count, pod_count;
     XrLirFunction function;
     XrLirFunctionView view;
@@ -2428,23 +2428,33 @@ static void c_spill_step_caller(LirC *c, uint32_t site) {
 
 static void c_unit_step_call(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     XrLirType type = c_value_type(c, v->operands[0]);
-    bool guarded = v->op == XR_LIR_GUARDED_UNIT_CALL;
+    bool guarded = xr_lir_guarded_call(v->op);
     ++c->task_pc;
     c_text(c, "    { XrtFunction xrl_unit = ");
     c_value(c, v->operands[0]);
     c_text(c, ";\n      const XrlFnEntry *xrl_target = xrl_unit.entry;\n");
     c_format(c, "      if (xrl_target->s%" PRIu32 ") { ", type);
     if (guarded) {
-        c_format(c, "xrt_native_guarded_unit_call(xrl_target->s%" PRIu32 ", xrl_unit.environment", type);
+        if (v->result) {
+            c_format(c, "dependency = (XrtTaskResult){.kind=XRT_TASK_VALUE,.value=xrt_native_guarded_i64_call(xrl_target->s%"
+                PRIu32 ", xrl_unit.environment, ", type);
+            c_value(c, v->operands[2]);
+        } else c_format(c, "xrt_native_guarded_unit_call(xrl_target->s%" PRIu32 ", xrl_unit.environment", type);
         c_guarded_unit_release(c, v, site);
-        c_text(c, "); ");
+        c_text(c, v->result ? ")}; " : "); ");
     } else c_format(c, "xrl_target->s%" PRIu32 "(xrl_unit.environment); ", type);
     c_format(c, "goto xrl_ready%" PRIu32 "; }\n", c->task_pc);
-    c_format(c, "      XrlFirstUnitCall xrl_call = {xrl_target->k%" PRIu32 ", xrl_unit.environment};\n"
-        "      void *next = NULL;\n", type);
-    c_text(c, guarded ? "      XrtTaskStep child = xrt_native_guarded_unit_start_caller("
-        : "      XrtTaskStep child = xrt_native_task_start_caller(");
-    c_format(c, "xrl_first_unit_call, &xrl_call, sizeof(*frame), %s%" PRIu32 ", xrl_task_drop%" PRIu32
+    if (v->result) {
+        c_format(c, "      XrlFirstI64Call xrl_call = {xrl_target->k%" PRIu32 ", xrl_unit.environment, ", type);
+        c_value(c, v->operands[2]);
+        c_text(c, "};\n      void *next = NULL;\n      XrtTaskStep child = xrt_native_guarded_i64_start_caller(xrl_first_i64_call");
+    } else {
+        c_format(c, "      XrlFirstUnitCall xrl_call = {xrl_target->k%" PRIu32 ", xrl_unit.environment};\n"
+            "      void *next = NULL;\n", type);
+        c_text(c, guarded ? "      XrtTaskStep child = xrt_native_guarded_unit_start_caller(xrl_first_unit_call"
+            : "      XrtTaskStep child = xrt_native_task_start_caller(xrl_first_unit_call");
+    }
+    c_format(c, ", &xrl_call, sizeof(*frame), %s%" PRIu32 ", xrl_task_drop%" PRIu32
         ", &next", c_step_resume_symbol(c), c->function.id, c->function.id);
     if (guarded) c_guarded_unit_release(c, v, site);
     else c_format(c, ", %" PRIu32, site);
@@ -2467,6 +2477,7 @@ static void c_unit_step_call(LirC *c, const XrLirInstructionView *v, uint32_t si
         "    goto xrl_ready%" PRIu32 ";\n", site, c->task_pc);
     c_task_restore(c, site);
     c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
+    if (v->result) c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);
 }
 
 /* A typed direct call into a step body. A pending child spills this caller as
@@ -2877,7 +2888,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         const XrLirFunctionData *caller = &c->request->module->functions[c->function.id - 1];
         if (c_unit_step_site(c, caller, v)) {
             if (c->task_live) { c_unit_step_call(c, v, site); return; }
-            if (v->op == XR_LIR_GUARDED_UNIT_CALL) {
+            if (xr_lir_guarded_call(v->op)) {
                 c_error(c, XR_LIR_C_INVALID_LIR, "a guarded suspension lost its caller continuation");
                 return;
             }

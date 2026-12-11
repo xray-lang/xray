@@ -1355,7 +1355,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_BINDING_NEW && a.operation!=XR_RBC_VALUE_BINDING_WRITE &&
         a.operation!=XR_RBC_VALUE_STRING_APPEND_BINDING &&
         a.operation!=XR_RBC_VALUE_FUNCTION_NEW && a.operation!=XR_RBC_VALUE_FUNCTION_CALL &&
-        a.operation!=XR_RBC_VALUE_GUARDED_UNIT_CALL && a.operation!=XR_RBC_VALUE_CLASS_I64_REF_CALL &&
+        a.operation!=XR_RBC_VALUE_GUARDED_UNIT_CALL && a.operation!=XR_RBC_VALUE_GUARDED_I64_CALL && a.operation!=XR_RBC_VALUE_CLASS_I64_REF_CALL &&
         a.operation!=XR_RBC_VALUE_PARALLEL_RANGE && a.operation!=XR_RBC_VALUE_PARALLEL_MAP &&
         a.operation!=XR_RBC_VALUE_PARALLEL_REDUCE && a.operation!=XR_RBC_VALUE_PARALLEL_MAP_INTO &&
         a.operation!=XR_RBC_VALUE_PARALLEL_PLAN_RANGE && a.operation!=XR_RBC_VALUE_PARALLEL_PLAN_REDUCE &&
@@ -1627,10 +1627,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_CLASS_I64_REF_CALL:
         return function->source_ids && function->source_id_count == function->code_count &&
             function->source_ids[pc] && rbc_class_i64_ref_call_valid(module, code, function, a);
-    case XR_RBC_VALUE_GUARDED_UNIT_CALL: {
+    case XR_RBC_VALUE_GUARDED_UNIT_CALL: case XR_RBC_VALUE_GUARDED_I64_CALL: {
         if (!xr_rbc_module_code_owner(module) || !function->source_ids ||
             function->source_id_count != function->code_count || !function->source_ids[pc] ||
-            a.result || a.window || !a.index || a.index > module->callable_type_count ||
+            !a.index || a.index > module->callable_type_count ||
             a.index != rbc_value_signature(module, code, a.source) || !module->function_callable_parameters ||
             !code->parameters ||
             code->parameter_count != 2 || a.other != code->parameters[0] || a.source != code->parameters[1]) return false;
@@ -1638,8 +1638,19 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         const XrRbcFunctionCallableParameters parameters = module->function_callable_parameters[function - module->functions];
         const XrRbcValueAccess cleanup = {.operation=XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR,
             .source=a.other,.other=a.count,.index=a.first};
-        return !(signature->flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature->parameter_count &&
-            !signature->error_type && rbc_callable_unit_result(signature) &&
+        if (a.operation == XR_RBC_VALUE_GUARDED_UNIT_CALL) {
+            if (a.result || a.window || signature->parameter_count || !rbc_callable_unit_result(signature)) return false;
+        } else {
+            XrRbcValueAccess invocation = {.operation=XR_RBC_VALUE_FUNCTION_CALL,.source=a.source,
+                .result=a.result,.index=a.index,.first=a.window,.count=1};
+            if (!a.result || !signature->parameters || signature->parameter_count != 1 ||
+                signature->parameters[0].value.kind != XR_RBC_CALLABLE_SCALAR ||
+                signature->parameters[0].value.type != XR_POD_I64 ||
+                signature->parameters[0].mode != XR_PARAM_READ || signature->parameters[0].escaping ||
+                signature->result.kind != XR_RBC_CALLABLE_SCALAR || signature->result.type != XR_POD_I64 ||
+                !rbc_value_function_access_valid(module, code, function, invocation)) return false;
+        }
+        return !(signature->flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature->error_type &&
             parameters.count == 1 && parameters.rows && parameters.rows[0].parameter == 1 &&
             parameters.rows[0].contract.mode == XR_PARAM_READ && !parameters.rows[0].contract.escaping &&
             rbc_value_class_bool_clear_valid(module, code, cleanup);

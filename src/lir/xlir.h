@@ -220,6 +220,9 @@ typedef enum XrLirOp {
 #undef XR_LIR_OP
     XR_LIR_OP_COUNT
 } XrLirOp;
+static inline bool xr_lir_guarded_call(XrLirOp op) {
+    return op == XR_LIR_GUARDED_UNIT_CALL || op == XR_LIR_GUARDED_I64_CALL;
+}
 
 enum { XR_LIR_TEST_DEADLINE_GUARD = 1 };
 static inline bool xr_lir_test_deadline_guard(XrLirOp op, uint64_t bits) {

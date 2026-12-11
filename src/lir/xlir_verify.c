@@ -1692,7 +1692,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO &&
          v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_GENERATOR_NEW && v->op != XR_LIR_CHECKED_DIRECT_CALL &&
-         v->op != XR_LIR_GUARDED_UNIT_CALL && v->op != XR_LIR_CLASS_I64_REF_CALL && !xr_lir_checked_sync_call(v->op) && v->callee) ||
+         !xr_lir_guarded_call(v->op) && v->op != XR_LIR_CLASS_I64_REF_CALL && !xr_lir_checked_sync_call(v->op) && v->callee) ||
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))
         goto invalid;
     if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
@@ -1845,16 +1845,21 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             !(fields[v->bits].flags & XR_LIR_RECORD_MUTABLE)) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_GUARDED_UNIT_CALL) {
+    if (xr_lir_guarded_call(v->op)) {
         XrLirCallableType signature;
-        if (v->type != XR_LIR_UNIT || v->result || !v->source.path || !v->source.line || !v->source.column ||
+        message = "guarded callback signature or formal differs";
+        if (!v->source.path || !v->source.line || !v->source.column ||
             f->cleanup_owner || f->consumed_parameter_count || f->parameter_count != 2 ||
             f->parameters[0] != v->operands[1] || f->parameters[1] != v->operands[0] ||
             !v->callee || v->callee > m->function_count || !xr_lir_class_payload(m, f->parameter_types[0], NULL) ||
             xr_lir_callable_type_view(m, f->parameter_types[1], &signature) != XR_LIR_OK ||
-            (signature.flags & ~XR_LIR_CALLABLE_NO_SUSPEND) || signature.throws ||
-            signature.parameter_count || signature.result != XR_LIR_UNIT)
+            (signature.flags & ~XR_LIR_CALLABLE_NO_SUSPEND) || signature.throws || signature.result != v->type)
             goto invalid;
+        if (v->op == XR_LIR_GUARDED_UNIT_CALL) {
+            if (v->result || v->type != XR_LIR_UNIT || signature.parameter_count) goto invalid;
+        } else if (v->type != XR_LIR_I64 || signature.parameter_count != 1 ||
+            signature.parameters[0].type != XR_LIR_I64 || signature.parameters[0].mode != XR_PARAM_READ ||
+            signature.parameters[0].escaping || f->values[v->operands[2] - 1].type != XR_LIR_I64) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_FUNCTION_REF || v->op == XR_LIR_CALL_INDIRECT ||
@@ -2328,7 +2333,7 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                     return xr_lir_internal_error(d, "task unwind release requires a guarded failure exit",
                         index + 1, b + 1, i + 1, &v->source);
             }
-            if (v->op == XR_LIR_GUARDED_UNIT_CALL &&
+            if (xr_lir_guarded_call(v->op) &&
                 (!f->has_cleanups || !block->cleanup || block->cleanup->frontier != v->callee ||
                  f->callable_parameter_count != 1 || !f->callable_parameters ||
                  f->callable_parameters[0].parameter != 1 ||
@@ -4108,7 +4113,7 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
                         f + 1, b + 1, i + 1, &v->source);
                     break;
                 }
-                bool guarded = v->op == XR_LIR_GUARDED_UNIT_CALL;
+                bool guarded = xr_lir_guarded_call(v->op);
                 bool indirect = v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT || guarded;
                 uint32_t callee = indirect && buffer && !guarded ? lir_scoped_target(body, v) : 0;
                 if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE || v->op == XR_LIR_CLASS_I64_REF_CALL || v->op == XR_LIR_CHECKED_DIRECT_CALL ||

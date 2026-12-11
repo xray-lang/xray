@@ -372,6 +372,9 @@ XRAY_API XrtTaskStep xrt_native_guarded_unit_step(XrtTaskStep (*start)(void *), 
 XRAY_API XrtTaskStep xrt_native_guarded_unit_start_caller(XrtTaskStep (*start)(void *), void *context,
     size_t frame_size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty,
     const struct XrtNativeClassField *release, uint32_t nested, uint32_t source_id);
+XRAY_API XrtTaskStep xrt_native_guarded_i64_start_caller(XrtTaskStep (*start)(void *), void *context,
+    size_t frame_size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty,
+    const struct XrtNativeClassField *release, uint32_t nested, uint32_t source_id);
 XRAY_API bool xrt_native_task_is_ready(XrtTaskHandle, uint32_t source_id);
 /* Blocks the calling thread, without suspending its task, until the body of
  * a Thread returns; the caller's processor serves other tasks meanwhile. It

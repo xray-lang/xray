@@ -1,0 +1,49 @@
+final class Gate implements Sendable {
+    private const held: Atomic<bool>
+    private const value: i64
+    init(held: Atomic<bool>, value: i64) { this.held = held; this.value = value }
+    read(body: fn(i64) -> i64) -> i64 {
+        this.held.store(true, Ordering.Release)
+        defer { this.held.store(false, Ordering.Release) }
+        return body(this.value)
+    }
+}
+const active = Atomic<bool>(false)
+const entered = Atomic<bool>(false)
+const proceed = Atomic<bool>(false)
+const gate = Gate(active, 41)
+fn pause(v: i64) -> i64 {
+    entered.store(true, Ordering.Release)
+    while (!proceed.load(Ordering.Acquire)) { Task.yieldNow() }
+    return v + 1
+}
+fn pending() -> i64 { return gate.read(pause) }
+fn callbackPanic(v: i64) -> i64 {
+    Task.yieldNow()
+    assert(v == 0, "read failed")
+    return v
+}
+fn fails() -> i64 { return gate.read(callbackPanic) }
+fn trial() {
+    var t = go(main) pending()
+    while (!entered.load(Ordering.Acquire)) { Task.yieldNow() }
+    print(active.load(Ordering.Acquire))
+    proceed.store(true, Ordering.Release)
+    print(await t)
+    print(active.load(Ordering.Acquire))
+    proceed.store(false, Ordering.Release)
+    entered.store(false, Ordering.Release)
+    var c = go(main) pending()
+    while (!entered.load(Ordering.Acquire)) { Task.yieldNow() }
+    c.cancel()
+    print(c.awaitResult().ordinal)
+    print(active.load(Ordering.Acquire))
+    var x = go(main) fails()
+    match (x.awaitResult()) {
+        TaskResult.Panic { info } => print(info.message),
+        _ => print("unobserved"),
+    }
+    print(active.load(Ordering.Acquire))
+    print(gate.read((v) => v - 1))
+}
+trial()

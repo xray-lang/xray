@@ -197,7 +197,8 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_CHECKED_CAPTURE_PUSH, XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY,
     XR_RBC_VALUE_NET_UDP_MULTICAST_BIND, XR_RBC_VALUE_NET_UDP_SEND,
     XR_RBC_VALUE_NET_UDP_PEER_HOST, XR_RBC_VALUE_NET_UDP_PEER_PORT,
-    XR_RBC_VALUE_CLASS_REFERENCE_CLEAR, XR_RBC_VALUE_NET_TLS_SERVER_CONTEXT, XR_RBC_VALUE_CLASS_I64_REF_CALL
+    XR_RBC_VALUE_CLASS_REFERENCE_CLEAR, XR_RBC_VALUE_NET_TLS_SERVER_CONTEXT, XR_RBC_VALUE_CLASS_I64_REF_CALL,
+    XR_RBC_VALUE_GUARDED_I64_CALL
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -267,7 +268,8 @@ typedef struct XrRbcValueAccess {
      * uses the ordinary Class Array push fields and an owner-free result. */
     /* GUARDED_UNIT_CALL borrows the Fn in source and its defer receiver in
      * other. Index is the Fn signature, first is the field, and count is the
-     * optional one-based containing field. There are no language arguments. */
+     * optional one-based containing field. GUARDED_I64_CALL adds its scalar result
+     * and uses window as the checked index of its single language argument. */
     uint32_t index, first, count, window;
 } XrRbcValueAccess;
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");

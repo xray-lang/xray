@@ -2887,10 +2887,10 @@ static uint32_t lower_managed_append_target(const Lower *c, const XrXirFunction 
         lower_managed_append_body(c, callee) ? target + 1 : 0;
 }
 
-static bool lower_guarded_unit_call(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
+static bool lower_guarded_call(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
     uint32_t frontier) {
     uint32_t parent, handler;
-    if (op->op != XR_XIR_CALL_INDIRECT || op->type != XR_XIR_UNIT || op->args[1] ||
+    if (op->op != XR_XIR_CALL_INDIRECT ||
         f->parameter_count != 2 || op->immediate != 1 || !frontier ||
         xr_xir_function_parameter_escaping(f, 1) ||
         xr_xir_cleanup_frontier(f, frontier, &parent, &handler) != XR_XIR_OK || parent || handler ||
@@ -2898,8 +2898,10 @@ static bool lower_guarded_unit_call(const Lower *c, const XrXirFunction *f, cons
     const XrXirTypeNode *callable = xr_xir_type_node(c->source->types, f->parameters[1]);
     return callable && callable->kind == XR_XIR_TYPE_CALLABLE &&
         !(callable->flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST)) &&
-        !callable->parameter_count &&
-        callable->result == XR_XIR_UNIT && callable->element == XR_XIR_NEVER;
+        callable->element == XR_XIR_NEVER && callable->result == op->type && callable->parameter_count == op->args[1] &&
+        ((!op->args[1] && op->type == XR_XIR_UNIT) ||
+         (op->args[1] == 1 && op->type == XR_XIR_I64 && callable->parameters[0].type == XR_XIR_I64 &&
+          callable->parameters[0].mode == XR_PARAM_READ && !callable->parameters[0].escaping));
 }
 
 static bool lower_cleanup_pipe_open(const Lower *c, const XrXirInstruction *op) {
@@ -3444,7 +3446,7 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
             lower_place_definition(f, op->args[0]) == op - 1 && lower_capture_constructor(c, op - 1)) return true;
         if (lower_capture_constructor(c, op) || lower_cleanup_pipe_open(c, op) || lower_cleanup_pipe_wrapper(c, op) ||
             lower_cleanup_pipe_constructor(c, op) || lower_cleanup_pipe_close_write(c, op) ||
-            lower_cleanup_exec_spawn(c, op) || lower_guarded_unit_call(c, f, op, frontier)) return true;
+            lower_cleanup_exec_spawn(c, op) || lower_guarded_call(c, f, op, frontier)) return true;
         if (op->op == XR_XIR_RETURN) {
             const XrXirInstruction *value = lower_place_definition(f, op->args[0]);
             if (lower_cleanup_pipe_open(c, value) || lower_cleanup_exec_spawn(c, value) ||
@@ -6549,13 +6551,21 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
             xr_free(owners.forward);
             return good;
         }
-        if (lower_guarded_unit_call(c, f->source, op, frontier)) {
-            XrLirValue arguments[2];
+        if (lower_guarded_call(c, f->source, op, frontier)) {
+            XrLirValue arguments[3];
             if (!lower_build(c, xr_lir_function_parameter(c->module, f->function, 1, &arguments[0])) ||
                 !lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &arguments[1]))) return false;
             XrLirInstruction guarded = {.op=XR_LIR_GUARDED_UNIT_CALL,.type=XR_LIR_UNIT,
                 .operands=arguments,.operand_count=2,.source=lower_source(c),
                 .callee=lower_cleanup_target(f, &f->source->instructions[frontier - 1])};
+            if (op->type == XR_XIR_I64) {
+                if (!lower_value(f, f->source->operands[op->args[0]], &arguments[2])) return false;
+                guarded.op = XR_LIR_GUARDED_I64_CALL;
+                guarded.type = XR_LIR_I64;
+                guarded.operand_count = 3;
+                return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &guarded,
+                    &f->values[f->source->parameter_count + i]));
+            }
             return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &guarded));
         }
         uint32_t target = lower_managed_append_target(c, f->source, op, frontier);

@@ -195,6 +195,7 @@ typedef struct NativeGuardedUnit {
     XrtTaskStep inner;
     XrtManagedHeader *release;
     uint32_t source;
+    bool scalar;
 } NativeGuardedUnit;
 
 static void native_unit_release(NativeGuardedUnit *guard, bool abrupt) {
@@ -254,6 +255,7 @@ static XrtTaskStep native_unit_step_turn(NativeUnitTurn *turn) {
     }
     if (next.drop_frame) next.drop_frame(next.frame);
     guard->inner = (XrtTaskStep){0};
+    int64_t value = guard->scalar ? next.result.value : 0;
     native_unit_release(guard, !completed);
     /* On later turns the scheduler still owns the wrapper and will retire
      * it. Only the first turn owns its unsubmitted reservation directly. */
@@ -262,7 +264,7 @@ static XrtTaskStep native_unit_step_turn(NativeUnitTurn *turn) {
         xrt_native_task_frame_free(guard);
     }
     if (!completed) xrt_execution_rethrow_take(&failure);
-    return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
+    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=value}};
 }
 
 static XrtTaskStep native_unit_step_resume(void *data, XrtTaskResult input) {
@@ -294,8 +296,9 @@ XR_FUNC XrtTaskStep xrt_task_guarded_unit_step(XrtTaskStep (*start)(void *), voi
 }
 
 XR_FUNC XrtTaskStep xrt_task_guarded_unit_start_caller(XrtTaskStep (*start)(void *), void *context,
-    size_t size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty, XrtManagedHeader *cell, uint32_t source) {
+    size_t size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty, XrtManagedHeader *cell, uint32_t source, bool scalar) {
     NativeGuardedUnit *guard = native_unit_reserve(cell, source);
+    guard->scalar = scalar;
     if (!empty || *empty || !resume || !drop || size < sizeof(XrtTaskCaller)) {
         native_unit_step_drop(guard);
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);

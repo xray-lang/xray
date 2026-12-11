@@ -269,7 +269,7 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
     }
     for (size_t n = 0; n < code->access_count; ++n) {
         XrRbcValueAccess access = code->accesses[n];
-        *guarded_call |= access.operation == XR_RBC_VALUE_GUARDED_UNIT_CALL ||
+        *guarded_call |= access.operation == XR_RBC_VALUE_GUARDED_I64_CALL || access.operation == XR_RBC_VALUE_GUARDED_UNIT_CALL ||
             access.operation == XR_RBC_VALUE_CLASS_I64_REF_CALL;
         if (access.operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE) {
             size_t count = access.source;
@@ -1874,7 +1874,8 @@ static XrRbcStatus rbc_value_guarded_unit_call(const XrRbcModule *module, XrRbcS
     caller->guard->release = release;
     ++stack->guarded_calls;
     XrRbcValueAccess invocation = {.operation=XR_RBC_VALUE_FUNCTION_CALL,
-        .source=access->source,.index=access->index};
+        .source=access->source,.index=access->index,.result=access->result,.first=access->window,
+        .count=access->operation == XR_RBC_VALUE_GUARDED_I64_CALL ? 1u : 0u};
     XrRbcStatus invoked = rbc_value_call(module, stack, caller, invocation, pc, source);
     if (invoked == XR_RBC_OUT_OF_MEMORY) xrt_native_managed_failure(XRT_MANAGED_OOM, source);
     if (invoked == XR_RBC_OK && stack->depth != caller->depth + 1)
@@ -3519,7 +3520,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     }
     if (access.operation == XR_RBC_VALUE_CLASS_I64_REF_CALL)
         return rbc_value_call_i64_field(module, stack, activation, access, pc, source);
-    if (access.operation == XR_RBC_VALUE_GUARDED_UNIT_CALL)
+    if (access.operation == XR_RBC_VALUE_GUARDED_UNIT_CALL || access.operation == XR_RBC_VALUE_GUARDED_I64_CALL)
         return rbc_value_guarded_unit_call(module, stack, activation, &activation->code->accesses[index], pc, source);
     if (access.operation==XR_RBC_VALUE_CALL || access.operation==XR_RBC_VALUE_FUNCTION_CALL ||
         access.operation==XR_RBC_VALUE_INVOKE || access.operation==XR_RBC_VALUE_INVOKE_INDIRECT)

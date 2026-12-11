@@ -743,7 +743,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index = c->functions[i->callee - 1] - 1;
         access.first = (uint32_t)i->bits;
         break;
-    case XR_LIR_GUARDED_UNIT_CALL: {
+    case XR_LIR_GUARDED_UNIT_CALL: case XR_LIR_GUARDED_I64_CALL: {
         XrLirInstructionView cleanup;
         if (!xr_lir_class_bool_cleanup(c->input, i->callee, &cleanup))
             return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "guarded callback lost its registered release");
@@ -752,6 +752,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.first = (uint32_t)cleanup.bits;
         access.count = (uint32_t)(cleanup.bits >> 32);
         access.window = 0;
+        if (i->op == XR_LIR_GUARDED_I64_CALL) {
+            access.operation = XR_RBC_VALUE_GUARDED_I64_CALL;
+            if (!rbc_lir_value_arguments(c, i->operands + 2, 1, &access.window)) return false;
+        }
         break;
     }
     case XR_LIR_FUNCTION_REF: case XR_LIR_FUNCTION_WEAKEN: case XR_LIR_FUNCTION_BIND:

@@ -275,7 +275,7 @@ static bool c_direct_step_result_call(const LirC *c, const XrLirInstructionView 
 
 static bool c_unit_step_site(const LirC *c, const XrLirFunctionData *f, const XrLirInstructionView *v) {
     return ((v->op == XR_LIR_CALL_INDIRECT && v->type == XR_LIR_UNIT && v->operand_count == 1) ||
-        v->op == XR_LIR_GUARDED_UNIT_CALL) &&
+        xr_lir_guarded_call(v->op)) &&
         c_callable_can_step(c, f->values[v->operands[0] - 1].type);
 }
 
@@ -300,7 +300,7 @@ static void c_task_calls(LirC *c) {
                 const XrLirBlockData *block = &f->blocks[b];
                 for (uint32_t i = 0; i < block->instruction_count; ++i) {
                     const XrLirInstructionView *v = &block->instructions[i].view;
-                    if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_GUARDED_UNIT_CALL) {
+                    if (v->op == XR_LIR_CALL_INDIRECT || xr_lir_guarded_call(v->op)) {
                         if (!c_callable_can_step(c, f->values[v->operands[0] - 1].type)) continue;
                     } else if (!v->callee || !c_task_step(c, v->callee)) continue;
                     if (v->op == XR_LIR_FUNCTION_REF) {
@@ -349,7 +349,7 @@ static void c_task_calls(LirC *c) {
                         return;
                     }
                     if (v->op != XR_LIR_CALL && v->op != XR_LIR_CALL_INDIRECT &&
-                        v->op != XR_LIR_GUARDED_UNIT_CALL && v->op != XR_LIR_INVOKE) {
+                        !xr_lir_guarded_call(v->op) && v->op != XR_LIR_INVOKE) {
                         c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires ordinary direct step transport");
                         return;
                     }
@@ -391,8 +391,10 @@ static void c_task_calls(LirC *c) {
             const XrLirBlockData *block = &f->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
-                if ((c->seen[id - 1] & LIR_C_TASK_BODY) && c_unit_step_site(c, f, v))
-                    c->unit_step_callers = true;
+                if ((c->seen[id - 1] & LIR_C_TASK_BODY) && c_unit_step_site(c, f, v)) {
+                    if (v->result) c->guarded_i64_step_callers = true;
+                    else c->unit_step_callers = true;
+                }
                 if (v->op == XR_LIR_INVOKE_INDIRECT && c_task_step(c, id)) {
                     c_error(c, XR_LIR_C_UNSUPPORTED, "throwing callable requires a synchronous native caller");
                     return;
@@ -412,7 +414,7 @@ static void c_task_calls(LirC *c) {
 }
 
 static bool c_task_call_site(const LirC *c, const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_GUARDED_UNIT_CALL) {
+    if (v->op == XR_LIR_CALL_INDIRECT || xr_lir_guarded_call(v->op)) {
         const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
         return c_callable_can_step(c, f->values[v->operands[0] - 1].type);
     }
@@ -554,6 +556,15 @@ static void c_step_value_types(LirC *c) {
         "#define XRL_STEP_VALUE(got) ((got).value)\n"
         "#define XRL_STEP_SLOW(got, cold) ((got).slow)\n"
         "#endif\n");
+    if (c->guarded_i64_step_callers)
+        c_text(c, "typedef struct { XrlStepValue (*entry)(uintptr_t, int64_t, XrlColdStep *); uintptr_t environment; int64_t argument; } XrlFirstI64Call;\n"
+            "static XrtTaskStep xrl_first_i64_call(void *context) {\n"
+            "    const XrlFirstI64Call *call = context;\n"
+            "    XrlColdStep cold; XRL_STEP_ARM(cold);\n"
+            "    XrlStepValue got = call->entry(call->environment, call->argument, &cold);\n"
+            "    if (XRL_STEP_SLOW(got, cold)) return cold.step;\n"
+            "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=XRL_STEP_VALUE(got)}};\n"
+            "}\n");
     if (c->unit_step_callers)
         c_text(c, "typedef struct { XrlStepValue (*entry)(uintptr_t, XrlColdStep *); uintptr_t environment; } XrlFirstUnitCall;\n"
             "static XrtTaskStep xrl_first_unit_call(void *context) {\n"
