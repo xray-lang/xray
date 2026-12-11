@@ -33,9 +33,9 @@ static XrtManagedHeader *watched_create(const char *bytes, size_t length, uint32
     XrtManagedHeader *made = xrt_native_string_create(bytes, length, source); ++constructions;
     return made;
 }
-static XrtManagedHeader *watched_concat(const XrtManagedHeader *left, const XrtManagedHeader *right,
-    uint32_t source) {
-    XrtManagedHeader *made = xrt_native_string_concat_create(left, right, source); ++constructions;
+static XrtManagedHeader *watched_concat(XrtExec *exec, const XrtManagedHeader *left,
+    const XrtManagedHeader *right, uint32_t source) {
+    XrtManagedHeader *made = xrt_native_string_concat_create(exec, left, right, source); ++constructions;
     return made;
 }
 #define xrt_native_string_create watched_create

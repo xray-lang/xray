@@ -688,7 +688,10 @@ static void fixed_execution_root(void *context) {
     OK(xrt_managed_slot_borrow(parent, 1, &header));
     const XrtStringBacking *text = (const XrtStringBacking *)header;
     CHECK(text->length == 10 && text->runes == 10 && !memcmp(text->bytes, "fixed\0text", 10));
-    slot_keep(parent, 2, xrt_native_string_concat_create(header, header, 1));
+    XrtExec *exec = xrt_exec_boundary();
+    XrtManagedHeader *made = xrt_native_string_concat_create(exec, header, header, 1);
+    CHECK(exec->status == XRT_STATUS_OK);
+    slot_keep(parent, 2, made);
     XrtManagedHeader *concatenated = NULL;
     OK(xrt_managed_slot_borrow(parent, 2, &concatenated));
     const XrtStringBacking *joined = (const XrtStringBacking *)concatenated;

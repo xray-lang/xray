@@ -32,8 +32,8 @@ def adapter(public=False, cpp=False):
              '#else\nint f64_text_matches(const XrtManagedHeader *,const char *,int);\n#endif\n')
     if public:
         text += ('#include <type_traits>\nstatic_assert(std::is_same<decltype(&xrt_native_string_f64_create),'
-                 'XrtManagedHeader *(*)(uint64_t,uint32_t)>::value,"public text ABI");\n' if cpp else
-                 '_Static_assert(_Generic(&xrt_native_string_f64_create,XrtManagedHeader *(*)(uint64_t,uint32_t):1,default:0),"public text ABI");\n')
+                 'XrtManagedHeader *(*)(XrtExec *,uint64_t,uint32_t)>::value,"public text ABI");\n' if cpp else
+                 '_Static_assert(_Generic(&xrt_native_string_f64_create,XrtManagedHeader *(*)(XrtExec *,uint64_t,uint32_t):1,default:0),"public text ABI");\n')
         text += 'const XrtSourceMap xrt_standalone_source_map={NULL,0,NULL,0};\n'
     else:
         text += ('typedef void (*Text)(XrtManagedFrame *,XrtManagedHeader **,uint64_t);\nextern Text f64_text_get(void);\n'
@@ -79,7 +79,7 @@ static void invoke(void *data){
  XrtManagedHeader **home=(XrtManagedHeader **)payload;
 '''
     if public:
-        text += (' { XrtManagedHeader *made=xrt_native_string_f64_create(row->bits,0);\n'
+        text += (' { XrtManagedHeader *made=xrt_native_string_f64_create(xrt_exec_boundary(),row->bits,0);\n'
                  '   if(!made)abort(); xrt_managed_home_store(home,made); }\n')
     else:
         text += ' f64_text_get()(frame,home,row->bits);\n'

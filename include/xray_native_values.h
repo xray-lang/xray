@@ -305,40 +305,42 @@ XRAY_API XrtManagedHeader *xrt_native_literal_borrow(const XrtLiteralSet *set, u
 XRAY_API XrtManagedHeader *xrt_native_literal_keep(const XrtLiteralSet *set, uint32_t ordinal,
     const char *bytes, size_t length, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_host_string_create(uint32_t callable, uint32_t source);
+/* The String entries below take the execution context and leave a failure
+ * in its status, returning NULL or zero; the caller tests the status. */
 /* Format the admitted scalar with the shared integer text kernel. */
-XRAY_API XrtManagedHeader *xrt_native_string_i64_create(int64_t value, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_string_i64_create(XrtExec *, int64_t value, uint32_t source_id);
 /* Format the exact binary64 payload with the shared integer-only decimal
  * kernel. No floating-point arithmetic or host formatting is performed. */
-XRAY_API XrtManagedHeader *xrt_native_string_rune_create(uint64_t value, uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_string_f64_create(uint64_t bits, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_string_rune_create(XrtExec *, uint64_t value, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_string_f64_create(XrtExec *, uint64_t bits, uint32_t source_id);
 /* Parse the complete UTF-8 byte span of a live admitted String borrow.
  * Success writes the scalar. Invalid syntax or range leaves output unchanged. */
 XRAY_API bool xrt_native_string_try_parse_i64(const XrtStringBacking *, int64_t *output);
 XRAY_API bool xrt_native_string_try_parse_f64(const XrtStringBacking *, double *output);
 XRAY_API bool xrt_native_string_try_parse_bool(const XrtStringBacking *, bool *output);
 /* Search live String borrows from a rune ordinal and return a rune ordinal or -1. */
-XRAY_API int64_t xrt_native_string_index_of(const XrtStringBacking *, const XrtStringBacking *,
+XRAY_API int64_t xrt_native_string_index_of(XrtExec *, const XrtStringBacking *, const XrtStringBacking *,
     int64_t start, uint32_t source_id);
 /* Lexicographic order of two live String borrows: -1, 0 or 1. */
-XRAY_API int32_t xrt_native_string_order(const XrtStringBacking *, const XrtStringBacking *,
+XRAY_API int32_t xrt_native_string_order(XrtExec *, const XrtStringBacking *, const XrtStringBacking *,
     uint32_t source_id);
 /* Last occurrence of one live String borrow inside another, or -1. */
-XRAY_API int64_t xrt_native_string_last_index_of(const XrtStringBacking *, const XrtStringBacking *,
+XRAY_API int64_t xrt_native_string_last_index_of(XrtExec *, const XrtStringBacking *, const XrtStringBacking *,
     uint32_t source_id);
 /* Test one live String borrow against another. The selector is the runtime test
  * ordinal: 0 contains, 1 starts with, 2 ends with. */
-XRAY_API bool xrt_native_string_test(const XrtStringBacking *, const XrtStringBacking *,
+XRAY_API bool xrt_native_string_test(XrtExec *, const XrtStringBacking *, const XrtStringBacking *,
     uint32_t test, uint32_t source_id);
 /* Inputs are live admitted String borrows, including aliases; the caller
  * keeps them alive until the result is stored. */
-XRAY_API XrtManagedHeader *xrt_native_string_concat_create(const XrtManagedHeader *left,
+XRAY_API XrtManagedHeader *xrt_native_string_concat_create(XrtExec *, const XrtManagedHeader *left,
     const XrtManagedHeader *right, uint32_t source_id);
 /* Replaces occurrences of one live String borrow inside another into a new
  * String backing; an empty search or no match copies the receiver. */
-XRAY_API XrtManagedHeader *xrt_native_string_replace_create(const XrtStringBacking *,
+XRAY_API XrtManagedHeader *xrt_native_string_replace_create(XrtExec *, const XrtStringBacking *,
     const XrtStringBacking *, const XrtStringBacking *, bool all, uint32_t source_id);
 /* Copies the admitted half-open rune range into its own String backing. */
-XRAY_API XrtManagedHeader *xrt_native_string_slice_create(const XrtManagedHeader *receiver,
+XRAY_API XrtManagedHeader *xrt_native_string_slice_create(XrtExec *, const XrtManagedHeader *receiver,
     int64_t start, int64_t end, uint32_t source_id);
 /* The generated image and all its vectors are immutable static storage. The
  * exact admitted Tuple bytes and their backing owners are live until return. */

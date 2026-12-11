@@ -2355,7 +2355,9 @@ static XrtManagedStatus rbc_value_string_replace(RbcValueActivation *activation,
     if (status == XRT_MANAGED_OK) status = rbc_value_string_borrow(activation, access.index, &replacement);
     if (status != XRT_MANAGED_OK) return status;
     const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-    XrtManagedHeader *made = xrt_native_string_replace_create(text, search, replacement, access.first != 0, source);
+    XrtExec *exec = xrt_exec_current();
+    XrtManagedHeader *made = xrt_native_string_replace_create(exec, text, search, replacement, access.first != 0, source);
+    xrt_exec_bridge(exec);
     return rbc_value_store_owner(activation, home->first_owner, XRT_MANAGED_OK, made);
 }
 
@@ -2371,7 +2373,9 @@ static XrtManagedStatus rbc_value_string_slice(XrRbcStack *stack, RbcValueActiva
     memcpy(&start, &first->bits, sizeof(start));
     memcpy(&end, &last->bits, sizeof(end));
     const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-    XrtManagedHeader *made = xrt_native_string_slice_create(&text->managed, start, end, source);
+    XrtExec *exec = xrt_exec_current();
+    XrtManagedHeader *made = xrt_native_string_slice_create(exec, &text->managed, start, end, source);
+    xrt_exec_bridge(exec);
     return rbc_value_store_owner(activation, home->first_owner, XRT_MANAGED_OK, made);
 }
 
@@ -4032,7 +4036,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             else {
                 int64_t from;
                 memcpy(&from,&start->bits,sizeof(from));
-                output->bits=(uint64_t)xrt_native_string_index_of(text,search,from,source);
+                XrtExec *exec=xrt_exec_current();
+                output->bits=(uint64_t)xrt_native_string_index_of(exec,text,search,from,source);
+                xrt_exec_bridge(exec);
             }
         }
         break;
@@ -4045,7 +4051,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
             if (!output) status=XRT_MANAGED_ARGUMENT;
             else {
-                int32_t order=xrt_native_string_order(left,right,source);
+                XrtExec *exec=xrt_exec_current();
+                int32_t order=xrt_native_string_order(exec,left,right,source);
+                xrt_exec_bridge(exec);
                 bool result=access.index==XR_LIR_LT ? order<0 : access.index==XR_LIR_LE ? order<=0 :
                     access.index==XR_LIR_GT ? order>0 : order>=0;
                 output->bits=result ? 1u : 0u;
@@ -4060,7 +4068,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status==XRT_MANAGED_OK) {
             XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
             if (!output) status=XRT_MANAGED_ARGUMENT;
-            else output->bits=(uint64_t)xrt_native_string_last_index_of(text,search,source);
+            else {
+                XrtExec *exec=xrt_exec_current();
+                output->bits=(uint64_t)xrt_native_string_last_index_of(exec,text,search,source);
+                xrt_exec_bridge(exec);
+            }
         }
         break;
     }
@@ -4071,7 +4083,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status==XRT_MANAGED_OK) {
             XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
             if (!output) status=XRT_MANAGED_ARGUMENT;
-            else output->bits=xrt_native_string_test(text,pattern,access.index,source) ? 1u : 0u;
+            else {
+                XrtExec *exec=xrt_exec_current();
+                output->bits=xrt_native_string_test(exec,text,pattern,access.index,source) ? 1u : 0u;
+                xrt_exec_bridge(exec);
+            }
         }
         break;
     }

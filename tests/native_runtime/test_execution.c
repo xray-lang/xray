@@ -2537,7 +2537,11 @@ static void managed_root(void *context) {
     XrtManagedFrame *frame = NULL; managed_require(xrt_managed_frame_enter(root,3,&frame));
     slot_keep(frame, 0, xrt_native_string_create("ab\0\xc3\xa9",5,1));
     XrtManagedHeader *text = NULL; managed_require(xrt_managed_slot_borrow(frame,0,&text));
-    slot_keep(frame, 1, xrt_native_string_concat_create(text,text,1));
+    /* The entry leaves a failure in the context; leave with it as generated code does. */
+    XrtExec *exec = xrt_exec_boundary();
+    XrtManagedHeader *concatenated = xrt_native_string_concat_create(exec,text,text,1);
+    if (exec->status != XRT_STATUS_OK) xrt_exec_leave(exec);
+    slot_keep(frame, 1, concatenated);
     XrtManagedHeader *joined = NULL; managed_require(xrt_managed_slot_borrow(frame,1,&joined));
     const XrtStringBacking *bytes = (const XrtStringBacking *)joined;
     CHECK(bytes->length == 10 && bytes->runes == 8 && !memcmp(bytes->bytes,"ab\0\xc3\xa9" "ab\0\xc3\xa9",10));

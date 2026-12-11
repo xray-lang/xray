@@ -173,11 +173,11 @@ static XrtManagedStatus observed_locations(XrtManagedRoot *root, const XrtManage
 '''
     if watch_f64:
         text += r'''static unsigned negative_zero_created;
-static XrtManagedHeader *observed_f64(uint64_t bits, uint32_t source) {
+static XrtManagedHeader *observed_f64(XrtExec *exec, uint64_t bits, uint32_t source) {
     XrtBillingOwner *billing = NULL;
     if (xrt_native_values_prepare(xrt_value_root_active(), &billing) != XRT_MANAGED_OK) abort();
     XrtBillingStats before = xrt_billing_owner_stats(billing);
-    XrtManagedHeader *header = xrt_native_string_f64_create(bits, source);
+    XrtManagedHeader *header = xrt_native_string_f64_create(exec, bits, source);
     if (bits == UINT64_C(0x8000000000000000)) {
         if (!header) abort();
         const XrtStringBacking *value = (const XrtStringBacking *)header;
@@ -188,7 +188,7 @@ static XrtManagedHeader *observed_f64(uint64_t bits, uint32_t source) {
     }
     return header;
 }
-#define xrt_native_string_f64_create(bits,source) observed_f64((bits),(source))
+#define xrt_native_string_f64_create(exec,bits,source) observed_f64((exec),(bits),(source))
 '''
     text += ('#define xrt_managed_frame_enter(root,slots,out) observed_enter((root),(slots),(out))\n'
              '#define xrt_managed_frame_enter_payload(root,spec,out,payload) observed_payload((root),(spec),(out),(payload))\n'

@@ -2758,54 +2758,54 @@ XRAY_API XrtManagedHeader *xrt_native_host_string_create(uint32_t callable, uint
     return made;
 }
 
-XRAY_API XrtManagedHeader *xrt_native_string_i64_create(int64_t value, uint32_t source_id) {
+XRAY_API XrtManagedHeader *xrt_native_string_i64_create(XrtExec *exec, int64_t value, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source_id),&types);
     XrtManagedHeader *made = NULL;
     if (status==XRT_MANAGED_OK) status=xrt_string_backing_i64_create(types,value,&made);
-    if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
+    if (status!=XRT_MANAGED_OK) (void)xrt_fail_managed(exec,status,source_id);
     return made;
 }
-XRAY_API XrtManagedHeader *xrt_native_string_rune_create(uint64_t value, uint32_t source_id) {
+XRAY_API XrtManagedHeader *xrt_native_string_rune_create(XrtExec *exec, uint64_t value, uint32_t source_id) {
     XRT_PROVEN(value <= UINT32_MAX, "an admitted Rune fits its scalar lane");
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     XrtManagedHeader *made = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_string_backing_rune_create(types, (uint32_t)value, &made);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
     return made;
 }
-XRAY_API XrtManagedHeader *xrt_native_string_f64_create(uint64_t bits, uint32_t source_id) {
+XRAY_API XrtManagedHeader *xrt_native_string_f64_create(XrtExec *exec, uint64_t bits, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     XrtManagedHeader *made = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_string_backing_f64_create(types, bits, &made);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
     return made;
 }
 
-XRAY_API XrtManagedHeader *xrt_native_string_concat_create(const XrtManagedHeader *left, const XrtManagedHeader *right, uint32_t source_id) {
+XRAY_API XrtManagedHeader *xrt_native_string_concat_create(XrtExec *exec, const XrtManagedHeader *left, const XrtManagedHeader *right, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id),&types);
     XrtManagedHeader *made = NULL;
     if (status == XRT_MANAGED_OK)
         status = xrt_string_backing_concat_create(types,
             (const XrtStringBacking *)left, (const XrtStringBacking *)right, 0, &made);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
     return made;
 }
-XRAY_API XrtManagedHeader *xrt_native_string_slice_create(const XrtManagedHeader *receiver,
+XRAY_API XrtManagedHeader *xrt_native_string_slice_create(XrtExec *exec, const XrtManagedHeader *receiver,
     int64_t start, int64_t end, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedHeader *made = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     if (status == XRT_MANAGED_OK)
         status = xrt_string_backing_slice_create(types, (const XrtStringBacking *)receiver, start, end, &made);
-    if (status == XRT_MANAGED_BOUNDS) xrt_typed_panic(XR_ERR_STRING_SLICE_RANGE, source_id);
-    else if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    if (status == XRT_MANAGED_BOUNDS) (void)xrt_fail_typed(exec, XR_ERR_STRING_SLICE_RANGE, source_id);
+    else if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
     return made;
 }
-XRAY_API XrtManagedHeader *xrt_native_string_replace_create(const XrtStringBacking *text,
+XRAY_API XrtManagedHeader *xrt_native_string_replace_create(XrtExec *exec, const XrtStringBacking *text,
     const XrtStringBacking *search, const XrtStringBacking *replacement, bool all, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
@@ -2813,36 +2813,36 @@ XRAY_API XrtManagedHeader *xrt_native_string_replace_create(const XrtStringBacki
     if (status == XRT_MANAGED_OK)
         status = xrt_string_backing_replace_create(types, text,
             (XrtStringReplacement){search, replacement, all}, &made);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
     return made;
 }
-XRAY_API int64_t xrt_native_string_index_of(const XrtStringBacking *text, const XrtStringBacking *search,
+XRAY_API int64_t xrt_native_string_index_of(XrtExec *exec, const XrtStringBacking *text, const XrtStringBacking *search,
     int64_t start, uint32_t source_id) {
-    int64_t ordinal;
+    int64_t ordinal = 0;
     XrtManagedStatus status = xrt_string_backing_index_of(text, search, start, &ordinal);
-    if (status == XRT_MANAGED_BOUNDS) xrt_typed_panic(422, source_id);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
-    return ordinal;
+    if (status == XRT_MANAGED_BOUNDS) (void)xrt_fail_typed(exec, 422, source_id);
+    else if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
+    return status == XRT_MANAGED_OK ? ordinal : 0;
 }
-XRAY_API int32_t xrt_native_string_order(const XrtStringBacking *left, const XrtStringBacking *right,
+XRAY_API int32_t xrt_native_string_order(XrtExec *exec, const XrtStringBacking *left, const XrtStringBacking *right,
     uint32_t source_id) {
     int order = 0;
     XrtManagedStatus status = xrt_string_backing_compare(left, right, &order);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
     return order < 0 ? -1 : order > 0 ? 1 : 0;
 }
-XRAY_API int64_t xrt_native_string_last_index_of(const XrtStringBacking *text, const XrtStringBacking *search,
+XRAY_API int64_t xrt_native_string_last_index_of(XrtExec *exec, const XrtStringBacking *text, const XrtStringBacking *search,
     uint32_t source_id) {
-    int64_t ordinal;
+    int64_t ordinal = 0;
     XrtManagedStatus status = xrt_string_backing_last_index_of(text, search, &ordinal);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
-    return ordinal;
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
+    return status == XRT_MANAGED_OK ? ordinal : 0;
 }
-XRAY_API bool xrt_native_string_test(const XrtStringBacking *text, const XrtStringBacking *pattern,
+XRAY_API bool xrt_native_string_test(XrtExec *exec, const XrtStringBacking *text, const XrtStringBacking *pattern,
     uint32_t test, uint32_t source_id) {
     bool output = false;
     XrtManagedStatus status = xrt_string_backing_test(text, pattern, (XrtStringTest)test, &output);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
     return output;
 }
 XRAY_API void xrt_native_string_append_owned(XrtManagedFrame *frame,

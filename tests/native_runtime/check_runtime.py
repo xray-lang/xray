@@ -70,8 +70,8 @@ int xray_header_values(void) {
     REQUIRE(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
     XrtManagedHeader **homes = payload;
     KEEP(0, xrt_native_string_create("head", 4, 0));
-    KEEP(1, xrt_native_string_i64_create(7, 0));
-    KEEP(2, xrt_native_string_concat_create(homes[0], homes[1], 0));
+    KEEP(1, xrt_native_string_i64_create(xrt_exec_boundary(), 7, 0));
+    KEEP(2, xrt_native_string_concat_create(xrt_exec_boundary(), homes[0], homes[1], 0));
     XrtPlace source = {frame, 2, NULL, XRT_PLACE_NONNULL};
     XrtPlace copied = {frame, 3, NULL, XRT_PLACE_NULLABLE};
     XrtPlace moved = {frame, 4, NULL, XRT_PLACE_NULLABLE};
