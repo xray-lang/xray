@@ -191,12 +191,6 @@ struct _RemoteMonitor {
     notifications: Sender<string>
 }
 
-struct _NodeDownMonitors {
-    nodeOneShot: Array<Sender<string>>
-    nodeStreams: Array<Sender<string>>
-    remote: Array<Sender<string>>
-}
-
 struct _PhiPeerState {
     runtimeToken: i64
     peerGeneration: i64
@@ -589,30 +583,22 @@ fn _clearPhiPeerStates(runtimeToken: i64) {
     _phiStateLock.store(false)
 }
 
-fn _closeChannels(channels: Array<Sender<string>>) {
-    for (var i = 0; i < len(channels); i++) { channels[i].close() }
-}
-
 fn _clearMonitorStateLocked(token: i64) {
     _lockMonitorState()
     if (_monitorRuntimeToken != token) {
         _monitorStateLock.store(false)
         return
     }
-    var channels: Array<Sender<string>> = []
-    for (var i = 0; i < len(_nodeMonitors); i++) {
-        channels.push(_nodeMonitors[i].notifications)
-    }
-    for (var i = 0; i < len(_remoteMonitors); i++) {
-        channels.push(_remoteMonitors[i].notifications)
-    }
+    const nodes = _nodeMonitors
+    const remotes = _remoteMonitors
     _nodeMonitors = []
     _remoteMonitors = []
     _recentDepartures = []
     _taskDirectory.retire(token)
     _monitorRuntimeToken = 0
     _monitorStateLock.store(false)
-    _closeChannels(channels)
+    for (var i = 0; i < len(nodes); i++) { nodes[i].notifications.close() }
+    for (var i = 0; i < len(remotes); i++) { remotes[i].notifications.close() }
 }
 
 fn _activateRuntimeGeneration(token: i64) -> bool {
@@ -729,34 +715,45 @@ fn _recentDepartureCount(runtimeToken: i64, nowMs: i64) -> i64 {
     return count
 }
 
-fn _takeNodeDownMonitors(token: i64, peerGeneration: i64,
-                         name: string, markedAtMs: i64) -> _NodeDownMonitors? {
+fn _publishOneShot(channel: Sender<string>, result: string) {
+    channel.trySend(result)
+    channel.close()
+}
+
+fn _notifyNodeDownIfCurrent(token: i64, peerGeneration: i64,
+                            name: string, markedAtMs: i64) {
+    _lockRuntimeDecision()
+    if (_runtimeActiveToken.load() != token) {
+        _runtimeDecisionLock.store(false)
+        return
+    }
     _lockMonitorState()
     if (_monitorRuntimeToken != token) {
         _monitorStateLock.store(false)
-        return null
+        _runtimeDecisionLock.store(false)
+        return
     }
     _recordRecentDepartureLocked(name, markedAtMs)
-    var nodeOneShot: Array<Sender<string>> = []
-    var nodeStreams: Array<Sender<string>> = []
+    var nodeOneShot: Array<_NodeMonitor> = []
+    var nodeStreams: Array<_NodeMonitor> = []
     var retainedNode: Array<_NodeMonitor> = []
     for (var i = 0; i < len(_nodeMonitors); i++) {
         var entry = _nodeMonitors[i]
         if (entry.target == "*") {
-            nodeStreams.push(entry.notifications)
+            nodeStreams.push(entry)
             retainedNode.push(entry)
         } else if (entry.target == name) {
-            nodeOneShot.push(entry.notifications)
+            nodeOneShot.push(entry)
         } else {
             retainedNode.push(entry)
         }
     }
-    var remote: Array<Sender<string>> = []
+    var remote: Array<_RemoteMonitor> = []
     var retainedRemote: Array<_RemoteMonitor> = []
     for (var i = 0; i < len(_remoteMonitors); i++) {
         var entry = _remoteMonitors[i]
         if (entry.peerGeneration == peerGeneration) {
-            remote.push(entry.notifications)
+            remote.push(entry)
         } else {
             retainedRemote.push(entry)
         }
@@ -764,29 +761,16 @@ fn _takeNodeDownMonitors(token: i64, peerGeneration: i64,
     _nodeMonitors = retainedNode
     _remoteMonitors = retainedRemote
     _monitorStateLock.store(false)
-    return _NodeDownMonitors{ nodeOneShot: nodeOneShot, nodeStreams: nodeStreams, remote: remote }
-}
-
-fn _publishOneShot(channels: Array<Sender<string>>, result: string) {
-    for (var i = 0; i < len(channels); i++) {
-        channels[i].trySend(result)
-        channels[i].close()
-    }
-}
-
-fn _notifyNodeDownIfCurrent(token: i64, peerGeneration: i64,
-                            name: string, markedAtMs: i64) {
-    _lockRuntimeDecision()
-    var targets = _runtimeActiveToken.load() == token
-        ? _takeNodeDownMonitors(token, peerGeneration, name, markedAtMs)
-        : null
     _runtimeDecisionLock.store(false)
-    if (targets == null) { return }
-    for (var i = 0; i < len(targets!.nodeStreams); i++) {
-        targets!.nodeStreams[i].trySend(name)
+    for (var i = 0; i < len(nodeStreams); i++) {
+        nodeStreams[i].notifications.trySend(name)
     }
-    _publishOneShot(targets!.nodeOneShot, name)
-    _publishOneShot(targets!.remote, "nodedown")
+    for (var i = 0; i < len(nodeOneShot); i++) {
+        _publishOneShot(nodeOneShot[i].notifications, name)
+    }
+    for (var i = 0; i < len(remote); i++) {
+        _publishOneShot(remote[i].notifications, "nodedown")
+    }
 }
 
 fn _registerNodeMonitor(token: i64, monitorTarget: string,
@@ -832,9 +816,9 @@ fn _registerRemoteMonitor(token: i64, peerGeneration: i64, coroutineName: string
 }
 
 fn _takeRemoteExitMonitors(token: i64, peerGeneration: i64,
-                           coroutineName: string) -> Array<Sender<string>> {
+                           coroutineName: string) -> Array<_RemoteMonitor> {
     _lockMonitorState()
-    var matched: Array<Sender<string>> = []
+    var matched: Array<_RemoteMonitor> = []
     if (_monitorRuntimeToken != token) {
         _monitorStateLock.store(false)
         return matched
@@ -843,7 +827,7 @@ fn _takeRemoteExitMonitors(token: i64, peerGeneration: i64,
     for (var i = 0; i < len(_remoteMonitors); i++) {
         var entry = _remoteMonitors[i]
         if (entry.peerGeneration == peerGeneration && entry.coroutineName == coroutineName) {
-            matched.push(entry.notifications)
+            matched.push(entry)
         } else {
             retained.push(entry)
         }
@@ -857,7 +841,7 @@ fn _notifyRemoteExit(peerGeneration: i64, coroutineName: string, reason: string)
     var token = _runtimeActiveToken.load()
     if (token == 0 || _peerName(peerGeneration) == null) { return }
     var matched = _takeRemoteExitMonitors(token, peerGeneration, coroutineName)
-    _publishOneShot(matched, reason)
+    for (var i = 0; i < len(matched); i++) { _publishOneShot(matched[i].notifications, reason) }
 }
 
 fn _sourceStateSnapshot(runtimeToken: i64) -> _ClusterSourceState? {

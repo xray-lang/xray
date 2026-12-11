@@ -1,0 +1,40 @@
+fn _queued(rx: Receiver<string>) -> string {
+    return match (rx.tryRecv()) {
+        Recv.Value { value: message } => message,
+        _ => "no message",
+    }
+}
+
+fn _checkMonitorDelivery() {
+    assert(_activateRuntimeGeneration(41))
+    _peerDirectory.push(_PeerDirectoryEntry{
+        runtimeToken: 41, generation: 31, name: "left", endpoint: null, flags: 0, state: _PEER_COMMITTED,
+    })
+    const (wild, wildRx) = Channel<string>(4)
+    const (named, namedRx) = Channel<string>(1)
+    const (lost, lostRx) = Channel<string>(1)
+    const (done, doneRx) = Channel<string>(1)
+    const (remain, remainRx) = Channel<string>(1)
+    assert(_registerNodeMonitor(41, "*", wild))
+    assert(_registerNodeMonitor(41, "left", named))
+    _remoteMonitors.push(_RemoteMonitor{peerGeneration: 31, coroutineName: "lost", notifications: lost})
+    _remoteMonitors.push(_RemoteMonitor{peerGeneration: 31, coroutineName: "done", notifications: done})
+    _remoteMonitors.push(_RemoteMonitor{peerGeneration: 32, coroutineName: "later", notifications: remain})
+    _notifyNodeDownIfCurrent(40, 31, "stale", 10)
+    _notifyRemoteExit(31, "done", "normal")
+    assert(_queued(doneRx) == "normal" && doneRx.isClosed())
+    _notifyNodeDownIfCurrent(41, 31, "left", 20)
+    assert(_queued(wildRx) == "left" && !wildRx.isClosed())
+    assert(_queued(namedRx) == "left" && namedRx.isClosed())
+    assert(_queued(lostRx) == "nodedown" && lostRx.isClosed())
+    _notifyNodeDownIfCurrent(41, 33, "third", 30)
+    assert(_queued(wildRx) == "third")
+    assert(!remainRx.isClosed())
+    assert(!_retireRuntimeGeneration(40))
+    assert(_retireRuntimeGeneration(41))
+    assert(remainRx.isClosed() && wildRx.isClosed())
+    assert(_activateRuntimeGeneration(42))
+    assert(_retireRuntimeGeneration(42))
+    print("monitor delivery")
+}
+_checkMonitorDelivery()

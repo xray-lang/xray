@@ -21,5 +21,17 @@
   },
   "worker_start": {
     "source_error": ":7:5: error: GO target requires the current instance root execution"
+  },
+  "incoming_monitors": {
+    "stdlib_module": "cluster",
+    "exit": 0,
+    "stdout": "noproc\nnormal\nnormal\nregistry\n",
+    "stderr": ""
+  },
+  "monitor_delivery": {
+    "stdlib_module": "cluster",
+    "exit": 0,
+    "stdout": "monitor delivery\n",
+    "stderr": ""
   }
 }

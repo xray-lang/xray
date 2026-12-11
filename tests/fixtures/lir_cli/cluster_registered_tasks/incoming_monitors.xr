@@ -1,0 +1,57 @@
+fn _awaitSignal(release: Receiver<i64>) -> i64 { release.recv(); return 7 }
+fn _checkMonitorQueue() {
+    const listener = try! net.listen(0, 8, true)
+    const client = try! net.dial("127.0.0.1", net.port(listener))
+    const server = net.accept(listener)!
+    net.close(listener)
+    const (ready, readyRx) = Channel<i64>(1)
+    const (wake, wakeRx) = Channel<i64>(4)
+    const endpoint = _PeerEndpoint(1, 23, server, ready, wake)
+    var peer = _PeerTransportState{
+        endpoint: endpoint, committed: true, outbound: [], queuedBytes: 0, full: false,
+        lastReceivedAtMs: 0, framesSent: 0, framesReceived: 0,
+        bytesSent: 0, bytesReceived: 0, sendErrors: 0, slowConsumerEvents: 0, rttMs: 0
+    }
+    assert(_activateRuntimeGeneration(1))
+    _peerTransports.push(peer)
+
+    _peerDirectory.push(_PeerDirectoryEntry{
+        runtimeToken: 1, generation: 23, name: "peer", endpoint: null, flags: 0, state: _PEER_COMMITTED,
+    })
+    _checkIncomingMonitors()
+    assert(_detachPeerTransport(23) != null)
+    net.close(server)
+    net.close(client)
+    assert(_retireRuntimeGeneration(1))
+}
+fn _checkIncomingMonitors() {
+    const (finish, input) = Channel<i64>(1)
+    var task = go _awaitSignal(input)
+    assert(registerTask("job", task))
+    assert(!registerTask("job", task))
+    var incoming = encodeCoroMonitor("missing")!
+    assert(_dispatchInboundFrame(1, 23, 0, incoming))
+    var reply = _takePeerFrame(23)
+    var noProc = decodeCoroExit(decodeFrame(reply.wire!)!.payload)!
+    assert(noProc.name == "missing" && noProc.reason == "noproc")
+    print(noProc.reason)
+    incoming = encodeCoroMonitor("job")!
+    assert(_dispatchInboundFrame(1, 23, 0, incoming))
+    assert(_dispatchInboundFrame(1, 23, 0, incoming))
+    finish.send(7)
+    task.awaitResult()
+    var received = 0
+    const deadline = time.monotonic() + 3000
+    while (received < 2 && time.monotonic() < deadline) {
+        const next = _takePeerFrame(23)
+        if (next.status == _PEER_QUEUE_ACCEPTED) {
+            const exit = decodeCoroExit(decodeFrame(next.wire!)!.payload)!
+            assert(exit.name == "job" && exit.reason == "normal")
+            print(exit.reason)
+            received = received + 1
+        } else { time.sleep(1) }
+    }
+    assert(received == 2)
+    print("registry")
+}
+_checkMonitorQueue()
