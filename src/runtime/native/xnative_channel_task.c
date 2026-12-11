@@ -293,6 +293,9 @@ XRAY_API XrtChannelStringResult xrt_native_channel_string_finish(XrtChannelI64Wa
 XRAY_API XrtChannelStringResult xrt_native_channel_string_timed_finish(XrtChannelI64Wait *wait, uint32_t source) {
     return channel_string_finish_entry(wait, true, source);
 }
+XRAY_API XrtChannelStringResult xrt_native_channel_string_finish_status(XrtChannelI64Wait *wait, uint32_t source) {
+    return channel_string_finish(xrt_exec_current(), wait, false, source);
+}
 static XrtChannelStringResult channel_string_timeout_begin(XrtManagedHeader *endpoint, bool sending,
     XrtManagedHeader *value, int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
     XrtScheduler *scheduler = xrt_execution_tasks();
@@ -324,43 +327,63 @@ XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_timeout_begin(Xrt
     int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
     return channel_string_timeout_begin(endpoint, false, NULL, ms, empty, source);
 }
-XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin(XrtScheduler *scheduler,
-    XrtManagedHeader *endpoint, XrtManagedHeader *value, XrtChannelI64Wait *empty, uint32_t source) {
+/* A begin first delivers a pending cancellation; the failure stays in exec. */
+static XrtChannelStringResult channel_string_begin_entry(XrtExec *exec, XrtScheduler *scheduler,
+    XrtManagedHeader *endpoint, bool sending, XrtManagedHeader *value, XrtChannelI64Wait *empty, uint32_t source) {
     XR_DCHECK(scheduler == xrt_execution_tasks(), "a step passes the scheduler it runs on");
-    XrtExec *exec = xrt_exec_current();
     XrtChannelStringResult answer = {0};
     if (!XR_UNLIKELY(xrt_sched_cancel_due(scheduler)) || xrt_sched_checkpoint(exec, scheduler, source) == XRT_STATUS_OK)
-        answer = xrt_channel_string_begin(exec, scheduler, endpoint, true, value, empty, source);
+        answer = xrt_channel_string_begin(exec, scheduler, endpoint, sending, value, empty, source);
+    return answer;
+}
+XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin(XrtScheduler *scheduler,
+    XrtManagedHeader *endpoint, XrtManagedHeader *value, XrtChannelI64Wait *empty, uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
+    XrtChannelStringResult answer = channel_string_begin_entry(exec, scheduler, endpoint, true, value, empty, source);
     xrt_exec_bridge(exec);
     return answer;
 }
 XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin(XrtScheduler *scheduler,
     XrtManagedHeader *endpoint, XrtChannelI64Wait *empty, uint32_t source) {
-    XR_DCHECK(scheduler == xrt_execution_tasks(), "a step passes the scheduler it runs on");
     XrtExec *exec = xrt_exec_current();
-    XrtChannelStringResult answer = {0};
-    if (!XR_UNLIKELY(xrt_sched_cancel_due(scheduler)) || xrt_sched_checkpoint(exec, scheduler, source) == XRT_STATUS_OK)
-        answer = xrt_channel_string_begin(exec, scheduler, endpoint, false, NULL, empty, source);
+    XrtChannelStringResult answer = channel_string_begin_entry(exec, scheduler, endpoint, false, NULL, empty, source);
     xrt_exec_bridge(exec);
     return answer;
 }
+XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin_status(XrtScheduler *scheduler,
+    XrtManagedHeader *endpoint, XrtManagedHeader *value, XrtChannelI64Wait *empty, uint32_t source) {
+    return channel_string_begin_entry(xrt_exec_current(), scheduler, endpoint, true, value, empty, source);
+}
+XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin_status(XrtScheduler *scheduler,
+    XrtManagedHeader *endpoint, XrtChannelI64Wait *empty, uint32_t source) {
+    return channel_string_begin_entry(xrt_exec_current(), scheduler, endpoint, false, NULL, empty, source);
+}
 
-XR_FUNC XrtChannelArrayU8Result xrt_channel_array_u8_recv_step(XrtScheduler *scheduler,
+/* One step of a byte receive; a failure stays in the status. */
+static XrtChannelArrayU8Result channel_array_u8_recv_step(XrtExec *exec, XrtScheduler *scheduler,
     XrtManagedHeader *endpoint, XrtChannelI64Wait *wait, uint32_t source) {
     XrtManagedHeader *value = NULL;
     XrtChannelResult result;
     XrtManagedStatus status = wait && wait->ready ? xrt_channel_array_u8_recv_finish(wait, &value, &result) :
         xrt_channel_array_u8_recv_begin(scheduler, endpoint, wait, &value, &result);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (status != XRT_MANAGED_OK) {
+        (void)xrt_fail_managed(exec, status, source);
+        return (XrtChannelArrayU8Result){0};
+    }
     if (wait->ready) return (XrtChannelArrayU8Result){0};
-    XrtExec *exec = xrt_exec_current();
     XrtChannelI64Result outcome = xrt_channel_i64_outcome(exec, false, result, 0, source);
     if (exec->status != XRT_STATUS_OK) {
         xrt_managed_drop(value);
         value = NULL;
     }
-    xrt_exec_bridge(exec);
     return (XrtChannelArrayU8Result){.tag=(uint32_t)outcome.tag, .value=value};
+}
+XR_FUNC XrtChannelArrayU8Result xrt_channel_array_u8_recv_step(XrtScheduler *scheduler,
+    XrtManagedHeader *endpoint, XrtChannelI64Wait *wait, uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
+    XrtChannelArrayU8Result answer = channel_array_u8_recv_step(exec, scheduler, endpoint, wait, source);
+    xrt_exec_bridge(exec);
+    return answer;
 }
 
 XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_recv_begin(XrtScheduler *scheduler,
@@ -376,6 +399,17 @@ XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_recv_begin(XrtSched
 
 XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_finish(XrtChannelI64Wait *wait, uint32_t source) {
     return xrt_channel_array_u8_recv_step(xrt_execution_tasks(), NULL, wait, source);
+}
+XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_recv_begin_status(XrtScheduler *scheduler,
+    XrtManagedHeader *endpoint, XrtChannelI64Wait *empty, uint32_t source) {
+    XRT_PROVEN(empty && !empty->ready && !empty->operation, "a byte receive starts from an empty wait");
+    XrtExec *exec = xrt_exec_current();
+    if (scheduler && XR_UNLIKELY(xrt_sched_cancel_due(scheduler)) &&
+        xrt_sched_checkpoint(exec, scheduler, source) != XRT_STATUS_OK) return (XrtChannelArrayU8Result){0};
+    return channel_array_u8_recv_step(exec, scheduler, endpoint, empty, source);
+}
+XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_finish_status(XrtChannelI64Wait *wait, uint32_t source) {
+    return channel_array_u8_recv_step(xrt_exec_current(), xrt_execution_tasks(), NULL, wait, source);
 }
 
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_timed_finish(XrtChannelI64Wait *wait, uint32_t source) {

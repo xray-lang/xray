@@ -59,6 +59,38 @@ static bool lir_fail_quiet_op(XrLirOp op) {
 
 /* Whether this instruction fails by itself. A direct call is judged by its
  * callee's fact instead; the caller propagates it. */
+/* Whether BLOCK (one-based) is reached only through the edge on which a
+ * branch found the tag of SUM equal to a constant: a match arm, whose field
+ * reads have their variant. Single-entry blocks are dominated by their sole
+ * predecessor, so the walk follows them back to such a branch. */
+static bool lir_fail_sum_matched(const XrLirFunctionData *f, uint32_t block, uint32_t sum) {
+    for (uint32_t step = 0; step < f->block_count && block != f->entry; ++step) {
+        uint32_t from = 0, edge = 0, entries = 0;
+        for (uint32_t b = 0; b < f->block_count && entries < 2; ++b) {
+            const XrLirInstructionView *term = lir_terminator(f, b);
+            for (uint32_t e = 0; e < term->edge_count; ++e)
+                if (term->edges[e].target == block) { from = b + 1; edge = e; ++entries; }
+        }
+        if (entries != 1) return false;
+        const XrLirInstructionView *term = lir_terminator(f, from - 1);
+        if (term->op == XR_LIR_CONDBR && term->edges[0].target != term->edges[1].target) {
+            const XrLirInstructionView *compare = xr_lir_internal_value_definition(f, term->operands[0]);
+            if (compare && compare->op == XR_LIR_ICMP && compare->operand_count == 2 &&
+                (compare->predicate == XR_LIR_EQ || compare->predicate == XR_LIR_NE) &&
+                edge == (compare->predicate == XR_LIR_EQ ? 0u : 1u))
+                for (uint32_t side = 0; side < 2; ++side) {
+                    const XrLirInstructionView *tag = xr_lir_internal_value_definition(f, compare->operands[side]);
+                    const XrLirInstructionView *constant =
+                        xr_lir_internal_value_definition(f, compare->operands[1 - side]);
+                    if (tag && tag->op == XR_LIR_SUM_TAG && tag->operands[0] == sum &&
+                        constant && constant->op == XR_LIR_CONST) return true;
+                }
+        }
+        block = from;
+    }
+    return false;
+}
+
 static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uint32_t block,
     const XrLirInstructionView *op) {
     if (f->fast || lir_fail_quiet_op(op->op)) return false;
@@ -68,9 +100,19 @@ static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uin
     if (op->op == XR_LIR_NULLABLE_UNWRAP && op->bits == XR_LIR_UNWRAP_PRESENT) return false;
     /* A PanicInfo field is read after its variant matched, without a check. */
     if (op->op == XR_LIR_SUM_GET && op->type == XR_LIR_PANIC_INFO) return false;
+    /* A match arm reads its variant's field, which its branch proved. */
+    if (op->op == XR_LIR_SUM_GET && op->type != XR_LIR_RUNE && lir_fail_sum_matched(f, block, op->operands[0]))
+        return false;
     /* A division whose divisor is proved nonzero cannot fault. */
     if ((op->op == XR_LIR_DIV || op->op == XR_LIR_REM) && op->type == XR_LIR_I64 &&
         lir_cleanup_nonzero(f, block, op->operands[1])) return false;
+    /* A channel with a constant capacity in range fails only to allocate,
+     * which is fatal. */
+    if (op->op == XR_LIR_CHANNEL_NEW && op->operand_count == 1) {
+        const XrLirInstructionView *capacity = xr_lir_internal_value_definition(f, op->operands[0]);
+        if (capacity && capacity->op == XR_LIR_CONST && capacity->type == XR_LIR_I64 &&
+            (uint64_t)capacity->bits <= UINT32_MAX) return false;
+    }
     if ((op->op == XR_LIR_CALL || op->op == XR_LIR_INVOKE) && op->callee && op->callee <= m->function_count) {
         const XrLirFunctionData *callee = &m->functions[op->callee - 1];
         if (callee->kind == XR_LIR_FUNCTION_DEFINITION) return false;
@@ -119,6 +161,16 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
      * PanicInfo fails only for a host failure, which ends the execution. */
     if (op->op == XR_LIR_STRING_LITERAL || op->op == XR_LIR_PANIC_INFO_CODE ||
         op->op == XR_LIR_PANIC_INFO_MESSAGE || op->op == XR_LIR_STRING_PRINT) return false;
+    /* Building a record or copying a field out of one fails only to allocate
+     * or to retain an owner, which is fatal. */
+    if (op->op == XR_LIR_RECORD_NEW || op->op == XR_LIR_RECORD_FIELD) return false;
+    /* So does retaining an owner, except a PanicInfo copy, a status point. */
+    if (op->op == XR_LIR_VALUE_RETAIN && op->type != XR_LIR_PANIC_INFO) return false;
+    /* Opening a task scope fails only to allocate or past a limit. */
+    if (op->op == XR_LIR_SCOPE_BEGIN && op->bits != XR_LIR_SCOPE_CHECKED) return false;
+    /* A member that fails to start is recorded in its group, whose join
+     * reports it. */
+    if (op->op == XR_LIR_SCOPED_GO) return false;
     /* Output fails only as the host does, which is fatal. */
     if (op->op == XR_LIR_CALL && op->callee && op->callee <= m->function_count &&
         m->functions[op->callee - 1].kind == XR_LIR_FUNCTION_EXTERNAL &&

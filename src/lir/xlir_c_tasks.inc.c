@@ -1183,10 +1183,14 @@ static void c_task_restore_values(LirC *c, uint32_t site) {
     c_task_held_views(c, true);
 }
 
-static void c_task_restore(LirC *c, uint32_t site) {
-    c_format(c, "xrl_resume%" PRIu32 ": ;\n    xrt_native_task_check_result(dependency, %" PRIu32 ");\n",
-        c->task_pc, site);
+/* With STATUS a failed dependency is left in the execution's status. */
+static void c_task_restore_as(LirC *c, uint32_t site, bool status) {
+    c_format(c, "xrl_resume%" PRIu32 ": ;\n    %s(dependency, %" PRIu32 ");\n",
+        c->task_pc, status ? "(void)xrt_native_task_result_status" : "xrt_native_task_check_result", site);
     c_task_restore_values(c, site);
+}
+static void c_task_restore(LirC *c, uint32_t site) {
+    c_task_restore_as(c, site, false);
 }
 
 /* A generator body yields through the step ABI: the element travels as the
@@ -1318,18 +1322,22 @@ static void c_task_resume_homes(LirC *c, uint32_t site) {
     c_task_restore_frame_values(c);
 }
 
-static void c_task_restore_frame(LirC *c, uint32_t site) {
-    c_format(c, "xrl_resume%" PRIu32 ": ;\n    xrt_native_task_check_result(dependency, %" PRIu32 ");\n", c->task_pc, site);
+static void c_task_restore_frame_as(LirC *c, uint32_t site, bool status) {
+    c_format(c, "xrl_resume%" PRIu32 ": ;\n    %s(dependency, %" PRIu32 ");\n", c->task_pc,
+        status ? "(void)xrt_native_task_result_status" : "xrt_native_task_check_result", site);
     c_task_resume_homes(c, site);
+}
+static void c_task_restore_frame(LirC *c, uint32_t site) {
+    c_task_restore_frame_as(c, site, false);
 }
 
 /* One runtime call checks the dependency, links the parked frame into the
  * Root it was parked from and takes the channel result. The values copied
  * back below are plain loads, so they may follow the take. */
-static void c_channel_restore_frame(LirC *c, uint32_t site) {
+static void c_channel_restore_frame(LirC *c, uint32_t site, const char *entry) {
     c_format(c, "xrl_resume%" PRIu32 ": ;\n    { XrtManagedFrameLocations homes = {0};\n"
-        "      answer = xrt_native_channel_i64_resume(&frame->wait, dependency, frame->root, &frame->owned, &homes, %" PRIu32 ");\n",
-        c->task_pc, site);
+        "      answer = xrt_native_channel_i64_resume%s(&frame->wait, dependency, frame->root, &frame->owned, &homes, %" PRIu32 ");\n",
+        c->task_pc, entry, site);
     c_text(c, "      if (homes.frame) { xrl_root = frame->root; xrl_frame = homes.frame; xrl_payload = homes.payload;");
     if (c->binding_forwarding) c_text(c, " xrl_frame_locations = homes;");
     c_text(c, " }\n    }\n");
@@ -1756,12 +1764,15 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     bool bytes = endpoint == XR_LIR_RECEIVER_ARRAY_U8;
     bool owned = text || bytes;
     const char *family = bytes ? "array_u8" : text ? "string" : "i64";
+    /* With a failure edge the operation leaves its failure in the status. */
+    uint32_t failure = c_failure_status(c);
+    const char *entry = failure ? "_status" : "";
     if (owned && !send) c_values_ensure(c, site);
     c_format(c, "    { XrtChannelI64Wait pending; %s answer;\n      pending = (XrtChannelI64Wait){0};\n",
         bytes ? "XrtChannelArrayU8Result" : text ? "XrtChannelStringResult" : "XrtChannelI64Result");
     if (!timed) c_text(c, "      if (!xrl_tasks) xrl_tasks = xrt_native_task_scheduler();\n");
-    c_format(c, "      answer = xrt_native_channel_%s_%s%s_begin(%s", family, send ? "send" : "recv",
-        timed ? "_timeout" : "", timed ? "" : "xrl_tasks, ");
+    c_format(c, "      answer = xrt_native_channel_%s_%s%s_begin%s(%s", family, send ? "send" : "recv",
+        timed ? "_timeout" : "", entry, timed ? "" : "xrl_tasks, ");
     c_value(c, v->operands[0]);
     if (send) { c_text(c, ", "); c_value(c, v->operands[1]); }
     if (timed) { c_text(c, ", "); c_value(c, v->operands[v->operand_count - 1]); }
@@ -1771,14 +1782,20 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
         checked ? "frame->wait.masked" : "xrt_native_task_cancel_masked()", true);
     c_format(c, "      }\n      goto xrl_channel_ready%" PRIu32 ";\n", c->task_pc);
     if (checked && c->task_parks_frame && !owned) {
-        c_channel_restore_frame(c, site);
+        c_channel_restore_frame(c, site, entry);
     } else {
-        if (c->task_parks_frame) c_task_restore_frame(c, site);
-        else c_task_restore(c, site);
-        c_format(c, "      answer = xrt_native_channel_%s_%sfinish(&frame->wait, %" PRIu32 ");\n",
-            family, timed ? "timed_" : "", site);
+        if (c->task_parks_frame) c_task_restore_frame_as(c, site, failure != 0);
+        else c_task_restore_as(c, site, failure != 0);
+        /* A failed dependency leaves the wait to drop and no answer. */
+        if (failure)
+            c_format(c, "      if (xrt_exec_current()->status) { xrt_native_channel_i64_wait_drop(&frame->wait); "
+                "answer = (%s){0}; } else\n", bytes ? "XrtChannelArrayU8Result" : text ? "XrtChannelStringResult" :
+                "XrtChannelI64Result");
+        c_format(c, "      answer = xrt_native_channel_%s_%sfinish%s(&frame->wait, %" PRIu32 ");\n",
+            family, timed ? "timed_" : "", entry, site);
     }
     c_format(c, "xrl_channel_ready%" PRIu32 ": ;\n", c->task_pc);
+    if (failure) c_format(c, "      v%" PRIu32 " = xrt_exec_current()->status;\n", failure);
     if (v->op == XR_LIR_CHANNEL_RECV_OR) {
         c_format(c, "      v%" PRIu32 " = answer.tag == 3 ? ", v->result);
         c_value(c, v->operands[1]);
@@ -1932,6 +1949,18 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         return;
     }
     ++c->task_pc;
+    /* A landed join reads the group's failure as a status; a failed body
+     * operation drains the group through that same join. */
+    bool landed = xr_lir_await_landed(v);
+    uint32_t status = 0;
+    if (landed) {
+        XrLirBlockView failure;
+        const XrLirModule *module = c->request->module;
+        xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[v->edge_count - 1].target}, &failure);
+        status = failure.parameters[0];
+        c_format(c,"    goto xrl_scope_leave%u;\nxrl_scope_abort%u: ;\n",group,group);
+        goto leave;
+    }
     c_format(c,"    goto xrl_scope_leave%u;\nxrl_scope_abort%u: ;\n",group,group);
     for (uint32_t id = c->task_live[group].next_drop; id; id = c->task_live[id].next_drop)
         { c_text(c,"    if (xrl_frame) "); c_frame_owner_clear(c,"",c->homes->values[id].first_owner); }
@@ -1952,8 +1981,9 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             !xr_lir_internal_task_borrowed(&f->values[id-1]))
             c_format(c,"    if (frame) frame->v%u = 0;\n    xrt_native_task_release(v%u,%u);\n",id,id,site);
     c_values_leave(c,site);
-    c_format(c,"    xrt_native_scope_finish(v%u,dependency,%u); return (XrtTaskStep){.result=dependency};\n"
-        "xrl_scope_leave%u: ;\n",group,site,group);
+    c_format(c,"    xrt_native_scope_finish(v%u,dependency,%u); return (XrtTaskStep){.result=dependency};\n",group,site);
+leave:
+    c_format(c,"xrl_scope_leave%u: ;\n",group);
     c_format(c, "    { void *scope_frame = frame; XrtTaskHandle wait = xrt_native_scope_poll(v%" PRIu32
         ", &scope_frame, &dependency, %" PRIu32 ");\n      if (wait) { frame = scope_frame; frame->group = v%" PRIu32 ";\n",
         group, site, group);
@@ -1961,14 +1991,22 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     c_format(c, "        return (XrtTaskStep){.wait_for=wait, .resume=%s%" PRIu32
         ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 ", .cancel_masked=true, .wait_source=%" PRIu32 "};\n      } }\n",
         c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, site);
-    c_format(c, "    xrt_native_scope_finish(v%" PRIu32 ", dependency, %" PRIu32 ");\n    goto xrl_ready%" PRIu32 ";\n"
-        "xrl_resume%" PRIu32 ": ;\n    { XrtTaskScope *done = frame->group; frame->group = 0; "
-        "xrt_native_scope_finish(done, dependency, %" PRIu32 "); }\n",
-        group, site, c->task_pc, c->task_pc, site);
+    char finish[32] = "";
+    if (landed) snprintf(finish, sizeof(finish), "v%" PRIu32 " = ", status);
+    c_format(c, "    %sxrt_native_scope_finish%s(v%" PRIu32 ", dependency, %" PRIu32 ");\n    goto xrl_ready%" PRIu32 ";\n",
+        finish, landed ? "_status" : "", group, site, c->task_pc);
+    c_format(c, "xrl_resume%" PRIu32 ": ;\n    { XrtTaskScope *done = frame->group; frame->group = 0; "
+        "%sxrt_native_scope_finish%s(done, dependency, %" PRIu32 "); }\n",
+        c->task_pc, finish, landed ? "_status" : "", site);
     c_task_restore_values(c, site);
     c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
+    if (landed) {
+        c_format(c, "    if (v%" PRIu32 " != 0) {\n", status);
+        c_edge(c, &v->edges[v->edge_count - 1], v->edge_count, 0, 1);
+        c_text(c, "    }\n");
+    }
     /* The finished group passed on its first member business error. */
-    if (v->edge_count == 2) c_task_error_edge(c, &v->edges[1], "dependency", site);
+    if (v->edge_count - landed == 2) c_task_error_edge(c, &v->edges[1], "dependency", site);
     c_edge(c, &v->edges[0], 1, site, 0);
 }
 

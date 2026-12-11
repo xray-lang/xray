@@ -178,6 +178,9 @@ XRAY_API void xrt_native_scope_sleep_failure(XrtTaskScope *, XrtSleepFailure);
 XRAY_API XrtTaskHandle xrt_native_scope_join_handle(XrtTaskScope *, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_scope_poll(XrtTaskScope *, void **frame, XrtTaskResult *, uint32_t source_id);
 XRAY_API void xrt_native_scope_finish(XrtTaskScope *, XrtTaskResult, uint32_t source_id);
+/* Finishes as xrt_native_scope_finish, but leaves a failure pending in the
+ * execution's status, which it returns, for a join that lands it. */
+XRAY_API uint8_t xrt_native_scope_finish_status(XrtTaskScope *, XrtTaskResult, uint32_t source_id);
 XRAY_API void xrt_native_scope_finish_ready(XrtTaskScope *, uint32_t source_id);
 _Noreturn XRAY_API void xrt_native_scope_raise_drained(XrtTaskScope *, uint32_t source_id);
 

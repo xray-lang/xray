@@ -1636,6 +1636,22 @@ static bool rbc_recovery_land(XrRbcExecution *execution, const XrtExec *exec) {
     return true;
 }
 
+/* A cancellation delivered to a parked step: a recovered frame whose marked
+ * operation parked continues at its landing with the cancellation pending. */
+static void rbc_deliver_cancel_landed(XrRbcExecution *execution, XrtTaskResult cancelled, uint32_t source) {
+    XrRbcStack *stack = &execution->stack;
+    if (!execution->module->recovers) {
+        rbc_deliver_cancel(stack, cancelled, source);
+        return;
+    }
+    rbc_drop_waits(stack);
+    if (!cancelled.source_id) cancelled.source_id = source;
+    XrtExec *exec = xrt_exec_current();
+    if (stack->recovery_held) exec->recovery = stack->recovery;
+    (void)xrt_native_task_result_status(cancelled, source);
+    if (!rbc_recovery_land(execution, exec)) xrt_exec_raise(exec);
+}
+
 /* Recovered code keeps the execution's recovery count across its steps,
  * whichever context runs each one. */
 static void xr_rbc_dispatch_task(void *context) {
@@ -1670,7 +1686,7 @@ static void rbc_root_dispatch(void *context) {
     if (execution->stack.guarded_wait) execution->stack.guarded_dependency = resume->dependency;
     else if ((execution->stack.task_wait == XRT_TASK_YIELD || owned_wait) &&
         resume->dependency.kind == XRT_TASK_CANCELLED)
-        rbc_deliver_cancel(&execution->stack,resume->dependency,execution->stack.task_wait_source);
+        rbc_deliver_cancel_landed(execution,resume->dependency,execution->stack.task_wait_source);
     if (owned_wait) execution->stack.resuming_wait = true;
     xr_rbc_dispatch_task(execution);
 }
@@ -2413,7 +2429,7 @@ static void rbc_worker_dispatch(void *context) {
     }
     if (child->stack.guarded_wait && dispatch->dependency) child->stack.guarded_dependency = *dispatch->dependency;
     else if (!child->stack.group_wait && dispatch->dependency && dispatch->dependency->kind == XRT_TASK_CANCELLED)
-        rbc_deliver_cancel(&child->stack, *dispatch->dependency, child->stack.task_wait_source);
+        rbc_deliver_cancel_landed(child, *dispatch->dependency, child->stack.task_wait_source);
     child->stack.resuming_wait = dispatch->dependency && !child->stack.group_wait && child->stack.task_wait != XRT_TASK_YIELD;
     if (!child->consumed) {
         child->consumed = true;

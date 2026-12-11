@@ -1601,7 +1601,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     if (xr_lir_await_landed(v)) edges += 1;
     if (v->op == XR_LIR_SCOPE_JOIN) {
         XrLirType error = v->operand_count == 1 ? xr_lir_internal_scope_error(m, f, v->operands[0]) : UINT32_MAX;
-        edges = error == UINT32_MAX ? UINT32_MAX : 1 + (error != 0);
+        edges = error == UINT32_MAX ? UINT32_MAX : 1 + (error != 0) + xr_lir_await_landed(v);
     }
     if (v->edge_count != edges || !lir_edges_valid(m, f, v)) {
         message = "control flow edge target or parameter signature mismatch";
@@ -1816,7 +1816,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op == XR_LIR_SCOPE_DRAIN_SUBMIT || v->op == XR_LIR_SCOPE_OPEN_STATUS) {
         XrLirType result = v->op == XR_LIR_SCOPE_JOIN_CHECK || v->op == XR_LIR_SCOPE_OPEN_FAILED ||
             v->op == XR_LIR_SCOPE_SUBMIT_FAILED ? XR_LIR_I1 : v->op == XR_LIR_SCOPE_OPEN_STATUS ? XR_LIR_I64 : XR_LIR_UNIT;
-        if (v->type != result || f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP || v->bits) goto invalid;
+        if (v->type != result || f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP ||
+            (v->bits && !(v->op == XR_LIR_SCOPE_JOIN && v->bits == XR_LIR_AWAIT_LANDED))) goto invalid;
         if (v->op != XR_LIR_SCOPE_JOIN &&
             xr_lir_internal_value_definition(f,v->operands[0])->bits != XR_LIR_SCOPE_CHECKED) goto invalid;
         if (v->op == XR_LIR_SCOPE_RAISE_OPEN && f->values[v->operands[1] - 1].type != XR_LIR_I64) goto invalid;

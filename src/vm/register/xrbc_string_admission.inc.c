@@ -956,7 +956,17 @@ static bool rbc_string_block(RbcStringGraph *g, uint32_t index) {
                 rbc_string_propagate(g, pc + 1, false) && rbc_string_propagate(g, pc + 2, false);
         } else if (xr_rbc_op_is_branch(v.op)) {
             /* A failure of the next operation reaches the landing with the
-             * registers as they are before it. */
+             * registers as they are before it, except that a failed join has
+             * already dropped its group. */
+            uint32_t next = pc + 2 < f->code_count ? f->code[pc + 2] : 0;
+            if (v.op == XR_RBC_RECOVERY_MARK && pc + 2 < f->code_count && xr_rbc_word_op(next) == XR_RBC_SCOPE_JOIN) {
+                uint32_t group = (next >> 8) & 255;
+                if (g->work.state[group] != RBC_GROUP_OWNED) return false;
+                g->work.state[group] = RBC_EMPTY;
+                if (!rbc_string_propagate(g, pc + 1, false)) return false;
+                g->work.state[group] = RBC_GROUP_OWNED;
+                return rbc_string_propagate(g, pc + 2, false);
+            }
             return rbc_string_propagate(g, pc + 1, false) && rbc_string_propagate(g, pc + 2, false);
         } else if (v.op == XR_RBC_JMP) {
             size_t target;

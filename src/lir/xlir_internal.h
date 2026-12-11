@@ -543,6 +543,10 @@ static inline bool xr_lir_invoke_array_ref_element(XrLirType element) {
 /* Whether a failure of OP reaches its caller as the execution context's
  * status, so lowering may end its block with a failure edge. The result is
  * undefined on that edge. */
+/* A blocking channel send or receive with a status form. */
+static inline bool xr_lir_channel_blocking_status(XrLirOp op) {
+    return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR;
+}
 static inline bool xr_lir_internal_status_point(XrLirOp op) {
     switch (op) {
     case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_REPLACE: case XR_LIR_STRING_SLICE:
@@ -550,6 +554,7 @@ static inline bool xr_lir_internal_status_point(XrLirOp op) {
     case XR_LIR_STRING_INDEX_OF: case XR_LIR_STRING_ORDER: case XR_LIR_STRING_LAST_INDEX_OF:
     case XR_LIR_STRING_TEST:
     case XR_LIR_GO: case XR_LIR_TASK_POLL:
+    case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
         return true;
     default:
         return false;

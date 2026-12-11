@@ -27,9 +27,11 @@ static inline bool xr_lir_scope_worker_reference(const XrXirBlock *block,
 
 /* Source emits a body block followed by a separate join block. The group's
  * synthetic defer remains active on both successors. Read existing ordinals
- * directly so that cold Checked and warm specializations have one contract. */
+ * directly so that cold Checked and warm specializations have one contract.
+ * A panic handler can surround the scope only in a RECOVERED function, whose
+ * join lands its failure. */
 static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFunction *f,
-    uint32_t body, XrLirScopePlan *out) {
+    uint32_t body, bool recovered, XrLirScopePlan *out) {
     const XrXirBlock *block = &f->blocks[body];
     const XrXirInstruction *begin = &f->instructions[block->first];
     if (begin->op != XR_XIR_SCOPE_BEGIN || !block->frontier ||
@@ -48,7 +50,7 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
     for (uint32_t b = body; b < f->block_count && !join; ++b) {
         const XrXirBlock *part = &f->blocks[b];
         if (part->frontier != plan.frontier) return "task scope with non-linear body control flow";
-        if (part->panic) return "task scope with a panic handler";
+        if (part->panic && !recovered) return "task scope with a panic handler";
         for (uint32_t n = b == body; n < part->count; ++n) {
             const XrXirInstruction *op = &f->instructions[part->first + n];
             if (op->op == XR_XIR_CLEANUP_REGISTER) return "task scope with nested cleanup registration";
@@ -118,7 +120,7 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
     if (xr_xir_cleanup_frontier(f, plan.frontier, &parent, &handler) != XR_XIR_OK ||
         f->instructions[plan.frontier - 1].targets[0] != body)
         return "task scope without its lexical cleanup registration";
-    if (block->panic || join_block->panic || normal->panic || error->panic || handler)
+    if ((block->panic || join_block->panic || normal->panic || error->panic || handler) && !recovered)
         return "task scope with a panic handler";
     if (normal->frontier != plan.frontier || normal->count != 1 || leave->op != XR_XIR_CLEANUP_LEAVE ||
         leave->immediate != parent || error->frontier != plan.frontier || error->count != 2 || marker->op != XR_XIR_INVOKE_ERROR ||

@@ -490,7 +490,7 @@ static inline bool xr_lir_typed_invoke(XrLirOp op) {
  * An ordinary forwarded argument starts after that value. An await's second
  * edge receives the awaited worker's business error. */
 static inline bool xr_lir_await_landed(const XrLirInstructionView *term) {
-    return (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_TASK_WAIT_RESULT) &&
+    return (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_TASK_WAIT_RESULT || term->op == XR_LIR_SCOPE_JOIN) &&
         term->bits == XR_LIR_AWAIT_LANDED;
 }
 static inline uint32_t xr_lir_edge_parameter_offset(const XrLirInstructionView *term,

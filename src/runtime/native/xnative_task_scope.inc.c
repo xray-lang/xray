@@ -454,6 +454,12 @@ XRAY_API void xrt_native_scope_finish(XrtTaskScope *scope, XrtTaskResult result,
     xrt_exec_bridge(exec);
 }
 
+XRAY_API uint8_t xrt_native_scope_finish_status(XrtTaskScope *scope, XrtTaskResult result, uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
+    (void)scope_finish_result(exec,scope,result,source,false);
+    return (uint8_t)exec->status;
+}
+
 /* The joined result; on a failed poll, the failure recorded in exec. */
 static XrtTaskResult scope_drained_result(XrtExec *exec, XrtTaskScope *scope, uint32_t source) {
     bool ready = false;

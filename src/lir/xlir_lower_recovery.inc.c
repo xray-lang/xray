@@ -24,6 +24,8 @@
  */
 
 static bool lower_block_state_parameter(const LowerFunction *, uint32_t block, uint32_t cell);
+static XrLirOp lower_fail_release(const LowerFunction *, XrLirType);
+static bool lower_fail_shapes(LowerFunction *, XrLirBlock, const XrLirValue *, uint32_t, uint32_t);
 
 /* The handler a panic in block B enters, or 0. A block that cannot panic
  * has none in effect. */
@@ -222,7 +224,7 @@ static bool lower_recovery_role(LowerFunction *f, XrLirBlock block, uint32_t fro
  * with the Cell states of the point; any other status runs the rest of the
  * cleanup code and leaves. */
 static bool lower_recovery_landing(LowerFunction *f, uint32_t b, XrLirBlock failure, XrLirValue status,
-    uint32_t handler) {
+    uint32_t handler, const XrLirValue *kept, uint32_t kept_count) {
     Lower *c = f->owner;
     XrLirSource source = lower_source(c);
     uint32_t target = f->source->blocks[handler].frontier;
@@ -231,20 +233,28 @@ static bool lower_recovery_landing(LowerFunction *f, uint32_t b, XrLirBlock fail
     (void)lower_recovery_entry(f, handler);
     if (!f->recovery_entries) return false;
     f->recovery_entries[handler] |= 2;
+    /* The owners the landing kept are the states of the owner Cells the
+     * handler reads, in Cell order; they reach the handler through the
+     * dispatch, or are released on the way out. */
     uint32_t count = 0;
     for (uint32_t cell = 0; cell < f->cell_count; ++cell)
         if (lower_block_state_parameter(f, handler, cell)) {
-            if (xr_lir_block_owner_type(c->module, f->cell_types[cell]))
-                return lower_unsupported(c, "panic handler reads an owner binding the try body can change");
             if (!f->current[cell].id) return lower_unsupported(c, "panic handler reads a binding without a state");
             ++count;
         }
+    const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
     XrLirValue *states = lower_alloc(c, count + 1, sizeof(*states));
-    if (!states) return false;
-    count = 0;
-    for (uint32_t cell = 0; cell < f->cell_count; ++cell)
-        if (lower_block_state_parameter(f, handler, cell)) states[count++] = f->current[cell];
-    XrLirType u8 = XR_LIR_U8;
+    XrLirType *types = lower_alloc(c, (size_t)kept_count + 1, sizeof(*types));
+    XrLirValue *dispatched = lower_alloc(c, (size_t)kept_count + 1, sizeof(*dispatched));
+    XrLirValue *taken = lower_alloc(c, (size_t)kept_count + 1, sizeof(*taken));
+    XrLirValue *left = lower_alloc(c, (size_t)kept_count + 1, sizeof(*left));
+    XrLirValue *forwarded = lower_alloc(c, (size_t)kept_count + 1, sizeof(*forwarded));
+    if (!states || !types || !dispatched || !taken || !left || !forwarded) {
+        xr_free(states); xr_free(types); xr_free(dispatched); xr_free(taken); xr_free(left); xr_free(forwarded);
+        return false;
+    }
+    types[0] = XR_LIR_U8;
+    for (uint32_t k = 0; k < kept_count; ++k) types[k + 1] = function->values[kept[k].id - 1].type;
     XrLirBlock dispatch = {0}, take = {0}, rest = {0};
     XrLirValue received = {0}, panic = {0}, compare[2] = {{0}};
     XrLirInstruction constant = {.op=XR_LIR_CONST,.type=XR_LIR_U8,.bits=2,.source=source};
@@ -254,28 +264,49 @@ static bool lower_recovery_landing(LowerFunction *f, uint32_t b, XrLirBlock fail
     XrLirInstruction forward = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.edges={{0}},.source=source};
     XrLirInstruction leave = {.op=XR_LIR_FAIL_RETURN,.type=XR_LIR_UNIT,.operands=&received,.operand_count=1,
         .source=source};
-    bool good = lower_build(c, xr_lir_add_block(c->module, f->function, &u8, 1, &dispatch)) &&
-        lower_build(c, xr_lir_add_block(c->module, f->function, NULL, 0, &take)) &&
-        lower_build(c, xr_lir_add_block(c->module, f->function, NULL, 0, &rest)) &&
+    bool good = lower_build(c, xr_lir_add_block(c->module, f->function, types, kept_count + 1, &dispatch)) &&
+        lower_build(c, xr_lir_add_block(c->module, f->function, types + 1, kept_count, &take)) &&
+        lower_build(c, xr_lir_add_block(c->module, f->function, types + 1, kept_count, &rest)) &&
+        lower_fail_shapes(f, dispatch, kept, kept_count, 1) &&
         lower_recovery_role(f, dispatch, target) && lower_recovery_role(f, take, target) &&
         lower_recovery_role(f, rest, target);
-    forward.edges[0] = (XrLirEdge){dispatch, &status, 1};
+    forwarded[0] = status;
+    for (uint32_t k = 0; k < kept_count; ++k) forwarded[k + 1] = kept[k];
+    forward.edges[0] = (XrLirEdge){dispatch, forwarded, kept_count + 1};
     good = good && lower_build(c, xr_lir_set_terminator(c->module, failure, &forward)) &&
         lower_build(c, xr_lir_block_parameter(c->module, dispatch, 0, &received));
+    for (uint32_t k = 0; good && k < kept_count; ++k)
+        good = lower_build(c, xr_lir_block_parameter(c->module, dispatch, k + 1, &dispatched[k]));
+    good = good && lower_fail_shapes(f, take, dispatched, kept_count, 0) &&
+        lower_fail_shapes(f, rest, dispatched, kept_count, 0);
+    for (uint32_t k = 0; good && k < kept_count; ++k)
+        good = lower_build(c, xr_lir_block_parameter(c->module, take, k, &taken[k])) &&
+            lower_build(c, xr_lir_block_parameter(c->module, rest, k, &left[k]));
+    count = 0;
+    for (uint32_t cell = 0, k = 0; good && cell < f->cell_count; ++cell)
+        if (lower_block_state_parameter(f, handler, cell))
+            states[count++] = xr_lir_block_owner_type(c->module, f->cell_types[cell]) ? taken[k++] : f->current[cell];
     compare[0] = received;
     good = good && lower_build(c, xr_lir_emit_value(c->module, dispatch, &constant, &compare[1])) &&
         lower_build(c, xr_lir_emit_value(c->module, dispatch, &test, &panic));
     XrLirInstruction branch = {.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&panic,.operand_count=1,
-        .edge_count=2,.edges={{.target=take},{.target=rest}},.source=source};
+        .edge_count=2,.edges={{.target=take,.arguments=dispatched,.argument_count=kept_count},
+            {.target=rest,.arguments=dispatched,.argument_count=kept_count}},.source=source};
     enter.edges[0] = (XrLirEdge){f->blocks[handler], states, count};
     good = good && lower_build(c, xr_lir_set_terminator(c->module, dispatch, &branch)) &&
         lower_recovery_set(f, take, lower_recovery_depth(f->source, handler)) &&
         lower_build(c, xr_lir_set_terminator(c->module, take, &enter)) &&
-        lower_recovery_set(f, rest, 0) && lower_recovery_unwind(f, rest, target, 0) &&
+        lower_recovery_set(f, rest, 0) && lower_recovery_unwind(f, rest, target, 0);
+    for (uint32_t k = 0; good && k < kept_count; ++k) {
+        XrLirInstruction drop = {.op=lower_fail_release(f, types[k + 1]),.type=XR_LIR_UNIT,
+            .operands=&left[k],.operand_count=1};
+        good = lower_build(c, xr_lir_emit_effect(c->module, rest, &drop));
+    }
+    good = good &&
         lower_task_releases(f, b, c->instruction, rest, XR_LIR_TASK_UNWIND_RELEASE, source, 0, LOWER_NO_BLOCK,
             handler, NULL) &&
         lower_build(c, xr_lir_set_terminator(c->module, rest, &leave));
-    xr_free(states);
+    xr_free(states); xr_free(types); xr_free(dispatched); xr_free(taken); xr_free(left); xr_free(forwarded);
     return good;
 }
 

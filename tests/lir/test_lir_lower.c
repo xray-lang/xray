@@ -2039,7 +2039,7 @@ static void cold_task_scope(void) {
             if (f->instructions[block->first].op != XR_XIR_SCOPE_BEGIN) continue;
             ++scopes;
             XrLirScopePlan plan = {0};
-            CHECK(!xr_lir_scope_plan(module, f, b, &plan));
+            CHECK(!xr_lir_scope_plan(module, f, b, false, &plan));
             CHECK(plan.member_count == 2 && plan.frontier == block->frontier);
             const XrXirInstruction *join = &f->instructions[f->blocks[plan.join_block].first];
             CHECK(join->op == XR_XIR_SCOPE_JOIN && join->args[0] == plan.group);

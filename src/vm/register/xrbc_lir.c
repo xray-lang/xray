@@ -1839,9 +1839,9 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     case XR_LIR_SCOPE_RAISE_OPEN:
         return rbc_lir_emit(c, XR_RBC_SCOPE_RAISE_OPEN, c->slots[i->operands[0]], c->slots[i->operands[1]], 0, 0);
     case XR_LIR_SCOPE_JOIN:
-        if (i->edge_count == 2) return rbc_lir_scope_error_join(c, i);
-        return rbc_lir_emit(c, XR_RBC_SCOPE_JOIN, c->slots[i->operands[0]], 0, 0, 0) &&
-            rbc_lir_edge(c, i->edges[0], 1);
+        if (i->edge_count - xr_lir_await_landed(i) == 2) return rbc_lir_scope_error_join(c, i);
+        return rbc_lir_await_mark(c, i) && rbc_lir_emit(c, XR_RBC_SCOPE_JOIN, c->slots[i->operands[0]], 0, 0, 0) &&
+            rbc_lir_edge(c, i->edges[0], 1) && rbc_lir_await_landing(c, i);
     case XR_LIR_SCOPE_DRAIN_SLEEP:
         return rbc_lir_emit(c, XR_RBC_SCOPE_DRAIN_SLEEP, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_SCOPE_DRAIN_SUBMIT:

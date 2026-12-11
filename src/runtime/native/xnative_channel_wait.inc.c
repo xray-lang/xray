@@ -673,15 +673,20 @@ XR_FUNC XrtChannelI64Result xrt_channel_i64_begin(XrtExec *exec, XrtManagedHeade
     return channel_i64_begin_rest(exec, s, end, sending, value, empty, source);
 }
 /* The out-of-line parts of the frameless entries below leave as the entries do. */
-static XR_NOINLINE XrtChannelI64Result channel_i64_admit_entry(XrtScheduler *s, XrtManagedHeader *endpoint,
+static XrtChannelI64Result channel_i64_admit(XrtExec *exec, XrtScheduler *s, XrtManagedHeader *endpoint,
     bool sending, int64_t value, XrtChannelI64Wait *empty, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
     XrtChannelI64Result result = {0};
     ChannelEndpoint *end = channel_i64_admitted(s, endpoint, sending, empty);
     if (xrt_sched_checkpoint(exec, s, source) == XRT_STATUS_OK) {
         channel_lock(end->queue);
         result = channel_i64_begin_rest(exec, s, end, sending, value, empty, source);
     }
+    return result;
+}
+static XR_NOINLINE XrtChannelI64Result channel_i64_admit_entry(XrtScheduler *s, XrtManagedHeader *endpoint,
+    bool sending, int64_t value, XrtChannelI64Wait *empty, uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
+    XrtChannelI64Result result = channel_i64_admit(exec, s, endpoint, sending, value, empty, source);
     xrt_exec_bridge(exec);
     return result;
 }
@@ -887,6 +892,31 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_finish(XrtChannelI64Wait *wa
     xrt_exec_bridge(exec);
     return result;
 }
+/* The status forms take the same inline step; every other case leaves its
+ * failure in the status instead of raising. */
+static XR_NOINLINE XrtChannelI64Result channel_i64_begin_status(XrtScheduler *s, XrtManagedHeader *endpoint,
+    bool sending, int64_t value, XrtChannelI64Wait *empty, ChannelI64Begin step, uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
+    if (step == CHANNEL_I64_ADMIT) return channel_i64_admit(exec, s, endpoint, sending, value, empty, source);
+    return channel_i64_begin_rest(exec, s, (ChannelEndpoint *)endpoint, sending, value, empty, source);
+}
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_begin_status(XrtScheduler *s, XrtManagedHeader *sender,
+    int64_t value, XrtChannelI64Wait *empty, uint32_t source) {
+    XR_DCHECK(s == xrt_execution_tasks(), "a step passes the scheduler it runs on");
+    ChannelI64Begun begun = channel_i64_begin_inline(s, sender, true, value, empty, true);
+    if (XR_LIKELY(begun.step == CHANNEL_I64_BEGUN)) return (XrtChannelI64Result){0};
+    return channel_i64_begin_status(s, sender, true, value, empty, begun.step, source);
+}
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_begin_status(XrtScheduler *s, XrtManagedHeader *receiver,
+    XrtChannelI64Wait *empty, uint32_t source) {
+    XR_DCHECK(s == xrt_execution_tasks(), "a step passes the scheduler it runs on");
+    ChannelI64Begun begun = channel_i64_begin_inline(s, receiver, false, 0, empty, true);
+    if (XR_LIKELY(begun.step == CHANNEL_I64_BEGUN)) return (XrtChannelI64Result){.value=begun.value};
+    return channel_i64_begin_status(s, receiver, false, 0, empty, begun.step, source);
+}
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_finish_status(XrtChannelI64Wait *wait, uint32_t source) {
+    return xrt_channel_i64_finish_wait(xrt_exec_current(), wait, false, source);
+}
 /* A timed operation that blocked on its try: the task or root parks on its
  * held waiter as the untimed operation does, and the deadline is armed
  * without the scheduler lock once the waiter is linked. Returns the status;
@@ -989,7 +1019,7 @@ static XR_NOINLINE XrtChannelI64Result channel_i64_resume_failed(XrtTaskResult d
 }
 /* Resumes a parked operation once its dependency is known to be a value. */
 static XR_NOINLINE XrtChannelI64Result channel_i64_resume_parked(XrtChannelI64Wait *wait, XrtManagedRoot *root,
-    XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source) {
+    XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source, bool bridge) {
     XrtExec *exec = xrt_exec_current();
     XrtChannelI64Result result = {0};
     XrtManagedStatus status = *parked ? xrt_managed_frame_attach(root, parked, homes) : XRT_MANAGED_OK;
@@ -1008,32 +1038,45 @@ static XR_NOINLINE XrtChannelI64Result channel_i64_resume_parked(XrtChannelI64Wa
         *wait = (XrtChannelI64Wait){0};
         result = xrt_channel_i64_outcome(exec, sending, outcome, value, source);
     }
-    xrt_exec_bridge(exec);
+    if (bridge) xrt_exec_bridge(exec);
     return result;
 }
 static XR_NOINLINE XrtChannelI64Result channel_i64_resume_outcome(bool sending, XrtChannelResult outcome,
-    int64_t value, uint32_t source) {
+    int64_t value, uint32_t source, bool bridge) {
     XrtExec *exec = xrt_exec_current();
     XrtChannelI64Result result = xrt_channel_i64_outcome(exec, sending, outcome, value, source);
-    xrt_exec_bridge(exec);
+    if (bridge) xrt_exec_bridge(exec);
     return result;
 }
-XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
-    XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source) {
+/* A failed dependency leaves its failure in the status: the step continues
+ * to its landing with the wait dropped and its frame linked. */
+static XR_NOINLINE XrtChannelI64Result channel_i64_resume_failed_status(XrtChannelI64Wait *wait,
+    XrtTaskResult dependency, XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes,
+    uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
+    xrt_native_channel_i64_wait_drop(wait);
+    XrtManagedStatus attached = *parked ? xrt_managed_frame_attach(root, parked, homes) : XRT_MANAGED_OK;
+    if (attached != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, attached, source);
+    else (void)xrt_task_result_fail(exec, dependency, source);
+    return (XrtChannelI64Result){0};
+}
+static XR_AINLINE XrtChannelI64Result channel_i64_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
+    XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source, bool bridge) {
     if (XR_UNLIKELY(dependency.kind != XRT_TASK_VALUE || dependency.failure))
-        return channel_i64_resume_failed(dependency, source);
+        return bridge ? channel_i64_resume_failed(dependency, source) :
+            channel_i64_resume_failed_status(wait, dependency, root, parked, homes, source);
     XR_DCHECK(homes && xrt_managed_frame_locations_empty(homes), "a resumed frame fills empty homes");
     XrtChannelWait *w = wait->operation;
     XrtManagedFrame *frame = *parked;
     if (XR_UNLIKELY(!w || !w->held || ((ChannelHeld *)w)->timed || w->state != WAIT_DONE || !wait->ready ||
         w->result == XRT_CHANNEL_CLOSED || (frame && (frame->root || !root))))
-        return channel_i64_resume_parked(wait, root, parked, homes, source);
+        return channel_i64_resume_parked(wait, root, parked, homes, source, bridge);
     ChannelHeld *h = (ChannelHeld *)w;
     ChannelEndpoint *end = w->endpoint;
     /* Recycling stays inline unless the endpoint's count is shared or this
      * is its last reference. */
     if (XR_UNLIKELY(xr_signed_rc_read(&end->header.references) <= 1))
-        return channel_i64_resume_parked(wait, root, parked, homes, source);
+        return channel_i64_resume_parked(wait, root, parked, homes, source, bridge);
     if (frame) {
         /* The checks above are the attach's own. */
         frame->root = root;
@@ -1051,5 +1094,13 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume(XrtChannelI64Wait *wa
     *wait = (XrtChannelI64Wait){0};
     if (XR_LIKELY(outcome == (sending ? XRT_CHANNEL_SENT : XRT_CHANNEL_VALUE)))
         return (XrtChannelI64Result){.value=sending ? 0 : value};
-    return channel_i64_resume_outcome(sending, outcome, value, source);
+    return channel_i64_resume_outcome(sending, outcome, value, source, bridge);
+}
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
+    XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source) {
+    return channel_i64_resume(wait, dependency, root, parked, homes, source, true);
+}
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume_status(XrtChannelI64Wait *wait, XrtTaskResult dependency,
+    XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source) {
+    return channel_i64_resume(wait, dependency, root, parked, homes, source, false);
 }

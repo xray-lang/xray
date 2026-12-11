@@ -1239,8 +1239,17 @@ static bool lir_cleanup_landed_paths(const XrLirModule *m, const XrLirFunctionDa
         /* The invoke verifier already ties PANIC_ERROR to the original
          * failure value. Every terminal must empty the active frontier. */
         if (!term->edge_count && remaining && !(f->fast && term->op == XR_LIR_PANIC_ERROR)) return false;
+        /* A failed join has drained and dropped its group: its landing runs
+         * the cleanup code outside the group's own. */
+        uint32_t joined = remaining;
+        if (term->op == XR_LIR_SCOPE_JOIN && xr_lir_await_landed(term)) {
+            const XrLirCleanupBlock *group = scoped ? lir_cleanup_registration(m, owner, remaining) : NULL;
+            if (!group) return false;
+            joined = group->frontier;
+        }
         for (uint32_t e = 0; e < term->edge_count; ++e)
-            if (lir_cleanup_frontier(f, term->edges[e].target) != remaining) return false;
+            if (lir_cleanup_frontier(f, term->edges[e].target) !=
+                (e + 1 == term->edge_count ? joined : remaining)) return false;
     }
     return !directory || frame_source;
 }

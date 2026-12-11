@@ -3691,7 +3691,8 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             }
             if (instruction->op == XR_XIR_SCOPE_BEGIN) {
                 XrLirScopePlan scope;
-                const char *reason = xr_lir_scope_plan(c->source, f, b, &scope);
+                bool recovered = c->recovery && c->recovered && c->recovered[f - c->source->functions];
+                const char *reason = xr_lir_scope_plan(c->source, f, b, recovered, &scope);
                 /* The join rebuilds a member error from its variant ordinal. */
                 if (!reason && scope.error != XR_XIR_NEVER && !lower_is_fieldless_nominal_enum(c, scope.error))
                     reason = "task scope whose error carries fields";
@@ -6060,7 +6061,10 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             if (f->lexical.count && !lower_lexical_events(f, b, f->lexical.after[i])) return false;
             continue;
         }
-        if (lower_cleanup_receive_candidate(c, f->source, block->frontier, op)) {
+        /* A recovered function lands a channel failure on its failure edge;
+         * the guarded forms serve fast code under a defer. */
+        bool guarded_channel = !lower_task_recovered(f);
+        if (guarded_channel && lower_cleanup_receive_candidate(c, f->source, block->frontier, op)) {
             if (!lower_scope_reference_uses(c, f->source, &f->scope_reference_uses)) return false;
             if (!f->scope_reference_uses[i]) {
                 if (!lower_cleanup_guard_edge(f,b,op)) return false;
@@ -6068,7 +6072,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                 continue;
             }
         }
-        if (lower_cleanup_channel_send(c,f->source,b,op)) {
+        if (guarded_channel && lower_cleanup_channel_send(c,f->source,b,op)) {
             if (!lower_cleanup_guard_edge(f,b,op)) return false;
             XrLirInstruction unit = {.op=XR_LIR_CONST, .type=XR_LIR_I64, .source=lower_source(c)};
             if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &unit, &f->values[result]))) return false;
@@ -7141,11 +7145,14 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
             await.bits = XR_LIR_AWAIT_CONSUME;
         XrLirEdge failure = {0};
         bool landed = false;
-        bool good = lower_value(f, term->args[0], &task) && (joining || lower_fail_await(f, b, await.edge_count, &failure, &landed));
+        bool good = lower_value(f, term->args[0], &task);
         for (uint32_t e = 0; e < await.edge_count && good; ++e)
             good = lower_edge(f, b, term->targets[e], &await.edges[e]);
+        /* The failure edge carries the owners left live once the block has
+         * released those its ordinary edges do not pass. */
         good = good && lower_selected_edges(f, b, &await) &&
-            lower_managed_release_block(f, b, &await) && lower_lexical_terminator(f, b, NULL);
+            lower_managed_release_block(f, b, &await) && lower_lexical_terminator(f, b, NULL) &&
+            lower_fail_await(f, b, await.edge_count, &failure, &landed);
         /* The failure edge follows the ordinary ones, which it never selects. */
         uint32_t ordinary = await.edge_count;
         if (landed) {
@@ -7155,6 +7162,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         }
         good = good && lower_build(c, xr_lir_set_terminator(c->module, f->blocks[b], &await));
         for (uint32_t e = 0; e < ordinary; ++e) xr_free((void *)await.edges[e].arguments);
+        if (landed) xr_free((void *)failure.arguments);
         return good;
     }
     if (term->op == XR_XIR_INVOKE || term->op == XR_XIR_INVOKE_INDIRECT)

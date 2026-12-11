@@ -1617,6 +1617,12 @@ static const char *c_exec(LirC *c);
 static bool c_exec_form(LirC *c, uint32_t id) {
     return c_status_signature(c, id) || c_error_twin(c, id);
 }
+/* A call from an activation without the context, such as a task step, to a
+ * status signature: with a failure edge it reads the running context. */
+static bool c_step_status_call(LirC *c, const XrLirInstructionView *v) {
+    return v->op == XR_LIR_CALL && !c_exec_form(c, c->function.id) && c_status_signature(c, v->callee) &&
+        !c_task_call_site(c, v);
+}
 /* Leaves with the business error already in the caller's slot. */
 static void c_error_return(LirC *c) {
     if (!c_error_twin(c, c->function.id)) { c_text(c, "    return UINT8_C(1);\n"); return; }
@@ -3255,9 +3261,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             const bool string_output = runtime && callee.extern_kind == XR_LIR_EXTERN_PRINT_STRING;
             const bool package = callee.kind == XR_LIR_FUNCTION_EXTERNAL &&
                 callee.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64;
-            /* Only a caller holding the context calls the status signature. */
-            const bool status_call = c_status_signature(c, v->callee) && c_exec_form(c, c->function.id) &&
-                !c_task_call_site(c, v);
+            /* Only a caller holding the context calls the status signature;
+             * a task step takes the context where a failure edge follows. */
+            const bool step_status = c_step_status_call(c, v) && c_failure_status(c);
+            const bool status_call = (c_status_signature(c, v->callee) && c_exec_form(c, c->function.id) &&
+                !c_task_call_site(c, v)) || step_status;
             if (package) c_text(c, callee.package_blocks ? "xrt_package_call_blocking_i64" : "xrt_package_call_i64");
             else if (math_lerp) c_text(c, "xray_stdlib_math_lerp");
             else if (runtime) {
@@ -3267,7 +3275,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                     return;
                 }
                 c_text(c, name);
-            } else if (status_call) c_format(c, "xrl_f%" PRIu32 "_s(xrl_exec%s", v->callee, v->operand_count ? ", " : "");
+            } else if (status_call) c_format(c, "xrl_f%" PRIu32 "_s(%s%s", v->callee,
+                step_status ? "xrt_exec_current()" : "xrl_exec", v->operand_count ? ", " : "");
             else c_function_name(c, v->callee);
             if (!status_call) c_text(c, "(");
             if (package) c_format(c, "xrp_call_%" PRIu32 ", ", v->callee);
@@ -3387,6 +3396,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             if (c_status_signature(c, point->callee) && c_exec_form(c, c->function.id) &&
                 !c_task_call_site(c, point))
                 c_format(c, "    v%" PRIu32 " = xrl_exec->status;\n", v->result);
+            else if (c_step_status_call(c, point))
+                c_format(c, "    v%" PRIu32 " = xrt_exec_current()->status;\n", v->result);
             else
                 c_format(c, "    v%" PRIu32 " = 0;\n", v->result);
             break;
