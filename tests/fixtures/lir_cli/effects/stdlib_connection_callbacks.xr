@@ -1,4 +1,3 @@
-import net
 import time
 import http
 import { Headers, HttpRequest, HttpResponse, HttpVersion } from http
@@ -12,7 +11,7 @@ fn configure(server: http.Server, port: i64, running: Atomic<bool>) {
         return HttpResponse(HttpVersion.Http1, status, "OK", Headers(), [])
     })
     ws.serve(port, fn(conn: ref WsConn) {
-        const opened = try? net.dial("127.0.0.1", port)
-        if (opened != null) { net.close(opened!) }
+        const message = conn.recv(1000)
+        if (message != null) { conn.sendText("received") }
     }, running)
 }
