@@ -501,13 +501,13 @@ XR_RBC_CASE(SCOPE_JOIN_ERROR) {
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(SCOPE_WATCH_UNIT)
-XR_RBC_CASE(SCOPE_WATCH_CAPTURE) {
+XR_RBC_CASE(SCOPE_WATCH_RESULT) {
     RbcTaskGroup *group = stack->group;
     if (!group || group->depth != stack->depth || group->slot != XR_RBC_A() || !group->checked)
         return XR_RBC_INVALID;
     XrtTaskHandle task = xr_rbc_task(XR_RBC_REG(XR_RBC_B()));
     if (task && !rbc_take_frame_task(stack, XR_RBC_B(), task)) return XR_RBC_INVALID;
-    if (xr_rbc_word_op(instruction) == XR_RBC_SCOPE_WATCH_CAPTURE) xrt_native_scope_watch_capture(group->handle,XR_RBC_C(),task);
+    if (xr_rbc_word_op(instruction) == XR_RBC_SCOPE_WATCH_RESULT) xrt_native_scope_watch_result(group->handle,XR_RBC_C(),task);
     else xrt_native_scope_watch_unit(group->handle,task);
     XR_RBC_REG(XR_RBC_B()) = 0;
     XR_RBC_NEXT();

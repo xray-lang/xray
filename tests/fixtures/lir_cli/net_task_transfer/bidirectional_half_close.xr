@@ -1,0 +1,29 @@
+import net
+import time
+
+fn check() throws(net.NetError) -> i64 {
+    var listener = net.listen(0, 2, true)
+    var left = net.dial("127.0.0.1", net.port(listener))
+    var a = net.accept(listener)!
+    var right = net.dial("127.0.0.1", net.port(listener))
+    var b = net.accept(listener)!
+    const request: Array<u8> = [17, 23]
+    const reply: Array<u8> = [31, 37, 41]
+    if (net.writeBytes(left, request) != 2 || net.writeBytes(right, reply) != 3) { return -1 }
+    if (!net.shutdownWrite(left) || !net.shutdownWrite(right)) { return -2 }
+    net.setReadDeadline(left, time.monotonic() + 4000)
+    net.setReadDeadline(right, time.monotonic() + 4000)
+    var result = net.copyBidirectional(a,b)
+    var requestOut = Array<u8>(2)
+    var replyOut = Array<u8>(3)
+    if (net.readInto(right,ref requestOut,2) != 2 || net.readInto(left,ref replyOut,3) != 3) { return -3 }
+    if (requestOut[0] != 17 || requestOut[1] != 23 || replyOut[0] != 31 || replyOut[1] != 37 || replyOut[2] != 41) { return -4 }
+    if (net.readInto(right,ref requestOut,2) != 0 || net.readInto(left,ref replyOut,3) != 0) { return -5 }
+    net.close(a)
+    net.close(b)
+    net.close(left)
+    net.close(right)
+    net.close(listener)
+    return result.aToB * 100 + result.bToA
+}
+print(try! check())

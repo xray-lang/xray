@@ -12,12 +12,15 @@ enum { RBC_BITS, RBC_STRING_BORROWED, RBC_STRING_OWNED, RBC_CELL_BORROWED,
        RBC_VIEW_FRAME, RBC_VIEW_CELL, RBC_VIEW_SLICE, RBC_VIEW_RETURNED, RBC_FUNCTION, RBC_FUNCTION_OWNED, RBC_CAPTURED_CELL,
        RBC_SLICE_BORROWED, RBC_HELD_WIDE, RBC_HELD_BYTE, RBC_TASK_OWNED, RBC_GROUP_OWNED, RBC_GROUP_DRAINED,
        RBC_TASK_BORROWED, RBC_TASK_TRACKED, RBC_GROUP_WATCHED, RBC_GROUP_CAPTURE_FIRST,
-       RBC_GROUP_CAPTURE_LAST = RBC_GROUP_CAPTURE_FIRST + (1 << XRT_SCOPE_CAPTURE_SLOTS) - 2 };
-static inline uint32_t rbc_scope_capture_mask(uint8_t state) {
+       RBC_GROUP_CAPTURE_LAST = RBC_GROUP_CAPTURE_FIRST + (1 << XRT_SCOPE_CAPTURE_SLOTS) - 2,
+       RBC_GROUP_I64_FIRST, RBC_GROUP_I64_LAST = RBC_GROUP_I64_FIRST + (1 << XRT_SCOPE_CAPTURE_SLOTS) - 2 };
+static inline uint32_t rbc_scope_observed_mask(uint8_t state) {
+    if (state >= RBC_GROUP_I64_FIRST && state <= RBC_GROUP_I64_LAST) return state - RBC_GROUP_I64_FIRST + 1;
     return state >= RBC_GROUP_CAPTURE_FIRST && state <= RBC_GROUP_CAPTURE_LAST ?
         (uint32_t)(state - RBC_GROUP_CAPTURE_FIRST + 1) : 0;
 }
-static inline uint8_t rbc_scope_capture_state(uint32_t mask) {
+static inline uint8_t rbc_scope_observed_state(uint32_t mask, bool scalar) {
+    if (mask && scalar) return (uint8_t)(RBC_GROUP_I64_FIRST + mask - 1);
     return mask ? (uint8_t)(RBC_GROUP_CAPTURE_FIRST + mask - 1) : RBC_GROUP_OWNED;
 }
 static bool rbc_function_state(uint8_t state) { return state == RBC_FUNCTION || state == RBC_FUNCTION_OWNED; }
@@ -329,7 +332,7 @@ static bool rbc_strings_call(RbcStringAdmission *s, XrRbcOperands v) {
 static bool rbc_group_live(const RbcStringAdmission *s) {
     for (uint32_t r = 0; r < s->function->register_count; ++r)
         if (s->state[r] == RBC_GROUP_OWNED || s->state[r] == RBC_GROUP_DRAINED ||
-            s->state[r] == RBC_GROUP_WATCHED || rbc_scope_capture_mask(s->state[r])) return true;
+            s->state[r] == RBC_GROUP_WATCHED || rbc_scope_observed_mask(s->state[r])) return true;
     return false;
 }
 static bool rbc_string_exit(const RbcStringAdmission *s) {
@@ -393,7 +396,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             s->state[v.a] = RBC_GROUP_OWNED;
             break;
         case XR_RBC_SCOPE_MEMBER:
-            if ((s->state[v.a] != RBC_GROUP_OWNED && !rbc_scope_capture_mask(s->state[v.a])) ||
+            if ((s->state[v.a] != RBC_GROUP_OWNED && !rbc_scope_observed_mask(s->state[v.a])) ||
                 s->state[v.b] != RBC_TASK_OWNED) return false;
             break;
         case XR_RBC_SCOPE_WATCH_UNIT:
@@ -401,11 +404,12 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             s->state[v.a] = RBC_GROUP_WATCHED;
             s->state[v.b] = RBC_EMPTY;
             break;
-        case XR_RBC_SCOPE_WATCH_CAPTURE: {
-            uint32_t mask = rbc_scope_capture_mask(s->state[v.a]), slot = 1u << v.c;
-            if ((!mask && s->state[v.a] != RBC_GROUP_OWNED) || (mask & slot) ||
+        case XR_RBC_SCOPE_WATCH_RESULT: {
+            uint32_t mask = rbc_scope_observed_mask(s->state[v.a]), slot = 1u << v.c;
+            bool scalar = rbc_register_kind(s->function,v.b) == XR_RBC_TASK_I64;
+            if ((mask && (s->state[v.a] >= RBC_GROUP_I64_FIRST) != scalar) || (!mask && s->state[v.a] != RBC_GROUP_OWNED) || (mask & slot) ||
                 s->state[v.b] != RBC_TASK_OWNED) return false;
-            s->state[v.a] = rbc_scope_capture_state(mask | slot);
+            s->state[v.a] = rbc_scope_observed_state(mask | slot,scalar);
             s->state[v.b] = RBC_EMPTY;
             break;
         }
@@ -417,7 +421,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_SCOPE_OPEN_FAILED: case XR_RBC_SCOPE_SUBMIT_FAILED: case XR_RBC_SCOPE_OPEN_STATUS:
             if ((s->state[v.a] != RBC_GROUP_OWNED &&
                 !(v.op == XR_RBC_SCOPE_SUBMIT_FAILED &&
-                    (s->state[v.a] == RBC_GROUP_WATCHED || rbc_scope_capture_mask(s->state[v.a])))) ||
+                    (s->state[v.a] == RBC_GROUP_WATCHED || rbc_scope_observed_mask(s->state[v.a])))) ||
                 !rbc_bits_destination(s,v.b)) return false;
             s->state[v.b] = RBC_BITS;
             if (v.op == XR_RBC_SCOPE_OPEN_STATUS) s->origin[v.b] = v.a + 1;
@@ -447,7 +451,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_SCOPE_JOIN_CHECK:
             if (s->state[v.a] != RBC_GROUP_OWNED &&
                 !((v.op == XR_RBC_SCOPE_DRAIN_SUBMIT || v.op == XR_RBC_SCOPE_DRAIN_PENDING) &&
-                    (s->state[v.a] == RBC_GROUP_WATCHED || rbc_scope_capture_mask(s->state[v.a])))) return false;
+                    (s->state[v.a] == RBC_GROUP_WATCHED || rbc_scope_observed_mask(s->state[v.a])))) return false;
             if (v.op == XR_RBC_SCOPE_DRAIN_PENDING) {
                 if (s->scope_pipe_failure != RBC_SCOPE_PIPE_PROCESS) return false;
                 s->scope_pipe_failure = RBC_SCOPE_PIPE_CLEAR;
@@ -894,7 +898,7 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
             uint32_t word = f->code[pc];
             XrRbcOp op = xr_rbc_word_op(word);
             if (op == XR_RBC_SCOPE_MEMBER || op == XR_RBC_TASK_TRACK || op == XR_RBC_SCOPE_WATCH_UNIT ||
-                op == XR_RBC_SCOPE_WATCH_CAPTURE)
+                op == XR_RBC_SCOPE_WATCH_RESULT)
                 return XR_RBC_INVALID;
             if (g->count == UINT32_MAX) return XR_RBC_INVALID;
             g->indices[pc] = (uint32_t)g->count++;

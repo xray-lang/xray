@@ -1138,7 +1138,7 @@ typedef struct LowerGuardOwners {
     uint32_t count, original_count;
     uint32_t class_receiver; /* The method's existing retained copy, if any. */
     XrLirType class_parameter_type; /* At most one owner of the receiver's plan at a block entry. */
-    bool byte_arrays, capture_carriers, capture_classes, pipe_class, process_class;
+    bool byte_arrays, capture_carriers, capture_classes, pipe_class, process_class, net_handles;
 } LowerGuardOwners;
 
 static uint32_t lower_scope_pipe_chain(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
@@ -1184,7 +1184,7 @@ static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwn
         bool capture = (owners->capture_carriers && xr_lir_capture_result_type(c->module, value->type)) ||
             (owners->capture_classes && xr_lir_capture_class(c->module, value->type));
         if (value->held || (receiver ? class_owner :
-                !bytes && !capture && value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type) &&
+                !(owners->net_handles && xr_lir_net_argument_storage(c->module,value->type)) && !bytes && !capture && value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type) &&
                 !xr_lir_iterator_handle(value->type) && !xr_lir_channel_pair(c->module, value->type) &&
                 !xr_lir_string_receive_layout(c->module, value->type)))
             return lower_unsupported(c, "guarded cleanup with an unsupported live owner");
@@ -1257,7 +1257,7 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
     check.edge_count = 2;
     check.edges[0] = (XrLirEdge){normal, owners->values, owners->count};
     check.edges[1] = (XrLirEdge){failure, owners->values, owners->count};
-    bool scope_capture = check.op == XR_LIR_SCOPE_AWAIT_CAPTURE;
+    bool scope_capture = check.op == XR_LIR_SCOPE_AWAIT_RESULT;
     bool scope_process = check.op == XR_LIR_CHECKED_PROCESS_WAIT && owners->scope_process.id;
     uint32_t scope_pipe = (scope_capture || scope_process) ? lower_scope_pipe_chain(c,f->source,frontier) : 0;
     if (scope_process && !scope_pipe) return lower_unsupported(c,"scoped Process wait without Pipe cleanup");

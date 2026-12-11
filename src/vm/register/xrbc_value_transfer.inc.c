@@ -629,11 +629,12 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         state->state[access.window] = RBC_BITS;
         state->origin[access.window] = index + 1;
         return true;
-    case XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE: {
+    case XR_RBC_VALUE_SCOPE_AWAIT_RESULT: {
         uint32_t group = code->locations[access.source].index;
-        uint32_t mask = rbc_scope_capture_mask(state->state[group]), slot = 1u << access.index;
-        if (!(mask & slot) || !rbc_bits_destination(state,access.window)) return false;
-        state->state[group] = rbc_scope_capture_state(mask & ~slot);
+        uint32_t mask = rbc_scope_observed_mask(state->state[group]), slot = 1u << access.index;
+        bool scalar = code->locations[access.result].kind != XR_RBC_VALUE_AGGREGATE;
+        if (!(mask & slot) || (state->state[group] >= RBC_GROUP_I64_FIRST) != scalar || !rbc_bits_destination(state,access.window)) return false;
+        state->state[group] = rbc_scope_observed_state(mask & ~slot,scalar);
         state->state[access.window] = RBC_BITS;
         state->origin[access.window] = index + 1;
         return true;

@@ -52,5 +52,14 @@
       "XRAY_WORKERS": "4",
       "XRAY_SCHEDULER_SEED": "17"
     }
+  },
+  "bidirectional_half_close": {
+    "exit": 0,
+    "stdout": "203\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
   }
 }

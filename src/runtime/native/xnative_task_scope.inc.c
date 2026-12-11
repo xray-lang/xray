@@ -377,6 +377,10 @@ XRAY_API void xrt_native_scope_watch_capture(XrtTaskScope *scope, uint32_t slot,
     scope_watch(scope,slot,task);
 }
 
+XRAY_API void xrt_native_scope_watch_result(XrtTaskScope *scope, uint32_t slot, XrtTaskHandle task) {
+    scope_watch(scope,slot,task);
+}
+
 typedef struct ScopeProbe {
     XrtTaskHandle task;
     XrtTaskResult *result;
@@ -404,6 +408,10 @@ XRAY_API XrtTaskHandle xrt_native_scope_await_capture(XrtTaskScope *scope, uint3
     return scope_await_observed(scope,slot,result,source);
 }
 
+XRAY_API XrtTaskHandle xrt_native_scope_await_result(XrtTaskScope *scope, uint32_t slot, XrtTaskResult *result, uint32_t source) {
+    return scope_await_observed(scope,slot,result,source);
+}
+
 static void scope_check_unit(void *context) {
     const TaskAwaitFailure *ready = context;
     task_await_failure(context);
@@ -420,6 +428,16 @@ XRAY_API bool xrt_native_scope_finish_unit(XrtTaskScope *scope, XrtTaskResult re
     return ok;
 }
 
+XRAY_API bool xrt_native_scope_finish_i64(XrtTaskScope *scope, uint32_t slot, XrtTaskResult result,
+    int64_t *output, uint32_t source) {
+    XR_CHECK(scope && slot < XRT_SCOPE_CAPTURE_SLOTS && scope->observed[slot] && output,
+        "finishing scalar await requires the live observation owner");
+    TaskAwaitFailure ready = {result, source};
+    bool ok = xrt_native_scope_guard(scope,scope_check_unit,&ready);
+    if (ok) *output = result.value;
+    scope_release_observed(scope,slot);
+    return ok;
+}
 typedef struct ScopeCaptureResult {
     XrtTaskResult result;
     const XrtValueImage *image;

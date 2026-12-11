@@ -1315,7 +1315,9 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation == XR_RBC_VALUE_CHECKED_ARRAY_PUSH;
     XrRbcValueOperation origin = receiver && a.index < code->access_count ?
         code->accesses[a.index].operation : a.operation;
-    bool register_guard = origin == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE ||
+    uint32_t observed = receiver && a.index < code->access_count ? code->accesses[a.index].result : a.result;
+    bool register_guard = (origin == XR_RBC_VALUE_SCOPE_AWAIT_RESULT && rbc_value_scalar(code,function,observed,XR_RBC_BITS)) ||
+        origin == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE ||
         origin == XR_RBC_VALUE_CHECKED_PIPE_OPEN || origin == XR_RBC_VALUE_CHECKED_PROCESS_WAIT;
     bool checked = rbc_value_checked_primitive(a.operation);
     bool push_status = a.operation == XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS;
@@ -2165,12 +2167,12 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
             rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
             rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_ARRAY_U8);
-    case XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE:
+    case XR_RBC_VALUE_SCOPE_AWAIT_RESULT:
         return owned && !function->cleanup_only && !a.first && a.index < XRT_SCOPE_CAPTURE_SLOTS && a.count <= 1 &&
             rbc_value_scalar(code,function,a.source,XR_RBC_TASK_GROUP) &&
             rbc_value_scalar(code,function,a.other,XR_RBC_BITS) &&
-            rbc_value_host_nullable_element(module,code,a.result) &&
-            xrt_value_image_capture_result(xr_rbc_module_value_image(module), rbc_value_home(code,a.result)->type) &&
+            (rbc_value_scalar(code,function,a.result,XR_RBC_BITS) || (rbc_value_host_nullable_element(module,code,a.result) &&
+             xrt_value_image_capture_result(xr_rbc_module_value_image(module),rbc_value_home(code,a.result)->type))) &&
             a.window < function->register_count && rbc_register_kind(function,a.window) == XR_RBC_CALL_WINDOW &&
             rbc_checked_receivers(module,function,code,pc,(uint32_t)index,a);
     case XR_RBC_VALUE_CHECKED_PIPE_READ:

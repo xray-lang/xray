@@ -102,7 +102,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
                 instruction.op == XR_LIR_CHECKED_EMPTY_ARRAY || instruction.op == XR_LIR_CHECKED_ARRAY_PUSH ||
                 instruction.op == XR_LIR_CHECKED_TASK_AGGREGATE || instruction.op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH ||
                 instruction.op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 || instruction.op == XR_LIR_TASK_LOCAL_POP ||
-                instruction.op == XR_LIR_MANAGED_FAILURE ||
+                instruction.op == XR_LIR_MANAGED_FAILURE || instruction.op == XR_LIR_SCOPE_AWAIT_RESULT ||
                 instruction.op == XR_LIR_PARALLEL_PLAN_LIMIT ||
                 rbc_lir_scalar_ref_call(c,&instruction)) return true;
             if ((instruction.op == XR_LIR_STATE_CONSTRUCT || instruction.op == XR_LIR_STATE_INITIALIZE) &&
@@ -1229,9 +1229,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = i->op == XR_LIR_CHECKED_EMPTY_ARRAY ?
             XR_RBC_VALUE_CHECKED_EMPTY_ARRAY : XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED;
         return rbc_lir_checked_primitive(c,i,access);
-    case XR_LIR_SCOPE_AWAIT_CAPTURE:
+    case XR_LIR_SCOPE_AWAIT_RESULT:
         *handled = true;
-        access.operation = XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE;
+        access.operation = XR_RBC_VALUE_SCOPE_AWAIT_RESULT;
         access.source = i->operands[0];
         access.index = (uint32_t)i->bits;
         return rbc_lir_checked_primitive(c,i,access);

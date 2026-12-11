@@ -235,7 +235,7 @@ static inline bool xr_lir_internal_suspend_point(XrLirOp op) {
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
         op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || xr_lir_task_timeout(op) || op == XR_LIR_SCOPE_DRAIN_SLEEP ||
         op == XR_LIR_SCOPE_JOIN_CHECK || op == XR_LIR_SCOPE_DRAIN_SUBMIT || op == XR_LIR_SCOPE_AWAIT_UNIT ||
-        op == XR_LIR_SCOPE_AWAIT_CAPTURE || op == XR_LIR_SCOPE_DRAIN_PENDING;
+        op == XR_LIR_SCOPE_AWAIT_RESULT || op == XR_LIR_SCOPE_DRAIN_PENDING;
 }
 
 static inline const XrLirInstructionView *xr_lir_internal_value_definition(

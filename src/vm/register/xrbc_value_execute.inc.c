@@ -3198,7 +3198,7 @@ static XrRbcStatus rbc_scope_capture_step(const XrRbcModule *module, XrRbcStack 
         stack->guarded_dependency = (XrtTaskResult){0};
         stack->guarded_wait = stack->resuming_wait = false;
     } else {
-        XrtTaskHandle task = xrt_native_scope_await_capture(group,access.index,&result,source);
+        XrtTaskHandle task = xrt_native_scope_await_result(group,access.index,&result,source);
         if (task) {
             stack->task_wait = task;
             stack->task_wait_source = source;
@@ -3208,6 +3208,14 @@ static XrRbcStatus rbc_scope_capture_step(const XrRbcModule *module, XrRbcStack 
         }
     }
     const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
+    if (activation->code->locations[access.result].kind != XR_RBC_VALUE_AGGREGATE) {
+        int64_t value;
+        bool published = xrt_native_scope_finish_i64(group,access.index,result,&value,source);
+        if (published) rbc_value_register(stack,activation,access.result)->bits = (uint64_t)value;
+        stack->slots[frame->base + access.window].bits = !published;
+        frame->pc = pc;
+        return XR_RBC_OK;
+    }
     const XrtValuePlan *plan = NULL;
     const XrtValueImageType *type = &activation->image->types[home->type - 1];
     if (result.kind == XRT_TASK_NULLABLE_CAPTURE && !result.failure) {
@@ -3273,7 +3281,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
                 xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(preparation), source);
                 fault = 1;
             }
-            if (operation.operation == XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE) {
+            if (operation.operation == XR_RBC_VALUE_SCOPE_AWAIT_RESULT) {
                 XrtTaskScope *group = rbc_scope_capture_group(stack,code,operation.source);
                 if (!group) return XR_RBC_INVALID;
                 (void)xrt_native_scope_status(group,preparation,source);
@@ -3404,7 +3412,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc = pc;
         return XR_RBC_OK;
     }
-    if (access.operation == XR_RBC_VALUE_SCOPE_AWAIT_CAPTURE)
+    if (access.operation == XR_RBC_VALUE_SCOPE_AWAIT_RESULT)
         return rbc_scope_capture_step(module,stack,activation,access,pc,source);
     if (access.operation == XR_RBC_VALUE_TASK_CAPTURE_RESULT) {
         if (activation->awaited_kind != XRT_TASK_NULLABLE_CAPTURE) return XR_RBC_INVALID;

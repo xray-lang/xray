@@ -1621,7 +1621,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_MODULE_READY && v->op != XR_LIR_STATE_CONSTRUCT &&
         v->op != XR_LIR_STATE_INITIALIZE && v->op != XR_LIR_STATE_REFERENCE &&
         v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_SCOPE_BEGIN &&
-        v->op != XR_LIR_SCOPE_WATCH_CAPTURE && v->op != XR_LIR_SCOPE_AWAIT_CAPTURE &&
+        v->op != XR_LIR_SCOPE_WATCH_RESULT && v->op != XR_LIR_SCOPE_AWAIT_RESULT &&
         v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_FUNCTION_BIND &&
         v->op != XR_LIR_CHECKED_CHANNEL_FIELD && v->op != XR_LIR_CHECKED_TASK_AGGREGATE &&
         v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_CLASS_FIELD &&
@@ -1772,8 +1772,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
               v->op != XR_LIR_SCOPE_OPEN_STATUS && v->op != XR_LIR_SCOPE_WATCH_UNIT &&
               v->op != XR_LIR_SCOPE_DRAIN_PENDING && v->op != XR_LIR_SCOPE_CAPTURE_DRAINED &&
               v->op != XR_LIR_SCOPE_CAPTURE_OPEN &&
-              v->op != XR_LIR_SCOPE_AWAIT_UNIT && v->op != XR_LIR_SCOPE_WATCH_CAPTURE &&
-              v->op != XR_LIR_SCOPE_AWAIT_CAPTURE))) goto invalid;
+              v->op != XR_LIR_SCOPE_AWAIT_UNIT && v->op != XR_LIR_SCOPE_WATCH_RESULT &&
+              v->op != XR_LIR_SCOPE_AWAIT_RESULT))) goto invalid;
         if (definition && definition->op == XR_LIR_LITERAL_ADDR &&
             !(v->op == XR_LIR_CALL && !a && v->callee && v->callee <= m->function_count &&
               m->functions[v->callee - 1].kind == XR_LIR_FUNCTION_EXTERNAL &&
@@ -1854,7 +1854,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         goto invalid;
     if ((xr_lir_checked_managed(v->op) || v->op == XR_LIR_CHECKED_EMPTY_ARRAY || v->op == XR_LIR_CHECKED_ARRAY_PUSH ||
          v->op == XR_LIR_MANAGED_FAILURE || v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS) &&
-        (f->cleanup_owner || f->error || !v->source.path || !v->source.path_length ||
+        (f->cleanup_owner || (f->error && !(v->op == XR_LIR_SCOPE_AWAIT_RESULT && v->type == XR_LIR_I64)) || !v->source.path || !v->source.path_length ||
          !v->source.line || !v->source.column)) goto invalid;
     if (v->op==XR_LIR_RETURN_ERROR || v->op==XR_LIR_PANIC_ERROR || v->op==XR_LIR_UNCAUGHT_ERROR) {
         XrLirRecordIdentity identity={0};
@@ -1954,18 +1954,18 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (v->type != XR_LIR_TASK_GROUP || v->bits > XR_LIR_SCOPE_CHECKED) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_SCOPE_WATCH_UNIT || v->op == XR_LIR_SCOPE_WATCH_CAPTURE) {
-        XrLirType task = v->op == XR_LIR_SCOPE_WATCH_CAPTURE ? XR_LIR_TASK_CAPTURE : XR_LIR_TASK_UNIT;
+    if (v->op == XR_LIR_SCOPE_WATCH_UNIT || v->op == XR_LIR_SCOPE_WATCH_RESULT) {
+        bool value = v->op == XR_LIR_SCOPE_WATCH_RESULT;
         const XrLirInstructionView *spawn = xr_lir_internal_value_definition(f,v->operands[1]);
-        if (v->type != XR_LIR_UNIT || v->bits >= (task == XR_LIR_TASK_CAPTURE ? XR_LIR_SCOPE_CAPTURE_SLOTS : 1u) ||
+        if (v->type != XR_LIR_UNIT || v->bits >= (value ? XR_LIR_SCOPE_CAPTURE_SLOTS : 1u) ||
             f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP || !spawn || spawn->op != XR_LIR_SCOPED_GO ||
-            spawn->type != task || spawn->operands[0] != v->operands[0] ||
+            (value ? spawn->type != XR_LIR_TASK_CAPTURE && spawn->type != XR_LIR_TASK_I64 : spawn->type != XR_LIR_TASK_UNIT) || spawn->operands[0] != v->operands[0] ||
             xr_lir_internal_task_error(m,f,v->operands[1]) ||
             xr_lir_internal_value_definition(f,v->operands[0])->bits != XR_LIR_SCOPE_CHECKED) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_SCOPE_AWAIT_CAPTURE) {
-        if (v->bits >= XR_LIR_SCOPE_CAPTURE_SLOTS || !xr_lir_capture_result_type(m,v->type) ||
+    if (v->op == XR_LIR_SCOPE_AWAIT_RESULT) {
+        if (v->bits >= XR_LIR_SCOPE_CAPTURE_SLOTS || (v->type != XR_LIR_I64 && !xr_lir_capture_result_type(m,v->type)) ||
             f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP ||
             xr_lir_internal_value_definition(f,v->operands[0])->bits != XR_LIR_SCOPE_CHECKED) goto invalid;
         return XR_LIR_OK;
@@ -2030,7 +2030,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                 goto invalid;
             }
             if (xr_lir_net_argument_storage(m, actual->type) &&
-                (v->op != XR_LIR_GO || (v->bits & ~(uint64_t)XR_LIR_GO_MAY_SUSPEND))) goto invalid;
+                ((v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) || (v->bits & ~(uint64_t)XR_LIR_GO_MAY_SUSPEND))) goto invalid;
             if (actual->type == XR_LIR_I64) continue;
             if (worker->consumed_parameter_count || xr_lir_channel_byte_array_endpoint(actual->type)) goto invalid;
             if (xr_lir_channel_endpoint(actual->type) || ((actual->type == XR_LIR_STRING || xr_lir_task_atomic_argument(actual->type) ||
@@ -2246,7 +2246,7 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                  v->op == XR_LIR_SCOPE_OPEN_FAILED || v->op == XR_LIR_SCOPE_RAISE_OPEN ||
                  v->op == XR_LIR_SCOPE_SUBMIT_FAILED || v->op == XR_LIR_SCOPE_DRAIN_SUBMIT ||
                  v->op == XR_LIR_SCOPE_OPEN_STATUS || v->op == XR_LIR_SCOPE_WATCH_UNIT || v->op == XR_LIR_SCOPE_AWAIT_UNIT ||
-                 v->op == XR_LIR_SCOPE_WATCH_CAPTURE || v->op == XR_LIR_SCOPE_AWAIT_CAPTURE ||
+                 v->op == XR_LIR_SCOPE_WATCH_RESULT || v->op == XR_LIR_SCOPE_AWAIT_RESULT ||
                  v->op == XR_LIR_SCOPE_DRAIN_PENDING || v->op == XR_LIR_SCOPE_CAPTURE_DRAINED ||
                  v->op == XR_LIR_SCOPE_CAPTURE_OPEN || v->op == XR_LIR_SCOPE_PROPAGATE_PENDING ||
                  v->op == XR_LIR_SLEEP_GUARD || v->op == XR_LIR_SLEEP_RAISE || xr_lir_channel_wait_guard(v->op) || v->op == XR_LIR_CHANNEL_SEND_RAISE) &&
@@ -2874,7 +2874,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                         const XrLirInstructionView *next = i + 1 < block->instruction_count ?
                             &block->instructions[i + 1].view : NULL;
                         bool retired = next && ((next->op == XR_LIR_TASK_RELEASE && next->operands[0] == v->result) ||
-                            ((next->op == XR_LIR_SCOPE_WATCH_UNIT || next->op == XR_LIR_SCOPE_WATCH_CAPTURE) &&
+                            ((next->op == XR_LIR_SCOPE_WATCH_UNIT || next->op == XR_LIR_SCOPE_WATCH_RESULT) &&
                              next->operands[1] == v->result));
                         if (!retired) error = "scope membership must immediately retire its local task handle";
                         if (xr_lir_internal_value_definition(f,id + 1)->bits == XR_LIR_SCOPE_CHECKED &&
@@ -2882,13 +2882,13 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                             error = "checked scope submission lacks its failure continuation";
                         bits[id] = 1; /* Group values carry no task-owner ordinal. */
                     }
-                    if (v->op == XR_LIR_SCOPE_WATCH_CAPTURE) {
+                    if (v->op == XR_LIR_SCOPE_WATCH_RESULT) {
                         uint32_t slot = (uint32_t)v->bits;
                         const XrLirInstructionView *spawn = xr_lir_internal_value_definition(f,v->operands[1]);
                         if (group_flow.captures[slot]) error = "scope replaces a live capture observer";
                         group_flow.captures[slot] = m->functions[spawn->callee - 1].result;
                     }
-                    if (v->op == XR_LIR_SCOPE_AWAIT_CAPTURE) {
+                    if (v->op == XR_LIR_SCOPE_AWAIT_RESULT) {
                         uint32_t slot = (uint32_t)v->bits;
                         if (group_flow.captures[slot] != v->type)
                             error = "scope capture await requires its exact live observer";
@@ -2948,7 +2948,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                 uint32_t slot = xr_lir_internal_task_owner_slot(f,id + 1);
                 bool release = v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_UNWIND_RELEASE ||
                     v->op == XR_LIR_TASK_AWAIT_RAISE || v->op == XR_LIR_SCOPE_WATCH_UNIT ||
-                    v->op == XR_LIR_SCOPE_WATCH_CAPTURE || consumes;
+                    v->op == XR_LIR_SCOPE_WATCH_RESULT || consumes;
                 if (consumes != (slot && v->op == XR_LIR_TASK_AWAIT) || (slot && v->op != XR_LIR_TASK_TRACK && !consumes))
                     error = "task tracking only permits consuming its verified await operand";
                 /* A worker's business error is observed only where the

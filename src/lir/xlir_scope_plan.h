@@ -12,6 +12,7 @@ typedef struct XrLirScopePlan {
     uint32_t group, frontier, join_block, normal_block, error_block, member_count;
     uint32_t observed_count;
     uint32_t watched_spawn[XR_LIR_SCOPE_CAPTURE_SLOTS], observed_await[XR_LIR_SCOPE_CAPTURE_SLOTS];
+    uint32_t observer_cell[XR_LIR_SCOPE_CAPTURE_SLOTS], observer_read[XR_LIR_SCOPE_CAPTURE_SLOTS];
     bool process_wait;
     /* The members' business error union; Never when no member may throw. */
     XrXirType error;
@@ -42,12 +43,23 @@ static inline const XrXirInstruction *xr_lir_scope_observed_await(const XrXirMod
         await->targets[0] >= f->block_count || await->args[0] < f->parameter_count ||
         await->args[0] - f->parameter_count >= (uint32_t)(await - f->instructions)) return NULL;
     const XrXirInstruction *spawn = &f->instructions[await->args[0] - f->parameter_count];
+    /* A named mutable binding can still be a single-use handle. Admission
+     * below also proves that neither its cell nor its single read is aliased. */
+    if (spawn->op == XR_XIR_CELL_READ) {
+        if (spawn != await - 1 || spawn->args[0] < f->parameter_count ||
+            spawn->args[0] - f->parameter_count >= (uint32_t)(spawn - f->instructions)) return NULL;
+        const XrXirInstruction *cell = &f->instructions[spawn->args[0] - f->parameter_count];
+        if (cell->op != XR_XIR_CELL_NEW || cell == f->instructions ||
+            cell->args[0] != f->parameter_count + (uint32_t)(cell - f->instructions) - 1 ||
+            xr_xir_cell_element(m->types,cell->type) != spawn->type) return NULL;
+        spawn = cell - 1;
+    }
     if (!xr_xir_op_is_scoped_spawn(spawn->op) ||
         f->operands[spawn->args[0]] != f->parameter_count + body->frontier) return NULL;
     const XrXirTypeNode *type = xr_xir_type_node(m->types,spawn->type);
     if (!type || type->kind != XR_XIR_TYPE_TASK || type->result != XR_XIR_NEVER ||
         (type->element == XR_XIR_UNIT ? body->count < 2 || spawn != await - 1 :
-         !xr_xir_type_is_nullable(m->types,type->element))) return NULL;
+         type->element != XR_XIR_I64 && !xr_xir_type_is_nullable(m->types,type->element))) return NULL;
     const XrXirBlock *error = &f->blocks[block + 1], *normal = &f->blocks[block + 2];
     const XrXirInstruction *marker = &f->instructions[error->first];
     if (normal->frontier != body->frontier || error->frontier != body->frontier || error->panic ||
@@ -95,7 +107,7 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
     XrLirScopePlan plan = {.group = f->parameter_count + block->first, .frontier = block->frontier,
         .error = type->result};
     bool additional_body = false, checked_wait = false, endpoint_effect = false, string_member = false;
-    uint32_t await_error = 0;
+    uint32_t await_error = 0, handle_cells = 0, observed_cells = 0;
     const XrXirBlock *join_block = NULL;
     const XrXirInstruction *join = NULL;
     for (uint32_t b = body; b < f->block_count && !join; ++b) {
@@ -128,10 +140,21 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
                     uint32_t slot = plan.observed_count++;
                     plan.watched_spawn[slot] = (uint32_t)(spawn - f->instructions);
                     plan.observed_await[slot] = (uint32_t)(op - f->instructions);
+                    uint32_t operand = op->args[0] - f->parameter_count;
+                    if (operand != plan.watched_spawn[slot]) {
+                        plan.observer_read[slot] = operand;
+                        plan.observer_cell[slot] = f->instructions[operand].args[0] - f->parameter_count;
+                        observed_cells += 2;
+                    }
                     await_error = op->targets[1];
                     checked_wait = true;
                 } else if (op->op != XR_XIR_JUMP && op->op != XR_XIR_BRANCH)
                     return "task scope with non-linear body control flow";
+                continue;
+            }
+            if ((op->op == XR_XIR_CELL_READ && xr_xir_task_element(m->types, op->type) == XR_XIR_I64) ||
+                (op->op == XR_XIR_CELL_NEW && xr_xir_task_element(m->types,xr_xir_operand_type(f,op->args[0])) == XR_XIR_I64)) {
+                ++handle_cells;
                 continue;
             }
             switch (op->op) {
@@ -219,6 +242,7 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
         return "task scope with a noncanonical cleanup or error continuation";
     /* Other operations may retain a handle, create a new obligation, or
      * require a separate abrupt landing. */
+    if (handle_cells != observed_cells) return "task scope with an unobserved task binding";
     if (additional_body) return "task scope with an observed child or additional body operation";
     if (checked_wait && endpoint_effect) return "timer scope with an unguarded endpoint operation";
     if (checked_wait && string_member) return "timer scope with a managed String member argument";
