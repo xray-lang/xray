@@ -249,13 +249,18 @@ static bool c_string_error_step(const LirC *c, uint32_t id) {
         c->constructed_types[f->error - XR_LIR_TYPE_COUNT].step_string_error;
 }
 
-static bool c_staged_string_step(const LirC *c, uint32_t id) {
+static bool c_direct_class_result(const XrLirModule *module, XrLirType type) {
+    if (xr_lir_capture_result_type(module, type) || xr_lir_exec_result_optional(module, type)) return false;
+    return xr_lir_optional_class_reference(module, type) || xr_lir_class_reference_field_type(module, type);
+}
+static bool c_owned_direct_step(const LirC *c, uint32_t id) {
     const XrLirFunctionData *f = &c->request->module->functions[id - 1];
-    return !f->error && c_step_nullable_string(c, f->result) && c_private_direct_step(c, id);
+    return !f->error && c_private_direct_step(c, id) &&
+        (c_step_nullable_string(c, f->result) || c_direct_class_result(c->request->module, f->result));
 }
 
 static bool c_step_implicit_result_arg(const LirC *c, uint32_t id) {
-    return c_string_error_step(c, id) || c_staged_string_step(c, id);
+    return c_string_error_step(c, id) || c_owned_direct_step(c, id);
 }
 
 /* The direct result destination is an ABI argument even if Xray has no
@@ -287,10 +292,6 @@ static bool c_direct_step_tuple(const XrLirModule *module, XrLirType type) {
         !xr_lir_boxed_type(module, type) &&
         xr_lir_aggregate_fields(module, type, &fields, &count) == XR_LIR_OK && count == 2 &&
         xr_lir_internal_optional_i64_field(module, fields[0].type) && fields[1].type == XR_LIR_I1;
-}
-static bool c_direct_class_result(const XrLirModule *module, XrLirType type) {
-    if (xr_lir_capture_result_type(module, type) || xr_lir_exec_result_optional(module, type)) return false;
-    return xr_lir_optional_class_reference(module, type) || xr_lir_class_reference_field_type(module, type);
 }
 /* Direct calls and ordinary unary class callbacks return through the
  * same owning result slot. The scheduler never receives a raw class pointer. */

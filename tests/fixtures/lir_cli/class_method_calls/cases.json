@@ -1,4 +1,9 @@
 {
+  "direct_function_class_result": {
+    "exit": 0,
+    "stdout": "zero\nready-41\n1\nafter-42\n7\nready-41\n1\nafter-42\n7\ntrue\ncancelled\ncancelled\ntrue\ntrue\n",
+    "stderr": ""
+  },
   "read_arguments": {
     "exit": 0,
     "stdout": "prefix\namount\nr=12\nprefix\namount\nr=16\n9\n4\n",

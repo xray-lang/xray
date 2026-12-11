@@ -86,11 +86,12 @@ static bool lower_consumed_inventory(Lower *c) {
     for (uint32_t f = 0; f < count; ++f) {
         if (!lower_consuming_candidate(c, f)) continue;
         const XrXirFunction *body = &c->source->functions[f];
+        /* All consuming entries receive a transferred owner through the ordinary
+         * call ABI. Scheduler step arguments are borrowed through the first park. */
+        XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+        if (xr_xir_compile_specialization_suspend(c->request->closed, f, &suspend) != XR_XIR_OK ||
+            suspend != XR_XIR_EFFECT_NONE) continue;
         if (body->consume_parameter_count) {
-            /* The consuming entry uses the ordinary direct-call ABI. */
-            XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
-            if (xr_xir_compile_specialization_suspend(c->request->closed, f, &suspend) != XR_XIR_OK ||
-                suspend != XR_XIR_EFFECT_NONE) continue;
             /* Keep the existing entry ABI for targets with any unsupported
              * declared move. Synchronous calls to the twin adopt every declared owner. */
             bool eligible = true;
