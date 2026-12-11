@@ -65,6 +65,9 @@ static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uin
     /* A function value without captures is a code address; nothing is allocated. */
     if (op->op == XR_LIR_FUNCTION_REF && !op->operand_count) return false;
     if (op->op == XR_LIR_SUM_NEW && lir_sum_scalar_inline(m, op->type)) return false;
+    if (op->op == XR_LIR_NULLABLE_UNWRAP && op->bits == XR_LIR_UNWRAP_PRESENT) return false;
+    /* A PanicInfo field is read after its variant matched, without a check. */
+    if (op->op == XR_LIR_SUM_GET && op->type == XR_LIR_PANIC_INFO) return false;
     /* A division whose divisor is proved nonzero cannot fault. */
     if ((op->op == XR_LIR_DIV || op->op == XR_LIR_REM) && op->type == XR_LIR_I64 &&
         lir_cleanup_nonzero(f, block, op->operands[1])) return false;
@@ -96,6 +99,7 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
     const XrLirBlockData *data = &f->blocks[block - 1];
     const XrLirInstructionView *op = &data->instructions[i].view;
     if (i + 1 >= data->instruction_count) {
+        if (xr_lir_await_landed(op)) return false;
         switch (op->op) {
         case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET: case XR_LIR_RETURN_ERROR:
         case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN:
@@ -299,8 +303,9 @@ static XrLirStatus lir_fail_statuses(const XrLirFunctionData *f, uint8_t *status
                 const XrLirEdgeView *edge = &term->edges[e];
                 const XrLirBlockData *target = &f->blocks[edge->target - 1];
                 uint32_t offset = xr_lir_edge_parameter_offset(term, e);
-                if (offset && target->parameter_count && !(term->op == XR_LIR_FAIL_BR && e) &&
-                    status[target->parameters[0] - 1]) {
+                bool delivered = (term->op == XR_LIR_FAIL_BR && e) ||
+                    (xr_lir_await_landed(term) && e + 1 == term->edge_count);
+                if (offset && target->parameter_count && !delivered && status[target->parameters[0] - 1]) {
                     status[target->parameters[0] - 1] = 0;
                     changed = true;
                 }

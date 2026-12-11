@@ -31,6 +31,7 @@ XRAY_API XrtManagedHeader *xrt_native_panic_info_message(const XrtManagedHeader 
  * below the error's variant count. */
 XRAY_API uint32_t xrt_native_task_error_ordinal(const XrtManagedHeader *, uint32_t variants, uint32_t source_id);
 struct XrtValueImage;
+/* A failure to copy the result stays in the execution's status. */
 XRAY_API void xrt_native_task_poll_into(XrtTaskHandle, const struct XrtValueImage *,
     uint32_t optional_type, void *destination, uint32_t source_id);
 /* The task scheduler of the execution running on this thread. A task never
@@ -364,6 +365,11 @@ XRAY_API bool xrt_native_task_begin_cancel_unwind(uint32_t source_id);
 _Noreturn XRAY_API void xrt_native_task_raise_cancel(uint32_t source_id);
 XRAY_API bool xrt_native_task_take_cancel(uint32_t source_id, XrtTaskResult *out);
 XRAY_API void xrt_native_task_check_result(XrtTaskResult, uint32_t source_id);
+/* The status forms of the two above for a landed await: a failure, panic
+ * or cancellation becomes the execution's failure and its status returns;
+ * a value or a business error returns zero. */
+XRAY_API uint8_t xrt_native_task_checkpoint_status(uint32_t source_id);
+XRAY_API uint8_t xrt_native_task_result_status(XrtTaskResult, uint32_t source_id);
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);
 /* Runs all indices before releasing the caller's borrowed environment. */
 XRAY_API void xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers,

@@ -85,6 +85,8 @@ static inline XrLirOp xr_lir_internal_failure_release(const XrLirModule *m, XrLi
     if (xr_lir_channel_endpoint(type) || xr_lir_iterator_handle(type) || xr_lir_channel_pair(m, type) ||
         xr_lir_failure_snapshot(type))
         return XR_LIR_VALUE_DROP;
+    /* A constructed value retires through its value image like any drop. */
+    if (type >= XR_LIR_TYPE_COUNT && xr_lir_block_owner_type(m, type)) return XR_LIR_VALUE_DROP;
     return XR_LIR_OP_INVALID;
 }
 
@@ -547,11 +549,16 @@ static inline bool xr_lir_internal_status_point(XrLirOp op) {
     case XR_LIR_STRING_I64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_F64:
     case XR_LIR_STRING_INDEX_OF: case XR_LIR_STRING_ORDER: case XR_LIR_STRING_LAST_INDEX_OF:
     case XR_LIR_STRING_TEST:
-    case XR_LIR_GO:
+    case XR_LIR_GO: case XR_LIR_TASK_POLL:
         return true;
     default:
         return false;
     }
+}
+/* The same for one instruction: a PanicInfo copy also leaves its failure
+ * to retain the info in the status. */
+static inline bool xr_lir_internal_status_instruction(const XrLirInstructionView *v) {
+    return xr_lir_internal_status_point(v->op) || (v->op == XR_LIR_VALUE_RETAIN && v->type == XR_LIR_PANIC_INFO);
 }
 /* Whether one-based BLOCK only reads the status an INVOKE's error edge
  * delivers and forwards its formals to the handler on a business error. */

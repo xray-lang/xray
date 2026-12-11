@@ -272,9 +272,10 @@ static bool lower_recovery_landing(LowerFunction *f, uint32_t b, XrLirBlock fail
         lower_recovery_set(f, take, lower_recovery_depth(f->source, handler)) &&
         lower_build(c, xr_lir_set_terminator(c->module, take, &enter)) &&
         lower_recovery_set(f, rest, 0) && lower_recovery_unwind(f, rest, target, 0) &&
+        lower_task_releases(f, b, c->instruction, rest, XR_LIR_TASK_UNWIND_RELEASE, source, 0, LOWER_NO_BLOCK,
+            handler, NULL) &&
         lower_build(c, xr_lir_set_terminator(c->module, rest, &leave));
     xr_free(states);
-    (void)b;
     return good;
 }
 

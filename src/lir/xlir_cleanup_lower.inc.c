@@ -1229,29 +1229,66 @@ static bool lower_checked_channel(LowerFunction *f, uint32_t block, uint32_t res
 
 static bool lower_persistent_task(const LowerFunction *, uint32_t);
 
-/* The predecessor proof identifies the incoming prefix. Only constructors
- * preceding the guard in its own block can extend that prefix. */
-static bool lower_guard_release_tasks(LowerFunction *f, uint32_t b, XrLirBlock cleanup,
-    XrLirSource source, uint32_t retained) {
+/* Whether a panic handler can be active in this function. */
+static bool lower_task_recovered(const LowerFunction *f) {
+    const Lower *c = f->owner;
+    return c->recovery && c->recovered && c->recovered[f->source - c->source->functions];
+}
+/* The handler whose try body constructed the Task of source instruction I,
+ * or 0 when the Task lives for the whole activation. */
+static uint32_t lower_task_region(const LowerFunction *f, uint32_t i) {
+    return f->task_regions ? f->task_regions[i] : 0;
+}
+/* Whether block B lies inside the try body of handler H, at any depth. */
+static bool lower_task_region_inside(const LowerFunction *f, uint32_t h, uint32_t b) {
+    const XrXirFunction *body = f->source;
+    for (uint32_t r = body->blocks[b].panic, d = 0; r && r < body->block_count && d < body->block_count;
+        r = body->blocks[r].panic, ++d)
+        if (r == h) return true;
+    return false;
+}
+/* Whether a Task owned by REGION is still owned in block B. */
+static bool lower_task_live_at(const LowerFunction *f, uint32_t region, uint32_t b) {
+    return !region || lower_task_region_inside(f, region, b);
+}
+
+#define LOWER_NO_BLOCK UINT32_MAX
+/* Releases with OP into INTO the persistent Task owners that block B passed
+ * before source instruction LIMIT and still owns, except RETAINED, those
+ * block KEEP still owns and, unless ONLY is LOWER_NO_BLOCK, those block ONLY
+ * does not own. The predecessor proof identifies the incoming prefix; only
+ * constructors before LIMIT in B extend it. With INTO zero it only counts
+ * the owners in FOUND. */
+static bool lower_task_releases(LowerFunction *f, uint32_t b, uint32_t limit, XrLirBlock into, XrLirOp op,
+    XrLirSource source, uint32_t retained, uint32_t keep, uint32_t only, uint32_t *found) {
     if (!f->local_tasks) return true;
     uint32_t incoming = f->task_predecessors[b].incoming, rank = f->next[b];
     for (uint32_t n = 0; n <= rank; ++n) {
         if (!incoming) n = rank;
         const XrXirBlock *block = &f->source->blocks[f->order[n]];
-        uint32_t limit = n == rank ? f->owner->instruction : block->first + block->count;
-        for (uint32_t i = block->first; i < limit; ++i) {
+        uint32_t end = n == rank ? limit : block->first + block->count;
+        for (uint32_t i = block->first; i < end; ++i) {
             if (!lower_persistent_task(f, i)) continue;
+            uint32_t region = lower_task_region(f, i);
             XrLirValue task = f->values[f->source->parameter_count + i];
-            if (task.id != retained) {
-                XrLirInstruction release = {.op=XR_LIR_TASK_UNWIND_RELEASE,.type=XR_LIR_UNIT,
-                    .source=source,.operands=&task,.operand_count=1};
-                if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, cleanup, &release))) return false;
+            if (task.id != retained && lower_task_live_at(f, region, b) &&
+                (keep == LOWER_NO_BLOCK || !lower_task_live_at(f, region, keep)) &&
+                (only == LOWER_NO_BLOCK || lower_task_live_at(f, region, only))) {
+                if (found) ++*found;
+                XrLirInstruction release = {.op=op,.type=XR_LIR_UNIT,.source=source,.operands=&task,.operand_count=1};
+                if (into.id && !lower_build(f->owner, xr_lir_emit_effect(f->owner->module, into, &release)))
+                    return false;
             }
             if (n != rank && !--incoming) break;
         }
     }
-    XR_DCHECK(!incoming, "guard consumes its proven incoming task prefix");
+    XR_DCHECK(!incoming, "release consumes its proven incoming task prefix");
     return true;
+}
+static bool lower_guard_release_tasks(LowerFunction *f, uint32_t b, XrLirBlock cleanup,
+    XrLirSource source, uint32_t retained) {
+    return lower_task_releases(f, b, f->owner->instruction, cleanup, XR_LIR_TASK_UNWIND_RELEASE, source, retained,
+        LOWER_NO_BLOCK, LOWER_NO_BLOCK, NULL);
 }
 
 static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *probe,

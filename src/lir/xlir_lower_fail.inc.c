@@ -36,9 +36,15 @@ static bool lower_fail_admitted(const LowerFunction *f, uint32_t b) {
      * keeps in a Managed Cell rules its edges out. A local holding a scalar
      * or a String is an SSA value that crosses edges as an ordinary owner. */
     if (f->managed_cells) return false;
-    for (uint32_t cell = 0; cell < f->cell_count; ++cell)
-        if (lir_pod_scalar(f->cell_types[cell]) >= XR_POD_SCALAR_COUNT && f->cell_types[cell] != XR_LIR_STRING)
-            return false;
+    /* In a recovered function so is a Task binding, whose owner is the
+     * constructor's own value, and a binding whose value a landing can
+     * release, or that owns nothing. */
+    for (uint32_t cell = 0; cell < f->cell_count; ++cell) {
+        XrLirType type = f->cell_types[cell];
+        if (lir_pod_scalar(type) < XR_POD_SCALAR_COUNT || type == XR_LIR_STRING) continue;
+        if (!lower_task_recovered(f) || !(xr_lir_task_handle(type) || !xr_lir_block_owner_type(f->owner->module, type) ||
+            xr_lir_internal_failure_release(f->owner->module, type) != XR_LIR_OP_INVALID)) return false;
+    }
     for (uint32_t block = 0; block < function->block_count; ++block)
         for (uint32_t i = 0; i < function->blocks[block].instruction_count; ++i)
             if (function->blocks[block].instructions[i].view.op == XR_LIR_CELL_NEW) return false;
@@ -46,9 +52,11 @@ static bool lower_fail_admitted(const LowerFunction *f, uint32_t b) {
      * failure landing does not reach. */
     /* A landing runs active cleanup code only where a handler can be active. */
     return (!f->source->blocks[b].frontier || f->owner->recovery) && !function->cleanup_owner && !function->strict_utf8 &&
-        !function->test_error_boundary && !function->generator && !f->local_tasks && !f->array_cells.count &&
-        !f->deadline_checks;
+        !function->test_error_boundary && !function->generator && (!f->local_tasks || lower_task_recovered(f)) &&
+        !f->array_cells.count && !f->deadline_checks;
 }
+
+static bool lower_fail_point_blocks(LowerFunction *);
 
 /* Collects the live owners of the current block, or reports that one of its
  * values cannot cross a failure edge. */
@@ -60,8 +68,13 @@ static bool lower_fail_owners(LowerFunction *f, XrLirBlock entry, uint32_t error
     *admitted = false;
     for (uint32_t i = 0; i < block->instruction_count; ++i) {
         const XrLirInstructionView *v = &block->instructions[i].view;
-        /* A field read borrows from its sum only inside the block. */
-        if (v->op == XR_LIR_SUM_GET && v->result && xr_lir_block_owner_type(c->module, v->type)) return true;
+        /* A field read borrows from its sum only inside the block, unless
+         * the block ends in the copy that takes the field's own owner. */
+        if (v->op == XR_LIR_SUM_GET && v->result && xr_lir_block_owner_type(c->module, v->type)) {
+            const XrLirInstructionView *copy = &block->instructions[block->instruction_count - 1].view;
+            if (i + 2 != block->instruction_count || copy->op != XR_LIR_VALUE_RETAIN ||
+                copy->operands[copy->operand_count - 1] != v->result) return true;
+        }
     }
     owners->original_count = function->value_count;
     if (!owners->original_count) {
@@ -92,6 +105,55 @@ static bool lower_fail_owners(LowerFunction *f, XrLirBlock entry, uint32_t error
     return true;
 }
 
+/* Whether one-based VALUE was made by the body of a block inside the try
+ * body of HANDLER, so that only the try body names it. */
+static bool lower_fail_try_owner(const LowerFunction *f, uint32_t handler, uint32_t value) {
+    const XrLirFunctionData *function = &f->owner->module->functions[f->function.id - 1];
+    uint32_t block = function->values[value - 1].block;
+    if (!f->body_blocks || !block) return false;
+    for (uint32_t b = 0; b < f->source->block_count; ++b) {
+        bool made = f->blocks[b].id == block ||
+            (f->body_blocks[2 * b] && block >= f->body_blocks[2 * b] && block < f->body_blocks[2 * b + 1]);
+        if (made) return lower_task_region_inside(f, handler, b);
+    }
+    return false;
+}
+
+/* Fills FAILURE, the landing of the failure point that ends block B: it
+ * receives the status, then RELEASE_COUNT owners of TYPES, runs the cleanup
+ * code up to the handler's frontier, releases the owners and the Task owners
+ * the point passed, and enters the handler or leaves with the status. */
+static bool lower_fail_landing(LowerFunction *f, uint32_t b, XrLirBlock failure, const XrLirType *types,
+    uint32_t release_count) {
+    Lower *c = f->owner;
+    XrLirSource source = lower_source(c);
+    uint32_t frontier = f->source->blocks[b].frontier;
+    uint32_t handler = lower_recovery_handler(c, f->source, b);
+    uint32_t target = handler ? f->source->blocks[handler].frontier : 0;
+    XrLirValue delivered = {0};
+    if (!lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &delivered)) ||
+        !lower_recovery_role(f, failure, frontier) || !lower_recovery_unwind(f, failure, frontier, target))
+        return false;
+    for (uint32_t a = release_count; a-- > 0;) {
+        XrLirValue retired;
+        /* A landing release cannot fail, so it carries no source location:
+         * landings would otherwise take one per owner and point. */
+        XrLirInstruction drop = {.op=xr_lir_internal_failure_release(c->module, types[a + 1]),.type=XR_LIR_UNIT,
+            .operand_count=1};
+        if (!lower_build(c, xr_lir_block_parameter(c->module, failure, a + 1, &retired))) return false;
+        drop.operands = &retired;
+        if (!lower_build(c, xr_lir_emit_effect(c->module, failure, &drop))) return false;
+    }
+    /* The Task owners the point passed: those of the handler's try body, or
+     * all of them when no handler is active. */
+    if (!lower_task_releases(f, b, c->instruction, failure, XR_LIR_TASK_UNWIND_RELEASE, source, 0,
+            handler ? handler : LOWER_NO_BLOCK, LOWER_NO_BLOCK, NULL)) return false;
+    XrLirInstruction leave = {.op=XR_LIR_FAIL_RETURN,.type=XR_LIR_UNIT,.operands=&delivered,.operand_count=1,
+        .source=source};
+    return handler ? lower_recovery_landing(f, b, failure, delivered, handler) :
+        lower_build(c, xr_lir_set_terminator(c->module, failure, &leave));
+}
+
 static bool lower_fail_split(LowerFunction *f, uint32_t b, uint32_t error, LowerGuardOwners *owners) {
     Lower *c = f->owner;
     XrLirSource source = lower_source(c);
@@ -116,64 +178,66 @@ static bool lower_fail_split(LowerFunction *f, uint32_t b, uint32_t error, Lower
             released[release_count] = owners->values[a];
             types[++release_count] = owners->types[a];
         }
-    uint32_t frontier = f->source->blocks[b].frontier;
-    uint32_t handler = lower_recovery_handler(c, f->source, b);
-    uint32_t target = handler ? f->source->blocks[handler].frontier : 0;
+    uint32_t frontier = f->source->blocks[b].frontier, handler = lower_recovery_handler(c, f->source, b);
     /* An owner the try body did not create could still be used after the
      * handler, under a name only the normal path defines. */
-    if (handler && release_count) {
-        xr_free(types);
-        xr_free(released);
-        return lower_unsupported(c, "panic handler landing with live owners");
-    }
+    for (uint32_t a = 0; handler && a < release_count; ++a)
+        if (!lower_fail_try_owner(f, handler, released[a].id)) {
+            xr_free(types);
+            xr_free(released);
+            return lower_unsupported(c, "panic handler landing with an owner from outside its try body");
+        }
     bool added = lower_build(c, xr_lir_add_block(c->module, f->function, owners->types, owners->count, &normal)) &&
         lower_build(c, xr_lir_add_block(c->module, f->function, types, release_count + 1, &failure));
-    XrLirValue status = {0}, delivered = {0};
+    XrLirValue status = {0};
     XrLirInstruction read = {.op=XR_LIR_FAIL_STATUS,.type=XR_LIR_U8,.source=source};
     XrLirInstruction branch = {.op=XR_LIR_FAIL_BR,.type=XR_LIR_UNIT,.operands=&status,.operand_count=1,
         .edge_count=2,.edges={{normal, owners->values, owners->count}, {failure, released, release_count}},
         .source=source};
     bool emitted = added && lower_build(c, xr_lir_emit_value(c->module, entry, &read, &status)) &&
-        lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &delivered)) &&
         lower_build(c, xr_lir_set_terminator(c->module, entry, &branch)) &&
-        lower_recovery_role(f, entry, frontier) && lower_recovery_role(f, failure, frontier) &&
-        lower_recovery_unwind(f, failure, frontier, target);
+        lower_recovery_role(f, entry, frontier) && lower_fail_landing(f, b, failure, types, release_count);
     xr_free(released);
-    if (!emitted) {
-        xr_free(types);
-        return false;
-    }
-    for (uint32_t a = release_count; a-- > 0;) {
-        XrLirValue retired;
-        /* A landing release cannot fail, so it carries no source location:
-         * landings would otherwise take one per owner and point. */
-        XrLirInstruction drop = {.op=xr_lir_internal_failure_release(c->module, types[a + 1]),.type=XR_LIR_UNIT,
-            .operand_count=1};
-        if (!lower_build(c, xr_lir_block_parameter(c->module, failure, a + 1, &retired))) {
-            xr_free(types);
-            return false;
-        }
-        drop.operands = &retired;
-        if (!lower_build(c, xr_lir_emit_effect(c->module, failure, &drop))) {
-            xr_free(types);
-            return false;
-        }
-    }
     xr_free(types);
+    if (!emitted) return false;
     for (uint32_t a = 0; a < owners->count; ++a) {
         XrLirValue continued;
         if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a, &continued))) return false;
         owners->forward[owners->values[a].id - 1] = continued.id;
     }
-    XrLirInstruction leave = {.op=XR_LIR_FAIL_RETURN,.type=XR_LIR_UNIT,.operands=&delivered,.operand_count=1,
-        .source=source};
-    if (handler ? !lower_recovery_landing(f, b, failure, delivered, handler) :
-            !lower_build(c, xr_lir_set_terminator(c->module, failure, &leave))) return false;
     if (owners->count) {
         lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);
         lower_guard_forward(owners, f->current, f->cell_count);
     }
     f->blocks[b] = normal;
+    return true;
+}
+
+/* An await in a recovered function lands its failure on an edge after its
+ * ordinary ones, whose landing is any failure point's. The owners live at
+ * the await stay on its ordinary edges, so only an await without them
+ * lands yet. */
+static bool lower_fail_await(LowerFunction *f, uint32_t b, uint32_t edges, XrLirEdge *edge, bool *landed) {
+    Lower *c = f->owner;
+    *landed = false;
+    if (!lower_task_recovered(f) || !lower_fail_point_blocks(f) || !lower_fail_admitted(f, b)) return true;
+    /* A terminator has two edges at most. */
+    if (edges > 1) return lower_unsupported(c, "await of a task with a business error in a recovered function");
+    LowerGuardOwners owners = {0};
+    bool admitted = false;
+    bool good = lower_fail_owners(f, f->blocks[b], 0, &owners, &admitted);
+    uint32_t count = owners.count;
+    xr_free(owners.types);
+    xr_free(owners.values);
+    xr_free(owners.forward);
+    if (!good) return false;
+    if (!admitted || count) return lower_unsupported(c, "await with live owners in a recovered function");
+    XrLirType status = XR_LIR_U8;
+    XrLirBlock failure = {0};
+    if (!lower_build(c, xr_lir_add_block(c->module, f->function, &status, 1, &failure)) ||
+        !lower_fail_landing(f, b, failure, &status, 0)) return false;
+    *edge = (XrLirEdge){failure, NULL, 0};
+    *landed = true;
     return true;
 }
 
@@ -202,13 +266,16 @@ static bool lower_fail_division(LowerFunction *f, uint32_t b, const XrXirInstruc
  * which never take the status form, and its compact recursive steps need the
  * call and its use in one block. Such a function keeps implicit call failure;
  * a synchronous function only calls synchronous ones. */
+static bool lower_fail_suspends(const Lower *c, uint32_t function) {
+    XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+    return xr_xir_compile_specialization_suspend(c->request->closed, function, &suspend) != XR_XIR_OK ||
+        suspend != XR_XIR_EFFECT_NONE;
+}
 static bool lower_fail_call_blocks(LowerFunction *f) {
     if (!f->fail_calls) {
         const XrXirTypes *types = f->owner->source->types;
-        XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
-        bool implicit = xr_xir_compile_specialization_suspend(f->owner->request->closed,
-            (uint32_t)(f->source - f->owner->source->functions), &suspend) != XR_XIR_OK ||
-            suspend != XR_XIR_EFFECT_NONE;
+        bool suspends = lower_fail_suspends(f->owner, (uint32_t)(f->source - f->owner->source->functions));
+        bool implicit = false;
         for (uint32_t b = 0; b < f->source->block_count && !implicit && !f->owner->recovery; ++b)
             implicit = f->source->blocks[b].frontier != 0;
         for (uint32_t p = 0; p < f->source->parameter_count && !implicit; ++p) {
@@ -219,14 +286,22 @@ static bool lower_fail_call_blocks(LowerFunction *f) {
             const XrXirTypeNode *node = xr_xir_type_node(types, f->source->instructions[i].type);
             implicit = node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE);
         }
-        f->fail_calls = implicit ? 2 : 1;
+        /* A recovered step lands its own failure points, its awaits and its
+         * calls of synchronous functions; a call of a step stays implicit. */
+        f->fail_calls = implicit ? 2 : !suspends ? 1 : lower_task_recovered(f) ? 3 : 2;
     }
     return f->fail_calls == 1;
 }
+static bool lower_fail_point_blocks(LowerFunction *f) {
+    return lower_fail_call_blocks(f) || f->fail_calls == 3;
+}
 static bool lower_fail_call(LowerFunction *f, uint32_t b, const XrLirInstruction *call) {
     const XrLirModule *m = f->owner->module;
-    if (!lower_fail_call_blocks(f)) return false;
+    if (!lower_fail_point_blocks(f)) return false;
     if (call->op != XR_LIR_CALL || !call->callee.id || call->callee.id > m->function_count) return false;
+    const XrXirInstruction *source = &f->source->instructions[f->owner->instruction];
+    if (f->fail_calls == 3 && (source->op != XR_XIR_CALL || source->immediate < 0 ||
+        lower_fail_suspends(f->owner, (uint32_t)source->immediate))) return false;
     const XrLirFunctionData *callee = &m->functions[call->callee.id - 1];
     if (callee->kind != XR_LIR_FUNCTION_DEFINITION || callee->error || callee->cleanup_owner || callee->generator ||
         xr_lir_block_owner_type(m, call->type)) return false;
@@ -259,7 +334,7 @@ static bool lower_fail_runtime(LowerFunction *f, uint32_t b) {
     const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
     if (block->terminated || !block->instruction_count) return true;
     const XrLirInstructionView *last = &block->instructions[block->instruction_count - 1].view;
-    if (!xr_lir_internal_status_point(last->op) || !lower_fail_call_blocks(f)) return true;
+    if (!xr_lir_internal_status_instruction(last) || !lower_fail_point_blocks(f)) return true;
     return lower_fail_edge(f, b, last->result);
 }
 
@@ -277,6 +352,10 @@ static bool lower_fail_invoke_dispatch(LowerFunction *f, uint32_t b, XrLirInstru
     /* Its landing would leave without the cleanup code or the handler. */
     if (c->recovery && (f->source->blocks[b].frontier || lower_recovery_handler(c, f->source, b)))
         return lower_unsupported(c, "business-error call with active cleanup or a panic handler");
+    uint32_t tasks = 0;
+    if (!lower_task_releases(f, b, c->instruction, (XrLirBlock){0}, XR_LIR_TASK_UNWIND_RELEASE, call->source, 0,
+            LOWER_NO_BLOCK, LOWER_NO_BLOCK, &tasks)) return false;
+    if (tasks) return lower_unsupported(c, "business-error call with a live Task owner in a recovered function");
     XrLirBlock handler = call->edges[1].target;
     const XrLirBlockData *target = &function->blocks[handler.id - 1];
     uint32_t count = target->parameter_count;

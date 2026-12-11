@@ -1391,7 +1391,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                     if (!rbc_lir_failure_edge(c, &i, failure, &edge)) return false;
                     offset = 0;
                 }
-                if ((!offset || i.op == XR_LIR_TASK_AWAIT) && !xr_lir_typed_invoke(i.op) &&
+                if ((!offset || i.op == XR_LIR_TASK_AWAIT || xr_lir_await_landed(&i)) && !xr_lir_typed_invoke(i.op) &&
                     !rbc_lir_copies(c,edge,e+1,offset,false,&scratch)) return false;
                 if (scratch) {
                     uint32_t count = c->state_ref_scratch ? 4u : c->state_scratch ? 3u : c->string_scratch ? 2u : 1u;
@@ -1618,6 +1618,74 @@ static bool rbc_lir_failure_edge(RbcLirCompiler *c, const XrLirInstructionView *
     *edge = (XrLirEdgeView){failure.target, storage, failure.argument_count + 1};
     return true;
 }
+/* A landed await is a failure point whose failure edge is its last edge.
+ * Its mark precedes the await; its landing follows the ordinary paths,
+ * forwards the edge's arguments and reads the status into the target's
+ * first parameter. */
+static bool rbc_lir_await_mark(RbcLirCompiler *c, const XrLirInstructionView *i) {
+    if (!xr_lir_await_landed(i)) return true;
+    if (!c->view.recovered || c->recovery_mark != SIZE_MAX)
+        return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "landed await outside one marked failure point");
+    c->recovery_mark = c->code_count + 1;
+    return rbc_lir_emit(c, XR_RBC_RECOVERY_MARK, 0, 0, 0, 0) && rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0);
+}
+static bool rbc_lir_await_landing(RbcLirCompiler *c, const XrLirInstructionView *i) {
+    if (!xr_lir_await_landed(i)) return true;
+    size_t mark = c->recovery_mark;
+    c->recovery_mark = SIZE_MAX;
+    XrLirEdgeView failure = i->edges[i->edge_count - 1];
+    XrLirBlockView target;
+    xr_lir_block_view(c->input, (XrLirBlock){c->input, c->function.id, failure.target}, &target);
+    uint32_t home = c->slots[target.parameters[0]];
+    if (mark == SIZE_MAX || home == UINT32_MAX)
+        return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED, "landed await status needs a register home");
+    size_t landing = c->code_count;
+    bool scratch = false;
+    if (!rbc_lir_copies(c, failure, i->edge_count, 1, true, &scratch) ||
+        !rbc_lir_emit(c, XR_RBC_FAIL_STATUS, home, 0, 0, 0) ||
+        !rbc_lir_memo_enter(c, failure.target) || !rbc_lir_jump(c, failure.target)) return false;
+    if (!xr_rbc_jump(&c->code[mark], mark, landing, c->code_count))
+        return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "failure point exceeds jump encoding");
+    return true;
+}
+
+static bool rbc_lir_task_error_edge(RbcLirCompiler *, const XrLirInstructionView *);
+static bool rbc_lir_value_append(RbcLirCompiler *, XrRbcValueAccess);
+/* An await's ordinary paths: the business error edge, when the worker has
+ * one, then the value edge. */
+static bool rbc_lir_task_await(RbcLirCompiler *c, const XrLirInstructionView *i) {
+    if (i->edge_count - xr_lir_await_landed(i) == 2 && !rbc_lir_task_error_edge(c, i)) return false;
+    XrLirEdgeView edge = i->edges[0];
+    bool owned = i->bits == XR_LIR_AWAIT_CONSUME;
+    if (i->type == XR_LIR_UNIT)
+        return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]],
+            owned ? XR_RBC_AWAIT_OWNED_UNIT : XR_RBC_AWAIT_UNIT, 0) &&
+            rbc_lir_edge(c, edge, 1);
+    XrLirBlockView target;
+    xr_lir_block_view(c->input, (XrLirBlock){c->input,c->function.id,edge.target}, &target);
+    uint32_t formal = target.parameters[0], home = c->slots[formal];
+    if (i->type == XR_LIR_STRING || i->type == XR_LIR_ARRAY) {
+        bool array = i->type == XR_LIR_ARRAY;
+        bool scratch = false;
+        return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_MANAGED, 0) &&
+            (!edge.argument_count || rbc_lir_copies(c, edge, 1, 1, true, &scratch)) &&
+            rbc_lir_value_append(c, (XrRbcValueAccess){.operation=array ? XR_RBC_VALUE_TASK_ARRAY_RESULT : XR_RBC_VALUE_TASK_STRING_RESULT,.result=formal}) &&
+            rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);
+    }
+    uint32_t result_slot = (!edge.argument_count && home != UINT32_MAX) ? home : c->register_count - 1;
+    bool scratch = false;
+    /* Forward the existing owners before publishing the new scalar. The
+     * outgoing window cannot alias any of the live incoming registers. */
+    if (!rbc_lir_emit(c, XR_RBC_TASK_AWAIT, result_slot, c->slots[i->operands[0]],
+            owned ? XR_RBC_AWAIT_OWNED_I64 : XR_RBC_AWAIT_I64, 0) ||
+        (edge.argument_count && !rbc_lir_copies(c, edge, 1, 1, true, &scratch))) return false;
+    if (home == UINT32_MAX) {
+        if (c->spill_home[formal] == UINT32_MAX ||
+            !rbc_lir_emit(c, XR_RBC_SPILL, result_slot, 0, 0, c->spill_home[formal])) return false;
+    } else if (result_slot != home && !rbc_lir_emit(c, XR_RBC_MOV, home, result_slot, 0, 0)) return false;
+    return rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);
+}
+
 /* A failure point that completes takes the ordinary edge: a failure never
  * returns as a status here. Its landing, which RECOVERY_MARK names and which
  * only a failure reaches, reads the pending status and takes the failure
@@ -1855,40 +1923,11 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, i->bits == XR_LIR_AWAIT_BORROWED ? XR_RBC_TASK_AWAIT_RAISE_BORROWED : XR_RBC_TASK_AWAIT_RAISE,
             c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_TASK_WAIT_RESULT:
-        return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_COMPLETION, 0) &&
-            rbc_lir_edge(c, i->edges[0], 1);
-    case XR_LIR_TASK_AWAIT: {
-        if (i->edge_count == 2 && !rbc_lir_task_error_edge(c, i)) return false;
-        XrLirEdgeView edge = i->edges[0];
-        bool owned = i->bits == XR_LIR_AWAIT_CONSUME;
-        if (i->type == XR_LIR_UNIT)
-            return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]],
-                owned ? XR_RBC_AWAIT_OWNED_UNIT : XR_RBC_AWAIT_UNIT, 0) &&
-                rbc_lir_edge(c, edge, 1);
-        XrLirBlockView target;
-        xr_lir_block_view(c->input, (XrLirBlock){c->input,c->function.id,edge.target}, &target);
-        uint32_t formal = target.parameters[0], home = c->slots[formal];
-        if (i->type == XR_LIR_STRING || i->type == XR_LIR_ARRAY) {
-            bool array = i->type == XR_LIR_ARRAY;
-            bool scratch = false;
-            return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_MANAGED, 0) &&
-                (!edge.argument_count || rbc_lir_copies(c, edge, 1, 1, true, &scratch)) &&
-                rbc_lir_value_append(c, (XrRbcValueAccess){.operation=array ? XR_RBC_VALUE_TASK_ARRAY_RESULT : XR_RBC_VALUE_TASK_STRING_RESULT,.result=formal}) &&
-                rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);
-        }
-        uint32_t result_slot = (!edge.argument_count && home != UINT32_MAX) ? home : c->register_count - 1;
-        bool scratch = false;
-        /* Forward the existing owners before publishing the new scalar. The
-         * outgoing window cannot alias any of the live incoming registers. */
-        if (!rbc_lir_emit(c, XR_RBC_TASK_AWAIT, result_slot, c->slots[i->operands[0]],
-                owned ? XR_RBC_AWAIT_OWNED_I64 : XR_RBC_AWAIT_I64, 0) ||
-            (edge.argument_count && !rbc_lir_copies(c, edge, 1, 1, true, &scratch))) return false;
-        if (home == UINT32_MAX) {
-            if (c->spill_home[formal] == UINT32_MAX ||
-                !rbc_lir_emit(c, XR_RBC_SPILL, result_slot, 0, 0, c->spill_home[formal])) return false;
-        } else if (result_slot != home && !rbc_lir_emit(c, XR_RBC_MOV, home, result_slot, 0, 0)) return false;
-        return rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);
-    }
+        return rbc_lir_await_mark(c, i) &&
+            rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_COMPLETION, 0) &&
+            rbc_lir_edge(c, i->edges[0], 1) && rbc_lir_await_landing(c, i);
+    case XR_LIR_TASK_AWAIT:
+        return rbc_lir_await_mark(c, i) && rbc_lir_task_await(c, i) && rbc_lir_await_landing(c, i);
     case XR_LIR_ARRAY_HELD_GET: case XR_LIR_ARRAY_HELD_SET:
     case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN:
         return rbc_lir_held_emit(c, i, result);

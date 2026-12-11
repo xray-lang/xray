@@ -206,7 +206,13 @@ enum {
 enum { XR_LIR_SCOPE_CHECKED = 1 };
 /* TASK_AWAIT_RAISE on a borrowed task parameter leaves the handle with its owner. */
 enum { XR_LIR_AWAIT_BORROWED = 1 };
-enum { XR_LIR_AWAIT_CONSUME = 1 };
+/* A TASK_AWAIT or TASK_WAIT_RESULT marked LANDED, in a recovered function,
+ * lands its failure on one more edge after its ordinary ones, whose target
+ * receives the status first. It never consumes its operand. */
+enum { XR_LIR_AWAIT_CONSUME = 1, XR_LIR_AWAIT_LANDED = 2 };
+/* NULLABLE_UNWRAP bits: the producer proves the value present, so the
+ * unwrap is no failure point; the backends still check it. */
+enum { XR_LIR_UNWRAP_PRESENT = 1 };
 enum { XR_LIR_TASK_OWNER_MAX = UINT8_MAX + 1u };
 
 typedef enum XrLirOp {
@@ -483,9 +489,14 @@ static inline bool xr_lir_typed_invoke(XrLirOp op) {
 /* Checked calls produce the first receiver parameter on either selected edge.
  * An ordinary forwarded argument starts after that value. An await's second
  * edge receives the awaited worker's business error. */
+static inline bool xr_lir_await_landed(const XrLirInstructionView *term) {
+    return (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_TASK_WAIT_RESULT) &&
+        term->bits == XR_LIR_AWAIT_LANDED;
+}
 static inline uint32_t xr_lir_edge_parameter_offset(const XrLirInstructionView *term,
     uint32_t edge) {
     return (term->op == XR_LIR_TASK_AWAIT && (edge || term->type != XR_LIR_UNIT)) ||
+        (xr_lir_await_landed(term) && edge + 1 == term->edge_count) ||
         (term->op == XR_LIR_SCOPE_JOIN && edge) || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED ||
         (xr_lir_checked_managed(term->op) && (edge || term->type != XR_LIR_UNIT)) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
         (xr_lir_typed_invoke(term->op) && (edge || term->type != XR_LIR_UNIT)) ||

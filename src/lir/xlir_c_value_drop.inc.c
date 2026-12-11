@@ -59,6 +59,16 @@ static void c_value_copy_open(LirC *c, uint32_t type) {
     c_format(c, "    { XrtManagedStatus xrl_copy_status = xrl_copy_%" PRIu32 "(", type);
 }
 static void c_value_copy_close(LirC *c, uint32_t source) {
+    /* A copy that is itself a failure point leaves its failure in the status. */
+    const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
+    uint32_t status = c->instruction && block->instructions[c->instruction - 1].view.op == XR_LIR_VALUE_RETAIN ?
+        c_failure_status(c) : 0;
+    if (status) {
+        c_format(c, ");\n      v%" PRIu32 " = 0;\n      if (xrl_copy_status != XRT_MANAGED_OK)", status);
+        c_format(c, " v%" PRIu32 " = (uint8_t)xrt_fail_managed(%s, ", status, c_exec(c));
+        c_format(c, "xrl_copy_status, UINT32_C(%" PRIu32 ")); }\n", source);
+        return;
+    }
     c_format(c, ");\n      if (xrl_copy_status != XRT_MANAGED_OK) xrt_native_managed_failure(xrl_copy_status, "
         "UINT32_C(%" PRIu32 ")); }\n", source);
 }

@@ -2168,7 +2168,8 @@ XRAY_API void xrt_native_task_poll_into(XrtTaskHandle task, const XrtValueImage 
     XrtManagedStatus status = native_value_plan(image, optional, &plan);
     if (status == XRT_MANAGED_OK)
         status = xrt_sched_poll_into(xrt_execution_tasks(), task, image, optional, plan, destination);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    /* The failure stays in the execution's status for the caller to test. */
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source_id);
 }
 /* Public field entries leave through the landing pad when the class cannot
  * be bound; every other access is then a kernel call. */

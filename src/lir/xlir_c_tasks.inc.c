@@ -2018,6 +2018,19 @@ static void c_scope_send(LirC *c, const XrLirInstructionView *v, uint32_t group,
 /* A typed task or step call finishes with an error result whose value is the
  * variant ordinal of its fieldless error. Rebuild E in the edge's first
  * formal and leave through that edge; other results fall through. */
+/* A landed await takes its failure edge when RESULT, or a pending
+ * cancellation when RESULT is NULL, sets the execution's status. */
+static void c_await_failure(LirC *c, const XrLirInstructionView *v, uint32_t site, const char *result) {
+    XrLirBlockView failure;
+    const XrLirModule *module = c->request->module;
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[v->edge_count - 1].target}, &failure);
+    if (result) c_format(c, "    v%" PRIu32 " = xrt_native_task_result_status(%s, %" PRIu32 ");\n",
+        failure.parameters[0], result, site);
+    else c_format(c, "    v%" PRIu32 " = xrt_native_task_checkpoint_status(%" PRIu32 ");\n", failure.parameters[0], site);
+    c_format(c, "    if (v%" PRIu32 " != 0) {\n", failure.parameters[0]);
+    c_edge(c, &v->edges[v->edge_count - 1], v->edge_count, 0, 1);
+    c_text(c, "    }\n");
+}
 static void c_task_error_edge(LirC *c, const XrLirEdgeView *edge, const char *result, uint32_t site) {
     XrLirBlockView failed;
     xr_lir_block_view(c->request->module, (XrLirBlock){c->request->module, c->function.id, edge->target}, &failed);
@@ -2211,7 +2224,10 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     bool consuming_await = v->op == XR_LIR_TASK_AWAIT && v->bits == XR_LIR_AWAIT_CONSUME;
-    if ((v->op == XR_LIR_TASK_AWAIT && !consuming_await) || v->op == XR_LIR_TASK_WAIT_RESULT ||
+    /* A landed await reads its cancellation as a status instead. */
+    if (xr_lir_await_landed(v)) {
+        if (v->op == XR_LIR_TASK_WAIT_RESULT) c_await_failure(c, v, site, NULL);
+    } else if ((v->op == XR_LIR_TASK_AWAIT && !consuming_await) || v->op == XR_LIR_TASK_WAIT_RESULT ||
         v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT ||
         (c_channel_wait(v->op) && !c_channel_checked(v->op)))
         c_format(c, "    xrt_native_task_checkpoint(%" PRIu32 ");\n", site);
@@ -2263,9 +2279,9 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, "    { XrtManagedHeader *argument = ");
             c_value(c, v->operands[0]);
             c_format(c, ";\n      v%" PRIu32 " = 0;\n      if (!xrt_managed_retain(argument)) "
-                "(void)xrt_fail_managed(xrl_x, XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n"
-                "      else v%" PRIu32 " = xrt_native_task_spawn%s_owned(xrl_owned_start%" PRIu32
-                ", argument, xrt_native_task_drop_managed_argument, %" PRIu32 "%s", v->result, site, v->result,
+                "(void)xrt_fail_managed(xrl_x, XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n", v->result, site);
+            c_format(c, "      else v%" PRIu32 " = xrt_native_task_spawn%s_owned(xrl_owned_start%" PRIu32
+                ", argument, xrt_native_task_drop_managed_argument, %" PRIu32 "%s", v->result,
                 affinity, v->callee, site, mark);
             c_task_name_arguments(c, v);
             c_text(c, "); }\n");
@@ -2415,8 +2431,10 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_TASK_POLL) {
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_values_ensure(c, site);
+        c_runtime_open(c);
         c_format(c, "    xrt_native_task_poll_into(%s, &xrl_value_image, UINT32_C(%" PRIu32 "), (unsigned char *)xrl_payload + %zu, UINT32_C(%" PRIu32 "));\n",
             c_task_name(c, arg).text, home->type, home->offset, site);
+        c_runtime_close(c);
         return;
     }
     if (v->op == XR_LIR_TASK_CANCEL) {
@@ -2436,6 +2454,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     ++c->task_pc;
     bool observing = v->op == XR_LIR_TASK_WAIT_RESULT;
+    bool landed = xr_lir_await_landed(v);
     CTaskName handle = c_task_name(c, arg);
     uint32_t slot = consuming_await ? xr_lir_internal_task_owner_slot(f,arg) - 1 : 0;
     const char *wait_for = consuming_await ? "awaited_task" : handle.text;
@@ -2444,7 +2463,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         "      XrtTaskHandle awaited_task = owners.slots[%u];\n", c->task_owner_slots, slot);
     c_format(c, "    if (!%s(%s, %s%" PRIu32 ")) {\n"
         "        if (!frame) frame = xrt_native_task_frame_allocate(sizeof(*frame), %" PRIu32 ");\n",
-        consuming_await ? "xrt_native_task_await_probe" : observing ? "xrt_native_task_is_ready" : "xrt_native_task_try_ready",
+        consuming_await || (landed && !observing) ? "xrt_native_task_await_probe" :
+            observing ? "xrt_native_task_is_ready" : "xrt_native_task_try_ready",
         wait_for, observing ? "" : "&dependency, ", site, site);
     c_task_save(c, site);
     if (consuming_await) c_format(c, "        if (owners.slots != frame->task_owners) "
@@ -2464,10 +2484,16 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             "xrt_native_task_local_owner_take((XrtTaskLocalOwners){frame->task_owners, %u}, %u), dependency, %u);\n",
             c->task_pc, c->task_owner_slots, slot, site);
         c_task_restore_values(c, site);
+    } else if (landed) {
+        c_format(c, "xrl_resume%" PRIu32 ": ;\n", c->task_pc);
+        c_task_restore_values(c, site);
+        if (observing) c_await_failure(c, v, site, "dependency");
     } else c_task_restore(c, site);
     uint32_t target = v->edges[0].target;
     c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
-    if (v->op == XR_LIR_TASK_AWAIT && v->edge_count == 2) c_task_error_edge(c, &v->edges[1], "dependency", site);
+    if (landed && !observing) c_await_failure(c, v, site, "dependency");
+    if (v->op == XR_LIR_TASK_AWAIT && v->edge_count - landed == 2)
+        c_task_error_edge(c, &v->edges[1], "dependency", site);
     uint32_t produced = xr_lir_edge_parameter_offset(v, 0);
     if (produced && !c_task_owner_kind(v->type)) c_format(c, "    v%" PRIu32 " = dependency.value;\n", f->blocks[target - 1].parameters[0]);
     c_edge(c, &v->edges[0], 1, site, produced);

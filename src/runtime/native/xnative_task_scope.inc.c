@@ -99,6 +99,10 @@ XRAY_API void xrt_native_task_checkpoint(uint32_t source) {
     (void)xrt_sched_checkpoint(exec, s, source);
     xrt_exec_bridge(exec);
 }
+XRAY_API uint8_t xrt_native_task_checkpoint_status(uint32_t source) {
+    XrtScheduler *s = xrt_execution_tasks();
+    return xrt_sched_cancel_due(s) ? (uint8_t)xrt_sched_checkpoint(xrt_exec_current(), s, source) : 0;
+}
 XR_FUNC XrtStatus xrt_sched_checkpoint(XrtExec *exec, XrtScheduler *s, uint32_t source) {
     if (!xrt_sched_cancel_due(s)) return XRT_STATUS_OK;
     XrtTaskResult result;

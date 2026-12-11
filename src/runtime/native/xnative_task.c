@@ -2031,6 +2031,9 @@ XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source)
     (void)xrt_task_result_fail(exec,result,source);
     xrt_exec_bridge(exec);
 }
+XRAY_API uint8_t xrt_native_task_result_status(XrtTaskResult result,uint32_t source) {
+    return (uint8_t)xrt_task_result_fail(xrt_exec_current(),result,source);
+}
 /* A managed result has the awaited kind and its exact backing. A nullable
  * byte result arrives only through its receiving entry. */
 XR_UNUSED static bool task_managed_result_matches(XrtTaskResult result, XrtTaskResultKind expected) {

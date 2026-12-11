@@ -223,6 +223,12 @@ typedef struct LowerFunction {
     uint32_t *array_task_release, *array_task_resume;
     uint16_t *task_lifetimes;
     LowerTaskPredecessor *task_predecessors;
+    /* Per source instruction in a recovered function: the innermost panic
+     * handler around its block, whose try body owns the Task it constructs. */
+    uint32_t *task_regions;
+    /* Per source block of a recovered function: the LIR blocks its body
+     * added, from the first id to the end, beside its own entry block. */
+    uint32_t *body_blocks;
     bool consuming; /* the body is the twin that adopts its consumed formals */
     bool managed_append; /* borrows formal zero and returns the private managed status */
     XrLirBlock *blocks, *exits;
@@ -3937,6 +3943,8 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->array_task_release);
     xr_free(f->task_lifetimes);
     xr_free(f->task_predecessors);
+    xr_free(f->task_regions);
+    xr_free(f->body_blocks);
     xr_free(f->array_cells.owners);
     xr_free(f->array_cells.indices);
     xr_free(f->array_cells.use);
@@ -6071,10 +6079,15 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                     !lower_build(c, xr_lir_nullable_type(c->module, sum, &optional))) return false;
                 XrLirInstruction poll = {.op=XR_LIR_TASK_POLL, .type=optional, .source=lower_call_point(c),
                     .operand_count=1, .operands=&task};
+                /* A finished task always has its observation. */
                 XrLirInstruction unwrap = {.op=XR_LIR_NULLABLE_UNWRAP, .type=sum, .source=lower_call_point(c),
-                    .operand_count=1, .operands=&observation};
-                if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &poll, &observation)) ||
-                    !lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &unwrap, &f->values[result]))) return false;
+                    .operand_count=1, .operands=&observation, .bits=XR_LIR_UNWRAP_PRESENT};
+                /* The poll is a failure point; its normal edge renames the
+                 * observation, which the result slot carries over it. */
+                if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &poll, &f->values[result])) ||
+                    !lower_fail_runtime(f, b)) return false;
+                observation = f->values[result];
+                if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &unwrap, &f->values[result]))) return false;
             }
             if (op->op == XR_XIR_INVOKE_RESULT && f->array_values && f->array_values[result] != UINT32_MAX)
                 f->current[f->array_values[result]] = f->values[result];
@@ -6635,7 +6648,7 @@ static uint32_t lower_observed_local_task(const LowerFunction *f, const XrXirBlo
     const uint32_t *uses, const XirLexicalFunction *lexical) {
     const XrXirFunction *body = f->source;
     const uint32_t first = body->parameter_count;
-    if (at == block->first || block->frontier || block->panic) return 0;
+    if (at == block->first || block->frontier || block->panic || lower_task_recovered(f)) return 0;
     const XrXirInstruction *read = &body->instructions[at - 1];
     const XrXirInstruction *await = &body->instructions[at];
     if (read->op != XR_XIR_CELL_READ || await->args[0] != first + at - 1 ||
@@ -6798,11 +6811,41 @@ static bool lower_persistent_task(const LowerFunction *f, uint32_t instruction) 
         ((xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op)) || lower_array_task_owner(f, op));
 }
 
+/* Whether block B of a recovered function starts a panic handler. */
+static bool lower_task_handler_block(const LowerFunction *f, uint32_t b) {
+    const XrXirBlock *block = &f->source->blocks[b];
+    return block->count && f->source->instructions[block->first].op == XR_XIR_PANIC_CATCH;
+}
+
+/* The prefix a panic handler H, ranked N, starts with. Landings are its only
+ * way in: it holds every constructor passed when it is visited, and those of
+ * its try body are dead in it. Any other owner constructed since the try
+ * began could be missing on a landing's path. */
+static bool lower_task_handler_prefix(LowerFunction *f, uint32_t n, const uint32_t *incoming, uint32_t *prefix) {
+    const XrXirFunction *body = f->source;
+    uint32_t h = f->order[n], entry = UINT32_MAX;
+    for (uint32_t m = 0; m < n; ++m)
+        if (incoming[m] && incoming[m] < entry && lower_task_region_inside(f, h, f->order[m])) entry = incoming[m];
+    uint32_t ordinal = 0;
+    for (uint32_t m = 0; m < n; ++m) {
+        const XrXirBlock *block = &body->blocks[f->order[m]];
+        for (uint32_t i = block->first; i < block->first + block->count; ++i) {
+            if (!lower_persistent_task(f, i)) continue;
+            if (++ordinal >= entry && lower_task_live_at(f, lower_task_region(f, i), h))
+                return lower_unsupported(f->owner, "task owner constructed beside a panic handler's try body");
+        }
+    }
+    *prefix = ordinal + 1;
+    return true;
+}
+
 /* Each persistent constructor appends one distinct owner in reverse postorder.
  * Carry the length of this ordered prefix over real edges. Joins and backedges
  * must agree on the entire prefix. A normal return retires the full sequence,
  * while a typed error exit retires the prefix it reached. A loop without
- * constructors preserves its input. */
+ * constructors preserves its input. In a recovered function an owner lives
+ * only where the handler of the try body that constructed it cannot be
+ * active: the try body's exits release it, and so do its landings. */
 static bool lower_local_task_owners(LowerFunction *f) {
     const XrXirFunction *body = f->source;
     if (!lower_task_lifetimes(f)) return false;
@@ -6815,6 +6858,13 @@ static bool lower_local_task_owners(LowerFunction *f) {
     if (!f->local_tasks && !tracked) return true;
     f->task_predecessors = lower_alloc(f->owner, body->block_count, sizeof(*f->task_predecessors));
     if (!f->task_predecessors) return false;
+    if (lower_task_recovered(f) && f->local_tasks) {
+        f->task_regions = lower_alloc(f->owner, body->instruction_count, sizeof(*f->task_regions));
+        if (!f->task_regions) return false;
+        for (uint32_t b = 0; b < body->block_count; ++b)
+            for (uint32_t i = body->blocks[b].first; i < body->blocks[b].first + body->blocks[b].count; ++i)
+                f->task_regions[i] = body->blocks[b].panic;
+    }
     uint32_t *incoming = f->stack; /* The traversal stack is idle between graph passes. */
     memset(incoming, 0, (size_t)f->ordered * sizeof(*incoming));
     /* Zero means unseen and one is the empty prefix. Every constructor has
@@ -6824,6 +6874,10 @@ static bool lower_local_task_owners(LowerFunction *f) {
     bool good = true;
     for (uint32_t n = 0; n < f->ordered && good; ++n) {
         uint32_t b = f->order[n], current = incoming[n];
+        if (!current && f->task_regions && lower_task_handler_block(f, b)) {
+            if (!lower_task_handler_prefix(f, n, incoming, &current)) return false;
+            incoming[n] = current;
+        }
         XR_DCHECK(current, "reverse postorder visits each reachable block after an incoming edge");
         f->task_predecessors[b].incoming = current - 1;
         const XrXirBlock *block = &body->blocks[b];
@@ -6862,10 +6916,39 @@ static bool lower_local_task_owners(LowerFunction *f) {
 static bool lower_release_tasks(LowerFunction *f, uint32_t b) {
     for (uint32_t i = 0; i < f->source->instruction_count; ++i) {
         XrLirValue owner = f->values[f->source->parameter_count + i];
-        if (!owner.id || !lower_persistent_task(f, i)) continue;
+        if (!owner.id || !lower_persistent_task(f, i) || !lower_task_live_at(f, lower_task_region(f, i), b)) continue;
         XrLirInstruction release = {.op = XR_LIR_TASK_RELEASE, .type = XR_LIR_UNIT,
             .source = lower_source(f->owner), .operands = &owner, .operand_count = 1};
         if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, f->blocks[b], &release))) return false;
+    }
+    return true;
+}
+
+/* A try body's normal exit releases the Task owners it constructed, which
+ * its successor no longer owns. Only a single-edge exit can: an owner a
+ * later binding still names keeps the exit unsupported. */
+static bool lower_task_region_exit(LowerFunction *f, uint32_t b, const XrXirInstruction *term) {
+    if (!f->task_regions) return true;
+    Lower *c = f->owner;
+    const XrXirBlock *block = &f->source->blocks[b];
+    uint32_t limit = block->first + block->count - 1, count = lower_edge_count(c, f->source, term);
+    for (uint32_t e = 0; e < count; ++e) {
+        uint32_t target = term->targets[e], leaving = 0;
+        if (!lower_task_releases(f, b, limit, (XrLirBlock){0}, XR_LIR_TASK_RELEASE, lower_source(c), 0, target,
+                LOWER_NO_BLOCK, &leaving)) return false;
+        if (!leaving) continue;
+        if (count != 1 || (term->op != XR_XIR_JUMP && term->op != XR_XIR_CLEANUP_LEAVE))
+            return lower_unsupported(c, "task owner leaves its panic handler's try body on a branch");
+        for (uint32_t cell = 0; cell < f->cell_count; ++cell) {
+            if (!xr_lir_task_handle(f->cell_types[cell]) || !f->live[(size_t)target * f->cell_count + cell]) continue;
+            for (uint32_t i = 0; i < f->source->instruction_count; ++i)
+                if (lower_persistent_task(f, i) && f->current[cell].id &&
+                    f->current[cell].id == f->values[f->source->parameter_count + i].id &&
+                    !lower_task_live_at(f, lower_task_region(f, i), target))
+                    return lower_unsupported(c, "task owner used after its panic handler's try body");
+        }
+        return lower_task_releases(f, b, limit, f->blocks[b], XR_LIR_TASK_RELEASE, lower_source(c), 0, target,
+            LOWER_NO_BLOCK, NULL);
     }
     return true;
 }
@@ -7020,6 +7103,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     bool array_exit = directory_exit && lower_directory_array_return(c, f->source, block);
     if (!lower_recovery_exit(f, b, term)) return false;
     if (!directory_exit && !lower_cleanup_exit(f, b, term, &directory_closed)) return false;
+    if (!lower_task_region_exit(f, b, term)) return false;
     if (term->op == XR_XIR_TASK_AWAIT || term->op == XR_XIR_TASK_AWAIT_RESULT || term->op == XR_XIR_SCOPE_JOIN) {
         bool joining = term->op == XR_XIR_SCOPE_JOIN;
         XrLirValue task = {0};
@@ -7029,13 +7113,22 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
             .operands = &task, .operand_count = 1, .edge_count = lower_edge_count(c, f->source, term)};
         if (f->task_lifetimes && f->task_lifetimes[term - f->source->instructions] == LOWER_TASK_CONSUMING_AWAIT)
             await.bits = XR_LIR_AWAIT_CONSUME;
-        bool good = lower_value(f, term->args[0], &task);
+        XrLirEdge failure = {0};
+        bool landed = false;
+        bool good = lower_value(f, term->args[0], &task) && (joining || lower_fail_await(f, b, await.edge_count, &failure, &landed));
         for (uint32_t e = 0; e < await.edge_count && good; ++e)
             good = lower_edge(f, b, term->targets[e], &await.edges[e]);
         good = good && lower_selected_edges(f, b, &await) &&
-            lower_managed_release_block(f, b, &await) && lower_lexical_terminator(f, b, NULL) &&
-            lower_build(c, xr_lir_set_terminator(c->module, f->blocks[b], &await));
-        for (uint32_t e = 0; e < await.edge_count; ++e) xr_free((void *)await.edges[e].arguments);
+            lower_managed_release_block(f, b, &await) && lower_lexical_terminator(f, b, NULL);
+        /* The failure edge follows the ordinary ones, which it never selects. */
+        uint32_t ordinary = await.edge_count;
+        if (landed) {
+            XR_DCHECK(await.bits != XR_LIR_AWAIT_CONSUME, "a recovered function tracks no Task owner");
+            await.bits = XR_LIR_AWAIT_LANDED;
+            await.edges[await.edge_count++] = failure;
+        }
+        good = good && lower_build(c, xr_lir_set_terminator(c->module, f->blocks[b], &await));
+        for (uint32_t e = 0; e < ordinary; ++e) xr_free((void *)await.edges[e].arguments);
         return good;
     }
     if (term->op == XR_XIR_INVOKE || term->op == XR_XIR_INVOKE_INDIRECT)
@@ -7590,10 +7683,16 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming, XrLirF
             good = lower_managed_copy(&f, 0, f.values[p], &retained);
             f.values[p] = retained;
         }
+    if (good && lower_task_recovered(&f)) {
+        f.body_blocks = lower_alloc(c, (size_t)f.source->block_count * 2, sizeof(*f.body_blocks));
+        good = f.body_blocks != NULL;
+    }
     for (uint32_t n = 0; n < f.ordered && good; ++n) {
         uint32_t b = f.order[n];
         XrLirBlock entry = f.blocks[b];
+        if (f.body_blocks) f.body_blocks[2 * b] = c->module->functions[f.function.id - 1].block_count + 1;
         good = lower_body(&f, b);
+        if (f.body_blocks) f.body_blocks[2 * b + 1] = c->module->functions[f.function.id - 1].block_count + 1;
         if (f.exits) f.exits[b] = f.blocks[b];
         f.blocks[b] = entry;
     }

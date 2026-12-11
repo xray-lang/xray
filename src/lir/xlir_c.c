@@ -922,9 +922,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_FAIL_STATUS: {
             /* Only a point that writes its status can precede the edge. */
             const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
-            XrLirOp point = c->instruction > 1 ? block->instructions[c->instruction - 2].view.op : XR_LIR_INVOKE;
+            const XrLirInstructionView *prior = c->instruction > 1 ? &block->instructions[c->instruction - 2].view : NULL;
+            XrLirOp point = prior ? prior->op : XR_LIR_INVOKE;
             if (point != XR_LIR_DIV && point != XR_LIR_REM && point != XR_LIR_CALL && point != XR_LIR_INVOKE &&
-                !xr_lir_internal_status_point(point))
+                !xr_lir_internal_status_instruction(prior))
                 c_error(c, XR_LIR_C_UNSUPPORTED, "failure edge after an operation without a C status");
             if (c_failure_live(c, block)) c->runtime = true;
             break;
