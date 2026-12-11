@@ -238,6 +238,13 @@ static void c_callable_error_parameters(LirC *c, XrLirCallableType signature, bo
     c_format(c, ", %s *%s", c_type(c, signature.error_type), names ? "error" : "");
 }
 #include "xlir_c_callable_values.inc.c"
+/* This entry returns a managed task result on completion as well as a full
+ * continuation on suspension. Its sole string argument is borrowed on entry. */
+static bool c_string_step_signature(XrLirCallableType signature) {
+    return !signature.throws && signature.result == XR_LIR_STRING && signature.parameter_count == 1 &&
+        signature.parameters[0].type == XR_LIR_STRING && signature.parameters[0].mode == XR_PARAM_READ &&
+        !signature.parameters[0].escaping;
+}
 static void c_callable_types(LirC *c) {
     if (!c->callables) return;
     /* Moving the pending path out of a thunk keeps its hot path small enough to
@@ -276,9 +283,11 @@ static void c_callable_types(LirC *c) {
             XrLirCallableType signature;
             c_callable_type(c, XR_LIR_TYPE_COUNT + t, &signature);
             bool class_result = xr_lir_class_callback_signature(c->request->module, &signature);
-            c_format(c, "    %s (*k%" PRIu32 ")(uintptr_t", class_result ? "XrtTaskStep" : "XrlStepValue", XR_LIR_TYPE_COUNT + t);
+            bool string_result = c_string_step_signature(signature);
+            c_format(c, "    %s (*k%" PRIu32 ")(uintptr_t", (class_result || string_result) ? "XrtTaskStep" : "XrlStepValue", XR_LIR_TYPE_COUNT + t);
             c_callable_parameters(c, signature, false);
-            c_text(c, class_result ? ", XrlDirectStepResult *, XrlDirectStepResult ***);\n" : ", XrlColdStep *);\n");
+            c_text(c, class_result ? ", XrlDirectStepResult *, XrlDirectStepResult ***);\n" :
+                string_result ? ");\n" : ", XrlColdStep *);\n");
         }
         if (steps) c_text(c, "};\n");
         c_text(c, "} XrlFnEntry;\n");
@@ -551,10 +560,17 @@ static void c_callable_entries(LirC *c) {
         }
         if (c_task_step(c, function.id)) {
             const XrLirFunctionData *f=&c->request->module->functions[function.id - 1];
-            LirCCallableGuard guard = xr_lir_scoped_class_ref_target(c->request->module, f) ?
-                (LirCCallableGuard){0} : c_callable_step_guard(c, f);
             if (c_class_callback_target(c, function.id)) c_callable_class_step_thunk(c, function, closure, signature);
-            else {
+            else if (c_string_step_signature(signature)) {
+                c_format(c, "static XrtTaskStep xrl_step_thunk_%" PRIu32 "(uintptr_t context, XrtManagedHeader *arg) {\n"
+                    "    (void)context;\n    return xrl_step_body%" PRIu32 "(NULL, (XrtTaskResult){0}, "
+                    "(const XrtTaskArgument[]){{.kind=XRT_TASK_ARGUMENT_STRING,.as.managed=arg}}",
+                    function.id, function.id);
+                if (closure.state_capture) c_text(c, ", (XrtModuleState *)context");
+                c_text(c, ");\n}\n");
+            } else {
+                LirCCallableGuard guard = xr_lir_scoped_class_ref_target(c->request->module, f) ?
+                    (LirCCallableGuard){0} : c_callable_step_guard(c, f);
                 if (guard.test) c_callable_step_thunk(c,function,target,closure,signature,guard,true);
                 c_callable_step_thunk(c,function,target,closure,signature,guard,false);
             }
@@ -599,6 +615,7 @@ static void c_callable_entries(LirC *c) {
             c_text(c, "error");
         }
         c_text(c, void_result ? ");\n    return;\n}\n" : ");\n}\n");
+        if (c_string_step_signature(signature)) step_type = 0;
         if (step_type && xr_lir_class_callback_signature(c->request->module, &signature))
             c_callable_class_ready_thunk(c, function.id, signature);
         else if (step_type) {
@@ -664,7 +681,7 @@ static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32
     }
     if (xr_lir_callable_invocation_source(&signature))
         c_format(c, ", UINT32_C(%" PRIu32 ")", source);
-    if (step) c_text(c, xr_lir_class_callback_signature(c->request->module, &signature) ?
+    if (step && !c_string_step_signature(signature)) c_text(c, xr_lir_class_callback_signature(c->request->module, &signature) ?
         ", &xrl_immediate, &xrl_pending" : ", &cold");
 }
 /* Both native callable entries use the same checked lexical release. */

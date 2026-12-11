@@ -366,13 +366,19 @@ static void c_task_calls(LirC *c) {
                             c->seen[v->callee - 1] |= LIR_C_DIRECT_RESULT_TARGET;
                             c->direct_step_results = true;
                         }
-                        if (target->error || (!class_result && target->result != XR_LIR_I64 && target->result != XR_LIR_U64 && target->result != XR_LIR_UNIT)) {
-                            c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires a scalar result"); return;
-                        }
                         bool state_only = target->closure.state_capture && !target->closure.capture_count;
                         const uint32_t argument_count = target->parameter_count - state_only;
+                        XrLirCallableType signature = {0};
+                        bool string_step = target->result == XR_LIR_STRING && argument_count == 1 &&
+                            !target->closure.capture_count && !target->consumed_parameter_count &&
+                            target->parameter_types[0] == XR_LIR_STRING &&
+                            c_callable_type(c, target->closure.callable, &signature) && c_string_step_signature(signature);
+                        if (target->error || (!class_result && !string_step && target->result != XR_LIR_I64 &&
+                            target->result != XR_LIR_U64 && target->result != XR_LIR_UNIT)) {
+                            c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires a scalar result"); return;
+                        }
                         for (uint32_t p = 0; p < argument_count; ++p)
-                            if (target->parameter_types[p] != XR_LIR_I64 && target->parameter_types[p] != XR_LIR_U64 &&
+                            if (!string_step && target->parameter_types[p] != XR_LIR_I64 && target->parameter_types[p] != XR_LIR_U64 &&
                                 !((class_ref || class_result) && p == target->closure.capture_count)) {
                                 c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires scalar captures and parameters"); return;
                             }

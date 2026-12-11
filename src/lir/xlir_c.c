@@ -2970,7 +2970,14 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         bool compact = c_compact_task(c, c->function.id);
         bool compact_child = !indirect && compact && v->callee == c->function.id;
         const char *scalar_done = indirect ? "xrl_indirect_done" : "xrl_compact_done";
-        if (indirect || compact_child) {
+        bool string_indirect = indirect && v->type == XR_LIR_STRING;
+        if (string_indirect) {
+            c_text(c, "    if (((const XrlFnEntry *)"); c_value(c,v->operands[0]);
+            c_format(c, ".entry)->s%" PRIu32 ") {\n        ", c_value_type(c,v->operands[0]));
+            c_callable_invocation(c, v, site, false);
+            c_format(c, ");\n        goto xrl_string_done%" PRIu32 ";\n    }\n", v->result);
+        }
+        if ((indirect && !string_indirect) || compact_child) {
             if (c->task_live) ++c->task_pc;
             /* A stored callable reports a pending step beside its value. */
             const char *slow = indirect ? "XRL_STEP_SLOW(got, cold)" : "cold.slow";
@@ -3018,8 +3025,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_text(c, "xrt_native_task_drive_step(");
             }
             if (cleanup) c_text(c, "xrt_native_task_end_cleanup_call(");
-            c_fresh_step_call(c, v->callee);
-            c_step_call_arguments(c, v, false);
+            if (string_indirect) c_callable_invocation(c, v, site, true);
+            else {
+                c_fresh_step_call(c, v->callee);
+                c_step_call_arguments(c, v, false);
+            }
             if (cleanup) c_text(c, "), xrl_parent_mask");
             if (!c->task_live) {
                 if (forward) c_text(c, ");\n");
@@ -3030,6 +3040,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                     c->homes->values[v->result].first_owner, site);
                 else c_format(c, "), %" PRIu32 ").value;\n", site);
                 if (cleanup) c_text(c, "    }\n");
+                if (string_indirect) c_format(c, "xrl_string_done%" PRIu32 ": ;\n", v->result);
                 return;
             }
             c_text(c, ");\n");
@@ -3066,7 +3077,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
         if (v->result && !owner_kind) c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);
-        if (indirect || compact_child) c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
+        if (string_indirect) c_format(c, "xrl_string_done%" PRIu32 ": ;\n", v->result);
+        else if (indirect || compact_child) c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
         return;
     }
     /* A step that may fail and returns an owned value reports through its

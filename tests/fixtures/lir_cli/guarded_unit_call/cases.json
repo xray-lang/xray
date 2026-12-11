@@ -125,6 +125,14 @@
   "sys_once_private": {
     "source_error": ":1:1: error: import requires an exported declaration"
   },
+  "string_callback_result": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "direct!\nfast-\ndelayed+\nworker-7?\nworker-9?\n420\ncancelled\n",
+    "stderr": ""
+  },
   "scalar_read_callback": {
     "exit": 0,
     "set_env": {

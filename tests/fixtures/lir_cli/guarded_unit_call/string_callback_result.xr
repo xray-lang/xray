@@ -1,0 +1,49 @@
+import time
+
+const entered = Atomic<bool>(false)
+fn note(s: string) -> string { return s + "!" }
+fn later(s: string) -> string {
+    time.sleep(2)
+    return s + "?"
+}
+fn maybe(s: string) -> string {
+    if (s == "fast") { return s + "-" }
+    time.sleep(2)
+    return s + "+"
+}
+fn slow(s: string) -> string {
+    entered.store(true)
+    time.sleep(60000)
+    return s + "late"
+}
+fn fail(s: string) -> string {
+    time.sleep(2)
+    const n = len(s)
+    if (1 / (n - n) == 0) { return "bad" }
+    return s
+}
+
+fn apply(cb: fn(string) -> string, s: string) -> string { return cb(s) }
+fn worker(id: i64) -> string {
+    const value = "worker-" + id.toString()
+    return apply(later, value)
+}
+fn failWorker() -> string { return apply(fail, "panic") }
+fn cancelWorker() -> string { return apply(slow, "cancel") }
+
+fn run() {
+    print(apply(note, "direct"))
+    print(apply(maybe, "fast"))
+    print(apply(maybe, "delayed"))
+    var a = go worker(7)
+    var b = go worker(9)
+    print(await a)
+    print(await b)
+    var failed = go failWorker()
+    match (failed.awaitResult()) { TaskResult.Panic { info } => print(info.code), _ => print("unexpected") }
+    var cancelled = go cancelWorker()
+    while (!entered.load()) { time.sleep(1) }
+    cancelled.cancel()
+    match (cancelled.awaitResult()) { TaskResult.Cancelled => print("cancelled"), _ => print("unexpected") }
+}
+run()
