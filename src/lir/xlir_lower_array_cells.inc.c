@@ -199,20 +199,21 @@ static bool lower_array_cells_edge(const LowerFunction *f, uint32_t block, uint3
     return false;
 }
 
-/* A byte buffer built in this activation can stay live on just one return
- * from a direct, unscoped call. Its physical binding stays in the caller. */
-static bool lower_invoke_byte_cell(const LowerFunction *f, uint32_t block,
+/* A local byte buffer or string can stay live on only one successor of
+ * a direct, unscoped call. Its cell belongs to the caller. */
+static bool lower_invoke_local_cell(const LowerFunction *f, uint32_t block,
     const XrXirInstruction *call, uint32_t owner) {
     if (call->op != XR_XIR_INVOKE || f->source->blocks[block].frontier) return false;
     const XrLirFunctionData *function = &f->owner->module->functions[f->function.id - 1];
-    return xr_lir_byte_array_cell(&function->values[f->array_cells.owners[owner].id - 1]);
+    const XrLirValueData *cell = &function->values[f->array_cells.owners[owner].id - 1];
+    return xr_lir_byte_array_cell(cell) || cell->type == XR_LIR_STRING_CELL;
 }
 
 static bool lower_array_cells_invoke_retires(const LowerFunction *f, uint32_t b, const XrXirInstruction *call) {
     const LowerArrayCells *cells = &f->array_cells;
     for (uint32_t owner = 0; owner < cells->count; ++owner)
         if (((cells->use[(size_t)b * cells->count + owner] & LOWER_CELL_INVOKE_USE) ||
-                lower_invoke_byte_cell(f, b, call, owner)) &&
+                lower_invoke_local_cell(f, b, call, owner)) &&
             (lower_array_cell_drop_edge(f, b, call, 0, owner) ||
              lower_array_cell_drop_edge(f, b, call, 1, owner))) return true;
     return false;

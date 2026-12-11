@@ -1,0 +1,14 @@
+fn show(url: string) {
+    try {
+        const t = _parseTarget(url)
+        print(t.host + ":" + string(t.port) + t.path)
+    } catch (e: Http2Error) {
+        match (e) {
+            Http2Error.ProtocolError { reason } => { print(reason) },
+            _ => { print("unexpected") },
+        }
+    }
+}
+show("https://[::1]:8443/path")
+show("https://example.test:oops/path")
+show("https://example.test:1443/again")

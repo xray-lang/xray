@@ -120,6 +120,12 @@ static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView sour
                 good = lower_unsupported(c,"Slice result origin is unavailable");
         }
         rows[target] = row;
+        /* Both entries lower the same Checked body with the same physical
+         * parameter order. Adopting an argument changes its owner only. */
+        if (c->consuming && c->consuming[n].id) {
+            row.function = c->consuming[n].id;
+            rows[row.function] = row;
+        }
     }
     for (uint32_t i = 0; good && c->nullable_equal && i < c->source->types->count; ++i) {
         const uint32_t target = c->nullable_equal[i].id;
