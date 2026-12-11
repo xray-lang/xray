@@ -28,10 +28,11 @@
 static bool lower_fail_admitted(const LowerFunction *f, uint32_t b) {
     const XrLirFunctionData *function = &f->owner->module->functions[f->function.id - 1];
     /* Managed Cells are retired by the function's normal exits, which a
-     * failure landing is not, and never cross an edge. A Cell live at a
-     * failure point was created in a dominating block, which is lowered
-     * first. A local holding a scalar or a String is an SSA value that
-     * crosses edges as an ordinary owner. */
+     * failure landing is not, and never cross an edge. A failure point can
+     * precede the statement that creates one, so any binding the function
+     * keeps in a Managed Cell rules its edges out. A local holding a scalar
+     * or a String is an SSA value that crosses edges as an ordinary owner. */
+    if (f->managed_cells) return false;
     for (uint32_t cell = 0; cell < f->cell_count; ++cell)
         if (lir_pod_scalar(f->cell_types[cell]) >= XR_POD_SCALAR_COUNT && f->cell_types[cell] != XR_LIR_STRING)
             return false;
@@ -128,8 +129,10 @@ static bool lower_fail_split(LowerFunction *f, uint32_t b, uint32_t error, Lower
     }
     for (uint32_t a = release_count; a-- > 0;) {
         XrLirValue retired;
+        /* A landing release cannot fail, so it carries no source location:
+         * landings would otherwise take one per owner and point. */
         XrLirInstruction drop = {.op=xr_lir_internal_failure_release(c->module, types[a + 1]),.type=XR_LIR_UNIT,
-            .operand_count=1,.source=source};
+            .operand_count=1};
         if (!lower_build(c, xr_lir_block_parameter(c->module, failure, a + 1, &retired))) {
             xr_free(types);
             return false;
@@ -217,16 +220,29 @@ static bool lower_fail_call(LowerFunction *f, uint32_t b, const XrLirInstruction
 
 /* Gives the failure point that ends the current block a failure edge when
  * the block admits one; otherwise the point keeps its implicit failure. */
-static bool lower_fail_edge(LowerFunction *f, uint32_t b) {
+/* Ends block B with a failure edge after its last operation. UNDEFINED, when
+ * not zero, is that operation's result: it continues on the normal edge only. */
+static bool lower_fail_edge(LowerFunction *f, uint32_t b, uint32_t undefined) {
     if (!lower_fail_admitted(f, b)) return true;
     LowerGuardOwners owners = {0};
     bool admitted = false;
-    bool good = lower_fail_owners(f, f->blocks[b], 0, &owners, &admitted);
-    if (good && admitted) good = lower_fail_split(f, b, 0, &owners);
+    bool good = lower_fail_owners(f, f->blocks[b], undefined, &owners, &admitted);
+    if (good && admitted) good = lower_fail_split(f, b, undefined, &owners);
     xr_free(owners.types);
     xr_free(owners.values);
     xr_free(owners.forward);
     return good;
+}
+
+/* A runtime operation that reports its failure as the context's status ends
+ * its block with a failure edge where calls take one. */
+static bool lower_fail_runtime(LowerFunction *f, uint32_t b) {
+    const XrLirFunctionData *function = &f->owner->module->functions[f->function.id - 1];
+    const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
+    if (block->terminated || !block->instruction_count) return true;
+    const XrLirInstructionView *last = &block->instructions[block->instruction_count - 1].view;
+    if (!xr_lir_internal_status_point(last->op) || !lower_fail_call_blocks(f)) return true;
+    return lower_fail_edge(f, b, last->result);
 }
 
 /* Puts a status read between an INVOKE and the handler its error edge enters
@@ -307,7 +323,7 @@ static bool lower_fail_invoke_dispatch(LowerFunction *f, uint32_t b, XrLirInstru
             XrLirValue retired;
             good = lower_build(c, xr_lir_block_parameter(c->module, landing, a + 1, &retired));
             XrLirInstruction drop = {.op=xr_lir_internal_failure_release(c->module, released_types[a + 1]),
-                .type=XR_LIR_UNIT,.operands=&retired,.operand_count=1,.source=source};
+                .type=XR_LIR_UNIT,.operands=&retired,.operand_count=1};
             good = good && lower_build(c, xr_lir_emit_effect(c->module, landing, &drop));
         }
         XrLirInstruction leave = {.op=XR_LIR_FAIL_RETURN,.type=XR_LIR_UNIT,.operands=&delivered,.operand_count=1,

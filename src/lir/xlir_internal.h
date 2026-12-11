@@ -534,6 +534,20 @@ static inline bool xr_lir_invoke_managed_nullable(const XrLirModule *m,
 static inline bool xr_lir_invoke_array_ref_element(XrLirType element) {
     return xr_lir_internal_array_family(element) < XR_LIR_ARRAY_VALUE_FAMILIES;
 }
+/* Whether a failure of OP reaches its caller as the execution context's
+ * status, so lowering may end its block with a failure edge. The result is
+ * undefined on that edge. */
+static inline bool xr_lir_internal_status_point(XrLirOp op) {
+    switch (op) {
+    case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_REPLACE: case XR_LIR_STRING_SLICE:
+    case XR_LIR_STRING_I64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_F64:
+    case XR_LIR_STRING_INDEX_OF: case XR_LIR_STRING_ORDER: case XR_LIR_STRING_LAST_INDEX_OF:
+    case XR_LIR_STRING_TEST:
+        return true;
+    default:
+        return false;
+    }
+}
 /* Whether one-based BLOCK only reads the status an INVOKE's error edge
  * delivers and forwards its formals to the handler on a business error. */
 static inline bool xr_lir_invoke_dispatch(const XrLirFunctionData *f, uint32_t block) {

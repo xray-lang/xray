@@ -231,6 +231,8 @@ typedef struct LowerFunction {
     uint8_t *deadline_checks;
     uint8_t *local_uses, *string_updates, *scope_reference_uses;
     uint32_t value_count, cell_count, ordered, frame_cell_count, retired_value_count;
+    /* Whether a binding of this function lowers to a Managed Cell. */
+    bool managed_cells;
     LowerArrayCells array_cells;
     LowerLexical lexical;
     LowerViews views;
@@ -4117,6 +4119,9 @@ static bool lower_cell_inventory(LowerFunction *f) {
                             "Array move requires a local Cell without observed identity");
                     }
                 }
+                if (lower_state_new(op->op) && (lower_binding_storage(f, op) || lower_managed_storage(f, op)) &&
+                    lower_module_cell(c, c->function, source->parameter_count + i) == UINT32_MAX)
+                    f->managed_cells = true;
                 if (lower_state_new(op->op) && !lower_directory_projected_value(tail, f->directory_loop, op) &&
                     !lower_binding_storage(f, op) &&
                     !lower_managed_storage(f, op) &&
@@ -5609,7 +5614,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                                   ? xr_lir_emit_effect(c->module, f->blocks[b], &call)
                                   : xr_lir_emit_value(c->module, f->blocks[b], &call,
                                                       &f->values[f->source->parameter_count + i]));
-    if (good && shape == XR_NATIVE_HOST_NONE && lower_fail_call(f, b, &call)) good = lower_fail_edge(f, b);
+    if (good && shape == XR_NATIVE_HOST_NONE && lower_fail_call(f, b, &call)) good = lower_fail_edge(f, b, 0);
     if (good && scoped) {
         XrLirValue *child = &f->values[f->source->parameter_count + i];
         XrLirInstruction release = {.op = XR_LIR_TASK_RELEASE, .type = XR_LIR_UNIT,
@@ -6162,7 +6167,8 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             }
         } else if (!handled && !lower_emit_scalar(f, b, i)) return false;
         if (!handled && (op->op == XR_XIR_DIV_INT || op->op == XR_XIR_REM_INT) && lower_fail_division(f, b, op) &&
-            !lower_fail_edge(f, b)) return false;
+            !lower_fail_edge(f, b, 0)) return false;
+        if (!lower_fail_runtime(f, b)) return false;
         if (f->array_values && f->array_values[result] != UINT32_MAX) {
             uint32_t cell = f->array_values[result];
             f->current[cell] = f->values[result];

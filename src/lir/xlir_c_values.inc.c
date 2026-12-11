@@ -327,12 +327,15 @@ static void c_frame_owner(LirC *c, size_t slot) {
  * receiving Frame; the caller emits the producer call and closes with ");". */
 /* A runtime entry that takes the execution context leaves a failure in its
  * status. Its call sits in a block that names the context xrl_x; the block
- * ends by leaving to the context's landing pad on a failure. */
+ * hands the status to the failure edge that follows, or with no edge leaves
+ * to the context's landing pad. */
 static void c_runtime_open(LirC *c) {
     c_format(c, "    { XrtExec *xrl_x = %s;\n", c_exec(c));
 }
 static void c_runtime_close(LirC *c) {
-    c_text(c, "    if (xrl_x->status != XRT_STATUS_OK) xrt_exec_leave(xrl_x); }\n");
+    uint32_t status = c_failure_status(c);
+    if (status) c_format(c, "    v%" PRIu32 " = xrl_x->status; }\n", status);
+    else c_text(c, "    if (xrl_x->status != XRT_STATUS_OK) xrt_exec_leave(xrl_x); }\n");
 }
 static void c_frame_home_store(LirC *c, size_t slot) {
     c_text(c, "    xrt_managed_home_store("); c_frame_owner(c, slot); c_text(c, ", ");

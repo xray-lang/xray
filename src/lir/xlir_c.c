@@ -921,7 +921,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             /* Only a point that writes its status can precede the edge. */
             const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
             XrLirOp point = c->instruction > 1 ? block->instructions[c->instruction - 2].view.op : XR_LIR_INVOKE;
-            if (point != XR_LIR_DIV && point != XR_LIR_REM && point != XR_LIR_CALL && point != XR_LIR_INVOKE)
+            if (point != XR_LIR_DIV && point != XR_LIR_REM && point != XR_LIR_CALL && point != XR_LIR_INVOKE &&
+                !xr_lir_internal_status_point(point))
                 c_error(c, XR_LIR_C_UNSUPPORTED, "failure edge after an operation without a C status");
             if (c_failure_live(c, block)) c->runtime = true;
             break;
@@ -1338,28 +1339,134 @@ static uint32_t *c_block_layout(LirC *c) {
         if (!seen[b]) order[count++] = b;
     return order;
 }
+/* A failure landing releases the owners alive at its failure point and
+ * leaves. The landings of successive points in one block differ only in the
+ * owners defined between them, so their texts share long tails: a release
+ * clears a fixed frame slot and the leave is the same for every landing of
+ * the function. Each tail is placed once, as a release ladder, and a landing
+ * runs its own new releases and then jumps to the rung where its tail
+ * already stands. Only identical text is shared, so a rung behaves the same
+ * whichever landing enters it. A tail too short to be worth a jump is
+ * repeated instead. */
+typedef struct LirCRung {
+    uint32_t child, sibling;
+    size_t at, length, tail;
+    bool emitted, referenced, placed;
+} LirCRung;
+enum { C_LADDER_MIN_TAIL = 48 };
+
+static bool c_landing_release(XrLirOp op) {
+    return op == XR_LIR_STRING_DROP || op == XR_LIR_SET_DROP || op == XR_LIR_MAP_DROP || op == XR_LIR_VALUE_DROP;
+}
+/* Whether block B, emitted with one mark per instruction, is a landing whose
+ * text may share its tail: releases and then FAIL_RETURN. */
+static bool c_ladder_block(LirC *c, XrLirBlock block, const XrLirBlockView *view) {
+    if (!view->instruction_count) return false;
+    for (uint32_t i = 0; i < view->instruction_count; ++i) {
+        XrLirInstructionView v;
+        xr_lir_instruction_view(c->request->module, block, i, &v);
+        if (i + 1 == view->instruction_count ? v.op != XR_LIR_FAIL_RETURN : !c_landing_release(v.op)) return false;
+    }
+    return true;
+}
+static uint32_t c_ladder_count(LirC *c, uint32_t b) {
+    XrLirBlock block;
+    XrLirBlockView view;
+    xr_lir_block_at(c->request->module, c->function, b, &block);
+    xr_lir_block_view(c->request->module, block, &view);
+    return view.instruction_count;
+}
+static uint32_t c_ladder_rung(LirC *c, LirCRung *rungs, uint32_t *count, uint32_t parent, size_t at, size_t length) {
+    for (uint32_t r = rungs[parent].child; r; r = rungs[r].sibling)
+        if (rungs[r].length == length && !memcmp(c->text + rungs[r].at, c->text + at, length)) return r;
+    uint32_t r = (*count)++;
+    rungs[r] = (LirCRung){.sibling = rungs[parent].child, .at = at, .length = length,
+        .tail = length + rungs[parent].tail};
+    rungs[parent].child = r;
+    return r;
+}
+static void c_ladder_copy(char *copy, size_t *at, const char *bytes, size_t length) {
+    memcpy(copy + *at, bytes, length);
+    *at += length;
+}
+static void c_ladder_label(char *copy, size_t *at, const char *format, uint32_t rung) {
+    int written = snprintf(copy + *at, 32, format, rung);
+    XR_DCHECK(written > 0 && written < 32, "a ladder label fits its reserved bytes");
+    *at += (size_t)written;
+}
 /* Blocks are emitted in ID order, which the home and location cursors
  * follow, and each block's text is self-contained: a label, its statements
  * and its terminator. Rearranging the finished texts changes only their
- * position. */
-static void c_block_reorder(LirC *c, const uint32_t *order, const size_t *starts) {
+ * position. MARKS holds, for a landing in LANDING_MARK, where each of its
+ * instructions starts; its tail is laid on the function's release ladder. */
+static void c_block_reorder(LirC *c, const uint32_t *order, const size_t *starts, const size_t *marks,
+    const uint32_t *landing_mark, uint32_t mark_count) {
     uint32_t n = c->view.block_count;
     size_t total = starts[n] - starts[0];
-    void *storage = NULL;
     if (!total) return;
-    if (!c_resource(c, xr_compile_resources_alloc(c->request->resources, total, &storage))) {
+    uint32_t landings = 0;
+    for (uint32_t b = 0; b < n; ++b) landings += landing_mark[b] != UINT32_MAX;
+    void *rung_storage = NULL, *path_storage = NULL, *storage = NULL;
+    size_t reserve = (size_t)(landings + mark_count) * 32u;
+    if ((landings && (!c_resource(c, xr_compile_resources_calloc(c->request->resources, (size_t)mark_count + 1,
+            sizeof(LirCRung), &rung_storage)) ||
+        !c_resource(c, xr_compile_resources_calloc(c->request->resources, (size_t)n * 2u + mark_count + 1,
+            sizeof(uint32_t), &path_storage)))) ||
+        !c_resource(c, xr_compile_resources_alloc(c->request->resources, total + reserve + 1, &storage))) {
+        xr_compile_resources_free(rung_storage); xr_compile_resources_free(path_storage);
         xr_compile_resources_free(storage);
         return;
+    }
+    LirCRung *rungs = rung_storage;
+    uint32_t *jump = path_storage, *inline_count = jump ? jump + n : NULL, *path = jump ? jump + 2u * n : NULL;
+    uint32_t rung_count = 1;
+    /* The first pass lays every landing's tail on the ladder, in output
+     * order, and decides where each landing jumps. */
+    for (uint32_t k = 0; landings && k < n; ++k) {
+        uint32_t b = order[k], first = landing_mark[b];
+        if (first == UINT32_MAX) continue;
+        uint32_t count = c_ladder_count(c, b);
+        uint32_t node = 0;
+        for (uint32_t i = count; i-- > 0;)
+            path[i] = node = c_ladder_rung(c, rungs, &rung_count, node, marks[first + i],
+                marks[first + i + 1] - marks[first + i]);
+        uint32_t i = 0;
+        while (i < count && !rungs[path[i]].emitted) rungs[path[i++]].emitted = true;
+        jump[b] = 0;
+        inline_count[b] = count;
+        if (i < count && rungs[path[i]].tail >= C_LADDER_MIN_TAIL) {
+            jump[b] = path[i];
+            inline_count[b] = i;
+            rungs[path[i]].referenced = true;
+        }
     }
     char *copy = storage;
     size_t at = 0;
     for (uint32_t k = 0; k < n; ++k) {
-        size_t length = starts[order[k] + 1] - starts[order[k]];
-        memcpy(copy + at, c->text + starts[order[k]], length);
-        at += length;
+        uint32_t b = order[k], first = landing_mark[b];
+        if (first == UINT32_MAX) {
+            c_ladder_copy(copy, &at, c->text + starts[b], starts[b + 1] - starts[b]);
+            continue;
+        }
+        c_ladder_copy(copy, &at, c->text + starts[b], marks[first] - starts[b]);
+        uint32_t count = c_ladder_count(c, b);
+        uint32_t node = 0;
+        for (uint32_t i = count; i-- > 0;)
+            path[i] = node = c_ladder_rung(c, rungs, &rung_count, node, marks[first + i],
+                marks[first + i + 1] - marks[first + i]);
+        for (uint32_t i = 0; i < inline_count[b]; ++i) {
+            LirCRung *rung = &rungs[path[i]];
+            if (!rung->placed && rung->referenced) c_ladder_label(copy, &at, "xrl_rung%" PRIu32 ": ;\n", path[i]);
+            rung->placed = true;
+            c_ladder_copy(copy, &at, c->text + rung->at, rung->length);
+        }
+        if (jump[b]) c_ladder_label(copy, &at, "    goto xrl_rung%" PRIu32 ";\n", jump[b]);
     }
-    XR_DCHECK(at == total, "the layout places every block once");
-    memcpy(c->text + starts[0], copy, total);
+    XR_DCHECK(at <= total + reserve, "the layout places every block once within its reserve");
+    xr_compile_resources_free(rung_storage); xr_compile_resources_free(path_storage);
+    c->length = starts[0];
+    c->text[c->length] = '\0';
+    c_bytes(c, copy, at);
     xr_compile_resources_free(copy);
 }
 static void c_locations(LirC *c) {
@@ -3214,8 +3321,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, ";\n");
             break;
         case XR_LIR_FAIL_STATUS: {
-            /* A division writes its own status; a call reads the context,
-             * which only a callee with the status signature can have set. */
+            /* A division or runtime operation writes its own status; a call
+             * reads the context, which only a callee with the status
+             * signature can have set. */
             const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
             /* An INVOKE's handler reads what the call left: a business
              * error was cleared on the way, any other failure was not. */
@@ -3526,6 +3634,27 @@ static void c_emit(LirC *c, XrLirType root_result) {
             return;
         }
         size_t *starts = offsets;
+        /* A landing records where each of its instructions starts, ending
+         * at the next block's start. */
+        uint32_t mark_count = 0;
+        for (uint32_t b = 0; b < c->view.block_count; ++b) {
+            XrLirBlock block;
+            XrLirBlockView view;
+            xr_lir_block_at(c->request->module, c->function, b, &block);
+            xr_lir_block_view(c->request->module, block, &view);
+            if (c_ladder_block(c, block, &view)) mark_count += view.instruction_count + 1;
+        }
+        void *mark_storage = NULL, *landing_storage = NULL;
+        if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, (size_t)mark_count + 1,
+                sizeof(size_t), &mark_storage)) ||
+            !c_resource(c, xr_compile_resources_calloc(c->request->resources, c->view.block_count,
+                sizeof(uint32_t), &landing_storage))) {
+            xr_compile_resources_free(layout); xr_compile_resources_free(offsets);
+            xr_compile_resources_free(mark_storage); xr_compile_resources_free(landing_storage);
+            return;
+        }
+        size_t *marks = mark_storage;
+        uint32_t *landing_mark = landing_storage, marked = 0;
         for (uint32_t b = 0; b < c->view.block_count && c->status == XR_LIR_C_OK; ++b) {
             XrLirBlock block;
             XrLirBlockView view;
@@ -3534,22 +3663,28 @@ static void c_emit(LirC *c, XrLirType root_result) {
             c->block = block.id;
             if (!c_request_poll(c)) {
                 xr_compile_resources_free(layout); xr_compile_resources_free(starts);
+                xr_compile_resources_free(marks); xr_compile_resources_free(landing_mark);
                 return;
             }
             starts[b] = c->length;
             c->array_frame_block = 0;
             c_format(c, "bb%" PRIu32 ": ;\n", block.id);
+            bool ladder = c_ladder_block(c, block, &view);
+            landing_mark[b] = ladder ? marked : UINT32_MAX;
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
                 c->instruction = i + 1;
                 c->source = v.source;
+                if (ladder) marks[marked++] = c->length;
                 c_instruction(c, &v);
             }
+            if (ladder) marks[marked++] = c->length;
         }
         starts[c->view.block_count] = c->length;
-        if (c->status == XR_LIR_C_OK) c_block_reorder(c, layout, starts);
+        if (c->status == XR_LIR_C_OK) c_block_reorder(c, layout, starts, marks, landing_mark, mark_count);
         xr_compile_resources_free(layout); xr_compile_resources_free(starts);
+        xr_compile_resources_free(marks); xr_compile_resources_free(landing_mark);
         /* Every block ends in a jump, return or nonreturning call, so only
          * the jumps into the out-of-line paths reach them. */
         if (c->cold_length) c_bytes(c, c->cold, c->cold_length);

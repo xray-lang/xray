@@ -266,7 +266,7 @@ def main():
         facts = json.loads(receipt.read_text())
         assert facts['rbc_registers_max'] <= 255 and facts['rbc_reference_spills'] == 0 and facts['rbc_spills'] > 0
         assert facts['rbc_string_owned_homes'] > 255
-        assert facts['rbc_string_owner_slots'] == facts['rbc_string_owned_homes']
+        assert facts['rbc_string_owner_slots'] <= facts['rbc_string_owned_homes']
         assert facts['rbc_frame_owner_slots'] >= facts['rbc_string_owner_slots']
         assert facts['rbc_frame_payload_bytes'] > 0
         native(name, [output, main_c], expected_stdout=b'1080\n1080\n')

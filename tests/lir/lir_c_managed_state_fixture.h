@@ -48,10 +48,12 @@ static XrLirModule *managed_state_fixture(XrLirFunction *root) {
         managed_state_effect(m, entry, XR_LIR_STATE_PUBLISH, &refs[slot], 1, 0);
     }
     managed_state_effect(m, entry, XR_LIR_MODULE_READY, &state, 1, 0);
-    XrLirType types[] = {XR_LIR_STATE_REF, XR_LIR_STATE_REF, XR_LIR_STRING, XR_LIR_I64};
-    CHECK(xr_lir_add_block(m, *root, types, 4, &loop) == XR_LIR_OK && xr_lir_add_block(m, *root, types, 4, &done) == XR_LIR_OK);
-    XrLirValue carried[4], result[4];
-    for (uint32_t i = 0; i < 4; ++i) {
+    /* The loop swaps two String snapshots as well as the references, so its
+     * edge moves owners beside the reference caches. */
+    XrLirType types[] = {XR_LIR_STATE_REF, XR_LIR_STATE_REF, XR_LIR_STRING, XR_LIR_STRING, XR_LIR_I64};
+    CHECK(xr_lir_add_block(m, *root, types, 5, &loop) == XR_LIR_OK && xr_lir_add_block(m, *root, types, 5, &done) == XR_LIR_OK);
+    XrLirValue carried[5], result[5];
+    for (uint32_t i = 0; i < 5; ++i) {
         CHECK(xr_lir_block_parameter(m, loop, i, &carried[i]) == XR_LIR_OK);
         CHECK(xr_lir_block_parameter(m, done, i, &result[i]) == XR_LIR_OK);
         if (i < 2) {
@@ -61,20 +63,22 @@ static XrLirModule *managed_state_fixture(XrLirFunction *root) {
         }
     }
     XrLirValue snapshot = managed_state_value(m, entry, XR_LIR_STATE_READ, XR_LIR_STRING, &refs[2], 1, 0);
-    XrLirValue initial[] = {refs[0], refs[1], snapshot, managed_state_value(m, entry, XR_LIR_CONST, XR_LIR_I64, NULL, 0, 5)};
+    XrLirValue second = managed_state_value(m, entry, XR_LIR_STATE_READ, XR_LIR_STRING, &refs[2], 1, 0);
+    XrLirValue initial[] = {refs[0], refs[1], snapshot, second,
+        managed_state_value(m, entry, XR_LIR_CONST, XR_LIR_I64, NULL, 0, 5)};
     CHECK(xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_BR, .type=XR_LIR_UNIT,
-        .edge_count=1, .edges={{loop, initial, 4}}}) == XR_LIR_OK);
+        .edge_count=1, .edges={{loop, initial, 5}}}) == XR_LIR_OK);
     XrLirValue zero = managed_state_value(m, loop, XR_LIR_CONST, XR_LIR_I64, NULL, 0, 0), condition = {0};
-    XrLirValue comparison[] = {carried[3], zero};
+    XrLirValue comparison[] = {carried[4], zero};
     CHECK(xr_lir_emit_value(m, loop, &(XrLirInstruction){.op=XR_LIR_ICMP, .type=XR_LIR_I1,
         .operands=comparison, .operand_count=2, .predicate=XR_LIR_GT}, &condition) == XR_LIR_OK);
     XrLirValue one = managed_state_value(m, loop, XR_LIR_CONST, XR_LIR_I64, NULL, 0, 1);
-    XrLirValue subtract[] = {carried[3], one};
+    XrLirValue subtract[] = {carried[4], one};
     XrLirValue next = managed_state_value(m, loop, XR_LIR_SUB, XR_LIR_I64, subtract, 2, 0);
-    XrLirValue swapped[] = {carried[1], carried[0], carried[2], next};
+    XrLirValue swapped[] = {carried[1], carried[0], carried[3], carried[2], next};
     CHECK(xr_lir_set_terminator(m, loop, &(XrLirInstruction){.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT,
         .operands=&condition, .operand_count=1, .edge_count=2,
-        .edges={{loop, swapped, 4}, {done, carried, 4}}}) == XR_LIR_OK);
+        .edges={{loop, swapped, 5}, {done, carried, 5}}}) == XR_LIR_OK);
     XrLirValue write[] = {result[0], managed_state_value(m, done, XR_LIR_CONST, XR_LIR_I64, NULL, 0, 33)};
     managed_state_effect(m, done, XR_LIR_STATE_WRITE, write, 2, 0);
     XrLirValue left = managed_state_value(m, done, XR_LIR_STATE_READ, XR_LIR_I64, &result[0], 1, 0);
@@ -82,6 +86,7 @@ static XrLirModule *managed_state_fixture(XrLirFunction *root) {
     XrLirValue multiply[] = {left, managed_state_value(m, done, XR_LIR_CONST, XR_LIR_I64, NULL, 0, 100)};
     XrLirValue scaled = managed_state_value(m, done, XR_LIR_MUL, XR_LIR_I64, multiply, 2, 0);
     XrLirValue add[] = {scaled, right}, answer = managed_state_value(m, done, XR_LIR_ADD, XR_LIR_I64, add, 2, 0);
+    managed_state_effect(m, done, XR_LIR_STRING_DROP, &result[3], 1, 0);
     managed_state_effect(m, done, XR_LIR_STRING_DROP, &result[2], 1, 0);
     CHECK(xr_lir_set_terminator(m, done, &(XrLirInstruction){.op=XR_LIR_RET, .type=XR_LIR_UNIT,
         .operands=&answer, .operand_count=1}) == XR_LIR_OK);

@@ -80,6 +80,10 @@ static void managed_home_shape(Eval *e, const XrRbcModule *module, uint32_t func
         (!homes->frame.slot_count || homes->frame.owned_offsets));
     managed_home_add(&e->rbc_frame_owner_slots, homes->frame.slot_count);
     managed_home_add(&e->rbc_frame_payload_bytes, homes->frame.payload_size);
+    /* Values of one stationary owner chain share their slot, so String
+     * owner slots count distinct slots, not values. */
+    bool *used = homes->frame.slot_count ? xr_calloc(homes->frame.slot_count, sizeof(*used)) : NULL;
+    CHECK(!homes->frame.slot_count || used);
     for (uint32_t n = 0; n < homes->value_count; ++n) {
         const XrLirValueHome *home = &homes->values[n + 1];
         if (!home->type) { CHECK(!home->owner_count); continue; }
@@ -97,8 +101,10 @@ static void managed_home_shape(Eval *e, const XrRbcModule *module, uint32_t func
             home->first_owner < homes->frame.slot_count &&
             homes->frame.owned_offsets[home->first_owner] == home->offset);
         managed_home_add(&e->rbc_string_owned_homes, 1);
-        managed_home_add(&e->rbc_string_owner_slots, home->owner_count);
+        if (!used[home->first_owner]) managed_home_add(&e->rbc_string_owner_slots, home->owner_count);
+        used[home->first_owner] = true;
     }
+    xr_free(used);
 }
 
 static uint64_t clock_frequency(void) {

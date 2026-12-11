@@ -644,6 +644,13 @@ static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id) {
     /* A held segment split from its owner chain starts at hold or unhold. */
     case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
         return true;
+    /* Reading a String Cell or module String copies the binding's owner
+     * into this value's own home. */
+    case XR_LIR_CELL_READ: case XR_LIR_STATE_READ: {
+        if (definition->operand_count != 1) return false;
+        XrLirType binding = f->values[definition->operands[0] - 1].type;
+        return binding == XR_LIR_STRING_CELL || binding == XR_LIR_STATE_REF;
+    }
     default:
         return false;
     }

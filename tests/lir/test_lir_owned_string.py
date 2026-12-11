@@ -510,7 +510,7 @@ def main():
                 assert actual['rbc_registers_max']<=255
                 assert actual['rbc_reference_spills']==0
                 assert actual['rbc_string_owned_homes']>255
-                assert actual['rbc_string_owner_slots']==actual['rbc_string_owned_homes']
+                assert actual['rbc_string_owner_slots']<=actual['rbc_string_owned_homes']
                 assert actual['rbc_frame_owner_slots']>=actual['rbc_string_owner_slots']
                 assert actual['rbc_frame_payload_bytes']>0
                 records.append({'case':name,'mode':mode,'result':'STRING_HOME_PRESSURE',

@@ -159,7 +159,7 @@ static void allocation_failures(void) {
     for (size_t n = 0; n < code->access_count; ++n) {
         XrRbcValueAccess access = code->accesses[n];
         if (access.operation != XR_RBC_VALUE_EDGE) continue;
-        CHECK(access.index != UINT32_MAX && access.count == 4 && access.first + 2 * access.count <= code->argument_count);
+        CHECK(access.index != UINT32_MAX && access.count == 5 && access.first + 2 * access.count <= code->argument_count);
         ++mixed;
     }
     CHECK(mixed == 3);
