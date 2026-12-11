@@ -33,6 +33,42 @@ fn test_json_with_rest_body_bytes() {
 }
 
 @test
+fn test_headers_set_validates_before_mutation() {
+    const headers = Headers()
+    try! headers.add("X-Test", "first")
+    try! headers.add("x-test", "second")
+    var rejectedName = false
+    try { headers.set("Bad Name", "new") }
+    catch (e: HttpError) {
+        rejectedName = match (e) {
+            HttpError.InvalidHeaderName { name } => name == "Bad Name",
+            _ => false,
+        }
+    }
+    var rejectedValue = false
+    try { headers.set("X-Test", "bad\rvalue") }
+    catch (e: HttpError) {
+        rejectedValue = match (e) {
+            HttpError.InvalidHeaderValue { value } => value == "bad\rvalue",
+            _ => false,
+        }
+    }
+    assert(rejectedName && rejectedValue)
+    const values = headers.getAll("X-Test")
+    assertEqual(len(values), 2)
+    assertEqual(values[0], "first")
+    assertEqual(values[1], "second")
+    assert(!headers.contains("Bad Name"))
+}
+
+@test
+fn test_malformed_wire_headers_return_null() {
+    assert(http.parseRequestHead("GET / HTTP/1.1\r\nBad Name: v\r\n\r\n") == null)
+    assert(http.parseResponseHead("HTTP/1.1 200 OK\r\nX-Test: bad\rvalue\r\n\r\n") == null)
+    assert(http.parseChunkedBody("0\r\nBad Name: v\r\n\r\n") == null)
+}
+
+@test
 fn test_http_length_bounds() {
     const request = "POST / HTTP/1.1\r\nContent-Length: "
     const end = "\r\n\r\n"

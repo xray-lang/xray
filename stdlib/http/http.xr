@@ -808,6 +808,12 @@ fn _serverStatusResponse(status: i64, body: string, keepAlive: bool = false) -> 
     return "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 21\r\nConnection: close\r\n\r\nInternal Server Error"
 }
 
+fn _tryAddHeader(headers: Headers, name: string, value: string) -> bool {
+    try { headers.add(name, value) }
+    catch (e: HttpError) { return false }
+    return true
+}
+
 fn _serverHeadersFrom(value: JSON.Value) -> Headers? {
     var headers = Headers()
     if (JSON.isNull(value)) { return headers }
@@ -815,7 +821,7 @@ fn _serverHeadersFrom(value: JSON.Value) -> Headers? {
     if (object == null) { return null }
     var fields: JSON.Object = object!
     for (name, rawValue in fields) {
-        if (!JSON.isNull(rawValue)) { headers.add(name, string(rawValue)) }
+        if (!JSON.isNull(rawValue) && !_tryAddHeader(headers, name, string(rawValue))) { return null }
     }
     return headers
 }
@@ -1308,14 +1314,14 @@ export class Headers {
         this.values = []
     }
 
-    add(name: string, value: string) {
+    add(name: string, value: string) throws(HttpError) {
         if (!_headerNameValid(name)) { throw HttpError.InvalidHeaderName { name: name } }
         if (!_headerValueValid(value)) { throw HttpError.InvalidHeaderValue { value: value } }
         this.names.push(name)
         this.values.push(value)
     }
 
-    set(name: string, value: string) {
+    set(name: string, value: string) throws(HttpError) {
         if (!_headerNameValid(name)) { throw HttpError.InvalidHeaderName { name: name } }
         if (!_headerValueValid(value)) { throw HttpError.InvalidHeaderValue { value: value } }
         var nextNames: Array<string> = []
@@ -1478,15 +1484,15 @@ fn _parseChunkSize(line: string) -> i64? {
     return size
 }
 
-fn _parseHeaderLine(line: string) -> (string, string)? {
-    if (len(line) == 0) { return null }
-    if (line.runes().nth(0) == ' ' || line.runes().nth(0) == '\t') { return null }
+// A null destination validates a trailer that the byte decoder discards.
+fn _readHeaderLine(line: string, headers: Headers?) -> bool {
+    if (len(line) == 0 || line.runes().nth(0) == ' ' || line.runes().nth(0) == '\t') { return false }
     var colon = line.indexOf(":")
-    if (colon <= 0) { return null }
+    if (colon <= 0) { return false }
     var name = line.slice(0, colon)
     var value = text.trim(line.slice(colon + 1))
-    if (!_headerNameValid(name) || !_headerValueValid(value)) { return null }
-    return (name, value)
+    if (headers == null) { return _headerNameValid(name) && _headerValueValid(value) }
+    return _tryAddHeader(headers!, name, value)
 }
 
 fn _hasHeaderToken(value: string, token: string) -> bool {
@@ -1751,11 +1757,12 @@ export fn jsonResponse<T: JSON.Encodable>(
     if (headers != null) {
         var pairs = headers!.entries()
         for (var i = 0; i < len(pairs); i++) {
-            responseHeaders.add(pairs[i][0], pairs[i][1])
+            // Both private arrays contain only previously validated fields.
+            try! responseHeaders.add(pairs[i][0], pairs[i][1])
         }
     }
     if (!responseHeaders.contains("Content-Type")) {
-        responseHeaders.add("Content-Type", "application/json; charset=utf-8")
+        try! responseHeaders.add("Content-Type", "application/json; charset=utf-8")
     }
     return HttpResponse(
         HttpVersion.Http1,
@@ -1884,7 +1891,7 @@ fn _httpRequestUrlText(url: _HttpRequestUrl) -> string {
     return url.scheme + "://" + _httpRequestHostHeader(url) + url.path
 }
 
-fn _requestWireHeaders(headers: Headers, stripSensitive: bool = false) -> Headers {
+fn _requestWireHeaders(headers: Headers, stripSensitive: bool = false) throws(HttpError) -> Headers {
     var out = Headers()
     var pairs = headers.entries()
     for (var i = 0; i < len(pairs); i++) {
@@ -1985,7 +1992,7 @@ fn _parseChunkedBytes(raw: Array<u8>, start: i64, maxBodyBytes: i64) -> _Chunked
                 if (trailer == null) { return null }
                 pos = trailerEnd + 2
                 if (len(trailer!) == 0) { return _ChunkedBytes(out, pos) }
-                if (_parseHeaderLine(trailer!) == null) { return null }
+                if (!_readHeaderLine(trailer!, null)) { return null }
             }
         }
 
@@ -2492,9 +2499,7 @@ export fn parseChunkedBody(
                     return ChunkedBody(body, trailers, pos)
                 }
 
-                var parsed = _parseHeaderLine(line!)
-                if (parsed == null) { return null }
-                trailers.add(parsed![0], parsed![1])
+                if (!_readHeaderLine(line!, trailers)) { return null }
                 if (maxTrailerHeaders > 0 && len(trailers.entries()) > maxTrailerHeaders) {
                     return null
                 }
@@ -2545,9 +2550,7 @@ export fn parseRequestHead(raw: string, maxHeaders: i64 = 100) -> RequestHead? {
     for (var i = 1; i < len(lines); i++) {
         var line = _trimLineEnd(lines[i])
         if (len(line) == 0) { break }
-        var parsed = _parseHeaderLine(line)
-        if (parsed == null) { return null }
-        headers.add(parsed![0], parsed![1])
+        if (!_readHeaderLine(line, headers)) { return null }
         if (maxHeaders > 0 && len(headers.entries()) > maxHeaders) { return null }
     }
 
@@ -2688,13 +2691,7 @@ export fn parseResponseHead(raw: string, maxHeaders: i64 = 100) -> ResponseHead?
     for (var i = 1; i < len(lines); i++) {
         var line = _trimLineEnd(lines[i])
         if (len(line) == 0) { break }
-        if (line.runes().nth(0) == ' ' || line.runes().nth(0) == '\t') { return null }
-        var colon = line.indexOf(":")
-        if (colon <= 0) { return null }
-        var name = line.slice(0, colon)
-        var value = text.trim(line.slice(colon + 1))
-        if (!_headerNameValid(name) || !_headerValueValid(value)) { return null }
-        headers.add(name, value)
+        if (!_readHeaderLine(line, headers)) { return null }
         if (maxHeaders > 0 && len(headers.entries()) > maxHeaders) { return null }
     }
 
