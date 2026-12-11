@@ -45,7 +45,7 @@ _Static_assert(XRT_TASK_LOCAL_OWNER_MAX == UINT8_MAX + 1u,
 typedef struct LirCConstructedType {
     XrLirTypeView shape;
     XrLirTypeLayout layout;
-    bool step_callable, string_map_callable, step_error_checked, step_string_error;
+    bool step_callable, string_map_callable, step_error_checked, step_string_error, step_tuple_checked, step_owned_tuple;
     uint32_t pod_index;
     char name[32];
 } LirCConstructedType;
@@ -98,7 +98,7 @@ typedef struct LirC {
     bool error_metadata;
     uint32_t *literal_locals; /* literal ordinal - 1 -> function whose local for it is declared */
     LirCConstructedType *constructed_types;
-    bool step_callables, compact_steps, task_splits, direct_step_results;
+    bool step_callables, compact_steps, task_splits, direct_step_results, step_tuple_results;
     bool unit_step_callers, guarded_i64_step_callers;
     uint32_t constructed_count, pod_count;
     XrLirFunction function;
@@ -161,6 +161,8 @@ typedef struct LirC {
     size_t value_image_begin, value_image_end;
 } LirC;
 static void c_values_emit_types(LirC *);
+enum { LIR_C_VALUE_DROP = 1u, LIR_C_VALUE_COPY = 2u, LIR_C_VALUE_HOME = 4u, LIR_C_VALUE_REPLACE_SPEC = 8u };
+static bool c_value_helper_use(LirC *, uint32_t type, uint8_t uses);
 static void c_value_drop_home(LirC *, uint32_t type, const char *payload, size_t offset);
 static void c_value_copy_open(LirC *, uint32_t type);
 static void c_value_copy_close(LirC *, uint32_t source);
@@ -2561,9 +2563,44 @@ static void c_direct_class_step_return(LirC *c, uint32_t value) {
     c_text(c, "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}}; }\n");
 }
 
+/* An immediate completed value goes directly to the caller's real home.
+ * When the caller parks, its typed union has space and alignment for every
+ * owned tuple it can receive. Its frame then protects a complete staged copy. */
+static void c_step_tuple_return(LirC *c, uint32_t value) {
+    const XrLirValueHome *home = &c->homes->values[value];
+    if (!c_value_helper_use(c, home->type, LIR_C_VALUE_DROP)) return;
+    c_format(c, "    { %s incoming = ", c_type(c, c->view.result));
+    c_value(c,value);
+    c_text(c, ";\n      if (!xrl_result_out || xrl_result_out->tuple_drop) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);\n"
+        "      if (xrl_result_out->landing) {\n"
+        "        XrtManagedStatus status = xrt_inline_value_replace(xrl_result_out->landing->home, xrl_result_out->landing->spec, &incoming);\n"
+        "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n"
+        "      } else if (!xrl_result_out->discard) {\n"
+        "        if (!xrl_result_out->tuple) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);\n");
+    c_value_copy_open(c, home->type);
+    c_text(c, "&incoming, xrl_result_out->tuple");
+    c_value_copy_close(c, 0);
+    c_format(c,"        xrl_result_out->tuple_drop = xrl_drop_%u;\n", home->type);
+    c_text(c,"      }\n      xrl_result_out->ready = true;\n");
+    c_values_leave(c,0);
+    c_text(c, "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}}; }\n");
+}
+
 static void c_direct_step_result_receive(LirC *c, uint32_t value, const char *slot, uint32_t source) {
     c_format(c, "        if (!%s.ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, %" PRIu32 ");\n", slot, source);
     if (!value) return;
+    if (c_step_owned_tuple(c, c_value_type(c, value))) {
+        const XrLirValueHome *home = &c->homes->values[value];
+        if (!c_value_helper_use(c, home->type, LIR_C_VALUE_DROP)) return;
+        c_format(c,"        if (!%s.landing) {\n",slot);
+        c_format(c,"          if (!%s.tuple || %s.tuple_drop != xrl_drop_%u) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, %u);\n",
+            slot,slot,home->type,source);
+        c_text(c, "          XrtManagedStatus status = xrt_inline_value_replace(");
+        c_values_replace_arguments(c, value);
+        c_format(c,"%s.tuple);\n          %s.tuple_drop(%s.tuple); %s.tuple_drop = NULL;\n",slot,slot,slot,slot);
+        c_format(c,"          if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %u); }\n",source);
+        return;
+    }
     if (c_direct_class_result(c->request->module, c_value_type(c, value))) {
         /* Immediate calls write to the caller's real home. A parked result
          * holds one owner until its caller has restored its activation. */
@@ -2682,12 +2719,13 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
         }
     }
     bool indirect = v->op == XR_LIR_CALL_INDIRECT;
-    bool managed = indirect || c_direct_class_result(module, module->functions[v->callee - 1].result);
+    bool tuple = !indirect && c_step_owned_tuple(c, module->functions[v->callee - 1].result);
+    bool managed = indirect || tuple || c_direct_class_result(module, module->functions[v->callee - 1].result);
     if (managed && value) {
         const XrLirValueHome *home = &c->homes->values[value];
-        if (home->owner_count != 1 || home->parameter || home->offset == SIZE_MAX ||
+        if ((tuple ? !home->owner_count : home->owner_count != 1) || home->parameter || home->offset == SIZE_MAX ||
             home->temporary_offset == SIZE_MAX) {
-            c_error(c, XR_LIR_C_UNSUPPORTED, "direct class step result needs a writable owner and staging");
+            c_error(c, XR_LIR_C_UNSUPPORTED, "direct managed step result needs writable owners and staging");
             return;
         }
         c_values_ensure(c, site);
@@ -2734,6 +2772,7 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
     c_task_save(c, site);
     if (managed || string_error) c_format(c, "        frame->step_result = (XrlDirectStepResult){.discard=%s};\n",
         value ? "false" : "true");
+    if (tuple) c_text(c,"        frame->step_result.tuple = &frame->tuple_result;\n");
     c_text(c, "        *xrl_pending = &frame->step_result;\n");
     if (prepared) c_text(c, "        xrt_native_task_publish_step(&child);\n");
     c_text(c, "        return child;\n      }\n");
@@ -3049,6 +3088,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                     "    xrl_result_out->ready = true;\n");
                 c_values_leave(c,0);
                 c_text(c,"    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}};\n");
+                return;
+            }
+            if (c_step_owned_tuple(c, c->view.result)) {
+                c_step_tuple_return(c, v->operands[0]);
                 return;
             }
             if (c_direct_class_result(c->request->module, c->view.result)) {
@@ -3503,10 +3546,12 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_text(c, "#include \"runtime/native/xnative_json_host.h\"\n");
     if (c->channels) c_text(c, "#include \"xray_native_channel.h\"\n");
     if (c->tasks || c->test_deadlines.count) c_text(c, "#include \"xray_native_task.h\"\n");
-    if (c->direct_step_results)
+    if (c->direct_step_results) {
         c_text(c, "typedef struct { const struct XrtInlineValueHome *home; const struct XrtInlineValueSpec *spec; } XrlResultHome;\n"
-            "typedef struct { int64_t value, second; struct XrtManagedHeader *owner; const XrlResultHome *landing; "
-            "bool present, ok, ready, discard; } XrlDirectStepResult;\n");
+            "typedef struct { int64_t value, second; struct XrtManagedHeader *owner; const XrlResultHome *landing; ");
+        if (c->step_tuple_results) c_text(c, "void *tuple; void (*tuple_drop)(void *); ");
+        c_text(c, "bool present, ok, ready, discard; } XrlDirectStepResult;\n");
+    }
     if (c->resolver) c_text(c, "#include \"xray_native_resolve.h\"\n");
     if (c->connector) c_text(c, "#include \"xray_native_connect.h\"\n");
     if (c->tls_handshakes) c_text(c, "#include \"xray_native_net_tls.h\"\n");

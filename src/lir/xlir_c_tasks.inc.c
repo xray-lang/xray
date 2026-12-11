@@ -177,11 +177,25 @@ static bool c_typed_pair_step(const LirC *c, uint32_t id) {
         xr_lir_fieldless_error(module,f->error,NULL) && c_step_i64_pair(module,f->result);
 }
 
-/* Cache each reachable error shape once across the direct-call fixed point. */
-static void c_task_error_types(LirC *c) {
+/* Cache each reachable tuple and error shape once across the direct-call fixed point. */
+static void c_task_transfer_types(LirC *c) {
     const XrLirModule *m = c->request->module;
     for (uint32_t i = 0; i < c->closure_count && c_request_poll(c); ++i) {
-        XrLirType type = m->functions[c->closure[i] - 1].error;
+        const XrLirFunctionData *f = &m->functions[c->closure[i] - 1];
+        XrLirType result = f->result;
+        if (result >= XR_LIR_TYPE_COUNT && result - XR_LIR_TYPE_COUNT < c->constructed_count) {
+            LirCConstructedType *row = &c->constructed_types[result - XR_LIR_TYPE_COUNT];
+            if (row->shape.kind == XR_LIR_TYPE_TUPLE && !row->step_tuple_checked) {
+                row->step_tuple_checked = true;
+                const XrLirRecordField *fields;
+                uint32_t count;
+                if (xr_lir_internal_invoke_result_type(m, result) &&
+                    xr_lir_aggregate_fields(m, result, &fields, &count) == XR_LIR_OK)
+                    for (uint32_t p = 0; p < count && c_request_poll(c); ++p)
+                        row->step_owned_tuple |= fields[p].array_element != 0;
+            }
+        }
+        XrLirType type = f->error;
         if (type < XR_LIR_TYPE_COUNT || type - XR_LIR_TYPE_COUNT >= c->constructed_count) continue;
         LirCConstructedType *checked = &c->constructed_types[type - XR_LIR_TYPE_COUNT];
         if (checked->shape.kind != XR_LIR_TYPE_SUM || checked->step_error_checked) continue;
@@ -201,6 +215,11 @@ static void c_task_error_types(LirC *c) {
     }
 }
 
+static bool c_step_owned_tuple(const LirC *c, XrLirType type) {
+    return type >= XR_LIR_TYPE_COUNT && type - XR_LIR_TYPE_COUNT < c->constructed_count &&
+        c->constructed_types[type - XR_LIR_TYPE_COUNT].step_owned_tuple;
+}
+
 /* A direct caller can receive one active string owner with its nominal
  * variant ordinal. Spawned tasks have no corresponding result destination. */
 static bool c_string_error_step(const LirC *c, uint32_t id) {
@@ -210,7 +229,7 @@ static bool c_string_error_step(const LirC *c, uint32_t id) {
         !(c->seen[id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER | LIR_C_TIMEOUT_ROOT_STEP)) &&
         !(c->callable_used && c->callable_used[id - 1]) && !f->closure.callable && !f->initializer_module &&
         !f->scope_count && !f->generator && !f->cleanup_owner && !f->consumed_parameter_count &&
-        (f->result == XR_LIR_UNIT || xr_lir_class_reference_field_type(m, f->result)) &&
+        (f->result == XR_LIR_UNIT || xr_lir_class_reference_field_type(m, f->result) || c_step_owned_tuple(c, f->result)) &&
         f->error >= XR_LIR_TYPE_COUNT && f->error - XR_LIR_TYPE_COUNT < c->constructed_count &&
         c->constructed_types[f->error - XR_LIR_TYPE_COUNT].step_string_error;
 }
@@ -288,7 +307,7 @@ static void c_task_calls(LirC *c) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "task scheduling in native test sessions");
         return;
     }
-    c_task_error_types(c);
+    c_task_transfer_types(c);
     bool changed;
     do {
         changed = false;
@@ -358,7 +377,10 @@ static void c_task_calls(LirC *c) {
                             c_error(c, XR_LIR_C_UNSUPPORTED, "direct result call with a live cleanup before caller-frame allocation");
                             return;
                         }
-                        if (v->callee) c->seen[v->callee - 1] |= LIR_C_DIRECT_RESULT_TARGET;
+                        if (v->callee) {
+                            c->seen[v->callee - 1] |= LIR_C_DIRECT_RESULT_TARGET;
+                            c->step_tuple_results |= c_step_owned_tuple(c, c->request->module->functions[v->callee - 1].result);
+                        }
                         c->direct_step_results = true;
                     }
                     if (root_driver || (id == c->request->entry.id && !(c->seen[id - 1] & LIR_C_TASK_BODY))) continue;
@@ -705,6 +727,12 @@ static bool c_task_class_formal(const LirC *c, uint32_t value) {
     const XrLirValueHome *home = &c->homes->values[value];
     if (!home->parameter || home->owner_count != 1 || home->first_owner != SIZE_MAX) return false;
     if (home->parameter == 1 && f->parameters[0] == value && c_step_class_receiver(c, c->function.id)) return true;
+    if (c_step_owned_tuple(c, f->result) && c_string_error_step(c, c->function.id) &&
+        home->parameter <= f->parameter_count && f->parameters[home->parameter - 1] == value) {
+        XrLirType type = f->parameter_types[home->parameter - 1];
+        if (xr_lir_class_payload(c->request->module, type, NULL) && !xr_lir_class_storage(c->request->module, type))
+            return true;
+    }
     if (home->parameter == f->closure.capture_count + 1 && home->parameter <= f->parameter_count &&
         f->parameters[home->parameter - 1] == value && c_class_callback_target(c, c->function.id)) return true;
     /* Ordered connections in a direct copy step use the same retain/restore
@@ -858,7 +886,7 @@ static void c_task_frame(LirC *c) {
         !(c->callable_used && c->callable_used[c->function.id - 1]) &&
         (xr_lir_capture_result_type(c->request->module, f->result) ||
             (!(c->seen[c->function.id - 1] & LIR_C_STEP_WORKER) && exec_result));
-    bool result_calls = false, capture_await = false;
+    bool result_calls = false, tuple_calls = false, capture_await = false;
     c->task_parks_aggregates = false;
     c->task_owner_slots = 0;
     if (!(c->seen[c->function.id - 1] & LIR_C_TASK_BODY)) return;
@@ -952,6 +980,8 @@ static void c_task_frame(LirC *c) {
             if (v->op == XR_LIR_TASK_TRACK && v->bits >= c->task_owner_slots)
                 c->task_owner_slots = (uint32_t)v->bits + 1;
             result_calls |= c_direct_step_result_call(c, v) || c_indirect_class_step(c, f, v);
+            tuple_calls |= v->op == XR_LIR_INVOKE && c_direct_step_result_call(c, v) &&
+                c_step_owned_tuple(c, c->request->module->functions[v->callee - 1].result);
             if (v->op == XR_LIR_CALL && c_task_call_site(c, v) &&
                 block->instructions[block->instruction_count - 1].view.op == XR_LIR_SLEEP_RAISE)
                 parks_sleep_failure = true;
@@ -990,6 +1020,17 @@ static void c_task_frame(LirC *c) {
     c_text(c, "uint32_t pc;\n");
     if (direct_result) c_text(c, "    XrlDirectStepResult *result_out;\n");
     if (result_calls) c_text(c, "    XrlDirectStepResult step_result;\n");
+    if (tuple_calls) {
+        c_text(c,"    union {\n");
+        for (uint32_t b = 0; b < f->block_count && c_request_poll(c); ++b)
+            for (uint32_t i = 0; i < f->blocks[b].instruction_count && c_request_poll(c); ++i) {
+                const XrLirInstructionView *call = &f->blocks[b].instructions[i].view;
+                if (call->op != XR_LIR_INVOKE || !c_direct_step_result_call(c, call)) continue;
+                XrLirType type = c->request->module->functions[call->callee - 1].result;
+                if (c_step_owned_tuple(c, type)) c_format(c, "        %s b%u_i%u;\n", c_type(c, type), b, i);
+            }
+        c_text(c,"    } tuple_result;\n");
+    }
     bool managed = c->homes && c->homes->owned_frame_needed;
     c->task_parks_frame = managed && (sleep || resolver || connector || acceptor || tls_handshake || tls_read ||
         tcp_read || stream_read || tcp_write || stream_write || udp_send || udp_receive ||
@@ -1173,6 +1214,8 @@ static void c_task_frame(LirC *c) {
         "    xrt_native_task_local_owners_drop((XrtTaskLocalOwners){frame->task_owners, %u});\n",
         c->task_owner_slots);
     if (result_calls) c_text(c, "    xrt_managed_drop(frame->step_result.owner);\n");
+    if (tuple_calls)
+        c_text(c,"    if (frame->step_result.tuple_drop) frame->step_result.tuple_drop(&frame->tuple_result);\n");
     if (select) c_text(c, "    xrt_native_channel_i64_select_drop(&frame->selection);\n");
     if (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT) c_text(c, "    xrt_native_channel_i64_wait_drop(&frame->wait);\n");
     c_text(c, f->generator ? "    xrt_native_generator_frame_free(frame);\n}\n" : "    xrt_native_task_frame_free(frame);\n}\n");

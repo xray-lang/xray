@@ -14,7 +14,6 @@
  *   so a frame spec is a static constant. Only the functions an output uses
  *   are emitted; they are spliced in ahead of the frame specs at the end.
  */
-enum { LIR_C_VALUE_DROP = 1u, LIR_C_VALUE_COPY = 2u, LIR_C_VALUE_HOME = 4u, LIR_C_VALUE_REPLACE_SPEC = 8u };
 typedef enum LirCValueWalk {
     LIR_C_WALK_DROP,
     LIR_C_WALK_RETAIN,

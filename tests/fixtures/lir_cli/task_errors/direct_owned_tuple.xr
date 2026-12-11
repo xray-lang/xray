@@ -1,0 +1,48 @@
+import runtime
+
+enum Failure { Rejected { reason: string } }
+
+final class Label {
+    value: string
+    init(value: string) { this.value = value }
+}
+
+fn fields(mode: i64, label: Label, names: Array<string>) throws(Failure) ->
+        (i64, Array<string>, Array<string>, Array<u8>) {
+    if (mode > 0) { Task.yieldNow() }
+    if (mode == 2) { throw Failure.Rejected { reason: label.value + mode.toString() } }
+    const data: Array<u8> = [0, 255]
+    return (201, names, names, data)
+}
+
+fn relay(mode: i64, label: Label, names: Array<string>) throws(Failure) ->
+        (i64, Array<string>, Array<string>, Array<u8>) {
+    return fields(mode, label, names)
+}
+
+fn read(mode: i64, names: Array<string>) {
+    const label = Label("error-")
+    try {
+        const response = relay(mode, label, names)
+        var separate = response[1]
+        separate.push("copy")
+        print(response[0])
+        print(separate[1])
+        print(response[2][0])
+        print(len(response[2]))
+        print(response[3][1])
+    } catch (e: Failure) {
+        match (e) { Failure.Rejected { reason } => { print(reason) } }
+    }
+}
+
+fn exercise() {
+    const names = ["owner-" + 1.toString()]
+    read(0, names)
+    read(1, names)
+    read(2, names)
+}
+exercise()
+const before = runtime.liveBytes()
+exercise()
+print(runtime.liveBytes() == before)
