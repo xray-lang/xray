@@ -1119,7 +1119,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_INVOKE_RESULT: case XR_XIR_INVOKE_DISCARD: case XR_XIR_INVOKE_ERROR:
             return true;
         case XR_XIR_STRUCT_NEW: case XR_XIR_STRUCT_GET:
-        case XR_XIR_PROTECTED_SLOT_NEW: case XR_XIR_PROTECTED_SLOT_READ:
+        case XR_XIR_PROTECTED_SLOT_NEW: case XR_XIR_PROTECTED_SLOT_READ: case XR_XIR_PROTECTED_SLOT_REF:
         case XR_XIR_CLASS_NEW: case XR_XIR_CLASS_GET:
         case XR_XIR_OBJECT_PLACE: case XR_XIR_FIELD_PLACE: case XR_XIR_CELL_PROJECT: case XR_XIR_CLASS_SET:
         case XR_XIR_FUNCTION_REF: case XR_XIR_FUNCTION_WEAKEN: case XR_XIR_CALL_INDIRECT:
@@ -3712,6 +3712,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             xr_xir_tuple_signature(c->source->types, input) || xir_json_encoding_union(c->source->types, input))
             return lower_admit_json_encoder(c, input, XIR_JSON_ENCODING_DEPTH);
     }
+    if (op->op == XR_XIR_PROTECTED_SLOT_REF)
+        return xr_xir_cell_element(c->source->types, op->type) == XR_XIR_I64 &&
+            xr_lir_class_storage(c->module, lower_type(c, xr_xir_operand_type(f, op->args[0]))) ==
+                XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
     if (op->op == XR_XIR_PROTECTED_SLOT_READ)
         return op->type == XR_XIR_I64 && xr_lir_class_storage(c->module,
             lower_type(c, xr_xir_operand_type(f, op->args[0]))) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
@@ -4986,6 +4990,8 @@ static bool lower_frame_bindings(LowerFunction *f) {
             if (!class_ref && lower_type(c, xr_xir_operand_type(source, value)) != XR_LIR_I64_CELL &&
                 !(c->owned_bindings && c->owned_bindings[c->function] &&
                     value < f->value_count && c->owned_bindings[c->function][value])) continue;
+            if (indirect && i && value == source->parameter_count + i - 1 &&
+                source->instructions[i - 1].op == XR_XIR_PROTECTED_SLOT_REF) continue;
             if (call && lower_class_i64_projection(c, source, lower_place_definition(source, value), NULL))
                 continue;
             bool found = false;
@@ -6047,6 +6053,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     if (op->op == XR_XIR_NULLABLE_NONE || op->op == XR_XIR_NULLABLE_SOME ||
         op->op == XR_XIR_NULLABLE_IS_SOME || op->op == XR_XIR_NULLABLE_UNWRAP)
         return lower_nullable_instruction(f, b, i);
+    /* The immediate indirect invocation owns the entire loan. */
+    if (op->op == XR_XIR_PROTECTED_SLOT_REF) return true;
     if (op->op == XR_XIR_PROTECTED_SLOT_NEW || op->op == XR_XIR_PROTECTED_SLOT_READ) {
         XrLirValue input;
         if (!lower_value(f, op->args[0], &input)) return false;
@@ -6415,6 +6423,19 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         op->args[1] > f->source->operand_count - op->args[0]) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked call argument range");
         return false;
+    }
+    if (op->op == XR_XIR_CALL_INDIRECT && i > f->source->blocks[b].first && op->args[1] == 1 &&
+        f->source->operands[op->args[0]] == f->source->parameter_count + i - 1 &&
+        op[-1].op == XR_XIR_PROTECTED_SLOT_REF) {
+        if (f->source->blocks[b].frontier || op->type != XR_XIR_I64)
+            return lower_unsupported(c, "protected scalar write callback result or cleanup frontier");
+        XrLirValue operands[2];
+        if (!lower_value(f, (uint32_t)op->immediate, &operands[0]) ||
+            !lower_value(f, op[-1].args[0], &operands[1])) return false;
+        XrLirInstruction call = {.op=XR_LIR_PROTECTED_I64_CALL, .type=XR_LIR_I64,
+            .operands=operands, .operand_count=2, .source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call,
+            &f->values[f->source->parameter_count + i]));
     }
     const uint32_t once = lower_once_call(c, op);
     if (op->op == XR_XIR_CALL && op->type == XR_XIR_I64 && op->args[1] == 1 &&

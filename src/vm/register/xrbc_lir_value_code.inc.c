@@ -738,6 +738,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             }
         }
         break;
+    case XR_LIR_PROTECTED_I64_CALL:
+        access.operation = XR_RBC_VALUE_PROTECTED_I64_CALL;
+        access.index = rbc_lir_callable_ordinal(c, rbc_lir_value_type(c, i->operands[0])) + 1;
+        break;
     case XR_LIR_CLASS_I64_REF_CALL:
         access.operation = XR_RBC_VALUE_CLASS_I64_REF_CALL;
         access.index = c->functions[i->callee - 1] - 1;

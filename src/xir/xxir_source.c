@@ -1489,6 +1489,7 @@ static bool source_string_literal(SourceContext *ctx, AstNode *node, const char 
 static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *binding,
     SourceName *target,SourceExpectedType result_context,SourceValue *value);
 #include "xxir_source_buffer_scoped.inc.c"
+#include "xxir_source_protected_slot.inc.c"
 #include "xxir_source_move.inc.c"
 #include "xxir_source_constructors.inc.c"
 #include "xxir_source_range.inc.c"
@@ -2303,6 +2304,11 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                 ctx->nominals.declarations[slot->nominal.declaration].native.native_id ==
                     XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE) {
                 SourceName *owner = ctx->nominal_sources[slot->nominal.declaration];
+                if (owner && owner->module == ctx->module && source_text_same(ctx, node, member->name, "withWrite")) {
+                    uint32_t declaration = owner->declaration;
+                    return source_protected_slot_call(ctx, node, receiver, value) &&
+                        source_query_target_token_reference(ctx, callee, declaration, XR_XIR_SOURCE_CALL);
+                }
                 if (!owner || owner->module != ctx->module || !source_text_same(ctx, node, member->name, "snapshot") ||
                     call->arg_count || call->type_arg_count != 1 || !call->type_args)
                     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "private slot snapshot requires its payload type");

@@ -2730,6 +2730,24 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             image->types[slot - 1].class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
             rbc_value_class_release_valid(module, code, cleanup) && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
     }
+    case XR_RBC_VALUE_PROTECTED_I64_CALL: {
+        if (!xr_rbc_module_code_owner(module) || !function->source_ids || function->source_id_count != function->code_count ||
+            !function->source_ids[pc] || a.first || a.count || a.window || !a.index || a.index > module->callable_type_count ||
+            !module->callable_types || a.index != rbc_value_signature(module, code, a.source) ||
+            !rbc_value_scalar(code, function, a.result, XR_RBC_BITS) || !rbc_value_inline(module, code, a.other, false))
+            return false;
+        const XrLirValueHome *slot = rbc_value_home(code, a.other);
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrRbcCallableType *signature = &module->callable_types[a.index - 1];
+        return slot && image && image->types && slot->type && slot->type <= image->type_count &&
+            image->types[slot->type - 1].kind == XRT_VALUE_CLASS &&
+            image->types[slot->type - 1].class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
+            !(signature->flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature->error_type &&
+            signature->result.kind == XR_RBC_CALLABLE_SCALAR && signature->result.type == XR_POD_I64 &&
+            signature->parameter_count == 1 && signature->parameters && !signature->parameters[0].escaping &&
+            signature->parameters[0].mode == XR_PARAM_REF && signature->parameters[0].value.kind == XR_RBC_CALLABLE_I64_REF &&
+            signature->parameters[0].value.type == XR_POD_I64;
+    }
     case XR_RBC_VALUE_PROTECTED_I64_NEW: case XR_RBC_VALUE_PROTECTED_I64_READ: {
         bool create = a.operation == XR_RBC_VALUE_PROTECTED_I64_NEW;
         uint32_t storage = create ? a.result : a.source;

@@ -736,6 +736,16 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         }
         case XR_LIR_VALUE_DROP:
             return v->type == XR_LIR_UNIT && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
+        case XR_LIR_PROTECTED_I64_CALL: {
+            XrLirCallableType signature;
+            return !v->callee && !v->bits && !v->edge_count && v->type == XR_LIR_I64 &&
+                v->source.path && v->source.line && v->source.column &&
+                xr_lir_class_storage(m, b) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
+                xr_lir_callable_type_view(m, a, &signature) == XR_LIR_OK &&
+                !(signature.flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature.throws && signature.result == XR_LIR_I64 &&
+                signature.parameter_count == 1 && signature.parameters[0].mode == XR_PARAM_REF &&
+                signature.parameters[0].type == XR_LIR_I64_REF && !signature.parameters[0].escaping;
+        }
         case XR_LIR_PROTECTED_I64_READ:
             return !v->callee && !v->bits && !v->edge_count && v->type == XR_LIR_I64 &&
                 xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
@@ -4140,7 +4150,7 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
                         f + 1, b + 1, i + 1, &v->source);
                     break;
                 }
-                bool guarded = xr_lir_guarded_call(v->op);
+                bool guarded = xr_lir_guarded_call(v->op) || v->op == XR_LIR_PROTECTED_I64_CALL;
                 bool indirect = v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT || guarded;
                 uint32_t callee = indirect && buffer && !guarded ? lir_scoped_target(body, v) : 0;
                 if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE || v->op == XR_LIR_CLASS_I64_REF_CALL || v->op == XR_LIR_CHECKED_DIRECT_CALL ||

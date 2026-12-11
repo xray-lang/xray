@@ -314,3 +314,4 @@ XR_XIR_OP(VIEW_MOVE,7,OWNED,1,0,0)
 /* The owning Sync module creates an opaque, synchronized slot from a Sendable value. */
 XR_XIR_OP(PROTECTED_SLOT_NEW,7,OWNED,1,0,0)
 XR_XIR_OP(PROTECTED_SLOT_READ,7,VALUE,1,0,0)
+XR_XIR_OP(PROTECTED_SLOT_REF,7,VALUE,1,0,0)

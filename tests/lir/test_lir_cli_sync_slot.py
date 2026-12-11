@@ -22,11 +22,28 @@ final class _SlotProbe<T: Sendable> implements Sendable {
         defer { this.readers.fetchSub(1, Ordering.AcquireRelease) }
         return body(this.storage.snapshot<T>())
     }
+    write<U>(body: fn(ref T) -> U) -> U { return this.storage.withWrite<T>(body) }
     get() -> T { return this.storage.snapshot<T>() }
 }
 
 const slotProbe = _SlotProbe<i64>(41)
 fn readSlotProbe() -> i64 { return slotProbe.read((v) => v + 1) }
+fn increase(v: ref i64) -> i64 { v += 2; return v + 5 }
+fn changeThenPanic(v: ref i64) -> i64 { v += 4; return 1 / (v - v) }
+const failed = __ProtectedSlotStorage(43)
+fn failWriter() -> i64 { return failed.withWrite<i64>(changeThenPanic) }
+fn successfulWrite() -> i64 { return slotProbe.write(increase) }
+fn readAfterFailure() -> i64 { return failed.snapshot<i64>() }
+export fn writeSlotProbe() -> i64 {
+    print(successfulWrite())
+    var worker = go failWriter()
+    match (worker.awaitResult()) {
+        TaskResult.Panic { info } => print(info.code),
+        _ => print("unexpected"),
+    }
+    print(slotProbe.get())
+    return readAfterFailure()
+}
 export fn runSlotProbe() -> i64 {
     var reader = go readSlotProbe()
     return await reader + slotProbe.get() - 41
@@ -62,12 +79,29 @@ def main():
         built = proc.run([native], cwd=work, env=env, timeout=30)
         assert built.ok and vm.stdout == built.stdout == b"42\n", (vm.stdout, built.stdout, built.stderr)
 
+        source.write_text("import { writeSlotProbe } from sync\nprint(writeSlotProbe())\n", encoding="utf-8")
+        run("check", source)
+        vm = run("run", source)
+        run("build", "--native", source, "-o", native)
+        built = proc.run([native], cwd=work, env=env, timeout=30)
+        assert built.ok and vm.stdout == built.stdout == b"48\n420\n43\n47\n", (vm.stdout, built.stdout, built.stderr)
+
         source.write_text("fn hold(s: __ProtectedSlotStorage) {}\n", encoding="utf-8")
         run("check", source, expected=b"internal to the standard module")
         imposter = work / "sync/sync.xr"
         imposter.parent.mkdir()
         imposter.write_text(PROBE, encoding="utf-8")
         run("check", imposter, expected=b"internal to the standard module")
+
+        module.write_bytes(original + b"""
+fn invalidWrite(v: i64) -> i64 { return v }
+export fn runSlotProbe() -> i64 {
+    const slot = __ProtectedSlotStorage(1)
+    return slot.withWrite<i64>(invalidWrite)
+}
+""")
+        source.write_text("import { runSlotProbe } from sync\nprint(runSlotProbe())\n", encoding="utf-8")
+        run("check", source, expected=b"one exact ref payload callback")
 
         module.write_bytes(original + b"""
 class _MutableSlotPayload {

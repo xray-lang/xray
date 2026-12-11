@@ -941,6 +941,14 @@ static void protected_slot_operations(XrLirModule *module, XrLirType slot_type) 
     ops[1].view.operands = &initial.id;
     CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
     ops[1].view.operands = argument;
+    XrLirInstructionView snapshot = ops[1].view;
+    const uint32_t invalid_call[] = {initial.id, created.id};
+    ops[1].view.op = XR_LIR_PROTECTED_I64_CALL;
+    ops[1].view.operand_count = 2;
+    ops[1].view.operands = invalid_call;
+    ops[1].view.source = (XrLirSource){.path="slot.xr", .path_length=7, .line=1, .column=1, .end_line=1, .end_column=2};
+    CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
+    ops[1].view = snapshot;
     ops[0].view.callee = function.id;
     CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
     ops[0].view.callee = 0;

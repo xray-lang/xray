@@ -431,9 +431,26 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
             return XR_XIR_BAD_TYPE;
     }
     uint32_t caller_id = (uint32_t) (function - module->functions);
-    if (op->op == XR_XIR_PROTECTED_SLOT_NEW || op->op == XR_XIR_PROTECTED_SLOT_READ) {
+    if (op->op == XR_XIR_PROTECTED_SLOT_NEW || op->op == XR_XIR_PROTECTED_SLOT_READ || op->op == XR_XIR_PROTECTED_SLOT_REF) {
         if (op->args[0] >= (uint64_t)function->parameter_count + function->instruction_count) return XR_XIR_BAD_VALUE;
         XrXirType storage = op->op == XR_XIR_PROTECTED_SLOT_NEW ? op->type : xr_xir_operand_type(function, op->args[0]);
+        if (op->op == XR_XIR_PROTECTED_SLOT_REF) {
+            if (!xr_xir_type_is_cell(module->types, op->type) || instruction_index + 1 >= block->first + block->count)
+                return XR_XIR_BAD_TYPE;
+            const XrXirInstruction *use = op + 1;
+            if (use->op != XR_XIR_CALL_INDIRECT || use->args[1] != 1 || !function->operands ||
+                use->args[0] >= function->operand_count ||
+                function->operands[use->args[0]] != function->parameter_count + instruction_index ||
+                use->immediate < 0 || (uint64_t)use->immediate >= (uint64_t)function->parameter_count + instruction_index)
+                return XR_XIR_BAD_STRUCTURE;
+            const XrXirTypeNode *signature = xr_xir_callable_signature(module->types,
+                xr_xir_operand_type(function, (uint32_t)use->immediate));
+            if (!signature || signature->parameter_count != 1 || !signature->parameters ||
+                signature->parameters[0].mode != XR_PARAM_REF || signature->parameters[0].escaping ||
+                signature->parameters[0].type != op->type || signature->element != XR_XIR_NEVER ||
+                (signature->flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST)))
+                return XR_XIR_BAD_TYPE;
+        }
         const XrXirDeclarations *decls = module->declarations;
         if (op->args[1] || op->immediate || op->targets[0] || op->targets[1] ||
             op->type_arguments[0] || op->type_arguments[1] || !decls || !decls->functions || !decls->modules ||
@@ -925,6 +942,9 @@ static XrXirStatus value_use(const XrXirFunction *function, const Graph *graph,
     if (function->instructions[definition].type != expected)
         return XR_XIR_BAD_TYPE;
     uint32_t from = graph->owner[definition], to = graph->owner[instruction];
+    if (function->instructions[definition].op == XR_XIR_PROTECTED_SLOT_REF &&
+        (from != to || instruction != definition + 1 || function->instructions[instruction].op != XR_XIR_CALL_INDIRECT))
+        return XR_XIR_BAD_VALUE;
     if (from == to)
         return definition < instruction ? XR_XIR_OK : XR_XIR_BAD_DOMINANCE;
     uint64_t bits = graph->dominators[(size_t) to * graph->words + from / 64];
@@ -1443,9 +1463,10 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
             (op->op == XR_XIR_NULLABLE_UNWRAP && xr_xir_nullable_element(context->module->types, expected) != op->type))
             return XR_XIR_BAD_TYPE;
     }
-    if (op->op == XR_XIR_PROTECTED_SLOT_NEW || op->op == XR_XIR_PROTECTED_SLOT_READ) {
+    if (op->op == XR_XIR_PROTECTED_SLOT_NEW || op->op == XR_XIR_PROTECTED_SLOT_READ || op->op == XR_XIR_PROTECTED_SLOT_REF) {
         expected = xr_xir_operand_type(function, op->args[0]);
         XrXirType payload = op->op == XR_XIR_PROTECTED_SLOT_NEW ? expected : op->type;
+        if (op->op == XR_XIR_PROTECTED_SLOT_REF) payload = xr_xir_cell_element(context->module->types, payload);
         XrXirStatus status = xr_xir_compile_type_constraints(&context->remaining, context->module,
             context->location.function, payload, (XrXirConstraint){.markers=XR_XIR_CONSTRAINT_SENDABLE});
         if (status != XR_XIR_OK) return status;
