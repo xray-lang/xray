@@ -244,7 +244,7 @@ def main() -> None:
             ("root_callable_main_erasure_rejected", b"a main function value requires a main function type"),
             ("root_callable_sendable_root_rejected", b"root execution effect exceeds its declared callable bound"),
             ("root_callable_sendable_array_rejected", b"root execution effect exceeds its declared callable bound"),
-            ("root_callable_sendable_suspend_rejected", b"declared no_suspend function may suspend"),
+            ("root_callable_explicit_nosuspend_suspend_rejected", b"declared no_suspend function may suspend"),
             ("root_generic_identity", b"GO target requires the current instance root execution"),
             ("root_generic_forward", b"GO target requires the current instance root execution"),
             ("root_generic_array", b"GO target requires the current instance root execution"),

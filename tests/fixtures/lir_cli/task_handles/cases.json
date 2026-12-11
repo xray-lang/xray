@@ -1,4 +1,8 @@
 {
+  "cancel_in_suspending_callback": {"exit": 0, "stdout": "41\n3\n42\n3\ntrue\n", "stderr": ""},
+  "suspending_worker_callbacks": {"exit": 0, "stdout": "45\n54\n", "stderr": ""},
+  "suspending_local_captures": {"exit": 0, "stdout": "42\n42\ntrue\n", "stderr": ""},
+  "suspending_local_static": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "scalar_worker_callback": {"exit": 0, "stdout": "45\n54\n", "stderr": ""},
   "cancel_worker_callback": {"exit": 0, "stdout": "3\n3\ntrue\n", "stderr": ""},
   "named_worker_callbacks": {"exit": 0, "stdout": "110\n1001\n101\n42\n", "stderr": ""},

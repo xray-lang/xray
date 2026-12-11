@@ -991,7 +991,9 @@ static void c_task_frame(LirC *c) {
          * reconstructed from the same frame after reattaching it. */
         bool local_array_cell = type == XR_LIR_ARRAY_CELL && binding == XR_LIR_HOME_BINDING_LOCAL;
         bool local_class_cell = binding == XR_LIR_HOME_BINDING_LOCAL && xr_lir_class_ref_payload(c->request->module, type);
-        bool aggregate_home = aggregate && !owners && c->homes &&
+        bool owned_callable = c->homes && c_callable_type(c, type, NULL) &&
+            c->homes->values[id].transport == XR_LIR_CALLABLE_TRANSPORT_OWNED;
+        bool aggregate_home = (aggregate || owned_callable) && !owners && c->homes &&
             (c->homes->values[id].owner_count || c->homes->values[id].value_home) &&
             !c->homes->values[id].parameter && !c->homes->values[id].landing && c->homes->values[id].offset != SIZE_MAX;
         if (c->task_live[id].spilled && (local_array_cell || local_class_cell || aggregate_home)) {
