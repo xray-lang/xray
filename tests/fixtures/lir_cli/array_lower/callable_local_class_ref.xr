@@ -15,8 +15,18 @@ fn named(conn: ref Connection) {
     conn = Connection(13)
 }
 
+enum Failure { Rejected }
+
+fn fail() throws(Failure) { throw Failure.Rejected }
+
+fn catchFailure(conn: ref Connection) {
+    conn = Connection(18)
+    try { fail() } catch (e: Failure) { print("caught") }
+}
+
 fn exercise(number: i64) {
     dispatch(named)
+    dispatch(catchFailure)
     dispatch(fn(conn: ref Connection) {
         conn = Connection(number)
     })

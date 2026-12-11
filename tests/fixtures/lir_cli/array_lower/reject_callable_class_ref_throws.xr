@@ -1,0 +1,14 @@
+enum Failure { Rejected }
+final class Connection { number: i64; init() { this.number = 0 } }
+
+fn call(handler: escaping fn(ref Connection)) {
+    var local = Connection()
+    handler(ref local)
+}
+
+fn rejecting(conn: ref Connection) throws(Failure) {
+    conn.number = 1
+    throw Failure.Rejected
+}
+
+call(rejecting)

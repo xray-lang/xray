@@ -94,6 +94,7 @@ def main() -> None:
         "reject_class_owned_class_field_type": b"expression cannot satisfy its declared type",
         "reject_class_scalar_field_const": b"field access is not permitted",
         "reject_callable_class_ref_module": b"ref of module binding `sharedConnection` conflicts with unknown module access",
+        "reject_callable_class_ref_throws": b"callable conversion may only weaken its outer execution contract",
         "reject_callable_class_ref_transfer": b"is a function value, which is not Sendable",
         "reject_class_state_ref_const": b"ref argument requires a mutable stored binding",
         "reject_class_state_ref_type": b"expression cannot satisfy its declared type",
