@@ -7,7 +7,7 @@
  */
 /* Lexical use belongs to each SSA value even when its bytes borrow an earlier
  * home. These temporary CFG facts never become runtime owner slots. */
-typedef struct RbcFunctionFlow { uint32_t scope; uint8_t storage; bool static_task_function; } RbcFunctionFlow;
+typedef struct RbcFunctionFlow { uint32_t scope; uint8_t storage; bool worker_function; } RbcFunctionFlow;
 static size_t rbc_flow_function_offset(const XrRbcModule *module, const XrRbcFunction *function) {
     size_t homes = function->aggregate_value_count + function->environment_count;
     if (homes < function->aggregate_value_count) return SIZE_MAX;

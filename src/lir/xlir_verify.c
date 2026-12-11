@@ -2042,16 +2042,26 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (mixed_parameters && xr_lir_task_callable_argument(m, actual->type)) {
                 uint32_t value = v->operands[a + prefix];
                 const XrLirInstructionView *origin = xr_lir_internal_value_definition(f, value);
-                while (origin && origin->op == XR_LIR_FUNCTION_WEAKEN && origin->operand_count == 1 &&
-                    origin->operands[0] < value) {
-                    value = origin->operands[0];
+                while (origin) {
+                    uint32_t source;
+                    if (origin->op == XR_LIR_FUNCTION_WEAKEN && origin->operand_count == 1)
+                        source = origin->operands[0];
+                    else if (origin->op == XR_LIR_FUNCTION_BIND && origin->operand_count == 2)
+                        source = origin->operands[1];
+                    else break;
+                    if (!source || source >= value) goto invalid;
+                    value = source;
                     origin = xr_lir_internal_value_definition(f, value);
                 }
                 XrLirCallableType signature;
                 if (xr_lir_callable_type_view(m, actual->type, &signature) != XR_LIR_OK ||
                     (signature.flags & XR_LIR_CALLABLE_C_ABI) || v->op != XR_LIR_GO ||
                     (v->bits & ~((uint64_t)XR_LIR_GO_MAY_SUSPEND)) ||
-                    !origin || origin->op != XR_LIR_FUNCTION_REF || origin->operand_count) goto invalid;
+                    !origin || origin->op != XR_LIR_FUNCTION_REF) goto invalid;
+                for (uint32_t p = 0; p < origin->operand_count; ++p) {
+                    uint32_t capture_value = origin->operands[p];
+                    if (!capture_value || capture_value > f->value_count || f->values[capture_value - 1].type != XR_LIR_I64) goto invalid;
+                }
                 continue;
             }
             if (xr_lir_channel_endpoint(actual->type) || ((actual->type == XR_LIR_STRING || xr_lir_task_atomic_argument(actual->type) ||

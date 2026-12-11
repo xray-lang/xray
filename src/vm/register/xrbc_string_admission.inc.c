@@ -31,7 +31,7 @@ static bool rbc_task_state(uint8_t state) { return state == RBC_TASK_OWNED || st
  * each held word requires its element width. Any other write ends it. */
 static bool rbc_held_state(uint8_t state) { return state == RBC_HELD_WIDE || state == RBC_HELD_BYTE; }
 typedef struct RbcSpillState { uint32_t origin; uint8_t state; } RbcSpillState;
-typedef struct RbcValueEdgeState { RbcSpillState value; uint32_t scope; bool static_task_function; } RbcValueEdgeState;
+typedef struct RbcValueEdgeState { RbcSpillState value; uint32_t scope; bool worker_function; } RbcValueEdgeState;
 typedef enum RbcScopePipeFailure {
     RBC_SCOPE_PIPE_CLEAR, RBC_SCOPE_PIPE_PROCESS, RBC_SCOPE_PIPE_CAPTURED,
     RBC_SCOPE_PIPE_FIRST_CLOSED, RBC_SCOPE_PIPE_BOTH_CLOSED
@@ -664,13 +664,13 @@ static bool rbc_string_merge(RbcStringAdmission *to, const RbcStringAdmission *f
         RbcFunctionFlow a=to_functions[v],b=from_functions[v],merged={0};
         if (a.storage && b.storage) {
             merged.storage=a.storage>b.storage ? a.storage : b.storage;
-            merged.static_task_function = a.static_task_function && b.static_task_function;
+            merged.worker_function = a.worker_function && b.worker_function;
             XrRbcFunctionScopes shape=rbc_function_scopes(from->module,from->function);
             if (rbc_scope_contains(shape,a.scope,b.scope)) merged.scope=b.scope;
             else if (rbc_scope_contains(shape,b.scope,a.scope)) merged.scope=a.scope;
             else return false;
         }
-        if (merged.storage!=a.storage || merged.scope!=a.scope || merged.static_task_function!=a.static_task_function) { to_functions[v]=merged; *changed=true; }
+        if (merged.storage!=a.storage || merged.scope!=a.scope || merged.worker_function!=a.worker_function) { to_functions[v]=merged; *changed=true; }
     }
     for (size_t n = 0; n < from->function->aggregate_value_count; ++n) {
         uint8_t initialized = to->aggregates[n] & from->aggregates[n];

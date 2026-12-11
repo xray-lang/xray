@@ -100,7 +100,7 @@ static void environment_submit_swapped(void *context) {
     EnvironmentCall *call = context;
     XrtFunction swapped = call->escaped[1];
     swapped.entry = call->escaped[0].entry;
-    const XrtTaskArgument argument = {.kind=XRT_TASK_ARGUMENT_STATIC_FUNCTION, .as.function=&swapped};
+    const XrtTaskArgument argument = {.kind=XRT_TASK_ARGUMENT_FUNCTION, .as.function=&swapped};
     (void)xrt_native_task_spawn_arguments(environment_unexpected_worker, &argument, 1, 1, NULL, 0);
     ++call->after;
 }

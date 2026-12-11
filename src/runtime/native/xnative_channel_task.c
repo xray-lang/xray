@@ -107,21 +107,27 @@ static bool task_argument_scalar(XrtTaskArgumentKind kind) {
     return kind == XRT_TASK_ARGUMENT_I64 || kind == XRT_TASK_ARGUMENT_BOOL;
 }
 static XrtManagedHeader *task_argument_owner(const XrtTaskArgument *stored) {
-    return stored->kind == XRT_TASK_ARGUMENT_STATIC_FUNCTION ?
+    return stored->kind == XRT_TASK_ARGUMENT_FUNCTION ?
         xrt_task_argument_function(stored)->owner : stored->as.managed;
 }
 
-static bool task_static_function_matches(const XrtFunction *binding) {
+static bool task_function_matches(const XrtFunction *binding) {
     XrtEnvironmentBorrow environment = {0};
     XrtValuePlanSpec shape, signature;
-    return binding && binding->entry && binding->owner &&
-        xrt_environment_borrow_owned(binding->owner, &environment) == XRT_MANAGED_OK &&
-        binding->environment == (uintptr_t)environment.payload &&
-        xrt_value_plan_matches_native_entry(environment.plan, binding->entry) &&
-        xrt_value_plan_view(environment.plan, &shape) == XRT_MANAGED_OK &&
-        shape.kind == XRT_VALUE_ENVIRONMENT && !shape.capture_count &&
-        xrt_value_plan_view(shape.entry.signature, &signature) == XRT_MANAGED_OK &&
-        !(signature.signature.flags & XRT_VALUE_C_ABI);
+    if (!binding || !binding->entry || !binding->owner ||
+        xrt_environment_borrow_owned(binding->owner, &environment) != XRT_MANAGED_OK ||
+        binding->environment != (uintptr_t)environment.payload ||
+        !xrt_value_plan_matches_native_entry(environment.plan, binding->entry) ||
+        xrt_value_plan_view(environment.plan, &shape) != XRT_MANAGED_OK ||
+        shape.kind != XRT_VALUE_ENVIRONMENT ||
+        xrt_value_plan_view(shape.entry.signature, &signature) != XRT_MANAGED_OK ||
+        (signature.signature.flags & XRT_VALUE_C_ABI)) return false;
+    for (size_t p = 0; p < shape.capture_count; ++p) {
+        XrtValuePlanSpec capture;
+        if (xrt_value_plan_view(shape.captures[p].type, &capture) != XRT_MANAGED_OK ||
+            capture.kind != XRT_VALUE_I64) return false;
+    }
+    return true;
 }
 
 static void drop_task_arguments(void *context) {
@@ -179,7 +185,7 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
     XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
     size_t bytes = overhead + count * sizeof(XrtTaskArgument);
     for (uint32_t i = 0; i < count; ++i) {
-        if (borrowed[i].kind != XRT_TASK_ARGUMENT_STATIC_FUNCTION) continue;
+        if (borrowed[i].kind != XRT_TASK_ARGUMENT_FUNCTION) continue;
         if (bytes > SIZE_MAX - sizeof(XrtFunction)) xrt_native_managed_failure(XRT_MANAGED_OVERFLOW,source);
         bytes += sizeof(XrtFunction);
     }
@@ -206,8 +212,8 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
                 drop_task_arguments(values);
                 xrt_native_managed_failure(status,source);
             }
-        } else if (value.kind == XRT_TASK_ARGUMENT_STATIC_FUNCTION) {
-            if (!task_static_function_matches(value.as.function)) status = XRT_MANAGED_ARGUMENT;
+        } else if (value.kind == XRT_TASK_ARGUMENT_FUNCTION) {
+            if (!task_function_matches(value.as.function)) status = XRT_MANAGED_ARGUMENT;
             else if (!xrt_managed_retain(value.as.function->owner)) status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {
                 drop_task_arguments(values);

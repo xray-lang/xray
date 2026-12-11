@@ -2790,9 +2790,7 @@ static XrtManagedStatus rbc_capture_arguments(XrRbcStack *stack, RbcValueActivat
                 if (status == XRT_MANAGED_OK) status = rbc_value_function_target(args->root->module, stack,
                     bindings, rbc_value_signature(args->root->module, worker, worker->parameters[p]), &call);
                 if (status == XRT_MANAGED_OK && (call.entry != received.entry ||
-                    call.entry->kind != XR_RBC_CALLABLE_ENTRY_CODE ||
-                    args->root->module->functions[received.function].capture_count ||
-                    args->root->module->functions[received.function].state_capture)) status = XRT_MANAGED_ARGUMENT;
+                    !rbc_worker_callback_entry(args->root->module, call.entry))) status = XRT_MANAGED_ARGUMENT;
                 if (status == XRT_MANAGED_OK) {
                     header = bindings->owner;
                     arg->function = bindings++;

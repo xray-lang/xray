@@ -1273,7 +1273,7 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, const
     for (uint32_t a = 0; a < v->operand_count; ++a) {
         if (a) c_text(c, ", ");
         if (xr_lir_task_callable_argument(c->request->module, types[a])) {
-            c_text(c, "{.kind=XRT_TASK_ARGUMENT_STATIC_FUNCTION, .as.function=(const XrtFunction[]){");
+            c_text(c, "{.kind=XRT_TASK_ARGUMENT_FUNCTION, .as.function=(const XrtFunction[]){");
             c_value(c, v->operands[a]);
             c_text(c, "}}");
             continue;

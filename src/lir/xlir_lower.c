@@ -3730,9 +3730,16 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                     value = origin->args[0];
                     origin = lower_place_definition(f, value);
                 }
-                if (!origin || origin->op != XR_XIR_FUNCTION_REF || origin->args[1] ||
-                    lower_hidden_state(c, (uint32_t)origin->immediate))
+                if (!origin || origin->op != XR_XIR_FUNCTION_REF || origin->immediate < 0 ||
+                    (uint64_t)origin->immediate >= c->source->function_count ||
+                    lower_hidden_state(c, (uint32_t)origin->immediate) || origin->args[0] > f->operand_count ||
+                    origin->args[1] > f->operand_count - origin->args[0])
                     return lower_unsupported(c, "worker callable environment");
+                for (uint32_t capture = 0; capture < origin->args[1]; ++capture) {
+                    uint32_t incoming = f->operands[origin->args[0] + capture];
+                    if (xr_xir_operand_type(f, incoming) != XR_XIR_I64)
+                        return lower_unsupported(c, "worker callable capture type");
+                }
                 continue;
             }
             if (lower_net_launch_move(c, op, a, lower_place_definition(f, value))) continue;

@@ -1,4 +1,6 @@
 {
+  "scalar_worker_callback": {"exit": 0, "stdout": "45\n54\n", "stderr": ""},
+  "cancel_worker_callback": {"exit": 0, "stdout": "3\n3\ntrue\n", "stderr": ""},
   "named_worker_callbacks": {"exit": 0, "stdout": "110\n1001\n101\n42\n", "stderr": ""},
   "reject_worker_callback_root": {"source_error": ":4:18: error: function body's root execution effect exceeds its declared callable bound"},
   "reject_worker_plain_callback": {"source_error": ":3:18: error: the Task argument `callback` must be Sendable: `fn() -> i64` is a function value, which is not Sendable"},

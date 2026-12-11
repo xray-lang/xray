@@ -247,6 +247,18 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
         !type->dynamic_owners && home->owner_count==type->owned_count && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
             (!home->owner_count || (home->temporary_offset!=SIZE_MAX && home->temporary_first_owner<code->homes->frame.slot_count))));
 }
+static bool rbc_worker_callback_entry(const XrRbcModule *module, const XrRbcCallableEntry *entry) {
+    if (!entry || entry->kind != XR_RBC_CALLABLE_ENTRY_CODE || entry->physical_function >= module->function_count)
+        return false;
+    const XrRbcFunction *target = &module->functions[entry->physical_function];
+    if (target->state_capture || !target->callable || target->callable > module->callable_type_count ||
+        (module->callable_types[target->callable - 1].flags & XR_LIR_CALLABLE_C_ABI)) return false;
+    for (uint32_t p = 0; p < target->capture_count; ++p)
+        if (target->captures[p].kind != XR_RBC_CALLABLE_SCALAR || target->captures[p].type != XR_POD_I64)
+            return false;
+    return true;
+}
+
 static bool rbc_task_argument(const XrRbcModule *module, const XrRbcValueCode *code, uint32_t value) {
     XrtValueKind kind=rbc_value_kind(module,code,value);
     if (kind == XRT_VALUE_FUNCTION) return rbc_value_function(module, code, value, false);
