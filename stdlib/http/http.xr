@@ -954,7 +954,7 @@ fn _serveHttpConnection(
 ) -> bool {
     var live = conn
     defer {
-        try { net.close(live) } catch (e) {}
+        net.close(live)
     }
     // Byte accumulation with a consumed-offset cursor: chunk pushes are
     // amortized O(1) and pipelined requests advance `start` without copying
