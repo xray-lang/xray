@@ -421,8 +421,9 @@ XRAY_API XrtExec *xrt_exec_current(void) {
 }
 
 /* Never bound and without a failure record, so publishing into it fails its
- * check; generated code only reads its OK status. */
-static XrtExecutionBinding unbound_execution;
+ * check. Generated code reads its status, and a business error sets and
+ * clears it, so each thread has its own. */
+static XR_THREAD_LOCAL XrtExecutionBinding unbound_execution;
 XRAY_API XrtExec *xrt_exec_boundary(void) {
     return current_execution ? &current_execution->exec : &unbound_execution.exec;
 }

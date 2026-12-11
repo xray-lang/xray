@@ -848,7 +848,8 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_text(c, "    if (xrl_frame) { XrtManagedStatus status = xrt_managed_frame_leave(xrl_root, xrl_frame);\n");
         c_text(c, "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
         c_owned_source(c, source);
-        c_text(c, "); }\n    return UINT8_C(1);\n");
+        c_text(c, "); }\n");
+        c_error_return(c);
         return true;
     }
     if (xr_lir_function_exit(v->op)) c_values_leave(c, source);

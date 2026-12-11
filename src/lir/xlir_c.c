@@ -1469,6 +1469,32 @@ static bool c_status_signature(LirC *c, uint32_t id) {
     xr_lir_function_view(c->request->module, (XrLirFunction){c->request->module, id}, &view);
     return !view.error && !c_values_owned_type(c, view.result) && !c_slice_type(c, view.result);
 }
+/* A definition with a business error whose success value fits the return
+ * register takes the same context: its body returns the value and leaves an
+ * error as status 1 with the error in the caller's slot. Its usual entry
+ * keeps the status-byte signature that function values, tasks and callers
+ * without the context use. */
+static bool c_error_twin(LirC *c, uint32_t id) {
+    const XrLirFunctionData *f = &c->request->module->functions[id - 1];
+    if (!c->runtime || f->kind != XR_LIR_FUNCTION_DEFINITION || c_compact_task(c, id) || c_task_step(c, id) ||
+        c_strict_utf8_function(c, id))
+        return false;
+    XrLirFunctionView view;
+    xr_lir_function_view(c->request->module, (XrLirFunction){c->request->module, id}, &view);
+    return view.error && !c_status_result_point(c, view.result) && !c_slice_type(c, view.result);
+}
+/* Whether the body takes the execution context as its first parameter. */
+static bool c_exec_form(LirC *c, uint32_t id) {
+    return c_status_signature(c, id) || c_error_twin(c, id);
+}
+/* Leaves with the business error already in the caller's slot. */
+static void c_error_return(LirC *c) {
+    if (!c_error_twin(c, c->function.id)) { c_text(c, "    return UINT8_C(1);\n"); return; }
+    c_text(c, "    xrl_exec->status = XRT_STATUS_ERROR;\n");
+    if (c->view.result == XR_LIR_UNIT) c_text(c, "    return;\n");
+    else c_format(c, "    { %s xrl_zero; memset(&xrl_zero, 0, sizeof(xrl_zero)); return xrl_zero; }\n",
+        c_type(c, c->view.result));
+}
 static void c_parameters(LirC *c) {
     for (uint32_t p = 0; p < c->view.parameter_count && c->status == XR_LIR_C_OK; ++p) {
         if (p)
@@ -1541,10 +1567,11 @@ static void c_signature(LirC *c, bool definition) {
     }
     if (c_values_signature(c, definition)) return;
     XR_DCHECK(c_type(c, c->view.result) != NULL, "function result passed scalar admission");
-    if (c_status_signature(c, c->function.id)) {
+    if (c_exec_form(c, c->function.id)) {
         c_format(c, "static %s xrl_f%" PRIu32 "_s(XrtExec *xrl_exec%s", c_type(c, c->view.result), c->function.id,
             c->view.parameter_count ? ", " : "");
         c_parameters(c);
+        if (c->view.error) c_format(c, ", %s *xrl_error", c_type(c, c->view.error));
         c_text(c, definition ? ") {\n" : ");\n");
         if (definition) return;
     }
@@ -1564,8 +1591,30 @@ static void c_signature(LirC *c, bool definition) {
     }
     c_text(c, definition ? ") {\n" : ");\n");
 }
+/* The usual entry of a function with a business error and the context: the
+ * status-byte signature, with a panic or a fatal failure raised. */
+static void c_error_entry(LirC *c) {
+    bool unit = c->view.result == XR_LIR_UNIT;
+    c_text(c, "static uint8_t ");
+    c_function_name(c, c->function.id);
+    c_text(c, "(");
+    c_parameters(c);
+    if (c->view.parameter_count) c_text(c, ", ");
+    if (!unit) c_format(c, "%s *xrl_success, ", c_type(c, c->view.result));
+    c_format(c, "%s *xrl_error) {\n    XrtExec *xrl_exec = xrt_exec_boundary();\n    ", c_type(c, c->view.error));
+    if (!unit) c_format(c, "%s xrl_result = ", c_type(c, c->view.result));
+    c_format(c, "xrl_f%" PRIu32 "_s(xrl_exec", c->function.id);
+    for (uint32_t p = 0; p < c->view.parameter_count; ++p)
+        c_format(c, ", %s%" PRIu32, c_indirect_parameter(c, c->view.parameter_types[p]) ? "arg" : "p", p);
+    c_text(c, ", xrl_error);\n"
+        "    if (xrl_exec->status == XRT_STATUS_ERROR) { xrl_exec->status = XRT_STATUS_OK; return UINT8_C(1); }\n"
+        "    if (xrl_exec->status != XRT_STATUS_OK) xrt_exec_leave(xrl_exec);\n");
+    if (!unit) c_text(c, "    *xrl_success = xrl_result;\n");
+    c_text(c, "    return UINT8_C(0);\n}\n\n");
+}
 /* The usual entry of a function with a status signature. */
 static void c_status_entry(LirC *c) {
+    if (c->view.error) { c_error_entry(c); return; }
     if (c->runtime || c->function.id != c->request->entry.id)
         c_text(c, "static ");
     bool unit = c->view.result == XR_LIR_UNIT;
@@ -1586,7 +1635,7 @@ static void c_status_entry(LirC *c) {
 /* Leaves through a failure landing that every edge reaches only after a
  * callee that cannot fail. The value is never observed. */
 static void c_dead_return(LirC *c) {
-    if (c->view.error) c_text(c, "    return UINT8_C(0);\n");
+    if (c->view.error && !c_error_twin(c, c->function.id)) c_text(c, "    return UINT8_C(0);\n");
     else if (c->view.result == XR_LIR_UNIT || c_values_owned_type(c, c->view.result) ||
         c_slice_type(c, c->view.result)) c_text(c, "    return;\n");
     else if (!c->runtime) c_text(c, "    return 0;\n");
@@ -1717,9 +1766,10 @@ static void c_declarations(LirC *c) {
     c_format(c, "    (void)&v%" PRIu32 ";\n", c->scratch);
     for (uint32_t p = 0; p < c->view.parameter_count && c->status == XR_LIR_C_OK; ++p)
         if (!c_landing_formal(c, p)) c_format(c, "    (void)p%" PRIu32 ";\n", p);
-    if (c_status_signature(c, c->function.id)) c_text(c, "    (void)xrl_exec;\n");
+    if (c_exec_form(c, c->function.id)) c_text(c, "    (void)xrl_exec;\n");
     if (c->view.error && !c_task_step(c,c->function.id)) {
-        if (c->view.result!=XR_LIR_UNIT && !c_values_owned_type(c,c->view.result))
+        if (c->view.result!=XR_LIR_UNIT && !c_values_owned_type(c,c->view.result) &&
+            !c_error_twin(c, c->function.id))
             c_text(c,"    (void)xrl_success;\n");
         c_text(c,"    (void)xrl_error;\n");
     }
@@ -1911,7 +1961,7 @@ static void c_conditional(LirC *c, const XrLirInstructionView *v) {
 
 /* The execution context: the parameter of a status signature, else fetched. */
 static const char *c_exec(LirC *c) {
-    return c_status_signature(c, c->function.id) ? "xrl_exec" : "xrt_exec_current()";
+    return c_exec_form(c, c->function.id) ? "xrl_exec" : "xrt_exec_current()";
 }
 /* The status value of the failure edge after the current instruction, or 0.
  * The failure point writes it; FAIL_STATUS itself emits nothing. */
@@ -2009,6 +2059,28 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         c_text(c,"        }\n");
         c_edge(c,&v->edges[1],2,source,1);
         c_text(c,"    }\n");
+        return;
+    }
+    /* A caller holding the context calls the body that returns its value and
+     * reads the status: an error takes the error edge and is cleared there,
+     * a panic or a fatal failure still leaves through the context. */
+    if (!indirect && c_error_twin(c, v->callee) && c_exec_form(c, c->function.id) && !c_task_call_site(c, v)) {
+        if (!error_home)
+            c_format(c,"    v%" PRIu32 " = (%s){0};\n",failure.parameters[0],c_type(c,callee.error));
+        c_text(c, "    ");
+        if (callee.result != XR_LIR_UNIT) c_format(c, "v%" PRIu32 " = ", normal.parameters[0]);
+        c_format(c, "xrl_f%" PRIu32 "_s(xrl_exec", v->callee);
+        for (uint32_t a = 0; a < v->operand_count; ++a) {
+            c_text(c, ", ");
+            c_call_argument(c, callee.parameter_types[a], v->operands[a]);
+        }
+        c_text(c, ", &");
+        c_value(c, failure.parameters[0]);
+        c_text(c, ");\n    if (xrl_exec->status == XRT_STATUS_OK) {\n");
+        c_edge(c, &v->edges[0], 1, source, xr_lir_edge_parameter_offset(v, 0));
+        c_text(c, "    }\n    if (xrl_exec->status != XRT_STATUS_ERROR) xrt_exec_leave(xrl_exec);\n"
+            "    xrl_exec->status = XRT_STATUS_OK;\n");
+        c_edge(c, &v->edges[1], 2, source, xr_lir_edge_parameter_offset(v, 1));
         return;
     }
     /* The callee writes one output. Initialize the private receivers because
@@ -3047,7 +3119,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             const bool package = callee.kind == XR_LIR_FUNCTION_EXTERNAL &&
                 callee.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64;
             /* Only a caller holding the context calls the status signature. */
-            const bool status_call = c_status_signature(c, v->callee) && c_status_signature(c, c->function.id) &&
+            const bool status_call = c_status_signature(c, v->callee) && c_exec_form(c, c->function.id) &&
                 !c_task_call_site(c, v);
             if (package) c_text(c, callee.package_blocks ? "xrt_package_call_blocking_i64" : "xrt_package_call_i64");
             else if (math_lerp) c_text(c, "xray_stdlib_math_lerp");
@@ -3108,13 +3180,14 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_RETURN_ERROR:
             c_text(c,"    *xrl_error = ");
             c_value(c,v->operands[0]);
-            c_text(c,";\n    return UINT8_C(1);\n");
+            c_text(c, ";\n");
+            c_error_return(c);
             break;
         case XR_LIR_CONDBR:
             c_conditional(c, v);
             break;
         case XR_LIR_RET:
-            if (c->view.error) {
+            if (c->view.error && !c_error_twin(c, c->function.id)) {
                 if (v->operand_count) {
                     c_text(c,"    *xrl_success = ");
                     c_value(c,v->operands[0]);
@@ -3136,7 +3209,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
             const XrLirInstructionView *point = &block->instructions[c->instruction - 2].view;
             if (point->op != XR_LIR_CALL) break;
-            if (c_status_signature(c, point->callee) && c_status_signature(c, c->function.id) &&
+            if (c_status_signature(c, point->callee) && c_exec_form(c, c->function.id) &&
                 !c_task_call_site(c, point))
                 c_format(c, "    v%" PRIu32 " = xrl_exec->status;\n", v->result);
             else
@@ -3153,7 +3226,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             if (!c_landing_live(c, c->block) && !c_task_step(c, c->function.id) &&
                 !c_compact_task(c, c->function.id))
                 c_dead_return(c);
-            else if (!c_status_signature(c, c->function.id))
+            else if (!c_exec_form(c, c->function.id))
                 c_text(c, "    xrt_exec_leave(xrt_exec_current());\n");
             else if (c->view.result == XR_LIR_UNIT)
                 c_text(c, "    return;\n");
@@ -3465,7 +3538,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         if (c->cold_length) c_bytes(c, c->cold, c->cold_length);
         XR_DCHECK(c->status != XR_LIR_C_OK || !c->binding_prepare_deferred, "deferred string bindings are prepared");
         c_text(c, "}\n\n");
-        if (c_status_signature(c, c->function.id)) c_status_entry(c);
+        if (c_exec_form(c, c->function.id)) c_status_entry(c);
         xr_compile_resources_free(c->task_live); c->task_live = NULL;
         xr_compile_resources_free(c->task_spills); c->task_spills = NULL;
         xr_lir_loop_reads_free(&c->loop_reads);
