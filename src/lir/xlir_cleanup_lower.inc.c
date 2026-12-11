@@ -255,6 +255,13 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
         return lower_cleanup_cell(c, op->type) || lower_type(c, op->type) == XR_LIR_ARRAY_CELL;
     case XR_XIR_CELL_READ: {
         XrXirType type = xr_xir_operand_type(f, op->args[0]);
+        const XrXirInstruction *cell = lower_place_definition(f, op->args[0]);
+        if (cell && cell->op == XR_XIR_CELL_NEW && cell->args[0] < f->parameter_count &&
+            cell->type == type && xr_xir_cell_element(c->source->types, type) == op->type &&
+            f->parameters[cell->args[0]] == op->type &&
+            xr_xir_declared_parameter_mode(c->source->types, op->type, f->consume_parameters,
+                f->consume_parameter_count, cell->args[0]) == XR_PARAM_READ &&
+            lower_net_task_argument(c, op->type, lower_type(c, op->type))) return true;
         return lower_cleanup_cell(c, type) || lower_type(c, type) == XR_LIR_ARRAY_CELL;
     }
     case XR_XIR_CELL_WRITE:

@@ -1,0 +1,19 @@
+import net
+fn closeListener(listener: net.NetListener, done: Sender<i64>) {
+    net.close(listener)
+    done.send(41)
+}
+fn queue(listener: move net.NetListener, done: Sender<i64>) {
+    var live = listener
+    defer { print("released") }
+    go(main) closeListener(live, done)
+}
+fn run() throws(net.NetError) {
+    var listener = net.listen(0, 2, true)
+    const (done, ready) = Channel<i64>(1)
+    const observer = listener
+    queue(move listener, done)
+    print(ready.recvOr(-1))
+    print(net.isClosed(observer))
+}
+try! run()
