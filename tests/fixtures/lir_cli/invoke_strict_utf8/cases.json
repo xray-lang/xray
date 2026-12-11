@@ -55,5 +55,21 @@
     "exit": 0,
     "stdout": "true\nA\ntrue\n",
     "stderr": ""
+  },
+  "unwrapped_bytes": {
+    "exit": 0,
+    "stdout": "A\u0000é\nA\u0000é\n\ntrue\ntrue\ntrue\nZ\n1\n",
+    "stderr": ""
+  },
+  "unwrapped_wrong_element": {
+    "source_error": ":2:0: error: strict UTF-8 conversion requires Slice<u8>"
+  },
+  "unwrapped_stored_view": {
+    "source_error": ":2:0: error: projected view root has not completed Source admission"
+  },
+  "unwrapped_null": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:2:5-2:5\n"
   }
 }

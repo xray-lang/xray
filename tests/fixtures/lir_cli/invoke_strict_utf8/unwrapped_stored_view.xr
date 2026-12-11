@@ -1,0 +1,5 @@
+fn probe(input: Array<u8>?) {
+    const saved: Slice<u8> = input![:]
+    print(len(saved))
+}
+probe([65])

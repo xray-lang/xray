@@ -1,0 +1,29 @@
+class Message {
+    data: Array<u8>?
+    init(data: Array<u8>?) { this.data = data }
+}
+
+fn decode(input: Array<u8>?) -> string? {
+    if (input == null) { return null }
+    return try? string.fromUtf8(input![:])
+}
+
+fn decodeMessage(input: Message?) -> string? {
+    if (input == null || input!.data == null) { return null }
+    return try? string.fromUtf8(input!.data![:])
+}
+
+var payload: Array<u8> = [65, 0, 195, 169]
+print(decode(payload)!)
+print(decodeMessage(Message(payload))!)
+print(decode([])!)
+print(decode([255]) == null)
+print(decode(null) == null)
+print(decodeMessage(Message(null)) == null)
+fn nextRead(count: ref i64) -> Array<u8>? {
+    count = count + 1
+    return [90]
+}
+var reads = 0
+print(try! string.fromUtf8(nextRead(ref reads)![:]))
+print(reads)
