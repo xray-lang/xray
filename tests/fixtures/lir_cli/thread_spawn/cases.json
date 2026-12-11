@@ -153,5 +153,6 @@
     "exit": 0,
     "stdout": "outer 19 root\ninner 19 nested\n",
     "stderr": ""
-  }
+  },
+  "context_thread": {"exit": 0, "stdout": "thread req-9\n", "stderr": ""}
 }

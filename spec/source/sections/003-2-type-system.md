@@ -61,6 +61,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | 解析器内建 |
+| `Context` | prelude |
 | `ContextKey<T>` | prelude |
 | `CoroLocal<T>` | 解析器内建 |
 | `EnumPayloadField<T>` | 解析器内建 |
@@ -1218,6 +1219,7 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | resolver built-in |
+| `Context` | prelude |
 | `ContextKey<T>` | prelude |
 | `CoroLocal<T>` | resolver built-in |
 | `EnumPayloadField<T>` | resolver built-in |

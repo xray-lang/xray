@@ -230,7 +230,7 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStar
 typedef enum XrtTaskArgumentKind {
     XRT_TASK_ARGUMENT_I64, XRT_TASK_ARGUMENT_SENDER_I64, XRT_TASK_ARGUMENT_RECEIVER_I64,
     XRT_TASK_ARGUMENT_SENDER_STRING, XRT_TASK_ARGUMENT_RECEIVER_STRING, XRT_TASK_ARGUMENT_STRING,
-    XRT_TASK_ARGUMENT_TASK_LOCAL_KEY, XRT_TASK_ARGUMENT_ATOMIC_I64, XRT_TASK_ARGUMENT_TASK,
+    XRT_TASK_ARGUMENT_PRELUDE_CLASS, XRT_TASK_ARGUMENT_ATOMIC_I64, XRT_TASK_ARGUMENT_TASK,
     XRT_TASK_ARGUMENT_ATOMIC_BOOL
 } XrtTaskArgumentKind;
 typedef struct XrtTaskArgument {
@@ -263,6 +263,11 @@ XRAY_API void xrt_native_task_cancel(XrtTaskHandle, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_task_local_lookup(XrtManagedHeader *key);
 XRAY_API void xrt_native_task_local_push(XrtManagedHeader *key,XrtManagedHeader *box,uint32_t source);
 XRAY_API void xrt_native_task_local_pop(uint32_t source);
+/* Context.current() borrows the running task's chain; the Context made from
+ * it retains it. A spread binds every key of a Context as one group that
+ * xrt_native_task_local_pop removes. */
+XRAY_API int64_t xrt_native_context_capture(void);
+XRAY_API void xrt_native_context_spread(XrtManagedHeader *context,uint32_t source);
 XRAY_API void xrt_native_task_retain(XrtTaskHandle, uint32_t source_id);
 XRAY_API void xrt_native_task_release(XrtTaskHandle, uint32_t source_id);
 XRAY_API void xrt_native_task_unwind_release(XrtTaskHandle, uint32_t source_id);

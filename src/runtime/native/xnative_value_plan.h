@@ -97,6 +97,7 @@ typedef struct XrtValuePlanSpec {
     /* Only the compiler-authorized JSON scalar sum sets this bit. */
     bool json_scalar;
     bool task_local_key; /* Sealed canonical key with a verified immutable leaf. */
+    bool context_snapshot; /* Sealed Context class whose i64 field owns a binding chain. */
     bool io_path; /* Canonical Path class received by the exclusive directory leaf. */
     bool record_scalar_optionals; /* Inline value row with at least one scalar optional field. */
     bool record_json_fields; /* Inline value row with at least one authenticated JSON.Value field. */
@@ -317,7 +318,9 @@ XR_FUNC XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *,
  * destination Frame slot. */
 XR_FUNC XrtManagedStatus xrt_class_create(XrtManagedFrame *, size_t slot,
     XrtManagedOps *, const void *row);
-XR_FUNC bool xrt_class_task_key_backing(const XrtManagedHeader *);
+XR_FUNC bool xrt_class_task_argument_backing(const XrtManagedHeader *);
+/* The chain a Context owns, if the owner is one. */
+XR_FUNC bool xrt_class_context_chain(const XrtManagedHeader *, int64_t *chain);
 XR_FUNC bool xrt_class_backing_matches(const XrtManagedHeader *, const XrtValuePlan *expected);
 XR_FUNC bool xrt_class_ops_match(const XrtManagedOps *, const XrtValuePlan *expected);
 XR_FUNC bool xrt_class_backing_storage(const XrtManagedHeader *, uint32_t native_id);

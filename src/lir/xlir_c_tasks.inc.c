@@ -58,6 +58,7 @@ static void c_tls_input_drop(LirC *c) {
 
 static bool c_task_points(XrLirOp op) {
     return op == XR_LIR_TASK_YIELD || op == XR_LIR_TASK_TRACK || op == XR_LIR_TASK_LOCAL_LOOKUP || op == XR_LIR_TASK_LOCAL_PUSH || op == XR_LIR_TASK_LOCAL_POP ||
+        op == XR_LIR_CONTEXT_CAPTURE || op == XR_LIR_CONTEXT_SPREAD ||
         op == XR_LIR_PANIC_INFO_CODE || op == XR_LIR_PANIC_INFO_MESSAGE || op == XR_LIR_TASK_ERROR_EXACT || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
         op == XR_LIR_HOST_ONCE_ACQUIRE || c_channel_wait(op) || op == XR_LIR_NET_RESOLVE || op == XR_LIR_NET_CONNECT || op == XR_LIR_NET_ACCEPT || op == XR_LIR_NET_TLS_HANDSHAKE || op == XR_LIR_NET_TLS_READ_OWNED || op == XR_LIR_NET_TCP_READ_OWNED || op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_HOST_PIPE_WRITE || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED || op == XR_LIR_TASK_IS_MAIN ||
         op == XR_LIR_THREAD_JOIN || op == XR_LIR_THREAD_DONE ||
@@ -509,7 +510,7 @@ static bool c_task_managed_leaf(const LirC *c,uint32_t id) {
     const XrLirValueData *value=&f->values[id-1];
     XrLirType type=value->type;
     if (value->parameter && !value->block &&
-        (xr_lir_task_key_argument(c->request->module,type) || c_task_class_formal(c, id))) return true;
+        (xr_lir_task_class_argument(c->request->module,type) || c_task_class_formal(c, id))) return true;
     return type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_ERASED_ERROR || type == XR_LIR_PANIC_INFO ||
         xr_lir_channel_endpoint(type) || xr_lir_atomic_handle(type);
 }
@@ -539,7 +540,7 @@ static bool c_task_borrowed_parameter(LirC *c, uint32_t id) {
     uint32_t count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
     if (!value->parameter || value->block) return false;
     if (xr_lir_channel_endpoint(value->type) || xr_lir_task_atomic_argument(value->type) ||
-        xr_lir_task_key_argument(c->request->module,value->type) || c_task_class_formal(c, id)) return true;
+        xr_lir_task_class_argument(c->request->module,value->type) || c_task_class_formal(c, id)) return true;
     if (value->type != XR_LIR_ARRAY && value->type != XR_LIR_STRING) return false;
     return c_step_typed_arguments(c,count,f->parameter_types) ||
         (value->type == XR_LIR_STRING && (f->generator ||
@@ -1017,7 +1018,7 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, const
         case XR_LIR_ATOMIC_BOOL: kind = "ATOMIC_BOOL"; break;
         default:
             kind = xr_lir_task_handle(types[a]) ? "TASK" :
-                xr_lir_task_key_argument(c->request->module,types[a]) ? "TASK_LOCAL_KEY" : "I64";
+                xr_lir_task_class_argument(c->request->module,types[a]) ? "PRELUDE_CLASS" : "I64";
             break;
         }
         c_format(c, "{.kind=XRT_TASK_ARGUMENT_%s, .as.%s=", kind,
@@ -2129,6 +2130,16 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_TASK_LOCAL_POP) {
         c_format(c, "    xrt_native_task_local_pop(UINT32_C(%" PRIu32 "));\n", site);
+        return;
+    }
+    if (v->op == XR_LIR_CONTEXT_CAPTURE) {
+        c_format(c, "    v%" PRIu32 " = xrt_native_context_capture();\n", v->result);
+        return;
+    }
+    if (v->op == XR_LIR_CONTEXT_SPREAD) {
+        c_text(c, "    xrt_native_context_spread(");
+        c_value(c, v->operands[0]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
         return;
     }
     if (v->op == XR_LIR_CHANNEL_SEND && c_current_group(c)) {

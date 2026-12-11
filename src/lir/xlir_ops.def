@@ -403,3 +403,8 @@ XR_LIR_OP(PARALLEL_PLAN_RANGE, "parallel_plan_range", 5)
 XR_LIR_OP(PARALLEL_PLAN_REDUCE, "parallel_plan_reduce", 7)
 XR_LIR_OP(PARALLEL_PLAN_MAP, "parallel_plan_map", 5)
 XR_LIR_OP(PARALLEL_PLAN_MAP_INTO, "parallel_plan_map_into", 6)
+/* Borrow the running task's binding chain as an i64; the Context made from
+ * it retains it. Bind every key of a Context as one group that one
+ * TASK_LOCAL_POP removes. */
+XR_LIR_OP(CONTEXT_CAPTURE, "context_capture", 0)
+XR_LIR_OP(CONTEXT_SPREAD, "context_spread", 1)

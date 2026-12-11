@@ -2111,6 +2111,14 @@ XRAY_API void xrt_native_task_local_push(XrtManagedHeader *key,XrtManagedHeader 
 XRAY_API void xrt_native_task_local_pop(uint32_t source) {
     check_status(xrt_sched_binding_pop(xrt_execution_tasks()),source);
 }
+XRAY_API int64_t xrt_native_context_capture(void) {
+    return xrt_sched_context_capture(xrt_execution_tasks());
+}
+XRAY_API void xrt_native_context_spread(XrtManagedHeader *context,uint32_t source) {
+    int64_t chain=0;
+    check_status(xrt_class_context_chain(context,&chain) ?
+        xrt_sched_binding_spread(xrt_execution_tasks(),chain) : XRT_MANAGED_ARGUMENT,source);
+}
 XRAY_API XrtManagedStatus xrt_native_task_park_captures(XrtManagedRoot *root, XrtManagedFrame *active,
     XrtManagedFrame **parked, const XrtTaskFrameCaptures *captures) {
     XrtScheduler *scheduler = xrt_execution_tasks();

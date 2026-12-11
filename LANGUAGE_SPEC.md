@@ -778,6 +778,7 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | resolver built-in |
+| `Context` | prelude |
 | `ContextKey<T>` | prelude |
 | `CoroLocal<T>` | resolver built-in |
 | `EnumPayloadField<T>` | resolver built-in |
@@ -6416,15 +6417,16 @@ Values such as a request ID, a tracing span or log fields must reach through a w
 ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
              // provide is recognized at the start of a statement when '(' follows
              // and the matching ')' is followed by '{' on the same line.
-ProvideEntry ::= KeyPath ':' Expression
+ProvideEntry ::= KeyPath ':' Expression | '...' Expression
 KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
 
 - **Declaration**: `ContextKey<T>(default)` is named by a `const`; `T` must be Sendable. The `ContextKey` object itself is an identity (the key); the constructor argument is the default value `get()` returns when nothing is provided, not the key's name.
 - **Recognition**: `provide` is a contextual keyword recognized only at the start of a statement when `(` follows and the matching `)` is followed by `{` on the same line; elsewhere `provide` is an ordinary identifier.
-- **Entries**: a key path must resolve to a `const` binding of a `ContextKey<T>`: a local, a binding of the current module, a name-imported export or a module-qualified export. Parameters, `var` bindings and expression results are rejected. The value has type `T`. A trailing comma is allowed and entries may span lines; an empty list, or the same key twice in one statement header, is a compile error.
-- **Evaluation**: entries are evaluated left to right in the outer context. If any fails, the error propagates as usual and no binding takes effect; after all succeed they take effect together, so in `provide (a: 10, b: a.get())`, `b` receives the outer value of `a`.
+- **Entries**: a key path must resolve to a `const` binding of a `ContextKey<T>`: a local, a binding of the current module, a name-imported export or a module-qualified export. Parameters, `var` bindings and expression results are rejected. The value has type `T`. A `...e` entry spreads a `Context` snapshot; `e` must have type `Context`. A trailing comma is allowed and entries may span lines; an empty list is a compile error.
+- **Duplicates**: two explicit entries for the same key in one statement header are a compile error. Where a spread overlaps an explicit entry or another spread, the later entry overrides the earlier one.
+- **Evaluation**: entries, including the operands of `...`, are evaluated left to right in the outer context. If any fails, the error propagates as usual and no binding takes effect; after all succeed they take effect together in written order, so in `provide (a: 10, b: a.get())`, `b` receives the outer value of `a`.
 - **Inside and leaving the block**: calls inside the block and tasks started inside it read these values; `return`, `break`, `continue`, `try` and `defer` behave as usual, and a `go` in the block still belongs to the enclosing `scope`. Leaving the block, including by unwinding, restores the context in effect on entry, and a nested `provide` affects only its inner block.
 - **Reading**: `k.get()` gives the default when no binding is in effect. Bindings cannot be modified and there is no `set`; for mutable per-request state, bind a mutable Sendable object. A `ContextKey` has no string display; read the value with `k.get()`.
 - **Inheritance**: `go` (with any options), `scope` members and `sys.Thread.spawn` copy the current bindings when they start; a later rebinding in the parent does not affect children already started.
@@ -6447,6 +6449,46 @@ main()
 ```output
 7
 10
+```
+<!-- /xr-source -->
+**Snapshots**: to hand one task's context to another task, use a `Context` snapshot.
+
+- **`Context`**: a prelude `final class` that implements Sendable. It cannot be constructed, has no public members and has no string display.
+- **`Context.current()`**: captures the current task's whole binding chain in constant time. A snapshot holds only entries bound by `provide`, never defaults.
+- **Spreading**: `provide (...ctx) { }` lays the innermost entry of each key in the snapshot over the current context; keys the snapshot does not mention keep their current values.
+- A snapshot is a Sendable value: it can be handed to another task or thread and spread there. Values are read only with `k.get()` and set only with `provide`; there is no `ctx.get(k)` or `ctx.with(k, v)`.
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-018 -->
+```xray @run
+const traceId = ContextKey<string>("-")
+const region = ContextKey<string>("-")
+
+fn show() {
+    print("${region.get()} ${traceId.get()}")
+}
+
+fn work(request: Context) {
+    provide (traceId: "idle", region: "eu") {
+        provide (...request) {
+            show()
+        }
+        show()
+    }
+}
+
+fn accept() {
+    const request = Context.current()
+    const handler = go work(request)
+    await handler
+}
+
+provide (traceId: "req-7") {
+    go accept()
+}
+```
+```output
+eu req-7
+eu idle
 ```
 <!-- /xr-source -->
 
@@ -7611,6 +7653,7 @@ The publisher promotes reachable local objects before another task can observe t
 | Module `const` and literals | Mark the value-semantics portion immortal for this execution at publication |
 | Values provided to a ContextKey by `provide` | Before provision to the task |
 | Bindings inherited by a child on another OS thread (a pinned task, a `sys.Thread`, or a child of either) | Before the child starts |
+| Keys and values on a `Context` snapshot's chain | With the snapshot, when it is published as a value |
 | Reachable values of `sys.Thread` bodies and `CFn` callbacks | Before access by the thread or external callback |
 
 Publication of a module constant or literal performs promotion and immortal marking in one traversal. The mark follows owned value-semantics edges and stops at class objects and synchronization handles, which continue to use ordinary counting. Publication of a module `var` does not enable immortal marking. Each execution registers its own immortal objects. Its module state releases them and refunds their allocation charges at execution end. Module unloading and hot reload during an execution are outside this rule's scope.
@@ -9457,7 +9500,7 @@ YieldStmt ::= 'yield' Expression
 ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
              // provide is recognized at the start of a statement when '(' follows
              // and the matching ')' is followed by '{' on the same line.
-ProvideEntry ::= KeyPath ':' Expression
+ProvideEntry ::= KeyPath ':' Expression | '...' Expression
 KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->

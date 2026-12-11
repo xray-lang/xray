@@ -1066,6 +1066,22 @@ XR_FUNC bool xr_lir_task_key_argument(const XrLirModule *m,XrLirType type) {
         !memcmp(field->name,"_default",field->name_length) && field->type==identity.arguments[0].type &&
         ((field->type>=XR_LIR_I1 && field->type<=XR_LIR_F64) || field->type==XR_LIR_STRING);
 }
+/* The prelude Context: no parent, no storage, one private i64 field _chain. */
+XR_FUNC bool xr_lir_context_class(const XrLirModule *m,XrLirType type) {
+    XrLirType payload;
+    if (type<XR_LIR_TYPE_COUNT || !xr_lir_class_payload(m,type,&payload) || xr_lir_class_parent(m,type) ||
+        xr_lir_class_storage(m,type)) return false;
+    XrLirRecordIdentity identity;
+    const XrLirRecordField *fields=NULL;
+    uint32_t count=0;
+    if (xr_lir_record_identity(m,payload,&identity)!=XR_LIR_OK || !identity.exported || identity.native_id ||
+        identity.argument_count || identity.name_length!=sizeof("Context")-1 ||
+        memcmp(identity.name,"Context",identity.name_length) || identity.module_length!=sizeof(XIR_PRELUDE_CANONICAL)-1 ||
+        memcmp(identity.module,XIR_PRELUDE_CANONICAL,identity.module_length) ||
+        xr_lir_aggregate_fields(m,payload,&fields,&count)!=XR_LIR_OK || count!=1) return false;
+    return fields->flags==XR_LIR_RECORD_PRIVATE && fields->type==XR_LIR_I64 &&
+        fields->name_length==sizeof("_chain")-1 && !memcmp(fields->name,"_chain",fields->name_length);
+}
 XR_FUNC XrLirType xr_lir_class_parent(const XrLirModule *m, XrLirType type) {
     return xr_lir_class_payload(m, type, NULL) ? m->types[type - XR_LIR_TYPE_COUNT].class_parent : XR_LIR_TYPE_INVALID;
 }

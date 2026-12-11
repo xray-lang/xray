@@ -688,7 +688,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_TASK_MASK_CLEANUP: case XR_RBC_TASK_RESTORE_CLEANUP:
         if (!xr_rbc_module_code_owner(module) || a || b || c) return false;
         break;
-    case XR_RBC_TASK_IS_MAIN:
+    case XR_RBC_TASK_IS_MAIN: case XR_RBC_CONTEXT_CAPTURE:
         if (a >= registers || b || c || rbc_register_kind(function, a) != XR_RBC_BITS) return false;
         break;
     case XR_RBC_TASK_CANCEL:
@@ -2579,7 +2579,7 @@ static XrtManagedStatus rbc_capture_arguments(XrRbcStack *stack, RbcValueActivat
                 if (status == XRT_MANAGED_OK) status = xrt_place_borrow(place, &header);
             }
             if (status == XRT_MANAGED_OK && (!header ||
-                (kind == XRT_VALUE_CLASS && !xrt_class_task_key_backing(header)) ||
+                (kind == XRT_VALUE_CLASS && !xrt_class_task_argument_backing(header)) ||
                 (xrt_value_kind_is_atomic(kind) && !xrt_native_atomic_matches(header, kind)))) status = XRT_MANAGED_ARGUMENT;
             if (status == XRT_MANAGED_OK && !xrt_managed_retain((XrtManagedHeader *)header)) status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {

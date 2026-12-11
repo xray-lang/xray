@@ -3244,6 +3244,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     }
     case XR_RBC_VALUE_TASK_LOCAL_LOOKUP: case XR_RBC_VALUE_TASK_LOCAL_PUSH: case XR_RBC_VALUE_TASK_LOCAL_POP:
+    case XR_RBC_VALUE_CONTEXT_SPREAD:
         status = rbc_value_task_binding(module, stack, activation, access);
         break;
     case XR_RBC_VALUE_CLASS_ADOPT: {

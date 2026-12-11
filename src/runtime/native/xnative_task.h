@@ -316,6 +316,14 @@ XR_FUNC bool xrt_sched_frames_held(XrtScheduler *);
 XR_FUNC XrtManagedHeader *xrt_sched_binding_lookup(XrtScheduler *,XrtManagedHeader *key);
 XR_FUNC XrtManagedStatus xrt_sched_binding_push(XrtScheduler *,XrtManagedHeader *key,XrtManagedHeader *box);
 XR_FUNC XrtManagedStatus xrt_sched_binding_pop(XrtScheduler *);
+/* A Context holds a chain head as an integer: captured borrowed, retained
+ * when the Context is made, released when it is dropped. A spread pushes
+ * the snapshot's keys as one group that one pop removes. */
+XR_FUNC int64_t xrt_sched_context_capture(XrtScheduler *);
+XR_FUNC XrtManagedStatus xrt_sched_binding_spread(XrtScheduler *,int64_t chain);
+XR_FUNC void xrt_task_context_retain(int64_t chain);
+XR_FUNC void xrt_task_context_release(int64_t chain);
+XR_FUNC XrtManagedStatus xrt_task_context_owners(int64_t chain,XrtManagedOwnerVisitor visit,void *context);
 /* The scheduler of the execution bound on this thread, or NULL. */
 XR_DATA XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
 static inline XrtScheduler *xrt_execution_tasks(void) {

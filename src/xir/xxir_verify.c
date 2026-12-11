@@ -28,6 +28,7 @@
 #include "xxir_data_union.h"
 #include "xxir_json_domain.h"
 #include "xxir_class_hierarchy_internal.h"
+#include "xxir_task_local_type.h"
 #include "xxir_class_method_internal.h"
 #include "xxir_class_stage_internal.h"
 #include "xxir_pointer.h"
@@ -335,6 +336,17 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
     return XR_XIR_OK;
 }
 
+/* A Context owns the chain its field holds, so only the canonical prelude
+ * captures a chain or makes a Context. */
+static bool function_in_prelude(const XrXirModule *module,uint32_t function) {
+    const XrXirDeclarations *d=module->declarations;
+    if(!d || !d->functions || !d->modules || function>=module->function_count) return false;
+    uint32_t ordinal=d->functions[function].module;
+    if(ordinal>=d->module_count) return false;
+    const XrXirSourceModule *view=&d->modules[ordinal];
+    return view->name && view->name_length==sizeof(XIR_PRELUDE_CANONICAL)-1 &&
+        !memcmp(view->name,XIR_PRELUDE_CANONICAL,view->name_length);
+}
 /* A binding push and its lexical cleanup registration are adjacent. Without
  * this pair an external Checked body could lose a restore on early transfer. */
 static bool task_binding_cleanup(const XrXirModule *module,const XrXirInstruction *registration) {
@@ -353,9 +365,14 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         return XR_XIR_BAD_STRUCTURE;
     const uint32_t instruction_index=context->location.instruction;
     const XrXirBlock *block=&function->blocks[context->location.block];
-    if(op->op==XR_XIR_TASK_LOCAL_PUSH && (instruction_index+1>=block->first+block->count ||
+    if((op->op==XR_XIR_CONTEXT_CAPTURE || (op->op==XR_XIR_CLASS_NEW && xir_context_type(module->types,op->type))) &&
+        !function_in_prelude(module,context->location.function)) return XR_XIR_BAD_STRUCTURE;
+    bool binding_push=op->op==XR_XIR_TASK_LOCAL_PUSH || op->op==XR_XIR_CONTEXT_SPREAD;
+    if(binding_push && (instruction_index+1>=block->first+block->count ||
         !task_binding_cleanup(context->module,&function->instructions[instruction_index+1]))) return XR_XIR_BAD_STRUCTURE;
-    if(task_binding_cleanup(context->module,op) && (instruction_index==block->first || function->instructions[instruction_index-1].op!=XR_XIR_TASK_LOCAL_PUSH))
+    if(task_binding_cleanup(context->module,op) && (instruction_index==block->first ||
+        (function->instructions[instruction_index-1].op!=XR_XIR_TASK_LOCAL_PUSH &&
+         function->instructions[instruction_index-1].op!=XR_XIR_CONTEXT_SPREAD)))
         return XR_XIR_BAD_STRUCTURE;
     if(op->op==XR_XIR_TASK_LOCAL_POP && (!context->module->declarations ||
         !context->module->declarations->functions[context->location.function].cleanup_owner ||
@@ -1291,6 +1308,10 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         if(!xir_task_local_key_type(context->module->types,expected) ||
             (op->op==XR_XIR_TASK_LOCAL_LOOKUP && op->type!=expected) ||
             (op->op==XR_XIR_TASK_LOCAL_PUSH && xr_xir_operand_type(function,op->args[1])!=expected)) return XR_XIR_BAD_TYPE;
+    }
+    if(op->op==XR_XIR_CONTEXT_SPREAD) {
+        expected=xr_xir_operand_type(function,op->args[0]);
+        if(!xir_context_type(context->module->types,expected)) return XR_XIR_BAD_TYPE;
     }
     if(op->op==XR_XIR_SCOPE_JOIN)expected=xr_xir_operand_type(function,op->args[0]);
     bool task_wait = op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_TIMEOUT;
