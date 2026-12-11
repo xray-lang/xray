@@ -188,7 +188,8 @@
     X(FAIL_RETURN, NONE) \
     X(UNWIND_BEGIN, NONE) \
     X(UNWIND_END, NONE) \
-    X(PANIC_DISCARD, NONE)
+    X(PANIC_DISCARD, NONE) \
+    X(TASK_GUARDED_I64, AB)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,

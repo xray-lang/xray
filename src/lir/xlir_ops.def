@@ -430,3 +430,6 @@ XR_LIR_OP(UNWIND_END, "unwind_end", 0)
 /* A panic handler's first operation takes the pending panic: its PanicInfo,
  * or nothing when the type is unit. */
 XR_LIR_OP(PANIC_TAKE, "panic_take", 0)
+/* The Int result of the task whose discard guard this block's entry passed:
+ * the guard proved it completed without failure, so the read cannot fail. */
+XR_LIR_OP(TASK_GUARDED_I64, "task_guarded_i64", 1)

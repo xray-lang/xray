@@ -1748,6 +1748,12 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!xr_lir_task_handle(task) || v->type != result || v->bits || v->edge_count) goto invalid;
         return XR_LIR_OK;
     }
+    if (v->op == XR_LIR_TASK_GUARDED_I64) {
+        /* It reads what the guard ending the single predecessor proved. */
+        if (f->values[v->operands[0] - 1].type != XR_LIR_TASK_I64 || v->type != XR_LIR_I64 || v->bits ||
+            v->edge_count) goto invalid;
+        return XR_LIR_OK;
+    }
     if (v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || v->op == XR_LIR_TASK_AWAIT_RAISE) {
         XrLirType task = f->values[v->operands[0] - 1].type;
         XrLirType result = v->op == XR_LIR_TASK_AWAIT_RAISE ? XR_LIR_UNIT : XR_LIR_I1;
@@ -2735,7 +2741,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                      * observe the handle, pass it on or copy it into an
                      * Array that owns its elements, but never retires it. */
                     if (v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_AWAIT_DISCARD_GUARD &&
-                        v->op != XR_LIR_THREAD_JOIN && v->op != XR_LIR_THREAD_DONE &&
+                        v->op != XR_LIR_TASK_GUARDED_I64 && v->op != XR_LIR_THREAD_JOIN && v->op != XR_LIR_THREAD_DONE &&
                         !xr_lir_task_timeout(v->op) && v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL &&
                         v->op != XR_LIR_TASK_CANCEL && v->op != XR_LIR_CALL && v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO &&
                         array_op != XR_LIR_ARRAY_OP_NEW && array_op != XR_LIR_ARRAY_OP_PUSH &&
@@ -2758,8 +2764,8 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                     v->op != XR_LIR_TASK_TIMEOUT_ERROR && v->op != XR_LIR_TASK_CANCEL && !release)
                     error = "typed task requires its verified error receiver";
                 if (!(live[bit / 8] & mask) || (v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_TRACK &&
-                    v->op != XR_LIR_TASK_AWAIT_DISCARD_GUARD && !xr_lir_task_timeout(v->op) &&
-                    v->op != XR_LIR_THREAD_JOIN && v->op != XR_LIR_THREAD_DONE &&
+                    v->op != XR_LIR_TASK_AWAIT_DISCARD_GUARD && v->op != XR_LIR_TASK_GUARDED_I64 &&
+                    !xr_lir_task_timeout(v->op) && v->op != XR_LIR_THREAD_JOIN && v->op != XR_LIR_THREAD_DONE &&
                     v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL && v->op != XR_LIR_TASK_CANCEL && !release &&
                     array_op != XR_LIR_ARRAY_OP_NEW && array_op != XR_LIR_ARRAY_OP_PUSH &&
                     v->op != XR_LIR_CALL && !(v->op == XR_LIR_GO || (v->op == XR_LIR_SCOPED_GO && a)) &&

@@ -333,7 +333,8 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
                 block->instructions[i - 1].view.op == XR_LIR_SCOPED_GO))) {
                 continue;
             } else if ((xr_lir_channel_wait_guard(call->op) || call->op == XR_LIR_SLEEP_GUARD ||
-                    call->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD) && *frontier && !f->cleanup_owner) {
+                    call->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || call->op == XR_LIR_TASK_GUARDED_I64) &&
+                    *frontier && !f->cleanup_owner) {
                 continue;
             } else if (f->cleanup_owner && !*frontier &&
                 (call->op == XR_LIR_GO || call->op == XR_LIR_TASK_RELEASE || call->op == XR_LIR_THREAD_JOIN ||

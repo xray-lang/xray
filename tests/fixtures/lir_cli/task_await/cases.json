@@ -5,6 +5,8 @@
   "deadlock_after_top_level": {"exit": 1, "stdout": "top-level done\n", "stderr": "[Fatal] E0701: deadlock: 1 task is still waiting after the top-level code ended, and nothing can wake it\n  task 1 (stuck) started at {source}:5:11-5:12: waits at {source}:2:5-2:5 to receive from the channel made at {source}:8:1-8:33\n"},
   "defer_discard_i64_await": {"exit": 1, "stdout": "child-cleanup\nparent-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:13:5-13:5\n", "set_env": {"XRAY_WORKERS": "1"}},
   "defer_discard_i64_complete": {"exit": 0, "stdout": "completed\nroot-cleanup\n", "stderr": ""},
+  "defer_value_i64_await": {"exit": 1, "stdout": "child-cleanup\nparent-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:13:5-13:5\n", "set_env": {"XRAY_WORKERS": "1"}},
+  "defer_value_i64_complete": {"exit": 0, "stdout": "sum cleanup\n4951\ntwice cleanup\n45190\n", "stderr": ""},
   "defer_discard_managed_await": {"exit": 0, "stdout": "completed\ncleanup\n", "stderr": ""},
   "defer_discard_live_receiver": {"exit": 0, "stdout": "finished\nroot-cleanup\n", "stderr": ""},
   "defer_discard_live_string": {"exit": 0, "stdout": "hello 12\nroot-cleanup\n", "stderr": ""},

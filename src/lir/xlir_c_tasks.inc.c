@@ -63,7 +63,8 @@ static bool c_task_points(XrLirOp op) {
         op == XR_LIR_THREAD_JOIN || op == XR_LIR_THREAD_DONE ||
         op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL ||
         op == XR_LIR_TASK_RELEASE || op == XR_LIR_TASK_UNWIND_RELEASE ||
-        op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || op == XR_LIR_TASK_AWAIT_RAISE || xr_lir_task_timeout(op) ||
+        op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || op == XR_LIR_TASK_GUARDED_I64 || op == XR_LIR_TASK_AWAIT_RAISE ||
+        xr_lir_task_timeout(op) ||
         op == XR_LIR_SCOPE_DRAIN_SLEEP || op == XR_LIR_SCOPE_RAISE_DRAINED ||
         op == XR_LIR_SCOPE_JOIN_CHECK || op == XR_LIR_SCOPE_FINISH_OK ||
         op == XR_LIR_SCOPE_OPEN_FAILED || op == XR_LIR_SCOPE_RAISE_OPEN || op == XR_LIR_SCOPE_OPEN_STATUS ||
@@ -2358,6 +2359,10 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             "        xrt_native_task_unwind_release(v%u, %u);\n"
             "        xrt_native_managed_failure(xrl_await_status, %u);\n"
             "    }\n    xrt_native_task_await_raise(v%u, dependency, %u);\n", arg, site, site, arg, site);
+        return;
+    }
+    if (v->op == XR_LIR_TASK_GUARDED_I64) {
+        c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);
         return;
     }
     if (v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD) {

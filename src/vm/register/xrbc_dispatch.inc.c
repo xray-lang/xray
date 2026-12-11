@@ -665,7 +665,13 @@ XR_RBC_CASE(TASK_AWAIT_DISCARD_GUARD) {
         kind == XR_RBC_TASK_ARRAY_I64 ? XRT_TASK_ARRAY_I64 : XRT_TASK_VALUE;
     bool failed = result.kind != expected || result.failure;
     XR_RBC_REG(XR_RBC_A()) = failed;
-    stack->guarded_dependency = failed ? result : (XrtTaskResult){0};
+    /* A scalar result stays for TASK_GUARDED_I64; it owns nothing. */
+    stack->guarded_dependency = failed || expected == XRT_TASK_VALUE ? result : (XrtTaskResult){0};
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(TASK_GUARDED_I64) {
+    XR_RBC_REG(XR_RBC_A()) = (uint64_t)stack->guarded_dependency.value;
+    stack->guarded_dependency = (XrtTaskResult){0};
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_AWAIT_RAISE) {
