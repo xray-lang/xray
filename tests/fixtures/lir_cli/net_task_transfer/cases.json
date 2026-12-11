@@ -34,5 +34,14 @@
       "XRAY_WORKERS": "4",
       "XRAY_SCHEDULER_SEED": "17"
     }
+  },
+  "worker_datagram": {
+    "exit": 0,
+    "stdout": "74\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
   }
 }

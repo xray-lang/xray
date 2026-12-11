@@ -5,6 +5,7 @@
  */
 
 struct XrtDatagram {
+    XrtBillingOwner *billing; /* Task budget for request metadata and readiness. */
     XrtConnectSocket *owner;
     XrtNetPoller *poller;
     XrtDatagramWatch watch;
@@ -22,27 +23,34 @@ static XrtManagedStatus datagram_begin(XrtDatagram **empty, XrtNetPoller *poller
     size_t length, uint64_t deadline, bool receive) {
     if (!empty || *empty || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
         return XRT_MANAGED_ARGUMENT;
-    XrtBillingOwner *billing = header->ops->billing;
-    if (!xrt_net_poller_matches(poller, xrt_execution_tasks(), billing)) return XRT_MANAGED_ARGUMENT;
-    void *memory = NULL;
-    XrtManagedStatus status = xrt_managed_metadata_allocate(billing, sizeof(XrtDatagram), &memory);
+    XrtBillingOwner *billing = NULL;
+    XrtManagedStatus status = xrt_native_values_prepare(xrt_value_root_active(), &billing);
     if (status != XRT_MANAGED_OK) return status;
+    if (!xrt_connect_io_billing(header, plan, billing) ||
+        !xrt_net_poller_matches(poller, xrt_execution_tasks(), billing)) return XRT_MANAGED_ARGUMENT;
+    void *memory = NULL;
+    status = xrt_managed_metadata_allocate(billing, sizeof(XrtDatagram), &memory);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!xrt_billing_owner_retain(billing)) {
+        xrt_managed_metadata_free(billing, memory, sizeof(XrtDatagram));
+        return XRT_MANAGED_REFCOUNT;
+    }
     if (!xrt_managed_retain(header)) {
         xrt_managed_metadata_free(billing, memory, sizeof(XrtDatagram));
+        xrt_billing_owner_drop(billing);
         return XRT_MANAGED_REFCOUNT;
     }
 
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
     XrtDatagram *io = memory;
-    *io = (XrtDatagram){.owner=owner,.poller=poller,
+    *io = (XrtDatagram){.owner=owner,.poller=poller,.billing=billing,
         .receive=receive,.deadline=deadline ? deadline : UINT64_MAX,.length=length,.result={.count=-1}};
     xr_lock_acquire(&owner->transport_lock);
     if (owner->transport == CONNECT_DATAGRAM && (receive ? length && !owner->datagram_reader : destination != NULL)) {
         XR_CHECK(owner->descriptor != XR_INVALID_SOCKET, "a live datagram owns a descriptor");
         if (!datagram_socket_retain(owner->datagram_socket)) {
             xr_lock_release(&owner->transport_lock);
-            xrt_managed_metadata_free(billing, io, sizeof(*io));
-            xrt_managed_drop(header);
+            xrt_datagram_drop(&io);
             return XRT_MANAGED_REFCOUNT;
         }
         io->socket = owner->datagram_socket;
@@ -134,7 +142,7 @@ static DatagramStep datagram_attempt(XrtDatagram *io, const uint8_t *payload, ui
 static XrtTaskHandle datagram_step(XrtDatagram *io, const uint8_t *payload, uint8_t *buffer, size_t length,
     XrtTaskResult wake, uint32_t source) {
     XR_CHECK(io && io->length == length, "resume a datagram with its original extent");
-    XrtBillingOwner *billing = io->owner->header.ops->billing;
+    XrtBillingOwner *billing = io->billing;
     XR_CHECK(xrt_net_poller_matches(io->poller, xrt_execution_tasks(), billing), "resume a datagram in its execution");
     if (io->complete) return NULL;
     XR_CHECK(io->receive ? buffer != NULL : payload || !length, "a live datagram has its transfer buffer");
@@ -198,7 +206,9 @@ XR_FUNC void xrt_datagram_drop(XrtDatagram **owned) {
         xr_lock_release(&owner->transport_lock);
         datagram_socket_drop(io->socket);
     }
-    xrt_managed_metadata_free(owner->header.ops->billing, io, sizeof(*io));
+    XrtBillingOwner *billing = io->billing;
+    xrt_managed_metadata_free(billing, io, sizeof(*io));
+    xrt_billing_owner_drop(billing);
     xrt_managed_drop(&owner->header);
 }
 

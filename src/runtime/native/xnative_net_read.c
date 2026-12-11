@@ -242,7 +242,7 @@ XR_FUNC XrtManagedStatus xrt_net_udp_receive_into_begin(XrtNativeUdpReceiveWait 
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (call->connection->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
+    if (!xrt_connect_io_billing(call->connection, plan, billing)) return XRT_MANAGED_ARGUMENT;
     if (into->maximum <= 0) {
         status = xrt_connect_socket_record_invalid(call->connection, plan);
         wait->rejected = status == XRT_MANAGED_OK;

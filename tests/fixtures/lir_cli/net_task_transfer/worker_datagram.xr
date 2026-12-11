@@ -1,0 +1,44 @@
+import net
+
+fn echo(udp: move net.NetConn) throws(net.NetError) -> i64 {
+    var bytes = Array<u8>(1)
+    var peer = net.recvFrom(udp, ref bytes, 3000)
+    if (peer == null) { return -1 }
+    var remote = peer!
+    if (remote.n != 1 || bytes[0] != 73) { return -2 }
+    const answer: Array<u8> = [74]
+    var sent = net.sendTo(udp, answer, remote.host, remote.port, 3000)
+    net.close(udp)
+    if (!net.isClosed(udp)) { return -3 }
+    return sent
+}
+
+fn exchangeAt(socket: net.NetConn, sender: net.NetConn, port: i64) throws(net.NetError) -> i64 {
+    var udp = socket
+    var child = go echo(move udp)
+    const marker: Array<u8> = [73]
+    var sent = net.sendTo(sender, marker, "127.0.0.1", port, 3000)
+    var bytes = Array<u8>(1)
+    var reply = net.recvFrom(sender, ref bytes, 3000)
+    var echoed = await child
+    net.close(sender)
+    if (sent != 1 || echoed != 1 || reply == null) { return -4 }
+    if (reply!.n != 1 || reply!.port != port || !net.isClosed(socket)) { return -5 }
+    return bytes[0] as i64
+}
+
+fn exchange() throws(net.NetError) -> i64 {
+    var sender = net.udpBind(0, "127.0.0.1")
+    // Request an ephemeral port from the OS and retry if UDP already uses it.
+    for (var attempt = 0; attempt < 16; attempt++) {
+        var selector = net.listen(0, 1, true)
+        var port = net.port(selector)
+        var bound = try? net.udpBind(port, "127.0.0.1")
+        net.close(selector)
+        if (bound != null) { return exchangeAt(bound!, sender, port) }
+    }
+    net.close(sender)
+    return -6
+}
+
+print(try! exchange())
