@@ -203,6 +203,15 @@ XR_FUNC XrtIoResult xrt_io_write(unsigned stream, const char *bytes, size_t leng
         temp_transport_entry(transport_output);
     return (XrtIoResult){0};
 }
+/* The probe line is short, so it arrives through xrt_io_write above; a
+ * gathered line is passed on span by span and never matches the probe. */
+XR_FUNC XrtIoResult xrt_io_write_spans(unsigned stream, XrtIoSpan *spans, size_t count) {
+    for (size_t i = 0; i < count; ++i) {
+        XrtIoResult result = xrt_io_write(stream, spans[i].bytes, spans[i].length);
+        if (result.failed) return result;
+    }
+    return (XrtIoResult){0};
+}
 
 static int temp_transport_program(XrRbcProgram **program) {
     XrLirModule *module = NULL;
