@@ -532,7 +532,7 @@ typedef struct AcceptTaskProbe {
 
 struct AcceptTaskBatch {
     XrtScheduler *scheduler;
-    XrtManagedHeader *listener;
+    XrtManagedHeader *listener, *published_alias;
     XrtBoundClass binding, connection;
     AcceptTaskProbe tasks[SCHEDULED_ACCEPT_COUNT];
     xr_mutex_t lock;
@@ -632,10 +632,13 @@ static XrtTaskStep accept_task_begin(void *context, uint32_t role, const int64_t
         invalid.output.temporary_owner_offset = 0;
         CHECK(xrt_native_accept_begin(&invalid, &probe->wait, &sentinel) == XRT_MANAGED_ARGUMENT &&
             sentinel.status == XR_ACCEPT_IO && sentinel.error == 233 && !probe->wait.request);
-        xrt_billing_owner_fail_after(billing, 0);
-        CHECK(xrt_native_accept_begin(&call, &probe->wait, &sentinel) == XRT_MANAGED_OOM &&
-            sentinel.status == XR_ACCEPT_IO && sentinel.error == 233 && !probe->wait.request);
-        xrt_billing_owner_fail_after(billing, SIZE_MAX);
+        /* The allocation fault applies to all users of this billing owner. */
+        if (batch->scheduler->requested_workers == 1) {
+            xrt_billing_owner_fail_after(billing, 0);
+            CHECK(xrt_native_accept_begin(&call, &probe->wait, &sentinel) == XRT_MANAGED_OOM &&
+                sentinel.status == XR_ACCEPT_IO && sentinel.error == 233 && !probe->wait.request);
+            xrt_billing_owner_fail_after(billing, SIZE_MAX);
+        }
     }
     XrOsAcceptResult result;
     CHECK(xrt_native_accept_begin(&call, &probe->wait, &result) == XRT_MANAGED_OK);
@@ -671,7 +674,14 @@ static void *accept_task_controller(void *context) {
     xr_mutex_unlock(&batch->lock);
     if (batch->tasks[0].mode == ACCEPT_TASK_CANCEL) {
         CHECK(xrt_sched_cancel(batch->scheduler, batch->tasks[0].task, 1) == XRT_MANAGED_OK);
-        CHECK(xrt_listener_close(batch->listener, batch->binding.plan) == XRT_MANAGED_OK);
+        XrtManagedHeader *alias = batch->published_alias ? batch->published_alias : batch->listener;
+        int64_t port = 0;
+        CHECK(xrt_listener_port(alias, batch->binding.plan, &port) == XRT_MANAGED_OK && port == batch->port);
+        CHECK(xrt_listener_close(alias, batch->binding.plan) == XRT_MANAGED_OK);
+        if (batch->published_alias) {
+            CHECK(xrt_listener_close(alias, batch->binding.plan) == XRT_MANAGED_OK);
+            xrt_managed_drop(alias);
+        }
         return NULL;
     }
     for (size_t i = 0; i < batch->count; ++i) {
@@ -685,7 +695,7 @@ static void *accept_task_controller(void *context) {
     return NULL;
 }
 
-static void accept_scheduler_case(AcceptTaskMode mode, size_t count, bool ipv6) {
+static void accept_scheduler_case(AcceptTaskMode mode, size_t count, bool ipv6, bool publish) {
     AcceptTaskBatch batch = {.scheduler=xrt_execution_tasks(),.count=count,.ipv6=ipv6};
     XrtBillingOwner *billing = NULL;
     CHECK(xrt_native_values_prepare(xrt_value_root_current(1), &billing) == XRT_MANAGED_OK);
@@ -704,6 +714,12 @@ static void accept_scheduler_case(AcceptTaskMode mode, size_t count, bool ipv6) 
     CHECK(xrt_listener_port(batch.listener, batch.binding.plan, &port) == XRT_MANAGED_OK &&
         port > 0 && port <= UINT16_MAX);
     batch.port = (uint16_t)port;
+    if (publish) {
+        CHECK(mode == ACCEPT_TASK_CANCEL);
+        CHECK(xrt_managed_publish(billing, batch.listener) == XRT_MANAGED_OK);
+        CHECK(xrt_managed_retain(batch.listener));
+        batch.published_alias = batch.listener;
+    }
     xr_mutex_init(&batch.lock);
     xr_cond_init(&batch.changed);
     for (size_t i = 0; i < count; ++i) {
@@ -741,12 +757,29 @@ static void accept_scheduler_run(void *context) {
     s->requested_workers = 1;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     atomic_store_explicit(&accept_poller_failure, true, memory_order_release);
-    accept_scheduler_case(ACCEPT_TASK_IO, 1, false);
+    accept_scheduler_case(ACCEPT_TASK_IO, 1, false, false);
     CHECK(!atomic_load_explicit(&accept_poller_failure, memory_order_acquire));
-    accept_scheduler_case(ACCEPT_TASK_PEER, SCHEDULED_ACCEPT_COUNT, false);
-    if (ipv6_available()) accept_scheduler_case(ACCEPT_TASK_PEER, 1, true);
-    accept_scheduler_case(ACCEPT_TASK_CANCEL, 2, false);
-    accept_scheduler_case(ACCEPT_TASK_TIMEOUT, 1, false);
+    accept_scheduler_case(ACCEPT_TASK_PEER, SCHEDULED_ACCEPT_COUNT, false, false);
+    if (ipv6_available()) accept_scheduler_case(ACCEPT_TASK_PEER, 1, true, false);
+    accept_scheduler_case(ACCEPT_TASK_CANCEL, 2, false, false);
+    accept_scheduler_case(ACCEPT_TASK_TIMEOUT, 1, false, false);
+}
+
+static void accept_published_alias(void *context) {
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = *(const uint8_t *)context;
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
+    accept_scheduler_case(ACCEPT_TASK_CANCEL, 2, false, true);
+}
+
+XR_FUNC void test_published_listener(const XrtLocationOwner *locations) {
+    for (uint8_t workers = 1; workers <= 2; ++workers) {
+        XrtExecutionFailure failure = {0};
+        XrtValueRoot values = {0};
+        CHECK(xrt_run_embedded_owned(locations, &failure, accept_published_alias, &workers, &values) ==
+            XRT_EXECUTION_COMPLETED);
+        CHECK(xrt_value_root_empty(&values));
+    }
 }
 
 XR_FUNC void test_native_listener(const XrtLocationOwner *locations) {

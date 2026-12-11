@@ -516,9 +516,10 @@ if(UNIX)
     target_link_libraries(test_native_connect PRIVATE xray_toolchain_process)
 endif()
 add_test(NAME native_connect COMMAND test_native_connect)
+add_test(NAME native_listener_publication COMMAND test_native_connect --published-listener)
 add_test(NAME native_udp_receive_ipv4 COMMAND test_native_connect --udp-receive-v4)
 add_test(NAME native_udp_receive_ipv6 COMMAND test_native_connect --udp-receive-v6)
-set_tests_properties(native_udp_receive_ipv4 native_udp_receive_ipv6 PROPERTIES
+set_tests_properties(native_listener_publication native_udp_receive_ipv4 native_udp_receive_ipv6 PROPERTIES
     TIMEOUT 30 LABELS "unit;native-runtime;concurrency;ownership")
 set_tests_properties(native_udp_receive_ipv6 PROPERTIES SKIP_RETURN_CODE 77)
 set_tests_properties(native_connect PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency")
