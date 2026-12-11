@@ -1,0 +1,8 @@
+class Store {
+    provide(value: i64) -> i64 { return value + 1 }
+}
+fn provide(value: i64) -> i64 { return value * 2 }
+const store = Store()
+provide(5)
+print(store.provide(41))
+print(provide(21))

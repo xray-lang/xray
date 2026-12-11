@@ -1,5 +1,5 @@
 fn worker() {
-    const key = TaskLocal<i64>(42)
+    const key = ContextKey<i64>(42)
     print(key.get())
 }
 go worker()

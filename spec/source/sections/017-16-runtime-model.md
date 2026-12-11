@@ -156,7 +156,7 @@ class PanicInfo {
 | Task / scope 结果 | 终态结果发布前 |
 | 同步容器 | 新值对其他任务可见前，Mutex / RwLock 在解锁前重新提升 |
 | 模块 `const` 与字面量 | 发布时把值语义部分标为本次执行内永生 |
-| TaskLocal 提供的值 | 提供给任务前 |
+| `provide` 提供给 ContextKey 的值 | 提供给任务前 |
 | `sys.Thread` 体与 `CFn` 可达值 | 线程或外部回调可访问前 |
 
 模块常量与字面量在发布时由同一次遍历完成提升与永生标记。标记沿值语义的拥有边传播，在 class 对象和同步句柄处停止，这些对象继续使用普通计数。模块 `var` 的发布不启用永生标记。每次执行登记自己的永生对象，执行结束时由该执行的模块状态统一释放并退还计费。执行中途的模块卸载与热重载不在此规则范围内。
@@ -337,7 +337,7 @@ The publisher promotes reachable local objects before another task can observe t
 | Task / scope results | Before publication of the terminal result |
 | Synchronized containers | Before another task can observe the new value, with Mutex / RwLock re-promotion before unlock |
 | Module `const` and literals | Mark the value-semantics portion immortal for this execution at publication |
-| Values provided by TaskLocal | Before provision to the task |
+| Values provided to a ContextKey by `provide` | Before provision to the task |
 | Reachable values of `sys.Thread` bodies and `CFn` callbacks | Before access by the thread or external callback |
 
 Publication of a module constant or literal performs promotion and immortal marking in one traversal. The mark follows owned value-semantics edges and stops at class objects and synchronization handles, which continue to use ordinary counting. Publication of a module `var` does not enable immortal marking. Each execution registers its own immortal objects. Its module state releases them and refunds their allocation charges at execution end. Module unloading and hot reload during an execution are outside this rule's scope.

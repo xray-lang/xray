@@ -1,10 +1,10 @@
-class TaskLocal {
+class ContextKey {
     private const _default: i64
     init(value: i64) { this._default = value }
 }
-fn take(key: TaskLocal) {}
+fn take(key: ContextKey) {}
 fn run() {
-    const fake = TaskLocal(7)
+    const fake = ContextKey(7)
     go take(fake)
 }
 run()

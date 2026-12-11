@@ -504,7 +504,7 @@ TEST(parser_select_closed_has_its_own_arm_and_contextual_name) {
 
 TEST(parser_provide_context_and_ordered_bindings) {
     setup();
-    AstNode *stmt = parse_first("provide key = f(1, 2), next = key { provide next = 3 { print(next) } }");
+    AstNode *stmt = parse_first("provide (key: f(1, 2), next: key) { provide (next: 3) { print(next) } }");
     ASSERT_NOT_NULL(stmt);
     ASSERT_EQ_INT(stmt->type, AST_PROVIDE_BLOCK);
     const ProvideBlockNode *block = &stmt->as.provide_block;
@@ -516,12 +516,49 @@ TEST(parser_provide_context_and_ordered_bindings) {
     teardown();
 }
 
-TEST(parser_provide_requires_a_named_binding_and_a_block) {
+TEST(parser_provide_entry_forms) {
     setup();
-    ASSERT_NULL(parse_program(X_session, "provide key = 1, 2 = 3 {}"));
+    AstNode *stmt = parse_first("provide (\n  keys.trace: 1,\n  ...snapshot,\n  local: 2,\n) { print(1) }");
+    ASSERT_NOT_NULL(stmt);
+    ASSERT_EQ_INT(stmt->type, AST_PROVIDE_BLOCK);
+    const ProvideBlockNode *block = &stmt->as.provide_block;
+    ASSERT_EQ_INT(block->count, 3);
+    ASSERT_EQ_INT(block->bindings[0].key->type, AST_MEMBER_ACCESS);
+    ASSERT_STR_EQ(block->bindings[0].key->as.member_access.name, "trace");
+    ASSERT_NULL(block->bindings[1].key);
+    ASSERT_EQ_INT(block->bindings[1].value->type, AST_VARIABLE);
+    ASSERT_STR_EQ(block->bindings[2].key->as.variable.name, "local");
+    teardown();
+}
+
+TEST(parser_provide_name_stays_an_identifier) {
+    setup();
+    AstNode *stmt = parse_first("provide(1)");
+    ASSERT_NOT_NULL(stmt);
+    ASSERT_TRUE(stmt->type != AST_PROVIDE_BLOCK);
     teardown();
     setup();
-    ASSERT_NULL(parse_program(X_session, "provide key = 1"));
+    stmt = parse_first("provide (1)\n{ print(1) }");
+    ASSERT_NOT_NULL(stmt);
+    ASSERT_TRUE(stmt->type != AST_PROVIDE_BLOCK);
+    teardown();
+}
+
+TEST(parser_provide_requires_a_named_binding_and_a_block) {
+    setup();
+    ASSERT_NULL(parse_program(X_session, "provide (key: 1, 2: 3) {}"));
+    teardown();
+    setup();
+    ASSERT_NULL(parse_program(X_session, "provide () {}"));
+    teardown();
+    setup();
+    ASSERT_NULL(parse_program(X_session, "provide (key = 1) {}"));
+    teardown();
+    setup();
+    ASSERT_NULL(parse_program(X_session, "provide key = 1 {}"));
+    teardown();
+    setup();
+    ASSERT_NULL(parse_program(X_session, "provide (a.b.c: 1) {}"));
     teardown();
 }
 
@@ -1841,6 +1878,8 @@ int main(void) {
     RUN_TEST(parser_while_stmt);
     RUN_TEST(parser_for_stmt);
     RUN_TEST(parser_provide_context_and_ordered_bindings);
+    RUN_TEST(parser_provide_entry_forms);
+    RUN_TEST(parser_provide_name_stays_an_identifier);
     RUN_TEST(parser_provide_requires_a_named_binding_and_a_block);
     RUN_TEST(parser_select_wildcard_default_arm);
     RUN_TEST(parser_select_channel_arrow_remains_arm_delimiter);

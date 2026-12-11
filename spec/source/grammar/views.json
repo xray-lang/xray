@@ -136,7 +136,8 @@
     "DefaultArm",
     "YieldStmt",
     "ProvideStmt",
-    "ProvideBinding"
+    "ProvideEntry",
+    "KeyPath"
   ],
   "020-appendix-a-ebnf-grammar-06": [
     "Visibility",
@@ -447,6 +448,7 @@
   ],
   "011-10-concurrency-and-coroutines-grammar-08": [
     "ProvideStmt",
-    "ProvideBinding"
+    "ProvideEntry",
+    "KeyPath"
   ]
 }

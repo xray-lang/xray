@@ -376,7 +376,7 @@ Writing `unknown` in a type annotation is rejected by the parser; it is not a le
 | `nosuspend` | Non-suspending function type prefix |
 | `override` | Explicit override marker on an instance method |
 | `pinned` | pinned-thread prefix on extern functions and function types, and the `go(pinned)` option (§10.2) |
-| `provide` | `provide k = v { ... }` at the start of a statement binds `TaskLocal` values (§10.13) |
+| `provide` | `provide (k: v) { ... }` at the start of a statement provides `ContextKey` values (§10.13) |
 <!-- /xr-source -->
 
 These are not in the lexer keyword table; the parser recognizes them by position. They **may** be used as ordinary identifiers:
@@ -778,6 +778,7 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | resolver built-in |
+| `ContextKey<T>` | prelude |
 | `CoroLocal<T>` | resolver built-in |
 | `EnumPayloadField<T>` | resolver built-in |
 | `EnumPayloads<T>` | resolver built-in |
@@ -809,7 +810,6 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | resolver built-in |
-| `TaskLocal<T>` | prelude |
 | `Thread<T>` | prelude |
 
 **Built-in enums**
@@ -6407,31 +6407,36 @@ A program has one logical root task: the top-level code of its entry module. A f
 Runtime capabilities propagate only from final artifact roots such as the executable entry and manifest-selected C exports. An unreachable helper containing `go`, `await`, or Channel operations does not force the artifact to link a scheduler, timer, netpoll, or hosted runtime.
 
 A hosted target selects a NONE / SINGLE / MULTI scheduler from the verified entry plan. A freestanding target remains coroutine-runtime-free when reachable code needs only core. If reachable code needs task/frame allocation, submit, park/wake, timer, interrupt completion, or an executor pump, the target manifest must provide a versioned provider ABI and the required hooks; missing capabilities fail before generation or linking. The provider is a target/build contract and introduces no `async main`, `static main`, or freestanding-only source-language keyword.
-### 10.13 `TaskLocal` — task-local values
+### 10.13 Task context: `ContextKey` and `provide`
 
-Values such as a request ID, a tracing span or log fields must reach through a whole call chain and the tasks it starts, without becoming a parameter of every function. A `TaskLocal<T>` travels with the task:
+Values such as a request ID, a tracing span or log fields must reach through a whole call chain and the tasks it starts, without becoming a parameter of every function. Such values live in the task context, which travels with the task: a `ContextKey<T>` declares a key, `provide` supplies its value within a block, and `get()` reads it.
 
 <!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-08 -->
 ```ebnf
-ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
-             // provide is recognized only at the start of a statement, before a name and '='.
-ProvideBinding ::= Identifier '=' Expression
+ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
+             // provide is recognized at the start of a statement when '(' follows
+             // and the matching ')' is followed by '{' on the same line.
+ProvideEntry ::= KeyPath ':' Expression
+KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
 
-- **Declaration**: `TaskLocal<T>(default)` is named by a `const`; `T` must be Sendable.
-- **Binding**: `provide k = v, k2 = v2 { … }` is the only form. `provide` is a contextual keyword recognized only at the start of a statement, before a name and `=`; the left side must be a `const` binding of a `TaskLocal<T>`, and the right side has type `T`. Calls inside the block and tasks started inside it read these values; leaving the block, including by unwinding, restores the outer values, and a nested `provide` affects only its inner block.
-- **Reading**: `k.get()` gives the default when no binding is in effect. Bindings cannot be modified and there is no `set`; for mutable per-request state, bind a mutable Sendable object.
+- **Declaration**: `ContextKey<T>(default)` is named by a `const`; `T` must be Sendable. The `ContextKey` object itself is an identity (the key); the constructor argument is the default value `get()` returns when nothing is provided, not the key's name.
+- **Recognition**: `provide` is a contextual keyword recognized only at the start of a statement when `(` follows and the matching `)` is followed by `{` on the same line; elsewhere `provide` is an ordinary identifier.
+- **Entries**: a key path must resolve to a `const` binding of a `ContextKey<T>`: a local, a binding of the current module, a name-imported export or a module-qualified export. Parameters, `var` bindings and expression results are rejected. The value has type `T`. A trailing comma is allowed and entries may span lines; an empty list, or the same key twice in one statement header, is a compile error.
+- **Evaluation**: entries are evaluated left to right in the outer context. If any fails, the error propagates as usual and no binding takes effect; after all succeed they take effect together, so in `provide (a: 10, b: a.get())`, `b` receives the outer value of `a`.
+- **Inside and leaving the block**: calls inside the block and tasks started inside it read these values; `return`, `break`, `continue`, `try` and `defer` behave as usual, and a `go` in the block still belongs to the enclosing `scope`. Leaving the block, including by unwinding, restores the context in effect on entry, and a nested `provide` affects only its inner block.
+- **Reading**: `k.get()` gives the default when no binding is in effect. Bindings cannot be modified and there is no `set`; for mutable per-request state, bind a mutable Sendable object. A `ContextKey` has no string display; read the value with `k.get()`.
 - **Inheritance**: `go` (with any options) and `scope` members copy the current bindings when they start; a later rebinding in the parent does not affect children already started.
-- `sys.ThreadLocal` travels with the thread and serves `sys.Thread` and runtime components; context that travels with the task uses `TaskLocal`.
+- `sys.ThreadLocal` travels with the thread and serves `sys.Thread` and runtime components; context that travels with the task uses `ContextKey`.
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
 ```xray @run
-const trace = TaskLocal<i64>(7)
+const trace = ContextKey<i64>(7)
 fn report(out: Sender<i64>) { out.send(trace.get()) }
 fn main() {
     const (tx, rx) = Channel<i64>(1)
-    provide trace = 10 {
+    provide (trace: 10) {
         go report(tx)
     }
     print(trace.get())
@@ -7287,7 +7292,7 @@ The four terminal outcomes of `TaskResult<T, E>` are `Success(T)`, `Error(E)`, `
 
 ### 14.18 Thread and Synchronization Handles
 
-`Thread<T>` is a prelude handle type with the `done` field and the `join()` method. After importing `sys`, start an OS thread with `sys.Thread.spawn(body)`; as with `go`, the body is a function value with no parameters or a direct call, and it captures only what a task may. The body runs on a thread of its own to its end: it may neither suspend nor throw, and it reads every `TaskLocal` default rather than the spawner's bindings. `join()` blocks without suspending, so a `defer` or code that must not suspend may join; it returns a copy of the body's result, raises the body's panic, and may be called again. A Thread is not awaited and is never detached: the end of the program waits for every thread. Import `CountdownLatch`, `EventCount`, `ResultGroup`, `Semaphore`, and `WorkQueue` from `sync`; import `Logger` from `log`; and import connection and listener types from `net`.
+`Thread<T>` is a prelude handle type with the `done` field and the `join()` method. After importing `sys`, start an OS thread with `sys.Thread.spawn(body)`; as with `go`, the body is a function value with no parameters or a direct call, and it captures only what a task may. The body runs on a thread of its own to its end: it may neither suspend nor throw, and it reads every `ContextKey` default rather than the spawner's bindings. `join()` blocks without suspending, so a `defer` or code that must not suspend may join; it returns a copy of the body's result, raises the body's panic, and may be called again. A Thread is not awaited and is never detached: the end of the program waits for every thread. Import `CountdownLatch`, `EventCount`, `ResultGroup`, `Semaphore`, and `WorkQueue` from `sync`; import `Logger` from `log`; and import connection and listener types from `net`.
 
 ### 14.19 `Atomic<T>` Methods
 
@@ -7604,7 +7609,7 @@ The publisher promotes reachable local objects before another task can observe t
 | Task / scope results | Before publication of the terminal result |
 | Synchronized containers | Before another task can observe the new value, with Mutex / RwLock re-promotion before unlock |
 | Module `const` and literals | Mark the value-semantics portion immortal for this execution at publication |
-| Values provided by TaskLocal | Before provision to the task |
+| Values provided to a ContextKey by `provide` | Before provision to the task |
 | Reachable values of `sys.Thread` bodies and `CFn` callbacks | Before access by the thread or external callback |
 
 Publication of a module constant or literal performs promotion and immortal marking in one traversal. The mark follows owned value-semantics edges and stops at class objects and synchronization handles, which continue to use ordinary counting. Publication of a module `var` does not enable immortal marking. Each execution registers its own immortal objects. Its module state releases them and refunds their allocation charges at execution end. Module unloading and hot reload during an execution are outside this rule's scope.
@@ -9448,9 +9453,11 @@ ClosedArm  ::= 'closed' Expression '=>' Block
 TimeoutArm ::= 'after' Expression '=>' Block
 DefaultArm ::= '_' '=>' Block
 YieldStmt ::= 'yield' Expression
-ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
-             // provide is recognized only at the start of a statement, before a name and '='.
-ProvideBinding ::= Identifier '=' Expression
+ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
+             // provide is recognized at the start of a statement when '(' follows
+             // and the matching ')' is followed by '{' on the same line.
+ProvideEntry ::= KeyPath ':' Expression
+KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
 

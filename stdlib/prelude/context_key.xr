@@ -1,0 +1,11 @@
+// The key is an immutable identity; its one field is the value read when nothing is provided.
+// Task bindings retain the same key when inherited.
+export final class ContextKey<T: Sendable> implements Sendable {
+    private const _default: T
+
+    init(value: T) { this._default = value }
+    get() -> T {
+        const bound: ContextKey<T> = __taskLocalCurrent(this)
+        return bound._default
+    }
+}

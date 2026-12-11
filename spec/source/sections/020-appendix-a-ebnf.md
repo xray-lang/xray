@@ -261,9 +261,11 @@ ClosedArm  ::= 'closed' Expression '=>' Block
 TimeoutArm ::= 'after' Expression '=>' Block
 DefaultArm ::= '_' '=>' Block
 YieldStmt ::= 'yield' Expression
-ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
-             // provide is recognized only at the start of a statement, before a name and '='.
-ProvideBinding ::= Identifier '=' Expression
+ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
+             // provide is recognized at the start of a statement when '(' follows
+             // and the matching ')' is followed by '{' on the same line.
+ProvideEntry ::= KeyPath ':' Expression
+KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
 
@@ -602,9 +604,11 @@ ClosedArm  ::= 'closed' Expression '=>' Block
 TimeoutArm ::= 'after' Expression '=>' Block
 DefaultArm ::= '_' '=>' Block
 YieldStmt ::= 'yield' Expression
-ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
-             // provide is recognized only at the start of a statement, before a name and '='.
-ProvideBinding ::= Identifier '=' Expression
+ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
+             // provide is recognized at the start of a statement when '(' follows
+             // and the matching ')' is followed by '{' on the same line.
+ProvideEntry ::= KeyPath ':' Expression
+KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
 

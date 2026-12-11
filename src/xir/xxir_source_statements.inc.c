@@ -7,38 +7,62 @@
  * xxir_source_statements.inc.c - Executable statements and their source sites
  */
 #include "xxir_source_throw.inc.c"
+/* Resolve a provide key path, `key` or `module.key`, to its declaration.
+ * NULL with an OK status means the path names no declaration. */
+static SourceName *source_provide_key_symbol(SourceContext *ctx, AstNode *key) {
+    SourceName *symbol = NULL;
+    if (key->type == AST_VARIABLE) {
+        symbol = visible_name(ctx, key->as.variable.name);
+        if (symbol && symbol->kind == SOURCE_IMPORT)
+            symbol = imported_declaration(ctx, symbol, symbol->imported);
+    } else if (key->type == AST_MEMBER_ACCESS && key->as.member_access.object &&
+               key->as.member_access.object->type == AST_VARIABLE) {
+        SourceName *space = visible_name(ctx, key->as.member_access.object->as.variable.name);
+        /* Evaluating the key records the qualifier reference; resolving here does not. */
+        if (space && space->kind == SOURCE_MODULE)
+            symbol = imported_declaration(ctx, space, key->as.member_access.name);
+    }
+    return symbol;
+}
 static bool source_provide_keys(SourceContext *ctx, AstNode *node) {
     const ProvideBlockNode *block = &node->as.provide_block;
     if (!block->bindings || block->count < 1 || !block->body)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid provide block");
-    typedef struct Binding { SourceValue key,box; } Binding;
+    typedef struct Binding { SourceValue key,box; const SourceName *symbol; } Binding;
     Binding *bindings=source_alloc(ctx,(size_t)block->count,sizeof(*bindings));
     if (!bindings) return false;
     for (int i = 0; i < block->count; ++i) {
         AstNode *key = block->bindings[i].key;
-        if (!key || key->type != AST_VARIABLE || !block->bindings[i].value)
+        if (!block->bindings[i].value)
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid provide binding");
-        SourceName *symbol = visible_name(ctx, key->as.variable.name);
-        if (symbol && symbol->kind == SOURCE_IMPORT)
-            symbol = imported_declaration(ctx, symbol, symbol->imported);
+        if (!key)
+            return source_fail(ctx, block->bindings[i].value, XR_XIR_BAD_TYPE,
+                "provide spread requires a Context snapshot");
+        if (key->type != AST_VARIABLE && key->type != AST_MEMBER_ACCESS)
+            return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid provide binding");
+        SourceName *symbol = source_provide_key_symbol(ctx, key);
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
         if (symbol && symbol->mutable)
-            return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide key must be a const TaskLocal binding");
+            return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide key must be a const ContextKey binding");
         bool is_const = symbol && ((symbol->kind == SOURCE_SLOT && !ctx->slots[symbol->index].mutable) ||
             (symbol->kind == SOURCE_LOCAL && symbol->declared_const));
         SourceValue value;
         if (!expression(ctx, key, &value)) return false;
-        const SourceName *canonical = source_prelude_name(ctx, "TaskLocal");
+        const SourceName *canonical = source_prelude_name(ctx, "ContextKey");
         const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, value.type);
         if (!canonical || canonical->kind != SOURCE_NOMINAL || !type || type->kind != XR_XIR_TYPE_NOMINAL ||
             type->nominal.declaration != canonical->index || type->nominal.argument_count != 1)
-            return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide requires a TaskLocal key");
+            return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide requires a ContextKey");
         if (!is_const)
-            return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide key must be a const TaskLocal binding");
+            return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide key must be a const ContextKey binding");
+        for (int j = 0; j < i; ++j)
+            if (bindings[j].symbol == symbol)
+                return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide names the same ContextKey twice");
+        bindings[i].symbol = symbol;
         XrXirType element = type->nominal.arguments[0];
         uint32_t constructor=source_hir_nominal_defaults(ctx,type->nominal.declaration).constructor;
         if(!constructor || ctx->identities[constructor].method_kind!=XR_XIR_CONSTRUCTOR)
-            return source_fail(ctx,key,XR_XIR_BAD_STRUCTURE,"canonical task-local initializer is missing");
+            return source_fail(ctx,key,XR_XIR_BAD_STRUCTURE,"canonical ContextKey initializer is missing");
         SourceValue provided;
         if (!source_copy_type(ctx, block->bindings[i].value, element) ||
             !source_plan_expression(ctx, block->bindings[i].value, (SourceExpectedType){true,element,false,false}, &provided))

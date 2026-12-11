@@ -1,5 +1,5 @@
 fn example() {
     var key = 1
-    provide key = 2 { print(key) }
+    provide (key: 2) { print(key) }
 }
 example()

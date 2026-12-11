@@ -1,0 +1,2 @@
+const trace = ContextKey<i64>(7)
+trace.set(9)

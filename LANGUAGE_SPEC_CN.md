@@ -377,7 +377,7 @@ IdContinue ::= IdStart | '0'..'9'
 | `nosuspend` | 函数类型的无挂起承诺前缀 |
 | `override` | 类实例方法的显式覆写标记 |
 | `pinned` | extern 函数与函数类型的钉住线程前缀，以及 `go(pinned)` 选项（§10.2） |
-| `provide` | 语句开头绑定 `TaskLocal` 值的 `provide k = v { ... }`（§10.13） |
+| `provide` | 语句开头为 `ContextKey` 提供值的 `provide (k: v) { ... }`（§10.13） |
 <!-- /xr-source -->
 
 不在 lexer 关键字表中，由 parser 按位置识别。**可以**作为普通标识符使用：
@@ -779,6 +779,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | 解析器内建 |
+| `ContextKey<T>` | prelude |
 | `CoroLocal<T>` | 解析器内建 |
 | `EnumPayloadField<T>` | 解析器内建 |
 | `EnumPayloads<T>` | 解析器内建 |
@@ -810,7 +811,6 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | 解析器内建 |
-| `TaskLocal<T>` | prelude |
 | `Thread<T>` | prelude |
 
 **内置 enum**
@@ -6358,31 +6358,36 @@ for (i in 0..1000) {
 runtime capability 只从 executable entry、manifest C export 等最终 artifact roots 传播。不可达的 `go` / `await` / Channel helper 不会迫使产物链接 scheduler、timer、netpoll 或 hosted runtime。
 
 Hosted target 按 verified entry plan 选择 NONE / SINGLE / MULTI scheduler。Freestanding target 若可达代码只需要 core，则保持零 coroutine runtime；若需要 task、frame、submit、park/wake、timer、interrupt completion 或 executor pump，target manifest 必须提供版本化 provider ABI 及所需 hooks，缺失能力在生成或链接前硬失败。provider 是 target/build 契约，不引入 `async main`、`static main` 或 freestanding 专用源语言关键字。
-### 10.13 `TaskLocal` — 任务局部值
+### 10.13 任务上下文：`ContextKey` 与 `provide`
 
-请求 ID、追踪 span、日志字段这类值要穿过整条调用链和派生的子任务，又不宜加在每个函数的参数上。`TaskLocal<T>` 跟着任务走：
+请求 ID、追踪 span、日志字段这类值要穿过整条调用链和派生的子任务，又不宜加在每个函数的参数上。这类值放在任务上下文里，跟着任务走：用 `ContextKey<T>` 声明 key，用 `provide` 在一个块内为它提供值，用 `get()` 读取。
 
 <!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-08 -->
 ```ebnf
-ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
-             // provide is recognized only at the start of a statement, before a name and '='.
-ProvideBinding ::= Identifier '=' Expression
+ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
+             // provide is recognized at the start of a statement when '(' follows
+             // and the matching ')' is followed by '{' on the same line.
+ProvideEntry ::= KeyPath ':' Expression
+KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
 
-- **声明**：`TaskLocal<T>(默认值)` 以 `const` 命名，`T` 须是 Sendable。
-- **绑定**：`provide k = v, k2 = v2 { … }` 是唯一写法。`provide` 是上下文关键字，只在语句开头、后跟名字与 `=` 时识别；左边必须是 `TaskLocal<T>` 的 `const` 绑定，右边类型为 `T`。块内的调用与块内启动的任务读到这些值；离开块（包括展开）时恢复外层的值，嵌套的 `provide` 只影响内层块。
-- **读取**：`k.get()`，没有绑定时得到默认值。绑定不可修改，没有 `set`；按请求累计的可变状态，绑定一个可变的 Sendable 对象。
+- **声明**：`ContextKey<T>(默认值)` 以 `const` 命名，`T` 须是 Sendable。`ContextKey` 对象本身是身份（key），构造参数是没有提供值时 `get()` 返回的默认值，不是 key 的名字。
+- **识别**：`provide` 是上下文关键字，只在语句开头、后跟 `(`、且与之匹配的 `)` 后在同一行紧跟 `{` 时识别；其它位置的 `provide` 是普通标识符。
+- **条目**：key 路径必须解析到 `ContextKey<T>` 的 `const` 绑定，可以是本地、本模块、按名字导入或带模块限定的导出常量；参数、`var` 与表达式结果都不行。值的类型为 `T`。允许尾逗号，条目可以跨行；空列表、同一语句头中同一 key 出现两次都是编译错误。
+- **求值与生效**：条目从左到右在外层上下文中全部求值，任一项失败时照常传播，一个绑定都不生效；全部成功后一起生效，所以 `provide (a: 10, b: a.get())` 中 `b` 得到 `a` 在外层的值。
+- **块内与离开**：块内的调用与块内启动的任务读到这些值；块内 `return`、`break`、`continue`、`try`、`defer` 照常，块内的 `go` 仍属于外层 `scope`。离开块（包括展开）时恢复进入前的上下文，嵌套的 `provide` 只影响内层块。
+- **读取**：`k.get()`，没有绑定时得到默认值。绑定不可修改，没有 `set`；按请求累计的可变状态，绑定一个可变的 Sendable 对象。`ContextKey` 没有字符串显示，读值须写 `k.get()`。
 - **继承**：`go`（含各选项）与 `scope` 成员在启动时复制当前绑定；之后父任务重新绑定不影响已经启动的子任务。
-- `sys.ThreadLocal` 跟着线程走，用于 `sys.Thread` 与运行时组件；跟着任务走的上下文用 `TaskLocal`。
+- `sys.ThreadLocal` 跟着线程走，用于 `sys.Thread` 与运行时组件；跟着任务走的上下文用 `ContextKey`。
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
 ```xray @run
-const trace = TaskLocal<i64>(7)
+const trace = ContextKey<i64>(7)
 fn report(out: Sender<i64>) { out.send(trace.get()) }
 fn main() {
     const (tx, rx) = Channel<i64>(1)
-    provide trace = 10 {
+    provide (trace: 10) {
         go report(tx)
     }
     print(trace.get())
@@ -7230,7 +7235,7 @@ print(len(empty))           // 0
 
 ### 14.18 线程与同步 handle
 
-`Thread<T>` 是 prelude handle 类型，公开 `done` 属性与 `join()` 方法。导入 `sys` 后，用 `sys.Thread.spawn(body)` 启动 OS 线程；与 `go` 相同，body 是无参数的函数值或一次直接调用，只能捕获任务可以捕获的值。body 在自己的线程上运行到结束：不得挂起，也不得抛出错误，并且读取每个 `TaskLocal` 的默认值而不是启动方的绑定。`join()` 阻塞而不挂起，因此 `defer` 与不得挂起的代码都可以 join；它返回 body 结果的副本，重新抛出 body 的 panic，并且可以重复调用。Thread 不能被 await，也没有 detach：程序结束时会等待所有线程。`CountdownLatch`、`EventCount`、`ResultGroup`、`Semaphore`、`WorkQueue` 等类型从 `sync` 模块导入；`Logger` 从 `log` 模块导入；连接与监听器类型从 `net` 模块导入。
+`Thread<T>` 是 prelude handle 类型，公开 `done` 属性与 `join()` 方法。导入 `sys` 后，用 `sys.Thread.spawn(body)` 启动 OS 线程；与 `go` 相同，body 是无参数的函数值或一次直接调用，只能捕获任务可以捕获的值。body 在自己的线程上运行到结束：不得挂起，也不得抛出错误，并且读取每个 `ContextKey` 的默认值而不是启动方的绑定。`join()` 阻塞而不挂起，因此 `defer` 与不得挂起的代码都可以 join；它返回 body 结果的副本，重新抛出 body 的 panic，并且可以重复调用。Thread 不能被 await，也没有 detach：程序结束时会等待所有线程。`CountdownLatch`、`EventCount`、`ResultGroup`、`Semaphore`、`WorkQueue` 等类型从 `sync` 模块导入；`Logger` 从 `log` 模块导入；连接与监听器类型从 `net` 模块导入。
 
 ### 14.19 `Atomic<T>` 方法
 
@@ -7547,7 +7552,7 @@ class PanicInfo {
 | Task / scope 结果 | 终态结果发布前 |
 | 同步容器 | 新值对其他任务可见前，Mutex / RwLock 在解锁前重新提升 |
 | 模块 `const` 与字面量 | 发布时把值语义部分标为本次执行内永生 |
-| TaskLocal 提供的值 | 提供给任务前 |
+| `provide` 提供给 ContextKey 的值 | 提供给任务前 |
 | `sys.Thread` 体与 `CFn` 可达值 | 线程或外部回调可访问前 |
 
 模块常量与字面量在发布时由同一次遍历完成提升与永生标记。标记沿值语义的拥有边传播，在 class 对象和同步句柄处停止，这些对象继续使用普通计数。模块 `var` 的发布不启用永生标记。每次执行登记自己的永生对象，执行结束时由该执行的模块状态统一释放并退还计费。执行中途的模块卸载与热重载不在此规则范围内。
@@ -9221,9 +9226,11 @@ ClosedArm  ::= 'closed' Expression '=>' Block
 TimeoutArm ::= 'after' Expression '=>' Block
 DefaultArm ::= '_' '=>' Block
 YieldStmt ::= 'yield' Expression
-ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
-             // provide is recognized only at the start of a statement, before a name and '='.
-ProvideBinding ::= Identifier '=' Expression
+ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
+             // provide is recognized at the start of a statement when '(' follows
+             // and the matching ')' is followed by '{' on the same line.
+ProvideEntry ::= KeyPath ':' Expression
+KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
 

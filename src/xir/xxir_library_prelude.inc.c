@@ -508,7 +508,7 @@ static XrXirStatus library_prelude_module(
             status=library_range_record(record);if(status!=XR_XIR_OK) return status;
             range=i;continue;
         }
-        bool is_key=false;status=library_prelude_literal(record->name,"TaskLocal",&is_key);
+        bool is_key=false;status=library_prelude_literal(record->name,"ContextKey",&is_key);
         if(status!=XR_XIR_OK) return status;
         if(is_key) {
             if(task_local!=UINT32_MAX) return XR_XIR_BAD_STRUCTURE;

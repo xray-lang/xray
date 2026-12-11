@@ -1,0 +1,2 @@
+export const trace = ContextKey<i64>(7)
+export fn show() { print(trace.get()) }

@@ -193,7 +193,7 @@ static inline bool xr_lir_identity_free_cell(XrLirType cell, XrLirType element) 
  * end cancels instead of waiting for. XR_LIR_GO_PINNED runs the task on a
  * thread of its own for its whole life; it excludes XR_LIR_GO_MAIN.
  * XR_LIR_GO_THREAD makes the result a Thread handle: the spawn is pinned,
- * never suspends, never runs in the background and reads TaskLocal defaults.
+ * never suspends, never runs in the background and reads ContextKey defaults.
  * Only THREAD_JOIN and THREAD_DONE read such a handle. */
 enum {
     XR_LIR_GO_SYNC = 0,

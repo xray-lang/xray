@@ -278,6 +278,7 @@ typedef struct DeferStmtNode {
 typedef enum XrSourceScopeMode {
     XR_SOURCE_SCOPE_NORMAL = 0, XR_SOURCE_SCOPE_ISOLATED = 2
 } XrSourceScopeMode;
+/* A NULL key marks a `...value` entry that spreads a context snapshot. */
 typedef struct ProvideBinding {
     AstNode *key, *value;
 } ProvideBinding;

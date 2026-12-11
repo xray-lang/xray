@@ -2547,7 +2547,12 @@ static bool source_scalar_text(SourceContext *ctx,AstNode *node,SourceValue inpu
     if (input.type!=XR_XIR_UNIT && input.type!=XR_XIR_STRING && input.type!=XR_XIR_BOOL && input.type!=XR_XIR_RUNE &&
         !xr_xir_type_is_number(input.type)) {
         XrXirStatus status=xir_display_type(&ctx->compile,&ctx->types,input.type,ctx->request);
-        if (status!=XR_XIR_OK) return source_fail(ctx,node,status,"value has no admitted builtin display");
+        if (status!=XR_XIR_OK) {
+            /* A context key is an identity, not its value; name the read the author meant. */
+            if (status==XR_XIR_BAD_TYPE && source_context_key_type(ctx,input.type))
+                return source_fail(ctx,node,status,"ContextKey has no display; read its value with .get()");
+            return source_fail(ctx,node,status,"value has no admitted builtin display");
+        }
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{input.id,0},{0},0,{0}},value);
     }
     XrHirCastTarget target;

@@ -1,0 +1,3 @@
+import "./context_keys/keys" as keys
+import {trace} from "./context_keys/keys"
+provide (keys.trace: 1, trace: 2) { print(1) }
