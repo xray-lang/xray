@@ -388,7 +388,7 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
         const XrLirValueHome *home = rbc_value_home(callee, param);
         if (!home || home->parameter != p + 1) return false;
         XrtValueKind kind = rbc_value_kind(module, callee, param);
-        if (kind == XRT_VALUE_CLASS && a.window &&
+        if (kind == XRT_VALUE_CLASS && (a.window & ~(uint32_t)XR_RBC_SPAWN_MAIN) &&
             xrt_value_image_net_storage(xr_rbc_module_value_image(module), home->type)) return false;
         if ((kind == XRT_VALUE_ARRAY_I64 && a.count != 1) ||
             !rbc_task_argument(module, callee, param) || !rbc_task_argument(module, caller, args[p]) ||

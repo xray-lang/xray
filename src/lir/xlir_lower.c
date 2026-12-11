@@ -2057,10 +2057,14 @@ static bool lower_net_task_argument(Lower *c, XrXirType type, XrLirType formal) 
         storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE, true);
 }
 
+static bool lower_net_task_placement(XrXirOp op) {
+    return op == XR_XIR_GO || op == XR_XIR_GO_MAIN || op == XR_XIR_SCOPED_GO || op == XR_XIR_SCOPED_GO_MAIN;
+}
+
 /* The packet retains the exact socket owner taken from this formal's source Cell. */
 static bool lower_net_launch_move(Lower *c, const XrXirInstruction *op, uint32_t parameter,
     const XrXirInstruction *take) {
-    if (op->op != XR_XIR_GO || !take || take->op != XR_XIR_CELL_TAKE ||
+    if ((op->op != XR_XIR_GO && op->op != XR_XIR_GO_MAIN) || !take || take->op != XR_XIR_CELL_TAKE ||
         op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count) return false;
     const XrXirFunction *worker = &c->source->functions[(uint32_t)op->immediate];
     return parameter < worker->parameter_count && worker->parameters[parameter] == take->type &&
@@ -3717,8 +3721,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                     worker->consume_parameter_count, a) == XR_PARAM_READ &&
                 (xr_lir_channel_endpoint(formal) || formal == XR_LIR_STRING ||
                 xr_lir_task_atomic_argument(formal) || task ||
-                ((op->op == XR_XIR_GO || op->op == XR_XIR_SCOPED_GO) &&
-                 lower_net_task_argument(c, worker->parameters[a], formal)) ||
+                (lower_net_task_placement(op->op) && lower_net_task_argument(c, worker->parameters[a], formal)) ||
                 (xir_task_local_key_type(c->source->types,worker->parameters[a]) && xr_lir_task_key_argument(c->module,formal))) &&
                 xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
             const XrXirInstruction *argument = lower_place_definition(f, value);

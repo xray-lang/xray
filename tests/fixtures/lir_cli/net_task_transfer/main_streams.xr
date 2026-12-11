@@ -1,0 +1,55 @@
+import net
+import time
+
+var accepted = 0
+
+fn receive(listener: net.NetListener, offset: i64, label: string) {
+    assert(Task.isMain() && label == "accept")
+    const conn = net.accept(listener)!
+    net.setReadDeadline(conn, time.monotonic() + 3000)
+    var byte = Array<u8>(1)
+    assert(net.readInto(conn, ref byte, 1) == 1)
+    accepted = offset + (byte[0] as i64)
+    net.close(conn)
+    net.close(listener)
+}
+
+fn send(marker: i64, conn: net.NetConn) {
+    assert(Task.isMain())
+    const byte: Array<u8> = [marker as u8]
+    assert(net.writeBytes(conn, byte) == 1)
+    net.close(conn)
+}
+
+fn direct(listener: move net.NetListener, conn: net.NetConn) -> i64 {
+    assert(Task.isMain())
+    const accepted = net.accept(listener)!
+    net.close(accepted)
+    net.close(listener)
+    var data = Array<u8>(1)
+    return net.readInto(conn, ref data, 1)
+}
+
+fn run() throws(net.NetError) {
+    var listener = net.listen(0, 4, true)
+    var peer = net.dial("127.0.0.1", net.port(listener))
+    net.setAcceptDeadline(listener, time.monotonic() + 3000)
+    const sharedPeer = peer
+    const sharedListener = listener
+    const label = "accept"
+    scope {
+        go(main) receive(sharedListener, 3, label)
+        go(main) send(40, sharedPeer)
+    }
+    assert(net.isClosed(listener) && net.isClosed(peer))
+    print(accepted)
+
+    var next = net.listen(0, 4, true)
+    const connected = net.dial("127.0.0.1", net.port(next))
+    net.setReadDeadline(connected, time.monotonic() + 3000)
+    var child = go(main) direct(move next, connected)
+    const result = await child
+    net.close(connected)
+    print(result)
+}
+try! run()

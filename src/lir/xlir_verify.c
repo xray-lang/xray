@@ -2034,7 +2034,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                 goto invalid;
             }
             if (xr_lir_net_argument_storage(m, actual->type) &&
-                ((v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) || (v->bits & ~(uint64_t)XR_LIR_GO_MAY_SUSPEND))) goto invalid;
+                ((v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) ||
+                 (v->bits & ~(uint64_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN)))) goto invalid;
             if (actual->type == XR_LIR_I64) continue;
             if (worker->consumed_parameter_count || xr_lir_channel_byte_array_endpoint(actual->type)) goto invalid;
             if (xr_lir_channel_endpoint(actual->type) || ((actual->type == XR_LIR_STRING || xr_lir_task_atomic_argument(actual->type) ||
