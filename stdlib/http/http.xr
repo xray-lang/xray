@@ -797,7 +797,7 @@ fn _serverRequest(msg: _HttpRequestBytes, params: Map<string, string>) -> HttpRe
         _serverTargetPath(msg.head.requestTarget),
         query!,
         msg.head.headers,
-        _copyByteArray(msg.body),
+        msg.body,
         msg.head.contentLength,
         params
     )
@@ -1922,10 +1922,8 @@ class _HttpResponseBytes {
 
 fn _byteArrayRange(raw: Array<u8>, start: i64, end: i64) -> Array<u8>? {
     if (start < 0 || end < start || end > len(raw)) { return null }
-    var out = Array<u8>(end - start)
-    for (var i = start; i < end; i++) {
-        out[i - start] = raw[i]
-    }
+    var out = Array<u8>()
+    out.appendFrom(raw[start:end])
     return out
 }
 
@@ -1954,12 +1952,6 @@ fn _byteArrayHeadEnd(raw: Array<u8>, start: i64 = 0) -> i64 {
         pos = pos + 1
     }
     return -1
-}
-
-fn _copyByteArray(data: Array<u8>) -> Array<u8> {
-    var out = Array<u8>(len(data))
-    for (var i = 0; i < len(data); i++) { out[i] = data[i] }
-    return out
 }
 
 // _ChunkedBytes - Decoded chunked payload plus the offset one past its
@@ -2001,7 +1993,7 @@ fn _parseChunkedBytes(raw: Array<u8>, start: i64, maxBodyBytes: i64) -> _Chunked
 
         if (maxBodyBytes > 0 && size! > maxBodyBytes - len(out)) { return null }
         if (size! > len(raw) - pos - 2) { return null }
-        for (var i = 0; i < size!; i++) { out.push(raw[pos + i]) }
+        out.appendFrom(raw[pos:pos + size!])
         pos = pos + size!
         if (pos + 1 >= len(raw) || raw[pos] != 13 || raw[pos + 1] != 10) {
             return null
@@ -2051,54 +2043,47 @@ fn _parseRequestBytes(raw: Array<u8>, start: i64, headEnd: i64, head: RequestHea
 
 fn _readHttpResponse(conn: NetConn, method: string) -> _HttpResponseBytes? {
     var raw = Array<u8>()
+    const readSize = 8192
+    var chunk = Array<u8>(readSize)
+    var head: ResponseHead? = null
+    var scanFrom = 0
+    var headEnd = 0
     var closeDelimited = false
-    while (len(raw) <= HTTP_MAX_RESPONSE_BYTES) {
-        var chunk = Array<u8>(8192)
-        var read = net.readInto(conn, ref chunk, 8192)
-        if (read < 0) { return null }
-        if (read == 0) { break }
-        for (var i = 0; i < read; i++) { raw.push(chunk[i]) }
-        if (len(raw) > HTTP_MAX_RESPONSE_BYTES) { return null }
+    while (true) {
+        const count = net.readInto(conn, ref chunk, readSize)
+        if (count < 0) { return null }
+        if (count == 0) { break }
+        if (count > HTTP_MAX_RESPONSE_BYTES - len(raw)) { return null }
+        raw.appendFrom(chunk[:])
 
-        var headEnd = _byteArrayHeadEnd(raw)
-        if (headEnd < 0) { continue }
-        var headText = _byteArrayText(raw, 0, headEnd)
-        if (headText == null) { return null }
-        var head = parseResponseHead(headText!)
-        if (head == null) { return null }
-        head!.headerBytes = headEnd
-
-        var noBody = !_responseAllowsBody(head!.status) || method == "HEAD"
-        if (noBody) { return _HttpResponseBytes(head!, Array<u8>(0)) }
+        if (head == null) {
+            headEnd = _byteArrayHeadEnd(raw, scanFrom)
+            if (headEnd < 0) {
+                // A four-byte delimiter can straddle two reads.
+                scanFrom = len(raw) > 3 ? len(raw) - 3 : 0
+                continue
+            }
+            const headText = _byteArrayText(raw, 0, headEnd)
+            if (headText == null) { return null }
+            head = parseResponseHead(headText!)
+            if (head == null) { return null }
+            head!.headerBytes = headEnd
+            if (!_responseAllowsBody(head!.status) || method == "HEAD") {
+                return _HttpResponseBytes(head!, Array<u8>())
+            }
+            if (head!.contentLength > HTTP_MAX_RESPONSE_BYTES) { return null }
+            closeDelimited = !head!.chunked && head!.contentLength < 0 && !head!.keepAlive
+        }
 
         if (head!.chunked) {
-            var chunked = _parseChunkedBytes(raw, headEnd, HTTP_MAX_RESPONSE_BYTES)
-            if (chunked != null) { return _HttpResponseBytes(head!, chunked!.body) }
-            continue
+            const message = _parseChunkedBytes(raw, headEnd, HTTP_MAX_RESPONSE_BYTES)
+            if (message != null) { return _HttpResponseBytes(head!, message!.body) }
+        } else if (head!.contentLength >= 0 && head!.contentLength <= len(raw) - headEnd) {
+            return _HttpResponseBytes(head!, _byteArrayRange(raw, headEnd, headEnd + head!.contentLength)!)
         }
-
-        if (head!.contentLength >= 0) {
-            if (head!.contentLength > HTTP_MAX_RESPONSE_BYTES) { return null }
-            if (head!.contentLength > len(raw) - headEnd) { continue }
-            var bodyEnd = headEnd + head!.contentLength
-            var body = _byteArrayRange(raw, headEnd, bodyEnd)
-            if (body != null) { return _HttpResponseBytes(head!, body!) }
-            continue
-        }
-
-        closeDelimited = !noBody && !head!.chunked && head!.contentLength < 0 && !head!.keepAlive
-        if (closeDelimited) { continue }
     }
     if (closeDelimited) {
-        var headEnd = _byteArrayHeadEnd(raw)
-        if (headEnd < 0) { return null }
-        var headText = _byteArrayText(raw, 0, headEnd)
-        if (headText == null) { return null }
-        var head = parseResponseHead(headText!)
-        if (head == null) { return null }
-        head!.headerBytes = headEnd
-        var body = _byteArrayRange(raw, headEnd, len(raw))
-        if (body != null) { return _HttpResponseBytes(head!, body!) }
+        return _HttpResponseBytes(head!, _byteArrayRange(raw, headEnd, len(raw))!)
     }
     return null
 }
@@ -2155,7 +2140,7 @@ fn _singleRequest(url: _HttpRequestUrl, method: HttpMethod, headers: Headers, bo
         msg!.head.status,
         msg!.head.reason,
         msg!.head.headers,
-        _copyByteArray(msg!.body)
+        msg!.body
     )
 }
 
