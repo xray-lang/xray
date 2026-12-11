@@ -1,7 +1,7 @@
-const trace = TaskLocal<i64>(7)
+const trace = ContextKey<i64>(7)
 fn read() -> i64 { return trace.get() }
 fn early() -> i64 {
-    provide trace = 19 {
+    provide (trace: 19) {
         defer { print(trace.get()) }
         return read()
     }

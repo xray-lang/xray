@@ -679,40 +679,83 @@ static AstNode *parse_scope_body(Parser *parser, uint8_t scope_mode) {
     return node;
 }
 
+/* Entries are `key: value`, `module.key: value` or `...snapshot`; a trailing
+ * comma is allowed and the list may span lines. */
+static bool parse_provide_entry(Parser *parser, ProvideBinding *binding) {
+    if (xr_parser_match(parser, TK_DOT_DOT_DOT)) {
+        AstNode *value = xr_parse_expression(parser);
+        if (!value || !xr_parser_healthy(parser)) return false;
+        *binding = (ProvideBinding){NULL, value};
+        return true;
+    }
+    Token key_token = parser->current;
+    if (!xr_parser_match(parser, TK_NAME)) {
+        xr_parser_error_at_current(parser, "expected a ContextKey name or '...' in provide");
+        return false;
+    }
+    char *name = xr_parser_token_string(parser, &key_token);
+    if (!name) return false;
+    AstNode *key = xr_ast_variable(parser->compiler_session, name, key_token.line);
+    if (!key) return false;
+    key->column = key_token.column;
+    if (xr_parser_match(parser, TK_DOT)) {
+        Token member_token = parser->current;
+        if (!xr_parser_match(parser, TK_NAME)) {
+            xr_parser_error_at_current(parser, "expected a ContextKey name after '.'");
+            return false;
+        }
+        char *member = xr_parser_token_string(parser, &member_token);
+        if (!member) return false;
+        AstNode *object = key;
+        key = xr_ast_member_access(parser->compiler_session, object, member, member_token.line);
+        if (!key) return false;
+        key->column = member_token.column;
+    }
+    if (!xr_parser_match(parser, TK_COLON)) {
+        xr_parser_error_at_current(parser, "expected ':' after ContextKey name");
+        return false;
+    }
+    AstNode *value = xr_parse_expression(parser);
+    if (!value || !xr_parser_healthy(parser)) return false;
+    *binding = (ProvideBinding){key, value};
+    return true;
+}
+
 XR_FUNC AstNode *xr_parse_provide_block(Parser *parser) {
-    int line = parser->current.line;
+    int line = parser->current.line, column = parser->current.column;
     xr_parser_advance(parser);
+    if (!xr_parser_healthy(parser)) return NULL;
+    if (!xr_parser_match(parser, TK_LPAREN)) {
+        xr_parser_error_at_current(parser, "expected '(' after provide");
+        return NULL;
+    }
+    if (xr_parser_check(parser, TK_RPAREN)) {
+        xr_parser_error_at_current(parser, "provide needs at least one binding");
+        return NULL;
+    }
     ProvideBinding *bindings = NULL;
     int count = 0, capacity = 0;
     do {
         if (!xr_parser_healthy(parser)) return NULL;
-        Token key_token = parser->current;
-        if (!xr_parser_match(parser, TK_NAME)) {
-            xr_parser_error_at_current(parser, "expected a TaskLocal key name after ','");
-            return NULL;
-        }
-        if (!xr_parser_match(parser, TK_ASSIGN)) {
-            xr_parser_error_at_current(parser, "expected '=' after TaskLocal key name");
-            return NULL;
-        }
-        char *name = xr_parser_token_string(parser, &key_token);
-        if (!name) return NULL;
-        AstNode *key = xr_ast_variable(parser->compiler_session, name, key_token.line);
-        if (!key) return NULL;
-        key->column = key_token.column;
-        AstNode *value = xr_parse_expression(parser);
-        if (!value || !xr_parser_healthy(parser)) return NULL;
-        ProvideBinding binding = {key, value};
+        if (count && xr_parser_check(parser, TK_RPAREN)) break;
+        ProvideBinding binding;
+        if (!parse_provide_entry(parser, &binding)) return NULL;
         XR_PARSE_PUSH(parser, bindings, count, capacity, binding);
     } while (xr_parser_healthy(parser) && xr_parser_match(parser, TK_COMMA));
     if (!xr_parser_healthy(parser)) return NULL;
+    if (!xr_parser_match(parser, TK_RPAREN)) {
+        xr_parser_error_at_current(parser, "expected ')' after provide bindings");
+        return NULL;
+    }
     if (!xr_parser_match(parser, TK_LBRACE)) {
-        xr_parser_error_at_current(parser, "expected '{' after TaskLocal bindings");
+        xr_parser_error_at_current(parser, "expected '{' after provide bindings");
         return NULL;
     }
     AstNode *body = xr_parse_block(parser);
     if (!body || !xr_parser_healthy(parser)) return NULL;
-    return xr_ast_provide_block(parser->compiler_session, bindings, count, body, line);
+    AstNode *node = xr_ast_provide_block(parser->compiler_session, bindings, count, body, line);
+    if (node) node->column = column;
+    return node;
 }
 
 AstNode *xr_parse_scope_block(Parser *parser) {

@@ -1,0 +1,2 @@
+const a = ContextKey<i64>(7)
+provide (a: 1, a: 2) { print(a.get()) }

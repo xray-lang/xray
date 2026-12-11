@@ -272,6 +272,16 @@ static void fmt_select_stmt(XrFmtContext *ctx, AstNode *node) {
 // Block & dispatch
 // ----------------------------------------------------------------------------
 
+static void fmt_provide_entry(XrFmtContext *ctx, const ProvideBinding *binding) {
+    if (!binding->key) {
+        xfmt_write_str(ctx, "...");
+    } else {
+        xfmt_emit_expression(ctx, binding->key);
+        xfmt_write_str(ctx, ": ");
+    }
+    xfmt_emit_expression(ctx, binding->value);
+}
+
 XR_FUNC void xfmt_emit_block(XrFmtContext *ctx, AstNode *node) {
     if (!xfmt_healthy(ctx)) return;
     if (!node || node->type != AST_BLOCK) {
@@ -513,12 +523,36 @@ XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
             const ProvideBlockNode *block = &node->as.provide_block;
             xfmt_write_indent(ctx);
             xfmt_write_str(ctx, "provide ");
-            for (int i = 0; i < block->count; ++i) {
+            bool wrap = ctx->config && ctx->config->wrap_long_lines;
+            XfmtSnapshot snap, close;
+            xfmt_snapshot(ctx, &snap);
+            xfmt_write_char(ctx, '(');
+            for (int i = 0; xfmt_healthy(ctx) && i < block->count; ++i) {
                 if (i) xfmt_write_str(ctx, ", ");
-                xfmt_emit_expression(ctx, block->bindings[i].key);
-                xfmt_write_str(ctx, " = ");
-                xfmt_emit_expression(ctx, block->bindings[i].value);
+                fmt_provide_entry(ctx, &block->bindings[i]);
             }
+            xfmt_snapshot(ctx, &close);
+            /* The opening brace counts toward the line width. */
+            xfmt_write_str(ctx, ") {");
+            if (!wrap || xfmt_fits_on_line(ctx, &snap)) {
+                xfmt_rollback(ctx, &close);
+            } else {
+                /* One entry per line with a trailing comma, like a wrapped call. */
+                xfmt_rollback(ctx, &snap);
+                xfmt_write_char(ctx, '(');
+                xfmt_write_newline(ctx);
+                ctx->indent_level++;
+                for (int i = 0; xfmt_healthy(ctx) && i < block->count; ++i) {
+                    xfmt_write_indent(ctx);
+                    fmt_provide_entry(ctx, &block->bindings[i]);
+                    if (ctx->config->multiline_trailing_comma || i < block->count - 1)
+                        xfmt_write_char(ctx, ',');
+                    xfmt_write_newline(ctx);
+                }
+                ctx->indent_level--;
+                xfmt_write_indent(ctx);
+            }
+            xfmt_write_char(ctx, ')');
             xfmt_write_space(ctx);
             xfmt_emit_block(ctx, block->body);
             xfmt_write_newline(ctx);

@@ -112,6 +112,7 @@
 XR_BUILTIN_PRELUDE_TYPE("Array",         1, XR_TARRAY,    GENERIC_1)
 XR_BUILTIN_PRELUDE_TYPE("Atomic",        1, XR_TATOMIC,   GENERIC_1)
 XR_BUILTIN_PRELUDE_TYPE("BigInt",        0, XR_TINSTANCE, SIMPLE)
+XR_BUILTIN_PRELUDE_TYPE("ContextKey",    1, XR_TINSTANCE, GENERIC_1)
 /* Iterator<T> is instance-backed (XR_BK_ITERATOR), so it carries no dedicated
  * heap tag. It belongs here rather than in the constraint-interface list: it is
  * a concrete sealed class declared in stdlib/types/iterator.xr, and annotations
@@ -131,7 +132,6 @@ XR_BUILTIN_PRELUDE_TYPE("Set",           1, XR_TSET,      GENERIC_1)
  * XR_IS_SLICE_REF fat reference, so it has no GC type id. Its element storage
  * is owned by the Array / [T; N] / string it borrows from. */
 XR_BUILTIN_PRELUDE_TYPE("Slice",         1, 0,            GENERIC_1)
-XR_BUILTIN_PRELUDE_TYPE("TaskLocal",     1, XR_TINSTANCE, GENERIC_1)
 XR_BUILTIN_PRELUDE_TYPE("Thread",        1, XR_TTHREAD,   GENERIC_1)
 
 /* ========== Prelude types declared in the standard library ==========

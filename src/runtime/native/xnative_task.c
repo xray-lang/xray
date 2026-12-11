@@ -305,7 +305,7 @@ static XrtManagedStatus submit_record(XrtScheduler *s, TaskStart start, const in
     t->parallel_atomic=route==TASK_ROUTE_ATOMIC;
     atomic_store_explicit(&t->state,event ? TASK_PROMISE : TASK_QUEUED,memory_order_relaxed);
     if (main_thread) s->main_thread = main_thread;
-    /* A thread reads every TaskLocal's default. */
+    /* A thread reads every ContextKey's default. */
     if (!event && !start.thread) t->bindings=binding_retain(*binding_head(s,current));
     /* Counted before the task can run, and so before it can finish. */
     t->foreground=!event && !start.background;

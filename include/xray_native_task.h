@@ -212,7 +212,7 @@ _Noreturn XRAY_API void xrt_native_scope_raise_drained(XrtTaskScope *, uint32_t 
  * scoped or not, may carry XRT_TASK_SITE_PINNED: the task runs every step on
  * one thread of its own, which ends with it. An unscoped pinned spawn that
  * is not background may also carry XRT_TASK_SITE_THREAD: the task is the
- * body of a Thread, which never suspends, starts with no TaskLocal binding
+ * body of a Thread, which never suspends, starts with no ContextKey binding
  * and is read only through xrt_native_thread_join and xrt_native_thread_done. */
 #define XRT_TASK_SITE_BACKGROUND 0x80000000u
 #define XRT_TASK_SITE_PINNED 0x40000000u

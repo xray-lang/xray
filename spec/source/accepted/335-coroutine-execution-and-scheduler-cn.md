@@ -188,28 +188,28 @@ OpenGL 与 CUDA 的当前上下文、Linux 网络命名空间、Windows COM 单�
   - VM 的包 C 调用在调用时再检查一次线程：`pinned` 函数要求当前在主线程或钉住线程上。`Task.isMain()` 在钉住线程的任务中为 false；C 侧可用 `xrt_native_task_is_pinned()` 查询。
   - 未实现：freestanding 的 Checked 阶段拒绝（`main` 来源同样还没有）；需要消息泵的宿主循环适配器（随 Task341）。
 
-### 6.14 任务局部值（C16）
+### 6.14 任务上下文（C16）
 
 请求 ID、追踪 span、日志字段、认证主体需要穿过整条调用链和派生的子任务，而不在每个函数上加参数（§8.16）。
 
 ```xray
-const traceId = TaskLocal<string>("-")
+const traceId = ContextKey<string>("-")     // 括号里是默认值
 
-provide traceId = newId(), user = auth(conn) {
+provide (traceId: newId(), user: auth(conn)) {
     ...                      // 块内任意深度的调用、块内启动的整棵任务树都能读到
 }
 
 traceId.get()                // 没有绑定时返回默认值
 ```
 
-- **声明**：`TaskLocal<T>` 是标准库类型，以 `const` 命名，带默认值。
-- **绑定**：`provide k = v, k2 = v2 { … }` 是唯一写法。`provide` 是上下文关键字，只在语句开头、后跟"名字 ="时识别；左边必须是 `TaskLocal<T>` 的 `const`，右边类型为 `T`。块内 `return`、`break`、`continue`、`try`、`defer` 照常，块内的 `go` 照常算外层 `scope` 的成员。离开块（包括展开）时恢复。
+- **声明**：`ContextKey<T>` 是标准库类型，以 `const` 命名。对象本身是身份（key），构造参数是没有提供值时的默认值。
+- **绑定**：`provide (k: v, k2: v2) { … }` 是唯一写法。`provide` 是上下文关键字，只在语句开头、后跟 `(` 且与之匹配的 `)` 后在同一行紧跟 `{` 时识别；key 必须是 `ContextKey<T>` 的 `const`，可以带模块限定，值的类型为 `T`。块内 `return`、`break`、`continue`、`try`、`defer` 照常，块内的 `go` 照常算外层 `scope` 的成员。离开块（包括展开）时恢复。
 - **读取**：`k.get()`。没有 `set`：绑定不可修改，嵌套 `provide` 只影响内层块。
 - **继承**：`go`、`go(main)`、`go(pinned)`、`go(background)` 与 `scope` 成员，启动时复制当前绑定；之后父任务重新绑定不影响已启动的子任务。值须可复制且 Sendable。
 - **没有当前任务的地方**（`sys.Thread` 线程体、任意线程上的 C 回调）读到默认值；同步回调发生在调用它的任务里，能看到该任务的绑定。
 - **实现**：任务头一个指针指向不可变的绑定链；`provide` 压入节点、离开块时弹出；启动子任务复制指针并加一次引用计数；`get` 先取当前任务，再沿链查找。不用的程序每个任务多 8 字节。
 - 按请求累计的可变状态，绑定一个可变的 Sendable 对象（内部用 `Atomic` 等），而不是修改绑定。
-- `sys.ThreadLocal` 保留给 `sys.Thread` 与运行时组件：它跟着线程走，`TaskLocal` 跟着任务走。
+- `sys.ThreadLocal` 保留给 `sys.Thread` 与运行时组件：它跟着线程走，`ContextKey` 跟着任务走。
 
 ### 6.15 worker 数与容器配额（C17）
 

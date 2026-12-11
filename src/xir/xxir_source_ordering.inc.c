@@ -43,7 +43,7 @@ typedef struct SourcePreludeScan {
 } SourcePreludeScan;
 static bool source_scoped_type_scan(AstNode *, void *);
 static bool source_prelude_class_name(SourceContext *ctx,AstNode *node,const char *name) {
-    return source_text_same(ctx,node,name,"Range") || source_text_same(ctx,node,name,"TaskLocal");
+    return source_text_same(ctx,node,name,"Range") || source_text_same(ctx,node,name,"ContextKey");
 }
 static bool source_prelude_word(SourcePreludeScan *scan,const char *name) {
     if (!name) return true;
@@ -530,6 +530,13 @@ static SourceName *source_prelude_name(SourceContext *ctx,const char *name) {
     }
     return dependency ? find_name(ctx,ctx->names[module],name) : NULL;
 }
+/* True when the type is an instance of the prelude ContextKey class. */
+static bool source_context_key_type(SourceContext *ctx,XrXirType type) {
+    const SourceName *key=source_prelude_name(ctx,"ContextKey");
+    const XrXirTypeNode *node=xr_xir_type_node(&ctx->types,type);
+    return key && key->kind==SOURCE_NOMINAL && node && node->kind==XR_XIR_TYPE_NOMINAL &&
+        node->nominal.declaration==key->index;
+}
 static SourceName *source_prelude_lookup(SourceContext *ctx,const char *name) {
     if (source_native_type_shadowed(ctx,name)) return NULL;
     return source_prelude_name(ctx,name);
@@ -539,10 +546,10 @@ static bool source_prelude_bind(SourceContext *ctx,SourceName *symbol,XrXirNomin
     bool owned=false;
     XrModuleStatus status=xr_compile_module_graph_owns_top_level_decl(ctx->graph,&ctx->graph->specs[ctx->module],symbol->node,&owned);
     if (status!=XR_MODULE_OK) return source_module_fail(ctx,symbol->node,status,"canonical prelude declaration lookup failed");
-    if(source_text_same(ctx,symbol->node,symbol->name,"TaskLocal")) {
+    if(source_text_same(ctx,symbol->node,symbol->name,"ContextKey")) {
         if (!owned || symbol->node->type != AST_CLASS_DECL || record->kind != XR_XIR_NOMINAL_CLASS ||
             record->exported != 1 || symbol->node->as.class_decl.type_param_count != 1)
-            return source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"canonical TaskLocal source owner is invalid");
+            return source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"canonical ContextKey source owner is invalid");
         return true;
     }
     if(source_text_same(ctx,symbol->node,symbol->name,"Range")) {

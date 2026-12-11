@@ -1,6 +1,6 @@
-const trace = TaskLocal<i64>(7)
+const trace = ContextKey<i64>(7)
 fn writer(tx: Sender<string>, ready: Sender<i64>) {
-    provide trace = 19 {
+    provide (trace: 19) {
         defer { print(trace.get()) }
         print("sending")
         ready.send(1)

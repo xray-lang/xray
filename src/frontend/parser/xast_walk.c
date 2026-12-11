@@ -460,7 +460,7 @@ static bool walk_children(const AstNode *n, ChildWalk *w) {
             return true;
         case AST_PROVIDE_BLOCK:
             for (int i = 0; i < n->as.provide_block.count; ++i) {
-                emit(w, n->as.provide_block.bindings[i].key);
+                if (n->as.provide_block.bindings[i].key) emit(w, n->as.provide_block.bindings[i].key);
                 emit(w, n->as.provide_block.bindings[i].value);
             }
             emit(w, n->as.provide_block.body);

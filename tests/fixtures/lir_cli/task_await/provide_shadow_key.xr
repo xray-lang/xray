@@ -1,6 +1,6 @@
-final class TaskLocal<T: Sendable> implements Sendable {
+final class ContextKey<T: Sendable> implements Sendable {
     const value: T
     init(value: T) { this.value = value }
 }
-const key = TaskLocal<i64>(41)
-provide key = 42 { print(key.value) }
+const key = ContextKey<i64>(41)
+provide (key: 42) { print(key.value) }

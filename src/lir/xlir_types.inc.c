@@ -1207,8 +1207,8 @@ XR_FUNC bool xr_lir_task_key_argument(const XrLirModule *m,XrLirType type) {
     const XrLirRecordField *fields=NULL;
     uint32_t count=0;
     if (xr_lir_record_identity(m,payload,&identity)!=XR_LIR_OK || !identity.exported || identity.native_id ||
-        identity.argument_count!=1 || identity.name_length!=sizeof("TaskLocal")-1 ||
-        memcmp(identity.name,"TaskLocal",identity.name_length) || identity.module_length!=sizeof(XIR_PRELUDE_CANONICAL)-1 ||
+        identity.argument_count!=1 || identity.name_length!=sizeof("ContextKey")-1 ||
+        memcmp(identity.name,"ContextKey",identity.name_length) || identity.module_length!=sizeof(XIR_PRELUDE_CANONICAL)-1 ||
         memcmp(identity.module,XIR_PRELUDE_CANONICAL,identity.module_length) ||
         xr_lir_aggregate_fields(m,payload,&fields,&count)!=XR_LIR_OK || count!=1) return false;
     const XrLirRecordField *field=fields;
