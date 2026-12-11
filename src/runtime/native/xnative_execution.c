@@ -420,6 +420,13 @@ XRAY_API XrtExec *xrt_exec_current(void) {
     return current_execution ? &current_execution->exec : NULL;
 }
 
+/* Never bound and without a failure record, so publishing into it fails its
+ * check; generated code only reads its OK status. */
+static XrtExecutionBinding unbound_execution;
+XRAY_API XrtExec *xrt_exec_boundary(void) {
+    return current_execution ? &current_execution->exec : &unbound_execution.exec;
+}
+
 /* The context a caller holds is the first member of its binding. */
 static XrtExecutionBinding *exec_binding(XrtExec *exec) {
     return (XrtExecutionBinding *)exec;

@@ -24,7 +24,8 @@
 #include "base/xchecks.h"
 #include "base/xmalloc.h"
 
-typedef struct { XrLirBlock handle; bool emitted; } RebuildBlock;
+/* tail is the last source block fused into this one, zero for itself. */
+typedef struct { XrLirBlock handle; bool emitted; uint32_t tail; } RebuildBlock;
 typedef struct { uint32_t block, next; } RebuildFrame;
 typedef struct {
     const XrLirModule *input;
@@ -292,17 +293,46 @@ static XrLirStatus rebuild_body(Rebuild *c) {
             c->blocks[block.id].emitted = true;
             XrLirCopyEmitter emitter = {c, c->blocks[block.id].handle};
             bool around = c->plan && c->plan->around;
-            for (uint32_t n = 0; n < view.instruction_count; ++n) {
-                bool terminal = n + 1 == view.instruction_count;
-                XrLirStatus status = around ? c->plan->around(c->plan->context, &emitter, block.id, n, false) : XR_LIR_OK;
-                if (status == XR_LIR_OK) status = rebuild_project(c, block, n, &instruction);
+            XrLirBlock current = block;
+            XrLirBlockView body = view;
+            for (uint32_t n = 0; n < body.instruction_count; ++n) {
+                bool terminal = n + 1 == body.instruction_count;
+                if (terminal && c->plan && c->plan->fuse && c->plan->fuse(c->plan->context, current.id)) {
+                    XrLirStatus status = rebuild_project(c, current, n, &instruction);
+                    if (status != XR_LIR_OK) return status;
+                    if (instruction.op != XR_LIR_FAIL_BR || !instruction.edge_count) return XR_LIR_VERIFY_ERROR;
+                    XrLirEdgeView edge = instruction.edges[0];
+                    XrLirBlockView next;
+                    if (!edge.target || edge.target > c->view.block_count || c->blocks[edge.target].emitted)
+                        return XR_LIR_VERIFY_ERROR;
+                    current = (XrLirBlock){c->input, c->source.id, edge.target};
+                    xr_lir_block_view(c->input, current, &next);
+                    if (next.parameter_count != edge.argument_count) return XR_LIR_VERIFY_ERROR;
+                    for (uint32_t p = 0; p < next.parameter_count; ++p) {
+                        uint32_t argument = edge.arguments[p];
+                        if (!argument || argument > c->view.value_count || !c->values[argument].id)
+                            return XR_LIR_VERIFY_ERROR;
+                        c->values[next.parameters[p]] = c->values[argument];
+                    }
+                    c->blocks[edge.target].emitted = true;
+                    c->blocks[block.id].tail = edge.target;
+                    body = next;
+                    n = UINT32_MAX;
+                    continue;
+                }
+                XrLirStatus status = around ? c->plan->around(c->plan->context, &emitter, current.id, n, false) : XR_LIR_OK;
+                if (status == XR_LIR_OK) status = rebuild_project(c, current, n, &instruction);
                 if (status != XR_LIR_OK) return status;
                 if (instruction.op == XR_LIR_OP_INVALID) status = rebuild_omit(c, &instruction, terminal);
                 else status = rebuild_instruction(c, c->blocks[block.id].handle, &instruction, terminal);
                 if (status == XR_LIR_OK && around && !terminal)
-                    status = c->plan->around(c->plan->context, &emitter, block.id, n, true);
+                    status = c->plan->around(c->plan->context, &emitter, current.id, n, true);
                 if (status != XR_LIR_OK) return status;
             }
+        }
+        if (c->blocks[block.id].tail) {
+            block.id = c->blocks[block.id].tail;
+            xr_lir_block_view(c->input, block, &view);
         }
         XrLirStatus status = rebuild_project(c, block, view.instruction_count - 1, &instruction);
         if (status != XR_LIR_OK) return status;

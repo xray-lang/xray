@@ -230,7 +230,7 @@ def main() -> None:
             # Each moved Array leaves its caller home once and enters the callee as an argument.
             moved = re.findall(r"XrtManagedHeader \*(xrl_moved\d+) = xrt_managed_home_take\(", generated_text)
             assert len(moved) == transfers, name
-            assert all(re.search(r"xrl_f\d+\([^;]*\b" + owner + r"\b", generated_text) for owner in moved), name
+            assert all(re.search(r"xrl_f\d+(?:_s)?\([^;]*\b" + owner + r"\b", generated_text) for owner in moved), name
         if name in ("class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds"):
             assert re.search(r"\bXrtPlace p\d+\b", generated_text), name
             assert ".external=&xrl_array_binding" in generated_text, name
@@ -252,7 +252,7 @@ def main() -> None:
             # forward and shared check no index; growing checks only the read
             # after its loop; unproven checks its six other accesses.
             checks = [body.count("XRT_MANAGED_BOUNDS") for body in re.findall(
-                r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL)
+                r"^static [^\n]* xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL)
                 if "xrl_he" in body]
             assert sorted(checks) == [0, 0, 1, 6], checks
             # Every held chain here stays in one owner home, so its views share
@@ -280,7 +280,7 @@ def main() -> None:
                           if "XRT_ARRAY_UPDATE_UNSHARE" in path]
                 return max((len(re.findall(r"^    if \((?!!xrl_hu)[^\n]*\) \{$", path, re.MULTILINE)) for path in checks),
                            default=0)
-            held_bodies = [body for body in re.findall(r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text,
+            held_bodies = [body for body in re.findall(r"^static [^\n]* xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}", generated_text,
                                                       re.MULTILINE | re.DOTALL) if "xrl_he" in body]
             shapes = sorted((body.count("XRT_ARRAY_UPDATE_UNSHARE"), body.count("XRT_ARRAY_UPDATE_SET"), entry_branches(body))
                             for body in held_bodies)
@@ -303,7 +303,7 @@ def main() -> None:
                 assert "(uint64_t)v" + rejoin.group(2) + " + " in body, body
             # No runtime path sits inside a loop's hot path: each is reached
             # by a jump to the code after the function's blocks.
-            for body in re.findall(r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text,
+            for body in re.findall(r"^static [^\n]* xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}", generated_text,
                                    re.MULTILINE | re.DOTALL):
                 hot = body.split("\nxrl_cold", 1)[0]
                 assert "xrt_native_array_held_update_place(" not in hot, hot
@@ -343,7 +343,7 @@ def main() -> None:
             assert len(updates) == (2 if name == "map_edit_lifetime" else 1) and len(set(updates)) == 1
         if name == "map_stationary_reads":
             readers = {function for function, body in re.findall(
-                r"^static int64_t xrl_f(\d+)\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL
+                r"^static int64_t xrl_f(\d+)(?:_s)?\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL
             ) if "xrt_map_lookup_i64(" in body}
             moving = {function for function, body in re.findall(
                 r"^static XrtManagedStatus xrl_edge_(\d+)_\d+_\d+\([^\n]*\) \{\n(.*?)^}",

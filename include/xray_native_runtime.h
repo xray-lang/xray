@@ -66,6 +66,10 @@ typedef struct XrtExec {
 } XrtExec;
 /* The context of the activation running on this thread, NULL outside one. */
 XRAY_API XrtExec *xrt_exec_current(void);
+/* The context a generated entry passes down: the current one, or outside
+ * every activation a context whose status stays OK. A failure recorded
+ * there is a checked fault, as a failure outside an activation always was. */
+XRAY_API XrtExec *xrt_exec_boundary(void);
 
 /* Read-only queries over the same Unicode data as the compiler. The name's
  * owning String remains live for this synchronous borrow. */

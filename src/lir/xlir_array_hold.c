@@ -406,6 +406,6 @@ static XrLirStatus hold_around(void *context, XrLirCopyEmitter *emitter, uint32_
 
 XR_FUNC XrLirStatus xr_lir_array_hold(const XrLirModule *input, XrLirModule **output) {
     Hold c = {0};
-    const XrLirCopyPlan plan = {&c, hold_begin, hold_keep, hold_project, hold_end, hold_around, hold_held_parameter};
+    const XrLirCopyPlan plan = {&c, hold_begin, hold_keep, hold_project, hold_end, hold_around, hold_held_parameter, NULL};
     return xr_lir_internal_copy(input, output, &plan);
 }

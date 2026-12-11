@@ -185,9 +185,9 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         lir_print_format(p, " #%" PRIu32 "(", v->intrinsic);
         lir_print_values(p, v->operands, v->operand_count);
         lir_print_text(p, ")");
-    } else if (v->op == XR_LIR_BR || v->op == XR_LIR_CONDBR) {
+    } else if (v->op == XR_LIR_BR || v->op == XR_LIR_CONDBR || v->op == XR_LIR_FAIL_BR) {
         lir_print_text(p, " ");
-        if (v->op == XR_LIR_CONDBR) {
+        if (v->op == XR_LIR_CONDBR || v->op == XR_LIR_FAIL_BR) {
             lir_print_value(p, v->operands[0]);
             lir_print_text(p, ", ");
         }

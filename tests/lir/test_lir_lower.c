@@ -672,6 +672,65 @@ static void fixed_division(const char *fixtures) {
     dynamic_division_source("fn f(n:i64)->i64{return n/(3 as i64)}\nprint(f(8))\n");
     dynamic_division_source("fn f(n:i64,flag:bool)->i64{return n%(flag?3:7)}\nprint(f(8,true))\n");
 }
+/* A direct call to a definition that may fail ends its block with a failure
+ * edge whose landing releases the owners alive across the call. An edge after
+ * a callee that cannot fail is removed once the module is finished, so the
+ * call and its continuation share one block again. */
+static void call_edges(const char *text, unsigned edged, unsigned plain, unsigned minimum_owners) {
+    XrLirLowered output = lower_text(text);
+    unsigned seen_edged = 0, seen_plain = 0, owners = 0;
+    for (uint32_t f = 0; f < xr_lir_function_count(output.module); ++f) {
+        XrLirFunction function; XrLirFunctionView view;
+        OK(xr_lir_function_at(output.module, f, &function));
+        OK(xr_lir_function_view(output.module, function, &view));
+        /* The program wrapper is built around the initializer call, not lowered from source. */
+        if (view.kind != XR_LIR_FUNCTION_DEFINITION || function.id == output.entry.id) continue;
+        for (uint32_t b = 0; b < view.block_count; ++b) {
+            XrLirBlock block; XrLirBlockView bv;
+            OK(xr_lir_block_at(output.module, function, b, &block));
+            OK(xr_lir_block_view(output.module, block, &bv));
+            for (uint32_t i = 0; i + 1 < bv.instruction_count; ++i) {
+                XrLirInstructionView v, callee_status;
+                OK(xr_lir_instruction_view(output.module, block, i, &v));
+                if (v.op != XR_LIR_CALL || !v.callee) continue;
+                XrLirFunctionView callee;
+                OK(xr_lir_function_view(output.module, (XrLirFunction){output.module, v.callee}, &callee));
+                if (callee.kind != XR_LIR_FUNCTION_DEFINITION) continue;
+                OK(xr_lir_instruction_view(output.module, block, i + 1, &callee_status));
+                if (!callee.may_fail) {
+                    CHECK(callee_status.op != XR_LIR_FAIL_STATUS);
+                    ++seen_plain;
+                    continue;
+                }
+                XrLirInstructionView branch, leave;
+                CHECK(i + 3 == bv.instruction_count && callee_status.op == XR_LIR_FAIL_STATUS);
+                OK(xr_lir_instruction_view(output.module, block, i + 2, &branch));
+                CHECK(branch.op == XR_LIR_FAIL_BR && branch.operands[0] == callee_status.result);
+                XrLirBlock landing = {output.module, function.id, branch.edges[1].target};
+                XrLirBlockView lv;
+                OK(xr_lir_block_view(output.module, landing, &lv));
+                OK(xr_lir_instruction_view(output.module, landing, lv.instruction_count - 1, &leave));
+                CHECK(leave.op == XR_LIR_FAIL_RETURN && leave.operands[0] == lv.parameters[0]);
+                CHECK(lv.instruction_count == lv.parameter_count);
+                owners += lv.parameter_count - 1;
+                ++seen_edged;
+            }
+        }
+    }
+    if (seen_edged != edged || seen_plain != plain || owners < minimum_owners)
+        fprintf(stderr, "call edges: edged=%u plain=%u owners=%u\n", seen_edged, seen_plain, owners);
+    CHECK(seen_edged == edged && seen_plain == plain && owners >= minimum_owners);
+    xr_lir_lowered_free(&output);
+}
+static void call_failure_edges(void) {
+    call_edges("fn q(n:i64,d:i64)->i64{return n/d}\n"
+        "fn f(n:i64,d:i64)->i64{\nconst s=\"q\"+n.toString()\nconst r=q(n,d)\nprint(s)\nreturn r\n}\n"
+        "print(f(8,2))\n", 2, 0, 1);
+    call_edges("fn add(a:i64,b:i64)->i64{return a+b}\n"
+        "fn f(n:i64)->i64{\nconst s=\"x\"+n.toString()\nconst r=add(n,1)\nprint(s)\nreturn r\n}\n"
+        "print(f(8))\n", 1, 1, 0);
+    call_edges("fn fib(n:i64)->i64{\nif (n<2) {return n}\nreturn fib(n-1)+fib(n-2)\n}\nprint(fib(10))\n", 0, 3, 0);
+}
 static void floating_negation_source(void) {
     const char *text = "fn negative(x:f64)->f64{\nprint(13)\nreturn -x\n}\nnegative(1.25)\nprint(2)\n";
     SourceFixture fixture = source_fixture(text);
@@ -2058,6 +2117,7 @@ int main(int argc, char **argv) {
     inlining_keeps_startup_shape();
     inlining_keeps_scalar_ref_callees();
     fixed_division(argv[1]);
+    call_failure_edges();
     unsupported();
     class_parent_views(argv[1]);
     unsupported_terminators(argv[1]);

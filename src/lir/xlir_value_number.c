@@ -318,6 +318,6 @@ static bool number_held(void *context, uint32_t block, uint32_t parameter) {
 XR_FUNC XrLirStatus xr_lir_value_number(const XrLirModule *input, XrLirModule **output) {
     Number c = {0};
     const XrLirCopyPlan plan = {&c, number_begin, number_keep, number_project, number_end, number_around,
-        number_held};
+        number_held, NULL};
     return xr_lir_internal_copy(input, output, &plan);
 }

@@ -14,6 +14,7 @@
 #include "xlir_builder.h"
 #include "xlir_internal.h"
 #include "xlir_scope_plan.h"
+#include "xlir_fail_prune.h"
 #include "xlir_owner_elide.h"
 #include "xlir_array_hold.h"
 #include "xlir_value_number.h"
@@ -236,6 +237,7 @@ typedef struct LowerFunction {
     bool directory_scalar_frame;
     LowerDirectoryLoop directory_loop;
     const XrXirInstruction *directory_first_tail, *checked_empty_array;
+    uint8_t fail_calls; /* 0 unknown, 1 calls take failure edges, 2 they do not */
 } LowerFunction;
 
 static bool lower_package_c_i64(const Lower *c, uint32_t index) {
@@ -5607,6 +5609,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                                   ? xr_lir_emit_effect(c->module, f->blocks[b], &call)
                                   : xr_lir_emit_value(c->module, f->blocks[b], &call,
                                                       &f->values[f->source->parameter_count + i]));
+    if (good && shape == XR_NATIVE_HOST_NONE && lower_fail_call(f, b, &call)) good = lower_fail_edge(f, b);
     if (good && scoped) {
         XrLirValue *child = &f->values[f->source->parameter_count + i];
         XrLirInstruction release = {.op = XR_LIR_TASK_RELEASE, .type = XR_LIR_UNIT,
@@ -7651,6 +7654,28 @@ static bool lower_wrapper(Lower *c, uint32_t entry, XrLirFunction *output) {
     return true;
 }
 
+/* Calls end their blocks while callee failure facts are unknown. Once the
+ * module is finished, the edges after callees that cannot fail go away so
+ * owner elision sees each call's block whole again. *changed reports whether
+ * any edge went away. */
+enum { LOWER_PRUNE_ROUNDS = 8 };
+static bool lower_fail_prune(Lower *c, XrLirFunction *entry, bool *changed) {
+    XrLirModule *pruned = NULL;
+    XrLirStatus status = xr_lir_fail_prune(c->module, &pruned);
+    *changed = pruned != NULL;
+    if (status != XR_LIR_OK) {
+        c->instruction = UINT32_MAX;
+        lower_error(c, status, "failure edge pruning failed");
+        return false;
+    }
+    if (!pruned) return true;
+    XR_DCHECK(entry->module == c->module, "the entry belongs to the pruned module");
+    xr_lir_module_destroy(c->module);
+    c->module = pruned;
+    entry->module = pruned;
+    return true;
+}
+
 /* Copy bindings above retain unconditionally and blocks drop every remaining
  * owner. The published module shares one reference wherever a copy or its
  * source would otherwise only be dropped; the entry handle follows it. */
@@ -8209,8 +8234,19 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         good = lower_wrapper(&c, program_entry, &entry);
     if (good)
         good = lower_build(&c, xr_lir_module_finish(c.module, NULL));
+    /* A callee's own copies count as failure points until elision removes
+     * them, so pruning its callers' edges waits for the next round. A
+     * remaining edge only costs a status test. */
+    bool pruned = false;
+    if (good)
+        good = lower_fail_prune(&c, &entry, &pruned);
     if (good)
         good = lower_elide(&c, &entry);
+    for (uint32_t round = 0; good && round < LOWER_PRUNE_ROUNDS; ++round) {
+        good = lower_fail_prune(&c, &entry, &pruned);
+        if (!good || !pruned) break;
+        good = lower_elide(&c, &entry);
+    }
     if (good)
         good = lower_hold(&c, &entry);
     if (good && request->inline_calls)

@@ -150,6 +150,7 @@ static void rbc_lir_coalesce(RbcLirCompiler *c, RbcLirRegisters *r) {
             xr_lir_block_view(c->input,
                 (XrLirBlock) {c->input, c->function.id, edge.target}, &target);
             uint32_t offset = xr_lir_edge_parameter_offset(&end, e);
+            if (end.op == XR_LIR_FAIL_BR && e) continue;
             for (uint32_t p = 0; p < edge.argument_count; ++p)
                 if (!c->aggregate_home || c->aggregate_home[edge.arguments[p]] == UINT32_MAX)
                     rbc_lir_join(r, target.parameters[p + offset], edge.arguments[p]);
@@ -165,6 +166,7 @@ static void rbc_lir_coalesce(RbcLirCompiler *c, RbcLirRegisters *r) {
     for (uint32_t v = 1; v <= c->view.value_count; ++v) {
         if (c->aggregate_home && c->aggregate_home[v] != UINT32_MAX) continue;
         if (c->scope_home && c->scope_home[v] != UINT32_MAX) continue;
+        if (c->failure_only[v]) continue;
         uint32_t group = rbc_lir_group(r, v);
         if (c->slots[group] == UINT32_MAX) c->slots[group] = c->slot_count++;
     }
@@ -200,6 +202,7 @@ static bool rbc_lir_held(RbcLirCompiler *c, uint32_t value) {
 }
 #include "xrbc_lir_spill_edges.inc.c"
 static bool rbc_lir_pin_value(RbcLirCompiler *c, uint32_t value, uint32_t budget) {
+    if (c->failure_only[value]) return true;
     if (rbc_lir_common_value(c, value)) return true;
     if (c->aggregate_home && c->aggregate_home[value] != UINT32_MAX) return true;
     if (c->scope_home && c->scope_home[value] != UINT32_MAX) return true;
@@ -450,7 +453,7 @@ static bool rbc_lir_spill_slots(RbcLirCompiler *c, uint32_t window) {
         }
         for(uint32_t v=1;v<=c->view.value_count;++v) {
             if(c->slots[v]!=UINT32_MAX || c->spill_home[v]!=UINT32_MAX ||
-                c->output.literals[v] || c->output.lengths[v])continue;
+                c->output.literals[v] || c->output.lengths[v] || c->failure_only[v])continue;
             /* Common homes already own these values. Creating another bank
              * slot would emit a second, unused owner declaration at pressure. */
             if (rbc_lir_common_value(c, v)) continue;

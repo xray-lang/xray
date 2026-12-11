@@ -14,15 +14,18 @@
  * of the original owners.
  *
  * Only owners that a single release retires take part. A block with a held
- * or borrowed value, any other owner, an active cleanup frontier, Task owners
- * or a cleanup body keeps its failure point without an edge.
+ * or borrowed value, any other owner, an active cleanup frontier, Task owners,
+ * Cells or a cleanup body keeps its failure point without an edge.
  */
 
 /* Whether the function and block admit a failure edge at all. */
 static bool lower_fail_admitted(const LowerFunction *f, uint32_t b) {
     const XrLirFunctionData *function = &f->owner->module->functions[f->function.id - 1];
+    /* Cells are retired by the function's normal exits, which a failure
+     * landing is not. */
     return !f->source->blocks[b].frontier && !function->cleanup_owner && !function->strict_utf8 &&
-        !function->test_error_boundary && !function->generator && !f->local_tasks;
+        !function->test_error_boundary && !function->generator && !f->local_tasks && !f->cell_count &&
+        !f->array_cells.count;
 }
 
 /* Collects the live owners of the current block, or reports that one of its
@@ -121,6 +124,53 @@ static bool lower_fail_division(LowerFunction *f, uint32_t b, const XrXirInstruc
     const XrLirInstructionView *last = &block->instructions[block->instruction_count - 1].view;
     if ((last->op != XR_LIR_DIV && last->op != XR_LIR_REM) || last->type != XR_LIR_I64) return false;
     return !lower_cleanup_nonzero(f->owner, f->source, b, op->args[1]);
+}
+
+/* A direct call to a definition fails when its callee may; that fact is
+ * known only once the module is finished, so every eligible call gets the
+ * edge and a backend reads a status of zero after a callee that cannot fail.
+ * A callee with a business error leaves through INVOKE, a cleanup body
+ * escalates through FAIL_DOUBLE, and a managed result would cross the
+ * failure edge as an owner the callee never filled, so those calls keep
+ * their implicit failure. */
+/* Whether calls in this function take failure edges. Slice and Array-cell
+ * analyses that run after a body is lowered map each source block to the one
+ * LIR block it ends in, and cleanup path proofs do not yet follow failure
+ * edges ahead of a frontier. A function that may suspend runs as task steps,
+ * which never take the status form, and its compact recursive steps need the
+ * call and its use in one block. Such a function keeps implicit call failure;
+ * a synchronous function only calls synchronous ones. */
+static bool lower_fail_call_blocks(LowerFunction *f) {
+    if (!f->fail_calls) {
+        const XrXirTypes *types = f->owner->source->types;
+        XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+        bool implicit = xr_xir_compile_specialization_suspend(f->owner->request->closed,
+            (uint32_t)(f->source - f->owner->source->functions), &suspend) != XR_XIR_OK ||
+            suspend != XR_XIR_EFFECT_NONE;
+        for (uint32_t b = 0; b < f->source->block_count && !implicit; ++b) implicit = f->source->blocks[b].frontier != 0;
+        for (uint32_t p = 0; p < f->source->parameter_count && !implicit; ++p) {
+            const XrXirTypeNode *node = xr_xir_type_node(types, f->source->parameters[p]);
+            implicit = node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE);
+        }
+        for (uint32_t i = 0; i < f->source->instruction_count && !implicit; ++i) {
+            const XrXirTypeNode *node = xr_xir_type_node(types, f->source->instructions[i].type);
+            implicit = node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE);
+        }
+        f->fail_calls = implicit ? 2 : 1;
+    }
+    return f->fail_calls == 1;
+}
+static bool lower_fail_call(LowerFunction *f, uint32_t b, const XrLirInstruction *call) {
+    const XrLirModule *m = f->owner->module;
+    if (!lower_fail_call_blocks(f)) return false;
+    if (call->op != XR_LIR_CALL || !call->callee.id || call->callee.id > m->function_count) return false;
+    const XrLirFunctionData *callee = &m->functions[call->callee.id - 1];
+    if (callee->kind != XR_LIR_FUNCTION_DEFINITION || callee->error || callee->cleanup_owner || callee->generator ||
+        xr_lir_block_owner_type(m, call->type)) return false;
+    const XrLirFunctionData *function = &m->functions[f->function.id - 1];
+    const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
+    return !block->terminated && block->instruction_count &&
+        block->instructions[block->instruction_count - 1].view.op == XR_LIR_CALL;
 }
 
 /* Gives the failure point that ends the current block a failure edge when

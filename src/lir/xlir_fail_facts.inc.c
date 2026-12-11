@@ -40,6 +40,8 @@ static bool lir_fail_quiet_op(XrLirOp op) {
     case XR_LIR_ATOMIC_SWAP: case XR_LIR_ATOMIC_TOGGLE: case XR_LIR_ATOMIC_COMPARE_EXCHANGE:
     case XR_LIR_MEM_FENCE: case XR_LIR_TASK_IS_MAIN: case XR_LIR_RUNE_ORDINAL:
     case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_DOUBLE: case XR_LIR_FUNCTION_WEAKEN:
+    /* It passes on a status that its failure edge's point already counted. */
+    case XR_LIR_FAIL_RETURN:
         return true;
     default:
         return false;
@@ -154,9 +156,11 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, uint8_t *output, XrLirDi
                     if (call && m->functions[point->callee - 1].error)
                         message = "failure edge follows a call that can return a business error";
                     /* A divisor may become provably nonzero only after a
-                     * transform such as inlining a constant argument; the
-                     * edge then stays and is never taken. */
-                    else if (!lir_fail_point(m, f, b + 1, point) && !(call && fails[point->callee - 1]) &&
+                     * transform such as inlining a constant argument, and a
+                     * callee's fact is known only once the module is
+                     * finished; the edge then stays and is never taken. */
+                    else if (!lir_fail_point(m, f, b + 1, point) &&
+                        !(call && m->functions[point->callee - 1].kind == XR_LIR_FUNCTION_DEFINITION) &&
                         !((point->op == XR_LIR_DIV || point->op == XR_LIR_REM) && point->type == XR_LIR_I64))
                         message = "failure edge follows an operation that cannot fail";
                 } else if (op->op == XR_LIR_FUNCTION_REF && op->callee && op->callee <= count &&

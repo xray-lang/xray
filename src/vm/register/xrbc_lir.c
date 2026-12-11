@@ -167,6 +167,9 @@ typedef struct {
     size_t binding_event_cursor, binding_workspace_cursor, binding_forwarding_cursor, array_local_cursor;
     bool typed_values, invoke_edges, deadline_root;
     uint32_t *slots, *spill_home, *edge_spill;
+    /* Values that exist only on a failure edge, which the interpreter never
+     * takes: a failure status and everything in a failure landing. */
+    uint8_t *failure_only;
     uint32_t *aggregate_home, *aggregate_scratch;
     uint32_t *scope_home;
     uint32_t *aggregate_parameters, *aggregate_arguments;
@@ -1377,7 +1380,7 @@ static bool rbc_lir_kinds(RbcLirCompiler *c) {
         XrLirType type = XR_LIR_TYPE_INVALID;
         xr_lir_value_type(c->input, (XrLirValue){c->input, c->function.id, v}, &type);
         if (c->output.literals[v] || c->output.lengths[v] || rbc_lir_aggregate_type(c->input, type) ||
-            type == XR_LIR_FUNCTION_SCOPE) continue;
+            type == XR_LIR_FUNCTION_SCOPE || c->failure_only[v]) continue;
         if (rbc_lir_common_value(c, v) && c->slots[v] == UINT32_MAX) continue;
         XrRbcRegisterKind kind = rbc_lir_register_kind(c, v, type);
         uint32_t slot = c->slots[v];
@@ -1514,6 +1517,24 @@ static bool rbc_lir_edge(RbcLirCompiler *c, XrLirEdgeView edge, uint32_t ordinal
 
 /* A block that leaves with a failure status is entered only by a failure
  * edge, which this interpreter never takes. */
+static void rbc_lir_failure_values(RbcLirCompiler *c) {
+    for (uint32_t b = 0; b < c->view.block_count; ++b) {
+        XrLirBlock block;
+        XrLirBlockView view;
+        xr_lir_block_at(c->input, c->function, b, &block);
+        xr_lir_block_view(c->input, block, &view);
+        if (!view.instruction_count) continue;
+        XrLirInstructionView last;
+        xr_lir_instruction_view(c->input, block, view.instruction_count - 1, &last);
+        bool landing = last.op == XR_LIR_FAIL_RETURN;
+        for (uint32_t p = 0; landing && p < view.parameter_count; ++p) c->failure_only[view.parameters[p]] = 1;
+        for (uint32_t n = 0; n < view.instruction_count; ++n) {
+            XrLirInstructionView i;
+            xr_lir_instruction_view(c->input, block, n, &i);
+            if (i.result && (landing || i.op == XR_LIR_FAIL_STATUS)) c->failure_only[i.result] = 1;
+        }
+    }
+}
 static bool rbc_lir_failure_landing(const RbcLirCompiler *c, XrLirBlock block, const XrLirBlockView *view) {
     XrLirInstructionView last;
     xr_lir_instruction_view(c->input, block, view->instruction_count - 1, &last);
@@ -2288,9 +2309,11 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"SSA home table exceeds address space");
     c->slots=xr_malloc(values*sizeof(*c->slots));
     c->spill_home=xr_malloc(values*sizeof(*c->spill_home));
-    if(!c->slots || !c->spill_home)
+    c->failure_only=xr_calloc(values,sizeof(*c->failure_only));
+    if(!c->slots || !c->spill_home || !c->failure_only)
         return rbc_lir_fail(c,XR_RBC_COMPILE_OUT_OF_MEMORY,"cannot allocate SSA home tables");
     for(uint32_t v=0;v<=c->view.value_count;++v)c->spill_home[v]=UINT32_MAX;
+    rbc_lir_failure_values(c);
     c->scalar_parameter_count = c->view.parameter_count;
     c->typed_values = rbc_lir_value_needed(c);
     XrLirClosureTarget target = {0};
@@ -2337,7 +2360,15 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         xr_lir_block_at(c->input, c->function, b, &block);
         xr_lir_block_view(c->input, block, &bv);
         c->blocks[block.id] = c->code_count;
-        if (rbc_lir_failure_landing(c, block, &bv)) continue;
+        if (rbc_lir_failure_landing(c, block, &bv)) {
+            /* The location table still numbers the landing's instructions. */
+            for (uint32_t n = 0; n < bv.instruction_count; ++n) {
+                XrLirInstructionView i;
+                xr_lir_instruction_view(c->input, block, n, &i);
+                if (i.source.path_length) ++c->source_id;
+            }
+            continue;
+        }
         for (uint32_t n = 0; n < bv.instruction_count; ++n) {
             XrLirInstructionView i;
             xr_lir_instruction_view(c->input, block, n, &i);
@@ -2817,7 +2848,7 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
         xr_free(c.blocks);
         xr_free(c.patches);
         rbc_lir_output_free(&c.output);
-        xr_free(c.slots);xr_free(c.spill_home);xr_free(c.edge_spill);
+        xr_free(c.slots);xr_free(c.spill_home);xr_free(c.edge_spill);xr_free(c.failure_only);
         xr_free(c.aggregate_home);
         xr_free(c.scope_home);
         xr_free(c.aggregate_scratch);

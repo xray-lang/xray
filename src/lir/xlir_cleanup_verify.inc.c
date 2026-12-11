@@ -1256,8 +1256,23 @@ static bool lir_cleanup_direct_leaf(const XrLirModule *m, uint32_t function, con
 
 typedef struct LirCleanupCallProof {
     uint8_t state[2];
-    uint32_t function, next;
+    uint32_t function, block, next;
 } LirCleanupCallProof;
+
+/* The blocks a body runs when nothing fails: its first block, then the normal
+ * successor of each failure edge, up to a return. A failure landing only
+ * releases owners and leaves with the callee's status, which the callee's
+ * own proof already covered. */
+static bool lir_cleanup_straight(const XrLirFunctionData *f) {
+    uint32_t b = 0;
+    for (uint32_t step = 0; step < f->block_count; ++step) {
+        const XrLirInstructionView *term = lir_terminator(f, b);
+        if (term->op == XR_LIR_RET) return true;
+        if (term->op != XR_LIR_FAIL_BR || !term->edges[0].target || term->edges[0].target - 1 <= b) return false;
+        b = term->edges[0].target - 1;
+    }
+    return false;
+}
 
 /* The indexed states memoize call targets. The same workspace provides a bounded DFS
  * stack: only a previously unseen function may be pushed. A backedge needs a panic landing. */
@@ -1267,22 +1282,29 @@ static bool lir_cleanup_ordinary_safe(const XrLirModule *m, uint32_t id, bool ma
     if (proofs[id - 1].state[masked]) return proofs[id - 1].state[masked] == SAFE;
     uint32_t depth = 1;
     proofs[0].function = id;
-    proofs[0].next = 0;
+    proofs[0].block = proofs[0].next = 0;
     while (depth) {
         LirCleanupCallProof *frame = &proofs[depth - 1];
         const XrLirFunctionData *f = &m->functions[frame->function - 1];
         uint8_t *state = &proofs[frame->function - 1].state[masked];
-        if (!frame->next) {
-            if (f->has_cleanups || f->cleanup_owner || f->error || f->block_count != 1 ||
-                lir_terminator(f, 0)->op != XR_LIR_RET) return false;
+        if (!frame->block && !frame->next) {
+            if (f->has_cleanups || f->cleanup_owner || f->error || !lir_cleanup_straight(f)) return false;
             *state = ACTIVE;
         }
-        if (frame->next == f->blocks->instruction_count - 1) {
+        const XrLirBlockData *block = &f->blocks[frame->block];
+        if (frame->next == block->instruction_count - 1) {
+            const XrLirInstructionView *term = &block->instructions[frame->next].view;
+            if (term->op == XR_LIR_FAIL_BR) {
+                frame->block = term->edges[0].target - 1;
+                frame->next = 0;
+                continue;
+            }
             *state = SAFE;
             --depth;
             continue;
         }
-        const XrLirInstructionView *op = &f->blocks->instructions[frame->next++].view;
+        const XrLirInstructionView *op = &block->instructions[frame->next++].view;
+        if (op->op == XR_LIR_FAIL_STATUS) continue;
         if (op->op == XR_LIR_GO && !allow_spawn) return false;
         if (op->op == XR_LIR_TASK_CHECK_CANCELLED && masked) continue;
         if (op->op != XR_LIR_CALL || m->functions[op->callee - 1].kind != XR_LIR_FUNCTION_DEFINITION) {
@@ -1293,6 +1315,7 @@ static bool lir_cleanup_ordinary_safe(const XrLirModule *m, uint32_t id, bool ma
         if (child == SAFE) continue;
         if (child == ACTIVE) return false;
         proofs[depth].function = op->callee;
+        proofs[depth].block = 0;
         proofs[depth++].next = 0;
     }
     return true;

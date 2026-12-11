@@ -32,6 +32,11 @@ typedef struct XrLirCopyPlan {
     void (*end)(void *);
     XrLirStatus (*around)(void *, XrLirCopyEmitter *, uint32_t block, uint32_t ordinal, bool after);
     bool (*held)(void *, uint32_t block, uint32_t parameter);
+    /* True replaces the block's terminator, a FAIL_BR, by its normal
+     * successor: the successor's parameters take the edge arguments and its
+     * instructions continue in the same receiving block. keep_block must drop
+     * that successor and the failure landing. */
+    bool (*fuse)(void *, uint32_t block);
 } XrLirCopyPlan;
 
 /* Emits one non-terminal instruction into the receiving block. Operands are

@@ -207,9 +207,14 @@ def main():
             functions = re.findall(r'static int64_t (xrl_f[0-9]+)\(int64_t p0\) \{(.*?)\n\}', text, re.S)
             assert any(body.count(symbol + '(') == 2 and 'xrt_' not in body for symbol, body in functions)
         if name == 'typed-root-call':
-            body = re.search(r'static int64_t xrl_f1\(void\) \{(.*?)\n\}', text, re.S)
-            assert body and body.group(1).count('xrl_f1(') == 1
-            assert 'xray_lir_entry' not in body.group(1) and 'xrt_' not in body.group(1)
+            # A root that may fail is first defined as its status form; a call
+            # without a failure edge still leaves on a set status.
+            body = re.search(r'static int64_t xrl_f1(_s)?\((?:void|XrtExec \*xrl_exec)\) \{(.*?)\n\}', text, re.S)
+            assert body
+            code = body.group(2).replace(
+                '\n    if (xrl_exec->status != XRT_STATUS_OK) xrt_exec_leave(xrl_exec);', '')
+            assert code.count('xrl_f1' + (body.group(1) or '') + '(') == 1
+            assert 'xray_lir_entry' not in code and 'xrt_' not in code
         result_type, expected_result = typed_results.get(name, ('int64_t', 'INT64_C(0)'))
         invoke = ('    entry();\n' if result_type == 'void'
                   else f'    {result_type} result = entry();\n')
@@ -228,10 +233,15 @@ def main():
             '    if (argc > 1) fputs("AFTER_ENTRY", stderr);\n'
             f'    return {check};\n}}\n', encoding='ascii')
         if name in ('f64-source', 'f64-fneg-source'):
-            workers = re.findall(r'static double (xrl_f[0-9]+)\(double p0\) \{(.*?)\n\}', text, re.S)
+            # A worker that may fail is defined first in its status form,
+            # then as the entry that calls it.
+            workers = re.findall(r'static double (xrl_f[0-9]+)(?:_s\(XrtExec \*xrl_exec, |\()double p0\) \{(.*?)\n\}',
+                                 text, re.S)
+            workers = [w for i, w in enumerate(workers) if all(w[0] != v[0] for v in workers[:i])]
             assert len(workers) == 1, workers
             worker, body = workers[0]
-            assert re.search(r'\b' + worker + r'\((?:p|v)[0-9]+\)', text)
+            # A worker that may fail is called through its status form.
+            assert re.search(r'\b' + worker + r'(?:_s\(xrl_exec, |\()(?:p|v)[0-9]+\)', text)
             if name == 'f64-source':
                 assert 'return p0;' in body
             else:
