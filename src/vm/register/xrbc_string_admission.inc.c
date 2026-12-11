@@ -434,6 +434,14 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_TEST_RAISE_DEADLINE: return rbc_string_exit(s);
         case XR_RBC_TASK_CHECK_CANCELLED: case XR_RBC_TASK_MASK_CLEANUP: case XR_RBC_TASK_RESTORE_CLEANUP:
         case XR_RBC_REPLACED_ERROR_LEAVE: break;
+        case XR_RBC_RECOVERY_BASE: case XR_RBC_RECOVERY_SET: case XR_RBC_UNWIND_END: case XR_RBC_PANIC_DISCARD:
+            break;
+        case XR_RBC_FAIL_STATUS:
+            if (!rbc_bits_destination(s,v.a)) return false;
+            s->state[v.a] = RBC_BITS;
+            break;
+        case XR_RBC_FAIL_RETURN:
+            return rbc_string_exit(s);
         case XR_RBC_TASK_CANCEL:
             if (!rbc_task_state(s->state[v.a])) return false;
             break;
@@ -763,7 +771,7 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
             size_t target;
             if (!rbc_string_jump(f, pc, &target)) return XR_RBC_INVALID;
             g->indices[target] = 0;
-        } else if (xr_rbc_op_is_comparison(op)) {
+        } else if (xr_rbc_op_is_branch(op)) {
             if (pc + 2 >= f->code_count) return XR_RBC_INVALID;
             g->indices[pc + 1] = g->indices[pc + 2] = 0;
         }
@@ -927,7 +935,7 @@ static bool rbc_tracked_task_word(const RbcStringAdmission *s, XrRbcOperands v, 
     case XR_RBC_TASK_SPAWN_BACKGROUND: case XR_RBC_TASK_SPAWN_MAIN_BACKGROUND: case XR_RBC_TASK_SPAWN_PINNED_BACKGROUND:
         return pc + 1 < s->function->code_count && xr_rbc_word_op(s->function->code[pc + 1]) == XR_RBC_TASK_TRACK;
     default:
-        return xr_rbc_op_is_comparison(v.op);
+        return xr_rbc_op_is_branch(v.op);
     }
 }
 
@@ -946,6 +954,10 @@ static bool rbc_string_block(RbcStringGraph *g, uint32_t index) {
         } else if (xr_rbc_op_is_immediate_comparison(v.op)) {
             return g->work.state[v.a] == RBC_BITS &&
                 rbc_string_propagate(g, pc + 1, false) && rbc_string_propagate(g, pc + 2, false);
+        } else if (xr_rbc_op_is_branch(v.op)) {
+            /* A failure of the next operation reaches the landing with the
+             * registers as they are before it. */
+            return rbc_string_propagate(g, pc + 1, false) && rbc_string_propagate(g, pc + 2, false);
         } else if (v.op == XR_RBC_JMP) {
             size_t target;
             return rbc_string_jump(f, pc, &target) && rbc_string_propagate(g, target, target <= pc);

@@ -1402,7 +1402,7 @@ static XrRbcStatus rbc_value_enter(const XrRbcModule *module, XrRbcStack *stack,
     const XrRbcFunction *callee = &module->functions[function];
     stack->frames[parent].pc = pc;
     size_t cell_base = stack->cell_count, spill_base = stack->spill_count;
-    stack->frames[stack->depth++] = (XrRbcFrame){function, 0, base, destination, cell_base, 0, spill_base, 0};
+    stack->frames[stack->depth++] = (XrRbcFrame){function, 0, base, destination, 0, cell_base, 0, 0, spill_base, 0};
     xr_rbc_cells_begin(stack, cell_base, callee->cell_count);
     xr_rbc_entry_clear(stack->slots + base, &stack->entries[function]);
     stack->cell_count += callee->cell_count; stack->spill_count += callee->spill_count;
@@ -1430,8 +1430,8 @@ static XrRbcStatus rbc_value_checked_direct_call(const XrRbcModule *module, XrRb
         else if (xr_rbc_call_reserve(module, stack, base, callee)) {
             /* Admission excludes cell, spill, environment and aggregate
              * storage from this callee. Failure leaves each bank unchanged. */
-            stack->frames[stack->depth++] = (XrRbcFrame){access.index, 0, base, access.window,
-                stack->cell_count, 0, stack->spill_count, 0};
+            stack->frames[stack->depth++] = (XrRbcFrame){access.index, 0, base, access.window, 0,
+                stack->cell_count, 0, 0, stack->spill_count, 0};
             xr_rbc_entry_clear(stack->slots + base, &stack->entries[access.index]);
             preparation = XRT_MANAGED_OK;
             result = rbc_values_prepare(module, stack, access.index, source, &preparation);
@@ -1468,7 +1468,7 @@ static XR_AINLINE RbcValueActivation *rbc_value_owner_enter(const XrRbcModule *m
         (homes && !frame && homes->frame.payload_size)) return NULL;
     stack->frames[stack->depth - 1].pc = pc;
     size_t cell_base = stack->cell_count, spill_base = stack->spill_count;
-    stack->frames[stack->depth++] = (XrRbcFrame){function, 0, base, destination, cell_base, 0, spill_base, 0};
+    stack->frames[stack->depth++] = (XrRbcFrame){function, 0, base, destination, 0, cell_base, 0, 0, spill_base, 0};
     xr_rbc_cells_begin(stack, cell_base, callee->cell_count);
     xr_rbc_entry_clear(stack->slots + base, &stack->entries[function]);
     stack->cell_count += callee->cell_count; stack->spill_count += callee->spill_count;
@@ -2975,11 +2975,19 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             frame->pc = pc;
             return XR_RBC_OK;
         }
+        /* Building an activation refuses a pending failure: a handler whose
+         * first typed operation takes its PanicInfo takes it first. */
+        if (operation.operation == XR_RBC_VALUE_PANIC_TAKE)
+            stack->panic_held = xrt_panic_take(xrt_exec_current());
         XrtManagedStatus preparation = XRT_MANAGED_OK;
         XrRbcStatus status = rbc_value_checked_managed(operation.operation) ?
             rbc_values_prepare(module,stack,function,source,&preparation) :
             xr_rbc_values_begin(module,stack,function,source);
-        if (status!=XR_RBC_OK) return status;
+        if (status!=XR_RBC_OK) {
+            if (stack->panic_held) xrt_managed_drop(stack->panic_held);
+            stack->panic_held = NULL;
+            return status;
+        }
         if (preparation != XRT_MANAGED_OK) {
             frame = &stack->frames[stack->depth - 1];
             stack->slots[frame->base + operation.window].bits = (uint64_t)preparation;
@@ -3135,6 +3143,15 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         return rbc_value_call(module,stack,activation,access,pc,source);
     if (access.operation==XR_RBC_VALUE_RETURN || access.operation==XR_RBC_VALUE_RETURN_ERROR)
         return rbc_value_return(module,stack,activation,access,source);
+    if (access.operation==XR_RBC_VALUE_FAIL_RETURN) {
+        if (activation->invoke_error || activation->guard) return XR_RBC_INVALID;
+        XrRbcFrame frame=stack->frames[stack->depth-1];
+        XrRbcStatus result=xr_rbc_closure_scope_return(module,stack,NULL,0,source);
+        if (result!=XR_RBC_OK) return result;
+        rbc_value_leave(stack,activation,&frame,false,source);
+        rbc_fail_resume(module,stack);
+        return XR_RBC_OK;
+    }
     if (access.operation==XR_RBC_VALUE_INVOKE_RESULT || access.operation==XR_RBC_VALUE_INVOKE_ERROR) {
         stack->frames[stack->depth-1].pc=pc;
         return XR_RBC_OK;
@@ -3177,6 +3194,14 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     _Static_assert(XR_RBC_VALUE_HOST_DIRECTORY_FAIL - XR_RBC_VALUE_HOST_DIRECTORY_FRAME == 6,
         "the checked directory operations are seven consecutive members");
     switch (access.operation) {
+    case XR_RBC_VALUE_PANIC_TAKE: {
+        /* The panic leaves the context before anything else can run. */
+        XrtManagedHeader *taken = stack->panic_held ? stack->panic_held : xrt_panic_take(xrt_exec_current());
+        stack->panic_held = NULL;
+        const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
+        status = rbc_value_store_owner(activation, home->first_owner, XRT_MANAGED_OK, taken);
+        break;
+    }
     case XR_RBC_VALUE_PANIC_INFO_CODE: case XR_RBC_VALUE_PANIC_INFO_MESSAGE: {
         const XrtManagedHeader *owner = NULL;
         status = rbc_value_borrow_header(rbc_value_origin(activation,access.source),

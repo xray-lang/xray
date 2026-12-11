@@ -106,8 +106,10 @@ typedef struct XrRbcClosureScope { size_t depth; uint32_t id; } XrRbcClosureScop
 typedef struct {
     size_t function, pc, base;
     uint32_t destination;
+    uint32_t landing; // In a recovered frame: where a failure of its current failure point continues, or 0.
     size_t cell_base;
     uint32_t initialized_cells; // Actual ready count, never an ordinal prefix.
+    uint32_t recovery; // The execution's recovery count when a recovered function entered.
     size_t spill_base;
     size_t aggregate_base;
 } XrRbcFrame;
@@ -202,6 +204,12 @@ typedef struct {
      * hand the element out here. */
     bool generator;
     uint64_t generator_element;
+    /* The recovery count the execution's code keeps between its steps. */
+    uint32_t recovery;
+    bool recovery_held;
+    /* A handler's PanicInfo, taken before its frame's typed activation is
+     * built and stored once it is. A failure in between drops it. */
+    struct XrtManagedHeader *panic_held;
 } XrRbcStack;
 
 struct XrRbcOutcome {
@@ -421,8 +429,26 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     uint32_t a = (word >> 8) & 255, b = (word >> 16) & 255, c = word >> 24;
     uint32_t index = word >> 16, registers = function->register_count;
     size_t remaining = function->code_count - pc;
-    bool comparison = xr_rbc_op_is_comparison(op);
+    bool comparison = xr_rbc_op_is_branch(op);
     switch (op) {
+    case XR_RBC_RECOVERY_BASE: case XR_RBC_UNWIND_END: case XR_RBC_PANIC_DISCARD:
+        if (!function->recovered || a || b || c) return false;
+        break;
+    case XR_RBC_RECOVERY_SET:
+        if (!function->recovered || a) return false;
+        break;
+    case XR_RBC_RECOVERY_MARK: case XR_RBC_UNWIND_BEGIN:
+        if (!function->recovered || a || b || c || remaining <= 2 ||
+            xr_rbc_word_op(function->code[pc + 1]) != XR_RBC_JMP) return false;
+        break;
+    case XR_RBC_FAIL_STATUS:
+        if (!function->recovered || a >= registers || b || c || rbc_register_kind(function, a) != XR_RBC_BITS)
+            return false;
+        break;
+    /* A frame with typed values leaves through its activation instead. */
+    case XR_RBC_FAIL_RETURN:
+        return function->recovered && !a && !b && !c && !rbc_value_code(module, function) &&
+            !function->callable && !function->aggregate_result_type;
     case XR_RBC_STRING_LITERAL_MAP_READ:
     case XR_RBC_STRING_LITERAL_BORROW:
     case XR_RBC_MAP_READ:
@@ -1036,6 +1062,17 @@ XR_STATIC_ASSERT(sizeof(RbcTaskArguments) % _Alignof(RbcTaskArgument) == 0,
     "task argument headers align their trailing formals");
 static bool rbc_spawn_group(const XrRbcStack *, const XrRbcFunction *, size_t pc, RbcTaskGroup **);
 static void rbc_scope_submit_status(const RbcTaskGroup *, XrtManagedStatus, uint32_t source);
+/* A failed return continues a recovered caller at the landing of the call
+ * it returns from. Any other caller, or none, leaves through the execution's
+ * landing. */
+static void rbc_fail_resume(const XrRbcModule *module, XrRbcStack *stack) {
+    XrRbcFrame *caller = stack->depth ? &stack->frames[stack->depth - 1] : NULL;
+    if (!caller || !module->functions[caller->function].recovered || !caller->landing)
+        xrt_exec_raise(xrt_exec_current());
+    caller->pc = caller->landing;
+    caller->landing = 0;
+}
+
 #include "xrbc_value_execute.inc.c"
 
 static XrtTaskStep xr_rbc_task_start(void *, uint32_t, const int64_t *, uint32_t);
@@ -1420,7 +1457,7 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
         request->shared_state ? request->shared_state : execution->state;
     if (function->reference_spill_count)
         memset(execution->stack.spills, 0, function->reference_spill_count * sizeof(*execution->stack.spills));
-    execution->stack.frames[0] = (XrRbcFrame) {entry, 0, 0, 0, 0, 0, 0, 0};
+    execution->stack.frames[0] = (XrRbcFrame) {entry, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     xr_rbc_cells_begin(&execution->stack,0,function->cell_count);
     execution->stack.depth = 1;
     execution->stack.cell_count = function->cell_count;
@@ -1557,7 +1594,7 @@ static void xr_rbc_dispatch(void *context) {
 
 static void xr_rbc_try_trace(XrRbcExecution *, XrRbcOutcome *);
 
-static void xr_rbc_dispatch_task(void *context) {
+static void rbc_dispatch_step(void *context) {
     XrRbcExecution *execution = context;
     XrRbcStack *stack = &execution->stack;
     stack->task_wait = 0;
@@ -1579,6 +1616,43 @@ static void xr_rbc_dispatch_task(void *context) {
     if (!completed) xrt_execution_rethrow_take(&failure);
     if (stack->guarded_calls && execution->pending->status == XR_RBC_OK && !stack->task_wait)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);
+}
+
+/* A failure of the running frame's marked operation continues at its
+ * landing, with the failure still pending. A fatal failure, one inside a
+ * callback, or one that left a callee's typed values behind is not landed. */
+static bool rbc_recovery_land(XrRbcExecution *execution, const XrtExec *exec) {
+    XrRbcStack *stack = &execution->stack;
+    XrRbcFrame *frame = stack->depth ? &stack->frames[stack->depth - 1] : NULL;
+    if (!frame || !frame->landing || !execution->module->functions[frame->function].recovered ||
+        exec->status == XRT_STATUS_FATAL || stack->guarded_calls) return false;
+    const RbcValueActivation *top = stack->values ? stack->values->top : NULL;
+    if (top && top->depth > stack->depth) return false;
+    frame->pc = frame->landing;
+    frame->landing = 0;
+    return true;
+}
+
+/* Recovered code keeps the execution's recovery count across its steps,
+ * whichever context runs each one. */
+static void xr_rbc_dispatch_task(void *context) {
+    XrRbcExecution *execution = context;
+    if (!execution->module->recovers) {
+        rbc_dispatch_step(execution);
+        return;
+    }
+    XrRbcStack *stack = &execution->stack;
+    XrtExec *exec = xrt_exec_current();
+    if (stack->recovery_held) exec->recovery = stack->recovery;
+    while (!xrt_execution_recover(rbc_dispatch_step, execution)) {
+        if (stack->panic_held) {
+            xrt_managed_drop(stack->panic_held);
+            stack->panic_held = NULL;
+        }
+        if (!rbc_recovery_land(execution, exec)) xrt_exec_raise(exec);
+    }
+    stack->recovery = exec->recovery;
+    stack->recovery_held = true;
 }
 
 typedef struct RbcRootResume {

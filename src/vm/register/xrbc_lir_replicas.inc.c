@@ -39,7 +39,7 @@ static bool rbc_lir_float_comparison(uint32_t op) {
 static bool rbc_lir_word_consumed(const uint32_t *code, size_t pc) {
     if (!pc) return false;
     uint32_t previous = xr_rbc_word_op(code[pc - 1]), op = xr_rbc_word_op(code[pc]);
-    if (op == XR_RBC_JMP && xr_rbc_op_is_comparison(previous)) return true;
+    if (op == XR_RBC_JMP && xr_rbc_op_is_branch(previous)) return true;
     return op == XR_RBC_EQI && rbc_lir_float_comparison(previous) &&
         (code[pc] >> 8) == ((code[pc - 1] >> 8) & 255u);
 }

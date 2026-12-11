@@ -160,8 +160,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_control(const XrRbcModule *modul
         if (!xr_rbc_callable_arguments_valid(module, callee, stack->slots + base)) return XR_RBC_INVALID;
         frame = &stack->frames[stack->depth++];
         *frame = (XrRbcFrame){access.callee, 0, base,
-            callee->aggregate_result_type ? access.destination : access.window,
-            stack->cell_count, 0, stack->spill_count, 0};
+            callee->aggregate_result_type ? access.destination : access.window, 0,
+            stack->cell_count, 0, 0, stack->spill_count, 0};
         xr_rbc_cells_begin(stack,frame->cell_base,callee->cell_count);
 
         xr_rbc_entry_clear(stack->slots + base, &stack->entries[access.callee]);

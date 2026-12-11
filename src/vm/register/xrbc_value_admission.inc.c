@@ -1340,6 +1340,12 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_CHANNEL_NEW: case XR_RBC_VALUE_CHANNEL_TRY_SEND: case XR_RBC_VALUE_CHANNEL_TRY_RECV:
     case XR_RBC_VALUE_CHANNEL_CAPACITY: case XR_RBC_VALUE_CHANNEL_IS_CLOSED: case XR_RBC_VALUE_CHANNEL_CLOSE:
         return rbc_channel_access_valid(module,code,function,a);
+    case XR_RBC_VALUE_PANIC_TAKE:
+        return function->recovered && !a.source && !a.other && !a.index && !a.first && !a.count && !a.window &&
+            rbc_value_kind(module,code,a.result) == XRT_VALUE_PANIC_INFO && rbc_value_inline(module,code,a.result,false);
+    case XR_RBC_VALUE_FAIL_RETURN:
+        return function->recovered && !a.source && !a.result && !a.other && !a.index && !a.first && !a.count &&
+            !a.window && !code->error_type;
     case XR_RBC_VALUE_PANIC_INFO_CODE: case XR_RBC_VALUE_PANIC_INFO_MESSAGE:
         return !a.other && !a.index && rbc_value_kind(module,code,a.source) == XRT_VALUE_PANIC_INFO &&
             rbc_value_inline(module,code,a.source,false) && (a.operation == XR_RBC_VALUE_PANIC_INFO_MESSAGE ?
@@ -2370,5 +2376,6 @@ static bool xr_rbc_value_return_word(const XrRbcModule *module, const XrRbcFunct
         (word>>16)>=code->access_count) return false;
     XrRbcValueOperation op=code->accesses[word>>16].operation;
     return op==XR_RBC_VALUE_RETURN || op==XR_RBC_VALUE_RETURN_ERROR || op==XR_RBC_VALUE_PANIC_ERROR ||
-        op==XR_RBC_VALUE_UNCAUGHT_ERROR || op==XR_RBC_VALUE_HOST_DIRECTORY_FAIL || op==XR_RBC_VALUE_MANAGED_FAILURE;
+        op==XR_RBC_VALUE_UNCAUGHT_ERROR || op==XR_RBC_VALUE_HOST_DIRECTORY_FAIL || op==XR_RBC_VALUE_MANAGED_FAILURE ||
+        op==XR_RBC_VALUE_FAIL_RETURN;
 }

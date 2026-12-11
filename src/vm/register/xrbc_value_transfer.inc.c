@@ -183,6 +183,17 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     XrRbcValueAccess access=code->accesses[index];
     RbcValueEdgeState incoming={0};
     switch (access.operation) {
+    case XR_RBC_VALUE_PANIC_TAKE:
+        return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
+    /* The landing released every owner; the frame keeps no register owner. */
+    case XR_RBC_VALUE_FAIL_RETURN:
+        if (rbc_scope_current(state)) return false;
+        for (uint32_t r=0;r<state->function->register_count;++r)
+            if (state->state[r]==RBC_STRING_OWNED || state->state[r]==RBC_CELL_OWNED ||
+                state->state[r]==RBC_TASK_OWNED || state->state[r]==RBC_TASK_TRACKED ||
+                state->state[r]==RBC_VIEW_FRAME || state->state[r]==RBC_VIEW_CELL ||
+                state->state[r]==RBC_VIEW_SLICE || state->state[r]==RBC_VIEW_RETURNED) return false;
+        return true;
     case XR_RBC_VALUE_PANIC_INFO_CODE: case XR_RBC_VALUE_PANIC_INFO_MESSAGE: case XR_RBC_VALUE_TASK_ERROR_EXACT:
         if (!rbc_value_flow_read(state,code,access.source,&incoming)) return false;
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});

@@ -193,6 +193,10 @@ struct XrtValuePlan;
 /* A successful exact JSON landing fills the retained plan and its bytes. */
 XR_FUNC void xrt_execution_guard_json_result(struct XrtValuePlan **plan, void *value);
 XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot, void *context, XrtExecutionFailure *failure);
+/* Runs code whose failures an interpreter lands itself. A failure returns
+ * false with the current execution still holding it and every other part of
+ * its state, recovery count and unwinds included, as the code left it. */
+XR_FUNC bool xrt_execution_recover(XrtSynchronousRoot, void *context);
 /* Borrow the caller's current frame chain across one guarded synchronous call.
  * A failed call retires only its child frames. The value root and caller
  * frames stay owned by the caller until the boundary has been finished. */

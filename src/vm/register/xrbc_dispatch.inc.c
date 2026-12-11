@@ -780,6 +780,44 @@ XR_RBC_CASE(REPLACED_ERROR_LEAVE) {
     xrt_replaced_error_leave();
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(RECOVERY_BASE) {
+    frame->recovery = xrt_exec_current()->recovery;
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(RECOVERY_SET) {
+    xrt_exec_current()->recovery = frame->recovery + (instruction >> 16);
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(RECOVERY_MARK) {
+    uint32_t jump_bits = code[pc] >> 8;
+    int32_t jump = jump_bits <= XR_RBC_JUMP_MAX ? (int32_t)jump_bits : (int32_t)jump_bits - 16777216;
+    frame->landing = (uint32_t)(pc + 1 + (size_t)jump);
+    ++pc;
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(FAIL_STATUS) {
+    XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_exec_current()->status;
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(FAIL_RETURN) {
+    stack->cell_count = frame->cell_base;
+    stack->spill_count = frame->spill_base;
+    --stack->depth;
+    rbc_fail_resume(module, stack);
+    XR_RBC_FRAME_RELOAD();
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(UNWIND_BEGIN) {
+    XR_RBC_BRANCH(!xrt_unwind_begin(xrt_exec_current()));
+}
+XR_RBC_CASE(UNWIND_END) {
+    xrt_unwind_end(xrt_exec_current());
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(PANIC_DISCARD) {
+    xrt_panic_discard(xrt_exec_current());
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(TASK_RESTORE_CLEANUP) {
     xrt_native_task_restore_cleanup_mask(rbc_task_cancel_masked(module, stack));
     XR_RBC_NEXT();
@@ -829,7 +867,7 @@ XR_RBC_CASE(CALL) {
     // Reserve may move every stack array. Rebind both cached pointers before
     // touching the new frame or its arguments, including on partial growth.
     frame = &stack->frames[stack->depth++];
-    *frame = (XrRbcFrame){target, 0, base, XR_RBC_A(), stack->cell_count, 0, stack->spill_count, 0};
+    *frame = (XrRbcFrame){target, 0, base, XR_RBC_A(), 0, stack->cell_count, 0, 0, stack->spill_count, 0};
     xr_rbc_cells_begin(stack,frame->cell_base,callee->cell_count);
     registers = stack->slots + base;
 #ifdef XR_RBC_CTFE_METERED

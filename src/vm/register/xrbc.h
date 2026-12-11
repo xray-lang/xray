@@ -180,7 +180,15 @@
     X(TEST_BEGIN_DEADLINE_UNWIND, A) \
     X(TEST_RAISE_DEADLINE, NONE) \
     X(RUNE_IS_WHITESPACE, AB) \
-    X(REPLACED_ERROR_LEAVE, NONE)
+    X(REPLACED_ERROR_LEAVE, NONE) \
+    X(RECOVERY_BASE, NONE) \
+    X(RECOVERY_SET, ABX) \
+    X(RECOVERY_MARK, NONE) \
+    X(FAIL_STATUS, A) \
+    X(FAIL_RETURN, NONE) \
+    X(UNWIND_BEGIN, NONE) \
+    X(UNWIND_END, NONE) \
+    X(PANIC_DISCARD, NONE)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -290,7 +298,8 @@ static inline bool xr_rbc_op_is_held(uint32_t op) {
 static inline bool xr_rbc_op_is_exit(uint32_t op) {
     return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC || op == XR_RBC_TASK_RAISE_CANCEL ||
         op == XR_RBC_CHANNEL_SEND_RAISE || op == XR_RBC_SLEEP_RAISE || op == XR_RBC_TASK_AWAIT_RAISE || op == XR_RBC_TASK_AWAIT_RAISE_BORROWED ||
-        op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN || op == XR_RBC_TEST_RAISE_DEADLINE;
+        op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN || op == XR_RBC_TEST_RAISE_DEADLINE ||
+        op == XR_RBC_FAIL_RETURN;
 }
 
 static inline bool xr_rbc_arithmetic_panic_code(uint64_t code) {
@@ -307,6 +316,12 @@ static inline bool xr_rbc_op_is_comparison(uint32_t op) {
     return op == XR_RBC_LT || op == XR_RBC_LE || op == XR_RBC_EQ ||
         op == XR_RBC_LTU || op == XR_RBC_LEU ||
         (op >= XR_RBC_LTI && op <= XR_RBC_EQI);
+}
+
+/* RECOVERY_MARK and UNWIND_BEGIN own the JMP that follows them as a
+ * comparison does: either continues after that JMP or at its target. */
+static inline bool xr_rbc_op_is_branch(uint32_t op) {
+    return xr_rbc_op_is_comparison(op) || op == XR_RBC_RECOVERY_MARK || op == XR_RBC_UNWIND_BEGIN;
 }
 
 /* The immediate comparisons read one register and one encoded bound; the
@@ -493,6 +508,9 @@ typedef struct {
     uint32_t environment_count, environment_size;
     /* Unit workers complete without defining a result register in their waiter. */
     bool unit_result;
+    /* A panic handler can be active while it runs: every failure point
+     * continues at its landing, and a failed return resumes its caller. */
+    bool recovered;
     /* A generator body runs only as an Iterator's producer, on a stack of
      * its own, and parks that stack at each yield. Nothing calls it. */
     XrtValueKind generator_element;
@@ -628,6 +646,8 @@ typedef struct {
      * thread, so once its root first waits another worker may continue it.
      * False keeps the root on the entry thread. */
     bool root_roams;
+    /* Some function is recovered; each dispatch then lands failures. */
+    bool recovers;
 } XrRbcModule;
 
 typedef enum {
@@ -683,6 +703,14 @@ typedef struct XrRbcOutcome XrRbcOutcome;
 // each executes the following JMP only when the comparison is true.
 // FLEK writes A with the F64 comparison B <= constants[C]. Its eight-bit C
 // field is a constant index, including 255, rather than a register operand.
+// A function a panic handler can be active in keeps the execution's recovery
+// count: RECOVERY_BASE records it on entry and RECOVERY_SET makes it that
+// entry count plus Bx. RECOVERY_MARK names the FAIL_STATUS a failure of the
+// next operation continues at, through the target of its JMP; it falls
+// through past that JMP. FAIL_STATUS writes A with the pending status, and
+// FAIL_RETURN leaves the frame with the failure still pending. UNWIND_BEGIN
+// sets the failure aside and skips its JMP, or takes it when the failure is
+// fatal; UNWIND_END restores the failure. PANIC_DISCARD drops a caught panic.
 // PRINT_LITERAL reserves A as zero and selects immutable bytes by Bx; its
 // location is the instruction's source map entry, never a scalar register.
 // Registers hold 64-bit lanes, so a narrow integer result is computed at full

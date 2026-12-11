@@ -186,7 +186,12 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO,
     /* source is the business error whose propagation runs the cleanup code
      * up to REPLACED_ERROR_LEAVE; index is its error metadata literal. */
-    XR_RBC_VALUE_REPLACED_ERROR
+    XR_RBC_VALUE_REPLACED_ERROR,
+    /* result's PanicInfo home receives the pending panic a handler catches. */
+    XR_RBC_VALUE_PANIC_TAKE,
+    /* The activation leaves with its failure still pending; the landing
+     * released its owners. */
+    XR_RBC_VALUE_FAIL_RETURN
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

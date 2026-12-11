@@ -152,7 +152,7 @@ static void rbc_lir_coalesce(RbcLirCompiler *c, RbcLirRegisters *r) {
             xr_lir_block_view(c->input,
                 (XrLirBlock) {c->input, c->function.id, edge.target}, &target);
             uint32_t offset = xr_lir_edge_parameter_offset(&end, e);
-            if (end.op == XR_LIR_FAIL_BR && e) continue;
+            if (end.op == XR_LIR_FAIL_BR && e && !c->view.recovered) continue;
             for (uint32_t p = 0; p < edge.argument_count; ++p)
                 if (!c->aggregate_home || c->aggregate_home[edge.arguments[p]] == UINT32_MAX)
                     rbc_lir_join(r, target.parameters[p + offset], edge.arguments[p]);

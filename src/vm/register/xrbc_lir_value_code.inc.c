@@ -552,6 +552,15 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     }
     switch (i->op) {
     case XR_LIR_ASSERT_CONDITION: access.operation = XR_RBC_VALUE_ASSERT_CONDITION; break;
+    case XR_LIR_PANIC_TAKE:
+        if (!i->result) return true;
+        access = (XrRbcValueAccess){.operation=XR_RBC_VALUE_PANIC_TAKE,.result=i->result};
+        break;
+    /* A typed frame leaves through its activation; the status stays pending. */
+    case XR_LIR_FAIL_RETURN:
+        if (!c->view.recovered) return true;
+        access = (XrRbcValueAccess){.operation=XR_RBC_VALUE_FAIL_RETURN};
+        break;
     case XR_LIR_SET_NEW: case XR_LIR_SET_LEN: case XR_LIR_SET_CONTAINS:
     case XR_LIR_SET_DISPLAY:
     case XR_LIR_SET_ADD: case XR_LIR_SET_REMOVE: case XR_LIR_SET_CLEAR:

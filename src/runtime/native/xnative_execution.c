@@ -370,6 +370,28 @@ XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot run, void *context, Xrt
     return xrt_execution_task_step(NULL, run, context, failure);
 }
 
+/* The binding stays bound: only its target changes for the run, and a
+ * landing gives up the scheduler locks and transits the failed operation
+ * held, as every landing does, and keeps the failure pending. */
+XR_FUNC bool xrt_execution_recover(XrtSynchronousRoot run, void *context) {
+    XrtExecutionBinding *const binding = current_execution;
+    XR_CHECK(binding && binding->target && run, "an interpreter lands failures inside an execution");
+    jmp_buf target;
+    jmp_buf *const previous = binding->target;
+    const uint32_t depth = landing_depth(binding->tasks);
+    binding->target = &target;
+    if (XRT_SETJMP(target) == 0) {
+        run(context);
+        binding->target = previous;
+        return true;
+    }
+    XR_CHECK(current_execution == binding && binding->exec.status != XRT_STATUS_OK,
+        "a landing receives a failure of the execution it guards");
+    landing_restore(binding->tasks, depth);
+    binding->target = previous;
+    return false;
+}
+
 XR_FUNC XrtExecutionFrameBoundary xrt_execution_frame_boundary(XrtValueRoot *values) {
     XrtManagedRoot *root = xrt_native_values_existing_root(values);
     return (XrtExecutionFrameBoundary){values, root, xrt_managed_frame_boundary(root)};
