@@ -1,7 +1,6 @@
 """Verify Checked TLS provenance and the qualified provider on both product paths."""
 import os
 from pathlib import Path
-import shutil
 import socket
 import ssl
 import sys
@@ -12,6 +11,7 @@ from test_lir_cli_net_connect import proc, run_product
 from test_lir_cli_net_tcp_read import confirm_binary
 from test_lir_cli_net_tcp_shutdown import shipped_shutdown
 from test_lir_cli_net_tcp_write import shipped_write
+from xraytest.net_transfer import prepare_stdlib
 from xraytest.tls import alert_reason
 
 
@@ -531,9 +531,7 @@ def require_refusal(command, workspace, env, message):
 
 
 def verify_tls_capability(xray, root, workspace, module, env, provider_linked):
-    # The full Net module still has independently unsupported functions.
-    # Exercise its shipped public wrapper unchanged in the governed test owner.
-    shipped = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
+    shipped = module.read_text(encoding="utf-8")
     wrapper = next(line for line in shipped.splitlines() if line.startswith("export fn hasTLS("))
     module.write_text(MODULE + wrapper + "\n", encoding="utf-8", newline="\n")
     source = workspace / "has_tls.xr"
@@ -545,6 +543,19 @@ def verify_tls_capability(xray, root, workspace, module, env, provider_linked):
     expected = b"true\n" if provider_linked else b"false\n"
     assert register.stderr == native.stderr == b"", (register.stderr, native.stderr)
     assert register.stdout == native.stdout == expected, (register.stdout, native.stdout, expected)
+
+    if not provider_linked:
+        module.write_text(shipped, encoding="utf-8", newline="\n")
+        source.write_text(
+            'import net\nimport { DialOptions, NetError } from net\n'
+            'try { net.dial("127.0.0.1", 0, DialOptions(tls: true)) }\n'
+            'catch (e: NetError) { print(e == NetError.Tls) }\n',
+            encoding="utf-8", newline="\n")
+        register = run_product([xray, "run", source], workspace, env)
+        run_product([xray, "build", source, "-o", executable], workspace, env)
+        native = run_product([executable], workspace, env)
+        assert register.stdout == native.stdout == b"true\n"
+        assert register.stderr == native.stderr == b""
 
     module.write_text(MODULE + """
 fn emptyPolicy() -> __TlsContextStorage? { return null }
@@ -576,7 +587,7 @@ def main():
     with TemporaryDirectory(prefix="xray-net-tls-checked-") as temp:
         workspace = Path(temp).resolve()
         stdlib = workspace / "stdlib"
-        shutil.copytree(root / "stdlib", stdlib)
+        prepare_stdlib(root, stdlib)
         module = stdlib / "net/net.xr"
         env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR="1")
         verify_tls_capability(xray, root, workspace, module, env, identity is not None)

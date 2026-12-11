@@ -206,10 +206,11 @@ export fn dial(host: string, port: i64, options: DialOptions? = null) throws(Net
     if (port < 0 || port > 65535 || opts.timeoutMs <= 0) { throw NetError.Invalid }
     var alpnWire = _encodeAlpnProtocols(opts.alpnProtocols)
     if (!opts.tls && len(alpnWire) > 0) { throw NetError.Invalid }
-    if (opts.tls && !__hasTLS()) { throw NetError.Tls }
-    var deadline = time.monotonic() + opts.timeoutMs
-    if (opts.tls) { return _dialTls(host, port, deadline, alpnWire) }
-    return _dialTcp(host, port, deadline)
+    if (opts.tls) {
+        if (!__hasTLS()) { throw NetError.Tls }
+        return _dialTls(host, port, time.monotonic() + opts.timeoutMs, alpnWire)
+    }
+    return _dialTcp(host, port, time.monotonic() + opts.timeoutMs)
 }
 
 export fn dialEndpoint(endpoint: Endpoint, options: DialOptions? = null) throws(NetError) -> NetConn {

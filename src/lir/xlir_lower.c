@@ -1809,6 +1809,35 @@ static bool lower_core_empty_invoke(const Lower *c, const XrXirFunction *f, cons
     return signature && signature->element == XR_XIR_NEVER;
 }
 
+static const XrXirInstruction *lower_place_definition(const XrXirFunction *f, uint32_t value) {
+    if (value < f->parameter_count || value - f->parameter_count >= f->instruction_count) return NULL;
+    return &f->instructions[value - f->parameter_count];
+}
+
+static bool lower_product_has_tls(void) {
+#ifdef XR_PRODUCT_NET_TLS
+    return true;
+#else
+    return false;
+#endif
+}
+
+/* Without the static provider, the canonical negative capability guard
+ * always takes its first edge. Its condition remains ordinary Checked code. */
+static bool lower_missing_tls_guard(const Lower *c, const XrXirFunction *f, const XrXirInstruction *term) {
+    if (lower_product_has_tls() || term->op != XR_XIR_BRANCH) return false;
+    const XrXirInstruction *condition = lower_place_definition(f, term->args[0]);
+    if (!condition || condition->op != XR_XIR_EQUAL || condition->type != XR_XIR_BOOL) return false;
+    const XrXirInstruction *call = lower_place_definition(f, condition->args[0]);
+    const XrXirInstruction *zero = lower_place_definition(f, condition->args[1]);
+    if (!zero || zero->op != XR_XIR_CONST_BOOL || zero->immediate || !call || call->op != XR_XIR_CALL ||
+        call->type != XR_XIR_BOOL || call->args[1] ||
+        call->immediate < 0 || (uint64_t)call->immediate >= c->source->function_count) return false;
+    uint32_t target = (uint32_t)call->immediate;
+    return c->source->declarations->functions[target].native_callable == XR_NATIVE_CALLABLE_NET_HAS_TLS &&
+        xir_native_callable_verify(c->source, target) == XR_XIR_OK;
+}
+
 /* An await of a worker that may throw leaves on its business error too. */
 static uint32_t lower_edge_count(const Lower *c, const XrXirFunction *f, const XrXirInstruction *term) {
     switch (lower_terminator_op(term->op)) {
@@ -1820,7 +1849,7 @@ static uint32_t lower_edge_count(const Lower *c, const XrXirFunction *f, const X
         case XR_LIR_SCOPE_JOIN:
             return lower_task_error(c, xr_xir_operand_type(f, term->args[0])) != XR_XIR_NEVER ? 2 : 1;
         case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_BR: return 1;
-        case XR_LIR_CONDBR: return 2;
+        case XR_LIR_CONDBR: return lower_missing_tls_guard(c, f, term) ? 1 : 2;
         case XR_LIR_INVOKE_INDIRECT: return lower_core_empty_invoke(c,f,term) ? 1 : 2;
         case XR_LIR_INVOKE:
             return lower_empty_error(c->source->functions[term->immediate].error_type) ? 1 : 2;
@@ -2015,11 +2044,6 @@ static bool lower_literal_valid(Lower *c, const XrXirFunction *f, uint32_t index
         (d->literals[literal->immediate].length && !d->literals[literal->immediate].bytes))
         return lower_unsupported(c, "invalid literal identity");
     return true;
-}
-
-static const XrXirInstruction *lower_place_definition(const XrXirFunction *f, uint32_t value) {
-    if (value < f->parameter_count || value - f->parameter_count >= f->instruction_count) return NULL;
-    return &f->instructions[value - f->parameter_count];
 }
 
 static bool lower_net_task_argument(Lower *c, XrXirType type, XrLirType formal) {
@@ -8091,6 +8115,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     if (term->op == XR_XIR_TASK_TIMEOUT) return lower_timeout_terminator(f,b,term);
     XrLirOp op = lower_checked_terminator_op(c, term->op);
     if (op == XR_LIR_OP_INVALID) return false;
+    if (op == XR_LIR_CONDBR && lower_edge_count(c, f->source, term) == 1) op = XR_LIR_BR;
     XrLirValue value = {0};
     XrLirInstruction instruction = {.op = op, .type = XR_LIR_UNIT, .source = lower_source(c)};
     bool good = true;
@@ -8384,11 +8409,7 @@ static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
     switch (id) {
     case XR_NATIVE_CALLABLE_NET_HAS_TLS:
         op = XR_LIR_CONST;
-#ifdef XR_PRODUCT_NET_TLS
-        bits = 1;
-#else
-        bits = 0;
-#endif
+        bits = lower_product_has_tls();
         break;
     case XR_NATIVE_CALLABLE_NET_CONNECT_FD: op = XR_LIR_NET_CONNECT; break;
     case XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE: op = XR_LIR_NET_CONN_CODE; break;
