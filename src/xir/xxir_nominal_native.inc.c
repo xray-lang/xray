@@ -90,3 +90,7 @@ static XrXirStatus nominal_native_verify(
     }
     return status;
 }
+XR_FUNC bool xr_xir_nominal_native_utf8_error(const XrXirNominalIdentity *identity) {
+    return identity && identity->native.native_id == XR_NATIVE_DECLARATION_UTF8_ERROR &&
+        nominal_native_verify(identity) == XR_XIR_OK;
+}

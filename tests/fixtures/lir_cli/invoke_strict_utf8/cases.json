@@ -7,6 +7,11 @@
     "stdout": "A\u0000é\n\na\nA\u0000é\n",
     "stderr": ""
   },
+  "imported_error_signature": {
+    "exit": 0,
+    "stdout": "A\n",
+    "stderr": ""
+  },
   "routing": {
     "exit": 0,
     "stdout": "C\u0000Z\nfallback\nC\u0000Z\n19\n17\n19\nDC\n",

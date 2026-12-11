@@ -1,0 +1,6 @@
+export class Decoder {
+    text() throws(Utf8Error) -> string {
+        const bytes: Array<u8> = [65]
+        return try! string.fromUtf8(bytes[:])
+    }
+}
