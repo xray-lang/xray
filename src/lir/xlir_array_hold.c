@@ -216,6 +216,13 @@ static void hold_block(Hold *c, uint32_t block) {
             }
         }
         int operation = hold_array_operation(c, &v);
+        /* A read that reports its failure as a status keeps its owner unheld:
+         * the held view has no status form. */
+        if (operation == XR_LIR_ARRAY_OP_GET && v.operand_count && c->parent[v.operands[0]] &&
+            n + 1 < view.instruction_count && hold_view(c, block, n + 1).op == XR_LIR_FAIL_STATUS) {
+            c->borrowed[hold_find(c, v.operands[0])] = 1;
+            continue;
+        }
         if ((operation == XR_LIR_ARRAY_OP_GET || operation == XR_LIR_ARRAY_OP_LEN) && v.operand_count &&
             c->parent[v.operands[0]]) {
             c->role[c->first[block] + n] = operation == XR_LIR_ARRAY_OP_GET ? HOLD_ROLE_GET : HOLD_ROLE_LEN;

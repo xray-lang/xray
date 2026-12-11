@@ -555,10 +555,28 @@ static inline bool xr_lir_internal_status_point(XrLirOp op) {
         return false;
     }
 }
+/* Whether an Array intrinsic or copy has a status form: one that records
+ * its failure on the execution instead of leaving. */
+static inline bool xr_lir_internal_array_status(const XrLirModule *m, const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_ARRAY_RETAIN) return true;
+    const XrLirArrayIntrinsic *shape =
+        v->op == XR_LIR_CALL_INTRINSIC ? xr_lir_internal_array_intrinsic(m, v->intrinsic) : NULL;
+    if (!shape || !shape->id) return false;
+    XrLirType element = xr_lir_array_intrinsic_element(shape);
+    if (xr_lir_task_handle(element) || xr_lir_inline_array_ordinal(m, element)) return false;
+    switch (shape->operation) {
+    case XR_LIR_ARRAY_OP_NEW: case XR_LIR_ARRAY_OP_GET: case XR_LIR_ARRAY_OP_SET: case XR_LIR_ARRAY_OP_PUSH:
+    case XR_LIR_ARRAY_OP_WITH_CAPACITY: case XR_LIR_ARRAY_OP_REPEAT:
+        return true;
+    default:
+        return false;
+    }
+}
 /* The same for one instruction: a PanicInfo copy also leaves its failure
- * to retain the info in the status. */
-static inline bool xr_lir_internal_status_instruction(const XrLirInstructionView *v) {
-    return xr_lir_internal_status_point(v->op) || (v->op == XR_LIR_VALUE_RETAIN && v->type == XR_LIR_PANIC_INFO);
+ * to retain the info in the status, and so do the Array intrinsics above. */
+static inline bool xr_lir_internal_status_instruction(const XrLirModule *m, const XrLirInstructionView *v) {
+    return xr_lir_internal_status_point(v->op) || (v->op == XR_LIR_VALUE_RETAIN && v->type == XR_LIR_PANIC_INFO) ||
+        xr_lir_internal_array_status(m, v);
 }
 /* Whether one-based BLOCK only reads the status an INVOKE's error edge
  * delivers and forwards its formals to the handler on a business error. */

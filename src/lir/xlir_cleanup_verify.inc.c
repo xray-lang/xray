@@ -120,7 +120,8 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     const XrLirInstructionView *op) {
     switch (op->op) {
     case XR_LIR_CONST:
-        return lir_cleanup_scalar(op->type) || op->type == XR_LIR_U64;
+        /* A landing compares its u8 status with constants. */
+        return lir_cleanup_scalar(op->type) || op->type == XR_LIR_U64 || op->type == XR_LIR_U8;
     case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
         return lir_cleanup_scalar(op->type);
     case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
@@ -140,7 +141,9 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_ATOMIC_LOAD: case XR_LIR_ATOMIC_STORE:
         return f->values[op->operands[0] - 1].type == XR_LIR_ATOMIC_BOOL;
     case XR_LIR_VALUE_DROP:
+        /* Releasing a PanicInfo runs no guest code. */
         return xr_lir_class_payload(m, f->values[op->operands[0] - 1].type, NULL) ||
+            xr_lir_failure_snapshot(f->values[op->operands[0] - 1].type) ||
             f->values[op->operands[0] - 1].type == XR_LIR_ATOMIC_BOOL ||
             xr_lir_channel_endpoint(f->values[op->operands[0] - 1].type) ||
             xr_lir_channel_pair(m, f->values[op->operands[0] - 1].type);
@@ -154,6 +157,9 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_RECOVERY_SET: case XR_LIR_UNWIND_BEGIN: case XR_LIR_PANIC_TAKE: case XR_LIR_FAIL_STATUS:
         /* Moving the recovery count or a failure runs no guest code. */
         return true;
+    case XR_LIR_PANIC_INFO_CODE: case XR_LIR_PANIC_INFO_MESSAGE:
+        /* A PanicInfo field fails only as the host does, which is fatal. */
+        return true;
     case XR_LIR_TASK_CANCEL: {
         const XrLirInstructionView *owner = xr_lir_internal_value_definition(f, op->operands[0]);
         return owner && owner->op == XR_LIR_GO;
@@ -164,8 +170,10 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_LITERAL_ADDR:
         /* The ordinary verifier restricts this address to one direct print. */
         return true;
-    case XR_LIR_ICMP:
-        return lir_cleanup_scalar(f->values[op->operands[0] - 1].type);
+    case XR_LIR_ICMP: {
+        XrLirType compared = f->values[op->operands[0] - 1].type;
+        return lir_cleanup_scalar(compared) || compared == XR_LIR_U8;
+    }
     case XR_LIR_CALL_INTRINSIC: {
         const XrLirArrayIntrinsic *shape = xr_lir_internal_array_intrinsic(m, op->intrinsic);
         return shape && ((shape->operation == XR_LIR_ARRAY_OP_NEW && op->operand_count == 0) ||

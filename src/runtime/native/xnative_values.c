@@ -2109,6 +2109,14 @@ XR_FUNCDEF XrtExecutionStatus xrt_native_json_host_receive(const XrtSourceMap *s
     if (status == XRT_EXECUTION_COMPLETED) *output = call.result;
     return status;
 }
+/* The diagnostic code a recoverable value failure reports as a panic. */
+static int64_t native_value_panic_code(const XrtExecutionFailure *failure) {
+    switch (failure->detail.value.status) {
+    case XR_XIR_VALUE_BOUNDS: return XR_ERR_INDEX_OUT_OF_BOUNDS;
+    case XR_XIR_VALUE_DUPLICATE_KEY: return XR_ERR_MAP_LITERAL_DUPLICATE_KEY_RUNTIME;
+    default: return XR_ERR_INVALID_ARG_VALUE;
+    }
+}
 /* NULL with the failure recorded in exec when the observed result is a host
  * execution failure, which has no language-level PanicInfo fields. */
 static const XrtTaskResult *native_observed_panic(XrtExec *exec, const XrtManagedHeader *owner, uint32_t source) {
@@ -2120,6 +2128,9 @@ static const XrtTaskResult *native_observed_panic(XrtExec *exec, const XrtManage
         case XRT_FAILURE_MESSAGE_PANIC: case XRT_FAILURE_TRY_ASSERT:
             break;
         default:
+            /* A recoverable value failure is a panic of its own code. */
+            if (result->failure->kind == XRT_FAILURE_VALUE &&
+                xrt_failure_status(result->failure) == XRT_STATUS_PANIC) break;
             (void)xrt_task_result_fail(exec, *result, source);
             return NULL;
         }
@@ -2137,6 +2148,7 @@ XRAY_API int64_t xrt_native_panic_info_code(const XrtManagedHeader *owner, uint3
     XrtExec *exec = xrt_exec_current();
     const XrtTaskResult *result = native_observed_panic(exec, owner, source);
     xrt_exec_bridge(exec);
+    if (result->failure && result->failure->kind == XRT_FAILURE_VALUE) return native_value_panic_code(result->failure);
     return result->failure && result->failure->kind == XRT_FAILURE_TRY_ASSERT ? XR_ERR_TRY_ASSERT_FAILED : result->value;
 }
 XRAY_API XrtManagedHeader *xrt_native_panic_info_message(const XrtManagedHeader *owner, uint32_t source) {
@@ -2155,8 +2167,10 @@ XRAY_API XrtManagedHeader *xrt_native_panic_info_message(const XrtManagedHeader 
     } else {
         const char *message = result->failure && result->failure->kind == XRT_FAILURE_TYPED_PANIC ?
             result->failure->detail.panic.static_message : NULL;
-        if (!message) message = result->value == XR_ERR_NULL_UNWRAP ? "cannot unwrap a null value" :
-            result->value == XR_ERR_KEY_NOT_FOUND ? "map key not found" : xr_value_format_panic_message((uint32_t)result->value);
+        int64_t code = result->failure && result->failure->kind == XRT_FAILURE_VALUE ?
+            native_value_panic_code(result->failure) : result->value;
+        if (!message) message = code == XR_ERR_NULL_UNWRAP ? "cannot unwrap a null value" :
+            code == XR_ERR_KEY_NOT_FOUND ? "map key not found" : xr_value_format_panic_message((uint32_t)code);
         return xrt_native_string_create(message, strlen(message), source);
     }
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
@@ -2867,7 +2881,19 @@ XRAY_API void xrt_native_string_append_place(XrtPlace binding,
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 
-XRAY_API XrtManagedHeader *xrt_native_array_create(const XrtArrayInput *input, uint32_t source_id) {
+/* A status entry records its failure on the execution and returns like a
+ * success, for generated code that tests the status itself. */
+static void native_status_failure(XrtManagedStatus status, uint32_t source_id) {
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source_id);
+}
+/* The negative length a typed panic rejects is reported as its own code. */
+static bool native_status_length(int64_t length, uint32_t source_id) {
+    if (length >= 0) return true;
+    (void)xrt_fail_typed(xrt_exec_current(), 422, source_id);
+    return false;
+}
+static XR_AINLINE XrtManagedStatus native_array_create(const XrtArrayInput *input, uint32_t source_id,
+    XrtManagedHeader **out) {
     const XrtBackingTypes *types = NULL;
     XRT_PROVEN(input, "generated Array literals pass their input");
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id),&types);
@@ -2885,7 +2911,18 @@ XRAY_API XrtManagedHeader *xrt_native_array_create(const XrtArrayInput *input, u
         default: XRT_PROVEN(false, "an Array literal names a scalar backing family"); XR_UNREACHABLE();
         }
     }
+    *out = made;
+    return status;
+}
+XRAY_API XrtManagedHeader *xrt_native_array_create(const XrtArrayInput *input, uint32_t source_id) {
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = native_array_create(input, source_id, &made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
+    return made;
+}
+XRAY_API XrtManagedHeader *xrt_native_array_create_status(const XrtArrayInput *input, uint32_t source_id) {
+    XrtManagedHeader *made = NULL;
+    native_status_failure(native_array_create(input, source_id, &made), source_id);
     return made;
 }
 
@@ -2901,17 +2938,37 @@ XRAY_API XrtManagedStatus xrt_native_array_empty_checked(XrtBackingArrayKind kin
     return xrt_array_backing_with_capacity_create(types, kind, 0, empty);
 }
 
+static XR_AINLINE XrtManagedStatus native_array_repeat(const XrtArrayItem *item, int64_t length, uint32_t source_id,
+    XrtManagedHeader **made) {
+    const XrtBackingTypes *types = NULL;
+    XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source_id),&types);
+    if (status==XRT_MANAGED_OK) status=xrt_array_backing_repeat_create(types,item,length,made);
+    return status;
+}
 XRAY_API XrtManagedHeader *xrt_native_array_repeat(const XrtArrayItem *item, int64_t length, uint32_t source_id) {
     if (length < 0) {
         xrt_typed_panic(422, source_id);
         return NULL;
     }
-    const XrtBackingTypes *types = NULL;
-    XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source_id),&types);
     XrtManagedHeader *made=NULL;
-    if (status==XRT_MANAGED_OK) status=xrt_array_backing_repeat_create(types,item,length,&made);
+    XrtManagedStatus status = native_array_repeat(item, length, source_id, &made);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
     return made;
+}
+XRAY_API XrtManagedHeader *xrt_native_array_repeat_status(const XrtArrayItem *item, int64_t length,
+    uint32_t source_id) {
+    XrtManagedHeader *made = NULL;
+    if (native_status_length(length, source_id))
+        native_status_failure(native_array_repeat(item, length, source_id, &made), source_id);
+    return made;
+}
+static XR_AINLINE XrtManagedStatus native_array_with_capacity(XrtBackingArrayKind kind, int64_t capacity,
+    uint32_t source_id, XrtManagedHeader **made) {
+    const XrtBackingTypes *types = NULL;
+    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_array_backing_with_capacity_create(types, kind, capacity, made);
+    return status;
 }
 XRAY_API XrtManagedHeader *xrt_native_array_with_capacity(XrtBackingArrayKind kind, int64_t capacity,
     uint32_t source_id) {
@@ -2919,12 +2976,16 @@ XRAY_API XrtManagedHeader *xrt_native_array_with_capacity(XrtBackingArrayKind ki
         xrt_typed_panic(422, source_id);
         return NULL;
     }
-    const XrtBackingTypes *types = NULL;
-    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     XrtManagedHeader *made = NULL;
-    if (status == XRT_MANAGED_OK)
-        status = xrt_array_backing_with_capacity_create(types, kind, capacity, &made);
+    XrtManagedStatus status = native_array_with_capacity(kind, capacity, source_id, &made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    return made;
+}
+XRAY_API XrtManagedHeader *xrt_native_array_with_capacity_status(XrtBackingArrayKind kind, int64_t capacity,
+    uint32_t source_id) {
+    XrtManagedHeader *made = NULL;
+    if (native_status_length(capacity, source_id))
+        native_status_failure(native_array_with_capacity(kind, capacity, source_id, &made), source_id);
     return made;
 }
 XRAY_API XrtManagedHeader *xrt_native_string_copy_bytes(const XrtStringBacking *string, uint32_t source_id) {
@@ -2980,14 +3041,31 @@ XRAY_API void xrt_native_array_get(const XrtManagedHeader *array, XrtBackingArra
     XrtManagedStatus status=xrt_array_backing_get((const XrtArrayBacking *)array,kind,index,output);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
 }
-XRAY_API XrtManagedHeader *xrt_native_array_string_read_copy(const XrtManagedHeader *array, int64_t index,
-    uint32_t source_id) {
+XRAY_API void xrt_native_array_get_status(const XrtManagedHeader *array, XrtBackingArrayKind kind,
+    int64_t index, XrtArrayItem *output, uint32_t source_id) {
+    native_status_failure(xrt_array_backing_get((const XrtArrayBacking *)array, kind, index, output), source_id);
+}
+static XR_AINLINE XrtManagedStatus native_array_string_read_copy(const XrtManagedHeader *array, int64_t index,
+    XrtManagedHeader **out) {
     XrtArrayItem item = {0};
     XrtManagedStatus status = xrt_array_backing_get((const XrtArrayBacking *)array, XRT_BACKING_ARRAY_STRING,
         index, &item);
     XrtManagedHeader *owner = status == XRT_MANAGED_OK ? &item.value.string->managed : NULL;
     if (owner && !xrt_managed_retain(owner)) { owner = NULL; status = XRT_MANAGED_REFCOUNT; }
+    *out = owner;
+    return status;
+}
+XRAY_API XrtManagedHeader *xrt_native_array_string_read_copy(const XrtManagedHeader *array, int64_t index,
+    uint32_t source_id) {
+    XrtManagedHeader *owner = NULL;
+    XrtManagedStatus status = native_array_string_read_copy(array, index, &owner);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    return owner;
+}
+XRAY_API XrtManagedHeader *xrt_native_array_string_read_copy_status(const XrtManagedHeader *array, int64_t index,
+    uint32_t source_id) {
+    XrtManagedHeader *owner = NULL;
+    native_status_failure(native_array_string_read_copy(array, index, &owner), source_id);
     return owner;
 }
 XRAY_API XrtManagedHeader *xrt_native_array_display(const XrtManagedHeader *array, XrtBackingArrayKind kind,
@@ -3010,6 +3088,11 @@ XRAY_API void xrt_native_array_update_place(XrtPlace binding, XrtBackingArrayKin
     const XrtArrayUpdate *update, uint32_t source_id) {
     XrtManagedStatus status = native_array_update_place(xrt_value_root_current(source_id), binding, kind, update);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+}
+XRAY_API void xrt_native_array_update_place_status(XrtPlace binding, XrtBackingArrayKind kind,
+    const XrtArrayUpdate *update, uint32_t source_id) {
+    native_status_failure(native_array_update_place(xrt_value_root_current(source_id), binding, kind, update),
+        source_id);
 }
 
 XRAY_API XrtManagedStatus xrt_native_array_update_place_checked(XrtPlace binding, XrtBackingArrayKind kind,

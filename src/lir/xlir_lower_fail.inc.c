@@ -24,6 +24,15 @@
  * Cells or a cleanup body keeps its failure point without an edge.
  */
 
+/* The release a failure landing applies to an owner of TYPE, or INVALID when
+ * the owner cannot cross a failure edge. An Array crosses one only where a
+ * panic handler can take the failure; elsewhere its function keeps the
+ * implicit failure and its held views. */
+static XrLirOp lower_fail_release(const LowerFunction *f, XrLirType type) {
+    if (type == XR_LIR_ARRAY) return lower_task_recovered(f) ? XR_LIR_ARRAY_DROP : XR_LIR_OP_INVALID;
+    return xr_lir_internal_failure_release(f->owner->module, type);
+}
+
 /* Whether the function and block admit a failure edge at all. */
 static bool lower_fail_admitted(const LowerFunction *f, uint32_t b) {
     /* Outside every recovery boundary a failure never comes back as a panic
@@ -43,7 +52,7 @@ static bool lower_fail_admitted(const LowerFunction *f, uint32_t b) {
         XrLirType type = f->cell_types[cell];
         if (lir_pod_scalar(type) < XR_POD_SCALAR_COUNT || type == XR_LIR_STRING) continue;
         if (!lower_task_recovered(f) || !(xr_lir_task_handle(type) || !xr_lir_block_owner_type(f->owner->module, type) ||
-            xr_lir_internal_failure_release(f->owner->module, type) != XR_LIR_OP_INVALID)) return false;
+            lower_fail_release(f, type) != XR_LIR_OP_INVALID)) return false;
     }
     for (uint32_t block = 0; block < function->block_count; ++block)
         for (uint32_t i = 0; i < function->blocks[block].instruction_count; ++i)
@@ -53,7 +62,7 @@ static bool lower_fail_admitted(const LowerFunction *f, uint32_t b) {
     /* A landing runs active cleanup code only where a handler can be active. */
     return (!f->source->blocks[b].frontier || f->owner->recovery) && !function->cleanup_owner && !function->strict_utf8 &&
         !function->test_error_boundary && !function->generator && (!f->local_tasks || lower_task_recovered(f)) &&
-        !f->array_cells.count && !f->deadline_checks;
+        (!f->array_cells.count || lower_task_recovered(f)) && !f->deadline_checks;
 }
 
 static bool lower_fail_point_blocks(LowerFunction *);
@@ -88,7 +97,7 @@ static bool lower_fail_owners(LowerFunction *f, XrLirBlock entry, uint32_t error
         if (function->values[v].held) return true;
         if (!owners->forward[v]) continue;
         if (v + 1 != error &&
-            xr_lir_internal_failure_release(c->module, function->values[v].type) == XR_LIR_OP_INVALID) return true;
+            lower_fail_release(f, function->values[v].type) == XR_LIR_OP_INVALID) return true;
         ++owners->count;
     }
     if (owners->count) {
@@ -138,7 +147,7 @@ static bool lower_fail_landing(LowerFunction *f, uint32_t b, XrLirBlock failure,
         XrLirValue retired;
         /* A landing release cannot fail, so it carries no source location:
          * landings would otherwise take one per owner and point. */
-        XrLirInstruction drop = {.op=xr_lir_internal_failure_release(c->module, types[a + 1]),.type=XR_LIR_UNIT,
+        XrLirInstruction drop = {.op=lower_fail_release(f, types[a + 1]),.type=XR_LIR_UNIT,
             .operand_count=1};
         if (!lower_build(c, xr_lir_block_parameter(c->module, failure, a + 1, &retired))) return false;
         drop.operands = &retired;
@@ -152,6 +161,22 @@ static bool lower_fail_landing(LowerFunction *f, uint32_t b, XrLirBlock failure,
         .source=source};
     return handler ? lower_recovery_landing(f, b, failure, delivered, handler) :
         lower_build(c, xr_lir_set_terminator(c->module, failure, &leave));
+}
+
+/* Gives each Array formal of BLOCK from FIRST on the element of the value
+ * its edge passes. */
+static bool lower_fail_shapes(LowerFunction *f, XrLirBlock block, const XrLirValue *sources, uint32_t count,
+    uint32_t first) {
+    Lower *c = f->owner;
+    for (uint32_t a = 0; a < count; ++a) {
+        const XrLirValueData *value = &c->module->functions[f->function.id - 1].values[sources[a].id - 1];
+        if (!xr_lir_internal_array_type(value->type)) continue;
+        XrLirArrayShape shape = {value->array_element};
+        XrLirValue formal = {0};
+        if (!lower_build(c, xr_lir_block_parameter(c->module, block, first + a, &formal)) ||
+            !lower_build(c, xr_lir_set_array_shape(c->module, formal, &shape))) return false;
+    }
+    return true;
 }
 
 static bool lower_fail_split(LowerFunction *f, uint32_t b, uint32_t error, LowerGuardOwners *owners) {
@@ -188,7 +213,9 @@ static bool lower_fail_split(LowerFunction *f, uint32_t b, uint32_t error, Lower
             return lower_unsupported(c, "panic handler landing with an owner from outside its try body");
         }
     bool added = lower_build(c, xr_lir_add_block(c->module, f->function, owners->types, owners->count, &normal)) &&
-        lower_build(c, xr_lir_add_block(c->module, f->function, types, release_count + 1, &failure));
+        lower_build(c, xr_lir_add_block(c->module, f->function, types, release_count + 1, &failure)) &&
+        lower_fail_shapes(f, normal, owners->values, owners->count, 0) &&
+        lower_fail_shapes(f, failure, released, release_count, 1);
     XrLirValue status = {0};
     XrLirInstruction read = {.op=XR_LIR_FAIL_STATUS,.type=XR_LIR_U8,.source=source};
     XrLirInstruction branch = {.op=XR_LIR_FAIL_BR,.type=XR_LIR_UNIT,.operands=&status,.operand_count=1,
@@ -334,7 +361,10 @@ static bool lower_fail_runtime(LowerFunction *f, uint32_t b) {
     const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
     if (block->terminated || !block->instruction_count) return true;
     const XrLirInstructionView *last = &block->instructions[block->instruction_count - 1].view;
-    if (!xr_lir_internal_status_instruction(last) || !lower_fail_point_blocks(f)) return true;
+    if (!xr_lir_internal_status_instruction(f->owner->module, last) || !lower_fail_point_blocks(f)) return true;
+    /* An Array operation lands only where a panic handler can take its
+     * failure; elsewhere it keeps the raising entry and its held view. */
+    if (xr_lir_internal_array_status(f->owner->module, last) && !lower_task_recovered(f)) return true;
     return lower_fail_edge(f, b, last->result);
 }
 
@@ -366,7 +396,7 @@ static bool lower_fail_invoke_dispatch(LowerFunction *f, uint32_t b, XrLirInstru
     for (uint32_t p = 1; p < count; ++p) {
         XrLirType type = function->values[target->parameters[p] - 1].type;
         if (xr_lir_block_owner_type(c->module, type) &&
-            xr_lir_internal_failure_release(c->module, type) == XR_LIR_OP_INVALID) return true;
+            lower_fail_release(f, type) == XR_LIR_OP_INVALID) return true;
     }
     /* Adding blocks and values may move the function's arrays, so the
      * handler's formals are copied first. */
@@ -415,6 +445,7 @@ static bool lower_fail_invoke_dispatch(LowerFunction *f, uint32_t b, XrLirInstru
         XrLirInstruction branch = {.op=XR_LIR_FAIL_BR,.type=XR_LIR_UNIT,.operands=&status,.operand_count=1,
             .edge_count=2,.edges={{handler, forwarded, count}, {landing, released, release_count}},.source=source};
         good = good && lower_build(c, xr_lir_add_block(c->module, f->function, released_types, release_count + 1, &landing)) &&
+            lower_fail_shapes(f, landing, released, release_count, 1) &&
             lower_build(c, xr_lir_emit_value(c->module, dispatch, &read, &status)) &&
             lower_build(c, xr_lir_block_parameter(c->module, landing, 0, &delivered));
         branch.edges[1].target = landing;
@@ -422,7 +453,7 @@ static bool lower_fail_invoke_dispatch(LowerFunction *f, uint32_t b, XrLirInstru
         for (uint32_t a = release_count; good && a-- > 0;) {
             XrLirValue retired;
             good = lower_build(c, xr_lir_block_parameter(c->module, landing, a + 1, &retired));
-            XrLirInstruction drop = {.op=xr_lir_internal_failure_release(c->module, released_types[a + 1]),
+            XrLirInstruction drop = {.op=lower_fail_release(f, released_types[a + 1]),
                 .type=XR_LIR_UNIT,.operands=&retired,.operand_count=1};
             good = good && lower_build(c, xr_lir_emit_effect(c->module, landing, &drop));
         }

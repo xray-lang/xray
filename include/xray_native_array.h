@@ -139,6 +139,10 @@ extern "C" {
  * new owner for the caller to store; a failure records its status on the
  * execution and returns NULL after retiring the pending construction. */
 XRAY_API XrtManagedHeader *xrt_native_array_create(const XrtArrayInput *, uint32_t source_id);
+/* Each _status entry is its namesake for code that takes a failure edge: a
+ * failure is recorded on the execution as the status and the entry returns
+ * like a success, with a NULL owner or an untouched output. */
+XRAY_API XrtManagedHeader *xrt_native_array_create_status(const XrtArrayInput *, uint32_t source_id);
 /* Generated callers provide the same one-based Array type id used by their
  * receiving homes. Row bytes and owners stay live until construction returns.
  * A successful read borrows the row while the caller keeps the Array live. */
@@ -163,11 +167,14 @@ XRAY_API void xrt_native_array_json_set(XrtPlace,
 XRAY_API const void *xrt_native_array_inline_at(const XrtManagedHeader *, const XrtValueImage *,
     uint32_t type, int64_t index, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_array_repeat(const XrtArrayItem *, int64_t length, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_repeat_status(const XrtArrayItem *, int64_t length, uint32_t source_id);
 /* Construct an empty Array whose allocated tail holds `capacity` rows. The
  * receiver keeps every capacity row initialized, so no element owner exists
  * before the first append. A negative or oversized capacity is a failure, not
  * an empty Array. */
 XRAY_API XrtManagedHeader *xrt_native_array_with_capacity(XrtBackingArrayKind, int64_t capacity, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_with_capacity_status(XrtBackingArrayKind, int64_t capacity,
+    uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_string_copy_bytes(const XrtStringBacking *, uint32_t source_id);
 XRAY_API int64_t xrt_native_array_capacity(const XrtManagedHeader *, XrtBackingArrayKind, uint32_t source_id);
 /* Return the complete candidate. The caller publishes it to the checked place
@@ -183,9 +190,13 @@ XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *
 /* String GET returns a synchronous borrow, not a new owner. */
 XRAY_API void xrt_native_array_get(const XrtManagedHeader *, XrtBackingArrayKind,
     int64_t index, XrtArrayItem *output, uint32_t source_id);
+XRAY_API void xrt_native_array_get_status(const XrtManagedHeader *, XrtBackingArrayKind,
+    int64_t index, XrtArrayItem *output, uint32_t source_id);
 /* Keep the Array live while its String is borrowed and retained. Return the
  * new reference for the caller to store. */
 XRAY_API XrtManagedHeader *xrt_native_array_string_read_copy(const XrtManagedHeader *, int64_t index,
+    uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_string_read_copy_status(const XrtManagedHeader *, int64_t index,
     uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_array_display(const XrtManagedHeader *, XrtBackingArrayKind,
     uint32_t source_id);
@@ -193,6 +204,8 @@ XRAY_API XrtManagedHeader *xrt_native_array_display(const XrtManagedHeader *, Xr
  * Its REPLACE guard proves readiness and the caller's existing authority.
  * No source retain forces COW. */
 XRAY_API void xrt_native_array_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
+    const XrtArrayUpdate *, uint32_t source_id);
+XRAY_API void xrt_native_array_update_place_status(XrtPlace, XrtBackingArrayKind binding_kind,
     const XrtArrayUpdate *, uint32_t source_id);
 /* Checked generated code receives the operation status before leaving an
  * active cleanup scope. The binding is a Frame slot of the active root. */

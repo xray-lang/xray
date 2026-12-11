@@ -181,6 +181,8 @@ static void c_checked_managed_frame(LirC *);
 static void c_values_leave(LirC *, uint32_t);
 static void c_values_replace_arguments(LirC *, uint32_t);
 static void c_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
+static uint32_t c_failure_status(const LirC *);
+static const char *c_exec(LirC *);
 static bool c_values_unadopted(LirC *, uint32_t, bool);
 static void c_values_literal_keeper(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_held_instruction(LirC *, const XrLirInstructionView *, uint32_t);
@@ -925,7 +927,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             const XrLirInstructionView *prior = c->instruction > 1 ? &block->instructions[c->instruction - 2].view : NULL;
             XrLirOp point = prior ? prior->op : XR_LIR_INVOKE;
             if (point != XR_LIR_DIV && point != XR_LIR_REM && point != XR_LIR_CALL && point != XR_LIR_INVOKE &&
-                !xr_lir_internal_status_instruction(prior))
+                !xr_lir_internal_status_instruction(c->request->module, prior))
                 c_error(c, XR_LIR_C_UNSUPPORTED, "failure edge after an operation without a C status");
             if (c_failure_live(c, block)) c->runtime = true;
             break;
