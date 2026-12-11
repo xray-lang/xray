@@ -74,7 +74,7 @@ static XrLirModule *slice_callable_fixture(SliceCallableCase shape) {
     if (state_capture) OK(xr_lir_set_state_entry(m,root));
     XrLirType capture_type=state_capture?XR_LIR_STATE:XR_LIR_I64_CELL;
     XrLirBlock worker=slice_callable_function(m,"captured",&capture_type,1,&target);
-    OK(xr_lir_set_closure_target(m,target,(XrLirClosureTarget){callable,state_capture?0u:1u,state_capture}));
+    OK(xr_lir_set_closure_target(m,target,(XrLirClosureTarget){.callable=callable,.capture_count=state_capture?0u:1u,.state_capture=state_capture}));
     XrLirType application_parameters[]={callable,contexts?callable:XR_LIR_I64,XR_LIR_I64};
     uint32_t application_count=contexts?3u:higher?2u:1u;
     XrLirBlock application=slice_callable_function(m,"apply",application_parameters,application_count,&apply);
