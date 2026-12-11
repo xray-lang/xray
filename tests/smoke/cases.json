@@ -377,13 +377,9 @@
       "id": "stdlib/http/http.xr",
       "path": "stdlib/http/http.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:1069:21: error: the Task argument `router` must be Sendable: class `http._ServerRouter` does not implement Sendable"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "stdlib/http2/http2.xr",
@@ -565,13 +561,9 @@
       "id": "stdlib/ws/ws.xr",
       "path": "stdlib/ws/ws.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/ws/ws.xr:1154:17: error: the Task argument `ctx` must be Sendable: class `ws._WsServeCtx` does not implement Sendable"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "stdlib/xml/xml.xr",
@@ -885,13 +877,9 @@
       "id": "native:stdlib/http/http.xr",
       "path": "stdlib/http/http.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:1069:21: error: the Task argument `router` must be Sendable: class `http._ServerRouter` does not implement Sendable"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "native:stdlib/http2/http2.xr",
@@ -961,13 +949,9 @@
       "id": "native:stdlib/ws/ws.xr",
       "path": "stdlib/ws/ws.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/ws/ws.xr:1154:17: error: the Task argument `ctx` must be Sendable: class `ws._WsServeCtx` does not implement Sendable"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "native:stdlib/xml/xml.xr",
