@@ -517,17 +517,23 @@ static bool c_string_binding_point(LirC *c, const XrLirInstructionView *v) {
             (XrLirValue){c->request->module, c->function.id, v->operands[0]});
 }
 static bool c_status_result_point(LirC *c, XrLirType type) {
-    /* Admission runs before the value plan supplies the constructed layout.
-     * The admitted status types below reserve source IDs in either pass. */
+    /* Status calls and returns reserve source IDs before value homes exist. */
+    const XrLirModule *module = c->request->module;
     XrLirTypeView shape;
-    return (type >= XR_LIR_TYPE_COUNT &&
-            xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
-            (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ||
-                xr_lir_record_map_element(c->request->module, type) ||
-                (shape.kind == XR_LIR_TYPE_NULLABLE &&
-                    xr_lir_invoke_nominal_payload_type(c->request->module, shape.element)) ||
-                xr_lir_json_scalar_type(c->request->module, type) ||
-                xr_lir_invoke_owned_sum_type(c->request->module, type))) || c_values_owned_type(c, type);
+    if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, type, &shape) != XR_LIR_OK)
+        return c_values_owned_type(c, type);
+    if (shape.kind == XR_LIR_TYPE_TUPLE) {
+        const XrLirRecordField *fields = NULL;
+        uint32_t count = 0;
+        if (xr_lir_aggregate_fields(module, type, &fields, &count) == XR_LIR_OK)
+            for (uint32_t i = 0; i < count; ++i)
+                if (fields[i].type == XR_LIR_ARRAY) return true;
+    }
+    return shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ||
+        xr_lir_record_map_element(module, type) ||
+        (shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_invoke_nominal_payload_type(module, shape.element)) ||
+        xr_lir_json_scalar_type(module, type) || xr_lir_invoke_owned_sum_type(module, type) ||
+        c_values_owned_type(c, type);
 }
 static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
     if (c_string_binding_point(c, v) || c_display_point(c, v) || xr_lir_string_role(c->request->module, v) ||
