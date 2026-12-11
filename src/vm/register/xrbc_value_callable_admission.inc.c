@@ -29,7 +29,7 @@ static bool rbc_parallel_result_signature(const XrRbcModule *module, uint32_t in
     XrPodScalar argument, XrRbcCallableValue result) {
     if (!index || index > module->callable_type_count || argument >= XR_POD_SCALAR_COUNT) return false;
     const XrRbcCallableType *type = &module->callable_types[index - 1];
-    if (type->flags != XRT_VALUE_NO_SUSPEND || type->parameter_count != arity || !type->parameters ||
+    if ((type->flags & ~XRT_VALUE_SENDABLE) != XRT_VALUE_NO_SUSPEND || type->parameter_count != arity || !type->parameters ||
         type->result.kind != result.kind || type->result.type != result.type)
         return false;
     for (uint32_t p = 0; p < arity; ++p) {

@@ -11,7 +11,7 @@ static bool lir_callable_result_matches(const XrLirCallableType *a, const XrLirC
         a->result_element != b->result_element || a->throws != b->throws ||
         a->error_type != b->error_type ||
         (a->flags & XR_LIR_CALLABLE_C_ABI) != (b->flags & XR_LIR_CALLABLE_C_ABI) ||
-        ((a->flags & XR_LIR_CALLABLE_NO_SUSPEND) && !(b->flags & XR_LIR_CALLABLE_NO_SUSPEND)))
+        ((a->flags & (XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_SENDABLE)) & ~b->flags))
         return false;
     for (uint32_t p = 0; p < a->parameter_count; ++p) {
         XrLirCallableParameter expected = a->parameters[p], actual = b->parameters[p];

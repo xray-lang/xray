@@ -105,6 +105,15 @@ static void environment_submit_swapped(void *context) {
     ++call->after;
 }
 
+/* A genuine owner and entry still need a Sendable signature when an opaque
+ * formal is forwarded. A plain function returned by a host is insufficient. */
+static void environment_forward_plain(void *context) {
+    EnvironmentCall *call = context;
+    const XrtTaskArgument argument = {.kind=XRT_TASK_ARGUMENT_FORWARDED_FUNCTION, .as.function=&call->escaped[1]};
+    (void)xrt_native_task_spawn_arguments(environment_unexpected_worker, &argument, 1, 1, NULL, 0);
+    ++call->after;
+}
+
 static void managed_environments(void) {
     XrtLocationOwner *map = locations("environment-execution.xr");
     for (unsigned stateful=0; stateful<2; ++stateful) {
@@ -121,6 +130,10 @@ static void managed_environments(void) {
         EnvironmentCall call={.owner=&owner,.code=code,.state=state};
         CHECK(xrt_run_embedded_owned(map,&failure,environment_root,&call,&owner) == XRT_EXECUTION_COMPLETED && call.after == 1);
         CHECK(xrt_value_root_empty(&owner) && !xrt_value_root_active());
+        CHECK(xrt_run_embedded_owned(map, &failure, environment_forward_plain, &call, &owner) == XRT_EXECUTION_FAILURE);
+        CHECK(call.after == 1 && failure.kind == XRT_FAILURE_VALUE &&
+            failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT && failure.detail.value.source_id == 1);
+        xrt_execution_failure_drop(&failure);
         CHECK(xrt_run_embedded_owned(map, &failure, environment_submit_swapped, &call, &owner) == XRT_EXECUTION_FAILURE);
         CHECK(call.after == 1 && failure.kind == XRT_FAILURE_VALUE &&
             failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT && failure.detail.value.source_id == 1);

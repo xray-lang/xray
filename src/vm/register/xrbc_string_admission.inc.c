@@ -974,7 +974,13 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
     RbcFunctionFlow *functions=rbc_function_liveness(&g->work);
     for (uint32_t p=0;functions && p<typed->parameter_count;++p) {
         uint32_t value=typed->parameters[p];
-        if (rbc_value_function(g->work.module,typed,value,false)) functions[value]=(RbcFunctionFlow){.storage=2};
+        if (rbc_value_function(g->work.module,typed,value,false)) {
+            uint32_t signature = rbc_value_signature(g->work.module, typed, value);
+            bool transferable = p >= f->capture_count && rbc_callable_parameter_owned(g->work.module, f, p) &&
+                signature && signature <= g->work.module->callable_type_count &&
+                (g->work.module->callable_types[signature - 1].flags & XRT_VALUE_SENDABLE);
+            functions[value] = (RbcFunctionFlow){.storage=2, .worker_function=transferable};
+        }
     }
     for (uint32_t r = 0; r < f->register_count; ++r) {
         XrRbcRegisterKind kind = rbc_register_kind(f,r);

@@ -17,7 +17,8 @@
 
 enum {
     XR_LIR_CALLABLE_NO_SUSPEND = 1u,
-    XR_LIR_CALLABLE_C_ABI = 2u
+    XR_LIR_CALLABLE_C_ABI = 2u,
+    XR_LIR_CALLABLE_SENDABLE = 256u
 };
 
 typedef enum XrLirClosureStorage {

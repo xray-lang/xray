@@ -405,8 +405,17 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
         XrtValueKind kind = rbc_value_kind(module, callee, param);
         if (kind == XRT_VALUE_FUNCTION) {
             const XrLirValueHome *incoming = rbc_value_home(caller, args[p]);
-            if (a.window || !incoming || incoming->type != home->type ||
-                incoming->transport != XR_LIR_CALLABLE_TRANSPORT_OWNED) return false;
+            if (a.window || !incoming || incoming->type != home->type) return false;
+            if (incoming->transport != XR_LIR_CALLABLE_TRANSPORT_OWNED) {
+                const XrtValueImage *image = xr_rbc_module_value_image(module);
+                if (incoming->transport != XR_LIR_CALLABLE_TRANSPORT_BORROW || !incoming->parameter ||
+                    incoming->parameter > caller->parameter_count || !caller->parameters ||
+                    caller->parameters[incoming->parameter - 1] != args[p] ||
+                    incoming->parameter - 1 < function->capture_count ||
+                    !rbc_callable_parameter_owned(module, function, incoming->parameter - 1) ||
+                    !image || !image->types || !home->type || home->type > image->type_count ||
+                    !(image->types[home->type - 1].flags & XRT_VALUE_SENDABLE)) return false;
+            }
         }
         if (kind == XRT_VALUE_CLASS && (a.window & ~(uint32_t)XR_RBC_SPAWN_MAIN) &&
             xrt_value_image_net_storage(xr_rbc_module_value_image(module), home->type)) return false;

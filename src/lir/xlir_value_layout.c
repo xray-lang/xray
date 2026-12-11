@@ -376,7 +376,8 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         spec->signature = (XrtValueSignatureSpec){.parameter_count=signature.parameter_count,
             .result=shaped_dependency(set, signature.result, signature.result_element),
             .flags=((signature.flags & XR_LIR_CALLABLE_NO_SUSPEND) ? XRT_VALUE_NO_SUSPEND : 0u) |
-                ((signature.flags & XR_LIR_CALLABLE_C_ABI) ? XRT_VALUE_C_ABI : 0u), .throws=signature.throws};
+                ((signature.flags & XR_LIR_CALLABLE_C_ABI) ? XRT_VALUE_C_ABI : 0u) |
+                ((signature.flags & XR_LIR_CALLABLE_SENDABLE) ? XRT_VALUE_SENDABLE : 0u), .throws=signature.throws};
         if (!extent_add(scratch_bytes, signature.parameter_count, sizeof(XrtValueParameterSpec)) ||
             !extent_add(scratch_bytes, 1, sizeof(size_t))) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
         return XR_LIR_VALUE_LAYOUT_OK;

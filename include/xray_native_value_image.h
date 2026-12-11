@@ -116,7 +116,7 @@ static inline int xrt_value_kind_is_task_array(XrtValueKind kind) {
 static inline int xrt_value_kind_is_array(XrtValueKind kind) {
     return xrt_value_kind_is_scalar_array(kind) || xrt_value_kind_is_task_array(kind) || kind == XRT_VALUE_ARRAY_INLINE;
 }
-enum { XRT_VALUE_NO_SUSPEND = 1u, XRT_VALUE_C_ABI = 2u };
+enum { XRT_VALUE_NO_SUSPEND = 1u, XRT_VALUE_C_ABI = 2u, XRT_VALUE_SENDABLE = 256u };
 /* Tuple and Nullable rows may carry a verified display closure. */
 enum {
     XRT_VALUE_INLINE_DISPLAY = 4u,

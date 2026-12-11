@@ -2385,7 +2385,7 @@ static bool lower_invoke_ordinary_result(const Lower *c, XrXirType type, XrLirTy
 }
 
 static bool lower_invoke_scoped_callback(const XrLirCallableType *callback) {
-    if (callback->flags != XR_LIR_CALLABLE_NO_SUSPEND || callback->result_element ||
+    if ((callback->flags & ~XR_LIR_CALLABLE_SENDABLE) != XR_LIR_CALLABLE_NO_SUSPEND || callback->result_element ||
         (callback->result != XR_LIR_STRING && lir_pod_scalar(callback->result) >= XR_POD_SCALAR_COUNT)) return false;
     for (uint32_t p = 0; p < callback->parameter_count; ++p) {
         XrLirCallableParameter parameter = callback->parameters[p];
@@ -3411,22 +3411,35 @@ static bool lower_capture_local_transfer(const Lower *c, const XrXirFunction *f,
         lower_task_capture_result(c, xr_xir_cell_element(c->source->types, cell->type));
 }
 
-/* In a lexical group the Checked coercion may only erase source-level
- * callable qualifications. Reuse the same physical value and let the spawn
- * retain its owner, rather than opening a fresh owning home mid-cleanup. */
-static bool lower_same_scope_callable(Lower *c, const XrXirFunction *f, uint32_t block,
+static bool lower_transferable_formal(const Lower *c, const XrXirFunction *f, uint32_t value) {
+    if (value >= f->parameter_count || !xr_xir_function_parameter_escaping(f, value)) return false;
+    const XrXirTypeNode *type = xr_xir_callable_signature(c->source->types, f->parameters[value]);
+    return type && (type->flags & XR_XIR_CALLABLE_SENDABLE) && !(type->flags & XR_XIR_CALLABLE_C_ABI);
+}
+
+/* Preserve the original owning binding of a checked, representation-identical
+ * callable coercion in a group or while forwarding an escaping formal. */
+static bool lower_identity_callable(Lower *c, const XrXirFunction *f, uint32_t block,
     const XrXirInstruction *op) {
-    if (op->op != XR_XIR_FUNCTION_WEAKEN || !f->blocks[block].frontier) return false;
-    uint32_t frontier = f->blocks[block].frontier;
-    if (frontier >= f->instruction_count || f->instructions[frontier].op != XR_XIR_SCOPE_BEGIN) return false;
+    if (op->op != XR_XIR_FUNCTION_WEAKEN) return false;
     XrLirType to = lower_type(c, op->type);
-    return to && to == lower_type(c, xr_xir_operand_type(f, op->args[0]));
+    if (!to || to != lower_type(c, xr_xir_operand_type(f, op->args[0]))) return false;
+    uint32_t frontier = f->blocks[block].frontier;
+    if (frontier && frontier < f->instruction_count && f->instructions[frontier].op == XR_XIR_SCOPE_BEGIN)
+        return true;
+    uint32_t value = op->args[0];
+    const XrXirInstruction *source = lower_place_definition(f, value);
+    while (source && source->op == XR_XIR_FUNCTION_WEAKEN && source->args[0] < value) {
+        value = source->args[0];
+        source = lower_place_definition(f, value);
+    }
+    return !source && lower_transferable_formal(c, f, value);
 }
 
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
     const XrXirInstruction *op, bool cleanup_body, uint8_t **local_uses) {
     if (op->op == XR_XIR_TASK_CHECK_CANCELLED || op->op == XR_XIR_TASK_YIELD) return true;
-    if (!cleanup_body && lower_same_scope_callable(c, f, block, op)) return true;
+    if (!cleanup_body && lower_identity_callable(c, f, block, op)) return true;
     if (cleanup_body ? lower_iterator_cleanup_helper(c, c->function) :
         lower_iterator_frontier(c, f, f->blocks[block].frontier)) return true;
     if (op->op==XR_XIR_CALL && op->immediate>=0 && (uint64_t)op->immediate<c->source->function_count) {
@@ -3868,6 +3881,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                     value = origin->args[0];
                     origin = lower_place_definition(f, value);
                 }
+                if (!origin && lower_transferable_formal(c, f, value)) continue;
                 if (!origin || origin->op != XR_XIR_FUNCTION_REF || origin->immediate < 0 ||
                     (uint64_t)origin->immediate >= c->source->function_count ||
                     lower_hidden_state(c, (uint32_t)origin->immediate) || origin->args[0] > f->operand_count ||
@@ -6136,7 +6150,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &owned, &f->values[result]));
     }
     if (op->op == XR_XIR_FUNCTION_WEAKEN) {
-        if (lower_same_scope_callable(c, f->source, b, op)) return lower_value(f, op->args[0], &f->values[result]);
+        if (lower_identity_callable(c, f->source, b, op)) return lower_value(f, op->args[0], &f->values[result]);
         XrLirValue input = {0};
         if (!lower_value(f, op->args[0], &input)) return false;
         XrLirInstruction weaken = {.op=XR_LIR_FUNCTION_WEAKEN, .type=lower_type(c, op->type),

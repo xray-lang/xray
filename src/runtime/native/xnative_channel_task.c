@@ -111,7 +111,7 @@ static XrtManagedHeader *task_argument_owner(const XrtTaskArgument *stored) {
         xrt_task_argument_function(stored)->owner : stored->as.managed;
 }
 
-static bool task_function_matches(const XrtFunction *binding) {
+static bool task_function_matches(const XrtFunction *binding, bool forwarded) {
     XrtEnvironmentBorrow environment = {0};
     XrtValuePlanSpec shape, signature;
     if (!binding || !binding->entry || !binding->owner ||
@@ -121,7 +121,8 @@ static bool task_function_matches(const XrtFunction *binding) {
         xrt_value_plan_view(environment.plan, &shape) != XRT_MANAGED_OK ||
         shape.kind != XRT_VALUE_ENVIRONMENT ||
         xrt_value_plan_view(shape.entry.signature, &signature) != XRT_MANAGED_OK ||
-        (signature.signature.flags & XRT_VALUE_C_ABI)) return false;
+        (signature.signature.flags & XRT_VALUE_C_ABI) ||
+        (forwarded && !(signature.signature.flags & XRT_VALUE_SENDABLE))) return false;
     for (size_t p = 0; p < shape.capture_count; ++p) {
         XrtValuePlanSpec capture;
         if (xrt_value_plan_view(shape.captures[p].type, &capture) != XRT_MANAGED_OK ||
@@ -185,7 +186,7 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
     XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
     size_t bytes = overhead + count * sizeof(XrtTaskArgument);
     for (uint32_t i = 0; i < count; ++i) {
-        if (borrowed[i].kind != XRT_TASK_ARGUMENT_FUNCTION) continue;
+        if (borrowed[i].kind != XRT_TASK_ARGUMENT_FUNCTION && borrowed[i].kind != XRT_TASK_ARGUMENT_FORWARDED_FUNCTION) continue;
         if (bytes > SIZE_MAX - sizeof(XrtFunction)) xrt_native_managed_failure(XRT_MANAGED_OVERFLOW,source);
         bytes += sizeof(XrtFunction);
     }
@@ -212,13 +213,15 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
                 drop_task_arguments(values);
                 xrt_native_managed_failure(status,source);
             }
-        } else if (value.kind == XRT_TASK_ARGUMENT_FUNCTION) {
-            if (!task_function_matches(value.as.function)) status = XRT_MANAGED_ARGUMENT;
+        } else if (value.kind == XRT_TASK_ARGUMENT_FUNCTION || value.kind == XRT_TASK_ARGUMENT_FORWARDED_FUNCTION) {
+            if (!task_function_matches(value.as.function, value.kind == XRT_TASK_ARGUMENT_FORWARDED_FUNCTION))
+                status = XRT_MANAGED_ARGUMENT;
             else if (!xrt_managed_retain(value.as.function->owner)) status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {
                 drop_task_arguments(values);
                 xrt_native_managed_failure(status, source);
             }
+            value.kind = XRT_TASK_ARGUMENT_FUNCTION;
             *bindings = *value.as.function;
             value.as.function_offset = (size_t)((unsigned char *)bindings - (unsigned char *)&values[i]);
             ++bindings;

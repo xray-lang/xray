@@ -2132,8 +2132,16 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                 XrLirCallableType signature;
                 if (xr_lir_callable_type_view(m, actual->type, &signature) != XR_LIR_OK ||
                     (signature.flags & XR_LIR_CALLABLE_C_ABI) || (v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) ||
-                    (v->bits & ~((uint64_t)XR_LIR_GO_MAY_SUSPEND)) ||
-                    !origin || origin->op != XR_LIR_FUNCTION_REF) goto invalid;
+                    (v->bits & ~((uint64_t)XR_LIR_GO_MAY_SUSPEND))) goto invalid;
+                if (!origin) {
+                    const XrLirValueData *formal = &f->values[value - 1];
+                    if (!(signature.flags & XR_LIR_CALLABLE_SENDABLE) || !formal->parameter ||
+                        formal->instruction >= f->parameter_count || f->parameters[formal->instruction] != value ||
+                        formal->instruction < f->closure.capture_count ||
+                        !lir_callable_parameter_persistent(f, formal->instruction, NULL)) goto invalid;
+                    continue;
+                }
+                if (origin->op != XR_LIR_FUNCTION_REF) goto invalid;
                 for (uint32_t p = 0; p < origin->operand_count; ++p) {
                     uint32_t capture_value = origin->operands[p];
                     if (!capture_value || capture_value > f->value_count || f->values[capture_value - 1].type != XR_LIR_I64) goto invalid;

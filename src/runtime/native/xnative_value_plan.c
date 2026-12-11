@@ -464,8 +464,9 @@ static bool signature_error_valid(const XrtValueSignatureSpec *signature, const 
 static bool signature_valid(const XrtValueSignatureSpec *signature, const XrtValuePlan *error) {
     if (!signature_payload_valid(signature->result) || signature->throws != (error != NULL) ||
         (error && !signature_error_valid(signature, error)) ||
-        (signature->flags & ~(XRT_VALUE_NO_SUSPEND | XRT_VALUE_C_ABI)) ||
-        ((signature->flags & XRT_VALUE_C_ABI) && !(signature->flags & XRT_VALUE_NO_SUSPEND))) return false;
+        (signature->flags & ~(XRT_VALUE_NO_SUSPEND | XRT_VALUE_C_ABI | XRT_VALUE_SENDABLE)) ||
+        ((signature->flags & XRT_VALUE_C_ABI) && (!(signature->flags & XRT_VALUE_NO_SUSPEND) ||
+            (signature->flags & XRT_VALUE_SENDABLE)))) return false;
     for (size_t i = 0; i < signature->parameter_count; ++i) {
         XrtValueParameterSpec parameter = signature->parameters[i];
         if (!signature_payload_valid(parameter.type)) return false;

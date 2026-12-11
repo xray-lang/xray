@@ -1,4 +1,8 @@
 {
+  "reject_forwarded_nonescaping": {"source_error": ":14:11: error: E0398: parameter 'cb' cannot escape through a task or generator. Declare 'cb: escaping fn(...)'"},
+  "scoped_forwarded_callback": {"exit": 0, "stdout": "42\n74\n", "stderr": ""},
+  "cancel_forwarded_callback": {"exit": 0, "stdout": "3\n3\ntrue\ntrue\n", "stderr": ""},
+  "nested_forwarded_callback": {"exit": 0, "stdout": "42\n74\n74\n", "stderr": ""},
   "scoped_callback_rebind": {"exit": 0, "stdout": "42\n74\n", "stderr": ""},
   "scoped_callback_cancellation": {"exit": 0, "stdout": "3\n3\ntrue\ntrue\n", "stderr": ""},
   "suspending_class_ref_rebind": {"exit": 0, "stdout": "42\n74\n", "stderr": ""},
