@@ -1,4 +1,7 @@
 {
+  "worker_local_class_ref": {"exit": 0, "stdout": "41\n42\n", "stderr": ""},
+  "reject_worker_module_class_ref": {"source_error": ":10:11: error: GO target requires the current instance root execution"},
+  "reject_callback_module_with_class_ref": {"source_error": ":12:11: error: function body's root execution effect exceeds its declared callable bound"},
   "owned_class_callbacks": {"exit": 0, "stdout": "42\n43\n40\n", "stderr": ""},
   "cancel_class_callback": {"exit": 0, "stdout": "42\n3\n43\n3\ntrue\n", "stderr": ""},
   "reject_class_callback_identity": {"source_error": ":13:25: error: callable conversion may only weaken its outer execution contract"},

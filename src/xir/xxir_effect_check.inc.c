@@ -152,7 +152,7 @@ typedef struct EffectCheckCall {
     uint32_t suspend_actuals;
     XrXirType json_parse_result;
     uint8_t protocol;
-    bool has_environment, default_result, fixed_effects, suspend_projected;
+    bool has_environment, default_result, fixed_effects, suspend_projected, class_ref_argument;
 } EffectCheckCall;
 
 typedef struct EffectCheckSuspendActual {
@@ -729,6 +729,20 @@ static bool effect_check_array_result(const XrXirTypes *types, XrXirType type) {
         ((uint32_t)type >= XR_XIR_TYPE_PARAMETER_BASE && (uint32_t)type < XR_XIR_TYPE_PARAMETER_LIMIT);
 }
 
+/* A unary ordinary class ref is a scoped Cell supplied by each invocation.
+ * Keep the actual argument's root authority on that call, including opaque
+ * targets, instead of charging it to the closure that does not capture it. */
+static bool effect_check_invocation_class_cell(const EffectCheckCall *call, uint32_t parameters, uint64_t bit) {
+    return call->class_ref_argument && bit == (uint64_t)parameters + call->count;
+}
+
+static bool effect_check_class_ref_argument(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *signature = xr_xir_callable_signature(types, type);
+    return signature && !(signature->flags & XR_XIR_CALLABLE_C_ABI) && signature->parameter_count == 1 &&
+        signature->parameters[0].mode == XR_PARAM_REF &&
+        xr_xir_type_is_class(types, xr_xir_cell_element(types, signature->parameters[0].type));
+}
+
 static bool effect_check_pending(EffectCheckBuild *build, uint32_t function,
     uint32_t instruction, uint32_t node, EffectCheckPendingKind kind) {
     EffectCheckedRoots *roots = build->roots;
@@ -781,6 +795,9 @@ static bool effect_check_pending(EffectCheckBuild *build, uint32_t function,
     for (uint32_t a = 0; a < argument_count; ++a) {
         uint32_t value = effect_check_value(build, function, arguments[a]);
         if (value == UINT32_MAX) return false;
+        if (kind == EFFECT_CHECK_HIGHER_ORDER && argument_count == 1 &&
+            effect_check_class_ref_argument(effect_check_types_read(build), pending.receiver_type) &&
+            !effect_check_alias(build, node, value)) return false;
         effect_check_array_bound(build, function, arguments[a], xr_xir_operand_type(body, arguments[a]), instruction);
         if (roots->arguments == roots->argument_capacity) {
             uint32_t *values = xir_compile_array_grow(build->memory, roots->argument,
@@ -820,6 +837,8 @@ static bool effect_check_call_record(EffectCheckBuild *build, uint32_t output, E
     /* Source order breaks equal first-cause choices without retaining bodies. */
     call.next = UINT32_MAX;
     call.output = output;
+    call.class_ref_argument = call.protocol == 1 &&
+        effect_check_class_ref_argument(effect_check_types_read(build), roots->node[output].type);
     call.suspend_actuals = UINT32_MAX;
     call.suspend_projected = false;
     roots->call[index] = call;
@@ -2567,6 +2586,7 @@ static bool effect_check_apply(EffectCheckedRoots *roots, uint32_t output, const
             uint32_t parameter = (uint32_t)(bit % callee->parameters);
             if (parameter >= call->count) {
                 if (call->protocol == 1) {
+                    if (effect_check_invocation_class_cell(call, callee->parameters, bit)) continue;
                     uint64_t mask = bit < callee->parameters ? EFFECT_ROOT_UNRESOLVED :
                         bit < (uint64_t)callee->parameters * 2 ? EFFECT_ROOT_REQUIRED :
                         roots->node[callee->contents + parameter].bound;
@@ -2758,8 +2778,11 @@ static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
                 if (p >= (uint64_t)callee.parameters * 2) source = effect_check_actual_contents(roots, source);
                 mask |= roots->node[source].closed;
                 blocked |= roots->node[source].worker_blocked;
-            } else if (call.protocol == 1) mask |= roots->node[p >= (uint64_t)callee.parameters * 2 ?
-                callee.contents + parameter : callee.first + parameter].bound;
+            } else if (call.protocol == 1) {
+                if (effect_check_invocation_class_cell(&call, callee.parameters, p)) continue;
+                mask |= roots->node[p >= (uint64_t)callee.parameters * 2 ?
+                    callee.contents + parameter : callee.first + parameter].bound;
+            }
         }
     }
     changed |= mask != roots->node[node].closed || blocked != roots->node[node].worker_blocked ||
