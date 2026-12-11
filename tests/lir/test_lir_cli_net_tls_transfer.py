@@ -10,7 +10,6 @@ from time import sleep
 
 from test_lir_cli_net_connect import run_product
 from test_lir_cli_net_tcp_read import confirm_binary
-from xraytest.net_transfer import prepare_stdlib
 
 
 def listen(sock):
@@ -82,9 +81,7 @@ def main():
     fixture = (root / "tests/fixtures/lir_cli/net_tls_transfer/teardown.xr").read_text(encoding="utf-8")
     with TemporaryDirectory(prefix="xray-tls-transfer-") as directory:
         workspace = Path(directory)
-        stdlib = workspace / "stdlib"
-        prepare_stdlib(root, stdlib)
-        env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), SSL_CERT_FILE=str(workspace / "ca.pem"),
+        env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), SSL_CERT_FILE=str(workspace / "ca.pem"),
                    XRAY_WORKERS="2", NO_COLOR="1")
         run_product([identity, "--make-identity"], workspace, env)
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

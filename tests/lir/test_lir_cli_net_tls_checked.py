@@ -1,6 +1,7 @@
 """Verify Checked TLS provenance and the qualified provider on both product paths."""
 import os
 from pathlib import Path
+import shutil
 import socket
 import ssl
 import sys
@@ -11,7 +12,6 @@ from test_lir_cli_net_connect import proc, run_product
 from test_lir_cli_net_tcp_read import confirm_binary
 from test_lir_cli_net_tcp_shutdown import shipped_shutdown
 from test_lir_cli_net_tcp_write import shipped_write
-from xraytest.net_transfer import prepare_stdlib
 from xraytest.tls import alert_reason
 
 
@@ -587,7 +587,7 @@ def main():
     with TemporaryDirectory(prefix="xray-net-tls-checked-") as temp:
         workspace = Path(temp).resolve()
         stdlib = workspace / "stdlib"
-        prepare_stdlib(root, stdlib)
+        shutil.copytree(root / "stdlib", stdlib)
         module = stdlib / "net/net.xr"
         env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR="1")
         verify_tls_capability(xray, root, workspace, module, env, identity is not None)
