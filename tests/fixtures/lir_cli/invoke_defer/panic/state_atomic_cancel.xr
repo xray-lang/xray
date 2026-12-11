@@ -1,0 +1,19 @@
+const active = Atomic<i64>(37)
+const ready = Atomic<bool>(false)
+const leave = Atomic<bool>(false)
+fn play(wire: Sender<string>) {
+    defer { print("released") }
+    defer { wire.close() }
+    print(active.load())
+    ready.store(true)
+    while (!leave.load()) {}
+    Task.checkCancelled()
+    print("completed")
+}
+const (tx, rx) = Channel<string>(1)
+var task = go play(tx)
+while (!ready.load()) {}
+task.cancel()
+leave.store(true)
+print(task.awaitResult().ordinal)
+print(rx.isClosed())

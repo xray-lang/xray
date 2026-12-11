@@ -1,0 +1,22 @@
+const token = Atomic<i64>(37)
+enum Refusal { Failed { code: i64 } }
+
+fn leaf() throws(Refusal) -> i64 {
+    print("leaf")
+    defer { print("leaf cleanup") }
+    throw Refusal.Failed { code: 29 }
+}
+
+fn caller(wire: Sender<string>) {
+    defer { print("caller cleanup") }
+    defer { wire.close() }
+    print(token.load())
+    print(try! leaf())
+    print("unreachable")
+}
+
+const (tx, rx) = Channel<string>(1)
+var child = go caller(tx)
+print(child.awaitResult().ordinal)
+print(rx.isClosed())
+await child

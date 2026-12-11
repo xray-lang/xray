@@ -173,7 +173,14 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
             xr_lir_channel_pair(m, f->values[op->operands[0] - 1].type) ||
             xr_lir_string_receive_layout(m, f->values[op->operands[0] - 1].type);
     case XR_LIR_STATE_REFERENCE: return true;
-    case XR_LIR_STATE_READ: case XR_LIR_VALUE_RETAIN: case XR_LIR_PARAMETER_ADOPT:
+    case XR_LIR_STATE_READ:
+        if (op->operand_count == 1 && op->operands && op->operands[0] && op->operands[0] <= f->value_count) {
+            const XrLirStateReference *reference = &f->values[op->operands[0] - 1].state_reference;
+            if (!reference->mutable && reference->payload == op->type &&
+                lir_cleanup_scalar(xr_lir_atomic_payload(op->type))) return true;
+        }
+        return xr_lir_class_payload(m, op->type, NULL);
+    case XR_LIR_VALUE_RETAIN: case XR_LIR_PARAMETER_ADOPT:
         return xr_lir_class_payload(m, op->type, NULL);
     case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_IS_MAIN: return true;
     case XR_LIR_TASK_CANCEL: {

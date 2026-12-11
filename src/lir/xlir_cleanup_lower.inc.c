@@ -124,6 +124,17 @@ static bool lower_cleanup_atomic_field(const Lower *c, const XrXirFunction *f, c
     return lower_cleanup_scalar(element) && lower_cleanup_class_receiver(c, f);
 }
 
+/* The verified module read supplies an already initialized Atomic handle.
+ * Its immutable slot cannot substitute a different owner between the read
+ * and the intrinsic. Neither operation invokes guest code. */
+static bool lower_cleanup_atomic_slot(const Lower *c, const XrXirInstruction *op) {
+    const XrXirDeclarations *d = c->source->declarations;
+    if (!op || op->op != XR_XIR_SLOT_LOAD || op->immediate < 0 || (uint64_t)op->immediate >= d->slot_count)
+        return false;
+    const XrXirSlot *slot = &d->slots[op->immediate];
+    return !slot->mutable && slot->type == op->type && lower_cleanup_scalar(xr_xir_atomic_element(c->source->types, slot->type));
+}
+
 /* A captured binding is read in the callback, after all intervening stores. */
 static const XrXirInstruction *lower_directory_cleanup_call(const Lower *c, uint32_t function) {
     const XrXirFunctionIdentity *ids = c->source->declarations->functions;
@@ -200,14 +211,18 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
         return true;
     case XR_XIR_CHANNEL_CLOSE:
         return lower_cleanup_channel_closer(c, f);
-    case XR_XIR_SLOT_LOAD: case XR_XIR_CLASS_NEW:
+    case XR_XIR_SLOT_LOAD:
+        return lower_cleanup_atomic_slot(c, op) || xir_task_local_key_type(c->source->types, op->type);
+    case XR_XIR_CLASS_NEW:
         return xir_task_local_key_type(c->source->types,op->type);
     case XR_XIR_CLASS_GET:
         return xir_task_local_key_type(c->source->types,xr_xir_operand_type(f,op->args[0])) ||
             lower_cleanup_atomic_field(c, f, op);
-    case XR_XIR_ATOMIC_LOAD: case XR_XIR_ATOMIC_STORE:
-        return op->args[1] && op->args[0] < f->operand_count &&
-            lower_cleanup_atomic_field(c, f, lower_place_definition(f, f->operands[op->args[0]]));
+    case XR_XIR_ATOMIC_LOAD: case XR_XIR_ATOMIC_STORE: {
+        if (!op->args[1] || op->args[0] >= f->operand_count) return false;
+        const XrXirInstruction *owner = lower_place_definition(f, f->operands[op->args[0]]);
+        return lower_cleanup_atomic_field(c, f, owner) || lower_cleanup_atomic_slot(c, owner);
+    }
     case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE: case XR_XIR_LOCAL_UNINIT:
         /* Verified slot initialization and reads never invoke guest code. */
         return true;
