@@ -10,7 +10,7 @@ import statistics
 import subprocess
 import tempfile
 
-from run import MASK, OFFSETS, QUICK_SIZES, ROOT, SIZES, expected_fields, locate, padding_source, run_sample, version
+from run import MASK, OFFSETS, QUICK_SIZES, ROOT, SIZES, expected_fields, locate, padding_source, processor, run_sample, version
 
 REPO = ROOT.parents[3]
 SUFFIX = ".exe" if os.name == "nt" else ""
@@ -218,7 +218,7 @@ def main(case):
     if args.samples < 1:
         p.error("--samples must be positive")
     inputs = [source, Path(__file__), ROOT/f"product_{case}.py", ROOT/"model.c", ROOT/"reference.go", ROOT/"product_observer.h", ROOT/"run.py"]
-    report = {"host":platform.platform(), "case":case, "n":SIZES[case], "rounds":args.samples, "warmup":1,
+    report = {"host":platform.platform(), "processor":processor(), "case":case, "n":SIZES[case], "rounds":args.samples, "warmup":1,
               "unit":"ns inside the kernel", "source_sha256":{p.name:sha(p) for p in inputs}, "layouts":{}}
     try:
         with tempfile.TemporaryDirectory(prefix=f"xray-product-{case}-") as directory:
@@ -240,4 +240,4 @@ def main(case):
     if case in ("stored", "rare"):
         gate = report["performance_gate"]
         print(f"{case} C limit {gate['limit']:.2f}: {gate['status']} (target {gate['target']:.2f})")
-    print(f"{case} product Xray/Go {report['xray_over_go']:.3f}, Xray/C {report['xray_over_c']:.3f}")
+    print(f"{case} product Xray/Go {report['xray_over_go']:.3f}, Xray/C {report['xray_over_c']:.3f} on {report['processor']}")
