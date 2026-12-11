@@ -1,0 +1,25 @@
+import net
+import time
+
+fn receive(conn: net.NetConn) -> i64 {
+    var payload = Array<u8>(1)
+    const read = net.readInto(conn, ref payload, 1)
+    net.close(conn)
+    return read == 1 ? payload[0] as i64 : -1
+}
+
+fn exchange() throws(net.NetError) -> i64 {
+    var listener = net.listen(0, 2, true)
+    var peer = net.dial("127.0.0.1", net.port(listener))
+    var conn = net.accept(listener)!
+    net.close(listener)
+    net.setReadDeadline(conn, time.monotonic() + 3000)
+    var reader = go receive(conn)
+    const sent = net.writeBytes(peer, Array<u8>([73]))
+    const observed = await reader
+    net.close(peer)
+    if (sent != 1 || !net.isClosed(conn)) { return -2 }
+    return observed
+}
+
+print(try! exchange())
