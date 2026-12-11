@@ -41,7 +41,7 @@ def main() -> None:
              "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
              "array_enum_matrix",
              "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
-             "class_byte_array_field", "record_byte_array_field", "class_readonly_scalar_array_field", "class_mutable_f64_array_field", "class_owned_class_field", "class_scalar_field", "large", "large_string",
+             "class_byte_array_field", "record_byte_array_field", "class_readonly_scalar_array_field", "class_mutable_f64_array_field", "class_owned_class_field", "class_scalar_field", "class_i64_ref_call", "panic_class_i64_ref_call", "large", "large_string",
              "array_capacity_reserve", "panic_array_reserve_negative", "panic_array_with_capacity_negative", "array_borrowed_formal_binding", "buffered_writer_bytes",
              "string_copy_bytes", "buffered_writer_string", "nullable_class", "nullable_class_aggregate", "panic_nullable_class",
              "nullable_array", "nullable_array_index_context", "nullable_inline_array", "nullable_inline_array_signature", "panic_nullable_array", "cfn_scalar_home_control",
@@ -141,6 +141,7 @@ def main() -> None:
 
     lower_refusals = {
         "reject_class_local_ref_yield_helper": b"Class ref requires an ordinary synchronous direct entry",
+        "reject_class_i64_ref_call_nested": b"class field reference requires a synchronous integer leaf",
         "reject_mutual_array_sum": b"recursive enum payload requires an indirect value plan",
         "reject_class_mutable_bool_array_field": b"record field has no canonical physical carrier",
         "reject_array_move_return": b"Array move without one local Cell initializer",
@@ -200,7 +201,7 @@ def main() -> None:
         if name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative"):
             diagnostic = b"[Uncaught Panic] E0422:"
             panic_location = b""
-        elif name == "panic_class_local_ref_yield":
+        elif name in ("panic_class_local_ref_yield", "panic_class_i64_ref_call"):
             diagnostic = b"[Uncaught Panic] E0420: division by zero"
             panic_location = b""
         elif name.startswith("panic_map_"):

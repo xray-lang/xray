@@ -24,6 +24,13 @@ extern "C" {
 typedef struct XrtModuleLayout XrtModuleLayout;
 typedef struct XrtModuleState XrtModuleState;
 typedef struct XrtModuleRef XrtModuleRef;
+typedef struct XrtNativeI64Ref {
+    int64_t *address;
+    const XrtModuleRef *module;
+} XrtNativeI64Ref;
+struct XrtNativeClassField;
+XRAY_API int64_t xrt_native_call_i64_field(const struct XrtNativeClassField *,
+    int64_t (*entry)(XrtNativeI64Ref), uint32_t source);
 typedef XrtManagedStatus XrtModuleStatus;
 typedef struct XrtModuleSpec { uint32_t first_dependency, dependency_count; } XrtModuleSpec;
 enum { XRT_MODULE_SLOT_MUTABLE = 1u };

@@ -1675,7 +1675,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_HOST_ONCE_GATE && v->op != XR_LIR_HOST_ONCE_ACQUIRE &&
         v->op != XR_LIR_BUFFER_RESIZE &&
         v->op != XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED && v->op != XR_LIR_CHECKED_EMPTY_ARRAY &&
-        v->op != XR_LIR_CLASS_REFERENCE_CLEAR && v->op != XR_LIR_CLASS_SCALAR_WRITE && v->op != XR_LIR_CLASS_STRING_WRITE &&
+        v->op != XR_LIR_CLASS_REFERENCE_CLEAR && v->op != XR_LIR_CLASS_I64_REF_CALL &&
+        v->op != XR_LIR_CLASS_SCALAR_WRITE && v->op != XR_LIR_CLASS_STRING_WRITE &&
         v->op != XR_LIR_CLASS_ARRAY_WRITE && v->op != XR_LIR_CLASS_ARRAY_PUSH && v->op != XR_LIR_CLASS_ARRAY_REPEAT_BYTES &&
         v->op != XR_LIR_CLASS_ARRAY_SET &&
         v->op != XR_LIR_CHECKED_CLASS_ARRAY_PUSH && v->op != XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 &&
@@ -1691,7 +1692,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO &&
          v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_GENERATOR_NEW && v->op != XR_LIR_CHECKED_DIRECT_CALL &&
-         v->op != XR_LIR_GUARDED_UNIT_CALL && !xr_lir_checked_sync_call(v->op) && v->callee) ||
+         v->op != XR_LIR_GUARDED_UNIT_CALL && v->op != XR_LIR_CLASS_I64_REF_CALL && !xr_lir_checked_sync_call(v->op) && v->callee) ||
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))
         goto invalid;
     if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
@@ -1825,6 +1826,23 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     if (v->op == XR_LIR_STRING_LITERAL) {
         if (v->type != XR_LIR_STRING || !v->bits || v->bits > m->literal_count) goto invalid;
+        return XR_LIR_OK;
+    }
+    if (v->op == XR_LIR_CLASS_I64_REF_CALL) {
+        if (!v->callee || v->callee > m->function_count || v->type != XR_LIR_I64 || v->edge_count ||
+            !v->source.path || !v->source.line || !v->source.column) goto invalid;
+        const XrLirFunctionData *target = &m->functions[v->callee - 1];
+        const XrLirRecordField *fields;
+        XrLirType payload;
+        uint32_t count;
+        if (target->kind != XR_LIR_FUNCTION_DEFINITION || target->result != XR_LIR_I64 ||
+            target->error || target->cleanup_owner || target->closure.callable ||
+            target->parameter_count != 1 || target->parameter_types[0] != XR_LIR_I64_REF ||
+            xr_lir_class_storage(m, f->values[v->operands[0] - 1].type) ||
+            !xr_lir_class_payload(m, f->values[v->operands[0] - 1].type, &payload) ||
+            xr_lir_aggregate_fields(m, payload, &fields, &count) != XR_LIR_OK ||
+            v->bits >= count || fields[v->bits].type != XR_LIR_I64 ||
+            !(fields[v->bits].flags & XR_LIR_RECORD_MUTABLE)) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_GUARDED_UNIT_CALL) {
@@ -4029,7 +4047,23 @@ done:
     return status;
 }
 
+/* Only the callee's own ref parameter can access storage. Control flow can
+ * branch around scalar arithmetic; calls, escaping refs and waits are excluded. */
+static bool lir_field_i64_leaf_op(const XrLirFunctionData *body, const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE)
+        return v->operands[0] == body->parameters[0];
+    switch (v->op) {
+    case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL: case XR_LIR_NEG:
+    case XR_LIR_DIV: case XR_LIR_REM: case XR_LIR_ICMP: case XR_LIR_BIT_AND: case XR_LIR_BIT_OR:
+    case XR_LIR_BIT_XOR: case XR_LIR_SHL: case XR_LIR_SHR: case XR_LIR_BR: case XR_LIR_CONDBR:
+    case XR_LIR_RET: case XR_LIR_ARITHMETIC_PANIC:
+        return v->type == XR_LIR_I64 || v->type == XR_LIR_I1 || v->type == XR_LIR_UNIT;
+    default: return false;
+    }
+}
+
 static bool lir_class_ref_formal(const XrLirModule *m, const XrLirFunctionData *f) {
+    if (f->field_ref_target) return true;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (xr_lir_class_ref_payload(m, f->parameter_types[p])) return true;
     return false;
@@ -4069,10 +4103,15 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
             const XrLirBlockData *block = &body->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
+                if (body->field_ref_target && !lir_field_i64_leaf_op(body, v)) {
+                    status = xr_lir_internal_error(d, "class field reference requires a synchronous integer leaf",
+                        f + 1, b + 1, i + 1, &v->source);
+                    break;
+                }
                 bool guarded = v->op == XR_LIR_GUARDED_UNIT_CALL;
                 bool indirect = v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT || guarded;
                 uint32_t callee = indirect && buffer && !guarded ? lir_scoped_target(body, v) : 0;
-                if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE || v->op == XR_LIR_CHECKED_DIRECT_CALL ||
+                if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE || v->op == XR_LIR_CLASS_I64_REF_CALL || v->op == XR_LIR_CHECKED_DIRECT_CALL ||
                     xr_lir_checked_sync_call(v->op)) callee = v->callee;
                 if (xr_lir_internal_suspend_point(v->op) || (indirect && !callee) ||
                     (buffer && callee && m->functions[callee - 1].package_blocks)) {

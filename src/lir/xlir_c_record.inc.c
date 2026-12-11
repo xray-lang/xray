@@ -53,6 +53,7 @@ static void c_class_ref_instruction(LirC *c, const XrLirInstructionView *v, uint
 }
 
 static bool c_record_point(const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_CLASS_I64_REF_CALL) return true;
     return v->op == XR_LIR_RECORD_NEW || v->op == XR_LIR_RECORD_FIELD ||
         v->op == XR_LIR_CLASS_NEW || v->op == XR_LIR_CLASS_FIELD ||
         v->op == XR_LIR_CLASS_ADOPT ||
@@ -406,6 +407,15 @@ static void c_process_spawn(LirC *c, const XrLirInstructionView *v, uint32_t sou
 }
 
 static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    if (v->op == XR_LIR_CLASS_I64_REF_CALL) {
+        const XrLirValueHome *object = &c->homes->values[v->operands[0]];
+        c_format(c, "    v%" PRIu32 " = xrt_native_call_i64_field(&(XrtNativeClassField){", v->result);
+        c_value(c, v->operands[0]);
+        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}, ", object->type, v->bits);
+        c_function_name(c, v->callee);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        return;
+    }
     if (v->op == XR_LIR_CHECKED_PIPE_OPEN || v->op == XR_LIR_CHECKED_EXEC_PIPE_OPEN) {
         c_checked_pipe_open(c, v, source);
         return;

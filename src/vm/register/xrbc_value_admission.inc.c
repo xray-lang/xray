@@ -1355,7 +1355,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_BINDING_NEW && a.operation!=XR_RBC_VALUE_BINDING_WRITE &&
         a.operation!=XR_RBC_VALUE_STRING_APPEND_BINDING &&
         a.operation!=XR_RBC_VALUE_FUNCTION_NEW && a.operation!=XR_RBC_VALUE_FUNCTION_CALL &&
-        a.operation!=XR_RBC_VALUE_GUARDED_UNIT_CALL &&
+        a.operation!=XR_RBC_VALUE_GUARDED_UNIT_CALL && a.operation!=XR_RBC_VALUE_CLASS_I64_REF_CALL &&
         a.operation!=XR_RBC_VALUE_PARALLEL_RANGE && a.operation!=XR_RBC_VALUE_PARALLEL_MAP &&
         a.operation!=XR_RBC_VALUE_PARALLEL_REDUCE && a.operation!=XR_RBC_VALUE_PARALLEL_MAP_INTO &&
         a.operation!=XR_RBC_VALUE_PARALLEL_PLAN_RANGE && a.operation!=XR_RBC_VALUE_PARALLEL_PLAN_REDUCE &&
@@ -1624,6 +1624,9 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_STRING_APPEND_OWNED: return rbc_value_string_append_valid(module,code,a);
     case XR_RBC_VALUE_STRING_APPEND_BINDING: return rbc_value_string_binding_append_valid(module,code,function,a);
     case XR_RBC_VALUE_SLICE: return rbc_value_slice_access_valid(module,code,function,a);
+    case XR_RBC_VALUE_CLASS_I64_REF_CALL:
+        return function->source_ids && function->source_id_count == function->code_count &&
+            function->source_ids[pc] && rbc_class_i64_ref_call_valid(module, code, function, a);
     case XR_RBC_VALUE_GUARDED_UNIT_CALL: {
         if (!xr_rbc_module_code_owner(module) || !function->source_ids ||
             function->source_id_count != function->code_count || !function->source_ids[pc] ||

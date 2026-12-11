@@ -1479,9 +1479,8 @@ static XrtManagedStatus class_store_i64(void *context, int64_t *destination) {
     return XRT_MANAGED_OK;
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_class_edit_i64_field(const XrtClassFieldAccess *access,
-    XrtClassI64Edit edit, void *context) {
-    if (!access || !edit) return XRT_MANAGED_ARGUMENT;
+XR_FUNCDEF XrtManagedStatus xrt_class_i64_borrow_begin(const XrtClassFieldAccess *access, XrtClassI64Borrow *empty) {
+    if (!access || !empty || empty->owner || empty->field || empty->busy) return XRT_MANAGED_ARGUMENT;
     const XrtValueSlotSpec *slot;
     const XrtValuePlanSpec *row;
     XrtManagedStatus status = class_field_slot(access->instance, access->plan, access->index, &slot, &row);
@@ -1492,8 +1491,32 @@ XR_FUNCDEF XrtManagedStatus xrt_class_edit_i64_field(const XrtClassFieldAccess *
         return XRT_MANAGED_ARGUMENT;
     unsigned char *fields = (unsigned char *)access->instance + class_payload_offset(row);
     if (!xrt_managed_retain(owner)) return XRT_MANAGED_REFCOUNT;
-    status = class_edit_i64(fields + slot->offset, (bool *)(fields + row->size) + access->index, edit, context);
+    bool *busy = (bool *)(fields + row->size) + access->index;
+    status = xrt_managed_domain_enter((XrtManagedSlotLocation){.busy=busy});
+    if (status != XRT_MANAGED_OK) {
+        xrt_managed_drop(owner);
+        return status;
+    }
+    *empty = (XrtClassI64Borrow){owner, (int64_t *)(fields + slot->offset), busy};
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNCDEF void xrt_class_i64_borrow_end(XrtClassI64Borrow *borrow) {
+    XR_CHECK(borrow && borrow->owner && borrow->field && borrow->busy, "a live integer field loan is required");
+    XrtManagedHeader *owner = borrow->owner;
+    xrt_managed_domain_leave((XrtManagedSlotLocation){.busy=borrow->busy});
+    *borrow = (XrtClassI64Borrow){0};
     xrt_managed_drop(owner);
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_class_edit_i64_field(const XrtClassFieldAccess *access,
+    XrtClassI64Edit edit, void *context) {
+    if (!edit) return XRT_MANAGED_ARGUMENT;
+    XrtClassI64Borrow borrow = {0};
+    XrtManagedStatus status = xrt_class_i64_borrow_begin(access, &borrow);
+    if (status != XRT_MANAGED_OK) return status;
+    status = edit(context, borrow.field);
+    xrt_class_i64_borrow_end(&borrow);
     return status;
 }
 

@@ -115,6 +115,13 @@ static XrtManagedStatus rbc_value_array_new(XrRbcStack *stack,RbcValueActivation
 static void *rbc_value_i64_ref_storage(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueOrigin origin, uint32_t source) {
     if (!origin.activation) return NULL;
+    if (rbc_value_i64_ref(module, origin.activation->code, origin.value)) {
+        RbcValueActivation *parent = origin.activation->previous;
+        if (parent && parent->guard && parent->guard->integer.owner &&
+            origin.activation->code->parameters[0] == origin.value &&
+            origin.activation->borrowed_parameters[0] == (const uint8_t *)parent->guard->integer.field)
+            return parent->guard->integer.field;
+    }
     XrRbcRegister *reference=rbc_value_register(stack,origin.activation,origin.value);
     if (!reference) return NULL;
     const XrRbcFunction *function=&module->functions[origin.activation->function];

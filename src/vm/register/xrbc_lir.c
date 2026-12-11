@@ -666,7 +666,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     if (string_role >= XR_LIR_STRING_OP_END) return false;
     if (i->op == XR_LIR_RECORD_NEW || i->op == XR_LIR_RECORD_FIELD ||
         i->op == XR_LIR_CLASS_NEW || i->op == XR_LIR_CLASS_FIELD || i->op == XR_LIR_CLASS_SCALAR_WRITE ||
-        i->op == XR_LIR_CLASS_REFERENCE_CLEAR || i->op == XR_LIR_CLASS_STRING_WRITE || i->op == XR_LIR_CLASS_ARRAY_WRITE ||
+        i->op == XR_LIR_CLASS_REFERENCE_CLEAR || i->op == XR_LIR_CLASS_I64_REF_CALL ||
+        i->op == XR_LIR_CLASS_STRING_WRITE || i->op == XR_LIR_CLASS_ARRAY_WRITE ||
         i->op == XR_LIR_CLASS_ARRAY_PUSH || i->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES ||
         i->op == XR_LIR_CLASS_ARRAY_SET || i->op == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR ||
         i->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS ||
@@ -988,7 +989,7 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                 }
                 if (i.op == XR_LIR_GO || i.op == XR_LIR_SCOPED_GO || i.op == XR_LIR_CALL ||
                     i.op == XR_LIR_INVOKE || i.op == XR_LIR_FUNCTION_REF || i.op == XR_LIR_GENERATOR_NEW ||
-                    i.op == XR_LIR_CHECKED_DIRECT_CALL || xr_lir_checked_sync_call(i.op)) {
+                    i.op == XR_LIR_CHECKED_DIRECT_CALL || i.op == XR_LIR_CLASS_I64_REF_CALL || xr_lir_checked_sync_call(i.op)) {
                     uint32_t mapped = mapping[i.callee - 1];
                     if (rbc_lir_package(mapped) && i.op != XR_LIR_CALL) {
                         rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "package C binding requires a direct call", i.source);

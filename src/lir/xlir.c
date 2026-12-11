@@ -789,7 +789,7 @@ static bool lir_instruction_copy(XrLirModule *m, uint32_t function, const XrLirI
     if (input->op == XR_LIR_GO || input->op == XR_LIR_SCOPED_GO || input->op == XR_LIR_CALL || input->op == XR_LIR_INVOKE ||
         input->op == XR_LIR_FUNCTION_REF || input->op == XR_LIR_GENERATOR_NEW ||
         input->op == XR_LIR_CHECKED_DIRECT_CALL || xr_lir_checked_sync_call(input->op) ||
-        input->op == XR_LIR_GUARDED_UNIT_CALL) {
+        input->op == XR_LIR_GUARDED_UNIT_CALL || input->op == XR_LIR_CLASS_I64_REF_CALL) {
         if (!lir_function(m, input->callee)) {
             lir_fail(m, XR_LIR_INVALID_ARGUMENT);
             return false;
@@ -888,6 +888,7 @@ static XrLirStatus lir_emit(XrLirModule *m, XrLirBlock handle, const XrLirInstru
         *output = (XrLirValue) {m, handle.function, f->value_count};
     }
     block->instructions[block->instruction_count++] = instruction;
+    if (input->op == XR_LIR_CLASS_I64_REF_CALL) m->functions[input->callee.id - 1].field_ref_target = true;
     if (input->op == XR_LIR_FUNCTION_SCOPE_ENTER) ++f->scope_count;
     block->terminated = terminal;
     XR_DCHECK(block->instruction_count <= block->instruction_capacity, "instruction capacity");

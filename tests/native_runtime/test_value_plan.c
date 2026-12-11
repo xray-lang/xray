@@ -1300,6 +1300,14 @@ static void scalar_field_exclusivity(void) {
     CHECK(type == integer);
     XrtClassFieldAccess other = edit.access;
     other.index = 1;
+    XrtClassI64Borrow held = {0}, second = {0};
+    OK(xrt_class_i64_borrow_begin(&edit.access, &held));
+    CHECK(held.owner == edit.access.instance && held.field == edit.address && *held.field == 10);
+    STATUS(xrt_class_i64_borrow_begin(&edit.access, &held), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_class_i64_borrow_begin(&edit.access, &second), XRT_MANAGED_ARGUMENT);
+    CHECK(!second.owner && !second.field && !second.busy);
+    xrt_class_i64_borrow_end(&held);
+    CHECK(!held.owner && !held.field && !held.busy);
     STATUS(xrt_class_edit_i64_field(&other, edit_scalar_field, &edit), XRT_MANAGED_ARGUMENT);
     other.index = 2;
     STATUS(xrt_class_edit_i64_field(&other, edit_scalar_field, &edit), XRT_MANAGED_BOUNDS);

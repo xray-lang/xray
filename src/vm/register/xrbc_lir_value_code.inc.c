@@ -738,6 +738,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             }
         }
         break;
+    case XR_LIR_CLASS_I64_REF_CALL:
+        access.operation = XR_RBC_VALUE_CLASS_I64_REF_CALL;
+        access.index = c->functions[i->callee - 1] - 1;
+        access.first = (uint32_t)i->bits;
+        break;
     case XR_LIR_GUARDED_UNIT_CALL: {
         XrLirInstructionView cleanup;
         if (!xr_lir_class_bool_cleanup(c->input, i->callee, &cleanup))

@@ -360,6 +360,15 @@ XR_FUNC XrtManagedStatus xrt_class_field_borrow(const XrtManagedHeader *,
 XR_FUNC XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *,
     const XrtValuePlan *expected, size_t index, const void *bytes, size_t size);
 struct XrtClassFieldAccess;
+typedef struct XrtClassI64Borrow {
+    XrtManagedHeader *owner;
+    int64_t *field;
+    bool *busy;
+} XrtClassI64Borrow;
+/* A successful acquisition pins the confined owner until the same nonescaping
+ * invocation returns or unwinds. Its activation owns exactly one release. */
+XR_FUNC XrtManagedStatus xrt_class_i64_borrow_begin(const struct XrtClassFieldAccess *, XrtClassI64Borrow *empty);
+XR_FUNC void xrt_class_i64_borrow_end(XrtClassI64Borrow *);
 typedef XrtManagedStatus (*XrtClassI64Edit)(void *context, int64_t *field);
 /* The callback receives the live slot of an executor-confined ordinary Class.
  * It must return normally without suspending or retaining the slot pointer.

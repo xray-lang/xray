@@ -1979,6 +1979,34 @@ typedef struct NativeUnitCall {
     uintptr_t environment;
 } NativeUnitCall;
 
+typedef struct NativeI64FieldCall {
+    int64_t (*entry)(XrtNativeI64Ref);
+    XrtClassI64Borrow borrow;
+    int64_t result;
+} NativeI64FieldCall;
+
+static void native_i64_field_call(void *context) {
+    NativeI64FieldCall *call = context;
+    call->result = call->entry((XrtNativeI64Ref){.address=call->borrow.field});
+}
+
+XRAY_API int64_t xrt_native_call_i64_field(const XrtNativeClassField *field,
+    int64_t (*entry)(XrtNativeI64Ref), uint32_t source) {
+    if (!field || !entry) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtBoundClass bound = native_class_bound(field->image, field->type, source);
+    XrtExecutionFrameBoundary boundary = xrt_execution_frame_boundary(xrt_value_root_current(source));
+    NativeI64FieldCall call = {.entry=entry};
+    XrtManagedStatus status = xrt_class_i64_borrow_begin(
+        &(XrtClassFieldAccess){field->instance, bound.plan, field->field}, &call.borrow);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    XrtExecutionFailure failure = {0};
+    bool completed = xrt_execution_task_guard(native_i64_field_call, &call, &failure);
+    xrt_execution_finish_frames(boundary, completed);
+    xrt_class_i64_borrow_end(&call.borrow);
+    if (!completed) xrt_execution_rethrow_take(&failure);
+    return call.result;
+}
+
 static void native_unit_call(void *data) {
     const NativeUnitCall *call = data;
     call->entry(call->environment);

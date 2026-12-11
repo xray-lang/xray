@@ -921,7 +921,7 @@ static XrRbcStatus xr_rbc_module_valid(const XrRbcModule *module) {
         XrRbcStatus status = xr_rbc_strings_valid(module, function);
         if (status != XR_RBC_OK) return status;
     }
-    return XR_RBC_OK;
+    return rbc_field_ref_targets_valid(module);
 }
 
 static bool xr_rbc_source_maps_valid(const XrRbcModule *module, const XrtLocationOwner *locations) {

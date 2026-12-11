@@ -1120,7 +1120,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
             return true;
         case XR_XIR_STRUCT_NEW: case XR_XIR_STRUCT_GET:
         case XR_XIR_CLASS_NEW: case XR_XIR_CLASS_GET:
-        case XR_XIR_OBJECT_PLACE: case XR_XIR_FIELD_PLACE: case XR_XIR_CLASS_SET:
+        case XR_XIR_OBJECT_PLACE: case XR_XIR_FIELD_PLACE: case XR_XIR_CELL_PROJECT: case XR_XIR_CLASS_SET:
         case XR_XIR_FUNCTION_REF: case XR_XIR_FUNCTION_WEAKEN: case XR_XIR_CALL_INDIRECT:
         case XR_XIR_RANGE_CHECK:
         case XR_XIR_ASSERT_CONDITION:
@@ -2160,6 +2160,22 @@ static bool lower_writable_class_field(Lower *c, XrXirType type, uint64_t index,
             (field->type == XR_LIR_ARRAY && (xr_lir_writable_class_array_element_supported(field->array_element) ||
                 (whole ? xr_lir_class_replaceable_inline_element(c->module, field->array_element) :
                     xr_lir_class_inline_array_element(c->module, field->array_element)))));
+}
+
+/* A field ref is an owner and an ordinal until the synchronous call starts.
+ * No raw address becomes an SSA value or a local binding. */
+static const XrXirInstruction *lower_class_i64_projection(Lower *c, const XrXirFunction *f,
+    const XrXirInstruction *project, const XrXirInstruction **field_out) {
+    if (!project || project->op != XR_XIR_CELL_PROJECT ||
+        !xr_xir_type_is_cell(c->source->types, project->type) ||
+        xr_xir_cell_element(c->source->types, project->type) != XR_XIR_I64) return NULL;
+    const XrXirInstruction *field = lower_place_definition(f, project->args[0]);
+    const XrXirInstruction *intermediate = NULL;
+    const XrXirInstruction *root = lower_class_place_root(f, project->args[0], &intermediate);
+    if (!root || intermediate || field->type != XR_XIR_I64 ||
+        !lower_writable_class_field(c, root->type, (uint64_t)field->immediate, true)) return NULL;
+    if (field_out) *field_out = field;
+    return root;
 }
 
 /* Narrow scalars have exact physical widths. U32 has the ordinary integer
@@ -3909,6 +3925,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         lower_bool_map_type(c, payload) || lower_f64_map_type(c, payload);
     if (op->op == XR_XIR_OBJECT_PLACE)
         return xr_xir_type_is_class(c->source->types,op->type) || lower_unsupported(c,"OBJECT_PLACE");
+    if (op->op == XR_XIR_CELL_PROJECT)
+        return lower_class_i64_projection(c, f, op, NULL) || lower_unsupported(c, "unsupported field reference projection");
     if (op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_CLASS_SET) {
         if (op->op == XR_XIR_FIELD_PLACE && lower_record_field_place(c, f, op)) return true;
         const XrXirInstruction *intermediate = NULL;
@@ -3923,6 +3941,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             if (!lower_array_element(c, op->type))
                 return lower_unsupported(c, "nested class place without an Array field");
         } else if (root && lower_class_reference_place(c, type, op)) {
+            return true;
+        } else if (root && op->type == XR_XIR_I64 && lower_writable_class_field(c, type, (uint64_t)op->immediate, true)) {
             return true;
         }
         return lower_class_reference_clear(c, f, op) ||
@@ -4926,6 +4946,8 @@ static bool lower_frame_bindings(LowerFunction *f) {
             if (!class_ref && lower_type(c, xr_xir_operand_type(source, value)) != XR_LIR_I64_CELL &&
                 !(c->owned_bindings && c->owned_bindings[c->function] &&
                     value < f->value_count && c->owned_bindings[c->function][value])) continue;
+            if (call && lower_class_i64_projection(c, source, lower_place_definition(source, value), NULL))
+                continue;
             bool found = false;
             for (uint32_t depth = 0; depth < f->value_count; ++depth) {
                 if (value >= f->value_count) break;
@@ -6335,6 +6357,29 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         return false;
     }
     const uint32_t once = lower_once_call(c, op);
+    if (op->op == XR_XIR_CALL && op->type == XR_XIR_I64 && op->args[1] == 1 &&
+        op->immediate >= 0 && (uint64_t)op->immediate < c->source->function_count) {
+        uint32_t value = f->source->operands[op->args[0]];
+        const XrXirInstruction *field = NULL;
+        const XrXirInstruction *root = lower_class_i64_projection(c, f->source,
+            lower_place_definition(f->source, value), &field);
+        uint32_t target = (uint32_t)op->immediate;
+        if (root && c->functions[target].id) {
+            const XrLirFunctionData *callee = &c->module->functions[c->functions[target].id - 1];
+            XrXirEffect effect;
+            if (callee->parameter_count != 1 || callee->parameter_types[0] != XR_LIR_I64_REF ||
+                xr_xir_compile_specialization_suspend(c->request->closed, target, &effect) != XR_XIR_OK ||
+                effect != XR_XIR_EFFECT_NONE)
+                return lower_unsupported(c, "class integer field reference requires a verified synchronous target");
+            XrLirValue receiver = {0};
+            if (!lower_value(f, root->args[0], &receiver)) return false;
+            XrLirInstruction call = {.op=XR_LIR_CLASS_I64_REF_CALL,.type=XR_LIR_I64,
+                .callee=c->functions[target],.operands=&receiver,.operand_count=1,
+                .bits=(uint64_t)field->immediate,.source=lower_source(c)};
+            return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call,
+                &f->values[f->source->parameter_count + i]));
+        }
+    }
     if (once) {
         /* The caller owns the continuation and restores its homes before acquiring the token. */
         const bool acquire = once == XR_NATIVE_CALLABLE_SYS_ONCE_ACQUIRE;

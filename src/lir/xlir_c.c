@@ -829,6 +829,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (xr_lir_range_point(c->request->module, v)) return;
     if (c_record_point(v)) {
+        if (v->op == XR_LIR_CLASS_I64_REF_CALL) c_visit(c, v->callee);
         c->host_directory |= v->op == XR_LIR_HOST_DIRECTORY || v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE ||
             v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
             (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL);
@@ -3521,7 +3522,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
                   "XrtManagedFrame *, size_t, uint32_t);\n");
     if (c->state || c->i64_refs) c_text(c, "#include \"xray_native_state.h\"\n\n");
     if (c->i64_refs)
-        c_text(c,"typedef struct { int64_t *address; const XrtModuleRef *module; } XrlI64Ref;\n");
+        c_text(c,"typedef XrtNativeI64Ref XrlI64Ref;\n");
     if (c->views) c_text(c, "#include \"xray_native_window.h\"\n\n");
     if (c->arrays) c_text(c, "#include \"xray_native_array.h\"\n");
     if (c->arrays || c->task_arrays) c_text(c, "#include \"xray_native_task_array.h\"\n\n");
