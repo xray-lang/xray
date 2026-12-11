@@ -1711,8 +1711,8 @@ fn _drivePeer(runtimeToken: i64, peerGeneration: i64,
         return
     }
     scope {
-        go _peerReadLoop(runtimeToken, peerGeneration, sharedConn)
-        go _peerWriteLoop(runtimeToken, peerGeneration, sharedConn, sharedWake, sharedRearm)
+        go(main) _peerReadLoop(runtimeToken, peerGeneration, sharedConn)
+        go(main) _peerWriteLoop(runtimeToken, peerGeneration, sharedConn, sharedWake, sharedRearm)
     }
     net.close(sharedConn)
 }
@@ -1769,7 +1769,7 @@ fn _installPeerTransport(conn: move NetConn, runtimeToken: i64,
     }
     // The coordinator owns the only net.close. Its children remain behind the
     // one-shot ready gate until the caller commits the source directory entry.
-    go _drivePeer(runtimeToken, peerGeneration, sharedConn, readyReceiver, wakeReceiver, sharedWake)
+    go(main) _drivePeer(runtimeToken, peerGeneration, sharedConn, readyReceiver, wakeReceiver, sharedWake)
     return endpoint
 }
 
@@ -2447,7 +2447,7 @@ fn _acceptOne(listener: NetListener, token: i64, selfName: string, secret: strin
         net.close(live)
         return false
     }
-    go _serveAcceptedPeer(move live, token, selfName, secret, tlsEnabled)
+    go(main) _serveAcceptedPeer(move live, token, selfName, secret, tlsEnabled)
     return true
 }
 
@@ -2541,10 +2541,10 @@ fn _activateClusterSource(state: _ClusterSourceState, tls: _ClusterTlsResources?
         _clearSourceState(token)
         return false
     }
-    go _healthLoop(token, tickMs, state.heartbeatTimeoutMs, state.maxMissedHeartbeats)
+    go(main) _healthLoop(token, tickMs, state.heartbeatTimeoutMs, state.maxMissedHeartbeats)
     // Source state retains a strong listener reference so stop can close it
     // synchronously; the accept coroutine releases its own reference on exit.
-    go _acceptLoop(listener, token, state.selfName, state.secret, state.tlsEnabled)
+    go(main) _acceptLoop(listener, token, state.selfName, state.secret, state.tlsEnabled)
     return true
 }
 
@@ -2556,7 +2556,7 @@ fn _joinDiscoveredNode(runtimeToken: i64, host: string, port: i64) {
 // scheduling frame contains only copied scalar values, so the discovery loop
 // never carries a borrowed ref-place load across `go`.
 fn _scheduleDiscoveredNode(runtimeToken: i64, host: string, port: i64) {
-    go _joinDiscoveredNode(runtimeToken, host, port)
+    go(main) _joinDiscoveredNode(runtimeToken, host, port)
 }
 
 // The mutable receive buffer belongs to one suspension frame. Returning the
@@ -3022,7 +3022,7 @@ export fn discover() -> bool {
     }
     var wire: Array<u8> = announcement!
     announcement = null
-    go _discoveryLoop(move live, source!.selfName, hash, move wire, runtimeToken, token)
+    go(main) _discoveryLoop(move live, source!.selfName, hash, move wire, runtimeToken, token)
     return true
 }
 

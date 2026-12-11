@@ -1,0 +1,5 @@
+import cluster
+
+fn missedHeartbeats() -> bool { return cluster.heartbeatIsDead(99.0, 3, 0, 0, 15000, 3) }
+var task = go missedHeartbeats()
+print(await task)

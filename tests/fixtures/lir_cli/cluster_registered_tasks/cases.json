@@ -8,5 +8,13 @@
     "exit": 0,
     "stdout": "one live owner\n",
     "stderr": ""
+  },
+  "worker_pure": {
+    "exit": 0,
+    "stdout": "true\n",
+    "stderr": ""
+  },
+  "worker_start": {
+    "source_error": ":7:5: error: GO target requires the current instance root execution"
   }
 }
