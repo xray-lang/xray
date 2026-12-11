@@ -13,6 +13,7 @@
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_capture_backing.h"
 #include "base/xmalloc.h"
+#include "os/os_thread.h"
 #include <limits.h>
 #include <stdalign.h>
 #include <stdio.h>
@@ -177,6 +178,77 @@ static int64_t map_value(const XrtMapBacking *map) {
     for (size_t i=0;i<map->capacity;++i) if (map->rows[i].key) return map->rows[i].value;
     CHECK(false); return 0;
 }
+typedef struct CellReadRace {
+    XrtManagedHeader *cell;
+    _Atomic(unsigned) entered;
+    _Atomic(bool) finish;
+} CellReadRace;
+static void *protected_reader(void *context) {
+    CellReadRace *race = context;
+    XrtProtectedI64Read reader = {0};
+    OK(xrt_protected_i64_begin_read(race->cell, &reader));
+    atomic_fetch_add_explicit(&race->entered, 1, memory_order_release);
+    while (!atomic_load_explicit(&race->finish, memory_order_acquire)) xr_thread_yield();
+    CHECK(*reader.value == 19);
+    xrt_protected_i64_end_read(&reader);
+    CHECK(!reader.owner && !reader.value);
+    return NULL;
+}
+static void overlapping_cell_reads(void) {
+    Fixture f;
+    fixture_init(&f, SIZE_MAX, true);
+    XrtValuePlan *integer = integer_plan(&f), *cell = cell_plan(&f, integer);
+    XrtManagedOps *ops = NULL;
+    STATUS(xrt_protected_i64_bind(f.billing, cell, &ops), XRT_MANAGED_ARGUMENT);
+    OK(xrt_protected_i64_bind(f.billing, integer, &ops));
+    OK(xrt_protected_i64_create(f.frame, 0, ops, 19));
+    xrt_managed_ops_drop(ops);
+    XrtManagedHeader *number = borrow(&f, 0);
+    XrtCaptureType *ordinary = type_new(&f, cell);
+    OK(xrt_i64_cell_create(f.frame, 1, ordinary, 20));
+    XrtProtectedI64Write wrong = {0};
+    XrtManagedHeader *other = borrow(&f, 1);
+    STATUS(xrt_protected_i64_create(f.frame, 2, f.types.string, 20), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_protected_i64_begin_write(other, &wrong), XRT_MANAGED_ARGUMENT);
+    CHECK(!wrong.owner && !wrong.value);
+    atomic_store(&number->references, INT32_MAX);
+    STATUS(xrt_protected_i64_begin_write(number, &wrong), XRT_MANAGED_REFCOUNT);
+    CHECK(!wrong.owner && !wrong.value);
+    atomic_store(&number->references, 1);
+    OK(xrt_managed_publish(f.billing, number));
+    CellReadRace race = {.cell=number};
+    xr_thread_t readers[2];
+    CHECK(xr_thread_create(&readers[0], protected_reader, &race));
+    CHECK(xr_thread_create(&readers[1], protected_reader, &race));
+    while (atomic_load_explicit(&race.entered, memory_order_acquire) != 2) xr_thread_yield();
+    XrtProtectedI64Read third = {0};
+    OK(xrt_protected_i64_begin_read(number, &third));
+    CHECK(*third.value == 19);
+    xrt_protected_i64_end_read(&third);
+    XrtProtectedI64Write writer = {0};
+    STATUS(xrt_protected_i64_begin_write(number, &writer), XRT_MANAGED_ARGUMENT);
+    CHECK(!writer.owner && !writer.value);
+    atomic_store_explicit(&race.finish, true, memory_order_release);
+    CHECK(!xr_thread_join(readers[0], NULL) && !xr_thread_join(readers[1], NULL));
+    OK(xrt_protected_i64_begin_write(number, &writer));
+    CHECK(writer.owner == number);
+    XrtProtectedI64Read denied = {0};
+    STATUS(xrt_protected_i64_begin_read(number, &denied), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_protected_i64_begin_write(number, &writer), XRT_MANAGED_ARGUMENT);
+    CHECK(!denied.owner && !denied.value);
+    *writer.value += 4;
+    xrt_protected_i64_end_write(&writer);
+    CHECK(!writer.owner && !writer.value);
+    OK(xrt_protected_i64_begin_read(number, &denied));
+    OK(xrt_managed_slot_drop(f.frame, 0));
+    CHECK(*denied.value == 23);
+    xrt_protected_i64_end_read(&denied);
+    xrt_capture_type_drop(&ordinary);
+    xrt_value_plan_drop(cell);
+    xrt_value_plan_drop(integer);
+    fixture_done(&f);
+}
+
 static void identity_cells(void) {
     Fixture f; fixture_init(&f,SIZE_MAX,true);
     XrtValuePlan *integer=integer_plan(&f),*map=map_plan(&f),*i64=cell_plan(&f,integer),*maps=cell_plan(&f,map);
@@ -645,6 +717,7 @@ static void tagged_json_captures(void) {
 }
 
 int main(void) {
+    overlapping_cell_reads();
     identity_cells(); cross_root_cell_guard(); creator_retirement(); owned_environment_context(); failures_and_pending(); actual_payload_quota(); empty_and_deep_environments();
     tagged_json_captures();
     puts("escaping environment and necessary Cell kernel passed"); return 0;

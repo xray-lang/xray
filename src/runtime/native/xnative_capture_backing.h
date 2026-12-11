@@ -66,6 +66,17 @@ XR_FUNC XrtManagedStatus xrt_environment_borrow_owned(const XrtManagedHeader *, 
 XR_FUNC XrtManagedStatus xrt_environment_capture_borrow(const XrtEnvironmentBorrow *, size_t,
     const XrtValuePlan **empty_type, const void **empty_payload);
 
+/* A protected scalar has a distinct provider identity and its own reader
+ * count. Its checked claims pin the actual slot through return or unwind. */
+typedef struct XrtProtectedI64Read { XrtManagedHeader *owner; const int64_t *value; } XrtProtectedI64Read;
+typedef struct XrtProtectedI64Write { XrtManagedHeader *owner; int64_t *value; } XrtProtectedI64Write;
+XR_FUNC XrtManagedStatus xrt_protected_i64_bind(XrtBillingOwner *, XrtValuePlan *integer, XrtManagedOps **empty);
+XR_FUNC XrtManagedStatus xrt_protected_i64_create(XrtManagedFrame *, size_t slot, XrtManagedOps *, int64_t initial);
+XR_FUNC XrtManagedStatus xrt_protected_i64_begin_read(XrtManagedHeader *, XrtProtectedI64Read *empty);
+XR_FUNC void xrt_protected_i64_end_read(XrtProtectedI64Read *);
+XR_FUNC XrtManagedStatus xrt_protected_i64_begin_write(XrtManagedHeader *, XrtProtectedI64Write *empty);
+XR_FUNC void xrt_protected_i64_end_write(XrtProtectedI64Write *);
+
 XR_FUNC XrtManagedStatus xrt_i64_cell_create(XrtManagedFrame *, size_t,
     const XrtCaptureType *, int64_t initial);
 XR_FUNC XrtManagedStatus xrt_map_cell_create(XrtManagedFrame *, size_t,
