@@ -1899,6 +1899,7 @@ def render_internal_storage_table(root):
         '__NetListenerStorage': ('net', 'XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE'),
         '__TlsContextStorage': ('net', 'XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE'),
         '__FileStorage': ('io', 'XR_NATIVE_DECLARATION_FILE_STORAGE'),
+        '__ProtectedSlotStorage': ('sync', 'XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE'),
     }
     if set(entries) != set(expected):
         raise ValueError('Internal storage table differs from its governed class set')
@@ -1955,17 +1956,26 @@ def render_net_storage_identities(root):
     return lines
 
 
-def render_file_storage_identity(root):
+def render_host_storage_identities(root):
     from stdlibgen import parse_native_classes
-    entries = [row for row in parse_native_classes(root) if row.host_storage]
-    if [(row.module, row.name) for row in entries] != [('io', '__FileStorage')]:
-        raise ValueError('File storage requires its governed, fieldless host declaration')
+    governed = {
+        ('io', '__FileStorage'): 'file_storage',
+        ('sync', '__ProtectedSlotStorage'): 'protected_slot_storage',
+    }
+    entries = {(row.module, row.name) for row in parse_native_classes(root) if row.host_storage}
+    if entries != governed.keys():
+        raise ValueError('Host storage requires its governed, fieldless declaration')
     digest = hashlib.sha256((root / 'stdlib/defs/core.def').read_text(encoding='utf-8').encode('utf-8')).digest()
     fingerprint = '{{' + ','.join(str(byte) for byte in digest) + '}}'
-    return ['static const XrNativeTypeDeclaration xr_native_file_storage = {',
-            '    XR_NATIVE_DECLARATION_FILE_STORAGE, XR_NATIVE_DECLARATION_STORAGE, "__FileStorage", NULL, 0,',
-            '    "stdlib/defs/core.def", "xray.native-type.v1/io/__FileStorage", ' + fingerprint + ', 0, 0, NULL, 0',
-            '};']
+    lines = []
+    for (module, name), symbol in governed.items():
+        lines.extend([
+            f'static const XrNativeTypeDeclaration xr_native_{symbol} = {{',
+            f'    XR_NATIVE_DECLARATION_{symbol.upper()}, XR_NATIVE_DECLARATION_STORAGE, "{name}", NULL, 0,',
+            f'    "stdlib/defs/core.def", "xray.native-type.v1/{module}/{name}", {fingerprint}, 0, 0, NULL, 0',
+            '};',
+        ])
+    return lines
 
 
 def render_io_callables(declarations):
@@ -2471,7 +2481,7 @@ def render(root):
     lines += array_lines + string_lines + integer_lines + scalar_lines + render_atomic_identities(root) + render_task_identity(root) + render_thread_identity(root) + render_channel_identity(root) + render_channel_result_identities(root) + render_iterator_identity(root) + render_type(root, 'map')[0] + render_type(root, 'set')[0]
     lines += render_file_stat_identity(root, stat_fields)
     lines += render_net_storage_identities(root)
-    lines += render_file_storage_identity(root)
+    lines += render_host_storage_identities(root)
     lines += render_internal_storage_table(root)
     lines += render_intrinsics(root)
     _, _, string_members = render_type(root, 'string')

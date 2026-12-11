@@ -94,5 +94,12 @@ int main(void) {
     lookup_boundaries();
     complete_lookup_boundaries();
     file_storage_boundary();
+    const XrNativeTypeDeclaration *slot = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE);
+    CHECK(slot && xr_native_declaration_validate(slot));
+    CHECK(slot->kind == XR_NATIVE_DECLARATION_STORAGE && !slot->member_count && !slot->parameter_count);
+    CHECK(xr_native_declaration_by_name(XR_NATIVE_PROTECTED_SLOT_NAME) == slot);
+    XrNativeTypeDeclaration forged = *slot;
+    forged.id = XR_NATIVE_DECLARATION_FILE_STORAGE;
+    CHECK(!xr_native_declaration_validate(&forged));
     return 0;
 }

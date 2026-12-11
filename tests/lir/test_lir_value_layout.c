@@ -907,16 +907,14 @@ static void record_map_layouts(void) {
     CHECK(atomic_load(&owner.audit.final) == 1);
 }
 
-static void tls_policy_layout(void) {
-    const char owner[] = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
-    const char name[] = "__TlsContextStorage";
+static void opaque_storage_layout(uint32_t native_id, const char *owner, const char *name) {
     const XrLirRecordField field = {.name="field",.name_length=5,.type=XR_LIR_I64};
     enum { VALID, RECORD_WITH_FIELD, CLASS_WITH_FIELD, EXPORTED, FOREIGN };
     for (int example = VALID; example <= FOREIGN; ++example) {
         XrLirModule *module = NULL;
         LIR(xr_lir_module_create(NULL, &module));
-        XrLirRecordIdentity identity = {.module=owner,.module_length=sizeof(owner)-1,.name=name,
-            .name_length=sizeof(name)-1,.native_id=XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE};
+        XrLirRecordIdentity identity = {.module=owner,.module_length=(uint32_t)strlen(owner),.name=name,
+            .name_length=(uint32_t)strlen(name),.native_id=native_id};
         if (example == FOREIGN) {
             identity.module = "project";
             identity.module_length = 7;
@@ -932,7 +930,7 @@ static void tls_policy_layout(void) {
             status = xr_lir_internal_named_class_type(module, &identity, NULL, 0, 0, &type);
         if (example == VALID) {
             LIR(status);
-            CHECK(xr_lir_class_storage(module, type) == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE);
+            CHECK(xr_lir_class_storage(module, type) == native_id);
         } else {
             CHECK(status == XR_LIR_INVALID_ARGUMENT && !type && module->type_count == 0);
         }
@@ -941,7 +939,10 @@ static void tls_policy_layout(void) {
 }
 
 int main(void) {
-    tls_policy_layout();
+    opaque_storage_layout(XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE,
+        "stdlib-module-v1:module=3:net:path=10:net/net.xr", "__TlsContextStorage");
+    opaque_storage_layout(XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE,
+        XR_NATIVE_PROTECTED_SLOT_MODULE, XR_NATIVE_PROTECTED_SLOT_NAME);
     record_map_layouts();
     natural_layouts(); creator_retirement(); failures_and_boundaries(); inline_overflow(); callable_layouts();
     slice_layouts(); cell_layouts(); inline_array_layouts(); error_metadata_rewrite(); throwing_callable_layouts();

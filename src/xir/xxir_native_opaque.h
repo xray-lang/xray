@@ -22,7 +22,12 @@ static inline bool xir_native_opaque_storage(uint32_t id) {
     return id == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ||
         id == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
         id == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE ||
-        id == XR_NATIVE_DECLARATION_FILE_STORAGE;
+        id == XR_NATIVE_DECLARATION_FILE_STORAGE || id == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
+}
+
+static inline bool xir_native_sendable_storage(uint32_t id) {
+    return id == XR_NATIVE_DECLARATION_NET_CONN_STORAGE || id == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
+        id == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
 }
 
 static inline bool xir_native_opaque_nominal(uint32_t id) {

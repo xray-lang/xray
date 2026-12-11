@@ -2492,3 +2492,10 @@ module net {
     layer: "runtime"
   }
 }
+
+module sync {
+  native_class __ProtectedSlotStorage {
+    visibility: "internal"
+    host_storage: true
+  }
+}

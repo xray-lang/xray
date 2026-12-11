@@ -172,7 +172,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
     uint32_t native = description->definition ? description->definition->native.native_id : description->identity->native.native_id;
     uint32_t storage = native == XR_NATIVE_DECLARATION_FILE_STORAGE ? native : 0;
     if (native == XR_NATIVE_DECLARATION_NET_CONN_STORAGE || native == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
-        native == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE)
+        native == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE || native == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE)
         storage = native;
     if (good && storage && (!class_type || base || count))
         good = lower_unsupported(c, "invalid host storage class");
