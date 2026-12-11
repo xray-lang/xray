@@ -51,6 +51,9 @@ typedef struct XrLirFunctionSpec {
      * ends the program where it happens, so it has no failure edges and
      * leaves no panic status for its caller. */
     bool fast;
+    /* A panic handler of this module can be active while the function runs,
+     * so every failure point takes a failure edge that reaches it. */
+    bool recovered;
 } XrLirFunctionSpec;
 typedef struct XrLirEdge {
     XrLirBlock target;

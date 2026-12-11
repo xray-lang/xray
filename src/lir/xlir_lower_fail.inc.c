@@ -44,7 +44,8 @@ static bool lower_fail_admitted(const LowerFunction *f, uint32_t b) {
             if (function->blocks[block].instructions[i].view.op == XR_LIR_CELL_NEW) return false;
     /* A test with an automatic deadline checks it on its own exits, which a
      * failure landing does not reach. */
-    return !f->source->blocks[b].frontier && !function->cleanup_owner && !function->strict_utf8 &&
+    /* A landing runs active cleanup code only where a handler can be active. */
+    return (!f->source->blocks[b].frontier || f->owner->recovery) && !function->cleanup_owner && !function->strict_utf8 &&
         !function->test_error_boundary && !function->generator && !f->local_tasks && !f->array_cells.count &&
         !f->deadline_checks;
 }
@@ -115,6 +116,16 @@ static bool lower_fail_split(LowerFunction *f, uint32_t b, uint32_t error, Lower
             released[release_count] = owners->values[a];
             types[++release_count] = owners->types[a];
         }
+    uint32_t frontier = f->source->blocks[b].frontier;
+    uint32_t handler = lower_recovery_handler(c, f->source, b);
+    uint32_t target = handler ? f->source->blocks[handler].frontier : 0;
+    /* An owner the try body did not create could still be used after the
+     * handler, under a name only the normal path defines. */
+    if (handler && release_count) {
+        xr_free(types);
+        xr_free(released);
+        return lower_unsupported(c, "panic handler landing with live owners");
+    }
     bool added = lower_build(c, xr_lir_add_block(c->module, f->function, owners->types, owners->count, &normal)) &&
         lower_build(c, xr_lir_add_block(c->module, f->function, types, release_count + 1, &failure));
     XrLirValue status = {0}, delivered = {0};
@@ -124,7 +135,9 @@ static bool lower_fail_split(LowerFunction *f, uint32_t b, uint32_t error, Lower
         .source=source};
     bool emitted = added && lower_build(c, xr_lir_emit_value(c->module, entry, &read, &status)) &&
         lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &delivered)) &&
-        lower_build(c, xr_lir_set_terminator(c->module, entry, &branch));
+        lower_build(c, xr_lir_set_terminator(c->module, entry, &branch)) &&
+        lower_recovery_role(f, entry, frontier) && lower_recovery_role(f, failure, frontier) &&
+        lower_recovery_unwind(f, failure, frontier, target);
     xr_free(released);
     if (!emitted) {
         xr_free(types);
@@ -154,7 +167,8 @@ static bool lower_fail_split(LowerFunction *f, uint32_t b, uint32_t error, Lower
     }
     XrLirInstruction leave = {.op=XR_LIR_FAIL_RETURN,.type=XR_LIR_UNIT,.operands=&delivered,.operand_count=1,
         .source=source};
-    if (!lower_build(c, xr_lir_set_terminator(c->module, failure, &leave))) return false;
+    if (handler ? !lower_recovery_landing(f, b, failure, delivered, handler) :
+            !lower_build(c, xr_lir_set_terminator(c->module, failure, &leave))) return false;
     if (owners->count) {
         lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);
         lower_guard_forward(owners, f->current, f->cell_count);
@@ -195,7 +209,8 @@ static bool lower_fail_call_blocks(LowerFunction *f) {
         bool implicit = xr_xir_compile_specialization_suspend(f->owner->request->closed,
             (uint32_t)(f->source - f->owner->source->functions), &suspend) != XR_XIR_OK ||
             suspend != XR_XIR_EFFECT_NONE;
-        for (uint32_t b = 0; b < f->source->block_count && !implicit; ++b) implicit = f->source->blocks[b].frontier != 0;
+        for (uint32_t b = 0; b < f->source->block_count && !implicit && !f->owner->recovery; ++b)
+            implicit = f->source->blocks[b].frontier != 0;
         for (uint32_t p = 0; p < f->source->parameter_count && !implicit; ++p) {
             const XrXirTypeNode *node = xr_xir_type_node(types, f->source->parameters[p]);
             implicit = node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE);
@@ -259,6 +274,9 @@ static bool lower_fail_invoke_dispatch(LowerFunction *f, uint32_t b, XrLirInstru
     /* The startup entry publishes or reports its module's error directly. */
     if (f->function.id == c->module->startup_entry || function->initializer_module ||
         !lower_fail_call_blocks(f) || !lower_fail_admitted(f, b)) return true;
+    /* Its landing would leave without the cleanup code or the handler. */
+    if (c->recovery && (f->source->blocks[b].frontier || lower_recovery_handler(c, f->source, b)))
+        return lower_unsupported(c, "business-error call with active cleanup or a panic handler");
     XrLirBlock handler = call->edges[1].target;
     const XrLirBlockData *target = &function->blocks[handler.id - 1];
     uint32_t count = target->parameter_count;

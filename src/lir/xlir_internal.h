@@ -82,7 +82,8 @@ static inline XrLirOp xr_lir_internal_failure_release(const XrLirModule *m, XrLi
     if (type == XR_LIR_STRING) return XR_LIR_STRING_DROP;
     if (type == XR_LIR_SET_I64) return XR_LIR_SET_DROP;
     if (xr_lir_map_element(type)) return XR_LIR_MAP_DROP;
-    if (xr_lir_channel_endpoint(type) || xr_lir_iterator_handle(type) || xr_lir_channel_pair(m, type))
+    if (xr_lir_channel_endpoint(type) || xr_lir_iterator_handle(type) || xr_lir_channel_pair(m, type) ||
+        xr_lir_failure_snapshot(type))
         return XR_LIR_VALUE_DROP;
     return XR_LIR_OP_INVALID;
 }
@@ -117,6 +118,7 @@ typedef struct XrLirFunctionData {
     bool cannot_fail; /* Declared summary. */
     bool may_fail; /* Verified fact, published with the finished module. */
     bool fast; /* Runs only outside every recovery boundary. */
+    bool recovered; /* A panic handler of this module can be active while it runs. */
     XrLirType generator;
     uint32_t entry;
     XrLirBlockData *blocks;
@@ -432,6 +434,7 @@ XR_FUNC bool xr_lir_internal_callable_persistent(const XrLirModule *, const XrLi
 /* The constructor receives facts from the same scope-verification pass. This
  * is not an alternate admission path or a caller-selectable trust flag. */
 XR_FUNC XrLirStatus xr_lir_internal_finish_verify(XrLirModule *, XrLirDiagnostic *);
+XR_FUNC bool xr_lir_internal_recovery_unlanded(const XrLirModule *, XrLirSource *, XrLirStatus *);
 /* Current block ownership before adding a synthetic successor. The destination
  * has one zeroed entry per SSA value and receives one for each live owner. */
 XR_FUNC void xr_lir_internal_block_live_owners(const XrLirModule *, const XrLirFunctionData *,

@@ -420,3 +420,13 @@ XR_LIR_OP(FAIL_DOUBLE, "fail_double", 2)
  * Enter borrows the error; bits names its error metadata literal. */
 XR_LIR_OP(REPLACED_ERROR_ENTER, "replaced_error_enter", 1)
 XR_LIR_OP(REPLACED_ERROR_LEAVE, "replaced_error_leave", 0)
+/* Sets the recovery count of the running code to the count at its
+ * function's entry plus bits: the panic handlers around this point. */
+XR_LIR_OP(RECOVERY_SET, "recovery_set", 0)
+/* A failure landing runs the cleanup calls between begin and end only when
+ * its status is not fatal, with the failure set aside meanwhile. */
+XR_LIR_OP(UNWIND_BEGIN, "unwind_begin", 0)
+XR_LIR_OP(UNWIND_END, "unwind_end", 0)
+/* A panic handler's first operation takes the pending panic: its PanicInfo,
+ * or nothing when the type is unit. */
+XR_LIR_OP(PANIC_TAKE, "panic_take", 0)

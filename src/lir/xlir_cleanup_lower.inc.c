@@ -437,7 +437,9 @@ static bool lower_cleanup_unwind(LowerFunction *f, XrLirBlock block, uint32_t fr
     bool ordinary_cleanup = false;
     while (frontier != target) {
         uint32_t parent, handler;
-        if (xr_xir_cleanup_frontier(f->source, frontier, &parent, &handler) != XR_XIR_OK || handler)
+        /* A registration inside a try body leaves normally as any other. */
+        if (xr_xir_cleanup_frontier(f->source, frontier, &parent, &handler) != XR_XIR_OK ||
+            (handler && !f->owner->recovery))
             return lower_unsupported(f->owner, "invalid synchronous cleanup frontier");
         const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
         if (lower_directory_cleanup_call(f->owner, (uint32_t)registration->immediate)) {

@@ -76,7 +76,7 @@ static bool c_value_mark(LirC *c, uint8_t *needed, size_t count, XrLirType type)
      * without the Channel pair whose layout would otherwise bring it in. */
     if ((type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE || type==XR_LIR_STRING || xr_lir_atomic_handle(type) ||
         xr_lir_iterator_handle(type) || xr_lir_channel_endpoint(type) || xr_lir_map_element(type) ||
-        type==XR_LIR_SET_I64 || type >= XR_LIR_TYPE_COUNT)
+        xr_lir_failure_snapshot(type) || type==XR_LIR_SET_I64 || type >= XR_LIR_TYPE_COUNT)
         needed[type] = 1;
     return true;
 }

@@ -1,0 +1,303 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://xray-lang.org
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xlir_lower_recovery.inc.c - Panic handlers in programs that own their process
+ *
+ * A try body with a panic handler is a recovery boundary. The recovery count
+ * of the running code is the number of handlers around it; at zero a panic
+ * ends the program where it happens. A function sets the count relative to
+ * the count at its entry: on entering a block whose handlers differ from a
+ * predecessor's, and back to the entry count before it returns.
+ *
+ * A failure inside a boundary is published first and then lands: the
+ * landing releases the owners its edge delivered, runs the cleanup code
+ * between the point and the handler's frontier with the failure set aside,
+ * and enters the handler on a panic. Any other status, and a failure outside
+ * every handler of the function, runs the remaining cleanup code and leaves
+ * with the status.
+ *
+ * Every function a handler can be active in takes failure edges for all of
+ * its failure points; the LIR verifier rejects one that does not.
+ */
+
+static bool lower_block_state_parameter(const LowerFunction *, uint32_t block, uint32_t cell);
+
+/* The handler a panic in block B enters, or 0. A block that cannot panic
+ * has none in effect. */
+static uint32_t lower_recovery_handler(const Lower *c, const XrXirFunction *f, uint32_t b) {
+    const XrXirBlock *block = &f->blocks[b];
+    return c->recovery && block->panic && !lower_unreachable_panic_handler(c, f, block) ? block->panic : 0;
+}
+
+/* The number of handlers around block B. A handler block lies inside the
+ * try bodies around its own try. */
+static uint32_t lower_recovery_depth(const XrXirFunction *f, uint32_t b) {
+    uint32_t depth = 0;
+    for (uint32_t h = f->blocks[b].panic; h && h < f->block_count && depth < f->block_count; h = f->blocks[h].panic)
+        ++depth;
+    return depth;
+}
+
+static bool lower_recovery_live(const Lower *c, const XrXirFunction *f) {
+    for (uint32_t b = 0; b < f->block_count; ++b)
+        if (f->blocks[b].panic && !lower_unreachable_panic_handler(c, f, &f->blocks[b])) return true;
+    return false;
+}
+
+/* The function an operation names, or UINT32_MAX. */
+static uint32_t lower_recovery_callee(const Lower *c, const XrXirInstruction *op) {
+    bool named = op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE || op->op == XR_XIR_FUNCTION_REF ||
+        op->op == XR_XIR_CLEANUP_REGISTER || xr_xir_op_is_spawn(op->op);
+    return named && op->immediate >= 0 && (uint64_t)op->immediate < c->source->function_count ?
+        (uint32_t)op->immediate : UINT32_MAX;
+}
+
+/* Visits the functions ROOTS reach through the functions they name, marking
+ * each in SEEN. */
+static bool lower_recovery_reach(Lower *c, uint8_t *seen, uint32_t *queue, uint32_t queued) {
+    for (uint32_t head = 0; head < queued; ++head) {
+        const XrXirFunction *f = &c->source->functions[queue[head]];
+        for (uint32_t i = 0; i < f->instruction_count; ++i) {
+            uint32_t callee = lower_recovery_callee(c, &f->instructions[i]);
+            if (callee == UINT32_MAX || seen[callee]) continue;
+            seen[callee] = 1;
+            queue[queued++] = callee;
+        }
+    }
+    return true;
+}
+
+/* Decides, before admission, whether a program that owns its process has a
+ * panic handler it can reach, and which functions a handler can be active
+ * in: those with one, and everything they name. A function value called
+ * there can be any function the program takes the value of. */
+static bool lower_recovery_plan(Lower *c, const uint32_t *roots, uint32_t root_count) {
+    uint32_t count = c->source->function_count;
+    if (!c->fast || !count) return true;
+    uint8_t *seen = lower_alloc(c, count, 1);
+    uint32_t *queue = lower_alloc(c, count, sizeof(*queue));
+    c->recovered = lower_alloc(c, count, 1);
+    bool good = seen && queue && c->recovered;
+    uint32_t queued = 0;
+    for (uint32_t r = 0; good && r < root_count; ++r)
+        if (roots[r] < count && !seen[roots[r]]) seen[roots[r]] = 1, queue[queued++] = roots[r];
+    if (good) good = lower_recovery_reach(c, seen, queue, queued);
+    queued = 0;
+    bool indirect = false;
+    for (uint32_t f = 0; good && f < count; ++f)
+        if (seen[f] && lower_recovery_live(c, &c->source->functions[f]))
+            c->recovered[f] = 1, queue[queued++] = f;
+    if (good && queued) {
+        c->recovery = true;
+        c->fast = false;
+        good = lower_recovery_reach(c, c->recovered, queue, queued);
+        for (uint32_t f = 0; good && f < count && !indirect; ++f) {
+            const XrXirFunction *body = &c->source->functions[f];
+            for (uint32_t i = 0; c->recovered[f] && i < body->instruction_count && !indirect; ++i)
+                indirect = body->instructions[i].op == XR_XIR_CALL_INDIRECT ||
+                    body->instructions[i].op == XR_XIR_INVOKE_INDIRECT;
+        }
+        queued = 0;
+        for (uint32_t f = 0; good && indirect && f < count; ++f) {
+            const XrXirFunction *body = &c->source->functions[f];
+            for (uint32_t i = 0; seen[f] && i < body->instruction_count; ++i) {
+                const XrXirInstruction *op = &body->instructions[i];
+                uint32_t target = op->op == XR_XIR_FUNCTION_REF ? lower_recovery_callee(c, op) : UINT32_MAX;
+                if (target != UINT32_MAX && !c->recovered[target])
+                    c->recovered[target] = 1, queue[queued++] = target;
+            }
+        }
+        if (good && queued) good = lower_recovery_reach(c, c->recovered, queue, queued);
+    }
+    xr_free(seen);
+    xr_free(queue);
+    return good;
+}
+
+/* Marks the lowered functions a handler can be active in, and refuses a
+ * program in which one of them still fails without a failure edge. Cleanup
+ * bodies keep their own proof that they cannot panic. */
+static bool lower_recovery_mark(Lower *c) {
+    if (!c->recovery) return true;
+    for (uint32_t f = 0; f < c->source->function_count; ++f) {
+        if (!c->recovered[f] || !c->active[f] || !c->functions[f].id ||
+            c->source->declarations->functions[f].cleanup_owner) continue;
+        XrLirFunctionData *data = &c->module->functions[c->functions[f].id - 1];
+        if (data->kind == XR_LIR_FUNCTION_DEFINITION) data->recovered = true;
+    }
+    XrLirSource source = {0};
+    XrLirStatus status = XR_LIR_OK;
+    if (xr_lir_internal_recovery_unlanded(c->module, &source, &status)) {
+        lower_error_source(c, XR_LIR_UNSUPPORTED, "failure point where a panic handler can be active, without "
+            "a failure edge, is not supported by LIR lowering yet", &source);
+        return false;
+    }
+    return status == XR_LIR_OK || lower_build(c, status);
+}
+
+/* Whether block B sets the recovery count on entry: a predecessor has other
+ * handlers around it. A handler block is entered only by its landings,
+ * which set the count themselves. */
+static bool lower_recovery_entry(LowerFunction *f, uint32_t b) {
+    Lower *c = f->owner;
+    if (!c->recovery) return false;
+    if (!f->recovery_entries) {
+        f->recovery_entries = lower_alloc(c, (size_t)f->source->block_count + 1, 1);
+        if (!f->recovery_entries) return false;
+        f->recovery_entries[f->source->block_count] = 1;
+        for (uint32_t a = 0; a < f->source->block_count; ++a) {
+            if (!f->reachable[a]) continue;
+            const XrXirInstruction *term = lower_term(c, f->source, a);
+            if (!term) return false;
+            uint32_t depth = lower_recovery_depth(f->source, a);
+            for (uint32_t e = 0; e < lower_edge_count(c, f->source, term); ++e) {
+                uint32_t target = term->targets[e];
+                if (target < f->source->block_count && lower_recovery_depth(f->source, target) != depth)
+                    f->recovery_entries[target] |= 1;
+            }
+        }
+    }
+    return (f->recovery_entries[b] & 1) != 0;
+}
+
+/* Every handler block is entered by at least one landing: a try body whose
+ * failure points all leave without a failure edge cannot reach it yet. */
+static bool lower_recovery_handlers_landed(LowerFunction *f) {
+    Lower *c = f->owner;
+    if (!c->recovery) return true;
+    for (uint32_t b = 0; b < f->source->block_count; ++b) {
+        const XrXirBlock *block = &f->source->blocks[b];
+        if (!f->reachable[b] || !block->count || f->source->instructions[block->first].op != XR_XIR_PANIC_CATCH)
+            continue;
+        if (!f->recovery_entries || !(f->recovery_entries[b] & 2))
+            return lower_unsupported(c, "panic handler whose try body fails only without a failure edge");
+    }
+    return true;
+}
+
+static bool lower_recovery_set(LowerFunction *f, XrLirBlock block, uint32_t depth) {
+    Lower *c = f->owner;
+    if (depth > UINT16_MAX) return lower_unsupported(c, "panic handlers nested too deeply");
+    XrLirInstruction set = {.op=XR_LIR_RECOVERY_SET,.type=XR_LIR_UNIT,.bits=depth,.source=lower_source(c)};
+    return lower_build(c, xr_lir_emit_effect(c->module, block, &set));
+}
+
+/* Runs the cleanup code from FRONTIER down to TARGET in a landing, between
+ * the bracket that skips it for a fatal status. */
+static bool lower_recovery_unwind(LowerFunction *f, XrLirBlock block, uint32_t frontier, uint32_t target) {
+    Lower *c = f->owner;
+    if (frontier == target) return true;
+    XrLirInstruction begin = {.op=XR_LIR_UNWIND_BEGIN,.type=XR_LIR_UNIT,.source=lower_source(c)};
+    XrLirInstruction end = {.op=XR_LIR_UNWIND_END,.type=XR_LIR_UNIT,.source=lower_source(c)};
+    if (!lower_build(c, xr_lir_emit_effect(c->module, block, &begin))) return false;
+    while (frontier != target) {
+        uint32_t parent = 0, handler = 0;
+        if (xr_xir_cleanup_frontier(f->source, frontier, &parent, &handler) != XR_XIR_OK)
+            return lower_unsupported(c, "invalid cleanup frontier on a failure landing");
+        const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
+        if (lower_directory_cleanup_call(c, (uint32_t)registration->immediate) ||
+            lower_iterator_cleanup_helper(c, (uint32_t)registration->immediate))
+            return lower_unsupported(c, "failure landing through a directory or iterator cleanup");
+        for (uint32_t a = 0; a < registration->args[1]; ++a) {
+            XrXirType type = xr_xir_operand_type(f->source, f->source->operands[registration->args[0] + a]);
+            if (!lower_cleanup_scalar(type))
+                return lower_unsupported(c, "failure landing through a cleanup that captures a binding or owner");
+        }
+        if (!lower_cleanup_call(f, block, frontier)) return false;
+        frontier = parent;
+    }
+    return lower_build(c, xr_lir_emit_effect(c->module, block, &end));
+}
+
+static bool lower_recovery_role(LowerFunction *f, XrLirBlock block, uint32_t frontier) {
+    return !frontier || lower_build(f->owner,
+        xr_lir_internal_cleanup_block(f->owner->module, block, lower_cleanup_role(f, frontier), 0, NULL, 0));
+}
+
+/* Ends the landing FAILURE of a point in block B, whose cleanup code up to
+ * the handler's frontier has run, with STATUS: a panic enters the handler
+ * with the Cell states of the point; any other status runs the rest of the
+ * cleanup code and leaves. */
+static bool lower_recovery_landing(LowerFunction *f, uint32_t b, XrLirBlock failure, XrLirValue status,
+    uint32_t handler) {
+    Lower *c = f->owner;
+    XrLirSource source = lower_source(c);
+    uint32_t target = f->source->blocks[handler].frontier;
+    if (f->phis[handler] || f->source->instructions[f->source->blocks[handler].first].op != XR_XIR_PANIC_CATCH)
+        return lower_unsupported(c, "panic handler without its catch at the start");
+    (void)lower_recovery_entry(f, handler);
+    if (!f->recovery_entries) return false;
+    f->recovery_entries[handler] |= 2;
+    uint32_t count = 0;
+    for (uint32_t cell = 0; cell < f->cell_count; ++cell)
+        if (lower_block_state_parameter(f, handler, cell)) {
+            if (xr_lir_block_owner_type(c->module, f->cell_types[cell]))
+                return lower_unsupported(c, "panic handler reads an owner binding the try body can change");
+            if (!f->current[cell].id) return lower_unsupported(c, "panic handler reads a binding without a state");
+            ++count;
+        }
+    XrLirValue *states = lower_alloc(c, count + 1, sizeof(*states));
+    if (!states) return false;
+    count = 0;
+    for (uint32_t cell = 0; cell < f->cell_count; ++cell)
+        if (lower_block_state_parameter(f, handler, cell)) states[count++] = f->current[cell];
+    XrLirType u8 = XR_LIR_U8;
+    XrLirBlock dispatch = {0}, take = {0}, rest = {0};
+    XrLirValue received = {0}, panic = {0}, compare[2] = {{0}};
+    XrLirInstruction constant = {.op=XR_LIR_CONST,.type=XR_LIR_U8,.bits=2,.source=source};
+    XrLirInstruction test = {.op=XR_LIR_ICMP,.type=XR_LIR_I1,.predicate=XR_LIR_EQ,.operands=compare,
+        .operand_count=2,.source=source};
+    XrLirInstruction enter = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.source=source};
+    XrLirInstruction forward = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.edges={{0}},.source=source};
+    XrLirInstruction leave = {.op=XR_LIR_FAIL_RETURN,.type=XR_LIR_UNIT,.operands=&received,.operand_count=1,
+        .source=source};
+    bool good = lower_build(c, xr_lir_add_block(c->module, f->function, &u8, 1, &dispatch)) &&
+        lower_build(c, xr_lir_add_block(c->module, f->function, NULL, 0, &take)) &&
+        lower_build(c, xr_lir_add_block(c->module, f->function, NULL, 0, &rest)) &&
+        lower_recovery_role(f, dispatch, target) && lower_recovery_role(f, take, target) &&
+        lower_recovery_role(f, rest, target);
+    forward.edges[0] = (XrLirEdge){dispatch, &status, 1};
+    good = good && lower_build(c, xr_lir_set_terminator(c->module, failure, &forward)) &&
+        lower_build(c, xr_lir_block_parameter(c->module, dispatch, 0, &received));
+    compare[0] = received;
+    good = good && lower_build(c, xr_lir_emit_value(c->module, dispatch, &constant, &compare[1])) &&
+        lower_build(c, xr_lir_emit_value(c->module, dispatch, &test, &panic));
+    XrLirInstruction branch = {.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&panic,.operand_count=1,
+        .edge_count=2,.edges={{.target=take},{.target=rest}},.source=source};
+    enter.edges[0] = (XrLirEdge){f->blocks[handler], states, count};
+    good = good && lower_build(c, xr_lir_set_terminator(c->module, dispatch, &branch)) &&
+        lower_recovery_set(f, take, lower_recovery_depth(f->source, handler)) &&
+        lower_build(c, xr_lir_set_terminator(c->module, take, &enter)) &&
+        lower_recovery_set(f, rest, 0) && lower_recovery_unwind(f, rest, target, 0) &&
+        lower_build(c, xr_lir_set_terminator(c->module, rest, &leave));
+    xr_free(states);
+    (void)b;
+    return good;
+}
+
+/* A handler's catch takes the pending panic, as its PanicInfo when bound. */
+static bool lower_recovery_take(LowerFunction *f, uint32_t b, const XrXirInstruction *op, uint32_t result) {
+    Lower *c = f->owner;
+    if (!c->recovery || op != &f->source->instructions[f->source->blocks[b].first])
+        return lower_unsupported(c, "panic catch outside a handler's start");
+    XrLirType type = op->type == XR_XIR_UNIT ? XR_LIR_UNIT : lower_type(c, op->type);
+    if (type != XR_LIR_UNIT && type != XR_LIR_PANIC_INFO) return lower_unsupported(c, "panic catch binding type");
+    XrLirInstruction take = {.op=XR_LIR_PANIC_TAKE,.type=type,.source=lower_source(c)};
+    return type == XR_LIR_UNIT ? lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &take)) :
+        lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &take, &f->values[result]));
+}
+
+/* A function leaves with the recovery count it was entered with. A panic
+ * that is not a failure point cannot reach a handler yet. */
+static bool lower_recovery_exit(LowerFunction *f, uint32_t b, const XrXirInstruction *term) {
+    Lower *c = f->owner;
+    if (!c->recovery) return true;
+    bool inside = lower_recovery_depth(f->source, b) != 0;
+    if (term->op == XR_XIR_PANIC_ERROR && (inside || f->source->blocks[b].frontier))
+        return lower_unsupported(c, "panic that is not a failure point inside a handler or cleanup");
+    if (!inside || (term->op != XR_XIR_RETURN && term->op != XR_XIR_THROW)) return true;
+    return lower_recovery_set(f, f->blocks[b], 0);
+}

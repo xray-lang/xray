@@ -1376,8 +1376,10 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
     XrtExec *exec = xrt_exec_boundary();
     const uint32_t outer = exec->recovery;
     struct XrtReplacedError *const outer_replaced = exec->replaced;
+    struct XrtUnwind *const outer_unwinding = exec->unwinding;
     exec->recovery = t->recovery;
     exec->replaced = NULL;
+    exec->unwinding = NULL;
     if (XR_UNLIKELY(t->replaced_parked)) {
         t->replaced_parked = false;
         exec->replaced = xrt_replaced_errors_unpark(t);
@@ -1401,8 +1403,11 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
             exec->replaced = NULL;
         } else xrt_replaced_errors_drop(exec, NULL);
     }
+    /* A failure landing never suspends while it runs cleanup code. */
+    XR_CHECK(!exec->unwinding, "a task step leaves every unwind it began");
     exec->recovery = outer;
     exec->replaced = outer_replaced;
+    exec->unwinding = outer_unwinding;
     if (t->own_frame_root) XR_CHECK(dispatch_bind_frames(dispatch, dispatch->idle_frames) == &t->frame_root,
         "a task step restores its native frame binding");
     dispatch->task = NULL;

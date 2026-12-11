@@ -21,7 +21,7 @@ fn main() {
         }
         print("unreachable")
     } catch panic (p) {
-        print("caught", p.code)
+        print("caught ${p.code}")
     }
     tx.send(1)
     print("done")

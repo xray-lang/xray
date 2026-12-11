@@ -413,11 +413,13 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
      * in flight behind. */
     const uint32_t recovery = loop.exec.recovery;
     struct XrtReplacedError *const replaced = loop.exec.replaced;
+    struct XrtUnwind *const unwinding = loop.exec.unwinding;
     bind_execution(&loop);
     if (XRT_SETJMP(target) != 0) {
         landing_receive(&loop);
         loop.exec.recovery = recovery;
         xrt_replaced_errors_drop(&loop.exec, replaced);
+        xrt_unwinds_drop(&loop.exec, unwinding);
         landing_restore(tasks,depth);
         if (mask) *mask = previous_mask;
         if (!caught(context, failure)) {
@@ -479,6 +481,14 @@ XR_FUNCDEF XrtStatus xrt_failure_status(const XrtExecutionFailure *failure) {
 }
 
 static XR_NORET void panic_fatal(XrtExecutionBinding *, const XrtExec *);
+static XR_NORET void unwind_fault(XrtExecutionBinding *, const XrtExec *);
+/* A failure a landing set aside while the cleanup code it runs is active. */
+typedef struct XrtUnwind {
+    struct XrtUnwind *previous;
+    XrtExecutionFailure failure;
+    XrtStatus status;
+    uint32_t recovery;
+} XrtUnwind;
 /* A panic in cleanup code that runs because the task's cancellation is
  * unwinding is a double fault wherever it happens. */
 static bool cancellation_unwinding(const XrtExecutionBinding *binding) {
@@ -491,10 +501,63 @@ XR_FUNCDEF XrtStatus xrt_fail_publish(XrtExec *exec, XrtExecutionFailure owned) 
         "a context holds one pending failure until its receiver takes it");
     *binding->failure = owned;
     exec->status = xrt_failure_status(&owned);
+    /* Only a recovery boundary entered inside the cleanup code takes it. */
+    if (XR_UNLIKELY(exec->unwinding != NULL) && exec->recovery <= exec->unwinding->recovery)
+        unwind_fault(binding, exec);
     if (XR_UNLIKELY(exec->status == XRT_STATUS_PANIC) && (!exec->recovery ||
             (cancellation_unwinding(binding) && binding->tasks->owns_process)))
         panic_fatal(binding, exec);
     return exec->status;
+}
+
+XRAY_API bool xrt_unwind_begin(XrtExec *exec) {
+    XrtExecutionBinding *binding = exec_binding(exec);
+    XR_CHECK(binding && binding->failure && exec->status != XRT_STATUS_OK && exec->status != XRT_STATUS_ERROR,
+        "a failure landing sets aside the failure it received");
+    if (exec->status == XRT_STATUS_FATAL) return false;
+    XrtUnwind *entry = xr_malloc(sizeof(*entry));
+    XR_CHECK(entry, "a failure landing records the failure it sets aside");
+    *entry = (XrtUnwind){exec->unwinding, *binding->failure, exec->status, exec->recovery};
+    *binding->failure = (XrtExecutionFailure){0};
+    exec->status = XRT_STATUS_OK;
+    exec->unwinding = entry;
+    return true;
+}
+XRAY_API void xrt_unwind_end(XrtExec *exec) {
+    XrtExecutionBinding *binding = exec_binding(exec);
+    XrtUnwind *entry = exec->unwinding;
+    XR_CHECK(binding && binding->failure && entry && exec->status == XRT_STATUS_OK &&
+        exec->recovery == entry->recovery, "a failure landing ends the unwind it began");
+    exec->unwinding = entry->previous;
+    *binding->failure = entry->failure;
+    exec->status = entry->status;
+    xr_free(entry);
+}
+XR_FUNC void xrt_unwinds_drop(XrtExec *exec, struct XrtUnwind *kept) {
+    while (exec->unwinding && exec->unwinding != kept) {
+        XrtUnwind *entry = exec->unwinding;
+        exec->unwinding = entry->previous;
+        xrt_execution_failure_drop(&entry->failure);
+        xr_free(entry);
+    }
+}
+XRAY_API XrtManagedHeader *xrt_panic_take(XrtExec *exec) {
+    XrtExecutionBinding *binding = exec_binding(exec);
+    XR_CHECK(binding && binding->tasks && exec->status == XRT_STATUS_PANIC,
+        "a panic handler takes the pending panic");
+    XrtExecutionFailure failure = {0};
+    xrt_exec_take(exec, &failure);
+    XrtManagedHeader *info = NULL;
+    XrtManagedStatus status = xrt_task_failure_snapshot(binding->tasks, xrt_task_failure_result(&failure), &info);
+    xrt_execution_failure_drop(&failure);
+    XR_CHECK(status == XRT_MANAGED_OK, "a caught panic's PanicInfo is allocated");
+    return info;
+}
+XRAY_API void xrt_panic_discard(XrtExec *exec) {
+    XR_CHECK(exec && exec->status == XRT_STATUS_PANIC, "a panic handler takes the pending panic");
+    XrtExecutionFailure failure = {0};
+    xrt_exec_take(exec, &failure);
+    xrt_execution_failure_drop(&failure);
 }
 
 XR_FUNC void xrt_execution_observe_fatal(XrtFatalObserver observer, void *context) {
@@ -2080,14 +2143,18 @@ static void panic_format(const XrtSourceMap *map, const XrtExecutionFailure *fai
         (void)xrt_io_write(2, fallback, sizeof(fallback) - 1);
     }
 }
-/* A double fault reports the panic under its own tag. */
-static int fatal_cleanup_write(void *context, const void *bytes, size_t length) {
-    static const char uncaught[] = "[Uncaught Panic]", fatal[] = "[Fatal Cleanup]";
-    bool *first = context;
-    if (*first) {
-        *first = false;
+/* A double fault reports each panic under its own tag. */
+typedef struct PanicRelabel {
+    const char *tag;
+    bool first;
+} PanicRelabel;
+static int panic_relabel_write(void *context, const void *bytes, size_t length) {
+    static const char uncaught[] = "[Uncaught Panic]";
+    PanicRelabel *relabel = context;
+    if (relabel->first) {
+        relabel->first = false;
         if (length >= sizeof(uncaught) - 1 && !memcmp(bytes, uncaught, sizeof(uncaught) - 1)) {
-            if (!panic_write(NULL, fatal, sizeof(fatal) - 1)) return 0;
+            if (!panic_write(NULL, relabel->tag, strlen(relabel->tag))) return 0;
             bytes = (const char *)bytes + sizeof(uncaught) - 1;
             length -= sizeof(uncaught) - 1;
         }
@@ -2107,8 +2174,8 @@ static XR_NORET void panic_fatal(XrtExecutionBinding *binding, const XrtExec *ex
      * fault. One that a business error's propagation is running replaces
      * that error, which the report names. */
     if (cancellation_unwinding(binding)) {
-        bool first = true;
-        panic_format(&binding->map, binding->failure, &(XrValueFormatSink){&first, fatal_cleanup_write});
+        PanicRelabel fatal = {"[Fatal Cleanup]", true};
+        panic_format(&binding->map, binding->failure, &(XrValueFormatSink){&fatal, panic_relabel_write});
         static const char prior[] = "[Prior Cancellation]\n";
         (void)xrt_io_write(2, prior, sizeof(prior) - 1);
         _Exit(XR_ERROR_CORE_DEFER_THROW_EXIT);
@@ -2121,6 +2188,30 @@ static XR_NORET void panic_fatal(XrtExecutionBinding *binding, const XrtExec *ex
     }
     if (binding->fatal_observer) binding->fatal_observer(binding->fatal_context, binding->failure);
     _Exit(1);
+}
+
+static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFailure *failure);
+/* A failure that would leave cleanup code a landing runs is a double fault:
+ * a panic reports itself and the failure being unwound, and the process
+ * ends without running more Xray code. Any other failure ends it as it
+ * would at its root. */
+static XR_NORET void unwind_fault(XrtExecutionBinding *binding, const XrtExec *exec) {
+    if (exec->status != XRT_STATUS_PANIC) native_failure_exit(&binding->map, binding->failure);
+    static _Atomic(bool) claimed;
+    if (atomic_exchange_explicit(&claimed, true, memory_order_acq_rel))
+        for (;;) xr_time_sleep_ms(1000);
+    (void)xrt_io_flush_stdout();
+    PanicRelabel fatal = {"[Fatal Cleanup]", true};
+    panic_format(&binding->map, binding->failure, &(XrValueFormatSink){&fatal, panic_relabel_write});
+    const XrtUnwind *prior = exec->unwinding;
+    if (prior->status == XRT_STATUS_CANCEL) {
+        static const char cancelled[] = "[Prior Cancellation]\n";
+        (void)xrt_io_write(2, cancelled, sizeof(cancelled) - 1);
+    } else {
+        PanicRelabel previous = {"[Prior Panic]", true};
+        panic_format(&binding->map, &prior->failure, &(XrValueFormatSink){&previous, panic_relabel_write});
+    }
+    _Exit(XR_ERROR_CORE_DEFER_THROW_EXIT);
 }
 
 static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFailure *failure) {

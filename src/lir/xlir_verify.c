@@ -1448,7 +1448,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_CLASS_FIELD &&
         v->op != XR_LIR_CLASS_IS &&
         v->op != XR_LIR_PANIC_ERROR && v->op != XR_LIR_UNCAUGHT_ERROR &&
-        v->op != XR_LIR_REPLACED_ERROR_ENTER && v->op != XR_LIR_ARITHMETIC_PANIC &&
+        v->op != XR_LIR_REPLACED_ERROR_ENTER && v->op != XR_LIR_RECOVERY_SET && v->op != XR_LIR_ARITHMETIC_PANIC &&
         v->op != XR_LIR_SUM_NEW && v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE &&
         v->op != XR_LIR_HOST_PATH_BOOL &&
         v->op != XR_LIR_HOST_FILE_OPEN_WRITE && v->op != XR_LIR_HOST_FILE_CLOSE && v->op != XR_LIR_HOST_FILE_WRITE &&
@@ -1490,6 +1490,17 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
          v->op != XR_LIR_GUARDED_UNIT_CALL && v->callee) ||
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))
         goto invalid;
+    if (v->op == XR_LIR_RECOVERY_SET || v->op == XR_LIR_UNWIND_BEGIN || v->op == XR_LIR_UNWIND_END ||
+        v->op == XR_LIR_PANIC_TAKE) {
+        if (v->edge_count || v->operand_count) goto invalid;
+        if (v->op == XR_LIR_PANIC_TAKE) {
+            if (v->bits || (v->type != XR_LIR_UNIT && v->type != XR_LIR_PANIC_INFO)) goto invalid;
+            return XR_LIR_OK;
+        }
+        if (v->type != XR_LIR_UNIT ||
+            (v->op == XR_LIR_RECOVERY_SET ? v->bits > UINT16_MAX : v->bits != 0)) goto invalid;
+        return XR_LIR_OK;
+    }
     if (v->op == XR_LIR_FAIL_STATUS || v->op == XR_LIR_FAIL_DOUBLE ||
         v->op == XR_LIR_FAIL_BR || v->op == XR_LIR_FAIL_RETURN) {
         bool value = v->op == XR_LIR_FAIL_STATUS || v->op == XR_LIR_FAIL_DOUBLE;

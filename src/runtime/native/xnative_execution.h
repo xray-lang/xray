@@ -414,6 +414,7 @@ XR_FUNC bool xrt_replaced_error_format(const XrtErrorSnapshot *, const struct Xr
 typedef struct XrtReplacedError XrtReplacedError;
 /* Drops the errors in flight above kept, which a failed step left behind. */
 XR_FUNC void xrt_replaced_errors_drop(XrtExec *, XrtReplacedError *kept);
+XR_FUNC void xrt_unwinds_drop(XrtExec *, struct XrtUnwind *kept);
 /* A task suspended with errors in flight parks them until its next step. */
 XR_FUNC void xrt_replaced_errors_park(const void *task, XrtReplacedError *);
 XR_FUNC XrtReplacedError *xrt_replaced_errors_unpark(const void *task);

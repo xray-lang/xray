@@ -16,7 +16,7 @@ fn main() {
         defer { print("body cleanup") }
         print(relay(0))
     } catch panic (p) {
-        print("caught", p.code)
+        print("caught ${p.code}")
     }
     print(relay(2))
 }

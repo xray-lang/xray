@@ -934,7 +934,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_FAIL_RETURN:
             if (c_landing_live(c, c->block)) c->runtime = true;
             break;
-        case XR_LIR_REPLACED_ERROR_LEAVE:
+        case XR_LIR_REPLACED_ERROR_LEAVE: case XR_LIR_RECOVERY_SET: case XR_LIR_UNWIND_BEGIN:
+        case XR_LIR_UNWIND_END: case XR_LIR_PANIC_TAKE:
             c->runtime=true;
             break;
         case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR: case XR_LIR_REPLACED_ERROR_ENTER:
@@ -1600,6 +1601,14 @@ static bool c_error_twin(LirC *c, uint32_t id) {
     return view.error && !c_status_result_point(c, view.result) && !c_slice_type(c, view.result);
 }
 /* Whether the body takes the execution context as its first parameter. */
+static bool c_recovery_function(const LirC *c) {
+    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
+    for (uint32_t b = 0; b < f->block_count; ++b)
+        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i)
+            if (f->blocks[b].instructions[i].view.op == XR_LIR_RECOVERY_SET) return true;
+    return false;
+}
+static const char *c_exec(LirC *c);
 static bool c_exec_form(LirC *c, uint32_t id) {
     return c_status_signature(c, id) || c_error_twin(c, id);
 }
@@ -1883,6 +1892,9 @@ static void c_declarations(LirC *c) {
     for (uint32_t p = 0; p < c->view.parameter_count && c->status == XR_LIR_C_OK; ++p)
         if (!c_landing_formal(c, p)) c_format(c, "    (void)p%" PRIu32 ";\n", p);
     if (c_exec_form(c, c->function.id)) c_text(c, "    (void)xrl_exec;\n");
+    /* Panic handlers move the recovery count relative to the count at entry. */
+    if (c_recovery_function(c))
+        c_format(c, "    const uint32_t xrl_recovery = %s->recovery;\n", c_exec(c));
     if (c->view.error && !c_task_step(c,c->function.id)) {
         if (c->view.result!=XR_LIR_UNIT && !c_values_owned_type(c,c->view.result) &&
             !c_error_twin(c, c->function.id))
@@ -3286,6 +3298,32 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_REPLACED_ERROR_LEAVE:
             c_text(c,"    xrt_replaced_error_leave();\n");
+            break;
+        case XR_LIR_RECOVERY_SET:
+            c_format(c, "    %s->recovery = xrl_recovery + UINT32_C(%" PRIu64 ");\n", c_exec(c), v->bits);
+            break;
+        /* The cleanup calls of a landing run only for a status that is not
+         * fatal: the pair brackets them. */
+        case XR_LIR_UNWIND_BEGIN:
+            c_format(c, "    if (xrt_unwind_begin(%s)) {\n", c_exec(c));
+            break;
+        case XR_LIR_UNWIND_END:
+            c_format(c, "    xrt_unwind_end(%s);\n    }\n", c_exec(c));
+            break;
+        /* The taken PanicInfo is an owner, received in its frame home. The
+         * panic is taken first: entering the frame needs a context with no
+         * pending failure. */
+        case XR_LIR_PANIC_TAKE:
+            if (!v->result) {
+                c_format(c, "    xrt_panic_discard(%s);\n", c_exec(c));
+            } else if (c->homes && c->homes->values[v->result].owner_count) {
+                c_format(c, "    { XrtManagedHeader *xrl_taken = xrt_panic_take(%s);\n", c_exec(c));
+                c_values_ensure(c, 0);
+                c_frame_home_store(c, c->homes->values[v->result].first_owner);
+                c_text(c, "xrl_taken); }\n");
+            } else {
+                c_format(c, "    v%" PRIu32 " = xrt_panic_take(%s);\n", v->result, c_exec(c));
+            }
             break;
         case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR: case XR_LIR_REPLACED_ERROR_ENTER: {
             const char *reporter=v->op==XR_LIR_PANIC_ERROR ? "xrt_try_assert_panic" :

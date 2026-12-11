@@ -66,11 +66,15 @@ typedef uint8_t XrtStatus;
  * a panic ends the program where it happens: no defer runs and nothing
  * unwinds. The count belongs to the running task and moves with it.
  * replaced lists, innermost first, the business errors whose propagation
- * is running cleanup code: a panic there replaces the first of them. */
+ * is running cleanup code: a panic there replaces the first of them.
+ * unwinding lists, innermost first, the failures whose landings are running
+ * cleanup code, each with the count it started at: a failure that would
+ * leave that cleanup code is a double fault. */
 typedef struct XrtExec {
     XrtStatus status;
     uint32_t recovery;
     struct XrtReplacedError *replaced;
+    struct XrtUnwind *unwinding;
 } XrtExec;
 /* The context of the activation running on this thread, NULL outside one. */
 XRAY_API XrtExec *xrt_exec_current(void);
@@ -288,6 +292,16 @@ XRT_NORETURN XRAY_API void xrt_uncaught_error(const struct XrtValueImage *image,
 XRAY_API void xrt_replaced_error_enter(const struct XrtValueImage *image, const uint8_t *metadata,
     size_t metadata_size, const void *error, size_t error_size);
 XRAY_API void xrt_replaced_error_leave(void);
+/* A failure landing runs the cleanup code between its point and its target
+ * between begin and end. Begin is false for a fatal status, whose landing
+ * runs no Xray code; otherwise it sets the failure aside, so the cleanup
+ * code runs with an OK status, and end puts it back. */
+XRAY_API bool xrt_unwind_begin(XrtExec *exec);
+XRAY_API void xrt_unwind_end(XrtExec *exec);
+/* A panic handler takes the pending panic: as its PanicInfo, or dropped
+ * when the handler does not bind one. */
+XRAY_API struct XrtManagedHeader *xrt_panic_take(XrtExec *exec);
+XRAY_API void xrt_panic_discard(XrtExec *exec);
 /* Status forms of the failures above. Each records its failure in the
  * context, sets its status and returns it; none of them leaves the caller. */
 XRAY_API XrtStatus xrt_fail_typed(XrtExec *exec, uint32_t code, uint32_t source_id);

@@ -394,6 +394,9 @@ typedef struct XrLirFunctionView {
     bool cannot_fail, may_fail;
     /* The function runs only outside every recovery boundary. */
     bool fast;
+    /* A panic handler of this module can be active while the function runs:
+     * every failure point takes a failure edge. */
+    bool recovered;
 } XrLirFunctionView;
 /* The Xray name of a function: its symbol without the identity prefix that
  * lowering adds and without the suffix of a consuming twin. A name the

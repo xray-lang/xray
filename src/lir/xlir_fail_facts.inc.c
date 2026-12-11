@@ -44,6 +44,9 @@ static bool lir_fail_quiet_op(XrLirOp op) {
     case XR_LIR_ATOMIC_SWAP: case XR_LIR_ATOMIC_TOGGLE: case XR_LIR_ATOMIC_COMPARE_EXCHANGE:
     case XR_LIR_MEM_FENCE: case XR_LIR_TASK_IS_MAIN: case XR_LIR_RUNE_ORDINAL:
     case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_DOUBLE: case XR_LIR_FUNCTION_WEAKEN:
+    /* Moving the recovery count and setting a failure aside run no guest
+     * code. A handler's PanicInfo is allocated or the process ends. */
+    case XR_LIR_RECOVERY_SET: case XR_LIR_UNWIND_BEGIN: case XR_LIR_UNWIND_END: case XR_LIR_PANIC_TAKE:
     /* It passes on a status that its failure edge's point already counted. */
     case XR_LIR_FAIL_RETURN:
     /* A business error leaves through the caller's INVOKE, not as a failure. */
@@ -84,13 +87,55 @@ static bool lir_fail_call_edge(const XrLirModule *m, const XrLirFunctionData *f,
         m->functions[op->callee - 1].kind == XR_LIR_FUNCTION_DEFINITION && !lir_fail_point(m, f, block, op);
 }
 
+/* Whether a function a panic handler can be active in leaves this failure
+ * point without an edge. Only a failure that cannot be a panic may: at its
+ * root it ends the process as a fatal status would, and no Xray code runs
+ * on that way either. */
+static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, uint32_t block,
+    const uint32_t *fails, uint32_t i) {
+    const XrLirBlockData *data = &f->blocks[block - 1];
+    const XrLirInstructionView *op = &data->instructions[i].view;
+    if (i + 1 >= data->instruction_count) {
+        switch (op->op) {
+        case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET: case XR_LIR_RETURN_ERROR:
+        case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN:
+            return false;
+        /* A call with a business error checks the status on its error edge. */
+        case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT:
+            break;
+        default:
+            return true;
+        }
+        if (op->op == XR_LIR_INVOKE && op->callee && op->callee <= m->function_count &&
+            m->functions[op->callee - 1].kind == XR_LIR_FUNCTION_DEFINITION && !fails[op->callee - 1]) return false;
+        const XrLirBlockData *handler = &f->blocks[op->edges[1].target - 1];
+        return !handler->instruction_count || handler->instructions[0].view.op != XR_LIR_FAIL_STATUS;
+    }
+    /* A literal fails only to allocate, which is fatal. A field of a
+     * PanicInfo fails only for a host failure, which ends the execution. */
+    if (op->op == XR_LIR_STRING_LITERAL || op->op == XR_LIR_PANIC_INFO_CODE ||
+        op->op == XR_LIR_PANIC_INFO_MESSAGE || op->op == XR_LIR_STRING_PRINT) return false;
+    /* Output fails only as the host does, which is fatal. */
+    if (op->op == XR_LIR_CALL && op->callee && op->callee <= m->function_count &&
+        m->functions[op->callee - 1].kind == XR_LIR_FUNCTION_EXTERNAL &&
+        (m->functions[op->callee - 1].extern_kind == XR_LIR_EXTERN_PRINT_I64 ||
+         m->functions[op->callee - 1].extern_kind == XR_LIR_EXTERN_PRINT_STRING)) return false;
+    /* The cleanup verifier proves that cleanup code cannot panic. */
+    if (op->op == XR_LIR_CALL && op->callee && op->callee <= m->function_count &&
+        m->functions[op->callee - 1].cleanup_owner) return false;
+    bool point = lir_fail_point(m, f, block, op) || (lir_fail_call_edge(m, f, block, op) && fails[op->callee - 1]);
+    if (!point) return false;
+    return i + 3 != data->instruction_count || data->instructions[i + 1].view.op != XR_LIR_FAIL_STATUS;
+}
+
 /* Computes whether each function may fail and, when OUTPUT is given, writes
  * one byte per function into it. A definition that claims it cannot fail but
  * reaches a failure point is rejected. One workspace holds the facts, the
  * reverse call edges and the queue. */
-static XrLirStatus lir_fail_facts(const XrLirModule *m, uint8_t *output, XrLirDiagnostic *d) {
+/* Computes, for each function, whether it can reach a failure point, in the
+ * first function_count words of a workspace the caller frees. */
+static uint32_t *lir_fail_compute(const XrLirModule *m, XrLirDiagnostic *d, XrLirStatus *status) {
     uint32_t count = m->function_count;
-    if (!count) return XR_LIR_OK;
     size_t edges = 0;
     for (uint32_t id = 1; id <= count; ++id) {
         const XrLirFunctionData *f = &m->functions[id - 1];
@@ -102,7 +147,10 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, uint8_t *output, XrLirDi
     /* fails[count], first[count + 1], cursor[count + 1], queue[count], callers[edges] */
     size_t words = (size_t)count * 4u + 2u + edges;
     uint32_t *workspace = xr_calloc(words, sizeof(*workspace));
-    if (!workspace) return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cannot own the failure fact workspace");
+    if (!workspace) {
+        *status = lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cannot own the failure fact workspace");
+        return NULL;
+    }
     uint32_t *fails = workspace, *first = fails + count, *cursor = first + count + 1;
     uint32_t *queue = cursor + count + 1, *callers = queue + count;
     uint32_t pending = 0;
@@ -139,7 +187,39 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, uint8_t *output, XrLirDi
             queue[pending++] = caller;
         }
     }
+    *status = XR_LIR_OK;
+    return workspace;
+}
+
+/* Finds a failure point where a panic handler can be active that leaves
+ * without a failure edge: code that lowering cannot yet land. */
+XR_FUNC bool xr_lir_internal_recovery_unlanded(const XrLirModule *m, XrLirSource *source, XrLirStatus *status) {
+    *status = XR_LIR_OK;
+    if (!m->function_count) return false;
+    uint32_t *fails = lir_fail_compute(m, NULL, status);
+    if (!fails) return false;
+    bool found = false;
+    for (uint32_t id = 1; id <= m->function_count && !found; ++id) {
+        const XrLirFunctionData *f = &m->functions[id - 1];
+        if (f->kind != XR_LIR_FUNCTION_DEFINITION || !f->recovered) continue;
+        for (uint32_t b = 0; b < f->block_count && !found; ++b)
+            for (uint32_t i = 0; i < f->blocks[b].instruction_count && !found; ++i)
+                if (lir_fail_unlanded(m, f, b + 1, fails, i)) {
+                    *source = f->blocks[b].instructions[i].view.source;
+                    found = true;
+                }
+    }
+    xr_free(fails);
+    return found;
+}
+
+static XrLirStatus lir_fail_facts(const XrLirModule *m, uint8_t *output, XrLirDiagnostic *d) {
+    uint32_t count = m->function_count;
+    if (!count) return XR_LIR_OK;
     XrLirStatus status = XR_LIR_OK;
+    uint32_t *workspace = lir_fail_compute(m, d, &status);
+    if (!workspace) return status;
+    uint32_t *fails = workspace;
     for (uint32_t id = 1; id <= count && status == XR_LIR_OK; ++id) {
         const XrLirFunctionData *f = &m->functions[id - 1];
         XrLirCallableType own;
@@ -177,13 +257,17 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, uint8_t *output, XrLirDi
                 /* Code outside every recovery boundary has no panic landing;
                  * code inside one reaches only code that has them. */
                 if (!message && f->fast && (op->op == XR_LIR_FAIL_STATUS || op->op == XR_LIR_FAIL_BR ||
-                        op->op == XR_LIR_FAIL_RETURN || op->op == XR_LIR_FAIL_DOUBLE))
+                        op->op == XR_LIR_FAIL_RETURN || op->op == XR_LIR_FAIL_DOUBLE ||
+                        op->op == XR_LIR_RECOVERY_SET || op->op == XR_LIR_UNWIND_BEGIN ||
+                        op->op == XR_LIR_UNWIND_END || op->op == XR_LIR_PANIC_TAKE))
                     message = "a function outside every recovery boundary has a failure edge";
                 /* Inside a boundary a panic unwinds the frames of the error
                  * it would replace, so only code outside names that error. */
                 if (!message && !f->fast &&
                         (op->op == XR_LIR_REPLACED_ERROR_ENTER || op->op == XR_LIR_REPLACED_ERROR_LEAVE))
                     message = "a function inside a recovery boundary names a replaced error";
+                if (!message && f->recovered && lir_fail_unlanded(m, f, b + 1, fails, i))
+                    message = "a failure point a panic handler can be active at has no failure edge";
                 if (!message && !f->fast && op->callee && op->callee <= count &&
                     m->functions[op->callee - 1].kind == XR_LIR_FUNCTION_DEFINITION && m->functions[op->callee - 1].fast)
                     message = "code inside a recovery boundary reaches a function outside every boundary";
