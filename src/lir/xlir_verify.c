@@ -2601,7 +2601,7 @@ static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionDa
             const XrLirValueData *owner = &f->values[v->operands[0] - 1];
             bool local_cell = invoke->op == XR_LIR_INVOKE &&
                 ((v->op == XR_LIR_ARRAY_CELL_DROP && xr_lir_byte_array_cell(owner)) ||
-                 (v->op == XR_LIR_STRING_CELL_DROP && owner->type == XR_LIR_STRING_CELL));
+                 (v->op == XR_LIR_STRING_CELL_DROP && xr_lir_late_string_cell(f, owner)));
             if (!borrowed_array && !local_cell && !xr_lir_invoke_landing_cell(m, owner)) return false;
             retires_cell |= borrowed_array || local_cell;
             continue;

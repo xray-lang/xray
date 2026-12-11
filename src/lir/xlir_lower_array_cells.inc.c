@@ -206,7 +206,7 @@ static bool lower_invoke_local_cell(const LowerFunction *f, uint32_t block,
     if (call->op != XR_XIR_INVOKE || f->source->blocks[block].frontier) return false;
     const XrLirFunctionData *function = &f->owner->module->functions[f->function.id - 1];
     const XrLirValueData *cell = &function->values[f->array_cells.owners[owner].id - 1];
-    return xr_lir_byte_array_cell(cell) || cell->type == XR_LIR_STRING_CELL;
+    return xr_lir_byte_array_cell(cell) || xr_lir_late_string_cell(function, cell);
 }
 
 static bool lower_array_cells_invoke_retires(const LowerFunction *f, uint32_t b, const XrXirInstruction *call) {
