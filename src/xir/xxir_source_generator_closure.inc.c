@@ -29,6 +29,7 @@ static bool source_generator_closure_factory(SourceContext *ctx,AstNode *node,ui
     if(!source_query_declare(ctx,&declaration,XR_XIR_SOURCE_FUNCTION,original->declaration,
         source_query_range(ctx,node,NULL))) return false;
     body->declaration=declaration.declaration;
+    body->generator_factory=true;
     const XrXirFunction *before=&ctx->functions[producer];
     ctx->functions[factory]=(XrXirFunction){name,(uint32_t)source_text_size(ctx,name),
         body->parameters,before->parameter_count,before->result,NULL,0,NULL,0,NULL,0, XR_XIR_NEVER,0,NULL,0,NULL};

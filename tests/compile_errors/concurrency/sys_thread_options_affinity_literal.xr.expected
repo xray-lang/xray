@@ -1,2 +1,0 @@
---> 4:52
-sys.Thread.spawn ThreadOptions.affinity must contain only non-negative integer literals

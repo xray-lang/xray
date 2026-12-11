@@ -1,0 +1,47 @@
+enum Node {
+    Label { text: string },
+    Branch { children: Array<Node> }
+}
+
+class Holder {
+    item: Node?
+    init(item: Node?) { this.item = item }
+}
+
+fn label(prefix: string) -> Node {
+    return Node.Label { text: prefix + "-owned" }
+}
+
+fn show(node: Node?) {
+    if (node != null) {
+        const value = node!
+        match (value) {
+            Node.Label { text } => print(text),
+            Node.Branch { children } => {
+                print(len(children))
+                show(children[0])
+            },
+        }
+    } else {
+        print("absent")
+    }
+}
+
+fn branch(prefix: string) -> Node {
+    return Node.Branch { children: [label(prefix)] }
+}
+
+fn exercise() {
+    const holder = Holder(null)
+    show(holder.item)
+    holder.item = branch("first")
+    const saved = holder.item
+    holder.item = label("second")
+    show(saved)
+    show(holder.item)
+    holder.item = null
+    show(holder.item)
+    show(saved)
+}
+
+exercise()

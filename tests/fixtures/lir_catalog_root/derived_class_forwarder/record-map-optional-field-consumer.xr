@@ -1,0 +1,63 @@
+import {defaults, envelope, report} from "./generic-forward"
+
+fn reject(text: string) {
+    try {
+        const unexpected = report(text)
+        print(unexpected.tail)
+    } catch (error: JSON.ParseError) {
+        print(error == JSON.ParseError.TypeMismatch)
+    }
+}
+
+fn verify() {
+    reject("{\"tail\":false}")
+    reject("{\"maybe\":{\"z\":{\"count\":1}},\"entries\":{\"a\":{\"count\":1}},\"tail\":false}")
+    reject("{\"entries\":null,\"tail\":2}")
+    reject("{\"entries\":{\"z\":{\"count\":1},\"a\":{\"count\":false}},\"tail\":2}")
+    print(defaults())
+
+    const omitted = try! report("{\"tail\":2}")
+    print(omitted.maybe == null)
+    print(omitted.entries["default"].count)
+    print(omitted.preferred!["chosen"].count)
+    print(defaults())
+
+    const explicitNull = try! report("{\"maybe\":null,\"entries\":{},\"preferred\":null,\"tail\":2}")
+    print(explicitNull.maybe == null)
+    print(explicitNull.preferred == null)
+    print(len(explicitNull.entries.keys()))
+    print(defaults())
+
+    const supplied = try! report("{\"maybe\":{\"z\":{\"count\":14},\"a\":{\"count\":25,\"label\":\"松\"}},\"entries\":{\"after\":{\"count\":32}},\"preferred\":{\"early\":{\"count\":17}},\"tail\":8}")
+    const keys = supplied.maybe!.keys()
+    print(keys[0])
+    print(keys[1])
+    print(supplied.maybe!["z"].label)
+    print(supplied.maybe!["a"].label)
+    print(supplied.entries["after"].count)
+    print(supplied.preferred!["early"].count)
+    print(supplied.tail)
+    reject("{\"maybe\":{\"x\":{\"count\":6}},\"preferred\":{\"z\":{\"count\":8}},\"tail\":false}")
+    print(supplied.maybe!["z"].count)
+    print(defaults())
+}
+verify()
+
+fn verifyEnvelope() {
+    const before = defaults()
+    try {
+        const invalid = envelope("{\"details\":{\"entries\":{\"early\":{\"count\":1}},\"tail\":2},\"sequence\":false}")
+        print(invalid.sequence)
+        assertEqual(0, 1)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.TypeMismatch)
+    }
+    assertEqual(defaults(), before)
+    const present = try! envelope("{\"details\":{\"maybe\":{\"湾\":{\"count\":3}},\"entries\":{},\"preferred\":null,\"tail\":1},\"sequence\":4}")
+    print(present.details!.maybe!["湾"].label)
+    print(present.sequence)
+    const absent = try! envelope("{\"details\":null,\"sequence\":9}")
+    print(absent.details == null)
+    print(defaults() - before)
+}
+verifyEnvelope()

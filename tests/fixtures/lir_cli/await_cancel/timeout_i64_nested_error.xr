@@ -2,6 +2,6 @@ import time
 fn pending() -> i64 { time.sleep(10000); return 123 }
 fn main() throws(Timeout) {
     var task = go pending()
-    print(try Task.timeout(task, 0))
+    print(Task.timeout(task, 0))
 }
-try main()
+main()

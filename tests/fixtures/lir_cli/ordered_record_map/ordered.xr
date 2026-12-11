@@ -1,0 +1,29 @@
+struct Entry { title: string; n: i64 }
+struct Other { label: string; rank: i64 }
+
+var produced: i64 = 0
+fn text(prefix: string) -> string {
+    produced += 1
+    return prefix + "雪"
+}
+
+fn show() {
+    const rows: Map<string, Entry> = {"z": Entry{title:text("山"), n:9007199254740993}, "a": Entry{title:text("海"), n:2}}
+    const changed: Map<string, Entry> = {...rows, "z": Entry{title:text("新"), n:-1}, "m": Entry{title:text("月"), n:3}}
+    const same: Map<string, Other> = {"z": Other{label:text("別"), rank:4}}
+    const empty: Map<string, Entry> = {}
+    const kept = rows["z"]
+    const updated = changed["z"]
+    const keys = changed.keys()
+    print(kept.title)
+    print(kept.n)
+    print(updated.title)
+    print(updated.n)
+    print(keys[0])
+    print(keys[1])
+    print(keys[2])
+    print(len(empty))
+    print(same["z"].label)
+    print(produced)
+}
+show()

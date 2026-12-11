@@ -143,16 +143,22 @@ static bool image_type(ImageBuilder *builder, const XrtValuePlanSpec *spec, uint
             image_name(builder, source.name, source.name_length), source.name_length};
     }
     row->class_storage = spec->class_storage;
-    bool complete = image_child(builder, spec->nullable.element, id, &row->nullable_element) &&
+    bool element = image_child(builder, spec->element, id, &row->element);
+    if (!element && spec->kind == XRT_VALUE_ARRAY_INLINE && row->element > id && row->element - id == 1 &&
+        xrt_value_plan_is_recursive_array_sum(spec->element)) element = true;
+    bool complete = element && image_child(builder, spec->nullable.element, id, &row->nullable_element) &&
         image_child(builder, spec->signature.result, id, &row->result) &&
         image_child(builder, spec->entry.signature, id, &row->entry_signature) &&
-        image_child(builder, spec->element, id, &row->element) &&
         image_child(builder, spec->class_parent, id, &row->class_parent);
     if (!complete) return false;
     const XrtValueImage view = {.types = builder->types, .type_count = id,
         .slots = builder->slots, .slot_count = builder->used.slots,
+        .owned_offsets = builder->owned, .owned_count = builder->used.owned,
         .variants = builder->variants, .variant_count = builder->used.variants};
     if (spec->task_local_key) row->flags |= XRT_VALUE_TASK_LOCAL_KEY;
+    if (spec->io_path) row->flags |= XRT_VALUE_IO_PATH;
+    if (spec->record_scalar_optionals) row->flags |= XRT_VALUE_RECORD_SCALAR_OPTIONALS;
+    if (spec->record_json_fields) row->flags |= XRT_VALUE_RECORD_JSON_FIELDS;
     if (spec->json_scalar) {
         row->flags |= XRT_VALUE_INLINE_DISPLAY;
         return xrt_value_image_inline_display_shape(&view, id - 1);

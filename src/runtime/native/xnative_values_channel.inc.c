@@ -8,70 +8,79 @@ static XrtStatus native_channel_status(XrtExec *exec, XrtManagedStatus status, u
     return status == XRT_MANAGED_OK ? XRT_STATUS_OK : xrt_fail_managed(exec, status, source_id);
 }
 
-static XrtManagedStatus native_values_channel(XrtValueRoot *owner, bool string,
+static XrtManagedStatus native_channel_plan(XrtBillingOwner *billing, XrtValueKind element, XrtValuePlan **empty) {
+    size_t offset = 0;
+    XrtValuePlanSpec spec = {.kind=element,.size=sizeof(int64_t),.alignment=_Alignof(int64_t)};
+    if (element != XRT_VALUE_I64) {
+        spec.size = sizeof(XrtManagedHeader *);
+        spec.alignment = _Alignof(XrtManagedHeader *);
+        spec.owned_count = 1;
+        spec.owned_offsets = &offset;
+    }
+    return xrt_value_plan_new(billing, &spec, empty);
+}
+
+static XrtManagedStatus native_channel_types(struct XrtNativeValues *values, XrtBillingOwner *billing,
+    const XrtChannelTypes **types) {
+    XrtManagedStatus status = values->channels.ops ? XRT_MANAGED_OK : xrt_channel_types_init(billing, &values->channels);
+    if (status == XRT_MANAGED_OK) *types = &values->channels;
+    return status;
+}
+
+static XrtManagedStatus native_values_channel(XrtValueRoot *owner, XrtValueKind kind,
     const XrtChannelTypes **types, XrtValuePlan **element) {
-    XRT_PROVEN(types && !*types && element && !*element, "channel types are delivered into empty outputs");
+    XRT_PROVEN(types && !*types && element && !*element && (kind == XRT_VALUE_I64 || kind == XRT_VALUE_STRING),
+        "channel types are delivered into empty outputs for an i64 or String element");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(owner, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    struct XrtNativeValues *v = owner->managed;
-    XrtValuePlan **cached = string ? &v->channel_string : &v->channel_i64;
-    if (!*cached) {
-        size_t offset = 0;
-        XrtValuePlanSpec scalar = string ?
-            (XrtValuePlanSpec){.kind=XRT_VALUE_STRING,.size=sizeof(XrtManagedHeader *),.alignment=_Alignof(XrtManagedHeader *),
-                .owned_count=1,.owned_offsets=&offset} :
-            (XrtValuePlanSpec){.kind=XRT_VALUE_I64,.size=sizeof(int64_t),.alignment=_Alignof(int64_t)};
-        status = xrt_value_plan_new(billing, &scalar, cached);
-        if (status != XRT_MANAGED_OK) return status;
-    }
-    if (!v->channels.ops) status = xrt_channel_types_init(billing, &v->channels);
-    if (status == XRT_MANAGED_OK) {
-        *types = &v->channels;
-        *element = *cached;
-    }
+    struct XrtNativeValues *values = owner->managed;
+    XrtValuePlan **cached = kind == XRT_VALUE_STRING ? &values->channel_string : &values->channel_i64;
+    if (!*cached) status = native_channel_plan(billing, kind, cached);
+    if (status == XRT_MANAGED_OK) status = native_channel_types(values, billing, types);
+    if (status == XRT_MANAGED_OK) *element = *cached;
     return status;
 }
 
 XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *owner,
     const XrtChannelTypes **types, XrtValuePlan **element) {
-    return native_values_channel(owner,false,types,element);
+    return native_values_channel(owner, XRT_VALUE_I64, types, element);
 }
-static XrtManagedStatus native_channel_new(XrtValueRoot *owner, bool string, int64_t capacity,
+static XrtManagedStatus native_channel_new(XrtValueRoot *owner, XrtValueKind kind, int64_t capacity,
     uint32_t source, XrtManagedHeader **sender, XrtManagedHeader **receiver) {
     XRT_PROVEN(owner && sender && !*sender && receiver && !*receiver && sender != receiver,
         "a channel pair is delivered into two distinct empty outputs");
+    if (capacity < 0 || (uint64_t)capacity > UINT32_MAX) return XRT_MANAGED_BOUNDS;
     const XrtChannelTypes *types = NULL;
-    XrtValuePlan *element = NULL;
-    XrtManagedStatus status = native_values_channel(owner, string, &types, &element);
-    if (status != XRT_MANAGED_OK) return status;
+    XrtValuePlan *element = NULL, *owned = NULL;
+    XrtManagedStatus status;
+    if (kind == XRT_VALUE_ARRAY_U8) {
+        XrtBillingOwner *billing = NULL;
+        status = xrt_native_values_prepare(owner, &billing);
+        if (status == XRT_MANAGED_OK) status = native_channel_types(owner->managed, billing, &types);
+        if (status == XRT_MANAGED_OK) status = native_channel_plan(billing, kind, &owned);
+        element = owned;
+    } else status = native_values_channel(owner, kind, &types, &element);
     XrtChannelPair pair = {0};
-    status = xrt_channel_new(types, element, capacity, source, &pair);
+    if (status == XRT_MANAGED_OK) status = xrt_channel_new(types, element, capacity, source, &pair);
+    xrt_value_plan_drop(owned);
     if (status != XRT_MANAGED_OK) return status;
     *sender = pair.sender;
     *receiver = pair.receiver;
     return XRT_MANAGED_OK;
 }
 
-XRAY_API XrtManagedStatus xrt_native_channel_new_checked(int64_t capacity, bool string, uint32_t source,
+XRAY_API XrtManagedStatus xrt_native_channel_new_checked(int64_t capacity, XrtValueKind element, uint32_t source,
     XrtManagedHeader **sender, XrtManagedHeader **receiver) {
-    return native_channel_new(xrt_value_root_active(), string, capacity, source, sender, receiver);
+    return native_channel_new(xrt_value_root_active(), element, capacity, source, sender, receiver);
 }
 
-static void native_channel_new_entry(bool string, int64_t capacity, XrtManagedHeader **sender,
+XRAY_API void xrt_native_channel_new(int64_t capacity, XrtValueKind element, XrtManagedHeader **sender,
     XrtManagedHeader **receiver, uint32_t source) {
     XrtExec *exec = xrt_exec_current();
     (void)native_channel_status(exec,
-        native_channel_new(xrt_value_root_current(source), string, capacity, source, sender, receiver), source);
+        native_channel_new(xrt_value_root_current(source), element, capacity, source, sender, receiver), source);
     xrt_exec_bridge(exec);
-}
-XRAY_API void xrt_native_channel_i64_new(int64_t capacity, XrtManagedHeader **sender,
-    XrtManagedHeader **receiver, uint32_t source) {
-    native_channel_new_entry(false, capacity, sender, receiver, source);
-}
-XRAY_API void xrt_native_channel_string_new(int64_t capacity, XrtManagedHeader **sender,
-    XrtManagedHeader **receiver, uint32_t source) {
-    native_channel_new_entry(true, capacity, sender, receiver, source);
 }
 
 /* The governed SendResult and Recv declarations both place success at zero,
@@ -95,7 +104,9 @@ static uint32_t native_channel_try_recv(XrtExec *exec, XrtManagedHeader *receive
     switch (result) {
     case XRT_CHANNEL_VALUE: return 0;
     case XRT_CHANNEL_EMPTY: return 1;
-    case XRT_CHANNEL_CLOSED: return 3;
+    case XRT_CHANNEL_CLOSED:
+        (void)xrt_channel_stream_end(exec, receiver, source_id);
+        return 3;
     default:
         XRT_PROVEN(false, "a nonblocking receive reports only value, empty or closed");
         XR_UNREACHABLE();
@@ -133,6 +144,27 @@ XRAY_API uint32_t xrt_native_channel_string_try_recv(XrtManagedHeader *receiver,
     XrtExec *exec = xrt_exec_current();
     uint32_t tag = native_channel_try_recv(exec, receiver,
         xrt_channel_endpoint_string_plan(receiver, XRT_VALUE_RECEIVER_STRING), empty, source_id);
+    xrt_exec_bridge(exec);
+    return tag;
+}
+
+XRAY_API uint32_t xrt_native_channel_array_u8_try_send(XrtManagedHeader *sender, XrtManagedHeader *value,
+    uint32_t source) {
+    XRT_PROVEN(xrt_backing_array_matches(value, XRT_BACKING_ARRAY_U8), "a byte channel sends only byte Arrays");
+    XrtExec *exec = xrt_exec_current();
+    XrtChannelResult result = XRT_CHANNEL_SENT;
+    const XrtValuePlan *element = xrt_channel_endpoint_plan(sender, XRT_VALUE_SENDER_ARRAY_U8);
+    (void)native_channel_status(exec, xrt_channel_try_send(sender, element, &value, &result), source);
+    xrt_exec_bridge(exec);
+    return native_channel_send_tag(result);
+}
+
+XRAY_API uint32_t xrt_native_channel_array_u8_try_recv(XrtManagedHeader *receiver, XrtManagedHeader **empty,
+    uint32_t source) {
+    XRT_PROVEN(empty && !*empty, "a byte receive lands in an empty owner");
+    XrtExec *exec = xrt_exec_current();
+    uint32_t tag = native_channel_try_recv(exec, receiver,
+        xrt_channel_endpoint_plan(receiver, XRT_VALUE_RECEIVER_ARRAY_U8), empty, source);
     xrt_exec_bridge(exec);
     return tag;
 }

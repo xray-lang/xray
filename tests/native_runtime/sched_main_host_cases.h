@@ -93,6 +93,31 @@ static void main_host_probe_posts(MainHostProbe *probe, unsigned count) {
     xr_mutex_unlock(&probe->lock);
 }
 
+static void main_host_foreign_task_release(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    TaskForeignRelease release = {0};
+    CHECK(xrt_sched_promise(s, &release.task) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_handles_lease(s, &release.lease) == XRT_MANAGED_OK);
+
+    MainHostProbe probe = {0};
+    main_host_probe_init(&probe);
+    main_host_probe_install(&probe);
+    CHECK(!xrt_main_drain(0));
+    xr_thread_t thread = {0};
+    CHECK(xr_thread_create(&thread, task_array_release_foreign, &release));
+    main_host_probe_posts(&probe, 1);
+    CHECK(xr_thread_join(thread, NULL) == 0);
+    CHECK(xrt_sched_live(s) == 1);
+
+    CHECK(!xrt_main_drain(0));
+    CHECK(!xrt_sched_live(s) && !probe.quits && probe.posts == 1);
+    xrt_main_uninstall();
+    main_host_probe_destroy(&probe);
+}
+
 static XrtTaskStep main_host_probe_worker(void *context, uint32_t role, const int64_t *args, uint32_t count) {
     (void)role; (void)args;
     MainHostProbe *probe = context;

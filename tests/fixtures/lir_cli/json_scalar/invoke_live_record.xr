@@ -1,0 +1,26 @@
+struct Metadata {
+    name: string
+    quota: f64
+}
+struct Tag { version: i64 }
+fn infinity() -> f64 { return f64.tryParse("1e400")! }
+fn write(value: Metadata) throws(JSON.EncodeError) -> string {
+    return JSON.stringify(value)
+}
+fn writeTag(value: Tag) throws(JSON.EncodeError) -> string {
+    return JSON.stringify(value)
+}
+fn show(fail: bool) {
+    const ratio = fail ? infinity() : 2.0
+    const record = Metadata{name: "保留", quota: ratio}
+    try { print(write(record)) }
+    catch (error: JSON.EncodeError) {
+        print(error == JSON.EncodeError.NonFiniteNumber)
+        print(record.name)
+    }
+    print(record.name)
+}
+show(false)
+show(true)
+show(false)
+print(try! writeTag(Tag{version: 2}))

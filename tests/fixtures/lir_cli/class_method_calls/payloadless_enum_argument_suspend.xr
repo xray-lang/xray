@@ -1,0 +1,16 @@
+import time
+
+enum Kind { First, Second }
+
+class Collector {
+    add(kind: Kind) {
+        time.sleep(1)
+        print(kind == Kind.First)
+    }
+}
+
+fn probe(collector: Collector, kind: Kind) {
+    collector.add(kind)
+}
+
+probe(Collector(), Kind.First)

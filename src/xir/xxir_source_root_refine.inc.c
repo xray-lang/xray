@@ -70,16 +70,14 @@ static bool source_root_reference(SourceContext *ctx, uint32_t f, uint32_t i,
         status=xir_effects_construction_reference(&ctx->compile,effects,f,i,&mask);
         if (status==XR_XIR_OK) {
             contextual=(XrXirRootEffects){!!(mask&XR_XIR_CALLABLE_ROOT_REQUIRED),
-                !!(mask&XR_XIR_CALLABLE_ROOT_UNRESOLVED)};facts=&contextual;
+                !!(mask&XR_XIR_CALLABLE_ROOT_UNRESOLVED),!!(mask&XR_XIR_CALLABLE_ROOT_PINNED)};facts=&contextual;
         } else return source_fail(ctx,NULL,status,"authentic reference context is unavailable");
     }
     const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types,op->type);
     if (!facts || !signature) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"inferred reference lost its authentic target");
     XrXirTypeNode refined = *signature;
     refined.flags &= XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI;
-    refined.flags |= facts->requires_root ? XR_XIR_CALLABLE_ROOT_REQUIRED : 0;
-    refined.flags |= facts->unresolved ? XR_XIR_CALLABLE_ROOT_UNRESOLVED : 0;
-    if (!(refined.flags & XR_XIR_CALLABLE_ROOT_MASK)) refined.flags |= XR_XIR_CALLABLE_ROOT_NONE;
+    refined.flags |= xr_xir_callable_root_flags(facts->requires_root, facts->unresolved, facts->requires_pinned);
     if (ctx->bodies[target].infer_result && (!ctx->has_generics || !ctx->generics[target].parameter_count))
         refined.result = ctx->functions[target].result;
     XrXirType type;

@@ -1,0 +1,34 @@
+var defaults = 0
+
+fn defaultFlags() -> Array<Array<bool>>? {
+    defaults += 1
+    return [[true]]
+}
+
+export struct Report {
+    const flags: Array<Array<bool>>
+    const readings: Array<Array<f64>>
+    const labels: Array<Array<string>>
+    const notes: Array<Array<string>>?
+    const backup: Array<Array<bool>>? = defaultFlags()
+}
+
+export struct Hidden {
+    private labels: Array<Array<string>>
+}
+
+export struct Matrix<T> {
+    const rows: Array<Array<T>>
+}
+
+export fn defaultsUsed() -> i64 { return defaults }
+
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(unknown: policy, text: text)
+}
+
+export fn parseReport(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> Report {
+    return JSON.parse<Report>(unknown: policy, text: text)
+}

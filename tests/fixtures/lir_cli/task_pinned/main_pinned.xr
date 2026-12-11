@@ -1,0 +1,3 @@
+// go(main) already has a fixed thread, so pinned is refused beside it.
+fn work() -> i64 { return 1 }
+const t = go(main, pinned) work()

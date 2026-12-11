@@ -28,7 +28,6 @@ typedef struct XrThrowsClause {
 } XrThrowsClause;
 
 typedef enum XrTryMode {
-    XR_TRY_PROPAGATE,
     XR_TRY_OPTIONAL,
     XR_TRY_ASSERT
 } XrTryMode;

@@ -1,0 +1,43 @@
+struct Report {
+    words: Map<string, string>
+}
+
+fn parseAs<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text)
+}
+
+fn check(text: string) {
+    const words = try! JSON.parse<Map<string, string>>(text)
+    const keys = words.keys()
+    print(keys[0])
+    print(keys[1])
+    print(keys[2] == "")
+    print(words.get("雪")!)
+    print(words.get("")!)
+    try { JSON.parse<Map<string, string>>("{\"first\":\"kept\",\"late\":false}") } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.TypeMismatch)
+        print("type")
+    }
+    try { JSON.parse<Map<string, string>>("{\"first\":false,\"late\":}") } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.InvalidSyntax)
+        print("syntax")
+    }
+    try { JSON.parse<Map<string, string>>("{\"a\":\"one\",\"\\u0061\":\"two\"}") } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.DuplicateField)
+        print("duplicate")
+    }
+    try { JSON.parse<Map<string, string>>("[]") } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.TypeMismatch)
+        print("root")
+    }
+    print(words.get("b")!)
+    const empty: Map<string, string> = try! parseAs("{}")
+    print(len(empty))
+}
+
+check("{\"\\u96ea\":\"snow\",\"b\":\"two\",\"\":\"empty key\"}")
+fn record(text: string) {
+    const report = try! JSON.parse<Report>(text)
+    print(report.words.get("key")!)
+}
+record("{\"words\":{\"key\":\"record\"}}")

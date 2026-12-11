@@ -1,0 +1,34 @@
+class Base {
+    first: JSON.Value
+
+    init(first: JSON.Value) {
+        this.first = first
+    }
+}
+
+class Child extends Base {
+    text: string
+    last: JSON.Value
+
+    init(first: JSON.Value, text: string, last: JSON.Value) {
+        super(first)
+        this.text = text
+        this.last = last
+    }
+}
+
+fn baseSet(value: Base, next: JSON.Value) {
+    value.first = next
+}
+
+fn exercise() {
+    const child = Child(JSON.value(9007199254740993), "prefix" + "-check", JSON.value(-0.0))
+    const original = child.first
+    baseSet(child, JSON.value(false))
+    print(child.first)
+    print(child.text)
+    print(child.last)
+    print(original)
+}
+
+exercise()

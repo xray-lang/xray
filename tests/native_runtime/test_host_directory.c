@@ -9,6 +9,7 @@
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_host_directory.h"
 #include "runtime/native/xnative_host_nullable.h"
+#include "runtime/native/xnative_managed.h"
 #include "runtime/native/xnative_values.h"
 #include "xray_native_values.h"
 #include <stdio.h>
@@ -29,6 +30,12 @@ static bool empty_name(const XrtHostDirectoryName *name) {
 
 #if defined(XR_OS_WINDOWS) || defined(XR_OS_LINUX) || defined(XR_OS_MACOS)
 enum { NEXT_SOURCE = 1, CLOSE_SOURCE, POLL_SOURCE };
+
+static size_t directory_finalizers(void) {
+    XrtBillingOwner *billing = NULL;
+    CHECK(xrt_native_values_prepare(xrt_value_root_active(), &billing) == XRT_MANAGED_OK);
+    return xrt_billing_finalizer_count(billing);
+}
 
 /* The Nullable home lives in a Frame so execution retirement releases it. */
 static XrtNativeDirectoryNext checked_receiving_frame(XrtHostNullableOwner **destination) {
@@ -196,7 +203,9 @@ static void invalid_token(int64_t token) {
 static void foreign_root(void *context) {
     int64_t foreign = *(const int64_t *)context;
     invalid_token(foreign);
+    CHECK(!directory_finalizers());
     CHECK(open_directory() > foreign && live_handles == 2);
+    CHECK(directory_finalizers() == 1);
 }
 
 static void generation(void *context) {
@@ -212,6 +221,7 @@ static void generation(void *context) {
     CHECK(xrt_run_embedded_owned(locations, &nested_failure, foreign_root, &first, &nested) ==
         XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&nested) && live_handles == 1);
+    CHECK(directory_finalizers() == 1);
 
     failed_closes = 1;
     bool closed = true;
@@ -264,6 +274,7 @@ static void unpublished_cancel(void *context) {
     failed_closes = 2;
     CHECK(xrt_host_directory_open(current_path, &token) == XR_OS_IO_CANCELLED);
     CHECK(token == -1 && live_handles == 1 && failed_handle);
+    CHECK(directory_finalizers() == 1);
     xrt_value_failure(XR_XIR_VALUE_CANCELLED, 0);
 }
 
@@ -274,6 +285,7 @@ static void close_cancel(void *context) {
     cancel_after_close = true;
     CHECK(xrt_host_directory_close(token, &closed) == XR_OS_IO_CANCELLED && !closed);
     CHECK(!live_handles);
+    CHECK(!directory_finalizers());
     invalid_token(token);
     xrt_value_failure(XR_XIR_VALUE_CANCELLED, 0);
 }
@@ -739,6 +751,7 @@ static void unix_directory(void *context) {
     UnixDirectoryCase *test = context;
     int64_t token = 0;
     CHECK(xrt_host_directory_open(current_path, &token) == XR_OS_IO_OK && token > 0);
+    CHECK(directory_finalizers() == 1);
     CHECK(xrt_host_directory_next(token, &test->received) == XR_OS_IO_OK);
     size_t length = test->received.text.length;
     CHECK(length && strlen(test->received.text.bytes) == length);
@@ -748,12 +761,14 @@ static void unix_directory(void *context) {
 
     bool closed = false;
     CHECK(xrt_host_directory_close(token, &closed) == XR_OS_IO_OK && closed);
+    CHECK(!directory_finalizers());
     XrtHostDirectoryName stale = {0};
     CHECK(xrt_host_directory_next(token, &stale) == XR_OS_IO_BAD_ARGUMENT && empty_name(&stale));
     CHECK(xrt_host_directory_close(token, &closed) == XR_OS_IO_BAD_ARGUMENT && closed);
     XrtHostNullableOwner *destination = NULL;
     XrtNativeDirectoryNext call = checked_receiving_frame(&destination);
     CHECK(xrt_host_directory_open(current_path, &call.token) == XR_OS_IO_OK && call.token > token);
+    CHECK(directory_finalizers() == 1);
     CHECK(!checked_next_into(&call, destination) && destination->present && destination->owner);
     bool found = false;
     do {

@@ -14,6 +14,34 @@ static XrXirNominalIdentity nominal_identity_header(const XrXirNominalTable *tab
     const XrXirNominalDeclaration *d = &table->declarations[i];
     return (XrXirNominalIdentity) {d->module, d->name, d->exported, d->parameter_count, NULL, d->field_count, d->kind, d->variants, d->variant_count, d->flags, d->native,d->parent};
 }
+static XrXirStatus nominal_identity_name_match(XrXirLiteral a, XrXirLiteral b,
+    uint64_t *work, XrCompileRequestControl *control) {
+    if (a.length != b.length) return XR_XIR_BAD_TYPE;
+    if (!a.length) return XR_XIR_BAD_STRUCTURE;
+    if (a.length > *work) return XR_XIR_BUDGET;
+    *work -= a.length;
+    int order = 0;
+    XrXirStatus status = xir_receive_compare(control,a.bytes,b.bytes,a.length,&order);
+    return status == XR_XIR_OK && order ? XR_XIR_BAD_TYPE : status;
+}
+XR_FUNC XrXirStatus xir_nominal_identity_match(const XrXirTypes *source,
+    const XrXirTypes *actual, uint32_t declaration, uint64_t *work,
+    XrCompileRequestControl *control) {
+    const XrXirNominalTable *a = source ? source->nominals : NULL;
+    const XrXirNominalTable *b = actual ? actual->nominals : NULL;
+    if (!a || !b || declaration >= a->count || declaration >= b->count) return XR_XIR_BAD_TYPE;
+    if (!!a->declarations == !!a->identities || !!b->declarations == !!b->identities)
+        return XR_XIR_BAD_STRUCTURE;
+    if (a == b) return XR_XIR_OK;
+    XrXirNominalIdentity from = nominal_identity_header(a,declaration);
+    XrXirNominalIdentity to = nominal_identity_header(b,declaration);
+    if (from.kind != to.kind || from.arity != to.arity || from.flags != to.flags ||
+        from.native.native_id != to.native.native_id || from.parent != to.parent)
+        return XR_XIR_BAD_TYPE;
+    XrXirStatus status = nominal_identity_name_match(from.module,to.module,work,control);
+    if (status == XR_XIR_OK) status = nominal_identity_name_match(from.name,to.name,work,control);
+    return status;
+}
 static XrXirNominalFieldIdentity nominal_identity_field(const XrXirNominalTable *table, uint32_t i, uint32_t f) {
     if (table->identities) return table->identities[i].fields[f];
     const XrXirNominalField *field = &table->declarations[i].fields[f];

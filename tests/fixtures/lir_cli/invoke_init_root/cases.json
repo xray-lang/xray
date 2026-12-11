@@ -41,5 +41,48 @@
     "exit": 1,
     "stdout_utf8": "slotless:enter\n",
     "stderr_utf8": "[Uncaught Error] SlotlessStartupError.Refused(91)\n"
+  },
+  "explicit_union": {
+    "source": "explicit_union.xr",
+    "set_env": {},
+    "exit": 1,
+    "stdout_utf8": "42\n",
+    "stderr_utf8": "[Uncaught Error] MissingStartupError.Missing(27)\n"
+  },
+  "structured_success": {
+    "source": "structured_entry.xr",
+    "set_env": {
+      "XRAY_INIT_ROOT_FIXTURE_FAIL": "none"
+    },
+    "exit": 0,
+    "stdout_utf8": "structured:enter\ntrue\n9\nlong-lived\nentry\n19\n",
+    "stderr_utf8": ""
+  },
+  "structured_failure": {
+    "source": "structured_entry.xr",
+    "set_env": {
+      "XRAY_INIT_ROOT_FIXTURE_FAIL": "structured"
+    },
+    "exit": 1,
+    "stdout_utf8": "structured:enter\n",
+    "stderr_utf8": "[Uncaught Error] StructuredStartupError.Parse(StartupDiagnostic(kind: DiagnosticKind.Fault, detail: \"long-lived\", line: 9))\n"
+  },
+  "structured_string_failure": {
+    "source": "structured_entry.xr",
+    "set_env": {
+      "XRAY_INIT_ROOT_FIXTURE_FAIL": "io"
+    },
+    "exit": 1,
+    "stdout_utf8": "structured:enter\n",
+    "stderr_utf8": "[Uncaught Error] StructuredStartupError.Io(\"missing\")\n"
+  },
+  "structured_union_sibling": {
+    "source": "structured_entry.xr",
+    "set_env": {
+      "XRAY_INIT_ROOT_FIXTURE_FAIL": "alternate"
+    },
+    "exit": 1,
+    "stdout_utf8": "structured:enter\n",
+    "stderr_utf8": "[Uncaught Error] AlternateStartupError.Refused(7)\n"
   }
 }

@@ -1,0 +1,65 @@
+struct Subscription {
+    token: i64
+    pattern: string
+    sender: Sender<Array<u8>>
+}
+
+var subscriptions: Array<Subscription> = []
+
+fn subscribe(token: i64, pattern: string) -> Receiver<Array<u8>> {
+    const (sender, receiver) = Channel<Array<u8>>(1)
+    var next = subscriptions
+    next.push(Subscription{token: token, pattern: pattern, sender: sender})
+    subscriptions = next
+    return receiver
+}
+
+fn deliver(bytes: Array<u8>) {
+    const targets = subscriptions
+    for (var i = 0; i < len(targets); i++) {
+        assert(targets[i].sender.trySend(copy bytes) == SendResult.Sent)
+    }
+}
+
+fn printFirst(receiver: Receiver<Array<u8>>) {
+    match (receiver.tryRecv()) {
+        Recv.Value { value } => print(value[0] as i64),
+        _ => assert(false),
+    }
+}
+
+fn count() -> i64 {
+    return len(subscriptions)
+}
+
+fn printSecondPattern() {
+    print(subscriptions[1].pattern)
+}
+
+fn clear() {
+    subscriptions = []
+}
+
+fn verifySnapshot(first: Receiver<Array<u8>>) {
+    const before = subscriptions
+    const second = subscribe(9, "second")
+    assert(len(before) == 1 && count() == 2)
+    print(before[0].token)
+    printSecondPattern()
+    deliver(Array<u8>([255, 0]))
+    printFirst(first)
+    printFirst(second)
+    clear()
+    assert(count() == 0)
+    assert(second.isClosed())
+    assert(!before[0].sender.isClosed())
+    assert(!first.isClosed())
+}
+
+fn verify() {
+    const first = subscribe(7, "first")
+    verifySnapshot(first)
+    assert(first.isClosed())
+}
+
+verify()

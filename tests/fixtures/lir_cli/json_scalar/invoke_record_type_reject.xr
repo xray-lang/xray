@@ -1,0 +1,4 @@
+struct A { field: i64 }
+struct B { field: i64 }
+fn extract() throws(JSON.ParseError) -> A { return A{field: 1} }
+const bad: B = try! extract()

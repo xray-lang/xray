@@ -1,0 +1,34 @@
+@derive(JSON)
+export class ImportedParcel {
+    id: i64
+    title: string
+
+    init(title: string, id: i64) {
+        this.id = id + 2
+        this.title = title + " from class"
+    }
+}
+
+fn defaultPolicy() -> JSON.UnknownFields {
+    return JSON.UnknownFields.Ignore
+}
+
+fn leaf<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields)
+    throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text, unknown)
+}
+
+fn middle<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields)
+    throws(JSON.ParseError) -> T {
+    return leaf<T>(text, unknown)
+}
+
+export fn closedRead<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields = defaultPolicy())
+    throws(JSON.ParseError) -> T {
+    return middle<T>(text, unknown)
+}
+
+export fn parseBeforeRetirement(text: string) throws(JSON.ParseError) -> string {
+    const parcel = closedRead<ImportedParcel>(text)
+    return parcel.title
+}

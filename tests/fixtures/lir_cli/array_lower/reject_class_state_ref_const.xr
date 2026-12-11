@@ -1,0 +1,8 @@
+class Holder {
+    edit: i64
+    init() { this.edit = 1 }
+}
+
+fn update(holder: ref Holder) { holder.edit = 2 }
+const holder = Holder()
+update(ref holder)

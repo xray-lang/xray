@@ -232,7 +232,7 @@ static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,S
         if (!plan->condition || !plan->left || !plan->right || !source_plan_binary_prepare(ctx,plan,(SourceExpectedType){false,XR_XIR_UNIT, false, false},false)) return NULL;
         break;
     case AST_TRY_EXPR:
-        if (node->as.try_expr.mode!=XR_TRY_PROPAGATE && node->as.try_expr.mode!=XR_TRY_ASSERT &&
+        if (node->as.try_expr.mode!=XR_TRY_ASSERT &&
             node->as.try_expr.mode!=XR_TRY_OPTIONAL) {
             source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"try expression mode is not yet supported");return NULL;
         }
@@ -309,7 +309,7 @@ static bool source_plan_complete_finish(SourceContext *ctx,SourceExpressionPlan 
             result=source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"prepared expression context changed");
     } else if(result && plan->collection_element) {
         const char *reason=NULL;
-        XrXirStatus status=source_conversion_check_bound(ctx,node,plan->value.type,plan->collection_expected,false,&checked_conversion,&reason);
+        XrXirStatus status=source_conversion_check_bound(ctx,node,plan->value.type,plan->collection_expected,false,false,&checked_conversion,&reason);
         if(status==XR_XIR_BAD_TYPE && plan->value.type!=plan->collection_expected.type) {
             /* The complete literal checker receives this actual type once;
              * child failures and resource failures are never deferred. */
@@ -393,7 +393,7 @@ static bool source_collection_expression(SourceContext *ctx,AstNode *node,Source
     if(!source_ground_type(ctx,node,0,&ground))return false;
     if(ground.present && ground.type!=expected.type) {
         XrHirConversion conversion;const char *reason=NULL;
-        XrXirStatus status=source_conversion_check_bound(ctx,node,ground.type,expected,false,&conversion,&reason);
+        XrXirStatus status=source_conversion_check_bound(ctx,node,ground.type,expected,false,false,&conversion,&reason);
         if(status==XR_XIR_BAD_TYPE)context=(SourceExpectedType){0};
         else if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason);
     }

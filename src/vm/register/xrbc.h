@@ -138,7 +138,7 @@
     X(TASK_AWAIT, ABC) \
     X(TASK_RELEASE, A) \
     X(TASK_UNWIND_RELEASE, A) \
-    X(SLEEP, A) \
+    X(SLEEP, AB) \
     X(SCOPE_BEGIN, AB) \
     X(SCOPE_MEMBER, AB) \
     X(SCOPE_JOIN, A) \
@@ -147,7 +147,7 @@
     X(TASK_BEGIN_CANCEL_UNWIND, A) \
     X(TASK_RAISE_CANCEL, NONE) \
     X(CHANNEL_SEND_RAISE, NONE) \
-    X(SLEEP_GUARD, AB) \
+    X(SLEEP_GUARD, ABC) \
     X(SLEEP_RAISE, NONE) \
     X(TASK_SPAWN_MAIN, ABX) \
     X(TASK_IS_MAIN, A) \
@@ -165,7 +165,21 @@
     X(SCOPE_RAISE_DRAINED, A) \
     X(TASK_TIMEOUT_UNIT, ABC) \
     X(TASK_MASK_CLEANUP, NONE) \
-    X(TASK_RESTORE_CLEANUP, NONE)
+    X(TASK_RESTORE_CLEANUP, NONE) \
+    X(SCOPE_JOIN_ERROR, AB) \
+    X(TASK_AWAIT_RAISE_BORROWED, A) \
+    X(TASK_SPAWN_BACKGROUND, ABX) \
+    X(TASK_SPAWN_MAIN_BACKGROUND, ABX) \
+    X(TASK_SPAWN_PINNED, ABX) \
+    X(TASK_SPAWN_PINNED_BACKGROUND, ABX) \
+    X(THREAD_JOIN, ABC) \
+    X(THREAD_DONE, AB) \
+    X(RUNE_FROM_I64, AB) \
+    X(TASK_YIELD, NONE) \
+    X(TASK_TRACK, AB) \
+    X(TEST_BEGIN_DEADLINE_UNWIND, A) \
+    X(TEST_RAISE_DEADLINE, NONE) \
+    X(RUNE_IS_WHITESPACE, AB)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -274,8 +288,8 @@ static inline bool xr_rbc_op_is_held(uint32_t op) {
 
 static inline bool xr_rbc_op_is_exit(uint32_t op) {
     return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC || op == XR_RBC_TASK_RAISE_CANCEL ||
-        op == XR_RBC_CHANNEL_SEND_RAISE || op == XR_RBC_SLEEP_RAISE || op == XR_RBC_TASK_AWAIT_RAISE ||
-        op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN;
+        op == XR_RBC_CHANNEL_SEND_RAISE || op == XR_RBC_SLEEP_RAISE || op == XR_RBC_TASK_AWAIT_RAISE || op == XR_RBC_TASK_AWAIT_RAISE_BORROWED ||
+        op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN || op == XR_RBC_TEST_RAISE_DEADLINE;
 }
 
 static inline bool xr_rbc_arithmetic_panic_code(uint64_t code) {
@@ -306,10 +320,16 @@ typedef struct {
     int64_t immediate;
 } XrRbcOperands;
 
-/* The C operand of TASK_AWAIT identifies what the continuation consumes. */
+/* The C operand of TASK_AWAIT and THREAD_JOIN identifies what the
+ * continuation consumes. THREAD_JOIN never takes XR_RBC_AWAIT_COMPLETION. */
 typedef enum XrRbcAwaitMode {
-    XR_RBC_AWAIT_I64, XR_RBC_AWAIT_UNIT, XR_RBC_AWAIT_MANAGED, XR_RBC_AWAIT_COMPLETION
+    XR_RBC_AWAIT_I64, XR_RBC_AWAIT_UNIT, XR_RBC_AWAIT_MANAGED, XR_RBC_AWAIT_COMPLETION,
+    XR_RBC_AWAIT_OWNED_I64, XR_RBC_AWAIT_OWNED_UNIT
 } XrRbcAwaitMode;
+
+static inline bool xr_rbc_consuming_await(uint32_t mode) {
+    return mode == XR_RBC_AWAIT_OWNED_I64 || mode == XR_RBC_AWAIT_OWNED_UNIT;
+}
 
 typedef enum XrRbcRegisterKind {
     XR_RBC_BITS, XR_RBC_STRING, XR_RBC_STRING_CELL, XR_RBC_CALL_WINDOW,
@@ -321,14 +341,19 @@ typedef enum XrRbcRegisterKind {
     XR_RBC_I64_BINDING, XR_RBC_CAPTURED_CELL, XR_RBC_CAPTURED_CELL_BORROW,
     XR_RBC_MAP_STRING_I64, XR_RBC_MAP_STRING_I64_CELL, XR_RBC_MAP_STRING_I64_REF,
     XR_RBC_SET_I64, XR_RBC_BOXED, XR_RBC_ARRAY_F64, XR_RBC_ARRAY_F64_CELL, XR_RBC_ARRAY_F64_REF,
-    XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY_I64, XR_RBC_TASK_UNIT_ERROR
+    XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY_I64,
+    XR_RBC_ARRAY_BOOL, XR_RBC_ARRAY_BOOL_CELL, XR_RBC_ARRAY_BOOL_REF,
+    XR_RBC_ARRAY_U32, XR_RBC_ARRAY_U32_CELL, XR_RBC_ARRAY_U32_REF,
+    XR_RBC_REGISTER_KIND_COUNT
 } XrRbcRegisterKind;
 
 static inline bool xr_rbc_task_kind(XrRbcRegisterKind kind) {
     return kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT || kind == XR_RBC_TASK_STRING || kind == XR_RBC_TASK_ARRAY_I64;
 }
+/* A worker's business error is not part of the register kind: the typed flow
+ * records it as the owned handle's origin. */
 static inline bool xr_rbc_task_handle(XrRbcRegisterKind kind) {
-    return xr_rbc_task_kind(kind) || kind == XR_RBC_TASK_UNIT_ERROR;
+    return xr_rbc_task_kind(kind);
 }
 
 typedef enum XrRbcArrayOperation {
@@ -362,7 +387,9 @@ typedef struct XrRbcStateAccess {
 typedef struct XrRbcAggregateValue { uint32_t type, offset; } XrRbcAggregateValue;
 typedef enum XrRbcAggregateOperation {
     XR_RBC_AGGREGATE_NEW, XR_RBC_AGGREGATE_GET, XR_RBC_AGGREGATE_COPY,
-    XR_RBC_NULLABLE_NONE, XR_RBC_NULLABLE_SOME, XR_RBC_NULLABLE_IS_SOME, XR_RBC_NULLABLE_UNWRAP,
+    XR_RBC_NULLABLE_NONE, XR_RBC_NULLABLE_SOME, XR_RBC_NULLABLE_IS_SOME,
+    /* Construct a nullable i64 from the governed host identity named by slot. */
+    XR_RBC_NULLABLE_IDENTITY, XR_RBC_NULLABLE_UNWRAP,
     XR_RBC_AGGREGATE_STATE_READ, XR_RBC_AGGREGATE_STATE_WRITE,
     XR_RBC_AGGREGATE_STATE_CONSTRUCT, XR_RBC_AGGREGATE_STATE_INITIALIZE,
     XR_RBC_AGGREGATE_DISPLAY, XR_RBC_STRING_LIBRARY, XR_RBC_RANGE_CHECK, XR_RBC_AGGREGATE_CALL, XR_RBC_AGGREGATE_RETURN,
@@ -375,7 +402,8 @@ typedef enum XrRbcAggregateOperation {
     XR_RBC_BOXED_NEW, XR_RBC_BOXED_RETAIN, XR_RBC_BOXED_DROP,
     XR_RBC_BOXED_FIELD, XR_RBC_BOXED_PRESENT, XR_RBC_BOXED_TAKE,
     XR_RBC_BOXED_STATE_READ, XR_RBC_BOXED_STATE_WRITE,
-    XR_RBC_BOXED_STATE_CONSTRUCT, XR_RBC_BOXED_STATE_INITIALIZE
+    XR_RBC_BOXED_STATE_CONSTRUCT, XR_RBC_BOXED_STATE_INITIALIZE,
+    XR_RBC_AGGREGATE_UPDATE
 } XrRbcAggregateOperation;
 typedef struct XrRbcAggregateAccess {
     XrRbcAggregateOperation operation;
@@ -464,8 +492,14 @@ typedef struct {
     uint32_t environment_count, environment_size;
     /* Unit workers complete without defining a result register in their waiter. */
     bool unit_result;
+    /* A generator body runs only as an Iterator's producer, on a stack of
+     * its own, and parks that stack at each yield. Nothing calls it. */
+    XrtValueKind generator_element;
     const char *task_name;
     uint32_t task_name_length;
+    /* The Xray name a stack overflow report gives this function's frames. */
+    const char *name;
+    uint32_t name_length;
 } XrRbcFunction;
 
 // The native set is closed. Dispatch calls each typed function directly;
@@ -482,6 +516,17 @@ typedef enum XrRbcNativeKind {
 #undef XR_MATH_RBC_NATIVE
     XR_RBC_NATIVE_MATH_RANDOM,
     XR_RBC_NATIVE_MATH_RANDOM_INT,
+    XR_RBC_NATIVE_OS_CPU_COUNT,
+    XR_RBC_NATIVE_RUNTIME_FINALIZER_COUNT,
+    XR_RBC_NATIVE_RUNTIME_LIVE_BYTES,
+    XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS,
+    XR_RBC_NATIVE_RUNTIME_SHARED_BYTES,
+    XR_RBC_NATIVE_SYS_THREAD_YIELD,
+    XR_RBC_NATIVE_OS_TOTAL_MEMORY,
+    XR_RBC_NATIVE_OS_UPTIME,
+    XR_RBC_NATIVE_OS_FREE_MEMORY,
+    XR_RBC_NATIVE_OS_PPID,
+    XR_RBC_NATIVE_OS_GETPID,
     XR_RBC_NATIVE_COUNT
 } XrRbcNativeKind;
 
@@ -510,6 +555,7 @@ typedef struct XrRbcCallableType {
     uint32_t parameter_count;
     XrRbcCallableValue result;
     uint32_t flags;
+    uint32_t error_type; /* Exact value-image row for a throwing callable. */
 } XrRbcCallableType;
 typedef struct XrRbcFunctionCallableParameter {
     uint32_t parameter;
@@ -577,6 +623,10 @@ typedef struct {
     /* Immutable provenance shares the authentic code owner's lifetime. */
     const struct XrtMapLiteral *map_literals;
     size_t map_literal_count;
+    /* The program reaches no go(main) and no function bound to the main
+     * thread, so once its root first waits another worker may continue it.
+     * False keeps the root on the entry thread. */
+    bool root_roams;
 } XrRbcModule;
 
 typedef enum {
@@ -592,7 +642,11 @@ typedef enum {
     XR_RBC_TRY_ASSERT,
     XR_RBC_UNCAUGHT_ERROR,
     XR_RBC_TEMP_FAILURE,
-    XR_RBC_DEADLOCK
+    XR_RBC_DEADLOCK,
+    /* A generator body parked at a yield. Its own Iterator resumes it; this
+     * is never the outcome of an execution. */
+    XR_RBC_GENERATOR_YIELD,
+    XR_RBC_TEST_TIMEOUT
 } XrRbcStatus;
 
 // Failure leaves the output untouched. Register 255 is reserved; every
@@ -713,6 +767,7 @@ XR_FUNC bool xr_rbc_outcome_free(XrRbcOutcome **outcome);
 XR_FUNC const XrtTryAssertFailure *xr_rbc_outcome_try_assert(const XrRbcOutcome *);
 XR_FUNC const XrtErrorSnapshot *xr_rbc_outcome_uncaught_error(const XrRbcOutcome *);
 XR_FUNC const XrtDeadlockReport *xr_rbc_outcome_deadlock(const XrRbcOutcome *);
+XR_FUNC const XrtSourceLocation *xr_rbc_outcome_test_timeout_location(const XrRbcOutcome *);
 XR_FUNC size_t xr_rbc_outcome_try_trace_count(const XrRbcOutcome *);
 XR_FUNC const XrtSourceLocation *xr_rbc_outcome_try_trace_at(const XrRbcOutcome *,size_t);
 XR_FUNC const char *xr_rbc_dispatch_name(void);

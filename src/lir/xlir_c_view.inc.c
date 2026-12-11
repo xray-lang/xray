@@ -108,7 +108,7 @@ static void c_view_home(LirC *c, const XrLirHomeWorkspace *workspace) {
 static const XrLirHomeEvent *c_view_event(LirC *c, const XrLirInstructionView *v, XrLirSliceOperation operation,
     uint32_t value, uint32_t workspace, uint32_t target) {
     (void)v;
-    bool ending = operation == XR_LIR_SLICE_OP_END || operation == XR_LIR_SLICE_OP_CLEANUP ||
+    bool ending = xr_lir_slice_role_ends(operation) || operation == XR_LIR_SLICE_OP_CLEANUP ||
         operation == XR_LIR_SLICE_OP_FORMAL_CLEANUP;
     while (c->view_event_cursor < c->homes->event_count && c_request_poll(c)) {
         const XrLirHomeEvent *event = &c->homes->events[c->view_event_cursor];
@@ -170,17 +170,38 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
     bool state = shape->operation == XR_LIR_SLICE_OP_NEW && shape->binding_type == XR_LIR_STATE_REF;
     if (state) {
         XrLirStateReference reference = {0};
+        XrLirType payload = shape->state_string ? XR_LIR_STRING : XR_LIR_ARRAY;
+        XrLirType element = shape->state_string ? XR_LIR_TYPE_INVALID : shape->element;
         if (xr_lir_state_reference_view(c->request->module,
                 (XrLirValue){c->request->module, c->function.id, v->operands[0]}, &reference) != XR_LIR_OK ||
-            reference.payload != XR_LIR_ARRAY || reference.array_element != shape->element) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "Slice State read lost its exact Array reference shape"); return;
+            reference.payload != payload || reference.array_element != element) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "Slice State read lost its exact reference shape"); return;
         }
     }
     /* All allocating setup precedes the checked binding borrow. The receiver
      * then retains the new keeper without an allocating callback. */
     c_values_ensure(c, source);
     c_text(c, "    { XrtManagedStatus status;\n");
-    if (shape->operation == XR_LIR_SLICE_OP_NEW) {
+    if (shape->operation == XR_LIR_SLICE_OP_BUFFER_MUT_NEW || shape->operation == XR_LIR_SLICE_OP_BUFFER_NEW) {
+        bool writable = shape->operation == XR_LIR_SLICE_OP_BUFFER_MUT_NEW;
+        c_format(c, "    status = %s(&xrl_value_image, ", writable ?
+            "xrt_native_buffer_mutable_window" : "xrt_native_buffer_readonly_window");
+        c_view_home(c, workspace); c_text(c, ", ");
+        c_value(c, v->operands[0]);
+        c_format(c, ", %u, ", c->homes->values[v->operands[0]].type);
+        if (writable) {
+            c_value(c, v->operands[1]);
+            c_format(c, ", %u, ", c->homes->values[v->operands[1]].type);
+            c_value(c, v->operands[2]);
+            c_text(c, ", ");
+        }
+        c_owned_source(c, source);
+    } else if (shape->operation == XR_LIR_SLICE_OP_MUT_NEW) {
+        c_text(c, "    status = xrt_mutable_window_bind("); c_view_home(c, workspace);
+        c_format(c, ", %s", kind);
+        for (uint32_t a = 0; a < v->operand_count; ++a) { c_text(c, ", "); c_value(c, v->operands[a]); }
+        c_text(c, ", "); c_owned_source(c, source);
+    } else if (shape->operation == XR_LIR_SLICE_OP_NEW) {
         c_text(c, "    const XrtManagedHeader *owner = NULL;\n");
         if (state) {
             c_state_check_value(c, v->operands[0], source);
@@ -195,7 +216,8 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
             c_text(c, "    status = xrt_place_borrow(");
             c_value(c, v->operands[0]); c_text(c, ", &owner);\n"); c_array_require(c, source);
         }
-        if (shape->binding_type == XR_LIR_STRING_CELL || shape->binding_type == XR_LIR_STRING) {
+        if (shape->binding_type == XR_LIR_STRING_CELL || shape->binding_type == XR_LIR_STRING ||
+            shape->state_string) {
             c_text(c, "    status = xrt_string_bytes_bind("); c_view_home(c, workspace);
             c_text(c, ", owner");
         } else {
@@ -209,7 +231,9 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
         for (uint32_t a = 1; a < v->operand_count; ++a) { c_text(c, ", "); c_value(c, v->operands[a]); }
     } else {
         if (!c_view_value_valid(c, c->homes, v->operands[0])) return;
-        c_text(c, "    status = xrt_window_rebind("); c_view_home(c, workspace);
+        c_text(c, shape->operation == XR_LIR_SLICE_OP_MUT_MOVE ?
+            "    status = xrt_mutable_window_transfer(" : "    status = xrt_window_rebind(");
+        c_view_home(c, workspace);
         c_format(c, ", %s, &", kind); c_value(c, v->operands[0]);
     }
     c_text(c, ");\n"); c_array_require(c, source); c_text(c, "    }\n");
@@ -219,22 +243,28 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         c_view_cleanup(c, v, source); return;
     }
     XrLirSliceIntrinsic shape = {0};
-    if (!c_view_intrinsic(c, v, &shape) || (shape.element != XR_LIR_I64 && shape.element != XR_LIR_U8) || !c->homes) {
+    if (!c_view_intrinsic(c, v, &shape) || !c->homes) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "Slice role has no common native loan receiver"); return;
     }
-    bool binding = shape.operation == XR_LIR_SLICE_OP_NEW || shape.operation == XR_LIR_SLICE_OP_REBORROW ||
-        shape.operation == XR_LIR_SLICE_OP_BIND;
+    bool binding = xr_lir_slice_role_creates(shape.operation);
     uint32_t value = binding ? v->result : v->operands[0];
     if (!c_view_value_valid(c, c->homes, value)) return;
     const XrLirValueHome *home = &c->homes->values[value];
     const XrLirHomeWorkspace *workspace = home->view_workspace ?
         c_view_workspace(c, c->homes, home->view_workspace) : NULL;
-    if (binding || shape.operation == XR_LIR_SLICE_OP_END) {
+    if (binding || xr_lir_slice_role_ends(shape.operation)) {
         if (!c_view_event(c, v, shape.operation, value, c->homes->values[value].view_workspace,
             binding ? v->operands[0] : 0)) return;
         if (binding) { c_view_bind(c, v, &shape, workspace, source); return; }
         if (home->view_storage == XR_LIR_SLICE_STORAGE_BORROWED_FORMAL) return;
         c_text(c, "    { XrtManagedStatus status = xrt_array_slice_clear("); c_view_home_parts(c, workspace);
+        c_text(c, ");\n"); c_array_require(c, source); c_text(c, "    }\n"); return;
+    }
+    if (shape.operation == XR_LIR_SLICE_OP_MUT_SET) {
+        c_text(c, "    { XrtManagedStatus status = xrt_mutable_window_write_bits(&");
+        c_value(c, value);
+        c_format(c, ", %s", c_array_kind(shape.element));
+        for (uint32_t a = 1; a < v->operand_count; ++a) { c_text(c, ", "); c_value(c, v->operands[a]); }
         c_text(c, ");\n"); c_array_require(c, source); c_text(c, "    }\n"); return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_STRICT_UTF8) {
@@ -276,16 +306,21 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         c_value(c, value); c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
         return;
     }
-    if (shape.operation == XR_LIR_SLICE_OP_LEN) {
-        c_text(c, "    { XrtManagedStatus status = xrt_window_length(&"); c_value(c, value);
+    if (shape.operation == XR_LIR_SLICE_OP_LEN || shape.operation == XR_LIR_SLICE_OP_MUT_LEN) {
+        bool mutable = shape.operation == XR_LIR_SLICE_OP_MUT_LEN;
+        c_format(c, "    { XrtManagedStatus status = xrt_%swindow_length(&", mutable ? "mutable_" : "");
+        c_value(c, value);
+        if (mutable) c_format(c, ", %s", c_array_kind(shape.element));
         c_format(c, ", &v%" PRIu32 ");\n", v->result); c_array_require(c, source); c_text(c, "    }\n"); return;
     }
-    if (shape.operation == XR_LIR_SLICE_OP_GET) {
-        c_text(c, "    { uint64_t bits = 0;\n    XrtManagedStatus status = xrt_window_read_bits(&"); c_value(c, value);
+    if (shape.operation == XR_LIR_SLICE_OP_GET || shape.operation == XR_LIR_SLICE_OP_MUT_GET) {
+        const char *prefix = shape.operation == XR_LIR_SLICE_OP_MUT_GET ? "mutable_" : "";
+        c_format(c, "    { uint64_t bits = 0;\n    XrtManagedStatus status = xrt_%swindow_read_bits(&", prefix);
+        c_value(c, value);
         c_format(c, ", %s, ", c_array_kind(shape.element)); c_value(c, v->operands[1]); c_text(c, ", &bits);\n");
         c_array_require(c, source);
         if (shape.element == XR_LIR_I64) c_format(c, "    memcpy(&v%" PRIu32 ", &bits, sizeof(bits));\n", v->result);
-        else c_format(c, "    v%" PRIu32 " = (uint8_t)bits;\n", v->result);
+        else c_format(c, "    v%" PRIu32 " = (%s)bits;\n", v->result, c_type(c, v->type));
         c_text(c, "    }\n"); return;
     }
     c_error(c, XR_LIR_C_UNSUPPORTED, "Slice operation has no target execution receiver");

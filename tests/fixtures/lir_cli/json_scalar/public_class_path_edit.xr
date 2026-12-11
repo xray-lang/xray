@@ -1,0 +1,51 @@
+class Box {
+    payload: JSON.Value
+    init(value: JSON.Value) { this.payload = value }
+}
+
+fn choose(box: Box) -> Box {
+    print("receiver")
+    return box
+}
+fn next() -> string {
+    print("value")
+    return "雪" + "!"
+}
+fn refresh(alias: Box) -> JSON.Path {
+    print("path")
+    alias.payload = JSON.value<JSON.Object>({"current": true})
+    return ["added"]
+}
+fn verify() {
+    const box = Box(JSON.value<JSON.Object>({"old": "text"}))
+    const alias = box
+    const snapshot = box.payload
+    try! JSON.set(value: next(), root: choose(box).payload, path: refresh(alias))
+    print(snapshot)
+    print(alias.payload)
+
+    try { JSON.set(box.payload, ["missing", "leaf"], 2) } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.NotFound)
+    }
+    try { JSON.remove(alias.payload, ["current", "leaf"]) } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.NotFound)
+    }
+    print(try! JSON.remove(alias.payload, ["absent"]))
+    print(box.payload)
+    print(try! JSON.remove(box.payload, ["current"]))
+    print(alias.payload)
+}
+verify()
+
+var current = Box(JSON.value<JSON.Object>({"old": 1}))
+fn replaceOwner() -> JSON.Path {
+    current = Box(JSON.value<JSON.Object>({"after": 2}))
+    return ["added"]
+}
+fn verifyIdentity() {
+    const retained = current
+    try! JSON.set(current.payload, replaceOwner(), 3)
+    print(retained.payload)
+    print(current.payload)
+}
+verifyIdentity()

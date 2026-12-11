@@ -1,0 +1,23 @@
+var defaults = 0
+
+fn defaultLabel() -> string {
+    defaults += 1
+    return "default"
+}
+
+export struct Packet {
+    const label: string = defaultLabel()
+    const matrix: Array<Array<i64>>
+}
+
+export fn defaultsUsed() -> i64 { return defaults }
+
+export fn decodePacket(value: JSON.Value, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject) -> Packet? {
+    return JSON.decode<Packet>(value: value, unknown: unknown)
+}
+
+export fn decodePacketObject(value: JSON.Object) -> Packet? { return JSON.decodeObject<Packet>(value) }
+
+export fn requirePacket(value: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Packet {
+    return JSON.require<Packet>(value, path)
+}

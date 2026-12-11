@@ -42,8 +42,9 @@ static bool lower_lexical_needed(LowerFunction *f) {
             return true;
         if (op->op == XR_XIR_FUNCTION_REF) {
             XirClosureStorage placement;
-            if (xr_xir_compile_closure_placement(f->owner->request->closed, f->owner->function,
-                    f->source->parameter_count + i, &placement) == XR_XIR_OK && placement == XIR_CLOSURE_OWNED)
+            if (lower_capture_owns_atomic(f->owner, op) ||
+                (xr_xir_compile_closure_placement(f->owner->request->closed, f->owner->function,
+                    f->source->parameter_count + i, &placement) == XR_XIR_OK && placement == XIR_CLOSURE_OWNED))
                 return true;
         }
     }
@@ -76,6 +77,21 @@ static bool lower_lexical_storage(LowerFunction *f) {
     for (uint32_t s = 1; s <= lexical->count; ++s) lexical->parents[s] = UINT32_MAX;
     return true;
 }
+
+/* This error edge keeps the same lexical scope until its dedicated panic
+ * exits the activation. The existing panic path retires all active owners. */
+static bool lower_lexical_invoke_panic(const XrXirFunction *body, const XirLexicalEvent *event) {
+    if (event->position != XIR_LEXICAL_ERROR_EDGE || event->kind != XIR_LEXICAL_THROW ||
+        event->ordinal != 1 || event->scope != event->target || event->frontier || event->target_frontier)
+        return false;
+    const XrXirInstruction *invoke = &body->instructions[event->instruction];
+    if ((invoke->op != XR_XIR_INVOKE && invoke->op != XR_XIR_INVOKE_INDIRECT) || invoke->targets[1] >= body->block_count) return false;
+    const XrXirBlock *failure = &body->blocks[invoke->targets[1]];
+    if (failure->count != 2 || failure->frontier) return false;
+    const XrXirInstruction *error = &body->instructions[failure->first], *panic = error + 1;
+    return error->op == XR_XIR_INVOKE_ERROR && error->immediate == event->instruction &&
+        panic->op == XR_XIR_PANIC_ERROR && panic->args[0] == body->parameter_count + failure->first;
+}
 static bool lower_lexical_index(LowerFunction *f) {
     LowerLexical *lexical = &f->lexical;
     const XirLexicalFunction *source = &lexical->source;
@@ -89,6 +105,7 @@ static bool lower_lexical_index(LowerFunction *f) {
         else if (event->position == XIR_LEXICAL_BEFORE) head = &lexical->before[event->instruction];
         else if (event->position == XIR_LEXICAL_AFTER) head = &lexical->after[event->instruction];
         else if (event->kind == XIR_LEXICAL_PANIC && event->target == UINT32_MAX) continue;
+        else if (lower_lexical_invoke_panic(f->source, event)) continue;
         else return lower_unsupported(f->owner, "owned function extent on an unsupported outcome");
         lexical->next[n - 1] = *head;
         *head = n - 1;
@@ -285,7 +302,7 @@ static bool lower_lexical_finish_body(LowerFunction *f, uint32_t b) {
     }
     lexical->outgoing[b] = lexical->current;
     const XrXirInstruction *term = &f->source->instructions[i];
-    for (uint32_t e = 0; e < lower_edge_count(f->owner,term); ++e) {
+    for (uint32_t e = 0; e < lower_edge_count(f->owner,f->source,term); ++e) {
         uint32_t to = term->targets[e];
         if (lexical->incoming[to] != UINT32_MAX && lexical->incoming[to] != lexical->current)
             return lower_unsupported(f->owner, "function scope differs across selected predecessors");

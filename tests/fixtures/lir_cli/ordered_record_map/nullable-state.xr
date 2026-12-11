@@ -1,0 +1,3 @@
+struct Entry { title: string }
+const value: Map<string, Entry>? = null
+print(value == null)

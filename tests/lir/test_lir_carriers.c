@@ -465,19 +465,32 @@ static void boxed_entry_frontier(void) {
     xr_compile_resources_release(resources);
 }
 static void record_field_frontier(void) {
-    const XrLirType rejected[] = {XR_LIR_ARRAY, XR_LIR_MAP_STRING_I64, XR_LIR_PTR,
+    const XrLirType rejected[] = {XR_LIR_ARRAY, XR_LIR_MAP_STRING_I64_REF, XR_LIR_PTR,
         XR_LIR_STATE, XR_LIR_STRING_CELL, XR_LIR_UNIT, XR_LIR_I8};
-    for (size_t n = 0; n < sizeof(rejected) / sizeof(*rejected) + 3; ++n) {
+    for (size_t n = 0; n < sizeof(rejected) / sizeof(*rejected) + 2; ++n) {
         XrLirModule *m = NULL; OK(xr_lir_module_create(NULL, &m));
         XrLirType field = XR_LIR_TYPE_INVALID, output = XR_LIR_I64;
         if (n < sizeof(rejected) / sizeof(*rejected)) field = rejected[n];
         else if (n == sizeof(rejected) / sizeof(*rejected)) {
             XrLirCallableType signature = {.result=XR_LIR_I64}; OK(xr_lir_callable_type(m, &signature, &field));
-        } else if (n == sizeof(rejected) / sizeof(*rejected) + 1)
+        } else
             OK(xr_lir_cell_type(m, (XrLirCellType){XR_LIR_I64,0}, &field));
-        else OK(xr_lir_nullable_type(m, XR_LIR_I64, &field));
         XrLirRecordField member = {"value",5,field,0, 0};
         CHECK(xr_lir_record_type(m, &(XrLirRecordIdentity){.module="test", .module_length=4, .name="Value", .name_length=5}, &member, 1, &output) == XR_LIR_INVALID_ARGUMENT && output == XR_LIR_I64);
+        xr_lir_module_destroy(m);
+    }
+    {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType nullable, record;
+        OK(xr_lir_nullable_type(m, XR_LIR_I64, &nullable));
+        XrLirRecordField field = {"value", 5, nullable, 0, 0};
+        XrLirRecordIdentity identity = {.module="test", .module_length=4, .name="Value", .name_length=5};
+        OK(xr_lir_record_type(m, &identity, &field, 1, &record));
+        const XrLirRecordField *fields = NULL;
+        uint32_t count = 0;
+        OK(xr_lir_aggregate_fields(m, record, &fields, &count));
+        CHECK(count == 1 && fields[0].type == nullable);
         xr_lir_module_destroy(m);
     }
     for (unsigned n = 0; n < 4; ++n) {
@@ -551,6 +564,8 @@ int main(int argc, char **argv) {
         map_literal_metadata();
         map_literal_operand_boundaries();
         for(unsigned mode=0;mode<4;++mode)for(unsigned rewrite=0;rewrite<2;++rewrite)map_literal_products(mode,rewrite!=0,NULL);
+        map_vector_products(false,false,NULL); map_vector_products(false,true,NULL);
+        map_vector_products(true,false,NULL); map_vector_products(true,true,NULL);
         f64_owned_programs(); reject_float_operations(); native_negation();
         for (size_t i = 0; i < 4; ++i) {
             for (unsigned output = 0; output <= (types[i] == XR_LIR_PTR ? 1u : 0u); ++output) {
@@ -561,6 +576,10 @@ int main(int argc, char **argv) {
         puts("Typed carriers, parallel edges and explicit backend frontiers passed"); return 0;
     }
     CHECK(argc == 4); XrLirType type = XR_LIR_TYPE_INVALID;
+    if (!strcmp(argv[1],"map-bool-vectors") || !strcmp(argv[1],"map-f64-vectors")) {
+        CHECK(!strcmp(argv[2],"before") || !strcmp(argv[2],"after"));
+        map_vector_products(!strcmp(argv[1],"map-f64-vectors"),!strcmp(argv[2],"after"),argv[3]); return 0;
+    }
     if(!strcmp(argv[1],"map-literal") || !strcmp(argv[1],"map-literal-duplicate") || !strcmp(argv[1],"map-literal-empty")) {
         CHECK(!strcmp(argv[2],"before") || !strcmp(argv[2],"after"));
         map_literal_products(!strcmp(argv[1],"map-literal")?0u:!strcmp(argv[1],"map-literal-duplicate")?1u:2u,

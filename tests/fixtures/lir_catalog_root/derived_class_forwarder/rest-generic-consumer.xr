@@ -1,0 +1,28 @@
+import {Report, Parcel, relay, relayDefault, observedConstructors, observedDefaults} from "./generic-forward"
+
+fn policy() -> JSON.UnknownFields {
+    print("policy")
+    return JSON.UnknownFields.Ignore
+}
+
+fn document() -> string {
+    print("text")
+    return "{\"amount\":1e100,\"first\":[1,null],\"details\":{\"code\":9,\"drop\":true},\"tail\":null}"
+}
+
+fn verify() {
+    const report = relay<Report>(text: document(), policy: policy())
+    print(report.value.amount == 1e100)
+    print(report.value.note ?? "missing")
+    print(report.value.details.code)
+    print(JSON.value(report.rest))
+    print(observedDefaults())
+
+    const parcel = relayDefault<Parcel>("{\"id\":4,\"details\":{\"code\":7},\"trace\":{\"ok\":true}}")
+    print(parcel.value.id)
+    print(parcel.value.details.code)
+    print(JSON.value(parcel.rest))
+    print(observedConstructors())
+
+}
+verify()

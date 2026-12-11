@@ -1,0 +1,47 @@
+fn find<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) -> T? {
+    return JSON.get(path: path, root: root)
+}
+
+fn requireValue<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> T {
+    return JSON.require(path: path, root: root)
+}
+
+fn expectPathError<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path, expected: JSON.PathError, label: string) {
+    var caught = false
+    try {
+        const ignored = requireValue<T>(root, path)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, expected)
+        caught = true
+        print(label)
+    }
+    assert(caught)
+}
+
+fn check(root: JSON.Value) {
+    print(find<i64>(root, ["count"])!)
+    print(find<bool>(root, ["flags", 0])!)
+    print(find<f64>(root, ["ratio"])!)
+    const held: string = find<string>(root, ["word"])!
+    print(find<string>(root, ["count"]) == null)
+    print(find<i64>(root, ["flags", 1]) == null)
+    print(find<i64>(root, ["missing"]) == null)
+    print(find<i64>(root, ["count", "nested"]) == null)
+    print(find<i64>(JSON.value(19), [])!)
+
+    print(try! requireValue<i64>(root, ["count"]))
+    print(try! requireValue<bool>(root, ["flags", 0]))
+    print(try! requireValue<f64>(root, ["ratio"]))
+    print(try! requireValue<string>(root, ["word"]))
+    const missing = try? requireValue<string>(root, ["missing"])
+    print(missing == null)
+
+    expectPathError<i64>(root, ["missing"], JSON.PathError.NotFound, "missing")
+    expectPathError<bool>(root, ["flags", -1], JSON.PathError.NotFound, "negative")
+    expectPathError<i64>(root, ["count", "nested"], JSON.PathError.NotFound, "intermediate")
+    expectPathError<i64>(root, ["flags", 1], JSON.PathError.TypeMismatch, "null")
+    expectPathError<string>(root, ["ratio"], JSON.PathError.TypeMismatch, "wrong arm")
+    print(held)
+}
+
+check(try! JSON.parseValue("{\"count\":9007199254740993,\"flags\":[true,null],\"ratio\":2.5,\"word\":\"雪\"}"))

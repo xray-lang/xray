@@ -1,0 +1,16 @@
+// The worker keeps its handle after the function that spawned both returns
+// and releases its own owner.
+fn value() -> i64 { return 5 }
+fn middle(task: Task<i64>, gate: Receiver<i64>) {
+    gate.recv()
+    print(await task)
+}
+fn launch(gate: Receiver<i64>) {
+    var task = go value()
+    var waiter = go middle(task, gate)
+    print("launched")
+}
+const (tx, rx) = Channel<i64>(1)
+launch(rx)
+print("returned")
+tx.send(1)

@@ -15,7 +15,7 @@ fn atInt(v: YamlValue, i: i64) -> i64 { return yaml.asInt(yaml.at(v, i)!) ?? -1 
 @test
 fn test_parse_basic() throws(YamlError) {
     var data = "name: Alice\nage: 30\nactive: true"
-    var obj = try yaml.parse(data, strict: true)
+    var obj = yaml.parse(data, strict: true)
     assertEqual(getStr(obj, "name"), "Alice")
     assertEqual(getInt(obj, "age"), 30)
     assertEqual(getBool(obj, "active"), true)
@@ -26,7 +26,7 @@ fn test_parse_basic() throws(YamlError) {
 @test
 fn test_parse_nested() throws(YamlError) {
     var data = "server:\n  host: localhost\n  port: 8080"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var server = getV(obj, "server")
     assertEqual(getStr(server, "host"), "localhost")
     assertEqual(getInt(server, "port"), 8080)
@@ -37,7 +37,7 @@ fn test_parse_nested() throws(YamlError) {
 @test
 fn test_parse_flow_sequence() throws(YamlError) {
     var data = "list: [1, 2, 3]"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var list = getV(obj, "list")
     assertEqual(atInt(list, 0), 1)
     assertEqual(atInt(list, 2), 3)
@@ -48,7 +48,7 @@ fn test_parse_flow_sequence() throws(YamlError) {
 @test
 fn test_parse_flow_mapping() throws(YamlError) {
     var data = "map: {a: 1, b: 2}"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var map = getV(obj, "map")
     assertEqual(getInt(map, "a"), 1)
     assertEqual(getInt(map, "b"), 2)
@@ -59,7 +59,7 @@ fn test_parse_flow_mapping() throws(YamlError) {
 @test
 fn test_parse_quoted_strings() throws(YamlError) {
     var data = "single: 'hello'\ndouble: \"world\""
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assertEqual(getStr(obj, "single"), "hello")
     assertEqual(getStr(obj, "double"), "world")
 }
@@ -68,11 +68,10 @@ fn test_parse_quoted_strings() throws(YamlError) {
 
 @test
 fn test_stringify() throws(YamlError) {
-    var config = yaml.newMapping()
-    yaml.mappingSet(ref config, "name", yaml.stringValue("xray"))
-    yaml.mappingSet(ref config, "version", yaml.intValue(1))
-    var result = yaml.stringify(yaml.mappingValue(config), indent: 4)
-    assertEqual(yaml.stringify(yaml.mappingValue(config), indent: 0),
-                yaml.stringify(yaml.mappingValue(config)))
+    const config = yaml.mappingValue(["name", "version"],
+        [yaml.stringValue("xray"), yaml.intValue(1)])!
+    var result = yaml.stringify(config, indent: 4)
+    assertEqual(yaml.stringify(config, indent: 0),
+                yaml.stringify(config))
     assert(len(result) > 0)
 }

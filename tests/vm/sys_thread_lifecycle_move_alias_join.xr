@@ -1,7 +1,0 @@
-import sys
-
-var t = sys.Thread.spawn(fn() -> i64 {
-    return 42
-})
-var joined = move t
-print(joined.join())

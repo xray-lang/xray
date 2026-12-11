@@ -1,0 +1,19 @@
+var defaults = 0
+
+fn fallbackMatrix() -> Array<Array<i64>>? {
+    defaults += 1
+    return [[41]]
+}
+
+export struct Packet {
+    const matrix: Array<Array<i64>>
+    const backup: Array<Array<i64>>? = fallbackMatrix()
+    const loose: Array<Array<i64>>?
+}
+
+export fn defaultsUsed() -> i64 { return defaults }
+
+export fn parsePacket(text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> Packet {
+    return JSON.parse<Packet>(unknown: unknown, text: text)
+}

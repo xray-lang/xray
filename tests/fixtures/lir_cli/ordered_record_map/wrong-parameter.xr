@@ -1,0 +1,5 @@
+struct Entry { title: string; count: i64 }
+struct Peer { title: string; count: i64 }
+fn receive(rows: Map<string, Entry>) { print(rows["x"].title) }
+const other: Map<string, Peer> = {"x": Peer{title: "other", count: 13}}
+receive(other)

@@ -8,6 +8,10 @@
  */
 #include "lir/xlir_value_layout.h"
 #include "../native_runtime/slot_support.h"
+#include "lir/xlir_value_image.h"
+#include "runtime/native/xnative_host_nullable.h"
+#include "runtime/native/xnative_value_image.h"
+#include "runtime/native/xnative_map_backing.h"
 #include "lir/xlir_internal.h"
 #include "lir/xlir_builtin_admission.h"
 #include "shared/xr_value_format_core.h"
@@ -75,17 +79,23 @@ static Types types_new(void) {
             .name="Outer", .name_length=sizeof("Outer")-1},
         outer, 3, &t.outer));
     LIR(xr_lir_nullable_type(t.module, t.outer, &t.optional_outer));
-    XrLirRecordField pod[] = {{"a", 1, XR_LIR_I1, 0, 0}, {"b", 1, XR_LIR_F64, 0, 0}, {"c", 1, XR_LIR_I64, 0, 0}};
+    XrLirType optional_bool, optional_f64, nested_i64;
+    LIR(xr_lir_nullable_type(t.module, XR_LIR_I1, &optional_bool));
+    LIR(xr_lir_nullable_type(t.module, XR_LIR_F64, &optional_f64));
+    LIR(xr_lir_nullable_type(t.module, XR_LIR_I64, &t.optional_i64));
+    LIR(xr_lir_nullable_type(t.module, t.optional_i64, &nested_i64));
+    XrLirRecordField pod[] = {{"a", 1, XR_LIR_I1, 0, 0}, {"b", 1, XR_LIR_F64, 0, 0}, {"c", 1, XR_LIR_I64, 0, 0},
+        {"d", 1, optional_bool, 0, 0}, {"e", 1, optional_f64, 0, 0}, {"f", 1, nested_i64, 0, 0},
+        {"g", 1, t.optional_i64, XR_LIR_RECORD_MUTABLE, 0}};
     LIR(xr_lir_record_type(t.module,
         &(XrLirRecordIdentity){.module="tests.lir.value_layout", .module_length=sizeof("tests.lir.value_layout")-1,
             .name="Pod", .name_length=sizeof("Pod")-1},
-        pod, 3, &t.pod));
+        pod, sizeof(pod) / sizeof(*pod), &t.pod));
     LIR(xr_lir_nullable_type(t.module, t.pod, &t.optional_pod));
     LIR(xr_lir_fixed_array_type(t.module, XR_LIR_U8, 17, &t.fixed));
     LIR(xr_lir_tuple_i64_type(t.module, 3, &t.tuple));
     LIR(xr_lir_nullable_type(t.module, t.fixed, &t.optional_fixed));
     LIR(xr_lir_nullable_type(t.module, t.tuple, &t.optional_tuple));
-    LIR(xr_lir_nullable_type(t.module, XR_LIR_I64, &t.optional_i64));
     LIR(xr_lir_nullable_type(t.module, XR_LIR_UNIT, &t.optional_unit));
     XrLirCallableType signature = {.result=XR_LIR_UNIT};
     LIR(xr_lir_callable_type(t.module, &signature, &t.function));
@@ -105,7 +115,11 @@ typedef struct OptionalOuter { uint8_t tag; Outer payload; } OptionalOuter;
 typedef struct OptionalString { uint8_t tag; XrtManagedHeader *payload; } OptionalString;
 typedef struct OptionalFixed { uint8_t tag; uint8_t payload[17]; } OptionalFixed;
 typedef struct OptionalTuple { uint8_t tag; int64_t payload[3]; } OptionalTuple;
-typedef struct Pod { bool a; double b; int64_t c; } Pod;
+typedef struct OptionalBool { uint8_t tag; bool payload; } OptionalBool;
+typedef struct OptionalF64 { uint8_t tag; double payload; } OptionalF64;
+typedef struct OptionalI64 { uint8_t tag; int64_t payload; } OptionalI64;
+typedef struct NestedI64 { uint8_t tag; OptionalI64 payload; } NestedI64;
+typedef struct Pod { bool a; double b; int64_t c; OptionalBool d; OptionalF64 e; NestedI64 f; OptionalI64 g; } Pod;
 typedef struct OptionalPod { uint8_t tag; Pod payload; } OptionalPod;
 typedef struct Empty { uint8_t storage; } Empty;
 typedef struct OptionalEmpty { uint8_t tag; Empty payload; } OptionalEmpty;
@@ -146,8 +160,11 @@ static void natural_layouts(void) {
     optional = view(get(set, t.optional_fixed)); CHECK(optional.size == sizeof(OptionalFixed) && optional.nullable.payload_offset == 1);
     optional = view(get(set, t.optional_tuple)); CHECK(optional.size == sizeof(OptionalTuple) && optional.nullable.payload_offset == 8);
     optional = view(get(set, t.optional_unit)); CHECK(optional.size == 1 && optional.alignment == 1 && !optional.owned_count);
-    XrtValuePlanSpec pod = view(get(set, t.pod)); CHECK(pod.size == sizeof(Pod) && pod.alignment == alignof(Pod) && !pod.owned_count);
+    XrtValuePlanSpec pod = view(get(set, t.pod));
+    CHECK(pod.size == sizeof(Pod) && pod.alignment == alignof(Pod) && !pod.owned_count && pod.record_scalar_optionals);
     CHECK(pod.fields[1].offset == offsetof(Pod, b) && pod.fields[2].offset == offsetof(Pod, c));
+    CHECK(pod.fields[3].offset == offsetof(Pod, d) && pod.fields[4].offset == offsetof(Pod, e));
+    CHECK(pod.fields[5].offset == offsetof(Pod, f) && pod.fields[6].offset == offsetof(Pod, g));
     optional = view(get(set, t.optional_pod));
     CHECK(optional.size == sizeof(OptionalPod) && optional.nullable.payload_offset == offsetof(OptionalPod, payload) && !optional.owned_count);
     CHECK(view(get(set, t.fixed)).count == 17);
@@ -287,7 +304,8 @@ static void callable_layouts(void) {
     XrLirModule *module = NULL; LIR(xr_lir_module_create(NULL, &module));
     XrLirType callback = 0, c_callback = 0, record = 0, optional = 0, outer = 0, array_result = 0, unit = 0, cell_ref = 0;
     XrLirCallableParameter input = {.type=XR_LIR_I64, .mode=XR_PARAM_READ};
-    XrLirCallableType signature = {&input, 1, XR_LIR_I64, 0, XR_LIR_CALLABLE_NO_SUSPEND, false};
+    XrLirCallableType signature = {.parameters=&input, .parameter_count=1, .result=XR_LIR_I64,
+        .flags=XR_LIR_CALLABLE_NO_SUSPEND};
     LIR(xr_lir_callable_type(module, &signature, &callback));
     signature.flags |= XR_LIR_CALLABLE_C_ABI;
     LIR(xr_lir_callable_type(module, &signature, &c_callback));
@@ -302,7 +320,7 @@ static void callable_layouts(void) {
         {XR_LIR_ARRAY,XR_LIR_STRING,XR_PARAM_MOVE,false}, {XR_LIR_ARRAY,XR_LIR_I64,XR_PARAM_READ,false},
         {XR_LIR_ARRAY,XR_LIR_U8,XR_PARAM_READ,false}, {XR_LIR_ARRAY,XR_LIR_U64,XR_PARAM_READ,false},
         {record,0,XR_PARAM_READ,false}, {optional,0,XR_PARAM_READ,false}};
-    signature = (XrLirCallableType){parameters,8,callback,0,0,false};
+    signature = (XrLirCallableType){.parameters=parameters, .parameter_count=8, .result=callback};
     LIR(xr_lir_callable_type(module, &signature, &outer));
     signature = (XrLirCallableType){.result=XR_LIR_ARRAY,.result_element=XR_LIR_STRING};
     LIR(xr_lir_callable_type(module, &signature, &array_result));
@@ -580,12 +598,13 @@ static void error_metadata_rewrite(void) {
     XrLirValueLayouts *set = NULL, *narrow = NULL;
     LAYOUT(xr_lir_value_layouts_create(m, &(XrLirValueLayoutKey){error, 0, 0}, 1, owner.billing, &set));
     const XrtValuePlan *plan = NULL;
-    uint32_t i64_id = 0, bool_id = 0;
+    uint32_t error_id = 0, i64_id = 0, bool_id = 0;
+    LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){error, 0, 0}, &plan, &error_id));
     LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){XR_LIR_I64, 0, 0}, &plan, &i64_id));
     LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){XR_LIR_I1, 0, 0}, &plan, &bool_id));
     size_t written = 0, unchanged = 7;
     LAYOUT(xr_lir_error_metadata_resolve(set, bytes, length, NULL, 0, &written));
-    CHECK(written == length - 8);
+    CHECK(written == length - 4);
     uint8_t *resolved = xr_malloc(written);
     CHECK(resolved);
     memset(resolved, 0xa5, written);
@@ -593,9 +612,10 @@ static void error_metadata_rewrite(void) {
         XR_LIR_VALUE_LAYOUT_OVERFLOW && unchanged == 7 && resolved[0] == 0xa5);
     LAYOUT(xr_lir_error_metadata_resolve(set, bytes, length, resolved, written, &written));
     CHECK(xr_error_metadata_u32(resolved + 4) == XR_ERROR_METADATA_IMAGE_IDS && !memcmp(resolved, bytes, 4) &&
-        !memcmp(resolved + 8, bytes + 8, FIRST_FIELD - 8) &&
-        xr_error_metadata_u32(resolved + FIRST_FIELD) == i64_id &&
-        xr_error_metadata_u32(resolved + FIRST_FIELD + 16) == bool_id);
+        !memcmp(resolved + 8, bytes + 8, 12) && xr_error_metadata_u32(resolved + 20) == error_id &&
+        !memcmp(resolved + 24, bytes + 20, FIRST_FIELD - 20) &&
+        xr_error_metadata_u32(resolved + FIRST_FIELD + 4) == i64_id &&
+        xr_error_metadata_u32(resolved + FIRST_FIELD + 20) == bool_id);
     /* The image form, a truncated literal and a set without the field types
      * all fail closed. */
     CHECK(xr_lir_error_metadata_resolve(set, resolved, written, NULL, 0, &unchanged) == XR_LIR_VALUE_LAYOUT_ARGUMENT);
@@ -608,9 +628,248 @@ static void error_metadata_rewrite(void) {
     xr_lir_module_destroy(m); owner_drop(&owner);
     puts("error metadata: LIR keys rewrite to image ids and fail closed outside the set passed");
 }
+static void throwing_callable_layouts(void) {
+    XrLirModule *module = NULL;
+    LIR(xr_lir_module_create(NULL, &module));
+    XrLirRecordIdentity identity = {.module="fixture", .module_length=7, .name="Report", .name_length=6};
+    const XrLirRecordField field = {.name="text", .name_length=4, .type=XR_LIR_STRING};
+    XrLirType record = 0;
+    LIR(xr_lir_record_type(module, &identity, &field, 1, &record));
+    const XrLirSumVariant variants[] = {{.name="Missing", .name_length=7}, {.name="Bad", .name_length=3}};
+    XrLirType errors[2] = {0}, callables[2] = {0};
+    const char *names[] = {"ParseError", "OtherError"};
+    for (size_t i = 0; i < 2; ++i) {
+        identity.name = names[i];
+        identity.name_length = 10;
+        LIR(xr_lir_error_sum_type(module, &identity, NULL, 0, variants, 2, &errors[i]));
+        LIR(xr_lir_callable_type(module, &(XrLirCallableType){.result=record,
+            .throws=true, .error_type=errors[i]}, &callables[i]));
+    }
+    LIR(xr_lir_module_finish(module, NULL));
+    Owner owner;
+    owner_new(&owner, SIZE_MAX);
+    const XrLirValueLayoutKey roots[] = {{callables[0],0,0},{callables[1],0,0}};
+    XrLirValueLayouts *set = NULL;
+    XrLirValueImage *image = NULL;
+    LAYOUT(xr_lir_value_layouts_create(module, roots, 2, owner.billing, &set));
+    LAYOUT(xr_lir_value_image_create(set, owner.billing, &image));
+    const XrtValueImage *rows = xr_lir_value_image_view(image);
+    uint32_t error_ids[2] = {0}, callable_ids[2] = {0};
+    const XrtValuePlan *plan = NULL;
+    for (size_t i = 0; i < 2; ++i) {
+        LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){errors[i],0,0}, &plan, &error_ids[i]));
+        LAYOUT(xr_lir_value_layouts_lookup(set, roots[i], &plan, &callable_ids[i]));
+        CHECK(rows->types[callable_ids[i] - 1].element == error_ids[i]);
+    }
+    CHECK(error_ids[0] != error_ids[1]);
+    xr_lir_value_layouts_destroy(set);
+    xr_lir_module_destroy(module);
+    XrtValueImagePlans *bound = NULL;
+    MANAGED(xrt_value_image_bind(owner.billing, rows, (XrtManagedLease){0}, &bound));
+    for (size_t i = 0; i < 2; ++i) {
+        const XrtValuePlan *callable = NULL, *error = NULL;
+        MANAGED(xrt_value_image_get(bound, callable_ids[i], &callable));
+        MANAGED(xrt_value_image_get(bound, error_ids[i], &error));
+        const XrtValuePlanSpec signature = view(callable);
+        CHECK(signature.signature.throws && signature.element == error);
+    }
+    xrt_value_image_drop(&bound);
+    xr_lir_value_image_destroy(image);
+    owner_drop(&owner);
+    CHECK(atomic_load(&owner.audit.final) == 1);
+}
+
+typedef struct MapOwnerRecord {
+    int64_t marker;
+    XrtManagedHeader *entries;
+} MapOwnerRecord;
+
+typedef struct OptionalMapOwnerRecord {
+    int64_t marker;
+    XrtHostNullableOwner entries;
+} OptionalMapOwnerRecord;
+
+static void record_map_field_owners(Owner *owner, const XrtValuePlan *plan, XrtManagedHeader *exact) {
+    const MapOwnerRecord source = {23, exact};
+    MapOwnerRecord copy = {0}, moved = {0};
+    MANAGED(xrt_value_copy_empty(plan, &source, &copy));
+    CHECK(copy.marker == 23 && copy.entries == exact);
+    MANAGED(xrt_value_move_empty(plan, &copy, &moved));
+    CHECK(!copy.entries && moved.marker == 23 && moved.entries == exact);
+    MANAGED(xrt_value_publish(plan, &moved, owner->billing));
+    xrt_value_drop(plan, &moved);
+}
+
+static void record_map_owners(Owner *owner, const XrtValuePlan *plan, const XrtValuePlan *record,
+    const XrtValuePlan *optional_record, const XrtValuePlan *map_union, const XrtBoundRecordMap bindings[2]) {
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    XrtManagedHeader *maps[2] = {0};
+    MANAGED(xrt_managed_root_new(owner->billing, &root));
+    MANAGED(xrt_managed_frame_enter(root, 2, &frame));
+    for (size_t i = 0; i < 2; ++i) {
+        MANAGED(SLOT_INTO(frame, i, xrt_map_record_create(bindings[i].ops, NULL, 0, &slot_out)));
+        MANAGED(xrt_managed_slot_borrow(frame, i, &maps[i]));
+    }
+    const XrtHostNullableOwner none = {0}, some = {1, maps[0]};
+    XrtHostNullableOwner copy = {0}, moved = {0};
+    MANAGED(xrt_value_copy_empty(plan, &none, &copy));
+    CHECK(!copy.present && !copy.owner);
+    MANAGED(xrt_value_copy_empty(plan, &some, &copy));
+    CHECK(copy.present == 1 && copy.owner == maps[0] && xr_signed_rc_read(&maps[0]->references) == 2);
+    MANAGED(xrt_value_move_empty(plan, &copy, &moved));
+    CHECK(!copy.present && !copy.owner && moved.present == 1 && moved.owner == maps[0]);
+    MANAGED(xrt_value_publish(plan, &moved, owner->billing));
+    CHECK(xr_signed_rc_read(&maps[0]->references) == -2);
+    xrt_value_drop(plan, &moved);
+    const OptionalMapOwnerRecord empty_record = {17, none}, present_record = {18, some};
+    OptionalMapOwnerRecord record_copy = {0}, record_moved = {0};
+    MANAGED(xrt_value_copy_empty(optional_record, &empty_record, &record_copy));
+    CHECK(record_copy.marker == 17 && !record_copy.entries.present && !record_copy.entries.owner);
+    xrt_value_drop(optional_record, &record_copy);
+    MANAGED(xrt_value_copy_empty(optional_record, &present_record, &record_copy));
+    MANAGED(xrt_value_move_empty(optional_record, &record_copy, &record_moved));
+    CHECK(record_moved.marker == 18 && record_moved.entries.present == 1 && record_moved.entries.owner == maps[0]);
+    MANAGED(xrt_value_publish(optional_record, &record_moved, owner->billing));
+    xrt_value_drop(optional_record, &record_moved);
+    record_map_field_owners(owner, record, maps[0]);
+    typedef struct TaggedOwner { uint8_t tag; XrtManagedHeader *payload; } TaggedOwner;
+    TaggedOwner union_copy = {0}, union_moved = {0};
+    const TaggedOwner exact = {1, maps[0]};
+    MANAGED(xrt_value_copy_empty(map_union, &exact, &union_copy));
+    MANAGED(xrt_value_move_empty(map_union, &union_copy, &union_moved));
+    MANAGED(xrt_value_publish(map_union, &union_moved, owner->billing));
+    CHECK(!union_copy.tag && !union_copy.payload && union_moved.tag == 1 && union_moved.payload == maps[0]);
+    xrt_value_drop(map_union, &union_moved);
+    CHECK(xr_signed_rc_read(&maps[0]->references) == -1 && xr_signed_rc_read(&maps[1]->references) == 1);
+    MANAGED(xrt_managed_root_destroy(&root));
+}
+
+static void record_map_layouts(void) {
+    XrLirModule *module = NULL;
+    LIR(xr_lir_module_create(NULL, &module));
+    const XrLirRecordField field = {.name="text", .name_length=4, .type=XR_LIR_STRING};
+    XrLirRecordIdentity identity = {.module="fixture", .module_length=7, .name_length=4};
+    XrLirType records[2] = {0}, maps[2] = {0}, cells[2] = {0}, types[2] = {0};
+    const char *names[] = {"Left", "Peer"};
+    XrLirValueLayoutKey roots[5] = {{0}};
+    for (size_t i = 0; i < 2; ++i) {
+        identity.name = names[i];
+        LIR(xr_lir_record_type(module, &identity, &field, 1, &records[i]));
+        LIR(xr_lir_record_map_type(module, records[i], &maps[i]));
+        LIR(xr_lir_local_map_binding_type(module, maps[i], &cells[i]));
+        LIR(xr_lir_nullable_type(module, maps[i], &types[i]));
+        CHECK(xr_lir_record_map_element(module, maps[i]) == records[i]);
+        CHECK(xr_lir_local_map_binding_payload(module, cells[i]) == maps[i]);
+        roots[i].type = types[i];
+    }
+    CHECK(maps[0] != maps[1] && records[0] != records[1]);
+    XrLirRecordField container[] = {
+        {.name="marker", .name_length=6, .type=XR_LIR_I64},
+        {.name="entries", .name_length=7, .type=maps[0]},
+    };
+    identity.name = "Wrap";
+    LIR(xr_lir_record_type(module, &identity, container, 2, &roots[2].type));
+    identity.name = "Opts";
+    container[1].type = types[0];
+    LIR(xr_lir_record_type(module, &identity, container, 2, &roots[3].type));
+    const XrLirRecordField arms[] = {{.type=XR_LIR_STRING}, {.type=maps[0]}};
+    const XrLirSumVariant variants[] = {{.field_count=1}, {.field_begin=1,.field_count=1}};
+    LIR(xr_lir_sum_type(module, arms, 2, variants, 2, &roots[4].type));
+    LIR(xr_lir_map_catalog_install(module, false, false, false, false, false));
+    LIR(xr_lir_module_finish(module, NULL));
+    for (size_t i = 0; i < 2; ++i) {
+        uint32_t operation = 0;
+        LIR(xr_lir_map_operation(module, XR_LIR_MAP_OP_SET, cells[i], &operation));
+        XrLirIntrinsic signature = {0};
+        LIR(xr_lir_intrinsic_view(module, operation, &signature));
+        XrLirType operands[] = {cells[i], XR_LIR_STRING, records[1 - i]};
+        signature.parameters = operands;
+        CHECK(!xr_lir_map_intrinsic_valid(module, &signature));
+        operands[2] = records[i];
+        CHECK(xr_lir_map_intrinsic_valid(module, &signature));
+    }
+    Owner owner;
+    owner_new(&owner, SIZE_MAX);
+    XrLirValueLayouts *layouts = NULL;
+    XrLirValueImage *image = NULL;
+    LAYOUT(xr_lir_value_layouts_create(module, roots, sizeof(roots) / sizeof(*roots), owner.billing, &layouts));
+    LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
+    const XrtValueImage *rows = xr_lir_value_image_view(image);
+    uint32_t record_ids[2] = {0}, map_ids[2] = {0}, nullable_ids[2] = {0};
+    uint32_t wrapper_id = 0, optional_wrapper_id = 0, union_id = 0;
+    const XrtValuePlan *plan = NULL;
+    for (size_t i = 0; i < 2; ++i) {
+        LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){records[i], 0, 0}, &plan, &record_ids[i]));
+        LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){maps[i], 0, 0}, &plan, &map_ids[i]));
+        LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[i], &plan, &nullable_ids[i]));
+        CHECK(xrt_value_image_record_map_shape(rows, map_ids[i] - 1));
+        CHECK(rows->types[map_ids[i] - 1].element == record_ids[i]);
+        CHECK(rows->types[nullable_ids[i] - 1].nullable_element == map_ids[i]);
+    }
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[2], &plan, &wrapper_id));
+    const XrtValueImageType *wrapper = &rows->types[wrapper_id - 1];
+    CHECK(wrapper->field_count == 2 && wrapper->owned_count == 1 &&
+        rows->slots[wrapper->first_field + 1].type == map_ids[0]);
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[3], &plan, &optional_wrapper_id));
+    wrapper = &rows->types[optional_wrapper_id - 1];
+    CHECK(wrapper->field_count == 2 && wrapper->owned_count == 1 &&
+        rows->slots[wrapper->first_field + 1].type == nullable_ids[0]);
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[4], &plan, &union_id));
+    CHECK(xrt_value_image_collection_union(rows, union_id - 1));
+    xr_lir_value_layouts_destroy(layouts);
+    xr_lir_module_destroy(module);
+    XrtValueImagePlans *bound = NULL;
+    XrtBillingStats before = xrt_billing_owner_stats(owner.billing);
+    MANAGED(xrt_value_image_bind(owner.billing, rows, (XrtManagedLease){0}, &bound));
+    size_t allocations = xrt_billing_owner_stats(owner.billing).allocations - before.allocations;
+    XrtBoundRecordMap bindings[2] = {{0}};
+    for (size_t i = 0; i < 2; ++i) {
+        const XrtValuePlan *map = NULL, *element = NULL;
+        MANAGED(xrt_value_image_get(bound, map_ids[i], &map));
+        MANAGED(xrt_value_image_get(bound, record_ids[i], &element));
+        MANAGED(xrt_value_image_record_map(bound, map_ids[i], &bindings[i]));
+        CHECK(element == bindings[i].element && view(map).element == element &&
+            xrt_map_record_ops_plan(bindings[i].ops) == element && bindings[i].boxes);
+        CHECK(xrt_value_image_record_map(bound, record_ids[i], &(XrtBoundRecordMap){0}) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_image_json_map(bound, map_ids[i], &(XrtBoundJsonMap){0}) == XRT_MANAGED_ARGUMENT);
+    }
+    CHECK(bindings[0].element != bindings[1].element);
+    const XrtValuePlan *nullable = NULL;
+    MANAGED(xrt_value_image_get(bound, nullable_ids[0], &nullable));
+    XrtValuePlanSpec layout = view(nullable);
+    CHECK(layout.size == sizeof(XrtHostNullableOwner) && layout.owned_count == 1 &&
+        layout.owned_offsets[0] == offsetof(XrtHostNullableOwner, owner));
+    const XrtValuePlan *record = NULL;
+    MANAGED(xrt_value_image_get(bound, wrapper_id, &record));
+    layout = view(record);
+    CHECK(layout.size == sizeof(MapOwnerRecord) && layout.owned_count == 1 &&
+        layout.owned_offsets[0] == offsetof(MapOwnerRecord, entries));
+    const XrtValuePlan *optional_record = NULL;
+    MANAGED(xrt_value_image_get(bound, optional_wrapper_id, &optional_record));
+    layout = view(optional_record);
+    CHECK(layout.size == sizeof(OptionalMapOwnerRecord) && layout.owned_count == 1 &&
+        layout.owned_offsets[0] == offsetof(OptionalMapOwnerRecord, entries) + offsetof(XrtHostNullableOwner, owner));
+    const XrtValuePlan *map_union = NULL;
+    MANAGED(xrt_value_image_get(bound, union_id, &map_union));
+    record_map_owners(&owner, nullable, record, optional_record, map_union, bindings);
+    xrt_value_image_drop(&bound);
+    for (size_t allowed = 0; allowed < allocations; ++allowed) {
+        xrt_billing_owner_fail_after(owner.billing, allowed);
+        CHECK(xrt_value_image_bind(owner.billing, rows, (XrtManagedLease){0}, &bound) == XRT_MANAGED_OOM && !bound);
+        XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
+        CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+    }
+    xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+    xr_lir_value_image_destroy(image);
+    owner_drop(&owner);
+    CHECK(atomic_load(&owner.audit.final) == 1);
+}
+
 int main(void) {
+    record_map_layouts();
     natural_layouts(); creator_retirement(); failures_and_boundaries(); inline_overflow(); callable_layouts();
-    slice_layouts(); cell_layouts(); inline_array_layouts(); error_metadata_rewrite();
+    slice_layouts(); cell_layouts(); inline_array_layouts(); error_metadata_rewrite(); throwing_callable_layouts();
     puts("Admitted LIR value layouts: natural offsets, independent plans, billed rollback and real inline owners passed");
     return 0;
 }

@@ -1,0 +1,6 @@
+fn exercise() {
+    const object: JSON.Object = {"nil": null}
+    print(JSON.isNull(object["nil"]))
+    print(object["missing"])
+}
+exercise()

@@ -37,6 +37,27 @@ static XrXirStatus channel_uses(const Graph *graph, const XrXirFunction *functio
         return role_operand(function, graph, context, instruction, 0, XR_XIR_I64);
     }
 
+    /* A stream's sources: an Iterator for produce, receivers for merge. Both
+     * stream i64 elements. */
+    if (op->op == XR_XIR_CHANNEL_PRODUCE || op->op == XR_XIR_CHANNEL_MERGE) {
+        if (!xr_xir_type_is_receiver(types, op->type) || xr_xir_channel_element(types, op->type) != XR_XIR_I64)
+            return XR_XIR_BAD_TYPE;
+        XrXirStatus status = type_use_context(context, context->location.function, op->type);
+        if (op->op == XR_XIR_CHANNEL_PRODUCE) {
+            uint32_t iterator = op->args[1];
+            if (iterator >= (uint64_t)function->parameter_count + function->instruction_count) return XR_XIR_BAD_VALUE;
+            XrXirType source = xr_xir_operand_type(function, iterator);
+            if (xr_xir_iterator_element(types, source) != XR_XIR_I64) return XR_XIR_BAD_TYPE;
+            if (status == XR_XIR_OK) status = role_operand(function, graph, context, instruction, 0, XR_XIR_I64);
+            if (status == XR_XIR_OK) status = role_operand(function, graph, context, instruction, 1, source);
+            return status;
+        }
+        if (!op->args[1] || !function->operands || op->args[0] > function->operand_count ||
+            op->args[1] > function->operand_count - op->args[0]) return XR_XIR_BAD_STRUCTURE;
+        for (uint32_t a = 0; status == XR_XIR_OK && a < op->args[1]; ++a)
+            status = role_operand(function, graph, context, instruction, a, op->type);
+        return status;
+    }
     bool send = op->op == XR_XIR_CHANNEL_TRY_SEND || op->op == XR_XIR_CHANNEL_SEND ||
         op->op == XR_XIR_CHANNEL_SEND_TIMEOUT;
     bool timed = op->op == XR_XIR_CHANNEL_SEND_TIMEOUT || op->op == XR_XIR_CHANNEL_RECV_TIMEOUT;

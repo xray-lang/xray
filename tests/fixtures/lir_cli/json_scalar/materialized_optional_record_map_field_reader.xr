@@ -1,0 +1,43 @@
+var defaults = 0
+
+fn defaultLabel() -> string {
+    defaults += 1
+    return "海"
+}
+
+export struct Item {
+    count: i64
+    label: string = defaultLabel()
+}
+
+fn defaultEntries() -> Map<string, Item> {
+    defaults += 10
+    return {"default": Item{count: 7, label: "用"}}
+}
+
+fn defaultPreferred() -> Map<string, Item>? {
+    defaults += 100
+    const entries: Map<string, Item> = {"chosen": Item{count: 9, label: "选"}}
+    return entries
+}
+
+export struct Report {
+    maybe: Map<string, Item>?
+    entries: Map<string, Item> = defaultEntries()
+    preferred: Map<string, Item>? = defaultPreferred()
+    tail: i64
+}
+
+export fn defaultsRun() -> i64 { return defaults }
+export fn readReport(value: JSON.Value) -> Report? { return JSON.decode<Report>(value) }
+export fn findReport(value: JSON.Value, path: JSON.Path) -> Report? { return JSON.get<Report>(value, path) }
+
+export fn readObject(value: JSON.Object, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> Report? {
+    return JSON.decodeObject<Report>(unknown: policy, value: value)
+}
+
+export fn requireReport(value: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Report {
+    return JSON.require<Report>(value, path)
+}
+
+export fn anchor() -> i64 { return try! JSON.parse<i64>("1") }

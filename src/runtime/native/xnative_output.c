@@ -88,7 +88,7 @@ static bool diagnostic_location(XrValueFormatSink sink, const XrtSourceMap *map,
 }
 
 XR_FUNC void xrt_temp_failure_report(const XrtSourceLocation *source) {
-    XrtSourceMap map = {source, source ? 1u : 0u};
+    XrtSourceMap map = {source, source ? 1u : 0u, NULL, 0};
     diagnostic_text("XR_RUN_6020: temporary path rollback is unresolved at ");
     (void)diagnostic_location(stderr_sink, &map, source ? 1u : 0u);
     diagnostic_text("\n");
@@ -96,13 +96,13 @@ XR_FUNC void xrt_temp_failure_report(const XrtSourceLocation *source) {
 XR_FUNC bool xrt_value_failure_format(XrXirValueStatus status, const XrtSourceLocation *source,
     const XrtSourceLocation *close, const XrValueFormatSink *sink) {
     if (!sink) return false;
-    XrtSourceMap map = {source, source ? 1u : 0u};
+    XrtSourceMap map = {source, source ? 1u : 0u, NULL, 0};
     bool prefix = status == XR_XIR_VALUE_CANCELLED ? xr_value_format_text(*sink, "[Uncaught Cancellation] at ") :
         status == XR_XIR_VALUE_UNSUPPORTED ?
             xr_value_format_text(*sink, "XR_RUN_6021: this execution has no receiving binding at ") :
         xr_value_format_text(*sink, "XR_RUN_6002: value operation rejected (status ") &&
         diagnostic_number(*sink, (uint32_t)status) && xr_value_format_text(*sink, ") at ");
-    XrtSourceMap close_map = {close, close ? 1u : 0u};
+    XrtSourceMap close_map = {close, close ? 1u : 0u, NULL, 0};
     return prefix && diagnostic_location(*sink, &map, source ? 1u : 0u) && xr_value_format_text(*sink, "\n") &&
         (!close || (xr_value_format_text(*sink, "note: directory cleanup rejected its token at ") &&
             diagnostic_location(*sink, &close_map, 1) && xr_value_format_text(*sink, "\n")));
@@ -118,7 +118,7 @@ XR_FUNC void xrt_value_failure_report_with_directory_close(XrXirValueStatus stat
 }
 
 XR_FUNC bool xrt_null_unwrap_format(const XrtSourceLocation *source, const XrValueFormatSink *sink) {
-    XrtSourceMap map = {source, source ? 1u : 0u};
+    XrtSourceMap map = {source, source ? 1u : 0u, NULL, 0};
     return sink && xr_value_format_text(*sink, "[Uncaught Panic] E0413: null value unwrapped at ") &&
         diagnostic_location(*sink, &map, source ? 1u : 0u) && xr_value_format_text(*sink, "\n");
 }
@@ -194,21 +194,31 @@ XR_FUNC XR_NORET void xrt_clock_exit(const XrtSourceMap *map, XrtHostClockFailur
 }
 
 static bool deadlock_location(XrValueFormatSink sink, const XrtSourceLocation *location) {
-    XrtSourceMap map = {location, 1};
+    XrtSourceMap map = {location, 1, NULL, 0};
     return diagnostic_location(sink, &map, 1);
 }
 
-/* "waits [at LOC] for task N", "... to receive from the channel made at LOC". */
-static bool deadlock_wait_format(XrValueFormatSink sink, const XrtDeadlockTask *row) {
+/* "waits [at LOC] for task N", "... to receive from the channel made at LOC",
+ * "running", "ready to run", "in a blocking call (OP) at LOC". */
+static bool deadlock_wait_format(XrValueFormatSink sink, const XrtTaskRow *row) {
+    if (row->wait == XRT_WAIT_RUNNING) return xr_value_format_text(sink, "running");
+    if (row->wait == XRT_WAIT_READY) return xr_value_format_text(sink, "ready to run");
+    if (row->wait == XRT_WAIT_CALLING) {
+        bool ok = xr_value_format_text(sink, "in a blocking call");
+        if (ok && row->operation)
+            ok = xr_value_format_text(sink, " (") && xr_value_format_text(sink, row->operation) &&
+                xr_value_format_text(sink, ")");
+        return ok && (!row->at || (xr_value_format_text(sink, " at ") && deadlock_location(sink, row->at)));
+    }
     bool ok = xr_value_format_text(sink, "waits");
     if (ok && row->at) ok = xr_value_format_text(sink, " at ") && deadlock_location(sink, row->at);
     const char *channel = NULL;
     switch (row->wait) {
-    case XRT_DEADLOCK_AWAIT: return ok && xr_value_format_text(sink, " for task ") && diagnostic_number(sink, row->awaiting);
-    case XRT_DEADLOCK_EVENT: return ok && xr_value_format_text(sink, " for an event that cannot happen");
-    case XRT_DEADLOCK_SEND: channel = " to send on "; break;
-    case XRT_DEADLOCK_RECEIVE: channel = " to receive from "; break;
-    case XRT_DEADLOCK_SELECT: return ok && xr_value_format_text(sink, " in a select");
+    case XRT_WAIT_AWAIT: return ok && xr_value_format_text(sink, " for task ") && diagnostic_number(sink, row->awaiting);
+    case XRT_WAIT_EVENT: return ok && xr_value_format_text(sink, " for an event that cannot happen");
+    case XRT_WAIT_SEND: channel = " to send on "; break;
+    case XRT_WAIT_RECEIVE: channel = " to receive from "; break;
+    case XRT_WAIT_SELECT: return ok && xr_value_format_text(sink, " in a select");
     default: return ok;
     }
     ok = ok && xr_value_format_text(sink, channel);
@@ -216,8 +226,29 @@ static bool deadlock_wait_format(XrValueFormatSink sink, const XrtDeadlockTask *
     return ok && xr_value_format_text(sink, "the channel made at ") && deadlock_location(sink, row->object);
 }
 
+/* One line per listed task, then how many more there were. */
+static bool task_rows_format(XrValueFormatSink sink, const XrtTaskRow *rows, uint32_t listed, uint32_t total) {
+    bool ok = true;
+    for (uint32_t i = 0; ok && i < listed; ++i) {
+        const XrtTaskRow *row = &rows[i];
+        if (row->top_level) ok = xr_value_format_text(sink, "  top-level code");
+        else {
+            ok = xr_value_format_text(sink, "  task ") && diagnostic_number(sink, row->id);
+            if (ok && row->name_length && row->name_length <= XRT_TASK_ROW_NAME)
+                ok = xr_value_format_text(sink, " (") && diagnostic_path(sink, row->name, row->name_length) &&
+                    xr_value_format_text(sink, ")");
+            if (ok && row->start) ok = xr_value_format_text(sink, " started at ") && deadlock_location(sink, row->start);
+        }
+        ok = ok && xr_value_format_text(sink, ": ") && deadlock_wait_format(sink, row) && xr_value_format_text(sink, "\n");
+    }
+    if (ok && total > listed)
+        ok = xr_value_format_text(sink, "  and ") && diagnostic_number(sink, total - listed) &&
+            xr_value_format_text(sink, " more\n");
+    return ok;
+}
+
 XR_FUNC bool xrt_deadlock_format(const XrtDeadlockReport *report, const XrValueFormatSink *output) {
-    if (!report || !output || report->listed > XRT_DEADLOCK_LISTED || report->listed > report->waiting) return false;
+    if (!report || !output || report->listed > XRT_TASK_ROWS || report->listed > report->waiting) return false;
     XrValueFormatSink sink = *output;
     _Static_assert(XR_ERR_CORO_DEADLOCK == 701, "the deadlock report names its registered code");
     bool ok = xr_value_format_text(sink, "[Fatal] E0701: deadlock: ");
@@ -229,25 +260,33 @@ XR_FUNC bool xrt_deadlock_format(const XrtDeadlockReport *report, const XrValueF
     } else {
         ok = ok && xr_value_format_text(sink, "every task is waiting and nothing can wake any of them");
     }
-    ok = ok && xr_value_format_text(sink, "\n");
-    for (uint32_t i = 0; ok && i < report->listed; ++i) {
-        const XrtDeadlockTask *row = &report->tasks[i];
-        if (row->top_level) ok = xr_value_format_text(sink, "  top-level code");
-        else {
-            ok = xr_value_format_text(sink, "  task ") && diagnostic_number(sink, row->id);
-            if (ok && row->name_length && row->name_length <= XRT_DEADLOCK_NAME)
-                ok = xr_value_format_text(sink, " (") && diagnostic_path(sink, row->name, row->name_length) &&
-                    xr_value_format_text(sink, ")");
-            if (ok && row->start) ok = xr_value_format_text(sink, " started at ") && deadlock_location(sink, row->start);
-        }
-        ok = ok && xr_value_format_text(sink, ": ") && deadlock_wait_format(sink, row) && xr_value_format_text(sink, "\n");
-    }
-    if (ok && report->waiting > report->listed)
-        ok = xr_value_format_text(sink, "  and ") && diagnostic_number(sink, report->waiting - report->listed) &&
-            xr_value_format_text(sink, " more\n");
-    return ok;
+    return ok && xr_value_format_text(sink, "\n") &&
+        task_rows_format(sink, report->tasks, report->listed, report->waiting);
 }
 
 XR_FUNC bool xrt_deadlock_report(const XrtDeadlockReport *report) {
     return xrt_deadlock_format(report, &stderr_sink);
+}
+
+XR_FUNC bool xrt_alive_format(const XrtAliveReport *report, const XrValueFormatSink *output) {
+    if (!report || !output || report->listed > XRT_TASK_ROWS || report->listed > report->alive) return false;
+    XrValueFormatSink sink = *output;
+    bool ok = xr_value_format_text(sink, report->interrupted ? "[Note] interrupted: " : "[Note] ") &&
+        diagnostic_number(sink, report->alive);
+    if (report->cancelled)
+        ok = ok && xr_value_format_text(sink, report->alive == 1 ? " cancelled background task keeps" :
+            " cancelled background tasks keep");
+    else ok = ok && xr_value_format_text(sink, report->alive == 1 ? " task keeps" : " tasks keep");
+    ok = ok && xr_value_format_text(sink, " the program running");
+    if (!report->interrupted)
+        ok = ok && xr_value_format_text(sink, " ") && diagnostic_number(sink, report->after_ms) &&
+            xr_value_format_text(sink, " ms");
+    ok = ok && xr_value_format_text(sink, !report->cancelled ? " after the top-level code ended\n" :
+        report->alive == 1 ? " after the end of the program cancelled it\n" :
+        " after the end of the program cancelled them\n");
+    return ok && task_rows_format(sink, report->tasks, report->listed, report->alive);
+}
+
+XR_FUNC bool xrt_alive_report(const XrtAliveReport *report) {
+    return xrt_alive_format(report, &stderr_sink);
 }

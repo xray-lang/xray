@@ -435,9 +435,12 @@ static bool source_struct_construct(SourceContext *ctx,AstNode *node,AstNode *pa
     SourceName *symbol=NULL,*binding=NULL;
     if(path&&path->type==AST_VARIABLE) {
         binding=visible_name(ctx,path->as.variable.name);symbol=source_nominal_name(ctx,path->as.variable.name);
-    } else if(path&&path->type==AST_MEMBER_ACCESS&&path->as.member_access.object->type==AST_VARIABLE) {
-        binding=visible_name(ctx,path->as.member_access.object->as.variable.name);
+    } else if(path&&path->type==AST_MEMBER_ACCESS&&path->as.member_access.object&&
+              path->as.member_access.object->type==AST_VARIABLE) {
+        const char *space=path->as.member_access.object->as.variable.name;
+        binding=visible_name(ctx,space);
         if(binding&&binding->kind==SOURCE_MODULE)symbol=imported_declaration(ctx,binding,path->as.member_access.name);
+        else if(!binding)symbol=source_json_nominal(ctx,space,path->as.member_access.name);
     }
     if(!symbol||symbol->kind!=SOURCE_NOMINAL||symbol->index>=ctx->nominals.count||type_arg_count<0||field_count<0)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"struct literal requires an admitted nominal declaration");
@@ -501,6 +504,11 @@ static bool source_class_carriers(SourceContext *ctx) {
         XrHirNominalShape shape={0};XrHirNominalInfo info={0};
         if(!source_hir_nominal_shape(ctx,NULL,id,&shape,&info))return false;
         SourceName *symbol=ctx->nominal_sources[info.declaration];
+        /* Worker-visible slots need the declaration's actual field types
+         * before the common Sendable proof checks a closed class. */
+        if ((info.flags & XR_XIR_NOMINAL_SENDABLE) && info.argument_count &&
+            !ctx->nominals.declarations[info.declaration].native.native_id &&
+            !xr_xir_type_span(&ctx->types,id) && !source_closed_nominal_fields(ctx,symbol->node,id)) return false;
         for (uint32_t f=0;f<info.count;++f) {
             XrHirNominalField received={0};if(!source_hir_nominal_field(ctx,symbol->node,shape,f,&received))return false;
             XrXirType field=received.type;

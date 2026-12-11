@@ -1,0 +1,20 @@
+fn volunteer(started: Sender<i64>) {
+    defer { print("cleanup") }
+    started.send(1)
+    Task.yieldNow()
+    print("unexpected")
+}
+fn stop(held: Task<(), Never>, start: Receiver<i64>) {
+    start.recv()
+    var target = held
+    target.cancel()
+}
+fn run() {
+    const (started, reader) = Channel<i64>(1)
+    var participant = go(main) volunteer(started)
+    const canceller = go(main) stop(participant, reader)
+    print(participant.awaitResult().ordinal)
+    await canceller
+    print("root")
+}
+run()

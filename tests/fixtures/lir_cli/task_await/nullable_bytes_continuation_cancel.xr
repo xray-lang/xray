@@ -1,0 +1,23 @@
+import time
+
+fn pending(ready: Sender<i64>) -> Array<u8>? {
+    const result: Array<u8>? = Array<u8>([0, 128, 255])
+    ready.send(1)
+    time.sleep(86400000)
+    return result
+}
+
+fn consumer(ready: Sender<i64>) {
+    const received = pending(ready)
+    assert(received == null, "cancelled call returned its byte array")
+}
+
+fn exercise() {
+    const (ready, started) = Channel<i64>(1)
+    var child = go consumer(ready)
+    started.recv()
+    child.cancel()
+    print(child.awaitResult().ordinal)
+}
+
+exercise()

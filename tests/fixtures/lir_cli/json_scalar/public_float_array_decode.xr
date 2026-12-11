@@ -1,0 +1,35 @@
+fn verify(root: JSON.Object) {
+    print(JSON.value(JSON.decode<Array<f64>>(root["values"])!))
+    print(len(JSON.decode<Array<f64>>(root["empty"])!))
+    print(JSON.decode<Array<f64>>(root["integer"]) == null)
+    print(JSON.decode<Array<f64>>(root["mixed"]) == null)
+    print(JSON.decode<Array<f64>>(root["notArray"]) == null)
+    print(JSON.decode<Array<i64>>(root["values"]) == null)
+
+    const found: Array<f64>? = JSON.get(root, ["values"])
+    print(JSON.value(found!))
+    print(JSON.get<Array<f64>>(root, ["missing"]) == null)
+    print(JSON.get<Array<f64>>(root, ["mixed"]) == null)
+    print(JSON.value(try! JSON.require<Array<f64>>(root, ["values"])))
+    try {
+        JSON.require<Array<f64>>(root, ["mixed"])
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("mismatch")
+    }
+    try {
+        JSON.require<Array<f64>>(root, ["missing"])
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("missing")
+    }
+    print(JSON.get<Array<f64>>(root, ["values"])![0])
+}
+
+verify({
+    "values": JSON.value<Array<JSON.Value>>([-0.0, 1.0, 2.5, -3.125]),
+    "empty": JSON.value<Array<JSON.Value>>([]),
+    "integer": JSON.value<Array<JSON.Value>>([1]),
+    "mixed": JSON.value<Array<JSON.Value>>([1.0, 2.5, 3]),
+    "notArray": "2.5"
+})

@@ -1,0 +1,8 @@
+struct RouteSet {
+    flags: Array<Array<bool>>
+}
+
+fn verify() {
+    JSON.parseWithRest<RouteSet>("{\"flags\":[[true],[1]]}")
+}
+verify()

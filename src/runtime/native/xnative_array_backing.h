@@ -24,14 +24,27 @@
  * Failure retires the initialized prefix and leaves the output empty. */
 XR_FUNC XrtManagedStatus xrt_array_backing_i64_create(
     const XrtBackingTypes *, const int64_t *, size_t count, size_t capacity, XrtManagedHeader **empty);
+/* Prepares an unpublished Array of count rows in the empty pending token. The
+ * caller completes every row, then commits it into its own output or aborts
+ * it. A String preparation starts with null rows that abort skips. */
+XR_FUNC XrtManagedStatus xrt_array_backing_scalar_prepare(const XrtBackingTypes *, XrtBackingArrayKind,
+    size_t count, XrtManagedPending *empty);
+XR_FUNC XrtManagedStatus xrt_array_backing_string_map_prepare(const XrtBackingTypes *, size_t count,
+    XrtManagedPending *empty);
 XR_FUNC XrtManagedStatus xrt_array_backing_string_create(
     const XrtBackingTypes *, XrtStringBacking *const *, size_t count, size_t capacity, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_array_backing_u8_create(
     const XrtBackingTypes *, const uint8_t *, size_t count, size_t capacity, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_array_backing_u64_create(
     const XrtBackingTypes *, const uint64_t *, size_t count, size_t capacity, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_array_backing_u32_create(
+    const XrtBackingTypes *, const uint32_t *, size_t count, size_t capacity, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_array_backing_f64_create(
     const XrtBackingTypes *, const double *, size_t count, size_t capacity, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_array_backing_bool_create(
+    const XrtBackingTypes *, const uint8_t *, size_t count, size_t capacity, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_array_backing_rune_create(
+    const XrtBackingTypes *, const uint64_t *, size_t count, size_t capacity, XrtManagedHeader **empty);
 /* An empty Array whose allocated tail holds `capacity` rows. The capacity is
  * language-supplied rather than derived from input, so a negative request is
  * an argument failure and an unrepresentable one is an overflow failure. */
@@ -46,16 +59,48 @@ XR_FUNC XrtManagedStatus xrt_array_backing_inline_bind(XrtBillingOwner *,
     const XrtValuePlan *element, XrtManagedOps **empty);
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_create(
     XrtManagedOps *, const void *rows, size_t count, size_t capacity, XrtManagedHeader **empty);
+/* ABI rows are caller-stable for this synchronous construction. Pin active
+ * JSON owners before resolving potentially cold receiving metadata. */
+typedef struct XrtJsonArrayInputs {
+    const unsigned char *rows;
+    size_t count;
+} XrtJsonArrayInputs;
+XR_FUNC XrtManagedStatus xrt_array_json_inputs_pin(const void *, size_t, XrtJsonArrayInputs *);
+XR_FUNC void xrt_array_json_inputs_drop(XrtJsonArrayInputs *);
+XR_FUNC XrtManagedStatus xrt_array_backing_json_create_pinned(XrtManagedOps *, size_t capacity,
+    XrtJsonArrayInputs *, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_array_backing_json_edit_pinned(XrtPlace,
+    XrtManagedOps *, const XrtJsonArrayInputs *, bool setting, int64_t index);
+typedef struct XrtJsonArrayProjection {
+    XrtManagedOps *ops;
+    const XrtValuePlan *element;
+    size_t count;
+    XrtManagedStatus (*next)(void *context, const void **row);
+    void *context;
+} XrtJsonArrayProjection;
+/* Copies exact JSON scalar rows from a pinned source into a new Array in the
+ * true-empty output. The iterator reports failure by status and returns a
+ * null row only at the end. */
+XR_FUNC XrtManagedStatus xrt_array_backing_json_project(const XrtJsonArrayProjection *,
+    XrtManagedHeader **empty);
 /* The State boundary accepts only the exact runtime element identity. */
+XR_FUNC const XrtValuePlan *xrt_array_backing_inline_element(const XrtManagedHeader *);
 XR_FUNC bool xrt_array_backing_inline_matches(const XrtManagedHeader *, const XrtValuePlan *element);
+/* A class-owned field must exclude derived rows admitted by ordinary class Arrays. */
+XR_FUNC bool xrt_array_backing_sum_row_valid(const XrtValuePlanSpec *, const unsigned char *);
+XR_FUNC bool xrt_array_backing_inline_exact_class_rows(const XrtManagedHeader *, const XrtValuePlan *element);
 /* A synchronous row borrow. The caller keeps the Array live and may publish
  * an independent result through the ordinary owned inline destination. */
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_at(const XrtArrayBacking *,
     const XrtValuePlan *element, int64_t index, const void **empty_borrow);
-/* Appends a borrowed Class to a local slot using its verified inline Array
- * producer. */
+/* Appends a borrowed Class to the bound Array using its verified inline Array
+ * producer. A shared or full Array is replaced by a grown copy. */
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace,
     XrtManagedOps *, const XrtValuePlan *element, XrtManagedHeader *item);
+/* The caller keeps the exact row live throughout the append, including when
+ * the Array lives in a guarded field. */
+XR_FUNC XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace,
+    XrtManagedOps *, const XrtValuePlan *element, const void *row);
 XR_FUNC XrtManagedStatus xrt_array_backing_growth_capacity(size_t prefix, size_t current,
     size_t required, size_t stride, size_t *output);
 
@@ -63,12 +108,15 @@ XR_FUNC XrtManagedStatus xrt_array_backing_growth_capacity(size_t prefix, size_t
  * same-kind COW candidate and does not modify the source or any of its owners. */
 XR_FUNC XrtManagedStatus xrt_array_backing_copy_create(
     const XrtBackingTypes *, XrtBackingArrayKind, const XrtArrayBacking *, size_t capacity, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_array_backing_append_bytes_create(const XrtBackingTypes *,
+    const XrtManagedHeader *prefix, const XrtManagedHeader *suffix, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_array_backing_capacity(const XrtManagedHeader *, XrtBackingArrayKind, int64_t *);
 /* Produce one owned candidate in a true-empty output. The source remains live
  * and unchanged through both the reuse and allocation paths. */
 XR_FUNC XrtManagedStatus xrt_array_backing_reserve_create(
     const XrtBackingTypes *, XrtBackingArrayKind, const XrtManagedHeader *, int64_t capacity, XrtManagedHeader **empty);
-/* Scalar bits are copied without pointer aliasing; U8 is zero extended. */
+XR_FUNC XrtManagedStatus xrt_array_backing_rune_at(const XrtArrayBacking *, size_t, uint64_t *);
+/* Scalar bits are copied without pointer aliasing; compact scalars are zero extended. */
 XR_FUNC XrtManagedStatus xrt_array_backing_read_bits(const XrtArrayBacking *,
     XrtBackingArrayKind, size_t, uint64_t *output);
 XR_FUNC XrtManagedStatus xrt_array_backing_string_at(const XrtArrayBacking *, size_t,

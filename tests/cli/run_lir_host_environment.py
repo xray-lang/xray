@@ -1,4 +1,4 @@
-"""Check controlled environment lookups through the register VM and native executable."""
+"""Check controlled environment reads and writes through the register VM and native executable."""
 
 from __future__ import annotations
 

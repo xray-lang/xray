@@ -1,0 +1,52 @@
+import {Shipment, constructions, read} from "./generic-forward"
+
+fn row(name: string, ids: string = "[7,9]", tags: string = "[\"雪\",\"路\"]",
+    active: string = "[true,false]", weights: string = "[5,2.25]", extra: string = "") -> string {
+    return "{\"name\":\"" + name + "\",\"ids\":" + ids + ",\"tags\":" + tags +
+        ",\"active\":" + active + ",\"weights\":" + weights + extra + "}"
+}
+
+fn rejectLate(document: string, expected: JSON.ParseError) {
+    const before = constructions()
+    var caught = false
+    try {
+        const decoded = read<Array<Shipment>>(document)
+        print(len(decoded))
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, expected)
+        print(error)
+        caught = true
+    }
+    assert(caught)
+    assertEqual(constructions(), before)
+}
+
+fn verify() {
+    const first = row("cargo")
+    const initial = try! read<Array<Shipment>>("[" + first + "]")
+    print(initial[0].name)
+    print(initial[0].ids[1])
+    print(initial[0].tags[0])
+    print(initial[0].active[1])
+    print(initial[0].weights[1])
+    assertEqual(initial[0].weights[0], 5.0)
+
+    var labels = initial[0].tags
+    labels[0] = "changed"
+    assertEqual(labels[0], "changed")
+    assertEqual(initial[0].tags[0], "雪")
+
+    const prefix = "[" + first + ","
+    rejectLate(prefix + row("bad", ids: "[7,9.0]") + "]", JSON.ParseError.TypeMismatch)
+    rejectLate(prefix + row("bad", tags: "[\"雪\",false]") + "]", JSON.ParseError.TypeMismatch)
+    rejectLate(prefix + row("bad", active: "[true,0]") + "]", JSON.ParseError.TypeMismatch)
+    rejectLate(prefix + row("bad", weights: "[5,\"wrong\"]") + "]", JSON.ParseError.TypeMismatch)
+    rejectLate(prefix + row("bad", extra: ",\"extra\":true") + "]", JSON.ParseError.UnknownField)
+    rejectLate(prefix + "]", JSON.ParseError.InvalidSyntax)
+
+    const extra = try! read<Array<Shipment>>("[" + row("extra", extra: ",\"extra\":true") + "]", JSON.UnknownFields.Ignore)
+    print(extra[0].name)
+    print(constructions())
+    print(len(try! read<Array<Shipment>>("[]")))
+}
+verify()

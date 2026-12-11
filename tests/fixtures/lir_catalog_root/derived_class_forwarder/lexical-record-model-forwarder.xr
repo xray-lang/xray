@@ -1,0 +1,8 @@
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(unknown: policy, text: text)
+}
+
+export fn shadowRead<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    throw JSON.ParseError.MissingField
+}

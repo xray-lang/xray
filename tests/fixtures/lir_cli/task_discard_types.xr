@@ -11,11 +11,11 @@ fn infallible() {
 
 fn handle() throws(WorkerError) {
     const task = go work()
-    try await task
+    await task
 }
 
 fn scoped() throws(WorkerError) {
-    try scope {
+    scope {
         go work()
     }
 }

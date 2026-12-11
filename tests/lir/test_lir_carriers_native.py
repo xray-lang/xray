@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.toolchain import archive_link_arguments
+from xraytest.toolchain import archive_link_arguments, native_runtime_link_inputs
 from xraytest.artifacts import complete_native_artifacts
 
 
@@ -474,14 +474,16 @@ def _fneg_cases(args, root, results):
 
 def _map_literal_cases(args, root, results):
     for case, expected in [('map-literal', b'42'), ('map-literal-empty', b'0'),
-                           ('map-literal-duplicate', None)]:
+                           ('map-literal-duplicate', None), ('map-bool-vectors', b'2'), ('map-f64-vectors', b'2')]:
         for mode in ('before', 'after'):
             work = root / (case + '-' + mode)
             work.mkdir()
             generated = work / 'generated.c'
             producer = run([args.driver, case, mode, generated], work)
             text = generated.read_text(encoding='ascii')
-            assert 'xrt_native_map_literal_create(' in text and 'xrt_map_string_i64_literal(' not in text
+            publisher = {'map-bool-vectors': 'xrt_native_map_bool_from_arrays',
+                         'map-f64-vectors': 'xrt_native_map_f64_from_arrays'}.get(case, 'xrt_native_map_literal_create')
+            assert publisher + '(' in text and 'xrt_map_string_i64_literal(' not in text
             assert not re.search(r'\(\s*\{', text)
             (work / 'gateway.c').write_text('#include "generated.c"\n', encoding='ascii')
             (work / 'adapter.c').write_text('#include <stdint.h>\n#include <inttypes.h>\n#include <stdio.h>\n'
@@ -515,13 +517,7 @@ def main():
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--asan', action='store_true')
     args = parser.parse_args()
-    args.runtime_archives = args.library
-    args.runtime_system_libraries = []
-    if os.name == 'nt':
-        assert tuple(str(p) for p in args.library[-2:]) == ('advapi32.lib', 'userenv.lib'), args.library
-        args.runtime_archives = args.library[:-2]
-        args.runtime_system_libraries = [str(p) for p in args.library[-2:]]
-    assert len(args.runtime_archives) == 1 and all(p.is_absolute() and p.is_file() and p.name in ("xray_native_runtime.lib", "libxray_native_runtime.a") for p in args.runtime_archives), args.library
+    args.runtime_archives, args.runtime_system_libraries = native_runtime_link_inputs(args.library)
     args.work.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='lir-carriers-', dir=args.work))
     inputs = {'i8': ['-128', '-1', '127'], 'u16': ['32768', '65535', '0'], 'u64': [],

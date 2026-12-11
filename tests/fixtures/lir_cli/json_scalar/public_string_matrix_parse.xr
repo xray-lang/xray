@@ -1,0 +1,18 @@
+fn verify() {
+    const rows = try! JSON.parse<Array<Array<string>>>("[[],[\"雪\",\"a\\u0000b\"],[\"\"]]")
+    print(len(rows[0]))
+    print(rows[1][0])
+    print(len(rows[1][1]))
+    print(rows[2][0] == "")
+    try {
+        JSON.parse<Array<Array<string>>>("[[\"first\"],[7]]")
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+    try {
+        JSON.parse<Array<Array<string>>>("[[\"first\"],[\"late\"],]")
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+}
+verify()

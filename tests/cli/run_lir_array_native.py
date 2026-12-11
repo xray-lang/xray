@@ -27,39 +27,46 @@ def main() -> None:
              "inline_aggregate_callable_roundtrip",
              "factory_bindings", "factory_loop", "factory_transfer_temporaries",
              "module_double", "module_snapshot", "module_counter", "counter_shared_binding",
-             "tuple_values", "tuple_flow", "tuple_mixed_fields", "tuple_mixed_owned", "tuple_array_state", "tuple_array_return",
+             "tuple_values", "tuple_flow", "tuple_mixed_fields", "tuple_byte_enum", "tuple_mixed_owned", "tuple_array_state", "tuple_array_return",
              "scalar_ref_call", "scalar_ref_array_callable",
              "map_values", "map_bindings", "map_pod_calls", "map_fixed_operations", "record_values", "record_nullable", "record_lifetimes", "record_multileaf", "record_nullable_pod", "record_state_first_read", "record_generic_branch", "record_generic_owned_branch", "nullable_managed",
              "panic_map_index_missing", "panic_map_direct_missing", "panic_map_formal_missing", "panic_map_stationary_cleanup", "panic_nullable_managed", "callable_map_capture", "callable_map_value", "callable_unit_owned", "reject_owned_binding",
              "range_fill", "panic_range_negative", "panic_range_reversed", "panic_range_end",
              "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
-             "values", "strings", "imports", "conditional", "class_constructor_array_field", "array_class_elements",
-             "byte_copy_before_write", "class_byte_array_field", "class_owned_class_field", "class_scalar_field", "large", "large_string",
+             "array_move_parameter", "panic_array_move_parameter_bounds",
+             "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
+             "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
+             "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
+             "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
+             "class_byte_array_field", "class_readonly_scalar_array_field", "class_owned_class_field", "class_scalar_field", "large", "large_string",
              "array_capacity_reserve", "panic_array_reserve_negative", "panic_array_with_capacity_negative", "array_borrowed_formal_binding", "buffered_writer_bytes",
              "string_copy_bytes", "buffered_writer_string", "nullable_class", "nullable_class_aggregate", "panic_nullable_class",
              "nullable_array", "nullable_inline_array", "nullable_inline_array_signature", "panic_nullable_array", "cfn_scalar_home_control",
              "local_loop", "loop_temporary", "nested_lifetimes", "loop_lifetimes", "loop_carry",
              "region_zero", "region_one", "region_set", "region_two", "region_scalar_phi", "push_capacity", "array_stationary_edges",
-             "element_update", "element_update_carried", "held_bounds", "held_entry_unshare",
+             "element_update", "element_update_carried", "held_bounds", "held_entry_unshare", "plain_bounds",
              "array_repeated_affine_fallback", "panic_array_repeated_affine_bounds",
              "panic_region_get", "panic_region_set",
              "ref_borrow", "ref_cfg", "ref_mixed", "ref_global_alias", "repeat_values", "repeat_strings", "panic_repeat_negative",
-             "panic_repeat_string_negative", "unsigned_values", "unsigned_large_byte", "unsigned_large_word",
+             "panic_repeat_string_negative", "unsigned_values", "unsigned_large_byte", "unsigned_large_word", "unsigned_u32_arithmetic",
              "panic_bounds", "panic_get_i64_negative", "panic_get_u8_length", "panic_get_u64_huge", "panic_get_inline_length",
              "panic_unpublished", "panic_len_unpublished_inline", "fixed_values", "fixed_flow", "fixed_length_effects", "fixed_repeat_count",
              "fixed_large", "fixed_unused", "panic_fixed_bounds", "panic_fixed_negative", "panic_fixed_unpublished_length",
              "nullable_scalar", "i64_try_parse", "nullable_nested", "nullable_fixed", "nullable_unit", "nullable_lazy",
+             "nullable_inferred_conditional",
              "nullable_default", "nullable_imports", "panic_nullable_unwrap", "panic_nullable_inner", "panic_nullable_unit",
              "display_nullable", "display_nullable_values", "display_nullable_array", "display_values", "display_strings", "display_imports", "display_loop", "display_tuples", "panic_display_unpublished",
-             "view_local", "view_late_callable", "view_scalar_callable_write", "view_scalar_branch_cells", "view_state_callback_read", "view_callback_relay", "view_callback_scalar_context", "view_call", "view_return", "view_loop", "view_copy", "view_module_alias",
-             "view_module_const", "view_conditional_cleanup", "view_phi", "view_phi_mixed", "view_copy_argument",
+             "view_local", "mutable_i64_view", "mutable_byte_view", "mutable_byte_view_formal", "mutable_u32_view", "mutable_u64_view",
+             "panic_mutable_byte_view_bounds",
+             "view_late_callable", "view_scalar_callable_write", "view_scalar_branch_cells", "view_state_callback_read", "view_callback_relay", "view_callback_scalar_context", "view_call", "view_return", "view_loop", "view_copy", "view_module_alias",
+             "view_module_const", "view_module_nullable_class", "view_conditional_cleanup", "view_phi", "view_phi_mixed", "view_copy_argument",
              "view_return_module_unrelated", "view_recursive_module_unrelated", "view_multiple_module_unrelated",
              "view_copy_unused_parameter", "view_call_module_write", "panic_nullable_view", "string_append_values", "string_append_ref",
              "string_join", "string_append_loop", "string_append_assignment", "string_append_grouping",
              "string_append_invariant", "string_append_carried_literal", "string_parameter_loop", "panic_nullable_string_append", "map_snapshots", "map_display",
              "map_stationary_reads", "map_mixed_scalar_cycle", "map_local_forwarding", "map_edit_lifetime",
              "map_key_mutation", "map_borrowed_literal_key",
-             "set_values")
+             "set_values", "yaml_typed_values", "yaml_stringify_values", "yaml_parse_values", "xml_report_roundtrip")
     rejected_sources = {
         "reject_repeat_mutable": b"fixed array length must be a constant integer",
         "reject_repeat_zero": b"fixed array length must be a constant integer",
@@ -82,6 +89,9 @@ def main() -> None:
         "reject_class_byte_array_field_type": b"expression cannot satisfy its declared type",
         "reject_class_owned_class_field_type": b"expression cannot satisfy its declared type",
         "reject_class_scalar_field_const": b"field access is not permitted",
+        "reject_class_state_ref_const": b"ref argument requires a mutable stored binding",
+        "reject_class_state_ref_type": b"expression cannot satisfy its declared type",
+        "reject_class_state_ref_suspend": b"borrow of shared storage may not cross a call or await that can suspend",
         "reject_array_borrowed_formal_type": b"expression cannot satisfy its declared type",
         "reject_string_copy_bytes_type": b"expression cannot satisfy its declared type",
         "reject_nullable_class_type": b"expression cannot satisfy its declared type",
@@ -99,6 +109,11 @@ def main() -> None:
         "reject_local_scalar_ref_callback_write": b"ref argument conflicts with a callable capture of the same mutable root",
         "reject_view_live_write": b"during view lifetime normalization",
         "reject_byte_slice_live_write": b"during view lifetime normalization",
+        "reject_byte_bulk_append_type": b"byte bulk methods require an exact writable Array<u8>",
+        "reject_readonly_byte_view_write": b"indexed view assignment requires an admitted MutSlice",
+        "reject_mutable_byte_view_owner_read": b"during view lifetime normalization",
+        "reject_mutable_byte_view_formal_alias": b"constructed XIR failed checking",
+        "reject_mutable_byte_view_formal_return": b"this view type is not supported here yet",
         "reject_view_copy_live_write": b"during view lifetime normalization",
         "reject_view_module_alias": b"during view lifetime normalization",
         "reject_view_module_write": b"E0382: Slice of module binding `values` conflicts with write by `first` via `grow`",
@@ -117,11 +132,16 @@ def main() -> None:
     }
 
     lower_refusals = {
+        "reject_mutual_array_sum": b"recursive enum payload requires an indirect value plan",
+        "reject_class_mutable_bool_array_field": b"record field has no canonical physical carrier",
+        "reject_class_mutable_f64_array_field": b"record field has no canonical physical carrier",
         "reject_array_move_return": b"Array move without one local Cell initializer",
         "reject_array_move_discard": b"Array move without one local Cell initializer",
+        "reject_array_move_suspending_call": b"Array move without one local Cell initializer or consuming Array call",
         "reject_array_move_observed_source": b"Array move requires a local Cell without observed identity",
         "reject_array_move_observed_target": b"Array move requires a local Cell without observed identity",
         "reject_bool": b"module slot payload type is not supported",
+        "reject_bool_ref_replace": b"ref Array<bool> parameter is not supported by LIR lowering yet",
         "reject_nested": b"module slot payload type is not supported",
         "reject_function_reassign": b"owned mutable function binding extent",
         "reject_function_alias": b"FUNCTION_REF captured physical binding transport",
@@ -166,6 +186,10 @@ def main() -> None:
             panic_location += b":7:13-7:13"
         if name == "panic_array_local_move_bounds":
             panic_location += b":5:5-5:5"
+        if name == "panic_array_move_parameter_bounds":
+            panic_location += b":2:5-2:5"
+        if name == "panic_class_state_ref_bounds":
+            panic_location += b":12:5-12:5"
         if name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative",
                     "panic_repeat_negative", "panic_repeat_string_negative"):
             diagnostic = b"[Uncaught Panic] E0422:"
@@ -201,6 +225,19 @@ def main() -> None:
             return
         generated_text = generated.read_text(encoding="utf-8")
         assert "({" not in generated_text
+        if name in ("array_move_parameter", "panic_array_move_parameter_bounds"):
+            transfers = 2 if name == "array_move_parameter" else 1
+            # Each moved Array leaves its caller home once and enters the callee as an argument.
+            moved = re.findall(r"XrtManagedHeader \*(xrl_moved\d+) = xrt_managed_home_take\(", generated_text)
+            assert len(moved) == transfers, name
+            assert all(re.search(r"xrl_f\d+\([^;]*\b" + owner + r"\b", generated_text) for owner in moved), name
+        if name in ("class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds"):
+            assert re.search(r"\bXrtPlace p\d+\b", generated_text), name
+            assert ".external=&xrl_array_binding" in generated_text, name
+        if name in ("byte_repeat_field", "panic_byte_repeat_field_range"):
+            assert "xrt_native_class_array_field_repeat_bytes(" in generated_text
+        if name == "byte_repeat_field":
+            assert "xrt_native_array_repeat_bytes(" in generated_text
         if name.startswith(("push_capacity", "array_stationary_edges", "region_", "panic_region_",
                             "array_repeated_affine", "panic_array_repeated_affine", "element_update")):
             # Local i64 Arrays are held: element access goes through C locals,
@@ -221,6 +258,14 @@ def main() -> None:
             # Every held chain here stays in one owner home, so its views share
             # one set of locals and no edge copies a view.
             assert "xrl_te" not in generated_text
+        if name == "plain_bounds":
+            # scan, indexed and reread read their Array parameter with no
+            # check, scan and reread with a call between its length and a
+            # read; unproven keeps the check on both of its reads.
+            checks = [body.count("xrt_native_array_get(") for body in re.findall(
+                r"^(?:static|XRL_STEP_BODY) [^\n]* xrl_\w+\([^\n]*\) \{\n(.*?)^}", generated_text,
+                re.MULTILINE | re.DOTALL) if "const XrtArrayBacking *array" in body]
+            assert sorted(checks) == [0, 0, 0, 2], checks
         if name == "held_entry_unshare":
             # Per function: entry checks, writes that keep a runtime update,
             # and the branches the entry check evaluates. The loops that write

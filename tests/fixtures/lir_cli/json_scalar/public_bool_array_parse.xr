@@ -1,0 +1,34 @@
+fn parse<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text)
+}
+
+fn observe(text: string) {
+    try {
+        const values = parse<Array<bool>>(text)
+        print(len(values))
+        for (value in values) { print(value) }
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+}
+
+observe(" \t[true, false,\rtrue, false, false, true] \n")
+observe("[]")
+observe("[true, false, \"true\"]")
+observe("[true, false, null]")
+observe("[true, false, 1e400]")
+observe("[true, false, [true]]")
+observe("[true, false, {}]")
+observe("false")
+observe("[true,false,]")
+observe("[true, false, truefalse]")
+observe("[true, false, True]")
+observe("[true, false, \"wrong kind\",]")
+observe("[true,false] trailing")
+observe("[false]")
+
+fn checkInferred() {
+    const inferred: Array<bool> = try! JSON.parse(unknown: JSON.UnknownFields.Ignore, text: "[true]")
+    print(inferred[0])
+}
+checkInferred()

@@ -26,26 +26,26 @@ static const char path[] = {'s','o','u','r','c','e','\n','.','x','r','c','!'};
 static const XrtSourceLocation locations[] = {{path, sizeof path - 1, 3, 5, 7, 9}};
 #endif
 #if MAP_KIND == 0
-const XrtSourceMap xrt_standalone_source_map = {locations, 1};
+const XrtSourceMap xrt_standalone_source_map = {locations, 1, NULL, 0};
 #elif MAP_KIND == 1
-const XrtSourceMap xrt_standalone_source_map = {NULL, 0};
+const XrtSourceMap xrt_standalone_source_map = {NULL, 0, NULL, 0};
 #elif MAP_KIND == 2
-const XrtSourceMap xrt_standalone_source_map = {NULL, 1};
+const XrtSourceMap xrt_standalone_source_map = {NULL, 1, NULL, 0};
 #elif MAP_KIND == 3
 static const XrtSourceLocation bad_location[] = {{NULL, 0, 0, 0, 0, 0}};
-const XrtSourceMap xrt_standalone_source_map = {bad_location, 1};
+const XrtSourceMap xrt_standalone_source_map = {bad_location, 1, NULL, 0};
 #elif MAP_KIND == 4
-const XrtSourceMap xrt_standalone_source_map = {locations, 0};
+const XrtSourceMap xrt_standalone_source_map = {locations, 0, NULL, 0};
 #elif MAP_KIND == 5
 #if SIZE_MAX > UINT32_MAX
-const XrtSourceMap xrt_standalone_source_map = {locations, (size_t)UINT32_MAX + 1};
+const XrtSourceMap xrt_standalone_source_map = {locations, (size_t)UINT32_MAX + 1, NULL, 0};
 #else
-const XrtSourceMap xrt_standalone_source_map = {NULL, 1};
+const XrtSourceMap xrt_standalone_source_map = {NULL, 1, NULL, 0};
 #endif
 #elif MAP_KIND == 6
 static const char invalid_path[] = "invalid.xrc";
 static const XrtSourceLocation backwards[] = {{invalid_path, sizeof invalid_path - 1, 8, 4, 3, 2}};
-const XrtSourceMap xrt_standalone_source_map = {backwards, 1};
+const XrtSourceMap xrt_standalone_source_map = {backwards, 1, NULL, 0};
 #else
 static const char start_path[] = "start.xrc";
 #if MAP_KIND == 7
@@ -55,7 +55,7 @@ static const XrtSourceLocation start[] = {{start_path, sizeof start_path - 1, 3,
 #else
 static const XrtSourceLocation start[] = {{start_path, sizeof start_path - 1, 3, 5, 7, 0}};
 #endif
-const XrtSourceMap xrt_standalone_source_map = {start, 1};
+const XrtSourceMap xrt_standalone_source_map = {start, 1, NULL, 0};
 #endif
 
 static void exit_callback(void) { fputs("EXIT_CALLBACK\n", stderr); }
@@ -106,8 +106,8 @@ static int run_client(int argc, char **argv) {
     if (strncmp(argv[1], "panic", 5) == 0) {
         if (atexit(exit_callback)) return 92;
         if (strcmp(argv[1], "panic-nested") == 0) {
-            const XrtSourceMap empty = {NULL, 0};
-            xrt_run_standalone(&empty, empty_root, NULL);
+            const XrtSourceMap empty = {NULL, 0, NULL, 0};
+            xrt_run_standalone(&empty, empty_root, NULL, 0);
         }
         if (strcmp(argv[1], "panic-sink-error") == 0) {
 #if defined(XR_OS_WINDOWS)
@@ -171,6 +171,6 @@ int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "unbound-panic") == 0)
         xrt_arithmetic_panic(420, 0);
     ClientInput input = {argc, 90, argv};
-    xrt_run_standalone(&xrt_standalone_source_map, invoke_client, &input);
+    xrt_run_standalone(&xrt_standalone_source_map, invoke_client, &input, 0);
     return input.result;
 }

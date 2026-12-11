@@ -72,7 +72,8 @@ CFunctionType ::= 'CFn' '<' FunctionType '>'
 
 NamedType   ::= QualifiedIdent TypeArgs?
 
-FunctionType ::= 'nosuspend'? 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
+FunctionType ::= ('nosuspend' | 'pinned')* 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
+             // Each prefix is written at most once, in either order.
 
 FunctionTypeParams ::= ParamType (',' ParamType)* ','?
                      | (ParamType ',')* '...' Type ','?
@@ -128,7 +129,7 @@ UnaryExpr ::= ('-' | '+' | '!' | '~') UnaryExpr
            |  'unsafe' Block
            |  PostfixExpr
 
-TryExpr   ::= 'try' ('?' | '!')? TernaryExpr
+TryExpr   ::= 'try' ('?' | '!') TernaryExpr
 
 GoExpr    ::= 'go' GoOptions? CallExpr
 
@@ -258,8 +259,8 @@ Statement ::= ExprStmt
            |  ForInPairStmt
            |  MatchStmt
            |  ScopeStmt
-           |  TryScopeStmt
            |  SelectStmt
+           |  ProvideStmt
            |  ReturnStmt
            |  BreakStmt
            |  ContinueStmt
@@ -322,7 +323,10 @@ DeferStmt ::= 'defer' Block
 
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
 
-TryScopeStmt ::= 'try' ScopeStmt
+ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
+             // provide is recognized only at the start of a statement, before a name and '='.
+
+ProvideBinding ::= Identifier '=' Expression
 
 SelectStmt ::= 'select' '{' SelectArm+ '}'
 
@@ -347,7 +351,7 @@ FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' Pa
 
 ExternBlock ::= 'extern' '"C"' '{' ExternFnDecl+ '}'
 
-ExternFnDecl ::= Visibility? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
+ExternFnDecl ::= Visibility? 'pinned'? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
 
 ParamList ::= Param (',' Param)* ','?
 

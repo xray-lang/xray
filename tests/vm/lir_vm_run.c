@@ -198,9 +198,11 @@ int main(int argc, char **argv) {
     bool hosted = false;
     SessionRequestMode mode = SESSION_REQUEST_NONE;
     bool valid = argc >= 2 && argc <= 8;
-    const char *stdlib = NULL, *test_name = NULL, *session_name = NULL;
+    const char *stdlib = NULL, *test_name = NULL, *session_name = NULL, *roams = NULL;
     for (int i = 2; i < argc; ++i) {
         if (!strcmp(argv[i], "--twice") && !twice) twice = true;
+        else if (!strcmp(argv[i], "--root-roams") && !roams && i + 1 < argc &&
+            (!strcmp(argv[i + 1], "0") || !strcmp(argv[i + 1], "1"))) roams = argv[++i];
         else if (!strcmp(argv[i], "--optimize") && !optimize) optimize = true;
         else if (!strcmp(argv[i], "--stdlib") && !stdlib && i + 1 < argc) stdlib = argv[++i];
         else if (!strcmp(argv[i], "--test") && !test_name && i + 1 < argc) test_name = argv[++i];
@@ -215,12 +217,14 @@ int main(int argc, char **argv) {
             if (mode == SESSION_REQUEST_NONE) valid = false;
         } else valid = false;
     }
-    if (!valid || (test_plan && test_name) || (session_name && (test_plan || test_name || twice)) ||
+    if (!valid || (roams && (twice || hosted || test_name || test_plan || session_name)) ||
+        (test_plan && test_name) || (session_name && (test_plan || test_name || twice)) ||
         (hosted && (test_plan || test_name || session_name || twice)) ||
         ((retry_first || defer_close || mode != SESSION_REQUEST_NONE) && !session_name) ||
         (retry_first && defer_close) || (mode != SESSION_REQUEST_NONE && (retry_first || defer_close))) {
         fputs("usage: lir_vm_run <source.xr> [--twice] [--optimize] [--stdlib <directory>] "
-            "[--hosted | --test NAME | --test-plan | --test-session NAME [--retry-first | --defer-close | --allow-action | --cancel-action]]\n", stderr);
+            "[--root-roams 0|1 | --hosted | --test NAME | --test-plan | --test-session NAME "
+            "[--retry-first | --defer-close | --allow-action | --cancel-action]]\n", stderr);
         return 2;
     }
     XrRbcProgram *program = NULL;
@@ -231,6 +235,14 @@ int main(int argc, char **argv) {
     if (session && mode != SESSION_REQUEST_NONE) return run_controlled_action(session, action_count, mode);
     if (session) return run_test_session(session, action_count, retry_first, defer_close);
     if (!program) return 1;
+    if (roams) {
+        /* Compile only: whether the program's root may leave the entry thread. */
+        const bool actual = xr_rbc_program_view(program)->root_roams;
+        xr_rbc_program_destroy(program);
+        if (actual == (roams[0] == '1')) return 0;
+        fprintf(stderr, "root roams: %d, expected %s\n", actual, roams);
+        return 1;
+    }
     const bool receives_temp = hosted && xr_rbc_program_receives_text_result(program);
     int result = 0;
     for (unsigned i = 0; i < (twice ? 2u : 1u) && !result; ++i) {

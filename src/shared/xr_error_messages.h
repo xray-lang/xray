@@ -150,6 +150,7 @@
     "returned true"
 #define XR_ERROR_CORE_ITERATOR_EXHAUSTED_NTH_MSG                                                   \
     "Iterator.nth(index) ran past the end: the iterator was exhausted before reaching index"
+#define XR_ERROR_CORE_ITERATOR_NTH_NEGATIVE_MSG "Iterator.nth index must be non-negative"
 
 /* Spec 8.3.1 rule D3 — an error escaped a `defer` body. Shared verbatim by the
  * VM and AOT so both backends emit identical text, as the rule requires. */

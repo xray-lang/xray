@@ -54,13 +54,13 @@ export enum NetError {
 // their unexported storage parameter: external modules can neither name nor
 // manufacture that argument, and no raw-storage getter exists.
 export final class NetConn {
-    private _storage: __NetConnStorage
+    private const _storage: __NetConnStorage
 
     init(storage: __NetConnStorage) { this._storage = storage }
 }
 
 export final class NetListener {
-    private _storage: __NetListenerStorage
+    private const _storage: __NetListenerStorage
 
     init(storage: __NetListenerStorage) { this._storage = storage }
 }
@@ -128,15 +128,42 @@ export final class UdpFrom {
 
 // ========== Resolution ==========
 
+// Keep each family's provider order while selecting alternating addresses.
+fn _orderResolvedAddresses(raw: Array<string>) -> Array<string> {
+    const count = len(raw)
+    if (count < 2) { return raw }
+    var nextV6 = 0
+    var nextV4 = 0
+    var ordered: Array<string> = []
+    while (len(ordered) < 8 && (nextV6 < count || nextV4 < count)) {
+        while (nextV6 < count && raw[nextV6].indexOf(":") < 0) { nextV6 = nextV6 + 1 }
+        if (nextV6 < count) {
+            ordered.push(raw[nextV6])
+            nextV6 = nextV6 + 1
+        }
+        if (len(ordered) == 8) { break }
+        while (nextV4 < count && raw[nextV4].indexOf(":") >= 0) { nextV4 = nextV4 + 1 }
+        if (nextV4 < count) {
+            ordered.push(raw[nextV4])
+            nextV4 = nextV4 + 1
+        }
+    }
+    return ordered
+}
+
+fn _resolveAddresses(host: string) -> Array<string> {
+    return _orderResolvedAddresses(__resolveAll(host))
+}
+
 export fn lookup(hostname: string) -> Array<IpAddress> {
-    var raw = __resolveAll(hostname)
+    var raw = _resolveAddresses(hostname)
     var out: Array<IpAddress> = []
     for (var i = 0; i < len(raw); i++) { out.push(IpAddress(raw[i])) }
     return out
 }
 
 export fn resolve(hostname: string) -> IpAddress? {
-    var raw = __resolveAll(hostname)
+    var raw = _resolveAddresses(hostname)
     if (len(raw) == 0) { return null }
     return IpAddress(raw[0])
 }
@@ -146,16 +173,16 @@ export fn resolve(hostname: string) -> IpAddress? {
 // Try each resolved address in RFC 8305 interleaved order under one overall
 // deadline. The last per-address failure code decides the thrown error so a
 // refused loopback dial surfaces Refused, not a generic Io.
-fn _dialTcp(host: string, port: i64, deadline: i64) -> NetConn {
-    var addrs = __resolveAll(host)
+fn _dialTcp(host: string, port: i64, deadline: i64) throws(NetError) -> NetConn {
+    var addrs = _resolveAddresses(host)
     if (len(addrs) == 0) { throw NetError.Dns }
     var lastCode = _CODE_IO
     for (var i = 0; i < len(addrs); i++) {
         var remaining = deadline - time.monotonic()
         if (remaining <= 0) { throw NetError.Timeout }
-        var storage = __connectFd(addrs[i], port, deadline)
-        if (storage != null) { return NetConn(storage!) }
-        lastCode = __lastConnectCode()
+        const storage = __connectFd(addrs[i], port, deadline)
+        lastCode = __connLastCode(storage)
+        if (lastCode == 0) { return NetConn(storage) }
         if (lastCode == _CODE_TIMEOUT || lastCode == _CODE_CANCELLED) { throw _classify(lastCode) }
     }
     throw _classify(lastCode)
@@ -164,7 +191,7 @@ fn _dialTcp(host: string, port: i64, deadline: i64) -> NetConn {
 // The TLS arm hands the fresh TCP conn straight into the handshake
 // primitive, which returns the same handle on success and closes it on
 // failure.
-fn _dialTls(host: string, port: i64, deadline: i64, alpnWire: Array<u8>) -> NetConn {
+fn _dialTls(host: string, port: i64, deadline: i64, alpnWire: Array<u8>) throws(NetError) -> NetConn {
     var conn = _dialTcp(host, port, deadline)
     var code = __tlsHandshake(conn, host, deadline, alpnWire)
     if (code != 0) { throw _classify(code) }
@@ -174,7 +201,7 @@ fn _dialTls(host: string, port: i64, deadline: i64, alpnWire: Array<u8>) -> NetC
 // The options default is a null sentinel rather than `DialOptions()` because
 // default-argument expressions expand in the caller's scope, where the class
 // name need not be imported.
-export fn dial(host: string, port: i64, options: DialOptions? = null) -> NetConn {
+export fn dial(host: string, port: i64, options: DialOptions? = null) throws(NetError) -> NetConn {
     var opts = options ?? DialOptions()
     if (port < 0 || port > 65535 || opts.timeoutMs <= 0) { throw NetError.Invalid }
     var alpnWire = _encodeAlpnProtocols(opts.alpnProtocols)
@@ -185,14 +212,14 @@ export fn dial(host: string, port: i64, options: DialOptions? = null) -> NetConn
     return _dialTcp(host, port, deadline)
 }
 
-export fn dialEndpoint(endpoint: Endpoint, options: DialOptions? = null) -> NetConn {
+export fn dialEndpoint(endpoint: Endpoint, options: DialOptions? = null) throws(NetError) -> NetConn {
     return dial(endpoint.host, endpoint.port, options)
 }
 
 // Upgrade an established TCP connection to TLS in place (STARTTLS-style
 // flows). Throws on failure; the native handshake closes the connection on
 // any failure path, so the caller's handle is left closed.
-export fn upgradeTLS(conn: NetConn, hostname: string, timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) {
+export fn upgradeTLS(conn: NetConn, hostname: string, timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) throws(NetError) {
     if (timeoutMs <= 0) { throw NetError.Invalid }
     if (!__hasTLS()) { throw NetError.Tls }
     var code = __tlsHandshake(conn, hostname, time.monotonic() + timeoutMs, Array<u8>())
@@ -209,12 +236,13 @@ fn _containsZeroByte(value: string) -> bool {
     return false
 }
 
-fn _encodeAlpnProtocols(protocols: Array<string>?) -> Array<u8> {
+fn _encodeAlpnProtocols(protocols: Array<string>?) throws(NetError) -> Array<u8> {
     var wire = Array<u8>()
     if (protocols == null) { return wire }
     var values = protocols!
     for (var i = 0; i < len(values); i++) {
-        var bytes: Slice<u8> = values[i].bytes()
+        const protocol = values[i]
+        const bytes: Slice<u8> = protocol.bytes()
         if (len(bytes) == 0 || len(bytes) > _MAX_ALPN_PROTOCOL_BYTES ||
             len(wire) + len(bytes) + 1 > _MAX_ALPN_WIRE_BYTES) {
             throw NetError.Invalid
@@ -235,7 +263,7 @@ export final class TlsClientContext {
 
     static create(caFile: string = "", certFile: string = "", keyFile: string = "",
                   verifyPeer: bool = true,
-                  alpnProtocols: Array<string>? = null) -> TlsClientContext {
+                  alpnProtocols: Array<string>? = null) throws(NetError) -> TlsClientContext {
         var alpnWire = _encodeAlpnProtocols(alpnProtocols)
         if (!__hasTLS()) { throw NetError.Tls }
         if (_containsZeroByte(caFile) || _containsZeroByte(certFile) ||
@@ -247,7 +275,7 @@ export final class TlsClientContext {
         return TlsClientContext(storage!)
     }
 
-    upgrade(conn: NetConn, hostname: string, timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) {
+    upgrade(conn: NetConn, hostname: string, timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) throws(NetError) {
         if (timeoutMs <= 0 || _containsZeroByte(hostname)) { throw NetError.Invalid }
         var code = __tlsClientHandshakeWithContext(
             this._storage, conn, hostname, time.monotonic() + timeoutMs)
@@ -262,7 +290,7 @@ export final class TlsServerContext {
 
     static create(certFile: string, keyFile: string, caFile: string = "",
                   requireClientCertificate: bool = false,
-                  alpnProtocols: Array<string>? = null) -> TlsServerContext {
+                  alpnProtocols: Array<string>? = null) throws(NetError) -> TlsServerContext {
         var alpnWire = _encodeAlpnProtocols(alpnProtocols)
         if (len(certFile) == 0 || len(keyFile) == 0 || _containsZeroByte(certFile) ||
             _containsZeroByte(keyFile) || _containsZeroByte(caFile)) {
@@ -275,7 +303,7 @@ export final class TlsServerContext {
         return TlsServerContext(storage!)
     }
 
-    accept(conn: NetConn, timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) {
+    accept(conn: NetConn, timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) throws(NetError) {
         if (timeoutMs <= 0) { throw NetError.Invalid }
         var code = __tlsServerHandshakeWithContext(
             this._storage, conn, time.monotonic() + timeoutMs)
@@ -289,13 +317,13 @@ export final class TlsServerContext {
 
 // Native bind failures have no handle to carry an errno, so every socket,
 // bind, or listen failure surfaces as the coarse NetError.Io.
-fn _listenChecked(port: i64, backlog: i64, forceV4: bool) -> NetListener {
+fn _listenChecked(port: i64, backlog: i64, forceV4: bool) throws(NetError) -> NetListener {
     var storage = __listenFd(port, backlog, forceV4)
     if (storage == null) { throw NetError.Io }
     return NetListener(storage!)
 }
 
-export fn listen(port: i64, backlog: i64 = _DEFAULT_BACKLOG, forceV4: bool = false) -> NetListener {
+export fn listen(port: i64, backlog: i64 = _DEFAULT_BACKLOG, forceV4: bool = false) throws(NetError) -> NetListener {
     if (port < 0 || port > 65535 || backlog <= 0) { throw NetError.Invalid }
     return _listenChecked(port, backlog, forceV4)
 }
@@ -382,7 +410,7 @@ export fn setAcceptDeadline(listener: NetListener, deadline: i64) -> bool {
 export fn lastError(handle: NetConn | NetListener) -> NetError? {
     var code = 0
     if (handle is NetConn) {
-        code = __connLastCode(handle as NetConn)
+        code = __connLastCode((handle as NetConn)._storage)
     } else {
         code = __listenerLastCode(handle as NetListener)
     }
@@ -506,7 +534,7 @@ fn _deadlineFromTimeout(timeoutMs: i64) -> i64 {
 export fn sendTo(handle: NetConn, data: Array<u8>, host: string, port: i64,
                  timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) -> i64 {
     if (port < 0 || port > 65535) { throw NetError.Invalid }
-    var addrs = __resolveAll(host)
+    var addrs = _resolveAddresses(host)
     if (len(addrs) == 0) { throw NetError.Dns }
     return __udpSendTo(handle, data, addrs[0], port, _deadlineFromTimeout(timeoutMs))
 }

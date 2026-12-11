@@ -1,0 +1,25 @@
+enum Failure { Empty, Long }
+fn check(s: string) throws(Failure) {
+    if (s == "") { throw Failure.Empty }
+    if (s == "abcdefgh") { throw Failure.Long }
+}
+fn run(a: string, b: string) throws(Failure) {
+    scope {
+        go check(a)
+        go check(b)
+    }
+}
+fn show(a: string, b: string) {
+    try { run(a, b); print("ok") } catch (e: Failure) {
+        match (e) {
+            Failure.Empty => print("empty"),
+            Failure.Long => print("long"),
+        }
+    }
+}
+fn main() {
+    show("ab", "cd")
+    show("ab", "")
+    show("abcdefgh", "x")
+}
+main()

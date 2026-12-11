@@ -39,23 +39,23 @@ user.age = 31
 var contact = Contact{ ...user, phone: "123-456-7890" }
 print("updated age: ${contact.age}")
 print("added phone: ${contact.phone}")
-print("typed JSON: ${JSON.stringify(contact)}")
+print("typed JSON: ${try! JSON.stringify(contact)}")
 
 // Unknown inbound JSON stays in JSON.Value and uses explicit paths.
 var text = "{\"point\":{\"x\":1,\"y\":2},\"label\":\"origin\"}"
-var parsed = JSON.parseValue(text)
-print("x: ${JSON.require<i64>(parsed, ["point", "x"])}")
+var parsed = try! JSON.parseValue(text)
+print("x: ${try! JSON.require<i64>(parsed, ["point", "x"])}")
 print("missing salary: ${JSON.get<i64>(parsed, ["salary"])}")
-JSON.set(parsed, ["point", "x"], 10)
-print("updated: ${JSON.stringify(parsed)}")
+try! JSON.set(parsed, ["point", "x"], 10)
+print("updated: ${try! JSON.stringify(parsed)}")
 
 // Unknown-key mutation uses JSON.Object, the Map<string, JSON.Value> alias.
-var config: JSON.Object = JSON.parseObject("{}")
+var config: JSON.Object = try! JSON.parseObject("{}")
 config.set("host", "localhost")
 config.set("port", 8080)
 config.set("debug", true)
 config.set("allowed", JSON.value(["GET", "POST"]))
-print("config: ${JSON.stringify(config)}")
+print("config: ${try! JSON.stringify(config)}")
 print("config keys: ${config.keys()}")
 
 for (key, value in config) {

@@ -49,6 +49,27 @@ static void module_type_child(ModuleType *type, const ModuleType *child) {
     type->supported &= child->supported;
     if (child->depth >= type->depth) type->depth = child->depth + 1;
 }
+static bool module_local_byte_sender_array(const XrtValuePlanSpec *array, size_t *sender_offset) {
+    XrtValuePlanSpec row;
+    if (array->kind != XRT_VALUE_ARRAY_INLINE ||
+        xrt_value_plan_view(array->element, &row) != XRT_MANAGED_OK || row.kind != XRT_VALUE_RECORD) return false;
+    bool sender = false;
+    for (size_t i = 0; i < row.field_count; ++i) {
+        const XrtValueSlotSpec *field = &row.fields[i];
+        XrtValuePlanSpec leaf;
+        if (!field->name_length || xrt_value_plan_view(field->type, &leaf) != XRT_MANAGED_OK) return false;
+        switch (leaf.kind) {
+        case XRT_VALUE_SENDER_ARRAY_U8:
+            if (sender) return false;
+            sender = true;
+            *sender_offset = field->offset;
+            break;
+        case XRT_VALUE_I64: case XRT_VALUE_STRING: break;
+        default: return false;
+        }
+    }
+    return sender;
+}
 static XrtManagedStatus module_layout_types(XrtModuleLayout *layout, const XrtValueImage *image) {
     for (uint32_t i = 0; i < image->type_count; ++i) {
         ModuleType *type = &layout->types[i];
@@ -57,13 +78,18 @@ static XrtManagedStatus module_layout_types(XrtModuleLayout *layout, const XrtVa
         if (status != XRT_MANAGED_OK) return status;
         status = xrt_value_plan_view(type->plan, &type->spec);
         if (status != XRT_MANAGED_OK) return status;
+        type->local_byte_sender_array = xrt_value_plan_has_local_channel(type->plan) &&
+            module_local_byte_sender_array(&type->spec, &type->byte_sender_offset);
         type->depth = 1;
         type->supported = type->spec.kind <= XRT_VALUE_NULLABLE || type->spec.kind == XRT_VALUE_FUNCTION ||
+            type->spec.kind == XRT_VALUE_MAP_STRING_STRING || type->spec.kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
             type->spec.kind == XRT_VALUE_SET_I64 || xrt_value_kind_is_array(type->spec.kind) ||
             xrt_value_kind_is_atomic(type->spec.kind) || xrt_value_kind_is_channel_endpoint(type->spec.kind) || type->spec.kind == XRT_VALUE_CLASS ||
             type->spec.kind == XRT_VALUE_SUM || type->spec.kind == XRT_VALUE_PANIC_INFO || type->spec.kind == XRT_VALUE_ERASED_ERROR;
         const XrtValueImageType *raw = &image->types[i];
-        if (xrt_value_kind_has_fields(type->spec.kind) || type->spec.kind == XRT_VALUE_SUM) {
+        if (xrt_value_image_record_has_atomic_field(image, raw)) type->supported = false;
+        if (xrt_value_kind_has_fields(type->spec.kind) ||
+            (type->spec.kind == XRT_VALUE_SUM && !type->spec.json_scalar)) {
             for (uint32_t f = 0; f < raw->field_count; ++f)
                 module_type_child(type, &layout->types[image->slots[raw->first_field + f].type - 1]);
         } else if (type->spec.kind == XRT_VALUE_NULLABLE)
@@ -78,6 +104,11 @@ static XrtManagedStatus module_layout_slots(XrtModuleLayout *layout) {
         XRT_PROVEN(slot->type && slot->type <= layout->view.type_count && slot->module < layout->view.module_count &&
             !(slot->flags & ~XRT_MODULE_SLOT_MUTABLE), "a compiled slot names its type and module");
         const ModuleType *type = &layout->types[slot->type - 1];
+        /* The direct slot ABI admits only its supported binding families. */
+        if ((xrt_value_plan_has_local_channel(type->plan) &&
+                !(type->local_byte_sender_array && (slot->flags & XRT_MODULE_SLOT_MUTABLE))) ||
+            type->spec.kind == XRT_VALUE_ARRAY_BOOL || type->spec.kind == XRT_VALUE_ARRAY_RUNE)
+            return XRT_MANAGED_ARGUMENT;
         /* Lowering rejects member types the runtime cannot store. */
         bool aligned = module_align(&end, slot->alignment);
         XRT_PROVEN(type->supported && slot->size == type->spec.size && slot->alignment == type->spec.alignment &&
@@ -168,6 +199,14 @@ XR_FUNCDEF XrtManagedStatus xrt_module_layout_plan(const XrtModuleLayout *layout
         "a layout plan query names a compiled type");
     *empty = layout->types[type - 1].plan;
     return XRT_MANAGED_OK;
+}
+XR_FUNCDEF XrtManagedStatus xrt_module_layout_json_map(const XrtModuleLayout *layout,
+    uint32_t type, XrtBoundJsonMap *empty) {
+    return xrt_value_image_json_map(layout ? layout->plans : NULL, type, empty);
+}
+XR_FUNCDEF XrtManagedStatus xrt_module_layout_record_map(const XrtModuleLayout *layout,
+    uint32_t type, XrtBoundRecordMap *empty) {
+    return xrt_value_image_record_map(layout ? layout->plans : NULL, type, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_module_layout_inline_array(const XrtModuleLayout *layout,
     uint32_t type, XrtBoundInlineArray *empty) {

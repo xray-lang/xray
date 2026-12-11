@@ -1,0 +1,22 @@
+final class Gate {
+    private _busy: Atomic<bool>
+
+    init() { this._busy = Atomic<bool>(false) }
+
+    locked() -> bool { return this._busy.load(Ordering.Acquire) }
+
+    complete(value: i64) -> i64 {
+        this._busy.store(true, Ordering.Release)
+        defer { this._busy.store(false, Ordering.Release) }
+        if (this._busy.load(Ordering.Acquire)) { return value + 1 }
+        return value
+    }
+}
+
+const gate = Gate()
+const alias = gate
+print(gate.locked())
+print(gate.complete(6))
+print(alias.locked())
+print(alias.complete(12))
+print(gate.locked())

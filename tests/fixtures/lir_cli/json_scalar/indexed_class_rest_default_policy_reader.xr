@@ -1,0 +1,25 @@
+var evaluated = 0
+
+fn defaultPolicy() -> JSON.UnknownFields {
+    evaluated += 1
+    return JSON.UnknownFields.Ignore
+}
+
+export struct Rows { flags: Array<Array<bool>> }
+
+@derive(JSON)
+export class Report {
+    rows: Rows
+    label: string
+
+    init(label: string, rows: Rows) {
+        this.rows = rows
+        this.label = label
+    }
+}
+
+export fn defaultEvaluations() -> i64 { return evaluated }
+
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = defaultPolicy()) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(nestedUnknownFields: policy, text: text)
+}

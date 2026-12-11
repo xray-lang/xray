@@ -1,0 +1,11 @@
+export fn compose<Tag, T: JSON.Encodable>(tag: Tag, parts: JSON.WithRest<T>) -> JSON.Object {
+    return JSON.merge<T>(parts: parts)
+}
+
+export fn recompose<T: JSON.Encodable>(parts: JSON.WithRest<T>) -> JSON.Object {
+    return JSON.merge(parts)
+}
+
+export fn forwarded<T: JSON.Encodable, Tag>(parts: JSON.WithRest<T>, tag: Tag) -> JSON.Object {
+    return compose<Tag, T>(tag, parts)
+}

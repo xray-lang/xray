@@ -1,0 +1,57 @@
+import {defaults, readEntries, readOptionalEntries} from "./generic-forward"
+
+fn reject(text: string, expected: JSON.ParseError) {
+    try {
+        const wrong = readEntries(text)
+        print(len(wrong))
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, expected)
+    }
+}
+
+fn verify() {
+    reject("{\"first\":{\"count\":1},\"last\":{\"count\":false}}", JSON.ParseError.TypeMismatch)
+    reject("{\"first\":{\"count\":1},\"last\":{\"count\":9223372036854775808}}", JSON.ParseError.OutOfRange)
+    reject("{\"first\":{\"count\":false},\"last\":}", JSON.ParseError.InvalidSyntax)
+    reject("{\"a\":{\"count\":4},\"\\u0061\":{\"count\":6}}", JSON.ParseError.DuplicateField)
+    reject("{\"a\":{\"count\":4,\"unrecognized\":true}}", JSON.ParseError.UnknownField)
+    assertEqual(defaults(), 0)
+
+    const empty = try! readEntries("{}")
+    print(len(empty))
+    const rows = try! readEntries("{\"雪\":{\"count\":9007199254740997},\"a\":{\"count\":4,\"name\":\"山\"},\"z\":{\"count\":-1,\"unrecognized\":true}}",
+                                  JSON.UnknownFields.Ignore)
+    const keys = rows.keys()
+    print(keys[0])
+    print(keys[1])
+    print(keys[2])
+    print(rows["雪"].count)
+    print(rows["a"].name)
+    print(rows["z"].name)
+    print(defaults())
+}
+verify()
+
+fn verifyOptional() {
+    const absent = try! readOptionalEntries(" \n null \t")
+    const empty = try! readOptionalEntries("{}")
+    assertEqual(absent == null, true)
+    assertEqual(empty == null, false)
+    print(len(empty!))
+
+    const before = defaults()
+    try {
+        const invalid = readOptionalEntries("{\"early\":{\"count\":1},\"late\":{\"count\":false}}")
+        print(len(invalid!))
+        assertEqual(0, 1)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.TypeMismatch)
+    }
+    assertEqual(defaults(), before)
+
+    const present = try! readOptionalEntries("{\"海\":{\"count\":42,\"extra\":true}}", JSON.UnknownFields.Ignore)
+    print(present!["海"].count)
+    print(present!["海"].name)
+    print(defaults() - before)
+}
+verifyOptional()

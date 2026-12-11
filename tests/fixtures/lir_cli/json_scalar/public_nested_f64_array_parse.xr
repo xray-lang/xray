@@ -1,0 +1,49 @@
+fn policy() -> JSON.UnknownFields {
+    print("policy")
+    return JSON.UnknownFields.Ignore
+}
+
+fn document() -> string {
+    print("document")
+    return "[ [], [9007199254740993, 9223372036854775808, -0.0, -1e-10000, 5e-324, 1.7976931348623157e308], [] ]"
+}
+
+fn verify() {
+    const decoded = try! JSON.parse<Array<Array<f64>>>(unknown: policy(), text: document())
+    print(len(decoded))
+    print(len(decoded[0]))
+    print(decoded[1][0] == 9007199254740992.0)
+    print(decoded[1][1] == 9223372036854775808.0)
+    const negativeZero = decoded[1][2]
+    const underflow = decoded[1][3]
+    print(negativeZero == 0.0 && 1.0 / negativeZero < 0.0)
+    print(underflow == 0.0 && 1.0 / underflow < 0.0)
+    print(decoded[1][4] > 0.0 && decoded[1][4] == f64.tryParse("5e-324")!)
+    print(decoded[1][5] == f64.tryParse("1.7976931348623157e308")!)
+    print(len(decoded[2]))
+    const empty: Array<Array<f64>> = try! JSON.parse("[]")
+    print(len(empty))
+    try { JSON.parse<Array<Array<f64>>>("{}") }
+    catch (fault: JSON.ParseError) { print(fault) }
+    try { JSON.parse<Array<Array<f64>>>("[[1], true]") }
+    catch (fault: JSON.ParseError) { print(fault) }
+    try { JSON.parse<Array<Array<f64>>>("[[1], [false]]") }
+    catch (fault: JSON.ParseError) { print(fault) }
+    try { JSON.parse<Array<Array<f64>>>("[[1e309], [1e+]]") }
+    catch (fault: JSON.ParseError) { print(fault) }
+    try { JSON.parse<Array<Array<f64>>>("[[1e309], [{\"a\":1,\"\\u0061\":2}]]") }
+    catch (fault: JSON.ParseError) { print(fault) }
+    try { JSON.parse<Array<Array<f64>>>("[[1], []] true") }
+    catch (fault: JSON.ParseError) { print(fault) }
+
+    var retained = try! JSON.parse<Array<Array<f64>>>("[[7.25]]")
+    try {
+        retained = JSON.parse<Array<Array<f64>>>("[[1], [2, -1e309]]")
+        print("unexpected")
+    } catch (fault: JSON.ParseError) { print(fault) }
+    print(retained[0][0])
+    retained = try! JSON.parse<Array<Array<f64>>>("[[6.5], []]")
+    print(retained[0][0])
+    print(len(retained[1]))
+}
+verify()

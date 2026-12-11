@@ -126,6 +126,172 @@ static void direct_calls(void *context) {
     CHECK(!resumes && released == 20 && !xrt_sched_frames_held(s));
 }
 
+typedef struct ReservedCallProbe {
+    enum { CALL_READY, CALL_PANIC, CALL_PARK, CALL_NESTED, CALL_CANCEL } mode;
+    size_t frame_size;
+    unsigned starts, resumes, released;
+    void *saved;
+    XrtTaskStep step;
+} ReservedCallProbe;
+
+static XrtTaskStep reserved_call_start(void *context) {
+    ReservedCallProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    CHECK(xrt_sched_frames_held(s) && !probe->saved);
+    ++probe->starts;
+    if (probe->mode == CALL_READY) return (XrtTaskStep){.result={.value=11}};
+    if (probe->mode == CALL_PANIC) xrt_arithmetic_panic(421, 1);
+    XrtTaskStep next = wait_leaf(probe->mode == CALL_CANCEL ? cancelled : leaf_value);
+    if (probe->mode == CALL_NESTED)
+        next = save_call(next, return_through_caller, 0, &probe->resumes, &probe->released);
+    /* A late allocation, including allocation from a processor cache, is
+     * refused. The first step has already handed off its actual wait. */
+    xrt_billing_owner_fail_after(s->billing, 0);
+    return next;
+}
+
+static void reserved_call(void *context) {
+    ReservedCallProbe *probe = context;
+    XrtTaskResume resume = probe->mode == CALL_CANCEL ? handle_cancelled : return_through_caller;
+    probe->step = xrt_native_task_start_caller(reserved_call_start, probe, probe->frame_size,
+        resume, drop_caller, &probe->saved, 1);
+    if (!probe->saved) return;
+    CallerFrame *frame = probe->saved;
+    frame->resumes = &probe->resumes;
+    frame->released = &probe->released;
+    frame->ordinal = probe->mode == CALL_NESTED ? 1 : 0;
+}
+
+static void reserve_before_first_call(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    XrtExecutionFailure failure = {0};
+    ReservedCallProbe probe = {.frame_size=SIZE_MAX};
+    CHECK(!xrt_execution_task_guard(reserved_call, &probe, &failure));
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OVERFLOW &&
+        failure.detail.value.source_id == 1);
+    CHECK(!probe.starts && !probe.saved && !xrt_sched_frames_held(s));
+    xrt_execution_failure_drop(&failure);
+
+    probe.frame_size = 65536;
+    xrt_billing_owner_fail_after(s->billing, 1);
+    CHECK(!xrt_execution_task_guard(reserved_call, &probe, &failure));
+    xrt_billing_owner_fail_after(s->billing, SIZE_MAX);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM &&
+        failure.detail.value.source_id == 1);
+    CHECK(!probe.starts && !probe.saved && !xrt_sched_frames_held(s));
+    xrt_execution_failure_drop(&failure);
+
+    probe.mode = CALL_PANIC;
+    CHECK(!xrt_execution_task_guard(reserved_call, &probe, &failure));
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421 &&
+        failure.detail.panic.source_id == 1);
+    CHECK(probe.starts == 1 && !probe.saved && !xrt_sched_frames_held(s));
+    xrt_execution_failure_drop(&failure);
+
+    probe.mode = CALL_READY;
+    CHECK(xrt_execution_task_guard(reserved_call, &probe, &failure));
+    CHECK(probe.starts == 2 && !probe.saved && !probe.step.wait_for && probe.step.result.value == 11 &&
+        !xrt_sched_frames_held(s));
+
+    const int64_t values[] = {19, 20, 92};
+    for (unsigned i = 0; i < sizeof(values) / sizeof(*values); ++i) {
+        static const unsigned modes[] = {CALL_PARK, CALL_NESTED, CALL_CANCEL};
+        probe = (ReservedCallProbe){.mode=modes[i], .frame_size=65536};
+        CHECK(xrt_execution_task_guard(reserved_call, &probe, &failure));
+        xrt_billing_owner_fail_after(s->billing, SIZE_MAX);
+        CHECK(probe.starts == 1 && probe.saved && probe.step.wait_for && !probe.resumes && !probe.released);
+        CHECK(xrt_native_task_drive_step(probe.step, 1).value == values[i]);
+        unsigned callers = i == 1 ? 2u : 1u;
+        CHECK(probe.resumes == callers && probe.released == callers && !xrt_sched_frames_held(s) &&
+            !xrt_sched_live(s));
+    }
+}
+
+typedef struct StagedCall {
+    unsigned resumes, releases, leaf_releases;
+    bool refuse, panic;
+    XrtTaskStep ready;
+} StagedCall;
+
+typedef struct StagedTimer {
+    XrtSleepWait wait;
+    unsigned *releases;
+} StagedTimer;
+
+static void staged_timer_drop(void *context) {
+    StagedTimer *timer = context;
+    xrt_native_sleep_drop(&timer->wait);
+    ++*timer->releases;
+    xrt_native_task_frame_free(timer);
+}
+
+static XrtTaskStep staged_timer_finish(void *context, XrtTaskResult dependency) {
+    StagedTimer *timer = context;
+    CHECK(dependency.kind == XRT_TASK_VALUE);
+    xrt_native_sleep_finish(&timer->wait, 1);
+    return (XrtTaskStep){.result.value=81};
+}
+
+static XrtTaskStep staged_timer_start(void *context) {
+    StagedCall *probe = context;
+    StagedTimer *timer = xrt_native_task_frame_allocate(sizeof(*timer), 1);
+    timer->releases = &probe->leaf_releases;
+    xrt_native_sleep_begin(probe->panic || probe->refuse ? 3600000 : 1, &timer->wait, 1);
+    CHECK(timer->wait.ready);
+    return (XrtTaskStep){.wait_for=timer->wait.ready, .resume=staged_timer_finish,
+        .frame=timer, .drop_frame=staged_timer_drop};
+}
+
+static void stage_pending_call(void *context) {
+    StagedCall *probe = context;
+    void *saved = NULL;
+    XrtTaskStep step = xrt_native_task_start_caller(staged_timer_start, probe, sizeof(CallerFrame),
+        return_through_caller, drop_caller, &saved, 1);
+    CHECK(saved && step.wait_for);
+    xrt_native_task_stage_step(&step);
+    CallerFrame *frame = saved;
+    frame->resumes = &probe->resumes;
+    frame->released = &probe->releases;
+    if (probe->panic) xrt_arithmetic_panic(422, 1);
+    if (probe->refuse) {
+        XrtScheduler *scheduler = xrt_execution_tasks();
+        xrt_billing_owner_fail_after(scheduler->billing, 0);
+        (void)xrt_native_task_frame_allocate(sizeof(CallerFrame), 1);
+        CHECK(0);
+    }
+    xrt_native_task_publish_step(&step);
+    probe->ready = step;
+}
+
+static void rollback_unpublished_call(void *unused) {
+    (void)unused;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 1;
+    for (unsigned i = 0; i < 2; ++i) {
+        XrtExecutionFailure failure = {0};
+        StagedCall probe = {.panic=i == 0, .refuse=i == 1};
+        CHECK(!xrt_execution_task_guard(stage_pending_call, &probe, &failure));
+        xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
+        if (probe.panic)
+            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 422 &&
+                failure.detail.panic.source_id == 1);
+        else
+            CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM &&
+                failure.detail.value.source_id == 1);
+        xrt_execution_failure_drop(&failure);
+        CHECK(!probe.ready.wait_for && !probe.resumes && probe.releases == 1 && probe.leaf_releases == 1);
+        CHECK(!xrt_sched_frames_held(scheduler) && !xrt_sched_live(scheduler));
+    }
+    StagedCall probe = {0};
+    stage_pending_call(&probe);
+    CHECK(probe.ready.wait_for && !probe.releases && !probe.leaf_releases);
+    CHECK(xrt_native_task_drive_step(probe.ready, 1).value == 82);
+    CHECK(probe.resumes == 1 && probe.releases == 1 && probe.leaf_releases == 1);
+    CHECK(!xrt_sched_frames_held(scheduler) && !xrt_sched_live(scheduler));
+}
+
 /* A private registration and a cancellation that claims it after its event
  * completed it but before that event's wakeup arrived. The revocation reports
  * that it ended nothing, so the task waits for the event's wakeup and resumes

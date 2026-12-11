@@ -1,0 +1,16 @@
+// background combines with main: the main-thread loop is cancelled too. It
+// runs once the root waits for it and leaves the main thread free.
+import time
+fn spin(ready: Sender<i64>) {
+    defer { print("blink cleanup") }
+    ready.send(1)
+    while (true) { time.sleep(1) }
+}
+fn blink(ready: Sender<i64>) {
+    print(Task.isMain())
+    spin(ready)
+}
+const (ready, started) = Channel<i64>(1)
+go(main, background) blink(ready)
+started.recv()
+print("root done")

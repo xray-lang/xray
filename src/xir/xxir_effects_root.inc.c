@@ -44,7 +44,7 @@ static XrXirStatus effect_root_slot(const EffectRootSeedRecord *request,XrXirRoo
 
 struct XrXirRootCauseTrace {
     XrXirRootEffects facts;
-    uint32_t counts[2];
+    uint32_t counts[3];
 };
 _Static_assert(sizeof(XrXirRootCauseTrace) % _Alignof(XrXirRootCauseStep) == 0,
     "Trailing owned cause records must remain aligned");
@@ -55,10 +55,12 @@ XR_FUNC const XrXirRootEffects *xr_xir_root_cause_trace_facts(const XrXirRootCau
     return trace ? &trace->facts : NULL;
 }
 XR_FUNC const XrXirRootCauseStep *xr_xir_root_cause_trace_steps(
-    const XrXirRootCauseTrace *trace, bool unresolved, uint32_t *count) {
-    if (!trace || !count) return NULL;
-    *count = trace->counts[unresolved ? 1 : 0];
-    return *count ? (const XrXirRootCauseStep *)(trace + 1) + (unresolved ? trace->counts[0] : 0) : NULL;
+    const XrXirRootCauseTrace *trace, XrXirRootChain chain, uint32_t *count) {
+    if (!trace || !count || (uint32_t)chain > XR_XIR_ROOT_CHAIN_PINNED) return NULL;
+    uint32_t before = 0;
+    for (uint32_t c = 0; c < (uint32_t)chain; ++c) before += trace->counts[c];
+    *count = trace->counts[chain];
+    return *count ? (const XrXirRootCauseStep *)(trace + 1) + before : NULL;
 }
 XR_FUNC void xr_xir_compile_root_cause_trace_free(XrXirRootCauseTrace *trace) {
     xr_compile_resources_free(trace);
@@ -68,7 +70,7 @@ XR_FUNC XrXirStatus xr_xir_compile_root_cause_trace_copy(const XrXirCompileConte
     return effect_checked_trace_copy(context,effects,function,output);
 }
 static XrXirStatus effect_root_callable(const EffectRootSeedRecord *request,XrXirRootEffects *facts,
-    XrXirRootEffectWitness *required,XrXirRootEffectWitness *unresolved) {
+    XrXirRootEffectWitness *required,XrXirRootEffectWitness *unresolved,XrXirRootEffectWitness *pinned) {
 
     const XirMetadataDomain *module=request->domain;
     uint32_t i=request->ordinal;
@@ -95,6 +97,10 @@ static XrXirStatus effect_root_callable(const EffectRootSeedRecord *request,XrXi
         (*facts).unresolved = true;
         effect_root_terminal(unresolved, cause, i, UINT32_MAX);
     }
+    if (signature->flags & XR_XIR_CALLABLE_ROOT_PINNED) {
+        (*facts).requires_pinned = true;
+        effect_root_terminal(pinned, cause, i, UINT32_MAX);
+    }
     return XR_XIR_OK;
 }
 /* Only these exhaustive opcode rules have no field-dependent intrinsic
@@ -105,17 +111,19 @@ static bool effect_root_seed_local(XrXirOp opcode) {
     /* Admitted Cell/place and borrowed inputs retain their root authority. */
     case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW: case XR_XIR_VIEW_LEN:
     case XR_XIR_VIEW_GET: case XR_XIR_VIEW_SET: case XR_XIR_VIEW_COPY:
-    case XR_XIR_VIEW_END: case XR_XIR_VIEW_CLEANUP:
+    case XR_XIR_VIEW_END: case XR_XIR_VIEW_CLEANUP: case XR_XIR_VIEW_MOVE:
     case XR_XIR_PTR_NULL: case XR_XIR_PTR_READONLY: case XR_XIR_PTR_OFFSET:
     case XR_XIR_PTR_LOAD: case XR_XIR_PTR_STORE: case XR_XIR_PTR_COPY: case XR_XIR_PTR_EQ:
     case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
     case XR_XIR_TASK_CHECK_CANCELLED: case XR_XIR_TASK_IS_MAIN: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_POLL:
+    case XR_XIR_THREAD_JOIN: case XR_XIR_THREAD_DONE:
     case XR_XIR_I64_TRY_PARSE: case XR_XIR_F64_TRY_PARSE: case XR_XIR_BOOL_TRY_PARSE: case XR_XIR_STRING_COPY_BYTES: case XR_XIR_STRING_REPLACE:
     case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_CONST_STRING:
     case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_TRY_RECV:
     case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR:
     case XR_XIR_CHANNEL_SEND_TIMEOUT: case XR_XIR_CHANNEL_RECV_TIMEOUT: case XR_XIR_CHANNEL_SELECT:
     case XR_XIR_CHANNEL_NEW: case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
+    case XR_XIR_CHANNEL_PRODUCE: case XR_XIR_CHANNEL_MERGE:
     case XR_XIR_ATOMIC_NEW: case XR_XIR_ATOMIC_LOAD: case XR_XIR_ATOMIC_STORE:
     case XR_XIR_ATOMIC_ADD: case XR_XIR_ATOMIC_SUB: case XR_XIR_ATOMIC_FETCH_ADD:
     case XR_XIR_ATOMIC_FETCH_SUB: case XR_XIR_ATOMIC_SWAP: case XR_XIR_ATOMIC_COMPARE_EXCHANGE:
@@ -123,7 +131,7 @@ static bool effect_root_seed_local(XrXirOp opcode) {
     case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_CONCAT_STRING:
     case XR_XIR_OUTPUT: case XR_XIR_WRITE_STREAM: case XR_XIR_PRINT:
     case XR_XIR_ADD_INT: case XR_XIR_EQ_INT: case XR_XIR_LT_INT:
-    case XR_XIR_CALL: case XR_XIR_SUSPEND: case XR_XIR_GENERATOR_YIELD: case XR_XIR_THROW:
+    case XR_XIR_CALL: case XR_XIR_SUSPEND: case XR_XIR_TASK_YIELD: case XR_XIR_GENERATOR_YIELD: case XR_XIR_THROW:
     case XR_XIR_JUMP: case XR_XIR_BRANCH: case XR_XIR_RETURN:
     case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE:
     case XR_XIR_SCALAR_LOCAL_NEW: case XR_XIR_SCALAR_LOCAL_READ: case XR_XIR_SCALAR_LOCAL_WRITE:
@@ -145,7 +153,7 @@ static bool effect_root_seed_local(XrXirOp opcode) {
     case XR_XIR_SET_SYMMETRIC_DIFFERENCE: case XR_XIR_SET_IS_SUBSET: case XR_XIR_SET_IS_SUPERSET:
     case XR_XIR_HASH_LEN: case XR_XIR_MAP_SET: case XR_XIR_SET_ADD: case XR_XIR_HASH_DELETE: case XR_XIR_HASH_CLEAR:
     case XR_XIR_ARRAY_NEW: case XR_XIR_ARRAY_GET:
-    case XR_XIR_ARRAY_SET: case XR_XIR_ARRAY_PUSH: case XR_XIR_ARRAY_LEN:
+    case XR_XIR_ARRAY_SET: case XR_XIR_CLASS_ARRAY_SHIFT: case XR_XIR_ARRAY_PUSH: case XR_XIR_ARRAY_LEN:
     case XR_XIR_ADD_FLOAT: case XR_XIR_SUB_FLOAT: case XR_XIR_MUL_FLOAT:
     case XR_XIR_DIV_FLOAT: case XR_XIR_STRUCT_NEW: case XR_XIR_STRUCT_GET:
     case XR_XIR_STRUCT_SET: case XR_XIR_LOCAL_UNINIT: case XR_XIR_STRING_LEN:
@@ -161,14 +169,20 @@ static bool effect_root_seed_local(XrXirOp opcode) {
     case XR_XIR_PLACE_WRITE: case XR_XIR_FUNCTION_WEAKEN: case XR_XIR_CLASS_NEW:
     case XR_XIR_CLASS_GET: case XR_XIR_CLASS_SET: case XR_XIR_CALL_DEFAULT:
     case XR_XIR_INVOKE_DEFAULT: case XR_XIR_ASSERT_CONDITION: case XR_XIR_INVOKE_DISCARD:
-    case XR_XIR_EQUAL: case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT: case XR_XIR_DATA_UNION_INJECT: case XR_XIR_DATA_UNION_IS: case XR_XIR_DATA_UNION_GET: case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
+    case XR_XIR_EQUAL: case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT: case XR_XIR_JSON_DECODE_SCALAR:
+    case XR_XIR_JSON_DECODE_OBJECT: case XR_XIR_JSON_DECODE_VALUE: case XR_XIR_JSON_PARSE_WITH_REST:
+    case XR_XIR_DATA_UNION_INJECT: case XR_XIR_DATA_UNION_IS: case XR_XIR_DATA_UNION_GET:
+    case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
     case XR_XIR_CLOCK_NANOS: case XR_XIR_UTC_OFFSET_AT: case XR_XIR_TIMER_AFTER_MS:
     case XR_XIR_TO_STRING: case XR_XIR_OBJECT_PLACE: case XR_XIR_ARRAY_REPEAT:
     case XR_XIR_NULLABLE_IS_SOME: case XR_XIR_NULLABLE_UNWRAP: case XR_XIR_CONST_RUNE:
     case XR_XIR_RUNE_IS_WHITESPACE: case XR_XIR_RUNE_TO_INTEGER: case XR_XIR_INTEGER_TO_RUNE: case XR_XIR_LT_STRING:
     case XR_XIR_LE_STRING: case XR_XIR_GT_STRING: case XR_XIR_GE_STRING:
     case XR_XIR_FIXED_ARRAY_NEW: case XR_XIR_FIXED_ARRAY_GET: case XR_XIR_FIXED_ARRAY_LEN:
-    case XR_XIR_SCOPE_BEGIN: case XR_XIR_SCOPE_JOIN: case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD: case XR_XIR_GO: case XR_XIR_SCOPED_GO: case XR_XIR_GENERATOR_NEW:
+    case XR_XIR_FIXED_ARRAY_UPDATE: case XR_XIR_STRING_RUNES:
+    case XR_XIR_SCOPE_BEGIN: case XR_XIR_SCOPE_JOIN: case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD: case XR_XIR_GO: case XR_XIR_SCOPED_GO: case XR_XIR_GO_BACKGROUND: case XR_XIR_GENERATOR_NEW:
+    /* Any task may start a pinned one; the runtime creates its thread. */
+    case XR_XIR_GO_PINNED: case XR_XIR_SCOPED_GO_PINNED: case XR_XIR_GO_PINNED_BACKGROUND:
     case XR_XIR_TASK_TIMEOUT:
     case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH: case XR_XIR_ITERATOR_CLOSE: case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT: case XR_XIR_RANGE_CHECK: case XR_XIR_INDEX_CHECK: case XR_XIR_ARRAY_CAPACITY:
     case XR_XIR_ARRAY_WITH_CAPACITY: case XR_XIR_BYTE_ARRAY_APPEND: case XR_XIR_BYTE_ARRAY_REPEAT: case XR_XIR_ARRAY_RESERVE:
@@ -180,16 +194,16 @@ static bool effect_root_seed_local(XrXirOp opcode) {
 /* Explicit classification makes a newly executing opcode fail closed until its
  * authority rule is recorded, even when control effects already know it. */
 static XrXirStatus effect_root_seed_output(const EffectRootSeedRecord *request,XrXirRootEffects *facts,
-    XrXirRootEffectWitness *required,XrXirRootEffectWitness *unresolved,
+    XrXirRootEffectWitness *required,XrXirRootEffectWitness *unresolved,XrXirRootEffectWitness *pinned,
     const XrXirCompileContext *work,XirReadScratch *memory) {
-    if (!request || !request->domain || !request->instruction || !facts || !required || !unresolved ||
+    if (!request || !request->domain || !request->instruction || !facts || !required || !unresolved || !pinned ||
         request->function>=request->domain->function_count)
         return XR_XIR_BAD_STRUCTURE;
     uint32_t i=request->ordinal;
     const XrXirInstruction *op=request->instruction;
     if (effect_root_seed_local(op->op)) return XR_XIR_OK;
     switch (op->op) {
-    case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN:
+    case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN: case XR_XIR_GO_MAIN_BACKGROUND:
         facts->requires_root = true;
         effect_root_terminal(required,XR_XIR_ROOT_CAUSE_MAIN_SPAWN,i,UINT32_MAX);
         return XR_XIR_OK;
@@ -203,7 +217,7 @@ static XrXirStatus effect_root_seed_output(const EffectRootSeedRecord *request,X
         return XR_XIR_OK;
     }
     case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT: case XR_XIR_CALL_REQUIREMENT:
-        return effect_root_callable(request,facts,required,unresolved);
+        return effect_root_callable(request,facts,required,unresolved,pinned);
     default: return XR_XIR_BAD_STRUCTURE;
     }
 }

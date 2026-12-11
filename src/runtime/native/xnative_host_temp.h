@@ -8,6 +8,7 @@
  */
 #ifndef XNATIVE_HOST_TEMP_H
 #define XNATIVE_HOST_TEMP_H
+#include "xnative_value_image.h"
 #include "os/os_file_temp.h"
 #include "xray_native_managed.h"
 
@@ -19,13 +20,14 @@ typedef struct XrtHostTempResult {
 } XrtHostTempResult;
 
 /* The current callback returns normally and cannot reenter guest code. A kept
- * path puts its String in the true-empty output; every other outcome leaves it
- * empty and releases the prepared String before return. The caller supplies an
- * empty retry owner and assumes any remaining rollback obligation even if the
- * call fails. */
+ * path puts its result in the true-empty output: a String, or an instance of
+ * path when one is given for a directory. Every other outcome leaves the
+ * output empty and releases the prepared result before return. The caller
+ * supplies an empty retry owner and assumes any remaining rollback obligation
+ * even if the call fails. */
 XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtManagedHeader *root, bool directory,
-    bool (*current)(void *), void *context, uint32_t source_id, XrtHostTempRetry **retained,
-    XrtManagedHeader **empty);
+    const XrtBoundClass *path, bool (*current)(void *), void *context, uint32_t source_id,
+    XrtHostTempRetry **retained, XrtManagedHeader **empty);
 
 /* The sole caller owning this handle attempts rollback once, without an
  * active execution, for it and every retry chained behind it. Failure

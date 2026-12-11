@@ -1,0 +1,23 @@
+var defaultsUsed: i64 = 0
+
+fn defaultName() -> string {
+    defaultsUsed += 1
+    return "雪"
+}
+
+export struct Entry {
+    count: i64
+    name: string = defaultName()
+}
+
+export fn defaults() -> i64 { return defaultsUsed }
+
+export fn readEntries(text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> Map<string, Entry> {
+    return JSON.parse<Map<string, Entry>>(text, unknown)
+}
+
+export fn readOptionalEntries(text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> Map<string, Entry>? {
+    return JSON.parse<Map<string, Entry>?>(text, unknown)
+}

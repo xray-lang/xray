@@ -1,0 +1,19 @@
+{
+  "await_i64": {"exit": 0, "stdout": "42\nb failed\n", "stderr": ""},
+  "await_result": {"exit": 0, "stdout": "42\nerror\n", "stderr": ""},
+  "await_result_variants": {"exit": 0, "stdout": "0\nerror\nerror\nerror\n40\n", "stderr": ""},
+  "await_string": {"exit": 0, "stdout": "v5\nb failed\n", "stderr": ""},
+  "await_unit": {"exit": 0, "stdout": "5\nb failed\n", "stderr": ""},
+  "await_variants": {"exit": 0, "stdout": "ok 0\nbad\nworse\nworst\nok 40\n", "stderr": ""},
+  "channel_worker": {"exit": 0, "stdout": "3\nnegative\nclosed\n", "stderr": ""},
+  "panic_info_across_await": {"exit": 0, "stdout": "100\n6\n420\n2\n", "stderr": ""},
+  "scope_error": {"exit": 0, "stdout": "joined\nworse\nalive\n", "stderr": ""},
+  "scope_first_error": {"exit": 0, "stdout": "bad\nalive\n", "stderr": ""},
+  "scope_in_task": {"exit": 0, "stdout": "10\nerror\n", "stderr": ""},
+  "scope_panic_first": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "scope_string_members": {"exit": 0, "stdout": "ok\nempty\nlong\n", "stderr": ""},
+  "scope_unit_members": {"exit": 0, "stdout": "joined\nworst\n", "stderr": ""},
+  "step_chain": {"exit": 0, "stdout": "100\n300\nlate\nlate\n", "stderr": ""},
+  "unit_suspend": {"exit": 0, "stdout": "0\nodd\n2\nodd\n", "stderr": ""},
+  "unobserved": {"exit": 0, "stdout": "alive\n", "stderr": "[Unobserved Error] task #1 (work), result 0 at {source}:8:11\n"}
+}

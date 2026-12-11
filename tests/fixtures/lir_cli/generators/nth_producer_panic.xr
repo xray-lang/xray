@@ -1,0 +1,7 @@
+fn fragile(divisor: i64) -> Iterator<i64> {
+    print("first")
+    yield 4
+    yield 7 / divisor
+}
+
+print(fragile(0).nth(1))

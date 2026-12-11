@@ -36,7 +36,7 @@ static const char source_text[]=
     "export fn shadow()->i64{const assertThrows=fn(){return 1}\n"
     "return assertThrows()}\n"
     "fn message_error() throws(Problem)->string{throw Problem.Bad{message:\"argument\"}}\n"
-    "export fn argument_error() throws(Problem){assertThrows(fail,try message_error())}\n"
+    "export fn argument_error() throws(Problem){assertThrows(fail,message_error())}\n"
     "export fn endless(){assertThrows(fn(){print(17);while(true){}})}\n"
     "export fn normal_unit(){assertThrows(fn(){},\"missing\")}\n";
 typedef struct Output{char bytes[32];size_t count;}Output;

@@ -23,6 +23,17 @@ static bool source_generator_scan(AstNode *node,void *opaque) {
     --scan->depth;
     return ok || source_fail(scan->ctx,node,XR_XIR_BAD_STRUCTURE,"generator body structure is not admitted");
 }
+/* Calls may precede the body that marks a generator, so its declaration
+ * decides: an Iterator result and a body that yields, or a factory. */
+static bool source_function_generates(SourceContext *ctx, uint32_t index) {
+    if ((ctx->identities[index].promises & XR_XIR_FUNCTION_GENERATOR) || ctx->bodies[index].generator_factory)
+        return true;
+    AstNode *node = ctx->bodies[index].node;
+    const XrXirTypeNode *result = xr_xir_type_node(&ctx->types, ctx->functions[index].result);
+    if (!node || node->type != AST_FUNCTION_DECL || !result || result->kind != XR_XIR_TYPE_ITERATOR) return false;
+    SourceGeneratorScan scan = {ctx, 0, false};
+    return source_generator_scan(node->as.function_decl.body, &scan) && scan.found;
+}
 static bool source_generator_declaration(SourceContext *ctx,AstNode *node,uint32_t index,
     XrXirFunctionIdentity *identity,uint32_t captures) {
     const XrXirFunction *function=&ctx->functions[index];

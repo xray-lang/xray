@@ -1,0 +1,10 @@
+// A struct method that implements an interface method must take the
+// parameter types the interface declares.
+interface Shape {
+    area(scale: i64) -> i64
+}
+struct Square implements Shape {
+    side: i64
+    area(scale: string) -> i64 { return 1 }
+}
+print(1)

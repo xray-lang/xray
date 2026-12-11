@@ -20,6 +20,13 @@
   "stderr": "[Uncaught Panic] E0446: try! failed: IoFail.Code(-4)\n"
  },
  "partial_rethrow": {
-  "lowering_error": ":22:4: rethrow of a partly caught error union is not supported by LIR lowering yet"
+  "exit": 0,
+  "stdout": "-1\n",
+  "stderr": ""
+ },
+ "managed_partial_rethrow": {
+  "exit": 0,
+  "stdout": "held batch\n-1\nclosed\nlookup batch:7\n7\n",
+  "stderr": ""
  }
 }

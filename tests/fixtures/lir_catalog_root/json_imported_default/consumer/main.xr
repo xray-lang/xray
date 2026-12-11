@@ -1,0 +1,13 @@
+import "std/time/catalog_count" as provider
+
+struct Kept {
+    code: i64
+}
+
+fn run() {
+    print(try! provider.read<i64>("17"))
+    const kept = provider.keep<Kept>(Kept{code: 9})
+    print(kept.code)
+}
+
+run()

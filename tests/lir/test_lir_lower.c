@@ -28,6 +28,9 @@
 #include "lir/xlir_callable.h"
 #include "lir/xlir_value_image.h"
 #include "runtime/native/xnative_value_image.h"
+#include "vm/register/xrbc_lir.h"
+#include "vm/register/xrbc_code_owner.h"
+#include "vm/register/xrbc_value_code.h"
 
 typedef struct Text {
     char bytes[65536];
@@ -76,7 +79,7 @@ static char *read_file(const char *directory, const char *name, const char *suff
     text[length] = 0;
     return text;
 }
-static XrLirLowered lower_text(const char *text) {
+static XrLirLowered lower_checked_text(const char *text) {
     SourceFixture fixture = source_fixture(text);
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
@@ -100,6 +103,10 @@ static XrLirLowered lower_text(const char *text) {
           output.entry.id);
     CHECK(!failure.owned_path && failure.diagnostic.status == XR_LIR_OK);
     OK(xr_lir_verify(output.module, NULL));
+    return output;
+}
+static XrLirLowered lower_text(const char *text) {
+    XrLirLowered output = lower_checked_text(text);
     XrLirFunctionView entry;
     OK(xr_lir_function_view(output.module, output.entry, &entry));
     CHECK(entry.name_length == 4 && !memcmp(entry.name, "main", 4));
@@ -250,8 +257,9 @@ static void module_i64_groups(void) {
     OK(xr_lir_function_view(output.module, output.entry, &entry));
     CHECK(entry.parameter_count == 1 && entry.parameter_types[0] == XR_LIR_STATE);
     xr_lir_lowered_free(&output);
-    rejected("const[a,b]=[true,false]\nprint(a)\n", false, "ARRAY_NEW is not supported");
-    rejected("var value:i64?=1\nconst(a,b)=(value,value)\nprint(a)\n", false,
+    output = lower_text("fn readRune() { const [a,b]=['a','b']; print(string(a)) }\nreadRune()\n");
+    xr_lir_lowered_free(&output);
+    rejected("var value:f64?=1.0\nconst(a,b)=(value,true)\nprint(a)\n", false,
         "module group requires scalar or channel pair slot payloads");
 }
 static void floating_conversion_source(void) {
@@ -1413,6 +1421,76 @@ static void assertion_declaration_and_scope_sources(const char *programs) {
         xr_lir_lowered_free(&output);
     }
 }
+static void guarded_unit_admission(const char *programs, const char *fixture) {
+    char *text = read_file(programs, fixture, "xr");
+    XrLirLowered lowered = lower_checked_text(text);
+    xr_free(text);
+    XrLirInstructionView *guard = NULL;
+    uint32_t caller = 0;
+    for (uint32_t f = 0; f < lowered.module->function_count; ++f) {
+        XrLirFunctionData *function = &lowered.module->functions[f];
+        for (uint32_t b = 0; b < function->block_count; ++b)
+            for (uint32_t i = 0; i < function->blocks[b].instruction_count; ++i) {
+                XrLirInstructionView *candidate = &function->blocks[b].instructions[i].view;
+                if (candidate->op == XR_LIR_GUARDED_UNIT_CALL) {
+                    CHECK(!guard);
+                    guard = candidate;
+                    caller = f + 1;
+                }
+            }
+    }
+    CHECK(guard && guard->callee != caller);
+    uint32_t original = guard->callee;
+    guard->callee = caller;
+    CHECK(xr_lir_verify(lowered.module, NULL) == XR_LIR_VERIFY_ERROR);
+    guard->callee = original;
+    OK(xr_lir_verify(lowered.module, NULL));
+
+    XrRbcProgram *program = NULL;
+    CHECK(xr_rbc_compile(lowered.module, lowered.entry, &program, NULL) == XR_RBC_COMPILE_OK);
+    xr_lir_lowered_free(&lowered);
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    const XrRbcCodeOwner *producer = xr_rbc_module_code_owner(module);
+    CHECK(producer && producer->value_codes);
+    XrRbcValueCode **codes = xr_malloc(module->function_count * sizeof(*codes));
+    CHECK(codes);
+    memcpy(codes, producer->value_codes, module->function_count * sizeof(*codes));
+    bool tested = false;
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrRbcValueCode *code = codes[f];
+        const XrRbcFunction *function = &module->functions[f];
+        for (size_t pc = 0; code && pc < function->code_count; ++pc) {
+            uint32_t word = function->code[pc], index = word >> 16;
+            if (xr_rbc_word_op(word) != XR_RBC_VALUE_ACCESS || index >= code->access_count ||
+                code->accesses[index].operation != XR_RBC_VALUE_GUARDED_UNIT_CALL) continue;
+            CHECK(!tested && xr_rbc_value_instruction_valid(module, function, pc));
+            XrRbcValueAccess *accesses = xr_malloc(code->access_count * sizeof(*accesses));
+            CHECK(accesses);
+            memcpy(accesses, code->accesses, code->access_count * sizeof(*accesses));
+            XrRbcValueCode candidate = *code;
+            candidate.accesses = accesses;
+            XrRbcModule view = *module;
+            XrRbcCodeOwner owner = *producer;
+            owner.module = &view;
+            owner.value_codes = codes;
+            codes[f] = &candidate;
+            view.code_lease.owner = &owner;
+            CHECK(xr_rbc_value_instruction_valid(&view, function, pc));
+            accesses[index].first = UINT32_MAX;
+            CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
+            accesses[index] = code->accesses[index];
+            accesses[index].other = accesses[index].source;
+            CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
+            codes[f] = producer->value_codes[f];
+            xr_free(accesses);
+            tested = true;
+        }
+    }
+    CHECK(tested);
+    xr_free(codes);
+    xr_rbc_program_destroy(program);
+}
+
 static uint32_t class_method_checked_function(const XrXirModule *module, const char *name) {
     for (uint32_t f=0; f<module->function_count; ++f)
         if (module->functions[f].name_length==strlen(name) &&
@@ -1698,6 +1776,32 @@ static void test_role_inventory(const char *fixtures) {
     xr_lir_test_plan_free(plain);
 }
 
+static void test_selected_role_timeout(const char *fixtures) {
+    char path[2048];
+    int length = snprintf(path, sizeof(path), "%s/test-role-timeout-selection.xr", fixtures);
+    CHECK(length > 0 && (size_t)length < sizeof(path));
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
+    XrCompileResources *resources = NULL;
+    CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
+    XrLirSourceRequest request = {.resources = resources, .entry_path = path, .target = XR_XIR_HOST_TARGET};
+    XrLirSourceFailure failure = {0};
+    XrLirTestPlan *plan = NULL;
+    CHECK(xr_lir_compile_test_plan_selected(&request, "untimed", &plan, &failure) == XR_LIR_SOURCE_OK);
+    CHECK(plan && xr_lir_test_plan_role_count(plan) == 2);
+    XrLirTestPlanRole limited, untimed;
+    OK(xr_lir_test_plan_role_at(plan, 0, &limited));
+    OK(xr_lir_test_plan_role_at(plan, 1, &untimed));
+    CHECK(limited.role == XR_XIR_TEST_ROLE_TEST && !strcmp(limited.name, "time_limit"));
+    CHECK(limited.timeout_milliseconds == INT32_MAX && !limited.function.id && !limited.function.module);
+    CHECK(untimed.role == XR_XIR_TEST_ROLE_TEST && !strcmp(untimed.name, "untimed"));
+    CHECK(!untimed.timeout_milliseconds && untimed.function.id);
+    CHECK(xr_lir_test_plan_check_role(plan, 0, untimed.function) == XR_LIR_INVALID_ARGUMENT);
+    OK(xr_lir_test_plan_check_role(plan, 1, untimed.function));
+    xr_lir_test_plan_free(plan);
+    xr_lir_source_failure_free(&failure);
+    xr_compile_resources_release(resources);
+}
+
 static void task_scope_raw_ownership(void) {
     XrLirLowered output = lower_text("fn child(){}\n"
         "fn run(n:i64){scope {go child()}; scope {for(i in 0..n){go child()}}}\nrun(2)");
@@ -1834,8 +1938,66 @@ static void cold_task_scope(void) {
     rejected("fn child(){}\nfn run(){scope{go child();return}}\nrun()", false, "task scope with an early exit");
     XrLirLowered conditional = lower_text("fn child(){}\nfn run(flag:bool){scope{if(flag){go child()}}}\nrun(true)");
     xr_lir_lowered_free(&conditional);
-    rejected("enum Failure{Bad}\nfn child() throws(Failure){throw Failure.Bad}\n"
-        "fn run() throws(Failure){try scope{go child()}}\ntry! run()", false, "non-Never error bound");
+    /* The join carries the first member error as the variant's ordinal. */
+    XrLirLowered failing = lower_text("enum Failure{Bad}\nfn child() throws(Failure){throw Failure.Bad}\n"
+        "fn run() throws(Failure){scope{go child()}}\ntry! run()");
+    xr_lir_lowered_free(&failing);
+    rejected("enum Failure{Bad{code:i64}}\nfn child() throws(Failure){throw Failure.Bad{code:1}}\n"
+        "fn run() throws(Failure){scope{go child()}}\ntry! run()", false, "task scope whose error carries fields");
+}
+
+static void throwing_callable_source(void) {
+    const char *text =
+        "enum Failure { Missing, Bad }\nstruct Item { label: string }\n"
+        "fn read(text: string, fail: bool) throws(Failure) -> Item {\n"
+        "    if (fail) { throw Failure.Bad }; return Item{label: text}\n}\n"
+        "fn receive(callback: fn(string, bool) throws(Failure) -> Item, text: string, fail: bool) throws(Failure) -> Item {\n"
+        "    return callback(text, fail)\n}\n"
+        "fn test() {\n"
+        "    const reader: fn(string, bool) throws(Failure) -> Item = read;\n"
+        "    { const item = try! receive(reader, \"retained\", false); print(item.label) }\n"
+        "    try { receive(reader, \"retained\", true) } catch (error: Failure) { print(error == Failure.Bad) }\n"
+        "}\ntest()\n";
+    XrLirLowered output = lower_text(text);
+    unsigned checked = 0;
+    for (uint32_t i = 0; i < xr_lir_function_count(output.module); ++i) {
+        XrLirFunction function;
+        XrLirFunctionView body;
+        OK(xr_lir_function_at(output.module, i, &function));
+        OK(xr_lir_function_view(output.module, function, &body));
+        for (uint32_t b = 0; b < body.block_count; ++b) {
+            XrLirBlock block;
+            XrLirBlockView view;
+            XrLirInstructionView call;
+            OK(xr_lir_block_at(output.module, function, b, &block));
+            OK(xr_lir_block_view(output.module, block, &view));
+            OK(xr_lir_instruction_view(output.module, block, view.instruction_count - 1, &call));
+            if (call.op != XR_LIR_INVOKE_INDIRECT) continue;
+            ++checked;
+            CHECK(call.edge_count == 2 && !call.callee && call.operand_count == 3);
+            XrLirType type, result, error;
+            XrLirCallableType signature;
+            OK(xr_lir_value_type(output.module, (XrLirValue){output.module, function.id, call.operands[0]}, &type));
+            OK(xr_lir_callable_type_view(output.module, type, &signature));
+            CHECK(signature.throws && signature.result == body.result && signature.error_type == body.error);
+            XrLirBlockView normal, failure;
+            OK(xr_lir_block_view(output.module, (XrLirBlock){output.module, function.id, call.edges[0].target}, &normal));
+            OK(xr_lir_block_view(output.module, (XrLirBlock){output.module, function.id, call.edges[1].target}, &failure));
+            CHECK(normal.parameter_count && failure.parameter_count);
+            OK(xr_lir_value_type(output.module, (XrLirValue){output.module, function.id, normal.parameters[0]}, &result));
+            OK(xr_lir_value_type(output.module, (XrLirValue){output.module, function.id, failure.parameters[0]}, &error));
+            CHECK(result == signature.result && error == signature.error_type);
+            XrLirInstructionView swapped = call;
+            swapped.edges[0] = call.edges[1];
+            swapped.edges[1] = call.edges[0];
+            CHECK(xr_lir_internal_instruction_check(output.module, function.id, &swapped, NULL) == XR_LIR_VERIFY_ERROR);
+            call.op = XR_LIR_CALL_INDIRECT;
+            call.edge_count = 0;
+            CHECK(xr_lir_internal_instruction_check(output.module, function.id, &call, NULL) == XR_LIR_VERIFY_ERROR);
+        }
+    }
+    CHECK(checked == 1);
+    xr_lir_lowered_free(&output);
 }
 
 int main(int argc, char **argv) {
@@ -1844,12 +2006,16 @@ int main(int argc, char **argv) {
     task_scope_guarded_operations();
     task_scope_raw_ownership();
     callable_source();
+    throwing_callable_source();
     assertion_declaration_and_scope_sources(argv[1]);
+    guarded_unit_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/resource_failure");
+    guarded_unit_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/wait_release");
     class_layout_sources();
     class_method_local_control();
     class_method_evaluation_control();
     class_method_state_control();
     test_role_inventory(argv[1]);
+    test_selected_role_timeout(argv[1]);
     inherited_class_layout_sources();
     module_i64_groups();
     view_cold_checked_sources(argv[1]);

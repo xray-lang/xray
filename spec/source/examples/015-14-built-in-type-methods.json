@@ -14,12 +14,12 @@
   },
   "json-boundary-and-path": {
     "fence": "xray @id=json-boundary-and-path @check",
-    "code": "struct Request { action: string; userId: i64 }\nvar body = \"{\\\"action\\\":\\\"create\\\",\\\"userId\\\":7}\"\n\nvar request = JSON.parse<Request>(body)       // 未知字段默认拒绝\nvar payload = JSON.parseObject(body)          // JSON.Object，即 Map\npayload[\"traceId\"] = \"req-42\"               // 标量隐式 widening\n\nvar path: JSON.Path = [\"user\", \"profile\", \"name\"]\nvar name = JSON.get<string>(payload, path)\nJSON.set(payload, path, \"Ada\", true)",
+    "code": "struct Request { action: string; userId: i64 }\nvar body = \"{\\\"action\\\":\\\"create\\\",\\\"userId\\\":7}\"\n\nvar request = try! JSON.parse<Request>(body)       // 未知字段默认拒绝\nvar payload = try! JSON.parseObject(body)     // JSON.Object，即 Map\npayload[\"traceId\"] = \"req-42\"               // 标量隐式 widening\n\nvar path: JSON.Path = [\"user\", \"profile\", \"name\"]\nvar name = JSON.get<string>(payload, path)\ntry! JSON.set(payload, path, \"Ada\", true)",
     "trivia": {
       "en": {
-        "27": "       // unknown fields reject by default\n",
-        "36": "          // JSON.Object, therefore a Map\n",
-        "42": "               // scalar widening is implicit\n\n"
+        "29": "       // unknown fields reject by default\n",
+        "40": "          // JSON.Object, therefore a Map\n",
+        "46": "               // scalar widening is implicit\n\n"
       }
     }
   },

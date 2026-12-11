@@ -1,0 +1,47 @@
+import {Box, Container, Reading, observedDefaults, read, readDefault} from "./generic-forward"
+
+fn verify() {
+    const empty = try! readDefault<Array<Reading>>("[]")
+    print(len(empty))
+    print(observedDefaults() == 0)
+
+    const rows: Array<Reading> = try! read(text: "[{\"amount\":1e100,\"extra\":{\"code\":9},\"ignored\":true},{\"amount\":4,\"first\":{\"code\":2,\"note\":null}}]", policy: JSON.UnknownFields.Ignore)
+    print(len(rows))
+    print(rows[0].amount == 1e100)
+    print(rows[0].first.note ?? "missing")
+    print(rows[0].extra?.note ?? "missing")
+    print(rows[1].first.code)
+    print(rows[1].first.note == null && rows[1].extra == null)
+    print(observedDefaults())
+
+    try { readDefault<Array<Reading>>("[{\"amount\":3},{\"amount\":false}]") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { readDefault<Array<Reading>>("[{\"amount\":3},{\"amount\":4,\"\\u0061mount\":5}]") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { readDefault<Array<Reading>>("[{\"amount\":3},{\"amount\":4,\"unknown\":true}]") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { readDefault<Array<Reading>>("[{\"amount\":3},{\"amount\":1e309}]") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { readDefault<Array<Reading>>("[{\"amount\":3},]") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { readDefault<Array<Reading>>("[{\"amount\":3},{\"amount\":4,\"extra\":{}}]") }
+    catch (error: JSON.ParseError) { print(error) }
+    print(observedDefaults())
+    print(rows[0].extra?.code ?? 0)
+
+    const plain = try! readDefault<Reading>("{\"amount\":8,\"first\":{\"code\":7,\"note\":\"雪\"}}")
+    print(plain.first.note ?? "missing")
+    print(observedDefaults())
+
+    const boxes = try! readDefault<Array<Box<i64?>>>("[{},{\"value\":null},{\"value\":7}]")
+    print(len(boxes))
+    print(boxes[0].value == null && boxes[1].value == null)
+    print(boxes[2].value ?? 0)
+
+    const containers = try! readDefault<Array<Container>>("[{\"child\":null},{},{\"child\":{\"code\":12,\"note\":null}}]")
+    print(containers[0].child == null)
+    print(containers[1].child?.code ?? 0)
+    print(containers[2].child?.code ?? 0)
+    print(observedDefaults())
+}
+verify()

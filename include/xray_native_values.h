@@ -18,10 +18,36 @@
 #include "xray_native_function.h"
 #include "xray_native_value_image.h"
 #include "xray_native_map.h"
+#include "xray_native_array.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+XRAY_API XrtManagedHeader *xrt_native_buffer_storage_allocate(const XrtValueImage *, uint32_t type,
+    uint32_t callable, int64_t length, int64_t alignment, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_buffer_storage_borrow_pointer(const XrtValueImage *, uint32_t pointer_type,
+    const XrtManagedHeader *, uint32_t storage_type, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_buffer_pointer_readonly(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, uint32_t source_type, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_buffer_pointer_offset(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, int64_t offset, uint32_t source);
+XRAY_API uint8_t xrt_native_buffer_pointer_load(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, int64_t offset, uint32_t source);
+XRAY_API void xrt_native_buffer_pointer_store(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, int64_t offset, uint8_t value, uint32_t source);
+XRAY_API void xrt_native_buffer_pointer_copy(const XrtValueImage *, uint32_t destination_type,
+    const XrtManagedHeader *destination, uint32_t source_type, const XrtManagedHeader *source_pointer,
+    int64_t length, bool overlapping, uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_buffer_readonly_window(const XrtValueImage *, const XrtInlineValueHome *,
+    const XrtManagedHeader *, uint32_t storage_type, uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_buffer_mutable_window(const XrtValueImage *, const XrtInlineValueHome *,
+    const XrtManagedHeader *, uint32_t storage_type, const XrtManagedHeader *, uint32_t pointer_type,
+    int64_t length, uint32_t source);
+XRAY_API int64_t xrt_native_buffer_storage_length(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, uint32_t source);
+XRAY_API uint8_t xrt_native_buffer_storage_resize(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, int64_t length, uint32_t source);
 
 /* Requires an active synchronous execution and a source id from its source map.
  * The borrowed root lives until that execution exits. Initialization is lazy;
@@ -43,6 +69,16 @@ XRAY_API XrtStatus xrt_fail_managed(XrtExec *exec, XrtManagedStatus, uint32_t so
 #else
 _Noreturn XRAY_API void xrt_native_managed_failure(XrtManagedStatus, uint32_t source_id);
 #endif
+/* Private synchronous call result: zero is success. A preparation failure
+ * has source zero and is attributed to the caller's actual call site. */
+static inline uint64_t xrt_native_managed_call_status(XrtManagedStatus status, uint32_t source) {
+    return status == XRT_MANAGED_OK ? 0 : ((uint64_t)source << 32) | (uint32_t)status;
+}
+#ifdef __cplusplus
+[[noreturn]] XRAY_API void xrt_native_managed_call_failure(uint64_t, uint32_t call_site);
+#else
+_Noreturn XRAY_API void xrt_native_managed_call_failure(uint64_t, uint32_t call_site);
+#endif
 /* Generated callers supply an exact type id from their own receiving image.
  * The constructor row is complete and borrowed until the call returns. A
  * field read is a synchronous borrow under the caller's live class owner. */
@@ -50,6 +86,10 @@ XRAY_API XrtManagedHeader *xrt_native_class_create(const XrtValueImage *, uint32
     uint32_t source_id);
 XRAY_API const void *xrt_native_class_field(const XrtManagedHeader *, const XrtValueImage *,
     uint32_t type, uint32_t field, uint32_t source_id);
+/* Uses the already-bound image and live receiver. A nonzero nested field
+ * is one-based. The Atomic field is always zero-based. */
+XRAY_API void xrt_native_cleanup_class_bool_clear(const XrtManagedHeader *, const XrtValueImage *,
+    uint32_t type, uint32_t nested, uint32_t field, uint32_t source_id);
 /* Tests one live class handle against the nominal identity named by `type` and
  * its Class ancestors. Identity is the header's immutable per-class Ops, not a
  * compiler type id or a stored tag byte. */
@@ -60,6 +100,49 @@ typedef struct XrtNativeClassField {
     const XrtValueImage *image;
     uint32_t type, field;
 } XrtNativeClassField;
+/* The verified synchronous entry borrows its environment. If it fails, the
+ * registered immutable Atomic field is cleared before the original failure
+ * leaves the caller. The normal exit runs its ordinary lexical cleanup. */
+XRAY_API void xrt_native_guarded_unit_call(void (*entry)(uintptr_t), uintptr_t environment,
+    const XrtNativeClassField *release, uint32_t nested, uint32_t source_id);
+XRAY_API int64_t xrt_native_class_atomic_i64_rmw(const XrtNativeClassField *,
+    int64_t operand, bool subtract, uint32_t order, uint32_t source);
+/* Returns 0 on completion, 1 for a closed plan, and 2 for an active plan.
+ * Callback failures propagate only after the active dispatch is retired. */
+XRAY_API int64_t xrt_native_parallel_plan_i64(const XrtNativeClassField *lifecycle,
+    uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers,
+    void (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t environment, uint32_t source_id);
+typedef union XrtNativePlanScalarMapper {
+    int64_t (*i64)(uintptr_t, int64_t lane_state, int64_t index);
+    uint8_t (*u8)(uintptr_t, int64_t lane_state, int64_t index);
+    uint64_t (*u64)(uintptr_t, int64_t lane_state, int64_t index);
+    double (*f64)(uintptr_t, int64_t lane_state, int64_t index);
+} XrtNativePlanScalarMapper;
+XRAY_API void xrt_native_parallel_plan_map_scalar(XrtManagedFrame *, size_t destination, XrtBackingArrayKind,
+    const XrtNativeClassField *lifecycle, uint32_t lanes_field, uint32_t empty_field,
+    int64_t start, int64_t count, int64_t workers, XrtNativePlanScalarMapper,
+    uintptr_t environment, uint32_t source_id);
+/* The source call has checked for a closed or active Plan. */
+XRAY_API int64_t xrt_native_parallel_plan_reduce_i64(const XrtNativeClassField *lifecycle,
+    uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers, int64_t initial,
+    int64_t (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t body_environment,
+    int64_t (*combine)(uintptr_t, int64_t, int64_t), uintptr_t combine_environment, uint32_t source_id);
+XRAY_API uint8_t xrt_native_parallel_plan_reduce_u8(const XrtNativeClassField *lifecycle,
+    uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers, uint8_t initial,
+    uint8_t (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t body_environment,
+    uint8_t (*combine)(uintptr_t, uint8_t, uint8_t), uintptr_t combine_environment, uint32_t source_id);
+XRAY_API uint64_t xrt_native_parallel_plan_reduce_u64(const XrtNativeClassField *lifecycle,
+    uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers, uint64_t initial,
+    uint64_t (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t body_environment,
+    uint64_t (*combine)(uintptr_t, uint64_t, uint64_t), uintptr_t combine_environment, uint32_t source_id);
+XRAY_API double xrt_native_parallel_plan_reduce_f64(const XrtNativeClassField *lifecycle,
+    uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers, double initial,
+    double (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t body_environment,
+    double (*combine)(uintptr_t, double, double), uintptr_t combine_environment, uint32_t source_id);
+XRAY_API void xrt_native_parallel_plan_map_into_scalar(const struct XrtPlace *,
+    XrtBackingArrayKind, const XrtNativeClassField *lifecycle, uint32_t lanes_field,
+    uint32_t empty_field, int64_t start, int64_t count, int64_t workers, XrtNativePlanScalarMapper,
+    uintptr_t environment, uint32_t source_id);
 XRAY_API void xrt_native_class_scalar_field_write(const XrtNativeClassField *,
     const void *bytes, size_t size, uint32_t source_id);
 /* Returns a new reference to the field's String for the caller to store. A
@@ -76,8 +159,19 @@ XRAY_API void xrt_native_class_array_field_replace(const XrtNativeClassField *,
     const XrtManagedHeader *, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_push(const XrtNativeClassField *,
     int64_t item, uint32_t source_id);
+XRAY_API void xrt_native_class_array_field_repeat_bytes(const XrtNativeClassField *,
+    int64_t distance, int64_t count, uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_class_array_field_shift_i64_checked(const XrtNativeClassField *,
+    XrtArrayI64Shift *, uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_class_array_field_push_checked(const XrtNativeClassField *, int64_t item);
 XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField *,
     const XrtStringBacking *item, uint32_t source_id);
+XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *,
+    const void *item_row, uint32_t source_id);
+XRAY_API void xrt_native_class_array_field_set_i64(const XrtNativeClassField *,
+    int64_t index, int64_t item, uint32_t source_id);
+XRAY_API void xrt_native_class_array_field_set_string(const XrtNativeClassField *,
+    int64_t index, const XrtStringBacking *item, uint32_t source_id);
 /* Executes a numbered synchronous path operation. The String is borrowed for
  * this call only. Host refusals return false, while execution faults retire
  * the active execution after the OS kernel releases its temporary state. */
@@ -121,15 +215,28 @@ typedef struct XrtNativeFileWrite {
 /* Borrows data through one synchronous host transfer. A refusal returns -1,
  * and a short transfer returns its actual byte count. */
 XRAY_API int64_t xrt_native_host_file_write(uint32_t callable, const XrtNativeFileWrite *, uint32_t source_id);
-typedef struct XrtNativeEnvironmentGet {
+typedef struct XrtNativeHostStringLookup {
     const XrtValueImage *image;
     uint32_t result_type;
     const XrtManagedHeader *name;
-} XrtNativeEnvironmentGet;
-/* A lookup returns an owned String, including an empty value, or NULL for
- * None. The caller stores it in its Nullable home. */
-XRAY_API XrtManagedHeader *xrt_native_host_environment_get(uint32_t callable, const XrtNativeEnvironmentGet *,
+} XrtNativeHostStringLookup;
+/* Environment lookup borrows a name. Account queries have no name operand.
+ * A query returns an owned String, including an empty value, or NULL for
+ * None; a host fault retires the execution. The caller stores the result in
+ * its Nullable home. */
+XRAY_API XrtManagedHeader *xrt_native_host_optional_string_query(uint32_t callable,
+    const XrtNativeHostStringLookup *, uint32_t source_id);
+/* Borrow whole Strings synchronously. An unset supplies no value backing. */
+XRAY_API bool xrt_native_host_environment_edit(uint32_t callable, const XrtManagedHeader *name,
+    const XrtManagedHeader *value, uint32_t source_id);
+/* Publish an owned Array<String> after the process snapshot is released. */
+XRAY_API XrtManagedHeader *xrt_native_host_environment_snapshot(uint32_t source_id);
+/* The admitted Path home must match the canonical type in its receiving image. */
+XRAY_API bool xrt_native_host_chdir(const XrtManagedHeader *, const XrtValueImage *, uint32_t type, uint32_t source_id);
+XRAY_API bool xrt_native_host_chmod(const XrtManagedHeader *, const XrtValueImage *, uint32_t type, int64_t mode,
     uint32_t source_id);
+/* The provider's three f64 values, or NULL when it reports none. */
+XRAY_API XrtManagedHeader *xrt_native_os_loadavg(const XrtValueImage *, uint32_t result_type, uint32_t source_id);
 typedef struct XrtNativeHostTextResult {
     const XrtValueImage *image;
     uint32_t result_type;
@@ -197,10 +304,12 @@ XRAY_API XrtManagedHeader *xrt_native_literal_borrow(const XrtLiteralSet *set, u
     const char *bytes, size_t length, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_literal_keep(const XrtLiteralSet *set, uint32_t ordinal,
     const char *bytes, size_t length, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_host_string_create(uint32_t callable, uint32_t source);
 /* Format the admitted scalar with the shared integer text kernel. */
 XRAY_API XrtManagedHeader *xrt_native_string_i64_create(int64_t value, uint32_t source_id);
 /* Format the exact binary64 payload with the shared integer-only decimal
  * kernel. No floating-point arithmetic or host formatting is performed. */
+XRAY_API XrtManagedHeader *xrt_native_string_rune_create(uint64_t value, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_string_f64_create(uint64_t bits, uint32_t source_id);
 /* Parse the complete UTF-8 byte span of a live admitted String borrow.
  * Success writes the scalar. Invalid syntax or range leaves output unchanged. */

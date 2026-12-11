@@ -1,6 +1,8 @@
 /* Independent receiving/import failure atomicity for the folded JSON domain.
  * Included by test_json_domain.c after the controlled check_script helper.
  */
+#include "xir/xxir_operand_roles.h"
+
 static void json_catalog_failures(const XrXirLibraryInput *input) {
     const size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
     size_t sites=0;
@@ -61,6 +63,116 @@ static void json_capability_catalog_refusal(const XrXirCompileContext *work,
     CHECK(check_script(work, "consumer.xr", text, XR_XIR_PROGRAM, catalog, NULL, &result) == XR_XIR_BAD_TYPE);
     CHECK(!result.checked && !result.snapshot);
     xr_xir_compile_source_result_free(&result);
+}
+
+static void json_record_map_catalog_receipt(const XrXirCompileContext *context, const XrXirArtifact *artifact,
+    XrXirStatus expected) {
+    XrXirCheckedPacket packet = {0};
+    CHECK(xr_xir_compile_checked_write(artifact, &packet, NULL) == XR_XIR_OK);
+    XrXirLibraryModuleInput binding = {{XR_MODULE_IDENTITY_SCRIPT, NULL, JSON_LIBRARY_ROOT}, "record-map.xr"};
+    XrXirLibraryInput input = {.packet=packet.bytes,.length=packet.length,.modules=&binding,.module_count=1};
+    xr_sha256(packet.bytes, packet.length, input.sha256);
+    XrXirLibraryCatalog *catalog = NULL;
+    const size_t live = source_fixture_compile_live, bytes = source_fixture_compile_bytes;
+    CHECK(xr_xir_compile_library_catalog_new_v2(context, &input, 1, &catalog) == expected);
+    CHECK((catalog != NULL) == (expected == XR_XIR_OK));
+    xr_xir_compile_library_catalog_free(catalog);
+    CHECK(source_fixture_compile_live == live && source_fixture_compile_bytes == bytes);
+    xr_xir_compile_checked_packet_free(&packet);
+}
+
+static void json_record_map_catalog(void) {
+    static const char provider[] =
+        "struct Row { name: string; value: i64 }\n"
+        "struct Peer { name: string; value: i64 }\n"
+        "export fn transaction() -> i64 {\n"
+        "    const key = \"steel\"\n"
+        "    const row = Row{name: key, value: 7}\n"
+        "    const peer = Peer{name: key, value: 11}\n"
+        "    var records = Map<string, Row>()\n"
+        "    records.set(key, row)\n"
+        "    return peer.value\n"
+        "}\n";
+    XrXirCompileContext context = {.limits=xr_xir_compile_default_limits()};
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, true};
+    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
+    XrXirSourceResult source = {0};
+    CHECK(check_script(&context, "record-map.xr", provider, XR_XIR_LIBRARY, NULL, NULL, &source) == XR_XIR_OK);
+    json_record_map_catalog_receipt(&context, source.checked, XR_XIR_OK);
+
+    const XrXirModule *module = xr_xir_compile_artifact_module(source.checked);
+    XrXirStatus status = XR_XIR_OK;
+    XrXirFunction *functions = xir_compile_copy(&context, module->functions,
+        module->function_count * sizeof(*functions), &status);
+    CHECK(functions && status == XR_XIR_OK);
+    XrXirFunction *body = NULL;
+    uint32_t empty = UINT32_MAX, set = UINT32_MAX;
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        for (uint32_t i = 0; i < functions[f].instruction_count; ++i) {
+            const XrXirInstruction *op = &functions[f].instructions[i];
+            if (op->op == XR_XIR_MAP_NEW) { CHECK(!body); body = &functions[f]; empty = i; }
+            if (op->op == XR_XIR_MAP_SET) { CHECK(body == &functions[f]); set = i; }
+        }
+    }
+    CHECK(body && empty < set);
+    XrXirInstruction *instructions = xir_compile_copy(&context, body->instructions,
+        body->instruction_count * sizeof(*instructions), &status);
+    CHECK(instructions && status == XR_XIR_OK);
+    uint32_t *operands = xir_compile_alloc(&context, (body->operand_count + 2) * sizeof(*operands), &status);
+    CHECK(operands && status == XR_XIR_OK);
+    memcpy(operands, body->operands, body->operand_count * sizeof(*operands));
+    body->instructions = instructions;
+    body->operands = operands;
+    XrXirType row = xr_xir_map_element(module->types, instructions[empty].type);
+    uint32_t peer = UINT32_MAX, insertion = 0;
+    for (uint32_t i = 0; i < empty; ++i) {
+        if (instructions[i].op == XR_XIR_STRUCT_NEW && instructions[i].type != row)
+            peer = body->parameter_count + i;
+        if (xr_xir_op_uses_operand_table(instructions[i].op)) insertion += instructions[i].args[1];
+    }
+    const uint32_t values = instructions[set].args[0];
+    CHECK(instructions[empty].args[1] == 0 && instructions[set].args[1] == 3 && peer < body->parameter_count + empty);
+    CHECK(operands[values+1] < body->parameter_count + empty && operands[values+2] < body->parameter_count + empty);
+
+    XrXirModule built = *module;
+    built.stage = XR_XIR_BUILT;
+    built.provenance = NULL;
+    built.functions = functions;
+    XrXirArtifact *checked = NULL;
+    const XrXirConstruction *construction = xr_xir_compile_artifact_construction(source.checked);
+    uint32_t key = operands[values+1], member = operands[values+2];
+    operands[values+2] = peer;
+    CHECK(xr_xir_compile_check_v2(&context, &built, construction, &checked, NULL) == XR_XIR_BAD_TYPE && !checked);
+    operands[values+2] = member;
+
+    /* The common checker allows a well-typed key/value pair, but the Catalog
+     * receives only the zero-argument record Map constructor. */
+    memmove(operands + insertion + 2, operands + insertion,
+        (body->operand_count - insertion) * sizeof(*operands));
+    operands[insertion] = key;
+    operands[insertion+1] = member;
+    body->operand_count += 2;
+    instructions[empty].args[0] = insertion;
+    instructions[empty].args[1] = 2;
+    for (uint32_t i = empty + 1; i < body->instruction_count; ++i)
+        if (xr_xir_op_uses_operand_table(instructions[i].op) && instructions[i].args[1])
+            instructions[i].args[0] += 2;
+    XrXirDiagnostic diagnostic = {0};
+    status = xr_xir_compile_check_v2(&context, &built, construction, &checked, &diagnostic);
+    if (status != XR_XIR_OK)
+        fprintf(stderr, "Record Map checked constructor: %u (function %u block %u instruction %u)\n",
+            (unsigned)status, diagnostic.function, diagnostic.block, diagnostic.instruction);
+    CHECK(status == XR_XIR_OK && checked);
+    json_record_map_catalog_receipt(&context, checked, XR_XIR_BAD_STAGE);
+    xr_xir_compile_artifact_free(checked);
+
+    xr_compile_resources_free(operands);
+    xr_compile_resources_free(instructions);
+    xr_compile_resources_free(functions);
+    xr_xir_compile_source_result_free(&source);
+    xr_compile_resources_release(context.resources);
+    zero();
+    puts("Checked record Map: empty and local set admitted, nonempty and wrong row rejected");
 }
 
 static void json_bound_packet(const char *bound, XrXirCheckedPacket *packet) {

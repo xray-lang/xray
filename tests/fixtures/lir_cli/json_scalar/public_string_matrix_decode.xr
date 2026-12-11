@@ -1,0 +1,21 @@
+fn verify() {
+    const doc = try! JSON.parseValue("{\"rows\":[[],[\"雪\",\"river\"]],\"bad\":[[\"ok\"],[false]],\"empty\":[],\"nil\":null}")
+    const boxed = try! JSON.require<JSON.Value>(doc, ["rows"])
+    const rows = JSON.decode<Array<Array<string>>>(boxed)!
+    print(rows[1][0])
+    print(rows[1][1])
+    print(JSON.get<Array<Array<string>>>(doc, ["bad"]) == null)
+    print(JSON.get<Array<Array<string>>>(doc, ["nil"]) == null)
+    print(len(try! JSON.require<Array<Array<string>>>(doc, ["empty"])))
+    try {
+        JSON.require<Array<Array<string>>>(doc, ["bad"])
+    } catch (error: JSON.PathError) {
+        print(error)
+    }
+    try {
+        JSON.require<Array<Array<string>>>(doc, ["missing"])
+    } catch (error: JSON.PathError) {
+        print(error)
+    }
+}
+verify()

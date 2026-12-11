@@ -158,13 +158,96 @@ done:
     xr_xir_compile_interface_closure_free(closure);
     return ok;
 }
+/* fn(P...) -> R as the language spells a callable type; a unit result is left out. */
+static void source_signature_text(SourceContext *ctx, XrValueFormatSink sink, const XrXirType *parameters,
+    size_t stride, uint32_t count, XrXirType result) {
+    source_obligation_text(sink, "fn(");
+    for (uint32_t p = 0; p < count; ++p) {
+        if (p) source_obligation_text(sink, ", ");
+        if (!source_type_text(ctx, sink, *(const XrXirType *) ((const char *) parameters + p * stride), 0, true))
+            source_obligation_text(sink, "?");
+    }
+    source_obligation_text(sink, ")");
+    if (result == XR_XIR_UNIT) return;
+    source_obligation_text(sink, " -> ");
+    if (!source_type_text(ctx, sink, result, 0, true)) source_obligation_text(sink, "?");
+}
+/* Says which method of which class disagrees with the interface it
+ * implements: its signature against the required one, or the errors it may
+ * throw that the requirement does not allow. */
+static bool source_witness_message(SourceContext *ctx, const XrXirImplementationSite *site,
+    char *message, size_t capacity) {
+    const XrXirImplementation *record = &((const XrXirImplementation *) ctx->implementations.records)[site->record];
+    const XrXirImplementationBinding *binding = NULL;
+    for (uint32_t b = 0; b < record->binding_count && !binding; ++b)
+        if (record->bindings[b].function == site->function) binding = &record->bindings[b];
+    XrXirType required;
+    const XrXirNominalDeclaration *owner = &ctx->nominals.declarations[site->nominal];
+    if (!binding || !source_implementation_signature(ctx, NULL, binding, owner->parameter_count, &required)) return false;
+    const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types, required);
+    const XrXirInterfaceDeclaration *interface = &ctx->interfaces.declarations[binding->requirement.declaration];
+    XrXirLiteral method = interface->methods[binding->member].name;
+    const XrXirFunction *f = &ctx->functions[site->function];
+    if (!signature || !f->parameter_count) return false;
+    SourceObligationText text = {message, 0, capacity - 1};
+    XrValueFormatSink sink = {&text, source_obligation_write};
+    char head[256];
+    bool error = site->part == XR_XIR_SITE_ERROR;
+    snprintf(head, sizeof(head), "%s: %s '%.*s' method '%.*s' ", error ? "E0332" : "E0367",
+        owner->kind == XR_XIR_NOMINAL_CLASS ? "Class" : owner->kind == XR_XIR_NOMINAL_STRUCT ? "Struct" : "Enum", (int) owner->name.length, (const char *) owner->name.bytes,
+        (int) method.length, (const char *) method.bytes);
+    source_obligation_text(sink, head);
+    if (error) {
+        source_obligation_text(sink, "may throw '");
+        if (!source_type_text(ctx, sink, f->error_type, 0, true)) source_obligation_text(sink, "?");
+        snprintf(head, sizeof(head), "', which interface '%.*s' does not allow",
+            (int) interface->name.length, (const char *) interface->name.bytes);
+        source_obligation_text(sink, head);
+    } else {
+        snprintf(head, sizeof(head), "does not match signature required by interface '%.*s': expected '",
+            (int) interface->name.length, (const char *) interface->name.bytes);
+        source_obligation_text(sink, head);
+        source_signature_text(ctx, sink, &signature->parameters[0].type, sizeof(signature->parameters[0]),
+            signature->parameter_count, signature->result);
+        source_obligation_text(sink, "', found '");
+        source_signature_text(ctx, sink, f->parameters + 1, sizeof(f->parameters[0]), f->parameter_count - 1, f->result);
+        source_obligation_text(sink, "'");
+    }
+    message[text.used] = 0;
+    return true;
+}
+/* Reports a failed witness check at the method that does not fit, at its
+ * throws clause when the errors disagree, or at the class when no single
+ * method was at fault. */
+static bool source_witness_failure(SourceContext *ctx, const XrXirImplementationSite *site, XrXirStatus status,
+    const char *fallback) {
+    if (site->nominal >= ctx->nominals.count || !ctx->nominal_sources || !ctx->nominal_sources[site->nominal])
+        return source_fail(ctx, NULL, status, fallback);
+    SourceName *owner = ctx->nominal_sources[site->nominal];
+    ctx->module = owner->module;
+    if (status != XR_XIR_BAD_TYPE || site->record >= ctx->implementations.count || site->function >= ctx->function_count)
+        return source_fail(ctx, owner->node, status, fallback);
+    char message[sizeof(ctx->diagnostic.message)];
+    uint32_t saved = ctx->function;
+    ctx->function = site->function;
+    bool explained = source_witness_message(ctx, site, message, sizeof(message));
+    ctx->function = saved;
+    ctx->module = owner->module;
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    AstNode *method = ctx->bodies[site->function].node;
+    const XrThrowsClause *throws = !method ? NULL : method->type == AST_METHOD_DECL ? &method->as.method_decl.throws_clause :
+        method->type == AST_FUNCTION_DECL ? &method->as.function_decl.throws_clause : NULL;
+    bool at_throws = explained && site->part == XR_XIR_SITE_ERROR && throws && throws->line > 0;
+    return source_fail_position(ctx, method ? method : owner->node, at_throws ? throws->line : 0,
+        at_throws ? throws->column : 0, status, explained ? message : fallback);
+}
 static bool source_implementations_bind(SourceContext *ctx) {
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx,&declarations);
     XrXirStatus status = xr_xir_compile_types_structure_verify(&ctx->compile, module.types);
     if (status == XR_XIR_OK) status = xr_xir_compile_generics_structure_verify(&ctx->compile, &module);
     if (status != XR_XIR_OK)
-        return source_fail(ctx,NULL,status,"source declaration type structure is invalid");
+        return source_structure_failure(ctx,&module,status,"source declaration type structure is invalid");
     if (!source_hashable_prepare(ctx)) return false;
     if (!source_implementation_applications(ctx)) return false;
     XrXirImplementation *records = (XrXirImplementation *)ctx->implementations.records;
@@ -173,9 +256,11 @@ static bool source_implementations_bind(SourceContext *ctx) {
     module = source_module_view(ctx,&declarations);
     status = xr_xir_compile_types_structure_verify(&ctx->compile, module.types);
     if (status == XR_XIR_OK) status = xr_xir_compile_generics_structure_verify(&ctx->compile, &module);
-    if (status != XR_XIR_OK) return source_fail(ctx,NULL,status,"bound implementation type structure is invalid");
-    status = xr_xir_compile_implementations_verify(&ctx->compile, &module);
-    if (status != XR_XIR_OK) return source_fail(ctx,NULL,status,"implementation witness definition obligations failed");
+    if (status != XR_XIR_OK) return source_structure_failure(ctx,&module,status,"bound implementation type structure is invalid");
+    XrXirImplementationSite witness;
+    status = xr_xir_compile_implementations_verify(&ctx->compile, &module, &witness);
+    if (status != XR_XIR_OK)
+        return source_witness_failure(ctx,&witness,status,"implementation witness definition obligations failed");
     /* Only the declared prefix exists here. Closure and entry producers fill
      * their reserved rows before the common checker admits the full module. */
     module.function_count = ctx->first_closure;
@@ -200,7 +285,8 @@ static bool source_implementations_bind(SourceContext *ctx) {
     status=xir_compile_class_declarations_verify(&module,&class_location,ctx->request);
     if(status!=XR_XIR_OK)return source_fail(ctx,class_location.function<module.function_count?
         ctx->bodies[class_location.function].node:NULL,status,"class inheritance declaration contract is not admitted");
-    status = xr_xir_compile_declaration_value_constraints_verify(&ctx->compile, &module);
-    if (status != XR_XIR_OK) return source_fail(ctx,NULL,status,"declaration type obligations failed");
+    XrXirConstraintSite site = {0};
+    status = xr_xir_compile_declaration_value_constraints_verify(&ctx->compile, &module, &site);
+    if (status != XR_XIR_OK) return source_declaration_failure(ctx,&module,&site,status,"declaration type obligations failed");
     ctx->implementations_ready = true; return true;
 }

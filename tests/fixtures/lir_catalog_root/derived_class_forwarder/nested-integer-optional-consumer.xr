@@ -1,0 +1,35 @@
+import {read, relay} from "./generic-forward"
+
+fn reject(text: string, expected: JSON.ParseError) {
+    try {
+        const row = read<Array<Array<i64>>?>(text)
+        print(row == null)
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, expected)
+        print(error)
+    }
+}
+
+fn verify() {
+    print((try! read<Array<Array<i64>>?>(" \t\r\nnull  ")) == null)
+    const empty = try! read<Array<Array<i64>>?>(" [] ")
+    print(empty != null && len(empty!) == 0)
+    const kept = try! read<Array<Array<i64>>?>("[[-9223372036854775808],[],[7]]", JSON.UnknownFields.Ignore)
+    print(kept![0][0])
+    print(len(kept![1]))
+    const deep = try! relay<bool, Array<Array<Array<i64>>>?>(false, "[[[13]],[]]")
+    print(deep![0][0][0])
+    print(len(deep![1]))
+
+    reject("null false", JSON.ParseError.InvalidSyntax)
+    reject("\"null\"", JSON.ParseError.TypeMismatch)
+    reject("[[1],[false]]", JSON.ParseError.TypeMismatch)
+    reject("[[],[9223372036854775808]]", JSON.ParseError.OutOfRange)
+    reject("[[9223372036854775808],[3,]]", JSON.ParseError.InvalidSyntax)
+    print(kept![2][0])
+    print((try! JSON.parse<Array<Array<i64>>?>("null")) == null)
+    const direct = try! JSON.parse<Array<Array<i64>>?>("[[11]]")
+    print(direct![0][0])
+}
+verify()

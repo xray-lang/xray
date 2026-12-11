@@ -1,0 +1,37 @@
+fn edits() {
+    var doc: JSON.Object = {"live": null, "trim": true}
+    const before = doc
+    for (i in [1, 2, 3, 4]) {
+        try! JSON.set(doc, ["current"], i)
+        if (i == 2) {
+            print(try! JSON.remove(doc, ["trim"]))
+            break
+        }
+    }
+
+    var rejected = 0
+    for (i in [5, 6, 7]) {
+        try {
+            JSON.set(doc, ["missing", "leaf"], i)
+        } catch (error: JSON.PathError) {
+            if (error == JSON.PathError.NotFound) { rejected += 1 }
+        }
+        if (i == 6) { break }
+    }
+
+    try {
+        for (i in [8, 9, 10]) {
+            if (i == 9) { JSON.remove(doc, ["missing", "leaf"]) }
+            print(i)
+        }
+    } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.NotFound)
+    }
+
+    print(rejected)
+    print(try! JSON.remove(doc, ["absent"]))
+    print(JSON.value(doc))
+    print(JSON.value(before))
+}
+
+edits()

@@ -1,0 +1,55 @@
+var constructors = 0
+
+@derive(JSON)
+class Item {
+    const label: string
+    const count: i64
+
+    init(count: i64, label: string) {
+        constructors += 1
+        print(label)
+        this.label = label
+        this.count = count
+    }
+}
+
+fn document() -> string {
+    print("text")
+    return "[{\"label\":\"山\",\"count\":4,\"extra\":true},{\"label\":\"雪\",\"count\":7}]"
+}
+
+fn policy() -> JSON.UnknownFields {
+    print("policy")
+    return JSON.UnknownFields.Ignore
+}
+
+fn rejected(text: string, wanted: JSON.ParseError) {
+    const before = constructors
+    try {
+        const unexpected = JSON.parse<Array<Item>>(text)
+        print(len(unexpected))
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, wanted)
+        print(error)
+    }
+    assertEqual(constructors, before)
+}
+
+fn verify() {
+    const values = try! JSON.parse<Array<Item>>(unknown: policy(), text: document())
+    print(len(values))
+    print(values[0].count)
+    print(constructors)
+    const empty: Array<Item> = try! JSON.parse("[]")
+    print(len(empty))
+
+    rejected("[{\"label\":\"first\",\"count\":1},{\"label\":false,\"count\":2}]", JSON.ParseError.TypeMismatch)
+    rejected("[{\"label\":\"first\",\"count\":1},{\"label\":\"late\"}]", JSON.ParseError.MissingField)
+    rejected("[{\"label\":\"first\",\"count\":1},{\"label\":\"late\",\"count\":2,\"extra\":0}]", JSON.ParseError.UnknownField)
+    rejected("[{\"label\":\"first\",\"count\":1},{\"label\":\"late\",\"count\":2,\"\\u0063ount\":3}]", JSON.ParseError.DuplicateField)
+    rejected("[{\"label\":\"first\",\"count\":1},]", JSON.ParseError.InvalidSyntax)
+    print(values[1].label)
+    print(constructors)
+}
+verify()

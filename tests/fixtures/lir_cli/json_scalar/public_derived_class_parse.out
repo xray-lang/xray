@@ -1,0 +1,12 @@
+constructor
+雪!
+8
+constructor
+猫!
+10
+ParseError.TypeMismatch
+ParseError.MissingField
+ParseError.UnknownField
+ParseError.DuplicateField
+ParseError.OutOfRange
+ParseError.InvalidSyntax

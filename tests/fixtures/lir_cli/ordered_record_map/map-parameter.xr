@@ -1,0 +1,5 @@
+struct Entry { text: string }
+fn observe(rows: Map<string, Entry>) {
+    print(rows["x"].text)
+}
+observe({"x": Entry{text: "owned"}})

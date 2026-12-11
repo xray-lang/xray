@@ -36,13 +36,26 @@ XR_FUNC void xrt_channel_types_drop(XrtChannelTypes *);
 XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *, XrtValuePlan *element,
     int64_t capacity, uint32_t origin, XrtChannelPair *empty);
 /* Borrow the queue's actual payload plan while the endpoint is owned. */
+XR_FUNC const XrtValuePlan *xrt_channel_endpoint_plan(const XrtManagedHeader *, XrtValueKind);
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_string_plan(const XrtManagedHeader *, XrtValueKind);
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *, XrtValueKind);
 XR_FUNC bool xrt_channel_endpoint_matches(const XrtManagedHeader *, XrtValueKind);
+XR_FUNC bool xrt_channel_byte_sender_owned_by(const XrtManagedHeader *, const XrtBillingOwner *);
 /* The caller has admitted the genuine String backing and keeps it live. */
 XR_FUNC XrtManagedStatus xrt_channel_try_send_string(XrtManagedHeader *sender, XrtManagedHeader *string,
     XrtChannelResult *);
 XR_FUNC XrtManagedStatus xrt_channel_close(XrtManagedHeader *endpoint);
+/* A stream is a channel fed by pump tasks (produce, merge). It takes over
+ * their handles once. A failing pump leaves its failure before it releases
+ * the sender; a receive that reads the end of the stream fails with it. */
+XR_FUNC XrtManagedStatus xrt_channel_stream_adopt(XrtManagedHeader *receiver, struct XrtScheduler *,
+    const XrtTaskHandle *pumps, uint32_t count);
+XR_FUNC void xrt_channel_stream_fail(XrtManagedHeader *sender, uint32_t pump, const struct XrtExecutionFailure *);
+XR_FUNC XrtStatus xrt_channel_stream_end(XrtExec *, XrtManagedHeader *receiver, uint32_t source);
+/* Records a collected stream failure on exec, or a managed failure when its
+ * copy failed, and returns the status. */
+XR_FUNC XrtStatus xrt_channel_stream_deliver(XrtExec *, struct XrtExecutionFailure *owned, bool copied,
+    uint32_t source);
 XR_FUNC XrtManagedStatus xrt_channel_is_closed(XrtManagedHeader *endpoint, bool *closed);
 XR_FUNC XrtManagedStatus xrt_channel_capacity(XrtManagedHeader *endpoint, int64_t *capacity);
 
@@ -69,6 +82,17 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_recv(XrtManagedHeader *receiver, const
     XrtChannelWake, XrtChannelWait **empty);
 XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *, const XrtValuePlan *,
     void *empty, bool *ready, XrtChannelResult *);
+/* One owned byte-array receive in its active scheduler and billing domain.
+ * A pending begin sets the private wake token. Finish consumes the token
+ * and transfers one owner on Value. Unwinding drops the same wait token. */
+XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_begin(XrtScheduler *, XrtManagedHeader *,
+    XrtChannelI64Wait *, XrtManagedHeader **empty, XrtChannelResult *);
+XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_finish(XrtChannelI64Wait *,
+    XrtManagedHeader **empty, XrtChannelResult *);
+/* The register VM supplies its own cancellation checkpoint before this
+ * step. Resume uses the already authenticated endpoint in the wait token. */
+XR_FUNC XrtChannelArrayU8Result xrt_channel_array_u8_recv_step(XrtScheduler *, XrtManagedHeader *,
+    XrtChannelI64Wait *, uint32_t source);
 typedef enum XrtChannelDeadlineState {
     XRT_CHANNEL_DEADLINE_WAITING, XRT_CHANNEL_DEADLINE_DUE,
     XRT_CHANNEL_DEADLINE_BAD_CLOCK, XRT_CHANNEL_DEADLINE_CANCELLED
@@ -77,6 +101,11 @@ typedef enum XrtChannelDeadlineState {
 /* Take the outcome of a completed held operation and recycle its waiter in
  * one pass; completion already unlinked it, so no lock is taken. Returns
  * false, changing nothing, for any other waiter or state. */
+/* A private Once gate can abandon a receive after its token was delivered.
+ * Unlike the reusable held waiter this registration owns its wake identity. */
+XR_FUNC XrtManagedStatus xrt_channel_once_recv_begin(XrtScheduler *, XrtManagedHeader *, XrtChannelI64Wait *,
+    int64_t *token, XrtChannelResult *);
+XR_FUNC XrtManagedStatus xrt_channel_once_recv_take(XrtChannelI64Wait *, int64_t *token, XrtChannelResult *);
 XR_FUNC bool xrt_channel_held_take(XrtChannelWait *, int64_t *value, bool *sending, XrtChannelResult *);
 XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtExec *, XrtScheduler *, XrtManagedHeader *, bool sending,
     XrtManagedHeader *, XrtChannelI64Wait *, uint32_t source);
@@ -140,6 +169,11 @@ XR_FUNC XrtManagedStatus xrt_channel_select_deadline(XrtChannelSelection *, uint
 XR_FUNC XrtManagedStatus xrt_channel_select_take(XrtChannelSelection *, const XrtValuePlan *, void *empty);
 XR_FUNC XrtManagedStatus xrt_channel_select_outcome(XrtChannelSelection *,
     XrtChannelWinner, XrtChannelArmKind *, XrtChannelI64SelectResult *received);
+/* A closed arm that fires on a stream has read its end: it collects a
+ * failed pump's failure into empty as a receive would, and *copied tells
+ * whether the copy succeeded. */
+XR_FUNC bool xrt_channel_select_stream_failure(XrtChannelSelection *, XrtChannelWinner,
+    struct XrtExecutionFailure *empty, bool *copied);
 XR_FUNC void xrt_channel_select_drop(XrtChannelSelection *);
 
 /* Register a one-shot wake after a pending poll. All queues are checked
@@ -156,8 +190,9 @@ XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *, XrtChan
     XrtChannelSelectWatch **empty);
 XR_FUNC void xrt_channel_select_watch_drop(XrtChannelSelectWatch *);
 
-/* A select's deadline: one timer, armed without the scheduler lock when the
- * select starts and kept across every wait of that select. Its notification
+/* A select's deadline: one timer, armed without the scheduler lock and kept
+ * across every wait of that select. The public facade arms positive delays
+ * only when the initial readiness probe cannot commit an arm. Its notification
  * records the outcome and wakes the watch waiting at that moment. Polling
  * through it refreshes the timer first, and a decided poll stops it. */
 typedef struct XrtChannelDeadline XrtChannelDeadline;

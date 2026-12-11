@@ -1,0 +1,10 @@
+// XRAY_STACK_MB widens the stacks of the threads the runtime creates.
+unsafe extern "C" {
+    safe fn stack_use(kib: i64) -> i64
+}
+
+fn use() -> i64 {
+    return stack_use(48 * 1024)
+}
+
+print(await go use())

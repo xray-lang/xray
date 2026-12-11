@@ -1,0 +1,87 @@
+import runtime
+import time
+
+export final class NetConn {
+    private const _storage: __NetConnStorage
+    init(storage: __NetConnStorage) { this._storage = storage }
+}
+export final class NetListener {
+    private const _storage: __NetListenerStorage
+    init(storage: __NetListenerStorage) { this._storage = storage }
+}
+
+export fn exercise(address: string, force: i64) {
+    const listener = NetListener(__listenFd(0, 8, force != 0)!)
+    const port = __listenerPort(listener)
+    print(port > 0)
+    print(!__setAcceptDeadline(listener, -1))
+    print(__setAcceptDeadline(listener, time.monotonic() + 40))
+    print(__accept(listener) == null)
+    print(__setAcceptDeadline(listener, 0))
+    const client = __connectFd(address, port, time.monotonic() + 2000)
+    print(__connLastCode(client))
+    const accepted = __accept(listener)
+    print(accepted != null)
+    print(runtime.finalizerCount())
+    __closeConn(NetConn(accepted!))
+    __closeConn(NetConn(client))
+    __closeListener(listener)
+    print(__accept(listener) == null)
+    print(!__setAcceptDeadline(listener, 0))
+    print(runtime.finalizerCount())
+}
+
+fn waiting(ready: Atomic<i64>) -> i64 {
+    const storage = __listenFd(0, 8, true)
+    const listener = NetListener(storage!)
+    print(runtime.finalizerCount())
+    ready.store(__listenerPort(listener))
+    const accepted = __accept(listener)
+    print(99)
+    __closeListener(listener)
+    return accepted == null ? 1 : 0
+}
+
+fn rebind(port: i64) -> i64 {
+    const timeout = time.monotonic() + 5000
+    while (time.monotonic() < timeout) {
+        const reopened = __listenFd(port, 8, true)
+        if (reopened != null) {
+            __closeListener(NetListener(reopened!))
+            return 1
+        }
+        time.sleep(1)
+    }
+    return 0
+}
+
+export fn cancelExercise() {
+    const ready = Atomic<i64>(0)
+    var task = go waiting(ready)
+    const timeout = time.monotonic() + 5000
+    while (ready.load() == 0 && time.monotonic() < timeout) { time.sleep(1) }
+    const port = ready.load()
+    print(port > 0)
+    task.cancel()
+    task.cancel()
+    print(task.awaitResult().ordinal)
+    print(rebind(port))
+    print(runtime.finalizerCount())
+}
+
+fn completed() -> i64 { return 37 }
+
+fn borrowAcrossAccept(other: Task<i64>) -> i64 {
+    const storage = __listenFd(0, 8, true)
+    const listener = NetListener(storage!)
+    __setAcceptDeadline(listener, time.monotonic() + 40)
+    const accepted = __accept(listener)
+    __closeListener(listener)
+    if (accepted != null) { return -1 }
+    return await other
+}
+
+export fn capturesExercise() {
+    var other = go completed()
+    print(borrowAcrossAccept(other))
+}

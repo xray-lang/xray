@@ -1,0 +1,19 @@
+import {Report, constructorsRun, readDefault, readReport} from "./generic-forward"
+
+fn verify() {
+    const first = readReport("{\"first\":true,\"rates\":{\"雪\":-0,\"mean\":2.25},\"detail\":{\"factors\":{\"kept\":1.25},\"nestedExtra\":false},\"label\":\"保留\",\"tail\":17}", JSON.UnknownFields.Ignore)
+    print(first.value.rates.keys()[0])
+    print(first.value.rates["雪"])
+    print(first.value.extra == null)
+    print(first.rest.keys()[0])
+    print(first.rest.keys()[1])
+    print(first.value.detail.factors["kept"])
+    print(constructorsRun())
+
+    const second = readDefault<Report>("{\"rates\":{},\"extra\":{},\"detail\":{\"factors\":{}},\"label\":\"次\",\"extension\":false}")
+    print(len(second.value.extra!))
+    print(second.rest.keys()[0])
+    print(constructorsRun())
+    print(first.value.label)
+}
+verify()

@@ -1,0 +1,22 @@
+fn verify() {
+    const root = try! JSON.parseValue("{\"outer\":[{\"values\":[[],[-0.0,1.25]],\"bad\":[[2.5],[3]],\"nil\":null}]}")
+    const retained = JSON.get<Array<Array<f64>>>(root, ["outer", 0, "values"])
+    print(JSON.get<Array<Array<f64>>>(root, ["outer", 0, "nil"]) == null)
+    print(JSON.get<Array<Array<f64>>>(root, ["outer", 0, "bad"]) == null)
+    try {
+        JSON.require<Array<Array<f64>>>(root, ["outer", -1])
+    } catch (error: JSON.PathError) {
+        print(error)
+    }
+    try {
+        JSON.require<Array<Array<f64>>>(root, ["outer", 0, "bad"])
+    } catch (error: JSON.PathError) {
+        print(error)
+    }
+    print(JSON.isNull(try! JSON.require<JSON.Value>(root, ["outer", 0, "nil"])))
+    print(1.0 / retained![1][0] < 0.0)
+    print(len(retained![0]))
+    const required = try! JSON.require<Array<Array<f64>>>(root, ["outer", 0, "values"])
+    print(required[1][1])
+}
+verify()

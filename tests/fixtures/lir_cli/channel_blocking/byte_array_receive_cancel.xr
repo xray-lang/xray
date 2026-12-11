@@ -1,0 +1,25 @@
+fn receiveLength(receiver: Receiver<Array<u8>>) -> i64 {
+    return match (receiver.recv()) {
+        Recv.Value { value } => len(value),
+        _                    => -1,
+    }
+}
+
+fn worker(ready: Sender<i64>) -> i64 {
+    const (sender, receiver) = Channel<Array<u8>>(0)
+    assert(ready.trySend(1) == SendResult.Sent)
+    const length = receiveLength(receiver)
+    sender.close()
+    return length
+}
+
+fn verify() {
+    const (ready, started) = Channel<i64>(1)
+    var task = go worker(ready)
+    started.recv()
+    task.cancel()
+    print(task.awaitResult().ordinal)
+    await task
+}
+
+verify()

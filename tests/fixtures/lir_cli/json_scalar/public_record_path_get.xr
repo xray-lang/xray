@@ -1,0 +1,28 @@
+struct Point { x: i64; y: i64 }
+struct Location { name: string; point: Point }
+
+fn report(value: Location?) {
+    if (value == null) { print("absent"); return }
+    const location = value!
+    print(location.name)
+    print(location.point.x)
+    print(location.point.y)
+}
+
+fn verify() {
+    const root = try! JSON.parseObject("{\"addresses\":[{\"point\":{\"y\":3,\"x\":1},\"name\":\"雪\"},{\"point\":{\"x\":true,\"y\":3},\"name\":\"bad\"},{\"name\":\"extra\",\"point\":{\"x\":2,\"y\":3,\"z\":5}},null]}")
+    const first: Location? = JSON.get(path: ["addresses", 0], root: root)
+    report(first)
+    report(JSON.get<Location>(root, ["addresses", 1]))
+    report(JSON.get<Location>(root, ["addresses", 2]))
+    report(JSON.get<Location>(root, ["addresses", 3]))
+    report(JSON.get<Location>(root, ["addresses", 4]))
+    report(JSON.get<Location>(root, ["absent", "child"]))
+    report(JSON.get<Location>(root, ["addresses", 0, "point"]))
+
+    const full = try! JSON.parseValue("{\"name\":\"猫\",\"point\":{\"x\":4,\"y\":5}}")
+    report(JSON.get<Location>(full, []))
+    report(JSON.get<Location>(root, ["addresses", 0]))
+}
+
+verify()

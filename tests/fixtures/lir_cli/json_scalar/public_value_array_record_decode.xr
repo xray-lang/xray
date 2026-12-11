@@ -1,0 +1,49 @@
+struct Batch { entries: Array<JSON.Value>; stamp: i64 }
+
+fn batch(entries: JSON.Value, stamp: JSON.Value) -> JSON.Value {
+    const object: JSON.Object = {"entries": entries, "stamp": stamp}
+    return JSON.value(object)
+}
+
+fn verify() {
+    const entries: Array<JSON.Value> = [
+        null, JSON.value<JSON.Object>({"n": 5}), JSON.value<Array<JSON.Value>>([true, "雪"])
+    ]
+    const raw = batch(JSON.value(entries), 7)
+    const object = JSON.asObject(raw)!
+    const materialized = JSON.decode<Batch>(raw)!
+    const fromObject: Batch? = JSON.decodeObject(object)
+    print(materialized.stamp)
+    print(JSON.isNull(fromObject!.entries[0]))
+    print(try! JSON.require<i64>(materialized.entries[1], ["n"]))
+    print(try! JSON.require<bool>(materialized.entries[2], [0]))
+
+    const root: JSON.Object = {
+        "good": raw,
+        "empty": batch(JSON.value<Array<JSON.Value>>([]), 0),
+        "wrong": batch(JSON.value<JSON.Object>({}), 11),
+        "null": batch(JSON.value<JSON.Value>(null), 12),
+        "late": batch(JSON.value(entries), "bad stamp"),
+        "missingField": JSON.value<JSON.Object>({"stamp": 3})
+    }
+    const got = JSON.get<Batch>(root, ["good"])!
+    const must: Batch = try! JSON.require(root, ["good"])
+    print(len(JSON.get<Batch>(root, ["empty"])!.entries))
+    print(got.stamp)
+    print(try! JSON.require<string>(must.entries[2], [1]))
+    assert(JSON.decode<Batch>(root["wrong"]) == null)
+    assert(JSON.get<Batch>(root, ["null"]) == null)
+    assert(JSON.get<Batch>(root, ["late"]) == null)
+    assert(JSON.decode<Batch>(root["missingField"]) == null)
+    try { JSON.require<Batch>(root, ["wrong"]) } catch (error: JSON.PathError) { print(error) }
+    try { JSON.require<Batch>(root, ["late"]) } catch (error: JSON.PathError) { print(error) }
+    try { JSON.require<Batch>(root, ["absent"]) } catch (error: JSON.PathError) { print(error) }
+
+    var copy = got.entries
+    copy[0] = JSON.value("changed")
+    print(copy[0])
+    print(JSON.isNull(entries[0]))
+    print(JSON.isNull(materialized.entries[0]))
+    print(JSON.isNull(got.entries[0]))
+}
+verify()

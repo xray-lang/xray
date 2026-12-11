@@ -1,0 +1,33 @@
+var defaults = 0
+
+fn nextRank() -> i64 {
+    defaults += 1
+    return defaults + 10
+}
+
+export struct Item {
+    title: string
+    rank: i64 = nextRank()
+}
+
+export struct Inner<T> { entries: Map<string, T> }
+
+export struct Report {
+    first: Inner<Item>
+    second: Inner<Item>
+    sequence: i64
+}
+
+export fn defaultsRun() -> i64 { return defaults }
+export fn readReport(value: JSON.Value) -> Report? { return JSON.decode<Report>(value) }
+export fn findReport(value: JSON.Value, path: JSON.Path) -> Report? { return JSON.get<Report>(value, path) }
+
+export fn readObject(value: JSON.Object, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> Report? {
+    return JSON.decodeObject<Report>(value, policy)
+}
+
+export fn requireReport(value: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Report {
+    return JSON.require<Report>(value, path)
+}
+
+export fn anchor() -> i64 { return try! JSON.parse<i64>("1") }

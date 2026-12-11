@@ -1,0 +1,140 @@
+import time
+
+// One of the 32 live buffers a worker keeps.
+final class Slot {
+    data: Array<u8>
+    init(data: Array<u8>) { this.data = data }
+}
+
+// Times allocating a 16 KiB buffer, writing each of its pages and keeping it
+// in a ring of the last 32, for every 32nd allocation starting at k. Returns
+// the samples followed by the sum of one byte of each buffer.
+fn worker(k: i64, n: i64) -> Array<i64> {
+    var ring: Array<Slot> = []
+    for (j in 0..32) { ring.push(Slot(Array<u8>(0))) }
+    var samples: Array<i64> = []
+    var sum: i64 = 0
+    var i = k
+    while (i < n) {
+        const start = time.nanos()
+        var block = Array<u8>(16384)
+        var page = 0
+        while (page < 16384) {
+            block[page] = (i & 255) as u8
+            page = page + 4096
+        }
+        ring[(i / 32) % 32].data = block
+        samples.push(time.nanos() - start)
+        sum = sum + (block[12288] as i64)
+        i = i + 32
+    }
+    samples.push(sum)
+    return samples
+}
+
+fn report(samples: Array<i64>) {
+    for (sample in samples) { print(sample) }
+}
+
+// Every worker starts before any result is read, and nothing is printed
+// until all of them have finished.
+fn trial(n: i64) {
+    const t0 = go worker(0, n)
+    const t1 = go worker(1, n)
+    const t2 = go worker(2, n)
+    const t3 = go worker(3, n)
+    const t4 = go worker(4, n)
+    const t5 = go worker(5, n)
+    const t6 = go worker(6, n)
+    const t7 = go worker(7, n)
+    const t8 = go worker(8, n)
+    const t9 = go worker(9, n)
+    const t10 = go worker(10, n)
+    const t11 = go worker(11, n)
+    const t12 = go worker(12, n)
+    const t13 = go worker(13, n)
+    const t14 = go worker(14, n)
+    const t15 = go worker(15, n)
+    const t16 = go worker(16, n)
+    const t17 = go worker(17, n)
+    const t18 = go worker(18, n)
+    const t19 = go worker(19, n)
+    const t20 = go worker(20, n)
+    const t21 = go worker(21, n)
+    const t22 = go worker(22, n)
+    const t23 = go worker(23, n)
+    const t24 = go worker(24, n)
+    const t25 = go worker(25, n)
+    const t26 = go worker(26, n)
+    const t27 = go worker(27, n)
+    const t28 = go worker(28, n)
+    const t29 = go worker(29, n)
+    const t30 = go worker(30, n)
+    const t31 = go worker(31, n)
+    const r0 = await t0
+    const r1 = await t1
+    const r2 = await t2
+    const r3 = await t3
+    const r4 = await t4
+    const r5 = await t5
+    const r6 = await t6
+    const r7 = await t7
+    const r8 = await t8
+    const r9 = await t9
+    const r10 = await t10
+    const r11 = await t11
+    const r12 = await t12
+    const r13 = await t13
+    const r14 = await t14
+    const r15 = await t15
+    const r16 = await t16
+    const r17 = await t17
+    const r18 = await t18
+    const r19 = await t19
+    const r20 = await t20
+    const r21 = await t21
+    const r22 = await t22
+    const r23 = await t23
+    const r24 = await t24
+    const r25 = await t25
+    const r26 = await t26
+    const r27 = await t27
+    const r28 = await t28
+    const r29 = await t29
+    const r30 = await t30
+    const r31 = await t31
+    report(r0)
+    report(r1)
+    report(r2)
+    report(r3)
+    report(r4)
+    report(r5)
+    report(r6)
+    report(r7)
+    report(r8)
+    report(r9)
+    report(r10)
+    report(r11)
+    report(r12)
+    report(r13)
+    report(r14)
+    report(r15)
+    report(r16)
+    report(r17)
+    report(r18)
+    report(r19)
+    report(r20)
+    report(r21)
+    report(r22)
+    report(r23)
+    report(r24)
+    report(r25)
+    report(r26)
+    report(r27)
+    report(r28)
+    report(r29)
+    report(r30)
+    report(r31)
+}
+
+trial(131072)

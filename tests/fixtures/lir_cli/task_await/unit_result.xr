@@ -1,0 +1,55 @@
+enum Exit { Stopped }
+
+fn idle(gate: Receiver<i64>) {
+    gate.recv()
+}
+fn failed() throws(Exit) { throw Exit.Stopped }
+fn panicked(value: i64) { print(1 / value) }
+
+fn show(info: PanicInfo) { print(info.code); print(info.message) }
+
+fn run() {
+    const (hold, gate) = Channel<i64>(1)
+    var complete = go idle(gate)
+    assert(complete.poll() == null)
+    hold.send(1)
+    const success = complete.awaitResult()
+    match (success) {
+        TaskResult.Success { value } => print("success"),
+        _ => assert(false),
+    }
+    print(complete.poll()!.ordinal)
+
+    var bad = go failed()
+    match (bad.awaitResult()) {
+        TaskResult.Error { error } => print("error"),
+        _ => assert(false),
+    }
+    var crash = go panicked(0)
+    match (crash.awaitResult()) {
+        TaskResult.Panic { info } => show(info),
+        _ => assert(false),
+    }
+}
+
+fn child(ready: Sender<i64>, blocked: Receiver<i64>, side: i64) {
+    defer { print(side) }
+    ready.send(side)
+    blocked.recv()
+}
+fn cancelBoth() {
+    const (ready, started) = Channel<i64>(2)
+    const (hold, blocked) = Channel<i64>(0)
+    var rx = go child(ready, blocked, 51)
+    var tx = go child(ready, blocked, 52)
+    started.recv()
+    started.recv()
+    rx.cancel()
+    print(rx.awaitResult().ordinal)
+    tx.cancel()
+    print(tx.awaitResult().ordinal)
+    hold.close()
+}
+
+run()
+cancelBoth()

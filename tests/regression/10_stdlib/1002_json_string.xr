@@ -14,32 +14,32 @@ struct NamedCity {
 
 @test
 fn test_empty_string() {
-    var s = JSON.parse<string>("\"\"")
+    var s = try! JSON.parse<string>("\"\"")
     assertEqual(s, "")
     assertEqual(len(s), 0)
 }
 
 @test
 fn test_simple_string() {
-    assertEqual(JSON.parse<string>("\"hello\""), "hello")
-    assertEqual(JSON.parse<string>("\"world\""), "world")
-    assertEqual(JSON.parse<string>("\"Hello, World!\""), "Hello, World!")
+    assertEqual(try! JSON.parse<string>("\"hello\""), "hello")
+    assertEqual(try! JSON.parse<string>("\"world\""), "world")
+    assertEqual(try! JSON.parse<string>("\"Hello, World!\""), "Hello, World!")
 }
 
 @test
 fn test_string_with_spaces() {
-    assertEqual(JSON.parse<string>("\"hello world\""), "hello world")
-    assertEqual(JSON.parse<string>("\"  leading spaces\""), "  leading spaces")
-    assertEqual(JSON.parse<string>("\"trailing spaces  \""), "trailing spaces  ")
-    assertEqual(JSON.parse<string>("\"  both  \""), "  both  ")
+    assertEqual(try! JSON.parse<string>("\"hello world\""), "hello world")
+    assertEqual(try! JSON.parse<string>("\"  leading spaces\""), "  leading spaces")
+    assertEqual(try! JSON.parse<string>("\"trailing spaces  \""), "trailing spaces  ")
+    assertEqual(try! JSON.parse<string>("\"  both  \""), "  both  ")
 }
 
 @test
 fn test_single_character_string() {
-    assertEqual(JSON.parse<string>("\"a\""), "a")
-    assertEqual(JSON.parse<string>("\"Z\""), "Z")
-    assertEqual(JSON.parse<string>("\"0\""), "0")
-    assertEqual(JSON.parse<string>("\" \""), " ")
+    assertEqual(try! JSON.parse<string>("\"a\""), "a")
+    assertEqual(try! JSON.parse<string>("\"Z\""), "Z")
+    assertEqual(try! JSON.parse<string>("\"0\""), "0")
+    assertEqual(try! JSON.parse<string>("\" \""), " ")
 }
 
 // ===== 转义字符测试 =====
@@ -47,63 +47,63 @@ fn test_single_character_string() {
 @test
 fn test_escape_quote() {
     // 转义引号
-    var s = JSON.parse<string>("\"hello\\\"world\"")
+    var s = try! JSON.parse<string>("\"hello\\\"world\"")
     assertEqual(s, "hello\"world")
 }
 
 @test
 fn test_escape_backslash() {
     // 转义反斜杠
-    var s = JSON.parse<string>("\"hello\\\\world\"")
+    var s = try! JSON.parse<string>("\"hello\\\\world\"")
     assertEqual(s, "hello\\world")
 }
 
 @test
 fn test_escape_slash() {
     // 转义正斜杠（可选但应支持）
-    var s = JSON.parse<string>("\"hello\\/world\"")
+    var s = try! JSON.parse<string>("\"hello\\/world\"")
     assertEqual(s, "hello/world")
 }
 
 @test
 fn test_escape_newline() {
     // 换行符
-    var s = JSON.parse<string>("\"hello\\nworld\"")
+    var s = try! JSON.parse<string>("\"hello\\nworld\"")
     assertEqual(s.contains("\n"), true)
 }
 
 @test
 fn test_escape_tab() {
     // 制表符
-    var s = JSON.parse<string>("\"hello\\tworld\"")
+    var s = try! JSON.parse<string>("\"hello\\tworld\"")
     assertEqual(s.contains("\t"), true)
 }
 
 @test
 fn test_escape_carriage_return() {
     // 回车符
-    var s = JSON.parse<string>("\"hello\\rworld\"")
+    var s = try! JSON.parse<string>("\"hello\\rworld\"")
     assertEqual(s.contains("\r"), true)
 }
 
 @test
 fn test_escape_backspace() {
     // 退格符
-    var s = JSON.parse<string>("\"hello\\bworld\"")
+    var s = try! JSON.parse<string>("\"hello\\bworld\"")
     assertEqual(len(s), 11)  // hello + \b + world
 }
 
 @test
 fn test_escape_formfeed() {
     // 换页符
-    var s = JSON.parse<string>("\"hello\\fworld\"")
+    var s = try! JSON.parse<string>("\"hello\\fworld\"")
     assertEqual(len(s), 11)  // hello + \f + world
 }
 
 @test
 fn test_multiple_escapes() {
     // 多个转义字符
-    var s = JSON.parse<string>("\"line1\\nline2\\ttabbed\"")
+    var s = try! JSON.parse<string>("\"line1\\nline2\\ttabbed\"")
     assertEqual(s.contains("\n"), true)
     assertEqual(s.contains("\t"), true)
 }
@@ -111,7 +111,7 @@ fn test_multiple_escapes() {
 @test
 fn test_consecutive_escapes() {
     // 连续转义
-    var s = JSON.parse<string>("\"\\n\\n\\n\"")
+    var s = try! JSON.parse<string>("\"\\n\\n\\n\"")
     assertEqual(s, "\n\n\n")
     assertEqual(len(s), 3)
 }
@@ -121,49 +121,49 @@ fn test_consecutive_escapes() {
 @test
 fn test_unicode_escape_basic() {
     // 基本 Unicode 转义
-    var s = JSON.parse<string>("\"\\u0041\"")  // 'A'
+    var s = try! JSON.parse<string>("\"\\u0041\"")  // 'A'
     assertEqual(s, "A")
 }
 
 @test
 fn test_unicode_escape_space() {
     // Unicode 空格
-    var s = JSON.parse<string>("\"\\u0020\"")  // 空格
+    var s = try! JSON.parse<string>("\"\\u0020\"")  // 空格
     assertEqual(s, " ")
 }
 
 @test
 fn test_unicode_escape_chinese() {
     // 中文字符
-    var s = JSON.parse<string>("\"\\u4e2d\\u6587\"")  // "中文"
+    var s = try! JSON.parse<string>("\"\\u4e2d\\u6587\"")  // "中文"
     assertEqual(s, "中文")
 }
 
 @test
 fn test_unicode_escape_emoji_bmp() {
     // BMP 范围内的字符
-    var s = JSON.parse<string>("\"\\u2603\"")  // 雪人 ☃
+    var s = try! JSON.parse<string>("\"\\u2603\"")  // 雪人 ☃
     assertEqual(len(s), 1)
 }
 
 @test
 fn test_unicode_escape_mixed() {
     // 混合 Unicode 和普通文本
-    var s = JSON.parse<string>("\"Hello \\u4e16\\u754c\"")  // "Hello 世界"
+    var s = try! JSON.parse<string>("\"Hello \\u4e16\\u754c\"")  // "Hello 世界"
     assertEqual(s, "Hello 世界")
 }
 
 @test
 fn test_unicode_lowercase() {
     // 小写十六进制
-    var s = JSON.parse<string>("\"\\u0041\\u0042\\u0043\"")  // ABC
+    var s = try! JSON.parse<string>("\"\\u0041\\u0042\\u0043\"")  // ABC
     assertEqual(s, "ABC")
 }
 
 @test
 fn test_unicode_uppercase() {
     // 大写十六进制
-    var s = JSON.parse<string>("\"\\u0061\\u0062\\u0063\"")  // abc
+    var s = try! JSON.parse<string>("\"\\u0061\\u0062\\u0063\"")  // abc
     assertEqual(s, "abc")
 }
 
@@ -172,14 +172,14 @@ fn test_unicode_uppercase() {
 @test
 fn test_surrogate_pair_emoji() {
     // 笑脸 😀 = U+1F600 = \uD83D\uDE00
-    var s = JSON.parse<string>("\"\\uD83D\\uDE00\"")
+    var s = try! JSON.parse<string>("\"\\uD83D\\uDE00\"")
     assertEqual(len(s), 1)  // 应该是 1 个字符
 }
 
 @test
 fn test_surrogate_pair_another_emoji() {
     // 心形 ❤️ 或其他 emoji
-    var s = JSON.parse<string>("\"\\uD83D\\uDC96\"")  // 💖
+    var s = try! JSON.parse<string>("\"\\uD83D\\uDC96\"")  // 💖
     assertEqual(len(s), 1)
 }
 
@@ -187,32 +187,32 @@ fn test_surrogate_pair_another_emoji() {
 
 @test
 fn test_direct_chinese() {
-    var s = JSON.parse<string>("\"你好世界\"")
+    var s = try! JSON.parse<string>("\"你好世界\"")
     assertEqual(s, "你好世界")
     assertEqual(len(s), 4)
 }
 
 @test
 fn test_direct_japanese() {
-    var s = JSON.parse<string>("\"こんにちは\"")
+    var s = try! JSON.parse<string>("\"こんにちは\"")
     assertEqual(s, "こんにちは")
 }
 
 @test
 fn test_direct_korean() {
-    var s = JSON.parse<string>("\"안녕하세요\"")
+    var s = try! JSON.parse<string>("\"안녕하세요\"")
     assertEqual(s, "안녕하세요")
 }
 
 @test
 fn test_direct_emoji() {
-    var s = JSON.parse<string>("\"🎉🎊🎈\"")
+    var s = try! JSON.parse<string>("\"🎉🎊🎈\"")
     assertEqual(len(s), 3)
 }
 
 @test
 fn test_mixed_unicode_ascii() {
-    var s = JSON.parse<string>("\"Hello 世界 123 🌍\"")
+    var s = try! JSON.parse<string>("\"Hello 世界 123 🌍\"")
     assertEqual(s.contains("Hello"), true)
     assertEqual(s.contains("世界"), true)
     assertEqual(s.contains("123"), true)
@@ -222,32 +222,32 @@ fn test_mixed_unicode_ascii() {
 
 @test
 fn test_string_with_numbers() {
-    assertEqual(JSON.parse<string>("\"12345\""), "12345")
-    assertEqual(JSON.parse<string>("\"3.14\""), "3.14")
-    assertEqual(JSON.parse<string>("\"-100\""), "-100")
+    assertEqual(try! JSON.parse<string>("\"12345\""), "12345")
+    assertEqual(try! JSON.parse<string>("\"3.14\""), "3.14")
+    assertEqual(try! JSON.parse<string>("\"-100\""), "-100")
 }
 
 @test
 fn test_string_with_keywords() {
     // 看起来像关键字的字符串
-    assertEqual(JSON.parse<string>("\"true\""), "true")
-    assertEqual(JSON.parse<string>("\"false\""), "false")
-    assertEqual(JSON.parse<string>("\"null\""), "null")
+    assertEqual(try! JSON.parse<string>("\"true\""), "true")
+    assertEqual(try! JSON.parse<string>("\"false\""), "false")
+    assertEqual(try! JSON.parse<string>("\"null\""), "null")
 }
 
 @test
 fn test_string_with_json_chars() {
     // 包含 JSON 特殊字符
-    assertEqual(JSON.parse<string>("\"{}\""), "{}")
-    assertEqual(JSON.parse<string>("\"[]\""), "[]")
-    assertEqual(JSON.parse<string>("\"[1,2,3]\""), "[1,2,3]")
+    assertEqual(try! JSON.parse<string>("\"{}\""), "{}")
+    assertEqual(try! JSON.parse<string>("\"[]\""), "[]")
+    assertEqual(try! JSON.parse<string>("\"[1,2,3]\""), "[1,2,3]")
 }
 
 // ===== 字符串数组测试 =====
 
 @test
 fn test_string_array() {
-    var arr = JSON.parse<Array<string>>("[\"a\", \"b\", \"c\"]")
+    var arr = try! JSON.parse<Array<string>>("[\"a\", \"b\", \"c\"]")
     assertEqual(len(arr), 3)
     assertEqual(arr[0], "a")
     assertEqual(arr[1], "b")
@@ -256,7 +256,7 @@ fn test_string_array() {
 
 @test
 fn test_mixed_string_array() {
-    var arr = JSON.parse<Array<string>>("[\"hello\", \"世界\", \"🎉\"]")
+    var arr = try! JSON.parse<Array<string>>("[\"hello\", \"世界\", \"🎉\"]")
     assertEqual(len(arr), 3)
     assertEqual(arr[0], "hello")
     assertEqual(arr[1], "世界")
@@ -266,7 +266,7 @@ fn test_mixed_string_array() {
 
 @test
 fn test_string_object_keys() {
-    var obj = JSON.parse<NamedCity>("{\"name\": \"Alice\", \"city\": \"北京\"}")
+    var obj = try! JSON.parse<NamedCity>("{\"name\": \"Alice\", \"city\": \"北京\"}")
     assertEqual(obj.name, "Alice")
     assertEqual(obj.city, "北京")
 }
@@ -274,9 +274,9 @@ fn test_string_object_keys() {
 @test
 fn test_unicode_object_keys() {
     // Unicode 键名
-    var obj = JSON.parseValue("{\"名字\": \"张三\", \"城市\": \"上海\"}")
+    var obj = try! JSON.parseValue("{\"名字\": \"张三\", \"城市\": \"上海\"}")
     // 通过 stringify 再 parse 验证
-    var jsonStr = JSON.stringify(obj)
+    var jsonStr = try! JSON.stringify(obj)
     assertEqual(jsonStr.contains("张三"), true)
     assertEqual(jsonStr.contains("上海"), true)
 }
@@ -285,30 +285,30 @@ fn test_unicode_object_keys() {
 
 @test
 fn test_stringify_escape_quote() {
-    var s = JSON.parse<string>("\"hello\\\"world\"")
-    var jsonStr = JSON.stringify(s)
+    var s = try! JSON.parse<string>("\"hello\\\"world\"")
+    var jsonStr = try! JSON.stringify(s)
     assertEqual(jsonStr.contains("hello"), true)
 }
 
 @test
 fn test_stringify_escape_backslash() {
-    var s = JSON.parse<string>("\"hello\\\\world\"")
-    var jsonStr = JSON.stringify(s)
+    var s = try! JSON.parse<string>("\"hello\\\\world\"")
+    var jsonStr = try! JSON.stringify(s)
     assertEqual(jsonStr.contains("hello"), true)
 }
 
 @test
 fn test_stringify_escape_newline() {
-    var s = JSON.parse<string>("\"hello\\nworld\"")
-    var jsonStr = JSON.stringify(s)
+    var s = try! JSON.parse<string>("\"hello\\nworld\"")
+    var jsonStr = try! JSON.stringify(s)
     assertEqual(jsonStr.contains("n"), true)
 }
 
 @test
 fn test_stringify_unicode() {
     var s = "你好"
-    var jsonStr = JSON.stringify(s)
+    var jsonStr = try! JSON.stringify(s)
     // 可能是直接输出或 \uXXXX 格式
-    var parsed = JSON.parse<string>(jsonStr)
+    var parsed = try! JSON.parse<string>(jsonStr)
     assertEqual(parsed, s)
 }

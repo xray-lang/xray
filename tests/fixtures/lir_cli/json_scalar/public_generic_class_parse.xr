@@ -1,0 +1,59 @@
+var constructed = 0
+
+@derive(JSON)
+class Parcel {
+    title: string
+    id: i64
+
+    init(id: i64, title: string) {
+        constructed = constructed + 1
+        this.title = title + "!"
+        this.id = id + 1
+    }
+}
+
+@derive(JSON)
+class Receipt {
+    title: string
+    id: i64
+
+    init(id: i64, title: string) {
+        constructed = constructed + 1
+        this.title = title + "?"
+        this.id = id + 100
+    }
+}
+
+fn read<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text)
+}
+
+fn readPolicy<T: JSON.Decodable>(unknown: JSON.UnknownFields, text: string) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text: text, unknown: unknown)
+}
+
+fn refuse(text: string) {
+    try { read<Parcel>(text) }
+    catch (error: JSON.ParseError) { print(error) }
+    print(constructed)
+}
+
+fn testClass() {
+    const second: Receipt = try! readPolicy(unknown: JSON.UnknownFields.Ignore,
+        text: "{\"title\":\"猫\",\"extra\":[],\"id\":2}")
+    print(second.title)
+    print(second.id)
+    print(constructed)
+    refuse("{\"title\":\"present\",\"id\":false}")
+    refuse("{\"title\":\"present\"}")
+    refuse("{\"title\":\"present\",\"id\":4,\"extra\":0}")
+    refuse("{\"title\":\"present\",\"id\":4,\"\\u0069d\":5}")
+    refuse("{\"title\":\"present\",\"id\":9223372036854775808}")
+    refuse("{\"title\":\"present\",\"id\":4} trailing")
+}
+
+const first = try! read<Parcel>("{\"id\":7,\"title\":\"雪\"}")
+print(first.title)
+print(first.id)
+print(constructed)
+testClass()

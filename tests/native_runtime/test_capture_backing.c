@@ -10,6 +10,7 @@
  *   Tests keep real owners across creator retirement and root failures, without
  *   a callable executor, compiler pool or heap allocation for frame closures.
  */
+#include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_capture_backing.h"
 #include "slot_support.h"
 #include "base/xmalloc.h"
@@ -458,7 +459,122 @@ static void empty_and_deep_environments(void) {
     fixture_done(&f);
     puts("empty environment and 100000 escaping capture links retire on the default stack");
 }
+typedef struct CapturedJson {
+    uint8_t tag;
+    union { uint64_t bits; XrtManagedHeader *owner; } value;
+} CapturedJson;
+
+static XrtValuePlan *json_plan(Fixture *f, size_t variants) {
+    size_t at_zero = 0;
+    XrtValuePlan *boolean = plan_new(f, (XrtValuePlanSpec){.kind=XRT_VALUE_BOOL,.size=1,.alignment=1});
+    XrtValuePlan *integer = integer_plan(f);
+    XrtValuePlan *real = plan_new(f, (XrtValuePlanSpec){.kind=XRT_VALUE_F64,.size=8,.alignment=8});
+    XrtValuePlan *string = plan_new(f, (XrtValuePlanSpec){.kind=XRT_VALUE_STRING,.size=8,.alignment=8,
+        .owned_offsets=&at_zero,.owned_count=1});
+    XrtValuePlan *container = plan_new(f, (XrtValuePlanSpec){.kind=XRT_VALUE_JSON_CONTAINER,.size=8,.alignment=8,
+        .owned_offsets=&at_zero,.owned_count=1});
+    XrtValuePlan *types[] = {boolean, integer, real, string, container, container};
+    XrtValueSlotSpec fields[XR_XIR_JSON_ARM_COUNT - 1] = {0};
+    XrtValueSumVariantSpec layout[XR_XIR_JSON_ARM_COUNT] = {0};
+    for (size_t arm = 1; arm < variants; ++arm) {
+        fields[arm - 1] = (XrtValueSlotSpec){.type=types[arm - 1],.offset=offsetof(CapturedJson,value)};
+        layout[arm] = (XrtValueSumVariantSpec){.field_begin=arm - 1,.field_count=1};
+    }
+    XrtValuePlan *plan = plan_new(f, (XrtValuePlanSpec){.kind=XRT_VALUE_SUM,.size=sizeof(CapturedJson),
+        .alignment=alignof(CapturedJson),.dynamic_owners=true,.json_scalar=true,
+        .fields=fields,.field_count=variants - 1,.sum={.variants=layout,.variant_count=variants,.tag_size=1,
+            .payload_offset=offsetof(CapturedJson,value)}});
+    xrt_value_plan_drop(container); xrt_value_plan_drop(string); xrt_value_plan_drop(real);
+    xrt_value_plan_drop(integer); xrt_value_plan_drop(boolean);
+    return plan;
+}
+
+static void tagged_json_captures(void) {
+    typedef struct Snapshot {
+        CapturedJson scalar;
+        XrtManagedHeader *map;
+        FnBits previous;
+        CapturedJson text, array;
+    } Snapshot;
+    Fixture f;
+    fixture_init(&f, SIZE_MAX, true);
+    XrtValuePlan *integer = integer_plan(&f), *map = map_plan(&f), *signature = signature_plan(&f, integer);
+    XrtValuePlan *json = json_plan(&f, XR_XIR_JSON_ARM_COUNT), *shortened = json_plan(&f, XR_XIR_JSON_STRING_ARM + 1);
+    XrtValueSlotSpec captures[] = {
+        {.type=json,.offset=offsetof(Snapshot,scalar)}, {.type=map,.offset=offsetof(Snapshot,map)},
+        {.type=signature,.offset=offsetof(Snapshot,previous)},
+        {.type=json,.offset=offsetof(Snapshot,text)}, {.type=json,.offset=offsetof(Snapshot,array)}
+    };
+    size_t fixed[] = {offsetof(Snapshot,map), offsetof(Snapshot,previous) + offsetof(FnBits,owner)};
+    XrtValuePlanSpec spec = {.kind=XRT_VALUE_ENVIRONMENT,.size=sizeof(Snapshot),.alignment=alignof(Snapshot),
+        .dynamic_owners=true,.owned_count=sizeof(fixed) / sizeof(*fixed),.owned_offsets=fixed,
+        .captures=captures,.capture_count=sizeof(captures) / sizeof(*captures),
+        .entry={1,signature}};
+    XrtValuePlan *plan = NULL;
+    OK(xrt_value_plan_new(f.billing, &spec, &plan));
+    XrtCaptureType *type = type_new(&f, plan);
+    XrtValuePlan *empty_plan = plan_new(&f, (XrtValuePlanSpec){.kind=XRT_VALUE_ENVIRONMENT,.alignment=1,
+        .entry={2,signature}});
+    XrtCaptureType *empty_type = type_new(&f, empty_plan);
+    OK(SLOT_INTO(f.frame, 5, xrt_environment_create(empty_type, NULL, &slot_out)));
+    XrtManagedHeader *previous = borrow(&f, 5);
+    XrtManagedHeader *mapping = &make_map(&f, 1, 73)->managed;
+    OK(SLOT_INTO(f.frame, 2, xrt_string_backing_create(&f.types, "leaf", 4, 0, &slot_out)));
+    XrtManagedHeader *text = borrow(&f, 2);
+    const CapturedJson text_value = {.tag=XR_XIR_JSON_STRING_ARM,.value.owner=text};
+    XrtManagedOps *array_ops = NULL;
+    OK(xrt_array_backing_inline_bind(f.billing, json, &array_ops));
+    OK(SLOT_INTO(f.frame, 3, xrt_array_backing_inline_create(array_ops, &text_value, 1, 1, &slot_out)));
+    XrtManagedHeader *array = borrow(&f, 3);
+    Snapshot snapshot = {.scalar.tag=XR_XIR_JSON_I64_ARM,.scalar.value.bits=(uintptr_t)mapping,
+        .map=mapping,.previous={static_entry,previous + 1,previous},.text=text_value,
+        .array={.tag=XR_XIR_JSON_ARRAY_ARM,.value.owner=array}};
+    OK(SLOT_INTO(f.frame, 4, xrt_environment_create(type, &snapshot, &slot_out)));
+    XrtManagedHeader *environment = borrow(&f, 4);
+    CHECK(xr_signed_rc_read(&mapping->references) == 2 && xr_signed_rc_read(&text->references) == 3 &&
+        xr_signed_rc_read(&array->references) == 2 && xr_signed_rc_read(&previous->references) == 2);
+
+    XrtBillingStats before = xrt_billing_owner_stats(f.billing);
+    xrt_billing_owner_fail_after(f.billing, 0);
+    STATUS(SLOT_INTO(f.frame, 4, xrt_environment_create(type, &snapshot, &slot_out)), XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(f.billing, SIZE_MAX);
+    atomic_store(&array->references, INT32_MAX);
+    STATUS(SLOT_INTO(f.frame, 4, xrt_environment_create(type, &snapshot, &slot_out)), XRT_MANAGED_REFCOUNT);
+    CHECK(atomic_load(&array->references) == INT32_MAX);
+    atomic_store(&array->references, 2);
+    CHECK(borrow(&f, 4) == environment && xr_signed_rc_read(&mapping->references) == 2 &&
+        xr_signed_rc_read(&text->references) == 3 && xr_signed_rc_read(&array->references) == 2 &&
+        xr_signed_rc_read(&previous->references) == 2);
+    same_bill(&f, before);
+
+    XrtManagedHeader *held = NULL;
+    OK(xrt_managed_slot_take(f.frame, 4, &held));
+    CHECK(held == environment);
+    xrt_managed_ops_drop(array_ops);
+    xrt_capture_type_drop(&type);
+    xrt_capture_type_drop(&empty_type);
+    xrt_value_plan_drop(empty_plan);
+    xrt_value_plan_drop(plan); xrt_value_plan_drop(shortened); xrt_value_plan_drop(json);
+    xrt_value_plan_drop(signature); xrt_value_plan_drop(map); xrt_value_plan_drop(integer);
+    fixture_retire(&f);
+    CHECK(!atomic_load(&f.audit.finalized));
+    XrtEnvironmentBorrow view = {0};
+    OK(xrt_environment_borrow_owned(held, &view));
+    const Snapshot *stored = view.payload;
+    CHECK(stored->scalar.tag == XR_XIR_JSON_I64_ARM && stored->scalar.value.bits == (uintptr_t)mapping &&
+        stored->map == mapping && map_value((XrtMapBacking *)stored->map) == 73 &&
+        stored->previous.owner == previous && stored->previous.environment == previous + 1 &&
+        stored->text.tag == XR_XIR_JSON_STRING_ARM && stored->text.value.owner == text &&
+        stored->array.tag == XR_XIR_JSON_ARRAY_ARM && stored->array.value.owner == array);
+    CHECK(xr_signed_rc_read(&mapping->references) == 1 && xr_signed_rc_read(&text->references) == 2 &&
+        xr_signed_rc_read(&array->references) == 1 && xr_signed_rc_read(&previous->references) == 1);
+    xrt_managed_drop(held);
+    CHECK(atomic_load(&f.audit.finalized) == 1);
+    puts("sealed JSON captures select live arms and retire after creator release");
+}
+
 int main(void) {
     identity_cells(); cross_root_cell_guard(); creator_retirement(); owned_environment_context(); failures_and_pending(); actual_payload_quota(); empty_and_deep_environments();
+    tagged_json_captures();
     puts("escaping environment and necessary Cell kernel passed"); return 0;
 }

@@ -94,7 +94,9 @@ static XrLirStatus rebuild_declarations(Rebuild *c, uint32_t count) {
             .parameters = view.parameter_types, .parameter_count = view.parameter_count,
             .result = view.result, .kind = view.kind, .extern_kind = view.extern_kind, .error = view.error,
             .package_main_only = view.package_main_only,
+            .package_pinned = view.package_pinned,
             .package_blocks = view.package_blocks,
+            .generator = view.generator,
             .callable_parameters=view.callable_parameters, .callable_parameter_count=view.callable_parameter_count,
             .consumed_parameters=view.consumed_parameters, .consumed_parameter_count=view.consumed_parameter_count,
             .initializer_module=view.initializer_module, .cleanup_owner=view.cleanup_owner};
@@ -104,6 +106,7 @@ static XrLirStatus rebuild_declarations(Rebuild *c, uint32_t count) {
             const XrLirFunctionData *input = &c->input->functions[function.id - 1];
             output->strict_utf8 = input->strict_utf8;
             output->test_error_boundary = input->test_error_boundary;
+            output->test_deadline_guarded = input->test_deadline_guarded;
         }
         if (status == XR_LIR_OK)
             status = lir_copy_array_signature(c->input, function, c->functions[function.id]);

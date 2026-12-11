@@ -1,0 +1,20 @@
+enum Failure { Bad }
+fn boom(n: i64) -> i64 { return 100 / n }
+// The gate never opens, so this member can only end by the scope's cancellation.
+fn bad(gate: Receiver<i64>) throws(Failure) -> i64 {
+    gate.recv()
+    throw Failure.Bad
+}
+fn run() throws(Failure) {
+    const (tx, rx) = Channel<i64>(1)
+    scope {
+        go bad(rx)
+        go boom(0)
+    }
+    tx.send(1)
+}
+fn main() {
+    try { run(); print("joined") } catch (e: Failure) { print("bad") }
+    print("unreachable")
+}
+main()

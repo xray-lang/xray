@@ -23,7 +23,7 @@
   },
   "009-8-error-handling-example-005": {
     "fence": "xray @error=E0334",
-    "code": "enum NetErr { Failed }\nfn work() throws(NetErr) { throw NetErr.Failed }\nfn main() {\n    try { work() } catch (NetErr) { print(\"failed\") } // error: use catch (e: NetErr)\n}\ntry main()"
+    "code": "enum NetErr { Failed }\nfn work() throws(NetErr) { throw NetErr.Failed }\nfn main() {\n    try { work() } catch (NetErr) { print(\"failed\") } // error: use catch (e: NetErr)\n}\nmain()"
   },
   "009-8-error-handling-example-006": {
     "fence": "xray @fragment",
@@ -35,20 +35,16 @@
   },
   "009-8-error-handling-example-008": {
     "fence": "xray @fragment",
-    "code": "var task = go fetch(url)\nvar value = try await task\nvar outcome = task.awaitResult()"
+    "code": "var task = go fetch(url)\nvar value = await task\nvar outcome = task.awaitResult()"
   },
   "009-8-error-handling-example-009": {
     "fence": "xray @run",
-    "code": "enum ParseErr { Empty }\nfn parse(s: string) throws(ParseErr) -> i64 {\n    if (len(s) == 0) { throw ParseErr.Empty }\n    return 42\n}\nfn forward(s: string) throws(ParseErr) -> i64 { return try parse(s) }\nfn main() throws(ParseErr) {\n    print(try forward(\"ok\"))\n    print((try? parse(\"\")) ?? 8080)\n    print(try! parse(\"ok\"))\n}\ntry main()",
+    "code": "enum ParseErr { Empty }\nfn parse(s: string) throws(ParseErr) -> i64 {\n    if (len(s) == 0) { throw ParseErr.Empty }\n    return 42\n}\nfn forward(s: string) throws(ParseErr) -> i64 { return parse(s) }\nfn main() throws(ParseErr) {\n    print(forward(\"ok\"))\n    print((try? parse(\"\")) ?? 8080)\n    print(try! parse(\"ok\"))\n}\nmain()",
     "output": "42\n8080\n42\n"
-  },
-  "009-8-error-handling-example-010": {
-    "fence": "xray @error=E0330",
-    "code": "enum Failure { Bad }\nfn fail() throws(Failure) { throw Failure.Bad }\nfn main() throws(Failure) { fail() } // error: missing try\ntry main()"
   },
   "009-8-error-handling-example-011": {
     "fence": "xray @error=E0331",
-    "code": "enum Failure { Bad }\nfn fail() throws(Failure) { throw Failure.Bad }\nfn caller() { try fail() } // error: undeclared escaping error\nfn main() { caller() }\ntry main()"
+    "code": "enum Failure { Bad }\nfn fail() throws(Failure) { throw Failure.Bad }\nfn caller() { fail() } // error: undeclared escaping error\nfn main() { caller() }\nmain()"
   },
   "error-panic-only": {
     "fence": "xray @id=error-panic-only @run",
@@ -60,7 +56,7 @@
   },
   "009-8-error-handling-example-014": {
     "fence": "xray @error=E0336",
-    "code": "fn add(a: i64, b: i64) -> i64 { return a + b }\nfn worker() -> i64 { return 1 }\nfn main() {\n    print(try add(1, 2))   // error: redundant try\n    var t = go worker()\n    print(try await t)     // error: redundant try, the task cannot fail\n}\nmain()"
+    "code": "fn add(a: i64, b: i64) -> i64 { return a + b }\nfn worker() -> i64 { return 1 }\nfn main() {\n    print(try? add(1, 2))   // error: redundant try\n    var t = go worker()\n    print(try! await t)     // error: redundant try, the task cannot fail\n}\nmain()"
   },
   "009-8-error-handling-example-015": {
     "fence": "xray @fragment",
@@ -108,11 +104,11 @@
   },
   "009-8-error-handling-example-019": {
     "fence": "xray @fragment",
-    "code": "fn fetch(url: string) throws(IoErr | FetchErr) -> string {\n    var conn = try open(url)\n    defer { conn.close() }                   // 无论后续如何，conn 一定关闭\n\n    var data = try conn.read()\n    if (len(data) == 0) {\n        throw FetchErr.Empty                 // defer 仍执行\n    }\n    return data\n}",
+    "code": "fn fetch(url: string) throws(IoErr | FetchErr) -> string {\n    var conn = open(url)\n    defer { conn.close() }                   // 无论后续如何，conn 一定关闭\n\n    var data = conn.read()\n    if (len(data) == 0) {\n        throw FetchErr.Empty                 // defer 仍执行\n    }\n    return data\n}",
     "trivia": {
       "en": {
-        "32": "                   // conn is guaranteed to close\n\n    ",
-        "55": "                 // defer still runs\n    "
+        "31": "                   // conn is guaranteed to close\n\n    ",
+        "53": "                 // defer still runs\n    "
       }
     }
   },
@@ -123,7 +119,7 @@
   },
   "009-8-error-handling-example-021": {
     "fence": "xray @error=E0387",
-    "code": "enum CloseErr { Failed }\nfn close() throws(CloseErr) { throw CloseErr.Failed }\nfn main() {\n    defer { try close() } // error: error escapes cleanup\n}\ntry main()"
+    "code": "enum CloseErr { Failed }\nfn close() throws(CloseErr) { throw CloseErr.Failed }\nfn main() {\n    defer { close() } // error: error escapes cleanup\n}\nmain()"
   },
   "009-8-error-handling-example-022": {
     "fence": "xray @run",

@@ -1,0 +1,27 @@
+var table: Map<string, JSON.Value> = {"first": 1, "old": 2, "关闭": false, "minus": -0.0, "empty": null}
+print(table.delete("old"))
+table.set("first", 9007199254740993)
+const keys = table.keys()
+const values = table.values()
+table.clear()
+print(len(table))
+print(len(keys))
+print(len(values))
+print(keys[0])
+print(values[0])
+print(keys[1])
+print(values[1])
+print(keys[2])
+print(values[2])
+print(keys[3])
+print(JSON.isNull(values[3]))
+
+fn snapshot() -> Array<JSON.Value> {
+    const object: JSON.Object = {"value": 42}
+    return object.values()
+}
+
+print(snapshot()[0])
+const empty = Map<string, JSON.Value>()
+print(len(empty.keys()))
+print(len(empty.values()))

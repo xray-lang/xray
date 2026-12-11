@@ -1,0 +1,34 @@
+enum Level { Normal, Urgent }
+enum Only { Arm }
+enum Fault { Received }
+
+fn pair(level: Level) -> (Level, string, bool, Only, i64) {
+    const message = level == Level.Urgent ? "雪" : "猫"
+    return (level, message + "!", true, Only.Arm, 712)
+}
+
+fn read(row: (Level, string, bool, Only, i64)) {
+    print(row.0 == Level.Urgent)
+    print(row.1)
+    print(row.2)
+    print(row.3 == Only.Arm)
+    print(row.4)
+}
+
+fn check(fail: bool) throws(Fault) -> i64 {
+    if (fail) { throw Fault.Received }
+    return 5
+}
+
+fn errorPair(error: Fault) -> (Fault, bool) { return (error, true) }
+
+fn verify() {
+    const retained = pair(Level.Urgent)
+    read(retained)
+    read(pair(Level.Normal))
+    print(retained.1)
+    try { check(true) } catch (error: Fault) {
+        print(errorPair(error).0 == Fault.Received)
+    }
+}
+verify()

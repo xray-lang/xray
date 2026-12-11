@@ -1,0 +1,80 @@
+var trace = ""
+
+export fn recordText(text: string) -> string {
+    trace = trace + "t"
+    return text
+}
+
+export fn observedTrace() -> string {
+    return trace
+}
+
+@derive(JSON)
+export class Item {
+    title: string
+
+    init(title: string) {
+        trace = trace + title
+        this.title = title + "!"
+    }
+}
+
+@derive(JSON)
+export class Branch {
+    item: Item?
+    marker: i64
+
+    init(marker: i64, item: Item?) {
+        trace = trace + "m"
+        this.item = item
+        this.marker = marker
+    }
+}
+
+@derive(JSON)
+export class Envelope {
+    branch: Branch?
+    seal: i64
+
+    init(seal: i64, branch: Branch?) {
+        trace = trace + "z"
+        this.branch = branch
+        this.seal = seal
+    }
+}
+
+fn defaultPolicy() -> JSON.UnknownFields {
+    trace = trace + "p"
+    return JSON.UnknownFields.Ignore
+}
+
+export struct Report {
+    id: i64
+}
+
+fn leaf<T: JSON.Decodable, W: JSON.Encodable>(text: string, witness: W, unknown: JSON.UnknownFields)
+    throws(JSON.ParseError) -> T {
+    trace = trace + "l"
+    return JSON.parse<T>(text, unknown)
+}
+
+fn middle<W: JSON.Encodable, T: JSON.Decodable>(text: string, witness: W, unknown: JSON.UnknownFields)
+    throws(JSON.ParseError) -> T {
+    trace = trace + "q"
+    return leaf<T, W>(text, witness, unknown)
+}
+
+export fn readBound<T: JSON.Decodable, W: JSON.Encodable>(text: string, witness: W,
+    unknown: JSON.UnknownFields = defaultPolicy()) throws(JSON.ParseError) -> T {
+    return middle<W, T>(text, witness, unknown)
+}
+
+export fn parseNestedBeforeRetirement(text: string) throws(JSON.ParseError) -> i64 {
+    const value = readBound<Envelope, bool>(text, true)
+    return value.seal
+}
+
+export fn parseRecordBeforeRetirement(text: string) throws(JSON.ParseError) -> i64 {
+    const value = readBound<Report, bool>(text, true)
+    return value.id
+}

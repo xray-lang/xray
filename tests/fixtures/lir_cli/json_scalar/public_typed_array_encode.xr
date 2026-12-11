@@ -1,0 +1,33 @@
+struct Sample {
+    title: string
+    revision: i64
+}
+
+fn encodeNumbers(values: Array<f64>) throws(JSON.EncodeError) -> string {
+    return JSON.stringify(values)
+}
+
+fn verify() {
+    const words: Array<string> = ["hello", "北京", ""]
+    print(try! JSON.stringify<Array<string>>(words))
+    print(JSON.kindOf(JSON.value(words)))
+    print(words[1])
+
+    const empty: Array<string> = []
+    print(try! JSON.stringify(empty))
+    const counts: Array<i64> = [1, -2, 0]
+    print(try! JSON.stringify(counts))
+    const samples: Array<Sample> = [Sample{title: "entry", revision: 9}, Sample{title: "雪", revision: 0}]
+    print(try! JSON.stringify(samples))
+
+    const infinity = f64.tryParse("1e400")!
+    var caught = false
+    try { encodeNumbers([0.0, infinity]) } catch (error: JSON.EncodeError) {
+        print(error == JSON.EncodeError.NonFiniteNumber)
+        caught = true
+    }
+    assert(caught)
+    print(try! encodeNumbers([1.25, -2.5]))
+}
+
+verify()

@@ -1,0 +1,67 @@
+import parallel
+import { ParallelError } from parallel
+
+const initialized = Atomic<i64>(0)
+const entered = Atomic<i64>(0)
+const invalid = Atomic<i64>(0)
+const visits = Atomic<i64>(0)
+const stateSum = Atomic<i64>(0)
+
+nosuspend fn initialize(lane: i64) -> i64 {
+    initialized.add(1, Ordering.Relaxed)
+    return 10 + lane
+}
+
+nosuspend fn visit(state: i64, index: i64) {
+    if (index == 0 || index == 512) {
+        entered.add(1, Ordering.Relaxed)
+        while (entered.load(Ordering.Relaxed) < 2) {}
+    }
+    if (state != (index < 512 ? 10 : 11)) {
+        invalid.add(1, Ordering.Relaxed)
+    }
+    visits.add(1, Ordering.Relaxed)
+}
+
+nosuspend fn countState(state: i64, index: i64) {
+    stateSum.add(state, Ordering.Relaxed)
+}
+
+fn exercise() {
+    const options = parallel.Options(99)
+    const plan = try! parallel.Plan<i64>(options, initialize)
+    print(initialized.load(Ordering.Relaxed))
+
+    try! plan.forEach(0..1024, visit)
+    entered.store(0, Ordering.Relaxed)
+    try! plan.forEach(0..1024, visit)
+    print(initialized.load(Ordering.Relaxed))
+    print(entered.load(Ordering.Relaxed))
+    print(invalid.load(Ordering.Relaxed))
+    print(visits.load(Ordering.Relaxed))
+
+    try! plan.forEach(41..41, countState)
+    options.workers = -1
+    try {
+        plan.forEach(17..18, countState)
+    } catch (error: ParallelError) {
+        assert(error == ParallelError.NegativeWorkers)
+        print("negative workers")
+    }
+    print(stateSum.load(Ordering.Relaxed))
+
+    options.workers = 1
+    try! plan.forEach(100..1124, countState)
+    print(stateSum.load(Ordering.Relaxed))
+
+    plan.close()
+    plan.close()
+    try {
+        plan.forEach(0..0, countState)
+    } catch (error: ParallelError) {
+        assert(error == ParallelError.ClosedPlan)
+        print("closed")
+    }
+}
+
+exercise()

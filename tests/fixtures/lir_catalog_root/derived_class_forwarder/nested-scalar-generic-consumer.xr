@@ -1,0 +1,52 @@
+import {read, relay} from "./generic-forward"
+
+fn boolRows() {
+    var rows = try! read<Array<Array<bool>>>("[[],[true,false]]")
+    print(len(rows[0]))
+    print(rows[1][0])
+    print(rows[1][1])
+    try {
+        rows = read<Array<Array<bool>>>("[[false],[1]]", JSON.UnknownFields.Ignore)
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+    print(rows[1][0])
+}
+
+fn floatRows() {
+    const rows = try! relay<i64, Array<Array<f64>>>(1, "[[4,-0.0],[],[0.125]]")
+    print(rows[0][0])
+    print(1.0 / rows[0][1] < 0.0)
+    print(rows[2][0])
+    try {
+        read<Array<Array<f64>>>("[[1.25],[1e999]]")
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+}
+
+fn stringRows() {
+    const rows = try! read<Array<Array<string>>>("[[],[\"雪\",\"a\\u0000b\"],[\"\"]]")
+    print(len(rows[0]))
+    print(rows[1][0])
+    print(len(rows[1][1]))
+    print(rows[2][0] == "")
+    const absent = try! read<Array<Array<string>>?>(" null ")
+    print(absent == null)
+    const empty = try! read<Array<Array<string>>?>("[]")
+    print(len(empty!))
+    try {
+        read<Array<Array<string>>?>("[[\"first\"],[\"late\"],]")
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+    try {
+        read<Array<Array<string>>>("[[0],[{\"a\":null,\"\\u0061\":false}]]")
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+}
+
+boolRows()
+floatRows()
+stringRows()

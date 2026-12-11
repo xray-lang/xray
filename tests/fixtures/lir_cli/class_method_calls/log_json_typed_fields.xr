@@ -1,0 +1,41 @@
+import log
+import { LogFormat } from log
+
+fn verify() {
+    log.setFormat(LogFormat.JSON)
+    const infinity = f64.tryParse("1e400")!
+    var rejected = false
+    try {
+        log.info("never published", {"value": infinity})
+    } catch (error: JSON.EncodeError) {
+        rejected = error == JSON.EncodeError.NonFiniteNumber
+    }
+    assert(rejected)
+    print("encode rejected")
+    try! log.info("\"quoted\" 红", {"count": 4})
+
+    rejected = false
+    try {
+        const invalid = log.child({"bad": infinity})
+        invalid.info("never published")
+    } catch (error: JSON.EncodeError) {
+        rejected = error == JSON.EncodeError.NonFiniteNumber
+    }
+    assert(rejected)
+    print("child rejected")
+
+    const child = try! log.child({"module": "网络"})
+    const values: JSON.Object = {"elapsed": 2}
+    rejected = false
+    try {
+        child.info("never published", {"bad": infinity})
+    } catch (error: JSON.EncodeError) {
+        rejected = error == JSON.EncodeError.NonFiniteNumber
+    }
+    assert(rejected)
+    print("fields rejected")
+    try! child.info("ready", values)
+    assert(JSON.get<i64>(values, ["elapsed"]) == 2)
+}
+
+verify()

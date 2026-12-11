@@ -23,6 +23,7 @@
  * go fn() { block }()                - Inline closure call
  * go(name: "xxx") fn()              - Named coroutine
  * go(main) fn()                     - Main-domain coroutine
+ * go(pinned) fn()                   - Coroutine on a thread of its own
  */
 /*
  * Internal: parse go expression body with explicit link_mode.
@@ -34,6 +35,8 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
     int line = parser->previous.line;  // go keyword already consumed
     char *name = NULL;                 // Coroutine name (optional, owned heap)
     bool main_domain = false;
+    bool background = false;
+    bool pinned = false;
 
     // Check if has option parameters go(name: "xxx")
     if (xr_parser_check(parser, TK_LPAREN)) {
@@ -46,7 +49,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
         do {
             if (!xr_parser_check(parser, TK_NAME)) {
                 do {
-                    xr_parser_error_expected_name(parser, "expected go option (name or main)");
+                    xr_parser_error_expected_name(parser, "expected go option (name, main, pinned or background)");
                     if (!xr_parser_healthy(parser)) return NULL;
                 } while (0);
                 goto fail;
@@ -62,7 +65,27 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
                 main_domain = true;
                 xr_parser_advance(parser);
                 if (!xr_parser_healthy(parser)) return NULL;
+            } else if (opt_name.length == 6 && xr_parser_compare_bytes(parser, opt_name.start, "pinned", 6) == 0) {
+                if (pinned) {
+                    xr_parser_error_at_current(parser, "duplicate pinned option on go");
+                    return NULL;
+                }
+                pinned = true;
+                xr_parser_advance(parser);
+                if (!xr_parser_healthy(parser)) return NULL;
+            } else if (opt_name.length == 10 && xr_parser_compare_bytes(parser, opt_name.start, "background", 10) == 0) {
+                if (background) {
+                    xr_parser_error_at_current(parser, "duplicate background option on go");
+                    return NULL;
+                }
+                background = true;
+                xr_parser_advance(parser);
+                if (!xr_parser_healthy(parser)) return NULL;
             } else if (opt_name.length == 4 && xr_parser_compare_bytes(parser, opt_name.start, "name", 4) == 0) {
+                if (name) {
+                    xr_parser_error_at_current(parser, "duplicate name option on go");
+                    return NULL;
+                }
                 do {
                     xr_parser_advance(parser);
                     if (!xr_parser_healthy(parser)) return NULL;
@@ -119,7 +142,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
                 name = str_copy;
             } else {
                 do {
-                    xr_parser_error(parser, "go(...) only supports name: and main options");
+                    xr_parser_error(parser, "go(...) only supports name:, main, pinned and background options");
                     if (!xr_parser_healthy(parser)) return NULL;
                 } while (0);
                 goto fail;
@@ -132,6 +155,11 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
                 if (!xr_parser_healthy(parser)) return NULL;
             } while (0);
             goto fail;
+        }
+        /* The main thread is the one thread main tasks share. */
+        if (main_domain && pinned) {
+            xr_parser_error_at_previous(parser, "go(main) already runs on the main thread; drop pinned");
+            return NULL;
         }
     }
 
@@ -167,7 +195,11 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
     }
 
     AstNode *go = xr_ast_go_expr(parser->compiler_session, expr, name, link_mode, line);
-    if (go) go->as.go_expr.main_domain = main_domain;
+    if (go) {
+        go->as.go_expr.main_domain = main_domain;
+        go->as.go_expr.background = background;
+        go->as.go_expr.pinned = pinned;
+    }
     return go;
 
 fail:
@@ -197,10 +229,11 @@ AstNode *xr_parse_await_expr(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_await_expr: NULL parser");
     if (xr_parser_check(parser, TK_TRY)) {
-        xr_parser_error_at_current(parser, "write 'try await', not 'await try'");
+        xr_parser_error_at_current(parser, "write 'await t' to propagate, 'try? await t' for an optional result, or 'try! await t' to assert success");
         return NULL;
     }
     int line = parser->previous.line;  // await keyword already consumed
+    int column = parser->previous.column;
 
     // Check if has timeout parameter await(timeout: N)
     AstNode *timeout = NULL;
@@ -340,8 +373,10 @@ AstNode *xr_parse_await_expr(Parser *parser) {
         }
     }
 
-    return xr_ast_await_expr(parser->compiler_session, expr, timeout, into, is_any, is_all,
-                             is_any_success, line);
+    AstNode *node = xr_ast_await_expr(parser->compiler_session, expr, timeout, into, is_any, is_all,
+                                      is_any_success, line);
+    if (node) node->column = column;
+    return node;
 }
 
 /*

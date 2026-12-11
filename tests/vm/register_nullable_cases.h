@@ -7,11 +7,12 @@
  * register_nullable_cases.h - Hostile type and operation metadata stays closed
  */
 #include "register_nullable_fixture.h"
+#include "shared/xnative_declaration.h"
 
 static void test_raw_nullable_boundaries(void) {
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK);
-    for (uint32_t scenario = 0; scenario < 10; ++scenario) {
+    for (uint32_t scenario = 0; scenario < 13; ++scenario) {
         RawNullableFixture f;
         raw_nullable_fixture(&f);
         if (scenario == 1) f.types[0].element = XR_POD_SCALAR_COUNT;
@@ -23,6 +24,12 @@ static void test_raw_nullable_boundaries(void) {
         if (scenario == 7) f.accesses[0].result.index = 1;
         if (scenario == 8) { f.function.code = f.code + 1; f.function.code_count = 2; }
         if (scenario == 9) f.types[0].physical.size = UINT32_MAX;
+        if (scenario == 10) f.accesses[0] = (XrRbcAggregateAccess){
+            .operation=XR_RBC_NULLABLE_IDENTITY, .slot=XR_NATIVE_CALLABLE_OS_GETPID};
+        if (scenario == 11) f.accesses[1] = (XrRbcAggregateAccess){
+            .operation=XR_RBC_NULLABLE_IDENTITY, .slot=XR_NATIVE_CALLABLE_OS_UID, .destination=1};
+        if (scenario == 12) f.accesses[0] = (XrRbcAggregateAccess){
+            .operation=XR_RBC_NULLABLE_IDENTITY, .slot=XR_NATIVE_CALLABLE_OS_GID, .window=1};
         XrRbcExecution *execution = NULL;
         uint64_t seed = 7;
         XrRbcStatus status = xr_rbc_module_prepare(&f.module, 0, &seed, 1, locations, &execution);

@@ -94,6 +94,27 @@ static XrXirStatus source_local_json_parse(SourceContext *ctx, XrXirConstruction
     return xir_json_codec_site_attach(owned, site);
 }
 
+static XrXirStatus source_json_record_readers_attach(SourceContext *ctx, XrXirConstruction *owned) {
+    if (!ctx->json_record_readers) return XR_XIR_OK;
+    XrXirJsonRecordReader *rows = source_alloc(ctx, ctx->function_count, sizeof(*rows));
+    if (!rows) return ctx->diagnostic.status;
+    for (const SourceJsonRecordReader *reader = ctx->json_record_readers; reader; reader = reader->next) {
+        if (!source_request_poll(ctx, NULL)) return ctx->diagnostic.status;
+        if (reader->function >= ctx->function_count) return XR_XIR_BAD_STRUCTURE;
+        XrXirJsonRecordReader *row = &rows[reader->function];
+        if (row->result && (row->module != reader->module || row->result != reader->result)) return XR_XIR_BAD_STRUCTURE;
+        *row = (XrXirJsonRecordReader){reader->module,reader->function,reader->result};
+    }
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < ctx->function_count; ++i) {
+        if (!(i % 64) && !source_request_poll(ctx, NULL)) return ctx->diagnostic.status;
+        if (rows[i].result) rows[count++] = rows[i];
+    }
+    XrXirStatus status = xir_json_record_readers_attach(owned, rows, count, ctx->request);
+    source_release_private(rows);
+    return status;
+}
+
 static bool source_construction_prepare(SourceContext *ctx) {
     if (ctx->construction)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source construction owner was already published");
@@ -142,6 +163,7 @@ static bool source_construction_prepare(SourceContext *ctx) {
         }
         if (unit->has_json_parse) status = xir_json_codec_site_attach(owned, unit->json_parse);
     }
+    if (status == XR_XIR_OK) status = source_json_record_readers_attach(ctx, owned);
     if (status == XR_XIR_OK) ctx->construction = owned;
     else xr_xir_compile_construction_free(owned);
     return status==XR_XIR_OK || source_fail(ctx,NULL,status,"source construction ownership failed");
@@ -452,10 +474,54 @@ static void source_field_borrow_explain(SourceContext *ctx, const XrXirModule *m
     }
 }
 
+/* Names the calls from an unpinned GO target down to the pinned function
+ * that needs a thread of its own, so the reader sees which call to move. */
+static void source_pinned_explain(SourceContext *ctx, const XrXirModule *module,
+    const XrXirEffects *effects, const XrXirDiagnostic *location) {
+    const XrXirFunction *site = &module->functions[location->function];
+    if (location->instruction >= site->instruction_count) return;
+    uint64_t target = (uint64_t)site->instructions[location->instruction].immediate;
+    if (target >= module->function_count) return;
+    XrXirRootCauseTrace *trace = NULL;
+    if (xr_xir_compile_root_cause_trace_copy(&ctx->compile, effects, (uint32_t)target, &trace) != XR_XIR_OK) return;
+    uint32_t count = 0;
+    const XrXirRootCauseStep *steps = xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_PINNED, &count);
+    char message[512];
+    size_t used = 0;
+    bool fits = steps && count &&
+        source_format(ctx, message, sizeof(message), "GO target needs a pinned thread: ") == XR_DIAG_OK;
+    if (fits) used = strlen(message);
+    uint32_t previous = UINT32_MAX;
+    for (uint32_t s = 0; fits && s < count; ++s) {
+        uint32_t f = steps[s].function;
+        if (f == previous) continue;
+        if (f >= module->function_count) { fits = false; break; }
+        const XrXirFunction *step = &module->functions[f];
+        fits = source_format(ctx, message + used, sizeof(message) - used, "%s`%.*s`",
+            previous == UINT32_MAX ? "" : " -> ", (int)step->name_length, step->name) == XR_DIAG_OK;
+        if (fits) used += strlen(message + used);
+        previous = f;
+    }
+    bool native = fits && steps[count - 1].cause == XR_XIR_ROOT_CAUSE_NATIVE;
+    if (fits)
+        fits = source_format(ctx, message + used, sizeof(message) - used, native ?
+            " is a pinned foreign function; start the task with go(pinned)" :
+            " calls a pinned callable; start the task with go(pinned)") == XR_DIAG_OK;
+    xr_xir_compile_root_cause_trace_free(trace);
+    if (!fits) return;
+    ctx->module = ctx->bodies[location->function].module;
+    source_fail(ctx, ctx->bodies[location->function].node, XR_XIR_BAD_TYPE, message);
+}
+
 /* Diagnostic text is copied before the immutable numeric owner is released. */
 static void source_effect_explain(void *context, const XrXirModule *module,
     const XrXirEffects *effects, const XrXirDiagnostic *location) {
     SourceContext *ctx = context;
+    if (ctx->diagnostic.status == XR_XIR_OK && location->reason == XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED &&
+        location->function < module->function_count) {
+        source_pinned_explain(ctx, module, effects, location);
+        return;
+    }
     if (ctx->diagnostic.status == XR_XIR_OK && location->reason == XR_XIR_DIAGNOSTIC_FIELD_BORROW &&
         location->function < module->function_count) {
         source_field_borrow_explain(ctx, module, effects, location);
@@ -547,6 +613,7 @@ static void source_effect_explain(void *context, const XrXirModule *module,
 
 #include "xxir_source_escape.inc.c"
 static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, XrXirStatus status) {
+    if (source_type_check_failure(ctx, location, status)) return;
     char message[128] = {0};
     /* A whole-missing set of coordinates told a reader nothing, so name it
      * plainly and keep the status, which still identifies the check family. */
@@ -569,6 +636,20 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "GO target requires the current instance root execution" :
         location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ?
         "GO target lacks proof for worker execution" :
+        location.reason == XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED ?
+        "GO target needs a pinned thread; start the task with go(pinned)" :
+        location.reason == XR_XIR_DIAGNOSTIC_THREAD_SUSPEND ?
+        "sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending" :
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_DIRECT ?
+        "a parallel batch requires a direct call so its callback can be checked" :
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK ?
+        "a parallel batch requires a known callback declaration" :
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT ?
+        "parallel callback must run on an ordinary worker without suspending, throwing or creating tasks" :
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE ?
+        "parallel callback captures must be immutable and Sendable" :
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE ?
+        "parallel.reduce combine requires a side-effect-free scalar function" :
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ?
         "function body's root execution effect exceeds its declared callable bound" :
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH ?
@@ -593,6 +674,8 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "E0382: ref of module binding conflicts with an unknown callee" :
         location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ?
         "borrow of shared storage may not cross a call or await that can suspend" :
+        location.reason == XR_XIR_DIAGNOSTIC_VIEW_UNAVAILABLE ?
+        "use of a mutable view requires a live exclusive loan on every incoming path" :
         location.reason == XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY ?
         "this view type is not supported here yet: parameters, results and local views accept only "
         "Slice<i64>, Slice<u8>, Ptr<u8> and MutPtr<u8>, and local views also MutSlice<i64> and MutSlice<u8>" :
@@ -608,10 +691,18 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         location.reason==XR_XIR_DIAGNOSTIC_TASK_CELL_CAPTURE;
     bool callable_location = location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED ||
         location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ||
+        location.reason == XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED ||
+        location.reason == XR_XIR_DIAGNOSTIC_THREAD_SUSPEND ||
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_DIRECT ||
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK ||
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT ||
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE ||
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE ||
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ||
         location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ||
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH;
-    if ((task_transfer || callable_location) &&
+    bool view_location=location.reason==XR_XIR_DIAGNOSTIC_VIEW_UNAVAILABLE;
+    if ((task_transfer || callable_location || view_location) &&
         location.function<ctx->function_count &&
         location.instruction<ctx->functions[location.function].instruction_count &&
         ctx->bodies[location.function].debug_points) {
@@ -719,6 +810,7 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
         source_implementations_bind(ctx) && source_generator_named_factories(ctx) &&
         source_class_implicit_stages(ctx,&first_implicit_stage,&last_implicit_stage) && build_bodies(ctx) &&
         source_class_implicit_stages_prepare(ctx,first_implicit_stage,last_implicit_stage) &&
+        source_prepare_generic_record_readers(ctx) &&
         source_binding_readers(ctx) && source_history_graph_commit(ctx) &&
         source_instance_literals_finish(ctx) && source_materialization_finish(ctx) && source_check_record_alignments(ctx) &&
         source_class_carriers(ctx) && source_local_errors_finish(ctx) && source_parameter_names_finish(ctx) && source_typed_body_finish(ctx) && source_effect_prepare(ctx) && source_construction_ready(ctx) && source_semantic_prepare(ctx) && source_lexical_prepare(ctx) && source_view_prepare(ctx) && source_lexical_refresh(ctx,NULL)) {

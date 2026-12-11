@@ -1,0 +1,42 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+
+fn compareCounts(value: Map<string, i64> | string) {
+    const direct = try! JSON.stringify(value)
+    assertEqual(direct, try! JSON.stringify(JSON.value(value)))
+    assertEqual(direct, try! forward(value))
+    assertEqual(direct, try! write(box(value)))
+    if (value is string) { print(value) }
+    else { print(value["雪"]) }
+    print(direct)
+}
+
+fn compareNames(value: string | Map<string, string>) {
+    const direct = try! JSON.stringify(value)
+    assertEqual(direct, try! JSON.stringify(JSON.value(value)))
+    assertEqual(direct, try! forward(value))
+    assertEqual(direct, try! write(box(value)))
+    if (value is string) { print(value) }
+    else { print(value.get("名")!) }
+    print(direct)
+}
+
+fn ordinary(value: bool | Map<string, string>) {
+    if (value is bool) { print(value) }
+    else { print(value.get("名")!) }
+}
+
+fn verify() {
+    var counts: Map<string, i64> = {"雪": 9007199254740993, "末": -2}
+    const original: string | Map<string, i64> = counts
+    counts.set("雪", -1)
+    counts.set("新", 5)
+    compareCounts(original)
+    compareCounts("两" + "幅")
+    compareCounts(counts)
+    const names: Map<string, string> = {"名": "冰" + "雪", "q\"": "line\nend"}
+    compareNames(names)
+    compareNames("空" + "名")
+    ordinary(false)
+    ordinary(names)
+}
+verify()

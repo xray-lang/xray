@@ -1,0 +1,3 @@
+import {Hidden, decode} from "./generic-forward"
+const raw = try! JSON.parseValue("{\"label\":\"private\"}")
+print(decode<Hidden?>(raw) == null)

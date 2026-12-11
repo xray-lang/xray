@@ -1,0 +1,34 @@
+struct ByteLanes align(16) {
+    private lanes: [u8; 16]
+    static fromLanes(values: [u8; 16]) -> ByteLanes {
+        return ByteLanes{lanes: copy values}
+    }
+    replace(index: i64, value: u8) -> ByteLanes {
+        var values = copy this.lanes
+        values[index] = value
+        return ByteLanes{lanes: values}
+    }
+    extract(index: i64) -> u8 { return this.lanes[index] }
+}
+fn main() {
+    var lanes: [u8; 16] = [7; 16]
+    const original = ByteLanes.fromLanes(lanes)
+    var i = 0
+    while (i < len(lanes)) {
+        lanes[i] = 31
+        i += 1
+    }
+    const changed = original.replace(15, 250)
+    print(lanes[0])
+    print(lanes[15])
+    print(original.extract(15))
+    print(changed.extract(15))
+    var longer: [u8; 17] = [2; 17]
+    longer[16] = 255
+    print(longer[0])
+    print(longer[16])
+    var wide: [u64; 2] = [1, 2]
+    wide[0] = 18446744073709551615
+    print(wide[0] == 18446744073709551615)
+}
+main()

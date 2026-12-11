@@ -1,0 +1,18 @@
+true
+true
+0
+2
+雪
+true
+[null, false, -9223372036854775808, 125.0, "南"]
+ParseError.OutOfRange
+ParseError.InvalidSyntax
+ParseError.InvalidSyntax
+ParseError.TypeMismatch
+ParseError.TypeMismatch
+ParseError.OutOfRange
+ParseError.DuplicateField
+ParseError.InvalidSyntax
+changed
+true
+2

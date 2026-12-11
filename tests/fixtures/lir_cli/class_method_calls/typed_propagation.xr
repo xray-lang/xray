@@ -1,0 +1,28 @@
+enum Rejected { Code { offset: i64 } }
+
+class Cursor {
+    offset: i64
+    init() { this.offset = 10 }
+
+    step(fail: bool) throws(Rejected) -> i64 {
+        this.offset += 1
+        if (fail) { throw Rejected.Code { offset: this.offset } }
+        return this.offset
+    }
+
+    twice(fail: bool) throws(Rejected) -> i64 {
+        const first = this.step(false)
+        return first + this.step(fail)
+    }
+}
+
+fn run(fail: bool) throws(Rejected) -> i64 {
+    var cursor = Cursor()
+    return (move cursor).twice(fail)
+}
+
+print(try! run(false))
+try { print(run(true)) }
+catch (e: Rejected) {
+    match (e) { Rejected.Code { offset } => print(offset) }
+}

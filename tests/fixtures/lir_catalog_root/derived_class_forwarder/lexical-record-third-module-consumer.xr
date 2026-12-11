@@ -1,0 +1,33 @@
+import {read, shadowRead} from "./generic-forward"
+import {PublicModel} from "./class-array-models"
+
+fn verify() {
+    const numbers = try! read<PublicModel<i64>>("{\"rows\":[[42],[]]}")
+    print(numbers.rows[0][0])
+    print(len(numbers.rows[1]))
+
+    const words = try! read<PublicModel<string>>(
+        "{\"rows\":[[\"竹\"],[]],\"ignored\":true}", JSON.UnknownFields.Ignore)
+    print(words.rows[0][0])
+    print(len(words.rows[1]))
+
+    try {
+        const result = read<PublicModel<string>>("{\"rows\":[[\"good\"],[false]]}")
+        print(len(result.rows))
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.TypeMismatch)
+        print(error)
+    }
+
+    try {
+        const result = shadowRead<PublicModel<string>>("{\"rows\":[[\"accepted by the ordinary parser\"]]}")
+        print(len(result.rows))
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.MissingField)
+        print(error)
+    }
+}
+
+verify()

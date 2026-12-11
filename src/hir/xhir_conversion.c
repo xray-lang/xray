@@ -8,6 +8,7 @@
  */
 #include "xhir_conversion.h"
 #include "../xir/xxir_json_domain.h"
+#include "../xir/xxir_generic.h"
 #include "../xir/xxir_types.h"
 #include "../xir/xxir_data_union.h"
 #include "../xir/xxir_class_hierarchy_internal.h"
@@ -92,8 +93,23 @@ XR_FUNC XrXirStatus xr_hir_conversion_check(const XrHirConversionContext *contex
             node.target=expected;
             const XrXirTypeNode *target=xr_xir_type_node(context->types,expected);
             if(expected==XR_XIR_JSON_VALUE) {
-                if(!xr_xir_json_implicit_scalar(input->actual))
-                    return conversion_failure(reason,XR_XIR_BAD_TYPE,"JSON composite conversion requires explicit JSON.value");
+                if (input->explicit_json_value) {
+                    if (xr_xir_json_inject_arm(context->types, input->actual) == XR_XIR_JSON_ARM_COUNT) {
+                        uint32_t id = (uint32_t)input->actual;
+                        if (id < XR_XIR_TYPE_PARAMETER_BASE || id >= XR_XIR_TYPE_PARAMETER_LIMIT)
+                            return conversion_failure(reason, XR_XIR_UNSUPPORTED,
+                                "JSON.value encoding for this argument type is not implemented");
+                        const XrXirProofContext *proof = context->proof;
+                        status = proof && proof->owner.kind == XR_XIR_CONTEXT_FUNCTION && !proof->owner.member ?
+                            xr_xir_compile_json_encoding_bound(context->compile, proof->module,
+                                proof->owner.declaration, input->actual) : XR_XIR_BAD_TYPE;
+                        if (status != XR_XIR_OK)
+                            return conversion_failure(reason, status,
+                                "generic JSON encoding requires a declared JSON.Encodable bound");
+                    }
+                } else if (!xr_xir_json_implicit_scalar(input->actual)) {
+                    return conversion_failure(reason, XR_XIR_BAD_TYPE, "JSON composite conversion requires explicit JSON.value");
+                }
                 node.kind=XR_HIR_CONVERSION_JSON;node.selected_member=input->actual;
             } else if(target && target->kind==XR_XIR_TYPE_DATA_UNION) {
                 /* Two distinct union identities never convert, not even a
@@ -116,10 +132,11 @@ XR_FUNC XrXirStatus xr_hir_conversion_check(const XrHirConversionContext *contex
                 }
             } else if(xr_xir_type_is_callable(context->types,expected) && xr_xir_type_is_callable(context->types,input->actual)) {
                 const XrXirTypeNode *source = xr_xir_callable_signature(context->types, input->actual);
-                if ((source->flags & XR_XIR_CALLABLE_ROOT_REQUIRED) &&
-                    !(target->flags & XR_XIR_CALLABLE_ROOT_REQUIRED))
-                    return conversion_failure(reason, XR_XIR_BAD_TYPE,
-                        "a main function value requires a main function type");
+                uint32_t needs = xr_xir_callable_root_level(source->flags);
+                if (needs > xr_xir_callable_root_level(target->flags))
+                    return conversion_failure(reason, XR_XIR_BAD_TYPE, needs == 2 ?
+                        "a main function value requires a main function type" :
+                        "a pinned function value requires a pinned or main function type");
                 status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);
                 if(status!=XR_XIR_OK)return conversion_failure(reason,status,"callable conversion may only weaken its outer execution contract");
                 node.kind=XR_HIR_CONVERSION_CALLABLE;node.root=input->inferred?XR_HIR_CONVERSION_ROOT_INFERRED:XR_HIR_CONVERSION_ROOT_FIXED;

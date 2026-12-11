@@ -1,0 +1,25 @@
+fn boom(n: i64) -> i64 {
+    return 100 / n
+}
+fn slow(n: i64) -> i64 { return n + 1 }
+fn relay(n: i64) -> i64 {
+    var a = go boom(n)
+    var b = go slow(5)
+    var out = 0
+    match (a.awaitResult()) {
+        TaskResult.Success { value: v } => { out = v },
+        TaskResult.Panic { info } => {
+            var x = await b
+            print(x)
+            print(info.code)
+            out = 2
+        },
+        _ => { out = 1 },
+    }
+    return out
+}
+fn main() {
+    print(relay(1))
+    print(relay(0))
+}
+main()

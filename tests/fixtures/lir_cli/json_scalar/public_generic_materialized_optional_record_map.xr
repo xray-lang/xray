@@ -1,0 +1,63 @@
+import {Ticket, decodeRows, decodeObjectRows, findRows, requireRows, retained, defaultCount}
+    from "./generic-forward"
+
+var policyCalls = 0
+fn ignore() -> JSON.UnknownFields {
+    policyCalls += 1
+    return JSON.UnknownFields.Ignore
+}
+
+fn printMatch(result: Map<string, Ticket>??) {
+    if (result == null) { print("absent"); return }
+    const payload = result!
+    if (payload == null) { print("null"); return }
+    const keys = payload!.keys()
+    print(len(keys))
+}
+
+fn check(doc: JSON.Object) {
+    const root = JSON.value(doc)
+    const invalid: Map<string, Ticket>?? = decodeRows(doc["bad"])
+    assert(invalid == null)
+    assert(decodeObjectRows<Map<string, Ticket>?>(JSON.asObject(doc["extra"])!) == null)
+    print(defaultCount())
+    printMatch(decodeRows<Map<string, Ticket>?>(doc["nil"]))
+    printMatch(decodeRows<Map<string, Ticket>?>(doc["empty"]))
+    printMatch(findRows<bool, Map<string, Ticket>?>(false, root, ["nil"]))
+    printMatch(findRows<bool, Map<string, Ticket>?>(false, root, ["missing"]))
+    printMatch(findRows<bool, Map<string, Ticket>?>(false, root, ["wrong"]))
+
+    const ignored = decodeObjectRows<Map<string, Ticket>?>(JSON.asObject(doc["extra"])!, ignore())!!
+    print(ignored["x"].label)
+    print(ignored["x"].rank)
+    print(policyCalls)
+    const observed = findRows<i64, Map<string, Ticket>?>(1, root, ["good"])!!
+    const keys = observed.keys()
+    print(keys[0])
+    print(keys[1])
+    print(observed["z"].rank)
+    print(observed["a"].rank)
+
+    const nil: Map<string, Ticket>? = try! requireRows(root, ["nil"])
+    assert(nil == null)
+    try {
+        const wrong = requireRows<Map<string, Ticket>?>(root, ["bad"])
+        print(wrong != null)
+    } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.TypeMismatch)
+    }
+    try {
+        const absent = requireRows<Map<string, Ticket>?>(root, ["missing"])
+        print(absent != null)
+    } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.NotFound)
+    }
+    const required = try! requireRows<Map<string, Ticket>?>(root, ["good"])
+    const bare = retained(doc["good"])!
+    print(required!["z"].rank)
+    print(bare["z"].rank)
+    print(ignored["x"].rank)
+    print(defaultCount())
+}
+
+check(try! JSON.parseObject("{\"nil\":null,\"empty\":{},\"wrong\":false,\"extra\":{\"x\":{\"label\":\"雪\",\"ignored\":true}},\"good\":{\"z\":{\"label\":\"树\"},\"a\":{\"label\":\"石\",\"rank\":9007199254740993}},\"bad\":{\"first\":{\"label\":\"前\"},\"last\":{\"label\":true}}}"))

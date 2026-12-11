@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
 
@@ -13,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc
 from xraytest.artifacts import complete_native_artifacts
 from xraytest.diagnostics import fixture_stderr
+
+BUILD_SECONDS = 120
 
 
 def main() -> None:
@@ -42,6 +45,9 @@ def main() -> None:
     elif set(cases) != {path.stem for path in fixtures.glob("*.xr")}:
         parser.error("Error call fixtures and cases.json must match exactly")
     for name, case in cases.items():
+        if "temp_directories" in case and (type(case["temp_directories"]) is not int or
+                                          case["temp_directories"] < 1 or "source_error" in case):
+            parser.error(f"{name} must specify a positive directory count for a runtime case")
         if "setup" in case and case is not next(iter(cases.values())):
             parser.error("Only the first variant of a source may declare its host fixture setup")
     unknown = set(args.case) - cases.keys()
@@ -63,13 +69,16 @@ def main() -> None:
             environment.pop(variable, None)
     failures = []
 
-    def run(label, command, *, trace=False, set_env=None):
+    # A program gets 30 seconds. Emitting and compiling C gets longer: one
+    # fixture imports io and path and generates about a megabyte of C, which a
+    # sanitizer build on a slow or shared runner compiles in over 30 seconds.
+    def run(label, command, *, trace=False, set_env=None, timeout=30):
         child_env = environment.copy()
         if set_env is not None:
             child_env.update(set_env)
         if trace:
             child_env["XRAY_BACKTRACE"] = "1"
-        result = proc.run(command, cwd=work, env=child_env, timeout=30)
+        result = proc.run(command, cwd=work, env=child_env, timeout=timeout)
         (work / f"{label}.stdout").write_bytes(result.stdout)
         (work / f"{label}.stderr").write_bytes(result.stderr)
         row = {"argv": result.argv, "exit": result.returncode, "timed_out": result.timed_out}
@@ -80,11 +89,32 @@ def main() -> None:
             failures.append((label, "timed out"))
         return result.returncode, result.stdout, result.stderr
 
+    def run_fixture(label, command, case, *, trace=False):
+        expected = case.get("temp_directories")
+        if expected is None:
+            return run(label, command, trace=trace, set_env=case.get("set_env"))
+
+        with tempfile.TemporaryDirectory(prefix="temp-dir-", dir=work) as directory:
+            host_root = Path(directory)
+            set_env = dict(case.get("set_env", {}), TMPDIR=directory, TMP=directory, TEMP=directory)
+            result = run(label, command, trace=trace, set_env=set_env)
+            children = []
+            for child in sorted(host_root.iterdir()):
+                info = child.lstat()
+                reparse = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                real_directory = stat.S_ISDIR(info.st_mode) and not reparse
+                children.append({"name": child.name, "empty_directory": real_directory and not any(child.iterdir())})
+            if len(children) != expected or not all(child["empty_directory"] for child in children):
+                failures.append((label, "created temporary directories", children, expected))
+        audit = {"root": directory, "expected": expected, "children": children}
+        (work / f"{label}.temp-directories.json").write_text(json.dumps(audit, indent=2) + "\n", encoding="utf-8")
+        return result
+
     def build_native(label, source, executable):
         command = [binary, "build", source, "-o", executable]
         if args.compiler:
             command += ["--cc", args.compiler]
-        return run(label + "-build", command)
+        return run(label + "-build", command, timeout=BUILD_SECONDS)
 
     identity = run("version", [binary, "--version", "--json"])
     if identity[0] or identity[2]:
@@ -105,8 +135,9 @@ def main() -> None:
             source = work / source.name
             source.write_text(program, encoding="utf-8")
         lowering_error = first_case.get("lowering_error")
+        native_lowering_error = first_case.get("native_lowering_error")
         products = work
-        if lowering_error is not None:
+        if lowering_error is not None or native_lowering_error is not None:
             products = work / f"{label}-products"
             products.mkdir()
         generated = products / f"{label}.c"
@@ -129,10 +160,10 @@ def main() -> None:
                 failures.append((first_name, "host fixture setup", command, setup.stderr))
         checked = run(label + "-check", [binary, "check", source])
         vm_results = {
-            name: run(name + "-vm", [binary, "run", source], set_env=case.get("set_env"))
+            name: run_fixture(name + "-vm", [binary, "run", source], case)
             for name, case in variants
         }
-        emitted = run(label + "-c", [binary, "build", "-c", source, "-o", generated])
+        emitted = run(label + "-c", [binary, "build", "-c", source, "-o", generated], timeout=BUILD_SECONDS)
         if not variant_sources and "source_error" in first_case:
             expected = (source.name + first_case["source_error"]).encode("utf-8")
             lines = checked[2].splitlines()
@@ -168,12 +199,18 @@ def main() -> None:
             if vm != expected:
                 failures.append((name, "VM result", vm, expected))
             if "trace" in case:
-                traced = run(name + "-vm-trace", [binary, "run", source], trace=True, set_env=case.get("set_env"))
+                traced = run_fixture(name + "-vm-trace", [binary, "run", source], case, trace=True)
                 frames = "".join(f"    at {source}:{line}:{column}\n" for line, column in case["trace"])
                 trace_stderr = expected[2] + ("Stack trace:\n" + frames).encode("utf-8")
                 trace_expected = (expected[0], expected[1], trace_stderr)
                 if traced != trace_expected:
                     failures.append((name, "VM opt-in trace", traced, trace_expected))
+        if native_lowering_error is not None:
+            expected = (1, b"", f"{source}{native_lowering_error}\n".encode("utf-8"))
+            built = build_native(label, source, executable)
+            if emitted != expected or built != expected or any(products.iterdir()):
+                failures.append((label, "native lowering refusal", emitted, built, expected))
+            continue
         if emitted[0] or not generated.is_file():
             failures.append((label, "C emission", emitted))
             if not variant_sources:
@@ -192,7 +229,7 @@ def main() -> None:
             failures.append((label, "native build", built))
             continue
         for name, case in variants:
-            native = run(name + "-native", [executable], set_env=case.get("set_env"))
+            native = run_fixture(name + "-native", [executable], case)
             vm, expected = vm_results[name], expected_results[name]
             if native != expected or native != vm:
                 failures.append((name, "native result and VM parity", native, vm, expected))

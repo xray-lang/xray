@@ -410,7 +410,7 @@ static void emit(const char *name, const char *path) {
     if (!strncmp(name, "output-", 7)) {
         CHECK(strstr(output.bytes, "xrt_print_i64(v1, UINT32_C("));
         if (!strcmp(name, "output-unknown"))
-            CHECK(strstr(output.bytes, "{ NULL, UINT32_C(0) }") &&
+            CHECK(strstr(output.bytes, "xrt_standalone_source_map = { NULL, UINT32_C(0), xrl_functions, ") &&
                   strstr(output.bytes, "xrt_print_i64(v1, UINT32_C(0));"));
         else
             CHECK(strstr(output.bytes, "\\303\\251\\012.xr") &&
@@ -487,7 +487,7 @@ static void division_admission(unsigned kind, XrLirOp op, const char *path) {
         CHECK(strstr(output.bytes, "xrt_run_standalone(") &&
               strstr(output.bytes, "volatile int64_t xrl_guard") &&
               strstr(output.bytes, op == XR_LIR_DIV ? "UINT32_C(420)" : "UINT32_C(421)"));
-        CHECK(strstr(output.bytes, kind == 7 ? "arithmetic-owned.xr" : "{ NULL, UINT32_C(0) }"));
+        CHECK(strstr(output.bytes, kind == 7 ? "arithmetic-owned.xr" : "xrt_standalone_source_map = { NULL, UINT32_C(0), xrl_functions, "));
         xr_lir_module_destroy(module); module = NULL;
         xr_compile_resources_release(r); r = NULL;
         if (path) {

@@ -1,0 +1,263 @@
+import {jsonIndexedValue, jsonStrictTokenIndex} from "./dynamic-document"
+import {jsonBoolMapFromIndex, jsonFloatMapFromIndex, jsonIntegerMapFromIndex, jsonStringMapFromIndex, jsonParseFloatDocument, jsonParseIntegerDocument, jsonValueArrayFromIndex} from "./scalar-document-decoding"
+import {jsonFloatOutOfRange} from "./float-decoding"
+import {jsonUnquote} from "./string-decoding"
+
+// Every offset comes from the strict document index. Omitted known fields
+// use -1, which is distinct from the index entry of an explicit null.
+fn tokenText(bytes: Array<u8>, index: Array<i64>, at: i64) -> string {
+    return try! string.fromUtf8(bytes[index[at]:index[at + 1]])
+}
+
+fn fieldEntries(bytes: Array<u8>, index: Array<i64>, root: i64, fields: Array<string>,
+                omission: Array<i64>, unknown: JSON.UnknownFields, keepRest: bool)
+    throws(JSON.ParseError) -> Array<i64> {
+    if (bytes[index[root]] != 123) { throw JSON.ParseError.TypeMismatch }
+    var slots = Map<string, i64>()
+    var selected: Array<i64> = []
+    for (var i = 0; i < len(fields); i++) {
+        if (slots.containsKey(fields[i])) { throw JSON.ParseError.DuplicateField }
+        slots.set(fields[i], i)
+        selected.push(-1)
+    }
+    const end = index[root + 2]
+    var entry = root + 3
+    while (entry < end) {
+        const key = jsonUnquote(tokenText(bytes, index, entry))!
+        const value = entry + 3
+        const slot = slots.get(key)
+        if (slot != null) { selected[slot!] = value }
+        else if (keepRest) { selected.push(entry) }
+        else if (unknown == JSON.UnknownFields.Reject) { throw JSON.ParseError.UnknownField }
+        entry = index[value + 2]
+    }
+    for (var i = 0; i < len(fields); i++) {
+        if (selected[i] < 0 && (i >= len(omission) || omission[i] == 0)) {
+            throw JSON.ParseError.MissingField
+        }
+    }
+    return selected
+}
+
+export fn jsonParseRestIndex(bytes: Array<u8>) -> Array<i64> {
+    return try! jsonStrictTokenIndex(bytes)
+}
+
+export fn jsonParseWithRestTokens(bytes: Array<u8>, index: Array<i64>, fields: Array<string>,
+                                  omission: Array<i64>) -> Array<i64> {
+    return try! fieldEntries(bytes, index, 0, fields, omission, JSON.UnknownFields.Ignore, true)
+}
+
+export fn jsonParseRestNestedTokens(bytes: Array<u8>, index: Array<i64>, root: i64, fields: Array<string>,
+                                    omission: Array<i64>, unknown: JSON.UnknownFields) -> Array<i64> {
+    return try! fieldEntries(bytes, index, root, fields, omission, unknown, false)
+}
+
+export fn jsonParseRestNull(bytes: Array<u8>, index: Array<i64>, at: i64) -> bool {
+    return at < 0 || bytes[index[at]] == 110
+}
+
+fn stringField(bytes: Array<u8>, index: Array<i64>, at: i64) throws(JSON.ParseError) -> string {
+    if (bytes[index[at]] != 34) { throw JSON.ParseError.TypeMismatch }
+    return jsonUnquote(tokenText(bytes, index, at))!
+}
+
+fn numberField(bytes: Array<u8>, index: Array<i64>, at: i64) throws(JSON.ParseError) -> string {
+    const marker = bytes[index[at]]
+    if (marker != 45 && (marker < 48 || marker > 57)) { throw JSON.ParseError.TypeMismatch }
+    return tokenText(bytes, index, at)
+}
+
+fn boolField(bytes: Array<u8>, index: Array<i64>, at: i64) throws(JSON.ParseError) -> bool {
+    const marker = bytes[index[at]]
+    if (marker == 116 || marker == 102) { return marker == 116 }
+    throw JSON.ParseError.TypeMismatch
+}
+
+export fn jsonParseRestString(bytes: Array<u8>, index: Array<i64>, at: i64) -> string {
+    return try! stringField(bytes, index, at)
+}
+
+fn stringArrayField(bytes: Array<u8>, index: Array<i64>, at: i64)
+    throws(JSON.ParseError) -> Array<string> {
+    if (bytes[index[at]] != 91) { throw JSON.ParseError.TypeMismatch }
+    var values: Array<string> = []
+    const end = index[at + 2]
+    var entry = at + 3
+    while (entry < end) {
+        values.push(stringField(bytes, index, entry))
+        entry = index[entry + 2]
+    }
+    return values
+}
+
+export fn jsonParseRestStringArray(bytes: Array<u8>, index: Array<i64>, at: i64) -> Array<string> {
+    return try! stringArrayField(bytes, index, at)
+}
+
+export fn jsonParseRestInt(bytes: Array<u8>, index: Array<i64>, at: i64) -> i64 {
+    return try! jsonParseIntegerDocument(try! numberField(bytes, index, at))
+}
+
+fn arrayEntries(bytes: Array<u8>, index: Array<i64>, at: i64) throws(JSON.ParseError) -> Array<i64> {
+    if (bytes[index[at]] != 91) { throw JSON.ParseError.TypeMismatch }
+    var entries: Array<i64> = []
+    const end = index[at + 2]
+    var entry = at + 3
+    while (entry < end) {
+        entries.push(entry)
+        entry = index[entry + 2]
+    }
+    return entries
+}
+
+export fn jsonParseRestArrayEntries(bytes: Array<u8>, index: Array<i64>, at: i64) -> Array<i64> {
+    return try! arrayEntries(bytes, index, at)
+}
+
+fn recordMapEntries(bytes: Array<u8>, index: Array<i64>, at: i64)
+    throws(JSON.ParseError) -> Array<(string, i64)> {
+    if (bytes[index[at]] != 123) { throw JSON.ParseError.TypeMismatch }
+    var entries: Array<(string, i64)> = []
+    const end = index[at + 2]
+    var entry = at + 3
+    while (entry < end) {
+        const key = jsonUnquote(tokenText(bytes, index, entry))!
+        const value = entry + 3
+        entries.push((key, value))
+        entry = index[value + 2]
+    }
+    return entries
+}
+
+export fn jsonParseRestRecordMapEntries(bytes: Array<u8>, index: Array<i64>, at: i64) -> Array<(string, i64)> {
+    return try! recordMapEntries(bytes, index, at)
+}
+
+fn integerArrayField(bytes: Array<u8>, index: Array<i64>, at: i64)
+    throws(JSON.ParseError) -> Array<i64> {
+    if (bytes[index[at]] != 91) { throw JSON.ParseError.TypeMismatch }
+    var values: Array<i64> = []
+    const end = index[at + 2]
+    var entry = at + 3
+    while (entry < end) {
+        const token = numberField(bytes, index, entry)
+        values.push(jsonParseIntegerDocument(token))
+        entry = index[entry + 2]
+    }
+    return values
+}
+
+export fn jsonParseRestIntArray(bytes: Array<u8>, index: Array<i64>, at: i64) -> Array<i64> {
+    return try! integerArrayField(bytes, index, at)
+}
+
+fn boolArrayField(bytes: Array<u8>, index: Array<i64>, at: i64)
+    throws(JSON.ParseError) -> Array<bool> {
+    if (bytes[index[at]] != 91) { throw JSON.ParseError.TypeMismatch }
+    var values: Array<bool> = []
+    const end = index[at + 2]
+    var entry = at + 3
+    while (entry < end) {
+        const marker = bytes[index[entry]]
+        if (marker != 116 && marker != 102) { throw JSON.ParseError.TypeMismatch }
+        values.push(marker == 116)
+        entry = index[entry + 2]
+    }
+    return values
+}
+
+export fn jsonParseRestBoolArray(bytes: Array<u8>, index: Array<i64>, at: i64) -> Array<bool> {
+    return try! boolArrayField(bytes, index, at)
+}
+
+fn floatArrayField(bytes: Array<u8>, index: Array<i64>, at: i64)
+    throws(JSON.ParseError) -> Array<f64> {
+    if (bytes[index[at]] != 91) { throw JSON.ParseError.TypeMismatch }
+    var values: Array<f64> = []
+    const end = index[at + 2]
+    var entry = at + 3
+    while (entry < end) {
+        const marker = bytes[index[entry]]
+        if (marker != 45 && (marker < 48 || marker > 57)) { throw JSON.ParseError.TypeMismatch }
+        const value = f64.tryParse(tokenText(bytes, index, entry))
+        if (value == null) { throw JSON.ParseError.InvalidSyntax }
+        if (jsonFloatOutOfRange(value!)) { throw JSON.ParseError.OutOfRange }
+        values.push(value!)
+        entry = index[entry + 2]
+    }
+    return values
+}
+
+export fn jsonParseRestFloatArray(bytes: Array<u8>, index: Array<i64>, at: i64) -> Array<f64> {
+    return try! floatArrayField(bytes, index, at)
+}
+
+export fn jsonParseRestValueArray(bytes: Array<u8>, index: Array<i64>, at: i64) -> Array<JSON.Value> {
+    return try! jsonValueArrayFromIndex(bytes, index, at)
+}
+
+export fn jsonParseRestIntegerMap(bytes: Array<u8>, index: Array<i64>, at: i64) -> Map<string, i64> {
+    return try! jsonIntegerMapFromIndex(bytes, index, at)
+}
+
+export fn jsonParseRestStringMap(bytes: Array<u8>, index: Array<i64>, at: i64) -> Map<string, string> {
+    return try! jsonStringMapFromIndex(bytes, index, at)
+}
+
+export fn jsonParseRestBoolMap(bytes: Array<u8>, index: Array<i64>, at: i64) -> Map<string, bool> {
+    return try! jsonBoolMapFromIndex(bytes, index, at)
+}
+
+export fn jsonParseRestFloatMap(bytes: Array<u8>, index: Array<i64>, at: i64) -> Map<string, f64> {
+    return try! jsonFloatMapFromIndex(bytes, index, at)
+}
+
+export fn jsonParseRestFloat(bytes: Array<u8>, index: Array<i64>, at: i64) -> f64 {
+    return try! jsonParseFloatDocument(try! numberField(bytes, index, at))
+}
+
+export fn jsonParseRestBool(bytes: Array<u8>, index: Array<i64>, at: i64) -> bool {
+    return try! boolField(bytes, index, at)
+}
+
+fn valueField(bytes: Array<u8>, index: Array<i64>, at: i64) throws(JSON.ParseError) -> JSON.Value {
+    const value = jsonIndexedValue(bytes, index, at)
+    if (value == null) { throw JSON.ParseError.OutOfRange }
+    return value!
+}
+
+fn objectField(bytes: Array<u8>, index: Array<i64>, at: i64) throws(JSON.ParseError) -> JSON.Object {
+    if (bytes[index[at]] != 123) { throw JSON.ParseError.TypeMismatch }
+    return JSON.asObject(valueField(bytes, index, at))!
+}
+
+export fn jsonParseRestObject(bytes: Array<u8>, index: Array<i64>, at: i64) -> JSON.Object {
+    return try! objectField(bytes, index, at)
+}
+
+export fn jsonParseRestValue(bytes: Array<u8>, index: Array<i64>, at: i64) -> JSON.Value {
+    return try! valueField(bytes, index, at)
+}
+
+fn materializeRest(bytes: Array<u8>, index: Array<i64>, selected: Array<i64>, first: i64) -> JSON.Object? {
+    var rest: JSON.Object = {}
+    for (var i = first; i < len(selected); i++) {
+        const key = selected[i]
+        const value = jsonIndexedValue(bytes, index, key + 3)
+        if (value == null) { return null }
+        rest.set(jsonUnquote(tokenText(bytes, index, key))!, value!)
+    }
+    return rest
+}
+
+fn checkedRest(bytes: Array<u8>, index: Array<i64>, selected: Array<i64>, first: i64)
+    throws(JSON.ParseError) -> JSON.Object {
+    const value = materializeRest(bytes, index, selected, first)
+    if (value == null) { throw JSON.ParseError.OutOfRange }
+    return value!
+}
+
+export fn jsonMaterializeRest(bytes: Array<u8>, index: Array<i64>, selected: Array<i64>, first: i64) -> JSON.Object {
+    return try! checkedRest(bytes, index, selected, first)
+}

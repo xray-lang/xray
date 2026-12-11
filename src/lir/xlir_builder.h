@@ -41,7 +41,8 @@ typedef struct XrLirFunctionSpec {
     uint32_t cleanup_owner; /* One-based function ID of the sole registering body. */
     /* Span of the source worker name within the owned symbol. */
     uint32_t task_name_offset, task_name_length;
-    bool package_main_only, package_blocks;
+    bool package_main_only, package_pinned, package_blocks;
+    XrLirType generator; /* Element type of a generator body, or zero. */
 } XrLirFunctionSpec;
 typedef struct XrLirEdge {
     XrLirBlock target;

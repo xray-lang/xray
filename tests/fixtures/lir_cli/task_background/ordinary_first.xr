@@ -1,0 +1,20 @@
+// The end of the program waits for an ordinary task before it cancels the
+// background one, whose cleanup therefore prints last.
+import time
+fn ticker(ready: Sender<i64>) {
+    defer { print("ticker cleanup") }
+    ready.send(1)
+    while (true) { time.sleep(1) }
+}
+fn ordinary(gate: Receiver<i64>) {
+    gate.recv()
+    time.sleep(5)
+    print("ordinary done")
+}
+const (ready, started) = Channel<i64>(1)
+const (tx, rx) = Channel<i64>(1)
+go(background) ticker(ready)
+started.recv()
+go ordinary(rx)
+print("root done")
+tx.send(1)

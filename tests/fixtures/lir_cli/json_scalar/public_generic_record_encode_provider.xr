@@ -1,0 +1,39 @@
+import {forward} from "./public_generic_encode_provider"
+
+export struct Entry<T> {
+    title: string
+    value: T
+}
+
+@derive(JSON)
+export struct Report {
+    zeta: Entry<i64>
+    private hidden: f64
+    alpha: bool
+
+    init(zeta: Entry<i64>, hidden: f64, alpha: bool) {
+        this.zeta = zeta
+        this.hidden = hidden
+        this.alpha = alpha
+    }
+}
+
+export fn makeReport(label: string, code: i64, hidden: f64) -> Report {
+    return Report(Entry<i64>{title: label + "印", value: code}, hidden, true)
+}
+
+export fn writeReport(report: Report) throws(JSON.EncodeError) -> string {
+    return forward<Report>(report)
+}
+
+@derive(JSON)
+export struct Vault {
+    private label: string
+    init(label: string) { this.label = label }
+}
+
+export struct RuneEntry { mark: rune; pair: (string, rune) }
+
+export fn writeRuneEntry(entry: RuneEntry) throws(JSON.EncodeError) -> string {
+    return forward<RuneEntry>(entry)
+}

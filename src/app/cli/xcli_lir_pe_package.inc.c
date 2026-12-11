@@ -183,7 +183,7 @@ XR_FUNC bool xr_cli_lir_vm_image(XrCompileResources *resources, const XrCliNativ
     uint8_t **bytes, XrCliVmImageText *text) {
     if (!resources || !options || !options->module || !bytes || *bytes || !text) return false;
     XtcHostToolchain *toolchain = NULL;
-    XtcHostToolchainRequest request = {.installed_msvc = true, .timeout_ms = 30000, .output_limit = 1024 * 1024};
+    XtcHostToolchainRequest request = {.installed_msvc = true, .timeout_ms = NATIVE_TOOL_TIMEOUT_MS, .output_limit = 1024 * 1024};
     if (xtc_host_toolchain_open(resources, &request, &toolchain, NULL) != XTC_HOST_OK) {
         fputs("cannot locate the installed native package VM compiler and SDK\n", stderr);
         return false;

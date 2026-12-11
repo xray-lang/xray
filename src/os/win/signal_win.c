@@ -130,3 +130,12 @@ XR_FUNC XrOsIoStatus xr_os_io_signal_close(XrOsSignalOwner *owner) {
     ReleaseSRWLockExclusive(&signal_owner_lock);
     return status;
 }
+XR_FUNC XrOsIoStatus xr_os_io_signal_ignored(int64_t signal, bool *ignored) {
+    if (signal != 2 || !ignored) return XR_OS_IO_BAD_ARGUMENT;
+    *ignored = false;
+    return XR_OS_IO_OK;
+}
+XR_FUNC XrOsIoStatus xr_os_io_signal_deliver(int64_t signal) {
+    if (signal != 2) return XR_OS_IO_UNSUPPORTED;
+    ExitProcess((UINT)STATUS_CONTROL_C_EXIT);
+}

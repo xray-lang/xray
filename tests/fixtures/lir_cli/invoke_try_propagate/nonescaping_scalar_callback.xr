@@ -1,0 +1,31 @@
+enum Failure { Refused }
+
+nosuspend fn value(denied: bool, callback: nosuspend fn(i64) -> i64) throws(Failure) -> i64 {
+    if (denied) { throw Failure.Refused }
+    return callback(5)
+}
+
+nosuspend fn effect(denied: bool, callback: nosuspend fn(i64)) throws(Failure) {
+    if (denied) { throw Failure.Refused }
+    callback(4)
+}
+
+fn run() {
+    const offset = 7
+    print(try! value(false, (x) => x + offset))
+    try {
+        value(true, (x) => x + offset)
+        print(99)
+    } catch (error: Failure) {
+        print(error == Failure.Refused)
+    }
+    try! effect(false, (x) => { print(x + offset) })
+    try {
+        effect(true, (x) => { print(x + offset) })
+        print(99)
+    } catch (error: Failure) {
+        print(error == Failure.Refused)
+    }
+}
+
+run()

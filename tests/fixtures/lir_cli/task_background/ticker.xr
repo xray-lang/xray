@@ -1,0 +1,13 @@
+// A background loop that never ends on its own: the end of the program
+// cancels it at its next sleep and runs its cleanup. The root waits until
+// the loop runs, so the cleanup is always registered.
+import time
+fn ticker(ready: Sender<i64>) {
+    defer { print("ticker cleanup") }
+    ready.send(1)
+    while (true) { time.sleep(1) }
+}
+const (tx, rx) = Channel<i64>(1)
+go(background) ticker(tx)
+rx.recv()
+print("root done")

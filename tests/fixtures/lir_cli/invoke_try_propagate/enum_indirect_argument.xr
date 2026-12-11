@@ -1,0 +1,19 @@
+enum Selection {
+    Amount { value: i64 },
+    Default
+}
+
+enum Fault { Rejected }
+
+fn use(operation: fn(Selection) throws(Fault) -> i64, selection: Selection) throws(Fault) -> i64 {
+    return operation(selection)
+}
+
+fn read(selection: Selection) throws(Fault) -> i64 {
+    return match (selection) {
+        Selection.Amount { value } => value,
+        Selection.Default => 0
+    }
+}
+
+print(try! use(read, Selection.Amount { value: 7 }))

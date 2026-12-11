@@ -1,0 +1,27 @@
+struct Reading {
+    rank: i64
+    source: (string, bool)
+}
+
+fn encode(reading: (string, f64)) throws(JSON.EncodeError) -> string {
+    return JSON.stringify(reading)
+}
+
+fn verify() {
+    const nested = ("雪", (4, true), 1.25)
+    print(JSON.kindOf(JSON.value(nested)))
+    print(try! JSON.stringify(nested))
+    print(nested.0)
+    print(try! JSON.stringify(Reading{rank: 7, source: ("红", false)}))
+
+    var caught = false
+    const infinity = f64.tryParse("1e400")!
+    try { encode(("bad", infinity)) } catch (error: JSON.EncodeError) {
+        print(error == JSON.EncodeError.NonFiniteNumber)
+        caught = true
+    }
+    assert(caught)
+    print(try! encode(("normal", 1.0)))
+}
+
+verify()

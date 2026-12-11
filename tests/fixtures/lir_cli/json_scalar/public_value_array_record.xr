@@ -1,0 +1,16 @@
+struct Batch { const entries: Array<JSON.Value> }
+struct Envelope { input: Batch }
+
+fn verify() {
+    const parts = JSON.parseWithRest<Envelope>(
+        "{\"input\":{\"skip\":false,\"entries\":[null,{\"n\":5},[true]]},\"tag\":\"雪\"}",
+        JSON.UnknownFields.Ignore
+    )
+    print(JSON.isNull(parts.value.input.entries[0]))
+    print(try! JSON.require<i64>(parts.value.input.entries[1], ["n"]))
+    print(try! JSON.require<bool>(parts.value.input.entries[2], [0]))
+    print(JSON.decode<string>(parts.rest["tag"]!)!)
+    const empty = JSON.parseWithRest<Batch>("{\"entries\":[]}")
+    print(len(empty.value.entries))
+}
+verify()

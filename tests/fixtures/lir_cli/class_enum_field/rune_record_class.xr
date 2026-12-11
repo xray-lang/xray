@@ -1,0 +1,13 @@
+import { CsvDelimiter } from csv
+
+final class State {
+    delimiter: CsvDelimiter
+    init() { this.delimiter = CsvDelimiter.Auto }
+}
+
+fn exercise() {
+    const state = State()
+    print(91)
+}
+
+exercise()

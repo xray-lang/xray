@@ -12,12 +12,6 @@
  *   the governed OS-thread operations.
  */
 #include "xxir_sys_native.h"
-static bool source_sys_module(SourceContext *ctx,uint32_t module) {
-    const XrModuleSpec *spec=&ctx->graph->specs[module];
-    return spec->authority.kind==XR_MODULE_IDENTITY_STDLIB && spec->authority.namespace_id &&
-        source_text_same(ctx,NULL,spec->authority.namespace_id,"sys") && spec->logical_path &&
-        source_text_same(ctx,NULL,spec->logical_path,"sys/sys.xr");
-}
 static bool source_sys_declare(SourceContext *ctx) {
     uint32_t saved_module=ctx->module,saved_function=ctx->function;
     for(uint32_t m=0;m<ctx->module_count;++m) {
@@ -36,6 +30,10 @@ static bool source_sys_declare(SourceContext *ctx) {
                 if(term==XR_NATIVE_TERM_I64)parameters[p]=XR_XIR_I64;
                 else if(term==XR_NATIVE_TERM_BOOL)parameters[p]=XR_XIR_BOOL;
                 else if(term==XR_NATIVE_TERM_STRING)parameters[p]=XR_XIR_STRING;
+                else if (term == XR_NATIVE_TERM_ATOMIC_BOOL) {
+                    if (!source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_ATOMIC,.element=XR_XIR_BOOL},
+                        &parameters[p])) return false;
+                }
                 else if(term==XR_NATIVE_TERM_PATH) {
                     if(!source_path_prelude_type(ctx,parameters+p))return false;
                 }
@@ -59,6 +57,10 @@ static bool source_sys_declare(SourceContext *ctx) {
             XrXirType result=XR_XIR_UNIT;
             switch(native->member->result) {
             case XR_NATIVE_TERM_UNIT:break;
+            case XR_NATIVE_TERM_ATOMIC_BOOL:
+                if (!source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_ATOMIC,.element=XR_XIR_BOOL},
+                    &result)) return false;
+                break;
             case XR_NATIVE_TERM_BOOL:result=XR_XIR_BOOL;break;
             case XR_NATIVE_TERM_I64:result=XR_XIR_I64;break;
             case XR_NATIVE_TERM_STRING:result=XR_XIR_STRING;break;
@@ -107,7 +109,7 @@ static bool source_sys_declare(SourceContext *ctx) {
                 ctx->functions[index].escaping_parameters=escaping;
             }
             ctx->identities[index]=(XrXirFunctionIdentity){.module=m,
-                .promises=xir_sys_pipe_can_suspend(id)?0:XR_XIR_FUNCTION_NO_SUSPEND,.native_callable=id};
+                .promises=xir_sys_native_suspends(id)?0:XR_XIR_FUNCTION_NO_SUSPEND,.native_callable=id};
             ctx->bodies[index].module=m;ctx->bodies[index].parameters=parameters;
             if(!source_query_declare(ctx,symbol,XR_XIR_SOURCE_FUNCTION,0,(XrXirSourceRange){m,0,0,0,0}))return false;
             ((XrXirSourceDeclaration *)ctx->query.declarations)[symbol->declaration-1].signature=signature;

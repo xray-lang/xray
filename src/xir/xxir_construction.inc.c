@@ -134,6 +134,7 @@ XR_FUNC void xr_xir_compile_construction_free(XrXirConstruction *construction) {
     xr_compile_resources_free(construction->kinds);
     xr_compile_resources_free(construction->materializations);
     xr_compile_resources_free((void *)construction->borrow_returns.rows);
+    xr_compile_resources_free(construction->json_record_readers);
     for (uint32_t b=0;b<construction->comptime.binding_count;++b)
         xr_compile_resources_free((void *)construction->comptime.bindings[b].arguments);
     xr_compile_resources_free((void *)construction->comptime.bindings);
@@ -240,11 +241,15 @@ XR_FUNC const XrXirBorrowReturns *xr_xir_compile_construction_borrow_returns(con
     return construction?&construction->borrow_returns:NULL;
 }
 static bool construction_json_reader_ids(const XrXirJsonCodecSite *site) {
-    return site->caller != site->integer_reader && site->caller != site->float_reader &&
-        site->caller != site->bool_reader && site->caller != site->string_reader &&
-        site->integer_reader != site->float_reader && site->integer_reader != site->bool_reader &&
-        site->integer_reader != site->string_reader && site->float_reader != site->bool_reader &&
-        site->float_reader != site->string_reader && site->bool_reader != site->string_reader;
+    uint32_t ids[5 + XR_XIR_JSON_SPECIAL_READER_COUNT] = {
+        site->caller, site->integer_reader, site->float_reader, site->bool_reader, site->string_reader};
+    size_t count = 5;
+    for (uint32_t i = 0; i < XR_XIR_JSON_SPECIAL_READER_COUNT; ++i)
+        if (site->special_readers[i]) ids[count++] = site->special_readers[i] - 1;
+    for (size_t i = 0; i < count; ++i)
+        for (size_t prev = 0; prev < i; ++prev)
+            if (ids[i] == ids[prev]) return false;
+    return true;
 }
 
 XR_FUNC XrXirStatus xir_construction_shape(const XrXirCompileContext *context,
@@ -266,11 +271,25 @@ XR_FUNC XrXirStatus xir_construction_shape(const XrXirCompileContext *context,
     if (status==XR_XIR_OK) status=construction_returns_shape(types,&construction->borrow_returns,control);
     if (status != XR_XIR_OK) return status;
     const XrXirJsonCodecSite *site = &construction->json_parse;
+    if (!!construction->json_record_readers != !!construction->json_record_reader_count ||
+        construction->json_record_reader_count > context->limits.functions ||
+        (construction->json_record_reader_count && !construction->has_json_parse)) return XR_XIR_BAD_STRUCTURE;
     if (construction->has_json_parse) {
         if (!construction_json_reader_ids(site)) return XR_XIR_BAD_STRUCTURE;
-    } else if (site->caller || site->instruction || site->integer_reader || site->float_reader ||
-        site->bool_reader || site->string_reader) {
-        return XR_XIR_BAD_STRUCTURE;
+    } else {
+        if (site->caller || site->instruction || site->integer_reader || site->float_reader ||
+            site->bool_reader || site->string_reader) return XR_XIR_BAD_STRUCTURE;
+        for (uint32_t i = 0; i < XR_XIR_JSON_SPECIAL_READER_COUNT; ++i)
+            if (site->special_readers[i]) return XR_XIR_BAD_STRUCTURE;
+    }
+    for (uint32_t i = 0; i < construction->json_record_reader_count; ++i) {
+        status = xir_receive_step(control, &progress);
+        if (status != XR_XIR_OK) return status;
+        const XrXirJsonRecordReader *row = &construction->json_record_readers[i];
+        if ((!xr_xir_type_is_struct(types, row->result) && !xr_xir_type_is_class(types, row->result) &&
+                !xir_json_scalar_tree_payload(types, row->result)) ||
+            xr_xir_type_span(types, row->result) ||
+            (i && construction->json_record_readers[i - 1].function >= row->function)) return XR_XIR_BAD_STRUCTURE;
     }
     return construction_slots_shape(context,&construction->slots,control);
 }
@@ -310,12 +329,22 @@ static XrXirStatus construction_compare_bindings(
         const XrXirJsonCodecSite *a = &left->json_parse, *b = &right->json_parse;
         if (a->caller != b->caller || a->instruction != b->instruction ||
             a->integer_reader != b->integer_reader || a->float_reader != b->float_reader ||
-            a->bool_reader != b->bool_reader || a->string_reader != b->string_reader) {
+            a->bool_reader != b->bool_reader || a->string_reader != b->string_reader ||
+            memcmp(a->special_readers, b->special_readers, sizeof(a->special_readers))) {
             *same = false;
             return XR_XIR_OK;
         }
     }
     uint32_t progress=0;
+    for (uint32_t r = 0; r < left->json_record_reader_count; ++r) {
+        XrXirStatus status = xir_receive_step(control, &progress);
+        if (status != XR_XIR_OK) return status;
+        const XrXirJsonRecordReader *a = &left->json_record_readers[r], *b = &right->json_record_readers[r];
+        if (a->module != b->module || a->function != b->function || a->result != b->result) {
+            *same = false;
+            return XR_XIR_OK;
+        }
+    }
     for (uint32_t r=0;r<left->borrow_returns.count;++r) {
         XrXirStatus status=xir_receive_step(control,&progress);if (status!=XR_XIR_OK) return status;
         const XrXirBorrowReturn *a=&left->borrow_returns.rows[r],*b=&right->borrow_returns.rows[r];
@@ -361,6 +390,7 @@ XR_FUNC XrXirStatus xir_construction_compare(const XrXirCompileContext *context,
 
     bool equal=left->count==right->count && left->slots.count==right->slots.count &&
         left->has_json_parse==right->has_json_parse &&
+        left->json_record_reader_count==right->json_record_reader_count &&
         left->borrow_returns.count==right->borrow_returns.count &&
         left->materialization_count==right->materialization_count &&
         left->comptime.site_count==right->comptime.site_count &&
@@ -384,10 +414,37 @@ XR_FUNC XrXirStatus xir_construction_clone(const XrXirCompileContext *context,
     if (status == XR_XIR_OK) {
         owned->json_parse = source->json_parse;
         owned->has_json_parse = source->has_json_parse;
-        *output = owned;
+        status = xir_json_record_readers_attach(owned, source->json_record_readers,
+            source->json_record_reader_count, control);
     }
+    if (status == XR_XIR_OK) *output = owned;
+    else xr_xir_compile_construction_free(owned);
     return status;
 }
+XR_FUNC XrXirStatus xir_json_record_readers_attach(XrXirConstruction *construction,
+    const XrXirJsonRecordReader *rows, uint32_t count, XrCompileRequestControl *control) {
+    if (!construction || construction->json_record_reader_count || !!rows != !!count ||
+        count > construction->context.limits.functions || (count && !construction->has_json_parse))
+        return XR_XIR_BAD_STRUCTURE;
+    if (!count) return XR_XIR_OK;
+    XrXirStatus status = XR_XIR_OK;
+    XrXirJsonRecordReader *copy = xir_type_copy_zero(&construction->context, count, sizeof(*copy), &status, control);
+    if (!copy) return status;
+    status = xir_receive_copy(control, copy, rows, (size_t)count * sizeof(*copy));
+    if (status != XR_XIR_OK) {
+        xr_compile_resources_free(copy);
+        return status;
+    }
+    construction->json_record_readers = copy;
+    construction->json_record_reader_count = count;
+    return XR_XIR_OK;
+}
+
+XR_FUNC const XrXirJsonRecordReader *xir_json_record_readers(const XrXirConstruction *construction, uint32_t *count) {
+    *count = construction ? construction->json_record_reader_count : 0;
+    return construction ? construction->json_record_readers : NULL;
+}
+
 XR_FUNC XrXirStatus xir_json_codec_site_attach(XrXirConstruction *construction,
     XrXirJsonCodecSite site) {
     if (!construction || construction->has_json_parse || !construction_json_reader_ids(&site))

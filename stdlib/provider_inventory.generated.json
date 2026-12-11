@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "evidence_scope": "generated-provider-path; binding and tests require build-bound evidence",
-  "leaf_count": 160,
+  "leaf_count": 163,
   "leaves": [
     {
       "symbol": "crypto.__fillRandomBytes",
@@ -326,7 +326,7 @@
     },
     {
       "symbol": "io.__makeTempDir",
-      "signature": "(root: string): string?",
+      "signature": "(root: string): Path?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -1672,7 +1672,7 @@
     },
     {
       "symbol": "net.__connLastCode",
-      "signature": "(conn: NetConn): i64",
+      "signature": "(storage: __NetConnStorage): i64",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -1710,7 +1710,7 @@
     },
     {
       "symbol": "net.__connectFd",
-      "signature": "(addr: string, port: i64, deadlineMs: i64): __NetConnStorage?",
+      "signature": "(addr: string, port: i64, deadlineMs: i64): __NetConnStorage",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -1730,25 +1730,6 @@
     {
       "symbol": "net.__hasTLS",
       "signature": "(): bool",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "net.__lastConnectCode",
-      "signature": "(): i64",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -1994,6 +1975,25 @@
       }
     },
     {
+      "symbol": "net.__tcpReadOwned",
+      "signature": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
       "symbol": "net.__tlsClientHandshakeWithContext",
       "signature": "(context: __TlsContextStorage, conn: NetConn, hostname: string, deadlineMs: i64): i64",
       "declared": false,
@@ -2034,6 +2034,25 @@
     {
       "symbol": "net.__tlsNegotiatedProtocol",
       "signature": "(conn: NetConn): string?",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "net.__tlsReadOwned",
+      "signature": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -2938,6 +2957,44 @@
     {
       "symbol": "sys.__onSignal",
       "signature": "(signal: i64, handler: escaping fn(): ()): bool",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "sys.__onceAcquire",
+      "signature": "(gate: Atomic<bool>): ()",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "sys.__onceGate",
+      "signature": "(): Atomic<bool>",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [

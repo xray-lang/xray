@@ -1,0 +1,10 @@
+// C code that recurses until its stack ends gets the overflow report.
+unsafe extern "C" {
+    safe fn stack_forever(depth: i64) -> i64
+}
+
+fn dive() -> i64 {
+    return stack_forever(0)
+}
+
+print(await go dive())

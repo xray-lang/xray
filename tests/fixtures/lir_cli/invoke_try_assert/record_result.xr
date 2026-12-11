@@ -1,0 +1,37 @@
+enum Problem { Missing }
+
+struct Entry {
+    id: i64
+    name: string
+}
+
+fn lookup(id: i64) throws(Problem) -> Entry {
+    const label = string(id)
+    if (id == 0) { throw Problem.Missing }
+    return Entry{id: id, name: label}
+}
+
+fn forward(id: i64) throws(Problem) -> Entry {
+    return lookup(id)
+}
+
+fn observe(id: i64) {
+    try {
+        const result = forward(id)
+        print(result.id)
+        print(result.name)
+    } catch (error: Problem) {
+        print(error == Problem.Missing)
+    }
+}
+
+fn discard(id: i64) {
+    try { forward(id) }
+    catch (error: Problem) { print(error == Problem.Missing) }
+}
+
+observe(9)
+observe(0)
+discard(4)
+discard(0)
+observe(10)

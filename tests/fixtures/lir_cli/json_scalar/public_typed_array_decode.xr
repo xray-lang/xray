@@ -1,0 +1,87 @@
+fn verifyOptional(root: JSON.Object) {
+    print(try! JSON.require<Array<i64>?>(root, ["nil"]) == null)
+    const numbers = try! JSON.require<Array<i64>?>(root, ["numbers"])
+    const words = try! JSON.require<Array<string>?>(root, ["strings"])
+    try { JSON.require<Array<string>?>(root, ["wrongTail"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("optional mismatch")
+    }
+    try { JSON.require<Array<i64>?>(root, ["missing"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("optional missing")
+    }
+    print(numbers![1])
+    print(words![0])
+}
+
+fn verifyOptionalFloats(root: JSON.Object) {
+    const numbers = try! JSON.require<Array<f64>?>(root, ["finite"])
+    print(try! JSON.require<Array<f64>?>(root, ["nil"]) == null)
+    const empty = try! JSON.require<Array<f64>?>(root, ["empty"])
+    print(empty != null && len(empty!) == 0)
+    try { JSON.require<Array<f64>?>(root, ["integerTail"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("optional float mismatch")
+    }
+    try { JSON.require<Array<f64>?>(root, ["missing"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("optional float missing")
+    }
+    print(JSON.value(numbers!))
+    print(JSON.decode<Array<f64>>(root["integerTail"]) == null)
+}
+
+fn verify(root: JSON.Object) {
+    const direct = JSON.decode<Array<i64>>(root["numbers"])!
+    print(JSON.value(direct))
+    print(len(JSON.decode<Array<string>>(root["empty"])!))
+    print(JSON.decode<Array<i64>>(root["strings"]) == null)
+    print(JSON.decode<Array<string>>(root["floatTail"]) == null)
+    print(JSON.decode<Array<i64>>(root["floatTail"]) == null)
+    print(JSON.decode<Array<i64>>(root["nullTail"]) == null)
+    print(JSON.decode<Array<i64>>(JSON.value(7)) == null)
+
+    const names: Array<string>? = JSON.get(root, ["strings"])
+    print(JSON.value(names!))
+    print(JSON.get<Array<string>>(root, ["missing"]) == null)
+    print(JSON.get<Array<string>>(root, ["wrongTail"]) == null)
+
+    print(JSON.value(try! JSON.require<Array<i64>>(root, ["numbers"])))
+    print(JSON.value(try! JSON.require<Array<string>>(root, ["strings"])))
+    try {
+        JSON.require<Array<string>>(root, ["wrongTail"])
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("mismatch")
+    }
+    try {
+        JSON.require<Array<i64>>(root, ["missing"])
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("missing")
+    }
+    var copy = JSON.get<Array<string>>(root, ["strings"])!
+    copy[0] = "local"
+    print(copy[0])
+    print(JSON.value(JSON.get<Array<string>>(root, ["strings"])!))
+
+    const explicitNull = JSON.decode<Array<i64>?>(root["nil"])
+    const optionalFound = JSON.get<Array<string>?>(root, ["strings"])
+    print(explicitNull != null && explicitNull! == null)
+    print(optionalFound != null && optionalFound! != null)
+    print(JSON.get<Array<i64>?>(root, ["missing"]) == null)
+    verifyOptional(root)
+    verifyOptionalFloats(root)
+}
+
+verify({
+    "numbers": JSON.value<Array<JSON.Value>>([0, -17, 9223372036854775807, -9223372036854775808]),
+    "strings": JSON.value<Array<JSON.Value>>(["雪" + "！", "", "🚀"]),
+    "empty": JSON.value<Array<JSON.Value>>([]),
+    "nil": null,
+    "finite": JSON.value<Array<JSON.Value>>([1.25, -0.0, 4.5]),
+    "integerTail": JSON.value<Array<JSON.Value>>([1.25, 4]),
+    "floatTail": JSON.value<Array<JSON.Value>>([8, 9, 1.0]),
+    "nullTail": JSON.value<Array<JSON.Value>>([8, 9, null]),
+    "wrongTail": JSON.value<Array<JSON.Value>>(["字" + "符", "雪" + "花", 7])
+})

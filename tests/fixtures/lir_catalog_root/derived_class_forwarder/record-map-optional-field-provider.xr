@@ -1,0 +1,42 @@
+var seen = 0
+
+fn label() -> string {
+    seen += 1
+    return "海"
+}
+
+export struct Item {
+    count: i64
+    label: string = label()
+}
+
+fn fallback() -> Map<string, Item> {
+    seen += 10
+    return {"default": Item{count: 7, label: "用"}}
+}
+
+fn fallbackOptional() -> Map<string, Item>? {
+    seen += 100
+    const map: Map<string, Item> = {"chosen": Item{count: 9, label: "选"}}
+    return map
+}
+
+export struct Report {
+    maybe: Map<string, Item>?
+    entries: Map<string, Item> = fallback()
+    preferred: Map<string, Item>? = fallbackOptional()
+    tail: i64
+}
+
+export fn defaults() -> i64 { return seen }
+
+export fn report(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> Report {
+    return JSON.parse<Report>(unknown: policy, text: text)
+}
+
+export struct Envelope { details: Report?; sequence: i64 }
+
+export fn envelope(text: string) throws(JSON.ParseError) -> Envelope {
+    return JSON.parse<Envelope>(text)
+}

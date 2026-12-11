@@ -16,7 +16,7 @@ static bool source_root_set(SourceContext *ctx, uint32_t function, uint32_t inst
     const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types,type);
     if (signature) {
         XrXirStatus status = xir_effects_construction_value_bound(&ctx->compile,ctx->root_refinement,
-            function,instruction,signature->flags & (XR_XIR_CALLABLE_ROOT_REQUIRED | XR_XIR_CALLABLE_ROOT_UNRESOLVED));
+            function,instruction,signature->flags & XR_XIR_CALLABLE_ROOT_FACTS);
         if (status != XR_XIR_OK) return source_fail(ctx,NULL,status,"callable value bound metadata is unavailable");
     }
     return source_effect_value_refresh(ctx,function,instruction);
@@ -60,7 +60,7 @@ static bool source_root_copy_bound(SourceContext *ctx, uint32_t f, uint32_t valu
     const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types,bound);
     if (signature) {
         XirEffectConversion conversion = {operation,
-            signature->flags & (XR_XIR_CALLABLE_ROOT_REQUIRED | XR_XIR_CALLABLE_ROOT_UNRESOLVED),
+            signature->flags & XR_XIR_CALLABLE_ROOT_FACTS,
             !(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND)};
         XrXirStatus status = xir_effects_construction_conversion(&ctx->compile,ctx->root_refinement,f,i,&conversion);
         if (status != XR_XIR_OK) return source_fail(ctx,NULL,status,"callable conversion metadata is unavailable");

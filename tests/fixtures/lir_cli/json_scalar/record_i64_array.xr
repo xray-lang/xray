@@ -1,0 +1,45 @@
+struct Bucket {
+    label: string
+    const values: Array<i64>
+}
+struct Outer { data: Bucket }
+
+enum Problem { Bad }
+
+fn make(n: i64) -> Bucket {
+    var input: Array<i64> = [n, n + 1]
+    const bucket = Bucket{label: "owned-" + "雪", values: input}
+    input.push(77)
+    assertEqual(len(input), 3)
+    return bucket
+}
+
+fn pick() -> Array<i64> {
+    const bundle = Outer{data: make(40)}
+    return bundle.data.values
+}
+
+fn check(fails: bool) throws(Problem) -> i64 {
+    if (fails) { throw Problem.Bad }
+    return 2
+}
+
+fn crossing(bucket: Bucket, fails: bool) throws(Problem) -> i64 {
+    const extra = check(fails)
+    return bucket.values[1] + extra
+}
+
+fn verify() {
+    const chosen = pick()
+    print(chosen[0])
+    print(chosen[1])
+    print(len(chosen))
+    const bucket = make(11)
+    print(bucket.label)
+    print(bucket.values[0])
+    print(try! crossing(bucket, false))
+    const failure = try? crossing(bucket, true)
+    print(failure == null)
+    print(bucket.values[1])
+}
+verify()

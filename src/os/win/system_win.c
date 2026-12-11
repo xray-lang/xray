@@ -81,14 +81,16 @@ XR_FUNC XrOsIoStatus xr_os_io_kill(XrOsSystemOwner *owner, int64_t pid,
     int64_t signal, void *context, bool (*current)(void *context), bool *output) {
     if (!owner || owner->handle || !output) return XR_OS_IO_BAD_ARGUMENT;
     if (current && !current(context)) return XR_OS_IO_CANCELLED;
-    if (pid <= 0 || (uint64_t)pid > UINT32_MAX || signal <= 0 || signal > INT_MAX) {
+    if (pid <= 0 || (uint64_t)pid > UINT32_MAX || signal < 0 || signal > INT_MAX) {
         *output = false;
         return XR_OS_IO_OK;
     }
-    HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, (DWORD)pid);
+    DWORD access = signal ? PROCESS_TERMINATE : SYNCHRONIZE;
+    HANDLE process = OpenProcess(access, FALSE, (DWORD)pid);
     if (!process) {
         DWORD error = GetLastError();
         if (!system_process_refused(error)) return system_windows_error(error);
+        if (!signal && current && !current(context)) return XR_OS_IO_CANCELLED;
         *output = false;
         return XR_OS_IO_OK;
     }
@@ -96,7 +98,15 @@ XR_FUNC XrOsIoStatus xr_os_io_kill(XrOsSystemOwner *owner, int64_t pid,
     XrOsIoStatus status = XR_OS_IO_OK;
     bool result = false;
     if (current && !current(context)) status = XR_OS_IO_CANCELLED;
-    else {
+    else if (!signal) {
+        /* A terminated process object can still have open handles. Test its
+         * state with only synchronization access and without waiting. */
+        DWORD observed = WaitForSingleObject(process, 0);
+        if (observed == WAIT_TIMEOUT) result = true;
+        else if (observed == WAIT_FAILED) status = system_windows_error(GetLastError());
+        else if (observed != WAIT_OBJECT_0) status = XR_OS_IO_IO;
+        if (status == XR_OS_IO_OK && current && !current(context)) status = XR_OS_IO_CANCELLED;
+    } else {
         /* Windows has no POSIX signal delivery. Match the process abstraction's
          * forced-termination sentinel rather than presenting a signal exit. */
         result = TerminateProcess(process, (UINT)0xE0000001u) != 0;

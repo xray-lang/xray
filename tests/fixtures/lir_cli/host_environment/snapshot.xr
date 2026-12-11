@@ -1,0 +1,32 @@
+import os
+
+fn __environBlock() -> Array<string> {
+    return ["guest-only"]
+}
+
+fn readSnapshot(key: string) -> string {
+    const snapshot = os.environ()
+    return snapshot[key]
+}
+
+fn main() {
+    print(__environBlock()[0] == "guest-only")
+    const key = "XRAY_HOST_ENV_SNAPSHOT_变量"
+    const empty = "XRAY_HOST_ENV_SNAPSHOT_EMPTY"
+    const absent = "XRAY_HOST_ENV_SNAPSHOT_MISSING"
+    const before = os.environ()
+    print(before[key] == "原值")
+    print(before[empty] == "")
+    print(before.get(absent) == null)
+    print(os.setenv(key, "雪-値"))
+    print(os.unsetenv(empty))
+    const after = os.environ()
+    print(after[key] == "雪-値")
+    print(after.get(empty) == null)
+    print(before[key] == "原值")
+    print(before[empty] == "")
+    const worker = go readSnapshot(key)
+    print((await worker) == "雪-値")
+}
+
+main()

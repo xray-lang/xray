@@ -1,0 +1,4 @@
+export fn decodeObject<Marker, T: JSON.Decodable>(marker: Marker, object: JSON.Object,
+    policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> T? {
+    return JSON.decodeObject<T>(unknown: policy, value: object)
+}

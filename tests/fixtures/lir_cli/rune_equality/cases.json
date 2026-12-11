@@ -1,0 +1,30 @@
+{
+  "equality": {
+    "exit": 0,
+    "stdout": "true\ntrue\nfalse\nfalse\ntrue\nfalse\n1\n2\n",
+    "stderr": ""
+  },
+  "ordering": {
+    "source_error": ":2:0: error: operator requires a declared concrete operand contract"
+  },
+  "print_negative": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "print_surrogate": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "print_out_of_range": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "scalar": {
+    "exit": 0,
+    "stdout": "😀\n😀\n128512\ntrue\ntrue\n57344\n1114111\n1\ntrue\ntrue\ntrue\nfalse\n7\ntrue\n0\n4294967295\n0\n1\n",
+    "stderr": ""
+  }
+}

@@ -1,0 +1,46 @@
+import parallel
+
+const arrived = Atomic<i64>(0)
+
+nosuspend fn label(index: i64) -> string {
+    return "value-" + (index as string)
+}
+
+nosuspend fn mapper(index: i64) -> string {
+    if (index == -128 || index == 0) {
+        arrived.add(1, Ordering.Relaxed)
+        while (arrived.load(Ordering.Relaxed) < 2) {}
+    }
+    if (index % 2 == 0) { return "literal" }
+    return label(index)
+}
+
+nosuspend fn literal(index: i64) -> string {
+    return "worker literal"
+}
+
+fn mapInWorker() -> string {
+    const values = try! parallel.map(0..1, literal, parallel.Options(1))
+    return values[0]
+}
+
+fn exercise() {
+    const options = parallel.Options(2)
+    const values = try! parallel.map(-128..128, mapper, options)
+    print(len(values))
+    print(values[0])
+    print(values[1])
+    print(values[127])
+    print(values[128])
+    print(values[255])
+    print(len(try! parallel.map(0..0, mapper, options)))
+    print(arrived.load(Ordering.Relaxed))
+}
+
+fn exerciseWorker() {
+    const task = go mapInWorker()
+    print(await task)
+}
+
+exercise()
+exerciseWorker()

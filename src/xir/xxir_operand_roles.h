@@ -17,13 +17,20 @@
 
 /* Classification is not permission or publication evidence. */
 static inline bool xr_xir_op_is_scoped_spawn(XrXirOp op) {
-    return op == XR_XIR_SCOPED_GO || op == XR_XIR_SCOPED_GO_MAIN;
+    return op == XR_XIR_SCOPED_GO || op == XR_XIR_SCOPED_GO_MAIN || op == XR_XIR_SCOPED_GO_PINNED;
+}
+static inline bool xr_xir_op_is_pinned_spawn(XrXirOp op) {
+    return op == XR_XIR_GO_PINNED || op == XR_XIR_SCOPED_GO_PINNED || op == XR_XIR_GO_PINNED_BACKGROUND;
 }
 static inline bool xr_xir_op_is_main_spawn(XrXirOp op) {
-    return op == XR_XIR_GO_MAIN || op == XR_XIR_SCOPED_GO_MAIN;
+    return op == XR_XIR_GO_MAIN || op == XR_XIR_SCOPED_GO_MAIN || op == XR_XIR_GO_MAIN_BACKGROUND;
+}
+static inline bool xr_xir_op_is_background_spawn(XrXirOp op) {
+    return op == XR_XIR_GO_BACKGROUND || op == XR_XIR_GO_MAIN_BACKGROUND || op == XR_XIR_GO_PINNED_BACKGROUND;
 }
 static inline bool xr_xir_op_is_spawn(XrXirOp op) {
-    return op == XR_XIR_GO || op == XR_XIR_GO_MAIN || xr_xir_op_is_scoped_spawn(op);
+    return op == XR_XIR_GO || op == XR_XIR_GO_MAIN || op == XR_XIR_GO_PINNED || xr_xir_op_is_background_spawn(op) ||
+        xr_xir_op_is_scoped_spawn(op);
 }
 static inline bool xr_xir_slot_is_unit(const XrXirSlot *slots, uint32_t count,
                                       const XrXirInstruction *op) {
@@ -79,17 +86,23 @@ static inline XrXirPlaceKind xr_xir_place_kind(const XrXirFunction *function, ui
     return xr_xir_place_op_kind(function->instructions[value - function->parameter_count].op);
 }
 
+static inline bool xr_xir_op_json_materialized_decode(XrXirOp op) {
+    return op == XR_XIR_JSON_DECODE_OBJECT || op == XR_XIR_JSON_DECODE_VALUE;
+}
+
 /* Ordinals describe expanded semantic operands, including ARRAY_SET's table. */
 static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal) {
     if (!ordinal && (op == XR_XIR_MAP_GET || op == XR_XIR_MAP_INDEX || op == XR_XIR_HASH_KEYS ||
         op == XR_XIR_HASH_VALUES || op == XR_XIR_MAP_ENTRIES || op == XR_XIR_HASH_CONTAINS || op == XR_XIR_HASH_LEN ||
-        op == XR_XIR_INVOKE_JSON_PARSE || (op >= XR_XIR_SET_UNION && op <= XR_XIR_MAP_VALUE_AT)))
+        op == XR_XIR_INVOKE_JSON_PARSE || op == XR_XIR_JSON_DECODE_SCALAR || op == XR_XIR_JSON_PARSE_WITH_REST ||
+        xr_xir_op_json_materialized_decode(op) ||
+        (op >= XR_XIR_SET_UNION && op <= XR_XIR_MAP_VALUE_AT)))
         return XR_XIR_OPERAND_READ;
     if (!ordinal && (op == XR_XIR_MAP_SET || op == XR_XIR_SET_ADD ||
         op == XR_XIR_HASH_DELETE || op == XR_XIR_HASH_CLEAR)) return XR_XIR_OPERAND_WRITE;
     if (!ordinal && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN || op == XR_XIR_ARRAY_CAPACITY || op == XR_XIR_PLACE_READ ||
         op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE)) return XR_XIR_OPERAND_READ;
-    if (!ordinal && (op == XR_XIR_ARRAY_SET || op == XR_XIR_ARRAY_PUSH || op == XR_XIR_STRUCT_SET ||
+    if (!ordinal && (op == XR_XIR_ARRAY_SET || op == XR_XIR_ARRAY_PUSH || op == XR_XIR_CLASS_ARRAY_SHIFT || op == XR_XIR_STRUCT_SET ||
         op == XR_XIR_PLACE_WRITE || op == XR_XIR_CELL_PROJECT)) return XR_XIR_OPERAND_WRITE;
     return XR_XIR_OPERAND_VALUE;
 }
@@ -131,7 +144,8 @@ static inline bool xr_xir_op_is_atomic(XrXirOp op) {
     return op >= XR_XIR_ATOMIC_NEW && op <= XR_XIR_ATOMIC_TO_STRING;
 }
 static inline bool xr_xir_op_is_channel(XrXirOp op) {
-    return op>=XR_XIR_CHANNEL_NEW && op<=XR_XIR_CHANNEL_RECV_TIMEOUT;
+    return (op>=XR_XIR_CHANNEL_NEW && op<=XR_XIR_CHANNEL_RECV_TIMEOUT) ||
+        op==XR_XIR_CHANNEL_PRODUCE || op==XR_XIR_CHANNEL_MERGE;
 }
 /* Only already-proved SSA constructors expose a known ordinal. Parameters and
  * arbitrary arithmetic/immediates remain dynamic; the runtime checks them. */
@@ -173,13 +187,16 @@ XR_FUNC uint32_t xir_instruction_operand_count(const XrXirFunction *, const XrXi
     const XrXirModule *);
 
 static inline bool xr_xir_op_uses_operand_table(XrXirOp op) {
-    if (op==XR_XIR_PTR_STORE || op==XR_XIR_PTR_COPY || op==XR_XIR_BYTE_ARRAY_REPEAT) return true;
-    if (op == XR_XIR_CALL_INTRINSIC || op == XR_XIR_INVOKE_JSON_PARSE) return true;
+    if (op==XR_XIR_PTR_STORE || op==XR_XIR_PTR_COPY || op==XR_XIR_BYTE_ARRAY_REPEAT ||
+        op==XR_XIR_FIXED_ARRAY_UPDATE) return true;
+    if (op == XR_XIR_CALL_INTRINSIC || op == XR_XIR_INVOKE_JSON_PARSE || op == XR_XIR_JSON_DECODE_SCALAR ||
+        op == XR_XIR_JSON_PARSE_WITH_REST ||
+        xr_xir_op_json_materialized_decode(op)) return true;
     return xr_xir_op_references_function(op) || op == XR_XIR_CALL_REQUIREMENT || op == XR_XIR_CALL_INDIRECT || op == XR_XIR_INVOKE_INDIRECT ||
         op == XR_XIR_PRINT || op == XR_XIR_PHI || op == XR_XIR_CHANNEL_SELECT || op == XR_XIR_FIXED_ARRAY_NEW || op == XR_XIR_ARRAY_NEW || op == XR_XIR_ARRAY_SET ||
         op == XR_XIR_STRUCT_NEW || op == XR_XIR_ENUM_NEW || op == XR_XIR_CLASS_NEW || op == XR_XIR_STRING_INDEX_OF || op == XR_XIR_STRING_REPLACE ||
         op == XR_XIR_TUPLE_NEW || op == XR_XIR_SLOT_GROUP_INIT || op == XR_XIR_RANGE_CHECK || op==XR_XIR_CHANNEL_TRY_SEND ||
-        op==XR_XIR_CHANNEL_SEND || op==XR_XIR_CHANNEL_RECV_OR ||
+        op==XR_XIR_CHANNEL_SEND || op==XR_XIR_CHANNEL_RECV_OR || op==XR_XIR_CHANNEL_MERGE ||
         op==XR_XIR_CHANNEL_SEND_TIMEOUT || op==XR_XIR_CHANNEL_RECV_TIMEOUT ||
         op == XR_XIR_MAP_NEW || op == XR_XIR_MAP_LITERAL || op == XR_XIR_SET_NEW || op == XR_XIR_MAP_SET ||
         op == XR_XIR_VIEW_NEW || op == XR_XIR_VIEW_REBORROW || op == XR_XIR_VIEW_SET || op == XR_XIR_VIEW_CLEANUP ||
@@ -192,7 +209,8 @@ static inline bool xr_xir_op_uses_type_arguments(XrXirOp op) {
     return xr_xir_op_references_function(op) || op == XR_XIR_CALL_REQUIREMENT || op == XR_XIR_CALL_DEFAULT || op == XR_XIR_INVOKE_DEFAULT;
 }
 static inline bool xr_xir_op_uses_value_path(const XrXirFunction *function, const XrXirInstruction *op) {
-    if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_CELL_PROJECT) return true;
+    if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE ||
+        op->op == XR_XIR_CLASS_ARRAY_SHIFT || op->op == XR_XIR_CELL_PROJECT) return true;
     if (op->op >= XR_XIR_MAP_GET && op->op <= XR_XIR_MAP_VALUE_AT) {
         uint32_t id = xr_xir_op_uses_operand_table(op->op) ? function->operands[op->args[0]] : op->args[0];
         XrXirPlaceKind kind = xr_xir_place_kind(function, id);

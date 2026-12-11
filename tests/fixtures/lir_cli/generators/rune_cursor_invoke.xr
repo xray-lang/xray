@@ -1,0 +1,23 @@
+enum Failure { Rejected }
+
+fn checkpoint(reject: bool) throws(Failure) {
+    if (reject) { throw Failure.Rejected }
+}
+
+fn resume(reject: bool) throws(Failure) {
+    const cursor = "Aé🙂Z".runes()
+    print(string(cursor.next()))
+    print(cursor.hasNext())
+    checkpoint(reject)
+    print(cursor.hasNext())
+    print(string(cursor.next()))
+    print(string(cursor.next()))
+    print(string(cursor.next()))
+    print(cursor.hasNext())
+}
+
+fn exercise() {
+    try { resume(true) } catch (Failure.Rejected) { print("caught") }
+    try! resume(false)
+}
+exercise()

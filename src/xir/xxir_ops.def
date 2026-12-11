@@ -269,3 +269,45 @@ XR_XIR_OP(TASK_TIMEOUT,7,ERROR_BOUND,2,2,1)
 /* A Checked number decoder uses one READ operand and two ordinary invoke
  * successors. Specialization selects its verified closed reader. */
 XR_XIR_OP(INVOKE_JSON_PARSE,3,CALL,0,2,1)
+
+/* A go(background) spawn: the program's end cancels the task instead of
+ * waiting for it. Background is never spelled on a scope member. */
+XR_XIR_OP(GO_BACKGROUND,7,OWNED,0,0,0)
+XR_XIR_OP(GO_MAIN_BACKGROUND,7,OWNED,0,0,0)
+
+/* A go(pinned) spawn: the task runs on a thread of its own from its start to
+ * its end. It may call pinned code but, outside the root execution, neither
+ * main code nor module state. */
+XR_XIR_OP(GO_PINNED,7,OWNED,0,0,0)
+XR_XIR_OP(SCOPED_GO_PINNED,7,OWNED,0,0,0)
+XR_XIR_OP(GO_PINNED_BACKGROUND,7,OWNED,0,0,0)
+
+/* A stream: a receiver fed by runtime pump tasks. PRODUCE moves its second
+ * operand, a fresh generator Iterator, into one pump that sends into a
+ * stream with the capacity of the first. MERGE forwards every receiver of
+ * its operand table into one unbuffered stream. */
+XR_XIR_OP(CHANNEL_PRODUCE,7,OWNED,2,0,0)
+XR_XIR_OP(CHANNEL_MERGE,7,OWNED,0,0,0)
+/* A Thread<T> handle's observers. JOIN waits for the thread without
+ * suspending, then gives its T or raises its panic; DONE says whether the
+ * thread has ended. */
+XR_XIR_OP(THREAD_JOIN,7,VALUE,1,0,0)
+XR_XIR_OP(THREAD_DONE,7,BOOL,1,0,0)
+/* The checked generic projection selects a genuine scalar decoder when the
+ * declaration's Decodable parameter becomes concrete. */
+XR_XIR_OP(JSON_DECODE_SCALAR,3,VALUE,0,0,0)
+XR_XIR_OP(JSON_DECODE_OBJECT,3,VALUE,0,0,0)
+XR_XIR_OP(JSON_DECODE_VALUE,3,VALUE,0,0,0)
+/* The indexed lexical reader keeps an exact nominal result and its rest. */
+XR_XIR_OP(JSON_PARSE_WITH_REST,3,VALUE,0,0,0)
+/* Read a fixed value, an i64 index and an exact element from the operand table. */
+XR_XIR_OP(FIXED_ARRAY_UPDATE,7,OWNED,0,0,0)
+/* Immutable String backing owned by a never-throwing Rune iterator. */
+XR_XIR_OP(STRING_RUNES,7,OWNED,1,0,0)
+/* Remove through one authenticated Class field Place with a recoverable landing. */
+XR_XIR_OP(CLASS_ARRAY_SHIFT,3,OWNED,1,0,0)
+/* Give the running activation another turn at the tail of its executor. */
+XR_XIR_OP(TASK_YIELD,7,UNIT,0,0,0)
+
+/* Transfer the exact exclusive view owner without creating a new loan. */
+XR_XIR_OP(VIEW_MOVE,7,OWNED,1,0,0)

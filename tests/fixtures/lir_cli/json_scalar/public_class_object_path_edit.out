@@ -1,0 +1,15 @@
+value
+receiver
+path
+{"old": "text"}
+{"fresh": true, "added": "雪!"}
+true
+true
+false
+{"fresh": true, "added": "雪!"}
+true
+{"added": "雪!"}
+{"first": 1, "added": 3}
+{"later": 2}
+{"tagged": true, "base": 5}
+prefix-suffix

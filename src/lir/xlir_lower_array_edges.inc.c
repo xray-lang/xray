@@ -47,13 +47,19 @@ static bool lower_selected_edge(LowerFunction *f, uint32_t from, uint32_t ordina
     Lower *c = f->owner;
     XrLirEdge *edge = &term->edges[ordinal];
     uint32_t count = owners->count;
-    bool invoke = term->op == XR_LIR_INVOKE;
-    const XrXirInstruction *call = invoke ? lower_term(c, f->source, from) : NULL;
+    bool invoke = xr_lir_typed_invoke(term->op);
+    /* An await of a worker that may throw produces its value on the first
+     * edge and its business error on the second, and each target takes it.
+     * A group join produces no value, only the business error. */
+    bool await = term->op == XR_LIR_TASK_AWAIT || (term->op == XR_LIR_SCOPE_JOIN && term->edge_count == 2);
+    const XrXirInstruction *call = invoke || await ? lower_term(c, f->source, from) : NULL;
     uint32_t target = invoke ? call->targets[ordinal] : 0;
-    XrLirType produced = !invoke ? XR_LIR_UNIT :
-        ordinal ? lower_type(c,c->source->functions[call->immediate].error_type) : term->type;
+    XrLirType produced = invoke ?
+        (ordinal ? lower_type(c,lower_origin_error(c,f->source,call)) : term->type) :
+        await ? (ordinal ? lower_type(c,lower_task_error(c,xr_xir_operand_type(f->source,call->args[0]))) : term->type) :
+        XR_LIR_UNIT;
     uint32_t offset = produced != XR_LIR_UNIT;
-    uint32_t forwarded = invoke && lower_invoke_parameter(f,target) != XR_LIR_TYPE_INVALID;
+    uint32_t forwarded = invoke ? lower_invoke_parameter(f,target) != XR_LIR_TYPE_INVALID : await && offset;
     if (count > UINT32_MAX - offset || edge->argument_count > UINT32_MAX - forwarded)
         return lower_unsupported(c, "selected edge parameter capacity");
     XrLirType *types = lower_alloc(c, (size_t)count + offset, sizeof(*types));
@@ -158,11 +164,27 @@ static bool lower_invoke_borrowed_owners(LowerFunction *f, uint32_t b, XrLirInst
     return good;
 }
 
+/* The selected landing can retire a dead JSON container Cell in its activation. */
+static bool lower_invoke_cell_retirement(LowerFunction *f, uint32_t block) {
+    Lower *c = f->owner;
+    const XrXirInstruction *call = lower_term(c, f->source, block);
+    if (!call || f->source->blocks[block].frontier) return false;
+    const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
+    for (uint32_t owner = 0; owner < f->array_cells.count; ++owner) {
+        if (xr_lir_invoke_landing_cell(c->module, &function->values[f->array_cells.owners[owner].id - 1]) ||
+            (f->array_cells.use[(size_t)block * f->array_cells.count + owner] & LOWER_CELL_INVOKE_USE))
+            continue;
+        if (lower_array_cell_drop_edge(f, block, call, 0, owner) ||
+            lower_array_cell_drop_edge(f, block, call, 1, owner)) return false;
+    }
+    return true;
+}
+
 static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction *term) {
     if (term->edge_count < 2)
         return !term->edge_count || lower_edge_owners(f, f->blocks[b], &term->edges[0]);
     Lower *c = f->owner;
-    bool invoke = term->op == XR_LIR_INVOKE;
+    bool invoke = xr_lir_typed_invoke(term->op);
     bool managed = invoke, cells = false;
     for (uint32_t e = 0; e < term->edge_count; ++e)
         cells |= lower_array_cells_edge(f, b, e);
@@ -170,7 +192,8 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
         for (uint32_t a = 0; a < term->edges[e].argument_count; ++a)
             managed |= lower_managed_type(f->owner, lower_value_type(f, term->edges[e].arguments[a]));
     if (!managed && !cells) return true;
-    if (invoke && cells) return lower_unsupported(c, "managed Cell retirement across invoke successor");
+    if (invoke && cells && !lower_invoke_cell_retirement(f, b))
+        return lower_unsupported(c, "managed Cell retirement across invoke successor");
     if (invoke && !lower_invoke_borrowed_owners(f, b, term)) return false;
     size_t capacity = (size_t)term->edges[0].argument_count + term->edges[1].argument_count;
     if (capacity < term->edges[0].argument_count ||
@@ -199,7 +222,7 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
             XrLirValue id = term->edges[e].arguments[a];
             const XrLirValueData *value = &c->module->functions[f->function.id - 1].values[id.id - 1];
             if (!lower_managed_type(f->owner, value->type)) continue;
-            if (invoke && !xr_lir_invoke_edge_owner_type(c->module, value->type)) {
+            if (invoke && !xr_lir_invoke_forward_owner_type(c->module, term->op, value->type)) {
                 good = lower_unsupported(c,"non-String state across invoke successor");
                 break;
             }
@@ -209,10 +232,15 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
                 positions[id.id - 1] = ++count;
             }
         }
-    if (good && invoke && !count) good = lower_unsupported(c,"invoke has no local String owner");
+    if (good && invoke && !count && !cells) good = lower_unsupported(c,"invoke has no local owner");
+    bool array_retirement = term->op == XR_LIR_INVOKE && cells &&
+        lower_array_cells_invoke_retires(f, b, lower_term(c, f->source, b));
     LowerEdgeOwners map = {owners, positions, count};
+    /* The invoke receives its result and owners. Existing scalar state
+     * reaches the original normal successor on the ordinary branch. */
     for (uint32_t e = 0; e < term->edge_count && good; ++e)
-        if (managed || lower_array_cells_edge(f, b, e))
+        if ((managed && (!invoke || count)) || lower_array_cells_edge(f, b, e) ||
+            (!e && array_retirement && term->edges[e].argument_count))
             good = lower_selected_edge(f, b, e, &map, term);
     xr_free(positions); xr_free(owners);
     return good;

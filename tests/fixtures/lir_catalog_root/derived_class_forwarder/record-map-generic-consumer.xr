@@ -1,0 +1,48 @@
+import {Packet, defaults, packets, read} from "./generic-forward"
+
+fn reject(text: string, expected: JSON.ParseError, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) {
+    try {
+        const unexpected = read<i64, Map<string, Packet>>(15, text, policy)
+        print(len(unexpected))
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, expected)
+        print(error)
+    }
+}
+
+fn verify() {
+    print(len(try! packets("{}")))
+    reject("{\"early\":{\"rows\":[[1]]},\"last\":{\"rows\":[[false]]}}", JSON.ParseError.TypeMismatch)
+    reject("{\"early\":{\"rows\":[[1]]},\"last\":{\"rows\":[[9223372036854775808]]}}", JSON.ParseError.OutOfRange)
+    reject("{\"early\":{\"rows\":[[false]]},\"last\":}", JSON.ParseError.InvalidSyntax)
+    reject("{\"a\":{\"rows\":[[]]},\"\\u0061\":{\"rows\":[[2]]}}", JSON.ParseError.DuplicateField)
+    reject("{\"early\":{\"rows\":[[1]]},\"last\":{\"rows\":[[2]],\"extra\":true}}", JSON.ParseError.UnknownField)
+    reject("{\"early\":{\"rows\":[[1]]},\"last\":{}}", JSON.ParseError.MissingField)
+    print(defaults())
+
+    const result = try! read<i64, Map<string, Packet>>(text:
+        "{\"雪\":{\"rows\":[[-9223372036854775808],[]],\"extra\":false},"
+        + "\"braided\":{\"rows\":[[5]],\"serial\":41,\"comment\":\"河\"},"
+        + "\"\\u0061\":{\"rows\":[[9223372036854775807]],\"comment\":null}}",
+        unused: 77, policy: JSON.UnknownFields.Ignore)
+    const keys = result.keys()
+    print(keys[0])
+    print(keys[1])
+    print(keys[2])
+    print(result["雪"].rows[0][0])
+    print(len(result["雪"].rows[1]))
+    print(result["braided"].comment!)
+    print(result["a"].rows[0][0])
+    print(result["a"].comment == null)
+    print(result["雪"].serial)
+    print(result["braided"].serial)
+    print(result["a"].serial)
+    print(defaults())
+
+    const direct = try! JSON.parse<Map<string, Packet>>("{\"key\":{\"rows\":[[11]]}}")
+    print(direct["key"].rows[0][0])
+    print(direct["key"].serial)
+    print(result["a"].serial)
+}
+verify()

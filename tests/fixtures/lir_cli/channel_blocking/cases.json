@@ -1,5 +1,10 @@
 {
+  "byte_array_receive": {"exit": 0, "stdout": "37\n255\n127\n42\n-1\n", "stderr": ""},
+  "byte_array_receive_cancel": {"exit": 1, "stdout": "3\n", "stderr": "[Uncaught Cancellation] at {source}:20:5-20:5\n", "set_env": {"XRAY_WORKERS": "1"}},
+  "byte_array_receive_guard_refused": {"lowering_error": ":5:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"},
+  "byte_array_receive_result_refused": {"lowering_error": ":2:5: byte-array receive with an unsupported continuation result is not supported by LIR lowering yet"},
   "receiver_iteration": {"exit": 0, "stdout": "receiver\nkeep-17\nafter-17\n17\ndrained\n", "stderr": ""},
+  "receiver_iteration_first": {"exit": 0, "stdout": "4\n5\n", "stderr": ""},
   "receiver_iteration_keyvalue": {"source_error": ":2:5: error: Receiver for-in binds its single received value"},
   "task_local_guarded_send": {"exit": 1, "stdout": "sending\nsent\n19\n7\npayload\nsending\nclosing\n19\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
   "string_result_across_wait": {"exit": 0, "stdout": "across await 4\nacross call 4\nacross select 4\n", "stderr": ""},
@@ -21,6 +26,11 @@
   "defer_send_success": {"exit": 0, "stdout": "sending\ninner\nouter\n9\nowned payload\n", "stderr": ""},
   "worker_rendezvous_match": {"exit": 0, "stdout": "42\n7\n", "stderr": ""},
   "multi_endpoint_worker": {"exit": 0, "stdout": "7000000041\n-6999999959\n41\n", "stderr": ""},
+  "atomic_channel_worker": {"exit": 0, "stdout": "worker=10 observer=8\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}, "c_count": {"xrt_native_task_spawn_arguments(": 2, "XRT_TASK_ARGUMENT_ATOMIC_I64": 2, "xrt_native_task_spawn_atomic_arguments(": 0}},
+  "atomic_bool_channel_worker": {"exit": 0, "stdout": "worker=49 observer=43 flag=1\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}, "c_count": {"xrt_native_task_spawn_arguments(": 3, "XRT_TASK_ARGUMENT_ATOMIC_BOOL": 3, "xrt_native_task_spawn_atomic_arguments(": 0}},
+  "coro_yield_turns": {"exit": 0, "stdout": "root-before\nactor\nroot-after\nworker-before\nactor\nworker-after 43\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}, "c_count": {".wait_for=XRT_TASK_YIELD": 2}},
+  "coro_yield_queued_cancel": {"exit": 0, "stdout": "1\n3\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}},
+  "coro_yield_caller_owner": {"lowering_error": ":6:5: yield cannot suspend a live local Task owner"},
   "mixed_workers": {"exit": 0, "stdout": "2000000000\n-7000000000\n", "stderr": ""},
   "budget_yield": {"exit": 0, "stdout": "1\ntrue\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}},
   "recv_or": {"exit": 0, "stdout": "10\n-7000000000\n9000000000\n9000000000\n7\n-42\n", "stderr": ""}

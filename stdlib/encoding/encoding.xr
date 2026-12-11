@@ -172,29 +172,49 @@ fn getU16(src: Slice<u8>, i: i64, order: Endian) -> i64 {
     return (hi << 8) | lo
 }
 
+// String storage is already strict UTF-8. Only leading bytes reach this helper.
+fn utf8Width(lead: i64) -> i64 {
+    if (lead < 0x80) { return 1 }
+    if (lead < 0xE0) { return 2 }
+    if (lead < 0xF0) { return 3 }
+    return 4
+}
+
 export fn utf16Encode(data: string, options: Utf16EncodeOptions = Utf16EncodeOptions()) -> Array<u8> {
-    var opts = options
-    var order = opts.order
-    var cpCount = len(data)
-    // First pass: count 16-bit units (BMP = 1, supplementary = 2).
+    const order = options.order
+    const bytes = data.bytes()
+    const length = len(bytes)
     var units = 0
-    for (var i = 0; i < cpCount; i++) {
-        var cp = data.runes().nth(i).toUInt32() as i64
-        if (cp >= 0x10000) { units = units + 2 } else { units = units + 1 }
+    var i = 0
+    while (i < length) {
+        const width = utf8Width(bytes[i] as i64)
+        units = units + (width == 4 ? 2 : 1)
+        i = i + width
     }
+
     var out = Array<u8>(units * 2)
-    var oi = 0
-    for (var i = 0; i < cpCount; i++) {
-        var cp = data.runes().nth(i).toUInt32() as i64
-        if (cp >= 0x10000) {
-            var v = cp - 0x10000
-            putU16(ref out, oi, 0xD800 + (v >> 10), order)
-            putU16(ref out, oi + 2, 0xDC00 + (v & 0x3FF), order)
-            oi = oi + 4
-        } else {
-            putU16(ref out, oi, cp, order)
-            oi = oi + 2
+    var offset = 0
+    i = 0
+    while (i < length) {
+        const lead = bytes[i] as i64
+        const width = utf8Width(lead)
+        var scalar = lead
+        if (width > 1) {
+            scalar = lead & (0x7F >> width)
+            for (var j = 1; j < width; j++) {
+                scalar = (scalar << 6) | ((bytes[i + j] as i64) & 0x3F)
+            }
         }
+        if (width == 4) {
+            const supplementary = scalar - 0x10000
+            putU16(ref out, offset, 0xD800 + (supplementary >> 10), order)
+            putU16(ref out, offset + 2, 0xDC00 + (supplementary & 0x3FF), order)
+            offset = offset + 4
+        } else {
+            putU16(ref out, offset, scalar, order)
+            offset = offset + 2
+        }
+        i = i + width
     }
     return out
 }

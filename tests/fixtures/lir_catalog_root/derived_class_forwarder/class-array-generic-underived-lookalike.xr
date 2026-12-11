@@ -1,0 +1,20 @@
+import {read} from "./generic-forward"
+
+class Shipment {
+    const origin: string
+    const label: string
+    const rank: i64
+    const weight: f64
+    const ready: bool
+
+    init(label: string, ready: bool, rank: i64, origin: string, weight: f64) {
+        this.origin = origin
+        this.label = label
+        this.rank = rank
+        this.weight = weight
+        this.ready = ready
+    }
+}
+
+const entries = try! read<Array<Shipment>>("[]")
+print(len(entries))

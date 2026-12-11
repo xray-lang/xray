@@ -26,12 +26,20 @@ typedef struct StateFixture {
     XrLirValue state, reference;
 } StateFixture;
 
-static StateFixture state_fixture(bool mutable) {
+static StateFixture state_fixture(bool mutable, bool json_payload, bool json_catalog) {
     StateFixture f = {0};
     OK(xr_lir_module_create(NULL, &f.module));
+    XrLirType map = XR_LIR_TYPE_INVALID;
+    if (json_catalog) {
+        XrLirType scalar;
+        OK(xr_lir_internal_json_scalar_type(f.module,&scalar));
+        OK(xr_lir_json_map_type(f.module,scalar,&map));
+        OK(xr_lir_map_catalog_install(f.module,false,false,false,false,false));
+    }
     XrLirStateModule modules[] = {{0, 0}, {0, 1}};
     uint32_t dependencies[] = {0};
-    XrLirStateSlot slot = {.module=1, .payload=XR_LIR_I64, .mutable=mutable, .size=8, .alignment=8};
+    XrLirStateSlot slot = {.module=1, .payload=json_payload ? map : XR_LIR_I64,
+        .mutable=mutable, .size=8, .alignment=8};
     XrLirStateLayout layout = {.modules=modules, .module_count=2, .dependencies=dependencies,
         .dependency_count=1, .slots=&slot, .slot_count=1, .payload_size=8, .payload_alignment=8};
     OK(xr_lir_set_state_layout(f.module, &layout));
@@ -63,7 +71,7 @@ static void state_finish(StateFixture *f) {
 }
 
 static void state_ownership(void) {
-    StateFixture f = state_fixture(true);
+    StateFixture f = state_fixture(true,false,false);
     state_finish(&f);
     XrLirModule *copies[3] = {0};
     OK(xr_lir_rebuild(f.module, &copies[0]));
@@ -86,7 +94,7 @@ static void state_ownership(void) {
 
 static void state_rejections(void) {
     for (unsigned scenario = 0; scenario < 6; ++scenario) {
-        StateFixture f = state_fixture(scenario != 1);
+        StateFixture f = state_fixture(scenario != 1,false,false);
         XrLirInstruction instruction = {.op=XR_LIR_STATE_READ, .type=XR_LIR_STRING,
             .operands=&f.reference, .operand_count=1};
         XrLirValue out = {0}, operands[] = {f.reference, f.state};
@@ -104,15 +112,109 @@ static void state_rejections(void) {
         CHECK(xr_lir_module_finish(f.module, NULL) == XR_LIR_VERIFY_ERROR);
         xr_lir_module_destroy(f.module);
     }
-    StateFixture f = state_fixture(true);
+    StateFixture f = state_fixture(true,false,false);
     state_finish(&f);
     f.module->functions[0].values[1].state_reference.payload = XR_LIR_STRING;
     CHECK(xr_lir_verify(f.module, NULL) == XR_LIR_VERIFY_ERROR);
     xr_lir_module_destroy(f.module);
 }
 
+static void state_json_map_rejections(void) {
+    for (unsigned scenario = 0; scenario < 2; ++scenario) {
+        bool json_payload = scenario == 0;
+        StateFixture f = state_fixture(!json_payload,json_payload,true);
+        uint32_t id;
+        OK(xr_lir_map_operation(f.module,XR_LIR_MAP_OP_CLEAR,XR_LIR_STATE_REF,&id));
+        XrLirInstruction clear = {.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_UNIT,.intrinsic=id,
+            .operands=&f.reference,.operand_count=1};
+        CHECK(xr_lir_emit_effect(f.module,f.entry,&clear) == XR_LIR_VERIFY_ERROR);
+        xr_lir_module_destroy(f.module);
+    }
+}
+
+static XrLirFunction class_ref_test_function(XrLirModule *m, const char *name, XrLirType parameter,
+    XrLirBlock *entry) {
+    XrLirFunction function;
+    XrLirFunctionSpec spec = {.name=name, .name_length=strlen(name), .parameters=parameter ? &parameter : NULL,
+        .parameter_count=parameter != 0, .result=XR_LIR_UNIT};
+    OK(xr_lir_declare_function(m, &spec, &function));
+    OK(xr_lir_define_function(m, function));
+    OK(xr_lir_add_block(m, function, NULL, 0, entry));
+    OK(xr_lir_set_entry(m, function, *entry));
+    return function;
+}
+
+static void state_class_ref(void) {
+    enum { VALID, IMMUTABLE, WRONG_CLASS, LATE_BORROW, TRANSITIVE_PARK };
+    for (unsigned scenario = VALID; scenario <= TRANSITIVE_PARK; ++scenario) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        const XrLirRecordField field = {"value", 5, XR_LIR_I64, 0, 0};
+        XrLirRecordIdentity identity = {.module="state", .module_length=5, .name="Holder", .name_length=6};
+        XrLirType holder, expected, reference;
+        OK(xr_lir_internal_named_class_type(m, &identity, &field, 1, XR_LIR_TYPE_INVALID, &holder));
+        expected = holder;
+        if (scenario == WRONG_CLASS) {
+            identity.name = "Other";
+            identity.name_length = 5;
+            OK(xr_lir_internal_named_class_type(m, &identity, &field, 1, XR_LIR_TYPE_INVALID, &expected));
+        }
+        OK(xr_lir_class_ref_type(m, expected, &reference));
+        const XrLirStateModule module = {0};
+        const XrLirStateSlot slot = {.payload=holder, .mutable=scenario != IMMUTABLE,
+            .size=sizeof(void *), .alignment=_Alignof(void *)};
+        const XrLirStateLayout layout = {.modules=&module, .module_count=1, .slots=&slot, .slot_count=1,
+            .payload_size=sizeof(void *), .payload_alignment=_Alignof(void *)};
+        OK(xr_lir_set_state_layout(m, &layout));
+        XrLirBlock caller, callee;
+        XrLirFunction root = class_ref_test_function(m, "root", XR_LIR_STATE, &caller);
+        OK(xr_lir_set_state_entry(m, root));
+        XrLirFunction target = class_ref_test_function(m, "target", reference, &callee);
+        const XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT};
+        if (scenario == TRANSITIVE_PARK) {
+            XrLirBlock inner;
+            XrLirFunction leaf = class_ref_test_function(m, "leaf", XR_LIR_TYPE_INVALID, &inner);
+            const XrLirInstruction park = {.op=XR_LIR_TASK_YIELD, .type=XR_LIR_UNIT};
+            const XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_UNIT, .callee=leaf};
+            OK(xr_lir_emit_effect(m, inner, &park));
+            OK(xr_lir_set_terminator(m, inner, &ret));
+            OK(xr_lir_emit_effect(m, callee, &call));
+        }
+        OK(xr_lir_set_terminator(m, callee, &ret));
+        XrLirValue state, original, borrowed = {0};
+        OK(xr_lir_function_parameter(m, root, 0, &state));
+        const XrLirInstruction get = {.op=XR_LIR_STATE_REFERENCE, .type=XR_LIR_STATE_REF,
+            .operands=&state, .operand_count=1};
+        OK(xr_lir_emit_value(m, caller, &get, &original));
+        const XrLirInstruction borrow = {.op=XR_LIR_CLASS_REF_STATE, .type=reference,
+            .operands=&original, .operand_count=1};
+        if (scenario == IMMUTABLE || scenario == WRONG_CLASS) {
+            CHECK(xr_lir_emit_value(m, caller, &borrow, &borrowed) == XR_LIR_VERIFY_ERROR && !borrowed.id);
+        } else {
+            OK(xr_lir_emit_value(m, caller, &borrow, &borrowed));
+            if (scenario == LATE_BORROW) {
+                XrLirValue unused;
+                const XrLirInstruction constant = {.op=XR_LIR_CONST, .type=XR_LIR_I64};
+                OK(xr_lir_emit_value(m, caller, &constant, &unused));
+            }
+            const XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_UNIT, .callee=target,
+                .operands=&borrowed, .operand_count=1};
+            OK(xr_lir_emit_effect(m, caller, &call));
+            OK(xr_lir_set_terminator(m, caller, &ret));
+            XrLirDiagnostic failure = {0};
+            XrLirStatus status = xr_lir_module_finish(m, &failure);
+            if (scenario == VALID) CHECK(status == XR_LIR_OK);
+            else CHECK(status == XR_LIR_VERIFY_ERROR && strstr(failure.message,
+                scenario == LATE_BORROW ? "immediate direct call" : "potentially suspending operation"));
+        }
+        xr_lir_module_destroy(m);
+    }
+}
+
 int main(void) {
     state_ownership(); state_rejections();
+    state_json_map_rejections();
+    state_class_ref();
     puts("State layout ownership and capability rejection passed");
     return 0;
 }

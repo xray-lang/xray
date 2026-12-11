@@ -1082,6 +1082,8 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             sig_add(s, " link=%u spawn=%u", (unsigned) n->as.go_expr.link_mode,
                     (unsigned) n->as.go_expr.spawn_kind);
             if (n->as.go_expr.main_domain) sig_add(s, " main=1");
+            if (n->as.go_expr.background) sig_add(s, " background=1");
+            if (n->as.go_expr.pinned) sig_add(s, " pinned=1");
             return true;
         case AST_AWAIT_EXPR:
             sig_add(s, " any=%d all=%d anysuccess=%d", n->as.await_expr.is_any ? 1 : 0,

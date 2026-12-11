@@ -1,0 +1,4 @@
+struct Matrix { const rows: Array<Array<i64>> }
+struct Packet { const matrix: Matrix }
+const parts = JSON.parseWithRest<Packet>("{\"matrix\":{\"rows\":[[1]],\"skip\":{}},\"top\":[]}")
+print(len(parts.value.matrix.rows))

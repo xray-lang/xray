@@ -1,0 +1,17 @@
+// A failed source reaches the merged stream through its forwarder: the
+// consumer reads the other source to its end, then the failure.
+fn failing(n: i64) -> Iterator<i64> {
+    for (i in 0..n) {
+        const d = 10 / (2 - i)
+        yield i
+    }
+}
+
+fn count(n: i64) -> Iterator<i64> {
+    for (i in 0..n) { yield 100 + i }
+}
+
+const all = merge([produce(1, failing(5)), produce(1, count(3))])
+var total = 0
+for (x in all) { total = total + x }
+print("unreachable")

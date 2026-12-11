@@ -1,0 +1,20 @@
+import {Envelope, Report, readBound, recordText, observedTrace} from "./generic-forward"
+
+fn verify() {
+    const record = try! readBound<Report, bool>("{\"id\":7}", false)
+    print(record.id)
+    print(observedTrace())
+    const empty = try! readBound<Envelope, bool>(recordText("{\"seal\":1}"), true)
+    print(empty.branch == null)
+    print(observedTrace())
+    const raw = "{\"seal\":8,\"branch\":{\"item\":{\"title\":\"a\"},\"marker\":4}}"
+    const present: Envelope = try! readBound(unknown: JSON.UnknownFields.Reject,
+        witness: true, text: recordText(raw))
+    print(present.branch?.item?.title ?? "missing")
+    print(observedTrace())
+    const wrong = "{\"branch\":{\"item\":{\"title\":\"b\"},\"marker\":5},\"seal\":false}"
+    try { readBound<Envelope, bool>(recordText(wrong), false) }
+    catch (error: JSON.ParseError) { print(error) }
+    print(observedTrace())
+}
+verify()

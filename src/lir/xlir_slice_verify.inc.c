@@ -11,7 +11,7 @@ enum { LIR_SLICE_ROOT_LOCAL=1, LIR_SLICE_ROOT_FORMAL, LIR_SLICE_ROOT_STATE,
     LIR_SLICE_ROOT_UNKNOWN, LIR_SLICE_ROOT_STATE_ANY, LIR_SLICE_ROOT_INPUT };
 typedef struct LirSliceFlow {
     uint32_t *values, *queue;
-    uint8_t *inputs, *scratch, *edge, *queued;
+    uint8_t *inputs, *scratch, *edge, *queued, *exclusive;
     LirSliceRoot *bindings, *input_roots, *roots, *edge_roots;
     XrLirCallableFunctionFacts callables;
     uint32_t *callable_queue;
@@ -22,7 +22,7 @@ typedef struct LirSliceFlow {
 static bool lir_slice_extent(uint64_t count, size_t stride) { return stride && count <= SIZE_MAX / stride; }
 static void lir_slice_flow_drop(LirSliceFlow *flow) {
     xr_free(flow->values); xr_free(flow->queue); xr_free(flow->inputs);
-    xr_free(flow->scratch); xr_free(flow->edge); xr_free(flow->queued);
+    xr_free(flow->scratch); xr_free(flow->edge); xr_free(flow->queued); xr_free(flow->exclusive);
     xr_free(flow->bindings); xr_free(flow->input_roots); xr_free(flow->roots); xr_free(flow->edge_roots);
     xr_free(flow->callable_queue); xr_free(flow->callable_seen);
 }
@@ -64,11 +64,101 @@ static void lir_slice_binding_roots(const XrLirModule *m, const XrLirFunctionDat
         roots[n + 1] = root;
     }
 }
+static bool lir_exclusive_window(const XrLirModule *m, XrLirType type) {
+    return xr_lir_internal_slice_type(m, type) && m->types[type - XR_LIR_TYPE_COUNT].shape.count == 1;
+}
+static uint32_t lir_scoped_target(const XrLirFunctionData *body, const XrLirInstructionView *call) {
+    const XrLirInstructionView *reference = xr_lir_internal_value_definition(body, call->operands[0]);
+    for (uint32_t n = 0; reference && reference->op == XR_LIR_FUNCTION_WEAKEN; ++n) {
+        if (n == body->value_count) return 0;
+        reference = xr_lir_internal_value_definition(body, reference->operands[0]);
+    }
+    return reference && reference->op == XR_LIR_FUNCTION_REF ? reference->callee : 0;
+}
+
+static bool lir_buffer_scoped_indirect(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirInstructionView *call) {
+    if ((call->op != XR_LIR_CALL_INDIRECT && call->op != XR_LIR_INVOKE_INDIRECT) ||
+        call->operand_count != 2 || call->type != XR_LIR_UNIT)
+        return false;
+    const XrLirInstructionView *begin = xr_lir_internal_value_definition(f, call->operands[1]);
+    XrLirSliceIntrinsic role;
+    if (!begin || begin->op != XR_LIR_CALL_INTRINSIC ||
+        xr_lir_slice_intrinsic_view(m, begin->intrinsic, &role) != XR_LIR_OK ||
+        role.operation != XR_LIR_SLICE_OP_BUFFER_MUT_NEW) return false;
+    uint32_t callback = lir_scoped_target(f, call);
+    XrLirSliceFunctionFact target;
+    return callback && xr_lir_internal_slice_function_fact(m, callback, &target) == XR_LIR_OK && target.available;
+}
+
+static XrLirStatus lir_buffer_scope_uses(const XrLirModule *m, const XrLirFunctionData *f,
+    uint32_t function, XrLirDiagnostic *diagnostic) {
+    enum { BUFFER_SCOPE = 1, BUFFER_CALL = 2, BUFFER_END = 4 };
+    uint8_t *uses = NULL;
+    for (uint32_t i = 0; i < f->value_count; ++i) {
+        if (!lir_exclusive_window(m, f->values[i].type)) continue;
+        const uint32_t v = i + 1;
+        const XrLirInstructionView *producer = xr_lir_internal_value_definition(f, v);
+        XrLirSliceIntrinsic role;
+        if (!producer || producer->op != XR_LIR_CALL_INTRINSIC ||
+            xr_lir_slice_intrinsic_view(m, producer->intrinsic, &role) != XR_LIR_OK ||
+            role.operation != XR_LIR_SLICE_OP_BUFFER_MUT_NEW) continue;
+        if (!uses) uses = xr_calloc((size_t)f->value_count + 1, 1);
+        if (!uses) return XR_LIR_OUT_OF_MEMORY;
+        uses[v] = BUFFER_SCOPE;
+    }
+    if (!uses) return XR_LIR_OK;
+    XrLirStatus status = XR_LIR_OK;
+    for (uint32_t b = 0; b < f->block_count && status == XR_LIR_OK; ++b) {
+        const XrLirBlockData *block = &f->blocks[b];
+        for (uint32_t i = 0; i < block->instruction_count && status == XR_LIR_OK; ++i) {
+            const XrLirInstructionView *op = &block->instructions[i].view;
+            for (uint32_t a = 0; a < op->operand_count && status == XR_LIR_OK; ++a) {
+                uint8_t *use = &uses[op->operands[a]];
+                if (!*use) continue;
+                XrLirSliceIntrinsic role;
+                if (a == 1 && !(*use & BUFFER_CALL) && lir_buffer_scoped_indirect(m, f, op)) *use |= BUFFER_CALL;
+                else if (a == 0 && op->op == XR_LIR_CALL_INTRINSIC &&
+                    xr_lir_slice_intrinsic_view(m, op->intrinsic, &role) == XR_LIR_OK &&
+                    role.operation == XR_LIR_SLICE_OP_MUT_END) *use |= BUFFER_END;
+                else status = xr_lir_internal_error(diagnostic, "Buffer loan escaped its callback",
+                    function, b + 1, i + 1, &op->source);
+            }
+            for (uint32_t e = 0; e < op->edge_count && status == XR_LIR_OK; ++e)
+                for (uint32_t a = 0; a < op->edges[e].argument_count && status == XR_LIR_OK; ++a)
+                    if (uses[op->edges[e].arguments[a]])
+                        status = xr_lir_internal_error(diagnostic, "Buffer loan crossed an edge as a value",
+                            function, b + 1, i + 1, &op->source);
+        }
+    }
+    for (uint32_t i = 0; i < f->value_count && status == XR_LIR_OK; ++i)
+        if (uses[i + 1] && uses[i + 1] != (BUFFER_SCOPE | BUFFER_CALL | BUFFER_END))
+            status = xr_lir_internal_error(diagnostic, "Buffer loan requires one callback and an explicit end",
+                function, 0, 0, NULL);
+    xr_free(uses);
+    return status;
+}
+
 static XrLirStatus lir_slice_frontier(const XrLirModule *m, const XrLirFunctionData *f,
     uint32_t function, XrLirDiagnostic *d) {
+    XrLirStatus buffer_scope = lir_buffer_scope_uses(m, f, function, d);
+    if (buffer_scope != XR_LIR_OK) return buffer_scope;
     bool signature = xr_lir_internal_slice_type(m, f->result);
-    for (uint32_t p = 0; p < f->parameter_count; ++p)
-        signature |= xr_lir_internal_slice_type(m, f->parameter_types[p]);
+    if (lir_exclusive_window(m, f->result)) return XR_LIR_UNSUPPORTED;
+    for (uint32_t n = 0; n < f->value_count; ++n) {
+        const XrLirValueData *value = &f->values[n];
+        if (value->parameter && lir_exclusive_window(m, value->type) &&
+            (value->block || value->instruction < f->closure.capture_count)) return XR_LIR_UNSUPPORTED;
+    }
+    for (uint32_t p = 0; p < f->parameter_count; ++p) {
+        XrLirType type = f->parameter_types[p];
+        if (lir_exclusive_window(m, type) && m->types[type - XR_LIR_TYPE_COUNT].shape.element == XR_LIR_I64) {
+            xr_lir_internal_error(d, "MutSlice<i64> requires a local Array loan", function, 0, 0, NULL);
+            if (d) d->status = XR_LIR_UNSUPPORTED;
+            return XR_LIR_UNSUPPORTED;
+        }
+        signature |= xr_lir_internal_slice_type(m, type);
+    }
     XrLirSliceFunctionFact contract = {0};
     bool checked = xr_lir_internal_slice_function_fact(m, function, &contract) == XR_LIR_OK && contract.available;
     if (signature && (!checked || f->kind == XR_LIR_FUNCTION_EXTERNAL ||
@@ -93,7 +183,7 @@ static XrLirStatus lir_slice_frontier(const XrLirModule *m, const XrLirFunctionD
                 admitted = xr_lir_internal_slice_function_fact(m, v->callee, &callee) == XR_LIR_OK && callee.available &&
                     (!xr_lir_internal_slice_type(m, v->type) || callee.result_parameter < v->operand_count);
             }
-            if (slice && !admitted) {
+            if (slice && !admitted && !lir_buffer_scoped_indirect(m, f, v)) {
                 xr_lir_internal_error(d, "Slice use requires a closed readonly loan operation", function, b + 1, i + 1, &v->source);
                 if (d) d->status = XR_LIR_UNSUPPORTED;
                 return XR_LIR_UNSUPPORTED;
@@ -110,6 +200,12 @@ static bool lir_slice_flow_create(const XrLirModule *m, const XrLirFunctionData 
     for (uint32_t n = 0; n < f->value_count; ++n)
         if (xr_lir_internal_slice_type(m, f->values[n].type)) flow->values[n + 1] = (uint32_t)++flow->count;
     if (!flow->count) return true;
+    for (uint32_t n = 0; n < f->value_count; ++n) {
+        if (!lir_exclusive_window(m, f->values[n].type)) continue;
+        if (!flow->exclusive) flow->exclusive = xr_calloc(flow->count, 1);
+        if (!flow->exclusive) return false;
+        flow->exclusive[flow->values[n + 1] - 1] = 1;
+    }
     if (flow->callables.value_count) {
         if (flow->callables.value_count != f->value_count) return false;
         flow->callable_queue = xr_malloc(values * sizeof(*flow->callable_queue));
@@ -145,11 +241,11 @@ static bool lir_slice_write_conflict(const LirSliceFlow *flow, LirSliceRoot root
 }
 static bool lir_slice_callable_frontier(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *v, const LirSliceFlow *flow) {
-    if (v->op != XR_LIR_CALL && v->op != XR_LIR_CALL_INDIRECT) return false;
+    if (v->op != XR_LIR_CALL && v->op != XR_LIR_CALL_INDIRECT && v->op != XR_LIR_INVOKE_INDIRECT) return false;
     bool has_live_slice = false;
     for (size_t n = 0; n < flow->count; ++n) has_live_slice |= (flow->scratch[n] & 2u) != 0;
     if (!has_live_slice) return false;
-    if (v->op == XR_LIR_CALL_INDIRECT) return true;
+    if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) return true;
     for (uint32_t a = 0; a < v->operand_count; ++a) {
         XrLirCallableType signature;
         if (xr_lir_callable_type_view(m, f->values[v->operands[a] - 1].type, &signature) == XR_LIR_OK) return true;
@@ -235,6 +331,28 @@ static XrLirStatus lir_slice_block(const XrLirModule *m, const XrLirFunctionData
         if (check && (callable == LIR_SLICE_CALLABLE_CONFLICT ||
             (!callable_checked && lir_slice_instruction_conflict(m, f, v, flow))))
             return xr_lir_internal_error(d, "Array binding write conflicts with a live readonly Slice loan", function, b + 1, i + 1, &v->source);
+        if (check && flow->exclusive)
+            for (uint32_t a = 0; a < v->operand_count; ++a) {
+                LirSliceRoot binding = flow->bindings[v->operands[a]];
+                if (!binding.kind) continue;
+                for (size_t row = 0; row < flow->count; ++row)
+                    if (flow->exclusive[row] && (flow->scratch[row] & 2) &&
+                        lir_slice_root_alias(binding, flow->roots[row], flow->checked_inputs))
+                        return xr_lir_internal_error(d, "owner access conflicts with a live exclusive view",
+                            function, b + 1, i + 1, &v->source);
+            }
+        if (check && flow->exclusive && (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE))
+            for (uint32_t a = 0; a < v->operand_count; ++a) {
+                uint32_t left = flow->values[v->operands[a]];
+                if (!left) continue;
+                for (uint32_t q = a + 1; q < v->operand_count; ++q) {
+                    uint32_t right = flow->values[v->operands[q]];
+                    if (right && (flow->exclusive[left - 1] || flow->exclusive[right - 1]) &&
+                        lir_slice_root_alias(flow->roots[left - 1], flow->roots[right - 1], flow->checked_inputs))
+                        return xr_lir_internal_error(d, "exclusive view arguments overlap",
+                            function, b + 1, i + 1, &v->source);
+                }
+            }
         for (uint32_t a = 0; check && a < v->operand_count; ++a) {
             uint32_t row = flow->values[v->operands[a]];
             if (row && flow->scratch[row - 1] != 2)
@@ -259,15 +377,25 @@ static XrLirStatus lir_slice_block(const XrLirModule *m, const XrLirFunctionData
         }
         XrLirSliceIntrinsic role;
         if (v->op != XR_LIR_CALL_INTRINSIC || xr_lir_slice_intrinsic_view(m, v->intrinsic, &role) != XR_LIR_OK) continue;
-        if (role.operation == XR_LIR_SLICE_OP_END) flow->scratch[flow->values[v->operands[0]] - 1] = 1;
+        if (role.operation == XR_LIR_SLICE_OP_MUT_NEW && check) {
+            uint32_t input = v->operands[0];
+            LirSliceRoot binding = flow->bindings[input];
+            if (binding.kind != LIR_SLICE_ROOT_LOCAL || binding.identity != input ||
+                f->values[input - 1].array_element != role.element || lir_slice_write_conflict(flow, binding))
+                return xr_lir_internal_error(d, "exclusive view requires an unborrowed local Array of the same element type",
+                    function, b + 1, i + 1, &v->source);
+        }
+        if (xr_lir_slice_role_ends(role.operation)) flow->scratch[flow->values[v->operands[0]] - 1] = 1;
         else if (v->result && flow->values[v->result]) {
             uint32_t row = flow->values[v->result] - 1;
             flow->scratch[row] = 2;
             uint32_t input = v->operands[0];
-            if (role.operation != XR_LIR_SLICE_OP_NEW)
-                flow->roots[row] = flow->roots[flow->values[input] - 1];
-            else if (role.binding_type == XR_LIR_STRING)
+            if (role.operation == XR_LIR_SLICE_OP_MUT_MOVE) flow->scratch[flow->values[input] - 1] = 1;
+            if (role.operation == XR_LIR_SLICE_OP_BUFFER_MUT_NEW || role.operation == XR_LIR_SLICE_OP_BUFFER_NEW ||
+                role.binding_type == XR_LIR_STRING)
                 flow->roots[row] = (LirSliceRoot){LIR_SLICE_ROOT_LOCAL,input};
+            else if (role.operation != XR_LIR_SLICE_OP_NEW && role.operation != XR_LIR_SLICE_OP_MUT_NEW)
+                flow->roots[row] = flow->roots[flow->values[input] - 1];
             else flow->roots[row] = flow->bindings[input];
         }
     }

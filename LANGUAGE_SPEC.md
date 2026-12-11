@@ -375,6 +375,8 @@ Writing `unknown` in a type annotation is rejected by the parser; it is not a le
 | `copy` | Explicit copy expression on a place (§2.14) |
 | `nosuspend` | Non-suspending function type prefix |
 | `override` | Explicit override marker on an instance method |
+| `pinned` | pinned-thread prefix on extern functions and function types, and the `go(pinned)` option (§10.2) |
+| `provide` | `provide k = v { ... }` at the start of a statement binds `TaskLocal` values (§10.13) |
 <!-- /xr-source -->
 
 These are not in the lexer keyword table; the parser recognizes them by position. They **may** be used as ordinary identifiers:
@@ -788,7 +790,6 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `JSON.Object` | resolver built-in |
 | `JSON.ParseError` | resolver built-in |
 | `JSON.Path` | resolver built-in |
-| `JSON.PathSegment` | resolver built-in |
 | `JSON.UnknownFields` | resolver built-in |
 | `JSON.Value` | resolver built-in |
 | `JSON.WithRest<T>` | resolver built-in |
@@ -874,7 +875,7 @@ source registration, probes and removal after the last legacy consumer migrates.
 
 The `E` in `throws(E)` must be an error enum, a generic parameter constrained by `Error`, erased `Error`, `Never`, or a union of these error types; a generic parameter may participate in a union such as `E | IoErr`. Bare `throws` means `throws(Error)`. Error types cross module boundaries in function signatures; callers do not infer them again from callee bodies.
 
-`go f(...)` has type `Task<T, E>`, with result type `T` and error type `E` from the signature of `f`. The second argument defaults to `Never`, so `Task<T>` means `Task<T, Never>`. Task results must still be copyable and Sendable. `await task` propagates only `E` and takes no `try` when `E = Never`; when the awaited task ends in cancellation, the waiter itself enters cancellation unwinding (§10.3). Cancellation unwinding is never part of any function's error signature. `TaskResult<T, E>` has four outcomes: `Success(T)`, `Error(E)`, `Panic(PanicInfo)`, and `Cancelled`. An unfinished `poll()` returns `null` in `TaskResult<T, E>?` (§10.3). The generated registry above reflects existing implementation registrations and does not override this language type contract.
+`go f(...)` has type `Task<T, E>`, with result type `T` and error type `E` from the signature of `f`. The second argument defaults to `Never`, so `Task<T>` means `Task<T, Never>`. Task results must still be copyable and Sendable. `await task` propagates only `E`; when the awaited task ends in cancellation, the waiter itself enters cancellation unwinding (§10.3). Cancellation unwinding is never part of any function's error signature. `TaskResult<T, E>` has four outcomes: `Success(T)`, `Error(E)`, `Panic(PanicInfo)`, and `Cancelled`. An unfinished `poll()` returns `null` in `TaskResult<T, E>?` (§10.3). The generated registry above reflects existing implementation registrations and does not override this language type contract.
 
 ### 2.3 Primitive Types
 
@@ -1487,6 +1488,8 @@ uses the same `fn` spelling (`CFn<fn(A, B) -> R>`, see §3.12).
 
 A function type may carry the contextual prefix `nosuspend fn(T1, T2) throws(E) -> R`. Written types on escaping parameters and storage positions may suspend without the prefix. Non-escaping function parameters substitute the actual argument suspension at each call. `nosuspend` is recognized immediately before `fn` in a function type and in the declarations listed in §5.2.11, without crossing an ungrouped statement line boundary. It remains an ordinary name elsewhere. The guarantee belongs to the same callable type identity, independently of `throws(E)`, and survives alias substitution, nullable and nested types, formatting and receiving revalidation. A function literal directly checked against this expected type must prove the guarantee; unknown or potentially suspending calls reject. An already constructed ordinary function value cannot be implicitly strengthened from its body. A restricted callable may weaken to an ordinary one; the reverse requires an actual existing promise.
 
+A function type may also carry the contextual prefix `pinned`, as in `pinned fn() -> T`: calling it requires a pinned thread, so it may be called only from a task pinned to a thread, the root task, or a `go(main)` task (§10.2). `pinned` and `nosuspend` may each be written at most once, in either order. A `pinned` function value converts only to a function type that also requires a pinned thread; a `CFn` callback cannot require a pinned thread.
+
 **Function parameter invocation lifetime**
 
 Function-typed parameters are non-escaping by default, including parameters inside function types. A parameter retained across its invocation is written `callback: escaping fn(...)`. The contextual `escaping` prefix is recognized only before `fn` or `nosuspend fn` in parameter positions and remains an ordinary name elsewhere. Qualifier order is the parameter mode, `escaping`, `nosuspend`, and `fn`.
@@ -1520,13 +1523,13 @@ A throwing function type places `throws(E)` between its parameters and result, a
 
 When parameters, parameter modes, and results meet their existing matching rules, error types are covariant by subset: a non-throwing function can be assigned to any throwing function type, and `throws(A)` can be assigned to `throws(A | B)` or `throws(Error)`. Reverse assignments reject. This adds no general parameter/result variance and performs no implicit error-payload conversion.
 
-A fn lambda with explicit `throws(E)` first checks its body against that clause, then matches an expected type by error subset; the expected type cannot widen its explicit declaration. A closure without an explicit clause uses its expected function type, or infers its errors locally from its own body when there is no expected type. An arrow lambda cannot write the clause. An outer `try` region does not extend into a nested closure body. An `E: Error` generic parameter is inferred from call arguments: a non-throwing argument can infer `E = Never`. Only a complete instantiated error type of `Never` removes the need for `try`; a signature such as `throws(E | IoErr)` still requires marking.
+A fn lambda with explicit `throws(E)` first checks its body against that clause, then matches an expected type by error subset; the expected type cannot widen its explicit declaration. A closure without an explicit clause uses its expected function type, or infers its errors locally from its own body when there is no expected type. An arrow lambda cannot write the clause. An outer `try` region does not extend into a nested closure body. An `E: Error` generic parameter is inferred from call arguments: a non-throwing argument can infer `E = Never`. A call propagates the complete instantiated error bound. For example, `throws(E | IoErr)` can still raise `IoErr` when `E = Never`.
 
 <!-- xr-source:example 003-2-type-system-example-023 -->
 ```xray @fragment
 fn map<T, U, E: Error>(xs: Array<T>, f: fn(T) throws(E) -> U) throws(E) -> Array<U> {
     var out: Array<U> = []
-    for (x in xs) { out.push(try f(x)) }
+    for (x in xs) { out.push(f(x)) }
     return out
 }
 ```
@@ -3282,7 +3285,7 @@ fn runAll() throws { /* body omitted */ }
 ```
 <!-- /xr-source -->
 
-These examples show signatures with bodies omitted as comments; ordinary definitions require bodies. The compiler checks each body locally using callee signatures: uncaught errors must be a subset of the declared error type. An excess error is diagnosed with a suggestion to add or widen `throws(...)`. A call propagates through a `try` expression or is handled in a `try { } catch` region (§8). Callers rely on signatures, without whole-program error inference.
+These examples show signatures with bodies omitted as comments; ordinary definitions require bodies. The compiler checks each body locally using callee signatures: uncaught errors must be a subset of the declared error type. An excess error is diagnosed with a suggestion to add or widen `throws(...)`. A call propagates business errors by default and can be handled in a `try { } catch` region (§8). Callers rely on signatures, without whole-program error inference.
 
 Top-level statements of the entry file and module-state initializers implicitly allow arbitrary errors (§5.2.8), but propagation sites still require marking. `fn main()` is an ordinary named function and gets no such permission. Expected closure types and local closure inference follow §2.8.1; that inference rule does not apply to ordinary named functions omitting `throws`.
 
@@ -3309,7 +3312,7 @@ connect("localhost", 443, true)
 - Default expressions are checked against the parameter type in the declaring module, type-parameter and member-authority scope, including unused declarations; they cannot reference caller locals. Parameters of this invocation (including preceding parameters) and `this` are not in default-expression scope. Ordinary generics use only their definition constraints, without gaining capabilities from a concrete instance.
 - Evaluate the receiver or callee first, explicit arguments left to right next, and omitted trailing defaults once each in declaration order last. An explicit argument suppresses its default. Defaults permit ordinary admitted function effects; suspension, failure and owned-result cleanup follow ordinary call rules. Failure preserves earlier side effects and does not enter a callee body that has not started.
 - A function's `throws(E)` bounds only its body, excluding parameter defaults evaluated by the caller. A call includes the declared callee errors and errors escaping the defaults actually evaluated for that call; explicit arguments incur no errors from skipped defaults. Apply actual generic substitution before checking this rule; do not unconditionally add every default's errors to the function signature.
-- A throwing call inside a default expression still needs its own propagation marker at the declaration; an outer `try` at the caller does not replace it. For example, `fn f(x: i64 = try read()) {}` may have a non-throwing body: omitting the argument in `try f()` incurs the default's errors, whereas `f(1)` does not. Missing the inner `try` or a required marker at an omitting call is an error; ordinary `try { } catch` regions continue to follow §8.
+- Default expressions are checked at their declaration. For `fn f(x: i64 = read()) {}`, a call to `f()` incurs the default expression’s business errors, while `f(1)` skips evaluation of the default expression. The caller checks escaping errors according to §8.
 - Defaults may use private names accessible to their declaration; exported callers gain no direct access to those names. Check defaults at their declaration and execute through the same Checked specialization and revalidation pipeline, without caller-side rebinding or runtime AST expansion that bypasses authority. Constructor argument defaults run before field defaults and the constructor body and cannot observe partially constructed `this`.
 
 - Ordinary generic calls complete type-argument inference and all constraint proofs from explicit arguments and existing result context before evaluating omitted defaults. An omitted default contributes no additional caller-side inference evidence; its definition still checks against the formal generic type and original constraints.
@@ -3452,7 +3455,7 @@ greet()                   // must be called explicitly
 - The entry file is the file given directly to `xray run`, `xray build`, and similar commands. Multi-file projects specify the entry file with the `main` field under `[project]` (or `[package]` for a package manifest), for example `main = "src/main.xr"`.
 - **Only the entry file may contain executable top-level statements.** The top level of an imported module may contain only declarations (`import`, `export`, functions, type and interface declarations, `extern "C"` blocks) and module-state declarations with their initializers (`const`, `var`, and their initializer expressions). A standalone expression statement or control-flow statement in an imported module is a compile error. Module state is initialized in the topological order of §11.6.
 - Top-level statements of the entry file and module-state initializers implicitly allow arbitrary errors; propagation sites still require marking. An uncaught error prints `[Uncaught Error] <value>` and exits with code 1 (§8).
-- `fn main()` has no special meaning and follows the same rules as any named function: omitting `throws` means it does not throw. Call it explicitly from the entry file's top level when needed, writing `try main()` if it can throw:
+- `fn main()` has no special meaning and follows the same rules as any named function: omitting `throws` means it does not throw. The entry file can call `main()` directly at top level:
 
 <!-- xr-source:example 006-5-declarations-example-015 -->
 ```xray
@@ -3464,11 +3467,11 @@ fn loadPort(path: string) throws(ConfigErr) -> i64 {
 }
 
 fn main() throws(ConfigErr) {
-    var port = try loadPort("app.toml")
+    var port = loadPort("app.toml")
     print(port)
 }
 
-try main()
+main()
 ```
 <!-- /xr-source -->
 
@@ -3479,6 +3482,8 @@ try main()
 `extern "C"` functions and `CFn` callbacks must not throw business errors. A Xray function exported to C must also be non-throwing. To report failure across the boundary, catch it in a Xray wrapper and convert it to a C status code.
 
 In hosted executions that provide blocking compensation, a foreign call marked `blocks` requests compensation on entry, subject to the runtime's thread limits and backpressure. With the modifier omitted, the runtime treats the call as potentially blocking and requests compensation at the C6 blocking threshold. Execution continues on the original thread when the call returns. See §16.4 for suspension and cancellation during the call.
+
+A foreign function may write `pinned` before `fn` (for example `pinned safe fn glClear(mask: u32)`) to say that it keeps state on the calling thread: it may be called only from a task pinned to a thread, the root task, or a `go(main)` task, and calling it from another task is a compile error whose diagnostic gives the call chain (§10.2).
 
 An `extern "C"` block declares external **function symbols** that share the C ABI. External functions have no Xray body, and calls must appear explicitly inside `unsafe { }`:
 
@@ -3747,7 +3752,7 @@ Direct static calls obey the trailing default-argument, left-to-right evaluation
 
 #### 5.3.4 Constructors
 
-An initializer can declare `init(...) throws(E)`; omission means non-throwing. Its `Type(...)` call requires `try` or a handling region according to that signature, and failure does not publish a partially initialized value. Methods, including static, enum, and operator methods, use the same clause position and local checking rules.
+An initializer can declare `init(...) throws(E)`; omission means non-throwing. Its `Type(...)` call propagates business errors according to that signature, and failure does not publish a partially initialized value. Methods, including static, enum, and operator methods, use the same clause position and local checking rules.
 
 <!-- xr-source:example 006-5-declarations-example-024 -->
 ```xray
@@ -4795,7 +4800,7 @@ Xray separates two channels:
 - **Errors are values**: error payloads are enum values; propagation does not turn them into `PanicInfo`.
 - **Signatures determine error types**: omitting `throws` means `Never`, a guarantee of no business errors. `throws(E)` declares the permitted escaping error type; bare `throws` means `throws(Error)`. See §2.2 and §5.2 for signatures and callable types.
 - **Checking is local**: each function is checked using its body and callee signatures, without inspecting callee bodies or whole-program error inference. A named function without a clause never acquires an inferred throwing signature; see §5.2 for closures.
-- **Propagation is visible**: potentially throwing calls must occur within a `try`, `try?`, or `try!` expression or the protected region of `try { }` (§8.1.6). An expression marker or a try block with an ordinary catch requires a business-error source, otherwise it reports `E0336`. A try block with only a panic handler is an independent fault boundary and has no such block-level requirement.
+- **Business errors propagate by default**: calls, awaits and scope exits propagate business errors according to lexical handling. The function signature must cover the remainder. A `try?` or `try!` expression or a try block with an ordinary catch requires a business-error source (`E0336`). A try block with only a panic handler can serve as an independent fault boundary.
 - **Panic stays outside signatures**: a non-throwing function may still panic; `try?` never absorbs panic.
 - **`defer` replaces `finally`**: cleanup belongs to the nearest real `{}` block and must statically have no escaping business errors (`E0387`, §8.3.1).
 
@@ -4875,7 +4880,7 @@ try {
 <!-- /xr-source -->
 
 **Rules**:
-- An untyped `catch (e)` is the catch-all and matches any error value; its binding has the built-in static type `Error`.
+- An untyped `catch (e)` is the catch-all and matches every remaining business error. Its binding has the concrete error enum type when declaration-site contracts, type arguments and lexical handling leave exactly one concrete enum reachable after complete coverage by inner handlers and earlier clauses. Partial patterns do not remove an entire enum. The binding has type `Error` for multiple types, unresolved error parameters, open `Error`, or no reachable errors.
 - A typed `catch (e: SomeErr)` matches only when the error value satisfies `is SomeErr`, where `SomeErr` is a concrete enum error type.
 - Multiple `catch` clauses are tried in declaration order; the first match wins.
 - If every typed clause fails and there is no catch-all, the error continues propagating.
@@ -4918,7 +4923,7 @@ fn work() throws(NetErr) { throw NetErr.Failed }
 fn main() {
     try { work() } catch (NetErr) { print("failed") } // error: use catch (e: NetErr)
 }
-try main()
+main()
 ```
 <!-- /xr-source -->
 
@@ -4981,14 +4986,14 @@ ADT enums allow `match` to check exhaustiveness at compile time.
 
 `go f(...)` records the return and declared error types of `f` in `Task<T, E>`; the default error argument is `Never`. Spawning does not propagate the child's business errors to the caller, and an independent child failure does not automatically cancel its parent.
 
-- `await t` waits for `T` and propagates business errors as `E` (no `try` when `E = Never`); child panic stays on the panic channel, and a cancelled child makes the waiter enter cancellation unwinding (§10.3).
+- `await t` waits for `T` and propagates business errors as `E`; child panic stays on the panic channel, and a cancelled child makes the waiter enter cancellation unwinding (§10.3).
 - `t.awaitResult()` returns the four-variant `TaskResult<T, E>` without rethrowing business errors. Cancellation of the waiter itself still unwinds that waiter.
-- Default scope cancels siblings on child failure; isolated scope lets siblings continue and aggregates only child business errors as `TaskFailures<E>`. Both drain all members before exit. Panic always uses its independent channel and never enters the aggregate. Body errors B and direct-child errors E form `B | E` and `B | TaskFailures<E>` respectively; both forms need no propagation marker when B and E are `Never`. `try scope` marks exit propagation without marking calls in its body. See §10.7.
+- Default scope cancels siblings on child failure. Isolated scope lets siblings continue and aggregates child business errors as `TaskFailures<E>`. Both forms drain all members before exit. Panic follows its independent channel. Body errors B and child errors E form `B | E` and `B | TaskFailures<E>` respectively, for the enclosing signature or an ordinary catch to cover. See §10.7.
 
 <!-- xr-source:example 009-8-error-handling-example-008 -->
 ```xray @fragment
 var task = go fetch(url)
-var value = try await task
+var value = await task
 var outcome = task.awaitResult()
 ```
 <!-- /xr-source -->
@@ -4997,9 +5002,9 @@ Waiting on a child that ended `Cancelled` makes the waiter itself enter cancella
 
 #### 8.1.6 `try` expressions and local error checking
 
-`try expr` propagates business errors; `try? expr` converts them to `null`; `try! expr` turns a business error into a panic carrying that error value. None of these expressions creates a catch block.
+Ordinary calls propagate business errors by default. `try? expr` converts a business error to `null`. `try! expr` raises a panic carrying the original error. The expressions act on business errors.
 
-One marker covers calls in the entire following non-assignment expression. Parentheses, argument separators and statement endings bound its extent. Combine `try?` with `??` as `(try? expr) ?? fallback`. A wait that can fail is marked as `try await t`.
+Each expression covers the entire following non-assignment expression, bounded by parentheses, argument separators and statement endings. Combine `try?` with `??` as `(try? expr) ?? fallback`.
 
 <!-- xr-source:example 009-8-error-handling-example-009 -->
 ```xray @run
@@ -5008,13 +5013,13 @@ fn parse(s: string) throws(ParseErr) -> i64 {
     if (len(s) == 0) { throw ParseErr.Empty }
     return 42
 }
-fn forward(s: string) throws(ParseErr) -> i64 { return try parse(s) }
+fn forward(s: string) throws(ParseErr) -> i64 { return parse(s) }
 fn main() throws(ParseErr) {
-    print(try forward("ok"))
+    print(forward("ok"))
     print((try? parse("")) ?? 8080)
     print(try! parse("ok"))
 }
-try main()
+main()
 ```
 ```output
 42
@@ -5025,30 +5030,21 @@ try main()
 
 
 
-Calls in the protected `try { }` region count as marked. The region excludes closure bodies, nested functions and that try statement's own catch handlers. A nested handler can still belong to an outer try's protected region. Subtract the errors covered by catch clauses; the remainder and errors escaping handlers must fit the enclosing function's declaration. `throw` produces an error directly and needs no extra `try`. Top-level statements of the entry file and module-state initializers implicitly permit arbitrary errors, but propagation calls still require markers (§5.2.8). Only the entry file may contain executable top-level statements. `main` is an ordinary function: omission of `throws` means no business errors; a throwing `main` must declare them explicitly and be called with `try main()` from the entry file.
+Catch clauses handle matching business errors from the body of `try { }`. Its region excludes closure bodies, nested functions and its own handlers. A nested handler can still belong to an outer protected region. The enclosing function must declare errors that can still escape. Entry-file statements and module-state initializers propagate at their entry boundaries (§5.2.8). The entry file can call `main()` directly, and `main` is checked as an ordinary function.
 
-A missing marker and an undeclared escaping error are distinct diagnostics (registered numbers in §18.2, with implementation pending):
-
-<!-- xr-source:example 009-8-error-handling-example-010 -->
-```xray @error=E0330
-enum Failure { Bad }
-fn fail() throws(Failure) { throw Failure.Bad }
-fn main() throws(Failure) { fail() } // error: missing try
-try main()
-```
-<!-- /xr-source -->
+A business error that escapes beyond the function signature reports `E0331`.
 
 <!-- xr-source:example 009-8-error-handling-example-011 -->
 ```xray @error=E0331
 enum Failure { Bad }
 fn fail() throws(Failure) { throw Failure.Bad }
-fn caller() { try fail() } // error: undeclared escaping error
+fn caller() { fail() } // error: undeclared escaping error
 fn main() { caller() }
-try main()
+main()
 ```
 <!-- /xr-source -->
 
-Markers appear only where business errors can occur. A `try`, `try?` or `try!` whose extent has no business-error source is rejected with `E0336`. A try block with any ordinary catch also requires a source in its protected body; adding a panic handler grants no exemption. A try block with only a panic handler requires neither a business-error source nor static proof that its body may panic, but expression markers within that body are still checked independently.
+`try?`, `try!` and a try block with an ordinary catch report `E0336` when they have no business-error source. A try block with only a panic handler may stand on its own. Error expressions within it are checked independently.
 
 Sources include direct `throw`, calls declared to throw, and `await` or `scope` exposing business errors. The check uses declared signatures at the definition site: a call whose error type is `Never` does not count, and one whose error type mentions an unsubstituted type parameter counts as throwing, so instantiating that generic body with `Never` does not reject the body. A redundant marker at a caller that sees the complete `Never` instantiation still rejects. Actually evaluated arguments, defaults and generated initializers contribute their authentic error contracts. Nested function or closure definitions and the statement's own handlers do not contribute body sources. An inner `try?`, `try!` or ordinary catch consuming an error does not erase a source already present in an outer body; E0336 is not dead-handler analysis. Waiting on a `Task<T, Never>` is written `await t`, and sending on a channel is written `ch.send(v)`.
 
@@ -5082,9 +5078,9 @@ catch panic { print("panic") }
 fn add(a: i64, b: i64) -> i64 { return a + b }
 fn worker() -> i64 { return 1 }
 fn main() {
-    print(try add(1, 2))   // error: redundant try
+    print(try? add(1, 2))   // error: redundant try
     var t = go worker()
-    print(try await t)     // error: redundant try, the task cannot fail
+    print(try! await t)     // error: redundant try, the task cannot fail
 }
 main()
 ```
@@ -5261,10 +5257,10 @@ A cleanup block reads its outer bindings at exit. A movable owner read by the bl
 <!-- xr-source:example 009-8-error-handling-example-019 -->
 ```xray @fragment
 fn fetch(url: string) throws(IoErr | FetchErr) -> string {
-    var conn = try open(url)
+    var conn = open(url)
     defer { conn.close() }                   // conn is guaranteed to close
 
-    var data = try conn.read()
+    var data = conn.read()
     if (len(data) == 0) {
         throw FetchErr.Empty                 // defer still runs
     }
@@ -5316,9 +5312,9 @@ close failed
 enum CloseErr { Failed }
 fn close() throws(CloseErr) { throw CloseErr.Failed }
 fn main() {
-    defer { try close() } // error: error escapes cleanup
+    defer { close() } // error: error escapes cleanup
 }
-try main()
+main()
 ```
 <!-- /xr-source -->
 
@@ -5896,7 +5892,7 @@ xray's concurrency model is **goroutine-style coroutines + channels + strong sta
 | Parallelism | Coroutines may run in parallel on several OS threads (M:N) and may move to another thread between two suspension points; programs must not rely on single-threaded ordering |
 | Stack model | Stackless: only functions that may suspend keep state that lives across a suspension point; every other function runs as an ordinary call. Suspension cannot cross a C callback, so `CFn` callbacks must be `nosuspend` (§2.8) |
 
-A function type without the `nosuspend` prefix may suspend (§2.8). A long loop without a suspension point neither yields the CPU to other coroutines on the same thread nor observes cancellation; call `Task.yieldNow()` or check `Task.isCancelled()` where needed (§10.4, §10.10). Worker thread counts, frame layout and creation cost are implementation properties that this specification does not promise.
+A function type without the `nosuspend` prefix may suspend (§2.8). A long loop without a suspension point neither yields the CPU to other coroutines on the same thread nor observes cancellation; call `Task.yieldNow()` or check `Task.isCancelled()` where needed (§10.4, §10.10). With several workers, when a long computation holds a worker while other tasks wait, the runtime may run them on an extra thread (§16.4); programs must not rely on this. Worker thread counts, frame layout and creation cost are implementation properties that this specification does not promise.
 
 Calls through interface values and overridable methods infer suspension from the execution model's candidate set. An open set without a source `nosuspend fn` promise may suspend. A promised interface requirement or class method requires each witness or override to prove non-suspension at its own definition. Calls through that promise do not suspend. When implementations may come from outside the declaring package, a `nosuspend` context can dispatch only through a requirement or method with that promise. [Execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)
 
@@ -5958,9 +5954,40 @@ var task = go fn(x: i64) -> i64 {
 - Every `go` yields `Task<T, E>` where `T` is the return type and `E` is the declared error type, defaulting to `Never`. A Unit result stays Unit, not `null`.
 - The runtime schedules the coroutine; it may run in parallel with the code that started it (§10.1).
 - `go(name: ...)` only sets the debugging name and does not affect scheduling order.
+- `go(background)` starts a background task: once the root task and every non-background task have reached a terminal state, the runtime requests cancellation of the background tasks still running, waits for them to run their `defer` and reach a terminal state, and then ends the program (§10.12). Every task a background task starts, including `go(main)` tasks and `scope` members, is a background task. `background` combines with `main` and `name:`; it decides whether the end of the program waits for the task, not which thread runs it. `go(background)` directly in a `scope` body is a compile error, because the scope already waits for all its members. Writing the same option twice is a syntax error.
+- `go(pinned)` starts a task pinned to a thread: the task owns a new OS thread, may suspend, and always resumes on that thread; when the task ends the thread is destroyed and never reused, and the runtime never creates a thread from it. `pinned` qualifies extern functions (such as `pinned safe fn glClear(mask: u32)`) and function types (`pinned fn() -> T`). Such a function keeps state on its caller's thread and may be called only from a pinned task, the root task, or a `go(main)` task; calling it from an ordinary task is a compile error whose diagnostic names the call chain. Thread requirements have three levels: none ⊂ `pinned` ⊂ `main`. When the entry reaches a `pinned` function, the root task stays on the main thread. A pinned task is not part of the root execution stream: it cannot access mutable module state or call a `main` function, and `Task.isMain()` is false in it. `pinned` combines with `background` and `name:` and may start a `scope` member; writing it with `main` is a compile error, because `go(main)` already fixes the main thread. A `pinned` function value converts only to a `pinned` or `main` function type, and a `CFn` callback cannot require a pinned thread.
 - Uncaught exceptions are stored in the `Task` and rethrown when `await` is called.
 - Arguments, owned captures and results must satisfy Sendable by their actual types. Ordinary generics are checked by constraints at the definition and reverified after Checked specialization. Copyable values retain declared logical copies, stopping at class and synchronization identities. Array qualification depends on every element; const, COW, reference counts and a single worker grant no additional Sendable authority. Ref, Slice/MutSlice, Cell and non-Sendable values cannot cross this boundary. Noncopyable Sendable resources transfer only through consuming parameters and do not enter ordinary copyable captures or Task results.
 - An ordinary outer `var` may never be captured by a `go` closure, for either reads or writes. This rule does not depend on coroutine count or scheduling. Mutable state shared across coroutines must flow through audited `Channel`, `Atomic`, or `sync` handles; direct captured mutation is a compile error.
+
+**Failures with no observer**: `go f()` written as a statement drops its handle. When `E` is not `Never` this is compile error `E0705`, because the business error would have no observer; bind the handle and await it, start the task in a `scope`, or write `_ = go f()` to abandon it explicitly. Observing means `await`, `awaitResult()`, or a `poll()` that returned a terminal state; cancellation is not a failure and is not reported.
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-015 -->
+```xray @error=E0705
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn main() {
+    go fail()    // error: E0705
+}
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-016 -->
+```xray @check
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn main() throws(Failure) {
+    const task = go fail()
+    await task
+    scope { go fail() }
+    _ = go fail()
+}
+```
+<!-- /xr-source -->
+
+- When a task whose handle was released without being observed ends with a business error, the runtime reports `[Unobserved Error]` and the task's start location on standard error, and the program continues.
+- When a task whose handle was released and that is not a `scope` member ends with a panic, the runtime reports `[Unobserved Panic]` and the panic location, and ends the program with a failure status as an uncaught panic in the root task does (§8.2.4).
 
 ### 10.3 `await` — wait for a result
 
@@ -5970,21 +5997,21 @@ AwaitExpr ::= 'await' UnaryExpr
 ```
 <!-- /xr-source -->
 
-`await` accepts only `Task<T, E>` and produces `T` on success. Waiting may suspend without blocking an OS thread. When `E = Never`, `await t` throws no business error and takes no `try`; otherwise the propagation marker order is `try await t`, and inside a protected `try { }` region `await t` needs no additional marker.
+`await` accepts only `Task<T, E>` and produces `T` on success. Waiting may suspend without blocking an OS thread. An error `E` other than `Never` propagates at the await and must be covered by an ordinary catch or the current function signature.
 
 <!-- xr-source:example coro-await-forms -->
 ```xray @fragment
 var job = go compute(1)            // Task<i64, Never>
-var n = await job                  // no business error, no try
+var n = await job                  // no business error
 
 var task = go fetch(url)           // fetch declares throws(FetchErr)
-var result = try await task
+var result = await task
 
 var tasks = [go fetch(a), go fetch(b), go fetch(c)]
-var results = try Task.all(tasks)
-var first = try Task.first(tasks)
-var firstOk = try Task.firstSuccess(tasks)
-var bounded = try Task.timeout(task, 1000)
+var results = Task.all(tasks)
+var first = Task.first(tasks)
+var firstOk = Task.firstSuccess(tasks)
+var bounded = Task.timeout(task, 1000)
 ```
 <!-- /xr-source -->
 
@@ -6164,18 +6191,17 @@ select {
 <!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-05 -->
 ```ebnf
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
-TryScopeStmt ::= 'try' ScopeStmt
 ```
 <!-- /xr-source -->
 
-Both forms are statements without an aggregate value and wait for all members to terminate and finish cleanup before exit. A business-error-producing scope requires `try scope` or an enclosing real protected `try { }` region. `try scope` marks only the implicit exit propagation and creates no protected region: throwing calls in its body still require `try` / `try?` / `try!` or lexical protection by an outer real try body. Protection excludes nested function and closure bodies and that try statement's sibling handlers.
+Both forms are statements and wait for all members to terminate and finish cleanup before exit. Business errors propagate at the exit boundary and must be covered by an enclosing ordinary catch or function signature. Calls within the body follow the same rule. An ordinary catch protects its lexical body. Nested functions and closures use their own signatures.
 
 | Form | On child failure (including panic) | On exit |
 |--|--|--|
 | Default `scope` | Cancel the remaining siblings | Propagate the first successfully published panic if present; otherwise the first successfully published body or child business error |
 | `scope(isolated)` | Let siblings continue | Propagate panic on its channel if present; otherwise propagate a body business error directly, or aggregate child business errors as `TaskFailures<E>` when no body business error exists |
 
-Let B be the business errors escaping the body after local catches, including errors raised by handlers, and E the union of the declared error types of direct go children. Default scope has complete business error type `B | E`; isolated scope has `B | TaskFailures<E>`, with no child business aggregate channel when E=Never. Both forms need no scope propagation marker when B and E are Never; possible panic does not change this rule. This empty-channel rule does not define `TaskFailures<Never> = Never` in every type position. `try?` / `try!` can remove business escape, but cannot catch panic. The full escaping set must still fit the enclosing function's declaration; try does not enlarge its signature.
+Let B be the business errors escaping the body after local catches, including errors raised by handlers, and E the union of the declared error types of direct go children. Default scope has complete business error type `B | E`; isolated scope has `B | TaskFailures<E>`, with no child business aggregate channel when E=Never. Both forms have business error type Never when B and E are Never. This empty-channel rule does not define `TaskFailures<Never> = Never` in every type position. `try?` / `try!` can remove business escape, but cannot catch panic. The full escaping set must still fit the enclosing function's declaration.
 
 On normal completion, execute the body’s `defer` blocks, then release its local bindings, then join the members, including any started by a body `defer`. A worker pool whose scope holds the last sender can therefore terminate through automatic closure. This order governs the timing of reference release. Body Error, Panic or an outward return/break/continue cancels and drains accepted members in both forms. An isolated child failure alone does not cancel siblings. A pending normal control transfer must own its value and retain the body frame and valid loans; it is fulfilled only after draining finds no higher-priority failure, so return cannot swallow child panic. Multiple panics select the first successful publisher without promising wall-clock order. Other failures retain their original payloads for secondary diagnostics and release under unique ownership. When an isolated body error propagates directly, child business errors are secondary diagnostics; the body error is not implicitly wrapped.
 
@@ -6352,14 +6378,52 @@ A program has one logical root task: the top-level code of its entry module. A f
 
 - An ordinary (non-root) function does not wait for the tasks it started with `go` when it returns; structured waiting in `scope` follows §10.7.
 - Dropping the last `Task` handle neither cancels nor blocks the task; it runs to its terminal state.
-- After the root task's body ends, the program runs every task already started to its terminal state before it reports completion; an ordinary child failure does not replace the root outcome.
-- When every remaining task is waiting and no external event can wake any of them, the program ends with an error instead of hanging.
+- After the root task's body ends, the program runs every non-background task already started to its terminal state, then cancels the background tasks still running (§10.2) and waits for them to reach a terminal state, and only then reports completion; an ordinary child failure does not replace the root outcome. A background task cancelled because the program ends is not an unobserved failure.
+- While a non-background task has not reached a terminal state, and every remaining task is waiting with no external event able to wake any of them, the program ends with an error instead of hanging. When only background tasks are left waiting, the program ends as the previous rule says, without an error.
+- While the program waits for tasks after the root task ended, SIGINT (Ctrl-C) first lists the tasks keeping the program running (number, name, start, and where each waits or that it runs), then takes SIGINT's own action; a process that inherited SIGINT as ignored keeps ignoring it. When the environment variable `XRAY_ALIVE_REPORT_MS` is a positive number, the same list is also written once the wait has lasted that many milliseconds, and the program goes on.
 - The complete terminal outcome published across a Task boundary must satisfy the owned and Sendable rules, not only the success value `T`: a business error is checked across the payloads of every variant of its enum, not only the variant actually thrown; a generic error type must be constrained to both `Error` and `Sendable` at its definition; and the entire reachable `PanicInfo` graph must be copyable and Sendable.
 - A `class` is not Sendable by default. A class that explicitly writes `implements Sendable` must have only Sendable fields, and those fields cannot be rebound after construction; copying such an object preserves its identity. An ordinary interface with the same name cannot stand in for Sendable.
 
 Runtime capabilities propagate only from final artifact roots such as the executable entry and manifest-selected C exports. An unreachable helper containing `go`, `await`, or Channel operations does not force the artifact to link a scheduler, timer, netpoll, or hosted runtime.
 
 A hosted target selects a NONE / SINGLE / MULTI scheduler from the verified entry plan. A freestanding target remains coroutine-runtime-free when reachable code needs only core. If reachable code needs task/frame allocation, submit, park/wake, timer, interrupt completion, or an executor pump, the target manifest must provide a versioned provider ABI and the required hooks; missing capabilities fail before generation or linking. The provider is a target/build contract and introduces no `async main`, `static main`, or freestanding-only source-language keyword.
+### 10.13 `TaskLocal` — task-local values
+
+Values such as a request ID, a tracing span or log fields must reach through a whole call chain and the tasks it starts, without becoming a parameter of every function. A `TaskLocal<T>` travels with the task:
+
+<!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-08 -->
+```ebnf
+ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
+             // provide is recognized only at the start of a statement, before a name and '='.
+ProvideBinding ::= Identifier '=' Expression
+```
+<!-- /xr-source -->
+
+- **Declaration**: `TaskLocal<T>(default)` is named by a `const`; `T` must be Sendable.
+- **Binding**: `provide k = v, k2 = v2 { … }` is the only form. `provide` is a contextual keyword recognized only at the start of a statement, before a name and `=`; the left side must be a `const` binding of a `TaskLocal<T>`, and the right side has type `T`. Calls inside the block and tasks started inside it read these values; leaving the block, including by unwinding, restores the outer values, and a nested `provide` affects only its inner block.
+- **Reading**: `k.get()` gives the default when no binding is in effect. Bindings cannot be modified and there is no `set`; for mutable per-request state, bind a mutable Sendable object.
+- **Inheritance**: `go` (with any options) and `scope` members copy the current bindings when they start; a later rebinding in the parent does not affect children already started.
+- `sys.ThreadLocal` travels with the thread and serves `sys.Thread` and runtime components; context that travels with the task uses `TaskLocal`.
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
+```xray @run
+const trace = TaskLocal<i64>(7)
+fn report(out: Sender<i64>) { out.send(trace.get()) }
+fn main() {
+    const (tx, rx) = Channel<i64>(1)
+    provide trace = 10 {
+        go report(tx)
+    }
+    print(trace.get())
+    print(match (rx.recv()) { Recv.Value { value: n } => n, _ => -1 })
+}
+main()
+```
+```output
+7
+10
+```
+<!-- /xr-source -->
 
 ---
 
@@ -7090,17 +7154,17 @@ A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `R
 | Static function | Description |
 |--|--|
 | `JSON.parse<T: JSON.Decodable>(text, unknown?)` | constructs a typed value directly and throws `JSON.ParseError` on failure. Unknown fields default to `Reject`, with explicit `JSON.UnknownFields.Ignore` available |
-| `JSON.parseObject(text)` / `JSON.parseValue(text)` | parses an object root or any JSON root returning JSON.Object or JSON.Value directly |
+| `JSON.parseObject(text)` / `JSON.parseValue(text)` | constructs an object root or any JSON root, respectively, and throws `JSON.ParseError` on failure |
 | `JSON.parseWithRest<T>(text, nestedUnknownFields?)` | constructs known fields as `value: T` and keeps unknown top-level fields in `rest: JSON.Object` |
 | `JSON.decode<T>(value, unknown?)` / `JSON.decodeObject<T>(object, unknown?)` | attempts to construct `T` from an existing schema-less value; failure returns `null` |
 | `JSON.value<T>(value)` | explicitly materializes an encodable composite value as `JSON.Value` |
-| `JSON.stringify<T>(value, indent?)` | serializes an encodable value; `indent` must be a non-null `i64` |
+| `JSON.stringify<T: JSON.Encodable>(value, indent?)` | serializes an encodable value with an optional non-null `i64` indent. A non-finite number at any depth throws `JSON.EncodeError.NonFiniteNumber` |
 | `JSON.isValid(text)` | checks the strict syntax of a complete JSON document |
 | `JSON.kindOf(value)` / `JSON.isNull/isBool/isInt/isFloat/isString/isArray/isObject(value)` | inspects the active JSON arm |
 | `JSON.asObject(value)` / `JSON.asArray(value)` | returns a nullable view sharing the underlying object/array storage, without copying |
-| `JSON.get<T>(root, path)` / `JSON.require<T>(root, path)` | reads and decodes at a `JSON.Path`; the former returns `null` on failure, the latter throws `JSON.PathError` |
+| `JSON.get<T>(root, path)` / `JSON.require<T>(root, path)` | Reads and decodes at a `JSON.Path`. `get` returns `null` on failure. `require` throws `JSON.PathError.NotFound` when the path cannot reach a node and `JSON.PathError.TypeMismatch` when the node exists but cannot decode as `T`. |
 | `JSON.containsPath(root, path)` | tests whether the complete path exists |
-| `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | mutates or removes a path through object keys and array indices |
+| `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | Edits a path from a writable root. Invalid paths throw `JSON.PathError.NotFound`. When the final key is missing or the final array index is out of bounds, `remove` returns `false`. |
 | `JSON.merge(parts)` | recombines the typed and top-level rest parts of `JSON.WithRest<T>` as a `JSON.Object` |
 
 Explicit `i64` decoding accepts integer tokens. A valid number with a decimal point or exponent throws `JSON.ParseError.TypeMismatch`. Explicit `f64` decoding rounds any valid JSON number to the nearest binary64 value with ties to even and preserves the sign of an underflow to zero. A number outside the target range throws `JSON.ParseError.OutOfRange`.
@@ -7112,13 +7176,13 @@ Explicit `i64` decoding accepts integer tokens. A valid number with a decimal po
 struct Request { action: string; userId: i64 }
 var body = "{\"action\":\"create\",\"userId\":7}"
 
-var request = JSON.parse<Request>(body)       // unknown fields reject by default
-var payload = JSON.parseObject(body)          // JSON.Object, therefore a Map
+var request = try! JSON.parse<Request>(body)       // unknown fields reject by default
+var payload = try! JSON.parseObject(body)          // JSON.Object, therefore a Map
 payload["traceId"] = "req-42"               // scalar widening is implicit
 
 var path: JSON.Path = ["user", "profile", "name"]
 var name = JSON.get<string>(payload, path)
-JSON.set(payload, path, "Ada", true)
+try! JSON.set(payload, path, "Ada", true)
 ```
 <!-- /xr-source -->
 
@@ -7200,11 +7264,11 @@ The built-in `PanicInfo` class has fields `message`, `stack`, `cause`, `code`, `
 
 The four terminal outcomes of `TaskResult<T, E>` are `Success(T)`, `Error(E)`, `Panic(PanicInfo)`, and `Cancelled`; parentheses denote payload types. Logical type arguments T and E retain their actual declaration bounds. The Error variant uses the canonical `Error` execution carrier; erasure does not widen E, `Never` cannot construct that variant, and an error union gains no ordinary value layout. Even a local `TaskResult.Panic(info)` construction requires the entire owned PanicInfo graph, including cause and replacedError, to be copyable and Sendable. This rule does not make general PanicInfo unconditionally Sendable.
 
-`await task` returns T on success and propagates the declared `E` (no `try` when `E = Never`); when the awaited task ends `Cancelled`, the waiter itself enters cancellation unwinding (§10.3); panic keeps its independent channel. A Task retains its complete owned terminal outcome and repeated observations obtain independent logical snapshots, with value copies stopping at class and synchronization identities. There is no `await (move task)` form or reference-count-selected single take. Enum values provide the cold-path `name`, `ordinal`, and `toString()` surface.
+`await task` returns T on success and propagates the declared `E`; when the awaited task ends `Cancelled`, the waiter itself enters cancellation unwinding (§10.3); panic keeps its independent channel. A Task retains its complete owned terminal outcome and repeated observations obtain independent logical snapshots, with value copies stopping at class and synchronization identities. There is no `await (move task)` form or reference-count-selected single take. Enum values provide the cold-path `name`, `ordinal`, and `toString()` surface.
 
 ### 14.18 Thread and Synchronization Handles
 
-`Thread<T>` is a prelude handle type with the `done` field and the `join()` / `detach()` methods. After importing `sys`, create an OS thread with `sys.Thread.spawn(body)` or `sys.Thread.spawn(ThreadOptions{...}, body)`, then call `join()` or `detach()` on the returned handle. Import `CountdownLatch`, `EventCount`, `ResultGroup`, `Semaphore`, and `WorkQueue` from `sync`; import `Logger` from `log`; and import connection and listener types from `net`.
+`Thread<T>` is a prelude handle type with the `done` field and the `join()` method. After importing `sys`, start an OS thread with `sys.Thread.spawn(body)`; as with `go`, the body is a function value with no parameters or a direct call, and it captures only what a task may. The body runs on a thread of its own to its end: it may neither suspend nor throw, and it reads every `TaskLocal` default rather than the spawner's bindings. `join()` blocks without suspending, so a `defer` or code that must not suspend may join; it returns a copy of the body's result, raises the body's panic, and may be called again. A Thread is not awaited and is never detached: the end of the program waits for every thread. Import `CountdownLatch`, `EventCount`, `ResultGroup`, `Semaphore`, and `WorkQueue` from `sync`; import `Logger` from `log`; and import connection and listener types from `net`.
 
 ### 14.19 `Atomic<T>` Methods
 
@@ -7335,7 +7399,7 @@ Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` 
 | `runtime` | `liveBytes()` `liveObjects()` `info()` |
 | `mem` | `alloc()` / `allocZeroed()` / `allocAligned()` return managed `Buffer`; `pageAlloc()` / `pageFree()`; `mem.copy()` / `move()` / `set()` / `compare()`; `volatileLoad()` / `volatileStore()`; `fence()` |
 | `sync` | coroutine-domain synchronization: `Mutex.lock(fn(ref T))` / `tryLock(fn(ref T))`, `RwLock.read(fn(T))` / `write(fn(ref T))`, `Once` `Barrier` `Condvar` `CachePadded` `fence()`, with explicit `import sync`, with lock callbacks, unlock publication and qualification specified in §10.9 and §17 |
-| `sys` | low-level OS/thread surface: compiler-defined `sys.Thread.spawn(...)` with `ThreadOptions`, plus `ThreadLocal`, `OsMutex`, `OsRwLock`, `OsCondvar`, `OsBarrier`, `OsOnce`, process/dylib/pipe handles, `threadYield()`, `pinToCpu()`, and `onSignal()`; use `os.cpuCount()` for host CPU topology and `time.sleep(ms)` for coroutine-friendly delays |
+| `sys` | low-level OS/thread surface: compiler-defined `sys.Thread.spawn(body)`, plus `ThreadLocal`, `OsMutex`, `OsRwLock`, `OsCondvar`, `OsBarrier`, `OsOnce`, process/dylib/pipe handles, `threadYield()`, `pinToCpu()`, and `onSignal()`; use `os.cpuCount()` for host CPU topology and `time.sleep(ms)` for coroutine-friendly delays |
 
 ### 15.10 Parallelism
 
@@ -7408,9 +7472,10 @@ Identity objects, intern caches and weak handles obey the same publication invar
 - **Parallelism**: coroutines may run in parallel on several OS threads and may move to another thread between two suspension points; edge 12 of §16.9 orders everything across such a move.
 - **Cooperative**: switches happen only at suspension points and nothing is preempted; a loop without a suspension point keeps its thread and does not observe cancellation (§10.1, §10.4).
 - **Yielding**: the runtime may yield at any suspension point, including Channel, I/O and timer operations that could complete immediately; a task that performs many such operations in a row is temporarily set aside for other tasks.
-- **Blocking calls**: on hosted targets, while an external C function or blocking system call blocks an OS thread, the other coroutines queued on that thread continue on another thread. The blocking call itself is not a suspension point and does not observe cancellation meanwhile. Freestanding targets do not provide this guarantee.
+- **Blocking calls**: on hosted targets, while an external C function or blocking system call blocks an OS thread, the other coroutines queued on that thread continue on another thread. The blocking call itself is not a suspension point and does not observe cancellation meanwhile. Threads opened for blocking calls have a limit: at the limit other tasks queue, and when they keep finding no thread the program ends with `E0704` and lists the blocking calls in flight. When the call returns, the task continues on the original thread. Freestanding targets do not provide this guarantee.
+- **Long computations**: with several workers, when a computation that does not yield holds a worker for a long time while other tasks wait, the runtime may run those tasks on an extra thread. This only relieves the wait: the computation itself still does not yield or observe cancellation, and programs must not rely on this behavior.
 - **Fairness**: scheduling order exposes no user-level priorities; programs must not rely on the order in which tasks start or finish.
-- **Stack**: only functions that may suspend keep state across a suspension point; non-suspending calls use the ordinary call stack, so deep recursion is bounded by ordinary stack capacity.
+- **Stack**: only functions that may suspend keep state across a suspension point; non-suspending calls use the ordinary call stack, so deep recursion is bounded by its capacity. On hosted targets every task's ordinary calls have at least 8 MiB of stack; the Linux main thread follows the system stack limit and warns at startup when that is below 8 MiB. A stack overflow prints a `stack overflow` diagnostic and the call stack, then ends the program with a failure status; it does not unwind and cannot be caught by `catch panic`. On freestanding targets the target manifest gives the stack.
 
 ### 16.5 Process-Level Global Access
 
@@ -8925,6 +8990,7 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 | `E0206` | `XR_ERR_SYN_UNCLOSED_BRACKET` | unclosed bracket |
 | `E0207` | `XR_ERR_SYN_INVALID_ASSIGN` | invalid assignment target or form |
 | `E0208` | `XR_ERR_SYN_EFFECTLESS_STMT` | expression statement has no effect; its result is discarded (see §1.2.1) |
+| `E0209` | `XR_ERR_SYN_TRY_FORM` | Expected `try { ... }`, `try?` or `try!`. |
 
 ### 18.2 Compilation and Static Analysis
 
@@ -8957,7 +9023,6 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 
 | Code | C name | Trigger |
 |--|--|--|
-| `E0330` | `XR_ERR_ANALYZE_TRY_REQUIRED` | Potentially throwing call has no marker or protected try region |
 | `E0331` | `XR_ERR_ANALYZE_UNDECLARED_ERROR` | Escaping error is outside the enclosing declared error type |
 | `E0332` | `XR_ERR_ANALYZE_ERROR_OVERRIDE` | Implementation or override error type is not a subset of its required signature |
 | `E0333` | `XR_ERR_ANALYZE_ERASED_THROWS` | Erased errors in freestanding or @strict(alloc), including bare throws and throws(Error) |
@@ -9087,6 +9152,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0702` | `XR_ERR_CORO_CHANNEL_CLOSED` | channel closed |
 | `E0703` | `XR_ERR_CORO_LIMIT_EXCEEDED` | coroutine limit exceeded |
 | `E0704` | `XR_ERR_CORO_BLOCKING_EXHAUSTED` | blocking call thread limit exhausted |
+| `E0705` | `XR_ERR_CORO_DISCARDED_ERROR` | a `go` statement discarded a task whose `E` is not `Never`, so its business error has no observer |
 
 ### 18.5 Syntax Guidance and Internal Errors
 
@@ -9163,7 +9229,8 @@ PrimaryType ::= FFIPointerType | CFunctionType | NamedType | FunctionType | Tupl
 FFIPointerType ::= ('Ptr' | 'MutPtr') '<' Type '>'
 CFunctionType ::= 'CFn' '<' FunctionType '>'
 NamedType   ::= QualifiedIdent TypeArgs?
-FunctionType ::= 'nosuspend'? 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
+FunctionType ::= ('nosuspend' | 'pinned')* 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
+             // Each prefix is written at most once, in either order.
 FunctionTypeParams ::= ParamType (',' ParamType)* ','?
                      | (ParamType ',')* '...' Type ','?
 TupleType   ::= '(' Type (',' Type)+ ')'
@@ -9203,7 +9270,7 @@ UnaryExpr ::= ('-' | '+' | '!' | '~') UnaryExpr
            |  GoExpr
            |  'unsafe' Block
            |  PostfixExpr
-TryExpr   ::= 'try' ('?' | '!')? TernaryExpr
+TryExpr   ::= 'try' ('?' | '!') TernaryExpr
 GoExpr    ::= 'go' GoOptions? CallExpr
 GoOptions ::= '(' GoOption (',' GoOption)* ')'
 GoOption ::= 'name' ':' StringLiteral | 'main' | 'background' | 'pinned'
@@ -9252,7 +9319,6 @@ ArgumentValue ::= ('ref' | 'move')? Expression
 ```
 <!-- /xr-source -->
 
-When the next token after `try` is `{`, parse only `TryStmt`; before `scope`, parse `TryScopeStmt` (§10.7); otherwise parse `TryExpr`. `try?` / `try!` cannot modify blocks. A `TryExpr` operand extends to the current expression boundary without consuming an unparenthesized assignment operator. Parentheses, argument separators, and statement endings still bound expressions. An unparenthesized combination of `try?` and `??` is an error; write `(try? expr) ?? fallback`. The ordering for marked waits is `try await task`, not `await try task`.
 
 A Unit-returning function type omits `ReturnType`, as in `fn()` or `fn() throws(E)`; explicit `-> ()` is not allowed in type position (§2.8). `extern "C"` declarations and `CFn` callbacks must be non-throwing and cannot carry throwing signatures (§5.2.9).
 
@@ -9313,8 +9379,8 @@ Statement ::= ExprStmt
            |  ForInPairStmt
            |  MatchStmt
            |  ScopeStmt
-           |  TryScopeStmt
            |  SelectStmt
+           |  ProvideStmt
            |  ReturnStmt
            |  BreakStmt
            |  ContinueStmt
@@ -9356,7 +9422,6 @@ DeferStmt ::= 'defer' Block
 
 // go is an expression returning Task<T, E>. It is not a separate statement category (it appears wrapped in ExprStmt).
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
-TryScopeStmt ::= 'try' ScopeStmt
 SelectStmt ::= 'select' '{' SelectArm+ '}'
 SelectArm ::= RecvArm | SendArm | ClosedArm | TimeoutArm | DefaultArm
 RecvArm    ::= Identifier 'from' Expression '=>' Block
@@ -9365,6 +9430,9 @@ ClosedArm  ::= 'closed' Expression '=>' Block
 TimeoutArm ::= 'after' Expression '=>' Block
 DefaultArm ::= '_' '=>' Block
 YieldStmt ::= 'yield' Expression
+ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
+             // provide is recognized only at the start of a statement, before a name and '='.
+ProvideBinding ::= Identifier '=' Expression
 ```
 <!-- /xr-source -->
 
@@ -9382,7 +9450,7 @@ DeclarationPattern ::= Identifier
 FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
            // The nosuspend modifier is allowed on module-level declarations.
 ExternBlock ::= 'extern' '"C"' '{' ExternFnDecl+ '}'
-ExternFnDecl ::= Visibility? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
+ExternFnDecl ::= Visibility? 'pinned'? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
            |  '...' Identifier ':' Type

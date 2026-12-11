@@ -1,0 +1,81 @@
+var defaults = 0
+fn defaultLabel() -> string {
+    defaults = defaults + 1
+    return "default"
+}
+
+struct Report {
+    code: i64
+    label: string
+    note: string? = defaultLabel()
+}
+struct Receipt {
+    code: i64
+    label: string
+    note: string? = defaultLabel()
+}
+
+fn readInner<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields)
+    throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text: text, unknown: unknown)
+}
+fn read<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> T {
+    return readInner<T>(text: text, unknown: unknown)
+}
+fn strict<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return read<T>(text)
+}
+
+var order = ""
+fn choosePolicy() -> JSON.UnknownFields {
+    order = order + "p"
+    return JSON.UnknownFields.Ignore
+}
+fn receiptText() -> string {
+    order = order + "t"
+    return "{\"code\":10,\"label\":\"春\",\"extra\":null}"
+}
+
+struct CallbackReport {
+    code: i64
+    label: string
+}
+fn parseOrStop<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields) -> T {
+    return try! readInner<T>(text, unknown)
+}
+fn consume(action: fn(string, JSON.UnknownFields) -> CallbackReport,
+    text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject) -> CallbackReport {
+    return action(text, unknown)
+}
+fn verifyCallback() {
+    const parse: fn(string, JSON.UnknownFields) -> CallbackReport = parseOrStop<CallbackReport>
+    const first = consume(parse, "{\"code\":18,\"label\":\"晴\"}")
+    const second = consume(parse, unknown: JSON.UnknownFields.Ignore, text: "{\"code\":19,\"label\":\"空\",\"extra\":null}")
+    print(first.code)
+    print(first.label)
+    print(second.code)
+    print(second.label)
+}
+
+fn verify() {
+    {
+        const report = try! strict<Report>("{\"code\":9,\"label\":\"雪\"}")
+        print(report.code)
+        print(report.label)
+    }
+    {
+        const receipt = try! read<Receipt>(unknown: choosePolicy(), text: receiptText())
+        print(order)
+        print(receipt.code)
+        print(receipt.label)
+    }
+    try { read<Report>("{\"code\":11,\"label\":\"春\",\"extra\":null}") }
+    catch (error: JSON.ParseError) { print(error == JSON.ParseError.UnknownField) }
+    try { read<Report>("{\"code\":false,\"label\":\"春\"}", JSON.UnknownFields.Ignore) }
+    catch (error: JSON.ParseError) { print(error == JSON.ParseError.TypeMismatch) }
+    print(try! read<i64>("17"))
+    print(defaults)
+}
+verify()
+verifyCallback()

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Callable
 
@@ -74,57 +75,74 @@ def expected_catalog(case: dict, root: Path) -> dict | None:
     return expected
 
 
+@dataclass(frozen=True)
+class VerifiedSuite:
+    report: bytes
+    stdout: bytes
+    generated_c: Path
+    generated_sha256: str
+
+
 @dataclass
 class SuiteCommands:
     vm: Path | None = None
-    native: Path | None = None
-    generated_c: Path | None = None
-    verified_vm: dict[str, tuple[dict, str]] = field(default_factory=dict)
+    compile_native: Callable | None = None
+    verified_vm: dict[str, VerifiedSuite] = field(default_factory=dict)
 
     def execute(self, case: dict, root: Path, logs: Path, invoke: Callable) -> dict:
         expected = expected_catalog(case, root)
         if expected is None:
             raise ValueError("test suite is not configured")
         engine = "vm" if case["mode"] == "run" else "native"
-        driver = self.vm if engine == "vm" else self.native
-        if driver is None or not driver.is_file():
-            raise ValueError(f"suite-{engine} requires its real catalog executable")
         report = logs / f"suite-{engine}.json"
         emitted = logs / "suite.c"
         if report.exists() or (engine == "vm" and emitted.exists()):
             raise ValueError("test suite output must be produced by this invocation")
-        arguments = [driver, root, root / "stdlib", emitted, report] if engine == "vm" else [driver, report]
-        if engine == "native":
-            previous = self.verified_vm.get(SOURCE)
+        previous = self.verified_vm.get(SOURCE)
+        if engine == "vm":
+            if self.vm is None or not self.vm.is_file():
+                raise ValueError("suite-vm requires its real catalog executable")
+            arguments = [self.vm, root, root / "stdlib", SOURCE, emitted, report]
+        else:
             if previous is None:
                 raise ValueError("native suite requires the verified VM catalog")
-            if self.generated_c is None or not self.generated_c.is_file() or digest(self.generated_c) != previous[1]:
-                raise ValueError("native suite was not compiled from the same emitted SourceProduct C")
+            if not previous.generated_c.is_file() or digest(previous.generated_c) != previous.generated_sha256:
+                raise ValueError("native suite requires the same emitted SourceProduct C")
+            if self.compile_native is None:
+                raise ValueError("native suite requires its host compiler")
+            binary = logs / ("suite-native.exe" if os.name == "nt" else "suite-native")
+            if binary.exists():
+                raise ValueError("native suite executable must come from this invocation")
+            built = invoke("suite-compile", self.compile_native(previous.generated_c, binary))
+            if not built.ok or not binary.is_file():
+                raise ValueError("native suite did not compile its emitted C")
+            arguments = [binary, report]
         result = invoke("suite-" + engine, arguments)
         if result.timed_out:
             raise ValueError(f"suite-{engine} timed out")
         if not result.ok or result.stderr or not report.is_file():
             raise ValueError(f"suite-{engine} did not execute and publish its successful catalog")
-        actual = validate_catalog(json.loads(report.read_text(encoding="utf-8")))
+        raw = report.read_bytes()
+        actual = validate_catalog(json.loads(raw))
         logical = dict(actual, entries=[{key: value for key, value in row.items() if key != "function"}
                                        for row in actual["entries"]])
         if logical != expected:
             raise ValueError(f"suite-{engine} names, roles, timeouts or source differ")
-        prefix = "VM" if engine == "vm" else "native"
-        lines = [f"{prefix} {row['name']} PASS" for row in expected["entries"] if row["role"] == 1]
+        lines = [f"TEST {row['name']} PASS" for row in expected["entries"] if row["role"] == 1]
         lines.append("original catalog: 6 PASS, 1 SKIP")
-        if result.stdout.decode("utf-8").splitlines() != lines:
+        if result.stdout != ("\n".join(lines) + "\n").encode("utf-8"):
             raise ValueError(f"suite-{engine} did not report each executed test")
         if engine == "vm":
             if not emitted.is_file() or not emitted.stat().st_size:
                 raise ValueError("VM suite did not emit its SourceProduct C")
             generated = digest(emitted)
-            self.verified_vm[SOURCE] = (actual, generated)
+            self.verified_vm[SOURCE] = VerifiedSuite(raw, result.stdout, emitted, generated)
         else:
-            previous = self.verified_vm[SOURCE]
-            if actual != previous[0]:
+            if raw != previous.report:
                 raise ValueError("VM/native suite catalogs differ")
-            generated = previous[1]
+            if result.stdout != previous.stdout:
+                raise ValueError("VM/native suite stdout bytes differ")
+            generated = previous.generated_sha256
         return {"status": "pass", "engine": engine, "executed": True,
                 "catalog": actual, "report": str(report), "report_sha256": digest(report),
                 "generated_c_sha256": generated, "matches_vm": engine == "native"}

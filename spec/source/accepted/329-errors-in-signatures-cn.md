@@ -4,13 +4,15 @@
 > 迁入不表示实现完成。下面保留的示例是目标验收材料，不能据此声称当前编译器、VM 或 AOT 已支持。历史修订和已明确被取代的规则保持历史身份；不能将旧版本重新激活。
 > 实施任务：[329-errors-in-signatures-cn](../../../../xray-docs/tasks/329-errors-in-signatures-cn.md)。
 
+普通 catch-all 继续接收其之前的普通子句未处理的全部业务错误。若按声明签名、类型实参和词法处理规则只有一种具体错误枚举可到达，绑定具有该枚举类型。内层已处理的错误及前序子句完整覆盖的类型从可达范围扣除。部分覆盖、多种剩余类型、开放的 `Error`、未确定的类型参数和无可达错误按第 8 章规则处理。
+
 ## 1. 冻结的决策
 
 | ID | 决策 | 内容 |
 |---|---|---|
 | E1 | 不写即不抛错 | 签名没有 `throws` 子句，就表示保证不抛错。函数体中有未捕获的错误时编译报错，并给出补上 `throws(...)` 的修复建议。不采用 Zig 式的"不写就推导" |
 | E2 | 无类型 `throws` | `throws` 等价于 `throws(Error)`，即擦除后的"任意错误"。标准库公开 API 必须写带类型的 `throws(E)` |
-| E3 | 保留 `try { } catch` | `try` 后面紧跟 `{` 时是代码块，表示就地处理，块内的调用不需要再写 `try`；`try` 后面跟表达式时表示传播；`try?` 和 `try!` 只修饰表达式。不引入 `do` |
+| E3 | 保留 `try { } catch` | `try` 后面紧跟 `{` 时是代码块，表示就地处理，普通调用默认传播剩余的业务错误；`try?` 和 `try!` 只修饰表达式。不引入 `do` |
 | E4 | 高阶函数 | 用泛型错误参数 `E: Error` 配合 `Never` 表达"随参数而抛错"，不引入 `rethrows` |
 | E5 | Task | 类型为 `Task<T, E = Never>`；2026-11-02 起 `await t` 的错误类型只有 `E`，被等待任务的取消改为使等待方自身取消展开，见 [Task331 G11](../../../../xray-docs/tasks/331-language-surface-convergence-cn.md#await-cancel-propagation-and-closed-send-2026-11-02)（原决定为 `E \| Cancelled`，已被取代） |
 | E6 | freestanding | 只允许带类型的 `throws(E)`；`@strict(alloc)` 范围内同样不允许无类型 `throws`（擦除后的错误在载荷超过内联缓冲时会分配内存，见 §2 的表示）。`@noalloc` 已由 Task328 A16 取消，改为 profile 级约束加 `@strict(alloc)` |
@@ -28,10 +30,9 @@ FunctionType ::= 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
 FunctionTypeParams ::= ParamType (',' ParamType)* ','?
 FnExpression ::= 'fn' TypeParams? '(' ArrowParams? ')' ThrowsClause? ('->' Type)? Block   // fn lambda（Task331 G6）
 ThrowsClause ::= 'throws' ( '(' Type ')' )?
-TryExpr      ::= 'try' ( '?' | '!' )? TernaryExpr    // 非赋值操作数；'try' 后面不是 '{' 或 'scope'
+TryExpr      ::= 'try' ( '?' | '!' ) TernaryExpr     // 非赋值操作数
 TryStmt      ::= 'try' Block CatchClause+            // 'try' 后面紧跟 '{'
 ScopeStmt    ::= 'scope' ('(' 'isolated' ')')? Block  // Task331 G2
-TryScopeStmt ::= 'try' ScopeStmt                    // 语句，不是值表达式
 CatchClause  ::= 'catch' '(' CatchHead ')' Block
                | 'catch' 'panic' ( '(' Identifier ( ':' 'PanicInfo' )? ')' )? Block
 ThrowStmt    ::= 'throw' Expression                  // 不变
@@ -57,40 +58,38 @@ fn runAll() throws                                        // 任意错误，返�
 ### 2.3 调用点
 
 ```xray
-var n = try parse(s)                  // 传播给调用方
-var cfg = try load(readText(path))    // 一个 try 覆盖它右侧整个表达式中的所有调用
+var n = parse(s)                  // 传播给调用方
+var cfg = load(readText(path))    // 实际求值的调用按各自签名贡献业务错误
 var port = (try? parsePort(s)) ?? 8080
 var re = try! Regex("^[a-z]+$")
-var v = try await task
+var v = await task
 ```
 
-- 可能抛错的调用（包括 `await` 一个可能失败的 Task，以及 `scope` 块）必须处于以下两种位置之一，否则编译报错并给出修复建议：
-  - 某个 `try` / `try?` / `try!` 表达式的范围内；
-  - 某个 `try { }` 代码块内（见 §2.4）。
-- `try`、`try?`、`try!` 覆盖其右侧、直到赋值运算符为止的整个表达式。
+- 可能抛错的调用、等待和 scope 退出默认传播业务错误。仍可逃逸的错误须由当前函数签名覆盖。
+- `try?`、`try!` 覆盖其右侧、直到赋值运算符为止的整个表达式。
 - `try?` 与 `??` 连用时必须加括号，否则报诊断，避免出现 `T??` 这种含义不清的类型。
 - `try?` 的结果类型为 `T?`。`T` 本身已经是 Optional 时保持原类型，不新增外层，也不递归展平已有层次；一般 Optional 的独立层规则不变。`T=Unit`时仍须区分Some和None：Some使用已验证类型的零payload，不凭空创建普通Unit SSA值；`??`的分支检查与实际副作用保持。Array<Nullable<Unit>>不等于开放Array<Unit>或普通Unit参数。
 - `try!` 遇到错误时触发 panic，panic 信息中带上错误值。
-- 与 `await` 连用时，顺序固定为 `try await`；`Task<T, Never>` 直接写 `await t`。
-- 标记只写在有业务错误来源的位置：try、try?、try! 的表达式范围，以及含普通 catch 的 try 主体没有来源时，报 `E0336`。仅含 catch panic 的块是合法 panic 边界，不要求业务来源；同时含普通 catch 就不享有此豁免，块内表达式标记仍独立检查。来源包含声明可抛的调用、await、scope 和直接 throw；依据定义处签名与实际求值规则，错误类型含类型参数时算可能抛错（2026-11-02 决定、2026-11-03 选择 A 定界，不做兼容，见 [Task336 §2](../../../../xray-docs/tasks/336-error-panic-scheme-a-implementation-cn.md#2-唯一的源码与通道规则)及 [Task331 G11 第 7 条](../../../../xray-docs/tasks/331-language-surface-convergence-cn.md#await-cancel-propagation-and-closed-send-2026-11-02)）。
+- 用 `await t` 等待任务。等待处的业务错误按静态签名和普通 catch 边界处理。
+- `try?`、`try!` 及含普通 catch 的 try 主体没有业务错误来源时报 `E0336`。仅含 panic handler 的块可以独立使用。
 
 #### 默认参数与构造初始化（2026-10-22 用户已确认）
 
-- **默认参数与函数体分别检查。** 函数的 `throws(E)` 只约束函数体，不包含调用方执行的参数默认表达式。默认表达式在声明处独立检查，其中调用抛错函数仍须写自己的 `try`；调用方的传播标记不能代替这个标记。
+- **默认参数与函数体分别检查。** 函数的 `throws(E)` 只约束函数体。默认表达式在声明处检查，其错误在对应实参实际省略时计入调用点。
 - **只计入实际省略的参数。** 直接调用的错误来自被调声明及本次实际求值的表达式，包括省略实参所执行的默认表达式。显式实参不执行对应默认表达式，也不承担它的错误；不能把所有默认值的错误无条件并入函数声明。实际泛型替换后再按相同规则检查。
-- **字段默认值属于构造初始化。** 隐式构造器从字段初始化局部推导错误类型，调用按这个错误类型要求传播标记。显式 `init` 的 `throws(E)` 必须覆盖字段初始化和构造器体逃逸的错误；省略子句时两者均不得有业务错误逃逸。构造参数的默认表达式仍按上面的调用点规则检查。
+- **字段默认值属于构造初始化。** 隐式构造器从字段初始化局部推导错误类型。显式 `init` 的 `throws(E)` 必须覆盖字段初始化和构造器体逃逸的错误。
 
 ```xray
 enum ReadErr { Missing }
 fn read() throws(ReadErr) -> i64 { throw ReadErr.Missing }
-fn f(x: i64 = try read()) -> i64 { return x }
+fn f(x: i64 = read()) -> i64 { return x }
 f(1)                  // 不执行默认值，不需要 try
-try f()               // 执行默认值，调用方承担 ReadErr
-// f()                // 负例：默认值可能抛错，缺少传播标记
-// fn bad(x: i64 = read()) {} // 负例：默认表达式自身缺少 try
+f()               // 执行默认值，调用方承担 ReadErr
+// 在签名不覆盖 ReadErr 的函数里省略该实参会报错
+
 ```
 
-上述代码说明已定目标语义，不是当前编译器通过记录。实现须同时覆盖默认参数显式／省略、缺少内层／外层 `try`、字段默认值不抛错／抛错、隐式构造器及显式 `init` 的覆盖／漏声明正负例。只读取真实默认绑定和初始化步骤的错误，不复活全程序错误推导，不借此提前交付 Callable／Task 字段或 union 规范化。
+上述代码的验收覆盖实参显式提供或省略，以及构造初始化的错误签名覆盖。
 
 初始化步骤互相依赖时，采用[生成初始化环的精确业务错误规则](../../../../xray-docs/design/frontend/initializer-error-cycles.md)（2026-10-29用户确认方案一）：只求解编译器自动生成的字段默认值、参数默认表达式和隐式构造初始化的依赖；普通函数、导入函数和显式 `init` 都以其已声明且实际替换的 E 为叶，不读取其函数体。已确认没有业务错误的纯生成环得到 `Never`，调用 `Node()` 不需要 `try`；实际引入的业务错误必须保留。
 
@@ -119,22 +118,22 @@ try {
 }
 ```
 
-- **区域规则**：块内的可能抛错调用都视为已标记，不需要再写 `try`。区域不延伸到块内定义的闭包，闭包体按它自己的签名独立检查。
+- **区域规则**：普通 catch 处理对应主体的业务错误。区域不延伸到块内定义的闭包，闭包体按自己的签名检查。
 - **穷尽与传播**：块内可能抛出的集合减去各 `catch` 分支覆盖的部分，剩下的继续向外传播；所在函数必须用 `throws` 声明这部分，否则编译报错。全部覆盖时，整个 `try` 语句不抛错。
 - **catch 头部**：保留现有写法 `catch (e)`、`catch (e: T)`、变体模式和 `catch panic`。新增一条规则：括号里只写一个以大写字母开头的标识符（如 `catch (NetErr)`）时报编译错误，并提示改为 `catch (e: NetErr)`，消除"误把类型名当成绑定名"的易错点。
 - **2026-11-03 方案 A 已选定**：仅含 panic handler 的块仍许可主体业务调用，但不会消费业务 E；逃逸签名检查照常执行。区域不覆盖自身 handler 或嵌套函数定义。E0336 检查区域有无业务来源，不等价于完整死 handler 分析，详见 [Task336](../../../../xray-docs/tasks/336-error-panic-scheme-a-implementation-cn.md)。
-- 原“可选 lint 强制块内写 try”不再作为本方案交付项。保留合法的自愿表达式标记，以准确诊断、文档和后续 IDE 声明 E 展示改善可读性，不引入第二套标记合法性规则。
+
 
 ### 2.5 函数类型、闭包与高阶函数
 
 ```xray
 fn map<T, U, E: Error>(xs: Array<T>, f: fn(T) throws(E) -> U) throws(E) -> Array<U> {
     var out: Array<U> = []
-    for (x in xs) { out.push(try f(x)) }
+    for (x in xs) { out.push(f(x)) }
     return out
 }
-var lens = map(names, fn(s: string) -> i64 { return len(s) })   // E = Never，调用处不写 try
-var nums = try map(texts, parse)                                // E = ParseErr
+var lens = map(names, fn(s: string) -> i64 { return len(s) })   // E = Never
+var nums = map(texts, parse)                                // E = ParseErr
 ```
 
 - **`Never`** 对用户开放：它是没有值的底类型，也是编译器内部收窄规则中 `never` 的公开名字。
@@ -148,7 +147,7 @@ var nums = try map(texts, parse)                                // E = ParseErr
 - **接口方法**声明 `throws(E)`；实现和覆写可以声明它的子集，也可以不抛错。
 - **Task**：`go f(...)` 中 `f` 声明 `throws(E)` 时，类型为 `Task<T, E>`；不抛错时为 `Task<T>`，即 `E = Never`。
 - **等待**（Task API 按 Task331 G11 定稿）：
-  - `await t` 的错误类型为 `E`，`E = Never` 时不写 `try`（2026-11-02 起，原为 `E | Cancelled`）；
+  - `await t` 的业务错误类型为 `E`；
   - `Task.all(ts)`、`Task.first(ts)` 的错误类型为各 Task 错误类型的 union；
   - `Task.firstSuccess(ts)` 全部失败时抛 `TaskFailures<E>`；
   - `Task.timeout(t, ms)` 的错误类型为 `E | Timeout`；
@@ -157,8 +156,8 @@ var nums = try map(texts, parse)                                // E = ParseErr
 - **`scope`**（Task331 G2）：
   - 设 B 为主体经过局部 catch 后仍逃逸的业务错误集合（包括 handler 的新错误），E 仅为词法直接 go 子任务的声明错误集合。普通 scope 的完整业务错误为 `B | E`；isolated 为 `B | TaskFailures<E>`，E=Never 时没有子业务汇总通道；
   - 普通 scope 在子任务失败时取消兄弟，isolated 子失败本身不取消兄弟。两者在全体结束后均优先传播首个成功发布的 panic，panic 不进入业务汇总；无 panic 时普通 scope 选择主体/子任务业务错误的首发布者，isolated 优先直接传播主体 B，没有主体错误时才汇总子 E；
-  - B、E 都为 Never 时，两种 scope 均免传播标记；可能 panic 不改变此规则。这落实用户“保留免 try，panic 只走 panic 通道，不进入 TaskFailures 汇总”的裁决，不定义所有类型位置的 `TaskFailures<Never> = Never`；
-  - `try scope` 只标记退出处隐式传播，不建立 `try { }` 保护区域；主体调用仍须有自己的传播标记或真实外层 try 主体保护，最终完整逃逸集合仍检查所在函数签名；
+  - B、E 都为 `Never` 时，两种 scope 都没有业务错误出口。
+  - scope 的业务错误从退出边界传播，最终逃逸集合须由所在函数签名覆盖。
   - 正常块末 join；主体 Error/Panic 或向外 return/break/continue 时两者均 cancel+drain。pending 正常转移拥有其值并保活主体帧及有效借用，没有更高失败才履行。父已在合法挂起点进入取消展开时继续不可捕获取消；请求本身不改变帧或终态，次级失败单独报告；
   - scope 隐式等待与显式 `await` 都不向 B 加入 `Cancelled`；默认 scope 因成员失败请求的取消使主体进入的展开止于 scope 边界（Task331 G11 2026-11-02 决定）。T、E 和完整拥有式 PanicInfo 图都须 copyable+Sendable；ABI、内存序和执行联验仍待共同完成。
 
@@ -174,7 +173,7 @@ TaskResult的本片Source/VM/生成C、CLI/native与SDK消费者已交付：采�
 - 含 yield 的生成器声明从返回 `Iterator<T,E>` 取得 producer body 的唯一业务错误界；创建句柄不执行该 body，公共工厂 error_type 为 Never。生成器的非 Never 函数 throws 子句拒绝并提示把潜在迭代错误写进返回类型，不重复维护两份上界。
 - 普通函数即使返回 Iterator，也仍按自己的函数 throws 检查实际创建工作；参数默认表达式与调用实参的错误继续按 §2.3 独立检查。它们不能与以后推进的 E 混为一谈。
 - 推进调用从句柄类型读取 E，不回看生成器函数体。业务错误、panic、取消及资源失败保持各自通道；本决定不把后三者并入任意 E。借用、挂起帧与清理仍遵守 Task316。
-- 先兑现已有显式推进调用的 try 与 try 块保护；for 内隐式推进同样必须被局部检查覆盖。工厂表达式上的 try 不自动保护以后的推进。本片不自行新增 for 传播拼写；尚未有可表达保护的组合明确拒绝，不能偷偷按旧推导接受。
+- 显式或隐式推进在各自的求值位置传播业务错误。工厂表达式的错误检查和后续推进分别进行。for 内推进产生的错误按词法处理规则和外围签名检查。
 
 实施顺序与依赖：
 
@@ -193,7 +192,7 @@ TaskResult的本片Source/VM/生成C、CLI/native与SDK消费者已交付：采�
   - **只有入口文件可以包含可执行的顶层语句。** 被导入的模块，顶层只能包含声明和模块状态的初始化（`const`、`var` 及其初始化表达式）；出现独立的表达式语句或控制流语句时编译报错；
   - 入口文件的顶层语句和各模块状态的初始化表达式隐式允许抛任意错误，传播点同样要写 `try`；未捕获时输出 `[Uncaught Error] <值>` 并以退出码 1 结束。
 - **`main` 是普通函数**（2026-10-22 用户决定）：
-  - 和其他具名函数遵守同一规则：省略 `throws` 即不抛错，会抛错的写 `fn main() throws(E)`，并在入口文件顶层写 `try main()` 调用；
+  - 和其他具名函数遵守同一规则：省略 `throws` 即不抛错，会抛错的写 `fn main() throws(E)`，并在入口文件顶层写 `main()` 调用；
   - 不再有任何以名字 `main` 区分的规则。同日早些时候"按函数体推导 `main` 的错误类型"的决定，以及 lead 的 [main 入口角色](../../../../xray-docs/review/329-main-role-lead-2026-10-22.md)，都已撤回；
   - 规范修改（§5.2.8、§11.6 和 §5 中关于隐式错误许可的一句）已由 a 评审 `user/329-entry-spec`（`70aeffd58`），经队列 13 以 `368df2f97` 合入 `main`。
 - **FFI**：`extern "C"` 函数和 `CFn` 回调必须不抛错；导出给 C 的 Xray 函数必须不抛错，否则编译报错，需要自己包一层，把错误转成状态码。
@@ -248,11 +247,11 @@ CTFE 保持独立宿主边界：cleanup 中的单个 panic 按普通 CTFE panic 
 
 ### 2.9 诊断编号（329-02 交付要求）
 
-E0330–E0349 保留给错误签名和入口检查。E0330–E0334 已在 329-02 候选登记；E0335 分配给 329-04 的被导入模块顶层语句检查。下表不代表相应检查器均已实现或合入主干：
+错误签名和入口检查使用以下诊断编号。
 
 | 编号 | 名称 | 条件与修复建议 |
 |---|---|---|
-| E0330 | `XR_ERR_ANALYZE_TRY_REQUIRED` | 会抛错的调用缺少标记；使用 `try`、`try?`、`try!` 或局部处理 |
+| E0209 | `XR_ERR_SYN_TRY_FORM` | 需要 `try { ... }`、`try?` 或 `try!` |
 | E0331 | `XR_ERR_ANALYZE_UNDECLARED_ERROR` | 逃逸错误不在声明集合中；捕获或补充 `throws(E)` |
 | E0332 | `XR_ERR_ANALYZE_ERROR_OVERRIDE` | 实现/覆写扩大错误集合；收窄或内部处理，其余覆写不匹配仍用 E0374 |
 | E0333 | `XR_ERR_ANALYZE_ERASED_THROWS` | freestanding 或 `@strict(alloc)` 使用擦除错误；改用具体错误类型，同时覆盖 `throws` 与等价的 `throws(Error)` |

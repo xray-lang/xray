@@ -1,0 +1,7 @@
+fn invalid() {
+    var rows: Array<Array<i64>> = []
+    const wrong: Array<Array<i64>> = [[9]]
+    rows.push(wrong)
+}
+
+invalid()

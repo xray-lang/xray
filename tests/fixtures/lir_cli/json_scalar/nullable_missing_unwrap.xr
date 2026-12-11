@@ -1,0 +1,6 @@
+fn fail() {
+    const missing: JSON.Value? = null
+    print(JSON.kindOf(missing!))
+}
+
+fail()

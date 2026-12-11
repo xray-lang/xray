@@ -7,8 +7,8 @@
  * xlir_callable_import.inc.c - Iterative receiving of constructed dependencies
  *
  * KEY CONCEPT:
- *   Dependencies precede their user. A reverse marking pass and a forward
- *   receiving pass import only the requested shape without recursive C calls.
+ *   Inline dependencies precede their user. A reverse marking pass and a
+ *   forward receiving pass import only the requested shape without recursive C calls.
  */
 static void lir_import_dependency(uint8_t *needed, XrLirType dependency) {
     if (dependency >= XR_LIR_TYPE_COUNT) needed[dependency - XR_LIR_TYPE_COUNT] = 1;
@@ -51,13 +51,18 @@ static XrLirStatus lir_import_dependencies(XrLirModule *target, const XrLirModul
             if (data->variant_count > largest_variants) largest_variants = data->variant_count;
             uint32_t total = 0;
             for (uint32_t v = 0; v < data->variant_count; ++v) {
-                for (uint32_t f = 0; f < data->variants[v].field_count; ++f)
-                    lir_import_dependency(needed, data->fields[data->variants[v].field_begin + f].type);
+                for (uint32_t f = 0; f < data->variants[v].field_count; ++f) {
+                    const XrLirRecordField *field = &data->fields[data->variants[v].field_begin + f];
+                    lir_import_dependency(needed, field->type);
+                    if (data->record.flags == LIR_SUM_RECURSIVE_ARRAY && field->array_element != XR_LIR_TYPE_COUNT + n)
+                        lir_import_dependency(needed, field->array_element);
+                }
                 total += data->variants[v].field_count;
             }
             if (total > largest_sum) largest_sum = total;
         }
         if (data->shape.kind != XR_LIR_TYPE_CALLABLE) continue;
+        lir_import_dependency(needed, data->callable.error_type);
         if (data->callable.parameter_count > largest) largest = data->callable.parameter_count;
         for (uint32_t p = 0; p < data->callable.parameter_count; ++p)
             lir_import_dependency(needed, data->callable.parameters[p].type);
@@ -91,6 +96,7 @@ static XrLirStatus lir_import_dependencies(XrLirModule *target, const XrLirModul
         }
         if (shape.kind == XR_LIR_TYPE_CALLABLE) {
             callable.result = shape.element;
+            callable.error_type = lir_imported_dependency(mapping, callable.error_type);
             callable.parameters = callable.parameter_count ? parameters : NULL;
             for (uint32_t p = 0; p < callable.parameter_count; ++p) {
                 parameters[p] = data->callable.parameters[p];
@@ -113,6 +119,22 @@ static XrLirStatus lir_import_dependencies(XrLirModule *target, const XrLirModul
             cell_element = lir_imported_dependency(mapping, cell_element);
             status = xr_lir_require_inline_array_element(target, cell_element);
             if (status != XR_LIR_OK) break;
+        }
+        if (shape.kind == XR_LIR_TYPE_SUM && record.flags == LIR_SUM_RECURSIVE_ARRAY) {
+            XrLirType source_self = XR_LIR_TYPE_COUNT + n;
+            for (uint32_t f = 0; f < sum_fields && status == XR_LIR_OK; ++f) {
+                if (fields[f].type != XR_LIR_ARRAY) continue;
+                if (fields[f].array_element == source_self) fields[f].array_element = XR_LIR_TYPE_INVALID;
+                else if (fields[f].array_element >= XR_LIR_TYPE_COUNT) {
+                    fields[f].array_element = lir_imported_dependency(mapping, fields[f].array_element);
+                    status = xr_lir_require_inline_array_element(target, fields[f].array_element);
+                }
+            }
+            if (status != XR_LIR_OK) break;
+            record.flags = 0;
+            status = xr_lir_internal_recursive_array_sum(target, &record, fields, sum_fields,
+                variants, shape.count, &mapping[n]);
+            continue;
         }
         status = lir_intern_type(target, shape,
             shape.kind == XR_LIR_TYPE_CALLABLE ? &callable : NULL, cell_element,

@@ -1,0 +1,28 @@
+var defaults = 0
+
+fn nameDefault() -> string {
+    defaults = defaults * 10 + 1
+    return "雪"
+}
+
+fn backupDefault() -> Array<Array<i64>>? {
+    defaults = defaults * 10 + 2
+    return [[77]]
+}
+
+export struct Packet {
+    matrix: Array<Array<i64>>
+    name: string = nameDefault()
+    backup: Array<Array<i64>>? = backupDefault()
+    depth: Array<Array<Array<i64>>>?
+}
+
+export fn observedDefaults() -> i64 { return defaults }
+
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(unknown: policy, text: text)
+}
+
+export fn readPackets(text: string) throws(JSON.ParseError) -> Array<Packet> {
+    return read<Array<Packet>>(text)
+}

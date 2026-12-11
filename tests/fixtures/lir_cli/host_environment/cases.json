@@ -1,4 +1,18 @@
 {
+  "edit": {
+    "source": "edit.xr",
+    "set_env": {},
+    "unset_env": [
+      "XRAY_HOST_ENV_EDIT_变量"
+    ],
+    "stdout_utf8": "none\ntrue\ntrue\nvalue:雪-値\nvalue:原值\nfalse\nfalse\nfalse\nfalse\nfalse\nvalue:雪-値\ntrue\nvalue:\ntrue\nnone\ntrue\nnone\n"
+  },
+  "snapshot": {
+    "source": "snapshot.xr",
+    "set_env": {"XRAY_HOST_ENV_SNAPSHOT_变量": "原值", "XRAY_HOST_ENV_SNAPSHOT_EMPTY": ""},
+    "unset_env": ["XRAY_HOST_ENV_SNAPSHOT_MISSING"],
+    "stdout_utf8": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+  },
   "lookup": {
     "source": "lookup.xr",
     "set_env": {"XRAY_HOST_ENV_TEST_VALUE": "snow-雪", "XRAY_HOST_ENV_TEST_EMPTY": ""},
@@ -10,6 +24,18 @@
     "set_env": {"XRAY_HOST_ENV_TEST_VALUE": "host"},
     "unset_env": [],
     "stdout_utf8": "user:XRAY_HOST_ENV_TEST_VALUE\nhost\n"
+  },
+  "account_host": {
+    "source": "account.xr",
+    "set_env": {},
+    "unset_env": ["HOME", "USERPROFILE", "USER", "USERNAME", "LOGNAME"],
+    "stdout_utf8": "true\ntrue\nfalse\n"
+  },
+  "account_home_override": {
+    "source": "account.xr",
+    "set_env": {"HOME": "xray-home-override"},
+    "unset_env": ["USERPROFILE", "USER", "USERNAME", "LOGNAME"],
+    "stdout_utf8": "true\ntrue\ntrue\n"
   },
   "temp_root_tmpdir": {
     "source": "temp_root.xr",

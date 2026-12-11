@@ -1,0 +1,32 @@
+fn showPolicy() -> JSON.UnknownFields {
+    print("policy")
+    return JSON.UnknownFields.Ignore
+}
+fn document() -> string {
+    print("document")
+    return "[ [], [9007199254740993, -4], [7] ]"
+}
+fn verify() {
+    var parsed = try! JSON.parse<Array<Array<i64>>>(unknown: showPolicy(), text: document())
+    const kept = parsed
+    parsed.push([99])
+    print(len(kept))
+    print(len(kept[0]))
+    print(kept[1][0])
+    print(kept[1][1])
+    print(parsed[3][0])
+
+    const deeper = try! JSON.parse<Array<Array<Array<i64>>>>("[[[6], []], []]")
+    print(deeper[0][0][0])
+    print(len(deeper[1]))
+    try { JSON.parse<Array<Array<i64>>>("[[1],[true]]") }
+    catch (fault: JSON.ParseError) { print(fault) }
+    try { JSON.parse<Array<Array<i64>>>("[[1],[1.5]]") }
+    catch (fault: JSON.ParseError) { print(fault) }
+    try { JSON.parse<Array<Array<i64>>>("[[1],[9223372036854775808]]") }
+    catch (fault: JSON.ParseError) { print(fault) }
+    try { JSON.parse<Array<Array<i64>>>("[[1],[2]] true") }
+    catch (fault: JSON.ParseError) { print(fault) }
+    print(kept[2][0])
+}
+verify()

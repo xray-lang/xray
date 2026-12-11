@@ -1,0 +1,9 @@
+// Two structs that hold each other by value would have no finite size. The
+// report points at the field that closes the cycle.
+struct A {
+    b: B
+}
+struct B {
+    a: A
+}
+print(1)

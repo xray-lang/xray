@@ -1,0 +1,67 @@
+import {SelectionError, counter, labels, parcel, requireValue, findDocument, findParcel, constructionCount} from "./nullable_nominal_invoke_provider"
+
+fn verifyOrdinary() {
+    const number = try! counter(17)
+    const texts = try! labels(1)
+    const item = try! parcel(8)
+    const alias = item
+    assert((try! counter(0)) == null)
+    assert((try! labels(0)) == null)
+    assert((try! parcel(0)) == null)
+
+    try {
+        const discarded = labels(-1)
+        print(discarded != null)
+    } catch (error: SelectionError) {
+        assertEqual(error, SelectionError.Invalid)
+        print("typed record error")
+    }
+    const hidden = try? counter(-1)
+    assert(hidden == null)
+    try {
+        const discarded = parcel(-1)
+        print(discarded != null)
+    } catch (error: SelectionError) {
+        assertEqual(error, SelectionError.Invalid)
+        print("typed class error")
+    }
+
+    print(number!.value)
+    print(texts!.first)
+    print(texts!.second)
+    item!.label = "changed"
+    print(alias!.label)
+    print(alias!.index)
+    print(constructionCount())
+}
+
+fn verifyJSON(root: JSON.Value) {
+    const document = try! findDocument(root, ["doc"])
+    const draft = try! findParcel(root, ["parcel"])
+    assert(JSON.isNull(try! requireValue(root, ["nil"])))
+    assert((try! findDocument(root, ["nil"])) == null)
+    assert((try? findDocument(root, ["extraDoc"])) == null)
+    assert((try? findParcel(root, ["extraParcel"])) == null)
+    try {
+        const discarded = findParcel(root, ["bad"])
+        print(discarded != null)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("mismatch")
+    }
+    try {
+        const discarded = findDocument(root, ["missing"])
+        print(discarded != null)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("missing")
+    }
+    print(document!.label)
+    print(JSON.get<string>(document!.payload, ["keep", 0])!)
+    print(draft!.label)
+    print(draft!.index)
+    print(constructionCount())
+}
+
+verifyOrdinary()
+verifyJSON(try! JSON.parseValue("{\"nil\":null,\"doc\":{\"label\":\"湖\",\"payload\":{\"keep\":[\"待\"]}},\"parcel\":{\"label\":\"包\",\"index\":43},\"bad\":{\"label\":\"wrong\",\"index\":false},\"extraDoc\":{\"label\":\"owned\",\"payload\":{},\"unknown\":0},\"extraParcel\":{\"label\":\"owned\",\"index\":19,\"unknown\":0}}"))

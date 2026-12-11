@@ -1,0 +1,102 @@
+struct Box {
+    document: JSON.Object
+    note: string
+    reserved: JSON.Object
+}
+fn make(n: i64, note: string) -> Box {
+    const document: JSON.Object = {"n": n}
+    const reserved: JSON.Object = {"key": n}
+    return Box{document: document, note: note, reserved: reserved}
+}
+var globalBox = make(1, "before")
+fn newValue() -> string {
+    print("value")
+    return "owned" + "雪"
+}
+fn replace() -> JSON.Path {
+    print("path")
+    globalBox = make(4, "fresh" + "!")
+    return ["added"]
+}
+fn assign() -> JSON.Object {
+    globalBox = make(6, "prepared" + "!")
+    return {"assigned": 7}
+}
+fn checkGlobal() {
+    const snapshot = globalBox
+    try! JSON.set(value: newValue(), root: globalBox.document, path: replace())
+    print(JSON.value(snapshot.document))
+    print(snapshot.note)
+    print(JSON.value(globalBox.document))
+    print(globalBox.note)
+    print(JSON.value(globalBox.reserved))
+    const updated = globalBox
+    globalBox.document = assign()
+    print(JSON.value(updated.document))
+    print(JSON.value(globalBox.document))
+    print(globalBox.note)
+    print(JSON.value(globalBox.reserved))
+}
+fn checkLocal() {
+    var local = make(2, "local")
+    const snapshot = local
+    try! JSON.set(local.document, ["items"], JSON.value<Array<JSON.Value>>(["λ", false]))
+    try { JSON.set(local.document, ["n", "bad"], 7) } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.NotFound)
+    }
+    try { JSON.remove(local.document, ["missing", "parent"]) } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.NotFound)
+    }
+    print(try! JSON.remove(local.document, ["missing"]))
+    print(JSON.value(local.document))
+    print(try! JSON.remove(local.document, ["n"]))
+    print(JSON.value(local.document))
+    print(JSON.value(snapshot.document))
+    print(JSON.value(local.reserved))
+    local.document = {"assigned": 9}
+    print(JSON.value(local.document))
+    print(local.note)
+}
+checkGlobal()
+checkLocal()
+
+struct ValueBox { document: JSON.Value }
+
+fn checkValueField() {
+    var box = ValueBox{document: try! JSON.parseValue("[{\"item\":1}, false]")}
+    const before = box
+    try! JSON.set(box.document, [0, "item"], 2)
+    print(try! JSON.remove(box.document, [8]))
+    try { JSON.set(box.document, [1, "item"], 3) } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.NotFound)
+    }
+    print(try! JSON.remove(box.document, [0, "item"]))
+    print(box.document)
+    print(before.document)
+}
+checkValueField()
+
+struct Envelope {
+    box: ValueBox
+    label: string
+}
+
+var envelope = Envelope{box: ValueBox{document: try! JSON.parseValue("[1, 2]")}, label: "original"}
+
+fn replaceEnvelope() -> JSON.Path {
+    envelope = Envelope{box: ValueBox{document: try! JSON.parseValue("[3, 4]")}, label: "new"}
+    return [1]
+}
+
+fn checkNestedValueField() {
+    const snapshot = envelope
+    try! JSON.set(envelope.box.document, replaceEnvelope(), 5)
+    print(snapshot.box.document)
+    print(envelope.box.document)
+    print(envelope.label)
+    print(try! JSON.remove(envelope.box.document, [0]))
+    print(envelope.box.document)
+    envelope.box.document = try! JSON.parseValue("{\"assigned\":true}")
+    print(envelope.box.document)
+}
+checkNestedValueField()

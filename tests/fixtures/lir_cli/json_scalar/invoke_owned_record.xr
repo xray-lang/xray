@@ -1,0 +1,32 @@
+struct Profile {
+    name: string
+    id: i64
+}
+fn load(id: i64) throws(JSON.ParseError) -> JSON.WithRest<Profile> {
+    const rest: JSON.Object = {"value": 9007199254740993, "nil": null}
+    if (id < 0) { throw JSON.ParseError.OutOfRange }
+    return JSON.WithRest<Profile>{value: Profile{name: "Ada", id: id}, rest: rest}
+}
+fn forward(id: i64) throws(JSON.ParseError) -> JSON.WithRest<Profile> {
+    return load(id)
+}
+fn show(id: i64) {
+    try {
+        const result = forward(id)
+        print(result.value.name)
+        print(result.value.id)
+        print(result.rest["value"])
+        print(JSON.isNull(result.rest["nil"]))
+    } catch (error: JSON.ParseError) {
+        print(error == JSON.ParseError.OutOfRange)
+    }
+}
+fn discard(id: i64) {
+    try { forward(id) }
+    catch (error: JSON.ParseError) { print(error == JSON.ParseError.OutOfRange) }
+}
+show(9)
+show(-1)
+discard(4)
+discard(-1)
+show(10)

@@ -10,15 +10,24 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc
+from xraytest.native_suite import native_suite_command
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from xray_progress import fixed_metrics
 from suite_catalog import SOURCE as TESTING_SOURCE, SuiteCommands, expected_catalog
-from xray_crypto_suite import SOURCE as CRYPTO_SOURCE, CryptoCommands, expected_catalog as expected_crypto_catalog
+from xray_crypto_suite import CryptoCommands, expected_catalog as expected_crypto_catalog
 from trace_oracle import ChannelTrace, expected_channels, expected_traces, verify_pairs
+
+
+SINGLE_WORKER_BYTE_CASES = frozenset((
+    "demos/05-concurrency/channels.xr",
+    "demos/05-concurrency/goroutines.xr",
+    "demos/05-concurrency/shared_data.xr",
+))
 
 
 @dataclass(frozen=True)
@@ -112,7 +121,7 @@ def load_cases(manifest: Path, root: Path, sources: dict[str, Source]) -> list[d
         if traces is not None and rooted_file(root, case["stdout"]).read_bytes() not in traces:
             raise ValueError(f"{name}: stdout oracle is absent from the complete trace set")
         expected_catalog(case, root)
-        crypto_catalog = expected_crypto_catalog(case, root)
+        expected_crypto_catalog(case, root)
         if case["expect"] == "pass":
             if case["exit_code"] != 0 or "gap" in case:
                 raise ValueError(f"{name}: pass must exit zero without a gap allowance")
@@ -125,15 +134,7 @@ def load_cases(manifest: Path, root: Path, sources: dict[str, Source]) -> list[d
             feature = gap.get("feature", "")
             if not re.fullmatch(r"F\d{2}|Task339 M[1-5]", feature):
                 raise ValueError(f"{name}: gap requires a feature or target milestone")
-            if gap.get("stage") == "crypto-suite":
-                failed_source = gap.get("source")
-                if (case["path"] != CRYPTO_SOURCE or crypto_catalog is None or
-                        not isinstance(failed_source, str) or
-                        failed_source not in {suite["source"] for suite in crypto_catalog["suites"]} or
-                        not isinstance(gap.get("native_first_diagnostic"), str) or
-                        not gap["native_first_diagnostic"]):
-                    raise ValueError(f"{name}: crypto suite gap requires a sealed source and its native diagnostic")
-            elif gap.get("stage") is not None and (gap["stage"] != "suite" or
+            if gap.get("stage") is not None and (gap["stage"] != "suite" or
                     case["path"] != TESTING_SOURCE or case.get("suite") is None):
                 raise ValueError(f"{name}: suite gaps require the original testing catalog")
         else:
@@ -183,15 +184,10 @@ def classify(case: dict, result: proc.ProcResult, diagnostic: str,
         if case["gap"].get("stage") == "suite" and stage != "suite":
             return "fail", "suite gap changed to an initializer failure"
         gap = case["gap"]
-        if gap.get("stage") == "crypto-suite" and stage != "crypto-suite":
-            return "fail", "crypto suite gap changed to a demo failure"
         required_stage = gap.get("stage") or "build"
         if case["mode"] == "build-run" and stage != required_stage:
             return "fail", "native build gap changed to an execution failure"
-        diagnostic_key = "first_diagnostic"
-        if stage == "crypto-suite" and case["mode"] == "build-run":
-            diagnostic_key = "native_first_diagnostic"
-        if diagnostic != gap[diagnostic_key]:
+        if diagnostic != gap["first_diagnostic"]:
             return "fail", f"first diagnostic changed: {diagnostic!r}"
         if result.stdout:
             return "fail", "known rejection unexpectedly produced stdout"
@@ -211,8 +207,7 @@ def classify(case: dict, result: proc.ProcResult, diagnostic: str,
 
 def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
             logs: Path, timeout: float, suites: SuiteCommands | None = None,
-            crypto_suites: CryptoCommands | None = None,
-            crypto_native_plan: Path | None = None) -> dict:
+            crypto_suites: CryptoCommands | None = None) -> dict:
     source = root / spec.path
     if spec.text is not None:
         source = work / "source.xr"
@@ -220,9 +215,10 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
     commands = []
 
-    def invoke(stage: str, command: list) -> proc.ProcResult:
+    def invoke(stage: str, command: list, *, cwd=root, workers: int | None = None) -> proc.ProcResult:
         started_command = time.monotonic()
-        result = proc.run(command, cwd=root, env=environment, timeout=timeout)
+        env = environment if workers is None else dict(environment, XRAY_WORKERS=str(workers))
+        result = proc.run(command, cwd=cwd, env=env, timeout=timeout)
         (logs / f"{stage}.stdout").write_bytes(result.stdout)
         (logs / f"{stage}.stderr").write_bytes(result.stderr)
         commands.append({"stage": stage, "argv": [str(arg) for arg in command],
@@ -239,7 +235,8 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
         result = invoke(stage, [binary, "build", source, "-o", executable])
         if result.ok and executable.is_file():
             stage = "run"
-            result = invoke(stage, [executable])
+            program = [executable]
+            result = invoke(stage, program)
         elif result.ok:
             return {"id": case["id"], "group": "native", "status": "fail",
                     "reason": "successful build produced no executable", "commands": commands,
@@ -247,11 +244,19 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
     else:
         # Historical check labels remain part of the fixed denominator only.
         stage = "run"
-        result = invoke(stage, [binary, stage, source])
+        program = [binary, stage, source]
+        result = invoke(stage, program)
+    byte_receipt = None
+    if stage == "run" and spec.path in SINGLE_WORKER_BYTE_CASES:
+        ordered = invoke("single-worker", program, workers=1)
+        expected = rooted_file(root, case["stdout"]).read_bytes()
+        diagnostic = first_diagnostic(ordered.stderr, root, source, spec.path)
+        byte_status, byte_reason = classify(case, ordered, diagnostic, expected, stage)
+        byte_receipt = {"workers": 1, "stage": "single-worker", "status": byte_status, "reason": byte_reason}
     gap = case.get("gap", {})
     gap_stage = gap.get("stage")
     label = spec.path
-    if gap_stage in ("suite", "crypto-suite") and result.ok:
+    if gap_stage == "suite" and result.ok:
         group = "native" if case["mode"] == "build-run" else spec.group
         failure = {"id": case["id"], "group": group, "status": "fail", "executed": True,
                    "commands": commands, "log_directory": str(logs)}
@@ -259,21 +264,7 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
         if result.stdout != original_stdout or result.stderr:
             return dict(failure, reason="initializer changed before the known suite gap")
         stage = gap_stage
-        if stage == "suite":
-            result = invoke(stage, [binary, "test", source])
-        else:
-            label = gap["source"]
-            source = rooted_file(root, label)
-            if group == "native":
-                if crypto_native_plan is None or not crypto_native_plan.is_file():
-                    return dict(failure, reason="crypto suite gap requires its real native test plan executable")
-                generated = work / "crypto-test-plan.c"
-                result = invoke(stage, [crypto_native_plan, source, generated, "--stdlib",
-                                        root / "stdlib", "--test-plan"])
-                if not result.ok and generated.exists():
-                    return dict(failure, reason="known crypto suite rejection produced native C")
-            else:
-                result = invoke(stage, [binary, "test", source])
+        result = invoke(stage, [binary, "test", source])
     diagnostic = first_diagnostic(result.stderr, root, source, label)
     expected = expected_traces(case, root) or expected_channels(case, root) or rooted_file(root, case["stdout"]).read_bytes()
     status, reason = classify(case, result, diagnostic, expected, stage)
@@ -288,6 +279,8 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
             "status": status, "reason": reason, "executed": True, "exit_code": result.returncode,
             "first_diagnostic": diagnostic, "commands": commands,
             "seconds": round(time.monotonic() - started, 3), "log_directory": str(logs)}
+    if byte_receipt is not None:
+        row["byte_receipt"] = byte_receipt
     if suite is not None:
         row["suite"] = suite
     if case.get("crypto_suite") is not None and row["status"] == "pass" and stage == "run":
@@ -311,19 +304,20 @@ def summary(results: list[dict]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
-    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--root", dest="source_root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--timeout", type=float, default=30)
-    parser.add_argument("--suite-vm", type=Path)
-    parser.add_argument("--suite-native", type=Path)
-    parser.add_argument("--suite-generated-c", type=Path)
-    parser.add_argument("--crypto-suite-vm", type=Path)
-    parser.add_argument("--crypto-suite-native", type=Path)
-    parser.add_argument("--crypto-suite-generated-dir", type=Path)
-    parser.add_argument("--crypto-native-plan", type=Path)
+    parser.add_argument("--suite-vm", type=Path, required=True)
+    parser.add_argument("--compiler", type=Path, required=True)
+    parser.add_argument("--kind", choices=("msvc", "gnu"), required=True)
+    parser.add_argument("--include", type=Path, required=True)
+    parser.add_argument("--library", nargs="+", required=True)
+    parser.add_argument("--msvc-runtime", default="MultiThreaded")
+    parser.add_argument("--asan", action="store_true")
     args = parser.parse_args()
-    root, binary, output = args.root.resolve(), args.binary.resolve(), args.output.resolve()
+    root, binary, output = args.source_root.resolve(), args.binary.resolve(), args.output.resolve()
+    args.source_root = root
     if not 0 < args.timeout <= 30:
         parser.error("--timeout must be positive and at most 30 seconds")
     manifest = args.manifest or root / "tests/smoke/cases.json"
@@ -346,33 +340,41 @@ def main() -> int:
         return 1
     log_root = Path(tempfile.mkdtemp(prefix="run-", dir=output))
     results = []
-    suites = SuiteCommands(args.suite_vm, args.suite_native, args.suite_generated_c)
-    crypto_suites = CryptoCommands(args.crypto_suite_vm, args.crypto_suite_native, args.crypto_suite_generated_dir)
-    plan_name = "lir_c_run.exe" if os.name == "nt" else "lir_c_run"
-    crypto_native_plan = (args.crypto_native_plan.resolve() if args.crypto_native_plan else
-                          binary.parent / "tests/lir" / plan_name)
+    suite_driver = args.suite_vm.resolve()
+    compile_native = partial(native_suite_command, args, optimize=False)
+    suites = SuiteCommands(suite_driver, compile_native)
+    crypto_suites = CryptoCommands(suite_driver, compile_native)
     for index, case in enumerate(cases):
         logs = log_root / f"{index:03d}"
         logs.mkdir()
         with tempfile.TemporaryDirectory(prefix="case-", dir=output) as directory:
             row = execute(case, sources[case["path"]], binary, root, Path(directory), logs,
-                          args.timeout, suites, crypto_suites, crypto_native_plan)
+                          args.timeout, suites, crypto_suites)
         results.append(row)
         print(f"{row['status'].upper()} {row['id']}: {row['reason']}", flush=True)
     for row in verify_pairs(cases, results):
         print(f"FAIL {row['id']}: {row['reason']}", flush=True)
+    byte_failures = 0
+    for case, row in zip(cases, results):
+        if case["path"] not in SINGLE_WORKER_BYTE_CASES:
+            continue
+        receipt = row.get("byte_receipt", {"status": "missing", "reason": "could not execute the original program"})
+        if receipt["status"] != "pass":
+            byte_failures += 1
+            print(f"FAIL {row['id']} single-worker bytes: {receipt['reason']}", flush=True)
     metrics = fixed_metrics(baseline, cases, results)
     line = summary(results) + (f" original {metrics['original_pass']}/60"
                               f" original-failed-demos-repaired {metrics['original_failed_demo_repaired']}/20")
     counts = {status: sum(row["status"] == status for row in results) for status in ("pass", "gap", "fail")}
     counts["not_run"] = sum(row.get("executed") is False for row in results)
-    report.write_text(json.dumps({"schema": 1, "gate": "fail" if counts["fail"] else "pass", "binary": str(binary),
+    failed = bool(counts["fail"] or byte_failures)
+    report.write_text(json.dumps({"schema": 1, "gate": "fail" if failed else "pass", "binary": str(binary),
         "identity": identity, "summary": line, "counts": counts, "metrics": metrics,
-        "cases": results}, indent=2) + "\n", encoding="utf-8")
+        "single_worker_byte_failures": byte_failures, "cases": results}, indent=2) + "\n", encoding="utf-8")
     print(line)
     print(f"smoke gate: pass={counts['pass']} gap={counts['gap']} fail={counts['fail']} "
           f"not_run={counts['not_run']}")
-    return int(counts["fail"] != 0)
+    return int(failed)
 
 
 if __name__ == "__main__":

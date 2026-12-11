@@ -1,0 +1,23 @@
+policy
+text
+雪
+true
+{"name": "雪", "points": 9.223372036854776e+18, "child": {"code": true}}
+{"trace": 4, "data": [1, null]}
+1.25
+{"x.y": true}
+true
+null
+false
+{"trace": 4}
+{"list": [1, null], "name": "雪"}
+true
+{"remaining": false}
+{"key": true}
+true
+true
+true
+{"remaining": 8}
+true
+[{"x": "雪"}, null]
+{}

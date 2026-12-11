@@ -1,0 +1,2 @@
+--> 2:13
+`Sender<fn() -> i64>` needs a Sendable element: `fn() -> i64` is a function value, which is not Sendable

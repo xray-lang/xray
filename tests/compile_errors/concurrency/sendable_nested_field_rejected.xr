@@ -1,0 +1,14 @@
+// The explanation follows the fields down to the class that is not Sendable.
+class Box {
+    n: i64
+}
+
+struct Holder {
+    items: Array<Box>
+}
+
+fn feed(tx: Sender<Holder>) {
+    print(1)
+}
+
+print(2)

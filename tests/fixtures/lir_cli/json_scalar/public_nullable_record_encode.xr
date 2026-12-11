@@ -1,0 +1,48 @@
+struct Detail { code: i64; note: string? }
+
+struct Profile {
+    id: i64
+    count: i64?
+    enabled: bool?
+    score: f64?
+    text: string?
+    detail: Detail?
+    opaque: JSON.Value?
+    metadata: JSON.Object?
+    depth: i64??
+}
+
+struct Reading { measurement: f64? }
+
+fn reading(measurement: f64) throws(JSON.EncodeError) -> string {
+    return JSON.stringify(Reading{measurement: measurement})
+}
+
+fn sideEffect() -> i64? {
+    print("input")
+    return 9
+}
+
+fn verify() {
+    print(try! JSON.stringify(Profile{id: 1}))
+    const dynamic: JSON.Object = {"nil": null, "text": "retained"}
+    const presentNull = dynamic.get("nil")
+    const missing = dynamic.get("missing")
+    assert(presentNull != null && missing == null)
+    assert(JSON.isNull(JSON.value(presentNull)) && JSON.isNull(JSON.value(missing)))
+
+    const inner: i64? = 6
+    const outer: i64?? = inner
+    const profile = Profile{id: 2, count: 7, enabled: true, score: -0.0, text: "雪",
+        detail: Detail{code: 3}, opaque: presentNull, metadata: dynamic, depth: outer}
+    const encoded = JSON.value(profile)
+    assert(JSON.isObject(encoded))
+    print(try! JSON.stringify(encoded))
+    print(try! JSON.stringify(dynamic.get("text")))
+    print(try! JSON.stringify(sideEffect()))
+    print(try! JSON.stringify(Reading{}))
+    try { reading(f64.tryParse("1e400")!) }
+    catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
+}
+
+verify()

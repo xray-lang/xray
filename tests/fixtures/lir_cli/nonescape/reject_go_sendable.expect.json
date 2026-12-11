@@ -1,4 +1,4 @@
 {
   "line": 2,
-  "message": "Task arguments and captures must satisfy Sendable"
+  "message": "the Task argument `callback` must be Sendable: `fn() -> i64` is a function value, which is not Sendable"
 }

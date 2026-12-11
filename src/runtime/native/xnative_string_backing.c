@@ -25,8 +25,8 @@ static XrtManagedStatus string_extent(size_t length, size_t reserve, size_t *byt
     *bytes = sizeof(XrtStringBacking) + capacity;
     return XRT_MANAGED_OK;
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_create(
-    const XrtBackingTypes *types, const char *bytes, size_t length, size_t reserve, XrtManagedHeader **empty) {
+static XrtManagedStatus string_backing_create(const XrtBackingTypes *types, const char *bytes, size_t length,
+    size_t reserve, bool literal, XrtManagedHeader **empty) {
     XRT_PROVEN(types && types->string && (!length || bytes), "String construction receives bound types and bytes");
     size_t extent = 0;
     XrtManagedStatus status = string_extent(length, reserve, &extent);
@@ -42,7 +42,16 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_create(
     string->bytes[length] = 0;
     string->length = length;
     string->runes = scan.rune_count;
+    if (literal) xrt_managed_mark_literal_pending((XrtManagedHeader *)string);
     return xrt_string_backing_publish(&pending, empty);
+}
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_create(
+    const XrtBackingTypes *types, const char *bytes, size_t length, size_t reserve, XrtManagedHeader **empty) {
+    return string_backing_create(types, bytes, length, reserve, false, empty);
+}
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_create_literal(
+    const XrtBackingTypes *types, const char *bytes, size_t length, XrtManagedHeader **empty) {
+    return string_backing_create(types, bytes, length, 0, true, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_string_backing_lossy_create(
     const XrtBackingTypes *types, const uint8_t *bytes, size_t length, XrtManagedHeader **empty) {
@@ -160,7 +169,7 @@ static const XrtValueImageType *tuple_format_unwrap(const XrtValueImage *image, 
     return type;
 }
 
-static int tuple_format_read(const void *context, XrValueFormatNode node, XrValueFormatView *view) {
+XR_FUNCDEF int xrt_inline_format_read(const void *context, XrValueFormatNode node, XrValueFormatView *view) {
     const XrtValueImageType *type = tuple_format_unwrap(context, &node);
     if (!type) return 0;
     if (!node.value) {
@@ -218,30 +227,6 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_tuple_display_create(
     const XrtBackingTypes *types, const XrtValueImage *image, uint32_t type_id, const void *bytes, XrtManagedHeader **empty) {
     XRT_PROVEN(bytes && image && image->types && type_id && type_id <= image->type_count &&
         image->types[type_id - 1].kind == XRT_VALUE_TUPLE, "Tuple display names an admitted Tuple image type");
-    XrValueFormatReader reader = {image, tuple_format_read, tuple_format_child};
-    return xrt_string_backing_format_create(types, reader, (XrValueFormatNode){bytes, type_id}, empty);
-}
-
-static int json_scalar_format_read(const void *context, XrValueFormatNode node, XrValueFormatView *view) {
-    const XrtValueImage *image = context;
-    const XrtValueImageType *type = &image->types[node.type - 1];
-    const uint8_t *bytes = node.value;
-    const uint8_t tag = bytes[type->sum_tag];
-    if (tag > XR_XIR_JSON_F64_ARM) return 0;
-
-    XrValueFormatNode payload = {NULL, node.type};
-    if (tag != XR_XIR_JSON_NULL_ARM) {
-        const XrtValueImageVariant *variant = &image->variants[type->first_variant + tag];
-        const XrtValueImageSlot *field = &image->slots[type->first_field + variant->first_field];
-        payload = (XrValueFormatNode){bytes + field->offset, field->type};
-    }
-    return tuple_format_read(image, payload, view);
-}
-
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_json_scalar_display_create(
-    const XrtBackingTypes *types, const XrtValueImage *image, uint32_t type_id, const void *bytes, XrtManagedHeader **empty) {
-    XRT_PROVEN(bytes && image && image->types && type_id && type_id <= image->type_count &&
-        xrt_value_image_json_scalar(&image->types[type_id - 1]), "JSON scalar display names an admitted image type");
-    const XrValueFormatReader reader = {image, json_scalar_format_read, NULL};
+    XrValueFormatReader reader = {image, xrt_inline_format_read, tuple_format_child};
     return xrt_string_backing_format_create(types, reader, (XrValueFormatNode){bytes, type_id}, empty);
 }

@@ -79,6 +79,27 @@ typedef struct SourceCallDisplayBinding {
     uint32_t argument_count;
     bool argument_binding_known;
 } SourceCallDisplayBinding;
+/* The private editor reads the root only after the other explicit arguments. */
+typedef struct SourceMemberPlace {
+    SourceValue place;
+    XrHirBodyPlace typed;
+    XrXirType type;
+    uint32_t field;
+    bool constructor;
+} SourceMemberPlace;
+static bool source_member_place(SourceContext *, AstNode *, AstNode *, const char *, unsigned, SourceMemberPlace *);
+static bool source_member_read(SourceContext *, const SourceMemberPlace *, SourceValue *);
+static bool source_member_store(SourceContext *, const SourceMemberPlace *, SourceValue, const char *);
+
+typedef struct SourceJsonEditRoot {
+    AstNode *syntax;
+    SourceName *binding;
+    SourceValue container, key;
+    SourceMemberPlace member;
+    uint32_t argument;
+} SourceJsonEditRoot;
+static bool source_json_edit_capture(SourceContext *, AstNode *, const SourceReferencePlan *, SourceJsonEditRoot *);
+static bool source_json_edit_read(SourceContext *, const SourceJsonEditRoot *, SourceValue *);
 typedef struct SourceCallPlan {
     SourceCallFamily family;
     SourceSubstitution prefix, substitution;
@@ -95,7 +116,9 @@ typedef struct SourceCallPlan {
     uint32_t rest_count, rest_array;
     XrXirType rest_element;
     bool fixed_arguments;
-    bool named_arguments;
+    bool named_arguments, json_encoding, json_path_root;
+    SourceExpectedType json_input;
+    SourceJsonEditRoot *json_edit_root;
     SourceValue *ordered_values;
     XrHirCallBinding binding;
     /* Synchronous borrow of the active argument worker, never published. */
@@ -219,7 +242,12 @@ static bool source_hir_call_group(SourceContext *ctx,XrHirBodySignature signatur
     if(!source_recipe_group(ctx,instruction,arguments,action.argument_count,value)||
         !source_hir_binding_emitted(ctx,&(XrHirBindingAction){.use=use},value,before))return false;
     body->typed_projections->recipe=ctx->functions[ctx->function].parameter_count+before;
-    body->typed_projections->block=block;return true;
+    body->typed_projections->block=block;
+    if((instruction.op==XR_XIR_GENERATOR_NEW || instruction.op==XR_XIR_CALL) && instruction.immediate>=0 &&
+        (uint64_t)instruction.immediate<ctx->function_capacity &&
+        source_function_generates(ctx,(uint32_t)instruction.immediate))
+        ctx->fresh_iterator=value->id+1u;
+    return true;
 }
 static bool source_hir_call_native_finish(SourceContext *ctx,const SourceCallPlan *plan) {
     XrHirBodyUse use={0};XrHirBodyAction action;
@@ -305,6 +333,12 @@ static bool source_call_collect_arguments(SourceContext *ctx,const SourceCallPla
         if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,NULL,plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_PLAN,.formal=parameter},NULL,&parameter_action)){ok=false;break;}
         references[a]=parameter_action.reference;
         arguments[a].value=NULL;
+        if (plan->json_edit_root && parameter == 0) {
+            arguments[a].reference = NULL;
+            if (call->arguments[a]->type == AST_INDEX_GET)
+                ok = source_reference_effects(ctx, call->arguments[a], &arguments[a].reference);
+            continue;
+        }
         if (references[a]) {
             /* The place recipe completes these same selector plans once. */
             ok=source_reference_effects(ctx,call->arguments[a],&arguments[a].reference);
@@ -371,6 +405,11 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
         return source_hir_call_use(ctx,source_call_argument_syntax(call,a),plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_VALUE,
             .formal=parameter,.argument=a,.failure="indirect argument type mismatch"},reference,NULL);
     }
+    if (plan->json_edit_root && parameter == 0) {
+        AstNode *root = source_call_argument_syntax(call, a);
+        plan->json_edit_root->argument = a;
+        return source_json_edit_capture(ctx, root, arguments[a].reference, plan->json_edit_root);
+    }
     SourceExpressionPlan *argument=arguments[a].value;
     bool escaping = plan->family==SOURCE_CALL_FUNCTION &&
         xr_xir_function_parameter_escaping(&ctx->functions[plan->declaration.function],parameter);
@@ -395,6 +434,12 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
             if (source_call_caller_parameters(plan)) expected.type=formal;
             else if (!source_substitute(ctx,&plan->substitution,formal,0,&expected.type)) return false;
         }
+    }
+    bool encode = plan->json_encoding && parameter == 0;
+    bool path_root = plan->json_path_root && parameter == 0;
+    if (encode || path_root) {
+        expected = plan->json_input;
+        if (!expected.present && !source_json_encoding_hint(ctx, argument->syntax, &expected)) return false;
     }
     SourceValue *value=&plan->values[a+plan->value_offset];
     argument->expected=expected;
@@ -424,6 +469,12 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
     bool completed = source_plan_complete(ctx,argument,value);
     ctx->effect_argument = previous_argument;
     if (!completed) return false;
+    if (encode && !source_json_encoding_operand(ctx, argument->syntax, value)) return false;
+    if (path_root) {
+        if (value->type != XR_XIR_JSON_VALUE && !xr_xir_json_object_type(&ctx->types, value->type))
+            return source_fail(ctx, argument->syntax, XR_XIR_BAD_TYPE, "JSON path requires a JSON.Value or JSON.Object root");
+        if (!source_json_carrier(ctx, argument->syntax, value)) return false;
+    }
     XrHirBodyAction consuming={0};
     if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,node,plan,
         (XrHirCallUseInput){.kind=XR_HIR_CALL_PLAN,.formal=parameter},NULL,&consuming))return false;
@@ -545,6 +596,18 @@ static bool source_call_plan_arguments(SourceContext *ctx, AstNode *node,
     for (uint32_t a=0;a<argument_count;++a)
         if (!source_call_complete_argument(ctx,node,&completion,a)) goto done;
     if (!source_call_spread_events(ctx,node,call,plan,state,argument_count)) goto done;
+    if (plan->json_edit_root) {
+        const SourceJsonEditRoot *root = plan->json_edit_root;
+        if (!root->syntax) {
+            source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON path editor lost its root binding");
+            goto done;
+        }
+        SourceValue *root_value = &plan->values[root->argument];
+        if (!source_json_edit_read(ctx, root, root_value) ||
+            !source_json_carrier(ctx, root->syntax, root_value) ||
+            !source_hir_call_use(ctx, root->syntax, plan, (XrHirCallUseInput){.kind=XR_HIR_CALL_VALUE,
+                .formal=0,.argument=root->argument}, root_value, NULL)) goto done;
+    }
     if (inferred) {
         XrXirStatus status=xr_xir_compile_inference_finalize(state, &ctx->types, types, count);
         if (status!=XR_XIR_OK) { source_fail(ctx,node,status,requirement ?

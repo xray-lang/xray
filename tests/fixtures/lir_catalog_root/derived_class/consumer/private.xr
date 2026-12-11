@@ -1,0 +1,4 @@
+import "std/time/plain_scalar_format" as model
+
+const object = try! JSON.parseObject("{\"id\":24}")
+const invalid = JSON.decodeObject<model.PrivateTicket>(object)

@@ -1,0 +1,33 @@
+import {box, write} from "./public_generic_encode_provider"
+import {Details, Display, Label, Nest, Parcel, Vault, encodeLabel, encodeBase} from "./public_generic_class_encode_provider"
+
+@derive(JSON)
+class Reading {
+    measurement: f64
+    init(measurement: f64) { this.measurement = measurement }
+}
+
+fn run() {
+    const label = Label(JSON.value(6), "雪" + "印", 7)
+    print(try! encodeLabel(label))
+    print(try! encodeBase(label))
+    const snapshot = box(label)
+    label.zeta = "改" + "动"
+    print(try! write(snapshot))
+    print(try! write(label))
+    print(label.zeta)
+
+    print(try! write(Nest(Details(label.zeta, 8))))
+    const marked: Display? = Display(label.zeta, f64.tryParse("1e400")!, 9)
+    const missing: Display? = null
+    print(try! write(marked))
+    print(try! write(missing))
+    const vault = Vault(label.zeta)
+    print(try! write(vault))
+    print(try! write(Parcel<string>(label.zeta, "隐藏")))
+
+    try { write(Reading(f64.tryParse("1e400")!)) }
+    catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
+    print(try! write(Reading(-0.0)))
+}
+run()

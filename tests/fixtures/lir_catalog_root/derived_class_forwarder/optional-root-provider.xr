@@ -1,0 +1,46 @@
+var constructors = 0
+var defaults = 0
+
+@derive(JSON)
+export class Parcel {
+    id: i64
+    title: string
+
+    init(title: string, id: i64) {
+        constructors += 1
+        this.id = id + 1
+        this.title = title + "!"
+    }
+}
+
+@derive(JSON)
+export class HiddenParcel {
+    id: i64
+    private init(id: i64) { this.id = id }
+}
+
+fn noteDefault() -> string {
+    defaults += 1
+    return "湖"
+}
+
+export struct Notice {
+    amount: f64
+    note: string? = noteDefault()
+}
+
+export fn observedConstructors() -> i64 { return constructors }
+export fn observedDefaults() -> i64 { return defaults }
+
+export fn readTitle(text: string) throws(JSON.ParseError) -> string {
+    const value = JSON.parse<Parcel?>(text)
+    return value?.title ?? "absent"
+}
+
+export fn readParcel(text: string) throws(JSON.ParseError) -> Parcel? {
+    return JSON.parse<Parcel?>(text)
+}
+
+export fn readNotice(text: string) throws(JSON.ParseError) -> Notice? {
+    return JSON.parse<Notice?>(text)
+}

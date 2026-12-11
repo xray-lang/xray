@@ -9,18 +9,37 @@
 #include "lir_catalog_execution.h"
 #include "runtime/native/xnative_execution.h"
 #include "shared/xr_value_format_core.h"
+#include "xir/xxir_core_source_identity.h"
 
 typedef struct CatalogPath {
     const char *namespace_id;
     const char *logical;
 } CatalogPath;
 
+static const CatalogPath parse_paths[] = {
+    {"time", "time/catalog_count.xr"},
+    {"json", "json/scalar-document-decoding.xr"},
+    {"json", "json/object-field-decoding.xr"},
+    {"json", "json/number-decoding.xr"},
+    {"json", "json/float-decoding.xr"},
+    {"json", "json/string-decoding.xr"},
+    {"json", "json/syntax.xr"},
+    {"json", "json/lexical-string.xr"},
+    {"json", "json/types.xr"},
+    {"prelude", "prelude/builtin_symbols.def"},
+    {"json", "json/dynamic-document.xr"},
+    {"json", "json/path-require.xr"},
+};
+enum { parse_path_count = sizeof(parse_paths) / sizeof(*parse_paths) - 1 };
+
 static void bind_catalog_paths(const XrXirCompileContext *context, const XrXirModule *module,
     const CatalogPath *paths, size_t count, const char *physical, const char *bound,
     XrXirLibraryModuleInput *bindings) {
     for (size_t i = 0; i < count; ++i) {
-        XrModuleIdentityAuthority origin = {XR_MODULE_IDENTITY_STDLIB, paths[i].namespace_id, physical};
-        XrModuleIdentityAuthority binding = {XR_MODULE_IDENTITY_STDLIB, paths[i].namespace_id, bound};
+        const bool file = paths[i].logical != NULL;
+        XrModuleIdentityKind kind = file ? XR_MODULE_IDENTITY_STDLIB : XR_MODULE_IDENTITY_MEMORY;
+        XrModuleIdentityAuthority origin = {kind, paths[i].namespace_id, file ? physical : NULL};
+        XrModuleIdentityAuthority binding = {kind, paths[i].namespace_id, file ? bound : NULL};
         char *canonical = NULL;
         CHECK(xr_compile_module_identity_from_logical(context->resources, &origin, paths[i].logical,
             &canonical) == XR_MODULE_OK);
@@ -32,7 +51,13 @@ static void bind_catalog_paths(const XrXirCompileContext *context, const XrXirMo
         }
         xr_compile_resources_free(canonical);
     }
-    for (size_t i = 0; i < count; ++i) CHECK(bindings[i].logical_path);
+    for (size_t i = 0; i < count; ++i) {
+        if (!bindings[i].authority.namespace_id) {
+            const XrXirSourceModule *actual = &module->declarations->modules[i];
+            fprintf(stderr, "No Catalog binding for %.*s\n", (int)actual->name_length, actual->name);
+        }
+        CHECK(bindings[i].authority.namespace_id);
+    }
 }
 
 static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
@@ -51,20 +76,8 @@ static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
         {"time", "time/catalog_count.xr"},
         {"time", "time/catalog_leaf.xr"},
     };
-    static const CatalogPath parse_paths[] = {
-        {"time", "time/catalog_count.xr"},
-        {"json", "json/scalar-document-decoding.xr"},
-        {"json", "json/number-decoding.xr"},
-        {"json", "json/float-decoding.xr"},
-        {"json", "json/string-decoding.xr"},
-        {"json", "json/syntax.xr"},
-        {"json", "json/lexical-string.xr"},
-        {"json", "json/types.xr"},
-        {"prelude", "prelude/builtin_symbols.def"},
-    };
     const CatalogPath *paths = json_parse ? parse_paths : time_paths;
-    const size_t parse_count = sizeof(parse_paths) / sizeof(*parse_paths);
-    size_t count = json_parse ? parse_count : transitive ? 2 : 1;
+    size_t count = json_parse ? parse_path_count : transitive ? 2 : 1;
     CHECK(module && module->declarations && module->declarations->module_count == count);
     XrXirLibraryModuleInput bindings[sizeof(parse_paths) / sizeof(*parse_paths)] = {0};
     bind_catalog_paths(context, module, paths, count, physical, bound, bindings);
@@ -93,6 +106,11 @@ static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
 }
 
 static const char assertion_module[] = "time/cold_assertion.xr";
+static const CatalogPath cold_stringable_paths[] = {
+    {"time", "time/stringable_provider.xr"},
+    {"time", "time/time.xr"},
+    {"prelude", "prelude/builtin_symbols.def"},
+};
 
 static const CatalogPath cold_object_paths[] = {
     {"json", "json/object_cold_root.xr"},
@@ -107,14 +125,73 @@ static const CatalogPath cold_object_paths[] = {
 };
 
 static const CatalogPath cold_dynamic_paths[] = {
-    {"json", "json/json/dynamic-document.xr"},
-    {"json", "json/json/float-decoding.xr"},
-    {"json", "json/json/syntax.xr"},
-    {"json", "json/json/string-decoding.xr"},
-    {"json", "json/json/lexical-string.xr"},
-    {"json", "json/json/number-decoding.xr"},
+    {"json", "json/dynamic-document.xr"},
+    {"json", "json/float-decoding.xr"},
+    {"json", "json/syntax.xr"},
+    {"json", "json/string-decoding.xr"},
+    {"json", "json/lexical-string.xr"},
+    {"json", "json/number-decoding.xr"},
     {"json", "json/types.xr"},
     {"prelude", "prelude/builtin_symbols.def"},
+    {"json", "json/path-require.xr"},
+};
+
+static const CatalogPath cold_merge_provider = {"json", "json/merge-rest.xr"};
+static const CatalogPath cold_generic_merge_provider = {"json", "json/generic_merge_reader.xr"};
+
+/* The producer installs a copy of the core assertion source under the
+ * receiving module identity. Bind that exact dependency in the cold packet. */
+static void cold_merge_core_namespace(const XrXirCompileContext *context, const char *physical,
+    const CatalogPath *provider, char *name, size_t capacity) {
+    XrModuleIdentityAuthority file = {XR_MODULE_IDENTITY_STDLIB, provider->namespace_id, physical};
+    XrModuleIdentityAuthority core = {XR_MODULE_IDENTITY_MEMORY, XIR_CORE_SOURCE_NAMESPACE, NULL};
+    char *identities[2] = {NULL, NULL};
+    CHECK(xr_compile_module_identity_from_logical(context->resources, &file, provider->logical,
+        &identities[0]) == XR_MODULE_OK);
+    CHECK(xr_compile_module_identity_from_logical(context->resources, &core, NULL, &identities[1]) == XR_MODULE_OK);
+    static const char prefix[] = "xray-core-copy-v1.";
+    static const char hex[] = "0123456789abcdef";
+    CHECK(sizeof(prefix) + 1 + 2 * (strlen(identities[0]) + strlen(identities[1])) <= capacity);
+    memcpy(name, prefix, sizeof(prefix) - 1);
+    size_t at = sizeof(prefix) - 1;
+    for (size_t part = 0; part < 2; ++part) {
+        if (part) name[at++] = '.';
+        for (const unsigned char *byte = (const unsigned char *)identities[part]; *byte; ++byte) {
+            name[at++] = hex[*byte >> 4];
+            name[at++] = hex[*byte & 15];
+        }
+        xr_compile_resources_free(identities[part]);
+    }
+    name[at] = '\0';
+}
+
+static const CatalogPath cold_rest_parse_paths[] = {
+    {"json", "json/record-with-rest.xr"},
+    {"json", "json/dynamic-document.xr"},
+    {"json", "json/scalar-document-decoding.xr"},
+    {"json", "json/object-field-decoding.xr"},
+    {"json", "json/number-decoding.xr"},
+    {"json", "json/float-decoding.xr"},
+    {"json", "json/string-decoding.xr"},
+    {"json", "json/syntax.xr"},
+    {"json", "json/lexical-string.xr"},
+    {"json", "json/types.xr"},
+    {"prelude", "prelude/builtin_symbols.def"},
+};
+
+static const CatalogPath cold_edit_paths[] = {
+    {"json", "json/path-editing.xr"},
+    {"json", "json/types.xr"},
+};
+
+static const CatalogPath cold_encode_paths[] = {
+    {"json", "json/dynamic-encoding.xr"},
+    {"json", "json/types.xr"},
+    {"json", "json/float-encoding.xr"},
+    {"json", "json/string-encoding.xr"},
+    {"prelude", "prelude/builtin_symbols.def"},
+    {"json", "json/public_generic_encode_provider.xr"},
+    {"json", "json/public_generic_record_encode_provider.xr"},
 };
 
 static void cold_check_declaration(const XrXirSourceSnapshot *snapshot) {
@@ -141,6 +218,8 @@ static void cold_produce(const XrXirCompileContext *context, const char *root,
     CHECK(source_check(context, &authority, entry, root, XR_XIR_LIBRARY, NULL, NULL, &source) == XR_XIR_OK);
     const XrXirModule *module = xr_xir_compile_artifact_module(source.checked);
     CHECK(module && module->declarations);
+    if (module->declarations->module_count != count)
+        fprintf(stderr, "Cold module count is %u, expected %zu\n", module->declarations->module_count, count);
     CHECK(module->declarations->module_count == count);
     /* Emit the independent opcode coordinates so a packet test can remove a
      * required panic point even when other instructions share its source span. */
@@ -209,19 +288,91 @@ static int cold_outcome(const XrRbcOutcome *outcome, const void *observation) {
 }
 
 static int cold_command(const XrXirCompileContext *context, int argc, char **argv) {
+    const bool produce_stringable = !strcmp(argv[1], "cold-produce-stringable");
     const bool produce_object = !strcmp(argv[1], "cold-produce-object");
     const bool produce_dynamic = !strcmp(argv[1], "cold-produce-dynamic");
-    const bool produce = produce_object || produce_dynamic || !strcmp(argv[1], "cold-produce");
+    const bool produce_class_encode = !strcmp(argv[1], "cold-produce-generic-class-encode");
+    const bool produce_record_encode = produce_class_encode || !strcmp(argv[1], "cold-produce-generic-record-encode");
+    const bool produce_generic_encode = produce_record_encode || !strcmp(argv[1], "cold-produce-generic-encode");
+    const bool produce_encode = produce_generic_encode || !strcmp(argv[1], "cold-produce-encode");
+    const bool produce_parse = !strcmp(argv[1], "cold-produce-parse");
+    const bool produce_generic_path = !strcmp(argv[1], "cold-produce-generic-path");
+    const bool produce_path_forwarder = !strcmp(argv[1], "cold-produce-path-forwarder");
+    const bool produce_class_model_forwarder = !strcmp(argv[1], "cold-produce-class-model-forwarder");
+    const bool produce_class_forwarder = !strcmp(argv[1], "cold-produce-class-forwarder") ||
+        produce_path_forwarder || produce_class_model_forwarder;
+    const bool produce_rest_forwarder = !strcmp(argv[1], "cold-produce-rest-forwarder");
+    const bool produce_require = !strcmp(argv[1], "cold-produce-require");
+    const bool produce_edit = !strcmp(argv[1], "cold-produce-edit");
+    const bool produce_generic_merge = !strcmp(argv[1], "cold-produce-generic-merge");
+    const bool produce_merge = produce_generic_merge || !strcmp(argv[1], "cold-produce-merge");
+    const bool produce_rest_parse = !strcmp(argv[1], "cold-produce-rest-parse");
+    const bool produce = produce_stringable || produce_object || produce_dynamic || produce_encode || produce_parse ||
+        produce_generic_path || produce_class_forwarder || produce_rest_forwarder || produce_require || produce_edit ||
+        produce_merge || produce_rest_parse || !strcmp(argv[1], "cold-produce");
+    const bool stringable = !strcmp(argv[1], "cold-stringable");
     const bool format = !strcmp(argv[1], "cold-format");
     const bool object = !strcmp(argv[1], "cold-object");
     const bool dynamic = !strcmp(argv[1], "cold-dynamic");
-    const bool json = object || dynamic || produce_object || produce_dynamic;
-    const CatalogPath *paths = object || produce_object ? cold_object_paths : cold_dynamic_paths;
-    const size_t module_count = object || produce_object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) :
-        json ? sizeof(cold_dynamic_paths) / sizeof(*cold_dynamic_paths) : 1;
+    const bool class_encode = !strcmp(argv[1], "cold-generic-class-encode");
+    const bool record_encode = class_encode || !strcmp(argv[1], "cold-generic-record-encode");
+    const bool generic_encode = record_encode || !strcmp(argv[1], "cold-generic-encode");
+    const bool encode = generic_encode || !strcmp(argv[1], "cold-encode");
+    const bool parse = !strcmp(argv[1], "cold-parse");
+    const bool generic_path = !strcmp(argv[1], "cold-generic-path");
+    const bool parse_family = parse || produce_parse || generic_path || produce_generic_path;
+    const bool path_forwarder = !strcmp(argv[1], "cold-path-forwarder") || produce_path_forwarder;
+    const bool class_model_forwarder = !strcmp(argv[1], "cold-class-model-forwarder") || produce_class_model_forwarder;
+    const bool class_forwarder = !strcmp(argv[1], "cold-class-forwarder") || produce_class_forwarder ||
+        path_forwarder || class_model_forwarder;
+    const bool rest_forwarder = !strcmp(argv[1], "cold-rest-forwarder") || produce_rest_forwarder;
+    const bool require_path = !strcmp(argv[1], "cold-require");
+    const bool required_reader = require_path || produce_require;
+    const bool edit_path = !strcmp(argv[1], "cold-edit");
+    const bool path_editor = edit_path || produce_edit;
+    const bool generic_merge = !strcmp(argv[1], "cold-generic-merge");
+    const bool merge_rest = generic_merge || !strcmp(argv[1], "cold-merge");
+    const bool json_merge = merge_rest || produce_merge;
+    const bool rest_parse = !strcmp(argv[1], "cold-rest-parse");
+    const bool rest_parser = rest_parse || produce_rest_parse;
+    const bool json = object || dynamic || encode || parse_family || path_editor || json_merge ||
+        rest_parser || require_path || produce_object || produce_dynamic || produce_encode ||
+        produce_require || class_forwarder || rest_forwarder;
+    const CatalogPath *paths = stringable ? cold_stringable_paths :
+        rest_parser ? cold_rest_parse_paths : path_editor ? cold_edit_paths : object || produce_object ? cold_object_paths :
+        encode || produce_encode ? cold_encode_paths : parse_family ? parse_paths + 1 : cold_dynamic_paths;
+    const size_t dynamic_count = sizeof(cold_dynamic_paths) / sizeof(*cold_dynamic_paths);
+    size_t module_count = stringable || produce_stringable ? sizeof(cold_stringable_paths) / sizeof(*cold_stringable_paths) :
+        rest_parser ? sizeof(cold_rest_parse_paths) / sizeof(*cold_rest_parse_paths) :
+        json_merge ? (generic_merge || produce_generic_merge ? 4 : 2) :
+        path_editor ? sizeof(cold_edit_paths) / sizeof(*cold_edit_paths) :
+        object || produce_object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) :
+        encode || produce_encode ? sizeof(cold_encode_paths) / sizeof(*cold_encode_paths) -
+            !(generic_encode || produce_generic_encode) - !(record_encode || produce_record_encode) :
+        parse_family ? parse_path_count - 1 + (generic_path || produce_generic_path) :
+        json ? (required_reader ? dynamic_count : dynamic_count - 1) : 1;
+    CatalogPath forwarder_paths[parse_path_count + 2];
+    if (class_forwarder) {
+        module_count = parse_path_count + path_forwarder;
+        memcpy(forwarder_paths, parse_paths + 1, (module_count - 1) * sizeof(*forwarder_paths));
+        forwarder_paths[module_count - 1] = (CatalogPath){"json", "json/generic-forward.xr"};
+        if (class_model_forwarder) {
+            forwarder_paths[module_count++] = (CatalogPath){"json", "json/class-array-models.xr"};
+            forwarder_paths[module_count++] = (CatalogPath){"json", "json/class-array-package.xr"};
+        }
+        paths = forwarder_paths;
+    }
+    CatalogPath rest_forwarder_paths[sizeof(cold_rest_parse_paths) / sizeof(*cold_rest_parse_paths) + 1];
+    if (rest_forwarder) {
+        module_count = sizeof(rest_forwarder_paths) / sizeof(*rest_forwarder_paths);
+        memcpy(rest_forwarder_paths, cold_rest_parse_paths, sizeof(cold_rest_parse_paths));
+        rest_forwarder_paths[module_count - 1] = (CatalogPath){"json", "json/generic-forward.xr"};
+        paths = rest_forwarder_paths;
+    }
     const bool map = !strcmp(argv[1], "cold-map");
     const bool reject_map = !strcmp(argv[1], "cold-reject-map");
-    const bool plain = format || object || dynamic || map;
+    const bool plain = stringable || format || object || dynamic || encode || parse || generic_path || class_forwarder || rest_forwarder ||
+        require_path || edit_path || merge_rest || rest_parse || map;
     const bool execute = plain || !strcmp(argv[1], "cold-execute");
     const bool reject = !strcmp(argv[1], "cold-reject");
     const bool reject_digest = !strcmp(argv[1], "cold-reject-digest");
@@ -246,11 +397,29 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     else CHECK(status == XR_XIR_OK && checked);
     const char *logical = format ? "time/plain_scalar_format.xr" : (map || reject_map) ?
         "time/plain_map.xr" : assertion_module;
-    XrXirLibraryModuleInput bindings[sizeof(cold_object_paths) / sizeof(*cold_object_paths)] = {0};
-    if (json) {
+    XrXirLibraryModuleInput bindings[sizeof(forwarder_paths) / sizeof(*forwarder_paths)] = {0};
+    char core_namespace[256];
+    if (json || stringable) {
         CHECK(module_count <= sizeof(bindings) / sizeof(*bindings));
         const XrXirModule *module = xr_xir_compile_artifact_module(checked);
+        /* Older scalar packets precede the dynamic reader dependency. */
+        if (parse && module && module->declarations && module->declarations->module_count == module_count - 1)
+            --module_count;
         CHECK(module && module->declarations && module->declarations->module_count == module_count);
+        CatalogPath merge_paths[4], class_paths[sizeof(cold_encode_paths) / sizeof(*cold_encode_paths)];
+        if (class_encode) {
+            memcpy(class_paths, cold_encode_paths, sizeof(class_paths));
+            class_paths[module_count - 1] = (CatalogPath){"json", "json/public_generic_class_encode_provider.xr"};
+            paths = class_paths;
+        } else if (json_merge) {
+            const CatalogPath *root = generic_merge ? &cold_generic_merge_provider : &cold_merge_provider;
+            cold_merge_core_namespace(context, physical, root, core_namespace, sizeof(core_namespace));
+            merge_paths[0] = cold_merge_provider;
+            merge_paths[1] = (CatalogPath){core_namespace, NULL};
+            merge_paths[2] = (CatalogPath){"json", "json/types.xr"};
+            merge_paths[3] = cold_generic_merge_provider;
+            paths = merge_paths;
+        }
         bind_catalog_paths(context, module, paths, module_count, physical, physical, bindings);
     } else {
         bindings[0] = (XrXirLibraryModuleInput){{XR_MODULE_IDENTITY_STDLIB, "time", physical}, logical};
@@ -281,13 +450,19 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const XrModuleResourceBinding *rows = xr_xir_compile_library_catalog_resources_v2(catalog, &count);
     CHECK(count == module_count && rows);
     for (size_t i = 0; i < count; ++i) {
-        CHECK(rows[i].checked && !strcmp(rows[i].logical_path, bindings[i].logical_path));
-        CHECK(!strcmp(rows[i].authority.physical_root, physical));
+        CHECK(rows[i].checked && rows[i].authority.kind == bindings[i].authority.kind);
+        if (bindings[i].authority.kind == XR_MODULE_IDENTITY_MEMORY) {
+            CHECK(!rows[i].logical_path && !rows[i].authority.physical_root);
+            CHECK(!strcmp(rows[i].authority.namespace_id, bindings[i].authority.namespace_id));
+        } else {
+            CHECK(!strcmp(rows[i].logical_path, bindings[i].logical_path));
+            CHECK(!strcmp(rows[i].authority.physical_root, physical));
+        }
     }
     char *consumer = NULL;
     CHECK(xr_realpath_owned(&policy, argv[5], &consumer) == XR_OS_IO_OK);
-    XrModuleIdentityAuthority authority = json ?
-        (XrModuleIdentityAuthority){XR_MODULE_IDENTITY_STDLIB, "json", physical} :
+    XrModuleIdentityAuthority authority = json || stringable ?
+        (XrModuleIdentityAuthority){XR_MODULE_IDENTITY_STDLIB, json ? "json" : "time", physical} :
         (XrModuleIdentityAuthority){XR_MODULE_IDENTITY_SCRIPT, NULL, consumer};
     XrXirSourceResult source = {0};
     status = source_check(context, &authority, argv[6], physical, XR_XIR_PROGRAM, catalog, NULL, &source);

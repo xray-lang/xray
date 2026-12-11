@@ -1,0 +1,16 @@
+fn identity(value: JSON.Value) -> JSON.Value {
+    return value
+}
+
+fn relay(callback: fn(JSON.Value) -> JSON.Value, input: JSON.Value) -> JSON.Value {
+    return callback(input)
+}
+
+fn exercise() {
+    print(relay(identity, JSON.value<JSON.Value>(null)))
+    print(relay(identity, JSON.value(false)))
+    print(relay(identity, JSON.value(-9223372036854775808)))
+    print(relay(identity, JSON.value(-0.0)))
+}
+
+exercise()

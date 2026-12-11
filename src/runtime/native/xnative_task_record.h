@@ -45,6 +45,14 @@ typedef struct TaskStart {
      * is set before the task is published and never changes. */
     const char *name;
     uint32_t worker_id, source_id, name_length;
+    /* The end of the program cancels a background task instead of waiting
+     * for it. Spelled go(background), or inherited from the spawning task. */
+    bool background;
+    /* Every step runs on one thread of its own. Spelled go(pinned). */
+    bool pinned;
+    /* The body of a Thread: pinned, never background, never suspended, and
+     * started with no TaskLocal binding. Its completion wakes joiners. */
+    bool thread;
 } TaskStart;
 struct XrtTask {
     /* A promise changes it under the scheduler lock; a task's runner changes
@@ -76,6 +84,8 @@ struct XrtTask {
     /* Set by whoever takes the result, possibly on another runner. */
     _Atomic(bool) observed;
     bool cancel_delivered, cancel_resume, private_event, unwinding_cancel;
+    /* Counted in foreground_started at its spawn, so its finish counts too. */
+    bool foreground;
     /* Written under the scheduler lock; the running task tests it without. */
     _Atomic(bool) cancel_requested;
     bool native_cancel_mask;
@@ -88,6 +98,7 @@ struct XrtTask {
     /* The private wakeup word: see XRT_PARK_IDLE. The running task writes
      * the revocation of its registration before it arms the word. */
     _Atomic(uint64_t) park;
+    XrtTask *foreign_release_next;
     XrtParkRevoke park_revoke;
     void *park_context;
     /* The task's held channel waiter, made by its first blocking i64
@@ -107,9 +118,13 @@ struct XrtTask {
         } promise;
     } registration;
     bool isolated_scalar, affinity_main, own_frame_root, parallel_atomic;
-    /* Continues the root on any worker: it is in the main domain, borrows the
-     * root's frame chain and hands the root's bindings back when it ends. */
+    /* Continues the root on any worker: it is in the main domain and hands
+     * the root's bindings back when it ends. */
     bool root_continuation;
+    /* frame_root is the root's own chain, which a compiled root continuation
+     * borrows: a failure unwinds it only down to where the root stood, and
+     * the record never destroys it. */
+    bool borrowed_frame_root;
     XrtManagedRoot *frame_root;
     TaskStart start;
     /* The copied arguments: inline after the record, or in their own block
@@ -122,8 +137,12 @@ struct XrtTask {
 /* Every record has the same size, so any free record serves any task. */
 #define XRT_TASK_RECORD_BYTES (sizeof(XrtTask) + XRT_TASK_INLINE_ARGUMENTS * sizeof(int64_t))
 /* Records are made a slab at a time and released with the scheduler. A
- * slab is parked memory: each record is charged while a task uses it. */
-#define XRT_TASK_SLAB_RECORDS 32u
+ * slab is parked memory: each record is charged while a task uses it. A
+ * slab holds as many records as fit in 16 KiB, a size class of common
+ * allocators, so rounding the block up never adds most of a record per
+ * task. */
+#define XRT_TASK_SLAB_ALLOCATION 16384u
+#define XRT_TASK_SLAB_RECORDS ((uint32_t)((XRT_TASK_SLAB_ALLOCATION - sizeof(XrtTaskSlab)) / XRT_TASK_RECORD_BYTES))
 #if defined(_MSC_VER)
 #pragma warning(push)
 #pragma warning(disable : 4200) /* C11 flexible array member */
@@ -136,6 +155,8 @@ typedef struct XrtTaskSlab {
 #pragma warning(pop)
 #endif
 #define XRT_TASK_SLAB_BYTES (sizeof(XrtTaskSlab) + XRT_TASK_SLAB_RECORDS * XRT_TASK_RECORD_BYTES)
+_Static_assert(XRT_TASK_SLAB_BYTES <= XRT_TASK_SLAB_ALLOCATION && XRT_TASK_SLAB_RECORDS >= 16u,
+    "a task slab fits its allocation and holds enough records to amortize it");
 static inline XrtTask *xrt_task_slab_record(XrtTaskSlab *slab, uint32_t at) {
     return (XrtTask *)((char *)slab->records + (size_t)at * XRT_TASK_RECORD_BYTES);
 }
@@ -156,7 +177,7 @@ XR_FUNC void xrt_sched_unpin(XrtScheduler *, XrtTask *);
 XR_FUNC void xrt_channel_held_free(XrtScheduler *, void *held);
 /* What a parked registration waits for, for a deadlock report: a channel
  * operation or a select, by the revocation that armed it. */
-XR_FUNC XrtDeadlockWait xrt_channel_park_wait(XrtParkRevoke, const void *context, uint32_t *origin);
+XR_FUNC XrtTaskWait xrt_channel_park_wait(XrtParkRevoke, const void *context, uint32_t *origin);
 
 /* A ready task joins the run queue of the processor this thread holds, or
  * the shared queue elsewhere; next puts it in the processor's slot. */

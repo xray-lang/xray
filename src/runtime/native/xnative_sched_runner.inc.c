@@ -36,6 +36,12 @@ static void sched_finished(XrtScheduler *s, const XrtTask *t) {
     if (m->entry_until == t) sched_kick_entry(m);
 }
 
+/* The last non-background task finished while the end of the program
+ * waits for them. */
+static void sched_foreground_finished(XrtScheduler *s) {
+    sched_kick_entry(s->core);
+}
+
 /* The runner on this thread. Solo, only the entry thread reaches the
  * runtime, so the runner is the entry without a thread-local lookup. The
  * entry thread may have lost its record to a nested execution on the same
@@ -77,6 +83,7 @@ static XrtRunQueue *sched_own_queue(XrtScheduler *s) {
  * slot belongs to its holder, who runs it next. */
 static bool sched_work_visible(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
+    if (atomic_load_explicit(&m->batch_ready, memory_order_acquire)) return true;
     if (atomic_load_explicit(&m->shared, memory_order_acquire)) return true;
     for (unsigned at = 0; at < m->proc_total; ++at)
         if (!queue_ring_empty(&m->procs[at].queue)) return true;
@@ -85,6 +92,7 @@ static bool sched_work_visible(XrtScheduler *s) {
 
 static bool sched_queues_empty(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
+    if (atomic_load_explicit(&m->batch_ready, memory_order_acquire)) return false;
     if (atomic_load_explicit(&m->shared, memory_order_acquire)) return false;
     for (unsigned at = 0; at < m->proc_total; ++at)
         if (!queue_empty(&m->procs[at].queue)) return false;
@@ -122,7 +130,7 @@ static XrtTask *sched_take_shared(XrtScheduler *s, XrtRunQueue *q) {
     /* A batch in the ring is there for thieves. With one processor there
      * are none, and taking one at a time spreads the walk of the cold
      * list over the runs instead of stalling on it all at once. */
-    unsigned take = m->proc_count == 1 ? 1u : n / m->proc_count + 1u;
+    unsigned take = m->proc_count == 1 ? 1u : n / m->proc_quota + 1u;
     if (take > n) take = n;
     if (take > SCHED_QUEUE_SLOTS / 2) take = SCHED_QUEUE_SLOTS / 2;
     /* Only the holder fills its ring, so the room seen now only grows. */
@@ -139,6 +147,20 @@ static XrtTask *sched_take_shared(XrtScheduler *s, XrtRunQueue *q) {
 
 static void *sched_worker(void *context);
 static void *sched_monitor(void *context);
+
+/* True on the thread of a pinned runner of s. */
+static bool runner_on_pinned(const XrtScheduler *s) {
+    const XrtRunner *self = runner_self;
+    return self && self->pinned && self->scheduler == s;
+}
+
+/* Under the lock: the monitor wakes, parked or not, to do what a pinned
+ * thread left to it. Its loop looks before it waits again. */
+static void sched_monitor_request(XrtSchedCore *m) {
+    atomic_fetch_and_explicit(&m->monitor_sleep, (uint8_t)~(SCHED_MONITOR_PARKED | SCHED_MONITOR_DEEP),
+        memory_order_seq_cst);
+    sched_signal(m, &m->monitor, false);
+}
 
 static void sched_release_proc(XrtSchedCore *m, XrtProc *p) {
     XR_DCHECK(xrt_core_lock_held(m), "processors change hands under the scheduler lock");
@@ -212,6 +234,11 @@ static bool sched_start_proc(XrtScheduler *s) {
         return true;
     }
     if (m->started >= atomic_load_explicit(&m->proc_live, memory_order_relaxed) + sched_limit(s)) return false;
+    if (XR_UNLIKELY(runner_on_pinned(s))) {
+        ++m->starts_owed;
+        sched_monitor_request(m);
+        return true;
+    }
     void *memory = NULL;
     if (xrt_managed_metadata_allocate(s->billing, sizeof(XrtRunner), &memory) != XRT_MANAGED_OK) return false;
     XrtRunner *worker = memory;
@@ -225,7 +252,7 @@ static bool sched_start_proc(XrtScheduler *s) {
     atomic_init(&worker->long_held, false);
     xr_cond_init(&worker->wake);
     sched_leave_solo(m);
-    if (!xr_thread_create(&worker->thread, sched_worker, worker)) {
+    if (!xr_thread_create_ex(&worker->thread, sched_worker, worker, xrt_stack_thread_bytes())) {
         sched_release_proc(m, worker->proc);
         xr_cond_destroy(&worker->wake);
         xrt_managed_metadata_free(s->billing, worker, sizeof(*worker));
@@ -320,19 +347,24 @@ static void sched_overflow_add(XrtScheduler *s, XrtRunner *held) {
     (void)sched_start_proc(s);
 }
 
-/* Under the lock: a processor goes out of circulation, its queue shared. */
-static void sched_overflow_put(XrtScheduler *s, XrtProc *p) {
+/* Under the lock: a processor goes out of circulation into a pool, its
+ * queue shared. */
+static void sched_proc_withdraw(XrtScheduler *s, XrtProc *p, XrtProc **pool) {
     XrtSchedCore *m = s->core;
     bool shared = false;
     for (XrtTask *t; (t = queue_get(&p->queue, false));) {
         sched_share(s, t);
         shared = true;
     }
-    p->next_free = m->overflow_spare;
-    m->overflow_spare = p;
-    --m->overflow_live;
+    p->next_free = *pool;
+    *pool = p;
     atomic_fetch_sub_explicit(&m->proc_live, 1u, memory_order_seq_cst);
     if (shared) sched_wakep(s);
+}
+
+static void sched_overflow_put(XrtScheduler *s, XrtProc *p) {
+    --s->core->overflow_live;
+    sched_proc_withdraw(s, p, &s->core->overflow_spare);
 }
 
 /* Under the lock: a marked step ended, so one circulating processor is
@@ -361,15 +393,18 @@ static void sched_long_ended(XrtScheduler *s, XrtRunner *self) {
     xrt_core_unlock(m);
 }
 
-/* At a turn of a worker while processors are owed back: this worker's
- * goes out of circulation with its queue shared, and the worker waits as
- * a spare. Any processor will do; their timers and records stay valid. */
-static void sched_overflow_retire(XrtScheduler *s, XrtRunner *self) {
+/* At a turn of a worker while processors are owed back, to the CPU limit
+ * or to the overflow: this worker's goes out of circulation with its queue
+ * shared, and the worker waits as a spare. Any processor will do; their
+ * timers and records stay valid. */
+static void sched_proc_retire(XrtScheduler *s, XrtRunner *self) {
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
-    unsigned excess = atomic_load_explicit(&m->overflow_excess, memory_order_relaxed);
-    if (excess) atomic_store_explicit(&m->overflow_excess, excess - 1u, memory_order_relaxed);
-    if (excess && self->proc && m->overflow_live) {
+    unsigned quota = atomic_load_explicit(&m->quota_excess, memory_order_relaxed);
+    unsigned excess = quota ? 0u : atomic_load_explicit(&m->overflow_excess, memory_order_relaxed);
+    if (quota) atomic_store_explicit(&m->quota_excess, quota - 1u, memory_order_relaxed);
+    else if (excess) atomic_store_explicit(&m->overflow_excess, excess - 1u, memory_order_relaxed);
+    if (self->proc && (quota || (excess && m->overflow_live))) {
         XrtProc *p = self->proc;
         runner_proc_set(self, NULL);
         if (self->spinning) {
@@ -377,8 +412,57 @@ static void sched_overflow_retire(XrtScheduler *s, XrtRunner *self) {
             atomic_fetch_sub_explicit(&m->spinning, 1u, memory_order_seq_cst);
         }
         sched_park_begin(m, self);
-        sched_overflow_put(s, p);
+        if (quota) sched_proc_withdraw(s, p, &m->quota_spare);
+        else sched_overflow_put(s, p);
     }
+    xrt_core_unlock(m);
+}
+
+/* ---- the CPU limit ------------------------------------------------- */
+
+/* Under the lock: base processors circulate up to the count this limit
+ * gives, within the capacity. One the limit no longer allows leaves at
+ * once if it is free; otherwise a worker withholds the one it holds at its
+ * next turn, and a sleeping one is woken for that. A raise first cancels
+ * what is still owed, then returns withheld processors to the pool, with
+ * a thread for each while work waits. */
+static void sched_quota_follow(XrtScheduler *s, XrOsCpuLimit cpus) {
+    XrtSchedCore *m = s->core;
+    if (m->proc_count < 2 || atomic_load_explicit(&m->closing, memory_order_relaxed)) return;
+    unsigned target = xrt_sched_default_workers(cpus.available, cpus.limit);
+    if (target > m->proc_count) target = m->proc_count;
+    unsigned raised = 0;
+    for (; m->proc_quota < target; ++m->proc_quota) {
+        unsigned owed = atomic_load_explicit(&m->quota_excess, memory_order_relaxed);
+        if (owed) {
+            atomic_store_explicit(&m->quota_excess, owed - 1u, memory_order_relaxed);
+            continue;
+        }
+        XrtProc *p = m->quota_spare;
+        m->quota_spare = p->next_free;
+        p->next_free = NULL;
+        atomic_fetch_add_explicit(&m->proc_live, 1u, memory_order_seq_cst);
+        sched_release_proc(m, p);
+        ++raised;
+    }
+    while (raised-- && sched_work_visible(s) && sched_start_proc(s)) {}
+    for (; m->proc_quota > target; --m->proc_quota) {
+        if (m->free_procs && atomic_load_explicit(&m->free_count, memory_order_relaxed) >
+                atomic_load_explicit(&m->wanted, memory_order_relaxed)) {
+            sched_proc_withdraw(s, sched_acquire_proc(m), &m->quota_spare);
+            continue;
+        }
+        atomic_fetch_add_explicit(&m->quota_excess, 1u, memory_order_seq_cst);
+        atomic_fetch_add_explicit(&m->spinning, 1u, memory_order_seq_cst);
+        if (!sched_wake_idle(m)) atomic_fetch_sub_explicit(&m->spinning, 1u, memory_order_seq_cst);
+    }
+}
+
+XR_FUNC void xrt_sched_follow_cpu_limit(XrtScheduler *s, XrOsCpuLimit cpus) {
+    XrtSchedCore *m = s ? s->core : NULL;
+    if (!m) return;
+    xrt_core_lock(m);
+    sched_quota_follow(s, cpus);
     xrt_core_unlock(m);
 }
 
@@ -426,11 +510,19 @@ static bool sched_reclaim_proc(XrtScheduler *s, XrtRunner *self) {
     return self->proc != NULL;
 }
 
+/* Under the lock. A recalled root continuation still has to reach its
+ * next wait, so the tasks halt for an unobserved panic only once it has
+ * handed the root's execution back. */
 static void sched_halt_update(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
-    bool halt = m->failed || s->unobserved;
+    bool halt = m->failed || s->alive_halt ||
+        (s->unobserved && !atomic_load_explicit(&s->root_recall, memory_order_relaxed));
     atomic_store_explicit(&m->halt, halt, memory_order_release);
     if (!halt && sched_work_visible(s)) sched_wakep(s);
+    /* A pinned runner waits out a halt with its task still ready. */
+    if (!halt && m->pinned_ready)
+        for (XrtRunner *w = m->workers; w; w = w->next)
+            if (w->pinned && w->pinned_ready) sched_signal(m, &w->wake, false);
 }
 
 static bool sched_halted(const XrtScheduler *s) {
@@ -460,10 +552,41 @@ static void sched_published(XrtScheduler *s) {
         sched_wake_monitor(m, SCHED_MONITOR_DEEP | SCHED_MONITOR_CALLS);
 }
 
+/* Under the lock: the runner of a pinned task while it has the task. Pinned
+ * tasks are few, each one costing a thread. */
+static XrtRunner *sched_pinned_runner(const XrtSchedCore *m, const XrtTask *t) {
+    for (XrtRunner *w = m->pinned_live; w; w = w->pinned_next)
+        if (w->pinned_task == t) return w;
+    return NULL;
+}
+
+/* Under the lock: the runner lets go of its task. */
+static void sched_pinned_unlink(XrtSchedCore *m, XrtRunner *w) {
+    for (XrtRunner **link = &m->pinned_live; *link; link = &(*link)->pinned_next) {
+        if (*link != w) continue;
+        *link = w->pinned_next;
+        break;
+    }
+    w->pinned_task = NULL;
+    w->pinned_next = NULL;
+}
+
 XR_FUNC void xrt_sched_put(XrtScheduler *s, XrtTask *t, bool next) {
     XrtSchedCore *m = s->core;
     XR_DCHECK(xrt_core_lock_held(m), "a ready task is published under the scheduler lock");
     t->state = TASK_QUEUED;
+    /* A pinned task goes to its own runner. One whose thread has ended is
+     * never run again: the execution is closing or has failed. */
+    if (XR_UNLIKELY(t->start.pinned)) {
+        XrtRunner *w = sched_pinned_runner(m, t);
+        if (!w) return;
+        if (!w->pinned_ready) {
+            w->pinned_ready = true;
+            ++m->pinned_ready;
+        }
+        sched_signal(m, &w->wake, false);
+        return;
+    }
     /* Solo, the caller is the entry thread, the only runner. */
     if (XR_LIKELY(m->hold.solo) && !t->affinity_main && m->entry.proc &&
         !atomic_load_explicit(&m->closing, memory_order_relaxed)) {
@@ -476,6 +599,7 @@ XR_FUNC void xrt_sched_put(XrtScheduler *s, XrtTask *t, bool next) {
         if (s->main_last) s->main_last->next = t;
         else s->main_first = t;
         s->main_last = t;
+        ++s->main_published;
         sched_kick_entry(m);
         main_host_offer(s);
         return;
@@ -491,7 +615,7 @@ XR_FUNC void xrt_sched_put(XrtScheduler *s, XrtTask *t, bool next) {
  * goes through the locked enqueue. */
 static XR_AINLINE void sched_put(XrtScheduler *s, XrtTask *t, bool next) {
     XrtSchedCore *m = s->core;
-    XrtRunQueue *q = t->affinity_main ? NULL : sched_own_queue(s);
+    XrtRunQueue *q = t->affinity_main || t->start.pinned ? NULL : sched_own_queue(s);
     if (XR_LIKELY(q != NULL) && !atomic_load_explicit(&m->closing, memory_order_relaxed)) {
         atomic_store_explicit(&t->state, TASK_QUEUED, memory_order_relaxed);
         queue_put(s, q, t, next);
@@ -536,17 +660,21 @@ XR_FUNC uint64_t xrt_sched_suspensions(const XrtScheduler *s) {
     return total;
 }
 
+/* The base processors a core makes, and how many of them circulate first.
+ * A count that follows the CPU limit makes room for the limit to rise. */
+static unsigned sched_core_size(const XrtScheduler *s, unsigned *quota) {
+    unsigned count = s->requested_workers ? s->requested_workers : 1u;
+    *quota = count;
+    return count >= 2 && s->cpu_limit && s->worker_capacity > count ? s->worker_capacity : count;
+}
+
 /* The core is the execution's own machinery, like its thread stacks:
  * creating it charges nothing to the guest's managed budget. The thread
  * that creates it is runner 0 and holds processor 0. */
 static XrtManagedStatus core_create(XrtScheduler *s) {
     XRT_PROVEN(s->values && !s->disposing, "a scheduler core is created for a live execution");
     if (s->fault != XRT_MANAGED_OK) return s->fault;
-    unsigned count = s->requested_workers ? s->requested_workers : 1u;
-    if (count >= 2) {
-        XrtManagedStatus shared = xrt_native_values_share(s->values);
-        if (shared != XRT_MANAGED_OK) return shared;
-    }
+    unsigned quota = 0, count = sched_core_size(s, &quota);
     /* A deadlock ends the execution with a report; finding one must not
      * need memory, so the report is allocated with the core. A core made
      * again keeps the report. */
@@ -564,17 +692,21 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
         return XRT_MANAGED_OOM;
     }
     *m = (XrtSchedCore){.hold={.solo=true}, .procs=procs, .proc_count=count, .proc_total=total,
-        .wheels=wheels, .entry_thread=xr_thread_current_id(), .started=1};
+        .proc_quota=quota, .wheels=wheels, .entry_thread=xr_thread_current_id(), .started=1,
+        .quota_read_ns=xr_time_monotonic_ns()};
     for (unsigned i = 0; i < total; ++i) {
         atomic_init(&wheels[i], NULL);
         procs[i].frames.owner = s;
         procs[i].ledger.home = &s->billing;
     }
     s->frames.owner = s;
-    atomic_init(&m->proc_live, count);
+    atomic_init(&m->proc_live, quota);
     atomic_init(&m->overflow_excess, 0u);
+    atomic_init(&m->quota_excess, 0u);
     for (unsigned i = count; i < total; ++i) procs[i].next_free = i + 1 < total ? &procs[i + 1] : NULL;
     m->overflow_spare = total > count ? &procs[count] : NULL;
+    for (unsigned i = quota; i < count; ++i) procs[i].next_free = i + 1 < count ? &procs[i + 1] : NULL;
+    m->quota_spare = count > quota ? &procs[quota] : NULL;
     if (xrt_execution_tasks() == s) {
         m->loan = xrt_execution_loan_capture();
         m->loaned = true;
@@ -584,6 +716,7 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
     atomic_init(&m->free_count, 0);
     atomic_init(&m->wanted, 0);
     atomic_init(&m->shared, 0);
+    atomic_init(&m->batch_ready, false);
     atomic_init(&m->idle, 0);
     atomic_init(&m->spinning, 0);
     atomic_init(&m->halt, false);
@@ -602,21 +735,22 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
     atomic_init(&m->entry.steps, 1u);
     atomic_init(&m->entry.long_held, false);
     xr_cond_init(&m->entry.wake);
-    for (unsigned i = 1; i < count; ++i) procs[i].next_free = i + 1 < count ? &procs[i + 1] : NULL;
-    m->free_procs = count > 1 ? &procs[1] : NULL;
-    atomic_store_explicit(&m->free_count, count - 1u, memory_order_relaxed);
+    for (unsigned i = 1; i < quota; ++i) procs[i].next_free = i + 1 < quota ? &procs[i + 1] : NULL;
+    m->free_procs = quota > 1 ? &procs[1] : NULL;
+    atomic_store_explicit(&m->free_count, quota - 1u, memory_order_relaxed);
     xr_mutex_init(&m->events);
     xr_mutex_init(&m->idle_lock);
     xr_cond_init(&m->spare);
     xr_cond_init(&m->returning);
     xr_cond_init(&m->monitor);
     xr_cond_init(&m->report);
+    xr_cond_init(&m->joined);
     runner_self_set(&m->entry);
     s->core = m;
     return XRT_MANAGED_OK;
 }
 
-static void sched_retire(XrtScheduler *s);
+static void sched_retire(XrtScheduler *s, bool exiting);
 static void core_free(XrtScheduler *s);
 static void record_caches_drain(XrtScheduler *s);
 static void frames_adopt(XrtScheduler *s);
@@ -629,14 +763,24 @@ static bool sched_pristine(XrtScheduler *s) {
         !xrt_sched_live(s) && !s->first && !s->main_first && !xrt_sched_timer_pending(s);
 }
 
+static unsigned sched_processors(const XrtScheduler *s) {
+    return s->core->proc_count;
+}
+
+XR_FUNC uint8_t xrt_sched_default_workers(unsigned available, unsigned limit) {
+    XR_DCHECK(limit >= 1 && limit <= available, "the CPU limit lies within the available CPUs");
+    unsigned workers = available <= 1 ? 1u : limit < 2 ? 2u : limit;
+    return (uint8_t)(workers > XR_MAX_WORKERS ? XR_MAX_WORKERS : workers);
+}
+
 XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *s) {
     XRT_PROVEN(s, "a scheduler is initialized in place");
     XrtSchedCore *m = s->core;
     if (!m) return core_create(s);
-    unsigned count = s->requested_workers ? s->requested_workers : 1u;
-    if (m->proc_count == count) return XRT_MANAGED_OK;
+    unsigned quota = 0, count = sched_core_size(s, &quota);
+    if (m->proc_count == count && m->proc_quota == quota) return XRT_MANAGED_OK;
     XR_CHECK(sched_pristine(s), "the processor count is fixed before the first task");
-    sched_retire(s);
+    sched_retire(s, false);
     record_caches_drain(s);
     xrt_sched_timer_dispose(s);
     core_free(s);
@@ -672,10 +816,19 @@ static XR_AINLINE void sched_step_end(XrtScheduler *s, XrtRunner *self) {
     if (XR_UNLIKELY(atomic_load_explicit(&self->long_held, memory_order_relaxed))) sched_long_ended(s, self);
 }
 
+#define RUNNER_TASK_FOREGROUND (UINT64_C(1) << 63)
+/* The runner names the task whose step it is about to run. */
+static XR_AINLINE void runner_task_set(XrtRunner *self, const XrtTask *t) {
+    atomic_store_explicit(&self->task_name, t->start.name, memory_order_relaxed);
+    atomic_store_explicit(&self->task_label, t->start.source_id | (uint64_t)t->start.name_length << 32 |
+        (t->foreground ? RUNNER_TASK_FOREGROUND : 0u), memory_order_relaxed);
+    atomic_store_explicit(&self->task_id, t->id, memory_order_relaxed);
+}
+
 static void sched_run(XrtScheduler *s, XrtRunner *self, XrtTask *t) {
     t->state = TASK_RUNNING;
     atomic_store_explicit(&t->started, true, memory_order_relaxed);
-    atomic_store_explicit(&self->task_id, t->id, memory_order_relaxed);
+    runner_task_set(self, t);
     sched_step_mark(self);
     run_one(s, t);
     atomic_store_explicit(&self->task_id, 0u, memory_order_relaxed);
@@ -893,17 +1046,21 @@ static bool sched_take_proc(XrtScheduler *s, XrtRunner *self) {
     return self->proc != NULL;
 }
 
+#include "xnative_sched_batch.inc.c"
+
 static void sched_worker_steps(void *context) {
     XrtScheduler *s = context;
     XrtSchedCore *m = s->core;
     XrtRunner *self = runner_self;
     while (!atomic_load_explicit(&m->closing, memory_order_acquire)) {
-        if (XR_UNLIKELY(atomic_load_explicit(&m->overflow_excess, memory_order_relaxed)) && self->proc)
-            sched_overflow_retire(s, self);
+        if (XR_UNLIKELY(atomic_load_explicit(&m->overflow_excess, memory_order_relaxed) |
+                atomic_load_explicit(&m->quota_excess, memory_order_relaxed)) && self->proc)
+            sched_proc_retire(s, self);
         if (!self->proc && !sched_take_proc(s, self)) continue;
         /* A processor runs at least one task for each thread it reaches,
          * then goes to a thread that wants it back. */
-        XrtTask *t = sched_claimable(s) ? sched_find(s, self) : NULL;
+        bool batch = sched_claimable(s) && sched_batch_work(s, self);
+        XrtTask *t = !batch && sched_claimable(s) ? sched_find(s, self) : NULL;
         if (t) sched_run(s, self, t);
         if (sched_proc_wanted(m)) {
             xrt_core_lock(m);
@@ -914,7 +1071,7 @@ static void sched_worker_steps(void *context) {
             xrt_core_unlock(m);
             continue;
         }
-        if (!t) sched_sleep(s, self);
+        if (!batch && !t) sched_sleep(s, self);
     }
     if (self->spinning) {
         self->spinning = false;
@@ -947,6 +1104,7 @@ static void *sched_worker(void *context) {
     XrtRunner *self = context;
     XrtScheduler *s = self->scheduler;
     XrtSchedCore *m = s->core;
+    xrt_stack_thread_begin();
     XrtTaskDispatch dispatch = {.scheduler=s,.driving=true,.worker=true,.idle_frames=&self->frames};
     XR_CHECK(!xrt_task_dispatch, "a worker begins with no active dispatch");
     xrt_task_dispatch = &dispatch;
@@ -983,7 +1141,220 @@ static void *sched_worker(void *context) {
         main_host_offer(s);
         xrt_core_unlock(m);
     }
+    xrt_stack_thread_end();
     return NULL;
+}
+
+/* ---- pinned tasks --------------------------------------------------- */
+
+/* Runs the steps of its one task while the task is ready, holding a
+ * processor for them, and waits without one in between. A processor that
+ * has other work or is wanted goes back after each step. */
+static void sched_pinned_steps(void *context) {
+    XrtScheduler *s = context;
+    XrtSchedCore *m = s->core;
+    XrtRunner *self = runner_self;
+    xrt_core_lock(m);
+    for (;;) {
+        XrtTask *t = self->pinned_task;
+        if (!t || atomic_load_explicit(&t->state, memory_order_acquire) == TASK_DONE ||
+            atomic_load_explicit(&m->closing, memory_order_relaxed)) break;
+        if (!self->pinned_ready || !sched_claimable(s)) {
+            if (self->proc) (void)sched_give_proc(s, self);
+            if (atomic_load_explicit(&m->entry_quiet, memory_order_seq_cst)) sched_kick_entry(m);
+            sched_wait(m, &self->wake, 0);
+            continue;
+        }
+        if (!self->proc && !sched_reclaim_proc(s, self)) break;
+        if (!sched_claimable(s)) continue;
+        self->pinned_ready = false;
+        --m->pinned_ready;
+        xrt_core_unlock(m);
+        sched_run(s, self, t);
+        xrt_core_lock(m);
+        if (self->proc && (!self->pinned_ready || sched_proc_wanted(m) || !queue_empty(&self->proc->queue)))
+            (void)sched_give_proc(s, self);
+    }
+    if (self->proc) (void)sched_give_proc(s, self);
+    xrt_core_unlock(m);
+}
+
+static void sched_pinned_loop(void *context) {
+    XrtExecutionFailure failure = {0};
+    xrt_execution_loop(sched_pinned_steps, sched_worker_caught, context, &failure);
+}
+
+/* A failure that no task receives fails the execution, as on a worker.
+ * The thread then ends; the monitor joins it. */
+static void *sched_pinned(void *context) {
+    XrtRunner *self = context;
+    XrtScheduler *s = self->scheduler;
+    XrtSchedCore *m = s->core;
+    xrt_stack_thread_begin();
+    XrtTaskDispatch dispatch = {.scheduler=s,.driving=true,.worker=true,.idle_frames=&self->frames};
+    XR_CHECK(!xrt_task_dispatch, "a pinned thread begins with no active dispatch");
+    xrt_task_dispatch = &dispatch;
+    runner_self_set(self);
+    XrtExecutionFailure failure = {0};
+    bool completed = xrt_execution_loan_run(&m->loan, &self->frames, &self->metadata, sched_pinned_loop,
+        sched_worker_escaped, s, &failure);
+    xrt_task_dispatch = NULL;
+    runner_self_set(NULL);
+    if (self->frames) {
+        XR_CHECK(xrt_managed_frame_unwind(self->frames, NULL) == XRT_MANAGED_OK &&
+            xrt_managed_root_destroy(&self->frames) == XRT_MANAGED_OK, "a pinned thread retires its own frame chain");
+    }
+    xrt_native_values_adopt_metadata(m->loan.values, &self->metadata);
+    xrt_core_lock(m);
+    if (!completed) {
+        if (!m->failed) {
+            m->failure = failure;
+            m->failed = true;
+        } else xrt_execution_failure_drop(&failure);
+        if (self->proc && !(atomic_load_explicit(&self->calls, memory_order_acquire) & SCHED_CALL_RETAKEN))
+            sched_release_proc(m, self->proc);
+        runner_proc_set(self, NULL);
+        sched_halt_update(s);
+        sched_kick_entry(m);
+        main_host_offer(s);
+    }
+    XrtTask *t = self->pinned_task;
+    if (t) sched_pinned_unlink(m, self);
+    if (self->pinned_ready) {
+        self->pinned_ready = false;
+        --m->pinned_ready;
+    }
+    self->pinned_ended = true;
+    ++m->pinned_ended;
+    sched_monitor_request(m);
+    if (atomic_load_explicit(&m->entry_quiet, memory_order_seq_cst)) sched_kick_entry(m);
+    xrt_core_unlock(m);
+    if (t) xrt_sched_unpin(s, t);
+    xrt_stack_thread_end();
+    return NULL;
+}
+
+/* Under the lock: starts the thread of a pinned runner and lists it with the
+ * workers, which the monitor watches and the end of the execution joins. */
+static bool sched_pinned_launch(XrtScheduler *s, XrtRunner *w) {
+    XrtSchedCore *m = s->core;
+    if (!xr_thread_create_ex(&w->thread, sched_pinned, w, xrt_stack_thread_bytes())) return false;
+    w->next = m->workers;
+    m->workers = w;
+    return true;
+}
+
+/* Under the lock: a runner whose thread never started. Its task, if it has
+ * one, never runs. */
+static void sched_pinned_discard(XrtScheduler *s, XrtRunner *w) {
+    XrtSchedCore *m = s->core;
+    XrtTask *t = w->pinned_task;
+    if (t) sched_pinned_unlink(m, w);
+    if (w->pinned_ready) --m->pinned_ready;
+    --m->pinned_threads;
+    xr_cond_destroy(&w->wake);
+    xrt_managed_metadata_free(s->billing, w, sizeof(*w));
+    if (t) xrt_sched_unpin(s, t);
+}
+
+/* Under the lock, before the record of a pinned task: its runner and, unless
+ * the caller is itself on a pinned thread, the runner's thread, which waits
+ * for the lock before it reads its task. The monitor, started first, starts
+ * the thread for a pinned caller. Only a bound execution lends its state to
+ * other threads. */
+static XrtManagedStatus sched_pinned_open(XrtScheduler *s, XrtRunner **out) {
+    XrtSchedCore *m = s->core;
+    if (!m->loaned || !s->billing || m->failed || atomic_load_explicit(&m->closing, memory_order_relaxed))
+        return XRT_MANAGED_ARGUMENT;
+    sched_ensure_monitor(s);
+    if (!m->monitor_started) return XRT_MANAGED_LIMIT;
+    void *memory = NULL;
+    XrtManagedStatus status = xrt_managed_metadata_allocate(s->billing, sizeof(XrtRunner), &memory);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtRunner *w = memory;
+    *w = (XrtRunner){.scheduler=s, .pinned=true};
+    atomic_init(&w->calls, 0);
+    atomic_init(&w->call_operation, NULL);
+    atomic_init(&w->call_source, 0);
+    atomic_init(&w->steps, 0u);
+    atomic_init(&w->task_id, 0u);
+    atomic_init(&w->long_held, false);
+    xr_cond_init(&w->wake);
+    if (runner_on_pinned(s)) {
+        w->next = m->pinned_starting;
+        m->pinned_starting = w;
+        sched_monitor_request(m);
+    } else if (!sched_pinned_launch(s, w)) {
+        xr_cond_destroy(&w->wake);
+        xrt_managed_metadata_free(s->billing, w, sizeof(*w));
+        return XRT_MANAGED_LIMIT;
+    }
+    ++m->pinned_threads;
+    *out = w;
+    return XRT_MANAGED_OK;
+}
+
+/* Under the lock: the record is made and about to be queued. The runner
+ * keeps it until the thread ends. */
+static void sched_pinned_bind(XrtScheduler *s, XrtRunner *w, XrtTask *t) {
+    XrtSchedCore *m = s->core;
+    XR_CHECK(xrt_sched_pin(t) == XRT_MANAGED_OK, "a new pinned task takes its runner's reference");
+    w->pinned_task = t;
+    w->pinned_next = m->pinned_live;
+    m->pinned_live = w;
+}
+
+/* Under the lock: no record was made. A started thread finds no task and
+ * ends; one the monitor has yet to start is dropped. */
+static void sched_pinned_abandon(XrtScheduler *s, XrtRunner *w) {
+    XrtSchedCore *m = s->core;
+    for (XrtRunner **link = &m->pinned_starting; *link; link = &(*link)->next) {
+        if (*link != w) continue;
+        *link = w->next;
+        sched_pinned_discard(s, w);
+        return;
+    }
+    sched_signal(m, &w->wake, false);
+}
+
+/* Under the lock, on the monitor's thread: starts what pinned threads left
+ * to it and joins pinned threads that ended. A thread that cannot start
+ * leaves its task unable to run, so the execution fails closed. */
+static void sched_monitor_pinned(XrtScheduler *s) {
+    XrtSchedCore *m = s->core;
+    while (m->pinned_starting) {
+        XrtRunner *w = m->pinned_starting;
+        m->pinned_starting = w->next;
+        if (sched_pinned_launch(s, w)) continue;
+        sched_pinned_discard(s, w);
+        if (s->fault == XRT_MANAGED_OK) s->fault = XRT_MANAGED_LIMIT;
+        sched_kick_entry(m);
+    }
+    unsigned owed = m->starts_owed;
+    m->starts_owed = 0;
+    while (owed-- && sched_start_proc(s)) {}
+    while (m->pinned_ended && !atomic_load_explicit(&m->closing, memory_order_relaxed)) {
+        XrtRunner **link = &m->workers;
+        while (*link && !(*link)->pinned_ended) link = &(*link)->next;
+        XR_CHECK(*link, "an ended pinned runner stays listed until it is joined");
+        XrtRunner *w = *link;
+        *link = w->next;
+        --m->pinned_ended;
+        --m->pinned_threads;
+        /* A cancellation watch names its runner. */
+        for (unsigned at = 0; at < m->cancel_watched;)
+            if (m->cancel_watch[at].runner == w) m->cancel_watch[at] = m->cancel_watch[--m->cancel_watched];
+            else ++at;
+        xrt_core_unlock(m);
+        XR_CHECK(xr_thread_join(w->thread, NULL) == 0, "join an ended pinned thread");
+        xrt_core_lock(m);
+        xr_cond_destroy(&w->wake);
+        xrt_managed_metadata_free(s->billing, w, sizeof(*w));
+    }
+}
+
+static bool sched_monitor_owed(const XrtSchedCore *m) {
+    return m->pinned_starting || m->starts_owed || m->pinned_ended;
 }
 
 static XR_NORET void sched_rethrow(XrtScheduler *s) {
@@ -997,21 +1368,31 @@ static XR_NORET void sched_rethrow(XrtScheduler *s) {
 }
 
 static bool drive_done(const XrtScheduler *s, const XrtTask *until, bool root);
+static bool root_reclaim(XrtScheduler *s, XrtTask *t);
 static bool bound_here(const XrtScheduler *s);
 
-/* Under the lock: no processor is held by a running thread other than the
- * caller, no thread waits for one or sits in a foreign call without one, and
- * no task is queued. Timers aside, nothing can happen any more. */
-static bool sched_quiet(XrtScheduler *s, const XrtRunner *self) {
+typedef enum SchedQuiescence {
+    SCHED_ACTIVE, SCHED_TIMED, SCHED_STILL
+} SchedQuiescence;
+
+/* With the core held, keep runners on the idle list until the queue and
+ * timer snapshots are complete. A waking runner can otherwise remove the
+ * last timer before publishing the task it makes ready. */
+static SchedQuiescence sched_quiescence(XrtScheduler *s, const XrtRunner *self) {
     XrtSchedCore *m = s->core;
+    XR_DCHECK(xrt_core_lock_held(m), "quiescence snapshots take the core before the idle lock");
     xr_mutex_lock(&m->idle_lock);
     unsigned idle = atomic_load_explicit(&m->idle, memory_order_seq_cst);
     unsigned mine = self && self->proc && !self->idle ? 1u : 0u;
-    xr_mutex_unlock(&m->idle_lock);
     unsigned held = atomic_load_explicit(&m->proc_live, memory_order_seq_cst) -
         atomic_load_explicit(&m->free_count, memory_order_seq_cst) - idle;
-    return held == mine && !atomic_load_explicit(&m->wanted, memory_order_seq_cst) && !m->calls_out &&
-        !s->main_first && sched_queues_empty(s);
+    SchedQuiescence state = SCHED_ACTIVE;
+    if (held == mine && !atomic_load_explicit(&m->wanted, memory_order_seq_cst) && !m->calls_out &&
+        !m->external_waits && !s->main_first && !m->pinned_ready &&
+        !atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed) && sched_queues_empty(s))
+        state = xrt_sched_timer_pending(s) ? SCHED_TIMED : SCHED_STILL;
+    xr_mutex_unlock(&m->idle_lock);
+    return state;
 }
 
 /* Under the lock, on the entry thread: sleeps until a kick, a wake as a
@@ -1035,14 +1416,12 @@ static bool sched_entry_sleep(XrtScheduler *s, XrtRunner *self) {
      * before this listing; it holds the lock to want one. */
     bool ready = listed && (sched_proc_wanted(m) || (sched_claimable(s) && !s->unobserved &&
         (sched_work_visible(s) || !queue_empty(&self->proc->queue))));
-    bool still = false;
+    SchedQuiescence state = ready ? SCHED_ACTIVE : sched_quiescence(s, self);
+    bool still = state == SCHED_STILL;
     uint64_t timeout = 0;
-    if (!ready && sched_quiet(s, self)) {
-        if (!xrt_sched_timer_pending(s)) still = true;
-        else if (s->timer_clock.read_ns) {
-            xrt_sched_timer_step(s, true);
-            ready = true;
-        }
+    if (state == SCHED_TIMED && s->timer_clock.read_ns) {
+        xrt_sched_timer_step(s, true);
+        ready = true;
     }
     if (!still && !ready) timeout = sched_timer_wait_ns(s);
     xrt_core_unlock(m);
@@ -1111,8 +1490,10 @@ static bool sched_entry_run(XrtScheduler *s, XrtRunner *self) {
  * between steps.
  * Without a target it drains: it returns once nothing is queued, running or
  * timed. A wait that nothing can complete any more returns the same way, and
- * the caller reports it. */
-static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) {
+ * the caller reports it. An entry-root yield runs the main turns already
+ * queued or attempts one ordinary turn if its main queue is empty.
+ * It never waits for new work. */
+static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, bool yielding) {
     XrtSchedCore *m = s->core;
     XrtRunner *self = &m->entry;
     /* Only the entry thread ever records the entry as its runner. */
@@ -1126,15 +1507,33 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
     XR_CHECK(m->hold.depth == 1, "the entry drives outside every scheduler operation");
     if (until) task_watch(until);
     m->entry_until = until;
+    /* Capture the entry root's queue position without moving its activation.
+     * A task that yields again is published behind this position. */
+    uint64_t main_at_yield = s->main_claimed;
+    uint64_t main_before_root = yielding ? s->main_published - main_at_yield : 0;
     bool lend = false, stuck = false;
     for (;;) {
         atomic_store_explicit(&m->entry_kick, false, m->hold.solo ? memory_order_relaxed : memory_order_seq_cst);
-        if (s->fault != XRT_MANAGED_OK || m->failed || drive_done(s, until, root)) break;
-        if (s->unobserved && bound_here(s)) break;
+        if (atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed)) {
+            if (!self->proc && !sched_reclaim_proc(s, self)) break;
+            xrt_core_unlock(m);
+            drain_foreign_task_owners(s);
+            xrt_core_lock(m);
+        }
+        if (s->fault != XRT_MANAGED_OK || m->failed || (!yielding && drive_done(s, until, root))) break;
+        if (main_before_root && s->main_claimed - main_at_yield >= main_before_root) break;
+        /* A recalled root continuation holds the root's execution until it
+         * hands it back: the entry takes it at once if it is parked, and
+         * otherwise drives on while a runner brings it to its next wait. */
+        bool recall = until && until->root_continuation &&
+            atomic_load_explicit(&s->root_recall, memory_order_seq_cst);
+        if (recall && root_reclaim(s, until)) continue;
+        bool held = s->unobserved && !recall;
+        if (held && bound_here(s)) break;
         bool runner = m->proc_count == 1 && !s->main_thread;
         /* Solo with one processor, the entry runs its own queue directly
          * while no timer or shared work asks for the full search. */
-        if (runner && m->hold.solo && self->proc && !s->main_first && !s->unobserved &&
+        if (runner && m->hold.solo && self->proc && !s->main_first && !held &&
             !xrt_sched_timer_pending(s) &&
             !atomic_load_explicit(&m->shared, memory_order_relaxed) &&
             sched_claimable(s)) {
@@ -1143,6 +1542,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
                 xrt_core_unlock(m);
                 sched_run(s, self, t);
                 xrt_core_lock(m);
+                if (yielding) break;
                 continue;
             }
         }
@@ -1150,7 +1550,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
             (void)sched_give_proc(s, self);
             continue;
         }
-        if (s->main_first && !s->unobserved) {
+        if (s->main_first && !held) {
             /* After a main-domain task, ordinary work that no runner can
              * reach gets the processor once before the next one. */
             if (lend && self->proc && sched_ordinary_waiting(s, self) && sched_lend_proc(s, self)) {
@@ -1159,32 +1559,51 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
             }
             lend = false;
             if (!self->proc && !sched_reclaim_proc(s, self)) break;
-            XrtTask *t = claim_ready(&s->main_first, &s->main_last);
+            XrtTask *t = claim_main_ready(s);
             xrt_core_unlock(m);
-            atomic_store_explicit(&self->task_id, t->id, memory_order_relaxed);
+            runner_task_set(self, t);
             sched_step_mark(self);
             run_one(s, t);
             atomic_store_explicit(&self->task_id, 0u, memory_order_relaxed);
             sched_step_end(s, self);
             xrt_core_lock(m);
+            if (yielding && !main_before_root) break;
             lend = true;
             continue;
         }
         lend = false;
         if (!runner) {
-            if (self->proc && !sched_lend_proc(s, self) && !s->unobserved && sched_entry_run(s, self)) continue;
-        } else if (!s->unobserved) {
+            if (self->proc && !sched_lend_proc(s, self) && !held && sched_entry_run(s, self)) {
+                if (yielding) break;
+                continue;
+            }
+        } else if (!held) {
             if (!self->proc && sched_claimable(s) && sched_work_visible(s) &&
                 atomic_load_explicit(&m->free_count, memory_order_relaxed) >
                     atomic_load_explicit(&m->wanted, memory_order_relaxed))
                 runner_proc_set(self, sched_acquire_proc(m));
-            if (self->proc && sched_entry_run(s, self)) continue;
+            if (self->proc && sched_entry_run(s, self)) {
+                if (yielding) break;
+                continue;
+            }
         }
+        if (yielding) break;
         if (sched_claimable(s) && xrt_sched_timer_run(s)) continue;
         if (sched_entry_sleep(s, self)) {
-            /* Still: a wait of the entry's own that is not done never will be. */
-            stuck = (until || root) && !drive_done(s, until, root);
-            if (stuck) deadlock_take(s, until, root, false);
+            if (atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed)) continue;
+            if ((!until && !root) || drive_done(s, until, root)) break;
+            bool adopted = until && until->root_continuation;
+            /* Sleep releases the lock. Before reporting a deadlock for a
+             * roaming root, recheck and take its frame back under the lock.
+             * Dropping its wait on the entry thread can itself wake it. */
+            if (adopted && sched_quiescence(s, self) != SCHED_STILL) continue;
+            deadlock_take(s, until, root, false);
+            if (adopted && !root_reclaim(s, until)) {
+                xr_free(s->deadlock);
+                s->deadlock = NULL;
+                continue;
+            }
+            stuck = true;
             break;
         }
     }
@@ -1226,7 +1645,7 @@ XR_FUNC unsigned xrt_sched_threads(const XrtScheduler *s) {
     XrtSchedCore *m = s ? s->core : NULL;
     if (!m) return 0;
     xrt_core_lock(m);
-    unsigned threads = m->started - 1u + (m->monitor_started ? 1u : 0u);
+    unsigned threads = m->started - 1u + (m->monitor_started ? 1u : 0u) + m->pinned_threads;
     xrt_core_unlock(m);
     return threads;
 }
@@ -1241,32 +1660,72 @@ XR_FUNC XrtSchedLongStats xrt_sched_long_stats(const XrtScheduler *s) {
     return stats;
 }
 
+XR_FUNC XrtSchedProcStats xrt_sched_proc_stats(const XrtScheduler *s) {
+    XrtSchedCore *m = s ? s->core : NULL;
+    if (!m) return (XrtSchedProcStats){0};
+    xrt_core_lock(m);
+    XrtSchedProcStats stats = {.capacity=m->proc_count, .quota=m->proc_quota,
+        .circulating=atomic_load_explicit(&m->proc_live, memory_order_relaxed) - m->overflow_live};
+    xrt_core_unlock(m);
+    return stats;
+}
+
 XR_FUNC uint64_t xrt_sched_monitor_rounds(const XrtScheduler *s) {
     return s && s->core ? atomic_load_explicit(&s->core->monitor_rounds, memory_order_relaxed) : 0;
+}
+
+XR_FUNC bool xrt_sched_monitor_parked_rounds(const XrtScheduler *s, uint64_t *rounds) {
+    XrtSchedCore *m = s ? s->core : NULL;
+    const unsigned parked = SCHED_MONITOR_PARKED | SCHED_MONITOR_DEEP;
+    /* The monitor publishes these bits only after the core leaves solo mode. */
+    if (!m || !rounds || (atomic_load_explicit(&m->monitor_sleep, memory_order_seq_cst) & parked) != parked)
+        return false;
+    xrt_core_lock(m);
+    /* The park path holds events across the core unlock and releases it in
+     * the untimed wait. Taking both locks excludes a speculative park. */
+    xr_mutex_lock(&m->events);
+    bool waiting = (atomic_load_explicit(&m->monitor_sleep, memory_order_seq_cst) & parked) == parked &&
+        !atomic_load_explicit(&m->closing, memory_order_seq_cst);
+    if (waiting) *rounds = atomic_load_explicit(&m->monitor_rounds, memory_order_relaxed);
+    xr_mutex_unlock(&m->events);
+    xrt_core_unlock(m);
+    return waiting;
 }
 
 /* A task that waits only for its timer keeps a finished root's execution
  * alive: every started task runs to its terminal state. */
 static bool sched_has_runnable(XrtScheduler *s) {
-    return !sched_quiet(s, sched_runner(s)) || xrt_sched_timer_pending(s);
+    return sched_quiescence(s, sched_runner(s)) != SCHED_STILL;
 }
 
-/* Retire every worker before the scheduler records they reference. A worker
- * finishes the step it is running; sleeping and spare workers wake to leave.
- * The entry thread is then the only one left, and the lock only counts. */
-static void sched_retire(XrtScheduler *s) {
+/* Retire the runners and external producers before the records they reference.
+ * A runner finishes its step, and sleeping and spare runners wake to leave. */
+static void sched_retire(XrtScheduler *s, bool exiting) {
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
     atomic_store_explicit(&m->closing, true, memory_order_seq_cst);
+    resolve_service_close(m);
+    connect_service_close(m);
+    accept_service_close(m);
     sched_signal(m, &m->spare, true);
     sched_signal(m, &m->returning, true);
     sched_signal(m, &m->monitor, false);
+    for (XrtRunner *w = m->workers; w; w = w->next)
+        if (w->pinned) sched_signal(m, &w->wake, false);
     xrt_core_unlock(m);
     xr_mutex_lock(&m->idle_lock);
     for (XrtRunner *w = m->idle_workers; w; w = w->idle_next) xr_cond_signal(&w->wake);
     xr_mutex_unlock(&m->idle_lock);
     if (m->monitor_started)
         XR_CHECK(xr_thread_join(m->monitor_thread, NULL) == 0, "retire the monitor before its execution");
+    /* Without the monitor, pinned runners it never started are dropped. */
+    xrt_core_lock(m);
+    while (m->pinned_starting) {
+        XrtRunner *w = m->pinned_starting;
+        m->pinned_starting = w->next;
+        sched_pinned_discard(s, w);
+    }
+    xrt_core_unlock(m);
     while (m->workers) {
         XrtRunner *worker = m->workers;
         XR_CHECK(xr_thread_join(worker->thread, NULL) == 0, "retire every worker before its execution");
@@ -1274,7 +1733,16 @@ static void sched_retire(XrtScheduler *s) {
         xr_cond_destroy(&worker->wake);
         xrt_managed_metadata_free(s->billing, worker, sizeof(*worker));
     }
+    resolve_service_join(s);
+    connect_service_join(s);
+    accept_service_join(s);
+    external_retire(s);
+    XR_CHECK(!m->external_waits, "host registrations retire before their core");
     XR_CHECK(!m->host, "the foreign host loop uninstalls before execution retirement");
+    if (exiting) {
+        task_array_detach(s);
+        if (atomic_load_explicit(&s->foreign_owner_releases, memory_order_acquire)) drain_foreign_task_owners(s);
+    }
     xrt_execution_failure_drop(&m->failure);
     if (!m->hold.solo) {
         XR_CHECK(!m->hold.depth && xr_lock_try_acquire(&m->lock),
@@ -1289,6 +1757,7 @@ static void core_free(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
     XR_CHECK(m->hold.solo && !m->hold.depth, "a scheduler frees its core outside the scheduler lock");
     xr_cond_destroy(&m->entry.wake);
+    xr_cond_destroy(&m->joined);
     xr_cond_destroy(&m->report);
     xr_cond_destroy(&m->monitor);
     xr_cond_destroy(&m->returning);

@@ -1,0 +1,3 @@
+// Writing an option twice is a syntax error.
+fn child() {}
+go(background, background) child()

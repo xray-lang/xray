@@ -31,7 +31,7 @@ typedef struct SourceStaticMethod {
     SourceName *method;
     SourceSubstitution substitution;
 } SourceStaticMethod;
-static bool source_static_select(SourceContext *ctx, AstNode *node, SourceStaticMethod *selected) {
+static bool source_static_select(SourceContext *ctx, AstNode *node, bool ground_only, SourceStaticMethod *selected) {
     MemberAccessNode *member = &node->as.member_access;
     AstNode *path = member->object; SourceTypeArguments arguments = {0};
     SourceName *owner = NULL, *binding = NULL;
@@ -39,13 +39,20 @@ static bool source_static_select(SourceContext *ctx, AstNode *node, SourceStatic
     if (!owner || owner->kind != SOURCE_NOMINAL) return true;
     SourceName *method = find_name(ctx, ctx->nominal_methods[owner->index], member->name);
     if (!method)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "type-qualified access requires a static method");
+        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "type-qualified access requires a static method");
     const XrXirFunctionIdentity *identity = source_method_identity(ctx,node,method);
     if (!identity) return false;
     if (identity->method_kind != XR_XIR_STATIC_METHOD)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "type-qualified access requires a static method");
+        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "type-qualified access requires a static method");
     if (identity->member_access && ctx->identities[ctx->function].nominal_owner != identity->nominal_owner)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "static method requires its declaration owner");
+        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "static method requires its declaration owner");
+    if (ground_only) {
+        /* A concrete result needs no argument completion or use-site reference. */
+        if (!arguments.count && !ctx->nominals.declarations[owner->index].parameter_count &&
+            !ctx->generics[method->index].parameter_count)
+            selected->method = method;
+        return true;
+    }
     if (!source_instantiation(ctx, node, (XrXirDeclarationContext){XR_XIR_CONTEXT_NOMINAL,owner->index,0}, &arguments) ||
         !source_query_reference(ctx, path, binding, owner, XR_XIR_SOURCE_TYPE_USE)) return false;
     selected->method = method; selected->substitution = arguments.substitution;
@@ -174,7 +181,8 @@ static bool source_method_call(SourceContext *ctx, AstNode *node, SourceValue re
         if(node->as.call_expr.type_arg_count)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"virtual class method requires a closed declaration");
         if(identity->member_access && ctx->identities[ctx->function].nominal_owner!=identity->nominal_owner)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"method requires its declaration owner");
-        SourceDirectRequest direct={method->index,{0},&receiver,result_context,false,reference_receiver};
+        SourceDirectRequest direct={.function=method->index,.receiver=&receiver,
+            .expected_result=result_context,.reference_receiver=reference_receiver};
         SourceDirectArguments prepared={0};SourceValue bound;
         /* The dispatch site uses the receiver's static type before ABI argument conversion. */
         if(!source_direct_arguments(ctx,node,&direct,&prepared)||prepared.receiver_count!=1||!prepared.count||
@@ -202,8 +210,9 @@ static bool source_method_call(SourceContext *ctx, AstNode *node, SourceValue re
     XrXirType receiver_type = xr_xir_type_is_cell(&ctx->types,receiver.type) ?
         xr_xir_cell_element(&ctx->types,receiver.type) : receiver.type;
     const XrXirTypeNode *type = xr_xir_type_node(&ctx->types,receiver_type);
-    SourceDirectRequest direct = {method->index,
-        {type->nominal.arguments,type->nominal.argument_count},&receiver,result_context,false,reference_receiver};
+    SourceDirectRequest direct = {.function=method->index,
+        .prefix={type->nominal.arguments,type->nominal.argument_count},.receiver=&receiver,
+        .expected_result=result_context,.reference_receiver=reference_receiver};
     SourceDirectArguments prepared = {0};
     if (!source_direct_arguments(ctx,node,&direct,&prepared)) return false;
     XrXirOp kind=(identity->promises & XR_XIR_FUNCTION_GENERATOR) ? XR_XIR_GENERATOR_NEW : XR_XIR_CALL;
@@ -234,7 +243,7 @@ static bool source_member_value(SourceContext *ctx, AstNode *node, SourceTypeArg
         return source_enum_construct(ctx, node, &enumeration, NULL, value);
     }
     SourceStaticMethod selected = {0};
-    if (!source_static_select(ctx, node, &selected)) return false;
+    if (!source_static_select(ctx, node, false, &selected)) return false;
     if (selected.method) {
         if (!source_method_instantiation(ctx, node, selected.method->index, selected.substitution, type_arguments)) return false;
         selected.substitution = type_arguments->substitution;
@@ -256,6 +265,10 @@ static bool source_member_value(SourceContext *ctx, AstNode *node, SourceTypeArg
     if (xr_xir_type_is_channel(&ctx->types,receiver.type)) {
         if (type_arguments->count) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel property has no type arguments");
         return source_channel_member(ctx,node,receiver,false,value);
+    }
+    if (xr_xir_type_is_thread(&ctx->types,receiver.type)) {
+        if (type_arguments->count) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Thread property has no type arguments");
+        return source_thread_member(ctx,node,receiver,false,value);
     }
     if (xr_xir_type_is_array(&ctx->types, receiver.type)) {
         if (type_arguments->count)

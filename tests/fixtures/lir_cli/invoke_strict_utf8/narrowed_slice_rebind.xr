@@ -1,0 +1,8 @@
+fn probe(input: Array<i64>?) {
+    var owner = input
+    if (owner == null) { return }
+    var view: Slice<i64> = owner[:]
+    owner = null
+    print(view[0])
+}
+probe([11, 12])

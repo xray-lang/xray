@@ -1,0 +1,25 @@
+fn takeBytes(marker: i64, data: move Array<u8>) -> i64 {
+    if (marker > 0) {
+        print(data[0])
+        print(data[1])
+        data[1] = 42
+    }
+    return len(data)
+}
+
+fn forward(data: move Array<u8>, marker: i64) -> i64 {
+    data[0] = 2
+    return takeBytes(marker, move data)
+}
+
+fn run() {
+    var source = Array<u8>(4)
+    source[0] = 1
+    source[1] = 17
+    const snapshot = copy source
+    print(forward(move source, 1))
+    print(snapshot[0])
+    print(snapshot[1])
+}
+
+run()

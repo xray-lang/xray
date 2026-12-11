@@ -72,10 +72,10 @@ fn failLocal() throws(UnsafeError) -> i64 {
 }
 fn panicLocal() throws(UnsafeError) -> i64 {
     defer { const ignored = try! failB() }
-    return try failLocal()
+    return failLocal()
 }
 export fn unsafePanicInfo() -> PanicInfo? {
-    try { const ignored = try panicLocal() }
+    try { const ignored = panicLocal() }
     catch (error: UnsafeError) { return null }
     catch panic (info) { return info }
     return null

@@ -1,0 +1,50 @@
+import {readBatch, readBatchObject, findBatch, requireBatch, defaultsRun} from "./generic-forward"
+
+var policyCalls = 0
+fn ignore() -> JSON.UnknownFields {
+    policyCalls += 1
+    return JSON.UnknownFields.Ignore
+}
+
+fn verify(doc: JSON.Object) {
+    const root = JSON.value(doc)
+    assert(readBatch(doc["badTail"]) == null)
+    assert(readBatch(doc["badRow"]) == null)
+    assert(readBatch(doc["extra"]) == null)
+    assert(readBatchObject(JSON.asObject(doc["extra"])!) == null)
+    assert(findBatch(root, ["absent"]) == null)
+    assert(len(readBatch(doc["empty"])!.entries.keys()) == 0)
+    print(defaultsRun())
+
+    const kept = readBatchObject(JSON.asObject(doc["extra"])!, ignore())!
+    const keys = kept.entries.keys()
+    print(keys[0])
+    print(keys[1])
+    print(kept.entries["z"].title)
+    print(kept.entries["z"].rank)
+    print(kept.entries["a"].rank)
+    print(kept.tail)
+    print(policyCalls)
+
+    try {
+        const wrong = requireBatch(root, ["badTail"])
+        print(wrong.tail)
+    } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.TypeMismatch)
+    }
+    try {
+        const absent = requireBatch(root, ["absent"])
+        print(absent.tail)
+    } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.NotFound)
+    }
+    assert((try? requireBatch(root, ["nil"])) == null)
+    const found = findBatch(root, ["good"])!
+    const required = try! requireBatch(root, ["good"])
+    print(found.entries["z"].rank)
+    print(required.entries["z"].rank)
+    print(kept.entries["z"].rank)
+    print(defaultsRun())
+}
+
+verify(try! JSON.parseObject("{\"good\":{\"entries\":{\"z\":{\"title\":\"枝\"}},\"tail\":6},\"badTail\":{\"entries\":{\"z\":{\"title\":\"枝\"}},\"tail\":false},\"badRow\":{\"entries\":{\"early\":{\"title\":\"前\"},\"late\":{\"title\":false}},\"tail\":7},\"extra\":{\"entries\":{\"z\":{\"title\":\"杉\",\"extra\":1},\"a\":{\"title\":\"柳\",\"rank\":9007199254740993}},\"tail\":4,\"extra\":true},\"empty\":{\"entries\":{},\"tail\":0},\"nil\":null}"))

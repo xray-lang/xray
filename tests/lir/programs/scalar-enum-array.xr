@@ -1,0 +1,28 @@
+enum Reading {
+    Empty,
+    Count { value: i64, active: bool },
+    Pair { low: i64, high: f64 }
+}
+
+fn show(reading: Reading) {
+    match (reading) {
+        Reading.Empty => print("empty"),
+        Reading.Count { value, active } => { print(value); print(active) },
+        Reading.Pair { low, high } => { print(low); print(high) },
+    }
+}
+
+fn exercise() {
+    var readings: Array<Reading> = [Reading.Empty, Reading.Count { value: -7, active: true }]
+    const original = readings
+    readings.push(Reading.Pair { low: 513, high: 2.5 })
+    readings.push(Reading.Count { value: 17, active: false })
+    print(len(readings))
+    print(len(original))
+    show(original[0])
+    show(original[1])
+    show(readings[2])
+    show(readings[3])
+}
+
+exercise()

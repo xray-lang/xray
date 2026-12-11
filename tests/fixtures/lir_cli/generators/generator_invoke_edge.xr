@@ -1,0 +1,18 @@
+enum Failure { Rejected }
+
+fn values() -> Iterator<i64> {
+    yield 11
+    yield 22
+}
+
+fn checkpoint(reject: bool) throws(Failure) {
+    if (reject) { throw Failure.Rejected }
+}
+
+fn resume(reject: bool) throws(Failure) {
+    const cursor = values()
+    print(cursor.next())
+    checkpoint(reject)
+    print(cursor.next())
+}
+try! resume(false)

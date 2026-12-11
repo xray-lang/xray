@@ -20,10 +20,26 @@
 #include <string.h>
 #include "os/os_lock.h"
 
+static _Atomic(uint64_t) shared_sync_bytes;
+
+XR_FUNCDEF uint64_t xrt_runtime_shared_sync_bytes(void) {
+    return atomic_load_explicit(&shared_sync_bytes, memory_order_relaxed);
+}
+XR_FUNCDEF void xrt_runtime_shared_sync_add(size_t bytes) {
+    atomic_fetch_add_explicit(&shared_sync_bytes, bytes, memory_order_relaxed);
+}
+XR_FUNCDEF void xrt_runtime_shared_sync_remove(size_t bytes) {
+    uint64_t previous = atomic_fetch_sub_explicit(&shared_sync_bytes, bytes, memory_order_relaxed);
+    XR_CHECK(previous >= bytes, "retired shared synchronization storage was accounted for");
+}
+
 struct XrtRuntimeTypePlan {
     _Atomic(int32_t) references;
     XrtBillingOwner *billing;
     XrtRuntimeTypeSpec spec;
+    XrtManagedPayloadOwners payload_owners;
+    XrtManagedSharePayload share_payload;
+    XrtManagedChildActive child_active;
     size_t owned_tail_length_offset;
     bool synchronized;
     /* Objects of a value plan change only through a unique owner, so one that
@@ -39,13 +55,22 @@ typedef struct OwnerKind {
     XrtManagedOps ops;
 } OwnerKind;
 enum { OWNER_KIND_EMPTY, OWNER_KIND_BUILDING, OWNER_KIND_READY };
+/* A monitored execution can use several allocation budgets. The domain
+ * lives until the last of those owners, including any escaped backing. */
+typedef struct XrtLiveValueDomain {
+    _Atomic(int32_t) references;
+    _Atomic(size_t) bytes, objects;
+} XrtLiveValueDomain;
+
 struct XrtBillingOwner {
     _Atomic(int32_t) references;
     xr_lock_t lock;
     _Atomic(size_t) bytes, blocks, allocations, fail_after;
+    XrtLiveValueDomain *live_values;
     _Atomic(bool) closed;
     size_t limit;
     XrtManagedAllocator allocator;
+    _Atomic(size_t) finalizers;
     XrtManagedOps *weak_ops;
     OwnerKind kinds[XRT_OWNER_KIND_COUNT];
 };
@@ -112,6 +137,7 @@ XRAY_API XrtManagedStatus xrt_billing_owner_new(const XrtManagedAllocator *input
     atomic_init(&owner->fail_after, SIZE_MAX);
     atomic_init(&owner->closed, false);
     owner->limit = limit; owner->allocator = allocator; owner->weak_ops = NULL;
+    atomic_init(&owner->finalizers, 0);
     *output = owner;
     return XRT_MANAGED_OK;
 }
@@ -122,6 +148,13 @@ XRAY_API void xrt_billing_owner_drop(XrtBillingOwner *owner) {
     if (!owner || !metadata_last(&owner->references)) return;
     XR_CHECK(!owner->weak_ops && atomic_load(&owner->bytes) == sizeof(*owner) &&
         atomic_load(&owner->blocks) == 1, "the last billing lease follows every physical free");
+    XR_CHECK(!xrt_billing_finalizer_count(owner), "the last billing lease follows every host finalizer");
+    XrtLiveValueDomain *live = owner->live_values;
+    if (live && metadata_last(&live->references)) {
+        XR_CHECK(!atomic_load(&live->bytes) && !atomic_load(&live->objects),
+            "the last monitoring lease follows every committed backing");
+        xr_free(live);
+    }
     XrtManagedAllocator allocator = owner->allocator;
     allocator.deallocate(allocator.context, owner, sizeof(*owner));
     lease_drop(allocator.lease);
@@ -136,6 +169,20 @@ XRAY_API void xrt_billing_owner_fail_after(XrtBillingOwner *owner, size_t count)
     atomic_store_explicit(&owner->fail_after, count, memory_order_relaxed);
     billing_unlock(owner);
 }
+XR_FUNCDEF void xrt_billing_finalizer_register(XrtBillingOwner *owner) {
+    size_t previous = atomic_fetch_add_explicit(&owner->finalizers, 1, memory_order_relaxed);
+    XR_CHECK(previous < SIZE_MAX, "live allocated host owners fit the finalizer counter");
+}
+
+XR_FUNCDEF void xrt_billing_finalizer_unregister(XrtBillingOwner *owner) {
+    size_t previous = atomic_fetch_sub_explicit(&owner->finalizers, 1, memory_order_relaxed);
+    XR_CHECK(previous > 0, "a finalization obligation is consumed once");
+}
+
+XR_FUNCDEF size_t xrt_billing_finalizer_count(const XrtBillingOwner *owner) {
+    return atomic_load_explicit(&owner->finalizers, memory_order_relaxed);
+}
+
 /* The caller's own ledger settles first, so counts are exact for work
  * done on this thread; other runners' ledgers settle when they retire. */
 XRAY_API XrtBillingStats xrt_billing_owner_stats(XrtBillingOwner *owner) {
@@ -143,6 +190,59 @@ XRAY_API XrtBillingStats xrt_billing_owner_stats(XrtBillingOwner *owner) {
     if (ledger) xrt_billing_ledger_settle(ledger);
     return (XrtBillingStats){atomic_load(&owner->bytes), atomic_load(&owner->blocks),
         atomic_load(&owner->allocations), atomic_load(&owner->fail_after), atomic_load(&owner->closed)};
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_billing_track_live_values(XrtBillingOwner *owner,
+    const XrtBillingOwner *parent) {
+    if (!owner || owner->live_values || (parent && !parent->live_values) ||
+        xr_signed_rc_read(&owner->references) != -1 || atomic_load(&owner->allocations) != 1)
+        return XRT_MANAGED_ARGUMENT;
+    XrtLiveValueDomain *live = parent ? parent->live_values : NULL;
+    if (live) {
+        if (!xr_signed_rc_retain(&live->references)) return XRT_MANAGED_REFCOUNT;
+    } else {
+        /* Execution instrumentation outlives even a child allocation budget. */
+        live = xr_malloc(sizeof(*live));
+        if (!live) return XRT_MANAGED_OOM;
+        atomic_init(&live->references, -1);
+        atomic_init(&live->bytes, 0);
+        atomic_init(&live->objects, 0);
+    }
+    owner->live_values = live;
+    return XRT_MANAGED_OK;
+}
+XR_FUNCDEF bool xrt_billing_tracks_live_values(const XrtBillingOwner *owner) {
+    return owner && owner->live_values;
+}
+XR_FUNCDEF bool xrt_billing_live_values(const XrtBillingOwner *owner, XrtManagedLiveValues *output) {
+    if (!output || !xrt_billing_tracks_live_values(owner)) return false;
+    const XrtLiveValueDomain *live = owner->live_values;
+    *output = (XrtManagedLiveValues){
+        atomic_load_explicit(&live->bytes, memory_order_relaxed),
+        atomic_load_explicit(&live->objects, memory_order_relaxed)};
+    return true;
+}
+/* The literal registry caches program-owned bytes; its lazy first use is
+ * not a guest heap allocation. A thawed copy has a fresh ordinary header. */
+static const uint32_t literal_backing = UINT32_C(0x40000000);
+XR_FUNCDEF void xrt_managed_mark_literal_pending(XrtManagedHeader *value) {
+    if (!value->ops->billing->live_values) return;
+    XR_CHECK(xr_signed_rc_read(&value->references) == 1, "only the unpublished literal is classified");
+    atomic_store_explicit(&value->flags, literal_backing, memory_order_relaxed);
+}
+static XrtLiveValueDomain *live_value_domain(const XrtManagedHeader *value) {
+    const XrtManagedOps *ops = value->ops;
+    XrtLiveValueDomain *live = ops->billing->live_values;
+    return live && (!xr_signed_rc_immortal(&ops->references) ||
+        ops == &ops->billing->kinds[XRT_OWNER_KIND_BUFFER_BYTES].ops) &&
+        !(atomic_load_explicit(&value->flags, memory_order_relaxed) & literal_backing) ? live : NULL;
+}
+static void live_value_retire(const XrtManagedHeader *value, size_t extent) {
+    XrtLiveValueDomain *live = live_value_domain(value);
+    if (!live) return;
+    size_t bytes = atomic_fetch_sub_explicit(&live->bytes, extent, memory_order_relaxed);
+    size_t objects = atomic_fetch_sub_explicit(&live->objects, 1, memory_order_relaxed);
+    XR_CHECK(bytes >= extent && objects, "retirement consumes a counted value exactly once");
 }
 
 /* Held bytes grow only by compare-and-swap against the limit: credit is
@@ -390,8 +490,8 @@ XR_UNUSED static bool type_spec_valid(const XrtRuntimeTypeSpec *spec) {
     }
     return true;
 }
-XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *owner, XrtOwnerKind kind,
-    const XrtRuntimeTypeSpec *spec) {
+XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops_dynamic(XrtBillingOwner *owner, XrtOwnerKind kind,
+    const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners owners) {
     XR_CHECK(owner && (unsigned)kind < XRT_OWNER_KIND_COUNT, "an owner kind names one of its owner's kinds");
     OwnerKind *slot = &owner->kinds[kind];
     if (XR_UNLIKELY(atomic_load_explicit(&slot->state, memory_order_acquire) != OWNER_KIND_READY)) {
@@ -399,11 +499,14 @@ XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *owner, XrtOwnerK
         if (atomic_compare_exchange_strong_explicit(&slot->state, &empty, OWNER_KIND_BUILDING,
                 memory_order_acquire, memory_order_acquire)) {
             XR_CHECK(type_spec_valid(spec) && !spec->child_count && !spec->tail_child_count &&
-                !spec->code.context && !spec->code.retain, "an owner kind owns no children and no code");
+                !spec->code.context && !spec->code.retain && (!owners || (spec->drop_payload && !spec->thaw_payload)),
+                "an owner kind has a static schema and code");
             slot->source = spec;
             atomic_init(&slot->plan.references, XR_SIGNED_RC_IMMORTAL);
             slot->plan.billing = owner;
             slot->plan.spec = *spec;
+            slot->plan.payload_owners = owners;
+            slot->plan.share_payload = NULL;
             slot->plan.owned_tail_length_offset = SIZE_MAX;
             slot->plan.synchronized = false;
             slot->plan.value = false;
@@ -417,8 +520,17 @@ XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *owner, XrtOwnerK
             while (atomic_load_explicit(&slot->state, memory_order_acquire) != OWNER_KIND_READY) XR_CPU_PAUSE();
         }
     }
-    XR_CHECK(slot->source == spec, "every user describes an owner kind with the same static spec");
+    XR_CHECK(slot->source == spec && slot->plan.payload_owners == owners,
+        "every user describes an owner kind with the same static spec");
     return &slot->ops;
+}
+XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *owner, XrtOwnerKind kind,
+    const XrtRuntimeTypeSpec *spec) {
+    return xrt_billing_kind_ops_dynamic(owner, kind, spec, NULL);
+}
+XR_FUNCDEF bool xrt_managed_owner_kind(const XrtManagedHeader *value, XrtOwnerKind kind) {
+    return value && value->ops && (unsigned)kind < XRT_OWNER_KIND_COUNT &&
+        value->ops == &value->ops->billing->kinds[kind].ops;
 }
 XR_UNUSED static bool prefix_count_offset_valid(const XrtRuntimeTypeSpec *spec, size_t offset) {
     if (offset == SIZE_MAX) return true;
@@ -432,7 +544,8 @@ XR_UNUSED static bool prefix_count_offset_valid(const XrtRuntimeTypeSpec *spec, 
     return true;
 }
 static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtRuntimeTypeSpec *spec,
-    size_t owned_tail_length_offset, bool synchronized, bool value, XrtRuntimeTypePlan **output) {
+    size_t owned_tail_length_offset, bool synchronized, bool value,
+    XrtManagedPayloadOwners payload_owners, XrtManagedChildActive child_active, XrtRuntimeTypePlan **output) {
     /* Every spec is a static layout the runtime or generated code declares. */
     XRT_PROVEN(owner && output && !*output && type_spec_valid(spec) &&
         prefix_count_offset_valid(spec, owned_tail_length_offset), "a type plan is built from a valid static layout");
@@ -445,6 +558,9 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
     XrtRuntimeTypePlan *plan = memory;
     atomic_init(&plan->references, -1);
     plan->billing = owner; plan->spec = *spec;
+    plan->payload_owners = payload_owners;
+    plan->share_payload = NULL;
+    plan->child_active = child_active;
     plan->owned_tail_length_offset = owned_tail_length_offset;
     plan->synchronized = synchronized;
     plan->value = value;
@@ -459,23 +575,42 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
 }
 XRAY_API XrtManagedStatus xrt_runtime_type_plan_new(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtRuntimeTypePlan **output) {
-    return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, output);
+    return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, NULL, NULL, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_owned_prefix(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, size_t length_offset, XrtRuntimeTypePlan **output) {
     XRT_PROVEN(length_offset != SIZE_MAX, "an owned prefix names its length field");
-    return runtime_type_plan_new(owner, spec, length_offset, false, false, output);
+    return runtime_type_plan_new(owner, spec, length_offset, false, false, NULL, NULL, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_value(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, size_t length_offset, XrtRuntimeTypePlan **output) {
     /* Bulk release frees the storage directly: no destructor may own more. */
     XRT_PROVEN(spec && !spec->drop_payload, "a value type owns nothing beyond its declared fields");
-    return runtime_type_plan_new(owner, spec, length_offset, false, true, output);
+    return runtime_type_plan_new(owner, spec, length_offset, false, true, NULL, NULL, output);
+}
+XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_dynamic(XrtBillingOwner *owner,
+    const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners payload_owners, XrtRuntimeTypePlan **output) {
+    if (!spec || !spec->drop_payload || spec->thaw_payload || !payload_owners) return XRT_MANAGED_ARGUMENT;
+    return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, payload_owners, NULL, output);
+}
+XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_shared_payload(XrtBillingOwner *owner,
+    const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners payload_owners,
+    XrtManagedSharePayload share_payload, XrtRuntimeTypePlan **output) {
+    if (!share_payload) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = xrt_runtime_type_plan_new_dynamic(owner, spec, payload_owners, output);
+    if (status == XRT_MANAGED_OK) (*output)->share_payload = share_payload;
+    return status;
+}
+XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_tagged(XrtBillingOwner *owner,
+    const XrtRuntimeTypeSpec *spec, XrtManagedChildActive child_active, XrtRuntimeTypePlan **output) {
+    if (!spec || !child_active || (!spec->child_count && !spec->tail_child_count) ||
+        spec->drop_payload || spec->thaw_payload) return XRT_MANAGED_ARGUMENT;
+    return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, NULL, child_active, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_synchronized(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtRuntimeTypePlan **output) {
     XRT_PROVEN(spec && !spec->child_count && !spec->tail_child_count, "a synchronized type declares no owned fields");
-    return runtime_type_plan_new(owner, spec, SIZE_MAX, true, false, output);
+    return runtime_type_plan_new(owner, spec, SIZE_MAX, true, false, NULL, NULL, output);
 }
 XRAY_API bool xrt_runtime_type_plan_retain(XrtRuntimeTypePlan *plan) {
     return plan && xr_signed_rc_retain(&plan->references);
@@ -654,7 +789,7 @@ XR_FUNCDEF const XrtRuntimeTypeSpec *xrt_managed_ops_producer_spec(const XrtMana
 XR_FUNCDEF bool xrt_managed_layout_matches(const XrtManagedHeader *owner, const XrtRuntimeTypeSpec *expected) {
     if (!owner || !owner->ops || !expected || (expected->child_count && !expected->child_offsets) ||
         (expected->tail_child_count && !expected->tail_child_offsets) ||
-        owner->ops->plan->owned_tail_length_offset != SIZE_MAX) return false;
+        owner->ops->plan->owned_tail_length_offset != SIZE_MAX || owner->ops->plan->child_active) return false;
     const XrtRuntimeTypeSpec *actual = &owner->ops->plan->spec;
     return actual->fixed_size == expected->fixed_size && actual->alignment == expected->alignment &&
         actual->capacity_offset == expected->capacity_offset && actual->stride == expected->stride &&
@@ -754,6 +889,8 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_grow_unique_scalar_tail(XrtManagedHeader
             xr_signed_rc_initialize(&replacement->references);
             atomic_init(&replacement->flags, 0);
             memcpy((unsigned char *)replacement + spec->capacity_offset, &capacity, sizeof(capacity));
+            XrtLiveValueDomain *live = live_value_domain(replacement);
+            if (live) atomic_fetch_add_explicit(&live->bytes, bytes - previous, memory_order_relaxed);
             *binding = replacement;
             *grown = replacement;
             billing_refund(billing, previous);
@@ -768,7 +905,7 @@ _Static_assert(sizeof(size_t) <= sizeof(XrtManagedHeader *), "a dead child slot 
 
 /* The logical inventory concatenates the fixed fields with its owned rows.
  * Its first two slots provide the same continuation regardless of region. */
-static void *child_field(XrtManagedHeader *value, size_t index) {
+static size_t child_offset(const XrtManagedHeader *value, size_t index) {
     const XrtRuntimeTypeSpec *spec = &value->ops->plan->spec;
     size_t offset;
     if (index < spec->child_count) offset = spec->child_offsets[index];
@@ -777,18 +914,38 @@ static void *child_field(XrtManagedHeader *value, size_t index) {
         offset = spec->fixed_size + index / spec->tail_child_count * spec->stride +
             spec->tail_child_offsets[index % spec->tail_child_count];
     }
-    return (unsigned char *)value + offset;
+    return offset;
+}
+static void *child_field(XrtManagedHeader *value, size_t index) {
+    return (unsigned char *)value + child_offset(value, index);
+}
+static void *live_child_field(XrtManagedHeader *value, size_t index) {
+    size_t offset = child_offset(value, index);
+    XrtManagedChildActive active = value->ops->plan->child_active;
+    return !active || active(value, offset) ? (unsigned char *)value + offset : NULL;
+}
+static XrtManagedHeader *child_read(XrtManagedHeader *value, size_t index) {
+    const void *field = live_child_field(value, index);
+    XrtManagedHeader *child = NULL;
+    if (field) memcpy(&child, field, sizeof(child));
+    return child;
 }
 #include "xnative_managed_publication.inc.c"
 
 static void child_store(XrtManagedHeader *value, size_t index, XrtManagedHeader *child) {
     memcpy(child_field(value, index), &child, sizeof(child));
 }
-static XrtManagedHeader *child_take(XrtManagedHeader *value, size_t index) {
-    XrtManagedHeader *child;
-    memcpy(&child, child_field(value, index), sizeof(child));
-    child_store(value, index, NULL);
+static XrtManagedHeader *child_take_field(void *field) {
+    XrtManagedHeader *child = NULL;
+    if (field) {
+        XrtManagedHeader *empty = NULL;
+        memcpy(&child, field, sizeof(child));
+        memcpy(field, &empty, sizeof(empty));
+    }
     return child;
+}
+static XrtManagedHeader *child_take(XrtManagedHeader *value, size_t index) {
+    return child_take_field(live_child_field(value, index));
 }
 static void cursor_store(XrtManagedHeader *value, size_t index) {
     memcpy(child_field(value, 1), &index, sizeof(index));
@@ -830,11 +987,11 @@ static bool retirement_next(XrtManagedHeader *value, XrtManagedHeader *parent,
 }
 
 static XrtManagedHeader *retirement_finish(XrtManagedHeader *value, XrtManagedHeader *parent,
-    size_t children, size_t bytes) {
+    size_t children, size_t bytes, bool committed) {
     XrtManagedOps *ops = (XrtManagedOps *)value->ops;
     XrtBillingOwner *owner = ops->billing;
     const XrtRuntimeTypePlan *plan = ops->plan;
-    if (children) parent = child_take(value, 0);
+    if (children) parent = child_take_field(child_field(value, 0));
     if (children > 1) child_store(value, 1, NULL);
     atomic_fetch_and_explicit(&value->flags, ~retirement_cursor, memory_order_relaxed);
     if (plan->spec.stride) {
@@ -842,11 +999,12 @@ static XrtManagedHeader *retirement_finish(XrtManagedHeader *value, XrtManagedHe
         memcpy((unsigned char *)value + plan->spec.capacity_offset, &capacity, sizeof(capacity));
     }
     if (plan->spec.drop_payload) plan->spec.drop_payload(value, plan->spec.code.context);
+    if (committed) live_value_retire(value, bytes);
     billing_free_aligned(owner, value, bytes, plan->spec.alignment);
     object_refs_drop(ops);
     return parent;
 }
-static void allocation_dispose(XrtManagedHeader *root, size_t root_bytes) {
+static void allocation_dispose(XrtManagedHeader *root, size_t root_bytes, bool committed) {
     XrtManagedHeader *value = root, *parent = NULL;
     bool entering = true;
     while (value) {
@@ -861,7 +1019,7 @@ static void allocation_dispose(XrtManagedHeader *root, size_t root_bytes) {
                 parent = value; value = child; entering = true;
             } else entering = false;
         } else {
-            value = retirement_finish(value, parent, children, bytes);
+            value = retirement_finish(value, parent, children, bytes, committed || value != root);
             parent = NULL; entering = false;
         }
     }
@@ -986,6 +1144,11 @@ XRAY_API XrtManagedStatus xrt_managed_commit(XrtManagedPending *pending, XrtMana
         allocation_owned_children(pending->value, bytes, &children)),
         "a committed payload keeps its prepared extent and owned length");
 #endif
+    XrtLiveValueDomain *live = live_value_domain(pending->value);
+    if (live) {
+        atomic_fetch_add_explicit(&live->bytes, pending->allocation_bytes, memory_order_relaxed);
+        atomic_fetch_add_explicit(&live->objects, 1, memory_order_relaxed);
+    }
     *output = pending->value;
     *pending = (XrtManagedPending){0};
     return XRT_MANAGED_OK;
@@ -995,7 +1158,7 @@ XRAY_API void xrt_managed_abort(XrtManagedPending *pending) {
     XrtManagedPending owned = *pending;
     *pending = (XrtManagedPending){0};
     XR_CHECK(value_release_last(owned.value), "a pending token owns the last unpublished reference");
-    allocation_dispose(owned.value, owned.allocation_bytes);
+    allocation_dispose(owned.value, owned.allocation_bytes, false);
 }
 XRAY_API bool xrt_managed_retain(XrtManagedHeader *value) {
     return value && xr_signed_rc_retain(&value->references);
@@ -1004,6 +1167,6 @@ XRAY_API void xrt_managed_drop(XrtManagedHeader *value) {
     if (!value_release_last(value)) return;
     size_t bytes;
     XR_CHECK(allocation_extent(value->ops->plan, value, &bytes), "published physical extent remains representable");
-    allocation_dispose(value, bytes);
+    allocation_dispose(value, bytes, true);
 }
 #include "xnative_managed_immortal.inc.c"

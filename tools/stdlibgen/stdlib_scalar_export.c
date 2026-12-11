@@ -104,7 +104,8 @@ static bool scalar_abi(const XrXirArtifact *artifact, uint32_t selected, const S
 static bool scalar_effects_allowed(const XrXirEffects *analysis, uint32_t selected) {
     XrXirEffectFacts facts = xr_xir_effects_read(analysis, selected);
     return facts.status == XR_XIR_OK && facts.control.suspend == XR_XIR_EFFECT_NONE &&
-        facts.control.throws == XR_XIR_EFFECT_NONE && !facts.root.requires_root && !facts.root.unresolved;
+        facts.control.throws == XR_XIR_EFFECT_NONE && !facts.root.requires_root && !facts.root.unresolved &&
+        !facts.root.requires_pinned;
 }
 
 static FILE *open_output(XrCompileResources *resources, const char *path) {

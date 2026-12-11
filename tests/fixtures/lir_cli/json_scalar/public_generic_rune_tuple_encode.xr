@@ -1,0 +1,58 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+
+struct Reading<T> { label: T; position: (i64, rune) }
+
+var evaluations: i64 = 0
+
+fn label() -> string {
+    evaluations += 1
+    return "云" + "雪"
+}
+
+fn compareRune(value: rune) {
+    const direct = try! JSON.stringify(value)
+    const dynamic = box<rune>(value)
+    assert(JSON.isString(dynamic))
+    assert(direct == (try! JSON.stringify(dynamic)))
+    assert(direct == (try! forward(value)))
+    print(direct)
+}
+
+fn run() {
+    compareRune('A')
+    compareRune('雪')
+    compareRune('🚀')
+    compareRune('"')
+    compareRune(rune(0))
+    compareRune(rune(1114111))
+    assert(evaluations == 0)
+
+    const tuple = ('🚀', (label(), false), 9007199254740993)
+    const direct = try! JSON.stringify(tuple)
+    const array = box(tuple)
+    assert(JSON.isArray(array))
+    assert(direct == (try! write(array)))
+    assert(direct == (try! forward(tuple)))
+    print(direct)
+    print(tuple.1.0)
+    print(evaluations)
+
+    const reading = Reading<string>{label: label(), position: (2, '雪')}
+    const record = (reading, true)
+    const ordered = try! write(record)
+    assert(ordered == (try! JSON.stringify(record)))
+    print(ordered)
+    print(evaluations)
+
+    const infinity = f64.tryParse("1e400")!
+    const invalid = (label(), (false, infinity))
+    var caught = false
+    try { forward(invalid) } catch (error: JSON.EncodeError) {
+        caught = error == JSON.EncodeError.NonFiniteNumber
+    }
+    print(caught)
+    print(invalid.0)
+    print(evaluations)
+}
+
+run()

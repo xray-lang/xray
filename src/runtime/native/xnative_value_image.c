@@ -13,6 +13,7 @@
 #include "xnative_value_image.h"
 #include "xnative_status.h"
 #include "xnative_array_backing.h"
+#include "xnative_map_backing.h"
 #include "base/xchecks.h"
 #include <stdalign.h>
 
@@ -20,6 +21,7 @@ typedef struct ImageBacking {
     const XrtValuePlan *plan;
     XrtManagedOps *ops;
     XrtValueKind kind;
+    XrtManagedOps *boxes;
 } ImageBacking;
 struct XrtValueImagePlans {
     XrtBillingOwner *billing;
@@ -85,14 +87,20 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
     }
     for (uint32_t i = 0; i < image->type_count; ++i) {
         const XrtValueImageType *type = &image->types[i];
-        *has_backings |= type->kind == XRT_VALUE_ARRAY_INLINE || type->kind == XRT_VALUE_CLASS;
-        if ((unsigned)type->kind > XRT_VALUE_ERASED_ERROR || type->throws > 1 || type->dynamic_owners > 1 ||
+        if (type->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR &&
+            !xrt_value_image_json_scalar_map_shape(image,i)) return false;
+        if (type->kind == XRT_VALUE_MAP_STRING_RECORD &&
+            !xrt_value_image_record_map_shape(image, i)) return false;
+        *has_backings |= type->kind == XRT_VALUE_ARRAY_INLINE || type->kind == XRT_VALUE_CLASS ||
+            type->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || type->kind == XRT_VALUE_MAP_STRING_RECORD;
+        if ((unsigned)type->kind >= XRT_VALUE_KIND_COUNT || type->throws > 1 || type->dynamic_owners > 1 ||
             !image_span(type->first_owned, type->owned_count, image->owned_count) ||
             !image_span(type->first_field, type->field_count, image->slot_count) ||
             !image_span(type->first_capture, type->capture_count, image->slot_count) ||
             !image_span(type->first_parameter, type->parameter_count, image->parameter_count) ||
             !image_span(type->first_variant, type->variant_count, image->variant_count) ||
-            type->nullable_element > i || type->result > i || type->entry_signature > i || type->element > i ||
+            type->nullable_element > i || type->result > i || type->entry_signature > i ||
+            (type->element > i && !xrt_value_image_recursive_array_pair(image, i)) ||
             type->class_parent > i || (type->class_parent && (type->kind != XRT_VALUE_CLASS ||
                 image->types[type->class_parent - 1].kind != XRT_VALUE_CLASS)))
             return false;
@@ -118,6 +126,11 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
         for (uint32_t n = 0; n < type->parameter_count; ++n)
             if (image->parameters[type->first_parameter + n].type > i) return false;
         if ((type->flags & XRT_VALUE_TASK_LOCAL_KEY) && !xrt_value_image_task_key_shape(image, i+1))
+            return false;
+        if ((type->flags & XRT_VALUE_IO_PATH) && !xrt_value_image_io_path_shape(image, i + 1))
+            return false;
+        uint32_t record_flags = type->flags & (XRT_VALUE_RECORD_SCALAR_OPTIONALS | XRT_VALUE_RECORD_JSON_FIELDS);
+        if (record_flags && (type->kind != XRT_VALUE_RECORD || type->flags != record_flags))
             return false;
         if ((type->flags & XRT_VALUE_INLINE_DISPLAY) && !xrt_value_image_inline_display_shape(image, i))
             return false;
@@ -183,10 +196,15 @@ static XrtValuePlanSpec image_plan(XrtValueImagePlans *set, const XrtValueImage 
         .sum={type->sum_tag, type->sum_tag_size, type->sum_payload,
             type->variant_count ? scratch->variants : NULL, type->variant_count},
         .signature={type->parameter_count ? scratch->parameters : NULL, type->parameter_count,
-            image_dependency(set, type->result), type->flags & ~(uint32_t)(XRT_VALUE_INLINE_DISPLAY | XRT_VALUE_TASK_LOCAL_KEY), type->throws != 0},
+            image_dependency(set, type->result), type->flags & ~(uint32_t)(XRT_VALUE_INLINE_DISPLAY |
+                XRT_VALUE_TASK_LOCAL_KEY | XRT_VALUE_RECORD_SCALAR_OPTIONALS | XRT_VALUE_RECORD_JSON_FIELDS | XRT_VALUE_IO_PATH),
+            type->throws != 0},
         .entry={type->entry_ordinal, image_dependency(set, type->entry_signature)},
         .element=image_dependency(set, type->element), .class_parent=image_dependency(set, type->class_parent),
-        .class_storage=type->class_storage, .task_local_key=(type->flags & XRT_VALUE_TASK_LOCAL_KEY)!=0, .json_scalar=xrt_value_image_json_scalar(type)};
+        .class_storage=type->class_storage, .task_local_key=(type->flags & XRT_VALUE_TASK_LOCAL_KEY)!=0,
+        .record_scalar_optionals=(type->flags & XRT_VALUE_RECORD_SCALAR_OPTIONALS)!=0,
+        .record_json_fields=(type->flags & XRT_VALUE_RECORD_JSON_FIELDS)!=0,
+        .json_scalar=xrt_value_image_json_scalar(type)};
     if (type->kind == XRT_VALUE_FUNCTION || type->kind == XRT_VALUE_ENVIRONMENT) spec.code = code;
     return spec;
 }
@@ -197,13 +215,34 @@ XR_FUNCDEF void xrt_value_image_drop(XrtValueImagePlans **owned) {
     XrtBillingOwner *billing = set->billing;
     size_t bytes = set->bytes;
     if (set->backings)
-        for (uint32_t i = set->count; i; --i) xrt_managed_ops_drop(set->backings[i - 1].ops);
+        for (uint32_t i = set->count; i; --i) {
+            xrt_managed_ops_drop(set->backings[i - 1].boxes);
+            xrt_managed_ops_drop(set->backings[i - 1].ops);
+        }
     for (uint32_t i = set->count; i; --i) xrt_value_plan_drop(image_plans(set)[i - 1]);
     xrt_managed_metadata_free(billing, set, bytes);
     xrt_billing_owner_drop(billing);
 }
-XR_FUNCDEF XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *billing,
-    const XrtValueImage *image, XrtManagedLease code, XrtValueImagePlans **output) {
+static XrtManagedStatus image_bind_recursive_array(XrtValueImagePlans *set, const XrtValueImage *image,
+    uint32_t index, ImageScratch *scratch) {
+    /* Resolve both private backedges after materializing the physical rows.
+     * Descending into the following row cannot touch later image types. */
+    image_plans(set)[index] = NULL;
+    image_plans(set)[index + 1] = NULL;
+    XrtValuePlanSpec array = image_plan(set, image, index, scratch, (XrtManagedLease){0});
+    XrtValuePlanSpec sum = image_plan(set, image, index + 1, scratch, (XrtManagedLease){0});
+    XrtManagedStatus status = xrt_value_plan_recursive_array_sum_new(set->billing, &sum, &array,
+        &image_plans(set)[index + 1], &image_plans(set)[index]);
+    if (status != XRT_MANAGED_OK) return status;
+    set->count += 2;
+    ImageBacking *backing = &set->backings[index];
+    *backing = (ImageBacking){.plan=image_plans(set)[index+1],.kind=XRT_VALUE_ARRAY_INLINE};
+    set->backings[index+1] = (ImageBacking){0};
+    return xrt_array_backing_inline_bind(set->billing, backing->plan, &backing->ops);
+}
+
+static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage *image,
+    XrtManagedLease code, uint32_t json_type, const XrtValuePlan *json_plan, XrtValueImagePlans **output) {
     /* Images come from compiled code or verified bytecode. */
     XRT_PROVEN(billing && image && output && !*output && image_lease_valid(code), "an image binds into an empty home");
     if (code.retain && !code.retain(code.context)) return XRT_MANAGED_REFCOUNT;
@@ -212,6 +251,15 @@ XR_FUNCDEF XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *billing,
     XRT_PROVEN(shaped, "an image's types reference only earlier types");
     (void)shaped;
     XrtManagedStatus status = XRT_MANAGED_OK;
+    if (json_type) {
+        XrtValuePlanSpec capture = {0};
+        if (json_type > image->type_count ||
+            image->types[json_type - 1].variant_count != XR_XIR_JSON_ARM_COUNT ||
+            !xrt_value_image_json_scalar_shape(image, json_type - 1) ||
+            xrt_value_plan_view(json_plan, &capture) != XRT_MANAGED_OK ||
+            !xrt_value_plan_json_capture(&capture))
+            status = XRT_MANAGED_ARGUMENT;
+    }
     XrtValueImagePlans *set = NULL;
     ImageScratch scratch = {0};
     if (status == XRT_MANAGED_OK && image->type_count) {
@@ -232,9 +280,17 @@ XR_FUNCDEF XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *billing,
             }
         }
         for (uint32_t i = 0; status == XRT_MANAGED_OK && i < image->type_count; ++i) {
+            if (xrt_value_image_recursive_array_pair(image, i)) {
+                status = image_bind_recursive_array(set, image, i, &scratch);
+                ++i;
+                continue;
+            }
             XrtValuePlanSpec spec = image_plan(set, image, i, &scratch, code);
             XrtValuePlan *plan = NULL;
-            status = xrt_value_plan_new(billing, &spec, &plan);
+            if (i + 1 == json_type) {
+                plan = (XrtValuePlan *)json_plan;
+                if (!xrt_value_plan_retain(plan)) status = XRT_MANAGED_REFCOUNT;
+            } else status = xrt_value_plan_new(billing, &spec, &plan);
             if (status == XRT_MANAGED_OK) {
                 image_plans(set)[set->count++] = plan;
                 if (set->backings) {
@@ -242,10 +298,25 @@ XR_FUNCDEF XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *billing,
                     *backing = (ImageBacking){0};
                     if (spec.kind == XRT_VALUE_ARRAY_INLINE) {
                         status = xrt_array_backing_inline_bind(billing, spec.element, &backing->ops);
-                        if (status == XRT_MANAGED_OK) *backing = (ImageBacking){spec.element,backing->ops,spec.kind};
+                        if (status == XRT_MANAGED_OK) *backing = (ImageBacking){.plan=spec.element,.ops=backing->ops,.kind=spec.kind};
+                    } else if (spec.kind == XRT_VALUE_MAP_STRING_JSON_SCALAR) {
+                        status = xrt_map_json_value_ops(billing, spec.element, &backing->ops);
+                        if (status == XRT_MANAGED_OK) status = xrt_map_json_box_bind(billing,spec.element,&backing->boxes);
+                        if (status == XRT_MANAGED_OK) {
+                            backing->plan = spec.element;
+                            backing->kind = spec.kind;
+                        }
+                    } else if (spec.kind == XRT_VALUE_MAP_STRING_RECORD) {
+                        status = xrt_map_record_value_ops(billing, spec.element, &backing->ops);
+                        if (status == XRT_MANAGED_OK)
+                            status = xrt_map_record_box_bind(billing, spec.element, &backing->boxes);
+                        if (status == XRT_MANAGED_OK) {
+                            backing->plan = spec.element;
+                            backing->kind = spec.kind;
+                        }
                     } else if (spec.kind == XRT_VALUE_CLASS) {
                         status = xrt_class_backing_bind(billing, plan, &backing->ops);
-                        if (status == XRT_MANAGED_OK) *backing = (ImageBacking){plan,backing->ops,spec.kind};
+                        if (status == XRT_MANAGED_OK) *backing = (ImageBacking){.plan=plan,.ops=backing->ops,.kind=spec.kind};
                     }
                 }
             }
@@ -257,11 +328,37 @@ XR_FUNCDEF XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *billing,
     if (code.drop) code.drop(code.context);
     return status;
 }
+XR_FUNCDEF XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *billing, const XrtValueImage *image,
+    XrtManagedLease code, XrtValueImagePlans **output) {
+    return image_bind(billing, image, code, 0, NULL, output);
+}
+XR_FUNCDEF XrtManagedStatus xrt_value_image_bind_owned_json(XrtBillingOwner *billing,
+    const XrtValueImage *image, XrtManagedLease code, uint32_t type, const XrtValuePlan *capture,
+    XrtValueImagePlans **output) {
+    if (!type || !capture) return XRT_MANAGED_ARGUMENT;
+    return image_bind(billing, image, code, type, capture, output);
+}
 XR_FUNCDEF uint32_t xrt_value_image_count(const XrtValueImagePlans *set) { return set ? set->count : 0; }
 XR_FUNCDEF XrtManagedStatus xrt_value_image_get(const XrtValueImagePlans *set, uint32_t id,
     const XrtValuePlan **output) {
     XRT_PROVEN(set && id && id <= set->count && output && !*output, "an image id names one of its plans");
     *output = image_plans((XrtValueImagePlans *)set)[id - 1];
+    return XRT_MANAGED_OK;
+}
+XR_FUNCDEF XrtManagedStatus xrt_value_image_json_map(const XrtValueImagePlans *set, uint32_t id,
+    XrtBoundJsonMap *empty) {
+    if (!set || !id || id > set->count || !empty || empty->element || empty->ops || empty->boxes ||
+        !set->backings || set->backings[id - 1].kind != XRT_VALUE_MAP_STRING_JSON_SCALAR) return XRT_MANAGED_ARGUMENT;
+    ImageBacking backing = set->backings[id - 1];
+    *empty = (XrtBoundJsonMap){backing.plan,backing.ops,backing.boxes};
+    return XRT_MANAGED_OK;
+}
+XR_FUNCDEF XrtManagedStatus xrt_value_image_record_map(const XrtValueImagePlans *set, uint32_t id,
+    XrtBoundRecordMap *empty) {
+    if (!set || !id || id > set->count || !empty || empty->element || empty->ops || empty->boxes ||
+        !set->backings || set->backings[id - 1].kind != XRT_VALUE_MAP_STRING_RECORD) return XRT_MANAGED_ARGUMENT;
+    ImageBacking backing = set->backings[id - 1];
+    *empty = (XrtBoundRecordMap){backing.plan, backing.ops, backing.boxes};
     return XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_image_inline_array(const XrtValueImagePlans *set, uint32_t id,

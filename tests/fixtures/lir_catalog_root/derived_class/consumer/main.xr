@@ -1,0 +1,23 @@
+import "std/time/plain_scalar_format" as model
+
+fn verify() {
+    const valid: JSON.Object = {"title": "猫", "id": 24}
+    const invalid: JSON.Object = {"title": "末", "id": false}
+    const document: JSON.Object = {"ticket": JSON.value(valid), "bad": JSON.value(invalid)}
+    const root = JSON.value(document)
+    const ticket = try! JSON.require<model.Ticket>(root, ["ticket"])
+    print(ticket.title)
+    print(ticket.id)
+    const bad = JSON.get<model.Ticket>(root, ["bad"])
+    print(bad == null)
+    const unopened: JSON.Object = {"ticket": JSON.value(valid), "receipt": false}
+    const refused = JSON.decodeObject<model.TicketEnvelope>(unopened)
+    print(refused == null)
+    print(model.constructionCount())
+    const envelope: JSON.Object = {"ticket": JSON.value(valid), "receipt": 7}
+    const decoded = JSON.decodeObject<model.TicketEnvelope>(envelope)!
+    print(decoded.ticket.title)
+    print(decoded.receipt)
+    print(model.constructionCount())
+}
+verify()

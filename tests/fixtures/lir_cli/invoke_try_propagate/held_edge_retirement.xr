@@ -1,0 +1,22 @@
+enum Failure { Rejected }
+
+fn read(fail: bool) throws(Failure) -> i64 {
+    if (fail) { throw Failure.Rejected }
+    return 7
+}
+
+fn verify(fail: bool) {
+    const values = [10, 80]
+    var text = ""
+    for (var i = 0; i < 3; i++) { text = text + "a" }
+    try {
+        print(read(fail))
+        print(values[0])
+        print(text)
+    } catch (e: Failure) {
+        print("caught")
+    }
+}
+
+verify(false)
+verify(true)

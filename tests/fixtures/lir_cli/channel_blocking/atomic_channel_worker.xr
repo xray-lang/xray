@@ -1,0 +1,30 @@
+fn producer(data: Atomic<i64>, ready: Sender<i64>, release: Receiver<i64>) -> i64 {
+    data.store(7, Ordering.Relaxed)
+    ready.send(1)
+    const permit = release.recvOr(-1)
+    return data.load(Ordering.Relaxed) + permit
+}
+
+fn consumer(data: Atomic<i64>, ready: Receiver<i64>, release: Sender<i64>) -> i64 {
+    const got = ready.recvOr(-1)
+    const seen = data.load(Ordering.Relaxed)
+    release.send(3)
+    return seen + got
+}
+
+fn main() {
+    const data = Atomic(0)
+    const (readyTx, readyRx) = Channel<i64>(0)
+    const (releaseTx, releaseRx) = Channel<i64>(0)
+    var read = go consumer(data, readyRx, releaseTx)
+    var write = go producer(data, readyTx, releaseRx)
+    const written = await write
+    const observed = await read
+    readyTx.close()
+    readyRx.close()
+    releaseTx.close()
+    releaseRx.close()
+    print("worker=${written} observer=${observed}")
+}
+
+main()

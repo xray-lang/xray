@@ -22,6 +22,8 @@ add_executable(test_lir_bytecode_alloc
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/rbc_task_argument_fixture.c)
 target_link_libraries(test_lir_bytecode_alloc PRIVATE xray_register_vm xray_lir_value_layout xray_native_runtime xray_lir_lower)
 add_test(NAME lir_bytecode COMMAND test_lir_bytecode)
+add_test(NAME lir_bytecode_recursive_invoke COMMAND test_lir_bytecode --recursive-invoke)
+set_tests_properties(lir_bytecode_recursive_invoke PROPERTIES LABELS "unit;vm;lir;ownership" TIMEOUT 30)
 add_test(NAME lir_bytecode_alloc COMMAND test_lir_bytecode_alloc)
 set_tests_properties(lir_bytecode lir_bytecode_alloc PROPERTIES LABELS "unit;vm;lir;fast" TIMEOUT 30)
 
@@ -114,6 +116,39 @@ endif()
 add_test(NAME lir_vm_scalar_task_lifetime COMMAND test_lir_bytecode_source --scalar-task-lifetime)
 set_tests_properties(lir_vm_scalar_task_lifetime PROPERTIES TIMEOUT 30 LABELS "unit;vm;concurrency" ENVIRONMENT "XRAY_WORKERS=8")
 add_test(NAME lir_bytecode_source COMMAND test_lir_bytecode_source)
+add_test(NAME lir_vm_json_owned_capture COMMAND test_lir_bytecode_source --json-owned-capture
+    ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
+set_tests_properties(lir_vm_json_owned_capture PROPERTIES TIMEOUT 30 LABELS "unit;vm;lir;ownership")
+add_test(NAME lir_vm_json_taken COMMAND test_lir_bytecode_source --json-taken
+    ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
+set_tests_properties(lir_vm_json_taken PROPERTIES TIMEOUT 30 LABELS "unit;vm;lir;ownership")
+set(lir_native_json_dir "${CMAKE_CURRENT_BINARY_DIR}/lir-native-json")
+set(lir_native_json_value "${lir_native_json_dir}/value.c")
+set(lir_native_json_panic "${lir_native_json_dir}/panic.c")
+add_custom_command(OUTPUT "${lir_native_json_value}" "${lir_native_json_panic}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${lir_native_json_dir}"
+    COMMAND $<TARGET_FILE:test_lir_bytecode_source> --native-json-result
+        "${CMAKE_CURRENT_SOURCE_DIR}/stdlib" "${lir_native_json_value}" "${lir_native_json_panic}"
+    DEPENDS test_lir_bytecode_source ${XRAY_STDLIB_METADATA_SOURCES}
+    VERBATIM)
+set_source_files_properties("${lir_native_json_panic}" PROPERTIES COMPILE_DEFINITIONS
+    "xrt_standalone_source_map=xrt_alternate_source_map;xray_lir_take_json=xray_lir_take_other_json;xray_lir_receive_json=xray_lir_receive_other_json")
+add_executable(test_lir_native_json_result
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_lir_native_json_host.c
+    "${lir_native_json_value}" "${lir_native_json_panic}")
+target_include_directories(test_lir_native_json_result PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(test_lir_native_json_result PRIVATE xray_native_runtime)
+set_target_properties(test_lir_native_json_result PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+if(MSVC)
+    target_compile_options(test_lir_native_json_result PRIVATE /W4 /WX /utf-8)
+    if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+        target_compile_options(test_lir_native_json_result PRIVATE /experimental:c11atomics)
+    endif()
+else()
+    target_compile_options(test_lir_native_json_result PRIVATE -Wall -Wextra -Werror -pedantic)
+endif()
+add_test(NAME lir_native_json_result COMMAND test_lir_native_json_result)
+set_tests_properties(lir_native_json_result PROPERTIES TIMEOUT 30 LABELS "unit;native;lir;ownership")
 add_test(NAME lir_vm_source COMMAND ${XRAY_PYTHON} -X utf8
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_lir_vm_run.py
     --driver $<TARGET_FILE:lir_vm_run> --scratch ${CMAKE_CURRENT_BINARY_DIR}/lir-vm-source)

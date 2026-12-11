@@ -72,7 +72,8 @@ static int temp_transport_effect(TempTransportProbe *probe) {
     CHECK(xrt_billing_owner_retain(probe->billing));
     XrtManagedHeader *made = NULL;
     XrtExec *exec = xrt_exec_current();
-    XrtHostTempResult admitted = xrt_execution_temp_result(exec, name, true, temp_transport_current, probe, 1, &made);
+    XrtHostTempResult admitted = xrt_execution_temp_result(exec, name, true, NULL, temp_transport_current, probe,
+        false, 1, &made);
     xrt_exec_bridge(exec);
     ++probe->returned;
     if (made) slot_keep(frame, RESULT, made);

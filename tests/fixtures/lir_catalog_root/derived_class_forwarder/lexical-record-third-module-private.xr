@@ -1,0 +1,5 @@
+import {read} from "./generic-forward"
+import {PrivateModel} from "./class-array-models"
+
+const record = try! read<PrivateModel>("{\"label\":\"竹\"}")
+print(1)

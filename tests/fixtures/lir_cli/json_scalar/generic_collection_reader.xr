@@ -1,0 +1,12 @@
+export fn decodeCollection<T: JSON.Decodable>(value: JSON.Value,
+    policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> T? {
+    return JSON.decode<T>(unknown: policy, value: value)
+}
+
+export fn collectionAt<Tag, T: JSON.Decodable>(tag: Tag, root: JSON.Value, path: JSON.Path) -> T? {
+    return JSON.get<T>(path: path, root: root)
+}
+
+export fn requireCollection<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> T {
+    return JSON.require(root, path)
+}

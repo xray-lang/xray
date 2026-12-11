@@ -1,0 +1,19 @@
+@derive(JSON)
+class Rates {
+    const first: Map<string, f64>
+    const second: Map<string, f64>?
+
+    init(first: Map<string, f64>, second: Map<string, f64>?) {
+        print("constructor")
+        this.first = first
+        this.second = second
+    }
+}
+
+fn decode<T: JSON.Decodable>(text: string) -> JSON.WithRest<T> { return JSON.parseWithRest<T>(text) }
+
+fn read() {
+    const result = decode<Rates>("{\"first\":{\"early\":1.5},\"second\":{\"valid\":2.25,\"late\":1e400}}")
+    print(len(result.value.first))
+}
+read()

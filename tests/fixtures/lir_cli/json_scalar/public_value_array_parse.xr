@@ -1,0 +1,47 @@
+fn printArrayError(text: string) {
+    try {
+        JSON.parse<Array<JSON.Value>>(text)
+        print(false)
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+}
+
+fn checkValueArray() {
+    const values: Array<JSON.Value> = try! JSON.parse(
+        text: " [null,false,-9223372036854775808,9223372036854775807,1e0,\"雪\",{\"x\":[{\"x\":true},null]},{\"x\":2},[]] ",
+        unknown: JSON.UnknownFields.Ignore
+    )
+    print(len(values))
+    print(JSON.isNull(values[0]))
+    print(JSON.kindOf(values[1]))
+    print(values[1])
+    print(values[2])
+    print(values[3])
+    print(JSON.kindOf(values[4]))
+    print(JSON.decode<f64>(values[4])! == 1.0)
+    print(values[5])
+    const children = JSON.asArray(JSON.asObject(values[6])!["x"])!
+    print(JSON.asObject(children[0])!["x"])
+    print(JSON.isNull(children[1]))
+    print(JSON.asObject(values[7])!["x"])
+    print(len(JSON.asArray(values[8])!))
+    const empty = try! JSON.parse<Array<JSON.Value>>("[]")
+    print(len(empty))
+
+    printArrayError("[{\"kept\":[\"owned\"]},9223372036854775808]")
+    printArrayError("[{\"kept\":[\"owned\"]},{\"late\":[-9223372036854775809]}]")
+    printArrayError("[\"owned\",{\"late\":[1e309]}]")
+    printArrayError("[9223372036854775808,{\"a\":1,\"\\u0061\":2}]")
+    printArrayError("[{\"a\":1,\"\\u0061\":2},1e+]")
+    printArrayError("[9223372036854775808] []")
+    printArrayError("null")
+    printArrayError("{\"nested\":[1e309]}")
+    printArrayError("{\"a\":1,\"\\u0061\":2}")
+    var copy = values
+    copy[0] = JSON.value("replaced")
+    print(copy[0])
+    print(JSON.isNull(values[0]))
+    print(values[5])
+}
+checkValueArray()

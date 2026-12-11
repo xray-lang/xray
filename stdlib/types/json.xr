@@ -3,8 +3,8 @@
 class JSON {
     // @lowered
     static parse<T: JSON.Decodable>(text: string, unknown?: JSON.UnknownFields) throws(JSON.ParseError) -> T
-    static parseObject(text: string) -> JSON.Object
-    static parseValue(text: string) -> JSON.Value
+    static parseObject(text: string) throws(JSON.ParseError) -> JSON.Object
+    static parseValue(text: string) throws(JSON.ParseError) -> JSON.Value
     // @lowered
     static parseWithRest<T>(text: string,
                             nestedUnknownFields?: JSON.UnknownFields) -> JSON.WithRest<T>
@@ -12,8 +12,8 @@ class JSON {
     static decode<T>(value: JSON.Value, unknown?: JSON.UnknownFields) -> T?
     // @lowered
     static decodeObject<T>(value: JSON.Object, unknown?: JSON.UnknownFields) -> T?
-    static stringify<T>(value: T, indent?: i64) -> string
-    static value<T>(value: T) -> JSON.Value
+    static stringify<T: JSON.Encodable>(value: T, indent?: i64) throws(JSON.EncodeError) -> string
+    static value<T: JSON.Encodable>(value: T) -> JSON.Value
     static isValid(text: string) -> bool
     static kindOf(value: JSON.Value) -> string
     static isNull(value: JSON.Value) -> bool
@@ -26,9 +26,9 @@ class JSON {
     static asObject(value: JSON.Value) -> JSON.Object?
     static asArray(value: JSON.Value) -> Array<JSON.Value>?
     static get<T>(root: JSON.Value | JSON.Object, path: JSON.Path) -> T?
-    static require<T>(root: JSON.Value | JSON.Object, path: JSON.Path) -> T
+    static require<T>(root: JSON.Value | JSON.Object, path: JSON.Path) throws(JSON.PathError) -> T
     static containsPath(root: JSON.Value | JSON.Object, path: JSON.Path) -> bool
-    static set(root: JSON.Value | JSON.Object, path: JSON.Path, value: JSON.Value, createParents?: bool) -> ()
-    static remove(root: JSON.Value | JSON.Object, path: JSON.Path) -> bool
+    static set(root: JSON.Value | JSON.Object, path: JSON.Path, value: JSON.Value, createParents?: bool) throws(JSON.PathError) -> ()
+    static remove(root: JSON.Value | JSON.Object, path: JSON.Path) throws(JSON.PathError) -> bool
     static merge<T>(parts: JSON.WithRest<T>) -> JSON.Object
 }

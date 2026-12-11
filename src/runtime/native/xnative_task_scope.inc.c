@@ -365,7 +365,7 @@ static XrtTaskHandle scope_submit_worker(XrtTaskScope *scope, XrtNativeTaskWorke
     XRT_PROVEN(!!leaf != !!step, "a scope child has exactly one entry form");
     XrtManagedStatus status = submit(scope->scheduler,start,arguments,count,&child,route,scope);
     if (status == XRT_MANAGED_OK) return child;
-    ScopeSubmitFailure reason = {status, source};
+    ScopeSubmitFailure reason = {status, source & ~XRT_TASK_SITE_MARKS};
     bool returned = xrt_native_scope_guard(scope,scope_publish_submit_failure,&reason);
     XR_CHECK(!returned, "failed scope submission must produce a native failure");
     return 0;

@@ -1,4 +1,7 @@
 {
+  "byte_array_queue": {"exit": 0, "stdout": "byte array queue\n", "stderr": ""},
+  "byte_array_fanout": {"exit": 0, "stdout": "byte array fanout\n", "stderr": ""},
+  "byte_array_state_refused": {"lowering_error": ":11:7: module slot payload type is not supported by LIR lowering yet"},
   "aggregate_endpoints": {"exit": 0, "stdout": "true\nmessage-27\nclosed\n", "stderr": ""},
   "buffer": {"exit": 0, "stdout": "1\nfalse\n0\n1\n42\n1\n3\n", "stderr": ""},
   "alias_close": {"exit": 0, "stdout": "1\n1\ntrue\n3\ntrue\n", "stderr": ""},

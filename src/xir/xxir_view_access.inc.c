@@ -479,7 +479,8 @@ static XrXirStatus view_access_constructor(ViewAccess *a,uint32_t value) {
     view_access_roots_free(a,&roots);return status!=XR_XIR_OK?status:unresolved?XR_XIR_UNRESOLVED:XR_XIR_OK;
 }
 static bool view_access_structural(XrXirOp op) {
-    return op==XR_XIR_PHI || op==XR_XIR_COPY || op==XR_XIR_OWNED_RETAIN || op==XR_XIR_RETURN ||
+    return op==XR_XIR_PHI || op==XR_XIR_COPY || op==XR_XIR_OWNED_RETAIN ||
+        op==XR_XIR_VIEW_MOVE || op==XR_XIR_RETURN ||
         op==XR_XIR_PTR_NULL || op==XR_XIR_PTR_READONLY || op==XR_XIR_PTR_OFFSET ||
         op==XR_XIR_VIEW_END || op==XR_XIR_VIEW_CLEANUP || op==XR_XIR_NULLABLE_NONE || op==XR_XIR_NULLABLE_SOME ||
         op==XR_XIR_NULLABLE_UNWRAP || op==XR_XIR_NULLABLE_IS_SOME || op==XR_XIR_TUPLE_NEW || op==XR_XIR_TUPLE_FIELD ||
@@ -700,10 +701,11 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
                  * Ordinary IR, Cell origin and runtime publication checks retain authority. */
                 if (view_access_scalar_storage(scalar)) return XR_XIR_OK;
                 const XrXirTypeNode *array=xr_xir_type_node(types,scalar);
-                /* Publishing an owned Cell handle does not read its referent.
-                 * String, Class and scalar Array storage retain the same borrowed-descendant check. */
-                bool storage=scalar==XR_XIR_STRING || xr_xir_type_is_class(types,scalar) || (array && array->kind==XR_XIR_TYPE_ARRAY &&
-                    view_access_scalar_storage(array->element));
+                /* A nullable Class still carries only an owning instance
+                 * handle. Publishing its Cell does not access Class fields. */
+                bool storage=scalar==XR_XIR_STRING || xr_xir_type_is_class(types,scalar) ||
+                    xr_xir_type_is_class(types,xr_xir_nullable_element(types,scalar)) ||
+                    (array && array->kind==XR_XIR_TYPE_ARRAY && view_access_scalar_storage(array->element));
                 if (!storage) {
                     XrXirStatus classified=view_access_plain_storage(a,scalar,&storage);
                     if (classified!=XR_XIR_OK) return classified;

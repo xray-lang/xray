@@ -1,0 +1,20 @@
+fn step(armed: Atomic<bool>, proceed: Atomic<bool>) -> i64 {
+    Coro.yield()
+    armed.store(true, Ordering.Release)
+    while (!proceed.load(Ordering.Acquire)) {}
+    Task.checkCancelled()
+    print("unexpected")
+    return 0
+}
+
+fn run() {
+    const armed = Atomic(false)
+    const proceed = Atomic(false)
+    var task = go step(armed, proceed)
+    while (!armed.load(Ordering.Acquire)) {}
+    task.cancel()
+    proceed.store(true, Ordering.Release)
+    print(task.awaitResult().ordinal)
+}
+
+run()

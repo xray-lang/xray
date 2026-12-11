@@ -10,17 +10,54 @@
  *   Typed local snapshots borrow their operand owners only through the Core
  *   call. All owned results publish through their real Frame leaf slots.
  */
+static bool c_class_ref_point(LirC *c, const XrLirInstructionView *v) {
+    return v->op == XR_LIR_CLASS_REF_STATE || ((v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) &&
+        xr_lir_class_ref_payload(c->request->module, c_value_type(c, v->operands[0])));
+}
+
+static void c_class_ref_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    uint32_t binding = v->op == XR_LIR_CLASS_REF_STATE ? v->result : v->operands[0];
+    const XrLirHomeBinding *home = &c->homes->bindings[binding];
+    if (v->op == XR_LIR_CLASS_REF_STATE) {
+        if (home->kind != XR_LIR_HOME_BINDING_STATE_BORROW || home->source != v->operands[0]) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "Class reference lost its actual State slot");
+            return;
+        }
+        c_state_place_borrow(c, binding, home->source, source);
+        return;
+    }
+    bool read = v->op == XR_LIR_CELL_READ;
+    const XrLirValueHome *value = &c->homes->values[read ? v->result : v->operands[1]];
+    if (home->type != value->type || value->owner_count != 1 || value->parameter) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "Class reference lost its exact owned operand");
+        return;
+    }
+    c_values_ensure(c, source);
+    c_text(c, "    { XrtManagedStatus status = xrt_place_copy_replace(");
+    if (read) c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE}, ", value->first_owner);
+    c_value(c, binding);
+    if (!read) c_format(c, ", (XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}", value->first_owner);
+    c_text(c, ", NULL);\n"); c_array_require(c, source); c_text(c, "    }\n");
+}
+
 static bool c_record_point(const XrLirInstructionView *v) {
     return v->op == XR_LIR_RECORD_NEW || v->op == XR_LIR_RECORD_FIELD ||
         v->op == XR_LIR_CLASS_NEW || v->op == XR_LIR_CLASS_FIELD ||
         v->op == XR_LIR_CLASS_ADOPT ||
         v->op == XR_LIR_HOST_FILE_OPEN_WRITE || v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
-        v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_ENV_GET ||
-        v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_DIRECTORY ||
+        v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
+        v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_LOAD_AVERAGE || v->op == XR_LIR_HOST_DIRECTORY ||
+        v->op == XR_LIR_HOST_PROCESS_SIGNAL || v->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
+        v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT || v->op == XR_LIR_HOST_CHDIR || v->op == XR_LIR_HOST_CHMOD ||
+        v->op == XR_LIR_HOST_PIPE_OPEN || v->op == XR_LIR_HOST_PIPE_CLOSE ||
         v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
         (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
         v->op == XR_LIR_CLASS_SCALAR_WRITE || v->op == XR_LIR_CLASS_STRING_WRITE ||
         v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH ||
+        v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES || v->op == XR_LIR_CLASS_ARRAY_SET ||
+        v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
+        v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS ||
+        v->op == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR || v->op == XR_LIR_CLASS_ATOMIC_I64_RMW ||
         v->op == XR_LIR_VALUE_RETAIN || v->op == XR_LIR_VALUE_DROP;
 }
 static void c_host_file_read_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -86,23 +123,42 @@ static void c_host_file_instruction(LirC *c, const XrLirInstructionView *v, uint
 }
 static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     bool read = v->op == XR_LIR_CLASS_FIELD;
-    bool push = v->op == XR_LIR_CLASS_ARRAY_PUSH;
+    bool checked = v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS;
+    bool push = v->op == XR_LIR_CLASS_ARRAY_PUSH || checked;
+    bool repeat = v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES;
+    bool set = v->op == XR_LIR_CLASS_ARRAY_SET;
+    bool edit = push || repeat || set;
     const XrLirValueHome *object = &c->homes->values[v->operands[0]];
-    if (read || (push && c->homes->owned_frame_needed)) c_values_ensure(c,source);
+    if (read || (edit && !checked && c->homes->owned_frame_needed)) c_values_ensure(c, source);
     const char *operation = "replace";
     if (read) operation = "copy";
-    bool string_item = push && c_value_type(c, v->operands[1]) == XR_LIR_STRING;
-    if (push) operation = string_item ? "push_string" : "push";
+    uint32_t item = repeat || set ? 2u : 1u;
+    XrLirType item_type = edit ? c_value_type(c, v->operands[item]) : XR_LIR_TYPE_INVALID;
+    bool string_item = item_type == XR_LIR_STRING;
+    bool value_row = push && (xr_lir_recursive_array_sum_type(c->request->module, item_type) ||
+        xr_lir_class_record_array_element(c->request->module, item_type));
+    bool row_item = push && (value_row || item_type == XR_LIR_ARRAY || xr_lir_class_payload(c->request->module, item_type, NULL));
+    if (push) operation = string_item ? "push_string" : row_item ? "push_row" : "push";
+    if (repeat) operation = "repeat_bytes";
+    if (set) operation = string_item ? "set_string" : "set_i64";
     if (read) c_frame_home_store(c, c->homes->values[v->result].first_owner);
+    else if (checked) c_text(c, "        xrl_checked_status = ");
     else c_text(c, "    ");
-    c_format(c, "xrt_native_class_array_field_%s(&(XrtNativeClassField){", operation);
+    c_format(c, "xrt_native_class_array_field_%s(&(XrtNativeClassField){", checked ? "push_checked" : operation);
     c_value(c,v->operands[0]);
     c_format(c,", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}", object->type, v->bits);
-    if (!read) {
-        c_text(c, string_item ? ", (const XrtStringBacking *)" : ", ");
+    if (repeat || set) {
+        c_text(c, ", ");
         c_value(c, v->operands[1]);
     }
-    c_format(c,read ? ", UINT32_C(%" PRIu32 ")));\n" : ", UINT32_C(%" PRIu32 "));\n",source);
+    if (!read) {
+        c_text(c, string_item ? ", (const XrtStringBacking *)" :
+            value_row ? ", &" : row_item ? ", (const XrtManagedHeader *[]){(const XrtManagedHeader *)" : ", ");
+        c_value(c, v->operands[item]);
+        if (row_item && !value_row) c_text(c, "}");
+    }
+    if (checked) c_text(c, ");\n");
+    else c_format(c, read ? ", UINT32_C(%" PRIu32 ")));\n" : ", UINT32_C(%" PRIu32 "));\n", source);
 }
 static void c_class_string_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     bool read = v->op == XR_LIR_CLASS_FIELD;
@@ -142,18 +198,30 @@ static void c_class_string_field(LirC *c, const XrLirInstructionView *v, uint32_
     c_value(c, v->result);
     c_text(c, ".tag = xrl_present;\n    }\n");
 }
-static void c_host_environment_get(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+static void c_host_optional_string_query(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     const XrLirValueHome *home = &c->homes->values[v->result];
     const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
     XR_CHECK(image->types[home->type - 1].kind == XRT_VALUE_NULLABLE && home->owner_count == 1,
-        "verified environment result has one Nullable owner");
+        "verified host String result has one Nullable owner");
     c_values_ensure(c, source);
     c_nullable_home_open(c);
-    c_format(c, "xrt_native_host_environment_get(UINT32_C(%" PRIu64 "), &(XrtNativeEnvironmentGet){"
+    c_format(c, "xrt_native_host_optional_string_query(UINT32_C(%" PRIu64 "), &(XrtNativeHostStringLookup){"
         ".image=&xrl_value_image, .result_type=UINT32_C(%" PRIu32 "), .name=(const XrtManagedHeader *)",
         v->bits, home->type);
-    c_value(c, v->operands[0]);
+    if (v->operand_count) c_value(c, v->operands[0]);
+    else c_text(c, "NULL");
     c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
+    c_nullable_home_close(c, v->result);
+}
+static void c_host_load_average(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    const XrLirValueHome *home = &c->homes->values[v->result];
+    const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
+    const XrtValueImageType *optional = &image->types[home->type - 1];
+    XR_CHECK(optional->kind == XRT_VALUE_NULLABLE, "verified load average result is nullable");
+    c_values_ensure(c, source);
+    c_nullable_home_open(c);
+    c_format(c, "xrt_native_os_loadavg(&xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n",
+        home->type, source);
     c_nullable_home_close(c, v->result);
 }
 static void c_host_text_result(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -264,7 +332,42 @@ static void c_checked_directory(LirC *c, const XrLirInstructionView *v, uint32_t
     }
 }
 
+/* A replaced value home is released first; its source is a distinct value. */
+static void c_record_value_copy_begin(LirC *c, const XrLirValueHome *home) {
+    c_value_drop_home(c, home->type, "xrl_payload", home->offset);
+    c_value_copy_open(c, home->type);
+}
+static void c_record_value_copy_end(LirC *c, const XrLirValueHome *home, uint32_t source) {
+    c_format(c, ", (unsigned char *)xrl_payload + %zu", home->offset);
+    c_value_copy_close(c, source);
+}
+
 static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    if (v->op == XR_LIR_HOST_PIPE_OPEN) {
+        c_text(c, "    ");
+        c_value(c, v->result);
+        c_format(c, " = (%s){0};\n    ", c_type(c, v->type));
+        c_value(c, v->result);
+        c_text(c, ".tag = xrt_native_pipe_open(&");
+        c_value(c, v->result);
+        c_text(c, ".payload.f0, &");
+        c_value(c, v->result);
+        c_format(c, ".payload.f1, UINT32_C(%" PRIu32 "));\n", source);
+        return;
+    }
+    if (v->op == XR_LIR_HOST_PIPE_CLOSE) {
+        bool exec = v->bits == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE;
+        c_text(c, "    ");
+        c_value(c, v->result);
+        c_text(c, exec ? " = xrt_native_exec_pipe_close(" : " = xrt_native_pipe_close(");
+        c_value(c, v->operands[0]);
+        if (exec) {
+            c_text(c, ", ");
+            c_value(c, v->operands[1]);
+        }
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        return;
+    }
     if (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL) {
         c_checked_directory(c, v, source);
         return;
@@ -283,8 +386,50 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, "    xrt_native_host_directory_cleanup_poll(UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
-    if (v->op == XR_LIR_HOST_ENV_GET) {
-        c_host_environment_get(c, v, source);
+    if (v->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY) {
+        c_host_optional_string_query(c, v, source);
+        return;
+    }
+    if (v->op == XR_LIR_HOST_CHDIR || v->op == XR_LIR_HOST_CHMOD) {
+        const bool chmod = v->op == XR_LIR_HOST_CHMOD;
+        const XrLirValueHome *object = &c->homes->values[v->operands[0]];
+        c_values_ensure(c, source);
+        c_format(c, "    v%" PRIu32 " = %s(", v->result, chmod ? "xrt_native_host_chmod" : "xrt_native_host_chdir");
+        c_value(c, v->operands[0]);
+        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 ")", object->type);
+        if (chmod) {
+            c_text(c, ", ");
+            c_value(c, v->operands[1]);
+        }
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        return;
+    }
+    if (v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT) {
+        const XrLirValueHome *home = &c->homes->values[v->result];
+        c_frame_home_store(c, home->first_owner);
+        c_format(c, "xrt_native_host_environment_snapshot(UINT32_C(%" PRIu32 ")));\n", source);
+        return;
+    }
+    if (v->op == XR_LIR_HOST_ENVIRONMENT_EDIT) {
+        c_format(c, "    v%" PRIu32 " = xrt_native_host_environment_edit(UINT32_C(%" PRIu64 "), ",
+            v->result, v->bits);
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        if (v->operand_count == 2) c_value(c, v->operands[1]);
+        else c_text(c, "NULL");
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        return;
+    }
+    if (v->op == XR_LIR_HOST_PROCESS_SIGNAL) {
+        c_format(c, "    v%" PRIu32 " = xrt_os_kill(", v->result);
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        c_value(c, v->operands[1]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        return;
+    }
+    if (v->op == XR_LIR_HOST_LOAD_AVERAGE) {
+        c_host_load_average(c, v, source);
         return;
     }
     if (v->op == XR_LIR_HOST_TEXT_RESULT) {
@@ -296,7 +441,29 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_host_file_instruction(c, v, source);
         return;
     }
-    if (v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH) {
+    if (v->op == XR_LIR_CLASS_ATOMIC_I64_RMW) {
+        const XrLirValueHome *home = &c->homes->values[v->operands[0]];
+        c_text(c, "    "); c_value(c, v->result);
+        c_text(c, " = xrt_native_class_atomic_i64_rmw(&(XrtNativeClassField){");
+        c_value(c, v->operands[0]);
+        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")}, ",
+            home->type, (uint32_t)(v->bits >> 32));
+        c_value(c, v->operands[1]);
+        c_format(c, ", %s, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n",
+            xr_lir_class_rmw_subtract(v->bits) ? "true" : "false", xr_lir_class_rmw_order(v->bits), source);
+        return;
+    }
+    if (v->op == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR) {
+        const XrLirValueHome *home = &c->homes->values[v->operands[0]];
+        c_text(c, "    xrt_native_cleanup_class_bool_clear(");
+        c_value(c, v->operands[0]);
+        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32
+            "), UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n",
+            home->type, (uint32_t)(v->bits >> 32), (uint32_t)v->bits, source);
+        return;
+    }
+    if (v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH ||
+        v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES || v->op == XR_LIR_CLASS_ARRAY_SET) {
         c_class_array_field(c,v,source);
         return;
     }
@@ -315,22 +482,19 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return;
     }
     uint32_t destination = v->op == XR_LIR_VALUE_DROP ? v->operands[0] : v->result;
-    if (c->homes && c->homes->values[destination].value_home) {
-        /* Owners its sum tag selects: the generated helpers follow its plan. */
-        const XrLirValueHome *home = &c->homes->values[destination];
+    const XrLirValueHome *result_home = c->homes ? &c->homes->values[destination] : NULL;
+    bool dynamic = result_home && result_home->value_home;
+    if (dynamic && (v->op == XR_LIR_VALUE_DROP || v->op == XR_LIR_VALUE_RETAIN)) {
+        const XrLirValueHome *home = result_home;
         if (v->op == XR_LIR_VALUE_DROP) {
             c_value_drop_home(c, home->type, "xrl_payload", home->offset);
             return;
-        }
-        if (v->op != XR_LIR_VALUE_RETAIN) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "a value home is only copied or released here"); return;
         }
         c_values_ensure(c, source);
         c_value_copy_open(c, home->type);
         c_text(c, "&");
         c_value(c, v->operands[0]);
-        c_format(c, ", (unsigned char *)xrl_payload + %zu", home->offset);
-        c_value_copy_close(c, source);
+        c_record_value_copy_end(c, home, source);
         return;
     }
     bool owned = c->homes && c->homes->values[destination].owner_count;
@@ -356,6 +520,11 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_frame_home_store(c, home->first_owner);
             c_format(c, "xrt_native_class_create(&xrl_value_image, UINT32_C(%" PRIu32
                 "), &input, UINT32_C(%" PRIu32 ")));\n", home->type, source);
+        } else if (dynamic) {
+            c_values_ensure(c, source);
+            c_record_value_copy_begin(c, result_home);
+            c_text(c, "&input");
+            c_record_value_copy_end(c, result_home, source);
         } else if (owned) {
             c_values_replace_begin(c, destination, source); c_text(c, "&input"); c_values_replace_end(c, source);
         } else c_format(c, "    v%" PRIu32 " = input;\n", destination);
@@ -367,6 +536,15 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         const XrtValueImageType *class_type = &image->types[object->type-1];
         const XrtValueImageType *row = &image->types[class_type->element-1];
         if (image->slots[row->first_field + v->bits].flags & XRT_VALUE_FIELD_MUTABLE) {
+            if (xr_lir_class_reference_field_type(c->request->module, v->type)) {
+                c_values_ensure(c, source);
+                c_frame_home_store(c, result_home->first_owner);
+                c_text(c, "xrt_native_class_reference_field_copy(&(XrtNativeClassField){");
+                c_value(c, v->operands[0]);
+                c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}"
+                    ", UINT32_C(%" PRIu32 ")));\n", object->type, v->bits, source);
+                return;
+            }
             if (v->type == XR_LIR_ARRAY) {
                 c_class_array_field(c, v, source);
                 return;
@@ -376,19 +554,28 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
                 return;
             }
         }
-        if (owned) c_values_ensure(c, source);
+        if (owned || dynamic) c_values_ensure(c, source);
         c_text(c, "    { const void *field = xrt_native_class_field("); c_value(c, v->operands[0]);
         c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 "), UINT32_C(%" PRIu32 "));\n",
             object->type, v->bits, source);
-        if (owned) {
+        if (dynamic) {
+            c_record_value_copy_begin(c, result_home);
+            c_text(c, "field");
+            c_record_value_copy_end(c, result_home, source);
+        } else if (owned) {
             c_values_replace_begin(c, destination, source); c_text(c, "field"); c_values_replace_end(c, source);
         } else c_format(c, "    memcpy(&v%" PRIu32 ", field, sizeof(v%" PRIu32 "));\n", destination, destination);
         c_text(c, "    }\n");
         return;
     }
-    if (owned) { c_values_replace_begin(c, destination, source); c_text(c, "&"); }
+    if (dynamic) {
+        c_values_ensure(c, source);
+        c_record_value_copy_begin(c, result_home);
+        c_text(c, "&");
+    } else if (owned) { c_values_replace_begin(c, destination, source); c_text(c, "&"); }
     else c_format(c, "    v%" PRIu32 " = ", destination);
     c_value(c, v->operands[0]);
     if (v->op == XR_LIR_RECORD_FIELD) c_format(c, ".f%" PRIu64, v->bits);
-    if (owned) c_values_replace_end(c, source); else c_text(c, ";\n");
+    if (dynamic) c_record_value_copy_end(c, result_home, source);
+    else if (owned) c_values_replace_end(c, source); else c_text(c, ";\n");
 }

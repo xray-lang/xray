@@ -1,0 +1,3 @@
+import {read} from "./generic-forward"
+const rows = try! read<Array<Array<Array<f64>>>>("[[[1.5]]]")
+print(len(rows))

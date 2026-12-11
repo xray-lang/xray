@@ -1,0 +1,10 @@
+enum Fault { Rejected }
+fn edit(first: ref string, second: ref string) throws(Fault) {
+    first += " first"
+    second += " second"
+}
+fn exercise() {
+    var text = "old"
+    try! edit(ref text, ref text)
+}
+exercise()

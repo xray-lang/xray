@@ -1,0 +1,7 @@
+enum ParcelError { Lost { name: string } }
+
+fn normalAction() throws(ParcelError) {
+    print("body")
+}
+assertThrows(normalAction, "missing error")
+print("after")

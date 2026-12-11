@@ -1,0 +1,77 @@
+var constructionOrder: i64 = 0
+
+@derive(JSON)
+class Note {
+    label: string
+    init(label: string) {
+        constructionOrder = constructionOrder * 10 + 1
+        this.label = label + "!"
+    }
+}
+
+@derive(JSON)
+class Ticket {
+    title: string
+    note: Note?
+    owner: string?
+    id: i64
+    init(id: i64, owner: string?, note: Note?, title: string) {
+        constructionOrder = constructionOrder * 10 + id
+        this.title = title + "!"
+        this.note = note
+        this.owner = owner
+        this.id = id + 1
+    }
+}
+
+@derive(JSON)
+class Box {
+    first: Ticket?
+    second: Ticket?
+    finish: i64
+    init(finish: i64, second: Ticket?, first: Ticket?) {
+        constructionOrder = constructionOrder * 10 + finish
+        this.first = first
+        this.second = second
+        this.finish = finish
+    }
+}
+
+struct Row {
+    item: Ticket?
+    finish: i64
+}
+
+fn main() {
+    const no = try! JSON.parseObject("{\"finish\":7}")
+    const empty = try! JSON.parseObject("{\"item\":null,\"finish\":8}")
+    assert(JSON.decodeObject<Row>(no)!.item == null)
+    assert(JSON.decodeObject<Row>(empty)!.item == null)
+    print(constructionOrder)
+
+    const bad = try! JSON.parseValue("{\"item\":{\"title\":\"雪\",\"note\":{\"label\":\"东\"},\"id\":2},\"finish\":false}")
+    assert(JSON.decode<Row>(bad) == null)
+    const extra = try! JSON.parseValue("{\"item\":{\"title\":\"雪\",\"id\":2},\"finish\":3,\"trace\":7}")
+    assert(JSON.decode<Row>(extra) == null)
+    const wrong = try! JSON.parseValue("{\"row\":{\"item\":{\"title\":\"雪\",\"id\":2},\"finish\":false}}")
+    assert(JSON.get<Row>(wrong, ["row"]) == null)
+    try { JSON.require<Row>(wrong, ["row"]) }
+    catch (error: JSON.PathError) { print(error == JSON.PathError.TypeMismatch) }
+    print(constructionOrder)
+
+    const records = try! JSON.parseValue("{\"box\":{\"finish\":4,\"second\":null,\"first\":{\"title\":\"雪\",\"note\":{\"label\":\"东\"},\"owner\":\"南\",\"id\":2}}}")
+    const box = try! JSON.require<Box>(records, ["box"])
+    print(constructionOrder)
+    print(box.first!.title)
+    print(box.first!.note!.label)
+    print(box.first!.owner!)
+    assert(box.second == null)
+
+    const another = try! JSON.parseValue("{\"row\":{\"finish\":5,\"item\":{\"title\":\"西\",\"id\":3,\"note\":null}}}")
+    const got = JSON.get<Row>(another, ["row"])!
+    print(got.item!.title)
+    assert(got.item!.note == null)
+    assert(got.item!.owner == null)
+    print(constructionOrder)
+}
+main()

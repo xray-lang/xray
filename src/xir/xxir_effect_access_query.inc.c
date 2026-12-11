@@ -20,7 +20,7 @@ XR_FUNC XrXirStatus xir_effects_default_access_site(const XrXirCompileContext *c
     if (!xir_compile_context_valid(context) || !module || caller>=module->function_count ||
         instruction>=module->functions[caller].instruction_count) return XR_XIR_BAD_STRUCTURE;
     const XrXirInstruction *op=&module->functions[caller].instructions[instruction];
-    XrXirStatus status=xr_xir_compile_default_call_verify(context,module,caller,op);
+    XrXirStatus status=xir_compile_default_call_verify(context,module,input.construction,caller,op,input.control);
     const XrXirDefaultBinding *binding=NULL;
     if (status==XR_XIR_OK) {
         XirMetadataDomain domain=xir_metadata_domain_from_module(module);

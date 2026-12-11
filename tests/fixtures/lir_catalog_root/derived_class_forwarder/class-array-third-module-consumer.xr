@@ -1,0 +1,21 @@
+import {read, policyCount} from "./generic-forward"
+import {Parcel, constructed} from "./class-array-models"
+
+fn verify() {
+    const first = try! read<Array<Parcel>>("[{\"label\":\"北\",\"count\":4}]")
+    const second = try! read<Array<Parcel>>(policy: JSON.UnknownFields.Ignore,
+        text: "[{\"count\":8,\"extra\":0,\"label\":\"南\"}]")
+    print(first[0].label)
+    print(first[0].count)
+    print(second[0].label)
+    print(second[0].count)
+    try {
+        const denied = read<Array<Parcel>>("[{\"label\":\"keep\",\"count\":3},{\"label\":\"bad\",\"count\":true}]")
+        print(len(denied))
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+    print(constructed())
+    print(policyCount())
+}
+verify()

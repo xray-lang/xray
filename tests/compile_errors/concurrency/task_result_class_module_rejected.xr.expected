@@ -1,2 +1,2 @@
 --> 13:15
-Task result type must satisfy Sendable
+a Task result must be Sendable: class `Box` does not implement Sendable

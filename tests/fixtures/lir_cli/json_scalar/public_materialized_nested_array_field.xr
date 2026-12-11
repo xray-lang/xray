@@ -1,0 +1,47 @@
+import {Packet, defaultsUsed, decodePacket, decodePacketObject, requirePacket}
+    from "./materialized_nested_array_field_reader"
+
+fn verify(root: JSON.Object) {
+    var source: Array<Array<i64>> = [[3, 5], []]
+    const packet = Packet{label: "雪", matrix: source}
+    const copied = packet
+    source.push([90])
+    var projection = copied.matrix
+    projection.push([99])
+    var row = projection[0]
+    row[1] = 100
+    print(copied.label)
+    print(len(packet.matrix))
+    print(packet.matrix[0][1])
+    print(projection[2][0])
+    print(row[1])
+
+    assert(decodePacket(root["badLeaf"]) == null)
+    assert(decodePacket(root["badRow"]) == null)
+    assert(decodePacket(root["extra"]) == null)
+    assert(decodePacket(root["missing"]) == null)
+    print(defaultsUsed())
+    const decoded = decodePacket(root["some"])!
+    print(decoded.label)
+    print(decoded.matrix[2][0])
+    print(defaultsUsed())
+    const object = JSON.get<JSON.Object>(root, ["named"])!
+    const direct = decodePacketObject(object)!
+    print(direct.label)
+    print(len(direct.matrix[1]))
+
+    const document = JSON.value(root)
+    try {
+        const rejected = requirePacket(document, ["badLeaf"])
+        print(len(rejected.matrix))
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("bad leaf")
+    }
+    print(decoded.matrix[0][1])
+    const ignored = decodePacket(root["extra"], JSON.UnknownFields.Ignore)!
+    print(ignored.matrix[0][0])
+    print(defaultsUsed())
+}
+
+verify(try! JSON.parseObject("{\"some\":{\"matrix\":[[1,2],[],[4]]},\"badLeaf\":{\"matrix\":[[5],[6,true]]},\"badRow\":{\"matrix\":[[5],7]},\"extra\":{\"matrix\":[[8]],\"note\":false},\"missing\":{},\"named\":{\"label\":\"空\",\"matrix\":[[12],[]]}}"))

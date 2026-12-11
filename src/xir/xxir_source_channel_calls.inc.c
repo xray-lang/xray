@@ -185,3 +185,65 @@ static bool source_channel_member(SourceContext *ctx,AstNode *node,SourceValue r
     return source_recipe_record(ctx,(XrXirInstruction){.op=operation,.type=type,.args={receiver.id,0}},value) &&
         source_channel_member_reference(ctx,node,receiver.type,member);
 }
+static bool source_stream_argument_plain(const CallExprNode *call, int index) {
+    return !call->arg_accesses || call->arg_accesses[index] == XR_CALL_ARG_PLAIN;
+}
+static AstNode *source_stream_ungrouped(AstNode *node) {
+    while (node && node->type == AST_GROUPING) node = node->as.grouping;
+    return node;
+}
+/* produce(capacity, source) moves an Iterator into a pump task. Its source
+ * must be a direct call of a generator function: the Iterator it makes is
+ * fresh and unstarted, and nothing else can own it, which is what makes it
+ * Sendable. Its elements are i64. */
+static bool source_channel_produce(SourceContext *ctx, AstNode *node, SourceValue *value) {
+    CallExprNode *call = &node->as.call_expr;
+    if (call->type_arg_count || call->arg_count != 2 || !call->arguments ||
+        !source_stream_argument_plain(call, 0) || !source_stream_argument_plain(call, 1))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "produce takes a capacity and a generator call");
+    SourceValue capacity = {0}, iterator = {0};
+    if (!source_plan_expression(ctx, call->arguments[0], (SourceExpectedType){true, XR_XIR_I64, false, false},
+        &capacity)) return false;
+    if (capacity.type != XR_XIR_I64)
+        return source_fail(ctx, call->arguments[0], XR_XIR_BAD_TYPE, "produce capacity requires i64");
+    AstNode *source = source_stream_ungrouped(call->arguments[1]);
+    if (!source || source->type != AST_CALL_EXPR)
+        return source_fail(ctx, call->arguments[1], XR_XIR_BAD_TYPE,
+            "produce requires a direct call of a generator function as its source");
+    ctx->fresh_iterator = 0;
+    if (!source_plan_expression(ctx, call->arguments[1], (SourceExpectedType){false, XR_XIR_UNIT, false, false},
+        &iterator)) return false;
+    if (!ctx->fresh_iterator || iterator.id != ctx->fresh_iterator - 1u)
+        return source_fail(ctx, call->arguments[1], XR_XIR_BAD_TYPE,
+            "produce requires a direct call of a generator function as its source");
+    if (xr_xir_iterator_element(&ctx->types, iterator.type) != XR_XIR_I64)
+        return source_fail(ctx, call->arguments[1], XR_XIR_BAD_TYPE, "produce streams i64 elements");
+    XrXirType receiver = XR_XIR_UNIT;
+    return source_endpoint_type(ctx, XR_XIR_I64, false, &receiver) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CHANNEL_PRODUCE, .type=receiver,
+            .args={capacity.id, iterator.id}}, value);
+}
+/* merge([a, b, ...]) forwards every source receiver into one stream. The
+ * sources are listed in place, so the stream knows each of them. */
+static bool source_channel_merge(SourceContext *ctx, AstNode *node, SourceValue *value) {
+    CallExprNode *call = &node->as.call_expr;
+    if (call->type_arg_count || call->arg_count != 1 || !call->arguments || !source_stream_argument_plain(call, 0))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "merge takes one list of receivers");
+    AstNode *list = source_stream_ungrouped(call->arguments[0]);
+    const ArrayLiteralNode *literal = list && list->type == AST_ARRAY_LITERAL ? &list->as.array_literal : NULL;
+    if (!literal || literal->is_repeat || literal->count < 1 || literal->count > 65536 || !literal->elements)
+        return source_fail(ctx, call->arguments[0], XR_XIR_BAD_TYPE, "merge requires a list literal of receivers");
+    uint32_t count = (uint32_t)literal->count;
+    XrXirType receiver = XR_XIR_UNIT;
+    if (!source_endpoint_type(ctx, XR_XIR_I64, false, &receiver)) return false;
+    SourceValue *sources = source_alloc(ctx, count, sizeof(*sources));
+    if (!sources) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!source_plan_expression(ctx, literal->elements[i], (SourceExpectedType){true, receiver, false, false},
+            &sources[i])) return false;
+        if (sources[i].type != receiver)
+            return source_fail(ctx, literal->elements[i], XR_XIR_BAD_TYPE, "merge sources must be Receiver<i64>");
+    }
+    return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_CHANNEL_MERGE, .type=receiver}, sources, count,
+        value);
+}

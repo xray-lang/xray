@@ -116,7 +116,7 @@
 
 2026-11-03 用户在阅读[错误与 panic 的方案 A/B 深度比较](../../../../xray-docs/analysis/error-panic-scheme-a-vs-b-2026-11-03-cn.md)后选择 **A**，并要求吸收 B 中适用的改进。实施规则、诊断、性能约束及验收矩阵见 [Task336](../../../../xray-docs/tasks/336-error-panic-scheme-a-implementation-cn.md)。panic-only try、严格业务错误来源判定及规范生成已同批接收；未来性能约束不据此取得实现资格，不解冻 P4。
 
-1. `await t` 的业务错误类型只有 `E`，`E = Never` 时不写 `try`。`Task.all`、`Task.first` 为 `E`，`Task.firstSuccess` 全部失败时为 `TaskFailures<E>`，`Task.timeout` 为 `E | Timeout`。任何等待的业务错误类型都不再含 `Cancelled`。
+1. `await t` 的业务错误类型只有 `E`。`Task.all`、`Task.first` 为 `E`，`Task.firstSuccess` 全部失败时为 `TaskFailures<E>`，`Task.timeout` 为 `E | Timeout`。任何等待的业务错误类型都不再含 `Cancelled`。
 2. 被等待的任务以 `Cancelled` 结束时，等待方在该 `await` 处进入自身的取消展开：执行 `defer`，`catch (e)` 与 `catch panic` 都不能捕获，自身终态为 `Cancelled`，再按同一规则影响它的等待者（Kotlin 式传播）。聚合函数遇到非自己请求的输入取消时同样处理：`Task.all` 任一输入被取消、`Task.first` 最先结束的是取消、`Task.timeout` 的 `t` 在超时前被取消。被取消的输入如何参与 `Task.firstSuccess`，随其未决的混合结果仲裁一并冻结。
 3. `awaitResult()` / `poll()` 不变，以 `TaskResult.Cancelled` 值报告且不传播；这是观察取消而不传播的唯一途径。
 4. 默认 scope 因成员失败而取消其余成员后，主体在等待其中某个成员时进入的取消展开止于 scope 边界，scope 照常 drain 并按 G2 传播首个失败。父任务自身被取消、或成员被 `t.cancel()` 独立取消时不吸收，继续向外传播。

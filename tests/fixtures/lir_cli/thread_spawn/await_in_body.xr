@@ -1,0 +1,15 @@
+import sys
+
+fn worker() -> i64 {
+    return 1
+}
+
+fn run() {
+    const t = sys.Thread.spawn(fn() -> i64 {
+        const y = await go worker()
+        return y
+    })
+    print(t.join())
+}
+
+run()

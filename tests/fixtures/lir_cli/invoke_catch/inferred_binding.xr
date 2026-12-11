@@ -1,0 +1,37 @@
+enum PortErr { BadNumber, OutOfRange }
+enum IoErr { Closed, Missing }
+
+fn parsePort(n: i64) throws(PortErr) -> i64 {
+    if (n < 0) { throw PortErr.BadNumber }
+    if (n > 65535) { throw PortErr.OutOfRange }
+    return n
+}
+
+fn describe(e: PortErr) {
+    match (e) {
+        PortErr.BadNumber => print("bad number"),
+        PortErr.OutOfRange => print("out of range"),
+    }
+}
+
+fn maybe(n: i64) throws(IoErr | PortErr) -> i64 {
+    if (n == 0) { throw IoErr.Closed }
+    return parsePort(n)
+}
+
+fn probe() {
+    try { print(parsePort(70000)) }
+    catch (e) { describe(e) }
+
+    try { print(maybe(-1)) }
+    catch (io: IoErr) { print("io") }
+    catch (e) { describe(e) }
+
+    try {
+        const ignored = try? maybe(0)
+        const fallback = ignored ?? 42
+        print(fallback)
+        print(parsePort(-1))
+    } catch (e) { describe(e) }
+}
+probe()

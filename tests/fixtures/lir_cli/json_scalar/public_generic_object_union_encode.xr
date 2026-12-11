@@ -1,0 +1,20 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+
+fn verify(value: string | JSON.Object) {
+    print(try! write(value))
+    print(try! JSON.stringify(box(value)))
+}
+
+fn runCases() {
+    verify("雪")
+    verify(try! JSON.parseObject("{\"first\":[-0.0,true,null],\"last\":{}}"))
+    const object: JSON.Object = {"finite": JSON.value(1.0), "invalid": JSON.value(f64.tryParse("1e400")!)}
+    const input: string | JSON.Object = object
+    try {
+        print(forward(input))
+    } catch (error: JSON.EncodeError) {
+        print(error)
+    }
+    print(len(object))
+}
+runCases()

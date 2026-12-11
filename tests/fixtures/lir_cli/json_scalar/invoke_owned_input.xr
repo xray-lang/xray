@@ -1,0 +1,33 @@
+fn render(value: JSON.Value) throws(JSON.EncodeError) -> string {
+    if (JSON.isNull(value)) { return "null" }
+    if (JSON.isString(value)) { return JSON.decode<string>(value)! }
+    if (JSON.isArray(value)) {
+        const list = JSON.asArray(value)!
+        return JSON.decode<string>(list[0])!
+    }
+    throw JSON.EncodeError.NonFiniteNumber
+}
+fn construct(text: string, kind: i64) -> JSON.Value {
+    const owned = text + "!"
+    if (kind == 0) { return JSON.value(owned) }
+    if (kind == 1) { return JSON.value<Array<JSON.Value>>([owned]) }
+    if (kind == 2) { return JSON.value<JSON.Object>({"kept": owned}) }
+    return null
+}
+
+fn inspect(text: string, kind: i64) {
+    const value = construct(text, kind)
+    try {
+        const output = render(value)
+        print(output)
+        print(JSON.kindOf(value))
+    } catch (error: JSON.EncodeError) {
+        print(error == JSON.EncodeError.NonFiniteNumber)
+        print(JSON.kindOf(value))
+    }
+}
+inspect("雪", 0)
+inspect("木", 1)
+inspect("枝", 2)
+inspect("", 3)
+print(try! render(construct("again", 0)))

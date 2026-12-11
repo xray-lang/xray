@@ -1,0 +1,32 @@
+enum Failure {
+    Negative
+}
+
+fn checked(callback: nosuspend fn(i64) -> i64, value: i64) throws(Failure) -> i64 {
+    const result = callback(value)
+    if (result < 0) {
+        throw Failure.Negative
+    }
+    return result
+}
+
+fn forwarded(callback: nosuspend fn(i64) -> i64, value: i64) throws(Failure) -> i64 {
+    return checked(callback, value)
+}
+
+fn work(seed: i64) {
+    var sum = seed
+    const transform: nosuspend fn(i64) -> i64 = value => {
+        sum += value
+        return sum
+    }
+    print(try! forwarded(transform, 25))
+    try {
+        print(forwarded(transform, -60))
+    } catch (Failure.Negative) {
+        print(sum)
+    }
+    print(try! forwarded(transform, 20))
+}
+
+work(17)

@@ -1,0 +1,41 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+
+fn show(value: Array<JSON.Value> | string) {
+    const direct = try! JSON.stringify(value)
+    assert(direct == (try! forward(value)))
+    assert(direct == (try! write(box(value))))
+    print(direct)
+}
+
+fn render<T: JSON.Encodable>(value: T, fail: bool) throws(JSON.EncodeError) -> string {
+    const document = JSON.value<T>(value)
+    if (fail) { return JSON.stringify(f64.tryParse("1e400")!) }
+    return write(document)
+}
+
+fn run() {
+    const object: JSON.Object = {"fine": true}
+    const values: Array<JSON.Value> = ["雪", 7, JSON.value(object)]
+    const array: Array<JSON.Value> | string = values
+    const text: Array<JSON.Value> | string = "海" + "雪"
+    show(array)
+    show(text)
+
+    const invalidRows: Array<JSON.Value> = ["valid", JSON.value(f64.tryParse("1e400")!)]
+    const invalid: Array<JSON.Value> | string = invalidRows
+    var caught = false
+    try { forward(invalid) }
+    catch (error: JSON.EncodeError) { caught = error == JSON.EncodeError.NonFiniteNumber }
+    print(caught)
+    print(JSON.kindOf(box(invalid)))
+
+    try { render(array, true) }
+    catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
+    try { render(text, true) }
+    catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
+    print(try! render(array, false))
+    print(try! render(text, false))
+    print(len(JSON.asArray(box(array))!))
+}
+
+run()

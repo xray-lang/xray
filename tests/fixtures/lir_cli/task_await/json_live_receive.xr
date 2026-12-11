@@ -1,0 +1,30 @@
+fn makeDocument() -> JSON.Value {
+    var document = try! JSON.parseValue("{\"items\":[{\"n\":7,\"label\":\"snow\"},null]}")
+    try! JSON.set(document, ["items", 0, "n"], 19)
+    return document
+}
+
+fn itemNumber(document: JSON.Value) -> i64 {
+    return try! JSON.require<i64>(document, ["items", 0, "n"])
+}
+
+fn worker(ready: Sender<i64>, pending: Receiver<i64>) -> i64 {
+    const document = makeDocument()
+    ready.send(itemNumber(document))
+    const received = pending.recvOr(0)
+    return itemNumber(document) + received
+}
+
+fn run() {
+    const (ready, observed) = Channel<i64>(0)
+    const (resume, pending) = Channel<i64>(0)
+    var active = go worker(ready, pending)
+    print(observed.recvOr(0))
+    active.cancel()
+    print(active.awaitResult().ordinal)
+    resume.close()
+    observed.close()
+    print("root-alive")
+}
+
+run()

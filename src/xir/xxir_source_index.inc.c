@@ -53,7 +53,7 @@ static bool source_view_index_set(SourceContext *ctx,AstNode *node,SourceValue *
     SourceValue args[3]={{0}};uint32_t kind=0;XrXirType element=XR_XIR_UNIT;
     if(!expression(ctx,node->as.index_set.array,args))return false;
     if(!source_view_shape(ctx,args[0].type,&kind,&element)||kind!=XR_XIR_TYPE_MUT_SLICE||
-        (element!=XR_XIR_U8&&element!=XR_XIR_I64))
+        (element!=XR_XIR_I64&&!xr_xir_fixed_array_element_admitted(element)))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"indexed view assignment requires an admitted MutSlice");
     if(!source_plan_expression(ctx,node->as.index_set.index,(SourceExpectedType){true,XR_XIR_I64,false,false},args+1)||
         !source_plan_expression(ctx,node->as.index_set.value,(SourceExpectedType){true,element,false,false},args+2))return false;
@@ -66,10 +66,38 @@ static bool source_view_index_set(SourceContext *ctx,AstNode *node,SourceValue *
         !source_hir_place_emitted(ctx,&action,NULL,before))return false;
     *value=args[2];return true;
 }
+static bool source_fixed_index_set(SourceContext *ctx, AstNode *node, AstNode *receiver,
+    XrXirType type, SourceValue *value) {
+    while (receiver->type == AST_GROUPING) receiver = receiver->as.grouping;
+    SourceName *symbol = receiver->type == AST_VARIABLE ? visible_name(ctx,receiver->as.variable.name) : NULL;
+    if (!symbol) return source_fail(ctx,node,XR_XIR_BAD_TYPE,
+        "fixed array index assignment requires a mutable stored binding");
+    SourceName binding = *symbol;
+    XrHirBindingAction preparation;
+    if (!source_hir_binding_use(ctx,node,&binding,XR_HIR_BINDING_ASSIGN,(SourceValue){0},&preparation) ||
+        !source_hir_binding_emitted(ctx,&preparation,NULL,ctx->bodies[ctx->function].count) ||
+        !source_query_reference(ctx,receiver,&binding,&binding,XR_XIR_SOURCE_READ_WRITE)) return false;
+
+    XrXirType element = xr_xir_fixed_array_element(&ctx->types,type);
+    SourceValue args[3] = {{0}}, updated = {0};
+    if (!source_plan_expression(ctx,node->as.index_set.index,(SourceExpectedType){true,XR_XIR_I64,false,false},args+1) ||
+        !source_plan_expression(ctx,node->as.index_set.value,(SourceExpectedType){true,element,false,false},args+2))
+        return false;
+    /* The RHS may rebind the same storage. Update the current value only
+     * after both expressions finish, and publish only after bounds checking. */
+    if (!source_binding_read(ctx,&binding,args) ||
+        !source_recipe_group(ctx,(XrXirInstruction){.op=XR_XIR_FIXED_ARRAY_UPDATE,.type=type},args,3,&updated) ||
+        !source_binding_assign(ctx,node,&binding,updated)) return false;
+    *value = args[2];
+    return true;
+}
 static bool source_index_set(SourceContext *ctx, AstNode *node, SourceValue *value) {
     SourceValue args[3] = {{0}};
     SourceExpectedType receiver={0};
-    if (!source_ground_type(ctx,node->as.index_set.array,0,&receiver)) return false;
+    AstNode *target=node->as.index_set.array;
+    if (!source_ground_type(ctx,target,0,&receiver)) return false;
+    if (receiver.present && xr_xir_type_is_fixed_array(&ctx->types,receiver.type))
+        return source_fixed_index_set(ctx,node,target,receiver.type,value);
     uint32_t view_kind=0;XrXirType view_element=XR_XIR_UNIT;
     if(receiver.present&&source_view_shape(ctx,receiver.type,&view_kind,&view_element))
         return source_view_index_set(ctx,node,value);

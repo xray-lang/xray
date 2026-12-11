@@ -1,0 +1,51 @@
+struct Labels {
+    const words: Array<string>
+    indices: Array<i64>
+}
+struct Bundle { labels: Labels }
+enum Failure { Requested }
+
+fn make(prefix: string) -> Labels {
+    var input: Array<string> = [prefix + "-雪", prefix + "-猫"]
+    const original = Labels{words: input, indices: [11, 22]}
+    input[0] = prefix + "-changed"
+    input.push(prefix + "-added")
+    assertEqual(len(input), 3)
+    return original
+}
+
+fn takeWords(prefix: string) -> Array<string> {
+    const bundle = Bundle{labels: make(prefix)}
+    return bundle.labels.words
+}
+
+fn pickIndex(fails: bool) throws(Failure) -> i64 {
+    if (fails) { throw Failure.Requested }
+    return 1
+}
+
+fn readAfterTry(value: Labels, fails: bool) throws(Failure) -> string {
+    const index = pickIndex(fails)
+    return value.words[index]
+}
+
+fn verify() {
+    const words = takeWords("gone")
+    print(words[0])
+    print(words[1])
+    print(len(words))
+
+    const original = make("keep")
+    const shared = copy original
+    var changed = shared.words
+    changed[1] = "replacement"
+    print(changed[1])
+    print(original.words[1])
+    print(shared.words[0])
+    print(shared.indices[1])
+    print(try! readAfterTry(shared, false))
+    const failure = try? readAfterTry(shared, true)
+    print(failure == null)
+    print(shared.words[1])
+}
+verify()

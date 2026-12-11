@@ -1,0 +1,4 @@
+import {PrivateShipment, read} from "./generic-forward"
+
+const entries = try! read<Array<PrivateShipment>>("[]")
+print(len(entries))

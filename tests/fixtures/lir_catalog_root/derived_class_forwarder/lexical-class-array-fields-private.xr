@@ -1,0 +1,4 @@
+import {Sealed, read} from "./generic-forward"
+
+const value = try! read<Array<Sealed>>("[]")
+print(len(value))

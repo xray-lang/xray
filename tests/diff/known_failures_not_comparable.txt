@@ -20,7 +20,6 @@ tests/diff/cases/semantics/cleanup/defer_conditional_early_return.xr  # CLEANUP_
 tests/diff/cases/semantics/cleanup/defer_coroutine_local_panic_handler.xr  # GO is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_error_absorbed_inside_body.xr  # error: match scrutinee family is not admitted
 tests/diff/cases/semantics/cleanup/defer_late_binding.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/cleanup/defer_loop_scope.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_panic_caught_inside_body.xr  # panic or cleanup frontier is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_panic_escapes_body.xr  # panic or cleanup frontier is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_panic_unwind.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
@@ -112,7 +111,6 @@ tests/diff/cases/semantics/coro/semaphore_double_acquire_defer_bool_slot.xr  # e
 tests/diff/cases/semantics/coro/suspended_frame_release.xr  # CALL is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/task_result_failed_error_value.xr  # error: pattern variant or payload syntax mismatch
 tests/diff/cases/semantics/coro/task_transfer_already_taken.xr  # error: pattern variant or payload syntax mismatch
-tests/diff/cases/semantics/coro/task_transfer_return_local.xr  # GO is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/task_transfer_return_map_set.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/task_transfer_return_native_class.xr  # error: constructed XIR failed checking without a recorded position (status 3)
 tests/diff/cases/semantics/coro/work_queue_native_methods.xr  # error: struct declaration contract is not admitted
@@ -173,14 +171,11 @@ tests/diff/cases/semantics/functions/lambda_inference_sources.xr  # ARRAY_NEW is
 tests/diff/cases/semantics/functions/parenthesized_function_type.xr  # invalid LIR construction argument
 tests/diff/cases/semantics/functions/unit_value_rendering.xr  # error: unit argument is not admitted
 tests/diff/cases/semantics/functions/vararg_functions.xr  # ARRAY_NEW is not supported by LIR lowering yet
-tests/diff/cases/semantics/generator/early_stop.xr  # module slot payload type is not supported by LIR lowering yet
-tests/diff/cases/semantics/generator/generator_in_coroutine.xr  # module slot payload type is not supported by LIR lowering yet
+tests/diff/cases/semantics/generator/generator_in_coroutine.xr  # task scope with an observed child or additional body operation is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/heap_value_yield.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/generator/iterator_error_beats_exhaustion.xr  # error: match scrutinee family is not admitted
-tests/diff/cases/semantics/generator/iterator_exhausted.xr  # module slot payload type is not supported by LIR lowering yet
-tests/diff/cases/semantics/generator/iterator_param_loop_carried.xr  # CALL is not supported by LIR lowering yet
-tests/diff/cases/semantics/generator/nested_generator.xr  # CALL is not supported by LIR lowering yet
-tests/diff/cases/semantics/generator/value_yield.xr  # CALL is not supported by LIR lowering yet
+tests/diff/cases/semantics/generator/iterator_exhausted.xr  # panic or cleanup frontier is not supported by LIR lowering yet
+tests/diff/cases/semantics/generator/nested_generator.xr  # generator body that registers cleanup is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/yield_throw.xr  # error: Iterator member has no admitted pull-operation contract
 tests/diff/cases/semantics/generic_container_type_args.xr  # error: value has no admitted builtin display
 tests/diff/cases/semantics/generic_iterable_constraint.xr  # error: constraint name does not resolve to an interface
@@ -332,8 +327,6 @@ tests/diff/cases/semantics/stdlib/crypto_timing_safe_equal_direct.xr  # error: E
 tests/diff/cases/semantics/stdlib/csv_pure_module_direct.xr  # record field has no canonical physical carrier is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/csv_quoted_empty_field.xr  # enum payload field type is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/datetime_int_arg_shared_core.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/stdlib/encoding_core_direct.xr  # error: E0330: throwing call requires try or a try body
-tests/diff/cases/semantics/stdlib/encoding_module.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/stdlib/encoding_property_direct.xr  # error: constructed XIR failed checking during view lifetime normalization at function 9 block 2 instruction 5 
 tests/diff/cases/semantics/stdlib/fixed_array_ptr_shared_core.xr  # error: this fixed array element is not yet supported by the compiler
 tests/diff/cases/semantics/stdlib/http2_surface_direct.xr  # error: name is not an initialized value
@@ -351,7 +344,6 @@ tests/diff/cases/semantics/stdlib/http_response_head_pure_direct.xr  # error: cl
 tests/diff/cases/semantics/stdlib/http_response_text_pure_direct.xr  # error: class field carrier is not implemented
 tests/diff/cases/semantics/stdlib/http_router_pure_direct.xr  # error: class field carrier is not implemented
 tests/diff/cases/semantics/stdlib/http_typed_request_surface.xr  # error: class field carrier is not implemented
-tests/diff/cases/semantics/stdlib/io_binary_file_boundary_direct.xr  # error: len receiver family is not admitted
 tests/diff/cases/semantics/stdlib/io_chmod_shared_core.xr  # error: receiver may be null: check it for null, unwrap it with !, or use ?.
 tests/diff/cases/semantics/stdlib/io_path_result_shared_core.xr  # Nullable class requires a receiving optional owner layout is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/io_read_stdin_shared_core.xr  # CALL_INTRINSIC is not supported by LIR lowering yet
@@ -414,10 +406,9 @@ tests/diff/cases/semantics/stdlib/sys_once_direct.xr  # record field has no cano
 tests/diff/cases/semantics/stdlib/sys_process_direct.xr  # error: Array member has no admitted value-operation contract
 tests/diff/cases/semantics/stdlib/sys_rwlock_direct.xr  # record field has no canonical physical carrier is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/sys_signal_on_signal.xr  # module slot payload type is not supported by LIR lowering yet
-tests/diff/cases/semantics/stdlib/sys_thread_const_function_value.xr  # error: import requires an exported declaration
-tests/diff/cases/semantics/stdlib/sys_thread_os_primitives_cross_thread.xr  # error: import requires an exported declaration
+tests/diff/cases/semantics/stdlib/sys_thread_os_primitives_cross_thread.xr  # error: GO target requires the current instance root execution
 tests/diff/cases/semantics/stdlib/sys_thread_utils_direct.xr  # TIMER_AFTER_MS is not supported by LIR lowering yet
-tests/diff/cases/semantics/stdlib/sys_threadlocal_basic.xr  # error: import requires an exported declaration
+tests/diff/cases/semantics/stdlib/sys_threadlocal_basic.xr  # error: GO target requires the current instance root execution
 tests/diff/cases/semantics/stdlib/sys_threadlocal_init_throw_retry.xr  # class without a proven acyclic allocation layout is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/sys_threadlocal_nullable.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/sys_threadlocal_recursive_init.xr  # error: name is not an initialized value
@@ -425,7 +416,6 @@ tests/diff/cases/semantics/stdlib/toml_pure_module_direct.xr  # error: projected
 tests/diff/cases/semantics/stdlib/ws_close_code_fastpath_direct.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/stdlib/ws_connect_options_type_surface.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/stdlib/ws_pure_protocol_direct.xr  # error: Array member has no admitted value-operation contract
-tests/diff/cases/semantics/stdlib/xml_pure_module_direct.xr  # enum payload field type is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/yaml_pure_module_direct.xr  # enum payload field of a non-scalar type is not supported by LIR lowering yet
 tests/diff/cases/semantics/string/builtin_runtime_string_split.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/string/char_scalar.xr  # error: scalar method requires its exact admitted ordinary declaration
@@ -447,10 +437,7 @@ tests/diff/cases/semantics/value_struct_generic_literal.xr  # non-container plac
 tests/diff/cases/semantics/value_struct_param_copy.xr  # error: name is not an initialized value
 tests/diff/cases/spread/array_object_spread.xr  # module slot payload type is not supported by LIR lowering yet
 tests/regression/11_coroutine/1100_cancelled.xr  # error: this expression syntax is not yet supported by the compiler
-tests/regression/11_coroutine/1101_channel_basic.xr  # CHANNEL_NEW is not supported by LIR lowering yet
-tests/regression/11_coroutine/1103_defer.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/regression/11_coroutine/1104_coroutine_combined.xr  # error: this expression syntax is not yet supported by the compiler
-tests/regression/11_coroutine/1105_defer_args.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/regression/11_coroutine/1106_select.xr  # error: Channel construction requires a contextual element type
 tests/regression/11_coroutine/1108_await_all.xr  # error: await requires one Task without aggregation or timeout
 tests/regression/11_coroutine/1109_await_any.xr  # error: await requires one Task without aggregation or timeout
@@ -465,7 +452,6 @@ tests/regression/11_coroutine/1117_await_timeout.xr  # error: Task member requir
 tests/regression/11_coroutine/1118_comprehensive.xr  # error: member receiver is not a nominal value
 tests/regression/11_coroutine/1119_await_all_syntax.xr  # error: await requires one Task without aggregation or timeout
 tests/regression/11_coroutine/1120_scope_basic.xr  # ATOMIC_NEW is not supported by LIR lowering yet
-tests/regression/11_coroutine/1121_defer_block.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/regression/11_coroutine/1122_coro_naming.xr  # error: go requires an ordinary direct function call
 tests/regression/11_coroutine/1123_channel_timeout.xr  # CHANNEL_NEW is not supported by LIR lowering yet
 tests/regression/11_coroutine/1124_coro_stats.xr  # error: name is not an initialized value

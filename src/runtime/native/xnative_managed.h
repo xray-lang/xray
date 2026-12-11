@@ -15,6 +15,12 @@
 #include "base/xsigned_rc.h"
 #include "xray_native_managed.h"
 
+/* Process-wide live storage from synchronization objects. Only their exact
+ * producers and retirement paths record requested object or backing bytes. */
+XR_FUNC uint64_t xrt_runtime_shared_sync_bytes(void);
+XR_FUNC void xrt_runtime_shared_sync_add(size_t bytes);
+XR_FUNC void xrt_runtime_shared_sync_remove(size_t bytes);
+
 /* The caller holds a real owner throughout this immutable metadata borrow.
  * Both callbacks identify the exact producer before its private context can be
  * interpreted: the result is the owner's spec when that pair produced it, and
@@ -30,13 +36,25 @@ XR_FUNC const XrtRuntimeTypeSpec *xrt_managed_ops_producer_spec(const XrtManaged
  * a producer identity nor grants a borrow or mutation permission. */
 /* Runtime-internal object kinds that every owner may allocate. */
 typedef enum XrtOwnerKind {
-    XRT_OWNER_KIND_ROOT, XRT_OWNER_KIND_FRAME, XRT_OWNER_KIND_COUNT
+    XRT_OWNER_KIND_ROOT, XRT_OWNER_KIND_FRAME, XRT_OWNER_KIND_BUFFER_BYTES,
+    XRT_OWNER_KIND_BUFFER_LOAN, XRT_OWNER_KIND_COUNT
 } XrtOwnerKind;
 /* The owner's own descriptor for a runtime kind: immortal and unbilled, it
  * lives as long as the owner, so objects of the kind need no descriptor
  * lookup or count. Every user passes the same spec with static storage
  * duration, which may have no children and no code lease. */
 XR_FUNC XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *, XrtOwnerKind, const XrtRuntimeTypeSpec *);
+/* The execution chooses tracking before its first allocation. The counters
+ * describe committed managed backings and exclude allocator metadata and the
+ * runtime's immortal Root/Frame descriptors. Each scalar is an atomic read. */
+typedef struct XrtManagedLiveValues { size_t bytes, objects; } XrtManagedLiveValues;
+/* An optional monitored parent lends the domain without lending its budget. */
+XR_FUNC XrtManagedStatus xrt_billing_track_live_values(XrtBillingOwner *, const XrtBillingOwner *parent);
+XR_FUNC bool xrt_billing_tracks_live_values(const XrtBillingOwner *);
+/* Classify the String registry's actual pending literal before commit. */
+XR_FUNC void xrt_managed_mark_literal_pending(XrtManagedHeader *);
+XR_FUNC bool xrt_billing_live_values(const XrtBillingOwner *, XrtManagedLiveValues *);
+
 /* Billing credit: held bytes taken ahead of the blocks that use them. A
  * batch is granted only while no injected failure is armed and the owner
  * has room for many; otherwise exactly bytes. Blocks allocated from credit
@@ -77,6 +95,12 @@ XR_FUNC XrtBillingLedger **xrt_billing_ledger_source(XrtBillingLedger **);
  * credit, adds the counts and gives back the descriptor references. The
  * ledger stays bound. */
 XR_FUNC void xrt_billing_ledger_settle(XrtBillingLedger *);
+/* A provider registers when the execution takes a host resource with a
+ * finalization obligation, and unregisters when its final close consumes it.
+ * Ownership transfers within the execution leave the count untouched. */
+XR_FUNC void xrt_billing_finalizer_register(XrtBillingOwner *);
+XR_FUNC void xrt_billing_finalizer_unregister(XrtBillingOwner *);
+XR_FUNC size_t xrt_billing_finalizer_count(const XrtBillingOwner *);
 XR_FUNC bool xrt_managed_layout_matches(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);
 /* The same check for an expected layout with static storage duration. */
 XR_FUNC bool xrt_managed_layout_matches_static(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);
@@ -108,6 +132,27 @@ XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_synchronized(XrtBillingOwner 
  * through a unique owner. length_offset is SIZE_MAX or an owned-prefix count. */
 XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_value(XrtBillingOwner *,
     const XrtRuntimeTypeSpec *, size_t length_offset, XrtRuntimeTypePlan **);
+/* These children are owned by drop_payload. The same slots must be visible
+ * to graph publication and thaw, in the order selected by the value plan. */
+typedef XrtManagedStatus (*XrtManagedOwnerVisitor)(void *, XrtManagedHeader **);
+typedef XrtManagedStatus (*XrtManagedPayloadOwners)(XrtManagedHeader *, void *, XrtManagedOwnerVisitor, void *);
+XR_FUNC XrtManagedOps *xrt_billing_kind_ops_dynamic(XrtBillingOwner *, XrtOwnerKind,
+    const XrtRuntimeTypeSpec *, XrtManagedPayloadOwners);
+XR_FUNC bool xrt_managed_owner_kind(const XrtManagedHeader *, XrtOwnerKind);
+XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_dynamic(XrtBillingOwner *,
+    const XrtRuntimeTypeSpec *, XrtManagedPayloadOwners, XrtRuntimeTypePlan **);
+/* This infallible callback makes a local payload safe for foreign retirement.
+ * It runs at publication commit, before its reference count is shared. */
+typedef void (*XrtManagedSharePayload)(void *);
+XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_shared_payload(XrtBillingOwner *,
+    const XrtRuntimeTypeSpec *, XrtManagedPayloadOwners, XrtManagedSharePayload, XrtRuntimeTypePlan **);
+/* Potential pointer lanes occupy the ordinary physical slots. The predicate
+ * reads only a separate, initialized discriminator at a trusted layout
+ * offset. Inactive lanes may contain scalar bits and never own a reference.
+ * Last release may overwrite any of the lanes for its iterative cursor. */
+typedef bool (*XrtManagedChildActive)(const XrtManagedHeader *, size_t offset);
+XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_tagged(XrtBillingOwner *,
+    const XrtRuntimeTypeSpec *, XrtManagedChildActive, XrtRuntimeTypePlan **);
 
 /* Collect a publication without touching any counts. The caller keeps the
  * roots and their local owned fields stable through commit or discard. Both
@@ -145,6 +190,10 @@ XR_FUNC void xrt_managed_immortal_release(XrtManagedHeader *const *, size_t coun
  * from *slot is replaced with an ordinary copy, in place. Runs on the
  * execution's last thread, after every other task has finished. */
 XR_FUNC XrtManagedStatus xrt_managed_thaw(XrtManagedHeader **slot);
+/* Thaw on the last execution thread and publish the resulting graph to an
+ * independent owner. The same walk visits already-shared containing objects
+ * whose newly copied descendants also need publication. */
+XR_FUNC XrtManagedStatus xrt_managed_thaw_shared(XrtManagedHeader **slot);
 
 /* Prepare a private replacement whose scalar tail is written before its
  * logical length is published. Only the fixed prefix is initialized here.

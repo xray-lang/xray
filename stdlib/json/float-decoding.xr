@@ -1,12 +1,16 @@
 import {jsonNumberToken} from "./number-decoding"
 
+export fn jsonFloatOutOfRange(value: f64) -> bool {
+    return value > 1.7976931348623157e308 || value < -1.7976931348623157e308
+}
+
 // The caller supplies one complete token, without surrounding whitespace.
 export fn jsonParseFloatToken(text: string) throws(NumberParseError) -> f64 {
     if (!jsonNumberToken(text)) { throw NumberParseError.InvalidSyntax }
     const parsed = f64.tryParse(text)
     if (parsed == null) { throw NumberParseError.InvalidSyntax }
     const value = parsed!
-    if (value > 1.7976931348623157e308 || value < -1.7976931348623157e308) {
+    if (jsonFloatOutOfRange(value)) {
         throw NumberParseError.OutOfRange
     }
     return value

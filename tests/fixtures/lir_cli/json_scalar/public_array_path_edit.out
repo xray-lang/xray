@@ -1,0 +1,20 @@
+value
+index
+path
+[{"stale": 1}, true]
+[{"keep": "fresh", "new": "雪!"}, false]
+index
+true
+index
+false
+[{"keep": "fresh", "new": "雪!"}, false]
+true
+[{"keep": "fresh", "new": "雪!"}, false]
+[{"new": "雪!"}, false]
+index
+[{"first": "local雪"}, "untouched"]
+index
+true
+[{"first": "original"}, "untouched"]
+[{}, "untouched"]
+[{}, "new text"]

@@ -1,5 +1,6 @@
 {
   "identity": {"exit": 0, "stdout": "-11\n10\n27\n42\n42\n", "stderr": ""},
+  "shared_storage": {"exit": 0, "stdout": "true\ntrue\ntrue\ntrue\ntrue\n19\ntrue\n", "stderr": ""},
   "borrowed_return": {"exit": 0, "stdout": "84\n7\n", "stderr": ""},
   "f64": {"exit": 0, "stdout": "rate: 1.5\n-0.0\n1e-323\n-0.0\nf64 CAS ok=true was=1.0 now=7.0\n", "stderr": ""},
   "bool_cas": {"exit": 0, "stdout": "40 bool CAS cases\n", "stderr": ""},

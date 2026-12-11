@@ -166,7 +166,7 @@
   },
   "003-2-type-system-example-023": {
     "fence": "xray @fragment",
-    "code": "fn map<T, U, E: Error>(xs: Array<T>, f: fn(T) throws(E) -> U) throws(E) -> Array<U> {\n    var out: Array<U> = []\n    for (x in xs) { out.push(try f(x)) }\n    return out\n}"
+    "code": "fn map<T, U, E: Error>(xs: Array<T>, f: fn(T) throws(E) -> U) throws(E) -> Array<U> {\n    var out: Array<U> = []\n    for (x in xs) { out.push(f(x)) }\n    return out\n}"
   },
   "types-inference": {
     "fence": "xray @id=types-inference @check",

@@ -1,0 +1,38 @@
+import {Sample, Cell, decode, fromObject, find, demand} from "./generic-forward"
+
+fn verify() {
+    const input = try! JSON.parseValue("{\"ok\":{\"value\":9007199254740993,\"caption\":\"云\"},\"empty\":null,\"bad\":{\"value\":true,\"caption\":\"损\"},\"extra\":{\"value\":-1,\"caption\":\"川\",\"tail\":7}}")
+    const kept = (try! demand<Sample?>(input, ["ok"]))!
+    print(kept.value)
+    const none = find<Sample?>(input, ["empty"])
+    print(none != null)
+    print(none! == null)
+    print(find<Sample?>(input, ["unknown"]) == null)
+    print(find<Sample?>(input, ["bad"]) == null)
+    try { demand<Sample?>(input, ["bad"]) }
+    catch (fault: JSON.PathError) { print(fault) }
+    try { demand<Sample?>(input, ["unknown"]) }
+    catch (fault: JSON.PathError) { print(fault) }
+
+    const raw = try! JSON.require<JSON.Value>(input, ["ok"])
+    const nullValue: JSON.Value = null
+    const empty = decode<Sample?>(nullValue)
+    print(empty != null)
+    print(empty! == null)
+    print(decode<Sample>(raw)!.caption)
+    print(decode<Sample?>(raw)!!.caption)
+
+    const extra = JSON.asObject(try! JSON.require<JSON.Value>(input, ["extra"]))!
+    print(fromObject<Sample?>(extra, JSON.UnknownFields.Reject) == null)
+    print(fromObject<Sample?>(extra, JSON.UnknownFields.Ignore)!!.caption)
+    print(kept.caption)
+
+    const cells = try! JSON.parseValue("{\"left\":{\"item\":-9007199254740993,\"caption\":\"整数\"},\"right\":{\"item\":\"文字\",\"caption\":\"文本\"}}")
+    const left = try! JSON.require<JSON.Value>(cells, ["left"])
+    const right = JSON.asObject(try! JSON.require<JSON.Value>(cells, ["right"]))!
+    print(decode<Cell<i64>?>(left)!!.item)
+    print(fromObject<Cell<string>?>(right, JSON.UnknownFields.Reject)!!.item)
+    print(decode<Cell<i64>?>(JSON.value(right)) == null)
+    print((try! demand<Cell<i64>>(cells, ["left"])).caption)
+}
+verify()

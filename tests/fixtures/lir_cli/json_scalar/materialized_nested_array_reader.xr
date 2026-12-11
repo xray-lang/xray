@@ -1,0 +1,19 @@
+export fn readMatrix(input: JSON.Value) -> Array<Array<i64>>? {
+    return JSON.decode<Array<Array<i64>>>(input)
+}
+
+export fn readOptionalMatrix(input: JSON.Value) -> Array<Array<i64>>?? {
+    return JSON.decode<Array<Array<i64>>?>(input)
+}
+
+export fn findOptionalMatrix(root: JSON.Object, path: JSON.Path) -> Array<Array<i64>>?? {
+    return JSON.get<Array<Array<i64>>?>(path: path, root: root)
+}
+
+export fn requireMatrix(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Array<Array<i64>> {
+    return JSON.require<Array<Array<i64>>>(root, path)
+}
+
+export fn requireOptionalMatrix(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Array<Array<i64>>? {
+    return JSON.require<Array<Array<i64>>?>(path: path, root: root)
+}

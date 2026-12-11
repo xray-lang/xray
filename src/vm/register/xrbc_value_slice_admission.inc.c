@@ -31,7 +31,7 @@ static bool rbc_value_slice(const XrRbcModule *module,const XrRbcValueCode *code
         home->owner_count || home->first_owner!=SIZE_MAX ||
         home->size!=sizeof(XrtReadonlyWindow) || code->locations[value].kind!=XR_RBC_VALUE_NOWHERE) return false;
     const XrtValueImageType *type=&image->types[home->type-1];
-    if ((type->kind!=XRT_VALUE_SLICE_I64 && type->kind!=XRT_VALUE_SLICE_U8) || !xrt_value_image_type_owner_free(type) ||
+    if (!xrt_value_kind_is_window(type->kind) || !xrt_value_image_type_owner_free(type) ||
         type->size!=sizeof(XrtReadonlyWindow) || type->alignment!=_Alignof(XrtReadonlyWindow) ||
         home->byte_count!=1 || !code->homes->bytes || home->first_bytes>=code->homes->byte_count ||
         code->homes->bytes[home->first_bytes].offset || code->homes->bytes[home->first_bytes].size!=sizeof(XrtReadonlyWindow)) return false;
@@ -45,6 +45,12 @@ static bool rbc_value_slice(const XrRbcModule *module,const XrRbcValueCode *code
     return workspace && workspace->value==value && workspace->type==home->type &&
         workspace->offset==home->offset;
 }
+static bool rbc_value_slice_state_string(XrRbcValueAccess access) {
+    return access.source==XR_LIR_STATE_REF && access.count==1;
+}
+static bool rbc_value_slice_string(XrRbcValueAccess access) {
+    return access.source==XR_LIR_STRING_CELL || access.source==XR_LIR_STRING || rbc_value_slice_state_string(access);
+}
 static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess access) {
     if (!xr_rbc_module_code_owner(module) || access.other ||
@@ -52,8 +58,8 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
             (access.source!=XR_LIR_STATE_REF && access.source!=XR_LIR_STRING_CELL &&
              access.source!=XR_LIR_STRING))) ||
         access.index<=XR_LIR_SLICE_OP_NONE ||
-        (access.index>XR_LIR_SLICE_OP_CLEANUP && access.index!=XR_LIR_SLICE_OP_STRICT_UTF8 &&
-            access.index!=XR_LIR_SLICE_OP_LOSSY_UTF8)) return false;
+        access.index>=XR_LIR_SLICE_OP_COUNT ||
+        (access.index>XR_LIR_SLICE_OP_CLEANUP && access.index<XR_LIR_SLICE_OP_STRICT_UTF8)) return false;
     if (access.index==XR_LIR_SLICE_OP_CLEANUP) {
         if (access.result || access.first || access.count || !code->homes || !code->homes->events ||
             !access.window || access.window>code->homes->event_count) return false;
@@ -68,17 +74,42 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
     }
     if (access.first>code->argument_count || access.count>code->argument_count-access.first || !code->arguments) return false;
     for (uint32_t p=0;p<access.count;++p) if (!rbc_value_id(code,code->arguments[access.first+p])) return false;
-    bool construct=access.index==XR_LIR_SLICE_OP_NEW || access.index==XR_LIR_SLICE_OP_REBORROW || access.index==XR_LIR_SLICE_OP_BIND;
-    bool string=access.source==XR_LIR_STRING_CELL || access.source==XR_LIR_STRING;
-    uint32_t count=access.index==XR_LIR_SLICE_OP_NEW ? (string ? 1u : 3u) : access.index==XR_LIR_SLICE_OP_REBORROW ? 4u :
-        access.index==XR_LIR_SLICE_OP_GET ? 2u : 1u;
+    bool construct=xr_lir_slice_role_creates(access.index);
+    bool exclusive=xr_lir_slice_role_exclusive(access.index);
+    bool string=rbc_value_slice_string(access);
+    uint32_t count=access.index==XR_LIR_SLICE_OP_NEW ? (string ? 1u : 3u) :
+        access.index==XR_LIR_SLICE_OP_MUT_NEW || access.index==XR_LIR_SLICE_OP_MUT_SET ||
+        access.index==XR_LIR_SLICE_OP_BUFFER_MUT_NEW ? 3u :
+        access.index==XR_LIR_SLICE_OP_REBORROW ? 4u :
+        access.index==XR_LIR_SLICE_OP_GET || access.index==XR_LIR_SLICE_OP_MUT_GET ? 2u : 1u;
     if (access.count!=count) return false;
     const uint32_t *args=rbc_value_arguments(code,access);
     uint32_t value=construct ? access.result : args[0];
     if (!rbc_value_slice(module,code,value)) return false;
     const XrLirValueHome *home=rbc_value_home(code,value);
     XrtValueKind kind=rbc_value_kind(module,code,value);
-    if (access.index==XR_LIR_SLICE_OP_NEW) {
+    if (exclusive!=xrt_value_kind_is_mutable_window(kind)) return false;
+    XrtValueKind array_kind=xrt_backing_array_value_kind(xrt_window_backing_kind(kind));
+    if (access.index == XR_LIR_SLICE_OP_BUFFER_MUT_NEW || access.index == XR_LIR_SLICE_OP_BUFFER_NEW) {
+        if (!xr_rbc_module_code_owner(module) || access.source || access.other ||
+            kind != (exclusive ? XRT_VALUE_MUTABLE_WINDOW_U8 : XRT_VALUE_SLICE_U8) ||
+            !rbc_value_inline(module, code, args[0], false)) return false;
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrtValueImageType *storage = &image->types[rbc_value_home(code, args[0])->type - 1];
+        if (storage->kind != XRT_VALUE_CLASS || storage->class_storage != XR_NATIVE_DECLARATION_BUFFER_STORAGE)
+            return false;
+        if (exclusive) {
+            if (!rbc_value_inline(module, code, args[1], false)) return false;
+            const XrtValueImageType *pointer = &image->types[rbc_value_home(code, args[1])->type - 1];
+            if (pointer->kind != XRT_VALUE_CLASS || pointer->class_storage != XR_NATIVE_DECLARATION_BUFFER_MUT_PTR)
+                return false;
+        }
+    } else if (access.index==XR_LIR_SLICE_OP_MUT_NEW) {
+        const XrLirHomeBinding *binding=rbc_value_binding(code,args[0]);
+        if (!binding || binding->kind!=XR_LIR_HOME_BINDING_LOCAL ||
+            rbc_value_kind(module,code,args[0])!=array_kind ||
+            !rbc_value_binding_valid(module,code,function,args[0])) return false;
+    } else if (access.index==XR_LIR_SLICE_OP_NEW) {
         if (access.source==XR_LIR_STRING) {
             if (kind!=XRT_VALUE_SLICE_U8 || !rbc_value_string_borrow_operand(module,code,args[0])) return false;
         } else if (access.source==XR_LIR_STRING_CELL) {
@@ -90,11 +121,12 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
             const XrLirHomeBinding *binding=rbc_value_binding(code,args[0]);
             if (!binding || binding->kind!=XR_LIR_HOME_BINDING_STATE_BORROW || binding->source!=args[0] ||
                 !rbc_value_scalar(code,function,args[0],XR_RBC_STATE_REF)) return false;
+            if (string && (kind!=XRT_VALUE_SLICE_U8 ||
+                rbc_value_kind(module,code,args[0])!=XRT_VALUE_STRING)) return false;
         } else if (!rbc_value_binding_valid(module,code,function,args[0])) return false;
-        if (!string && rbc_value_kind(module,code,args[0])!=
-            (kind==XRT_VALUE_SLICE_I64 ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_U8)) return false;
+        if (!string && rbc_value_kind(module,code,args[0])!=array_kind) return false;
     } else if (construct && (!rbc_value_slice(module,code,args[0]) || rbc_value_home(code,args[0])->type!=home->type)) return false;
-    if (construct || access.index==XR_LIR_SLICE_OP_END) {
+    if (construct || xr_lir_slice_role_ends(access.index)) {
         if (!code->homes->events || !access.window || access.window>code->homes->event_count) return false;
         const XrLirHomeEvent *event=&code->homes->events[access.window-1];
         if (event->kind!=(construct ? XR_LIR_OWNERSHIP_VIEW_VALUE : XR_LIR_OWNERSHIP_VIEW_END) ||
@@ -104,21 +136,30 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
             event->transfer_mode!=(construct ? XR_LIR_OWNERSHIP_TRANSFER_BORROW : XR_LIR_OWNERSHIP_TRANSFER_NONE) ||
             event->hold_transfer_mode!=(construct ? XR_LIR_OWNERSHIP_TRANSFER_COPY : XR_LIR_OWNERSHIP_TRANSFER_NONE)) return false;
     } else if (access.window) return false;
-    if (access.index==XR_LIR_SLICE_OP_NEW || access.index==XR_LIR_SLICE_OP_REBORROW)
+    if (access.index==XR_LIR_SLICE_OP_NEW || access.index==XR_LIR_SLICE_OP_MUT_NEW || access.index==XR_LIR_SLICE_OP_REBORROW)
         return string || (rbc_value_scalar(code,function,args[1],XR_RBC_BITS) && rbc_value_scalar(code,function,args[2],XR_RBC_BITS) &&
             (access.index!=XR_LIR_SLICE_OP_REBORROW || rbc_value_scalar(code,function,args[3],XR_RBC_BITS)));
+    if (access.index == XR_LIR_SLICE_OP_BUFFER_MUT_NEW)
+        return rbc_value_scalar(code, function, args[2], XR_RBC_BITS);
     if (access.index==XR_LIR_SLICE_OP_LEN || access.index==XR_LIR_SLICE_OP_GET)
         return rbc_value_scalar(code,function,access.result,XR_RBC_BITS) &&
             (access.index!=XR_LIR_SLICE_OP_GET || rbc_value_scalar(code,function,args[1],XR_RBC_BITS));
+    if (access.index==XR_LIR_SLICE_OP_MUT_LEN || access.index==XR_LIR_SLICE_OP_MUT_GET)
+        return rbc_value_scalar(code,function,access.result,XR_RBC_BITS) &&
+            (access.index!=XR_LIR_SLICE_OP_MUT_GET || rbc_value_scalar(code,function,args[1],XR_RBC_BITS));
+    if (access.index==XR_LIR_SLICE_OP_MUT_SET)
+        return !access.result && rbc_value_scalar(code,function,args[1],XR_RBC_BITS) &&
+            rbc_value_scalar(code,function,args[2],XR_RBC_BITS);
     if (access.index==XR_LIR_SLICE_OP_STRICT_UTF8)
         return code->strict_utf8 && code->parameter_count==1 && args[0]==code->parameters[0] &&
             kind==XRT_VALUE_SLICE_U8 && rbc_value_host_nullable_backing(module,code,access.result,XRT_VALUE_STRING);
     if (access.index==XR_LIR_SLICE_OP_LOSSY_UTF8)
         return kind==XRT_VALUE_SLICE_U8 && rbc_value_string_destination(module,code,access.result);
     if (access.index==XR_LIR_SLICE_OP_COPY)
-        return rbc_value_array(module,code,access.result,true) && rbc_value_kind(module,code,access.result)==
-            (kind==XRT_VALUE_SLICE_I64 ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_U8);
-    return access.index==XR_LIR_SLICE_OP_BIND || (access.index==XR_LIR_SLICE_OP_END && !access.result);
+        return rbc_value_array(module,code,access.result,true) && rbc_value_kind(module,code,access.result)==array_kind;
+    return access.index==XR_LIR_SLICE_OP_BIND || access.index==XR_LIR_SLICE_OP_MUT_MOVE ||
+        access.index==XR_LIR_SLICE_OP_BUFFER_NEW ||
+        (xr_lir_slice_role_ends(access.index) && !access.result);
 }
 
 static const XrLirHomeWorkspace *rbc_value_slice_stage(const XrRbcValueCode *code,XrLirHomeTransfer transfer) {

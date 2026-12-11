@@ -55,6 +55,9 @@ static inline uint64_t xrt_string_backing_hash(const XrtStringBacking *text) {
  * empty. Success stores one complete owner in the true-empty output. */
 XR_FUNC XrtManagedStatus xrt_string_backing_create(
     const XrtBackingTypes *, const char *bytes, size_t length, size_t reserve, XrtManagedHeader **empty);
+/* The same construction for a program literal, marked before publication. */
+XR_FUNC XrtManagedStatus xrt_string_backing_create_literal(
+    const XrtBackingTypes *, const char *bytes, size_t length, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_string_backing_lossy_create(
     const XrtBackingTypes *, const uint8_t *bytes, size_t length, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_string_backing_concat_create(
@@ -69,6 +72,7 @@ XR_FUNC XrtManagedStatus xrt_string_backing_format_create(
 XR_FUNC XrtManagedStatus xrt_string_backing_tuple_display_create(
     const XrtBackingTypes *, const XrtValueImage *, uint32_t type_id, const void *bytes, XrtManagedHeader **empty);
 /* Borrow a JSON scalar whose marked image row was validated at reception. */
-XR_FUNC XrtManagedStatus xrt_string_backing_json_scalar_display_create(
+XR_FUNC int xrt_inline_format_read(const void *, XrValueFormatNode, XrValueFormatView *);
+XR_FUNC XrtManagedStatus xrt_string_backing_json_display_held(
     const XrtBackingTypes *, const XrtValueImage *, uint32_t type_id, const void *bytes, XrtManagedHeader **empty);
 #endif // XNATIVE_STRING_BACKING_H

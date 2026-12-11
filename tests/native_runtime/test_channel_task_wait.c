@@ -7,6 +7,7 @@
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_execution.h"
 #include "xray_native_channel.h"
+#include "base/xsigned_rc.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -115,6 +116,40 @@ static void run_exchange(void *context) {
     OK(xrt_sched_release(scheduler, receiver));
 }
 
+typedef struct WaitedEndpoints {
+    const XrtChannelTypes *types;
+    XrtValuePlan *element;
+    XrtChannelPair pair;
+    uint8_t workers;
+} WaitedEndpoints;
+/* A waiter or selection that the peer completes may be released on the
+ * peer's runner. With several processors its endpoint is shared before the
+ * waiter holds it; with one, the endpoint keeps its local count. */
+static void waited_endpoint_counts(void *context) {
+    WaitedEndpoints *w = context;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = w->workers;
+    OK(xrt_sched_init(scheduler));
+    bool shared = w->workers > 1;
+    CHECK(xr_signed_rc_read(&w->pair.receiver->references) > 0 && xr_signed_rc_read(&w->pair.sender->references) > 0);
+    XrtChannelWait *wait = NULL;
+    OK(xrt_channel_wait_recv(w->pair.receiver, w->element, (XrtChannelWake){0}, &wait));
+    CHECK((xr_signed_rc_read(&w->pair.receiver->references) < 0) == shared);
+    CHECK(xr_signed_rc_read(&w->pair.sender->references) > 0);
+    int64_t message = 5;
+    XrtChannelArm arm = {XRT_CHANNEL_ARM_SEND, w->pair.sender, w->element, &message};
+    XrtChannelSelection *selection = NULL;
+    OK(xrt_channel_select_new(w->types->billing, &arm, 1, XRT_CHANNEL_WAIT, &selection));
+    CHECK((xr_signed_rc_read(&w->pair.sender->references) < 0) == shared);
+    xrt_channel_select_drop(selection);
+    OK(xrt_channel_close(w->pair.sender));
+    bool ready = false;
+    XrtChannelResult result;
+    OK(xrt_channel_wait_take(wait, w->element, &message, &ready, &result));
+    CHECK(ready && result == XRT_CHANNEL_CLOSED);
+    xrt_channel_wait_drop(wait);
+}
+
 void channel_scheduler_cases(const XrtChannelTypes *types, XrtValuePlan *element) {
     XrtSourceLocation loc = {.path="wait.xr", .path_length=7, .line=1, .column=1};
     XrtLocationOwner *locations = NULL;
@@ -125,6 +160,13 @@ void channel_scheduler_cases(const XrtChannelTypes *types, XrtValuePlan *element
         XrtExecutionFailure failure = {0};
         CHECK(xrt_run_embedded(locations, &failure, run_exchange, &x) == XRT_EXECUTION_COMPLETED);
         xrt_managed_drop(x.pair.sender); xrt_managed_drop(x.pair.receiver);
+    }
+    for (uint8_t workers = 1; workers <= 2; ++workers) {
+        WaitedEndpoints w = {.types=types, .element=element, .workers=workers};
+        OK(xrt_channel_new(types, element, 0, 0, &w.pair));
+        XrtExecutionFailure failure = {0};
+        CHECK(xrt_run_embedded(locations, &failure, waited_endpoint_counts, &w) == XRT_EXECUTION_COMPLETED);
+        xrt_managed_drop(w.pair.sender); xrt_managed_drop(w.pair.receiver);
     }
     xrt_locations_release(locations);
 }

@@ -1,0 +1,50 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+
+fn compare<T: JSON.Encodable>(value: T, direct: string) {
+    assert(direct == (try! forward(value)))
+    assert(direct == (try! write(box(value))))
+    print(direct)
+}
+
+fn integers(value: Array<i64> | string) { compare(value, try! JSON.stringify(value)) }
+fn strings(value: Array<string> | string) { compare(value, try! JSON.stringify(value)) }
+fn booleans(value: Array<bool> | string) { compare(value, try! JSON.stringify(value)) }
+fn floats(value: Array<f64> | string) { compare(value, try! JSON.stringify(value)) }
+
+fn render<T: JSON.Encodable>(value: T, fail: bool) throws(JSON.EncodeError) -> string {
+    const document = JSON.value<T>(value)
+    if (fail) { return JSON.stringify(f64.tryParse("1e400")!) }
+    return write(document)
+}
+
+fn verify() {
+    const labels: Array<string> = ["海" + "雪", "a\n\"b", ""]
+    const counts: Array<i64> = [9007199254740993, -7]
+    const flags: Array<bool> = [true, false]
+    const readings: Array<f64> = [-0.0, 2.5]
+    const text = "雪" + "印"
+    integers(counts)
+    integers(text)
+    strings(labels)
+    strings(text)
+    booleans(flags)
+    booleans(text)
+    floats(readings)
+    floats(text)
+
+    const empty: Array<string> = []
+    strings(empty)
+    const invalidRows: Array<f64> = [1.0, f64.tryParse("1e400")!]
+    const invalid: Array<f64> | string = invalidRows
+    try { forward(invalid) }
+    catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
+    print(JSON.kindOf(box(invalid)))
+
+    const retained: Array<string> | string = labels
+    try { render(retained, true) }
+    catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
+    print(try! render(retained, false))
+    print(JSON.asArray(box(retained))![0])
+}
+
+verify()

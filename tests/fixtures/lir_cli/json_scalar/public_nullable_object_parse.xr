@@ -1,0 +1,46 @@
+fn printObjectError(text: string) {
+    try {
+        JSON.parse<JSON.Object?>(text)
+        print(false)
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+}
+
+fn checkOptionalObject() {
+    const absent: JSON.Object? = try! JSON.parse(text: " \r\n\tnull ")
+    print(absent == null)
+    const empty = try! JSON.parse<JSON.Object?>("{}")
+    print(empty != null)
+    print(len(empty!))
+    const object = try! JSON.parse<JSON.Object?>(
+        " {\"雪\":{\"notes\":[null,false,-9223372036854775808,1.25e2,\"南\"]},\"\\u006e\":null} ",
+        unknown: JSON.UnknownFields.Ignore
+    )
+    print(len(object!))
+    print(object!.keys()[0])
+    print(JSON.isNull(object!["n"]))
+    print(JSON.asObject(object!["雪"])!["notes"])
+
+    try {
+        JSON.parse<JSON.Object?>("{\"early\":[\"owned\"],\"late\":[1e309]}")
+        print(false)
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+
+    printObjectError("null true")
+    printObjectError("nullx")
+    printObjectError("[]")
+    printObjectError("true")
+    printObjectError("{\"a\":9223372036854775808}")
+    printObjectError("{\"overflow\":1e309,\"nest\":{\"a\":1,\"\\u0061\":2}}")
+    printObjectError("{\"nest\":{\"a\":1,\"\\u0061\":2},\"bad\":1e+}")
+
+    var copy = object!
+    copy.set("n", JSON.value("changed"))
+    print(copy["n"])
+    print(JSON.isNull(object!["n"]))
+    print(len(object!))
+}
+checkOptionalObject()

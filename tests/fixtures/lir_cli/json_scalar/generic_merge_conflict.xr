@@ -1,0 +1,10 @@
+import {recompose} from "./generic_merge_reader"
+
+struct Item { label: string; rank: i64? }
+fn conflict() {
+    const rest: JSON.Object = {"unrelated": true, "rank": null}
+    const parts = JSON.WithRest<Item>{value: Item{label: "typed"}, rest: rest}
+    print(JSON.value(recompose(parts)))
+}
+
+conflict()

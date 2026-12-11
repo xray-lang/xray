@@ -10,6 +10,7 @@
 #include "xnative_backing_types.h"
 #include "xnative_blocking.h"
 #include "xnative_status.h"
+#include "xnative_managed.h"
 #include "base/xchecks.h"
 #include "shared/xnative_declaration.h"
 #include <stdalign.h>
@@ -19,11 +20,18 @@ typedef struct XrtHostFile {
     XrOsFileOwner owner;
 } XrtHostFile;
 
+static XrOsIoStatus host_file_close_owned(XrtHostFile *file, bool *closed) {
+    bool registered = file->owner.state != NULL;
+    XrOsIoStatus status = xr_os_io_file_close_sync(&file->owner, closed);
+    if (registered && !file->owner.state) xrt_billing_finalizer_unregister(file->header.ops->billing);
+    return status;
+}
+
 static void host_file_drop(XrtManagedHeader *value, void *context) {
     (void)context;
     XrtHostFile *file = (XrtHostFile *)value;
     bool closed;
-    (void)xr_os_io_file_close_sync(&file->owner, &closed);
+    (void)host_file_close_owned(file, &closed);
     XR_CHECK(!file->owner.state, "final release must retire the private file handle");
 }
 
@@ -70,6 +78,7 @@ static XrtHostFileOpen host_file_open(XrtBoundClass binding, const XrOsIoPolicy 
         .operation=action == XR_OS_FILE_OPEN_READ ? "__fileOpen" : "__fileOpenWrite",.source_id=source_id};
     const XrOsBlockingObserver observer = host_file_observer(&call);
     result.host = xr_os_io_file_open_observed(policy,path,action,append,&file->owner,&result.opened,&observer);
+    if (file->owner.state) xrt_billing_finalizer_register(file->header.ops->billing);
     if (result.host == XR_OS_IO_OK && result.opened) result.managed = xrt_managed_commit(&pending, empty);
     xrt_managed_abort(&pending);
     result.opened = *empty != NULL;
@@ -126,7 +135,7 @@ XR_FUNC XrtManagedStatus xrt_host_file_close(XrtBoundClass binding, const XrtMan
         "close takes a File");
     XrtHostFile *file = (XrtHostFile *)value;
     bool result = false;
-    XrOsIoStatus status = xr_os_io_file_close_sync(&file->owner, &result);
+    XrOsIoStatus status = host_file_close_owned(file, &result);
     /* A File belongs to one task and its operations finish before the next
      * begins, so close never finds one in progress. */
     XRT_PROVEN(status != XR_OS_IO_BAD_ARGUMENT, "close finds no operation in progress on its File");

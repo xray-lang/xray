@@ -10,10 +10,14 @@
 #include "xnative_execution.h"
 #include "xnative_status.h"
 #include "xnative_host_io.h"
+#include "xnative_task_record.h"
+#include "xnative_class_array.h"
 #include "xnative_backing_types.h"
 #include "base/xchecks.h"
 #include "base/xmax_align.h"
+#include "os/os_file_links.h"
 #include "os/os_file_mutation.h"
+#include "os/os_fs.h"
 #include "shared/xnative_host_leaf.h"
 #include "xray_native_values.h"
 
@@ -81,33 +85,57 @@ static bool host_path_request_current(void *context) {
     return request->control->current(request->control->context);
 }
 
+typedef struct HostPathControl {
+    const XrtHostExecutionControl *host;
+    XrtTaskResult task;
+    uint32_t source;
+} HostPathControl;
+
+static bool host_path_execution_current(void *context) {
+    HostPathControl *control = context;
+    if (control->task.kind == XRT_TASK_CANCELLED) return false;
+    if (xrt_sched_cancel_due(xrt_execution_tasks()) &&
+        xrt_native_task_take_cancel(control->source, &control->task)) return false;
+    return !control->host || control->host->current(control->host->context);
+}
+
 /* False with the failure recorded in exec when the host refuses the request. */
 static bool host_path_bool(XrtExec *exec, uint32_t callable, const XrtStringBacking *text,
     const XrtStringBacking *destination, uint32_t source_id) {
     XrtValueRoot *root = xrt_value_root_current(source_id);
-    bool remove = callable == XR_NATIVE_CALLABLE_IO_REMOVE;
-    bool deletion = remove || callable == XR_NATIVE_CALLABLE_IO_RMDIR;
+    bool owned_handle = callable == XR_NATIVE_CALLABLE_IO_REMOVE || callable == XR_NATIVE_CALLABLE_IO_UTIME_NOW;
+    bool controlled = owned_handle || callable == XR_NATIVE_CALLABLE_IO_RMDIR ||
+        callable == XR_NATIVE_CALLABLE_IO_SYMLINK || callable == XR_NATIVE_CALLABLE_IO_MKDIR ||
+        callable == XR_NATIVE_CALLABLE_IO_RENAME;
     XRT_PROVEN(text && xr_native_blocking_path_count(callable) == (destination ? 2u : 1u) &&
-        (!deletion || xrt_backing_string_matches((const XrtManagedHeader *)text)),
+        (!controlled || xrt_backing_string_matches((const XrtManagedHeader *)text)),
         "the compiler pairs a path query with its callable and String operands");
     XrtBillingOwner *billing = NULL;
     XrOsFileMetadataOwner *owner = NULL;
-    XrtManagedStatus prepared = remove ? xrt_native_values_stat_prepare(root, &billing, &owner) :
-        xrt_native_values_prepare(root, &billing);
+    XrtManagedStatus prepared = xrt_native_values_prepare(root, &billing);
+#if defined(XR_OS_WINDOWS)
+    if (prepared == XRT_MANAGED_OK && owned_handle)
+        prepared = xrt_native_values_metadata_reserve(root, billing, &owner);
+#else
+    XrOsFileMetadataOwner local = {0};
+    if (owned_handle) owner = &local;
+#endif
     if (prepared != XRT_MANAGED_OK) {
         (void)xrt_fail_managed(exec, prepared, source_id);
         return false;
     }
-    const XrtHostExecutionControl *control = deletion ? xrt_execution_host_control() : NULL;
-    HostPathRequest request = {xrt_host_io_policy(billing), control};
-    XrOsIoPolicy policy = control ?
+    HostPathControl cancellation = {.host=xrt_execution_host_control(), .source=source_id};
+    const XrtHostExecutionControl control = {host_path_execution_current, &cancellation};
+    HostPathRequest request = {xrt_host_io_policy(billing), &control};
+    XrOsIoPolicy policy = controlled ?
         (XrOsIoPolicy){&request, host_path_request_allocate, host_path_request_free} : request.billed;
-    bool (*current)(void *) = control ? host_path_request_current : NULL;
+    bool (*current)(void *) = controlled ? host_path_request_current : NULL;
     XrOsPathSpan path = {text->bytes, text->length};
     XrOsIoStatus status;
     bool result = false;
     switch (callable) {
 #define XR_NATIVE_BLOCKING_ENV_GET(id)
+#define XR_NATIVE_OWNED_STRING_QUERY(id)
 #define XR_NATIVE_BLOCKING_PATH_BOOL(id, implementation) \
     case id: status = implementation(&policy, path, current, &result); break;
 #define XR_NATIVE_BLOCKING_OWNED_PATH_BOOL(id, implementation) \
@@ -115,7 +143,7 @@ static bool host_path_bool(XrtExec *exec, uint32_t callable, const XrtStringBack
 #define XR_NATIVE_BLOCKING_PATH_PAIR_BOOL(id, implementation) \
     case id: { \
         XrOsPathSpan target = {destination->bytes, destination->length}; \
-        status = implementation(&policy, path, target, NULL, &result); break; \
+        status = implementation(&policy, path, target, current, &result); break; \
     }
 #define XR_NATIVE_BLOCKING_FILE_OPEN_READ(id)
 #define XR_NATIVE_BLOCKING_FILE_STAT(id)
@@ -139,15 +167,20 @@ static bool host_path_bool(XrtExec *exec, uint32_t callable, const XrtStringBack
 #undef XR_NATIVE_BLOCKING_OWNED_PATH_BOOL
 #undef XR_NATIVE_BLOCKING_PATH_BOOL
 #undef XR_NATIVE_BLOCKING_ENV_GET
+#undef XR_NATIVE_OWNED_STRING_QUERY
     default: status = XR_OS_IO_BAD_ARGUMENT; break;
     }
+    XR_CHECK(status != XR_OS_IO_OK || !owner || !owner->handle,
+        "host path mutation must close before reporting success");
+#if defined(XR_OS_WINDOWS)
+    if (owner) xrt_native_values_metadata_finish(root, owner);
+#else
+    XR_CHECK(!local.handle, "POSIX path mutation owns no metadata handle");
+#endif
+    if (status == XR_OS_IO_OK && current && !current(policy.context)) status = XR_OS_IO_CANCELLED;
+    if (cancellation.task.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(cancellation.task, source_id);
     if (status != XR_OS_IO_OK) {
         (void)xrt_fail_status(exec, xrt_host_io_failure(status), source_id);
-        return false;
-    }
-    XR_CHECK(!owner || !owner->handle, "host deletion must close before reporting success");
-    if (current && !current(policy.context)) {
-        (void)xrt_fail_status(exec, XR_XIR_VALUE_CANCELLED, source_id);
         return false;
     }
     return result;
@@ -171,4 +204,56 @@ XRAY_API bool xrt_native_host_path_pair_bool(uint32_t callable, const XrtStringB
         !xrt_backing_string_matches((const XrtManagedHeader *)destination))
         xrt_value_failure(XR_XIR_VALUE_BAD_ARGUMENT, source_id);
     return host_path_bool_entry(callable, text, destination, source_id);
+}
+
+static XrOsIoStatus host_mutation_path(const XrtStringBacking *text, HostPathRequest *request,
+    const int64_t *mode, bool *changed) {
+    if (text->length == SIZE_MAX) return XR_OS_IO_OVERFLOW;
+    if (memchr(text->bytes, 0, text->length)) return XR_OS_IO_BAD_ARGUMENT;
+    if (!host_path_request_current(request)) return XR_OS_IO_CANCELLED;
+
+    const XrOsIoPolicy policy = {request, host_path_request_allocate, host_path_request_free};
+    void *scratch = NULL;
+    XrOsIoStatus status = policy.alloc(policy.context, text->length + 1, &scratch);
+    if (status != XR_OS_IO_OK) return status;
+    memcpy(scratch, text->bytes, text->length + 1);
+    status = mode ? xr_os_io_chmod(&policy, scratch, *mode, host_path_request_current, changed) :
+        xr_os_io_chdir(&policy, scratch, host_path_request_current, changed);
+    policy.free(policy.context, scratch);
+    if (status == XR_OS_IO_OK && !host_path_request_current(request)) return XR_OS_IO_CANCELLED;
+    return status;
+}
+
+static bool host_mutation_bound(const XrtManagedHeader *path, const XrtValuePlan *type,
+    const int64_t *mode, uint32_t source) {
+    const XrtClassFieldAccess raw = {(XrtManagedHeader *)path, type, 0};
+    XrtManagedHeader *text = NULL;
+    XrtManagedStatus managed = xrt_class_string_field_copy(&raw, NULL, &text);
+    if (managed != XRT_MANAGED_OK) xrt_native_managed_failure(managed, source);
+    XR_CHECK(xrt_backing_string_matches(text),
+        "the verified Path projection has an owned String while crossing the host boundary");
+    XrtBillingOwner *billing = NULL;
+    managed = xrt_native_values_prepare(xrt_value_root_current(source), &billing);
+    if (managed != XRT_MANAGED_OK) {
+        xrt_managed_drop(text);
+        xrt_native_managed_failure(managed, source);
+    }
+
+    HostPathControl cancellation = {.host=xrt_execution_host_control(), .source=source};
+    const XrtHostExecutionControl control = {host_path_execution_current, &cancellation};
+    HostPathRequest request = {xrt_host_io_policy(billing), &control};
+    bool changed = false;
+    const XrOsIoStatus status = host_mutation_path((const XrtStringBacking *)text, &request, mode, &changed);
+    xrt_managed_drop(text);
+    if (cancellation.task.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(cancellation.task, source);
+    if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source);
+    return changed;
+}
+
+XR_FUNC bool xrt_host_chdir_bound(const XrtManagedHeader *path, const XrtValuePlan *type, uint32_t source) {
+    return host_mutation_bound(path, type, NULL, source);
+}
+
+XR_FUNC bool xrt_host_chmod_bound(const XrtManagedHeader *path, const XrtValuePlan *type, int64_t mode, uint32_t source) {
+    return host_mutation_bound(path, type, &mode, source);
 }

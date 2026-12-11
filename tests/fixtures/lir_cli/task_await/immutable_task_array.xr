@@ -1,0 +1,34 @@
+struct ActiveWatch {
+    generation: i64
+    const tasks: Array<Task<i64, Never>>
+}
+fn peer(gate: Receiver<i64>) -> i64 { return gate.recvOr(-1) }
+
+const (release, gate) = Channel<i64>(1)
+const original = [go peer(gate)]
+const watch = ActiveWatch{generation: 51, tasks: original}
+
+fn observe(task: Task<i64, Never>, generation: i64) -> i64 {
+    const value = await task
+    return generation + value
+}
+
+fn readBoth() {
+    const first = go observe(original[0], 0)
+    const second = go observe(watch.tasks[0], watch.generation)
+    release.send(7)
+    print(await first)
+    print(await second)
+}
+readBoth()
+print(await original[0])
+
+fn anotherPeer() -> i64 { return 23 }
+fn extendSnapshot() {
+    var copy = original
+    copy.push(go anotherPeer())
+    print(len(original))
+    print(len(copy))
+    print(await copy[1])
+}
+extendSnapshot()

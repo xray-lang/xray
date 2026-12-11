@@ -86,6 +86,8 @@ static XrtManagedStatus selection_arm_prepare(XrtChannelSelection *s, const XrtC
         end->sender == (input->kind == XRT_CHANNEL_ARM_SEND) && input->element == end->queue->element &&
         (end->sender || !input->message) && (!end->sender || !end->queue->stride || input->message),
         "a select arm matches its endpoint's direction, element plan and message");
+    XrtManagedStatus shared = endpoint_share(end);
+    if (shared != XRT_MANAGED_OK) return shared;
     if (!xrt_managed_retain(&end->header)) return XRT_MANAGED_REFCOUNT;
     OwnedArm *arm = selection_arms(s) + i;
     arm->endpoint = end;
@@ -290,6 +292,14 @@ XR_FUNC XrtManagedStatus xrt_channel_select_outcome(XrtChannelSelection *s,
         return xrt_channel_select_take(s, arm->endpoint->queue->element, &received->value);
     const XrtValuePlan *plan = xrt_channel_endpoint_string_plan(&arm->endpoint->header, XRT_VALUE_RECEIVER_STRING);
     return xrt_channel_select_take(s, plan, &received->text);
+}
+
+XR_FUNC bool xrt_channel_select_stream_failure(XrtChannelSelection *s, XrtChannelWinner winner,
+    XrtExecutionFailure *empty, bool *copied) {
+    if (!s || selection_phase(s) != SELECT_DONE || winner.choice != XRT_CHANNEL_SELECTED || winner.arm >= s->count)
+        return false;
+    OwnedArm *arm = selection_arms(s) + winner.arm;
+    return arm->kind == XRT_CHANNEL_ARM_CLOSED && channel_stream_failure(arm->endpoint->queue, empty, copied);
 }
 
 /* A watch is one wait of a selection. A callback watch wakes through its
@@ -623,14 +633,19 @@ static bool select_revoke(void *context) {
     return revoked;
 }
 
-XR_FUNC XrtDeadlockWait xrt_channel_park_wait(XrtParkRevoke revoke, const void *context, uint32_t *origin) {
+XR_FUNC XrtTaskWait xrt_channel_park_wait(XrtParkRevoke revoke, const void *context, uint32_t *origin) {
     *origin = 0;
     if (revoke == held_revoke) {
         const ChannelHeld *h = context;
         if (h->wait.endpoint) *origin = h->wait.endpoint->queue->origin;
-        return h->sending ? XRT_DEADLOCK_SEND : XRT_DEADLOCK_RECEIVE;
+        return h->sending ? XRT_WAIT_SEND : XRT_WAIT_RECEIVE;
     }
-    return revoke == select_revoke ? XRT_DEADLOCK_SELECT : XRT_DEADLOCK_PARKED;
+    if (revoke == parked_receive_revoke) {
+        const XrtChannelWait *wait = context;
+        *origin = wait->endpoint->queue->origin;
+        return XRT_WAIT_RECEIVE;
+    }
+    return revoke == select_revoke ? XRT_WAIT_SELECT : XRT_WAIT_PARKED;
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_select_park(XrtScheduler *sched, XrtChannelSelection *s,

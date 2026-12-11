@@ -225,12 +225,12 @@ static void held_checks(void) {
     printf("Strict fromUtf8 full Source/product held %llu +/-1 with retired owner PASS\n",(unsigned long long)peak);
 }
 static void source_rejections(void) {
-    const char no_try[]="fn decode(bytes:Slice<u8>)->string { return string.fromUtf8(bytes) }\n";
-    const char ctfe[]="fn decode() throws(Utf8Error)->string { return try comptime { var bytes:Array<u8>=[65]; try string.fromUtf8(bytes[:]) } }\nprint(try decode())\n";
+    const char undeclared_error[]="fn decode(bytes:Slice<u8>)->string { return string.fromUtf8(bytes) }\n";
+    const char ctfe[]="fn decode() throws(Utf8Error)->string { return comptime { var bytes:Array<u8>=[65]; string.fromUtf8(bytes[:]) } }\nprint(decode())\n";
     XrXirStatus status=XR_XIR_OK;
-    CHECK(product_check(no_try,sizeof(no_try)-1,false,NULL,NULL,&status,"E0330: throwing call requires try or a try body") && status==XR_XIR_BAD_TYPE);
+    CHECK(product_check(undeclared_error,sizeof(undeclared_error)-1,false,NULL,NULL,&status,"E0331: escaping error exceeds the declared throws type") && status==XR_XIR_BAD_TYPE);
     CHECK(!product_check(ctfe,sizeof(ctfe)-1,false,NULL,NULL,&status,NULL) && status==XR_XIR_OK);
-    puts("Strict fromUtf8 no-try rejection and compiler-owned Slice conversion without held leak PASS");
+    puts("Strict fromUtf8 escaping-error rejection and compiler-owned Slice conversion without held leak PASS");
 }
 static void historical_check(const char *path) {
     FILE *file=fopen(path,"rb");CHECK(file && !fseek(file,0,SEEK_END));long count=ftell(file);
@@ -264,7 +264,7 @@ static void library_check(const char *emit) {
     XrXirSourceRequest request={.session=session,.entry_path=library,.authority=&authority,.context=&context,
         .stdlib_path=XR_PUBLIC_STDLIB,.linkage_kind=XR_XIR_LIBRARY,
     .target = XR_XIR_HOST_TARGET};
-    char source[]="export fn decode(bytes:Slice<u8>) throws(Utf8Error)->string { return try string.fromUtf8(bytes) }\n";
+    char source[]="export fn decode(bytes:Slice<u8>) throws(Utf8Error)->string { return string.fromUtf8(bytes) }\n";
     XrXirSourceText input={"lib.xr",source,sizeof(source)-1};XrXirSourceResult produced={0};XrXirSourceDiagnostic diagnostic={0};
     XrXirStatus status=xr_xir_compile_source_check_text(&request,&input,&produced,&diagnostic,NULL);
     fprintf(stderr,"Library Source status=%u %s\n",(unsigned)status,diagnostic.message);CHECK(status==XR_XIR_OK && produced.checked);
@@ -293,7 +293,7 @@ static void library_check(const char *emit) {
     memset(packet.bytes,0xa5,packet.length);xr_xir_compile_checked_packet_free(&packet);
     CHECK(xr_compile_session_new(context.resources,&session)==XR_COMPILE_RESOURCE_OK);
     request.session=session;request.entry_path=root;request.linkage_kind=XR_XIR_PROGRAM;request.libraries=catalog;
-    char consumer[]="import {decode} from \"./lib\"\nfn check() {var good:Array<u8>=[65,0,195,169];try { print(try decode(good[:])) } catch(e:Utf8Error) {print(\"unexpected\")}\nvar bad:Array<u8>=[255];try { print(try decode(bad[:])) } catch(e:Utf8Error) { print(\"invalid\") }}\ncheck()\n";
+    char consumer[]="import {decode} from \"./lib\"\nfn check() {var good:Array<u8>=[65,0,195,169];try { print(decode(good[:])) } catch(e:Utf8Error) {print(\"unexpected\")}\nvar bad:Array<u8>=[255];try { print(decode(bad[:])) } catch(e:Utf8Error) { print(\"invalid\") }}\ncheck()\n";
     input=(XrXirSourceText){"root.xr",consumer,sizeof(consumer)-1};XrXirSourceProductRequest product_request={request,{XR_XIR_ARCH_LE64,XR_XIR_VALUE_ABI_VERSION}};
     XrXirSourceProduct *product=NULL;XrXirSourceProductDiagnostic failure={0};XrFrontendRoot failure_root={.message=""};
     status=xr_xir_compile_source_product_build_text(&product_request,&input,&product,&failure);
@@ -386,7 +386,7 @@ static void guard_checks(void) {
     xr_compile_resources_release(context.resources);puts("Strict fromUtf8 real active ordinary ID0 zero/non-result state rejection PASS");
 }
 static void result_lifetime(void) {
-    const char source[]="export fn owned() throws(Utf8Error)->string {var bytes:Array<u8>=[65,0,195,169];const text=try string.fromUtf8(bytes[:]);bytes[0]=66;return text}\n";
+    const char source[]="export fn owned() throws(Utf8Error)->string {var bytes:Array<u8>=[65,0,195,169];const text=string.fromUtf8(bytes[:]);bytes[0]=66;return text}\n";
     XrSourceArtifact *artifact=build_text(XR_SOURCE_TARGET_VM,source,sizeof(source)-1);
     XrSourceExecutionOptions options=xray_source_execution_options_default();XrSourceExecution *execution=NULL;
     CHECK(xray_source_execution_new(&options,&execution)==XR_SOURCE_OK);XrSourceCallOptions call_options;

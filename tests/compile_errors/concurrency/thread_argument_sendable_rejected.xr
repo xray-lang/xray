@@ -1,0 +1,14 @@
+// A thread's direct-call arguments move to the new OS thread.
+import sys
+
+class Box {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+
+fn work(b: Box) -> i64 {
+    return b.n
+}
+
+const t = sys.Thread.spawn(work(Box(1)))
+print(2)

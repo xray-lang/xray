@@ -1,0 +1,42 @@
+import {defaults, report} from "./generic-forward"
+
+fn reject(text: string, expected: JSON.ParseError) {
+    try {
+        const unexpected = report(text)
+        print(unexpected.tail)
+        assert(false)
+    } catch (found: JSON.ParseError) {
+        assertEqual(found, expected)
+        print(found)
+    }
+}
+
+fn verify() {
+    reject("{\"entries\":{\"a\":{\"count\":4}},\"tail\":false}", JSON.ParseError.TypeMismatch)
+    reject("{\"entries\":{\"a\":{\"count\":4},\"b\":{\"count\":false}},\"tail\":2}", JSON.ParseError.TypeMismatch)
+    reject("{\"entries\":{\"a\":{\"count\":4},\"b\":{\"count\":9223372036854775808}},\"tail\":2}", JSON.ParseError.OutOfRange)
+    reject("{\"entries\":{\"a\":{\"count\":4},\"\\u0061\":{\"count\":2}},\"tail\":2}", JSON.ParseError.DuplicateField)
+    reject("{\"entries\":{\"a\":{\"count\":4}},\"tail\":}", JSON.ParseError.InvalidSyntax)
+    reject("{\"entries\":{\"a\":{\"count\":4}}}", JSON.ParseError.MissingField)
+    reject("{\"entries\":{\"a\":{\"count\":4,\"unknown\":true}},\"tail\":2}", JSON.ParseError.UnknownField)
+    print(defaults())
+
+    const empty = try! report("{\"entries\":{},\"tail\":5,\"revision\":7}")
+    print(len(empty.entries))
+    print(empty.revision)
+    print(defaults())
+    const parsed = try! report(
+        "{\"entries\":{\"岛\":{\"count\":9007199254740997,\"extra\":true},"
+        + "\"a\":{\"count\":-2,\"label\":\"山\"},\"舟\":{\"count\":3}},\"tail\":2}", JSON.UnknownFields.Ignore)
+    const keys = parsed.entries.keys()
+    print(keys[0])
+    print(keys[1])
+    print(keys[2])
+    print(parsed.entries["岛"].count)
+    print(parsed.entries["a"].label)
+    print(parsed.entries["舟"].label)
+    print(parsed.tail)
+    print(parsed.revision)
+    print(defaults())
+}
+verify()

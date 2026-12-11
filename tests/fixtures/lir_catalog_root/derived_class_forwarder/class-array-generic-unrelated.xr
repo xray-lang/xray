@@ -1,0 +1,4 @@
+import {Shipment, unrelated} from "./generic-forward"
+
+const entries = try! unrelated<Array<Shipment>>("[]")
+print(len(entries))

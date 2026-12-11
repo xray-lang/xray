@@ -6,7 +6,7 @@ fn read(value: string) throws(ReadError) {
 fn probe(input: string) {
     const local = input + ""
     try {
-        try read(local)
+        read(local)
         print(11)
     } catch (error: ReadError) {
         print(22)

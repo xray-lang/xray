@@ -1,0 +1,24 @@
+fn parse<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text)
+}
+fn observe(text: string) {
+    try {
+        const items = parse<Array<string>>(text)
+        print(len(items))
+        for (var i = 0; i < len(items); i++) { print(items[i]) }
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+}
+observe(" [ \"雪\", \"\\uD83D\\uDE80\", \"null\" ] \n")
+observe("[]")
+observe("[\"one\",false]")
+observe("[\"x\",]")
+observe("[\"\\uD800\"]")
+observe("{}")
+observe("[1e309]")
+observe("[\"recovered\"]")
+const direct = try! JSON.parse<Array<string>>(unknown: JSON.UnknownFields.Ignore, text: "[\"直接\"]")
+print(direct[0])
+const inferred: Array<string> = try! JSON.parse("[\"推断\"]")
+print(inferred[0])

@@ -1,0 +1,18 @@
+// A thread reads every TaskLocal's default, even when spawned inside a
+// binding. Nothing joins it: the end of the program waits for it.
+import sys
+
+const trace = TaskLocal<i64>(7)
+
+fn show() {
+    print(trace.get())
+}
+
+fn run() {
+    provide trace = 19 {
+        print(trace.get())
+        sys.Thread.spawn(show())
+    }
+}
+
+run()

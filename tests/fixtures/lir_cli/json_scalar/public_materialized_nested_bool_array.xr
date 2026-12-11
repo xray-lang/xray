@@ -1,0 +1,54 @@
+fn dynamicValue(text: string) -> JSON.Value {
+    return try! JSON.parse<JSON.Value>(text)
+}
+
+fn policy() -> JSON.UnknownFields {
+    print("policy")
+    return JSON.UnknownFields.Reject
+}
+
+fn document() -> JSON.Value {
+    print("document")
+    const flags = JSON.value<Array<JSON.Value>>([true, false])
+    return JSON.value<Array<JSON.Value>>([JSON.value<Array<JSON.Value>>([]), flags, flags])
+}
+
+fn verify() {
+    const inferred: Array<Array<bool>>? = JSON.decode(unknown: policy(), value: document())
+    const decoded = inferred!
+    print(len(decoded))
+    print(len(decoded[0]))
+    print(decoded[1][0])
+    print(decoded[1][1])
+    print(decoded[2][0])
+
+    assert(len(JSON.decode<Array<Array<bool>>>(dynamicValue("[]"))!) == 0)
+    assert(len(JSON.decode<Array<Array<bool>>>(dynamicValue("[[]]"))![0]) == 0)
+    assert(JSON.decode<Array<Array<bool>>>(dynamicValue("null")) == null)
+    assert(JSON.decode<Array<Array<bool>>>(dynamicValue("[null]")) == null)
+    assert(JSON.decode<Array<Array<bool>>>(dynamicValue("[[null]]")) == null)
+    assert(JSON.decode<Array<Array<bool>>>(dynamicValue("[[true],{}]")) == null)
+    assert(JSON.decode<Array<Array<bool>>>(dynamicValue("[[\"true\"]]")) == null)
+    assert(JSON.decode<Array<Array<bool>>>(dynamicValue("[[0.0,1.0]]")) == null)
+
+    const integers = dynamicValue("[[0,1]]")
+    const integerRow = JSON.asArray(JSON.asArray(integers)![0])!
+    assert(JSON.isInt(integerRow[0]) && JSON.isInt(integerRow[1]))
+    assert(JSON.decode<Array<Array<bool>>>(integers) == null)
+    assert(JSON.decode<Array<Array<bool>>>(dynamicValue("[[true,0]]")) == null)
+    assert(JSON.decode<Array<Array<bool>>>(dynamicValue("[[false,1]]")) == null)
+
+    var retained = decoded
+    const rejected = JSON.decode<Array<Array<bool>>>(dynamicValue("[[false],[true,false],[true,1]]"))
+    if (rejected != null) { retained = rejected! }
+    assert(rejected == null)
+    assert(len(retained) == 3 && len(retained[0]) == 0)
+    print(retained[1][0])
+    retained = JSON.decode<Array<Array<bool>>>(dynamicValue("[[false,true],[]]"))!
+    print(retained[0][0])
+    print(retained[0][1])
+    print(len(retained[1]))
+    print(decoded[2][0])
+}
+
+verify()

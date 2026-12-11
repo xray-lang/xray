@@ -65,17 +65,19 @@ static bool lir_home_append(LirHomeBuilder *b, LirHomeVector *vector, const void
 }
 static bool lir_home_key(const XrLirModule *module, XrLirFunction function,
     uint32_t value, XrLirType type, XrLirValueLayoutKey *key) {
-    bool plain = type >= XR_LIR_UNIT && type <= XR_LIR_F64;
+    bool plain = (type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
     if (type >= XR_LIR_TYPE_COUNT) {
         XrLirTypeView shape;
         if (xr_lir_type_view(module, type, &shape) != XR_LIR_OK) return false;
         plain = shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_NULLABLE ||
             shape.kind == XR_LIR_TYPE_FIXED_ARRAY || shape.kind == XR_LIR_TYPE_TUPLE ||
             shape.kind == XR_LIR_TYPE_CALLABLE || shape.kind == XR_LIR_TYPE_SLICE || shape.kind == XR_LIR_TYPE_CLASS ||
-            shape.kind == XR_LIR_TYPE_SUM ||
+            shape.kind == XR_LIR_TYPE_SUM || shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ||
+            shape.kind == XR_LIR_TYPE_RECORD_MAP ||
             xr_lir_cell_value_type(module,type,NULL);
     }
-    if (!plain && !xr_lir_channel_endpoint(type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) && type != XR_LIR_STRING && type != XR_LIR_ARRAY && !xr_lir_map_element(type) &&
+    if (!plain && !xr_lir_channel_endpoint(type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) &&
+        !xr_lir_iterator_handle(type) && type != XR_LIR_STRING && type != XR_LIR_ARRAY && !xr_lir_map_element(type) &&
         type != XR_LIR_SET_I64) return false;
     *key = (XrLirValueLayoutKey){type, 0, 0};
     if (type == XR_LIR_ARRAY) {
@@ -111,14 +113,14 @@ static bool lir_home_reserve(LirHomeBuilder *b, const XrtValuePlanSpec *spec, si
     if (spec->alignment > b->homes->frame.payload_alignment) b->homes->frame.payload_alignment = spec->alignment;
     return true;
 }
-/* Overlapping sum payloads have no fixed owner slots. The value takes plain
- * payload bytes and a frame value-home row, which leave and drain retire
- * through the row's plan. Rows are reserved in increasing payload order. */
+/* The value home retires every owner through its plan. Do not reserve fixed
+ * slots even for an aggregate that also has statically placed owners. */
 static bool lir_home_reserve_value(LirHomeBuilder *b, uint32_t type, size_t *offset, uint32_t *row) {
     const XrtValuePlan *plan = NULL; XrLirValueLayoutKey key; XrtValuePlanSpec spec;
     if (!type || xr_lir_value_layouts_at(b->layouts, type - 1, &key, &plan) != XR_LIR_VALUE_LAYOUT_OK ||
         xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK || !spec.dynamic_owners)
         return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "value home lost its dynamic receiving plan");
+    spec.owned_count = 0;
     size_t first = 0;
     if (!lir_home_reserve(b, &spec, offset, &first)) return false;
     XrtManagedValueHome home = {*offset, spec.size, plan};
@@ -173,12 +175,14 @@ static bool lir_home_state_binding(LirHomeCompiler *c, uint32_t value, XrLirType
     XrLirStateReference reference;
     return type == XR_LIR_STATE_REF && xr_lir_state_reference_view(c->input,
         (XrLirValue){c->input,c->function.id,value},&reference) == XR_LIR_OK &&
-        (reference.payload == XR_LIR_MAP_STRING_I64 || reference.payload == XR_LIR_SET_I64 || (reference.payload == XR_LIR_ARRAY &&
+        (reference.payload == XR_LIR_MAP_STRING_I64 || xr_lir_json_map_element(c->input,reference.payload) ||
+         reference.payload == XR_LIR_SET_I64 || (reference.payload == XR_LIR_ARRAY &&
             (reference.array_element == XR_LIR_I64 || reference.array_element == XR_LIR_U8)));
 }
 static bool lir_home_binding_type(LirHomeCompiler *c, uint32_t value, XrLirType type) {
     return type == XR_LIR_I64_REF || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF ||
-        type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF ||
+        xr_lir_class_ref_payload(c->input, type) ||
+        xr_lir_map_local_cell(c->input, type) || type == XR_LIR_MAP_STRING_I64_REF ||
         type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF ||
         xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,value}) || lir_home_state_binding(c,value,type);
 }
@@ -187,10 +191,13 @@ static bool lir_home_binding_spec(LirHomeBuilder *b, uint32_t type, XrtValuePlan
     if (!type || xr_lir_value_layouts_at(b->layouts,type - 1,&key,&plan) != XR_LIR_VALUE_LAYOUT_OK ||
         xrt_value_plan_view(plan,spec) != XRT_MANAGED_OK || spec->size != sizeof(XrtManagedHeader *) ||
         spec->owned_count != 1 || !spec->owned_offsets || spec->owned_offsets[0] ||
-        (spec->kind != XRT_VALUE_STRING && spec->kind != XRT_VALUE_SET_I64 &&
+        (spec->kind != XRT_VALUE_STRING && spec->kind != XRT_VALUE_SET_I64 && spec->kind != XRT_VALUE_CLASS &&
          !xrt_value_kind_is_scalar_array(spec->kind) && !xrt_value_kind_is_task_array(spec->kind) && spec->kind != XRT_VALUE_MAP_STRING_I64 &&
+         spec->kind != XRT_VALUE_MAP_STRING_JSON_SCALAR && spec->kind != XRT_VALUE_MAP_STRING_RECORD &&
+         spec->kind != XRT_VALUE_MAP_STRING_STRING && spec->kind != XRT_VALUE_MAP_STRING_BOOL &&
+         spec->kind != XRT_VALUE_MAP_STRING_F64 &&
          !(spec->kind == XRT_VALUE_ARRAY_INLINE && key.type == XR_LIR_ARRAY &&
-            xr_lir_class_array_push_element(b->compiler.input, key.array_element))))
+            xr_lir_inline_array_push_element(b->compiler.input, key.array_element))))
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding lost its exact Header payload plan");
     return true;
 }
@@ -218,6 +225,8 @@ static bool lir_home_bindings(LirHomeBuilder *b) {
         XrLirType type; xr_lir_value_type(c->input,(XrLirValue){c->input,c->function.id,v},&type);
         if (!lir_home_binding_type(c,v,type)) continue;
         XrLirValueLayoutKey key = {XR_LIR_MAP_STRING_I64,0,0};
+        XrLirType record_map = xr_lir_local_map_binding_payload(c->input, type);
+        XrLirType class = xr_lir_class_ref_payload(c->input, type);
         if (type == XR_LIR_I64_REF) {
             key = (XrLirValueLayoutKey){XR_LIR_I64,0,0};
         } else if (xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,v})) {
@@ -231,6 +240,16 @@ static bool lir_home_bindings(LirHomeBuilder *b) {
             if (xr_lir_array_shape_view(c->input,(XrLirValue){c->input,c->function.id,v},&shape) != XR_LIR_OK)
                 return lir_home_fail(c,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding lost its exact Array element");
             key = (XrLirValueLayoutKey){XR_LIR_ARRAY,shape.element,0};
+        } else if (type == XR_LIR_MAP_JSON_CELL) {
+            const XrLirFunctionData *function = &c->input->functions[c->function.id - 1];
+            const XrLirInstructionView *definition = xr_lir_internal_value_definition(function, v);
+            if (!definition || definition->op != XR_LIR_CELL_NEW || definition->operand_count != 1)
+                return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "JSON Map binding has no local constructor");
+            key = (XrLirValueLayoutKey){function->values[definition->operands[0] - 1].type,0,0};
+        } else if (class) {
+            key = (XrLirValueLayoutKey){class,0,0};
+        } else if (record_map) {
+            key = (XrLirValueLayoutKey){record_map,0,0};
         } else if (type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF) {
             key = (XrLirValueLayoutKey){XR_LIR_SET_I64,0,0};
         } else if (lir_home_state_binding(c,v,type)) {
@@ -311,7 +330,9 @@ static bool lir_home_workspace(LirHomeBuilder *b, XrLirOwnershipFact fact) {
     }
     XrtValuePlanSpec spec;
     if (!lir_home_binding_spec(b,type,&spec)) return false;
-    if (spec.kind != XRT_VALUE_STRING && spec.kind != XRT_VALUE_MAP_STRING_I64 && spec.kind != XRT_VALUE_MAP_STRING_STRING &&
+    if (spec.kind != XRT_VALUE_STRING && spec.kind != XRT_VALUE_MAP_STRING_I64 &&
+        spec.kind != XRT_VALUE_MAP_STRING_STRING && spec.kind != XRT_VALUE_MAP_STRING_BOOL &&
+        spec.kind != XRT_VALUE_MAP_STRING_F64 &&
         spec.kind != XRT_VALUE_SET_I64 && !xrt_value_kind_is_array(spec.kind)) return true;
     XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,.type=type,.value=fact.value};
     if (b->homes->values[fact.target_value].type != workspace.type ||
@@ -618,7 +639,7 @@ static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id) {
     if (!definition || definition->type != XR_LIR_STRING) return false;
     switch (definition->op) {
     case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_I64:
-    case XR_LIR_STRING_F64: case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_SLICE:
+    case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_SLICE:
     case XR_LIR_STRING_REPLACE:
     /* A held segment split from its owner chain starts at hold or unhold. */
     case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
@@ -988,7 +1009,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         if (!lir_home_spec(b, key, &spec, &ordinal)) return false;
         if (!spec.owned_count && !xrt_value_kind_has_fields(spec.kind) && spec.kind != XRT_VALUE_NULLABLE &&
             spec.kind != XRT_VALUE_FIXED_INT && spec.kind != XRT_VALUE_SUM &&
-            spec.kind != XRT_VALUE_SLICE_I64 && spec.kind != XRT_VALUE_SLICE_U8) continue;
+            !xrt_value_kind_is_window(spec.kind)) continue;
         XrLirValueHome *home = &values[v];
         home->type = ordinal + 1; home->size = spec.size; home->owner_count = spec.owned_count;
         if (home->module_array_slot) {
@@ -1005,6 +1026,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
             continue;
         }
         if (spec.dynamic_owners) {
+            home->owner_count = 0;
             for (uint32_t p = 0; p < c->view.parameter_count; ++p)
                 if (c->view.parameters[p] == v) home->parameter = p + 1;
             if (home->parameter || home->landing || home->stationary_owner || home->literal_borrow) {
@@ -1027,7 +1049,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         if (borrowed) { home->owner_count = 0; spec.owned_count = 0; spec.owned_offsets = NULL; }
         for (uint32_t p = 0; p < c->view.parameter_count; ++p)
             if (c->view.parameters[p] == v) home->parameter = p + 1;
-        bool slice = spec.kind == XRT_VALUE_SLICE_I64 || spec.kind == XRT_VALUE_SLICE_U8;
+        bool slice = xrt_value_kind_is_window(spec.kind);
         if (home->landing && (slice || spec.owned_count != 1 || spec.size != sizeof(XrtManagedHeader *) ||
             (!xrt_value_kind_is_array(spec.kind) && spec.kind != XRT_VALUE_STRING && spec.kind != XRT_VALUE_MAP_STRING_I64)))
             return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "landing chain lost its single owner Header");
@@ -1066,7 +1088,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         uint32_t ordinal;
         if (!lir_home_spec(b, key, &result, &ordinal)) return false;
         b->homes->result_type = ordinal + 1;
-        if (result.kind == XRT_VALUE_SLICE_I64 || result.kind == XRT_VALUE_SLICE_U8) {
+        if (xrt_value_kind_is_window(result.kind)) {
             XrLirSliceFunctionFact fact;
             if (xr_lir_slice_function_fact(c->input,c->function.id,&fact) != XR_LIR_OK ||
                 !fact.available || fact.result_parameter >= c->view.parameter_count)

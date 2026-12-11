@@ -1,0 +1,39 @@
+fn visit(value: JSON.Value??) {
+    if (value == null) {
+        print("missing outer value")
+    } else {
+        const inner = value!
+        if (inner == null) {
+            print("missing inner value")
+        } else {
+            const payload = inner!
+            print(JSON.kindOf(payload))
+            print(payload)
+        }
+    }
+}
+
+fn unchanged(value: JSON.Value?) -> JSON.Value? {
+    return value
+}
+
+fn through(callback: fn(JSON.Value?) -> JSON.Value?, value: JSON.Value?) -> JSON.Value? {
+    return callback(value)
+}
+
+fn sample() {
+    const missing: JSON.Value? = null
+    const literal: JSON.Value = null
+    const explicitNull: JSON.Value? = literal
+    const minimum: JSON.Value? = JSON.value(-9223372036854775807 - 1)
+    const flag: JSON.Value? = JSON.value(false)
+    const fractional: JSON.Value? = JSON.value(-0.0)
+    visit(null)
+    visit(through(unchanged, missing))
+    visit(through(unchanged, explicitNull))
+    visit(through(unchanged, minimum))
+    visit(through(unchanged, flag))
+    visit(through(unchanged, fractional))
+}
+
+sample()

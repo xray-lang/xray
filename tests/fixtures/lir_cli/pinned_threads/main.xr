@@ -1,0 +1,47 @@
+// Each pinned task keeps one thread for its whole life, a thread of its
+// own that is neither the main thread nor another pinned task's; a pinned
+// task may start another; and every pinned thread ends with its task.
+import time
+
+unsafe extern "C" {
+    pinned safe fn thread_token(query: i64) -> i64
+}
+
+fn stay(rounds: i64) -> i64 {
+    assert(!Task.isMain())
+    const first = thread_token(0)
+    for (i in 0..rounds) {
+        time.sleep(1)
+        if (thread_token(0) != first) {
+            return 0
+        }
+    }
+    return first
+}
+
+fn onMain() -> i64 {
+    return thread_token(0)
+}
+
+fn nested(rounds: i64) -> i64 {
+    const mine = thread_token(0)
+    const inner = go(pinned) stay(rounds)
+    const other = await inner
+    return other != 0 && other != mine && thread_token(0) == mine ? 1 : 0
+}
+
+const root = thread_token(0)
+const a = go(pinned) stay(10)
+const b = go(pinned) stay(10)
+const ta = await a
+const tb = await b
+print(ta != 0 && tb != 0)
+print(ta != tb && ta != root && tb != root)
+print((await go(main) onMain()) == root)
+print(await go(pinned) nested(5))
+var tries = 0
+while (thread_token(1) > 1 && tries < 1000) {
+    time.sleep(2)
+    tries = tries + 1
+}
+print(thread_token(1))

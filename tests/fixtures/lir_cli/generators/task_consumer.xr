@@ -1,0 +1,19 @@
+// A task drives its own Iterator; the body runs on the task's thread.
+fn squares(n: i64) -> Iterator<i64> {
+    for (var i = 1; i <= n; i++) {
+        yield i * i
+    }
+}
+
+fn total(n: i64) -> i64 {
+    var sum = 0
+    for (x in squares(n)) {
+        sum = sum + x
+    }
+    return sum
+}
+
+const a = go total(3)
+const b = go total(4)
+print(await a)
+print(await b)

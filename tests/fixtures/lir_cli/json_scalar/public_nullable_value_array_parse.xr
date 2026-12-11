@@ -1,0 +1,36 @@
+fn read<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text)
+}
+
+fn reportArrayError(text: string) {
+    try {
+        JSON.parse<Array<JSON.Value>?>(text)
+        print(false)
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+}
+
+fn verify() {
+    const absent: Array<JSON.Value>? = try! JSON.parse(text: " \tnull\r\n ")
+    const empty = try! JSON.parse<Array<JSON.Value>?>("[]")
+    print(absent == null)
+    print(empty != null)
+    print(len(empty!))
+    const mixed = try! read<Array<JSON.Value>?>("[null,{\"名\":\"雪\"},[-0.0,true]]")
+    print(len(mixed!))
+    print(JSON.isNull(mixed![0]))
+    print(JSON.asObject(mixed![1])!["名"])
+    print(JSON.isFloat(JSON.asArray(mixed![2])![0]))
+
+    var copy = mixed!
+    copy[1] = JSON.value("changed")
+    reportArrayError("null junk")
+    reportArrayError("{}")
+    reportArrayError("[[\"kept\"],1e309]")
+    reportArrayError("[{\"a\":1,\"\\u0061\":2},1e309]")
+    reportArrayError("[{\"a\":1,\"\\u0061\":2},1e+]")
+    print(copy[1])
+    print(JSON.asObject(mixed![1])!["名"])
+}
+verify()

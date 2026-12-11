@@ -1,0 +1,8 @@
+// A script-local Iterator is published once and never replaced.
+fn one(n: i64) -> Iterator<i64> {
+    yield n
+}
+
+var it = one(1)
+it = one(2)
+print(it.next())

@@ -1,0 +1,31 @@
+final class Queue {
+    private const _held: Atomic<bool>
+    private _items: Array<i64>
+
+    init(items: Array<i64>) {
+        this._held = Atomic<bool>(false)
+        this._items = items
+    }
+
+    held() -> bool { return this._held.load(Ordering.Acquire) }
+
+    private lock() { this._held.store(true, Ordering.Release) }
+
+    take() -> (i64?, bool) {
+        this.lock()
+        defer { this._held.store(false, Ordering.Release) }
+        var value = this._items.shift()
+        if (value == null) { return (null, false) }
+        return (value, true)
+    }
+}
+
+const queue = Queue([8])
+var (present, found) = queue.take()
+print(present)
+print(found)
+print(queue.held())
+var (missing, empty) = queue.take()
+print(missing)
+print(empty)
+print(queue.held())

@@ -1,0 +1,35 @@
+fn parseRecord<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields)
+    throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text, policy)
+}
+
+struct Parcel { count: i64; name: string }
+
+fn fallback(text: string, policy: JSON.UnknownFields) throws(JSON.ParseError) -> Parcel {
+    if (len(text) == 0) { throw JSON.ParseError.InvalidSyntax }
+    return Parcel{count: 41, name: "备-" + text}
+}
+
+fn dispatch(reader: fn(string, JSON.UnknownFields) throws(JSON.ParseError) -> Parcel,
+    text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> Parcel {
+    return reader(text, policy)
+}
+
+fn verify() {
+    const jsonRead: fn(string, JSON.UnknownFields) throws(JSON.ParseError) -> Parcel = parseRecord<Parcel>;
+    const backup: fn(string, JSON.UnknownFields) throws(JSON.ParseError) -> Parcel = fallback;
+    const previous = try! dispatch(jsonRead, "{\"count\":7,\"name\":\"冬\",\"ignored\":0}", JSON.UnknownFields.Ignore)
+    try { dispatch(jsonRead, "{\"count\":7,\"name\":\"坏\",\"ignored\":0}") }
+    catch (error: JSON.ParseError) { print(error == JSON.ParseError.UnknownField) }
+    try { dispatch(jsonRead, "{\"name\":\"坏\",\"count\":false}") }
+    catch (error: JSON.ParseError) { print(error == JSON.ParseError.TypeMismatch) }
+    try { dispatch(backup, "") }
+    catch (error: JSON.ParseError) { print(error == JSON.ParseError.InvalidSyntax) }
+    const other = try! dispatch(backup, "案")
+    print(previous.name)
+    print(previous.count)
+    print(other.name)
+    print(other.count)
+}
+verify()

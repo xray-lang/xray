@@ -1,0 +1,35 @@
+import {Report, makeReport} from "./public_generic_record_encode_provider"
+
+struct Measurement { label: string; reading: f64 }
+
+fn verify() {
+    const infinite = f64.tryParse("1e400")!
+    const original: Map<string, Report> = {
+        "雪": makeReport("first", 9007199254740993, infinite),
+        "a": makeReport("second", -7, 0.0)
+    }
+    const changed: Map<string, Report> = {
+        ...original, "雪": makeReport("new", 3, infinite), "m": makeReport("last", 4, 0.0)
+    }
+    const empty: Map<string, Report> = {}
+    const projected = JSON.value<Map<string, Report>>(original)
+    print(try! JSON.stringify(projected))
+    print(try! JSON.stringify(changed))
+    print(try! JSON.stringify(empty))
+    print(original["雪"].zeta.title)
+
+    const bad: Map<string, Measurement> = {
+        "ok": Measurement{label: "finite", reading: 0.0},
+        "bad": Measurement{label: "overflow", reading: infinite}
+    }
+    try {
+        const invalid = JSON.stringify(bad)
+        print(invalid)
+    } catch (error: JSON.EncodeError) {
+        assertEqual(error, JSON.EncodeError.NonFiniteNumber)
+        print(bad["bad"].label)
+    }
+    print(bad["ok"].label)
+    print(original["a"].zeta.value)
+}
+verify()

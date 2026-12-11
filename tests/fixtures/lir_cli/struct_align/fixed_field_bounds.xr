@@ -1,0 +1,6 @@
+struct Lanes { values: [u8; 4] }
+fn read(index: i64) -> u8 {
+    const lanes = Lanes{values: [1, 3, 250, 255]}
+    return lanes.values[index]
+}
+print(read(4))

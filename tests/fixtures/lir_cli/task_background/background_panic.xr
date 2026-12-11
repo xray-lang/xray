@@ -1,0 +1,11 @@
+// A background task's panic is reported like any other unobserved failure;
+// the end of the program never hides it. Its handle goes when launch
+// returns, and the root then waits on a channel that only the panic ends.
+fn boom() -> i64 {
+    var a = [1]
+    return a[5]
+}
+fn launch() { go(background) boom() }
+launch()
+const (tx, rx) = Channel<i64>(1)
+rx.recv()

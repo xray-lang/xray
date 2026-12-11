@@ -1,0 +1,18 @@
+export enum Failure {
+    Negative
+}
+
+const reads = Atomic<i64>(40)
+
+export final class Box<T> {
+    const value: T
+
+    init(n: i64, create: nosuspend fn(i64) -> T) throws(Failure) {
+        const offset = reads.load(Ordering.Relaxed)
+        reads.add(1, Ordering.Relaxed)
+        if (n < 0) {
+            throw Failure.Negative
+        }
+        this.value = create(n + offset)
+    }
+}

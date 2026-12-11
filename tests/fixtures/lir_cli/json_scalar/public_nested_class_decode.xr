@@ -1,0 +1,68 @@
+var constructionOrder: i64 = 0
+
+@derive(JSON)
+class Ticket {
+    title: string
+    id: i64
+    init(id: i64, title: string) {
+        constructionOrder = constructionOrder * 10 + id
+        this.title = title + "!"
+        this.id = id + 1
+    }
+}
+
+@derive(JSON)
+class Box {
+    const first: Ticket
+    const second: Ticket
+    finish: i64
+    init(finish: i64, second: Ticket, first: Ticket) {
+        constructionOrder = constructionOrder * 10 + finish
+        this.first = first
+        this.second = second
+        this.finish = finish
+    }
+}
+struct Row {
+    first: Ticket
+    finish: i64
+}
+
+fn failed() {
+    const row = try! JSON.parseValue("{\"first\":{\"title\":\"雪\",\"id\":2},\"finish\":false}")
+    assert(JSON.decode<Row>(row) == null)
+    const strict = try! JSON.parseValue("{\"first\":{\"title\":\"雪\",\"id\":2},\"finish\":4,\"extra\":0}")
+    assert(JSON.decode<Row>(strict) == null)
+    const box = try! JSON.parseObject("{\"first\":{\"title\":\"雪\",\"id\":2},\"second\":{\"title\":\"猫\",\"id\":false},\"finish\":4}")
+    assert(JSON.decodeObject<Box>(box) == null)
+    const root = try! JSON.parseValue("{\"box\":{\"first\":{\"title\":\"雪\",\"id\":2},\"second\":{\"title\":\"猫\",\"id\":3},\"finish\":false}}")
+    assert(JSON.get<Box>(root, ["box"]) == null)
+    var caught = false
+    try { JSON.require<Box>(root, ["box"]) }
+    catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        caught = true
+    }
+    assert(caught)
+    print(constructionOrder)
+}
+
+fn passed() {
+    const raw = try! JSON.parseObject("{\"finish\":4,\"second\":{\"title\":\"猫\",\"id\":3},\"first\":{\"title\":\"雪\",\"id\":2},\"trace\":0}")
+    const value = JSON.decodeObject<Box>(raw, JSON.UnknownFields.Ignore)!
+    print(constructionOrder)
+    print(value.first.title)
+    print(value.second.title)
+    print(value.first.id)
+    print(value.second.id)
+
+    const path = try! JSON.parseValue("{\"row\":{\"finish\":4,\"first\":{\"title\":\"湖\",\"id\":5}}}")
+    constructionOrder = 0
+    const record = try! JSON.require<Row>(path, ["row"])
+    print(constructionOrder)
+    print(record.first.title)
+    print(record.finish)
+}
+
+failed()
+passed()

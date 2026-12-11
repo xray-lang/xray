@@ -1,0 +1,8 @@
+fn count(n: i64) -> Iterator<i64> {
+    for (i in 0..n) { yield i }
+}
+
+const a = produce(1, count(3))
+const list = [a]
+const rx = merge(list)
+for (x in rx) { print(x) }

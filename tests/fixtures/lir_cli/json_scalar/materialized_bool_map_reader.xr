@@ -1,0 +1,17 @@
+export fn decode(value: JSON.Value) -> Map<string, bool>? {
+    return JSON.decode<Map<string, bool>>(value)
+}
+
+export fn decodeObject(value: JSON.Object) -> Map<string, bool>? {
+    return JSON.decodeObject<Map<string, bool>>(value)
+}
+
+export fn load(value: JSON.Value, path: JSON.Path) -> Map<string, bool>? {
+    return JSON.get<Map<string, bool>>(value, path)
+}
+
+export fn requireMap(value: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Map<string, bool> {
+    return JSON.require<Map<string, bool>>(value, path)
+}
+
+export fn control() -> i64 { return try! JSON.parse<i64>("6") }

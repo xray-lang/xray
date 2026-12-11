@@ -28,6 +28,7 @@ static bool lower_class_dispatch(LowerFunction *f, const LowerClassCall *method,
     const XrXirInstruction *op, XrLirFunction *selected, uint32_t *hidden) {
     Lower *c = f->owner;
     const XrLirFunctionData *base = &c->module->functions[selected->id - 1];
+    const XrXirFunction *signature = &c->source->functions[method->callee - 1];
     XrLirType receiver = lower_type(c, xr_xir_operand_type(f->source, method->receiver));
     if (!method->override_count && receiver == base->parameter_types[0]) return true;
     for (uint32_t i = 0; i < method->override_count; ++i)
@@ -56,8 +57,13 @@ static bool lower_class_dispatch(LowerFunction *f, const LowerClassCall *method,
             lower_build(c, xr_lir_add_block(c->module, *selected, NULL, 0, &next)) &&
             lower_build(c, xr_lir_set_entry(c->module, *selected, next));
     }
-    for (uint32_t p = 0; good && p < count; ++p)
+    for (uint32_t p = 0; good && p < count; ++p) {
         good = lower_build(c, xr_lir_function_parameter(c->module, *selected, p, &arguments[p]));
+        if (good && types[p] == XR_LIR_ARRAY) {
+            XrLirArrayShape shape = {lower_array_element(c, signature->parameters[p])};
+            good = lower_build(c, xr_lir_set_array_shape(c->module, arguments[p], &shape));
+        }
+    }
     for (uint32_t i = 0; good && i < method->override_count; ++i) {
         uint32_t target = method->overrides[i];
         XrLirType target_type = lower_type(c, c->source->functions[target].parameters[0]);

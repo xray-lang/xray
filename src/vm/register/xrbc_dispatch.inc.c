@@ -30,7 +30,9 @@
 #define XR_RBC_BINARY(expression) (XR_RBC_REG(XR_RBC_A()) = (expression))
 #define XR_RBC_AGGREGATE_EXECUTE() do { \
     uint32_t aggregate_index = instruction >> 16; \
-    bool aggregate_control = function->aggregate_accesses[aggregate_index].operation >= XR_RBC_AGGREGATE_CALL; \
+    XrRbcAggregateOperation aggregate_operation = function->aggregate_accesses[aggregate_index].operation; \
+    bool aggregate_control = aggregate_operation >= XR_RBC_AGGREGATE_CALL && \
+        aggregate_operation <= XR_RBC_BOXED_STATE_INITIALIZE; \
     XrRbcStatus aggregate_status = aggregate_control ? \
         xr_rbc_aggregate_control(module, stack, function, aggregate_index, XR_RBC_SOURCE(), pc) : \
         xr_rbc_aggregate_step(module, stack, frame, function, aggregate_index, XR_RBC_SOURCE()); \
@@ -273,6 +275,15 @@ XR_RBC_CASE(ITOF) {
     XR_RBC_REG(XR_RBC_A()) = xrt_i64_to_f64(source);
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(RUNE_FROM_I64) {
+    int64_t value = xr_rbc_signed(XR_RBC_REG(XR_RBC_B()));
+    XR_RBC_REG(XR_RBC_A()) = xrt_native_rune_from_i64(value, XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(RUNE_IS_WHITESPACE) {
+    XR_RBC_REG(XR_RBC_A()) = xrt_native_rune_is_whitespace(XR_RBC_REG(XR_RBC_B()), XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(FTOI) {
     uint64_t source = XR_RBC_REG(XR_RBC_B());
     int64_t result = xrt_f64_to_i64(source, function->source_ids ? function->source_ids[pc - 1] : 0);
@@ -464,15 +475,19 @@ XR_RBC_CASE(SCOPE_MEMBER) {
      * control entered between a spawn and its group. */
     return XR_RBC_INVALID;
 }
-XR_RBC_CASE(SCOPE_JOIN) {
+XR_RBC_CASE(SCOPE_JOIN)
+XR_RBC_CASE(SCOPE_JOIN_ERROR) {
     if (!stack->group || stack->group->depth != stack->depth || stack->group->slot != XR_RBC_A())
         return XR_RBC_INVALID;
     XrtExecutionFailure failure = {0};
-    if (!rbc_scope_poll(stack, (XrtTaskResult){0}, XR_RBC_SOURCE(), &failure)) {
+    bool typed = xr_rbc_word_op(instruction) == XR_RBC_SCOPE_JOIN_ERROR;
+    uint64_t error = 0;
+    if (!rbc_scope_poll_error(stack, (XrtTaskResult){0}, XR_RBC_SOURCE(), &failure, typed ? &error : NULL)) {
         frame->pc = pc - 1;
         return XR_RBC_OK;
     }
     if (failure.kind) xrt_execution_rethrow_take(&failure);
+    if (typed) XR_RBC_REG(XR_RBC_B()) = error;
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(SCOPE_DRAIN_SLEEP)
@@ -518,7 +533,11 @@ XR_RBC_CASE(SCOPE_FINISH_OK) {
     xrt_native_scope_raise_drained(rbc_scope_take(stack), source);
 }
 XR_RBC_CASE(TASK_SPAWN)
-XR_RBC_CASE(TASK_SPAWN_MAIN) {
+XR_RBC_CASE(TASK_SPAWN_MAIN)
+XR_RBC_CASE(TASK_SPAWN_BACKGROUND)
+XR_RBC_CASE(TASK_SPAWN_MAIN_BACKGROUND)
+XR_RBC_CASE(TASK_SPAWN_PINNED)
+XR_RBC_CASE(TASK_SPAWN_PINNED_BACKGROUND) {
     uint32_t worker = instruction >> 16;
     uint32_t count = rbc_worker_arguments(&module->functions[worker]);
     int64_t arguments[XR_RBC_REGISTER_PARAMETER_MAX];
@@ -529,21 +548,38 @@ XR_RBC_CASE(TASK_SPAWN_MAIN) {
     uint32_t source = XR_RBC_SOURCE();
     RbcTaskGroup *group = NULL;
     if (!rbc_spawn_group(stack,function,pc,&group)) return XR_RBC_INVALID;
-    XrtManagedStatus status = rbc_value_publish_worker_plans(module,stack);
-    bool main = xr_rbc_word_op(instruction) == XR_RBC_TASK_SPAWN_MAIN;
+    XrtManagedStatus status = rbc_reserve_task_owners(stack,function,pc);
+    if (status == XRT_MANAGED_OK) status = rbc_value_publish_worker_plans(module,stack);
+    XrRbcOp spawn = xr_rbc_word_op(instruction);
+    bool main = spawn == XR_RBC_TASK_SPAWN_MAIN || spawn == XR_RBC_TASK_SPAWN_MAIN_BACKGROUND;
+    bool background = spawn == XR_RBC_TASK_SPAWN_BACKGROUND || spawn == XR_RBC_TASK_SPAWN_MAIN_BACKGROUND ||
+        spawn == XR_RBC_TASK_SPAWN_PINNED_BACKGROUND;
+    bool pinned = spawn == XR_RBC_TASK_SPAWN_PINNED || spawn == XR_RBC_TASK_SPAWN_PINNED_BACKGROUND;
+    /* The scheduler reads a background or pinned spawn's marks from its source. */
+    uint32_t site = source | (background ? XRT_TASK_SITE_BACKGROUND : 0u) | (pinned ? XRT_TASK_SITE_PINNED : 0u);
     if (status == XRT_MANAGED_OK)
-        status = rbc_submit_scalar_task(module,stack,worker,arguments,count,source,group ? group->handle : NULL,&id,main);
+        status = rbc_submit_scalar_task(module,stack,worker,arguments,count,site,group ? group->handle : NULL,&id,main);
     rbc_scope_submit_status(group,status,source);
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_task_bits(id);
     if (group) ++pc;
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(TASK_TRACK) {
+    xrt_native_task_local_owner_store(stack->task_owners,XR_RBC_B(),xr_rbc_task(XR_RBC_REG(XR_RBC_A())));
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(TASK_AWAIT) {
-    rbc_cancel_point(module, stack, XR_RBC_SOURCE());
+    bool owned = xr_rbc_consuming_await(XR_RBC_C());
     XrtTaskHandle id = xr_rbc_task(XR_RBC_REG(XR_RBC_B()));
+    uint32_t slot = owned ? rbc_tracked_task_slot(stack,id) : XRT_TASK_LOCAL_OWNER_MAX;
+    if (owned && slot == XRT_TASK_LOCAL_OWNER_MAX) return XR_RBC_INVALID;
+    rbc_cancel_point(module, stack, XR_RBC_SOURCE());
     XrtTaskResult value = {0};
     bool ready = false;
-    rbc_task_status(xrt_sched_poll(stack->scheduler, id, &ready, &value), XR_RBC_SOURCE());
+    XrtManagedStatus status = xrt_sched_poll(stack->scheduler, id, &ready, &value);
+    if (status != XRT_MANAGED_OK && owned)
+        xrt_sched_local_owners_drop(stack->scheduler, stack->task_owners);
+    rbc_task_status(status, XR_RBC_SOURCE());
     if (!ready) {
         stack->task_wait = id;
         stack->await_result = XR_RBC_C() == XR_RBC_AWAIT_COMPLETION;
@@ -552,6 +588,14 @@ XR_RBC_CASE(TASK_AWAIT) {
         return XR_RBC_OK;
     }
     if (XR_RBC_C() == XR_RBC_AWAIT_COMPLETION) XR_RBC_NEXT();
+    if (owned) {
+        XR_RBC_REG(XR_RBC_B()) = 0;
+        xrt_native_task_await_complete_owned(xrt_native_task_local_owner_take(stack->task_owners, slot),
+            value, XR_RBC_SOURCE());
+        if (XR_RBC_C() == XR_RBC_AWAIT_OWNED_I64)
+            memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
+        XR_RBC_NEXT();
+    }
     xrt_native_task_check_result(value, XR_RBC_SOURCE());
     if (XR_RBC_C() == XR_RBC_AWAIT_MANAGED) {
         XrtTaskResultKind expected = function->register_kinds[XR_RBC_B()] == XR_RBC_TASK_STRING ? XRT_TASK_STRING : XRT_TASK_ARRAY_I64;
@@ -565,6 +609,29 @@ XR_RBC_CASE(TASK_AWAIT) {
     }
     if (value.kind != XRT_TASK_VALUE) return XR_RBC_INVALID;
     if (!XR_RBC_C()) memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
+    XR_RBC_NEXT();
+}
+/* A Thread is joined without suspending: the runtime lends this worker's
+ * place to another thread while the caller blocks. The handle keeps the
+ * result's owner and the receiver takes a copy. */
+XR_RBC_CASE(THREAD_JOIN) {
+    XrtTaskResult value = xrt_native_thread_join(xr_rbc_task(XR_RBC_REG(XR_RBC_B())), XR_RBC_SOURCE());
+    if (XR_RBC_C() == XR_RBC_AWAIT_MANAGED) {
+        XrtTaskResultKind expected = function->register_kinds[XR_RBC_B()] == XR_RBC_TASK_STRING ? XRT_TASK_STRING : XRT_TASK_ARRAY_I64;
+        RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
+        if (!activation || activation->depth != stack->depth || activation->awaited_owner ||
+            value.kind != expected || !value.managed) return XR_RBC_INVALID;
+        if (!xrt_managed_retain(value.managed)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, XR_RBC_SOURCE());
+        activation->awaited_owner = value.managed;
+        activation->awaited_array = value.kind == XRT_TASK_ARRAY_I64;
+        XR_RBC_NEXT();
+    }
+    if (value.kind != XRT_TASK_VALUE) return XR_RBC_INVALID;
+    if (!XR_RBC_C()) memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(THREAD_DONE) {
+    XR_RBC_REG(XR_RBC_A()) = xrt_native_thread_done(xr_rbc_task(XR_RBC_REG(XR_RBC_B())), XR_RBC_SOURCE());
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_TIMEOUT_UNIT) {
@@ -608,14 +675,23 @@ XR_RBC_CASE(TASK_AWAIT_RAISE) {
     XR_RBC_REG(XR_RBC_A()) = 0;
     xrt_native_task_await_raise(task, result, XR_RBC_SOURCE());
 }
+/* A borrowed parameter's handle stays with the caller's owner. */
+XR_RBC_CASE(TASK_AWAIT_RAISE_BORROWED) {
+    XrtTaskResult guarded = stack->guarded_dependency;
+    stack->guarded_dependency = (XrtTaskResult){0};
+    xrt_native_task_await_raise_borrowed(guarded, XR_RBC_SOURCE());
+}
 XR_RBC_CASE(SLEEP) {
     uint32_t source = XR_RBC_SOURCE();
     rbc_cancel_point(module, stack, source);
     if (stack->sleep.ready) xrt_native_sleep_finish(&stack->sleep, source);
     else {
-        int64_t milliseconds;
-        memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_A()), sizeof(milliseconds));
-        xrt_native_sleep_park_begin(milliseconds, &stack->sleep, source);
+        if (XR_RBC_B()) xrt_native_yield_begin(&stack->sleep, source);
+        else {
+            int64_t milliseconds;
+            memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_A()), sizeof(milliseconds));
+            xrt_native_sleep_park_begin(milliseconds, &stack->sleep, source);
+        }
         if (stack->sleep.ready) {
             stack->scheduler = xrt_execution_tasks();
             stack->task_wait = stack->sleep.ready;
@@ -626,6 +702,14 @@ XR_RBC_CASE(SLEEP) {
     }
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(TASK_YIELD) {
+    uint32_t source = XR_RBC_SOURCE();
+    rbc_cancel_point(module,stack,source);
+    stack->task_wait = XRT_TASK_YIELD;
+    stack->task_wait_source = source;
+    frame->pc = pc;
+    return XR_RBC_OK;
+}
 XR_RBC_CASE(SLEEP_GUARD) {
     uint32_t source = XR_RBC_SOURCE();
     XrtSleepFailure failure = {0};
@@ -635,10 +719,13 @@ XR_RBC_CASE(SLEEP_GUARD) {
         stack->guarded_wait = stack->resuming_wait = false;
         stack->guarded_dependency = (XrtTaskResult){0};
     } else {
-        int64_t milliseconds;
-        memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_B()), sizeof(milliseconds));
-        failed = xrt_native_sleep_guard_park_begin(milliseconds, &stack->sleep, &failure,
-            rbc_task_cancel_masked(module, stack), source);
+        bool masked = rbc_task_cancel_masked(module, stack);
+        if (XR_RBC_C()) failed = xrt_native_yield_guard_begin(&stack->sleep, &failure, masked, source);
+        else {
+            int64_t milliseconds;
+            memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_B()), sizeof(milliseconds));
+            failed = xrt_native_sleep_guard_park_begin(milliseconds, &stack->sleep, &failure, masked, source);
+        }
         if (stack->sleep.ready) {
             stack->scheduler = xrt_execution_tasks();
             stack->task_wait = stack->sleep.ready;
@@ -664,6 +751,15 @@ XR_RBC_CASE(SLEEP_RAISE) {
 XR_RBC_CASE(TASK_BEGIN_CANCEL_UNWIND) {
     XR_RBC_REG(XR_RBC_A()) = !rbc_task_cancel_masked(module, stack) && xrt_native_task_begin_cancel_unwind(XR_RBC_SOURCE());
     XR_RBC_NEXT();
+}
+XR_RBC_CASE(TEST_BEGIN_DEADLINE_UNWIND) {
+    if (stack->depth != 1) return XR_RBC_INVALID;
+    XR_RBC_REG(XR_RBC_A()) = xrt_test_action_deadline_begin_unwind(XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(TEST_RAISE_DEADLINE) {
+    if (stack->depth != 1) return XR_RBC_INVALID;
+    xrt_test_action_deadline_raise();
 }
 XR_RBC_CASE(CHANNEL_SEND_RAISE) {
     if (!stack->values || !stack->values->top || stack->values->top->depth != stack->depth) return XR_RBC_INVALID;
@@ -724,7 +820,7 @@ XR_RBC_CASE(CALL) {
          stack->depth == stack->frame_capacity ||
          callee->cell_count > stack->cell_capacity - stack->cell_count ||
          callee->spill_count > stack->spill_capacity - stack->spill_count) &&
-        !xr_rbc_call_reserve(stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
+        !xr_rbc_call_reserve(module, stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
 #endif
     // Reserve may move every stack array. Rebind both cached pointers before
     // touching the new frame or its arguments, including on partial growth.
@@ -769,6 +865,28 @@ XR_RBC_CASE(CALLN) {
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_clock_process_cpu_nanos((uint32_t)id); break;
     case XR_RBC_NATIVE_CLOCK_MONOTONIC:
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_clock_monotonic_nanos((uint32_t)id); break;
+    case XR_RBC_NATIVE_SYS_THREAD_YIELD:
+        xrt_sys_thread_yield((uint32_t)id); break;
+    case XR_RBC_NATIVE_OS_CPU_COUNT:
+        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_os_cpu_count((uint32_t)id); break;
+    case XR_RBC_NATIVE_OS_TOTAL_MEMORY:
+        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_os_total_memory((uint32_t)id); break;
+    case XR_RBC_NATIVE_OS_FREE_MEMORY:
+        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_os_free_memory((uint32_t)id); break;
+    case XR_RBC_NATIVE_OS_GETPID:
+        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_os_getpid((uint32_t)id); break;
+    case XR_RBC_NATIVE_OS_PPID:
+        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_os_ppid((uint32_t)id); break;
+    case XR_RBC_NATIVE_OS_UPTIME:
+        XR_RBC_REG(XR_RBC_A()) = xr_rbc_float_bits(xrt_os_uptime((uint32_t)id)); break;
+    case XR_RBC_NATIVE_RUNTIME_FINALIZER_COUNT:
+        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_runtime_finalizer_count((uint32_t)id); break;
+    case XR_RBC_NATIVE_RUNTIME_LIVE_BYTES:
+        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_runtime_live_bytes((uint32_t)id); break;
+    case XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS:
+        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_runtime_live_objects((uint32_t)id); break;
+    case XR_RBC_NATIVE_RUNTIME_SHARED_BYTES:
+        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_runtime_shared_bytes((uint32_t)id); break;
     case XR_RBC_NATIVE_UTC_OFFSET_AT:
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_clock_utc_offset_at(xr_rbc_signed(XR_RBC_REG(XR_RBC_A() + 1)), (uint32_t)id); break;
 #define XR_MATH_RBC_INVOKE_1(name, base) \
@@ -811,7 +929,8 @@ XR_RBC_CASE(CALLN) {
 }
 XR_RBC_CASE(PACKAGE_CALL_I64) {
     const XrRbcPackageI64Entry *binding = xr_rbc_package_i64_binding(xr_rbc_module_code_owner(module), instruction >> 16);
-    if (XR_UNLIKELY(!binding || (binding->main_only && !xrt_native_task_is_main()))) return XR_RBC_INVALID;
+    if (XR_UNLIKELY(!binding || (binding->main_only && !xrt_native_task_is_main()) ||
+        (binding->pinned_only && !xrt_native_task_is_main() && !xrt_native_task_is_pinned()))) return XR_RBC_INVALID;
     uint32_t slot = XR_RBC_A();
     int64_t input = xr_rbc_signed(XR_RBC_REG(slot));
     XR_RBC_REG(slot) = (uint64_t)(binding->blocks ?

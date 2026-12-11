@@ -137,7 +137,7 @@ static void *sched_reporter(void *context) {
     XrtScheduler *s = context;
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
-    size_t capacity = m->started;
+    size_t capacity = m->started + m->pinned_threads;
     XrtBlockingReportRow *rows = xr_malloc(capacity * sizeof(*rows));
     if (!rows) xr_proc_self_abort(EXIT_FAILURE);
     const XrtSourceMap *map = m->loaned ? &m->loan.map : NULL;
@@ -213,7 +213,7 @@ static uint64_t sched_capacity(XrtScheduler *s, bool demand) {
         while (sched_work_visible(s) && sched_start_proc(s)) {}
         return SCHED_MONITOR_MIN_NS;
     }
-    if (!s->exit_on_blocking_exhaustion) return 0;
+    if (!s->owns_process) return 0;
     if (elapsed >= limits.exhausted_ns) sched_exhausted(s);
     return limits.exhausted_ns - elapsed;
 }
@@ -266,7 +266,7 @@ static void sched_report_cancels(XrtScheduler *s, const struct XrtCancelWatch *r
  * computation. With an idle runner about, that one is woken to take the
  * queue the step holds up. Otherwise, while work waits and no processor is
  * free, one more processor circulates until the step ends, at most one per
- * base processor. A step's start is the first sample that saw it, so a
+ * circulating base processor. A step's start is the first sample that saw it, so a
  * waiting task starts within the threshold and one monitor period. Returns
  * how soon to look again, or 0. */
 static uint64_t sched_monitor_long(XrtScheduler *s, bool halted) {
@@ -309,7 +309,7 @@ static uint64_t sched_monitor_long(XrtScheduler *s, bool halted) {
         }
         bool waiting = queued || sched_work_visible(s) || sched_proc_wanted(m);
         if (!waiting || atomic_load_explicit(&m->spinning, memory_order_relaxed) || !m->overflow_spare ||
-            atomic_load_explicit(&m->free_count, memory_order_relaxed) >
+            m->overflow_live >= m->proc_quota || atomic_load_explicit(&m->free_count, memory_order_relaxed) >
                 atomic_load_explicit(&m->wanted, memory_order_relaxed)) continue;
         sched_overflow_add(s, w);
     }
@@ -380,7 +380,7 @@ static bool sched_monitor_park(XrtScheduler *s) {
     unsigned vacant = atomic_load_explicit(&m->free_count, memory_order_seq_cst);
     if (idle + vacant != atomic_load_explicit(&m->proc_live, memory_order_seq_cst) ||
         atomic_load_explicit(&m->wanted, memory_order_seq_cst) ||
-        m->hold.post_owed) {
+        m->hold.post_owed || sched_monitor_owed(m)) {
         atomic_fetch_and_explicit(&m->monitor_sleep, (uint8_t)~(SCHED_MONITOR_PARKED | SCHED_MONITOR_DEEP),
             memory_order_relaxed);
         return false;
@@ -403,12 +403,29 @@ static bool sched_monitor_park(XrtScheduler *s) {
     return true;
 }
 
+/* Under the lock, when the count follows the CPU limit: once a second the
+ * limit is read again, outside the lock since that may read files, and the
+ * base processors in circulation follow it. A parked monitor reads nothing,
+ * and reads first when it wakes if a second has passed. */
+static void sched_monitor_quota(XrtScheduler *s) {
+    XrtSchedCore *m = s->core;
+    uint64_t now = xr_time_monotonic_ns();
+    if (!now || now - m->quota_read_ns < SCHED_QUOTA_NS) return;
+    m->quota_read_ns = now;
+    xrt_core_unlock(m);
+    XrOsCpuLimit cpus = s->cpu_limit();
+    xrt_core_lock(m);
+    sched_quota_follow(s, cpus);
+}
+
 static void *sched_monitor(void *context) {
     XrtScheduler *s = context;
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
     while (!atomic_load_explicit(&m->closing, memory_order_relaxed)) {
         atomic_fetch_add_explicit(&m->monitor_rounds, 1u, memory_order_relaxed);
+        if (sched_monitor_owed(m)) sched_monitor_pinned(s);
+        if (s->cpu_limit && m->proc_count >= 2) sched_monitor_quota(s);
         /* An eager call that opens after this sample missed it sets
          * SCHED_MONITOR_CALLS itself, which the sleep below keeps. */
         atomic_store_explicit(&m->monitor_sleep, 0u, memory_order_seq_cst);
@@ -433,6 +450,8 @@ static void *sched_monitor(void *context) {
         uint64_t wait = hint && hint < m->monitor_sleep_ns ? hint : m->monitor_sleep_ns;
         atomic_fetch_or_explicit(&m->monitor_sleep, (wait > 4 * SCHED_MONITOR_MIN_NS ? SCHED_MONITOR_DEEP : 0u) |
             (open ? SCHED_MONITOR_CALLS : 0u), memory_order_relaxed);
+        /* A request made while the lock was let go above is done first. */
+        if (sched_monitor_owed(m)) continue;
         sched_wait(m, &m->monitor, wait);
     }
     xrt_core_unlock(m);

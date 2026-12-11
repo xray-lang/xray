@@ -1,0 +1,12 @@
+// A coroutine-domain lock may suspend, so a thread body may not take one.
+import sys
+import sync
+
+fn run() {
+    const t = sys.Thread.spawn(fn() -> i64 {
+        return sync.Mutex<i64>(1).lock((v) => v)
+    })
+    print(t.join())
+}
+
+run()

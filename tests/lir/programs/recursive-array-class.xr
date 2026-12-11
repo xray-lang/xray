@@ -1,0 +1,26 @@
+enum Tree {
+    Label { text: string },
+    Children { children: Array<Tree> }
+}
+class Holder {
+    const children: Array<Tree>
+    init(children: Array<Tree>) { this.children = children }
+}
+fn show(tree: Tree) {
+    match (tree) {
+        Tree.Label { text } => print(text),
+        Tree.Children { children } => { for (child in children) { show(child) } },
+    }
+}
+fn exercise() {
+    var input: Array<Tree> = [Tree.Label { text: "inside" + "-owned" }]
+    const holder = Holder([Tree.Children { children: input }])
+    input.push(Tree.Label { text: "outside" })
+    var snapshot = holder.children
+    snapshot.push(Tree.Label { text: "snapshot" })
+    print(len(holder.children))
+    print(len(input))
+    print(len(snapshot))
+    for (child in snapshot) { show(child) }
+}
+exercise()

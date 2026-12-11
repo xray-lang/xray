@@ -1,0 +1,3 @@
+struct Root { value: f64 }
+const parts = JSON.parseWithRest<Root>("{\"value\":9223372036854775808,\"rest\":[{\"range\":9223372036854775808}]}")
+print(parts.value.value)

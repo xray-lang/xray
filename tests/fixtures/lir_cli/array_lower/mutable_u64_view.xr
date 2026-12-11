@@ -1,0 +1,33 @@
+enum Stop { AfterWrite }
+
+fn first(view: Slice<u64>) -> u64 {
+    return view[0]
+}
+
+fn store(view: MutSlice<u64>, value: u64) throws(Stop) {
+    view[0] = value
+    throw Stop.AfterWrite
+}
+
+fn verify() {
+    var values: Array<u64> = [3, 8, 11, 15]
+    const snapshot = copy values
+    const original: Slice<u64> = snapshot[1:3]
+    {
+        var view: MutSlice<u64> = values[1:3]
+        try {
+            store(view, 18446744073709551615)
+            assert(false)
+        } catch (reason: Stop) {
+            assertEqual(reason, Stop.AfterWrite)
+        }
+        print(len(view))
+        print(view[0] == 18446744073709551615)
+        view[1] = 4294967297
+    }
+    print(values[0] == 3 && values[3] == 15)
+    print(values[1] == 18446744073709551615 && values[2] == 4294967297)
+    print(first(original) == 8 && original[1] == 11)
+}
+
+verify()

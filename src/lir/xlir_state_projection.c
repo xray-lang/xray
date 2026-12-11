@@ -44,20 +44,23 @@ static XrLirValueLayoutStatus state_memory(XrtManagedStatus status) {
 static XrLirValueLayoutStatus state_key(const XrLirModule *module, const XrLirStateSlot *slot,
     XrLirValueLayoutKey *key) {
     XrLirType type = slot->payload;
-    bool supported = type >= XR_LIR_UNIT && type <= XR_LIR_F64;
+    bool supported = (type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
     if (type >= XR_LIR_TYPE_COUNT) {
         XrLirTypeView shape;
         if (xr_lir_type_view(module,type,&shape) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         supported = shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_NULLABLE ||
             shape.kind == XR_LIR_TYPE_FIXED_ARRAY || shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_CALLABLE ||
-            shape.kind == XR_LIR_TYPE_CLASS;
+            shape.kind == XR_LIR_TYPE_CLASS || shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP;
         if (shape.kind == XR_LIR_TYPE_SUM) {
             uint32_t size, alignment;
             supported = xr_lir_internal_state_payload(module, type, &size, &alignment);
         }
     }
-    if (!supported && type != XR_LIR_STRING && type != XR_LIR_ARRAY && type != XR_LIR_MAP_STRING_I64 &&
-        type != XR_LIR_SET_I64 && !xr_lir_atomic_handle(type) && !xr_lir_channel_endpoint(type))
+    if (xr_lir_internal_local_channel_type(module, type) ||
+        (xr_lir_internal_local_channel_type(module, slot->array_element) &&
+            !xr_lir_internal_state_byte_sender_array(module, slot->array_element, slot->mutable)) ||
+        (!supported && type != XR_LIR_STRING && type != XR_LIR_ARRAY && type != XR_LIR_MAP_STRING_I64 &&
+            type != XR_LIR_MAP_STRING_STRING && type != XR_LIR_SET_I64 && !xr_lir_atomic_handle(type) && !xr_lir_channel_endpoint(type)))
         return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
     *key = (XrLirValueLayoutKey){type,type == XR_LIR_ARRAY ? slot->array_element : 0,0};
     return XR_LIR_VALUE_LAYOUT_OK;

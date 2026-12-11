@@ -1,0 +1,65 @@
+var defaults = 0
+
+fn makeNote() -> string {
+    defaults = defaults * 10 + 1
+    return "湖"
+}
+
+export struct Detail {
+    code: i64
+    note: string? = makeNote()
+}
+
+fn fallbackDetail() -> Detail {
+    defaults = defaults * 10 + 2
+    return Detail{code: 8, note: "树"}
+}
+
+export struct Reading {
+    amount: f64
+    first: Detail = fallbackDetail()
+    extra: Detail?
+}
+
+export struct Hidden {
+    private id: i64
+}
+
+export struct Box<T> {
+    value: T
+}
+
+fn fallbackOptional() -> Detail? {
+    defaults = defaults * 10 + 3
+    return Detail{code: 11, note: null}
+}
+
+export struct Container {
+    child: Detail? = fallbackOptional()
+}
+
+export fn observedDefaults() -> i64 { return defaults }
+
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(unknown: policy, text: text)
+}
+
+export fn readDefault<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text)
+}
+
+export fn arrayReader(text: string) throws(JSON.ParseError) -> Array<Reading> {
+    return read<Array<Reading>>(text, JSON.UnknownFields.Ignore)
+}
+
+export fn recordReader(text: string) throws(JSON.ParseError) -> Reading {
+    return readDefault<Reading>(text)
+}
+
+export fn boxReader(text: string) throws(JSON.ParseError) -> Array<Box<i64?>> {
+    return readDefault<Array<Box<i64?>>>(text)
+}
+
+export fn containerReader(text: string) throws(JSON.ParseError) -> Array<Container> {
+    return readDefault<Array<Container>>(text)
+}

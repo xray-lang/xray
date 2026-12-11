@@ -1,0 +1,26 @@
+enum Fault { Rejected }
+struct Entry { label: string; value: i64 }
+
+fn checked(rows: Map<string, Entry>, fail: bool) throws(Fault) -> Map<string, Entry> {
+    if (fail) { throw Fault.Rejected }
+    return rows
+}
+
+fn verify() {
+    var original: Map<string, Entry> = {"key": Entry{label: "旧", value: 9007199254740993}}
+    original.set("next", Entry{label: "尾", value: 8})
+    const snapshot = try! checked(original, false)
+    var edited = snapshot
+    edited.set("key", Entry{label: "新", value: -9})
+    try {
+        const invalid = checked(edited, true)
+        print(len(invalid))
+    } catch (error: Fault) {
+        assertEqual(error, Fault.Rejected)
+        print(edited["key"].label)
+    }
+    print(original["key"].value)
+    print(snapshot["next"].label)
+    print(edited["key"].value)
+}
+verify()

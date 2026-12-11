@@ -1,0 +1,45 @@
+struct Detail<T> { value: T }
+struct Response {
+    id: i64
+    title: string
+    score: f64
+    detail: Detail<bool>
+    metadata: JSON.Object
+}
+
+fn show(result: Response?) {
+    if (result == null) {
+        print("absent")
+        return
+    }
+    const response = result!
+    print(response.id)
+    print(response.title)
+    print(response.score)
+    print(response.detail.value)
+    print(JSON.value(response.metadata))
+}
+
+fn verify() {
+    const raw = try! JSON.parseValue("{\"title\":\"雪\",\"metadata\":{\"opaque\":7},\"detail\":{\"value\":true},\"id\":7,\"score\":2.5}")
+    show(JSON.decode<Response>(raw))
+
+    const nestedExtra = try! JSON.parseObject("{\"title\":\"猫\",\"metadata\":{},\"detail\":{\"value\":false,\"other\":0},\"id\":9,\"score\":1.5}")
+    show(JSON.decodeObject<Response>(nestedExtra))
+    const ignored: Response? = JSON.decodeObject(unknown: JSON.UnknownFields.Ignore, value: nestedExtra)
+    show(ignored)
+    assertEqual(ignored!.id, 9)
+
+    const topExtra = try! JSON.parseValue("{\"title\":\"猫\",\"metadata\":{},\"detail\":{\"value\":false},\"id\":9,\"score\":1.5,\"other\":0}")
+    show(JSON.decode<Response>(topExtra, JSON.UnknownFields.Reject))
+
+    const wrong = try! JSON.parseValue("{\"title\":\"雪\",\"metadata\":{},\"detail\":{\"value\":true},\"id\":true,\"score\":2.5}")
+    show(JSON.decode<Response>(wrong))
+    const missing = try! JSON.parseValue("{\"title\":\"雪\",\"metadata\":{},\"detail\":{\"value\":true},\"score\":2.5}")
+    show(JSON.decode<Response>(missing, JSON.UnknownFields.Ignore))
+    show(JSON.decode<Response>(JSON.value(8)))
+
+    show(JSON.decode<Response>(raw))
+}
+
+verify()

@@ -1,0 +1,47 @@
+fn parse<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text)
+}
+
+fn observeInts(text: string) {
+    try {
+        const values = parse<Array<i64>>(text)
+        print(len(values))
+        for (var i = 0; i < len(values); i++) { print(values[i]) }
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+}
+
+fn observeFloats(text: string) {
+    try {
+        const values = parse<Array<f64>>(text)
+        print(len(values))
+        for (var i = 0; i < len(values); i++) { print(values[i]) }
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+}
+
+observeInts(" [ -9223372036854775808, 0, 9223372036854775807 ] \n")
+observeInts("[]")
+observeInts("[12,13,false]")
+observeInts("[12,13,[14]]")
+observeInts("[12,13,1.0]")
+observeInts("[12,13,1e0]")
+observeInts("[12,13,9223372036854775808]")
+observeInts("[12,13,-9223372036854775809]")
+observeInts("[12,false,]")
+observeInts("[12,1e+]")
+observeInts("{}")
+observeInts("[19]")
+
+observeFloats(" [ 1, 1.5, 2e0, -1e-400 ] \n")
+observeFloats("[]")
+observeFloats("[12,13,false]")
+observeFloats("[12,13,1e309]")
+observeFloats("[12,13,-1e309]")
+observeFloats("[12,false,]")
+observeFloats("[3.5]")
+
+const inferred: Array<i64> = try! JSON.parse(unknown: JSON.UnknownFields.Ignore, text: "[23]")
+print(inferred[0])

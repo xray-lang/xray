@@ -39,7 +39,7 @@ static const char optional_chain_source[]=
     " const flattened:i64?=nullableField?.value\n"
     " assert(flattened==7)\n"
     " ticks=0\n"
-    " try{const bad=(try failed())?.inner?.value;assert(bad==99)}catch(e:ChainError){assert(e==ChainError.Bad && ticks==1)}\n"
+    " try{const bad=(failed())?.inner?.value;assert(bad==99)}catch(e:ChainError){assert(e==ChainError.Bad && ticks==1)}\n"
     " return 42\n"
     "}\n"
     "export fn escape()->string?{return receiver(true)?.inner?.text}\n";

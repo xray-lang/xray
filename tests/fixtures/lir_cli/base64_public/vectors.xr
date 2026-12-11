@@ -1,0 +1,77 @@
+import base64
+import { Base64Alphabet, Base64DecodeOptions, Base64EncodeOptions, Base64Error, Base64PaddingPolicy } from base64
+
+fn vector(plain: string, encoded: string) {
+    assert(base64.encode(plain.bytes()) == encoded)
+    assert(base64.isValid(encoded))
+    const decoded = try! base64.decode(encoded)
+    assert(try! string.fromUtf8(decoded[:]) == plain)
+}
+
+fn verify() {
+    vector("", "")
+    vector("f", "Zg==")
+    vector("fo", "Zm8=")
+    vector("foo", "Zm9v")
+    vector("foob", "Zm9vYg==")
+    vector("fooba", "Zm9vYmE=")
+    vector("foobar", "Zm9vYmFy")
+
+    const input = Array<u8>([251, 255])
+    const enc = Base64EncodeOptions()
+    assert(base64.encode(input[:]) == "+/8=")
+    enc.alphabet = Base64Alphabet.UrlSafe
+    assert(base64.encode(input[:], enc) == "-_8=")
+    enc.padding = false
+    assert(base64.encode(input[:], enc) == "-_8")
+
+    const dec = Base64DecodeOptions()
+    assert(!base64.isValid("-_8=", dec))
+    dec.alphabet = Base64Alphabet.UrlSafe
+    assert(base64.isValid("-_8=", dec))
+    assert(!base64.isValid("-_8", dec))
+    dec.padding = Base64PaddingPolicy.Optional
+    assert(base64.isValid("-_8=", dec) && base64.isValid("-_8", dec))
+    dec.padding = Base64PaddingPolicy.Forbidden
+    assert(!base64.isValid("-_8=", dec) && base64.isValid("-_8", dec))
+    const decoded = try! base64.decode("-_8", dec)
+    assert(len(decoded) == 2 && decoded[0] == 251 && decoded[1] == 255)
+
+    var checksum = 0
+    for (var n = 0; n < 256; n++) {
+        var one = Array<u8>(1)
+        one[0] = n as u8
+        const encoded = base64.encode(one[:])
+        const view = encoded.bytes()
+        for (var j = 0; j < len(view); j++) {
+            checksum = (checksum * 257 + (view[j] as i64)) % 1000000007
+        }
+        const back = try! base64.decode(encoded)
+        assert(len(back) == 1 && back[0] == one[0])
+    }
+    // Expected digest from RFC 4648 encoding of each byte in Python.
+    assert(checksum == 544432900)
+    print("standard, URL-safe and all bytes")
+}
+
+fn reject(text: string) {
+    assert(!base64.isValid(text))
+    try {
+        base64.decode(text)
+        assert(false)
+    } catch (error: Base64Error) {
+        match (error) {
+            Base64Error.InvalidLength { length } => { print("length " + string(length)) },
+            Base64Error.InvalidByte { byteOffset, value } => { print("byte " + string(byteOffset) + " " + string(value as i64)) },
+            Base64Error.InvalidPadding { byteOffset } => { print("padding " + string(byteOffset)) },
+            Base64Error.NonCanonicalTrailingBits { byteOffset } => { print("trailing " + string(byteOffset)) },
+        }
+    }
+}
+
+verify()
+reject("A")
+reject("A!AA")
+reject("AA=A")
+reject("AB==")
+reject("AAB=")

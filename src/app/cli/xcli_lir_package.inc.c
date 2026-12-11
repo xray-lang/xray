@@ -269,7 +269,7 @@ static bool native_package_artifacts(XrCompileResources *resources, const XrCliN
     XrOsIoPolicy policy = xr_compile_io_policy(resources);
     const size_t image_limit = 16u * 1024u * 1024u;
     XtcHostToolchainRequest request = {.compiler = "/usr/bin/clang", .workspace_parent = "/private/tmp",
-        .timeout_ms = 30000, .output_limit = 1024 * 1024, .system_sdk = true};
+        .timeout_ms = NATIVE_TOOL_TIMEOUT_MS, .output_limit = 1024 * 1024, .system_sdk = true};
     bool okay = false;
     if (xr_os_io_read_regular_file(&policy, authorized->sources[0], image_limit,
             &verified.image, &verified.image_size) != XR_OS_IO_OK ||

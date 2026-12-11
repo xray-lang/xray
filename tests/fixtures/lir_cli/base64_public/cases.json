@@ -1,0 +1,7 @@
+{
+  "vectors": {
+    "exit": 0,
+    "stdout": "standard, URL-safe and all bytes\nlength 1\nbyte 1 33\npadding 2\ntrailing 1\ntrailing 2\n",
+    "stderr": ""
+  }
+}

@@ -82,7 +82,7 @@ export fn update(value: i64, up: bool) -> i64 {
 }
 
 export fn calculate(kind:i64, left:i64, right:i64) throws(Error)->i64 {
-    if (kind == 32) { return try alpha.failEvent<string>("error"+" payload") }
+    if (kind == 32) { return alpha.failEvent<string>("error"+" payload") }
     if (kind == 33) {
         try { patternFail(left) }
         catch (PatternFailure.Wrapped { inner:PatternInner.Leaf { code } }) { return code+right }
@@ -136,7 +136,7 @@ export fn calculate(kind:i64, left:i64, right:i64) throws(Error)->i64 {
     return hits
 }
 fn operand()->i64 { hits++; return hits }
-print(operand() - operand(), hits, try calculate(3, -7, 3), try calculate(4, -7, 3), -(-7))
+print(operand() - operand(), hits, calculate(3, -7, 3), calculate(4, -7, 3), -(-7))
 
 fn bitControl()->i64 {
     var bits = 85
@@ -218,8 +218,8 @@ export fn resumeText(flag:bool) throws(Error)->string {
     if (predicateText.lastIndexOf(predicatePause(expected)) != 0) { return "bad" }
     predicateText=expected
     if (predicateText.indexOf("!",searchStartPause()) != 2) { return "bad" }
-    if ((try typedResumedText(expected)) != expected) { return "bad" }
-    return try patternResumedText(expected)
+    if ((typedResumedText(expected)) != expected) { return "bad" }
+    return patternResumedText(expected)
 }
 
 export fn stackDepth(n:i64)->string {
@@ -787,7 +787,7 @@ fn typedFallthrough()->i64 {
     try {throw TypedOther.Bad} catch(e:TypedOther) {value=59}
     return value
 }
-print(try typedErrorValue<string>("typed"),typedSecond(),typedOrder(),typedUnmatched(),typedFallthrough())
+print(typedErrorValue<string>("typed"),typedSecond(),typedOrder(),typedUnmatched(),typedFallthrough())
 
 
 fn typedResumedText(text:string) throws(Error)->string {
@@ -876,11 +876,11 @@ fn patternFallthrough() throws(PatternFailure)->i64 {
     try { throw PatternFailure.Coded { code:127, text:"x" } } catch (PatternFailure.Coded { code }) { value=code }
     return value
 }
-const patternCaptured=try patternCapture()
-print(try patternUnit(),try patternRange(7),try patternRange(42),try patternRange(500),patternAlternative(0),patternAlternative(1),
-    patternAlternative(2),try patternNested(3),try patternNested(4),patternUnmatched(),try patternRethrow(),
+const patternCaptured=patternCapture()
+print(patternUnit(),patternRange(7),patternRange(42),patternRange(500),patternAlternative(0),patternAlternative(1),
+    patternAlternative(2),patternNested(3),patternNested(4),patternUnmatched(),patternRethrow(),
     patternGeneric<string>("generic","bad"),patternGeneric<i64>(103,0),patternGenericTag<string>("tag"),
-    try patternModule(),patternCaptured(),patternDead(),try patternFallthrough())
+    patternModule(),patternCaptured(),patternDead(),patternFallthrough())
 
 fn patternResumedText(text:string) throws(Error)->string {
     try { alpha.failEvent<string>(text) }
@@ -905,7 +905,7 @@ const conditionalBox=alpha.ConditionalBox<string>{value:"conditional"}
 const conditionalRead=conditionalBox.captured()
 const conditionalStatic=alpha.ConditionalBox<i64>.forward<string>
 print(conditionalForward<string>(conditionalBox),conditionalRead(),conditionalStatic("static",fn(item:string)->string{return "explicit"}),
-    alpha.ConditionalBox<i64>.forward<string>("default"),try conditionalError())
+    alpha.ConditionalBox<i64>.forward<string>("default"),conditionalError())
 
 import { readMeasure } from "./measure_reader"
 import { Meter, MeasureBox, Reading, ReadingBox } from "./measure_value"

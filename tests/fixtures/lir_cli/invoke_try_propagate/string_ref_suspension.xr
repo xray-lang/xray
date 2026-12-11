@@ -1,0 +1,13 @@
+enum Fault { Rejected }
+fn child() -> i64 { return 1 }
+fn append(value: ref string) throws(Fault) {
+    const task = go child()
+    const number = await task
+    value += string(number)
+}
+fn exercise() {
+    var text = "old"
+    try! append(ref text)
+    print(text)
+}
+exercise()

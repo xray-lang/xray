@@ -1,0 +1,87 @@
+import encoding
+import { HexError, Utf16DecodeOptions, Utf16EncodeOptions, Utf16Error } from encoding
+
+var published = "A\0é€😀"
+var other = "before"
+
+fn updateOther() {
+    other = "after"
+}
+
+fn reportModuleBytes() {
+    const bytes = published.bytes()
+    updateOther()
+    assert(encoding.utf8Valid(bytes))
+    print(encoding.hexEncode(bytes))
+}
+
+fn verify() {
+    const input = "A\0é€😀"
+    const le = encoding.utf16Encode(input)
+    assert(encoding.hexEncode(le[:]) == "41000000e900ac203dd800de")
+    assert(try! encoding.utf16Decode(le[:]) == input)
+    const enc = Utf16EncodeOptions()
+    enc.order = Endian.BE
+    const be = encoding.utf16Encode(input, enc)
+    assert(encoding.hexEncode(be[:]) == "0041000000e920acd83dde00")
+    const dec = Utf16DecodeOptions()
+    dec.order = Endian.BE
+    assert(try! encoding.utf16Decode(be[:], dec) == input)
+
+    const leBom = Array<u8>([255, 254, 65, 0])
+    assert(try! encoding.utf16Decode(leBom[:], dec) == "A")
+    const beBom = Array<u8>([254, 255, 0, 65])
+    assert(try! encoding.utf16Decode(beBom[:]) == "A")
+    dec.consumeBom = false
+    const littleWithBom = Array<u8>([255, 254, 65, 0])
+    const retained = try! encoding.utf16Decode(littleWithBom[:], dec)
+    assert(encoding.hexEncode(retained.bytes()) == "efbbbf41")
+
+    const invalid = Array<u8>([0xED, 0xA0, 0x80])
+    assert(!encoding.utf8Valid(invalid[:]))
+    assert(encoding.hexValid("0080Ff") && !encoding.hexValid("0G") && !encoding.hexValid("0"))
+    const raw = try! encoding.hexDecode("0080Ff")
+    assert(len(raw) == 3 && raw[0] == 0 && raw[1] == 128 && raw[2] == 255)
+    print("hex, UTF-8 and UTF-16")
+}
+
+fn rejectHex(text: string) {
+    try {
+        encoding.hexDecode(text)
+        assert(false)
+    } catch (error: HexError) {
+        match (error) {
+            HexError.OddLength { length } => { print("hex length " + string(length)) },
+            HexError.InvalidDigit { byteOffset, value } => { print("hex digit " + string(byteOffset) + " " + string(value as i64)) },
+        }
+    }
+}
+
+fn rejectUtf16(data: Slice<u8>) {
+    try {
+        encoding.utf16Decode(data)
+        assert(false)
+    } catch (error: Utf16Error) {
+        match (error) {
+            Utf16Error.OddByteLength { length } => { print("odd " + string(length)) },
+            Utf16Error.UnexpectedLowSurrogate { byteOffset, value } => { print("low " + string(byteOffset) + " " + string(value)) },
+            Utf16Error.MissingLowSurrogate { byteOffset, value } => { print("missing " + string(byteOffset) + " " + string(value)) },
+            Utf16Error.InvalidLowSurrogate { byteOffset, value } => { print("invalid " + string(byteOffset) + " " + string(value)) },
+        }
+    }
+}
+
+reportModuleBytes()
+published = "旧"
+reportModuleBytes()
+verify()
+rejectHex("0")
+rejectHex("0G")
+const odd = Array<u8>([0])
+const low = Array<u8>([65, 0, 0, 220])
+const missing = Array<u8>([0, 216])
+const invalid = Array<u8>([0, 216, 65, 0])
+rejectUtf16(odd[:])
+rejectUtf16(low[:])
+rejectUtf16(missing[:])
+rejectUtf16(invalid[:])

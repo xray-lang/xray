@@ -34,7 +34,14 @@ XR_FUNC void xr_xir_compile_generics_free(XrXirGeneric *generics, uint32_t funct
 XR_FUNC bool xr_xir_type_in_context(const XrXirModule *module, uint32_t function, XrXirType type);
 /* Constraint proof is independent of naming authority at a substitution site. */
 XR_FUNC XrXirStatus xr_xir_compile_type_constraints(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t function, XrXirType type, XrXirConstraint constraints);
+/* A deferred JSON value injection requires an ordinary binder with its own
+ * Encodable proof. Concrete injections use the existing folded arm check. */
+XR_FUNC XrXirStatus xr_xir_compile_json_encoding_bound(const XrXirCompileContext *,
+    const XrXirModule *, uint32_t function, XrXirType);
 XR_FUNC XrXirStatus xr_xir_compile_type_satisfies(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t function, XrXirType type, XrXirConstraint constraints);
+XR_FUNC XrXirStatus xir_compile_generic_call_with_reader(const XrXirCompileContext *context,
+    const XrXirModule *module, const XrXirConstruction *construction, uint32_t caller,
+    const XrXirInstruction *call, XrCompileRequestControl *control);
 XR_FUNC XrXirStatus xr_xir_compile_generic_call(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t caller, const XrXirInstruction *call);
 /* Requires a structurally verified module and a successful generic-call check. */
 XR_FUNC XrXirStatus xr_xir_compile_call_type_matches(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t caller, const XrXirInstruction *call, XrXirType type, XrXirType actual);

@@ -1,0 +1,9 @@
+export fn box<T: JSON.Encodable>(value: T) -> JSON.Value {
+    return JSON.value<T>(value)
+}
+export fn write<T: JSON.Encodable>(value: T) throws(JSON.EncodeError) -> string {
+    return JSON.stringify<T>(value)
+}
+export fn forward<T: JSON.Encodable>(value: T) throws(JSON.EncodeError) -> string {
+    return write<T>(value)
+}

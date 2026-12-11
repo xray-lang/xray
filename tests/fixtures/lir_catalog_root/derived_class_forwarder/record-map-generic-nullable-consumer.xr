@@ -1,0 +1,51 @@
+import {Entry, anchored, bare, defaults, read} from "./generic-forward"
+
+fn reject(input: string, error: JSON.ParseError) {
+    try {
+        const unexpected = read<Map<string, Entry>?>(input)
+        print(unexpected == null)
+        assert(false)
+    } catch (actual: JSON.ParseError) {
+        assertEqual(actual, error)
+        print(actual)
+    }
+}
+
+fn verify() {
+    const absent = try! anchored(" \t\r\nnull \n")
+    print(absent == null)
+    const empty = try! read<Map<string, Entry>?>("{}")
+    print(empty != null)
+    print(len(empty!))
+    reject("null false", JSON.ParseError.InvalidSyntax)
+    reject("\"null\"", JSON.ParseError.TypeMismatch)
+    reject("[]", JSON.ParseError.TypeMismatch)
+    reject("{\"x\":{\"number\":1},\"last\":{\"number\":false}}", JSON.ParseError.TypeMismatch)
+    reject("{\"x\":{\"number\":1},\"last\":{\"number\":9223372036854775808}}", JSON.ParseError.OutOfRange)
+    reject("{\"x\":{\"number\":1},\"\\u0078\":{\"number\":2}}", JSON.ParseError.DuplicateField)
+    reject("{\"x\":{\"number\":1},\"last\":{\"number\":2,\"other\":true}}", JSON.ParseError.UnknownField)
+    reject("{\"x\":{\"number\":1},\"last\":{\"rows\":null}}", JSON.ParseError.MissingField)
+    print(defaults())
+
+    const value = try! read<Map<string, Entry>?>(input:
+        "{\"湾\":{\"number\":9007199254740997,\"rows\":[[],[4]],\"unknown\":true},"
+        + "\"a\":{\"number\":-9,\"rows\":null,\"label\":\"江\"}}", policy: JSON.UnknownFields.Ignore)
+    const rows = value!
+    const keys = rows.keys()
+    print(keys[0])
+    print(keys[1])
+    print(rows["湾"].number)
+    print(rows["湾"].label)
+    print(rows["湾"].rows![1][0])
+    print(rows["a"].label)
+    print(rows["a"].rows == null)
+    print(defaults())
+
+    const ordinary = try! bare("{\"same\":{\"number\":3}}")
+    const direct = try! JSON.parse<Map<string, Entry>?>("{\"last\":{\"number\":5,\"label\":\"海\"}}")
+    print(ordinary["same"].number)
+    print(direct!["last"].label)
+    print(value!["湾"].rows![1][0])
+    print(defaults())
+}
+verify()

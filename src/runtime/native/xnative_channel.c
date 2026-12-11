@@ -41,6 +41,14 @@ typedef struct ChannelQueue {
     /* Where the channel was made, for diagnostics; zero when unknown. */
     uint32_t origin;
     XrtValueKind element_kind;
+    /* A stream fed by pump tasks keeps their handles under a lease. A pump
+     * that fails leaves a copy of its failure, under the lock and before it
+     * releases the sender, so every receive that reads the end sees it.
+     * Written once; failed_pump numbers the pump from one. */
+    void *pump_lease;
+    XrtTaskHandle *pumps;
+    uint32_t pump_count, failed_pump;
+    XrtExecutionFailure failure;
 } ChannelQueue;
 
 typedef struct ChannelEndpoint {
@@ -110,6 +118,7 @@ static void channel_end_close(ChannelEndpoint *end) {
         while (xr_channel_buffer_pop(&retired, &slot))
             xrt_value_drop(q->element, channel_slot(rows, q->stride, slot));
         xrt_managed_metadata_free_aligned(q->billing, rows, q->bytes, q->alignment);
+        xrt_runtime_shared_sync_remove(q->bytes);
     }
 }
 
@@ -119,10 +128,15 @@ static void channel_end_drop(XrtManagedHeader *header, void *unused) {
     ChannelQueue *q = end->queue;
     if (!q) return;
     channel_end_close(end);
+    xrt_runtime_shared_sync_remove(sizeof(*end));
     if (atomic_fetch_sub_explicit(&q->ends, 1, memory_order_acq_rel) == 1) {
         XrtBillingOwner *billing = q->billing;
+        xrt_execution_failure_drop(&q->failure);
+        xrt_sched_handles_release(q->pump_lease, q->pumps, q->pump_count);
+        if (q->pumps) xrt_managed_metadata_free(billing, q->pumps, (size_t)q->pump_count * sizeof(*q->pumps));
         xrt_value_plan_drop(q->element);
         xrt_managed_metadata_free(billing, q, sizeof(*q));
+        xrt_runtime_shared_sync_remove(sizeof(*q));
         xrt_billing_owner_drop(billing);
     }
 }
@@ -151,26 +165,106 @@ static ChannelEndpoint *channel_endpoint(XrtManagedHeader *header) {
         xrt_managed_layout_matches_static(header, &channel_end_spec) ? (ChannelEndpoint *)header : NULL;
 }
 
+/* The stream takes over the handles of the pumps that feed it, once. On
+ * failure they are released instead. */
+XR_FUNC XrtManagedStatus xrt_channel_stream_adopt(XrtManagedHeader *receiver, XrtScheduler *s,
+    const XrtTaskHandle *pumps, uint32_t count) {
+    ChannelEndpoint *end = channel_endpoint(receiver);
+    void *lease = NULL, *memory = NULL;
+    XrtManagedStatus status = end && !end->sender && end->queue && s && (pumps || !count) ?
+        XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    if (status == XRT_MANAGED_OK && count) status = xrt_sched_handles_lease(s, &lease);
+    if (status == XRT_MANAGED_OK && count)
+        status = xrt_managed_metadata_allocate(end->queue->billing, (size_t)count * sizeof(*pumps), &memory);
+    if (status == XRT_MANAGED_OK && count) {
+        memcpy(memory, pumps, (size_t)count * sizeof(*pumps));
+        ChannelQueue *q = end->queue;
+        channel_lock(q);
+        if (q->pumps) status = XRT_MANAGED_ARGUMENT;
+        else {
+            q->pump_lease = lease;
+            q->pumps = memory;
+            q->pump_count = count;
+        }
+        channel_unlock(q);
+        if (status == XRT_MANAGED_OK) return status;
+        xrt_managed_metadata_free(end->queue->billing, memory, (size_t)count * sizeof(*pumps));
+    }
+    if (s) for (uint32_t i = 0; i < count; ++i) (void)xrt_sched_unwind_release(s, pumps[i]);
+    xrt_sched_handles_release(lease, NULL, 0);
+    return status;
+}
+/* A pump leaves its failure before it releases the sender; the first stays.
+ * Without a copy the pump's own failure is still reported. */
+XR_FUNC void xrt_channel_stream_fail(XrtManagedHeader *sender, uint32_t pump, const XrtExecutionFailure *failure) {
+    ChannelEndpoint *end = channel_endpoint(sender);
+    if (!end || !end->sender || !end->queue || !pump || !failure) return;
+    XrtExecutionFailure copy = {0};
+    if (!xrt_execution_failure_copy(failure, &copy)) return;
+    ChannelQueue *q = end->queue;
+    channel_lock(q);
+    bool first = !q->failed_pump;
+    if (first) {
+        q->failure = copy;
+        q->failed_pump = pump;
+    }
+    channel_unlock(q);
+    if (!first) xrt_execution_failure_drop(&copy);
+}
+/* A receive that read the end of a stream whose pump failed raises that
+ * failure, which then counts as observed. A receiver closed by its own side
+ * did not read the end. Once the sender side is closed the record is stable.
+ * Collecting fills empty with a copy, and reports a failed copy. */
+static bool channel_stream_failure(ChannelQueue *q, XrtExecutionFailure *empty, bool *copied) {
+    channel_lock(q);
+    uint32_t failed = q->sender_closed ? q->failed_pump : 0;
+    XrtTaskHandle pump = failed && failed <= q->pump_count ? q->pumps[failed - 1] : 0;
+    void *lease = q->pump_lease;
+    channel_unlock(q);
+    if (XR_LIKELY(!failed)) return false;
+    if (pump) xrt_sched_handles_observe(lease, pump);
+    *copied = xrt_execution_failure_copy(&q->failure, empty);
+    return true;
+}
+XR_FUNC XrtStatus xrt_channel_stream_deliver(XrtExec *exec, XrtExecutionFailure *owned, bool copied, uint32_t source) {
+    if (!copied) return xrt_fail_managed(exec, XRT_MANAGED_REFCOUNT, source);
+    return xrt_fail_rethrow_take(exec, owned);
+}
+static XrtStatus channel_stream_end(XrtExec *exec, ChannelQueue *q, uint32_t source) {
+    XrtExecutionFailure copy = {0};
+    bool copied = false;
+    if (!channel_stream_failure(q, &copy, &copied)) return XRT_STATUS_OK;
+    return xrt_channel_stream_deliver(exec, &copy, copied, source);
+}
+XR_FUNC XrtStatus xrt_channel_stream_end(XrtExec *exec, XrtManagedHeader *receiver, uint32_t source) {
+    ChannelEndpoint *end = channel_endpoint(receiver);
+    return end && !end->sender && end->queue ? channel_stream_end(exec, end->queue, source) : XRT_STATUS_OK;
+}
+
+XR_FUNC const XrtValuePlan *xrt_channel_endpoint_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
+    if (!xrt_managed_layout_matches_static(owner, &channel_end_spec)) return NULL;
+    const ChannelEndpoint *end = (const ChannelEndpoint *)owner;
+    XrtValueKind element = xrt_value_channel_element(kind, end->sender);
+    return end->queue && end->queue->element_kind == element ? end->queue->element : NULL;
+}
+
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
-    if ((kind != XRT_VALUE_SENDER_I64 && kind != XRT_VALUE_RECEIVER_I64) || !xrt_managed_layout_matches_static(owner,&channel_end_spec)) return NULL;
-    const ChannelEndpoint *end=(const ChannelEndpoint *)owner;
-    return end->sender==(kind==XRT_VALUE_SENDER_I64) && end->queue &&
-        end->queue->element_kind == XRT_VALUE_I64 ? end->queue->element : NULL;
+    return kind == XRT_VALUE_SENDER_I64 || kind == XRT_VALUE_RECEIVER_I64 ?
+        xrt_channel_endpoint_plan(owner, kind) : NULL;
+}
+
+XR_FUNC bool xrt_channel_byte_sender_owned_by(const XrtManagedHeader *owner, const XrtBillingOwner *billing) {
+    return billing && xrt_channel_endpoint_plan(owner, XRT_VALUE_SENDER_ARRAY_U8) &&
+        ((const ChannelEndpoint *)owner)->queue->billing == billing;
 }
 
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_string_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
-    if ((kind != XRT_VALUE_SENDER_STRING && kind != XRT_VALUE_RECEIVER_STRING) ||
-        !xrt_managed_layout_matches_static(owner, &channel_end_spec)) return NULL;
-    const ChannelEndpoint *end = (const ChannelEndpoint *)owner;
-    if (end->sender != (kind == XRT_VALUE_SENDER_STRING) || !end->queue ||
-        end->queue->element_kind != XRT_VALUE_STRING) return NULL;
-    return end->queue->element;
+    return kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING ?
+        xrt_channel_endpoint_plan(owner, kind) : NULL;
 }
 
 XR_FUNC bool xrt_channel_endpoint_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
-    if (kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING)
-        return xrt_channel_endpoint_string_plan(owner,kind) != NULL;
-    return xrt_channel_endpoint_i64_plan(owner,kind)!=NULL;
+    return xrt_channel_endpoint_plan(owner, kind) != NULL;
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_types_init(XrtBillingOwner *owner, XrtChannelTypes *empty) {
@@ -246,6 +340,9 @@ XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *types, XrtValueP
     ChannelEndpoint *rx = (ChannelEndpoint *)pair.receiver;
     tx->queue = q; tx->sender = true;
     rx->queue = q;
+    /* A complete channel owns two endpoints, one queue and its row buffer.
+     * Messages and waiter or scheduler storage have independent owners. */
+    xrt_runtime_shared_sync_add(sizeof(*tx) + sizeof(*rx) + sizeof(*q) + bytes);
     *empty = pair;
     return XRT_MANAGED_OK;
 }

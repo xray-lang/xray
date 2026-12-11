@@ -1,0 +1,135 @@
+import {orderedRate, emptyRate, lookup, projected, checkedRate, numericKey, collectRates, selectedRate, rateSet, packedRates, RateTable, rateTable, RateSelection, projectedRates, samplePacket, relaySamples, forwardRows, Fault} from "std/time/plain_map"
+
+fn run() {
+    const infinity = f64.tryParse("1e400")!
+    const nan = infinity - infinity
+    const table = orderedRate(12.25)
+    const empty = emptyRate()
+    print(len(empty))
+    print(len(table))
+    print(table.keys()[0])
+    print(table.keys()[1])
+    print(table.keys()[2])
+    print(table.keys()[3])
+    print(table.keys()[4])
+    const values = projected(table)
+    print(values[0])
+    print(1.0 / values[1] == -infinity)
+    print(values[2])
+    print(values[3])
+    print(values[4] != values[4])
+    print(table["正无穷"])
+    print(table["负无穷"])
+    print(table["非数"] != table["非数"])
+    print(1.0 / table["负零"] == -infinity)
+    print(lookup(table, "有限")!)
+    print(1.0 / lookup(table, "负零")! == -infinity)
+    print(lookup(table, "absent") == null)
+    print(table.containsKey("非数"))
+    print(table.containsKey("absent"))
+    const landed = try! checkedRate(9.5, false)
+    try {
+        const unused = checkedRate(3.5, true)
+        print(len(unused))
+    } catch (error: Fault) {
+        print(error == Fault.Stop)
+    }
+    print(landed["有限"])
+    const keys = ["二", "一", "二"]
+    var local = Map<string, f64>()
+    local.set("先", -0.0)
+    const original = local
+    local.set("先", 0.0)
+    local.set("末", nan)
+    try {
+        local.set(numericKey(keys, 3), -infinity)
+    } catch (error: Fault) {
+        print(error == Fault.Stop)
+    }
+    print(len(original))
+    print(1.0 / original["先"] == -infinity)
+    print(len(local))
+    print(1.0 / local["先"] == infinity)
+    print(local["末"] != local["末"])
+    const collected = try! collectRates(keys, [1.25, -0.0, infinity])
+    print(collected.keys()[0])
+    print(collected["二"])
+    print(1.0 / collected["一"] == -infinity)
+    const present: Map<string, f64>? = try! selectedRate(-0.0, true, false)
+    print(1.0 / present!["chosen"] == -infinity)
+    const absent: Map<string, f64>? = try! selectedRate(1.0, false, false)
+    print(absent == null)
+    try {
+        const unwanted = selectedRate(4.0, true, true)
+        print(unwanted == null)
+    } catch (error: Fault) {
+        print(error == Fault.Stop)
+    }
+    print(1.0 / present!["chosen"] == -infinity)
+    const live = rateSet("字段", table, present)
+    const missing = rateSet("空", table, null)
+    print(live.label)
+    print(live.required["有限"])
+    print(1.0 / live.selected!["chosen"] == -infinity)
+    print(missing.selected == null)
+    print(live.required.keys()[0])
+    print(table["有限"])
+    var measured = Map<string, f64>()
+    measured.set("initial", -0.0)
+    measured.set("reading", 2.25)
+    const snapshot = packedRates(measured, 18)
+    measured.set("initial", 0.0)
+    measured.set("extra", 3.5)
+    const (saved, generation) = snapshot
+    print(generation)
+    print(saved.keys()[0])
+    print(saved["reading"])
+    print(1.0 / saved["initial"] == -infinity)
+    print(1.0 / measured["initial"] == infinity)
+    print(saved.containsKey("extra"))
+    const object = rateTable(measured)
+    var copy = object.rates
+    copy.set("reading", nan)
+    print(object.rates.keys()[0])
+    print(object.rates["reading"])
+    print(copy["reading"] != copy["reading"])
+    print(len(RateTable(empty).rates))
+    print(RateSelection(null).rates == null)
+    const selected = RateSelection(measured)
+    const kept = projectedRates(measured)
+    measured.set("reading", 11.5)
+    print(selected.rates!["reading"])
+    print(kept!["reading"])
+    print(measured["reading"])
+    print(len(projectedRates(empty)!))
+    var samples = [-0.0, 1.25]
+    const packet = samplePacket(samples, 88)
+    const (retainedSamples, revision) = relaySamples(packet)
+    samples[0] = 0.0
+    samples[1] = 7.5
+    print(revision)
+    print(1.0 / retainedSamples[0] == -infinity)
+    print(retainedSamples[1])
+    print(samples[1])
+    const (emptySamples, lastRevision) = relaySamples(samplePacket(Array<f64>(), 89))
+    print(len(emptySamples))
+    print(lastRevision)
+
+    var first = [-0.0, 1.25]
+    var rows: Array<Array<f64>> = [first]
+    const savedRows = forwardRows(rows)
+    rows.push([2.5])
+    first[0] = 0.0
+    var selectedRow = rows[0]
+    selectedRow[1] = 7.5
+    print(len(savedRows))
+    print(len(rows))
+    print(1.0 / savedRows[0][0] == -infinity)
+    print(1.0 / first[0] == infinity)
+    print(savedRows[0][1])
+    print(selectedRow[1])
+    print(rows[1][0])
+    const emptyRows: Array<Array<f64>> = []
+    print(len(forwardRows(emptyRows)))
+}
+run()

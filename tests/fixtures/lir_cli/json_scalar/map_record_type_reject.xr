@@ -1,0 +1,3 @@
+const extras: Map<string, i64> = {"extra": 7}
+const parts = JSON.WithRest<i64>{value: 4, rest: extras}
+print(parts.value)

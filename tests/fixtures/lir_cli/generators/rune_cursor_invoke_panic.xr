@@ -1,0 +1,14 @@
+enum Failure { Rejected }
+
+fn checkpoint() throws(Failure) {
+    throw Failure.Rejected
+}
+
+fn resume() throws(Failure) {
+    const cursor = "Aé🙂".runes()
+    print(string(cursor.next()))
+    print(cursor.hasNext())
+    checkpoint()
+    print(string(cursor.next()))
+}
+try! resume()

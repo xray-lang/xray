@@ -46,7 +46,7 @@ typedef struct {
     uint8_t *role;        /* flat instruction roles */
     uint32_t *source;     /* flat: the chain owner a round-trip instruction stands for */
     uint32_t *parent;     /* union-find over values; zero marks a non-chain value */
-    uint8_t *borrowed;    /* incoming parameters and immutable module reads */
+    uint8_t *borrowed;    /* chains that must keep their ordinary representation */
     uint8_t *uses;        /* per root: held operations or round trips exist */
     uint8_t *mutated;     /* per root: a round trip mutates the chain */
     uint8_t *implicit;    /* block parameters an edge fills itself, like an invoke result */
@@ -207,6 +207,14 @@ static void hold_block(Hold *c, uint32_t block) {
             hold_round_trip(c, block, view.instruction_count, n, &v);
             continue;
         }
+        /* An invoke terminates the block. Its array arguments must stay
+         * unheld through the selected edge, which transfers their owners. */
+        if (v.op == XR_LIR_INVOKE) {
+            for (uint32_t a = 0; a < v.operand_count; ++a) {
+                uint32_t value = v.operands[a];
+                if (c->parent[value] && !c->text[value]) c->borrowed[hold_find(c, value)] = 1;
+            }
+        }
         int operation = hold_array_operation(c, &v);
         if ((operation == XR_LIR_ARRAY_OP_GET || operation == XR_LIR_ARRAY_OP_LEN) && v.operand_count &&
             c->parent[v.operands[0]]) {
@@ -229,8 +237,14 @@ static void hold_block(Hold *c, uint32_t block) {
             uint32_t offset = xr_lir_edge_parameter_offset(&v, e);
             for (uint32_t p = 0; p < offset; ++p) c->implicit[target.parameters[p]] = 1;
             for (uint32_t a = 0; a < v.edges[e].argument_count; ++a) {
-                c->explicit[target.parameters[offset + a]] = 1;
-                hold_union(c, v.edges[e].arguments[a], target.parameters[offset + a]);
+                uint32_t argument = v.edges[e].arguments[a];
+                uint32_t parameter = target.parameters[offset + a];
+                /* Invoke landings transfer or retire ordinary owners. Keep
+                 * forwarded chains unheld so their drops need no unhold. */
+                if (v.op == XR_LIR_INVOKE && c->parent[argument])
+                    c->borrowed[hold_find(c, argument)] = 1;
+                c->explicit[parameter] = 1;
+                hold_union(c, argument, parameter);
             }
         }
     }

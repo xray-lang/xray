@@ -1,0 +1,16 @@
+import parallel
+
+nosuspend fn stateFor(lane: i64) -> i64 {
+    return lane + 10
+}
+
+nosuspend fn mapState(state: i64, index: i64) -> i64 {
+    return state
+}
+
+nosuspend fn divide(left: i64, right: i64) -> i64 {
+    return right / left + 1
+}
+
+const plan = try! parallel.Plan<i64>(parallel.Options(2), stateFor)
+print(try! plan.reduce(0..1024, 0, mapState, divide))

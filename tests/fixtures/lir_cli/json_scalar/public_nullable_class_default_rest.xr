@@ -1,0 +1,53 @@
+var defaultsRun: i64 = 0
+var constructorsRun: i64 = 0
+
+@derive(JSON)
+class Item {
+    title: string
+    init(title: string) {
+        constructorsRun += 1
+        this.title = title + "!"
+    }
+}
+
+fn defaultItem() -> Item? {
+    defaultsRun += 1
+    return Item("雪")
+}
+
+fn defaultLabel() -> string? {
+    defaultsRun += 10
+    return "label"
+}
+
+struct Row {
+    item: Item? = defaultItem()
+    empty: Item? = null
+    label: string? = defaultLabel()
+    finish: i64
+}
+
+fn verify() {
+    const omitted = JSON.parseWithRest<Row>("{\"finish\":7,\"trace\":[true,null]}")
+    print(omitted.value.item!.title)
+    assert(omitted.value.empty == null)
+    assert(omitted.value.label! == "label")
+    print(JSON.value(omitted.rest))
+    print(defaultsRun)
+    print(constructorsRun)
+
+    const withNull = JSON.parseWithRest<Row>("{\"item\":null,\"empty\":null,\"label\":null,\"finish\":8,\"trace\":9}")
+    assert(withNull.value.item == null)
+    assert(withNull.value.empty == null)
+    assert(withNull.value.label == null)
+    print(defaultsRun)
+    print(constructorsRun)
+
+    const result = JSON.parseWithRest<Row>("{\"item\":{\"title\":\"猫\"},\"empty\":{\"title\":\"西\"},\"label\":\"supplied\",\"finish\":3}")
+    print(result.value.item!.title)
+    print(result.value.empty!.title)
+    assert(result.value.label! == "supplied")
+    print(defaultsRun)
+    print(constructorsRun)
+}
+verify()

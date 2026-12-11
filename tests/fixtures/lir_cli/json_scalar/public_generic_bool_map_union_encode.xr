@@ -1,0 +1,33 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+
+fn compare(value: string | Map<string, bool>) {
+    const direct = try! JSON.stringify(value)
+    assertEqual(direct, try! forward(value))
+    assertEqual(direct, try! write(box(value)))
+    if (value is string) { print(value) }
+    else { print(value["雪"]) }
+    print(direct)
+}
+
+fn afterFailure(value: Map<string, bool> | string) {
+    try {
+        const failed = JSON.stringify(f64.tryParse("1e400")!)
+        print(failed)
+        assert(false)
+    } catch (error: JSON.EncodeError) {
+        print(error == JSON.EncodeError.NonFiniteNumber)
+    }
+    print(try! forward(value))
+}
+
+fn verify() {
+    var flags: Map<string, bool> = {"雪": false, "开": true}
+    const original: string | Map<string, bool> = flags
+    flags.set("雪", true)
+    flags.set("later", false)
+    compare(original)
+    compare("雪" + "印")
+    compare(flags)
+    afterFailure(original)
+}
+verify()

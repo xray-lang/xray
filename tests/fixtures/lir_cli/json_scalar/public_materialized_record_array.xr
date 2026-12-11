@@ -1,0 +1,74 @@
+import {Entry, readRows, readOptionalRows, findRows, findOptionalRows, requireRows, requireOptionalRows,
+    defaultsUsed, animalsBuilt} from "./materialized_record_array_reader"
+
+struct Empty {}
+var policyCalls = 0
+
+fn ignore() -> JSON.UnknownFields {
+    policyCalls += 1
+    return JSON.UnknownFields.Ignore
+}
+
+fn verify(root: JSON.Object) {
+    const value = JSON.value(root)
+    assert(readRows(root["late"]) == null)
+    assert(readRows(root["wrongNull"], JSON.UnknownFields.Ignore) == null)
+    assert(readRows(root["unknown"]) == null)
+    assert(findRows(value, ["wrongArm"]) == null)
+    assert(JSON.decodeObject<Array<Entry>>(root) == null)
+    assert(len(readRows(root["empty"])!) == 0)
+    assert(len(JSON.decode<Array<Empty>>(root["emptyRows"])!) == 2)
+    print(defaultsUsed())
+    print(animalsBuilt())
+
+    const explicitNull = readOptionalRows(root["nil"])
+    assert(explicitNull != null)
+    assert(explicitNull! == null)
+    assert(readOptionalRows(root["wrongArm"]) == null)
+    const pathNull = findOptionalRows(root, ["nil"])
+    assert(pathNull != null)
+    assert(pathNull! == null)
+    assert(findOptionalRows(root, ["absent"]) == null)
+    assert(findOptionalRows(root, ["wrongArm"]) == null)
+    assert((try! requireOptionalRows(value, ["nil"])) == null)
+
+    const rows = try! requireOptionalRows(value, ["some"])
+    assert(rows != null)
+    assert(len(rows!) == 2)
+    print(rows![0].child.note!)
+    print(rows![0].animal!.age)
+    print(rows![1].child.note!)
+    print(rows![1].maybe!.note!)
+    print(defaultsUsed())
+    print(animalsBuilt())
+
+    try {
+        const discarded = requireRows(value, ["late"])
+        print(len(discarded))
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("late mismatch")
+    }
+    try {
+        const discarded = requireOptionalRows(value, ["absent"])
+        print(discarded != null)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("absent")
+    }
+    print(rows![0].animal!.age)
+    print(defaultsUsed())
+    print(animalsBuilt())
+    const ignored = readRows(root["unknown"], ignore())!
+    print(ignored[0].index)
+    print(ignored[0].child.note!)
+    print(policyCalls)
+    const direct = findRows(value, ["supplied"])!
+    print(direct[0].child.note!)
+    const optional = findOptionalRows(root, ["supplied"])!!
+    print(optional[0].child.required)
+    print(defaultsUsed())
+    print(animalsBuilt())
+}
+
+verify(try! JSON.parseObject("{\"some\":[{\"index\":1,\"animal\":{\"age\":4}},{\"index\":2,\"child\":{\"required\":7},\"maybe\":{\"required\":8}}],\"late\":[{\"index\":1,\"animal\":{\"age\":4}},{\"index\":2,\"child\":{\"required\":false}}],\"wrongNull\":[{\"index\":1,\"animal\":{\"age\":4}},{\"index\":2,\"child\":null}],\"unknown\":[{\"index\":9,\"extra\":true}],\"wrongArm\":{\"index\":2},\"nil\":null,\"empty\":[],\"emptyRows\":[{},{}],\"supplied\":[{\"index\":5,\"child\":{\"required\":15,\"note\":\"雪\"}}]}"))

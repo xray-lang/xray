@@ -1,0 +1,14 @@
+const config: JSON.Object = {"global": 41}
+fn copy(value: JSON.Object) -> JSON.Object {
+    const copied: JSON.Object = {...value, "delta": 1}
+    return copied
+}
+fn apply(transform: fn(JSON.Object) -> JSON.Object, value: JSON.Object) -> JSON.Object {
+    return transform(value)
+}
+fn exercise() {
+    const rebuilt = apply(copy, config)
+    print(rebuilt["global"])
+    print(rebuilt["delta"])
+}
+exercise()

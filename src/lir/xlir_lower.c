@@ -29,14 +29,18 @@
 #include "../xir/xxir_types.h"
 #include "../xir/xxir_data_union.h"
 #include "../xir/xxir_json_domain.h"
+#include "../xir/xxir_json_codec_selection.h"
+#include "../xir/xxir_implementation_verify.h"
 #include "../xir/xxir_type_description.h"
 #include "../xir/xxir_class_cycles.h"
 #include "../xir/xxir_class_method_internal.h"
 #include "../xir/xxir_compile_memory.h"
 #include "../xir/xxir_effect_contract_internal.h"
+#include "../xir/xxir_local_errors.h"
 #include "../xir/xxir_class_hierarchy_internal.h"
 #include "../xir/xxir_map.h"
 #include "../xir/xxir_operand_roles.h"
+#include "../xir/xxir_parallel_auth.h"
 #include "shared/xr_atomic_order.h"
 #include "../xir/xxir_closure_placement.h"
 #include "../xir/xxir_lexical.h"
@@ -45,17 +49,25 @@
 #include "../xir/xxir_io_native.h"
 #include "../xir/xxir_os_native.h"
 #include "../xir/xxir_native_callable.h"
+#include "../xir/xxir_view_types_internal.h"
+#include "../xir/xxir_view_roots_internal.h"
+#include "../xir/xxir_construction_internal.h"
 #include "../xir/xxir_target.h"
 #include "../xir/xxir_task_result.h"
 #include "../shared/xnative_host_leaf.h"
 #include "../base/xchecks.h"
 #include "../base/xhash.h"
 #include "../base/xmalloc.h"
+#include "../base/xplatform.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 typedef struct LowerRecordFrame LowerRecordFrame;
+typedef struct LowerJsonEncoder {
+    XrLirFunction function;
+    bool required;
+} LowerJsonEncoder;
 typedef struct LowerByteLength {
     uint32_t consumer, receiver;
     uint8_t uses;
@@ -69,6 +81,7 @@ typedef struct LowerCatchPlan {
     XrXirType *types;
     XrXirInstruction *branches;
     uint32_t *predecessors;
+    XrXirType *remainders;
 } LowerCatchPlan;
 typedef struct LowerClassCall {
     uint32_t callee, receiver;
@@ -87,15 +100,17 @@ typedef struct LowerClassCallPlan {
     bool planned;
 } LowerClassCallPlan;
 
-/* A function error bound's class, cached per constructed type. FIELD is an
- * enum whose own shape is admitted but a field is neither a scalar nor a String.
- * UNION is an error union whose members are all PLAIN. */
+/* Cache the reporting shape of each constructed error type. Plain errors
+ * contain scalar or String fields. Structured errors also admit ordinary
+ * diagnostic Classes. A union uses only reportable members. */
 typedef enum LowerErrorKind {
-    LOWER_ERROR_UNKNOWN, LOWER_ERROR_PLAIN, LOWER_ERROR_OTHER, LOWER_ERROR_FIELD, LOWER_ERROR_UNION,
+    LOWER_ERROR_UNKNOWN, LOWER_ERROR_PLAIN, LOWER_ERROR_OTHER, LOWER_ERROR_FIELD,
+    LOWER_ERROR_STRUCTURED, LOWER_ERROR_UNION,
 } LowerErrorKind;
 
 typedef struct Lower {
     const XrLirLowerRequest *request;
+    XirViewRootResolver *pointer_roots;
     const XrXirModule *source;
     XrLirModule *module;
     XrLirType *constructed_types;
@@ -114,24 +129,32 @@ typedef struct Lower {
     LowerOptionalErrorBlock **optional_errors;
     LowerCatchPlan *catch_errors;
     uint8_t *cleanup_leaves;
-    XrLirType owned_i64_cell, owned_map_cell, json_scalar;
+    XrLirType owned_i64_cell, owned_map_cell, json_scalar, json_map, buffer_storage, buffer_pointer, readonly_pointer;
     XrLirFunction *functions, print, print_string, clocks[4];
     /* Per Checked function: consuming twin and LOWER_FORMAL_* per formal. */
     XrLirFunction *consuming;
     uint8_t **consumed;
     XrLirFunction nullable_equal[XR_LIR_STRING + 1], math_lerp;
+    XrXirType json_scalar_array_element[XR_XIR_JSON_ARM_COUNT];
+    XrLirFunction json_scalar_array[XR_XIR_JSON_ARM_COUNT];
+    XrLirType json_scalar_map_type[XR_XIR_JSON_ARM_COUNT];
+    XrLirFunction json_scalar_map[XR_XIR_JSON_ARM_COUNT];
+    LowerJsonEncoder *json_branch_encoders;
     uint32_t math_lerp_source;
+    const XrLirTestBinding *deadline_roles;
+    uint32_t deadline_role_count;
     uint8_t *active;
     uint32_t *queue, queued;
     uint32_t function, block, instruction;
     XrLirStatus status;
     XrLirLowerFailure *failure;
     uint32_t *module_order, *initializer_owner;
-    XrXirType *initializer_errors;
+    XrLirType *initializer_errors;
     uint8_t *active_modules;
     uint32_t initialization_count;
+    XrLirFunction *checked_append_targets;
     XrLirStateLayout state_layout;
-    uint32_t *state_slots, **module_cells, *initializer_tasks;
+    uint32_t *state_slots, **module_cells, *script_locals;
     uint8_t *state_required, *worker_modes;
     bool prints, string_prints, arrays, views, displays, string_appends, ranges, scalar_bindings, maps;
     bool strict_utf8, lossy_utf8;
@@ -180,15 +203,18 @@ typedef struct LowerTaskPredecessor {
     bool multiple;
 } LowerTaskPredecessor;
 
+enum { LOWER_TASK_TEMPORARY = 1, LOWER_TASK_CONSUMING_AWAIT, LOWER_TASK_FIRST_SLOT };
+
 typedef struct LowerFunction {
     Lower *owner;
     const XrXirFunction *source;
     XrLirFunction function;
     bool local_tasks;
     uint32_t *array_task_release, *array_task_resume;
-    uint8_t *array_task_temporary;
+    uint16_t *task_lifetimes;
     LowerTaskPredecessor *task_predecessors;
     bool consuming; /* the body is the twin that adopts its consumed formals */
+    bool managed_append; /* borrows formal zero and returns the private managed status */
     XrLirBlock *blocks, *exits;
     XrLirBlock active_entry;
     XrLirValue *values, *states, *current, *frame_cells;
@@ -197,8 +223,12 @@ typedef struct LowerFunction {
     XrLirValue state;
     XrLirType *cell_types, *cell_elements;
     uint32_t *cell_for, *phis, *order, *stack, *next;
+    /* Module slot -> the entry's local cell that carries a script-local
+     * Iterator across blocks, UINT32_MAX for any other slot. */
+    uint32_t *slot_cells;
     uint8_t *reachable, *use, *define, *live;
-    uint8_t *literal_uses, *string_updates, *scope_reference_uses;
+    uint8_t *deadline_checks;
+    uint8_t *local_uses, *string_updates, *scope_reference_uses;
     uint32_t value_count, cell_count, ordered, frame_cell_count, retired_value_count;
     LowerArrayCells array_cells;
     LowerLexical lexical;
@@ -216,6 +246,15 @@ static bool lower_string_borrow(LowerFunction *, uint32_t, XrLirValue *);
 static bool lower_map_borrow(LowerFunction *, uint32_t, XrLirValue *);
 static bool lower_view_store(LowerFunction *, uint32_t, XrLirValue);
 static bool lower_value(LowerFunction *, uint32_t, XrLirValue *);
+static XrLirType lower_iterator_type(const Lower *, XrXirType);
+static bool lower_generator_body(const Lower *, uint32_t);
+static XrLirType lower_generator_element(const Lower *, uint32_t);
+static bool lower_iterator_pull(XrXirOp);
+static bool lower_iterator_cleanup_helper(const Lower *, uint32_t);
+static bool lower_region_capture(const LowerFunction *, uint32_t, uint32_t);
+static bool lower_registered_capture(const LowerFunction *, uint32_t, XrLirValue);
+static bool lower_iterator_frontier(const Lower *, const XrXirFunction *, uint32_t);
+static bool lower_generator_admit(Lower *, const XrXirFunction *, const XrXirInstruction *);
 static bool lower_directory_cells(LowerFunction *, uint32_t, XrLirBlock, XrLirSource);
 
 static XrLirType lower_constructed_type(const Lower *c, XrXirType type) {
@@ -224,13 +263,15 @@ static XrLirType lower_constructed_type(const Lower *c, XrXirType type) {
         id - XR_XIR_CONSTRUCTED_TYPE_BASE < c->source->types->count
         ? c->constructed_types[id - XR_XIR_CONSTRUCTED_TYPE_BASE] : XR_LIR_TYPE_INVALID;
 }
-static bool lower_is_fieldless_error_enum(const Lower *, XrXirType);
+static bool lower_is_fieldless_nominal_enum(const Lower *, XrXirType);
 
+/* A handle's physical type is its result lane. An observer rebuilds a
+ * worker's business error from its variant ordinal, so only a fieldless
+ * error enum crosses a task. */
 static XrLirType lower_task_type(const Lower *c, XrXirType type) {
     const XrXirTypeNode *task = xr_xir_type_node(c->source->types, type);
-    if (task && task->kind == XR_XIR_TYPE_TASK && task->element == XR_XIR_UNIT &&
-        task->result != XR_XIR_NEVER && lower_is_fieldless_error_enum(c,task->result)) return XR_LIR_TASK_UNIT_ERROR;
-    if (task && task->kind == XR_XIR_TYPE_TASK && task->result == XR_XIR_NEVER) {
+    if (task && task->kind == XR_XIR_TYPE_TASK &&
+        (task->result == XR_XIR_NEVER || lower_is_fieldless_nominal_enum(c,task->result))) {
         if (task->element == XR_XIR_I64) return XR_LIR_TASK_I64;
         if (task->element == XR_XIR_UNIT) return XR_LIR_TASK_UNIT;
         if (task->element == XR_XIR_STRING) return XR_LIR_TASK_STRING;
@@ -239,19 +280,39 @@ static XrLirType lower_task_type(const Lower *c, XrXirType type) {
     }
     return XR_LIR_TYPE_INVALID;
 }
+/* The fieldless business error a read of TaskResult.Error rebuilds, or zero. */
+static XrXirType lower_task_result_error(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    XrXirTaskResultType outcome = {0};
+    if (op->op != XR_XIR_ENUM_GET || op->immediate != XR_XIR_TASK_RESULT_ERROR || op->args[1] ||
+        !xr_xir_task_result_type_info(c->source->types, xr_xir_operand_type(f, op->args[0]), &outcome) ||
+        !lower_is_fieldless_nominal_enum(c, outcome.error)) return XR_XIR_UNIT;
+    return outcome.error;
+}
+static XrXirType lower_task_error(const Lower *c, XrXirType type) {
+    const XrXirTypeNode *task = xr_xir_type_node(c->source->types, type);
+    return task && task->kind == XR_XIR_TYPE_TASK ? task->result : XR_XIR_NEVER;
+}
+static XrXirType lower_origin_error(const Lower *, const XrXirFunction *, const XrXirInstruction *);
 static XrLirType lower_array_element(const Lower *c, XrXirType type) {
     if (!xr_xir_type_is_array(c->source->types, type)) return XR_LIR_TYPE_INVALID;
     XrXirType element = xr_xir_array_element(c->source->types, type);
     XrLirType task = lower_task_type(c, element);
-    if (task) return (task == XR_LIR_TASK_ARRAY_I64 || task == XR_LIR_TASK_UNIT_ERROR) ? XR_LIR_TYPE_INVALID : task;
-    XrLirType owned = lower_constructed_type(c, element);
-    if (xr_lir_inline_array_ordinal(c->module, owned)) return owned;
+    if (task) {
+        /* A stored handle loses the go that names its worker's error. */
+        const XrXirTypeNode *node = xr_xir_type_node(c->source->types, element);
+        return task == XR_LIR_TASK_ARRAY_I64 || node->result != XR_XIR_NEVER ? XR_LIR_TYPE_INVALID : task;
+    }
+    XrLirType inline_element = element == XR_XIR_JSON_VALUE ? c->json_scalar : lower_constructed_type(c, element);
+    if (xr_lir_inline_array_ordinal(c->module, inline_element)) return inline_element;
     switch (element) {
+    case XR_XIR_BOOL: return XR_LIR_I1;
     case XR_XIR_I64: return XR_LIR_I64;
     case XR_XIR_STRING: return XR_LIR_STRING;
     case XR_XIR_U8: return XR_LIR_U8;
+    case XR_XIR_U32: return XR_LIR_U32;
     case XR_XIR_U64: return XR_LIR_U64;
     case XR_XIR_F64: return XR_LIR_F64;
+    case XR_XIR_RUNE: return XR_LIR_RUNE;
     default: return XR_LIR_TYPE_INVALID;
     }
 }
@@ -265,11 +326,11 @@ static bool lower_managed_type(const Lower *c, XrLirType type) {
     return xr_lir_block_owner_type(c->module, type);
 }
 static XrLirOp lower_retain_operation(XrLirType type) {
-    return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ? XR_LIR_VALUE_RETAIN : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_RETAIN :
+    return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) || xr_lir_iterator_handle(type) ? XR_LIR_VALUE_RETAIN : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_RETAIN :
         xr_lir_map_element(type) ? XR_LIR_MAP_RETAIN : type == XR_LIR_SET_I64 ? XR_LIR_SET_RETAIN : XR_LIR_STRING_RETAIN;
 }
 static XrLirOp lower_drop_operation(XrLirType type) {
-    return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ? XR_LIR_VALUE_DROP : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_DROP :
+    return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) || xr_lir_iterator_handle(type) ? XR_LIR_VALUE_DROP : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_DROP :
         xr_lir_map_element(type) ? XR_LIR_MAP_DROP : type == XR_LIR_SET_I64 ? XR_LIR_SET_DROP : XR_LIR_STRING_DROP;
 }
 static bool lower_map_type(const Lower *c, XrXirType type) {
@@ -277,10 +338,31 @@ static bool lower_map_type(const Lower *c, XrXirType type) {
         xr_xir_map_key(c->source->types, type) == XR_XIR_STRING &&
         xr_xir_map_element(c->source->types, type) == XR_XIR_I64;
 }
+static bool lower_bool_map_type(const Lower *c, XrXirType type) {
+    return xr_xir_json_string_map_type(c->source->types, type, XR_XIR_BOOL);
+}
+static bool lower_f64_map_type(const Lower *c, XrXirType type) {
+    return xr_xir_json_string_map_type(c->source->types, type, XR_XIR_F64);
+}
 static bool lower_string_map_type(const Lower *c, XrXirType type) {
     return xr_xir_type_is_map(c->source->types, type) &&
         xr_xir_map_key(c->source->types, type) == XR_XIR_STRING &&
         xr_xir_map_element(c->source->types, type) == XR_XIR_STRING;
+}
+static bool lower_json_map_type(const Lower *c, XrXirType type) {
+    return xr_xir_type_is_map(c->source->types, type) &&
+        xr_xir_map_key(c->source->types, type) == XR_XIR_STRING &&
+        xr_xir_map_element(c->source->types, type) == XR_XIR_JSON_VALUE;
+}
+static XrXirType lower_record_map_row(const Lower *c, XrXirType type) {
+    const XrXirTypes *types = c->source->types;
+    if (!xr_xir_type_is_map(types, type) || xr_xir_map_key(types, type) != XR_XIR_STRING) return XR_XIR_UNIT;
+    XrXirType row = xr_xir_map_element(types, type);
+    return xr_xir_type_is_struct(types, row) ? row : XR_XIR_UNIT;
+}
+static bool lower_local_map_type(const Lower *c, XrXirType type) {
+    return lower_string_map_type(c, type) || lower_bool_map_type(c, type) || lower_f64_map_type(c, type) ||
+        lower_record_map_row(c, type) != XR_XIR_UNIT;
 }
 static bool lower_set_type(const Lower *c,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
@@ -293,21 +375,36 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
     if (atomic == XR_XIR_BOOL) return XR_LIR_ATOMIC_BOOL;
     XrLirType handle = lower_task_type(c, type);
     if (handle) return handle;
+    handle = lower_iterator_type(c, type);
+    if (handle) return handle;
     if (xr_xir_type_is_sender(c->source->types, type) || xr_xir_type_is_receiver(c->source->types, type)) {
         bool sender = xr_xir_type_is_sender(c->source->types, type);
         XrXirType element = xr_xir_channel_element(c->source->types, type);
         if (element == XR_XIR_I64) return sender ? XR_LIR_SENDER_I64 : XR_LIR_RECEIVER_I64;
         if (element == XR_XIR_STRING) return sender ? XR_LIR_SENDER_STRING : XR_LIR_RECEIVER_STRING;
+        if (lower_array_element(c, element) == XR_LIR_U8)
+            return sender ? XR_LIR_SENDER_ARRAY_U8 : XR_LIR_RECEIVER_ARRAY_U8;
     }
     if (type == XR_XIR_JSON_VALUE) return c->json_scalar;
+    if (type == XR_XIR_BUFFER_STORAGE) return c->buffer_storage;
+    const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
+    if (node && node->element == XR_XIR_U8) {
+        if (node->kind == XR_XIR_TYPE_MUT_PTR) return c->buffer_pointer;
+        if (node->kind == XR_XIR_TYPE_PTR) return c->readonly_pointer;
+    }
     XrLirType owned = lower_constructed_type(c, type);
-    if (owned) return owned;
+    if (owned && !xr_lir_array_inner_element(c->module, owned)) return owned;
     if (lower_set_type(c,type))return XR_LIR_SET_I64;
     if(xr_xir_type_is_cell(c->source->types,type) && lower_set_type(c,xr_xir_cell_element(c->source->types,type)))return XR_LIR_SET_I64_CELL;
     if (lower_map_type(c, type)) return XR_LIR_MAP_STRING_I64;
     if (lower_string_map_type(c, type)) return XR_LIR_MAP_STRING_STRING;
+    if (lower_bool_map_type(c, type)) return XR_LIR_MAP_STRING_BOOL;
+    if (lower_f64_map_type(c, type)) return XR_LIR_MAP_STRING_F64;
+    if (lower_json_map_type(c, type)) return c->json_map;
     if (xr_xir_type_is_cell(c->source->types, type) &&
         lower_map_type(c, xr_xir_cell_element(c->source->types, type))) return XR_LIR_MAP_STRING_I64_CELL;
+    if (xr_xir_type_is_cell(c->source->types, type) &&
+        lower_json_map_type(c, xr_xir_cell_element(c->source->types, type))) return XR_LIR_MAP_JSON_CELL;
     if (lower_array_element(c, type)) return XR_LIR_ARRAY;
     if (xr_xir_type_is_cell(c->source->types, type) &&
         xr_lir_internal_array_family(lower_array_element(c, xr_xir_cell_element(c->source->types, type))) != UINT32_MAX)
@@ -318,10 +415,14 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
         xr_xir_cell_element(c->source->types, type) == XR_XIR_I64) return XR_LIR_I64_CELL;
     if (type == XR_XIR_UNIT)
         return XR_LIR_UNIT;
+    if (type == XR_XIR_RUNE)
+        return XR_LIR_RUNE;
     if (type == XR_XIR_I64)
         return XR_LIR_I64;
     if (type == XR_XIR_U8)
         return XR_LIR_U8;
+    if (type == XR_XIR_U32)
+        return XR_LIR_U32;
     if (type == XR_XIR_U64)
         return XR_LIR_U64;
     /* Narrow scalars and their bit operations preserve the exact width.
@@ -352,7 +453,6 @@ static XrLirType lower_pod_element(const Lower *c, XrXirType type) {
     case XR_XIR_I16: return XR_LIR_I16;
     case XR_XIR_I32: return XR_LIR_I32;
     case XR_XIR_U16: return XR_LIR_U16;
-    case XR_XIR_U32: return XR_LIR_U32;
     case XR_XIR_F32: return XR_LIR_F32;
     default: return lower_type(c, type);
     }
@@ -521,6 +621,43 @@ static bool lower_receive_enum_sum(Lower *, XrXirType);
 #include "xlir_lower_callable_types.inc.c"
 #include "xlir_lower_record_types.inc.c"
 
+/* A missing Array carrier can have a finite source type but no value plan:
+ * trace the checked Array<Enum> edges to distinguish an indirect cycle.
+ * This walk runs only after physical admission failed and never interns types. */
+static bool lower_missing_sum_field(Lower *c, XrXirType owner, XrXirType field) {
+    const XrXirTypes *types = c->source->types;
+    XrXirType first = xr_xir_array_element(types, field);
+    if (!xr_xir_type_is_enum(types, owner) || !xr_xir_type_is_enum(types, first))
+        return lower_unsupported(c, "enum payload field type");
+    XrXirType *pending = lower_alloc(c, types->count, sizeof(*pending));
+    bool *visited = lower_alloc(c, types->count, sizeof(*visited));
+    if (!pending || !visited) { xr_free(pending); xr_free(visited); return false; }
+    uint32_t count = 1;
+    pending[0] = first;
+    visited[(uint32_t)first - XR_XIR_CONSTRUCTED_TYPE_BASE] = true;
+    bool backedge = false;
+    const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
+    for (uint32_t i = 0; i < count && !backedge; ++i) {
+        XrXirTypeDescription description = {0};
+        if (xr_xir_compile_type_description(context, types, pending[i], &description) != XR_XIR_OK)
+            break;
+        for (uint32_t f = 0; f < description.field_count; ++f) {
+            XrXirFieldDescription member = {0};
+            if (!lower_record_member(c, &description, f, &member)) {
+                xr_free(visited); xr_free(pending); return false;
+            }
+            XrXirType target = xr_xir_array_element(types, member.type);
+            if (target == owner) { backedge = true; break; }
+            if (!xr_xir_type_is_enum(types, target)) continue;
+            uint32_t index = (uint32_t)target - XR_XIR_CONSTRUCTED_TYPE_BASE;
+            if (!visited[index]) { visited[index] = true; pending[count++] = target; }
+        }
+    }
+    xr_free(visited);
+    xr_free(pending);
+    return lower_unsupported(c, backedge ? "recursive enum payload requires an indirect value plan" :
+        "enum payload field type");
+}
 /* Only owner-free scalar payload fields are admitted in this phase. The tag
  * selects a variant field range; no payload leaf owns a reference yet. The
  * admitted carriers are the scalars ordinary instructions carry and every
@@ -529,10 +666,10 @@ static bool lower_receive_enum_sum(Lower *, XrXirType);
  * anything makes the sum an owner; construction moves each such field in and
  * a read borrows it, so a payload is never admitted here and then fails on
  * its first constant or read. */
-static bool lower_sum_payload_carrier(Lower *c, XrXirType type, XrLirType *output, XrLirType *element) {
+static bool lower_sum_payload_carrier(Lower *c, XrXirType owner, XrXirType type, XrLirType *output, XrLirType *element) {
     if (!lower_receive_type(c, type)) return false;
     XrLirType carrier = lower_type(c, type);
-    if (!carrier) return lower_unsupported(c, "enum payload field type");
+    if (!carrier) return lower_missing_sum_field(c, owner, type);
     *element = XR_LIR_TYPE_INVALID;
     if (carrier >= XR_LIR_TYPE_COUNT) {
         XrLirTypeView shape;
@@ -548,7 +685,7 @@ static bool lower_sum_payload_carrier(Lower *c, XrXirType type, XrLirType *outpu
     switch (carrier) {
     case XR_LIR_I1: case XR_LIR_I8: case XR_LIR_I16: case XR_LIR_I32: case XR_LIR_I64:
     case XR_LIR_U8: case XR_LIR_U16: case XR_LIR_U32: case XR_LIR_U64:
-    case XR_LIR_F32: case XR_LIR_F64:
+    case XR_LIR_F32: case XR_LIR_F64: case XR_LIR_RUNE:
     case XR_LIR_STRING: case XR_LIR_MAP_STRING_I64: case XR_LIR_MAP_STRING_STRING: case XR_LIR_SET_I64:
         *output = carrier; return true;
     case XR_LIR_ARRAY:
@@ -587,10 +724,19 @@ static bool lower_receive_data_union_sum(Lower *c, XrXirType type) {
     XrLirRecordField *fields = lower_alloc(c, count, sizeof(*fields));
     XrLirSumVariant *variants = lower_alloc(c, count, sizeof(*variants));
     if (!fields || !variants) { xr_free(fields); xr_free(variants); return false; }
+    XrLirType collection = XR_LIR_TYPE_INVALID;
+    if (count == 2 && node->parameters[0].type == XR_XIR_STRING) {
+        XrXirType member = node->parameters[1].type;
+        if (xr_xir_json_scalar_map_element(c->source->types, member) != XR_XIR_UNIT)
+            collection = lower_type(c, member);
+    }
     bool good = true;
     for (uint32_t p = 0; p < count && good; ++p) {
         XrLirType carrier = XR_LIR_TYPE_INVALID, element = XR_LIR_TYPE_INVALID;
-        if (!lower_sum_payload_carrier(c, node->parameters[p].type, &carrier, &element)) { good = false; break; }
+        XrXirType member = node->parameters[p].type;
+        if (member == XR_XIR_RUNE) carrier = XR_LIR_RUNE;
+        else if (p == 1 && xr_lir_collection_union_map_type(collection)) carrier = collection;
+        else if (!lower_sum_payload_carrier(c, type, member, &carrier, &element)) { good = false; break; }
         fields[p] = (XrLirRecordField){.type = carrier, .array_element = element};
         variants[p] = (XrLirSumVariant){.field_begin=p,.field_count=1};
     }
@@ -618,41 +764,67 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
     if ((field_count && !fields) || !variants) { xr_free(fields); return false; }
     XrXirTaskResultType task_result = {0};
     bool observation = xr_xir_task_result_type_info(c->source->types, type, &task_result);
-    bool error = c->error_types && c->error_types[index]==LOWER_ERROR_PLAIN;
-    bool named = error || (!field_count && !description.instance->argument_count);
+    bool unit_success = observation && task_result.element == XR_XIR_UNIT;
+    LowerErrorKind kind = c->error_types ? (LowerErrorKind)c->error_types[index] : LOWER_ERROR_UNKNOWN;
+    bool error = kind == LOWER_ERROR_PLAIN || kind == LOWER_ERROR_STRUCTURED;
+    bool recursive_array = false;
+    for (uint32_t f = 0; f < field_count; ++f) {
+        XrXirFieldDescription member = {0};
+        if (!lower_record_member(c, &description, f, &member)) { xr_free(fields); xr_free(variants); return false; }
+        if (xr_xir_type_is_array(c->source->types, member.type) &&
+            xr_xir_array_element(c->source->types, member.type) == type) recursive_array = true;
+    }
+    if (recursive_array && (!lower_inline_array_enum(c, type, true) || error || description.instance->argument_count)) {
+        xr_free(fields); xr_free(variants);
+        return lower_unsupported(c, "enum payload field type");
+    }
+    bool named = recursive_array || error || (!field_count && !description.instance->argument_count);
     bool good = true;
+    uint32_t physical_fields = 0;
     for (uint32_t v = 0; v < description.variant_count && good; ++v) {
         XrXirNominalVariant variant = description.variants[v];
         if (variant.field_begin > field_count || variant.field_count > field_count - variant.field_begin) {
             good = lower_unsupported(c, "enum variant payload range is not resolved");
             break;
         }
-        variants[v] = (XrLirSumVariant){.field_begin=variant.field_begin,.field_count=variant.field_count,
+        /* The Checked sum retains the Success value field. Unit has one
+         * inhabitant and needs only its variant tag in the value image. */
+        uint32_t stored = unit_success && v == XR_XIR_TASK_RESULT_SUCCESS ? 0 : variant.field_count;
+        variants[v] = (XrLirSumVariant){.field_begin=physical_fields,.field_count=stored,
             .name=named ? variant.name.bytes : NULL,.name_length=named ? variant.name.length : 0};
-        for (uint32_t f = 0; f < variant.field_count && good; ++f) {
+        for (uint32_t f = 0; f < stored && good; ++f) {
             XrXirFieldDescription member = {0};
             if (!lower_record_member(c, &description, variant.field_begin + f, &member)) { good = false; break; }
             XrLirType carrier = XR_LIR_TYPE_INVALID, element = XR_LIR_TYPE_INVALID;
             if (observation && member.type == XR_XIR_ERROR) carrier = XR_LIR_ERASED_ERROR;
             else if (observation && member.type == XR_XIR_PANIC_INFO) carrier = XR_LIR_PANIC_INFO;
-            else if (!lower_sum_payload_carrier(c, member.type, &carrier, &element)) { good = false; break; }
-            if (error && carrier != XR_LIR_STRING && lir_pod_scalar(carrier) >= XR_POD_SCALAR_COUNT) {
+            else if (recursive_array && xr_xir_type_is_array(c->source->types, member.type) &&
+                xr_xir_array_element(c->source->types, member.type) == type) carrier = XR_LIR_ARRAY;
+            else if (!lower_sum_payload_carrier(c, type, member.type, &carrier, &element)) { good = false; break; }
+            if (error && carrier != XR_LIR_STRING && lir_pod_scalar(carrier) >= XR_POD_SCALAR_COUNT &&
+                !(kind == LOWER_ERROR_STRUCTURED && xr_lir_class_payload(c->module,carrier,NULL))) {
                 good = lower_unsupported(c,"error enum field other than a scalar or String"); break;
             }
-            fields[variant.field_begin + f] = (XrLirRecordField){.type=carrier,.array_element=element,
-                .name=error ? member.name.bytes : NULL,.name_length=error ? member.name.length : 0};
+            fields[physical_fields++] = (XrLirRecordField){.type=carrier,.array_element=element,
+                .name=(error || recursive_array) ? member.name.bytes : NULL,
+                .name_length=(error || recursive_array) ? member.name.length : 0};
         }
     }
     if (good && named) {
         XrLirRecordIdentity identity={.module=description.module.bytes,.module_length=description.module.length,
             .name=description.name.bytes,.name_length=description.name.length,
             .exported=description.definition ? description.definition->exported : description.identity->exported};
-        good = lower_build(c, error ? xr_lir_error_sum_type(c->module,&identity,fields,field_count,variants,
-            description.variant_count,&c->constructed_types[index]) :
-            xr_lir_internal_payloadless_enum_type(c->module,&identity,variants,
-                description.variant_count,&c->constructed_types[index]));
+        if (recursive_array) {
+            good = lower_build(c, xr_lir_internal_recursive_array_sum(c->module, &identity, fields, physical_fields,
+                variants, description.variant_count, &c->constructed_types[index]));
+        } else {
+            good = lower_build(c, error ? xr_lir_error_sum_type(c->module,&identity,fields,physical_fields,variants,
+                description.variant_count,&c->constructed_types[index]) :
+                xr_lir_internal_payloadless_enum_type(c->module,&identity,variants,
+                    description.variant_count,&c->constructed_types[index]));
+        }
     } else if (good) {
-        good = lower_build(c,xr_lir_sum_type(c->module,fields,field_count,variants,
+        good = lower_build(c,xr_lir_sum_type(c->module,fields,physical_fields,variants,
             description.variant_count,&c->constructed_types[index]));
     }
     xr_free(fields); xr_free(variants);
@@ -680,17 +852,81 @@ static bool lower_receive_error_union(Lower *c, XrXirType type, const XrXirTypeN
     xr_free(members);
     return good;
 }
+static bool lower_receive_json_map(Lower *c) {
+    c->maps = true;
+    return c->json_map || (lower_receive_type(c, XR_XIR_JSON_VALUE) &&
+        lower_build(c, xr_lir_json_map_type(c->module, c->json_scalar, &c->json_map)));
+}
+
+static bool lower_receive_nested_array(Lower *c, XrXirType inner) {
+    if (lower_constructed_type(c, inner)) return true;
+    if (!lower_receive_type(c, inner)) return false;
+    if (!c->constructed_types)
+        c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
+    if (!c->constructed_types) return false;
+    XrLirType *element = &c->constructed_types[(uint32_t)inner - XR_XIR_CONSTRUCTED_TYPE_BASE];
+    return lower_build(c, xr_lir_intern_array_element(c->module, lower_array_element(c, inner), element)) &&
+        lower_build(c, xr_lir_require_inline_array_element(c->module, *element));
+}
+
 /* Only admitted payloads and signatures receive physical type identities.
  * An unused source descriptor cannot change the retained program's frontier. */
+static bool lower_receive_buffer_carrier(Lower *c, uint32_t storage, const char *name, size_t length, XrLirType *type) {
+    const XrLirRecordIdentity identity = {.module=XR_NATIVE_BUFFER_STORAGE_MODULE,
+        .module_length=sizeof(XR_NATIVE_BUFFER_STORAGE_MODULE) - 1,.name=name,.name_length=(uint32_t)length,
+        .native_id=storage};
+    return *type || lower_build(c, xr_lir_internal_named_class_type(c->module,
+        &identity, NULL, 0, XR_LIR_TYPE_INVALID, type));
+}
 static bool lower_receive_type(Lower *c, XrXirType type) {
-    XrLirType array_task = lower_array_element(c, type);
-    if (xr_lir_task_type(array_task)) {
-        uint32_t family = xr_lir_internal_array_family(array_task);
+    XrLirType array_element = lower_array_element(c, type);
+    c->module->needs_bool_array |= array_element == XR_LIR_I1;
+    c->module->needs_rune_array |= array_element == XR_LIR_RUNE;
+    c->module->needs_u32_array |= array_element == XR_LIR_U32;
+    if (xr_lir_task_handle(array_element)) {
+        uint32_t family = xr_lir_internal_array_family(array_element);
         c->module->task_array_families[family - XR_LIR_ARRAY_VALUE_FAMILIES] = true;
     }
     if (type == XR_XIR_JSON_VALUE)
         return c->json_scalar || lower_build(c, xr_lir_internal_json_scalar_type(c->module, &c->json_scalar));
+    if (type == XR_XIR_BUFFER_STORAGE)
+        return lower_receive_buffer_carrier(c, XR_NATIVE_DECLARATION_BUFFER_STORAGE,
+            XR_NATIVE_BUFFER_STORAGE_NAME, sizeof(XR_NATIVE_BUFFER_STORAGE_NAME) - 1, &c->buffer_storage);
+    if (lower_json_map_type(c, type)) return lower_receive_json_map(c);
+    XrXirType nested = xir_json_nested_scalar_array_element(c->source->types, type);
+    if (nested) return lower_receive_nested_array(c, nested);
+    XrXirType map_cell = xr_xir_cell_element(c->source->types, type);
+    if (xr_xir_type_is_class(c->source->types, map_cell)) {
+        if (lower_constructed_type(c, type)) return true;
+        if (!lower_receive_type(c, map_cell) || !c->constructed_types) return false;
+        return lower_build(c, xr_lir_class_ref_type(c->module, lower_type(c, map_cell),
+            &c->constructed_types[type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
+    }
+    if (lower_local_map_type(c, map_cell)) {
+        if (lower_constructed_type(c, type)) return true;
+        if (!lower_receive_type(c, map_cell)) return false;
+        if (!c->constructed_types)
+            c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
+        if (!c->constructed_types) return false;
+        return lower_build(c, xr_lir_local_map_binding_type(c->module, lower_type(c, map_cell),
+            &c->constructed_types[type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
+    }
+    XrXirType map_row = lower_record_map_row(c, type);
+    if (map_row != XR_XIR_UNIT) {
+        c->maps = true;
+        if (lower_constructed_type(c, type)) return true;
+        if (!lower_receive_type(c, map_row) || !c->constructed_types)
+            return lower_unsupported(c, "ordered Map requires its exact named record layout");
+        return lower_build(c, xr_lir_record_map_type(c->module, lower_type(c, map_row),
+            &c->constructed_types[type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
+    }
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
+    if (node && node->kind == XR_XIR_TYPE_MUT_PTR && node->element == XR_XIR_U8)
+        return lower_receive_buffer_carrier(c, XR_NATIVE_DECLARATION_BUFFER_MUT_PTR,
+            XR_NATIVE_BUFFER_MUT_PTR_NAME, sizeof(XR_NATIVE_BUFFER_MUT_PTR_NAME) - 1, &c->buffer_pointer);
+    if (node && node->kind == XR_XIR_TYPE_PTR && node->element == XR_XIR_U8)
+        return lower_receive_buffer_carrier(c, XR_NATIVE_DECLARATION_BUFFER_PTR,
+            XR_NATIVE_BUFFER_PTR_NAME, sizeof(XR_NATIVE_BUFFER_PTR_NAME) - 1, &c->readonly_pointer);
     if (node && node->kind == XR_XIR_TYPE_UNION) return lower_receive_error_union(c, type, node);
     if (node && node->kind == XR_XIR_TYPE_DATA_UNION) {
         /* A Class-identity data union is physically one nominal class handle.
@@ -717,18 +953,23 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
         return lower_receive_enum_sum(c, type);
     XrXirType inline_element = lower_inline_array_source_element(c, type);
     if (inline_element) {
-        if (!lower_receive_record_shapes(c, inline_element)) return false;
+        bool received = lower_receive_type(c, inline_element);
+        if (!received) return false;
+        c->arrays = true;
         return lower_build(c, xr_lir_require_inline_array_element(c->module, lower_type(c, inline_element)));
     }
-    if (node && node->kind == XR_XIR_TYPE_SLICE) {
+    if (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) {
         XrLirType element = lower_type(c, node->element);
-        if (element != XR_LIR_I64 && element != XR_LIR_U8) return lower_unsupported(c, "readonly Array Slice element type");
+        bool exclusive = node->kind == XR_XIR_TYPE_MUT_SLICE;
+        if (!xr_lir_array_window_element(element))
+            return lower_unsupported(c, "Array view element type");
         if (!c->constructed_types)
             c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
         if (!c->constructed_types) return false;
         uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
         return c->constructed_types[index] || lower_build(c,
-            xr_lir_slice_type(c->module, element, &c->constructed_types[index]));
+            exclusive ? xr_lir_mutable_window_type(c->module, element, &c->constructed_types[index]) :
+                xr_lir_slice_type(c->module, element, &c->constructed_types[index]));
     }
     if (node && node->kind == XR_XIR_TYPE_CALLABLE) {
         if (lower_string_map_type(c, node->result))
@@ -763,9 +1004,11 @@ static XrLirOp lower_terminator_op(XrXirOp op) {
         case XR_XIR_RETURN: return XR_LIR_RET;
         case XR_XIR_JUMP: case XR_XIR_CLEANUP_REGISTER: case XR_XIR_CLEANUP_LEAVE:
         case XR_XIR_CLEANUP_ERROR:
+        case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH: case XR_XIR_ITERATOR_CLOSE:
             return XR_LIR_BR;
         case XR_XIR_BRANCH: case XR_XIR_TASK_TIMEOUT: return XR_LIR_CONDBR;
         case XR_XIR_INVOKE: return XR_LIR_INVOKE;
+        case XR_XIR_INVOKE_INDIRECT: return XR_LIR_INVOKE_INDIRECT;
         case XR_XIR_TASK_AWAIT: return XR_LIR_TASK_AWAIT;
         case XR_XIR_TASK_AWAIT_RESULT: return XR_LIR_TASK_WAIT_RESULT;
         case XR_XIR_SCOPE_JOIN: return XR_LIR_SCOPE_JOIN;
@@ -821,21 +1064,26 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD: case XR_XIR_SLOT_GROUP_INIT:
         case XR_XIR_CLOCK_NANOS: case XR_XIR_UTC_OFFSET_AT:
         case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW: case XR_XIR_VIEW_LEN:
-        case XR_XIR_VIEW_GET: case XR_XIR_VIEW_COPY: case XR_XIR_VIEW_END: case XR_XIR_VIEW_CLEANUP:
+        case XR_XIR_VIEW_GET: case XR_XIR_VIEW_SET: case XR_XIR_VIEW_COPY: case XR_XIR_VIEW_END:
+        case XR_XIR_VIEW_CLEANUP: case XR_XIR_VIEW_MOVE:
         case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
         case XR_XIR_NULLABLE_IS_SOME: case XR_XIR_NULLABLE_UNWRAP:
         case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT:
         case XR_XIR_FIXED_ARRAY_NEW: case XR_XIR_FIXED_ARRAY_GET: case XR_XIR_FIXED_ARRAY_LEN:
+        case XR_XIR_FIXED_ARRAY_UPDATE:
         case XR_XIR_ARRAY_NEW: case XR_XIR_STRING_COPY_BYTES:
+        case XR_XIR_BYTE_ARRAY_APPEND: case XR_XIR_BYTE_ARRAY_REPEAT:
         case XR_XIR_SET_NEW: case XR_XIR_SET_ADD:
         case XR_XIR_MAP_NEW: case XR_XIR_MAP_LITERAL: case XR_XIR_MAP_GET: case XR_XIR_MAP_INDEX: case XR_XIR_MAP_SET:
         case XR_XIR_HASH_LEN: case XR_XIR_HASH_CONTAINS: case XR_XIR_HASH_DELETE: case XR_XIR_HASH_CLEAR:
         case XR_XIR_HASH_KEYS: case XR_XIR_HASH_VALUES:
+        case XR_XIR_HASH_KEY_AT: case XR_XIR_MAP_VALUE_AT:
         case XR_XIR_ARRAY_REPEAT:
         case XR_XIR_ARRAY_WITH_CAPACITY:
         case XR_XIR_ARRAY_LEN: case XR_XIR_ARRAY_CAPACITY: case XR_XIR_ARRAY_RESERVE:
         case XR_XIR_ARRAY_GET:
         case XR_XIR_ARRAY_SET:
+        case XR_XIR_CLASS_ARRAY_SHIFT:
         case XR_XIR_ARRAY_PUSH:
         case XR_XIR_CELL_PLACE:
         case XR_XIR_SLOT_PLACE:
@@ -848,6 +1096,10 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CONST_BOOL:
         case XR_XIR_CONST_INT:
         case XR_XIR_CONST_FLOAT:
+        case XR_XIR_CONST_RUNE:
+        case XR_XIR_INTEGER_TO_RUNE:
+        case XR_XIR_RUNE_IS_WHITESPACE:
+        case XR_XIR_RUNE_TO_INTEGER:
         case XR_XIR_COPY:
         case XR_XIR_TO_STRING:
         case XR_XIR_CONCAT_STRING:
@@ -883,6 +1135,8 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CONVERT_NUMBER:
         case XR_XIR_CALL:
         case XR_XIR_GO: case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO: case XR_XIR_SCOPED_GO_MAIN: case XR_XIR_SCOPE_BEGIN:
+        case XR_XIR_GO_BACKGROUND: case XR_XIR_GO_MAIN_BACKGROUND:
+        case XR_XIR_GO_PINNED: case XR_XIR_SCOPED_GO_PINNED: case XR_XIR_GO_PINNED_BACKGROUND:
         case XR_XIR_ATOMIC_NEW: case XR_XIR_ATOMIC_LOAD: case XR_XIR_ATOMIC_STORE:
         case XR_XIR_ATOMIC_ADD: case XR_XIR_ATOMIC_SUB: case XR_XIR_ATOMIC_FETCH_ADD:
         case XR_XIR_ATOMIC_TOGGLE: case XR_XIR_ATOMIC_COMPARE_EXCHANGE:
@@ -893,8 +1147,11 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_PANIC_CODE: case XR_XIR_PANIC_MESSAGE:
         case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
         case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_CHECK_CANCELLED: case XR_XIR_TASK_IS_MAIN:
-        case XR_XIR_TIMER_AFTER_MS:
+        case XR_XIR_SUSPEND:
+        case XR_XIR_THREAD_JOIN: case XR_XIR_THREAD_DONE:
+        case XR_XIR_TIMER_AFTER_MS: case XR_XIR_TASK_YIELD:
         case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
+        case XR_XIR_CHANNEL_PRODUCE: case XR_XIR_CHANNEL_MERGE:
         case XR_XIR_PRINT:
         case XR_XIR_PHI:
         case XR_XIR_CELL_NEW:
@@ -914,6 +1171,11 @@ static bool lower_known(const XrXirInstruction *instruction) {
 }
 
 static bool lower_empty_error(XrXirType);
+static bool lower_invoke_array_ref(const Lower *c, XrXirType type) {
+    return lower_type(c, type) == XR_LIR_ARRAY_CELL &&
+        xr_lir_invoke_array_ref_element(lower_array_element(c, xr_xir_cell_element(c->source->types, type)));
+}
+
 #include "xlir_lower_class_calls.inc.c"
 
 typedef struct LowerStorageCall { uint32_t caller; size_t next; } LowerStorageCall;
@@ -932,8 +1194,12 @@ static bool lower_storage_call(const Lower *c, const XrXirFunction *f,
         op->args[1] != count || count > to->parameter_count || (to->parameter_count && !to->parameters)) return false;
     for (uint32_t a = 0; a < op->args[1]; ++a) {
         uint32_t value = f->operands[op->args[0] + a];
-        if ((uint64_t)value >= (uint64_t)f->parameter_count + f->instruction_count ||
-            xr_xir_operand_type(f, value) != to->parameters[a]) return false;
+        if ((uint64_t)value >= (uint64_t)f->parameter_count + f->instruction_count) return false;
+        XrXirType actual = xr_xir_operand_type(f, value), formal = to->parameters[a];
+        /* Contextual callback effects can produce different IDs on a verified call.
+         * That weakening does not change which declaration needs module state. */
+        if (actual != formal && xr_xir_compile_callable_weakening(xr_xir_compile_artifact_context(c->request->closed),
+                c->source->types, actual, formal) != XR_XIR_OK) return false;
     }
     *target = callee;
     return true;
@@ -1059,7 +1325,7 @@ static void lower_modules_free(Lower *c) {
             xr_free(c->module_cells[f]);
     xr_free(c->module_cells);
     xr_free(c->state_slots);
-    xr_free(c->initializer_tasks);
+    xr_free(c->script_locals);
     xr_free((void *)c->state_layout.modules);
     xr_free((void *)c->state_layout.dependencies);
     xr_free((void *)c->state_layout.slots);
@@ -1119,14 +1385,26 @@ static bool lower_state_layout(Lower *c) {
         if (!lower_receive_type(c, type)) return false;
         XrLirStateSlot physical = {.module = slot->module, .payload = lower_type(c, type),
             .mutable = slot->mutable != 0, .array_element = lower_array_element(c, type)};
-        if (xr_lir_task_handle(physical.payload) && slot->module == d->root_module && slot->mutable) {
-            if (!c->initializer_tasks)
-                c->initializer_tasks = lower_alloc(c, d->slot_count, sizeof(*c->initializer_tasks));
-            if (!c->initializer_tasks) return false;
-            c->initializer_tasks[s] = UINT32_MAX;
+        /* A root-module Task or Iterator is script-local: the entry keeps
+         * its producing owner and every read names that owner directly. */
+        if ((xr_lir_task_handle(physical.payload) || xr_lir_iterator_handle(physical.payload)) &&
+            slot->module == d->root_module) {
+            if (!c->script_locals)
+                c->script_locals = lower_alloc(c, d->slot_count, sizeof(*c->script_locals));
+            if (!c->script_locals) return false;
+            c->script_locals[s] = UINT32_MAX;
             continue;
         }
-        if (!xr_lir_internal_state_payload(c->module, physical.payload, &physical.size, &physical.alignment)) {
+        /* A script-local task cell reads its producing go. A stored handle
+         * would lose the go that names its worker's business error. */
+        if (xr_lir_task_handle(physical.payload) && lower_task_error(c, type) != XR_XIR_NEVER)
+            return lower_unsupported(c, "module slot holding a task whose worker may throw");
+        if (physical.payload == XR_LIR_U32 || physical.array_element == XR_LIR_I1 ||
+            physical.array_element == XR_LIR_RUNE ||
+            xr_lir_array_inner_element(c->module, physical.array_element) ||
+            (xr_lir_internal_local_channel_type(c->module, physical.array_element) &&
+                !xr_lir_internal_state_byte_sender_array(c->module, physical.array_element, physical.mutable)) ||
+            !xr_lir_internal_state_payload(c->module, physical.payload, &physical.size, &physical.alignment)) {
             XrLirSource source = lower_slot_source(c, s);
             lower_error_source(c, XR_LIR_UNSUPPORTED,
                 "module slot payload type is not supported by LIR lowering yet", &source);
@@ -1176,11 +1454,17 @@ static bool lower_state_layout(Lower *c) {
     return true;
 }
 
-/* A script-local Task cell can use its producing SSA owner only if the Closed
- * program cannot observe the cell's identity or a later write. Check every
- * physical slot reference, including references from unselected functions. */
-static bool lower_initializer_task_uses(Lower *c) {
-    if (!c->initializer_tasks) return true;
+/* A script-local slot, or the Cell of a mutable one, can use its producing
+ * SSA owner only if the Closed program cannot observe the storage's identity
+ * or a later write. Check every physical slot reference, including references
+ * from unselected functions. */
+static XrLirType lower_script_local_iterator(const Lower *c, uint32_t slot) {
+    const XrXirSlot *declared = &c->source->declarations->slots[slot];
+    XrXirType payload = declared->mutable ? xr_xir_cell_element(c->source->types, declared->type) : declared->type;
+    return lower_iterator_type(c, payload);
+}
+static bool lower_script_local_uses(Lower *c) {
+    if (!c->script_locals) return true;
     const XrXirDeclarations *d = c->source->declarations;
     uint32_t init = d->modules[d->root_module].initializer;
     for (uint32_t f = 0; f < c->source->function_count; ++f) {
@@ -1188,10 +1472,11 @@ static bool lower_initializer_task_uses(Lower *c) {
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
             const XrXirInstruction *op = &body->instructions[i];
             if (op->op == XR_XIR_SLOT_LOAD || op->op == XR_XIR_SLOT_PLACE) {
-                if (c->initializer_tasks[op->immediate] && (f != init || op->op != XR_XIR_SLOT_LOAD)) {
+                if (c->script_locals[op->immediate] && (f != init || op->op != XR_XIR_SLOT_LOAD)) {
                     c->function = f;
                     c->instruction = i;
-                    return lower_unsupported(c, "observable module task storage");
+                    return lower_unsupported(c, lower_script_local_iterator(c, (uint32_t)op->immediate) ?
+                        "observable module Iterator storage" : "observable module task storage");
                 }
             }
             if (f != init || xr_xir_op_uses_owner_slots(op->op)) continue;
@@ -1201,14 +1486,15 @@ static bool lower_initializer_task_uses(Lower *c) {
             for (uint32_t a = phi ? 1 : 0; a < count; a += phi ? 2 : 1) {
                 uint32_t value = table ? body->operands[op->args[0] + a] : op->args[a];
                 uint32_t slot = lower_module_cell(c, f, value);
-                if (slot == UINT32_MAX || !c->initializer_tasks[slot]) continue;
+                if (slot == UINT32_MAX || !c->script_locals[slot]) continue;
                 const XrXirInstruction *cell = &body->instructions[value - body->parameter_count];
                 if (op->op == XR_XIR_SLOT_INIT && (uint32_t)op->immediate == slot &&
                     cell->op == XR_XIR_CELL_NEW) continue;
                 if (op->op == XR_XIR_CELL_READ && cell->op == XR_XIR_SLOT_LOAD) continue;
                 c->function = f;
                 c->instruction = i;
-                return lower_unsupported(c, "escaping or writable module task cell");
+                return lower_unsupported(c, lower_script_local_iterator(c, slot) ?
+                    "escaping or writable module Iterator cell" : "escaping or writable module task cell");
             }
         }
     }
@@ -1220,9 +1506,20 @@ static bool lower_channel_slot_pair(const Lower *c, uint32_t first, uint32_t cou
     return count == 2 && !slots[0].mutable && !slots[1].mutable &&
         xr_lir_channel_element_for_pair(lower_type(c, slots[0].type), lower_type(c, slots[1].type)) != XR_LIR_TYPE_INVALID;
 }
+/* The value a script-local slot publishes is a fresh owner defined before
+ * the publication: a go that is not a scope member, or a call that returns
+ * an Iterator, such as a generator's factory. */
+static bool lower_script_local_producer(const Lower *c, const XrXirFunction *function, uint32_t value,
+    uint32_t before) {
+    if (value < function->parameter_count || value - function->parameter_count >= before) return false;
+    const XrXirInstruction *producer = &function->instructions[value - function->parameter_count];
+    if (producer->op == XR_XIR_GENERATOR_NEW || producer->op == XR_XIR_STRING_RUNES || producer->op == XR_XIR_CALL)
+        return xr_lir_iterator_handle(lower_type(c, producer->type));
+    return xr_xir_op_is_spawn(producer->op) && !xr_xir_op_is_scoped_spawn(producer->op);
+}
 static bool lower_state_constructors(Lower *c) {
     const XrXirDeclarations *d = c->source->declarations;
-    if (!c->state_layout.slot_count && !c->initializer_tasks) return true;
+    if (!c->state_layout.slot_count && !c->script_locals) return true;
     c->module_cells = lower_alloc(c, c->source->function_count, sizeof(*c->module_cells));
     uint8_t *published = lower_alloc(c, d->slot_count, 1);
     if (!c->module_cells || !published) { xr_free(published); return false; }
@@ -1259,12 +1556,22 @@ static bool lower_state_constructors(Lower *c) {
                 published[slot] = 1;
                 XrXirType payload = d->slots[slot].mutable ?
                     xr_xir_cell_element(c->source->types, d->slots[slot].type) : d->slots[slot].type;
-                if (group && payload != XR_XIR_I64 && payload != XR_XIR_BOOL && payload != XR_XIR_F64 && !lower_channel_slot_pair(c, first, count)) {
+                if (group && !xr_lir_internal_state_group_leaf(c->module, lower_type(c, payload)) &&
+                    !lower_channel_slot_pair(c, first, count)) {
                     good = lower_unsupported(c, "module group requires scalar or channel pair slot payloads");
                     break;
                 }
-                if (!d->slots[slot].mutable) continue;
                 uint32_t value = group ? function->operands[op->args[0] + n] : op->args[0];
+                if (!d->slots[slot].mutable) {
+                    /* An immutable script-local slot publishes its producer's owner directly. */
+                    if (!c->script_locals || !c->script_locals[slot]) continue;
+                    if (group || !lower_script_local_producer(c, function, value, i)) {
+                        good = lower_unsupported(c, "module task or Iterator without its direct producer");
+                        break;
+                    }
+                    c->script_locals[slot] = function->parameter_count + i + 1;
+                    continue;
+                }
                 if (value < function->parameter_count ||
                     value - function->parameter_count >= function->instruction_count) {
                     good = lower_unsupported(c, "module Cell constructor identity");
@@ -1277,25 +1584,22 @@ static bool lower_state_constructors(Lower *c) {
                     good = lower_unsupported(c, "module Cell publication without its direct constructor");
                     break;
                 }
-                if (c->initializer_tasks && c->initializer_tasks[slot]) {
-                    uint32_t task = constructor->args[0];
-                    if (group || task < function->parameter_count || task >= value ||
-                        !xr_xir_op_is_spawn(function->instructions[task - function->parameter_count].op) ||
-                        xr_xir_op_is_scoped_spawn(function->instructions[task - function->parameter_count].op)) {
-                        good = lower_unsupported(c, "module task without direct go owner");
+                if (c->script_locals && c->script_locals[slot]) {
+                    if (group || !lower_script_local_producer(c, function, constructor->args[0], at)) {
+                        good = lower_unsupported(c, "module task or Iterator without its direct producer");
                         break;
                     }
-                    c->initializer_tasks[slot] = function->parameter_count + i + 1;
+                    c->script_locals[slot] = function->parameter_count + i + 1;
                 }
                 constructors[at] = slot;
             }
         }
     }
     for (uint32_t s = 0; s < d->slot_count && good; ++s)
-        if ((c->state_slots[s] != UINT32_MAX || (c->initializer_tasks && c->initializer_tasks[s])) && !published[s])
+        if ((c->state_slots[s] != UINT32_MAX || (c->script_locals && c->script_locals[s])) && !published[s])
             good = lower_unsupported(c, "module slot without publication");
     xr_free(published);
-    return good && lower_initializer_task_uses(c) && (!c->state_layout.slot_count || lower_storage_closures(c));
+    return good && lower_script_local_uses(c) && (!c->state_layout.slot_count || lower_storage_closures(c));
 }
 
 static const XrXirInstruction *lower_directory_cleanup_call(const Lower *, uint32_t function);
@@ -1374,6 +1678,8 @@ static bool lower_managed_storage(const LowerFunction *lower, const XrXirInstruc
     return xr_xir_type_is_cell(c->source->types, type) &&
         (lower_array_element(c, xr_xir_cell_element(c->source->types, type)) ||
          lower_map_type(c, xr_xir_cell_element(c->source->types, type)) ||
+         lower_json_map_type(c, xr_xir_cell_element(c->source->types, type)) ||
+         lower_local_map_type(c, xr_xir_cell_element(c->source->types, type)) ||
          lower_set_type(c, xr_xir_cell_element(c->source->types, type)) ||
          xr_xir_cell_element(c->source->types, type) == XR_XIR_STRING);
 }
@@ -1402,29 +1708,84 @@ static bool lower_empty_error(XrXirType type) {
     return type==XR_XIR_NEVER || type==XR_XIR_UNIT;
 }
 
-static XrXirType lower_error_bound(const Lower *c,uint32_t function) {
-    uint32_t owner=c->initializer_owner[function];
-    if (owner!=UINT32_MAX) return c->initializer_errors ? c->initializer_errors[owner] : XR_XIR_NEVER;
-    return c->source->functions[function].error_type;
+static XrLirType lower_initializer_error(const Lower *c, uint32_t function) {
+    uint32_t owner = c->initializer_owner[function];
+    return owner != UINT32_MAX && c->initializer_errors ?
+        c->initializer_errors[owner] : XR_LIR_TYPE_INVALID;
 }
 
-static bool lower_function_error(const Lower *c,uint32_t function) {
-    return !lower_empty_error(lower_error_bound(c,function));
+static bool lower_function_error(const Lower *c, uint32_t function) {
+    return c->initializer_owner[function] != UINT32_MAX ? lower_initializer_error(c, function) != 0 :
+        !lower_empty_error(c->source->functions[function].error_type);
+}
+
+static XrLirType lower_function_error_type(const Lower *c, uint32_t function) {
+    return c->initializer_owner[function] != UINT32_MAX ? lower_initializer_error(c, function) :
+        lower_type(c, c->source->functions[function].error_type);
+}
+
+static bool lower_exact_error_bound(const Lower *c, uint32_t function, XrXirType error) {
+    if (c->initializer_owner[function] == UINT32_MAX)
+        return error == c->source->functions[function].error_type;
+    XrLirType bound = lower_initializer_error(c, function);
+    return bound && lower_type(c, error) == bound;
 }
 
 /* A thrown or propagated error reaches its function's bound unchanged, or
  * through SUM_WIDEN into an error union bound that holds all of it. */
-static bool lower_error_reaches(const Lower *c,XrXirType error,XrXirType bound) {
-    if (lower_empty_error(error) || lower_empty_error(bound)) return false;
+static bool lower_error_reaches(const Lower *c, XrXirType error, uint32_t function) {
+    if (lower_empty_error(error)) return false;
+    if (c->initializer_owner[function] != UINT32_MAX) {
+        XrLirType bound = lower_initializer_error(c, function);
+        XrLirType actual = lower_type(c, error);
+        if (!bound || !actual) return false;
+        if (actual == bound) return true;
+        uint32_t variants = 1;
+        if (xr_lir_error_union(c->module, actual)) {
+            XrLirTypeView shape;
+            if (xr_lir_type_view(c->module, actual, &shape) != XR_LIR_OK) return false;
+            variants = shape.count;
+        }
+        for (uint32_t n = 0; n < variants; ++n) {
+            uint32_t widened;
+            if (!xr_lir_sum_widen_variant(c->module, actual, bound, n, &widened)) return false;
+        }
+        return true;
+    }
+    XrXirType bound = c->source->functions[function].error_type;
+    if (lower_empty_error(bound)) return false;
     if (error == bound) return true;
-    const XrXirTypeNode *node = xr_xir_type_node(c->source->types,bound);
-    return node && node->kind == XR_XIR_TYPE_UNION && xr_xir_error_bound_accepts(c->source->types,error,bound);
+    const XrXirTypeNode *node = xr_xir_type_node(c->source->types, bound);
+    return node && node->kind == XR_XIR_TYPE_UNION && xr_xir_error_bound_accepts(c->source->types, error, bound);
 }
 
-static uint32_t lower_edge_count(const Lower *c, const XrXirInstruction *term) {
+static bool lower_buffer_scoped_call(const Lower *, const XrXirInstruction *);
+static const XrXirTypeNode *lower_invoke_callable(const Lower *, const XrXirFunction *,
+    const XrXirInstruction *);
+
+/* The closed assertion recipe has an impossible business-error edge when
+ * its specialised action does not throw. It still executes the action. */
+static bool lower_core_empty_invoke(const Lower *c, const XrXirFunction *f, const XrXirInstruction *call) {
+    if (call->op != XR_XIR_INVOKE_INDIRECT ||
+        lower_core_builtin(c, (uint32_t)(f - c->source->functions)) != XR_CORE_BUILTIN_ASSERT_THROWS)
+        return false;
+    const XrXirTypeNode *signature = lower_invoke_callable(c, f, call);
+    return signature && signature->element == XR_XIR_NEVER;
+}
+
+/* An await of a worker that may throw leaves on its business error too. */
+static uint32_t lower_edge_count(const Lower *c, const XrXirFunction *f, const XrXirInstruction *term) {
     switch (lower_terminator_op(term->op)) {
-        case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_AWAIT: case XR_LIR_SCOPE_JOIN: case XR_LIR_BR: return 1;
+        case XR_LIR_TASK_AWAIT:
+            return term->op == XR_XIR_TASK_AWAIT &&
+                lower_task_error(c, xr_xir_operand_type(f, term->args[0])) != XR_XIR_NEVER ? 2 : 1;
+        /* A group whose members may throw reports the first business error
+         * on its second edge, as an await of a throwing worker does. */
+        case XR_LIR_SCOPE_JOIN:
+            return lower_task_error(c, xr_xir_operand_type(f, term->args[0])) != XR_XIR_NEVER ? 2 : 1;
+        case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_BR: return 1;
         case XR_LIR_CONDBR: return 2;
+        case XR_LIR_INVOKE_INDIRECT: return lower_core_empty_invoke(c,f,term) ? 1 : 2;
         case XR_LIR_INVOKE:
             return lower_empty_error(c->source->functions[term->immediate].error_type) ? 1 : 2;
         default: return 0;
@@ -1440,11 +1801,39 @@ static XrLirArrayOperation lower_task_aggregate(const Lower *c, const XrXirInstr
     if (native == XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN) return XR_LIR_ARRAY_OP_TASK_FIRST;
     return lower_type(c,op->type) == XR_LIR_TASK_ARRAY_I64 ? XR_LIR_ARRAY_OP_TASK_ALL_I64 : XR_LIR_ARRAY_OP_INVALID;
 }
+static uint32_t lower_net_wait_target(const Lower *c, uint32_t function) {
+    uint32_t id = c->source->declarations->functions[function].native_callable;
+    return (id == XR_NATIVE_CALLABLE_NET_ACCEPT || id == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
+            xir_net_owned_read(id)) &&
+        xir_native_callable_verify(c->source, function) == XR_XIR_OK ? id : 0;
+}
+
+static uint32_t lower_net_wait_call(const Lower *c, const XrXirInstruction *op) {
+    if (op->op != XR_XIR_CALL || op->immediate < 0 ||
+        (uint64_t)op->immediate >= c->source->function_count) return 0;
+    return lower_net_wait_target(c, (uint32_t)op->immediate);
+}
+
+static uint32_t lower_once_target(const Lower *c, uint32_t function) {
+    const uint32_t id = c->source->declarations->functions[function].native_callable;
+    return xir_sys_once_id(id) && xir_native_callable_verify(c->source, function) == XR_XIR_OK ? id : 0;
+}
+
+static uint32_t lower_once_call(const Lower *c, const XrXirInstruction *op) {
+    if (op->op != XR_XIR_CALL || op->immediate < 0 ||
+        (uint64_t)op->immediate >= c->source->function_count) return 0;
+    return lower_once_target(c, (uint32_t)op->immediate);
+}
+
 static bool lower_mark(Lower *c, uint32_t function) {
     if (function >= c->source->function_count) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked callee");
         return false;
     }
+    if (lower_net_wait_target(c, function))
+        return lower_unsupported(c, "Net wait requires a direct call");
+    if (lower_once_target(c, function))
+        return lower_unsupported(c, "Sys Once primitives require direct calls");
     if (!c->active[function]) {
         XR_DCHECK(c->queued < c->source->function_count, "each function is queued once");
         c->active[function] = 1;
@@ -1453,15 +1842,24 @@ static bool lower_mark(Lower *c, uint32_t function) {
     return true;
 }
 
-static void lower_literal_use(const XrXirFunction *f, uint32_t value, bool direct,
-    uint8_t *uses) {
-    if (value < f->parameter_count || value - f->parameter_count >= f->instruction_count)
-        return;
-    uint32_t index = value - f->parameter_count;
-    if (f->instructions[index].op == XR_XIR_CONST_STRING)
-        uses[index] = direct && !uses[index] ? 1 : 2;
+static bool lower_atomic_fetch_rmw(const XrXirInstruction *op) {
+    return op->op == XR_XIR_ATOMIC_FETCH_ADD || op->op == XR_XIR_ATOMIC_FETCH_SUB;
 }
-static uint8_t *lower_literal_uses(Lower *c, const XrXirFunction *f) {
+
+/* Certain instructions can consume the producer in place. A unique
+ * same-block use is recorded only for the matching consuming operation. */
+static void lower_local_use(const XrXirFunction *f, const XrXirInstruction *user,
+    uint32_t ordinal, uint32_t value, bool local, uint8_t *uses) {
+    if (value < f->parameter_count || value - f->parameter_count >= f->instruction_count) return;
+    uint32_t index = value - f->parameter_count;
+    XrXirOp producer = f->instructions[index].op;
+    bool direct;
+    if (producer == XR_XIR_CONST_STRING) direct = user->op == XR_XIR_PRINT && user->args[1] == 1;
+    else if (producer == XR_XIR_CLASS_GET) direct = lower_atomic_fetch_rmw(user) && !ordinal;
+    else return;
+    uses[index] = direct && local && !uses[index] ? 1 : 2;
+}
+static uint8_t *lower_local_uses(Lower *c, const XrXirFunction *f) {
     uint8_t *uses = lower_alloc(c, f->instruction_count, 1);
     if (!uses) return NULL;
     static const uint8_t arity[] = {0,
@@ -1474,29 +1872,24 @@ static uint8_t *lower_literal_uses(Lower *c, const XrXirFunction *f) {
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             const XrXirInstruction *op = &f->instructions[i];
             if (!lower_known(op)) continue;
-            /* The cleanup instruction's table names the owners of dead loans, not
-             * values it reads, so it never counts a language-level literal use. */
-            if (op->op != XR_XIR_VIEW_CLEANUP && xr_xir_op_uses_operand_table(op->op)) {
+            /* Owner-slot tables describe retired loans. */
+            if (!xr_xir_op_uses_owner_slots(op->op) && xr_xir_op_uses_operand_table(op->op)) {
                 if (op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0]) {
-                    lower_unsupported(c, "literal use range");
+                    lower_unsupported(c, "local operand range");
                     xr_free(uses);
                     return NULL;
                 }
                 uint32_t first = op->op == XR_XIR_PHI ? 1u : 0u;
                 uint32_t step = op->op == XR_XIR_PHI ? 2u : 1u;
-                bool direct = op->op == XR_XIR_PRINT && op->args[1] == 1;
                 for (uint32_t a = first; a < op->args[1]; a += step) {
                     uint32_t value = f->operands[op->args[0] + a];
-                    /* A raw literal address is a direct print argument only.
-                     * An intervening edge transports the language String. */
                     bool local = value >= f->parameter_count && value - f->parameter_count >= block->first &&
-                        value - f->parameter_count <= i;
-                    lower_literal_use(f, value, direct && local, uses);
+                        value - f->parameter_count < i;
+                    lower_local_use(f, op, a, value, local, uses);
                 }
             } else {
                 uint32_t count = op->op == XR_XIR_RETURN ? f->result != XR_XIR_UNIT : arity[op->op];
-                for (uint32_t a = 0; a < count; ++a)
-                    lower_literal_use(f, op->args[a], false, uses);
+                for (uint32_t a = 0; a < count; ++a) lower_local_use(f, op, a, op->args[a], false, uses);
             }
         }
     }
@@ -1519,12 +1912,38 @@ static const XrXirInstruction *lower_place_definition(const XrXirFunction *f, ui
 
 /* Preserve the Checked root value and declaration ordinal through the
  * mutation point. No interior address or Array snapshot is a place. */
-static const XrXirInstruction *lower_class_place_root(const XrXirFunction *f, uint32_t value) {
-    const XrXirInstruction *field = lower_place_definition(f,value);
+static const XrXirInstruction *lower_class_place_root(const XrXirFunction *f, uint32_t value,
+    const XrXirInstruction **intermediate) {
+    if (intermediate) *intermediate = NULL;
+    const XrXirInstruction *field = lower_place_definition(f, value);
     if (!field || field->op != XR_XIR_FIELD_PLACE) return NULL;
-    const XrXirInstruction *root = lower_place_definition(f,field->args[0]);
-    return root && root->op == XR_XIR_OBJECT_PLACE ? root : NULL;
+    const XrXirInstruction *parent = lower_place_definition(f, field->args[0]);
+    if (parent && parent->op == XR_XIR_FIELD_PLACE) {
+        const XrXirInstruction *root = lower_place_definition(f, parent->args[0]);
+        if (!root || root->op != XR_XIR_OBJECT_PLACE) return NULL;
+        if (intermediate) *intermediate = parent;
+        return root;
+    }
+    return parent && parent->op == XR_XIR_OBJECT_PLACE ? parent : NULL;
 }
+
+static bool lower_class_reference_place(Lower *c, XrXirType owner, const XrXirInstruction *field) {
+    XrLirType type = lower_type(c, owner), payload;
+    XrLirType child = lower_type(c, field->type);
+    const XrLirRecordField *fields;
+    uint32_t count;
+    if (!xr_lir_class_reference_field_type(c->module, type) ||
+        !xr_lir_class_reference_field_type(c->module, child) ||
+        !xr_lir_class_payload(c->module, type, &payload) ||
+        xr_lir_aggregate_fields(c->module, payload, &fields, &count) != XR_LIR_OK ||
+        (uint64_t)field->immediate >= count) return false;
+    const XrLirRecordField *declared = &fields[field->immediate];
+    return declared->type == child && (declared->flags & XR_LIR_RECORD_MUTABLE);
+}
+
+static bool lower_record_place(const Lower *, const XrXirFunction *, const XrXirInstruction *);
+static const XrXirInstruction *lower_record_field_place(const Lower *, const XrXirFunction *,
+    const XrXirInstruction *);
 
 static bool lower_writable_class_field(Lower *c, XrXirType type, uint64_t index, bool whole) {
     XrLirType payload;
@@ -1537,20 +1956,23 @@ static bool lower_writable_class_field(Lower *c, XrXirType type, uint64_t index,
     return (field->flags & XR_LIR_RECORD_MUTABLE) &&
         ((whole && (xr_lir_class_scalar_field_supported(c->module, field->type) ||
             xr_lir_class_string_field_supported(c->module, field->type))) ||
-            (field->type == XR_LIR_ARRAY && xr_lir_class_array_element_supported(field->array_element)));
+            xr_lir_json_map_element(c->module, field->type) ||
+            (field->type == XR_LIR_ARRAY && (xr_lir_writable_class_array_element_supported(field->array_element) ||
+                (whole ? xr_lir_class_replaceable_inline_element(c->module, field->array_element) :
+                    xr_lir_class_inline_array_element(c->module, field->array_element)))));
 }
 
-/* Narrow scalars (i8/i16/i32/u16/u32/f32) are transport-only. Their physical
- * widths now model exactly, but arithmetic and width-changing conversions are
- * still a later frontier: admitting them here would silently change wrap and
- * truncation semantics. */
+/* Narrow scalars have exact physical widths. U32 has the ordinary integer
+ * conversion and wrapping addition, subtraction, and multiplication paths. */
 static bool lower_narrow_scalar(XrXirType type) {
     return type == XR_XIR_I8 || type == XR_XIR_I16 || type == XR_XIR_I32 ||
         type == XR_XIR_U16 || type == XR_XIR_U32 || type == XR_XIR_F32;
 }
-static bool lower_width_arithmetic(XrXirOp op) {
+static bool lower_unsupported_narrow_arithmetic(XrXirOp op, XrXirType type) {
+    if (!lower_narrow_scalar(type)) return false;
     switch (op) {
     case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT:
+        return type != XR_XIR_U32;
     case XR_XIR_DIV_INT: case XR_XIR_REM_INT:
         return true;
     default:
@@ -1582,6 +2004,15 @@ static const XrXirInstruction *lower_invoke_landing_exit(const XrXirFunction *f,
     for (const XrXirInstruction *cleanup = first + 1; cleanup < exit; ++cleanup)
         if (cleanup->op != XR_XIR_VIEW_CLEANUP) return NULL;
     return exit;
+}
+
+/* The checked Core recipe consumes the call's business error by returning
+ * from its dedicated error landing. No ordinary return gains this role. */
+static bool lower_invoke_consumes_error(const Lower *c, const XrXirFunction *f,
+    const XrXirInstruction *call, const XrXirBlock *failure, const XrXirInstruction *exit) {
+    return call->op == XR_XIR_INVOKE_INDIRECT && exit->op == XR_XIR_RETURN &&
+        failure->count == 2 && lower_core_builtin(c, (uint32_t)(f - c->source->functions)) ==
+            XR_CORE_BUILTIN_ASSERT_THROWS;
 }
 
 #include "xlir_lower_optional_error.inc.c"
@@ -1629,72 +2060,201 @@ static XrLirPredicate lower_predicate(const XrXirInstruction *op);
 #include "xlir_sleep_lower.inc.c"
 static bool lower_scope_timer(const LowerFunction *, uint32_t frontier);
 
-/* String and reference-class operands are borrowed by a checked call and
- * keep their caller owner, which the selected edges move or retire. */
+/* Managed operands admitted to checked calls borrow their caller owner,
+ * which the selected edges move or retire. */
 static bool lower_invoke_owner_parameter(const Lower *c, XrXirType type) {
-    return type == XR_XIR_STRING || xr_lir_invoke_edge_owner_type(c->module, lower_type(c, type));
+    XrLirType carrier = lower_type(c, type);
+    if (xr_lir_invoke_string_array_enum(c->module, carrier))
+        return xr_xir_type_is_enum(c->source->types, type);
+    if ((xr_lir_invoke_scalar_union(c->module, carrier) || xr_lir_invoke_collection_union(c->module, carrier) ||
+            xr_lir_invoke_record_union(c->module, carrier)) &&
+        !xir_json_encoding_union(c->source->types, type)) return false;
+    return type == XR_XIR_STRING || xr_lir_invoke_edge_owner_type(c->module, carrier);
+}
+
+static const XrXirTypeNode *lower_invoke_callable(const Lower *c, const XrXirFunction *f,
+    const XrXirInstruction *call) {
+    if (call->op != XR_XIR_INVOKE_INDIRECT || call->immediate < 0 ||
+        (uint64_t)call->immediate >= (uint64_t)f->parameter_count + f->instruction_count) return NULL;
+    return xr_xir_callable_signature(c->source->types, xr_xir_operand_type(f, (uint32_t)call->immediate));
+}
+
+static bool lower_invoke_borrows_formal(const Lower *c, const XrXirFunction *caller,
+    uint32_t argument, XrXirType type) {
+    return argument < caller->parameter_count && lower_invoke_owner_parameter(c, type);
 }
 
 static bool lower_invoke_local_owner(const Lower *c, const XrXirFunction *f,
     const XrXirInstruction *call) {
-    const XrXirFunction *callee = &c->source->functions[call->immediate];
-    for (uint32_t a = 0; a < callee->parameter_count; ++a)
-        if (lower_invoke_owner_parameter(c, callee->parameters[a]) &&
-            f->operands[call->args[0] + a] >= f->parameter_count) return true;
+    /* Recoverable terminators share landing blocks but only calls carry an
+     * argument slice in the function operand table. */
+    if (call->op != XR_XIR_INVOKE && call->op != XR_XIR_INVOKE_INDIRECT) return false;
+    const LowerClassCall *method = lower_invoke_method(c, f, call);
+    uint32_t count = call->args[1] + (method != NULL);
+    for (uint32_t a = 0; a < count; ++a) {
+        uint32_t argument = lower_invoke_argument(f, call, method, a);
+        if (argument >= f->parameter_count &&
+            lower_invoke_owner_parameter(c, xr_xir_operand_type(f, argument))) return true;
+    }
     return false;
 }
 
-static bool lower_invoke_payloadless_enum(const Lower *c, XrXirType type) {
+static bool lower_invoke_value_enum(const Lower *c, XrXirType type, bool allow_payload) {
     if (!xr_xir_type_is_enum(c->source->types, type)) return false;
+    XrLirType carrier = lower_type(c, type);
     const XrLirRecordField *fields = NULL;
     const XrLirSumVariant *variants = NULL;
     uint32_t field_count = 0, variant_count = 0;
-    return xr_lir_sum_variants(c->module, lower_type(c, type),
-        &fields, &field_count, &variants, &variant_count) && !field_count && variant_count;
+    if (!xr_lir_sum_variants(c->module, carrier, &fields, &field_count, &variants, &variant_count) ||
+        !variant_count) return false;
+    if (!field_count) return true;
+    /* Direct calls use the ordinary fixed inline value copy. */
+    XrLirTypeLayout layout;
+    return allow_payload && xr_lir_type_layout(c->module, carrier, &layout) == XR_LIR_OK &&
+        layout.size && !layout.managed;
+}
+
+static bool lower_invoke_ordinary_result(const Lower *c, XrXirType type, XrLirType result) {
+    if ((type == XR_XIR_RUNE && result == XR_LIR_RUNE) || lower_invoke_value_enum(c, type, true)) return true;
+    if (xr_xir_type_is_enum(c->source->types, type) &&
+        xr_lir_invoke_string_array_enum(c->module, result)) return true;
+    XrLirTypeView shape;
+    return xr_lir_type_view(c->module, result, &shape) == XR_LIR_OK &&
+        shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_class_payload(c->module, shape.element, NULL) &&
+        xr_lir_invoke_edge_owner_type(c->module, result);
+}
+
+static bool lower_invoke_scoped_callback(const XrLirCallableType *callback) {
+    if (callback->flags != XR_LIR_CALLABLE_NO_SUSPEND || callback->result_element ||
+        (callback->result != XR_LIR_STRING && lir_pod_scalar(callback->result) >= XR_POD_SCALAR_COUNT)) return false;
+    for (uint32_t p = 0; p < callback->parameter_count; ++p) {
+        XrLirCallableParameter parameter = callback->parameters[p];
+        if (parameter.mode != XR_PARAM_READ || parameter.escaping || parameter.array_element ||
+            lir_pod_scalar(parameter.type) >= XR_POD_SCALAR_COUNT) return false;
+    }
+    return true;
 }
 
 /* Closed XIR verifies each marker's unique predecessor and recoverable error. */
 static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirInstruction *call) {
-    if (call->immediate < 0 || (uint64_t)call->immediate >= c->source->function_count ||
-        call->targets[0] == call->targets[1]) return false;
-    const XrXirFunction *callee = &c->source->functions[call->immediate];
+    const LowerClassCall *method = lower_invoke_method(c, f, call);
+    bool indirect = call->op == XR_XIR_INVOKE_INDIRECT && !method;
+    const XrXirTypeNode *signature = indirect ? lower_invoke_callable(c, f, call) : NULL;
+    uint32_t target = method ? method->callee - 1 : (uint32_t)call->immediate;
+    if (call->targets[0] == call->targets[1] ||
+        (indirect ? !signature : target >= c->source->function_count ||
+            (!method && (call->immediate < 0 || (uint64_t)call->immediate > UINT32_MAX))))
+        return false;
+    const XrXirFunction *callee = indirect ? NULL : &c->source->functions[target];
+    XrXirType error = indirect ? signature->element : callee->error_type;
     XrLirType result = lower_type(c,call->type);
+    if (xr_lir_recursive_array_sum_type(c->module, result)) {
+        XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+        if (indirect || xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend) != XR_XIR_OK ||
+            suspend != XR_XIR_EFFECT_NONE) return false;
+    }
     /* An empty error bound uses the ordinary CALL result path. This includes
      * declaration defaults and function calls evaluated inside the arguments. */
-    bool enum_result = lower_empty_error(callee->error_type) &&
-        lower_invoke_payloadless_enum(c, call->type);
-    if ((!callee->block_count && !xir_strict_utf8_callable(c->source, (uint32_t)call->immediate)) ||
-        (!enum_result && !xr_lir_internal_invoke_result_type(c->module,result)) ||
-        call->type != callee->result || call->args[1] != callee->parameter_count ||
+    bool empty_error = lower_empty_error(error);
+    bool ordinary_result = !indirect && empty_error && lower_invoke_ordinary_result(c, call->type, result);
+    bool typed_result = xr_lir_internal_invoke_result_type(c->module, result) &&
+        (!empty_error || !xr_lir_invoke_owned_sum_type(c->module, result));
+    if ((!indirect && !callee->block_count && !xir_strict_utf8_callable(c->source, target)) ||
+        (!ordinary_result && !typed_result) ||
+        call->type != (indirect ? signature->result : callee->result) ||
+        (uint64_t)call->args[1] + (method != NULL) !=
+            (indirect ? signature->parameter_count : callee->parameter_count) ||
         call->args[0] > f->operand_count || call->args[1] > f->operand_count - call->args[0])
         return false;
-    for (uint32_t a = 0; a < callee->parameter_count; ++a) {
-        XrXirType type = callee->parameters[a];
-        if (lir_pod_scalar(lower_type(c,type)) < XR_POD_SCALAR_COUNT) continue;
+    bool string_reference = false;
+    uint32_t count = indirect ? signature->parameter_count : callee->parameter_count;
+    for (uint32_t a = 0; a < count; ++a) {
+        uint32_t argument = lower_invoke_argument(f, call, method, a);
+        XrXirType type = indirect ? signature->parameters[a].type : callee->parameters[a];
+        if (indirect && (signature->parameters[a].mode != XR_PARAM_READ ||
+            xr_xir_operand_type(f, argument) != type)) return false;
+        XrLirType carrier = lower_type(c, type);
+        if (carrier == XR_LIR_STRING_CELL) {
+            const XrXirInstruction *cell = lower_place_definition(f, argument);
+            XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+            if (indirect || method || string_reference || lower_empty_error(error) || call->type != XR_XIR_UNIT ||
+                !cell || cell->op != XR_XIR_CELL_NEW || cell->type != type ||
+                lower_module_cell(c, (uint32_t)(f - c->source->functions), argument) != UINT32_MAX ||
+                xr_xir_compile_specialization_suspend(c->request->closed, (uint32_t)call->immediate,
+                    &suspend) != XR_XIR_OK || suspend != XR_XIR_EFFECT_NONE) return false;
+            string_reference = true;
+            continue;
+        }
+        if (lir_pod_scalar(carrier) < XR_POD_SCALAR_COUNT) continue;
+        /* Rune already has exact scalar call transport on both backends.
+         * It is distinct from every scalar in the module POD catalog. */
+        if (!indirect && type == XR_XIR_RUNE &&
+            xr_xir_operand_type(f, argument) == type) continue;
+        if (!indirect && xr_lir_invoke_scalar_union(c->module, carrier) && !xr_lir_boxed_type(c->module, carrier) &&
+            xir_json_encoding_union(c->source->types, type) &&
+            xr_xir_operand_type(f, argument) == type &&
+            xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
+                callee->consume_parameter_count, a) == XR_PARAM_READ) continue;
+        if (!indirect && !lower_empty_error(error) && lower_invoke_array_ref(c, type)) {
+            if (xr_xir_operand_type(f, argument) != type) return false;
+            continue;
+        }
         if (lower_invoke_owner_parameter(c, type)) {
-            uint32_t argument = f->operands[call->args[0] + a];
+            if ((indirect || lower_empty_error(error)) && xr_lir_invoke_string_array_enum(c->module, carrier))
+                return false;
             const XrXirTypes *types = c->source->types;
             if (xr_xir_operand_type(f, argument) != type ||
-                xr_xir_declared_parameter_mode(types,type,callee->consume_parameters,
-                    callee->consume_parameter_count,a) != XR_PARAM_READ) return false;
+                (!indirect && xr_xir_declared_parameter_mode(types,type,callee->consume_parameters,
+                    callee->consume_parameter_count,a) != XR_PARAM_READ)) return false;
             if (argument < f->parameter_count && xr_xir_declared_parameter_mode(types,type,
                 f->consume_parameters,f->consume_parameter_count,argument) != XR_PARAM_READ) return false;
             continue;
         }
-        if (lower_invoke_payloadless_enum(c, type)) {
-            uint32_t argument = f->operands[call->args[0] + a];
+        if (lower_invoke_value_enum(c, type, !indirect && !lower_empty_error(error))) {
             if (xr_xir_operand_type(f, argument) != type ||
-                xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
-                    callee->consume_parameter_count, a) != XR_PARAM_READ) return false;
+                (!indirect && xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
+                    callee->consume_parameter_count, a) != XR_PARAM_READ)) return false;
             continue;
         }
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types,type);
-        if (!node || node->kind != XR_XIR_TYPE_SLICE || node->element != XR_XIR_U8) return false;
+        if (!indirect && node && node->kind == XR_XIR_TYPE_CALLABLE) {
+            XrLirCallableType callback;
+            XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+            /* This call may be checked before the target's formals are received. */
+            if (node->element == XR_XIR_NEVER && (node->flags & XR_XIR_CALLABLE_NO_SUSPEND) &&
+                !lower_receive_type(c, type)) return false;
+            XrLirType formal = lower_type(c, type);
+            if (xr_lir_callable_type_view(c->module, formal, &callback) == XR_LIR_OK &&
+                (callback.throws ? xr_lir_internal_throwing_callable_abi(c->module, &callback) :
+                    lower_invoke_scoped_callback(&callback) &&
+                    xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend) == XR_XIR_OK &&
+                    suspend == XR_XIR_EFFECT_NONE) &&
+                xr_lir_callable_accepts(c->module, formal,
+                    lower_type(c, xr_xir_operand_type(f, argument))) &&
+                xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
+                    callee->consume_parameter_count, a) == XR_PARAM_READ &&
+                !xr_xir_function_parameter_escaping(callee, a)) continue;
+        }
+        if (!node || !xr_lir_unsigned_window_element(lower_type(c, node->element))) return false;
+        if (node->kind == XR_XIR_TYPE_SLICE) continue;
+        if (indirect && node->kind == XR_XIR_TYPE_MUT_SLICE && node->element == XR_XIR_U8) {
+            const XrXirInstruction *begin = lower_place_definition(f, argument);
+            if (begin && lower_buffer_scoped_call(c, begin)) continue;
+        }
+        if (indirect || node->kind != XR_XIR_TYPE_MUT_SLICE ||
+            xr_xir_operand_type(f, f->operands[call->args[0] + a]) != type ||
+            xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
+                callee->consume_parameter_count, a) != XR_PARAM_READ ||
+            xr_xir_function_parameter_escaping(callee, a)) return false;
     }
     if (!lower_term(c,f,call->targets[0]) || !lower_term(c,f,call->targets[1])) return false;
     const XrXirBlock *normal = &f->blocks[call->targets[0]], *failure = &f->blocks[call->targets[1]];
+    if (indirect && (normal->frontier || failure->frontier || normal->panic ||
+        (!lower_core_empty_invoke(c, f, call) &&
+            !(call->type == XR_XIR_UNIT ? lower_is_plain_error_enum(c, error) :
+                xr_lir_fieldless_error(c->module, lower_type(c, error), NULL))))) return false;
     if (lower_invoke_local_owner(c, f, call) &&
-        (lower_empty_error(callee->error_type) || normal->frontier || failure->frontier || normal->panic)) return false;
+        (lower_empty_error(error) || normal->frontier || failure->frontier || normal->panic)) return false;
     uint32_t origin = (uint32_t)(call - f->instructions);
     const XrXirInstruction *first = &f->instructions[normal->first];
     if (call->type != XR_XIR_UNIT &&
@@ -1707,7 +2267,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     bool original_error = exit->args[0] == f->parameter_count + failure->first;
     bool asserted = exit->op == XR_XIR_PANIC_ERROR && original_error;
     bool propagated = exit->op == XR_XIR_THROW && original_error &&
-        lower_error_reaches(c,callee->error_type,lower_error_bound(c,(uint32_t)(f-c->source->functions)));
+        lower_error_reaches(c, error, (uint32_t)(f - c->source->functions));
     if (failure->frontier || normal->frontier) {
         /* The failure reaches a proved catch: outside the active scope after its
          * cleanups run, or, when the error owns nothing, by an ordinary jump to
@@ -1717,16 +2277,38 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
              (exit->op==XR_XIR_JUMP && lower_is_scalar_error_enum(c,callee->error_type)));
         return failure->frontier == normal->frontier && !normal->panic && (propagated || asserted || caught) &&
             (call->type == XR_XIR_UNIT || lower_cleanup_scalar(call->type)) &&
-            lower_is_plain_error_enum(c, callee->error_type) && lower_cleanup_direct_leaf(c, (uint32_t)call->immediate);
+            lower_is_plain_error_enum(c, callee->error_type) && lower_cleanup_direct_leaf(c, target);
     }
     if (exit->op==XR_XIR_JUMP)
         return lower_invoke_failure_predecessor(c,f,call->targets[1]) != 0;
-    return propagated || asserted;
+    return propagated || asserted || (indirect && lower_invoke_consumes_error(c, f, call, failure, exit));
 }
 
+/* The exact business error a checked call, an await of a worker that may
+ * throw, or a timeout delivers on its failure edge. Unit means none. */
+static XrXirType lower_origin_error(const Lower *c, const XrXirFunction *f, const XrXirInstruction *origin) {
+    if (origin->op == XR_XIR_INVOKE_INDIRECT) {
+        const XrXirTypeNode *signature = lower_invoke_callable(c, f, origin);
+        return signature ? signature->element : XR_XIR_UNIT;
+    }
+    if (origin->op == XR_XIR_TASK_TIMEOUT) return origin->type;
+    if (origin->op == XR_XIR_TASK_AWAIT || origin->op == XR_XIR_SCOPE_JOIN) {
+        XrXirType error = lower_task_error(c, xr_xir_operand_type(f, origin->args[0]));
+        return error == XR_XIR_NEVER ? XR_XIR_UNIT : error;
+    }
+    if (origin->op != XR_XIR_INVOKE || origin->immediate < 0 ||
+        (uint64_t)origin->immediate >= c->source->function_count) return XR_XIR_UNIT;
+    return c->source->functions[origin->immediate].error_type;
+}
+static bool lower_timeout_typed(const Lower *c, const XrXirFunction *f, const XrXirInstruction *term) {
+    return lower_task_error(c, xr_xir_operand_type(f, term->args[0])) != XR_XIR_NEVER;
+}
+/* The input's lane. A worker that may throw is admitted for a Unit result,
+ * whose business error joins Timeout in the bound. */
 static XrLirType lower_timeout_task(const Lower *c, const XrXirFunction *f, const XrXirInstruction *term) {
     XrLirType type = lower_type(c,xr_xir_operand_type(f,term->args[0]));
-    if (type == XR_LIR_TASK_UNIT_ERROR) {
+    if (lower_timeout_typed(c, f, term)) {
+        if (type != XR_LIR_TASK_UNIT) return XR_LIR_TYPE_INVALID;
         const XrXirTypeNode *bound = xr_xir_type_node(c->source->types,term->type);
         return bound && bound->kind == XR_XIR_TYPE_UNION && bound->parameter_count == 2 ?
             type : XR_LIR_TYPE_INVALID;
@@ -1744,14 +2326,26 @@ static const XrXirInstruction *lower_invoke_origin(Lower *c, const XrXirFunction
         xr_xir_task_result_matches_task(c->source->types, marker->type, xr_xir_operand_type(f,call->args[0]))) return call;
     if (call->op == XR_XIR_TASK_AWAIT && !error && call->targets[0] == block &&
         marker == &f->instructions[f->blocks[block].first] &&
-        xr_lir_task_type(lower_type(c, xr_xir_operand_type(f, call->args[0]))) &&
+        xr_lir_task_handle(lower_type(c, xr_xir_operand_type(f, call->args[0]))) &&
         marker->op == XR_XIR_INVOKE_RESULT && marker->type == xr_xir_task_element(c->source->types, xr_xir_operand_type(f, call->args[0]))) return call;
+    if (call->op == XR_XIR_TASK_AWAIT && error && call->targets[1] == block &&
+        marker == &f->instructions[f->blocks[block].first] && marker->op == XR_XIR_INVOKE_ERROR &&
+        xr_lir_task_handle(lower_type(c, xr_xir_operand_type(f, call->args[0]))) &&
+        lower_task_error(c, xr_xir_operand_type(f, call->args[0])) != XR_XIR_NEVER) return call;
+    if (call->op == XR_XIR_SCOPE_JOIN && error && call->targets[1] == block &&
+        marker == &f->instructions[f->blocks[block].first] && marker->op == XR_XIR_INVOKE_ERROR &&
+        lower_task_error(c, xr_xir_operand_type(f, call->args[0])) != XR_XIR_NEVER) return call;
     if (call->op == XR_XIR_TASK_TIMEOUT) {
         XrLirType task = lower_timeout_task(c,f,call);
         return task && (error || task == XR_LIR_TASK_I64) && call->targets[error ? 1 : 0] == block &&
             marker == &f->instructions[f->blocks[block].first] ? call : NULL;
     }
-    return call->op == XR_XIR_INVOKE && call->targets[error ? 1 : 0] == block &&
+    /* An Iterator<T, Never> pull leaves only on its normal edge. */
+    if (lower_iterator_pull(call->op))
+        return !error && call->targets[0] == block && marker == &f->instructions[f->blocks[block].first] &&
+            lower_iterator_type(c, xr_xir_operand_type(f, call->args[0])) ? call : NULL;
+    return (call->op == XR_XIR_INVOKE || call->op == XR_XIR_INVOKE_INDIRECT) &&
+        call->targets[error ? 1 : 0] == block &&
         marker == &f->instructions[f->blocks[block].first] && lower_invoke_contract(c,f,call) ? call : NULL;
 }
 
@@ -1786,7 +2380,8 @@ static bool lower_cleanup_discard_await(const Lower *c, const XrXirFunction *f,
     uint32_t frontier, const XrXirInstruction *op, const uint8_t *uses) {
     if (op->op != XR_XIR_TASK_AWAIT || !lower_lexical_defer_frontier(f, frontier)) return false;
     XrLirType task = lower_type(c, xr_xir_operand_type(f, op->args[0]));
-    if (!xr_lir_task_type(task)) return false;
+    /* The guarded discard has no receiver for a worker's business error. */
+    if (!xr_lir_task_handle(task) || lower_task_error(c, xr_xir_operand_type(f, op->args[0])) != XR_XIR_NEVER) return false;
     if (task == XR_LIR_TASK_UNIT) return true;
     const XrXirBlock *normal = &f->blocks[op->targets[0]];
     if (!uses || !normal->count || normal->frontier != frontier || uses[normal->first]) return false;
@@ -1836,15 +2431,219 @@ static bool lower_checked_task_aggregate(LowerFunction *f, uint32_t block, uint3
     return ok;
 }
 
+/* Checked field operations already prove the nominal and field ordinal.
+ * A plain i64 changes no owner and can borrow the live formal directly. */
+static bool lower_cleanup_class_i64_field(const Lower *c, const XrXirFunction *f,
+    const XrXirInstruction *op) {
+    bool i64 = (op->op == XR_XIR_CLASS_GET && op->type == XR_XIR_I64) ||
+        (op->op == XR_XIR_CLASS_SET && xr_xir_operand_type(f, op->args[1]) == XR_XIR_I64);
+    return i64 && !op->args[0] && lower_cleanup_class_receiver(c, f);
+}
+
+static bool lower_class_i64_atomic_field(const Lower *c, const XrXirFunction *f,
+    const XrXirInstruction *field) {
+    return field && field->op == XR_XIR_CLASS_GET && !field->args[0] &&
+        xr_xir_atomic_element(c->source->types, field->type) == XR_XIR_I64 &&
+        lower_cleanup_class_receiver(c, f);
+}
+
+static bool lower_cleanup_class_shift_result(const Lower *, const XrXirFunction *,
+    uint32_t, const XrXirInstruction *);
+
+/* Resolve the immutable field at its unique RMW. Reading and checking the
+ * operand may fail, but neither action can rebind the field or issue the RMW. */
+static const XrXirInstruction *lower_class_atomic_rmw_site(const Lower *c, const XrXirFunction *f, uint32_t b,
+    const XrXirInstruction *field, const uint8_t *uses) {
+    uint32_t i = (uint32_t)(field - f->instructions);
+    const XrXirBlock *block = &f->blocks[b];
+    if (!uses || uses[i] != 1 || i < block->first || i >= block->first + block->count) return NULL;
+    uint32_t unwrap_value = UINT32_MAX, end = block->first + block->count;
+    for (uint32_t next = i + 1; next < end; ++next) {
+        const XrXirInstruction *op = &f->instructions[next];
+        if (lower_atomic_fetch_rmw(op) && op->args[1] >= 2 && f->operand_count >= 2 &&
+            op->args[0] <= f->operand_count - 2 && f->operands[op->args[0]] == f->parameter_count + i)
+            return unwrap_value == UINT32_MAX || f->operands[op->args[0] + 1] == unwrap_value ? op : NULL;
+        if (unwrap_value == UINT32_MAX && op->op == XR_XIR_CELL_READ && next + 1 < end &&
+            op[1].op == XR_XIR_NULLABLE_UNWRAP && op[1].args[0] == f->parameter_count + next &&
+            lower_cleanup_class_shift_result(c, f, block->frontier, op)) continue;
+        if (unwrap_value == UINT32_MAX && op->op == XR_XIR_NULLABLE_UNWRAP &&
+            lower_cleanup_class_shift_result(c, f, block->frontier, op)) {
+            unwrap_value = f->parameter_count + next;
+            continue;
+        }
+        if (op->op == XR_XIR_CONST_INT) continue;
+        if (op->op == XR_XIR_ENUM_NEW && !op->args[1] &&
+            xr_xir_nominal_native_ordering(c->source->types, op->type)) continue;
+        if (op->op == XR_XIR_NULLABLE_SOME &&
+            xr_xir_nominal_native_ordering(c->source->types, xr_xir_nullable_element(c->source->types, op->type)))
+            continue;
+        break;
+    }
+    return NULL;
+}
+
+static const XrXirInstruction *lower_class_atomic_rmw_field(const Lower *c, const XrXirFunction *f,
+    uint32_t b, const XrXirInstruction *op, const uint8_t *uses) {
+    if (!lower_atomic_fetch_rmw(op) || !op->args[1] || op->args[0] >= f->operand_count) return NULL;
+    const XrXirInstruction *field = lower_place_definition(f, f->operands[op->args[0]]);
+    if (!lower_class_i64_atomic_field(c, f, field) || lower_class_atomic_rmw_site(c, f, b, field, uses) != op)
+        return NULL;
+    return field;
+}
+
+static bool lower_cleanup_class_array_place(const Lower *c, const XrXirFunction *f,
+    const XrXirInstruction *field) {
+    if (!field || field->op != XR_XIR_FIELD_PLACE || !lower_cleanup_class_receiver(c, f) ||
+        !lower_empty_error(f->error_type)) return false;
+    const XrXirInstruction *root = lower_place_definition(f, field->args[0]);
+    return root && root->op == XR_XIR_OBJECT_PLACE && !root->args[0] &&
+        xr_xir_array_element(c->source->types, field->type) == XR_XIR_I64;
+}
+static bool lower_cleanup_class_array_edit(const Lower *c, const XrXirFunction *f,
+    uint32_t frontier, const XrXirInstruction *op) {
+    return (op->op == XR_XIR_ARRAY_PUSH || op->op == XR_XIR_CLASS_ARRAY_SHIFT) &&
+        lower_lexical_defer_frontier(f, frontier) &&
+        lower_cleanup_class_array_place(c, f, lower_place_definition(f, op->args[0])) &&
+        lower_class_bool_cleanup_chain(c, f, frontier);
+}
+
+/* These results use an existing owner-free SSA carrier throughout the defer. */
+static bool lower_cleanup_optional_i64(const Lower *c, XrXirType type) {
+    return xr_xir_nullable_element(c->source->types, type) == XR_XIR_I64;
+}
+
+static bool lower_cleanup_class_shift_result(const Lower *c, const XrXirFunction *f,
+    uint32_t frontier, const XrXirInstruction *op) {
+    const XrXirTypes *types = c->source->types;
+    XrXirType type = op->type;
+    switch (op->op) {
+    case XR_XIR_CELL_NEW: case XR_XIR_CELL_READ: case XR_XIR_CELL_WRITE: {
+        XrXirType cell = op->op == XR_XIR_CELL_NEW ? type : xr_xir_operand_type(f, op->args[0]);
+        if (!lower_cleanup_optional_i64(c, xr_xir_cell_element(types, cell))) return false;
+        break;
+    }
+    case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
+        if (!lower_cleanup_optional_i64(c, type)) return false;
+        break;
+    case XR_XIR_NULLABLE_IS_SOME: case XR_XIR_NULLABLE_UNWRAP:
+        if (!lower_cleanup_optional_i64(c, xr_xir_operand_type(f, op->args[0]))) return false;
+        break;
+    case XR_XIR_TUPLE_NEW: case XR_XIR_RETURN: {
+        if (op->op == XR_XIR_RETURN) type = f->result;
+        if (op->op == XR_XIR_RETURN && lower_cleanup_optional_i64(c, type)) break;
+        const XrXirTypeNode *tuple = xr_xir_type_node(types, type);
+        if (!tuple || tuple->kind != XR_XIR_TYPE_TUPLE || tuple->parameter_count != 2 ||
+            !lower_cleanup_optional_i64(c, tuple->parameters[0].type) ||
+            tuple->parameters[1].type != XR_XIR_BOOL) return false;
+        break;
+    }
+    default:
+        return false;
+    }
+    return lower_cleanup_class_receiver(c, f) && lower_class_bool_cleanup_chain(c, f, frontier);
+}
+
+/* A closed, forward-only READ Class body may contain fixed i64 field
+ * operations and fallible Array<i64> appends. Its only calls are the guarded
+ * caller's private entry and the exact bound field operations it lowers to. */
+static bool lower_managed_append_body(const Lower *c, const XrXirFunction *body) {
+    bool append = false;
+    for (uint32_t b = 0; b < body->block_count; ++b) {
+        const XrXirBlock *block = &body->blocks[b];
+        if (block->frontier || block->panic) return false;
+        for (uint32_t i = block->first; i < block->first + block->count; ++i) {
+            const XrXirInstruction *op = &body->instructions[i];
+            switch (op->op) {
+            case XR_XIR_OBJECT_PLACE:
+                if (op->args[0]) return false;
+                break;
+            case XR_XIR_FIELD_PLACE:
+                if (!lower_cleanup_class_array_place(c, body, op)) return false;
+                break;
+            case XR_XIR_CLASS_GET: case XR_XIR_CLASS_SET:
+                if (!lower_cleanup_class_i64_field(c, body, op)) return false;
+                break;
+            case XR_XIR_CONST_INT:
+                if (op->type != XR_XIR_I64) return false;
+                break;
+            case XR_XIR_EQUAL:
+                if (op->immediate || xr_xir_operand_type(body, op->args[0]) != XR_XIR_I64 ||
+                    xr_xir_operand_type(body, op->args[1]) != XR_XIR_I64) return false;
+                break;
+            case XR_XIR_ARRAY_PUSH:
+                if (!lower_cleanup_class_array_place(c, body, lower_place_definition(body, op->args[0])) ||
+                    xr_xir_operand_type(body, op->args[1]) != XR_XIR_I64) return false;
+                append = true;
+                break;
+            case XR_XIR_BRANCH:
+                if (op->targets[1] <= b) return false;
+                /* Both source successors advance through the closed scalar body. */
+                if (op->targets[0] <= b) return false;
+                break;
+            case XR_XIR_JUMP:
+                if (op->targets[0] <= b) return false;
+                break;
+            case XR_XIR_RETURN:
+                break;
+            default:
+                return false;
+            }
+        }
+    }
+    return append;
+}
+
+static uint32_t lower_managed_append_target(const Lower *c, const XrXirFunction *caller,
+    const XrXirInstruction *op, uint32_t frontier) {
+    if ((op->op != XR_XIR_CALL && op->op != XR_XIR_CALL_INDIRECT) || op->type != XR_XIR_UNIT ||
+        !lower_cleanup_class_receiver(c, caller) || !lower_class_bool_cleanup_chain(c, caller, frontier)) return 0;
+    const LowerClassCall *method = lower_class_call(c, c->function, (uint32_t)(op - caller->instructions));
+    uint32_t target;
+    if (method) {
+        if (method->override_count || method->receiver || op->args[1]) return 0;
+        target = method->callee - 1;
+    } else {
+        if (op->op != XR_XIR_CALL || op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
+            op->args[1] != 1 || op->args[0] >= caller->operand_count || caller->operands[op->args[0]]) return 0;
+        target = (uint32_t)op->immediate;
+    }
+    const XrXirFunction *callee = &c->source->functions[target];
+    const XrXirFunctionIdentity *identity = &c->source->declarations->functions[target];
+    return !identity->cleanup_owner && !identity->capture_owner && !identity->native_callable &&
+        lower_cleanup_class_receiver(c, callee) && callee->parameter_count == 1 &&
+        callee->parameters[0] == caller->parameters[0] && callee->result == XR_XIR_UNIT &&
+        lower_empty_error(callee->error_type) && !lower_hidden_state(c, target) &&
+        lower_managed_append_body(c, callee) ? target + 1 : 0;
+}
+
+static bool lower_guarded_unit_call(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
+    uint32_t frontier) {
+    uint32_t parent, handler;
+    if (op->op != XR_XIR_CALL_INDIRECT || op->type != XR_XIR_UNIT || op->args[1] ||
+        f->parameter_count != 2 || op->immediate != 1 || !frontier ||
+        xr_xir_function_parameter_escaping(f, 1) ||
+        xr_xir_cleanup_frontier(f, frontier, &parent, &handler) != XR_XIR_OK || parent || handler ||
+        !lower_class_bool_cleanup_chain(c, f, frontier)) return false;
+    const XrXirTypeNode *callable = xr_xir_type_node(c->source->types, f->parameters[1]);
+    return callable && callable->kind == XR_XIR_TYPE_CALLABLE &&
+        !(callable->flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST)) &&
+        !callable->parameter_count &&
+        callable->result == XR_XIR_UNIT && callable->element == XR_XIR_NEVER;
+}
+
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
-    const XrXirInstruction *op, bool cleanup_body, uint8_t **literal_uses) {
-    if (op->op == XR_XIR_TASK_CHECK_CANCELLED) return true;
+    const XrXirInstruction *op, bool cleanup_body, uint8_t **local_uses) {
+    if (op->op == XR_XIR_TASK_CHECK_CANCELLED || op->op == XR_XIR_TASK_YIELD) return true;
+    if (cleanup_body ? lower_iterator_cleanup_helper(c, c->function) :
+        lower_iterator_frontier(c, f, f->blocks[block].frontier)) return true;
     if (op->op==XR_XIR_CALL && op->immediate>=0 && (uint64_t)op->immediate<c->source->function_count) {
         uint32_t work=4096;
         if (lower_cleanup_direct_call(c,(uint32_t)op->immediate,cleanup_body,0,&work)) return true;
     }
     bool direct_spawn = xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op);
     if (!cleanup_body && direct_spawn) return true;
+    /* done never raises. */
+    if (op->op == XR_XIR_THREAD_DONE) return true;
     uint32_t frontier = f->blocks[block].frontier;
     bool lexical_defer = !cleanup_body && lower_lexical_defer_frontier(f, frontier);
     if (lexical_defer && (op->op == XR_XIR_CELL_NEW || op->op == XR_XIR_CELL_READ)) {
@@ -1859,7 +2658,7 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
         }
         if (owner && xr_xir_op_is_spawn(owner->op) && !xr_xir_op_is_scoped_spawn(owner->op)) return true;
     }
-    if (lower_cleanup_safe(c, f, op, literal_uses)) return true;
+    if (lower_cleanup_safe(c, f, op, local_uses)) return true;
     if (!cleanup_body && frontier && frontier < f->instruction_count &&
         f->instructions[frontier].op == XR_XIR_SCOPE_BEGIN) {
         if (xr_xir_op_is_scoped_spawn(op->op) || op->op == XR_XIR_SCOPE_JOIN || op->op == XR_XIR_CHANNEL_SEND ||
@@ -1868,6 +2667,21 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
                 (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
     }
     if (lexical_defer) {
+        if (lower_guarded_unit_call(c, f, op, frontier)) return true;
+        if ((op->op == XR_XIR_CALL || op->op == XR_XIR_CALL_INDIRECT) &&
+            lower_managed_append_target(c, f, op, frontier)) return true;
+        /* The object and field place instructions describe the receiver and
+         * field ordinal. Only the subsequent mutation opens the guard. */
+        if (op->op == XR_XIR_OBJECT_PLACE && !op->args[0] && lower_cleanup_class_receiver(c, f)) return true;
+        if (lower_cleanup_class_array_place(c, f, op) || lower_cleanup_class_array_edit(c, f, frontier, op) ||
+            lower_cleanup_class_i64_field(c, f, op) || lower_cleanup_class_shift_result(c, f, frontier, op))
+            return true;
+        bool atomic_field = lower_class_i64_atomic_field(c, f, op);
+        if (atomic_field || lower_atomic_fetch_rmw(op)) {
+            if (!*local_uses) *local_uses = lower_local_uses(c, f);
+            if (atomic_field ? lower_class_atomic_rmw_site(c, f, block, op, *local_uses) != NULL :
+                lower_class_atomic_rmw_field(c, f, block, op, *local_uses) != NULL) return true;
+        }
         if (op->op == XR_XIR_CHANNEL_NEW || lower_cleanup_channel_field(c, f, op)) return true;
         if (op->op == XR_XIR_CHANNEL_CLOSE &&
             xr_lir_channel_endpoint(lower_type(c, xr_xir_operand_type(f, op->args[0])))) return true;
@@ -1877,7 +2691,9 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
         (op->op==XR_XIR_TIMER_AFTER_MS || xr_lir_checked_sleep_wrapper(c->source,op))) return true;
     if (cleanup_body) {
         if (f->blocks[block].frontier) return false;
-        if (direct_spawn || op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT) return true;
+        /* A join raises its body's panic as an await raises its task's. */
+        if (direct_spawn || op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT ||
+            op->op == XR_XIR_THREAD_JOIN) return true;
         if (op->op == XR_XIR_INVOKE_RESULT)
             return lower_invoke_origin(c, f, block, op, false) != NULL;
         return false;
@@ -1916,14 +2732,14 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
     }
 }
 
-static bool lower_call_target_valid(Lower *c, uint32_t callee, bool invoke, bool checked_slot) {
+static bool lower_call_target_valid(Lower *c, uint32_t callee, bool invoke, bool checked_target) {
     const XrXirDeclarations *d = c->source->declarations;
     uint32_t owner = d->functions[c->function].module;
     uint32_t target = d->functions[callee].module;
     if (c->initializer_owner[callee] != UINT32_MAX)
         return lower_unsupported(c, "call back to module initializer");
     if (owner >= d->module_count || target >= d->module_count ||
-        !c->active_modules[target] || (!checked_slot && !xr_xir_module_imports(d,owner,target)))
+        !c->active_modules[target] || (!checked_target && !xr_xir_module_imports(d,owner,target)))
         return lower_unsupported(c, "module call authority");
     if (!invoke && !lower_empty_error(c->source->functions[callee].error_type))
         return lower_unsupported(c,"error-capable CALL without INVOKE");
@@ -1931,17 +2747,122 @@ static bool lower_call_target_valid(Lower *c, uint32_t callee, bool invoke, bool
 }
 
 static bool lower_direct_call_valid(Lower *c, uint32_t callee, bool invoke) {
-    return lower_call_target_valid(c, callee, invoke, false);
+    bool authorized = false;
+    const XrXirDeclarations *declarations = c->source->declarations;
+    if (!xr_xir_module_imports(declarations, declarations->functions[c->function].module,
+            declarations->functions[callee].module)) {
+        const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
+        XrXirStatus status = xir_nominal_requirement_call_authorized(context,c->source,
+            c->function,c->instruction,callee,&authorized);
+        if (status == XR_XIR_OUT_OF_MEMORY) {
+            lower_error(c,XR_LIR_OUT_OF_MEMORY,"cannot allocate requirement call proof");
+            return false;
+        }
+        if (status != XR_XIR_OK) return lower_unsupported(c,"requirement call provenance");
+        if (!authorized && xir_json_record_call_authorized(c->source,c->function,c->instruction,callee,&authorized) != XR_XIR_OK)
+            return lower_unsupported(c,"JSON record call provenance");
+    }
+    return lower_call_target_valid(c,callee,invoke,authorized);
+}
+
+static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth);
+static bool lower_buffer_scoped_admit(Lower *, const XrXirFunction *, const XrXirInstruction *);
+
+/* Checked certifies the direct receiver-to-storage return. Keep its natural
+ * Slice in the caller's ownership plan instead of a second return keeper. */
+static const XrXirBorrowReturn *lower_buffer_receiver_call(const Lower *c, const XrXirFunction *f,
+    const XrXirInstruction *op, uint32_t callable, uint32_t *receiver) {
+    uint32_t target;
+    if (op->op == XR_XIR_CALL) {
+        if (op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
+            op->args[1] != 1 || op->args[0] >= f->operand_count)
+            return NULL;
+        target = (uint32_t)op->immediate;
+        *receiver = f->operands[op->args[0]];
+    } else if (op->op == XR_XIR_CALL_INDIRECT) {
+        const LowerClassCall *method = lower_class_call(c, c->function, (uint32_t)(op - f->instructions));
+        if (!method || method->override_count || op->args[1]) return NULL;
+        target = method->callee - 1;
+        *receiver = method->receiver;
+    } else return NULL;
+    const XrXirConstruction *construction = xr_xir_compile_artifact_construction(c->request->closed);
+    const XrXirBorrowReturn *row = xir_borrow_return_find(construction, target);
+    if (!row || row->native_callable != callable || row->receiver || row->field)
+        return NULL;
+    XrXirType type = xr_xir_operand_type(f, *receiver);
+    const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
+    return xir_mem_buffer_type(c->source->types, type) && node->nominal.declaration == row->nominal &&
+        op->type == c->source->functions[target].result ? row : NULL;
+}
+
+static bool lower_buffer_bytes_admit(Lower *c, XrXirType receiver, XrXirType result) {
+    c->views = c->arrays = true;
+    return lower_receive_type(c, receiver) && lower_receive_type(c, XR_XIR_BUFFER_STORAGE) &&
+        lower_receive_type(c, result);
+}
+
+static XrLirOp lower_buffer_pointer_operation(XrXirOp op) {
+    switch (op) {
+    case XR_XIR_PTR_READONLY: return XR_LIR_BUFFER_PTR_READONLY;
+    case XR_XIR_PTR_OFFSET: return XR_LIR_BUFFER_PTR_OFFSET;
+    case XR_XIR_PTR_LOAD: return XR_LIR_BUFFER_PTR_LOAD;
+    case XR_XIR_PTR_STORE: return XR_LIR_BUFFER_PTR_STORE;
+    case XR_XIR_PTR_COPY: return XR_LIR_BUFFER_PTR_COPY;
+    default: return XR_LIR_OP_INVALID;
+    }
+}
+
+static bool lower_buffer_pointer_admit(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    const uint32_t *arguments = xr_xir_op_uses_operand_table(op->op) ? f->operands + op->args[0] : op->args;
+    uint32_t pointers = op->op == XR_XIR_PTR_COPY ? 2u : 1u;
+    for (uint32_t n = 0; n < pointers; ++n) {
+        XrXirType pointer = xr_xir_operand_type(f, arguments[n]);
+        const XrXirTypeNode *node = xr_xir_type_node(c->source->types, pointer);
+        if (!node || node->element != XR_XIR_U8 || !lower_receive_type(c, pointer))
+            return lower_unsupported(c, "byte pointer operation requires its checked u8 type");
+    }
+    return lower_receive_type(c, op->type);
+}
+
+static bool lower_capture_owns_atomic(const Lower *c, const XrXirInstruction *reference) {
+    if (reference->immediate < 0 || (uint64_t)reference->immediate >= c->source->function_count) return false;
+    const XrXirFunction *target = &c->source->functions[reference->immediate];
+    if (reference->args[1] > target->parameter_count) return false;
+    /* A managed environment keeps the Atomic alive when the original
+     * binding's last use is the closure constructor. */
+    for (uint32_t p = 0; p < reference->args[1]; ++p)
+        if (lower_type(c, target->parameters[p]) == XR_LIR_ATOMIC_I64) return true;
+    return false;
 }
 
 static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    if (lower_buffer_pointer_operation(op->op)) return lower_buffer_pointer_admit(c, f, op);
+    if (lower_buffer_scoped_call(c, op)) return lower_buffer_scoped_admit(c, f, op);
+    uint32_t buffer_receiver;
+    if (lower_buffer_receiver_call(c, f, op, XR_NATIVE_CALLABLE_BUFFER_AS_BYTES, &buffer_receiver))
+        return lower_buffer_bytes_admit(c, xr_xir_operand_type(f, buffer_receiver), op->type);
+    if (op->op == XR_XIR_JSON_VALUE_INJECT) {
+        XrXirType input = xr_xir_operand_type(f, op->args[0]);
+        if (xr_xir_json_scalar_array_element(c->source->types, input) != XR_XIR_UNIT ||
+            xir_json_composite_array_element(c->source->types, input) != XR_XIR_UNIT ||
+            xir_json_record_map_element(c->source->types, input) != XR_XIR_UNIT ||
+            xr_xir_json_scalar_map_element(c->source->types, input) != XR_XIR_UNIT ||
+            xir_json_nominal_record(c->source->types, input) || xr_xir_type_is_nullable(c->source->types, input) ||
+            xr_xir_tuple_signature(c->source->types, input) || xir_json_encoding_union(c->source->types, input))
+            return lower_admit_json_encoder(c, input, XIR_JSON_ENCODING_DEPTH);
+    }
+    if (op->op == XR_XIR_STRING_RUNES) return lower_iterator_type(c, op->type) == XR_LIR_ITERATOR_RUNE;
+    if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD || lower_iterator_pull(op->op)) return lower_generator_admit(c, f, op);
     if (op->op == XR_XIR_CLASS_METHOD_REF) {
         /* Checked authorized the static slot. A selected override need not be
          * imported by the module that defines the base class. */
         const LowerClassCall *method = lower_class_call(c,c->function,c->instruction + 1);
         if (!method) return lower_unsupported(c,xr_xir_op_name(op->op));
+        if (lower_buffer_receiver_call(c, f, op + 1, XR_NATIVE_CALLABLE_BUFFER_AS_BYTES, &buffer_receiver))
+            return lower_buffer_bytes_admit(c, xr_xir_operand_type(f, buffer_receiver), op[1].type);
+        bool invoke = op[1].op == XR_XIR_INVOKE_INDIRECT;
         if (!lower_receive_type(c,xr_xir_operand_type(f,method->receiver)) ||
-            !lower_call_target_valid(c,method->callee - 1,false,true) || !lower_mark(c,method->callee - 1)) return false;
+            !lower_call_target_valid(c,method->callee - 1,invoke,true) || !lower_mark(c,method->callee - 1)) return false;
         for (uint32_t j = 0; j < method->override_count; ++j)
             if (!lower_call_target_valid(c,method->overrides[j],false,true) || !lower_mark(c,method->overrides[j]))
                 return false;
@@ -1971,18 +2892,26 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         const XrXirInstruction *take = op;
         if (op->op == XR_XIR_CELL_NEW_TAKE) {
             uint32_t input = op->args[0];
-            if (input < f->parameter_count && lower_local_array_move_type(c, f->parameters[input]) &&
+            if (input < f->parameter_count &&
                 f->parameters[input] == xr_xir_cell_element(c->source->types, op->type) &&
                 xr_xir_declared_parameter_mode(c->source->types, f->parameters[input], f->consume_parameters,
                     f->consume_parameter_count, input) == XR_PARAM_MOVE) {
-                c->arrays = true;
-                return true;
+                XrXirType type = f->parameters[input];
+                if (xr_xir_type_is_class(c->source->types, type)) return lower_receive_type(c, type);
+                if (lower_local_array_move_type(c, type)) {
+                    c->arrays = true;
+                    return true;
+                }
             }
             take = lower_place_definition(f, input);
             if (!take || take->type != xr_xir_cell_element(c->source->types, op->type))
                 return lower_unsupported(c, xr_xir_op_name(op->op));
         }
-        if (take->op != XR_XIR_CELL_TAKE || !lower_local_array_move_type(c, take->type))
+        if (take->op != XR_XIR_CELL_TAKE)
+            return lower_unsupported(c, xr_xir_op_name(op->op));
+        if (xr_xir_type_is_class(c->source->types, take->type))
+            return lower_receive_type(c, take->type);
+        if (!lower_local_array_move_type(c, take->type))
             return lower_unsupported(c, xr_xir_op_name(op->op));
         c->arrays = true;
         return true;
@@ -1995,14 +2924,9 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             !xr_lir_task_handle(lower_type(c, op->type))) return lower_unsupported(c, "go Task result or error type");
         uint32_t target = (uint32_t)op->immediate;
         const XrXirFunction *worker = &c->source->functions[target];
-        bool typed = lower_type(c,op->type) == XR_LIR_TASK_UNIT_ERROR;
-        if (typed) {
-            XrXirEffect suspend;
-            const XrXirTypeNode *task = xr_xir_type_node(c->source->types,op->type);
-            if (op->op != XR_XIR_GO || count || !task || task->result != worker->error_type ||
-                xr_xir_compile_specialization_suspend(c->request->closed,target,&suspend) != XR_XIR_OK ||
-                suspend != XR_XIR_EFFECT_NONE) return lower_unsupported(c,"go Task result or error type");
-        }
+        bool typed = lower_task_error(c, op->type) != XR_XIR_NEVER;
+        if (typed && lower_task_error(c, op->type) != worker->error_type)
+            return lower_unsupported(c,"go Task result or error type");
         if (!worker->block_count ||
             worker->result != xr_xir_task_element(c->source->types, op->type) ||
             worker->parameter_count != count || (!typed && !lower_empty_error(worker->error_type)))
@@ -2015,12 +2939,19 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                 suspend == XR_XIR_EFFECT_UNKNOWN) return lower_unsupported(c, "unresolved go worker suspension effect");
             c->worker_modes[target] = 1 + (suspend == XR_XIR_EFFECT_MAY ? XR_LIR_GO_MAY_SUSPEND : XR_LIR_GO_SYNC);
         }
+        if (xr_xir_type_is_thread(c->source->types, op->type) && c->worker_modes[target] != 1 + XR_LIR_GO_SYNC)
+            return lower_unsupported(c, "sys.Thread.spawn body that may suspend");
         for (uint32_t a = 0; a < worker->parameter_count; ++a) {
             if (worker->parameters[a] == XR_XIR_I64) continue;
             uint32_t value = f->operands[first + a];
             XrLirType formal = lower_type(c, worker->parameters[a]);
-            bool atomic = formal == XR_LIR_ATOMIC_I64 && c->worker_modes[target] == 1 + XR_LIR_GO_SYNC;
-            if (!worker->consume_parameter_count && (xr_lir_channel_endpoint(formal) || formal == XR_LIR_STRING || atomic ||
+            if (xr_lir_channel_byte_array_endpoint(formal))
+                return lower_unsupported(c, "go byte-array channel endpoint argument");
+            /* A Task argument gives the worker an owner of its own. Only the
+             * go that produced a handle names its worker's business error. */
+            bool task = xr_lir_task_handle(formal) && lower_task_error(c, worker->parameters[a]) == XR_XIR_NEVER;
+            if (!worker->consume_parameter_count && (xr_lir_channel_endpoint(formal) || formal == XR_LIR_STRING ||
+                xr_lir_task_atomic_argument(formal) || task ||
                 (xir_task_local_key_type(c->source->types,worker->parameters[a]) && xr_lir_task_key_argument(c->module,formal))) &&
                 xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
             const XrXirInstruction *argument = lower_place_definition(f, value);
@@ -2033,17 +2964,29 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     if (op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT) {
         XrLirType task = lower_type(c,xr_xir_operand_type(f,op->args[0]));
-        return xr_lir_task_type(task) ||
+        return xr_lir_task_handle(task) ||
             lower_unsupported(c, "await Task result or error type");
     }
+    if (op->op == XR_XIR_THREAD_JOIN || op->op == XR_XIR_THREAD_DONE)
+        return (xr_lir_task_handle(lower_type(c, xr_xir_operand_type(f, op->args[0]))) &&
+            (op->op == XR_XIR_THREAD_DONE || lower_receive_type(c, op->type))) ||
+            lower_unsupported(c, "Thread result type");
     if (op->op == XR_XIR_TASK_TIMEOUT)
         return (lower_timeout_task(c, f, op) && lower_receive_type(c, op->type)) ||
             lower_unsupported(c, "Task.timeout suspension");
+    if (op->op == XR_XIR_INVOKE_INDIRECT) {
+        if (lower_invoke_method(c, f, op)) {
+            if (!lower_receive_type(c, op->type)) return false;
+            for (uint32_t a = 0; a < op->args[1]; ++a)
+                if (!lower_receive_type(c, xr_xir_operand_type(f, f->operands[op->args[0] + a]))) return false;
+            return lower_invoke_contract(c, f, op) || lower_unsupported(c, "checked class Invoke contract");
+        }
+        const XrXirTypeNode *signature = lower_invoke_callable(c, f, op);
+        return (signature && lower_receive_type(c, xr_xir_operand_type(f, (uint32_t)op->immediate)) &&
+            lower_invoke_contract(c, f, op)) || lower_unsupported(c, "indirect Invoke contract");
+    }
     if (!lower_known(op))
         return lower_unsupported(c, xr_xir_op_name(op->op));
-    if (op->op == XR_XIR_JSON_VALUE_INJECT &&
-        xr_xir_json_inject_arm(c->source->types, xr_xir_operand_type(f, op->args[0])) > XR_XIR_JSON_F64_ARM)
-        return lower_unsupported(c, "JSON.Value injection outside the scalar carrier");
     if (op->op==XR_XIR_PHI && op->type==XR_XIR_ERROR) {
         if (lower_optional_error_join(c,c->block)) return true;
         XrXirType exact = lower_catch_type(c,f,f->parameter_count + c->instruction);
@@ -2056,9 +2999,12 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         return origin->op != XR_XIR_TASK_AWAIT_RESULT || lower_receive_type(c, op->type);
     }
     if (op->op == XR_XIR_TASK_POLL) return lower_receive_type(c, op->type);
-    if (op->op==XR_XIR_THROW && lower_function_error(c,c->function) &&
-        lower_error_reaches(c,lower_error_operand(c,f,op->args[0]),lower_error_bound(c,c->function))) return true;
-    /* The rest of a partly caught union would need narrowing, not widening. */
+    if (op->op==XR_XIR_THROW && lower_function_error(c,c->function)) {
+        XrXirType remainder=lower_catch_remainder(c,f,c->block,op->args[0]);
+        XrXirType error=remainder ? remainder : lower_error_operand(c,f,op->args[0]);
+        if (lower_error_reaches(c,error,c->function)) return true;
+    }
+    /* A narrower exit needs a proved member on the rejection edge. */
     if (op->op==XR_XIR_THROW && lower_is_error_union(c,lower_error_operand(c,f,op->args[0])))
         return lower_unsupported(c,"rethrow of a partly caught error union");
     if (op->op==XR_XIR_PANIC_ERROR || op->op==XR_XIR_THROW) {
@@ -2066,7 +3012,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         return (marker->op==XR_XIR_INVOKE_ERROR && lower_invoke_origin(c,f,c->block,marker,true)) ||
             lower_unsupported(c,xr_xir_op_name(op->op));
     }
-    if (lower_width_arithmetic(op->op) && lower_narrow_scalar(op->type))
+    if (lower_unsupported_narrow_arithmetic(op->op, op->type))
         return lower_unsupported(c, "arithmetic on a narrow scalar");
     if (lower_float_width_operation(op->op)) {
         XrXirType left = xr_xir_operand_type(f, op->args[0]);
@@ -2074,11 +3020,15 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (left == XR_XIR_F32 || right == XR_XIR_F32 || op->type == XR_XIR_F32)
             return lower_unsupported(c, "float arithmetic on f32");
     }
-    if (op->op == XR_XIR_CONVERT_NUMBER &&
-        (lower_narrow_scalar(op->type) || lower_narrow_scalar(xr_xir_operand_type(f, op->args[0]))))
-        return lower_unsupported(c, "numeric conversion involving a narrow scalar");
+    if (op->op == XR_XIR_CONVERT_NUMBER) {
+        XrXirType source = xr_xir_operand_type(f, op->args[0]);
+        if ((source != XR_XIR_U32 && lower_narrow_scalar(source)) ||
+            (op->type != XR_XIR_U32 && lower_narrow_scalar(op->type)))
+            return lower_unsupported(c, "numeric conversion involving a narrow scalar");
+    }
     const XrXirTypeNode *view = xr_xir_type_node(c->source->types, op->type);
-    if (view && view->kind == XR_XIR_TYPE_SLICE) c->views = c->arrays = true;
+    if (view && (view->kind == XR_XIR_TYPE_SLICE || view->kind == XR_XIR_TYPE_MUT_SLICE))
+        c->views = c->arrays = true;
     if (op->op == XR_XIR_VIEW_CLEANUP)
         for (uint32_t p = 0; p < op->args[1]; ++p)
             if (!lower_byte_length_elided_view(byte_lengths, f, f->operands[op->args[0] + p]))
@@ -2088,7 +3038,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         const XrXirDeclarations *d = c->source->declarations;
         if (op->immediate < 0 || (uint64_t)op->immediate >= d->slot_count ||
             !c->state_slots || (c->state_slots[op->immediate] == UINT32_MAX &&
-                !(c->initializer_tasks && c->initializer_tasks[op->immediate])))
+                !(c->script_locals && c->script_locals[op->immediate])))
             return lower_unsupported(c, "module slot ordinal");
         const XrXirSlot *slot = &d->slots[op->immediate];
         uint32_t reader = d->functions[c->function].module;
@@ -2102,22 +3052,38 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     XrXirType payload = op->op == XR_XIR_CELL_NEW ?
         xr_xir_cell_element(c->source->types, op->type) : op->type;
     if (!lower_receive_type(c, payload)) return false;
+    if (op->op == XR_XIR_CELL_NEW && lower_local_map_type(c, payload) &&
+        !lower_receive_type(c, op->type)) return false;
     if (lower_array_element(c, op->type) || lower_type(c, op->type) == XR_LIR_ARRAY_CELL)
         c->arrays = true;
-    c->maps |= lower_map_type(c, payload) || lower_string_map_type(c, payload);
+    c->maps |= lower_map_type(c, payload) || lower_string_map_type(c, payload) ||
+        lower_bool_map_type(c, payload) || lower_f64_map_type(c, payload);
     if (op->op == XR_XIR_OBJECT_PLACE)
         return xr_xir_type_is_class(c->source->types,op->type) || lower_unsupported(c,"OBJECT_PLACE");
     if (op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_CLASS_SET) {
+        if (op->op == XR_XIR_FIELD_PLACE && lower_record_field_place(c, f, op)) return true;
+        const XrXirInstruction *intermediate = NULL;
         const XrXirInstruction *root = op->op == XR_XIR_FIELD_PLACE ?
-            lower_class_place_root(f,f->parameter_count+(uint32_t)(op-f->instructions)) : NULL;
+            lower_class_place_root(f, f->parameter_count + (uint32_t)(op - f->instructions), &intermediate) : NULL;
         XrXirType type = root ? root->type : op->op == XR_XIR_CLASS_SET ?
-            xr_xir_operand_type(f,op->args[0]) : XR_XIR_UNIT;
+            xr_xir_operand_type(f, op->args[0]) : XR_XIR_UNIT;
+        if (intermediate) {
+            if (!lower_class_reference_place(c, type, intermediate))
+                return lower_unsupported(c, "class place without a writable identity field");
+            type = intermediate->type;
+            if (!lower_array_element(c, op->type))
+                return lower_unsupported(c, "nested class place without an Array field");
+        } else if (root && lower_class_reference_place(c, type, op)) {
+            return true;
+        }
         return lower_writable_class_field(c,type,(uint64_t)op->immediate,op->op == XR_XIR_CLASS_SET) ||
             lower_unsupported(c,xr_xir_op_name(op->op));
     }
     if (op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) {
+        if (op->op == XR_XIR_CELL_PLACE ? lower_record_place(c, f, op) :
+            lower_record_field_place(c, f, lower_place_definition(f, op->args[0])) != NULL) return true;
         XrXirType type = op->op == XR_XIR_PLACE_WRITE ? xr_xir_operand_type(f, op->args[0]) : op->type;
-        if (!lower_array_element(c, type) && !xr_lir_map_element(lower_type(c, type)) && !lower_set_type(c,type)) return lower_unsupported(c, "non-container place");
+        if (!lower_array_element(c, type) && !xr_lir_map_value_type(c->module, lower_type(c, type)) && !lower_set_type(c,type)) return lower_unsupported(c, "non-container place");
         return true;
     }
     if (op->op == XR_XIR_CELL_STRING_APPEND) {
@@ -2150,9 +3116,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_TO_STRING &&
         !xr_lir_display_type(c->module, lower_type(c, xr_xir_operand_type(f, op->args[0]))) && xr_xir_operand_type(f, op->args[0]) != XR_XIR_I64 &&
         xr_xir_operand_type(f, op->args[0]) != XR_XIR_F64 &&
+        xr_xir_operand_type(f, op->args[0]) != XR_XIR_RUNE &&
         xr_xir_operand_type(f, op->args[0]) != XR_XIR_STRING &&
         !lower_array_element(c, xr_xir_operand_type(f, op->args[0])))
-        return lower_unsupported(c, "String conversion other than i64, f64 or String");
+        return lower_unsupported(c, "String conversion for this operand type");
     if (op->op == XR_XIR_CONVERT_NUMBER) {
         XrLirType from = lower_type(c, xr_xir_operand_type(f, op->args[0]));
         XrLirType to = lower_type(c, op->type);
@@ -2171,6 +3138,11 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_UTC_OFFSET_AT) {
         c->clock_kinds |= 8u;
         return true;
+    }
+    if (op->op == XR_XIR_ENUM_GET && op->type == XR_XIR_ERROR) {
+        XrXirType error = lower_task_result_error(c, f, op);
+        return (error && lower_receive_type(c, xr_xir_operand_type(f, op->args[0])) && lower_receive_type(c, error)) ||
+            lower_unsupported(c, "TaskResult error read other than a fieldless error enum");
     }
     if (op->op == XR_XIR_CELL_NEW) {
         if (!xr_xir_type_is_cell(c->source->types, op->type) ||
@@ -2194,16 +3166,29 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0])
             return lower_unsupported(c, "function capture operand range");
         const XrXirFunction *target = &c->source->functions[callee];
+        bool owned = placement == XIR_CLOSURE_OWNED || lower_capture_owns_atomic(c, op);
+        /* Borrow State only for the ordinary activation. Checked suspension
+         * facts include the actual callbacks at calls in the creator. */
+        if (lower_hidden_state(c, callee) && !lower_empty_error(target->error_type)) {
+            XrXirEffect owner_suspend, target_suspend;
+            if (owned || placement != XIR_CLOSURE_FRAME ||
+                xr_xir_compile_specialization_suspend(c->request->closed, c->function, &owner_suspend) != XR_XIR_OK ||
+                xr_xir_compile_specialization_suspend(c->request->closed, callee, &target_suspend) != XR_XIR_OK ||
+                owner_suspend != XR_XIR_EFFECT_NONE || target_suspend != XR_XIR_EFFECT_NONE)
+                return lower_unsupported(c, "throwing State callback needs a verified synchronous frame");
+        }
         for (uint32_t p = 0; p < op->args[1]; ++p) {
             XrLirType type = lower_type(c, target->parameters[p]);
             XrLirCallableType captured;
-            if (placement == XIR_CLOSURE_OWNED && xr_lir_callable_type_view(c->module, type, &captured) == XR_LIR_OK)
+            if (owned &&
+                (xr_lir_callable_type_view(c->module, type, &captured) == XR_LIR_OK ||
+                    (target->parameters[p] == XR_XIR_JSON_VALUE && xr_lir_json_scalar_type(c->module, type))))
                 continue;
             if (type == XR_LIR_I64_CELL || type == XR_LIR_MAP_STRING_I64_CELL) c->scalar_bindings = true;
             if (type != XR_LIR_I1 && type != XR_LIR_I64 && type != XR_LIR_U8 &&
                 type != XR_LIR_U64 && type != XR_LIR_F64 && type != XR_LIR_I64_CELL &&
                 type != XR_LIR_MAP_STRING_I64_CELL &&
-                !(placement == XIR_CLOSURE_OWNED && type == XR_LIR_MAP_STRING_I64))
+                !(owned && (type == XR_LIR_MAP_STRING_I64 || type == XR_LIR_ATOMIC_I64)))
                 return lower_unsupported(c, "FUNCTION_REF captured physical binding transport");
         }
         XrLirType type = lower_type(c, op->type);
@@ -2236,6 +3221,31 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (lower_task_aggregate(c,op))
             return op->args[1] == 1 && lower_receive_type(c,c->source->functions[callee].parameters[0]);
         if (!lower_direct_call_valid(c,callee,op->op == XR_XIR_INVOKE)) return false;
+        uint32_t once = lower_once_call(c, op);
+        if (once) {
+            const bool acquire = once == XR_NATIVE_CALLABLE_SYS_ONCE_ACQUIRE;
+            if (op->args[1] != (acquire ? 1u : 0u) ||
+                (acquire && op->args[0] >= f->operand_count))
+                return lower_unsupported(c, "Sys Once call argument shape");
+            return lower_receive_type(c, acquire ? c->source->functions[callee].parameters[0] : op->type);
+        }
+        uint32_t net_wait = lower_net_wait_call(c, op);
+        if (net_wait) {
+            const bool handshake = net_wait == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE;
+            const bool read = xir_net_owned_read(net_wait);
+#if !defined(XR_PRODUCT_NET_TLS)
+            if (handshake || net_wait == XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED)
+                return lower_unsupported(c, handshake ? "TLS handshake provider linkage" : "TLS read provider linkage");
+#endif
+            const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types,
+                c->source->functions[callee].parameters[0]);
+            const uint32_t count = handshake ? 4u : read ? 3u : 1u;
+            if (op->args[1] != count || op->args[0] > f->operand_count ||
+                count > f->operand_count - op->args[0] || !wrapper)
+                return lower_unsupported(c, "Net wait call argument shape");
+            if (handshake || read) c->arrays = true;
+            return lower_receive_type(c, wrapper->nominal.fields[0]) && lower_receive_type(c, op->type);
+        }
         if (op->op == XR_XIR_CALL && xir_lossy_utf8_callable(c->source, callee)) {
             if (op->args[1] != 1 || op->args[0] >= f->operand_count)
                 return lower_unsupported(c, "lossy UTF-8 call argument shape");
@@ -2253,7 +3263,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (type != XR_XIR_U8 && xr_lir_display_type(c->module, lower_type(c, type))) {
             c->displays = true;
             c->string_prints = true;
-        } else if (type == XR_XIR_STRING || type == XR_XIR_F64) {
+        } else if (type == XR_XIR_STRING || type == XR_XIR_F64 || type == XR_XIR_RUNE) {
             c->string_prints = true;
         } else if (type == XR_XIR_I64 || type == XR_XIR_U8) c->prints = true;
         else return lower_unsupported(c, "print other than one supported value");
@@ -2264,7 +3274,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
 static uint32_t lower_host_path_count(uint32_t callable, XrNativeHostShape shape) {
     switch (shape) {
     case XR_NATIVE_HOST_PATH_BOOL: case XR_NATIVE_HOST_FILE_OPEN_WRITE:
-    case XR_NATIVE_HOST_FILE_OPEN_READ: case XR_NATIVE_HOST_FILE_STAT: return 1;
+    case XR_NATIVE_HOST_FILE_OPEN_READ: case XR_NATIVE_HOST_FILE_STAT:
+    case XR_NATIVE_HOST_CWD_CHANGE: case XR_NATIVE_HOST_FILE_MODE_CHANGE: return 1;
     case XR_NATIVE_HOST_PATH_PAIR_BOOL: return 2;
     case XR_NATIVE_HOST_DIRECTORY: return callable == XR_NATIVE_CALLABLE_IO_DIR_OPEN ? 1u : 0u;
     /* Only the two path queries consume a Path argument; the exclusive
@@ -2276,14 +3287,36 @@ static uint32_t lower_host_path_count(uint32_t callable, XrNativeHostShape shape
     }
 }
 
-static bool lower_os_platform(const Lower *c, uint32_t function) {
+static uint32_t lower_os_query(const Lower *c, uint32_t function) {
     const XrXirModule *source = c->source;
     const XrXirFunction *body = &source->functions[function];
     uint32_t id = source->declarations->functions[function].native_callable;
-    return !body->block_count && id == XR_NATIVE_CALLABLE_OS_PLATFORM &&
-        xir_os_native_signature(id, source->types, body->parameters, body->parameter_count,
-            body->result, body->error_type) &&
-        xir_os_native_scope(source->declarations, function, source->function_count);
+    if (body->block_count || (id != XR_NATIVE_CALLABLE_OS_PLATFORM &&
+        id != XR_NATIVE_CALLABLE_OS_ARCH && id != XR_NATIVE_CALLABLE_OS_CPU_COUNT)) return 0;
+    return xir_os_native_signature(id, source->types, body->parameters, body->parameter_count,
+               body->result, body->error_type) &&
+        xir_os_native_scope(source->declarations, function, source->function_count) ? id : 0;
+}
+
+static XrLirExternKind lower_host_external(const Lower *c, uint32_t function) {
+    uint32_t id = c->source->declarations->functions[function].native_callable;
+    if (!(id == XR_NATIVE_CALLABLE_SYS_THREAD_YIELD || id == XR_NATIVE_CALLABLE_OS_TOTAL_MEMORY ||
+        id == XR_NATIVE_CALLABLE_OS_FREE_MEMORY || id == XR_NATIVE_CALLABLE_OS_UPTIME ||
+        id == XR_NATIVE_CALLABLE_OS_GETPID || id == XR_NATIVE_CALLABLE_OS_PPID || xir_runtime_native_id(id)) ||
+        xir_native_callable_verify(c->source, function) != XR_XIR_OK) return XR_LIR_EXTERN_NONE;
+    switch (id) {
+    case XR_NATIVE_CALLABLE_OS_TOTAL_MEMORY: return XR_LIR_EXTERN_OS_TOTAL_MEMORY;
+    case XR_NATIVE_CALLABLE_OS_FREE_MEMORY: return XR_LIR_EXTERN_OS_FREE_MEMORY;
+    case XR_NATIVE_CALLABLE_OS_GETPID: return XR_LIR_EXTERN_OS_GETPID;
+    case XR_NATIVE_CALLABLE_OS_PPID: return XR_LIR_EXTERN_OS_PPID;
+    case XR_NATIVE_CALLABLE_OS_UPTIME: return XR_LIR_EXTERN_OS_UPTIME;
+    case XR_NATIVE_CALLABLE_SYS_THREAD_YIELD: return XR_LIR_EXTERN_SYS_THREAD_YIELD;
+    case XR_NATIVE_CALLABLE_RUNTIME_FINALIZER_COUNT: return XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT;
+    case XR_NATIVE_CALLABLE_RUNTIME_LIVE_BYTES: return XR_LIR_EXTERN_RUNTIME_LIVE_BYTES;
+    case XR_NATIVE_CALLABLE_RUNTIME_LIVE_OBJECTS: return XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS;
+    case XR_NATIVE_CALLABLE_RUNTIME_SHARED_LIVE_BYTES: return XR_LIR_EXTERN_RUNTIME_SHARED_BYTES;
+    default: return XR_LIR_EXTERN_NONE;
+    }
 }
 
 static XrNativeHostShape lower_host_abi(const Lower *c, uint32_t function, uint32_t fields[2]) {
@@ -2292,7 +3325,13 @@ static XrNativeHostShape lower_host_abi(const Lower *c, uint32_t function, uint3
     uint32_t id = source->declarations->functions[function].native_callable;
     XrNativeHostShape shape = xr_native_host_shape(id);
     if (body->block_count || shape == XR_NATIVE_HOST_NONE) return XR_NATIVE_HOST_NONE;
-    if (shape == XR_NATIVE_HOST_ENV_GET) {
+    if (shape == XR_NATIVE_HOST_PROCESS_EXIT || shape == XR_NATIVE_HOST_IDENTITY_QUERY ||
+        shape == XR_NATIVE_HOST_LOAD_AVERAGE || shape == XR_NATIVE_HOST_PROCESS_SIGNAL ||
+        shape == XR_NATIVE_HOST_ENVIRONMENT_EDIT || shape == XR_NATIVE_HOST_ENVIRONMENT_SNAPSHOT ||
+        shape == XR_NATIVE_HOST_PIPE_OPEN || shape == XR_NATIVE_HOST_PIPE_CLOSE ||
+        shape == XR_NATIVE_HOST_PIPE_READ || shape == XR_NATIVE_HOST_PIPE_WRITE)
+        return xir_native_callable_verify(source, function) == XR_XIR_OK ? shape : XR_NATIVE_HOST_NONE;
+    if (shape == XR_NATIVE_HOST_OPTIONAL_STRING_QUERY || shape == XR_NATIVE_HOST_OWNED_STRING_QUERY) {
         bool qualified = xir_os_native_signature(id, source->types, body->parameters, body->parameter_count,
             body->result, body->error_type) && xir_os_native_scope(source->declarations, function, source->function_count);
         return qualified ? shape : XR_NATIVE_HOST_NONE;
@@ -2310,11 +3349,20 @@ static XrNativeHostShape lower_host_abi(const Lower *c, uint32_t function, uint3
     return shape;
 }
 
-static XrLirOp lower_blocking_file_operation(uint32_t callable) {
+static XrLirOp lower_inline_host_operation(uint32_t callable) {
     switch (xr_native_host_shape(callable)) {
     case XR_NATIVE_HOST_FILE_OPEN_READ: return XR_LIR_HOST_PATH_CLASS;
     case XR_NATIVE_HOST_FILE_OPEN_WRITE: return XR_LIR_HOST_FILE_OPEN_WRITE;
     case XR_NATIVE_HOST_FILE_READ: return XR_LIR_HOST_FILE_READ;
+    case XR_NATIVE_HOST_LOAD_AVERAGE: return XR_LIR_HOST_LOAD_AVERAGE;
+    case XR_NATIVE_HOST_PROCESS_SIGNAL: return XR_LIR_HOST_PROCESS_SIGNAL;
+    case XR_NATIVE_HOST_ENVIRONMENT_EDIT: return XR_LIR_HOST_ENVIRONMENT_EDIT;
+    case XR_NATIVE_HOST_ENVIRONMENT_SNAPSHOT: return XR_LIR_HOST_ENVIRONMENT_SNAPSHOT;
+    case XR_NATIVE_HOST_CWD_CHANGE: return XR_LIR_HOST_CHDIR;
+    case XR_NATIVE_HOST_FILE_MODE_CHANGE: return XR_LIR_HOST_CHMOD;
+    case XR_NATIVE_HOST_PIPE_OPEN: return XR_LIR_HOST_PIPE_OPEN;
+    case XR_NATIVE_HOST_PIPE_CLOSE:
+        return callable == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE ? XR_LIR_HOST_PIPE_CLOSE : XR_LIR_OP_COUNT;
     case XR_NATIVE_HOST_FILE_WRITE_BYTES: case XR_NATIVE_HOST_FILE_WRITE_STRING:
         return XR_LIR_HOST_FILE_WRITE;
     default: return XR_LIR_OP_COUNT;
@@ -2323,6 +3371,12 @@ static XrLirOp lower_blocking_file_operation(uint32_t callable) {
 
 static bool lower_host_call(Lower *c, XrLirBlock block, const XrLirInstruction *call,
     XrLirValue *arguments, const uint32_t fields[2], uint32_t paths, XrLirValue *result) {
+    if (call->op == XR_LIR_HOST_CHDIR || call->op == XR_LIR_HOST_CHMOD) {
+        /* Keep the admitted Path receiver through the shared host boundary. */
+        if (paths != 1 || fields[0] != 0)
+            return lower_error(c, XR_LIR_VERIFY_ERROR, "host mutation requires the verified Path field"), false;
+        return lower_build(c, xr_lir_emit_value(c->module, block, call, result));
+    }
     for (uint32_t p = 0; p < paths; ++p) {
         XrLirValue path = arguments[p];
         XrLirInstruction read = {.op=XR_LIR_CLASS_FIELD, .type=XR_LIR_STRING,
@@ -2354,7 +3408,69 @@ static bool lower_crypto_timing_equal(const Lower *c, uint32_t function) {
         xir_native_callable_verify(source, function) == XR_XIR_OK;
 }
 
+static XrLirOp lower_unicode_operation(const Lower *c, uint32_t function) {
+    const XrXirModule *source = c->source;
+    uint32_t id = source->declarations->functions[function].native_callable;
+    if (!xir_unicode_native_id(id) || xir_native_callable_verify(source, function) != XR_XIR_OK)
+        return XR_LIR_OP_INVALID;
+    return id == XR_NATIVE_CALLABLE_UNICODE_PROPERTY_ID ? XR_LIR_UNICODE_PROPERTY_ID : XR_LIR_UNICODE_HAS_PROPERTY;
+}
+
+static uint32_t lower_net_native(const Lower *c, uint32_t function) {
+    const XrXirModule *source = c->source;
+    uint32_t id = source->declarations->functions[function].native_callable;
+    return xir_net_native_id(id) && xir_native_callable_verify(source, function) == XR_XIR_OK ? id : 0;
+}
+
+static uint32_t lower_mem_native(const Lower *c, uint32_t function) {
+    const XrXirModule *source = c->source;
+    uint32_t id = source->declarations->functions[function].native_callable;
+    return ((id >= XR_NATIVE_CALLABLE_BUFFER_ALLOCATE && id <= XR_NATIVE_CALLABLE_BUFFER_LENGTH) ||
+        id == XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR || id == XR_NATIVE_CALLABLE_BUFFER_RESIZE ||
+        id == XR_NATIVE_CALLABLE_MEM_MOVE || id == XR_NATIVE_CALLABLE_MEM_FENCE) &&
+        xir_native_callable_verify(source, function) == XR_XIR_OK ? id : 0;
+}
+
+static bool lower_buffer_scoped_call(const Lower *c, const XrXirInstruction *op) {
+    return op->op == XR_XIR_CALL && op->immediate >= 0 && (uint64_t)op->immediate < c->source->function_count &&
+        c->source->declarations->functions[op->immediate].native_callable == XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN;
+}
+
+static bool lower_buffer_scoped_admit(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    bool accepted = false;
+    const XrXirArtifact *artifact = c->request->closed;
+    XrXirStatus status = xir_compile_buffer_scoped_site(xr_xir_compile_artifact_context(artifact),
+        (XirEffectInput){c->source, xr_xir_compile_artifact_construction(artifact), NULL},
+        c->function, c->instruction, &accepted);
+    if (status != XR_XIR_OK || !accepted || op->args[1] != 3)
+        return lower_unsupported(c, "Buffer window requires a verified callback site");
+    const uint32_t *arguments = f->operands + op->args[0];
+    const XrXirInstruction *binding = lower_place_definition(f, arguments[2]);
+    if (!binding || binding->op != XR_XIR_CELL_NEW || !xir_mem_buffer_ref(c->source->types, binding->type))
+        return lower_unsupported(c, "Buffer window requires an actual local mutable Buffer binding");
+    c->views = c->arrays = true;
+    return lower_receive_type(c, op->type) &&
+        lower_receive_type(c, xr_xir_operand_type(f, arguments[0])) &&
+        lower_receive_type(c, xr_xir_cell_element(c->source->types, binding->type));
+}
+
 static bool lower_timeout_error_types(Lower *, const XrXirFunction *);
+static XrLirOp lower_plan_batch(const Lower *c, uint32_t function) {
+    static const struct {
+        const char *name;
+        size_t length;
+        XrLirOp operation;
+    } declarations[] = {
+        {"_runPlanForEach", sizeof("_runPlanForEach") - 1, XR_LIR_PARALLEL_PLAN_RANGE},
+        {"_runPlanReduce", sizeof("_runPlanReduce") - 1, XR_LIR_PARALLEL_PLAN_REDUCE},
+        {"_runPlanMap", sizeof("_runPlanMap") - 1, XR_LIR_PARALLEL_PLAN_MAP},
+        {"_runPlanMapInto", sizeof("_runPlanMapInto") - 1, XR_LIR_PARALLEL_PLAN_MAP_INTO}
+    };
+    for (size_t i = 0; i < sizeof(declarations) / sizeof(declarations[0]); ++i)
+        if (xir_parallel_declaration(c->source, function, declarations[i].name, declarations[i].length, false))
+            return declarations[i].operation;
+    return XR_LIR_OP_INVALID;
+}
 
 static bool lower_admit_function(Lower *c, uint32_t function) {
     c->function = function;
@@ -2362,31 +3478,52 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     c->instruction = UINT32_MAX;
     const XrXirFunction *f = &c->source->functions[function];
     XR_DCHECK(c->active[function], "only executable functions enter admission");
+    XrLirOp plan_batch = lower_plan_batch(c, function);
+    if (plan_batch != XR_LIR_OP_INVALID) {
+        const XrXirTypeNode *plan = f->parameter_count ?
+            xr_xir_type_node(c->source->types, f->parameters[0]) : NULL;
+        if (!plan || plan->kind != XR_XIR_TYPE_NOMINAL || plan->nominal.argument_count != 1 ||
+            plan->nominal.arguments[0] != XR_XIR_I64)
+            return lower_unsupported(c, "parallel.Plan state type");
+        if (plan_batch == XR_LIR_PARALLEL_PLAN_REDUCE && !xr_lir_parallel_reduce_type(lower_type(c, f->result)))
+            return lower_unsupported(c, "parallel.Plan.reduce accumulator type");
+        if (plan_batch == XR_LIR_PARALLEL_PLAN_MAP && !xr_lir_array_holdable(lower_array_element(c, f->result)))
+            return lower_unsupported(c, "parallel.Plan.map result element type");
+        if (plan_batch == XR_LIR_PARALLEL_PLAN_MAP_INTO && (f->parameter_count != 6 ||
+            !xr_lir_array_holdable(lower_array_element(c, xr_xir_cell_element(c->source->types, f->parameters[5])))))
+            return lower_unsupported(c, "parallel.Plan.mapInto result element type");
+    }
     if (xr_lir_task_handle(lower_type(c, f->result)))
         return lower_unsupported(c, "task owner returned from a function");
+    /* A parameter borrows a handle. Only the go that produced a handle names
+     * its worker's business error, so a typed handle stays with that go. */
     for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (xr_lir_task_handle(lower_type(c, f->parameters[p])))
-            return lower_unsupported(c, "task handle passed across a function boundary");
+        if (xr_lir_task_handle(lower_type(c, f->parameters[p])) && lower_task_error(c, f->parameters[p]) != XR_XIR_NEVER)
+            return lower_unsupported(c, "task handle whose worker may throw passed across a function boundary");
     if (!lower_timeout_error_types(c,f) || !lower_class_calls_plan(c,function) ||
         !lower_receive_type(c, f->result)) return false;
     if (lower_function_error(c,function)) {
         XrLirRecordIdentity identity = {0};
         if (!xr_lir_internal_invoke_result_type(c->module,lower_type(c,f->result)))
             return lower_unsupported(c,"typed function success result");
-        XrXirType error=lower_error_bound(c,function);
-        uint32_t type_id=(uint32_t)error;
-        uint32_t ordinal=type_id-XR_XIR_CONSTRUCTED_TYPE_BASE;
-        if (type_id>=XR_XIR_CONSTRUCTED_TYPE_BASE && c->error_types &&
-            ordinal<c->source->types->count && c->error_types[ordinal]==LOWER_ERROR_FIELD)
-            return lower_unsupported(c,"error enum field other than a scalar or String");
-        if (type_id<XR_XIR_CONSTRUCTED_TYPE_BASE || !c->error_types || ordinal>=c->source->types->count ||
-            (c->error_types[ordinal]!=LOWER_ERROR_PLAIN && c->error_types[ordinal]!=LOWER_ERROR_UNION))
-            return lower_unsupported(c,"typed function error boundary");
-        if (!lower_receive_type(c,error)) return false;
-        if (!xr_lir_error_sum_identity(c->module,lower_type(c,error),&identity))
+        if (c->initializer_owner[function] == UINT32_MAX) {
+            XrXirType error = f->error_type;
+            uint32_t type_id = (uint32_t)error;
+            uint32_t ordinal = type_id - XR_XIR_CONSTRUCTED_TYPE_BASE;
+            if (type_id >= XR_XIR_CONSTRUCTED_TYPE_BASE && c->error_types &&
+                ordinal < c->source->types->count && c->error_types[ordinal] == LOWER_ERROR_FIELD)
+                return lower_unsupported(c, "error enum field other than a scalar or String");
+            if (type_id < XR_XIR_CONSTRUCTED_TYPE_BASE || !c->error_types || ordinal >= c->source->types->count ||
+                (c->error_types[ordinal] != LOWER_ERROR_PLAIN && c->error_types[ordinal] != LOWER_ERROR_UNION &&
+                    c->error_types[ordinal] != LOWER_ERROR_STRUCTURED))
+                return lower_unsupported(c, "typed function error boundary");
+            if (!lower_receive_type(c, error)) return false;
+        }
+        if (!xr_lir_error_sum_identity(c->module, lower_function_error_type(c, function), &identity))
             return lower_unsupported(c,"typed function error boundary");
     }
-    if (lower_string_map_type(c, f->result)) return lower_unsupported(c, "String Map function result");
+    if (lower_record_map_row(c, xr_xir_cell_element(c->source->types, f->result)) != XR_XIR_UNIT)
+        return lower_unsupported(c, "ordered record Map function result");
     if (!lower_type(c, f->result) || lower_type(c, f->result) == XR_LIR_I64_CELL ||
         lower_type(c, f->result) == XR_LIR_ARRAY_CELL ||
         lower_type(c, f->result) == XR_LIR_MAP_STRING_I64_CELL)
@@ -2394,20 +3531,38 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     bool slice_result = xr_lir_internal_slice_type(c->module, lower_type(c, f->result));
     c->views |= slice_result;
     c->arrays |= lower_array_element(c, f->result) != XR_LIR_TYPE_INVALID;
-    c->maps |= xr_lir_map_element(lower_type(c, f->result)) != XR_LIR_TYPE_INVALID;
+    c->maps |= xr_lir_map_value_type(c->module, lower_type(c, f->result)) != XR_LIR_TYPE_INVALID;
+    bool class_ref = false;
     for (uint32_t p = 0; p < f->parameter_count; ++p) {
+        if (lower_record_map_row(c, xr_xir_cell_element(c->source->types, f->parameters[p])) != XR_XIR_UNIT ||
+            (lower_record_map_row(c, f->parameters[p]) != XR_XIR_UNIT &&
+                xr_xir_declared_parameter_mode(c->source->types, f->parameters[p], f->consume_parameters,
+                    f->consume_parameter_count, p) != XR_PARAM_READ))
+            return lower_unsupported(c, "ordered record Map function parameter");
         if (!lower_receive_type(c, f->parameters[p])) return false;
+        if (xr_lir_class_ref_payload(c->module, lower_type(c, f->parameters[p]))) {
+            XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+            const XrXirFunctionIdentity *identity = &c->source->declarations->functions[function];
+            if (identity->capture_count || identity->cleanup_owner || lower_function_error(c, function) ||
+                xr_xir_compile_specialization_suspend(c->request->closed, function, &suspend) != XR_XIR_OK ||
+                suspend != XR_XIR_EFFECT_NONE)
+                return lower_unsupported(c, "Class ref requires an ordinary synchronous direct entry");
+            if (class_ref) return lower_unsupported(c, "multiple Class refs in one call");
+            class_ref = true;
+        }
         bool slice_parameter = xr_lir_internal_slice_type(c->module, lower_type(c, f->parameters[p]));
         c->views |= slice_parameter;
         c->string_appends |= lower_type(c, f->parameters[p]) == XR_LIR_STRING_CELL;
         c->arrays |= lower_type(c, f->parameters[p]) == XR_LIR_ARRAY ||
             lower_type(c, f->parameters[p]) == XR_LIR_ARRAY_CELL;
-        c->maps |= xr_lir_map_element(lower_type(c, f->parameters[p])) ||
+        c->maps |= xr_lir_map_value_type(c->module, lower_type(c, f->parameters[p])) ||
             lower_type(c, f->parameters[p]) == XR_LIR_MAP_STRING_I64_CELL;
         c->scalar_bindings |= lower_type(c, f->parameters[p]) == XR_LIR_I64_CELL;
         if (lower_type(c, f->parameters[p]) <= XR_LIR_UNIT)
             return lower_unsupported(c, "function parameter type");
     }
+    uint64_t cleanup_path;
+    if (lower_class_bool_cleanup(c, f, &cleanup_path)) return true;
     const XrXirSourceDebugView *debug = xr_xir_compile_source_snapshot_debug(c->request->snapshot);
     uint32_t origin = UINT32_MAX;
     if (xr_xir_compile_specialization_origin(c->request->closed, function, &origin) != XR_XIR_OK ||
@@ -2418,6 +3573,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         return false;
     }
     if (!f->block_count || !f->blocks || !f->instructions) {
+        uint32_t net = lower_net_native(c, function);
         if (xir_strict_utf8_callable(c->source, function)) {
             c->strict_utf8 = true;
             return true;
@@ -2429,8 +3585,9 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         }
         uint32_t fields[2];
         return lower_package_c_i64(c, function) || lower_crypto_random_bytes(c, function) ||
+            net || lower_mem_native(c, function) || lower_unicode_operation(c, function) != XR_LIR_OP_INVALID ||
             lower_math_native_id(c, function) ||
-            lower_os_platform(c, function) ||
+            lower_os_query(c, function) || lower_host_external(c, function) ||
             lower_host_abi(c, function, fields) != XR_NATIVE_HOST_NONE ||
             lower_unsupported(c, "function without a scalar body");
     }
@@ -2445,7 +3602,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     uint32_t count = 1;
     queue[0] = 0;
     seen[0] = 1;
-    uint8_t *literal_uses = NULL, *scope_reference_uses = NULL;
+    uint8_t *local_uses = NULL, *scope_reference_uses = NULL;
     bool good = true;
     bool cleanup_body = c->source->declarations->functions[function].cleanup_owner != 0;
     const XrXirInstruction *directory_close = lower_directory_cleanup_call(c, function);
@@ -2478,6 +3635,9 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             if (instruction->op == XR_XIR_SCOPE_BEGIN) {
                 XrLirScopePlan scope;
                 const char *reason = xr_lir_scope_plan(c->source, f, b, &scope);
+                /* The join rebuilds a member error from its variant ordinal. */
+                if (!reason && scope.error != XR_XIR_NEVER && !lower_is_fieldless_nominal_enum(c, scope.error))
+                    reason = "task scope whose error carries fields";
                 if (reason) { good = lower_unsupported(c, reason); break; }
                 continue;
             }
@@ -2514,7 +3674,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
                 arithmetic = lower_cleanup_scalar_frame(c, f) ? ARITHMETIC_ALLOWED : ARITHMETIC_REFUSED;
             if ((block->frontier || cleanup_body) && !directory_operation && !discarded_receive && !discarded_await && !checked_aggregate &&
                 !(guarded_arithmetic && arithmetic == ARITHMETIC_ALLOWED) &&
-                !lower_cleanup_instruction(c, f, b, instruction, cleanup_body, &literal_uses)) {
+                !lower_cleanup_instruction(c, f, b, instruction, cleanup_body, &local_uses)) {
                 good = lower_unsupported(c, "operation needs a panic landing with active cleanup");
                 break;
             }
@@ -2527,7 +3687,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             good = false;
             break;
         }
-        for (uint32_t e = 0; e < lower_edge_count(c,term) && good; ++e) {
+        for (uint32_t e = 0; e < lower_edge_count(c,f,term) && good; ++e) {
             uint32_t target = term->targets[e];
             if (target >= f->block_count) {
                 lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked branch");
@@ -2542,7 +3702,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     }
     xr_free(seen);
     xr_free(queue);
-    xr_free(literal_uses);
+    xr_free(local_uses);
     xr_free(scope_reference_uses);
     return good;
 }
@@ -2594,6 +3754,11 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
         parameters[p] = lower_type(c, f->parameters[p]);
         if (c->owned_bindings && c->owned_bindings[index] && c->owned_bindings[index][p])
             parameters[p] = lower_owned_cell_type(c, f->parameters[p]);
+        if (parameters[p] == XR_LIR_U32 && p < identity->capture_count) {
+            xr_free(name);
+            xr_free(parameters);
+            return lower_unsupported(c, "captured u32 parameter");
+        }
         if (parameters[p] == XR_LIR_I64_CELL && (identity->cleanup_owner || p >= identity->capture_count)) {
             if (c->closure_types && c->closure_types[index]) {
                 xr_free(name);
@@ -2602,7 +3767,15 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
             }
             parameters[p] = XR_LIR_I64_REF;
         }
-        if (parameters[p] == XR_LIR_ARRAY_CELL) parameters[p] = XR_LIR_ARRAY_REF;
+        if (parameters[p] == XR_LIR_ARRAY_CELL) {
+            XrLirType element = lower_array_element(c, xr_xir_cell_element(c->source->types, f->parameters[p]));
+            if (!xr_lir_internal_array_carrier(c->module, XR_LIR_ARRAY_REF, element)) {
+                xr_free(name);
+                xr_free(parameters);
+                return lower_unsupported(c, element == XR_LIR_RUNE ? "ref Array<rune> parameter" : "ref Array<bool> parameter");
+            }
+            parameters[p] = XR_LIR_ARRAY_REF;
+        }
         if (parameters[p] == XR_LIR_SET_I64_CELL) parameters[p] = XR_LIR_SET_I64_REF;
         if (parameters[p] == XR_LIR_MAP_STRING_I64_CELL) parameters[p] = XR_LIR_MAP_STRING_I64_REF;
         if (parameters[p] == XR_LIR_STRING_CELL) { parameters[p] = XR_LIR_STRING_REF; c->string_appends = true; }
@@ -2628,7 +3801,9 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
                               .name_length = full_length,
                               .parameters = parameters,
                               .parameter_count = count,
-                              .result = lower_type(c, f->result), .callable_parameters=contracts,
+                              .result = lower_generator_body(c, index) ? XR_LIR_UNIT : lower_type(c, f->result),
+                              .generator = lower_generator_element(c, index),
+                              .callable_parameters=contracts,
                               .callable_parameter_count=contract_count,
                               .consumed_parameters = consumed_formals, .consumed_parameter_count = consumed_count};
     if (c->worker_modes && c->worker_modes[index]) {
@@ -2637,7 +3812,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
     }
     if (identity->cleanup_owner) spec.cleanup_owner = c->functions[identity->cleanup_owner - 1].id;
     if (lower_function_error(c,index)) {
-        spec.error=lower_type(c,lower_error_bound(c,index));
+        spec.error = lower_function_error_type(c, index);
         if (c->initializer_owner[index]!=UINT32_MAX) spec.initializer_module=c->initializer_owner[index]+1;
     }
     if (lower_core_assertion(c, index)) {
@@ -2677,7 +3852,16 @@ static bool lower_declare(Lower *c, uint32_t index) {
             .parameters = &parameter, .parameter_count = 1, .result = XR_LIR_I64,
             .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_PACKAGE_C_I64,
             .package_main_only = (promises & XR_XIR_FUNCTION_PACKAGE_C_MAIN) != 0,
+            .package_pinned = (promises & XR_XIR_FUNCTION_PACKAGE_C_PINNED) != 0,
             .package_blocks = (promises & XR_XIR_FUNCTION_PACKAGE_C_BLOCKS) != 0};
+        return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
+    }
+    XrLirExternKind kind = lower_host_external(c, index);
+    if (lower_os_query(c, index) == XR_NATIVE_CALLABLE_OS_CPU_COUNT) kind = XR_LIR_EXTERN_OS_CPU_COUNT;
+    if (kind != XR_LIR_EXTERN_NONE) {
+        XrLirHostExternal host = xr_lir_host_external(kind);
+        const XrLirFunctionSpec spec = {.name=host.name, .name_length=strlen(host.name), .result=host.result,
+            .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=kind};
         return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
     }
     return lower_declare_function(c, index, NULL, 0, &c->functions[index]);
@@ -2704,14 +3888,14 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->frame_bindings);
     xr_free(f->array_task_resume);
     xr_free(f->array_task_release);
-    xr_free(f->array_task_temporary);
+    xr_free(f->task_lifetimes);
     xr_free(f->task_predecessors);
     xr_free(f->array_cells.owners);
     xr_free(f->array_cells.indices);
     xr_free(f->array_cells.use);
     xr_free(f->array_cells.define);
     xr_free(f->array_cells.live);
-    xr_free(f->literal_uses);
+    xr_free(f->local_uses);
     xr_free(f->scope_reference_uses);
     xr_free(f->string_updates);
     xr_free(f->frame_cells);
@@ -2729,15 +3913,24 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->current);
     xr_free(f->cell_types);
     xr_free(f->cell_for);
+    xr_free(f->slot_cells);
     xr_free(f->phis);
     xr_free(f->order);
     xr_free(f->stack);
     xr_free(f->next);
     xr_free(f->reachable);
+    xr_free(f->deadline_checks);
     xr_free(f->use);
     xr_free(f->define);
     xr_free(f->live);
 }
+static bool lower_automatic_test_deadline(const Lower *c, uint32_t function) {
+    for (uint32_t i = 0; i < c->deadline_role_count; ++i)
+        if (c->deadline_roles[i].automatic_deadline && c->deadline_roles[i].function == function)
+            return true;
+    return false;
+}
+
 static bool lower_order(LowerFunction *f) {
     Lower *c = f->owner;
     uint32_t count = f->source->block_count;
@@ -2749,6 +3942,11 @@ static bool lower_order(LowerFunction *f) {
     f->phis = lower_alloc(c, count, sizeof(*f->phis));
     if (!f->order || !f->stack || !f->next || !f->reachable || !f->blocks || !f->phis)
         return false;
+    if (lower_automatic_test_deadline(c, c->function)) {
+        f->deadline_checks = lower_alloc(c, count, 1);
+        if (!f->deadline_checks) return false;
+    }
+    bool deadline_cycle = false;
     uint32_t depth = 1;
     f->stack[0] = 0;
     f->reachable[0] = 1;
@@ -2757,9 +3955,17 @@ static bool lower_order(LowerFunction *f) {
         const XrXirInstruction *term = lower_term(c, f->source, b);
         if (!term)
             return false;
-        if (f->next[b] < lower_edge_count(c,term)) {
+        if (f->next[b] < lower_edge_count(c,f->source,term)) {
             uint32_t target = term->targets[f->next[b]++];
             XR_DCHECK(target < count, "admission checked every reachable successor");
+            /* A DFS edge to an active ancestor closes a cycle. Only an
+             * actual unconditional latch with the same cleanup can split. */
+            if (f->deadline_checks && f->reachable[target] == 1) {
+                if (term->op != XR_XIR_JUMP || f->source->blocks[b].frontier != f->source->blocks[target].frontier)
+                    return lower_unsupported(c, "test deadline across a conditional or cleanup-changing cycle edge");
+                f->deadline_checks[b] = 1;
+                deadline_cycle = true;
+            }
             if (!f->reachable[target]) {
                 f->reachable[target] = 1;
                 f->stack[depth++] = target;
@@ -2768,6 +3974,12 @@ static bool lower_order(LowerFunction *f) {
             f->order[f->ordered++] = b;
             f->reachable[b] = 2;
             --depth;
+        }
+    }
+    if (f->deadline_checks && !deadline_cycle) {
+        for (uint32_t i = 0; i < f->ordered; ++i) {
+            uint32_t b = f->order[i];
+            f->deadline_checks[b] = lower_term(c, f->source, b)->op == XR_XIR_RETURN;
         }
     }
     for (uint32_t i = 0; i < f->ordered / 2; ++i) {
@@ -2823,6 +4035,47 @@ static bool lower_frame_bindings(LowerFunction *f) {
     return true;
 }
 
+/* A script-local Iterator is an owner, so the entry carries it from block
+ * to block in a local cell of its own: the publication defines that cell and
+ * every read in the entry copies its current owner. */
+static bool lower_script_local_cells(LowerFunction *f) {
+    Lower *c = f->owner;
+    const XrXirDeclarations *d = c->source->declarations;
+    if (!c->script_locals || d->modules[d->root_module].initializer != c->function) return true;
+    for (uint32_t s = 0; s < d->slot_count; ++s) {
+        if (!c->script_locals[s]) continue;
+        XrLirType iterator = lower_script_local_iterator(c, s);
+        if (!iterator) continue;
+        if (!f->slot_cells) {
+            f->slot_cells = lower_alloc(c, d->slot_count, sizeof(*f->slot_cells));
+            if (!f->slot_cells) return false;
+            for (uint32_t n = 0; n < d->slot_count; ++n) f->slot_cells[n] = UINT32_MAX;
+        }
+        if (f->cell_count >= f->value_count) return lower_unsupported(c, "script-local Iterator cell inventory");
+        f->slot_cells[s] = f->cell_count;
+        f->cell_elements[f->cell_count] = XR_LIR_TYPE_INVALID;
+        f->cell_types[f->cell_count++] = iterator;
+    }
+    return true;
+}
+/* The script-local cell an entry instruction defines or reads, if any. */
+static uint32_t lower_script_local_cell(const LowerFunction *f, const XrXirInstruction *op, bool *define) {
+    if (!f->slot_cells) return UINT32_MAX;
+    const Lower *c = f->owner;
+    uint32_t slot = UINT32_MAX;
+    if (op->op == XR_XIR_SLOT_INIT || op->op == XR_XIR_SLOT_LOAD) {
+        if (op->immediate >= 0 && (uint64_t)op->immediate < c->source->declarations->slot_count)
+            slot = (uint32_t)op->immediate;
+        /* A mutable slot's load names its Cell; the Cell read is the use. */
+        if (slot != UINT32_MAX && op->op == XR_XIR_SLOT_LOAD && c->source->declarations->slots[slot].mutable)
+            return UINT32_MAX;
+    } else if (op->op == XR_XIR_CELL_READ) {
+        slot = lower_module_cell(c, c->function, op->args[0]);
+    }
+    if (slot == UINT32_MAX) return UINT32_MAX;
+    *define = op->op == XR_XIR_SLOT_INIT;
+    return f->slot_cells[slot];
+}
 static bool lower_cell_inventory(LowerFunction *f) {
     Lower *c = f->owner;
     const XrXirFunction *source = f->source;
@@ -2854,7 +4107,11 @@ static bool lower_cell_inventory(LowerFunction *f) {
                         (f->frame_bindings && f->frame_bindings[binding])) {
                         c->block = b;
                         c->instruction = i;
-                        return lower_unsupported(c, "Array move requires a local Cell without observed identity");
+                        XrXirType type = op->op == XR_XIR_CELL_TAKE ? op->type :
+                            xr_xir_cell_element(c->source->types, op->type);
+                        return lower_unsupported(c, xr_xir_type_is_class(c->source->types, type) ?
+                            "Class move requires a local Cell without observed identity" :
+                            "Array move requires a local Cell without observed identity");
                     }
                 }
                 if (lower_state_new(op->op) && !lower_directory_projected_value(tail, f->directory_loop, op) &&
@@ -2872,11 +4129,13 @@ static bool lower_cell_inventory(LowerFunction *f) {
                 }
             }
         }
-    return lower_array_flow_values(f);
+    return lower_script_local_cells(f) && lower_array_flow_values(f);
 }
 static bool lower_cell_index(LowerFunction *f, uint32_t value, uint32_t *index) {
-    if (value >= f->value_count || f->cell_for[value] == UINT32_MAX)
-        return lower_unsupported(f->owner, "Cell escape, alias or nonlocal owner");
+    if (value >= f->value_count || f->cell_for[value] == UINT32_MAX) {
+        lower_unsupported(f->owner, "Cell escape, alias or nonlocal owner");
+        return false;
+    }
     *index = f->cell_for[value];
     XR_DCHECK(*index < f->cell_count, "state identifiers come from the local inventory");
     return true;
@@ -2908,6 +4167,30 @@ static bool lower_liveness(LowerFunction *f) {
             for (uint32_t i = block->first; i < block->first + block->count; ++i) {
                 const XrXirInstruction *op = &source->instructions[i];
                 lower_array_flow_liveness(f, b, i);
+                if (!lower_buffer_pointer_liveness(f, b, i)) return false;
+                if (lower_buffer_scoped_call(c, op)) {
+                    uint32_t cell;
+                    if (!lower_cell_index(f, source->operands[op->args[0] + 2], &cell)) return false;
+                    size_t at = (size_t)b * f->cell_count + cell;
+                    if (!f->define[at]) f->use[at] = 1;
+                }
+                if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) {
+                    const XrXirInstruction *place = lower_place_definition(source, op->args[0]);
+                    const XrXirInstruction *root = lower_record_field_place(c, source, place);
+                    if (root && f->cell_for[root->args[0]] != UINT32_MAX) {
+                        size_t at = (size_t)b * f->cell_count + f->cell_for[root->args[0]];
+                        if (!f->define[at]) f->use[at] = 1;
+                        if (op->op == XR_XIR_PLACE_WRITE) f->define[at] = 1;
+                    }
+                }
+                bool script_define = false;
+                uint32_t script_cell = lower_script_local_cell(f, op, &script_define);
+                if (script_cell != UINT32_MAX) {
+                    size_t at = (size_t) b * f->cell_count + script_cell;
+                    if (script_define) f->define[at] = 1;
+                    else if (!f->define[at]) f->use[at] = 1;
+                    continue;
+                }
                 if (lower_directory_projected_value(tail, f->directory_loop, op) ||
                     lower_managed_storage(f, op) || lower_binding_storage(f, op)) continue;
                 if (lower_module_cell(c, c->function, lower_state_new(op->op)
@@ -2945,7 +4228,7 @@ static bool lower_liveness(LowerFunction *f) {
                 size_t at = (size_t) b * f->cell_count + cell;
                 bool needed = f->use[at] != 0;
                 if (!f->define[at])
-                    for (uint32_t e = 0; e < lower_edge_count(f->owner,term); ++e)
+                    for (uint32_t e = 0; e < lower_edge_count(f->owner,f->source,term); ++e)
                         needed =
                             needed || f->live[(size_t) term->targets[e] * f->cell_count + cell];
                 if (needed && !f->live[at]) {
@@ -2968,14 +4251,23 @@ static XrLirType lower_invoke_parameter(const LowerFunction *f, uint32_t block) 
             return XR_LIR_TYPE_INVALID;
         return lower_type(f->owner,start->type);
     }
+    if (start->op == XR_XIR_INVOKE_DISCARD) {
+        const XrXirInstruction *call = &f->source->instructions[start->immediate];
+        if (call->op == XR_XIR_INVOKE_INDIRECT && call->type != XR_XIR_UNIT &&
+            !lower_core_empty_invoke(f->owner, f->source, call)) {
+            const XrXirBlock *failure = &f->source->blocks[call->targets[1]];
+            const XrXirInstruction *exit = lower_invoke_landing_exit(f->source, failure);
+            if (exit && lower_invoke_consumes_error(f->owner, f->source, call, failure, exit))
+                return lower_type(f->owner, call->type);
+        }
+    }
     if (start->op != XR_XIR_INVOKE_ERROR) return XR_LIR_TYPE_INVALID;
-    const XrXirInstruction *invoke=&f->source->instructions[start->immediate];
-    if (invoke->op == XR_XIR_TASK_TIMEOUT) return lower_type(f->owner,invoke->type);
-    return lower_type(f->owner,f->owner->source->functions[invoke->immediate].error_type);
+    XrXirType error = lower_origin_error(f->owner,f->source,&f->source->instructions[start->immediate]);
+    return error == XR_XIR_UNIT ? XR_LIR_TYPE_INVALID : lower_type(f->owner,error);
 }
 
 /* A checked call moves owners through the protocol of its selected edges
- * when it borrows a caller-local String or class operand, or when such an
+ * when it borrows an admitted caller-local managed operand, or when such an
  * owner is live into either successor. The decision reads only liveness, so
  * block parameters and the call terminator agree on it. A cleanup frontier
  * or a panic edge keeps the dominating-state form. */
@@ -2985,21 +4277,21 @@ static bool lower_invoke_owner_edges(const LowerFunction *f, const XrXirInstruct
     const XrXirBlock *failure = &f->source->blocks[call->targets[1]];
     if (normal->panic || failure->panic) return false;
     const XrXirInstruction *exit = lower_invoke_landing_exit(f->source, failure);
-    if (!exit || (exit->op != XR_XIR_PANIC_ERROR && exit->op != XR_XIR_THROW && exit->op != XR_XIR_JUMP))
-        return false;
+    if (!exit || (exit->op != XR_XIR_PANIC_ERROR && exit->op != XR_XIR_THROW && exit->op != XR_XIR_JUMP &&
+        !lower_invoke_consumes_error(f->owner, f->source, call, failure, exit))) return false;
     /* Inside an active cleanup scope, owners cross only to a handler in the
      * same scope: the landing retires or forwards them without leaving it. */
     bool scoped = normal->frontier || failure->frontier;
     if (scoped && (normal->frontier != failure->frontier || exit->op != XR_XIR_JUMP)) return false;
     bool crossing = false;
+    XrLirOp invoke = call->op == XR_XIR_INVOKE_INDIRECT ? XR_LIR_INVOKE_INDIRECT : XR_LIR_INVOKE;
     for (uint32_t cell = 0; cell < f->cell_count; ++cell) {
         XrLirType type = f->cell_types[cell];
-        if (!xr_lir_invoke_edge_owner_type(f->owner->module, type) ||
+        if (!xr_lir_invoke_forward_owner_type(f->owner->module, invoke, type) ||
             !(f->live[(size_t)call->targets[0] * f->cell_count + cell] ||
               f->live[(size_t)call->targets[1] * f->cell_count + cell])) continue;
-        /* The landing retires an owner that is dead on the failure path. In an
-         * active scope only String and Array retirement runs no guest code. */
-        if (scoped && type != XR_LIR_STRING && type != XR_LIR_ARRAY) return false;
+        /* These owners can retire before a handler without running guest code. */
+        if (scoped && type != XR_LIR_STRING && type != XR_LIR_ARRAY && type != XR_LIR_ITERATOR_RUNE) return false;
         crossing = true;
     }
     return crossing;
@@ -3020,9 +4312,10 @@ static bool lower_block_state_parameter(const LowerFunction *f, uint32_t block, 
     const XrXirFunction *source = f->source;
     uint32_t predecessor = lower_invoke_failure_predecessor(c, source, block);
     if (!predecessor) return true;
-    if (!xr_lir_invoke_edge_owner_type(c->module, f->cell_types[cell])) return false;
     const XrXirInstruction *call = lower_term(f->owner, source, predecessor - 1);
-    return call && lower_invoke_owner_edges(f, call);
+    if (!call) return false;
+    XrLirOp invoke = call->op == XR_XIR_INVOKE_INDIRECT ? XR_LIR_INVOKE_INDIRECT : XR_LIR_INVOKE;
+    return xr_lir_invoke_forward_owner_type(c->module, invoke, f->cell_types[cell]) && lower_invoke_owner_edges(f, call);
 }
 
 static bool lower_blocks(LowerFunction *f) {
@@ -3145,7 +4438,14 @@ static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *o
         case XR_XIR_CONST_BOOL:
         case XR_XIR_CONST_INT:
         case XR_XIR_CONST_FLOAT:
+        case XR_XIR_CONST_RUNE:
             return XR_LIR_CONST;
+        case XR_XIR_INTEGER_TO_RUNE:
+            return XR_LIR_RUNE_FROM_I64;
+        case XR_XIR_RUNE_IS_WHITESPACE:
+            return XR_LIR_RUNE_IS_WHITESPACE;
+        case XR_XIR_RUNE_TO_INTEGER:
+            return XR_LIR_RUNE_ORDINAL;
         case XR_XIR_ADD_INT:
             return XR_LIR_ADD;
         case XR_XIR_SUB_INT:
@@ -3212,7 +4512,7 @@ static bool lower_value(LowerFunction *f, uint32_t id, XrLirValue *out) {
     *out = f->values[id];
     const XrLirValueData *value = &f->owner->module->functions[f->function.id - 1].values[out->id - 1];
     if (lower_managed_type(f->owner, value->type) && value->block &&
-        value->block != f->blocks[f->owner->block].id) {
+        value->block != f->blocks[f->owner->block].id && !lower_region_capture(f, f->owner->block, id)) {
         uint32_t cell = f->array_values ? f->array_values[id] : UINT32_MAX;
         if (cell == UINT32_MAX || !f->current[cell].id)
             return lower_unsupported(f->owner, value->type == XR_LIR_STRING ?
@@ -3255,6 +4555,14 @@ static bool lower_fixed_instruction(LowerFunction *f, uint32_t b, uint32_t i) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked fixed array operand range");
         return false;
     }
+    if (op->op == XR_XIR_FIXED_ARRAY_UPDATE) {
+        XrLirValue args[3] = {{0}};
+        for (uint32_t a = 0; a < 3; ++a)
+            if (!lower_value(f, f->source->operands[op->args[0] + a], &args[a])) return false;
+        XrLirInstruction update = {.op=XR_LIR_FIXED_ARRAY_UPDATE, .type=lower_type(c, op->type),
+            .operands=args, .operand_count=3, .source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &update, result));
+    }
     XrLirValue *elements = lower_alloc(c, op->args[1], sizeof(*elements));
     if (!elements) return false;
     bool good = true;
@@ -3280,6 +4588,21 @@ static bool lower_nullable_instruction(LowerFunction *f, uint32_t b, uint32_t i)
     bool operand = op->op != XR_XIR_NULLABLE_NONE && !(op->op == XR_XIR_NULLABLE_SOME &&
         xr_xir_nullable_element(c->source->types, op->type) == XR_XIR_UNIT);
     if (operand && !lower_value(f, op->args[0], &input)) return false;
+    uint32_t frontier = f->source->blocks[b].frontier;
+    if (code == XR_LIR_NULLABLE_UNWRAP && lower_lexical_defer_frontier(f->source, frontier) &&
+        lower_cleanup_class_shift_result(c, f->source, frontier, op)) {
+        if (f->local_tasks) return lower_unsupported(c, "guarded Nullable unwrap with Task owners");
+        LowerGuardOwners owners = {.class_receiver=f->values[0].id,
+            .class_parameter_type=lower_type(c, f->source->parameters[0])};
+        XrLirInstruction check = {.op=XR_LIR_CHECKED_NULLABLE_I64_UNWRAP,.type=XR_LIR_I64,
+            .operands=&input,.operand_count=1,.source=lower_source(c)};
+        bool checked = lower_guard_owners(f, f->blocks[b], &owners) &&
+            lower_checked_managed(f, b, f->source->parameter_count + i, check, &owners);
+        xr_free(owners.types);
+        xr_free(owners.values);
+        xr_free(owners.forward);
+        return checked;
+    }
     XrLirInstruction instruction = {.op=code, .type=lower_type(c, op->type),
         .operands=operand ? &input : NULL, .operand_count=operand, .source=lower_source(c)};
     bool good = lower_build(c, instruction.type == XR_LIR_UNIT ?
@@ -3321,42 +4644,68 @@ static bool lower_payloadless_enum_equality(const LowerFunction *f, const XrXirI
 }
 
 #include "xlir_lower_nullable_equality.inc.c"
+static bool lower_emit_json_owned(LowerFunction *, uint32_t, XrXirType, XrLirValue, unsigned, XrLirValue *);
+#include "xlir_lower_json_scalar_array.inc.c"
+
+static bool lower_data_union_test(LowerFunction *f, uint32_t block, XrXirType type, XrXirType member,
+    XrLirValue input, XrLirValue *output) {
+    Lower *c = f->owner;
+    if (!lower_type(c, type)) return lower_unsupported(c, "data-union test has no physical carrier");
+    XrLirSource source = lower_source(c);
+    if (xr_xir_data_union_all_classes(c->source->types, type)) {
+        const XrLirInstruction test = {.op=XR_LIR_CLASS_IS, .type=XR_LIR_I1, .bits=lower_type(c, member),
+            .operands=&input, .operand_count=1, .source=source};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &test, output));
+    }
+    uint32_t variant = 0;
+    if (!xr_xir_data_union_member_index(c->source->types, type, member, &variant))
+        return lower_unsupported(c, "data-union test target is not a member");
+    XrLirValue args[2] = {{0}};
+    const XrLirInstruction ordinal = {.op=XR_LIR_CONST, .type=XR_LIR_I64, .bits=variant, .source=source};
+    const XrLirInstruction test = {.op=XR_LIR_ICMP, .type=XR_LIR_I1, .predicate=XR_LIR_EQ,
+        .operands=args, .operand_count=2, .source=source};
+    return lower_enum_tag(f, block, input, &args[0]) &&
+        lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &ordinal, &args[1])) &&
+        lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &test, output));
+}
 
 /* Read the member a proven `is T` selected. A Class-only union is one handle
  * whose runtime class is already the member, so the read is a retaining retag.
  * A synthesized enum keeps the member in its variant's single field: the field
  * is borrowed for this block, and a managed member takes its own owner because
  * the Checked value can outlive the block and the union. */
-static bool lower_data_union_get(LowerFunction *f, uint32_t b, const XrXirInstruction *op, uint32_t result) {
+static bool lower_data_union_project(LowerFunction *f, uint32_t b, XrXirType union_type,
+    XrXirType member_type, XrLirValue input, XrLirValue *output) {
     Lower *c = f->owner;
-    XrXirType union_type = xr_xir_operand_type(f->source, op->args[0]);
-    XrLirValue input = {0};
-    if (!lower_receive_type(c, union_type) || !lower_receive_type(c, op->type)) return false;
-    XrLirType carrier = lower_type(c, union_type), member = lower_type(c, op->type);
+    XrLirType carrier = lower_type(c, union_type), member = lower_type(c, member_type);
     if (!carrier || !member) return lower_unsupported(c, "data-union read has no physical carrier");
-    if (!lower_value(f, op->args[0], &input)) return false;
     if (xr_xir_data_union_all_classes(c->source->types, union_type)) {
-        XrLirInstruction adopt = {.op=XR_LIR_CLASS_ADOPT, .type=member,
+        const XrLirInstruction project = {.op=XR_LIR_CLASS_ADOPT, .type=member,
             .operands=&input, .operand_count=1, .source=lower_source(c)};
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &adopt, &f->values[result]));
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &project, output));
     }
     uint32_t variant = 0;
     const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
     const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
-    if (!xr_xir_data_union_member_index(c->source->types, union_type, op->type, &variant) ||
+    if (!xr_xir_data_union_member_index(c->source->types, union_type, member_type, &variant) ||
         !xr_lir_sum_variants(c->module, carrier, &fields, &field_count, &variants, &variant_count) ||
         variant >= variant_count || variants[variant].field_count != 1)
         return lower_unsupported(c, "data-union read has no single-field member variant");
     uint32_t at = variants[variant].field_begin;
-    XR_DCHECK(at < field_count, "a member variant field lies inside the sum field table");
+    if (at >= field_count || fields[at].type != member)
+        return lower_unsupported(c, "data-union member differs from its physical carrier");
     XrLirInstruction get = {.op=XR_LIR_SUM_GET, .type=fields[at].type, .bits=at,
         .operands=&input, .operand_count=1, .source=lower_source(c)};
     if (!lower_managed_type(c, fields[at].type))
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, &f->values[result]));
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, output));
     XrLirValue borrowed = {0};
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, &borrowed)) &&
-        lower_managed_copy(f, b, borrowed, &f->values[result]);
+        lower_managed_copy(f, b, borrowed, output);
 }
+
+#include "xlir_lower_json_record.inc.c"
+#include "xlir_lower_json_scalar_map.inc.c"
+#include "xlir_lower_json_nullable.inc.c"
 static XrLirOp lower_atomic_op(XrXirOp op) {
     switch (op) {
     case XR_XIR_ATOMIC_NEW: return XR_LIR_ATOMIC_NEW;
@@ -3387,10 +4736,19 @@ static bool lower_atomic(LowerFunction *f, uint32_t block, uint32_t instruction,
             order < 0) return lower_unsupported(c, "dynamic atomic memory order");
     }
     XrLirValue args[3];
-    for (uint32_t a = 0; a < count; ++a)
+    const XrXirInstruction *field = f->source->blocks[block].frontier ?
+        lower_class_atomic_rmw_field(c, f->source, block, op, f->local_uses) : NULL;
+    uint64_t bits = (uint32_t)order;
+    if (field) {
+        if (!lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &args[0]))) return false;
+        physical = XR_LIR_CLASS_ATOMIC_I64_RMW;
+        bits |= (uint64_t)field->immediate << 32;
+        if (op->op == XR_XIR_ATOMIC_FETCH_SUB) bits |= XR_LIR_CLASS_RMW_SUBTRACT;
+    }
+    for (uint32_t a = field ? 1u : 0u; a < count; ++a)
         if (!lower_value(f, operands[a], &args[a])) return false;
     XrLirInstruction call = {.op=physical, .type=lower_type(c,op->type), .operands=args,
-        .operand_count=count, .bits=(uint32_t)order, .source=lower_source(c)};
+        .operand_count=count, .bits=bits, .source=lower_source(c)};
     if (call.type == XR_LIR_UNIT) return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[block], &call));
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &call,
         &f->values[f->source->parameter_count + instruction]));
@@ -3400,11 +4758,12 @@ static bool lower_atomic(LowerFunction *f, uint32_t block, uint32_t instruction,
 static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
-    if (op->op == XR_XIR_TIMER_AFTER_MS) {
+    if (op->op == XR_XIR_TIMER_AFTER_MS || op->op == XR_XIR_TASK_YIELD) {
+        bool timed = op->op == XR_XIR_TIMER_AFTER_MS;
         XrLirValue ms = {0};
-        if (!lower_value(f, op->args[0], &ms)) return false;
-        XrLirInstruction sleep = {.op=XR_LIR_SLEEP, .type=XR_LIR_UNIT, .operands=&ms,
-            .operand_count=1, .source=lower_source(c)};
+        if (timed && !lower_value(f, op->args[0], &ms)) return false;
+        XrLirInstruction sleep = {.op=XR_LIR_SLEEP, .type=XR_LIR_UNIT, .operands=timed ? &ms : NULL,
+            .operand_count=timed, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &sleep));
     }
     if (op->op == XR_XIR_CHANNEL_SELECT) {
@@ -3428,6 +4787,24 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     XrLirOp atomic = lower_atomic_op(op->op);
     if (atomic != XR_LIR_OP_INVALID) return lower_atomic(f, b, i, op, atomic);
+    if (op->op == XR_XIR_CHANNEL_PRODUCE || op->op == XR_XIR_CHANNEL_MERGE) {
+        bool produce = op->op == XR_XIR_CHANNEL_PRODUCE;
+        uint32_t count = produce ? 2u : op->args[1];
+        if (count > (produce ? 2u : XR_LIR_STREAM_SOURCES))
+            return lower_unsupported(c, "merge of more than 64 receivers");
+        const uint32_t *inputs = produce ? op->args : &f->source->operands[op->args[0]];
+        XrLirValue *args = lower_alloc(c, count, sizeof(*args));
+        if (!args) return false;
+        bool good = true;
+        for (uint32_t a = 0; good && a < count; ++a) good = lower_value(f, inputs[a], &args[a]);
+        XrLirInstruction stream = {.op=produce ? XR_LIR_CHANNEL_PRODUCE : XR_LIR_CHANNEL_MERGE,
+            .type=lower_type(c, op->type), .operands=args, .operand_count=count, .source=lower_source(c)};
+        if (good && stream.type != XR_LIR_RECEIVER_I64) good = lower_unsupported(c, "stream element type");
+        if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &stream,
+            &f->values[f->source->parameter_count + i]));
+        xr_free(args);
+        return good;
+    }
     XrLirOp channel = XR_LIR_OP_INVALID;
     switch (op->op) {
     case XR_XIR_CHANNEL_NEW: channel = XR_LIR_CHANNEL_NEW; break;
@@ -3458,6 +4835,13 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             return lower_unsupported(c, "channel endpoint element type");
         if (endpoint == XR_LIR_RECEIVER_STRING && channel == XR_LIR_CHANNEL_RECV_OR)
             return lower_unsupported(c, "default-valued string channel receive");
+        if (endpoint == XR_LIR_RECEIVER_ARRAY_U8 && channel == XR_LIR_CHANNEL_RECV &&
+            !xr_lir_task_continuation_result(lower_type(c, f->source->result), lower_array_element(c, f->source->result)))
+            return lower_unsupported(c, "byte-array receive with an unsupported continuation result");
+        if (xr_lir_channel_byte_array_endpoint(endpoint) &&
+            (channel == XR_LIR_CHANNEL_SEND || channel == XR_LIR_CHANNEL_RECV_OR ||
+                channel == XR_LIR_CHANNEL_SEND_TIMEOUT || channel == XR_LIR_CHANNEL_RECV_TIMEOUT))
+            return lower_unsupported(c, "blocking byte-array channel operation");
         XrLirInstruction call = {.op=channel, .type=lower_type(c, op->type),
             .operands=args, .operand_count=count, .source=lower_source(c)};
         if (channel == XR_LIR_CHANNEL_CLOSE)
@@ -3481,8 +4865,32 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         bool inject = op->op == XR_XIR_JSON_VALUE_INJECT;
         XrLirValue payload = {0};
         if (inject && !lower_value(f, op->args[0], &payload)) return false;
-        XrXirJsonArm arm = inject ? xr_xir_json_inject_arm(c->source->types,
-            xr_xir_operand_type(f->source, op->args[0])) : XR_XIR_JSON_NULL_ARM;
+        XrXirType type = inject ? xr_xir_operand_type(f->source, op->args[0]) : XR_XIR_UNIT;
+        if (xr_xir_json_object_type(c->source->types, op->type)) {
+            if (type == op->type) return lower_managed_copy(f, b, payload, &f->values[result]);
+            return lower_emit_json_record(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, true, &f->values[result]);
+        }
+        if (type == XR_XIR_JSON_VALUE)
+            return lower_managed_copy(f, b, payload, &f->values[result]);
+        if (type == XR_XIR_RUNE)
+            return lower_emit_json_owned(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, &f->values[result]);
+        const XrXirTypeNode *tuple = xr_xir_tuple_signature(c->source->types, type);
+        if (tuple)
+            return lower_emit_json_tuple(f, b, tuple, payload, XIR_JSON_ENCODING_DEPTH, &f->values[result]);
+        XrXirJsonArm item = lower_json_scalar_array_arm(c, type);
+        if (item != XR_XIR_JSON_ARM_COUNT)
+            return lower_emit_json_scalar_array(f, b, item, payload, &f->values[result]);
+        XrXirJsonArm entry = lower_json_scalar_map_arm(c, type);
+        if (entry != XR_XIR_JSON_ARM_COUNT)
+            return lower_emit_json_scalar_map(f, b, entry, payload, &f->values[result]);
+        if (xr_xir_type_is_nullable(c->source->types, type) || xir_json_encoding_union(c->source->types, type) ||
+            xir_json_composite_array_element(c->source->types, type) != XR_XIR_UNIT ||
+            xir_json_record_map_element(c->source->types, type) != XR_XIR_UNIT)
+            return lower_emit_json_branch_encoder(f, b, type, payload, &f->values[result]);
+        if (xir_json_nominal_record(c->source->types, type))
+            return lower_emit_json_record(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, false, &f->values[result]);
+        XrXirJsonArm arm = inject ? xr_xir_json_inject_arm(c->source->types, type) : XR_XIR_JSON_NULL_ARM;
+        if (inject && !lower_sum_operand(f, b, &payload)) return false;
         XrLirInstruction construct = {.op = XR_LIR_SUM_NEW, .type = c->json_scalar, .bits = arm,
             .operands = inject ? &payload : NULL, .operand_count = inject, .source = lower_source(c)};
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &construct, &f->values[result]));
@@ -3519,6 +4927,29 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         if (!sum || !lower_value(f, op->args[0], &input)) return lower_unsupported(c, "enum tag has no tagged-sum carrier");
         return lower_enum_tag(f, b, input, &f->values[result]);
     }
+    if (op->op == XR_XIR_ENUM_GET && op->type == XR_XIR_ERROR) {
+        /* The Error field holds the worker's business error erased; the read
+         * rebuilds the exact fieldless error its Task type names. */
+        XrXirType error = lower_task_result_error(c, f->source, op);
+        XrLirType sum = lower_type(c, xr_xir_operand_type(f->source, op->args[0]));
+        const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
+        const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
+        XrLirValue input = {0}, borrowed = {0}, erased = {0};
+        if (!error || !sum || !xr_lir_sum_variants(c->module, sum, &fields, &field_count, &variants, &variant_count) ||
+            variant_count <= XR_XIR_TASK_RESULT_ERROR || !variants[XR_XIR_TASK_RESULT_ERROR].field_count)
+            return lower_unsupported(c, "TaskResult error read has no erased error field");
+        uint64_t at = variants[XR_XIR_TASK_RESULT_ERROR].field_begin;
+        if (!lower_value(f, op->args[0], &input)) return false;
+        XrLirInstruction get = {.op=XR_LIR_SUM_GET, .type=fields[at].type, .bits=at,
+            .operands=&input, .operand_count=1, .source=lower_source(c)};
+        XrLirInstruction exact = {.op=XR_LIR_TASK_ERROR_EXACT, .type=lower_type(c, error),
+            .operands=&erased, .operand_count=1, .source=lower_call_point(c)};
+        /* Like a PanicInfo read, the field is read through an owner of its own,
+         * which the block releases. */
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, &borrowed)) &&
+            lower_managed_copy(f, b, borrowed, &erased) &&
+            lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &exact, &f->values[result]));
+    }
     if (op->op == XR_XIR_ENUM_GET) {
         XrXirType enum_type = xr_xir_operand_type(f->source, op->args[0]);
         if (!lower_receive_type(c, enum_type)) return false;
@@ -3529,14 +4960,21 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             op->immediate < 0 || (uint64_t)op->immediate >= variant_count)
             return lower_unsupported(c, "enum payload read has no tagged-sum variant");
         const XrLirSumVariant *variant = &variants[(uint32_t)op->immediate];
+        XrXirTaskResultType observation = {0};
+        if (!variant->field_count && op->type == XR_XIR_UNIT && !op->args[1] &&
+            op->immediate == XR_XIR_TASK_RESULT_SUCCESS &&
+            xr_xir_task_result_type_info(c->source->types, enum_type, &observation) &&
+            observation.element == XR_XIR_UNIT)
+            return true;
         if (op->args[1] >= variant->field_count)
             return lower_unsupported(c, "enum payload field is not in its variant");
         uint64_t at = (uint64_t)variant->field_begin + (uint64_t)op->args[1];
         XrLirValue input = {0};
         if (!lower_value(f, op->args[0], &input)) return false;
-        XrLirInstruction get = {.op=XR_LIR_SUM_GET, .type=fields[at].type, .bits=at,
+        XrLirType field = fields[at].type == XR_LIR_JSON_CONTAINER ? lower_type(c, op->type) : fields[at].type;
+        XrLirInstruction get = {.op=XR_LIR_SUM_GET, .type=field, .bits=at,
             .operands=&input, .operand_count=1, .source=lower_source(c)};
-        if (!lower_managed_type(c, fields[at].type))
+        if (!lower_managed_type(c, field))
             return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, &f->values[result]));
         /* The read borrows the field for this block only. The Checked value it
          * defines can outlive the block or the sum, so it takes its own owner. */
@@ -3570,34 +5008,20 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrXirType union_type = xr_xir_operand_type(f->source, op->args[0]);
         XrXirType target = (XrXirType)op->immediate;
         XrLirValue input = {0};
-        if (!lower_receive_type(c, union_type)) return false;
-        if (!lower_value(f, op->args[0], &input)) return false;
-        XrLirType carrier = lower_type(c, union_type);
-        if (!carrier) return lower_unsupported(c, "data-union test has no physical carrier");
-        if (xr_xir_data_union_all_classes(c->source->types, union_type)) {
-            XrLirInstruction test = {.op=XR_LIR_CLASS_IS, .type=XR_LIR_I1,
-                .bits=(uint64_t)lower_type(c, target),
-                .operands=&input, .operand_count=1, .source=lower_source(c)};
-            return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &test, &f->values[result]));
-        }
-        uint32_t variant = 0;
-        if (!xr_xir_data_union_member_index(c->source->types, union_type, target, &variant))
-            return lower_unsupported(c, "data-union test target is not a member");
-        XrLirValue tag = {0};
-        XrLirInstruction read = {.op=XR_LIR_SUM_TAG, .type=XR_LIR_I64,
-            .operands=&input, .operand_count=1, .source=lower_source(c)};
-        if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &read, &tag))) return false;
-        XrLirValue args[2] = {tag, {0}};
-        XrLirInstruction ordinal = {.op=XR_LIR_CONST, .type=XR_LIR_I64,
-            .bits=(uint64_t)variant, .source=lower_source(c)};
-        if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &ordinal, &args[1]))) return false;
-        XrLirInstruction test = {.op=XR_LIR_ICMP, .type=XR_LIR_I1, .predicate=XR_LIR_EQ,
-            .operands=args, .operand_count=2, .source=lower_source(c)};
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &test, &f->values[result]));
+        return lower_receive_type(c, union_type) && lower_value(f, op->args[0], &input) &&
+            lower_data_union_test(f, b, union_type, target, input, &f->values[result]);
     }
-    if (op->op == XR_XIR_DATA_UNION_GET) return lower_data_union_get(f, b, op, result);
+    if (op->op == XR_XIR_DATA_UNION_GET) {
+        XrXirType union_type = xr_xir_operand_type(f->source, op->args[0]);
+        XrLirValue input = {0};
+        return lower_receive_type(c, union_type) && lower_receive_type(c, op->type) &&
+            lower_value(f, op->args[0], &input) &&
+            lower_data_union_project(f, b, union_type, op->type, input, &f->values[result]);
+    }
     bool class_new = op->op == XR_XIR_CLASS_NEW;
     bool class_field = op->op == XR_XIR_CLASS_GET;
+    if (class_field && f->source->blocks[b].frontier && lower_class_i64_atomic_field(c, f->source, op) &&
+        lower_class_atomic_rmw_site(c, f->source, b, op, f->local_uses)) return true;
     bool aggregate_new = class_new || op->op == XR_XIR_STRUCT_NEW || op->op == XR_XIR_TUPLE_NEW;
     if (aggregate_new || class_field || op->op == XR_XIR_STRUCT_GET || op->op == XR_XIR_TUPLE_FIELD) {
         uint32_t count = aggregate_new ? op->args[1] : 1;
@@ -3609,8 +5033,12 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirValue *arguments = count ? lower_alloc(c, count, sizeof(*arguments)) : NULL;
         if (count && !arguments) return false;
         bool good = true;
+        bool borrow_receiver = class_field && (f->source->blocks[b].frontier ||
+            c->source->declarations->functions[c->function].cleanup_owner) &&
+            (lower_cleanup_boolean_field(c, f->source, op) || lower_cleanup_class_i64_field(c, f->source, op));
         for (uint32_t n = 0; n < count && good; ++n)
-            good = lower_value(f, aggregate_new ? f->source->operands[op->args[0] + n] : op->args[0], &arguments[n]);
+            good = borrow_receiver ? lower_build(c, xr_lir_function_parameter(c->module, f->function, 0,
+                &arguments[n])) : lower_value(f, aggregate_new ? f->source->operands[op->args[0] + n] : op->args[0], &arguments[n]);
         XrLirInstruction value = {.op=class_new ? XR_LIR_CLASS_NEW : class_field ? XR_LIR_CLASS_FIELD :
             aggregate_new ? XR_LIR_RECORD_NEW : XR_LIR_RECORD_FIELD,
             .type=lower_type(c, op->type), .operands=arguments, .operand_count=count,
@@ -3631,8 +5059,16 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     if (op->op == XR_XIR_NULLABLE_NONE || op->op == XR_XIR_NULLABLE_SOME ||
         op->op == XR_XIR_NULLABLE_IS_SOME || op->op == XR_XIR_NULLABLE_UNWRAP)
         return lower_nullable_instruction(f, b, i);
+    if (op->op == XR_XIR_STRING_RUNES) {
+        XrLirValue text = {0};
+        if (!lower_value(f, op->args[0], &text)) return false;
+        const XrLirInstruction cursor = {.op=XR_LIR_STRING_RUNES,.type=XR_LIR_ITERATOR_RUNE,
+            .operands=&text,.operand_count=1,.source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &cursor, &f->values[result]));
+    }
     if (op->op == XR_XIR_FIXED_ARRAY_NEW || op->op == XR_XIR_FIXED_ARRAY_GET ||
-        op->op == XR_XIR_FIXED_ARRAY_LEN) return lower_fixed_instruction(f, b, i);
+        op->op == XR_XIR_FIXED_ARRAY_LEN || op->op == XR_XIR_FIXED_ARRAY_UPDATE)
+        return lower_fixed_instruction(f, b, i);
     if (op->op == XR_XIR_CLOCK_NANOS) {
         XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_I64,
             .callee=c->clocks[op->immediate - 1], .source=lower_source(c)};
@@ -3649,7 +5085,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         const XrXirLiteral *input = &c->source->declarations->literals[op->immediate];
         XrLirLiteral literal = {0};
         if (!lower_build(c, xr_lir_add_literal(c->module, input->bytes, input->length, &literal))) return false;
-        if (f->literal_uses[i] == 1)
+        if (f->local_uses[i] == 1)
             return lower_build(c, xr_lir_literal_address(c->module, f->blocks[b], literal, &f->values[result]));
         XrLirInstruction owned = {.op=XR_LIR_STRING_LITERAL, .type=XR_LIR_STRING,
             .bits=literal.id, .source=lower_source(c)};
@@ -3684,7 +5120,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XirClosureStorage placement = XIR_CLOSURE_UNRESOLVED;
         if (good && xr_xir_compile_closure_placement(c->request->closed, c->function, result, &placement) != XR_XIR_OK)
             good = lower_unsupported(c, "function environment placement disappeared during emission");
-        if (good && placement == XIR_CLOSURE_OWNED) reference.bits = XR_LIR_CLOSURE_OWNED;
+        if (good && (placement == XIR_CLOSURE_OWNED || lower_capture_owns_atomic(c, op)))
+            reference.bits = XR_LIR_CLOSURE_OWNED;
         if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &reference, &f->values[result]));
         xr_free(captures);
         return good;
@@ -3773,8 +5210,9 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirInstruction owned = {.op = op->op == XR_XIR_COPY ?
             (ancestor_view ? XR_LIR_CLASS_ADOPT : lower_retain_operation(output)) :
             op->op == XR_XIR_CONCAT_STRING ? XR_LIR_STRING_CONCAT :
-            xr_xir_operand_type(f->source, op->args[0]) == XR_XIR_I64 ? XR_LIR_STRING_I64 :
-            xr_xir_operand_type(f->source, op->args[0]) == XR_XIR_F64 ? XR_LIR_STRING_F64 : XR_LIR_STRING_RETAIN,
+            physical_input == XR_XIR_I64 ? XR_LIR_STRING_I64 :
+            physical_input == XR_XIR_F64 ? XR_LIR_STRING_F64 :
+            physical_input == XR_XIR_RUNE ? XR_LIR_STRING_RUNE : XR_LIR_STRING_RETAIN,
             .type=lower_type(c, op->type), .operands=args, .operand_count=count, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &owned, &f->values[result]));
     }
@@ -3793,7 +5231,9 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         }
     } else {
         instruction.operand_count =
-            op->op == XR_XIR_NEG_FLOAT || op->op == XR_XIR_CONVERT_NUMBER ? 1u : 2u;
+            op->op == XR_XIR_NEG_FLOAT || op->op == XR_XIR_CONVERT_NUMBER ||
+            op->op == XR_XIR_INTEGER_TO_RUNE || op->op == XR_XIR_RUNE_TO_INTEGER ||
+            op->op == XR_XIR_RUNE_IS_WHITESPACE ? 1u : 2u;
         for (uint32_t a = 0; a < instruction.operand_count; ++a)
             if (!lower_value(f, op->args[a], &operands[a]))
                 return false;
@@ -3813,14 +5253,31 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
 
 static bool lower_array_borrow(LowerFunction *f, uint32_t b, XrLirValue *value) {
     Lower *c = f->owner;
-    XrLirType type = c->module->functions[f->function.id - 1].values[value->id - 1].type;
+    const XrLirValueData *input = &c->module->functions[f->function.id - 1].values[value->id - 1];
+    XrLirType type = input->type;
     if (type == XR_LIR_ARRAY_REF) return true;
+    if (type == XR_LIR_STATE_REF && xr_lir_internal_state_byte_sender_array(c->module,
+        input->state_reference.array_element, input->state_reference.mutable))
+        return lower_unsupported(c, "mutable borrow of module byte-sender array");
     XrLirInstruction borrow = {.op=XR_LIR_ARRAY_BORROW, .type=XR_LIR_ARRAY_REF,
         .operands=value, .operand_count=1, .source=lower_source(c)};
     XrLirValue output = {0};
     if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &borrow, &output))) return false;
     *value = output;
     return true;
+}
+
+static bool lower_class_ref_borrow(LowerFunction *f, uint32_t b, XrLirType reference, XrLirValue *argument) {
+    Lower *c = f->owner;
+    const XrLirValueData *actual = &c->module->functions[f->function.id - 1].values[argument->id - 1];
+    if (actual->type == reference) return true;
+    if (actual->type != XR_LIR_STATE_REF || !actual->state_reference.mutable ||
+        actual->state_reference.payload != xr_lir_class_ref_payload(c->module, reference))
+        return lower_unsupported(c, "Class ref requires the original mutable Class State binding");
+    XrLirValue state = *argument;
+    XrLirInstruction borrow = {.op=XR_LIR_CLASS_REF_STATE, .type=reference,
+        .operands=&state, .operand_count=1, .source=lower_source(c)};
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &borrow, argument));
 }
 
 static bool lower_map_borrow(LowerFunction *f, uint32_t b, XrLirValue *value) {
@@ -3861,6 +5318,68 @@ static bool lower_literal_thunk(const Lower *c, uint32_t callee, uint32_t *liter
     return true;
 }
 
+static bool lower_managed_append_worker(Lower *c, uint32_t index, XrLirFunction *out) {
+    if (!c->checked_append_targets)
+        c->checked_append_targets = lower_alloc(c, c->source->function_count, sizeof(*c->checked_append_targets));
+    if (!c->checked_append_targets) return false;
+    XrLirFunction *target = &c->checked_append_targets[index];
+    if (!target->id) {
+        char name[48];
+        int n = snprintf(name, sizeof(name), "f%u_checked_class_append", index);
+        XrLirType receiver = lower_type(c, c->source->functions[index].parameters[0]);
+        XrLirFunctionSpec spec = {.name=name,.name_length=(size_t)n,.parameters=&receiver,
+            .parameter_count=1,.result=XR_LIR_U64};
+        if (n < 0 || (size_t)n >= sizeof(name) ||
+            !lower_build(c, xr_lir_declare_function(c->module, &spec, target))) return false;
+    }
+    *out = *target;
+    return true;
+}
+
+static bool lower_checked_append_call(LowerFunction *f, uint32_t block, uint32_t index) {
+    Lower *c = f->owner;
+    XrLirFunction target;
+    XrLirValue receiver;
+    if (!lower_managed_append_worker(c, index, &target) ||
+        !lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &receiver))) return false;
+    LowerGuardOwners owners = {.class_receiver=f->values[0].id,.class_parameter_type=lower_type(c, f->source->parameters[0])};
+    XrLirInstruction check = {.op=XR_LIR_CHECKED_DIRECT_CALL,.type=XR_LIR_UNIT,.callee=target,
+        .operands=&receiver,.operand_count=1,.source=lower_call_point(c)};
+    bool good = lower_guard_owners(f, f->blocks[block], &owners) &&
+        lower_checked_managed(f, block, 0, check, &owners);
+    xr_free(owners.types);
+    xr_free(owners.values);
+    xr_free(owners.forward);
+    return good;
+}
+
+/* Project canonical storage at the real call site. Its continuation owns
+ * the source point, all incoming homes and the exact result shape. */
+static bool lower_net_wait(LowerFunction *f, uint32_t b, uint32_t i, uint32_t native) {
+    Lower *c = f->owner;
+    const XrXirInstruction *op = &f->source->instructions[i];
+    const XrXirFunction *callee = &c->source->functions[op->immediate];
+    const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types, callee->parameters[0]);
+    const uint32_t *inputs = f->source->operands + op->args[0];
+    XrLirValue owner = {0}, operands[4] = {{0}};
+    const XrLirSource source = lower_source_at(c, true);
+    XrLirInstruction project = {.op=XR_LIR_CLASS_FIELD,.type=lower_type(c, wrapper->nominal.fields[0]),
+        .operands=&owner,.operand_count=1,.source=source};
+    XrLirOp operation = XR_LIR_NET_ACCEPT;
+    if (native == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE) operation = XR_LIR_NET_TLS_HANDSHAKE;
+    if (native == XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED) operation = XR_LIR_NET_TLS_READ_OWNED;
+    if (native == XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED) operation = XR_LIR_NET_TCP_READ_OWNED;
+    XrLirInstruction wait = {
+        .op=operation,
+        .type=lower_type(c, op->type),.operands=operands,.operand_count=op->args[1],.bits=native,.source=source};
+    if (!lower_value(f, inputs[0], &owner) ||
+        !lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &project, &operands[0]))) return false;
+    for (uint32_t p = 1; p < op->args[1]; ++p)
+        if (!lower_value(f, inputs[p], &operands[p])) return false;
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &wait,
+        &f->values[f->source->parameter_count + i]));
+}
+
 static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
@@ -3869,6 +5388,20 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked call argument range");
         return false;
     }
+    const uint32_t once = lower_once_call(c, op);
+    if (once) {
+        /* The caller owns the continuation and restores its homes before acquiring the token. */
+        const bool acquire = once == XR_NATIVE_CALLABLE_SYS_ONCE_ACQUIRE;
+        XrLirValue gate = {0};
+        if (acquire && !lower_value(f, f->source->operands[op->args[0]], &gate)) return false;
+        XrLirInstruction call = {.op=acquire ? XR_LIR_HOST_ONCE_ACQUIRE : XR_LIR_HOST_ONCE_GATE,
+            .type=acquire ? XR_LIR_UNIT : XR_LIR_ATOMIC_BOOL,.operands=acquire ? &gate : NULL,
+            .operand_count=acquire ? 1u : 0u,.bits=once,.source=lower_source_at(c, true)};
+        return lower_build(c, acquire ? xr_lir_emit_effect(c->module, f->blocks[b], &call) :
+            xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[f->source->parameter_count + i]));
+    }
+    uint32_t net_wait = lower_net_wait_call(c, op);
+    if (net_wait) return lower_net_wait(f, b, i, net_wait);
     XrLirArrayOperation aggregate = lower_task_aggregate(c,op);
     if (aggregate) {
         XrLirValue array={0};
@@ -3901,10 +5434,12 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                 .operands=&widened, .operand_count=1, .source=lower_source(c)};
             return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &print));
         }
-        if (xr_xir_operand_type(f->source, value) == XR_XIR_F64) {
+        XrXirType print_type = xr_xir_operand_type(f->source, value);
+        if (print_type == XR_XIR_F64 || print_type == XR_XIR_RUNE) {
             XrLirValue argument = {0}, text = {0};
             if (!lower_value(f, value, &argument)) return false;
-            XrLirInstruction format = {.op=XR_LIR_STRING_F64, .type=XR_LIR_STRING,
+            XrLirInstruction format = {.op=print_type == XR_XIR_RUNE ? XR_LIR_STRING_RUNE : XR_LIR_STRING_F64,
+                .type=XR_LIR_STRING,
                 .operands=&argument, .operand_count=1, .source=lower_source(c)};
             if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &format, &text))) return false;
             XrLirInstruction print = {.op=XR_LIR_STRING_PRINT, .type=XR_LIR_UNIT,
@@ -3916,7 +5451,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
             if (!lower_value(f, value, &argument)) return false;
             bool literal = value >= f->source->parameter_count &&
                 f->source->instructions[value - f->source->parameter_count].op == XR_XIR_CONST_STRING &&
-                f->literal_uses[value - f->source->parameter_count] == 1;
+                f->local_uses[value - f->source->parameter_count] == 1;
             if (!literal) {
                 XrLirInstruction print = {.op=XR_LIR_STRING_PRINT, .type=XR_LIR_UNIT,
                     .operands=&argument, .operand_count=1, .source=lower_source(c)};
@@ -3932,6 +5467,20 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                 .operand_count=2, .callee=c->print_string, .source=lower_source(c)};
             return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &call));
         }
+    }
+    uint32_t frontier = f->source->blocks[b].frontier;
+    if (lower_lexical_defer_frontier(f->source, frontier)) {
+        if (lower_guarded_unit_call(c, f->source, op, frontier)) {
+            XrLirValue arguments[2];
+            if (!lower_build(c, xr_lir_function_parameter(c->module, f->function, 1, &arguments[0])) ||
+                !lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &arguments[1]))) return false;
+            XrLirInstruction guarded = {.op=XR_LIR_GUARDED_UNIT_CALL,.type=XR_LIR_UNIT,
+                .operands=arguments,.operand_count=2,.source=lower_source(c),
+                .callee=lower_cleanup_target(f, &f->source->instructions[frontier - 1])};
+            return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &guarded));
+        }
+        uint32_t target = lower_managed_append_target(c, f->source, op, frontier);
+        if (target) return lower_checked_append_call(f, b, target - 1);
     }
     const LowerClassCall *method = lower_class_call(c,c->function,i);
     uint32_t thunk = 0;
@@ -3981,7 +5530,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                 good = lower_string_borrow(f, b, &arguments[a]);
     }
     if (good && !method && lower_direct_call(c, c->function, i))
-        good = lower_consuming_call(f, b, callee_index, arguments, &selected);
+        good = lower_consuming_call(f, b, op, arguments, &selected);
     if (hidden && good) {
         arguments[parameters] = f->state;
         if (!f->state.id) {
@@ -3989,10 +5538,19 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
             good = false;
         }
     }
+    if (good && direct && !spawn) {
+        const XrLirFunctionData *callee = &c->module->functions[selected.id - 1];
+        for (uint32_t a = 0; a < parameters && good; ++a)
+            if (xr_lir_class_ref_payload(c->module, callee->parameter_types[a]))
+                good = lower_class_ref_borrow(f, b, callee->parameter_types[a], &arguments[a]);
+    }
     XrLirInstruction call = {
         .op = scoped ? XR_LIR_SCOPED_GO : spawn ? XR_LIR_GO : indirect ? XR_LIR_CALL_INDIRECT : XR_LIR_CALL,
         .bits = spawn ? (uint64_t)(c->worker_modes[callee_index] - 1) |
-            (xr_xir_op_is_main_spawn(op->op) ? XR_LIR_GO_MAIN : 0) : 0,
+            (xr_xir_op_is_main_spawn(op->op) ? XR_LIR_GO_MAIN : 0) |
+            (xr_xir_op_is_background_spawn(op->op) ? XR_LIR_GO_BACKGROUND : 0) |
+            (xr_xir_op_is_pinned_spawn(op->op) ? XR_LIR_GO_PINNED : 0) |
+            (xr_xir_type_is_thread(c->source->types, op->type) ? XR_LIR_GO_THREAD : 0) : 0,
         .type = lower_type(c, op->type),
         .operands = arguments,
         .operand_count = count,
@@ -4032,13 +5590,13 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     if (direct && call.op == XR_LIR_CALL) call.source = lower_source_at(c,true);
     uint32_t native = op->op == XR_XIR_CALL ? c->source->declarations->functions[callee_index].native_callable : 0;
-    XrLirOp file = native ? lower_blocking_file_operation(native) : XR_LIR_OP_COUNT;
+    XrLirOp host = native ? lower_inline_host_operation(native) : XR_LIR_OP_COUNT;
     uint32_t fields[2] = {0};
-    XrNativeHostShape shape = good && file != XR_LIR_OP_COUNT ? lower_host_abi(c,callee_index,fields) : XR_NATIVE_HOST_NONE;
+    XrNativeHostShape shape = good && host != XR_LIR_OP_COUNT ? lower_host_abi(c,callee_index,fields) : XR_NATIVE_HOST_NONE;
     if (shape != XR_NATIVE_HOST_NONE) {
-        /* A blocking diagnostic identifies the extern invocation, which would
-         * be lost inside a source-less synthetic host body. */
-        call.op = file;
+        /* Host failures retain the extern invocation site, which a
+         * source-less synthetic host body cannot supply. */
+        call.op = host;
         call.bits = native;
         call.callee = (XrLirFunction){0};
         good = lower_host_call(c,f->blocks[b],&call,arguments,fields,lower_host_path_count(native,shape),
@@ -4118,6 +5676,13 @@ static bool lower_module_group(LowerFunction *f, uint32_t block, const XrXirInst
     return good;
 }
 
+static bool lower_script_local_read(LowerFunction *f, uint32_t b, uint32_t cell, uint32_t result) {
+    if (!f->current[cell].id) {
+        lower_error(f->owner, XR_LIR_VERIFY_ERROR, "script-local Iterator read before its publication");
+        return false;
+    }
+    return lower_managed_copy(f, b, f->current[cell], &f->values[result]);
+}
 static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, bool *handled) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
@@ -4131,14 +5696,27 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
         op->op == XR_XIR_SLOT_PLACE) {
         *handled = true;
         const XrXirSlot *slot = &c->source->declarations->slots[op->immediate];
-        if (c->initializer_tasks && c->initializer_tasks[op->immediate]) {
+        uint32_t carried = f->slot_cells ? f->slot_cells[op->immediate] : UINT32_MAX;
+        if (carried != UINT32_MAX) {
             if (op->op == XR_XIR_SLOT_INIT) {
+                XrLirValue published = {0};
+                const XrXirInstruction *cell = slot->mutable ? lower_place_definition(f->source, op->args[0]) : NULL;
+                if (slot->mutable && !cell) return lower_unsupported(c, "script-local Iterator Cell publication");
+                return lower_value(f, slot->mutable ? cell->args[0] : op->args[0], &published) &&
+                    lower_managed_copy(f, b, published, &f->current[carried]);
+            }
+            if (slot->mutable) return true; /* the Cell; its read copies the owner */
+            return lower_script_local_read(f, b, carried, result);
+        }
+        if (c->script_locals && c->script_locals[op->immediate]) {
+            if (op->op == XR_XIR_SLOT_INIT) {
+                if (!slot->mutable) return lower_value(f, op->args[0], &f->values[result]);
                 const XrXirInstruction *cell = lower_place_definition(f->source, op->args[0]);
                 return cell && lower_value(f, cell->args[0], &f->values[result]);
             }
-            uint32_t publication = c->initializer_tasks[op->immediate] - 1;
+            uint32_t publication = c->script_locals[op->immediate] - 1;
             if (!f->values[publication].id)
-                return lower_unsupported(c, "module task access before publication");
+                return lower_unsupported(c, "module task or Iterator access before publication");
             f->values[result] = f->values[publication];
             return true;
         }
@@ -4177,10 +5755,27 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
     }
     bool create = op->op == XR_XIR_CELL_NEW;
     if (!create && op->op != XR_XIR_CELL_READ && op->op != XR_XIR_CELL_WRITE) return true;
+    if (!create && op->args[0] < f->source->parameter_count &&
+        xr_lir_class_ref_payload(c->module, lower_type(c, f->source->parameters[op->args[0]]))) {
+        *handled = true;
+        bool read = op->op == XR_XIR_CELL_READ;
+        XrLirValue arguments[2] = {{0}};
+        if (!lower_value(f, op->args[0], &arguments[0]) ||
+            (!read && !lower_value(f, op->args[1], &arguments[1]))) return false;
+        if (!read && op->args[1] < f->source->parameter_count &&
+            !lower_managed_copy(f, b, arguments[1], &arguments[1])) return false;
+        XrLirInstruction access = {.op=read ? XR_LIR_CELL_READ : XR_LIR_CELL_WRITE,
+            .type=lower_type(c, op->type), .operands=arguments, .operand_count=read ? 1u : 2u,
+            .source=lower_source(c)};
+        return lower_build(c, read ? xr_lir_emit_value(c->module, f->blocks[b], &access, &f->values[result]) :
+            xr_lir_emit_effect(c->module, f->blocks[b], &access));
+    }
     uint32_t slot = lower_module_cell(c, c->function, create ? result : op->args[0]);
-    if (slot != UINT32_MAX && c->initializer_tasks && c->initializer_tasks[slot]) {
+    if (slot != UINT32_MAX && c->script_locals && c->script_locals[slot]) {
         *handled = true;
         if (create) return true;
+        if (f->slot_cells && f->slot_cells[slot] != UINT32_MAX)
+            return op->op == XR_XIR_CELL_READ && lower_script_local_read(f, b, f->slot_cells[slot], result);
         return op->op == XR_XIR_CELL_READ && lower_value(f, op->args[0], &f->values[result]);
     }
     bool managed = lower_managed_storage(f, op);
@@ -4211,9 +5806,10 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
     } else {
         instruction.op = create ? XR_LIR_CELL_NEW :
             op->op == XR_XIR_CELL_READ ? XR_LIR_CELL_READ : XR_LIR_CELL_WRITE;
-        if (create) instruction.type = lower_set_type(c,xr_xir_cell_element(c->source->types,op->type)) ? XR_LIR_SET_I64_CELL : lower_map_type(c, xr_xir_cell_element(c->source->types, op->type)) ?
-            XR_LIR_MAP_STRING_I64_CELL : lower_array_element(c,
-            xr_xir_cell_element(c->source->types, op->type)) ? XR_LIR_ARRAY_CELL : XR_LIR_STRING_CELL;
+        if (create) {
+            XrXirType element = xr_xir_cell_element(c->source->types, op->type);
+            instruction.type = lower_array_element(c, element) ? XR_LIR_ARRAY_CELL : lower_type(c, op->type);
+        }
         if (!lower_value(f, op->args[0], &args[0]) ||
             (op->op == XR_XIR_CELL_WRITE && !lower_value(f, op->args[1], &args[1]))) return false;
         if (!create && c->module->functions[f->function.id - 1].values[args[0].id - 1].type == XR_LIR_ARRAY_REF)
@@ -4247,8 +5843,10 @@ static bool lower_array_task_release(LowerFunction *f, uint32_t b, uint32_t defi
 }
 
 #include "xlir_lower_array.inc.c"
+#include "xlir_lower_record_edit.inc.c"
 #include "xlir_lower_map.inc.c"
 #include "xlir_lower_set.inc.c"
+#include "xlir_lower_thread.inc.c"
 
 static bool lower_body_cell(LowerFunction *f,uint32_t block,uint32_t cell,uint32_t *position) {
     Lower *c=f->owner;
@@ -4270,6 +5868,28 @@ static bool lower_body_cell(LowerFunction *f,uint32_t block,uint32_t cell,uint32
             "non-scalar state across an optional error successor" : "non-scalar state across a catch predecessor");
     f->current[cell]=state;
     return true;
+}
+
+static bool lower_invoke_forward(LowerFunction *, uint32_t, uint32_t, XrLirValue, XrLirEdge *);
+#include "xlir_lower_generator.inc.c"
+
+static bool lower_buffer_pointer_instruction(LowerFunction *f, uint32_t block, uint32_t index, bool *handled) {
+    Lower *c = f->owner;
+    const XrXirInstruction *op = &f->source->instructions[index];
+    XrLirOp operation = lower_buffer_pointer_operation(op->op);
+    *handled = operation != XR_LIR_OP_INVALID;
+    if (!*handled) return true;
+
+    bool writes = operation == XR_LIR_BUFFER_PTR_STORE || operation == XR_LIR_BUFFER_PTR_COPY;
+    uint32_t count = writes ? 3u : operation == XR_LIR_BUFFER_PTR_READONLY ? 1u : 2u;
+    const uint32_t *inputs = xr_xir_op_uses_operand_table(op->op) ? f->source->operands + op->args[0] : op->args;
+    XrLirValue operands[3] = {{0}};
+    for (uint32_t n = 0; n < count; ++n)
+        if (!lower_value(f, inputs[n], &operands[n])) return false;
+    const XrLirInstruction instruction = {.op=operation,.type=lower_type(c, op->type),.operands=operands,
+        .operand_count=count,.source=lower_source(c)};
+    return lower_build(c, writes ? xr_lir_emit_effect(c->module, f->blocks[block], &instruction) :
+        xr_lir_emit_value(c->module, f->blocks[block], &instruction, &f->values[f->source->parameter_count + index]));
 }
 
 static bool lower_body(LowerFunction *f, uint32_t b) {
@@ -4314,6 +5934,12 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                 continue;
             }
         }
+        if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD) {
+            if (!(op->op == XR_XIR_GENERATOR_NEW ? lower_generator_new(f, b, op, result) :
+                    lower_generator_yield(f, b, op))) return false;
+            if (f->lexical.count && !lower_lexical_events(f, b, f->lexical.after[i])) return false;
+            continue;
+        }
         if (op->op == XR_XIR_CLASS_METHOD_REF) {
             if (!lower_class_call(c,c->function,i + 1))
                 return lower_unsupported(c,xr_xir_op_name(op->op));
@@ -4322,10 +5948,11 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         }
         if (block->frontier && f->source->instructions[block->frontier - 1].op == XR_XIR_CLEANUP_REGISTER) {
             const XrXirFunction *wrapper=xr_lir_checked_sleep_wrapper(c->source,op);
-            if (wrapper || op->op==XR_XIR_TIMER_AFTER_MS) {
+            if (wrapper || op->op==XR_XIR_TIMER_AFTER_MS || op->op==XR_XIR_TASK_YIELD) {
                 XrLirValue ms={0};
                 if (wrapper ? !lower_guarded_sleep_call(f,b,op,wrapper) :
-                    (!lower_value(f,op->args[0],&ms) || !lower_guarded_sleep_wait(f,b,ms,lower_source(c),true))) return false;
+                    ((op->op==XR_XIR_TIMER_AFTER_MS && !lower_value(f,op->args[0],&ms)) ||
+                        !lower_guarded_sleep_wait(f,b,ms,lower_source(c),true))) return false;
                 if (f->lexical.count && !lower_lexical_events(f,b,f->lexical.after[i])) return false;
                 continue;
             }
@@ -4362,6 +5989,14 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         if (block->frontier && lower_cleanup_arithmetic(op) && !lower_cleanup_arithmetic_edge(f, b, op))
             return false;
         if (op->op == XR_XIR_INVOKE_RESULT || op->op == XR_XIR_INVOKE_ERROR || op->op == XR_XIR_INVOKE_DISCARD) {
+            if (op->op == XR_XIR_INVOKE_DISCARD) {
+                XrLirType type = lower_invoke_parameter(f,b);
+                if (lower_managed_type(c,type)) {
+                    XrLirInstruction drop = {.op=lower_drop_operation(type), .type=XR_LIR_UNIT,
+                        .operands=&f->values[result], .operand_count=1, .source=lower_source(c)};
+                    if (!lower_build(c,xr_lir_emit_effect(c->module,f->blocks[b],&drop))) return false;
+                }
+            }
             if (op->op == XR_XIR_INVOKE_RESULT && f->source->instructions[op->immediate].op == XR_XIR_TASK_AWAIT_RESULT) {
                 XrLirValue task = {0}, observation = {0};
                 XrLirType sum = lower_type(c, op->type), optional = XR_LIR_TYPE_INVALID;
@@ -4388,14 +6023,24 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             continue;
         }
         bool handled;
+        if (!lower_class_byte_repeat(f, b, i, &handled)) return false;
+        if (handled) {
+            i += 2;
+            continue;
+        }
         if (!lower_string_append(f, b, i, &handled)) return false;
+        if (!handled && !lower_buffer_pointer_instruction(f, b, i, &handled)) return false;
         if (!handled && !lower_view_instruction(f, b, i, &handled)) return false;
         if (!handled && !lower_module_operation(f, b, i, &handled)) return false;
         if (!handled && !lower_set_instruction(f,b,i,&handled))return false;
+        if (!handled && !lower_record_edit_instruction(f,b,i,&handled)) return false;
         if (!handled && !lower_class_field_instruction(f,b,i,&handled)) return false;
         if (!handled && !lower_map_instruction(f, b, i, &handled)) return false;
         if (!handled && !lower_array_instruction(f, b, i, &handled)) return false;
-        if (f->array_task_release && !lower_array_task_release(f, b, f->array_task_release[i])) return false;
+        /* A Thread read retires its Array-read owner itself, after the read. */
+        if (!handled && !lower_thread_instruction(f, b, i, &handled)) return false;
+        if (f->array_task_release && op->op != XR_XIR_THREAD_JOIN && op->op != XR_XIR_THREAD_DONE &&
+            !lower_array_task_release(f, b, f->array_task_release[i])) return false;
         if (!handled && lower_binding_storage(f, op)) {
             XrLirValue arguments[2] = {{0}};
             bool create = op->op == XR_XIR_CELL_NEW, read = op->op == XR_XIR_CELL_READ;
@@ -4432,11 +6077,12 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             } else {
                 XrLirValue input = {0};
                 if (!lower_value(f, op->args[lower_state_new(op->op) ? 0 : 1], &input)) return false;
-                if (op->op == XR_XIR_CELL_NEW_TAKE && op->args[0] >= f->source->parameter_count) {
-                    /* The checked take already produced this one owned SSA value. */
+                if (op->op == XR_XIR_CELL_NEW_TAKE && (op->args[0] >= f->source->parameter_count ||
+                    lower_array_formal_adopted(f, op->args[0]))) {
+                    /* The take or consuming entry already produced this owner. */
                     f->current[cell] = input;
                 } else if (lower_managed_type(f->owner, f->cell_types[cell])) {
-                    /* The worker context holds its argument through execution. Give the local binding its own reference. */
+                    /* A borrowing entry gives the local binding its own owner. */
                     if (!lower_managed_copy(f, b, input, &f->current[cell])) return false;
                 } else f->current[cell] = input;
             }
@@ -4450,6 +6096,10 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                 .operands=count?inputs:NULL,.operand_count=count,.source=lower_source(c)};
             if (!lower_build(c,lookup ? xr_lir_emit_value(c->module,f->blocks[b],&access,&f->values[result]) :
                 xr_lir_emit_effect(c->module,f->blocks[b],&access))) return false;
+        } else if (!handled && op->op == XR_XIR_SUSPEND) {
+            if (block->frontier || block->panic) return lower_unsupported(c,"yield across a cleanup or panic frontier");
+            XrLirInstruction yield = {.op=XR_LIR_TASK_YIELD,.type=XR_LIR_UNIT,.source=lower_source(c)};
+            if (!lower_build(c,xr_lir_emit_effect(c->module,f->blocks[b],&yield))) return false;
         } else if (!handled && op->op == XR_XIR_TASK_CHECK_CANCELLED) {
             XrLirInstruction check = {.op=XR_LIR_TASK_CHECK_CANCELLED, .type=XR_LIR_UNIT, .source=lower_source(c)};
             if (block->frontier && f->source->instructions[block->frontier - 1].op == XR_XIR_CLEANUP_REGISTER) {
@@ -4500,6 +6150,12 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             }
         } else if (!handled && (xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_CALL || op->op == XR_XIR_PRINT || op->op == XR_XIR_CALL_INDIRECT)) {
             if (!lower_call(f, b, i)) return false;
+            if (f->task_lifetimes && f->task_lifetimes[i] >= LOWER_TASK_FIRST_SLOT) {
+                XrLirInstruction track = {.op=XR_LIR_TASK_TRACK,.type=XR_LIR_UNIT,
+                    .source=lower_source(c),.bits=f->task_lifetimes[i] - LOWER_TASK_FIRST_SLOT,
+                    .operands=&f->values[result],.operand_count=1};
+                if (!lower_build(c,xr_lir_emit_effect(c->module,f->blocks[b],&track))) return false;
+            }
         } else if (!handled && !lower_emit_scalar(f, b, i)) return false;
         if (f->array_values && f->array_values[result] != UINT32_MAX) {
             uint32_t cell = f->array_values[result];
@@ -4598,7 +6254,8 @@ static bool lower_managed_release(LowerFunction *f, uint32_t block,
     XrLirValue value, const XrLirInstruction *term) {
     XrLirType type = f->owner->module->functions[f->function.id - 1].values[value.id - 1].type;
     if (!lower_managed_type(f->owner, type) || lower_managed_kept(term, value.id) ||
-        (value.id <= f->retired_value_count && f->retired_values && f->retired_values[value.id - 1]))
+        (value.id <= f->retired_value_count && f->retired_values && f->retired_values[value.id - 1]) ||
+        lower_registered_capture(f, block, value))
         return true;
     XrLirInstruction drop = {.op=lower_drop_operation(type),
         .type=XR_LIR_UNIT, .operands=&value, .operand_count=1, .source=lower_source(f->owner)};
@@ -4615,7 +6272,9 @@ static bool lower_managed_release_block(LowerFunction *f, uint32_t block, const 
     for (uint32_t i = 0; i < count; ++i)
         if (function->blocks[block_id].instructions[i].view.op == XR_LIR_SUM_WIDEN)
             widened = function->blocks[block_id].instructions[i].view.operands[0];
-    for (uint32_t p = 0; p < parameters; ++p) {
+    const XrXirInstruction *first = &f->source->instructions[f->source->blocks[block].first];
+    bool discarded = first->op == XR_XIR_INVOKE_DISCARD && lower_invoke_parameter(f,block);
+    for (uint32_t p = discarded ? 1 : 0; p < parameters; ++p) {
         XrLirValue value = {f->owner->module, f->function.id, function->blocks[block_id].parameters[p]};
         if (value.id != widened && !lower_managed_release(f, block, value, term)) return false;
     }
@@ -4705,36 +6364,52 @@ static bool lower_invoke_forward(LowerFunction *f, uint32_t from, uint32_t targe
 
 static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstruction *term) {
     Lower *c=f->owner;
-    uint32_t callee=(uint32_t)term->immediate, hidden=lower_hidden_state(c,callee);
-    if (term->args[1] > UINT32_MAX-hidden) return lower_unsupported(c,"invoke parameter count");
-    uint32_t count=term->args[1]+hidden;
+    const LowerClassCall *method = lower_invoke_method(c, f->source, term);
+    bool indirect = term->op == XR_XIR_INVOKE_INDIRECT && !method;
+    uint32_t callee = method ? method->callee - 1 : (uint32_t)term->immediate;
+    uint32_t hidden = indirect ? 0 : lower_hidden_state(c, callee);
+    if (hidden && !f->state.id)
+        return lower_error(c, XR_LIR_VERIFY_ERROR, "stateful invoke lacks its execution capability");
+    uint32_t extra = hidden + indirect + (method != NULL);
+    if (term->args[1] > UINT32_MAX - extra) return lower_unsupported(c,"invoke parameter count");
+    uint32_t count = term->args[1] + extra;
     XrLirValue *arguments=lower_alloc(c,count,sizeof(*arguments));
     if (count && !arguments) return false;
-    bool good=true;
-    for (uint32_t a = 0; a < term->args[1] && good; ++a) {
-        uint32_t argument = f->source->operands[term->args[0] + a];
-        if (lower_invoke_owner_parameter(c, c->source->functions[callee].parameters[a])) {
-            if (argument < f->source->parameter_count)
-                good = lower_build(c, xr_lir_function_parameter(c->module,f->function,argument,&arguments[a]));
-            else
-                good = lower_value(f,argument,&arguments[a]);
+    bool good = !indirect || lower_value(f, callee, &arguments[0]);
+    uint32_t parameters = term->args[1] + (method != NULL);
+    for (uint32_t a = 0; a < parameters && good; ++a) {
+        uint32_t argument = lower_invoke_argument(f->source, term, method, a);
+        XrLirValue *output = &arguments[a + indirect];
+        const XrXirType parameter = indirect ? xr_xir_operand_type(f->source, argument) :
+            c->source->functions[callee].parameters[a];
+        if (!indirect && lower_invoke_array_ref(c, parameter)) {
+            good = lower_value(f, argument, output) && lower_array_borrow(f, b, output);
+        } else if (lower_invoke_borrows_formal(c, f->source, argument, parameter)) {
+            good = lower_build(c, xr_lir_function_parameter(c->module, f->function, argument, output));
+        } else if (!indirect && lower_type(c, parameter) == XR_LIR_STRING_CELL) {
+            good = lower_value(f, argument, output) && lower_string_borrow(f, b, output);
+        } else if (lower_invoke_owner_parameter(c, parameter)) {
+            good = lower_value(f, argument, output);
         } else {
-            good = lower_slice_source(f,argument,&arguments[a]);
+            good = lower_slice_source(f,argument,output);
         }
     }
     if (hidden) arguments[count-1]=f->state;
     XrLirType result=lower_type(c,term->type);
-    XrLirInstruction call={.op=XR_LIR_CALL,.type=result,.callee=c->functions[callee],
+    XrLirInstruction call={.op=indirect ? XR_LIR_CALL_INDIRECT : XR_LIR_CALL,
+        .type=result,.callee=indirect ? (XrLirFunction){0} : c->functions[callee],
         .operands=arguments,.operand_count=count,.source=lower_source_at(c,true)};
     XrLirInstruction forward={.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.source=call.source};
     XrLirValue produced={0};
     XrLirBlock normal=f->blocks[b];
-    bool typed=!lower_empty_error(c->source->functions[callee].error_type);
+    bool typed = indirect ? !lower_core_empty_invoke(c, f->source, term) :
+        !lower_empty_error(c->source->functions[callee].error_type);
+    XrLirOp invoke_op = indirect ? XR_LIR_INVOKE_INDIRECT : XR_LIR_INVOKE;
     bool owned_result=lower_managed_type(c,result);
-    if (good && typed && lower_invoke_owner_edges(f,term)) {
+    if (good && typed && (lower_invoke_owner_edges(f,term) || lower_array_cells_invoke_retires(f,b,term))) {
         /* The synchronous call borrows its operands. A receiver for each
          * possible return then transfers still-live owners or retires them. */
-        call.op=XR_LIR_INVOKE;
+        call.op=invoke_op;
         call.edge_count=2;
         for (uint32_t e=0; e<2 && good; ++e)
             good=lower_edge(f,b,term->targets[e],&call.edges[e]);
@@ -4761,24 +6436,25 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
             xr_lir_emit_value(c->module,normal,&call,&produced));
     }
     if (good) good=lower_invoke_forward(f,b,term->targets[0],produced,&forward.edges[0]);
+    const XrXirBlock *landed=&f->source->blocks[term->targets[0]];
+    const XrXirInstruction *receiver=&f->source->instructions[landed->first];
+    if (good && typed && owned_result && receiver->op==XR_XIR_INVOKE_DISCARD &&
+        !lower_invoke_parameter(f,term->targets[0])) {
+        XrLirInstruction drop={.op=lower_drop_operation(result),.type=XR_LIR_UNIT,
+            .operands=&produced,.operand_count=1,.source=call.source};
+        good=lower_build(c,xr_lir_emit_effect(c->module,normal,&drop));
+    }
     if (good && typed) {
-        const XrXirBlock *landed=&f->source->blocks[term->targets[0]];
-        const XrXirInstruction *receiver=&f->source->instructions[landed->first];
-        if (owned_result && receiver->op==XR_XIR_INVOKE_DISCARD) {
-            XrLirInstruction drop={.op=lower_drop_operation(result),.type=XR_LIR_UNIT,
-                .operands=&produced,.operand_count=1,.source=call.source};
-            good=lower_build(c,xr_lir_emit_effect(c->module,normal,&drop));
-        }
         for (uint32_t a=0;a<forward.edges[0].argument_count && good;++a) {
             XrLirValue value=forward.edges[0].arguments[a];
-            bool result_owner=a==0 && owned_result &&
-                receiver->op==XR_XIR_INVOKE_RESULT && value.id==produced.id;
+            bool result_owner = a == 0 && owned_result && lower_invoke_parameter(f,term->targets[0]) &&
+                value.id == produced.id;
             if (!result_owner && lower_managed_type(c,lower_value_type(f,value)))
                 good=lower_unsupported(c,"managed state across invoke successor");
         }
         if (good) good=lower_build(c,xr_lir_set_terminator(c->module,normal,&forward));
         if (good) {
-            call.op=XR_LIR_INVOKE;
+            call.op=invoke_op;
             call.edge_count=2;
             call.edges[0].target=normal;
             call.edges[1].target=f->blocks[term->targets[1]];
@@ -4882,23 +6558,65 @@ static bool lower_array_task_owner(const LowerFunction *f, const XrXirInstructio
     return (op->op == XR_XIR_ARRAY_GET || lower_task_aggregate(f->owner,op)) && lower_task_type(f->owner,op->type);
 }
 
+/* The binding and its one read only name the same owning local. */
+static uint32_t lower_observed_local_task(const LowerFunction *f, const XrXirBlock *block, uint32_t at,
+    const uint32_t *uses, const XirLexicalFunction *lexical) {
+    const XrXirFunction *body = f->source;
+    const uint32_t first = body->parameter_count;
+    if (at == block->first || block->frontier || block->panic) return 0;
+    const XrXirInstruction *read = &body->instructions[at - 1];
+    const XrXirInstruction *await = &body->instructions[at];
+    if (read->op != XR_XIR_CELL_READ || await->args[0] != first + at - 1 ||
+        read->args[0] <= first || read->args[0] >= first + at - 1 ||
+        uses[at - 1] != 1 || lower_edge_count(f->owner, body, await) != 1) return 0;
+    uint32_t binding_at = read->args[0] - first;
+    uint32_t spawn_at = binding_at - 1;
+    const XrXirInstruction *spawn = &body->instructions[spawn_at];
+    const XrXirInstruction *binding = &body->instructions[binding_at];
+    if (spawn->op != XR_XIR_GO || binding->op != XR_XIR_CELL_NEW || binding->args[0] != first + spawn_at ||
+        uses[spawn_at] != 1 || uses[binding_at] != 1) return 0;
+    XrLirType task = lower_type(f->owner, spawn->type);
+    if (task != XR_LIR_TASK_UNIT && task != XR_LIR_TASK_I64) return 0;
+    for (uint32_t n = 0; n < lexical->binding_count; ++n) {
+        const XirLexicalBinding *local = &lexical->bindings[n];
+        if (local->value == first + binding_at && local->role == XIR_LEXICAL_LOCAL &&
+            local->logical == spawn->type && local->physical == binding->type) return spawn_at + 1;
+    }
+    return 0;
+}
+
+static bool lower_tracked_task_operation(XrXirOp op) {
+    switch (op) {
+    case XR_XIR_GO: case XR_XIR_CELL_NEW: case XR_XIR_CELL_READ:
+    case XR_XIR_TASK_AWAIT: case XR_XIR_INVOKE_RESULT:
+    case XR_XIR_JUMP: case XR_XIR_BRANCH: case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT:
+        return true;
+    default:
+        return false;
+    }
+}
+
 /* A push retains its element. An array read or race produces an owner, which a completed
  * await has already observed. Retire direct expression temporaries at those
  * points, before the surrounding loop can re-enter their defining block. */
-static bool lower_array_task_lifetimes(LowerFunction *f) {
+static bool lower_task_lifetimes(LowerFunction *f) {
     const XrXirFunction *body = f->source;
     bool relevant = false;
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         const XrXirInstruction *op = &body->instructions[i];
         relevant |= lower_array_task_owner(f, op) || (op->op == XR_XIR_ARRAY_PUSH &&
-            lower_task_type(f->owner, xr_xir_operand_type(body, op->args[1])));
+            lower_task_type(f->owner, xr_xir_operand_type(body, op->args[1]))) ||
+            op->op == XR_XIR_GO;
     }
     if (!relevant) return true;
     uint32_t *uses = lower_alloc(f->owner, body->instruction_count, sizeof(*uses));
     f->array_task_release = lower_alloc(f->owner, body->instruction_count, sizeof(*uses));
     f->array_task_resume = lower_alloc(f->owner, body->block_count, sizeof(*uses));
-    f->array_task_temporary = lower_alloc(f->owner, body->instruction_count, 1);
-    if (!uses || !f->array_task_release || !f->array_task_resume || !f->array_task_temporary) { xr_free(uses); return false; }
+    f->task_lifetimes = lower_alloc(f->owner, body->instruction_count, sizeof(*f->task_lifetimes));
+    if (!uses || !f->array_task_release || !f->array_task_resume || !f->task_lifetimes) {
+        xr_free(uses);
+        return false;
+    }
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         const XrXirInstruction *op = &body->instructions[i];
         uint32_t count = xir_instruction_operand_count(body, op, f->owner->source);
@@ -4928,14 +6646,27 @@ static bool lower_array_task_lifetimes(LowerFunction *f) {
     for (uint32_t n = 0; n < f->ordered; ++n) {
         const XrXirBlock *block = &body->blocks[f->order[n]];
         const XrXirInstruction *term = &body->instructions[block->first + block->count - 1];
-        for (uint32_t e = 0; e < lower_edge_count(f->owner, term); ++e)
+        for (uint32_t e = 0; e < lower_edge_count(f->owner, f->source, term); ++e)
             if (incoming[term->targets[e]] < 2) ++incoming[term->targets[e]];
     }
+    uint32_t *awaits = lower_alloc(f->owner, body->instruction_count, sizeof(*awaits));
+    if (!awaits) { xr_free(incoming); xr_free(uses); return false; }
+    uint32_t task_owners = 0, consumed = 0;
     for (uint32_t b = 0; b < body->block_count; ++b) {
+        if (!f->reachable[b]) continue;
         const XrXirBlock *block = &body->blocks[b];
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             const XrXirInstruction *op = &body->instructions[i];
-            if (op->op != XR_XIR_ARRAY_PUSH && op->op != XR_XIR_TASK_AWAIT) continue;
+            if ((xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op)) || lower_array_task_owner(f, op))
+                ++task_owners;
+            uint32_t owner = op->op == XR_XIR_TASK_AWAIT ? lower_observed_local_task(f, block, i, uses, &lexical) : 0;
+            if (owner) {
+                awaits[owner - 1] = i + 1;
+                ++consumed;
+                continue;
+            }
+            bool thread = op->op == XR_XIR_THREAD_JOIN || op->op == XR_XIR_THREAD_DONE;
+            if (op->op != XR_XIR_ARRAY_PUSH && op->op != XR_XIR_TASK_AWAIT && !thread) continue;
             uint32_t v = op->op == XR_XIR_ARRAY_PUSH ? op->args[1] : op->args[0];
             if (v < body->parameter_count) continue;
             uint32_t def = v - body->parameter_count;
@@ -4944,20 +6675,54 @@ static bool lower_array_task_lifetimes(LowerFunction *f) {
                 XrXirOp constructor = body->instructions[def].op;
                 if (!xr_xir_op_is_spawn(constructor) || xr_xir_op_is_scoped_spawn(constructor)) continue;
                 f->array_task_release[i] = def + 1;
+            } else if (thread) {
+                /* A Thread read borrows its handle; retire the read owner after it. */
+                if (!lower_array_task_owner(f, &body->instructions[def])) continue;
+                f->array_task_release[i] = def + 1;
             } else {
                 if (!lower_array_task_owner(f, &body->instructions[def]) || incoming[op->targets[0]] != 1) continue;
                 f->array_task_resume[op->targets[0]] = def + 1;
             }
-            f->array_task_temporary[def] = 1;
+            f->task_lifetimes[def] = LOWER_TASK_TEMPORARY;
         }
     }
+    /* An implicit failure can abandon this activation. Only introduce the
+     * consuming path when all its ordinary local Task owners are protected. */
+    uint32_t occupied_until[XR_LIR_TASK_OWNER_MAX] = {0};
+    uint32_t limit = consumed < XR_LIR_TASK_OWNER_MAX ? consumed : XR_LIR_TASK_OWNER_MAX;
+    bool tracked = consumed && consumed == task_owners;
+    /* The ordinal ranges can include dead error blocks from a Never await.
+     * Reuse the occurrence map now that the lexical proofs are complete. */
+    memset(uses, 0, (size_t)body->instruction_count * sizeof(*uses));
+    for (uint32_t n = 0; tracked && n < f->ordered; ++n) {
+        const XrXirBlock *block = &body->blocks[f->order[n]];
+        for (uint32_t i = block->first; i < block->first + block->count; ++i) uses[i] = 1;
+    }
+    for (uint32_t i = 0; tracked && i < body->instruction_count; ++i) {
+        if (!uses[i]) continue;
+        if (!lower_tracked_task_operation(body->instructions[i].op))
+            for (uint32_t slot = 0; slot < limit; ++slot)
+                if (occupied_until[slot] > i) { tracked = false; break; }
+        if (!tracked) break;
+        if (!awaits[i]) continue;
+        uint32_t slot = 0;
+        while (slot < limit && occupied_until[slot] > i) ++slot;
+        if (slot == limit) { tracked = false; break; }
+        occupied_until[slot] = awaits[i];
+        f->task_lifetimes[i] = (uint16_t)(LOWER_TASK_FIRST_SLOT + slot);
+        f->task_lifetimes[awaits[i] - 1] = LOWER_TASK_CONSUMING_AWAIT;
+    }
+    if (!tracked)
+        for (uint32_t i = 0; i < body->instruction_count; ++i)
+            if (f->task_lifetimes[i] >= LOWER_TASK_CONSUMING_AWAIT) f->task_lifetimes[i] = 0;
+    xr_free(awaits);
     xr_free(incoming);
     xr_free(uses);
     return true;
 }
 static bool lower_persistent_task(const LowerFunction *f, uint32_t instruction) {
     const XrXirInstruction *op = &f->source->instructions[instruction];
-    return (!f->array_task_temporary || !f->array_task_temporary[instruction]) &&
+    return (!f->task_lifetimes || !f->task_lifetimes[instruction]) &&
         ((xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op)) || lower_array_task_owner(f, op));
 }
 
@@ -4968,10 +6733,14 @@ static bool lower_persistent_task(const LowerFunction *f, uint32_t instruction) 
  * constructors preserves its input. */
 static bool lower_local_task_owners(LowerFunction *f) {
     const XrXirFunction *body = f->source;
-    if (!lower_array_task_lifetimes(f)) return false;
+    if (!lower_task_lifetimes(f)) return false;
     for (uint32_t i = 0; i < body->instruction_count && !f->local_tasks; ++i)
         f->local_tasks = lower_persistent_task(f, i);
-    if (!f->local_tasks) return true;
+    bool tracked = false;
+    if (f->task_lifetimes)
+        for (uint32_t i = 0; i < body->instruction_count && !tracked; ++i)
+            tracked = f->task_lifetimes[i] >= LOWER_TASK_FIRST_SLOT;
+    if (!f->local_tasks && !tracked) return true;
     f->task_predecessors = lower_alloc(f->owner, body->block_count, sizeof(*f->task_predecessors));
     if (!f->task_predecessors) return false;
     uint32_t *incoming = f->stack; /* The traversal stack is idle between graph passes. */
@@ -4999,7 +6768,7 @@ static bool lower_local_task_owners(LowerFunction *f) {
             if (current != constructed) { good = false; break; }
             current = ++constructed;
         }
-        uint32_t count = lower_edge_count(f->owner, term);
+        uint32_t count = lower_edge_count(f->owner, f->source, term);
         if (term->op == XR_XIR_RETURN) {
             if (return_state && return_state != current) good = false;
             return_state = current;
@@ -5034,7 +6803,7 @@ static bool lower_timeout_terminator(LowerFunction *f, uint32_t b, const XrXirIn
     XrLirValue operands[2] = {{0}}, expired = {0}, error = {0}, value = {0}, carrier = {0};
     XrLirSource site = lower_source_at(c,true);
     XrLirType task = lower_timeout_task(c,f->source,term);
-    bool scalar = task == XR_LIR_TASK_I64, typed = task == XR_LIR_TASK_UNIT_ERROR;
+    bool typed = lower_timeout_typed(c,f->source,term), scalar = task == XR_LIR_TASK_I64 && !typed;
     XrLirType bound = lower_type(c,term->type), result = XR_LIR_I1;
     if (scalar || typed) {
         const XrLirRecordField fields[] = {{.type=typed ? bound : XR_LIR_I64},{.type=XR_LIR_I1}};
@@ -5097,7 +6866,8 @@ static bool lower_scope_timer(const LowerFunction *f, uint32_t frontier) {
         if (block->frontier != frontier) continue;
         for (uint32_t n = 0; n < block->count; ++n) {
             const XrXirInstruction *op = &f->source->instructions[block->first + n];
-            if (op->op == XR_XIR_TIMER_AFTER_MS || xr_lir_checked_sleep_wrapper(f->owner->source,op)) return true;
+            if (op->op == XR_XIR_TIMER_AFTER_MS || op->op == XR_XIR_TASK_YIELD ||
+                xr_lir_checked_sleep_wrapper(f->owner->source,op)) return true;
         }
     }
     return false;
@@ -5129,6 +6899,23 @@ static bool lower_guarded_scope_join(LowerFunction *f, uint32_t b, const XrXirIn
     return ok;
 }
 
+/* The committed directory already owns its exact returned Path. Returning
+ * the fresh, adjacent result moves the owner without a second retain. */
+static bool lower_temp_directory_return(const LowerFunction *f, const XrXirBlock *block,
+    const XrXirInstruction *ret) {
+    const Lower *c = f->owner;
+    if (block->frontier || block->count < 2 ||
+        !xir_io_native_module_scope(c->source->declarations, c->function, c->source->function_count))
+        return false;
+    const XrXirInstruction *call = ret - 1;
+    if (ret->args[0] != f->source->parameter_count + (uint32_t)(call - f->source->instructions) ||
+        call->op != XR_XIR_CALL || call->immediate >= c->source->function_count) return false;
+    const uint32_t target = (uint32_t)call->immediate;
+    uint32_t fields[2] = {0};
+    return c->source->declarations->functions[target].native_callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR &&
+        lower_host_abi(c, target, fields) == XR_NATIVE_HOST_TEXT_RESULT;
+}
+
 static bool lower_terminator(LowerFunction *f, uint32_t b) {
     Lower *c = f->owner;
     const XrXirBlock *block = &f->source->blocks[b];
@@ -5140,6 +6927,12 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     const XrXirInstruction *term = lower_term(c, f->source, b);
     if (!term)
         return false;
+    if (f->deadline_checks && f->deadline_checks[b]) {
+        XrLirInstruction poll = {.op=XR_LIR_TASK_BEGIN_CANCEL_UNWIND,.type=XR_LIR_I1,
+            .bits=XR_LIR_TEST_DEADLINE_GUARD,.source=lower_source(c)};
+        LowerGuardOwners owners = {0}; /* Verification permits only scalar values before the guard. */
+        if (!lower_guard_split(f, b, &poll, XR_LIR_TASK_RAISE_CANCEL, &owners, false)) return false;
+    }
     if (lower_cleanup_discard_await(c, f->source, block->frontier, term, f->scope_reference_uses))
         return lower_guarded_discard_await(f,b,term);
     if (term->op == XR_XIR_SCOPE_JOIN && lower_scope_timer(f,block->frontier)) return lower_guarded_scope_join(f,b,term);
@@ -5160,15 +6953,20 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         XrXirType handle = xr_xir_operand_type(f->source, term->args[0]);
         XrLirInstruction await = {.op = lower_terminator_op(term->op),
             .type = joining || term->op == XR_XIR_TASK_AWAIT_RESULT ? XR_LIR_UNIT : lower_type(c, xr_xir_task_element(c->source->types, handle)), .source = lower_source(c),
-            .operands = &task, .operand_count = 1, .edge_count = 1};
-        bool good = lower_value(f, term->args[0], &task) &&
-            lower_edge(f, b, term->targets[0], &await.edges[0]) && lower_selected_edges(f, b, &await) &&
+            .operands = &task, .operand_count = 1, .edge_count = lower_edge_count(c, f->source, term)};
+        if (f->task_lifetimes && f->task_lifetimes[term - f->source->instructions] == LOWER_TASK_CONSUMING_AWAIT)
+            await.bits = XR_LIR_AWAIT_CONSUME;
+        bool good = lower_value(f, term->args[0], &task);
+        for (uint32_t e = 0; e < await.edge_count && good; ++e)
+            good = lower_edge(f, b, term->targets[e], &await.edges[e]);
+        good = good && lower_selected_edges(f, b, &await) &&
             lower_managed_release_block(f, b, &await) && lower_lexical_terminator(f, b, NULL) &&
             lower_build(c, xr_lir_set_terminator(c->module, f->blocks[b], &await));
-        xr_free((void *)await.edges[0].arguments);
+        for (uint32_t e = 0; e < await.edge_count; ++e) xr_free((void *)await.edges[e].arguments);
         return good;
     }
-    if (term->op == XR_XIR_INVOKE) return lower_invoke_terminator(f,b,term);
+    if (term->op == XR_XIR_INVOKE || term->op == XR_XIR_INVOKE_INDIRECT)
+        return lower_invoke_terminator(f,b,term);
     if (term->op == XR_XIR_TASK_TIMEOUT) return lower_timeout_terminator(f,b,term);
     XrLirOp op = lower_checked_terminator_op(c, term->op);
     if (op == XR_LIR_OP_INVALID) return false;
@@ -5177,9 +6975,15 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     bool good = true;
     if (op == XR_LIR_RET) {
         if (f->local_tasks && !lower_release_tasks(f, b)) return false;
-        if (f->source->result != XR_XIR_UNIT) {
+        if (f->managed_append) {
+            XrLirInstruction zero = {.op=XR_LIR_CONST,.type=XR_LIR_U64};
+            good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &zero, &value));
+            instruction.operands = &value;
+            instruction.operand_count = 1;
+        } else if (f->source->result != XR_XIR_UNIT && !lower_generator_body(c, c->function)) {
             good = lower_value(f, term->args[0], &value);
-            if (good && !array_exit && lower_managed_type(f->owner, lower_type(c, f->source->result))) {
+            if (good && !array_exit && lower_managed_type(f->owner, lower_type(c, f->source->result)) &&
+                !lower_temp_directory_return(f, block, term)) {
                 XrLirValue result = {0};
                 good = lower_managed_copy(f, b, value, &result);
                 value = result;
@@ -5189,8 +6993,14 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         }
     } else if (op == XR_LIR_RETURN_ERROR || op == XR_LIR_PANIC_ERROR) {
         if (op == XR_LIR_RETURN_ERROR && !lower_guard_release_tasks(f,b,f->blocks[b],instruction.source,0)) return false;
-        good = lower_value(f,term->args[0],&value);
-        XrLirType bound = op == XR_LIR_RETURN_ERROR ? lower_type(c,lower_error_bound(c,c->function)) : XR_LIR_TYPE_INVALID;
+        XrXirType remainder=op == XR_LIR_RETURN_ERROR ?
+            lower_catch_remainder(c,f->source,b,term->args[0]) : XR_XIR_UNIT;
+        if (remainder) {
+            uint32_t variant=0;
+            good=lower_error_union_member(c,lower_error_operand(c,f->source,term->args[0]),remainder,&variant) &&
+                lower_catch_member(f,b,term->args[0],remainder,variant,&value);
+        } else good = lower_value(f,term->args[0],&value);
+        XrLirType bound = op == XR_LIR_RETURN_ERROR ? lower_function_error_type(c, c->function) : XR_LIR_TYPE_INVALID;
         if (good && bound && lower_value_type(f,value) != bound) {
             /* A member or smaller union enters the declared error union. */
             XrLirValue widened = {0};
@@ -5206,13 +7016,15 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
             good=lower_build(c,xr_lir_error_literal(c->module,lower_value_type(f,value),&literal));
             instruction.bits=literal.id;
         }
+    } else if (lower_iterator_pull(term->op)) {
+        good = lower_iterator_terminator(f, b, term, &instruction);
     } else {
         if (op == XR_LIR_CONDBR) {
             good = lower_value(f, term->args[0], &value);
             instruction.operands = &value;
             instruction.operand_count = 1;
         }
-        instruction.edge_count = lower_edge_count(c,term);
+        instruction.edge_count = lower_edge_count(c,f->source,term);
         for (uint32_t e = 0; e < instruction.edge_count && good; ++e)
             good = lower_edge(f, b, term->targets[e], &instruction.edges[e]);
     }
@@ -5233,21 +7045,33 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     return good;
 }
 
-static bool lower_os_platform_body(Lower *c, XrLirFunction function) {
-    const XrXirTarget *target = xr_xir_compile_artifact_target(c->request->closed);
-    if (!xr_xir_target_valid(target))
-        return lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked target for os.platform"), false;
-    const char *platform;
-    switch (target->os) {
-    case XR_TARGET_QUERY_VALUE_OS_WINDOWS: platform = "windows"; break;
-    case XR_TARGET_QUERY_VALUE_OS_LINUX: platform = "linux"; break;
-    case XR_TARGET_QUERY_VALUE_OS_MACOS: platform = "darwin"; break;
-    default: return lower_error(c, XR_LIR_VERIFY_ERROR, "unsupported Checked target for os.platform"), false;
+static const char *lower_os_target_name(const XrXirTarget *target, uint32_t callable) {
+    if (callable == XR_NATIVE_CALLABLE_OS_PLATFORM) {
+        switch (target->os) {
+        case XR_TARGET_QUERY_VALUE_OS_WINDOWS: return "windows";
+        case XR_TARGET_QUERY_VALUE_OS_LINUX: return "linux";
+        case XR_TARGET_QUERY_VALUE_OS_MACOS: return "darwin";
+        }
+    } else {
+        switch (target->architecture) {
+        case XR_TARGET_QUERY_VALUE_ARCH_X86_64: return "x64";
+        case XR_TARGET_QUERY_VALUE_ARCH_AARCH64: return "arm64";
+        case XR_TARGET_QUERY_VALUE_ARCH_POWERPC64: return "ppc64";
+        case XR_TARGET_QUERY_VALUE_ARCH_LOONGARCH64: return "loongarch64";
+        }
     }
+    return NULL;
+}
+
+static bool lower_os_target_body(Lower *c, XrLirFunction function, uint32_t callable) {
+    const XrXirTarget *target = xr_xir_compile_artifact_target(c->request->closed);
+    const char *name = xr_xir_target_valid(target) ? lower_os_target_name(target, callable) : NULL;
+    if (!name)
+        return lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked target for OS query"), false;
     XrLirBlock block = {0};
     XrLirLiteral literal = {0};
     XrLirValue result = {0};
-    if (!lower_build(c, xr_lir_add_literal(c->module, platform, strlen(platform), &literal)) ||
+    if (!lower_build(c, xr_lir_add_literal(c->module, name, strlen(name), &literal)) ||
         !lower_build(c, xr_lir_define_function(c->module, function)) ||
         !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
         !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
@@ -5333,11 +7157,142 @@ static bool lower_crypto_timing_equal_body(Lower *c, XrLirFunction function) {
         lower_build(c, xr_lir_set_terminator(c->module,block,&ret));
 }
 
+static bool lower_unicode_body(Lower *c, uint32_t index, XrLirOp operation) {
+    XrLirFunction function = c->functions[index];
+    XrLirBlock block = {0};
+    XrLirValue operands[2] = {{0}}, result = {0};
+    bool lookup = operation == XR_LIR_UNICODE_PROPERTY_ID;
+    XrLirInstruction query = {.op=operation, .type=lookup ? XR_LIR_I64 : XR_LIR_I1,
+        .operands=operands, .operand_count=lookup ? 1u : 2u};
+    XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
+    return lower_build(c, xr_lir_define_function(c->module, function)) &&
+        lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&
+        lower_build(c, xr_lir_set_entry(c->module, function, block)) &&
+        lower_build(c, xr_lir_function_parameter(c->module, function, 0, &operands[0])) &&
+        (lookup || lower_build(c, xr_lir_function_parameter(c->module, function, 1, &operands[1]))) &&
+        lower_build(c, xr_lir_emit_value(c->module, block, &query, &result)) &&
+        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+}
+
+static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
+    const XrXirFunction *body = &c->source->functions[index];
+    const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types, body->parameters[0]);
+    XrLirType storage = lower_type(c, wrapper->nominal.fields[0]);
+    XrLirType result_type = lower_type(c, body->result);
+    XrLirFunction function = c->functions[index];
+    XrLirBlock block = {0};
+    XrLirValue handle = {0}, operands[3] = {{0}}, result = {0};
+    XrLirOp op;
+    switch (id) {
+    case XR_NATIVE_CALLABLE_NET_LISTENER_PORT: op = XR_LIR_NET_LISTENER_PORT; break;
+    case XR_NATIVE_CALLABLE_NET_CONN_CLOSE: op = XR_LIR_NET_CONN_CLOSE; break;
+    case XR_NATIVE_CALLABLE_NET_CONN_IS_TLS: op = XR_LIR_NET_CONN_IS_TLS; break;
+    case XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE: op = XR_LIR_NET_LISTENER_CLOSE; break;
+    case XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE: op = XR_LIR_NET_ACCEPT_DEADLINE; break;
+    case XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE: op = XR_LIR_NET_CONN_SET_DEADLINE; break;
+    default: return false;
+    }
+    bool returns_value = result_type != XR_LIR_UNIT;
+    XrLirInstruction project = {.op=XR_LIR_CLASS_FIELD,.type=storage,.operands=&handle,.operand_count=1};
+    XrLirInstruction call = {.op=op,.type=result_type,.operands=operands,.operand_count=body->parameter_count,.bits=id};
+    XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=operands,.operand_count=1};
+    XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,
+        .operands=returns_value ? &result : NULL,.operand_count=returns_value ? 1u : 0u};
+    if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
+        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
+        !lower_build(c, xr_lir_set_entry(c->module, function, block)) ||
+        !lower_build(c, xr_lir_function_parameter(c->module, function, 0, &handle))) return false;
+    for (uint32_t p = 1; p < body->parameter_count; ++p)
+        if (!lower_build(c, xr_lir_function_parameter(c->module, function, p, &operands[p]))) return false;
+    return lower_build(c, xr_lir_emit_value(c->module, block, &project, &operands[0])) &&
+        lower_build(c, returns_value ? xr_lir_emit_value(c->module, block, &call, &result) :
+            xr_lir_emit_effect(c->module, block, &call)) &&
+        lower_build(c, xr_lir_emit_effect(c->module, block, &drop)) &&
+        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+}
+
+static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
+    if (id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE || id == XR_NATIVE_CALLABLE_NET_LISTENER_PORT ||
+        id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE || id == XR_NATIVE_CALLABLE_NET_CONN_IS_TLS ||
+        id == XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE || id == XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE)
+        return lower_net_storage_body(c, index, id);
+    XrLirFunction function = c->functions[index];
+    XrLirBlock block = {0};
+    XrLirValue operands[3] = {{0}}, result = {0};
+    const XrXirFunction *body = &c->source->functions[index];
+    XrLirOp op;
+    uint64_t bits = id;
+    switch (id) {
+    case XR_NATIVE_CALLABLE_NET_HAS_TLS:
+        op = XR_LIR_CONST;
+#ifdef XR_PRODUCT_NET_TLS
+        bits = 1;
+#else
+        bits = 0;
+#endif
+        break;
+    case XR_NATIVE_CALLABLE_NET_CONNECT_FD: op = XR_LIR_NET_CONNECT; break;
+    case XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE: op = XR_LIR_NET_CONN_CODE; break;
+    case XR_NATIVE_CALLABLE_NET_LISTEN_FD: op = XR_LIR_NET_LISTEN; break;
+    case XR_NATIVE_CALLABLE_NET_RESOLVE_ALL: op = XR_LIR_NET_RESOLVE; break;
+    default: return lower_unsupported(c, "unregistered Net host leaf");
+    }
+    XrLirInstruction call = {.op=op,.type=lower_type(c,body->result),
+        .operands=operands,.operand_count=body->parameter_count,.bits=bits};
+    XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&result,.operand_count=1};
+    if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
+        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
+        !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
+    for (uint32_t i = 0; i < body->parameter_count; ++i)
+        if (!lower_build(c, xr_lir_function_parameter(c->module, function, i, &operands[i]))) return false;
+    return lower_build(c, xr_lir_emit_value(c->module, block, &call, &result)) &&
+        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+}
+
+static bool lower_mem_body(Lower *c, uint32_t index, uint32_t id) {
+    XrLirFunction function = c->functions[index];
+    XrLirBlock block = {0};
+    XrLirValue arguments[3] = {{0}}, result = {0};
+    XrLirOp operation;
+    switch (id) {
+    case XR_NATIVE_CALLABLE_BUFFER_LENGTH: operation = XR_LIR_BUFFER_LENGTH; break;
+    case XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR: operation = XR_LIR_BUFFER_BORROW_PTR; break;
+    case XR_NATIVE_CALLABLE_BUFFER_RESIZE: operation = XR_LIR_BUFFER_RESIZE; break;
+    case XR_NATIVE_CALLABLE_MEM_MOVE: operation = XR_LIR_BUFFER_PTR_MOVE; break;
+    case XR_NATIVE_CALLABLE_MEM_FENCE: operation = XR_LIR_MEM_FENCE; break;
+    default: operation = XR_LIR_BUFFER_ALLOC; break;
+    }
+    const XrXirFunction *body = &c->source->functions[index];
+    const bool effect = body->result == XR_XIR_UNIT;
+    const uint32_t count = body->parameter_count;
+    const XrLirInstruction call = {.op=operation,.type=lower_type(c, body->result),
+        .operands=arguments,.operand_count=count,.bits=effect ? 0 : id};
+    const XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,
+        .operands=effect ? NULL : &result,.operand_count=effect ? 0u : 1u};
+    if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
+        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
+        !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
+    for (uint32_t n = 0; n < count; ++n)
+        if (!lower_build(c, xr_lir_function_parameter(c->module, function, n, &arguments[n]))) return false;
+    return lower_build(c, effect ? xr_lir_emit_effect(c->module, block, &call) :
+        xr_lir_emit_value(c->module, block, &call, &result)) &&
+        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+}
+
 static bool lower_host_function(Lower *c, uint32_t index) {
+    uint32_t memory = lower_mem_native(c, index);
+    if (memory) return lower_mem_body(c, index, memory);
+    uint32_t net = lower_net_native(c, index);
+    if (net) return lower_net_body(c, index, net);
     if (lower_crypto_timing_equal(c,index)) return lower_crypto_timing_equal_body(c,c->functions[index]);
     if (lower_crypto_random_bytes(c, index)) return lower_crypto_random_bytes_body(c, c->functions[index]);
     if (xir_strict_utf8_callable(c->source, index)) return lower_strict_utf8_body(c, index);
-    if (lower_os_platform(c, index)) return lower_os_platform_body(c, c->functions[index]);
+    uint32_t os_query = lower_os_query(c, index);
+    if (os_query == XR_NATIVE_CALLABLE_OS_CPU_COUNT || lower_host_external(c, index)) return true;
+    if (os_query) return lower_os_target_body(c, c->functions[index], os_query);
+
+    XrLirOp unicode = lower_unicode_operation(c, index);
+    if (unicode != XR_LIR_OP_INVALID) return lower_unicode_body(c, index, unicode);
     uint32_t math = lower_math_native_id(c, index);
     XrLirExternKind math_external = lower_math_external_kind(math);
     if (math_external) return lower_math_external_body(c, c->functions[index], math_external);
@@ -5352,7 +7307,20 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     case XR_NATIVE_HOST_FILE_OPEN_WRITE: operation = XR_LIR_HOST_FILE_OPEN_WRITE; break;
     case XR_NATIVE_HOST_FILE_OPEN_READ: case XR_NATIVE_HOST_FILE_STAT: operation = XR_LIR_HOST_PATH_CLASS; break;
     case XR_NATIVE_HOST_FILE_READ: operation = XR_LIR_HOST_FILE_READ; break;
-    case XR_NATIVE_HOST_ENV_GET: operation = XR_LIR_HOST_ENV_GET; break;
+    case XR_NATIVE_HOST_OPTIONAL_STRING_QUERY: operation = XR_LIR_HOST_OPTIONAL_STRING_QUERY; break;
+    case XR_NATIVE_HOST_OWNED_STRING_QUERY: operation = XR_LIR_HOST_STRING_QUERY; break;
+    case XR_NATIVE_HOST_IDENTITY_QUERY: operation = XR_LIR_HOST_IDENTITY_QUERY; break;
+    case XR_NATIVE_HOST_LOAD_AVERAGE: operation = XR_LIR_HOST_LOAD_AVERAGE; break;
+    case XR_NATIVE_HOST_PROCESS_EXIT: operation = XR_LIR_HOST_PROCESS_EXIT; break;
+    case XR_NATIVE_HOST_PROCESS_SIGNAL: operation = XR_LIR_HOST_PROCESS_SIGNAL; break;
+    case XR_NATIVE_HOST_ENVIRONMENT_EDIT: operation = XR_LIR_HOST_ENVIRONMENT_EDIT; break;
+    case XR_NATIVE_HOST_ENVIRONMENT_SNAPSHOT: operation = XR_LIR_HOST_ENVIRONMENT_SNAPSHOT; break;
+    case XR_NATIVE_HOST_CWD_CHANGE: operation = XR_LIR_HOST_CHDIR; break;
+    case XR_NATIVE_HOST_FILE_MODE_CHANGE: operation = XR_LIR_HOST_CHMOD; break;
+    case XR_NATIVE_HOST_PIPE_OPEN: operation = XR_LIR_HOST_PIPE_OPEN; break;
+    case XR_NATIVE_HOST_PIPE_CLOSE: operation = XR_LIR_HOST_PIPE_CLOSE; break;
+    case XR_NATIVE_HOST_PIPE_READ: operation = XR_LIR_HOST_PIPE_READ; break;
+    case XR_NATIVE_HOST_PIPE_WRITE: operation = XR_LIR_HOST_PIPE_WRITE; break;
     case XR_NATIVE_HOST_TEXT_RESULT: operation = XR_LIR_HOST_TEXT_RESULT; break;
     case XR_NATIVE_HOST_DIRECTORY: operation = XR_LIR_HOST_DIRECTORY; break;
     case XR_NATIVE_HOST_FILE_CLOSE: operation = XR_LIR_HOST_FILE_CLOSE; break;
@@ -5373,6 +7341,12 @@ static bool lower_host_function(Lower *c, uint32_t index) {
         !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
     for (uint32_t p = 0; p < body->parameter_count; ++p)
         if (!lower_build(c, xr_lir_function_parameter(c->module, function, p, &arguments[p]))) return false;
+    if (operation == XR_LIR_HOST_PROCESS_EXIT) {
+        XrLirInstruction exit = {.op=operation, .type=XR_LIR_UNIT, .operands=arguments, .operand_count=1};
+        XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT};
+        return lower_build(c, xr_lir_emit_effect(c->module, block, &exit)) &&
+            lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+    }
     XrLirInstruction call = {.op=operation, .type=lower_type(c, body->result),
         .operands=arguments, .operand_count=body->parameter_count, .bits=c->source->declarations->functions[index].native_callable};
     if (!lower_host_call(c,block,&call,arguments,fields,paths,&result)) return false;
@@ -5397,23 +7371,132 @@ static bool lower_math_lerp_callable(Lower *c, XrLirFunction function) {
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
-static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
+static bool lower_constructor_fields_supported(Lower *c, uint32_t index) {
+    const XrXirDeclarations *declarations = c->source->declarations;
+    if (!declarations || !declarations->functions) return true;
+    const XrXirFunctionIdentity *identity = &declarations->functions[index];
+    if (identity->method_kind != XR_XIR_CONSTRUCTOR_FIELDS) return true;
+    const XrXirTypes *types = c->source->types;
+    const XrXirNominalTable *nominals = types ? types->nominals : NULL;
+    XrXirType result = c->source->functions[index].result;
+    // Checked constructor stages return Unit when the class has no fields.
+    if (result == XR_XIR_UNIT) return true;
+    const XrXirTypeNode *tuple = xr_xir_type_node(types, result);
+    if (!nominals || !identity->nominal_owner || identity->nominal_owner > nominals->count ||
+        !tuple || tuple->kind != XR_XIR_TYPE_TUPLE || (tuple->parameter_count && !tuple->parameters)) {
+        lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked class constructor field signature");
+        return false;
+    }
+    const uint32_t owner = identity->nominal_owner - 1;
+    const XrXirNominalIdentity *projected = nominals->identities ? &nominals->identities[owner] : NULL;
+    const XrXirNominalDeclaration *declared = nominals->declarations ? &nominals->declarations[owner] : NULL;
+    if (projected ? projected->field_count != tuple->parameter_count || (tuple->parameter_count && !projected->fields) :
+        !declared || declared->field_count != tuple->parameter_count || (tuple->parameter_count && !declared->fields)) {
+        lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked class constructor field owner");
+        return false;
+    }
+    /* Implicit construction already admits readonly projections of legacy
+     * nullable Bool Map slots. The new staged constructor requires const. */
+    for (uint32_t field = 0; field < tuple->parameter_count; ++field) {
+        const uint32_t flags = projected ? projected->fields[field].flags : declared->fields[field].flags;
+        const XrXirTypeNode *type = xr_xir_type_node(types, tuple->parameters[field].type);
+        if ((flags & XR_XIR_FIELD_MUTABLE) && type && type->kind == XR_XIR_TYPE_NULLABLE &&
+            xr_xir_map_key(types, type->element) == XR_XIR_STRING && xr_xir_map_element(types, type->element) == XR_XIR_BOOL)
+            return lower_unsupported(c, "constructor staging for a writable optional Bool Map field");
+    }
+    return true;
+}
+
+static bool lower_parallel_range_body(Lower *c, XrLirFunction function, XrLirOp operation) {
+    XrLirValue arguments[7], result;
+    XrLirType type = c->module->functions[function.id - 1].result;
+    uint32_t count = c->module->functions[function.id - 1].parameter_count;
+    if (count > sizeof(arguments) / sizeof(arguments[0]))
+        return lower_unsupported(c, "parallel batch physical parameters");
+    XrLirBlock block;
+    if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
+        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
+        !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
+    for (uint32_t p = 0; p < count; ++p)
+        if (!lower_build(c, xr_lir_function_parameter(c->module, function, p, &arguments[p]))) return false;
+    XrLirInstruction batch = {.op=operation, .type=type,
+        .operands=arguments, .operand_count=count, .source=lower_source(c)};
+    bool value = type != XR_LIR_UNIT;
+    XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT,
+        .operands=value ? &result : NULL, .operand_count=value ? 1u : 0u};
+    return lower_build(c, value ? xr_lir_emit_value(c->module, block, &batch, &result) :
+            xr_lir_emit_effect(c->module, block, &batch)) &&
+        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+}
+
+static bool lower_function_body(Lower *c, uint32_t index, bool consuming, XrLirFunction status) {
     c->function = index;
     c->block = 0;
     c->instruction = UINT32_MAX;
+    if (!lower_constructor_fields_supported(c, index)) return false;
     if (c->math_lerp.id && index + 1 == c->math_lerp_source)
         return lower_math_lerp_callable(c, c->functions[index]);
     if (lower_package_c_i64(c, index)) return true;
+    static const char parallel_range[] = "_runRangeBatch";
+    static const char parallel_map[] = "_runMapBatch";
+    static const char parallel_map_into[] = "_runMapIntoBatch";
+    static const char parallel_reduce[] = "_runReduceBatch";
+    static const char plan_limit[] = "_planLaneCount";
+    if (xir_parallel_declaration(c->source, index, parallel_range, sizeof(parallel_range) - 1, false))
+        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_RANGE);
+    if (xir_parallel_declaration(c->source, index, parallel_map, sizeof(parallel_map) - 1, false)) {
+        XrLirType element = lower_array_element(c, c->source->functions[index].result);
+        if (element != XR_LIR_STRING && !xr_lir_array_holdable(element))
+            return lower_unsupported(c, "parallel.map result element type");
+        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_MAP);
+    }
+    if (xir_parallel_declaration(c->source, index, parallel_map_into, sizeof(parallel_map_into) - 1, false)) {
+        const XrXirFunction *body = &c->source->functions[index];
+        if (body->parameter_count != 5 ||
+            !xr_lir_array_holdable(lower_array_element(c, xr_xir_cell_element(c->source->types, body->parameters[4]))))
+            return lower_unsupported(c, "parallel.mapInto result element type");
+        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_MAP_INTO);
+    }
+    if (xir_parallel_declaration(c->source, index, parallel_reduce, sizeof(parallel_reduce) - 1, false)) {
+        if (!xr_lir_parallel_reduce_type(lower_type(c, c->source->functions[index].result)))
+            return lower_unsupported(c, "parallel.reduce accumulator type");
+        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_REDUCE);
+    }
+    if (xir_parallel_declaration(c->source, index, plan_limit, sizeof(plan_limit) - 1, false))
+        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_PLAN_LIMIT);
+    XrLirOp plan_batch = lower_plan_batch(c, index);
+    if (plan_batch != XR_LIR_OP_INVALID)
+        return lower_parallel_range_body(c, c->functions[index], plan_batch);
     if (!c->source->functions[index].block_count) return lower_host_function(c, index);
+    uint64_t cleanup_path;
+    if (lower_class_bool_cleanup(c, &c->source->functions[index], &cleanup_path)) {
+        if (consuming) return lower_unsupported(c, "consuming Class cleanup receiver");
+        XrLirFunction function = c->functions[index];
+        XrLirBlock block;
+        XrLirValue receiver;
+        c->instruction = 0;
+        XrLirInstruction clear = {.op=XR_LIR_CLEANUP_CLASS_BOOL_CLEAR,.type=XR_LIR_UNIT,
+            .operands=&receiver,.operand_count=1,.bits=cleanup_path,.source=lower_source(c)};
+        XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.source=clear.source};
+        return lower_build(c, xr_lir_define_function(c->module, function)) &&
+            lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&
+            lower_build(c, xr_lir_set_entry(c->module, function, block)) &&
+            lower_build(c, xr_lir_function_parameter(c->module, function, 0, &receiver)) &&
+            lower_build(c, xr_lir_emit_effect(c->module, block, &clear)) &&
+            lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+    }
     LowerFunction f = {.owner = c, .source = &c->source->functions[index],
-        .function = consuming ? c->consuming[index] : c->functions[index], .consuming = consuming};
+        .function = status.id ? status : consuming ? c->consuming[index] : c->functions[index],
+        .consuming = consuming, .managed_append = status.id != 0};
+    if (lower_automatic_test_deadline(c, index))
+        c->module->functions[f.function.id - 1].test_deadline_guarded = true;
     f.directory_first_tail = lower_directory_tail_frame(c, f.source);
     f.directory_loop = lower_directory_loop(c, f.source);
     const XrXirInstruction *directory_source = f.directory_first_tail ? f.directory_first_tail : f.directory_loop.call;
     if (f.directory_loop.allocation) f.checked_empty_array = f.directory_loop.allocation;
     else if (!directory_source) f.checked_empty_array = lower_empty_array_site(c, f.source);
-    f.literal_uses = lower_literal_uses(c, f.source);
-    bool good = f.literal_uses && (!f.directory_loop.unwrap || lower_receive_type(c, f.directory_loop.call->type)) &&
+    f.local_uses = lower_local_uses(c, f.source);
+    bool good = f.local_uses && (!f.directory_loop.unwrap || lower_receive_type(c, f.directory_loop.call->type)) &&
                 lower_build(c, xr_lir_define_function(c->module, f.function)) && lower_order(&f) && lower_local_task_owners(&f) &&
                 lower_cell_inventory(&f) && lower_lexical_inventory(&f) && lower_string_updates(&f) &&
                 lower_liveness(&f) && lower_blocks(&f);
@@ -5428,7 +7511,7 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
             .source=lower_directory_source(c, index, directory_source)};
         good = lower_build(c, xr_lir_emit_effect(c->module, f.blocks[0], &frame));
     }
-    for (uint32_t p = 0; p < f.source->parameter_count && good; ++p)
+    for (uint32_t p = 0; !f.managed_append && p < f.source->parameter_count && good; ++p)
         if (f.source->parameters[p] == XR_XIR_STRING || xr_lir_boxed_type(c->module, lower_type(c, f.source->parameters[p]))) {
             XrLirValue retained = {0};
             good = lower_managed_copy(&f, 0, f.values[p], &retained);
@@ -5454,8 +7537,8 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     return good;
 }
 static bool lower_function(Lower *c, uint32_t index) {
-    return lower_function_body(c, index, false) &&
-        (!c->consumed || !c->consumed[index] || lower_function_body(c, index, true));
+    return lower_function_body(c, index, false, (XrLirFunction){0}) &&
+        (!c->consumed || !c->consumed[index] || lower_function_body(c, index, true, (XrLirFunction){0}));
 }
 
 static bool lower_uncaught_invoke(Lower *c,XrLirFunction wrapper,XrLirBlock *block,
@@ -5507,7 +7590,7 @@ static bool lower_test_action(Lower *c, uint32_t selected, XrLirFunction *output
     XrLirInstruction call = {.type = XR_LIR_UNIT, .callee = c->functions[selected],
         .operands = stateful ? &state : NULL, .operand_count = stateful};
     XrLirInstruction ret = {.op = XR_LIR_RET, .type = XR_LIR_UNIT};
-    XrLirType error = lower_type(c, lower_error_bound(c, selected));
+    XrLirType error = lower_function_error_type(c, selected);
     if (!lower_uncaught_invoke(c, wrapper, &block, call, error) ||
         !lower_build(c, xr_lir_set_terminator(c->module, block, &ret)))
         return false;
@@ -5549,7 +7632,7 @@ static bool lower_wrapper(Lower *c, uint32_t entry, XrLirFunction *output) {
             .callee = c->functions[selected], .operands = &state,
             .operand_count = lower_hidden_state(c, selected)};
         if (initializer && lower_function_error(c,selected)) {
-            if (!lower_uncaught_invoke(c,wrapper,&block,call,lower_type(c,lower_error_bound(c,selected)))) return false;
+            if (!lower_uncaught_invoke(c,wrapper,&block,call,lower_function_error_type(c, selected))) return false;
         } else if (!lower_build(c, call.type == XR_LIR_UNIT
             ? xr_lir_emit_effect(c->module, block, &call)
             : xr_lir_emit_value(c->module, block, &call, &result))) return false;
@@ -5656,6 +7739,22 @@ static bool lower_error_field(const Lower *c,XrXirType type) {
     XrLirType lowered=lower_type(c,type);
     return lowered==XR_LIR_STRING || lir_pod_scalar(lowered)<XR_POD_SCALAR_COUNT;
 }
+static bool lower_error_class(const Lower *c,XrXirType type) {
+    if (!xr_xir_type_is_class(c->source->types,type)) return false;
+    const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
+    XrXirTypeDescription description = {0};
+    if (xr_xir_compile_type_description(context,c->source->types,type,&description) != XR_XIR_OK ||
+        !description.instance || description.instance->argument_count ||
+        (!description.definition && !description.identity) ||
+        (description.definition ? description.definition->native.native_id : description.identity->native.native_id))
+        return false;
+    for (uint32_t n=0; n<description.field_count; ++n) {
+        XrXirFieldDescription field = {0};
+        if (xr_xir_compile_description_field(context,&description,n,&field) != XR_XIR_OK || !field.resolved ||
+            (!lower_error_field(c,field.type) && !lower_is_fieldless_nominal_enum(c,field.type))) return false;
+    }
+    return true;
+}
 static LowerErrorKind lower_error_enum_kind(const Lower *c,XrXirType type) {
     const XrXirCompileContext *context=xr_xir_compile_artifact_context(c->request->closed);
     XrXirTypeDescription description={0};
@@ -5667,7 +7766,9 @@ static LowerErrorKind lower_error_enum_kind(const Lower *c,XrXirType type) {
         XrXirFieldDescription field={0};
         if (xr_xir_compile_description_field(context,&description,n,&field)!=XR_XIR_OK ||
             !field.resolved || field.type==XR_XIR_UNIT) return LOWER_ERROR_OTHER;
-        if (!lower_error_field(c,field.type)) kind=LOWER_ERROR_FIELD;
+        if (lower_error_field(c,field.type)) continue;
+        if (!lower_error_class(c,field.type)) return LOWER_ERROR_FIELD;
+        kind=LOWER_ERROR_STRUCTURED;
     }
     return kind;
 }
@@ -5675,8 +7776,12 @@ static LowerErrorKind lower_error_enum_kind(const Lower *c,XrXirType type) {
 static bool lower_is_plain_error_enum(const Lower *c,XrXirType type) {
     return lower_error_enum_kind(c,type)==LOWER_ERROR_PLAIN;
 }
+static bool lower_is_reportable_error_enum(const Lower *c,XrXirType type) {
+    LowerErrorKind kind=lower_error_enum_kind(c,type);
+    return kind==LOWER_ERROR_PLAIN || kind==LOWER_ERROR_STRUCTURED;
+}
 
-static bool lower_is_fieldless_error_enum(const Lower *c,XrXirType type) {
+static bool lower_is_fieldless_nominal_enum(const Lower *c,XrXirType type) {
     const XrXirCompileContext *context=xr_xir_compile_artifact_context(c->request->closed);
     XrXirTypeDescription description={0};
     return xr_xir_compile_type_description(context,c->source->types,type,&description)==XR_XIR_OK &&
@@ -5710,13 +7815,58 @@ static XrXirType lower_initializer_throw_type(const Lower *c,const XrXirFunction
     if (exit->args[0]!=f->parameter_count+first || marker->op!=XR_XIR_INVOKE_ERROR ||
         marker->immediate<0 || (uint64_t)marker->immediate>=f->instruction_count) return XR_XIR_ERROR;
     const XrXirInstruction *origin=&f->instructions[marker->immediate];
-    if (origin->op == XR_XIR_TASK_TIMEOUT && origin->targets[1] == block) return origin->type;
-    if (origin->op!=XR_XIR_INVOKE || origin->targets[1]!=block ||
-        origin->immediate<0 || (uint64_t)origin->immediate>=c->source->function_count) return XR_XIR_ERROR;
-    return c->source->functions[origin->immediate].error_type;
+    XrXirType delivered=lower_origin_error(c,f,origin);
+    return origin->targets[1]==block && delivered!=XR_XIR_UNIT && delivered!=XR_XIR_NEVER ? delivered : XR_XIR_ERROR;
 }
 
-static bool lower_initializer_bound(Lower *c,uint32_t function,XrXirType *error) {
+static bool lower_record_error_bound(Lower *, XrXirType);
+
+static bool lower_initializer_error_union(Lower *c, const XrXirType *escaping, uint32_t count, XrLirType *error) {
+    if (!count) return true;
+    XrXirErrorUnion types = {0};
+    const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
+    XrXirStatus status = xr_xir_compile_error_union(context, c->source->types, escaping, count, &types);
+    if (status != XR_XIR_OK) {
+        if (status == XR_XIR_OUT_OF_MEMORY) {
+            lower_error(c, XR_LIR_OUT_OF_MEMORY, "cannot allocate module initializer error union");
+            return false;
+        }
+        return lower_unsupported(c, "module initializer error boundary");
+    }
+    if (!types.count) {
+        XrXirType member = types.scalar;
+        if (!lower_is_reportable_error_enum(c, member))
+            return lower_unsupported(c, "module initializer error boundary");
+        if (!lower_record_error_bound(c, member) || !lower_receive_type(c, member)) return false;
+        *error = lower_type(c, member);
+        return true;
+    }
+
+    XrLirType *members = lower_alloc(c, types.count, sizeof(*members));
+    bool good = members != NULL;
+    for (uint32_t n = 0; n < types.count && good; ++n) {
+        XrXirType member = types.members[n].type;
+        if (!lower_is_reportable_error_enum(c, member)) {
+            good = lower_unsupported(c, "module initializer error boundary");
+            break;
+        }
+        good = lower_record_error_bound(c, member) && lower_receive_type(c, member);
+        if (good) members[n] = lower_type(c, member);
+    }
+    /* A propagated explicit error union can be narrower than this boundary.
+     * Materialize its carrier so the existing widening rule compares exact members. */
+    for (uint32_t n = 0; n < count && good; ++n) {
+        const XrXirTypeNode *node = xr_xir_type_node(c->source->types, escaping[n]);
+        if (node && node->kind == XR_XIR_TYPE_UNION)
+            good = lower_record_error_bound(c, escaping[n]) && lower_receive_type(c, escaping[n]);
+    }
+    if (good) good = lower_build(c, xr_lir_error_union_type(c->module, members, types.count, error));
+    xr_free(members);
+    xr_compile_resources_free(types.members);
+    return good;
+}
+
+static bool lower_initializer_bound(Lower *c, uint32_t function, XrLirType *error) {
     const XrXirFunction *f=&c->source->functions[function];
     /* Ordinary initializers need no worklist. Only actual THROW operations
      * can contribute an error to the effective startup ABI. */
@@ -5726,9 +7876,11 @@ static bool lower_initializer_bound(Lower *c,uint32_t function,XrXirType *error)
     c->function=function;
     if (!lower_timeout_error_types(c,f) || !lower_optional_errors(c,f) || !lower_catch_errors(c,f)) return false;
 
-    uint8_t *seen=lower_alloc(c,f->block_count,1);
-    uint32_t *queue=lower_alloc(c,f->block_count,sizeof(*queue));
-    bool good=seen && queue;
+    uint8_t *seen = lower_alloc(c, f->block_count, 1);
+    uint32_t *queue = lower_alloc(c, f->block_count, sizeof(*queue));
+    XrXirType *escaping = lower_alloc(c, f->block_count, sizeof(*escaping));
+    uint32_t count = 0;
+    bool good = seen && queue && escaping;
     if (good) { seen[0]=1; queue[0]=0; }
     c->function=function;
     for (uint32_t read=0,write=1;good && read<write;++read) {
@@ -5741,16 +7893,8 @@ static bool lower_initializer_bound(Lower *c,uint32_t function,XrXirType *error)
         /* An unsupported timeout has no executable continuation. Leave its
          * refusal to ordinary lowering after the earlier storage checks. */
         if (term->op == XR_XIR_TASK_TIMEOUT && !lower_timeout_task(c,f,term)) continue;
-        if (term->op==XR_XIR_THROW) {
-            XrXirType received=lower_initializer_throw_type(c,f,block,term);
-            if (*error!=XR_XIR_NEVER && *error!=received)
-                good=lower_unsupported(c,"mixed module initializer errors");
-            else if (*error==XR_XIR_NEVER && !lower_is_plain_error_enum(c,received))
-                good=lower_unsupported(c,"module initializer error boundary");
-            else
-                *error=received;
-        }
-        for (uint32_t n=0;good && n<lower_edge_count(c,term);++n) {
+        if (term->op == XR_XIR_THROW) escaping[count++] = lower_initializer_throw_type(c, f, block, term);
+        for (uint32_t n=0;good && n<lower_edge_count(c,f,term);++n) {
             uint32_t next=term->targets[n];
             if (next>=f->block_count) {
                 lower_error(c,XR_LIR_VERIFY_ERROR,"invalid Checked initializer branch");
@@ -5761,6 +7905,8 @@ static bool lower_initializer_bound(Lower *c,uint32_t function,XrXirType *error)
             }
         }
     }
+    if (good) good = lower_initializer_error_union(c, escaping, count, error);
+    xr_free(escaping);
     xr_free(seen);
     xr_free(queue);
     return good;
@@ -5770,9 +7916,9 @@ static bool lower_initializer_errors(Lower *c) {
     const XrXirDeclarations *d=c->source->declarations;
     for (uint32_t n=0;n<c->initialization_count;++n) {
         uint32_t owner=c->module_order[n];
-        XrXirType error=XR_XIR_NEVER;
-        if (!lower_initializer_bound(c,d->modules[owner].initializer,&error)) return false;
-        if (lower_empty_error(error)) continue;
+        XrLirType error = XR_LIR_TYPE_INVALID;
+        if (!lower_initializer_bound(c, d->modules[owner].initializer, &error)) return false;
+        if (!error) continue;
         if (!c->initializer_errors)
             c->initializer_errors=lower_alloc(c,d->module_count,sizeof(*c->initializer_errors));
         if (!c->initializer_errors) return false;
@@ -5802,7 +7948,8 @@ static bool lower_record_error_bound(Lower *c,XrXirType type) {
         const XrXirTypeNode *shape=xr_xir_type_node(c->source->types,member);
         LowerErrorKind part=shape && shape->kind==XR_XIR_TYPE_NOMINAL ? lower_error_kind_record(c,member) :
             LOWER_ERROR_OTHER;
-        if (part!=LOWER_ERROR_PLAIN) kind=part==LOWER_ERROR_FIELD ? LOWER_ERROR_FIELD : LOWER_ERROR_OTHER;
+        if (part!=LOWER_ERROR_PLAIN && part!=LOWER_ERROR_STRUCTURED)
+            kind=part==LOWER_ERROR_FIELD ? LOWER_ERROR_FIELD : LOWER_ERROR_OTHER;
     }
     c->error_types[index]=(uint8_t)kind;
     return true;
@@ -5811,7 +7958,7 @@ static bool lower_record_error_bound(Lower *c,XrXirType type) {
 static bool lower_timeout_error_types(Lower *c,const XrXirFunction *function) {
     for (uint32_t n=0;n<function->instruction_count;++n) {
         const XrXirInstruction *term = &function->instructions[n];
-        if (term->op == XR_XIR_TASK_TIMEOUT && lower_timeout_task(c,function,term) == XR_LIR_TASK_UNIT_ERROR &&
+        if (term->op == XR_XIR_TASK_TIMEOUT && lower_timeout_task(c,function,term) && lower_timeout_typed(c,function,term) &&
             !lower_record_error_bound(c,term->type)) return false;
     }
     return true;
@@ -5819,7 +7966,8 @@ static bool lower_timeout_error_types(Lower *c,const XrXirFunction *function) {
 
 static bool lower_error_types(Lower *c) {
     for (uint32_t f=0;f<c->source->function_count;++f)
-        if (!lower_record_error_bound(c,lower_error_bound(c,f))) return false;
+        if (c->initializer_owner[f] == UINT32_MAX &&
+            !lower_record_error_bound(c, c->source->functions[f].error_type)) return false;
     return true;
 }
 
@@ -5831,7 +7979,7 @@ typedef enum LowerRootKind {
     LOWER_ROOT_STDLIB_EXPORT
 } LowerRootKind;
 
-static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, bool session) {
+static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, bool session, bool automatic_deadline) {
     const XrXirDeclarations *d = c->source->declarations;
     if (function >= c->source->function_count || !d->functions ||
         role < XR_XIR_TEST_ROLE_TEST || role > XR_XIR_TEST_ROLE_AFTER_EACH ||
@@ -5843,10 +7991,18 @@ static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, boo
     if (role == XR_XIR_TEST_ROLE_SKIP) return true;
     c->function = function;
     const XrXirFunction *test = &c->source->functions[function];
-    if (d->functions[function].test_timeout_milliseconds)
+    if (d->functions[function].test_timeout_milliseconds && !automatic_deadline)
         return lower_unsupported(c, "test-role startup with a deadline");
+    if (automatic_deadline) {
+        XrXirEffect suspend;
+        if (!session || role != XR_XIR_TEST_ROLE_TEST ||
+            !d->functions[function].test_timeout_milliseconds ||
+            xr_xir_compile_specialization_suspend(c->request->closed, function, &suspend) != XR_XIR_OK ||
+            suspend != XR_XIR_EFFECT_NONE || !lower_empty_error(test->error_type))
+            return lower_unsupported(c, "test deadline outside a synchronous non-throwing action");
+    }
     if (test->parameter_count || test->result != XR_XIR_UNIT || !test->block_count ||
-        (!lower_empty_error(test->error_type) && (!session || !lower_is_plain_error_enum(c, test->error_type))))
+        (!lower_empty_error(test->error_type) && (!session || !lower_is_reportable_error_enum(c, test->error_type))))
         return lower_unsupported(c, "test-role startup signature or typed errors");
     return true;
 }
@@ -5887,13 +8043,15 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         return lower_error(&c, XR_LIR_VERIFY_ERROR, "invalid Checked program entry");
     uint32_t program_entry = d->entry_function;
     if (root_kind == LOWER_ROOT_TEST) {
-        if (!lower_test_role(&c, selected, XR_XIR_TEST_ROLE_TEST, false)) return c.status;
+        if (!lower_test_role(&c, selected, XR_XIR_TEST_ROLE_TEST, false, false)) return c.status;
         program_entry = selected;
     } else if (root_kind == LOWER_ROOT_TEST_PLAN) {
         if (role_count > source->function_count || (role_count && !roles))
             return lower_error(&c, XR_LIR_INVALID_ARGUMENT, "invalid test role inventory");
         for (uint32_t i = 0; i < role_count; ++i)
-            if (!lower_test_role(&c, roles[i].function, roles[i].role, true)) return c.status;
+            if (!lower_test_role(&c, roles[i].function, roles[i].role, true, roles[i].automatic_deadline)) return c.status;
+        c.deadline_roles = roles;
+        c.deadline_role_count = role_count;
         c.function = d->modules[0].initializer;
         program_entry = UINT32_MAX;
     }
@@ -5941,6 +8099,9 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         c.arrays |= c.state_layout.slots[s].payload == XR_LIR_ARRAY;
         c.maps |= c.state_layout.slots[s].payload == XR_LIR_MAP_STRING_I64;
     }
+    /* A selected aggregate can receive an inline Array field even when no
+     * instruction in the program performs an Array operation. */
+    c.arrays |= c.module->inline_array_count != 0;
     if (good && c.views) {
         uint32_t flags = (c.displays ? XR_LIR_SLICE_LIBRARY_DISPLAY : 0) |
             (c.string_appends ? XR_LIR_SLICE_LIBRARY_STRING : 0) |
@@ -6025,10 +8186,20 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
             good = lower_define_nullable_equality(&c, optional, payload);
         }
     }
+    for (XrXirJsonArm arm = 0; good && arm < XR_XIR_JSON_ARM_COUNT; ++arm)
+        if (c.json_scalar_array_element[arm])
+            good = lower_define_json_scalar_array(&c, c.json_scalar_array_element[arm], arm);
+    for (XrXirJsonArm arm = 0; good && arm < XR_XIR_JSON_ARM_COUNT; ++arm)
+        if (c.json_scalar_map_type[arm])
+            good = lower_define_json_scalar_map(&c, c.json_scalar_map_type[arm], arm);
+    if (good && c.json_branch_encoders) good = lower_define_json_branch_encoders(&c);
     if (good) good = lower_slice_effects(&c);
     for (uint32_t f = 0; f < source->function_count && good; ++f)
         if (c.active[f] && !lower_core_assertion(&c, f))
             good = lower_function(&c, f);
+    for (uint32_t f = 0; c.checked_append_targets && good && f < source->function_count; ++f)
+        if (c.checked_append_targets[f].id)
+            good = lower_function_body(&c, f, false, c.checked_append_targets[f]);
     if (good && (local || exporting))
         entry = c.functions[selected];
     else if (good && !entry.id)
@@ -6053,8 +8224,11 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         c.module = NULL;
     }
     xr_free(test_actions);
+    xir_compile_view_root_resolver_free(c.pointer_roots);
     xr_lir_module_destroy(c.module);
     xr_free(c.functions);
+    xr_free(c.json_branch_encoders);
+    xr_free(c.checked_append_targets);
     if (c.consumed) {
         for (uint32_t f = 0; f < source->function_count; ++f) xr_free(c.consumed[f]);
         xr_free(c.consumed);

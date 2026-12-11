@@ -4,8 +4,8 @@ fn make(n: i64) throws(CryptoError) -> i64 {
   return len(bytes)
 }
 fn answer() throws(CryptoError) -> i64 {
-  var result = try make(32)
+  var result = make(32)
   try { result = make(-2) } catch (e: CryptoError) { result = result + 10 }
   return result
 }
-export fn consumerAnswer() throws(CryptoError) -> i64 { return try answer() }
+export fn consumerAnswer() throws(CryptoError) -> i64 { return answer() }

@@ -1,0 +1,15 @@
+policy
+text
+山
+雪
+2
+4
+2
+0
+ParseError.TypeMismatch
+ParseError.MissingField
+ParseError.UnknownField
+ParseError.DuplicateField
+ParseError.InvalidSyntax
+雪
+2

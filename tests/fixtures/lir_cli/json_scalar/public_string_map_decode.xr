@@ -1,0 +1,94 @@
+struct Report {
+    owner: string
+    words: Map<string, string>
+    code: i64
+}
+
+struct Config {
+    words: Map<string, string>?
+    score: i64
+}
+
+fn input(suffix: string) -> JSON.Object {
+    const words: JSON.Object = {"雪": "first-" + suffix, "a": "true", "": "empty key"}
+    const bad: JSON.Object = {"early": "staged-" + suffix, "late": false}
+    const nullValue: JSON.Object = {"early": "staged-" + suffix, "late": null}
+    const empty: JSON.Object = {}
+    return {"words": JSON.value(words), "bad": JSON.value(bad),
+        "nullValue": JSON.value(nullValue), "empty": JSON.value(empty), "nil": null}
+}
+
+fn verifyDecode(root: JSON.Object) {
+    var source = JSON.asObject(root["words"])!
+    const decoded = JSON.decodeObject<Map<string, string>>(source)!
+    source.set("雪", "updated")
+    source.set("new", "added")
+    const keys = decoded.keys()
+    print(keys[0])
+    print(keys[1])
+    print(keys[2] == "")
+    print(decoded.get("雪")!)
+    print(decoded.get("new") == null)
+    print(JSON.decode<string>(source["雪"])!)
+    print(JSON.decode<Map<string, string>>(root["bad"]) == null)
+    print(JSON.decode<Map<string, string>>(root["nil"]) == null)
+    print(JSON.decodeObject<Map<string, string>>(JSON.asObject(root["nullValue"])!) == null)
+    print(len(JSON.decode<Map<string, string>>(root["empty"])!))
+}
+
+fn verifyGet(root: JSON.Object) {
+    const raw = JSON.value(root)
+    const first = JSON.get<Map<string, string>>(raw, ["words"])!
+    print(first.get("a")!)
+    print(JSON.get<Map<string, string>>(root, ["bad"]) == null)
+    print(JSON.get<Map<string, string>>(root, ["missing"]) == null)
+    const full: JSON.Object = {"owner": "kept", "words": root["words"], "code": 7}
+    const report = JSON.decodeObject<Report>(full)!
+    print(report.owner)
+    print(report.words.get("")!)
+    print(report.code)
+    const failed: JSON.Object = {"owner": "earlier", "words": root["bad"], "code": 5}
+    print(JSON.decodeObject<Report>(failed) == null)
+}
+
+fn verifyOptional(root: JSON.Object) {
+    const present: JSON.Object = {"words": root["words"], "score": 8}
+    const absent: JSON.Object = {"score": 9}
+    const noValue: JSON.Object = {"words": null, "score": 10}
+    const mismatch: JSON.Object = {"words": root["bad"], "score": 11}
+    const found = JSON.decodeObject<Config>(present)!
+    print(found.words!.get("雪")!)
+    print(found.score)
+    print(JSON.decodeObject<Config>(absent)!.words == null)
+    print(JSON.decodeObject<Config>(noValue)!.words == null)
+    print(JSON.decodeObject<Config>(mismatch) == null)
+}
+
+fn verifyRequire(root: JSON.Object) {
+    const val = try! JSON.require<Map<string, string>>(JSON.value(root), ["words"])
+    print(val.get("雪")!)
+    try { JSON.require<Map<string, string>>(root, ["bad"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("wrong arm")
+    }
+    try { JSON.require<Map<string, string>>(root, ["nil"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("null")
+    }
+    try { JSON.require<Map<string, string>>(root, ["missing"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("missing")
+    }
+    print(val.get("a")!)
+    print(val.get("雪")!)
+}
+
+fn main() {
+    const root = input("runtime")
+    verifyDecode(root)
+    verifyGet(root)
+    verifyOptional(root)
+    verifyRequire(root)
+}
+
+main()

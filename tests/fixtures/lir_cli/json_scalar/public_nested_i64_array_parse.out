@@ -1,0 +1,14 @@
+policy
+document
+3
+0
+9007199254740993
+-4
+99
+6
+0
+ParseError.TypeMismatch
+ParseError.TypeMismatch
+ParseError.OutOfRange
+ParseError.InvalidSyntax
+7

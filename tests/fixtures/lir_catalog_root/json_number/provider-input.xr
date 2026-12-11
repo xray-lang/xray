@@ -1,19 +1,23 @@
 export fn integral() throws(JSON.ParseError) -> i64 {
-    return try JSON.parse<i64>("42")
+    return JSON.parse<i64>("42")
 }
 
 export fn tiny() throws(JSON.ParseError) -> f64 {
-    return try JSON.parse<f64>("-1e-400", unknown: JSON.UnknownFields.Ignore)
+    return JSON.parse<f64>("-1e-400", unknown: JSON.UnknownFields.Ignore)
 }
 
 export fn overflows() throws(JSON.ParseError) -> f64 {
-    return try JSON.parse<f64>("1e309")
+    return JSON.parse<f64>("1e309")
 }
 
 export fn boolean(text: string) throws(JSON.ParseError) -> bool {
-    return try JSON.parse<bool>(text)
+    return JSON.parse<bool>(text)
 }
 
 export fn stringDocument(text: string) throws(JSON.ParseError) -> string {
-    return try JSON.parse<string>(text, unknown: JSON.UnknownFields.Ignore)
+    return JSON.parse<string>(text, unknown: JSON.UnknownFields.Ignore)
+}
+
+export fn stringArray(text: string) throws(JSON.ParseError) -> Array<string> {
+    return JSON.parse<Array<string>>(text)
 }

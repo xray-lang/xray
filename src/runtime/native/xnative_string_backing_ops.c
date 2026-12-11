@@ -424,6 +424,12 @@ static XrtManagedStatus pod_scalar_display(
         XRT_PROVEN(byte <= 1, "an admitted Bool is zero or one");
         return xrt_string_backing_bool_create(types, byte != 0, empty);
     }
+    case XR_POD_RUNE: {
+        uint64_t rune;
+        memcpy(&rune, value, sizeof(rune));
+        return xr_text_rune_is_scalar(rune) ?
+            xrt_string_backing_rune_create(types, (uint32_t)rune, empty) : XRT_MANAGED_ARGUMENT;
+    }
 #define POD_SIGNED(kind, type) case kind: { type bits; memcpy(&bits, value, sizeof(bits)); signed_value = bits; break; }
     POD_SIGNED(XR_POD_I8, int8_t)
     POD_SIGNED(XR_POD_I16, int16_t)

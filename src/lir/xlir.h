@@ -16,6 +16,8 @@
 
 #include "../base/xdefs.h"
 #include "../shared/xr_math_host_ops.h"
+#include <stdbool.h>
+#include <string.h>
 
 typedef struct XrLirModule XrLirModule;
 typedef enum XrLirStatus {
@@ -72,7 +74,16 @@ enum XrLirBuiltinType {
     XR_LIR_SENDER_STRING, XR_LIR_RECEIVER_STRING,
     XR_LIR_ATOMIC_I64, XR_LIR_ATOMIC_BOOL,
     XR_LIR_TASK_STRING, XR_LIR_ATOMIC_F64,
-    XR_LIR_PANIC_INFO, XR_LIR_ERASED_ERROR, XR_LIR_TASK_ARRAY_I64, XR_LIR_TASK_UNIT_ERROR,
+    XR_LIR_PANIC_INFO, XR_LIR_ERASED_ERROR, XR_LIR_TASK_ARRAY_I64,
+    /* Owned handle to a lazy Iterator<i64, Never> whose producer is a generator. */
+    XR_LIR_ITERATOR_I64,
+    XR_LIR_JSON_CONTAINER, /* Physical JSON arm, never an SSA value type. */
+    XR_LIR_MAP_JSON_CELL, /* An activation-local binding for the canonical JSON Object. */
+    XR_LIR_RUNE,
+    XR_LIR_MAP_STRING_BOOL,
+    XR_LIR_MAP_STRING_F64,
+    XR_LIR_ITERATOR_RUNE,
+    XR_LIR_SENDER_ARRAY_U8, XR_LIR_RECEIVER_ARRAY_U8,
     XR_LIR_TYPE_COUNT
 };
 
@@ -84,22 +95,34 @@ static inline XrLirType xr_lir_atomic_payload(XrLirType type) {
     return type == XR_LIR_ATOMIC_BOOL ? XR_LIR_I1 : type == XR_LIR_ATOMIC_I64 ? XR_LIR_I64 : XR_LIR_TYPE_INVALID;
 }
 
+/* A generator binds at most this many scalar arguments in its Iterator. */
+#define XR_LIR_GENERATOR_ARGUMENTS 8u
+static inline XrLirType xr_lir_iterator_element(XrLirType type) {
+    switch (type) {
+    case XR_LIR_ITERATOR_I64: return XR_LIR_I64;
+    case XR_LIR_ITERATOR_RUNE: return XR_LIR_RUNE;
+    default: return XR_LIR_TYPE_INVALID;
+    }
+}
+static inline bool xr_lir_iterator_handle(XrLirType type) {
+    return xr_lir_iterator_element(type) != XR_LIR_TYPE_INVALID;
+}
+
 static inline bool xr_lir_failure_snapshot(XrLirType type) {
     return type == XR_LIR_PANIC_INFO || type == XR_LIR_ERASED_ERROR;
 }
 
-static inline bool xr_lir_task_type(XrLirType type) {
-    return type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING || type == XR_LIR_TASK_ARRAY_I64;
-}
-
-/* All task handles share ownership. Result observation has distinct lanes. */
+/* A task handle's type is its result lane. A worker's business error is not
+ * part of the handle type: only a direct go produces a handle whose worker
+ * may throw, and a handle never leaves the function that spawned it, so the
+ * error is always read from the spawning instruction. */
 static inline bool xr_lir_task_handle(XrLirType type) {
-    return xr_lir_task_type(type) || type == XR_LIR_TASK_UNIT_ERROR;
+    return type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING || type == XR_LIR_TASK_ARRAY_I64;
 }
 static inline XrLirType xr_lir_task_payload(XrLirType task) {
     switch (task) {
     case XR_LIR_TASK_I64: return XR_LIR_I64;
-    case XR_LIR_TASK_UNIT: case XR_LIR_TASK_UNIT_ERROR: return XR_LIR_UNIT;
+    case XR_LIR_TASK_UNIT: return XR_LIR_UNIT;
     case XR_LIR_TASK_STRING: return XR_LIR_STRING;
     case XR_LIR_TASK_ARRAY_I64: return XR_LIR_ARRAY;
     default: return XR_LIR_TYPE_INVALID;
@@ -112,9 +135,24 @@ static inline uint32_t xr_lir_worker_arguments(uint32_t count, const XrLirType *
     return count - (count && types && types[count - 1] == XR_LIR_STATE);
 }
 
+/* XR_LIR_ARRAY denotes the admitted Array<u8> payload. The operation also
+ * verifies the Array operand or result field's exact element. */
+static inline XrLirType xr_lir_channel_element(XrLirType type, bool sending) {
+    const XrLirType integer_endpoint = sending ? XR_LIR_SENDER_I64 : XR_LIR_RECEIVER_I64;
+    const XrLirType string_endpoint = sending ? XR_LIR_SENDER_STRING : XR_LIR_RECEIVER_STRING;
+    const XrLirType byte_array_endpoint = sending ? XR_LIR_SENDER_ARRAY_U8 : XR_LIR_RECEIVER_ARRAY_U8;
+    if (type == integer_endpoint) return XR_LIR_I64;
+    if (type == string_endpoint) return XR_LIR_STRING;
+    if (type == byte_array_endpoint) return XR_LIR_ARRAY;
+    return XR_LIR_TYPE_INVALID;
+}
+
 static inline bool xr_lir_channel_endpoint(XrLirType type) {
-    return type == XR_LIR_SENDER_I64 || type == XR_LIR_RECEIVER_I64 ||
-        type == XR_LIR_SENDER_STRING || type == XR_LIR_RECEIVER_STRING;
+    return xr_lir_channel_element(type, true) || xr_lir_channel_element(type, false);
+}
+
+static inline bool xr_lir_channel_byte_array_endpoint(XrLirType type) {
+    return xr_lir_channel_element(type, true) == XR_LIR_ARRAY || xr_lir_channel_element(type, false) == XR_LIR_ARRAY;
 }
 
 /* An owned payload with no identity and no finalizer: Strings, String-keyed
@@ -150,9 +188,26 @@ static inline bool xr_lir_identity_free_cell(XrLirType cell, XrLirType element) 
  * STRING_REF borrows the actual String binding under the same synchronous
  * lifetime. Neither reference has a return, edge, storage or external-argument
  * representation. */
-/* GO publishes independent Checked suspension and affinity facts in bits. */
-enum { XR_LIR_GO_SYNC = 0, XR_LIR_GO_MAY_SUSPEND = 1, XR_LIR_GO_MAIN = 2 };
+/* GO publishes independent Checked suspension, affinity and lifetime facts
+ * in bits. XR_LIR_GO_BACKGROUND marks an unscoped spawn that the program's
+ * end cancels instead of waiting for. XR_LIR_GO_PINNED runs the task on a
+ * thread of its own for its whole life; it excludes XR_LIR_GO_MAIN.
+ * XR_LIR_GO_THREAD makes the result a Thread handle: the spawn is pinned,
+ * never suspends, never runs in the background and reads TaskLocal defaults.
+ * Only THREAD_JOIN and THREAD_DONE read such a handle. */
+enum {
+    XR_LIR_GO_SYNC = 0,
+    XR_LIR_GO_MAY_SUSPEND = 1,
+    XR_LIR_GO_MAIN = 2,
+    XR_LIR_GO_BACKGROUND = 4,
+    XR_LIR_GO_PINNED = 8,
+    XR_LIR_GO_THREAD = 16
+};
 enum { XR_LIR_SCOPE_CHECKED = 1 };
+/* TASK_AWAIT_RAISE on a borrowed task parameter leaves the handle with its owner. */
+enum { XR_LIR_AWAIT_BORROWED = 1 };
+enum { XR_LIR_AWAIT_CONSUME = 1 };
+enum { XR_LIR_TASK_OWNER_MAX = UINT8_MAX + 1u };
 
 typedef enum XrLirOp {
     XR_LIR_OP_INVALID,
@@ -162,8 +217,45 @@ typedef enum XrLirOp {
     XR_LIR_OP_COUNT
 } XrLirOp;
 
+enum { XR_LIR_TEST_DEADLINE_GUARD = 1 };
+static inline bool xr_lir_test_deadline_guard(XrLirOp op, uint64_t bits) {
+    return bits == XR_LIR_TEST_DEADLINE_GUARD &&
+        (op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL);
+}
+
+/* A merge forwards at most this many receivers. */
+#define XR_LIR_STREAM_SOURCES 64u
+static inline bool xr_lir_channel_stream(XrLirOp op) {
+    return op == XR_LIR_CHANNEL_PRODUCE || op == XR_LIR_CHANNEL_MERGE;
+}
+/* A Class RMW stores the field above the low word and its order below
+ * this dispatch bit. An ordinary Atomic operation keeps its existing bits. */
+#define XR_LIR_CLASS_RMW_SUBTRACT (UINT32_C(1) << 31)
+static inline bool xr_lir_class_rmw_subtract(uint64_t bits) {
+    return ((uint32_t)bits & XR_LIR_CLASS_RMW_SUBTRACT) != 0;
+}
+static inline uint32_t xr_lir_class_rmw_order(uint64_t bits) {
+    return (uint32_t)bits & ~XR_LIR_CLASS_RMW_SUBTRACT;
+}
+static inline bool xr_lir_buffer_pointer_op(XrLirOp op) {
+    return op >= XR_LIR_BUFFER_PTR_READONLY && op <= XR_LIR_BUFFER_PTR_MOVE;
+}
+
 static inline bool xr_lir_atomic_op(XrLirOp op) {
     return op >= XR_LIR_ATOMIC_NEW && op <= XR_LIR_ATOMIC_COMPARE_EXCHANGE;
+}
+static inline bool xr_lir_parallel_op(XrLirOp op) {
+    return op >= XR_LIR_PARALLEL_RANGE && op <= XR_LIR_PARALLEL_PLAN_MAP_INTO;
+}
+static inline bool xr_lir_parallel_map_into(XrLirOp op) {
+    return op == XR_LIR_PARALLEL_MAP_INTO || op == XR_LIR_PARALLEL_PLAN_MAP_INTO;
+}
+static inline bool xr_lir_parallel_reduce_type(XrLirType type) {
+    return type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_U64 || type == XR_LIR_F64;
+}
+static inline bool xr_lir_generator_op(XrLirOp op) {
+    return (op >= XR_LIR_GENERATOR_NEW && op <= XR_LIR_ITERATOR_CLOSE) ||
+        op == XR_LIR_ITERATOR_NTH || op == XR_LIR_STRING_RUNES;
 }
 typedef enum XrLirPredicate {
     XR_LIR_PREDICATE_NONE,
@@ -193,7 +285,18 @@ typedef enum XrLirExternKind {
 #undef XR_MATH_LIR_EXTERN
     XR_LIR_EXTERN_MATH_RANDOM,
     XR_LIR_EXTERN_MATH_RANDOM_INT,
-    XR_LIR_EXTERN_PACKAGE_C_I64
+    XR_LIR_EXTERN_PACKAGE_C_I64,
+    XR_LIR_EXTERN_OS_CPU_COUNT,
+    XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT,
+    XR_LIR_EXTERN_RUNTIME_LIVE_BYTES,
+    XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS,
+    XR_LIR_EXTERN_RUNTIME_SHARED_BYTES,
+    XR_LIR_EXTERN_SYS_THREAD_YIELD,
+    XR_LIR_EXTERN_OS_TOTAL_MEMORY,
+    XR_LIR_EXTERN_OS_UPTIME,
+    XR_LIR_EXTERN_OS_FREE_MEMORY,
+    XR_LIR_EXTERN_OS_PPID,
+    XR_LIR_EXTERN_OS_GETPID
 } XrLirExternKind;
 
 typedef struct XrLirMathExternal {
@@ -203,6 +306,15 @@ typedef struct XrLirMathExternal {
     XrLirType result_type;
 } XrLirMathExternal;
 
+typedef struct XrLirHostExternal {
+    const char *name;
+    XrLirType result;
+    uint32_t parameter_count;
+} XrLirHostExternal;
+
+XR_FUNC XrLirHostExternal xr_lir_host_external(XrLirExternKind kind);
+XR_FUNC bool xr_lir_host_external_signature(XrLirHostExternal, const char *, size_t,
+    const XrLirType *, uint32_t, XrLirType);
 XR_FUNC XrLirMathExternal xr_lir_math_external(XrLirExternKind kind);
 XR_FUNC bool xr_lir_math_external_signature(XrLirMathExternal, const char *, size_t,
     const XrLirType *, uint32_t, XrLirType);
@@ -269,8 +381,35 @@ typedef struct XrLirFunctionView {
     uint32_t consumed_parameter_count;
     /* Span of the source worker name within the owned symbol. */
     uint32_t task_name_offset, task_name_length;
-    bool package_main_only, package_blocks;
+    /* A package C function bound to the root thread, to its caller's
+     * pinned thread, or that may block its thread. */
+    bool package_main_only, package_pinned, package_blocks;
+    /* The element type of a generator body, or zero. A generator body runs
+     * only through its Iterator: GENERATOR_NEW binds its arguments and each
+     * pull resumes it until its next GENERATOR_YIELD or its return. */
+    XrLirType generator;
 } XrLirFunctionView;
+/* The Xray name of a function: its symbol without the identity prefix that
+ * lowering adds and without the suffix of a consuming twin. A name the
+ * compiler made starts with '$'; the slice then leaves the '$' out and
+ * internal is set, for the caller to mark it as such. */
+static inline void xr_lir_function_display_name(const XrLirFunctionView *f, const char **name, size_t *length,
+    bool *internal) {
+    const char *text = f->name;
+    size_t size = text ? f->name_length : 0, at = 0;
+    if (size > 1 && text[0] == 'f') {
+        at = 1;
+        while (at < size && text[at] >= '0' && text[at] <= '9') ++at;
+        at = at > 1 && at < size && text[at] == '_' ? at + 1 : 0;
+    }
+    static const char consume[] = "$consume";
+    size_t suffix = sizeof(consume) - 1;
+    if (size - at > suffix && !memcmp(text + size - suffix, consume, suffix)) size -= suffix;
+    *internal = at < size && text[at] == '$';
+    if (*internal) ++at;
+    *name = text ? text + at : NULL;
+    *length = size - at;
+}
 static inline bool xr_lir_function_consumes(const XrLirFunctionView *f, uint32_t parameter) {
     for (uint32_t i = 0; i < f->consumed_parameter_count; ++i)
         if (f->consumed_parameters[i] == parameter) return true;
@@ -297,6 +436,9 @@ typedef struct XrLirInstructionView {
     XrLirSource source;
 } XrLirInstructionView;
 
+/* This verified helper is a complete nonallocating lexical cleanup. */
+XR_FUNC bool xr_lir_class_bool_cleanup(const XrLirModule *, uint32_t function, XrLirInstructionView *);
+
 static inline bool xr_lir_task_timeout(XrLirOp op) {
     return op == XR_LIR_TASK_TIMEOUT_UNIT || op == XR_LIR_TASK_TIMEOUT_I64 || op == XR_LIR_TASK_TIMEOUT_ERROR;
 }
@@ -304,19 +446,40 @@ static inline bool xr_lir_task_timeout(XrLirOp op) {
 static inline bool xr_lir_checked_channel(XrLirOp op) {
     return op == XR_LIR_CHECKED_CHANNEL_NEW || op == XR_LIR_CHECKED_CHANNEL_FIELD;
 }
+/* MANAGED_FAILURE interpretations, derived from its checked predecessor. */
+enum {
+    XR_LIR_MANAGED_STATUS = 0, XR_LIR_MANAGED_SHIFT = 1, XR_LIR_MANAGED_DIRECT = 2,
+    XR_LIR_MANAGED_NULL_UNWRAP = 3
+};
+
+static inline uint32_t xr_lir_managed_failure_mode(XrLirOp op) {
+    if (op == XR_LIR_CHECKED_DIRECT_CALL) return XR_LIR_MANAGED_DIRECT;
+    if (op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) return XR_LIR_MANAGED_NULL_UNWRAP;
+    return op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ? XR_LIR_MANAGED_SHIFT : XR_LIR_MANAGED_STATUS;
+}
+
 static inline bool xr_lir_checked_managed(XrLirOp op) {
-    return xr_lir_checked_channel(op) || op == XR_LIR_CHECKED_TASK_AGGREGATE;
+    return xr_lir_checked_channel(op) || op == XR_LIR_CHECKED_TASK_AGGREGATE ||
+        op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
+        op == XR_LIR_CHECKED_DIRECT_CALL || op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP;
 }
 static inline bool xr_lir_channel_wait_guard(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;
 }
 
+static inline bool xr_lir_typed_invoke(XrLirOp op) {
+    return op == XR_LIR_INVOKE || op == XR_LIR_INVOKE_INDIRECT;
+}
+
 /* Checked calls produce the first receiver parameter on either selected edge.
- * An ordinary forwarded argument starts after that value. */
+ * An ordinary forwarded argument starts after that value. An await's second
+ * edge receives the awaited worker's business error. */
 static inline uint32_t xr_lir_edge_parameter_offset(const XrLirInstructionView *term,
     uint32_t edge) {
-    return (term->op == XR_LIR_TASK_AWAIT && term->type != XR_LIR_UNIT) || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || xr_lir_checked_managed(term->op) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
-        (term->op == XR_LIR_INVOKE && (edge || term->type != XR_LIR_UNIT));
+    return (term->op == XR_LIR_TASK_AWAIT && (edge || term->type != XR_LIR_UNIT)) ||
+        (term->op == XR_LIR_SCOPE_JOIN && edge) || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED ||
+        (xr_lir_checked_managed(term->op) && (edge || term->type != XR_LIR_UNIT)) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
+        (xr_lir_typed_invoke(term->op) && (edge || term->type != XR_LIR_UNIT));
 }
 
 /* Queries require a finished module. Out-of-range queries preserve no view.
@@ -336,6 +499,10 @@ XR_FUNC XrLirStatus xr_lir_intrinsic_at(const XrLirModule *, uint32_t ordinal, X
 XR_FUNC XrLirStatus xr_lir_intrinsic_view(const XrLirModule *, uint32_t id, XrLirIntrinsic *);
 XR_FUNC XrLirStatus xr_lir_function_at(const XrLirModule *, uint32_t ordinal, XrLirFunction *);
 XR_FUNC XrLirStatus xr_lir_function_view(const XrLirModule *, XrLirFunction, XrLirFunctionView *);
+/* Starts a go(main) or calls a function bound to the main thread. A program
+ * that reaches such an instruction keeps its root on the entry thread: a root
+ * continuation counts as the main task wherever it runs. */
+XR_FUNC bool xr_lir_instruction_needs_main(const XrLirModule *, const XrLirInstructionView *);
 XR_FUNC XrLirStatus xr_lir_startup_entry(const XrLirModule *, XrLirFunction *, uint32_t *module_count);
 XR_FUNC XrLirStatus xr_lir_block_at(const XrLirModule *, XrLirFunction, uint32_t ordinal,
                                     XrLirBlock *);

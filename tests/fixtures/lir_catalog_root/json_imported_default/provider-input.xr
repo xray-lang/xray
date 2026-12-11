@@ -1,0 +1,8 @@
+export fn read<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text: text, unknown: unknown)
+}
+
+export fn keep<T: JSON.Decodable>(value: T, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject) -> T {
+    return value
+}

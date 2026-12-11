@@ -167,7 +167,7 @@ static void next_execution(void) {
 static void check_failure(XrRbcOutcome *outcome, const char *path, bool known, bool point,
     bool buffered, bool pipe) {
     CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OUTPUT_FAILURE);
-    XrtArithmeticPanic panic = {88, 77};
+    XrtArithmeticPanic panic = {.code=88, .source_id=77};
     const XrtLocationOwner *wrong = NULL;
     CHECK(!xr_rbc_outcome_arithmetic_panic(outcome, &panic, &wrong));
     CHECK(panic.code == 88 && panic.source_id == 77 && !wrong);

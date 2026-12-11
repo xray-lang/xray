@@ -1,0 +1,16 @@
+fn check() {
+    const doc = try! JSON.parseValue("{\"a.b\":[null, {\"雪\":17}],\"x\":false}")
+    print(JSON.get<i64>(doc, ["a.b", 1, "雪"])!)
+    print(JSON.get<string>(doc, ["a.b", 1, "雪"]) == null)
+    const original: JSON.Object? = JSON.get(doc, [])
+    print(original!.containsKey("a.b"))
+    const absent = JSON.get<JSON.Value>(doc, ["a.b", -1])
+    print(absent == null)
+    const present = JSON.get<JSON.Value>(doc, ["a.b", 0])
+    print(present != null && JSON.isNull(present!))
+    const values = JSON.get<Array<JSON.Value>>(doc, ["a.b"])
+    print(len(values!))
+    print(JSON.get<bool>(path: ["x"], root: JSON.asObject(doc)!)!)
+    print(JSON.get<JSON.Value>(null, []) != null)
+}
+check()

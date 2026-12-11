@@ -1,0 +1,47 @@
+import {read, relay} from "./generic-forward"
+
+fn reject(text: string, expected: JSON.ParseError) {
+    try {
+        const values = read<Array<Array<i64>>>(text)
+        print(len(values))
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, expected)
+        print(error)
+    }
+}
+
+fn choosePolicy() -> JSON.UnknownFields {
+    print("policy")
+    return JSON.UnknownFields.Ignore
+}
+
+fn document() -> string {
+    print("text")
+    return " \t[[-9223372036854775808,9223372036854775807],[],[7]]\r\n"
+}
+
+fn verify() {
+    const rows = try! read<Array<Array<i64>>>(policy: choosePolicy(), text: document())
+    print(rows[0][0])
+    print(rows[0][1])
+    print(len(rows[1]))
+    print(len(try! read<Array<Array<i64>>>("[]")))
+    const deep = try! relay<bool, Array<Array<Array<i64>>>>(true, "[[[13],[]],[],[[15]]]")
+    print(deep[0][0][0])
+    print(len(deep[0][1]))
+    print(len(deep[1]))
+    print(deep[2][0][0])
+
+    reject("[[1],[2,true]]", JSON.ParseError.TypeMismatch)
+    reject("[[1],[2.0]]", JSON.ParseError.TypeMismatch)
+    reject("[[1],[2e0]]", JSON.ParseError.TypeMismatch)
+    reject("[[1],2]", JSON.ParseError.TypeMismatch)
+    reject("null", JSON.ParseError.TypeMismatch)
+    reject("[[1],[9223372036854775808]]", JSON.ParseError.OutOfRange)
+    reject("[[1],[-9223372036854775809]]", JSON.ParseError.OutOfRange)
+    reject("[[9223372036854775808],[3,]]", JSON.ParseError.InvalidSyntax)
+    reject("[[1]] true", JSON.ParseError.InvalidSyntax)
+    print(rows[2][0])
+}
+verify()

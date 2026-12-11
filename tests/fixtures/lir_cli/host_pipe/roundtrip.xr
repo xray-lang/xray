@@ -1,0 +1,33 @@
+import sys
+
+fn run() {
+    const pipe = sys.Pipe.open()!
+    const payload = Array<u8>([0, 128, 255])
+    assert(pipe.write(Array<u8>()) == 0)
+    assert(pipe.write(payload) == 3)
+    const wrongEnd = sys.Pipe(-1, pipe.readEnd())
+    assert(wrongEnd.write(payload) == -1)
+    const stale = sys.Pipe(-1, pipe.writeEnd())
+    assert(pipe.closeWrite())
+    assert(stale.write(payload) == -1)
+    assert(pipe.write(payload) == -1)
+
+    const first = pipe.read(2)!
+    const short = pipe.read(8)!
+    const eof = pipe.read(8)!
+    assert(len(first) == 2 && first[0] == 0 && first[1] == 128)
+    assert(len(short) == 1 && short[0] == 255)
+    assert(len(eof) == 0)
+    assert(len(payload) == 3 && payload[0] == 0 && payload[1] == 128 && payload[2] == 255)
+    assert(pipe.close())
+    print(first[0])
+    print(first[1])
+    print(short[0])
+
+    const broken = sys.Pipe.open()!
+    assert(broken.closeRead())
+    assert(broken.write(payload) == -1)
+    assert(broken.closeWrite())
+}
+
+run()

@@ -1,4 +1,24 @@
 {
+  "inferred_nested_prefix": {
+    "exit": 0,
+    "stdout": "negative\nnegative\nmiddle\nmiddle\nport\nlarge\nouter\n",
+    "stderr": ""
+  },
+  "inferred_payload_prefix": {
+    "exit": 0,
+    "stdout": "closed\nmissing\nport\n",
+    "stderr": ""
+  },
+  "inferred_after_partial_pattern": {
+    "exit": 0,
+    "stdout": "closed\nmissing\nbad\nout\n",
+    "stderr": ""
+  },
+  "inferred_exhaustive_prefix": {
+    "exit": 0,
+    "stdout": "closed\nmissing\nport\n",
+    "stderr": ""
+  },
   "typed_direct": {
     "exit": 0,
     "stdout": "7\n11\n11\n99\n13\n7\n11\n42\n13\n",
@@ -37,6 +57,14 @@
   "bare_name": {
     "source_error": ":6:14: error: E0334: bare catch name must not start with an uppercase letter; use catch (e: TypeName) to filter by type"
   },
+  "inferred_binding": {
+    "exit": 0,
+    "stdout": "out of range\nbad number\n42\nbad number\n",
+    "stderr": ""
+  },
+  "inferred_binding_partial": {
+    "source_error": ":13:22: error: expression cannot satisfy its declared type"
+  },
   "nominal_enum_argument": {
     "exit": 0,
     "stdout": "2\n1\n2\ninvalid\n1\npolicy\n2\ntext\npolicy\nbody\n4\n",
@@ -48,10 +76,35 @@
   "nominal_enum_argument_wrong_type": {
     "source_error": ":10:29: error: expression cannot satisfy its declared type"
   },
+  "checked_ref_arrays": {
+    "exit": 0,
+    "stdout": "rejected\n3\nnew\ncaught\n1\nold\n2.5\n17\n",
+    "stderr": ""
+  },
   "nominal_enum_argument_payload": {
-    "lowering_error": ":9:1: INVOKE is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "2\n",
+    "stderr": ""
   },
   "nominal_enum_throwing_result": {
     "lowering_error": ":11:15: INVOKE is not supported by LIR lowering yet"
+  },
+  "owned_enum_success": {
+    "exit": 0,
+    "stdout": "sample-owned\n12\n12\n11\nempty\ntrue\n",
+    "stderr": ""
+  },
+  "recursive_enum_success": {
+    "exit": 0,
+    "stdout": "1\nsample-owned\nsample\n12\nsample-owned\nsample\nempty\ntrue\n",
+    "stderr": "",
+    "c_count": {
+      "volatile uint8_t xrl_status = ": 2
+    }
+  },
+  "checked_ref_arrays": {
+    "exit": 0,
+    "stdout": "rejected\n3\nnew\ncaught\n1\nold\n2.5\n17\n",
+    "stderr": ""
   }
 }

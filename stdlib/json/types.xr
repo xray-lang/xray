@@ -18,3 +18,15 @@ export enum UnknownFields {
 export enum EncodeError {
     NonFiniteNumber
 }
+
+// Business errors raised when requiring a decoded value at a path.
+export enum PathError {
+    NotFound,
+    TypeMismatch
+}
+
+// Typed fields and the preserved unknown top-level entries of one document.
+export struct WithRest<T> {
+    value: T
+    rest: JSON.Object
+}

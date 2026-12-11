@@ -1,0 +1,12 @@
+import io
+import path
+
+class LinkPath extends path.Path {
+    init(raw: string) { super(raw) }
+}
+
+print(io.symlink(path.from("目标.txt"), LinkPath("链接/file-link")))
+print(io.symlink(LinkPath("真实目录"), path.from("链接/dir-link")))
+print(io.symlink(path.from("absent"), path.from("链接/missing-link")))
+print(io.symlink(path.from("目标.txt"), path.from("链接/occupied")))
+print(io.symlink(path.from("目标.txt"), path.from("missing-parent/link")))

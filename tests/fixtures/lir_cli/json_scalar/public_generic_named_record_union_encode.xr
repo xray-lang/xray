@@ -1,0 +1,76 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+
+struct Report { label: string; owner: string; rate: f64 }
+struct Peer { label: string; owner: string; rate: f64 }
+struct Counter { count: i64 }
+
+fn compare(value: string | Report) {
+    const direct = try! JSON.stringify(value)
+    assertEqual(direct, try! forward(value))
+    assertEqual(direct, try! write(box(value)))
+    if (value is string) { print(value) }
+    else { print(value.label) }
+    print(direct)
+}
+
+fn reportAfterFailure(valid: Report | string) {
+    const bad: Report | string = Report{label: "保" + "留", owner: "默" + "认", rate: f64.tryParse("1e400")!}
+    try {
+        const unexpected = forward(bad)
+        print(unexpected)
+        assert(false)
+    } catch (error: JSON.EncodeError) {
+        print(error == JSON.EncodeError.NonFiniteNumber)
+    }
+    if (bad is Report) { print(bad.label); print(bad.owner) }
+    print(try! forward(valid))
+}
+
+fn peer(value: string | Peer) {
+    assertEqual(try! forward(value), try! JSON.stringify(value))
+    print(try! write(box(value)))
+}
+
+fn counter(value: string | Counter) {
+    print(try! forward(value))
+}
+
+fn numbered(value: i64 | Report) {
+    const direct = try! JSON.stringify(value)
+    assertEqual(direct, try! forward(value))
+    assertEqual(direct, try! write(box(value)))
+    print(direct)
+}
+
+fn mixed(value: bool | Report | Array<i64>) {
+    const direct = try! JSON.stringify(value)
+    assertEqual(direct, try! forward(value))
+    assertEqual(direct, try! write(box(value)))
+    print(direct)
+}
+
+fn plain(value: i64 | Counter) {
+    assertEqual(try! forward(value), try! JSON.stringify(value))
+    print(try! write(box(value)))
+}
+
+fn verify() {
+    const original: string | Report = Report{label: "山" + "雪", owner: "北" + "城", rate: -0.0}
+    compare(original)
+    compare("冰" + "印")
+    reportAfterFailure(original)
+    peer(Peer{label: "同形", owner: "南" + "城", rate: 0.5})
+    peer("另一个")
+    counter(Counter{count: 4})
+    counter("计数")
+    const report = Report{label: "章" + "号", owner: "南" + "门", rate: 0.5}
+    numbered(report)
+    numbered(-77)
+    mixed(report)
+    mixed(false)
+    const rows: Array<i64> = [4, -9]
+    mixed(rows)
+    plain(Counter{count: 12})
+    plain(17)
+}
+verify()

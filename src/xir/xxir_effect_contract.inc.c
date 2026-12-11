@@ -164,7 +164,7 @@ static XrXirStatus effect_contract_formula(
     const XrXirTypes *types, const XrXirFunction *function, const XrXirFunctionEffectContract *contract) {
     const XrXirRootFormula *formula = &contract->formula;
 
-    if (formula->constant_mask & ~(XR_XIR_CALLABLE_ROOT_REQUIRED | XR_XIR_CALLABLE_ROOT_UNRESOLVED))
+    if (formula->constant_mask & ~XR_XIR_CALLABLE_ROOT_FACTS)
         return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status = effect_contract_vector( formula->terms,
         formula->term_count, sizeof(*formula->terms));

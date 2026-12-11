@@ -1,0 +1,24 @@
+enum Failure { Bad, Worse }
+fn bad(n: i64) throws(Failure) -> i64 {
+    if (n == 2) { throw Failure.Worse }
+    return n
+}
+fn ok(n: i64) -> i64 { return n }
+fn run(n: i64) throws(Failure) -> i64 {
+    scope {
+        go ok(n)
+        go bad(n)
+    }
+    return n * 10
+}
+fn main() {
+    var a = go run(1)
+    var b = go run(2)
+    try { print(await a) } catch (e: Failure) { print("caught") }
+    match (b.awaitResult()) {
+        TaskResult.Success { value: v } => print(v),
+        TaskResult.Error { error: e } => print("error"),
+        _ => print("other"),
+    }
+}
+main()

@@ -7,6 +7,7 @@
 #include "xir/xxir_effects.h"
 #include "xir/xxir_generic.h"
 #include "xir/xxir_internal.h"
+#include "xir/xxir_implementation_verify.h"
 #include "xir/xxir_types.h"
 #include "base/xmalloc.h"
 #include "toolchain/xcompiler_session.h"
@@ -291,8 +292,8 @@ static void timeout_shape(const XrXirArtifact *artifact) {
 static void timeout_checked(const XrXirSourceRequest *prototype) {
     static const char text[] =
         "enum Failure { Bad }\n"
-        "export fn wait_unit(task: Task<null, Failure>) throws(Failure | Timeout) {try Task.timeout(task, 5)}\n"
-        "export fn wait_value(task: Task<i64>) throws(Timeout) -> i64 {return try Task.timeout(task, 5)}\n";
+        "export fn wait_unit(task: Task<null, Failure>) throws(Failure | Timeout) {Task.timeout(task, 5)}\n"
+        "export fn wait_value(task: Task<i64>) throws(Timeout) -> i64 {return Task.timeout(task, 5)}\n";
     XrXirSourceRequest request = *prototype;
     request.stdlib_path = XR_SOURCE_TEXT_STDLIB;
     XrXirSourceResult source = {0};
@@ -309,6 +310,70 @@ static void timeout_checked(const XrXirSourceRequest *prototype) {
     xr_xir_compile_artifact_free(decoded);
     timeout_shape(closed);
     xr_xir_compile_artifact_free(closed);
+    text_physical_zero();
+}
+
+static void source_generic_requirement_authority(const XrXirArtifact *specialized) {
+    const XrXirModule *module = xr_xir_compile_artifact_module(specialized);
+    const XrXirCompileContext *context = xr_xir_compile_artifact_context(specialized);
+    const XrXirProvenance *evidence = module->provenance;
+    const XrXirModule *source = xr_xir_compile_artifact_module(evidence->source);
+    bool checked_ordinary = false, checked_witness = false;
+    for (uint32_t caller = 0; caller < module->function_count; ++caller) {
+        const XrXirFunction *function = &module->functions[caller];
+        const XrXirFunction *original = &source->functions[evidence->origins[caller].function];
+        for (uint32_t i = 0; i < function->instruction_count; ++i) {
+            const XrXirInstruction *call = &function->instructions[i];
+            if (call->op != XR_XIR_CALL) continue;
+            uint32_t target = (uint32_t)call->immediate;
+            bool authorized = true;
+            CHECK(xir_nominal_requirement_call_authorized(context,module,caller,i,target,&authorized)==XR_XIR_OK);
+            if (original->instructions[i].op != XR_XIR_CALL_REQUIREMENT) {
+                CHECK(!authorized);
+                checked_ordinary = true;
+                continue;
+            }
+            CHECK(authorized);
+            if (checked_witness) continue;
+            uint32_t sibling = 0;
+            while (sibling < evidence->count && (sibling == target ||
+                evidence->origins[sibling].function != evidence->origins[target].function)) ++sibling;
+            CHECK(sibling < evidence->count);
+            XrXirOrigin *origins = xr_malloc(evidence->count * sizeof(*origins));
+            CHECK(origins);
+            memcpy(origins,evidence->origins,evidence->count * sizeof(*origins));
+            XrXirProvenance claim = *evidence;
+            claim.origins = origins;
+            XrXirModule received = *module;
+            received.provenance = &claim;
+            origins[target] = origins[sibling];
+            CHECK(xir_nominal_requirement_call_authorized(context,&received,caller,i,target,&authorized)!=XR_XIR_OK);
+            CHECK(!authorized);
+            origins[target] = origins[caller];
+            CHECK(xir_nominal_requirement_call_authorized(context,&received,caller,i,target,&authorized)!=XR_XIR_OK);
+            CHECK(!authorized);
+            xr_free(origins);
+            checked_witness = true;
+        }
+    }
+    CHECK(checked_ordinary && checked_witness);
+}
+
+static void exported_requirement_proof(const XrXirSourceRequest *request) {
+    static const char text[] =
+        "interface Mapper<A> { map<U:Sendable>(seed:A,value:U)->U }\n"
+        "struct Adapter<X,Y> implements Mapper<X> { seed:X; label:Y; "
+        "map<V:Sendable>(seed:X,value:V)->V{return value} }\n"
+        "fn apply<A,T:Mapper<A>,U:Sendable>(mapper:T,seed:A,value:U)->U{return mapper.map<U>(seed,value)}\n"
+        "export fn number()->i64{return apply<i64,Adapter<i64,string>,i64>(Adapter<i64,string>{seed:0,label:\"a\"},0,41)}\n"
+        "export fn word()->string{return apply<i64,Adapter<i64,string>,string>(Adapter<i64,string>{seed:0,label:\"b\"},0,\"mapped\")}\n";
+    XrXirSourceResult source = {0};
+    XrXirArtifact *closed = NULL;
+    CHECK(text_check(request,NULL,text,sizeof(text)-1,text_limits(),&source)==XR_XIR_OK);
+    CHECK(xr_xir_compile_specialize(source.checked,&closed,NULL,NULL)==XR_XIR_OK);
+    source_generic_requirement_authority(closed);
+    xr_xir_compile_artifact_free(closed);
+    xr_xir_compile_source_result_free(&source);
     text_physical_zero();
 }
 
@@ -364,6 +429,7 @@ int main(int argc,char **argv) {
         class_method_index_program(&memory_request,true);
         class_method_index_evaluation(&memory_request);
         timeout_checked(&memory_request);
+        exported_requirement_proof(&memory_request);
     }
     CHECK(xr_test_rmdir(directory) == 0);
     puts("Entry bytes: fixed bindings/ranges, disk shadow, absent entry, producer death and failures passed");

@@ -43,11 +43,11 @@ static XrtManagedStatus observe_frame(XrtManagedRoot *root, const XrtManagedFram
     return status;
 }
 
-static XrtManagedStatus observe_construct(int64_t capacity, bool string, uint32_t origin,
+static XrtManagedStatus observe_construct(int64_t capacity, XrtValueKind element, uint32_t origin,
     XrtManagedHeader **sender_out, XrtManagedHeader **receiver_out) {
-    CHECK(!string && capacity == 3 && !injected);
+    CHECK(element == XRT_VALUE_I64 && capacity == 3 && !injected);
     if (fault_site == PROJECTION) {
-        XrtManagedStatus status = xrt_native_channel_new_checked(capacity, string, origin, sender_out, receiver_out);
+        XrtManagedStatus status = xrt_native_channel_new_checked(capacity, element, origin, sender_out, receiver_out);
         CHECK(status == XRT_MANAGED_OK && *sender_out && *receiver_out);
         receiver = *receiver_out;
         return status;
@@ -59,7 +59,7 @@ static XrtManagedStatus observe_construct(int64_t capacity, bool string, uint32_
     XrtBillingOwner *billing = active_billing();
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 1);
-    XrtManagedStatus status = xrt_native_channel_new_checked(capacity, string, origin, sender_out, receiver_out);
+    XrtManagedStatus status = xrt_native_channel_new_checked(capacity, element, origin, sender_out, receiver_out);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     XrtBillingStats after = xrt_billing_owner_stats(billing);
     CHECK(status == XRT_MANAGED_OOM && before.bytes == after.bytes && before.blocks == after.blocks);

@@ -110,13 +110,13 @@ static void check_declaration_packet(const XrXirCompileContext *work,XrXirType e
         .declarations=&declarations,
         .types=(uint32_t)error_type>=XR_XIR_CONSTRUCTED_TYPE_BASE ? &producer->types : NULL,
         .linkage_kind=XR_XIR_LIBRARY};
-    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module)==XR_XIR_BAD_TYPE);
+    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module,NULL)==XR_XIR_BAD_TYPE);
     function.error_type=XR_XIR_I64;
-    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module)==XR_XIR_BAD_TYPE);
+    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module,NULL)==XR_XIR_BAD_TYPE);
     XrXirArtifact *invalid=NULL;
     CHECK(xir_fixture_check(work,&module,&invalid,NULL)==XR_XIR_BAD_TYPE && !invalid);
     function.error_type=error_type;
-    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module)==XR_XIR_OK);
+    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module,NULL)==XR_XIR_OK);
     XrXirArtifact *checked=NULL;
     XrXirDiagnostic diagnostic={0};
     XrXirStatus status=xir_fixture_check(work,&module,&checked,&diagnostic);
@@ -231,9 +231,9 @@ static void check_generic_declaration(const XrXirCompileContext *work) {
         {.constraints=&bound,.parameter_count=1}};
     XrXirModule module={.stage=XR_XIR_BUILT,.functions=functions,.function_count=2,
         .generics=generics,.linkage_kind=XR_XIR_PROGRAM};
-    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module)==XR_XIR_OK);
+    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module,NULL)==XR_XIR_OK);
     bound.markers=0;
-    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module)==XR_XIR_BAD_TYPE);
+    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module,NULL)==XR_XIR_BAD_TYPE);
     bound.markers=XR_XIR_CONSTRAINT_ERROR;
     XrXirArtifact *checked=NULL,*closed=NULL;
     CHECK(xir_fixture_check(work,&module,&checked,NULL)==XR_XIR_OK);
@@ -407,7 +407,7 @@ static char *source_transport_text(size_t *length) {
         "return len(data.filter(fn(x:i64)->bool{if(x<3){return true}else{return false}}))}\n"
         "enum PredicateFailure{Bad}\n"
         "export fn throwingCondition() throws(PredicateFailure)->bool{var f=fn(x:i64)->bool{"
-        "if(x<3){throw PredicateFailure.Bad};return false};return try f(4)}\n"
+        "if(x<3){throw PredicateFailure.Bad};return false};return f(4)}\n"
         "export fn equalFloatControl()->bool{var f=fn(x:f64)->bool{return x==2.0};return f(2.0)}\n"
         "export fn notEqualControl()->bool{var f=fn(x:i64)->bool{return x!=2};return f(2)}\n"
         "export fn makeCounter(base:i64)->fn()->i64{var count=base;"
@@ -597,7 +597,7 @@ static void check_imported_default(const XrXirCompileContext *work,bool wide) {
     request.session=session;request.entry_path=root;request.linkage_kind=XR_XIR_PROGRAM;request.libraries=catalog;
     if (!wide) {
         char redundant[]="import {raw} from \"./lib\"\n"
-            "export fn fromDefault(x:i64=try raw())->i64{return x}\ntry fromDefault()\n";
+            "export fn fromDefault(x:i64=raw())->i64{return x}\ntry fromDefault()\n";
         input=(XrXirSourceText){"root.xr",redundant,sizeof(redundant)-1};
         XrXirStatus rejected=xr_xir_compile_source_check_text(&request,&input,&source,&diagnostic,NULL);
         CHECK(rejected==XR_XIR_BAD_TYPE && diagnostic.status==rejected && !source.checked && !source.snapshot);
@@ -669,10 +669,10 @@ static void check_source_transport(const XrXirCompileContext *work) {
     char consumer[]="import {withDefault,withCall,Box,raw,probeMakeAdder} from \"./lib\"\n"
         "export fn answer()->i64{return withDefault()+withCall()+Box().value}\n"
         "export fn viaClosure()->i64{var f=fn()->i64{return 9};return f()}\n"
-        "export fn viaWide() throws(Error)->i64{var f=fn()->i64{return try raw()};return try f()}\n"
+        "export fn viaWide() throws(Error)->i64{var f=fn()->i64{return raw()};return f()}\n"
         "export fn captured()->i64{var f=probeMakeAdder(40);return f(2)}\n"
         "export fn viaWideIndirect(f:fn()->i64) throws(Error)->i64{var target=raw;"
-        "var local=fn()->i64{f();return try target()};return try local()}\n";
+        "var local=fn()->i64{f();return target()};return local()}\n";
     input=(XrXirSourceText){"root.xr",consumer,sizeof(consumer)-1};
     status=xr_xir_compile_source_check_text(&request,&input,&source,&diagnostic,NULL);
     if (status!=XR_XIR_OK) fprintf(stderr,"source E receiver %u %s\n",status,diagnostic.message);

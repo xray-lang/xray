@@ -486,10 +486,10 @@ export fn parseQuery(qs: string) throws(UrlError) -> QueryParams {
         var keyEnd = pairEnd
         if (eq >= 0) { keyEnd = eq }
         if (pairEnd > start) {
-            var key = try decodeQueryComponent(qs.slice(start, keyEnd), start)
+            var key = decodeQueryComponent(qs.slice(start, keyEnd), start)
             var value = ""
             if (eq >= 0) {
-                value = try decodeQueryComponent(qs.slice(eq + 1, pairEnd), eq + 1)
+                value = decodeQueryComponent(qs.slice(eq + 1, pairEnd), eq + 1)
             }
             out.add(key, value)
         }
@@ -584,7 +584,7 @@ export fn resolve(base: string, relative: string) throws(UrlError) -> string {
     var hashAt = findChar(base, "#", 0, len(base))
     var baseAbsolute = base
     if (hashAt >= 0) { baseAbsolute = base.slice(0, hashAt) }
-    var bp = try parse(baseAbsolute)
+    var bp = parse(baseAbsolute)
     var parts = splitReference(relative)
     var relPath = parts.0
     var relQuery = parts.1

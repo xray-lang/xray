@@ -1,0 +1,20 @@
+import {Report, defaultEvaluations, read} from "./generic-forward"
+
+fn verify() {
+    const text = "{\"label\":\"explicit\",\"rows\":{\"flags\":[[true]]}}"
+    const explicit = read<Report>(text, JSON.UnknownFields.Reject)
+    print(explicit.value.label)
+    print(explicit.value.rows.flags[0][0])
+    print(defaultEvaluations())
+
+    const omitted = "{\"label\":\"default\",\"rows\":{\"flags\":[[false]],\"ignored\":0},\"tail\":7}"
+    const first = read<Report>(omitted)
+    print(first.value.label)
+    print(first.value.rows.flags[0][0])
+    print(first.rest.keys()[0])
+    print(defaultEvaluations())
+    const second = read<Report>(omitted)
+    print(second.value.rows.flags[0][0])
+    print(defaultEvaluations())
+}
+verify()

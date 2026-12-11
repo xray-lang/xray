@@ -12,7 +12,8 @@
  */
 static bool lir_callable_array_shape(const XrLirModule *m, XrLirType type, XrLirType element, uint32_t ordinal) {
     if (!xr_lir_internal_array_type(type)) return !element;
-    return element < XR_LIR_TYPE_COUNT + ordinal && xr_lir_internal_array_element(m, element) &&
+    return element != XR_LIR_RUNE && element < XR_LIR_TYPE_COUNT + ordinal &&
+        xr_lir_internal_array_element(m, element) &&
         (type == XR_LIR_ARRAY || !xr_lir_inline_array_ordinal(m, element));
 }
 XR_FUNC bool xr_lir_assertion_entry_signature(const XrLirType *parameters, uint32_t count,
@@ -33,13 +34,20 @@ XR_FUNC bool xr_lir_callable_invocation_source(const XrLirCallableType *signatur
 
 static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallableType *type,
     uint32_t ordinal) {
-    if (!type || type->throws || type->parameter_count > 65536 ||
+    if (!type || type->parameter_count > 65536 ||
         (type->parameter_count && !type->parameters) ||
         (type->flags & ~(XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_C_ABI)) ||
         !xr_lir_internal_type_valid(m, type->result, true) || type->result == XR_LIR_I64_REF ||
+        xr_lir_local_map_binding_payload(m, type->result) ||
         type->result >= XR_LIR_TYPE_COUNT + ordinal ||
         (type->result >= XR_LIR_TYPE_COUNT && m->types[type->result - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_CLASS) ||
         !lir_callable_array_shape(m, type->result, type->result_element, ordinal)) return false;
+    if (type->throws != (type->error_type != XR_LIR_TYPE_INVALID) ||
+        (type->throws && (type->error_type >= XR_LIR_TYPE_COUNT + ordinal ||
+            !(type->result == XR_LIR_UNIT ? xr_lir_internal_throwing_callable_abi(m, type) :
+              xr_lir_fieldless_error(m, type->error_type, NULL) &&
+                  !xr_lir_recursive_array_sum_type(m, type->result) &&
+                  xr_lir_internal_invoke_result_type(m, type->result))))) return false;
     bool c_abi = (type->flags & XR_LIR_CALLABLE_C_ABI) != 0;
     if (c_abi && (!(type->flags & XR_LIR_CALLABLE_NO_SUSPEND) || type->throws ||
         xr_lir_inline_array_ordinal(m, type->result_element) ||
@@ -47,12 +55,18 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
     for (uint32_t p = 0; p < type->parameter_count; ++p) {
         XrLirCallableParameter parameter = type->parameters[p];
         if (!xr_lir_internal_type_valid(m, parameter.type, false) || parameter.type == XR_LIR_I64_REF ||
+            xr_lir_local_map_binding_payload(m, parameter.type) ||
             parameter.type >= XR_LIR_TYPE_COUNT + ordinal ||
             (parameter.type >= XR_LIR_TYPE_COUNT && m->types[parameter.type - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_CLASS) ||
             !xr_param_mode_is_valid(parameter.mode) ||
             ((c_abi || parameter.mode != XR_PARAM_READ) && (xr_lir_inline_array_ordinal(m, parameter.array_element) ||
                 xr_lir_nullable_array_element(m, parameter.type))) ||
             !lir_callable_array_shape(m, parameter.type, parameter.array_element, ordinal)) return false;
+        const XrLirTypeData *carrier = xr_lir_internal_constructed_data(m, parameter.type);
+        if (carrier && carrier->shape.kind == XR_LIR_TYPE_SLICE &&
+            carrier->shape.element == XR_LIR_U8 && carrier->shape.count == 1 &&
+            (type->parameter_count != 1 || type->result != XR_LIR_UNIT || c_abi ||
+                parameter.mode != XR_PARAM_READ || parameter.escaping)) return false;
         if (parameter.escaping && (parameter.type < XR_LIR_TYPE_COUNT ||
             m->types[parameter.type - XR_LIR_TYPE_COUNT].shape.kind != XR_LIR_TYPE_CALLABLE)) return false;
         bool reference = parameter.type == XR_LIR_I64_CELL || parameter.type == XR_LIR_STRING_CELL ||
@@ -66,7 +80,7 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
 }
 
 static uint32_t lir_callable_hash(uint32_t hash, const XrLirCallableType *type) {
-    uint32_t fields[] = {type->flags, type->throws, type->result_element};
+    uint32_t fields[] = {type->flags, type->throws, type->error_type, type->result_element};
     hash ^= xr_hash_bytes(fields, sizeof(fields));
     for (uint32_t p = 0; p < type->parameter_count; ++p) {
         XrLirCallableParameter parameter = type->parameters[p];
@@ -78,7 +92,8 @@ static uint32_t lir_callable_hash(uint32_t hash, const XrLirCallableType *type) 
 }
 
 static bool lir_callable_equal(const XrLirCallableType *a, const XrLirCallableType *b) {
-    if (a->flags != b->flags || a->throws != b->throws || a->result != b->result ||
+    if (a->flags != b->flags || a->throws != b->throws || a->error_type != b->error_type ||
+        a->result != b->result ||
         a->result_element != b->result_element || a->parameter_count != b->parameter_count)
         return false;
     for (uint32_t p = 0; p < a->parameter_count; ++p) {

@@ -1,0 +1,39 @@
+enum Failure { Missing }
+enum Header {
+    Named { names: Array<string> },
+    None
+}
+fn requireNames(header: Header) throws(Failure) -> Header {
+    match (header) {
+        Header.Named { names } => { return Header.Named { names: names } },
+        Header.None => { throw Failure.Missing },
+    }
+}
+fn run() {
+    const provided = Header.Named { names: ["first", "second"] }
+    const selected = try! requireNames(provided)
+    const name = match (selected) {
+        Header.Named { names } => names[1],
+        Header.None => "missing",
+    }
+    print(name)
+    try {
+        requireNames(Header.None)
+    } catch (error: Failure) { print(error == Failure.Missing) }
+}
+run()
+
+fn requireRune(value: rune) throws(Failure) -> rune {
+    if (value == '!') { throw Failure.Missing }
+    return value
+}
+
+fn verifyIterator() {
+    var cursor = "雪!绿".runes()
+    while (cursor.hasNext()) {
+        const value = cursor.next()
+        try { print((requireRune(value)).toString()) }
+        catch (error: Failure) { print(error == Failure.Missing) }
+    }
+}
+verifyIterator()

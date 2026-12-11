@@ -1,0 +1,55 @@
+var defaults = 0
+var constructions = 0
+
+fn defaultNote() -> string {
+    defaults += 1
+    return "leaf"
+}
+
+export struct Child {
+    required: i64
+    note: string? = defaultNote()
+}
+
+fn defaultChild() -> Child {
+    defaults += 10
+    return Child{required: 88, note: "fallback"}
+}
+
+@derive(JSON)
+export class Animal {
+    age: i64
+    init(age: i64) {
+        constructions += 1
+        this.age = age
+    }
+}
+
+export struct Entry {
+    index: i64
+    child: Child = defaultChild()
+    maybe: Child?
+    animal: Animal?
+}
+
+export fn defaultsUsed() -> i64 { return defaults }
+export fn animalsBuilt() -> i64 { return constructions }
+
+export fn readRows(input: JSON.Value, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> Array<Entry>? {
+    return JSON.decode<Array<Entry>>(unknown: policy, value: input)
+}
+export fn readOptionalRows(input: JSON.Value) -> Array<Entry>?? {
+    return JSON.decode<Array<Entry>?>(input)
+}
+export fn findRows(root: JSON.Value, path: JSON.Path) -> Array<Entry>? {
+    return JSON.get<Array<Entry>>(root, path)
+}
+export fn findOptionalRows(root: JSON.Object, path: JSON.Path) -> Array<Entry>?? {
+    return JSON.get<Array<Entry>?>(path: path, root: root)
+}
+export fn requireRows(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Array<Entry> {
+    return JSON.require<Array<Entry>>(root, path)
+}
+export fn requireOptionalRows(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Array<Entry>? {
+    return JSON.require<Array<Entry>?>(root, path)
+}

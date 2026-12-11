@@ -16,6 +16,7 @@ typedef struct Clock {
     uint64_t now, slept;
     unsigned reads, sleeps;
     bool stopped;
+    XrtScheduler *pending_during_sleep;
 } Clock;
 typedef struct Observation {
     Clock *clock;
@@ -31,6 +32,7 @@ static uint64_t read_time(void *arg) {
 static void sleep_time(void *arg, uint64_t delay) {
     Clock *clock = arg;
     CHECK(delay > 0);
+    if (clock->pending_during_sleep) CHECK(xrt_sched_has_runnable(clock->pending_during_sleep));
     ++clock->sleeps;
     if (!clock->stopped) { clock->slept += delay; clock->now += delay; }
 }
@@ -250,6 +252,7 @@ static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
     XrtSleepFailure saved = {0};
     XrtTaskResult result = {0};
     uint64_t start = clock->now;
+    CHECK(!xrt_sched_has_runnable(scheduler));
     xrt_native_sleep_park_begin(2, &token, 1);
     XrtBillingStats armed = xrt_billing_owner_stats(scheduler->billing);
     CHECK(token.ready == XRT_TASK_PARKED && xrt_sched_live(scheduler) == live);
@@ -257,9 +260,14 @@ static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
      * cache and billing credit. */
     size_t charged = armed.bytes - xrt_sched_meta_held(scheduler) - (before.bytes - cached);
     CHECK(charged > 0 && charged <= 256 && armed.blocks - before.blocks <= 1);
+    CHECK(xrt_sched_has_runnable(scheduler));
+    /* The clock callback can inspect the still-pending timer without taking
+     * the idle lock recursively from the entry's quiescence check. */
+    clock->pending_during_sleep = scheduler;
     OK(xrt_sched_await(scheduler, token.ready, &result));
+    clock->pending_during_sleep = NULL;
     xrt_native_sleep_finish(&token, 1);
-    CHECK(!token.ready && clock->now == start + 2 * MS);
+    CHECK(!token.ready && clock->now == start + 2 * MS && !xrt_sched_has_runnable(scheduler));
 
     CHECK(!xrt_native_sleep_guard_park_begin(8, &token, &saved, true, 1));
     xrt_billing_owner_fail_after(scheduler->billing, 0);

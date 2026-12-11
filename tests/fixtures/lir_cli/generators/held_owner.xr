@@ -1,0 +1,10 @@
+// The same String remains alive across a yield.
+fn labelled(n: i64) -> Iterator<i64> {
+    var label = "item " + string(n)
+    yield n
+    print(label)
+}
+
+for (x in labelled(1)) {
+    print(x)
+}

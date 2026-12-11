@@ -1,0 +1,22 @@
+final class Gate {
+    private const held: Atomic<bool>
+
+    init(held: Atomic<bool>) { this.held = held }
+
+    run(body: nosuspend fn()) {
+        this.held.store(true, Ordering.Release)
+        defer { this.held.store(false, Ordering.Release) }
+        body()
+    }
+}
+
+fn oversized(held: Atomic<bool>, count: i64) {
+    const gate = Gate(held)
+    gate.run(() => {
+        var values = Array<i64>.withCapacity(count)
+        values.push(1)
+        print(len(values))
+    })
+}
+
+oversized(Atomic<bool>(false), 9223372036854775807)

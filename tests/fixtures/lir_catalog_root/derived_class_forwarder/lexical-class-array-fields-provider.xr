@@ -1,0 +1,32 @@
+var constructors = 0
+
+@derive(JSON)
+export class Shipment {
+    const name: string
+    const ids: Array<i64>
+    const tags: Array<string>
+    const active: Array<bool>
+    const weights: Array<f64>
+
+    init(weights: Array<f64>, tags: Array<string>, name: string, active: Array<bool>, ids: Array<i64>) {
+        this.name = name
+        this.ids = ids
+        this.tags = tags
+        this.active = active
+        this.weights = weights
+        constructors += 1
+    }
+}
+
+@derive(JSON)
+export class Sealed {
+    const tags: Array<string>
+    private init(tags: Array<string>) { this.tags = tags }
+}
+
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(unknown: policy, text: text)
+}
+
+export fn constructions() -> i64 { return constructors }

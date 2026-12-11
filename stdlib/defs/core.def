@@ -796,6 +796,35 @@ module sys {
     provider_host_symbol: "xr_pipe_create"
   }
 
+  fn __onceGate {
+    signature: "(): Atomic<bool>"
+    doc: "Create the owned gate for an OsOnce instance"
+    vm: "sys_once_gate"
+    aot: "xrt_native_once_gate_new"
+    argc: 0
+    arg_spec: ""
+    aot_direct: true
+    link_object: false
+    layer: "system"
+    visibility: "internal"
+    return_ownership: "fresh"
+  }
+
+  fn __onceAcquire {
+    signature: "(gate: Atomic<bool>): ()"
+    doc: "Acquire an OsOnce gate, parking the calling task while it is held"
+    vm: "sys_once_acquire_yieldable"
+    vm_binding: "yieldable"
+    aot: "xrt_native_once_gate_acquire"
+    argc: 1
+    arg_spec: "v"
+    aot_direct: true
+    link_object: false
+    layer: "system"
+    visibility: "internal"
+    effect: "nothrow"
+  }
+
   fn __pipeRead {
     signature: "(handle: i64, maxBytes: i64): Array<u8>?"
     doc: "Read one chunk from a pipe endpoint"
@@ -1034,6 +1063,7 @@ module os {
   fn __getcwd {
     signature: "(): string"
     doc: "Get current working directory"
+    host_leaf: "owned-string-query"
     vm: "os_getcwd"
     aot: "xrt_os_getcwd"
     argc: 0
@@ -1047,6 +1077,7 @@ module os {
   fn __hostname {
     signature: "(): string"
     doc: "Get hostname"
+    host_leaf: "owned-string-query"
     vm: "os_hostname"
     aot: "xrt_os_hostname"
     argc: 0
@@ -1453,6 +1484,7 @@ module io {
 
   fn __symlink {
     signature: "(source: Path, link: Path): bool"
+    host_leaf: "blocking-path-pair-bool"
     doc: "Create symbolic link"
     vm: "io_symlink"
     aot: "xrt_io_symlink"
@@ -1464,7 +1496,7 @@ module io {
   }
 
   fn __makeTempDir {
-    signature: "(root: string): string?"
+    signature: "(root: string): Path?"
     doc: "Create a uniquely named directory inside the given root"
     host_leaf: "blocking-text-result"
     vm: "io_make_temp_dir"
@@ -1494,6 +1526,7 @@ module io {
   fn __utimeNow {
     signature: "(path: Path): bool"
     doc: "Set a path's access and modification times to now"
+    host_leaf: "blocking-path-bool"
     vm: "io_utime_now"
     aot: "xrt_io_utime_now"
     argc: 1
@@ -1944,7 +1977,7 @@ module net {
 
   fn __resolveAll {
     signature: "(host: string): Array<string>"
-    doc: "Resolve every address for a host, RFC 8305 interleaved; empty on failure"
+    doc: "Resolve host addresses in provider order, up to eight per family; empty on failure"
     vm: "net_resolve_all_yieldable"
     vm_binding: "yieldable"
     argc: 1
@@ -1958,8 +1991,8 @@ module net {
   }
 
   fn __connectFd {
-    signature: "(addr: string, port: i64, deadlineMs: i64): __NetConnStorage?"
-    doc: "Connect one literal address under an absolute deadline; null on failure with the code on __lastConnectCode"
+    signature: "(addr: string, port: i64, deadlineMs: i64): __NetConnStorage"
+    doc: "Connect one literal address under an absolute deadline. The fresh storage carries its portable outcome and owns a socket only on success."
     vm: "net_connect_fd_yieldable"
     vm_binding: "yieldable"
     argc: 3
@@ -1970,18 +2003,6 @@ module net {
     layer: "runtime"
     caps: "coro,netpoll"
     return_ownership: "fresh"
-  }
-
-  fn __lastConnectCode {
-    signature: "(): i64"
-    doc: "Portable error code from the most recent __connectFd on this worker; 0 when the last attempt connected"
-    vm: "net_last_connect_code"
-    argc: 0
-    arg_spec: ""
-    aot: "xrt_net_last_connect_code"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
   }
 
   fn __listenFd {
@@ -2164,7 +2185,7 @@ module net {
   }
 
   fn __connLastCode {
-    signature: "(conn: NetConn): i64"
+    signature: "(storage: __NetConnStorage): i64"
     doc: "Portable error code of the last failed connection operation; 0 when none"
     vm: "net_last_code"
     argc: 1
@@ -2295,6 +2316,34 @@ module net {
     link_object: false
     define: "XRT_ENABLE_TLS"
     layer: "runtime"
+    caps: "coro,netpoll"
+  }
+
+  fn __tcpReadOwned {
+    signature: "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?"
+    doc: "Receive TCP bytes into a fresh Array under the earlier read deadline, with 0 adding no limit; null means EOF or a stored error"
+    vm: ""
+    aot: ""
+    vm_binding: "yieldable"
+    argc: 3
+    arg_spec: "vvv"
+    aot_direct: false
+    layer: "runtime"
+    return_ownership: "fresh"
+    caps: "coro,netpoll"
+  }
+
+  fn __tlsReadOwned {
+    signature: "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?"
+    doc: "Receive authenticated TLS bytes into a fresh Array under the earlier read deadline, with 0 adding no limit; null means verified EOF or a stored error"
+    vm: ""
+    aot: ""
+    vm_binding: "yieldable"
+    argc: 3
+    arg_spec: "vvv"
+    aot_direct: false
+    layer: "runtime"
+    return_ownership: "fresh"
     caps: "coro,netpoll"
   }
 

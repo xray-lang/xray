@@ -1,0 +1,25 @@
+fn read(data: JSON.Value) -> string? { return JSON.decode(data) }
+fn policy() -> JSON.UnknownFields { print("policy"); return JSON.UnknownFields.Ignore }
+fn input() -> JSON.Value { print("input"); return "雪" }
+print(JSON.decode<string>(unknown: policy(), value: input())!)
+print(JSON.decode<i64>(17)!)
+print(JSON.decode<i64>(17.0) == null)
+print(JSON.decode<f64>(17) == null)
+print(JSON.decode<f64>(17.25)!)
+print(JSON.decode<bool>(false)!)
+print(JSON.decode<bool>(null) == null)
+print(read(JSON.value("木"))!)
+const original: JSON.Value = null
+const retained = JSON.decode<JSON.Value>(original)
+print(retained == null)
+print(JSON.isNull(retained!))
+const list: Array<JSON.Value> = [7, false]
+print(JSON.decode<Array<JSON.Value>>(JSON.value(list))![0])
+const object = JSON.value<JSON.Object>({"left": "雪"})
+print(JSON.decode<JSON.Object>(object)!["left"])
+const objectView = JSON.asObject(object)!
+print(JSON.decodeObject<JSON.Object>(objectView)!["left"])
+print(JSON.decodeObject<string>(objectView) == null)
+const decodedObject = JSON.decodeObject<JSON.Value>(objectView)!
+print(JSON.kindOf(decodedObject))
+print(JSON.asObject(decodedObject)!["left"])

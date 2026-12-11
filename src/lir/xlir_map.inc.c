@@ -9,16 +9,16 @@
  *
  * KEY CONCEPT:
  *   Constructors, observations and mutations share the receiving registry.
- *   Nullable results retain their actual constructed I64 payload type.
+ *   Nullable lookup results retain their declared map element type.
  */
-enum { LIR_MAP_CATALOG_COUNT = 16 };
+enum { LIR_MAP_JSON_CATALOG_OFFSET = 16, LIR_MAP_JSON_CATALOG_COUNT = 15, LIR_MAP_BOOL_CATALOG_OFFSET = 18 };
 typedef struct LirMapSignature {
     XrLirMapOperation operation;
     XrLirType result;
     XrLirType parameters[3];
     uint32_t count;
 } LirMapSignature;
-static const LirMapSignature lir_map_signatures[LIR_MAP_CATALOG_COUNT] = {
+static const LirMapSignature lir_map_signatures[] = {
     {XR_LIR_MAP_OP_NEW, XR_LIR_MAP_STRING_I64, {0}, 0},
     {XR_LIR_MAP_OP_LEN, XR_LIR_I64, {XR_LIR_MAP_STRING_I64}, 1},
     {XR_LIR_MAP_OP_GET, XR_LIR_I64, {XR_LIR_MAP_STRING_I64, XR_LIR_STRING}, 2},
@@ -34,10 +34,80 @@ static const LirMapSignature lir_map_signatures[LIR_MAP_CATALOG_COUNT] = {
     {XR_LIR_MAP_OP_REMOVE, XR_LIR_I1, {XR_LIR_MAP_STRING_I64_REF, XR_LIR_STRING}, 2},
     {XR_LIR_MAP_OP_CLEAR, XR_LIR_UNIT, {XR_LIR_MAP_STRING_I64_REF}, 1},
     {XR_LIR_MAP_OP_GET, XR_LIR_STRING, {XR_LIR_MAP_STRING_STRING, XR_LIR_STRING}, 2},
-    {XR_LIR_MAP_OP_LEN, XR_LIR_I64, {XR_LIR_MAP_STRING_STRING}, 1}
+    {XR_LIR_MAP_OP_LEN, XR_LIR_I64, {XR_LIR_MAP_STRING_STRING}, 1},
+    {XR_LIR_MAP_OP_KEYS, XR_LIR_ARRAY, {XR_LIR_MAP_STRING_STRING}, 1},
+    {XR_LIR_MAP_OP_NEW, XR_LIR_MAP_STRING_STRING, {XR_LIR_ARRAY, XR_LIR_ARRAY}, 2},
+    {XR_LIR_MAP_OP_INDEX, XR_LIR_STRING, {XR_LIR_MAP_STRING_STRING, XR_LIR_STRING}, 2},
+    {XR_LIR_MAP_OP_LEN, XR_LIR_I64, {XR_LIR_MAP_STRING_BOOL}, 1},
+    {XR_LIR_MAP_OP_GET, XR_LIR_I1, {XR_LIR_MAP_STRING_BOOL, XR_LIR_STRING}, 2},
+    {XR_LIR_MAP_OP_INDEX, XR_LIR_I1, {XR_LIR_MAP_STRING_BOOL, XR_LIR_STRING}, 2},
+    {XR_LIR_MAP_OP_CONTAINS, XR_LIR_I1, {XR_LIR_MAP_STRING_BOOL, XR_LIR_STRING}, 2},
+    {XR_LIR_MAP_OP_KEYS, XR_LIR_ARRAY, {XR_LIR_MAP_STRING_BOOL}, 1},
+    {XR_LIR_MAP_OP_VALUES, XR_LIR_ARRAY, {XR_LIR_MAP_STRING_BOOL}, 1},
+    {XR_LIR_MAP_OP_NEW, XR_LIR_MAP_STRING_BOOL, {XR_LIR_ARRAY, XR_LIR_ARRAY}, 2},
+    {XR_LIR_MAP_OP_LEN, XR_LIR_I64, {XR_LIR_MAP_STRING_F64}, 1},
+    {XR_LIR_MAP_OP_GET, XR_LIR_F64, {XR_LIR_MAP_STRING_F64, XR_LIR_STRING}, 2},
+    {XR_LIR_MAP_OP_INDEX, XR_LIR_F64, {XR_LIR_MAP_STRING_F64, XR_LIR_STRING}, 2},
+    {XR_LIR_MAP_OP_CONTAINS, XR_LIR_I1, {XR_LIR_MAP_STRING_F64, XR_LIR_STRING}, 2},
+    {XR_LIR_MAP_OP_KEYS, XR_LIR_ARRAY, {XR_LIR_MAP_STRING_F64}, 1},
+    {XR_LIR_MAP_OP_VALUES, XR_LIR_ARRAY, {XR_LIR_MAP_STRING_F64}, 1},
+    {XR_LIR_MAP_OP_NEW, XR_LIR_MAP_STRING_F64, {XR_LIR_ARRAY, XR_LIR_ARRAY}, 2}
 };
+enum { LIR_MAP_CATALOG_COUNT = sizeof(lir_map_signatures) / sizeof(*lir_map_signatures) };
+static bool lir_json_map_intrinsic(const XrLirModule *m, const XrLirIntrinsic *entry) {
+    if (entry->operation == XR_LIR_MAP_OP_NEW)
+        return !entry->parameter_count && xr_lir_json_map_element(m,entry->result);
+    if (!entry->parameter_count) return false;
+    if (entry->parameters[0] == XR_LIR_STATE_REF || entry->parameters[0] == XR_LIR_MAP_JSON_CELL) {
+        switch (entry->operation) {
+        case XR_LIR_MAP_OP_SET:
+            return entry->parameter_count == 3 && entry->parameters[1] == XR_LIR_STRING &&
+                xr_lir_json_scalar_type(m,entry->parameters[2]) && entry->result == XR_LIR_UNIT;
+        case XR_LIR_MAP_OP_REMOVE:
+            return entry->parameter_count == 2 && entry->parameters[1] == XR_LIR_STRING && entry->result == XR_LIR_I1;
+        case XR_LIR_MAP_OP_CLEAR: return entry->parameter_count == 1 && entry->result == XR_LIR_UNIT;
+        default: return false;
+        }
+    }
+    XrLirType element = xr_lir_json_map_element(m,entry->parameters[0]);
+    if (!element) return false;
+    if (entry->operation == XR_LIR_MAP_OP_LEN)
+        return entry->parameter_count == 1 && entry->result == XR_LIR_I64;
+    if (xr_lir_map_is_snapshot(entry->operation))
+        return entry->parameter_count == 1 && entry->result == XR_LIR_ARRAY;
+    if (xr_lir_map_reads_position(entry->operation))
+        return entry->parameter_count == 2 && entry->parameters[1] == XR_LIR_I64 &&
+            entry->result == (entry->operation == XR_LIR_MAP_OP_KEY_AT ? XR_LIR_STRING : element);
+    if (entry->parameter_count != 2 || entry->parameters[1] != XR_LIR_STRING) return false;
+    switch (entry->operation) {
+    case XR_LIR_MAP_OP_CONTAINS: return entry->result == XR_LIR_I1;
+    case XR_LIR_MAP_OP_INDEX: return entry->result == element;
+    case XR_LIR_MAP_OP_GET: {
+        XrLirTypeView result;
+        return xr_lir_type_view(m,entry->result,&result) == XR_LIR_OK &&
+            result.kind == XR_LIR_TYPE_NULLABLE && result.element == element;
+    }
+    default: return false;
+    }
+}
+
 XR_FUNC bool xr_lir_map_intrinsic_valid(const XrLirModule *m, const XrLirIntrinsic *entry) {
     if (!m || !entry || !entry->scalar_sync || (entry->parameter_count && !entry->parameters)) return false;
+    if (lir_json_map_intrinsic(m, entry)) return true;
+    XrLirType binding = entry->parameter_count ? xr_lir_local_map_binding_payload(m, entry->parameters[0]) : 0;
+    if (binding) return entry->operation == XR_LIR_MAP_OP_SET && entry->result == XR_LIR_UNIT &&
+        entry->parameter_count == 3 && entry->parameters[1] == XR_LIR_STRING &&
+        entry->parameters[2] == xr_lir_map_value_type(m, binding);
+    XrLirType record = entry->parameter_count ? xr_lir_record_map_element(m, entry->parameters[0]) : 0;
+    if (record) {
+        switch (entry->operation) {
+        case XR_LIR_MAP_OP_LEN: return entry->parameter_count == 1 && entry->result == XR_LIR_I64;
+        case XR_LIR_MAP_OP_KEYS: return entry->parameter_count == 1 && entry->result == XR_LIR_ARRAY;
+        case XR_LIR_MAP_OP_INDEX: return entry->parameter_count == 2 && entry->parameters[1] == XR_LIR_STRING &&
+            entry->result == record;
+        default: return false;
+        }
+    }
     for (uint32_t n = 0; n < LIR_MAP_CATALOG_COUNT; ++n) {
         const LirMapSignature *shape = &lir_map_signatures[n];
         if (entry->operation != (uint32_t)shape->operation || entry->parameter_count != shape->count) continue;
@@ -57,10 +127,11 @@ XR_FUNC XrLirStatus xr_lir_map_operation(const XrLirModule *m, XrLirMapOperation
     XrLirType receiver, uint32_t *output) {
     if (!m || !output || m->failure != XR_LIR_OK) return XR_LIR_INVALID_ARGUMENT;
     *output = 0;
+    if (operation == XR_LIR_MAP_OP_NEW && !receiver) receiver = XR_LIR_MAP_STRING_I64;
     for (uint32_t n = 0; n < m->intrinsic_count; ++n) {
         const XrLirIntrinsic *entry = &m->intrinsics[n];
         if (entry->operation == (uint32_t)operation && xr_lir_map_intrinsic_valid(m, entry) &&
-            (operation == XR_LIR_MAP_OP_NEW || entry->parameters[0] == receiver)) {
+            (operation == XR_LIR_MAP_OP_NEW ? entry->result == receiver : entry->parameters[0] == receiver)) {
             *output = entry->id; return XR_LIR_OK;
         }
     }

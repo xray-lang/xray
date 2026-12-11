@@ -1,0 +1,12 @@
+import time
+
+final class Token implements Stringable {
+    init() {}
+    toString() -> string {
+        time.sleep(1)
+        return "resumed"
+    }
+}
+
+nosuspend fn convert() -> string { return string(Token()) }
+print(convert())

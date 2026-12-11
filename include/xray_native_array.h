@@ -15,24 +15,54 @@
 #include "xray_native_string_value.h"
 #include "xray_native_place.h"
 #include "xray_native_value_image.h"
+#include "xray_native_function.h"
 
 typedef enum XrtBackingArrayKind {
     XRT_BACKING_ARRAY_I64, XRT_BACKING_ARRAY_STRING,
-    XRT_BACKING_ARRAY_U8, XRT_BACKING_ARRAY_U64, XRT_BACKING_ARRAY_F64, XRT_BACKING_ARRAY_COUNT
+    XRT_BACKING_ARRAY_U8, XRT_BACKING_ARRAY_U64, XRT_BACKING_ARRAY_F64,
+    XRT_BACKING_ARRAY_BOOL, XRT_BACKING_ARRAY_U32, XRT_BACKING_ARRAY_RUNE, XRT_BACKING_ARRAY_COUNT
 } XrtBackingArrayKind;
 
 static inline XrtBackingArrayKind xrt_backing_array_kind_from_value(XrtValueKind kind) {
     if (kind == XRT_VALUE_ARRAY_F64) return XRT_BACKING_ARRAY_F64;
+    if (kind == XRT_VALUE_ARRAY_BOOL) return XRT_BACKING_ARRAY_BOOL;
+    if (kind == XRT_VALUE_ARRAY_RUNE) return XRT_BACKING_ARRAY_RUNE;
+    if (kind == XRT_VALUE_ARRAY_U32) return XRT_BACKING_ARRAY_U32;
     return xrt_value_kind_is_scalar_array(kind) ? (XrtBackingArrayKind)(kind - XRT_VALUE_ARRAY_I64) :
         XRT_BACKING_ARRAY_COUNT;
 }
 static inline XrtValueKind xrt_backing_array_value_kind(XrtBackingArrayKind kind) {
     if (kind == XRT_BACKING_ARRAY_F64) return XRT_VALUE_ARRAY_F64;
+    if (kind == XRT_BACKING_ARRAY_BOOL) return XRT_VALUE_ARRAY_BOOL;
+    if (kind == XRT_BACKING_ARRAY_RUNE) return XRT_VALUE_ARRAY_RUNE;
+    if (kind == XRT_BACKING_ARRAY_U32) return XRT_VALUE_ARRAY_U32;
     return (unsigned)kind < XRT_BACKING_ARRAY_COUNT ? (XrtValueKind)(XRT_VALUE_ARRAY_I64 + kind) : XRT_VALUE_UNIT;
 }
+typedef union XrtNativeScalarMapper {
+    int64_t (*i64)(uintptr_t, int64_t);
+    uint8_t (*u8)(uintptr_t, int64_t);
+    uint64_t (*u64)(uintptr_t, int64_t);
+    double (*f64)(uintptr_t, int64_t);
+} XrtNativeScalarMapper;
+/* The admitted Array kind selects the exact mapper signature and tail layout.
+ * The binding stays unpublished until every lane has retired. */
+XRAY_API void xrt_native_parallel_map_scalar(XrtManagedFrame *, size_t destination,
+    XrtBackingArrayKind, int64_t start, int64_t count, int64_t workers, XrtNativeScalarMapper,
+    uintptr_t environment, uint32_t source_id);
+/* Each generated adapter owns its lane's writes and uses a real two-slot
+ * String landing. The active worker frame owns any untransferred result. */
+typedef void (*XrtNativeStringMapLane)(const XrtFunction *, XrtManagedFrame *, XrtManagedHeader **,
+    int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source_id);
+XRAY_API void xrt_native_parallel_map_string(XrtManagedFrame *, size_t destination, int64_t start,
+    int64_t count, int64_t workers, XrtFunction, XrtNativeStringMapLane, uint32_t source_id);
+/* Reuses or replaces the Array only after every lane has succeeded. */
+XRAY_API void xrt_native_parallel_map_into_scalar(const XrtPlace *output,
+    XrtBackingArrayKind, int64_t start, int64_t count,
+    int64_t workers, XrtNativeScalarMapper, uintptr_t environment, uint32_t source_id);
 typedef struct XrtArrayItem {
     XrtBackingArrayKind kind;
-    union { int64_t i64; XrtStringBacking *string; uint8_t u8; uint64_t u64; double f64; } value;
+    /* Bool and u8 share the byte lane. Only 0 and 1 are Bool values. */
+    union { int64_t i64; XrtStringBacking *string; uint8_t u8; uint32_t u32; uint64_t u64, rune; double f64; } value;
 } XrtArrayItem;
 typedef enum XrtArrayUpdateKind {
     XRT_ARRAY_UPDATE_SET, XRT_ARRAY_UPDATE_PUSH,
@@ -41,13 +71,26 @@ typedef enum XrtArrayUpdateKind {
     XRT_ARRAY_UPDATE_RANDOM_BYTES,
     /* Leave the binding's backing unshared with its elements unchanged. Use
      * index zero and the Array's item kind. The item value is unused. */
-    XRT_ARRAY_UPDATE_UNSHARE
+    XRT_ARRAY_UPDATE_UNSHARE,
+    /* Append count bytes from distance behind the tail, with overlap. Use
+     * index for distance, item.kind U8 and item.value.i64 for count. */
+    XRT_ARRAY_UPDATE_REPEAT_BYTES
 } XrtArrayUpdateKind;
 typedef struct XrtArrayUpdate {
     XrtArrayUpdateKind operation;
     int64_t index;
     XrtArrayItem item;
 } XrtArrayUpdate;
+/* The checked shift failure edge reserves this value for cancellation. */
+#define XRT_ARRAY_I64_SHIFT_CANCELLED UINT64_MAX
+
+/* The value is independent of the old backing. A cancelled operation has not
+ * published a field or result. A nonzero managed status leaves this untouched. */
+typedef struct XrtArrayI64Shift {
+    int64_t value;
+    bool present, cancelled;
+} XrtArrayI64Shift;
+
 typedef struct XrtArrayInput {
     XrtBackingArrayKind kind;
     const void *values;
@@ -71,6 +114,18 @@ _Static_assert(offsetof(XrtArrayBacking, length) == 16 && offsetof(XrtArrayBacki
     offsetof(XrtArrayBacking, elements) == 32 && sizeof(XrtArrayBacking) == 32 &&
     32 % _Alignof(uint64_t) == 0 && 32 % _Alignof(double) == 0 && 32 % _Alignof(XrtManagedHeader *) == 0,
     "every Array tail begins at the same aligned physical prefix");
+/* The first element of an Array tail. AArch64 has no load that adds a scaled
+ * index and a constant offset together, so a compiler that folds the tail's
+ * offset into each element load also adds the index on every iteration of a
+ * loop. An empty asm hides the offset, and the address stays in a register
+ * the loop computes once. */
+static inline const unsigned char *xrt_array_elements(const XrtArrayBacking *array) {
+    const unsigned char *elements = array->elements;
+#if defined(__GNUC__) && defined(__aarch64__)
+    __asm__("" : "+r"(elements));
+#endif
+    return elements;
+}
 #endif
 #ifdef __cplusplus
 extern "C" {
@@ -78,6 +133,8 @@ extern "C" {
 /* These receivers consume compiler-admitted live borrows of the exact kind.
  * They neither validate arbitrary C pointers nor grant mutation authority.
  * Input values have their exact scalar array type, or XrtStringBacking *const[].
+ * Bool inputs use canonical uint8_t values. Rune inputs use uint64_t lanes that
+ * are checked before they are stored as compact uint32_t Unicode scalars.
  * Sources and RHS borrows remain live until return. Constructors return the
  * new owner for the caller to store; a failure records its status on the
  * execution and returns NULL after retiring the pending construction. */
@@ -96,6 +153,13 @@ XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(const XrtValueIm
 /* Append through a verified local binding in the active execution frame. */
 XRAY_API void xrt_native_array_inline_class_append(XrtPlace,
     const XrtValueImage *, uint32_t type, XrtManagedHeader *item, uint32_t source_id);
+XRAY_API void xrt_native_array_inline_aggregate_append(XrtPlace,
+    const XrtValueImage *, uint32_t type, const void *row, uint32_t source_id);
+XRAY_API void xrt_native_array_json_append(XrtPlace,
+    const XrtValueImage *, uint32_t type, const void *row, uint32_t source_id);
+/* Replace one checked index through the same local binding transaction. */
+XRAY_API void xrt_native_array_json_set(XrtPlace,
+    const XrtValueImage *, uint32_t type, int64_t index, const void *row, uint32_t source_id);
 XRAY_API const void *xrt_native_array_inline_at(const XrtManagedHeader *, const XrtValueImage *,
     uint32_t type, int64_t index, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_array_repeat(const XrtArrayItem *, int64_t length, uint32_t source_id);
@@ -110,6 +174,8 @@ XRAY_API int64_t xrt_native_array_capacity(const XrtManagedHeader *, XrtBackingA
  * only after receiving it. */
 XRAY_API XrtManagedHeader *xrt_native_array_reserve(const XrtManagedHeader *, XrtBackingArrayKind,
     int64_t capacity, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_append_bytes(const XrtManagedHeader *prefix, const XrtManagedHeader *suffix, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_repeat_bytes(const XrtManagedHeader *, int64_t distance, int64_t count, uint32_t source_id);
 /* Borrow two admitted Array<u8> values and compare their logical byte spans.
  * Failure leaves the output unchanged. No allocation or binding change. */
 XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *,

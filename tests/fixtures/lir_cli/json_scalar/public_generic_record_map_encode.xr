@@ -1,0 +1,28 @@
+import {box, forward} from "./public_generic_encode_provider"
+import {Report, makeReport} from "./public_generic_record_encode_provider"
+
+struct Reading { label: string; rate: f64 }
+
+fn verify() {
+    const base: Map<string, Report> = {
+        "雪": makeReport("川", 9007199254740995, f64.tryParse("1e400")!),
+        "空": makeReport("山", -4, 0.0)
+    }
+    const changed: Map<string, Report> = {...base, "雪": makeReport("海", 7, 0.0)}
+    print(try! JSON.stringify(box(base)))
+    print(try! forward(changed))
+    print(base["雪"].zeta.value)
+    const tuple = (changed, 719)
+    const tupleText = try! forward(tuple)
+    assertEqual(try! JSON.stringify(tuple), tupleText)
+    print(tupleText)
+    const invalid: Map<string, Reading> = {"x": Reading{label: "∞", rate: f64.tryParse("-1e400")!}}
+    try {
+        const discarded = forward(invalid)
+        print(discarded)
+    } catch (error: JSON.EncodeError) {
+        assertEqual(error, JSON.EncodeError.NonFiniteNumber)
+        print(invalid["x"].label)
+    }
+}
+verify()

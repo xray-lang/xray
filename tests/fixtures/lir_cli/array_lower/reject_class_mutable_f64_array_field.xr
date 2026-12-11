@@ -1,0 +1,7 @@
+class Reading {
+    items: Array<f64>
+    init(items: Array<f64>) { this.items = items }
+}
+
+const reading = Reading([1.0])
+print(reading.items[0])

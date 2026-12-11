@@ -65,7 +65,7 @@ static int run_report(XrRbcOutcome *outcome, XrRbcStatus status) {
             fputs("cannot render uncaught message panic\n",stderr);
     } else if (xr_rbc_outcome_arithmetic_panic(outcome, &panic, &locations)) {
         XrValueFormatSink sink = {NULL, run_panic_write};
-        if (!xr_value_format_panic(sink, panic.code, 0, 0, 0, 0, NULL, 0, 0))
+        if (!xrt_typed_panic_format(&panic, &sink))
             fputs("cannot render uncaught arithmetic panic\n", stderr);
     } else {
         XrtHostClockFailure clock;

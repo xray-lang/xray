@@ -1,0 +1,16 @@
+// Three workers share one stream: every job is taken by exactly one of them.
+fn jobs(n: i64) -> Iterator<i64> {
+    for (i in 0..n) { yield i }
+}
+
+fn worker(queue: Receiver<i64>) -> i64 {
+    var sum = 0
+    for (job in queue) { sum = sum + job * 10 }
+    return sum
+}
+
+const queue = produce(10, jobs(100))
+const a = go worker(queue)
+const b = go worker(queue)
+const c = go worker(queue)
+print(await a + await b + await c)

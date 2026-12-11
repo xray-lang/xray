@@ -1,0 +1,132 @@
+"""Qualify the hosted process exit contract using independent subprocesses."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest import proc
+from xraytest.artifacts import complete_native_artifacts
+from xraytest.toolchain import CC_DRIVER_MSVC, native_c11_options
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--compiler", type=Path, required=True)
+    parser.add_argument("--compiler-id", required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+
+    args.output.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="process-exit-", dir=args.output.resolve()))
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(args.root.resolve() / "stdlib"), NO_COLOR="1")
+    binary, compiler = args.binary.resolve(), args.compiler.resolve()
+    suffix = ".exe" if os.name == "nt" else ""
+    witness = b"before exit\n"
+    print(f"Process exit evidence: {work}", flush=True)
+    records = []
+
+    def stage(label, command):
+        result = proc.run(command, cwd=work, env=env, timeout=30)
+        (work / f"{label}.stdout").write_bytes(result.stdout)
+        (work / f"{label}.stderr").write_bytes(result.stderr)
+        records.append({"case": label, "argv": result.argv, "exit": result.returncode,
+                        "timed_out": result.timed_out})
+        (work / "result.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
+        assert not result.timed_out, label
+        return result.returncode, result.stdout, result.stderr
+
+    def write(name, text):
+        path = work / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def build(label, source):
+        native = work / (source.stem + suffix)
+        result = stage(label + "-build", [binary, "build", "--cc", compiler, source, "-o", native])
+        assert result[0] == 0 and native.is_file(), (label, result)
+        return native
+
+    version, _, _ = stage("version", [binary, "--version", "--json"])
+    assert version == 0
+    reference = write("exit-reference.c", """#include <stdio.h>
+#include <stdlib.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+int main(int argc, char **argv) {
+    if (argc != 2) return 90;
+#ifdef _WIN32
+    if (_setmode(_fileno(stdout), _O_BINARY) == -1) return 91;
+#endif
+    fputs("before exit\\n", stdout);
+    exit((int)strtol(argv[1], NULL, 10));
+}
+""")
+    reference_exe = work / ("exit-reference" + suffix)
+    msvc = args.compiler_id == "MSVC" or compiler.name.lower() in ("clang-cl", "clang-cl.exe")
+    driver = CC_DRIVER_MSVC if msvc else "cc"
+    options = native_c11_options(compiler, driver=driver)
+    flags = ["/Fe:" + str(reference_exe)] if msvc else ["-o", reference_exe]
+    assert stage("reference-build", [compiler, *options, reference, *flags])[0] == 0
+    for label, code, c_status in [
+        ("default", "", 0), ("positive", "7", 7), ("negative", "-1", -1),
+        ("wide", "4294967305", 9), ("sign-bit", "2147483648", -2147483648),
+    ]:
+        source = write(label + ".xr", f"""import os
+
+fn run() {{
+    defer {{ print("guest defer") }}
+    print("before exit")
+    os.exit({code})
+    print("after exit")
+}}
+
+run()
+""")
+        expected = stage(label + "-reference", [reference_exe, str(c_status)])
+        assert expected[1:] == (witness, b""), (label, expected)
+        native = build(label, source)
+        assert stage(label + "-vm", [binary, "run", source]) == expected, label
+        assert stage(label + "-native", [native]) == expected, label
+
+    shadow = write("shadow.xr", """fn __exit(code: i64) { print(code) }
+__exit(7)
+print(9)
+""")
+    assert stage("shadow-vm", [binary, "run", shadow]) == (0, b"7\n9\n", b"")
+    assert stage("shadow-native", [build("shadow", shadow)]) == (0, b"7\n9\n", b"")
+    denied = write("test-owner.xr", """import os
+@test
+fn refusesExit() { os.exit(17) }
+
+@test
+fn keepsRunning() { assertEqual(2 + 2, 4) }
+""")
+    result = stage("test-owner", [binary, "test", denied])
+    output = result[1] + result[2]
+    assert result[0] == 1 and b"XR_RUN_6021: this execution has no receiving binding" in output, result
+    assert b"1 passed, 1 failed" in output, result
+    const = write("ctfe.xr", """import os
+fn processExit() -> i64 {
+    os.exit(17)
+    return 42
+}
+const denied = comptime processExit()
+print(denied)
+""")
+    result = stage("ctfe", [binary, "check", const])
+    assert result[0] == 1 and b"comptime requires an admitted deterministic closed-value call closure" in result[2], result
+    complete_native_artifacts(work)
+
+
+if __name__ == "__main__":
+    main()

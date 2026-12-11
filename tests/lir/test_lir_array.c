@@ -451,6 +451,46 @@ static void array_shape_rejections(void) {
     xr_lir_module_destroy(m);
 }
 
+static void nested_array_shapes(void) {
+    CArrayFixture c = {0};
+    OK(xr_lir_module_create(NULL, &c.module));
+    XrLirType row, same_row, matrix;
+    OK(xr_lir_intern_array_element(c.module, XR_LIR_I64, &row));
+    OK(xr_lir_intern_array_element(c.module, XR_LIR_I64, &same_row));
+    CHECK(row == same_row);
+    OK(xr_lir_intern_array_element(c.module, row, &matrix));
+    CHECK(row != matrix);
+    OK(xr_lir_require_inline_array_element(c.module, row));
+    OK(xr_lir_require_inline_array_element(c.module, matrix));
+    OK(xr_lir_array_catalog_install(c.module));
+
+    uint32_t id;
+    OK(xr_lir_array_operation(c.module, matrix, XR_LIR_ARRAY_OP_GET, &id));
+    const XrLirArrayIntrinsic *get = xr_lir_internal_array_intrinsic(c.module, id);
+    CHECK(get && get->parameter_elements[0] == matrix && get->result_element == row);
+
+    XrLirFunction root;
+    XrLirBlock body;
+    XrLirFunctionSpec spec = {.name="nested", .name_length=6, .result=XR_LIR_I64};
+    OK(xr_lir_declare_function(c.module, &spec, &root));
+    OK(xr_lir_define_function(c.module, root));
+    OK(xr_lir_add_block(c.module, root, NULL, 0, &body));
+    OK(xr_lir_set_entry(c.module, root, body));
+    XrLirValue number = ca_constant(&c, body, 42);
+    c.element = XR_LIR_I64;
+    XrLirValue line = ca_intrinsic(&c, body, XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY, &number, 1);
+    c.element = row;
+    XrLirValue grid = ca_intrinsic(&c, body, XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY, &line, 1);
+    /* The second variadic slot has the same value type and a different Array shape. */
+    XrLirValue items[] = {line, grid};
+    XrLirValue rejected = {0};
+    OK(xr_lir_array_operation(c.module, row, XR_LIR_ARRAY_OP_NEW, &id));
+    XrLirInstruction invalid = {.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_ARRAY, .intrinsic=id,
+        .operands=items, .operand_count=2, .source=ca_source()};
+    CHECK(xr_lir_emit_value(c.module, body, &invalid, &rejected) == XR_LIR_VERIFY_ERROR && !rejected.id);
+    xr_lir_module_destroy(c.module);
+}
+
 static void array_backend_frontier(const XrLirModule *m, XrLirFunction entry) {
     XrRbcProgram *program = NULL;
     CHECK(xr_rbc_compile(m, entry, &program, NULL) == XR_RBC_COMPILE_OK && program);
@@ -1079,7 +1119,7 @@ static void array_vm_fixture(const char *name,int64_t expected) {
             .element=strstr(name,"u64")?XR_LIR_U64:strstr(name,"u8")?XR_LIR_U8:XR_LIR_I64};
         CHECK(xr_rbc_outcome_take_array(outcome,&result.array));
         xr_rbc_outcome_free(&outcome);
-        XrtSourceMap map={0};xrt_run_standalone(&map,array_vm_result,&result);
+        XrtSourceMap map={0};xrt_run_standalone(&map,array_vm_result,&result,0);
         CHECK(result.value==expected);xrt_managed_drop(result.array);
     } else {
         uint64_t result=0;
@@ -1191,6 +1231,7 @@ int main(int argc, char **argv) {
     }
     callable_owned_edge_binding();
     view_receiving_owners();
+    view_reject_exclusive_owner_access();
     callable_backend_frontier();
     callable_vm_execution();
     callable_composition_receiving();
@@ -1213,6 +1254,7 @@ int main(int argc, char **argv) {
     array_corruptions();
     array_missing_release();
     array_shape_rejections();
+    nested_array_shapes();
     array_cell_loop();
     array_state_shapes(XR_LIR_I64);
     array_state_shapes(XR_LIR_U8);

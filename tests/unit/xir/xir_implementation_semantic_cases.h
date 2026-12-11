@@ -73,7 +73,7 @@ static void implementation_semantic_fixture(ImplementationSemanticFixture *f) {
 }
 static XrXirStatus implementation_semantic_status(ImplementationSemanticFixture *f) {
     XrXirCompileContext budget = interface_context_default();
-    XrXirStatus status = xr_xir_compile_implementations_verify(&budget, &f->module);
+    XrXirStatus status = xr_xir_compile_implementations_verify(&budget, &f->module, NULL);
     CHECK(stage_stats(&budget).held_bytes == stage_owner_baseline.held_bytes && interface_live == stage_owner_count); return status;
 }
 static void implementation_semantic_bindings(void) {
@@ -92,6 +92,16 @@ static void implementation_semantic_bindings(void) {
         if ((status==XR_XIR_OK)!=(attack==0))
             fprintf(stderr,"implementation binding attack%u status%u\n",attack,(unsigned)status);
         CHECK(attack ? status!=XR_XIR_OK : status==XR_XIR_OK);
+    }
+    {   /* A wrong result is reported at the bound method's result. */
+        ImplementationSemanticFixture g; implementation_semantic_fixture(&g);
+        g.functions[0].result = XR_XIR_BOOL;
+        XrXirCompileContext budget = interface_context_default();
+        XrXirImplementationSite site;
+        CHECK(xr_xir_compile_implementations_verify(&budget, &g.module, &site) == XR_XIR_BAD_TYPE);
+        CHECK(site.record == 0 && site.nominal == g.records[0].nominal_declaration &&
+            site.function == g.bindings[0].function && site.part == XR_XIR_SITE_RESULT);
+        CHECK(stage_stats(&budget).held_bytes == stage_owner_baseline.held_bytes && interface_live == stage_owner_count);
     }
     ImplementationSemanticFixture f; implementation_semantic_fixture(&f);
     f.nodes[0].flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED | XR_XIR_CALLABLE_NO_SUSPEND;
@@ -137,6 +147,69 @@ static void implementation_semantic_cross_pool(void) {
     XrXirWitness witness = {0}; XrXirCompileContext budget = interface_context_default();
     CHECK(xr_xir_compile_witness_resolve(&budget, &context, &request, &witness)==XR_XIR_OK);
     CHECK(witness.function==1 && witness.argument_count==1 && witness.arguments[0]==meter);
+    witness = (XrXirWitness){0};
+    nominals[1].module = (XrXirLiteral){"n",1};
+    budget = interface_context_default();
+    CHECK(xr_xir_compile_interface_prove(&budget, &context, &source.module, box, request.application)==XR_XIR_BAD_TYPE);
+    CHECK(xr_xir_compile_witness_resolve(&budget, &context, &request, &witness)==XR_XIR_BAD_TYPE);
+    CHECK(!witness.arguments && !witness.argument_count);
+    nominals[1].module = source.nominals[1].module;
+    nominals[1].name = (XrXirLiteral){"Bag",3};
+    budget = interface_context_default();
+    CHECK(xr_xir_compile_witness_resolve(&budget, &context, &request, &witness)==XR_XIR_BAD_TYPE);
+    CHECK(!witness.arguments && !witness.argument_count);
+    nominals[1].name = source.nominals[1].name;
+    source.bindings[1].function = 0;
+    budget = interface_context_default();
+    CHECK(xr_xir_compile_witness_resolve(&budget, &context, &request, &witness)==XR_XIR_BAD_TYPE);
+    CHECK(!witness.arguments && !witness.argument_count);
+    source.bindings[1].function = 1;
+    source.functions[1].parameters = &source.meter;
+    budget = interface_context_default();
+    CHECK(xr_xir_compile_witness_resolve(&budget, &context, &request, &witness)==XR_XIR_BAD_TYPE);
+    CHECK(!witness.arguments && !witness.argument_count);
+    source.functions[1].parameters = &source.box_parameter;
+    source.source.name = NULL;
+    budget = interface_context_default();
+    CHECK(xr_xir_compile_witness_resolve(&budget, &context, &request, &witness)==XR_XIR_BAD_STRUCTURE);
+    CHECK(!witness.arguments && !witness.argument_count);
+    source.source.name = "m";
+
+    source.interface.parameter_count = 1;
+    source.interface.constraints = &empty;
+    source.nominals[1].constraints = &empty;
+    source.generics[1].constraints = &empty;
+    for (uint32_t n = 0; n < 2; ++n) {
+        source.records[n].interface = (XrXirInterfaceApplication){0,&source.meter,1};
+        source.bindings[n].requirement = source.records[n].interface;
+    }
+    request.application = (XrXirInterfaceApplication){0,&meter,1};
+    budget = interface_context_default();
+    CHECK(xr_xir_compile_witness_resolve(&budget, &context, &request, &witness)==XR_XIR_OK);
+    CHECK(witness.function==1 && witness.argument_count==1 && witness.arguments[0]==meter);
+    witness = (XrXirWitness){0};
+    nominals[0].name = (XrXirLiteral){"Miter",5};
+    budget = interface_context_default();
+    CHECK(xr_xir_compile_interface_prove(&budget, &context, &source.module, box, request.application)==XR_XIR_BAD_TYPE);
+    CHECK(xr_xir_compile_witness_resolve(&budget, &context, &request, &witness)==XR_XIR_BAD_TYPE);
+    CHECK(!witness.arguments && !witness.argument_count);
+    nominals[0].name = source.nominals[0].name;
+
+    /* A binder can bring a nominal from the receiving pool. Its ordinal
+     * alone cannot satisfy a concrete nominal in the declared constraint. */
+    XrXirInterfaceApplication required = {0,&source.meter,1};
+    XrXirConstraint requirement = {0,&required,1};
+    source.generics[1].constraints = &requirement;
+    source.records[1].interface.arguments = &source.parameter;
+    source.bindings[1].requirement = source.records[1].interface;
+    XrXirConstraintUse use = {&source.module,{XR_XIR_CONTEXT_FUNCTION,1,0},0,&box,1};
+    budget = interface_context_default();
+    CHECK(xr_xir_compile_constraints_prove(&budget, &context, &use)==XR_XIR_OK);
+    nominals[0].name = (XrXirLiteral){"Miter",5};
+    budget = interface_context_default();
+    CHECK(xr_xir_compile_constraints_prove(&budget, &context, &use)==XR_XIR_BAD_TYPE);
+    nominals[0].name = source.nominals[0].name;
+
     source.declarations.implementations = NULL; budget = interface_context_default();
     CHECK(xr_xir_compile_witness_resolve(&budget, &context, &request, &witness)==XR_XIR_BAD_TYPE);
     CHECK(interface_live == stage_owner_count);
@@ -167,7 +240,7 @@ static void implementation_semantic_resources(void) {
     fail_at = SIZE_MAX;
     ImplementationSemanticFixture f; implementation_semantic_fixture(&f);
     XrXirCompileContext budget = interface_context_limited(0);
-    CHECK(xr_xir_compile_implementations_verify(&budget, &f.module)==XR_XIR_MEMORY_LIMIT);
+    CHECK(xr_xir_compile_implementations_verify(&budget, &f.module, NULL)==XR_XIR_MEMORY_LIMIT);
     CHECK(interface_live == stage_owner_count);
     printf("Implementation semantic proofs: %zu allocation failure sites\n",sites);
 }

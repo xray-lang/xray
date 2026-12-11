@@ -4,6 +4,23 @@
     "stdout": "prefix\namount\nr=12\nprefix\namount\nr=16\n9\n4\n",
     "stderr": ""
   },
+  "payloadless_enum_argument": {
+    "exit": 0,
+    "stdout": "method\n4\n4\n",
+    "stderr": ""
+  },
+  "payloadless_enum_argument_bound": {
+    "lowering_error": ":8:7: CLASS_METHOD_REF is not supported by LIR lowering yet"
+  },
+  "payloadless_enum_argument_suspend": {
+    "lowering_error": ":13:5: CLASS_METHOD_REF is not supported by LIR lowering yet"
+  },
+  "payloadless_enum_argument_foreign": {
+    "source_error": ":9:27: error: expression cannot satisfy its declared type"
+  },
+  "payloaded_enum_argument": {
+    "lowering_error": ":13:5: CLASS_METHOD_REF is not supported by LIR lowering yet"
+  },
   "string": {
     "exit": 0,
     "stdout": "route-method\nroute-retained\n",
@@ -12,6 +29,27 @@
   "temporary": {
     "exit": 0,
     "stdout": "constructed\ntemporary-method\n",
+    "stderr": ""
+  },
+  "local_move": {
+    "exit": 0,
+    "stdout": "17\n37\n",
+    "stderr": ""
+  },
+  "atomic_fields": {
+    "exit": 0,
+    "stdout": "7\nfalse\n1.5\n11\ntrue\n2.5\n32\n37\n",
+    "stderr": ""
+  },
+  "atomic_field_record_denied": {
+    "lowering_error": ":4:7: record field has no canonical physical carrier is not supported by LIR lowering yet"
+  },
+  "atomic_field_rebind_denied": {
+    "lowering_error": ":4:31: CLASS_SET is not supported by LIR lowering yet"
+  },
+  "worker_read_closed_sendable": {
+    "exit": 0,
+    "stdout": "21\n89\n2\n55\n",
     "stderr": ""
   },
   "state": {
@@ -33,6 +71,14 @@
     "exit": 0,
     "stdout": "42\n",
     "stderr": ""
+  },
+  "exported_nominal_witness": {
+    "exit": 0,
+    "stdout": "10\n20\n",
+    "stderr": ""
+  },
+  "exported_nominal_witness_unproved": {
+    "source_error": ":8:7: error: type argument does not prove the declared constraint"
   },
   "contextual_generic_callback": {
     "exit": 0,
@@ -68,7 +114,24 @@
     "lowering_error": ":3:42: CLASS_METHOD_REF is not supported by LIR lowering yet"
   },
   "typed_error": {
-    "lowering_error": ":7:30: CLASS_METHOD_REF is not supported by LIR lowering yet"
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Refusal.Failed\n"
+  },
+  "typed_propagation": {
+    "exit": 0,
+    "stdout": "23\n12\n",
+    "stderr": ""
+  },
+  "log_json_typed_fields": {
+    "exit": 0,
+    "stdout": "encode rejected\n{\"level\":\"INFO\",\"msg\":\"\\\"quoted\\\" 红\",\"count\":4}\nchild rejected\nfields rejected\n{\"level\":\"INFO\",\"msg\":\"ready\",\"module\":\"网络\",\"elapsed\":2}\n",
+    "stderr": ""
+  },
+  "log_inferred_error": {
+    "exit": 0,
+    "stdout": "WARN slow response module=http ms=42\n",
+    "stderr": ""
   },
   "cleanup": {
     "lowering_error": ":8:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
@@ -96,6 +159,16 @@
   "dynamic_array_result": {
     "exit": 0,
     "stdout": "1\n1\n42\n2\n",
+    "stderr": ""
+  },
+  "array_argument": {
+    "exit": 0,
+    "stdout": "255\n-1\n",
+    "stderr": ""
+  },
+  "dynamic_array_arguments": {
+    "exit": 0,
+    "stdout": "base-0\nchild-256\nnext-129\nchild-256\n",
     "stderr": ""
   },
   "implicit_base_super": {

@@ -6,12 +6,119 @@
  *
  * xrbc_value_map_execute.inc.c - Fixed Map owners and common binding updates
  */
+static XrtManagedStatus rbc_value_json_map_binding(XrRbcStack *stack, uint32_t type, XrtBoundJsonMap *binding) {
+    return stack->layout ? xrt_module_layout_json_map(stack->layout,type,binding) :
+        xrt_value_image_json_map(rbc_value_plan_owner(stack)->plans,type,binding);
+}
+static XrtManagedStatus rbc_value_record_map_binding(XrRbcStack *stack, uint32_t type, XrtBoundRecordMap *binding) {
+    return stack->layout ? xrt_module_layout_record_map(stack->layout, type, binding) :
+        xrt_value_image_record_map(rbc_value_plan_owner(stack)->plans, type, binding);
+}
+
+typedef struct RbcMapResolve {
+    const XrRbcModule *module;
+    XrRbcStack *stack;
+    uint32_t type;
+} RbcMapResolve;
+static XrtManagedStatus rbc_value_json_map_resolve(void *context, XrtBoundJsonMap *binding) {
+    const RbcMapResolve *call = context;
+    XrtManagedStatus status = rbc_value_plan_set(call->module,call->stack);
+    return status == XRT_MANAGED_OK ? rbc_value_json_map_binding(call->stack,call->type,binding) : status;
+}
+static XrtManagedStatus rbc_value_record_map_resolve(void *context, XrtBoundRecordMap *binding) {
+    const RbcMapResolve *call = context;
+    XrtManagedStatus status = rbc_value_plan_set(call->module, call->stack);
+    return status == XRT_MANAGED_OK ? rbc_value_record_map_binding(call->stack, call->type, binding) : status;
+}
+static XrtManagedStatus rbc_value_json_values_resolve(void *context, XrtBoundInlineArray *binding) {
+    const RbcMapResolve *call = context;
+    XrtManagedStatus status = rbc_value_plan_set(call->module,call->stack);
+    if (status != XRT_MANAGED_OK) return status;
+    return call->stack->layout ? xrt_module_layout_inline_array(call->stack->layout,call->type,binding) :
+        xrt_value_image_inline_array(rbc_value_plan_owner(call->stack)->plans,call->type,binding);
+}
+
+static XrtManagedStatus rbc_value_json_map_create(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, const XrtMapLiteral *literal, uint32_t source) {
+    if (literal->count > activation->snapshot_capacity / sizeof(XrtMapJsonValueInput))
+        return XRT_MANAGED_ARGUMENT;
+    XrtMapJsonValueInput *inputs = (XrtMapJsonValueInput *)activation->snapshots;
+    uint32_t operand = 0;
+    for (size_t n = 0; n < literal->count; ++n) {
+        if (operand >= access.count) return XRT_MANAGED_ARGUMENT;
+        uint32_t value = activation->code->arguments[access.first + operand++];
+        XrtManagedStatus status;
+        if (literal->items[n].kind) {
+            const XrtMapBacking *map = NULL;
+            status = rbc_value_map_borrow(module,activation,value,&map);
+            if (status != XRT_MANAGED_OK) return status;
+            inputs[n] = (XrtMapJsonValueInput){.source.spread=map};
+        } else {
+            const XrtStringBacking *key = NULL;
+            status = rbc_value_string_borrow(activation,value,&key);
+            if (status != XRT_MANAGED_OK || operand >= access.count) return XRT_MANAGED_ARGUMENT;
+            value = activation->code->arguments[access.first + operand++];
+            RbcValuePayload payload;
+            status = rbc_value_payload(module,stack,rbc_value_origin(activation,value),&payload);
+            if (status != XRT_MANAGED_OK) return status;
+            if (payload.size != sizeof(inputs[n].value)) return XRT_MANAGED_ARGUMENT;
+            inputs[n] = (XrtMapJsonValueInput){.source.key=key};
+            memcpy(inputs[n].value,payload.address,sizeof(inputs[n].value));
+        }
+    }
+    if (operand != access.count) return XRT_MANAGED_ARGUMENT;
+    const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
+    if (!home) return XRT_MANAGED_ARGUMENT;
+    RbcMapResolve call = {module,stack,home->type};
+    return rbc_value_store_owner(activation,home->first_owner,XRT_MANAGED_OK,
+        xrt_map_json_literal_values_publish(literal,inputs,rbc_value_json_map_resolve,&call,source));
+}
+
+static XrtManagedStatus rbc_value_record_map_create(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, const XrtMapLiteral *literal, uint32_t source) {
+    const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+    if (!home || literal->count > activation->snapshot_capacity / sizeof(XrtMapRecordValueInput))
+        return XRT_MANAGED_ARGUMENT;
+    XrtMapRecordValueInput *inputs = (XrtMapRecordValueInput *)activation->snapshots;
+    uint32_t operand = 0;
+    for (size_t n = 0; n < literal->count; ++n) {
+        if (operand >= access.count) return XRT_MANAGED_ARGUMENT;
+        uint32_t value = activation->code->arguments[access.first + operand++];
+        XrtManagedStatus status;
+        if (literal->items[n].kind) {
+            const XrtMapBacking *map = NULL;
+            status = rbc_value_map_borrow(module, activation, value, &map);
+            if (status != XRT_MANAGED_OK) return status;
+            inputs[n] = (XrtMapRecordValueInput){.source.spread=map};
+        } else {
+            const XrtStringBacking *key = NULL;
+            status = rbc_value_string_borrow(activation, value, &key);
+            if (status != XRT_MANAGED_OK || operand >= access.count) return XRT_MANAGED_ARGUMENT;
+            value = activation->code->arguments[access.first + operand++];
+            RbcValuePayload row;
+            status = rbc_value_payload(module, stack, rbc_value_origin(activation, value), &row);
+            if (status != XRT_MANAGED_OK) return status;
+            if (row.lanes) return XRT_MANAGED_ARGUMENT;
+            inputs[n] = (XrtMapRecordValueInput){.source.key=key, .row=row.address};
+        }
+    }
+    if (operand != access.count) return XRT_MANAGED_ARGUMENT;
+    RbcMapResolve call = {module, stack, home->type};
+    return rbc_value_store_owner(activation, home->first_owner, XRT_MANAGED_OK,
+        xrt_map_record_literal_values_publish(literal, inputs, rbc_value_record_map_resolve, &call, source));
+}
+
 static XrtManagedStatus rbc_value_map_literal(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
     if (!access.index || access.index > module->map_literal_count || !module->map_literals)
         return XRT_MANAGED_ARGUMENT;
     const XrtMapLiteral *literal = &module->map_literals[access.index - 1];
-    bool strings = rbc_value_kind(module, activation->code, access.result) == XRT_VALUE_MAP_STRING_STRING;
+    XrtValueKind kind = rbc_value_kind(module, activation->code, access.result);
+    if (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR)
+        return rbc_value_json_map_create(module,stack,activation,access,literal,source);
+    if (kind == XRT_VALUE_MAP_STRING_RECORD)
+        return rbc_value_record_map_create(module, stack, activation, access, literal, source);
+    bool strings = kind == XRT_VALUE_MAP_STRING_STRING;
     size_t stride = strings ? sizeof(XrtMapStringLiteralInput) : sizeof(XrtMapLiteralInput);
     if (literal->count > activation->snapshot_capacity / stride) return XRT_MANAGED_ARGUMENT;
     XrtMapLiteralInput *inputs = (XrtMapLiteralInput *)activation->snapshots;
@@ -49,6 +156,8 @@ static XrtManagedStatus rbc_value_map_literal(const XrRbcModule *module, XrRbcSt
     const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
     if (!home) return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *made=strings ? xrt_native_map_string_literal_create(literal,string_inputs,source) :
+        kind == XRT_VALUE_MAP_STRING_BOOL ? xrt_native_map_bool_literal_create(literal,inputs,source) :
+        kind == XRT_VALUE_MAP_STRING_F64 ? xrt_native_map_f64_literal_create(literal,inputs,source) :
         xrt_native_map_literal_create(literal,inputs,source);
     return rbc_value_store_owner(activation,home->first_owner,XRT_MANAGED_OK,made);
 }
@@ -110,10 +219,118 @@ static XrtManagedStatus rbc_value_map_edit_local(XrRbcStack *stack, RbcValueActi
     return status;
 }
 
+static XrtManagedStatus rbc_value_json_map_update(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, const uint32_t *args, uint32_t source) {
+    XrtExternalOwner external;
+    XrtPlace place;
+    XrtManagedStatus status = rbc_value_binding_place(module,stack,rbc_value_origin(activation,args[0]),&external,&place,source);
+    const XrLirHomeBinding *binding = rbc_value_binding(activation->code,args[0]);
+    RbcMapResolve resolve = {module,stack,binding->type};
+    XrtMapJsonUpdate update = {.resolve=rbc_value_json_map_resolve,.context=&resolve,
+        .operation=access.index == XR_LIR_MAP_OP_SET ? XRT_MAP_UPDATE_SET :
+            access.index == XR_LIR_MAP_OP_REMOVE ? XRT_MAP_UPDATE_REMOVE : XRT_MAP_UPDATE_CLEAR};
+    if (status == XRT_MANAGED_OK && access.count > 1)
+        status = rbc_value_string_borrow(activation,args[1],&update.key);
+    uint64_t scalar[2];
+    if (status == XRT_MANAGED_OK && access.index == XR_LIR_MAP_OP_SET) {
+        RbcValuePayload payload;
+        status = rbc_value_payload(module,stack,rbc_value_origin(activation,args[2]),&payload);
+        if (status == XRT_MANAGED_OK) {
+            if (payload.size != sizeof(scalar)) return XRT_MANAGED_ARGUMENT;
+            memcpy(scalar,payload.address,sizeof(scalar));
+            update.scalar = scalar;
+        }
+    }
+    if (status != XRT_MANAGED_OK) return status;
+    XrRbcRegister *result = access.result ? rbc_value_register(stack,activation,access.result) : NULL;
+    if (access.result && !result) return XRT_MANAGED_ARGUMENT;
+    bool removed = false;
+    status = xrt_map_json_update_place(place,&update,&removed);
+    if (status == XRT_MANAGED_OK && result) result->bits = removed;
+    return status;
+}
+
+static XrtManagedStatus rbc_value_map_from_arrays(RbcValueActivation *activation, XrRbcValueAccess access,
+    const uint32_t *args, XrtValueKind kind, uint32_t source) {
+    const XrtManagedHeader *vectors[2] = {0};
+    for (uint32_t a = 0; a < 2; ++a) {
+        RbcValueOrigin origin = rbc_value_origin(activation,args[a]);
+        if (!origin.activation) return XRT_MANAGED_ARGUMENT;
+        const XrLirValueHome *home = rbc_value_home(origin.activation->code,origin.value);
+        XrtManagedStatus status = rbc_value_borrow_header(origin, home, &vectors[a]);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    const XrLirValueHome *result = rbc_value_home(activation->code,access.result);
+    XrtManagedHeader *made = kind == XRT_VALUE_MAP_STRING_F64 ?
+        xrt_native_map_f64_from_arrays(vectors[0],vectors[1],source) : kind == XRT_VALUE_MAP_STRING_BOOL ?
+        xrt_native_map_bool_from_arrays(vectors[0],vectors[1],source) :
+        xrt_native_map_string_from_arrays(vectors[0],vectors[1],source);
+    return rbc_value_store_owner(activation,result->first_owner,XRT_MANAGED_OK,made);
+}
+
+static XrtManagedStatus rbc_value_record_map_set(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, const uint32_t *args, uint32_t source) {
+    if (access.index != XR_LIR_MAP_OP_SET) return XRT_MANAGED_ARGUMENT;
+    const XrLirHomeBinding *binding = rbc_value_binding(activation->code, args[0]);
+    if (binding->kind != XR_LIR_HOME_BINDING_LOCAL) return XRT_MANAGED_ARGUMENT;
+    XrtExternalOwner external;
+    XrtPlace place;
+    XrtManagedStatus status = rbc_value_binding_place(module, stack, rbc_value_origin(activation, args[0]), &external, &place, source);
+    const XrtStringBacking *key = NULL;
+    RbcValuePayload row;
+    if (status == XRT_MANAGED_OK) status = rbc_value_string_borrow(activation, args[1], &key);
+    if (status == XRT_MANAGED_OK) status = rbc_value_payload(module, stack, rbc_value_origin(activation, args[2]), &row);
+    if (status != XRT_MANAGED_OK) return status;
+    if (row.lanes) return XRT_MANAGED_ARGUMENT;
+    XrtBoundRecordMap exact = {0};
+    status = rbc_value_record_map_binding(stack, binding->type, &exact);
+    return status == XRT_MANAGED_OK ?
+        xrt_map_record_set_value(place, &exact, key, row.address) : status;
+}
+
 static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     const uint32_t *args=rbc_value_arguments(activation->code,access);
     bool mutate=access.index==XR_LIR_MAP_OP_SET || access.index==XR_LIR_MAP_OP_REMOVE || access.index==XR_LIR_MAP_OP_CLEAR;
+    if (access.index == XR_LIR_MAP_OP_NEW) {
+        XrtValueKind kind = rbc_value_kind(module,activation->code,access.result);
+        if (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR)
+            return rbc_value_json_map_create(module,stack,activation,access,&(const XrtMapLiteral){0},source);
+        if (kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64)
+            return rbc_value_map_from_arrays(activation,access,args,kind,source);
+    }
+    if (mutate && rbc_value_kind(module,activation->code,args[0]) == XRT_VALUE_MAP_STRING_JSON_SCALAR)
+        return rbc_value_json_map_update(module,stack,activation,access,args,source);
+    if (mutate && rbc_value_kind(module, activation->code, args[0]) == XRT_VALUE_MAP_STRING_RECORD)
+        return rbc_value_record_map_set(module, stack, activation, access, args, source);
+    XrtValueKind mutable_kind = mutate ? rbc_value_kind(module, activation->code, args[0]) : XRT_VALUE_UNIT;
+    if (mutable_kind == XRT_VALUE_MAP_STRING_STRING ||
+        mutable_kind == XRT_VALUE_MAP_STRING_BOOL || mutable_kind == XRT_VALUE_MAP_STRING_F64) {
+        bool floating = mutable_kind == XRT_VALUE_MAP_STRING_F64;
+        XrtExternalOwner external;
+        XrtPlace place;
+        XrtManagedStatus status = rbc_value_binding_place(module, stack,
+            rbc_value_origin(activation, args[0]), &external, &place, source);
+        const XrtStringBacking *key = NULL;
+        if (status == XRT_MANAGED_OK) status = rbc_value_string_borrow(activation, args[1], &key);
+        if (status != XRT_MANAGED_OK) return status;
+        if (mutable_kind == XRT_VALUE_MAP_STRING_STRING) {
+            const XrtStringBacking *value = NULL;
+            status = rbc_value_string_borrow(activation, args[2], &value);
+            if (status == XRT_MANAGED_OK)
+                xrt_native_map_string_set_local(place, key, value, source);
+            return status;
+        }
+        XrRbcRegister *value = rbc_value_register(stack, activation, args[2]);
+        if (!value || (!floating && value->bits > 1)) return XRT_MANAGED_ARGUMENT;
+        if (floating) {
+            int64_t bits;
+            memcpy(&bits, &value->bits, sizeof(bits));
+            xrt_native_map_f64_set_local(place, key, bits, source);
+        } else
+            xrt_native_map_bool_set_local(place, key, value->bits == 1, source);
+        return XRT_MANAGED_OK;
+    }
     const XrtBackingTypes *types=NULL;
     if (access.index==XR_LIR_MAP_OP_NEW || mutate) {
         XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source),&types);
@@ -152,7 +369,35 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
         if (map->length>INT64_MAX) return XRT_MANAGED_OVERFLOW;
         result->bits=map->length; return XRT_MANAGED_OK;
     }
-    if (access.index==XR_LIR_MAP_OP_DISPLAY || xr_lir_map_snapshot_element(access.index)) {
+    if (xr_lir_map_reads_position(access.index)) {
+        const XrLirValueHome *receiver = rbc_value_home(activation->code, args[0]);
+        XrRbcRegister *ordinal = rbc_value_register(stack, activation, args[1]);
+        XrtBoundJsonMap binding = {0};
+        if (!ordinal) return XRT_MANAGED_ARGUMENT;
+        status = rbc_value_json_map_binding(stack, receiver->type, &binding);
+        if (status != XRT_MANAGED_OK) return status;
+        int64_t position;
+        memcpy(&position, &ordinal->bits, sizeof(position));
+        if (access.index == XR_LIR_MAP_OP_VALUE_AT) {
+            RbcValuePayload payload;
+            status = rbc_value_payload(module, stack, (RbcValueOrigin){activation, access.result}, &payload);
+            return status == XRT_MANAGED_OK ?
+                xrt_map_json_at(map, binding.element, position, NULL, payload.address) : status;
+        }
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+        XrtManagedHeader *key = NULL;
+        status = xrt_map_json_at(map, binding.element, position, &key, NULL);
+        return rbc_value_store_owner(activation, home->first_owner, status, key);
+    }
+    if (access.index==XR_LIR_MAP_OP_VALUES &&
+        rbc_value_kind(module,activation->code,args[0]) == XRT_VALUE_MAP_STRING_JSON_SCALAR) {
+        const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
+        RbcMapResolve call = {module,stack,home->type};
+        const XrtMapValuesResolver resolver = {rbc_value_json_values_resolve,&call};
+        return rbc_value_store_owner(activation,home->first_owner,XRT_MANAGED_OK,
+            xrt_map_json_values_publish(&map->managed,&resolver,source));
+    }
+    if (access.index==XR_LIR_MAP_OP_DISPLAY || xr_lir_map_is_snapshot(access.index)) {
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
         XrtMapProjection projection=access.index==XR_LIR_MAP_OP_DISPLAY ? XRT_MAP_DISPLAY :
             access.index==XR_LIR_MAP_OP_KEYS ? XRT_MAP_KEYS : XRT_MAP_VALUES;
@@ -194,8 +439,16 @@ static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stac
     }
     if (!key) return XRT_MANAGED_ARGUMENT;
     if (rbc_value_kind(module, activation->code, args[0]) == XRT_VALUE_MAP_STRING_STRING) {
-        if (access->index != XR_LIR_MAP_OP_GET) return XRT_MANAGED_ARGUMENT;
         const XrLirValueHome *home = rbc_value_home(activation->code, access->result);
+        if (access->index == XR_LIR_MAP_OP_INDEX) {
+            bool found = false;
+            XrtManagedHeader *made = NULL;
+            XrtManagedStatus status = xrt_map_string_get(map, key, &found, &made);
+            if (status != XRT_MANAGED_OK) return status;
+            *missing = !found;
+            return found ? rbc_value_store_owner(activation, home->first_owner, XRT_MANAGED_OK, made) : XRT_MANAGED_OK;
+        }
+        if (access->index != XR_LIR_MAP_OP_GET) return XRT_MANAGED_ARGUMENT;
         *missing = false;
         bool found = false;
         XrtManagedHeader *made = NULL;
@@ -203,11 +456,65 @@ static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stac
         return rbc_value_store_nullable(activation, home, status, made);
     }
 
+    if (rbc_value_kind(module, activation->code, args[0]) == XRT_VALUE_MAP_STRING_RECORD) {
+        if (access->index != XR_LIR_MAP_OP_INDEX) return XRT_MANAGED_ARGUMENT;
+        const XrLirValueHome *map_home = rbc_value_home(activation->code, args[0]);
+        XrtBoundRecordMap binding = {0};
+        XrtManagedStatus status = rbc_value_record_map_binding(stack, map_home->type, &binding);
+        if (status != XRT_MANAGED_OK) return status;
+        const void *row = NULL;
+        status = xrt_map_record_at(map, binding.element, key, &row);
+        if (status != XRT_MANAGED_OK) return status;
+        *missing = !row;
+        return row ? rbc_value_inline_replace(module, stack, (RbcValueOrigin){activation, access->result}, row) :
+            XRT_MANAGED_OK;
+    }
+
+    if (rbc_value_kind(module,activation->code,args[0]) == XRT_VALUE_MAP_STRING_JSON_SCALAR) {
+        const XrLirValueHome *map_home = rbc_value_home(activation->code,args[0]);
+        XrtBoundJsonMap binding = {0};
+        XrtManagedStatus status = rbc_value_json_map_binding(stack,map_home->type,&binding);
+        if (status != XRT_MANAGED_OK) return status;
+        bool found = false;
+        if (access->index == XR_LIR_MAP_OP_CONTAINS) {
+            XrRbcRegister *result = rbc_value_register(stack,activation,access->result);
+            if (!result) return XRT_MANAGED_ARGUMENT;
+            status = xrt_map_json_get(map,binding.element,key,NULL,&found);
+            if (status == XRT_MANAGED_OK) result->bits = found;
+        } else {
+            RbcValuePayload payload;
+            status = rbc_value_payload(module,stack,(RbcValueOrigin){activation,access->result},&payload);
+            if (status != XRT_MANAGED_OK) return status;
+            if (access->index == XR_LIR_MAP_OP_GET) {
+                const XrLirValueHome *home = rbc_value_home(activation->code,access->result);
+                const XrtValueImageType *type = &activation->image->types[home->type - 1];
+                memset(payload.address, 0, payload.size);
+                status = xrt_map_json_get(map,binding.element,key,payload.address+type->nullable_payload,&found);
+                if (status == XRT_MANAGED_OK) payload.address[type->nullable_tag] = (uint8_t)found;
+            } else {
+                status = xrt_map_json_get(map,binding.element,key,payload.address,&found);
+            }
+        }
+        *missing = access->index == XR_LIR_MAP_OP_INDEX && !found;
+        return status;
+    }
+
     /* Admission proved a live scalar Map; probe it with the same inline
      * lookup generated C uses. */
     int64_t value = 0;
-    bool found = xrt_map_lookup_i64(&map->managed, key, &value);
+    bool found = false;
+    XrtValueKind kind = rbc_value_kind(module, activation->code, args[0]);
+    bool boolean = kind == XRT_VALUE_MAP_STRING_BOOL;
     XrtManagedStatus status = XRT_MANAGED_OK;
+    if (boolean) {
+        bool bit = false;
+        status = xrt_map_bool_get(map, key, &bit, &found);
+        if (status != XRT_MANAGED_OK) return status;
+        value = bit;
+    } else if (kind == XRT_VALUE_MAP_STRING_F64) {
+        status = xrt_map_f64_get_bits(map, key, &value, &found);
+        if (status != XRT_MANAGED_OK) return status;
+    } else found = xrt_map_lookup_i64(&map->managed, key, &value);
     *missing = access->index == XR_LIR_MAP_OP_INDEX && !found;
     if (*missing) return XRT_MANAGED_OK;
     if (access->index == XR_LIR_MAP_OP_GET) {
@@ -218,7 +525,8 @@ static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stac
         const XrtValueImageType *type = &activation->image->types[home->type - 1];
         memset(payload.address, 0, payload.size);
         payload.address[type->nullable_tag] = (uint8_t)found;
-        memcpy(payload.address + type->nullable_payload, &value, sizeof(value));
+        if (boolean) payload.address[type->nullable_payload] = (uint8_t)value;
+        else memcpy(payload.address + type->nullable_payload, &value, sizeof(value));
     } else {
         XrRbcRegister *result = rbc_value_register(stack, activation, access->result);
         if (!result) return XRT_MANAGED_ARGUMENT;

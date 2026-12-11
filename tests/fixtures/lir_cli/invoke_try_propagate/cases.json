@@ -1,4 +1,29 @@
 {
+  "late_string_cell": {
+    "exit": 0,
+    "stdout": "before cell\nearly\nstart\nstart!\nlate\nstart\nstart!\n",
+    "stderr": ""
+  },
+  "late_string_cell_invoke": {
+    "exit": 0,
+    "stdout": "caught\nold\nold!\nold!!\npropagated\ncaught last use\ncompleted\n",
+    "stderr": ""
+  },
+  "late_string_cell_invoke_panic": {
+    "exit": 1,
+    "stdout": "last!\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Rejected\n"
+  },
+  "late_string_cell_loop": {
+    "exit": 0,
+    "stdout": "again!\nagain!\n",
+    "stderr": ""
+  },
+  "late_string_cell_panic": {
+    "exit": 1,
+    "stdout": "held!\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
   "success": {
     "exit": 0,
     "stdout": "entered\nleaf:value\nrelay:value\nouter:value\n20\nleaf:unit\nrelay:unit\nouter:unit\nfinished\n",
@@ -14,14 +39,43 @@
     "stdout": "entered\nleaf:unit\n",
     "stderr": "[Uncaught Panic] E0446: try! failed: TransferError.Stopped(71)\n"
   },
+  "closure_direct": {
+    "exit": 0,
+    "stdout": "42\ncaught\n",
+    "stderr": ""
+  },
+  "nonescaping_scalar_callback": {
+    "exit": 0,
+    "stdout": "12\ntrue\n11\ntrue\n",
+    "stderr": ""
+  },
+  "nonescaping_scalar_callback_suspending_receiver": {
+    "lowering_error": ":12:5: INVOKE is not supported by LIR lowering yet"
+  },
+  "state_closure_managed_error": {
+    "exit": 0,
+    "stdout": "retained-1-\u754c\nretained-2-\u754c\n2\n",
+    "stderr": ""
+  },
+  "state_closure_suspending_body": {
+    "lowering_error": ":11:1: throwing State callback needs a verified synchronous frame is not supported by LIR lowering yet"
+  },
+  "state_closure_suspending_caller": {
+    "lowering_error": ":12:1: throwing State callback needs a verified synchronous frame is not supported by LIR lowering yet"
+  },
+  "state_closure_suspending_creator": {
+    "lowering_error": ":12:11: throwing State callback needs a verified synchronous frame is not supported by LIR lowering yet"
+  },
   "missing_try": {
-    "source_error": ":4:12: error: E0330: throwing call requires try or a try body"
+    "exit": 0,
+    "stdout": "leaf:value\n17\n",
+    "stderr": ""
   },
   "outside_declared_error": {
-    "source_error": ":4:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
+    "source_error": ":4:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `TransferError`)"
   },
   "other_nominal_owner": {
-    "source_error": ":5:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
+    "source_error": ":5:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `TransferError`)"
   },
   "result": {
     "exit": 0,
@@ -33,12 +87,108 @@
     "stdout": "1\n2\n3\n3\nbody\n3\n0\nbody\n1\n8\ntrue\ntrue\n3\n2\nbody\n",
     "stderr": ""
   },
+  "enum_argument": {
+    "exit": 0,
+    "stdout": "first\ndelimiter\nselection\nlast\n,\n43\nfirst\ndelimiter\nselection\nlast\nauto\ncaught\nauto\n11\n",
+    "stderr": ""
+  },
+  "enum_owned_argument": {
+    "exit": 0,
+    "stdout": "local\nlocal\n3\none\none\noutside\ndefault\n",
+    "stderr": ""
+  },
+  "enum_owned_multi_payload": {
+    "lowering_error": ":15:1: INVOKE is not supported by LIR lowering yet"
+  },
+  "enum_indirect_argument": {
+    "lowering_error": ":19:1: throwing callable parameter or success carrier is not supported by LIR lowering yet"
+  },
+  "enum_default_result": {
+    "exit": 0,
+    "stdout": "explicit-first\nexplicit-reject\ndefault-delimiter\ndefault-tail\n;\n42\nexplicit-first\nexplicit-delimiter\nexplicit-tail\nauto\n43\nexplicit-first\nexplicit-reject\ndefault-delimiter\ndefault-tail\n;\ncaught\n42\n",
+    "stderr": ""
+  },
+  "enum_default_owned_result": {
+    "exit": 0,
+    "stdout": "request\ndefault\ndefault-old\ncaller-old\nrequest\ndefault\n3\ncaller-old\n2\ncaller-old\n2\nsource\nfieldless\n",
+    "stderr": ""
+  },
+  "enum_default_wide_result": {
+    "lowering_error": ":20:1: INVOKE is not supported by LIR lowering yet"
+  },
+  "enum_throwing_result": {
+    "lowering_error": ":10:11: INVOKE is not supported by LIR lowering yet"
+  },
+  "rune_default_result": {
+    "exit": 0,
+    "stdout": "request\ndefault\n\ud83d\ude42\nexplicit\n\udbff\udfff\nrequest\ndefault\n\ud83d\ude42\ncaught\n",
+    "stderr": ""
+  },
+  "csv_state_identity": {
+    "exit": 0,
+    "stdout": "1\n0\nhead\n1\n9\nnext\n0\n",
+    "stderr": ""
+  },
+  "csv_string_ref_error": {
+    "exit": 0,
+    "stdout": "old!\nold\nold!\nold!!\n",
+    "stderr": ""
+  },
+  "string_ref_panic": {
+    "exit": 1,
+    "stdout": "old!\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "string_ref_suspension": {
+    "lowering_error": ":10:5: INVOKE is not supported by LIR lowering yet"
+  },
+  "string_ref_alias": {
+    "source_error": ":8:29: error: ref arguments of one call must not alias"
+  },
+  "string_ref_task": {
+    "source_error": ":5:0: error: go argument access mode is not admitted"
+  },
+  "rune_throwing_result": {
+    "exit": 0,
+    "stdout": "\ud83d\ude42\nfieldless\n\udbff\udfff\nreported\nname\n\udbff\udfff\n",
+    "stderr": ""
+  },
+  "rune_throwing_panic": {
+    "exit": 1,
+    "stdout": "entered\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
   "cleanup": {
     "exit": 0,
     "stdout": "cleanup\n7\ncleanup\ntrue\n",
     "stderr": ""
   },
   "wrong_bound": {
-    "source_error": ":9:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
+    "source_error": ":9:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `json.ParseError`)"
+  },
+  "byte_array_ref": {
+    "exit": 0,
+    "stdout": "2\n1\n90\nexpected\n1\n90\nshared-expected\n2\n81\ndone\n2\ndone\nlast-expected\ndone\n2\n90\nsuccess-expected\n2\n90\n",
+    "stderr": ""
+  },
+  "held_edge_retirement": {
+    "exit": 0,
+    "stdout": "7\n10\naaa\ncaught\n",
+    "stderr": ""
+  },
+  "array_operands": {
+    "exit": 0,
+    "stdout": "7\n7\n41\n7\nread rejected\n7\nwrite rejected\n41\n7\n",
+    "stderr": ""
+  },
+  "record_operands": {
+    "exit": 0,
+    "stdout": "second\ntrue\nfirst\n",
+    "stderr": ""
+  },
+  "sum_operands": {
+    "exit": 0,
+    "stdout": "second\ntrue\n雪\ntrue\n绿\n",
+    "stderr": ""
   }
 }

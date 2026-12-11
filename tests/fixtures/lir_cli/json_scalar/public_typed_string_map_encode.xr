@@ -1,0 +1,46 @@
+struct Report {
+    words: Map<string, string>
+    code: i64
+}
+
+fn verify(suffix: string) {
+    const words: Map<string, string> = {"z": "true", "雪": "made-" + suffix, "": "orange"}
+    const keys = words.keys()
+    print(keys[0])
+    print(keys[1])
+    print(keys[2] == "")
+
+    const value = JSON.value<Map<string, string>>(words)
+    const original = JSON.asObject(value)!
+    var edited = original
+    edited.set("雪", "edited")
+    edited.set("new", "entry")
+    print(JSON.isString(original["z"]))
+    print(JSON.decode<bool>(original["z"]) == null)
+    print(JSON.decode<string>(original["雪"])!)
+    print(JSON.containsPath(original, ["new"]))
+    print(JSON.decode<string>(edited["雪"])!)
+    print(words.get("雪")!)
+}
+
+fn stringifyWords(words: Map<string, string>) {
+    print(try! JSON.stringify(words))
+}
+
+fn stringifyEmpty() {
+    const empty: Map<string, string> = {}
+    print(try! JSON.stringify(empty))
+}
+
+fn stringifyReport(words: Map<string, string>) {
+    print(try! JSON.stringify(Report{words: words, code: 6}))
+}
+
+fn useMaps() {
+    verify("text")
+    const words: Map<string, string> = {"z": "true", "雪": "made-text", "": "orange"}
+    stringifyWords(words)
+    stringifyEmpty()
+    stringifyReport(words)
+}
+useMaps()

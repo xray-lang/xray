@@ -1,0 +1,29 @@
+class Holder {
+    marker: i64
+    items: Array<i64>
+
+    init(values: Array<i64>) {
+        this.marker = 37
+        this.items = values
+    }
+}
+
+fn replaceBeforeSet(holder: Holder) -> i64 {
+    holder.items = [41, 42]
+    return -3
+}
+
+var original = [3, 7]
+const holder = Holder(original)
+const alias = holder
+const snapshot = alias.items
+holder.items[0] = -5
+print(original[0])
+print(snapshot[0])
+print(alias.items[0])
+
+alias.items[1] = replaceBeforeSet(holder)
+print(holder.items[0])
+print(holder.items[1])
+print(snapshot[1])
+print(holder.marker)

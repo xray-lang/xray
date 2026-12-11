@@ -35,6 +35,7 @@
 #define XR_ERR_SYN_UNCLOSED_BRACKET 206
 #define XR_ERR_SYN_INVALID_ASSIGN 207
 #define XR_ERR_SYN_EFFECTLESS_STMT 208
+#define XR_ERR_SYN_TRY_FORM 209
 
 /* ---- Compile errors (E03xx, 301-319) ---- */
 #define XR_ERR_CMP_UNDEFINED_VAR 301
@@ -67,7 +68,6 @@
 #define XR_ERR_ANALYZE_UNION_CONVERSION 329
 
 /* ---- Error-signature diagnostics (E03xx, 330-349) ---- */
-#define XR_ERR_ANALYZE_TRY_REQUIRED 330
 #define XR_ERR_ANALYZE_UNDECLARED_ERROR 331
 #define XR_ERR_ANALYZE_ERROR_OVERRIDE 332
 #define XR_ERR_ANALYZE_ERASED_THROWS 333
@@ -257,6 +257,10 @@
 #define XR_ERR_CORO_CHANNEL_CLOSED 702
 #define XR_ERR_CORO_LIMIT_EXCEEDED 703
 #define XR_ERR_CORO_BLOCKING_EXHAUSTED 704
+/* A `go` statement dropped the handle of a task whose error type is not
+ * Never, so the error could reach no observer. Binding and awaiting it,
+ * starting it in a scope, or writing `_ = go` answers for the error. */
+#define XR_ERR_CORO_DISCARDED_ERROR 705
 
 /* ---- Removed-syntax errors (E08xx) ---- */
 #define XR_ERR_SYN_RETURN_MULTI_REMOVED 801

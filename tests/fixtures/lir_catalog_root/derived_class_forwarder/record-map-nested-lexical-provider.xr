@@ -1,0 +1,29 @@
+var seen: i64 = 0
+
+fn label() -> string {
+    seen = seen * 10 + 1
+    return "竹"
+}
+
+fn revision() -> i64 {
+    seen = seen * 10 + 2
+    return 9
+}
+
+export struct Item {
+    count: i64
+    label: string = label()
+}
+
+export struct Report {
+    entries: Map<string, Item>
+    tail: i64
+    revision: i64 = revision()
+}
+
+export fn defaults() -> i64 { return seen }
+
+export fn report(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> Report {
+    return JSON.parse<Report>(unknown: policy, text: text)
+}

@@ -1,0 +1,25 @@
+import {Envelope, readNested, recordText, observedTrace} from "./generic-forward"
+
+fn verify() {
+    const empty = try! readNested<Envelope>(recordText("{\"seal\":1}"))
+    print(empty.branch == null)
+    print(observedTrace())
+    const omitted = try! readNested<Envelope>(recordText("{\"branch\":{\"marker\":2},\"seal\":3}"))
+    print(omitted.branch?.item == null)
+    print(observedTrace())
+    const explicitNull = try! readNested<Envelope>(recordText("{\"branch\":{\"marker\":2,\"item\":null},\"seal\":3}"))
+    print(explicitNull.branch?.item == null)
+    print(observedTrace())
+    const text = "{\"seal\":8,\"branch\":{\"item\":{\"title\":\"a\",\"extra\":true},\"marker\":4}}"
+    const present = try! readNested<Envelope>(text: recordText(text))
+    print(present.branch?.item?.title ?? "missing")
+    print(observedTrace())
+    const wrong = "{\"branch\":{\"item\":{\"title\":\"b\"},\"marker\":5},\"seal\":false}"
+    try { readNested<Envelope>(recordText(wrong)) }
+    catch (error: JSON.ParseError) { print(error) }
+    print(observedTrace())
+    try { readNested<Envelope>(unknown: JSON.UnknownFields.Reject, text: recordText(text)) }
+    catch (error: JSON.ParseError) { print(error) }
+    print(observedTrace())
+}
+verify()

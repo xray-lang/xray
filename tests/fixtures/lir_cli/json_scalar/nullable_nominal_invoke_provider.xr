@@ -1,0 +1,50 @@
+export enum SelectionError { Invalid }
+export struct Counter { value: i64 }
+export struct Labels { first: string; second: string }
+export struct Document { label: string; payload: JSON.Value }
+
+@derive(JSON)
+export class Parcel {
+    label: string
+    index: i64
+
+    init(index: i64, label: string) {
+        constructions += 1
+        this.label = label + "!"
+        this.index = index
+    }
+}
+
+var constructions = 0
+
+export fn constructionCount() -> i64 { return constructions }
+
+export fn counter(index: i64) throws(SelectionError) -> Counter? {
+    if (index < 0) { throw SelectionError.Invalid }
+    if (index == 0) { return null }
+    return Counter{value: index}
+}
+
+export fn labels(index: i64) throws(SelectionError) -> Labels? {
+    if (index < 0) { throw SelectionError.Invalid }
+    if (index == 0) { return null }
+    return Labels{first: "早", second: "雪"}
+}
+
+export fn parcel(index: i64) throws(SelectionError) -> Parcel? {
+    if (index < 0) { throw SelectionError.Invalid }
+    if (index == 0) { return null }
+    return Parcel(index, "归")
+}
+
+export fn requireValue(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> JSON.Value {
+    return JSON.require<JSON.Value>(root, path)
+}
+
+export fn findDocument(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Document? {
+    return JSON.require<Document?>(root, path)
+}
+
+export fn findParcel(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Parcel? {
+    return JSON.require<Parcel>(root, path)
+}

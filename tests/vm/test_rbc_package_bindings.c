@@ -56,10 +56,10 @@ static void retire_code(XrRbcCodeOwner *code) {
     xr_free(program);
 }
 
-static TestProgram *package_program(XrRbcCodeLease provider, uint32_t binding, bool initialize) {
+static TestProgram *package_program(XrRbcCodeLease provider, uint32_t binding, bool initialize, bool pinned) {
     TestProgram *program = xr_calloc(1, sizeof(*program));
     CHECK(program);
-    XrRbcPackageI64Entry result[] = {{.bridge = fixture_double, .main_only = true}};
+    XrRbcPackageI64Entry result[] = {{.bridge = fixture_double, .main_only = !pinned, .pinned_only = pinned}};
     XrRbcPackageI64Bindings *table = NULL;
     CHECK(xr_rbc_package_i64_bindings_new(result, 1, provider, &table) == XR_RBC_OK);
     result[0] = (XrRbcPackageI64Entry){0};
@@ -96,14 +96,14 @@ static void check_raw_package(void) {
     CHECK(xr_rbc_package_i64_bindings_new(&invalid_entry, 1, lease, &invalid) == XR_RBC_INVALID);
     CHECK(!invalid && provider.references == 1);
 
-    TestProgram *program = package_program(lease, 1, true);
+    TestProgram *program = package_program(lease, 1, true, false);
     reject(&program->module, program->owner.locations);
     xr_rbc_code_owner_release(&program->owner);
-    program = package_program(lease, 0, false);
+    program = package_program(lease, 0, false, false);
     reject(&program->module, program->owner.locations);
     xr_rbc_code_owner_release(&program->owner);
 
-    program = package_program(lease, 0, true);
+    program = package_program(lease, 0, true, false);
     XrRbcCtfeRequest ctfe = {.functions = &program->entry, .function_count = 1,
         .locations = program->owner.locations, .code_words = 3, .memory_bytes = 4096, .fuel = 10};
     XrRbcCtfeOutcome ctfe_result = {0};
@@ -134,6 +134,21 @@ static void check_raw_package(void) {
         xr_rbc_outcome_bits(outcome, &bits) && bits == (uint64_t)(-42));
     CHECK(xr_rbc_execution_free(&execution) == XR_OS_IO_OK && !execution);
     CHECK(!provider.references && provider.removed);
+    xr_rbc_outcome_free(&outcome);
+
+    /* A binding for a pinned-thread function also runs on the main thread. */
+    PackageProvider pinned_provider = {.references = 1};
+    program = package_program((XrRbcCodeLease){&pinned_provider, provider_retain, provider_release}, 0, true, true);
+    CHECK(xr_rbc_module_prepare(&program->module, 0, NULL, 0,
+        program->owner.locations, &execution) == XR_RBC_OK);
+    provider_release(&pinned_provider);
+    xr_rbc_code_owner_release(&program->owner);
+    outcome = xr_rbc_execution_run(execution);
+    bits = 0;
+    CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK &&
+        xr_rbc_outcome_bits(outcome, &bits) && bits == (uint64_t)(-42));
+    CHECK(xr_rbc_execution_free(&execution) == XR_OS_IO_OK && !execution);
+    CHECK(!pinned_provider.references && pinned_provider.removed);
     xr_rbc_outcome_free(&outcome);
 }
 

@@ -25,7 +25,10 @@
  *   thread. With one processor and no
  *   foreign loop the entry runs every task; otherwise it runs only the root
  *   and main-domain tasks and lends its processor out whenever it has none
- *   of those to run.
+ *   of those to run. A pinned task has a thread of its own, which takes a
+ *   processor for its steps and gives it back while the task waits. No
+ *   thread starts on a pinned thread, whose foreign code may have changed
+ *   what a new thread inherits: the monitor starts it instead.
  */
 
 enum { SCHED_TIMER_POLL_NS = 1000000 };
@@ -39,6 +42,9 @@ enum { SCHED_MONITOR_DEEP = 1u, SCHED_MONITOR_CALLS = 2u, SCHED_MONITOR_PARKED =
  * while work waits and no processor is free, the monitor puts one more
  * processor into circulation for it, at most one per base processor. */
 #define SCHED_LONG_NS UINT64_C(10000000)
+/* A core whose processor count follows the CPU limit has the monitor read
+ * the limit again this often. */
+#define SCHED_QUOTA_NS UINT64_C(1000000000)
 /* A task still running this long after its cancellation was requested is
  * reported once, with where it started. */
 #define SCHED_CANCEL_REPORT_NS UINT64_C(100000000)
@@ -155,6 +161,11 @@ typedef struct XrtRunner {
     _Atomic(uint32_t) steps;
     /* The id of the task whose step runs, 0 between steps. */
     _Atomic(uint32_t) task_id;
+    /* What the program-alive report shows of the latest task this runner
+     * ran, written as it names the task: its name, and its start source with
+     * the name's length above bit 32 and RUNNER_TASK_FOREGROUND above that. */
+    const char *_Atomic task_name;
+    _Atomic(uint64_t) task_label;
     uint32_t steps_seen;
     uint64_t steps_since;
     bool long_counted;
@@ -177,6 +188,13 @@ typedef struct XrtRunner {
      * uses the root's. */
     XrtManagedRoot *frames;
     XrOsFileMetadataOwner metadata;
+    /* A pinned runner runs only its own task, which it keeps a reference
+     * to, and ends with it. Under the lock: its task, whether that task is
+     * ready, and whether the thread has ended and waits for the monitor to
+     * join it; while it has its task, the next such runner. */
+    bool pinned, pinned_ready, pinned_ended;
+    XrtTask *pinned_task;
+    struct XrtRunner *pinned_next;
 } XrtRunner;
 
 struct XrtMainHost;
@@ -187,23 +205,38 @@ struct XrtSchedCore {
     xr_lock_t lock;
     _Atomic(uint64_t) owner;
     /* Parked spare threads wait on spare, threads that want a processor
-     * back on returning, the monitor on monitor and the exhaustion report
-     * on report, each under events, a leaf mutex its signallers also take. */
+     * back on returning, the monitor on monitor, the exhaustion report on
+     * report and the joiners of a Thread on joined, each under events, a
+     * leaf mutex its signallers also take. */
     xr_mutex_t events;
-    xr_cond_t spare, returning, monitor, report;
+    xr_cond_t spare, returning, monitor, report, joined;
     xr_thread_t monitor_thread;
     uint64_t monitor_sleep_ns;
+    /* Hosted registrations that can still deliver an external wake. */
+    size_t external_waits;
+    struct XrtResolveService *resolver;
+    struct XrtConnectService *connect;
+    struct XrtAcceptShard *acceptors;
     /* proc_count base processors, then as many overflow ones while there
-     * are two or more. An overflow processor circulates only while a long
-     * computation holds a base one; proc_live counts those circulating. */
+     * are two or more. proc_quota base processors circulate, all of them
+     * unless the count follows a CPU limit that allows fewer. An overflow
+     * processor circulates only while a long computation holds a base one;
+     * proc_live counts every processor circulating. */
     XrtProc *procs;
-    unsigned proc_count, proc_total;
+    unsigned proc_count, proc_total, proc_quota;
     _Atomic(unsigned) proc_live;
     /* Overflow processors out of circulation, under the lock, and how many
      * circulating ones their holders should retire at their next turn. */
     XrtProc *overflow_spare;
     unsigned overflow_live, overflow_peak;
     _Atomic(unsigned) overflow_excess;
+    /* Likewise for the CPU limit: base processors it keeps out of
+     * circulation, under the lock, and how many circulating ones their
+     * holders should withhold at their next turn. The monitor last read the
+     * limit at quota_read_ns. */
+    _Atomic(unsigned) quota_excess;
+    XrtProc *quota_spare;
+    uint64_t quota_read_ns;
     /* Steps the monitor found running past SCHED_LONG_NS, counted once each. */
     uint64_t long_steps;
     /* Under the lock: running tasks whose cancellation was requested, copied
@@ -229,6 +262,9 @@ struct XrtSchedCore {
     _Atomic(unsigned) wanted;
     /* Tasks in the shared queue: written under the lock, read anywhere. */
     _Atomic(unsigned) shared;
+    /* Each queue entry is one borrowing batch, independent of Task records. */
+    struct XrtBatch *batch_first, *batch_last;
+    _Atomic(bool) batch_ready;
     /* Sleeping runners keep their processor. A producer wakes one only when
      * nobody spins; a spinner that finds work wakes the next. */
     xr_mutex_t idle_lock;
@@ -258,6 +294,9 @@ struct XrtSchedCore {
     XrtRunner entry;
     uint64_t entry_thread;
     const XrtTask *entry_until;
+    /* A producer outside the scheduler can wake a parked task or root.
+     * Keep its registration through producer retirement, even after wake. */
+    XrtExternalWait *owned_external_waits;
     XrtRunner *workers;
     struct XrtMainHost *host;
     XrtExecutionFailure failure;
@@ -270,8 +309,25 @@ struct XrtSchedCore {
      * where they look for a free one before they wait. */
     unsigned started, calls_out, spares, spare_wakes, parking, limit;
     bool loaned, failed, monitor_started;
+    /* Pinned runners, under the lock: their threads, which the thread limit
+     * does not count; how many have a ready task; those whose thread the
+     * monitor still has to start; how many ended and await its join; and
+     * worker starts that a pinned thread left to it. The runners that have
+     * a task are listed apart, so a task record needs no room for one. */
+    unsigned pinned_threads, pinned_ready, pinned_ended, starts_owed;
+    XrtRunner *pinned_starting, *pinned_live;
 };
 _Static_assert(offsetof(XrtSchedCore, hold) == 0, "the inline holds find the hold state at the core");
+
+/* A provider owns a park only until its event is delivered or withdrawn. */
+static void external_wait_end(XrtScheduler *s, XrtTaskPark *registered, bool wake) {
+    XR_CHECK(xrt_core_lock_held(s->core) && s->core->external_waits,
+        "an external registration retires under the core hold");
+    XrtTaskPark park = *registered;
+    *registered = (XrtTaskPark){0};
+    --s->core->external_waits;
+    if (wake) xrt_sched_unpark(s, park);
+}
 
 static XR_THREAD_LOCAL XrtRunner *runner_self;
 static void main_host_post(XrtSchedCore *);

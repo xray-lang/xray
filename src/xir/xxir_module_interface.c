@@ -130,6 +130,7 @@ static XrXirStatus interface_effects(const ModuleInterface *interface, uint32_t 
     interface_integer(hash, facts.control.throws);
     interface_integer(hash, facts.root.requires_root);
     interface_integer(hash, facts.root.unresolved);
+    interface_integer(hash, facts.root.requires_pinned);
     interface_integer(hash, xr_xir_effects_task_creation(owner, function));
     interface_integer(hash, xr_xir_effects_go_safe(owner, function) == XR_XIR_OK);
     XrXirStatus status = interface_state_set(interface, effects->access, hash);

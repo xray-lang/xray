@@ -1,0 +1,3 @@
+enum Bad { Scalar { value: rune } }
+fn fail(value: rune) throws(Bad) { throw Bad.Scalar{value: value} }
+try! fail('雪')

@@ -22,7 +22,7 @@ typedef struct TestReport {
 } TestReport;
 
 typedef enum TestReportStatus {
-    TEST_REPORT_PENDING, TEST_REPORT_PASSED, TEST_REPORT_FAILED, TEST_REPORT_ERROR, TEST_REPORT_SKIPPED
+    TEST_REPORT_PENDING, TEST_REPORT_PASSED, TEST_REPORT_FAILED, TEST_REPORT_ERROR, TEST_REPORT_TIMEOUT, TEST_REPORT_SKIPPED
 } TestReportStatus;
 
 typedef struct TestReportCase {
@@ -188,15 +188,16 @@ static void test_report_suite_error(TestReportFile *file, const char *message) {
 
 static bool test_report_file_rows(TestReportFile *file, const char *path) {
     unsigned counts[TEST_REPORT_SKIPPED + 1] = {0};
-    const char *statuses[] = {NULL, "passed", "failed", "error", "skipped"};
+    const char *statuses[] = {NULL, "passed", "failed", "error", "timeout", "skipped"};
     for (uint32_t i = 0; i < file->tests; ++i)
         ++counts[file->cases[i].status];
     TestReportBytes *out = &file->owner->json;
     if (!test_report_text(out, file->owner->files ? ",{\"path\":" : "{\"path\":") ||
         !test_report_quote(out, path, strlen(path)) ||
         !test_report_format(out, ",\"tests\":%u,\"passed\":%u,\"failed\":%u,\"errors\":%u,"
-            "\"timeouts\":0,\"skipped\":%u", file->tests, counts[TEST_REPORT_PASSED],
-            counts[TEST_REPORT_FAILED], counts[TEST_REPORT_ERROR] + file->errors, counts[TEST_REPORT_SKIPPED]))
+            "\"timeouts\":%u,\"skipped\":%u", file->tests, counts[TEST_REPORT_PASSED],
+            counts[TEST_REPORT_FAILED], counts[TEST_REPORT_ERROR] + file->errors,
+            counts[TEST_REPORT_TIMEOUT], counts[TEST_REPORT_SKIPPED]))
         return false;
     if (file->error.length && (!test_report_text(out, ",\"error\":") ||
         !test_report_quote(out, file->error.data, file->error.length))) return false;

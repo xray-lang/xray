@@ -1,0 +1,10 @@
+// A receiver parameter emits nothing, so this loop opens the function body.
+fn drain(rx: Receiver<i64>) {
+    for (x in rx) { print(x) }
+}
+
+const (tx, rx) = Channel<i64>(2)
+tx.send(4)
+tx.send(5)
+tx.close()
+drain(rx)

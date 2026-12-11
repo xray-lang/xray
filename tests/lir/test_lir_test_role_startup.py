@@ -16,10 +16,10 @@ from xraytest.artifacts import complete_native_artifacts
 REJECTED = b"no matching root-module @test declaration"
 
 
-def invoke(root, name, command):
+def invoke(root, name, command, *, env=None, timeout=30):
     argv = [str(value) for value in command]
     (root / (name + ".command.json")).write_text(json.dumps(argv, indent=2) + "\n", encoding="utf-8")
-    completed = subprocess.run(argv, cwd=root, capture_output=True, timeout=30)
+    completed = subprocess.run(argv, cwd=root, env=env, capture_output=True, timeout=timeout)
     (root / (name + ".stdout")).write_bytes(completed.stdout)
     (root / (name + ".stderr")).write_bytes(completed.stderr)
     (root / (name + ".exit")).write_text(str(completed.returncode) + "\n", encoding="ascii")
@@ -98,6 +98,10 @@ def main():
     assert_panic(run_entry(args, root, initializer_failure, "blocked_test", "--test", "blocked_test"), initializer_failure,
                  b"17\n", b"initializer failure")
 
+    testing = args.source_root / "demos/07-advanced/testing.xr"
+    assert run_entry(args, root, testing, "frozen-assert-throws",
+                     "--test", "test_exceptions") == (0, b"", b""), root
+
     ordinary = invoke(root, "ordinary-vm", [args.vm_driver, source, "--stdlib", args.source_root / "stdlib"])
     assert ordinary == (0, b"41\n", b""), (ordinary, root)
 
@@ -131,6 +135,11 @@ def main():
                          1, b"17\n18\n58\n", b"[Uncaught Error] TestRefusal.Denied(18)\n"), root
     assert run_entry(args, root, typed_error, "session-typed-success", "--test-session", "typed_success",
                      session=True) == (0, b"17\n19\n59\n", b""), root
+
+    assert run_entry(args, root, typed_error, "session-diagnostic-error", "--test-session", "diagnostic_failure",
+                     "--optimize", session=True) == (
+                         1, b"17\n18\n58\n",
+                         b'[Uncaught Error] DiagnosticError.Failed(TestDiagnostic(message: "line-18", line: 18))\n'), root
 
     actions = fixtures / "test-role-session-actions.xr"
     assert run_entry(args, root, actions, "file-pass", "--test-session", "passing_action",

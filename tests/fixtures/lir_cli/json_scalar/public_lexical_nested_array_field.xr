@@ -1,0 +1,48 @@
+import {parsePacket, defaultsUsed} from "./generic-forward"
+
+fn reject(text: string, expected: JSON.ParseError, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject) {
+    try {
+        const packet = parsePacket(text, unknown)
+        print(len(packet.matrix))
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, expected)
+        print(error)
+    }
+}
+
+fn verify() {
+    reject("{\"matrix\":[[1],[2,true]]}", JSON.ParseError.TypeMismatch)
+    reject("{\"matrix\":[[1],2]}", JSON.ParseError.TypeMismatch)
+    reject("{\"matrix\":[[1],[2e1]]}", JSON.ParseError.TypeMismatch)
+    reject("{\"matrix\":[[1],[9223372036854775808]]}", JSON.ParseError.OutOfRange)
+    reject("{\"matrix\":[[-9223372036854775809]]}", JSON.ParseError.OutOfRange)
+    reject("{\"matrix\":[[9223372036854775808]],\"trace\":[8,]}", JSON.ParseError.InvalidSyntax,
+        JSON.UnknownFields.Ignore)
+    reject("{\"matrix\":[[1]],\"\\u006datrix\":[[2]]}", JSON.ParseError.DuplicateField)
+    reject("{}", JSON.ParseError.MissingField)
+    reject("{\"matrix\":[[1]],\"trace\":true}", JSON.ParseError.UnknownField)
+    print(defaultsUsed())
+
+    const saved = try! parsePacket(
+        "{\"matrix\":[[-9223372036854775808,9223372036854775807],[],[5]],\"trace\":true}",
+        JSON.UnknownFields.Ignore)
+    print(saved.matrix[0][0])
+    print(saved.matrix[0][1])
+    print(len(saved.matrix[1]))
+    print(saved.backup![0][0])
+    print(saved.loose == null)
+    print(defaultsUsed())
+
+    const explicitNull = try! parsePacket("{\"matrix\":[[7]],\"backup\":null,\"loose\":null}")
+    print(explicitNull.backup == null)
+    print(explicitNull.loose == null)
+    const supplied = try! parsePacket("{\"matrix\":[[9]],\"backup\":[[10]],\"loose\":[[11]]}")
+    print(supplied.backup![0][0])
+    print(supplied.loose![0][0])
+    print(defaultsUsed())
+    assert((try? parsePacket("{\"matrix\":[[],[1.0]]}")) == null)
+    print(saved.matrix[2][0])
+}
+
+verify()

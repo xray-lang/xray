@@ -30,8 +30,12 @@ XR_FUNC bool xrt_module_state_read_only(const XrtModuleState *);
  * Frame borrows cannot be published into State. */
 XR_FUNC XrtManagedStatus xrt_module_state_plan(const XrtModuleState *, uint32_t type,
     const XrtValuePlan **empty);
+XR_FUNC XrtManagedStatus xrt_module_layout_json_map(const XrtModuleLayout *, uint32_t type, XrtBoundJsonMap *);
+XR_FUNC XrtManagedStatus xrt_module_layout_record_map(const XrtModuleLayout *, uint32_t type, XrtBoundRecordMap *);
 XR_FUNC XrtManagedStatus xrt_module_layout_inline_array(const XrtModuleLayout *, uint32_t type,
     XrtBoundInlineArray *empty);
+XR_FUNC XrtManagedStatus xrt_module_state_json_map(const XrtModuleState *, uint32_t type, XrtBoundJsonMap *);
+XR_FUNC XrtManagedStatus xrt_module_state_record_map(const XrtModuleState *, uint32_t type, XrtBoundRecordMap *);
 XR_FUNC XrtManagedStatus xrt_module_state_inline_array(const XrtModuleState *, uint32_t type,
     XrtBoundInlineArray *empty);
 XR_FUNC XrtManagedStatus xrt_module_layout_class(const XrtModuleLayout *, uint32_t type,

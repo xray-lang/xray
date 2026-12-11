@@ -1,5 +1,3 @@
-import math
-
 fn exponentWidth(exponent: i64) -> i64 {
     var magnitude = exponent
     var width = 1
@@ -17,7 +15,8 @@ fn jsonAscii(bytes: Array<u8>) -> string {
 // Keep the language formatter's shortest coefficient. Only the decimal-point
 // and exponent layout depend on JSON's requirement to preserve the float kind.
 export fn jsonFiniteFloatToken(value: f64) -> string? {
-    if (!math.isFinite(value)) { return null }
+    // Subtracting either infinity or NaN from itself yields NaN.
+    if (value - value != 0.0) { return null }
     const text = string(value)
     if (value == 0.0) { return text }
     const bytes = text.bytes()

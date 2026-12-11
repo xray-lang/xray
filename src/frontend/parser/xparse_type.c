@@ -473,7 +473,7 @@ static bool xr_parse_function_type_prefix(Parser *parser, XrFunctionTypePrefix *
     *prefix = (XrFunctionTypePrefix){0};
     if (xr_parser_check(parser, TK_FN)) return true;
     if (!xr_parser_check_name(parser, "nosuspend") && !xr_parser_check_name(parser, "main") &&
-        !xr_parser_check_name(parser, "sendable")) return false;
+        !xr_parser_check_name(parser, "sendable") && !xr_parser_check_name(parser, "pinned")) return false;
     XrParserStreamState saved = xr_parser_stream_save(parser);
     while (xr_parser_healthy(parser)) {
         if (xr_parser_check_name(parser, "nosuspend")) {
@@ -481,7 +481,8 @@ static bool xr_parse_function_type_prefix(Parser *parser, XrFunctionTypePrefix *
             prefix->nosuspend = true;
         } else {
             XrCallableRootSyntax root = xr_parser_check_name(parser, "main") ? XR_CALLABLE_ROOT_MAIN :
-                xr_parser_check_name(parser, "sendable") ? XR_CALLABLE_ROOT_SENDABLE : XR_CALLABLE_ROOT_OMITTED;
+                xr_parser_check_name(parser, "sendable") ? XR_CALLABLE_ROOT_SENDABLE :
+                xr_parser_check_name(parser, "pinned") ? XR_CALLABLE_ROOT_PINNED : XR_CALLABLE_ROOT_OMITTED;
             if (!root) break;
             prefix->repeated |= prefix->root != XR_CALLABLE_ROOT_OMITTED;
             prefix->root = root;

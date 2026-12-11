@@ -40,17 +40,52 @@ typedef enum XrtValueKind {
     XRT_VALUE_SENDER_STRING, XRT_VALUE_RECEIVER_STRING,
     XRT_VALUE_ATOMIC_I64, XRT_VALUE_ATOMIC_BOOL, XRT_VALUE_ATOMIC_F64,
     XRT_VALUE_ARRAY_TASK_STRING,
-    XRT_VALUE_PANIC_INFO, XRT_VALUE_ERASED_ERROR
+    XRT_VALUE_PANIC_INFO, XRT_VALUE_ERASED_ERROR,
+    XRT_VALUE_ITERATOR_I64,
+    XRT_VALUE_MAP_STRING_JSON_SCALAR,
+    XRT_VALUE_JSON_CONTAINER, /* An owning reference used only in the JSON sum. */
+    XRT_VALUE_ARRAY_BOOL,
+    XRT_VALUE_MAP_STRING_RECORD,
+    XRT_VALUE_MAP_STRING_BOOL,
+    XRT_VALUE_MAP_STRING_F64,
+    XRT_VALUE_ITERATOR_RUNE,
+    XRT_VALUE_ARRAY_RUNE,
+    XRT_VALUE_MUTABLE_WINDOW_U8, XRT_VALUE_SLICE_U64, XRT_VALUE_MUTABLE_WINDOW_U64,
+    XRT_VALUE_ARRAY_U32, XRT_VALUE_SLICE_U32, XRT_VALUE_MUTABLE_WINDOW_U32,
+    XRT_VALUE_SENDER_ARRAY_U8, XRT_VALUE_RECEIVER_ARRAY_U8,
+    XRT_VALUE_MUTABLE_WINDOW_I64,
+    XRT_VALUE_KIND_COUNT
 } XrtValueKind;
+static inline int xrt_value_kind_is_iterator(XrtValueKind kind) {
+    return kind == XRT_VALUE_ITERATOR_I64 || kind == XRT_VALUE_ITERATOR_RUNE;
+}
+static inline int xrt_value_kind_is_mutable_window(XrtValueKind kind) {
+    return kind == XRT_VALUE_MUTABLE_WINDOW_U8 || kind == XRT_VALUE_MUTABLE_WINDOW_U32 ||
+        kind == XRT_VALUE_MUTABLE_WINDOW_U64 || kind == XRT_VALUE_MUTABLE_WINDOW_I64;
+}
+static inline int xrt_value_kind_is_window(XrtValueKind kind) {
+    return kind == XRT_VALUE_SLICE_I64 || kind == XRT_VALUE_SLICE_U8 || kind == XRT_VALUE_SLICE_U32 ||
+        kind == XRT_VALUE_SLICE_U64 || xrt_value_kind_is_mutable_window(kind);
+}
 static inline int xrt_value_task_key_leaf(XrtValueKind kind) {
     return kind>=XRT_VALUE_BOOL && kind<=XRT_VALUE_STRING;
 }
 static inline int xrt_value_kind_is_atomic(XrtValueKind kind) {
     return kind == XRT_VALUE_ATOMIC_I64 || kind == XRT_VALUE_ATOMIC_BOOL || kind == XRT_VALUE_ATOMIC_F64;
 }
+static inline XrtValueKind xrt_value_channel_element(XrtValueKind kind, int sending) {
+    if (kind == (sending ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64)) return XRT_VALUE_I64;
+    if (kind == (sending ? XRT_VALUE_SENDER_STRING : XRT_VALUE_RECEIVER_STRING)) return XRT_VALUE_STRING;
+    if (kind == (sending ? XRT_VALUE_SENDER_ARRAY_U8 : XRT_VALUE_RECEIVER_ARRAY_U8)) return XRT_VALUE_ARRAY_U8;
+    return XRT_VALUE_KIND_COUNT;
+}
 static inline int xrt_value_kind_is_channel_endpoint(XrtValueKind kind) {
-    return kind == XRT_VALUE_SENDER_I64 || kind == XRT_VALUE_RECEIVER_I64 ||
-        kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING;
+    return xrt_value_channel_element(kind, 1) != XRT_VALUE_KIND_COUNT ||
+        xrt_value_channel_element(kind, 0) != XRT_VALUE_KIND_COUNT;
+}
+static inline int xrt_value_kind_is_local_channel(XrtValueKind kind) {
+    return xrt_value_channel_element(kind, 1) == XRT_VALUE_ARRAY_U8 ||
+        xrt_value_channel_element(kind, 0) == XRT_VALUE_ARRAY_U8;
 }
 /* Mutability received from the Checked field for the admitted Class Array
  * path. A flag describes the field and leaves access to the checked operation. */
@@ -66,7 +101,9 @@ static inline int xrt_value_kind_is_fixed_element(XrtValueKind kind) {
     return kind == XRT_VALUE_U8 || kind == XRT_VALUE_U32 || kind == XRT_VALUE_U64;
 }
 static inline int xrt_value_kind_is_scalar_array(XrtValueKind kind) {
-    return (kind >= XRT_VALUE_ARRAY_I64 && kind <= XRT_VALUE_ARRAY_U64) || kind == XRT_VALUE_ARRAY_F64;
+    return (kind >= XRT_VALUE_ARRAY_I64 && kind <= XRT_VALUE_ARRAY_U64) ||
+        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_BOOL ||
+        kind == XRT_VALUE_ARRAY_RUNE || kind == XRT_VALUE_ARRAY_U32;
 }
 static inline int xrt_value_kind_is_task_array(XrtValueKind kind) {
     return kind == XRT_VALUE_ARRAY_TASK_I64 || kind == XRT_VALUE_ARRAY_TASK_UNIT || kind == XRT_VALUE_ARRAY_TASK_STRING;
@@ -76,17 +113,25 @@ static inline int xrt_value_kind_is_array(XrtValueKind kind) {
 }
 enum { XRT_VALUE_NO_SUSPEND = 1u, XRT_VALUE_C_ABI = 2u };
 /* Tuple and Nullable rows may carry a verified display closure. */
-enum { XRT_VALUE_INLINE_DISPLAY = 4u, XRT_VALUE_TASK_LOCAL_KEY = 8u };
+enum {
+    XRT_VALUE_INLINE_DISPLAY = 4u,
+    XRT_VALUE_TASK_LOCAL_KEY = 8u,
+    XRT_VALUE_RECORD_SCALAR_OPTIONALS = 16u,
+    XRT_VALUE_RECORD_JSON_FIELDS = 32u,
+    XRT_VALUE_IO_PATH = 64u
+};
 
 static inline int xrt_value_kind_is_display_leaf(XrtValueKind kind) {
     return kind == XRT_VALUE_BOOL || kind == XRT_VALUE_I64 ||
         kind == XRT_VALUE_F64 || kind == XRT_VALUE_STRING;
 }
 
-/* Type references are one-based; zero means absent. A type depends only on
- * earlier rows. Vector spans are zero-based. Empty spans start at zero. Names
- * are byte spans, without an implied trailing NUL. These native C descriptors
- * are not a wire format or permission to invoke an entry ordinal. */
+/* Type references are one-based; zero means absent. Dependencies name earlier
+ * rows except for the pointer-sized Array in a recursive Array/sum pair.
+ * That Array names the immediately following sum, which uses the Array in
+ * its own payload. Vector spans are zero-based. Empty spans start at zero.
+ * Names are byte spans, without an implied trailing NUL. These native C
+ * descriptors are not a wire format or permission to invoke an entry ordinal. */
 typedef struct XrtValueImageSlot {
     uint32_t type, flags;
     size_t offset, name_offset, name_length;
@@ -100,13 +145,13 @@ typedef struct XrtValueImageType {
     XrtValueKind kind;
     size_t size, alignment, count;
     uint32_t first_owned, owned_count;
-    /* One when the owners depend on a sum tag; owned_count is then zero. */
+    /* One when some owners depend on a sum tag. owned_count lists fixed owners. */
     uint32_t dynamic_owners;
     uint32_t first_field, field_count, first_capture, capture_count;
     uint32_t first_parameter, parameter_count;
     uint32_t nullable_element, result, flags, throws;
     size_t nullable_tag, nullable_payload;
-    uint32_t entry_ordinal, entry_signature, element;
+    uint32_t entry_ordinal, entry_signature, element; /* Function elements name their typed error. */
     uint32_t class_parent; /* Earlier concrete class row, zero for a root. */
     uint32_t class_storage; /* Governed host storage identity, zero for an ordinary class. */
     /* Tagged sum: tag bytes precede one overlapping variant payload. Variant
@@ -117,8 +162,7 @@ typedef struct XrtValueImageType {
 typedef struct XrtValueImageVariant {
     uint32_t first_field, field_count;
 } XrtValueImageVariant;
-/* A zero owned_count alone does not mean plain bytes; a dynamic row reports
- * zero static owners. Every byte-copy or POD decision on a row asks this. */
+/* Even without fixed owners, a dynamic row may own the active payload. */
 static inline int xrt_value_image_type_owner_free(const XrtValueImageType *type) {
     return !type->owned_count && !type->dynamic_owners;
 }

@@ -1,0 +1,43 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+
+fn compareScalar(value: rune | i64) {
+    const direct = try! JSON.stringify(value)
+    assert(direct == (try! forward(value)))
+    const encoded = box(value)
+    assert(direct == (try! write(encoded)))
+    print(JSON.kindOf(encoded))
+    print(direct)
+}
+
+fn compareAll(value: rune | string | i64 | f64 | bool) {
+    const result = try! forward(value)
+    assert(result == (try! JSON.stringify(value)))
+    assert(result == (try! write(box(value))))
+    print(result)
+}
+
+fn kept(infinity: f64) {
+    const runes: rune | f64 = infinity
+    const text: rune | string = "海" + "雪"
+    var caught = false
+    try { write(runes) }
+    catch (error: JSON.EncodeError) { caught = error == JSON.EncodeError.NonFiniteNumber }
+    print(caught)
+    print(try! forward(text))
+}
+
+fn verify() {
+    compareScalar('A')
+    compareScalar(65)
+    compareScalar(rune(0))
+    compareScalar(rune(1114111))
+    compareAll('🚀')
+    compareAll('"')
+    compareAll("海" + "雪")
+    compareAll(-9007199254740993)
+    compareAll(-0.0)
+    compareAll(true)
+    kept(f64.tryParse("1e400")!)
+}
+
+verify()

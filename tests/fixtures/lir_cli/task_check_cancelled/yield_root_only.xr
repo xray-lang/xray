@@ -1,0 +1,5 @@
+print(1)
+Task.yieldNow()
+print(2)
+Task.yieldNow()
+print(3)

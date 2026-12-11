@@ -1,0 +1,11 @@
+// A module's own merge is an ordinary function; produce stays the stream
+// built-in beside it.
+fn numbers() -> Iterator<i64> {
+    yield 1
+    yield 2
+}
+fn merge(a: i64, b: i64) -> i64 { return a + b }
+
+var total = 0
+for (v in produce(1, numbers())) { total = merge(total, v) }
+print(total)

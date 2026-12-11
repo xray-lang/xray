@@ -1,0 +1,10 @@
+fn first() {
+    print("first starts")
+    Task.yieldNow()
+    print("first resumes")
+}
+fn second() { print("second") }
+go(main) first()
+go(main) second()
+Task.yieldNow()
+print("root")

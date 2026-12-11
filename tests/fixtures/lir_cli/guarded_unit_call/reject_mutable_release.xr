@@ -1,0 +1,14 @@
+class Gate {
+    private held: Atomic<bool>
+    init() { this.held = Atomic<bool>(false) }
+    isHeld() -> bool { return this.held.load(Ordering.Acquire) }
+    call(body: nosuspend fn()) {
+        this.held.store(true, Ordering.Release)
+        defer { this.held.store(false, Ordering.Release) }
+        body()
+    }
+}
+const gate = Gate()
+var captured = 17
+gate.call(() => { print(captured) })
+print(gate.isHeld())

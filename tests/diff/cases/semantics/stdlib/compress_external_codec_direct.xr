@@ -17,6 +17,7 @@ fn compressionInvalidData(body: fn() throws(CompressionError)) -> bool {
     } catch (e: CompressionError) {
         return match (e) {
             CompressionError.InvalidData => true,
+            CompressionError.OutputLimitExceeded => false,
         }
     }
 }
@@ -42,30 +43,30 @@ assert(externalPayload[51] == 0x00)
 assert(externalPayload[52] == 0xff)
 var emptyPayload: Array<u8> = []
 
-var decoded_dynamic_raw = try compress.inflate(dynamic_raw[:])
+var decoded_dynamic_raw = compress.inflate(dynamic_raw[:])
 print(sameBytes(decoded_dynamic_raw, externalPayload))
-var decoded_dynamic_gzip = try compress.gunzip(dynamic_gzip[:])
+var decoded_dynamic_gzip = compress.gunzip(dynamic_gzip[:])
 print(sameBytes(decoded_dynamic_gzip, externalPayload))
-var decoded_dynamic_zlib = try compress.zlibDecompress(dynamic_zlib[:])
+var decoded_dynamic_zlib = compress.zlibDecompress(dynamic_zlib[:])
 print(sameBytes(decoded_dynamic_zlib, externalPayload))
-var decoded_stored_raw = try compress.inflate(stored_raw[:])
+var decoded_stored_raw = compress.inflate(stored_raw[:])
 print(sameBytes(decoded_stored_raw, externalPayload))
-var decoded_stored_gzip = try compress.gunzip(stored_gzip[:])
+var decoded_stored_gzip = compress.gunzip(stored_gzip[:])
 print(sameBytes(decoded_stored_gzip, externalPayload))
-var decoded_stored_zlib = try compress.zlibDecompress(stored_zlib[:])
+var decoded_stored_zlib = compress.zlibDecompress(stored_zlib[:])
 print(sameBytes(decoded_stored_zlib, externalPayload))
-var decoded_fixed_raw = try compress.inflate(fixed_raw[:])
+var decoded_fixed_raw = compress.inflate(fixed_raw[:])
 print(sameBytes(decoded_fixed_raw, externalPayload))
-var decoded_fixed_gzip = try compress.gunzip(fixed_gzip[:])
+var decoded_fixed_gzip = compress.gunzip(fixed_gzip[:])
 print(sameBytes(decoded_fixed_gzip, externalPayload))
-var decoded_fixed_zlib = try compress.zlibDecompress(fixed_zlib[:])
+var decoded_fixed_zlib = compress.zlibDecompress(fixed_zlib[:])
 print(sameBytes(decoded_fixed_zlib, externalPayload))
-var decoded_empty_raw = try compress.inflate(empty_raw[:])
+var decoded_empty_raw = compress.inflate(empty_raw[:])
 print(sameBytes(decoded_empty_raw, emptyPayload))
-var decoded_empty_gzip = try compress.gunzip(empty_gzip[:])
+var decoded_empty_gzip = compress.gunzip(empty_gzip[:])
 print(sameBytes(decoded_empty_gzip, emptyPayload))
-var decoded_empty_zlib = try compress.zlibDecompress(empty_zlib[:])
+var decoded_empty_zlib = compress.zlibDecompress(empty_zlib[:])
 print(sameBytes(decoded_empty_zlib, emptyPayload))
 
-print(compressionInvalidData(fn() throws(CompressionError) { try compress.gunzip(dynamic_gzip_bad_checksum[:]) }))
-print(compressionInvalidData(fn() throws(CompressionError) { try compress.zlibDecompress(dynamic_zlib_bad_checksum[:]) }))
+print(compressionInvalidData(fn() throws(CompressionError) { compress.gunzip(dynamic_gzip_bad_checksum[:]) }))
+print(compressionInvalidData(fn() throws(CompressionError) { compress.zlibDecompress(dynamic_zlib_bad_checksum[:]) }))

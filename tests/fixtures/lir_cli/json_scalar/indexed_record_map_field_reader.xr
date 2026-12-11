@@ -1,0 +1,38 @@
+var defaultsRun: i64 = 0
+
+fn defaultLabel() -> string {
+    defaultsRun += 1
+    return "雾"
+}
+
+export struct Row { value: i64; label: string = defaultLabel() }
+export struct Batch { rows: Map<string, Row>; limit: i64 }
+
+fn defaultRows() -> Map<string, Row> {
+    defaultsRun += 10
+    return {"岩": Row{value:11,label:"杉"}}
+}
+
+export struct Options {
+    rows: Map<string, Row> = defaultRows()
+    extra: Map<string, Row>? = defaultRows()
+    limit: i64
+}
+
+export fn defaultCount() -> i64 { return defaultsRun }
+
+export fn readBatch(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Batch> {
+    return JSON.parseWithRest<Batch>(text, policy)
+}
+
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(nestedUnknownFields: policy, text: text)
+}
+
+export fn readKnownBatch(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Batch> {
+    return read<Batch>(text, policy)
+}
+
+export fn readOptions(text: string) -> JSON.WithRest<Options> {
+    return JSON.parseWithRest<Options>(text)
+}

@@ -10,6 +10,7 @@
 #include "xnative_timer.h"
 #include "xnative_managed.h"
 #include "os/os_lock.h"
+#include "os/os_thread.h"
 
 typedef struct XrtTask XrtTask;
 /* Padding that keeps a field written by one set of threads off the cache
@@ -82,10 +83,16 @@ struct XrtScheduler {
     size_t record_count, free_count;
     XrtTask *first, *last, *unobserved;
     XrtTask *main_first, *main_last;
+    /* Main queue positions, advanced under the scheduler lock. */
+    uint64_t main_published, main_claimed;
     XrtTaskScope *scopes;
     XrtTaskBinding *root_bindings;
     /* Published once under the scheduler lock; any runner may read them. */
     struct XrtTaskArrayDomain *_Atomic task_arrays[3];
+    /* An external finalizer transfers the last owner's pin to this list.
+     * The entry drops it so locally counted Task payloads stay on their executor. */
+    XrtTask *_Atomic foreign_owner_releases;
+    XrtTask *foreign_owner_tail;
     XrtManagedOps *failure_snapshot_ops;
     const XrtSourceMap *sources;
     /* Frames made by a thread that held no processor of this execution;
@@ -95,12 +102,24 @@ struct XrtScheduler {
     _Atomic(XrtManagedStatus) fault;
     /* Every finishing runner advances completions and every spawner
      * advances last_id, while the fields around them are read on each
-     * spawn and each step: each counter keeps cache lines of its own. */
+     * spawn and each step: each counter keeps cache lines of its own. The
+     * non-background tasks started and finished share those lines, which
+     * the same operations already hold. */
     uint8_t completions_line[XRT_LINE_BYTES];
     _Atomic(uint32_t) completions;
+    _Atomic(uint64_t) foreground_finished;
     uint8_t last_id_line[XRT_LINE_BYTES];
     _Atomic(uint32_t) last_id;
+    _Atomic(uint64_t) foreground_started;
     uint8_t counters_end[XRT_LINE_BYTES];
+    /* Set by the entry thread while the end of the program waits for the
+     * non-background tasks: the last of them to finish wakes it. */
+    _Atomic(bool) awaiting_foreground;
+    /* Set under the scheduler lock: background_started by the first
+     * background task, closing_background once the end of the program has
+     * asked the background tasks to cancel, after which a new one is
+     * cancelled at birth. */
+    bool background_started, closing_background;
     uint64_t root_epoch;
     /* Suspensions counted where no processor is held; each processor counts
      * its own. xrt_sched_suspensions adds them up. */
@@ -115,8 +134,18 @@ struct XrtScheduler {
     struct XrtTask *root_adopted;
     struct XrtManagedFrame *root_frame_base;
     /* The root continuation while it holds the root's step: the exhaustion
-     * report counts it as the root, not among the tasks waiting. */
+     * report counts it as the root, not among the tasks waiting. Set and
+     * cleared under the scheduler lock. */
     struct XrtTask *_Atomic root_task;
+    /* An unobserved panic recorded while a root continuation holds the
+     * root's execution recalls the continuation: at its next wait it hands
+     * that wait back to the entry thread instead of waiting, and the tasks
+     * halt only once the entry thread holds the execution again. Set under
+     * the scheduler lock; any runner tests it. */
+    _Atomic(bool) root_recall;
+    /* The wait a recalled continuation handed back, under the lock. */
+    bool root_returned;
+    XrtTaskStep root_return;
     /* The revocation of the root's latest private registration, which a
      * root continuation takes over with it. */
     XrtParkRevoke root_revoke;
@@ -126,19 +155,45 @@ struct XrtScheduler {
     struct XrtDeadlockReport *deadlock;
     /* Where the entry thread's own wait is, while it drives the root's. */
     uint32_t root_wait_source;
-    bool exit_on_blocking_exhaustion;
+    /* The execution is the program: it ends the process when blocking calls
+     * exhaust their threads, and while the end of the program waits for its
+     * tasks it takes SIGINT to report them first. Embedding hosts keep both
+     * the process and its signals. */
+    bool owns_process;
+    /* Set under the lock while the program-alive report reads the tasks:
+     * like a failure, it stops runners from taking queued tasks. */
+    bool alive_halt;
+    /* The program-alive report also comes once the end of the program has
+     * waited this long for its tasks; 0 for never. */
+    uint32_t alive_report_ms;
+    /* The entry thread's watch while the end of the program waits. */
+    struct XrtAliveWatch *alive;
     /* Set by the first task whose temporary-path rollback fails, which the
      * execution's receiver takes. Rollbacks that fail after it wait in
      * temp_orphans, under the scheduler lock, until the execution ends. */
     _Atomic(bool) temp_claimed;
     struct XrtHostTempRetry *temp_orphans;
     uint8_t requested_workers;
+    /* When the run names no worker count, the count follows the CPU limit,
+     * which cpu_limit reads. The core then makes worker_capacity base
+     * processors, of which requested_workers circulate first, and the
+     * monitor reads the limit again once a second to move base processors
+     * into or out of circulation. Without cpu_limit the count is fixed. */
+    uint8_t worker_capacity;
+    XrOsCpuLimit (*cpu_limit)(void);
+    /* With several processors, the fixed value plans every runner reads are
+     * built by the first spawn, while the spawning activity is still the only
+     * one running guest code, and never rebuilt. A program that spawns
+     * nothing never pays for them. */
+    bool values_shared;
     /* Mixed into each runner's victim order, so that stress runs can vary
      * the steal pattern. Zero keeps the default order. */
     uint32_t scheduler_seed;
     /* The root's held channel waiter, made by its first blocking i64
      * operation. Each task makes its own. */
     void *root_held;
+    /* Lazy provider readiness, retired after the external waits and frames. */
+    struct XrtNetPoller *net_poller;
     /* The processors, their run queues, the threads that hold them and the
      * lock that guards the scheduler records. xrt_sched_init creates it and
      * xrt_sched_dispose frees it last. */
@@ -202,6 +257,8 @@ XR_FUNC unsigned xrt_sched_threads(const XrtScheduler *);
 /* How many rounds the monitor has looked at the runners: zero until it
  * starts, for tests. */
 XR_FUNC uint64_t xrt_sched_monitor_rounds(const XrtScheduler *);
+/* For tests: sample the round count only in the monitor's untimed wait. */
+XR_FUNC bool xrt_sched_monitor_parked_rounds(const XrtScheduler *, uint64_t *rounds);
 /* Long computations: steps the monitor found running past its threshold,
  * and the overflow processors circulating now and at most so far. */
 typedef struct XrtSchedLongStats {
@@ -209,6 +266,16 @@ typedef struct XrtSchedLongStats {
     unsigned overflow_live, overflow_peak;
 } XrtSchedLongStats;
 XR_FUNC XrtSchedLongStats xrt_sched_long_stats(const XrtScheduler *);
+/* Base processors: those the core made, those the CPU limit lets
+ * circulate, and those circulating now, which reaches the quota once their
+ * holders have taken their next turn. */
+typedef struct XrtSchedProcStats {
+    unsigned capacity, quota, circulating;
+} XrtSchedProcStats;
+XR_FUNC XrtSchedProcStats xrt_sched_proc_stats(const XrtScheduler *);
+/* Moves base processors into or out of circulation for this CPU limit, as
+ * the monitor does once a second when the count follows the limit. */
+XR_FUNC void xrt_sched_follow_cpu_limit(XrtScheduler *, XrOsCpuLimit);
 /* How deep this thread holds the scheduler lock. */
 static inline uint32_t xrt_sched_lock_depth(const XrtScheduler *s) {
     if (!s) return 0;
@@ -220,6 +287,10 @@ XR_FUNC void xrt_sched_lock_unwind(XrtScheduler *, uint32_t depth);
  * runs the root; nothing else uses a scheduler before it. A core that
  * nothing has used yet is made again for a different count. */
 XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *);
+/* The processor count when the run configuration names none: the CPUs the
+ * process may keep busy (`limit`, within `available`), at least two unless
+ * only one CPU is available, and at most the runtime's worker limit. */
+XR_FUNC uint8_t xrt_sched_default_workers(unsigned available, unsigned limit);
 typedef XrtTaskStep (*XrtTaskEntry)(void *context, uint32_t worker_id,
     const int64_t *arguments, uint32_t argument_count);
 XR_FUNC XrtManagedStatus xrt_sched_frame_allocate(XrtScheduler *, size_t size, void **empty);
@@ -234,6 +305,12 @@ XR_FUNC size_t xrt_sched_meta_held(XrtScheduler *);
 /* Bytes a live task frame is charged. */
 XR_FUNC size_t xrt_sched_frame_bytes(const void *frame);
 /* A frame is allocated and not yet freed. */
+/* The managed Atomic cell is an authenticated borrow from a live Class. */
+XR_FUNC XrtTaskStep xrt_task_guarded_unit_step(XrtTaskStep (*start)(void *), void *context,
+    XrtManagedHeader *cell, uint32_t source);
+XR_FUNC XrtTaskStep xrt_task_guarded_unit_start_caller(XrtTaskStep (*start)(void *), void *context,
+    size_t frame_size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty,
+    XrtManagedHeader *cell, uint32_t source);
 XR_FUNC bool xrt_sched_frames_held(XrtScheduler *);
 /* Lookup borrows the matching box, or the default key until the next chain edit. */
 XR_FUNC XrtManagedHeader *xrt_sched_binding_lookup(XrtScheduler *,XrtManagedHeader *key);
@@ -245,6 +322,53 @@ static inline XrtScheduler *xrt_execution_tasks(void) {
     return xrt_bound_tasks;
 }
 XR_FUNC XrtTaskResult xrt_task_failure_result(const struct XrtExecutionFailure *);
+typedef void (*XrtBatchLane)(void *context, uint32_t lane, uint64_t begin, uint64_t end);
+/* The caller owns context until every dispatched lane retires. A callback
+ * may enter a nested batch and neither suspends nor retains the context.
+ * The scheduler bounds the lane count by its quota and ceil(count/grain).
+ * A zero request selects the available quota. A lane failure is transferred
+ * into the empty failure slot after joining, independently of status. */
+XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *, uint64_t count, uint64_t grain,
+    int64_t requested, XrtBatchLane, void *context, struct XrtExecutionFailure *failure);
+/* The scheduler transports partial object representations without doing
+ * arithmetic. The backend adapters supply the admitted scalar semantics. */
+typedef struct XrtBatchWordReduce {
+    uint64_t count, grain;
+    int64_t requested, initial;
+    int64_t (*lane)(void *context, uint32_t lane, uint64_t begin, uint64_t end);
+    int64_t (*combine)(void *context, int64_t left, int64_t right);
+    void *context;
+} XrtBatchWordReduce;
+/* Each nonempty lane returns its own partial. The caller combines them in
+ * lane order, starting with initial, and publishes result after both succeed. */
+XR_FUNC XrtManagedStatus xrt_sched_reduce_word(XrtScheduler *, const XrtBatchWordReduce *,
+    int64_t *result, struct XrtExecutionFailure *failure);
+typedef void (*XrtPlanI64Lane)(void *context, uint32_t lane, int64_t state, uint64_t begin, uint64_t end);
+typedef struct XrtPlanI64Dispatch {
+    XrtManagedHeader *instance;
+    const XrtValuePlan *plan;
+    uint32_t lifecycle_field, lanes_field, empty_field;
+    int64_t count, workers;
+    XrtPlanI64Lane callback;
+    void *context;
+} XrtPlanI64Dispatch;
+XR_FUNC XrtManagedStatus xrt_sched_plan_limit(XrtScheduler *, int64_t requested, int64_t *result);
+/* Successful calls report completed/closed/active through result. A lane
+ * failure is transferred independently after the Plan lifecycle is restored. */
+XR_FUNC XrtManagedStatus xrt_sched_plan_i64(XrtScheduler *, const XrtPlanI64Dispatch *,
+    int64_t *result, struct XrtExecutionFailure *failure);
+/* The Plan state is i64. The accumulator and partials are opaque words. */
+typedef struct XrtPlanWordReduce {
+    XrtPlanI64Dispatch dispatch;
+    int64_t initial;
+    int64_t (*lane)(void *context, uint32_t lane, int64_t state, uint64_t begin, uint64_t end);
+    int64_t (*combine)(void *context, int64_t left, int64_t right);
+    void *context;
+} XrtPlanWordReduce;
+/* Only the carrier and range in dispatch are used. The Plan stays active
+ * through the coordinator merge. A nonzero disposition leaves result alone. */
+XR_FUNC XrtManagedStatus xrt_sched_plan_reduce_word(XrtScheduler *, const XrtPlanWordReduce *,
+    int64_t *disposition, int64_t *result, struct XrtExecutionFailure *failure);
 XR_FUNC XrtManagedStatus xrt_sched_spawn(XrtScheduler *, XrtTaskEntry, void *context,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskHandle *empty);
 /* A non-NULL scope admits the task as its member before any runner can see
@@ -294,6 +418,33 @@ typedef struct XrtTaskPark {
  * the root or when this thread holds no processor; a caller may hold it,
  * but never a channel queue lock. */
 XR_FUNC void xrt_sched_unpark(XrtScheduler *, XrtTaskPark);
+/* A host operation can finish on a thread outside the scheduler. Its stable
+ * wait is counted while its result is pending. The host retires that thread
+ * before releasing the wait. If execution stops first, retire takes over:
+ * it must stop and join the producer and leave the wait storage alive. The
+ * scheduler clears the wait before any frame drops its storage. */
+typedef struct XrtExternalWait {
+    struct XrtExternalWait *next;
+    XrtScheduler *scheduler;
+    XrtTaskPark park;
+    XrtTaskFrameDrop retire;
+    XrtTaskFrameDrop release;
+    void *context;
+    bool pending;
+} XrtExternalWait;
+/* The running task or root arms the wait before starting the producer. */
+XR_FUNC XrtManagedStatus xrt_sched_external_arm(XrtScheduler *, XrtParkRevoke, XrtTaskFrameDrop,
+    void *context, XrtExternalWait *empty);
+/* The producer publishes the result before calling this notification. */
+XR_FUNC void xrt_sched_external_complete(void *wait);
+/* A reawakened owner may observe its result before the producer's scheduler
+ * callback has taken the core hold. Confirm delivery before joining it. */
+XR_FUNC bool xrt_sched_external_delivered(const XrtExternalWait *wait);
+/* An unwinding receiver leaves the stable producer registered without
+ * leaving its Task or root epoch available for a later notification. */
+XR_FUNC void xrt_sched_external_forget_receiver(XrtExternalWait *wait);
+/* The wait's owner calls this after joining, or if no producer started. */
+XR_FUNC void xrt_sched_external_release(XrtExternalWait *wait);
 /* How many times tasks and the root suspended, for tests. */
 XR_FUNC uint64_t xrt_sched_suspensions(const XrtScheduler *);
 /* Tasks whose records are in use: running, waiting, or held by a handle. */
@@ -302,6 +453,7 @@ XR_FUNC size_t xrt_sched_live(XrtScheduler *);
  * executed by the requester. A terminal result is immutable. */
 XR_FUNC XrtManagedStatus xrt_sched_cancel(XrtScheduler *, XrtTaskHandle, uint32_t source_id);
 XR_FUNC XrtManagedStatus xrt_sched_poll(XrtScheduler *, XrtTaskHandle, bool *ready, XrtTaskResult *output);
+XR_FUNC void xrt_sched_local_owners_drop(XrtScheduler *, XrtTaskLocalOwners);
 /* TaskResult.Error and .Panic outlive the observed task. Their managed leaves
  * preserve the complete native failure and any message or error it owns. */
 XR_FUNC XrtManagedStatus xrt_task_failure_snapshot(XrtScheduler *, XrtTaskResult, XrtManagedHeader **empty);
@@ -310,14 +462,30 @@ XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *, uint32_t optional
 XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *, XrtTaskHandle, const XrtValueImage *,
     uint32_t optional, const XrtValuePlan *, void *destination);
 XR_FUNC XrtManagedStatus xrt_sched_await(XrtScheduler *, XrtTaskHandle, XrtTaskResult *output);
+/* Drives a program root's step to its end, as xrt_native_task_drive_step
+ * does for a compiled root. native_frames: the frames the step leaves on the
+ * root's chain are native calls that a root continuation takes over; false
+ * for a root whose execution keeps frames there across waits and unwinds
+ * them itself. */
+XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep, uint32_t source_id, bool native_frames);
 /* An observation owns the queued contenders until it settles or is abandoned. */
 XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *, XrtTaskHandle input,
     int64_t milliseconds, uint32_t source, XrtTaskHandle *empty);
 XR_FUNC XrtManagedStatus xrt_sched_retain(XrtScheduler *, XrtTaskHandle);
 XR_FUNC XrtManagedStatus xrt_sched_release(XrtScheduler *, XrtTaskHandle);
 XR_FUNC XrtManagedStatus xrt_sched_unwind_release(XrtScheduler *, XrtTaskHandle);
+/* A lease lets a runtime value keep task handles that it may outlive the
+ * scheduler with: released while the scheduler lives, forgotten after. */
+XR_FUNC XrtManagedStatus xrt_sched_handles_lease(XrtScheduler *, void **empty);
+XR_FUNC void xrt_sched_handles_observe(void *lease, XrtTaskHandle);
+XR_FUNC void xrt_sched_handles_release(void *lease, const XrtTaskHandle *, uint32_t count);
 XR_FUNC bool xrt_sched_has_runnable(const XrtScheduler *);
 XR_FUNC void xrt_sched_require_host_uninstalled(const XrtScheduler *);
+/* Ends the program's tasks once its root ended: runs every non-background
+ * task to its end, then cancels the background tasks and runs them to
+ * theirs. A wait that can never complete stops it early. */
+XR_FUNC XrtManagedStatus xrt_sched_settle(XrtScheduler *);
+/* Runs the tasks until none can make progress. */
 XR_FUNC XrtManagedStatus xrt_sched_drain(XrtScheduler *);
 /* Deliver a pending cancellation of the running task unless it is masked. */
 XR_FUNC XrtStatus xrt_sched_checkpoint(XrtExec *, XrtScheduler *, uint32_t source_id);

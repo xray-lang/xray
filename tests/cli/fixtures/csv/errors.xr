@@ -1,51 +1,73 @@
 import csv
 import { CsvDelimiter, CsvError, CsvErrorKind, CsvHeader } from csv
 
-var report = try csv.parseReport("a,b\n1,2\n3")
+var report = csv.parseReport("a,b\n1,2\n3")
 var diagnostic = report.diagnostics[0]
 print(diagnostic.kind == CsvErrorKind.FieldCountMismatch && diagnostic.byteOffset == 9 &&
       diagnostic.line == 3 && diagnostic.record == 2 && diagnostic.column == 1)
-var multiline = try csv.parse("\"a\nb\",c\r\nx,y")
+var multiline = csv.parse("\"a\nb\",c\r\nx,y")
 print(len(multiline.rows) == 2 && multiline.rows[0][0] == "a\nb" && multiline.rows[1][1] == "y")
 var names: Array<string> = ["left", "right"]
-var document = try csv.parse("1,2", header: CsvHeader.Explicit { names: names })
+var document = csv.parse("1,2", header: CsvHeader.Explicit { names: names })
 names[0] = "changed"
 print(document.headers[0] == "left" && document.rows[0][1] == "2")
 
+const invalidEscape = try! csv.parseReport("\"x§q\",n", escapeChar: '§')
+print(invalidEscape.diagnostics[0].kind == CsvErrorKind.InvalidEscape &&
+      invalidEscape.document.rows[0][0] == "x§q")
+
 try {
-    try csv.parseReport("x", maxRecords: -1)
+    csv.parseReport("x", maxRecords: -1)
     print(false)
 } catch (error: CsvError) {
     print(match (error) { CsvError.InvalidOption { message } => message == "CSV limits and record counts must be non-negative", _ => false, })
 }
 try {
-    try csv.parse("a,b", maxInputBytes: 1)
+    csv.parse("a,b", maxInputBytes: 1)
     print(false)
 } catch (error: CsvError) {
     print(match (error) { CsvError.InputLimitExceeded { limit } => limit == 1, _ => false, })
 }
 try {
-    try csv.parse("é😀", maxFieldBytes: 2)
+    csv.parse("é😀", maxFieldBytes: 2)
     print(false)
 } catch (error: CsvError) {
     print(match (error) { CsvError.FieldLimitExceeded { limit } => limit == 2, _ => false, })
 }
 try {
-    try csv.parse("x", delimiter: CsvDelimiter.Exact { delimiter: '"' })
+    csv.parse("x", delimiter: CsvDelimiter.Exact { delimiter: '"' })
     print(false)
 } catch (error: CsvError) {
     print(match (error) { CsvError.InvalidOption { message } => message == "delimiter and quoteChar must differ", _ => false, })
 }
 try {
-    try csv.parse("\"unterminated")
+    csv.parse("\"unterminated")
     print(false)
 } catch (error: CsvError) {
     print(match (error) { CsvError.UnterminatedQuote { byteOffset, line, record, column, message } =>
         byteOffset == 13 && line == 1 && record == 0 && column == 0, _ => false, })
 }
 try {
-    try csv.stringify(document, linebreak: "")
+    csv.stringify(document, linebreak: "")
     print(false)
 } catch (error: CsvError) {
-    print(match (error) { CsvError.InvalidOption { message } => message == "linebreak must not be empty", _ => false, })
+    print(match (error) { CsvError.InvalidOption { message } => message == "linebreak must be LF, CRLF, or CR", _ => false, })
+}
+try {
+    csv.stringify(document, linebreak: "|")
+    print(false)
+} catch (error: CsvError) {
+    print(match (error) { CsvError.InvalidOption { } => true, _ => false, })
+}
+try {
+    csv.stringify(document, quoteChar: '\u{FEFF}')
+    print(false)
+} catch (error: CsvError) {
+    print(match (error) { CsvError.InvalidOption { } => true, _ => false, })
+}
+try {
+    csv.parseReport("x", delimiter: CsvDelimiter.Exact { delimiter: '\n' })
+    print(false)
+} catch (error: CsvError) {
+    print(match (error) { CsvError.InvalidOption { } => true, _ => false, })
 }

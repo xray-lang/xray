@@ -1,0 +1,111 @@
+import {flags, hasFlag, emptyFlags, selectFlags, sameOptional, checkedFlags, flagSet, flagKey, collectFlags, FlagBox, retainedFlags, DefaultFlags, flagPacket, relayFlags, Fault, forwardFlagRows} from "std/time/plain_map"
+
+fn run() {
+    const ordered = flags("末")
+    const empty = emptyFlags()
+    print(len(empty))
+    print(len(ordered))
+    const keys = ordered.keys()
+    const values = ordered.values()
+    print(keys[0])
+    print(keys[1])
+    print(keys[2])
+    print(keys[3])
+    print(values[0])
+    print(values[1])
+    print(values[2])
+    print(values[3])
+    print(ordered["a"])
+    print(ordered.get("a")!)
+    print(ordered.get("missing") == null)
+    print(hasFlag(ordered, "a"))
+    print(hasFlag(ordered, "missing"))
+    print(sameOptional(try! selectFlags(false, false)) == null)
+    const selected = sameOptional(try! selectFlags(true, false))
+    try {
+        const unused = selectFlags(true, true)
+        print(unused == null)
+    } catch (error: Fault) {
+        print(error == Fault.Stop)
+    }
+    print(selected!["先"])
+    print(selected!["雪"])
+    const landed = try! checkedFlags(false)
+    try {
+        const shouldThrow = checkedFlags(true)
+        print(len(shouldThrow))
+    } catch (error: Fault) {
+        print(error == Fault.Stop)
+    }
+    print(landed.keys()[3])
+    print(landed["传"])
+    const named = flagSet("持有", landed)
+    const absent = flagSet("空", null)
+    print(named.source)
+    print(named.flags!["先"])
+    print(named.flags!["传"])
+    print(absent.flags == null)
+    print(landed["传"])
+    const input = ["二", "一", "二"]
+    var local = Map<string, bool>()
+    local.set("先", false)
+    const original = local
+    local.set("先", true)
+    local.set("末", false)
+    try {
+        local.set(flagKey(input, 3), true)
+    } catch (error: Fault) {
+        print(error == Fault.Stop)
+    }
+    print(len(original))
+    print(original["先"])
+    print(len(local))
+    print(local["先"])
+    print(local["末"])
+    const collected = try! collectFlags(input)
+    print(collected.keys()[0])
+    print(collected["二"])
+    print(collected["一"])
+    const box = FlagBox(local, local)
+    const retained = retainedFlags(local)!
+    local.set("先", false)
+    print(box.required.keys()[0])
+    print(box.required["先"])
+    print(box.selected!["先"])
+    print(retained["先"])
+    print(local["先"])
+    print(FlagBox(empty, null).selected == null)
+    print(len(retainedFlags(empty)!))
+    const defaults = DefaultFlags()
+    print(defaults.selected == null)
+    print(defaults.twice == null)
+    var flagInput = [false, true]
+    const (snapshots, generation) = relayFlags(flagPacket(flagInput, 88))
+    flagInput[0] = true
+    print(generation)
+    print(snapshots[0])
+    print(snapshots[1])
+    print(flagInput[0])
+    const (emptySnapshot, finalGeneration) = relayFlags(flagPacket(Array<bool>(), 89))
+    print(len(emptySnapshot))
+    print(finalGeneration)
+
+    var firstRow = [true, false]
+    var flagRows: Array<Array<bool>> = [firstRow, []]
+    const savedRows = forwardFlagRows(flagRows)
+    flagRows.push([false, true])
+    firstRow[0] = false
+    var selectedRow = flagRows[0]
+    selectedRow[1] = true
+    print(len(savedRows))
+    print(len(flagRows))
+    print(savedRows[0][0])
+    print(firstRow[0])
+    print(flagRows[0][1])
+    print(selectedRow[1])
+    print(len(savedRows[1]))
+    print(flagRows[2][1])
+    const emptyRows: Array<Array<bool>> = []
+    print(len(forwardFlagRows(emptyRows)))
+}
+run()

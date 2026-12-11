@@ -1,0 +1,6 @@
+struct Entry { title: string }
+fn attempt() {
+    const rows: Map<string, Entry> = {}
+    rows.set("x", Entry{title: "denied"})
+}
+attempt()

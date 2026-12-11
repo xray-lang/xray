@@ -1,6 +1,13 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * One heterogeneous-literal error retains the first typed source occurrence. */
+#include "../module/xmodule_identity_internal.h"
+static bool source_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType type,uint32_t depth,bool qualify);
 static bool source_collection_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType type,uint32_t depth) {
+    return source_type_text(ctx,sink,type,depth,false);
+}
+/* qualify prefixes a standard library nominal with its module, as an import
+ * spells it: mem.Buffer. Types of the program keep their bare names. */
+static bool source_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType type,uint32_t depth,bool qualify) {
     if(depth>=128 || !source_request_poll(ctx,NULL))return false;
     const char *scalar=source_scalar_type_name(type);
     if(scalar)return xr_value_format_text(sink,scalar)!=0;
@@ -18,11 +25,17 @@ static bool source_collection_type_text(SourceContext *ctx,XrValueFormatSink sin
     if(node.kind==XR_XIR_TYPE_NOMINAL) {
         if(node.nominal.declaration>=ctx->nominals.count)return false;
         XrXirLiteral name=ctx->nominals.declarations[node.nominal.declaration].name;
+        XrXirLiteral module=ctx->nominals.declarations[node.nominal.declaration].module;
+        XrModuleIdentityOriginView origin;
+        if(qualify && module.length && module.bytes &&
+            xr_module_identity_origin_view((const char *)module.bytes,module.length,&origin) &&
+            origin.kind==XR_MODULE_IDENTITY_STDLIB && (!xr_value_format_write(sink,origin.namespace_id,origin.namespace_length) ||
+            !xr_value_format_text(sink,".")))return false;
         if(!xr_value_format_write(sink,name.bytes,name.length))return false;
         if(!node.nominal.argument_count)return true;
         if(!xr_value_format_text(sink,"<"))return false;
         for(uint32_t n=0;n<node.nominal.argument_count;++n)
-            if((n && !xr_value_format_text(sink,", ")) || !source_collection_type_text(ctx,sink,node.nominal.arguments[n],depth+1))return false;
+            if((n && !xr_value_format_text(sink,", ")) || !source_type_text(ctx,sink,node.nominal.arguments[n],depth+1,qualify))return false;
         return xr_value_format_text(sink,">")!=0;
     }
     if(node.kind==XR_XIR_TYPE_FIXED_ARRAY) {
@@ -30,25 +43,26 @@ static bool source_collection_type_text(SourceContext *ctx,XrValueFormatSink sin
         char text[40];int length=snprintf(text,sizeof(text),"[%s; %u]",element,node.parameter_count);
         return length>0 && (size_t)length<sizeof(text) && xr_value_format_write(sink,text,(size_t)length);
     }
-    if(node.kind==XR_XIR_TYPE_NULLABLE)return source_collection_type_text(ctx,sink,node.element,depth+1) && xr_value_format_text(sink,"?");
+    if(node.kind==XR_XIR_TYPE_NULLABLE)return source_type_text(ctx,sink,node.element,depth+1,qualify) && xr_value_format_text(sink,"?");
     if(node.kind==XR_XIR_TYPE_TUPLE || node.kind==XR_XIR_TYPE_UNION || node.kind==XR_XIR_TYPE_DATA_UNION || node.kind==XR_XIR_TYPE_CALLABLE) {
         bool union_type=node.kind==XR_XIR_TYPE_UNION || node.kind==XR_XIR_TYPE_DATA_UNION;
-        if(!union_type && !xr_value_format_text(sink,"("))return false;
+        if(!union_type && !xr_value_format_text(sink,node.kind==XR_XIR_TYPE_CALLABLE?"fn(":"("))return false;
         for(uint32_t n=0;n<node.parameter_count;++n) {
             if(n && !xr_value_format_text(sink,union_type?" | ":", "))return false;
-            if(!source_collection_type_text(ctx,sink,node.parameters[n].type,depth+1))return false;
+            if(!source_type_text(ctx,sink,node.parameters[n].type,depth+1,qualify))return false;
         }
         if(!union_type && !xr_value_format_text(sink,")"))return false;
-        return node.kind!=XR_XIR_TYPE_CALLABLE || (xr_value_format_text(sink," -> ") && source_collection_type_text(ctx,sink,node.result,depth+1));
+        return node.kind!=XR_XIR_TYPE_CALLABLE || (xr_value_format_text(sink," -> ") && source_type_text(ctx,sink,node.result,depth+1,qualify));
     }
     const char *name=node.kind==XR_XIR_TYPE_ARRAY?"Array":node.kind==XR_XIR_TYPE_MAP?"Map":node.kind==XR_XIR_TYPE_SET?"Set":
         node.kind==XR_XIR_TYPE_SLICE?"Slice":node.kind==XR_XIR_TYPE_MUT_SLICE?"MutSlice":node.kind==XR_XIR_TYPE_ATOMIC?"Atomic":
-        node.kind==XR_XIR_TYPE_TASK?"Task":node.kind==XR_XIR_TYPE_ITERATOR?"Iterator":node.kind==XR_XIR_TYPE_SENDER?"Sender":node.kind==XR_XIR_TYPE_RECEIVER?"Receiver":
+        node.kind==XR_XIR_TYPE_TASK?((node.flags&XR_XIR_TASK_THREAD)?"Thread":"Task"):node.kind==XR_XIR_TYPE_ITERATOR?"Iterator":node.kind==XR_XIR_TYPE_SENDER?"Sender":node.kind==XR_XIR_TYPE_RECEIVER?"Receiver":
         node.kind==XR_XIR_TYPE_PTR?"Ptr":node.kind==XR_XIR_TYPE_MUT_PTR?"MutPtr":node.kind==XR_XIR_TYPE_CELL?"Cell":NULL;
     if(!name || !xr_value_format_text(sink,name) || !xr_value_format_text(sink,"<") ||
-        !source_collection_type_text(ctx,sink,node.element,depth+1))return false;
-    if(node.kind==XR_XIR_TYPE_MAP || node.kind==XR_XIR_TYPE_TASK || node.kind==XR_XIR_TYPE_ITERATOR)
-        if(!xr_value_format_text(sink,", ") || !source_collection_type_text(ctx,sink,node.result,depth+1))return false;
+        !source_type_text(ctx,sink,node.element,depth+1,qualify))return false;
+    if(node.kind==XR_XIR_TYPE_MAP || (node.kind==XR_XIR_TYPE_TASK && !(node.flags&XR_XIR_TASK_THREAD)) ||
+        node.kind==XR_XIR_TYPE_ITERATOR)
+        if(!xr_value_format_text(sink,", ") || !source_type_text(ctx,sink,node.result,depth+1,qualify))return false;
     return xr_value_format_text(sink,">")!=0;
 }
 static bool source_collection_types_text(SourceContext *ctx,XrValueFormatSink sink,bool map,bool key,bool note,XrHirCollectionError error) {

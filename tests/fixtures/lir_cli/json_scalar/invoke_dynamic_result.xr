@@ -1,0 +1,51 @@
+fn readObject(id: i64) throws(JSON.ParseError) -> JSON.Object {
+    const object: JSON.Object = {"id": id, "nil": null, "large": 9007199254740993}
+    if (id < 0) { throw JSON.ParseError.OutOfRange }
+    return object
+}
+
+fn forwardObject(id: i64) throws(JSON.ParseError) -> JSON.Object {
+    return readObject(id)
+}
+
+fn readValue(id: i64) throws(JSON.ParseError) -> JSON.Value {
+    if (id == 0) { return null }
+    if (id < 0) { throw JSON.ParseError.TypeMismatch }
+    return JSON.value(id)
+}
+
+fn forwardValue(id: i64) throws(JSON.ParseError) -> JSON.Value {
+    return readValue(id)
+}
+
+fn inspect(id: i64) {
+    try {
+        const object = forwardObject(id)
+        print(object["id"])
+        print(JSON.isNull(object["nil"]))
+        print(object["large"])
+    } catch (error: JSON.ParseError) {
+        print(error == JSON.ParseError.OutOfRange)
+    }
+
+    try {
+        const value = forwardValue(id)
+        print(value)
+    } catch (error: JSON.ParseError) {
+        print(error == JSON.ParseError.TypeMismatch)
+    }
+}
+
+fn discard(id: i64) {
+    try { forwardObject(id) }
+    catch (error: JSON.ParseError) { print(error == JSON.ParseError.OutOfRange) }
+
+    try { forwardValue(id) }
+    catch (error: JSON.ParseError) { print(error == JSON.ParseError.TypeMismatch) }
+}
+
+inspect(9)
+inspect(-1)
+discard(4)
+discard(-1)
+inspect(0)

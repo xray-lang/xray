@@ -1,0 +1,48 @@
+fn collect(input: JSON.Object) -> JSON.Object {
+    var local = input
+    local.set("prior", JSON.value(local))
+    local["雪"] = JSON.value("wood")
+    print(JSON.asObject(local["prior"])!["seed"])
+    print(input.containsKey("prior"))
+    print(local.delete("absent"))
+    print(local.delete("seed"))
+    const saved = local
+    local.clear()
+    print(len(local))
+    print(saved["雪"])
+    local = {"count": 0}
+    var i = 0
+    while (i < 3) {
+        local.set("count", JSON.value(i))
+        i++
+    }
+    return local
+}
+
+print(collect({"seed": 9})["count"])
+
+fn count(flag: bool) -> i64 {
+    if (!flag) { return 0 }
+    var entries = 0
+    for (var i = 0; i < 3; i++) {
+        var local: JSON.Object = {"original": JSON.value(i)}
+        local.set("added", JSON.value("雪"))
+        entries += len(local)
+    }
+    return entries
+}
+
+print(count(true))
+print(count(false))
+
+fn mixed() -> i64 {
+    var numbers: Map<string, i64> = {"a": 4}
+    numbers.set("b", 5)
+    var object: JSON.Object = {"c": JSON.value(6)}
+    object.set("d", JSON.value("木"))
+    print(object["d"])
+    print(object.delete("c"))
+    return numbers["b"] + len(object)
+}
+
+print(mixed())

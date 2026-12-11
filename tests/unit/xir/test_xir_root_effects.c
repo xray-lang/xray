@@ -307,11 +307,11 @@ static void direct_root_equations(void) {
     attempts = 0;
     CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, contracts, NULL, &roots, true, NULL) == XR_XIR_OK);
     size_t sites = attempts;
-    CHECK(effect_check_bits(roots, roots->function[0].root)[0] == 4);
+    CHECK(effect_check_bits(roots, roots->function[0].root)[0] == UINT64_C(1) << EFFECT_ROOT_FACTS);
     CHECK(effect_check_bits(roots, roots->function[1].root)[0] == 1);
     CHECK(effect_check_bits(roots, roots->function[2].root)[0] == 1);
     CHECK(effect_check_bits(roots, roots->function[3].root)[0] == 0);
-    CHECK(effect_check_bits(roots, roots->function[3].result)[0] == 4);
+    CHECK(effect_check_bits(roots, roots->function[3].result)[0] == UINT64_C(1) << EFFECT_ROOT_FACTS);
     CHECK(effect_check_bits(roots, roots->function[4].root)[0] == 1);
     CHECK(roots->modules == 1 && roots->module_offsets[0] == 0 && roots->module_offsets[1] == 5);
     XrXirRootFormula formula = {0};
@@ -1577,24 +1577,24 @@ static void root_unbound_contents_causes(void) {
             .result_contents=16, .root=17, .result=18, .last=18, .declaration=2, .bits=other_bits}
     };
     EffectCheckNode nodes[19] = {0};
-    XrXirRootEffectWitness terminals[38] = {0};
+    XrXirRootEffectWitness terminals[19 * EFFECT_ROOT_FACTS] = {0};
     for (uint32_t n = 0; n < 19; ++n) {
         nodes[n].function = n < 7 ? 0 : n < 12 ? 1 : 2;
         nodes[n].aliases = nodes[n].calls = nodes[n].bindings = UINT32_MAX;
-        nodes[n].reason[0] = nodes[n].reason[1] = UINT32_MAX;
+        for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit) nodes[n].reason[bit] = UINT32_MAX;
     }
     EffectCheckedRoots roots = {.resources=effect_context.resources, .functions=3, .nodes=19,
         .function=functions, .node=nodes, .terminals=terminals};
     const EffectCheckFunction *callee = &functions[0], *caller = &functions[1];
     EffectCheckCall call = {.target=callee->root, .protocol=1, .instruction=0};
-    effect_check_bits(&roots, callee->root)[0] = UINT64_C(1) << (2u + 2u * callee->parameters);
+    effect_check_bits(&roots, callee->root)[0] = UINT64_C(1) << (EFFECT_ROOT_FACTS + 2u * callee->parameters);
     EffectCheckCall other = {.target=functions[2].root, .protocol=1, .instruction=0};
-    effect_check_bits(&roots, other.target)[0] = UINT64_C(1) << (2u + 2u * functions[2].parameters);
+    effect_check_bits(&roots, other.target)[0] = UINT64_C(1) << (EFFECT_ROOT_FACTS + 2u * functions[2].parameters);
     for (uint32_t bound = 1; bound <= 3; ++bound) {
         nodes[callee->contents].bound = (uint8_t)bound;
         nodes[functions[2].contents].bound = (uint8_t)bound;
         nodes[caller->root].closed = 0;
-        nodes[caller->root].reason[0] = nodes[caller->root].reason[1] = UINT32_MAX;
+        for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit) nodes[caller->root].reason[bit] = UINT32_MAX;
         effect_check_bits(&roots, caller->root)[0] = 0;
         CHECK(effect_check_apply(&roots, caller->root, &call));
         CHECK(!effect_check_apply(&roots, caller->root, &other));

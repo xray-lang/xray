@@ -1,0 +1,11 @@
+enum Signal { Waiting, Stopped }
+
+fn mix(n: i64, byteValue: u8, signal: Signal) -> (i64, u8, Signal, i64) {
+    return (n, byteValue, signal, n + 13)
+}
+
+const result = mix(101, 255, Signal.Stopped)
+print(result.0)
+print(result.1 as i64)
+print(result.2 == Signal.Stopped)
+print(result.3)

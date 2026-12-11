@@ -34,7 +34,8 @@ static inline bool lir_builtin_or_fixed_type(const XrLirModule *module, XrLirTyp
 }
 
 static inline bool lir_definition_type(const XrLirModule *module, XrLirType type) {
-    if (xr_lir_inline_aggregate_type(module, type) || xr_lir_class_payload(module, type, NULL)) return true;
+    if (xr_lir_inline_aggregate_type(module, type) || xr_lir_class_payload(module, type, NULL) ||
+        xr_lir_json_map_element(module,type)) return true;
     if (lir_builtin_or_fixed_type(module, type)) return true;
     /* A sum whose fields own anything is a boxed owner like a managed record. */
     XrLirTypeView sum = {0};
@@ -46,14 +47,13 @@ static inline bool lir_definition_type(const XrLirModule *module, XrLirType type
     return xr_lir_callable_type_view(module, type, &signature) == XR_LIR_OK;
 }
 
-/* A natural readonly loan is an internal definition signature, not an owning
- * State payload or a new external ABI. Its producer and caller facts are
- * checked separately by the common verifier and consumed by typed backends. */
+/* Internal function definitions can receive natural windows. The common
+ * verifier checks their producer and caller facts for the typed backends. */
 static inline bool lir_definition_signature_type(const XrLirModule *module,XrLirType type) {
-    if (lir_definition_type(module,type)) return true;
+    if (lir_definition_type(module,type) || xr_lir_record_map_element(module, type) ||
+        xr_lir_class_ref_payload(module, type)) return true;
     XrLirTypeView view={0};
-    return xr_lir_type_view(module,type,&view)==XR_LIR_OK && view.kind==XR_LIR_TYPE_SLICE &&
-        (view.element==XR_LIR_I64 || view.element==XR_LIR_U8);
+    return xr_lir_type_view(module,type,&view)==XR_LIR_OK && view.kind==XR_LIR_TYPE_SLICE;
 }
 
 static inline bool lir_definition_cell_captures(const XrLirModule *module,
@@ -70,7 +70,7 @@ static inline bool lir_definition_cell_captures(const XrLirModule *module,
 
 static inline bool lir_definition_array_element(const XrLirModule *module, XrLirType type, XrLirType element) {
     return element < XR_LIR_TYPE_COUNT || (type == XR_LIR_ARRAY && xr_lir_inline_array_ordinal(module, element)) ||
-        (type == XR_LIR_ARRAY_CELL && xr_lir_class_array_push_element(module, element));
+        (type == XR_LIR_ARRAY_CELL && xr_lir_inline_array_push_element(module, element));
 }
 
 /* Definitions and State use the owned Fixed projection. Intrinsic and external
@@ -89,16 +89,15 @@ static inline bool lir_module_has_builtin_abi(const XrLirModule *module) {
         if (xr_lir_array_intrinsic_view(module,signature.id,&array) == XR_LIR_OK && array.id) {
             if (array.operation == XR_LIR_ARRAY_OP_TASK_ALL_I64 && signature.result == XR_LIR_TASK_ARRAY_I64 &&
                 array.parameter_count == 1 && array.parameter_elements[0] == XR_LIR_TASK_I64) continue;
-            if (array.operation == XR_LIR_ARRAY_OP_TASK_FIRST && xr_lir_task_type(signature.result) &&
+            if (array.operation == XR_LIR_ARRAY_OP_TASK_FIRST && xr_lir_task_handle(signature.result) &&
                 array.parameter_count == 1 && array.parameter_elements[0] == signature.result) continue;
             if (array.operation == XR_LIR_ARRAY_OP_NEW && xr_lir_inline_array_ordinal(module,array.result_element))
                 continue;
             if (array.operation == XR_LIR_ARRAY_OP_GET && array.parameter_count == 2 && array.parameter_elements &&
                 xr_lir_inline_array_ordinal(module,array.parameter_elements[0])) continue;
-            if (array.operation == XR_LIR_ARRAY_OP_PUSH &&
-                signature.parameter_count == 2 && signature.parameters[0] == XR_LIR_ARRAY_CELL &&
-                array.parameter_count == 2 && array.parameter_elements &&
-                xr_lir_class_array_push_element(module, array.parameter_elements[0])) continue;
+            if (signature.parameter_count && signature.parameters[0] == XR_LIR_ARRAY_CELL &&
+                array.parameter_count == signature.parameter_count && array.parameter_elements &&
+                xr_lir_inline_array_mutation_element(module, array.parameter_elements[0], array.operation)) continue;
         }
         return false;
     }

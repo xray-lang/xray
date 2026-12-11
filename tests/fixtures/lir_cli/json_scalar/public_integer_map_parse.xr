@@ -1,0 +1,33 @@
+fn checkError(text: string, expected: JSON.ParseError) {
+    try {
+        JSON.parse<Map<string, i64>>(text)
+        print(false)
+    } catch (error: JSON.ParseError) {
+        print(error == expected)
+    }
+}
+
+fn checkMaps() {
+    const values: Map<string, i64> = try! JSON.parse(
+        " {\"雪\": -9223372036854775808, \"\\u0062\":9223372036854775807, \"zero\":-0} ",
+        unknown: JSON.UnknownFields.Ignore
+    )
+    const names = values.keys()
+    print(names[0])
+    print(names[1])
+    print(values["雪"]!)
+    print(values["b"]!)
+    const empty = try! JSON.parse<Map<string, i64>>("{}")
+    print(len(empty))
+    print(values["zero"]!)
+    checkError("{\"plain\":1,\"\\u0070lain\":2}", JSON.ParseError.DuplicateField)
+    checkError("{\"n\":9223372036854775808}", JSON.ParseError.OutOfRange)
+    checkError("{\"n\":1.0}", JSON.ParseError.TypeMismatch)
+    checkError("{\"n\":1e0}", JSON.ParseError.TypeMismatch)
+    checkError("{\"n\":null}", JSON.ParseError.TypeMismatch)
+    checkError("{\"n\":[1]}", JSON.ParseError.TypeMismatch)
+    checkError("[]", JSON.ParseError.TypeMismatch)
+    checkError("{\"n\":01}", JSON.ParseError.InvalidSyntax)
+    checkError("{} []", JSON.ParseError.InvalidSyntax)
+}
+checkMaps()

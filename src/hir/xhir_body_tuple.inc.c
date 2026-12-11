@@ -6,6 +6,7 @@ static XrXirStatus body_tuple_failure(const char **reason,XrXirStatus status,con
     return status;
 }
 static bool body_tuple_type_known(const XrXirTypes *types,XrXirType type) {
+    if (type==XR_XIR_JSON_VALUE) return true;
     uint32_t id=(uint32_t)type;
     return id<=XR_XIR_NEVER?(id!=4):id>=XR_XIR_TYPE_PARAMETER_BASE?
         id<XR_XIR_TYPE_PARAMETER_LIMIT:xr_xir_type_node(types,type)!=NULL;

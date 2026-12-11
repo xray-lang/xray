@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Callable
 
@@ -83,7 +84,8 @@ ORIGINAL = (('tests/regression/10_stdlib/1400_crypto_hash.xr',
    'test_a_wire_form_of_the_wrong_length_is_a_typed_error',
    'test_a_non_hex_wire_form_answers_null')))
 REPORT_KEYS = {"schema", "suites", "discovered", "executed", "passed", "skipped", "failed"}
-ENTRY_KEYS = {"name", "function", "role", "timeout", "executed", "passed"}
+SOURCE_ENTRY_KEYS = {"name", "function", "role", "timeout"}
+ENTRY_KEYS = SOURCE_ENTRY_KEYS | {"executed", "passed"}
 
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -138,67 +140,104 @@ def expected_catalog(case: dict, root: Path) -> dict | None:
         suite["sourceSha256"] = hashlib.sha256(raw).hexdigest()
     return expected
 
+def command_stages(mode: str) -> list[str]:
+    phases = ("build", "native") if mode == "build-run" else ("vm",)
+    return [f"crypto-suite-{index}-{phase}" for index in range(len(ORIGINAL)) for phase in phases]
+
+
+def read_suite(report: Path, result, expected: dict, engine: str) -> dict:
+    if not result.ok or result.stderr or not report.is_file():
+        raise ValueError(f"{expected['source']}: crypto {engine} did not publish successful execution")
+    value = json.loads(report.read_bytes())
+    count = len(expected["entries"])
+    counts = ("passed", "skipped", "failed")
+    if (not isinstance(value, dict) or set(value) != {"schema", "source", "sourceSha256", "entries", *counts}
+            or type(value["schema"]) is not int or value["schema"] != 1
+            or any(type(value[key]) is not int for key in counts)
+            or tuple(value[key] for key in counts) != (count, 0, 0)
+            or not isinstance(value["entries"], list) or len(value["entries"]) != count
+            or any(not isinstance(entry, dict) or set(entry) != SOURCE_ENTRY_KEYS for entry in value["entries"])):
+        raise ValueError(f"{expected['source']}: crypto {engine} reported an incomplete suite")
+    lines = [f"TEST {entry['name']} PASS" for entry in expected["entries"]]
+    lines.append(f"original catalog: {count} PASS, 0 SKIP")
+    if result.stdout != ("\n".join(lines) + "\n").encode("utf-8"):
+        raise ValueError(f"{expected['source']}: crypto {engine} did not report each original test")
+    return {"source": value["source"], "sourceSha256": value["sourceSha256"],
+            "entries": [dict(entry, executed=True, passed=True) for entry in value["entries"]]}
+
+
 @dataclass
 class CryptoCommands:
     vm: Path | None = None
-    native: Path | None = None
-    generated_dir: Path | None = None
-    verified_vm: tuple[dict, dict] | None = None
+    native_command: Callable | None = None
+    verified_vm: tuple[dict, dict, Path] | None = None
 
     def execute(self, case: dict, root: Path, logs: Path, invoke: Callable) -> dict:
         expected = expected_catalog(case, root)
         if expected is None:
             raise ValueError("crypto suite is not configured")
         engine = "native" if case["mode"] == "build-run" else "vm"
-        driver = self.vm if engine == "vm" else self.native
-        if driver is None or not driver.is_file():
-            raise ValueError("crypto suite requires its real executable")
-        report = logs / ("crypto-" + engine + ".json")
-        generated = logs / "crypto-generated"
-        if report.exists() or generated.exists():
-            raise ValueError("crypto suite outputs must belong to this invocation")
-        names = [f"crypto_suite_{i}.c" for i in range(7)]
         if engine == "vm":
-            generated.mkdir()
-            arguments = [driver, root, generated, report]
+            self.verified_vm = None
+            if self.vm is None or not self.vm.is_file():
+                raise ValueError("crypto suite requires its register test driver")
+            generated = logs
+            hashes = {}
         else:
-            if self.verified_vm is None or self.generated_dir is None:
-                raise ValueError("crypto native suite requires the verified VM products")
-            if any(not (self.generated_dir / name).is_file() or digest(self.generated_dir / name) != self.verified_vm[1][name] for name in names):
+            if self.verified_vm is None or self.native_command is None:
+                raise ValueError("crypto native suite requires verified VM products and a C compiler")
+            _, hashes, generated = self.verified_vm
+            if any(not (generated / name).is_file() or digest(generated / name) != value
+                   for name, value in hashes.items()):
                 raise ValueError("crypto native suite C differs from the actual VM SourceProducts")
-            arguments = [driver, report]
-        result = invoke("crypto-suite-" + engine, arguments)
-        if result.timed_out or not result.ok or result.stderr or not report.is_file():
-            raise ValueError("crypto suite did not publish its actual successful execution")
-        actual = validate_catalog(json.loads(report.read_text(encoding="utf-8")))
-        logical = {"schema": 1, "suites": [dict(suite, entries=[{key: row[key] for key in ("name", "role", "timeout")} for row in suite["entries"]]) for suite in actual["suites"]]}
+        report = logs / f"crypto-{engine}.json"
+        suites = []
+        for index, original in enumerate(expected["suites"]):
+            stem = f"crypto_suite_{index}"
+            per_file = logs / f"{stem}-{engine}.json"
+            source = generated / f"{stem}.c"
+            stage = f"crypto-suite-{index}"
+            if engine == "vm":
+                result = invoke(f"{stage}-vm", [self.vm, root, root / "stdlib", original["source"], source, per_file])
+                if not source.is_file() or not source.stat().st_size:
+                    raise ValueError(f"{original['source']}: missing crypto C projection")
+                hashes[source.name] = digest(source)
+            else:
+                executable = logs / (stem + (".exe" if os.name == "nt" else ""))
+                compiled = invoke(f"{stage}-build", self.native_command(source, executable), cwd=logs)
+                if not compiled.ok or not executable.is_file():
+                    raise ValueError(f"{original['source']}: crypto native suite did not build")
+                result = invoke(f"{stage}-native", [executable, per_file])
+            suites.append(read_suite(per_file, result, original, engine))
+            if engine == "native" and per_file.read_bytes() != (generated / f"{stem}-vm.json").read_bytes():
+                raise ValueError(f"{original['source']}: crypto VM/native catalog bytes differ")
+
+        count = sum(len(suite["entries"]) for suite in suites)
+        actual = validate_catalog({"schema": 1, "suites": suites, "discovered": count, "executed": count,
+                                   "passed": count, "skipped": 0, "failed": 0})
+        logical = {"schema": 1, "suites": [dict(suite, entries=[{key: row[key] for key in ("name", "role", "timeout")}
+                                                              for row in suite["entries"]]) for suite in actual["suites"]]}
         if logical != expected:
             raise ValueError("crypto suite source or catalog differs from its independent inputs")
-        prefix = "VM" if engine == "vm" else "native"
-        lines = [f"{prefix} {name} PASS" for _, entries in ORIGINAL for name in entries]
-        lines.append("crypto catalog: 67 PASS, 0 SKIP, 0 FAIL")
-        if result.stdout.decode("utf-8").splitlines() != lines:
-            raise ValueError("crypto suite did not report each original test execution")
+        if engine == "native" and actual != self.verified_vm[0]:
+            raise ValueError("crypto VM/native actual catalog IDs or outcomes differ")
+        report.write_text(json.dumps(actual, indent=2) + "\n", encoding="utf-8")
         if engine == "vm":
-            if sorted(path.name for path in generated.glob("*.c")) != names or any(not (generated / name).stat().st_size for name in names):
-                raise ValueError("crypto VM suite did not emit all seven real C projections")
-            hashes = {name: digest(generated / name) for name in names}
-            self.verified_vm = (actual, hashes)
-        else:
-            if actual != self.verified_vm[0]:
-                raise ValueError("crypto VM/native actual catalog IDs or outcomes differ")
-            hashes = self.verified_vm[1]
+            self.verified_vm = (actual, hashes, generated)
         return {"status": "pass", "engine": engine, "executed": True, "catalog": actual,
                 "report": str(report), "report_sha256": digest(report), "generated_c_sha256": hashes,
                 "matches_vm": engine == "native"}
+
 
 def passed(case: dict, row: dict) -> bool:
     if case.get("path") != SOURCE:
         return case.get("crypto_suite") is None
     suite = row.get("crypto_suite", {})
     engine = "native" if case.get("mode") == "build-run" else "vm"
-    commands = [item for item in row.get("commands", []) if item.get("stage") == "crypto-suite-" + engine]
-    if not case.get("crypto_suite") or row.get("executed") is not True or len(commands) != 1 or commands[0].get("exit_code") != 0 or commands[0].get("timed_out") is not False:
+    commands = [item for item in row.get("commands", []) if str(item.get("stage")).startswith("crypto-suite-")]
+    if (not case.get("crypto_suite") or row.get("executed") is not True
+            or [item["stage"] for item in commands] != command_stages(case.get("mode"))
+            or any(item.get("exit_code") != 0 or item.get("timed_out") is not False for item in commands)):
         return False
     try:
         validate_catalog(suite.get("catalog"))
@@ -207,4 +246,5 @@ def passed(case: dict, row: dict) -> bool:
     hashes = suite.get("generated_c_sha256", {})
     return (suite.get("status") == "pass" and suite.get("executed") is True and suite.get("engine") == engine and
             (engine != "native" or suite.get("matches_vm") is True) and
-            isinstance(hashes, dict) and set(hashes) == {f"crypto_suite_{i}.c" for i in range(7)} and all(valid_digest(value) for value in hashes.values()))
+            isinstance(hashes, dict) and set(hashes) == {f"crypto_suite_{i}.c" for i in range(len(ORIGINAL))}
+            and all(valid_digest(value) for value in hashes.values()))

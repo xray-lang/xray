@@ -20,6 +20,42 @@ static const XrLirCleanupBlock *lir_cleanup_registration(const XrLirModule *m,
     return registration && registration->registration == target ? registration : NULL;
 }
 
+/* Closing an Iterator runs guest code only through its producer's own
+ * cleanup, and no generator body in this module registers one. */
+static bool lir_iterator_close_silent(const XrLirModule *m) {
+    for (uint32_t i = 0; i < m->function_count; ++i)
+        if (m->functions[i].generator && m->functions[i].has_cleanups) return false;
+    return true;
+}
+
+/* A for-in registration body that only closes its single Iterator capture. */
+static bool lir_iterator_closer(const XrLirModule *m, uint32_t function) {
+    if (!function || function > m->function_count) return false;
+    const XrLirFunctionData *f = &m->functions[function - 1];
+    if (!f->cleanup_owner || f->has_cleanups || f->parameter_count != 1 || !f->parameter_types ||
+        !f->parameters || !xr_lir_iterator_handle(f->parameter_types[0]) || f->result != XR_LIR_UNIT ||
+        f->error || !f->blocks) return false;
+    for (uint32_t b = 0; b < f->block_count; ++b)
+        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
+            const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
+            if (v->op == XR_LIR_BR || v->op == XR_LIR_RET) continue;
+            if (v->op != XR_LIR_ITERATOR_CLOSE || v->operands[0] != f->parameters[0]) return false;
+        }
+    return true;
+}
+
+/* Skipping such a registration on a panic leaves no observable effect, so
+ * the blocks under it need no panic landing. */
+static bool lir_transparent_frontier(const XrLirModule *m, uint32_t owner, uint32_t role) {
+    if (!role || !lir_iterator_close_silent(m)) return false;
+    while (role) {
+        const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, role);
+        if (!registration || !lir_iterator_closer(m, role)) return false;
+        role = registration->frontier;
+    }
+    return true;
+}
+
 static bool lir_task_scope_frontier(const XrLirModule *m, const XrLirFunctionData *f, uint32_t owner, uint32_t role) {
     if (!lir_cleanup_registration(m,owner,role)) return false;
     uint32_t registration = m->functions[role - 1].cleanup_registration;
@@ -76,12 +112,23 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         return lir_cleanup_scalar(op->type);
     case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
     case XR_LIR_CLASS_NEW: case XR_LIR_CLASS_FIELD: case XR_LIR_GO: case XR_LIR_TASK_RELEASE:
+    case XR_LIR_THREAD_DONE:
         /* These operations allocate, borrow or schedule without running a guest callback. */
         return true;
+    case XR_LIR_CLASS_ATOMIC_I64_RMW:
+        /* The ordinary verifier already bound the exact readonly Class formal
+         * and the Atomic<i64> slot to a legal read-modify-write order. */
+        return !f->cleanup_owner;
+    case XR_LIR_CLASS_SCALAR_WRITE:
+        return !f->cleanup_owner && f->parameter_count && f->parameters[0] == op->operands[0] &&
+            !lir_consumed_formal(f, op->operands[0]) && f->values[op->operands[1] - 1].type == XR_LIR_I64;
     case XR_LIR_CHANNEL_CLOSE:
         return xr_lir_channel_endpoint(f->values[op->operands[0] - 1].type);
+    case XR_LIR_ATOMIC_LOAD: case XR_LIR_ATOMIC_STORE:
+        return f->values[op->operands[0] - 1].type == XR_LIR_ATOMIC_BOOL;
     case XR_LIR_VALUE_DROP:
         return xr_lir_class_payload(m, f->values[op->operands[0] - 1].type, NULL) ||
+            f->values[op->operands[0] - 1].type == XR_LIR_ATOMIC_BOOL ||
             xr_lir_channel_endpoint(f->values[op->operands[0] - 1].type) ||
             xr_lir_channel_pair(m, f->values[op->operands[0] - 1].type);
     case XR_LIR_STATE_REFERENCE: return true;
@@ -92,7 +139,9 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         const XrLirInstructionView *owner = xr_lir_internal_value_definition(f, op->operands[0]);
         return owner && owner->op == XR_LIR_GO;
     }
-    case XR_LIR_TASK_CHECK_CANCELLED: return f->cleanup_owner != 0;
+    case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_CLEANUP_CLASS_BOOL_CLEAR: return f->cleanup_owner != 0;
+    case XR_LIR_ITERATOR_CLOSE:
+        return lir_iterator_closer(m, (uint32_t)(f - m->functions) + 1) && lir_iterator_close_silent(m);
     case XR_LIR_LITERAL_ADDR:
         /* The ordinary verifier restricts this address to one direct print. */
         return true;
@@ -117,12 +166,25 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         /* Formatting, concatenation and output fail only through the host
          * failure policy, as allocation does; none reaches a guest panic. */
         return true;
+    case XR_LIR_HOST_PROCESS_EXIT:
+        /* Process exit and a refused host authority never enter a guest panic landing. */
+        return true;
     case XR_LIR_CELL_NEW:
         return op->type == XR_LIR_I64_CELL || op->type == XR_LIR_ARRAY_CELL;
     case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE: {
         XrLirType type = f->values[op->operands[0] - 1].type;
         return type == XR_LIR_I64_CELL || type == XR_LIR_I64_REF ||
             (op->op == XR_LIR_CELL_READ && type == XR_LIR_ARRAY_CELL);
+    }
+    case XR_LIR_NULLABLE_IS_SOME:
+        return xr_lir_internal_optional_i64_field(m, f->values[op->operands[0] - 1].type);
+    case XR_LIR_RECORD_NEW: {
+        XrLirTypeView shape;
+        const XrLirRecordField *fields;
+        uint32_t count;
+        return xr_lir_type_view(m, op->type, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_TUPLE &&
+            xr_lir_aggregate_fields(m, op->type, &fields, &count) == XR_LIR_OK && count == 2 &&
+            xr_lir_internal_optional_i64_field(m, fields[0].type) && fields[1].type == XR_LIR_I1;
     }
     case XR_LIR_SUM_NEW: {
         const XrLirRecordField *fields;
@@ -133,6 +195,17 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         for (uint32_t i = 0; i < field_count; ++i)
             if (lir_pod_scalar(fields[i].type) >= XR_POD_SCALAR_COUNT) return false;
         return true;
+    }
+    case XR_LIR_NULLABLE_SOME: case XR_LIR_NULLABLE_NONE: {
+        if (xr_lir_internal_optional_i64_field(m, op->type)) return true;
+        XrLirTypeView optional, member;
+        const XrLirRecordField *fields;
+        const XrLirSumVariant *variants;
+        uint32_t field_count, variant_count;
+        return !xr_lir_boxed_type(m, op->type) &&
+            xr_lir_type_view(m, op->type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
+            xr_lir_type_view(m, optional.element, &member) == XR_LIR_OK && member.kind == XR_LIR_TYPE_SUM &&
+            xr_lir_sum_variants(m, optional.element, &fields, &field_count, &variants, &variant_count) && !field_count;
     }
     case XR_LIR_SUM_TAG: case XR_LIR_SUM_GET:
         /* An inline sum's tag or scalar field is read in place. */
@@ -148,7 +221,7 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     }
 }
 
-static bool lir_cleanup_captures(const XrLirFunctionData *f, const LirGraph *g,
+static bool lir_cleanup_captures(const XrLirModule *m, const XrLirFunctionData *f, const LirGraph *g,
     uint32_t block, const XrLirCleanupBlock *registration, const XrLirFunctionData *target) {
     if (registration->capture_count != target->parameter_count ||
         (registration->capture_count && (!registration->captures || !target->parameter_types))) return false;
@@ -160,6 +233,10 @@ static bool lir_cleanup_captures(const XrLirFunctionData *f, const LirGraph *g,
         XrLirType actual = f->values[value - 1].type, expected = target->parameter_types[a];
         if (actual != expected && !(expected == XR_LIR_I64_REF && actual == XR_LIR_I64_CELL))
             return false;
+        if (xr_lir_class_payload(m, actual, NULL) &&
+            (xr_lir_class_storage(m, actual) || registration->capture_count != 1 ||
+                target->consumed_parameter_count || !f->parameter_count ||
+                f->parameters[0] != value || lir_consumed_formal(f, value))) return false;
     }
     return true;
 }
@@ -195,6 +272,13 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
             if (!*scalar_frame) *scalar_frame = lir_cleanup_scalar_frame(f);
             return *scalar_frame;
         }
+        if (call->op == XR_LIR_GUARDED_UNIT_CALL) {
+            const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, call->callee);
+            if (phase != BODY || *frontier != call->callee || !registration || registration->frontier ||
+                registration->capture_count != 1 || registration->captures[0] != call->operands[1] ||
+                !xr_lir_class_bool_cleanup(m, call->callee, NULL)) return false;
+            continue;
+        }
         if (call->op != XR_LIR_CALL || !m->functions[call->callee - 1].cleanup_owner) {
             if (phase != BODY) {
                 if (!lir_cleanup_retirement(call->op)) return false;
@@ -214,14 +298,17 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
                     call->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD) && *frontier && !f->cleanup_owner) {
                 continue;
             } else if (f->cleanup_owner && !*frontier &&
-                (call->op == XR_LIR_GO || call->op == XR_LIR_TASK_RELEASE)) {
+                (call->op == XR_LIR_GO || call->op == XR_LIR_TASK_RELEASE || call->op == XR_LIR_THREAD_JOIN ||
+                    (call->op == XR_LIR_SLEEP && !call->operand_count))) {
+                /* A join raises its body's panic from the cleanup as an await does. */
                 continue;
             } else if (guarded && call->op == XR_LIR_CALL &&
                 m->functions[call->callee - 1].kind == XR_LIR_FUNCTION_DEFINITION) {
                 /* Inspect other function bodies after their SSA and operands have been validated. */
                 continue;
             } else if (guarded && !lir_cleanup_nopanic(m, f, call) &&
-                !lir_directory_nopanic_name(m, f, names, (uint32_t)(block - f->blocks), call)) return false;
+                !lir_directory_nopanic_name(m, f, names, (uint32_t)(block - f->blocks), call) &&
+                !lir_transparent_frontier(m, owner, *frontier)) return false;
             continue;
         }
         if (phase == RETIREMENT || call->callee != *frontier) return false;
@@ -235,6 +322,16 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
         phase = CLEANUPS;
     }
     return !directory_closed;
+}
+
+static bool lir_class_bool_cleanup_chain(const XrLirModule *m, uint32_t owner, uint32_t frontier) {
+    uint32_t remaining = m->functions[owner - 1].block_count;
+    while (frontier) {
+        const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, frontier);
+        if (!remaining-- || !registration || !xr_lir_class_bool_cleanup(m, frontier, NULL)) return false;
+        frontier = registration->frontier;
+    }
+    return true;
 }
 
 static uint32_t lir_cleanup_frontier(const XrLirFunctionData *f, uint32_t target) {
@@ -268,7 +365,7 @@ static bool lir_cleanup_invoke_shape(const XrLirModule *m, const XrLirFunctionDa
      * own exits still run its cleanups, so the landing runs none. */
     if (lir_cleanup_frontier(f, call->edges[1].target) == frontier &&
         (lir_cleanup_catch_shape(f, failure, exit, frontier) ||
-         (lir_invoke_owned_landing(m, f, failure, exit) &&
+         (lir_invoke_owned_landing(m, f, call, failure, exit) &&
           lir_cleanup_frontier(f, exit->edges[0].target) == frontier))) return true;
     bool typed_exit = exit->op == XR_LIR_PANIC_ERROR ||
         (exit->op == XR_LIR_RETURN_ERROR && f->error && f->error == m->functions[call->callee - 1].error) ||
@@ -779,9 +876,80 @@ static XrLirOp lir_cleanup_guard_raise(XrLirOp probe, bool scoped) {
     }
 }
 
+static bool lir_test_deadline_split(const XrLirFunctionData *f, uint32_t b) {
+    const XrLirBlockData *block = &f->blocks[b];
+    if (block->instruction_count < 2 || lir_terminator(f, b)->op != XR_LIR_CONDBR) return false;
+    const XrLirInstructionView *poll = &block->instructions[block->instruction_count - 2].view;
+    return poll->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND && xr_lir_test_deadline_guard(poll->op, poll->bits);
+}
+
+/* Cyclic actions must poll on every backedge. An acyclic action must poll
+ * before each ordinary return, while its frame can still unwind. */
+static bool lir_test_deadline_paths(const XrLirFunctionData *f, const LirGraph *g) {
+    bool cycle = false, returned = false, unguarded_return = false;
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        const XrLirInstructionView *term = lir_terminator(f, b);
+        if (term->op == XR_LIR_RET) {
+            returned = true;
+            if (lir_cleanup_one_predecessor(g, b)) {
+                uint32_t pred = g->predecessors[g->offsets[b]];
+                unguarded_return |= !lir_test_deadline_split(f, pred) ||
+                    lir_terminator(f, pred)->edges[1].target != b + 1;
+            } else {
+                unguarded_return = true;
+            }
+        }
+        for (uint32_t e = 0; e < term->edge_count; ++e) {
+            if (g->rank[term->edges[e].target - 1] > g->rank[b]) continue;
+            /* The normal edge may return directly or via its unique empty jump. */
+            if (e != 1 || !lir_test_deadline_split(f, b)) {
+                if (term->op != XR_LIR_BR || f->blocks[b].instruction_count != 1 ||
+                    !lir_cleanup_one_predecessor(g, b)) return false;
+                uint32_t pred = g->predecessors[g->offsets[b]];
+                if (!lir_test_deadline_split(f, pred) || lir_terminator(f, pred)->edges[1].target != b + 1)
+                    return false;
+            }
+            cycle = true;
+        }
+    }
+    return cycle || (returned && !unguarded_return);
+}
+
+/* A managed value may be constructed after the last possible check, but no
+ * path may bring one to these scalar-only landings. Walk back from the exact
+ * guards using the graph's construction scratch. */
+static bool lir_test_deadline_scalar_prefix(const XrLirFunctionData *f, const LirGraph *g) {
+    memset(g->cursor, 0, (size_t)g->count * sizeof(*g->cursor));
+    uint32_t count = 0;
+    for (uint32_t b = 0; b < g->count; ++b) {
+        if (!lir_test_deadline_split(f, b)) continue;
+        g->cursor[b] = 1;
+        g->stack[count++] = b;
+    }
+    while (count) {
+        uint32_t b = g->stack[--count];
+        for (uint32_t p = g->offsets[b]; p < g->offsets[b + 1]; ++p) {
+            uint32_t pred = g->predecessors[p];
+            if (g->cursor[pred]) continue;
+            g->cursor[pred] = 1;
+            g->stack[count++] = pred;
+        }
+    }
+    for (uint32_t v = 0; v < f->value_count; ++v) {
+        const XrLirValueData *value = &f->values[v];
+        if (!value->block || !g->cursor[value->block - 1] || lir_cleanup_scalar(value->type)) continue;
+        if (value->type != XR_LIR_I64_CELL) return false;
+        const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v + 1);
+        if (!definition || definition->op != XR_LIR_CELL_NEW) return false;
+    }
+    return true;
+}
+
 static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunctionData *f,
     uint32_t owner, const LirGraph *g, const uint8_t *names) {
-    if (!f->has_cleanups && !f->cleanup_owner) return true;
+    if (!f->has_cleanups && !f->cleanup_owner && !f->test_deadline_guarded) return true;
+    if (f->test_deadline_guarded &&
+        (!lir_test_deadline_paths(f, g) || !lir_test_deadline_scalar_prefix(f, g))) return false;
     if (lir_cleanup_frontier(f, f->entry)) return false;
     const XrLirInstructionView *entry = &f->blocks[f->entry - 1].instructions[0].view;
     bool directory = entry->op == XR_LIR_HOST_DIRECTORY_FRAME, frame_source = false;
@@ -860,6 +1028,19 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             if (lir_cleanup_guard_raise(probe->op, scoped) != term->op || branch->op != XR_LIR_CONDBR ||
                 branch->edges[0].target != b + 1 || !lir_cleanup_same_source(&probe->source,&term->source))
                 return false;
+            if (term->op == XR_LIR_TASK_RAISE_CANCEL && probe->bits != term->bits) return false;
+            if (probe->op == XR_LIR_SLEEP_GUARD || probe->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND) {
+                const XrLirEdgeView *fault = &branch->edges[0];
+                bool class_owner = false;
+                for (uint32_t a = 0; a < fault->argument_count; ++a) {
+                    XrLirType type = f->values[fault->arguments[a] - 1].type;
+                    if (!xr_lir_class_payload(m, type, NULL)) continue;
+                    if (class_owner || !f->parameter_count || f->parameter_types[0] != type ||
+                        lir_consumed_formal(f, f->parameters[0]) || !lir_class_bool_cleanup_chain(m, owner, from))
+                        return false;
+                    class_owner = true;
+                }
+            }
             if (term->op == XR_LIR_TASK_AWAIT_RAISE && term->operands[0] != probe->operands[0]) return false;
             if (scope_open_failure && term->operands[0] != probe->operands[0]) return false;
             if (scope_raise && (timer_drain != (probe->op == XR_LIR_SLEEP_GUARD) ||
@@ -899,7 +1080,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             uint32_t target = meta->registration;
             if (lir_cleanup_registration(m, owner, target) != meta || target == from ||
                 remaining != from || term->op != XR_LIR_BR ||
-                !lir_cleanup_captures(f, g, b, meta, &m->functions[target - 1])) return false;
+                !lir_cleanup_captures(m, f, g, b, meta, &m->functions[target - 1])) return false;
             remaining = target;
         }
         if (term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED) {
@@ -916,6 +1097,10 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             continue;
         }
         if (xr_lir_checked_managed(term->op)) {
+            if ((term->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || term->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
+                 term->op == XR_LIR_CHECKED_DIRECT_CALL || term->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) &&
+                !lir_class_bool_cleanup_chain(m, owner, from))
+                return false;
             if (!from || remaining != from ||
                 !lir_cleanup_one_predecessor(g, term->edges[0].target - 1) ||
                 !lir_cleanup_one_predecessor(g, term->edges[1].target - 1) ||
@@ -936,7 +1121,8 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
         if (term->op == XR_LIR_MANAGED_FAILURE) {
             if (!lir_cleanup_one_predecessor(g, b)) return false;
             const XrLirInstructionView *origin = lir_terminator(f, g->predecessors[g->offsets[b]]);
-            if (origin->edge_count != 2 || origin->edges[1].target != b + 1) return false;
+            if (origin->edge_count != 2 || origin->edges[1].target != b + 1 ||
+                term->bits != xr_lir_managed_failure_mode(origin->op)) return false;
             if (xr_lir_checked_managed(origin->op)) {
                 if (!from || remaining || term->operand_count != 1 || term->operands[0] != block->parameters[0] ||
                     !lir_cleanup_same_source(&origin->source, &term->source)) return false;
@@ -1034,7 +1220,8 @@ static bool lir_cleanup_may_fail_task(const XrLirFunctionData *body) {
         for (uint32_t i = 0; i < body->blocks[b].instruction_count; ++i) {
             XrLirOp op = body->blocks[b].instructions[i].view.op;
             if (op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
-                op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || xr_lir_task_timeout(op)) return true;
+                (op == XR_LIR_SLEEP && !body->blocks[b].instructions[i].view.operand_count) ||
+                op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || op == XR_LIR_THREAD_JOIN || xr_lir_task_timeout(op)) return true;
         }
     return false;
 }
@@ -1143,7 +1330,8 @@ static XrLirStatus lir_cleanup_ordinary_calls(const XrLirModule *m, XrLirDiagnos
         bool masked = f->cleanup_owner != 0;
         if (!masked && !f->has_cleanups) continue;
         for (uint32_t b = 0; b < f->block_count && status == XR_LIR_OK; ++b) {
-            if (!masked && !lir_cleanup_frontier(f, b + 1)) continue;
+            if (!masked && (!lir_cleanup_frontier(f, b + 1) ||
+                lir_transparent_frontier(m, n + 1, lir_cleanup_frontier(f, b + 1)))) continue;
             const XrLirBlockData *block = &f->blocks[b];
             for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
                 const XrLirInstructionView *op = &block->instructions[i].view;
@@ -1203,8 +1391,12 @@ static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnosti
                     final_exit = true;
                 }
                 if (term->op == XR_LIR_BR) {
+                    /* Retiring the frame's owners on the way to the return keeps the exit final. */
                     const XrLirBlockData *next = &body->blocks[term->edges[0].target - 1];
-                    final_exit = next->instruction_count == 1 && next->instructions[0].view.op == XR_LIR_RET;
+                    uint32_t last = next->instruction_count ? next->instruction_count - 1 : 0;
+                    final_exit = next->instruction_count && next->instructions[last].view.op == XR_LIR_RET;
+                    for (uint32_t r = 0; final_exit && r < last; ++r)
+                        final_exit = lir_cleanup_retirement(next->instructions[r].view.op);
                 }
                 if (!registration || registration->frontier || body->cleanup_owner || !final_exit) {
                     status = xr_lir_internal_error(d, "suspending cleanup requires a final normal exit",

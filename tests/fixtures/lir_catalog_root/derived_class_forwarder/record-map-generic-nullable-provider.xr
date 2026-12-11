@@ -1,0 +1,31 @@
+var used: i64 = 0
+
+fn nextLabel() -> string {
+    used += 1
+    return "岛"
+}
+
+export struct Entry {
+    number: i64
+    label: string = nextLabel()
+    rows: Array<Array<i64>>?
+}
+
+export fn defaults() -> i64 { return used }
+
+fn parse<T: JSON.Decodable>(input: string, policy: JSON.UnknownFields) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(unknown: policy, text: input)
+}
+
+export fn read<T: JSON.Decodable>(input: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> T {
+    return parse<T>(input, policy)
+}
+
+export fn anchored(input: string) throws(JSON.ParseError) -> Map<string, Entry>? {
+    return read<Map<string, Entry>?>(input)
+}
+
+export fn bare(input: string) throws(JSON.ParseError) -> Map<string, Entry> {
+    return read<Map<string, Entry>>(input)
+}

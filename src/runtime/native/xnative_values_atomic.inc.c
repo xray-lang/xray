@@ -21,8 +21,9 @@ _Static_assert(_Alignof(NativeAtomicCell) >= _Alignof(_Atomic(uint64_t)) &&
 /* The distinct lifecycle function identifies this scalar object layout when
  * a value crosses an untyped managed frame or module slot. */
 static void atomic_cell_drop(XrtManagedHeader *owner, void *context) {
-    (void)owner;
     (void)context;
+    NativeAtomicCell *cell = (NativeAtomicCell *)owner;
+    if (xrt_value_kind_is_atomic(cell->kind)) xrt_runtime_shared_sync_remove(sizeof(*cell));
 }
 static void atomic_cell_finish(void *context) {
     (void)context;
@@ -33,9 +34,36 @@ static const XrtRuntimeTypeSpec atomic_cell_spec = {
     .capacity_offset = SIZE_MAX, .drop_payload = atomic_cell_drop
 };
 
-XR_FUNC bool xrt_native_atomic_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
+typedef struct NativeOnceGate {
+    NativeAtomicCell cell;
+    XrtChannelPair ends;
+} NativeOnceGate;
+
+static void native_once_gate_drop(XrtManagedHeader *owner, void *context) {
+    (void)context;
+    NativeOnceGate *gate = (NativeOnceGate *)owner;
+    xrt_managed_drop(gate->ends.receiver);
+    xrt_managed_drop(gate->ends.sender);
+    if (gate->cell.kind == XRT_VALUE_ATOMIC_BOOL) xrt_runtime_shared_sync_remove(sizeof(*gate));
+}
+
+static const XrtRuntimeTypeSpec native_once_gate_spec = {
+    .fixed_size=sizeof(NativeOnceGate), .alignment=_Alignof(NativeOnceGate),
+    .capacity_offset=SIZE_MAX, .drop_payload=native_once_gate_drop
+};
+
+static bool atomic_cell_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
     return xrt_value_kind_is_atomic(kind) && xrt_managed_layout_matches_static(owner, &atomic_cell_spec) &&
         ((const NativeAtomicCell *)owner)->kind == kind;
+}
+
+static bool native_once_gate_matches(const XrtManagedHeader *owner) {
+    return xrt_managed_layout_matches_static(owner, &native_once_gate_spec) &&
+        ((const NativeOnceGate *)owner)->cell.kind == XRT_VALUE_ATOMIC_BOOL;
+}
+
+XR_FUNC bool xrt_native_atomic_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
+    return atomic_cell_matches(owner, kind) || (kind == XRT_VALUE_ATOMIC_BOOL && native_once_gate_matches(owner));
 }
 XR_FUNC void xrt_native_atomic_i64_publish(XrtManagedHeader *owner) {
     XR_CHECK(xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_I64),"a published atomic argument is a retained i64 cell");
@@ -50,11 +78,14 @@ typedef struct AtomicInitial {
 static XrtManagedStatus atomic_cell_initialize(XrtManagedHeader *owner, void *context) {
     NativeAtomicCell *cell = (NativeAtomicCell *)owner;
     const AtomicInitial *initial = context;
-    cell->kind = initial->kind;
     atomic_init(&cell->bits, initial->bits);
     /* Providers may guarantee lock freedom only for particular addresses;
-     * every supported host gives it for an aligned 64-bit cell. */
+     * every supported host gives it for an aligned 64-bit cell. A pending
+     * cell has kind zero until the provider permits publication. Its
+     * destructor uses the initialized kind to balance this allocation. */
     XRT_PROVEN(atomic_is_lock_free(&cell->bits), "atomic cells are lock free on supported hosts");
+    cell->kind = initial->kind;
+    xrt_runtime_shared_sync_add(sizeof(*cell));
     return XRT_MANAGED_OK;
 }
 
@@ -167,6 +198,14 @@ XRAY_API int64_t xrt_native_atomic_i64_rmw(XrtManagedHeader *owner, int64_t oper
     return value;
 }
 
+static void native_once_gate_return(NativeOnceGate *gate) {
+    const XrtValuePlan *plan = xrt_channel_endpoint_i64_plan(gate->ends.sender, XRT_VALUE_SENDER_I64);
+    const int64_t token = 1;
+    XrtChannelResult sent = XRT_CHANNEL_FULL;
+    XR_CHECK(xrt_channel_try_send(gate->ends.sender, plan, &token, &sent) == XRT_MANAGED_OK &&
+        sent == XRT_CHANNEL_SENT, "the private Once gate returns its only token");
+}
+
 XRAY_API bool xrt_native_atomic_bool_load(XrtManagedHeader *owner, uint32_t order, uint32_t source) {
     (void)source;
     XRT_PROVEN(!(!xr_atomic_read_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL)),
@@ -174,29 +213,156 @@ XRAY_API bool xrt_native_atomic_bool_load(XrtManagedHeader *owner, uint32_t orde
     return atomic_load_explicit(&((NativeAtomicCell *)owner)->bits,xr_atomic_success_order(order)) != 0;
 }
 XRAY_API void xrt_native_atomic_bool_store(XrtManagedHeader *owner, bool value, uint32_t order, uint32_t source) {
-    (void)source;
-    XRT_PROVEN(!(!xr_atomic_write_order(order) || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL)),
-        "atomic operands are proven by the verifier");
-    atomic_store_explicit(&((NativeAtomicCell *)owner)->bits,value,xr_atomic_success_order(order));
+    if (atomic_cell_matches(owner, XRT_VALUE_ATOMIC_BOOL) && xr_atomic_write_order(order)) {
+        atomic_store_explicit(&((NativeAtomicCell *)owner)->bits, value, xr_atomic_success_order(order));
+        return;
+    }
+    XRT_PROVEN(!value && order == XR_ORDER_RELEASE && native_once_gate_matches(owner),
+        "any other Bool store releases a Once gate");
+    NativeOnceGate *gate = (NativeOnceGate *)owner;
+    if (!atomic_exchange_explicit(&gate->cell.bits, 0, memory_order_release))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    native_once_gate_return(gate);
 }
 XRAY_API bool xrt_native_atomic_bool_swap(XrtManagedHeader *owner, bool value, uint32_t order, uint32_t source) {
     (void)source;
-    XRT_PROVEN(!(order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL)),
+    XRT_PROVEN(!(order > XR_ORDER_SEQ_CST || !atomic_cell_matches(owner,XRT_VALUE_ATOMIC_BOOL)),
         "atomic operands are proven by the verifier");
     return atomic_exchange_explicit(&((NativeAtomicCell *)owner)->bits,value,xr_atomic_success_order(order)) != 0;
 }
 XRAY_API bool xrt_native_atomic_bool_toggle(XrtManagedHeader *owner, uint32_t order, uint32_t source) {
     (void)source;
-    XRT_PROVEN(!(order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_BOOL)),
+    XRT_PROVEN(!(order > XR_ORDER_SEQ_CST || !atomic_cell_matches(owner,XRT_VALUE_ATOMIC_BOOL)),
         "atomic operands are proven by the verifier");
     return atomic_fetch_xor_explicit(&((NativeAtomicCell *)owner)->bits,UINT64_C(1),xr_atomic_success_order(order)) != 0;
 }
 XRAY_API bool xrt_native_atomic_compare_exchange(XrtManagedHeader *owner, XrtValueKind kind, uint64_t *expected,
     uint64_t desired, uint32_t order, uint32_t source) {
     (void)source;
-    XRT_PROVEN(!(!expected || order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,kind) ||
+    XRT_PROVEN(!(!expected || order > XR_ORDER_SEQ_CST || !atomic_cell_matches(owner,kind) ||
     (kind == XRT_VALUE_ATOMIC_BOOL && (*expected > 1 || desired > 1))),
         "atomic operands are proven by the verifier");
     return atomic_compare_exchange_strong_explicit(&((NativeAtomicCell *)owner)->bits,expected,desired,
         xr_atomic_success_order(order),xr_atomic_failure_order(order));
+}
+
+typedef struct NativeOnceInit {
+    const XrtChannelTypes *types;
+    XrtValuePlan *element;
+    uint32_t source;
+} NativeOnceInit;
+
+static XrtManagedStatus native_once_initialize(XrtManagedHeader *owner, void *data) {
+    const NativeOnceInit *init = data;
+    NativeOnceGate *gate = (NativeOnceGate *)owner;
+    atomic_init(&gate->cell.bits, 0);
+    gate->cell.kind = 0;
+    gate->ends = (XrtChannelPair){0};
+    if (!atomic_is_lock_free(&gate->cell.bits)) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = xrt_channel_new(init->types, init->element, 1, init->source, &gate->ends);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_publish(init->types->billing, gate->ends.sender);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_publish(init->types->billing, gate->ends.receiver);
+    if (status != XRT_MANAGED_OK) return status;
+    gate->cell.kind = XRT_VALUE_ATOMIC_BOOL;
+    xrt_runtime_shared_sync_add(sizeof(*gate));
+    native_once_gate_return(gate);
+    return XRT_MANAGED_OK;
+}
+
+XRAY_API void xrt_native_once_gate_new(XrtManagedFrame *frame, size_t slot, uint32_t source) {
+    NativeOnceInit init = {.source=source};
+    XrtManagedStatus status = xrt_native_values_channel_i64(xrt_value_root_current(source), &init.types, &init.element);
+    XrtRuntimeTypePlan *plan = NULL;
+    XrtManagedOps *ops = NULL;
+    XrtManagedHeader *made = NULL;
+    if (status == XRT_MANAGED_OK)
+        status = xrt_runtime_type_plan_new_synchronized(init.types->billing, &native_once_gate_spec, &plan);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(init.types->billing, plan, &ops);
+    if (status == XRT_MANAGED_OK) {
+        XrtManagedSlotConstruction construct = {.initialize=native_once_initialize,.finish=atomic_cell_finish,.context=&init};
+        status = xrt_managed_construct(ops, sizeof(NativeOnceGate), &construct, &made);
+    }
+    xrt_managed_ops_drop(ops);
+    xrt_runtime_type_plan_drop(plan);
+    status = xrt_managed_slot_deliver(frame, slot, status, made);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
+static void native_once_take(NativeOnceGate *gate, int64_t token) {
+    XR_CHECK(token == 1 && !atomic_exchange_explicit(&gate->cell.bits, 1, memory_order_acq_rel),
+        "only the receipt of the one private token acquires the gate");
+}
+
+XRAY_API void xrt_native_once_gate_drop(XrtOnceGateWait *wait) {
+    if (!wait || !wait->gate) return;
+    XR_CHECK(native_once_gate_matches(wait->gate), "an owned Once wait keeps its exact gate");
+    NativeOnceGate *gate = (NativeOnceGate *)wait->gate;
+    if (wait->channel.operation) {
+        /* If delivery beat cancellation, the registration still owns the
+         * token. A cancelled registration owns no token to return. */
+        (void)xrt_channel_wait_cancel(wait->channel.operation);
+        int64_t token = 0;
+        XrtChannelResult outcome = XRT_CHANNEL_EMPTY;
+        XR_CHECK(xrt_channel_once_recv_take(&wait->channel, &token, &outcome) == XRT_MANAGED_OK,
+            "the abandoned Once wait retires its settled receive");
+        if (outcome == XRT_CHANNEL_VALUE) {
+            XR_CHECK(token == 1, "the abandoned receive owns this gate's token");
+            native_once_gate_return(gate);
+        } else XR_CHECK(outcome == XRT_CHANNEL_CANCELLED, "a private Once wait is delivered or cancelled");
+    }
+    *wait = (XrtOnceGateWait){0};
+    xrt_managed_drop(&gate->cell.header);
+}
+
+XRAY_API bool xrt_native_once_gate_acquire(XrtManagedHeader *owner, XrtOnceGateWait *empty, uint32_t source) {
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    if (!native_once_gate_matches(owner) || !scheduler ||
+        !empty || empty->gate || empty->channel.operation || empty->channel.ready)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtBillingOwner *billing = scheduler->billing;
+    XrtManagedStatus status = billing ? XRT_MANAGED_OK : xrt_native_values_prepare(scheduler->values, &billing);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (owner->ops->billing != billing) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    xrt_native_task_checkpoint(source);
+    NativeOnceGate *gate = (NativeOnceGate *)owner;
+    const XrtValuePlan *plan = xrt_channel_endpoint_i64_plan(gate->ends.receiver, XRT_VALUE_RECEIVER_I64);
+    XrtChannelResult outcome = XRT_CHANNEL_EMPTY;
+    int64_t token = 0;
+    XR_CHECK(xrt_channel_try_recv(gate->ends.receiver, plan, &token, &outcome) == XRT_MANAGED_OK,
+        "the authenticated gate keeps its receive endpoint alive");
+    if (outcome == XRT_CHANNEL_VALUE) {
+        native_once_take(gate, token);
+        return true;
+    }
+    XR_CHECK(outcome == XRT_CHANNEL_EMPTY, "a private Once gate cannot close during acquisition");
+    if (!xrt_managed_retain(owner)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
+    empty->gate = owner;
+    status = scheduler->core ? XRT_MANAGED_OK : xrt_sched_init(scheduler);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_channel_once_recv_begin(scheduler, gate->ends.receiver, &empty->channel, &token, &outcome);
+    if (status != XRT_MANAGED_OK) {
+        xrt_native_once_gate_drop(empty);
+        xrt_native_managed_failure(status, source);
+    }
+    if (empty->channel.ready) return false;
+    XR_CHECK(outcome == XRT_CHANNEL_VALUE, "the private channel only yields its token");
+    native_once_take(gate, token);
+    xrt_native_once_gate_drop(empty);
+    return true;
+}
+
+XRAY_API void xrt_native_once_gate_finish(XrtOnceGateWait *wait, XrtTaskResult result, uint32_t source) {
+    if (!wait || !native_once_gate_matches(wait->gate) || !wait->channel.operation || !wait->channel.ready)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    if (result.kind != XRT_TASK_VALUE || result.failure) {
+        xrt_native_once_gate_drop(wait);
+        xrt_native_task_check_result(result, source);
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    }
+    int64_t token = 0;
+    XrtChannelResult outcome = XRT_CHANNEL_EMPTY;
+    XR_CHECK(xrt_channel_once_recv_take(&wait->channel, &token, &outcome) == XRT_MANAGED_OK &&
+        outcome == XRT_CHANNEL_VALUE, "only a delivered token resumes a successful Once acquisition");
+    native_once_take((NativeOnceGate *)wait->gate, token);
+    xrt_native_once_gate_drop(wait);
 }

@@ -1,0 +1,18 @@
+fn rangeRunes(text: string) -> Iterator<rune> {
+    yield '\u{0}'
+    print(text)
+    yield '雪'
+    yield '\u{10FFFF}'
+}
+
+fn inspect() {
+    const it = rangeRunes("resumed")
+    print(it.hasNext())
+    print(it.hasNext())
+    print(it.next().toUInt32())
+    print(it.nth(1).toUInt32())
+    print(it.hasNext())
+}
+
+inspect()
+for (value in rangeRunes("unreached")) { print(value.toUInt32()); break }

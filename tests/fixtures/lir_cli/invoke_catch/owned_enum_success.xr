@@ -1,0 +1,65 @@
+import runtime
+
+enum ManagedResult {
+    Text { content: string, width: i64 },
+    Numbers { values: Array<i64> },
+    Empty
+}
+enum ReadError { Invalid { width: i64 } }
+
+fn read(prefix: string, mode: i64) throws(ReadError) -> ManagedResult {
+    const content = prefix + "-owned"
+    if (mode == 2) { return ManagedResult.Numbers { values: [9, 11] } }
+    if (mode == 3) { return ManagedResult.Empty }
+    const result = ManagedResult.Text { content: content, width: len(content) }
+    if (mode == 1) {
+        match (result) {
+            ManagedResult.Text { content: bytes, width } => {
+                if (len(bytes) == width) { throw ReadError.Invalid { width: width } }
+            },
+            _ => {},
+        }
+    }
+    return result
+}
+
+fn exercise(mode: i64) {
+    try {
+        const result = read("sample", mode)
+        match (result) {
+            ManagedResult.Text { content, width } => {
+                print(content)
+                print(width)
+            },
+            ManagedResult.Numbers { values } => { print(values[1]) },
+            ManagedResult.Empty => print("empty"),
+        }
+    } catch (err: ReadError) {
+        match (err) { ReadError.Invalid { width } => print(width) }
+    }
+}
+
+fn discard(mode: i64) {
+    try {
+        read("discard", mode)
+    } catch (err: ReadError) {
+        match (err) { ReadError.Invalid { width } => assert(width == 13) }
+    }
+}
+
+fn verifyRefund() {
+    discard(0)
+    discard(1)
+    discard(2)
+    const baseline = runtime.liveBytes()
+    discard(0)
+    discard(1)
+    discard(2)
+    print(runtime.liveBytes() == baseline)
+}
+
+exercise(0)
+exercise(1)
+exercise(2)
+exercise(3)
+verifyRefund()

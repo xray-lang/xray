@@ -1,0 +1,4 @@
+import {Hidden, read} from "./generic-forward"
+
+const rows = try! read<Array<Hidden>>("[]")
+print(len(rows))

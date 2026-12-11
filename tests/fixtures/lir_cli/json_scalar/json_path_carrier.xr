@@ -1,0 +1,15 @@
+fn path(key: string, index: i64) -> JSON.Path {
+    const segments: Array<i64 | string> = [key, index, "雪", -7]
+    return segments
+}
+fn display(segments: JSON.Path) {
+    print(len(segments))
+    for (var i = 0; i < len(segments); i++) {
+        const part = segments[i]
+        if (part is string) { print(part) }
+        if (part is i64) { print(part) }
+    }
+}
+display(path("a.b", 0))
+const empty: JSON.Path = []
+display(empty)

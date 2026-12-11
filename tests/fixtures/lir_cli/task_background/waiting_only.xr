@@ -1,0 +1,12 @@
+// Only background tasks are left and all of them wait with nothing to wake
+// them: the program ends without a deadlock report.
+fn waiter(ready: Sender<i64>, gate: Receiver<i64>) {
+    defer { print("waiter cleanup") }
+    ready.send(1)
+    gate.recv()
+}
+const (ready, started) = Channel<i64>(1)
+const (tx, rx) = Channel<i64>(1)
+go(background) waiter(ready, rx)
+started.recv()
+print("root done")

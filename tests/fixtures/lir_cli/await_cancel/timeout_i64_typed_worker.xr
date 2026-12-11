@@ -1,7 +1,11 @@
+import time
 fn value() -> i64 { return 42 }
+// The request always finds the worker parked in its day-long sleep, so no
+// schedule lets it reach the timeout before the cancellation.
 fn typed() throws(Timeout) {
+    time.sleep(86400000)
     const input = go value()
-    print(try Task.timeout(input, 100))
+    print(Task.timeout(input, 100))
 }
 fn run() {
     var task = go typed()

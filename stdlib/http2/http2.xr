@@ -1154,13 +1154,13 @@ fn _parseTarget(url: string) throws(Http2Error) -> Target {
             if ((ab[closeAt + 1] as i64) != 58) {
                 throw Http2Error.ProtocolError { reason: "bad authority: " + authority }
             }
-            port = try _parsePort(_sliceString(ab, closeAt + 2, len(ab)))
+            port = _parsePort(_sliceString(ab, closeAt + 2, len(ab)))
         }
     } else {
         var colon = _indexOfByte(ab, 58, 0)
         if (colon >= 0) {
             host = _sliceString(ab, 0, colon)
-            port = try _parsePort(_sliceString(ab, colon + 1, len(ab)))
+            port = _parsePort(_sliceString(ab, colon + 1, len(ab)))
         }
     }
     if (len(host.bytes()) == 0) {
@@ -1299,7 +1299,7 @@ final class Exchange {
         }
         var flags = FLAG_END_HEADERS | (endStream ? FLAG_END_STREAM : 0)
         var out = Array<u8>()
-        try writeFrameHeader(ref out, len(block), FRAME_HEADERS, flags, this.streamId)
+        writeFrameHeader(ref out, len(block), FRAME_HEADERS, flags, this.streamId)
         out.appendFrom(block[:])
         this.queue(out)
         this.state = endStream ? StreamState.HalfClosedLocal : StreamState.Open
@@ -1370,7 +1370,7 @@ final class Exchange {
             this.queue(encodeGoaway(this.streamId, shapeError))
             throw Http2Error.FramingError { reason: "peer sent a malformed frame" }
         }
-        try this.handleFrame(h, payloadStart)
+        this.handleFrame(h, payloadStart)
     }
 
     // Answer the payload's bounds with any padding removed.
@@ -1402,7 +1402,7 @@ final class Exchange {
             return
         }
         if (h.kind == FRAME_HEADERS) {
-            var bounds = try this.stripPadding(h, payloadStart)
+            var bounds = this.stripPadding(h, payloadStart)
             var blockStart = bounds.0
             var blockEnd = bounds.1
             if (h.hasFlag(FLAG_PRIORITY)) {
@@ -1417,7 +1417,7 @@ final class Exchange {
                     this.queue(encodeGoaway(this.streamId, COMPRESSION_ERROR))
                     throw Http2Error.CompressionError { reason: "could not decode the peer's header block" }
                 }
-                try this.acceptHeaders(block!)
+                this.acceptHeaders(block!)
             }
             if (h.hasFlag(FLAG_END_STREAM) && h.streamId == this.streamId) {
                 this.state = StreamState.HalfClosedRemote
@@ -1425,7 +1425,7 @@ final class Exchange {
             return
         }
         if (h.kind == FRAME_DATA) {
-            var bounds = try this.stripPadding(h, payloadStart)
+            var bounds = this.stripPadding(h, payloadStart)
             if (h.streamId == this.streamId && bounds.1 > bounds.0) {
                 if (len(this.responseBody) + (bounds.1 - bounds.0) > MAX_RESPONSE_BODY_BYTES) {
                     this.queue(encodeRstStream(this.streamId, ENHANCE_YOUR_CALM))
@@ -1468,7 +1468,7 @@ final class Exchange {
             return
         }
         if (h.kind == FRAME_WINDOW_UPDATE) {
-            try this.applyWindowUpdate(h, payloadStart)
+            this.applyWindowUpdate(h, payloadStart)
             return
         }
         // PRIORITY and anything unrecognised are ignored, as RFC 7540
@@ -1570,7 +1570,7 @@ fn _exchange(conn: NetConn, requestTarget: Target, method: string, names: Array<
     var ex = Exchange()
     ex.start()
     var hasBody = len(body) > 0
-    try ex.sendHeaders(requestTarget, method, names, values, !hasBody)
+    ex.sendHeaders(requestTarget, method, names, values, !hasBody)
     ex.bodySent = !hasBody
 
     var frames = 0
@@ -1599,7 +1599,7 @@ fn _exchange(conn: NetConn, requestTarget: Target, method: string, names: Array<
             }
             ex.buf.appendFrom(chunk[:received])
         }
-        try ex.consumeOneFrame()
+        ex.consumeOneFrame()
         frames = frames + 1
         if (frames > MAX_FRAMES_PER_REQUEST) {
             throw Http2Error.ConnectionFailed { target: "peer never ended the response stream" }
@@ -1655,16 +1655,16 @@ fn _connect(targetText: string, host: string, port: i64, deadline: i64) throws(H
 export fn request(url: string, method: string, headerNames: Array<string>,
                   headerValues: Array<string>, body: Array<u8>,
                   timeoutMs: i64) throws(Http2Error) -> (i64, Array<string>, Array<string>, Array<u8>) {
-    try _validateRequest(method, headerNames, headerValues)
+    _validateRequest(method, headerNames, headerValues)
     if (timeoutMs <= 0 || timeoutMs > MAX_TRANSPORT_TIMEOUT_MS) {
         throw Http2Error.ProtocolError { reason: "timeout is outside the transport range" }
     }
-    var requestTarget = try _parseTarget(url)
+    var requestTarget = _parseTarget(url)
     var deadline = time.monotonic() + timeoutMs
 
     var host = requestTarget.host
     var port = requestTarget.port
-    var conn = try _connect(url, host, port, deadline)
+    var conn = _connect(url, host, port, deadline)
     try {
         var answer = _exchange(conn, requestTarget, method, headerNames, headerValues, body)
         net.close(conn)

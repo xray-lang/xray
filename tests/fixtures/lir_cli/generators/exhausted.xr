@@ -1,0 +1,9 @@
+// next() after the last element panics with E0432.
+fn one() -> Iterator<i64> {
+    yield 7
+}
+
+var it = one()
+print(it.next())
+print(it.hasNext())
+print(it.next())

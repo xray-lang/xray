@@ -19,7 +19,7 @@ fn getFloat(v: YamlValue, k: string) -> f64 { return yaml.asFloat(yaml.get(v, k)
 fn test_anchor_alias() throws(YamlError) {
     // Basic anchor/alias: scalar value (resolved inline)
     var data = "anchor: &val hello\nalias: *val"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assertEqual(getStr(obj, "anchor"), "hello")
     assertEqual(getStr(obj, "alias"), "hello")
 }
@@ -27,7 +27,7 @@ fn test_anchor_alias() throws(YamlError) {
 @test
 fn test_anchor_alias_number() throws(YamlError) {
     var data = "port: &p 8080\nbackup_port: *p"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assertEqual(getInt(obj, "port"), 8080)
     assertEqual(getInt(obj, "backup_port"), 8080)
 }
@@ -37,7 +37,7 @@ fn test_anchor_alias_number() throws(YamlError) {
 @test
 fn test_literal_block() throws(YamlError) {
     var data = "text: |\n  line one\n  line two\n  line three"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var text = getStr(obj, "text")
     assert(len(text) > 0)
     assert(text.indexOf("line one") >= 0)
@@ -47,7 +47,7 @@ fn test_literal_block() throws(YamlError) {
 @test
 fn test_literal_block_strip() throws(YamlError) {
     var data = "text: |-\n  hello\n  world"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var text = getStr(obj, "text")
     assert(len(text) > 0)
     // Strip mode: no trailing newline
@@ -57,7 +57,7 @@ fn test_literal_block_strip() throws(YamlError) {
 @test
 fn test_literal_block_keep() throws(YamlError) {
     var data = "text: |+\n  hello\n  world\n\n\n"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var text = getStr(obj, "text")
     assert(len(text) > 0)
     // Keep mode: trailing newlines preserved
@@ -68,7 +68,7 @@ fn test_literal_block_keep() throws(YamlError) {
 @test
 fn test_folded_block() throws(YamlError) {
     var data = "text: >\n  line one\n  line two\n  line three"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var text = getStr(obj, "text")
     assert(len(text) > 0)
     // Folded: newlines become spaces
@@ -78,7 +78,7 @@ fn test_folded_block() throws(YamlError) {
 @test
 fn test_folded_block_strip() throws(YamlError) {
     var data = "text: >-\n  hello\n  world"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var text = getStr(obj, "text")
     assert(len(text) > 0)
     assert(text.slice(len(text) - 1, len(text)) != "\n")
@@ -90,7 +90,7 @@ fn test_folded_block_strip() throws(YamlError) {
 fn test_parse_all() throws(YamlError) {
     // parseAll splits on document end marker '...'
     var data = "first: 1\n...\nsecond: 2\n...\nthird: 3"
-    var docs = try yaml.parseAll(data)
+    var docs = yaml.parseAll(data)
     assert(len(docs) >= 1)
     assertEqual(getInt(docs[0], "first"), 1)
 }
@@ -99,7 +99,7 @@ fn test_parse_all() throws(YamlError) {
 fn test_parse_all_single() throws(YamlError) {
     // Single document with --- header
     var data = "---\na: 1\nb: 2"
-    var docs = try yaml.parseAll(data)
+    var docs = yaml.parseAll(data)
     assert(len(docs) >= 1)
     assertEqual(getInt(docs[0], "a"), 1)
     assertEqual(getInt(docs[0], "b"), 2)
@@ -110,22 +110,46 @@ fn test_parse_all_single() throws(YamlError) {
 @test
 fn test_hex_numbers() throws(YamlError) {
     var data = "hex: 0xFF"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assertEqual(getInt(obj, "hex"), 255)
 }
 
 @test
 fn test_hex_number_upper() throws(YamlError) {
     var data = "val: 0x1A"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assertEqual(getInt(obj, "val"), 26)
 }
 
 @test
 fn test_octal_numbers() throws(YamlError) {
     var data = "oct: 0o77"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assertEqual(getInt(obj, "oct"), 63)
+}
+
+@test
+fn test_prefixed_integer_bounds() throws(YamlError) {
+    const values = yaml.parse("maxHex: +0x7FFFFFFFFFFFFFFF\nminHex: -0X8000000000000000\n" +
+        "maxOctal: 0o777777777777777777777\nminOctal: -0O1000000000000000000000")
+    const max = 9223372036854775807
+    const min = -max - 1
+    assertEqual(getInt(values, "maxHex"), max)
+    assertEqual(getInt(values, "minHex"), min)
+    assertEqual(getInt(values, "maxOctal"), max)
+    assertEqual(getInt(values, "minOctal"), min)
+}
+
+@test
+fn test_non_integer_prefixed_scalars_keep_their_text() throws(YamlError) {
+    const values = yaml.parse("badHex: 0x1g\nbadOctal: 0o078\nnoDigits: 0x\n" +
+        "unicode: 0x1春\ntooHigh: 0x8000000000000000\ntooLow: -0o1000000000000000000001")
+    assertEqual(getStr(values, "badHex"), "0x1g")
+    assertEqual(getStr(values, "badOctal"), "0o078")
+    assertEqual(getStr(values, "noDigits"), "0x")
+    assertEqual(getStr(values, "unicode"), "0x1春")
+    assertEqual(getStr(values, "tooHigh"), "0x8000000000000000")
+    assertEqual(getStr(values, "tooLow"), "-0o1000000000000000000001")
 }
 
 // ===== String that looks like hex but is not =====
@@ -133,7 +157,7 @@ fn test_octal_numbers() throws(YamlError) {
 @test
 fn test_string_not_hex() throws(YamlError) {
     var data = "word: cafe"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     // "cafe" should be a string, not parsed as hex number
     assertEqual(getStr(obj, "word"), "cafe")
 }
@@ -141,7 +165,7 @@ fn test_string_not_hex() throws(YamlError) {
 @test
 fn test_string_abcdef() throws(YamlError) {
     var data = "word: abcdef"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assertEqual(getStr(obj, "word"), "abcdef")
 }
 
@@ -150,7 +174,7 @@ fn test_string_abcdef() throws(YamlError) {
 @test
 fn test_infinity() throws(YamlError) {
     var data = "pos: .inf\nneg: -.inf"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assert(getFloat(obj, "pos") > 999999999.0)
     assert(getFloat(obj, "neg") < -999999999.0)
 }
@@ -158,10 +182,23 @@ fn test_infinity() throws(YamlError) {
 @test
 fn test_nan() throws(YamlError) {
     var data = "val: .nan"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     // NaN != NaN
     var v = getFloat(obj, "val")
     assert(v != v)
+}
+
+@test
+fn test_nonfinite_float_roundtrip() throws(YamlError) {
+    const source = yaml.parse("pos: .inf\nneg: -.inf\ninvalid: .nan\nfinite: 1.0")
+    const encoded = yaml.stringify(source)
+    assertEqual(encoded, "pos: .inf\nneg: -.inf\ninvalid: .nan\nfinite: 1.0\n")
+    const decoded = yaml.parse(encoded)
+    assert(getFloat(decoded, "pos") == 1.0 / 0.0)
+    assert(getFloat(decoded, "neg") == -1.0 / 0.0)
+    const nan = getFloat(decoded, "invalid")
+    assert(nan != nan)
+    assertEqual(getFloat(decoded, "finite"), 1.0)
 }
 
 // ===== Tilde as null =====
@@ -169,7 +206,7 @@ fn test_nan() throws(YamlError) {
 @test
 fn test_tilde_null() throws(YamlError) {
     var data = "val: ~"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assert(yaml.isNull(getV(obj, "val")))
 }
 
@@ -178,23 +215,35 @@ fn test_tilde_null() throws(YamlError) {
 @test
 fn test_empty_value() throws(YamlError) {
     var data = "key:"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assert(yaml.isNull(getV(obj, "key")))
 }
 
 // ===== Unicode escape in double-quoted strings =====
 
 @test
+fn test_nul_escape_roundtrip() throws(YamlError) {
+    const values = yaml.parse("block: \"x\\u0000y\"\nflow: [\"x\\U00000000y\"]")
+    const value = "x\0y"
+    assertEqual(getStr(values, "block"), value)
+    assertEqual(yaml.asString(yaml.at(getV(values, "flow"), 0)!)!, value)
+    const encoded = yaml.stringify(yaml.stringValue(value))
+    assertEqual(encoded, "\"x\\u0000y\"")
+    const decoded = yaml.parse("round: " + encoded)
+    assertEqual(getStr(decoded, "round"), value)
+}
+
+@test
 fn test_unicode_escape() throws(YamlError) {
     var data = "rune: \"\\u0041\""
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assertEqual(getStr(obj, "rune"), "A")
 }
 
 @test
 fn test_unicode_escape_multibyte() throws(YamlError) {
     var data = "rune: \"\\u00E9\""
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     // U+00E9 = é (2-byte UTF-8)
     assert(len(getStr(obj, "rune")) > 0)
 }
@@ -204,23 +253,87 @@ fn test_unicode_escape_multibyte() throws(YamlError) {
 @test
 fn test_escape_sequences() throws(YamlError) {
     var data = "tab: \"hello\\tworld\"\nnl: \"line1\\nline2\""
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assert(getStr(obj, "tab").indexOf("\t") >= 0)
     assert(getStr(obj, "nl").indexOf("\n") >= 0)
+}
+
+@test
+fn test_quoted_values_and_keys_share_escape_rules() throws(YamlError) {
+    const data = "\"x\\0y\": \"x\\x00y\"\nflow: {\"x\\x00y\": 'it''s', 'don''t': \"\\xE9\\U0001F642\"}"
+    const node = yaml.parseStrict(data)
+    assertEqual(getStr(node, "x\0y"), "x\0y")
+    const flow = getV(node, "flow")
+    assertEqual(getStr(flow, "x\0y"), "it's")
+    assertEqual(getStr(flow, "don't"), "é🙂")
+    const standalone = yaml.parseStrict(yaml.stringify(yaml.stringValue("x\0y")))
+    assertEqual(yaml.asString(standalone)!, "x\0y")
+}
+
+@test
+fn test_quoted_escape_diagnostic_byte_positions_and_recovery() throws(YamlError) {
+    const data = "# comment\nβ: {\"é\": \"a☃\\q\", keep: good}\nnext:\n  \"é\\uD800\": safe\n  value: [\"\\xA\", \"tail\"]\nend: yes"
+    const report = yaml.parseReport(data)
+    assertEqual(len(report.diagnostics), 3)
+    assert(report.diagnostics[0].kind == yaml.YamlErrorKind.InvalidScalar)
+    assertEqual(report.diagnostics[0].line, 2)
+    assertEqual(report.diagnostics[0].column, 17)
+    assertEqual(report.diagnostics[1].line, 4)
+    assertEqual(report.diagnostics[1].column, 6)
+    assertEqual(report.diagnostics[2].line, 5)
+    assertEqual(report.diagnostics[2].column, 12)
+    const flow = getV(report.data, "β")
+    assertEqual(getStr(flow, "é"), "a☃\\q")
+    assertEqual(getStr(flow, "keep"), "good")
+    const block = getV(report.data, "next")
+    assertEqual(getStr(block, "é\\uD800"), "safe")
+    assertEqual(yaml.asString(yaml.at(getV(block, "value"), 1)!)!, "tail")
+    assertEqual(getStr(report.data, "end"), "yes")
+    try {
+        const parsed = yaml.parseStrict(data)
+        assert(false)
+    } catch (YamlError.InvalidScalar { line, column, message }) {
+        assertEqual(line, 2)
+        assertEqual(column, 17)
+        assertEqual(message, "unknown escape in double-quoted scalar")
+    }
+}
+
+@test
+fn test_quoted_malformed_scalar_forms() {
+    const malformed = ["root:\n  value: \"unterminated", "-   \"clé\": \"\\U00110000\"",
+                       "value: \"\\u12G4\"", "value: \"ok\" other",
+                       "value: [\"ok\" other]", "\"ok\" other: 1", "value: [\"unfinished\\",
+                       "\"ok\"\nnext: hidden"]
+    const lines = [2, 1, 1, 1, 1, 1, 1, 2]
+    const columns = [10, 14, 9, 13, 14, 6, 9, 1]
+    for (var i = 0; i < len(malformed); i++) {
+        const report = yaml.parseReport(malformed[i])
+        assertEqual(len(report.diagnostics), 1)
+        assert(report.diagnostics[0].kind == yaml.YamlErrorKind.InvalidScalar)
+        assertEqual(report.diagnostics[0].line, lines[i])
+        assertEqual(report.diagnostics[0].column, columns[i])
+        assert((try? yaml.parse(malformed[i], strict: true)) == null)
+    }
+
+    const recovered = yaml.parseReport("root:\n  \"ok\"\n  next: hidden\nend: kept")
+    assertEqual(len(recovered.diagnostics), 1)
+    assertEqual(recovered.diagnostics[0].line, 3)
+    assertEqual(recovered.diagnostics[0].column, 3)
+    assertEqual(getStr(recovered.data, "root"), "ok")
+    assertEqual(getStr(recovered.data, "end"), "kept")
 }
 
 // ===== Stringify typed YamlValue =====
 
 @test
 fn test_stringify_value() throws(YamlError) {
-    var config = yaml.newMapping()
-    yaml.mappingSet(ref config, "name", yaml.stringValue("xray"))
-    yaml.mappingSet(ref config, "version", yaml.intValue(1))
-    yaml.mappingSet(ref config, "debug", yaml.boolValue(false))
-    var result = yaml.stringify(yaml.mappingValue(config))
+    const config = yaml.mappingValue(["name", "version", "debug"],
+        [yaml.stringValue("xray"), yaml.intValue(1), yaml.boolValue(false)])!
+    var result = yaml.stringify(config)
     assert(len(result) > 0)
     // Roundtrip: parse the stringified result
-    var parsed = try yaml.parse(result)
+    var parsed = yaml.parse(result)
     assertEqual(getStr(parsed, "name"), "xray")
     assertEqual(getInt(parsed, "version"), 1)
     assertEqual(getBool(parsed, "debug"), false)
@@ -228,28 +341,23 @@ fn test_stringify_value() throws(YamlError) {
 
 @test
 fn test_stringify_nested_value() {
-    var server = yaml.newMapping()
-    yaml.mappingSet(ref server, "host", yaml.stringValue("localhost"))
-    yaml.mappingSet(ref server, "port", yaml.intValue(8080))
+    const server = yaml.mappingValue(["host", "port"],
+        [yaml.stringValue("localhost"), yaml.intValue(8080)])!
     var features: Array<YamlValue> = []
     features.push(yaml.stringValue("auth"))
     features.push(yaml.stringValue("logging"))
-    var root = yaml.newMapping()
-    yaml.mappingSet(ref root, "server", yaml.mappingValue(server))
-    yaml.mappingSet(ref root, "features", yaml.sequenceValue(features))
-    var result = yaml.stringify(yaml.mappingValue(root))
+    const root = yaml.mappingValue(["server", "features"],
+        [server, yaml.sequenceValue(features)])!
+    var result = yaml.stringify(root)
     assert(len(result) > 0)
 }
 
 @test
 fn test_stringify_value_roundtrip() throws(YamlError) {
-    var original = yaml.newMapping()
-    yaml.mappingSet(ref original, "a", yaml.intValue(1))
-    yaml.mappingSet(ref original, "b", yaml.stringValue("hello"))
-    yaml.mappingSet(ref original, "c", yaml.boolValue(true))
-    yaml.mappingSet(ref original, "d", yaml.nullValue())
-    var yaml_str = yaml.stringify(yaml.mappingValue(original))
-    var parsed = try yaml.parse(yaml_str)
+    const original = yaml.mappingValue(["a", "b", "c", "d"],
+        [yaml.intValue(1), yaml.stringValue("hello"), yaml.boolValue(true), yaml.nullValue()])!
+    var yaml_str = yaml.stringify(original)
+    var parsed = yaml.parse(yaml_str)
     assertEqual(getInt(parsed, "a"), 1)
     assertEqual(getStr(parsed, "b"), "hello")
     assertEqual(getBool(parsed, "c"), true)
@@ -260,10 +368,9 @@ fn test_stringify_value_roundtrip() throws(YamlError) {
 
 @test
 fn test_stringify_mapping() {
-    var m = yaml.newMapping()
-    yaml.mappingSet(ref m, "key1", yaml.stringValue("val1"))
-    yaml.mappingSet(ref m, "key2", yaml.intValue(42))
-    var result = yaml.stringify(yaml.mappingValue(m))
+    const m = yaml.mappingValue(["key1", "key2"],
+        [yaml.stringValue("val1"), yaml.intValue(42)])!
+    var result = yaml.stringify(m)
     assert(len(result) > 0)
 }
 
@@ -271,20 +378,20 @@ fn test_stringify_mapping() {
 
 @test
 fn test_empty_input() throws(YamlError) {
-    var result = try yaml.parse("")
+    var result = yaml.parse("")
     assert(yaml.isNull(result))
 }
 
 @test
 fn test_whitespace_only() throws(YamlError) {
-    var result = try yaml.parse("   \n\n  ")
+    var result = yaml.parse("   \n\n  ")
     assert(yaml.isNull(result))
 }
 
 @test
 fn test_comment_only() throws(YamlError) {
     // Comments followed by empty lines are skipped
-    var result = try yaml.parse("# this is a comment\n")
+    var result = yaml.parse("# this is a comment\n")
     // Parser returns Null for a comment-only document; just verify no crash
     assert(yaml.isNull(result))
 }
@@ -294,9 +401,18 @@ fn test_comment_only() throws(YamlError) {
 @test
 fn test_inline_comments() throws(YamlError) {
     var data = "name: Alice # user name\nage: 30 # years"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assertEqual(getStr(obj, "name"), "Alice")
     assertEqual(getInt(obj, "age"), 30)
+}
+
+@test
+fn test_comments_following_multibyte_scalars() throws(YamlError) {
+    const data = "语言: \"中文#😀\" # comment\nsymbol: \"escaped\\\" # inside\" # outside\nplain: Ω#value"
+    const doc = yaml.parseStrict(data)
+    assertEqual(getStr(doc, "语言"), "中文#😀")
+    assertEqual(getStr(doc, "symbol"), "escaped\" # inside")
+    assertEqual(getStr(doc, "plain"), "Ω#value")
 }
 
 // ===== Negative numbers =====
@@ -304,7 +420,7 @@ fn test_inline_comments() throws(YamlError) {
 @test
 fn test_negative_numbers() throws(YamlError) {
     var data = "neg_int: -42\nneg_float: -3.14"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     assertEqual(getInt(obj, "neg_int"), -42)
     assertEqual(getFloat(obj, "neg_float"), -3.14)
 }
@@ -315,7 +431,7 @@ fn test_negative_numbers() throws(YamlError) {
 fn test_flow_quoted_keys() throws(YamlError) {
     // Quoted keys work in flow mappings
     var data = "data: {\"key one\": 1, 'key two': 2}"
-    var obj = try yaml.parse(data)
+    var obj = yaml.parse(data)
     var d = getV(obj, "data")
     assertEqual(getInt(d, "key one"), 1)
     assertEqual(getInt(d, "key two"), 2)

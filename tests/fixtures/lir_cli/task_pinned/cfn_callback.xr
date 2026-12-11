@@ -1,0 +1,3 @@
+// A C callback can run on any thread, so it cannot require a pinned one.
+fn install(cb: CFn<pinned fn(i64) -> i64>) {
+}

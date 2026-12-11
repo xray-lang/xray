@@ -1,0 +1,28 @@
+import time
+
+export class Base implements Stringable {
+    init() {}
+    toString() -> string { return "base" }
+}
+
+class Child extends Base {
+    init() { super() }
+    override toString() -> string {
+        time.sleep(1)
+        return "child"
+    }
+}
+
+export fn make() -> Base {
+    return Child()
+}
+
+export class Bare {
+    init() {}
+    toString() -> string { return "bare" }
+}
+
+export struct Record implements Stringable {
+    text: string
+    toString() -> string { return this.text }
+}

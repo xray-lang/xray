@@ -1,0 +1,47 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+
+struct Report { label: string; rate: f64 }
+struct Peer { label: string; rate: f64 }
+
+fn compare(value: string | Map<string, Report>) {
+    const direct = try! JSON.stringify(value)
+    assertEqual(direct, try! JSON.stringify(JSON.value(value)))
+    assertEqual(direct, try! forward(value))
+    assertEqual(direct, try! write(box(value)))
+    if (value is string) { print(value) }
+    else { print(value["雪"].label) }
+    print(direct)
+}
+
+fn afterFailure(value: Map<string, Report> | string, invalid: string | Map<string, Report>) {
+    try {
+        const unexpected = forward(invalid)
+        print(unexpected)
+        assert(false)
+    } catch (error: JSON.EncodeError) {
+        print(error == JSON.EncodeError.NonFiniteNumber)
+    }
+    if (invalid is Map<string, Report>) { print(invalid["late"].label) }
+    print(try! forward(value))
+}
+
+fn peer(value: string | Map<string, Peer>) {
+    assertEqual(try! forward(value), try! JSON.stringify(value))
+    print(try! write(box(value)))
+}
+
+fn verify() {
+    var reports: Map<string, Report> = {"雪": Report{label: "山" + "雪", rate: -0.0}}
+    const original: string | Map<string, Report> = reports
+    reports.set("雪", Report{label: "北", rate: 0.25})
+    reports.set("新", Report{label: "南", rate: 1.0})
+    compare(original)
+    compare("冰" + "印")
+    compare(reports)
+    const invalid: Map<string, Report> = {"late": Report{label: "保留", rate: f64.tryParse("1e400")!}}
+    afterFailure(original, invalid)
+    const peers: Map<string, Peer> = {"雪": Peer{label: "同形", rate: 0.5}}
+    peer(peers)
+    peer("另一个")
+}
+verify()

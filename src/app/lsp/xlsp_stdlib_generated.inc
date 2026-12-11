@@ -73,7 +73,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_cluster_symbols[] = {
     {"start", XLSP_SYM_FUNCTION, "fn(config: ClusterConfig): bool", "", NULL, 0},
     {"join", XLSP_SYM_FUNCTION, "fn(addr: string): bool", "", NULL, 0},
     {"stop", XLSP_SYM_FUNCTION, "fn(): ()", "", NULL, 0},
-    {"listen", XLSP_SYM_FUNCTION, "fn(pattern: string, capacity?: i64): Receiver<Buffer>?", "", NULL, 0},
+    {"listen", XLSP_SYM_FUNCTION, "fn(pattern: string, capacity?: i64): Receiver<Array<u8>>?", "", NULL, 0},
     {"send", XLSP_SYM_FUNCTION, "fn(topic: string, envelope: move Buffer, hopLimit?: i64): ClusterDelivery", "", NULL, 0},
     {"HANDSHAKE_VERSION", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
     {"HANDSHAKE_TIMEOUT_MS", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
@@ -221,11 +221,11 @@ static const XlspSymbolInfo g_xlsp_stdlib_http_symbols[] = {
     {"formData", XLSP_SYM_FUNCTION, "fn(maxTotalSize?: i64, maxFileSize?: i64): FormData", "Create an explicit multipart/form-data builder.", NULL, 0},
     {"parseMethod", XLSP_SYM_FUNCTION, "fn(token: string): HttpMethod?", "", NULL, 0},
     {"textResponse", XLSP_SYM_FUNCTION, "fn(body: string, status?: i64, headers?: Headers?): HttpResponse", "", NULL, 0},
-    {"jsonResponse", XLSP_SYM_FUNCTION, "fn(value: T, status?: i64, headers?: Headers?): HttpResponse", "", NULL, 0},
-    {"json", XLSP_SYM_FUNCTION, "fn(value: T, status?: i64): HttpResponse", "", NULL, 0},
-    {"request", XLSP_SYM_FUNCTION, "fn(url: string, method?: HttpMethod, headers?: Headers, body?: Array<u8>, followRedirects?: bool, maxRedirects?: i64, timeoutMs?: i64, version?: HttpVersion): HttpResponse", "", NULL, 0},
-    {"get", XLSP_SYM_FUNCTION, "fn(url: string): HttpResponse", "", NULL, 0},
-    {"post", XLSP_SYM_FUNCTION, "fn(url: string, contentType: string, body: Array<u8>, authorization?: string): HttpResponse", "", NULL, 0},
+    {"jsonResponse", XLSP_SYM_FUNCTION, "fn(value: T, status?: i64, headers?: Headers?) throws(JSON.EncodeError): HttpResponse", "", NULL, 0},
+    {"json", XLSP_SYM_FUNCTION, "fn(value: T, status?: i64) throws(JSON.EncodeError): HttpResponse", "", NULL, 0},
+    {"request", XLSP_SYM_FUNCTION, "fn(url: string, method?: HttpMethod, headers?: Headers, body?: Array<u8>, followRedirects?: bool, maxRedirects?: i64, timeoutMs?: i64, version?: HttpVersion) throws(HttpError): HttpResponse", "", NULL, 0},
+    {"get", XLSP_SYM_FUNCTION, "fn(url: string) throws(HttpError): HttpResponse", "", NULL, 0},
+    {"post", XLSP_SYM_FUNCTION, "fn(url: string, contentType: string, body: Array<u8>, authorization?: string) throws(HttpError): HttpResponse", "", NULL, 0},
     {"parseChunkedBody", XLSP_SYM_FUNCTION, "fn(raw: string, maxBodyBytes?: i64, maxTrailerHeaders?: i64): ChunkedBody?", "Decode a complete Transfer-Encoding: chunked body.", NULL, 0},
     {"decodeChunkedBody", XLSP_SYM_FUNCTION, "fn(raw: string, maxBodyBytes?: i64): string?", "Decode a chunked body and discard trailers.", NULL, 0},
     {"parseRequestHead", XLSP_SYM_FUNCTION, "fn(raw: string, maxHeaders?: i64): RequestHead?", "Parse an HTTP/1.x request head without reading sockets.", NULL, 0},
@@ -347,6 +347,11 @@ static const XlspSymbolInfo g_xlsp_stdlib_io_symbols[] = {
 
 // log module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_log_symbols[] = {
+    {"debug", XLSP_SYM_FUNCTION, "fn(message: string, fields?: JSON.Object) throws(JSON.EncodeError): ()", "", NULL, 0},
+    {"info", XLSP_SYM_FUNCTION, "fn(message: string, fields?: JSON.Object) throws(JSON.EncodeError): ()", "", NULL, 0},
+    {"warn", XLSP_SYM_FUNCTION, "fn(message: string, fields?: JSON.Object) throws(JSON.EncodeError): ()", "", NULL, 0},
+    {"error", XLSP_SYM_FUNCTION, "fn(message: string, fields?: JSON.Object) throws(JSON.EncodeError): ()", "", NULL, 0},
+    {"fatal", XLSP_SYM_FUNCTION, "fn(message: string, fields?: JSON.Object): ()", "", NULL, 0},
     {"setLevel", XLSP_SYM_FUNCTION, "fn(level: LogLevel): ()", "", NULL, 0},
     {"setFormat", XLSP_SYM_FUNCTION, "fn(format: LogFormat): ()", "", NULL, 0},
     {"setOutput", XLSP_SYM_FUNCTION, "fn(path: Path): ()", "", NULL, 0},
@@ -354,12 +359,12 @@ static const XlspSymbolInfo g_xlsp_stdlib_log_symbols[] = {
     {"enableSource", XLSP_SYM_FUNCTION, "fn(enabled?: bool): ()", "", NULL, 0},
     {"enableAsync", XLSP_SYM_FUNCTION, "fn(enabled?: bool): ()", "", NULL, 0},
     {"flush", XLSP_SYM_FUNCTION, "fn(): ()", "", NULL, 0},
-    {"child", XLSP_SYM_FUNCTION, "fn(fields: JSON.Object): Logger", "", NULL, 0},
+    {"child", XLSP_SYM_FUNCTION, "fn(fields: JSON.Object) throws(JSON.EncodeError): Logger", "", NULL, 0},
     {"LogLevel", XLSP_SYM_CLASS, "type LogLevel", "Enum type", NULL, 0},
     {"LogFormat", XLSP_SYM_CLASS, "type LogFormat", "Enum type", NULL, 0},
     {"Logger", XLSP_SYM_CLASS, "type Logger", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_LOG_SYMBOL_COUNT 11
+#define GEN_XLSP_STDLIB_LOG_SYMBOL_COUNT 16
 
 // math module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_math_symbols[] = {
@@ -449,11 +454,11 @@ static const XlspSymbolInfo g_xlsp_stdlib_mem_symbols[] = {
 static const XlspSymbolInfo g_xlsp_stdlib_net_symbols[] = {
     {"lookup", XLSP_SYM_FUNCTION, "fn(hostname: string): Array<IpAddress>", "", NULL, 0},
     {"resolve", XLSP_SYM_FUNCTION, "fn(hostname: string): IpAddress?", "", NULL, 0},
-    {"dial", XLSP_SYM_FUNCTION, "fn(host: string, port: i64, options?: DialOptions?): NetConn", "", NULL, 0},
-    {"dialEndpoint", XLSP_SYM_FUNCTION, "fn(endpoint: Endpoint, options?: DialOptions?): NetConn", "", NULL, 0},
-    {"upgradeTLS", XLSP_SYM_FUNCTION, "fn(conn: NetConn, hostname: string, timeoutMs?: i64): ()", "", NULL, 0},
+    {"dial", XLSP_SYM_FUNCTION, "fn(host: string, port: i64, options?: DialOptions?) throws(NetError): NetConn", "", NULL, 0},
+    {"dialEndpoint", XLSP_SYM_FUNCTION, "fn(endpoint: Endpoint, options?: DialOptions?) throws(NetError): NetConn", "", NULL, 0},
+    {"upgradeTLS", XLSP_SYM_FUNCTION, "fn(conn: NetConn, hostname: string, timeoutMs?: i64) throws(NetError): ()", "", NULL, 0},
     {"hasTLS", XLSP_SYM_FUNCTION, "fn(): bool", "", NULL, 0},
-    {"listen", XLSP_SYM_FUNCTION, "fn(port: i64, backlog?: i64, forceV4?: bool): NetListener", "", NULL, 0},
+    {"listen", XLSP_SYM_FUNCTION, "fn(port: i64, backlog?: i64, forceV4?: bool) throws(NetError): NetListener", "", NULL, 0},
     {"accept", XLSP_SYM_FUNCTION, "fn(listener: NetListener): NetConn?", "", NULL, 0},
     {"readInto", XLSP_SYM_FUNCTION, "fn(conn: NetConn, buffer: ref Array<u8>, maxlen?: i64): i64", "", NULL, 0},
     {"readBytes", XLSP_SYM_FUNCTION, "fn(conn: NetConn, maxBytes?: i64): Array<u8>?", "", NULL, 0},
@@ -525,10 +530,10 @@ static const XlspSymbolInfo g_xlsp_stdlib_os_symbols[] = {
 
 // parallel module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_parallel_symbols[] = {
-    {"forEach", XLSP_SYM_FUNCTION, "fn(range: Range, body: fn(i64), options?: Options) throws(ParallelError): ()", "", NULL, 0},
-    {"map", XLSP_SYM_FUNCTION, "fn(range: Range, body: fn(i64) -> T, options?: Options) throws(ParallelError): Array<T>", "", NULL, 0},
-    {"mapInto", XLSP_SYM_FUNCTION, "fn(range: Range, output: ref Array<T>, body: fn(i64) -> T, options?: Options) throws(ParallelError): ()", "", NULL, 0},
-    {"reduce", XLSP_SYM_FUNCTION, "fn(range: Range, initial: A, body: fn(i64) -> A, combine: fn(A, A) -> A, options?: Options) throws(ParallelError): A", "", NULL, 0},
+    {"forEach", XLSP_SYM_FUNCTION, "fn(range: Range, body: nosuspend fn(i64), options?: Options) throws(ParallelError): ()", "", NULL, 0},
+    {"map", XLSP_SYM_FUNCTION, "fn(range: Range, body: nosuspend fn(i64) -> T, options?: Options) throws(ParallelError): Array<T>", "", NULL, 0},
+    {"mapInto", XLSP_SYM_FUNCTION, "fn(range: Range, output: ref Array<T>, body: nosuspend fn(i64) -> T, options?: Options) throws(ParallelError): ()", "", NULL, 0},
+    {"reduce", XLSP_SYM_FUNCTION, "fn(range: Range, initial: A, body: nosuspend fn(i64) -> A, combine: nosuspend fn(A, A) -> A, options?: Options) throws(ParallelError): A", "", NULL, 0},
     {"ParallelError", XLSP_SYM_CLASS, "type ParallelError", "Enum type", NULL, 0},
     {"Options", XLSP_SYM_CLASS, "type Options", "Class type", NULL, 0},
     {"Plan", XLSP_SYM_CLASS, "type Plan", "Class type", NULL, 0},
@@ -803,8 +808,11 @@ static const XlspSymbolInfo g_xlsp_stdlib_yaml_symbols[] = {
     {"asInt", XLSP_SYM_FUNCTION, "fn(value: YamlValue): i64?", "", NULL, 0},
     {"asFloat", XLSP_SYM_FUNCTION, "fn(value: YamlValue): f64?", "", NULL, 0},
     {"asString", XLSP_SYM_FUNCTION, "fn(value: YamlValue): string?", "", NULL, 0},
+    {"asBinary", XLSP_SYM_FUNCTION, "fn(value: YamlValue): Array<u8>?", "", NULL, 0},
     {"asSequence", XLSP_SYM_FUNCTION, "fn(value: YamlValue): Array<YamlValue>?", "", NULL, 0},
-    {"asMapping", XLSP_SYM_FUNCTION, "fn(value: YamlValue): YamlMapping?", "", NULL, 0},
+    {"asTag", XLSP_SYM_FUNCTION, "fn(value: YamlValue): YamlTag?", "", NULL, 0},
+    {"taggedContent", XLSP_SYM_FUNCTION, "fn(value: YamlValue): YamlValue?", "", NULL, 0},
+    {"asAlias", XLSP_SYM_FUNCTION, "fn(value: YamlValue): YamlAnchor?", "", NULL, 0},
     {"get", XLSP_SYM_FUNCTION, "fn(value: YamlValue, key: string): YamlValue?", "", NULL, 0},
     {"at", XLSP_SYM_FUNCTION, "fn(value: YamlValue, index: i64): YamlValue?", "", NULL, 0},
     {"length", XLSP_SYM_FUNCTION, "fn(value: YamlValue): i64", "", NULL, 0},
@@ -816,11 +824,9 @@ static const XlspSymbolInfo g_xlsp_stdlib_yaml_symbols[] = {
     {"stringValue", XLSP_SYM_FUNCTION, "fn(value: string): YamlValue", "", NULL, 0},
     {"binaryValue", XLSP_SYM_FUNCTION, "fn(value: Array<u8>): YamlValue", "", NULL, 0},
     {"sequenceValue", XLSP_SYM_FUNCTION, "fn(items: Array<YamlValue>): YamlValue", "", NULL, 0},
-    {"mappingValue", XLSP_SYM_FUNCTION, "fn(mapping: YamlMapping): YamlValue", "", NULL, 0},
+    {"mappingValue", XLSP_SYM_FUNCTION, "fn(keys: Array<string>, values: Array<YamlValue>): YamlValue?", "", NULL, 0},
     {"taggedValue", XLSP_SYM_FUNCTION, "fn(tag: YamlTag, value: YamlValue): YamlValue", "", NULL, 0},
     {"aliasValue", XLSP_SYM_FUNCTION, "fn(name: string): YamlValue", "", NULL, 0},
-    {"newMapping", XLSP_SYM_FUNCTION, "fn(): YamlMapping", "", NULL, 0},
-    {"mappingSet", XLSP_SYM_FUNCTION, "fn(mapping: ref YamlMapping, key: string, value: YamlValue): ()", "", NULL, 0},
     {"parse", XLSP_SYM_FUNCTION, "fn(data: string, strict?: bool) throws(YamlError): YamlValue", "", NULL, 0},
     {"parseStrict", XLSP_SYM_FUNCTION, "fn(data: string) throws(YamlError): YamlValue", "", NULL, 0},
     {"parseReport", XLSP_SYM_FUNCTION, "fn(data: string): YamlParseReport", "", NULL, 0},
@@ -830,15 +836,13 @@ static const XlspSymbolInfo g_xlsp_stdlib_yaml_symbols[] = {
     {"writeFile", XLSP_SYM_FUNCTION, "fn(path: Path, value: YamlValue): bool", "", NULL, 0},
     {"YamlAnchor", XLSP_SYM_CLASS, "type YamlAnchor", "Class type", NULL, 0},
     {"YamlTag", XLSP_SYM_CLASS, "type YamlTag", "Class type", NULL, 0},
-    {"YamlMapping", XLSP_SYM_CLASS, "type YamlMapping", "Class type", NULL, 0},
-    {"YamlTagged", XLSP_SYM_CLASS, "type YamlTagged", "Class type", NULL, 0},
     {"YamlValue", XLSP_SYM_CLASS, "type YamlValue", "Enum type", NULL, 0},
     {"YamlErrorKind", XLSP_SYM_CLASS, "type YamlErrorKind", "Enum type", NULL, 0},
     {"YamlDiagnostic", XLSP_SYM_CLASS, "type YamlDiagnostic", "Class type", NULL, 0},
     {"YamlError", XLSP_SYM_CLASS, "type YamlError", "Enum type", NULL, 0},
     {"YamlParseReport", XLSP_SYM_CLASS, "type YamlParseReport", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_YAML_SYMBOL_COUNT 39
+#define GEN_XLSP_STDLIB_YAML_SYMBOL_COUNT 38
 
 static const XlspModuleInfo g_xlsp_stdlib_modules[] = {
     {"Coro", "Coro standard library module", g_xlsp_stdlib_coro_symbols, GEN_XLSP_STDLIB_CORO_SYMBOL_COUNT},

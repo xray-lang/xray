@@ -1,0 +1,17 @@
+fn sequence() -> Iterator<i64> {
+    for (var index = 0; index < 5; index++) {
+        print("yield " + string(index))
+        yield index * 10
+    }
+}
+
+fn consume(index: i64) {
+    var values = sequence()
+    print(values.hasNext())
+    print(values.nth(index))
+    print(values.nth(0))
+    print(values.next())
+    print(values.hasNext())
+}
+
+consume(2)

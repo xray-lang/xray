@@ -112,7 +112,7 @@ static XrtManagedStatus task_first_locked(XrtManagedHeader *owner,
     XrtManagedStatus status = xrt_managed_metadata_allocate(s->billing,bytes,&storage);
     if (status != XRT_MANAGED_OK) return status;
     XrtTaskHandle promise = 0;
-    if (!task_array_retain_shared(owner)) status = XRT_MANAGED_REFCOUNT;
+    if (!task_array_retain_shared(s, owner)) status = XRT_MANAGED_REFCOUNT;
     else {
         status = xrt_sched_promise(s,&promise);
         if (status != XRT_MANAGED_OK) xrt_managed_drop(owner);

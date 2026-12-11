@@ -17,13 +17,19 @@ static bool source_json_namespace_available(SourceContext *ctx) {
 static SourceName *source_json_declaration(SourceContext *ctx, uint32_t module, const char *name) {
     if (!module) return NULL;
     uint32_t owner = module - 1;
-    const XrModuleSpec *consumer = &ctx->graph->specs[ctx->module];
-    for (int i = 0; i < consumer->dep_count; ++i) {
+    /* The declaration graph includes dependencies of synthesized readers. */
+    const XrXirSourceModule *consumer = &ctx->modules[ctx->module];
+    for (uint32_t i = 0; i < consumer->dependency_count; ++i) {
         if (!source_request_poll(ctx, NULL)) return NULL;
-        if (consumer->dep_indices[i] == (int)owner)
+        if (consumer->dependencies[i] == owner)
             return find_name(ctx, ctx->names[owner], name);
     }
     return NULL;
+}
+static XrXirType source_json_optional_record_payload(const SourceContext *ctx, XrXirType type) {
+    XrXirType payload = xr_xir_nullable_element(&ctx->types, type);
+    return xr_xir_type_is_struct(&ctx->types, payload) || xr_xir_type_is_class(&ctx->types, payload) ?
+        payload : XR_XIR_UNIT;
 }
 static bool source_json_enum_name(SourceContext *ctx, const char *name) {
     for (size_t i = 0; i < sizeof(xir_json_enums) / sizeof(*xir_json_enums); ++i) {
@@ -31,9 +37,13 @@ static bool source_json_enum_name(SourceContext *ctx, const char *name) {
     }
     return false;
 }
+static bool source_json_nominal_name(SourceContext *ctx, const char *name) {
+    return source_text_same(ctx, NULL, name, "WithRest") || source_json_enum_name(ctx, name);
+}
+
 static SourceName *source_json_nominal(SourceContext *ctx, const char *space, const char *name) {
     if (!ctx->json_types_module || !source_text_same(ctx, NULL, space, "JSON") ||
-        !source_json_enum_name(ctx, name) || !source_json_namespace_available(ctx))
+        !source_json_nominal_name(ctx, name) || !source_json_namespace_available(ctx))
         return NULL;
     return source_json_declaration(ctx, ctx->json_types_module, name);
 }
@@ -57,6 +67,11 @@ static const SourceJsonInspector *source_json_inspector(SourceContext *ctx, cons
     for (size_t i=0; i<sizeof(inspectors)/sizeof(*inspectors); ++i) {
         if (source_text_same(ctx, NULL, name, inspectors[i].member)) return &inspectors[i];
     }
+    return NULL;
+}
+static const char *source_json_dynamic_declaration(SourceContext *ctx, const char *name) {
+    if (source_text_same(ctx, NULL, name, "parseValue")) return "jsonParseDynamicValue";
+    if (source_text_same(ctx, NULL, name, "parseObject")) return "jsonParseDynamicObject";
     return NULL;
 }
 
@@ -87,6 +102,27 @@ static bool source_json_object_type(SourceContext *ctx,XrXirType *output) {
      * of a user's local declaration named Map at the use site. */
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,
         .element=XR_XIR_STRING,.result=XR_XIR_JSON_VALUE},output);
+}
+/* A literal at an explicit JSON encoding boundary can request the exact carrier. */
+static bool source_json_encoding_hint(SourceContext *ctx, AstNode *node, SourceExpectedType *hint) {
+    while (node && node->type == AST_GROUPING) {
+        if (!source_request_poll(ctx, node)) return false;
+        node = node->as.grouping;
+    }
+    if (!node) return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON encoding lacks an input expression");
+    switch (node->type) {
+    case AST_LITERAL_NULL:
+        *hint = (SourceExpectedType){.present=true,.type=XR_XIR_JSON_VALUE};
+        return true;
+    case AST_ARRAY_LITERAL:
+        hint->present = true;
+        return source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_JSON_VALUE}, &hint->type);
+    case AST_MAP_LITERAL:
+        hint->present = true;
+        return source_json_object_type(ctx, &hint->type);
+    default:
+        return true;
+    }
 }
 static bool source_json_path_type(SourceContext *ctx,XrXirType *output) {
     XrXirCallableParameter *members=source_alloc(ctx,2,sizeof(*members));

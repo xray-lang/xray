@@ -1,0 +1,7 @@
+{"id":1,"count":null,"enabled":null,"score":null,"text":null,"detail":null,"opaque":null,"metadata":null,"depth":null}
+{"id":2,"count":7,"enabled":true,"score":-0.0,"text":"雪","detail":{"code":3,"note":null},"opaque":null,"metadata":{"nil":null,"text":"retained"},"depth":6}
+"retained"
+input
+9
+{"measurement":null}
+true

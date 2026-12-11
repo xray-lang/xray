@@ -1,0 +1,49 @@
+class Lock {
+    private const _held: Atomic<bool>
+    init() { this._held = Atomic<bool>(false) }
+    acquire() { this._held.store(true, Ordering.Release) }
+    release() { this._held.store(false, Ordering.Release) }
+    held() -> bool { return this._held.load(Ordering.Acquire) }
+}
+
+final class Counter {
+    private const _lock: Lock
+    private _pending: Atomic<i64>
+
+    init(value: i64) {
+        this._lock = Lock()
+        this._pending = Atomic<i64>(value)
+    }
+
+    acquireAdd(value: i64) -> i64 {
+        this._lock.acquire()
+        defer { this._lock.release() }
+        return this._pending.fetchAdd(value, Ordering.AcquireRelease)
+    }
+
+    relaxedAdd(value: i64) -> i64 {
+        this._lock.acquire()
+        defer { this._lock.release() }
+        return this._pending.fetchAdd(value, Ordering.Relaxed)
+    }
+
+    discardAdd(value: i64) {
+        this._lock.acquire()
+        defer { this._lock.release() }
+        this._pending.fetchAdd(value, Ordering.AcquireRelease)
+    }
+
+    read() -> i64 { return this._pending.load(Ordering.Acquire) }
+    locked() -> bool { return this._lock.held() }
+}
+
+const counter = Counter(9223372036854775807)
+print(counter.acquireAdd(1))
+print(counter.read())
+print(counter.locked())
+print(counter.relaxedAdd(-1))
+print(counter.read())
+print(counter.locked())
+counter.discardAdd(9)
+print(counter.read())
+print(counter.locked())

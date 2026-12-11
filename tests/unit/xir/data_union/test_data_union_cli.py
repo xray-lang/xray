@@ -1,4 +1,4 @@
-"""Exercise finite data union through the real CLI; no runtime qualification.
+"""Exercise finite data-union semantics and the executable JSON Path shape.
 
 Under the synthesized-enum decision a data union's members are ordered by type
 identity, two members of one numeric family are legal, and auto-wrap only fires
@@ -70,14 +70,17 @@ def main():
                                      env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
             assert (checked.returncode == 0) == accepted, (name, checked.returncode, checked.stdout, checked.stderr)
             assert not message or message in checked.stderr, (name, message, checked.stderr)
-        # A successful static check is not an executable union representation:
-        # a managed (`string`) payload still has no admitted tag carrier.
         path = folder / "path_array.xr"
-        for command in [["run", str(path)], ["build", str(path), "-o", str(folder / "union.exe")]]:
-            refused = subprocess.run([str(args.binary), *command], cwd=args.root, env=env,
-                                     capture_output=True, text=True, encoding="utf-8", timeout=30)
-            assert refused.returncode != 0, (command, "unexpected execution qualification")
-    print(f"finite data union CLI: {len(CASES)} semantic cases; managed payloads still refused")
+        image = folder / "union.exe"
+        vm = subprocess.run([str(args.binary), "run", str(path)], cwd=args.root, env=env,
+                            capture_output=True, timeout=30)
+        assert (vm.returncode, vm.stdout, vm.stderr) == (0, b"", b""), vm
+        build = subprocess.run([str(args.binary), "build", "--native", str(path), "-o", str(image)],
+                               cwd=args.root, env=env, capture_output=True, timeout=30)
+        assert build.returncode == 0 and image.is_file(), build
+        native = subprocess.run([str(image)], cwd=args.root, env=env, capture_output=True, timeout=30)
+        assert (native.returncode, native.stdout, native.stderr) == (0, b"", b""), native
+    print(f"finite data union CLI: {len(CASES)} semantic cases plus JSON Path execution")
 
 if __name__ == "__main__":
     main()

@@ -1,0 +1,34 @@
+// A pinned task runs on a thread of its own, never the main thread, and
+// keeps it across every suspension; channels and background still work.
+import time
+
+fn job(n: i64) -> i64 {
+    assert(!Task.isMain())
+    var total = 0
+    for (i in 0..n) {
+        time.sleep(1)
+        total = total + i
+    }
+    return total
+}
+
+fn relay(sender: Sender<i64>, n: i64) {
+    for (i in 0..n) {
+        sender.send(i * 2)
+    }
+}
+
+const a = go(pinned) job(5)
+const b = go job(3)
+print(await a)
+print(await b)
+const (tx, rx) = Channel<i64>(0)
+const r = go(pinned) relay(tx, 4)
+var sum = 0
+for (i in 0..4) {
+    sum = sum + rx.recvOr(0)
+}
+await r
+print(sum)
+const c = go(pinned, background) job(2)
+print(await c)

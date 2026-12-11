@@ -195,6 +195,12 @@ static void source_comptime_inherit_module_owners(SourceContext *replay, const S
     replay->json_syntax_module = source->json_syntax_module;
     replay->json_inspection_module = source->json_inspection_module;
     replay->json_parse_module = source->json_parse_module;
+    replay->json_dynamic_module = source->json_dynamic_module;
+    replay->json_encode_module = source->json_encode_module;
+    replay->json_require_module = source->json_require_module;
+    replay->json_edit_module = source->json_edit_module;
+    replay->json_merge_module = source->json_merge_module;
+    replay->json_rest_module = source->json_rest_module;
 }
 
 #include "xxir_source_comptime_library.inc.c"

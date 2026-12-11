@@ -1,0 +1,28 @@
+var defaultCalls: i64 = 0
+
+fn serial() -> i64 {
+    defaultCalls += 1
+    return defaultCalls
+}
+
+export struct Packet {
+    rows: Array<Array<i64>>
+    serial: i64 = serial()
+    comment: string?
+}
+
+export fn defaults() -> i64 { return defaultCalls }
+
+fn decode<Value: JSON.Decodable, Witness: JSON.Decodable>(text: string, unused: Witness, policy: JSON.UnknownFields)
+    throws(JSON.ParseError) -> Value {
+    return JSON.parse<Value>(unknown: policy, text: text)
+}
+
+export fn read<Unused: JSON.Decodable, Output: JSON.Decodable>(unused: Unused, text: string,
+    policy: JSON.UnknownFields = JSON.UnknownFields.Reject) throws(JSON.ParseError) -> Output {
+    return decode<Output, Unused>(text, unused, policy)
+}
+
+export fn packets(text: string) throws(JSON.ParseError) -> Map<string, Packet> {
+    return read<bool, Map<string, Packet>>(false, text)
+}

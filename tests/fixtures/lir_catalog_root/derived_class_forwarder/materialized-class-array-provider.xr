@@ -1,0 +1,37 @@
+var constructors = 0
+
+@derive(JSON)
+export class Parcel {
+    const name: string
+    const parts: Array<i64>
+    const labels: Array<string>
+    const flags: Array<bool>
+    const samples: Array<f64>
+    const ready: bool
+    const weight: f64
+    const sequence: i64
+    init(weight: f64, sequence: i64, labels: Array<string>, flags: Array<bool>, samples: Array<f64>,
+        parts: Array<i64>, name: string, ready: bool) {
+        constructors += 1
+        this.name = name
+        this.parts = parts
+        this.labels = labels
+        this.flags = flags
+        this.samples = samples
+        this.ready = ready
+        this.weight = weight
+        this.sequence = sequence
+    }
+}
+
+@derive(JSON)
+export class Sealed {
+    const name: string
+    private init(name: string) { this.name = name }
+}
+
+export fn decode<T: JSON.Decodable>(value: JSON.Value, policy: JSON.UnknownFields) -> T? {
+    return JSON.decode<T>(unknown: policy, value: value)
+}
+
+export fn constructions() -> i64 { return constructors }

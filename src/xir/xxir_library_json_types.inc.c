@@ -7,8 +7,24 @@
 #ifndef XXIR_LIBRARY_JSON_TYPES_INC
 #define XXIR_LIBRARY_JSON_TYPES_INC
 #include "xxir_library_prelude.inc.c"
+static bool library_json_with_rest(const XrXirTypes *types, const XrXirNominalDeclaration *record) {
+    if (record->kind != XR_XIR_NOMINAL_STRUCT || record->exported != 1 || record->flags || record->parent ||
+        record->parameter_count != 1 || !record->constraints || record->constraints[0].markers ||
+        record->constraints[0].interface_count || record->variant_count || record->native.native_id ||
+        record->field_count != 2 || !record->fields)
+        return false;
+    const XrXirNominalField *value = &record->fields[0], *rest = &record->fields[1];
+    const XrXirTypeNode *map = xr_xir_type_node(types, rest->type);
+    bool value_name = false, rest_name = false;
+    return value->type == (XrXirType)XR_XIR_TYPE_PARAMETER_BASE && value->flags == XR_XIR_FIELD_MUTABLE &&
+        rest->flags == XR_XIR_FIELD_MUTABLE && map && map->kind == XR_XIR_TYPE_MAP &&
+        map->element == XR_XIR_STRING && map->result == XR_XIR_JSON_VALUE &&
+        library_prelude_literal(value->name, "value", &value_name) == XR_XIR_OK && value_name &&
+        library_prelude_literal(rest->name, "rest", &rest_name) == XR_XIR_OK && rest_name;
+}
+
 /* A checked namespace may already belong to a library or a prior REPL input.
- * Only the ordinary enum inventory and its empty initializer are admitted. */
+ * Admit the governed declarations with their empty initializer. */
 static XrXirStatus library_json_types_validate(const XrXirModule *owned, uint32_t index,
     XrCompileRequestControl *control) {
     const XrXirDeclarations *d = owned->declarations;
@@ -31,6 +47,7 @@ static XrXirStatus library_json_types_validate(const XrXirModule *owned, uint32_
     const XrXirNominalTable *table = owned->types->nominals;
     enum { enum_count = sizeof(xir_json_enums) / sizeof(*xir_json_enums) };
     uint32_t declarations[enum_count];
+    uint32_t with_rest = UINT32_MAX;
     for (size_t e = 0; e < enum_count; ++e) declarations[e] = UINT32_MAX;
     for (uint32_t i = 0; i < table->count; ++i) {
         status = xir_receive_step(control, &rows);
@@ -40,6 +57,12 @@ static XrXirStatus library_json_types_validate(const XrXirModule *owned, uint32_
         if (library_prelude_literal(record->module, xir_json_types_canonical, &local) != XR_XIR_OK)
             goto invalid;
         if (!local) continue;
+        if (library_prelude_literal(record->name, "WithRest", &named) != XR_XIR_OK) goto invalid;
+        if (named) {
+            if (with_rest != UINT32_MAX || !library_json_with_rest(owned->types, record)) goto invalid;
+            with_rest = i;
+            continue;
+        }
         size_t e = 0;
         for (; e < enum_count; ++e) {
             if (library_prelude_literal(record->name, xir_json_enums[e].name, &named) != XR_XIR_OK) goto invalid;
@@ -59,8 +82,10 @@ static XrXirStatus library_json_types_validate(const XrXirModule *owned, uint32_
         declarations[e] = i;
     }
     for (size_t e = 0; e < enum_count; ++e) {
-        if (declarations[e] == UINT32_MAX) goto invalid;
+        /* Earlier Checked providers carry the three original enums. */
+        if (declarations[e] == UINT32_MAX && strcmp(xir_json_enums[e].name, "PathError")) goto invalid;
     }
+    if (with_rest == UINT32_MAX) goto invalid;
     const XrXirInterfaceTable *interfaces = owned->types->interfaces;
     for (uint32_t i = 0; interfaces && i < interfaces->count; ++i) {
         status = xir_receive_step(control, &rows);
@@ -83,8 +108,10 @@ static XrXirStatus library_json_types_validate(const XrXirModule *owned, uint32_
         for (uint32_t i = 0; i < d->implementations->count; ++i) {
             status = xir_receive_step(control, &rows);
             if (status != XR_XIR_OK) return status;
+            uint32_t nominal = d->implementations->records[i].nominal_declaration;
+            if (nominal == with_rest) goto invalid;
             for (size_t e = 0; e < enum_count; ++e) {
-                if (d->implementations->records[i].nominal_declaration == declarations[e]) goto invalid;
+                if (nominal == declarations[e]) goto invalid;
             }
         }
     }

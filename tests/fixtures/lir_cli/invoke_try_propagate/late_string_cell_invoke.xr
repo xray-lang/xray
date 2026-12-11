@@ -1,0 +1,51 @@
+enum Failure { Rejected }
+
+fn finish(value: ref string, reject: bool) throws(Failure) {
+    value += "!"
+    if (reject) { throw Failure.Rejected }
+}
+
+fn seeingWrite(early: bool) {
+    if (early) { return }
+    var field = "old"
+    const before = field
+    try {
+        finish(ref field, true)
+    } catch (Failure.Rejected) {
+        print("caught")
+    }
+    print(before)
+    print(field)
+    try! finish(ref field, false)
+    print(field)
+}
+
+fn lastBorrow(early: bool, reject: bool) throws(Failure) {
+    if (early) { return }
+    var field = "last"
+    finish(ref field, reject)
+}
+
+fn catchLastBorrow(early: bool) {
+    if (early) { return }
+    var field = "end"
+    try {
+        finish(ref field, true)
+    } catch (Failure.Rejected) {
+        print("caught last use")
+    }
+}
+
+fn exercise() {
+    seeingWrite(true)
+    seeingWrite(false)
+    try {
+        lastBorrow(false, true)
+    } catch (Failure.Rejected) {
+        print("propagated")
+    }
+    try! lastBorrow(false, false)
+    catchLastBorrow(false)
+    print("completed")
+}
+exercise()

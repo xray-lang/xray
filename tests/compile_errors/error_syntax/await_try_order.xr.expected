@@ -1,2 +1,2 @@
 --> 1:20
-write 'try await', not 'await try'
+write 'await t' to propagate, 'try? await t' for an optional result, or 'try! await t' to assert success

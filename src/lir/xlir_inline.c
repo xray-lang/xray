@@ -134,14 +134,15 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
         xr_lir_function_view(c->input, (XrLirFunction){c->input, f + 1}, &info->view);
         const XrLirFunctionData *source = &c->input->functions[f];
         info->cleanup_related = source->has_cleanups || source->cleanup_owner;
-        info->fixed_shape = startup.id == f + 1 || source->test_error_boundary || source->strict_utf8;
+        info->fixed_shape = startup.id == f + 1 || source->test_error_boundary || source->test_deadline_guarded ||
+            source->strict_utf8;
         for (uint32_t v = 1; v <= info->view.value_count; ++v) {
             XrLirType type = XR_LIR_TYPE_INVALID;
             xr_lir_value_type(c->input, (XrLirValue){c->input, f + 1, v}, &type);
             /* Owners come from the shared block-local protocol, so a family the
              * verifier enforces cannot be split across an inlined call. */
             bool cell_or_ref = type == XR_LIR_STRING_CELL || type == XR_LIR_ARRAY_CELL ||
-                type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_SET_I64_CELL ||
+                xr_lir_map_local_cell(c->input, type) || type == XR_LIR_SET_I64_CELL ||
                 type == XR_LIR_STRING_REF || type == XR_LIR_ARRAY_REF ||
                 type == XR_LIR_MAP_STRING_I64_REF || type == XR_LIR_SET_I64_REF;
             info->managed_owners |= xr_lir_block_owner_type(c->input, type) || cell_or_ref;
@@ -164,7 +165,7 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
                 uint64_t scratch = inline_scratch(&v);
                 if (scratch > info->scratch) info->scratch = scratch;
                 info->returns |= v.op == XR_LIR_RET;
-                info->error_edges |= v.op == XR_LIR_INVOKE || v.op == XR_LIR_PANIC_ERROR || v.op == XR_LIR_UNCAUGHT_ERROR;
+                info->error_edges |= xr_lir_typed_invoke(v.op) || v.op == XR_LIR_PANIC_ERROR || v.op == XR_LIR_UNCAUGHT_ERROR;
                 info->cell_storage |= v.op == XR_LIR_CELL_NEW || v.op == XR_LIR_FUNCTION_SCOPE_ENTER;
                 info->borrow_scope |= v.op == XR_LIR_SLICE_FORMAL_CLEANUP;
                 if (v.op != XR_LIR_CALL) continue;
@@ -281,7 +282,9 @@ static XrLirStatus inline_declarations(Inliner *c) {
             .parameters = v->parameter_types, .parameter_count = v->parameter_count,
             .result = v->result, .kind = v->kind, .extern_kind = v->extern_kind, .error = v->error,
             .package_main_only = v->package_main_only,
+            .package_pinned = v->package_pinned,
             .package_blocks = v->package_blocks,
+            .generator = v->generator,
             .callable_parameters=v->callable_parameters, .callable_parameter_count=v->callable_parameter_count,
             .consumed_parameters=v->consumed_parameters, .consumed_parameter_count=v->consumed_parameter_count,
             .initializer_module=v->initializer_module,
@@ -291,6 +294,7 @@ static XrLirStatus inline_declarations(Inliner *c) {
             XrLirFunctionData *output = &c->output->functions[c->functions[f + 1].id - 1];
             output->strict_utf8 = c->input->functions[f].strict_utf8;
             output->test_error_boundary = c->input->functions[f].test_error_boundary;
+            output->test_deadline_guarded = c->input->functions[f].test_deadline_guarded;
         }
         if (status == XR_LIR_OK) status = lir_copy_array_signature(c->input,
             (XrLirFunction){c->input, f + 1}, c->functions[f + 1]);

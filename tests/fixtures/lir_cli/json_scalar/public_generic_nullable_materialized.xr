@@ -1,0 +1,132 @@
+import {decodeMaterialized, getMaterialized, requireMaterialized} from "./generic_nullable_materialized_reader"
+
+var policyCalls = 0
+
+fn policy() -> JSON.UnknownFields {
+    policyCalls += 1
+    return JSON.UnknownFields.Ignore
+}
+
+fn verifyScalars(root: JSON.Object) {
+    assertEqual(decodeMaterialized<i64?>(root["large"], policy())!!, 9007199254740993)
+    assertEqual(decodeMaterialized<f64?>(root["float"])!!, 2.5)
+    assert(getMaterialized<bool, bool?>(true, root, ["flag"])!!)
+    assertEqual(try! requireMaterialized<string?>(JSON.value(root), ["word"])!, "雪")
+    assert(decodeMaterialized<f64?>(root["word"]) == null)
+    const decoded = decodeMaterialized<string?>(root["nil"])
+    assert(decoded != null)
+    assert(decoded! == null)
+    print(policyCalls)
+}
+
+fn verifyArrays(root: JSON.Object, value: JSON.Value) {
+    const integers = decodeMaterialized<Array<i64>?>(root["ids"])!!
+    const floats = getMaterialized<bool, Array<f64>?>(false, root, ["floats"])!!
+    const flags = try! requireMaterialized<Array<bool>?>(value, ["flags"])
+    const words = try! requireMaterialized<Array<string>?>(value, ["words"])
+    print(integers[0])
+    print(floats[0])
+    print(flags![0])
+    print(words![0])
+
+    assert(decodeMaterialized<Array<i64>?>(root["badIds"]) == null)
+    assert(getMaterialized<bool, Array<string>?>(false, root, ["badWords"]) == null)
+    assert(getMaterialized<bool, Array<i64>?>(true, root, ["none"]) == null)
+    const empty = decodeMaterialized<Array<bool>?>(root["nil"])
+    assert(empty != null)
+    assert(empty! == null)
+    const nullResult = try! requireMaterialized<Array<f64>?>(value, ["nil"])
+    assert(nullResult == null)
+    const caught = try? requireMaterialized<Array<bool>?>(value, ["badIds"])
+    assert(caught == null)
+
+    try {
+        const discarded = requireMaterialized<Array<string>?>(value, ["badWords"])
+        print(discarded != null)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("bad array member")
+    }
+    try {
+        const discarded = requireMaterialized<Array<i64>?>(value, ["words", -1])
+        print(discarded != null)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("bad index")
+    }
+    print(words![1])
+    print(flags![1])
+    print(integers[1])
+    print(floats[1])
+}
+
+fn verifyMaps(root: JSON.Object, value: JSON.Value) {
+    const counts = getMaterialized<bool, Map<string, i64>?>(false, root, ["counts"])!!
+    const names = try! requireMaterialized<Map<string, string>?>(value, ["names"])
+    const order = names!.keys()
+    print(order[0])
+    print(order[1])
+    print(counts.get("b")!)
+    const resolvedNull = getMaterialized<bool, Map<string, string>?>(false, root, ["nil"])
+    assert(resolvedNull != null)
+    assert(resolvedNull! == null)
+    assert(getMaterialized<bool, Map<string, string>?>(false, root, ["badNames"]) == null)
+    assert(getMaterialized<bool, Map<string, string>?>(false, root, ["none"]) == null)
+    assert(decodeMaterialized<Map<string, i64>?>(root["badNames"]) == null)
+    assert(try! requireMaterialized<Map<string, string>?>(value, ["nil"]) == null)
+
+    try {
+        const discarded = requireMaterialized<Map<string, string>?>(value, ["badNames"])
+        print(discarded != null)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("bad map member")
+    }
+    try {
+        const discarded = requireMaterialized<Map<string, string>?>(value, ["nil", "name"])
+        print(discarded != null)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("null intermediate")
+    }
+    var original = JSON.get<JSON.Object>(root, ["names"])!
+    original.set("雪", "modified")
+    print(names!.get("雪")!)
+    print(JSON.decode<string>(original["雪"])!)
+}
+
+fn verifyDynamic(root: JSON.Object, value: JSON.Value) {
+    const explicitNull = decodeMaterialized<JSON.Value?>(root["nil"])
+    assert(explicitNull != null)
+    assert(explicitNull! != null)
+    assert(JSON.isNull(explicitNull!!))
+    assert(JSON.isNull(decodeMaterialized<JSON.Value>(root["nil"])!))
+    const missing = getMaterialized<bool, JSON.Value?>(false, root, ["none"])
+    assert(missing == null)
+    const required = try! requireMaterialized<JSON.Value?>(value, ["nil"])
+    assert(JSON.isNull(required!))
+
+    const objectNull = getMaterialized<bool, JSON.Object?>(false, root, ["nil"])
+    assert(objectNull != null)
+    assert(objectNull! == null)
+    var object = decodeMaterialized<JSON.Object?>(root["names"])!!
+    const identity = try! requireMaterialized<JSON.Object>(value, ["names"])
+    object.set("雪", "new")
+    print(JSON.decode<string>(identity["雪"])!)
+
+    const items = try! requireMaterialized<Array<JSON.Value>?>(value, ["items"])
+    assert(JSON.isNull(items![0]))
+    assert(JSON.isObject(items![1]))
+    const sameItems = getMaterialized<bool, Array<JSON.Value>>(true, root, ["items"])!
+    print(JSON.get<i64>(sameItems[1], ["n"])!)
+}
+
+fn verify(root: JSON.Object) {
+    const value = JSON.value(root)
+    verifyScalars(root)
+    verifyArrays(root, value)
+    verifyMaps(root, value)
+    verifyDynamic(root, value)
+}
+
+verify(try! JSON.parseObject("{\"large\":9007199254740993,\"float\":2.5,\"flag\":true,\"word\":\"雪\",\"nil\":null,\"ids\":[9007199254740993,19],\"floats\":[1.5,2.5],\"flags\":[true,false],\"words\":[\"早\",\"雪\"],\"badIds\":[1,\"bad\"],\"badWords\":[\"owned\",null],\"counts\":{\"b\":17,\"a\":9},\"names\":{\"雪\":\"original\",\"a\":\"second\"},\"badNames\":{\"first\":\"owned\",\"last\":false},\"items\":[null,{\"n\":5}]}"))

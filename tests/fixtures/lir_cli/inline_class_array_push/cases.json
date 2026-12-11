@@ -17,5 +17,37 @@
   },
   "ref_parameter": {
     "lowering_error": ":2:4: function parameter type is not supported by LIR lowering yet"
+  },
+  "owned_class_field": {
+    "exit": 0,
+    "stdout": "9\n1\n1\nlocal\nsecond\n6\nfirst\nmore\n",
+    "stderr": ""
+  },
+  "cyclic_class_field": {
+    "lowering_error": ":7:11: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+  },
+  "nested_class_reference": {
+    "exit": 0,
+    "stdout": "argument\nargument\ncaught\n1\n5\nearlier\ntarget\nearlier\nnext\nnew target\n",
+    "stderr": ""
+  },
+  "nested_class_immutable_parent": {
+    "source_error": ":12:11: error: field access is not permitted"
+  },
+  "nested_class_cross_task": {
+    "source_error": ":17:11: error: the Task argument `state` must be Sendable: class `State` does not implement Sendable"
+  },
+  "class_field": {
+    "exit": 0,
+    "stdout": "2\nthird\nreplacement\nsecond\n",
+    "stderr": ""
+  },
+  "record_field": {
+    "exit": 0,
+    "stdout": "2\nthird\neach row\nreplacement\nfirst\nsecond\n",
+    "stderr": ""
+  },
+  "reject_record_class_edge": {
+    "lowering_error": ":11:11: record field has no canonical physical carrier is not supported by LIR lowering yet"
   }
 }

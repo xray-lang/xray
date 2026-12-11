@@ -28,6 +28,7 @@ def main() -> None:
         "other_method": b"9\n2\n",
         "array_view": b"10\n",
         "byte_view_encoding": b"true\nfalse\ntrue\nfalse\nfalse\n",
+        "byte_view_module_origin": b"true\n",
         "byte_view_lifetime": b"65\n3\n0\n195\n169\n66\n0\n8\n",
         "byte_view_after_array_owner": "é!\nshort\n".encode("utf-8"),
         "byte_view_utf8": "é\ntrue\n".encode("utf-8"),
@@ -36,7 +37,6 @@ def main() -> None:
     negatives = {
         "active_view_write": b"during view lifetime normalization",
         "invalid_arity": b"bytes requires its exact lowered readonly String declaration",
-        "byte_view_module_origin": b"readonly String byte view of a nonlocal binding",
         "byte_view_module_slot_escape": b":3:16: error: E0383: cannot store Slice view in module-level binding",
         "byte_view_ref_conflict": b"during view lifetime normalization",
         "byte_view_temporary_call": b"String bytes cannot borrow a temporary receiver",

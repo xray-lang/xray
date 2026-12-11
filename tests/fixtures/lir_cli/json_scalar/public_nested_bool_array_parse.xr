@@ -1,0 +1,56 @@
+fn policy() -> JSON.UnknownFields {
+    print("policy")
+    return JSON.UnknownFields.Ignore
+}
+
+fn document() -> string {
+    print("document")
+    return " [ [], [true, false], [false], [] ] \n"
+}
+
+fn verifyError(text: string, expected: JSON.ParseError) {
+    try {
+        const unexpected = JSON.parse<Array<Array<bool>>>(text, JSON.UnknownFields.Ignore)
+        print(len(unexpected))
+    } catch (fault: JSON.ParseError) {
+        assertEqual(fault, expected)
+        print(fault)
+    }
+}
+
+fn verify() {
+    const parsed = try! JSON.parse<Array<Array<bool>>>(unknown: policy(), text: document())
+    print(len(parsed))
+    print(len(parsed[0]))
+    print(parsed[1][0])
+    print(parsed[1][1])
+    print(parsed[2][0])
+    print(len(parsed[3]))
+    const empty: Array<Array<bool>> = try! JSON.parse("[]")
+    print(len(empty))
+
+    verifyError("null", JSON.ParseError.TypeMismatch)
+    verifyError("[[true], false]", JSON.ParseError.TypeMismatch)
+    verifyError("[[true], [null]]", JSON.ParseError.TypeMismatch)
+    verifyError("[[true], [\"false\"]]", JSON.ParseError.TypeMismatch)
+    verifyError("[[true], [1e999]]", JSON.ParseError.TypeMismatch)
+    verifyError("[[true], [true,]]", JSON.ParseError.InvalidSyntax)
+    verifyError("[[true], [false]] true", JSON.ParseError.InvalidSyntax)
+    verifyError("[[1], [{\"a\":null,\"\\u0061\":false}]]", JSON.ParseError.DuplicateField)
+    verifyError("[[1], [{\"a\":null,\"\\u0061\":false}],]", JSON.ParseError.InvalidSyntax)
+
+    var retained = try! JSON.parse<Array<Array<bool>>>("[[true, true]]")
+    try {
+        retained = JSON.parse<Array<Array<bool>>>("[[false],[true],[false,0]]")
+        print("unexpected")
+    } catch (fault: JSON.ParseError) {
+        assertEqual(fault, JSON.ParseError.TypeMismatch)
+        print(fault)
+    }
+    print(retained[0][1])
+    retained = try! JSON.parse<Array<Array<bool>>>("[[false,true],[]]")
+    print(retained[0][0])
+    print(len(retained[1]))
+}
+
+verify()

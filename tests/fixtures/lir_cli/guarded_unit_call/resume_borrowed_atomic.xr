@@ -1,0 +1,17 @@
+const count = Atomic<i64>(0)
+
+fn leaf() -> i64 { return 10 }
+
+fn run(body: fn(), counter: Atomic<i64>) {
+    var task = go leaf()
+    body()
+    print(counter.load(Ordering.Acquire))
+    body()
+    print(counter.load(Ordering.Acquire))
+    print(await task)
+}
+
+run(() => {
+    Task.yieldNow()
+    count.fetchAdd(1, Ordering.AcquireRelease)
+}, count)

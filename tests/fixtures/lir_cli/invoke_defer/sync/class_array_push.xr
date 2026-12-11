@@ -1,0 +1,31 @@
+final class Queue {
+    private const _held: Atomic<bool>
+    private _items: Array<i64>
+
+    init() {
+        this._held = Atomic<bool>(false)
+        this._items = Array<i64>.withCapacity(1)
+    }
+
+    held() -> bool { return this._held.load(Ordering.Acquire) }
+    size() -> i64 { return len(this._items) }
+    snapshot() -> Array<i64> { return this._items }
+
+    private lock() { this._held.store(true, Ordering.Release) }
+
+    append(value: i64) {
+        this.lock()
+        defer { this._held.store(false, Ordering.Release) }
+        this._items.push(value)
+    }
+}
+
+const queue = Queue()
+queue.append(8)
+print(queue.held())
+const old = queue.snapshot()
+queue.append(13)
+print(queue.held())
+print(len(old))
+print(old[0])
+print(queue.size())

@@ -1,0 +1,35 @@
+var constructions = 0
+
+@derive(JSON)
+export class Parcel {
+    const label: string
+    const count: i64
+
+    init(count: i64, label: string) {
+        constructions += 1
+        this.label = label + "!"
+        this.count = count + 1
+    }
+}
+
+@derive(JSON)
+export class HiddenParcel {
+    const label: string
+
+    private init(label: string) { this.label = label }
+}
+
+export fn constructed() -> i64 { return constructions }
+
+export struct PublicModel<T> {
+    const rows: Array<Array<T>>
+}
+
+export struct PrivateModel {
+    private label: string
+}
+
+export class Lookalike {
+    const label: string
+    init(label: string) { this.label = label }
+}

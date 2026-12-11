@@ -1,0 +1,4 @@
+struct Child { id: i64 }
+struct Root { child: Child }
+const parts = JSON.parseWithRest<Root>("{\"child\":{\"id\":7,\"x\":1}}")
+print(JSON.value(parts.rest))

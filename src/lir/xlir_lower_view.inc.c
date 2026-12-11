@@ -4,21 +4,32 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_lower_view.inc.c - Natural readonly windows on actual bindings
+ * xlir_lower_view.inc.c - Natural borrowed windows on actual bindings
  */
 static XrLirType lower_slice_element(const Lower *c, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
-    return node && node->kind == XR_XIR_TYPE_SLICE ? lower_type(c, node->element) : XR_LIR_TYPE_INVALID;
+    return node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE) ?
+        lower_type(c, node->element) : XR_LIR_TYPE_INVALID;
+}
+static bool lower_exclusive_view(const Lower *c, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
+    return node && node->kind == XR_XIR_TYPE_MUT_SLICE;
 }
 static bool lower_slice_call(LowerFunction *f, uint32_t block, XrLirSliceOperation role,
     XrLirType element, const XrLirValue *args, uint32_t count, XrLirValue *output) {
     Lower *c = f->owner; uint32_t id = 0; XrLirType binding = XR_LIR_TYPE_INVALID;
-    if (role == XR_LIR_SLICE_OP_NEW) {
+    if (role == XR_LIR_SLICE_OP_BUFFER_NEW) binding = c->buffer_storage;
+    else if (role == XR_LIR_SLICE_OP_NEW || role == XR_LIR_SLICE_OP_MUT_NEW) {
         binding = c->module->functions[f->function.id - 1].values[args[0].id - 1].type;
-        if (count == 1 && binding != XR_LIR_STRING_CELL && binding != XR_LIR_STRING)
+        if (count == 1 && binding != XR_LIR_STRING_CELL && binding != XR_LIR_STRING &&
+            binding != XR_LIR_STATE_REF)
             return lower_unsupported(c, "readonly String byte view of a nonlocal binding");
     }
-    if (!lower_build(c, xr_lir_slice_operation(c->module, role, element, binding, &id))) return false;
+    /* Retain the State place on the borrow so WRITE facts can still name it. */
+    XrLirStatus status = count == 1 && binding == XR_LIR_STATE_REF ?
+        xr_lir_slice_state_string(c->module, &id) :
+        xr_lir_slice_operation(c->module, role, element, binding, &id);
+    if (!lower_build(c, status)) return false;
     const XrLirIntrinsic *entry = xr_lir_internal_slice_intrinsic(c->module, id);
     if (!entry) return lower_unsupported(c, "Slice role lost its receiving signature");
     XrLirType result = entry->result;
@@ -57,7 +68,7 @@ static bool lower_view_empty_entry(LowerFunction *f, uint32_t block) {
     for (uint32_t b = 0; b < f->source->block_count; ++b) if (f->reachable[b]) {
         const XrXirInstruction *term = lower_term(f->owner, f->source, b);
         if (!term) return false;
-        for (uint32_t e = 0; e < lower_edge_count(f->owner,term); ++e)
+        for (uint32_t e = 0; e < lower_edge_count(f->owner,f->source,term); ++e)
             if (!term->targets[e]) return false;
     }
     /* No edge can revisit this activation entry, and no formal loan has a
@@ -98,7 +109,7 @@ static bool lower_view_cleanup(LowerFunction *f, uint32_t block, const XrXirInst
         if (lower_byte_length_elided_view(lower_byte_length_plan(f->owner), f->source, ordinal)) continue;
         if (ordinal >= f->source->parameter_count && f->value_blocks && f->value_blocks[ordinal] == UINT32_MAX) continue;
         XrLirType element = lower_slice_element(f->owner, xr_xir_operand_type(f->source, ordinal));
-        if (!element) return lower_unsupported(f->owner, "Slice cleanup requires a natural readonly Array loan");
+        if (!element) return lower_unsupported(f->owner, "view cleanup requires a natural Array loan");
         LowerViews *views = &f->views;
         void *grown = lower_view_reserve(f->owner, views->cleanups, views->cleanup_count,
             &views->cleanup_capacity, sizeof(*views->cleanups));
@@ -122,6 +133,18 @@ static bool lower_view_local(LowerFunction *f, uint32_t block, uint32_t index, b
     if (!lower_cell_index(f, create ? result : op->args[0], &cell)) return false;
     XrLirValue input = f->current[cell];
     if (!read && !lower_slice_source(f, op->args[create ? 0 : 1], &input)) return false;
+    if (lower_exclusive_view(f->owner, type)) {
+        /* Checked local access names the existing loan. A value read must
+         * neither duplicate the exclusive keeper nor start a new loan. */
+        if (write) return lower_unsupported(f->owner, "reassignment of an exclusive Array view");
+        if (read) { f->values[result] = input; return input.id != 0; }
+        uint32_t seed = op->args[0];
+        if (seed < f->source->parameter_count ||
+            f->source->instructions[seed - f->source->parameter_count].op != XR_XIR_VIEW_NEW)
+            return lower_unsupported(f->owner, "exclusive view initializer requires a new local Array loan");
+        f->current[cell] = input;
+        return lower_view_store(f, cell, input);
+    }
     if (!lower_slice_call(f, block, XR_LIR_SLICE_OP_BIND, element, &input, 1,
         read ? &f->values[result] : &f->current[cell])) return false;
     return read || lower_view_store(f, cell, f->current[cell]);
@@ -163,10 +186,44 @@ static bool lower_view_cleanups_finish(LowerFunction *f) {
     bool good = lower_build(f->owner, xr_lir_internal_slice_cleanup_batch(f->owner->module, f->function, items, count));
     xr_free(items); return good;
 }
+static bool lower_buffer_scoped_window(LowerFunction *f, uint32_t block, const XrXirInstruction *op,
+    XrLirValue *output) {
+    Lower *c = f->owner;
+    const uint32_t *arguments = f->source->operands + op->args[0];
+    uint32_t cell, intrinsic;
+    XrLirValue operands[3] = {{0}};
+    if (!lower_cell_index(f, arguments[2], &cell) || !f->current[cell].id ||
+        !lower_value(f, arguments[0], &operands[1]) || !lower_value(f, arguments[1], &operands[2]) ||
+        !lower_build(c, xr_lir_slice_operation(c->module, XR_LIR_SLICE_OP_BUFFER_MUT_NEW,
+            XR_LIR_U8, c->buffer_storage, &intrinsic))) return false;
+    const XrLirInstruction storage = {.op=XR_LIR_CLASS_FIELD,.type=c->buffer_storage,.operands=&f->current[cell],
+        .operand_count=1,.source=lower_source(c)};
+    if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &storage, &operands[0]))) return false;
+    const XrLirInstruction begin = {.op=XR_LIR_CALL_INTRINSIC,.type=lower_type(c, op->type),.intrinsic=intrinsic,
+        .operands=operands,.operand_count=3,.source=lower_source(c)};
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &begin, output));
+}
+
+static bool lower_buffer_readonly_window(LowerFunction *f, uint32_t block, uint32_t receiver, XrLirValue *output) {
+    Lower *c = f->owner;
+    XrLirValue owner = {0}, storage = {0};
+    if (!lower_value(f, receiver, &owner)) return false;
+    const XrLirInstruction field = {.op=XR_LIR_CLASS_FIELD,.type=c->buffer_storage,.operands=&owner,
+        .operand_count=1,.source=lower_source(c)};
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &field, &storage)) &&
+        lower_slice_call(f, block, XR_LIR_SLICE_OP_BUFFER_NEW, XR_LIR_U8, &storage, 1, output);
+}
+
 static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t index, bool *handled) {
     Lower *c = f->owner; const XrXirInstruction *op = &f->source->instructions[index];
     uint32_t result = f->source->parameter_count + index;
-    *handled = false;
+    *handled = lower_buffer_scoped_call(c, op);
+    if (*handled) return lower_buffer_scoped_window(f, block, op, &f->values[result]);
+    uint32_t receiver;
+    if (lower_buffer_receiver_call(c, f->source, op, XR_NATIVE_CALLABLE_BUFFER_AS_BYTES, &receiver)) {
+        *handled = true;
+        return lower_buffer_readonly_window(f, block, receiver, &f->values[result]);
+    }
     const LowerByteLength *byte_lengths = lower_byte_length_plan(c);
     if (byte_lengths && byte_lengths[index].omit) { *handled = true; return true; }
     if (byte_lengths && byte_lengths[index].consumer) {
@@ -195,11 +252,27 @@ static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t in
     if (op->op == XR_XIR_VIEW_CLEANUP) { *handled = true; return lower_view_cleanup(f, block, op); }
     if (!lower_view_local(f, block, index, handled)) return false;
     if (*handled) return true;
+    if (op->op == XR_XIR_VIEW_MOVE) {
+        *handled = true;
+        if (!lower_exclusive_view(c, op->type))
+            return lower_unsupported(c, "move requires an exclusive view");
+        XrLirValue source;
+        return lower_slice_source(f, op->args[0], &source) &&
+            lower_slice_call(f, block, XR_LIR_SLICE_OP_MUT_MOVE, lower_slice_element(c, op->type),
+                &source, 1, &f->values[result]);
+    }
     XrLirValue args[4] = {{0}}; uint32_t count = 1;
     XrLirSliceOperation role; XrLirType element;
     if (op->op == XR_XIR_VIEW_NEW || op->op == XR_XIR_VIEW_REBORROW) {
         element = lower_slice_element(c, op->type);
-        role = op->op == XR_XIR_VIEW_NEW ? XR_LIR_SLICE_OP_NEW : XR_LIR_SLICE_OP_REBORROW;
+        bool exclusive = lower_exclusive_view(c, op->type);
+        if (exclusive && (op->op != XR_XIR_VIEW_NEW || op->immediate || !xr_lir_array_window_element(element)))
+            return lower_unsupported(c, "exclusive view requires an owned Array root");
+        if (op->op == XR_XIR_VIEW_REBORROW && lower_exclusive_view(c,
+                xr_xir_operand_type(f->source, f->source->operands[op->args[0]])))
+            return lower_unsupported(c, "reborrow of an exclusive Array view");
+        role = exclusive ? XR_LIR_SLICE_OP_MUT_NEW :
+            op->op == XR_XIR_VIEW_NEW ? XR_LIR_SLICE_OP_NEW : XR_LIR_SLICE_OP_REBORROW;
         if (role == XR_LIR_SLICE_OP_NEW && op->immediate) {
             if (!lower_full_string_view(f, op, element))
                 return lower_unsupported(c, "readonly Array Slice requires normalized bounds");
@@ -210,19 +283,33 @@ static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t in
             XrLirInstruction open = {.op=XR_LIR_CONST,.type=XR_LIR_I1,.bits=(uint64_t)op->immediate,.source=lower_source(c)};
             if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &open, &args[count++]))) return false;
         }
+    } else if (op->op == XR_XIR_VIEW_SET) {
+        role = XR_LIR_SLICE_OP_MUT_SET;
+        count = 3;
+        const uint32_t *operands = f->source->operands + op->args[0];
+        element = lower_slice_element(c, xr_xir_operand_type(f->source, operands[0]));
+        if (!lower_slice_source(f, operands[0], &args[0]) ||
+            !lower_value(f, operands[1], &args[1]) || !lower_value(f, operands[2], &args[2])) return false;
     } else if (op->op == XR_XIR_VIEW_LEN || op->op == XR_XIR_VIEW_GET || op->op == XR_XIR_VIEW_COPY || op->op == XR_XIR_VIEW_END) {
-        element = lower_slice_element(c, xr_xir_operand_type(f->source, op->args[0]));
+        XrXirType type = xr_xir_operand_type(f->source, op->args[0]);
+        element = lower_slice_element(c, type);
         if (!lower_slice_source(f, op->args[0], &args[0])) return false;
         role = op->op == XR_XIR_VIEW_LEN ? XR_LIR_SLICE_OP_LEN : op->op == XR_XIR_VIEW_GET ? XR_LIR_SLICE_OP_GET :
             op->op == XR_XIR_VIEW_COPY ? XR_LIR_SLICE_OP_COPY : XR_LIR_SLICE_OP_END;
+        if (lower_exclusive_view(c, type)) {
+            if (op->op == XR_XIR_VIEW_COPY) return lower_unsupported(c, "copy of an exclusive Array view");
+            role = op->op == XR_XIR_VIEW_LEN ? XR_LIR_SLICE_OP_MUT_LEN :
+                op->op == XR_XIR_VIEW_GET ? XR_LIR_SLICE_OP_MUT_GET : XR_LIR_SLICE_OP_MUT_END;
+        }
         if (op->op == XR_XIR_VIEW_GET) {
             if (!lower_value(f, op->args[1], &args[count++])) return false;
         }
     } else if (op->op == XR_XIR_COPY && (element = lower_slice_element(c, op->type)) != 0) {
+        if (lower_exclusive_view(c, op->type)) return lower_unsupported(c, "copy of an exclusive Array view");
         role = XR_LIR_SLICE_OP_BIND;
         if (!lower_slice_source(f, op->args[0], &args[0])) return false;
     } else return true;
     *handled = true;
-    if (!element) return lower_unsupported(c, "readonly Array Slice source type");
+    if (!element) return lower_unsupported(c, "Array view source type");
     return lower_slice_call(f, block, role, element, args, count, &f->values[result]);
 }

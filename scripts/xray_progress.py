@@ -184,7 +184,7 @@ def fixed_metrics(baseline: dict, cases: list[dict], results: list[dict]) -> dic
         if current.get(name, {}).get("suite") is not None:
             stages = stages + ["suite-native" if current[name]["mode"] == "build-run" else "suite-vm"]
         if current.get(name, {}).get("crypto_suite") is not None:
-            stages = stages + ["crypto-suite-native" if current[name]["mode"] == "build-run" else "crypto-suite-vm"]
+            stages = stages + xray_crypto_suite.command_stages(current[name]["mode"])
         return (current.get(name, {}).get("expect") == "pass" and row.get("status") == "pass"
                 and suite_passed(name)
                 and xray_crypto_suite.passed(current.get(name, {}), row)

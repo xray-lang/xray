@@ -1,11 +1,88 @@
 {
-  "direct_error_with_live_tasks": {"exit": 0, "stdout": "12\ncaught\n11\n12\n0\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}},
-  "uncaught_error_with_live_task": {"exit": 1, "stdout": "", "stderr": "[Uncaught Error] Problem.Missing\n", "set_env": {"XRAY_WORKERS": "1"}},
-  "a08_direct_throw_mixed": {"exit": 0, "stdout": "business\n", "stderr": ""},
-  "direct_throw_scalar_payload": {"exit": 0, "stdout": "37\n", "stderr": ""},
-  "closed_send": {"exit": 1, "stdout": "send-cleanup\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
-  "a03_panic_only_pure": {"exit": 0, "stdout": "42\n", "stderr": ""},
-  "await_never_aggregates": {"exit": 0, "stdout": "42\n42\n42\n", "stderr": ""},
+  "direct_error_with_live_tasks": {
+    "exit": 0,
+    "stdout": "12\ncaught\n11\n12\n0\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "uncaught_error_with_live_task": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Error] Problem.Missing\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "a08_direct_throw_mixed": {
+    "exit": 0,
+    "stdout": "business\n",
+    "stderr": ""
+  },
+  "direct_throw_scalar_payload": {
+    "exit": 0,
+    "stdout": "37\n",
+    "stderr": ""
+  },
+  "record_result": {
+    "exit": 0,
+    "stdout": "9\n9\ntrue\ntrue\n10\n10\n",
+    "stderr": ""
+  },
+  "indirect_unit_owned_error": {
+    "exit": 0,
+    "stdout": "10\n20\ncafé!\n",
+    "stderr": ""
+  },
+  "indirect_unit_panic": {
+    "exit": 1,
+    "stdout": "started\n",
+    "stderr": "[Uncaught Panic] E0445: unexpected panic\n    at {raw_source}:5:5\n"
+  },
+  "assert_throws_distinct": {
+    "exit": 0,
+    "stdout": "parcel\nmessage\ncount\nparcel again\nafter\n",
+    "stderr": ""
+  },
+  "assert_throws_unexpected_panic": {
+    "exit": 1,
+    "stdout": "body\n",
+    "stderr": "[Uncaught Panic] E0445: action panic\n    at {raw_source}:5:5\n"
+  },
+  "assert_throws_normal": {
+    "exit": 1,
+    "stdout": "body\n",
+    "stderr": "[Uncaught Panic] E0445: missing error\n    at memory-module-v1:id=23:xray-core-assertions-v1:7:11\n"
+  },
+  "assert_throws_never_string": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: missing error\n    at memory-module-v1:id=23:xray-core-assertions-v1:7:11\n"
+  },
+  "assert_throws_record_normal": {
+    "exit": 1,
+    "stdout": "body\n",
+    "stderr": "[Uncaught Panic] E0445: missing error\n    at memory-module-v1:id=23:xray-core-assertions-v1:7:11\n"
+  },
+  "assert_throws_explicit": {
+    "source_error": ":2:1: error: callback result variables require inferred callable evidence"
+  },
+  "closed_send": {
+    "exit": 1,
+    "stdout": "send-cleanup\n",
+    "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"
+  },
+  "a03_panic_only_pure": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "await_never_aggregates": {
+    "exit": 0,
+    "stdout": "42\n42\n42\n",
+    "stderr": ""
+  },
   "await": {
     "source_error": ":3:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
   },
@@ -21,7 +98,11 @@
   "a06_inner_try_await": {
     "source_error": ":3:13: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
   },
-  "nested_never_string_argument": {"exit": 0, "stdout": "prepare\n42\n", "stderr": ""},
+  "nested_never_string_argument": {
+    "exit": 0,
+    "stdout": "prepare\n42\n",
+    "stderr": ""
+  },
   "nested_never_string_error": {
     "exit": 1,
     "stdout": "inner\nouter\n",
@@ -36,7 +117,20 @@
     "exit": 1,
     "stdout": "entered\nvalue\n",
     "stderr": "[Uncaught Panic] E0446: try! failed: ProbeErr.Bad(23)\n",
-    "trace": [[15, 12], [19, 12], [23, 7]]
+    "trace": [
+      [
+        15,
+        12
+      ],
+      [
+        19,
+        12
+      ],
+      [
+        23,
+        7
+      ]
+    ]
   },
   "unit_failure": {
     "exit": 1,
@@ -70,7 +164,7 @@
     "source_error": ":3:56: error: E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic"
   },
   "g11_try": {
-    "source_error": ":2:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+    "source_error": ":2:7: error: E0209: expected 'try { ... }', 'try?' or 'try!'"
   },
   "g11_optional": {
     "source_error": ":2:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
@@ -85,13 +179,15 @@
     "source_error": ":2:1: error: E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic"
   },
   "g11_missing_try": {
-    "source_error": ":3:1: error: E0330: throwing call requires try or a try body"
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Error] E.Bad\n"
   },
   "g11_timeout_missing_try": {
-    "source_error": ":3:6: error: E0330: throwing call requires try or a try body"
+    "source_error": ":4:10: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.Timeout`)"
   },
   "g11_a07_panic_only_undeclared": {
-    "source_error": ":3:18: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
+    "source_error": ":3:18: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Failure`)"
   },
   "g11_a09_handler_only": {
     "source_error": ":2:24: error: E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic"
@@ -103,26 +199,313 @@
     "source_error": ":4:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
   },
   "g11_a14_panic_scope": {
-    "source_error": ":1:5: error: E0336: try scope exposes no business errors; remove the marker and keep the scope"
+    "source_error": ":1:1: error: E0209: expected 'try { ... }', 'try?' or 'try!'"
   },
   "g11_a14_cancel_scope": {
-    "source_error": ":1:5: error: E0336: try scope exposes no business errors; remove the marker and keep the scope"
+    "source_error": ":1:1: error: E0209: expected 'try { ... }', 'try?' or 'try!'"
   },
   "g11_timeout_grouped_move_task": {
-    "source_error": ":2:73: error: Task.timeout takes ordinary readonly Task and i64 arguments"
+    "source_error": ":2:69: error: Task.timeout takes ordinary readonly Task and i64 arguments"
   },
   "g11_timeout_grouped_move_duration": {
-    "source_error": ":2:73: error: Task.timeout takes ordinary readonly Task and i64 arguments"
+    "source_error": ":2:69: error: Task.timeout takes ordinary readonly Task and i64 arguments"
   },
   "g11_timeout_ref_task": {
-    "source_error": ":2:62: error: Task.timeout requires its Task and i64 duration"
+    "source_error": ":2:58: error: Task.timeout requires its Task and i64 duration"
   },
   "g11_timeout_ref_duration": {
-    "source_error": ":2:73: error: Task.timeout requires its Task and i64 duration"
+    "source_error": ":2:69: error: Task.timeout requires its Task and i64 duration"
   },
   "select_send": {
     "exit": 0,
     "stdout": "sent\npayload\n",
     "stderr": ""
+  },
+  "xml_strict_diagnostic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: XmlError.Parse(XmlDiagnostic(kind: XmlErrorKind.MismatchedTag, line: 2, column: 15, message: \"Mismatched closing tag\"))\n"
+  },
+  "checked_generic_callback_state": {
+    "exit": 0,
+    "stdout": "42\nnegative\n44\n",
+    "stderr": ""
+  },
+  "callback_escaping": {
+    "lowering_error": ":14:5: INVOKE is not supported by LIR lowering yet"
+  },
+  "callback_suspend": {
+    "lowering_error": ":14:5: INVOKE is not supported by LIR lowering yet"
+  },
+  "parallel_module_mutable": {
+    "source_error": ":9:5: error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks"
+  },
+  "parallel_mutable": {
+    "source_error": ":5:5: error: parallel callback captures must be immutable and Sendable"
+  },
+  "parallel_opaque": {
+    "source_error": ":4:5: error: a parallel batch requires a known callback declaration"
+  },
+  "parallel_suspend": {
+    "source_error": ":8:5: error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks"
+  },
+  "parallel_task": {
+    "source_error": ":7:5: error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks"
+  },
+  "parallel_user_shadow": {
+    "exit": 0,
+    "stdout": "1\n",
+    "stderr": ""
+  },
+  "parallel_foreach_capture": {
+    "exit": 0,
+    "stdout": "2\n530944\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_foreach_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_map_order": {
+    "exit": 0,
+    "stdout": "2\n1024\n0\n261121\n262144\n1046529\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_map_small": {
+    "exit": 0,
+    "stdout": "7\n11\n2\n11\n0\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_map_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_map_into": {
+    "exit": 0,
+    "stdout": "5\n4\n0\n4\n100\ntrue\n4\n0\n",
+    "stderr": ""
+  },
+  "parallel_foreach_limits": {
+    "exit": 0,
+    "stdout": "0\nbad workers\n0\n7\n0\n",
+    "stderr": ""
+  },
+  "parallel_foreach_nested": {
+    "exit": 0,
+    "stdout": "2\n1571840\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_reduce_effectful": {
+    "source_error": ":8:1: error: parallel.reduce combine requires a side-effect-free scalar function"
+  },
+  "parallel_reduce_sum": {
+    "exit": 0,
+    "stdout": "2\n530961\n17\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_reduce_body_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_reduce_combine_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_map_into_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_map_into_workers": {
+    "exit": 0,
+    "stdout": "2\n1024\n-1013\n9\n11\n1033\ntrue\n2\n22\n22\ntrue\n0\ntrue\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_plan_lanes": {
+    "exit": 0,
+    "stdout": "2\n2\n2\n0\n2048\nnegative workers\n0\n10240\nclosed\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_plan_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_plan_capture": {
+    "source_error": ":6:5: error: parallel callback captures must be immutable and Sendable"
+  },
+  "parallel_plan_reduce_effectful": {
+    "source_error": ":5:7: error: parallel.reduce combine requires a side-effect-free scalar function"
+  },
+  "parallel_plan_reduce": {
+    "exit": 0,
+    "stdout": "534545\n2\n11\n-37\nnegative workers\n47\nclosed\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_plan_reduce_merge_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_reduce_branch_combine": {
+    "exit": 0,
+    "stdout": "1\n17\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_plan_maps": {
+    "exit": 0,
+    "stdout": "2\n1024\n9488\n9999\n11000\n11511\n0\n2\n2048\n1024\n9488\n9999\n11000\n11511\ntrue\n2\n82\n0\ntrue\n2048\nclosed\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_plan_map_into_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_foreach_owned_atomic": {
+    "exit": 0,
+    "stdout": "523776\ntrue\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_map_scalars": {
+    "exit": 0,
+    "stdout": "256\n0\n127\n128\n255\n256\n9223372036854775808\n9223372036854775936\n9223372036854776063\n512\n-128.25\n-0.75\n-0.25\n127.25\n0\n2\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_map_into_scalars": {
+    "exit": 0,
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_plan_map_scalars": {
+    "exit": 0,
+    "stdout": "129\n0\n2\n9223372036854776832\n9223372036854777984\n9223372036854778111\n-63.625\n-0.125\n0.625\n64.125\ntrue\ntrue\ntrue\ntrue\ntrue\n0\n2\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_reduce_float_effectful": {
+    "source_error": ":8:1: error: parallel.reduce combine requires a side-effect-free scalar function"
+  },
+  "parallel_reduce_scalars": {
+    "exit": 0,
+    "stdout": "1\n9223372036854907136\n192.75\n19.25\n2\n-63.5\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "parallel_plan_reduce_float_effectful": {
+    "source_error": ":9:1: error: parallel.reduce combine requires a side-effect-free scalar function"
+  },
+  "parallel_plan_reduce_scalars": {
+    "exit": 0,
+    "stdout": "129\n239\n9223372036854906752\n9223372036854775808\n62.25\n-19.25\n2\n-63.625\nclosed\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "c_count": {
+      "xrt_native_parallel_plan_reduce_u8(": 1,
+      "xrt_native_parallel_plan_reduce_u64(": 1,
+      "xrt_native_parallel_plan_reduce_f64(": 1
+    }
+  },
+  "parallel_map_strings": {
+    "exit": 0,
+    "stdout": "256\nliteral\nvalue--127\nvalue--1\nliteral\nvalue-127\n0\n2\nworker literal\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "c_count": {
+      "xrt_native_parallel_map_string(": 1
+    }
+  },
+  "parallel_map_string_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "scoped_callback": {
+    "exit": 0,
+    "stdout": "42\n-18\n2\n",
+    "stderr": ""
+  },
+  "rune_error_payload": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Bad.Scalar(雪)\n"
   }
 }

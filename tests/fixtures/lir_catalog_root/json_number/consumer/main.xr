@@ -45,3 +45,18 @@ try {
 }
 assert(wrongStringType)
 print("TypeMismatch")
+
+const items = try! provider.stringArray("[\"雪\",\"\\uD83D\\uDE80\"]")
+print(len(items))
+print(items[0])
+print(items[1])
+
+var wrongItem = false
+try {
+    provider.stringArray("[\"first\",true]")
+} catch (error: JSON.ParseError) {
+    assert(error == JSON.ParseError.TypeMismatch)
+    wrongItem = true
+}
+assert(wrongItem)
+print("TypeMismatch")

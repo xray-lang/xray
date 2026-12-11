@@ -8,6 +8,7 @@ from unittest.mock import patch
 import run_smoke as smoke
 import suite_catalog
 from test_crypto_catalog import CryptoCatalogTests
+from xray_crypto_suite import SOURCE as CRYPTO_SOURCE
 from test_trace_oracle import ChannelOracleTests, TraceOracleTests
 from copy import deepcopy
 
@@ -50,6 +51,20 @@ class VerdictTests(unittest.TestCase):
                                             Path("xray"), root, work, logs, 30)
                     self.assertEqual(row["log_directory"], str(logs))
                     self.assertTrue((logs / ("run.stdout" if mode == "run" else "build.stdout")).is_file())
+
+    def test_single_worker_byte_check_keeps_the_default_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "one.txt").write_bytes(b"1\n")
+            source = smoke.Source("demos/05-concurrency/channels.xr", "demos", "run")
+            with patch.dict(smoke.os.environ, {"XRAY_WORKERS": "8"}):
+                with patch.object(smoke.proc, "run", side_effect=[result(), result(stdout=b"2\n")]) as run:
+                    row = smoke.execute(self.case, source, root / "xray", root, root, root, 30)
+            self.assertEqual([call.kwargs["env"]["XRAY_WORKERS"] for call in run.call_args_list], ["8", "1"])
+            self.assertEqual(row["status"], "pass")
+            self.assertEqual(row["byte_receipt"]["status"], "fail")
+            self.assertEqual((root / "run.stdout").read_bytes(), b"1\n")
+            self.assertEqual((root / "single-worker.stdout").read_bytes(), b"2\n")
 
     def test_gap_success_requires_promotion_even_without_an_oracle(self):
         self.gap()
@@ -95,112 +110,57 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(len(smoke.verify_pairs([self.case,native],rows)),2)
 
 
-class CryptoGapTests(unittest.TestCase):
+class CryptoAcceptanceTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(__file__).resolve().parents[2]
         self.manifest = self.root / "tests/smoke/cases.json"
         self.sources = smoke.discover(self.root)
         self.cases = [case for case in smoke.load_cases(self.manifest, self.root, self.sources)
-                      if case.get("gap", {}).get("stage") == "crypto-suite"]
+                      if case["path"] == CRYPTO_SOURCE]
         self.assertEqual(len(self.cases), 2)
-        self.vm = next(case for case in self.cases if case["mode"] == "run")
-        self.native = next(case for case in self.cases if case["mode"] == "build-run")
-        self.expected = (self.root / self.vm["stdout"]).read_bytes()
+        self.assertTrue(all(case["expect"] == "pass" for case in self.cases))
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name)
-        self.xray = self.directory / "xray"
-        self.driver = self.directory / "lir_c_run"
-        self.driver.touch()
 
-    def execute_gap(self, case, *, demo=None, suite=None, driver=True, emit=False):
-        mode = case["mode"]
-        work = Path(tempfile.mkdtemp(dir=self.directory))
-        logs = work / "logs"
-        logs.mkdir()
-        demo = demo if demo is not None else result(stdout=self.expected)
-        gap = case["gap"]
-        key = "native_first_diagnostic" if mode == "build-run" else "first_diagnostic"
-        suite = suite if suite is not None else result(1, b"", gap[key].encode() + b"\n")
-        suite_source = self.root / gap["source"]
+    def test_crypto_catalog_runs_only_after_original_demo(self):
+        binary = self.directory / "xray"
+        for case in self.cases:
+            expected = (self.root / case["stdout"]).read_bytes()
+            for demo_ok, suite_ok in ((False, True), (True, False), (True, True)):
+                with self.subTest(mode=case["mode"], demo_ok=demo_ok, suite_ok=suite_ok):
+                    work = Path(tempfile.mkdtemp(dir=self.directory))
+                    logs = work / "logs"
+                    logs.mkdir()
 
-        def invoke(argv, **kwargs):
-            if argv[:2] == [self.xray, "build"]:
-                self.assertEqual(argv[2], self.root / case["path"])
-                Path(argv[-1]).touch()
-                return result(stdout=b"")
-            if argv[:2] == [self.xray, "test"]:
-                self.assertEqual(argv, [self.xray, "test", suite_source])
-                return suite
-            if argv[0] == self.driver:
-                generated = work / "crypto-test-plan.c"
-                self.assertEqual(argv, [self.driver, suite_source, generated, "--stdlib",
-                                        self.root / "stdlib", "--test-plan"])
-                if emit:
-                    generated.touch()
-                return suite
-            return demo
+                    def invoke(argv, **kwargs):
+                        if argv[:2] == [binary, "build"]:
+                            self.assertEqual(argv[2], self.root / CRYPTO_SOURCE)
+                            Path(argv[-1]).touch()
+                            return result(stdout=b"")
+                        return result(stdout=expected if demo_ok else b"unexpected")
 
-        with patch.object(smoke.proc, "run", side_effect=invoke):
-            return smoke.execute(case, self.sources[case["path"]], self.xray, self.root, work, logs, 30,
-                                 crypto_native_plan=self.driver if driver else None)
+                    commands = smoke.CryptoCommands()
+                    suite_result = {"status": "pass"}
+                    error = None if suite_ok else ValueError("missing Crypto catalog")
+                    with (patch.object(smoke.proc, "run", side_effect=invoke),
+                          patch.object(commands, "execute", return_value=suite_result, side_effect=error) as suite):
+                        row = smoke.execute(case, self.sources[CRYPTO_SOURCE], binary, self.root,
+                                            work, logs, 30, crypto_suites=commands)
+                    self.assertEqual(suite.call_count, int(demo_ok))
+                    self.assertEqual(row["status"], "pass" if demo_ok and suite_ok else "fail")
+                    if demo_ok and not suite_ok:
+                        self.assertIn("missing Crypto catalog", row["reason"])
 
-    def test_sealed_suite_is_checked_after_both_original_demos(self):
-        vm = self.execute_gap(self.vm)
-        native = self.execute_gap(self.native)
-        for row, stages in ((vm, ["run", "crypto-suite"]), (native, ["build", "run", "crypto-suite"])):
-            self.assertEqual(row["status"], "gap")
-            self.assertEqual([command["stage"] for command in row["commands"]], stages)
-            self.assertEqual(row["exit_code"], 1)
-        self.assertEqual(vm["first_diagnostic"], self.vm["gap"]["first_diagnostic"])
-        self.assertEqual(native["first_diagnostic"], self.native["gap"]["native_first_diagnostic"])
-        self.assertEqual(smoke.verify_pairs([self.vm, self.native], [vm, native]), [])
-        self.assertEqual(vm["trace_pair"], native["trace_pair"])
-        (Path(native["log_directory"]) / "run.stdout").write_bytes(b"changed")
-        self.assertEqual(len(smoke.verify_pairs([self.vm, self.native], [vm, native])), 2)
-
-    def test_crypto_gap_rejects_bad_demo_or_nonmatching_suite(self):
-        diagnostic = self.vm["gap"]["first_diagnostic"].encode()
-        cases = (
-            ("demo output", {"demo": result(stdout=b"unexpected")}, "initializer changed"),
-            ("demo stderr", {"demo": result(stdout=self.expected, stderr=b"unexpected")}, "initializer changed"),
-            ("demo rejection", {"demo": result(1, b"", diagnostic)}, "demo failure"),
-            ("wrong diagnostic", {"suite": result(1, b"", b"other")}, "first diagnostic changed"),
-            ("missing diagnostic", {"suite": result(1, b"")}, "first diagnostic changed"),
-            ("suite timeout", {"suite": result(1, b"", timed_out=True)}, "timed out"),
-            ("suite stdout", {"suite": result(1, b"partial", diagnostic)}, "produced stdout"),
-            ("suite succeeded", {"suite": result(0, b"")}, "gap unexpectedly passed"),
-        )
-        for name, options, message in cases:
-            with self.subTest(name=name):
-                row = self.execute_gap(self.vm, **options)
-                self.assertEqual(row["status"], "fail")
-                self.assertIn(message, row["reason"])
-        row = self.execute_gap(self.native, driver=False)
-        self.assertEqual(row["status"], "fail")
-        self.assertIn("real native test plan executable", row["reason"])
-        row = self.execute_gap(self.native, emit=True)
-        self.assertEqual(row["status"], "fail")
-        self.assertIn("produced native C", row["reason"])
-
-        row = self.execute_gap(self.native, suite=result(0, b""), emit=True)
-        self.assertEqual(row["status"], "fail")
-        self.assertIn("gap unexpectedly passed", row["reason"])
-
-    def test_manifest_rejects_unsealed_sources_and_missing_catalog(self):
-        for edit in ("source", "catalog"):
-            with self.subTest(edit=edit):
-                manifest = json.loads(self.manifest.read_text(encoding="utf-8"))
-                for case in manifest["cases"]:
-                    if case.get("gap", {}).get("stage") == "crypto-suite":
-                        if edit == "source":
-                            case["gap"]["source"] = smoke.CRYPTO_SOURCE
-                        else:
-                            del case["crypto_suite"]
-                path = self.directory / "cases.json"
-                path.write_text(json.dumps(manifest), encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, "crypto suite gap requires a sealed source"):
-                    smoke.load_cases(path, self.root, self.sources)
+    def test_manifest_requires_sealed_crypto_catalog(self):
+        manifest = json.loads(self.manifest.read_text(encoding="utf-8"))
+        for case in manifest["cases"]:
+            if case["path"] == CRYPTO_SOURCE:
+                del case["crypto_suite"]
+        path = self.directory / "cases.json"
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "crypto demo also requires"):
+            smoke.load_cases(path, self.root, self.sources)
 
 
 class InventoryTests(unittest.TestCase):
@@ -341,20 +301,23 @@ class SuiteTests(unittest.TestCase):
         self.case = {"id": suite_catalog.SOURCE, "path": suite_catalog.SOURCE, "mode": "run", "expect": "pass",
                      "exit_code": 0, "stdout": "empty.txt", "suite": {"schema": 1, "catalog": "catalog.json"}}
         (self.root / "empty.txt").write_bytes(b"")
-        self.vm, self.native, self.c = [self.root / name for name in ("vm.exe", "native.exe", "compiled.c")]
+        self.vm, self.c = [self.root / name for name in ("vm.exe", "compiled.c")]
         self.vm.write_bytes(b"unit-test VM host")
-        self.native.write_bytes(b"unit-test native host")
         self.c.write_bytes(b"unit-test emitted C\n")
-        self.commands = smoke.SuiteCommands(self.vm, self.native, self.c)
+        self.commands = smoke.SuiteCommands(self.vm, lambda generated, binary: ["native-cc", generated, binary])
         self.calls, self.number = [], 0
 
     def invoke(self, stage, arguments, actual=None, output=None):
         self.calls.append((stage, arguments))
         if stage == "suite-vm":
+            self.assertEqual(arguments[3], suite_catalog.SOURCE)
             arguments[-2].write_bytes(self.c.read_bytes())
+        if stage == "suite-compile":
+            self.assertEqual(arguments[1].read_bytes(), self.c.read_bytes())
+            arguments[-1].write_bytes(b"unit-test native host")
+            return result()
         arguments[-1].write_text(json.dumps(self.report if actual is None else actual))
-        prefix = "VM" if stage == "suite-vm" else "native"
-        lines = [f"{prefix} {row['name']} PASS" for row in self.expected["entries"] if row["role"] == 1]
+        lines = [f"TEST {row['name']} PASS" for row in self.expected["entries"] if row["role"] == 1]
         lines.append("original catalog: 6 PASS, 1 SKIP")
         return result(stdout=("\n".join(lines) + "\n").encode() if output is None else output)
 
@@ -367,10 +330,22 @@ class SuiteTests(unittest.TestCase):
     def test_real_process_reports_and_identical_emitted_c_are_required_on_both_sides(self):
         vm = self.execute()
         native = self.execute("build-run")
-        self.assertEqual([row[0] for row in self.calls], ["suite-vm", "suite-native"])
+        self.assertEqual([row[0] for row in self.calls], ["suite-vm", "suite-compile", "suite-native"])
         self.assertEqual(vm["catalog"], native["catalog"])
         self.assertTrue(native["matches_vm"])
         self.assertEqual(vm["generated_c_sha256"], native["generated_c_sha256"])
+
+    def test_native_report_with_crlf_console_is_rejected(self):
+        self.execute()
+
+        def crlf(stage, arguments):
+            finished = self.invoke(stage, arguments)
+            if stage == "suite-native":
+                return result(stdout=finished.stdout.replace(b"\n", b"\r\n"))
+            return finished
+
+        with self.assertRaisesRegex(ValueError, "each executed"):
+            self.execute("build-run", crlf)
 
     def test_no_tests_all_skip_wrong_role_missing_extra_and_duplicate_ids_fail(self):
         invalid = []
@@ -427,8 +402,9 @@ class SuiteTests(unittest.TestCase):
             self.execute()
 
     def test_native_must_use_the_exact_current_source_product_c(self):
-        self.execute()
-        self.c.write_bytes(b"different code\n")
+        original = self.execute()
+        emitted = Path(original["report"]).parent / "suite.c"
+        emitted.write_bytes(b"different code\n")
         with self.assertRaisesRegex(ValueError, "same emitted"):
             self.execute("build-run")
 

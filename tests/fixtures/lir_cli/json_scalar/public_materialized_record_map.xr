@@ -1,0 +1,64 @@
+import {Entry, defaultsRun, fromObject, fromValue, at, must, anchor} from "./generic-forward"
+
+fn reject(input: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
+    try {
+        const value = must(input, path)
+        print(len(value))
+        assert(false)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, expected)
+        print(error)
+    }
+}
+
+fn verify() {
+    const failLate = try! JSON.parseObject("{\"early\":{\"title\":\"hold\"},\"late\":false}")
+    assert(fromObject(failLate) == null)
+    assert(fromValue(JSON.value(failLate)) == null)
+    assert(at(JSON.value(failLate), []) == null)
+    assertEqual(defaultsRun(), 0)
+
+    const unknown = try! JSON.parseObject("{\"x\":{\"title\":\"雪\",\"metadata\":3}}")
+    assert(fromObject(unknown) == null)
+    assertEqual(defaultsRun(), 0)
+    const accepted = fromObject(unknown, JSON.UnknownFields.Ignore)!
+    print(accepted["x"].count)
+    print(accepted["x"].note!)
+
+    const values = try! JSON.parseObject(
+        "{\"z\":{\"title\":\"雪\"},\"a\":{\"title\":\"山\",\"count\":9,\"note\":null},\"m\":{\"title\":\"林\"}}")
+    const saved = fromObject(values)!
+    print(saved.keys()[0])
+    print(saved.keys()[1])
+    print(saved.keys()[2])
+    print(saved["z"].count)
+    print(saved["a"].count)
+    print(saved["a"].note == null)
+    print(saved["m"].count)
+    print(defaultsRun())
+
+    const path = try! JSON.parseValue("{\"wrong\":null,\"good\":{\"x\":{\"title\":\"海\",\"count\":8,\"note\":\"ok\"}},\"empty\":{}}")
+    assert(at(path, ["missing"]) == null)
+    assert(at(path, ["wrong"]) == null)
+    assert(fromValue(JSON.value(false)) == null)
+    assertEqual(len(at(path, ["empty"])!), 0)
+    const goodValue = JSON.get<JSON.Value>(path, ["good"])!
+    print(fromValue(goodValue)!["x"].count)
+    print(at(path, ["good"])!["x"].title)
+    const good = try! must(path, ["good"])
+    print(good["x"].title)
+    reject(path, ["missing"], JSON.PathError.NotFound)
+    reject(path, ["wrong"], JSON.PathError.TypeMismatch)
+    print(good["x"].note!)
+
+    var edited = saved
+    edited.set("q", Entry{title: "月", count: 11, note: null})
+    print(len(saved))
+    print(len(edited))
+    print(saved["z"].title)
+    print(edited["q"].title)
+    print(defaultsRun())
+    print(anchor())
+}
+
+verify()

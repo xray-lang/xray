@@ -1,0 +1,42 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+import {Entry, Report, Vault, RuneEntry, makeReport, writeReport, writeRuneEntry} from "./public_generic_record_encode_provider"
+
+struct Series {
+    title: string
+    points: Array<i64>
+    detail: JSON.Value
+}
+
+struct Measurement {
+    label: string
+    reading: f64
+}
+
+fn probe() {
+    const infinite = f64.tryParse("1e400")!
+    const report = makeReport("雪", 7, infinite)
+    print(try! writeReport(report))
+    const json = box<Report>(report)
+    print(JSON.isObject(json))
+    print(try! forward(json))
+    print(report.zeta.title)
+
+    const vault = Vault(report.zeta.title)
+    print(try! write(vault))
+
+    const row = Series{title: report.zeta.title, points: [2, -1], detail: JSON.value(11)}
+    print(try! write(row))
+    print(row.points[0])
+
+    const original = Entry<i64>{title: "留下", value: 5}
+    try { write(Measurement{label: "公开", reading: infinite}) }
+    catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
+    print(try! write(original))
+
+    const book = RuneEntry{mark: '𐐷', pair: (report.zeta.title, '"')}
+    const result = try! writeRuneEntry(book)
+    assert(result == (try! JSON.stringify(box(book))))
+    print(result)
+}
+
+probe()

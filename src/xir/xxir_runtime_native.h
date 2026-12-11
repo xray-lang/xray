@@ -9,9 +9,8 @@
  *
  * KEY CONCEPT:
  *   The standard runtime module reads counters through five exact scalar
- *   leaves. Each leaf is a plain read of the current execution-local
- *   reclamation domain, so no host object shape, no ownership transfer and no
- *   suspension crosses the declaration boundary. Names, signatures and
+ *   leaves. Each leaf reads the domain identified by its declaration without
+ *   transferring ownership or suspending. Names, signatures and
  *   ownership live in the generated declaration table; this file records only
  *   which identities the runtime module may declare.
  */

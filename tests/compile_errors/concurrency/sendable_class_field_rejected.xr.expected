@@ -1,0 +1,2 @@
+--> 7:11
+a field of a Sendable class must be Sendable: class `Box` does not implement Sendable

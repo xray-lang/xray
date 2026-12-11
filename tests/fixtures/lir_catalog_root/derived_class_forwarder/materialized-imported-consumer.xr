@@ -1,0 +1,15 @@
+import {Packet, identity, read, readObject} from "./generic-forward"
+
+fn verify() {
+    const raw = try! JSON.parseValue("{\"id\":9007199254740993}")
+    const packet = read<Packet>(raw)!
+    const invalid = try! JSON.parseValue("{\"id\":true}")
+    print(read<Packet>(invalid) == null)
+    print(identity<Packet>(packet).id)
+
+    const object: JSON.Object = {"id": 27, "extra": true}
+    print(readObject<Packet>(object, JSON.UnknownFields.Reject) == null)
+    print(readObject<Packet>(object, JSON.UnknownFields.Ignore)!.id)
+    print(identity<Packet>(Packet{id: 42}).id)
+}
+verify()

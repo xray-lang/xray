@@ -1,0 +1,8 @@
+import parallel
+
+fn observed(value: i64) -> i64 {
+    print(value)
+    return value
+}
+
+try! parallel.reduce(0..3, 17, i => i, (a, b) => observed(a) + b)

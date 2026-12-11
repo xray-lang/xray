@@ -7,13 +7,46 @@
  * test_pipe_owned.c - Owned byte I/O, real child stdio and cancellation recovery
  */
 #include "os/os_pipe_owned.h"
+#include "os/os_thread.h"
 #include "base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdatomic.h>
 #include <limits.h>
+#include <time.h>
 #define CHECK(c) do{if(!(c)){fprintf(stderr,"owned pipe %d: %s\n",__LINE__,#c);exit(1);}}while(0)
+
+typedef struct PipeCompletionProbe {
+    uint64_t caller;
+    atomic_uint inline_count, worker_count;
+} PipeCompletionProbe;
+
+static void count_completion(void *context) {
+    PipeCompletionProbe *probe = context;
+    atomic_uint *count = xr_thread_current_id() == probe->caller ? &probe->inline_count : &probe->worker_count;
+    atomic_fetch_add_explicit(count, 1, memory_order_release);
+}
+
+static void check_completions(PipeCompletionProbe *probe, unsigned inline_count, unsigned worker_count) {
+    CHECK(atomic_load_explicit(&probe->inline_count, memory_order_acquire) == inline_count);
+    CHECK(atomic_load_explicit(&probe->worker_count, memory_order_acquire) == worker_count);
+}
+
+static void wait_worker_completions(PipeCompletionProbe *probe, unsigned count) {
+    /* Only observe the C notification. Polling the provider here could hide
+     * a missing worker notification behind a ready result. */
+    for (unsigned attempt = 0; attempt < 10000; ++attempt) {
+        if (atomic_load_explicit(&probe->worker_count, memory_order_acquire) >= count) return;
+#if defined(XR_OS_WINDOWS)
+        Sleep(1);
+#else
+        const struct timespec delay = {.tv_nsec=1000000};
+        (void)nanosleep(&delay, NULL);
+#endif
+    }
+    CHECK(false);
+}
 
 #if defined(XR_OS_WINDOWS)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -94,19 +127,61 @@ static void close_end(XrOsPipeOwner *owner,XrOsPipeEnd end){bool closed=false;CH
 
 static void byte_operations(bool partial){
  XrOsPipeOwner owner={0};open_pipe(&owner);uint8_t source[53],expected[53];bytes_fill(source);memcpy(expected,source,sizeof(source));
- XrOsPipeOperation read={0},write={0};XrOsPipeRequest reading={XR_OS_PIPE_READ,NULL,128},writing={XR_OS_PIPE_WRITE,source,53};
+ PipeCompletionProbe notifications={.caller=xr_thread_current_id()};
+ XrOsPipeCompletion completion={&notifications,count_completion};
+ XrOsPipeOperation read={0},write={0};
+ XrOsPipeRequest reading={.end=XR_OS_PIPE_READ,.length=128,.completion=completion};
+ XrOsPipeRequest writing={.end=XR_OS_PIPE_WRITE,.bytes=source,.length=53,.completion=completion};
  CHECK(xr_os_io_pipe_begin(&owner,&reading,&query,&read)==XR_OS_IO_OK);
+ check_completions(&notifications,0,0);
  atomic_store_explicit(&partial_write,partial,memory_order_release);
  CHECK(xr_os_io_pipe_begin(&owner,&writing,&query,&write)==XR_OS_IO_OK);memset(source,0,sizeof(source));
- XrOsPipeProgress sent=finish(&write),received=finish(&read);size_t count=partial?26u:53u;
+ wait_worker_completions(&notifications,2);
+ XrOsPipeProgress sent={0},received={0};
+ CHECK(xr_os_io_pipe_poll(&write,&sent)==XR_OS_IO_OK&&sent.terminal);
+ CHECK(xr_os_io_pipe_poll(&read,&received)==XR_OS_IO_OK&&received.terminal);
+ size_t count=partial?26u:53u;
  CHECK(sent.status==XR_OS_IO_OK&&sent.count==count&&received.status==XR_OS_IO_OK&&received.count==count&&!memcmp(received.bytes,expected,count));
  close_operation(&read);close_operation(&write);close_end(&owner,XR_OS_PIPE_WRITE);
+ check_completions(&notifications,0,2);
  CHECK(xr_os_io_pipe_begin(&owner,&reading,&query,&read)==XR_OS_IO_OK);
  XrOsPipeProgress eof=finish(&read);CHECK(eof.status==XR_OS_IO_OK&&!eof.count);close_operation(&read);dispose_pipe(&owner);CHECK(!live_blocks);
+ check_completions(&notifications,0,3);
 }
+
+static void notify_before_exit(void *context) {
+ HANDLE *events=context;
+ CHECK(SetEvent(events[0]));
+ CHECK(WaitForSingleObject(events[1],30000)==WAIT_OBJECT_0);
+}
+
+static void result_while_notifying(void) {
+ XrOsPipeOwner owner={0};
+ open_pipe(&owner);
+ HANDLE events[]={CreateEventW(NULL,TRUE,FALSE,NULL),CreateEventW(NULL,TRUE,FALSE,NULL)};
+ CHECK(events[0]&&events[1]);
+ uint8_t byte=42;
+ const XrOsPipeRequest write={.end=XR_OS_PIPE_WRITE,.bytes=&byte,.length=1,
+     .completion={events,notify_before_exit}};
+ XrOsPipeOperation operation={0};
+ CHECK(xr_os_io_pipe_begin(&owner,&write,NULL,&operation)==XR_OS_IO_OK);
+ CHECK(WaitForSingleObject(events[0],30000)==WAIT_OBJECT_0);
+ XrOsPipeProgress progress={0};
+ CHECK(xr_os_io_pipe_poll(&operation,&progress)==XR_OS_IO_OK&&progress.terminal);
+ CHECK(progress.status==XR_OS_IO_OK&&progress.count==1);
+ CHECK(SetEvent(events[1]));
+ close_operation(&operation);
+ CHECK(CloseHandle(events[0])&&CloseHandle(events[1]));
+ dispose_pipe(&owner);
+ CHECK(!live_blocks);
+}
+
 static void cancellation_and_close(void){
- XrOsPipeOwner owner={0};open_pipe(&owner);XrOsPipeOperation operation={0};XrOsPipeRequest reading={XR_OS_PIPE_READ,NULL,128};
+ XrOsPipeOwner owner={0};open_pipe(&owner);XrOsPipeOperation operation={0};
+ PipeCompletionProbe notifications={.caller=xr_thread_current_id()};
+ XrOsPipeRequest reading={.end=XR_OS_PIPE_READ,.length=128,.completion={&notifications,count_completion}};
  current=false;CHECK(xr_os_io_pipe_begin(&owner,&reading,&query,&operation)==XR_OS_IO_CANCELLED);current=true;
+ check_completions(&notifications,0,0);
  entered=CreateEventW(NULL,TRUE,FALSE,NULL);proceed=CreateEventW(NULL,TRUE,FALSE,NULL);CHECK(entered&&proceed);
  atomic_store_explicit(&gate_read,true,memory_order_release);
  CHECK(xr_os_io_pipe_begin(&owner,&reading,&query,&operation)==XR_OS_IO_OK);
@@ -116,11 +191,13 @@ static void cancellation_and_close(void){
  atomic_store_explicit(&fail_cancel,true,memory_order_release);
  CHECK(xr_os_io_pipe_cancel(&operation)==XR_OS_IO_IO);
  CHECK(xr_os_io_pipe_cancel(&operation)==XR_OS_IO_OK);
+ check_completions(&notifications,0,0);
  CHECK(SetEvent(proceed));XrOsPipeProgress result=finish(&operation);
  CHECK(result.status==XR_OS_IO_CANCELLED&&result.native_error==ERROR_OPERATION_ABORTED&&!result.count);
  atomic_store_explicit(&fail_pipe_close,true,memory_order_release);closed=true;
  CHECK(xr_os_io_pipe_operation_close(&operation,&closed)==XR_OS_IO_IO&&closed);
  close_operation(&operation);CHECK(CloseHandle(entered)&&CloseHandle(proceed));entered=proceed=NULL;
+ check_completions(&notifications,0,1);
  atomic_store_explicit(&fail_pipe_close,true,memory_order_release);closed=false;
  CHECK(xr_os_io_pipe_close_end(&owner,XR_OS_PIPE_WRITE,&closed)==XR_OS_IO_IO&&!closed);
  close_end(&owner,XR_OS_PIPE_WRITE);dispose_pipe(&owner);CHECK(!live_blocks);
@@ -129,9 +206,18 @@ static void failed_preparation(void){
  XrOsPipeOwner owner={0};bool opened=true;fail_allocate=true;
  CHECK(xr_os_io_pipe_open(&memory,&query,&owner,&opened)==XR_OS_IO_OUT_OF_MEMORY&&opened);dispose_pipe(&owner);
  misalign_allocate=true;CHECK(xr_os_io_pipe_open(&memory,&query,&owner,&opened)==XR_OS_IO_BAD_ARGUMENT&&opened&&!live_blocks);
- open_pipe(&owner);uint8_t bytes[53];bytes_fill(bytes);XrOsPipeOperation operation={0};XrOsPipeRequest request={XR_OS_PIPE_WRITE,bytes,53};
+ open_pipe(&owner);uint8_t bytes[53];bytes_fill(bytes);XrOsPipeOperation operation={0};
+ PipeCompletionProbe notifications={.caller=xr_thread_current_id()};
+ XrOsPipeRequest request={.end=XR_OS_PIPE_WRITE,.bytes=bytes,.length=53,
+     .completion={&notifications,count_completion}};
  misalign_allocate=true;CHECK(xr_os_io_pipe_begin(&owner,&request,&query,&operation)==XR_OS_IO_BAD_ARGUMENT);
+ check_completions(&notifications,0,0);
  fail_size=53;CHECK(xr_os_io_pipe_begin(&owner,&request,&query,&operation)==XR_OS_IO_OUT_OF_MEMORY);close_operation(&operation);
+ check_completions(&notifications,1,0);
+ const XrOsPipeRequest empty={.end=XR_OS_PIPE_READ,.completion=request.completion};
+ CHECK(xr_os_io_pipe_begin(&owner,&empty,&query,&operation)==XR_OS_IO_OK);
+ check_completions(&notifications,2,0);
+ close_operation(&operation);
  XrOsPipeOwner copy=owner;intptr_t borrowed=7;
  CHECK(xr_os_io_pipe_borrow(&copy,XR_OS_PIPE_READ,&borrowed)==XR_OS_IO_BAD_ARGUMENT&&borrowed==7);
  CHECK(xr_os_io_pipe_borrow(&owner,(XrOsPipeEnd)-1,&borrowed)==XR_OS_IO_BAD_ARGUMENT&&borrowed==7);
@@ -140,19 +226,17 @@ static void failed_preparation(void){
 }
 
 typedef struct PipeChild { HANDLE process,job; } PipeChild;
-static bool spawn_child(XrOsPipeOwner *owner,bool writer,PipeChild *child){
- intptr_t raw=0;HANDLE redirect=NULL,null=NULL,job=NULL;STARTUPINFOEXW startup={0};PROCESS_INFORMATION process={0};
+static bool spawn_child_on_handle(intptr_t raw,bool writer,PipeChild *child){
+ HANDLE redirect=NULL,null=NULL,job=NULL;STARTUPINFOEXW startup={0};PROCESS_INFORMATION process={0};
  LPPROC_THREAD_ATTRIBUTE_LIST attributes=NULL;SIZE_T bytes=0;bool initialized=false,okay=false;
  wchar_t path[32768],command[32768];DWORD count=GetModuleFileNameW(NULL,path,32768);
- if(!count||count>=32768||swprintf_s(command,32768,L"\"%ls\" --child-%ls",path,owner?(writer?L"write":L"read"):L"neutral")<0)goto done;
- if(owner){
-  if(xr_os_io_pipe_borrow(owner,writer?XR_OS_PIPE_WRITE:XR_OS_PIPE_READ,&raw)!=XR_OS_IO_OK)goto done;
-  if(!DuplicateHandle(GetCurrentProcess(),(HANDLE)raw,GetCurrentProcess(),&redirect,0,TRUE,DUPLICATE_SAME_ACCESS))goto done;
- }
+ if(!count||count>=32768||swprintf_s(command,32768,L"\"%ls\" --child-%ls",path,raw?(writer?L"write":L"read"):L"neutral")<0)goto done;
+ if(raw&&!DuplicateHandle(GetCurrentProcess(),(HANDLE)raw,GetCurrentProcess(),&redirect,0,TRUE,DUPLICATE_SAME_ACCESS))
+  goto done;
  SECURITY_ATTRIBUTES security={sizeof(security),NULL,TRUE};
  null=CreateFileW(L"NUL",GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&security,OPEN_EXISTING,0,NULL);
  if(null==INVALID_HANDLE_VALUE){null=NULL;goto done;}
- if(!owner&&!DuplicateHandle(GetCurrentProcess(),null,GetCurrentProcess(),&redirect,0,TRUE,DUPLICATE_SAME_ACCESS))goto done;
+ if(!raw&&!DuplicateHandle(GetCurrentProcess(),null,GetCurrentProcess(),&redirect,0,TRUE,DUPLICATE_SAME_ACCESS))goto done;
  job=CreateJobObjectW(NULL,NULL);if(!job)goto done;JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={0};
  limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;if(!SetInformationJobObject(job,JobObjectExtendedLimitInformation,&limits,sizeof(limits)))goto done;
  (void)InitializeProcThreadAttributeList(NULL,1,0,&bytes);attributes=xr_malloc(bytes);if(!attributes)goto done;
@@ -168,6 +252,11 @@ done:
  if(process.hThread)CloseHandle(process.hThread);
  if(job)CloseHandle(job);if(redirect)CloseHandle(redirect);if(null)CloseHandle(null);
  if(initialized)DeleteProcThreadAttributeList(attributes);xr_free(attributes);return okay;
+}
+static bool spawn_child(XrOsPipeOwner *owner,bool writer,PipeChild *child){
+ intptr_t source = 0;
+ return (!owner || xr_os_io_pipe_borrow(owner,writer?XR_OS_PIPE_WRITE:XR_OS_PIPE_READ,&source)==XR_OS_IO_OK) &&
+    spawn_child_on_handle(source,writer,child);
 }
 static void join_child(PipeChild *child){
  DWORD waited=WaitForSingleObject(child->process,30000),code=1;
@@ -191,11 +280,24 @@ static int child_main(bool writer){
  while((count=fread(buffer,1,sizeof(buffer),stdin))!=0){CHECK(total<=sizeof(expected)&&count<=sizeof(expected)-total&&!memcmp(buffer,expected+total,count));total+=count;}
  CHECK(!ferror(stdin)&&total==sizeof(expected));return 0;
 }
-static void child_stdio(bool writer){
- XrOsPipeOwner owner={0};open_pipe(&owner);PipeChild child={0};CHECK(spawn_child(&owner,writer,&child));
- close_end(&owner,writer?XR_OS_PIPE_WRITE:XR_OS_PIPE_READ);
+static void child_stdio(bool writer,bool alias){
+ XrOsPipeOwner owner={0};open_pipe(&owner);PipeChild child={0};
+ XrOsPipeEnd redirected=writer?XR_OS_PIPE_WRITE:XR_OS_PIPE_READ;
+ if(alias){
+  XrOsPipeEndCopy source={0};CHECK(xr_os_io_pipe_copy_end(&owner,redirected,&source)==XR_OS_IO_OK);
+  DWORD flags;CHECK(GetHandleInformation((HANDLE)source.handle,&flags)&&!(flags&HANDLE_FLAG_INHERIT));
+  close_end(&owner,redirected);
+  CHECK(spawn_child_on_handle(source.handle,writer,&child));
+  atomic_store_explicit(&fail_pipe_close,true,memory_order_release);
+  CHECK(xr_os_io_pipe_end_copy_close(&source)==XR_OS_IO_IO&&source.anchor==&source&&source.handle);
+  CHECK(xr_os_io_pipe_end_copy_close(&source)==XR_OS_IO_OK&&!source.anchor&&!source.handle);
+ }else{
+  CHECK(spawn_child(&owner,writer,&child));
+  close_end(&owner,redirected);
+ }
  uint8_t data[53],expected[53];bytes_fill(data);memcpy(expected,data,sizeof(data));XrOsPipeOperation operation={0};
- XrOsPipeRequest request={writer?XR_OS_PIPE_READ:XR_OS_PIPE_WRITE,writer?NULL:data,writer?128u:53u};
+ XrOsPipeRequest request={.end=writer?XR_OS_PIPE_READ:XR_OS_PIPE_WRITE,
+     .bytes=writer?NULL:data,.length=writer?128u:53u};
  CHECK(xr_os_io_pipe_begin(&owner,&request,&query,&operation)==XR_OS_IO_OK);memset(data,0,sizeof(data));
  XrOsPipeProgress result=finish(&operation);CHECK(result.status==XR_OS_IO_OK&&result.count==53);
  if(writer)CHECK(!memcmp(result.bytes,expected,53));close_operation(&operation);
@@ -205,8 +307,337 @@ static void child_stdio(bool writer){
  dispose_pipe(&owner);CHECK(!live_blocks);
 }
 #else
+#include <errno.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include "os/os_pipe.h"
+
+static bool fail_retired_close;
+
+static int pipe_posix_probe_close(XrPipeHandle handle) {
+    int result = xr_pipe_close(handle);
+    if (result == 0 && fail_retired_close) {
+        fail_retired_close = false;
+        errno = EIO;
+        return -1;
+    }
+    return result;
+}
+
+#define xr_pipe_close pipe_posix_probe_close
 #include "os/unix/pipe_owned_unix.c"
+#undef xr_pipe_close
 #include "pipe_probe_posix_cases.h"
+
+extern char **environ;
+static const uint8_t pipe_posix_bytes[] = {0, 13, 10, 128, 255};
+
+typedef struct PipeTestBudget {
+    size_t live;
+    bool refuse;
+} PipeTestBudget;
+
+static XrOsIoStatus pipe_test_alloc(void *context, size_t bytes, void **out) {
+    PipeTestBudget *budget = context;
+    if (budget->refuse) return XR_OS_IO_OUT_OF_MEMORY;
+    *out = xr_malloc(bytes);
+    if (!*out) return XR_OS_IO_OUT_OF_MEMORY;
+    ++budget->live;
+    return XR_OS_IO_OK;
+}
+
+static void pipe_test_free(void *context, void *memory) {
+    PipeTestBudget *budget = context;
+    CHECK(budget->live && memory);
+    --budget->live;
+    xr_free(memory);
+}
+
+static bool pipe_test_current(void *context) {
+    unsigned *checks = context;
+    return ++*checks < 3;
+}
+
+static void pipe_owned_posix(void) {
+    PipeTestBudget budget = {.refuse=true};
+    XrOsIoPolicy memory = {&budget, pipe_test_alloc, pipe_test_free};
+    XrOsPipeOwner owner = {0};
+    bool opened = false, closed = false;
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &owner, &opened) == XR_OS_IO_OUT_OF_MEMORY);
+    CHECK(!owner.state && !opened && !budget.live);
+    budget.refuse = false;
+    unsigned checks = 0;
+    const XrOsPipeQuery query = {&checks, pipe_test_current};
+    CHECK(xr_os_io_pipe_open(&memory, &query, &owner, &opened) == XR_OS_IO_CANCELLED);
+    CHECK(owner.state && !opened && budget.live == 1);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
+
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &owner, &opened) == XR_OS_IO_OK && opened);
+    intptr_t reader = -1, writer = -1;
+    CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_READ, &reader) == XR_OS_IO_OK);
+    CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_WRITE, &writer) == XR_OS_IO_OK);
+    XrOsPipeOwner clone = owner;
+    CHECK(xr_os_io_pipe_borrow(&clone, XR_OS_PIPE_READ, &reader) == XR_OS_IO_BAD_ARGUMENT);
+    const uint8_t bytes[] = {0, 42, 255};
+    uint8_t result[sizeof(bytes)] = {0};
+    CHECK(xr_pipe_write(writer, bytes, sizeof(bytes)) == (int64_t)sizeof(bytes));
+    CHECK(xr_os_io_pipe_close_end(&owner, XR_OS_PIPE_WRITE, &closed) == XR_OS_IO_OK && closed);
+    CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_WRITE, &writer) == XR_OS_IO_BAD_ARGUMENT);
+    CHECK(xr_pipe_read(reader, result, sizeof(result)) == (int64_t)sizeof(bytes));
+    CHECK(!memcmp(result, bytes, sizeof(bytes)) && xr_pipe_read(reader, result, sizeof(result)) == 0);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed);
+}
+
+static void pipe_posix_close_reports_retirement(void) {
+    PipeTestBudget budget = {0};
+    XrOsIoPolicy memory = {&budget, pipe_test_alloc, pipe_test_free};
+    XrOsPipeOwner owner = {0};
+    bool opened = false, closed = false;
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &owner, &opened) == XR_OS_IO_OK && opened);
+    fail_retired_close = true;
+    CHECK(xr_os_io_pipe_close_end(&owner, XR_OS_PIPE_WRITE, &closed) == XR_OS_IO_IO && closed);
+    intptr_t writer = -1;
+    CHECK(!fail_retired_close && xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_WRITE, &writer) == XR_OS_IO_BAD_ARGUMENT);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
+}
+
+static XrOsPipeProgress pipe_posix_finish_at(XrOsPipeOperation *operation, int caller_line) {
+    const struct timespec step = {.tv_nsec=1000000};
+    for (unsigned attempt = 0; attempt < 10000; ++attempt) {
+        XrOsPipeProgress progress = {0};
+        CHECK(xr_os_io_pipe_poll(operation, &progress) == XR_OS_IO_OK);
+        if (progress.terminal) return progress;
+        (void)nanosleep(&step, NULL);
+    }
+    fprintf(stderr, "owned pipe %d: operation did not complete\n", caller_line);
+    exit(1);
+    return (XrOsPipeProgress){0};
+}
+#define pipe_posix_finish(operation) pipe_posix_finish_at(operation, __LINE__)
+
+static void pipe_posix_close_operation(XrOsPipeOperation *operation) {
+    bool closed = false;
+    CHECK(xr_os_io_pipe_operation_close(operation, &closed) == XR_OS_IO_OK && closed && !operation->state);
+}
+
+static void pipe_posix_workers(void) {
+    PipeTestBudget budget = {0};
+    XrOsIoPolicy memory = {&budget, pipe_test_alloc, pipe_test_free};
+    XrOsPipeOwner owner = {0};
+    bool opened = false;
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &owner, &opened) == XR_OS_IO_OK && opened);
+    PipeCompletionProbe notifications = {.caller=xr_thread_current_id()};
+    XrOsPipeCompletion completion = {&notifications, count_completion};
+    XrOsPipeRequest read = {.end=XR_OS_PIPE_READ, .length=16, .completion=completion};
+    XrOsPipeOperation reading = {0}, writing = {0};
+    budget.refuse = true;
+    CHECK(xr_os_io_pipe_begin(&owner, &read, NULL, &reading) == XR_OS_IO_OUT_OF_MEMORY && !reading.state);
+    check_completions(&notifications, 0, 0);
+    budget.refuse = false;
+    const XrOsPipeRequest empty = {.end=XR_OS_PIPE_READ, .completion=completion};
+    CHECK(xr_os_io_pipe_begin(&owner, &empty, NULL, &reading) == XR_OS_IO_OK);
+    check_completions(&notifications, 1, 0);
+    XrOsPipeProgress progress = pipe_posix_finish(&reading);
+    CHECK(progress.status == XR_OS_IO_OK && progress.count == 0);
+    pipe_posix_close_operation(&reading);
+    CHECK(xr_os_io_pipe_begin(&owner, &read, NULL, &reading) == XR_OS_IO_OK);
+    CHECK(xr_os_io_pipe_poll(&reading, &progress) == XR_OS_IO_OK && !progress.terminal);
+    check_completions(&notifications, 1, 0);
+    bool closed = true;
+    CHECK(xr_os_io_pipe_close_end(&owner, XR_OS_PIPE_READ, &closed) == XR_OS_IO_OK && !closed);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && !closed);
+
+    const uint8_t *expected = pipe_posix_bytes;
+    uint8_t input[sizeof(pipe_posix_bytes)];
+    memcpy(input, expected, sizeof(input));
+    XrOsPipeRequest write = {.end=XR_OS_PIPE_WRITE, .length=sizeof(input), .bytes=input, .completion=completion};
+#if defined(XR_OS_MACOS)
+    intptr_t writer = -1;
+    CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_WRITE, &writer) == XR_OS_IO_OK);
+    int original_signal_flag = fcntl((int)writer, F_GETNOSIGPIPE);
+    CHECK(original_signal_flag == 0);
+#endif
+    CHECK(xr_os_io_pipe_begin(&owner, &write, NULL, &writing) == XR_OS_IO_OK);
+#if defined(XR_OS_MACOS)
+    intptr_t unavailable = -1;
+    CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_WRITE, &unavailable) == XR_OS_IO_BAD_ARGUMENT && unavailable == -1);
+    CHECK(fcntl((int)writer, F_GETNOSIGPIPE) == 1);
+#endif
+    memset(input, 0, sizeof(input));
+    wait_worker_completions(&notifications, 2);
+    CHECK(xr_os_io_pipe_poll(&writing, &progress) == XR_OS_IO_OK && progress.terminal);
+    CHECK(progress.status == XR_OS_IO_OK && progress.count == sizeof(input) && !progress.bytes);
+    pipe_posix_close_operation(&writing);
+#if defined(XR_OS_MACOS)
+    CHECK(fcntl((int)writer, F_GETNOSIGPIPE) == original_signal_flag);
+#endif
+    CHECK(xr_os_io_pipe_poll(&reading, &progress) == XR_OS_IO_OK && progress.terminal);
+    CHECK(progress.status == XR_OS_IO_OK && progress.count == sizeof(input) &&
+        !memcmp(progress.bytes, expected, sizeof(input)));
+    pipe_posix_close_operation(&reading);
+    check_completions(&notifications, 1, 2);
+
+    /* Closing a live operation first requests cancellation. The pair still
+     * owns both endpoints, and the cancelled reader cannot consume later bytes. */
+    for (unsigned attempt = 0; attempt < 16; ++attempt) {
+        CHECK(xr_os_io_pipe_begin(&owner, &read, NULL, &reading) == XR_OS_IO_OK);
+        CHECK(xr_os_io_pipe_operation_close(&reading, &closed) == XR_OS_IO_OK && !closed);
+        progress = pipe_posix_finish(&reading);
+        CHECK(progress.status == XR_OS_IO_CANCELLED && !progress.count && !progress.bytes && reading.state);
+        pipe_posix_close_operation(&reading);
+        check_completions(&notifications, 1, attempt + 3);
+    }
+    /* Make a read wait with a real open writer and no data before cancellation. */
+    CHECK(xr_os_io_pipe_begin(&owner, &read, NULL, &reading) == XR_OS_IO_OK);
+    const struct timespec settle = {.tv_nsec=20000000};
+    (void)nanosleep(&settle, NULL);
+    CHECK(xr_os_io_pipe_poll(&reading, &progress) == XR_OS_IO_OK && !progress.terminal);
+    CHECK(xr_os_io_pipe_cancel(&reading) == XR_OS_IO_OK);
+    wait_worker_completions(&notifications, 19);
+    progress = pipe_posix_finish(&reading);
+    CHECK(progress.status == XR_OS_IO_CANCELLED && !progress.bytes);
+    pipe_posix_close_operation(&reading);
+    check_completions(&notifications, 1, 19);
+    write.bytes = expected;
+    CHECK(xr_os_io_pipe_begin(&owner, &write, NULL, &writing) == XR_OS_IO_OK);
+    CHECK(pipe_posix_finish(&writing).status == XR_OS_IO_OK);
+    pipe_posix_close_operation(&writing);
+    CHECK(xr_os_io_pipe_close_end(&owner, XR_OS_PIPE_WRITE, &closed) == XR_OS_IO_OK && closed);
+    CHECK(xr_os_io_pipe_begin(&owner, &read, NULL, &reading) == XR_OS_IO_OK);
+    progress = pipe_posix_finish(&reading);
+    CHECK(progress.status == XR_OS_IO_OK && progress.count == sizeof(pipe_posix_bytes) &&
+        !memcmp(progress.bytes, expected, sizeof(pipe_posix_bytes)));
+    pipe_posix_close_operation(&reading);
+    CHECK(xr_os_io_pipe_begin(&owner, &read, NULL, &reading) == XR_OS_IO_OK);
+    progress = pipe_posix_finish(&reading);
+    CHECK(progress.status == XR_OS_IO_OK && progress.count == 0);
+    pipe_posix_close_operation(&reading);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
+    check_completions(&notifications, 1, 22);
+
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &owner, &opened) == XR_OS_IO_OK && opened);
+    CHECK(xr_os_io_pipe_close_end(&owner, XR_OS_PIPE_READ, &closed) == XR_OS_IO_OK && closed);
+    CHECK(xr_os_io_pipe_begin(&owner, &write, NULL, &writing) == XR_OS_IO_OK);
+    progress = pipe_posix_finish(&writing);
+    CHECK(progress.status == XR_OS_IO_END && progress.native_error == EPIPE && !progress.count);
+    pipe_posix_close_operation(&writing);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
+    check_completions(&notifications, 1, 23);
+}
+
+/* Use a genuine nonblocking descriptor to obtain a positive short write.
+ * The production provider still owns and returns that one syscall's progress. */
+static void pipe_posix_partial_write(void) {
+    PipeTestBudget budget = {0};
+    const XrOsIoPolicy memory = {&budget, pipe_test_alloc, pipe_test_free};
+    XrOsPipeOwner owner = {0};
+    bool opened = false, closed = false;
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &owner, &opened) == XR_OS_IO_OK && opened);
+    intptr_t reader = -1, writer = -1;
+    CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_READ, &reader) == XR_OS_IO_OK);
+    CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_WRITE, &writer) == XR_OS_IO_OK);
+    int flags = fcntl((int)writer, F_GETFL);
+    CHECK(flags >= 0 && fcntl((int)writer, F_SETFL, flags | O_NONBLOCK) == 0);
+
+    const size_t length = 2 * 1024 * 1024;
+    uint8_t *bytes = xr_malloc(length);
+    CHECK(bytes);
+    for (size_t index = 0; index < length; ++index) bytes[index] = (uint8_t)(index * 13u);
+    XrOsPipeOperation operation = {0};
+    const XrOsPipeRequest write = {.end=XR_OS_PIPE_WRITE, .bytes=bytes, .length=length};
+    CHECK(xr_os_io_pipe_begin(&owner, &write, NULL, &operation) == XR_OS_IO_OK);
+    xr_free(bytes);
+    const XrOsPipeProgress progress = pipe_posix_finish(&operation);
+    CHECK(progress.status == XR_OS_IO_OK && progress.count > 0 && progress.count < length);
+    pipe_posix_close_operation(&operation);
+    CHECK(fcntl((int)writer, F_SETFL, flags) == 0);
+    CHECK(xr_os_io_pipe_close_end(&owner, XR_OS_PIPE_WRITE, &closed) == XR_OS_IO_OK && closed);
+
+    size_t consumed = 0;
+    uint8_t buffer[4096];
+    for (;;) {
+        int64_t count = xr_pipe_read(reader, buffer, sizeof(buffer));
+        CHECK(count >= 0);
+        if (!count) break;
+        for (size_t index = 0; index < (size_t)count; ++index)
+            CHECK(buffer[index] == (uint8_t)((consumed + index) * 13u));
+        consumed += (size_t)count;
+        CHECK(consumed <= progress.count);
+    }
+    CHECK(consumed == progress.count);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
+}
+
+static void pipe_posix_cancel_full_write(void) {
+    PipeTestBudget budget = {0};
+    const XrOsIoPolicy memory = {&budget, pipe_test_alloc, pipe_test_free};
+    XrOsPipeOwner owner = {0};
+    bool opened = false;
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &owner, &opened) == XR_OS_IO_OK && opened);
+    intptr_t descriptor = -1;
+    CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_WRITE, &descriptor) == XR_OS_IO_OK);
+    const uint8_t page[4096] = {0};
+    int64_t written;
+    XrPipeIoStatus status = XR_PIPE_IO_OK;
+    for (unsigned writes = 0; writes < 1024 && status == XR_PIPE_IO_OK; ++writes)
+        status = xr_pipe_try_write(descriptor, page, sizeof(page), &written);
+    CHECK(status == XR_PIPE_IO_WOULD_BLOCK);
+    status = XR_PIPE_IO_OK;
+    for (unsigned writes = 0; writes < sizeof(page) && status == XR_PIPE_IO_OK; ++writes)
+        status = xr_pipe_try_write(descriptor, page, 1, &written);
+    CHECK(status == XR_PIPE_IO_WOULD_BLOCK);
+
+    XrOsPipeOperation operation = {0};
+    const XrOsPipeRequest write = {.end=XR_OS_PIPE_WRITE, .bytes=page, .length=1};
+    CHECK(xr_os_io_pipe_begin(&owner, &write, NULL, &operation) == XR_OS_IO_OK);
+    const struct timespec settle = {.tv_nsec=20000000};
+    (void)nanosleep(&settle, NULL);
+    XrOsPipeProgress progress = {0};
+    CHECK(xr_os_io_pipe_poll(&operation, &progress) == XR_OS_IO_OK && !progress.terminal);
+    bool closed = true;
+    CHECK(xr_os_io_pipe_close_end(&owner, XR_OS_PIPE_WRITE, &closed) == XR_OS_IO_OK && !closed);
+    CHECK(xr_os_io_pipe_cancel(&operation) == XR_OS_IO_OK);
+    progress = pipe_posix_finish(&operation);
+    CHECK(progress.status == XR_OS_IO_CANCELLED && !progress.count);
+    pipe_posix_close_operation(&operation);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
+}
+
+static void pipe_posix_child_stdio(const char *self, bool child_writes) {
+    PipeTestBudget budget = {0};
+    const XrOsIoPolicy memory = {&budget, pipe_test_alloc, pipe_test_free};
+    XrOsPipeOwner owner = {0};
+    bool opened = false;
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &owner, &opened) == XR_OS_IO_OK && opened);
+    const XrOsPipeEnd child_end = child_writes ? XR_OS_PIPE_WRITE : XR_OS_PIPE_READ;
+    intptr_t descriptor = -1;
+    CHECK(xr_os_io_pipe_borrow(&owner, child_end, &descriptor) == XR_OS_IO_OK);
+    CHECK(!(fcntl((int)descriptor, F_GETFL) & O_NONBLOCK));
+    posix_spawn_file_actions_t actions;
+    CHECK(!posix_spawn_file_actions_init(&actions));
+    CHECK(!posix_spawn_file_actions_adddup2(&actions, (int)descriptor, child_writes ? STDOUT_FILENO : STDIN_FILENO));
+    char *const args[] = {(char *)self, (char *)(child_writes ? "--child-write" : "--child-read"), NULL};
+    pid_t child;
+    CHECK(!posix_spawn(&child, self, &actions, NULL, args, environ));
+    CHECK(!posix_spawn_file_actions_destroy(&actions));
+    bool closed = false;
+    CHECK(xr_os_io_pipe_close_end(&owner, child_end, &closed) == XR_OS_IO_OK && closed);
+
+    XrOsPipeOperation operation = {0};
+    const XrOsPipeRequest request = {.end=child_writes ? XR_OS_PIPE_READ : XR_OS_PIPE_WRITE,
+        .bytes=child_writes ? NULL : pipe_posix_bytes, .length=sizeof(pipe_posix_bytes)};
+    CHECK(xr_os_io_pipe_begin(&owner, &request, NULL, &operation) == XR_OS_IO_OK);
+    XrOsPipeProgress progress = pipe_posix_finish(&operation);
+    CHECK(progress.status == XR_OS_IO_OK && progress.count == sizeof(pipe_posix_bytes));
+    if (child_writes) CHECK(!memcmp(progress.bytes, pipe_posix_bytes, sizeof(pipe_posix_bytes)));
+    pipe_posix_close_operation(&operation);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
+    pid_t waited;
+    int result;
+    do { waited = waitpid(child, &result, 0); } while (waited < 0 && errno == EINTR);
+    CHECK(waited == child && WIFEXITED(result) && WEXITSTATUS(result) == 0);
+}
 #endif
 
 int main(int argc,char **argv){
@@ -216,11 +647,28 @@ int main(int argc,char **argv){
  if(argc==2&&!strcmp(argv[1],"--child-read"))return child_main(false);
  CHECK(argc==1);caller_thread=GetCurrentThreadId();native_services_baseline();
  DWORD before=0,after=0;CHECK(GetProcessHandleCount(GetCurrentProcess(),&before));
- failed_preparation();byte_operations(false);byte_operations(true);cancellation_and_close();child_stdio(true);child_stdio(false);
+ failed_preparation();byte_operations(false);byte_operations(true);result_while_notifying();
+ cancellation_and_close();child_stdio(true,false);
+ child_stdio(false,false);
+ child_stdio(true,true);
+ child_stdio(false,true);
  CHECK(GetProcessHandleCount(GetCurrentProcess(),&after)&&after==before&&!live_blocks);
 #else
- (void)argc;(void)argv;XrOsPipeOwner owner={0};bool opened=true;
- CHECK(xr_os_io_pipe_open(NULL,NULL,&owner,&opened)==XR_OS_IO_UNSUPPORTED&&opened&&!owner.state);
+ if (argc == 2 && !strcmp(argv[1], "--child-write"))
+     return xr_pipe_write(STDOUT_FILENO, pipe_posix_bytes, sizeof(pipe_posix_bytes)) != (int64_t)sizeof(pipe_posix_bytes);
+ if (argc == 2 && !strcmp(argv[1], "--child-read")) {
+     uint8_t bytes[sizeof(pipe_posix_bytes)];
+     return xr_pipe_read(STDIN_FILENO, bytes, sizeof(bytes)) != (int64_t)sizeof(bytes) ||
+         memcmp(bytes, pipe_posix_bytes, sizeof(bytes)) != 0;
+ }
+ CHECK(argc == 1);
+ pipe_owned_posix();
+ pipe_posix_close_reports_retirement();
+ pipe_posix_workers();
+ pipe_posix_partial_write();
+ pipe_posix_cancel_full_write();
+ pipe_posix_child_stdio(argv[0], true);
+ pipe_posix_child_stdio(argv[0], false);
  pipe_probe_closed_tail();
 #endif
  puts("42");return 0;

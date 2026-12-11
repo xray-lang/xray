@@ -1,0 +1,11 @@
+var current = "a界".runes().nth(1)
+const first = current
+
+fn change(value: rune) {
+    current = value
+}
+
+print(string(current))
+change('🍀')
+print(string(current))
+print(string(first))

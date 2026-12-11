@@ -1,0 +1,16 @@
+import {box, forward} from "./public_generic_encode_provider"
+
+
+fn verify() {
+    var matrix: Array<Array<i64>> = [[9007199254740993, -4], [], [9]]
+    const backup: Array<Array<i64>>? = matrix
+    const cube: Array<Array<Array<i64>>> = [matrix, [[]]]
+    print(try! JSON.stringify(box(matrix)))
+    print(try! forward(backup))
+    print(try! forward(cube))
+    print(try! forward<Array<Array<i64>>?>(null))
+    matrix.push([50])
+    print(try! forward(backup))
+    print(matrix[3][0])
+}
+verify()

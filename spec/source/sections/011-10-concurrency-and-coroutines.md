@@ -19,7 +19,7 @@ xray 的并发是**协程 (goroutine 风格) + Channel + 强静态约束**。设
 | 并行 | 协程可能在多个 OS 线程上并行运行（M:N），也可能在两个挂起点之间换到另一个线程；程序不得依赖单线程执行顺序 |
 | 栈模型 | 无栈：只有可能挂起的函数保存跨挂起点存活的状态，其余函数按普通调用执行；不能跨 C 回调挂起，`CFn` 回调必须是 `nosuspend`（§2.8） |
 
-未加 `nosuspend` 前缀的函数类型默认可能挂起（§2.8）。不含挂起点的长循环不会把 CPU 让给同一线程上的其他协程，也不响应取消；需要时调用 `Task.yieldNow()` 或检查 `Task.isCancelled()`（§10.4、§10.10）。worker 线程数、帧布局和创建开销属于实现，本规范不作承诺。
+未加 `nosuspend` 前缀的函数类型默认可能挂起（§2.8）。不含挂起点的长循环不会把 CPU 让给同一线程上的其他协程，也不响应取消；需要时调用 `Task.yieldNow()` 或检查 `Task.isCancelled()`（§10.4、§10.10）。多个 worker 时，一个长计算占住 worker 而其它任务在等待，运行时可以另开线程运行它们（§16.4），程序不得依赖这一点。worker 线程数、帧布局和创建开销属于实现，本规范不作承诺。
 
 经接口值或可覆写方法的调用使用执行模型的候选集推导挂起。没有 `nosuspend fn` 源码承诺而候选不闭合时，按可能挂起处理。接口要求或 class 方法声明承诺时，见证和覆写都在自己的定义处证明不挂起，经承诺的调用不挂起。若实现可能来自声明所在包之外，`nosuspend` 上下文只能经带此承诺的要求或方法派发。[执行模型 §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)
 
@@ -81,9 +81,40 @@ var task = go fn(x: i64) -> i64 {
 - 每个 `go` 表达式都返回一个 `Task<T, E>`，其中 `T` 是被调函数的返回类型，`E` 是其声明的错误类型，默认 `Never`。返回 Unit 的任务仍保留 Unit 成功值，不把它映射成 `null`。
 - 协程由运行时调度，可能与启动它的代码并行运行（§10.1）。
 - `go(name: ...)` 只设置调试名称，不影响调度顺序。
+- `go(background)` 启动后台任务：根任务与全部非后台任务到达终态后，运行时向仍在运行的后台任务发出取消请求，等它们执行完 `defer` 到达终态，再结束程序（§10.12）。后台任务启动的任务，包括 `go(main)` 任务与 `scope` 成员，都是后台任务。`background` 可以与 `main`、`name:` 组合，决定的是程序结束时是否等待该任务，与在哪条线程上运行无关。`scope` 体中的 `go(background)` 是编译错误：scope 结束前本来就等待全部成员。同一选项写两次是语法错误。
+- `go(pinned)` 启动钉住线程的任务：任务独占一条新的 OS 线程，可以挂起，每次都在这条线程上恢复；任务结束后线程销毁、不复用，运行时也不在这条线程上创建新线程。`pinned` 修饰 extern 函数（如 `pinned safe fn glClear(mask: u32)`）与函数类型（`pinned fn() -> T`），这类函数把状态存在调用者所在的线程上，只能在钉住线程的任务、根任务或 `go(main)` 任务中调用；在普通任务里调用是编译错误，诊断给出调用链。线程要求分三级：无 ⊂ `pinned` ⊂ `main`。入口可达 `pinned` 函数时根任务留在主线程上。钉住线程的任务不属于根执行流，不能访问模块可变状态，也不能调用 `main` 函数，`Task.isMain()` 在其中为 false。`pinned` 可以与 `background`、`name:` 组合，可用于 `scope` 成员；与 `main` 同写是编译错误，因为 `go(main)` 已经固定在主线程上。`pinned` 函数值只能转换为 `pinned` 或 `main` 函数类型，`CFn` 回调不能要求钉住的线程。
 - 协程内**未捕获**异常存在 `Task` 中，由 `await` 时重抛。
 - 参数、拥有式捕获和结果均按真实类型检查 Sendable；普通泛型在定义处按约束检查，Checked 特化后复验。可复制值按声明保留逻辑副本，复制在 class 与同步身份边界停止；Array 的资格由全部元素决定，const、COW、引用计数或单 worker 不额外授予 Sendable。借用 ref、Slice/MutSlice、Cell 与非 Sendable 值不能跨此边界。不可复制且 Sendable 的资源仅可按消费参数转移，不进入普通可复制捕获或 Task 结果。
 - 普通外层 `var` 禁止被 `go` 闭包捕获，读和写都一样；这条规则不依赖协程数量或调度时序。多个协程的共享可变状态必须通过 `Channel`、`Atomic` 或 `sync` 的受审计句柄传递，直接捕获修改时报编译错误。
+
+**没有观察者的失败**：作为语句的 `go f()` 丢弃句柄。`E` 不是 `Never` 时这是编译错误 `E0705`，因为业务错误没有观察者；应绑定句柄后等待、在 `scope` 中启动，或写 `_ = go f()` 显式放弃。观察指 `await`、`awaitResult()`，或 `poll()` 返回了终态；取消不是失败，不报告。
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-015 -->
+```xray @error=E0705
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn main() {
+    go fail()    // error: E0705
+}
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-016 -->
+```xray @check
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn main() throws(Failure) {
+    const task = go fail()
+    await task
+    scope { go fail() }
+    _ = go fail()
+}
+```
+<!-- /xr-source -->
+
+- 句柄已释放、从未被观察的任务以业务错误结束时，运行时在标准错误上报告 `[Unobserved Error]` 与任务的启动位置，程序照常继续。
+- 句柄已释放、也不是 `scope` 成员的任务以 panic 结束时，运行时报告 `[Unobserved Panic]` 与 panic 位置，并像根任务里未捕获的 panic 一样以失败状态结束程序（§8.2.4）。
 
 ### 10.3 `await` — 等待结果
 
@@ -93,21 +124,21 @@ AwaitExpr ::= 'await' UnaryExpr
 ```
 <!-- /xr-source -->
 
-`await` 只作用于 `Task<T, E>`，成功时得到 `T`。等待是可能挂起的操作，不阻塞 OS 线程。`E = Never` 时 `await t` 不抛业务错误，不写 `try`；否则传播标记顺序固定为 `try await t`，在 `try { }` 区域内可直接写 `await t`。
+`await` 只作用于 `Task<T, E>`，成功时得到 `T`。等待可能挂起，但不阻塞 OS 线程。非 `Never` 的业务错误 `E` 在等待处传播，由普通 catch 或当前函数签名覆盖。
 
 <!-- xr-source:example coro-await-forms -->
 ```xray @id=coro-await-forms @fragment
 var job = go compute(1)            // Task<i64, Never>
-var n = await job                  // 不抛业务错误，不写 try
+var n = await job                  // 不抛业务错误
 
 var task = go fetch(url)           // fetch 声明了 throws(FetchErr)
-var result = try await task
+var result = await task
 
 var tasks = [go fetch(a), go fetch(b), go fetch(c)]
-var results = try Task.all(tasks)
-var first = try Task.first(tasks)
-var firstOk = try Task.firstSuccess(tasks)
-var bounded = try Task.timeout(task, 1000)
+var results = Task.all(tasks)
+var first = Task.first(tasks)
+var firstOk = Task.firstSuccess(tasks)
+var bounded = Task.timeout(task, 1000)
 ```
 <!-- /xr-source -->
 
@@ -287,18 +318,17 @@ select {
 <!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-05 -->
 ```ebnf
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
-TryScopeStmt ::= 'try' ScopeStmt
 ```
 <!-- /xr-source -->
 
-两种 scope 都是语句，不返回聚合值；退出前等待所有成员任务终结和清理完成。会传播业务错误时写 `try scope`，或者将 scope 放入真实 `try { }` 的保护区域。`try scope` 只标记 scope 退出处的隐式传播，不建立保护区域；主体内会抛业务错误的调用仍须有 `try` / `try?` / `try!`，或处于外层真实 try 主体的词法保护区域。保护范围不进入嵌套函数或闭包，也不包含该 try 的同级 handler。
+两种 scope 都是语句，退出前等待所有成员终结并完成清理。业务错误在退出边界默认传播，由外层普通 catch 或函数签名覆盖。主体调用也按相同规则处理。普通 catch 的保护范围属于其主体，嵌套函数和闭包按自己的签名检查。
 
 | 形式 | 子任务失败（含 panic）时 | 结束时 |
 |--|--|--|
 | 默认 `scope` | 取消其余兄弟任务 | 有 panic 时传播首个成功发布的 panic；否则传播首个成功发布的主体或子任务业务错误 |
 | `scope(isolated)` | 兄弟继续执行 | 有 panic 时沿 panic 通道传播；否则优先直接传播主体业务错误，没有主体业务错误时才以 `TaskFailures<E>` 汇总子业务错误 |
 
-设 B 为主体经过局部 catch 后仍会逃逸的业务错误集合（包括 handler 自己抛出的错误），E 为直接 go 子任务声明错误类型的 union。默认 scope 的完整业务错误类型为 `B | E`；isolated 为 `B | TaskFailures<E>`，其中 E=Never 时不产生子业务汇总通道。B、E 都为 Never 时，两种 scope 均免除 scope 传播标记；可能 panic 不改变该规则。这个空通道规则不为所有类型位置定义 `TaskFailures<Never> = Never`。`try?` / `try!` 可以消去相应业务逃逸，不能捕获 panic。最终完整逃逸集合仍须属于所在函数声明，写 try 不扩大签名。
+设 B 为主体经过局部 catch 后仍会逃逸的业务错误集合（包括 handler 自己抛出的错误），E 为直接 go 子任务声明错误类型的 union。默认 scope 的完整业务错误类型为 `B | E`；isolated 为 `B | TaskFailures<E>`，其中 E=Never 时不产生子业务汇总通道。B、E 都为 Never 时，两种 scope 的业务错误类型均为 Never。这个空通道规则不为所有类型位置定义 `TaskFailures<Never> = Never`。`try?` / `try!` 可以消去相应业务逃逸，不能捕获 panic。最终完整逃逸集合仍须属于所在函数声明。
 
 主体正常结束时，先执行主体的 `defer`，再释放所有主体局部绑定，最后等待成员（包括 `defer` 内启动的成员）。因此在 scope 中持有最后一份发送端的 worker 池可以自动关闭并结束。此顺序只规定引用释放时机。主体 Error、Panic 或向外 return/break/continue 时，两种 scope 都取消并 drain 已接管成员。isolated 的子失败本身不取消兄弟。待履行的正常控制转移必须拥有其值并保活主体帧和有效借用；只有 drain 后没有更高优先级失败才履行，不能用 return 吞掉子 panic。多个 panic 选择首个成功发布者，不承诺墙钟顺序；其余失败保留原始载荷用于次级诊断并按唯一拥有责任释放。isolated 主体错误直接传播时，子业务错误仅作次级诊断，不隐式包装主体错误。
 
@@ -475,14 +505,52 @@ for (i in 0..1000) {
 
 - 普通（非根）函数结束时不等待它用 `go` 启动的任务；`scope` 的结构化等待按 §10.7。
 - 丢弃最后一个 `Task` 句柄不取消、不阻塞该任务，任务照常运行到终态。
-- 根任务的正文结束后，程序先把所有已经启动的任务运行到终态，再对外报告完成；普通子任务的失败不改写根任务的结果。
-- 剩余任务全部在等待、且没有任何外部事件能唤醒它们时，程序以错误结束，不会无限挂起。
+- 根任务的正文结束后，程序先把所有已经启动的非后台任务运行到终态，然后取消仍在运行的后台任务（§10.2）并等它们到达终态，再对外报告完成；普通子任务的失败不改写根任务的结果。因退出而取消的后台任务不算没有观察的失败。
+- 仍有非后台任务未到达终态，而剩余任务全部在等待、且没有任何外部事件能唤醒它们时，程序以错误结束，不会无限挂起。只剩后台任务在等待时按上一条结束，不是错误。
+- 根任务结束后程序仍在等待任务时，收到 SIGINT（Ctrl-C）会先列出让程序继续运行的任务（编号、名字、启动处，以及挂起处或正在运行），再按 SIGINT 原有的处置结束；继承了忽略 SIGINT 的进程照旧忽略。环境变量 `XRAY_ALIVE_REPORT_MS` 为正数时，等待达到该毫秒数也列出一次，程序继续运行。
 - 跨 Task 边界发布的完整终态都必须满足拥有式与 Sendable 规则，不只检查成功值 `T`：业务错误按其 enum 全部变体的载荷检查，而不是只看实际抛出的变体；泛型错误类型须在定义处同时约束为 `Error` 与 `Sendable`；`PanicInfo` 的完整可达图同样须可复制且 Sendable。
 - `class` 默认不是 Sendable。显式写 `implements Sendable` 的 class，其全部字段都须是 Sendable，构造后字段不可重新绑定；复制这样的对象保留其身份。普通的同名接口不能冒充 Sendable。
 
 runtime capability 只从 executable entry、manifest C export 等最终 artifact roots 传播。不可达的 `go` / `await` / Channel helper 不会迫使产物链接 scheduler、timer、netpoll 或 hosted runtime。
 
 Hosted target 按 verified entry plan 选择 NONE / SINGLE / MULTI scheduler。Freestanding target 若可达代码只需要 core，则保持零 coroutine runtime；若需要 task、frame、submit、park/wake、timer、interrupt completion 或 executor pump，target manifest 必须提供版本化 provider ABI 及所需 hooks，缺失能力在生成或链接前硬失败。provider 是 target/build 契约，不引入 `async main`、`static main` 或 freestanding 专用源语言关键字。
+### 10.13 `TaskLocal` — 任务局部值
+
+请求 ID、追踪 span、日志字段这类值要穿过整条调用链和派生的子任务，又不宜加在每个函数的参数上。`TaskLocal<T>` 跟着任务走：
+
+<!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-08 -->
+```ebnf
+ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
+             // provide is recognized only at the start of a statement, before a name and '='.
+ProvideBinding ::= Identifier '=' Expression
+```
+<!-- /xr-source -->
+
+- **声明**：`TaskLocal<T>(默认值)` 以 `const` 命名，`T` 须是 Sendable。
+- **绑定**：`provide k = v, k2 = v2 { … }` 是唯一写法。`provide` 是上下文关键字，只在语句开头、后跟名字与 `=` 时识别；左边必须是 `TaskLocal<T>` 的 `const` 绑定，右边类型为 `T`。块内的调用与块内启动的任务读到这些值；离开块（包括展开）时恢复外层的值，嵌套的 `provide` 只影响内层块。
+- **读取**：`k.get()`，没有绑定时得到默认值。绑定不可修改，没有 `set`；按请求累计的可变状态，绑定一个可变的 Sendable 对象。
+- **继承**：`go`（含各选项）与 `scope` 成员在启动时复制当前绑定；之后父任务重新绑定不影响已经启动的子任务。
+- `sys.ThreadLocal` 跟着线程走，用于 `sys.Thread` 与运行时组件；跟着任务走的上下文用 `TaskLocal`。
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
+```xray @run
+const trace = TaskLocal<i64>(7)
+fn report(out: Sender<i64>) { out.send(trace.get()) }
+fn main() {
+    const (tx, rx) = Channel<i64>(1)
+    provide trace = 10 {
+        go report(tx)
+    }
+    print(trace.get())
+    print(match (rx.recv()) { Recv.Value { value: n } => n, _ => -1 })
+}
+main()
+```
+```output
+7
+10
+```
+<!-- /xr-source -->
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -501,7 +569,7 @@ xray's concurrency model is **goroutine-style coroutines + channels + strong sta
 | Parallelism | Coroutines may run in parallel on several OS threads (M:N) and may move to another thread between two suspension points; programs must not rely on single-threaded ordering |
 | Stack model | Stackless: only functions that may suspend keep state that lives across a suspension point; every other function runs as an ordinary call. Suspension cannot cross a C callback, so `CFn` callbacks must be `nosuspend` (§2.8) |
 
-A function type without the `nosuspend` prefix may suspend (§2.8). A long loop without a suspension point neither yields the CPU to other coroutines on the same thread nor observes cancellation; call `Task.yieldNow()` or check `Task.isCancelled()` where needed (§10.4, §10.10). Worker thread counts, frame layout and creation cost are implementation properties that this specification does not promise.
+A function type without the `nosuspend` prefix may suspend (§2.8). A long loop without a suspension point neither yields the CPU to other coroutines on the same thread nor observes cancellation; call `Task.yieldNow()` or check `Task.isCancelled()` where needed (§10.4, §10.10). With several workers, when a long computation holds a worker while other tasks wait, the runtime may run them on an extra thread (§16.4); programs must not rely on this. Worker thread counts, frame layout and creation cost are implementation properties that this specification does not promise.
 
 Calls through interface values and overridable methods infer suspension from the execution model's candidate set. An open set without a source `nosuspend fn` promise may suspend. A promised interface requirement or class method requires each witness or override to prove non-suspension at its own definition. Calls through that promise do not suspend. When implementations may come from outside the declaring package, a `nosuspend` context can dispatch only through a requirement or method with that promise. [Execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)
 
@@ -563,9 +631,40 @@ var task = go fn(x: i64) -> i64 {
 - Every `go` yields `Task<T, E>` where `T` is the return type and `E` is the declared error type, defaulting to `Never`. A Unit result stays Unit, not `null`.
 - The runtime schedules the coroutine; it may run in parallel with the code that started it (§10.1).
 - `go(name: ...)` only sets the debugging name and does not affect scheduling order.
+- `go(background)` starts a background task: once the root task and every non-background task have reached a terminal state, the runtime requests cancellation of the background tasks still running, waits for them to run their `defer` and reach a terminal state, and then ends the program (§10.12). Every task a background task starts, including `go(main)` tasks and `scope` members, is a background task. `background` combines with `main` and `name:`; it decides whether the end of the program waits for the task, not which thread runs it. `go(background)` directly in a `scope` body is a compile error, because the scope already waits for all its members. Writing the same option twice is a syntax error.
+- `go(pinned)` starts a task pinned to a thread: the task owns a new OS thread, may suspend, and always resumes on that thread; when the task ends the thread is destroyed and never reused, and the runtime never creates a thread from it. `pinned` qualifies extern functions (such as `pinned safe fn glClear(mask: u32)`) and function types (`pinned fn() -> T`). Such a function keeps state on its caller's thread and may be called only from a pinned task, the root task, or a `go(main)` task; calling it from an ordinary task is a compile error whose diagnostic names the call chain. Thread requirements have three levels: none ⊂ `pinned` ⊂ `main`. When the entry reaches a `pinned` function, the root task stays on the main thread. A pinned task is not part of the root execution stream: it cannot access mutable module state or call a `main` function, and `Task.isMain()` is false in it. `pinned` combines with `background` and `name:` and may start a `scope` member; writing it with `main` is a compile error, because `go(main)` already fixes the main thread. A `pinned` function value converts only to a `pinned` or `main` function type, and a `CFn` callback cannot require a pinned thread.
 - Uncaught exceptions are stored in the `Task` and rethrown when `await` is called.
 - Arguments, owned captures and results must satisfy Sendable by their actual types. Ordinary generics are checked by constraints at the definition and reverified after Checked specialization. Copyable values retain declared logical copies, stopping at class and synchronization identities. Array qualification depends on every element; const, COW, reference counts and a single worker grant no additional Sendable authority. Ref, Slice/MutSlice, Cell and non-Sendable values cannot cross this boundary. Noncopyable Sendable resources transfer only through consuming parameters and do not enter ordinary copyable captures or Task results.
 - An ordinary outer `var` may never be captured by a `go` closure, for either reads or writes. This rule does not depend on coroutine count or scheduling. Mutable state shared across coroutines must flow through audited `Channel`, `Atomic`, or `sync` handles; direct captured mutation is a compile error.
+
+**Failures with no observer**: `go f()` written as a statement drops its handle. When `E` is not `Never` this is compile error `E0705`, because the business error would have no observer; bind the handle and await it, start the task in a `scope`, or write `_ = go f()` to abandon it explicitly. Observing means `await`, `awaitResult()`, or a `poll()` that returned a terminal state; cancellation is not a failure and is not reported.
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-015 -->
+```xray @error=E0705
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn main() {
+    go fail()    // error: E0705
+}
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-016 -->
+```xray @check
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn main() throws(Failure) {
+    const task = go fail()
+    await task
+    scope { go fail() }
+    _ = go fail()
+}
+```
+<!-- /xr-source -->
+
+- When a task whose handle was released without being observed ends with a business error, the runtime reports `[Unobserved Error]` and the task's start location on standard error, and the program continues.
+- When a task whose handle was released and that is not a `scope` member ends with a panic, the runtime reports `[Unobserved Panic]` and the panic location, and ends the program with a failure status as an uncaught panic in the root task does (§8.2.4).
 
 ### 10.3 `await` — wait for a result
 
@@ -575,21 +674,21 @@ AwaitExpr ::= 'await' UnaryExpr
 ```
 <!-- /xr-source -->
 
-`await` accepts only `Task<T, E>` and produces `T` on success. Waiting may suspend without blocking an OS thread. When `E = Never`, `await t` throws no business error and takes no `try`; otherwise the propagation marker order is `try await t`, and inside a protected `try { }` region `await t` needs no additional marker.
+`await` accepts only `Task<T, E>` and produces `T` on success. Waiting may suspend without blocking an OS thread. An error `E` other than `Never` propagates at the await and must be covered by an ordinary catch or the current function signature.
 
 <!-- xr-source:example coro-await-forms -->
 ```xray @id=coro-await-forms @fragment
 var job = go compute(1)            // Task<i64, Never>
-var n = await job                  // no business error, no try
+var n = await job                  // no business error
 
 var task = go fetch(url)           // fetch declares throws(FetchErr)
-var result = try await task
+var result = await task
 
 var tasks = [go fetch(a), go fetch(b), go fetch(c)]
-var results = try Task.all(tasks)
-var first = try Task.first(tasks)
-var firstOk = try Task.firstSuccess(tasks)
-var bounded = try Task.timeout(task, 1000)
+var results = Task.all(tasks)
+var first = Task.first(tasks)
+var firstOk = Task.firstSuccess(tasks)
+var bounded = Task.timeout(task, 1000)
 ```
 <!-- /xr-source -->
 
@@ -769,18 +868,17 @@ select {
 <!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-05 -->
 ```ebnf
 ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
-TryScopeStmt ::= 'try' ScopeStmt
 ```
 <!-- /xr-source -->
 
-Both forms are statements without an aggregate value and wait for all members to terminate and finish cleanup before exit. A business-error-producing scope requires `try scope` or an enclosing real protected `try { }` region. `try scope` marks only the implicit exit propagation and creates no protected region: throwing calls in its body still require `try` / `try?` / `try!` or lexical protection by an outer real try body. Protection excludes nested function and closure bodies and that try statement's sibling handlers.
+Both forms are statements and wait for all members to terminate and finish cleanup before exit. Business errors propagate at the exit boundary and must be covered by an enclosing ordinary catch or function signature. Calls within the body follow the same rule. An ordinary catch protects its lexical body. Nested functions and closures use their own signatures.
 
 | Form | On child failure (including panic) | On exit |
 |--|--|--|
 | Default `scope` | Cancel the remaining siblings | Propagate the first successfully published panic if present; otherwise the first successfully published body or child business error |
 | `scope(isolated)` | Let siblings continue | Propagate panic on its channel if present; otherwise propagate a body business error directly, or aggregate child business errors as `TaskFailures<E>` when no body business error exists |
 
-Let B be the business errors escaping the body after local catches, including errors raised by handlers, and E the union of the declared error types of direct go children. Default scope has complete business error type `B | E`; isolated scope has `B | TaskFailures<E>`, with no child business aggregate channel when E=Never. Both forms need no scope propagation marker when B and E are Never; possible panic does not change this rule. This empty-channel rule does not define `TaskFailures<Never> = Never` in every type position. `try?` / `try!` can remove business escape, but cannot catch panic. The full escaping set must still fit the enclosing function's declaration; try does not enlarge its signature.
+Let B be the business errors escaping the body after local catches, including errors raised by handlers, and E the union of the declared error types of direct go children. Default scope has complete business error type `B | E`; isolated scope has `B | TaskFailures<E>`, with no child business aggregate channel when E=Never. Both forms have business error type Never when B and E are Never. This empty-channel rule does not define `TaskFailures<Never> = Never` in every type position. `try?` / `try!` can remove business escape, but cannot catch panic. The full escaping set must still fit the enclosing function's declaration.
 
 On normal completion, execute the body’s `defer` blocks, then release its local bindings, then join the members, including any started by a body `defer`. A worker pool whose scope holds the last sender can therefore terminate through automatic closure. This order governs the timing of reference release. Body Error, Panic or an outward return/break/continue cancels and drains accepted members in both forms. An isolated child failure alone does not cancel siblings. A pending normal control transfer must own its value and retain the body frame and valid loans; it is fulfilled only after draining finds no higher-priority failure, so return cannot swallow child panic. Multiple panics select the first successful publisher without promising wall-clock order. Other failures retain their original payloads for secondary diagnostics and release under unique ownership. When an isolated body error propagates directly, child business errors are secondary diagnostics; the body error is not implicitly wrapped.
 
@@ -957,12 +1055,50 @@ A program has one logical root task: the top-level code of its entry module. A f
 
 - An ordinary (non-root) function does not wait for the tasks it started with `go` when it returns; structured waiting in `scope` follows §10.7.
 - Dropping the last `Task` handle neither cancels nor blocks the task; it runs to its terminal state.
-- After the root task's body ends, the program runs every task already started to its terminal state before it reports completion; an ordinary child failure does not replace the root outcome.
-- When every remaining task is waiting and no external event can wake any of them, the program ends with an error instead of hanging.
+- After the root task's body ends, the program runs every non-background task already started to its terminal state, then cancels the background tasks still running (§10.2) and waits for them to reach a terminal state, and only then reports completion; an ordinary child failure does not replace the root outcome. A background task cancelled because the program ends is not an unobserved failure.
+- While a non-background task has not reached a terminal state, and every remaining task is waiting with no external event able to wake any of them, the program ends with an error instead of hanging. When only background tasks are left waiting, the program ends as the previous rule says, without an error.
+- While the program waits for tasks after the root task ended, SIGINT (Ctrl-C) first lists the tasks keeping the program running (number, name, start, and where each waits or that it runs), then takes SIGINT's own action; a process that inherited SIGINT as ignored keeps ignoring it. When the environment variable `XRAY_ALIVE_REPORT_MS` is a positive number, the same list is also written once the wait has lasted that many milliseconds, and the program goes on.
 - The complete terminal outcome published across a Task boundary must satisfy the owned and Sendable rules, not only the success value `T`: a business error is checked across the payloads of every variant of its enum, not only the variant actually thrown; a generic error type must be constrained to both `Error` and `Sendable` at its definition; and the entire reachable `PanicInfo` graph must be copyable and Sendable.
 - A `class` is not Sendable by default. A class that explicitly writes `implements Sendable` must have only Sendable fields, and those fields cannot be rebound after construction; copying such an object preserves its identity. An ordinary interface with the same name cannot stand in for Sendable.
 
 Runtime capabilities propagate only from final artifact roots such as the executable entry and manifest-selected C exports. An unreachable helper containing `go`, `await`, or Channel operations does not force the artifact to link a scheduler, timer, netpoll, or hosted runtime.
 
 A hosted target selects a NONE / SINGLE / MULTI scheduler from the verified entry plan. A freestanding target remains coroutine-runtime-free when reachable code needs only core. If reachable code needs task/frame allocation, submit, park/wake, timer, interrupt completion, or an executor pump, the target manifest must provide a versioned provider ABI and the required hooks; missing capabilities fail before generation or linking. The provider is a target/build contract and introduces no `async main`, `static main`, or freestanding-only source-language keyword.
+### 10.13 `TaskLocal` — task-local values
+
+Values such as a request ID, a tracing span or log fields must reach through a whole call chain and the tasks it starts, without becoming a parameter of every function. A `TaskLocal<T>` travels with the task:
+
+<!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-08 -->
+```ebnf
+ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
+             // provide is recognized only at the start of a statement, before a name and '='.
+ProvideBinding ::= Identifier '=' Expression
+```
+<!-- /xr-source -->
+
+- **Declaration**: `TaskLocal<T>(default)` is named by a `const`; `T` must be Sendable.
+- **Binding**: `provide k = v, k2 = v2 { … }` is the only form. `provide` is a contextual keyword recognized only at the start of a statement, before a name and `=`; the left side must be a `const` binding of a `TaskLocal<T>`, and the right side has type `T`. Calls inside the block and tasks started inside it read these values; leaving the block, including by unwinding, restores the outer values, and a nested `provide` affects only its inner block.
+- **Reading**: `k.get()` gives the default when no binding is in effect. Bindings cannot be modified and there is no `set`; for mutable per-request state, bind a mutable Sendable object.
+- **Inheritance**: `go` (with any options) and `scope` members copy the current bindings when they start; a later rebinding in the parent does not affect children already started.
+- `sys.ThreadLocal` travels with the thread and serves `sys.Thread` and runtime components; context that travels with the task uses `TaskLocal`.
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
+```xray @run
+const trace = TaskLocal<i64>(7)
+fn report(out: Sender<i64>) { out.send(trace.get()) }
+fn main() {
+    const (tx, rx) = Channel<i64>(1)
+    provide trace = 10 {
+        go report(tx)
+    }
+    print(trace.get())
+    print(match (rx.recv()) { Recv.Value { value: n } => n, _ => -1 })
+}
+main()
+```
+```output
+7
+10
+```
+<!-- /xr-source -->
 <!-- /xr-spec:en -->

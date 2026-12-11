@@ -1,0 +1,68 @@
+import {find, requireValue} from "./generic_nominal_path_reader"
+
+var defaults = 0
+
+fn defaultText() -> string {
+    defaults += 1
+    return "雪"
+}
+
+struct Detail { active: bool; code: i64 = 23 }
+
+struct Message {
+    title: string = defaultText()
+    number: i64
+    detail: Detail
+    note: string?
+}
+
+fn expectPathError(root: JSON.Value, path: JSON.Path, expected: JSON.PathError, text: string) {
+    var caught = false
+    try {
+        const unexpected = requireValue<Message, bool>(root, path, false)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, expected)
+        print(text)
+        caught = true
+    }
+    assert(caught)
+}
+
+fn check(root: JSON.Value) {
+    const held = find<Message>(root, ["a.b", 0])!
+    print(held.title)
+    print(held.number)
+    print(held.detail.code)
+    print(held.note == null)
+    print(defaults)
+
+    const selected = try! requireValue<Message, bool>(root, ["a.b", 0], true)
+    print(selected.detail.active)
+    print(defaults)
+    const object = try! JSON.parseObject("{\"number\":7,\"detail\":{\"active\":true}}")
+    const direct = find<Message>(JSON.value(object), [])!
+    print(direct.number)
+    print(defaults)
+
+    print(find<Message>(root, ["a.b", 1]) == null)
+    print(find<Message>(root, ["a.b", -1]) == null)
+    print(find<Message>(root, ["a.b", 2]) == null)
+    print(find<Message>(root, ["a.b", 3]) == null)
+    print(find<Message>(root, ["a.b", 4]) == null)
+    print(defaults)
+
+    expectPathError(root, ["a.b", -1], JSON.PathError.NotFound, "negative")
+    expectPathError(root, ["a.b", 90], JSON.PathError.NotFound, "bounds")
+    expectPathError(root, ["a.b", 1, "next"], JSON.PathError.NotFound, "unreachable")
+    expectPathError(root, ["a.b", 1], JSON.PathError.TypeMismatch, "null")
+    expectPathError(root, ["a.b", 2], JSON.PathError.TypeMismatch, "field")
+    expectPathError(root, ["a.b", 3], JSON.PathError.TypeMismatch, "unknown")
+    expectPathError(root, ["a.b", 4], JSON.PathError.TypeMismatch, "scalar")
+    const absent = try? requireValue<Message, bool>(root, ["missing"], true)
+    print(absent == null)
+    print(defaults)
+    print(held.title)
+    print(selected.title)
+}
+
+check(try! JSON.parseValue("{\"a.b\":[{\"number\":9007199254740993,\"detail\":{\"active\":true}},null,{\"number\":\"bad\",\"detail\":{\"active\":true}},{\"number\":7,\"detail\":{\"active\":true,\"extra\":0}},9]}"))

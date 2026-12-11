@@ -49,9 +49,15 @@ DEFAULT_FIXTURES = (
     "invoke_defer/task_exit",
     "invoke_try_assert",
     "main_affinity",
+    "streams",
     "task_await",
+    "task_background",
     "task_check_cancelled",
+    "task_errors",
+    "task_handles",
+    "task_pinned",
     "task_scope",
+    "thread_spawn",
     "time_sleep",
 )
 KINDS = ("CRASH", "RC", "CONTENT", "ORDER", "STDERR")

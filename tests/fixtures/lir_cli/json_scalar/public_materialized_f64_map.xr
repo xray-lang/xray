@@ -1,0 +1,32 @@
+import {anchor, decode, decodeNullable, decodeObject, find, requireMap} from "./generic-forward"
+
+fn reject(value: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
+    try {
+        const unexpected = requireMap(value, path)
+        print(len(unexpected))
+        assert(false)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, expected)
+    }
+}
+
+fn verify() {
+    assertEqual(anchor(), 2)
+    const root = try! JSON.parseValue("{\"rates\":{\"负\":-0.0,\"last\":2.5},\"incorrect\":{\"first\":1.0,\"last\":2},\"empty\":{},\"null\":null}")
+    const maps = try! requireMap(root, ["rates"])
+    print(maps.keys()[0])
+    print(maps["负"] == 0.0 && 1.0 / maps["负"] < 0.0)
+    print(find(root, ["rates"])!["last"])
+    assert(find(root, ["incorrect"]) == null)
+    reject(root, ["incorrect"], JSON.PathError.TypeMismatch)
+    reject(root, ["absent"], JSON.PathError.NotFound)
+    assert(decode(try! JSON.parseValue("null")) == null)
+
+    const asNull = decodeNullable(try! JSON.parseValue("null"))
+    assert(asNull != null)
+    print(asNull! == null)
+    assert(decodeNullable(try! JSON.parseValue("{\"bad\":false}")) == null)
+    print(len(decodeObject(try! JSON.parseObject("{}"))!))
+    print(maps["last"])
+}
+verify()

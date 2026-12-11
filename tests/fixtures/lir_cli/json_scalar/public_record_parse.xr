@@ -1,0 +1,89 @@
+struct NamedCity {
+    name: string
+    city: string
+}
+
+struct Reading {
+    count: i64
+    rate: f64
+    ready: bool
+}
+
+struct OptionalReading { note: string?; rate: f64?; ready: bool? }
+
+fn readCity(text: string) throws(JSON.ParseError) -> NamedCity {
+    return JSON.parse(text)
+}
+
+fn readReading(text: string) throws(JSON.ParseError) -> Reading {
+    return JSON.parse<Reading>(text)
+}
+
+var order = ""
+fn policy() -> JSON.UnknownFields {
+    order = order + "p"
+    return JSON.UnknownFields.Ignore
+}
+fn document() -> string {
+    order = order + "t"
+    return "{\"extra\":[],\"city\":\"北京\",\"name\":\"Alice\"}"
+}
+
+fn expectCityError(text: string, expected: JSON.ParseError, label: string) {
+    var caught = false
+    try { readCity(text) } catch (err: JSON.ParseError) {
+        assertEqual(err, expected)
+        print(label)
+        caught = true
+    }
+    assert(caught)
+}
+
+fn expectReadingError(text: string, expected: JSON.ParseError, label: string) {
+    var caught = false
+    try { readReading(text) } catch (err: JSON.ParseError) {
+        assertEqual(err, expected)
+        print(label)
+        caught = true
+    }
+    assert(caught)
+}
+
+fn main() {
+    const city = try! JSON.parse<NamedCity>(unknown: policy(), text: document())
+    print(city.name)
+    print(city.city)
+    print(order)
+
+    expectCityError("{\"city\":\"北京\",}", JSON.ParseError.InvalidSyntax, "InvalidSyntax")
+    expectCityError("{\"city\":false,\"name\":\"Bob\"}", JSON.ParseError.TypeMismatch, "TypeMismatch")
+    expectReadingError("{\"count\":9223372036854775808,\"rate\":3,\"ready\":true}", JSON.ParseError.OutOfRange, "OutOfRange")
+    expectCityError("{\"name\":\"Bob\"}", JSON.ParseError.MissingField, "MissingField")
+    expectCityError("{\"extra\":[],\"city\":\"北京\",\"name\":\"Bob\"}", JSON.ParseError.UnknownField, "UnknownField")
+    expectCityError("{\"city\":\"A\",\"ci\\u0074y\":\"B\",\"name\":\"Bob\"}", JSON.ParseError.DuplicateField, "DuplicateField")
+
+    const reading = try! readReading("{\"ready\":true,\"rate\":1.25,\"count\":17}")
+    print(reading.count)
+    print(reading.rate)
+    print(reading.ready)
+    const other = try! readCity("{\"city\":\"上海\",\"name\":\"Bob\"}")
+    print(other.name)
+    print(other.city)
+}
+
+fn verifyNullableReading() {
+    const reading = try! JSON.parse<OptionalReading>("{\"note\":\"雪\",\"rate\":null,\"ready\":true}")
+    print(reading.note!)
+    print(reading.rate == null)
+    print(reading.ready!)
+    const omitted = try! JSON.parse<OptionalReading>("{}")
+    print(omitted.note == null)
+    print(omitted.ready == null)
+    try { JSON.parse<OptionalReading>("{\"note\":9}") } catch (err: JSON.ParseError) {
+        assertEqual(err, JSON.ParseError.TypeMismatch)
+        print("optional mismatch")
+    }
+}
+
+main()
+verifyNullableReading()

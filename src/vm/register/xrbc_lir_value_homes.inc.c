@@ -19,15 +19,20 @@ static bool rbc_home_key(const XrLirModule *module, XrLirFunction function,
     if (type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF) type = XR_LIR_ARRAY;
     if (type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF) type = XR_LIR_SET_I64;
     if (type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF) type = XR_LIR_MAP_STRING_I64;
-    bool plain = type >= XR_LIR_UNIT && type <= XR_LIR_F64;
+    XrLirType map = xr_lir_local_map_binding_payload(module, type);
+    if (map) type = map;
+    XrLirType class = xr_lir_class_ref_payload(module, type);
+    if (class) type = class;
+    bool plain = (type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
     if (type >= XR_LIR_TYPE_COUNT) {
         XrLirTypeView shape;
         if (xr_lir_type_view(module,type,&shape) != XR_LIR_OK) return false;
         plain = shape.kind == XR_LIR_TYPE_CALLABLE || rbc_lir_captured_cell(module,type) || shape.kind == XR_LIR_TYPE_SLICE || shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_NULLABLE ||
             shape.kind == XR_LIR_TYPE_FIXED_ARRAY || shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_CLASS ||
-            shape.kind == XR_LIR_TYPE_SUM;
+            shape.kind == XR_LIR_TYPE_SUM || shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ||
+            shape.kind == XR_LIR_TYPE_RECORD_MAP;
     }
-    if (!plain && !xr_lir_channel_endpoint(type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) && type != XR_LIR_STRING && type != XR_LIR_ARRAY && !xr_lir_map_element(type) && type != XR_LIR_SET_I64) return false;
+    if (!plain && !xr_lir_channel_endpoint(type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) && !xr_lir_iterator_handle(type) && type != XR_LIR_STRING && type != XR_LIR_ARRAY && !xr_lir_map_element(type) && type != XR_LIR_SET_I64) return false;
     *key = (XrLirValueLayoutKey){type,0,0};
     if (type == XR_LIR_ARRAY) {
         XrLirArrayShape shape = {0};
@@ -45,7 +50,7 @@ static bool rbc_home_needed(const XrLirModule *input, const uint32_t *ids, uint3
         for (size_t index = 0; index <= view.value_count; ++index) {
             XrLirType type = view.result; XrLirValueLayoutKey key;
             if (index) xr_lir_value_type(input,(XrLirValue){input,function.id,(uint32_t)index},&type);
-            if (type > XR_LIR_F64 && rbc_home_key(input,function,(uint32_t)index,type,&key)) return true;
+            if (type > XR_LIR_F64 && type != XR_LIR_RUNE && rbc_home_key(input,function,(uint32_t)index,type,&key)) return true;
         }
     }
     return false;
@@ -185,7 +190,7 @@ static XrRbcCompileStatus rbc_lir_prepare_values(const XrLirModule *input, XrLir
         /* Public finish fully verified this exact immutable module. The original
          * paranoid entry check has also finished before any preparation starts. */
         XrLirStatus collected = xr_lir_internal_ownership_collect(&(XrLirOwnershipRequest){input,types,fact_count},
-            &preparation->ownership,&invalid);
+            ids, count, &preparation->ownership, &invalid);
         if (collected != XR_LIR_OK) {
             status = collected == XR_LIR_OUT_OF_MEMORY ? XR_RBC_COMPILE_OUT_OF_MEMORY : XR_RBC_COMPILE_INVALID;
             diagnostic->function = invalid.function; diagnostic->block = invalid.block;

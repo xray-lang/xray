@@ -1,0 +1,50 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+
+fn owned(value: string) -> string { return value + "雪" }
+
+fn small(value: string | i64) {
+    const direct = try! JSON.stringify(value)
+    const generic = try! forward(value)
+    assert(generic == direct)
+    assert(generic == (try! write(box(value))))
+    print(generic)
+}
+
+fn ownerFree(value: bool | i64) {
+    assert((try! forward(value)) == (try! JSON.stringify(value)))
+    print(try! write(box(value)))
+}
+
+fn allArms(value: string | bool | i64 | f64) {
+    const generic = try! forward(value)
+    assert(generic == (try! JSON.stringify(value)))
+    const dynamic = box(value)
+    assert(generic == (try! write(dynamic)))
+    print(JSON.kindOf(dynamic))
+    print(generic)
+}
+
+fn keep(infinity: f64) {
+    const retained: string | bool | i64 | f64 = owned("留")
+    const invalid: string | bool | i64 | f64 = infinity
+    var caught = false
+    try { write(invalid) }
+    catch (error: JSON.EncodeError) { caught = error == JSON.EncodeError.NonFiniteNumber }
+    print(caught)
+    print(JSON.kindOf(box(invalid)))
+    print(try! forward(retained))
+}
+
+fn verify() {
+    small(owned("云"))
+    small(9007199254740993)
+    ownerFree(false)
+    ownerFree(-2)
+    allArms(owned("海"))
+    allArms(true)
+    allArms(-7)
+    allArms(-0.0)
+    keep(f64.tryParse("1e400")!)
+}
+
+verify()

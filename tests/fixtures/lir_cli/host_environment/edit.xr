@@ -1,0 +1,32 @@
+import os
+
+fn show(value: string?) {
+    if (value == null) {
+        print("none")
+        return
+    }
+    print("value:" + value!)
+}
+
+const key = "XRAY_HOST_ENV_EDIT_变量"
+show(os.getenv(key))
+print(os.setenv(key, "原值"))
+const before = os.getenv(key)
+var replacement = "雪"
+replacement += "-値"
+print(os.setenv(key, replacement))
+replacement = "caller-local-change"
+show(os.getenv(key))
+show(before)
+print(os.setenv("", "discard"))
+print(os.setenv(key + "=suffix", "discard"))
+print(os.setenv(key + "\0suffix", "discard"))
+print(os.setenv(key, "new\0discard"))
+print(os.unsetenv(key + "\0suffix"))
+show(os.getenv(key))
+print(os.setenv(key, ""))
+show(os.getenv(key))
+print(os.unsetenv(key))
+show(os.getenv(key))
+print(os.unsetenv(key))
+show(os.getenv(key))

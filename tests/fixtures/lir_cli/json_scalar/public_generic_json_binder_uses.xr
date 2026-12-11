@@ -1,0 +1,33 @@
+import {present, tagged, pair, checkRequired} from "./generic_json_binder_reader"
+
+var defaults = 0
+
+fn titleDefault() -> string {
+    defaults += 1
+    return "雪"
+}
+
+struct Found { title: string = titleDefault(); count: i64 }
+struct Recursive { active: bool }
+struct Left { count: i64 }
+struct Right { payload: string }
+struct Checked { required: string = titleDefault(); code: i64 }
+
+fn verify() {
+    const value = try! JSON.parseValue("{\"record\":{\"count\":4},\"bad\":{\"count\":null},\"recur\":{\"active\":true},\"check\":{\"code\":9},\"unknown\":{\"code\":10,\"other\":true}}")
+    print(present<Found>(value, ["record"]))
+    print(present<Found>(value, ["bad"]))
+    print(defaults)
+    print(tagged<Recursive, i64>(value, ["recur"], 1, 3))
+    print(tagged<Recursive, bool>(value, ["missing"], false, 2))
+    const left = try! JSON.parseValue("{\"count\":8}")
+    const right = try! JSON.parseObject("{\"payload\":\"owned\"}")
+    print(pair<Left, Right>(left, right))
+    print(pair<Right, Left>(left, right))
+    print(checkRequired<Checked>(value, ["check"]))
+    print(checkRequired<Checked>(value, ["unknown"]))
+    print(checkRequired<Checked>(value, ["missing"]))
+    print(defaults)
+}
+
+verify()

@@ -60,7 +60,7 @@ typedef struct EffectFinalOutcomes {
     XrXirStatus *go_safe;
     XrXirEffect *task_creation;
     XrXirRootEffects *root;
-    XrXirRootEffectWitness *root_witnesses, *unresolved_witnesses;
+    XrXirRootEffectWitness *root_witnesses, *unresolved_witnesses, *pinned_witnesses;
     XrXirFunctionEffectContract *contracts;
 } EffectFinalOutcomes;
 
@@ -83,6 +83,7 @@ static void effect_outcomes_clear(EffectFinalOutcomes *outcomes,uint32_t count) 
     xr_compile_resources_free(outcomes->go_safe);
     xr_compile_resources_free(outcomes->root);xr_compile_resources_free(outcomes->root_witnesses);
     xr_compile_resources_free(outcomes->unresolved_witnesses);
+    xr_compile_resources_free(outcomes->pinned_witnesses);
     *outcomes=(EffectFinalOutcomes){0};
 }
 
@@ -179,7 +180,8 @@ XR_FUNC XrXirEffectFacts xr_xir_effects_read(const XrXirEffects *effects,uint32_
     if (!final || function>=final->count) return read;
     read.status=XR_XIR_OK;read.control=final->functions[function];read.root=final->root[function];
     read.suspend_witness=final->witnesses[function];read.root_witness=final->root_witnesses[function];
-    read.unresolved_witness=final->unresolved_witnesses[function];return read;
+    read.unresolved_witness=final->unresolved_witnesses[function];
+    read.pinned_witness=final->pinned_witnesses[function];return read;
 }
 /* Source refinement reads only its genuine unpublished constructor. This
  * capability cannot recover provisional values through a public query. */
@@ -208,13 +210,15 @@ typedef enum EffectSeedProjection {
 static EffectSeedProjection effect_seed_opcode(XrXirOp op,XrXirFunctionEffects *effect) {
     switch (op) {
     case XR_XIR_TASK_TIMEOUT:
-    case XR_XIR_SCOPE_BEGIN: case XR_XIR_SCOPE_JOIN: case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH: case XR_XIR_SUSPEND: case XR_XIR_TIMER_AFTER_MS: case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT: case XR_XIR_GENERATOR_YIELD:
+    case XR_XIR_SCOPE_BEGIN: case XR_XIR_SCOPE_JOIN: case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH: case XR_XIR_SUSPEND: case XR_XIR_TASK_YIELD: case XR_XIR_TIMER_AFTER_MS: case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT: case XR_XIR_GENERATOR_YIELD:
     case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR:
     case XR_XIR_CHANNEL_SEND_TIMEOUT: case XR_XIR_CHANNEL_RECV_TIMEOUT: case XR_XIR_CHANNEL_SELECT:
         effect->suspend = XR_XIR_EFFECT_MAY; return EFFECT_SEED_LOCAL;
     /* Lifecycle drain performs scheduler work without a language suspension. */
     case XR_XIR_ITERATOR_CLOSE: case XR_XIR_GO: case XR_XIR_SCOPED_GO:
-    case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN: case XR_XIR_GENERATOR_NEW: return EFFECT_SEED_LOCAL;
+    case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN: case XR_XIR_GO_BACKGROUND: case XR_XIR_GO_MAIN_BACKGROUND:
+    case XR_XIR_GO_PINNED: case XR_XIR_SCOPED_GO_PINNED: case XR_XIR_GO_PINNED_BACKGROUND:
+    case XR_XIR_STRING_RUNES: case XR_XIR_GENERATOR_NEW: case XR_XIR_CHANNEL_PRODUCE: case XR_XIR_CHANNEL_MERGE: return EFFECT_SEED_LOCAL;
     case XR_XIR_THROW: case XR_XIR_CLEANUP_REGISTER:
     case XR_XIR_CLEANUP_LEAVE: case XR_XIR_CLEANUP_ERROR: return EFFECT_SEED_LOCAL;
     case XR_XIR_CALL_REQUIREMENT: case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT:
@@ -224,7 +228,7 @@ static EffectSeedProjection effect_seed_opcode(XrXirOp op,XrXirFunctionEffects *
     /* View faults use the panic protocol without language suspension. */
     case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW: case XR_XIR_VIEW_LEN:
     case XR_XIR_VIEW_GET: case XR_XIR_VIEW_SET: case XR_XIR_VIEW_COPY:
-    case XR_XIR_VIEW_END: case XR_XIR_VIEW_CLEANUP:
+    case XR_XIR_VIEW_END: case XR_XIR_VIEW_CLEANUP: case XR_XIR_VIEW_MOVE:
     case XR_XIR_PTR_NULL: case XR_XIR_PTR_READONLY: case XR_XIR_PTR_OFFSET:
     case XR_XIR_PTR_LOAD: case XR_XIR_PTR_STORE: case XR_XIR_PTR_COPY: case XR_XIR_PTR_EQ:
     case XR_XIR_I64_TRY_PARSE: case XR_XIR_F64_TRY_PARSE: case XR_XIR_BOOL_TRY_PARSE: case XR_XIR_STRING_COPY_BYTES: case XR_XIR_STRING_REPLACE:
@@ -232,6 +236,7 @@ static EffectSeedProjection effect_seed_opcode(XrXirOp op,XrXirFunctionEffects *
     case XR_XIR_LT_STRING: case XR_XIR_LE_STRING: case XR_XIR_GT_STRING: case XR_XIR_GE_STRING:
     case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
     case XR_XIR_TASK_CHECK_CANCELLED: case XR_XIR_TASK_IS_MAIN: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_POLL:
+    case XR_XIR_THREAD_JOIN: case XR_XIR_THREAD_DONE:
     case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_CONST_STRING:
     case XR_XIR_SLOT_LOAD: case XR_XIR_SLOT_INIT: case XR_XIR_SLOT_STORE: case XR_XIR_SLOT_GROUP_INIT:
     case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_TRY_RECV:
@@ -267,7 +272,7 @@ static EffectSeedProjection effect_seed_opcode(XrXirOp op,XrXirFunctionEffects *
     case XR_XIR_SET_SYMMETRIC_DIFFERENCE: case XR_XIR_SET_IS_SUBSET: case XR_XIR_SET_IS_SUPERSET:
     case XR_XIR_HASH_LEN: case XR_XIR_MAP_SET: case XR_XIR_SET_ADD: case XR_XIR_HASH_DELETE: case XR_XIR_HASH_CLEAR:
     case XR_XIR_ARRAY_NEW: case XR_XIR_ARRAY_GET: case XR_XIR_ARRAY_SET:
-    case XR_XIR_ARRAY_PUSH: case XR_XIR_ARRAY_LEN: case XR_XIR_ARRAY_CAPACITY:
+    case XR_XIR_CLASS_ARRAY_SHIFT: case XR_XIR_ARRAY_PUSH: case XR_XIR_ARRAY_LEN: case XR_XIR_ARRAY_CAPACITY:
     case XR_XIR_ARRAY_WITH_CAPACITY: case XR_XIR_BYTE_ARRAY_APPEND: case XR_XIR_BYTE_ARRAY_REPEAT: case XR_XIR_ARRAY_RESERVE: case XR_XIR_ADD_FLOAT:
     case XR_XIR_SUB_FLOAT: case XR_XIR_MUL_FLOAT: case XR_XIR_DIV_FLOAT:
     case XR_XIR_STRUCT_NEW: case XR_XIR_STRUCT_GET: case XR_XIR_STRUCT_SET:
@@ -276,16 +281,38 @@ static EffectSeedProjection effect_seed_opcode(XrXirOp op,XrXirFunctionEffects *
     case XR_XIR_NE_STRING: case XR_XIR_CALL_INTRINSIC:
     case XR_XIR_STRING_INDEX_OF: case XR_XIR_STRING_LAST_INDEX_OF:
     case XR_XIR_ENUM_NEW: case XR_XIR_ENUM_TAG: case XR_XIR_ENUM_GET:
-    case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT: case XR_XIR_DATA_UNION_INJECT: case XR_XIR_DATA_UNION_IS: case XR_XIR_DATA_UNION_GET: case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
+    case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT: case XR_XIR_JSON_DECODE_SCALAR:
+    case XR_XIR_JSON_DECODE_OBJECT: case XR_XIR_JSON_DECODE_VALUE: case XR_XIR_JSON_PARSE_WITH_REST:
+    case XR_XIR_DATA_UNION_INJECT: case XR_XIR_DATA_UNION_IS: case XR_XIR_DATA_UNION_GET: case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
     case XR_XIR_RANGE_CHECK: case XR_XIR_INDEX_CHECK: case XR_XIR_EQUAL: case XR_XIR_ASSERT_CONDITION: case XR_XIR_PANIC_ERROR: case XR_XIR_MATCH_FAIL: case XR_XIR_ERROR_ERASE: case XR_XIR_INVOKE_RESULT:
     case XR_XIR_INVOKE_ERROR: case XR_XIR_INVOKE_DISCARD: case XR_XIR_ERROR_IS: case XR_XIR_ERROR_NARROW:
     case XR_XIR_PANIC_CATCH: case XR_XIR_PANIC_CODE: case XR_XIR_PANIC_MESSAGE: case XR_XIR_PANIC_REPLACED_ERROR:
     case XR_XIR_CLOCK_NANOS: case XR_XIR_UTC_OFFSET_AT:
     case XR_XIR_FIXED_ARRAY_NEW: case XR_XIR_FIXED_ARRAY_GET: case XR_XIR_FIXED_ARRAY_LEN:
+    case XR_XIR_FIXED_ARRAY_UPDATE:
     case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD:
         return EFFECT_SEED_LOCAL;
     default: return EFFECT_SEED_INVALID;
     }
+}
+
+static EffectSeedProjection effect_seed_instruction(const XrXirTypes *types, const XrXirFunction *function,
+    uint32_t instruction, XrXirFunctionEffects *effect) {
+    const XrXirInstruction *op = &function->instructions[instruction];
+    EffectSeedProjection seed = effect_seed_opcode(op->op, effect);
+    if (op->op != XR_XIR_ITERATOR_NTH || op->args[0] < function->parameter_count) return seed;
+    uint32_t receiver = op->args[0] - function->parameter_count;
+    if (receiver >= instruction) return seed;
+    const XrXirInstruction *producer = &function->instructions[receiver];
+    if (producer->op != XR_XIR_STRING_RUNES || xr_xir_operand_type(function, producer->args[0]) != XR_XIR_STRING)
+        return seed;
+    const XrXirTypeNode *iterator = xr_xir_type_node(types, producer->type);
+    /* The built-in String cursor scans immutable UTF-8 directly. An iterator
+     * with the same element type can still resume an arbitrary producer. */
+    if (iterator && iterator->kind == XR_XIR_TYPE_ITERATOR &&
+        iterator->element == XR_XIR_RUNE && iterator->result == XR_XIR_NEVER)
+        effect->suspend = XR_XIR_EFFECT_NONE;
+    return seed;
 }
 
 #include "xxir_effect_summary.inc.c"

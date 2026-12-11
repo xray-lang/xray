@@ -1,0 +1,26 @@
+enum Failure { Bad, Worse }
+fn early(n: i64) throws(Failure) -> i64 {
+    throw Failure.Bad
+}
+fn late(gate: Receiver<i64>) throws(Failure) -> i64 {
+    gate.recv()
+    throw Failure.Worse
+}
+fn run() throws(Failure) {
+    const (tx, rx) = Channel<i64>(1)
+    scope {
+        go late(rx)
+        go early(1)
+    }
+    tx.send(1)
+}
+fn main() {
+    try { run(); print("joined") } catch (e: Failure) {
+        match (e) {
+            Failure.Bad => print("bad"),
+            Failure.Worse => print("worse"),
+        }
+    }
+    print("alive")
+}
+main()

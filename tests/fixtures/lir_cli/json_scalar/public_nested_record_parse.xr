@@ -1,0 +1,44 @@
+struct Detail<T: JSON.Decodable> {
+    name: string
+    value: T
+}
+
+struct Entry {
+    id: i64
+    detail: Detail<bool>
+}
+
+fn read(text: string) throws(JSON.ParseError) -> Entry {
+    return JSON.parse<Entry>(text)
+}
+
+fn expectError(text: string, expected: JSON.ParseError, label: string) {
+    var caught = false
+    try { read(text) } catch (error: JSON.ParseError) {
+        assertEqual(error, expected)
+        print(label)
+        caught = true
+    }
+    assert(caught)
+}
+
+fn verify() {
+    const first = try! read("{\"detail\":{\"value\":true,\"name\":\"甲\"},\"id\":8}")
+    print(first.detail.name)
+    print(first.detail.value)
+    print(first.id)
+
+    expectError("{\"detail\":{\"name\":\"甲\",\"extra\":0,\"value\":true},\"id\":8}",
+        JSON.ParseError.UnknownField, "UnknownField")
+    expectError("{\"detail\":{\"name\":\"甲\"},\"id\":8}", JSON.ParseError.MissingField, "MissingField")
+    expectError("{\"detail\":{\"name\":\"甲\",\"na\\u006de\":\"乙\",\"value\":true},\"id\":8}",
+        JSON.ParseError.DuplicateField, "DuplicateField")
+    expectError("{\"detail\":[],\"id\":8}", JSON.ParseError.TypeMismatch, "TypeMismatch")
+
+    const second = try! JSON.parse<Entry>("{\"detail\":{\"name\":\"乙\",\"extra\":[],\"value\":false},\"id\":9}",
+        unknown: JSON.UnknownFields.Ignore)
+    print(second.detail.name)
+    print(second.detail.value)
+}
+
+verify()

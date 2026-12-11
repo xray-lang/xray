@@ -711,6 +711,7 @@ def render_task_identity(root):
         'static timeout(task: Task<T, E>, milliseconds: i64) throws(E | Timeout) -> T',
         'static checkCancelled()',
         'static isMain() -> bool',
+        'static yieldNow()',
     ]
     if [raw.strip() for _, raw in rows] != expected:
         raise ValueError('Task source differs from its complete governed declaration')
@@ -767,14 +768,14 @@ def render_task_identity(root):
             str(not private).lower(), str(not private).lower(),
             'XR_NATIVE_OPERATION_'+{'cancel':'TASK_CANCEL', 'poll':'TASK_POLL', 'awaitResult':'TASK_AWAIT_RESULT',
                 'all':'TASK_ALL','first':'TASK_FIRST','timeout':'TASK_TIMEOUT','checkCancelled':'TASK_CHECK_CANCELLED',
-                'isMain':'TASK_IS_MAIN'}.get(name,'NONE'),
+                'isMain':'TASK_IS_MAIN','yieldNow':'TASK_YIELD'}.get(name,'NONE'),
             'XR_NATIVE_ALLOCATION_NO_HEAP' if name in ('cancel', 'checkCancelled', 'isMain') else 'XR_NATIVE_ALLOCATION_MAY_HEAP',
             '"Never"' if name in ('cancel', 'checkCancelled', 'isMain') else '"allocation,retain,limit,unsupported"' if private else '"allocation,retain,limit"',
-            'XR_NATIVE_RESULT_OWNERSHIP_UNIT' if name in ('cancel', 'checkCancelled') else 'XR_NATIVE_RESULT_OWNERSHIP_OWNED',
+            'XR_NATIVE_RESULT_OWNERSHIP_UNIT' if name in ('cancel', 'checkCancelled', 'yieldNow') else 'XR_NATIVE_RESULT_OWNERSHIP_OWNED',
             params, str(len(parameters)),
             'XR_NATIVE_TERM_'+{'cancel':'UNIT', 'poll':'NULLABLE_TASK_RESULT', 'awaitResult':'TASK_RESULT',
                 '__allBegin':'TASK_ARRAY','__firstBegin':'TASK_ELEMENT','all':'ARRAY_ELEMENT','first':'ELEMENT','timeout':'ELEMENT',
-                'checkCancelled':'UNIT','isMain':'BOOL'}[name]]) + '},')
+                'checkCancelled':'UNIT','isMain':'BOOL','yieldNow':'UNIT'}[name]]) + '},')
     number, raw = rows[6]
     digest = hashlib.sha256(source.encode('utf-8')).digest()
     output += ['};', 'static const char *const xr_native_task_type_parameters[] = {"T", "E"};',
@@ -785,6 +786,45 @@ def render_task_identity(root):
         f'    {number}, {len(raw[:raw.index("Task")].encode("utf-8")) + 1}, xr_native_task_members, {len(facts)}', '};']
     return output
 
+
+
+def render_thread_identity(root):
+    """Bind the governed OS-thread handle and its two admitted members."""
+    path = 'stdlib/types/thread.xr'
+    source = (root / path).read_text(encoding='utf-8').replace('\r\n', '\n')
+    prelude = (root / 'stdlib/prelude/builtin_symbols.def').read_text(encoding='utf-8')
+    if len(re.findall(r'XR_BUILTIN_[A-Z_]+\(\s*"Thread"', prelude)) != 1:
+        raise ValueError('Thread registry needs one exact prelude binding')
+    rows = [(number, raw) for number, raw in enumerate(source.splitlines(), 1)
+            if raw.strip() and not raw.strip().startswith('//')]
+    expected = ['class Thread<T: Sendable> {', 'done: bool', 'join() -> T', '}']
+    if [raw.strip() for _, raw in rows] != expected:
+        raise ValueError('Thread source differs from its complete governed declaration')
+    # name: (receiver, method, result text, operation, allocation, failures, ownership, term)
+    facts = {
+        'done': ('READ', False, 'bool', 'THREAD_DONE', 'NO_HEAP', 'Never', 'OWNED', 'BOOL'),
+        'join': ('READ', True, 'T', 'THREAD_JOIN', 'MAY_HEAP', 'allocation,retain,limit', 'OWNED', 'ELEMENT'),
+    }
+    output = ['static const XrNativeMemberDeclaration xr_native_thread_members[] = {']
+    for index, (number, raw) in enumerate(rows[1:-1]):
+        text = raw.strip()
+        name = IDENT.match(text).group()
+        receiver, method, result, operation, allocation, failures, ownership, term = facts[name]
+        signature = text[len(name):]
+        output.append('    {' + ', '.join([str(index + 1), c_string(name), c_string(signature),
+            c_string(result), str(number), str(len(raw[:raw.index(name)].encode('utf-8')) + 1),
+            'XR_NATIVE_RECEIVER_' + receiver, 'false', str(method).lower(), 'true', 'true',
+            'XR_NATIVE_OPERATION_' + operation, 'XR_NATIVE_ALLOCATION_' + allocation, c_string(failures),
+            'XR_NATIVE_RESULT_OWNERSHIP_' + ownership, 'NULL', '0', 'XR_NATIVE_TERM_' + term]) + '},')
+    number, raw = rows[0]
+    digest = hashlib.sha256(source.encode('utf-8')).digest()
+    output += ['};', 'static const char *const xr_native_thread_type_parameters[] = {"T"};',
+        'static const XrNativeTypeDeclaration xr_native_thread = {',
+        '    27, XR_NATIVE_DECLARATION_IDENTITY, "Thread", xr_native_thread_type_parameters, 1,',
+        f'    "{path}", "xray-native:prelude/Thread", {{{{' +
+        ', '.join(str(byte) for byte in digest) + '}},',
+        f'    {number}, {len(raw[:raw.index("Thread")].encode("utf-8")) + 1}, xr_native_thread_members, 2', '};']
+    return output
 
 
 def render_iterator_identity(root):
@@ -1039,7 +1079,7 @@ def render_prelude_source(root):
     source = re.sub(r'//[^\n]*', '', json_types).strip()
     json_enums = {}
     identifier = r'[A-Za-z_][A-Za-z_0-9]*'
-    while source:
+    while source.startswith('export enum'):
         declaration = re.match(rf'export\s+enum\s+({identifier})\s*\{{([^{{}}]*)\}}', source)
         if not declaration:
             raise ValueError('expected a public JSON enum declaration')
@@ -1050,8 +1090,11 @@ def render_prelude_source(root):
             raise ValueError(f'invalid JSON enum declaration: {name}')
         json_enums[name] = variants
         source = source[declaration.end():].lstrip()
-    if set(json_enums) != {'ParseError', 'UnknownFields', 'EncodeError'}:
-        raise ValueError('expected the ParseError, UnknownFields, and EncodeError declarations in json/types.xr')
+    if set(json_enums) != {'ParseError', 'UnknownFields', 'EncodeError', 'PathError'}:
+        raise ValueError('expected ParseError, UnknownFields, EncodeError, and PathError in json/types.xr')
+    if not re.fullmatch(r'export\s+struct\s+WithRest\s*<\s*T\s*>\s*\{'
+                        r'\s*value\s*:\s*T\s+rest\s*:\s*JSON\.Object\s*\}', source):
+        raise ValueError('expected the public JSON.WithRest<T> record in json/types.xr')
     for name, variants in json_enums.items():
         lines.append(f'static const char *const xir_json_{name}_variants[] = {{' +
                      ', '.join(c_string(v) for v in variants) + '};')
@@ -1263,6 +1306,155 @@ def render_sys_thread_tokens(declarations):
             '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + (symbol + '_parameters' if arguments else 'NULL') +
             ', ' + str(len(arguments)) + ', XR_NATIVE_TERM_' + result, '};']
         rows += ['    {XR_NATIVE_CALLABLE_' + identity + ', NULL, &' + symbol + ', NULL, false, "sys", "stdlib/defs/core.def", FINGERPRINT}']
+    return lines, rows
+
+
+def render_net_resolver(declarations):
+    candidates = [row for row in declarations if row.module == 'net' and row.name == '__resolveAll']
+    if len(candidates) != 1:
+        raise ValueError('Net resolver requires its sole governed declaration')
+    row = candidates[0]
+    signature = '(host: string): Array<string>'
+    if (row.signature, row.argc, row.arg_spec, row.visibility, row.return_ownership,
+        row.layer, row.vm, row.vm_binding, row.aot, row.aot_direct, row.caps, row.effect,
+        row.allocation, row.suspension_kind, row.link_object, row.aot_kind, row.vm_ifdef,
+        row.ret, row.semantic_intrinsic, row.provider_declaration) != (
+            signature, '1', 's', 'internal', 'fresh', 'runtime', 'net_resolve_all_yieldable',
+            'yieldable', 'xrt_net_resolve_all', True, ('coro', 'netpoll'), '',
+            '', '', '', 'method', '', 'value', False, None):
+        raise ValueError('Net resolver differs from its governed yieldable declaration')
+    return [
+        'static const XrNativeParameter xr_native_net_resolve_parameters[] = {',
+        '    {"host", "string", XR_NATIVE_TERM_STRING, false, false, false},',
+        '};',
+        'static const XrNativeMemberDeclaration xr_native_net_resolve = {',
+        '    1, "__resolveAll", ' + c_string(signature) + ', "Array<string>", 0, 0, XR_NATIVE_RECEIVER_READ,',
+        '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
+        '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_resolve_parameters, 1, XR_NATIVE_TERM_ARRAY_STRING',
+        '};',
+    ], ['    {XR_NATIVE_CALLABLE_NET_RESOLVE_ALL, NULL, &xr_native_net_resolve, NULL, false, "net", '
+        '"stdlib/defs/core.def", FINGERPRINT}']
+
+
+def render_net_connect(declarations):
+    contracts = (
+        ('__connectFd', 'NET_CONNECT_FD', '__NetConnStorage', 'NET_CONN_STORAGE',
+         (('addr', 'string', 'STRING'), ('port', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
+         'fresh', 'net_connect_fd_yieldable', 'xrt_net_connect_fd', 'yieldable', ('coro', 'netpoll')),
+        ('__connLastCode', 'NET_CONN_LAST_CODE', 'i64', 'I64',
+         (('storage', '__NetConnStorage', 'NET_CONN_STORAGE'),),
+         '', 'net_last_code', 'xrt_net_last_code', 'normal', ()),
+        ('__closeConn', 'NET_CONN_CLOSE', '()', 'UNIT',
+         (('conn', 'NetConn', 'NET_CONN'),),
+         '', 'net_close_handle', 'xrt_net_close', 'normal', ('netpoll',)),
+        ('__listenFd', 'NET_LISTEN_FD', '__NetListenerStorage?', 'NULLABLE_NET_LISTENER_STORAGE',
+         (('port', 'i64', 'I64'), ('backlog', 'i64', 'I64'), ('forceV4', 'bool', 'BOOL')),
+         'fresh', 'net_listen_fd', 'xrt_net_listen_fd', 'normal', ()),
+        ('__listenerPort', 'NET_LISTENER_PORT', 'i64', 'I64',
+         (('listener', 'NetListener', 'NET_LISTENER'),),
+         '', 'net_listener_port', 'xrt_net_listener_port', 'normal', ()),
+        ('__closeListener', 'NET_LISTENER_CLOSE', '()', 'UNIT',
+         (('listener', 'NetListener', 'NET_LISTENER'),),
+         '', 'net_close_handle', 'xrt_net_close', 'normal', ('netpoll',)),
+        ('__accept', 'NET_ACCEPT', '__NetConnStorage?', 'NULLABLE_NET_CONN_STORAGE',
+         (('listener', 'NetListener', 'NET_LISTENER'),),
+         'fresh', 'net_accept_handle_yieldable', 'xrt_net_accept', 'yieldable', ('coro', 'netpoll')),
+        ('__setAcceptDeadline', 'NET_ACCEPT_DEADLINE', 'bool', 'BOOL',
+         (('listener', 'NetListener', 'NET_LISTENER'), ('deadline', 'i64', 'I64')),
+         '', 'net_set_accept_deadline', 'xrt_net_set_accept_deadline', 'normal', ()),
+        ('__setDeadlineDirection', 'NET_CONN_SET_DEADLINE', 'bool', 'BOOL',
+         (('conn', 'NetConn', 'NET_CONN'), ('deadline', 'i64', 'I64'), ('direction', 'i64', 'I64')),
+         '', 'net_set_deadline_direction', 'xrt_net_set_deadline_direction', 'normal', ()),
+        ('__hasTLS', 'NET_HAS_TLS', 'bool', 'BOOL', (),
+         '', 'net_has_tls', 'xrt_net_has_tls', 'normal', ()),
+        ('__connIsTLS', 'NET_CONN_IS_TLS', 'bool', 'BOOL',
+         (('conn', 'NetConn', 'NET_CONN'),),
+         '', 'net_conn_is_tls', 'xrt_net_is_tls', 'normal', ()),
+        ('__tlsHandshake', 'NET_TLS_HANDSHAKE', 'i64', 'I64',
+         (('conn', 'NetConn', 'NET_CONN'), ('hostname', 'string', 'STRING'),
+          ('deadlineMs', 'i64', 'I64'), ('alpnWire', 'Array<u8>', 'ARRAY_U8')),
+         '', 'net_tls_handshake_yieldable', 'xrt_net_tls_handshake', 'yieldable', ('coro', 'netpoll')),
+        ('__tcpReadOwned', 'NET_TCP_READ_OWNED', 'Array<u8>?', 'NULLABLE_ARRAY_U8',
+         (('conn', 'NetConn', 'NET_CONN'), ('maximum', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
+         'fresh', '', '', 'yieldable', ('coro', 'netpoll')),
+        ('__tlsReadOwned', 'NET_TLS_READ_OWNED', 'Array<u8>?', 'NULLABLE_ARRAY_U8',
+         (('conn', 'NetConn', 'NET_CONN'), ('maximum', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
+         'fresh', '', '', 'yieldable', ('coro', 'netpoll')),
+    )
+    lines, rows = [], []
+    for name, identity, result, result_term, params, owner, vm, aot, binding, caps in contracts:
+        matches = [row for row in declarations if row.module == 'net' and row.name == name]
+        signature = '(' + ', '.join(p + ': ' + typ for p, typ, _ in params) + '): ' + result
+        if len(matches) != 1:
+            raise ValueError('Net requires its sole governed declaration: ' + name)
+        row = matches[0]
+        vm_ifdef = 'XR_ENABLE_TLS' if name == '__tlsHandshake' else ''
+        define = 'XRT_ENABLE_TLS' if name in {'__tlsHandshake', '__hasTLS'} else ''
+        if (row.signature, row.argc, row.arg_spec, row.visibility, row.return_ownership,
+            row.layer, row.vm, row.vm_binding, row.aot, row.aot_direct, row.caps, row.effect,
+            row.allocation, row.suspension_kind, row.link_object, row.aot_kind, row.vm_ifdef,
+            row.define, row.ret, row.semantic_intrinsic, row.provider_declaration) != (
+                signature, str(len(params)), 'v' * len(params), 'internal', owner, 'runtime',
+                vm, binding, aot, bool(aot), caps, '', '', '', '', 'method' if aot else '',
+                vm_ifdef, define, 'value', False, None):
+            raise ValueError('Net differs from its governed declaration: ' + name)
+        symbol = 'xr_native_' + identity.lower()
+        parameter_symbol = symbol + '_parameters' if params else 'NULL'
+        if params:
+            lines += ['static const XrNativeParameter ' + parameter_symbol + '[] = {']
+            lines += [f'    {{{c_string(p)}, {c_string(typ)}, XR_NATIVE_TERM_{term}, false, false, false}},'
+                      for p, typ, term in params]
+            lines += ['};']
+        lines += [
+            'static const XrNativeMemberDeclaration ' + symbol + ' = {',
+            f'    1, {c_string(name)}, {c_string(signature)}, {c_string(result)}, 0, 0, XR_NATIVE_RECEIVER_READ,',
+            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
+            f'    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, {parameter_symbol}, {len(params)}, XR_NATIVE_TERM_{result_term}',
+            '};',
+        ]
+        rows.append(f'    {{XR_NATIVE_CALLABLE_{identity}, NULL, &{symbol}, NULL, false, '
+                    '"net", "stdlib/defs/core.def", FINGERPRINT}')
+    return lines, rows
+
+
+def render_sys_once(declarations):
+    contracts = (
+        ('__onceGate', 'SYS_ONCE_GATE', 'Atomic<bool>', 'ATOMIC_BOOL', (),
+         'sys_once_gate', 'xrt_native_once_gate_new', 'normal', 'fresh', ''),
+        ('__onceAcquire', 'SYS_ONCE_ACQUIRE', '()', 'UNIT', (('gate', 'Atomic<bool>', 'ATOMIC_BOOL'),),
+         'sys_once_acquire_yieldable', 'xrt_native_once_gate_acquire', 'yieldable', '', 'nothrow'),
+    )
+    lines, rows = [], []
+    for ordinal, contract in enumerate(contracts, 1):
+        name, identity, result, term, parameters, vm, aot, binding, ownership, effect = contract
+        signature = '(' + ', '.join(p + ': ' + t for p, t, _ in parameters) + '): ' + result
+        matches = [row for row in declarations if row.module == 'sys' and row.name == name]
+        if len(matches) != 1:
+            raise ValueError('Once requires its sole governed declaration: ' + name)
+        row = matches[0]
+        if (row.signature, row.argc, row.arg_spec, row.visibility, row.layer, row.effect,
+            row.allocation, row.return_ownership, row.vm, row.vm_binding, row.aot, row.aot_direct,
+            row.aot_kind, row.link_object, row.vm_ifdef, row.define, row.ret, row.semantic_intrinsic,
+            row.caps, row.suspension_kind, row.provider_declaration) != (
+                signature, str(len(parameters)), 'v' * len(parameters), 'internal', 'system', effect,
+                '', ownership, vm, binding, aot, True, 'method', '', '', '', 'value', False, (), '', None):
+            raise ValueError('Once differs from its governed declaration: ' + name)
+        symbol = 'xr_native_' + identity.lower()
+        parameter_symbol = symbol + '_parameters' if parameters else 'NULL'
+        if parameters:
+            lines += ['static const XrNativeParameter ' + parameter_symbol + '[] = {']
+            lines += [f'    {{{c_string(p)}, {c_string(t)}, XR_NATIVE_TERM_{k}, false, false, false}},'
+                      for p, t, k in parameters]
+            lines += ['};']
+        lines += [
+            f'static const XrNativeMemberDeclaration {symbol} = {{',
+            f'    {ordinal}, {c_string(name)}, {c_string(signature)}, {c_string(result)}, 0, 0, XR_NATIVE_RECEIVER_READ,',
+            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
+            f'    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, {parameter_symbol}, {len(parameters)}, XR_NATIVE_TERM_{term}',
+            '};',
+        ]
+        rows.append(f'    {{XR_NATIVE_CALLABLE_{identity}, NULL, &{symbol}, NULL, false, '
+                    '"sys", "stdlib/defs/core.def", FINGERPRINT}')
     return lines, rows
 
 
@@ -1701,7 +1893,7 @@ def render_io_callables(declarations):
         ('__symlink', '(source: Path, link: Path): bool', 'pp', 'io_symlink', 'xrt_io_symlink', 'IO_SYMLINK'),
         ('__readlink', '(path: Path): string?', 'p', 'io_readlink', 'xrt_io_readlink', 'IO_READLINK'),
         ('__realpath', '(path: Path): string?', 'p', 'io_realpath', 'xrt_io_realpath', 'IO_REALPATH'),
-        ('__makeTempDir', '(root: string): string?', 's', 'io_make_temp_dir', 'xrt_io_make_temp_dir', 'IO_MAKE_TEMP_DIR'),
+        ('__makeTempDir', '(root: string): Path?', 's', 'io_make_temp_dir', 'xrt_io_make_temp_dir', 'IO_MAKE_TEMP_DIR'),
         ('__makeTempFile', '(root: string): string?', 's', 'io_make_temp_file', 'xrt_io_make_temp_file', 'IO_MAKE_TEMP_FILE'),
         ('__dirOpen', '(path: Path): i64', 'p', 'io_dirOpen', 'xrt_io_dir_open', 'IO_DIR_OPEN'),
         ('__dirNext', '(handle: i64): string?', 'i', 'io_dirNext', 'xrt_io_dir_next', 'IO_DIR_NEXT'),
@@ -1724,7 +1916,9 @@ def render_io_callables(declarations):
             raise ValueError('Filesystem callable differs from its complete source contract: ' + name)
         symbol = 'xr_native_' + identity.lower()
         result, term = ('__FileStat?', 'NULLABLE_FILE_STAT') if stat else ('bool', 'BOOL')
-        if text_result:
+        if identity == 'IO_MAKE_TEMP_DIR':
+            result, term = 'Path?', 'NULLABLE_PATH'
+        elif text_result:
             result, term = 'string?', 'NULLABLE_STRING'
         elif identity == 'IO_DIR_OPEN':
             result, term = 'i64', 'I64'
@@ -1756,7 +1950,9 @@ def render_host_leaves(declarations, stat_fields):
         '__mkdir': ('blocking-path-bool', 'XR_NATIVE_BLOCKING_PATH_BOOL(XR_NATIVE_CALLABLE_IO_MKDIR, xr_os_io_path_mkdir)'),
         '__rmdir': ('blocking-path-bool', 'XR_NATIVE_BLOCKING_PATH_BOOL(XR_NATIVE_CALLABLE_IO_RMDIR, xr_os_io_path_rmdir)'),
         '__remove': ('blocking-path-bool', 'XR_NATIVE_BLOCKING_OWNED_PATH_BOOL(XR_NATIVE_CALLABLE_IO_REMOVE, xr_os_io_path_remove)'),
+        '__utimeNow': ('blocking-path-bool', 'XR_NATIVE_BLOCKING_OWNED_PATH_BOOL(XR_NATIVE_CALLABLE_IO_UTIME_NOW, xr_os_io_path_utime_now)'),
         '__rename': ('blocking-path-pair-bool', 'XR_NATIVE_BLOCKING_PATH_PAIR_BOOL(XR_NATIVE_CALLABLE_IO_RENAME, xr_os_io_path_rename)'),
+        '__symlink': ('blocking-path-pair-bool', 'XR_NATIVE_BLOCKING_PATH_PAIR_BOOL(XR_NATIVE_CALLABLE_IO_SYMLINK, xr_os_io_path_symlink)'),
         '__fileOpen': ('blocking-file-open-read', 'XR_NATIVE_BLOCKING_FILE_OPEN_READ(XR_NATIVE_CALLABLE_IO_FILE_OPEN)'),
         '__stat': ('blocking-file-stat', 'XR_NATIVE_BLOCKING_FILE_STAT(XR_NATIVE_CALLABLE_IO_STAT)'),
         '__fileOpenWrite': ('blocking-file-open-write', 'XR_NATIVE_BLOCKING_FILE_OPEN_WRITE(XR_NATIVE_CALLABLE_IO_FILE_OPEN_WRITE)'),
@@ -1774,7 +1970,11 @@ def render_host_leaves(declarations, stat_fields):
     }
     by_module = {
         'io': implementations,
-        'os': {'__getenv': ('blocking-env-get', 'XR_NATIVE_BLOCKING_ENV_GET(XR_NATIVE_CALLABLE_OS_GETENV)')},
+        'os': {
+            '__getenv': ('blocking-env-get', 'XR_NATIVE_BLOCKING_ENV_GET(XR_NATIVE_CALLABLE_OS_GETENV)'),
+            '__getcwd': ('owned-string-query', 'XR_NATIVE_OWNED_STRING_QUERY(XR_NATIVE_CALLABLE_OS_GETCWD)'),
+            '__hostname': ('owned-string-query', 'XR_NATIVE_OWNED_STRING_QUERY(XR_NATIVE_CALLABLE_OS_HOSTNAME)'),
+        },
     }
     lines = ['/* Generated by gen_native_declarations.py; do not edit. */']
     lines += ['#ifndef XR_NATIVE_FILE_STAT_FIELDS', '#define XR_NATIVE_FILE_STAT_FIELDS(X) ' + '\\']
@@ -2093,6 +2293,15 @@ def render_unicode_callable(root, decoder, lossy, declarations):
     thread_lines, thread_rows = render_sys_thread_tokens(declarations)
     buffer_lines += thread_lines
     buffer_rows += thread_rows
+    net_lines, net_rows = render_net_resolver(declarations)
+    buffer_lines += net_lines
+    buffer_rows += net_rows
+    connect_lines, connect_rows = render_net_connect(declarations)
+    buffer_lines += connect_lines
+    buffer_rows += connect_rows
+    once_lines, once_rows = render_sys_once(declarations)
+    buffer_lines += once_lines
+    buffer_rows += once_rows
     pipe_lines, pipe_rows = render_sys_pipes(declarations)
     buffer_lines += pipe_lines
     buffer_rows += pipe_rows
@@ -2171,7 +2380,7 @@ def render(root):
     for stem in ('f64', 'bool', 'rune'):
         generated, _, _ = render_type(root, stem)
         scalar_lines += generated
-    lines += array_lines + string_lines + integer_lines + scalar_lines + render_atomic_identities(root) + render_task_identity(root) + render_channel_identity(root) + render_channel_result_identities(root) + render_iterator_identity(root) + render_type(root, 'map')[0] + render_type(root, 'set')[0]
+    lines += array_lines + string_lines + integer_lines + scalar_lines + render_atomic_identities(root) + render_task_identity(root) + render_thread_identity(root) + render_channel_identity(root) + render_channel_result_identities(root) + render_iterator_identity(root) + render_type(root, 'map')[0] + render_type(root, 'set')[0]
     lines += render_file_stat_identity(root, stat_fields)
     lines += render_net_storage_identities(root)
     lines += render_file_storage_identity(root)

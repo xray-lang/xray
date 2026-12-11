@@ -26,10 +26,10 @@
   },
   "coro-await-forms": {
     "fence": "xray @id=coro-await-forms @fragment",
-    "code": "var job = go compute(1)            // Task<i64, Never>\nvar n = await job                  // 不抛业务错误，不写 try\n\nvar task = go fetch(url)           // fetch 声明了 throws(FetchErr)\nvar result = try await task\n\nvar tasks = [go fetch(a), go fetch(b), go fetch(c)]\nvar results = try Task.all(tasks)\nvar first = try Task.first(tasks)\nvar firstOk = try Task.firstSuccess(tasks)\nvar bounded = try Task.timeout(task, 1000)",
+    "code": "var job = go compute(1)            // Task<i64, Never>\nvar n = await job                  // 不抛业务错误\n\nvar task = go fetch(url)           // fetch 声明了 throws(FetchErr)\nvar result = await task\n\nvar tasks = [go fetch(a), go fetch(b), go fetch(c)]\nvar results = Task.all(tasks)\nvar first = Task.first(tasks)\nvar firstOk = Task.firstSuccess(tasks)\nvar bounded = Task.timeout(task, 1000)",
     "trivia": {
       "en": {
-        "13": "                  // no business error, no try\n\n",
+        "13": "                  // no business error\n\n",
         "21": "           // fetch declares throws(FetchErr)\n"
       }
     }
@@ -102,5 +102,18 @@
   "coro-produce-worker-pool": {
     "fence": "xray @id=coro-produce-worker-pool @fragment",
     "code": "fn jobs(n: i64) -> Iterator<i64> {\n    for (i in 0..n) { yield i }\n}\nfn worker(id: i64, jobs: Receiver<i64>) {\n    for (job in jobs) { print(\"worker-${id}: ${job}\") }\n}\nconst queue = produce(10, jobs(9))\nscope {\n    for (id in 1..4) { go worker(id, queue) }\n}"
+  },
+  "011-10-concurrency-and-coroutines-example-015": {
+    "fence": "xray @error=E0705",
+    "code": "enum Failure { Bad }\nfn fail() throws(Failure) { throw Failure.Bad }\nfn main() {\n    go fail()    // error: E0705\n}\nmain()"
+  },
+  "011-10-concurrency-and-coroutines-example-016": {
+    "fence": "xray @check",
+    "code": "enum Failure { Bad }\nfn fail() throws(Failure) { throw Failure.Bad }\nfn main() throws(Failure) {\n    const task = go fail()\n    await task\n    scope { go fail() }\n    _ = go fail()\n}"
+  },
+  "011-10-concurrency-and-coroutines-example-017": {
+    "fence": "xray @run",
+    "code": "const trace = TaskLocal<i64>(7)\nfn report(out: Sender<i64>) { out.send(trace.get()) }\nfn main() {\n    const (tx, rx) = Channel<i64>(1)\n    provide trace = 10 {\n        go report(tx)\n    }\n    print(trace.get())\n    print(match (rx.recv()) { Recv.Value { value: n } => n, _ => -1 })\n}\nmain()",
+    "output": "7\n10\n"
   }
 }

@@ -1,0 +1,87 @@
+import {findDocument} from "./nullable_nominal_invoke_provider"
+
+var constructed = 0
+
+@derive(JSON)
+final class Parcel {
+    label: string
+    sequence: i64
+
+    init(sequence: i64, label: string) {
+        constructed += 1
+        this.label = label + "!"
+        this.sequence = sequence
+    }
+}
+
+struct Envelope { parcel: Parcel }
+
+var defaulted = 0
+
+fn defaultEnvelope() -> Envelope? {
+    defaulted += 1
+    return Envelope{parcel: Parcel(9, "备用")}
+}
+
+struct Shipment {
+    content: Envelope? = defaultEnvelope()
+    valid: bool
+}
+
+fn probe() {
+    const root = try! JSON.parseValue("{\"ready\":{\"label\":\"湖\",\"sequence\":5},\"null\":null,\"wrong\":{\"label\":\"drop\",\"sequence\":true},\"extra\":{\"label\":\"桥\",\"sequence\":7,\"other\":0}}")
+    const visible = (try! JSON.require<Parcel?>(root, ["ready"]))!
+    print(visible.label)
+    print(visible.sequence)
+    print(constructed)
+
+    const absent = JSON.get<Parcel?>(root, ["absent"])
+    print(absent == null)
+    const explicit = JSON.get<Parcel?>(root, ["null"])
+    print(explicit != null)
+    print(explicit! == null)
+    const nullValue: JSON.Value = null
+    print(JSON.decode<Parcel?>(nullValue)! == null)
+
+    const invalid = JSON.get<Parcel?>(root, ["wrong"])
+    print(invalid == null)
+    try { JSON.require<Parcel?>(root, ["wrong"]) }
+    catch (error: JSON.PathError) { print(error) }
+    try { JSON.require<Parcel?>(root, ["absent"]) }
+    catch (error: JSON.PathError) { print(error) }
+
+    const extra = JSON.asObject(try! JSON.require<JSON.Value>(root, ["extra"]))!
+    print(JSON.decodeObject<Parcel?>(extra) == null)
+    const allowed = JSON.decodeObject<Parcel?>(extra, JSON.UnknownFields.Ignore)
+    print(allowed!!.label)
+    print(constructed)
+    print(visible.label)
+
+    const empty = try! findDocument(root, ["null"])
+    print(empty == null)
+}
+probe()
+
+fn probeNested() {
+    const source = try! JSON.parseValue("{\"parcel\":{\"label\":\"松\",\"sequence\":7}}")
+    const envelope = JSON.decode<Envelope?>(source)!!
+    print(envelope.parcel.label)
+    print(constructed)
+
+    const denied = try! JSON.parseValue("{\"content\":{\"parcel\":{\"label\":\"弃\",\"sequence\":1}},\"valid\":0}")
+    print(JSON.decode<Shipment>(denied) == null)
+    print(constructed)
+    print(defaulted)
+
+    const nullContent = try! JSON.parseValue("{\"content\":null,\"valid\":true}")
+    print(JSON.decode<Shipment>(nullContent)!.content == null)
+    print(defaulted)
+
+    const absentContent = try! JSON.parseValue("{\"valid\":true}")
+    const shipment = JSON.decode<Shipment>(absentContent)!
+    print(shipment.content!.parcel.label)
+    print(defaulted)
+    print(constructed)
+    print(envelope.parcel.label)
+}
+probeNested()

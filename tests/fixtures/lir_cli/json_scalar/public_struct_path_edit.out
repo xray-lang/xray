@@ -1,0 +1,32 @@
+value
+path
+{"n": 1}
+before
+{"n": 4, "added": "owned雪"}
+fresh!
+{"key": 4}
+{"n": 4, "added": "owned雪"}
+{"assigned": 7}
+prepared!
+{"key": 6}
+true
+true
+false
+{"n": 2, "items": ["λ", false]}
+true
+{"items": ["λ", false]}
+{"n": 2}
+{"key": 2}
+{"assigned": 9}
+local
+false
+true
+true
+[{}, false]
+[{"item": 1}, false]
+[1, 2]
+[3, 5]
+new
+true
+[5]
+{"assigned": true}

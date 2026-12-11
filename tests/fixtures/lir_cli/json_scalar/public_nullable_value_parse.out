@@ -1,0 +1,20 @@
+true
+true
+true
+bool
+false
+-9223372036854775808
+float
+-0.0
+雪!
+[null, true, {"花": 1}]
+{"空": null, "蘭": [false, 7.0]}
+ParseError.OutOfRange
+ParseError.InvalidSyntax
+ParseError.InvalidSyntax
+ParseError.OutOfRange
+ParseError.DuplicateField
+ParseError.InvalidSyntax
+{"空": null, "蘭": [false, 7.0]}
+[null, true, {"花": 1}]
+雪!

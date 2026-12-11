@@ -1,0 +1,25 @@
+import time
+enum Failure { Bad, Worse, Worst }
+fn pick(n: i64) throws(Failure) -> i64 {
+    time.sleep(1)
+    if (n == 1) { throw Failure.Bad }
+    if (n == 2) { throw Failure.Worse }
+    if (n == 3) { throw Failure.Worst }
+    return n * 10
+}
+fn describe(n: i64) -> string {
+    const t = go pick(n)
+    try { return "ok " + (await t).toString() }
+    catch (e: Failure) {
+        match (e) {
+            Failure.Bad => { return "bad" },
+            Failure.Worse => { return "worse" },
+            Failure.Worst => { return "worst" },
+        }
+    }
+}
+fn main() {
+    var i = 0
+    while (i < 5) { print(describe(i)); i = i + 1 }
+}
+main()

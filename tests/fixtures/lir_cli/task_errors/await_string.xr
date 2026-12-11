@@ -1,0 +1,14 @@
+import time
+enum Failure { Bad }
+fn work(n: i64) throws(Failure) -> string {
+    time.sleep(1)
+    if (n < 0) { throw Failure.Bad }
+    return "v" + n.toString()
+}
+fn main() {
+    const a = go work(5)
+    const b = go work(-1)
+    try { print(await a) } catch (e: Failure) { print("a failed") }
+    try { print(await b) } catch (e: Failure) { print("b failed") }
+}
+main()

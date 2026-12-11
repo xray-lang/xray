@@ -70,7 +70,13 @@ def product_kernel(case, source):
     else:
         # Take the address of the loop that calls through the stored entry.
         # Its caller constructs the environment outside the timed interval.
-        names = [m[1] for m in definitions if re.search(r"\.entry\)->\w+\(", m[2])]
+        # A body inlined behind a fresh entry runs the loop in that entry.
+        bodies = re.finditer(r"^(?:static|XRL_STEP_BODY) XrtTaskStep (\w+)\([^;\n]+\) \{\n(.*?)^\}", source, re.M | re.S)
+        names = [m[1] for m in bodies if re.search(r"\.entry\)->\w+\(", m[2])]
+        names = [("xrl_new" + name.removeprefix("xrl_step_body")
+                  if name.startswith("xrl_step_body") and
+                  re.search(r"^static XrtTaskStep xrl_new" + name.removeprefix("xrl_step_body") + r"\(", source, re.M)
+                  else name) for name in names]
     if len(names) != 1:
         raise ValueError(f"cannot identify the unique generated {case} kernel: {names}")
     return names[0]
@@ -143,7 +149,7 @@ int main(int argc, char **argv) {{
         if Path(cc).stem.lower() == "cl":
             common += ["/experimental:c11atomics", "/wd4723"]
     includes = [("/I" if msvc else "-I") + str(p) for p in (REPO / "include", ROOT)]
-    libraries = [*archives, *(["kernel32.lib", "bcrypt.lib", "advapi32.lib", "userenv.lib"]
+    libraries = [*archives, *(["kernel32.lib", "bcrypt.lib", "advapi32.lib", "userenv.lib", "ws2_32.lib"]
                                if msvc else ["-lm", "-pthread"])]
     go_bin = tmp / ("go-control" + SUFFIX)
     checked([go, "build", "-o", go_bin, ROOT / "reference.go"], tmp)

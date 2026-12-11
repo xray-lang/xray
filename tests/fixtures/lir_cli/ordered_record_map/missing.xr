@@ -1,0 +1,6 @@
+struct Entry { text: string }
+fn read() {
+    const rows: Map<string, Entry> = {"present": Entry{text: "持有"}}
+    print(rows["absent"].text)
+}
+read()

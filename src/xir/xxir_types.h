@@ -19,38 +19,47 @@
  * become a no-effect proof, even for otherwise well-shaped old descriptors. */
 static inline bool xr_xir_callable_flags_valid(uint32_t flags) {
     uint32_t root = flags & XR_XIR_CALLABLE_ROOT_MASK;
+    uint32_t level = root & ~XR_XIR_CALLABLE_ROOT_UNRESOLVED;
     return !(flags & ~(XR_XIR_CALLABLE_ROOT_MASK | XR_XIR_CALLABLE_NO_SUSPEND |
                       XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)) &&
         (!(flags & XR_XIR_CALLABLE_C_ABI) ||
             ((flags & XR_XIR_CALLABLE_NO_SUSPEND) && !(flags & XR_XIR_CALLABLE_REST))) &&
-        (root == XR_XIR_CALLABLE_ROOT_NONE || root == XR_XIR_CALLABLE_ROOT_REQUIRED ||
-         root == XR_XIR_CALLABLE_ROOT_UNRESOLVED ||
-         root == (XR_XIR_CALLABLE_ROOT_REQUIRED | XR_XIR_CALLABLE_ROOT_UNRESOLVED));
+        (root == XR_XIR_CALLABLE_ROOT_NONE || root == XR_XIR_CALLABLE_ROOT_UNRESOLVED ||
+         level == XR_XIR_CALLABLE_ROOT_REQUIRED || level == XR_XIR_CALLABLE_ROOT_PINNED);
+}
+/* Thread requirement levels: none, a pinned thread, the root execution. */
+static inline uint32_t xr_xir_callable_root_level(uint32_t flags) {
+    return (flags & XR_XIR_CALLABLE_ROOT_REQUIRED) ? 2u : (flags & XR_XIR_CALLABLE_ROOT_PINNED) ? 1u : 0u;
+}
+/* The canonical root bits for published facts; NONE when there are none. */
+static inline uint32_t xr_xir_callable_root_flags(bool requires_root, bool unresolved, bool pinned) {
+    uint32_t root = (requires_root ? XR_XIR_CALLABLE_ROOT_REQUIRED : pinned ? XR_XIR_CALLABLE_ROOT_PINNED : 0u) |
+        (unresolved ? XR_XIR_CALLABLE_ROOT_UNRESOLVED : 0u);
+    return root ? root : XR_XIR_CALLABLE_ROOT_NONE;
 }
 /* UNKNOWN accepts lost precision, but neither a pure nor known-only receiver
- * can acquire the missing proof through a conversion. Nested types stay exact. */
+ * can acquire the missing proof through a conversion. Nested types stay exact.
+ * A receiver with a higher thread requirement accepts a lower one. */
 static inline bool xr_xir_callable_flags_compatible(uint32_t source, uint32_t target) {
     if (!xr_xir_callable_flags_valid(source) || !xr_xir_callable_flags_valid(target) ||
         ((source ^ target) & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)) ||
         ((target & XR_XIR_CALLABLE_NO_SUSPEND) && !(source & XR_XIR_CALLABLE_NO_SUSPEND))) return false;
     return (target & XR_XIR_CALLABLE_ROOT_UNRESOLVED) ||
         (!(source & XR_XIR_CALLABLE_ROOT_UNRESOLVED) &&
-         (!(source & XR_XIR_CALLABLE_ROOT_REQUIRED) || (target & XR_XIR_CALLABLE_ROOT_REQUIRED)));
+         xr_xir_callable_root_level(source) <= xr_xir_callable_root_level(target));
 }
-static inline bool xr_xir_callable_root_accepts(bool requires_root, bool unresolved, uint32_t flags) {
-    uint32_t source = (requires_root ? XR_XIR_CALLABLE_ROOT_REQUIRED : 0) |
-        (unresolved ? XR_XIR_CALLABLE_ROOT_UNRESOLVED : 0);
-    if (!source) source = XR_XIR_CALLABLE_ROOT_NONE;
+static inline bool xr_xir_callable_root_accepts(bool requires_root, bool unresolved, bool pinned, uint32_t flags) {
     return xr_xir_callable_flags_valid(flags) &&
-        xr_xir_callable_flags_compatible(source,
+        xr_xir_callable_flags_compatible(xr_xir_callable_root_flags(requires_root, unresolved, pinned),
             flags & ~(XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI));
 }
 /* NONE is neutral, rather than an extra fact to bitwise-OR into a join. */
 static inline bool xr_xir_callable_flags_join(uint32_t left, uint32_t right, uint32_t *output) {
     if (!output || !xr_xir_callable_flags_valid(left) || !xr_xir_callable_flags_valid(right) ||
         ((left ^ right) & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI))) return false;
-    uint32_t root = (left | right) & (XR_XIR_CALLABLE_ROOT_REQUIRED | XR_XIR_CALLABLE_ROOT_UNRESOLVED);
-    *output = (root ? root : XR_XIR_CALLABLE_ROOT_NONE) |
+    uint32_t root = (left | right) & XR_XIR_CALLABLE_ROOT_FACTS;
+    *output = xr_xir_callable_root_flags((root & XR_XIR_CALLABLE_ROOT_REQUIRED) != 0,
+            (root & XR_XIR_CALLABLE_ROOT_UNRESOLVED) != 0, (root & XR_XIR_CALLABLE_ROOT_PINNED) != 0) |
         (left & right & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI));
     return true;
 }
@@ -104,6 +113,8 @@ XR_FUNC bool xr_xir_type_is_atomic(const XrXirTypes *types, XrXirType type);
 /* Iterator identity does not prove Sendable or grant execution authority. */
 XR_FUNC XrXirType xr_xir_iterator_element(const XrXirTypes *types, XrXirType type);
 XR_FUNC XrXirType xr_xir_task_element(const XrXirTypes *types, XrXirType type);
+/* A Thread<T> handle; xr_xir_task_element names its T. */
+XR_FUNC bool xr_xir_type_is_thread(const XrXirTypes *types, XrXirType type);
 /* Executable parameter families still require definition-site Sendable proof. */
 XR_FUNC bool xr_xir_task_parameter_supported(const XrXirTypes *types, XrXirType type);
 XR_FUNC XrXirType xr_xir_atomic_element(const XrXirTypes *types, XrXirType type);
@@ -162,6 +173,8 @@ XR_FUNC bool xr_xir_type_is_class(const XrXirTypes *types, XrXirType type);
 XR_FUNC bool xr_xir_type_is_owned(const XrXirTypes *types, XrXirType type);
 XR_FUNC XrXirType xr_xir_cell_element(const XrXirTypes *types, XrXirType type);
 XR_FUNC XrXirType xr_xir_array_element(const XrXirTypes *types, XrXirType type);
+/* The first inner Array in a bounded Array chain ending in i64. */
+XR_FUNC XrXirType xr_xir_nested_i64_array_element(const XrXirTypes *, XrXirType type);
 XR_FUNC uint32_t xr_xir_type_span(const XrXirTypes *types, XrXirType type);
 /* Structural admission precedes declaration-context constraint proofs. */
 XR_FUNC XrXirStatus xr_xir_compile_type_expression_shape(const XrXirCompileContext *compile_context, const XrXirTypes *types, XrXirType type, uint32_t parameter_count);
@@ -170,6 +183,13 @@ XR_FUNC XrXirStatus xr_xir_compile_type_descriptors_verify(const XrXirCompileCon
  * visibility and finite inline-layout checks before their owner publishes them. */
 XR_FUNC XrXirStatus xr_xir_compile_nominal_field_graph_verify(
     const XrXirCompileContext *compile_context, const XrXirTypes *types);
+/* Where the field graph closed a by-value cycle: a nominal declaration on
+ * the cycle and its field that continues it, or UINT32_MAX for both when the
+ * graph failed some other way or holds no cycle. */
+typedef struct XrXirFieldCycle { uint32_t declaration; uint32_t field; } XrXirFieldCycle;
+/* The same check as the field graph verifier, locating a cycle it rejects. */
+XR_FUNC XrXirStatus xr_xir_compile_nominal_field_cycle(const XrXirCompileContext *compile_context,
+    const XrXirTypes *types, XrXirFieldCycle *cycle);
 XR_FUNC XrXirStatus xr_xir_compile_type_substitution_matches(const XrXirCompileContext *compile_context, const XrXirTypes *types, const XrXirType *arguments, uint32_t count, XrXirType expected, XrXirType actual);
 /* Pools share nominal declaration identities; arguments name destination types. */
 XR_FUNC XrXirStatus xr_xir_compile_type_substitution_matches_between(const XrXirCompileContext *compile_context, const XrXirTypes *source_types, const XrXirTypes *types, const XrXirType *arguments, uint32_t count, XrXirType expected, XrXirType actual);

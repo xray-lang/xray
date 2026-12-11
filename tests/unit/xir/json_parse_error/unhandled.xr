@@ -1,2 +1,2 @@
 fn fail() throws(JSON.ParseError) { throw JSON.ParseError.InvalidSyntax }
-fail()
+fn unhandled() { fail() }

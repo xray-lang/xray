@@ -119,15 +119,18 @@ XR_FUNC XrXirStatus xir_construction_verify(
         const XrXirJsonCodecSite *site = &construction->json_parse;
         shape = xir_json_codec_site_signature(m, site);
         if (shape == XR_XIR_OK) shape = xir_json_codec_site_default(context, m, site);
+        if (shape == XR_XIR_OK) shape = xir_json_record_readers_verify(context, m, construction, control);
         if (shape != XR_XIR_OK) return shape;
         const XrXirFunction *function = &m->functions[site->caller];
         const XrXirInstruction *call = &function->instructions[site->instruction];
         if (call->op != XR_XIR_INVOKE_JSON_PARSE || call->type != function->result ||
             call->immediate || call->type_arguments[0] || call->type_arguments[1] ||
             call->targets[0] >= function->block_count || call->targets[1] >= function->block_count ||
-            call->targets[0] == call->targets[1] || call->args[1] != 1 ||
+            call->targets[0] == call->targets[1] || (call->args[1] != 1 && call->args[1] != 2) ||
             !function->operands || call->args[0] >= function->operand_count ||
-            function->operands[call->args[0]] != 0)
+            call->args[1] > function->operand_count - call->args[0] ||
+            function->operands[call->args[0]] != 0 ||
+            (call->args[1] == 2 && (call->args[0] || function->operand_count != 2 || function->operands[1] != 1)))
             return XR_XIR_BAD_STRUCTURE;
     }
     const XrXirNominalTable *table = m->types ? m->types->nominals : NULL;

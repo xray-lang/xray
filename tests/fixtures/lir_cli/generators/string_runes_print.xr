@@ -1,0 +1,21 @@
+fn consume() {
+    var text = "A雪" + "\u{0}😀Ω"
+    var values = text.runes()
+    text = "new"
+    print(values.hasNext())
+    print(values.hasNext())
+    print(values.nth(1))
+    print(i64(values.next()))
+    print(values.next().toUInt32())
+    print(values.nth(0))
+    print(values.hasNext())
+    print(values.hasNext())
+    print(text)
+    print("".runes().hasNext())
+    for (value in "你好😀".runes()) {
+        print(value)
+        break
+    }
+}
+
+consume()

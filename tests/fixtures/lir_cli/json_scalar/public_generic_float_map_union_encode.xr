@@ -1,0 +1,36 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+
+fn compare(value: string | Map<string, f64>) {
+    const direct = try! JSON.stringify(value)
+    assertEqual(direct, try! JSON.stringify(JSON.value(value)))
+    assertEqual(direct, try! forward(value))
+    assertEqual(direct, try! write(box(value)))
+    if (value is string) { print(value) }
+    else { print(value["零"]) }
+    print(direct)
+}
+
+fn afterFailure(value: Map<string, f64> | string, invalid: string | Map<string, f64>) {
+    try {
+        const unexpected = forward(invalid)
+        print(unexpected)
+        assert(false)
+    } catch (error: JSON.EncodeError) {
+        print(error == JSON.EncodeError.NonFiniteNumber)
+    }
+    if (invalid is Map<string, f64>) { print(invalid["before"]) }
+    print(try! forward(value))
+}
+
+fn verify() {
+    var rates: Map<string, f64> = {"零": -0.0, "雪": 0.25}
+    const original: string | Map<string, f64> = rates
+    rates.set("零", 0.0)
+    rates.set("新", 1.0)
+    compare(original)
+    compare("雪" + "印")
+    compare(rates)
+    const invalid: Map<string, f64> = {"before": 2.5, "late": f64.tryParse("1e400")!}
+    afterFailure(original, invalid)
+}
+verify()

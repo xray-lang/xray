@@ -15,6 +15,7 @@
 #define XLIR_C_H
 #include "xlir.h"
 #include "xlir_types.h"
+#include "xlir_test_plan.h"
 #include "../base/xcompile_request.h"
 
 typedef enum XrLirCStatus {
@@ -133,10 +134,19 @@ XR_FUNC XrLirCStatus xr_lir_emit_c_standalone(const XrLirCRequest *, XrLirCOutpu
  * before the normal runtime drain. It uses the standalone failure boundary.
  * Both entries pass W1-W4. */
 XR_FUNC XrLirCStatus xr_lir_emit_c_hosted(const XrLirCRequest *, XrLirCOutput *, XrLirCDiagnostic *);
+/* Private static host transfer between one exact no-argument JSON.Value root
+ * and a same-module synchronous reader with one JSON.Value formal. */
+XR_FUNC XrLirCStatus xr_lir_emit_c_json_host(const XrLirCRequest *, XrLirFunction reader,
+    XrLirCOutput *, XrLirCDiagnostic *);
 /* Private test file. The caller selects authorized roles from the same plan.
  * Emission owns a single initializer and a table of typed action callbacks. */
 XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *, const XrLirFunction *actions,
     uint32_t count, XrLirCOutput *, XrLirCDiagnostic *);
+/* Emit the exact synchronous qualification action and its bound private session entry. */
+XR_FUNC XrLirCStatus xr_lir_emit_c_test_session_plan(const XrLirCRequest *, const XrLirTestPlan *,
+    const XrLirFunction *actions, uint32_t count, XrLirCOutput *, XrLirCDiagnostic *);
+XR_FUNC XrLirCStatus xr_lir_emit_c_test_session_with_deadline(const XrLirCRequest *, const XrLirTestPlan *,
+    uint32_t role, const XrLirFunction *actions, uint32_t count, uint32_t milliseconds, XrLirCOutput *, XrLirCDiagnostic *);
 /* Build-time export for a definition already selected by the caller's
  * module authority. The borrowed symbol supplies only C linkage and has the
  * xray_stdlib_ prefix. The closed scalar call graph keeps its typed parameters

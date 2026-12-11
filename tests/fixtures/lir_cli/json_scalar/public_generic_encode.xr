@@ -1,0 +1,27 @@
+import {box, write, forward} from "./public_generic_encode_provider"
+
+fn probe() {
+    print(try! forward(21))
+    print(try! forward<string>("雪"))
+    print(try! forward(1.25))
+    print(try! write(box<bool>(false)))
+    {
+        const items: Array<JSON.Value> = [false, null, "蓝"]
+        print(try! forward(items))
+    }
+    {
+        const raw: JSON.Object = {"字": JSON.value<Array<JSON.Value>>([false, null]), "n": 42}
+        print(try! forward(raw))
+    }
+    {
+        const value: JSON.Value = JSON.value<JSON.Object>({"first": "海"})
+        const received = box<JSON.Value>(value)
+        print(try! write(received))
+        print(try! write(value))
+    }
+    try { forward<f64>(f64.tryParse("1e400")!) }
+    catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
+    print(try! forward(true))
+}
+
+probe()

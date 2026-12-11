@@ -7,21 +7,22 @@
 #define XRAY_NATIVE_CHANNEL_H
 #include "xray_native_managed_root.h"
 #include "xray_native_task.h"
+#include "xray_native_value_image.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* Both endpoint outputs are true-empty. Success fills both; a failure leaves
- * both empty, and the unchecked forms record it on the execution. */
-XRAY_API XrtManagedStatus xrt_native_channel_new_checked(int64_t capacity, bool string, uint32_t source,
+ * both empty, and the unchecked form records it on the execution. */
+XRAY_API XrtManagedStatus xrt_native_channel_new_checked(int64_t capacity, XrtValueKind element, uint32_t source,
     XrtManagedHeader **sender, XrtManagedHeader **receiver);
-XRAY_API void xrt_native_channel_string_new(int64_t capacity, XrtManagedHeader **sender,
+XRAY_API void xrt_native_channel_new(int64_t capacity, XrtValueKind element, XrtManagedHeader **sender,
     XrtManagedHeader **receiver, uint32_t source);
 XRAY_API uint32_t xrt_native_channel_string_try_send(XrtManagedHeader *, XrtManagedHeader *value, uint32_t source);
 XRAY_API uint32_t xrt_native_channel_string_try_recv(XrtManagedHeader *, XrtManagedHeader **value, uint32_t source);
-XRAY_API void xrt_native_channel_i64_new(int64_t capacity, XrtManagedHeader **sender,
-    XrtManagedHeader **receiver, uint32_t source_id);
+XRAY_API uint32_t xrt_native_channel_array_u8_try_send(XrtManagedHeader *, XrtManagedHeader *value, uint32_t source);
+XRAY_API uint32_t xrt_native_channel_array_u8_try_recv(XrtManagedHeader *, XrtManagedHeader **value, uint32_t source);
 XRAY_API uint32_t xrt_native_channel_i64_try_send(XrtManagedHeader *, int64_t value, uint32_t source_id);
 XRAY_API uint32_t xrt_native_channel_i64_try_recv(XrtManagedHeader *, int64_t *value, uint32_t source_id);
 typedef struct XrtChannelI64Wait {
@@ -30,11 +31,29 @@ typedef struct XrtChannelI64Wait {
     /* Cancellation mask of the step that parks on this token. */
     bool masked;
 } XrtChannelI64Wait;
+/* Internal OsOnce gate: its private Boolean view follows the real token.
+ * An unfinished acquisition owns a wait and returns any delivered token
+ * before dropping it. Successful acquisition leaves release to its caller. */
+typedef struct XrtOnceGateWait {
+    XrtChannelI64Wait channel;
+    XrtManagedHeader *gate;
+} XrtOnceGateWait;
+XRAY_API void xrt_native_once_gate_new(XrtManagedFrame *, size_t slot, uint32_t source);
+XRAY_API bool xrt_native_once_gate_acquire(XrtManagedHeader *, XrtOnceGateWait *empty, uint32_t source);
+XRAY_API void xrt_native_once_gate_finish(XrtOnceGateWait *, XrtTaskResult, uint32_t source);
+XRAY_API void xrt_native_once_gate_drop(XrtOnceGateWait *);
 /* Both members fill a register, so a result passes through calls unchanged. */
 typedef struct XrtChannelI64Result {
     uint64_t tag;
     int64_t value;
 } XrtChannelI64Result;
+
+/* An owned byte array is present only on Recv.Value. The wait token uses
+ * the same spill and drop contract as the other blocking channel forms. */
+typedef struct XrtChannelArrayU8Result { uint32_t tag; XrtManagedHeader *value; } XrtChannelArrayU8Result;
+XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_recv_begin(XrtScheduler *, XrtManagedHeader *,
+    XrtChannelI64Wait *empty, uint32_t source);
+XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_finish(XrtChannelI64Wait *, uint32_t source);
 
 /* A successful string receive transfers one managed owner to the caller.
  * Pending string waits use the same registration and cancellation token. */
@@ -105,6 +124,20 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_timeout_begin(XrtManage
     int64_t milliseconds, XrtChannelI64Wait *empty, uint32_t source_id);
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_timed_finish(XrtChannelI64Wait *, uint32_t source_id);
 XRAY_API void xrt_native_channel_i64_wait_drop(XrtChannelI64Wait *);
+/* A stream is a receiver fed by pump tasks; the creator holds only the
+ * receiver. produce moves an unstarted Iterator into one pump that sends its
+ * elements into a stream of the given capacity and closes it once the
+ * Iterator is exhausted. merge starts one forwarder per source receiver into
+ * an unbuffered stream that closes once every source has closed. Releasing
+ * every receiver cancels the pumps at their next send, which releases their
+ * sources. A pump's panic is raised by the receive that reads the end of the
+ * stream and counts as observed. The result goes to the frame slot. A merge
+ * has at least one and at most XRT_STREAM_SOURCES sources. */
+#define XRT_STREAM_SOURCES 64u
+XRAY_API void xrt_native_channel_produce_i64(XrtManagedFrame *, size_t slot, int64_t capacity,
+    XrtManagedHeader *iterator, uint32_t source);
+XRAY_API void xrt_native_channel_merge_i64(XrtManagedFrame *, size_t slot,
+    XrtManagedHeader *const *receivers, uint32_t count, uint32_t source);
 /* Allocate a zeroed suspension frame. On success immediately move the token
  * into it. On failure the registration is revoked before unwinding. */
 XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *, uint32_t source_id);

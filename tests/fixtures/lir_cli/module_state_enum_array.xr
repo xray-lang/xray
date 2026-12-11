@@ -1,0 +1,20 @@
+enum Choice { First, Second }
+enum Singleton { Only }
+
+var choices: Array<Choice> = [Choice.Second, Choice.First]
+const single: Array<Singleton> = [Singleton.Only]
+
+fn qualify() {
+    const before = choices
+    var local = choices
+    local.push(Choice.Second)
+    choices = [Choice.First]
+    print(local[2])
+    print(before[0])
+    print(choices[0])
+    print(len(before))
+    print(len(choices))
+    print(single[0])
+}
+
+qualify()

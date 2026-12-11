@@ -1,0 +1,90 @@
+import {Matrix, Report, defaultsUsed, parseReport, read} from "./generic-forward"
+
+fn reject(text: string, expected: JSON.ParseError) {
+    try {
+        const report = parseReport(text)
+        print(len(report.labels))
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, expected)
+        print(error)
+    }
+}
+
+fn checkRecord() {
+    reject("{\"flags\":[[true],[1]],\"readings\":[],\"labels\":[]}", JSON.ParseError.TypeMismatch)
+    reject("{\"flags\":[[false]],\"readings\":[[0.125],[1e999]],\"labels\":[]}", JSON.ParseError.OutOfRange)
+    reject("{\"flags\":[[false]],\"readings\":[[0.125]],\"labels\":[[\"valid\"],[false]]}", JSON.ParseError.TypeMismatch)
+    reject("{\"flags\":[],\"readings\":[],\"labels\":[],\"\\u006cabels\":[[]]}", JSON.ParseError.DuplicateField)
+    reject("{\"flags\":[],\"readings\":[],\"labels\":[],\"unknown\":[1,]}", JSON.ParseError.InvalidSyntax)
+    print(defaultsUsed())
+
+    const report = try! parseReport(
+        "{\"labels\":[[\"雪\",\"a\\u0000b\"],[]],\"readings\":[[4,-0.0],[0.125]],\"flags\":[[],[true,false]],\"trace\":7}",
+        JSON.UnknownFields.Ignore)
+    print(len(report.flags[0]))
+    print(report.flags[1][0])
+    print(report.flags[1][1])
+    print(report.readings[0][0])
+    print(1.0 / report.readings[0][1] < 0.0)
+    print(report.readings[1][0])
+    print(report.labels[0][0])
+    print(len(report.labels[0][1]))
+    print(len(report.labels[1]))
+    print(report.notes == null)
+    print(report.backup![0][0])
+
+    const supplied = try! parseReport(
+        "{\"flags\":[],\"readings\":[],\"labels\":[],\"notes\":[[\"林\"]],\"backup\":null}")
+    print(supplied.notes![0][0])
+    print(supplied.backup == null)
+    print(defaultsUsed())
+
+    const integers = try! read<Matrix<i64>>("{\"rows\":[[42],[]]}")
+    print(integers.rows[0][0])
+    const labels = try! read<Matrix<string>>("{\"rows\":[[],[\"竹\"]],\"trace\":true}",
+        JSON.UnknownFields.Ignore)
+    print(labels.rows[1][0])
+    try {
+        const invalid = read<Matrix<string>>("{\"rows\":[[\"first\"],[false]]}")
+        print(len(invalid.rows))
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.TypeMismatch)
+        print(error)
+    }
+}
+
+fn checkCollection() {
+    const good = "{\"flags\":[[false]],\"readings\":[[2.5]],\"labels\":[[\"湖\"]]}"
+    try {
+        const rows = read<Array<Report>>("[" + good + ",{\"flags\":[],\"readings\":[],\"labels\":[[true]]}]")
+        print(len(rows))
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.TypeMismatch)
+        print(error)
+    }
+    print(defaultsUsed())
+    const rows = try! read<Array<Report>>("[" + good + "]")
+    print(rows[0].flags[0][0])
+    print(rows[0].readings[0][0])
+    print(rows[0].labels[0][0])
+    print(rows[0].backup![0][0])
+    print(defaultsUsed())
+
+    const reports = try! read<Map<string, Report>>("{\"雪\":" + good + "}")
+    print(reports["雪"].flags[0][0])
+    print(reports["雪"].readings[0][0])
+    print(reports["雪"].labels[0][0])
+    print(reports["雪"].backup![0][0])
+    print(defaultsUsed())
+
+    const words = try! read<Array<Matrix<string>>>("[{\"rows\":[[\"松\"]]}]")
+    print(words[0].rows[0][0])
+    const numbers = try! read<Map<string, Matrix<i64>>>("{\"first\":{\"rows\":[[30]]}}")
+    print(numbers["first"].rows[0][0])
+}
+
+checkRecord()
+checkCollection()

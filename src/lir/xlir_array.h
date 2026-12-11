@@ -24,8 +24,19 @@ typedef enum XrLirArrayOperation {
     XR_LIR_ARRAY_OP_SET, XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_REPEAT,
     XR_LIR_ARRAY_OP_DISPLAY, XR_LIR_ARRAY_OP_CAPACITY, XR_LIR_ARRAY_OP_RESERVE,
     XR_LIR_ARRAY_OP_COPY_STRING_BYTES, XR_LIR_ARRAY_OP_WITH_CAPACITY,
-    XR_LIR_ARRAY_OP_RANDOM_BYTES, XR_LIR_ARRAY_OP_TIMING_EQUAL, XR_LIR_ARRAY_OP_TASK_FIRST, XR_LIR_ARRAY_OP_TASK_ALL_I64
+    XR_LIR_ARRAY_OP_RANDOM_BYTES, XR_LIR_ARRAY_OP_TIMING_EQUAL, XR_LIR_ARRAY_OP_TASK_FIRST, XR_LIR_ARRAY_OP_TASK_ALL_I64,
+    XR_LIR_ARRAY_OP_APPEND_BYTES, XR_LIR_ARRAY_OP_REPEAT_BYTES,
+    XR_LIR_ARRAY_OP_REPLACE_BATCH /* Ownership event for PARALLEL_MAP_INTO. */
 } XrLirArrayOperation;
+
+static inline bool xr_lir_rune_array_operation(XrLirArrayOperation operation) {
+    return operation == XR_LIR_ARRAY_OP_NEW || operation == XR_LIR_ARRAY_OP_LEN ||
+        operation == XR_LIR_ARRAY_OP_GET;
+}
+
+static inline bool xr_lir_class_array_set_element_supported(XrLirType element) {
+    return element == XR_LIR_I64 || element == XR_LIR_STRING;
+}
 
 static inline bool xr_lir_array_binding_update(XrLirArrayOperation operation) {
     return operation == XR_LIR_ARRAY_OP_SET || operation == XR_LIR_ARRAY_OP_PUSH ||
@@ -43,6 +54,11 @@ typedef struct XrLirArrayIntrinsic {
     XrLirArrayOperation operation;
 } XrLirArrayIntrinsic;
 
+static inline XrLirType xr_lir_array_intrinsic_element(const XrLirArrayIntrinsic *shape) {
+    return shape->result_element && shape->operation != XR_LIR_ARRAY_OP_GET ?
+        shape->result_element : shape->parameter_elements[0];
+}
+
 /* Creation owns the closed element catalog and copies any extra registry.
  * Operation IDs are module-local. Query them before emitting calls instead of
  * assigning numeric meanings in a lowering or backend. Output must be empty. */
@@ -52,7 +68,10 @@ XR_FUNC XrLirStatus xr_lir_array_module_create(const XrLirRegistry *, XrLirModul
 XR_FUNC XrLirStatus xr_lir_array_catalog_install(XrLirModule *);
 /* A nonzero index names a required exact inline element in this module. */
 XR_FUNC uint32_t xr_lir_inline_array_ordinal(const XrLirModule *, XrLirType element);
-XR_FUNC bool xr_lir_class_array_push_element(const XrLirModule *, XrLirType element);
+XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *, XrLirType element);
+XR_FUNC bool xr_lir_inline_array_aggregate_element(const XrLirModule *, XrLirType element);
+XR_FUNC bool xr_lir_inline_array_row_append(const XrLirModule *, XrLirType element);
+XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *, XrLirType, XrLirArrayOperation);
 XR_FUNC XrLirStatus xr_lir_array_operation(const XrLirModule *, XrLirType element,
     XrLirArrayOperation, uint32_t *id);
 /* SET and PUSH have exact ARRAY_CELL and ARRAY_REF receiver signatures.

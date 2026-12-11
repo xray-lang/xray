@@ -1,0 +1,60 @@
+import { CsvHeader } from csv
+
+struct Config {
+    header: CsvHeader
+    label: string
+}
+
+enum Fault { Before, After }
+
+fn header(names: Array<string>) -> CsvHeader {
+    return CsvHeader.Explicit { names: names }
+}
+
+fn label(reject: bool) throws(Fault) -> string {
+    if (reject) { throw Fault.Before }
+    return "label"
+}
+
+fn build(names: Array<string>, early: bool) throws(Fault) -> Config {
+    return Config{ header: header(names), label: label(early) }
+}
+
+fn roundtrip(value: Config, late: bool) throws(Fault) -> Config {
+    if (late) { throw Fault.After }
+    return value
+}
+
+fn show(value: Config) {
+    print(value.label)
+    match (value.header) {
+        CsvHeader.Explicit { names } => {
+            print(names[0])
+            print(len(names))
+        },
+        _ => { print("fieldless") }
+    }
+}
+
+fn exercise() {
+    var names = ["old", "second"]
+    const held = try! roundtrip(build(names, false), false)
+    const alias = held
+    names[0] = "source"
+    try {
+        show(build(names, true))
+    } catch (error: Fault) {
+        print(match (error) { Fault.Before => "early", Fault.After => "wrong" })
+    }
+    try {
+        show(roundtrip(build(names, false), true))
+    } catch (error: Fault) {
+        print(match (error) { Fault.After => "late", Fault.Before => "wrong" })
+    }
+    show(held)
+    show(alias)
+    show(try! roundtrip(build(names, false), false))
+    show(Config{ header: CsvHeader.None, label: "empty" })
+}
+
+exercise()

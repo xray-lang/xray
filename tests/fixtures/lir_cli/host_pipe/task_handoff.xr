@@ -1,0 +1,28 @@
+import sys
+
+fn closeInWorker(endpoint: i64) {
+    var pipe = sys.Pipe(endpoint, -1)
+    assert(pipe.closeRead())
+}
+
+fn openInWorker() -> i64 {
+    const pipe = sys.Pipe.open()!
+    assert(pipe.closeWrite())
+    return pipe.readEnd()
+}
+
+fn run() {
+    const pipe = sys.Pipe.open()!
+    const endpoint = pipe.readEnd()
+    scope { go closeInWorker(endpoint) }
+    assert(!pipe.closeRead())
+    assert(pipe.closeWrite())
+
+    const pending = go openInWorker()
+    const returned = await pending
+    var workerPipe = sys.Pipe(returned, -1)
+    assert(workerPipe.closeRead())
+    print("pipe task handoff")
+}
+
+run()

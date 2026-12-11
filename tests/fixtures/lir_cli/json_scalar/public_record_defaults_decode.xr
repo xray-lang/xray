@@ -1,0 +1,49 @@
+fn countDefault() -> i64 { print("count default"); return 5 }
+fn labelDefault() -> string? { print("label default"); return "schema" }
+fn numberDefault() -> i64 { print("nested default"); return 9 }
+
+struct Detail { number: i64 = numberDefault() }
+
+fn detailDefault() -> Detail { print("detail default"); return Detail{number: 8} }
+
+struct Options<T> {
+    key: T
+    count: i64 = countDefault()
+    label: string? = labelDefault()
+    detail: Detail = detailDefault()
+}
+
+fn show(options: Options<string>) {
+    print(options.key)
+    print(options.count)
+    print(options.label ?? "no label")
+    print(options.detail.number)
+}
+
+fn loose(doc: string) -> Options<string>? {
+    return JSON.decode<Options<string>>(try! JSON.parseValue(doc), JSON.UnknownFields.Ignore)
+}
+
+fn verify() {
+    const missing = try! JSON.parseValue("{\"key\":\"one\"}")
+    show(JSON.decode<Options<string>>(missing)!)
+    const supplied = try! JSON.parseObject("{\"key\":\"two\",\"count\":3,\"label\":null,\"detail\":{}}")
+    show(JSON.decodeObject<Options<string>>(supplied)!)
+
+    const root = try! JSON.parseValue("{\"a\":{\"key\":\"three\",\"count\":7,\"label\":\"given\",\"detail\":{\"number\":4}},\"b\":{\"key\":\"four\",\"count\":2,\"detail\":{\"number\":1}}}")
+    show(JSON.get<Options<string>>(root, ["a"])!)
+    show(try! JSON.require<Options<string>>(root, ["b"]))
+
+    const extra = try! JSON.parseObject("{\"key\":\"unknown\",\"label\":null,\"detail\":{\"number\":5},\"extra\":true}")
+    assert(JSON.decodeObject<Options<string>>(extra) == null)
+    assert(loose("{\"count\":3}") == null)
+    assert(loose("{\"key\":\"wrong\",\"count\":null}") == null)
+    assert(loose("{\"key\":\"wrong\",\"label\":false}") == null)
+    assert(loose("{\"key\":\"wrong\",\"detail\":{\"number\":false}}") == null)
+    print("rejected")
+
+    const ignored = loose("{\"key\":\"five\",\"extra\":true,\"label\":null,\"detail\":{\"number\":6}}")!
+    show(ignored)
+}
+
+verify()

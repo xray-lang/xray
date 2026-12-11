@@ -1,0 +1,10 @@
+import {ImportedParcel, closedRead} from "./generic-forward"
+
+fn verify() {
+    const item = try! closedRead<ImportedParcel>("{\"id\":1,\"title\":\"雪\",\"trace\":true}")
+    print(item.title)
+    print(item.id)
+    try { closedRead<ImportedParcel>("{\"id\":false,\"title\":\"late\"}") }
+    catch (fault: JSON.ParseError) { print(fault) }
+}
+verify()

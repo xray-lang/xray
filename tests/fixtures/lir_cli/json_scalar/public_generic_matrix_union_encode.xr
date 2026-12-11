@@ -1,0 +1,32 @@
+import {box, forward} from "./public_generic_encode_provider"
+
+fn printBools(value: string | Array<Array<bool>>) {
+    print(try! JSON.stringify(box(value)))
+}
+
+fn printFloats(value: string | Array<Array<f64>>) {
+    try {
+        print(forward(value))
+    } catch (error: JSON.EncodeError) {
+        print(error)
+    }
+}
+
+fn printStrings(value: string | Array<Array<string>>) {
+    print(try! forward(value))
+}
+
+fn verify() {
+    const bools: Array<Array<bool>> = [[false, true], []]
+    printBools(bools)
+    printBools("bool")
+    const floats: Array<Array<f64>> = [[], [-0.0, 0.125]]
+    printFloats(floats)
+    printFloats("float")
+    const invalid: Array<Array<f64>> = [[], [f64.tryParse("1e400")!]]
+    printFloats(invalid)
+    const strings: Array<Array<string>> = [["雪", ""], [], ["a\n"]]
+    printStrings(strings)
+    printStrings("string")
+}
+verify()

@@ -1,0 +1,13 @@
+import parallel
+
+fn test(offset: i64) {
+    const values = try! parallel.map(-3..=3, (i) => i*i + offset, parallel.Options(2))
+    print(len(values))
+    print(values[0])
+    print(values[3])
+    print(values[6])
+    const empty = try! parallel.map(0..0, (i) => i + offset)
+    print(len(empty))
+}
+
+test(2)

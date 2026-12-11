@@ -1,0 +1,38 @@
+fn expectFailure(root: JSON.Value, path: JSON.Path, expected: JSON.PathError, label: string) {
+    var caught = false
+    try { JSON.require<i64>(root, path) } catch (error: JSON.PathError) {
+        assertEqual(error, expected)
+        print(label)
+        caught = true
+    }
+    assert(caught)
+}
+
+fn verify() {
+    const root = try! JSON.parseValue("{\"flags\":[true,null],\"word\":\"雪\",\"count\":7,\"ratio\":2.5}")
+    const count: i64 = try! JSON.require(root, ["count"])
+    print(count)
+    print(try! JSON.require<bool>(root, ["flags", 0]))
+    print(try! JSON.require<string>(path: ["word"], root: root))
+    print(try! JSON.require<f64>(root, ["ratio"]))
+    const nullValue = try! JSON.require<JSON.Value>(root, ["flags", 1])
+    print(JSON.kindOf(nullValue))
+
+    expectFailure(root, ["absent"], JSON.PathError.NotFound, "missing")
+    expectFailure(root, ["flags", -1], JSON.PathError.NotFound, "negative index")
+    expectFailure(root, ["flags", 3], JSON.PathError.NotFound, "out of range")
+    expectFailure(root, ["count", "field"], JSON.PathError.NotFound, "wrong intermediate")
+    expectFailure(root, ["flags", 1], JSON.PathError.TypeMismatch, "present null")
+    expectFailure(root, ["ratio"], JSON.PathError.TypeMismatch, "present float")
+
+    const array = try! JSON.require<Array<JSON.Value>>(root, ["flags"])
+    print(len(array))
+    const object: JSON.Object = try! JSON.require(root, [])
+    print(object.containsKey("flags"))
+    const objectRoot = try! JSON.parseObject("{\"count\":7}")
+    print(try! JSON.require<i64>(objectRoot, ["count"]))
+    const hidden = try? JSON.require<string>(root, ["absent"])
+    print(hidden == null)
+}
+
+verify()

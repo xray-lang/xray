@@ -1,0 +1,49 @@
+import compress
+import encoding
+
+fn verify() {
+    // Independent zlib streams exercise stored, fixed and dynamic DEFLATE.
+    const stored = try! encoding.hexDecode("010600f9ff00ff80010010")
+    const storedOut = try! compress.inflate(stored[:], 6)
+    print(encoding.hexEncode(storedOut[:]) == "00ff80010010")
+
+    const fixed = try! encoding.hexDecode("4b4c4aa4290400")
+    const fixedOut = try! compress.inflate(fixed[:], 96)
+    var repeated = ""
+    for (var i = 0; i < 48; i++) { repeated = repeated + "ab" }
+    print(try! string.fromUtf8(fixedOut[:]) == repeated)
+
+    // The first member carries FEXTRA, FNAME, FCOMMENT and FHCRC.
+    const gzipMembers = try! encoding.hexDecode("1f8b081e0000000000ff03006162637465737400636f6d6d656e7400e0e64b4c4aa42904006c4938c6600000001f8b08000000000000ff010600f9ff00ff8001001047aa8a8a060000000000")
+    const joined = try! compress.gunzip(gzipMembers[:], 102)
+    print(try! string.fromUtf8(joined[0:96]) == repeated &&
+        encoding.hexEncode(joined[96:102]) == "00ff80010010")
+    try {
+        compress.gunzip(gzipMembers[:], 101)
+        print(false)
+    } catch (e: CompressionError) {
+        match (e) {
+            CompressionError.InvalidData => { print(false) },
+            CompressionError.OutputLimitExceeded => { print(true) }
+        }
+    }
+
+    const zlibStream = try! encoding.hexDecode("789cedccc10980301044d156c606ec69740713d064898b60f7a60b2f7bfefc174518a269c0b477d30dc2dec6abeee0e9859b026c86fe689c74afed98878b71af33f428f3dd6ac019a1d116449a69a699669a69a6f9abf90153c1e4d7")
+    const decoded = try! compress.zlibDecompress(zlibStream[:], 2016)
+    var text = ""
+    for (var j = 0; j < 24; j++) { text = text + "the reader decodes a dynamic alphabet and overlapping repeats. another bit pattern! " }
+    print(try! string.fromUtf8(decoded[:]) == text)
+
+    const invalid = try! encoding.hexDecode("789cedccc10980301044d156c606ec69740713d064898b60f7a60b2f7bfefc174518a269c0b477d30dc2dec6abeee0e9859b026c86fe689c74afed98878b71af33f428f3dd6ac019a1d116449a69a699669a69a6f9abf90153c1e4d6")
+    try {
+        compress.zlibDecompress(invalid[:])
+        print(false)
+    } catch (e: CompressionError) {
+        match (e) {
+            CompressionError.InvalidData => { print(true) },
+            CompressionError.OutputLimitExceeded => { print(false) }
+        }
+    }
+}
+
+verify()

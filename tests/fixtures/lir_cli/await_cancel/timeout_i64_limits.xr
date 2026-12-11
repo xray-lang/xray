@@ -2,9 +2,9 @@ import time
 fn result(value: i64) -> i64 { time.sleep(1); return value }
 fn waits() -> i64 { time.sleep(10000); return -20 }
 var minimum = go result(-9223372036854775808)
-print(try Task.timeout(minimum, 10000))
+print(Task.timeout(minimum, 10000))
 var maximum = go result(9223372036854775807)
-print(try Task.timeout(maximum, 10000))
+print(Task.timeout(maximum, 10000))
 var pending = go waits()
 try { print(Task.timeout(pending, 0)) }
 catch(e: Timeout) { print("expired") }

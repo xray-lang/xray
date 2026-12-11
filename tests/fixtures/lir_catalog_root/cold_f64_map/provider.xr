@@ -1,0 +1,92 @@
+export fn orderedRate(value: f64) -> Map<string, f64> {
+    const infinity = f64.tryParse("1e400")!
+    const nan = infinity - infinity
+    const special: Map<string, f64> = {"负零": -0.0, "正无穷": infinity}
+    return {"有限": value, ...special, "负无穷": -infinity, "非数": nan}
+}
+
+export fn emptyRate() -> Map<string, f64> { return Map<string, f64>() }
+
+export fn lookup(rates: Map<string, f64>, key: string) -> f64? { return rates.get(key) }
+
+export fn projected(rates: Map<string, f64>) -> Array<f64> { return rates.values() }
+
+export enum Fault { Stop }
+
+export fn checkedRate(value: f64, stop: bool) throws(Fault) -> Map<string, f64> {
+    if (stop) { throw Fault.Stop }
+    return orderedRate(value)
+}
+
+export fn numericKey(keys: Array<string>, index: i64) throws(Fault) -> string {
+    if (index == 3) { throw Fault.Stop }
+    return keys[index]
+}
+
+export fn collectRates(keys: Array<string>, values: Array<f64>) throws(Fault) -> Map<string, f64> {
+    var rates = Map<string, f64>()
+    var index = 0
+    while (index < 3) {
+        const key = numericKey(keys, index)
+        rates.set(key, values[index])
+        index += 1
+    }
+    return rates
+}
+
+export fn selectedRate(value: f64, selected: bool, stop: bool) throws(Fault) -> Map<string, f64>? {
+    if (stop) { throw Fault.Stop }
+    if (!selected) { return null }
+    const rates: Map<string, f64> = {"chosen": value}
+    return rates
+}
+
+export struct RateSet {
+    label: string
+    required: Map<string, f64>
+    selected: Map<string, f64>?
+}
+
+export fn rateSet(label: string, required: Map<string, f64>, selected: Map<string, f64>?) -> RateSet {
+    return RateSet{label: label, required: required, selected: selected}
+}
+
+export fn packedRates(rates: Map<string, f64>, generation: i64) -> (Map<string, f64>, i64) {
+    return (rates, generation)
+}
+
+export class RateTable {
+    const rates: Map<string, f64>
+
+    init(rates: Map<string, f64>) {
+        this.rates = rates
+    }
+}
+
+export fn rateTable(rates: Map<string, f64>) -> RateTable {
+    return RateTable(rates)
+}
+
+export class RateSelection {
+    const rates: Map<string, f64>?
+
+    init(rates: Map<string, f64>?) {
+        this.rates = rates
+    }
+}
+
+export fn projectedRates(rates: Map<string, f64>?) -> Map<string, f64>? {
+    return RateSelection(rates).rates
+}
+
+export fn samplePacket(values: Array<f64>, generation: i64) -> (Array<f64>, i64) {
+    return (values, generation)
+}
+
+export fn relaySamples(packet: (Array<f64>, i64)) -> (Array<f64>, i64) {
+    return packet
+}
+
+export fn forwardRows(rows: Array<Array<f64>>) -> Array<Array<f64>> {
+    return rows
+}

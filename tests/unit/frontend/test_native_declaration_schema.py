@@ -417,6 +417,7 @@ class StringBuilder {
                              'stdlib/types/coroutine.xr', 'stdlib/types/channel.xr', 'stdlib/types/iterator.xr',
                              'stdlib/types/i64.xr', 'stdlib/types/f64.xr', 'stdlib/types/bool.xr',
                              'stdlib/types/rune.xr', 'stdlib/types/map.xr', 'stdlib/types/set.xr',
+                             'stdlib/types/thread.xr',
                              'stdlib/json/types.xr', 'stdlib/prelude/range.xr', 'stdlib/prelude/stringable.xr',
                              'stdlib/prelude/task_local.xr',
                              'stdlib/prelude/builtin_symbols.def',
@@ -888,9 +889,10 @@ class IoCallableSchemaTests(unittest.TestCase):
         self.assertIn('{"source", "Path", XR_NATIVE_TERM_PATH, false, false, false}', text)
         self.assertIn('{"link", "Path", XR_NATIVE_TERM_PATH, false, false, false}', text)
         self.assertEqual(text.count('{"root", "string", XR_NATIVE_TERM_STRING, false, false, false}'), 2)
-        self.assertIn('"__makeTempDir", "(root: string): string?", "string?"', text)
+        self.assertIn('"__makeTempDir", "(root: string): Path?", "Path?"', text)
         self.assertIn('"__makeTempFile", "(root: string): string?", "string?"', text)
-        self.assertEqual(text.count('1, XR_NATIVE_TERM_NULLABLE_STRING'), 5)
+        self.assertEqual(text.count('1, XR_NATIVE_TERM_NULLABLE_STRING'), 4)
+        self.assertEqual(text.count('1, XR_NATIVE_TERM_NULLABLE_PATH'), 1)
         self.assertIn('"__dirOpen", "(path: Path): i64", "i64"', text)
         self.assertIn('"__dirNext", "(handle: i64): string?", "string?"', text)
         self.assertIn('"__dirClose", "(handle: i64): bool", "bool"', text)

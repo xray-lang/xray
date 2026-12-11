@@ -1,0 +1,17 @@
+0
+true
+false
+ParseError.TypeMismatch
+true
+4.0
+true
+0.125
+ParseError.OutOfRange
+0
+雪
+3
+true
+true
+0
+ParseError.InvalidSyntax
+ParseError.DuplicateField

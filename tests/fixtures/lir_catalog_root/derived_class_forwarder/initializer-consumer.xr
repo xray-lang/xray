@@ -1,0 +1,24 @@
+import {Report, initializedNote, observedTrace, readReport} from "./generic-forward"
+
+print(initializedNote())
+print(observedTrace())
+const explicit = try! readReport<Report>(unknown: JSON.UnknownFields.Reject, text: "{\"note\":null,\"id\":7}")
+print(explicit.note == null)
+print(explicit.id)
+print(observedTrace())
+
+var localTrace = ""
+fn localDefault() -> string {
+    localTrace = localTrace + "d"
+    return "湖"
+}
+
+struct LocalReport {
+    id: i64
+    note: string? = localDefault()
+}
+
+const local: LocalReport = try! readReport("{\"id\":8,\"extra\":null}")
+print(local.note ?? "missing")
+print(localTrace)
+print(observedTrace())

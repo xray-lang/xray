@@ -1,0 +1,18 @@
+fn collect(seed: JSON.Value) -> Array<JSON.Value> {
+    var values: Array<JSON.Value> = []
+    values.push(seed)
+    values.push(JSON.value(values))
+    var i: i64 = 0
+    while (i < 9) {
+        values.push(JSON.value(i))
+        i++
+    }
+    return values
+}
+
+const result = collect(JSON.value<JSON.Object>({"key": JSON.value("雪")}))
+const original = JSON.asArray(result[1])!
+print(len(original))
+print(JSON.asObject(original[0])!["key"])
+print(len(result))
+print(result[10])

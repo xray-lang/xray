@@ -47,6 +47,11 @@
     "stdout": "on=true\n",
     "stderr": ""
   },
+  "align_field_update": {
+    "exit": 0,
+    "stdout": "接続,8\nold,5\nchanged,9\nlocal,7\nchanged,0\nlocal,0\n",
+    "stderr": ""
+  },
   "align_heap": {
     "exit": 0,
     "stdout": "second\n42\n",
@@ -77,6 +82,34 @@
     "exit": 0,
     "stdout": "42\n",
     "stderr": ""
+  },
+  "fixed_fields": {
+    "exit": 0,
+    "stdout": "packet\n1\n250\n255\n65\n71\ntrue\ntrue\n",
+    "stderr": ""
+  },
+  "fixed_field_bounds": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"
+  },
+  "fixed_index_write": {
+    "exit": 0,
+    "stdout": "31\n31\n7\n250\n2\n255\ntrue\n",
+    "stderr": ""
+  },
+  "fixed_index_rebind": {
+    "exit": 0,
+    "stdout": "12\n4\n99\n6\n",
+    "stderr": ""
+  },
+  "fixed_index_bounds": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:3:5-3:5\n"
+  },
+  "fixed_index_immutable": {
+    "source_error": ":3:0: error: assignment requires a mutable binding"
   },
   "align_comptime": {
     "exit": 0,

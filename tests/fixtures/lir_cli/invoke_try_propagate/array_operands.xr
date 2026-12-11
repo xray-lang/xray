@@ -1,0 +1,33 @@
+enum Failure { Invalid }
+
+fn first(values: Array<i64>, fail: bool) throws(Failure) -> i64 {
+    if (fail) { throw Failure.Invalid }
+    return values[0]
+}
+
+class Counter {
+    value: i64
+    init() { this.value = 41 }
+
+    write(values: ref Array<i64>, fail: bool) throws(Failure) {
+        values[0] = this.value
+        if (fail) { throw Failure.Invalid }
+    }
+}
+
+fn verify(fail: bool) {
+    const original = [7]
+    try { print(first(original, fail)) }
+    catch (e: Failure) { print("read rejected") }
+    print(original[0])
+
+    var values = original
+    var counter = Counter()
+    try { counter.write(ref values, fail) }
+    catch (e: Failure) { print("write rejected") }
+    print(values[0])
+    print(original[0])
+}
+
+verify(false)
+verify(true)

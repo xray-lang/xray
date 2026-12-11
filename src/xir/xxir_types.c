@@ -19,6 +19,7 @@
 #include "xxir_type_copy_control.h"
 #include "xxir_class_hierarchy_internal.h"
 #include "xxir_receive_control.h"
+#include "xxir_json_domain.h"
 
 XR_FUNC XrXirCompileLimits xr_xir_compile_default_limits(void) {
     return (XrXirCompileLimits){
@@ -119,6 +120,10 @@ XR_FUNC XrXirType xr_xir_atomic_element(const XrXirTypes *types, XrXirType type)
 XR_FUNC XrXirType xr_xir_task_element(const XrXirTypes *types, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
     return node && node->kind == XR_XIR_TYPE_TASK ? node->element : XR_XIR_UNIT;
+}
+XR_FUNC bool xr_xir_type_is_thread(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    return node && node->kind == XR_XIR_TYPE_TASK && (node->flags & XR_XIR_TASK_THREAD);
 }
 XR_FUNC bool xr_xir_task_parameter_supported(const XrXirTypes *types, XrXirType type) {
     /* Copyable arguments use the same closed executable carriers as results.
@@ -272,6 +277,17 @@ XrXirType xr_xir_cell_element(const XrXirTypes *types, XrXirType type) {
 XrXirType xr_xir_array_element(const XrXirTypes *types, XrXirType type) {
     return type_element(types, type, XR_XIR_TYPE_ARRAY);
 }
+XR_FUNC XrXirType xr_xir_nested_i64_array_element(const XrXirTypes *types, XrXirType type) {
+    XrXirType element = xr_xir_array_element(types, type);
+    if (!xr_xir_type_is_array(types, element)) return XR_XIR_UNIT;
+    XrXirType inner = element;
+    for (uint32_t depth = 0; depth < 128; ++depth) {
+        inner = xr_xir_array_element(types, inner);
+        if (inner == XR_XIR_I64) return element;
+        if (!xr_xir_type_is_array(types, inner)) break;
+    }
+    return XR_XIR_UNIT;
+}
 XR_FUNC XrXirType xr_xir_nullable_element(const XrXirTypes *types, XrXirType type) {
     return type_element(types, type, XR_XIR_TYPE_NULLABLE);
 }
@@ -387,7 +403,9 @@ static XrXirStatus type_payload(const XrXirTypes *types, uint32_t index, XrXirCo
         if ((node->kind==XR_XIR_TYPE_PTR || node->kind==XR_XIR_TYPE_MUT_PTR) &&
             node->element!=XR_XIR_U8) return XR_XIR_BAD_TYPE;
         bool latent=node->kind==XR_XIR_TYPE_TASK || node->kind==XR_XIR_TYPE_ITERATOR;
-        if (node->parameters || node->parameter_count || (!latent && node->result != XR_XIR_UNIT) || node->flags)
+        bool thread=node->kind==XR_XIR_TYPE_TASK && node->flags==XR_XIR_TASK_THREAD;
+        if (node->parameters || node->parameter_count || (!latent && node->result != XR_XIR_UNIT) ||
+            (node->flags && !thread) || (thread && node->result != XR_XIR_NEVER))
             return XR_XIR_BAD_STRUCTURE;
         if (latent && !type_error_component(types,node->result,index)) return XR_XIR_BAD_TYPE;
         const XrXirTypeNode *element = xr_xir_type_node(types, node->element);
@@ -608,6 +626,7 @@ XrXirType xr_xir_operand_type(const XrXirFunction *function, uint32_t value) {
 #include "xxir_nominal_native.inc.c"
 #include "xxir_nominal.inc.c"
 #include "xxir_type_description.inc.c"
+#include "xxir_json_encoding_shape.inc.c"
 #include "xxir_nominal_identity.inc.c"
 #include "xxir_class_hierarchy.inc.c"
 #include "xxir_nominal_layout.inc.c"

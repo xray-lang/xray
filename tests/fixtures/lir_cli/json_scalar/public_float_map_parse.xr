@@ -1,0 +1,48 @@
+fn parse<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(unknown: policy, text: text)
+}
+
+fn reject(text: string, want: JSON.ParseError) {
+    try {
+        const unexpected = parse<Map<string, f64>>(text)
+        print(len(unexpected))
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, want)
+        print(error)
+    }
+}
+
+fn verify() {
+    const direct: Map<string, f64> = try! JSON.parse("{\"雪\":-0,\"positive\":1e-400,\"negative\":-1e-400,\"tiny\":5e-324,\"lower\":9007199254740993,\"upper\":9007199254740995,\"wide\":9223372036854775808,\"maximum\":1.7976931348623157e308}")
+    print(direct.keys()[0])
+    print(direct["雪"])
+    print(direct["positive"])
+    print(direct["negative"])
+    print(direct["tiny"])
+    print(direct["lower"] == 9007199254740992.0)
+    print(direct["upper"] == 9007199254740996.0)
+    print(direct["wide"] > 9.0e18)
+    print(direct["maximum"] == 1.7976931348623157e308)
+
+    reject("{\"first\":7,\"last\":1e309}", JSON.ParseError.OutOfRange)
+    reject("{\"first\":7,\"last\":-1e309}", JSON.ParseError.OutOfRange)
+    reject("{\"first\":7,\"last\":true}", JSON.ParseError.TypeMismatch)
+    reject("{\"first\":7,\"last\":\"0.5\"}", JSON.ParseError.TypeMismatch)
+    reject("{\"first\":7,\"last\":null}", JSON.ParseError.TypeMismatch)
+    reject("[]", JSON.ParseError.TypeMismatch)
+    reject("{\"first\":7,\"last\":1e}", JSON.ParseError.InvalidSyntax)
+    reject("{\"first\":1e309,\"late\":}", JSON.ParseError.InvalidSyntax)
+    reject("{\"a\":1,\"\\u0061\":2}", JSON.ParseError.DuplicateField)
+
+    const missing = try! parse<Map<string, f64>?>(" \tnull\n")
+    const empty: Map<string, f64>? = try! JSON.parse("{}")
+    const present = try! parse<Map<string, f64>?>("{\"found\":-0.25}", JSON.UnknownFields.Ignore)
+    print(missing == null)
+    print(empty != null)
+    print(len(empty!))
+    print(present!["found"])
+    print(direct["雪"])
+}
+verify()

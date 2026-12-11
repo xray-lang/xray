@@ -1,0 +1,51 @@
+import {readMatrix, readOptionalMatrix, findOptionalMatrix, requireMatrix, requireOptionalMatrix}
+    from "./materialized_nested_array_reader"
+
+fn verify(root: JSON.Object) {
+    const document = JSON.value(root)
+    assert(readMatrix(root["badTail"]) == null)
+    assert(readMatrix(root["badRow"]) == null)
+    assert(readMatrix(root["badNumber"]) == null)
+    assert(JSON.decodeObject<Array<Array<i64>>>(root) == null)
+    assert(len(readMatrix(root["empty"])!) == 0)
+    const rows = try! requireMatrix(document, ["rows"])
+    print(len(rows))
+    print(rows[0][1])
+    print(len(rows[1]))
+    print(rows[2][0])
+    const whole = JSON.get<Array<Array<i64>>>(root["rows"], [])!
+    print(whole[0][0])
+
+    const presentNull = readOptionalMatrix(root["nil"])
+    assert(presentNull != null && presentNull! == null)
+    const pathNull = findOptionalMatrix(root, ["nil"])
+    assert(pathNull != null && pathNull! == null)
+    assert(findOptionalMatrix(root, ["absent"]) == null)
+    assert(findOptionalMatrix(root, ["badTail"]) == null)
+    assert((try! requireOptionalMatrix(document, ["nil"])) == null)
+    const optional = try! requireOptionalMatrix(document, ["rows"])
+    print(optional![2][0])
+
+    try {
+        const discarded = requireOptionalMatrix(document, ["badTail"])
+        print(discarded != null)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("bad tail")
+    }
+    try {
+        const discarded = requireMatrix(document, ["rows", -1])
+        print(len(discarded))
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("absent")
+    }
+    assert((try? requireOptionalMatrix(document, ["absent"])) == null)
+    print(rows[0][1])
+    print(optional![0][0])
+    const depth = JSON.decode<Array<Array<Array<i64>>>>(root["deep"])!
+    print(depth[0][1][0])
+    print(depth[1][0][0])
+}
+
+verify(try! JSON.parseObject("{\"rows\":[[1,2],[],[4]],\"badTail\":[[5],[6,true]],\"badRow\":[[5],7],\"badNumber\":[[8],[9.0]],\"nil\":null,\"empty\":[],\"deep\":[[[],[10]],[[11]]]}"))

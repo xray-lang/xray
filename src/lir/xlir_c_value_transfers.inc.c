@@ -570,7 +570,7 @@ XR_FUNC XrLirCStatus xr_lir_emit_c_value_transfers(const XrLirCValueTransfersReq
             break;
         }
     for (size_t i = 0; i < types.count && c_request_poll(&c); ++i)
-        if (types.rows[i].spec.kind == XRT_VALUE_SLICE_I64 || types.rows[i].spec.kind == XRT_VALUE_SLICE_U8) {
+        if (xrt_value_kind_is_window(types.rows[i].spec.kind)) {
             c_text(&c, "#include \"xray_native_window.h\"\n");
             break;
         }

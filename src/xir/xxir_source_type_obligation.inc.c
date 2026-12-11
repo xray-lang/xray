@@ -1,0 +1,401 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://www.xray-lang.org
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xxir_source_type_obligation.inc.c - Where a type obligation failed, and why
+ *
+ * KEY CONCEPT:
+ *   The XIR passes alone decide whether a type is admitted. This file only
+ *   says where and why: it asks the same proof queries again on smaller parts
+ *   of the failed type until it reaches the part that fails on its own, then
+ *   names the requirement and the culprit, as in "Sender<Box> needs a Sendable
+ *   element: class Box does not implement Sendable". A failure it cannot take
+ *   apart keeps the message of the pass that found it.
+ */
+#define SOURCE_OBLIGATION_DEPTH 32u
+typedef struct SourceObligationText { char *bytes; size_t used, capacity; } SourceObligationText;
+/* Truncates instead of failing: a long type name still leaves the reason readable. */
+static int source_obligation_write(void *opaque, const void *bytes, size_t count) {
+    SourceObligationText *text = opaque;
+    size_t room = text->capacity - text->used;
+    if (count > room) count = room;
+    if (count) memcpy(text->bytes + text->used, bytes, count);
+    text->used += count;
+    return 1;
+}
+static void source_obligation_text(XrValueFormatSink sink, const char *text) { (void) xr_value_format_text(sink, text); }
+static void source_obligation_type(SourceContext *ctx, XrValueFormatSink sink, XrXirType type) {
+    source_obligation_text(sink, "`");
+    if (!source_type_text(ctx, sink, type, 0, true)) source_obligation_text(sink, "?");
+    source_obligation_text(sink, "`");
+}
+static bool source_error_bound_failure(SourceContext *ctx, AstNode *node,
+    XrXirType error, XrXirType declared) {
+    char message[sizeof(ctx->diagnostic.message)];
+    SourceObligationText text={message,0,sizeof(message)-1};
+    XrValueFormatSink sink={&text,source_obligation_write};
+    source_obligation_text(sink,
+        "E0331: escaping error exceeds the declared throws type; catch it or declare throws");
+    const XrXirTypeNode *shape=xr_xir_type_node(&ctx->types,error);
+    bool union_type=shape && shape->kind==XR_XIR_TYPE_UNION;
+    uint32_t count=union_type ? shape->parameter_count : 1;
+    const XrXirCallableParameter *members=union_type ? shape->parameters : NULL;
+    bool first=true;
+    for (uint32_t i=0;i<count;++i) {
+        XrXirType member=members ? members[i].type : error;
+        if (xr_xir_error_bound_accepts(&ctx->types,member,declared)) continue;
+        source_obligation_text(sink,first ? " (uncovered: " : " | ");
+        source_obligation_type(ctx,sink,member);
+        first=false;
+    }
+    if (!first) source_obligation_text(sink,")");
+    message[text.used]=0;
+    return source_fail(ctx,node,XR_XIR_BAD_TYPE,message);
+}
+static bool source_obligation_holds(SourceContext *ctx, const XrXirProofContext *proof, XrXirType type, uint32_t markers) {
+    return xr_xir_compile_type_markers_prove(&ctx->compile, proof, type, markers) == XR_XIR_OK;
+}
+static bool source_obligation_use_holds(SourceContext *ctx, const XrXirProofContext *proof, XrXirType type) {
+    return xr_xir_compile_type_use_verify(&ctx->compile, proof, type) == XR_XIR_OK;
+}
+/* The value types inside a non-nominal type, as the Sendable walk reads them. */
+static uint32_t source_obligation_children(const XrXirTypeNode *node, XrXirType *children, uint32_t capacity) {
+    uint32_t count = 0;
+    switch (node->kind) {
+    case XR_XIR_TYPE_TUPLE: case XR_XIR_TYPE_UNION: case XR_XIR_TYPE_DATA_UNION: case XR_XIR_TYPE_CALLABLE:
+        for (uint32_t p = 0; p < node->parameter_count && count < capacity; ++p) children[count++] = node->parameters[p].type;
+        if (node->kind == XR_XIR_TYPE_CALLABLE && count < capacity) children[count++] = node->result;
+        return count;
+    case XR_XIR_TYPE_MAP: case XR_XIR_TYPE_TASK: case XR_XIR_TYPE_ITERATOR:
+        children[count++] = node->element;
+        if (count < capacity) children[count++] = node->result;
+        return count;
+    case XR_XIR_TYPE_NOMINAL:
+        for (uint32_t a = 0; a < node->nominal.argument_count && count < capacity; ++a) children[count++] = node->nominal.arguments[a];
+        return count;
+    default:
+        children[count++] = node->element;
+        return count;
+    }
+}
+static bool source_sendable_culprit(SourceContext *ctx, const XrXirProofContext *proof, XrValueFormatSink sink,
+    XrXirType type, uint32_t depth);
+/* A nominal value is Sendable through its fields; a class only by its explicit promise. */
+static bool source_sendable_nominal(SourceContext *ctx, const XrXirProofContext *proof, XrValueFormatSink sink,
+    XrXirType type, const XrXirTypeNode *node, uint32_t depth) {
+    if (node->nominal.declaration >= ctx->nominals.count) return false;
+    const XrXirNominalDeclaration *d = &ctx->nominals.declarations[node->nominal.declaration];
+    if (d->kind == XR_XIR_NOMINAL_CLASS && !(d->flags & XR_XIR_NOMINAL_SENDABLE)) {
+        source_obligation_text(sink, "class ");
+        source_obligation_type(ctx, sink, type);
+        source_obligation_text(sink, " does not implement Sendable");
+        return true;
+    }
+    uint32_t count = node->nominal.field_count ? node->nominal.field_count : d->parameter_count ? 0 : d->field_count;
+    for (uint32_t f = 0; f < count && d->fields && f < d->field_count; ++f) {
+        XrXirType field = node->nominal.field_count ? node->nominal.fields[f] : d->fields[f].type;
+        bool mutable_field = d->kind == XR_XIR_NOMINAL_CLASS && (d->fields[f].flags & XR_XIR_FIELD_MUTABLE);
+        if (!mutable_field && source_obligation_holds(ctx, proof, field, XR_XIR_CONSTRAINT_SENDABLE)) continue;
+        if (mutable_field) {
+            source_obligation_text(sink, "class ");
+            source_obligation_type(ctx, sink, type);
+            source_obligation_text(sink, " can reassign its field `");
+            (void) xr_value_format_write(sink, d->fields[f].name.bytes, d->fields[f].name.length);
+            source_obligation_text(sink, "`");
+            return true;
+        }
+        source_obligation_text(sink, "in field `");
+        (void) xr_value_format_write(sink, d->fields[f].name.bytes, d->fields[f].name.length);
+        source_obligation_text(sink, "` of ");
+        source_obligation_type(ctx, sink, type);
+        source_obligation_text(sink, ", ");
+        return source_sendable_culprit(ctx, proof, sink, field, depth + 1);
+    }
+    return false;
+}
+/* Writes why type is not Sendable: the innermost part that fails on its own. */
+static bool source_sendable_culprit(SourceContext *ctx, const XrXirProofContext *proof, XrValueFormatSink sink,
+    XrXirType type, uint32_t depth) {
+    if (depth > SOURCE_OBLIGATION_DEPTH) return false;
+    uint32_t id = (uint32_t) type;
+    if (id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT) {
+        source_obligation_text(sink, "type parameter ");
+        source_obligation_type(ctx, sink, type);
+        source_obligation_text(sink, " is not declared Sendable");
+        return true;
+    }
+    const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, type);
+    const char *reason = NULL;
+    if (node) switch (node->kind) {
+    case XR_XIR_TYPE_CALLABLE: reason = " is a function value, which is not Sendable"; break;
+    case XR_XIR_TYPE_CELL: reason = " is a variable captured by reference, which is not Sendable"; break;
+    case XR_XIR_TYPE_SLICE: case XR_XIR_TYPE_MUT_SLICE: case XR_XIR_TYPE_PTR: case XR_XIR_TYPE_MUT_PTR:
+        reason = " borrows storage, which is not Sendable"; break;
+    case XR_XIR_TYPE_ITERATOR: reason = " is an Iterator, which is not Sendable"; break;
+    case XR_XIR_TYPE_ATOMIC: reason = " holds a value other than i64, f64 or bool"; break;
+    case XR_XIR_TYPE_NOMINAL:
+        if (source_sendable_nominal(ctx, proof, sink, type, node, depth)) return true;
+        break;
+    default: {
+        XrXirType children[8];
+        uint32_t count = source_obligation_children(node, children, 8);
+        for (uint32_t c = 0; c < count; ++c)
+            if (!source_obligation_holds(ctx, proof, children[c], XR_XIR_CONSTRAINT_SENDABLE))
+                return source_sendable_culprit(ctx, proof, sink, children[c], depth + 1);
+    }
+    }
+    source_obligation_type(ctx, sink, type);
+    source_obligation_text(sink, reason ? reason : " is not Sendable");
+    return true;
+}
+/* Names the requirement a type use breaks and its culprit, at the innermost
+ * part whose own use fails while every part inside it is admitted. */
+static bool source_type_use_culprit(SourceContext *ctx, const XrXirProofContext *proof, XrValueFormatSink sink,
+    XrXirType type, uint32_t depth) {
+    const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, type);
+    if (!node || depth > SOURCE_OBLIGATION_DEPTH) return false;
+    XrXirType children[8];
+    uint32_t count = source_obligation_children(node, children, 8);
+    for (uint32_t c = 0; c < count; ++c)
+        if (xr_xir_type_node(&ctx->types, children[c]) && !source_obligation_use_holds(ctx, proof, children[c]))
+            return source_type_use_culprit(ctx, proof, sink, children[c], depth + 1);
+    XrXirType subject = XR_XIR_UNIT;
+    const char *need = NULL;
+    if (xr_xir_type_kind_is_channel_endpoint(node->kind)) {
+        need = " needs a Sendable element: "; subject = node->element;
+    } else if (node->kind == XR_XIR_TYPE_TASK) {
+        bool result = !source_obligation_holds(ctx, proof, node->element, XR_XIR_CONSTRAINT_SENDABLE);
+        need = result ? " needs a Sendable result: " : " needs a Sendable error: ";
+        subject = result ? node->element : node->result;
+    } else if (node->kind == XR_XIR_TYPE_NOMINAL && node->nominal.declaration < ctx->nominals.count) {
+        const XrXirNominalDeclaration *d = &ctx->nominals.declarations[node->nominal.declaration];
+        for (uint32_t a = 0; d->constraints && a < node->nominal.argument_count && a < d->parameter_count; ++a) {
+            if (!(d->constraints[a].markers & XR_XIR_CONSTRAINT_SENDABLE) ||
+                source_obligation_holds(ctx, proof, node->nominal.arguments[a], XR_XIR_CONSTRAINT_SENDABLE)) continue;
+            need = " needs Sendable type arguments: ", subject = node->nominal.arguments[a];
+            break;
+        }
+    }
+    if (!need || source_obligation_holds(ctx, proof, subject, XR_XIR_CONSTRAINT_SENDABLE)) return false;
+    source_obligation_type(ctx, sink, type);
+    source_obligation_text(sink, need);
+    return source_sendable_culprit(ctx, proof, sink, subject, 0);
+}
+/* Renders "<lead>: <explanation>", or the explanation alone without a lead,
+ * into message and reports whether the type could be taken apart. markers
+ * selects a marker obligation on the type itself; zero explains a failed
+ * type use. */
+static bool source_obligation_message(SourceContext *ctx, const XrXirProofContext *proof, XrXirType type,
+    uint32_t markers, const char *lead, char *message, size_t capacity) {
+    SourceObligationText text = {message, 0, capacity - 1};
+    XrValueFormatSink sink = {&text, source_obligation_write};
+    if (lead) {
+        source_obligation_text(sink, lead);
+        source_obligation_text(sink, ": ");
+    }
+    size_t prefix = text.used;
+    bool explained = markers == XR_XIR_CONSTRAINT_SENDABLE ? source_sendable_culprit(ctx, proof, sink, type, 0) :
+        !markers && source_type_use_culprit(ctx, proof, sink, type, 0);
+    message[text.used] = 0;
+    return explained && text.used > prefix;
+}
+/* Fails at node, moved to line and column when they are known. */
+static bool source_fail_position(SourceContext *ctx, AstNode *node, int line, int column, XrXirStatus status,
+    const char *message) {
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    source_fail(ctx, node, status, message);
+    if (line > 0) { ctx->diagnostic.line = line; ctx->diagnostic.column = column; }
+    return false;
+}
+/* The written parameter list of a declared function or method. */
+static XrParamNode **source_obligation_params(AstNode *node, uint32_t *count, XrTypeRef **result) {
+    *count = 0; *result = NULL;
+    if (node && node->type == AST_FUNCTION_DECL) {
+        *count = (uint32_t) node->as.function_decl.param_count; *result = node->as.function_decl.return_type;
+        return node->as.function_decl.params;
+    }
+    if (node && node->type == AST_METHOD_DECL) {
+        *count = (uint32_t) node->as.method_decl.param_count; *result = node->as.method_decl.return_type;
+        return node->as.method_decl.params;
+    }
+    return NULL;
+}
+static AstNode *source_obligation_field(SourceName *owner, XrXirLiteral name) {
+    if (!owner || !owner->node || (owner->node->type != AST_CLASS_DECL && owner->node->type != AST_STRUCT_DECL)) return NULL;
+    ClassDeclNode *syntax = owner->node->type == AST_CLASS_DECL ? &owner->node->as.class_decl : &owner->node->as.struct_decl;
+    for (int f = 0; f < syntax->field_count; ++f) {
+        const char *written = syntax->fields[f]->as.field_decl.name;
+        if (written && strlen(written) == name.length && !memcmp(written, name.bytes, name.length)) return syntax->fields[f];
+    }
+    return NULL;
+}
+/* Reports a failed declaration pass at the declaration and part it stopped at. */
+static bool source_declaration_failure(SourceContext *ctx, const XrXirModule *module, const XrXirConstraintSite *site,
+    XrXirStatus status, const char *fallback) {
+    char message[sizeof(ctx->diagnostic.message)];
+    AstNode *node = NULL;
+    int line = 0, column = 0;
+    XrXirProofContext proof = {module, site->owner};
+    const char *lead = site->markers == XR_XIR_CONSTRAINT_SENDABLE ? "a field of a Sendable class must be Sendable" : NULL;
+    if (status != XR_XIR_BAD_TYPE || site->part == XR_XIR_SITE_NONE) return source_fail(ctx, NULL, status, fallback);
+    if (site->owner.kind == XR_XIR_CONTEXT_FUNCTION && site->owner.declaration < ctx->function_count) {
+        uint32_t f = site->owner.declaration, count = 0;
+        XrTypeRef *result = NULL;
+        node = ctx->bodies[f].node; ctx->module = ctx->bodies[f].module;
+        XrParamNode **params = source_obligation_params(node, &count, &result);
+        uint32_t offset = ctx->functions[f].parameter_count > count ? ctx->functions[f].parameter_count - count : 0;
+        if (site->part == XR_XIR_SITE_PARAMETER && params && site->member >= offset) {
+            XrParamNode *param = params[site->member - offset];
+            line = param->type && param->type->line > 0 ? param->type->line : param->line;
+            column = param->type && param->type->line > 0 ? param->type->column : param->column;
+        } else if (site->part == XR_XIR_SITE_RESULT && result) line = result->line, column = result->column;
+    } else if (site->owner.kind == XR_XIR_CONTEXT_NOMINAL && site->owner.declaration < ctx->nominals.count &&
+               ctx->nominal_sources && ctx->nominal_sources[site->owner.declaration]) {
+        SourceName *owner = ctx->nominal_sources[site->owner.declaration];
+        const XrXirNominalDeclaration *d = &ctx->nominals.declarations[site->owner.declaration];
+        node = owner->node; ctx->module = owner->module;
+        if (site->part == XR_XIR_SITE_FIELD && site->member < d->field_count) {
+            AstNode *field = source_obligation_field(owner, d->fields[site->member].name);
+            if (field) node = field;
+        }
+    } else if (site->owner.kind == XR_XIR_CONTEXT_INTERFACE && site->owner.declaration < ctx->interfaces.count &&
+               ctx->interface_sources && ctx->interface_sources[site->owner.declaration]) {
+        node = ctx->interface_sources[site->owner.declaration]->node;
+        ctx->module = ctx->interface_sources[site->owner.declaration]->module;
+    }
+    if (site->part == XR_XIR_SITE_WHOLE && site->owner.kind != XR_XIR_CONTEXT_CLOSED) return source_fail(ctx, node, status, fallback);
+    uint32_t saved = ctx->function;
+    if (site->owner.kind == XR_XIR_CONTEXT_FUNCTION && site->owner.declaration < ctx->function_count)
+        ctx->function = site->owner.declaration;
+    bool explained = source_obligation_message(ctx, &proof, site->type, site->markers, lead, message, sizeof(message));
+    ctx->function = saved;
+    return source_fail_position(ctx, node, line, column, status, explained ? message : fallback);
+}
+/* The first written field whose type the structural check refuses on its
+ * own, reported at the field with the pass's message. */
+static bool source_structure_field(SourceContext *ctx, const XrXirModule *module, XrXirStatus status,
+    const char *fallback) {
+    for (uint32_t n = 0; ctx->nominal_sources && n < ctx->nominals.count; ++n) {
+        SourceName *owner = ctx->nominal_sources[n];
+        const XrXirNominalDeclaration *d = &ctx->nominals.declarations[n];
+        if (!owner || owner->checked_library) continue;
+        for (uint32_t f = 0; f < d->field_count; ++f) {
+            XrXirStatus shape = xr_xir_compile_type_expression_shape(&ctx->compile, module->types, d->fields[f].type,
+                d->parameter_count);
+            if (shape == XR_XIR_OK) continue;
+            AstNode *field = source_obligation_field(owner, d->fields[f].name);
+            ctx->module = owner->module;
+            return source_fail(ctx, field ? field : owner->node, status, fallback);
+        }
+    }
+    return source_fail(ctx, NULL, status, fallback);
+}
+/* A struct or enum that holds itself by value has no finite size. The field
+ * graph locates the cycle; the report points at the field that continues it.
+ * Another structural failure is reported at the field whose type fails, if
+ * one does, with the pass's message. */
+static bool source_structure_failure(SourceContext *ctx, const XrXirModule *module, XrXirStatus status,
+    const char *fallback) {
+    XrXirFieldCycle cycle;
+    if (status != XR_XIR_BAD_TYPE ||
+        xr_xir_compile_nominal_field_cycle(&ctx->compile, module->types, &cycle) != XR_XIR_BAD_TYPE ||
+        cycle.declaration >= ctx->nominals.count || !ctx->nominal_sources || !ctx->nominal_sources[cycle.declaration] ||
+        cycle.field >= ctx->nominals.declarations[cycle.declaration].field_count)
+        return source_structure_field(ctx, module, status, fallback);
+    SourceName *owner = ctx->nominal_sources[cycle.declaration];
+    const XrXirNominalDeclaration *d = &ctx->nominals.declarations[cycle.declaration];
+    XrXirLiteral field = d->fields[cycle.field].name;
+    char message[sizeof(ctx->diagnostic.message)];
+    snprintf(message, sizeof(message), "field `%.*s` makes `%.*s` contain itself by value, so it has no finite size; "
+        "a class field would end the cycle", (int) field.length, (const char *) field.bytes,
+        (int) d->name.length, (const char *) d->name.bytes);
+    AstNode *node = source_obligation_field(owner, field);
+    ctx->module = owner->module;
+    return source_fail(ctx, node ? node : owner->node, status, message);
+}
+/* A module slot whose obligations fail, reported at its declaration. */
+static bool source_slot_failure(SourceContext *ctx, const XrXirModule *module, XrXirStatus status) {
+    for (uint32_t m = 0; m < (uint32_t) ctx->graph->spec_count; ++m) {
+        if (source_owned_checked(&ctx->graph->specs[m])) continue;
+        for (SourceName *name = ctx->names[m]; name; name = name->next) {
+            if (name->kind != SOURCE_SLOT || name->index >= ctx->slot_count || !name->node) continue;
+            uint32_t markers = 0;
+            XrXirStatus slot = xr_xir_compile_slot_constraints_verify(&ctx->compile, module, name->index, &markers);
+            if (slot == XR_XIR_OK) continue;
+            if (slot != XR_XIR_BAD_TYPE) return false;
+            char message[sizeof(ctx->diagnostic.message)];
+            XrXirProofContext closed = {module, {XR_XIR_CONTEXT_CLOSED, 0, 0}};
+            const char *lead = markers ? "a module constant another module imports must be Sendable" : NULL;
+            ctx->module = name->module;
+            if (!source_obligation_message(ctx, &closed, ctx->slots[name->index].type, markers, lead, message, sizeof(message)))
+                return false;
+            source_fail(ctx, name->node, status, message);
+            return true;
+        }
+    }
+    return false;
+}
+/* A spawn whose worker does not carry its values across: the same proofs as
+ * the transfer check, in its order, explaining the first that fails. Leading
+ * worker parameters that the source did not write are captures. */
+static bool source_transfer_message(SourceContext *ctx, const XrXirModule *module, uint32_t callee, bool thread,
+    char *message, size_t capacity) {
+    const XrXirFunction *worker = &ctx->functions[callee];
+    const char *kind = thread ? "Thread" : "Task";
+    char lead[160];
+    XrXirProofContext proof = {module, {XR_XIR_CONTEXT_FUNCTION, callee, 0}};
+    if (!source_obligation_holds(ctx, &proof, worker->result, XR_XIR_CONSTRAINT_SENDABLE))
+        return snprintf(lead, sizeof(lead), "a %s result must be Sendable", kind) > 0 &&
+            source_obligation_message(ctx, &proof, worker->result, XR_XIR_CONSTRAINT_SENDABLE, lead, message, capacity);
+    if (!source_obligation_holds(ctx, &proof, worker->error_type, XR_XIR_CONSTRAINT_SENDABLE))
+        return snprintf(lead, sizeof(lead), "a %s error must be Sendable", kind) > 0 &&
+            source_obligation_message(ctx, &proof, worker->error_type, XR_XIR_CONSTRAINT_SENDABLE, lead, message, capacity);
+    uint32_t count = 0;
+    XrTypeRef *result = NULL;
+    XrParamNode **params = source_obligation_params(ctx->bodies[callee].node, &count, &result);
+    uint32_t offset = worker->parameter_count > count ? worker->parameter_count - count : 0;
+    for (uint32_t p = 0; p < worker->parameter_count; ++p) {
+        if (source_obligation_holds(ctx, &proof, worker->parameters[p], XR_XIR_CONSTRAINT_SENDABLE)) continue;
+        const char *name = params && p >= offset ? params[p - offset]->name : NULL;
+        if (name) snprintf(lead, sizeof(lead), "the %s argument `%s` must be Sendable", kind, name);
+        else snprintf(lead, sizeof(lead), "a value the %s captures must be Sendable", kind);
+        return source_obligation_message(ctx, &proof, worker->parameters[p], XR_XIR_CONSTRAINT_SENDABLE,
+            lead, message, capacity);
+    }
+    return false;
+}
+/* A constructed-XIR check failed for a type. Explains the instruction's own
+ * type at its source point, the spawn whose worker cannot take its values, or
+ * the module slot that fails, and reports true; false leaves the failure to
+ * the general report. */
+static bool source_type_check_failure(SourceContext *ctx, XrXirDiagnostic location, XrXirStatus status) {
+    bool transfer = location.reason == XR_XIR_DIAGNOSTIC_TASK_SENDABLE;
+    if (status != XR_XIR_BAD_TYPE || (location.reason != XR_XIR_DIAGNOSTIC_NONE && !transfer) ||
+        ctx->diagnostic.status != XR_XIR_OK)
+        return false;
+    XrXirDeclarations declarations;
+    XrXirModule module = source_module_view(ctx, &declarations);
+    bool located = location.function != UINT32_MAX || location.block != UINT32_MAX || location.instruction != UINT32_MAX;
+    if (!located) return source_slot_failure(ctx, &module, status);
+    uint32_t f = location.function;
+    if (f >= ctx->function_count || location.instruction >= ctx->functions[f].instruction_count ||
+        !ctx->bodies[f].debug_points) return false;
+    XrXirSourceRange range = ctx->bodies[f].debug_points[location.instruction].range;
+    const XrXirInstruction *op = &ctx->functions[f].instructions[location.instruction];
+    XrXirProofContext proof = {&module, {XR_XIR_CONTEXT_FUNCTION, f, 0}};
+    if (range.line <= 0) return false;
+    if (transfer && (!xr_xir_op_is_spawn(op->op) || (uint64_t) op->immediate >= ctx->function_count)) return false;
+    if (!transfer && source_obligation_use_holds(ctx, &proof, op->type)) return false;
+    char message[sizeof(ctx->diagnostic.message)];
+    uint32_t saved = ctx->function, saved_module = ctx->module;
+    ctx->function = transfer ? (uint32_t) op->immediate : f; ctx->module = range.module;
+    bool explained = transfer ? source_transfer_message(ctx, &module, (uint32_t) op->immediate,
+        xr_xir_type_is_thread(&ctx->types, op->type), message, sizeof(message)) :
+        source_obligation_message(ctx, &proof, op->type, 0, NULL, message, sizeof(message));
+    ctx->function = saved;
+    if (!explained) { ctx->module = saved_module; return false; }
+    source_fail_position(ctx, NULL, range.line, range.column, status, message);
+    return true;
+}

@@ -1,12 +1,282 @@
 import {jsonInteger, jsonNumberEnd} from "./number-decoding"
-import {jsonParseFloatToken} from "./float-decoding"
-import {jsonScalarEnd, jsonValid, jsonWhitespaceEnd} from "./syntax"
+import {jsonFloatOutOfRange, jsonParseFloatToken} from "./float-decoding"
+import {jsonScalarEnd, jsonValid, jsonValueEnd, jsonWhitespaceEnd} from "./syntax"
+import {jsonObjectSelectedFieldTokens} from "./object-field-decoding"
 import {jsonUnquote} from "./string-decoding"
+import {jsonIndexedValue, jsonParseDynamicValue, jsonParseDynamicObject, jsonStrictTokenIndex} from "./dynamic-document"
 
 export fn jsonParseScalarDocument<T: JSON.Decodable>(
     text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject
 ) throws(JSON.ParseError) -> T {
-    return try __jsonReadScalar<T>(text)
+    return __jsonReadScalar<T>(text, unknown)
+}
+
+export fn jsonDecodeIntegerValue(value: JSON.Value) -> i64? {
+    return JSON.decode<i64>(value)
+}
+
+export fn jsonDecodeFloatValue(value: JSON.Value) -> f64? {
+    return JSON.decode<f64>(value)
+}
+
+export fn jsonDecodeBoolValue(value: JSON.Value) -> bool? {
+    return JSON.decode<bool>(value)
+}
+
+export fn jsonDecodeStringValue(value: JSON.Value) -> string? {
+    return JSON.decode<string>(value)
+}
+
+export fn jsonDecodeIntegerValueWithPolicy(value: JSON.Value, unknown: JSON.UnknownFields) -> i64? {
+    return JSON.decode<i64>(value, unknown)
+}
+
+export fn jsonDecodeFloatValueWithPolicy(value: JSON.Value, unknown: JSON.UnknownFields) -> f64? {
+    return JSON.decode<f64>(value, unknown)
+}
+
+export fn jsonDecodeBoolValueWithPolicy(value: JSON.Value, unknown: JSON.UnknownFields) -> bool? {
+    return JSON.decode<bool>(value, unknown)
+}
+
+export fn jsonDecodeStringValueWithPolicy(value: JSON.Value, unknown: JSON.UnknownFields) -> string? {
+    return JSON.decode<string>(value, unknown)
+}
+
+export fn jsonDecodeIntegerArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<i64>? {
+    return JSON.decode<Array<i64>>(value, unknown)
+}
+
+export fn jsonDecodeFloatArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<f64>? {
+    return JSON.decode<Array<f64>>(value, unknown)
+}
+
+export fn jsonDecodeBoolArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<bool>? {
+    return JSON.decode<Array<bool>>(value, unknown)
+}
+
+export fn jsonDecodeStringArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<string>? {
+    return JSON.decode<Array<string>>(value, unknown)
+}
+
+export fn jsonDecodeIntegerMapValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Map<string, i64>? {
+    return JSON.decode<Map<string, i64>>(value, unknown)
+}
+
+export fn jsonDecodeStringMapValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Map<string, string>? {
+    return JSON.decode<Map<string, string>>(value, unknown)
+}
+
+export fn jsonDecodeBoolMapValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Map<string, bool>? {
+    return JSON.decode<Map<string, bool>>(value, unknown)
+}
+
+export fn jsonDecodeFloatMapValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Map<string, f64>? {
+    return JSON.decode<Map<string, f64>>(value, unknown)
+}
+
+export fn jsonDecodeNullableIntegerValue(value: JSON.Value, unknown: JSON.UnknownFields) -> i64?? {
+    return JSON.decode<i64?>(value, unknown)
+}
+
+export fn jsonDecodeNullableFloatValue(value: JSON.Value, unknown: JSON.UnknownFields) -> f64?? {
+    return JSON.decode<f64?>(value, unknown)
+}
+
+export fn jsonDecodeNullableBoolValue(value: JSON.Value, unknown: JSON.UnknownFields) -> bool?? {
+    return JSON.decode<bool?>(value, unknown)
+}
+
+export fn jsonDecodeNullableStringValue(value: JSON.Value, unknown: JSON.UnknownFields) -> string?? {
+    return JSON.decode<string?>(value, unknown)
+}
+
+export fn jsonDecodeNullableIntegerArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<i64>?? {
+    return JSON.decode<Array<i64>?>(value, unknown)
+}
+
+export fn jsonDecodeNullableFloatArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<f64>?? {
+    return JSON.decode<Array<f64>?>(value, unknown)
+}
+
+export fn jsonDecodeNullableBoolArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<bool>?? {
+    return JSON.decode<Array<bool>?>(value, unknown)
+}
+
+export fn jsonDecodeNullableStringArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<string>?? {
+    return JSON.decode<Array<string>?>(value, unknown)
+}
+
+export fn jsonDecodeNullableIntegerMapValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Map<string, i64>?? {
+    return JSON.decode<Map<string, i64>?>(value, unknown)
+}
+
+export fn jsonDecodeNullableStringMapValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Map<string, string>?? {
+    return JSON.decode<Map<string, string>?>(value, unknown)
+}
+
+export fn jsonDecodeNullableBoolMapValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Map<string, bool>?? {
+    return JSON.decode<Map<string, bool>?>(value, unknown)
+}
+
+export fn jsonDecodeNullableFloatMapValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Map<string, f64>?? {
+    return JSON.decode<Map<string, f64>?>(value, unknown)
+}
+
+export fn jsonDecodeValueIdentity(value: JSON.Value, unknown: JSON.UnknownFields) -> JSON.Value? {
+    return JSON.decode<JSON.Value>(value, unknown)
+}
+
+export fn jsonDecodeNullableValueIdentity(value: JSON.Value, unknown: JSON.UnknownFields) -> JSON.Value?? {
+    return JSON.decode<JSON.Value?>(value, unknown)
+}
+
+export fn jsonDecodeObjectValue(value: JSON.Value, unknown: JSON.UnknownFields) -> JSON.Object? {
+    return JSON.decode<JSON.Object>(value, unknown)
+}
+
+export fn jsonDecodeNullableObjectValue(value: JSON.Value, unknown: JSON.UnknownFields) -> JSON.Object?? {
+    return JSON.decode<JSON.Object?>(value, unknown)
+}
+
+export fn jsonDecodeValueArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<JSON.Value>? {
+    return JSON.decode<Array<JSON.Value>>(value, unknown)
+}
+
+export fn jsonDecodeNullableValueArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<JSON.Value>?? {
+    return JSON.decode<Array<JSON.Value>?>(value, unknown)
+}
+
+export fn jsonDecodeIntegerObject(value: JSON.Object, unknown: JSON.UnknownFields) -> i64? {
+    return JSON.decodeObject<i64>(value, unknown)
+}
+
+export fn jsonDecodeNullableIntegerObject(value: JSON.Object, unknown: JSON.UnknownFields) -> i64?? {
+    return JSON.decodeObject<i64?>(value, unknown)
+}
+
+export fn jsonDecodeFloatObject(value: JSON.Object, unknown: JSON.UnknownFields) -> f64? {
+    return JSON.decodeObject<f64>(value, unknown)
+}
+
+export fn jsonDecodeNullableFloatObject(value: JSON.Object, unknown: JSON.UnknownFields) -> f64?? {
+    return JSON.decodeObject<f64?>(value, unknown)
+}
+
+export fn jsonDecodeBoolObject(value: JSON.Object, unknown: JSON.UnknownFields) -> bool? {
+    return JSON.decodeObject<bool>(value, unknown)
+}
+
+export fn jsonDecodeNullableBoolObject(value: JSON.Object, unknown: JSON.UnknownFields) -> bool?? {
+    return JSON.decodeObject<bool?>(value, unknown)
+}
+
+export fn jsonDecodeStringObject(value: JSON.Object, unknown: JSON.UnknownFields) -> string? {
+    return JSON.decodeObject<string>(value, unknown)
+}
+
+export fn jsonDecodeNullableStringObject(value: JSON.Object, unknown: JSON.UnknownFields) -> string?? {
+    return JSON.decodeObject<string?>(value, unknown)
+}
+
+export fn jsonDecodeIntegerArrayObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Array<i64>? {
+    return JSON.decodeObject<Array<i64>>(value, unknown)
+}
+
+export fn jsonDecodeNullableIntegerArrayObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Array<i64>?? {
+    return JSON.decodeObject<Array<i64>?>(value, unknown)
+}
+
+export fn jsonDecodeFloatArrayObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Array<f64>? {
+    return JSON.decodeObject<Array<f64>>(value, unknown)
+}
+
+export fn jsonDecodeNullableFloatArrayObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Array<f64>?? {
+    return JSON.decodeObject<Array<f64>?>(value, unknown)
+}
+
+export fn jsonDecodeBoolArrayObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Array<bool>? {
+    return JSON.decodeObject<Array<bool>>(value, unknown)
+}
+
+export fn jsonDecodeNullableBoolArrayObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Array<bool>?? {
+    return JSON.decodeObject<Array<bool>?>(value, unknown)
+}
+
+export fn jsonDecodeStringArrayObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Array<string>? {
+    return JSON.decodeObject<Array<string>>(value, unknown)
+}
+
+export fn jsonDecodeNullableStringArrayObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Array<string>?? {
+    return JSON.decodeObject<Array<string>?>(value, unknown)
+}
+
+export fn jsonDecodeIntegerMapObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Map<string, i64>? {
+    return JSON.decodeObject<Map<string, i64>>(value, unknown)
+}
+
+export fn jsonDecodeNullableIntegerMapObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Map<string, i64>?? {
+    return JSON.decodeObject<Map<string, i64>?>(value, unknown)
+}
+
+export fn jsonDecodeStringMapObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Map<string, string>? {
+    return JSON.decodeObject<Map<string, string>>(value, unknown)
+}
+
+export fn jsonDecodeNullableStringMapObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Map<string, string>?? {
+    return JSON.decodeObject<Map<string, string>?>(value, unknown)
+}
+
+export fn jsonDecodeBoolMapObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Map<string, bool>? {
+    return JSON.decodeObject<Map<string, bool>>(value, unknown)
+}
+
+export fn jsonDecodeFloatMapObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Map<string, f64>? {
+    return JSON.decodeObject<Map<string, f64>>(value, unknown)
+}
+
+export fn jsonDecodeNullableBoolMapObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Map<string, bool>?? {
+    return JSON.decodeObject<Map<string, bool>?>(value, unknown)
+}
+
+export fn jsonDecodeNullableFloatMapObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Map<string, f64>?? {
+    return JSON.decodeObject<Map<string, f64>?>(value, unknown)
+}
+
+export fn jsonDecodeValueObject(value: JSON.Object, unknown: JSON.UnknownFields) -> JSON.Value? {
+    return JSON.decodeObject<JSON.Value>(value, unknown)
+}
+
+export fn jsonDecodeNullableValueObject(value: JSON.Object, unknown: JSON.UnknownFields) -> JSON.Value?? {
+    return JSON.decodeObject<JSON.Value?>(value, unknown)
+}
+
+export fn jsonDecodeObjectIdentity(value: JSON.Object, unknown: JSON.UnknownFields) -> JSON.Object? {
+    return JSON.decodeObject<JSON.Object>(value, unknown)
+}
+
+export fn jsonDecodeNullableObjectIdentity(value: JSON.Object, unknown: JSON.UnknownFields) -> JSON.Object?? {
+    return JSON.decodeObject<JSON.Object?>(value, unknown)
+}
+
+export fn jsonDecodeValueArrayObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Array<JSON.Value>? {
+    return JSON.decodeObject<Array<JSON.Value>>(value, unknown)
+}
+
+export fn jsonDecodeNullableValueArrayObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Array<JSON.Value>?? {
+    return JSON.decodeObject<Array<JSON.Value>?>(value, unknown)
+}
+
+export fn jsonParseValueDocument(text: string) throws(JSON.ParseError) -> JSON.Value {
+    return jsonParseDynamicValue(text)
+}
+
+export fn jsonParseNullableValueDocument(text: string) throws(JSON.ParseError) -> JSON.Value? {
+    return jsonParseDynamicValue(text)
+}
+
+export fn jsonParseObjectDocument(text: string) throws(JSON.ParseError) -> JSON.Object {
+    return jsonParseDynamicObject(text)
 }
 
 fn jsonDocumentNumberToken(text: string) throws(JSON.ParseError) -> string {
@@ -23,24 +293,27 @@ fn jsonDocumentNumberToken(text: string) throws(JSON.ParseError) -> string {
     throw JSON.ParseError.InvalidSyntax
 }
 
-export fn jsonParseIntegerDocument(text: string) throws(JSON.ParseError) -> i64 {
-    const token = try jsonDocumentNumberToken(text)
-    const value = jsonInteger(token)
-    if (value != null) { return value! }
-
+fn jsonIntegerTokenError(token: string) -> JSON.ParseError {
     // Fractional and exponent spellings are valid JSON numbers of the wrong type.
     const bytes = token.bytes()
     for (var i = 0; i < len(bytes); i++) {
         const byte = bytes[i]
         if (byte == 46 || byte == 69 || byte == 101) {
-            throw JSON.ParseError.TypeMismatch
+            return JSON.ParseError.TypeMismatch
         }
     }
-    throw JSON.ParseError.OutOfRange
+    return JSON.ParseError.OutOfRange
+}
+
+export fn jsonParseIntegerDocument(text: string) throws(JSON.ParseError) -> i64 {
+    const token = jsonDocumentNumberToken(text)
+    const value = jsonInteger(token)
+    if (value != null) { return value! }
+    throw jsonIntegerTokenError(token)
 }
 
 export fn jsonParseFloatDocument(text: string) throws(JSON.ParseError) -> f64 {
-    const token = try jsonDocumentNumberToken(text)
+    const token = jsonDocumentNumberToken(text)
     try {
         return jsonParseFloatToken(token)
     } catch (error: NumberParseError) {
@@ -79,4 +352,349 @@ export fn jsonParseStringDocument(text: string) throws(JSON.ParseError) -> strin
     const decoded = jsonUnquote(token)
     if (decoded == null) { throw JSON.ParseError.InvalidSyntax }
     return decoded!
+}
+
+// Probe only the null token. Each non-null document is parsed by its typed reader.
+export fn jsonIsNullDocument(text: string) -> bool {
+    const bytes = text.copyBytes()
+    const start = jsonWhitespaceEnd(bytes, 0)
+    if (start >= len(bytes) || bytes[start] != 110) { return false }
+    const end = jsonScalarEnd(bytes, start)
+    return end > start && jsonWhitespaceEnd(bytes, end) == len(bytes)
+}
+
+export fn jsonParseNullableObjectDocument(text: string) throws(JSON.ParseError) -> JSON.Object? {
+    if (jsonIsNullDocument(text)) { return null }
+    return jsonParseDynamicObject(text)
+}
+
+export fn jsonParseNullableIntegerDocument(text: string) throws(JSON.ParseError) -> i64? {
+    if (jsonIsNullDocument(text)) { return null }
+    return jsonParseIntegerDocument(text)
+}
+
+export fn jsonParseNullableStringDocument(text: string) throws(JSON.ParseError) -> string? {
+    if (jsonIsNullDocument(text)) { return null }
+    return jsonParseStringDocument(text)
+}
+
+export fn jsonParseNullableBoolDocument(text: string) throws(JSON.ParseError) -> bool? {
+    if (jsonIsNullDocument(text)) { return null }
+    return jsonParseBoolDocument(text)
+}
+
+export fn jsonParseNullableFloatDocument(text: string) throws(JSON.ParseError) -> f64? {
+    if (jsonIsNullDocument(text)) { return null }
+    return jsonParseFloatDocument(text)
+}
+
+fn jsonScalarToken(bytes: Array<u8>, start: i64, end: i64) -> string {
+    return try! string.fromUtf8(bytes[start:end])
+}
+
+export fn jsonParseIntegerMapDocument(text: string) throws(JSON.ParseError) -> Map<string, i64> {
+    const bytes = text.copyBytes()
+    const index = jsonStrictTokenIndex(bytes)
+    return jsonIntegerMapFromIndex(bytes, index, 0)
+}
+
+export fn jsonIntegerMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
+    throws(JSON.ParseError) -> Map<string, i64> {
+    if (bytes[index[root]] != 123) { throw JSON.ParseError.TypeMismatch }
+
+    var result: Map<string, i64> = {}
+    const end = index[root + 2]
+    var entry = root + 3
+    while (entry < end) {
+        const key = jsonUnquote(jsonScalarToken(bytes, index[entry], index[entry + 1]))!
+        const value = entry + 3
+        const marker = bytes[index[value]]
+        if (marker != 45 && (marker < 48 || marker > 57)) { throw JSON.ParseError.TypeMismatch }
+        const token = jsonScalarToken(bytes, index[value], index[value + 1])
+        const integer = jsonInteger(token)
+        if (integer == null) { throw jsonIntegerTokenError(token) }
+        result.set(key, integer!)
+        entry = index[value + 2]
+    }
+    return result
+}
+
+export fn jsonParseStringMapDocument(text: string) throws(JSON.ParseError) -> Map<string, string> {
+    const bytes = text.copyBytes()
+    const index = jsonStrictTokenIndex(bytes)
+    return jsonStringMapFromIndex(bytes, index, 0)
+}
+
+export fn jsonParseNullableStringMapDocument(text: string) throws(JSON.ParseError) -> Map<string, string>? {
+    const bytes = text.copyBytes()
+    const index = jsonStrictTokenIndex(bytes)
+    if (bytes[index[0]] == 110) { return null }
+    return jsonStringMapFromIndex(bytes, index, 0)
+}
+
+export fn jsonStringMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
+    throws(JSON.ParseError) -> Map<string, string> {
+    if (bytes[index[root]] != 123) { throw JSON.ParseError.TypeMismatch }
+
+    var keys: Array<string> = []
+    var values: Array<string> = []
+    const end = index[root + 2]
+    var entry = root + 3
+    while (entry < end) {
+        const value = entry + 3
+        if (bytes[index[value]] != 34) { throw JSON.ParseError.TypeMismatch }
+        keys.push(jsonUnquote(jsonScalarToken(bytes, index[entry], index[entry + 1]))!)
+        values.push(jsonUnquote(jsonScalarToken(bytes, index[value], index[value + 1]))!)
+        entry = index[value + 2]
+    }
+    return __jsonStringMapFromArrays(keys, values)
+}
+
+export fn jsonParseNullableIntegerMapDocument(text: string) throws(JSON.ParseError) -> Map<string, i64>? {
+    if (jsonIsNullDocument(text)) { return null }
+    return jsonParseIntegerMapDocument(text)
+}
+
+export fn jsonParseBoolMapDocument(text: string) throws(JSON.ParseError) -> Map<string, bool> {
+    const bytes = text.copyBytes()
+    const index = jsonStrictTokenIndex(bytes)
+    return jsonBoolMapFromIndex(bytes, index, 0)
+}
+
+export fn jsonParseNullableBoolMapDocument(text: string) throws(JSON.ParseError) -> Map<string, bool>? {
+    const bytes = text.copyBytes()
+    const index = jsonStrictTokenIndex(bytes)
+    if (bytes[index[0]] == 110) { return null }
+    return jsonBoolMapFromIndex(bytes, index, 0)
+}
+
+export fn jsonBoolMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
+    throws(JSON.ParseError) -> Map<string, bool> {
+    if (bytes[index[root]] != 123) { throw JSON.ParseError.TypeMismatch }
+    var result: Map<string, bool> = {}
+    const end = index[root + 2]
+    var entry = root + 3
+    while (entry < end) {
+        const value = entry + 3
+        const marker = bytes[index[value]]
+        if (marker != 116 && marker != 102) { throw JSON.ParseError.TypeMismatch }
+        const key = jsonUnquote(jsonScalarToken(bytes, index[entry], index[entry + 1]))!
+        result.set(key, marker == 116)
+        entry = index[value + 2]
+    }
+    return result
+}
+
+export fn jsonParseFloatMapDocument(text: string) throws(JSON.ParseError) -> Map<string, f64> {
+    const bytes = text.copyBytes()
+    const index = jsonStrictTokenIndex(bytes)
+    return jsonFloatMapFromIndex(bytes, index, 0)
+}
+
+export fn jsonParseNullableFloatMapDocument(text: string) throws(JSON.ParseError) -> Map<string, f64>? {
+    const bytes = text.copyBytes()
+    const index = jsonStrictTokenIndex(bytes)
+    if (bytes[index[0]] == 110) { return null }
+    return jsonFloatMapFromIndex(bytes, index, 0)
+}
+
+export fn jsonFloatMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
+    throws(JSON.ParseError) -> Map<string, f64> {
+    if (bytes[index[root]] != 123) { throw JSON.ParseError.TypeMismatch }
+    var result: Map<string, f64> = {}
+    const end = index[root + 2]
+    var entry = root + 3
+    while (entry < end) {
+        const value = entry + 3
+        const marker = bytes[index[value]]
+        if (marker != 45 && (marker < 48 || marker > 57)) { throw JSON.ParseError.TypeMismatch }
+        const number = f64.tryParse(jsonScalarToken(bytes, index[value], index[value + 1]))
+        if (number == null) { throw JSON.ParseError.InvalidSyntax }
+        if (jsonFloatOutOfRange(number!)) { throw JSON.ParseError.OutOfRange }
+        const key = jsonUnquote(jsonScalarToken(bytes, index[entry], index[entry + 1]))!
+        result.set(key, number!)
+        entry = index[value + 2]
+    }
+    return result
+}
+
+export fn jsonParseValueArrayDocument(text: string) throws(JSON.ParseError) -> Array<JSON.Value> {
+    const bytes = text.copyBytes()
+    const index = jsonStrictTokenIndex(bytes)
+    return jsonValueArrayFromIndex(bytes, index, 0)
+}
+
+export fn jsonParseNullableValueArrayDocument(text: string) throws(JSON.ParseError) -> Array<JSON.Value>? {
+    if (jsonIsNullDocument(text)) { return null }
+    return jsonParseValueArrayDocument(text)
+}
+
+export fn jsonValueArrayFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
+    throws(JSON.ParseError) -> Array<JSON.Value> {
+    if (bytes[index[root]] != 91) { throw JSON.ParseError.TypeMismatch }
+
+    var result: Array<JSON.Value> = []
+    const end = index[root + 2]
+    var entry = root + 3
+    while (entry < end) {
+        const value = jsonIndexedValue(bytes, index, entry)
+        if (value == null) { throw JSON.ParseError.OutOfRange }
+        result.push(value!)
+        entry = index[entry + 2]
+    }
+    return result
+}
+
+fn jsonArrayDocumentSpan(bytes: Array<u8>) -> (i64, i64) {
+    const first = jsonWhitespaceEnd(bytes, 0)
+    var frames: Array<i64> = []
+    const end = jsonValueEnd(bytes, first, ref frames)
+    if (end < 0 || jsonWhitespaceEnd(bytes, end) != len(bytes)) { return (first, -1) }
+    return (first, end)
+}
+
+export fn jsonParseStringArrayDocument(text: string) throws(JSON.ParseError) -> Array<string> {
+    const bytes = text.copyBytes()
+    const span = jsonArrayDocumentSpan(bytes)
+    const first = span.0
+    const end = span.1
+    if (end < 0) { throw JSON.ParseError.InvalidSyntax }
+    if (bytes[first] != 91) { throw JSON.ParseError.TypeMismatch }
+
+    var output: Array<string> = []
+    var start = jsonWhitespaceEnd(bytes, first + 1)
+    while (start < end - 1) {
+        if (bytes[start] != 34) { throw JSON.ParseError.TypeMismatch }
+        const stop = jsonScalarEnd(bytes, start)
+        const value = jsonUnquote(jsonScalarToken(bytes, start, stop))
+        if (value == null) { throw JSON.ParseError.InvalidSyntax }
+        output.push(value!)
+        const delimiter = jsonWhitespaceEnd(bytes, stop)
+        if (delimiter == end - 1) { break }
+        start = jsonWhitespaceEnd(bytes, delimiter + 1)
+    }
+    return output
+}
+
+export fn jsonParseIntegerArrayDocument(text: string) throws(JSON.ParseError) -> Array<i64> {
+    const bytes = text.copyBytes()
+    const span = jsonArrayDocumentSpan(bytes)
+    if (span.1 < 0) { throw JSON.ParseError.InvalidSyntax }
+    if (bytes[span.0] != 91) { throw JSON.ParseError.TypeMismatch }
+
+    var output: Array<i64> = []
+    var start = jsonWhitespaceEnd(bytes, span.0 + 1)
+    while (start < span.1 - 1) {
+        const stop = jsonNumberEnd(bytes, start)
+        if (stop < 0) { throw JSON.ParseError.TypeMismatch }
+        const token = jsonScalarToken(bytes, start, stop)
+        const value = jsonInteger(token)
+        if (value == null) { throw jsonIntegerTokenError(token) }
+        output.push(value!)
+        const delimiter = jsonWhitespaceEnd(bytes, stop)
+        if (delimiter == span.1 - 1) { break }
+        start = jsonWhitespaceEnd(bytes, delimiter + 1)
+    }
+    return output
+}
+
+export fn jsonParseFloatArrayDocument(text: string) throws(JSON.ParseError) -> Array<f64> {
+    const bytes = text.copyBytes()
+    const span = jsonArrayDocumentSpan(bytes)
+    if (span.1 < 0) { throw JSON.ParseError.InvalidSyntax }
+    if (bytes[span.0] != 91) { throw JSON.ParseError.TypeMismatch }
+
+    var output: Array<f64> = []
+    var start = jsonWhitespaceEnd(bytes, span.0 + 1)
+    while (start < span.1 - 1) {
+        const stop = jsonNumberEnd(bytes, start)
+        if (stop < 0) { throw JSON.ParseError.TypeMismatch }
+        const value = f64.tryParse(jsonScalarToken(bytes, start, stop))
+        if (value == null) { throw JSON.ParseError.InvalidSyntax }
+        if (jsonFloatOutOfRange(value!)) { throw JSON.ParseError.OutOfRange }
+        output.push(value!)
+        const delimiter = jsonWhitespaceEnd(bytes, stop)
+        if (delimiter == span.1 - 1) { break }
+        start = jsonWhitespaceEnd(bytes, delimiter + 1)
+    }
+    return output
+}
+
+export fn jsonParseBoolArrayDocument(text: string) throws(JSON.ParseError) -> Array<bool> {
+    const bytes = text.copyBytes()
+    const span = jsonArrayDocumentSpan(bytes)
+    if (span.1 < 0) { throw JSON.ParseError.InvalidSyntax }
+    if (bytes[span.0] != 91) { throw JSON.ParseError.TypeMismatch }
+
+    var output: Array<bool> = []
+    var start = jsonWhitespaceEnd(bytes, span.0 + 1)
+    while (start < span.1 - 1) {
+        const first = bytes[start]
+        if (first != 116 && first != 102) { throw JSON.ParseError.TypeMismatch }
+        const stop = jsonScalarEnd(bytes, start)
+        output.push(first == 116)
+        const delimiter = jsonWhitespaceEnd(bytes, stop)
+        if (delimiter == span.1 - 1) { break }
+        start = jsonWhitespaceEnd(bytes, delimiter + 1)
+    }
+    return output
+}
+
+export fn jsonParseNullableStringArrayDocument(text: string) throws(JSON.ParseError) -> Array<string>? {
+    if (jsonIsNullDocument(text)) { return null }
+    return jsonParseStringArrayDocument(text)
+}
+
+export fn jsonParseNullableIntegerArrayDocument(text: string) throws(JSON.ParseError) -> Array<i64>? {
+    if (jsonIsNullDocument(text)) { return null }
+    return jsonParseIntegerArrayDocument(text)
+}
+
+export fn jsonParseNullableBoolArrayDocument(text: string) throws(JSON.ParseError) -> Array<bool>? {
+    if (jsonIsNullDocument(text)) { return null }
+    return jsonParseBoolArrayDocument(text)
+}
+
+export fn jsonParseNullableFloatArrayDocument(text: string) throws(JSON.ParseError) -> Array<f64>? {
+    if (jsonIsNullDocument(text)) { return null }
+    return jsonParseFloatArrayDocument(text)
+}
+
+export fn jsonParseRecordTokens(text: string, fields: Array<string>, omission: Array<i64>, unknown: JSON.UnknownFields)
+    throws(JSON.ParseError) -> Array<string> {
+    var tokens: Array<string> = []
+    const error = jsonObjectSelectedFieldTokens(text, fields, omission, unknown, ref tokens)
+    if (error != null) { throw error! }
+    return tokens
+}
+
+export fn jsonParseRecordArrayTokens(text: string) throws(JSON.ParseError) -> Array<string> {
+    const bytes = text.copyBytes()
+    const index = jsonStrictTokenIndex(bytes)
+    if (bytes[index[0]] != 91) { throw JSON.ParseError.TypeMismatch }
+    var tokens: Array<string> = []
+    var row = 3
+    while (row < index[2]) {
+        tokens.push(jsonScalarToken(bytes, index[row], index[row + 1]))
+        row = index[row + 2]
+    }
+    return tokens
+}
+
+export fn jsonParseRecordMapTokens(text: string) throws(JSON.ParseError) -> Array<(string, string)> {
+    const bytes = text.copyBytes()
+    const index = jsonStrictTokenIndex(bytes)
+    if (bytes[index[0]] != 123) { throw JSON.ParseError.TypeMismatch }
+
+    var entries: Array<(string, string)> = []
+    const end = index[2]
+    var entry = 3
+    while (entry < end) {
+        const key = jsonUnquote(jsonScalarToken(bytes, index[entry], index[entry + 1]))!
+        const member = entry + 3
+        const token = jsonScalarToken(bytes, index[member], index[member + 1])
+        entries.push((key, token))
+        entry = index[member + 2]
+    }
+    return entries
 }

@@ -109,13 +109,9 @@
       "id": "demos/02-collections/json_processing.xr",
       "path": "demos/02-collections/json_processing.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F10",
-        "first_diagnostic": "demos/02-collections/json_processing.xr:42:1: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/json_processing.txt"
     },
     {
       "id": "demos/02-collections/maps_and_sets.xr",
@@ -214,38 +210,27 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:667:7: error: class field carrier is not implemented"
+        "first_diagnostic": "demos/06-networking/http_server.xr:36:61: error: E0326: Map literal values have different types: string and i64"
       }
     },
     {
       "id": "demos/07-advanced/borrow_span_examples.xr",
       "path": "demos/07-advanced/borrow_span_examples.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/borrow_span_examples.txt",
-      "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/07-advanced/borrow_span_examples.xr:49:4: function parameter type is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/borrow_span_examples.txt"
     },
     {
       "id": "demos/07-advanced/crypto_entropy.xr",
       "path": "demos/07-advanced/crypto_entropy.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
+      "expect": "pass",
+      "exit_code": 0,
       "stdout": "tests/smoke/expected/crypto_entropy.txt",
       "crypto_suite": {
         "schema": 1,
         "catalog": "tests/smoke/expected/crypto-catalog.json"
-      },
-      "gap": {
-        "feature": "Task339 M2",
-        "stage": "crypto-suite",
-        "source": "tests/regression/10_stdlib/1406_crypto_aead.xr",
-        "first_diagnostic": "tests/regression/10_stdlib/1406_crypto_aead.xr:72:4: rethrow of a partly caught error union is not supported by LIR lowering yet",
-        "native_first_diagnostic": "lowering: rethrow of a partly caught error union is not supported by LIR lowering yet"
       }
     },
     {
@@ -268,17 +253,12 @@
       "id": "demos/07-advanced/testing.xr",
       "path": "demos/07-advanced/testing.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
+      "expect": "pass",
+      "exit_code": 0,
       "stdout": "tests/smoke/expected/empty.txt",
       "suite": {
         "schema": 1,
         "catalog": "tests/smoke/expected/testing-catalog.json"
-      },
-      "gap": {
-        "feature": "Task339 M2",
-        "stage": "suite",
-        "first_diagnostic": "demos/07-advanced/testing.xr:63:4: test-role startup with a deadline is not supported by LIR lowering yet"
       }
     },
     {
@@ -346,7 +326,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "error: declaration type obligations failed"
+        "first_diagnostic": "stdlib/cluster/cluster.xr:1528:27: error: name is not an initialized value"
       }
     },
     {
@@ -406,7 +386,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:667:7: error: class field carrier is not implemented"
+        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
       }
     },
     {
@@ -418,7 +398,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:132:15: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
       }
     },
     {
@@ -433,13 +413,9 @@
       "id": "stdlib/log/log.xr",
       "path": "stdlib/log/log.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/log/log.xr:78:12: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "stdlib/math/math.xr",
@@ -466,7 +442,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:132:15: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
       }
     },
     {
@@ -513,13 +489,9 @@
       "id": "stdlib/simd/simd.xr",
       "path": "stdlib/simd/simd.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F09",
-        "first_diagnostic": "stdlib/simd/simd.xr:27:11: error: ref parameter storage does not support a borrowed slice"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "stdlib/sync/sync.xr",
@@ -610,7 +582,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:132:15: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
       }
     },
     {
@@ -697,17 +669,12 @@
       "id": "native:demos/07-advanced/testing.xr",
       "path": "demos/07-advanced/testing.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
+      "expect": "pass",
+      "exit_code": 0,
       "stdout": "tests/smoke/expected/empty.txt",
       "suite": {
         "schema": 1,
         "catalog": "tests/smoke/expected/testing-catalog.json"
-      },
-      "gap": {
-        "feature": "Task339 M2",
-        "stage": "suite",
-        "first_diagnostic": "demos/07-advanced/testing.xr:63:4: test-role startup with a deadline is not supported by LIR lowering yet"
       }
     },
     {
@@ -762,19 +729,12 @@
       "id": "native:demos/07-advanced/crypto_entropy.xr",
       "path": "demos/07-advanced/crypto_entropy.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
+      "expect": "pass",
+      "exit_code": 0,
       "stdout": "tests/smoke/expected/crypto_entropy.txt",
       "crypto_suite": {
         "schema": 1,
         "catalog": "tests/smoke/expected/crypto-catalog.json"
-      },
-      "gap": {
-        "feature": "Task339 M2",
-        "stage": "crypto-suite",
-        "source": "tests/regression/10_stdlib/1406_crypto_aead.xr",
-        "first_diagnostic": "tests/regression/10_stdlib/1406_crypto_aead.xr:72:4: rethrow of a partly caught error union is not supported by LIR lowering yet",
-        "native_first_diagnostic": "lowering: rethrow of a partly caught error union is not supported by LIR lowering yet"
       }
     },
     {
@@ -789,13 +749,9 @@
       "id": "native:demos/07-advanced/borrow_span_examples.xr",
       "path": "demos/07-advanced/borrow_span_examples.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/borrow_span_examples.txt",
-      "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/07-advanced/borrow_span_examples.xr:49:4: function parameter type is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/borrow_span_examples.txt"
     },
     {
       "id": "native:demos/05-concurrency/atomic.xr",
@@ -901,13 +857,9 @@
       "id": "native:demos/02-collections/json_processing.xr",
       "path": "demos/02-collections/json_processing.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F10",
-        "first_diagnostic": "demos/02-collections/json_processing.xr:42:1: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/json_processing.txt"
     },
     {
       "id": "native:demos/03-oop/structs_and_interfaces.xr",
@@ -930,7 +882,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:667:7: error: class field carrier is not implemented"
+        "first_diagnostic": "demos/06-networking/http_server.xr:36:61: error: E0326: Map literal values have different types: string and i64"
       }
     },
     {
@@ -942,7 +894,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "error: declaration type obligations failed"
+        "first_diagnostic": "stdlib/cluster/cluster.xr:1528:27: error: name is not an initialized value"
       }
     },
     {
@@ -954,7 +906,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:667:7: error: class field carrier is not implemented"
+        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
       }
     },
     {
@@ -966,7 +918,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:132:15: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
       }
     },
     {
@@ -981,13 +933,9 @@
       "id": "native:stdlib/log/log.xr",
       "path": "stdlib/log/log.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/log/log.xr:78:12: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "native:stdlib/net/net.xr",
@@ -998,7 +946,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:132:15: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
       }
     },
     {
@@ -1013,13 +961,9 @@
       "id": "native:stdlib/simd/simd.xr",
       "path": "stdlib/simd/simd.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F09",
-        "first_diagnostic": "stdlib/simd/simd.xr:27:11: error: ref parameter storage does not support a borrowed slice"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "native:stdlib/sync/sync.xr",
@@ -1046,7 +990,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:132:15: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
       }
     },
     {

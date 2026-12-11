@@ -1,0 +1,39 @@
+@derive(JSON)
+class Parcel {
+    title: string
+    id: i64
+
+    init(id: i64, title: string) {
+        print("constructor")
+        this.title = title + "!"
+        this.id = id + 1
+    }
+}
+
+fn refuse(text: string, expected: JSON.ParseError) {
+    var caught = false
+    try { JSON.parse<Parcel>(text) }
+    catch (error: JSON.ParseError) {
+        assertEqual(error, expected)
+        print(error)
+        caught = true
+    }
+    assert(caught)
+}
+
+fn verify() {
+    const explicit = try! JSON.parse<Parcel>("{\"id\":7,\"title\":\"雪\"}")
+    print(explicit.title)
+    print(explicit.id)
+    const inferred: Parcel = try! JSON.parse(unknown: JSON.UnknownFields.Ignore,
+        text: "{\"extra\":[{}],\"title\":\"猫\",\"id\":9}")
+    print(inferred.title)
+    print(inferred.id)
+    refuse("{\"title\":\"末\",\"id\":false}", JSON.ParseError.TypeMismatch)
+    refuse("{\"title\":\"末\"}", JSON.ParseError.MissingField)
+    refuse("{\"title\":\"末\",\"id\":3,\"extra\":1}", JSON.ParseError.UnknownField)
+    refuse("{\"title\":\"末\",\"id\":1,\"\\u0069d\":2}", JSON.ParseError.DuplicateField)
+    refuse("{\"title\":\"末\",\"id\":9223372036854775808}", JSON.ParseError.OutOfRange)
+    refuse("{\"title\":\"末\",\"id\":1} trailing", JSON.ParseError.InvalidSyntax)
+}
+verify()

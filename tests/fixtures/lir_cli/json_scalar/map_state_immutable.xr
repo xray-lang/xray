@@ -1,0 +1,2 @@
+const settings: JSON.Object = {"port": 1}
+settings.set("port", 2)

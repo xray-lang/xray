@@ -1,0 +1,29 @@
+export struct Entry {
+    title: string
+    count: i64
+}
+
+export fn ownMap(title: string, count: i64) -> Map<string, Entry> {
+    return {"z": Entry{title: title + "雪", count: count}}
+}
+
+export fn sameMap(rows: Map<string, Entry>) -> Map<string, Entry> {
+    return rows
+}
+
+export enum Fault { Empty }
+
+export fn checkedMap(rows: Map<string, Entry>, fail: bool) throws(Fault) -> Map<string, Entry> {
+    if (fail) { throw Fault.Empty }
+    return rows
+}
+
+export fn chooseMap(rows: Map<string, Entry>, state: i64) throws(Fault) -> Map<string, Entry>? {
+    if (state == 0) { throw Fault.Empty }
+    if (state == 1) { return null }
+    return rows
+}
+
+export fn sameOptional(rows: Map<string, Entry>?) -> Map<string, Entry>? {
+    return rows
+}

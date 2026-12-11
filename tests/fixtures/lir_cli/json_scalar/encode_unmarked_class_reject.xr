@@ -1,0 +1,6 @@
+class Record {
+    label: string
+    init(label: string) { this.label = label }
+}
+fn show() { print(try! JSON.stringify(Record("not derived"))) }
+show()

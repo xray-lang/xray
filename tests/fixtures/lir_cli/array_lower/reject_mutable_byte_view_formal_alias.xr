@@ -1,0 +1,9 @@
+fn writePair(first: MutSlice<u8>, second: MutSlice<u8>) {
+    first[0] = second[0]
+}
+fn verify() {
+    var bytes: Array<u8> = [3, 7]
+    var view: MutSlice<u8> = bytes[:]
+    writePair(view, view)
+}
+verify()

@@ -1,0 +1,41 @@
+var defaults = 0
+
+fn makeNote() -> string {
+    defaults += 1
+    return "湖"
+}
+
+export struct Reading {
+    note: string? = makeNote()
+    amount: f64
+}
+
+export struct Tiny {
+    id: i64
+}
+
+export struct Hidden {
+    private id: i64
+}
+
+export fn observedDefaults() -> i64 { return defaults }
+
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(unknown: policy, text: text)
+}
+
+export fn readDefault<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text)
+}
+
+export fn readingReader(text: string) throws(JSON.ParseError) -> Reading? {
+    return read<Reading?>(text, JSON.UnknownFields.Ignore)
+}
+
+export fn tinyReader(text: string) throws(JSON.ParseError) -> Tiny? {
+    return readDefault<Tiny?>(text)
+}
+
+export fn plainReader(text: string) throws(JSON.ParseError) -> Reading {
+    return readDefault<Reading>(text)
+}

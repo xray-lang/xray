@@ -1,0 +1,32 @@
+import {Batch, defaultCount, read, readBatch, readKnownBatch, readOptions} from "./generic-forward"
+
+fn verify() {
+    const text = "{\"before\":true,\"rows\":{\"岛\":{\"value\":9007199254740997},\"a\":{\"value\":-3,\"label\":\"海\",\"ignored\":[]}},\"limit\":4,\"after\":null}"
+    const parts = readBatch(text, JSON.UnknownFields.Ignore)
+    print(parts.value.rows.keys()[0])
+    print(parts.value.rows["岛"].value)
+    print(parts.value.rows["岛"].label)
+    print(parts.value.rows["a"].label)
+    print(parts.rest.keys()[0])
+    print(parts.rest.keys()[1])
+    const empty = read<Batch>("{\"rows\":{},\"limit\":111}", JSON.UnknownFields.Reject)
+    print(len(empty.value.rows))
+    print(empty.value.limit)
+    print(len(empty.rest))
+    assertEqual(readKnownBatch("{\"rows\":{},\"limit\":7}", JSON.UnknownFields.Reject).value.limit, 7)
+    const generic = read<Batch>("{\"rows\":{\"山\":{\"value\":8}},\"limit\":2}", JSON.UnknownFields.Reject)
+    print(generic.value.rows["山"].value)
+    print(defaultCount())
+
+    const omitted = readOptions("{\"limit\":2,\"keep\":true}")
+    print(omitted.value.rows["岩"].label)
+    print(omitted.value.extra!["岩"].value)
+    print(omitted.rest.keys()[0])
+    const explicitNull = readOptions("{\"rows\":{},\"extra\":null,\"limit\":2}")
+    print(len(explicitNull.value.rows))
+    print(explicitNull.value.extra == null)
+    const present = readOptions("{\"rows\":{},\"extra\":{\"山\":{\"value\":17}},\"limit\":2}")
+    print(present.value.extra!["山"].label)
+    print(defaultCount())
+}
+verify()

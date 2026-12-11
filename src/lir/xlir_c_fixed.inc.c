@@ -13,6 +13,8 @@
  */
 static const char *c_type(const LirC *c, XrLirType type) {
     if (type < XR_LIR_TYPE_COUNT) return c_builtin_type(type);
+    if (xr_lir_local_map_binding_payload(c->request->module, type) ||
+        xr_lir_class_ref_payload(c->request->module, type)) return "XrtPlace";
     uint32_t index = type - XR_LIR_TYPE_COUNT;
     return index < c->constructed_count ? c->constructed_types[index].name : NULL;
 }
@@ -78,5 +80,9 @@ static void c_fixed_instruction(LirC *c, const XrLirInstructionView *v) {
         fixed->shape.count, source);
     c_format(c, "    v%" PRIu32 " = ", v->result);
     c_value(c, v->operands[0]);
-    c_text(c, ".bytes[xrl_index];\n    }\n");
+    if (v->op == XR_LIR_FIXED_ARRAY_UPDATE) {
+        c_format(c, ";\n    v%" PRIu32 ".bytes[xrl_index] = ", v->result);
+        c_value(c, v->operands[2]);
+    } else c_text(c, ".bytes[xrl_index]");
+    c_text(c, ";\n    }\n");
 }

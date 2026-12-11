@@ -1,0 +1,55 @@
+import {Parcel, Notice, observedConstructors, observedDefaults, readTitle, readParcel, readNotice} from "./generic-forward"
+
+var policyCalls = 0
+fn policy() -> JSON.UnknownFields {
+    policyCalls += 1
+    return JSON.UnknownFields.Ignore
+}
+
+fn verify() {
+    const absent = try! JSON.parse<Parcel?>(unknown: policy(), text: " \r\n\tnull ")
+    print(absent == null)
+    print(policyCalls)
+    print(observedConstructors())
+    const present: Parcel? = try! JSON.parse("{\"id\":9,\"title\":\"雪\"}")
+    print(present?.title ?? "missing")
+    print(present?.id ?? 0)
+    print(observedConstructors())
+    print(try! readTitle("null"))
+    try { JSON.parse<Parcel?>("null true") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { JSON.parse<Parcel?>("\"null\"") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { JSON.parse<Parcel?>("{\"id\":9,\"title\":\"late\",\"extra\":true}") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { JSON.parse<Parcel?>("{\"id\":9,\"\\u0069d\":10,\"title\":\"late\"}") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { JSON.parse<Parcel?>("{\"title\":\"no id\"}") }
+    catch (error: JSON.ParseError) { print(error) }
+    print(observedConstructors())
+
+    const missing = try! JSON.parse<Notice?>(" \t null\n ")
+    print(missing == null)
+    print(observedDefaults())
+    const notice = try! JSON.parse<Notice?>("{\"amount\":1e100,\"extra\":true}", JSON.UnknownFields.Ignore)
+    print((notice?.amount ?? 0.0) == 1e100)
+    print(notice?.note ?? "missing")
+    print(observedDefaults())
+    try { JSON.parse<Notice?>("{\"amount\":1e309}") }
+    catch (error: JSON.ParseError) { print(error) }
+    print(observedDefaults())
+
+    const kept = try! readParcel("{\"id\":4,\"title\":\"湾\"}")
+    assert((try! readParcel("null")) == null)
+    assert((try! readNotice("null")) == null)
+    const ownedNotice = try! readNotice("{\"amount\":2.0,\"note\":\"树\"}")
+    try { readParcel("{\"id\":true,\"title\":\"ignored\"}") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { readNotice("{\"note\":\"ignored\"}") }
+    catch (error: JSON.ParseError) { print(error) }
+    print(kept!.title)
+    print(ownedNotice!.note!)
+    print(observedConstructors())
+    print(observedDefaults())
+}
+verify()

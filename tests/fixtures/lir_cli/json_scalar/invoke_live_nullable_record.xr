@@ -1,0 +1,54 @@
+struct Response { text: string; data: JSON.Object }
+fn attempt(text: string) throws(JSON.ParseError) -> JSON.Value {
+    return JSON.parseValue(text)
+}
+fn verify(input: JSON.Object, text: string) {
+    const response = JSON.decodeObject<Response>(input)
+    try {
+        const result = attempt(text)
+        print(result)
+    } catch (err: JSON.ParseError) {
+        assertEqual(err, JSON.ParseError.InvalidSyntax)
+        print("caught")
+    }
+    if (response == null) {
+        print("absent")
+    } else {
+        print(response!.text)
+        print(JSON.value(response!.data))
+    }
+}
+const response: JSON.Object = {"text": "雪", "data": JSON.value<JSON.Object>({"n": 3})}
+verify(response, "4")
+verify(response, "{")
+verify({}, "{")
+
+fn liveOnlyOnSuccess(input: JSON.Object, text: string) {
+    const response = JSON.decodeObject<Response>(input)
+    try {
+        const result = attempt(text)
+        print(result)
+        print(response!.text)
+    } catch (err: JSON.ParseError) {
+        assertEqual(err, JSON.ParseError.InvalidSyntax)
+        print("retired")
+    }
+}
+
+liveOnlyOnSuccess(response, "{")
+liveOnlyOnSuccess(response, "8")
+
+fn verifyNullableString(source: string, text: string) {
+    const decoded = try! JSON.parseValue(source)
+    const name = JSON.get<string>(decoded, ["name"])
+    try { attempt(text) } catch (err: JSON.ParseError) {
+        assertEqual(err, JSON.ParseError.InvalidSyntax)
+        print("caught string")
+    }
+    if (name == null) { print("absent string") }
+    else { print(name!) }
+}
+
+verifyNullableString("{\"name\":\"string owner\"}", "4")
+verifyNullableString("{\"name\":\"string owner\"}", "{")
+verifyNullableString("{}", "{")

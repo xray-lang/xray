@@ -23,6 +23,6 @@ static const char mcp_timed_channel_code[] =
     " const unitExpired=sent(unit.sendTimeout(tick(counter),5))\n"
     " return sentValue*10000+received*100+expired*10+child+unitExpired+counter.load()\n"
     "}\n"
-    "print(try main())\n"
+    "print(main())\n"
     ;
 #endif // MCP_TIMED_CHANNEL_CASES_H

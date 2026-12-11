@@ -25,7 +25,7 @@ var file = path.join(root, path.from("all-bytes.bin"))
 var payload = allBytes()
 
 print(io.writeFileBytes(file, payload))
-var read = io.readFileBytes(file)
+const read = io.readFileBytes(file)
 print(read != null)
 if (read != null) {
     print(len(read))

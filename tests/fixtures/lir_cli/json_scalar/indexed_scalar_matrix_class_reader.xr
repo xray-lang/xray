@@ -1,0 +1,17 @@
+export struct Rows {
+    first: Array<Array<bool>>
+    second: Array<Array<bool>>
+}
+@derive(JSON)
+export class Report {
+    rows: Rows
+    caption: string
+
+    init(caption: string, rows: Rows) {
+        this.rows = rows
+        this.caption = caption
+    }
+}
+export fn read<T: JSON.Decodable>(text: string) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(text)
+}

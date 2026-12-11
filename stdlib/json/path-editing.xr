@@ -1,0 +1,80 @@
+fn jsonPathParents(root: JSON.Value, path: JSON.Path, createParents: bool,
+                   remove: bool) throws(JSON.PathError) -> Array<JSON.Value> {
+    const length = len(path)
+    if (length == 0) { throw JSON.PathError.NotFound }
+    var parents: Array<JSON.Value> = []
+    var current = root
+    for (var step = 0; step < length; step++) {
+        const segment = path[step]
+        const last = step == length - 1
+        parents.push(current)
+        if (segment is string) {
+            const object = JSON.asObject(current)
+            if (object == null) { throw JSON.PathError.NotFound }
+            const exists = object!.containsKey(segment)
+            if (last) {
+                if (remove && !exists) { return [] }
+            } else if (exists) {
+                current = object![segment]
+            } else if (createParents && path[step + 1] is string) {
+                current = JSON.value(Map<string, JSON.Value>())
+            } else {
+                throw JSON.PathError.NotFound
+            }
+        } else {
+            const array = JSON.asArray(current)
+            if (array == null) { throw JSON.PathError.NotFound }
+            if (segment < 0 || segment >= len(array!)) {
+                if (last && remove) { return [] }
+                throw JSON.PathError.NotFound
+            }
+            if (!last) { current = array![segment] }
+        }
+    }
+    return parents
+}
+
+fn jsonReplacePathChild(parent: JSON.Value, path: JSON.Path, step: i64,
+                        updated: JSON.Value, deleteLeaf: bool) -> JSON.Value {
+    const segment = path[step]
+    if (segment is string) {
+        var object = JSON.asObject(parent)!
+        if (deleteLeaf) { object.delete(segment) }
+        else { object.set(segment, updated) }
+        return JSON.value(object)
+    }
+
+    const source = JSON.asArray(parent)!
+    // Build the replacement in index order, preserving other items.
+    var array: Array<JSON.Value> = []
+    for (var i = 0; i < len(source); i++) {
+        if (i != segment) { array.push(source[i]) }
+        else if (!deleteLeaf) { array.push(updated) }
+    }
+    return JSON.value(array)
+}
+
+fn jsonEditPath(root: JSON.Value, path: JSON.Path, value: JSON.Value, createParents: bool,
+                remove: bool) throws(JSON.PathError) -> JSON.Value {
+    const parents = jsonPathParents(root, path, createParents, remove)
+    const length = len(parents)
+    if (length == 0) { return JSON.value<JSON.Value>(null) }
+
+    // Build the replacement from the leaf towards the root after validation.
+    var updated = value
+    for (var step = length - 1; step >= 0; step--) {
+        updated = jsonReplacePathChild(parents[step], path, step, updated, remove && step == length - 1)
+    }
+    return updated
+}
+
+export fn jsonSetPath(root: JSON.Value, path: JSON.Path, value: JSON.Value,
+                      createParents: bool = false) throws(JSON.PathError) -> JSON.Value {
+    return jsonEditPath(root, path, value, createParents, false)
+}
+
+// A successful edit returns an object or array root. JSON null means the
+// final key or index was absent and there is no replacement root.
+export fn jsonRemovePath(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> JSON.Value {
+    return jsonEditPath(root, path, JSON.value<JSON.Value>(null), false, true)
+}

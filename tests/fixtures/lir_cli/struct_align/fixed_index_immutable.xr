@@ -1,0 +1,5 @@
+fn overwrite() {
+    const values: [u8; 4] = [0; 4]
+    values[1] = 31
+}
+overwrite()

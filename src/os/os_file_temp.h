@@ -7,8 +7,8 @@
  * os_file_temp.h - Prepared results before exclusive temporary creation
  *
  * KEY CONCEPT:
- *   Preparation cannot expose a name. Creation retains its actual object until
- *   explicit publication or rollback; cleanup never recreates the operation.
+ *   Preparation cannot expose a name. Each supported action identifies its
+ *   commit point before acquiring resources or creating a node.
  */
 #ifndef XR_OS_FILE_TEMP_H
 #define XR_OS_FILE_TEMP_H
@@ -23,8 +23,14 @@ typedef struct XrOsFileTempRequest {
     XrOsIoStatus (*prepare)(void *context,const char *candidate,size_t length);
 } XrOsFileTempRequest;
 
-/* Capability check performs no allocation, callback, or filesystem change. */
-XR_FUNC bool xr_os_io_temp_available(void);
+typedef enum XrOsFileTempMode {
+    XR_OS_TEMP_UNAVAILABLE,
+    XR_OS_TEMP_OWNED,
+    XR_OS_TEMP_COMMIT_ON_CREATE
+} XrOsFileTempMode;
+
+/* Capability and commit point for this action, without filesystem effects. */
+XR_FUNC XrOsFileTempMode xr_os_io_temp_mode(bool directory);
 
 /* Policy context is the stable allocation owner, not the synchronous request
  * context. It must remain live until finish discharges every owned byte.
@@ -33,13 +39,14 @@ XR_FUNC bool xr_os_io_temp_available(void);
  * Each of at most 32 random candidates is prepared before exclusive creation.
  * Collisions never grant ownership of, truncate or delete an existing node.
  * Output changes only on OK: false means ordinary refusal/no created object;
- * true retains the real new object in owner. Typed failure preserves output.
- * A failed cleanup can also retain owner on failure, so the caller must keep
- * the owner even though no result was published. No failed guest is replayed.
- * Windows opens the real root once and creates relative to its handle. Root
- * path resolution is an observation, not a global namespace transaction.
- * Unix mutation is currently UNSUPPORTED before resource acquisition; this
- * does not change the older independent temporary-directory API. */
+ * true in OWNED mode retains the real new object in owner. Its failed
+ * cleanup can retain owner even though no result was published. Typed failure
+ * preserves output and no failed guest is replayed.
+ * COMMIT_ON_CREATE requires complete receiving admission in prepare. A true
+ * outcome has committed at exclusive creation and needs only infallible
+ * result transfer. No callback, cancellation or new-object cleanup follows
+ * successful creation in this mode. The local parent descriptor is retired.
+ * Root path resolution is an observation, not a namespace transaction. */
 XR_FUNC XrOsIoStatus xr_os_io_temp_directory(const XrOsFileTempRequest *request,
     XrOsFileTempOwner *owner,bool *created);
 XR_FUNC XrOsIoStatus xr_os_io_temp_file(const XrOsFileTempRequest *request,

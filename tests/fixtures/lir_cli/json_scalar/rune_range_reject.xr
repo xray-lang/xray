@@ -1,0 +1,4 @@
+fn show(value: i64) {
+    print(try! JSON.stringify(rune(value)))
+}
+show(55296)

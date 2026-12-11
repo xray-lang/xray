@@ -1,0 +1,32 @@
+import time
+
+final class Gate {
+    private const _busy: Atomic<bool>
+    init(busy: Atomic<bool>) { this._busy = busy }
+
+    private acquire() { this._busy.store(true, Ordering.Release) }
+
+    run() -> i64 {
+        this.acquire()
+        defer { this._busy.store(false, Ordering.Release) }
+        time.sleep(86400000)
+        if (this._busy.load(Ordering.Acquire)) { return 99 }
+        return 97
+    }
+}
+
+fn worker(busy: Atomic<bool>) -> i64 {
+    const gate = Gate(busy)
+    return gate.run()
+}
+
+fn observe() {
+    const busy = Atomic<bool>(false)
+    var task = go worker(busy)
+    while (!busy.load(Ordering.Acquire)) { time.sleep(1) }
+    print(busy.load(Ordering.Acquire))
+    task.cancel()
+    print(task.awaitResult().ordinal)
+    print(busy.load(Ordering.Acquire))
+}
+observe()

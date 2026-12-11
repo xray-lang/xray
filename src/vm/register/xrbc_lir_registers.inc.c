@@ -324,7 +324,7 @@ static bool rbc_lir_place_held_ranges(RbcLirCompiler *c, RbcHeldRange *ranges, u
         uint32_t slot = first;
         while (slot < c->slot_count && ends[slot] >= range->first) ++slot;
         if (slot == budget)
-            return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "held Array views exceed register capacity");
+            return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "borrowed value addresses exceed register capacity");
         if (slot == c->slot_count) ++c->slot_count;
         c->slots[range->value] = slot;
         ends[slot] = range->last;
@@ -332,11 +332,16 @@ static bool rbc_lir_place_held_ranges(RbcLirCompiler *c, RbcHeldRange *ranges, u
     return true;
 }
 
+/* These addresses borrow stable storage and bytecode reads them from bits registers. */
+static bool rbc_lir_resident_borrow(RbcLirCompiler *c, uint32_t value) {
+    return rbc_lir_held(c, value) || rbc_lir_borrowed_field(c, value);
+}
+
 static bool rbc_lir_share_held_slots(RbcLirCompiler *c, uint32_t count, uint32_t budget) {
     size_t words = (size_t)count / 64 + 1;
     size_t blocks = (size_t)c->view.block_count;
     if (blocks > SIZE_MAX / sizeof(uint64_t) / words - 2)
-        return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "held Array view workspace exceeds address space");
+        return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "borrowed value register workspace exceeds address space");
     uint64_t *live = xr_calloc((blocks + 2) * words, sizeof(*live));
     RbcHeldRange *ranges = xr_calloc(count, sizeof(*ranges));
     uint32_t *ordinals = xr_calloc((size_t)c->view.value_count + 1, sizeof(*ordinals));
@@ -344,7 +349,7 @@ static bool rbc_lir_share_held_slots(RbcLirCompiler *c, uint32_t count, uint32_t
     if (ok) {
         uint32_t n = 0;
         for (uint32_t v = 1; v <= c->view.value_count; ++v) {
-            if (c->slots[v] != UINT32_MAX || !rbc_lir_held(c, v)) continue;
+            if (c->slots[v] != UINT32_MAX || !rbc_lir_resident_borrow(c, v)) continue;
             ranges[n].value = v;
             ordinals[v] = ++n;
         }
@@ -352,7 +357,7 @@ static bool rbc_lir_share_held_slots(RbcLirCompiler *c, uint32_t count, uint32_t
         while (rbc_lir_held_live_pass(c, &held)) {}
         rbc_lir_held_ranges(c, &held);
         ok = rbc_lir_place_held_ranges(c, ranges, count, budget);
-    } else rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate held Array view workspace");
+    } else rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate borrowed value register workspace");
     xr_free(ordinals);
     xr_free(ranges);
     xr_free(live);
@@ -362,7 +367,7 @@ static bool rbc_lir_share_held_slots(RbcLirCompiler *c, uint32_t count, uint32_t
 static bool rbc_lir_held_slots(RbcLirCompiler *c, uint32_t *budget) {
     uint32_t count = 0;
     for (uint32_t v = 1; v <= c->view.value_count; ++v)
-        if (c->slots[v] == UINT32_MAX && rbc_lir_held(c, v)) ++count;
+        if (c->slots[v] == UINT32_MAX && rbc_lir_resident_borrow(c, v)) ++count;
     if (!count) return true;
     /* The owner remains in its common home. Reuse only the view registers,
      * outside instruction scratch and the call window. */
@@ -375,7 +380,7 @@ static bool rbc_lir_held_slots(RbcLirCompiler *c, uint32_t *budget) {
         return rbc_lir_share_held_slots(c, count, *budget);
     }
     for (uint32_t v = 1; v <= c->view.value_count; ++v)
-        if (c->slots[v] == UINT32_MAX && rbc_lir_held(c, v)) c->slots[v] = c->slot_count++;
+        if (c->slots[v] == UINT32_MAX && rbc_lir_resident_borrow(c, v)) c->slots[v] = c->slot_count++;
     return true;
 }
 
@@ -414,6 +419,7 @@ static bool rbc_lir_spill_slots(RbcLirCompiler *c, uint32_t window) {
                         !rbc_lir_pin_value(c,i.edges[e].arguments[a],budget)) return false;
             }
             if ((i.op == XR_LIR_MAP_BORROW || i.op == XR_LIR_SET_BORROW || i.op == XR_LIR_ARRAY_BORROW ||
+                i.op == XR_LIR_CLASS_REF_STATE ||
                 xr_lir_string_role(c->input, &i) == XR_LIR_STRING_OP_BORROW_STATE ||
                 xr_lir_string_role(c->input, &i) == XR_LIR_STRING_OP_APPEND_STATE) &&
                 !rbc_lir_pin_value(c, i.operands[0], budget)) return false;
@@ -423,7 +429,7 @@ static bool rbc_lir_spill_slots(RbcLirCompiler *c, uint32_t window) {
     for(uint32_t v=1;v<=c->view.value_count;++v) {
         XrLirType type=rbc_lir_value_type(c,v);
         if(c->slots[v]!=UINT32_MAX ||
-            (!xr_lir_task_handle(type) && type!=XR_LIR_TASK_GROUP && type!=XR_LIR_MAP_STRING_I64_CELL && type!=XR_LIR_MAP_STRING_I64_REF && type!=XR_LIR_SET_I64_CELL && type!=XR_LIR_SET_I64_REF && type!=XR_LIR_STRING_CELL && type!=XR_LIR_ARRAY_CELL && type!=XR_LIR_ARRAY_REF && type!=XR_LIR_STRING_REF &&
+            (!xr_lir_task_handle(type) && type!=XR_LIR_TASK_GROUP && !xr_lir_map_local_cell(c->input, type) && type!=XR_LIR_MAP_STRING_I64_REF && type!=XR_LIR_SET_I64_CELL && type!=XR_LIR_SET_I64_REF && type!=XR_LIR_STRING_CELL && type!=XR_LIR_ARRAY_CELL && type!=XR_LIR_ARRAY_REF && type!=XR_LIR_STRING_REF &&
              type!=XR_LIR_I64_CELL && type!=XR_LIR_STATE && type!=XR_LIR_VIEW_FRAME &&
              type!=XR_LIR_VIEW_CELL && type!=XR_LIR_SLICE_I64 && !rbc_lir_callable_type(c->input, type) &&
              !rbc_lir_captured_cell(c->input, type)))continue;

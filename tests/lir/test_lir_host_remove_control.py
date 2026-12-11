@@ -1,8 +1,9 @@
-"""Check file and empty-directory removal at both host cancellation boundaries."""
+"""Check path mutations at both host cancellation boundaries."""
 import argparse
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import tempfile
 
@@ -33,6 +34,8 @@ def build_native(args, work, source, stdlib):
             command.append("/OPT:NOLLDTAILMERGE")
     else:
         options = ["-DXR_TEST_NATIVE_REMOVE", "-I" + str(work)]
+        if args.tsan:
+            options.append("-fsanitize=thread")
         if args.ubsan:
             if not args.asan:
                 options.append("-fsanitize=undefined")
@@ -42,12 +45,16 @@ def build_native(args, work, source, stdlib):
     return target
 
 
-def check_removal(directory, driver, source, stdlib, operation, mode):
+def check_mutation(directory, driver, source, stdlib, operation, mode):
     directory.mkdir()
-    leaf = directory / "leaf"
+    leaf = directory / ("权限.txt" if operation == "chmod" else "leaf")
     if operation == "rmdir":
         leaf.mkdir()
-    else:
+    elif operation == "symlink":
+        (directory / "target").write_bytes(b"original")
+    elif operation == "rename":
+        (directory / "源文件").write_bytes(b"original\0bytes")
+    elif operation != "mkdir":
         leaf.write_bytes(b"original")
     if mode == "run":
         expected = (b"11\ntrue\n22\n", b"")
@@ -56,13 +63,47 @@ def check_removal(directory, driver, source, stdlib, operation, mode):
         expected = (b"11\n", b"[Uncaught Cancellation] at unknown source\n")
         status = 1
     actual = invoke(directory, [driver, source, stdlib, mode, operation], status=status)
-    assert actual == expected, (operation, mode, driver, actual)
-    if mode == "run":
+    if operation == "chmod" and mode != "run":
+        assert actual[0] == expected[0], (mode, driver, actual)
+        assert actual[1].startswith(b"[Uncaught Cancellation] at "), (mode, driver, actual)
+        separator = rb"\x5c" if os.name == "nt" else b"/"
+        location = separator.join((b"", b"io", b"io.xr:327:57-327:57\n"))
+        assert actual[1].endswith(location), (mode, driver, actual)
+    else:
+        assert actual == expected, (operation, mode, driver, actual)
+    if operation == "chmod":
+        permissions = leaf.stat()
+        if os.name == "nt":
+            readonly = bool(permissions.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY)
+        else:
+            readonly = stat.S_IMODE(permissions.st_mode) == 0o400
+        assert readonly == (mode != "before"), (mode, driver, permissions)
+        assert leaf.read_bytes() == b"original"
+        leaf.chmod(0o600)
+    elif operation == "symlink":
+        if mode == "before":
+            assert not os.path.lexists(leaf), (mode, driver)
+        else:
+            assert leaf.is_symlink() and os.readlink(leaf) == "target", (mode, driver)
+        assert (directory / "target").read_bytes() == b"original", (mode, driver)
+    elif operation == "mkdir":
+        if mode == "before":
+            assert not os.path.lexists(leaf), (mode, driver)
+        else:
+            assert leaf.is_dir() and not list(leaf.iterdir()), (mode, driver)
+    elif operation == "rename":
+        origin = directory / "源文件"
+        if mode in ("before", "destination"):
+            assert origin.read_bytes() == b"original\0bytes" and not os.path.lexists(leaf), (mode, driver)
+        else:
+            assert not os.path.lexists(origin) and leaf.read_bytes() == b"original\0bytes", (mode, driver)
+    elif mode == "run":
         assert not leaf.exists(), (operation, mode, driver)
     elif operation == "rmdir":
         assert leaf.is_dir() and not list(leaf.iterdir()), (operation, mode, driver)
     else:
         assert leaf.read_bytes() == (b"original" if mode == "before" else b"replacement"), (mode, driver)
+    return actual
 
 
 def main():
@@ -74,6 +115,7 @@ def main():
     parser.add_argument("--msvc-runtime", default="MultiThreadedDLL")
     parser.add_argument("--asan", action="store_true")
     parser.add_argument("--ubsan", action="store_true")
+    parser.add_argument("--tsan", action="store_true")
     parser.add_argument("--ubsan-runtime", type=Path)
     parser.add_argument("--lld-no-tail-merge", action="store_true")
     args = parser.parse_args()
@@ -88,14 +130,18 @@ def main():
         observer = source_root / "tests/fixtures/lir_cli/host_path/rmdir_observer.xr"
         with (stdlib / "io/io.xr").open("ab") as module:
             module.write(b"\n" + observer.read_bytes())
-        for operation in ("remove", "rmdir"):
+        for operation in ("remove", "rmdir", "chmod", "symlink", "mkdir", "rename"):
             source = tests / "programs" / ("host-" + operation + "-control.xr")
             case = work / operation
             case.mkdir()
             native = build_native(args, case, source, stdlib)
-            for engine, driver in (("vm", args.driver), ("native", native)):
-                for mode in ("run", "before", "after"):
-                    check_removal(case / (engine + "-" + mode), driver, source, stdlib, operation, mode)
+            modes = ("run", "before", "after")
+            if operation == "rename":
+                modes += ("destination",)
+            for mode in modes:
+                vm = check_mutation(case / ("vm-" + mode), args.driver, source, stdlib, operation, mode)
+                compiled = check_mutation(case / ("native-" + mode), native, source, stdlib, operation, mode)
+                assert vm == compiled, (operation, mode, vm, compiled)
             print(f"{operation}: RBC and emitted C agree on output and filesystem effects before and after cancellation")
 
 

@@ -35,11 +35,12 @@ static bool rbc_aggregate_state_transfer(RbcStringAdmission *s, XrRbcAggregateAc
 }
 
 static bool rbc_nullable_transfer(RbcStringAdmission *s, XrRbcAggregateAccess access) {
-    bool create = access.operation == XR_RBC_NULLABLE_NONE || access.operation == XR_RBC_NULLABLE_SOME;
+    bool direct = access.operation == XR_RBC_NULLABLE_NONE || access.operation == XR_RBC_NULLABLE_IDENTITY;
+    if (direct) { s->aggregates[access.destination] = 1; return true; }
+    bool create = access.operation == XR_RBC_NULLABLE_SOME;
     uint32_t home = create ? access.destination : access.source;
     XrPodType type = s->module->aggregate_types[s->function->aggregate_values[home].type];
     if (!create && !s->aggregates[home]) return false;
-    if (access.operation == XR_RBC_NULLABLE_NONE) { s->aggregates[home] = 1; return true; }
     if (access.operation != XR_RBC_NULLABLE_IS_SOME && type.element >= XR_POD_SCALAR_COUNT) {
         if (create && !s->aggregates[access.source]) return false;
         s->aggregates[access.destination] = 1;
@@ -105,6 +106,7 @@ static bool rbc_aggregate_transfer(RbcStringAdmission *s, uint32_t index) {
     if (access.operation == XR_RBC_FUNCTION_CALL) {
         if (!rbc_function_state(s->state[access.source]) || s->origin[access.source] != access.slot) return false;
         XrRbcCallableType type = s->module->callable_types[access.slot - 1];
+        if (type.error_type) return false;
         for (uint32_t p = 0; p < type.parameter_count; ++p) {
             uint32_t r = access.window + 1 + p;
             XrRbcCallableValue value = type.parameters[p].value;
@@ -142,7 +144,7 @@ static bool rbc_aggregate_transfer(RbcStringAdmission *s, uint32_t index) {
             if (s->state[r] == RBC_STRING_OWNED || s->state[r] == RBC_CELL_OWNED) return false;
         return true;
     }
-    if (access.operation >= XR_RBC_AGGREGATE_STATE_READ)
+    if (access.operation >= XR_RBC_AGGREGATE_STATE_READ && access.operation != XR_RBC_AGGREGATE_UPDATE)
         return rbc_aggregate_state_transfer(s, access);
     for (uint32_t n = 0; n < access.count; ++n) {
         XrRbcArrayLocation operand = s->function->aggregate_operands[access.first + n];
@@ -153,7 +155,7 @@ static bool rbc_aggregate_transfer(RbcStringAdmission *s, uint32_t index) {
         return true;
     }
     if (!s->aggregates[access.source]) return false;
-    if (access.operation == XR_RBC_AGGREGATE_COPY) {
+    if (access.operation == XR_RBC_AGGREGATE_COPY || access.operation == XR_RBC_AGGREGATE_UPDATE) {
         s->aggregates[access.destination] = 1;
     } else if (access.result.spill) {
         s->spills[access.result.index] = (RbcSpillState){0, RBC_BITS};

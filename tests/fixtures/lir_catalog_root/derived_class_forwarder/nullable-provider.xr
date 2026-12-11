@@ -1,0 +1,59 @@
+var trace = ""
+
+export fn recordText(text: string) -> string {
+    trace = trace + "t"
+    return text
+}
+
+export fn observedTrace() -> string {
+    return trace
+}
+
+@derive(JSON)
+export class Item {
+    title: string
+    id: i64
+
+    init(id: i64, title: string) {
+        trace = trace + title
+        this.title = title + "!"
+        this.id = id
+    }
+}
+
+@derive(JSON)
+export class OptionalBatch {
+    first: Item?
+    second: Item?
+    last: Item
+    seal: i64
+
+    init(seal: i64, last: Item, second: Item?, first: Item?) {
+        trace = trace + "z"
+        this.first = first
+        this.second = second
+        this.last = last
+        this.seal = seal
+    }
+}
+
+fn defaultPolicy() -> JSON.UnknownFields {
+    trace = trace + "p"
+    return JSON.UnknownFields.Ignore
+}
+
+fn leaf<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields)
+    throws(JSON.ParseError) -> T {
+    trace = trace + "l"
+    return JSON.parse<T>(text, unknown)
+}
+
+export fn readNested<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields = defaultPolicy())
+    throws(JSON.ParseError) -> T {
+    return leaf<T>(text, unknown)
+}
+
+export fn parseNestedBeforeRetirement(text: string) throws(JSON.ParseError) -> string {
+    const batch = readNested<OptionalBatch>(text)
+    return batch.last.title
+}

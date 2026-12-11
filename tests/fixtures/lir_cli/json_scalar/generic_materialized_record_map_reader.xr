@@ -1,0 +1,41 @@
+var defaults = 0
+
+fn fallback() -> i64 {
+    defaults += 1
+    return defaults + 10
+}
+
+export struct Ticket {
+    label: string
+    rank: i64 = fallback()
+}
+
+export fn defaultCount() -> i64 { return defaults }
+
+fn decodeTicketMap<T: JSON.Decodable>(value: JSON.Value, policy: JSON.UnknownFields) -> T? {
+    return JSON.decode<T>(value: value, unknown: policy)
+}
+
+export fn decodeRows<T: JSON.Decodable>(value: JSON.Value,
+    policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> T? {
+    return decodeTicketMap<T>(value, policy)
+}
+
+export fn decodeObjectRows<T: JSON.Decodable>(value: JSON.Object,
+    policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> T? {
+    return JSON.decodeObject<T>(value, policy)
+}
+
+export fn findRows<Tag, T: JSON.Decodable>(tag: Tag, root: JSON.Value, path: JSON.Path) -> T? {
+    return JSON.get<T>(path: path, root: root)
+}
+
+export fn requireRows<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> T {
+    return JSON.require<T>(root, path)
+}
+
+export fn retained(input: JSON.Value) -> Map<string, Ticket>? {
+    return decodeRows<Map<string, Ticket>>(input)
+}
+
+export fn anchor() -> i64 { return try! JSON.parse<i64>("1") }

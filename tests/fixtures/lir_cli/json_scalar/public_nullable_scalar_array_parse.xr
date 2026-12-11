@@ -1,0 +1,46 @@
+fn read<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text)
+}
+
+fn rejected<T: JSON.Decodable>(text: string, wanted: JSON.ParseError) {
+    try {
+        const unexpected = read<T>(text)
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, wanted)
+        print(error)
+    }
+}
+
+fn verify() {
+    const old: Array<string>? = try! JSON.parse("[\"雪\",\"\\u96ea\"]")
+    const noStrings = try! read<Array<string>?>(" \tnull\n")
+    print(noStrings == null)
+    print(len((try! read<Array<string>?>("[]"))!))
+    print(old![1])
+    rejected<Array<string>?>("{\"wrong\":1}", JSON.ParseError.TypeMismatch)
+    rejected<Array<string>?>("[\"first\",true]", JSON.ParseError.TypeMismatch)
+    rejected<Array<string>?>("null[]", JSON.ParseError.InvalidSyntax)
+    rejected<Array<string>?>("[\"first\",]", JSON.ParseError.InvalidSyntax)
+
+    const integers = try! read<Array<i64>?>("[9007199254740993]")
+    print((try! read<Array<i64>?>("null")) == null)
+    print(len((try! read<Array<i64>?>("[]"))!))
+    print(integers![0])
+    rejected<Array<i64>?>("[1.0]", JSON.ParseError.TypeMismatch)
+
+    const booleans = try! read<Array<bool>?>("[true,false]")
+    print((try! read<Array<bool>?>("null")) == null)
+    print(len((try! read<Array<bool>?>("[]"))!))
+    print(booleans![1])
+    rejected<Array<bool>?>("[1]", JSON.ParseError.TypeMismatch)
+
+    const numbers = try! read<Array<f64>?>("[-1e-400,5e-324]")
+    print((try! read<Array<f64>?>("null")) == null)
+    print(len((try! read<Array<f64>?>("[]"))!))
+    print(numbers![0])
+    print(numbers![1])
+    rejected<Array<f64>?>("[0,1e309]", JSON.ParseError.OutOfRange)
+    print(old![0])
+}
+verify()

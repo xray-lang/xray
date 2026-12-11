@@ -36,16 +36,36 @@ static bool lir_record_identity_valid(const XrLirModule *m, const XrLirRecordIde
         (xr_lir_record_alignment(identity->flags) > XR_ALIGNMENT_LIMIT) ||
         ((identity->argument_count != 0) != (identity->arguments != NULL))) return false;
     if (identity->native_id) {
-        static const char module[] = "stdlib-module-v1:module=2:io:path=8:io/io.xr";
+        const char *module = "stdlib-module-v1:module=2:io:path=8:io/io.xr";
         const char *name;
         switch (identity->native_id) {
+        case XR_NATIVE_DECLARATION_BUFFER_STORAGE:
+            module = XR_NATIVE_BUFFER_STORAGE_MODULE;
+            name = XR_NATIVE_BUFFER_STORAGE_NAME;
+            break;
+        case XR_NATIVE_DECLARATION_BUFFER_MUT_PTR:
+            module = XR_NATIVE_BUFFER_STORAGE_MODULE;
+            name = XR_NATIVE_BUFFER_MUT_PTR_NAME;
+            break;
+        case XR_NATIVE_DECLARATION_BUFFER_PTR:
+            module = XR_NATIVE_BUFFER_STORAGE_MODULE;
+            name = XR_NATIVE_BUFFER_PTR_NAME;
+            break;
         case XR_NATIVE_DECLARATION_FILE_STORAGE: name = "__FileStorage"; break;
         case XR_NATIVE_DECLARATION_FILE_STAT: name = "__FileStat"; break;
+        case XR_NATIVE_DECLARATION_NET_CONN_STORAGE:
+            module = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
+            name = "__NetConnStorage";
+            break;
+        case XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE:
+            module = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
+            name = "__NetListenerStorage";
+            break;
         default: return false;
         }
         if (identity->argument_count ||
-            identity->exported || identity->flags || identity->module_length != sizeof(module) - 1 ||
-            identity->name_length != strlen(name) || memcmp(identity->module, module, sizeof(module) - 1) ||
+            identity->exported || identity->flags || identity->module_length != strlen(module) ||
+            identity->name_length != strlen(name) || memcmp(identity->module, module, identity->module_length) ||
             memcmp(identity->name, name, identity->name_length)) return false;
     }
     for (uint32_t a = 0; a < identity->argument_count; ++a)

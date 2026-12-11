@@ -1,0 +1,19 @@
+import parallel
+
+const entered = Atomic<i64>(0)
+
+nosuspend fn square(i: i64) -> i64 {
+    if (i == 0 || i == 512) {
+        entered.add(1, Ordering.Relaxed)
+        while (entered.load(Ordering.Relaxed) < 2) {}
+    }
+    return i*i
+}
+
+const values = try! parallel.map(0..1024, square, parallel.Options(2))
+print(entered.load(Ordering.Relaxed))
+print(len(values))
+print(values[0])
+print(values[511])
+print(values[512])
+print(values[1023])

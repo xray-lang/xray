@@ -99,6 +99,29 @@ static void invoke_rejects_forged_error(void) {
  * retire the operand before the callee returns. */
 /* SUM_NEW moves its owner operands into the payload; SUM_GET lends a field
  * that stays in its block while the sum is still owned. */
+static void scalar_union_invoke_shape(void) {
+    XrLirModule *module = NULL;
+    OK(xr_lir_module_create(NULL, &module));
+    const XrLirRecordField owned[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_STRING}, {.type=XR_LIR_RUNE},
+        {.type=XR_LIR_I1}, {.type=XR_LIR_F64}};
+    const XrLirRecordField scalar[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_RUNE}};
+    const XrLirRecordField duplicate[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_STRING}};
+    const XrLirSumVariant pair[] = {{.field_count=1}, {.field_begin=1, .field_count=1}};
+    const XrLirSumVariant all[] = {{.field_count=1}, {.field_begin=1, .field_count=1},
+        {.field_begin=2, .field_count=1}, {.field_begin=3, .field_count=1}, {.field_begin=4, .field_count=1}};
+    const XrLirSumVariant empty_arm[] = {{.field_count=1}, {.field_begin=1}};
+    XrLirType owned_union = 0, scalar_union = 0, repeated = 0, missing = 0;
+    OK(xr_lir_sum_type(module, owned, 5, all, 5, &owned_union));
+    OK(xr_lir_sum_type(module, scalar, 2, pair, 2, &scalar_union));
+    OK(xr_lir_sum_type(module, duplicate, 2, pair, 2, &repeated));
+    OK(xr_lir_sum_type(module, owned, 1, empty_arm, 2, &missing));
+    CHECK(xr_lir_invoke_scalar_union(module, owned_union) && xr_lir_invoke_edge_owner_type(module, owned_union));
+    CHECK(xr_lir_invoke_scalar_union(module, scalar_union) && !xr_lir_invoke_edge_owner_type(module, scalar_union));
+    CHECK(!xr_lir_invoke_scalar_union(module, repeated) && !xr_lir_invoke_edge_owner_type(module, repeated));
+    CHECK(!xr_lir_invoke_scalar_union(module, missing) && !xr_lir_invoke_edge_owner_type(module, missing));
+    xr_lir_module_destroy(module);
+}
+
 static void sum_payload_ownership(void) {
     enum { VALID, OPERAND_AFTER_MOVE, BORROW_AFTER_DROP, BORROW_RELEASED, BORROW_ON_EDGE, MOVE_TWICE, MODES };
     static const char *const expected[MODES] = {NULL, "Managed use follows release or precedes ownership",
@@ -1927,6 +1950,22 @@ static void owned_inputs_and_growth(void) {
     xr_lir_module_destroy(m);
 }
 
+static void rune_constant_domain(void) {
+    const uint64_t invalid[] = {UINT64_C(0xd800), UINT64_C(0xdfff),
+        UINT64_C(0x110000), UINT64_C(0x100000041), UINT64_MAX};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction f = test_function(m, "rune", NULL, 0, XR_LIR_RUNE);
+        XrLirBlock entry = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, entry));
+        XrLirValue value = {0};
+        XrLirInstruction literal = {.op=XR_LIR_CONST,.type=XR_LIR_RUNE,.bits=invalid[i]};
+        CHECK(xr_lir_emit_value(m, entry, &literal, &value) == XR_LIR_VERIFY_ERROR && !value.id);
+        xr_lir_module_destroy(m);
+    }
+}
+
 static void constants_and_swap(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
@@ -2447,29 +2486,33 @@ static void frame_string_cells(void) {
             cell=frame_string_cell(m,entry);
             OK(xr_lir_function_parameter(m,f,0,&condition));
         }
-        if(attack==6) {
-            XrLirValue text,new_cell={0};
-            XrLirInstruction read={.op=XR_LIR_CELL_READ,.type=XR_LIR_STRING,.operands=&cell,.operand_count=1};
-            OK(xr_lir_emit_value(m,yes,&read,&text));
-            XrLirInstruction create={.op=XR_LIR_CELL_NEW,.type=XR_LIR_STRING_CELL,.operands=&text,.operand_count=1};
-            CHECK(xr_lir_emit_value(m,yes,&create,&new_cell)!=XR_LIR_OK && !new_cell.id);
-            xr_lir_module_destroy(m);continue;
-        }
         if (attack==3) frame_cell_drop(m,entry,cell);
         XrLirInstruction branch={.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&condition,.operand_count=1,
             .edges={{yes,NULL,0},{no,NULL,0}},.edge_count=2};
         OK(xr_lir_set_terminator(m,entry,&branch));
         for (unsigned arm=0; arm<2; ++arm) {
             XrLirBlock block=arm?no:yes;
-            if (attack!=6 || !arm) frame_cell_read(m,block,cell);
+            frame_cell_read(m,block,cell);
+            if (attack == 6 && !arm) {
+                XrLirValue text, late_cell;
+                XrLirInstruction read = {.op=XR_LIR_CELL_READ,.type=XR_LIR_STRING,.operands=&cell,.operand_count=1};
+                OK(xr_lir_emit_value(m,block,&read,&text));
+                XrLirInstruction create = {.op=XR_LIR_CELL_NEW,.type=XR_LIR_STRING_CELL,.operands=&text,.operand_count=1};
+                OK(xr_lir_emit_value(m,block,&create,&late_cell));
+                XrLirInstruction drop = {.op=XR_LIR_STRING_DROP,.type=XR_LIR_UNIT,.operands=&text,.operand_count=1};
+                OK(xr_lir_emit_effect(m,block,&drop));
+                frame_cell_read(m,block,late_cell);
+                frame_cell_drop(m,block,late_cell);
+            }
             if (!(attack==1 && arm)) frame_cell_drop(m,block,cell);
             if (attack==2 && !arm) frame_cell_drop(m,block,cell);
             if (attack==4 && !arm) frame_cell_read(m,block,cell);
             if (attack==7 && !arm) test_branch(m,block,entry,NULL,0);
             else test_return(m,block,test_constant(m,block,XR_LIR_I64,arm));
         }
-        CHECK(xr_lir_verify(m,NULL)==(attack?XR_LIR_VERIFY_ERROR:XR_LIR_OK));
-        if (!attack) {
+        bool valid = attack == 0 || attack == 6;
+        CHECK(xr_lir_verify(m,NULL)==(valid?XR_LIR_OK:XR_LIR_VERIFY_ERROR));
+        if (valid) {
             OK(xr_lir_module_finish(m,NULL));
             XrLirModule *copy=NULL;OK(xr_lir_rebuild(m,&copy));OK(xr_lir_verify(copy,NULL));xr_lir_module_destroy(copy);
         }
@@ -2595,11 +2638,70 @@ static void task_owner_branches(void) {
     }
 }
 
+/* A Task parameter borrows its caller's owner: the callee may await it and
+ * pass it on, but never retires it, and only a raise that leaves the handle
+ * with that owner may take it. */
+static void task_owner_borrowed(void) {
+    enum { AWAIT, PASS, RELEASE, RAISE_BORROWED, RAISE_UNMARKED, RAISE_LOCAL_MARKED };
+    for (unsigned variant = AWAIT; variant <= RAISE_LOCAL_MARKED; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction worker = test_function(m, "worker", NULL, 0, XR_LIR_I64);
+        XrLirBlock body = test_block(m, worker, NULL, 0);
+        OK(xr_lir_set_entry(m, worker, body));
+        test_return(m, body, test_constant(m, body, XR_LIR_I64, 1));
+        XrLirType handle = XR_LIR_TASK_I64;
+        XrLirFunction reader = test_function(m, "reader", &handle, 1, XR_LIR_I64);
+        XrLirBlock entry = test_block(m, reader, NULL, 0);
+        OK(xr_lir_set_entry(m, reader, entry));
+        XrLirValue task;
+        OK(xr_lir_function_parameter(m, reader, 0, &task));
+        if (variant == RAISE_LOCAL_MARKED) {
+            XrLirInstruction spawn = {.op=XR_LIR_GO, .type=XR_LIR_TASK_I64, .callee=worker};
+            OK(xr_lir_emit_value(m, entry, &spawn, &task));
+        }
+        if (variant >= RAISE_BORROWED) {
+            XrLirInstruction raise = {.op=XR_LIR_TASK_AWAIT_RAISE, .type=XR_LIR_UNIT, .operands=&task,
+                .operand_count=1, .bits=variant == RAISE_UNMARKED ? 0u : (uint32_t)XR_LIR_AWAIT_BORROWED};
+            CHECK(xr_lir_set_terminator(m, entry, &raise) == (variant == RAISE_BORROWED ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
+            xr_lir_module_destroy(m);
+            continue;
+        }
+        XrLirValue result;
+        if (variant == PASS) {
+            XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_I64, .callee=reader, .operands=&task, .operand_count=1};
+            OK(xr_lir_emit_value(m, entry, &call, &result));
+            test_return(m, entry, result);
+        } else {
+            if (variant == RELEASE) {
+                XrLirInstruction release = {.op=XR_LIR_TASK_RELEASE, .type=XR_LIR_UNIT, .operands=&task, .operand_count=1};
+                OK(xr_lir_emit_effect(m, entry, &release));
+            }
+            XrLirType received = XR_LIR_I64;
+            XrLirBlock next = test_block(m, reader, &received, 1);
+            XrLirInstruction await = {.op=XR_LIR_TASK_AWAIT, .type=XR_LIR_I64, .operands=&task, .operand_count=1,
+                .edges={{.target=next}}, .edge_count=1};
+            OK(xr_lir_set_terminator(m, entry, &await));
+            OK(xr_lir_block_parameter(m, next, 0, &result));
+            test_return(m, next, result);
+        }
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
+        if (variant == RELEASE) {
+            CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "borrowed task handle cannot be retired or stored"));
+        } else CHECK(status == XR_LIR_OK);
+        xr_lir_module_destroy(m);
+    }
+}
+
 int main(void) {
     task_owner_protocol();
     task_owner_branches();
+    task_owner_borrowed();
     range_catalog_receivers();
     callable_type_owners();
+    throwing_callable_type_identity();
+    throwing_callable_type_rejections();
     callable_type_rejections();
     nullable_array_callable_shapes();
     callable_parameter_contracts();
@@ -2636,6 +2738,7 @@ int main(void) {
     invoke_rejects_forged_error();
     invoke_must_forward_its_received_error();
     invoke_forwards_local_owner_operands();
+    scalar_union_invoke_shape();
     sum_payload_ownership();
     sum_field_take();
     discarded_managed_error_is_released_once();
@@ -2657,6 +2760,7 @@ int main(void) {
     graph_edges();
     owned_inputs_and_growth();
     constants_and_swap();
+    rune_constant_domain();
     intrinsic_and_float();
     intrinsic_query_and_transfer();
     first_failure_diagnostic();

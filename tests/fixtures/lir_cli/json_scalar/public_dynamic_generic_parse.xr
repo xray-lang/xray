@@ -1,0 +1,23 @@
+fn verify() {
+    print(try! JSON.parse<JSON.Value>(" null "))
+    print(try! JSON.parse<JSON.Value>("[{\"猫\":1},false]"))
+    const object = try! JSON.parse<Map<string, JSON.Value>>(
+        "{\"猫\":[true,null]}", JSON.UnknownFields.Ignore)
+    print(object["猫"]!)
+    try {
+        const wrong = JSON.parse<JSON.Object>("[1]")
+    } catch (error: JSON.ParseError) {
+        print(error == JSON.ParseError.TypeMismatch)
+    }
+    try {
+        const duplicate = JSON.parse<JSON.Value>("{\"a\":1,\"\\u0061\":2}")
+    } catch (error: JSON.ParseError) {
+        print(error == JSON.ParseError.DuplicateField)
+    }
+    try {
+        const overflow = JSON.parse<JSON.Value>("1e800")
+    } catch (error: JSON.ParseError) {
+        print(error == JSON.ParseError.OutOfRange)
+    }
+}
+verify()

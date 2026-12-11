@@ -1,0 +1,16 @@
+class Holder {
+    items: Array<i64>
+
+    init() {
+        this.items = []
+    }
+}
+
+fn replaceAndRead(holder: ref Holder, index: i64) -> i64 {
+    holder = Holder()
+    holder.items = [9]
+    return holder.items[index]
+}
+
+var holder = Holder()
+print(replaceAndRead(ref holder, 3))

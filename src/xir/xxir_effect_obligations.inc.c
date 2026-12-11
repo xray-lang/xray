@@ -13,6 +13,7 @@
 #include "xxir_class_method_internal.h"
 #include "xxir_implementation.h"
 #include "xxir_callable_root_obligations.inc.c"
+#include "xxir_parallel_obligations.inc.c"
 /* The Source entry follows its synchronous access callback. Raw and external
  * collectors complete the same access admission using their fresh owner. */
 typedef enum EffectDeclarationAdmission {
@@ -214,7 +215,8 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
         for (uint32_t i = 0; i < module->functions[f].instruction_count; ++i) {
 
             XrXirOp op = module->functions[f].instructions[i].op;
-            if (xr_xir_op_is_spawn(op) || op == XR_XIR_TASK_AWAIT || op==XR_XIR_TASK_AWAIT_RESULT || op == XR_XIR_TASK_TIMEOUT ||
+            if (xr_xir_op_is_spawn(op) || xir_parallel_range_call(module, &module->functions[f].instructions[i]) ||
+                op == XR_XIR_TASK_AWAIT || op==XR_XIR_TASK_AWAIT_RESULT || op == XR_XIR_TASK_TIMEOUT ||
                 op == XR_XIR_FUNCTION_REF || op == XR_XIR_CLASS_METHOD_REF ||
                 op==XR_XIR_GENERATOR_NEW || op==XR_XIR_ITERATOR_HAS_NEXT || (op==XR_XIR_ITERATOR_NEXT || op==XR_XIR_ITERATOR_NTH || op==XR_XIR_ITERATOR_CLOSE) ||
                 (module->declarations->slot_count && (op==XR_XIR_CALL || op==XR_XIR_INVOKE ||
@@ -248,16 +250,35 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
         for (uint32_t i = 0; status == XR_XIR_OK && i < function->instruction_count; ++i) {
 
             const XrXirInstruction *op = &function->instructions[i];
+            if (xir_parallel_range_call(module, op)) {
+                XrXirDiagnosticReason reason = XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK;
+                if (op->op == XR_XIR_FUNCTION_REF) {
+                    reason = XR_XIR_DIAGNOSTIC_PARALLEL_DIRECT;
+                    status = XR_XIR_BAD_TYPE;
+                } else status = xir_parallel_callback(remaining, module, facts, f, op, &reason);
+                if (status != XR_XIR_OK) *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i, reason};
+                continue;
+            }
             if (!xr_xir_op_is_spawn(op->op)) continue;
             XrXirRootEffects root = {0};
             if (!xr_xir_op_is_main_spawn(op->op))
-                status = xir_effects_spawn_read(remaining, facts, f, i, &root);
+                status = xir_effects_spawn_read(remaining, facts, f, i, xr_xir_op_is_pinned_spawn(op->op), &root);
             XrXirDiagnosticReason reason = XR_XIR_DIAGNOSTIC_NONE;
             if (status == XR_XIR_BAD_TYPE) {
                 if (root.requires_root) reason = XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED;
                 else if (root.unresolved) reason = XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED;
+                else if (root.requires_pinned) reason = XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED;
             }
             if (status == XR_XIR_OK) status = xir_compile_worker_error_verify(remaining,module,(uint32_t)op->immediate);
+            /* A thread's body runs on its own OS thread to its end. */
+            if (status == XR_XIR_OK && xr_xir_type_is_thread(module->types, op->type)) {
+                XrXirEffectFacts body = xir_effects_declaration_read(remaining, facts, (uint32_t)op->immediate, NULL);
+                status = body.status;
+                if (status == XR_XIR_OK && body.control.suspend != XR_XIR_EFFECT_NONE) {
+                    status = XR_XIR_BAD_TYPE;
+                    reason = XR_XIR_DIAGNOSTIC_THREAD_SUSPEND;
+                }
+            }
             if (status != XR_XIR_OK) *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i, reason};
         }
     }

@@ -1,0 +1,55 @@
+import {defaultsRun, findReport, readObject, readReport, requireReport} from "./generic-forward"
+
+fn reject(root: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
+    try {
+        const bad = requireReport(root, path)
+        print(bad.tail)
+        assert(false)
+    } catch (error: JSON.PathError) {
+        print(error == expected)
+    }
+}
+
+fn verify(doc: JSON.Object) {
+    const root = JSON.value(doc)
+    print(readReport(doc["badTail"]) == null)
+    print(readReport(doc["badRow"]) == null)
+    print(readReport(doc["badNull"]) == null)
+    print(readObject(JSON.asObject(doc["extra"])!) == null)
+    print(findReport(root, ["absent"]) == null)
+    reject(root, ["badTail"], JSON.PathError.TypeMismatch)
+    reject(root, ["absent"], JSON.PathError.NotFound)
+    reject(root, ["nil"], JSON.PathError.TypeMismatch)
+    print(defaultsRun())
+
+    const omitted = readReport(doc["omitted"])!
+    print(omitted.maybe == null)
+    print(omitted.entries["default"].count)
+    print(omitted.preferred!["chosen"].count)
+    print(defaultsRun())
+
+    const explicitNull = findReport(root, ["explicitNull"])!
+    print(explicitNull.maybe == null)
+    print(explicitNull.preferred == null)
+    print(len(explicitNull.entries.keys()))
+    print(defaultsRun())
+
+    const supplied = try! requireReport(root, ["supplied"])
+    const keys = supplied.maybe!.keys()
+    print(keys[0])
+    print(keys[1])
+    print(supplied.maybe!["z"].label)
+    print(supplied.maybe!["a"].label)
+    print(supplied.entries["after"].count)
+    print(supplied.preferred!["early"].count)
+    print(supplied.tail)
+    print(defaultsRun())
+
+    reject(root, ["badRow"], JSON.PathError.TypeMismatch)
+    const allowed = readObject(JSON.asObject(doc["extra"])!, JSON.UnknownFields.Ignore)!
+    print(allowed.maybe!["z"].count)
+    print(supplied.maybe!["z"].count)
+    print(defaultsRun())
+}
+
+verify(try! JSON.parseObject("{\"badTail\":{\"maybe\":{\"z\":{\"count\":1}},\"entries\":{\"a\":{\"count\":1}},\"tail\":false},\"badRow\":{\"entries\":{\"z\":{\"count\":1},\"a\":{\"count\":false}},\"tail\":2},\"badNull\":{\"entries\":null,\"tail\":2},\"extra\":{\"maybe\":{\"z\":{\"count\":11,\"ignored\":0}},\"entries\":{},\"preferred\":null,\"tail\":2,\"ignored\":1},\"omitted\":{\"tail\":2},\"explicitNull\":{\"maybe\":null,\"entries\":{},\"preferred\":null,\"tail\":2},\"supplied\":{\"maybe\":{\"z\":{\"count\":14},\"a\":{\"count\":25,\"label\":\"松\"}},\"entries\":{\"after\":{\"count\":32}},\"preferred\":{\"early\":{\"count\":17}},\"tail\":8},\"nil\":null}"))

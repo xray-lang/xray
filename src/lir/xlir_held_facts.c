@@ -77,6 +77,14 @@ static bool held_constant(const Held *c, uint32_t value, int64_t *out) {
     return true;
 }
 
+/* The operation of a plain Array intrinsic, or zero for anything else. */
+static int held_plain(const Held *c, const XrLirInstructionView *v) {
+    if (v->op != XR_LIR_CALL_INTRINSIC) return 0;
+    XrLirArrayIntrinsic shape = {0};
+    return xr_lir_array_intrinsic_view(c->m, v->intrinsic, &shape) == XR_LIR_OK && shape.id ?
+        (int)shape.operation : 0;
+}
+
 /* The value every edge into a parameter passes, ignoring the parameter
  * itself, or zero when the edges disagree or the terminator supplies it. */
 static uint32_t held_incoming(Held *c, uint32_t block, uint32_t index, uint32_t self) {
@@ -114,8 +122,9 @@ static void held_same(Held *c) {
 }
 
 /* Whether the latest branch on every path to the block found the value
- * below another i64, and, given a view, below a length of that view. */
-static bool held_below(Held *c, uint32_t block, uint32_t value, uint32_t view) {
+ * below another i64, and, given a view, below a length of that view: a held
+ * length, or for a plain Array value a plain one. */
+static bool held_below(Held *c, uint32_t block, uint32_t value, uint32_t view, bool plain) {
     uint32_t want = held_find(c->same, value), want_view = view ? held_find(c->same, view) : 0;
     for (uint32_t d = block; d && d != c->g.entry; d = c->g.idom[d]) {
         if (c->g.pred_first[d + 1] - c->g.pred_first[d] != 1) continue;
@@ -134,8 +143,9 @@ static bool held_below(Held *c, uint32_t block, uint32_t value, uint32_t view) {
         if (held_find(c->same, lesser) != want) continue;
         if (!view) return true;
         XrLirInstructionView length;
-        if (held_definition(c, held_find(c->same, greater), &length) && length.op == XR_LIR_ARRAY_HELD_LEN &&
-            length.operand_count == 1 && held_find(c->same, length.operands[0]) == want_view)
+        if (held_definition(c, held_find(c->same, greater), &length) && length.operand_count == 1 &&
+            (plain ? held_plain(c, &length) == XR_LIR_ARRAY_OP_LEN : length.op == XR_LIR_ARRAY_HELD_LEN) &&
+            held_find(c->same, length.operands[0]) == want_view)
             return true;
     }
     return false;
@@ -149,7 +159,7 @@ static bool held_add_nonnegative(Held *c, uint32_t block, const XrLirInstruction
         int64_t step = 0;
         uint32_t other = v->operands[1 - side];
         if (!held_constant(c, v->operands[side], &step) || !c->nonnegative[other]) continue;
-        if (step == 0 || (step == 1 && held_below(c, block, other, 0))) return true;
+        if (step == 0 || (step == 1 && held_below(c, block, other, 0, false))) return true;
     }
     return false;
 }
@@ -563,8 +573,9 @@ XR_FUNC XrLirStatus xr_lir_held_facts(const XrLirModule *module, XrLirFunction f
         XrLirBlockView block = held_block(&c, b);
         for (uint32_t k = 0; k < block.instruction_count; ++k) {
             XrLirInstructionView v = held_view(&c, b, k);
-            if ((v.op != XR_LIR_ARRAY_HELD_GET && v.op != XR_LIR_ARRAY_HELD_SET) || v.operand_count < 2) continue;
-            if (c.nonnegative[v.operands[1]] && held_below(&c, b, v.operands[1], v.operands[0]))
+            bool plain = held_plain(&c, &v) == XR_LIR_ARRAY_OP_GET;
+            if ((v.op != XR_LIR_ARRAY_HELD_GET && v.op != XR_LIR_ARRAY_HELD_SET && !plain) || v.operand_count < 2) continue;
+            if (c.nonnegative[v.operands[1]] && held_below(&c, b, v.operands[1], v.operands[0], plain))
                 out->facts[out->first[b] + k] |= XR_LIR_HELD_IN_BOUNDS;
         }
     }

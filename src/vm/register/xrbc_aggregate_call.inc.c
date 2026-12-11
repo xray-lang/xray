@@ -145,7 +145,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_control(const XrRbcModule *modul
         if (indirect && frame->base > SIZE_MAX - function->register_count) return XR_RBC_OUT_OF_MEMORY;
         size_t base = frame->base + (indirect ? function->register_count : access.window + 1);
         frame->pc = pc;
-        if (!xr_rbc_call_reserve(stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
+        if (!xr_rbc_call_reserve(module, stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
         frame = &stack->frames[parent];
         if (indirect) {
             XrRbcCallableType type = module->callable_types[access.slot - 1];

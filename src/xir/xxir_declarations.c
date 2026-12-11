@@ -390,6 +390,8 @@ XrXirStatus xr_xir_compile_declarations_verify(const XrXirCompileContext *compil
             ((d->functions[i].promises & XR_XIR_FUNCTION_PACKAGE_C_FLAGS) &&
              ((d->functions[i].promises & ~XR_XIR_FUNCTION_PACKAGE_C_FLAGS) ||
               !(d->functions[i].promises & XR_XIR_FUNCTION_PACKAGE_C) ||
+              ((d->functions[i].promises & XR_XIR_FUNCTION_PACKAGE_C_MAIN) &&
+               (d->functions[i].promises & XR_XIR_FUNCTION_PACKAGE_C_PINNED)) ||
               kind != XR_XIR_PROGRAM || d->functions[i].module != d->root_module ||
               d->functions[i].native_callable || d->functions[i].method_kind ||
               d->functions[i].nominal_owner || d->functions[i].test_role ||

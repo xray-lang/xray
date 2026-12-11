@@ -1,0 +1,50 @@
+fn parse<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(unknown: policy, text: text)
+}
+
+fn reject(text: string, want: JSON.ParseError) {
+    try {
+        const unexpected = parse<Map<string, bool>>(text)
+        print(len(unexpected))
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, want)
+        print(error)
+    }
+}
+
+fn verify() {
+    const direct: Map<string, bool> = try! JSON.parse(" \t{\"\\u96ea\":true,\"alpha\":false,\"\":true}\n")
+    const keys = direct.keys()
+    print(keys[0])
+    print(keys[1])
+    print(keys[2] == "")
+    print(direct["雪"])
+    print(direct["alpha"])
+    print(direct.get("missing") == null)
+
+    const empty = try! parse<Map<string, bool>>("{}", JSON.UnknownFields.Ignore)
+    print(len(empty))
+    reject("{\"first\":true,\"last\":1e400}", JSON.ParseError.TypeMismatch)
+    reject("{\"first\":true,\"last\":9223372036854775808}", JSON.ParseError.TypeMismatch)
+    reject("{\"first\":true,\"last\":\"false\"}", JSON.ParseError.TypeMismatch)
+    reject("{\"first\":true,\"last\":null}", JSON.ParseError.TypeMismatch)
+    reject("[]", JSON.ParseError.TypeMismatch)
+    reject("{\"first\":true,\"last\":1e}", JSON.ParseError.InvalidSyntax)
+    reject("{\"a\":true,\"\\u0061\":false}", JSON.ParseError.DuplicateField)
+
+    const absent = try! parse<Map<string, bool>?>(" \nnull\t")
+    const someEmpty: Map<string, bool>? = try! JSON.parse("{}")
+    const some = try! parse<Map<string, bool>?>("{\"b\":false}")
+    print(absent == null)
+    print(someEmpty != null)
+    print(len(someEmpty!))
+    print(some!["b"])
+    try { JSON.parse<Map<string, bool>?>("null true") } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.InvalidSyntax)
+        print(error)
+    }
+    print(direct["雪"])
+}
+verify()

@@ -61,7 +61,7 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_CLASS_SCALAR_WRITE, XR_RBC_VALUE_HOST_PATH_BOOL,
     XR_RBC_VALUE_HOST_FILE_OPEN_WRITE, XR_RBC_VALUE_HOST_FILE_CLOSE, XR_RBC_VALUE_HOST_FILE_WRITE,
     XR_RBC_VALUE_STRING_BYTE_LENGTH,
-    XR_RBC_VALUE_HOST_PATH_CLASS, XR_RBC_VALUE_HOST_FILE_READ, XR_RBC_VALUE_HOST_ENV_GET,
+    XR_RBC_VALUE_HOST_PATH_CLASS, XR_RBC_VALUE_HOST_FILE_READ, XR_RBC_VALUE_HOST_OPTIONAL_STRING_QUERY,
     /* A textual leaf: the callable in index selects creation or path query. */
     XR_RBC_VALUE_HOST_TEXT_RESULT,
     /* Directory uses a checked callable id and a scalar or managed home. */
@@ -113,7 +113,77 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_CHANNEL_SEND_GUARD,
     XR_RBC_VALUE_TASK_LOCAL_LOOKUP, XR_RBC_VALUE_TASK_LOCAL_PUSH, XR_RBC_VALUE_TASK_LOCAL_POP,
     XR_RBC_VALUE_CHECKED_CHANNEL_NEW, XR_RBC_VALUE_CHECKED_CHANNEL_FIELD,
-    XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD, XR_RBC_VALUE_CHECKED_TASK_AGGREGATE, XR_RBC_VALUE_TASK_TIMEOUT_I64, XR_RBC_VALUE_TASK_TIMEOUT_ERROR
+    XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD, XR_RBC_VALUE_CHECKED_TASK_AGGREGATE, XR_RBC_VALUE_TASK_TIMEOUT_I64, XR_RBC_VALUE_TASK_TIMEOUT_ERROR,
+    /* A completed task's business error: result receives the error, window
+     * a nonzero status when there is one. */
+    XR_RBC_VALUE_TASK_ERROR,
+    /* The exact fieldless error a TaskResult Error field holds erased. */
+    XR_RBC_VALUE_TASK_ERROR_EXACT,
+    XR_RBC_VALUE_SCOPE_ERROR,
+    /* GENERATOR_NEW constructs result's Iterator over the generator body in
+     * index, called with the scalar arguments first/count. GENERATOR_YIELD
+     * parks the running body after handing out source's element; result,
+     * its closing flag, reads zero when the body resumes. The pulls borrow
+     * source's Iterator: HAS_NEXT and NEXT write result, CLOSE releases. */
+    XR_RBC_VALUE_GENERATOR_NEW, XR_RBC_VALUE_GENERATOR_YIELD,
+    XR_RBC_VALUE_ITERATOR_HAS_NEXT, XR_RBC_VALUE_ITERATOR_NEXT, XR_RBC_VALUE_ITERATOR_CLOSE,
+    /* Streams make result's Receiver. PRODUCE reads source's capacity and
+     * borrows other's Iterator; MERGE borrows the receivers first/count. */
+    XR_RBC_VALUE_CHANNEL_PRODUCE, XR_RBC_VALUE_CHANNEL_MERGE,
+    /* NTH reads the signed skip count from other. */
+    XR_RBC_VALUE_ITERATOR_NTH,
+    XR_RBC_VALUE_STRING_RUNE,
+    XR_RBC_VALUE_INVOKE_INDIRECT,
+    XR_RBC_VALUE_HOST_STRING_QUERY,
+    XR_RBC_VALUE_HOST_PROCESS_EXIT,
+    XR_RBC_VALUE_STRING_RUNES,
+    /* source is the Class, other the distance, and first/count names the count operand. */
+    XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES,
+    XR_RBC_VALUE_NET_RESOLVE,
+    XR_RBC_VALUE_UNICODE_PROPERTY_ID, XR_RBC_VALUE_UNICODE_HAS_PROPERTY,
+    XR_RBC_VALUE_CLASS_ARRAY_SET,
+    XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH, XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR,
+    XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64,
+    XR_RBC_VALUE_NET_CONNECT, XR_RBC_VALUE_NET_CONN_CODE,
+    XR_RBC_VALUE_CLASS_ATOMIC_I64_RMW,
+    XR_RBC_VALUE_CHECKED_DIRECT_CALL, XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS,
+    XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP,
+    XR_RBC_VALUE_NET_CONN_CLOSE,
+    XR_RBC_VALUE_NET_LISTEN, XR_RBC_VALUE_NET_LISTENER_PORT, XR_RBC_VALUE_NET_LISTENER_CLOSE,
+    XR_RBC_VALUE_HOST_LOAD_AVERAGE,
+    XR_RBC_VALUE_HOST_PROCESS_SIGNAL, XR_RBC_VALUE_HOST_ENVIRONMENT_EDIT,
+    XR_RBC_VALUE_NET_ACCEPT, XR_RBC_VALUE_NET_ACCEPT_DEADLINE,
+    XR_RBC_VALUE_HOST_ENVIRONMENT_SNAPSHOT,
+    XR_RBC_VALUE_BUFFER_ALLOC, XR_RBC_VALUE_BUFFER_LENGTH,
+    XR_RBC_VALUE_HOST_CHDIR, XR_RBC_VALUE_BUFFER_BORROW_PTR,
+    XR_RBC_VALUE_HOST_PIPE_OPEN, XR_RBC_VALUE_HOST_PIPE_CLOSE,
+    XR_RBC_VALUE_BUFFER_RESIZE, XR_RBC_VALUE_HOST_CHMOD,
+    XR_RBC_VALUE_BUFFER_PTR_READONLY, XR_RBC_VALUE_BUFFER_PTR_OFFSET,
+    XR_RBC_VALUE_BUFFER_PTR_LOAD, XR_RBC_VALUE_BUFFER_PTR_STORE,
+    XR_RBC_VALUE_BUFFER_PTR_COPY, XR_RBC_VALUE_BUFFER_PTR_MOVE,
+    XR_RBC_VALUE_MEM_FENCE, XR_RBC_VALUE_HOST_PIPE_READ, XR_RBC_VALUE_HOST_PIPE_WRITE,
+    XR_RBC_VALUE_GUARDED_UNIT_CALL,
+    /* Net TLS borrows source storage and other hostname, reads the deadline
+     * from window and borrows the one ALPN byte array in the argument span. */
+    XR_RBC_VALUE_NET_TLS_HANDSHAKE,
+    XR_RBC_VALUE_HOST_ONCE_GATE, XR_RBC_VALUE_HOST_ONCE_ACQUIRE,
+    XR_RBC_VALUE_NET_CONN_SET_DEADLINE,
+    /* An owned Net read takes source storage, other is the length bound and
+     * window is the absolute deadline. The result owns a nullable byte Array. */
+    XR_RBC_VALUE_NET_TLS_READ_OWNED, XR_RBC_VALUE_NET_TCP_READ_OWNED, XR_RBC_VALUE_NET_CONN_IS_TLS,
+    /* first/count carries start, count, requested workers and a NoSuspend Fn. */
+    XR_RBC_VALUE_PARALLEL_RANGE, XR_RBC_VALUE_PARALLEL_MAP,
+    /* Reduce adds its initial i64 before the body and binary merge callable. */
+    XR_RBC_VALUE_PARALLEL_REDUCE,
+    /* MapInto adds a borrowed Array ref; index names its replacement event. */
+    XR_RBC_VALUE_PARALLEL_MAP_INTO,
+    XR_RBC_VALUE_PARALLEL_PLAN_LIMIT,
+    /* first/count carries Plan, start, count, requested workers, and the lane callback. */
+    XR_RBC_VALUE_PARALLEL_PLAN_RANGE,
+    /* Insert the initial i64 before the lane mapper and binary combine. */
+    XR_RBC_VALUE_PARALLEL_PLAN_REDUCE,
+    XR_RBC_VALUE_PARALLEL_PLAN_MAP,
+    XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -125,7 +195,9 @@ typedef struct XrRbcValueAccess {
     /* Literal/module-slot/callee/selected-home-edge ordinal, according to op.
      * CALL arguments are SSA ids in the immutable arguments span; window is
      * its ordinary physical call window. INVOKE uses source as a flag for
-     * a selected-edge transfer following each receiver. A Slice result also uses other for
+     * a selected-edge transfer following each receiver. INVOKE_INDIRECT shares
+     * that geometry; index names the callable signature and arguments starts
+     * with the callable value, followed by its formals. A Slice result also uses other for
      * its one-based common HomeCall, including the proven actual origin and
      * caller landing. RETURN source names its SSA result and Slice index its
      * one-based common RETURN_TRANSFER event.
@@ -142,6 +214,9 @@ typedef struct XrRbcValueAccess {
      * other to the borrowed key slot, while keeping their pending workspace. */
     /* SET index is the dedicated LIR operation and other its one-based common
      * SET_OPERATION event. Operands and workspace follow the same real homes. */
+    /* CLASS_ARRAY_SET uses source for the instance, index for its field
+     * ordinal, other for the item, and first/count for the signed index SSA
+     * operand. Window names the same pending workspace as a field append. */
     /* SLICE index is its closed role, first/count its full SSA operand span.
      * Only NEW over a real State reference uses source=XR_LIR_STATE_REF as the
      * received closed READ binding role, not another SSA operand or write cap.
@@ -161,22 +236,40 @@ typedef struct XrRbcValueAccess {
      * operands. Scope exit and RELEASE never read retired natural bytes. */
     /* HOST_FILE_WRITE takes the byte offset from one ordinary argument row. */
     /* TASK_OWNER_SPAWN retains the managed values in the ordered argument span.
-     * Its window is one for main affinity and zero for ordinary scheduling. */
+     * Its window holds XR_RBC_SPAWN_MAIN for main affinity,
+     * XR_RBC_SPAWN_BACKGROUND for a background task and XR_RBC_SPAWN_PINNED
+     * for a task on a thread of its own. XR_RBC_SPAWN_THREAD, always with
+     * XR_RBC_SPAWN_PINNED, starts the body of a Thread handle. */
     /* CHECKED_EMPTY_ARRAY carries the exact Array image row in index. The
      * common checked receivers use index to name their producing access. */
     /* CHECKED_TASK_AGGREGATE uses first/source for the complete item span and
      * index for the aggregate role. count stays the selected-edge flag. */
+    /* CLASS_ATOMIC_I64_RMW names the field in index, order in first, and subtraction in count. */
+    /* CHECKED_CLASS_ARRAY_PUSH uses first for the item's SSA ID and its
+     * replacement workspace, in that order. SHIFT uses only the workspace.
+     * window is the status register for both operations. */
+    /* CHECKED_DIRECT_CALL names its exact callee in index. PUSH_STATUS
+     * uses the ordinary Class Array push fields and an owner-free result. */
+    /* GUARDED_UNIT_CALL borrows the Fn in source and its defer receiver in
+     * other. Index is the Fn signature, first is the field, and count is the
+     * optional one-based containing field. There are no language arguments. */
     uint32_t index, first, count, window;
 } XrRbcValueAccess;
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");
+enum { XR_RBC_SPAWN_MAIN = 1, XR_RBC_SPAWN_BACKGROUND = 2, XR_RBC_SPAWN_PINNED = 4, XR_RBC_SPAWN_THREAD = 8 };
 
 static inline bool rbc_value_checked_channel(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW || operation == XR_RBC_VALUE_CHECKED_CHANNEL_FIELD;
 }
 
+static inline bool rbc_value_checked_managed(XrRbcValueOperation operation) {
+    return operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY || rbc_value_checked_channel(operation) ||
+        operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE || operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH ||
+        operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64 || operation == XR_RBC_VALUE_CHECKED_DIRECT_CALL ||
+        operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP;
+}
 static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
-    return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ||
-        rbc_value_checked_channel(operation) || operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE;
+    return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || rbc_value_checked_managed(operation);
 }
 
 /* A read operand of an owner word, resolved once at emission: the payload
@@ -251,6 +344,16 @@ typedef struct XrRbcValueCode {
     const uint32_t *scope_values; /* Physical scope ordinal -> original SSA capability. */
     uint32_t scope_count;
 } XrRbcValueCode;
+
+static inline bool rbc_value_checked_class_edit(const XrRbcValueCode *code, XrRbcValueAccess access,
+    XrRbcValueAccess *edit) {
+    bool shift = access.operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
+    if (!shift && (!code->arguments || access.first >= code->argument_count)) return false;
+    *edit = (XrRbcValueAccess){.operation=shift ? access.operation : XR_RBC_VALUE_CLASS_ARRAY_PUSH,
+        .index=access.index,.source=access.source,.result=shift ? access.result : 0,
+        .other=shift ? 0 : code->arguments[access.first]};
+    return true;
+}
 /* The one-based module literal index a borrowed String literal reads. */
 static inline uint32_t rbc_value_literal_index(const XrRbcValueCode *code, uint32_t value) {
     return code->literals && value && value <= code->value_count ? code->literals[value] : 0;
@@ -291,7 +394,7 @@ static inline bool rbc_value_header_owner(const XrtValueImage *image, const XrRb
         return false;
     XrtValueKind kind = image->types[home->type - 1].kind;
     return kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
-        kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_SET_I64;
+        kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_SET_I64;
 }
 /* A member of the landing chain: one Array, String or Map Header that stays
  * in the caller's result landing for the whole call. Owner words reach it through the landing
@@ -350,9 +453,7 @@ static inline bool rbc_value_register_operand(const XrRbcValueCode *code, uint32
 /* A read Array operand whose backing stores fixed scalars or Strings. */
 static inline bool rbc_value_backed_array(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
     if (!rbc_value_header_operand(image, code, value)) return false;
-    XrtValueKind kind = rbc_value_home_kind(image, code, value);
-    return kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_U64 ||
-        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING;
+    return xrt_value_kind_is_scalar_array(rbc_value_home_kind(image, code, value));
 }
 /* String reads use a plain local owner. A literal operand of equality or
  * length is materialized: literal cache borrows only serve owned appends and

@@ -1,0 +1,22 @@
+import {box, forward} from "./public_generic_encode_provider"
+
+struct Report { rows: Array<Array<string>> }
+
+fn forwardReport(value: string | Report) throws(JSON.EncodeError) -> string {
+    return forward(value)
+}
+
+fn verify() {
+    var row = ["雪", "river"]
+    var matrix: Array<Array<string>> = [[], row]
+    const snapshot = matrix
+    row[0] = "changed"
+    matrix.push(row)
+    print(try! forward(matrix))
+    print(try! JSON.stringify(box(snapshot)))
+    print(len(snapshot))
+    print(try! forward(Report{rows: snapshot}))
+    print(try! forwardReport(Report{rows: matrix}))
+    print(try! forwardReport("inactive"))
+}
+verify()

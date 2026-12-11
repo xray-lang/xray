@@ -1,0 +1,33 @@
+var defaults = 0
+
+fn fallbackCount() -> i64 {
+    defaults += 1
+    return defaults + 40
+}
+
+export struct Entry {
+    const title: string
+    const count: i64 = fallbackCount()
+    const note: string? = "default"
+}
+
+export fn defaultsRun() -> i64 { return defaults }
+
+export fn fromValue(input: JSON.Value) -> Map<string, Entry>? {
+    return JSON.decode<Map<string, Entry>>(input)
+}
+
+export fn fromObject(input: JSON.Object, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    -> Map<string, Entry>? {
+    return JSON.decodeObject<Map<string, Entry>>(value: input, unknown: policy)
+}
+
+export fn at(input: JSON.Value, path: JSON.Path) -> Map<string, Entry>? {
+    return JSON.get<Map<string, Entry>>(input, path)
+}
+
+export fn must(input: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Map<string, Entry> {
+    return JSON.require<Map<string, Entry>>(input, path)
+}
+
+export fn anchor() -> i64 { return try! JSON.parse<i64>("1") }

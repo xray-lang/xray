@@ -1,0 +1,17 @@
+// A select closed arm that reads the end of a failed stream rethrows the
+// pump's panic, the same as a plain receive.
+fn failing(n: i64) -> Iterator<i64> {
+    for (i in 0..n) {
+        const d = 10 / (3 - i)
+        yield i
+    }
+}
+fn drain() {
+    const rx = produce(2, failing(10))
+    var live = true
+    while (live) {
+        select { n from rx => { print(n) } closed rx => { live = false } }
+    }
+    print("unreachable")
+}
+drain()

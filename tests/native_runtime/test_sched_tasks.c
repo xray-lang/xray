@@ -6,10 +6,16 @@
 #include "os/os_thread.h"
 #include "slot_support.h"
 #include "os/os_time.h"
+#include "base/xconstants.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_task_record.h"
+#include "runtime/native/xnative_values.h"
+#include "runtime/native/xnative_array_backing.h"
+#include "xray_native_array.h"
 #include "xray_native_channel.h"
+#include "xray_native_place.h"
+#include "xray_native_values.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +45,511 @@ static bool sched_settles(const XrtScheduler *s) {
     return true;
 }
 static unsigned runs, drops;
+
+typedef struct BatchProbe {
+    atomic_uint arrived, nested;
+    uint64_t threads[4], begin[4], end[4];
+    uint32_t lanes;
+    bool fail;
+} BatchProbe;
+
+static void batch_nested(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
+    BatchProbe *probe = context;
+    CHECK(lane < 2 && begin < end && end <= 4);
+    atomic_fetch_add_explicit(&probe->nested, (unsigned)(end - begin), memory_order_relaxed);
+}
+
+static void batch_lanes(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
+    BatchProbe *probe = context;
+    CHECK(lane < probe->lanes);
+    probe->threads[lane] = xr_thread_current_id();
+    probe->begin[lane] = begin;
+    probe->end[lane] = end;
+    atomic_fetch_add_explicit(&probe->arrived, 1, memory_order_release);
+    const uint64_t start = xr_time_monotonic_ns();
+    while (atomic_load_explicit(&probe->arrived, memory_order_acquire) != probe->lanes) {
+        CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+        xr_thread_yield();
+    }
+    if (lane == 1 && probe->fail) {
+        XrtManagedFrame *frame = NULL;
+        CHECK(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame) == XRT_MANAGED_OK);
+        slot_keep(frame, 0, xrt_native_string_create("failed lane", 11, 1));
+        xrt_arithmetic_panic(420, 1);
+    }
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_sched_batch(xrt_execution_tasks(), 4, 1, 2, batch_nested, probe, &failure) == XRT_MANAGED_OK);
+    CHECK(!failure.kind);
+}
+
+static void parallel_batch(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 4;
+    s->cpu_limit = NULL;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    uint64_t caller = xr_thread_current_id();
+    for (unsigned fail = 0; fail < 2; ++fail) {
+        BatchProbe probe = {.lanes=fail ? 2u : 4u,.fail=fail != 0};
+        XrtExecutionFailure failure = {0};
+        CHECK(xrt_sched_batch(s, 17, 4, fail ? 2 : 0, batch_lanes, &probe, &failure) == XRT_MANAGED_OK);
+        CHECK(probe.threads[0] == caller && probe.begin[0] == 0 && probe.end[probe.lanes - 1] == 17);
+        CHECK(probe.end[0] == (fail ? 9u : 5u));
+        for (uint32_t lane = 1; lane < probe.lanes; ++lane) {
+            CHECK(probe.begin[lane] == probe.end[lane - 1]);
+            for (uint32_t earlier = 0; earlier < lane; ++earlier) CHECK(probe.threads[lane] != probe.threads[earlier]);
+        }
+        CHECK(atomic_load(&probe.nested) == (fail ? 4u : 16u));
+        if (fail) {
+            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
+            xrt_execution_failure_drop(&failure);
+        } else CHECK(!failure.kind);
+        CHECK(xrt_sched_batch(s, 0, 1, 2, batch_nested, &probe, &failure) == XRT_MANAGED_OK);
+        CHECK(xrt_sched_batch(s, 4, 1, -1, batch_nested, &probe, &failure) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_sched_batch(s, 4, 1, 1, batch_nested, &probe, &failure) == XRT_MANAGED_OK);
+        CHECK(!failure.kind && atomic_load(&probe.nested) == (fail ? 8u : 20u));
+        CHECK(!xrt_sched_live(s) && !xrt_sched_suspensions(s) && !xrt_sched_frames_held(s));
+    }
+}
+
+typedef struct MapProbe {
+    atomic_uint arrived;
+    XrtManagedFrame *frame;
+    bool fail;
+} MapProbe;
+
+static int64_t map_range_index(uintptr_t environment, int64_t index) {
+    MapProbe *probe = (MapProbe *)environment;
+    if (index == -512 || index == 0) {
+        atomic_fetch_add_explicit(&probe->arrived, 1, memory_order_release);
+        uint64_t start = xr_time_monotonic_ns();
+        while (atomic_load_explicit(&probe->arrived, memory_order_acquire) != 2) {
+            CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+            xr_thread_yield();
+        }
+        if (index == 0 && probe->fail) xrt_arithmetic_panic(421, 1);
+    }
+    return index * 3 + 7;
+}
+
+static void exercise_map(void *context) {
+    MapProbe *probe = context;
+    xrt_native_parallel_map_scalar(probe->frame, 0, XRT_BACKING_ARRAY_I64, -512, 1024, 2,
+        (XrtNativeScalarMapper){.i64=map_range_index}, (uintptr_t)probe, 1);
+}
+
+static void invalid_map_lane(void *context, uint32_t lane, int64_t start,
+    uint64_t begin, uint64_t end, unsigned char *output) {
+    (void)context; (void)lane; (void)start; (void)begin; (void)end; (void)output;
+    CHECK(false);
+}
+
+static void parallel_map(void *context) {
+    (void)context;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 2;
+    scheduler->cpu_limit = NULL;
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+    const XrtBackingTypes *types = NULL;
+    CHECK(xrt_native_values_backings(xrt_value_root_current(1), &types) == XRT_MANAGED_OK);
+
+    MapProbe probe = {.frame = frame, .fail = true};
+    XrtExecutionFailure failure = {0};
+    CHECK(!xrt_execution_task_guard(exercise_map, &probe, &failure));
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
+    xrt_execution_failure_drop(&failure);
+    XrtManagedHeader *owner = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && !owner);
+
+    CHECK(xrt_parallel_map_scalar(frame, 0, types, XRT_BACKING_ARRAY_I64, INT64_MAX, 2, 2, invalid_map_lane, NULL,
+        &failure) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_parallel_map_scalar(frame, 0, types, XRT_BACKING_ARRAY_I64, 0, INT64_MAX, 2, invalid_map_lane, NULL,
+        &failure) == XRT_MANAGED_OVERFLOW);
+    CHECK(xrt_parallel_map_scalar(frame, 0, types, XRT_BACKING_ARRAY_STRING, 0, 1, 2, invalid_map_lane, NULL,
+        &failure) == XRT_MANAGED_ARGUMENT);
+
+    atomic_store(&probe.arrived, 0);
+    probe.fail = false;
+    exercise_map(&probe);
+    CHECK(atomic_load(&probe.arrived) == 2);
+    CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner);
+    const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
+    CHECK(array->length == 1024 && array->capacity == 1024);
+    for (size_t i = 0; i < array->length; ++i) {
+        int64_t item;
+        memcpy(&item, array->elements + i * sizeof(item), sizeof(item));
+        CHECK(item == ((int64_t)i - 512) * 3 + 7);
+    }
+    CHECK(xrt_managed_slot_drop(frame, 0) == XRT_MANAGED_OK);
+
+    xrt_native_parallel_map_scalar(frame, 0, XRT_BACKING_ARRAY_I64, 0, 0, 2,
+        (XrtNativeScalarMapper){.i64=map_range_index}, (uintptr_t)&probe, 1);
+    owner = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner &&
+        !((const XrtArrayBacking *)owner)->length);
+    CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+}
+
+typedef struct StringMapProbe {
+    XrtManagedFrame *destination;
+    atomic_uint arrived;
+    XrtManagedHeader *observed[256];
+    bool fail;
+} StringMapProbe;
+
+static void string_map_lane(const XrtFunction *body, XrtManagedFrame *frame, XrtManagedHeader **slots,
+    int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source) {
+    StringMapProbe *probe = (StringMapProbe *)body->environment;
+    for (uint64_t index = begin; index < end; ++index) {
+        CHECK(!slots[0] && !slots[1]);
+        char label = (char)('A' + (start + (int64_t)index) % 26);
+        slot_keep(frame, 0, xrt_native_string_create(&label, sizeof(label), source));
+        if (probe->fail) {
+            CHECK(xrt_managed_retain(slots[0]));
+            probe->observed[index] = slots[0];
+            if (index == 1) xrt_arithmetic_panic(421, source);
+        }
+        XrtManagedHeader *value = NULL;
+        CHECK(xrt_managed_slot_take(frame, 0, &value) == XRT_MANAGED_OK);
+        memcpy(output + (size_t)index * sizeof(value), &value, sizeof(value));
+        if (index == begin) {
+            atomic_fetch_add_explicit(&probe->arrived, 1, memory_order_release);
+            uint64_t entered = xr_time_monotonic_ns();
+            while (atomic_load_explicit(&probe->arrived, memory_order_acquire) != 2) {
+                CHECK(xr_time_monotonic_ns() - entered < UINT64_C(5000000000));
+                xr_thread_yield();
+            }
+        }
+    }
+}
+
+static void exercise_string_map(void *context) {
+    StringMapProbe *probe = context;
+    const XrtFunction body = {.entry=probe, .environment=(uintptr_t)probe};
+    xrt_native_parallel_map_string(probe->destination, 0, 3, 256, 2, body, string_map_lane, 1);
+}
+
+static void parallel_map_string(void *context) {
+    (void)context;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 2;
+    scheduler->cpu_limit = NULL;
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+    StringMapProbe probe = {.destination=frame};
+
+    exercise_string_map(&probe);
+    XrtManagedHeader *owner = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner);
+    const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
+    CHECK(array->length == 256 && array->capacity == 256);
+    for (size_t i = 0; i < array->length; ++i) {
+        const XrtStringBacking *item = NULL;
+        CHECK(xrt_array_backing_string_at(array, i, &item) == XRT_MANAGED_OK);
+        CHECK(item->length == 1 && item->bytes[0] == (char)('A' + (3 + i) % 26));
+    }
+    CHECK(xrt_managed_slot_drop(frame, 0) == XRT_MANAGED_OK);
+    atomic_store(&probe.arrived, 0);
+    probe.fail = true;
+    XrtExecutionFailure failure = {0};
+    CHECK(!xrt_execution_task_guard(exercise_string_map, &probe, &failure));
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
+    xrt_execution_failure_drop(&failure);
+    owner = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && !owner);
+    CHECK(probe.observed[0] && probe.observed[1] && probe.observed[128]);
+    for (size_t i = 0; i < sizeof(probe.observed) / sizeof(probe.observed[0]); ++i) {
+        XrtManagedHeader *item = probe.observed[i];
+        if (item) {
+            CHECK(xr_signed_rc_unique(&item->references));
+            xrt_managed_drop(item);
+        }
+    }
+
+    atomic_store(&probe.arrived, 0);
+    probe.fail = false;
+    exercise_string_map(&probe);
+    CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner);
+    CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+}
+
+typedef struct ReductionProbe {
+    atomic_uint lanes;
+    uint64_t caller;
+    int64_t merged[4];
+    uint32_t merge_count;
+    bool rendezvous, fail_lane, fail_merge;
+} ReductionProbe;
+
+static int64_t reduction_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
+    ReductionProbe *probe = context;
+    const uint64_t boundaries[] = {0, 5, 9, 13, 17};
+    CHECK(lane < 4 && begin == boundaries[lane] && end == boundaries[lane + 1]);
+    atomic_fetch_add_explicit(&probe->lanes, 1, memory_order_release);
+    if (probe->rendezvous) {
+        const uint64_t start = xr_time_monotonic_ns();
+        while (atomic_load_explicit(&probe->lanes, memory_order_acquire) < 4) {
+            CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+            xr_thread_yield();
+        }
+    }
+    if (begin == 5 && probe->fail_lane) {
+        XrtManagedFrame *frame = NULL;
+        CHECK(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame) == XRT_MANAGED_OK);
+        slot_keep(frame, 0, xrt_native_string_create("lane panic", 10, 1));
+        xrt_arithmetic_panic(421, 1);
+    }
+    return (int64_t)begin + 1;
+}
+
+static int64_t reduction_combine(void *context, int64_t left, int64_t right) {
+    ReductionProbe *probe = context;
+    CHECK(xr_thread_current_id() == probe->caller);
+    CHECK(probe->merge_count < 4);
+    probe->merged[probe->merge_count++] = right;
+    if (probe->fail_merge) {
+        XrtManagedFrame *frame = NULL;
+        CHECK(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame) == XRT_MANAGED_OK);
+        slot_keep(frame, 0, xrt_native_string_create("merge panic", 11, 1));
+        xrt_arithmetic_panic(422, 1);
+    }
+    return left + right;
+}
+
+static int64_t reduction_item(uintptr_t context, int64_t index) {
+    const int64_t *bias = (const int64_t *)context;
+    return index + *bias;
+}
+
+static int64_t reduction_add(uintptr_t context, int64_t left, int64_t right) {
+    atomic_uint *calls = (atomic_uint *)context;
+    atomic_fetch_add_explicit(calls, 1, memory_order_relaxed);
+    return left + right;
+}
+
+static void parallel_reduce(void *context) {
+    (void)context;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 4;
+    scheduler->cpu_limit = NULL;
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
+    const uint64_t caller = xr_thread_current_id();
+
+    for (unsigned attempt = 0; attempt < 3; ++attempt) {
+        ReductionProbe probe = {.caller=caller, .rendezvous=attempt==0,
+            .fail_lane=attempt==1, .fail_merge=attempt==2};
+        const XrtBatchWordReduce request = {.count=17, .grain=4, .requested=0, .initial=103,
+            .lane=reduction_lane, .combine=reduction_combine, .context=&probe};
+        XrtExecutionFailure failure = {0};
+        int64_t result = -1;
+        CHECK(xrt_sched_reduce_word(scheduler, &request, &result, &failure) == XRT_MANAGED_OK);
+        if (!attempt) {
+            CHECK(!failure.kind && result == 134);
+            CHECK(atomic_load(&probe.lanes) == 4 && probe.merge_count == 4);
+            CHECK(probe.merged[0] == 1 && probe.merged[1] == 6 && probe.merged[2] == 10 && probe.merged[3] == 14);
+        } else {
+            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420 + attempt);
+            CHECK(result == -1 && probe.merge_count == attempt - 1);
+            xrt_execution_failure_drop(&failure);
+        }
+        CHECK(!xrt_sched_live(scheduler) && !xrt_sched_suspensions(scheduler) && !xrt_sched_frames_held(scheduler));
+    }
+
+    ReductionProbe untouched = {.caller=caller};
+    XrtBatchWordReduce empty = {.grain=4, .requested=4, .initial=103,
+        .lane=reduction_lane, .combine=reduction_combine, .context=&untouched};
+    XrtExecutionFailure failure = {0};
+    int64_t result = -1;
+    empty.requested = -1;
+    CHECK(xrt_sched_reduce_word(scheduler, &empty, &result, &failure) == XRT_MANAGED_ARGUMENT && result == -1);
+    empty.requested = 4;
+    CHECK(xrt_sched_reduce_word(scheduler, &empty, &result, &failure) == XRT_MANAGED_OK && result == 103);
+    CHECK(!failure.kind && !atomic_load(&untouched.lanes) && !untouched.merge_count);
+
+    int64_t bias = 3;
+    atomic_uint combines = 0;
+    CHECK(xrt_native_parallel_reduce_i64(-100, 384, 4, 13, reduction_item, (uintptr_t)&bias,
+        reduction_add, (uintptr_t)&combines, 1) == 36301);
+    CHECK(atomic_load(&combines) == 384);
+    CHECK(xrt_native_parallel_reduce_i64(INT64_MAX, 0, 1, 81, reduction_item, (uintptr_t)&bias,
+        reduction_add, (uintptr_t)&combines, 1) == 81);
+    CHECK(atomic_load(&combines) == 384);
+    bias = 0;
+    CHECK(xrt_native_parallel_reduce_i64(INT64_MAX, 1, 4, 0, reduction_item, (uintptr_t)&bias,
+        reduction_add, (uintptr_t)&combines, 1) == INT64_MAX);
+    CHECK(atomic_load(&combines) == 385);
+}
+
+typedef struct MapIntoProbe {
+    atomic_uint arrived;
+    const XrtArrayBacking *array;
+    const unsigned char *expected_output;
+    size_t original_length;
+    bool rendezvous, retain_alias, fail;
+} MapIntoProbe;
+
+static void map_into_lane(void *context, uint32_t lane, int64_t start,
+    uint64_t begin, uint64_t end, unsigned char *output) {
+    MapIntoProbe *probe = context;
+    CHECK(probe->array && probe->array->length == probe->original_length);
+    if (probe->expected_output) CHECK(output == probe->expected_output);
+    if (probe->retain_alias && !lane)
+        CHECK(xrt_managed_retain((XrtManagedHeader *)&probe->array->managed));
+    atomic_fetch_add_explicit(&probe->arrived, 1, memory_order_release);
+    if (probe->rendezvous) {
+        const uint64_t started = xr_time_monotonic_ns();
+        while (atomic_load_explicit(&probe->arrived, memory_order_acquire) < 2) {
+            CHECK(xr_time_monotonic_ns() - started < UINT64_C(5000000000));
+            xr_thread_yield();
+        }
+    }
+    for (uint64_t i = begin; i < end; ++i) {
+        const int64_t value = start + (int64_t)i;
+        memcpy(output + (size_t)i * sizeof(value), &value, sizeof(value));
+        if (!lane && probe->fail) xrt_arithmetic_panic(421, 1);
+    }
+}
+
+static const XrtArrayBacking *map_into_slot(XrtManagedFrame *frame, size_t slot) {
+    XrtManagedHeader *owner = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, slot, &owner) == XRT_MANAGED_OK);
+    return (const XrtArrayBacking *)owner;
+}
+
+static int64_t map_into_at(const XrtArrayBacking *array, size_t index) {
+    int64_t value;
+    CHECK(index < array->length);
+    memcpy(&value, array->elements + index * sizeof(value), sizeof(value));
+    return value;
+}
+
+static void test_map_into_unique(XrtManagedFrame *frame, const XrtBackingTypes *types,
+    XrtBillingOwner *billing, const XrtPlace *binding, MapIntoProbe *probe) {
+    XrtParallelMapRequest request = {40, 1024, 2, map_into_lane, probe};
+    XrtExecutionFailure failure = {0};
+    const XrtArrayBacking *original = probe->array;
+    probe->expected_output = original->elements + original->length * sizeof(int64_t);
+    probe->rendezvous = true;
+
+    const size_t allocated = xrt_billing_owner_stats(billing).allocations;
+    xrt_billing_owner_fail_after(billing, 0);
+    CHECK(xrt_parallel_map_into_scalar(binding, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    CHECK(!failure.kind && xrt_billing_owner_stats(billing).allocations == allocated);
+    CHECK(atomic_load(&probe->arrived) == 2 && map_into_slot(frame, 0) == original);
+    CHECK(original->length == 1024 && original->capacity == 1026 && !map_into_slot(frame, 1));
+    for (size_t i = 0; i < original->length; ++i) CHECK(map_into_at(original, i) == 40 + (int64_t)i);
+    probe->expected_output = NULL;
+    probe->original_length = original->length;
+    probe->rendezvous = false;
+    probe->fail = true;
+    request.start = 500;
+    request.count = 2;
+    CHECK(xrt_parallel_map_into_scalar(binding, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
+    xrt_execution_failure_drop(&failure);
+    CHECK(map_into_slot(frame, 0) == original && !map_into_slot(frame, 1));
+    CHECK(original->length == 1024 && map_into_at(original, 0) == 40 && map_into_at(original, 1023) == 1063);
+
+    request.count = 1024;
+    /* There is space for the result but not for a full tail stage. A failed
+     * overlapping write must not overwrite any still-live scalar. */
+    CHECK(xrt_parallel_map_into_scalar(binding, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
+    xrt_execution_failure_drop(&failure);
+    CHECK(map_into_slot(frame, 0) == original && !map_into_slot(frame, 1));
+    CHECK(original->length == 1024 && map_into_at(original, 0) == 40 && map_into_at(original, 1023) == 1063);
+
+    probe->fail = false;
+    CHECK(xrt_parallel_map_into_scalar(binding, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
+    CHECK(!failure.kind && map_into_slot(frame, 0) == original);
+    CHECK(original->length == 1024 && map_into_at(original, 0) == 500 && map_into_at(original, 1023) == 1523);
+}
+
+static void test_map_into_shared(XrtManagedFrame *frame, const XrtBackingTypes *types,
+    XrtBillingOwner *billing, const XrtPlace *binding, MapIntoProbe *probe) {
+    XrtParallelMapRequest request = {90, 1024, 2, map_into_lane, probe};
+    XrtExecutionFailure failure = {0};
+    const XrtArrayBacking *original = probe->array;
+    CHECK(xrt_backing_slot_copy(frame, 2, &original->managed) == XRT_MANAGED_OK);
+    const unsigned arrived = atomic_load(&probe->arrived);
+    xrt_billing_owner_fail_after(billing, 0);
+    CHECK(xrt_parallel_map_into_scalar(binding, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    CHECK(atomic_load(&probe->arrived) == arrived && map_into_slot(frame, 0) == original);
+    CHECK(!failure.kind && !map_into_slot(frame, 1));
+
+    CHECK(xrt_parallel_map_into_scalar(binding, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
+    const XrtArrayBacking *next = map_into_slot(frame, 0);
+    CHECK(!failure.kind && next && next != original && map_into_slot(frame, 2) == original);
+    CHECK(original->length == 1024 && map_into_at(original, 0) == 500 && map_into_at(original, 1023) == 1523);
+    CHECK(next->length == 1024 && map_into_at(next, 0) == 90 && map_into_at(next, 1023) == 1113);
+    CHECK(xrt_managed_slot_drop(frame, 2) == XRT_MANAGED_OK);
+
+    probe->array = next;
+    probe->original_length = next->length;
+    request.count = 2048;
+    const uintptr_t old_address = (uintptr_t)next;
+    CHECK(xrt_parallel_map_into_scalar(binding, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
+    next = map_into_slot(frame, 0);
+    CHECK(!failure.kind && (uintptr_t)next != old_address && next->capacity >= 2048);
+    CHECK(next->length == 2048 && map_into_at(next, 0) == 90 && map_into_at(next, 2047) == 2137);
+
+    request.callback = invalid_map_lane;
+    request.count = 0;
+    CHECK(xrt_parallel_map_into_scalar(binding, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
+    CHECK(!failure.kind && map_into_slot(frame, 0) == next && !next->length && next->capacity >= 2048);
+}
+
+static void parallel_map_into(void *context) {
+    (void)context;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 2;
+    scheduler->cpu_limit = NULL;
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
+    XrtValueRoot *values = xrt_value_root_current(1);
+    XrtBillingOwner *billing = NULL;
+    const XrtBackingTypes *types = NULL;
+    CHECK(xrt_native_values_share(values) == XRT_MANAGED_OK);
+    CHECK(xrt_native_values_prepare(values, &billing) == XRT_MANAGED_OK);
+    CHECK(xrt_native_values_backings(values, &types) == XRT_MANAGED_OK);
+    BatchProbe warm = {.lanes=2};
+    XrtExecutionFailure warm_failure = {0};
+    CHECK(xrt_sched_batch(scheduler, 17, 4, 2, batch_lanes, &warm, &warm_failure) == XRT_MANAGED_OK);
+    CHECK(!warm_failure.kind && atomic_load(&warm.arrived) == 2);
+
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter(root, 3, &frame) == XRT_MANAGED_OK);
+    const int64_t initial[] = {77, -41};
+    CHECK(SLOT_INTO(frame, 0, xrt_array_backing_i64_create(types, initial, 2, 1026, &slot_out)) == XRT_MANAGED_OK);
+    const XrtPlace binding = {.frame=frame, .slot=0, .nulls=XRT_PLACE_NONNULL};
+    MapIntoProbe probe = {.array=map_into_slot(frame, 0), .original_length=2};
+    test_map_into_unique(frame, types, billing, &binding, &probe);
+    test_map_into_shared(frame, types, billing, &binding, &probe);
+
+    MapProbe native = {0};
+    xrt_native_parallel_map_into_scalar(&binding, XRT_BACKING_ARRAY_I64, 5, 1, 1,
+        (XrtNativeScalarMapper){.i64=map_range_index}, (uintptr_t)&native, 1);
+    const XrtArrayBacking *before_alias = map_into_slot(frame, 0);
+    CHECK(map_into_at(before_alias, 0) == 22);
+    probe.array = before_alias;
+    probe.original_length = 1;
+    probe.retain_alias = true;
+    const XrtParallelMapRequest request = {9, 1024, 2, map_into_lane, &probe};
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_parallel_map_into_scalar(&binding, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
+    CHECK(!failure.kind && map_into_slot(frame, 0) != before_alias);
+    CHECK(before_alias->length == 1 && map_into_at(before_alias, 0) == 22);
+    xrt_managed_drop((XrtManagedHeader *)&before_alias->managed);
+    CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+}
+
 static XrtTaskResult scalar(const int64_t *args,uint32_t count) {
     CHECK(count==1);
     ++runs;
@@ -329,7 +840,10 @@ static void string_task_array_owners(void *context) {
     CHECK(xrt_managed_retain(a.string));
     xrt_native_task_release(first,1);
     xrt_native_task_release(second,1);
-    CHECK(xrt_sched_live(xrt_execution_tasks()) == 0 && atomic_load_explicit(&a.string->references,memory_order_relaxed) == 1);
+    /* One owner remains. A result made on another processor was published,
+     * and a published count is negative. */
+    int32_t owners = xr_signed_rc_read(&a.string->references);
+    CHECK(xrt_sched_live(xrt_execution_tasks()) == 0 && (owners == 1 || owners == -1));
     xrt_managed_drop(a.string);
 }
 typedef struct StringObserver {
@@ -450,6 +964,46 @@ static void discard_queue(void *context) {
 #include "sched_atomic_worker_cases.h"
 #include "sched_task_call_cases.h"
 #include "sched_task_scope_cases.h"
+#include "sched_yield_cases.h"
+
+typedef struct RootDeadlockProbe {
+    XrtTaskPark park;
+    bool revoked, dropped;
+} RootDeadlockProbe;
+
+static bool deadlocked_root_revoke(void *context) {
+    RootDeadlockProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    CHECK(s->root_adopted && !probe->revoked && !probe->dropped);
+    probe->revoked = true;
+    xrt_sched_unpark(s, probe->park);
+    return true;
+}
+
+static XrtTaskStep deadlocked_root_resume(void *context, XrtTaskResult dependency) {
+    (void)context;
+    (void)dependency;
+    CHECK(0);
+    return (XrtTaskStep){0};
+}
+
+static void deadlocked_root_drop(void *context) {
+    RootDeadlockProbe *probe = context;
+    CHECK(probe->revoked && !probe->dropped && !xrt_execution_tasks()->root_adopted);
+    probe->dropped = true;
+    xrt_sched_unpark(xrt_execution_tasks(), probe->park);
+}
+
+static void deadlocked_root(void *context) {
+    RootDeadlockProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    CHECK(xrt_sched_park(s, deadlocked_root_revoke, probe, &probe->park) == XRT_MANAGED_OK);
+    xrt_native_task_root_unpin();
+    XrtTaskStep step = {.wait_for=XRT_TASK_PARKED,.resume=deadlocked_root_resume,.frame=probe,
+        .drop_frame=deadlocked_root_drop,.wait_source=1};
+    (void)xrt_native_task_drive_step(step, 1);
+    CHECK(0);
+}
 
 static void deny_alloc(void *context) {
     (void)context;
@@ -558,8 +1112,9 @@ typedef struct IdleMonitorProbe {
 } IdleMonitorProbe;
 
 typedef struct IdleMonitorObserver {
-    const XrtScheduler *scheduler;
+    XrtScheduler *scheduler;
     IdleMonitorProbe *probe;
+    XrtTaskHandle task;
     uint64_t window;
 } IdleMonitorObserver;
 
@@ -579,43 +1134,69 @@ static XrtTaskStep idle_monitor_start(void *context, uint32_t role, const int64_
         .frame=probe,.drop_frame=keep_main_probe};
 }
 
-/* Counts monitor rounds in a window well inside the sleep: from 40 ms after
- * it starts, once the threads have settled, to 240 ms, long before the
- * timer wakes a runner. */
+static XrtTaskStep idle_monitor_cancelled(void *context, XrtTaskResult result) {
+    (void)context;
+    CHECK(result.kind == XRT_TASK_CANCELLED && result.source_id == 1);
+    return (XrtTaskStep){.result=result};
+}
+
+static void idle_monitor_drop(void *context) {
+    IdleMonitorProbe *probe = context;
+    CHECK(probe->sleep.operation && probe->sleep.ready == XRT_TASK_PARKED);
+    xrt_native_sleep_drop(&probe->sleep);
+}
+
+static XrtTaskStep idle_monitor_park_start(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    CHECK(!count);
+    IdleMonitorProbe *probe = context;
+    xrt_native_sleep_park_begin(probe->ms,&probe->sleep,1);
+    CHECK(probe->sleep.ready == XRT_TASK_PARKED);
+    atomic_store_explicit(&probe->sleeping, true, memory_order_release);
+    return (XrtTaskStep){.wait_for=probe->sleep.ready,.resume=idle_monitor_cancelled,
+        .frame=probe,.drop_frame=idle_monitor_drop};
+}
+
 static void *idle_monitor_observe(void *context) {
     IdleMonitorObserver *observer = context;
-    while (!atomic_load_explicit(&observer->probe->sleeping, memory_order_acquire)) xr_thread_yield();
-    xr_thread_sleep_ms(40);
-    uint64_t first = xrt_sched_monitor_rounds(observer->scheduler);
+    uint64_t first, last;
+    while (!atomic_load_explicit(&observer->probe->sleeping, memory_order_acquire) ||
+            !xrt_sched_monitor_parked_rounds(observer->scheduler, &first)) xr_thread_sleep_ms(1);
+    CHECK(first && xrt_sched_timer_pending(observer->scheduler));
     xr_thread_sleep_ms(200);
-    observer->window = xrt_sched_monitor_rounds(observer->scheduler) - first;
+    CHECK(xrt_sched_monitor_parked_rounds(observer->scheduler, &last));
+    observer->window = last - first;
+    CHECK(xrt_sched_timer_pending(observer->scheduler));
+    CHECK(xrt_sched_cancel(observer->scheduler,observer->task,1) == XRT_MANAGED_OK);
     return NULL;
 }
 
-/* While the root waits and its only task sleeps, no running thread holds a
- * processor. The monitor parks instead of looking every 10 ms, and the
- * runner the timer wakes wakes it. A parked monitor takes no round in the
- * quiet window; one that kept looking would take about twenty. The window
- * leaves out the settling after the sleep starts and the wake at its end,
- * where a loaded host can stretch the monitor's quick backoff rounds. */
+/* With both runners idle and a real timer pending, count rounds only after
+ * the monitor reaches its untimed wait. The timer outlasts the test watchdog,
+ * so only the observer's cancellation can make the task runnable. */
 static void idle_monitor_parks(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
-    IdleMonitorProbe probe = {.ms=400};
+    IdleMonitorProbe probe = {.ms=60000};
     atomic_init(&probe.sleeping, false);
-    IdleMonitorObserver observer = {.scheduler=s, .probe=&probe};
+    XrtTaskHandle id = 0;
+    CHECK(xrt_sched_spawn(s,idle_monitor_park_start,&probe,0,NULL,0,&id) == XRT_MANAGED_OK);
+    IdleMonitorObserver observer = {.scheduler=s, .probe=&probe, .task=id};
     xr_thread_t thread;
     CHECK(xr_thread_create(&thread, idle_monitor_observe, &observer));
-    XrtTaskHandle id = 0;
-    CHECK(xrt_sched_spawn(s,idle_monitor_start,&probe,0,NULL,0,&id) == XRT_MANAGED_OK);
-    CHECK(xrt_native_task_await(id,1).value == 1);
+    XrtTaskResult result = {0};
+    CHECK(xrt_sched_await(s,id,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_CANCELLED && result.source_id == 1);
     CHECK(xr_thread_join(thread, NULL) == 0);
-    CHECK(xrt_sched_monitor_rounds(s) > 0);
+    if (observer.window > 2u)
+        fprintf(stderr, "monitor took %llu rounds in the quiet window, %llu in all\n",
+            (unsigned long long)observer.window, (unsigned long long)xrt_sched_monitor_rounds(s));
     CHECK(observer.window <= 2u);
     xrt_native_task_release(id,1);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
+    CHECK(!probe.sleep.operation && !probe.sleep.ready && !xrt_sched_timer_pending(s));
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
 }
 
 /* A short step: a few hundred multiply-adds, far below the long-step
@@ -679,6 +1260,103 @@ static void short_steps_no_spares(void *unused) {
     CHECK(xrt_sched_threads(s) <= 4u + stats.overflow_peak + 1u);
 }
 
+static uint64_t long_now(void);
+static _Atomic(unsigned) quota_limit;
+
+static XrOsCpuLimit quota_reader(void) {
+    return (XrOsCpuLimit){.available=4u, .limit=atomic_load_explicit(&quota_limit, memory_order_relaxed)};
+}
+
+/* Short steps spawned before the limit changes and awaited after. */
+static void quota_steps_across(XrtScheduler *s, unsigned limit) {
+    static XrtTaskHandle tasks[SHORT_STEPS];
+    for (unsigned i = 0; i < SHORT_STEPS; ++i) {
+        int64_t seed = (int64_t)i + 1;
+        tasks[i] = 0;
+        CHECK(xrt_sched_spawn(s,short_step,NULL,0,&seed,1,&tasks[i]) == XRT_MANAGED_OK);
+    }
+    xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=4u, .limit=limit});
+    for (unsigned i = 0; i < SHORT_STEPS; ++i) {
+        uint64_t value = (uint64_t)i + 1;
+        for (unsigned k = 0; k < 256u; ++k) value = value * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+        CHECK(xrt_native_task_await(tasks[i],1).value == (int64_t)(value >> 1));
+        xrt_native_task_release(tasks[i],1);
+    }
+    CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
+}
+
+/* Runs short steps until the base processors circulating reach the quota
+ * and the quota is the one wanted, or two seconds pass. Workers withhold
+ * what is owed at their next turn, and the monitor reads the limit only
+ * while something runs. */
+static XrtSchedProcStats quota_settle(XrtScheduler *s, unsigned quota, uint64_t within_ns) {
+    XrtSchedProcStats stats = xrt_sched_proc_stats(s);
+    for (uint64_t deadline = long_now() + within_ns;
+            (stats.quota != quota || stats.circulating != quota) && long_now() < deadline;
+            stats = xrt_sched_proc_stats(s))
+        short_steps_run(s);
+    return stats;
+}
+
+/* A count that follows the CPU limit. The core makes a base processor for
+ * each available CPU and circulates as many as the limit allows. A raise
+ * returns withheld processors at once; a cut withdraws free ones at once
+ * and the rest at their holders' next turn, with their queues shared, so
+ * work spawned before a change completes after it. The monitor reads the
+ * limit again on its own within a second or so. */
+static void cpu_limit_follows(void *unused) {
+    (void)unused;
+    XrtScheduler *s = xrt_execution_tasks();
+    atomic_store_explicit(&quota_limit, 2u, memory_order_relaxed);
+    s->requested_workers = 2;
+    s->worker_capacity = 4;
+    s->cpu_limit = quota_reader;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    XrtSchedProcStats stats = xrt_sched_proc_stats(s);
+    CHECK(stats.capacity == 4u && stats.quota == 2u && stats.circulating == 2u);
+    xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=4u, .limit=4u});
+    stats = xrt_sched_proc_stats(s);
+    CHECK(stats.quota == 4u && stats.circulating == 4u);
+    short_steps_run(s);
+    /* Workers that ran the steps sleep holding their processors. */
+    xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=4u, .limit=2u});
+    CHECK(xrt_sched_proc_stats(s).quota == 2u);
+    stats = quota_settle(s, 2u, UINT64_C(2000000000));
+    CHECK(stats.quota == 2u && stats.circulating == 2u);
+    /* A limit above the capacity, or below two, stays within the bounds. */
+    xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=8u, .limit=8u});
+    CHECK(xrt_sched_proc_stats(s).quota == 4u);
+    xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=4u, .limit=1u});
+    CHECK(xrt_sched_proc_stats(s).quota == 2u);
+    for (unsigned round = 0; round < 8u; ++round) quota_steps_across(s, round % 2u ? 2u : 4u);
+    stats = quota_settle(s, 2u, UINT64_C(2000000000));
+    CHECK(stats.quota == 2u && stats.circulating == 2u);
+    /* The monitor follows the reader by itself. */
+    atomic_store_explicit(&quota_limit, 3u, memory_order_relaxed);
+    stats = quota_settle(s, 3u, UINT64_C(5000000000));
+    CHECK(stats.quota == 3u && stats.circulating == 3u);
+    atomic_store_explicit(&quota_limit, 2u, memory_order_relaxed);
+    stats = quota_settle(s, 2u, UINT64_C(5000000000));
+    CHECK(stats.quota == 2u && stats.circulating == 2u);
+    XrtSchedLongStats overflow = xrt_sched_long_stats(s);
+    CHECK(xrt_sched_threads(s) <= 4u + overflow.overflow_peak + 1u);
+}
+
+/* One processor never follows a limit: the core stays single. */
+static void cpu_limit_single(void *unused) {
+    (void)unused;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    s->worker_capacity = 4;
+    s->cpu_limit = quota_reader;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=4u, .limit=4u});
+    XrtSchedProcStats stats = xrt_sched_proc_stats(s);
+    CHECK(stats.capacity == 1u && stats.quota == 1u && stats.circulating == 1u);
+    short_steps_run(s);
+    CHECK(!xrt_sched_threads(s));
+}
+
 typedef struct LongProbe {
     _Atomic(bool) flag;
     _Atomic(uint64_t) set_at;
@@ -687,7 +1365,13 @@ typedef struct LongProbe {
     unsigned setter_after;
     XrtTaskHandle setter;
     uint64_t compute_ns;
+    /* Past compute_ns, keep computing until the monitor has counted a long
+     * step, for at most LONG_COUNT_NS: a loaded host may keep the monitor
+     * from sampling within any fixed span. */
+    bool until_counted;
 } LongProbe;
+
+#define LONG_COUNT_NS UINT64_C(2000000000)
 
 static uint64_t long_now(void) {
     return xr_time_monotonic_ns();
@@ -701,9 +1385,16 @@ static XrtTaskStep long_compute(void *context, uint32_t role, const int64_t *arg
     LongProbe *probe = context;
     if (atomic_fetch_add_explicit(&probe->started, 1u, memory_order_acq_rel) + 1u == probe->setter_after)
         CHECK(xrt_sched_spawn(xrt_execution_tasks(),long_set,probe,0,NULL,0,&probe->setter) == XRT_MANAGED_OK);
-    uint64_t start = long_now();
-    while (!atomic_load_explicit(&probe->flag, memory_order_acquire) &&
-        (!probe->compute_ns || long_now() - start < probe->compute_ns)) {}
+    uint64_t start = long_now(), polled = 0;
+    while (!atomic_load_explicit(&probe->flag, memory_order_acquire)) {
+        uint64_t now = long_now();
+        if (!probe->compute_ns || now - start < probe->compute_ns) continue;
+        if (!probe->until_counted || now - start >= LONG_COUNT_NS) break;
+        /* The count takes the scheduler lock, which the monitor needs. */
+        if (now - polled < UINT64_C(1000000)) continue;
+        polled = now;
+        if (xrt_sched_long_stats(xrt_execution_tasks()).steps) break;
+    }
     return (XrtTaskStep){.result.value=1};
 }
 
@@ -832,20 +1523,21 @@ static void cancel_report(void *unused) {
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
 }
 
-/* Independent computations with nothing waiting: the steps are counted.
- * The entry waits for both, and when the first ends it wants a processor
- * back while the second still computes; an idle runner hands it one. A
- * loaded host can delay that hand-off, or the entry's own wait before the
- * second computation starts, past the long-step threshold, and each such
- * delay lends one overflow processor. No more than one per base processor
- * ever circulates. */
+/* Independent computations with nothing waiting: the steps are counted,
+ * however late a loaded host lets the monitor sample them. The entry waits
+ * for both, and when the first ends it wants a processor back while the
+ * second still computes; an idle runner hands it one. A loaded host can
+ * delay that hand-off, or the entry's own wait before the second
+ * computation starts, past the long-step threshold, and each such delay
+ * lends one overflow processor. No more than one per base processor ever
+ * circulates. */
 static void long_steps_alone(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
-    /* Ten long-step thresholds: a monitor that wakes late still sees one. */
-    LongProbe probe = {.compute_ns=UINT64_C(100000000)};
+    /* Ten long-step thresholds at least, then until the monitor counts one. */
+    LongProbe probe = {.compute_ns=UINT64_C(100000000), .until_counted=true};
     XrtTaskHandle work[2] = {0};
     for (unsigned i = 0; i < 2; ++i) CHECK(xrt_sched_spawn(s,long_compute,&probe,0,NULL,0,&work[i]) == XRT_MANAGED_OK);
     for (unsigned i = 0; i < 2; ++i) {
@@ -854,7 +1546,8 @@ static void long_steps_alone(void *unused) {
     }
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
     XrtSchedLongStats stats = xrt_sched_long_stats(s);
-    CHECK(stats.steps >= 1 && stats.overflow_peak <= 2u);
+    CHECK(stats.steps >= 1);
+    CHECK(stats.overflow_peak <= 2u);
 }
 
 typedef struct FrameRootFailureProbe {
@@ -994,6 +1687,10 @@ static void ordinary_worker_allocation_failure(void *context) {
     s->requested_workers = 2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK && s->core);
     CHECK(!s->billing && xrt_native_values_prepare(s->values,&s->billing) == XRT_MANAGED_OK);
+    /* The plans a first spawn shares are built beforehand, so the injected
+     * failure reaches the worker rather than them. */
+    CHECK(!s->values_shared && xrt_native_values_share(s->values) == XRT_MANAGED_OK);
+    s->values_shared = true;
     /* The spawn writes the record; the worker that would follow it is
      * refused. */
     xrt_billing_owner_fail_after(s->billing,1);
@@ -1094,6 +1791,7 @@ static void main_task_worker_allocation_failure(void *context) {
     (void)context;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 1;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     s->blocking_limits = (XrtBlockingLimits){.initial=4,.maximum=4};
     MainPressureProbe probe = {.waiting.scheduler=s};
     xr_mutex_init(&probe.waiting.lock);
@@ -1151,41 +1849,214 @@ static void root_mask_landing(void *context) {
     xrt_task_dispatch = previous;
 }
 
+static void fail_while_saving_owned_await(void *context) {
+    xrt_native_task_local_owners_reserve(1,1);
+    xrt_native_task_local_owner_store(xrt_native_task_local_owners_transit(),0,*(XrtTaskHandle *)context);
+    (void)xrt_native_task_frame_allocate(sizeof(Frame),1);
+    CHECK(false);
+}
+
+static void complete_owned_await(void *context) {
+    XrtTaskHandle task = *(XrtTaskHandle *)context;
+    XrtTaskResult result = {0};
+    xrt_native_task_local_owners_reserve(1,1);
+    XrtTaskLocalOwners owners = xrt_native_task_local_owners_transit();
+    xrt_native_task_local_owner_store(owners,0,task);
+    CHECK(xrt_native_task_await_probe(task,&result,1));
+    xrt_native_task_await_complete_owned(xrt_native_task_local_owner_take(owners,0),result,1);
+}
+
+static void owned_await_retirement(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    XrtExecutionFailure failure = {0};
+    XrtTaskHandle task = NULL;
+    CHECK(xrt_sched_promise(s,&task) == XRT_MANAGED_OK);
+    xrt_billing_owner_fail_after(s->billing,0);
+    CHECK(!xrt_execution_task_guard(fail_while_saving_owned_await,&task,&failure));
+    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+
+    task = xrt_native_task_spawn(fail,NULL,0,1,NULL,0);
+    XrtTaskResult result = {0};
+    CHECK(xrt_sched_await(s,task,&result) == XRT_MANAGED_OK && result.failure);
+    CHECK(!xrt_execution_task_guard(complete_owned_await,&task,&failure));
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420 &&
+        failure.detail.panic.source_id == 1);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+
+    task = NULL;
+    CHECK(xrt_sched_promise(s,&task) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_resolve(s,task,(XrtTaskResult){.value=42}) == XRT_MANAGED_OK);
+    CHECK(xrt_execution_task_guard(complete_owned_await,&task,&failure));
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+}
+
+static void fail_while_spawning_second_owner(void *context) {
+    xrt_native_task_local_owners_reserve(2,1);
+    xrt_native_task_local_owner_store(xrt_native_task_local_owners_transit(),0,*(XrtTaskHandle *)context);
+    (void)xrt_native_task_spawn(fail,NULL,0,1,NULL,0);
+    CHECK(false);
+}
+
+static void fail_while_saving_local_owners(void *context) {
+    const XrtTaskLocalOwners *tasks = context;
+    xrt_native_task_local_owners_reserve(tasks->count,1);
+    XrtTaskLocalOwners owners = xrt_native_task_local_owners_transit();
+    for (uint32_t slot = 0; slot < tasks->count; ++slot)
+        xrt_native_task_local_owner_store(owners,slot,tasks->slots[slot]);
+    xrt_billing_owner_fail_after(xrt_execution_tasks()->billing,0);
+    (void)xrt_native_task_frame_allocate(sizeof(Frame),1);
+    CHECK(false);
+}
+
+static void fail_while_reserving_task_owners(void *context) {
+    (void)context;
+    xrt_native_task_local_owners_reserve(4,1);
+    CHECK(false);
+}
+
+static XrtTaskStep released_ordinary_worker(void *context, uint32_t id, const int64_t *args, uint32_t count) {
+    (void)id;
+    (void)args;
+    bool *ran = context;
+    CHECK(!count && !*ran);
+    *ran = true;
+    return (XrtTaskStep){0};
+}
+
+static void overlapping_local_owner_retirement(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    XrtExecutionFailure failure = {0};
+    XrtTaskHandle first = NULL;
+    CHECK(xrt_sched_promise(s,&first) == XRT_MANAGED_OK);
+    xrt_billing_owner_fail_after(s->billing,0);
+    CHECK(!xrt_execution_task_guard(fail_while_spawning_second_owner,&first,&failure));
+    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!xrt_sched_live(s));
+
+    xrt_billing_owner_fail_after(s->billing,0);
+    CHECK(!xrt_execution_task_guard(fail_while_reserving_task_owners,NULL,&failure));
+    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+
+    for (uint32_t count = 2; count <= 4; count += 2) {
+        XrtTaskHandle tasks[4] = {0};
+        for (uint32_t slot = 0; slot < count; ++slot)
+            CHECK(xrt_sched_promise(s,&tasks[slot]) == XRT_MANAGED_OK);
+        XrtTaskLocalOwners occupied = {tasks,count};
+        CHECK(!xrt_execution_task_guard(fail_while_saving_local_owners,&occupied,&failure));
+        xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+        xrt_execution_failure_drop(&failure);
+        CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+    }
+
+    bool ran = false;
+    XrtTaskHandle worker = NULL;
+    CHECK(xrt_sched_spawn(s,released_ordinary_worker,&ran,0,NULL,0,&worker) == XRT_MANAGED_OK);
+    first = NULL;
+    CHECK(xrt_sched_promise(s,&first) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_resolve(s,first,(XrtTaskResult){.value=17}) == XRT_MANAGED_OK);
+    XrtTaskHandle saved_slots[4] = {0};
+    XrtTaskLocalOwners saved = {saved_slots,4};
+    xrt_native_task_local_owners_reserve(saved.count,1);
+    XrtTaskLocalOwners owners = xrt_native_task_local_owners_transit();
+    xrt_native_task_local_owner_store(owners,0,worker);
+    xrt_native_task_local_owner_store(owners,3,first);
+    xrt_native_task_local_owners_publish(saved);
+    XrtTaskResult result = {0};
+    CHECK(xrt_native_task_await_probe(saved.slots[3],&result,1) && result.value == 17);
+    xrt_native_task_await_complete_owned(xrt_native_task_local_owner_take(saved,3),result,1);
+    CHECK(saved.slots[0] == worker && !saved.slots[3] && xrt_sched_live(s) == 1);
+    xrt_native_task_local_owners_drop(saved);
+    CHECK(!saved.slots[0] && !saved.slots[3] && xrt_sched_live(s) == 1);
+    CHECK(xrt_sched_settle(s) == XRT_MANAGED_OK && ran);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+}
+
+/* Without a configured count the processors follow the CPUs the process may
+ * use: at least two unless one CPU is all there is, capped at the limit. */
+static void default_workers(void) {
+    CHECK(xrt_sched_default_workers(1u, 1u) == 1u);
+    CHECK(xrt_sched_default_workers(8u, 1u) == 2u);
+    CHECK(xrt_sched_default_workers(8u, 3u) == 3u);
+    CHECK(xrt_sched_default_workers(8u, 8u) == 8u);
+    CHECK(xrt_sched_default_workers(256u, 200u) == XR_MAX_WORKERS);
+}
+
+void test_sched_resolver(const XrtSourceLocation *);
+
 int main(int argc,char **argv) {
     CHECK(!xrt_native_task_is_main());
+    default_workers();
     XrtLocationOwner *locations=NULL;
     XrtSourceLocation loc={.path="task.xr",.path_length=7,.line=4,.column=2};
     if (argc==2) {
+        if (!strcmp(argv[1],"--resolver")) {
+            test_sched_resolver(&loc);
+            return 0;
+        }
         XrtSourceMap map={.locations=&loc,.count=1};
         if (!strcmp(argv[1],"--main-callback-wrong-thread")) {
-            xrt_run_standalone(&map,main_callback_cross_thread,NULL);
+            xrt_run_standalone(&map,main_callback_cross_thread,NULL,0);
             return 2;
         }
+        if (!strcmp(argv[1],"--parallel-reduce")) {
+            xrt_run_standalone(&map,parallel_reduce,NULL,0);
+            return 0;
+        }
+        if (!strcmp(argv[1],"--parallel-map-string")) {
+            xrt_run_standalone(&map,parallel_map_string,NULL,0);
+            return 0;
+        }
+        if (!strcmp(argv[1],"--parallel-map-into")) {
+            xrt_run_standalone(&map,parallel_map_into,NULL,0);
+            return 0;
+        }
         if (!strcmp(argv[1],"--blocking-scaled-growth")) {
-            xrt_run_standalone(&map,scaled_blocking_growth,NULL);
+            xrt_run_standalone(&map,scaled_blocking_growth,NULL,0);
             printf("scaled blocking growth: %u blocked calls, %u concurrent executor threads\n",
                 (unsigned)BLOCKING_SCALED_WAITERS,(unsigned)BLOCKING_SCALED_EXECUTORS);
             return 0;
         }
         if (!strcmp(argv[1],"--blocking-exhaustion")) {
             BlockingProbeMode exhausted_limit = BLOCKING_EXHAUSTION;
-            xrt_run_standalone(&map,nested_blocking_handoff,&exhausted_limit);
+            xrt_run_standalone(&map,nested_blocking_handoff,&exhausted_limit,0);
             fprintf(stderr,"blocking exhaustion unexpectedly returned\n");
             return 1;
         }
-        xrt_run_standalone(&map,detached_failure,argv[1]);
+        xrt_run_standalone(&map,detached_failure,argv[1],0);
         return 0;
     }
     CHECK(xrt_locations_create(&loc,1,&locations)==XRT_LOCATION_OK);
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,parallel_batch,NULL)==XRT_EXECUTION_COMPLETED);
+    XrtValueRoot map_owner = {0};
+    CHECK(xrt_run_embedded_owned(locations,&failure,parallel_map,NULL,&map_owner)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_value_root_empty(&map_owner));
     CHECK(xrt_run_embedded(locations,&failure,root_mask_landing,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,owned_await_retirement,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,overlapping_local_owner_retirement,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_resume,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,idle_monitor_parks,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,single_runner_threads,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,short_steps_no_spares,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,long_steps_overflow,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,long_steps_alone,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,cpu_limit_follows,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,cpu_limit_single,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,timer_steal,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,cancel_report,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_frame_root_failure,NULL)==XRT_EXECUTION_COMPLETED);
@@ -1207,6 +2078,7 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,main_task_routes,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_task_worker_allocation_failure,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_host_wakes,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, main_host_foreign_task_release, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_host_install_from_root_step,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_host_uninstall_waits,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_host_timer,NULL)==XRT_EXECUTION_COMPLETED);
@@ -1250,12 +2122,36 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded_owned(locations,&failure,task_literal_aggregate_failure,&aggregate_values,&aggregate_values)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,task_array_owners,&array)==XRT_EXECUTION_COMPLETED && array);
     CHECK(xrt_run_embedded(locations,&failure,task_array_other_execution,array)==XRT_EXECUTION_COMPLETED);
+    TaskArrayPublication publication = {.locations=locations};
+    CHECK(xrt_run_embedded(locations, &failure, task_array_publication, &publication) == XRT_EXECUTION_COMPLETED);
+    CHECK(publication.array &&
+        xrt_run_embedded(locations, &failure, task_array_other_execution, publication.array) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, task_array_published_release, NULL) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, task_array_published_release, &publication) == XRT_EXECUTION_COMPLETED);
+    task_array_retired_lease_releases(locations);
+    task_array_lease_release_during_retirement(locations);
+    CHECK(xrt_run_embedded(locations, &failure, task_array_release_local_result, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,string_observations,NULL)==XRT_EXECUTION_COMPLETED);
     XrtManagedHeader *observations[2] = {0};
     CHECK(xrt_run_embedded(locations,&failure,observe_failure,observations)==XRT_EXECUTION_COMPLETED);
     inspect_failure_after_shutdown(observations);
     CHECK(xrt_run_embedded(locations,&failure,scope_kernel,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,direct_calls,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,reserve_before_first_call,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,rollback_unpublished_call,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,yield_idle_root,NULL)==XRT_EXECUTION_COMPLETED);
+    RootDeadlockProbe deadlock = {0};
+    XrtValueRoot deadlock_root = {0};
+    CHECK(xrt_run_embedded_owned(locations,&failure,deadlocked_root,&deadlock,&deadlock_root)==XRT_EXECUTION_FAILURE);
+    CHECK(failure.kind == XRT_FAILURE_DEADLOCK && deadlock.revoked && deadlock.dropped);
+    CHECK(xrt_value_root_empty(&deadlock_root));
+    xrt_execution_failure_drop(&failure);
+    CHECK(xrt_run_embedded(locations,&failure,yield_queued_root,NULL)==XRT_EXECUTION_COMPLETED);
+    XrtValueRoot yielding_root = {0};
+    CHECK(xrt_run_embedded_owned(locations,&failure,yield_queued_root,&failure,&yielding_root)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_value_root_empty(&yielding_root));
+    CHECK(xrt_run_embedded(locations,&failure,yield_queued_worker,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,yield_queued_worker,&failure)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,park_cancel_after_completion,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,dependency_cancel_races,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,fanout,NULL)==XRT_EXECUTION_COMPLETED);

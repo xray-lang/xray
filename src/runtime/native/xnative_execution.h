@@ -21,6 +21,11 @@
 #include "xray_native_map.h"
 #include "xnative_test_session.h"
 
+/* Native configuration observes the same process environment as guest I/O.
+ * Release the independently owned setting through this paired interface. */
+XR_FUNC char *xrt_environment_setting_read(const char *name);
+XR_FUNC void xrt_environment_setting_release(char *setting);
+
 typedef enum XrtOutputOperation { XRT_OUTPUT_FLUSH, XRT_OUTPUT_WRITE } XrtOutputOperation;
 typedef struct XrtOutputFailure {
     XrtIoResult io;
@@ -30,6 +35,7 @@ typedef struct XrtOutputFailure {
 
 typedef struct XrtArithmeticPanic {
     uint32_t code, source_id;
+    const char *static_message; /* Process-lifetime text, or the default for code. */
 } XrtArithmeticPanic;
 
 typedef enum XrtHostClockReason {
@@ -50,7 +56,8 @@ typedef enum XrtExecutionFailureKind {
     XRT_FAILURE_TRY_ASSERT,
     XRT_FAILURE_UNCAUGHT_ERROR,
     XRT_FAILURE_TEMP,
-    XRT_FAILURE_DEADLOCK
+    XRT_FAILURE_DEADLOCK,
+    XRT_FAILURE_TEST_TIMEOUT
 } XrtExecutionFailureKind;
 
 typedef struct XrtTempFailure {
@@ -61,6 +68,20 @@ typedef struct XrtTempFailure {
 
 typedef struct XrtErrorSnapshot XrtErrorSnapshot;
 typedef XrtErrorSnapshot XrtTryAssertFailure;
+struct XrtValuePlan;
+struct XrtValueImage;
+typedef struct XrtErrorClassPlans {
+    const void *context;
+    XrtManagedStatus (*read)(const void *, uint32_t, const struct XrtValuePlan **);
+} XrtErrorClassPlans;
+/* A nonzero source reports a try assertion. The class plan reader is
+ * borrowed synchronously from the executing product. */
+XR_FUNC XrtStatus xrt_fail_typed_error(XrtExec *, const struct XrtValueImage *,
+    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size,
+    uint32_t source, const XrtErrorClassPlans *);
+XR_FUNC XR_NORET void xrt_execution_typed_error(const struct XrtValueImage *,
+    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size,
+    uint32_t source, const XrtErrorClassPlans *);
 typedef struct XrtValueFailure {
     XrXirValueStatus status;
     uint32_t source_id;
@@ -68,25 +89,30 @@ typedef struct XrtValueFailure {
     struct XrtTask *cancel_scope;
     uint64_t directory_primary, directory_secondary;
 } XrtValueFailure;
-/* What a task left waiting was waiting for when the execution stopped. */
-typedef enum XrtDeadlockWait {
-    XRT_DEADLOCK_PARKED, XRT_DEADLOCK_AWAIT, XRT_DEADLOCK_EVENT,
-    XRT_DEADLOCK_SEND, XRT_DEADLOCK_RECEIVE, XRT_DEADLOCK_SELECT
-} XrtDeadlockWait;
-#define XRT_DEADLOCK_LISTED 16u
-#define XRT_DEADLOCK_NAME 48u
-typedef struct XrtDeadlockTask {
+/* What a listed task was doing: waiting in one of the first six ways, queued
+ * to run, running guest code, or inside a foreign call. A deadlock lists
+ * waits only. */
+typedef enum XrtTaskWait {
+    XRT_WAIT_PARKED, XRT_WAIT_AWAIT, XRT_WAIT_EVENT,
+    XRT_WAIT_SEND, XRT_WAIT_RECEIVE, XRT_WAIT_SELECT,
+    XRT_WAIT_READY, XRT_WAIT_RUNNING, XRT_WAIT_CALLING
+} XrtTaskWait;
+#define XRT_TASK_ROWS 16u
+#define XRT_TASK_ROW_NAME 48u
+typedef struct XrtTaskRow {
     /* NULL for the top-level code, which has no task number either. */
     const XrtSourceLocation *start;
-    /* Where it waits, and where the channel it waits on was made; NULL when
-     * unknown. */
+    /* Where it waits or calls, and where the channel it waits on was made;
+     * NULL when unknown. */
     const XrtSourceLocation *at, *object;
+    /* The foreign call's name, for XRT_WAIT_CALLING. */
+    const char *operation;
     uint32_t id, awaiting;
-    XrtDeadlockWait wait;
+    XrtTaskWait wait;
     bool top_level;
     uint8_t name_length;
-    char name[XRT_DEADLOCK_NAME];
-} XrtDeadlockTask;
+    char name[XRT_TASK_ROW_NAME];
+} XrtTaskRow;
 /* Every task left waits and nothing can wake any of them: no task runs or
  * is queued, no timer is pending and no foreign call is in flight. The
  * entry thread takes it under the scheduler lock when it finds the
@@ -96,8 +122,17 @@ typedef struct XrtDeadlockReport {
     /* The top-level code had ended and only tasks were left. */
     bool ended;
     uint32_t waiting, listed;
-    XrtDeadlockTask tasks[XRT_DEADLOCK_LISTED];
+    XrtTaskRow tasks[XRT_TASK_ROWS];
 } XrtDeadlockReport;
+/* The tasks that keep a program running after its top-level code ended,
+ * taken on an interrupt or once the program has waited after_ms for them.
+ * cancelled: the end of the program already cancelled them, which leaves
+ * the background tasks. Rows come lowest task number first. */
+typedef struct XrtAliveReport {
+    bool interrupted, cancelled;
+    uint32_t after_ms, alive, listed;
+    XrtTaskRow tasks[XRT_TASK_ROWS];
+} XrtAliveReport;
 typedef struct XrtExecutionFailure {
     /* Present for XRT_FAILURE_TEMP: the leaf that could not roll back. */
     uint32_t temp_source;
@@ -111,6 +146,7 @@ typedef struct XrtExecutionFailure {
         XrtTryAssertFailure *assertion;
         XrtErrorSnapshot *error;
         XrtDeadlockReport *deadlock;
+        uint32_t test_timeout_source;
     } detail;
 } XrtExecutionFailure;
 /* The language status a failure record carries: panics are catchable,
@@ -149,7 +185,20 @@ XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned);
  * into. Once every task has finished, the runner replaces each immortal
  * object of this execution reachable from it with an ordinary copy. */
 XR_FUNC void xrt_execution_guard_input(struct XrtManagedHeader **owned);
+struct XrtValuePlan;
+/* A successful exact JSON landing fills the retained plan and its bytes. */
+XR_FUNC void xrt_execution_guard_json_result(struct XrtValuePlan **plan, void *value);
 XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot, void *context, XrtExecutionFailure *failure);
+/* Borrow the caller's current frame chain across one guarded synchronous call.
+ * A failed call retires only its child frames. The value root and caller
+ * frames stay owned by the caller until the boundary has been finished. */
+typedef struct XrtExecutionFrameBoundary {
+    XrtValueRoot *values;
+    XrtManagedRoot *root;
+    XrtManagedFrame *frame;
+} XrtExecutionFrameBoundary;
+XR_FUNC XrtExecutionFrameBoundary xrt_execution_frame_boundary(XrtValueRoot *);
+XR_FUNC void xrt_execution_finish_frames(XrtExecutionFrameBoundary, bool completed);
 /* Bind the worker's managed values for one dispatch turn. On return or panic
  * the previous binding is restored and the worker keeps its values for resume. */
 XR_FUNC bool xrt_execution_task_step(XrtValueRoot *, XrtSynchronousRoot, void *, XrtExecutionFailure *);
@@ -164,6 +213,9 @@ typedef bool (*XrtExecutionCaught)(void *context, XrtExecutionFailure *failure);
 XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caught, void *context,
     XrtExecutionFailure *failure);
 XR_FUNC bool xrt_temp_failure_take(XrtTempFailure *received, XrtTempFailure *empty);
+/* Report a typed panic with optional process-lifetime text, without allocation. */
+XR_FUNC XrtStatus xrt_fail_static(XrtExec *, uint32_t code, const char *message, uint32_t source_id);
+XR_FUNC XR_NORET void xrt_static_panic(uint32_t code, const char *message, uint32_t source_id);
 /* Consume an independently owned fixed String, publish it to preowned failure
  * storage, then leave the active execution. Duplicate-key code 434 and
  * assertion code 445 are admitted. Transfer allocates and looks up no owner. */
@@ -208,17 +260,21 @@ XR_FUNC XrtExecutionStatus xrt_run_embedded_owned_controlled(const XrtLocationOw
     XrtSynchronousRoot, void *context, XrtValueRoot *, const XrtHostExecutionControl *);
 /* A leaf borrows only the current execution's control, when one was supplied. */
 XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void);
+/* The scheduler owns host resources shared by its tasks. A private
+ * activation may rebind values without changing that execution owner. */
+XR_FUNC XrtValueRoot *xrt_execution_resource_root(uint32_t source_id);
 /* The closer is borrowed through the one drain at execution exit. */
 XR_FUNC XrtExecutionStatus xrt_run_embedded_owned_with_metadata_close(const XrtLocationOwner *, XrtExecutionFailure *,
     XrtSynchronousRoot, void *context, XrtValueRoot *, XrtMetadataCloser);
 
-typedef struct XrtTestSession XrtTestSession;
 typedef XrtExecutionStatus (*XrtTestSessionStep)(void *, XrtModuleLayout *, XrtModuleState *, bool);
 /* The backend keeps its immutable code and borrowed image alive through owner
  * retirement. Each step owns a fresh execution scope. An initialization
  * failure makes every subsequent run invalid without reentering the guest. */
 XR_FUNC XrtManagedStatus xrt_test_session_create(const XrtModuleLayoutSpec *, XrtManagedLease,
-    XrtTestSession **);
+    bool track_live_values, XrtTestSession **);
+/* The State's billing owner anchors an enabled domain through every action. */
+XR_FUNC const XrtBillingOwner *xrt_test_session_monitoring_billing(const XrtTestSession *);
 XR_FUNC XrtExecutionStatus xrt_test_session_run(XrtTestSession *, XrtTestSessionStep, void *);
 XR_FUNC bool xrt_test_session_active(const XrtTestSession *);
 /* Failed close keeps the owner live for a close-only retry. */
@@ -231,6 +287,11 @@ XR_FUNC XrtManagedStatus xrt_test_session_create_native_with_metadata_close(cons
 XR_FUNC XrtLocationOwner *xrt_test_session_locations(const XrtTestSession *);
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native(XrtTestSession *, uint32_t action,
     XrtExecutionFailure *);
+typedef enum XrtNativeTestActionStage {
+    XRT_NATIVE_TEST_REJECTED, XRT_NATIVE_TEST_INITIALIZATION, XRT_NATIVE_TEST_PREPARE, XRT_NATIVE_TEST_INVOKE
+} XrtNativeTestActionStage;
+XR_FUNC XrtExecutionStatus xrt_test_session_run_native_detailed(XrtTestSession *, uint32_t action,
+    XrtExecutionFailure *, XrtNativeTestActionStage *);
 /* Borrow control only for this action's execution, after module initialization. */
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_controlled(XrtTestSession *, uint32_t action,
     const XrtHostExecutionControl *, XrtExecutionFailure *);
@@ -240,9 +301,14 @@ typedef struct XrtTestRetirementHook {
     XrtSynchronousRoot retiring;
     void *context;
 } XrtTestRetirementHook;
+typedef struct XrtTestActionBudget {
+    uint32_t milliseconds, source_id;
+} XrtTestActionBudget;
+/* A nonzero budget applies to the action between entry and ordinary return.
+ * This private entry has no deadline wakeup for a suspended continuation. */
 XR_FUNC XrtExecutionStatus xrt_run_embedded_test_action(const XrtLocationOwner *, XrtExecutionFailure *,
     XrtSynchronousRoot, void *context, XrtValueRoot *, XrtMetadataCloser,
-    const XrtTestRetirementHook *, const XrtHostExecutionControl *);
+    const XrtTestRetirementHook *, const XrtHostExecutionControl *, XrtTestActionBudget);
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_with_retirement_hook(XrtTestSession *, uint32_t,
     const XrtTestRetirementHook *, XrtExecutionFailure *);
 /* The initialized receiver is separate from ordinary failure storage. It must
@@ -252,10 +318,11 @@ XR_FUNC XrtExecutionStatus xrt_test_session_run_native_with_retirement_hook(XrtT
 XR_FUNC XrtExecutionStatus xrt_run_embedded_receiving_temp(const XrtLocationOwner *,
     XrtExecutionFailure *, XrtSynchronousRoot, void *context, XrtValueRoot *, XrtTempFailure *receiver);
 /* The receiving binding is required before any host effect. If rollback stays
- * pending, the actual owner moves into the context's failure record. */
+ * pending, the actual owner moves into the context's failure record. A
+ * path names the File-like class that receives a path result. */
 XR_FUNC XrtHostTempResult xrt_execution_temp_result(XrtExec *,
-    const XrtManagedHeader *root, bool directory, bool (*current)(void *), void *context,
-    uint32_t source_id, XrtManagedHeader **empty);
+    const XrtManagedHeader *root, bool directory, const XrtBoundClass *path, bool (*current)(void *), void *context,
+    bool task_masked, uint32_t source_id, XrtManagedHeader **empty);
 /* The same receiving binding carries both kinds of textual leaf. */
 XR_FUNC XrtHostTempResult xrt_execution_receiving_admission(uint32_t source_id);
 XR_FUNC XrtHostLinkResult xrt_execution_link_result(const XrtManagedHeader *path, bool follow,
@@ -307,6 +374,7 @@ XR_FUNC void xrt_null_unwrap_report(const XrtSourceLocation *);
 /* Both hosted backends render the same exact message bytes, with the source
  * presented separately for assertions rather than embedded in the message. */
 XR_FUNC bool xrt_message_panic_report(uint32_t code, const char *, size_t, const XrtSourceLocation *);
+XR_FUNC bool xrt_test_timeout_report(const XrtSourceLocation *);
 XR_FUNC const XrtSourceLocation *xrt_try_assert_location(const XrtTryAssertFailure *);
 typedef struct XrtTryAssertValue {
     const uint8_t *metadata;
@@ -319,6 +387,7 @@ XR_FUNC bool xrt_try_assert_value(const XrtTryAssertFailure *,XrtTryAssertValue 
 /* A scalar field's type and bits; a String field reports false. */
 XR_FUNC bool xrt_try_assert_field(const XrtTryAssertFailure *,uint32_t field,uint32_t *scalar,uint64_t *bits);
 struct XrValueFormatSink;
+XR_FUNC bool xrt_test_timeout_format(const XrtSourceLocation *, const struct XrValueFormatSink *);
 XR_FUNC void xrt_diagnostic_write_escaped(const char *bytes, size_t length);
 /* Format the owned cause synchronously without changing its lifetime or output stream. */
 struct XrtBackingTypes;
@@ -326,6 +395,7 @@ XR_FUNC XrtManagedStatus xrt_try_assert_message_create(const struct XrtBackingTy
     const XrtTryAssertFailure *, XrtManagedHeader **empty);
 XR_FUNC bool xrt_try_assert_format(const XrtTryAssertFailure *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_uncaught_error_format(const XrtErrorSnapshot *, const struct XrValueFormatSink *);
+XR_FUNC bool xrt_typed_panic_format(const XrtArithmeticPanic *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_message_panic_format(uint32_t code, const char *, size_t, const XrtSourceLocation *,
     const struct XrValueFormatSink *);
 XR_FUNC bool xrt_value_failure_format(XrXirValueStatus, const XrtSourceLocation *primary,
@@ -340,4 +410,6 @@ XR_FUNC const XrtSourceLocation *xrt_execution_location(uint32_t source_id);
 XR_FUNC XrtStatus xrt_fail_deadlock_take(XrtExec *, XrtDeadlockReport **owned);
 XR_FUNC bool xrt_deadlock_format(const XrtDeadlockReport *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_deadlock_report(const XrtDeadlockReport *);
+XR_FUNC bool xrt_alive_format(const XrtAliveReport *, const struct XrValueFormatSink *);
+XR_FUNC bool xrt_alive_report(const XrtAliveReport *);
 #endif // XNATIVE_EXECUTION_H

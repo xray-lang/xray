@@ -1,0 +1,15 @@
+export fn deadlineExercise(address: string, force: i64) {
+    const listener = NetListener(__listenFd(0, 8, force != 0)!)
+    const client = NetConn(__connectFd(address, __listenerPort(listener), time.monotonic() + 5000))
+    const accepted = NetConn(__accept(listener)!)
+    print(setReadDeadline(client, 9223372036854775807))
+    print(!setWriteDeadline(client, -1))
+    print(setWriteDeadline(accepted, time.monotonic() + 5000))
+    print(setDeadline(client, 0))
+    print(!__setDeadlineDirection(accepted, 0, 3))
+    __closeConn(client)
+    print(!setReadDeadline(client, 0))
+    __closeConn(accepted)
+    __closeListener(listener)
+    print(runtime.finalizerCount())
+}

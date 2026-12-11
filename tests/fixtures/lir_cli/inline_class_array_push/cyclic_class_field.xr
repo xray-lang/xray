@@ -1,0 +1,10 @@
+class Link {
+    entries: Array<Link>
+    init() { this.entries = [] }
+}
+
+fn main() {
+    const link = Link()
+    print(len(link.entries))
+}
+main()

@@ -1,0 +1,9 @@
+var published = "before"
+
+fn inspect() {
+    const bytes = published.bytes()
+    published = "after"
+    print(len(bytes))
+}
+
+inspect()

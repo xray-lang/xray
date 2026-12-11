@@ -131,6 +131,109 @@ def check_long_relative_path(work, fixtures, binary, run):
 
 
 
+def check_chmod(work, fixtures, binary, run):
+    for name in ("chmod", "chmod_nul", "chmod_bad_mode", "chmod_unrelated"):
+        source = fixtures / (name + ".xr")
+        vm_dir, native_dir = work / (name + "-vm"), work / (name + "-native")
+        for cwd in (vm_dir, native_dir):
+            cwd.mkdir()
+            first = cwd / "权限.txt"
+            first.write_bytes(b"keep")
+            first.chmod(0o600)
+            second = cwd / "可写.txt"
+            second.write_bytes(b"persist")
+            second.chmod(0o400)
+        output = native_dir / ("chmod-guest.exe" if os.name == "nt" else "chmod-guest")
+        try:
+            vm = run([binary, "run", source], vm_dir, "run")
+            built = run([binary, "build", source, "-o", output], native_dir, "build")
+            if name == "chmod_unrelated":
+                assert vm == built and vm[0] == 1 and not vm[1] and not output.exists(), (vm, built)
+                assert b"error: expression cannot satisfy its declared type" in vm[2], vm
+                continue
+            assert built[0] == 0 and not built[2] and output.is_file(), built
+            native = run([output], native_dir, "native")
+            assert vm == native, (name, vm, native)
+            if name == "chmod":
+                assert vm == (0, b"true\ntrue\nfalse\n", b""), vm
+            else:
+                assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
+            expected = (0o400, 0o600) if name == "chmod" else (0o600, 0o400)
+            for cwd in (vm_dir, native_dir):
+                for leaf, mode, data in zip(("权限.txt", "可写.txt"), expected, (b"keep", b"persist")):
+                    path = cwd / leaf
+                    observed = path.stat()
+                    if os.name == "nt":
+                        readonly = bool(observed.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY)
+                        actual = 0o400 if readonly else 0o600
+                    else:
+                        actual = stat.S_IMODE(observed.st_mode)
+                    assert actual == mode and path.read_bytes() == data, (name, leaf, actual, mode)
+        finally:
+            for cwd in (vm_dir, native_dir):
+                for leaf in ("权限.txt", "可写.txt"):
+                    (cwd / leaf).chmod(0o600)
+    print("chmod: both backends agree on permission changes, refusal, and malformed Path or mode")
+
+
+def check_symlink(work, fixtures, binary, run):
+    names = ("symlink", "symlink_source_nul", "symlink_name_nul", "symlink_unrelated_target",
+             "symlink_unrelated_name")
+    for name in names:
+        source = fixtures / (name + ".xr")
+        vm_dir, native_dir = work / (name + "-vm"), work / (name + "-native")
+        for cwd in (vm_dir, native_dir):
+            cwd.mkdir()
+            parent = cwd / "链接"
+            parent.mkdir()
+            (parent / "目标.txt").write_bytes(b"target\0bytes")
+            (parent / "真实目录").mkdir()
+            (parent / "真实目录" / "marker").write_bytes(b"directory target")
+            (parent / "occupied").write_bytes(b"keep")
+            # A caller-cwd lookup would misclassify the actual directory as a file.
+            (cwd / "真实目录").write_bytes(b"decoy")
+        output = native_dir / ("link-guest.exe" if os.name == "nt" else "link-guest")
+        vm = run([binary, "run", source], vm_dir, "run")
+        built = run([binary, "build", source, "-o", output], native_dir, "build")
+        if name.startswith("symlink_unrelated"):
+            assert vm == built and vm[0] == 1 and not vm[1] and not output.exists(), (name, vm, built)
+            assert b"error: expression cannot satisfy its declared type" in vm[2], (name, vm)
+            continue
+        assert built[0] == 0 and not built[2] and output.is_file(), built
+        native = run([output], native_dir, "native")
+        assert vm == native, (name, vm, native)
+        if name != "symlink":
+            assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
+            for cwd in (vm_dir, native_dir):
+                assert not os.path.lexists(cwd / "链接" / "file-link")
+            continue
+
+        expected = (0, b"true\ntrue\ntrue\nfalse\nfalse\n", b"")
+        if os.name == "nt" and vm != expected:
+            try:
+                os.symlink("目标.txt", vm_dir / "链接" / "host-capability-check")
+            except OSError as error:
+                raise AssertionError(("Windows could not independently create a real symbolic link",
+                                      error.winerror, str(error), vm, native)) from error
+        assert vm == expected, (vm, native)
+        for cwd in (vm_dir, native_dir):
+            parent = cwd / "链接"
+            for entry, text in (("file-link", "目标.txt"), ("dir-link", "真实目录"), ("missing-link", "absent")):
+                link = parent / entry
+                assert link.is_symlink() and os.readlink(link) == text, (entry, link)
+                if os.name == "nt":
+                    attributes = link.lstat()
+                    assert attributes.st_reparse_tag == stat.IO_REPARSE_TAG_SYMLINK, (entry, attributes)
+                    assert bool(attributes.st_file_attributes & stat.FILE_ATTRIBUTE_DIRECTORY) == (entry == "dir-link")
+            assert (parent / "file-link").read_bytes() == b"target\0bytes"
+            assert (parent / "dir-link" / "marker").read_bytes() == b"directory target"
+            assert not (parent / "missing-link").exists()
+            assert (parent / "occupied").read_bytes() == b"keep"
+            assert (cwd / "真实目录").read_bytes() == b"decoy"
+            assert not (cwd / "missing-parent").exists()
+    print("symlink: both backends agree on real relative file, directory and dangling links and refusal")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
@@ -157,18 +260,26 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="host-path-", dir=args.output.resolve()) as directory:
         work = Path(directory)
         check_long_relative_path(work, fixtures, binary, run)
+        check_chmod(work, fixtures, binary, run)
+        check_symlink(work, fixtures, binary, run)
         stdlib = observer_stdlib(work, root, fixtures)
         private_types = ("file_storage_private", "file_stat_private")
-        for name in ("mkdir", "mkdirp", "nul_path", "rename", "rename_nul_source", "rename_nul_destination",
-                     "remove", "remove_nul", "rmdir", "rmdir_nul", "unregistered",
+        chdir_rejections = ("chdir_string", "chdir_unrelated")
+        for name in ("mkdir", "mkdirp", "nul_path", "chdir", "chdir_nul", *chdir_rejections,
+                     "rename", "rename_nul_source", "rename_nul_destination",
+                     "remove", "remove_nul", "rmdir", "rmdir_nul", "touch", "touch_nul", "symlink_same_directory",
                      "file_open_write", "file_open_refused", "file_stat", "file_stat_nul",
                      "file_stat_public", "file_identity", *private_types):
             source = fixtures / (name + ".xr")
             mirrored = stdlib if name in ("rmdir", "rmdir_nul") else None
             vm_dir, native_dir = work / (name + "-vm"), work / (name + "-native")
+            old_time_ns = 946684800 * 10**9
             for cwd in (vm_dir, native_dir):
                 cwd.mkdir()
                 (cwd / "file").write_bytes(b"keep")
+                if name in ("chdir", "chdir_nul"):
+                    (cwd / "目录").mkdir()
+                    (cwd / "目录" / "marker.txt").write_bytes(b"child-only")
                 if name == "mkdirp":
                     (cwd / "occupied").write_bytes(b"sentinel")
                 elif name == "rename":
@@ -186,6 +297,13 @@ def main() -> None:
                     (cwd / "target-dir" / "sentinel").write_bytes(b"linked file")
                 if name in ("rmdir", "rmdir_nul"):
                     (cwd / "空目录").mkdir()
+                if name == "touch":
+                    (cwd / "文件.txt").write_bytes(b"before\0after")
+                    (cwd / "目录").mkdir()
+                    for name_to_touch in ("文件.txt", "目录"):
+                        os.utime(cwd / name_to_touch, ns=(old_time_ns, old_time_ns))
+                elif name == "touch_nul":
+                    os.utime(cwd / "file", ns=(old_time_ns, old_time_ns))
                 if name == "file_open_write":
                     (cwd / "preserved").write_bytes(b"preserve")
                     (cwd / "truncated").write_bytes(b"truncate")
@@ -198,7 +316,10 @@ def main() -> None:
             vm = run([binary, "run", source], vm_dir, "run", limit=limited, stdlib=mirrored)
             output = native_dir / ("program.exe" if os.name == "nt" else "program")
             built = run([binary, "build", source, "-o", output], native_dir, "build", stdlib=mirrored)
-            if name == "unregistered" or name in private_types:
+            if name in chdir_rejections:
+                assert vm == built and vm[0] == 1 and not vm[1] and not output.exists(), (name, vm, built)
+                assert b"error: expression cannot satisfy its declared type" in vm[2], (name, vm)
+            elif name == "unregistered" or name in private_types:
                 assert vm == built, (name, vm, built)
                 assert vm[0] == 1 and not vm[1] and not output.exists(), (name, vm)
                 expected = (b"import requires an exported declaration" if name in private_types else
@@ -218,6 +339,10 @@ def main() -> None:
                         assert (cwd / "probe-root" / "child" / "grandchild").is_dir(), name
                         assert (cwd / "occupied").read_bytes() == b"sentinel", name
                         assert not (cwd / "occupied" / "child").exists(), name
+                elif name == "chdir":
+                    assert vm == (0, b"true\n" * 9, b""), vm
+                elif name == "chdir_nul":
+                    assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
                 elif name in ("nul_path", "file_stat_nul"):
                     assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
                     assert all(not (cwd / "must-not-exist").exists() for cwd in (vm_dir, native_dir)), name
@@ -252,6 +377,25 @@ def main() -> None:
                     for cwd in (vm_dir, native_dir):
                         assert not (cwd / "空目录").exists(), name
                         assert (cwd / "nonempty" / "child").read_bytes() == b"nonempty", name
+                elif name == "symlink_same_directory":
+                    assert vm == (0, b"true\n", b""), vm
+                    for cwd in (vm_dir, native_dir):
+                        link = cwd / "missing"
+                        assert link.is_symlink() and os.readlink(link) == "file"
+                elif name == "touch":
+                    assert vm == (0, b"true\ntrue\ntrue\nfalse\n", b""), vm
+                    for cwd in (vm_dir, native_dir):
+                        for name_to_touch in ("文件.txt", "目录"):
+                            metadata = (cwd / name_to_touch).stat()
+                            assert metadata.st_atime_ns > old_time_ns and metadata.st_mtime_ns > old_time_ns
+                        assert (cwd / "文件.txt").read_bytes() == b"before\0after"
+                        assert (cwd / "created").is_file() and (cwd / "created").stat().st_size == 0
+                        assert not (cwd / "missing").exists()
+                elif name == "touch_nul":
+                    assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
+                    for cwd in (vm_dir, native_dir):
+                        metadata = (cwd / "file").stat()
+                        assert metadata.st_atime_ns == metadata.st_mtime_ns == old_time_ns
                 elif name == "file_open_write":
                     assert vm == (0, b"true\n" * 5, b""), vm
                     for cwd in (vm_dir, native_dir):

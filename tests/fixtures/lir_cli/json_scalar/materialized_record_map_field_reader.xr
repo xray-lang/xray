@@ -1,0 +1,36 @@
+var defaults = 0
+
+fn fallbackRank() -> i64 {
+    defaults += 1
+    return defaults + 10
+}
+
+export struct Item {
+    title: string
+    rank: i64 = fallbackRank()
+}
+
+export struct Batch {
+    entries: Map<string, Item>
+    tail: i64
+}
+
+export fn defaultsRun() -> i64 { return defaults }
+
+export fn readBatch(value: JSON.Value) -> Batch? {
+    return JSON.decode<Batch>(value)
+}
+
+export fn readBatchObject(value: JSON.Object, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> Batch? {
+    return JSON.decodeObject<Batch>(unknown: policy, value: value)
+}
+
+export fn findBatch(value: JSON.Value, path: JSON.Path) -> Batch? {
+    return JSON.get<Batch>(value, path)
+}
+
+export fn requireBatch(value: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Batch {
+    return JSON.require<Batch>(value, path)
+}
+
+export fn anchor() -> i64 { return try! JSON.parse<i64>("1") }

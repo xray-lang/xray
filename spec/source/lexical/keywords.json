@@ -431,6 +431,14 @@
     "override": {
       "cn": "类实例方法的显式覆写标记",
       "en": "Explicit override marker on an instance method"
+    },
+    "pinned": {
+      "cn": "extern 函数与函数类型的钉住线程前缀，以及 `go(pinned)` 选项（§10.2）",
+      "en": "pinned-thread prefix on extern functions and function types, and the `go(pinned)` option (§10.2)"
+    },
+    "provide": {
+      "cn": "语句开头绑定 `TaskLocal` 值的 `provide k = v { ... }`（§10.13）",
+      "en": "`provide k = v { ... }` at the start of a statement binds `TaskLocal` values (§10.13)"
     }
   }
 }

@@ -30,5 +30,10 @@ static bool rbc_call_parameter_matches(const RbcStringAdmission *s, uint32_t act
         return origin <= s->function->cell_count && s->function->cell_kinds &&
             s->function->cell_kinds[origin - 1] == payload;
     }
+    if (xr_rbc_task_handle(formal)) {
+        uint32_t source = s->origin[actual];
+        return state == RBC_TASK_BORROWED && source && source <= s->function->register_count &&
+            rbc_register_kind(s->function, source - 1) == formal;
+    }
     return formal == XR_RBC_STATE ? state == RBC_STATE_BORROWED : state == RBC_BITS;
 }

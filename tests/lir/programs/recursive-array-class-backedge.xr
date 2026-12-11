@@ -1,0 +1,11 @@
+enum Tree {
+    Label { text: string },
+    Children { children: Array<Tree> },
+    Parent { owner: Holder }
+}
+class Holder {
+    const children: Array<Tree>
+    init(children: Array<Tree>) { this.children = children }
+}
+const holder = Holder([])
+print(len(holder.children))

@@ -15,33 +15,6 @@ static bool signature_identity_bytes(SignatureIdentity *c,XrXirLiteral a,XrXirLi
     c->status=xir_receive_compare(c->control,a.bytes,b.bytes,a.length,&order);
     return c->status==XR_XIR_OK && !order;
 }
-static bool signature_nominal_identity(void *owner,const XrXirTypes *source,
-    const XrXirTypeNode *from,const XrXirTypes *actual,const XrXirTypeNode *to) {
-    SignatureIdentity *c=owner;
-    if(c->status!=XR_XIR_OK || !source || !actual || !source->nominals || !actual->nominals ||
-        from->nominal.declaration!=to->nominal.declaration ||
-        from->nominal.declaration>=source->nominals->count || to->nominal.declaration>=actual->nominals->count)return false;
-    uint32_t d=from->nominal.declaration;
-    const XrXirNominalTable *a=source->nominals,*b=actual->nominals;
-    if((!a->declarations && !a->identities) || (!b->declarations && !b->identities))return false;
-    XrXirLiteral am=a->declarations?a->declarations[d].module:a->identities[d].module;
-    XrXirLiteral bm=b->declarations?b->declarations[d].module:b->identities[d].module;
-    XrXirLiteral an=a->declarations?a->declarations[d].name:a->identities[d].name;
-    XrXirLiteral bn=b->declarations?b->declarations[d].name:b->identities[d].name;
-    uint32_t ak=a->declarations?a->declarations[d].kind:a->identities[d].kind;
-    uint32_t bk=b->declarations?b->declarations[d].kind:b->identities[d].kind;
-    uint32_t aa=a->declarations?a->declarations[d].parameter_count:a->identities[d].arity;
-    uint32_t ba=b->declarations?b->declarations[d].parameter_count:b->identities[d].arity;
-    uint32_t af=a->declarations?a->declarations[d].flags:a->identities[d].flags;
-    uint32_t bf=b->declarations?b->declarations[d].flags:b->identities[d].flags;
-    uint32_t ai=a->declarations?a->declarations[d].native.native_id:a->identities[d].native.native_id;
-    uint32_t bi=b->declarations?b->declarations[d].native.native_id:b->identities[d].native.native_id;
-    uint32_t ap=a->declarations?a->declarations[d].parent:a->identities[d].parent;
-    uint32_t bp=b->declarations?b->declarations[d].parent:b->identities[d].parent;
-    return ak==bk && aa==ba && af==bf && ai==bi && ap==bp &&
-        signature_identity_bytes(c,am,bm) && signature_identity_bytes(c,an,bn);
-}
-
 /* A closed function's declaration name belongs to the retained Source. This
  * receiving prior is independent of witness candidates and physical mangling:
  * it authenticates the real owner and every substituted signature type. The
@@ -90,15 +63,14 @@ static XrXirStatus signature_declaration(const XrXirCompileContext *work,
     }
     XirTypeMatchRead match={source->types,module->types,origin->arguments,origin->argument_count,
         declared->result,actual->result,read};
-    SignatureIdentity identity={control,work->limits.instructions,XR_XIR_OK};
-    XrXirStatus s=xir_type_match_read_controlled(work,&match,control,&identity,signature_nominal_identity);
+    uint64_t nominal_work=work->limits.instructions;
+    XrXirStatus s=xir_type_match_read_identities(work,&match,control,&nominal_work);
     if(s==XR_XIR_OK){match.expected=declared->error_type;match.actual=actual->error_type;
-        s=xir_type_match_read_controlled(work,&match,control,&identity,signature_nominal_identity);}
+        s=xir_type_match_read_identities(work,&match,control,&nominal_work);}
     for(uint32_t a=0;s==XR_XIR_OK && a<declared->parameter_count;++a) {
         match.expected=declared->parameters[a];match.actual=actual->parameters[a];
-        s=xir_type_match_read_controlled(work,&match,control,&identity,signature_nominal_identity);
+        s=xir_type_match_read_identities(work,&match,control,&nominal_work);
     }
-    if(identity.status!=XR_XIR_OK)return identity.status;
     if(s==XR_XIR_OK)*output=declared;
     return s;
 }

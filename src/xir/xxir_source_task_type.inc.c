@@ -9,6 +9,8 @@
  * KEY CONCEPT:
  *   A Task descriptor grants type identity without a constructor or method authority.
  */
+static bool source_obligation_message(SourceContext *ctx, const XrXirProofContext *proof, XrXirType type,
+    uint32_t markers, const char *lead, char *message, size_t capacity);
 static bool source_native_task_declaration(SourceContext *ctx) {
     if (ctx->task_declaration) return true;
     const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_TASK);
@@ -49,6 +51,10 @@ static bool source_task_type(SourceContext *ctx, AstNode *node, XrXirType elemen
         XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
         XrXirStatus status=xr_xir_compile_type_markers_prove(&ctx->compile,&proof,error,
             XR_XIR_CONSTRAINT_ERROR | XR_XIR_CONSTRAINT_SENDABLE);
+        char message[sizeof(ctx->diagnostic.message)];
+        if (status==XR_XIR_BAD_TYPE && source_obligation_message(ctx,&proof,error,XR_XIR_CONSTRAINT_SENDABLE,
+                "a Task error must be Sendable",message,sizeof(message)))
+            return source_fail(ctx,node,status,message);
         if (status!=XR_XIR_OK) return source_fail(ctx,node,status,"Task error type must satisfy Error and Sendable");
     }
     return source_native_task_declaration(ctx) && source_intern_type(ctx,

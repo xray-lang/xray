@@ -83,12 +83,12 @@ static bool lir_state_instruction_types(const XrLirModule *m, const XrLirFunctio
         if (xr_lir_type_view(m, type, &tuple) != XR_LIR_OK || tuple.kind != XR_LIR_TYPE_TUPLE ||
             xr_lir_aggregate_fields(m, type, &fields, &count) != XR_LIR_OK ||
             count > m->state_layout.slot_count - v->bits) return false;
-        bool channel_pair = xr_lir_channel_pair(m, type);
+        bool channel_pair = xr_lir_state_channel_pair(m, type);
         uint32_t module = m->state_layout.slots[v->bits].module;
         for (uint32_t n = 0; n < count; ++n) {
             const XrLirStateSlot *slot = &m->state_layout.slots[v->bits + n];
             if (slot->module != module || slot->payload != fields[n].type ||
-                (channel_pair ? slot->mutable : (slot->payload != XR_LIR_I64 && slot->payload != XR_LIR_I1 && slot->payload != XR_LIR_F64))) return false;
+                (channel_pair ? slot->mutable : !xr_lir_internal_state_group_leaf(m, slot->payload))) return false;
         }
         return true;
     }

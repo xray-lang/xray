@@ -751,17 +751,28 @@ class StringBaselineTests(unittest.TestCase):
     def test_offset_builds_use_the_cli_compile_and_link_commands(self):
         cli = (ROOT / "src/app/cli/xcli_lir_native.c").read_text(encoding="utf-8")
 
-        def literals(name, following):
+        def release_body(name, following):
             body = cli[cli.index(f"static bool {name}("):cli.index(following)]
             # The gate refuses instrumented runtimes, so their flags never apply.
-            body = re.sub(r"#if (?:XRT_NATIVE_(?:ASAN|UBSAN)|defined\(XR_BUILD_(?:TSAN|MSAN)\)[^\n]*)\n.*?#endif\n",
-                          "", body, flags=re.DOTALL)
-            return body, re.findall(r'"([/-][^"]*)"', body)
+            sanitizer = r"(?:XRT_NATIVE_(?:ASAN|UBSAN)\b|defined\(XR_BUILD_(?:TSAN|MSAN)\))"
+            return re.sub(rf"^#if {sanitizer}[^\n]*\n.*?(?:^#else\n(.*?))?^#endif\n",
+                          lambda match: match[1] or "", body.replace("\\\n", " "),
+                          flags=re.MULTILINE | re.DOTALL)
 
-        body, _ = literals("native_compile", "static bool native_link(")
+        def literals(body):
+            return re.findall(r'"([/-][^"]*)"', body)
+
+        def compile_flags(body):
+            # Read the selected optimization flag at its position in argv.
+            optimization, = re.finditer(r'const char \*optimization = ("[^"]+");', body)
+            body = body[:optimization.start()] + body[optimization.end():]
+            self.assertEqual(body.count("native_arg(command, optimization)"), 1)
+            return literals(body.replace("native_arg(command, optimization)", f"native_arg(command, {optimization[1]})"))
+
+        body = release_body("native_compile", "static bool native_link(")
         windows, posix = body.split("#if XR_OS_WINDOWS", 1)[1].split("#else", 1)
-        windows_compile, posix_compile = (re.findall(r'"([/-][^"]*)"', text) for text in (windows, posix))
-        _, link = literals("native_link", "static void native_workspace_cleanup_position(")
+        windows_compile, posix_compile = compile_flags(windows), compile_flags(posix)
+        link = literals(release_body("native_link", "static void native_workspace_cleanup_position("))
         windows_link, posix_link = link[:link.index("-o")], link[link.index("-o"):]
         self.assertEqual(posix_link[-2:], ["-lm", "-pthread"])
 
@@ -779,7 +790,7 @@ class StringBaselineTests(unittest.TestCase):
         self.assertEqual(flags(link_darwin), [flag for flag in posix_link if flag not in
                                               ("-Wl,--gc-sections", "-Wl,--start-group", "-Wl,--end-group")])
         self.assertEqual(flags(link_linux), [flag for flag in posix_link if flag not in
-                                             ("-Wl,-dead_strip", "-isysroot", "-arch")])
+                                             ("-Wl,-dead_strip", "-Wl,-stack_size,0x800000", "-isysroot", "-arch")])
         self.assertEqual(link_linux[link_linux.index("-Wl,--start-group") + 1], "librt.a")
         # MSVC reads INCLUDE and LIB where the CLI names the same directories.
         for clang in (False, True):
@@ -799,14 +810,15 @@ class StringBaselineTests(unittest.TestCase):
         crt_table = re.search(r"crt_names\[4\]\[3\] = \{(.*?)\};", host, re.DOTALL).group(1)
         self.assertEqual([tuple(pathlib.PurePosixPath(name).name.lower() for name in re.findall(r'"([^"]+)"', row))
                           for row in re.findall(r"\{([^{}]*)\}", crt_table)], list(BASELINE.WINDOWS_CRT_LIBRARIES))
-        names = re.search(r"const char \*const names\[8\] = \{(.*?)\};", host, re.DOTALL).group(1)
+        names = re.search(r"const char \*const names\[\] = \{(.*?)\};", host, re.DOTALL).group(1)
         listed = [pathlib.PurePosixPath(name).name.lower() for name in re.findall(r'"([^"]+)"', names)]
         self.assertEqual(listed, ["oldnames.lib", *BASELINE.WINDOWS_SYSTEM_LIBRARIES])
         toolchain = dict(posix, msvc=True, linker="link.exe")
         _, link_command = BASELINE.string_native_commands(toolchain, source, product)
         crt = BASELINE.WINDOWS_CRT_LIBRARIES[0]
-        self.assertEqual(link_command[-9:], ["librt.a", crt[0], "oldnames.lib", crt[1], crt[2],
-                                             *BASELINE.WINDOWS_SYSTEM_LIBRARIES])
+        expected_libraries = ["librt.a", crt[0], "oldnames.lib", crt[1], crt[2],
+                              *BASELINE.WINDOWS_SYSTEM_LIBRARIES]
+        self.assertEqual(link_command[-len(expected_libraries):], expected_libraries)
 
     def test_padded_products_build_and_run_on_the_host(self):
         compiler, xray = host_toolchain(self)

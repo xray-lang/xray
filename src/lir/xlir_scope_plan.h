@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
- * Receive a lexical task group from verified Closed XIR. A Never error bound
- * removes business errors only; a group still owns its panic/cancel drain. */
+ * Receive a lexical task group from verified Closed XIR. The group owns its
+ * panic/cancel drain; a non-Never error bound adds the first member business
+ * error, which the join reports on its error continuation. */
 #ifndef XLIR_SCOPE_PLAN_H
 #define XLIR_SCOPE_PLAN_H
 #include "../xir/xxir_instruction_flow.h"
@@ -9,6 +10,8 @@
 
 typedef struct XrLirScopePlan {
     uint32_t group, frontier, join_block, normal_block, error_block, member_count;
+    /* The members' business error union; Never when no member may throw. */
+    XrXirType error;
 } XrLirScopePlan;
 
 XR_FUNC const XrXirFunction *xr_lir_checked_sleep_wrapper(const XrXirModule *, const XrXirInstruction *);
@@ -35,10 +38,11 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
         return "task scope without its lexical cleanup registration";
     if (begin->immediate != 0) return "isolated task scope";
     const XrXirTypeNode *type = xr_xir_type_node(m->types, begin->type);
-    if (!type || type->kind != XR_XIR_TYPE_TASK || type->element != XR_XIR_UNIT ||
-        type->result != XR_XIR_NEVER) return "task scope with a non-Never error bound";
-    XrLirScopePlan plan = {.group = f->parameter_count + block->first, .frontier = block->frontier};
-    bool additional_body = false, has_timer = false, endpoint_effect = false, string_member = false;
+    if (!type || type->kind != XR_XIR_TYPE_TASK || type->element != XR_XIR_UNIT)
+        return "task scope without a Unit group type";
+    XrLirScopePlan plan = {.group = f->parameter_count + block->first, .frontier = block->frontier,
+        .error = type->result};
+    bool additional_body = false, checked_wait = false, endpoint_effect = false, string_member = false;
     const XrXirBlock *join_block = NULL;
     const XrXirInstruction *join = NULL;
     for (uint32_t b = body; b < f->block_count && !join; ++b) {
@@ -85,11 +89,11 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
             case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_CLOSE:
                 endpoint_effect = true;
                 break;
-            case XR_XIR_TIMER_AFTER_MS:
-                has_timer = true;
+            case XR_XIR_TIMER_AFTER_MS: case XR_XIR_TASK_YIELD:
+                checked_wait = true;
                 break;
             case XR_XIR_CALL:
-                if (xr_lir_checked_sleep_wrapper(m, op)) has_timer = true;
+                if (xr_lir_checked_sleep_wrapper(m, op)) checked_wait = true;
                 else additional_body = true;
                 break;
             default: additional_body = true; break;
@@ -124,8 +128,9 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
     /* First receiving shape transfers no user handle. Any other operation can
      * observe a child, create a new obligation, or require an abrupt landing. */
     if (additional_body) return "task scope with an observed child or additional body operation";
-    if (has_timer && endpoint_effect) return "timer scope with an unguarded endpoint operation";
-    if (has_timer && string_member) return "timer scope with a managed String member argument";
+    if (checked_wait && endpoint_effect) return "timer scope with an unguarded endpoint operation";
+    if (checked_wait && string_member) return "timer scope with a managed String member argument";
+    if (checked_wait && plan.error != XR_XIR_NEVER) return "timer scope with a non-Never error bound";
     *out = plan;
     return NULL;
 }

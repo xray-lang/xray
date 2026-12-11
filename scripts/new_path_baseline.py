@@ -120,7 +120,7 @@ WINDOWS_CRT_LIBRARIES = (("libcmt.lib", "libvcruntime.lib", "libucrt.lib"),
                          ("libcmtd.lib", "libvcruntimed.lib", "libucrtd.lib"),
                          ("msvcrt.lib", "vcruntime.lib", "ucrt.lib"),
                          ("msvcrtd.lib", "vcruntimed.lib", "ucrtd.lib"))
-WINDOWS_SYSTEM_LIBRARIES = ("kernel32.lib", "bcrypt.lib", "advapi32.lib", "userenv.lib")
+WINDOWS_SYSTEM_LIBRARIES = ("kernel32.lib", "bcrypt.lib", "advapi32.lib", "userenv.lib", "ws2_32.lib")
 LIBS = (("src/runtime/native", "xray_native_runtime"), ("src/xir", "xray_xir_scalar"),
         ("src/xir", "xray_xir_declarations"), ("src/xir", "xray_xir_admission"),
         ("src/base", "xray_compile_resources"))
@@ -637,14 +637,17 @@ def string_native_commands(toolchain, source, executable):
         crt = WINDOWS_CRT_LIBRARIES[toolchain["crt"]]
         libraries = [crt[0], "oldnames.lib", crt[1], crt[2], *WINDOWS_SYSTEM_LIBRARIES]
         return ([compiler, *flags, "/c", "/I" + toolchain["include"], str(source), "/Fo" + str(obj)],
-                [toolchain["linker"], "/nologo", "/INCREMENTAL:NO", "/SUBSYSTEM:CONSOLE", "/OUT:" + str(executable),
+                [toolchain["linker"], "/nologo", "/INCREMENTAL:NO", "/SUBSYSTEM:CONSOLE", "/STACK:8388608",
+                 "/OUT:" + str(executable),
                  str(obj), *toolchain["libraries"], *libraries])
     obj = source.with_suffix(".o")
     target = ["-isysroot", toolchain["sysroot"], "-arch", toolchain["arch"]] if "sysroot" in toolchain else []
     compile_command = [compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O3", "-ffp-contract=off",
                        "-c", "-I" + toolchain["include"], str(source), "-o", str(obj), *target]
     if toolchain["system"] == "Darwin":
-        link = [compiler, str(obj), "-o", str(executable), "-Wl,-dead_strip", *target, *toolchain["libraries"]]
+        # The main thread gets the 8 MiB stack the CLI links in.
+        link = [compiler, str(obj), "-o", str(executable), "-Wl,-dead_strip", "-Wl,-stack_size,0x800000",
+                *target, *toolchain["libraries"]]
     else:
         link = [compiler, str(obj), "-o", str(executable), "-Wl,--gc-sections", "-Wl,--start-group",
                 *toolchain["libraries"], "-Wl,--end-group"]

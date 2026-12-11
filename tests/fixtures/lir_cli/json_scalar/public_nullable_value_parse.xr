@@ -1,0 +1,49 @@
+fn showValueError(text: string) {
+    try {
+        JSON.parse<JSON.Value?>(text)
+        print(false)
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+}
+
+fn verifyNullableValues() {
+    const absent: JSON.Value? = null
+    const jsonNull: JSON.Value? = try! JSON.parse(text: " \r\n\tnull ")
+    print(absent == null)
+    print(jsonNull != null)
+    print(JSON.isNull(jsonNull!))
+
+    const boolean = try! JSON.parse<JSON.Value?>("false")
+    const integer = try! JSON.parse<JSON.Value?>("-9223372036854775808")
+    const floating = try! JSON.parse<JSON.Value?>("-0.0")
+    const textValue = try! JSON.parse<JSON.Value?>("\"雪\\u0021\"")
+    const array = try! JSON.parse<JSON.Value?>("[null,true,{\"花\":1}]")
+    const object = try! JSON.parse<JSON.Value?>(
+        "{\"空\":null,\"蘭\":[false,7e0]}", unknown: JSON.UnknownFields.Ignore
+    )
+    print(JSON.kindOf(boolean!))
+    print(boolean!)
+    print(integer!)
+    print(JSON.kindOf(floating!))
+    print(floating!)
+    print(textValue!)
+    print(array!)
+    print(object!)
+
+    try {
+        JSON.parse<JSON.Value?>("[{\"kept\":[\"owned\"]},1e309]")
+        print(false)
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+    showValueError("nullx")
+    showValueError("null true")
+    showValueError("9223372036854775808")
+    showValueError("{\"r\":1e309,\"dup\":{\"a\":1,\"\\u0061\":2}}")
+    showValueError("[{\"a\":1,\"\\u0061\":2},1e+]")
+    print(object!)
+    print(array!)
+    print(textValue!)
+}
+verifyNullableValues()

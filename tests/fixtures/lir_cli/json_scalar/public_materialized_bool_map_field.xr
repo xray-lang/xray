@@ -1,0 +1,27 @@
+import {anchor, defaultCount, read, readObject, requireAt} from "./generic-forward"
+
+fn verify() {
+    assertEqual(anchor(), 1)
+    const incorrect = try! JSON.parseValue("{\"flags\":{\"alerts\":true,\"quiet\":1},\"revision\":5}")
+    const lateFailure = try! JSON.parseValue("{\"flags\":{\"alerts\":true},\"revision\":false}")
+    const incorrectOptional = try! JSON.parseValue("{\"flags\":{},\"overrides\":{\"quiet\":\"false\"},\"revision\":5}")
+    assert(read(incorrect) == null)
+    assert(read(lateFailure) == null)
+    assert(read(incorrectOptional) == null)
+    assert((try? requireAt(incorrectOptional, ["absent"])) == null)
+    print(defaultCount())
+
+    const missing = read(try! JSON.parseValue("{\"flags\":{\"雪\":false,\"alerts\":true},\"revision\":2}"))!
+    print(missing.flags.keys()[0])
+    print(missing.flags["雪"])
+    print(missing.flags["alerts"])
+    print(missing.overrides!["quiet"])
+
+    const explicit = readObject(try! JSON.parseObject("{\"flags\":{},\"overrides\":null,\"revision\":3}"))!
+    const empty = readObject(try! JSON.parseObject("{\"flags\":{},\"overrides\":{},\"revision\":4}"))!
+    print(explicit.overrides == null)
+    print(len(empty.overrides!))
+    print(defaultCount())
+    print(missing.flags["alerts"])
+}
+verify()

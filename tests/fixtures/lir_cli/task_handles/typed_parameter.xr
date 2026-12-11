@@ -1,0 +1,6 @@
+// Only the go that spawned a typed task names its worker's error.
+enum Failure { Bad }
+fn fail() throws(Failure) -> i64 { throw Failure.Bad }
+fn middle(task: Task<i64, Failure>) -> i64 { return 1 }
+var task = go fail()
+print(middle(task))

@@ -11,6 +11,8 @@ typedef struct RbcOwnedFunction {
     XrtEnvironmentBorrow environment;
     uint32_t function;
     const XrRbcCallableEntry *entry;
+    uint32_t json_type;
+    const XrtValuePlan *json_plan;
 } RbcOwnedFunction;
 
 /* A raw dependency always precedes its parent. One receiving plan per raw id
@@ -48,7 +50,8 @@ static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
         if (row->kind==XRT_VALUE_FUNCTION) {
             valid=view.signature.parameter_count==row->parameter_count && view.signature.flags==row->flags &&
                 view.signature.throws==(row->throws!=0) &&
-                rbc_owned_dependency(plans,row->result,view.signature.result,current);
+                rbc_owned_dependency(plans,row->result,view.signature.result,current) &&
+                (row->element ? rbc_owned_dependency(plans,row->element,view.element,current) : !view.element);
             for (uint32_t n=0;valid && n<row->parameter_count;++n) {
                 XrtValueImageParameter parameter=image->parameters[row->first_parameter+n];
                 XrtValueParameterSpec actual=view.signature.parameters[n];
@@ -87,6 +90,21 @@ static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
                 rbc_owned_dependency(plans,row->element,view.element,current) &&
                 (row->class_parent ? rbc_owned_dependency(plans,row->class_parent,view.class_parent,current) :
                     !view.class_parent);
+        } else if (rbc_json_capture_type(image, current)) {
+            valid = xrt_value_plan_json_capture(&view) && view.field_count == row->field_count &&
+                view.sum.tag_offset == row->sum_tag && view.sum.tag_size == row->sum_tag_size &&
+                view.sum.payload_offset == row->sum_payload && view.sum.variant_count == row->variant_count;
+            for (uint32_t n = 0; valid && n < row->variant_count; ++n) {
+                const XrtValueImageVariant *variant = &image->variants[row->first_variant + n];
+                const XrtValueSumVariantSpec *actual = &view.sum.variants[n];
+                valid = actual->field_begin == variant->first_field && actual->field_count == variant->field_count;
+            }
+            for (uint32_t n = 0; valid && n < row->field_count; ++n) {
+                const XrtValueImageSlot *field = &image->slots[row->first_field + n];
+                const XrtValueSlotSpec *actual = &view.fields[n];
+                valid = actual->offset == field->offset && actual->flags == field->flags &&
+                    rbc_owned_dependency(plans, field->type, actual->type, current);
+            }
         } else if (row->kind==XRT_VALUE_SUM) {
             /* Only a payloadless sum can appear in an admitted Class field. */
             valid = !row->field_count && !view.field_count &&
@@ -104,7 +122,7 @@ static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
                 rbc_owned_dependency(plans,row->element,view.element,current);
         } else valid=row->kind==XRT_VALUE_UNIT || row->kind==XRT_VALUE_BOOL || row->kind==XRT_VALUE_I64 ||
             row->kind==XRT_VALUE_U8 || row->kind==XRT_VALUE_U64 || row->kind==XRT_VALUE_F64 || row->kind==XRT_VALUE_SET_I64 ||
-            row->kind==XRT_VALUE_ARRAY_F64 ||
+            row->kind==XRT_VALUE_ARRAY_F64 || row->kind==XRT_VALUE_JSON_CONTAINER ||
             (row->kind>=XRT_VALUE_STRING && row->kind<=XRT_VALUE_MAP_STRING_I64);
     }
     xr_free(plans);
@@ -133,7 +151,19 @@ static XrtManagedStatus rbc_owned_function_borrow(const XrtFunction *binding, Rb
             entry->physical_function!=UINT32_MAX || !entry->callable) return XRT_MANAGED_ARGUMENT;
         status=rbc_owned_plan_matches(code,environment.plan,entry->environment_type);
         if (status!=XRT_MANAGED_OK) return status;
-        *output=(RbcOwnedFunction){code,environment,entry->physical_function,entry};
+        uint32_t json_type = 0;
+        const XrtValuePlan *json_plan = NULL;
+        const XrtValueImageType *row = &code->values->types[entry->environment_type - 1];
+        for (uint32_t i = 0; i < row->capture_count; ++i) {
+            uint32_t type = code->values->slots[row->first_capture + i].type;
+            if (!rbc_json_capture_type(code->values, type) ||
+                !rbc_owned_capture_slot(code->values, entry->environment_type, i, type)) continue;
+            if (json_type && (json_type != type || json_plan != shape.captures[i].type))
+                return XRT_MANAGED_ARGUMENT;
+            json_type = type;
+            json_plan = shape.captures[i].type;
+        }
+        *output=(RbcOwnedFunction){code,environment,entry->physical_function,entry,json_type,json_plan};
         return XRT_MANAGED_OK;
     }
     return XRT_MANAGED_ARGUMENT;

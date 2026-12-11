@@ -1,0 +1,8 @@
+manual owned
+{"items": ["owned!", null, true]}
+3
+retained
+{"nested": ["雪", null, {}]}
+nullable
+true
+rejected

@@ -1,0 +1,44 @@
+import { CsvDelimiter } from csv
+
+enum Symbol {
+    Single { point: rune },
+    Numbered { number: i64, point: rune },
+    Missing
+}
+
+enum SingleVariant {
+    Point { point: rune }
+}
+
+fn separator(value: CsvDelimiter) -> string {
+    return match (value) {
+        CsvDelimiter.Exact { delimiter: point } => string(point),
+        CsvDelimiter.Auto => "auto"
+    }
+}
+
+fn symbol(value: Symbol) -> string {
+    return match (value) {
+        Symbol.Single { point: point } => string(point),
+        Symbol.Numbered { number: count, point: point } => string(count) + string(point),
+        Symbol.Missing => "none"
+    }
+}
+
+fn single(value: SingleVariant) -> string {
+    return match (value) {
+        SingleVariant.Point { point: point } => string(point)
+    }
+}
+
+fn exercise(value: i64) {
+    const point = rune(value)
+    print(separator(CsvDelimiter.Exact { delimiter: point }))
+    print(separator(CsvDelimiter.Auto))
+    print(symbol(Symbol.Single { point: point }))
+    print(symbol(Symbol.Numbered { number: 7, point: rune(0x10ffff) }))
+    print(symbol(Symbol.Missing))
+    print(single(SingleVariant.Point { point: rune(0x1f600) }))
+}
+
+exercise(0x96ea)

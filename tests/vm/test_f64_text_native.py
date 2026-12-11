@@ -34,7 +34,7 @@ def adapter(public=False, cpp=False):
         text += ('#include <type_traits>\nstatic_assert(std::is_same<decltype(&xrt_native_string_f64_create),'
                  'XrtManagedHeader *(*)(uint64_t,uint32_t)>::value,"public text ABI");\n' if cpp else
                  '_Static_assert(_Generic(&xrt_native_string_f64_create,XrtManagedHeader *(*)(uint64_t,uint32_t):1,default:0),"public text ABI");\n')
-        text += 'const XrtSourceMap xrt_standalone_source_map={NULL,0};\n'
+        text += 'const XrtSourceMap xrt_standalone_source_map={NULL,0,NULL,0};\n'
     else:
         text += ('typedef void (*Text)(XrtManagedFrame *,XrtManagedHeader **,uint64_t);\nextern Text f64_text_get(void);\n'
                  'extern const XrtSourceMap *f64_text_source_map(void);\n')
@@ -105,10 +105,10 @@ int main(void){
 '''
     if public:
         text += ('   Witness row=rows[i];\n'
-                 '   xrt_run_standalone(&xrt_standalone_source_map,invoke,&row);\n')
+                 '   xrt_run_standalone(&xrt_standalone_source_map,invoke,&row,0);\n')
     else:
         text += ('   Witness row=rows[i];\n'
-                 '   xrt_run_standalone(f64_text_source_map(),invoke,&row);\n')
+                 '   xrt_run_standalone(f64_text_source_map(),invoke,&row,0);\n')
     text += r'''
    if(!environment_matches(rounds[round],control))return 5;
   }

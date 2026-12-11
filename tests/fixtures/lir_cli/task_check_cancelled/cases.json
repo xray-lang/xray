@@ -39,5 +39,60 @@
     "exit": 0,
     "stdout": "3\n4\n9\n",
     "stderr": ""
+  },
+  "countdown_latch_worker": {
+    "exit": 0,
+    "stdout": "1\nfalse\n0\n21\ntrue\ntrue\ntrue\n0\n23\n1\nfalse\n0\nfalse\n",
+    "stderr": ""
+  },
+  "class_receiver": {
+    "exit": 1,
+    "stdout": "true\n41\n",
+    "stderr": "[Uncaught Cancellation] at {source}:36:1-36:1\n",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "yield_root_only": {
+    "exit": 0,
+    "stdout": "1\n2\n3\n",
+    "stderr": ""
+  },
+  "yield_root_first": {
+    "exit": 0,
+    "stdout": "1\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "1"}
+  },
+  "yield_root_main_tail": {
+    "exit": 0,
+    "stdout": "first starts\nsecond\nroot\nfirst resumes\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "1"}
+  },
+  "yield_tail_main": {
+    "exit": 0,
+    "stdout": "first starts\nsecond starts\nfirst resumes\nroot\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "1"}
+  },
+  "yield_cancel_queued": {
+    "exit": 0,
+    "stdout": "cleanup\n3\nroot\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "1"}
+  },
+  "yield_scoped": {
+    "exit": 0,
+    "stdout": "scope member\nscope drains\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "1"}
+  },
+  "yield_defer_masked": {
+    "exit": 0,
+    "stdout": "body\ncleanup starts\ncancel\ncleanup resumes\n0\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "1"}
+  },
+  "yield_refuses_nosuspend": {
+    "source_error": ":1:14: error: declared no_suspend function may suspend or call an unqualified callable. Reason forbidden (suspending operation)"
   }
 }

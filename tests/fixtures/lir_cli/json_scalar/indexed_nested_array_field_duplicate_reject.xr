@@ -1,0 +1,6 @@
+struct Matrix { const rows: Array<Array<i64>> }
+struct Packet { const matrix: Matrix }
+const parts = JSON.parseWithRest<Packet>(
+    "{\"matrix\":{\"ignore\":{\"x\":[],\"\\u0078\":8},\"rows\":[[9223372036854775808]]}}",
+    JSON.UnknownFields.Ignore)
+print(len(parts.value.matrix.rows))

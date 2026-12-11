@@ -1,0 +1,43 @@
+class Holder {
+    marker: i64
+    items: Array<string>
+
+    init(values: Array<string>) {
+        this.marker = 37
+        this.items = values
+    }
+}
+
+fn writeAt(holder: Holder, index: i64, item: string) {
+    holder.items[index] = item
+}
+
+fn replaceBeforeSet(holder: Holder) -> string {
+    holder.items = ["新", "中"]
+    return "终"
+}
+
+fn writeScoped(holder: Holder) {
+    const temporary = holder.items[1] + "清"
+    holder.items[0] = temporary
+}
+
+const original = ["前", "保留"]
+const holder = Holder(original)
+const alias = holder
+const snapshot = alias.items
+writeAt(holder, 0, "临时")
+print(original[0])
+print(snapshot[0])
+print(alias.items[0])
+
+alias.items[1] = alias.items[0]
+print(holder.items[1])
+alias.items[1] = replaceBeforeSet(holder)
+print(holder.items[0])
+print(holder.items[1])
+writeScoped(holder)
+print(holder.items[0])
+print(snapshot[0])
+print(snapshot[1])
+print(holder.marker)

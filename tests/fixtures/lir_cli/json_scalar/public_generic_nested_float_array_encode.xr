@@ -1,0 +1,20 @@
+import {box, forward} from "./public_generic_encode_provider"
+
+fn runCases() {
+    var row = [-0.0, 1.25]
+    const matrix: Array<Array<f64>> = [[], row, [5e-324]]
+    row[1] = 8.0
+    print(try! forward(matrix))
+    print(try! JSON.stringify(box(matrix)))
+    print(matrix[1][1])
+
+    const invalid: Array<Array<f64>> = [[4.0], [f64.tryParse("1e400")!]]
+    try {
+        print(forward(invalid))
+    } catch (error: JSON.EncodeError) {
+        print(error)
+    }
+    const empty: Array<Array<f64>> = []
+    print(try! forward(empty))
+}
+runCases()

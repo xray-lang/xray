@@ -62,6 +62,11 @@ static bool source_program_seal(SourceContext *ctx,const XrXirArtifact *source,X
         xr_xir_compile_construction_slots(original),&construction,ctx->request);
     const XrXirJsonCodecSite *number = xir_json_codec_site(original);
     if (status == XR_XIR_OK && number) status = xir_json_codec_site_attach(construction, *number);
+    if (status == XR_XIR_OK) {
+        uint32_t reader_count;
+        const XrXirJsonRecordReader *readers = xir_json_record_readers(original, &reader_count);
+        status = xir_json_record_readers_attach(construction, readers, reader_count, ctx->request);
+    }
     if (status==XR_XIR_OK) status=xr_xir_compile_recheck_v2(&ctx->compile,&source->module,&source->target,construction,output,NULL,ctx->request);
     xr_xir_compile_construction_free(construction);
     return status==XR_XIR_OK || source_fail(ctx,NULL,status,"comptime canonical receiving failed complete checking");

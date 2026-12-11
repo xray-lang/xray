@@ -1,9 +1,0 @@
-import sys
-
-var t = sys.Thread.spawn(fn() -> i64 {
-    return 1
-})
-
-const ch: Channel<i64> = Channel(t.join())
-ch.close()
-print("channel")

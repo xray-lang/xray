@@ -1,0 +1,25 @@
+var defaults = 0
+
+fn defaultLabel() -> string {
+    defaults += 1
+    return "雪"
+}
+
+export struct Row { id: i64; label: string = defaultLabel() }
+export struct Bucket { entries: Map<string, Row> }
+export struct Section { bucket: Bucket }
+export struct Envelope { section: Section; backup: Section?; tail: i64 }
+
+export fn defaultsRun() -> i64 { return defaults }
+
+export fn readEnvelope(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Envelope> {
+    return JSON.parseWithRest<Envelope>(text, policy)
+}
+
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(nestedUnknownFields: policy, text: text)
+}
+
+export fn readKnownEnvelope(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Envelope> {
+    return read<Envelope>(text, policy)
+}

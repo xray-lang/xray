@@ -1,0 +1,2 @@
+--> 13:7
+the Thread argument `b` must be Sendable: class `Box` does not implement Sendable

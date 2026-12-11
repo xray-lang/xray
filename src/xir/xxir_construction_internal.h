@@ -25,6 +25,8 @@ struct XrXirConstruction {
     XrXirSlotFacts slots;
     XrXirBorrowReturns borrow_returns;
     XrXirJsonCodecSite json_parse;
+    XrXirJsonRecordReader *json_record_readers;
+    uint32_t json_record_reader_count;
     bool has_json_parse;
 };
 /* An owner is mandatory, including when no nominal declarations exist.

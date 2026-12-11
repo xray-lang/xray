@@ -75,7 +75,11 @@ static bool sleep_revoke(void *context) {
 }
 
 XRAY_API void xrt_native_sleep_drop(XrtSleepWait *token) {
-    if (!token || !token->operation) return;
+    if (!token) return;
+    if (!token->operation) {
+        token->ready = NULL;
+        return;
+    }
     XrtSleepOperation *operation = token->operation;
     XrtScheduler *scheduler = operation->scheduler;
     *token = (XrtSleepWait){0};
@@ -94,8 +98,13 @@ XRAY_API void xrt_native_sleep_drop(XrtSleepWait *token) {
     xrt_sched_unlock(scheduler);
 }
 
-/* The outcome of a delivered timer: OK, or the failure recorded in exec. */
+/* The outcome of a delivered timer or a taken turn: OK, or the failure
+ * recorded in exec. */
 static XrtStatus sleep_finish(XrtExec *exec, XrtSleepWait *token, uint32_t source) {
+    if (token && token->ready == XRT_TASK_YIELD && !token->operation) {
+        token->ready = NULL;
+        return XRT_STATUS_OK;
+    }
     XRT_PROVEN(token && token->operation && token->ready, "a sleep finishes the token it began");
     /* A locked timer writes the outcome under the scheduler lock; the other
      * kind publishes it with its delivery mark. */
@@ -210,9 +219,20 @@ XRAY_API void xrt_native_sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t s
 XRAY_API void xrt_native_sleep_park_begin(int64_t ms, XrtSleepWait *empty, uint32_t source) {
     sleep_begin_entry(ms, empty, source, true);
 }
+static void yield_begin(XrtSleepWait *empty, uint32_t source) {
+    (void)source;
+    XRT_PROVEN(empty && !empty->operation && !empty->ready, "a yield begins on an empty token");
+    empty->ready = XRT_TASK_YIELD;
+}
+XRAY_API void xrt_native_yield_begin(XrtSleepWait *empty, uint32_t source) {
+    xrt_native_task_checkpoint(source);
+    yield_begin(empty, source);
+}
 
 XRAY_API void *xrt_native_sleep_spill(size_t size, XrtSleepWait *token, uint32_t source) {
-    XRT_PROVEN(token && token->operation && token->ready, "a sleep spills the token it began");
+    XRT_PROVEN(token && token->ready &&
+        (token->ready == XRT_TASK_YIELD ? token->operation == NULL : token->operation != NULL),
+        "a sleep or yield spills the token it began");
     void *frame = NULL;
     XrtManagedStatus status = xrt_sched_frame_allocate(xrt_execution_tasks(), size, &frame);
     if (status != XRT_MANAGED_OK) {
@@ -227,7 +247,7 @@ typedef struct GuardedSleep {
     XrtTaskResult dependency;
     int64_t milliseconds;
     uint32_t source;
-    bool masked, resume, direct;
+    bool masked, resume, direct, yield;
     size_t spill_size;
     void *frame;
 } GuardedSleep;
@@ -241,7 +261,8 @@ static void run_guarded_sleep(void *context) {
         xrt_native_sleep_finish(call->wait,call->source);
     } else {
         if (!call->masked) xrt_native_task_checkpoint(call->source);
-        sleep_begin_entry(call->milliseconds, call->wait, call->source, call->direct);
+        if (call->yield) yield_begin(call->wait, call->source);
+        else sleep_begin_entry(call->milliseconds, call->wait, call->source, call->direct);
     }
 }
 
@@ -261,7 +282,7 @@ static bool sleep_guard(GuardedSleep *call,XrtSleepFailure *out) {
     } else if (failure.kind==XRT_FAILURE_HOST_CLOCK) {
         const XrtHostClockFailure *clock=&failure.detail.clock;
         *out=(XrtSleepFailure){.kind=failure.kind,.source=clock->source_id,.code=clock->reason,.clock=clock->kind};
-    } else if (failure.kind==XRT_FAILURE_TYPED_PANIC) {
+    } else if (failure.kind==XRT_FAILURE_TYPED_PANIC && !failure.detail.panic.static_message) {
         *out=(XrtSleepFailure){.kind=failure.kind,.source=failure.detail.panic.source_id,.code=failure.detail.panic.code};
     } else xrt_execution_rethrow_take(&failure);
     return true;
@@ -275,6 +296,11 @@ XRAY_API bool xrt_native_sleep_guard_park_begin(int64_t ms, XrtSleepWait *wait,
     GuardedSleep call = {.wait=wait,.milliseconds=ms,.source=source,.masked=masked,.direct=true};
     return sleep_guard(&call, out);
 }
+XRAY_API bool xrt_native_yield_guard_begin(XrtSleepWait *wait, XrtSleepFailure *out,
+    bool masked, uint32_t source) {
+    GuardedSleep call = {.wait=wait,.source=source,.masked=masked,.yield=true};
+    return sleep_guard(&call, out);
+}
 XRAY_API bool xrt_native_sleep_guard_resume(XrtSleepWait *wait,XrtTaskResult dependency,XrtSleepFailure *out,uint32_t source) {
     GuardedSleep call={.wait=wait,.dependency=dependency,.source=source,.resume=true};
     return sleep_guard(&call,out);
@@ -286,29 +312,12 @@ XRAY_API void *xrt_native_sleep_guard_spill(size_t size,XrtSleepWait *wait,XrtSl
     return call.frame;
 }
 XRAY_API bool xrt_native_sleep_guard_park(XrtSleepWait *wait, XrtSleepFailure *failure, XrtManagedRoot *root,
-    XrtManagedFrame *active, XrtManagedFrame **parked, const XrtSleepCapture *captures, size_t count, uint32_t source) {
-    XrtManagedStatus status = XRT_MANAGED_OK;
-    size_t acquired = 0;
-    for (; acquired < count; ++acquired) {
-        XrtSleepCapture capture = captures[acquired];
-        if (capture.next != capture.previous && capture.next && !xrt_managed_retain(capture.next)) {
-            status = XRT_MANAGED_REFCOUNT;
-            break;
-        }
-    }
-    if (status == XRT_MANAGED_OK && active) status = xrt_managed_frame_park(root, active, parked);
+    XrtManagedFrame *active, XrtManagedFrame **parked, const XrtManagedFrameCapture *captures, size_t count, uint32_t source) {
+    XrtManagedStatus status = xrt_managed_frame_park_captures(root, active, parked, captures, count);
     if (status != XRT_MANAGED_OK) {
-        while (acquired) {
-            XrtSleepCapture capture = captures[--acquired];
-            if (capture.next != capture.previous && capture.next) xrt_managed_drop(capture.next);
-        }
         xrt_native_sleep_drop(wait);
         *failure = (XrtSleepFailure){.kind=XRT_FAILURE_VALUE, .source=source, .code=xrt_managed_value_status(status)};
         return true;
-    }
-    for (size_t i = 0; i < count; ++i) {
-        XrtSleepCapture capture = captures[i];
-        if (capture.next != capture.previous && capture.previous) xrt_managed_drop(capture.previous);
     }
     return false;
 }
@@ -321,7 +330,7 @@ _Noreturn XRAY_API void xrt_native_sleep_raise(XrtSleepFailure saved) {
     else if (failure.kind==XRT_FAILURE_HOST_CLOCK)
         failure.detail.clock=(XrtHostClockFailure){saved.clock,saved.source,(XrtHostClockReason)saved.code};
     else if (failure.kind==XRT_FAILURE_TYPED_PANIC)
-        failure.detail.panic=(XrtArithmeticPanic){saved.code,saved.source};
+        failure.detail.panic=(XrtArithmeticPanic){.code=saved.code,.source_id=saved.source};
     else {
         XRT_PROVEN(false, "a saved sleep failure is a value, clock or typed panic");
         XR_UNREACHABLE();

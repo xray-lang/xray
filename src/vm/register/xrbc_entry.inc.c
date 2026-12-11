@@ -17,6 +17,7 @@ typedef struct {
     uint8_t registers[XR_RBC_REGISTER_COUNT_MAX];
     uint8_t count;
     bool isolated_scalar;
+    uint16_t task_owner_slots;
 } XrRbcEntry;
 
 typedef struct {
@@ -34,7 +35,10 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
     uint32_t op = xr_rbc_word_op(word), a = (word >> 8) & 255, b = (word >> 16) & 255, c = word >> 24;
     bool writes = false;
     switch (op) {
-    case XR_RBC_SLEEP: case XR_RBC_MODULE_BEGIN: case XR_RBC_MODULE_READY: case XR_RBC_STATE_PUBLISH:
+    case XR_RBC_SLEEP:
+        if (!b) xr_rbc_entry_read(state, a);
+        break;
+    case XR_RBC_MODULE_BEGIN: case XR_RBC_MODULE_READY: case XR_RBC_STATE_PUBLISH:
         xr_rbc_entry_read(state, a);
         break;
     case XR_RBC_STATE_CONSTRUCT: case XR_RBC_STATE_INITIALIZE: case XR_RBC_STATE_REFERENCE: {
@@ -56,7 +60,11 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
         writes = true;
         break;
     case XR_RBC_SLEEP_GUARD:
-    case XR_RBC_MOV: case XR_RBC_NEG: case XR_RBC_FNEG: case XR_RBC_ITOF: case XR_RBC_FTOI:
+        if (!c) xr_rbc_entry_read(state, b);
+        writes = true;
+        break;
+    case XR_RBC_MOV: case XR_RBC_NEG: case XR_RBC_FNEG: case XR_RBC_ITOF: case XR_RBC_FTOI: case XR_RBC_RUNE_FROM_I64:
+    case XR_RBC_RUNE_IS_WHITESPACE:
     case XR_RBC_ADDI: case XR_RBC_SUBI: case XR_RBC_MULI: case XR_RBC_REMI:
     case XR_RBC_FLEK: case XR_RBC_ZEXT: case XR_RBC_SEXT:
     case XR_RBC_CELL_READ:
@@ -116,13 +124,15 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
         xr_rbc_entry_read(state, a);
         writes = true;
         break;
-    case XR_RBC_TASK_BEGIN_CANCEL_UNWIND: case XR_RBC_TASK_IS_MAIN: writes = true; break;
+    case XR_RBC_TASK_BEGIN_CANCEL_UNWIND: case XR_RBC_TEST_BEGIN_DEADLINE_UNWIND: case XR_RBC_TASK_IS_MAIN:
+        writes = true; break;
     case XR_RBC_TASK_TIMEOUT_UNIT:
         xr_rbc_entry_read(state,b); xr_rbc_entry_read(state,c); writes = true; break;
-    case XR_RBC_TASK_AWAIT_DISCARD_GUARD: xr_rbc_entry_read(state, b); writes = true; break;
-    case XR_RBC_TASK_AWAIT_RAISE: xr_rbc_entry_read(state, a); break;
-    case XR_RBC_SLEEP_RAISE: case XR_RBC_CHANNEL_SEND_RAISE: case XR_RBC_TASK_CHECK_CANCELLED: case XR_RBC_TASK_RAISE_CANCEL:
-    case XR_RBC_TASK_MASK_CLEANUP: case XR_RBC_TASK_RESTORE_CLEANUP:
+    case XR_RBC_TASK_AWAIT_DISCARD_GUARD: case XR_RBC_THREAD_DONE: xr_rbc_entry_read(state, b); writes = true; break;
+    case XR_RBC_TASK_AWAIT_RAISE: case XR_RBC_TASK_AWAIT_RAISE_BORROWED: xr_rbc_entry_read(state, a); break;
+    case XR_RBC_TASK_TRACK: xr_rbc_entry_read(state, a); break;
+    case XR_RBC_TASK_YIELD: case XR_RBC_SLEEP_RAISE: case XR_RBC_CHANNEL_SEND_RAISE: case XR_RBC_TASK_CHECK_CANCELLED: case XR_RBC_TASK_RAISE_CANCEL:
+    case XR_RBC_TASK_MASK_CLEANUP: case XR_RBC_TASK_RESTORE_CLEANUP: case XR_RBC_TEST_RAISE_DEADLINE:
     case XR_RBC_JMP: case XR_RBC_RET0: case XR_RBC_ARITHMETIC_PANIC: case XR_RBC_PRINT_LITERAL:
         break;
     default:
@@ -164,10 +174,15 @@ static bool xr_rbc_entries(const XrRbcModule *module, XrRbcEntry *entries) {
         for (uint32_t r=0;scalar && function->register_kinds && r<function->register_count;++r)
             if (function->register_kinds[r]!=XR_RBC_BITS) scalar=false;
         XrRbcEntryState state = {.parameters = function->parameter_count};
+        uint32_t task_owner_slots = 0;
         memset(targets, 0, function->code_count);
         targets[0] = 1;
         for (size_t pc = 0; pc < function->code_count; ++pc) {
             uint32_t word = function->code[pc], op = xr_rbc_word_op(word);
+            if (op == XR_RBC_TASK_TRACK) {
+                uint32_t count = ((word >> 16) & 255u) + 1;
+                if (count > task_owner_slots) task_owner_slots = count;
+            }
             if (scalar && !rbc_private_scalar_op((XrRbcOp)op)) scalar=false;
             if (op == XR_RBC_JMP) {
                 uint32_t bits = word >> 8;
@@ -185,6 +200,7 @@ static bool xr_rbc_entries(const XrRbcModule *module, XrRbcEntry *entries) {
             xr_rbc_entry_instruction(module, function, function->code[pc], &state);
         }
         entries[f].isolated_scalar=scalar;
+        entries[f].task_owner_slots = (uint16_t)task_owner_slots;
         entries[f].count = 0;
         for (uint32_t r = function->parameter_count; r < function->register_count; ++r)
             if (state.clear[r]) entries[f].registers[entries[f].count++] = (uint8_t)r;

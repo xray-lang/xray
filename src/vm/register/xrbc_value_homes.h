@@ -55,13 +55,17 @@ static inline uint32_t rbc_local_borrow_slot(const XrLirValueHomes *homes, uint3
         !homes->frame.owned_offsets || homes->frame.owned_offsets[slot] != offset) return 0;
     return (uint32_t)slot + 1;
 }
-/* The binding's type and write authority are checked separately. Only a
- * local receiving Frame provides a one-based slot for the in-place edit. */
-static inline uint32_t rbc_local_map_binding_slot(const XrLirValueHomes *homes, uint32_t value) {
-    if (!homes || !homes->bindings || !value || value > homes->value_count) return 0;
+/* The integer Map edit word reads an i64 register. Other Map families use
+ * the general typed binding operation. */
+static inline uint32_t rbc_local_map_binding_slot(const XrtValueImage *image,
+    const XrLirValueHomes *homes, uint32_t value) {
+    if (!image || !image->types || !homes || !homes->bindings || !value || value > homes->value_count)
+        return 0;
     const XrLirHomeBinding *binding = &homes->bindings[value];
     size_t slot = binding->first_owner;
-    if (binding->kind != XR_LIR_HOME_BINDING_LOCAL || slot >= UINT32_MAX ||
+    if (!binding->type || binding->type > image->type_count ||
+        image->types[binding->type - 1].kind != XRT_VALUE_MAP_STRING_I64 ||
+        binding->kind != XR_LIR_HOME_BINDING_LOCAL || slot >= UINT32_MAX ||
         slot >= homes->frame.slot_count || !homes->frame.owned_offsets ||
         homes->frame.owned_offsets[slot] != binding->offset) return 0;
     return (uint32_t)slot + 1;

@@ -13,6 +13,7 @@
 #include "xnative_locations.h"
 #include "base/xchecks.h"
 #include "base/xmalloc.h"
+#include "xray_native_task.h"
 #include <stdatomic.h>
 
 struct XrtLocationOwner {
@@ -37,7 +38,8 @@ XR_FUNC XrtLocationStatus xrt_locations_create(const XrtSourceLocation *location
     size_t count, XrtLocationOwner **output) {
     if (!output || *output || (count == 0) != (locations == NULL))
         return XRT_LOCATION_INVALID;
-    if (count > UINT32_MAX || count > (SIZE_MAX - sizeof(XrtLocationOwner)) / sizeof(*locations))
+    /* A task spawn's source carries XRT_TASK_SITE_* marks above the ID. */
+    if (count >= XRT_TASK_SITE_LIMIT || count > (SIZE_MAX - sizeof(XrtLocationOwner)) / sizeof(*locations))
         return XRT_LOCATION_LIMIT;
     size_t bytes = sizeof(XrtLocationOwner) + count * sizeof(*locations);
     for (size_t i = 0; i < count; ++i) {

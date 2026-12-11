@@ -1,0 +1,7 @@
+import {readReport} from "./generic-forward"
+
+struct Secret {
+    private id: i64
+}
+
+const secret = try! readReport<Secret>("{\"id\":7}")

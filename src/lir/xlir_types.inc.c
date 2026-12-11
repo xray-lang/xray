@@ -16,6 +16,9 @@
 #include "xlir_callable_types.inc.c"
 #include "xlir_record_identity.inc.c"
 
+enum { LIR_SUM_PAYLOADLESS_ENUM = 1u << 1, LIR_SUM_ERROR_UNION = 1u << 2,
+    LIR_SUM_JSON_SCALAR = 1u << 3, LIR_SUM_RECURSIVE_ARRAY = 1u << 4 };
+
 static bool lir_fixed_shape(XrLirTypeView shape) {
     return shape.kind == XR_LIR_TYPE_FIXED_ARRAY && xr_lir_fixed_element_size(shape.element) &&
         shape.count && shape.count <= 65535;
@@ -150,20 +153,32 @@ static bool lir_cell_payload_valid(const XrLirModule *m, XrLirType payload,
 
 static bool lir_type_element_valid(const XrLirModule *m, XrLirTypeView shape, XrLirType element, uint32_t ordinal) {
     if (shape.kind == XR_LIR_TYPE_CELL) return lir_cell_payload_valid(m, shape.element, element, ordinal);
-    if (lir_nullable_array_shape(shape)) return element == XR_LIR_U8 || element == XR_LIR_I64 ||
+    if (lir_nullable_array_shape(shape)) return element == XR_LIR_I1 || element == XR_LIR_U8 || element == XR_LIR_I64 ||
         element == XR_LIR_STRING || element == XR_LIR_F64 ||
         (element >= XR_LIR_TYPE_COUNT && element - XR_LIR_TYPE_COUNT < ordinal &&
             xr_lir_internal_array_element(m, element));
     return element == XR_LIR_TYPE_INVALID;
 }
 
+static bool lir_payloadless_nominal_enum(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
+    return data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.name && !data->fields;
+}
+
 XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLirType array_element) {
-    if (type == XR_LIR_ARRAY) return array_element == XR_LIR_I64;
+    if (type == XR_LIR_ARRAY)
+        return array_element == XR_LIR_I64 || array_element == XR_LIR_U8 || array_element == XR_LIR_I1 ||
+            array_element == XR_LIR_F64 || array_element == XR_LIR_STRING ||
+            xr_lir_nested_array_backing(m, array_element) || xr_lir_class_replaceable_inline_element(m, array_element) ||
+            xr_lir_recursive_array_element(m, array_element);
     XrLirTypeView shape;
     bool optional_i64 = xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
-    return !array_element && (type == XR_LIR_I64 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
-        type == XR_LIR_STRING || optional_i64 || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) || xr_lir_timeout_union(m,type,NULL) ||
+    return !array_element && (type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
+        type == XR_LIR_RUNE || xr_lir_recursive_array_sum_type(m, type) || xr_lir_map_element(type) ||
+        xr_lir_json_scalar_type(m, type) || xr_lir_json_map_element(m, type) || xr_lir_record_map_element(m, type) ||
+        type == XR_LIR_STRING || optional_i64 || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) ||
+        lir_payloadless_nominal_enum(m, type) || xr_lir_timeout_union(m,type,NULL) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)));
 }
 
@@ -173,10 +188,12 @@ static bool lir_tuple_shape(const XrLirModule *m, XrLirTypeView shape, const XrL
     bool managed = false;
     for (uint32_t f = 0; f < shape.count; ++f) {
         XrLirRecordField field = fields[f];
-        if (field.name || field.name_length || field.flags || field.type >= XR_LIR_TYPE_COUNT + ordinal)
+        if (field.name || field.name_length || field.flags || field.type >= XR_LIR_TYPE_COUNT + ordinal ||
+            field.array_element >= XR_LIR_TYPE_COUNT + ordinal)
             return false;
         if (!xr_lir_tuple_field_type(m, field.type, field.array_element)) return false;
-        managed |= xr_lir_channel_endpoint(field.type) || field.type == XR_LIR_STRING || field.type == XR_LIR_ARRAY || xr_lir_boxed_type(m, field.type);
+        managed |= xr_lir_channel_endpoint(field.type) || field.type == XR_LIR_STRING ||
+            field.type == XR_LIR_ARRAY || xr_lir_map_element(field.type) || xr_lir_boxed_type(m, field.type);
     }
     /* Offsets and extent belong to the common inline plan. Ownership is also
      * needed before that plan exists to construct valid LIR edges. */
@@ -185,7 +202,8 @@ static bool lir_tuple_shape(const XrLirModule *m, XrLirTypeView shape, const XrL
 }
 
 static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
-    const XrLirRecordField *fields, const XrLirSumVariant *variants, uint32_t ordinal, XrLirTypeLayout *output) {
+    const XrLirRecordField *fields, const XrLirSumVariant *variants, uint32_t ordinal,
+    bool recursive_array, XrLirTypeLayout *output) {
     if (shape.element || !shape.count || !variants) return false;
     uint32_t tag = xr_lir_sum_tag_size(shape.count);
     if (tag > 4) return false;
@@ -198,15 +216,24 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
     if (fields_seen > UINT32_MAX) return false;
     if (fields_seen && !fields) return false;
     uint32_t field_count = (uint32_t)fields_seen;
-    bool managed = false, deferred = false;
+    bool managed = false, deferred = false, backedge = false;
     for (uint32_t f = 0; f < field_count; ++f) {
         XrLirRecordField field = fields[f];
         if (field.flags || (field.type < XR_LIR_TYPE_COUNT && field.type <= XR_LIR_UNIT)) return false;
         if (field.type >= XR_LIR_TYPE_COUNT && field.type >= XR_LIR_TYPE_COUNT + ordinal) return false;
-        /* An Array field names its exact element, as a nullable Array does. */
-        if (field.type == XR_LIR_ARRAY ? !lir_type_element_valid(m,
-                (XrLirTypeView){XR_LIR_TYPE_NULLABLE, XR_LIR_ARRAY, 0}, field.array_element, ordinal) :
-            field.array_element != 0) return false;
+        /* Only this nominal sum's own Array handle can name its row before
+         * the sum exists. The handle itself already has a finite layout. */
+        if (field.type == XR_LIR_ARRAY && recursive_array && field.array_element == XR_LIR_TYPE_COUNT + ordinal) {
+            backedge = true;
+        } else if (field.type == XR_LIR_ARRAY) {
+            if (!lir_type_element_valid(m, (XrLirTypeView){XR_LIR_TYPE_NULLABLE, XR_LIR_ARRAY, 0},
+                    field.array_element, ordinal) || (recursive_array &&
+                        !xr_lir_class_reference_array_element(m, field.array_element) &&
+                        (xr_lir_internal_array_family(field.array_element) == UINT32_MAX ||
+                            xr_lir_task_handle(field.array_element)))) return false;
+        } else if (field.array_element || (recursive_array && field.type != XR_LIR_STRING &&
+                lir_pod_scalar(field.type) >= XR_POD_SCALAR_COUNT &&
+                (!xr_lir_class_payload(m, field.type, NULL) || xr_lir_class_storage(m, field.type)))) return false;
         XrLirTypeLayout child = {0, 1, 0, false};
         if (field.type >= XR_LIR_TYPE_COUNT) {
             XrLirTypeKind kind = m->types[field.type - XR_LIR_TYPE_COUNT].shape.kind;
@@ -215,7 +242,8 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
         } else {
             XrLirStatus st = xr_lir_type_layout(m, field.type, &child);
             /* Builtin managed fields are the block owners: no Ref, Cell or State. */
-            if (st != XR_LIR_OK || (child.managed && !xr_lir_block_owner_type(m, field.type))) return false;
+            if (st != XR_LIR_OK || (child.managed && field.type != XR_LIR_JSON_CONTAINER &&
+                !xr_lir_block_owner_type(m, field.type))) return false;
         }
         /* A tuple's extent belongs to its receiving plan, so a sum carrying one
          * defers its own extent there too and keeps only its ownership here. */
@@ -228,6 +256,7 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
         managed |= child.managed;
         if (child.alignment > alignment) alignment = child.alignment;
     }
+    if (recursive_array && !backedge) return false;
     if (deferred) {
         *output = (XrLirTypeLayout){0, 1, 0, managed};
         return true;
@@ -261,9 +290,19 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
     return true;
 }
 static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields,
-    const XrLirSumVariant *variants, uint32_t ordinal, XrLirTypeLayout *output) {
+    const XrLirSumVariant *variants, uint32_t ordinal, bool recursive_array, XrLirTypeLayout *output) {
+    if (shape.kind == XR_LIR_TYPE_ARRAY_ELEMENT) {
+        XrLirType nested = xr_lir_array_inner_element(m, shape.element);
+        if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
+            (shape.element != XR_LIR_I64 && shape.element != XR_LIR_F64 && shape.element != XR_LIR_I1 &&
+                shape.element != XR_LIR_STRING &&
+                (!nested || nested == XR_LIR_F64 || nested == XR_LIR_I1 || nested == XR_LIR_STRING)))
+            return false;
+        *output = (XrLirTypeLayout){0, 1, 0, false};
+        return true;
+    }
     if (shape.kind == XR_LIR_TYPE_SLICE) {
-        if (shape.count || (shape.element != XR_LIR_I64 && shape.element != XR_LIR_U8)) return false;
+        if (shape.count > 1 || !xr_lir_array_window_element(shape.element)) return false;
         *output = (XrLirTypeLayout){sizeof(XrtReadonlyArraySlice), _Alignof(XrtReadonlyArraySlice), 0, false};
         return true;
     }
@@ -272,7 +311,7 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         *output = (XrLirTypeLayout){shape.count * width, width, shape.count, false};
         return true;
     }
-    if (shape.kind == XR_LIR_TYPE_SUM) return lir_sum_shape(m, shape, fields, variants, ordinal, output);
+    if (shape.kind == XR_LIR_TYPE_SUM) return lir_sum_shape(m, shape, fields, variants, ordinal, recursive_array, output);
     if (shape.kind == XR_LIR_TYPE_TUPLE) return lir_tuple_shape(m, shape, fields, ordinal, output);
     if (shape.kind == XR_LIR_TYPE_RECORD) {
         if (shape.element || shape.count > 65536) return false;
@@ -283,8 +322,54 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         if (shape.count || shape.element < XR_LIR_TYPE_COUNT || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
             m->types[shape.element - XR_LIR_TYPE_COUNT].shape.kind != XR_LIR_TYPE_RECORD) return false;
         const XrLirTypeData *row = &m->types[shape.element - XR_LIR_TYPE_COUNT];
-        if (row->record.native_id == XR_NATIVE_DECLARATION_FILE_STORAGE && row->shape.count) return false;
+        if ((row->record.native_id == XR_NATIVE_DECLARATION_FILE_STORAGE ||
+             row->record.native_id == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ||
+             row->record.native_id == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
+             row->record.native_id == XR_NATIVE_DECLARATION_BUFFER_STORAGE ||
+             row->record.native_id == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR ||
+             row->record.native_id == XR_NATIVE_DECLARATION_BUFFER_PTR) && row->shape.count) return false;
+        for (uint32_t f = 0; f < row->shape.count; ++f) {
+            const XrLirRecordField *field = &row->fields[f];
+            const XrLirTypeData *member = xr_lir_internal_constructed_data(m, field->type);
+            const bool readonly_collection = xr_lir_readonly_class_map(field->type) ||
+                (member && member->shape.kind == XR_LIR_TYPE_NULLABLE && member->shape.element == XR_LIR_MAP_STRING_F64) ||
+                (field->type == XR_LIR_ARRAY && xr_lir_readonly_class_array_element(field->array_element));
+            if (xr_lir_internal_fixed_array_type(m, field->type) ||
+                (field->type == XR_LIR_ARRAY && xr_lir_array_inner_element(m, field->array_element) &&
+                    !xr_lir_class_string_matrix_element(m, field->array_element)) ||
+                (readonly_collection && (field->flags & XR_LIR_RECORD_MUTABLE)))
+                return false;
+        }
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
+        return true;
+    }
+    if (shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP) {
+        if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
+            !xr_lir_json_scalar_type(m, shape.element)) return false;
+        *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
+        return true;
+    }
+    if (shape.kind == XR_LIR_TYPE_RECORD_MAP) {
+        if (shape.count || shape.element < XR_LIR_TYPE_COUNT || shape.element >= XR_LIR_TYPE_COUNT + ordinal)
+            return false;
+        const XrLirTypeData *row = &m->types[shape.element - XR_LIR_TYPE_COUNT];
+        if (row->shape.kind != XR_LIR_TYPE_RECORD || !row->record.name || row->record.native_id ||
+            row->class_payload_only) return false;
+        *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
+        return true;
+    }
+    if (shape.kind == XR_LIR_TYPE_LOCAL_MAP_BINDING) {
+        if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
+            (shape.element != XR_LIR_MAP_STRING_STRING && shape.element != XR_LIR_MAP_STRING_BOOL &&
+                shape.element != XR_LIR_MAP_STRING_F64 &&
+                !xr_lir_record_map_element(m, shape.element))) return false;
+        *output = (XrLirTypeLayout){0, 1, 0, true};
+        return true;
+    }
+    if (shape.kind == XR_LIR_TYPE_CLASS_REF) {
+        if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
+            !xr_lir_class_payload(m, shape.element, NULL)) return false;
+        *output = (XrLirTypeLayout){0, 1, 0, false};
         return true;
     }
     if (shape.kind == XR_LIR_TYPE_CALLABLE) {
@@ -297,7 +382,7 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         return true;
     }
     if (shape.kind != XR_LIR_TYPE_NULLABLE || shape.count ||
-        shape.element >= XR_LIR_TYPE_COUNT + ordinal || xr_lir_json_scalar_type(m, shape.element)) return false;
+        shape.element >= XR_LIR_TYPE_COUNT + ordinal) return false;
     if (shape.element >= XR_LIR_TYPE_COUNT) {
         XrLirTypeData child = m->types[shape.element - XR_LIR_TYPE_COUNT];
         if (!child.layout.size && xr_lir_inline_aggregate_type(m, shape.element)) {
@@ -306,6 +391,8 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         }
     }
     if (shape.element == XR_LIR_STRING || shape.element == XR_LIR_PANIC_INFO ||
+        shape.element == XR_LIR_MAP_STRING_I64 || shape.element == XR_LIR_MAP_STRING_STRING ||
+        shape.element == XR_LIR_MAP_STRING_BOOL || shape.element == XR_LIR_MAP_STRING_F64 ||
         lir_nullable_array_shape(shape) || xr_lir_boxed_type(m, shape.element)) {
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
         return true;
@@ -324,19 +411,53 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
     return true;
 }
 
+XR_FUNC bool xr_lir_record_scalar_optional(const XrLirModule *m, XrLirType type) {
+    XrLirTypeView shape;
+    if (xr_lir_type_view(m, type, &shape) != XR_LIR_OK || shape.kind != XR_LIR_TYPE_NULLABLE)
+        return false;
+    do {
+        if (shape.element >= type) return false;
+        type = shape.element;
+    } while (type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
+        shape.kind == XR_LIR_TYPE_NULLABLE);
+    return type == XR_LIR_I64 || type == XR_LIR_I1 || type == XR_LIR_F64;
+}
+
 static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField *fields,
     uint32_t count, uint32_t earlier, bool allow_class_fields, bool *class_payload_only) {
     if ((count != 0) != (fields != NULL)) return false;
     for (uint32_t f = 0; f < count; ++f) {
         XrLirRecordField field = fields[f];
-        bool class_field = allow_class_fields && xr_lir_internal_class_only_field(m, field.type);
+        bool matrix = field.type == XR_LIR_ARRAY && xr_lir_class_string_matrix_element(m, field.array_element);
+        bool replaceable = field.type == XR_LIR_ARRAY && xr_lir_class_replaceable_inline_element(m, field.array_element);
+        bool recursive_array = field.type == XR_LIR_ARRAY &&
+            xr_lir_recursive_array_element(m, field.array_element);
+        bool guarded_reference = (field.flags & XR_LIR_RECORD_MUTABLE) &&
+            xr_lir_class_reference_field_type(m, field.type);
+        bool class_field = allow_class_fields && (xr_lir_atomic_handle(field.type) ||
+            xr_lir_internal_class_only_field(m, field.type) ||
+            xr_lir_json_map_element(m, field.type) || replaceable || recursive_array ||
+            (!(field.flags & XR_LIR_RECORD_MUTABLE) && xr_lir_recursive_array_sum_type(m, field.type)) ||
+            (matrix && (field.flags & XR_LIR_RECORD_MUTABLE)) || guarded_reference);
         if (!lir_record_text_valid(field.name,field.name_length) ||
             (field.flags & ~(XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED|XR_LIR_RECORD_MUTABLE)) ||
             ((field.flags & (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) == (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) ||
             field.type >= XR_LIR_TYPE_COUNT + earlier ||
-            (field.type == XR_LIR_ARRAY ? !xr_lir_class_array_element_supported(field.array_element) :
+            (!allow_class_fields && xr_lir_class_optional_enum(m, field.type)) ||
+            (field.type == XR_LIR_ARRAY ? field.array_element >= XR_LIR_TYPE_COUNT + earlier ||
+                !(xr_lir_class_array_field_supported(field.array_element, (field.flags & XR_LIR_RECORD_MUTABLE) != 0) ||
+                    (allow_class_fields && (matrix || replaceable || recursive_array)) ||
+                    (!allow_class_fields && xr_lir_record_array_field_supported(m, field.array_element,
+                        (field.flags & XR_LIR_RECORD_MUTABLE) != 0))) :
                 field.array_element || !(field.type == XR_LIR_STRING || field.type == XR_LIR_I64 ||
-                    field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || xr_lir_channel_endpoint(field.type) ||
+                    field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || field.type == XR_LIR_RUNE ||
+                    xr_lir_channel_endpoint(field.type) ||
+                    (allow_class_fields && xr_lir_readonly_class_map(field.type) &&
+                        !(field.flags & XR_LIR_RECORD_MUTABLE)) ||
+                    (!allow_class_fields && (xr_lir_map_value_type(m, field.type) ||
+                        xr_lir_record_scalar_optional(m, field.type) || xr_lir_json_scalar_type(m, field.type) ||
+                        xr_lir_internal_fixed_array_type(m, field.type) || xr_lir_record_rune_enum(m, field.type) ||
+                        xr_lir_invoke_string_array_enum(m, field.type))) ||
                     xr_lir_inline_aggregate_type(m, field.type) || xr_lir_class_payload(m, field.type, NULL) ||
                     class_field))) return false;
         *class_payload_only |= class_field;
@@ -344,22 +465,24 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
     return true;
 }
 
-enum { LIR_SUM_PAYLOADLESS_ENUM = 1u << 1, LIR_SUM_ERROR_UNION = 1u << 2, LIR_SUM_JSON_SCALAR = 1u << 3 };
-
 static const XrLirRecordIdentity lir_json_scalar_identity = {
     .module = "builtin:json", .module_length = sizeof("builtin:json") - 1,
     .name = "JSON.Value", .name_length = sizeof("JSON.Value") - 1, .flags = LIR_SUM_JSON_SCALAR};
 static const XrLirRecordField lir_json_scalar_fields[] = {
-    {.type = XR_LIR_I1}, {.type = XR_LIR_I64}, {.type = XR_LIR_F64},
+    {.type = XR_LIR_I1}, {.type = XR_LIR_I64}, {.type = XR_LIR_F64}, {.type = XR_LIR_STRING},
+    {.type = XR_LIR_JSON_CONTAINER}, {.type = XR_LIR_JSON_CONTAINER},
 };
 static const XrLirSumVariant lir_json_scalar_variants[] = {
     [XR_XIR_JSON_NULL_ARM] = {.name = "Null", .name_length = sizeof("Null") - 1},
     [XR_XIR_JSON_BOOL_ARM] = {.name = "Bool", .name_length = sizeof("Bool") - 1, .field_count = 1},
     [XR_XIR_JSON_I64_ARM] = {.name = "I64", .name_length = sizeof("I64") - 1, .field_begin = 1, .field_count = 1},
     [XR_XIR_JSON_F64_ARM] = {.name = "F64", .name_length = sizeof("F64") - 1, .field_begin = 2, .field_count = 1},
+    [XR_XIR_JSON_STRING_ARM] = {.name = "String", .name_length = sizeof("String") - 1, .field_begin = 3, .field_count = 1},
+    [XR_XIR_JSON_ARRAY_ARM] = {.name = "Array", .name_length = sizeof("Array") - 1, .field_begin = 4, .field_count = 1},
+    [XR_XIR_JSON_OBJECT_ARM] = {.name = "Object", .name_length = sizeof("Object") - 1, .field_begin = 5, .field_count = 1},
 };
-_Static_assert(sizeof(lir_json_scalar_variants) / sizeof(*lir_json_scalar_variants) == 4,
-    "the JSON scalar carrier has four governed arms");
+_Static_assert(sizeof(lir_json_scalar_variants) / sizeof(*lir_json_scalar_variants) == XR_XIR_JSON_ARM_COUNT,
+    "the JSON value carrier has all governed arms");
 
 static bool lir_json_scalar_key(const XrLirRecordIdentity *identity) {
     return identity && identity->module && identity->name &&
@@ -422,7 +545,8 @@ static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const
     if (nominal) {
         XrLirRecordIdentity key = *identity;
         key.flags = 0;
-        if (key.native_id || key.argument_count || (identity->flags && !payloadless) ||
+        if (key.native_id || key.argument_count ||
+            (identity->flags && !payloadless && identity->flags != LIR_SUM_RECURSIVE_ARRAY) ||
             !lir_record_identity_valid(m, &key, earlier)) return false;
     } else if (identity && identity->flags) return false;
     for (uint32_t v = 0; v < shape.count; ++v) {
@@ -432,9 +556,14 @@ static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const
             variant.name || variant.name_length) return false;
         for (uint32_t n = 0; n < variant.field_count; ++n) {
             XrLirRecordField field = fields[variant.field_begin + n];
+            bool requires_collection_union = field.type == XR_LIR_MAP_STRING_BOOL || field.type == XR_LIR_MAP_STRING_F64;
+            if (requires_collection_union && (nominal || shape.count != 2 || v != 1 ||
+                variants[0].field_count != 1 || variant.field_count != 1 || fields[0].type != XR_LIR_STRING))
+                return false;
             /* Field types are the shape's concern; a nominal enum only adds names. */
-            if (nominal ? !lir_record_text_valid(field.name, field.name_length) :
-                field.name || field.name_length) return false;
+            if (field.type == XR_LIR_JSON_CONTAINER ||
+                (nominal ? !lir_record_text_valid(field.name, field.name_length) :
+                field.name || field.name_length)) return false;
         }
     }
     return true;
@@ -465,6 +594,25 @@ static bool lir_class_parent_valid(const XrLirModule *m, XrLirTypeView shape, Xr
         inherited->shape.count <= payload->shape.count &&
         lir_record_schema_equal(inherited->fields, payload->fields, inherited->shape.count, true);
 }
+static bool lir_local_channel_shape(const XrLirModule *m, XrLirTypeView shape,
+    XrLirType array_element, const XrLirRecordField *fields, const XrLirSumVariant *variants) {
+    /* Callable result types describe what an invocation may construct, not
+     * which values the callable owns. Captures have their own storage proof. */
+    if (shape.kind == XR_LIR_TYPE_CALLABLE) return false;
+    if (xr_lir_internal_local_channel_type(m, shape.element) || xr_lir_internal_local_channel_type(m, array_element))
+        return true;
+    if (!fields) return false;
+    uint32_t count = shape.count;
+    if (variants) {
+        XrLirSumVariant last = variants[shape.count - 1];
+        count = last.field_begin + last.field_count;
+    }
+    for (uint32_t f = 0; f < count; ++f)
+        if (xr_lir_internal_local_channel_type(m, fields[f].type) ||
+            xr_lir_internal_local_channel_type(m, fields[f].array_element)) return true;
+    return false;
+}
+
 XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
     if (m->type_count > m->type_capacity || m->type_count > UINT32_MAX - XR_LIR_TYPE_COUNT ||
         (m->type_capacity && !m->types) || (m->type_index_capacity && !m->type_index) ||
@@ -480,7 +628,8 @@ XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
         XrLirTypeData type = m->types[n];
         XrLirTypeLayout expected;
         bool class_payload_only = false;
-        if (!lir_shape_layout(m, type.shape, type.fields, type.variants, n, &expected) ||
+        if (!lir_shape_layout(m, type.shape, type.fields, type.variants, n,
+                type.record.flags == LIR_SUM_RECURSIVE_ARRAY, &expected) ||
             !lir_class_parent_valid(m, type.shape, type.class_parent, n) ||
             expected.size != type.layout.size || expected.alignment != type.layout.alignment ||
             expected.scalar_count != type.layout.scalar_count || expected.managed != type.layout.managed ||
@@ -500,10 +649,13 @@ XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
                  type.record_names || type.record_name_capacity)) ||
             (type.shape.kind == XR_LIR_TYPE_SUM ?
                 (!type.variants || type.variant_count != type.shape.count ||
+                 (type.record.flags == LIR_SUM_RECURSIVE_ARRAY && !type.inline_array_ordinal) ||
                  !lir_sum_names_valid(m,type.shape,&type.record,type.fields,type.variants,n)) :
                 (type.variants || type.variant_count)) ||
             class_payload_only != type.class_payload_only ||
             !lir_type_element_valid(m, type.shape, type.cell_element, n) ||
+            type.local_channel != lir_local_channel_shape(m, type.shape, type.cell_element, type.fields, type.variants) ||
+            (type.local_channel && (type.shape.kind == XR_LIR_TYPE_CLASS || type.shape.kind == XR_LIR_TYPE_CELL)) ||
             m->type_index[lir_type_slot(m, type.shape, &type.callable, type.cell_element, type.fields,
                 &type.record, type.variants)] != n + 1) return false;
     }
@@ -548,7 +700,13 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             field_count += variants[v].field_count;
         }
     else field_count = shape.count;
-    if (!output || !lir_shape_layout(m, shape, fields, variants, m->type_count, &layout) ||
+    bool recursive_array = shape.kind == XR_LIR_TYPE_SUM && record && record->flags == LIR_SUM_RECURSIVE_ARRAY;
+    uint32_t layout_ordinal = m->type_count;
+    if (recursive_array && m->type_index_capacity) {
+        uint32_t existing = m->type_index[lir_type_slot(m, shape, NULL, 0, fields, record, variants)];
+        if (existing) layout_ordinal = existing - 1;
+    }
+    if (!output || !lir_shape_layout(m, shape, fields, variants, layout_ordinal, recursive_array, &layout) ||
         !lir_class_parent_valid(m, shape, class_parent, m->type_count) ||
         (shape.kind == XR_LIR_TYPE_CALLABLE && !lir_callable_signature_valid(m, callable, m->type_count)) ||
         !lir_type_element_valid(m, shape, cell_element, m->type_count))
@@ -567,6 +725,9 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     } else if (record || variants || (fields && shape.kind != XR_LIR_TYPE_TUPLE))
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    bool local_channel = lir_local_channel_shape(m, shape, cell_element, fields, variants);
+    if (local_channel && (shape.kind == XR_LIR_TYPE_CLASS || shape.kind == XR_LIR_TYPE_CELL))
+        return lir_fail(m, XR_LIR_UNSUPPORTED);
     if (!m->type_index_capacity || m->type_count >= m->type_index_capacity / 2)
         if (!lir_type_index_grow(m)) return m->failure;
     uint32_t slot = lir_type_slot(m, shape, callable, cell_element, fields, record, variants);
@@ -644,7 +805,8 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             .variants=owned_variants, .variant_count=shape.kind==XR_LIR_TYPE_SUM ? shape.count : 0,
             .record=owned_record,
             .record_names=names,.record_name_capacity=name_capacity,
-            .inline_display=lir_inline_display_shape(m,shape,owned_fields), .class_payload_only=class_payload_only};
+            .inline_display=lir_inline_display_shape(m,shape,owned_fields),
+            .class_payload_only=class_payload_only,.local_channel=local_channel};
         m->type_index[slot] = ++m->type_count;
         *output = XR_LIR_TYPE_COUNT + m->type_index[slot] - 1;
         return XR_LIR_OK;
@@ -713,6 +875,37 @@ XR_FUNC XrLirStatus xr_lir_error_sum_type(XrLirModule *m, const XrLirRecordIdent
     if (!identity || !identity->name || identity->argument_count || identity->flags)
         return lir_fail(m,XR_LIR_INVALID_ARGUMENT);
     return lir_sum_type(m,identity,fields,field_count,variants,variant_count,output);
+}
+/* Materialize the one legal backedge while publishing the complete nominal
+ * row. Array fields with an empty element key name this constructor's self. */
+XR_FUNC XrLirStatus xr_lir_internal_recursive_array_sum(XrLirModule *m, const XrLirRecordIdentity *identity,
+    XrLirRecordField *fields, uint32_t field_count, const XrLirSumVariant *variants, uint32_t variant_count,
+    XrLirType *output) {
+    XrLirStatus status = lir_writable(m);
+    if (status != XR_LIR_OK) return status;
+    if (!identity || !identity->name || identity->flags || identity->argument_count || !fields || !field_count ||
+        !lir_record_identity_valid(m, identity, m->type_count) || m->type_count >= UINT32_MAX - XR_LIR_TYPE_COUNT)
+        return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    XrLirRecordIdentity key = *identity;
+    key.flags = LIR_SUM_RECURSIVE_ARRAY;
+    XrLirType self = XR_LIR_TYPE_COUNT + m->type_count;
+    if (m->type_index_capacity) {
+        XrLirTypeView shape = {XR_LIR_TYPE_SUM, 0, variant_count};
+        uint32_t existing = m->type_index[lir_type_slot(m, shape, NULL, 0, fields, &key, variants)];
+        if (existing) self = XR_LIR_TYPE_COUNT + existing - 1;
+    }
+    for (uint32_t f = 0; f < field_count; ++f)
+        if (fields[f].type == XR_LIR_ARRAY && !fields[f].array_element) fields[f].array_element = self;
+    XrLirType type = XR_LIR_TYPE_INVALID;
+    if (!output) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    status = lir_sum_type(m, &key, fields, field_count, variants, variant_count, &type);
+    if (status == XR_LIR_OK) status = xr_lir_require_inline_array_element(m, type);
+    if (status == XR_LIR_OK) *output = type;
+    return status;
+}
+XR_FUNC bool xr_lir_recursive_array_sum_type(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
+    return data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.flags == LIR_SUM_RECURSIVE_ARRAY;
 }
 XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *m, const XrLirRecordIdentity *identity,
     const XrLirSumVariant *variants, uint32_t variant_count, XrLirType *output) {
@@ -837,8 +1030,26 @@ XR_FUNC bool xr_lir_class_payload(const XrLirModule *m, XrLirType type, XrLirTyp
     return true;
 }
 
-/* Physical task arguments share only the canonical private, immutable leaf. */
 #include "../xir/xxir_prelude_identity.h"
+#include "../xir/xxir_path_prelude.h"
+XR_FUNC bool xr_lir_host_path_class(const XrLirModule *m, XrLirType type) {
+    XrLirType payload;
+    if (!xr_lir_class_payload(m, type, &payload) || xr_lir_class_parent(m, type) ||
+        xr_lir_class_storage(m, type)) return false;
+    XrLirRecordIdentity identity;
+    const XrLirRecordField *fields = NULL;
+    uint32_t count = 0;
+    char logical[64], canonical[160];
+    return xr_lir_record_identity(m, payload, &identity) == XR_LIR_OK && identity.exported &&
+        !identity.native_id && !identity.argument_count && identity.name_length == sizeof("Path") - 1 &&
+        !memcmp(identity.name, "Path", identity.name_length) && xir_path_prelude_coordinates(logical, canonical) &&
+        identity.module_length == strlen(canonical) && !memcmp(identity.module, canonical, identity.module_length) &&
+        xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK && count == 1 &&
+        fields[0].type == XR_LIR_STRING && fields[0].flags == XR_LIR_RECORD_MUTABLE &&
+        fields[0].name_length == sizeof("raw") - 1 && !memcmp(fields[0].name, "raw", fields[0].name_length);
+}
+
+/* Physical task arguments share only the canonical private, immutable leaf. */
 XR_FUNC bool xr_lir_task_key_argument(const XrLirModule *m,XrLirType type) {
     XrLirType payload;
     if (type<XR_LIR_TYPE_COUNT || !xr_lir_class_payload(m,type,&payload) || xr_lir_class_parent(m,type)) return false;
@@ -865,6 +1076,15 @@ XR_FUNC uint32_t xr_lir_class_storage(const XrLirModule *m, XrLirType type) {
 XR_FUNC XrLirStatus xr_lir_slice_type(XrLirModule *m, XrLirType element, XrLirType *output) {
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_SLICE, element, 0}, NULL, 0, 0, NULL, (LirNominalType){0}, NULL, output);
 }
+XR_FUNC XrLirStatus xr_lir_mutable_window_type(XrLirModule *m, XrLirType element, XrLirType *output) {
+    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_SLICE, element, 1}, NULL, 0, 0, NULL,
+        (LirNominalType){0}, NULL, output);
+}
+
+XR_FUNC XrLirStatus xr_lir_intern_array_element(XrLirModule *m, XrLirType inner, XrLirType *output) {
+    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_ARRAY_ELEMENT, inner, 0},
+        NULL, 0, 0, NULL, (LirNominalType){0}, NULL, output);
+}
 XR_FUNC XrLirStatus xr_lir_aggregate_fields(const XrLirModule *m, XrLirType type,
     const XrLirRecordField **fields, uint32_t *count) {
     XrLirTypeView shape;
@@ -886,20 +1106,96 @@ XR_FUNC bool xr_lir_boxed_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     if (!data || data->class_payload_only) return false;
     return data->shape.kind == XR_LIR_TYPE_RECORD || data->shape.kind == XR_LIR_TYPE_CLASS ||
+        data->shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP || data->shape.kind == XR_LIR_TYPE_RECORD_MAP ||
         ((data->shape.kind == XR_LIR_TYPE_NULLABLE || data->shape.kind == XR_LIR_TYPE_TUPLE ||
             data->shape.kind == XR_LIR_TYPE_SUM) && data->layout.managed);
 }
 
+XR_FUNC XrLirStatus xr_lir_json_map_type(XrLirModule *m, XrLirType element, XrLirType *output) {
+    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_JSON_SCALAR_MAP, element, 0}, NULL, 0, 0,
+        NULL, (LirNominalType){0}, NULL, output);
+}
+
+XR_FUNC XrLirStatus xr_lir_record_map_type(XrLirModule *m, XrLirType element, XrLirType *output) {
+    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_RECORD_MAP, element, 0}, NULL, 0, 0,
+        NULL, (LirNominalType){0}, NULL, output);
+}
+XR_FUNC XrLirStatus xr_lir_local_map_binding_type(XrLirModule *m, XrLirType map, XrLirType *output) {
+    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_LOCAL_MAP_BINDING, map, 0}, NULL, 0, 0,
+        NULL, (LirNominalType){0}, NULL, output);
+}
+
+static XrLirType lir_class_cleanup_field(const XrLirModule *m, XrLirType type, uint32_t index) {
+    XrLirType payload;
+    const XrLirRecordField *fields;
+    uint32_t count;
+    return xr_lir_class_payload(m, type, &payload) && !xr_lir_class_storage(m, type) &&
+        xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK &&
+        index < count && (fields[index].flags & XR_LIR_RECORD_PRIVATE) &&
+        !(fields[index].flags & XR_LIR_RECORD_MUTABLE) ? fields[index].type : XR_LIR_TYPE_INVALID;
+}
+
+XR_FUNC bool xr_lir_class_bool_clear_shape(const XrLirModule *m, XrLirType receiver, uint64_t path) {
+    /* The cleanup borrows each constructor-installed handle without a
+     * replacement guard, so both fields must be immutable. */
+    uint32_t nested = (uint32_t)(path >> 32);
+    if (nested) receiver = lir_class_cleanup_field(m, receiver, nested - 1);
+    return lir_class_cleanup_field(m, receiver, (uint32_t)path) == XR_LIR_ATOMIC_BOOL;
+}
+
 XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *m, XrLirType type) {
-    return xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) ||
+    return xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
+        xr_lir_iterator_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_value_type(m, type) ||
         type == XR_LIR_SET_I64 || xr_lir_boxed_type(m, type);
+}
+
+XR_FUNC bool xr_lir_internal_throwing_callable_abi(const XrLirModule *m,
+    const XrLirCallableType *signature) {
+    if (!signature->throws || (signature->flags & XR_LIR_CALLABLE_C_ABI)) return false;
+    if (signature->result == XR_LIR_UNIT) {
+        XrLirRecordIdentity identity;
+        const XrLirCallableParameter *parameter = signature->parameters;
+        const XrLirTypeData *window = signature->parameter_count == 1 && parameter ?
+            xr_lir_internal_constructed_data(m, parameter->type) : NULL;
+        bool scoped_bytes = window && window->shape.kind == XR_LIR_TYPE_SLICE && window->shape.count == 1 &&
+            window->shape.element == XR_LIR_U8 && parameter->mode == XR_PARAM_READ &&
+            !parameter->escaping && !parameter->array_element;
+        if ((signature->parameter_count && !scoped_bytes) ||
+            !xr_lir_error_sum_identity(m, signature->error_type, &identity) ||
+            identity.flags || identity.argument_count) return false;
+        const XrLirRecordField *fields;
+        const XrLirSumVariant *variants;
+        uint32_t field_count, variant_count;
+        if (!xr_lir_sum_variants(m, signature->error_type, &fields, &field_count, &variants, &variant_count) ||
+            !variant_count) return false;
+        for (uint32_t field = 0; field < field_count; ++field) {
+            XrLirType type = fields[field].type;
+            if (type != XR_LIR_STRING && (type == XR_LIR_UNIT || lir_pod_scalar(type) >= XR_POD_SCALAR_COUNT))
+                return false;
+        }
+        return true;
+    }
+    const XrLirTypeData *result = xr_lir_internal_constructed_data(m, signature->result);
+    if (!result || result->shape.kind != XR_LIR_TYPE_RECORD || !result->record.name || result->class_payload_only ||
+        !xr_lir_fieldless_error(m, signature->error_type, NULL)) return false;
+    for (uint32_t p = 0; p < signature->parameter_count; ++p) {
+        XrLirCallableParameter parameter = signature->parameters[p];
+        if (parameter.mode != XR_PARAM_READ || parameter.escaping || parameter.array_element) return false;
+        if (parameter.type == XR_LIR_STRING || parameter.type == XR_LIR_I1 || parameter.type == XR_LIR_I64)
+            continue;
+        const XrLirTypeData *row = xr_lir_internal_constructed_data(m, parameter.type);
+        if (!row || row->shape.kind != XR_LIR_TYPE_SUM || row->record.flags != LIR_SUM_PAYLOADLESS_ENUM)
+            return false;
+    }
+    return true;
 }
 
 XR_FUNC XrLirStatus xr_lir_callable_type(XrLirModule *m, const XrLirCallableType *signature,
     XrLirType *output) {
     if (!signature || signature->parameter_count > 65536 || (signature->parameter_count && !signature->parameters))
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
-    if (signature->throws || signature->result == XR_LIR_MAP_STRING_STRING) return lir_fail(m, XR_LIR_UNSUPPORTED);
+    if ((signature->throws && !signature->error_type) || signature->result == XR_LIR_MAP_STRING_STRING)
+        return lir_fail(m, XR_LIR_UNSUPPORTED);
     for (uint32_t p = 0; p < signature->parameter_count; ++p)
         if (signature->parameters[p].type == XR_LIR_MAP_STRING_STRING) return lir_fail(m, XR_LIR_UNSUPPORTED);
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_CALLABLE,
@@ -908,6 +1204,16 @@ XR_FUNC XrLirStatus xr_lir_callable_type(XrLirModule *m, const XrLirCallableType
 
 XR_FUNC XrLirStatus xr_lir_cell_type(XrLirModule *m, XrLirCellType cell, XrLirType *output) {
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_CELL, cell.payload, 0}, NULL, cell.array_element, 0, NULL, (LirNominalType){0}, NULL, output);
+}
+
+XR_FUNC XrLirStatus xr_lir_class_ref_type(XrLirModule *m, XrLirType payload, XrLirType *output) {
+    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_CLASS_REF, payload, 0}, NULL,
+        0, 0, NULL, (LirNominalType){0}, NULL, output);
+}
+
+XR_FUNC XrLirType xr_lir_class_ref_payload(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    return row && row->shape.kind == XR_LIR_TYPE_CLASS_REF ? row->shape.element : XR_LIR_TYPE_INVALID;
 }
 
 XR_FUNC XrLirStatus xr_lir_cell_type_view(const XrLirModule *m, XrLirType type, XrLirCellType *output) {
@@ -932,10 +1238,8 @@ XR_FUNC bool xr_lir_inline_aggregate_type(const XrLirModule *m, XrLirType type) 
         if (data.shape.kind == XR_LIR_TYPE_TUPLE) return true;
         if (data.shape.kind != XR_LIR_TYPE_NULLABLE || data.shape.element >= type) return false;
         if (data.layout.managed) return true;
-        if (data.shape.element >= XR_LIR_TYPE_COUNT) {
-            const XrLirTypeData *element = &m->types[data.shape.element - XR_LIR_TYPE_COUNT];
-            if (element->shape.kind == XR_LIR_TYPE_SUM && (element->record.flags & LIR_SUM_PAYLOADLESS_ENUM)) return true;
-        }
+        /* Named error sums and stored enum payloads retain their inline layouts when optional. */
+        if (lir_payloadless_nominal_enum(m, data.shape.element) || xr_lir_class_enum_payload(m, data.shape.element)) return true;
         type = data.shape.element;
     }
     return false;
@@ -957,6 +1261,10 @@ XR_FUNC XrLirStatus xr_lir_type_view(const XrLirModule *m, XrLirType type,
 
 XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *m, XrLirType type,
     XrLirTypeLayout *output) {
+    if (m && output && m->failure == XR_LIR_OK && type == XR_LIR_JSON_CONTAINER) {
+        *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 1, true};
+        return XR_LIR_OK;
+    }
     XrLirTypeView view;
     XrLirStatus status = xr_lir_type_view(m, type, &view);
     if (!output || status != XR_LIR_OK) return XR_LIR_INVALID_ARGUMENT;
@@ -973,13 +1281,15 @@ XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *m, XrLirType type,
         case XR_LIR_I16: case XR_LIR_U16: layout.size = 2; layout.alignment = 2; break;
         case XR_LIR_I32: case XR_LIR_U32: case XR_LIR_F32:
             layout.size = 4; layout.alignment = 4; break;
-        case XR_LIR_I64: case XR_LIR_U64: case XR_LIR_F64: case XR_LIR_PTR:
+        case XR_LIR_I64: case XR_LIR_U64: case XR_LIR_F64: case XR_LIR_RUNE: case XR_LIR_PTR:
             layout.size = 8; layout.alignment = 8; break;
         case XR_LIR_PANIC_INFO: case XR_LIR_ERASED_ERROR:
         case XR_LIR_SENDER_STRING: case XR_LIR_RECEIVER_STRING:
+        case XR_LIR_SENDER_ARRAY_U8: case XR_LIR_RECEIVER_ARRAY_U8:
         case XR_LIR_ATOMIC_F64: case XR_LIR_ATOMIC_BOOL: case XR_LIR_ATOMIC_I64:
-        case XR_LIR_SENDER_I64: case XR_LIR_RECEIVER_I64:
-        case XR_LIR_STRING: case XR_LIR_ARRAY: case XR_LIR_MAP_STRING_I64: case XR_LIR_MAP_STRING_STRING: case XR_LIR_SET_I64:
+        case XR_LIR_SENDER_I64: case XR_LIR_RECEIVER_I64: case XR_LIR_ITERATOR_I64: case XR_LIR_ITERATOR_RUNE:
+        case XR_LIR_STRING: case XR_LIR_ARRAY: case XR_LIR_MAP_STRING_I64: case XR_LIR_MAP_STRING_STRING: case XR_LIR_MAP_STRING_BOOL:
+        case XR_LIR_MAP_STRING_F64: case XR_LIR_SET_I64:
             layout.size = 8; layout.alignment = 8; layout.managed = true; break;
         default: return XR_LIR_UNSUPPORTED;
         }

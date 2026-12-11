@@ -9,11 +9,11 @@ fn mayFail(n: i64) throws(Problem) -> i64 {
 
 fn work(n: i64) throws(Problem) {
     const first = go worker(n)
-    const selected = try mayFail(n)
+    const selected = mayFail(n)
     const later = go worker(selected)
     print(selected)
 }
 
-try work(11)
+work(11)
 try { work(0) }
 catch (e: Problem) { print("caught") }

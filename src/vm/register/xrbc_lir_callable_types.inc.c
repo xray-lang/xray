@@ -7,7 +7,7 @@
  * xrbc_lir_callable_types.inc.c - Receive exact invocation descriptors
  */
 static bool rbc_lir_inline_signature_home_type(const XrLirModule *input, XrLirType type) {
-    if (xr_lir_atomic_handle(type)) return true;
+    if (xr_lir_atomic_handle(type) || xr_lir_json_scalar_type(input, type)) return true;
     XrLirTypeView shape = {0};
     while (type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(input, type, &shape) == XR_LIR_OK) {
         if (shape.kind == XR_LIR_TYPE_TUPLE ||
@@ -37,7 +37,11 @@ static bool rbc_lir_callable_value(const XrLirModule *input, const XrRbcProgram 
     }
     uint32_t family = type == XR_LIR_ARRAY ? rbc_lir_array_family(element) : XR_RBC_ARRAY_FAMILY_COUNT;
     bool inline_array = type == XR_LIR_ARRAY && family == XR_RBC_ARRAY_FAMILY_COUNT;
-    if (inline_array || rbc_lir_inline_signature_home_type(input, type) ||
+    XrLirTypeView view;
+    bool scoped_bytes = xr_lir_type_view(input, type, &view) == XR_LIR_OK &&
+        view.kind == XR_LIR_TYPE_SLICE && view.element == XR_LIR_U8 && view.count == 1;
+    if (scoped_bytes || inline_array || xr_lir_json_map_element(input,type) || rbc_lir_inline_signature_home_type(input, type) ||
+        rbc_lir_nullable_json_scalar(input, type) ||
         rbc_lir_payloadless_sum_signature(input, type) ||
         (type >= XR_LIR_TYPE_COUNT && xr_lir_nullable_array_element(input, type))) {
         const XrtValuePlan *plan = NULL;
@@ -155,6 +159,12 @@ static XrRbcCompileStatus rbc_lir_callable_types(const XrLirModule *input, const
                 "cannot own invocation parameters", (XrLirSource){0});
         types[ordinal] = (XrRbcCallableType){.parameters=parameters,
             .parameter_count=signature.parameter_count, .flags=signature.flags};
+        const XrtValuePlan *error = NULL;
+        if (signature.throws && xr_lir_value_layouts_lookup(layouts,
+            (XrLirValueLayoutKey){signature.error_type,0,0}, &error,
+            &types[ordinal].error_type) != XR_LIR_VALUE_LAYOUT_OK)
+            return rbc_lir_error(diagnostic, XR_RBC_COMPILE_UNSUPPORTED,
+                "indirect Invoke lost its exact error carrier", (XrLirSource){0});
         if (!rbc_lir_callable_value(input, program, layouts, signature.result, signature.result_element, &types[ordinal].result))
             return rbc_lir_error(diagnostic, XR_RBC_COMPILE_UNSUPPORTED,
                 "invocation result has no exact bytecode carrier", (XrLirSource){0});

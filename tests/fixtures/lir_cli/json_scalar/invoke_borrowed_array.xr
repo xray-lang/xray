@@ -1,0 +1,37 @@
+fn keys(source: Array<string>, fail: bool) throws(JSON.ParseError) -> Array<string> {
+    if (fail) { throw JSON.ParseError.MissingField }
+    return [source[0]]
+}
+
+fn forward(source: Array<string>, fail: bool) throws(JSON.ParseError) -> Array<string> {
+    return keys(source, fail)
+}
+
+fn show(fail: bool) {
+    var fields = ["city", "name"]
+    try {
+        const result = forward(fields, fail)
+        print(result[0])
+    } catch (error: JSON.ParseError) {
+        print(error == JSON.ParseError.MissingField)
+    }
+    fields.push("id")
+    print(fields[1])
+    print(fields[2])
+}
+
+fn inspectNumbers(values: Array<i64>) throws(JSON.ParseError) -> i64 {
+    if (len(values) == 0) { throw JSON.ParseError.MissingField }
+    return values[0]
+}
+
+fn checkNumbers() {
+    const values = [19, 23]
+    print(try! inspectNumbers(values))
+    print(values[1])
+}
+
+show(false)
+show(true)
+show(false)
+checkNumbers()

@@ -40,7 +40,8 @@ typedef struct XrLirCallableType {
     uint32_t parameter_count;
     XrLirType result, result_element;
     uint32_t flags;
-    bool throws; /* Throwing signatures require an error ABI and are unsupported. */
+    bool throws;
+    XrLirType error_type; /* Exact admitted nominal Error for a throwing contract. */
 } XrLirCallableType;
 
 typedef struct XrLirClosureTarget {
@@ -61,6 +62,9 @@ typedef struct XrLirClosureTarget {
 
 /* Construction copies the complete signature and preserves output on failure.
  * Constructed dependencies must already belong to this receiving module.
+ * Throwing contracts can be interned and imported as metadata. A closed
+ * subset can describe LIR values in an indirect Invoke; both backends must
+ * independently admit a physical error ABI before execution.
  * Query slices borrow their module and never outlive it. */
 XR_FUNC XrLirStatus xr_lir_callable_type(XrLirModule *, const XrLirCallableType *, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_callable_type_view(const XrLirModule *, XrLirType, XrLirCallableType *);

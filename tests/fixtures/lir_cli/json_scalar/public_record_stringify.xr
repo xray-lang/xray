@@ -1,0 +1,43 @@
+struct City {
+    name: string
+    code: i64
+}
+struct Address {
+    city: City
+}
+@derive(JSON)
+class Account {
+    name: string
+    private secret: f64
+    init(name: string, secret: f64) {
+        this.name = name
+        this.secret = secret
+    }
+}
+@derive(JSON)
+class Vault {
+    private secret: string
+    init(secret: string) { this.secret = secret }
+}
+fn infinity() -> f64 { return f64.tryParse("1e400")! }
+fn showRecord() {
+    print(try! JSON.stringify<Address>(Address{city: City{name: "北京", code: 7}}))
+    const value = JSON.value(City{name: "杭州", code: 8})
+    print(JSON.kindOf(value))
+}
+fn showPublicFields() {
+    print(try! JSON.stringify(Account("雪", infinity())))
+    print(try! JSON.stringify(Vault("omitted")))
+}
+struct Reading { measurement: f64 }
+fn encodeReading(number: f64) throws(JSON.EncodeError) -> string {
+    return JSON.stringify(Reading{measurement: number})
+}
+fn showEncodeError() {
+    try { encodeReading(-infinity()) }
+    catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
+}
+showRecord()
+showPublicFields()
+showEncodeError()
+print(try! encodeReading(1.0))

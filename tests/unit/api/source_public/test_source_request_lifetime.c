@@ -1414,7 +1414,7 @@ static void method_report_lifetime(void) {
         "/*\303\251\360\237\230\200*/ init(value:i64,value:i64=0) throws(Fault){this.value=value}\r\n"
         "/*\303\251\360\237\230\200*/ pick(value:i64,value:i64=0) throws(Fault)->i64{return this.value+value}\r\n"
         "other(value:i64,other:i64=0)->i64{return value+other}\r\n}\r\n"
-        "var box=try Box(4)\r\nprint(try box.pick(5))\r\n";
+        "var box=Box(4)\r\nprint(box.pick(5))\r\n";
     char source[sizeof(original)];memcpy(source,original,sizeof(source));
     XrSourceCompileOptions options=xray_source_compile_options_default();options.stdlib_path=XR_PUBLIC_STDLIB;
     XrSourceText text={NULL,"method-ast-report",source,sizeof(source)-1};XrSourceAst *ast=NULL;
@@ -1458,8 +1458,8 @@ static void interface_report_lifetime(void) {
         "first(value:i64,other:i64) throws(Fault)->i64{return value+other}\r\n"
         "second(value:i64,other:i64) throws(Fault)->i64{return value+other}\r\n"
         "}\r\n"
-        "fn answer<T:Reader>(reader:T) throws(Fault)->i64{return try reader.first(4,5)}\r\n"
-        "print(try answer(Pair{}))\r\n";
+        "fn answer<T:Reader>(reader:T) throws(Fault)->i64{return reader.first(4,5)}\r\n"
+        "print(answer(Pair{}))\r\n";
     _Static_assert(sizeof(original)-1==455,"Complete interface requirement source bytes");
     char text[sizeof(original)];memcpy(text,original,sizeof(text));
     XrSourceCompileOptions options=xray_source_compile_options_default();options.stdlib_path=XR_PUBLIC_STDLIB;
@@ -1560,9 +1560,9 @@ static void interface_member_report_lifetime(void) {
         "read(value:i64) throws(Fault)->i64{return value}\r\n"
         "next(value:i64) throws(Fault)->i64{return value}\r\n"
         "}\r\n"
-        "fn first<T:Reader>(item:T) throws(Fault)->i64{return try item.read(4)}\r\n"
-        "fn second<T:Writer>(item:T) throws(Fault)->i64{return try item.read(5)}\r\n"
-        "print(try first(Pair{})+try second(Echo{}))\r\n";
+        "fn first<T:Reader>(item:T) throws(Fault)->i64{return item.read(4)}\r\n"
+        "fn second<T:Writer>(item:T) throws(Fault)->i64{return item.read(5)}\r\n"
+        "print(first(Pair{})+second(Echo{}))\r\n";
     _Static_assert(sizeof(original)-1==713,"Complete interface member source bytes");
     char text[sizeof(original)];memcpy(text,original,sizeof(text));
     XrSourceCompileOptions options=xray_source_compile_options_default();options.stdlib_path=XR_PUBLIC_STDLIB;
@@ -1625,8 +1625,8 @@ static void nominal_method_report_lifetime(void) {
         "/*\303\251\360\237\230\200*/ pick(delta:i64=0) throws(Fault)->i64{return this.value+delta}\r\n"
         "/*\303\251\360\237\230\200*/ pick(delta:i64=0) throws(Fault)->i64{return this.value+delta}\r\n"
         "}\r\n"
-        "fn first<T>(tag:T) throws(Fault)->i64{var box=try Box();return try box.pick()}\r\n"
-        "print(try first<i64>(0)+try Pair{value:5}.pick())\r\n";
+        "fn first<T>(tag:T) throws(Fault)->i64{var box=Box();return box.pick()}\r\n"
+        "print(first<i64>(0)+try Pair{value:5}.pick())\r\n";
     _Static_assert(sizeof(original)-1==551,"Complete nominal method source bytes");
     char text[sizeof(original)];memcpy(text,original,sizeof(text));
     XrSourceCompileOptions options=xray_source_compile_options_default();options.stdlib_path=XR_PUBLIC_STDLIB;
@@ -1725,9 +1725,9 @@ static void closure_report_lifetime(void) {
         "/*\303\251\360\237\230\200*/ const a=fn(value:i64,value:i64) throws(Fault)->i64{return value+offset}\r\n"
         "/*\303\251\360\237\230\200*/ const b=(value:i64,value:i64)=>value+offset\r\n"
         "/*\303\251\360\237\230\200*/ fn local(value:i64,value:i64) throws(Fault)->i64{return value+offset}\r\n"
-        "return try a(1,2)+b(1,2)+try local(1,2)\r\n"
+        "return a(1,2)+b(1,2)+local(1,2)\r\n"
         "}\r\n"
-        "print(try answer<i64>(0))\r\n";
+        "print(answer<i64>(0))\r\n";
     _Static_assert(sizeof(original)-1==365,"Complete closure parameter source bytes");
     char text[sizeof(original)];memcpy(text,original,sizeof(text));
     XrSourceCompileOptions options=xray_source_compile_options_default();options.stdlib_path=XR_PUBLIC_STDLIB;

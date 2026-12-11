@@ -1,0 +1,18 @@
+// A thread runs its body on an OS thread of its own. join blocks the caller
+// without suspending and may run again; done reports that the body returned.
+import sys
+
+fn square(n: i64) -> i64 {
+    assert(!Task.isMain())
+    return n * n
+}
+
+const a = sys.Thread.spawn(fn() -> i64 { return 6 * 7 })
+const b = sys.Thread.spawn(square(9))
+print(a.join())
+print(b.join())
+print(a.join())
+print(a.done)
+const u = sys.Thread.spawn(fn() { print("unit body") })
+u.join()
+print(u.done)

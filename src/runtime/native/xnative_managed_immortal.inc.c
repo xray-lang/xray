@@ -13,12 +13,6 @@
 static bool immortal_object(const XrtManagedHeader *owner) {
     return xr_signed_rc_immortal(&owner->references);
 }
-static XrtManagedHeader *immortal_child(XrtManagedHeader *value, size_t index) {
-    XrtManagedHeader *child;
-    memcpy(&child, child_field(value, index), sizeof(child));
-    return child;
-}
-
 /* Value objects join the marked half; any other object starts a shared walk,
  * which never marks what it reaches. Shared and immortal objects stay as they
  * are: their reachable graphs were settled when they changed band. */
@@ -41,7 +35,7 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_immortal_add(XrtManagedImmortal *marking
         XrtManagedHeader *value = publication_nodes(&marking->marked)[index++];
         size_t children = owned_children(value, NULL);
         for (size_t child = 0; status == XRT_MANAGED_OK && child < children; ++child)
-            status = immortal_classify(marking, immortal_child(value, child));
+            status = immortal_classify(marking, child_read(value, child));
     }
     if (marking->marked.status == XRT_MANAGED_OK) marking->marked.status = status;
     return status;
@@ -78,7 +72,7 @@ XR_FUNCDEF void xrt_managed_immortal_release(XrtManagedHeader *const *nodes, siz
         /* A dropped edge may retire objects that refer back to marked ones;
          * every marked object is still allocated while that happens. */
         for (size_t child = 0; child < children; ++child) {
-            XrtManagedHeader *owner = immortal_child(value, child);
+            XrtManagedHeader *owner = child_read(value, child);
             if (owner && !immortal_object(owner)) xrt_managed_drop(child_take(value, child));
         }
     }
@@ -88,6 +82,7 @@ XR_FUNCDEF void xrt_managed_immortal_release(XrtManagedHeader *const *nodes, siz
         XrtBillingOwner *owner = ops->billing;
         size_t bytes;
         XR_CHECK(allocation_extent(ops->plan, value, &bytes), "a marked extent stays representable");
+        live_value_retire(value, bytes);
         billing_free_aligned(owner, value, bytes, ops->plan->spec.alignment);
         object_refs_drop(ops);
     }
@@ -105,7 +100,7 @@ static XrtManagedStatus thaw_copy(XrtManagedHeader *value, XrtManagedHeader **ou
     memcpy((unsigned char *)copy + sizeof(XrtManagedHeader), (const unsigned char *)value + sizeof(XrtManagedHeader),
         bytes - sizeof(XrtManagedHeader));
     for (size_t child = 0; child < children; ++child) {
-        XrtManagedHeader *owner = immortal_child(copy, child);
+        XrtManagedHeader *owner = child_read(copy, child);
         if (owner && !xrt_managed_retain(owner)) {
             /* Abort releases the children retained so far and nothing else. */
             for (size_t rest = child; rest < children; ++rest) child_store(copy, rest, NULL);
@@ -181,19 +176,34 @@ static XrtManagedStatus thaw_slot(XrtManagedPublication *seen, ThawCopies *copie
     ++copies->count;
     return publication_insert(seen, copy);
 }
+typedef struct ThawPayloadOwners {
+    XrtManagedPublication *seen;
+    ThawCopies *copies;
+} ThawPayloadOwners;
+static XrtManagedStatus thaw_payload_slot(void *context, XrtManagedHeader **slot) {
+    ThawPayloadOwners *thaw = context;
+    return thaw_slot(thaw->seen, thaw->copies, slot);
+}
 /* Shared objects are rewritten in place: every other thread of the execution
  * has finished, and each replaced child is an equal copy. */
 static XrtManagedStatus thaw_expand(XrtManagedPublication *seen, ThawCopies *copies, XrtManagedHeader *value) {
-    const XrtRuntimeTypeSpec *spec = &value->ops->plan->spec;
+    const XrtRuntimeTypePlan *plan = value->ops->plan;
+    const XrtRuntimeTypeSpec *spec = &plan->spec;
     size_t children = owned_children(value, NULL);
     XrtManagedStatus status = XRT_MANAGED_OK;
-    for (size_t child = 0; status == XRT_MANAGED_OK && child < children; ++child)
-        status = thaw_slot(seen, copies, (XrtManagedHeader **)child_field(value, child));
+    for (size_t child = 0; status == XRT_MANAGED_OK && child < children; ++child) {
+        void *field = live_child_field(value, child);
+        if (field) status = thaw_slot(seen, copies, field);
+    }
+    if (status == XRT_MANAGED_OK && plan->payload_owners) {
+        ThawPayloadOwners thaw = {seen, copies};
+        status = plan->payload_owners(value, spec->code.context, thaw_payload_slot, &thaw);
+    }
     /* Values a destructor owns are known only to the type itself. */
     if (status == XRT_MANAGED_OK && spec->thaw_payload) status = spec->thaw_payload(value, spec->code.context);
     return status;
 }
-XR_FUNCDEF XrtManagedStatus xrt_managed_thaw(XrtManagedHeader **slot) {
+static XrtManagedStatus managed_thaw(XrtManagedHeader **slot, bool shared) {
     XRT_PROVEN(slot, "a thaw names its slot");
     if (!*slot) return XRT_MANAGED_OK;
     XrtBillingOwner *billing = ((XrtManagedOps *)(*slot)->ops)->billing;
@@ -202,7 +212,14 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_thaw(XrtManagedHeader **slot) {
     XrtManagedStatus status = thaw_slot(&seen, &copies, slot);
     for (size_t index = 0; status == XRT_MANAGED_OK && index < seen.count; ++index)
         status = thaw_expand(&seen, &copies, publication_nodes(&seen)[index]);
+    if (status == XRT_MANAGED_OK && shared) status = xrt_managed_publication_apply(&seen);
     thaw_copies_discard(&copies);
     xrt_managed_publication_discard(&seen);
     return status;
+}
+XR_FUNCDEF XrtManagedStatus xrt_managed_thaw(XrtManagedHeader **slot) {
+    return managed_thaw(slot, false);
+}
+XR_FUNCDEF XrtManagedStatus xrt_managed_thaw_shared(XrtManagedHeader **slot) {
+    return managed_thaw(slot, true);
 }

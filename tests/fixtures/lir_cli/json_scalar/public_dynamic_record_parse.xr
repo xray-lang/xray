@@ -1,0 +1,29 @@
+struct Envelope {
+    content: JSON.Value
+    previous: JSON.Value?
+    data: Map<string, JSON.Value>
+    prior: JSON.Object?
+}
+
+fn verify() {
+    const first = try! JSON.parse<Envelope>(
+        "{\"content\":null,\"previous\":null,\"data\":{\"free\":[false]},\"prior\":null}")
+    print(first.content)
+    print(first.previous != null)
+    print(first.previous!)
+    print(first.data["free"]!)
+    print(first.prior == null)
+
+    const next = try! JSON.parse<Envelope>(
+        "{\"content\":\"null\",\"data\":{},\"prior\":{\"x\":1}}")
+    print(JSON.isString(next.content))
+    print(next.previous == null)
+    print(next.prior!["x"]!)
+
+    try {
+        JSON.parse<Envelope>("{\"content\":null,\"data\":[]}")
+    } catch (error: JSON.ParseError) {
+        print(error == JSON.ParseError.TypeMismatch)
+    }
+}
+verify()

@@ -1,0 +1,18 @@
+export fn decode(value: JSON.Value) -> Map<string, f64>? { return JSON.decode<Map<string, f64>>(value) }
+
+export fn decodeObject(value: JSON.Object) -> Map<string, f64>? {
+    return JSON.decodeObject<Map<string, f64>>(value)
+}
+
+export fn decodeNullable(value: JSON.Value) -> Map<string, f64>?? {
+    return JSON.decode<Map<string, f64>?>(value)
+}
+
+export fn find(value: JSON.Value, path: JSON.Path) -> Map<string, f64>? {
+    return JSON.get<Map<string, f64>>(value, path)
+}
+
+export fn requireMap(value: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Map<string, f64> {
+    return JSON.require<Map<string, f64>>(value, path)
+}
+export fn anchor() -> i64 { return try! JSON.parse<i64>("2") }

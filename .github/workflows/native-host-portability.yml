@@ -17,6 +17,10 @@ on:
         description: Include focused macOS native sanitizer checks
         type: boolean
         default: false
+      stdlib_receipts:
+        description: Capture original standard library product outputs on Windows and macOS
+        type: boolean
+        default: false
       scheduler_stress:
         description: Run every concurrency fixture for 1000 random schedules
         type: boolean
@@ -43,7 +47,8 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # The Windows runner can spend 45 minutes on the current test step alone.
+    timeout-minutes: ${{ matrix.os == 'windows-2022' && 75 || 60 }}
     concurrency:
       group: native-host-${{ github.ref }}-${{ matrix.os }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/agent/direct-cutover' }}
@@ -66,6 +71,16 @@ jobs:
       VSLANG: '1033'
     steps:
       - uses: actions/checkout@v4
+        if: ${{ !inputs.stdlib_receipts }}
+      - uses: actions/checkout@v4
+        if: inputs.stdlib_receipts
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - name: Preserve byte-exact checkout settings
+        if: inputs.stdlib_receipts
+        run: git config --local core.autocrlf false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -347,6 +362,56 @@ jobs:
               raise RuntimeError('Missing explicit compiler identity in the fresh build')
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
               output.write('NATIVE_CC=' + compiler[1].strip() + '\n')
+      - name: Capture original standard library product outputs
+        if: inputs.stdlib_receipts && (runner.os == 'Windows' || runner.os == 'macOS')
+        timeout-minutes: 15
+        shell: python
+        run: |
+          import os, pathlib, subprocess, sys, tempfile
+
+          root = pathlib.Path.cwd()
+          commit = os.environ['GITHUB_SHA']
+          binary = root / 'build' / ('xray.exe' if sys.platform == 'win32' else 'xray')
+          subprocess.run(['git', 'status', '--short', '--untracked-files=normal'], check=True)
+          with tempfile.TemporaryDirectory(prefix='stdlib-', dir=os.environ['RUNNER_TEMP']) as workspace:
+              source = pathlib.Path(workspace) / 'src'
+              subprocess.run(['git', 'worktree', 'add', '--detach', str(source), commit], check=True)
+              log_directory = pathlib.Path(source.anchor) / 'tmp' if sys.platform == 'win32' else None
+              created_log_directory = False
+              try:
+                  # The frozen Log probe uses /tmp. On Windows it resolves to
+                  # the root of the drive holding the probe's working directory.
+                  if log_directory is not None:
+                      try:
+                          log_directory.mkdir()
+                          created_log_directory = True
+                      except FileExistsError:
+                          if not log_directory.is_dir() or log_directory.resolve() != log_directory:
+                              raise
+                      log_file = log_directory / 'xray_log_pure_module_direct.txt'
+                      if os.path.lexists(log_file):
+                          raise FileExistsError(log_file)
+                      print(f'Frozen Log fixture directory: {log_directory}', flush=True)
+                  # Keep execution timeouts independent from MSVC compilation of generated C.
+                  compile_budget = ['--build-timeout', '120'] if sys.platform == 'win32' else []
+                  subprocess.run([sys.executable, str(source / 'scripts/stdlib_product_receipts.py'),
+                                  'capture', '--checkout', str(source), '--binary', str(binary),
+                                  '--commit', commit, '--all29', str(source / 'tests/smoke/all_stdlib_imports.xr'),
+                                  '--output', str(root / 'build/stdlib-products'), '--jobs', '2',
+                                  '--allow-base64-canonical-correction', *compile_budget], check=True)
+              finally:
+                  try:
+                      if created_log_directory:
+                          log_directory.rmdir()
+                  finally:
+                      subprocess.run(['git', 'worktree', 'remove', str(source)], check=True)
+      - name: Upload standard library product receipts
+        if: ${{ !cancelled() && inputs.stdlib_receipts && steps.native-cc.outcome == 'success' && (runner.os == 'Windows' || runner.os == 'macOS') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: stdlib-products-${{ runner.os }}-${{ github.sha }}
+          path: build/stdlib-products/
+          if-no-files-found: error
       - name: Verify Windows current gates
         if: runner.os == 'Windows'
         shell: cmd
@@ -393,11 +458,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/xray-msvc-ccache-objects
           key: ${{ steps.windows-cache-restore.outputs.cache-primary-key }}
-      - name: Verify Unix pipe closure with unread bytes
-        if: runner.os != 'Windows'
+      - name: Verify owned pipe transfers and scheduler wakeup
         run: >-
           python scripts/ci_build_log.py --log current-evidence/pipe-probe.log --
-          ctest --test-dir build --output-on-failure --no-tests=error -R '^os_pipe_owned$'
+          ctest --test-dir build --output-on-failure --no-tests=error -R '^(os_pipe_owned|native_host_pipe_wait)$'
       - name: Prepare Windows Array performance gates
         if: runner.os == 'Windows'
         shell: cmd
@@ -473,6 +537,10 @@ jobs:
             build/lir-cli-commands/**/result.json
             build/lir-cli-commands/**/*.stdout
             build/lir-cli-commands/**/*.stderr
+            build/tests/lir/catalog-root/*/public-json*/*.stdout
+            build/tests/lir/catalog-root/*/public-json*/*.stderr
+            build/tests/lir/catalog-root/*/public-json*/*.exit
+            build/tests/lir/catalog-root/*/public-json*/*.command.json
             build/lir-cli-assertions/**/result.json
             build/lir-cli-assertions/**/*.stdout
             build/lir-cli-assertions/**/*.stderr
@@ -845,7 +913,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
     name: Current gates (ASan + UBSan + paranoid)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       ASAN_OPTIONS: abort_on_error=1:detect_leaks=0
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
@@ -891,6 +959,10 @@ jobs:
             build/compile_commands.json
             build/Testing/Temporary
             build/sanitizer-array-diagnostic
+            build/tests/lir/catalog-root/*/public-json*/*.stdout
+            build/tests/lir/catalog-root/*/public-json*/*.stderr
+            build/tests/lir/catalog-root/*/public-json*/*.exit
+            build/tests/lir/catalog-root/*/public-json*/*.command.json
             build/lir-cli-array-native/**/result.json
             build/lir-cli-array-native/**/result.jsonl
             build/lir-cli-array-native/**/*.stdout
@@ -927,11 +999,11 @@ jobs:
           -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
           -DENABLE_TSAN=ON -DXR_XIR_PARANOID=ON
       - name: Build thread kernels and the instrumented compiler
-        run: cmake --build build-tsan --parallel 4 --target xray lir_c_run lir_vm_run test_os_thread_token test_xir_values test_xir_value_allocations test_xir_signed_object_rc test_native_managed_kernel test_native_managed_root test_native_backing test_native_string_backing_ops test_native_place test_native_value_plan test_native_managed_status test_native_capture_backing test_rbc_code_owner test_native_sched_tasks test_lir_bytecode_source
+        run: cmake --build build-tsan --parallel 4 --target xray lir_c_run lir_vm_run test_os_thread_token test_xir_values test_xir_value_allocations test_xir_signed_object_rc test_native_managed_kernel test_native_managed_root test_native_backing test_native_string_backing_ops test_native_place test_native_value_plan test_native_managed_status test_native_capture_backing test_rbc_code_owner test_native_sched_tasks test_native_parallel_plan test_lir_bytecode_source
       - name: Run thread kernels
         run: |
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^(test_lir_cli_(channel_blocking|host_blocking|main_affinity|time_sleep)|test_lir_host_loop)$'
-          ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^os_thread_token$|^native_sched_tasks$|^lir_vm_scalar_task_lifetime$|^test_lir_cli_atomic_task_workers$'
+          ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^os_thread_token$|^native_sched_(tasks|parallel_reduce|parallel_map_into|parallel_map_string|parallel_plan|resolver)$|^lir_vm_scalar_task_lifetime$|^test_lir_cli_atomic_task_workers$'
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^test_xir_values$'
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^test_xir_signed_object_rc$'
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^native_managed_kernel$'

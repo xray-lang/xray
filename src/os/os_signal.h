@@ -39,4 +39,16 @@ XR_FUNC XrOsIoStatus xr_os_io_signal_take(XrOsSignalOwner *owner, bool *pending)
  * A closing owner cannot be reopened or consumed. Success clears it; empty
  * close is idempotent. Cleanup does not replay delivery or invoke a handler. */
 XR_FUNC XrOsIoStatus xr_os_io_signal_close(XrOsSignalOwner *owner);
+
+/* Whether the process ignores INT or TERM as it stands, which a process may
+ * inherit from whoever started it. Windows reports console INT as not
+ * ignored: an ignoring process never calls its handlers. */
+XR_FUNC XrOsIoStatus xr_os_io_signal_ignored(int64_t signal, bool *ignored);
+
+/* Gives INT or TERM, taken from a mailbox that is now closed, the action the
+ * process would have taken without it. POSIX raises the signal under the
+ * restored disposition. Windows has only console INT, whose own action ends
+ * the process with STATUS_CONTROL_C_EXIT. Returns OK when that action lets
+ * the process go on, as an ignored signal does. */
+XR_FUNC XrOsIoStatus xr_os_io_signal_deliver(int64_t signal);
 #endif // XR_OS_SIGNAL_H

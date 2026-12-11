@@ -1,0 +1,18 @@
+// A deadline on a borrowed handle: a finished task yields its value, a task
+// that never finishes in time raises Timeout.
+import time
+fn slow() -> i64 {
+    time.sleep(86400000)
+    return 1
+}
+fn fast() -> i64 { return 9 }
+fn settle(task: Task<i64>) -> i64 { return await task }
+fn bounded(task: Task<i64>) -> i64 {
+    try { return Task.timeout(task, 20) }
+    catch (e: Timeout) { return -1 }
+}
+var a = go fast()
+var b = go slow()
+print(settle(a))
+print(bounded(a))
+print(bounded(b))

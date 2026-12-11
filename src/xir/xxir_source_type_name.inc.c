@@ -97,6 +97,15 @@ static bool source_type_name_collect(SourceContext *ctx, AstNode *node, XrXirTyp
         return true;
     }
     case XR_XIR_TYPE_TASK:
+        if (shape->flags & XR_XIR_TASK_THREAD) {
+            source_type_name_append(name, TYPE_NAME_THREAD, strlen(TYPE_NAME_THREAD));
+            if (!top) {
+                source_type_name_append(name, "<", 1);
+                if (!source_type_name_collect(ctx, node, shape->element, false, depth + 1, name)) return false;
+                source_type_name_append(name, ">", 1);
+            }
+            return true;
+        }
         source_type_name_append(name, TYPE_NAME_TASK, strlen(TYPE_NAME_TASK));
         if (!top) {
             source_type_name_append(name, "<", 1);

@@ -1,0 +1,12 @@
+// A channel moves its elements between tasks, so a class element that does
+// not implement Sendable is rejected where the channel is made.
+class Box {
+    n: i64
+}
+
+fn make() {
+    const pair = Channel<Box>(1)
+    print(1)
+}
+
+make()

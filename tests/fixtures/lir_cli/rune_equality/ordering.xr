@@ -1,0 +1,4 @@
+fn before(left: rune, right: rune) -> bool {
+    return left < right
+}
+print(before('a', 'b'))

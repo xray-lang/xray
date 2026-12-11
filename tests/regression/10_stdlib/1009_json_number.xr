@@ -185,24 +185,24 @@ fn test_nines_pattern() {
 
 @test
 fn test_numbers_in_array() {
-    var arr = JSON.parseValue("[1, 2.5, -3, 1e10, -1.5e-3]")
+    var arr = try! JSON.parseValue("[1, 2.5, -3, 1e10, -1.5e-3]")
     assertEqual(len(JSON.asArray(arr)!), 5)
-    assertEqual(JSON.require<i64>(arr, [0]), 1)
-    assertEqual(JSON.require<f64>(arr, [1]), 2.5)
-    assertEqual(JSON.require<i64>(arr, [2]), -3)
-    assertEqual(JSON.require<f64>(arr, [3]), 1e10)
-    assertEqual(JSON.require<f64>(arr, [4]), -1.5e-3)
+    assertEqual(try! JSON.require<i64>(arr, [0]), 1)
+    assertEqual(try! JSON.require<f64>(arr, [1]), 2.5)
+    assertEqual(try! JSON.require<i64>(arr, [2]), -3)
+    assertEqual(try! JSON.require<f64>(arr, [3]), 1e10)
+    assertEqual(try! JSON.require<f64>(arr, [4]), -1.5e-3)
 }
 
 // ===== 对象中的数字 =====
 
 @test
 fn test_numbers_in_object() {
-    var obj = JSON.parseValue("{\"intVal\": 42, \"floatVal\": 3.14, \"sci\": 1e10, \"neg\": -100}")
-    assertEqual(JSON.require<i64>(obj, ["intVal"]), 42)
-    assertEqual(JSON.require<f64>(obj, ["floatVal"]), 3.14)
-    assertEqual(JSON.require<f64>(obj, ["sci"]), 1e10)
-    assertEqual(JSON.require<i64>(obj, ["neg"]), -100)
+    var obj = try! JSON.parseValue("{\"intVal\": 42, \"floatVal\": 3.14, \"sci\": 1e10, \"neg\": -100}")
+    assertEqual(try! JSON.require<i64>(obj, ["intVal"]), 42)
+    assertEqual(try! JSON.require<f64>(obj, ["floatVal"]), 3.14)
+    assertEqual(try! JSON.require<f64>(obj, ["sci"]), 1e10)
+    assertEqual(try! JSON.require<i64>(obj, ["neg"]), -100)
 }
 
 // ===== Floating-point range boundaries =====

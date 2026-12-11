@@ -1,0 +1,17 @@
+fn defaultRates() -> Map<string, f64>? {
+    print("default evaluated")
+    const rates: Map<string, f64> = {"default": 1.25}
+    return rates
+}
+
+struct Reading {
+    overrides: Map<string, f64>? = defaultRates()
+    rates: Map<string, f64>
+}
+struct Report { reading: Reading }
+
+fn verify() {
+    const report = JSON.parseWithRest<Report>("{\"reading\":{\"rates\":{\"good\":-0,\"late\":true}},\"outside\":true}")
+    print(report.value.reading.rates["good"])
+}
+verify()

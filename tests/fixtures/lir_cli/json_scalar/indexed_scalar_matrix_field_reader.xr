@@ -1,0 +1,15 @@
+export struct NestedRows {
+    names: Array<Array<string>>
+    flags: Array<Array<bool>>
+    mirrors: Array<Array<bool>>
+    optional: Array<Array<bool>>?
+    fallback: Array<Array<bool>> = [[true]]
+    readings: Array<Array<f64>>
+}
+export struct Report {
+    data: NestedRows
+}
+
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(text, policy)
+}

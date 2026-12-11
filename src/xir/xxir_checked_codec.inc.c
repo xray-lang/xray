@@ -553,6 +553,7 @@ static void checked_types(CheckedCursor *c, XrXirModule *m) {
         } else if (s.kind == XR_XIR_TYPE_MAP || s.kind == XR_XIR_TYPE_TASK || s.kind == XR_XIR_TYPE_ITERATOR) {
             s.element = (XrXirType)checked_u32(c, (uint32_t)s.element);
             s.result = (XrXirType)checked_u32(c, (uint32_t)s.result);
+            if (s.kind == XR_XIR_TYPE_TASK) s.flags = checked_u32(c, s.flags);
         } else if (s.kind == XR_XIR_TYPE_ARRAY || s.kind == XR_XIR_TYPE_SET || s.kind == XR_XIR_TYPE_CELL ||
                    s.kind == XR_XIR_TYPE_NULLABLE || s.kind == XR_XIR_TYPE_ATOMIC || s.kind == XR_XIR_TYPE_TASK ||
                    s.kind == XR_XIR_TYPE_SLICE || (s.kind == XR_XIR_TYPE_MUT_SLICE || s.kind == XR_XIR_TYPE_ITERATOR || xr_xir_type_kind_is_channel_endpoint(s.kind) || s.kind == XR_XIR_TYPE_PTR || s.kind == XR_XIR_TYPE_MUT_PTR)) {
@@ -684,9 +685,47 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         row.native_callable=checked_u32(c,row.native_callable);
         if (c->reading) borrowed[i]=row;
     }
-    uint32_t parse = checked_u32(c, c->reading ? 0 : owner->has_json_parse);
+    /* Tag 12 wraps one scalar selector and its closed record readers.
+     * Tags 13 through 19 append the nullable Value array and the String, Bool and F64 Map readers.
+     * Tag 20 appends the four nullable scalar array readers as one group. */
+    const uint32_t record_readers_tag = 12, nullable_arrays_tag = 20;
+    uint32_t parse = 0;
+    if (!c->reading && owner->has_json_parse) {
+        const uint32_t *readers = owner->json_parse.special_readers;
+        if (readers[XR_XIR_JSON_SPECIAL_READER_STRING_ARRAY_NULLABLE] ||
+            readers[XR_XIR_JSON_SPECIAL_READER_I64_ARRAY_NULLABLE] ||
+            readers[XR_XIR_JSON_SPECIAL_READER_BOOL_ARRAY_NULLABLE] ||
+            readers[XR_XIR_JSON_SPECIAL_READER_F64_ARRAY_NULLABLE]) parse = nullable_arrays_tag;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_F64_MAP_NULLABLE]) parse = 19;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_F64_MAP]) parse = 18;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_BOOL_MAP_NULLABLE]) parse = 17;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_BOOL_MAP]) parse = 16;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_STRING_MAP_NULLABLE]) parse = 15;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_STRING_MAP]) parse = 14;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY_NULLABLE]) parse = 13;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_VALUE_NULLABLE]) parse = 11;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_OBJECT_NULLABLE]) parse = 10;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY]) parse = 9;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_I64_MAP_NULLABLE]) parse = 8;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_I64_MAP]) parse = 7;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_BOOL_ARRAY]) parse = 6;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_VALUE] || readers[XR_XIR_JSON_SPECIAL_READER_OBJECT])
+            parse = 5;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_I64_NULLABLE] || readers[XR_XIR_JSON_SPECIAL_READER_STRING_NULLABLE] ||
+            readers[XR_XIR_JSON_SPECIAL_READER_BOOL_NULLABLE] || readers[XR_XIR_JSON_SPECIAL_READER_F64_NULLABLE])
+            parse = 4;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_I64_ARRAY] || readers[XR_XIR_JSON_SPECIAL_READER_F64_ARRAY])
+            parse = 3;
+        else parse = readers[XR_XIR_JSON_SPECIAL_READER_STRING_ARRAY] ? 2 : 1;
+    }
+    const uint32_t tag = checked_u32(c, owner->json_record_reader_count ? record_readers_tag : parse);
+    const bool record_readers = tag == record_readers_tag;
+    parse = record_readers ? checked_u32(c, parse) : tag;
     if (c->status != XR_XIR_OK) return;
-    if (parse > 1) { c->status = XR_XIR_BAD_STRUCTURE; return; }
+    if (parse > nullable_arrays_tag || parse == record_readers_tag || (record_readers && !parse)) {
+        c->status = XR_XIR_BAD_STRUCTURE;
+        return;
+    }
     if (parse) {
         XrXirJsonCodecSite site = c->reading ? (XrXirJsonCodecSite){0} : owner->json_parse;
         site.caller = checked_u32(c, site.caller);
@@ -695,6 +734,125 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         site.float_reader = checked_u32(c, site.float_reader);
         site.bool_reader = checked_u32(c, site.bool_reader);
         site.string_reader = checked_u32(c, site.string_reader);
+        if (parse >= 2) {
+            uint32_t *string = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_STRING_ARRAY];
+            *string = checked_u32(c, *string);
+            if (parse == 2 && !*string) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 3) {
+            uint32_t *integer = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_I64_ARRAY];
+            uint32_t *floating = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_F64_ARRAY];
+            *integer = checked_u32(c, *integer);
+            *floating = checked_u32(c, *floating);
+            if (parse == 3 && !*integer && !*floating) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 4) {
+            bool nullable = false;
+            for (uint32_t i = XR_XIR_JSON_SPECIAL_READER_I64_NULLABLE; i <= XR_XIR_JSON_SPECIAL_READER_F64_NULLABLE; ++i) {
+                uint32_t *reader = &site.special_readers[i];
+                *reader = checked_u32(c, *reader);
+                nullable |= *reader != 0;
+            }
+            if (parse == 4 && !nullable) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 5) {
+            uint32_t *value = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_VALUE];
+            uint32_t *object = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_OBJECT];
+            *value = checked_u32(c, *value);
+            *object = checked_u32(c, *object);
+            if (parse == 5 && !*value && !*object) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 6) {
+            uint32_t *boolean = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_BOOL_ARRAY];
+            *boolean = checked_u32(c, *boolean);
+            if (parse == 6 && !*boolean) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 7) {
+            uint32_t *map = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_I64_MAP];
+            *map = checked_u32(c, *map);
+            if (parse == 7 && !*map) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 8) {
+            uint32_t *map = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_I64_MAP_NULLABLE];
+            *map = checked_u32(c, *map);
+            if (parse == 8 && !*map) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 9) {
+            uint32_t *array = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY];
+            *array = checked_u32(c, *array);
+            if (parse == 9 && !*array) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 10) {
+            uint32_t *object = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_OBJECT_NULLABLE];
+            *object = checked_u32(c, *object);
+            if (parse == 10 && !*object) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 11) {
+            uint32_t *value = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_VALUE_NULLABLE];
+            *value = checked_u32(c, *value);
+            if (parse == 11 && !*value) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 13) {
+            uint32_t *array = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY_NULLABLE];
+            *array = checked_u32(c, *array);
+            if (parse == 13 && !*array) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 14) {
+            uint32_t *map = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_STRING_MAP];
+            *map = checked_u32(c, *map);
+            if (parse == 14 && !*map) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 15) {
+            uint32_t *map = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_STRING_MAP_NULLABLE];
+            *map = checked_u32(c, *map);
+            if (parse == 15 && !*map) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 16) {
+            uint32_t *map = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_BOOL_MAP];
+            *map = checked_u32(c, *map);
+            if (parse == 16 && !*map) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 17) {
+            uint32_t *map = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_BOOL_MAP_NULLABLE];
+            *map = checked_u32(c, *map);
+            if (parse == 17 && !*map) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 18) {
+            uint32_t *map = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_F64_MAP];
+            *map = checked_u32(c, *map);
+            if (parse == 18 && !*map) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 19) {
+            uint32_t *map = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_F64_MAP_NULLABLE];
+            *map = checked_u32(c, *map);
+            if (parse == 19 && !*map) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse == nullable_arrays_tag) {
+            bool nullable = false;
+            for (uint32_t i = XR_XIR_JSON_SPECIAL_READER_STRING_ARRAY_NULLABLE;
+                i <= XR_XIR_JSON_SPECIAL_READER_F64_ARRAY_NULLABLE; ++i) {
+                uint32_t *reader = &site.special_readers[i];
+                *reader = checked_u32(c, *reader);
+                nullable |= *reader != 0;
+            }
+            if (!nullable) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (record_readers && c->status == XR_XIR_OK) {
+            uint32_t readers = checked_u32(c, c->reading ? 0 : owner->json_record_reader_count);
+            if (!readers || readers > module->function_count) { c->status = XR_XIR_BAD_STRUCTURE; return; }
+            XrXirJsonRecordReader *rows = checked_array(c, owner->json_record_readers, readers, sizeof(*rows), 12);
+            if (c->reading && rows) {
+                owner->json_record_readers = rows;
+                owner->json_record_reader_count = readers;
+            }
+            for (uint32_t i = 0; i < readers && c->status == XR_XIR_OK; ++i) {
+                XrXirJsonRecordReader row = rows[i];
+                row.module = checked_u32(c, row.module);
+                row.function = checked_u32(c, row.function);
+                row.result = checked_u32(c, row.result);
+                if (c->reading) rows[i] = row;
+            }
+        }
         if (c->reading && c->status == XR_XIR_OK) {
             owner->json_parse = site;
             owner->has_json_parse = true;

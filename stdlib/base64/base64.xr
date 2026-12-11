@@ -41,15 +41,8 @@ export class Base64DecodeOptions {
     }
 }
 
-fn _encodeRune(index: i64, alphabet: Base64Alphabet) -> rune {
-    if (index < 26) { return rune(65 + index)! }
-    if (index < 52) { return rune(97 + index - 26)! }
-    if (index < 62) { return rune(48 + index - 52)! }
-    if (index == 62) {
-        return alphabet == Base64Alphabet.UrlSafe ? '-' : '+'
-    }
-    return alphabet == Base64Alphabet.UrlSafe ? '_' : '/'
-}
+const STANDARD_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+const URL_SAFE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 
 fn _decodeChar(c: i64, alphabet: Base64Alphabet) -> i64 {
     if (c >= 65 && c <= 90) { return c - 65 }    // A-Z -> 0..25
@@ -126,43 +119,41 @@ fn _scan(text: string, options: Base64DecodeOptions) -> (i64, i64, u8, i64, i64,
 }
 
 fn _encodeAlpha(data: Slice<u8>, alphabet: Base64Alphabet, padding: bool) -> string {
-    var n = len(data)
-    var out = ""
+    const symbolsText = alphabet == Base64Alphabet.UrlSafe ? URL_SAFE_ALPHABET : STANDARD_ALPHABET
+    const symbols = symbolsText.bytes()
+    const n = len(data)
+    const rem = n % 3
+    const full = n - rem
+    var tailSize = 0
+    if (rem != 0) { tailSize = padding ? 4 : rem + 1 }
+    var out = Array<u8>(full / 3 * 4 + tailSize)
     var i = 0
-    while (i + 3 <= n) {
+    var j = 0
+    while (i < full) {
         var b0 = data[i] as i64
         var b1 = data[i + 1] as i64
         var b2 = data[i + 2] as i64
-        var _encodedRune0 = _encodeRune(b0 >> 2, alphabet)
-        out += "${_encodedRune0}"
-        var _encodedRune1 = _encodeRune(((b0 & 3) << 4) | (b1 >> 4), alphabet)
-        out += "${_encodedRune1}"
-        var _encodedRune2 = _encodeRune(((b1 & 15) << 2) | (b2 >> 6), alphabet)
-        out += "${_encodedRune2}"
-        var _encodedRune3 = _encodeRune(b2 & 63, alphabet)
-        out += "${_encodedRune3}"
+        out[j] = symbols[b0 >> 2]
+        out[j + 1] = symbols[((b0 & 3) << 4) | (b1 >> 4)]
+        out[j + 2] = symbols[((b1 & 15) << 2) | (b2 >> 6)]
+        out[j + 3] = symbols[b2 & 63]
         i = i + 3
+        j = j + 4
     }
-    var rem = n - i
-    if (rem == 1) {
+    if (rem != 0) {
         var b0 = data[i] as i64
-        var _encodedRune4 = _encodeRune(b0 >> 2, alphabet)
-        out += "${_encodedRune4}"
-        var _encodedRune5 = _encodeRune((b0 & 3) << 4, alphabet)
-        out += "${_encodedRune5}"
-        if (padding) { out += "==" }
-    } else if (rem == 2) {
-        var b0 = data[i] as i64
-        var b1 = data[i + 1] as i64
-        var _encodedRune6 = _encodeRune(b0 >> 2, alphabet)
-        out += "${_encodedRune6}"
-        var _encodedRune7 = _encodeRune(((b0 & 3) << 4) | (b1 >> 4), alphabet)
-        out += "${_encodedRune7}"
-        var _encodedRune8 = _encodeRune((b1 & 15) << 2, alphabet)
-        out += "${_encodedRune8}"
-        if (padding) { out += "=" }
+        out[j] = symbols[b0 >> 2]
+        if (rem == 1) {
+            out[j + 1] = symbols[(b0 & 3) << 4]
+            if (padding) { out[j + 2] = 61 }
+        } else {
+            var b1 = data[i + 1] as i64
+            out[j + 1] = symbols[((b0 & 3) << 4) | (b1 >> 4)]
+            out[j + 2] = symbols[(b1 & 15) << 2]
+        }
+        if (padding) { out[j + 3] = 61 }
     }
-    return out
+    return try! string.fromUtf8(out[:])
 }
 
 fn _decodeValidated(src: Slice<u8>, end: i64, rem: i64, outLen: i64,
@@ -211,7 +202,7 @@ export fn encode(data: Slice<u8>, options: Base64EncodeOptions = Base64EncodeOpt
 }
 
 export fn decode(text: string, options: Base64DecodeOptions = Base64DecodeOptions()) throws(Base64Error) -> Array<u8> {
-    return try _decodeImpl(text, options)
+    return _decodeImpl(text, options)
 }
 
 export fn isValid(text: string, options: Base64DecodeOptions = Base64DecodeOptions()) -> bool {

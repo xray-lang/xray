@@ -1,0 +1,13 @@
+@test(timeout: 50)
+fn expires() {
+    var ticks = 0
+    defer { print(91) }
+    while (true) {
+        ticks = ticks + 1
+    }
+}
+
+@test
+fn subsequent() {
+    print(41)
+}

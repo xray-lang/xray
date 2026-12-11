@@ -48,12 +48,44 @@ add_test(NAME test_lir_cli_array_native
 set_tests_properties(test_lir_cli_array_native PROPERTIES
     TIMEOUT 180 PROCESSORS 2 RUN_SERIAL TRUE LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_lir_cli_guarded_unit_call
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/guarded_unit_call --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-guarded-unit-call)
+set_tests_properties(test_lir_cli_guarded_unit_call PROPERTIES
+    TIMEOUT 60 PROCESSORS 2 LABELS "cli;lir;native;ownership;concurrency")
+
 add_test(NAME test_lir_cli_inline_class_array_push
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
         --fixtures tests/fixtures/lir_cli/inline_class_array_push --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-inline-class-array-push)
 set_tests_properties(test_lir_cli_inline_class_array_push PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
+
+add_test(NAME test_lir_cli_class_array_set
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/class_array_set --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-class-array-set)
+set_tests_properties(test_lir_cli_class_array_set PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
+
+add_test(NAME test_lir_cli_nested_array
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/nested_array --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-nested-array)
+set_tests_properties(test_lir_cli_nested_array PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
+
+add_test(NAME test_lir_cli_ordered_record_map
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/ordered_record_map --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-ordered-record-map)
+set_tests_properties(test_lir_cli_ordered_record_map PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 
 add_test(NAME test_lir_cli_string_slice
@@ -172,6 +204,38 @@ add_test(NAME test_lir_cli_json_parse_numbers
         --output ${PROJECT_BINARY_DIR}/lir-cli-json-parse-numbers)
 set_tests_properties(test_lir_cli_json_parse_numbers PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;stdlib;regression")
+
+add_test(NAME test_lir_cli_base64_public
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/base64_public
+        --output ${PROJECT_BINARY_DIR}/lir-cli-base64-public)
+set_tests_properties(test_lir_cli_base64_public PROPERTIES
+    TIMEOUT 120 PROCESSORS 1 LABELS "cli;lir;native;stdlib;regression")
+
+add_test(NAME test_lir_cli_encoding_public
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/encoding_public
+        --output ${PROJECT_BINARY_DIR}/lir-cli-encoding-public)
+set_tests_properties(test_lir_cli_encoding_public PROPERTIES
+    TIMEOUT 120 PROCESSORS 1 LABELS "cli;lir;native;stdlib;regression")
+
+add_test(NAME test_lir_cli_compress_writers
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/compress_writers
+        --output ${PROJECT_BINARY_DIR}/lir-cli-compress-writers)
+set_tests_properties(test_lir_cli_compress_writers PROPERTIES
+    TIMEOUT 120 PROCESSORS 1 LABELS "cli;lir;native;stdlib;regression")
+
+add_test(NAME test_lir_cli_compress_readers
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/compress_readers
+        --output ${PROJECT_BINARY_DIR}/lir-cli-compress-readers)
+set_tests_properties(test_lir_cli_compress_readers PROPERTIES
+    TIMEOUT 120 PROCESSORS 1 LABELS "cli;lir;native;stdlib;regression")
 
 add_test(NAME test_lir_cli_json_parse_bool
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
@@ -333,6 +397,14 @@ add_test(NAME test_lir_cli_string_last_index_of
 set_tests_properties(test_lir_cli_string_last_index_of PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_lir_cli_rune_equality
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/rune_equality --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-rune-equality)
+set_tests_properties(test_lir_cli_rune_equality PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native")
+
 add_test(NAME test_lir_cli_string_order
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -381,9 +453,8 @@ add_test(NAME test_lir_cli_struct_align
 set_tests_properties(test_lir_cli_struct_align PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 
-# The temporary-path transports exist only on Windows: the Unix boundary
-# reports the primitive unavailable, which is a legitimate null result.
-if(WIN32)
+# Windows and Darwin can create directories. Windows also creates temporary files.
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     add_test(NAME test_lir_cli_host_temp_directory
         COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
             --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -391,6 +462,8 @@ if(WIN32)
             --output ${PROJECT_BINARY_DIR}/lir-cli-host-temp-directory)
     set_tests_properties(test_lir_cli_host_temp_directory PROPERTIES
         TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;host")
+endif()
+if(WIN32)
     add_test(NAME test_lir_cli_host_temp_file
         COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
             --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -480,6 +553,13 @@ add_test(NAME test_lir_cli_host_directory
 set_tests_properties(test_lir_cli_host_directory PROPERTIES
     TIMEOUT 180 PROCESSORS 2 LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_lir_cli_host_pipe
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_host_pipe.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --output ${PROJECT_BINARY_DIR}/lir-cli-host-pipe)
+set_tests_properties(test_lir_cli_host_pipe PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
+
 add_test(NAME test_lir_cli_host_file_write
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_host_file_write.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -500,6 +580,21 @@ add_test(NAME test_lir_cli_host_environment
         --compiler "${CMAKE_C_COMPILER}" --output ${PROJECT_BINARY_DIR}/lir-cli-host-environment)
 set_tests_properties(test_lir_cli_host_environment PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
+
+add_test(NAME test_lir_cli_process_exit
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_process_exit.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --compiler "${CMAKE_C_COMPILER}" --compiler-id "${CMAKE_C_COMPILER_ID}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-process-exit)
+set_tests_properties(test_lir_cli_process_exit PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
+
+add_test(NAME test_lir_cli_regex_unicode
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_regex_unicode.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --compiler "${CMAKE_C_COMPILER}" --output ${PROJECT_BINARY_DIR}/lir-cli-regex-unicode)
+set_tests_properties(test_lir_cli_regex_unicode PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;stdlib")
 
 add_test(NAME test_lir_cli_enum_managed_payload
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
@@ -614,6 +709,7 @@ add_test(NAME test_lir_cli_atomic_task_workers
         ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/ready_gap.xr
         ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/timer_gap.xr
         ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/serial_owner.xr
+        ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/coro_yield_next_checkpoint.xr
         "${CMAKE_C_COMPILER}")
 set_tests_properties(test_lir_cli_atomic_task_workers PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
 
@@ -622,12 +718,122 @@ add_test(NAME test_lir_cli_task_await
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
         --fixtures tests/fixtures/lir_cli/task_await --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-task-await)
-# The lane builds each native fixture serially, with a 30-second limit per command.
-# Its fixtures run tasks on several workers, and one imports io and path and
-# generates about a megabyte of C, whose MSVC build overran the limit while a
-# parallel lane shared the processors. It claims two.
+# The lane builds each native fixture serially. Its fixtures run tasks on
+# several workers, and one imports io and path and generates about a megabyte
+# of C, whose MSVC build ran long while a parallel lane shared the processors.
+# It claims two.
 set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 180 COST 90 PROCESSORS 2
     LABELS "cli;lir;native;coroutine;concurrency")
+if(ENABLE_ASAN AND ENABLE_UBSAN)
+    # Clang's instrumented build of host_queries_parallel can reach the
+    # per-command deadline when other native fixture compilers are active.
+    set_tests_properties(test_lir_cli_task_await PROPERTIES RUN_SERIAL TRUE)
+endif()
+
+# Workers and scope members that throw a declared business error: await,
+# awaitResult, the first member error of a scope, and unobserved reporting.
+add_test(NAME test_lir_cli_task_errors
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/task_errors --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-task-errors)
+set_tests_properties(test_lir_cli_task_errors PROPERTIES TIMEOUT 180 COST 60 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
+
+# Task handles as values: parameters that borrow the caller's owner, workers
+# handed a handle, Arrays that copy one, and module consts holding a task.
+add_test(NAME test_lir_cli_task_handles
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/task_handles --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-task-handles)
+set_tests_properties(test_lir_cli_task_handles PROPERTIES TIMEOUT 180 COST 60 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
+
+# Generators: Iterator pulls drive a body to its next yield on the pulling
+# thread; leaving a loop or dropping an Iterator runs none of the rest of the
+# body, and bodies outside the admitted slice are refused at lowering.
+add_test(NAME test_lir_cli_generators
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/generators --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-generators)
+set_tests_properties(test_lir_cli_generators PROPERTIES TIMEOUT 180 COST 40 PROCESSORS 2
+    LABELS "cli;lir;native;generator")
+
+# Streams: produce moves a generator into a pump task that feeds a channel,
+# merge forwards several receivers into one; releasing every receiver cancels
+# the pumps, and a pump's panic surfaces where a consumer reads the end.
+add_test(NAME test_lir_cli_streams
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/streams --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-streams)
+set_tests_properties(test_lir_cli_streams PROPERTIES TIMEOUT 180 COST 40 PROCESSORS 2
+    LABELS "cli;lir;native;generator;concurrency")
+
+# go(background): the end of the program waits for the ordinary tasks, then
+# cancels the background ones and runs their cleanup; a background task's
+# children are background too, and a scope member cannot be one.
+add_test(NAME test_lir_cli_task_background
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/task_background --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-task-background)
+set_tests_properties(test_lir_cli_task_background PROPERTIES TIMEOUT 180 COST 60 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
+
+# Pinned tasks: each runs on a thread of its own and keeps it; pinned
+# callables are reachable only from such a task or the main thread.
+add_test(NAME test_lir_cli_task_pinned
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/task_pinned --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-task-pinned)
+set_tests_properties(test_lir_cli_task_pinned PROPERTIES TIMEOUT 180 COST 40 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
+
+# OS threads: sys.Thread.spawn bodies run to their end on a thread of their
+# own; join blocks instead of suspending, even inside a defer.
+add_test(NAME test_lir_cli_thread_spawn
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/thread_spawn --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-thread-spawn)
+set_tests_properties(test_lir_cli_thread_spawn PROPERTIES TIMEOUT 240 COST 60 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
+
+# The thread identity fixture is a C function built on POSIX thread keys.
+if(NOT WIN32)
+    add_test(NAME test_lir_cli_pinned_threads
+        COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_pinned_threads.py
+            $<TARGET_FILE:xray> ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/pinned_threads
+            "${CMAKE_C_COMPILER}")
+    set_tests_properties(test_lir_cli_pinned_threads PROPERTIES TIMEOUT 180 COST 30 PROCESSORS 2
+        LABELS "cli;lir;native;concurrency;packages")
+endif()
+
+# Sanitizers own the fault signals, so under them the overflow report is theirs.
+if(NOT ENABLE_ASAN AND NOT ENABLE_SANITIZERS AND NOT ENABLE_TSAN AND NOT ENABLE_MSAN)
+    add_test(NAME test_lir_cli_stack_overflow
+        COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_stack_overflow.py
+            --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+            --output ${PROJECT_BINARY_DIR}/lir-cli-stack-overflow
+            --compiler "${CMAKE_C_COMPILER}")
+    set_tests_properties(test_lir_cli_stack_overflow PROPERTIES TIMEOUT 300 COST 30 PROCESSORS 2
+        LABELS "cli;lir;native;vm;concurrency")
+endif()
+
+# SIGINT has no portable sender on Windows, whose console delivers Ctrl-C to
+# every process attached to it.
+if(NOT WIN32)
+    add_test(NAME test_lir_cli_alive_interrupt
+        COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_alive_interrupt.py
+            --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR} --compiler "${CMAKE_C_COMPILER}"
+            --output ${PROJECT_BINARY_DIR}/lir-cli-alive-interrupt)
+    set_tests_properties(test_lir_cli_alive_interrupt PROPERTIES TIMEOUT 300 COST 40 PROCESSORS 2
+        LABELS "cli;lir;native;coroutine;concurrency")
+endif()
 
 foreach(affinity_profile IN ITEMS main_affinity main_affinity_rejected)
     add_test(NAME test_lir_cli_${affinity_profile}
@@ -663,12 +869,18 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     endfunction()
     xray_add_task_probe(test_native_task_frame_counts task_await/root_scalar_adapter task_frame_probe.c)
     add_test(NAME test_native_task_frame_counts COMMAND test_native_task_frame_counts)
-    set_tests_properties(test_native_task_frame_counts PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
+    # The first await must find its task unfinished: with more processors
+    # another worker may run it to completion before the root gets there.
+    set_tests_properties(test_native_task_frame_counts PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations"
+        ENVIRONMENT "XRAY_WORKERS=1")
 
     xray_add_task_probe(test_native_task_frame_memory suspended_task_memory task_frame_memory_probe.c)
     target_include_directories(test_native_task_frame_memory PRIVATE "${PROJECT_SOURCE_DIR}/src")
     add_test(NAME test_native_task_frame_memory COMMAND test_native_task_frame_memory)
-    set_tests_properties(test_native_task_frame_memory PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
+    # The bill read around the spawn must hold only the spawn's own record:
+    # with more processors the spawn may also start a runner on that bill.
+    set_tests_properties(test_native_task_frame_memory PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations"
+        ENVIRONMENT "XRAY_WORKERS=1")
 
     xray_add_task_probe(test_native_channel_ready_frames channel_blocking/buffered_drain channel_frame_probe.c)
     xray_add_task_probe(test_native_channel_pending_frames channel_blocking/rendezvous channel_frame_probe.c)
@@ -677,6 +889,9 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     add_test(NAME test_native_channel_pending_frames COMMAND test_native_channel_pending_frames)
     set_tests_properties(test_native_channel_ready_frames test_native_channel_pending_frames
         PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations")
+    # Both sides must park: with more processors the producer may already
+    # wait in its send when the root receives, and that receive spills nothing.
+    set_tests_properties(test_native_channel_pending_frames PROPERTIES ENVIRONMENT "XRAY_WORKERS=1")
 
     xray_add_task_probe(test_native_checked_channel_rollback channel_select/guarded_channel_fault channel_checked_fault_probe.c)
     target_include_directories(test_native_checked_channel_rollback PRIVATE "${PROJECT_SOURCE_DIR}/src")
@@ -696,5 +911,8 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     add_test(NAME test_native_task_string_ownership
         COMMAND ${XRAY_PYTHON} -X utf8 "${PROJECT_SOURCE_DIR}/tests/cli/task_string_probe.py"
             $<TARGET_FILE:test_native_task_string_resume> $<TARGET_FILE:test_native_task_string_unwind>)
-    set_tests_properties(test_native_task_string_ownership PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;ownership")
+    # The counts expect every await to suspend: with more processors the
+    # awaited task may finish first, and that await moves nothing.
+    set_tests_properties(test_native_task_string_ownership PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;ownership"
+        ENVIRONMENT "XRAY_WORKERS=1")
 endif()

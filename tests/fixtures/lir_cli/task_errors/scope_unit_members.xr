@@ -1,0 +1,22 @@
+enum Failure { Bad, Worse, Worst }
+fn step(n: i64) throws(Failure) {
+    if (n == 3) { throw Failure.Worst }
+}
+fn run(n: i64) throws(Failure) {
+    scope {
+        go step(1)
+        go step(n)
+        go step(2)
+    }
+}
+fn main() {
+    try { run(1); print("joined") } catch (e: Failure) { print("caught") }
+    try { run(3); print("joined") } catch (e: Failure) {
+        match (e) {
+            Failure.Bad => print("bad"),
+            Failure.Worse => print("worse"),
+            Failure.Worst => print("worst"),
+        }
+    }
+}
+main()

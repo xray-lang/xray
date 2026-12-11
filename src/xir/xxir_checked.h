@@ -12,7 +12,7 @@
 #ifndef XXIR_CHECKED_H
 #define XXIR_CHECKED_H
 #include "xxir.h"
-#define XR_XIR_CHECKED_SCHEMA 48u
+#define XR_XIR_CHECKED_SCHEMA 49u
 #define XR_XIR_EVALUATION_SCHEMA 5u
 #define XR_XIR_CHECKED_CONTRACT 137u
 typedef struct XrXirCheckedPacket {

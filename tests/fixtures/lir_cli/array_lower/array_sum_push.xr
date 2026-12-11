@@ -1,0 +1,32 @@
+enum Node {
+    Text { content: string },
+    Branch { children: Array<Node> }
+}
+
+enum Count { Known { value: i64 }, Unknown }
+
+fn text(node: Node) -> string {
+    return match (node) {
+        Node.Text { content } => content,
+        Node.Branch { children } => text(children[0])
+    }
+}
+
+fn exercise() {
+    var children: Array<Node> = []
+    children.push(Node.Text { content: "first" })
+    children.push(Node.Text { content: "second" })
+    var snapshot = children
+    children.push(Node.Branch { children: snapshot })
+    children.push(Node.Text { content: "fourth" })
+    print(len(snapshot))
+    print(text(children[2]))
+    print(text(children[3]))
+
+    var numbers: Array<Count> = []
+    numbers.push(Count.Known { value: 11 })
+    numbers.push(Count.Unknown)
+    match (numbers[0]) { Count.Known { value } => print(value), Count.Unknown => print(-1) }
+}
+
+exercise()

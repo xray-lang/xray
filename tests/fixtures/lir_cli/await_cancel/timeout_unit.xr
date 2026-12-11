@@ -1,4 +1,4 @@
 fn work() {}
 var task = go work()
-try Task.timeout(task, 100)
+Task.timeout(task, 100)
 print("unit")

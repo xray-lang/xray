@@ -1,0 +1,40 @@
+var trace = ""
+
+fn document(text: string) -> string {
+    trace = trace + "t"
+    return text
+}
+
+fn defaultPolicy() -> JSON.UnknownFields {
+    trace = trace + "p"
+    return JSON.UnknownFields.Ignore
+}
+
+@derive(JSON)
+class Parcel {
+    id: i64
+
+    init(id: i64) {
+        trace = trace + "c"
+        this.id = id + 1
+    }
+}
+
+fn read<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields = defaultPolicy())
+    throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text: text, unknown: unknown)
+}
+
+fn verify() {
+    const first = try! read<Parcel>(text: document("{\"id\":2,\"extra\":false}"))
+    print(first.id)
+    print(trace)
+    try { read<Parcel>(document("{\"id\":false}")) }
+    catch (error: JSON.ParseError) { print(error) }
+    print(trace)
+    const explicit: Parcel = try! read(unknown: JSON.UnknownFields.Reject, text: document("{\"id\":3}"))
+    print(explicit.id)
+    print(trace)
+}
+
+verify()

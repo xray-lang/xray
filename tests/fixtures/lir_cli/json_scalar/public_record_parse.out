@@ -1,0 +1,20 @@
+Alice
+北京
+pt
+InvalidSyntax
+TypeMismatch
+OutOfRange
+MissingField
+UnknownField
+DuplicateField
+17
+1.25
+true
+Bob
+上海
+雪
+true
+true
+true
+true
+optional mismatch

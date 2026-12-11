@@ -1,0 +1,4 @@
+fn ordinal(value: i64) -> u32 {
+    return rune(value).toUInt32()
+}
+print(ordinal(0xd800) == 55296)

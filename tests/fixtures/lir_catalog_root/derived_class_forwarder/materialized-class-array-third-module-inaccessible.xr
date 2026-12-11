@@ -1,0 +1,5 @@
+import {decode} from "./generic-forward"
+import {HiddenParcel} from "./class-array-models"
+
+const value = try! JSON.parseValue("[]")
+print(decode<Array<HiddenParcel>>(value, JSON.UnknownFields.Reject) == null)

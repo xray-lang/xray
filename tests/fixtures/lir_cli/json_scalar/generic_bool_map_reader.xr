@@ -1,0 +1,18 @@
+export fn decodeMap<T: JSON.Decodable>(value: JSON.Value,
+    policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> T? {
+    return JSON.decode<T>(unknown: policy, value: value)
+}
+
+export fn objectMap<T: JSON.Decodable>(value: JSON.Object, policy: JSON.UnknownFields) -> T? {
+    return JSON.decodeObject<T>(unknown: policy, value: value)
+}
+
+export fn findMap<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) -> T? {
+    return JSON.get<T>(path: path, root: root)
+}
+
+export fn requireMap<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> T {
+    return JSON.require<T>(root, path)
+}
+
+export fn anchor() -> i64 { return try! JSON.parse<i64>("1") }

@@ -78,6 +78,14 @@ def main():
             assert result.stdout == b'1\n' * (2 if '--twice' in options else 1)
         assert path.read_bytes() == b'import time\nprint(1)\n'
         assert time_library.read_bytes() == time_bytes
+        # The VM keeps a program's root on the entry thread exactly where the
+        # C backend does: a reachable go(main) pins it, anything else roams.
+        affinity = Path(__file__).resolve().parents[2] / 'tests/fixtures/lir_cli/main_affinity'
+        for fixture, roams in (('ordinary_domain', 1), ('roaming_root', 1), ('roaming_root_panic', 1),
+                               ('main_only_timer', 0), ('worker_wakeup', 0), ('scoped_root_state', 0)):
+            result = subprocess.run([args.driver, str(affinity / (fixture + '.xr')), '--stdlib', str(stdlib),
+                                     '--root-roams', str(roams)], capture_output=True, timeout=15)
+            assert result.returncode == 0 and not result.stdout and not result.stderr, (fixture, result)
         (root / 'base.xr').write_text('const value=10\n'
             'export fn read()->i64{return value}\n', encoding='utf-8')
         (root / 'left.xr').write_text('import "./base" as base\nconst own=1\n'

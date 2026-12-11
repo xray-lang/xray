@@ -33,8 +33,20 @@ static XrXirStatus nominal_field_visibility(const XrXirTypes *types) {
     }
     return XR_XIR_OK;
 }
-XR_FUNC XrXirStatus xr_xir_compile_nominal_field_graph_verify(
-    const XrXirCompileContext *compile_context, const XrXirTypes *types) {
+/* The declared nominal on the active path nearest its top, and the field it
+ * is descending: the edge that closed a cycle or leads to it. */
+static void nominal_cycle_at(const XrXirTypes *types, const NominalLayoutFrame *stack, uint32_t depth,
+    XrXirFieldCycle *cycle) {
+    for (uint32_t d = depth; cycle && d; --d) {
+        const XrXirTypeNode *node = &types->nodes[stack[d - 1].index];
+        if (node->kind != XR_XIR_TYPE_NOMINAL || !stack[d - 1].next) continue;
+        *cycle = (XrXirFieldCycle){node->nominal.declaration, stack[d - 1].next - 1};
+        return;
+    }
+}
+static XrXirStatus nominal_field_graph(const XrXirCompileContext *compile_context, const XrXirTypes *types,
+    XrXirFieldCycle *cycle) {
+    if (cycle) *cycle = (XrXirFieldCycle){UINT32_MAX, UINT32_MAX};
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirStatus allocation_status = XR_XIR_OK;
     if (!types || !types->nominals) return XR_XIR_OK;
@@ -67,11 +79,20 @@ XR_FUNC XrXirStatus xr_xir_compile_nominal_field_graph_verify(
             if (!child || (child->kind != XR_XIR_TYPE_NOMINAL && child->kind != XR_XIR_TYPE_NULLABLE) ||
                 xr_xir_type_is_class(types, field)) continue;
             uint32_t index = (uint32_t) field - XR_XIR_CONSTRUCTED_TYPE_BASE;
-            if (state[index] == 1) { status = XR_XIR_BAD_TYPE; break; }
+            if (state[index] == 1) { nominal_cycle_at(types, stack, depth, cycle); status = XR_XIR_BAD_TYPE; break; }
             if (state[index] == 2) continue;
             if (depth >= types->count) { status = XR_XIR_BAD_TYPE; break; }
             state[index] = 1; stack[depth++] = (NominalLayoutFrame) {index, 0};
         }
     }
     xr_compile_resources_free(stack); return status;
+}
+XR_FUNC XrXirStatus xr_xir_compile_nominal_field_graph_verify(
+    const XrXirCompileContext *compile_context, const XrXirTypes *types) {
+    return nominal_field_graph(compile_context, types, NULL);
+}
+XR_FUNC XrXirStatus xr_xir_compile_nominal_field_cycle(const XrXirCompileContext *compile_context,
+    const XrXirTypes *types, XrXirFieldCycle *cycle) {
+    if (!cycle) return XR_XIR_BAD_STRUCTURE;
+    return nominal_field_graph(compile_context, types, cycle);
 }

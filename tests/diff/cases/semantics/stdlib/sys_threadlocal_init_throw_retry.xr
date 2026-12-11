@@ -19,7 +19,7 @@ var local = sys.ThreadLocal<i64, InitErr>(fn() throws(InitErr) -> i64 {
 })
 
 try {
-    print(try local.get())
+    print(local.get())
 } catch (e) {
     print("failed")
 }

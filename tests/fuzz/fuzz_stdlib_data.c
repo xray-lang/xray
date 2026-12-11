@@ -135,9 +135,7 @@ static const char *target_prefix(uint8_t selector) {
 static const char *target_suffix(uint8_t selector) {
     switch (selector % 4) {
         case 0:
-            return "\nvar options = csv.defaultParseOptions()\n"
-                   "options.maxRecords = 2048\n"
-                   "var result = csv.parseReport(data, options)\n";
+            return "\nconst result = try! csv.parseReport(data, maxRecords: 2048)\n";
         case 1:
             return "\nvar result = toml.parseReport(data)\n";
         case 2:

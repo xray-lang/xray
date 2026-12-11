@@ -139,7 +139,7 @@ static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
         if (status==XRT_MANAGED_OK) all_publish(s,task_of(s,*empty),failure,array,source);
         return status;
     }
-    if (!task_array_retain_shared(owner)) status=XRT_MANAGED_REFCOUNT;
+    if (!task_array_retain_shared(s, owner)) status=XRT_MANAGED_REFCOUNT;
     else {
         status=xrt_sched_promise(s,empty);
         if (status!=XRT_MANAGED_OK) xrt_managed_drop(owner);

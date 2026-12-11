@@ -1,0 +1,52 @@
+var constructors = 0
+var defaults = 0
+
+fn makeNote() -> string {
+    defaults += 1
+    return "雪"
+}
+
+export struct Details {
+    code: i64
+}
+
+export struct Report {
+    amount: f64
+    note: string? = makeNote()
+    details: Details
+}
+
+@derive(JSON)
+export class Parcel {
+    id: i64
+    details: Details
+
+    init(details: Details, id: i64) {
+        constructors += 1
+        this.id = id + 1
+        this.details = details
+    }
+}
+
+export fn observedConstructors() -> i64 { return constructors }
+export fn observedDefaults() -> i64 { return defaults }
+
+export fn relay<T: JSON.Decodable>(policy: JSON.UnknownFields, text: string) -> JSON.WithRest<T> {
+    return JSON.parseWithRest(nestedUnknownFields: policy, text: text)
+}
+
+export fn relayDefault<T: JSON.Decodable>(text: string) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(text)
+}
+
+export fn reportReader(text: string) -> JSON.WithRest<Report> {
+    return relay<Report>(JSON.UnknownFields.Ignore, text)
+}
+
+export fn parcelReader(text: string) -> JSON.WithRest<Parcel> {
+    return relayDefault<Parcel>(text)
+}
+
+export fn arbitrary<T: JSON.Decodable>(item: T) -> JSON.WithRest<T> {
+    return JSON.WithRest<T>{value:item,rest:{}}
+}

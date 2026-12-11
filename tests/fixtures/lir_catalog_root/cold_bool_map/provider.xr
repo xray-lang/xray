@@ -1,0 +1,81 @@
+export fn flags(label: string) -> Map<string, bool> {
+    const base: Map<string, bool> = {"先": false, "a": true}
+    return {"雪": true, ...base, "a": false, label: true}
+}
+
+export fn hasFlag(input: Map<string, bool>, key: string) -> bool {
+    return input.containsKey(key)
+}
+
+export fn emptyFlags() -> Map<string, bool> { return Map<string, bool>() }
+
+export enum Fault { Stop }
+
+export fn selectFlags(take: bool, stop: bool) throws(Fault) -> Map<string, bool>? {
+    if (stop) { throw Fault.Stop }
+    if (!take) { return null }
+    return flags("末")
+}
+
+export fn sameOptional(value: Map<string, bool>?) -> Map<string, bool>? { return value }
+
+export fn checkedFlags(stop: bool) throws(Fault) -> Map<string, bool> {
+    if (stop) { throw Fault.Stop }
+    return flags("传")
+}
+
+export struct FlagSet {
+    source: string
+    flags: Map<string, bool>?
+}
+
+export fn flagSet(source: string, flags: Map<string, bool>?) -> FlagSet {
+    return FlagSet{source: source, flags: flags}
+}
+
+export fn flagKey(keys: Array<string>, index: i64) throws(Fault) -> string {
+    if (index == 3) { throw Fault.Stop }
+    return keys[index]
+}
+
+export fn collectFlags(keys: Array<string>) throws(Fault) -> Map<string, bool> {
+    var flags = Map<string, bool>()
+    var index = 0
+    while (index < 3) {
+        const key = flagKey(keys, index)
+        flags.set(key, index != 2)
+        index += 1
+    }
+    return flags
+}
+
+export class FlagBox {
+    const required: Map<string, bool>
+    const selected: Map<string, bool>?
+
+    init(required: Map<string, bool>, selected: Map<string, bool>?) {
+        this.required = required
+        this.selected = selected
+    }
+}
+
+export fn retainedFlags(selected: Map<string, bool>?) -> Map<string, bool>? {
+    return FlagBox(emptyFlags(), selected).selected
+}
+
+export class DefaultFlags {
+    selected: Map<string, bool>? = null
+    const twice: Map<string, bool>? ? = null
+}
+
+export fn flagPacket(values: Array<bool>, generation: i64) -> (Array<bool>, i64) {
+    return (values, generation)
+}
+
+export fn relayFlags(packet: (Array<bool>, i64)) -> (Array<bool>, i64) {
+    return packet
+}
+
+export fn forwardFlagRows(rows: Array<Array<bool>>) -> Array<Array<bool>> {
+    return rows
+}

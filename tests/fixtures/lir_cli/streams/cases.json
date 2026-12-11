@@ -1,0 +1,14 @@
+{
+  "basic": {"exit": 0, "stdout": "45\n", "stderr": ""},
+  "consumer_task_panic": {"exit": 1, "stdout": "started\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "early_release": {"exit": 0, "stdout": "24\n24\n", "stderr": ""},
+  "merge": {"exit": 0, "stdout": "10\n520\n", "stderr": ""},
+  "merge_panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "producer_panic": {"exit": 1, "stdout": "0\n1\n2\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "refuse_iterator_value": {"source_error": ":6:23: error: produce requires a direct call of a generator function as its source"},
+  "refuse_merge_list": {"source_error": ":7:18: error: merge requires a list literal of receivers"},
+  "select_closed_panic": {"exit": 1, "stdout": "0\n1\n2\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "shadowed_names": {"exit": 0, "stdout": "3\n", "stderr": ""},
+  "unread_panic": {"exit": 1, "stdout": "end\n", "stderr": "[Unobserved Panic] task #1 (produce), result 420 at {source}:6:7\n    panic at {source}:2:4\n[Uncaught Panic] E0420: division by zero\n"},
+  "worker_pool": {"exit": 0, "stdout": "49500\n", "stderr": ""}
+}

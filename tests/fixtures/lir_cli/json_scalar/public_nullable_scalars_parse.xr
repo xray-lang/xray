@@ -1,0 +1,49 @@
+fn parse<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text)
+}
+
+fn expectError<T: JSON.Decodable>(text: string, expected: JSON.ParseError) {
+    try {
+        parse<T?>(text)
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, expected)
+        print(error)
+    }
+}
+
+print(try! parse<i64?>(" \t\rnull\n ") == null)
+print((try! parse<i64?>(" -9223372036854775808 "))!)
+print((try! parse<i64?>("9223372036854775807"))!)
+expectError<i64>("9223372036854775808", JSON.ParseError.OutOfRange)
+expectError<i64>("1e0", JSON.ParseError.TypeMismatch)
+expectError<i64>("nullx", JSON.ParseError.InvalidSyntax)
+expectError<i64>("[null]", JSON.ParseError.TypeMismatch)
+expectError<i64>("[null,]", JSON.ParseError.InvalidSyntax)
+expectError<i64>("\t", JSON.ParseError.InvalidSyntax)
+print((try! parse<i64?>("9"))!)
+
+print(try! parse<string?>("null") == null)
+print((try! parse<string?>("\"null\""))!)
+print((try! parse<string?>(" \"雪\\uD83D\\uDE42\"\n"))!)
+expectError<string>("\"\\uD800\"", JSON.ParseError.InvalidSyntax)
+expectError<string>("false", JSON.ParseError.TypeMismatch)
+expectError<string>("null null", JSON.ParseError.InvalidSyntax)
+print((try! parse<string?>("\"after\""))!)
+
+print(try! parse<bool?>("\rnull\t") == null)
+print((try! parse<bool?>("false"))!)
+print((try! parse<bool?>("true"))!)
+expectError<bool>("0", JSON.ParseError.TypeMismatch)
+expectError<bool>("tru", JSON.ParseError.InvalidSyntax)
+
+print(try! parse<f64?>(" null ") == null)
+print((try! parse<f64?>("1"))!)
+print((try! parse<f64?>("-1e-400"))!)
+expectError<f64>("1e309", JSON.ParseError.OutOfRange)
+expectError<f64>("1e+", JSON.ParseError.InvalidSyntax)
+expectError<f64>("\"1\"", JSON.ParseError.TypeMismatch)
+print((try! parse<f64?>("2.5"))!)
+
+const inferred: i64? = try! JSON.parse(unknown: JSON.UnknownFields.Ignore, text: "19")
+print(inferred!)

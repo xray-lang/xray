@@ -1,0 +1,31 @@
+fn verify(root: JSON.Object) {
+    const decoded = JSON.decode<i64?>(JSON.value<JSON.Value>(null))
+    print(decoded != null)
+    print(decoded! == null)
+    print(JSON.decodeObject<i64?>(root) == null)
+
+    const found = JSON.get<i64?>(root, ["nil"])
+    print(found != null)
+    print(found! == null)
+    print(JSON.get<i64?>(root, ["absent"]) == null)
+    print(JSON.get<i64?>(root, ["text"]) == null)
+
+    const dynamic = JSON.get<JSON.Value?>(root, ["nil"])
+    const number = try! JSON.require<i64?>(root, ["number"])
+    print(number!)
+    print(try! JSON.require<i64?>(root, ["nil"]) == null)
+    print(dynamic != null)
+    print(dynamic! != null)
+    print(JSON.isNull(dynamic!!))
+
+    try { JSON.require<i64?>(root, ["text"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("mismatch")
+    }
+    try { JSON.require<i64?>(root, ["absent"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("missing")
+    }
+}
+
+verify({"nil": null, "text": "雪", "number": 17})

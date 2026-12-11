@@ -1,0 +1,48 @@
+import {Packet, observedDefaults, read} from "./generic-forward"
+
+fn reject(text: string, expected: JSON.ParseError, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) {
+    try {
+        const result = read<Array<Packet>>(text, policy)
+        print(len(result))
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, expected)
+        print(error)
+    }
+}
+
+fn verify() {
+    print(len(try! read<Array<Packet>>("[]")))
+    reject("[{\"matrix\":[[1]]},{\"matrix\":[[2],true]}]", JSON.ParseError.TypeMismatch)
+    reject("[{\"matrix\":[[1]]},{\"matrix\":[[2e1]]}]", JSON.ParseError.TypeMismatch)
+    reject("[{\"matrix\":[[1]]},{\"matrix\":[[9223372036854775808]]}]", JSON.ParseError.OutOfRange)
+    reject("[{\"matrix\":[[1]]},{\"matrix\":[[9223372036854775808]],\"tail\":[4,]}]", JSON.ParseError.InvalidSyntax,
+        JSON.UnknownFields.Ignore)
+    reject("[{\"matrix\":[[1]]},{\"matrix\":[[]],\"\\u006datrix\":[[2]]}]", JSON.ParseError.DuplicateField)
+    reject("[{\"matrix\":[[1]]},{\"matrix\":[[2]],\"tail\":true}]", JSON.ParseError.UnknownField)
+    reject("[{\"matrix\":[[1]]},{}]", JSON.ParseError.MissingField)
+    reject("[{\"matrix\":[[1]]},{\"matrix\":[[2]],\"depth\":[[[3]],[[false]]]}]", JSON.ParseError.TypeMismatch)
+    print(observedDefaults())
+
+    const rows = try! read<Array<Packet>>(
+        "[{\"matrix\":[[-9223372036854775808,9223372036854775807],[],[5]],\"tail\":true},"
+        + "{\"matrix\":[[9]],\"name\":\"湖\",\"backup\":null,\"depth\":[[[10]],[[]],[]]}]", JSON.UnknownFields.Ignore)
+    print(rows[0].matrix[0][0])
+    print(rows[0].matrix[0][1])
+    print(len(rows[0].matrix[1]))
+    print(rows[0].name)
+    print(rows[0].backup![0][0])
+    print(rows[0].depth == null)
+    print(rows[1].name)
+    print(rows[1].backup == null)
+    print(rows[1].depth![0][0][0])
+    print(len(rows[1].depth![2]))
+    print(observedDefaults())
+
+    const direct = try! JSON.parse<Array<Packet>>("[{\"matrix\":[[],[11]],\"name\":\"林\",\"backup\":[[12]]}]")
+    print(direct[0].matrix[1][0])
+    print(direct[0].backup![0][0])
+    print(observedDefaults())
+    print(rows[0].matrix[2][0])
+}
+verify()

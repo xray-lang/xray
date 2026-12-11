@@ -1,0 +1,8 @@
+class Holder {
+    items: Array<i64> = [1]
+}
+
+const holder = Holder()
+print(holder.items[0])
+holder.items[-1] = 5
+print("after failed assignment")

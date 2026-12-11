@@ -1,0 +1,4 @@
+export interface Measure {
+    read() -> i64
+}
+export fn measure<T: Measure>(value: T) -> i64 { return value.read() }

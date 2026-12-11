@@ -144,12 +144,20 @@ fn _validateParseOptions(options: _CsvParseConfig) throws(CsvError) {
     }
 }
 
-fn _validateWriteOptions(options: _CsvWriteConfig) throws(CsvError) {
-    if (options.delimiter == options.quoteChar) {
+fn _validateDialect(delimiter: rune, quoteChar: rune, escapeChar: rune) throws(CsvError) {
+    if (delimiter == quoteChar) {
         throw CsvError.InvalidOption { message: "delimiter and quoteChar must differ" }
     }
-    if (len(options.linebreak) == 0) {
-        throw CsvError.InvalidOption { message: "linebreak must not be empty" }
+    if (_isNewline(delimiter) || _isNewline(quoteChar) || _isNewline(escapeChar) ||
+        delimiter == '\u{FEFF}' || quoteChar == '\u{FEFF}' || escapeChar == '\u{FEFF}') {
+        throw CsvError.InvalidOption { message: "CSV delimiter, quote and escape must not be a newline or BOM" }
+    }
+}
+
+fn _validateWriteOptions(options: _CsvWriteConfig) throws(CsvError) {
+    _validateDialect(options.delimiter, options.quoteChar, options.escapeChar)
+    if (options.linebreak != "\n" && options.linebreak != "\r\n" && options.linebreak != "\r") {
+        throw CsvError.InvalidOption { message: "linebreak must be LF, CRLF, or CR" }
     }
 }
 
@@ -166,18 +174,18 @@ fn _detectDelimiter(data: string, quoteChar: rune, escapeChar: rune) -> rune {
     var pending = '\u{0}'
     var examined = 0
 
-    while ((hasPending || iter.hasNext()) && examined < 4096) {
+    while (hasPending || (iter.hasNext() && examined < 4096)) {
         var c = pending
         if (hasPending) {
             hasPending = false
         } else {
             c = iter.next()
+            examined = examined + 1
         }
-        examined = examined + 1
         if (quoted && c == escapeChar && iter.hasNext() && examined < 4096) {
             var next = iter.next()
             examined = examined + 1
-            if (next == quoteChar) { continue }
+            if (next == quoteChar || next == escapeChar) { continue }
             pending = next
             hasPending = true
         }
@@ -190,7 +198,7 @@ fn _detectDelimiter(data: string, quoteChar: rune, escapeChar: rune) -> rune {
         }
     }
 
-    var best = ','
+    var best = quoteChar == ',' ? '\t' : ','
     var bestCount = 0
     for (var j = 0; j < len(candidates); j++) {
         if (counts[j] > bestCount) {
@@ -206,9 +214,7 @@ fn _resolveDelimiter(data: string, options: _CsvParseConfig) throws(CsvError) ->
         CsvDelimiter.Exact { delimiter: value } => value,
         CsvDelimiter.Auto         => _detectDelimiter(data, options.quoteChar, options.escapeChar),
     }
-    if (delimiter == options.quoteChar) {
-        throw CsvError.InvalidOption { message: "delimiter and quoteChar must differ" }
-    }
+    _validateDialect(delimiter, options.quoteChar, options.escapeChar)
     return delimiter
 }
 
@@ -220,7 +226,7 @@ fn _explicitHeaders(header: CsvHeader) -> Array<string> {
     }
 }
 
-fn _addDiagnostic(state: ref _CsvState, kind: CsvErrorKind, message: string) {
+fn _addDiagnostic(state: _CsvState, kind: CsvErrorKind, message: string) {
     state.diagnostics.push(CsvDiagnostic(
         kind,
         state.byteOffset,
@@ -231,7 +237,7 @@ fn _addDiagnostic(state: ref _CsvState, kind: CsvErrorKind, message: string) {
     ))
 }
 
-fn _addRecordDiagnostic(state: ref _CsvState, kind: CsvErrorKind, record: i64, message: string) {
+fn _addRecordDiagnostic(state: _CsvState, kind: CsvErrorKind, record: i64, message: string) {
     state.diagnostics.push(CsvDiagnostic(
         kind,
         state.byteOffset,
@@ -256,21 +262,21 @@ fn _utf8Width(value: rune) -> i64 {
     return 4
 }
 
-fn _appendRune(state: ref _CsvState, field: ref string, value: rune,
+fn _appendRune(state: _CsvState, field: ref string, value: rune,
                options: _CsvParseConfig) throws(CsvError) {
     field += "${value}"
     state.currentFieldBytes = state.currentFieldBytes + _utf8Width(value)
-    try _checkFieldLimit(state, options)
+    _checkFieldLimit(state, options)
 }
 
-fn _appendText(state: ref _CsvState, field: ref string, value: string,
+fn _appendText(state: _CsvState, field: ref string, value: string,
                options: _CsvParseConfig) throws(CsvError) {
     field += value
     state.currentFieldBytes = state.currentFieldBytes + len(value.bytes())
-    try _checkFieldLimit(state, options)
+    _checkFieldLimit(state, options)
 }
 
-fn _finishField(state: ref _CsvState, options: _CsvParseConfig, field: ref string) throws(CsvError) {
+fn _finishField(state: _CsvState, options: _CsvParseConfig, field: ref string) throws(CsvError) {
     if (options.maxColumns > 0 && state.currentColumn + 1 > options.maxColumns) {
         throw CsvError.ColumnLimitExceeded { limit: options.maxColumns }
     }
@@ -283,7 +289,7 @@ fn _finishField(state: ref _CsvState, options: _CsvParseConfig, field: ref strin
     state.currentFieldBytes = 0
 }
 
-fn _observeLinebreak(state: ref _CsvState, value: string) {
+fn _observeLinebreak(state: _CsvState, value: string) {
     if (len(state.linebreak) == 0) {
         state.linebreak = value
     } else if (state.linebreak != value) {
@@ -294,14 +300,15 @@ fn _observeLinebreak(state: ref _CsvState, value: string) {
 
 fn _newlineText(current: rune, width: i64) -> string {
     if (width == 2) { return "\r\n" }
-    return current.toString()
+    if (current == '\r') { return "\r" }
+    return "\n"
 }
 
 fn _startsWith(s: string, prefix: string) -> bool {
     return len(prefix) > 0 && len(s) >= len(prefix) && s.slice(0, len(prefix)) == prefix
 }
 
-fn _clearRow(state: ref _CsvState) {
+fn _clearRow(state: _CsvState) {
     state.currentRow = []
     state.currentColumn = 0
     state.firstFieldQuoted = false
@@ -311,25 +318,25 @@ fn _isEmptyRow(row: Array<string>) -> bool {
     return len(row) == 0 || (len(row) == 1 && len(row[0]) == 0)
 }
 
-fn _consumeRow(state: ref _CsvState, options: _CsvParseConfig) -> bool {
+fn _consumeRow(state: _CsvState, options: _CsvParseConfig) -> bool {
     var row = state.currentRow
     var record = state.currentRecord
     state.currentRecord = state.currentRecord + 1
 
     // A quoted empty field ("") is a record of one empty value, not a blank line.
     if (options.skipEmptyLines && !state.firstFieldQuoted && _isEmptyRow(row)) {
-        _clearRow(ref state)
+        _clearRow(state)
         return false
     }
 
     if (!state.firstFieldQuoted && len(row) > 0 &&
         _startsWith(row[0], options.commentPrefix)) {
-        _clearRow(ref state)
+        _clearRow(state)
         return false
     }
 
     if (record < options.skipRecords) {
-        _clearRow(ref state)
+        _clearRow(state)
         return false
     }
 
@@ -340,7 +347,7 @@ fn _consumeRow(state: ref _CsvState, options: _CsvParseConfig) -> bool {
     if (headerConsumed) {
         state.document.headers = copy row
         state.expectedColumns = len(row)
-        _clearRow(ref state)
+        _clearRow(state)
         return false
     }
 
@@ -348,7 +355,7 @@ fn _consumeRow(state: ref _CsvState, options: _CsvParseConfig) -> bool {
         state.expectedColumns = len(row)
     } else if (len(row) != state.expectedColumns) {
         _addRecordDiagnostic(
-            ref state,
+            state,
             CsvErrorKind.FieldCountMismatch,
             record,
             "Expected " + string(state.expectedColumns) + " fields, got " + string(len(row))
@@ -356,22 +363,18 @@ fn _consumeRow(state: ref _CsvState, options: _CsvParseConfig) -> bool {
     }
 
     state.document.rows.push(copy row)
-    _clearRow(ref state)
-    if (options.maxRecords > 0 && len(state.document.rows) >= options.maxRecords) {
-        state.truncated = true
-        return true
-    }
-    return false
+    _clearRow(state)
+    return options.maxRecords > 0 && len(state.document.rows) >= options.maxRecords
 }
 
 fn _parseImpl(data: string, options: _CsvParseConfig) throws(CsvError) -> CsvParseReport {
-    try _validateParseOptions(options)
+    _validateParseOptions(options)
     if (options.maxInputBytes > 0 && len(data.bytes()) > options.maxInputBytes) {
         throw CsvError.InputLimitExceeded { limit: options.maxInputBytes }
     }
 
-    var delimiter = try _resolveDelimiter(data, options)
-    var state = _CsvState(delimiter)
+    var delimiter = _resolveDelimiter(data, options)
+    const state = _CsvState(delimiter)
     var explicitHeaders = _explicitHeaders(options.header)
     for (name in explicitHeaders) { state.document.headers.push(name) }
     if (len(state.document.headers) > 0) {
@@ -397,94 +400,82 @@ fn _parseImpl(data: string, options: _CsvParseConfig) throws(CsvError) -> CsvPar
             continue
         }
         state.byteOffset = bytePos
-        var consumedWidth = 0
+        var consumedWidth = _utf8Width(c)
         var newlineWidth = 1
-        if (_isNewline(c) && iter.hasNext()) {
+        const newline = _isNewline(c)
+        if (newline && iter.hasNext()) {
             var next = iter.next()
             if (c == '\r' && next == '\n') {
                 newlineWidth = 2
-                consumedWidth = _utf8Width(next)
+                consumedWidth = consumedWidth + 1
             } else {
                 pending = next
                 hasPending = true
             }
         }
 
-        if (parserState == STATE_FIELD_START) {
-            if (c == options.quoteChar) {
-                if (state.currentColumn == 0) { state.firstFieldQuoted = true }
-                parserState = STATE_QUOTED
-            } else if (c == delimiter) {
-                try _finishField(ref state, options, ref field)
-            } else if (_isNewline(c)) {
-                try _finishField(ref state, options, ref field)
-                _observeLinebreak(ref state, _newlineText(c, newlineWidth))
-                if (_consumeRow(ref state, options)) { break }
-            } else {
-                try _appendRune(ref state, ref field, c, options)
-                parserState = STATE_UNQUOTED
-            }
-        } else if (parserState == STATE_UNQUOTED) {
-            if (c == delimiter) {
-                try _finishField(ref state, options, ref field)
-                parserState = STATE_FIELD_START
-            } else if (_isNewline(c)) {
-                try _finishField(ref state, options, ref field)
-                _observeLinebreak(ref state, _newlineText(c, newlineWidth))
-                if (_consumeRow(ref state, options)) { break }
-                parserState = STATE_FIELD_START
-            } else {
-                try _appendRune(ref state, ref field, c, options)
-            }
-        } else if (parserState == STATE_QUOTED) {
+        var appendRune = false
+        if (parserState == STATE_QUOTED) {
             if (c == options.escapeChar && iter.hasNext()) {
                 var next = iter.next()
-                if (next == options.quoteChar) {
-                    try _appendRune(ref state, ref field, options.quoteChar, options)
-                    consumedWidth = _utf8Width(next)
+                if (next == options.quoteChar || next == options.escapeChar) {
+                    c = next
+                    consumedWidth = consumedWidth + _utf8Width(next)
+                    appendRune = true
                 } else {
                     pending = next
                     hasPending = true
-                    parserState = STATE_QUOTE_END
+                    if (c == options.quoteChar) {
+                        parserState = STATE_QUOTE_END
+                    } else {
+                        _addDiagnostic(state, CsvErrorKind.InvalidEscape, "Invalid escape in quoted field")
+                        appendRune = true
+                    }
                 }
             } else if (c == options.quoteChar) {
                 parserState = STATE_QUOTE_END
-            } else if (_isNewline(c)) {
-                var newline = _newlineText(c, newlineWidth)
-                try _appendText(ref state, ref field, newline, options)
-                _observeLinebreak(ref state, newline)
+            } else if (newline) {
+                const linebreak = _newlineText(c, newlineWidth)
+                _appendText(state, ref field, linebreak, options)
+                _observeLinebreak(state, linebreak)
             } else {
-                try _appendRune(ref state, ref field, c, options)
+                appendRune = true
+            }
+        } else if (parserState == STATE_FIELD_START && c == options.quoteChar) {
+            if (state.currentColumn == 0) { state.firstFieldQuoted = true }
+            parserState = STATE_QUOTED
+        } else if (c == delimiter || newline) {
+            _finishField(state, options, ref field)
+            parserState = STATE_FIELD_START
+            if (newline) {
+                _observeLinebreak(state, _newlineText(c, newlineWidth))
+                if (_consumeRow(state, options)) {
+                    state.truncated = hasPending || iter.hasNext()
+                    break
+                }
             }
         } else {
-            if (c == delimiter) {
-                try _finishField(ref state, options, ref field)
-                parserState = STATE_FIELD_START
-            } else if (_isNewline(c)) {
-                try _finishField(ref state, options, ref field)
-                _observeLinebreak(ref state, _newlineText(c, newlineWidth))
-                if (_consumeRow(ref state, options)) { break }
-                parserState = STATE_FIELD_START
-            } else {
-                _addDiagnostic(ref state, CsvErrorKind.InvalidEscape,
+            if (parserState == STATE_QUOTE_END) {
+                _addDiagnostic(state, CsvErrorKind.InvalidEscape,
                                "Unexpected character after closing quote")
-                try _appendRune(ref state, ref field, c, options)
-                parserState = STATE_UNQUOTED
             }
+            appendRune = true
+            parserState = STATE_UNQUOTED
         }
-        bytePos = bytePos + _utf8Width(c) + consumedWidth
+        if (appendRune) { _appendRune(state, ref field, c, options) }
+        bytePos = bytePos + consumedWidth
     }
 
     state.byteOffset = len(data.bytes())
     if (parserState == STATE_QUOTED) {
-        _addDiagnostic(ref state, CsvErrorKind.UnterminatedQuote, "Unterminated quoted field")
+        _addDiagnostic(state, CsvErrorKind.UnterminatedQuote, "Unterminated quoted field")
     }
     if (len(field) > 0 || state.currentColumn > 0 || len(state.currentRow) > 0 ||
         parserState == STATE_QUOTED || parserState == STATE_QUOTE_END) {
-        try _finishField(ref state, options, ref field)
+        _finishField(state, options, ref field)
     }
     if (len(state.currentRow) > 0 && !state.truncated) {
-        _consumeRow(ref state, options)
+        _consumeRow(state, options)
     }
     if (len(state.linebreak) == 0) { state.linebreak = "" }
 
@@ -520,7 +511,7 @@ export fn parseReport(data: string, delimiter: CsvDelimiter = CsvDelimiter.Exact
         maxFieldBytes: maxFieldBytes,
         maxColumns: maxColumns
     }
-    return try _parseImpl(data, resolved)
+    return _parseImpl(data, resolved)
 }
 
 fn _throwDiagnostic(diagnostic: CsvDiagnostic) throws(CsvError) {
@@ -561,9 +552,9 @@ export fn parse(data: string, delimiter: CsvDelimiter = CsvDelimiter.Exact { del
         maxFieldBytes: maxFieldBytes,
         maxColumns: maxColumns
     }
-    var report = try _parseImpl(data, resolved)
+    var report = _parseImpl(data, resolved)
     if (len(report.diagnostics) > 0) {
-        try _throwDiagnostic(report.diagnostics[0])
+        _throwDiagnostic(report.diagnostics[0])
     }
     return report.document
 }
@@ -575,7 +566,7 @@ fn _needsQuoting(value: string, options: _CsvWriteConfig) -> bool {
     var previous = '\u{0}'
     while (iter.hasNext()) {
         var c = iter.next()
-        if (first && (c == ' ' || c == '\t')) { return true }
+        if (first && (c == ' ' || c == '\t' || c == '\u{FEFF}')) { return true }
         if (c == options.delimiter || c == options.quoteChar || c == options.escapeChar ||
             _isNewline(c)) {
             return true
@@ -633,7 +624,7 @@ export fn stringify(document: CsvDocument, delimiter: rune = ',',
         escapeChar: escapeChar,
         linebreak: linebreak
     }
-    try _validateWriteOptions(resolved)
+    _validateWriteOptions(resolved)
     var out = ""
     if (len(document.headers) > 0) {
         _writeRow(ref out, document.headers, resolved)

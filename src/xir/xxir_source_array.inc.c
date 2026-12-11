@@ -310,16 +310,8 @@ static bool source_array_construct(SourceContext *ctx, AstNode *node, SourceValu
     return ok && source_query_target_token_reference(ctx,node,
         ctx->array_declaration, XR_XIR_SOURCE_TYPE_USE);
 }
-static bool source_array_get(SourceContext *ctx, AstNode *node, AstNode *receiver, AstNode *index,
-    const SourceValue *evaluated, const XrNativeMemberDeclaration *member, SourceValue *value) {
-    SourceValue array = {0}, at;
-    if (evaluated) array = *evaluated;
-    else if (!source_array_receiver(ctx, receiver, index, false, &array)) return false;
-    XrHirPlaceAction shape;
-    if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_ARRAY_SHAPE,
-        .parent=array.place,.type=array.type,.base=array.id},&shape)||
-        !source_hir_place_emitted(ctx,&shape,NULL,ctx->bodies[ctx->function].count)||
-        !source_plan_expression(ctx,index,(SourceExpectedType){true,shape.key,false,false},&at))return false;
+static bool source_array_get_values(SourceContext *ctx, AstNode *node, SourceValue array,
+    SourceValue at, const XrNativeMemberDeclaration *member, SourceValue *value) {
     if (!member) member = source_array_member(ctx, node, "get");
     if (!member || member->operation != XR_NATIVE_OPERATION_ARRAY_GET) return false;
     XrHirPlaceAction action;
@@ -329,6 +321,18 @@ static bool source_array_get(SourceContext *ctx, AstNode *node, AstNode *receive
     return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{array.id,at.id},{0},0,{0}},value)&&
         source_hir_place_emitted(ctx,&action,value,before)&&source_array_member_reference(ctx,node,member)&&
         source_array_call_signature(ctx,node,&(SourceNativeCallShape){array.type,&at.type,1},value->type);
+}
+static bool source_array_get(SourceContext *ctx, AstNode *node, AstNode *receiver, AstNode *index,
+    const SourceValue *evaluated, const XrNativeMemberDeclaration *member, SourceValue *value) {
+    SourceValue array = {0}, at;
+    if (evaluated) array = *evaluated;
+    else if (!source_array_receiver(ctx, receiver, index, false, &array)) return false;
+    XrHirPlaceAction shape;
+    return source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_ARRAY_SHAPE,
+            .parent=array.place,.type=array.type,.base=array.id},&shape) &&
+        source_hir_place_emitted(ctx,&shape,NULL,ctx->bodies[ctx->function].count) &&
+        source_plan_expression(ctx,index,(SourceExpectedType){true,shape.key,false,false},&at) &&
+        source_array_get_values(ctx,node,array,at,member,value);
 }
 static bool source_array_set_values(SourceContext *ctx,AstNode *node,SourceValue *args,
     const XrHirPlaceAction *action,SourceValue *value) {

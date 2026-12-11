@@ -114,7 +114,18 @@ static XrtManagedStatus rbc_value_function_captures(const XrRbcModule *module,Xr
             bytes=call->captures+slot.offset;
             kind=child->image->types[slot.type-1].kind;
         } else bytes=(const uint8_t *)(stack->spills+call->frame_captures)+offset;
-        if (capture.kind==XR_RBC_CALLABLE_FUNCTION) {
+        if (capture.kind == XR_RBC_CALLABLE_HOME) {
+            if (!environment ||
+                !rbc_owned_capture_slot(child->image, call->entry->environment_type, p, capture.type) ||
+                !rbc_callable_home_parameter(module, child->code, p, capture.type)) return XRT_MANAGED_ARGUMENT;
+            if (kind == XRT_VALUE_ATOMIC_I64) {
+                const XrtManagedHeader *atomic = NULL;
+                memcpy(&atomic, bytes, sizeof(atomic));
+                if (!atomic) return XRT_MANAGED_ARGUMENT;
+            }
+            /* The retained environment owns the immutable capture storage. */
+            child->borrowed_parameters[p] = bytes;
+        } else if (capture.kind==XR_RBC_CALLABLE_FUNCTION) {
             XrtFunction binding; memcpy(&binding,bytes,sizeof(binding));
             RbcFunctionCall checked;
             XrtManagedStatus status=rbc_value_function_target(module,stack,&binding,capture.type+1,&checked);

@@ -1,0 +1,16 @@
+// A join blocks instead of suspending, so a defer may join.
+import sys
+
+fn work(n: i64) -> i64 {
+    return n * 3
+}
+
+fn run() {
+    const t = sys.Thread.spawn(work(14))
+    defer {
+        print(t.join())
+    }
+    print("body")
+}
+
+run()

@@ -1,0 +1,10 @@
+fn returnLoan(view: MutSlice<u8>) -> MutSlice<u8> {
+    return view
+}
+fn verify() {
+    var bytes: Array<u8> = [3, 7]
+    var view: MutSlice<u8> = bytes[:]
+    const escaped = returnLoan(view)
+    print(escaped[0])
+}
+verify()

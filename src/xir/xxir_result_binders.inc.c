@@ -60,8 +60,8 @@ static bool result_throw_recipe(const XrXirModule *m, uint32_t f) {
         function->operand_count || function->operands || function->block_count != 4 || !function->blocks ||
         function->instruction_count != 8 || !function->instructions) return false;
     const XrXirTypeNode *action = xr_xir_callable_signature(m->types,function->parameters[0]);
-    if (!action || action->parameter_count || action->parameters || action->element != XR_XIR_ERROR ||
-        action->flags != XR_XIR_CALLABLE_ROOT_UNRESOLVED || action->parameter_span != 1 ||
+    if (!action || action->parameter_count || action->parameters || action->element != XR_XIR_TYPE_PARAMETER_BASE+1 ||
+        action->flags != XR_XIR_CALLABLE_ROOT_UNRESOLVED || action->parameter_span != 2 ||
         action->result != XR_XIR_TYPE_PARAMETER_BASE) return false;
     const XrXirBlock blocks[] = {{0,1,0,0},{1,1,0,0},{2,4,0,0},{6,2,0,0}};
     for (uint32_t b = 0; b < 4; ++b) {
@@ -97,10 +97,15 @@ static bool result_default_recipe(const XrXirModule *m, uint32_t f) {
         !result_instruction(&function->instructions[1],(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}})) return false;
     for (uint32_t d = 0; d < m->defaults->count; ++d) {
         const XrXirDefaultBinding *binding = &m->defaults->records[d];
-        if (binding->function == f) return binding->owner_kind == XR_XIR_DEFAULT_PARAMETER && binding->ordinal == 1 &&
-            binding->owner < m->function_count &&
-            (result_panic_recipe(m,binding->owner) || result_throw_recipe(m,binding->owner)) &&
-            xr_xir_binder_kind(&m->generics[binding->owner],0) == XR_XIR_BINDER_RESULT_VARIABLE;
+        if (binding->function == f) {
+            if (binding->owner_kind != XR_XIR_DEFAULT_PARAMETER || binding->ordinal != 1 ||
+                binding->owner >= m->function_count) return false;
+            const XrXirGeneric *owner = &m->generics[binding->owner];
+            return owner->parameter_count == m->generics[f].parameter_count &&
+                xr_xir_binder_kind(owner,0) == XR_XIR_BINDER_RESULT_VARIABLE &&
+                (owner->parameter_count == 2 ? result_throw_recipe(m,binding->owner) :
+                    result_panic_recipe(m,binding->owner));
+        }
     }
     return false;
 }
@@ -114,10 +119,15 @@ XR_FUNCDEF XrXirStatus xr_xir_compile_result_binders_verify(const XrXirCompileCo
         if (!g->parameter_kinds) continue;
 
 
-        if (g->parameter_count != 1 || !g->constraints || g->argument_count || g->arguments ||
+        if (!g->parameter_count || g->parameter_count > 2 || !g->constraints || g->argument_count || g->arguments ||
             g->parameter_kinds[0] != XR_XIR_BINDER_RESULT_VARIABLE || g->constraints[0].markers ||
-            g->constraints[0].interface_count || g->constraints[0].interfaces ||
-            (!result_panic_recipe(m,f) && !result_throw_recipe(m,f) && !result_default_recipe(m,f))) return XR_XIR_BAD_TYPE;
+            g->constraints[0].interface_count || g->constraints[0].interfaces) return XR_XIR_BAD_TYPE;
+        bool throws = g->parameter_count == 2;
+        if (throws && (g->parameter_kinds[1] != XR_XIR_BINDER_TYPE ||
+            g->constraints[1].markers != XR_XIR_CONSTRAINT_ERROR ||
+            g->constraints[1].interface_count || g->constraints[1].interfaces)) return XR_XIR_BAD_TYPE;
+        if (!(throws ? result_throw_recipe(m,f) : result_panic_recipe(m,f)) && !result_default_recipe(m,f))
+            return XR_XIR_BAD_TYPE;
     }
     return XR_XIR_OK;
 }

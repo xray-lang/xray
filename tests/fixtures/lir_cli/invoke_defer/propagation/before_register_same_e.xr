@@ -10,9 +10,9 @@ fn leaf(divisor: i64) throws(Refusal) -> i64 {
 
 fn relay(divisor: i64) throws(Refusal) -> i64 {
     defer { print(202) }
-    const quotient = try leaf(divisor)
+    const quotient = leaf(divisor)
     print(99)
     return quotient
 }
 
-print(try relay(0))
+print(relay(0))

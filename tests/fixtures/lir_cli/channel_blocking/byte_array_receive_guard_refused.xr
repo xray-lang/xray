@@ -1,0 +1,14 @@
+fn guard(receiver: Receiver<Array<u8>>) {
+    defer {
+        print("byte receive cleanup")
+    }
+    receiver.recv()
+}
+
+fn verify() {
+    const (sender, receiver) = Channel<Array<u8>>(1)
+    guard(receiver)
+    sender.close()
+}
+
+verify()

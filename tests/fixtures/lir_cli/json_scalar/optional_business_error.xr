@@ -1,0 +1,25 @@
+fn findError(code: i64) -> JSON.ParseError? {
+    if (code == 1) { return JSON.ParseError.MissingField }
+    if (code == 2) { return JSON.ParseError.DuplicateField }
+    return null
+}
+
+fn forward(code: i64) throws(JSON.ParseError) {
+    const error = findError(code)
+    if (error != null) { throw error! }
+}
+
+fn show(code: i64) {
+    try {
+        forward(code)
+        print("success")
+    } catch (error: JSON.ParseError) {
+        print(error == JSON.ParseError.MissingField)
+        print(error == JSON.ParseError.DuplicateField)
+    }
+}
+
+show(0)
+show(1)
+show(2)
+show(0)

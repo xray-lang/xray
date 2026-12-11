@@ -1,0 +1,20 @@
+import encoding
+
+fn appendTo(target: ref Array<u8>, data: Slice<u8>) {
+    target.appendFrom(data)
+}
+
+fn verify() {
+    var left = Array<u8>([0, 255, 3])
+    const alias = left
+    const src = Array<u8>([1, 128, 2, 4])
+    appendTo(ref left, src[1:3])
+    print(encoding.hexEncode(left[:]))
+    print(encoding.hexEncode(alias[:]))
+    left.appendFrom(src[0:0])
+    print(encoding.hexEncode(left[:]))
+    left.appendFrom(left[1:3])
+    print(encoding.hexEncode(left[:]))
+}
+
+verify()

@@ -1,0 +1,73 @@
+import {forward} from "./public_generic_encode_provider"
+
+@derive(JSON)
+export class Base {
+    inherited: JSON.Value
+    init(inherited: JSON.Value) { this.inherited = inherited }
+}
+
+@derive(JSON)
+export class Details {
+    title: string
+    value: i64
+    init(title: string, value: i64) {
+        this.title = title
+        this.value = value
+    }
+}
+
+@derive(JSON)
+export class Label extends Base {
+    zeta: string
+    code: i64
+    alpha: bool
+
+    init(inherited: JSON.Value, label: string, code: i64) {
+        super(inherited)
+        this.zeta = label
+        this.code = code
+        this.alpha = true
+    }
+}
+
+export fn encodeLabel(label: Label) throws(JSON.EncodeError) -> string {
+    return forward<Label>(label)
+}
+
+export fn encodeBase(value: Base) throws(JSON.EncodeError) -> string {
+    return forward<Base>(value)
+}
+
+@derive(JSON)
+export class Nest {
+    details: Details
+    init(details: Details) { this.details = details }
+}
+
+@derive(JSON)
+export class Display {
+    zeta: string
+    private hidden: f64
+    alpha: i64
+    init(zeta: string, hidden: f64, alpha: i64) {
+        this.zeta = zeta
+        this.hidden = hidden
+        this.alpha = alpha
+    }
+}
+
+@derive(JSON)
+export class Vault {
+    private secret: string
+    init(secret: string) { this.secret = secret }
+}
+
+@derive(JSON)
+export class Parcel<T> {
+    payload: T
+    private note: string
+    init(payload: T, note: string) {
+        this.payload = payload
+        this.note = note
+    }
+}

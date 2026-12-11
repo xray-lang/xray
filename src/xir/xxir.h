@@ -191,7 +191,16 @@ static inline bool xr_xir_function_parameter_escaping(const XrXirFunction *funct
 #define XR_XIR_CALLABLE_ROOT_NONE 2u
 #define XR_XIR_CALLABLE_ROOT_REQUIRED 4u
 #define XR_XIR_CALLABLE_ROOT_UNRESOLVED 8u
-#define XR_XIR_CALLABLE_ROOT_MASK 14u
+/* Needs a thread of its own: a pinned task, the root or a main task. The
+ * root execution implies it, so REQUIRED never carries it as well. */
+#define XR_XIR_CALLABLE_ROOT_PINNED 64u
+#define XR_XIR_CALLABLE_ROOT_MASK 78u
+/* The facts a body publishes, without the explicit NONE marker. */
+#define XR_XIR_CALLABLE_ROOT_FACTS 76u
+/* A Task node with this flag is Thread<T>, the handle of an OS thread: the
+ * same runtime record as a task, observed with join, done and detach instead
+ * of the Task members. Its error type is always Never. */
+#define XR_XIR_TASK_THREAD 1u
 typedef enum XrXirTypeKind {
     XR_XIR_TYPE_CALLABLE = 1,
     XR_XIR_TYPE_ARRAY = 2,
@@ -297,7 +306,15 @@ typedef enum XrXirDiagnosticReason {
     XR_XIR_DIAGNOSTIC_CALLBACK_LOAN_UNRESOLVED,
     XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH,
     XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND,
-    XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND
+    XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND,
+    XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED,
+    XR_XIR_DIAGNOSTIC_THREAD_SUSPEND,
+    XR_XIR_DIAGNOSTIC_VIEW_UNAVAILABLE,
+    XR_XIR_DIAGNOSTIC_PARALLEL_DIRECT,
+    XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK,
+    XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT,
+    XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE,
+    XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE
 } XrXirDiagnosticReason;
 
 typedef struct XrXirDiagnostic {

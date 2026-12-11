@@ -102,7 +102,8 @@ static void hover_type_named(LspHoverBuilder *b,const XrXirSourceView *v,XrXirSo
                     const XrXirTypeNode *child=hover_node(v,n->element);
                     if(child&&(child->kind==XR_XIR_TYPE_CALLABLE||child->kind==XR_XIR_TYPE_NULLABLE))hover_text(b,"(");
                 } else hover_text(b,n->kind==XR_XIR_TYPE_ARRAY?"Array<":n->kind==XR_XIR_TYPE_CELL?"Cell<":
-                    n->kind==XR_XIR_TYPE_ATOMIC?"Atomic<":n->kind==XR_XIR_TYPE_TASK?"Task<":"Nullable<");
+                    n->kind==XR_XIR_TYPE_ATOMIC?"Atomic<":n->kind==XR_XIR_TYPE_TASK?
+                    ((n->flags&XR_XIR_TASK_THREAD)?"Thread<":"Task<"):"Nullable<");
                 f->stage=1;next=n->element;push=true;
             } else {
                 if(n->kind==XR_XIR_TYPE_NULLABLE) {
@@ -150,6 +151,11 @@ static void hover_type_named(LspHoverBuilder *b,const XrXirSourceView *v,XrXirSo
             case XR_XIR_CALLABLE_ROOT_NONE:hover_text(b," [root: NONE]");break;
             case XR_XIR_CALLABLE_ROOT_REQUIRED:hover_text(b," [root: REQUIRED]");break;
             case XR_XIR_CALLABLE_ROOT_UNRESOLVED:hover_text(b," [root: UNRESOLVED]");break;
+            case XR_XIR_CALLABLE_ROOT_PINNED:hover_text(b," [root: PINNED]");break;
+            case XR_XIR_CALLABLE_ROOT_REQUIRED|XR_XIR_CALLABLE_ROOT_UNRESOLVED:
+                hover_text(b," [root: REQUIRED, UNRESOLVED]");break;
+            case XR_XIR_CALLABLE_ROOT_PINNED|XR_XIR_CALLABLE_ROOT_UNRESOLVED:
+                hover_text(b," [root: PINNED, UNRESOLVED]");break;
             default:b->status=XR_XIR_BAD_TYPE;break;
             }
             --count;continue;

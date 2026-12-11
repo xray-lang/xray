@@ -1,0 +1,40 @@
+struct RuneReading { mark: rune }
+@derive(JSON)
+class RuneLabel {
+    mark: rune
+    init(mark: rune) { this.mark = mark }
+}
+
+fn show(value: rune) {
+    const encoded = JSON.value(value)
+    assert(JSON.isString(encoded))
+    const direct = try! JSON.stringify(value)
+    const indirect = try! JSON.stringify(encoded)
+    assert(direct == indirect)
+    print(direct)
+}
+
+fn verify() {
+    show('A')
+    show('¢')
+    show('雪')
+    show('🚀')
+    show('"')
+    show('\\')
+    show('\n')
+    show(rune(0))
+    show(rune(127))
+    show(rune(128))
+    show(rune(2047))
+    show(rune(2048))
+    show(rune(55295))
+    show(rune(57344))
+    show(rune(65535))
+    show(rune(65536))
+    show(rune(1114111))
+    print(try! JSON.stringify((6, '雪')))
+    print(try! JSON.stringify(RuneReading{mark: '🚀'}))
+    print(try! JSON.stringify(RuneLabel('雪')))
+}
+
+verify()

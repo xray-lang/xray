@@ -1,0 +1,16 @@
+// A Task's error crosses to the task that awaits it, so every payload of
+// the error must be Sendable.
+class Counter {
+    n: i64
+}
+
+fn work() throws(Fault) -> i64 {
+    return 1
+}
+
+enum Fault {
+    Bad { c: Counter }
+}
+
+const t = go work()
+print(1)

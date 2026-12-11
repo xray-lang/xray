@@ -42,7 +42,7 @@ XR_FUNC bool observed_offset(int64_t seconds, int64_t *minutes) {
 }
 static const XrtSourceLocation points[] = {
     {"clock.xr", 8, 7, 9, 7, 12}, {"outer.xr", 8, 8, 2, 8, 4}};
-const XrtSourceMap xrt_standalone_source_map = {points, 2};
+const XrtSourceMap xrt_standalone_source_map = {points, 2, NULL, 0};
 
 typedef struct ClockCall { uint32_t kind, source; bool after; int64_t result, seconds; } ClockCall;
 static void invoke(void *opaque) {
@@ -212,7 +212,7 @@ int main(int argc, char **argv) {
                 !strcmp(argv[1], "offset-bad-source") ? 3 : 1;
         }
         CHECK(atexit(callback) == 0);
-        xrt_run_standalone(&xrt_standalone_source_map, invoke, &call);
+        xrt_run_standalone(&xrt_standalone_source_map, invoke, &call, 0);
         fputs("AFTER_CALL\n", stderr); return 77;
     }
     embedded();

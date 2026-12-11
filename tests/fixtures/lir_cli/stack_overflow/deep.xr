@@ -1,0 +1,15 @@
+// Deep recursion that fits the stack runs to the end on both backends, on
+// the main thread, in a task and in a pinned task. The remainder keeps the
+// C compiler from turning the recursion into a loop.
+fn down(n: i64) -> i64 {
+    if (n == 0) { return 0 }
+    return (down(n - 1) + n) % 1000003
+}
+
+fn deep() -> i64 {
+    return down(50000)
+}
+
+print(deep())
+print(await go deep())
+print(await go(pinned) deep())

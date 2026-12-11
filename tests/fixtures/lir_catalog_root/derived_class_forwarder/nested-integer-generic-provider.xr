@@ -1,0 +1,7 @@
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(unknown: policy, text: text)
+}
+
+export fn relay<Marker, T: JSON.Decodable>(marker: Marker, text: string) throws(JSON.ParseError) -> T {
+    return read<T>(text)
+}

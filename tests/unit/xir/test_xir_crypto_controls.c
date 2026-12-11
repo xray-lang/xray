@@ -76,10 +76,10 @@ static void ordinary_context(const XrXirCompileContext *context,const char *root
         "import \"./crypto_context_library\" as lib;fn bad(){var lib=\"shadow\";lib.maybe()}",
         "import \"./crypto_context_library\" as lib;assertEqual(lib.identity(null),\"x\")",
         "assertEqual(lib.maybe(),\"x\")",
-        "import \"./crypto_context_library\" as lib;enum ContextError{Bad};fn bad()throws(ContextError)->string?{return try lib.throwing()}",
+        "import \"./crypto_context_library\" as lib;enum ContextError{Bad};fn bad()throws(ContextError)->string?{return lib.throwing()}",
         "fn bad(){var parts=\"x\".split(\"-\")}","var parts=try! \"x\".split()",
         "var parts=try! \"x\".split(\"-\",2)","var parts=try! \"x\".split(false)",
-        "enum StringPatternError{EmptyPattern};fn bad()throws(StringPatternError)->Array<string>{return try \"x\".split(\"\")}",
+        "enum StringPatternError{EmptyPattern};fn bad()throws(StringPatternError)->Array<string>{return \"x\".split(\"\")}",
         "var xs:Array<u8>=[1];__fillRandomBytes(ref xs)",
     };
     for(unsigned i=0;i<sizeof(rejected)/sizeof(*rejected);++i) {

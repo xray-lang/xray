@@ -15,13 +15,12 @@ XR_FUNC XrXirStatus xir_effects_construction_value_bound(const XrXirCompileConte
     EffectCheckedRoots *roots = effects ? effects->checked_roots : NULL;
     if (!roots || !xir_effects_prepared_execution(effects) ||
         !xir_effects_context_matches(memory,effects,effects->count) || function >= roots->templates ||
-        (mask & ~(XR_XIR_CALLABLE_ROOT_REQUIRED | XR_XIR_CALLABLE_ROOT_UNRESOLVED))) return XR_XIR_BAD_STRUCTURE;
+        (mask & ~XR_XIR_CALLABLE_ROOT_FACTS)) return XR_XIR_BAD_STRUCTURE;
     EffectCheckFunction row = roots->function[function];
     if (instruction >= row.values-row.parameters) return XR_XIR_BAD_STRUCTURE;
     EffectCheckNode *node = &roots->node[row.first+row.parameters+instruction];
     if (!node->type_bound) return XR_XIR_OK;
-    uint8_t bound = (mask & XR_XIR_CALLABLE_ROOT_REQUIRED ? 1u : 0u) |
-        (mask & XR_XIR_CALLABLE_ROOT_UNRESOLVED ? 2u : 0u);
+    uint8_t bound = effect_root_node_mask(mask);
     if ((!node->refined_type_bound && node->root_seed == bound) ||
         (node->refined_type_bound && node->bound == bound)) return XR_XIR_OK;
     node->refined_type_bound = true;
@@ -36,15 +35,14 @@ XR_FUNC XrXirStatus xir_effects_construction_conversion(const XrXirCompileContex
     if (!roots || !xir_effects_prepared_execution(effects) ||
         !xir_effects_context_matches(memory,effects,effects->count) || function >= roots->templates ||
         !conversion || (conversion->operation != XR_XIR_COPY && conversion->operation != XR_XIR_FUNCTION_WEAKEN) ||
-        (conversion->root_mask & ~(XR_XIR_CALLABLE_ROOT_REQUIRED | XR_XIR_CALLABLE_ROOT_UNRESOLVED))) return XR_XIR_BAD_STRUCTURE;
+        (conversion->root_mask & ~XR_XIR_CALLABLE_ROOT_FACTS)) return XR_XIR_BAD_STRUCTURE;
     EffectCheckFunction row = roots->function[function];
     if (instruction >= row.values-row.parameters) return XR_XIR_BAD_STRUCTURE;
     EffectCheckNode *node = &roots->node[row.first+row.parameters+instruction];
     if (!node->conversion) return XR_XIR_BAD_STRUCTURE;
     bool weaken = conversion->operation == XR_XIR_FUNCTION_WEAKEN;
     uint8_t kind = weaken ? EFFECT_CHECK_CONVERSION_WEAKEN : EFFECT_CHECK_CONVERSION_COPY;
-    uint8_t bound = weaken ? (conversion->root_mask & XR_XIR_CALLABLE_ROOT_REQUIRED ? 1u : 0u) |
-        (conversion->root_mask & XR_XIR_CALLABLE_ROOT_UNRESOLVED ? 2u : 0u) : 0;
+    uint8_t bound = weaken ? effect_root_node_mask(conversion->root_mask) : 0;
     bool may_suspend = weaken && conversion->may_suspend;
     if ((!node->refined_conversion && !weaken && !node->weaken) ||
         (node->refined_conversion == kind && node->bound == bound && node->suspend_bound == may_suspend)) return XR_XIR_OK;
@@ -120,7 +118,7 @@ static void effect_refinement_reset(EffectCheckedRoots *roots) {
             bits[0] = node->root_seed;
             uint32_t bit = node->parameter_seed;
             if (bit) bits[bit/64] |= UINT64_C(1) << (bit%64);
-            for (uint32_t b = 0; b < 2; ++b)
+            for (uint32_t b = 0; b < EFFECT_ROOT_FACTS; ++b)
                 node->reason[b] = node->root_seed & (1u << b) ? id : UINT32_MAX;
             node->closed = 0;
             node->component = UINT32_MAX;

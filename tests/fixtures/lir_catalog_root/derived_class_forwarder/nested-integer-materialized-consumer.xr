@@ -1,0 +1,65 @@
+import {read, readObject, find, findValue, demand} from "./generic-forward"
+
+var policyCalls = 0
+fn choosePolicy() -> JSON.UnknownFields {
+    policyCalls += 1
+    return JSON.UnknownFields.Ignore
+}
+
+fn verify(root: JSON.Object) {
+    const document = JSON.value(root)
+    const rows = read<bool, Array<Array<i64>>>(true, root["rows"])!
+    print(rows[0][0])
+    print(len(rows[1]))
+    print(rows[2][0])
+    assertEqual(len(read<bool, Array<Array<i64>>>(false, root["empty"])!), 0)
+    assert(read<bool, Array<Array<i64>>>(false, root["badTail"]) == null)
+    assert(read<bool, Array<Array<i64>>>(false, root["badRow"]) == null)
+    assert(read<bool, Array<Array<i64>>>(false, root["float"]) == null)
+    assert(readObject<Array<Array<i64>>>(root, choosePolicy()) == null)
+    assert(readObject<Array<Array<i64>>?>(root, choosePolicy()) == null)
+    print(policyCalls)
+
+    const rawNull = read<bool, Array<Array<i64>>?>(false, root["nil"])
+    assert(rawNull != null && rawNull! == null)
+    const foundNull = find<Array<Array<i64>>?>(root, ["nil"])
+    assert(foundNull != null && foundNull! == null)
+    const valueNull = findValue<Array<Array<i64>>?>(root["nil"], [])
+    assert(valueNull != null && valueNull! == null)
+    print(foundNull != null)
+    print(find<Array<Array<i64>>?>(root, ["absent"]) == null)
+    print(findValue<Array<Array<i64>>?>(document, ["badTail"]) == null)
+    print((try! demand<Array<Array<i64>>?>(document, ["nil"])) == null)
+
+    const fromPath = try! demand<Array<Array<i64>>>(document, ["rows"])
+    const optional = try! demand<Array<Array<i64>>?>(document, ["rows"])
+    print(fromPath[0][1])
+    print(optional![2][0])
+    const whole = findValue<Array<Array<i64>>>(root["rows"], [])!
+    print(whole[2][0])
+    try {
+        const unexpected = demand<Array<Array<i64>>?>(document, ["badTail"])
+        print(unexpected != null)
+        assert(false)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print(error)
+    }
+    try {
+        const unexpected = demand<Array<Array<i64>>>(document, ["rows", -1])
+        print(len(unexpected))
+        assert(false)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print(error)
+    }
+    print(rows[0][0])
+    print(optional![2][0])
+    const deep = read<i64, Array<Array<Array<i64>>>?>(0, root["deep"])!!
+    print(deep[0][1][0])
+    print(deep[1][0][0])
+}
+
+verify(try! JSON.parseObject(
+    "{\"rows\":[[9007199254740993,2],[],[7]],\"empty\":[],\"badTail\":[[4],[5,true]],"
+    + "\"badRow\":[[4],5],\"float\":[[6.0]],\"nil\":null,\"deep\":[[[],[13]],[[17]]]}"))

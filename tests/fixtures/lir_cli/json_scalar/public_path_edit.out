@@ -1,0 +1,30 @@
+6
+{"items": [1, "雪", 3], "name": "old"}
+value
+path
+true
+false
+false
+{"items": [1, "雪", 3], "name": "old"}
+{"items": ["new", 3], "name": "old", "new": {"key": 7}}
+{"a.b": null}
+false
+true
+{"a.b": 1}
+{}
+true
+[false]
+true
+[false]
+{"keep": "rebound", "added": 2}
+selector
+rebind path
+{"entry": {"old": 1}, "other": true}
+{"entry": {"fresh": 2, "new": 3}, "other": false}
+selector
+missing parent
+selector
+false
+{"entry": {"fresh": 2, "new": 3}, "other": false}
+true
+{"entry": {"new": 3}, "other": false}

@@ -1,0 +1,19 @@
+export fn read<Marker, T: JSON.Decodable>(marker: Marker, input: JSON.Value) -> T? {
+    return JSON.decode<T>(input)
+}
+
+export fn readObject<T: JSON.Decodable>(input: JSON.Object, policy: JSON.UnknownFields) -> T? {
+    return JSON.decodeObject<T>(value: input, unknown: policy)
+}
+
+export fn find<T: JSON.Decodable>(root: JSON.Object, path: JSON.Path) -> T? {
+    return JSON.get<T>(path: path, root: root)
+}
+
+export fn findValue<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) -> T? {
+    return JSON.get<T>(root, path)
+}
+
+export fn demand<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> T {
+    return JSON.require<T>(path: path, root: root)
+}

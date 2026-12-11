@@ -1,0 +1,51 @@
+var rows: Array<JSON.Value> = [JSON.value<JSON.Object>({"stale":1}), true]
+
+fn selector() -> i64 {
+    print("index")
+    return 0
+}
+
+fn rebindPath() -> JSON.Path {
+    print("path")
+    rows = [JSON.value<JSON.Object>({"keep":"fresh"}), false]
+    return ["new"]
+}
+
+fn input() -> string {
+    print("value")
+    return "雪" + "!"
+}
+
+fn verifyModule() {
+    const old = rows
+    try! JSON.set(value: input(), root: rows[selector()], path: rebindPath())
+    print(JSON.value(old))
+    print(JSON.value(rows))
+    const edited = rows
+    try { JSON.remove(rows[selector()], ["absent", "leaf"]) } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.NotFound)
+    }
+    print(try! JSON.remove(rows[selector()], ["absent"]))
+    print(JSON.value(rows))
+    print(try! JSON.remove(rows[0], ["keep"]))
+    print(JSON.value(edited))
+    print(JSON.value(rows))
+}
+
+fn verifyLocal() {
+    var local: Array<JSON.Value> = [JSON.value<JSON.Object>({"first":"original"}), "untouched"]
+    const snapshot = local
+    try! JSON.set(local[selector()], ["first"], "local" + "雪")
+    try { JSON.set(local[0], ["first", "missing"], 1) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+    }
+    print(JSON.value(local))
+    print(try! JSON.remove(local[selector()], ["first"]))
+    print(JSON.value(snapshot))
+    print(JSON.value(local))
+    local[1] = JSON.value("new" + " text")
+    print(JSON.value(local))
+}
+
+verifyModule()
+verifyLocal()

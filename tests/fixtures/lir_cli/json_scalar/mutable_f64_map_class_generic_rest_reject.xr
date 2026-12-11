@@ -1,0 +1,13 @@
+fn read<T: JSON.Decodable>(text: string) -> JSON.WithRest<T> { return JSON.parseWithRest<T>(text) }
+
+@derive(JSON)
+class MutableRates {
+    rates: Map<string, f64>
+    init(rates: Map<string, f64>) { this.rates = rates }
+}
+
+fn verify() {
+    const item = read<MutableRates>("{\"rates\":{\"first\":0.25}}")
+    print(item.value.rates["first"])
+}
+verify()

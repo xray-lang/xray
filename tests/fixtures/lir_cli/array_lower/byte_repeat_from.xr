@@ -1,0 +1,18 @@
+import encoding
+
+fn verify() {
+    var values = Array<u8>([0, 255, 3])
+    const snapshot = values
+    const repeated = values.repeatFrom(2, 5)
+    print(encoding.hexEncode(values[:]))
+    print(encoding.hexEncode(snapshot[:]))
+    print(encoding.hexEncode(repeated[:]))
+
+    values.repeatFrom(1, 0)
+    print(encoding.hexEncode(values[:]))
+    values.repeatFrom(len(values), 2)
+    print(encoding.hexEncode(values[:]))
+    print(encoding.hexEncode(repeated[:]))
+}
+
+verify()
