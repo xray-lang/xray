@@ -3,7 +3,7 @@
 import http
 import { Headers, HttpError, urlEncode, urlDecode, responseText } from http
 
-fn withHeader(name: string, value: string) -> Headers {
+fn withHeader(name: string, value: string) throws(HttpError) -> Headers {
     var headers = Headers()
     headers.add(name, value)
     return headers
