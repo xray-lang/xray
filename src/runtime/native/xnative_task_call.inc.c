@@ -200,7 +200,7 @@ typedef struct NativeGuardedUnit {
 
 static void native_unit_release(NativeGuardedUnit *guard, bool abrupt) {
     if (abrupt && guard->release)
-        xrt_native_atomic_bool_store(guard->release, false, XR_ORDER_RELEASE, guard->source);
+        xrt_atomic_guard_release(guard->release, guard->source);
     xrt_managed_drop(guard->release);
     guard->release = NULL;
 }
@@ -274,13 +274,13 @@ static XrtTaskStep native_unit_step_resume(void *data, XrtTaskResult input) {
 
 static NativeGuardedUnit *native_unit_reserve(XrtManagedHeader *cell, uint32_t source) {
     if (!xrt_managed_retain(cell)) {
-        xrt_native_atomic_bool_store(cell, false, XR_ORDER_RELEASE, source);
+        xrt_atomic_guard_release(cell, source);
         xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
     }
     void *reserved = NULL;
     XrtManagedStatus status = xrt_native_task_frame_allocate_checked(sizeof(NativeGuardedUnit), &reserved);
     if (status != XRT_MANAGED_OK) {
-        xrt_native_atomic_bool_store(cell, false, XR_ORDER_RELEASE, source);
+        xrt_atomic_guard_release(cell, source);
         xrt_managed_drop(cell);
         xrt_native_managed_failure(status, source);
     }

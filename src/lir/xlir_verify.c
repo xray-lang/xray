@@ -386,7 +386,7 @@ static bool lir_slice_formal_cleanup_target(const XrLirModule *m, const XrLirFun
 
 static bool lir_consumed_formal(const XrLirFunctionData *, uint32_t);
 
-XR_FUNC bool xr_lir_class_bool_cleanup(const XrLirModule *m, uint32_t function, XrLirInstructionView *result) {
+XR_FUNC bool xr_lir_class_guard_cleanup(const XrLirModule *m, uint32_t function, bool allow_counted, XrLirInstructionView *result) {
     if (!m || !function || function > m->function_count) return false;
     const XrLirFunctionData *f = &m->functions[function - 1];
     if (!f->cleanup_owner || f->consumed_parameter_count || f->parameter_count != 1 ||
@@ -396,10 +396,11 @@ XR_FUNC bool xr_lir_class_bool_cleanup(const XrLirModule *m, uint32_t function, 
         f->blocks[0].instruction_count != 2 || !f->blocks[0].instructions) return false;
     const XrLirInstructionView *clear = &f->blocks[0].instructions[0].view;
     const XrLirInstructionView *ret = &f->blocks[0].instructions[1].view;
-    if (clear->op != XR_LIR_CLEANUP_CLASS_BOOL_CLEAR || clear->type != XR_LIR_UNIT ||
+    bool counted = clear->op == XR_LIR_CLEANUP_CLASS_READ_RELEASE;
+    if ((counted ? !allow_counted : clear->op != XR_LIR_CLEANUP_CLASS_BOOL_CLEAR) || clear->type != XR_LIR_UNIT ||
         clear->operand_count != 1 || !clear->operands || clear->operands[0] != f->parameters[0] ||
         ret->op != XR_LIR_RET || ret->operand_count ||
-        !xr_lir_class_bool_clear_shape(m, f->parameter_types[0], clear->bits)) return false;
+        !xr_lir_class_release_shape(m, f->parameter_types[0], clear->bits, counted)) return false;
     if (result) *result = *clear;
     return true;
 }
@@ -767,10 +768,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 /* Atomic field replacement has no physical Class write operation. */
                 field < count && fields[field].type == XR_LIR_ATOMIC_I64;
         }
-        case XR_LIR_CLEANUP_CLASS_BOOL_CLEAR:
+        case XR_LIR_CLEANUP_CLASS_BOOL_CLEAR: case XR_LIR_CLEANUP_CLASS_READ_RELEASE:
             return v->type == XR_LIR_UNIT && f->cleanup_owner && f->parameter_count == 1 &&
                 v->operands[0] == f->parameters[0] && !lir_consumed_formal(f, v->operands[0]) &&
-                xr_lir_class_bool_clear_shape(m, a, v->bits);
+                xr_lir_class_release_shape(m, a, v->bits, v->op == XR_LIR_CLEANUP_CLASS_READ_RELEASE);
         case XR_LIR_CLASS_REFERENCE_CLEAR:
             return v->type == XR_LIR_UNIT && xr_lir_class_reference_clear_field(m, a, v->bits);
         case XR_LIR_CLASS_SCALAR_WRITE: case XR_LIR_CLASS_STRING_WRITE:
@@ -1682,7 +1683,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_CHECKED_CLASS_ARRAY_PUSH && v->op != XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 &&
         v->op != XR_LIR_CLASS_ARRAY_PUSH_STATUS &&
         v->op != XR_LIR_MANAGED_FAILURE &&
-        v->op != XR_LIR_CLEANUP_CLASS_BOOL_CLEAR && v->op != XR_LIR_CLASS_ATOMIC_I64_RMW &&
+        v->op != XR_LIR_CLEANUP_CLASS_BOOL_CLEAR && v->op != XR_LIR_CLEANUP_CLASS_READ_RELEASE && v->op != XR_LIR_CLASS_ATOMIC_I64_RMW &&
         v->op != XR_LIR_STATE_GROUP_INITIALIZE && v->op != XR_LIR_SLICE_CLEANUP &&
         v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
@@ -2368,8 +2369,9 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
             if (v->op == XR_LIR_CHECKED_ARRAY_PUSH && (!block->cleanup || !block->cleanup->frontier))
                 return xr_lir_internal_error(d, "checked append requires an active cleanup frontier",
                     index + 1, b + 1, i + 1, &v->source);
-            if (v->op == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR && !xr_lir_class_bool_cleanup(m, index + 1, NULL))
-                return xr_lir_internal_error(d, "Class Boolean clear requires its complete cleanup body",
+            if ((v->op == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR || v->op == XR_LIR_CLEANUP_CLASS_READ_RELEASE) &&
+                !xr_lir_class_guard_cleanup(m, index + 1, true, NULL))
+                return xr_lir_internal_error(d, "Class atomic release requires its complete cleanup body",
                     index + 1, b + 1, i + 1, &v->source);
             XrLirStatus status = xr_lir_internal_instruction_check(m, index + 1, v, d);
             if (status != XR_LIR_OK) {

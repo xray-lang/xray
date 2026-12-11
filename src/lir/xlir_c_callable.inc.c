@@ -661,7 +661,7 @@ static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32
 /* Both native callable entries use the same checked lexical release. */
 static void c_guarded_unit_release(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     XrLirInstructionView cleanup;
-    if (!xr_lir_class_bool_cleanup(c->request->module, v->callee, &cleanup)) {
+    if (!xr_lir_class_guard_cleanup(c->request->module, v->callee, v->result != 0, &cleanup)) {
         c_error(c, XR_LIR_C_INVALID_LIR, "guarded callback lost its registered release");
         return;
     }
@@ -671,6 +671,7 @@ static void c_guarded_unit_release(LirC *c, const XrLirInstructionView *v, uint3
     c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")}, "
         "UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")", receiver->type,
         (uint32_t)cleanup.bits, (uint32_t)(cleanup.bits >> 32), source);
+    if (v->result) c_text(c, cleanup.op == XR_LIR_CLEANUP_CLASS_READ_RELEASE ? ", true" : ", false");
 }
 
 static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {

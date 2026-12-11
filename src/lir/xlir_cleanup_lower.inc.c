@@ -58,7 +58,7 @@ static bool lower_cleanup_channel_closer(const Lower *c, const XrXirFunction *f)
 
 /* Recognize the complete Checked body, including the actual constant
  * ordering operand. No new Source name or callable classification is used. */
-static bool lower_class_bool_release(const Lower *c, const XrXirFunction *f, uint32_t *field) {
+static bool lower_class_atomic_release(const Lower *c, const XrXirFunction *f, uint32_t *field, bool *counted) {
     if (!lower_cleanup_class_receiver(c, f) || f->parameter_count != 1 ||
         f->result != XR_XIR_UNIT || !lower_empty_error(f->error_type) || f->block_count != 1 ||
         f->blocks[0].frontier || f->blocks[0].panic || f->instruction_count != 6 ||
@@ -66,27 +66,29 @@ static bool lower_class_bool_release(const Lower *c, const XrXirFunction *f, uin
     const XrXirInstruction *body = f->instructions;
     if (body[0].op != XR_XIR_CLASS_GET || body[0].args[0] || body[0].immediate < 0 ||
         (uint64_t)body[0].immediate > UINT32_MAX ||
-        xr_xir_atomic_element(c->source->types, body[0].type) != XR_XIR_BOOL ||
-        body[1].op != XR_XIR_CONST_BOOL || body[1].immediate ||
         body[2].op != XR_XIR_ENUM_NEW || body[3].op != XR_XIR_NULLABLE_SOME ||
-        body[3].args[0] != 3 || body[4].op != XR_XIR_ATOMIC_STORE ||
+        body[3].args[0] != 3 ||
         body[4].args[0] || body[4].args[1] != 3 || body[5].op != XR_XIR_RETURN ||
         f->operands[0] != 1 || f->operands[1] != 2 || f->operands[2] != 4) return false;
     int order = -1;
-    if (xr_xir_atomic_known_ordering(f, c->source->types, body[3].type, 4, &order) != XR_XIR_OK ||
-        order != XR_ORDER_RELEASE) return false;
+    XrXirType element = xr_xir_atomic_element(c->source->types, body[0].type);
+    if (xr_xir_atomic_known_ordering(f, c->source->types, body[3].type, 4, &order) != XR_XIR_OK) return false;
+    *counted = element == XR_XIR_I64 && body[1].op == XR_XIR_CONST_INT && body[1].type == XR_XIR_I64 &&
+        body[1].immediate == 1 && body[4].op == XR_XIR_ATOMIC_FETCH_SUB && order == XR_ORDER_ACQUIRE_RELEASE;
+    if (!*counted && !(element == XR_XIR_BOOL && body[1].op == XR_XIR_CONST_BOOL && !body[1].immediate &&
+        body[4].op == XR_XIR_ATOMIC_STORE && order == XR_ORDER_RELEASE)) return false;
     *field = (uint32_t)body[0].immediate;
     return true;
 }
 
-static bool lower_class_bool_cleanup(const Lower *c, const XrXirFunction *f, uint64_t *path) {
+static bool lower_class_guard_cleanup(const Lower *c, const XrXirFunction *f, uint64_t *path, bool *counted) {
     const XrXirFunctionIdentity *ids = c->source->declarations->functions;
     uint32_t id = (uint32_t)(f - c->source->functions);
     if (!ids[id].cleanup_owner || !lower_cleanup_class_receiver(c, f) || f->parameter_count != 1 ||
         f->result != XR_XIR_UNIT || !lower_empty_error(f->error_type) || f->block_count != 1 ||
         f->blocks[0].frontier || f->blocks[0].panic) return false;
     uint32_t nested = 0, field;
-    if (!lower_class_bool_release(c, f, &field)) {
+    if (!lower_class_atomic_release(c, f, &field, counted)) {
         const XrXirInstruction *body = f->instructions;
         if (f->instruction_count != 3 || f->operand_count != 1 || f->operands[0] != 1 ||
             body[0].op != XR_XIR_CLASS_GET || body[0].args[0] || body[0].immediate < 0 ||
@@ -96,26 +98,32 @@ static bool lower_class_bool_cleanup(const Lower *c, const XrXirFunction *f, uin
         uint32_t method = (uint32_t)body[1].immediate;
         const XrXirFunction *target = &c->source->functions[method];
         if (ids[method].cleanup_owner || ids[method].module != ids[id].module ||
-            !lower_class_bool_release(c, target, &field) || target->parameters[0] != body[0].type) return false;
+            !lower_class_atomic_release(c, target, &field, counted) || target->parameters[0] != body[0].type) return false;
         nested = (uint32_t)body[0].immediate + 1;
     }
     *path = ((uint64_t)nested << 32) | field;
-    return xr_lir_class_bool_clear_shape(c->module, lower_type(c, f->parameters[0]), *path);
+    return xr_lir_class_release_shape(c->module, lower_type(c, f->parameters[0]), *path, *counted);
 }
 
-static bool lower_class_bool_cleanup_chain(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
+static bool lower_class_release_chain(const Lower *c, const XrXirFunction *f, uint32_t frontier, bool allow_counted) {
     while (frontier) {
         uint32_t parent, handler;
         if (xr_xir_cleanup_frontier(f, frontier, &parent, &handler) != XR_XIR_OK || handler ||
             f->instructions[frontier - 1].op != XR_XIR_CLEANUP_REGISTER) return false;
         const XrXirInstruction *registration = &f->instructions[frontier - 1];
         uint64_t path;
+        bool counted;
         if (registration->immediate < 0 || (uint64_t)registration->immediate >= c->source->function_count ||
             registration->args[0] >= f->operand_count || !lower_cleanup_receiver_capture(c, f, registration) ||
-            !lower_class_bool_cleanup(c, &c->source->functions[registration->immediate], &path)) return false;
+            !lower_class_guard_cleanup(c, &c->source->functions[registration->immediate], &path, &counted) ||
+            (counted && !allow_counted)) return false;
         frontier = parent;
     }
     return true;
+}
+
+static bool lower_class_bool_cleanup_chain(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
+    return lower_class_release_chain(c, f, frontier, false);
 }
 
 static bool lower_cleanup_atomic_field(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {

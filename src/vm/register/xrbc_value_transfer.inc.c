@@ -422,7 +422,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
                 .operation=XR_RBC_FUNCTION_SCOPE_LEAVE,.destination=access.other})) return false;
         return !access.source || rbc_value_flow_write(state,code,access.result,incoming);
     }
-    case XR_RBC_VALUE_GUARDED_I64_CALL:
+    case XR_RBC_VALUE_GUARDED_I64_CALL: case XR_RBC_VALUE_GUARDED_I64_READ_CALL:
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
             rbc_value_flow_read(state, code, access.other, &incoming) &&
             rbc_value_flow_bits(state, code, code->arguments[access.window]) &&
@@ -948,7 +948,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_CLASS_REFERENCE_CLEAR:
-    case XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR:
+    case XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR: case XR_RBC_VALUE_CLEANUP_CLASS_READ_RELEASE:
         return rbc_value_flow_read(state, code, access.source, &incoming);
     case XR_RBC_VALUE_CLASS_SCALAR_WRITE: case XR_RBC_VALUE_CLASS_STRING_WRITE:
     case XR_RBC_VALUE_CLASS_ARRAY_WRITE: case XR_RBC_VALUE_CLASS_ARRAY_PUSH:

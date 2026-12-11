@@ -1944,8 +1944,8 @@ XR_FUNC XrtManagedStatus xrt_class_atomic_i64_rmw(const XrtManagedHeader *owner,
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_borrow(const XrtManagedHeader *owner,
-    const XrtValuePlan *plan, uint32_t nested, uint32_t field, XrtManagedHeader **cell) {
+XR_FUNC XrtManagedStatus xrt_class_atomic_release_borrow(const XrtManagedHeader *owner,
+    const XrtValuePlan *plan, uint32_t nested, uint32_t field, bool counted, XrtManagedHeader **cell) {
     if (!owner || !plan || !cell || *cell) return XRT_MANAGED_ARGUMENT;
     if (nested) {
         const void *location = NULL;
@@ -1958,22 +1958,37 @@ XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_borrow(const XrtManagedHe
         memcpy(&owner, location, sizeof(owner));
         plan = selected;
     }
-    return class_atomic_cell(owner, plan, field, XRT_VALUE_ATOMIC_BOOL, cell);
+    return class_atomic_cell(owner, plan, field, counted ? XRT_VALUE_ATOMIC_I64 : XRT_VALUE_ATOMIC_BOOL, cell);
 }
 
-XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_clear(const XrtManagedHeader *owner,
-    const XrtValuePlan *plan, uint32_t nested, uint32_t field, uint32_t source) {
+/* Both forms borrow a verified immutable atomic cell. Its managed layout
+ * also travels through the VM and suspended Task guard until retirement. */
+XR_FUNC void xrt_atomic_guard_release(XrtManagedHeader *cell, uint32_t source) {
+    if (xrt_native_atomic_matches(cell, XRT_VALUE_ATOMIC_I64))
+        (void)xrt_native_atomic_i64_rmw(cell, 1, XRT_ATOMIC_I64_SUB, XR_ORDER_ACQUIRE_RELEASE, source);
+    else xrt_native_atomic_bool_store(cell, false, XR_ORDER_RELEASE, source);
+}
+
+XR_FUNC XrtManagedStatus xrt_class_atomic_release(const XrtManagedHeader *owner,
+    const XrtValuePlan *plan, uint32_t nested, uint32_t field, bool counted, uint32_t source) {
     XrtManagedHeader *cell = NULL;
-    XrtManagedStatus status = xrt_class_atomic_bool_release_borrow(owner, plan, nested, field, &cell);
-    if (status == XRT_MANAGED_OK) xrt_native_atomic_bool_store(cell, false, XR_ORDER_RELEASE, source);
+    XrtManagedStatus status = xrt_class_atomic_release_borrow(owner, plan, nested, field, counted, &cell);
+    if (status == XRT_MANAGED_OK) xrt_atomic_guard_release(cell, source);
     return status;
 }
 XRAY_API void xrt_native_cleanup_class_bool_clear(const XrtManagedHeader *owner, const XrtValueImage *image,
     uint32_t type, uint32_t nested, uint32_t field, uint32_t source) {
     XrtBoundClass binding = native_class_bound(image, type, source);
-    XrtManagedStatus status = xrt_class_atomic_bool_release_clear(owner, binding.plan, nested, field, source);
+    XrtManagedStatus status = xrt_class_atomic_release(owner, binding.plan, nested, field, false, source);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
+XRAY_API void xrt_native_cleanup_class_read_release(const XrtManagedHeader *owner, const XrtValueImage *image,
+    uint32_t type, uint32_t nested, uint32_t field, uint32_t source) {
+    XrtBoundClass binding = native_class_bound(image, type, source);
+    XrtManagedStatus status = xrt_class_atomic_release(owner, binding.plan, nested, field, true, source);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
 typedef struct NativeUnitCall {
     void (*entry)(uintptr_t);
     uintptr_t environment;
@@ -2012,8 +2027,8 @@ static void native_unit_call(void *data) {
     call->entry(call->environment);
 }
 
-XRAY_API void xrt_native_guarded_unit_call(void (*entry)(uintptr_t), uintptr_t environment,
-    const XrtNativeClassField *release, uint32_t nested, uint32_t source) {
+static void native_guarded_call(void (*entry)(uintptr_t), uintptr_t environment,
+    const XrtNativeClassField *release, uint32_t nested, bool counted, uint32_t source) {
     XR_CHECK(entry && release, "the verified callback and release descriptor are present");
     const XrtBoundClass binding = native_class_bound(release->image, release->type, source);
     const XrtExecutionFrameBoundary caller = xrt_execution_frame_boundary(xrt_value_root_current(source));
@@ -2023,10 +2038,15 @@ XRAY_API void xrt_native_guarded_unit_call(void (*entry)(uintptr_t), uintptr_t e
     xrt_execution_finish_frames(caller, completed);
     if (completed) return;
     bool previous_mask = xrt_native_task_mask_cleanup();
-    XR_CHECK(xrt_class_atomic_bool_release_clear(release->instance, binding.plan, nested, release->field, source) ==
+    XR_CHECK(xrt_class_atomic_release(release->instance, binding.plan, nested, release->field, counted, source) ==
         XRT_MANAGED_OK, "verified cleanup borrows its live immutable Atomic field");
     xrt_native_task_restore_cleanup_mask(previous_mask);
     xrt_execution_rethrow_take(&failure);
+}
+
+XRAY_API void xrt_native_guarded_unit_call(void (*entry)(uintptr_t), uintptr_t environment,
+    const XrtNativeClassField *release, uint32_t nested, uint32_t source) {
+    native_guarded_call(entry, environment, release, nested, false, source);
 }
 
 typedef struct NativeGuardedI64Call {
@@ -2041,18 +2061,18 @@ static void native_guarded_i64_invoke(uintptr_t context) {
 }
 
 XRAY_API int64_t xrt_native_guarded_i64_call(int64_t (*entry)(uintptr_t, int64_t), uintptr_t environment,
-    int64_t argument, const XrtNativeClassField *release, uint32_t nested, uint32_t source) {
+    int64_t argument, const XrtNativeClassField *release, uint32_t nested, uint32_t source, bool counted) {
     XR_CHECK(entry, "the verified integer callback is present");
     NativeGuardedI64Call call = {.entry=entry,.environment=environment,.argument=argument};
-    xrt_native_guarded_unit_call(native_guarded_i64_invoke, (uintptr_t)&call, release, nested, source);
+    native_guarded_call(native_guarded_i64_invoke, (uintptr_t)&call, release, nested, counted, source);
     return call.result;
 }
 
 static XrtManagedHeader *native_guarded_release_cell(const XrtNativeClassField *release,
-    uint32_t nested, uint32_t source) {
+    uint32_t nested, bool counted, uint32_t source) {
     XrtBoundClass binding = native_class_bound(release->image, release->type, source);
     XrtManagedHeader *cell = NULL;
-    XrtManagedStatus status = xrt_class_atomic_bool_release_borrow(release->instance, binding.plan, nested, release->field, &cell);
+    XrtManagedStatus status = xrt_class_atomic_release_borrow(release->instance, binding.plan, nested, release->field, counted, &cell);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return cell;
 }
@@ -2060,7 +2080,7 @@ static XrtManagedHeader *native_guarded_release_cell(const XrtNativeClassField *
 XRAY_API XrtTaskStep xrt_native_guarded_unit_step(XrtTaskStep (*start)(void *), void *context,
     const XrtNativeClassField *release, uint32_t nested, uint32_t source) {
     XR_CHECK(start && release, "the verified Step entry and release descriptor are present");
-    return xrt_task_guarded_unit_step(start, context, native_guarded_release_cell(release, nested, source), source);
+    return xrt_task_guarded_unit_step(start, context, native_guarded_release_cell(release, nested, false, source), source);
 }
 
 XRAY_API XrtTaskStep xrt_native_guarded_unit_start_caller(XrtTaskStep (*start)(void *), void *context,
@@ -2068,15 +2088,15 @@ XRAY_API XrtTaskStep xrt_native_guarded_unit_start_caller(XrtTaskStep (*start)(v
     const XrtNativeClassField *release, uint32_t nested, uint32_t source) {
     XR_CHECK(start && release, "the verified Step entry and release descriptor are present");
     return xrt_task_guarded_unit_start_caller(start, context, size, resume, drop, empty,
-        native_guarded_release_cell(release, nested, source), source, false);
+        native_guarded_release_cell(release, nested, false, source), source, false);
 }
 
 XRAY_API XrtTaskStep xrt_native_guarded_i64_start_caller(XrtTaskStep (*start)(void *), void *context,
     size_t size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty,
-    const XrtNativeClassField *release, uint32_t nested, uint32_t source) {
+    const XrtNativeClassField *release, uint32_t nested, uint32_t source, bool counted) {
     XR_CHECK(start && release, "the verified Step entry and release descriptor are present");
     return xrt_task_guarded_unit_start_caller(start, context, size, resume, drop, empty,
-        native_guarded_release_cell(release, nested, source), source, true);
+        native_guarded_release_cell(release, nested, counted, source), source, true);
 }
 
 /* A Class-identity union has no stored tag. The live instance header keeps its

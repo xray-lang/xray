@@ -1355,7 +1355,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_BINDING_NEW && a.operation!=XR_RBC_VALUE_BINDING_WRITE &&
         a.operation!=XR_RBC_VALUE_STRING_APPEND_BINDING &&
         a.operation!=XR_RBC_VALUE_FUNCTION_NEW && a.operation!=XR_RBC_VALUE_FUNCTION_CALL &&
-        a.operation!=XR_RBC_VALUE_GUARDED_UNIT_CALL && a.operation!=XR_RBC_VALUE_GUARDED_I64_CALL && a.operation!=XR_RBC_VALUE_CLASS_I64_REF_CALL &&
+        a.operation!=XR_RBC_VALUE_GUARDED_UNIT_CALL && a.operation!=XR_RBC_VALUE_GUARDED_I64_CALL &&
+        a.operation!=XR_RBC_VALUE_GUARDED_I64_READ_CALL && a.operation!=XR_RBC_VALUE_CLASS_I64_REF_CALL &&
         a.operation!=XR_RBC_VALUE_PARALLEL_RANGE && a.operation!=XR_RBC_VALUE_PARALLEL_MAP &&
         a.operation!=XR_RBC_VALUE_PARALLEL_REDUCE && a.operation!=XR_RBC_VALUE_PARALLEL_MAP_INTO &&
         a.operation!=XR_RBC_VALUE_PARALLEL_PLAN_RANGE && a.operation!=XR_RBC_VALUE_PARALLEL_PLAN_REDUCE &&
@@ -1627,7 +1628,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_CLASS_I64_REF_CALL:
         return function->source_ids && function->source_id_count == function->code_count &&
             function->source_ids[pc] && rbc_class_i64_ref_call_valid(module, code, function, a);
-    case XR_RBC_VALUE_GUARDED_UNIT_CALL: case XR_RBC_VALUE_GUARDED_I64_CALL: {
+    case XR_RBC_VALUE_GUARDED_UNIT_CALL: case XR_RBC_VALUE_GUARDED_I64_CALL: case XR_RBC_VALUE_GUARDED_I64_READ_CALL: {
         if (!xr_rbc_module_code_owner(module) || !function->source_ids ||
             function->source_id_count != function->code_count || !function->source_ids[pc] ||
             !a.index || a.index > module->callable_type_count ||
@@ -1636,7 +1637,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             code->parameter_count != 2 || a.other != code->parameters[0] || a.source != code->parameters[1]) return false;
         const XrRbcCallableType *signature = &module->callable_types[a.index - 1];
         const XrRbcFunctionCallableParameters parameters = module->function_callable_parameters[function - module->functions];
-        const XrRbcValueAccess cleanup = {.operation=XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR,
+        const XrRbcValueAccess cleanup = {.operation=a.operation == XR_RBC_VALUE_GUARDED_I64_READ_CALL ?
+            XR_RBC_VALUE_CLEANUP_CLASS_READ_RELEASE : XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR,
             .source=a.other,.other=a.count,.index=a.first};
         if (a.operation == XR_RBC_VALUE_GUARDED_UNIT_CALL) {
             if (a.result || a.window || signature->parameter_count || !rbc_callable_unit_result(signature)) return false;
@@ -1653,7 +1655,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !(signature->flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature->error_type &&
             parameters.count == 1 && parameters.rows && parameters.rows[0].parameter == 1 &&
             parameters.rows[0].contract.mode == XR_PARAM_READ && !parameters.rows[0].contract.escaping &&
-            rbc_value_class_bool_clear_valid(module, code, cleanup);
+            rbc_value_class_release_valid(module, code, cleanup);
     }
     case XR_RBC_VALUE_FUNCTION_NEW: case XR_RBC_VALUE_FUNCTION_CALL:
     case XR_RBC_VALUE_FUNCTION_ALIAS: case XR_RBC_VALUE_FUNCTION_SCOPE_EXIT:
@@ -2719,8 +2721,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     }
     case XR_RBC_VALUE_CLASS_ATOMIC_I64_RMW:
         return rbc_value_class_atomic_rmw_valid(module, code, function, a);
-    case XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR:
-        return rbc_value_class_bool_clear_valid(module, code, a);
+    case XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR: case XR_RBC_VALUE_CLEANUP_CLASS_READ_RELEASE:
+        return rbc_value_class_release_valid(module, code, a);
     case XR_RBC_VALUE_RECORD_NEW: case XR_RBC_VALUE_RECORD_FIELD: case XR_RBC_VALUE_CLASS_NEW: case XR_RBC_VALUE_CLASS_FIELD:
     case XR_RBC_VALUE_CLASS_REFERENCE_CLEAR:
     case XR_RBC_VALUE_CLASS_SCALAR_WRITE: case XR_RBC_VALUE_CLASS_STRING_WRITE:

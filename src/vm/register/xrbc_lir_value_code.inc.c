@@ -745,7 +745,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         break;
     case XR_LIR_GUARDED_UNIT_CALL: case XR_LIR_GUARDED_I64_CALL: {
         XrLirInstructionView cleanup;
-        if (!xr_lir_class_bool_cleanup(c->input, i->callee, &cleanup))
+        if (!xr_lir_class_guard_cleanup(c->input, i->callee, i->op == XR_LIR_GUARDED_I64_CALL, &cleanup))
             return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "guarded callback lost its registered release");
         access.operation = XR_RBC_VALUE_GUARDED_UNIT_CALL;
         access.index = rbc_lir_callable_ordinal(c, rbc_lir_value_type(c, i->operands[0])) + 1;
@@ -753,7 +753,8 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.count = (uint32_t)(cleanup.bits >> 32);
         access.window = 0;
         if (i->op == XR_LIR_GUARDED_I64_CALL) {
-            access.operation = XR_RBC_VALUE_GUARDED_I64_CALL;
+            access.operation = cleanup.op == XR_LIR_CLEANUP_CLASS_READ_RELEASE ? XR_RBC_VALUE_GUARDED_I64_READ_CALL
+                : XR_RBC_VALUE_GUARDED_I64_CALL;
             if (!rbc_lir_value_arguments(c, i->operands + 2, 1, &access.window)) return false;
         }
         break;
@@ -1460,8 +1461,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.first = xr_lir_class_rmw_order(i->bits);
         access.count = xr_lir_class_rmw_subtract(i->bits);
         break;
-    case XR_LIR_CLEANUP_CLASS_BOOL_CLEAR:
-        access.operation=XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR;
+    case XR_LIR_CLEANUP_CLASS_BOOL_CLEAR: case XR_LIR_CLEANUP_CLASS_READ_RELEASE:
+        access.operation = i->op == XR_LIR_CLEANUP_CLASS_READ_RELEASE ? XR_RBC_VALUE_CLEANUP_CLASS_READ_RELEASE
+            : XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR;
         access.index=(uint32_t)i->bits; access.other=(uint32_t)(i->bits >> 32);
         break;
     case XR_LIR_CLASS_SCALAR_WRITE:
@@ -1522,8 +1524,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_CALL:
         {
             XrLirInstructionView leaf;
-            if (xr_lir_class_bool_cleanup(c->input, i->callee, &leaf)) {
-                access.operation = XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR;
+            if (xr_lir_class_guard_cleanup(c->input, i->callee, true, &leaf)) {
+                access.operation = leaf.op == XR_LIR_CLEANUP_CLASS_READ_RELEASE ? XR_RBC_VALUE_CLEANUP_CLASS_READ_RELEASE
+                    : XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR;
                 access.index = (uint32_t)leaf.bits;
                 access.other = (uint32_t)(leaf.bits >> 32);
                 break;

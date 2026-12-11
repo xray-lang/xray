@@ -270,7 +270,7 @@ static bool rbc_value_class_atomic_rmw_valid(const XrRbcModule *module, const Xr
     return field && field <= image->type_count && image->types[field - 1].kind == XRT_VALUE_ATOMIC_I64;
 }
 
-static bool rbc_value_class_bool_clear_valid(const XrRbcModule *module, const XrRbcValueCode *code,
+static bool rbc_value_class_release_valid(const XrRbcModule *module, const XrRbcValueCode *code,
     XrRbcValueAccess access) {
     if (access.result) return false;
     const XrLirValueHome *receiver = rbc_class_read_receiver(module, code, access.source);
@@ -278,7 +278,9 @@ static bool rbc_value_class_bool_clear_valid(const XrRbcModule *module, const Xr
     const XrtValueImage *image = xr_rbc_module_value_image(module);
     uint32_t type = access.other ? rbc_immutable_class_field(image, receiver->type, access.other - 1) : receiver->type;
     uint32_t field = rbc_immutable_class_field(image, type, access.index);
-    return field && field <= image->type_count && image->types[field - 1].kind == XRT_VALUE_ATOMIC_BOOL;
+    bool counted = access.operation == XR_RBC_VALUE_CLEANUP_CLASS_READ_RELEASE;
+    return (!counted || xr_atomic_i64_lock_free()) && field && field <= image->type_count &&
+        image->types[field - 1].kind == (counted ? XRT_VALUE_ATOMIC_I64 : XRT_VALUE_ATOMIC_BOOL);
 }
 
 static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,

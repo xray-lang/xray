@@ -151,5 +151,16 @@
     "c_count": {
       "if (xrt_native_sleep_guard_park(": 2
     }
+  },
+  "read_claim": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "3"
+    },
+    "stdout": "2\n3\n1\nread failed\n1\n42\n0\n40\n0\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_guarded_i64_start_caller(": 1
+    }
   }
 }

@@ -187,7 +187,7 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         const XrLirInstructionView *owner = xr_lir_internal_value_definition(f, op->operands[0]);
         return owner && owner->op == XR_LIR_GO;
     }
-    case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_CLEANUP_CLASS_BOOL_CLEAR: return f->cleanup_owner != 0;
+    case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_CLEANUP_CLASS_BOOL_CLEAR: case XR_LIR_CLEANUP_CLASS_READ_RELEASE: return f->cleanup_owner != 0;
     case XR_LIR_ITERATOR_CLOSE:
         return lir_iterator_closer(m, (uint32_t)(f - m->functions) + 1) && lir_iterator_close_silent(m);
     case XR_LIR_LITERAL_ADDR:
@@ -521,7 +521,7 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
             const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, call->callee);
             if (phase != BODY || *frontier != call->callee || !registration || registration->frontier ||
                 registration->capture_count != 1 || registration->captures[0] != call->operands[1] ||
-                !xr_lir_class_bool_cleanup(m, call->callee, NULL)) return false;
+                !xr_lir_class_guard_cleanup(m, call->callee, call->op == XR_LIR_GUARDED_I64_CALL, NULL)) return false;
             continue;
         }
         if (call->op != XR_LIR_CALL || !m->functions[call->callee - 1].cleanup_owner) {
@@ -602,7 +602,7 @@ static bool lir_class_bool_cleanup_chain(const XrLirModule *m, uint32_t owner, u
     uint32_t remaining = m->functions[owner - 1].block_count;
     while (frontier) {
         const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, frontier);
-        if (!remaining-- || !registration || !xr_lir_class_bool_cleanup(m, frontier, NULL)) return false;
+        if (!remaining-- || !registration || !xr_lir_class_guard_cleanup(m, frontier, false, NULL)) return false;
         frontier = registration->frontier;
     }
     return true;

@@ -2894,7 +2894,7 @@ static bool lower_guarded_call(const Lower *c, const XrXirFunction *f, const XrX
         f->parameter_count != 2 || op->immediate != 1 || !frontier ||
         xr_xir_function_parameter_escaping(f, 1) ||
         xr_xir_cleanup_frontier(f, frontier, &parent, &handler) != XR_XIR_OK || parent || handler ||
-        !lower_class_bool_cleanup_chain(c, f, frontier)) return false;
+        !lower_class_release_chain(c, f, frontier, op->type == XR_XIR_I64)) return false;
     const XrXirTypeNode *callable = xr_xir_type_node(c->source->types, f->parameters[1]);
     return callable && callable->kind == XR_XIR_TYPE_CALLABLE &&
         !(callable->flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST)) &&
@@ -4458,7 +4458,8 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             return lower_unsupported(c, "function parameter type");
     }
     uint64_t cleanup_path;
-    if (lower_class_bool_cleanup(c, f, &cleanup_path)) return true;
+    bool counted;
+    if (lower_class_guard_cleanup(c, f, &cleanup_path, &counted)) return true;
     const XrXirSourceDebugView *debug = xr_xir_compile_source_snapshot_debug(c->request->snapshot);
     uint32_t origin = UINT32_MAX;
     if (xr_xir_compile_specialization_origin(c->request->closed, function, &origin) != XR_XIR_OK ||
@@ -8841,13 +8842,15 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming, XrLirF
         return lower_parallel_range_body(c, c->functions[index], plan_batch);
     if (!c->source->functions[index].block_count) return lower_host_function(c, index);
     uint64_t cleanup_path;
-    if (lower_class_bool_cleanup(c, &c->source->functions[index], &cleanup_path)) {
+    bool counted;
+    if (lower_class_guard_cleanup(c, &c->source->functions[index], &cleanup_path, &counted)) {
         if (consuming) return lower_unsupported(c, "consuming Class cleanup receiver");
         XrLirFunction function = c->functions[index];
         XrLirBlock block;
         XrLirValue receiver;
         c->instruction = 0;
-        XrLirInstruction clear = {.op=XR_LIR_CLEANUP_CLASS_BOOL_CLEAR,.type=XR_LIR_UNIT,
+        XrLirInstruction clear = {.op=counted ? XR_LIR_CLEANUP_CLASS_READ_RELEASE : XR_LIR_CLEANUP_CLASS_BOOL_CLEAR,
+            .type=XR_LIR_UNIT,
             .operands=&receiver,.operand_count=1,.bits=cleanup_path,.source=lower_source(c)};
         XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.source=clear.source};
         return lower_build(c, xr_lir_define_function(c->module, function)) &&

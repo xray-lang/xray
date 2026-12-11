@@ -444,7 +444,7 @@ typedef struct XrLirInstructionView {
 } XrLirInstructionView;
 
 /* This verified helper is a complete nonallocating lexical cleanup. */
-XR_FUNC bool xr_lir_class_bool_cleanup(const XrLirModule *, uint32_t function, XrLirInstructionView *);
+XR_FUNC bool xr_lir_class_guard_cleanup(const XrLirModule *, uint32_t function, bool allow_counted, XrLirInstructionView *);
 
 static inline bool xr_lir_task_timeout(XrLirOp op) {
     return op == XR_LIR_TASK_TIMEOUT_UNIT || op == XR_LIR_TASK_TIMEOUT_I64 || op == XR_LIR_TASK_TIMEOUT_ERROR;
