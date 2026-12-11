@@ -519,7 +519,7 @@ static XrtManagedStatus watch_make(XrtChannelSelection *s, XrtScheduler *cache, 
         }
         XrtChannelWait *w = node;
         *w = (XrtChannelWait){.endpoint=end, .watching=!arm, .cache=cache,
-            .wake={.ready=watch_fire, .lease={.context=watch, .drop=watch_release}}};
+            .wake={.ready=watch_fire, .context=watch, .drop=watch_release}};
         if (arm) {
             w->offer = watch; w->ordinal = i - s->unique; w->value = arm->value;
         }
@@ -630,7 +630,7 @@ XR_FUNC XrtTaskWait xrt_channel_park_wait(XrtParkRevoke revoke, const void *cont
     if (revoke == held_revoke) {
         const ChannelHeld *h = context;
         if (h->wait.endpoint) *origin = h->wait.endpoint->queue->origin;
-        return h->sending ? XRT_WAIT_SEND : XRT_WAIT_RECEIVE;
+        return h->wait.sending ? XRT_WAIT_SEND : XRT_WAIT_RECEIVE;
     }
     if (revoke == parked_receive_revoke) {
         const XrtChannelWait *wait = context;

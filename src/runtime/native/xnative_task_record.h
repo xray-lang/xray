@@ -33,6 +33,9 @@ struct XrtTaskWatch {
     void (*notify)(XrtScheduler *, XrtTask *, XrtTaskWatch *);
     void *context;
 };
+/* What a spawn asks for. The record keeps the site and the traits; the
+ * entry, its context and its arguments start the task and last only until
+ * its first step ends. */
 typedef struct TaskStart {
     XrtTaskEntry worker;
     XrtNativeTaskWorker leaf;
@@ -40,101 +43,157 @@ typedef struct TaskStart {
     XrtNativeTaskOwnedStart owned;
     XrtTaskFrameDrop drop_context;
     void *context;
-    /* The worker's static name for diagnostics, NULL when it has none. It
-     * is set before the task is published and never changes. */
+    /* An owned start whose context the record copies into its start
+     * storage: copy_bytes bytes from copy, the context copy_offset bytes in.
+     * The drop then releases what the copy holds and frees nothing. */
+    const void *copy;
+    uint32_t copy_bytes, copy_offset;
     const char *name;
     uint32_t worker_id, source_id, name_length;
-    /* The end of the program cancels a background task instead of waiting
-     * for it. Spelled go(background), or inherited from the spawning task. */
-    bool background;
-    /* Every step runs on one thread of its own. Spelled go(pinned). */
-    bool pinned;
-    /* The body of a Thread: pinned, never background, never suspended, and
-     * started with no TaskLocal binding. Its completion wakes joiners. */
-    bool thread;
+    bool background, pinned, thread;
 } TaskStart;
+/* Which entry starts the task; NONE for a promise, which never runs. */
+typedef enum TaskEntryKind {
+    TASK_ENTRY_NONE, TASK_ENTRY_WORKER, TASK_ENTRY_OWNED, TASK_ENTRY_NATIVE, TASK_ENTRY_LEAF
+} TaskEntryKind;
+#define XRT_TASK_INLINE_ARGUMENTS 6u
+/* Bytes of start storage a record holds: the copied arguments, or an owned
+ * start's copied context. */
+#define XRT_TASK_START_BYTES (XRT_TASK_INLINE_ARGUMENTS * sizeof(int64_t))
+/* What starts a task. It shares the record's place with the step, which
+ * the first step's end writes once the entry is spent: spawn arguments
+ * last only for the first turn, and the start context is dropped there. */
+typedef struct TaskEntry {
+    union {
+        XrtTaskEntry worker;
+        XrtNativeTaskOwnedStart owned;
+        XrtNativeTaskStart native;
+        XrtNativeTaskWorker leaf;
+    } function;
+    void *context;
+    XrtTaskFrameDrop drop_context;
+    /* The copied arguments inline, or in a block of their own past
+     * XRT_TASK_INLINE_ARGUMENTS; or the copied context of an owned start. */
+    union {
+        int64_t words[XRT_TASK_INLINE_ARGUMENTS];
+        int64_t *spilled;
+    } storage;
+} TaskEntry;
+_Static_assert(sizeof(TaskEntry) <= sizeof(XrtTaskStep), "a task's entry fits in the place of its step");
+/* The parts of a record that most tasks never use, made by their first use
+ * and kept until the record is destroyed; the pointer to it never changes
+ * once set. Each field keeps the rule it would have in the record: the
+ * waiter list to waiters_locked, the failure to the runner until DONE is
+ * published, the scope and its member links to the scheduler lock. */
+typedef struct XrtTaskCold {
+    /* Tasks parked until this one finishes, linked through their next and
+     * wait_previous under waiters_locked. Once the state is DONE nothing joins
+     * the list; the completion empties it and wakes each waiter at the epoch
+     * it parked with, wait_epoch. The first waiter makes the block. */
+    XrtTask *waiting_first, *waiting_last;
+    xr_lock_t waiters_locked;
+    /* The failure a failed step left, which the result points to. */
+    XrtExecutionFailure failure;
+    /* The lexical scope the task is a member of, and its links among the
+     * scope's members. */
+    XrtTaskScope *scope;
+    XrtTask *member_next, **member_link;
+} XrtTaskCold;
+/* A task's record holds what a parked task needs: its state, scheduling
+ * links, wakeup word and continuation, and the site that diagnostics name.
+ * The rest is made on first use, in its cold block. */
 struct XrtTask {
     /* A promise changes it under the scheduler lock; a task's runner changes
      * it without, and so do the wakeups that queue it. A walk of the slabs
      * reads it at any time, so a reused record keeps it; everything after it
      * starts afresh. */
     _Atomic(TaskState) state;
+    /* Numbers tasks in creation order for diagnostics only. */
+    uint32_t id;
     XrtScheduler *scheduler;
     XrtTask *dependency;
-    /* Tasks parked until this one finishes, linked through their next and
-     * wait_previous under waiters_locked. Once the state is DONE nothing joins
-     * the list; the completion empties it and wakes each waiter at the epoch
-     * it parked with, wait_epoch. */
-    XrtTask *waiting_first, *waiting_last, *wait_previous;
-    xr_lock_t waiters_locked;
+    /* While parked on its dependency, the task's links in that task's waiter
+     * list and the epoch it parked with; see XrtTaskCold. */
+    XrtTask *wait_previous;
     uint64_t wait_epoch;
     /* Terminal tasks have left every ready and dependency queue. */
     union { XrtTask *next; uint32_t completion_order; };
-    /* Numbers tasks in creation order for diagnostics only. */
-    uint32_t id;
+    /* The private wakeup word: see XRT_PARK_IDLE. The running task writes
+     * the revocation of its registration before it arms the word. */
+    _Atomic(uint64_t) park;
+    union {
+        struct { XrtParkRevoke park_revoke; void *park_context; };
+        /* A promise never parks, so its private registration takes the
+         * place of the park revocation. Resolution consumes the revoke
+         * context before publishing an outcome. */
+        struct {
+            XrtTaskFrameDrop revoke;
+            union { void *context; bool timeout_expired; };
+        } promise;
+    };
+    XrtTask *foreign_release_next;
+    /* The task's held channel waiter, made by its first blocking i64
+     * operation and kept until the record is destroyed. */
+    void *held;
+    XrtTaskHandle cancel_scope;
+    XrtTaskWatch *watches;
+    XrtTaskBinding *bindings;
+    /* frame_root is the task's own chain, or the root's, which a compiled
+     * root continuation borrows: a failure unwinds it only down to where the
+     * root stood, and the record never destroys it. */
+    XrtManagedRoot *frame_root;
+    /* Published once with release by whichever use comes first; see
+     * task_cold. */
+    XrtTaskCold *_Atomic cold;
+    /* The worker's static name for diagnostics, NULL when it has none. It
+     * is set before the task is published and never changes; so are the
+     * source and worker numbers and the traits below. */
+    const char *name;
+    /* entered tells which is live: the entry until the first step ends,
+     * the step after. A promise and a root continuation are born entered. */
+    union { XrtTaskStep step; TaskEntry entry; };
     /* Language handles. The task's references are its pins, one while any
      * handle remains and one until its run finishes; whoever drops the last
      * reference retires it, so the record is destroyed exactly once. */
     _Atomic(uint32_t) owners, refs;
-    uint32_t argument_count;
+    uint32_t cancel_source, source_id, worker_id;
+    uint16_t name_length, argument_count;
     _Atomic(bool) started;
     /* TASK_LIFE_* bits: see task_watch. */
     _Atomic(uint8_t) life;
     /* Set by whoever takes the result, possibly on another runner. */
     _Atomic(bool) observed;
-    bool cancel_delivered, cancel_resume, private_event, unwinding_cancel;
-    /* Counted in foreground_started at its spawn, so its finish counts too. */
-    bool foreground;
     /* Written under the scheduler lock; the running task tests it without. */
     _Atomic(bool) cancel_requested;
-    bool native_cancel_mask;
+    bool cancel_delivered, cancel_resume, unwinding_cancel, native_cancel_mask;
     /* Set by a channel operation that completed after the budget ran out:
      * the step parked only to go to the back of the queue. */
     bool yielded;
     /* Runtime operations that completed at once left in this step. */
     uint8_t budget;
-    uint32_t cancel_source;
-    /* The private wakeup word: see XRT_PARK_IDLE. The running task writes
-     * the revocation of its registration before it arms the word. */
-    _Atomic(uint64_t) park;
-    XrtTask *foreign_release_next;
-    XrtParkRevoke park_revoke;
-    void *park_context;
-    /* The task's held channel waiter, made by its first blocking i64
-     * operation and kept until the record is destroyed. */
-    void *held;
-    XrtTaskHandle cancel_scope;
-    XrtTaskScope *scope;
-    XrtTaskWatch *watches;
-    XrtTaskBinding *bindings;
-    /* A private event promise cannot also be a lexical GO member. */
-    union {
-        struct { XrtTask *next, **link; } member;
-        struct {
-            XrtTaskFrameDrop revoke;
-            /* Resolution consumes the revoke context before publishing an outcome. */
-            union { void *context; bool timeout_expired; };
-        } promise;
-    } registration;
-    bool isolated_scalar, affinity_main, own_frame_root, parallel_atomic;
+    bool own_frame_root, entered;
+    /* A TaskEntryKind. */
+    uint8_t entry_kind;
+    /* Traits written before the task is published and only read after, so
+     * they share their bytes. A private event promise cannot also be a
+     * lexical GO member. */
+    bool private_event : 1, isolated_scalar : 1, affinity_main : 1, parallel_atomic : 1;
+    /* Counted in foreground_started at its spawn, so its finish counts too. */
+    bool foreground : 1;
     /* Continues the root on any worker: it is in the main domain and hands
-     * the root's bindings back when it ends. */
-    bool root_continuation;
-    /* frame_root is the root's own chain, which a compiled root continuation
-     * borrows: a failure unwinds it only down to where the root stood, and
-     * the record never destroys it. */
-    bool borrowed_frame_root;
-    XrtManagedRoot *frame_root;
-    TaskStart start;
-    /* The copied arguments: inline after the record, or in their own block
-     * past XRT_TASK_INLINE_ARGUMENTS. */
-    int64_t *arguments;
-    XrtTaskStep step;
-    XrtExecutionFailure failure;
+     * the root's bindings back when it ends. Its frame_root is borrowed. */
+    bool root_continuation : 1, borrowed_frame_root : 1;
+    /* The end of the program cancels a background task instead of waiting
+     * for it. Spelled go(background), or inherited from the spawning task. */
+    bool background : 1;
+    /* Every step runs on one thread of its own. Spelled go(pinned). */
+    bool pinned : 1;
+    /* The body of a Thread: pinned, never background, never suspended, and
+     * started with no TaskLocal binding. Its completion wakes joiners. */
+    bool thread : 1;
 };
-#define XRT_TASK_INLINE_ARGUMENTS 6u
 /* Every record has the same size, so any free record serves any task. */
-#define XRT_TASK_RECORD_BYTES (sizeof(XrtTask) + XRT_TASK_INLINE_ARGUMENTS * sizeof(int64_t))
+#define XRT_TASK_RECORD_BYTES sizeof(XrtTask)
 /* Records are made a slab at a time and released with the scheduler. A
  * slab is parked memory: each record is charged while a task uses it. A
  * slab holds as many records as fit in 16 KiB, a size class of common
@@ -163,14 +222,21 @@ static inline XrtTask *xrt_task_slab_record(XrtTaskSlab *slab, uint32_t at) {
  * for the completion, so it must be published under the lock. A runner
  * finishes an unwatched task with one compare-and-swap from zero to DONE. */
 enum { TASK_LIFE_DONE = 1u, TASK_LIFE_WATCHED = 2u };
-_Static_assert(_Alignof(XrtTask) >= _Alignof(int64_t),
-    "Copied task arguments follow the aligned task header");
+_Static_assert(_Alignof(XrtTask) <= _Alignof(XrMaxAlignment) && _Alignof(TaskEntry) >= _Alignof(int64_t),
+    "slab records and their copied arguments stay aligned");
 
 /* A pin keeps a task's record, and its result, alive. Pinning needs a
  * reference already held, by a handle, a pin or the run; dropping the last
  * reference retires the task, reporting a failure nobody observed. */
 XR_FUNC XrtManagedStatus xrt_sched_pin(XrtTask *);
 XR_FUNC void xrt_sched_unpin(XrtScheduler *, XrtTask *);
+/* Spawns an owned start whose context the record copies: bytes bytes from
+ * copy, at most XRT_TASK_START_BYTES, with the context offset bytes in. The
+ * drop releases what the copy holds and frees nothing. On failure nothing
+ * was copied, and the caller still owns what copy holds. */
+XR_FUNC XrtManagedStatus xrt_sched_spawn_owned_copy(XrtScheduler *, XrtNativeTaskOwnedStart worker,
+    const void *copy, uint32_t bytes, uint32_t offset, XrtTaskFrameDrop drop, uint32_t source, const char *name,
+    uint32_t name_length, XrtTaskScope *scope, bool main, XrtTaskHandle *empty);
 /* Frees a held channel waiter that no queue links: a task's when its record
  * is destroyed, the root's when the scheduler is. */
 XR_FUNC void xrt_channel_held_free(XrtScheduler *, void *held);

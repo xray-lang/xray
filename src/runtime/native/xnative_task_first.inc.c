@@ -35,8 +35,8 @@ static bool aggregate_abandoned(XrtScheduler *s, XrtTaskHandle id, XrtTaskFrameD
         xrt_sched_on_wait_cancel(s,id,revoke,context);
         return false;
     }
-    promise->registration.promise.revoke = NULL;
-    promise->registration.promise.context = NULL;
+    promise->promise.revoke = NULL;
+    promise->promise.context = NULL;
     if (promise->owners) xrt_sched_close_wait(s,id);
     return true;
 }
@@ -60,18 +60,14 @@ static void race_cancel_rest(XrtScheduler *s, const XrtArrayBacking *array,
 static void aggregate_publish_selected(XrtScheduler *s, XrtTask *promise, XrtTask *winner,
     const XrtArrayBacking *array, uint32_t source) {
     promise->state = TASK_RESOLVING;
-    promise->registration.promise.revoke = NULL;
-    promise->registration.promise.context = NULL;
+    promise->promise.revoke = NULL;
+    promise->promise.context = NULL;
     XrtTaskResult result = winner->step.result;
-    XrtManagedStatus status = promise_copy_result(promise,&result);
+    XrtManagedStatus status = promise_copy_result(s,promise,&result);
     if (status == XRT_MANAGED_OK) {
         winner->observed = true;
         race_cancel_rest(s,array,winner,source);
-    } else {
-        promise->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
-            .detail.value={.status=xrt_managed_value_status(status),.source_id=source}};
-        result = xrt_task_failure_result(&promise->failure);
-    }
+    } else result = promise_failure(s,promise,status,source);
     promise->step.result = result;
     finish(s,promise);
 }

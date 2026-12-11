@@ -55,13 +55,17 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStar
     return xrt_native_task_spawn_owned(worker, box, drop_channel_worker_arguments, site,NULL,0);
 }
 
+/* The owner of a worker's tagged arguments, which follow it. */
 typedef struct ChannelTaskArguments {
-    XrtScheduler *scheduler;
-    XrtBillingOwner *billing;
-    size_t bytes;
-    _Alignas(XrtTaskArgument) uint32_t initialized;
-    bool atomic;
+    _Alignas(XrtTaskArgument) XrtScheduler *scheduler;
+    uint32_t initialized;
+    /* The block's size, or zero while the task record holds the owner and
+     * its arguments in its start storage and frees that itself. */
+    uint32_t bytes : 31;
+    uint32_t atomic : 1;
 } ChannelTaskArguments;
+_Static_assert(sizeof(ChannelTaskArguments) % _Alignof(XrtTaskArgument) == 0,
+    "tagged arguments follow their aligned owner");
 typedef struct AtomicTaskArguments {
     XrtNativeTaskOwnedStart entry;
     XrtSourceMap map;
@@ -85,7 +89,7 @@ static XrtTaskStep enter_atomic_task(void *context) {
     ChannelTaskArguments *owner = (ChannelTaskArguments *)values - 1;
     AtomicTaskArguments *atomic = (AtomicTaskArguments *)(values + owner->initialized);
     AtomicTaskCall call = {.entry=atomic->entry,.arguments=values};
-    if (xrt_execution_atomic_step(&call.values,owner->billing,&atomic->map,run_atomic_task,&call,&atomic->failure))
+    if (xrt_execution_atomic_step(&call.values,owner->scheduler->billing,&atomic->map,run_atomic_task,&call,&atomic->failure))
         return call.step;
     return (XrtTaskStep){.result=xrt_task_failure_result(&atomic->failure)};
 }
@@ -111,7 +115,7 @@ static void drop_task_arguments(void *context) {
             XR_CHECK(status == XRT_MANAGED_OK, "a Task argument releases the owner it retained");
         } else if (values[i].kind != XRT_TASK_ARGUMENT_I64) xrt_managed_drop(values[i].as.managed);
     }
-    xrt_managed_metadata_free(owner->billing,owner,owner->bytes);
+    if (owner->bytes) xrt_managed_metadata_free(owner->scheduler->billing,owner,owner->bytes);
 }
 
 static bool task_managed_argument_matches(XrtTaskArgument value) {
@@ -150,11 +154,16 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
     XrtScheduler *s = xrt_execution_tasks();
     XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
     size_t bytes = overhead + count * sizeof(XrtTaskArgument);
-    void *memory = NULL;
-    if (status == XRT_MANAGED_OK) status = xrt_managed_metadata_allocate(s->billing,bytes,&memory);
+    if (bytes > INT32_MAX) xrt_native_managed_failure(XRT_MANAGED_OVERFLOW,source);
+    /* A few arguments ride in the task record's start storage: no block per
+     * spawn, and none left freed behind each task while many are queued. */
+    bool held = route != ARGUMENT_ATOMIC && bytes <= XRT_TASK_START_BYTES;
+    union { ChannelTaskArguments owner; unsigned char storage[XRT_TASK_START_BYTES]; } local;
+    void *memory = held ? &local : NULL;
+    if (status == XRT_MANAGED_OK && !held) status = xrt_managed_metadata_allocate(s->billing,bytes,&memory);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
     ChannelTaskArguments *owner = memory;
-    *owner = (ChannelTaskArguments){.scheduler=s,.billing=s->billing,.bytes=bytes};
+    *owner = (ChannelTaskArguments){.scheduler=s,.bytes=held ? 0u : (uint32_t)bytes};
     XrtTaskArgument *values = (XrtTaskArgument *)(owner + 1);
     for (uint32_t i = 0; i < count; ++i) {
         XrtTaskArgument value = borrowed[i];
@@ -200,7 +209,11 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
         }
     }
     XrtTaskHandle task = 0;
-    status = route == ARGUMENT_MAIN ?
+    if (held) {
+        status = xrt_sched_spawn_owned_copy(s,worker,owner,(uint32_t)bytes,(uint32_t)sizeof(*owner),drop_task_arguments,
+            site,name,name_length,scope,route == ARGUMENT_MAIN,&task);
+        if (status != XRT_MANAGED_OK) drop_task_arguments(values);
+    } else status = route == ARGUMENT_MAIN ?
         xrt_sched_spawn_main_owned(s,worker,values,drop_task_arguments,0,site,name,name_length,scope,&task) :
         xrt_sched_spawn_owned(s,worker,values,drop_task_arguments,0,site,name,name_length,scope,&task);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
