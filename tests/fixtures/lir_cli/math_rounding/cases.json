@@ -32,6 +32,11 @@
     "stdout": "{\"case\":\"transcendental-parity\",\"outcome\":\"value\",\"value\":true,\"error\":null,\"effects\":{}}\n-0.0\n-0.0\n5.0\nnan\ninf\n",
     "stderr": ""
   },
+  "slice_math": {
+    "exit": 0,
+    "stdout": "13.0\n",
+    "stderr": ""
+  },
   "float_sqrt": {
     "exit": 0,
     "stdout": "5.0\n9.0\n-0.0\nnan\ninf\n",

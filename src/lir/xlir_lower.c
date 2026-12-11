@@ -135,7 +135,8 @@ typedef struct Lower {
     XrLirFunction *consuming;
     uint8_t **consumed;
     XrLirFunction *nullable_equal; /* Indexed by the checked nullable type's constructed ordinal. */
-    XrLirFunction math_lerp, math_sqrt;
+    XrLirFunction math_lerp;
+    XrLirFunction math_externals[XR_LIR_EXTERN_MATH_RANDOM_INT + 1];
     XrXirType json_scalar_array_element[XR_XIR_JSON_ARM_COUNT];
     XrLirFunction json_scalar_array[XR_XIR_JSON_ARM_COUNT];
     XrLirType json_scalar_map_type[XR_XIR_JSON_ARM_COUNT];
@@ -5945,8 +5946,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         for (uint32_t a = 0; a < operand_count; ++a)
             if (!lower_value(f, f->source->operands[op->args[0] + a], &args[a])) return false;
         if (operation == XR_LIR_CALL) {
-            XrLirFunction target = {0};
-            if (!lower_math_declare_external(c, XR_LIR_EXTERN_MATH_SQRT, &target)) return false;
+            XrLirFunction target = c->math_externals[XR_LIR_EXTERN_MATH_SQRT];
             XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_F64, .callee=target,
                 .operands=args, .operand_count=operand_count, .source=lower_source(c)};
             return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[result]));
@@ -9370,8 +9370,13 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         if (!c.active[f]) continue;
         const XrXirFunction *function = &source->functions[f];
         LowerFunction context = {.owner=&c, .source=function};
+        XrLirExternKind math_kind = lower_math_external_kind(lower_math_native_id(&c, f));
+        if (math_kind != XR_LIR_EXTERN_NONE) good = lower_math_declare_external(&c, math_kind);
         for (uint32_t i = 0; good && i < function->instruction_count; ++i) {
             const XrXirInstruction *op = &function->instructions[i];
+            if (op->op == XR_XIR_CALL_INTRINSIC && lower_intrinsic_operation(op) == XR_LIR_CALL)
+                good = lower_math_declare_external(&c, XR_LIR_EXTERN_MATH_SQRT);
+            if (!good) break;
             XrXirType optional = lower_nullable_equality_type(&context, op);
             if (optional != XR_XIR_UNIT) good = lower_define_nullable_equality(&c, optional);
         }
