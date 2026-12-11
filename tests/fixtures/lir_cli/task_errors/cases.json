@@ -1,4 +1,7 @@
 {
+  "direct_string_error": {"exit": 0, "stdout": "first-1\nlast-2\nmissing\nnormal\nlast-2\nfirst-1\nlast-2\nmissing\nnormal\nlast-2\ntrue\n", "stderr": ""},
+  "direct_zero_arg_error": {"exit": 0, "stdout": "zero\nround-1\nround-2\n", "stderr": ""},
+  "unsupported_wide_step_error": {"exit": 0, "stdout": "one\ntwo\n", "stderr": "", "native_lowering_error": ":7:11: suspending call has an unsupported result or error payload"},
   "await_i64": {"exit": 0, "stdout": "42\nb failed\n", "stderr": ""},
   "await_result": {"exit": 0, "stdout": "42\nerror\n", "stderr": ""},
   "await_result_variants": {"exit": 0, "stdout": "0\nerror\nerror\nerror\n40\n", "stderr": ""},
