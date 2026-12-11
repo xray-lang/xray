@@ -229,6 +229,7 @@ tests/fixtures/lir_cli/module_state_unit_enum.out text eol=lf
 tests/fixtures/lir_cli/module_state_enum_array.out text eol=lf
 tests/fixtures/lir_cli/module_state_array_borrow.out text eol=lf
 tests/fixtures/lir_cli/module_state_byte_sender_array.out text eol=lf
+tests/fixtures/lir_cli/module_state_unrelated_main_slot.out text eol=lf
 tests/fixtures/lir_cli/module_state_string_map.out text eol=lf
 
 # Named-call source and independent stdout witnesses use the same authored bytes.
