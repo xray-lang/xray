@@ -121,6 +121,7 @@ typedef struct XrLirFunctionData {
     bool may_fail; /* Verified fact, published with the finished module. */
     bool fast; /* Runs only outside every recovery boundary. */
     bool recovered; /* A panic handler of this module can be active while it runs. */
+    bool rooted; /* Recovered, and entered only outside every recovery boundary. */
     XrLirType generator;
     uint32_t entry;
     XrLirBlockData *blocks;

@@ -1,0 +1,14 @@
+fn ratio(n: i64, d: i64) -> i64 {
+    if (n < 2) { return n / d }
+    return ratio(n - 1, d) + ratio(n - 2, d)
+}
+
+fn twice(n: i64, d: i64) -> i64 {
+    return ratio(n, d) * 2
+}
+
+try { print(twice(5, 0)) } catch panic (p) { print("caught ${p.code}") }
+print(twice(10, 1))
+try { print(ratio(6, 1)) } catch panic { print("unreachable") }
+print(ratio(3, 0))
+print("unreachable")

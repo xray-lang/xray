@@ -111,5 +111,10 @@
     "exit": 1,
     "stdout": "caught\n-1\n2\n55\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "fast_twin": {
+    "exit": 1,
+    "stdout": "caught 420\n110\n8\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
   }
 }

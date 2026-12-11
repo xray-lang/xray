@@ -506,6 +506,7 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
     f->cannot_fail = spec->cannot_fail;
     f->fast = spec->fast;
     f->recovered = spec->recovered;
+    f->rooted = spec->rooted;
     if (spec->consumed_parameter_count) {
         f->consumed_parameters = lir_copy(m, spec->consumed_parameters, spec->consumed_parameter_count,
             sizeof(*f->consumed_parameters));
@@ -1081,7 +1082,8 @@ XR_FUNC XrLirStatus xr_lir_function_view(const XrLirModule *m, XrLirFunction han
                                 f->initializer_module, f->cleanup_owner,
                                 f->consumed_parameters, f->consumed_parameter_count, f->task_name_offset,
                                 f->task_name_length, f->package_main_only, f->package_pinned, f->package_blocks,
-                                f->generator, f->cannot_fail, f->may_fail, f->fast, f->recovered};
+                                f->generator, f->cannot_fail, f->may_fail, f->fast, f->recovered,
+                                f->rooted};
     return XR_LIR_OK;
 }
 XR_FUNC XrLirStatus xr_lir_startup_entry(const XrLirModule *m, XrLirFunction *out, uint32_t *module_count) {

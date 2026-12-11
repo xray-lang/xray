@@ -3033,9 +3033,63 @@ static void failing_cleanup_escalates(void) {
     xr_lir_module_destroy(m);
 }
 
+/* A rooted function has handlers of its own and is entered only outside
+ * every recovery boundary: it may call a fast function where none of its
+ * handlers is active, and only fast code or another rooted function where
+ * none is active may call it. */
+static void rooted_calls(void) {
+    enum { OUTSIDE, INSIDE, CHECKED_CALLS_ROOTED, NOT_RECOVERED, VARIANTS };
+    for (unsigned variant = OUTSIDE; variant < VARIANTS; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction divider = fail_fact_function_in(m, "divider", false, true);
+        fail_fact_body(m, divider, XR_LIR_DIV, (XrLirFunction){0});
+        XrLirType parameter = XR_LIR_I64;
+        XrLirFunctionSpec spec = {.name = "rooted", .name_length = 6, .parameters = &parameter,
+            .parameter_count = 1, .result = XR_LIR_I64, .recovered = variant != NOT_RECOVERED, .rooted = true};
+        XrLirFunction rooted = {0};
+        OK(xr_lir_declare_function(m, &spec, &rooted));
+        OK(xr_lir_define_function(m, rooted));
+        XrLirBlock entry = test_block(m, rooted, NULL, 0);
+        OK(xr_lir_set_entry(m, rooted, entry));
+        XrLirValue input;
+        OK(xr_lir_function_parameter(m, rooted, 0, &input));
+        if (variant == INSIDE) {
+            XrLirInstruction enter = {.op = XR_LIR_RECOVERY_SET, .type = XR_LIR_UNIT, .bits = 1};
+            OK(xr_lir_emit_effect(m, entry, &enter));
+        }
+        test_return(m, entry, test_call(m, entry, divider, input));
+        if (variant == CHECKED_CALLS_ROOTED) {
+            spec = (XrLirFunctionSpec){.name = "checked", .name_length = 7, .parameters = &parameter,
+                .parameter_count = 1, .result = XR_LIR_I64, .recovered = true};
+            XrLirFunction checked = {0};
+            OK(xr_lir_declare_function(m, &spec, &checked));
+            OK(xr_lir_define_function(m, checked));
+            fail_fact_body(m, checked, XR_LIR_CALL, rooted);
+        }
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus finished = xr_lir_module_finish(m, &diagnostic);
+        static const char *const expected[VARIANTS] = {
+            [INSIDE] = "reaches a function outside every boundary",
+            [CHECKED_CALLS_ROOTED] = "reaches a function outside every boundary",
+            [NOT_RECOVERED] = "a rooted function is not a recovered one",
+        };
+        if (variant == OUTSIDE) {
+            if (finished != XR_LIR_OK) fprintf(stderr, "rooted call: %s\n", diagnostic.message);
+            CHECK(finished == XR_LIR_OK);
+        } else {
+            if (finished != XR_LIR_VERIFY_ERROR || !strstr(diagnostic.message, expected[variant]))
+                fprintf(stderr, "rooted call variant %u: %d %s\n", variant, (int)finished, diagnostic.message);
+            CHECK(finished == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, expected[variant]));
+        }
+        xr_lir_module_destroy(m);
+    }
+}
+
 int main(void) {
     function_failure_facts();
     failure_edges();
+    rooted_calls();
     callable_failure_bit();
     failing_cleanup_escalates();
     task_owner_protocol();

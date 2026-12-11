@@ -403,9 +403,13 @@ typedef struct XrLirFunctionView {
     /* A panic handler of this module can be active while the function runs:
      * every failure point takes a failure edge. */
     bool recovered;
+    /* A recovered function entered only outside every recovery boundary:
+     * where none of its own handlers is active it may call code that runs
+     * outside every boundary. */
+    bool rooted;
 } XrLirFunctionView;
 /* The Xray name of a function: its symbol without the identity prefix that
- * lowering adds and without the suffix of a consuming twin. A name the
+ * lowering adds and without the suffix of a consuming or fast twin. A name the
  * compiler made starts with '$'; the slice then leaves the '$' out and
  * internal is set, for the caller to mark it as such. */
 static inline void xr_lir_function_display_name(const XrLirFunctionView *f, const char **name, size_t *length,
@@ -418,8 +422,11 @@ static inline void xr_lir_function_display_name(const XrLirFunctionView *f, cons
         at = at > 1 && at < size && text[at] == '_' ? at + 1 : 0;
     }
     static const char consume[] = "$consume";
+    static const char fast[] = "$fast";
     size_t suffix = sizeof(consume) - 1;
     if (size - at > suffix && !memcmp(text + size - suffix, consume, suffix)) size -= suffix;
+    suffix = sizeof(fast) - 1;
+    if (size - at > suffix && !memcmp(text + size - suffix, fast, suffix)) size -= suffix;
     *internal = at < size && text[at] == '$';
     if (*internal) ++at;
     *name = text ? text + at : NULL;

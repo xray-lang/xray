@@ -478,6 +478,12 @@ static bool lower_fail_call(LowerFunction *f, uint32_t b, const XrLirInstruction
     if (!lower_fail_point_blocks(f)) return false;
     if (call->op != XR_LIR_CALL || !call->callee.id || call->callee.id > m->function_count) return false;
     const XrXirInstruction *source = &f->source->instructions[f->owner->instruction];
+    /* A callee outside every recovery boundary ends the program at a panic
+     * and leaves no status. */
+    const Lower *c = f->owner;
+    uint32_t target = source->op == XR_XIR_CALL && source->immediate >= 0 ? (uint32_t)source->immediate : UINT32_MAX;
+    if (c->recovery && target < c->source->function_count &&
+        (!c->recovered[target] || (c->fast_twins && c->fast_twins[target].id == call->callee.id))) return false;
     if (f->fail_calls == 3 && (source->op != XR_XIR_CALL || source->immediate < 0 ||
         lower_fail_suspends(f->owner, (uint32_t)source->immediate))) return false;
     const XrLirFunctionData *callee = &m->functions[call->callee.id - 1];

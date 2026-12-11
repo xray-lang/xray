@@ -32,7 +32,7 @@ static bool lower_is_error_union(const Lower *c,XrXirType type) {
 /* A function a panic handler can be active in lands each failure point on
  * its own, so a catch inside a try body is an ordinary join. */
 static bool lower_catch_recovered(const Lower *c, const XrXirFunction *f) {
-    return c->recovery && c->recovered && c->recovered[f - c->source->functions];
+    return lower_source_recovered(c, (uint32_t)(f - c->source->functions));
 }
 
 static XrXirType lower_catch_type(const Lower *c, const XrXirFunction *f, uint32_t value) {

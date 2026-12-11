@@ -54,6 +54,10 @@ typedef struct XrLirFunctionSpec {
     /* A panic handler of this module can be active while the function runs,
      * so every failure point takes a failure edge that reaches it. */
     bool recovered;
+    /* The recovered function is entered only outside every recovery
+     * boundary: where none of its own handlers is active it may call code
+     * that runs outside every boundary. */
+    bool rooted;
 } XrLirFunctionSpec;
 typedef struct XrLirEdge {
     XrLirBlock target;

@@ -121,7 +121,15 @@ typedef struct Lower {
      * every handler still ends the program where it happens. */
     bool recovery;
     uint8_t *recovered; /* per source function: a handler can be active in it */
+    /* Per source function: it has handlers of its own and is entered only
+     * outside every recovery boundary. */
+    uint8_t *rooted;
     uint8_t *cleanup_landed; /* per source function: a cleanup body that lands its own failures */
+    /* Per source function a handler can be active in: the body code outside
+     * every boundary calls, when the function has one. */
+    XrLirFunction *fast_twins;
+    uint32_t fast_twin_body; /* one plus the function whose fast twin is being lowered, or zero */
+    bool declaring_twin;
     XirViewRootResolver *pointer_roots;
     const XrXirModule *source;
     XrLirModule *module;
@@ -173,9 +181,15 @@ typedef struct Lower {
     uint8_t clock_kinds;
 } Lower;
 
-/* Whether source function F runs only outside every recovery boundary. */
+/* Whether the body of source function F being lowered can run while a
+ * handler is active. A fast twin cannot. */
+static bool lower_source_recovered(const Lower *c, uint32_t f) {
+    return c->recovery && c->recovered && c->recovered[f] && c->fast_twin_body != f + 1;
+}
+/* Whether the body of source function F being lowered runs only outside
+ * every recovery boundary. */
 static bool lower_source_fast(const Lower *c, uint32_t f) {
-    return c->fast && !(c->recovery && c->recovered && c->recovered[f]);
+    return c->fast && !lower_source_recovered(c, f);
 }
 typedef struct LowerArrayCells {
     XrLirValue *owners;
@@ -2285,7 +2299,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
                 xr_lir_fieldless_error(c->module, lower_type(c, error), NULL))))) return false;
     /* Where a panic handler can be active the call lands its other
      * failures through its error dispatch. */
-    bool recovered = c->recovery && c->recovered && c->recovered[f - c->source->functions];
+    bool recovered = lower_source_recovered(c, (uint32_t)(f - c->source->functions));
     if (lower_invoke_local_owner(c, f, call) &&
         (lower_empty_error(error) || normal->frontier || failure->frontier || (normal->panic && !recovered)))
         return false;
@@ -3706,7 +3720,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             }
             if (instruction->op == XR_XIR_SCOPE_BEGIN) {
                 XrLirScopePlan scope;
-                bool recovered = c->recovery && c->recovered && c->recovered[f - c->source->functions];
+                bool recovered = lower_source_recovered(c, (uint32_t)(f - c->source->functions));
                 const char *reason = xr_lir_scope_plan(c->source, f, b, recovered, &scope);
                 /* The join rebuilds a member error from its variant ordinal. */
                 if (!reason && scope.error != XR_XIR_NEVER && !lower_is_fieldless_nominal_enum(c, scope.error))
@@ -3759,7 +3773,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
                  * owner escalates the failure through FAIL_DOUBLE; the
                  * verifier then checks every point of that body. */
                 uint32_t body = (uint32_t)(f - c->source->functions);
-                if (cleanup_body && c->recovery && c->cleanup_landed && c->recovered[body]) {
+                if (cleanup_body && c->cleanup_landed && lower_source_recovered(c, body)) {
                     c->cleanup_landed[body] = 1;
                 } else {
                     good = lower_unsupported(c, "operation needs a panic landing with active cleanup");
@@ -3839,6 +3853,10 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
     size_t full_length = (size_t)prefix + f->name_length;
     if (consumed_count) {
         static const char suffix[] = "$consume";
+        memcpy(name + full_length, suffix, sizeof(suffix) - 1);
+        full_length += sizeof(suffix) - 1;
+    } else if (c->declaring_twin) {
+        static const char suffix[] = "$fast";
         memcpy(name + full_length, suffix, sizeof(suffix) - 1);
         full_length += sizeof(suffix) - 1;
     }
@@ -3927,7 +3945,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
                 lower_build(c, xr_lir_set_array_shape(c->module, value, &shape));
         }
     }
-    if (good && !consumed_count && c->closure_types && c->closure_types[index])
+    if (good && !consumed_count && !c->declaring_twin && c->closure_types && c->closure_types[index])
         good = lower_build(c, xr_lir_set_closure_target(c->module, *output,
             (XrLirClosureTarget){.callable=c->closure_types[index],
                 .capture_count=c->source->declarations->functions[index].capture_count, .state_capture=hidden != 0}));
@@ -5607,6 +5625,9 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     uint32_t callee_index = method ? method->callee - 1 : (uint32_t)op->immediate;
     uint32_t parameters = op->args[1] + (method ? 1u : 0u);
     XrLirFunction selected = direct ? c->functions[callee_index] : c->print;
+    if (op->op == XR_XIR_CALL && !method && lower_call_outside(f, b) && c->fast_twins &&
+        c->fast_twins[callee_index].id)
+        selected = c->fast_twins[callee_index];
     uint32_t hidden = direct && !spawn ? lower_hidden_state(c,callee_index) : 0;
     if (method && !lower_class_dispatch(f,method,op,&selected,&hidden)) return false;
     if (hidden > UINT32_MAX - parameters) return lower_unsupported(c, "module argument count");
@@ -7667,7 +7688,7 @@ static bool lower_parallel_range_body(Lower *c, XrLirFunction function, XrLirOp 
     /* Where a panic handler can be active a worker's failure is the batch's
      * status, which a failure edge returns; the result exists only on the
      * normal edge. */
-    if (c->recovery && c->recovered && c->recovered[c->function] && xr_lir_internal_status_point(operation)) {
+    if (lower_source_recovered(c, c->function) && xr_lir_internal_status_point(operation)) {
         XrLirType u8 = XR_LIR_U8;
         XrLirBlock normal, failure;
         XrLirValue status = {0}, delivered = {0};
@@ -7758,7 +7779,8 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming, XrLirF
             lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
     }
     LowerFunction f = {.owner = c, .source = &c->source->functions[index],
-        .function = status.id ? status : consuming ? c->consuming[index] : c->functions[index],
+        .function = status.id ? status : consuming ? c->consuming[index] :
+            c->fast_twin_body == index + 1 ? c->fast_twins[index] : c->functions[index],
         .consuming = consuming, .managed_append = status.id != 0};
     if (lower_automatic_test_deadline(c, index))
         c->module->functions[f.function.id - 1].test_deadline_guarded = true;
@@ -8478,6 +8500,16 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
             good = lower_declare(&c, f);
     for (uint32_t f = 0; f < source->function_count && good; ++f)
         good = lower_declare_consuming(&c, f);
+    if (good && c.recovery) {
+        uint32_t *roots = lower_alloc(&c, (size_t)c.initialization_count + 1, sizeof(*roots));
+        uint32_t root_count = 0;
+        good = roots != NULL;
+        for (uint32_t m = 0; good && m < c.initialization_count; ++m)
+            roots[root_count++] = d->modules[c.module_order[m]].initializer;
+        if (good && program_entry != UINT32_MAX) roots[root_count++] = program_entry;
+        if (good) good = lower_recovery_twins(&c, roots, root_count);
+        xr_free(roots);
+    }
     XrLirFunction entry = {0};
     XrLirFunction *test_actions = NULL;
     if (good && role_count) {
@@ -8516,6 +8548,12 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     for (uint32_t f = 0; c.checked_append_targets && good && f < source->function_count; ++f)
         if (c.checked_append_targets[f].id)
             good = lower_function_body(&c, f, false, c.checked_append_targets[f]);
+    for (uint32_t f = 0; c.fast_twins && good && f < source->function_count; ++f)
+        if (c.fast_twins[f].id) {
+            c.fast_twin_body = f + 1;
+            good = lower_function_body(&c, f, false, (XrLirFunction){0});
+            c.fast_twin_body = 0;
+        }
     if (good && (local || exporting))
         entry = c.functions[selected];
     else if (good && !entry.id)
@@ -8584,7 +8622,9 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     }
     xr_free(c.active);
     xr_free(c.recovered);
+    xr_free(c.rooted);
     xr_free(c.cleanup_landed);
+    xr_free(c.fast_twins);
     xr_free(c.queue);
     lower_modules_free(&c);
     return good ? XR_LIR_OK : (c.status == XR_LIR_OK ? XR_LIR_VERIFY_ERROR : c.status);

@@ -1253,7 +1253,7 @@ static bool lower_persistent_task(const LowerFunction *, uint32_t);
 /* Whether a panic handler can be active in this function. */
 static bool lower_task_recovered(const LowerFunction *f) {
     const Lower *c = f->owner;
-    return c->recovery && c->recovered && c->recovered[f->source - c->source->functions];
+    return lower_source_recovered(c, (uint32_t)(f->source - c->source->functions));
 }
 /* The handler whose try body constructed the Task of source instruction I,
  * or 0 when the Task lives for the whole activation. */

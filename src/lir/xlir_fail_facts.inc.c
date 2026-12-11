@@ -296,6 +296,44 @@ XR_FUNC bool xr_lir_internal_recovery_unlanded(const XrLirModule *m, XrLirSource
     return found;
 }
 
+/* For a rooted function, which blocks begin with no handler of its own
+ * active: the recovery count is zero at entry and each RECOVERY_SET gives the
+ * count relative to it. Per block: 0 zero, 1 nonzero or disagreeing, 2 not
+ * reached. Returns NULL when out of memory. */
+static uint8_t *lir_fail_root_levels(const XrLirFunctionData *f) {
+    uint32_t count = f->block_count;
+    uint8_t *level = xr_malloc(count ? count : 1);
+    uint32_t *stack = xr_malloc((count ? count : 1) * sizeof(*stack) * 2);
+    if (!level || !stack) {
+        xr_free(level);
+        xr_free(stack);
+        return NULL;
+    }
+    memset(level, 2, count);
+    uint32_t depth = 0;
+    if (f->entry && f->entry <= count) level[f->entry - 1] = 0, stack[depth++] = f->entry - 1;
+    while (depth) {
+        uint32_t b = stack[--depth];
+        uint8_t current = level[b];
+        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
+            const XrLirInstructionView *op = &f->blocks[b].instructions[i].view;
+            if (op->op == XR_LIR_RECOVERY_SET) current = op->bits != 0;
+            for (uint32_t e = 0; e < op->edge_count && e < 2; ++e) {
+                uint32_t target = op->edges[e].target;
+                if (!target || target > count) continue;
+                uint8_t *next = &level[target - 1];
+                if (*next == 2 || (*next == 0 && current)) {
+                    *next = current;
+                    /* Each block enters the stack at most twice. */
+                    stack[depth++] = target - 1;
+                }
+            }
+        }
+    }
+    xr_free(stack);
+    return level;
+}
+
 static XrLirStatus lir_fail_facts(const XrLirModule *m, uint8_t *output, XrLirDiagnostic *d) {
     uint32_t count = m->function_count;
     if (!count) return XR_LIR_OK;
@@ -313,11 +351,21 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, uint8_t *output, XrLirDi
                 "function claims it cannot fail but can reach a failure point");
             if (d) d->function = id;
         }
-        for (uint32_t b = 0; status == XR_LIR_OK && f->kind == XR_LIR_FUNCTION_DEFINITION && b < f->block_count; ++b)
+        uint8_t *levels = NULL;
+        if (status == XR_LIR_OK && f->kind == XR_LIR_FUNCTION_DEFINITION && f->rooted &&
+            !(levels = lir_fail_root_levels(f)))
+            status = lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cannot own the recovery count workspace");
+        if (status == XR_LIR_OK && f->rooted && (f->fast || !f->recovered)) {
+            status = lir_status_error(d, XR_LIR_VERIFY_ERROR, "a rooted function is not a recovered one");
+            if (d) d->function = id;
+        }
+        for (uint32_t b = 0; status == XR_LIR_OK && f->kind == XR_LIR_FUNCTION_DEFINITION && b < f->block_count; ++b) {
+            uint8_t level = levels ? levels[b] : 1;
             for (uint32_t i = 0; status == XR_LIR_OK && i < f->blocks[b].instruction_count; ++i) {
                 const XrLirInstructionView *op = &f->blocks[b].instructions[i].view;
                 XrLirCallableType signature;
                 const char *message = NULL;
+                if (op->op == XR_LIR_RECOVERY_SET && levels) level = op->bits != 0;
                 if (op->op == XR_LIR_FAIL_STATUS && i) {
                     /* Only an operation that can fail has a failure edge; a
                      * business error leaves through INVOKE instead. */
@@ -351,13 +399,19 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, uint8_t *output, XrLirDi
                     message = "a function inside a recovery boundary names a replaced error";
                 if (!message && f->recovered && lir_fail_unlanded(m, f, b + 1, fails, i))
                     message = "a failure point a panic handler can be active at has no failure edge";
+                /* A rooted function calls such code only where none of its
+                 * own handlers is active, and is itself such code. */
                 if (!message && !f->fast && op->callee && op->callee <= count &&
-                    m->functions[op->callee - 1].kind == XR_LIR_FUNCTION_DEFINITION && m->functions[op->callee - 1].fast)
+                    m->functions[op->callee - 1].kind == XR_LIR_FUNCTION_DEFINITION &&
+                    (m->functions[op->callee - 1].fast || m->functions[op->callee - 1].rooted) &&
+                    !(f->rooted && op->op == XR_LIR_CALL && level == 0))
                     message = "code inside a recovery boundary reaches a function outside every boundary";
                 if (message) {
                     status = xr_lir_internal_error(d, message, id, b + 1, i + 1, &op->source);
                 }
             }
+        }
+        xr_free(levels);
         if (output) output[id - 1] = fails[id - 1] != 0;
     }
     xr_free(workspace);

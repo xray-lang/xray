@@ -72,49 +72,166 @@ static bool lower_recovery_reach(Lower *c, uint8_t *seen, uint32_t *queue, uint3
     return true;
 }
 
+/* Whether the instructions of block B of F run with a handler of F's own
+ * active: B lies in a try body. */
+static bool lower_recovery_inside(const Lower *c, const XrXirFunction *f, uint32_t b) {
+    return f->blocks[b].panic && !lower_unreachable_panic_handler(c, f, &f->blocks[b]);
+}
+
+/* Marks in INSIDE what a handler can be active in, from the functions with
+ * handlers in SEEN: what their try bodies name, everything else they name
+ * but a direct call where none of their handlers is active, and everything
+ * those reach. A function value called there can be any function the
+ * program takes the value of. */
+static bool lower_recovery_inside_set(Lower *c, const uint8_t *seen, const uint8_t *handlers, uint8_t *inside,
+    uint32_t *queue) {
+    uint32_t count = c->source->function_count, queued = 0;
+    bool indirect = false;
+    for (uint32_t f = 0; f < count; ++f) {
+        if (!handlers[f]) continue;
+        const XrXirFunction *body = &c->source->functions[f];
+        for (uint32_t b = 0; b < body->block_count; ++b) {
+            bool active = lower_recovery_inside(c, body, b);
+            for (uint32_t i = body->blocks[b].first; i < body->blocks[b].first + body->blocks[b].count &&
+                    i < body->instruction_count; ++i) {
+                const XrXirInstruction *op = &body->instructions[i];
+                indirect |= active && (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT);
+                uint32_t callee = lower_recovery_callee(c, op);
+                if (callee == UINT32_MAX || inside[callee] || (!active && op->op == XR_XIR_CALL)) continue;
+                inside[callee] = 1;
+                queue[queued++] = callee;
+            }
+        }
+    }
+    if (!lower_recovery_reach(c, inside, queue, queued)) return false;
+    for (uint32_t f = 0; f < count && !indirect; ++f) {
+        const XrXirFunction *body = &c->source->functions[f];
+        for (uint32_t i = 0; inside[f] && i < body->instruction_count && !indirect; ++i)
+            indirect = body->instructions[i].op == XR_XIR_CALL_INDIRECT ||
+                body->instructions[i].op == XR_XIR_INVOKE_INDIRECT;
+    }
+    queued = 0;
+    for (uint32_t f = 0; indirect && f < count; ++f) {
+        const XrXirFunction *body = &c->source->functions[f];
+        for (uint32_t i = 0; seen[f] && i < body->instruction_count; ++i) {
+            const XrXirInstruction *op = &body->instructions[i];
+            uint32_t target = op->op == XR_XIR_FUNCTION_REF ? lower_recovery_callee(c, op) : UINT32_MAX;
+            if (target != UINT32_MAX && !inside[target]) inside[target] = 1, queue[queued++] = target;
+        }
+    }
+    return !queued || lower_recovery_reach(c, inside, queue, queued);
+}
+
 /* Decides, before admission, whether a program that owns its process has a
  * panic handler it can reach, and which functions a handler can be active
- * in: those with one, and everything they name. A function value called
- * there can be any function the program takes the value of. */
+ * in. A function with handlers that nothing inside a boundary reaches is
+ * rooted: it lands every failure, and where none of its own handlers is
+ * active it calls code outside every boundary. */
 static bool lower_recovery_plan(Lower *c, const uint32_t *roots, uint32_t root_count) {
     uint32_t count = c->source->function_count;
     if (!c->fast || !count) return true;
     uint8_t *seen = lower_alloc(c, count, 1);
+    uint8_t *handlers = lower_alloc(c, count, 1);
     uint32_t *queue = lower_alloc(c, count, sizeof(*queue));
     c->recovered = lower_alloc(c, count, 1);
+    c->rooted = lower_alloc(c, count, 1);
     c->cleanup_landed = lower_alloc(c, count, 1);
-    bool good = seen && queue && c->recovered && c->cleanup_landed;
+    bool good = seen && handlers && queue && c->recovered && c->rooted && c->cleanup_landed;
     uint32_t queued = 0;
     for (uint32_t r = 0; good && r < root_count; ++r)
         if (roots[r] < count && !seen[roots[r]]) seen[roots[r]] = 1, queue[queued++] = roots[r];
     if (good) good = lower_recovery_reach(c, seen, queue, queued);
-    queued = 0;
-    bool indirect = false;
     for (uint32_t f = 0; good && f < count; ++f)
-        if (seen[f] && lower_recovery_live(c, &c->source->functions[f]))
-            c->recovered[f] = 1, queue[queued++] = f;
-    if (good && queued) {
-        c->recovery = true;
-        good = lower_recovery_reach(c, c->recovered, queue, queued);
-        for (uint32_t f = 0; good && f < count && !indirect; ++f) {
-            const XrXirFunction *body = &c->source->functions[f];
-            for (uint32_t i = 0; c->recovered[f] && i < body->instruction_count && !indirect; ++i)
-                indirect = body->instructions[i].op == XR_XIR_CALL_INDIRECT ||
-                    body->instructions[i].op == XR_XIR_INVOKE_INDIRECT;
-        }
-        queued = 0;
-        for (uint32_t f = 0; good && indirect && f < count; ++f) {
-            const XrXirFunction *body = &c->source->functions[f];
-            for (uint32_t i = 0; seen[f] && i < body->instruction_count; ++i) {
-                const XrXirInstruction *op = &body->instructions[i];
-                uint32_t target = op->op == XR_XIR_FUNCTION_REF ? lower_recovery_callee(c, op) : UINT32_MAX;
-                if (target != UINT32_MAX && !c->recovered[target])
-                    c->recovered[target] = 1, queue[queued++] = target;
-            }
-        }
-        if (good && queued) good = lower_recovery_reach(c, c->recovered, queue, queued);
+        if (seen[f] && lower_recovery_live(c, &c->source->functions[f])) handlers[f] = 1, c->recovery = true;
+    if (good && c->recovery) good = lower_recovery_inside_set(c, seen, handlers, c->recovered, queue);
+    for (uint32_t f = 0; good && f < count; ++f) {
+        c->rooted[f] = handlers[f] && !c->recovered[f];
+        c->recovered[f] |= handlers[f];
     }
     xr_free(seen);
+    xr_free(handlers);
+    xr_free(queue);
+    return good;
+}
+
+/* Whether a direct call from block B of the body being lowered runs outside
+ * every recovery boundary. */
+static bool lower_call_outside(const LowerFunction *f, uint32_t b) {
+    const Lower *c = f->owner;
+    uint32_t index = (uint32_t)(f->source - c->source->functions);
+    if (lower_source_fast(c, index)) return true;
+    return c->rooted && c->rooted[index] && !lower_recovery_inside(c, f->source, b);
+}
+
+static bool lower_declare_function(Lower *, uint32_t, const uint32_t *, uint32_t, XrLirFunction *);
+static XrLirOp lower_plan_batch(const Lower *, uint32_t);
+static bool lower_fail_suspends(const Lower *, uint32_t);
+
+/* Whether function F can have a fast twin: an ordinary synchronous body
+ * with no cleanup code, handlers or twins of its own. */
+static bool lower_twin_eligible(const Lower *c, uint32_t f) {
+    static const char *const parallel[] = {"_runRangeBatch", "_runMapBatch", "_runMapIntoBatch",
+        "_runReduceBatch", "_planLaneCount"};
+    const XrXirFunction *body = &c->source->functions[f];
+    const XrXirFunctionIdentity *identity = &c->source->declarations->functions[f];
+    if (!c->active[f] || c->rooted[f] || !body->block_count || identity->cleanup_owner ||
+        lower_package_c_i64(c, f) || lower_core_assertion(c, f) || lower_function_error(c, f) ||
+        lower_generator_body(c, f) || lower_fail_suspends(c, f) ||
+        (c->consumed && c->consumed[f]) || (c->closure_types && c->closure_types[f]) ||
+        (c->worker_modes && c->worker_modes[f]) || (c->math_lerp_source && f + 1 == c->math_lerp_source) ||
+        lower_plan_batch(c, f) != XR_LIR_OP_INVALID || !c->functions[f].id) return false;
+    for (uint32_t p = 0; p < sizeof(parallel) / sizeof(parallel[0]); ++p)
+        if (xir_parallel_declaration(c->source, f, parallel[p], strlen(parallel[p]), false)) return false;
+    uint64_t path = 0;
+    if (lower_class_bool_cleanup(c, body, &path)) return false;
+    for (uint32_t i = 0; i < body->instruction_count; ++i)
+        if (body->instructions[i].op == XR_XIR_CLEANUP_REGISTER || body->instructions[i].op == XR_XIR_PANIC_CATCH)
+            return false;
+    for (uint32_t b = 0; b < body->block_count; ++b)
+        if (body->blocks[b].panic || body->blocks[b].frontier) return false;
+    return c->module->functions[c->functions[f].id - 1].kind == XR_LIR_FUNCTION_DEFINITION;
+}
+
+/* Gives each function a handler can be active in, that code outside every
+ * boundary calls directly, a fast twin: the same body without failure
+ * edges. Code outside every boundary is the program's roots, the functions
+ * no handler can be active in, the fast twins, and a rooted function where
+ * none of its own handlers is active. */
+static bool lower_recovery_twins(Lower *c, const uint32_t *roots, uint32_t root_count) {
+    uint32_t count = c->source->function_count;
+    if (!c->recovery || !count) return true;
+    uint8_t *visited = lower_alloc(c, count, 1);
+    uint32_t *queue = lower_alloc(c, count, sizeof(*queue));
+    c->fast_twins = lower_alloc(c, count, sizeof(*c->fast_twins));
+    bool good = visited && queue && c->fast_twins;
+    uint32_t queued = 0;
+    for (uint32_t r = 0; good && r < root_count; ++r) {
+        uint32_t root = roots[r];
+        if (root < count && !visited[root] && (!c->recovered[root] || c->rooted[root]))
+            visited[root] = 1, queue[queued++] = root;
+    }
+    for (uint32_t head = 0; good && head < queued; ++head) {
+        uint32_t f = queue[head];
+        const XrXirFunction *body = &c->source->functions[f];
+        for (uint32_t b = 0; good && b < body->block_count; ++b) {
+            if (c->rooted[f] && lower_recovery_inside(c, body, b)) continue;
+            for (uint32_t i = body->blocks[b].first; good && i < body->blocks[b].first + body->blocks[b].count &&
+                    i < body->instruction_count; ++i) {
+                const XrXirInstruction *op = &body->instructions[i];
+                uint32_t callee = lower_recovery_callee(c, op);
+                if (callee == UINT32_MAX || visited[callee] || (c->rooted[f] && op->op != XR_XIR_CALL)) continue;
+                if (c->recovered[callee] && !c->rooted[callee]) {
+                    if (op->op != XR_XIR_CALL || !lower_twin_eligible(c, callee)) continue;
+                    c->declaring_twin = true;
+                    good = lower_declare_function(c, callee, NULL, 0, &c->fast_twins[callee]);
+                    c->declaring_twin = false;
+                }
+                visited[callee] = 1;
+                queue[queued++] = callee;
+            }
+        }
+    }
+    xr_free(visited);
     xr_free(queue);
     return good;
 }
@@ -129,7 +246,7 @@ static bool lower_recovery_mark(Lower *c) {
         if (!c->recovered[f] || !c->active[f] || !c->functions[f].id ||
             (c->source->declarations->functions[f].cleanup_owner && !c->cleanup_landed[f])) continue;
         XrLirFunctionData *data = &c->module->functions[c->functions[f].id - 1];
-        if (data->kind == XR_LIR_FUNCTION_DEFINITION) data->recovered = true;
+        if (data->kind == XR_LIR_FUNCTION_DEFINITION) data->recovered = true, data->rooted = c->rooted[f] != 0;
     }
     XrLirSource source = {0};
     XrLirStatus status = XR_LIR_OK;
