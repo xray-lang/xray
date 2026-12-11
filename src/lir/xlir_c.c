@@ -739,7 +739,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
     if (v->callee && v->callee <= c->request->module->function_count) {
-        bool root_call = c->function.id == c->request->entry.id && v->op == XR_LIR_CALL;
+        bool root_call = c->function.id == c->request->entry.id && (v->op == XR_LIR_CALL ||
+            (v->op == XR_LIR_INVOKE && c->request->module->functions[v->callee - 1].initializer_module));
         c->seen[v->callee - 1] |= root_call ? LIR_C_CALLED_FROM_ROOT : LIR_C_NONROOT_USE;
     }
     if (xr_lir_instruction_needs_main(c->request->module, v)) c->root_pinned = true;

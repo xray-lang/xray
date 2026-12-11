@@ -96,13 +96,17 @@ static bool c_task_tail_call(const XrLirBlockData *block, uint32_t i) {
         ret->operand_count == 1 && ret->operands[0] == call->result : ret->operand_count == 0);
 }
 
+static bool c_synchronous_root_caller(const LirC *c, uint32_t id) {
+    const uint32_t other_roles = LIR_C_NONROOT_USE | LIR_C_TASK_BODY | LIR_C_TASK_FORWARD;
+    const uint32_t roles = c->seen[id - 1];
+    return (roles & LIR_C_CALLED_FROM_ROOT) && !(roles & other_roles) &&
+        !(c->seen[c->request->entry.id - 1] & (other_roles | LIR_C_CALLED_FROM_ROOT));
+}
 /* A scalar adapter called only by a synchronous image root is itself still
  * on the root stack. Its direct call can drive the callee without allocating
  * another continuation or catching the same failure at every resume. */
 static bool c_task_root_adapter(const LirC *c, uint32_t id) {
-    uint32_t roles = c->seen[id - 1], root_roles = c->seen[c->request->entry.id - 1];
-    if (!(roles & LIR_C_CALLED_FROM_ROOT) || (roles & (LIR_C_NONROOT_USE | LIR_C_TASK_BODY)) ||
-        (root_roles & (LIR_C_CALLED_FROM_ROOT | LIR_C_NONROOT_USE | LIR_C_TASK_BODY))) return false;
+    if (!c_synchronous_root_caller(c,id)) return false;
     const XrLirFunctionData *f = &c->request->module->functions[id - 1];
     if (f->block_count != 1 || f->parameter_count || f->closure.callable || f->error || f->result > XR_LIR_F64 ||
         f->cleanup_owner || f->scope_count || f->blocks[0].cleanup) return false;
@@ -342,6 +346,7 @@ static void c_task_calls(LirC *c) {
             uint32_t id = c->closure[n];
             const XrLirFunctionData *f = &c->request->module->functions[id - 1];
             bool root_driver = c_task_root_adapter(c,id);
+            bool root_initializer = f->initializer_module && c_synchronous_root_caller(c,id);
             for (uint32_t b = 0; b < f->block_count; ++b) {
                 const XrLirBlockData *block = &f->blocks[b];
                 for (uint32_t i = 0; i < block->instruction_count; ++i) {
@@ -411,6 +416,10 @@ static void c_task_calls(LirC *c) {
                         }
                         c->direct_step_results = true;
                     }
+                    /* The initializer stays on the synchronous startup stack.
+                     * A direct invoke with its own result slot can drive the
+                     * child here and return through the normal typed error ABI. */
+                    if (root_initializer && v->op == XR_LIR_INVOKE && c_direct_step_result_call(c,v)) continue;
                     if (root_driver || (id == c->request->entry.id && !(c->seen[id - 1] & LIR_C_TASK_BODY))) continue;
                     if (!c_task_step(c, id)) {
                         bool forward = v->op == XR_LIR_CALL && !c_direct_step_result_call(c, v) &&

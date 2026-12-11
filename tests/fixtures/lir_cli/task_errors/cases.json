@@ -1,4 +1,5 @@
 {
+  "startup_typed_invoke": {"exit": 0, "stdout": "reply-0\nreply-1\nmissing-2\n", "stderr": ""},
   "direct_nested_enum_error": {
     "exit": 0,
     "stdout": "missing\nmissing\nbad-1\nbad-1\ntrue\ntrue\ntrue\ntrue\n4\n4\nmissing\nmissing\nbad-1\nbad-1\ntrue\ntrue\ntrue\ntrue\n4\n4\ntrue\n",
