@@ -13,6 +13,8 @@ static bool lir_scope_operation(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_SCOPE_JOIN_CHECK: case XR_LIR_SCOPE_FINISH_OK: case XR_LIR_SCOPE_RAISE_DRAINED: case XR_LIR_SCOPE_OPEN_FAILED:
     case XR_LIR_SCOPE_SUBMIT_FAILED: case XR_LIR_SCOPE_DRAIN_SUBMIT: case XR_LIR_SCOPE_OPEN_STATUS:
         return true;
+    case XR_LIR_FUNCTION_SCOPE_ENTER: case XR_LIR_FUNCTION_SCOPE_LEAVE:
+        return lir_scope_callable_marker(op);
     case XR_LIR_STATE_READ:
         return xr_lir_channel_endpoint(op->type);
     case XR_LIR_STATE_REFERENCE:

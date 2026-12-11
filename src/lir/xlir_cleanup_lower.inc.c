@@ -1441,6 +1441,7 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
         raise.operands = open_failure;
         raise.operand_count = 2;
     }
+    if ((scope_sleep || scope_join) && !lower_lexical_unwind(f, cleanup)) return false;
     if (!lower_build(c, xr_lir_set_terminator(c->module, cleanup, &raise))) return false;
     if (forward && owners->count) {
         lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);

@@ -2129,7 +2129,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                 }
                 XrLirCallableType signature;
                 if (xr_lir_callable_type_view(m, actual->type, &signature) != XR_LIR_OK ||
-                    (signature.flags & XR_LIR_CALLABLE_C_ABI) || v->op != XR_LIR_GO ||
+                    (signature.flags & XR_LIR_CALLABLE_C_ABI) || (v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) ||
                     (v->bits & ~((uint64_t)XR_LIR_GO_MAY_SUSPEND)) ||
                     !origin || origin->op != XR_LIR_FUNCTION_REF) goto invalid;
                 for (uint32_t p = 0; p < origin->operand_count; ++p) {
@@ -2829,6 +2829,10 @@ static bool lir_dominates_use(const XrLirFunctionData *f, const LirGraph *g, uin
 /* A spawn publishes one linear owner. At a join every incoming path must
  * bring the same live set, including backedges to a previously visited
  * block. Only task-typed values take a bit in these per-block states. */
+static bool lir_scope_callable_marker(const XrLirInstructionView *op) {
+    return op->op == XR_LIR_FUNCTION_SCOPE_ENTER ||
+        (op->op == XR_LIR_FUNCTION_SCOPE_LEAVE && op->type == XR_LIR_UNIT && op->operand_count == 1);
+}
 static bool lir_scope_operation(const XrLirModule *, const XrLirFunctionData *, const XrLirInstructionView *);
 static bool lir_scope_body(const XrLirModule *, const XrLirFunctionData *, uint32_t, const LirGraph *, uint32_t);
 

@@ -158,6 +158,9 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
                 continue;
             }
             switch (op->op) {
+            case XR_XIR_FUNCTION_WEAKEN:
+                /* Checked callable weakening preserves the existing owner. */
+                break;
             case XR_XIR_FUNCTION_REF:
                 additional_body |= !xr_lir_scope_worker_reference(part, f, op);
                 break;

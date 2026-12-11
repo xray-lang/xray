@@ -1,4 +1,6 @@
 {
+  "scoped_callback_rebind": {"exit": 0, "stdout": "42\n74\n", "stderr": ""},
+  "scoped_callback_cancellation": {"exit": 0, "stdout": "3\n3\ntrue\ntrue\n", "stderr": ""},
   "suspending_class_ref_rebind": {"exit": 0, "stdout": "42\n74\n", "stderr": ""},
   "reject_worker_ref_argument": {"source_error": ":6:0: error: go argument access mode is not admitted"},
   "worker_local_class_ref": {"exit": 0, "stdout": "41\n42\n", "stderr": ""},
