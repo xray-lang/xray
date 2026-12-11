@@ -1169,6 +1169,7 @@ typedef struct RbcTaskArguments {
     XrtScheduler *scheduler;
     XrtBillingOwner *billing;
     uint32_t count, worker, source, references, error_type;
+    bool publishes_net_handle;
     size_t bytes;
 } RbcTaskArguments;
 
@@ -1303,6 +1304,7 @@ static XrRbcStatus xr_rbc_prepare_state(XrRbcExecution *execution, bool inject,
 
 typedef struct RbcPrepareRequest {
     const XrtValueRoot *monitoring_parent;
+    int64_t worker_execution_id;
     const XrtBillingOwner *session_monitoring_billing;
     const XrRbcModule *module;
     uint32_t entry;
@@ -1432,6 +1434,7 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     execution->module_snapshot = *module;
     execution->module = sealed ? sealed->module : &execution->module_snapshot;
     module = execution->module;
+    execution->values.worker_execution_id = request->worker_execution_id;
     XrtManagedStatus monitor = XRT_MANAGED_OK;
     if (request->monitoring_parent) {
         monitor = xrt_native_values_prepare_child(&execution->values, request->monitoring_parent);
@@ -2576,7 +2579,8 @@ static XrtTaskStep xr_rbc_task_start(void *context, uint32_t worker, const int64
         .direct_task=true, .argument_count=count, .locations=owner->pending->locations,
         .shared_layout=owner->task_state ? owner->layout : NULL,
         .shared_state=xrt_native_task_is_main() ? owner->task_state : xrt_module_worker_view(owner->task_state),
-        .literals=xrt_native_values_literals(scheduler->values), .monitoring_parent=scheduler->values};
+        .literals=xrt_native_values_literals(scheduler->values), .monitoring_parent=scheduler->values,
+        .worker_execution_id=scheduler->execution_id};
     XrRbcStatus prepared = rbc_prepare(&request, &child);
     if (prepared != XR_RBC_OK)
         xrt_native_managed_failure(prepared == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, 0);
@@ -2634,7 +2638,8 @@ static bool rbc_generator_resume(void *state, int64_t *element) {
             .argument_count=generator->count, .locations=owner->pending->locations,
             .shared_layout=owner->task_state ? owner->layout : NULL,
             .shared_state=xrt_native_task_is_main() ? owner->task_state : xrt_module_worker_view(owner->task_state),
-            .literals=xrt_native_values_literals(scheduler->values), .monitoring_parent=scheduler->values};
+            .literals=xrt_native_values_literals(scheduler->values), .monitoring_parent=scheduler->values,
+            .worker_execution_id=scheduler->execution_id};
         XrRbcStatus prepared = rbc_prepare(&request, &generator->body);
         if (prepared != XR_RBC_OK)
             xrt_native_managed_failure(prepared == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT,
@@ -2722,7 +2727,8 @@ static XrtTaskStep rbc_start_owned_worker(void *context) {
     RbcPrepareRequest request = {.module=root->module, .entry=args->worker, .argument_count=args->count,
         .task_arguments=args, .locations=root->pending->locations, .shared_layout=root->task_state ? root->layout : NULL,
         .shared_state=xrt_native_task_is_main() ? root->task_state : xrt_module_worker_view(root->task_state),
-        .literals=xrt_native_values_literals(scheduler->values), .monitoring_parent=scheduler->values};
+        .literals=xrt_native_values_literals(scheduler->values), .monitoring_parent=scheduler->values,
+        .worker_execution_id=scheduler->execution_id};
     XrRbcStatus status = rbc_prepare(&request, &child);
     if (status != XR_RBC_OK)
         xrt_native_managed_failure(status == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, args->source);
@@ -2763,14 +2769,18 @@ static XrtManagedStatus rbc_capture_arguments(XrRbcStack *stack, RbcValueActivat
                 status = rbc_value_place(rbc_value_origin(activation, values[p]), false, 0, &place);
                 if (status == XRT_MANAGED_OK) status = xrt_place_borrow(place, &header);
             }
+            uint32_t net_storage = kind == XRT_VALUE_CLASS ? xrt_value_image_net_storage(
+                xr_rbc_module_value_image(args->root->module), rbc_value_home(activation->code, values[p])->type) : 0;
             if (status == XRT_MANAGED_OK && (!header ||
-                (kind == XRT_VALUE_CLASS && !xrt_class_task_key_backing(header)) ||
+                (kind == XRT_VALUE_CLASS &&
+                 (net_storage ? net_storage != xrt_class_net_backing_storage(header) : !xrt_class_task_key_backing(header))) ||
                 (xrt_value_kind_is_atomic(kind) && !xrt_native_atomic_matches(header, kind)))) status = XRT_MANAGED_ARGUMENT;
             if (status == XRT_MANAGED_OK && !xrt_managed_retain((XrtManagedHeader *)header)) status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {
                 rbc_task_args_drop(args);
                 return status;
             }
+            if (net_storage) args->publishes_net_handle = true;
             arg->owner = (XrtManagedHeader *)header;
             arg->place = (XrtExternalOwner){.owner=&arg->owner, .busy=&arg->busy, .preflight=rbc_argument_readonly};
         } else {
@@ -2800,7 +2810,7 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
     RbcTaskArguments *args = NULL;
     status = rbc_capture_arguments(stack, activation, access, source, &args);
     if (status != XRT_MANAGED_OK) return status;
-    if (stack->scheduler->requested_workers > 1) {
+    if (args->publishes_net_handle || stack->scheduler->requested_workers > 1) {
         XrtManagedPublication publication = {.billing=args->billing};
         for (uint32_t p = 0; p < args->count; ++p)
             (void)xrt_managed_publication_add(&publication, rbc_task_args(args)[p].owner);

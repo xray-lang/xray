@@ -276,7 +276,7 @@ XR_FUNC XrtManagedStatus xrt_native_accept_begin(const XrtNativeAcceptCall *call
     XrtBillingOwner *billing = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (call->connection.ops->billing != billing || call->listener->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
+    if (call->connection.ops->billing != billing || !xrt_listener_accept_billing(call->listener, call->listener_plan, billing)) return XRT_MANAGED_ARGUMENT;
     if (!xrt_billing_owner_retain(billing)) return XRT_MANAGED_REFCOUNT;
     void *memory = NULL;
     status = xrt_managed_metadata_allocate(billing, sizeof(XrtAcceptRequest), &memory);

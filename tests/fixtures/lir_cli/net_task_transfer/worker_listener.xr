@@ -1,0 +1,32 @@
+import net
+import time
+
+fn consume(listener: move net.NetListener) -> i64 {
+    var accepted = net.accept(listener)!
+    var received = Array<u8>(1)
+    net.setReadDeadline(accepted, time.monotonic() + 3000)
+    var count = net.readInto(accepted, ref received, 1)
+    net.close(accepted)
+    net.close(listener)
+    if (count != 1) { return -1 }
+    return received[0] as i64
+}
+
+fn createInWorker(n: i64) throws(net.NetError) -> i64 {
+    var listener = net.listen(0, 2, true)
+    var peer = net.dial("127.0.0.1", net.port(listener))
+    const marker: Array<u8> = [73]
+    if (net.writeBytes(peer, marker) != 1) { return -2 }
+    net.setAcceptDeadline(listener, time.monotonic() + 3000)
+    var reader = go consume(move listener)
+    var observed = await reader
+    net.close(peer)
+    return observed + n
+}
+
+fn run() throws(net.NetError) -> i64 {
+    var creator = go createInWorker(0)
+    return await creator
+}
+
+print(try! run())

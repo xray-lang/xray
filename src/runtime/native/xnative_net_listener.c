@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "xnative_net_listener.h"
+#include "base/xsigned_rc.h"
 #include "xnative_connect.h"
 #include "xnative_execution.h"
 #include "xnative_managed.h"
@@ -19,6 +20,7 @@
 
 typedef struct XrtListener {
     XrtManagedHeader header;
+    int64_t execution_id;
     xr_mutex_t lock;
     XrtListenerAccept *accepts;
     XrOsAcceptSource source;
@@ -194,6 +196,7 @@ static XrtManagedStatus listener_prepare(XrtBoundClass binding, XrtManagedHeader
     XrtManagedStatus status = xrt_managed_prepare(binding.ops, sizeof(XrtListener), &pending);
     if (status == XRT_MANAGED_OK) {
         XrtListener *listener = (XrtListener *)pending.value;
+        listener->execution_id = xrt_net_actor_execution(binding.ops->billing);
         xr_mutex_init(&listener->lock);
         listener->source = (XrOsAcceptSource){.descriptor=XR_INVALID_SOCKET};
         status = xrt_managed_commit(&pending, owner);
@@ -286,6 +289,11 @@ static void accept_unlink(XrtListenerAccept *request) {
     request->link = NULL;
 }
 
+XR_FUNC bool xrt_listener_accept_billing(const XrtManagedHeader *header, const XrtValuePlan *plan,
+    const XrtBillingOwner *actor) {
+    return xrt_listener_matches(header, plan) &&
+        xrt_net_resource_billing(header, ((const XrtListener *)header)->execution_id, actor);
+}
 XR_FUNC XrtManagedStatus xrt_listener_accept_start(XrtManagedHeader *header, const XrtValuePlan *listener_plan,
     XrtBoundClass connection, uint64_t deadline_ms, XrtListenerAccept *request) {
     XrtValueRoot *values = xrt_value_root_active();
@@ -297,7 +305,7 @@ XR_FUNC XrtManagedStatus xrt_listener_accept_start(XrtManagedHeader *header, con
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (billing != header->ops->billing || billing != connection.ops->billing) return XRT_MANAGED_ARGUMENT;
+    if (!xrt_listener_accept_billing(header, listener_plan, billing) || billing != connection.ops->billing) return XRT_MANAGED_ARGUMENT;
     if (!xrt_managed_retain(header)) return XRT_MANAGED_REFCOUNT;
 
     XrtListener *owner = (XrtListener *)header;
@@ -388,7 +396,8 @@ XR_FUNC XrtManagedStatus xrt_listener_accept_take(XrtListenerAccept *request, Xr
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(active, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (billing != request->listener->header.ops->billing) return XRT_MANAGED_ARGUMENT;
+    if (!xrt_net_resource_billing(&request->listener->header, request->listener->execution_id, billing) ||
+        (request->connection && request->connection->ops->billing != billing)) return XRT_MANAGED_ARGUMENT;
     *output = request->result;
     if (output->status == XR_ACCEPT_OK) {
         *empty = request->connection;

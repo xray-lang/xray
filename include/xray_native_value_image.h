@@ -123,7 +123,8 @@ enum {
     XRT_VALUE_TASK_LOCAL_KEY = 8u,
     XRT_VALUE_RECORD_SCALAR_OPTIONALS = 16u,
     XRT_VALUE_RECORD_JSON_FIELDS = 32u,
-    XRT_VALUE_IO_PATH = 64u
+    XRT_VALUE_IO_PATH = 64u,
+    XRT_VALUE_NET_HANDLE = 128u
 };
 
 static inline int xrt_value_kind_is_display_leaf(XrtValueKind kind) {

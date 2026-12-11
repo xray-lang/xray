@@ -44,7 +44,7 @@ XR_FUNC XrtManagedStatus xrt_net_tls_handshake_begin(XrtNativeTlsWait *wait, con
     const XrtManagedHeader *connection = call->connection;
     const XrtStringBacking *hostname = (const XrtStringBacking *)call->hostname;
     const XrtArrayBacking *alpn = (const XrtArrayBacking *)call->alpn;
-    if (connection->ops->billing != billing || alpn->length > alpn->capacity)
+    if (!xrt_connect_io_billing(connection, plan, billing) || alpn->length > alpn->capacity)
         return XRT_MANAGED_ARGUMENT;
 
     void *memory = NULL;
@@ -194,7 +194,7 @@ static XrtManagedStatus native_tls_read_begin_reserved(XrtNativeTlsReadWait *wai
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (call->connection->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
+    if (!xrt_connect_io_billing(call->connection, plan, billing)) return XRT_MANAGED_ARGUMENT;
 
     void *memory = NULL;
     status = xrt_managed_metadata_allocate(billing, sizeof(XrtNativeTlsReadRequest), &memory);

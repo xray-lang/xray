@@ -613,7 +613,7 @@ static bool c_task_managed_leaf(const LirC *c,uint32_t id) {
     const XrLirValueData *value=&f->values[id-1];
     XrLirType type=value->type;
     if (value->parameter && !value->block &&
-        (xr_lir_task_key_argument(c->request->module,type) || c_task_class_formal(c, id))) return true;
+        (xr_lir_task_class_argument(c->request->module,type) || c_task_class_formal(c, id))) return true;
     return type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_ERASED_ERROR || type == XR_LIR_PANIC_INFO ||
         xr_lir_channel_endpoint(type) || xr_lir_atomic_handle(type);
 }
@@ -643,7 +643,7 @@ static bool c_task_borrowed_parameter(LirC *c, uint32_t id) {
     uint32_t count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
     if (!value->parameter || value->block) return false;
     if (xr_lir_channel_endpoint(value->type) || xr_lir_task_atomic_argument(value->type) ||
-        xr_lir_task_key_argument(c->request->module,value->type) || c_task_class_formal(c, id)) return true;
+        xr_lir_task_class_argument(c->request->module,value->type) || c_task_class_formal(c, id)) return true;
     if (value->type != XR_LIR_ARRAY && value->type != XR_LIR_STRING) return false;
     bool typed = c_direct_read_step(c, c->function.id) ? c_step_struct_arguments(c, c->function.id) :
         c_step_typed_arguments(c, count, f->parameter_types);
@@ -977,7 +977,8 @@ static void c_task_frame(LirC *c) {
         XrLirSliceIntrinsic view = {0};
         bool local_byte_view = !c->task_live[id].spilled && definition && c->homes &&
             c->homes->values[id].view_storage == XR_LIR_SLICE_STORAGE_LOCAL_KEEPER &&
-            c_view_intrinsic(c, definition, &view) && view.operation == XR_LIR_SLICE_OP_NEW &&
+            c_view_intrinsic(c, definition, &view) &&
+            (view.operation == XR_LIR_SLICE_OP_NEW || view.operation == XR_LIR_SLICE_OP_REBORROW) &&
             view.element == XR_LIR_U8 && c_view_value_valid(c, c->homes, id);
         /* A scalar Pipe-open row can be an ordinary block argument. It stays
          * in the local C activation until the read and write tokens are split. */
@@ -1149,7 +1150,14 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     }
     if (c_task_step(c, c->function.id)) {
         c_text(c, "    return "); c_fresh_step_call(c, c->function.id);
-        c_format(c, "%s%s);\n}\n", owned ? ", context" : count ? ", args" : "", has_state ? ", xrt_native_worker_state()" : "");
+        if (mixed && c_step_struct_arguments(c, c->function.id)) {
+            c_format(c, ", &(XrlStepArgs%u){", c->function.id);
+            for (uint32_t p = 0; p < count; ++p)
+                c_format(c, "%s.p%u=args[%u].as.%s", p ? ", " : "", p, p,
+                    c_task_argument_member(c->view.parameter_types[p]));
+            c_text(c, "}");
+        } else c_text(c, owned ? ", context" : count ? ", args" : "");
+        c_format(c, "%s);\n}\n", has_state ? ", xrt_native_worker_state()" : "");
         return;
     }
     /* A typed body reports its business error through a separate receiver.
@@ -1242,7 +1250,9 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, const
         case XR_LIR_ATOMIC_BOOL: kind = "ATOMIC_BOOL"; break;
         default:
             kind = xr_lir_task_handle(types[a]) ? "TASK" :
-                xr_lir_task_key_argument(c->request->module,types[a]) ? "TASK_LOCAL_KEY" : "I64";
+                xr_lir_task_key_argument(c->request->module,types[a]) ? "TASK_LOCAL_KEY" :
+                xr_lir_net_argument_storage(c->request->module, types[a]) == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ? "NET_LISTENER" :
+                xr_lir_net_argument_storage(c->request->module, types[a]) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ? "NET_CONN" : "I64";
             break;
         }
         c_format(c, "{.kind=XRT_TASK_ARGUMENT_%s, .as.%s=", kind, c_task_argument_member(types[a]));

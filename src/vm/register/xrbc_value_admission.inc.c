@@ -252,7 +252,9 @@ static bool rbc_task_argument(const XrRbcModule *module, const XrRbcValueCode *c
     if (kind==XRT_VALUE_STRING) return rbc_value_string_borrow_operand(module,code,value);
     if (kind==XRT_VALUE_ARRAY_I64) return rbc_value_array(module,code,value,false);
     if (kind==XRT_VALUE_CLASS)
-        return rbc_value_inline(module,code,value,false) && xrt_value_image_task_key_shape(xr_rbc_module_value_image(module),rbc_value_home(code,value)->type);
+        return rbc_value_inline(module,code,value,false) &&
+            (xrt_value_image_task_key_shape(xr_rbc_module_value_image(module),rbc_value_home(code,value)->type) ||
+             xrt_value_image_net_storage(xr_rbc_module_value_image(module),rbc_value_home(code,value)->type));
     return (kind == XRT_VALUE_ATOMIC_I64 || kind == XRT_VALUE_ATOMIC_BOOL ||
         (xrt_value_kind_is_channel_endpoint(kind) && !xrt_value_kind_is_local_channel(kind))) &&
         rbc_value_inline(module,code,value,false);
@@ -386,6 +388,8 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
         const XrLirValueHome *home = rbc_value_home(callee, param);
         if (!home || home->parameter != p + 1) return false;
         XrtValueKind kind = rbc_value_kind(module, callee, param);
+        if (kind == XRT_VALUE_CLASS && a.window &&
+            xrt_value_image_net_storage(xr_rbc_module_value_image(module), home->type)) return false;
         if ((kind == XRT_VALUE_ARRAY_I64 && a.count != 1) ||
             !rbc_task_argument(module, callee, param) || !rbc_task_argument(module, caller, args[p]) ||
             rbc_value_kind(module, caller, args[p]) != kind ||

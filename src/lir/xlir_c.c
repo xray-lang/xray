@@ -1530,7 +1530,7 @@ static void c_signature(LirC *c, bool definition) {
                 }
                 XrLirType type = c->view.parameter_types[p];
                 bool owner = xr_lir_channel_endpoint(type) || type == XR_LIR_STRING || xr_lir_task_atomic_argument(type) ||
-                    xr_lir_task_key_argument(c->request->module,type);
+                    xr_lir_task_class_argument(c->request->module,type);
                 if (owner && !mixed) continue; /* sole endpoint already has a typed parameter */
                 c_format(c, "    %s p%" PRIu32 " = args ? args[%" PRIu32 "]%s : %s; (void)p%" PRIu32 ";\n",
                     owner ? "XrtManagedHeader *" : "int64_t", p, p,

@@ -42,7 +42,9 @@ static XrXirStatus nominal_native_verify(
             !xr_native_declaration_validate(storage)) return XR_XIR_BAD_STRUCTURE;
         if(identity->kind!=XR_XIR_NOMINAL_CLASS || identity->exported || identity->arity ||
             identity->fields || identity->field_count || identity->variants || identity->variant_count ||
-            (identity->flags&~XR_XIR_NOMINAL_FINAL) ||
+            ((record->native_id == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE || record->native_id == XR_NATIVE_DECLARATION_NET_CONN_STORAGE) ?
+                identity->flags != (XR_XIR_NOMINAL_FINAL | XR_XIR_NOMINAL_SENDABLE) :
+                (identity->flags & ~XR_XIR_NOMINAL_FINAL) != 0) ||
             memcmp(record->source_fingerprint,storage->source_fingerprint.bytes,
                 sizeof(record->source_fingerprint))) return XR_XIR_BAD_STRUCTURE;
         return XR_XIR_OK;

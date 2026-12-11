@@ -10,6 +10,7 @@
 #include "runtime/native/xnative_connect.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_net_listener.h"
+#include "runtime/native/xnative_net_read.h"
 #include "runtime/native/xnative_task_record.h"
 #include "runtime/native/xnative_values.h"
 #include "shared/xnative_declaration.h"
@@ -772,7 +773,113 @@ static void accept_published_alias(void *context) {
     accept_scheduler_case(ACCEPT_TASK_CANCEL, 2, false, true);
 }
 
+typedef struct NetDomainProbe {
+    XrtManagedHeader *listener, *connection;
+    const XrtValuePlan *listener_plan, *connection_plan;
+    XrtScheduler *origin_scheduler;
+    XrtValueRoot *origin_values;
+    bool shared_billing;
+} NetDomainProbe;
+
+static void reject_foreign_net_input(void *context) {
+    const NetDomainProbe *foreign = context;
+    XrtBillingOwner *billing = NULL;
+    CHECK(xrt_sched_init(xrt_execution_tasks()) == XRT_MANAGED_OK);
+    CHECK(xrt_native_values_prepare(xrt_value_root_current(1), &billing) == XRT_MANAGED_OK);
+    CHECK(xrt_execution_tasks() != foreign->origin_scheduler);
+    CHECK(xrt_value_root_current(1) != foreign->origin_values);
+    CHECK((billing == foreign->listener->ops->billing) == foreign->shared_billing);
+    CHECK((billing == foreign->connection->ops->billing) == foreign->shared_billing);
+    const size_t owned_finalizers = xrt_billing_finalizer_count(billing);
+    CHECK(owned_finalizers == (foreign->shared_billing ? 2u : 0u));
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter_layout(root, &listener_layout, &frame) == XRT_MANAGED_OK);
+    XrtBoundClass local_result = {.plan=foreign->connection_plan};
+    CHECK(xrt_class_backing_bind(billing, local_result.plan, &local_result.ops) == XRT_MANAGED_OK);
+    const XrtNativeAcceptCall accept = {.listener=foreign->listener,.listener_plan=foreign->listener_plan,
+        .connection=local_result,.output={frame,0,1,0,listener_offsets[1]},.deadline_ms=xr_time_monotonic_ms()+1000};
+    XrtAcceptWait accepting = {0};
+    XrOsAcceptResult unchanged = {XR_ACCEPT_IO, 411};
+    CHECK(xrt_native_accept_begin(&accept, &accepting, &unchanged) == XRT_MANAGED_ARGUMENT);
+    CHECK(!accepting.request && !accepting.ready && unchanged.status == XR_ACCEPT_IO && unchanged.error == 411);
+    XrtNativeTcpReadWait reading = {0};
+    const XrtNativeTcpReadCall read = {.connection=foreign->connection,.maximum=1,.deadline_ms=xr_time_monotonic_ms()+1000};
+    CHECK(xrt_net_tcp_read_begin(&reading, &read, foreign->connection_plan, 1) == XRT_MANAGED_ARGUMENT);
+    CHECK(!reading.request && !reading.ready && !reading.rejected_limit);
+    CHECK(xrt_billing_finalizer_count(billing) == owned_finalizers);
+    xrt_managed_ops_drop(local_result.ops);
+    CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+}
+
+static void published_resources_stay_in_execution(void *context) {
+    const XrtLocationOwner *locations = context;
+    CHECK(xrt_sched_init(xrt_execution_tasks()) == XRT_MANAGED_OK);
+    XrtBillingOwner *billing = NULL;
+    CHECK(xrt_native_values_prepare(xrt_value_root_current(1), &billing) == XRT_MANAGED_OK);
+    XrtValueImagePlans *plans = NULL;
+    CHECK(xrt_value_image_bind(billing, &listener_image, (XrtManagedLease){0}, &plans) == XRT_MANAGED_OK);
+    XrtBoundClass listener = {0}, connection = {0};
+    CHECK(xrt_value_image_class(plans, 2, &listener) == XRT_MANAGED_OK);
+    CHECK(xrt_value_image_class(plans, 3, &connection) == XRT_MANAGED_OK);
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter_layout(root, &listener_layout, &frame) == XRT_MANAGED_OK);
+    const XrtHostNullableSlots output = {frame,0,1,0,listener_offsets[1]};
+    CHECK(xrt_listener_open(&output, listener, (XrtListenerOptions){.backlog=4,.force_ipv4=true}, 1) == XRT_MANAGED_OK);
+    NetDomainProbe resources = {.listener_plan=listener.plan,.connection_plan=connection.plan,
+        .origin_scheduler=xrt_execution_tasks(),.origin_values=xrt_value_root_current(1)};
+    CHECK(xrt_managed_slot_borrow(frame, output.destination, &resources.listener) == XRT_MANAGED_OK);
+    int64_t port = 0;
+    CHECK(xrt_listener_port(resources.listener, listener.plan, &port) == XRT_MANAGED_OK);
+    xr_socket_t client = loopback_peer(false, (uint16_t)port);
+    CHECK(xrt_connect_socket_prepare(connection, &resources.connection) == XRT_MANAGED_OK);
+    xrt_connect_socket_attach(resources.connection, &client);
+    CHECK(xrt_managed_publish(billing, resources.listener) == XRT_MANAGED_OK);
+    CHECK(xrt_managed_publish(billing, resources.connection) == XRT_MANAGED_OK);
+    XrtValueRoot other = {0};
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded_owned(locations, &failure, reject_foreign_net_input, &resources,
+        &other) == XRT_EXECUTION_COMPLETED && xrt_value_root_empty(&other));
+    resources.shared_billing = true;
+    XrtValueRoot shared = {0};
+    CHECK(xrt_native_values_prepare_shared_billing(&shared, billing) == XRT_MANAGED_OK);
+    CHECK(xrt_run_embedded_owned(locations, &failure, reject_foreign_net_input, &resources,
+        &shared) == XRT_EXECUTION_COMPLETED && xrt_value_root_empty(&shared));
+    CHECK(xrt_billing_finalizer_count(billing) == 2);
+
+    XrtListenerAccept request = {0};
+    CHECK(xrt_listener_accept_start(resources.listener, listener.plan, connection, xr_time_monotonic_ms()+2000,
+        &request) == XRT_MANAGED_OK);
+    if (request.result.status == XR_ACCEPT_PENDING) {
+        xr_thread_t waiter;
+        CHECK(xr_thread_create(&waiter, drive_accept, &request));
+        CHECK(xr_thread_join(waiter, NULL) == 0);
+    }
+    XrtManagedHeader *server = NULL;
+    expect_accept(&request, XR_ACCEPT_OK, &server);
+    xr_socket_t descriptor = XR_INVALID_SOCKET;
+    CHECK(xrt_connect_socket_borrow(server, connection.plan, &descriptor));
+    const uint8_t marker = 73;
+    CHECK(xr_socket_send(descriptor, &marker, 1) == 1);
+    CHECK(xrt_connect_socket_borrow(resources.connection, connection.plan, &descriptor));
+    uint8_t received = 0;
+    CHECK(receive_marker(descriptor, &received) == 1 && received == marker);
+    CHECK(xrt_connect_socket_close(server, connection.plan) == XRT_MANAGED_OK);
+    xrt_managed_drop(server);
+    CHECK(xrt_connect_socket_close(resources.connection, connection.plan) == XRT_MANAGED_OK);
+    xrt_managed_drop(resources.connection);
+    CHECK(xrt_listener_close(resources.listener, listener.plan) == XRT_MANAGED_OK);
+    CHECK(xrt_billing_finalizer_count(billing) == 0);
+    CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+    xrt_value_image_drop(&plans);
+}
+
 XR_FUNC void test_published_listener(const XrtLocationOwner *locations) {
+    XrtValueRoot resources = {0};
+    XrtExecutionFailure outer = {0};
+    CHECK(xrt_run_embedded_owned(locations, &outer, published_resources_stay_in_execution, (void *)locations,
+        &resources) == XRT_EXECUTION_COMPLETED && xrt_value_root_empty(&resources));
     for (uint8_t workers = 1; workers <= 2; ++workers) {
         XrtExecutionFailure failure = {0};
         XrtValueRoot values = {0};

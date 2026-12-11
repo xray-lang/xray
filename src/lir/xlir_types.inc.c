@@ -1178,6 +1178,27 @@ XR_FUNC bool xr_lir_host_path_class(const XrLirModule *m, XrLirType type) {
         fields[0].name_length == sizeof("raw") - 1 && !memcmp(fields[0].name, "raw", fields[0].name_length);
 }
 
+XR_FUNC uint32_t xr_lir_net_argument_storage(const XrLirModule *m, XrLirType type) {
+    static const char module[] = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
+    XrLirType payload;
+    XrLirRecordIdentity id;
+    const XrLirRecordField *fields = NULL;
+    uint32_t count = 0;
+    if (!xr_lir_class_payload(m, type, &payload) || xr_lir_class_parent(m, type) ||
+        xr_lir_class_storage(m, type) || xr_lir_record_identity(m, payload, &id) != XR_LIR_OK ||
+        !id.exported || id.native_id || id.flags || id.argument_count || id.module_length != sizeof(module)-1 ||
+        memcmp(id.module, module, sizeof(module)-1) ||
+        xr_lir_aggregate_fields(m, payload, &fields, &count) != XR_LIR_OK || count != 1) return false;
+    if (fields[0].flags != XR_LIR_RECORD_PRIVATE || fields[0].name_length != sizeof("_storage")-1 ||
+        memcmp(fields[0].name, "_storage", sizeof("_storage")-1)) return 0;
+    uint32_t storage = xr_lir_class_storage(m, fields[0].type);
+    if (storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE && id.name_length == sizeof("NetListener")-1 &&
+        !memcmp(id.name, "NetListener", id.name_length)) return storage;
+    if (storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE && id.name_length == sizeof("NetConn")-1 &&
+        !memcmp(id.name, "NetConn", id.name_length)) return storage;
+    return 0;
+}
+
 /* Physical task arguments share only the canonical private, immutable leaf. */
 XR_FUNC bool xr_lir_task_key_argument(const XrLirModule *m,XrLirType type) {
     XrLirType payload;

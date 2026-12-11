@@ -477,7 +477,7 @@ static void managed_execution(void *userdata) {
         CHECK(tls_status == XR_OS_TLS_CONNECTED && xrt_billing_finalizer_count(billing) == 1);
         CHECK(xrt_connect_secure_acquire(owner, connection.plan, &alias) == XRT_MANAGED_OK);
         if (!strcmp(probe->mode, "managed-close")) {
-            CHECK(xr_signed_rc_read(&alias->references) > 0);
+            CHECK(xr_signed_rc_read(&owner->references) > 0 && xr_signed_rc_read(&alias->references) < 0);
             CHECK(xrt_managed_publish(billing, owner) == XRT_MANAGED_OK);
         }
         CHECK(xr_signed_rc_read(&owner->references) < 0 && xr_signed_rc_read(&alias->references) < 0);

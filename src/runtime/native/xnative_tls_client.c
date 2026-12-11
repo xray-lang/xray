@@ -191,16 +191,16 @@ static XrtManagedStatus tls_connect_begin(const XrtTlsConnectInput *input,
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = tls_current_billing(&billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (!input->connection->ops || input->connection->ops->billing != billing ||
+    if (!input->connection->ops || !xrt_connect_io_billing(input->connection, input->connection_plan, billing) ||
             input->context->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
-    status = tls_prepare_upgrade(input->connection, input->connection_plan, pending, billing);
+    status = tls_prepare_upgrade(input->connection, input->connection_plan, pending, input->connection->ops->billing);
     if (status != XRT_MANAGED_OK) return status;
     XrtTlsStream *stream = (XrtTlsStream *)pending->stream;
     *outcome = role == TLS_SERVER_CONTEXT ?
         xr_os_tls_server_prepare(&pending->upgrade.descriptor, context->policy.server, input->peer.deadline_ms,
             &stream->client) :
         xr_os_tls_client_prepare(&pending->upgrade.descriptor, context->policy.client, input->peer, &stream->client);
-    tls_settle_preparation(pending, billing, *outcome, input->peer.deadline_ms);
+    tls_settle_preparation(pending, input->connection->ops->billing, *outcome, input->peer.deadline_ms);
     return XRT_MANAGED_OK;
 }
 
@@ -234,8 +234,8 @@ XR_FUNC XrtManagedStatus xrt_tls_connect_default_begin(XrtManagedHeader *owner, 
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = tls_current_billing(&billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (!owner->ops || owner->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
-    status = tls_prepare_upgrade(owner, plan, pending, billing);
+    if (!owner->ops || !xrt_connect_io_billing(owner, plan, billing)) return XRT_MANAGED_ARGUMENT;
+    status = tls_prepare_upgrade(owner, plan, pending, owner->ops->billing);
     if (status != XRT_MANAGED_OK) return status;
     XrOsTlsClientContext *policy = NULL;
     XrOsTlsClientContextOptions options = {.alpn=alpn,.alpn_length=alpn_length};
@@ -245,7 +245,7 @@ XR_FUNC XrtManagedStatus xrt_tls_connect_default_begin(XrtManagedHeader *owner, 
         *outcome = xr_os_tls_client_prepare(&pending->upgrade.descriptor, policy, peer, &stream->client);
     }
     xr_os_tls_client_context_drop(&policy);
-    tls_settle_preparation(pending, billing, *outcome, peer.deadline_ms);
+    tls_settle_preparation(pending, owner->ops->billing, *outcome, peer.deadline_ms);
     return XRT_MANAGED_OK;
 }
 

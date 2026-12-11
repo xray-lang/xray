@@ -45,6 +45,7 @@ typedef enum ConnectTransport {
 
 struct XrtTcpRead {
     XrtBillingOwner *billing;
+    XrtBillingOwner *descriptor_billing; /* The original socket finalizer can outlive its guest owner. */
     XrtNetPoller *poller;
     XrtManagedHeader *connection;
     XrtNetReadiness *waiting; /* Published under the connection's transport lock. */
@@ -58,6 +59,7 @@ struct XrtTcpRead {
 
 struct XrtTcpWrite {
     XrtBillingOwner *billing;
+    XrtBillingOwner *descriptor_billing; /* The original socket finalizer can outlive its guest owner. */
     XrtNetPoller *poller;
     XrtManagedHeader *connection;
     XrtNetReadiness *waiting;
@@ -107,6 +109,7 @@ typedef struct XrtDatagramWatch {
 
 typedef struct XrtConnectSocket {
     XrtManagedHeader header;
+    int64_t execution_id;
     xr_lock_t transport_lock;
     xr_socket_t descriptor;
     XrtManagedHeader *encrypted;
@@ -191,6 +194,31 @@ static bool connect_storage(const XrtValuePlan *plan) {
         spec.class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
 }
 
+/* Budgets account for allocations. Distinct executions can use the same budget. */
+XR_FUNC int64_t xrt_net_actor_execution(const XrtBillingOwner *actor) {
+    const XrtScheduler *scheduler = xrt_execution_tasks();
+    const XrtValueRoot *active = xrt_value_root_active();
+    if (!scheduler || !active || !xrt_native_values_has_billing(active, actor)) return 0;
+    return active == scheduler->values || active->worker_execution_id == scheduler->execution_id ?
+        scheduler->execution_id : 0;
+}
+
+XR_FUNC bool xrt_net_resource_billing(const XrtManagedHeader *header, int64_t execution_id,
+    const XrtBillingOwner *actor) {
+    if (!actor) return false;
+    if (!execution_id) return header->ops->billing == actor;
+    if (execution_id != xrt_net_actor_execution(actor)) return false;
+    if (header->ops->billing == actor) return true;
+    int32_t references = xr_signed_rc_read(&header->references);
+    return references < 0 && references != XR_SIGNED_RC_IMMORTAL;
+}
+
+XR_FUNC bool xrt_connect_io_billing(const XrtManagedHeader *header, const XrtValuePlan *plan,
+    const XrtBillingOwner *actor) {
+    return connect_storage(plan) && xrt_class_backing_matches(header, plan) &&
+        xrt_net_resource_billing(header, ((const XrtConnectSocket *)header)->execution_id, actor);
+}
+
 XR_FUNC bool xrt_connect_socket_binding_matches(XrtBoundClass binding) {
     return connect_storage(binding.plan) && xrt_class_ops_match(binding.ops, binding.plan);
 }
@@ -201,6 +229,7 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_prepare(XrtBoundClass binding, XrtMa
     XrtManagedStatus status = xrt_managed_prepare(binding.ops, sizeof(XrtConnectSocket), &pending);
     if (status == XRT_MANAGED_OK) {
         XrtConnectSocket *socket = (XrtConnectSocket *)pending.value;
+        socket->execution_id = xrt_net_actor_execution(binding.ops->billing);
         xr_lock_init(&socket->transport_lock);
         socket->descriptor = XR_INVALID_SOCKET;
         socket->status = XR_OS_CONNECT_OK;
@@ -506,12 +535,10 @@ XR_FUNC XrtManagedStatus xrt_connect_upgrade_finish(XrtConnectUpgrade *upgrade, 
             !secure || !*secure || (*secure)->ops->billing != upgrade->connection->ops->billing)
         return XRT_MANAGED_ARGUMENT;
     XrtConnectSocket *owner = (XrtConnectSocket *)upgrade->connection;
-    /* A shared connection can expose the carrier as soon as the lock opens.
-     * While the connection is local, its first publication visits this edge. */
-    if (xr_signed_rc_read(&owner->header.references) < 0) {
-        XrtManagedStatus published = xrt_managed_publish(owner->header.ops->billing, *secure);
-        if (published != XRT_MANAGED_OK) return published;
-    }
+    /* Publish this synchronized leaf before installing it. A concurrent
+     * publication walk may already have visited the connection's empty edge. */
+    XrtManagedStatus published = xrt_managed_publish(owner->header.ops->billing, *secure);
+    if (published != XRT_MANAGED_OK) return published;
     xr_lock_acquire(&owner->transport_lock);
     XrtManagedStatus status = XRT_MANAGED_CLOSED;
     if (owner->transport == CONNECT_UPGRADE) {

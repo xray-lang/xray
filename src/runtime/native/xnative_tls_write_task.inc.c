@@ -6,12 +6,13 @@
 
 XR_FUNC XrtManagedStatus xrt_tls_write_task_begin(XrtTlsWriteTask *task, XrtNetPoller *poller,
     XrtManagedHeader *connection, const XrtValuePlan *plan, size_t length, uint64_t deadline) {
-    if (!task || task->connection || !connection || !connection->ops || !plan ||
-        !xrt_net_poller_matches(poller, xrt_execution_tasks(), connection->ops->billing))
-        return XRT_MANAGED_ARGUMENT;
+    if (!task || task->connection || !connection || !connection->ops || !plan) return XRT_MANAGED_ARGUMENT;
+    XrtBillingOwner *billing = NULL;
+    XrtManagedStatus status = tls_wait_billing(poller, connection, plan, &billing);
+    if (status != XRT_MANAGED_OK) return status;
     if (!deadline) deadline = UINT64_MAX;
     XrtManagedHeader *carrier = NULL;
-    XrtManagedStatus status = xrt_connect_secure_write_acquire(connection, plan, &carrier, &deadline);
+    status = xrt_connect_secure_write_acquire(connection, plan, &carrier, &deadline);
     if (status != XRT_MANAGED_OK) return status;
     XrtTlsStream *stream = carrier ? xrt_tls_stream_borrow(carrier) : NULL;
     if (carrier && (!stream || !xrt_tls_stream_claim(stream))) {
@@ -23,7 +24,13 @@ XR_FUNC XrtManagedStatus xrt_tls_write_task_begin(XrtTlsWriteTask *task, XrtNetP
         xrt_managed_drop(carrier);
         return XRT_MANAGED_REFCOUNT;
     }
-    *task = (XrtTlsWriteTask){.poller=poller,.connection=connection,.carrier=carrier,.plan=plan,
+    if (!xrt_billing_owner_retain(billing)) {
+        if (stream) xrt_tls_stream_release_claim(stream);
+        xrt_managed_drop(carrier);
+        xrt_managed_drop(connection);
+        return XRT_MANAGED_REFCOUNT;
+    }
+    *task = (XrtTlsWriteTask){.poller=poller,.wait_billing=billing,.connection=connection,.carrier=carrier,.plan=plan,
         .stream=stream,.deadline=deadline,.length=length};
     return XRT_MANAGED_OK;
 }
@@ -96,7 +103,7 @@ XR_FUNC XrtTaskHandle xrt_tls_write_task_step(XrtTlsWriteTask *task, const uint8
     xrt_connect_secure_io_unlock(task->connection);
 
     if (task->record_active && observed == XR_OS_TLS_PREPARED) {
-        const XrtManagedStatus armed = tls_ready_arm(task->poller, task->carrier,
+        const XrtManagedStatus armed = tls_ready_arm(task->poller, task->wait_billing, task->carrier,
             xrt_tls_stream_poll_socket(task->stream), outcome, task->deadline, &task->waiting);
         if (armed == XRT_MANAGED_OK) {
             xrt_connect_secure_io_watch(task->connection, task->carrier, task->waiting);
@@ -129,5 +136,6 @@ XR_FUNC void xrt_tls_write_task_drop(XrtTlsWriteTask *task) {
     if (task->stream) xrt_tls_stream_release_claim(task->stream);
     xrt_managed_drop(task->carrier);
     xrt_managed_drop(task->connection);
+    xrt_billing_owner_drop(task->wait_billing);
     *task = (XrtTlsWriteTask){0};
 }

@@ -29,7 +29,9 @@ static bool source_internal_storage_nominal(SourceContext *ctx, const XrNativeTy
     XrXirSourceModule module = ctx->modules[ctx->module];
     XrXirNominalDeclaration record = {.module = {module.name, module.name_length},
         .name = {name, (uint32_t) strlen(name)}, .kind = XR_XIR_NOMINAL_CLASS,
-        .flags = XR_XIR_NOMINAL_FINAL, .fields = NULL, .field_count = 0};
+        .flags = XR_XIR_NOMINAL_FINAL |
+            ((native->id == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE || native->id == XR_NATIVE_DECLARATION_NET_CONN_STORAGE) ? XR_XIR_NOMINAL_SENDABLE : 0u),
+        .fields = NULL, .field_count = 0};
     record.native.native_id = native->id;
     if (!source_copy_bytes(ctx, NULL, record.native.source_fingerprint,
         native->source_fingerprint.bytes, 32)) return false;

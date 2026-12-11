@@ -102,7 +102,7 @@ static inline bool xir_net_wrapper(const XrXirTypes *types, XrXirType type, bool
     XrXirLiteral owner = full ? full->module : id->module;
     XrXirLiteral name = full ? full->name : id->name;
     if ((full ? full->kind : id->kind) != XR_XIR_NOMINAL_CLASS ||
-        (full ? full->flags : id->flags) != XR_XIR_NOMINAL_FINAL ||
+        (full ? full->flags : id->flags) != (XR_XIR_NOMINAL_FINAL | XR_XIR_NOMINAL_SENDABLE) ||
         !(full ? full->exported : id->exported) || (full ? full->parent : id->parent) ||
         (full ? full->field_count : id->field_count) != 1 ||
         (full ? full->native.native_id : id->native.native_id) ||

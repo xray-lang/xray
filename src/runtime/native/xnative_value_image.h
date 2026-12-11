@@ -13,6 +13,7 @@
 #ifndef XNATIVE_VALUE_IMAGE_H
 #define XNATIVE_VALUE_IMAGE_H
 #include "xnative_value_plan.h"
+#include "shared/xnative_declaration.h"
 
 #include <string.h>
 
@@ -113,6 +114,28 @@ static inline bool xrt_value_image_io_path_shape(const XrtValueImage *image, uin
         field->name_offset <= image->name_bytes && field->name_length <= image->name_bytes - field->name_offset &&
         !memcmp(image->names + field->name_offset, "raw", field->name_length) &&
         image->types[field->type - 1].kind == XRT_VALUE_STRING;
+}
+
+static inline uint32_t xrt_value_image_net_storage(const XrtValueImage *image, uint32_t type) {
+    if (!image || !image->types || !image->slots || !image->names || !type || type > image->type_count)
+        return 0;
+    const XrtValueImageType *wrapper = &image->types[type - 1];
+    if (wrapper->kind != XRT_VALUE_CLASS || wrapper->flags != XRT_VALUE_NET_HANDLE || wrapper->class_storage ||
+        wrapper->class_parent || !wrapper->element || wrapper->element >= type) return 0;
+    const XrtValueImageType *row = &image->types[wrapper->element - 1];
+    if (row->kind != XRT_VALUE_RECORD || row->size != sizeof(XrtManagedHeader *) ||
+        row->alignment != _Alignof(XrtManagedHeader *) || row->dynamic_owners ||
+        row->owned_count != 1 || !image->owned_offsets || row->first_owned >= image->owned_count ||
+        image->owned_offsets[row->first_owned] || row->field_count != 1 ||
+        row->first_field >= image->slot_count) return 0;
+    const XrtValueImageSlot *field = &image->slots[row->first_field];
+    bool valid = !field->flags && !field->offset && field->type &&
+        field->type < wrapper->element && field->name_length == sizeof("_storage") - 1 &&
+        field->name_offset <= image->name_bytes && field->name_length <= image->name_bytes - field->name_offset &&
+        !memcmp(image->names + field->name_offset, "_storage", field->name_length) &&
+        image->types[field->type - 1].kind == XRT_VALUE_CLASS;
+    uint32_t storage = valid ? image->types[field->type - 1].class_storage : 0;
+    return storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE || storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ? storage : 0;
 }
 
 static inline bool xrt_value_image_json_scalar(const XrtValueImageType *type) {

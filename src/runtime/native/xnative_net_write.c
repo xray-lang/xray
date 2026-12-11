@@ -29,7 +29,7 @@ XR_FUNC XrtManagedStatus xrt_net_write_capture(XrtNetWriteInput *input, XrtManag
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (connection->ops->billing != billing || bytes->ops->billing != billing)
+    if (!xrt_connect_io_billing(connection, plan, billing) || bytes->ops->billing != billing)
         return XRT_MANAGED_ARGUMENT;
     if (xrt_sched_cancel_due(scheduler) && xrt_native_task_take_cancel(source, &input->cancellation))
         return XRT_MANAGED_OK;
@@ -55,7 +55,7 @@ XR_FUNC XrtManagedStatus xrt_net_tcp_write_begin(XrtNativeTcpWriteWait *wait, co
         return XRT_MANAGED_OK;
     }
     const XrtArrayBacking *array = (const XrtArrayBacking *)input.bytes;
-    status = xrt_tcp_write_begin(&wait->operation, input.poller, call->connection, plan, array->length, 0);
+    status = xrt_tcp_write_begin_billed(&wait->operation, input.poller, call->connection, plan, array->length, 0, input.billing);
     if (status != XRT_MANAGED_OK) {
         xrt_managed_drop(input.bytes);
         return status;

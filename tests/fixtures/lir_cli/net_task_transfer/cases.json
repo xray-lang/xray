@@ -1,0 +1,38 @@
+{
+  "worker_connection": {
+    "exit": 0,
+    "stdout": "73\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "worker_listener": {
+    "exit": 0,
+    "stdout": "73\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "mixed_positions": {
+    "exit": 0,
+    "stdout": "7475\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "two_moved_handles": {
+    "exit": 0,
+    "stdout": "75\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  }
+}

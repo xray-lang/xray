@@ -560,17 +560,20 @@ jobs:
 
   static-tls-products:
     if: inputs.stdlib_receipts
-    name: Static TLS products (${{ matrix.os }})
+    name: Static TLS products (${{ matrix.os }}${{ matrix.suffix }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - windows-2022
-          - ${{ inputs.intel_macos_receipts && 'macos-15-intel' || 'macos-latest' }}
+        include:
+          - os: windows-2022
+          - os: ${{ inputs.intel_macos_receipts && 'macos-15-intel' || 'macos-latest' }}
+          - os: ${{ inputs.intel_macos_receipts && 'macos-15-intel' || 'macos-latest' }}
+            suffix: '-tsan'
     env:
       PYTHONUTF8: '1'
+      XR_TLS_PROFILE: ${{ matrix.suffix }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -604,20 +607,22 @@ jobs:
           import os, pathlib, subprocess, sys
           provider = pathlib.Path(os.environ['OPENSSL_ROOT_DIR'])
           options = ['-DENABLE_TLS=ON', '-DOPENSSL_USE_STATIC_LIBS=ON', f'-DOPENSSL_ROOT_DIR={provider}']
+          if os.environ['XR_TLS_PROFILE'] == '-tsan':
+              options += ['-DENABLE_TSAN=ON', '-DXR_XIR_PARANOID=ON', '-DCMAKE_BUILD_TYPE=Debug']
           if sys.platform == 'win32':
               subprocess.run(['cmd', '/d', '/c', 'chcp 65001'], check=True)
               options.append('-DOPENSSL_MSVC_STATIC_RT=ON')
           subprocess.run(['cmake', '--preset', 'default', *options], check=True)
           subprocess.run(['cmake', '--build', 'build', '--parallel', '4', '--target',
-                          'xray', 'test_os_tls_client', 'test_lir_net_tls_checked', 'xray_native_tls_sdk'], check=True)
+                          'xray', 'test_os_tls_client', 'test_lir_net_tls_checked', 'test_native_connect', 'xray_native_tls_sdk'], check=True)
       - name: Verify provider and product TLS peers
         run: >-
           ctest --test-dir build --output-on-failure --no-tests=error
-          -R "^(native_tls_client|test_lir_cli_net_tls_checked)$" --output-junit "${{ github.workspace }}/build/static-tls.xml"
+          -R "^(native_tls_client|native_listener_publication|test_lir_cli_net_(tls_checked|tls_transfer|task_transfer))$" --output-junit "${{ github.workspace }}/build/static-tls.xml"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: static-tls-${{ matrix.os }}-${{ github.sha }}
+          name: static-tls-${{ matrix.os }}${{ matrix.suffix }}-${{ github.sha }}
           path: build/static-tls.xml
           if-no-files-found: warn
 

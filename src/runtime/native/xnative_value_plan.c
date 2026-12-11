@@ -636,6 +636,19 @@ static bool fixed_int_valid(const XrtValuePlanSpec *spec) {
         element.size && element.size <= 8 &&
         spec->size == spec->count * element.size && spec->alignment == element.alignment;
 }
+static bool net_wrapper_storage_valid(const XrtValuePlanSpec *spec) {
+    if (spec->kind != XRT_VALUE_CLASS || spec->class_parent || spec->class_storage || !spec->element) return false;
+    const XrtValuePlanSpec *row = &spec->element->view;
+    if (row->kind != XRT_VALUE_RECORD || row->field_count != 1 || !row->fields || row->dynamic_owners ||
+        row->owned_count != 1 || row->size != sizeof(XrtManagedHeader *)) return false;
+    const XrtValueSlotSpec *field = row->fields;
+    return !field->flags && !field->offset && field->name && field->name_length == sizeof("_storage")-1 &&
+        !memcmp(field->name, "_storage", sizeof("_storage")-1) && field->type && field->type->view.kind == XRT_VALUE_CLASS &&
+        (spec->net_wrapper_storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
+         spec->net_wrapper_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE) &&
+        field->type->view.class_storage == spec->net_wrapper_storage;
+}
+
 static bool task_key_class_valid(const XrtValuePlanSpec *spec) {
     if (spec->kind!=XRT_VALUE_CLASS || spec->class_parent || spec->class_storage || !spec->element) return false;
     const XrtValuePlanSpec *row=&spec->element->view;
@@ -668,6 +681,7 @@ static bool spec_valid(const XrtValuePlanSpec *spec, bool recursive_array) {
             !xrt_value_kind_has_fields(spec->kind)) ||
         (spec->json_scalar && spec->kind != XRT_VALUE_SUM) ||
         ((spec->record_scalar_optionals || spec->record_json_fields) && spec->kind != XRT_VALUE_RECORD) ||
+        (spec->net_wrapper_storage && !net_wrapper_storage_valid(spec)) ||
         (spec->task_local_key && !task_key_class_valid(spec)) ||
         (!xrt_value_kind_has_fields(spec->kind) && spec->kind != XRT_VALUE_SUM && spec->field_count) ||
         (spec->kind != XRT_VALUE_ENVIRONMENT && (spec->capture_count || spec->entry.signature || spec->entry.ordinal)) ||
@@ -1293,6 +1307,10 @@ static const XrtValuePlan *class_backing_view(const XrtManagedHeader *owner, con
     for (const XrtValuePlan *ancestor = actual; ancestor; ancestor = ancestor->view.class_parent)
         if (ancestor == expected) return actual;
     return NULL;
+}
+XR_FUNCDEF uint32_t xrt_class_net_backing_storage(const XrtManagedHeader *owner) {
+    const XrtValuePlan *actual = class_backing_plan(owner);
+    return actual ? actual->view.net_wrapper_storage : 0;
 }
 XR_FUNCDEF bool xrt_class_task_key_backing(const XrtManagedHeader *owner) {
     const XrtValuePlan *actual=class_backing_plan(owner);

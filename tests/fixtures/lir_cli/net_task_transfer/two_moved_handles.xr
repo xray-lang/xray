@@ -1,0 +1,26 @@
+import net
+import time
+
+fn exchange(listener: move net.NetListener, offset: i64, peer: move net.NetConn) -> i64 {
+    var server = net.accept(listener)!
+    const marker: Array<u8> = [73]
+    var sent = net.writeBytes(peer, marker)
+    var received = Array<u8>(1)
+    net.setReadDeadline(server, time.monotonic() + 3000)
+    var count = net.readInto(server, ref received, 1)
+    net.close(server)
+    net.close(peer)
+    net.close(listener)
+    if (sent != 1 || count != 1) { return -1 }
+    return (received[0] as i64) + offset
+}
+
+fn run() throws(net.NetError) -> i64 {
+    var listener = net.listen(0, 2, true)
+    var peer = net.dial("127.0.0.1", net.port(listener))
+    net.setAcceptDeadline(listener, time.monotonic() + 3000)
+    var child = go exchange(move listener, 2, move peer)
+    return await child
+}
+
+print(try! run())

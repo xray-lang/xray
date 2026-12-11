@@ -129,7 +129,8 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
                     bool class_take = xr_xir_type_is_class(c->source->types, definition->type);
                     bool owner_use = op->op == XR_XIR_CELL_NEW_TAKE && !a;
                     if (class_take) owner_use |= (op->op == XR_XIR_CLASS_METHOD_REF && !a) ||
-                        op->op == XR_XIR_RETURN || op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE;
+                        op->op == XR_XIR_RETURN || op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE ||
+                        lower_net_launch_move(c, op, a, definition);
                     else owner_use |= lower_array_take_call(c, i, a);
                     if (!paired_takes || f->value_blocks[value] != b ||
                         !owner_use || paired_takes[value]) {

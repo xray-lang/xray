@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "xir/xxir_task_result.h"
+#include "xnative_host_io.h"
 #include "xnative_task_record.h"
 #include "xnative_status.h"
 #include "base/xmax_align.h"

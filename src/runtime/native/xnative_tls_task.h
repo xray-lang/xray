@@ -13,6 +13,7 @@
 typedef struct XrtTlsHandshakeTask {
     xr_lock_t hold;
     XrtNetPoller *poller;
+    XrtBillingOwner *wait_billing;
     XrtNetReadiness *waiting;
     XrtTlsConnect pending;
     const XrtValuePlan *connection_plan;
@@ -38,6 +39,7 @@ XR_FUNC void xrt_tls_handshake_task_drop(XrtTlsHandshakeTask *);
 typedef struct XrtTlsReadTask {
     xr_lock_t hold;
     XrtNetPoller *poller;
+    XrtBillingOwner *wait_billing;
     XrtNetReadiness *waiting;
     XrtManagedHeader *connection, *carrier;
     const XrtValuePlan *plan;
@@ -80,6 +82,7 @@ typedef struct XrtTlsWriteResult {
  * the OS provider owns the current record while waiting for readiness. */
 typedef struct XrtTlsWriteTask {
     XrtNetPoller *poller;
+    XrtBillingOwner *wait_billing;
     XrtNetReadiness *waiting;
     XrtManagedHeader *connection, *carrier;
     const XrtValuePlan *plan;

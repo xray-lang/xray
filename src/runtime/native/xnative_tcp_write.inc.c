@@ -17,17 +17,18 @@ static void tcp_write_release(void *context) {
     XrtBillingOwner *billing = write->billing;
     if (write->descriptor != XR_INVALID_SOCKET) {
         xr_os_connect_close(&write->descriptor);
-        xrt_billing_finalizer_unregister(billing);
+        xrt_billing_finalizer_unregister(write->descriptor_billing);
     }
+    xrt_billing_owner_drop(write->descriptor_billing);
     xrt_managed_metadata_free(billing, write, sizeof(*write));
     xrt_billing_owner_drop(billing);
 }
 
-XR_FUNC XrtManagedStatus xrt_tcp_write_begin(XrtTcpWrite **empty, XrtNetPoller *poller,
-    XrtManagedHeader *header, const XrtValuePlan *plan, size_t length, uint64_t deadline) {
+XR_FUNC XrtManagedStatus xrt_tcp_write_begin_billed(XrtTcpWrite **empty, XrtNetPoller *poller,
+    XrtManagedHeader *header, const XrtValuePlan *plan, size_t length, uint64_t deadline, XrtBillingOwner *billing) {
     if (!empty || *empty || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
         return XRT_MANAGED_ARGUMENT;
-    XrtBillingOwner *billing = header->ops->billing;
+    if (!xrt_connect_io_billing(header, plan, billing)) return XRT_MANAGED_ARGUMENT;
     if (!xrt_net_poller_matches(poller, xrt_execution_tasks(), billing)) return XRT_MANAGED_ARGUMENT;
     void *memory = NULL;
     XrtManagedStatus status = xrt_managed_metadata_allocate(billing, sizeof(XrtTcpWrite), &memory);
@@ -40,6 +41,11 @@ XR_FUNC XrtManagedStatus xrt_tcp_write_begin(XrtTcpWrite **empty, XrtNetPoller *
     *write = (XrtTcpWrite){.billing = billing, .poller = poller, .connection = header,
         .descriptor = XR_INVALID_SOCKET, .deadline = deadline ? deadline : UINT64_MAX, .length = length};
     atomic_init(&write->references, 1u);
+    if (!xrt_billing_owner_retain(header->ops->billing)) {
+        tcp_write_release(write);
+        return XRT_MANAGED_REFCOUNT;
+    }
+    write->descriptor_billing = header->ops->billing;
     if (!xrt_managed_retain(header)) {
         tcp_write_release(write);
         return XRT_MANAGED_REFCOUNT;
@@ -76,6 +82,12 @@ XR_FUNC XrtManagedStatus xrt_tcp_write_begin(XrtTcpWrite **empty, XrtNetPoller *
         tcp_write_release(write);
     }
     return status;
+}
+
+XR_FUNC XrtManagedStatus xrt_tcp_write_begin(XrtTcpWrite **empty, XrtNetPoller *poller,
+    XrtManagedHeader *header, const XrtValuePlan *plan, size_t length, uint64_t deadline) {
+    return xrt_tcp_write_begin_billed(empty, poller, header, plan, length, deadline,
+        header ? header->ops->billing : NULL);
 }
 
 static void tcp_write_watch(XrtConnectSocket *owner, XrtTcpWrite *write, XrtNetReadiness *waiting) {

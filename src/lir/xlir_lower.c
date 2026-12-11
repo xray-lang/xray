@@ -2022,6 +2022,23 @@ static const XrXirInstruction *lower_place_definition(const XrXirFunction *f, ui
     return &f->instructions[value - f->parameter_count];
 }
 
+static bool lower_net_task_argument(Lower *c, XrXirType type, XrLirType formal) {
+    uint32_t storage = xr_lir_net_argument_storage(c->module, formal);
+    return storage && xir_net_wrapper(c->source->types, type, storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE);
+}
+
+/* The packet retains the exact socket owner taken from this formal's source Cell. */
+static bool lower_net_launch_move(Lower *c, const XrXirInstruction *op, uint32_t parameter,
+    const XrXirInstruction *take) {
+    if (op->op != XR_XIR_GO || !take || take->op != XR_XIR_CELL_TAKE ||
+        op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count) return false;
+    const XrXirFunction *worker = &c->source->functions[(uint32_t)op->immediate];
+    return parameter < worker->parameter_count && worker->parameters[parameter] == take->type &&
+        xr_xir_declared_parameter_mode(c->source->types, take->type, worker->consume_parameters,
+            worker->consume_parameter_count, parameter) == XR_PARAM_MOVE &&
+        lower_net_task_argument(c, take->type, lower_type(c, take->type));
+}
+
 /* Preserve the Checked root value and declaration ordinal through the
  * mutation point. No interior address or Array snapshot is a place. */
 static const XrXirInstruction *lower_class_place_root(const XrXirFunction *f, uint32_t value,
@@ -3648,11 +3665,16 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             XrLirType formal = lower_type(c, worker->parameters[a]);
             if (xr_lir_channel_byte_array_endpoint(formal))
                 return lower_unsupported(c, "go byte-array channel endpoint argument");
+            if (lower_net_launch_move(c, op, a, lower_place_definition(f, value))) continue;
             /* A direct go retains each Task argument for its worker. */
             bool task = xr_lir_task_handle(formal) &&
                 (lower_task_error(c, worker->parameters[a]) == XR_XIR_NEVER || op->op == XR_XIR_GO);
-            if (!worker->consume_parameter_count && (xr_lir_channel_endpoint(formal) || formal == XR_LIR_STRING ||
+            if (xr_xir_declared_parameter_mode(c->source->types, worker->parameters[a], worker->consume_parameters,
+                    worker->consume_parameter_count, a) == XR_PARAM_READ &&
+                (xr_lir_channel_endpoint(formal) || formal == XR_LIR_STRING ||
                 xr_lir_task_atomic_argument(formal) || task ||
+                (op->op == XR_XIR_GO &&
+                 lower_net_task_argument(c, worker->parameters[a], formal)) ||
                 (xir_task_local_key_type(c->source->types,worker->parameters[a]) && xr_lir_task_key_argument(c->module,formal))) &&
                 xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
             const XrXirInstruction *argument = lower_place_definition(f, value);
@@ -7508,8 +7530,10 @@ static uint32_t lower_observed_local_task(const LowerFunction *f, const XrXirBlo
     return 0;
 }
 
-static bool lower_tracked_task_operation(XrXirOp op) {
-    switch (op) {
+static bool lower_tracked_task_operation(Lower *c, const XrXirInstruction *op) {
+    switch (op->op) {
+    case XR_XIR_CELL_TAKE:
+        return lower_net_task_argument(c, op->type, lower_type(c, op->type));
     case XR_XIR_GO: case XR_XIR_CELL_NEW: case XR_XIR_CELL_READ:
     case XR_XIR_TASK_AWAIT: case XR_XIR_INVOKE_RESULT:
     case XR_XIR_JUMP: case XR_XIR_BRANCH: case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT:
@@ -7748,7 +7772,7 @@ static bool lower_task_lifetimes(LowerFunction *f) {
     }
     for (uint32_t i = 0; tracked && i < body->instruction_count; ++i) {
         if (!uses[i]) continue;
-        if (!lower_tracked_task_operation(body->instructions[i].op))
+        if (!lower_tracked_task_operation(f->owner, &body->instructions[i]))
             for (uint32_t slot = 0; slot < limit; ++slot)
                 if (occupied_until[slot] > i) { tracked = false; break; }
         if (!tracked) break;

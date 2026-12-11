@@ -96,6 +96,7 @@ typedef struct XrtValuePlanSpec {
     XrtManagedLease code;
     /* Only the compiler-authorized JSON scalar sum sets this bit. */
     bool json_scalar;
+    uint32_t net_wrapper_storage;
     bool task_local_key; /* Sealed canonical key with a verified immutable leaf. */
     bool io_path; /* Canonical Path class received by the exclusive directory leaf. */
     bool record_scalar_optionals; /* Inline value row with at least one scalar optional field. */
@@ -324,6 +325,7 @@ XR_FUNC XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *,
 XR_FUNC XrtManagedStatus xrt_class_create(XrtManagedFrame *, size_t slot,
     XrtManagedOps *, const void *row);
 XR_FUNC bool xrt_class_task_key_backing(const XrtManagedHeader *);
+XR_FUNC uint32_t xrt_class_net_backing_storage(const XrtManagedHeader *);
 XR_FUNC bool xrt_class_backing_matches(const XrtManagedHeader *, const XrtValuePlan *expected);
 XR_FUNC bool xrt_capture_result_class_plan(const XrtValuePlan *);
 XR_FUNC bool xrt_capture_result_class_backing(const XrtManagedHeader *);

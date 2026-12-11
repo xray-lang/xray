@@ -120,6 +120,8 @@ static bool task_managed_argument_matches(XrtTaskArgument value) {
     case XRT_TASK_ARGUMENT_RECEIVER_I64: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_RECEIVER_I64);
     case XRT_TASK_ARGUMENT_SENDER_STRING: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_SENDER_STRING);
     case XRT_TASK_ARGUMENT_RECEIVER_STRING: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_RECEIVER_STRING);
+    case XRT_TASK_ARGUMENT_NET_LISTENER: return xrt_class_net_backing_storage(value.as.managed) == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE;
+    case XRT_TASK_ARGUMENT_NET_CONN: return xrt_class_net_backing_storage(value.as.managed) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
     case XRT_TASK_ARGUMENT_TASK_LOCAL_KEY: return xrt_class_task_key_backing(value.as.managed);
     case XRT_TASK_ARGUMENT_STRING: return xrt_backing_string_matches(value.as.managed);
     case XRT_TASK_ARGUMENT_ATOMIC_I64: return xrt_native_atomic_matches(value.as.managed, XRT_VALUE_ATOMIC_I64);
@@ -156,8 +158,11 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
     ChannelTaskArguments *owner = memory;
     *owner = (ChannelTaskArguments){.scheduler=s,.billing=s->billing,.bytes=bytes};
     XrtTaskArgument *values = (XrtTaskArgument *)(owner + 1);
+    bool publishes_net_handle = false;
     for (uint32_t i = 0; i < count; ++i) {
         XrtTaskArgument value = borrowed[i];
+        if (value.kind == XRT_TASK_ARGUMENT_NET_LISTENER || value.kind == XRT_TASK_ARGUMENT_NET_CONN)
+            publishes_net_handle = true;
         if (value.kind == XRT_TASK_ARGUMENT_TASK) {
             status = xrt_sched_retain(s, value.as.task);
             if (status != XRT_MANAGED_OK) {
@@ -188,7 +193,7 @@ static XrtTaskHandle spawn_arguments(XrtNativeTaskOwnedStart worker, const XrtTa
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
         return task;
     }
-    if (s->requested_workers > 1) {
+    if (publishes_net_handle || s->requested_workers > 1) {
         XrtManagedPublication publication = {.billing=s->billing};
         for (uint32_t i = 0; i < count; ++i)
             if (values[i].kind != XRT_TASK_ARGUMENT_I64 && values[i].kind != XRT_TASK_ARGUMENT_TASK)

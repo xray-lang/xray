@@ -104,7 +104,7 @@ XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin_reserved(XrtNativeTcpReadWait *w
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    if (call->connection->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
+    if (!xrt_connect_io_billing(call->connection, plan, billing)) return XRT_MANAGED_ARGUMENT;
     if (call->maximum <= 0) {
         status = xrt_connect_socket_record_invalid(call->connection, plan);
         wait->rejected_limit = status == XRT_MANAGED_OK;
@@ -131,7 +131,7 @@ XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin_reserved(XrtNativeTcpReadWait *w
     status = xrt_net_read_storage(values, billing, capacity, provided, &request->array);
     if (status == XRT_MANAGED_OK) status = xrt_net_poller_for_execution(scheduler, billing, &poller);
     if (status == XRT_MANAGED_OK)
-        status = xrt_tcp_read_begin(&request->read, poller, call->connection, plan, (uint64_t)call->deadline_ms);
+        status = xrt_tcp_read_begin_billed(&request->read, poller, call->connection, plan, (uint64_t)call->deadline_ms, billing);
     if (status != XRT_MANAGED_OK) {
         tcp_read_request_drop(request);
         return status;
