@@ -1,4 +1,5 @@
 {
+  "inferred_mixed_owned": {"exit": 0, "stdout": "normal\ncaught Left\nleft-true\nrethrown Right\nright-true\n", "stderr": ""},
   "scalar_array_tuple": {"exit": 0, "stdout": "-7\n1.5\ntrue\n", "stderr": ""},
   "owned_array_tuple": {"exit": 0, "stdout": "201\nnew\nheader\n1\n255\nrefused\n201\nnew\nheader\n1\n255\n1\n", "stderr": ""},
   "inferred_nested_prefix": {

@@ -77,6 +77,13 @@ typedef struct LowerOptionalErrorBlock {
     uint32_t predecessor;
     bool join;
 } LowerOptionalErrorBlock;
+/* A join can have a closed set of nominal members absent from every source
+ * signature. Only the LIR receiver owns these additional canonical sets. */
+typedef struct LowerCatchUnion {
+    XrXirTypeNode node;
+    XrLirType physical;
+} LowerCatchUnion;
+
 typedef struct LowerCatchPlan {
     XrXirType *types;
     XrXirInstruction *branches;
@@ -116,6 +123,8 @@ typedef struct Lower {
     XrLirType *constructed_types;
     uint8_t *error_types; /* LowerErrorKind per constructed type */
     LowerRecordFrame *constructed_frames;
+    LowerCatchUnion *catch_unions;
+    uint32_t catch_union_count, catch_union_capacity;
     XrXirClassCycles *class_cycles;
     XirClassMethodIndex *class_method_index;
     LowerClassCallPlan *class_calls;
@@ -392,7 +401,21 @@ static bool lower_set_type(const Lower *c,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
     return node && node->kind==XR_XIR_TYPE_SET && node->element==XR_XIR_I64 && node->result==XR_XIR_UNIT;
 }
+static const LowerCatchUnion *lower_extra_catch_union(const Lower *c, XrXirType type) {
+    if (!c->catch_union_count) return NULL;
+    const uint32_t first = XR_XIR_CONSTRUCTED_TYPE_BASE + c->source->types->count;
+    const uint32_t index = (uint32_t)type - first;
+    return index < c->catch_union_count ? &c->catch_unions[index] : NULL;
+}
+
+static const XrXirTypeNode *lower_catch_node(const Lower *c, XrXirType type) {
+    const LowerCatchUnion *extra = lower_extra_catch_union(c, type);
+    return extra ? &extra->node : xr_xir_type_node(c->source->types, type);
+}
+
 static XrLirType lower_type(const Lower *c, XrXirType type) {
+    const LowerCatchUnion *extra = lower_extra_catch_union(c, type);
+    if (extra) return extra->physical;
     XrXirType atomic = xr_xir_atomic_element(c->source->types, type);
     if (atomic == XR_XIR_I64) return XR_LIR_ATOMIC_I64;
     if (atomic == XR_XIR_F64) return XR_LIR_ATOMIC_F64;
@@ -914,6 +937,7 @@ static bool lower_receive_buffer_carrier(Lower *c, uint32_t storage, const char 
         &identity, NULL, 0, XR_LIR_TYPE_INVALID, type));
 }
 static bool lower_receive_type(Lower *c, XrXirType type) {
+    if (lower_extra_catch_union(c, type)) return true;
     XrLirType array_element = lower_array_element(c, type);
     c->module->needs_bool_array |= array_element == XR_LIR_I1;
     c->module->needs_rune_array |= array_element == XR_LIR_RUNE;
@@ -1797,7 +1821,12 @@ static bool lower_error_reaches(const Lower *c, XrXirType error, uint32_t functi
     if (lower_empty_error(bound)) return false;
     if (error == bound) return true;
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, bound);
-    return node && node->kind == XR_XIR_TYPE_UNION && xr_xir_error_bound_accepts(c->source->types, error, bound);
+    if (!node || node->kind != XR_XIR_TYPE_UNION) return false;
+    const LowerCatchUnion *extra = lower_extra_catch_union(c, error);
+    if (!extra) return xr_xir_error_bound_accepts(c->source->types, error, bound);
+    for (uint32_t p = 0; p < extra->node.parameter_count; ++p)
+        if (!xr_xir_error_bound_accepts(c->source->types, extra->node.parameters[p].type, bound)) return false;
+    return true;
 }
 
 static bool lower_buffer_scoped_call(const Lower *, const XrXirInstruction *);
@@ -7255,8 +7284,18 @@ static bool lower_edge(LowerFunction *f, uint32_t from, uint32_t target, XrLirEd
         bool found = false;
         for (uint32_t a = 0; a + 1 < phi->args[1]; a += 2)
             if (f->source->operands[phi->args[0] + a] == from) {
-                if (!lower_value(f, f->source->operands[phi->args[0] + a + 1], &arguments[p]))
-                    return false;
+                uint32_t input = f->source->operands[phi->args[0] + a + 1];
+                if (!lower_value(f, input, &arguments[p])) return false;
+                XrXirType into = phi->type == XR_XIR_ERROR ?
+                    lower_catch_type(c, f->source, f->source->parameter_count + block->first + p) : XR_XIR_UNIT;
+                if (lower_is_error_union(c, into) && lower_value_type(f, arguments[p]) != lower_type(c, into)) {
+                    XrLirValue converted = {0};
+                    XrLirInstruction widen = {.op=XR_LIR_SUM_WIDEN, .type=lower_type(c, into),
+                        .operands=&arguments[p], .operand_count=1, .source=lower_source(c)};
+                    if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[from], &widen, &converted)))
+                        return false;
+                    arguments[p] = converted;
+                }
                 found = true;
                 break;
             }

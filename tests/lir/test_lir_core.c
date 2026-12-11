@@ -1770,7 +1770,7 @@ static void error_union_widening(void) {
     CHECK(!xr_lir_sum_widen_variant(m, third, pair, 0, &variant) && !xr_lir_sum_widen_variant(m, triple, pair, 2, &variant));
     xr_lir_module_destroy(m);
 
-    enum { THROWN, NOT_MEMBER, FORWARDED, FORGED, SHARED, MODES };
+    enum { THROWN, NOT_MEMBER, FORWARDED, FORGED, SHARED, CATCH_WIDENED, CATCH_FORGED, MODES };
     for (unsigned mode = THROWN; mode < MODES; ++mode) {
         m = NULL;
         OK(xr_lir_module_create(NULL, &m));
@@ -1810,23 +1810,32 @@ static void error_union_widening(void) {
         XrLirBlock call = test_block(m, caller, NULL, 0), success = test_block(m, caller, NULL, 0);
         XrLirBlock landing = test_block(m, caller, &second, 1);
         OK(xr_lir_set_entry(m, caller, call));
+        XrLirValue foreign = {0};
+        if (mode == CATCH_FORGED)
+            OK(xr_lir_emit_value(m, call, &(XrLirInstruction){.op=XR_LIR_SUM_NEW, .type=second}, &foreign));
         OK(xr_lir_set_terminator(m, call, &(XrLirInstruction){.op=XR_LIR_INVOKE, .type=XR_LIR_UNIT, .callee=leaf,
             .edges={{.target=success}, {.target=landing}}, .edge_count=2}));
         test_return(m, success, (XrLirValue){0});
         XrLirValue received = {0}, source = {0}, tag = {0};
         OK(xr_lir_block_parameter(m, landing, 0, &received));
-        source = received;
+        source = mode == CATCH_FORGED ? foreign : received;
         if (mode == FORGED) OK(xr_lir_emit_value(m, landing, &(XrLirInstruction){.op=XR_LIR_SUM_NEW, .type=second}, &source));
         OK(xr_lir_emit_value(m, landing, &(XrLirInstruction){.op=XR_LIR_SUM_WIDEN, .type=pair, .operands=&source,
             .operand_count=1}, &widened));
         if (mode == SHARED)
             OK(xr_lir_emit_value(m, landing, &(XrLirInstruction){.op=XR_LIR_SUM_TAG, .type=XR_LIR_I64,
                 .operands=&widened, .operand_count=1}, &tag));
-        OK(xr_lir_set_terminator(m, landing, &(XrLirInstruction){.op=XR_LIR_RETURN_ERROR, .type=XR_LIR_UNIT,
+        XrLirBlock outgoing = landing;
+        if (mode == CATCH_WIDENED || mode == CATCH_FORGED) {
+            outgoing = test_block(m, caller, &pair, 1);
+            test_branch(m, landing, outgoing, &widened, 1);
+            OK(xr_lir_block_parameter(m, outgoing, 0, &widened));
+        }
+        OK(xr_lir_set_terminator(m, outgoing, &(XrLirInstruction){.op=XR_LIR_RETURN_ERROR, .type=XR_LIR_UNIT,
             .operands=&widened, .operand_count=1}));
         XrLirDiagnostic diagnostic = {0};
         XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
-        if (mode == FORWARDED) CHECK(status == XR_LIR_OK);
+        if (mode == FORWARDED || mode == CATCH_WIDENED) CHECK(status == XR_LIR_OK);
         else CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "dedicated normal and error successors"));
         xr_lir_module_destroy(m);
     }

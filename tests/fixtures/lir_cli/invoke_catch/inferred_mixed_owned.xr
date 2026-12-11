@@ -1,0 +1,29 @@
+enum Left { Failed { reason: string } }
+enum Right { Failed { reason: string } }
+
+fn left(flag: bool) throws(Left) {
+    if (flag) { throw Left.Failed { reason: "left-" + flag.toString() } }
+}
+fn right(flag: bool) throws(Right) {
+    if (flag) { throw Right.Failed { reason: "right-" + flag.toString() } }
+}
+fn exercise(which: i64) throws(Right) -> string {
+    try {
+        left(which == 1)
+        right(which == 2)
+        return "normal"
+    } catch (e: Left) {
+        print("caught Left")
+        match (e) { Left.Failed { reason } => { return reason } }
+    }
+}
+fn run(which: i64) {
+    try { print(exercise(which)) }
+    catch (e: Right) {
+        print("rethrown Right")
+        match (e) { Right.Failed { reason } => { print(reason) } }
+    }
+}
+run(0)
+run(1)
+run(2)

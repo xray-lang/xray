@@ -2672,6 +2672,11 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
                 /* A catch receives this exact edge result as its first parameter.
                  * The landing may retire temporary loans and their late Cell,
                  * or run a proved cleanup suffix under the same frontier. */
+                if (!frontier && failed->instruction_count == 2 && exit->edges[0].argument_count == 1) {
+                    const XrLirInstructionView *widen = &failed->instructions[0].view;
+                    if (widen->op == XR_LIR_SUM_WIDEN && widen->operand_count == 1 &&
+                        widen->operands[0] == failed->parameters[0] && widen->result == exit->edges[0].arguments[0]) continue;
+                }
                 if (lir_catch_receives_error(failed, exit)) {
                     if (failed->instruction_count == 1) continue;
                     if (lir_invoke_landing_cleanup(m, f, term, failed)) continue;
