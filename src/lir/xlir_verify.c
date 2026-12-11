@@ -119,7 +119,8 @@ XR_FUNC bool xr_lir_internal_terminal(XrLirOp op) {
         op == XR_LIR_UNCAUGHT_ERROR || op == XR_LIR_ARITHMETIC_PANIC || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_RAISE_CANCEL ||
         op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || op == XR_LIR_HOST_DIRECTORY_FAIL ||
         xr_lir_checked_managed(op) || op == XR_LIR_CHECKED_EMPTY_ARRAY || op == XR_LIR_MANAGED_FAILURE || op == XR_LIR_TASK_AWAIT_RAISE ||
-        op == XR_LIR_SCOPE_RAISE_DRAINED || op == XR_LIR_SCOPE_RAISE_OPEN;
+        op == XR_LIR_SCOPE_RAISE_DRAINED || op == XR_LIR_SCOPE_RAISE_OPEN ||
+        op == XR_LIR_FAIL_BR || op == XR_LIR_FAIL_RETURN;
 }
 
 static const XrLirInstructionView *lir_append_definition(const XrLirFunctionData *f, uint32_t value) {
@@ -1177,12 +1178,28 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
         ? xr_lir_internal_array_intrinsic(m, (uint32_t)v->bits) : NULL;
     if (allocation && (!array || array->operation != XR_LIR_ARRAY_OP_NEW)) return false;
     if ((directory || allocation || managed) && v->edges[0].target == v->edges[1].target) return false;
+    bool failure = v->op == XR_LIR_FAIL_BR;
+    if (failure && (v->edge_count != 2 || v->edges[0].target == v->edges[1].target)) return false;
     for (uint32_t e = 0; e < v->edge_count; ++e) {
         const XrLirEdgeView *edge = &v->edges[e];
         if (!edge->target || edge->target > f->block_count ||
             (edge->argument_count && !edge->arguments))
             return false;
         const XrLirBlockData *target = &f->blocks[edge->target - 1];
+        if (failure && e) {
+            /* The failure edge delivers the status, then the forwarded owners. */
+            uint32_t status = target->parameter_count && target->parameters ? target->parameters[0] : 0;
+            if (!status || status > f->value_count || f->values[status - 1].type != XR_LIR_U8 ||
+                edge->argument_count != target->parameter_count - 1) return false;
+            for (uint32_t a = 0; a < edge->argument_count; ++a) {
+                uint32_t actual = edge->arguments[a], formal = target->parameters[a + 1];
+                if (!actual || actual > f->value_count || !formal || formal > f->value_count ||
+                    f->values[actual - 1].type != f->values[formal - 1].type ||
+                    (xr_lir_internal_array_type(f->values[actual - 1].type) &&
+                        f->values[actual - 1].array_element != f->values[formal - 1].array_element)) return false;
+            }
+            continue;
+        }
         if ((v->op == XR_LIR_TASK_AWAIT && (e || v->type != XR_LIR_UNIT)) || (v->op == XR_LIR_SCOPE_JOIN && e)) {
             /* The second edge receives the worker's business error. */
             XrLirType received = !e ? v->type : v->op == XR_LIR_SCOPE_JOIN ?
@@ -1473,6 +1490,19 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
          v->op != XR_LIR_GUARDED_UNIT_CALL && v->callee) ||
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))
         goto invalid;
+    if (v->op == XR_LIR_FAIL_STATUS || v->op == XR_LIR_FAIL_DOUBLE ||
+        v->op == XR_LIR_FAIL_BR || v->op == XR_LIR_FAIL_RETURN) {
+        bool value = v->op == XR_LIR_FAIL_STATUS || v->op == XR_LIR_FAIL_DOUBLE;
+        if (v->type != (value ? XR_LIR_U8 : XR_LIR_UNIT) || v->bits ||
+            v->edge_count != (v->op == XR_LIR_FAIL_BR ? 2u : 0u)) goto invalid;
+        for (uint32_t a = 0; a < v->operand_count; ++a)
+            if (f->values[v->operands[a] - 1].type != XR_LIR_U8) goto invalid;
+        if (v->op == XR_LIR_FAIL_BR && !lir_edges_valid(m, f, v)) {
+            message = "control flow edge target or parameter signature mismatch";
+            goto invalid;
+        }
+        return XR_LIR_OK;
+    }
     if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
         bool target = v->op == XR_LIR_SLICE_FORMAL_CLEANUP ?
             lir_slice_formal_cleanup_target(m, f, v->bits) : lir_slice_cleanup_target(m, f, v->bits);
@@ -3176,8 +3206,13 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
         }
         for (uint32_t e = 0; e < term->edge_count; ++e) {
             const XrLirEdgeView *edge = &term->edges[e];
+            /* The result of a failed operation is not defined on its failure edge. */
+            uint32_t failed = term->op == XR_LIR_FAIL_BR && e && block->instruction_count >= 3 ?
+                block->instructions[block->instruction_count - 3].view.result : 0;
             for (uint32_t a = 0; a < edge->argument_count; ++a) {
                 uint32_t id = edge->arguments[a];
+                if (failed && id == failed)
+                    return xr_lir_internal_error(d, "failure edge forwards the result of the failed operation", function, b + 1, 0, &term->source);
                 if (!xr_lir_block_owner_type(m, f->values[id - 1].type)) continue;
                 if (borrowed[id - 1])
                     return xr_lir_internal_error(d, "borrowed sum field cannot cross an edge", function, b + 1, 0, &term->source);
@@ -3191,7 +3226,7 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
                         return xr_lir_internal_error(d, "Managed edge duplicates one owned reference", function, b + 1, 0, &term->source);
             }
             for (uint32_t id = 1; id <= f->value_count; ++id) {
-                if (!owned[id - 1]) continue;
+                if (!owned[id - 1] || id == failed) continue;
                 bool transferred = false;
                 for (uint32_t a = 0; a < edge->argument_count; ++a)
                     transferred |= edge->arguments[a] == id;
@@ -3543,6 +3578,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
         if (status==XR_LIR_OK) status=lir_frame_cell_constructors(f,index+1,&graph,d);
         if (status == XR_LIR_OK)
             status = lir_managed_owners(m, f, index + 1, &graph, seen, d);
+        if (status == XR_LIR_OK) status = lir_fail_shape(m, f, index + 1, d);
         if (status == XR_LIR_OK) status = lir_held_chains(m, f, index + 1, d);
         if (status == XR_LIR_OK && scopes)
             status = lir_callable_scopes(m, f, index + 1, &graph, d, facts);

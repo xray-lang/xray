@@ -36,7 +36,7 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
     uint32_t ordinal) {
     if (!type || type->parameter_count > 65536 ||
         (type->parameter_count && !type->parameters) ||
-        (type->flags & ~(XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_C_ABI)) ||
+        (type->flags & ~(XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_FAIL)) ||
         !xr_lir_internal_type_valid(m, type->result, true) || type->result == XR_LIR_I64_REF ||
         xr_lir_local_map_binding_payload(m, type->result) ||
         type->result >= XR_LIR_TYPE_COUNT + ordinal ||

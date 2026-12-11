@@ -165,7 +165,8 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
                 uint64_t scratch = inline_scratch(&v);
                 if (scratch > info->scratch) info->scratch = scratch;
                 info->returns |= v.op == XR_LIR_RET;
-                info->error_edges |= xr_lir_typed_invoke(v.op) || v.op == XR_LIR_PANIC_ERROR || v.op == XR_LIR_UNCAUGHT_ERROR;
+                info->error_edges |= xr_lir_typed_invoke(v.op) || v.op == XR_LIR_PANIC_ERROR || v.op == XR_LIR_UNCAUGHT_ERROR ||
+                    v.op == XR_LIR_FAIL_BR || v.op == XR_LIR_FAIL_RETURN;
                 info->cell_storage |= v.op == XR_LIR_CELL_NEW || v.op == XR_LIR_FUNCTION_SCOPE_ENTER;
                 info->borrow_scope |= v.op == XR_LIR_SLICE_FORMAL_CLEANUP;
                 if (v.op != XR_LIR_CALL) continue;
@@ -379,6 +380,9 @@ static XrLirStatus inline_plan(InlineBody *b) {
             if (v.op != XR_LIR_CALL || !looped) continue;
             const InlineFunction *callee = &b->owner->info[v.callee];
             if (!callee->eligible || inline_caller_blocked(b->owner, &b->owner->info[b->source])) continue;
+            /* A call with a failure edge stays a call: the edge tests its status. */
+            if (n + 1 < view.instruction_count &&
+                inline_view(b->owner, b->source, block + 1, n + 1).op == XR_LIR_FAIL_STATUS) continue;
             if (callee->view.value_count < callee->view.parameter_count) {
                 xr_lir_loop_reads_free(&loops);
                 return XR_LIR_VERIFY_ERROR;

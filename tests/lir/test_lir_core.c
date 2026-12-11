@@ -2793,8 +2793,166 @@ static void function_failure_facts(void) {
     }
 }
 
+/* A failure edge follows exactly one failure point. Its status is read only
+ * by the FAIL_BR right after it; the failure edge carries every owner alive
+ * at the failure point, but never the failed result; FAIL_RETURN leaves only
+ * with a status that came from a failure edge. */
+static void failure_edges(void) {
+    enum { VALID, DROP_MISSING, DOUBLE_RELEASE, STATUS_REUSED, STATUS_MISPLACED, QUIET_POINT,
+        FORGED_RETURN, FORWARDS_RESULT, LIE, VARIANTS };
+    for (unsigned variant = VALID; variant < VARIANTS; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction divider = fail_fact_function(m, "divider", false);
+        XrLirFunction adder = fail_fact_function(m, "adder", false);
+        fail_fact_body(m, divider, XR_LIR_DIV, (XrLirFunction){0});
+        fail_fact_body(m, adder, XR_LIR_ADD, (XrLirFunction){0});
+        XrLirFunction f = fail_fact_function(m, "f", variant == LIE);
+        XrLirType string = XR_LIR_STRING;
+        XrLirType landing_types[] = {XR_LIR_U8, XR_LIR_STRING, XR_LIR_U8};
+        XrLirType forward_types[] = {XR_LIR_U8, XR_LIR_STRING, XR_LIR_I64};
+        uint32_t landing_count = variant == DROP_MISSING ? 1u : variant == STATUS_REUSED || variant == FORWARDS_RESULT ? 3u : 2u;
+        XrLirBlock entry = test_block(m, f, NULL, 0);
+        XrLirBlock normal = test_block(m, f, &string, 1);
+        XrLirBlock landing = test_block(m, f, variant == FORWARDS_RESULT ? forward_types : landing_types, landing_count);
+        OK(xr_lir_set_entry(m, f, entry));
+        XrLirValue input;
+        OK(xr_lir_function_parameter(m, f, 0, &input));
+        XrLirLiteral literal = {0};
+        OK(xr_lir_add_literal(m, "x", 1, &literal));
+        XrLirInstruction text = {.op = XR_LIR_STRING_LITERAL, .type = XR_LIR_STRING, .bits = literal.id};
+        XrLirValue owner;
+        OK(xr_lir_emit_value(m, entry, &text, &owner));
+        XrLirValue result = test_call(m, entry, variant == QUIET_POINT ? adder : divider, input);
+        XrLirInstruction read = {.op = XR_LIR_FAIL_STATUS, .type = XR_LIR_U8};
+        XrLirValue status;
+        OK(xr_lir_emit_value(m, entry, &read, &status));
+        if (variant == STATUS_MISPLACED) test_binary(m, entry, XR_LIR_ADD, input, input, 0);
+        XrLirValue forwarded[] = {owner, variant == FORWARDS_RESULT ? result : status};
+        XrLirInstruction branch = {.op = XR_LIR_FAIL_BR, .type = XR_LIR_UNIT, .operands = &status, .operand_count = 1,
+            .edges = {{normal, &owner, 1}, {landing, variant == DROP_MISSING ? NULL : forwarded, landing_count - 1}},
+            .edge_count = 2};
+        OK(xr_lir_set_terminator(m, entry, &branch));
+        XrLirValue kept;
+        OK(xr_lir_block_parameter(m, normal, 0, &kept));
+        XrLirInstruction drop = {.op = XR_LIR_STRING_DROP, .type = XR_LIR_UNIT, .operands = &kept, .operand_count = 1};
+        OK(xr_lir_emit_effect(m, normal, &drop));
+        test_return(m, normal, result);
+        XrLirValue delivered;
+        OK(xr_lir_block_parameter(m, landing, 0, &delivered));
+        if (variant != DROP_MISSING) {
+            XrLirValue released;
+            OK(xr_lir_block_parameter(m, landing, 1, &released));
+            drop.operands = &released;
+            OK(xr_lir_emit_effect(m, landing, &drop));
+            if (variant == DOUBLE_RELEASE) OK(xr_lir_emit_effect(m, landing, &drop));
+        }
+        XrLirValue leaving = variant == FORGED_RETURN ? test_constant(m, landing, XR_LIR_U8, 2) : delivered;
+        XrLirInstruction leave = {.op = XR_LIR_FAIL_RETURN, .type = XR_LIR_UNIT, .operands = &leaving, .operand_count = 1};
+        OK(xr_lir_set_terminator(m, landing, &leave));
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus finished = xr_lir_module_finish(m, &diagnostic);
+        static const char *const expected[VARIANTS] = {
+            [DROP_MISSING] = "not released or transferred on every edge",
+            [DOUBLE_RELEASE] = "Managed use follows release",
+            [STATUS_REUSED] = "read outside its FAIL_BR",
+            [STATUS_MISPLACED] = "between its failure point and its FAIL_BR",
+            [QUIET_POINT] = "follows an operation that cannot fail",
+            [FORGED_RETURN] = "does not come from a failure edge",
+            [FORWARDS_RESULT] = "forwards the result of the failed operation",
+            [LIE] = "claims it cannot fail",
+        };
+        if (variant == VALID) {
+            if (finished != XR_LIR_OK) fprintf(stderr, "failure edge: %s\n", diagnostic.message);
+            CHECK(finished == XR_LIR_OK && fail_fact(m, f));
+        } else {
+            if (finished != XR_LIR_VERIFY_ERROR || !strstr(diagnostic.message, expected[variant]))
+                fprintf(stderr, "failure edge variant %u: %d %s\n", variant, (int)finished, diagnostic.message);
+            CHECK(finished == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, expected[variant]));
+        }
+        xr_lir_module_destroy(m);
+    }
+}
+
+/* A function value that cannot fail is called without a failure edge. It may
+ * be widened to a value that can fail, never narrowed, and a value that
+ * claims it cannot fail must name a target that cannot. */
+static void callable_failure_bit(void) {
+    enum { QUIET_CALL, QUIET_WITH_EDGE, WIDEN, NARROW, LOUD_REF, VARIANTS };
+    for (unsigned variant = QUIET_CALL; variant < VARIANTS; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirCallableParameter parameter = {.type = XR_LIR_I64};
+        XrLirCallableType signature = {.parameters = &parameter, .parameter_count = 1, .result = XR_LIR_I64,
+            .flags = XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_NO_FAIL};
+        XrLirType quiet_type = 0, loud_type = 0;
+        OK(xr_lir_callable_type(m, &signature, &quiet_type));
+        signature.flags = XR_LIR_CALLABLE_NO_SUSPEND;
+        OK(xr_lir_callable_type(m, &signature, &loud_type));
+        XrLirFunction target = fail_fact_function(m, "target", false);
+        fail_fact_body(m, target, variant == LOUD_REF ? XR_LIR_DIV : XR_LIR_ADD, (XrLirFunction){0});
+        OK(xr_lir_set_closure_target(m, target, (XrLirClosureTarget){.callable = variant == LOUD_REF ? loud_type : quiet_type}));
+        XrLirFunction caller = fail_fact_function(m, "caller", false);
+        XrLirBlock entry = test_block(m, caller, NULL, 0);
+        OK(xr_lir_set_entry(m, caller, entry));
+        XrLirValue input;
+        OK(xr_lir_function_parameter(m, caller, 0, &input));
+        XrLirInstruction reference = {.op = XR_LIR_FUNCTION_REF, .type = variant == NARROW ? loud_type : quiet_type,
+            .callee = target};
+        XrLirValue value;
+        if (variant == LOUD_REF) {
+            CHECK(xr_lir_emit_value(m, entry, &reference, &value) == XR_LIR_VERIFY_ERROR);
+            xr_lir_module_destroy(m);
+            continue;
+        }
+        if (variant == NARROW) reference.type = quiet_type;
+        OK(xr_lir_emit_value(m, entry, &reference, &value));
+        if (variant == WIDEN || variant == NARROW) {
+            XrLirValue widened;
+            XrLirInstruction weaken = {.op = XR_LIR_FUNCTION_WEAKEN, .type = loud_type, .operands = &value, .operand_count = 1};
+            OK(xr_lir_emit_value(m, entry, &weaken, &widened));
+            if (variant == NARROW) {
+                XrLirValue narrowed;
+                XrLirInstruction back = {.op = XR_LIR_FUNCTION_WEAKEN, .type = quiet_type, .operands = &widened, .operand_count = 1};
+                CHECK(xr_lir_emit_value(m, entry, &back, &narrowed) == XR_LIR_VERIFY_ERROR);
+                xr_lir_module_destroy(m);
+                continue;
+            }
+            value = widened;
+        }
+        XrLirValue operands[] = {value, input}, result;
+        XrLirInstruction call = {.op = XR_LIR_CALL_INDIRECT, .type = XR_LIR_I64, .operands = operands, .operand_count = 2};
+        OK(xr_lir_emit_value(m, entry, &call, &result));
+        if (variant == QUIET_WITH_EDGE || variant == WIDEN) {
+            XrLirType landing_type = XR_LIR_U8;
+            XrLirBlock normal = test_block(m, caller, NULL, 0), landing = test_block(m, caller, &landing_type, 1);
+            XrLirInstruction read = {.op = XR_LIR_FAIL_STATUS, .type = XR_LIR_U8};
+            XrLirValue status, delivered;
+            OK(xr_lir_emit_value(m, entry, &read, &status));
+            XrLirInstruction branch = {.op = XR_LIR_FAIL_BR, .type = XR_LIR_UNIT, .operands = &status, .operand_count = 1,
+                .edges = {{normal, NULL, 0}, {landing, NULL, 0}}, .edge_count = 2};
+            OK(xr_lir_set_terminator(m, entry, &branch));
+            test_return(m, normal, result);
+            OK(xr_lir_block_parameter(m, landing, 0, &delivered));
+            XrLirInstruction leave = {.op = XR_LIR_FAIL_RETURN, .type = XR_LIR_UNIT, .operands = &delivered, .operand_count = 1};
+            OK(xr_lir_set_terminator(m, landing, &leave));
+        } else test_return(m, entry, result);
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus finished = xr_lir_module_finish(m, &diagnostic);
+        if (variant == QUIET_WITH_EDGE) {
+            CHECK(finished == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "follows an operation that cannot fail"));
+        } else {
+            if (finished != XR_LIR_OK) fprintf(stderr, "callable failure %u: %s\n", variant, diagnostic.message);
+            CHECK(finished == XR_LIR_OK && fail_fact(m, caller) == (variant == WIDEN) && !fail_fact(m, target));
+        }
+        xr_lir_module_destroy(m);
+    }
+}
+
 int main(void) {
     function_failure_facts();
+    failure_edges();
+    callable_failure_bit();
     task_owner_protocol();
     task_owner_branches();
     task_owner_borrowed();

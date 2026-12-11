@@ -403,3 +403,15 @@ XR_LIR_OP(PARALLEL_PLAN_RANGE, "parallel_plan_range", 5)
 XR_LIR_OP(PARALLEL_PLAN_REDUCE, "parallel_plan_reduce", 7)
 XR_LIR_OP(PARALLEL_PLAN_MAP, "parallel_plan_map", 5)
 XR_LIR_OP(PARALLEL_PLAN_MAP_INTO, "parallel_plan_map_into", 6)
+/* The u8 status of the failure point just before it; only the FAIL_BR right
+ * after it reads the value. Zero is success. */
+XR_LIR_OP(FAIL_STATUS, "fail_status", 0)
+/* Ends a block after a failure point: the first edge continues on success,
+ * the second receives the status as its first parameter and the owners
+ * alive at the failure point; the failed result is not defined there. */
+XR_LIR_OP(FAIL_BR, "fail_br", 1)
+/* Leaves the function with a failure status received from a failure edge. */
+XR_LIR_OP(FAIL_RETURN, "fail_return", 1)
+/* The status after a cleanup fails while its frame leaves with the first
+ * status: a panic or cancellation becomes fatal, anything else a panic. */
+XR_LIR_OP(FAIL_DOUBLE, "fail_double", 2)

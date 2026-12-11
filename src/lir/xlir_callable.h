@@ -17,7 +17,10 @@
 
 enum {
     XR_LIR_CALLABLE_NO_SUSPEND = 1u,
-    XR_LIR_CALLABLE_C_ABI = 2u
+    XR_LIR_CALLABLE_C_ABI = 2u,
+    /* Calling the value never fails, so the call needs no failure edge. A
+     * value may forget this bit where a failing one is expected, never gain it. */
+    XR_LIR_CALLABLE_NO_FAIL = 4u
 };
 
 typedef enum XrLirClosureStorage {
