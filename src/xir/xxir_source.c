@@ -822,7 +822,7 @@ static bool source_callable_type(SourceContext *ctx, XrTypeRef *ref, XrXirType *
         qualified.flags = (qualified.flags & ~XR_XIR_CALLABLE_ROOT_MASK) | XR_XIR_CALLABLE_ROOT_REQUIRED;
     if (ref->callable_root == XR_CALLABLE_ROOT_SENDABLE)
         qualified.flags = (qualified.flags & ~XR_XIR_CALLABLE_ROOT_MASK) |
-            XR_XIR_CALLABLE_ROOT_NONE | XR_XIR_CALLABLE_NO_SUSPEND;
+            XR_XIR_CALLABLE_ROOT_NONE | XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_SENDABLE;
     if (ref->callable_root == XR_CALLABLE_ROOT_PINNED)
         qualified.flags = (qualified.flags & ~XR_XIR_CALLABLE_ROOT_MASK) | XR_XIR_CALLABLE_ROOT_PINNED;
     return source_intern_type(ctx, qualified, type);

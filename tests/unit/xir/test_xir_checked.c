@@ -691,6 +691,11 @@ static void nonescape_cell_capture_contract(void) {
             access==XR_XIR_CELL_ACCESS_ROOT);
         xr_xir_compile_cell_provenance_free(proof);
         XrXirArtifact *checked=NULL,*decoded=NULL;XrXirDiagnostic diagnostic={0};
+        nodes[1].flags = XR_XIR_CALLABLE_ROOT_NONE | XR_XIR_CALLABLE_SENDABLE;
+        CHECK(xir_fixture_check(suite_context,&built,&checked,&diagnostic)==XR_XIR_BAD_TYPE && !checked);
+        CHECK(diagnostic.function==1 && diagnostic.instruction==0 &&
+            diagnostic.reason==XR_XIR_DIAGNOSTIC_CALLABLE_CAPTURE);
+        nodes[1].flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED;
         CHECK(xir_fixture_check(suite_context,&built,&checked,&diagnostic)==XR_XIR_OK && checked);
         XrXirCheckedPacket packet={0};
         CHECK(xr_xir_compile_checked_write(checked,&packet,NULL)==XR_XIR_OK);

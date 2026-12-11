@@ -21,7 +21,8 @@ static inline bool xr_xir_callable_flags_valid(uint32_t flags) {
     uint32_t root = flags & XR_XIR_CALLABLE_ROOT_MASK;
     uint32_t level = root & ~XR_XIR_CALLABLE_ROOT_UNRESOLVED;
     return !(flags & ~(XR_XIR_CALLABLE_ROOT_MASK | XR_XIR_CALLABLE_NO_SUSPEND |
-                      XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)) &&
+                      XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_SENDABLE)) &&
+        (!(flags & XR_XIR_CALLABLE_SENDABLE) || root == XR_XIR_CALLABLE_ROOT_NONE) &&
         (!(flags & XR_XIR_CALLABLE_C_ABI) ||
             ((flags & XR_XIR_CALLABLE_NO_SUSPEND) && !(flags & XR_XIR_CALLABLE_REST))) &&
         (root == XR_XIR_CALLABLE_ROOT_NONE || root == XR_XIR_CALLABLE_ROOT_UNRESOLVED ||
@@ -43,7 +44,7 @@ static inline uint32_t xr_xir_callable_root_flags(bool requires_root, bool unres
 static inline bool xr_xir_callable_flags_compatible(uint32_t source, uint32_t target) {
     if (!xr_xir_callable_flags_valid(source) || !xr_xir_callable_flags_valid(target) ||
         ((source ^ target) & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)) ||
-        ((target & XR_XIR_CALLABLE_NO_SUSPEND) && !(source & XR_XIR_CALLABLE_NO_SUSPEND))) return false;
+        (target & ~source & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_SENDABLE))) return false;
     return (target & XR_XIR_CALLABLE_ROOT_UNRESOLVED) ||
         (!(source & XR_XIR_CALLABLE_ROOT_UNRESOLVED) &&
          xr_xir_callable_root_level(source) <= xr_xir_callable_root_level(target));
@@ -51,7 +52,7 @@ static inline bool xr_xir_callable_flags_compatible(uint32_t source, uint32_t ta
 static inline bool xr_xir_callable_root_accepts(bool requires_root, bool unresolved, bool pinned, uint32_t flags) {
     return xr_xir_callable_flags_valid(flags) &&
         xr_xir_callable_flags_compatible(xr_xir_callable_root_flags(requires_root, unresolved, pinned),
-            flags & ~(XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI));
+            flags & XR_XIR_CALLABLE_ROOT_MASK);
 }
 /* NONE is neutral, rather than an extra fact to bitwise-OR into a join. */
 static inline bool xr_xir_callable_flags_join(uint32_t left, uint32_t right, uint32_t *output) {
@@ -60,7 +61,7 @@ static inline bool xr_xir_callable_flags_join(uint32_t left, uint32_t right, uin
     uint32_t root = (left | right) & XR_XIR_CALLABLE_ROOT_FACTS;
     *output = xr_xir_callable_root_flags((root & XR_XIR_CALLABLE_ROOT_REQUIRED) != 0,
             (root & XR_XIR_CALLABLE_ROOT_UNRESOLVED) != 0, (root & XR_XIR_CALLABLE_ROOT_PINNED) != 0) |
-        (left & right & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI));
+        (left & right & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_SENDABLE));
     return true;
 }
 XR_FUNC const XrXirTypeNode *xr_xir_type_node(const XrXirTypes *types, XrXirType type);

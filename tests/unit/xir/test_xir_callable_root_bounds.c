@@ -67,6 +67,16 @@ static void bound_matrix(void) {
             compatible[a][b]);
     }
     CHECK(accepted==72 && rejected==72);
+    uint32_t transferable = XR_XIR_CALLABLE_ROOT_NONE | XR_XIR_CALLABLE_SENDABLE;
+    CHECK(xr_xir_callable_flags_valid(transferable));
+    CHECK(!xr_xir_callable_flags_valid(XR_XIR_CALLABLE_ROOT_REQUIRED | XR_XIR_CALLABLE_SENDABLE));
+    CHECK(!xr_xir_callable_flags_valid(XR_XIR_CALLABLE_ROOT_UNRESOLVED | XR_XIR_CALLABLE_SENDABLE));
+    CHECK(xr_xir_callable_flags_compatible(transferable, XR_XIR_CALLABLE_ROOT_NONE));
+    CHECK(!xr_xir_callable_flags_compatible(XR_XIR_CALLABLE_ROOT_NONE, transferable));
+    uint32_t common;
+    CHECK(xr_xir_callable_flags_join(transferable, transferable, &common) && common == transferable);
+    CHECK(xr_xir_callable_flags_join(transferable, XR_XIR_CALLABLE_ROOT_NONE, &common) &&
+        common == XR_XIR_CALLABLE_ROOT_NONE);
     uint32_t untouched=71;
     CHECK(!xr_xir_callable_flags_valid(34));
     CHECK(!xr_xir_callable_flags_join(0,2,&untouched) && untouched==71);
@@ -125,7 +135,7 @@ static void bound_c_callable_types(void) {
     CHECK(!xr_xir_callable_flags_valid(callback | XR_XIR_CALLABLE_REST));
     bound_owner_free(&context);
 }
-static void bound_c_callable_packet(void) {
+static void bound_c_callable_packet(bool transferable) {
     XrXirCompileContext context = bound_owner(bound_caps());
     XrXirInstruction unit = {.op=XR_XIR_RETURN};
     XrXirInstruction pure[] = {
@@ -148,6 +158,7 @@ static void bound_c_callable_packet(void) {
     };
     XrXirTypeNode node = {.kind=XR_XIR_TYPE_CALLABLE, .element=XR_XIR_NEVER, .result=XR_XIR_I64,
         .flags=XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_ROOT_NONE};
+    if (transferable) node.flags |= XR_XIR_CALLABLE_SENDABLE;
     XrXirTypes types = {&node, 1, NULL, NULL};
     XrXirFunctionIdentity identities[3] = {{0}};
     identities[2].promises = XR_XIR_FUNCTION_NO_SUSPEND;
@@ -266,7 +277,8 @@ static void bound_resource_gates(void) {
 int main(void) {
     BoundMark mark=bound_mark();bound_matrix();bound_balanced(mark);bound_nested();bound_balanced(mark);
     bound_c_callable_types();bound_balanced(mark);
-    bound_c_callable_packet();bound_balanced(mark);
+    bound_c_callable_packet(false);bound_balanced(mark);
+    bound_c_callable_packet(true);bound_balanced(mark);
     bound_equal_barrier_cases();bound_balanced(mark);
     bound_facts();bound_balanced(mark);bound_false_advertisements();bound_balanced(mark);
     bound_weak_execution();bound_balanced(mark);

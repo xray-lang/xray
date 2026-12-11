@@ -1,4 +1,7 @@
 {
+  "local_sendable_capture": {"exit": 0, "stdout": "42\n", "stderr": ""},
+  "reject_sendable_cell_capture": {"source_error": ":3:11: error: sendable function captures must be immutable and Sendable"},
+  "reject_sendable_class_capture": {"source_error": ":6:11: error: sendable function captures must be immutable and Sendable"},
   "array_copy": {"exit": 0, "stdout": "8\n1\n4\n", "stderr": ""},
   "borrowed_await": {"exit": 0, "stdout": "8\n108\n7\n", "stderr": ""},
   "borrowed_cancel": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:10:1-10:1\n"},

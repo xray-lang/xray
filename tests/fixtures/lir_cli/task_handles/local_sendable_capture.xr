@@ -1,0 +1,14 @@
+nosuspend fn named() -> i64 { return 19 }
+
+fn runWorker(seed: i64) -> i64 {
+    const added = seed
+    const fixed: sendable fn() -> i64 = named
+    const captured: sendable fn() -> i64 = fn() -> i64 { return added }
+    return fixed() + captured()
+}
+
+fn run() {
+    const task = go runWorker(23)
+    print(await task)
+}
+run()

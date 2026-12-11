@@ -1,0 +1,9 @@
+class Box { value: i64
+    init(value: i64) { this.value = value }
+}
+fn run(seed: i64) {
+    const box = Box(seed)
+    const callbacks: Array<sendable fn() -> i64> = [fn() -> i64 { return box.value }]
+    print(callbacks[0]())
+}
+run(42)

@@ -188,6 +188,8 @@ static inline bool xr_xir_function_parameter_escaping(const XrXirFunction *funct
 #define XR_XIR_CALLABLE_NO_SUSPEND 1u
 #define XR_XIR_CALLABLE_REST 16u
 #define XR_XIR_CALLABLE_C_ABI 32u
+/* A value guarantee on the bound environment, independent of its execution effects. */
+#define XR_XIR_CALLABLE_SENDABLE 128u
 #define XR_XIR_CALLABLE_ROOT_NONE 2u
 #define XR_XIR_CALLABLE_ROOT_REQUIRED 4u
 #define XR_XIR_CALLABLE_ROOT_UNRESOLVED 8u
@@ -314,7 +316,7 @@ typedef enum XrXirDiagnosticReason {
     XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK,
     XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT,
     XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE,
-    XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE
+    XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE, XR_XIR_DIAGNOSTIC_CALLABLE_CAPTURE
 } XrXirDiagnosticReason;
 
 typedef struct XrXirDiagnostic {

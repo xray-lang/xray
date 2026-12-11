@@ -242,7 +242,7 @@ def main() -> None:
             ("root_callable_main_worker_rejected", b"GO target requires the current instance root execution"),
             ("root_callable_main_parameter_rejected", b"GO target requires the current instance root execution"),
             ("root_callable_main_erasure_rejected", b"a main function value requires a main function type"),
-            ("root_callable_sendable_root_rejected", b"inferred value cannot satisfy its fixed or joined bound"),
+            ("root_callable_sendable_root_rejected", b"root execution effect exceeds its declared callable bound"),
             ("root_callable_sendable_array_rejected", b"root execution effect exceeds its declared callable bound"),
             ("root_callable_sendable_suspend_rejected", b"declared no_suspend function may suspend"),
             ("root_generic_identity", b"GO target requires the current instance root execution"),
