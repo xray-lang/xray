@@ -6421,6 +6421,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
             good=lower_edge(f,b,term->targets[e],&call.edges[e]);
         if (good) good=lower_selected_edges(f,b,&call) &&
             lower_managed_release_block(f,b,&call) && lower_lexical_terminator(f,b,NULL) &&
+            lower_fail_invoke_dispatch(f,b,&call) &&
             lower_build(c,xr_lir_set_terminator(c->module,f->blocks[b],&call));
         for (uint32_t e=0; e<2; ++e) xr_free((void *)call.edges[e].arguments);
         xr_free(arguments);
@@ -6468,8 +6469,9 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     } else if (good) {
         good=lower_selected_edges(f,b,&forward);
     }
-    const XrLirInstruction *exit=typed ? &call : &forward;
+    XrLirInstruction *exit=typed ? &call : &forward;
     if (good) good=lower_managed_release_block(f,b,exit) && lower_lexical_terminator(f,b,NULL) &&
+        (!typed || lower_fail_invoke_dispatch(f,b,&call)) &&
         lower_build(c,xr_lir_set_terminator(c->module,f->blocks[b],exit));
     xr_free((void *)forward.edges[0].arguments);
     xr_free(arguments);

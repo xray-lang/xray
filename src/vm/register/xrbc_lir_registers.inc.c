@@ -144,8 +144,10 @@ static void rbc_lir_coalesce(RbcLirCompiler *c, RbcLirRegisters *r) {
         xr_lir_block_view(c->input, block, &view);
         XrLirInstructionView end;
         xr_lir_instruction_view(c->input, block, view.instruction_count - 1, &end);
+        /* A dispatch block is not emitted; its INVOKE enters the handler. */
+        if (rbc_lir_dispatch_handler(c, block.id)) continue;
         for (uint32_t e = 0; e < end.edge_count; ++e) {
-            XrLirEdgeView edge = end.edges[e];
+            XrLirEdgeView edge = xr_lir_typed_invoke(end.op) && e ? rbc_lir_error_edge(c, end.edges[e]) : end.edges[e];
             XrLirBlockView target;
             xr_lir_block_view(c->input,
                 (XrLirBlock) {c->input, c->function.id, edge.target}, &target);

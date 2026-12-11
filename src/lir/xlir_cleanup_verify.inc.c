@@ -103,6 +103,19 @@ static const XrLirInstructionView *lir_cleanup_directory_close(const XrLirFuncti
     return close;
 }
 
+/* Whether a sum of TYPE is built in place from scalars only: constructing
+ * it neither allocates nor fails. */
+static bool lir_sum_scalar_inline(const XrLirModule *m, XrLirType type) {
+    const XrLirRecordField *fields;
+    const XrLirSumVariant *variants;
+    uint32_t field_count, variant_count;
+    if (xr_lir_boxed_type(m, type) ||
+        !xr_lir_sum_variants(m, type, &fields, &field_count, &variants, &variant_count)) return false;
+    for (uint32_t i = 0; i < field_count; ++i)
+        if (lir_pod_scalar(fields[i].type) >= XR_POD_SCALAR_COUNT) return false;
+    return true;
+}
+
 static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *op) {
     switch (op->op) {
@@ -186,16 +199,8 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
             xr_lir_aggregate_fields(m, op->type, &fields, &count) == XR_LIR_OK && count == 2 &&
             xr_lir_internal_optional_i64_field(m, fields[0].type) && fields[1].type == XR_LIR_I1;
     }
-    case XR_LIR_SUM_NEW: {
-        const XrLirRecordField *fields;
-        const XrLirSumVariant *variants;
-        uint32_t field_count, variant_count;
-        if (xr_lir_boxed_type(m, op->type) ||
-            !xr_lir_sum_variants(m, op->type, &fields, &field_count, &variants, &variant_count)) return false;
-        for (uint32_t i = 0; i < field_count; ++i)
-            if (lir_pod_scalar(fields[i].type) >= XR_POD_SCALAR_COUNT) return false;
-        return true;
-    }
+    case XR_LIR_SUM_NEW:
+        return lir_sum_scalar_inline(m, op->type);
     case XR_LIR_NULLABLE_SOME: case XR_LIR_NULLABLE_NONE: {
         if (xr_lir_internal_optional_i64_field(m, op->type)) return true;
         XrLirTypeView optional, member;

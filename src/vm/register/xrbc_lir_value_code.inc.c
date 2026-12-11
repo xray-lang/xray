@@ -228,8 +228,9 @@ static bool rbc_lir_value_edge(RbcLirCompiler *c, XrLirEdgeView edge, uint32_t o
  * receivers name the originating call access and that access's output SSA. */
 static bool rbc_lir_value_invoke(RbcLirCompiler *c,const XrLirInstructionView *i) {
     XrLirBlockView normal,error;
+    XrLirEdgeView failure=rbc_lir_error_edge(c,i->edges[1]);
     xr_lir_block_view(c->input,(XrLirBlock){c->input,c->function.id,i->edges[0].target},&normal);
-    xr_lir_block_view(c->input,(XrLirBlock){c->input,c->function.id,i->edges[1].target},&error);
+    xr_lir_block_view(c->input,(XrLirBlock){c->input,c->function.id,failure.target},&error);
     uint32_t origin=(uint32_t)c->value_code->access_count;
     bool forwards=i->edges[0].argument_count!=0;
     bool indirect = i->op == XR_LIR_INVOKE_INDIRECT;
@@ -251,8 +252,8 @@ static bool rbc_lir_value_invoke(RbcLirCompiler *c,const XrLirInstructionView *i
         rbc_lir_emit(c,XR_RBC_EQI,access.window,0,0,0) &&
         rbc_lir_emit(c,XR_RBC_JMP,0,0,0,forwards ? 3 : 2) &&
         rbc_lir_value_append(c,failed) &&
-        (!forwards || rbc_lir_value_edge(c,i->edges[1],2,1,false)) &&
-        rbc_lir_jump(c,i->edges[1].target) &&
+        (!forwards || rbc_lir_value_edge(c,failure,2,1,false)) &&
+        rbc_lir_jump(c,failure.target) &&
         rbc_lir_value_append(c,returned) &&
         (!forwards || rbc_lir_value_edge(c,i->edges[0],1,xr_lir_edge_parameter_offset(i,0),false)) &&
         rbc_lir_jump(c,i->edges[0].target);

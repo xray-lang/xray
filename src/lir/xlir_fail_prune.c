@@ -12,7 +12,9 @@
  *   whose callee then cannot fail has an edge no execution takes. Joining its
  *   block with the normal successor restores the single block the call was
  *   lowered from, so block-local passes such as owner elision see the copies
- *   and drops that the split separated.
+ *   and drops that the split separated. The status read that opens the
+ *   handler of an INVOKE whose callee cannot fail always reads a business
+ *   error, so that handler joins its continuation the same way.
  */
 #include "xlir_fail_prune.h"
 #include "xlir_rebuild_internal.h"
@@ -42,28 +44,35 @@ static XrLirStatus prune_scan(Prune *c, const XrLirModule *input, XrLirFunction 
     size_t count = (size_t)view.block_count + 1;
     c->fuse = xr_calloc(count, sizeof(*c->fuse));
     c->drop = xr_calloc(count, sizeof(*c->drop));
-    uint32_t *entries = xr_calloc(count, sizeof(*entries));
+    /* entries[count], invoked[count]: the direct callee whose error edge enters a block */
+    uint32_t *entries = xr_calloc(count * 2, sizeof(*entries));
     if (!c->fuse || !c->drop || !entries) { xr_free(entries); return XR_LIR_OUT_OF_MEMORY; }
+    uint32_t *invoked = entries + count;
     for (uint32_t b = 1; b <= view.block_count; ++b) {
         XrLirBlock block = {input, function.id, b};
         XrLirBlockView body;
         xr_lir_block_view(input, block, &body);
         XrLirInstructionView term = prune_view(input, block, body.instruction_count - 1);
         for (uint32_t e = 0; e < term.edge_count; ++e) ++entries[term.edges[e].target];
+        if (term.op == XR_LIR_INVOKE && term.edge_count == 2) invoked[term.edges[1].target] = term.callee;
     }
     ++entries[view.entry];
     for (uint32_t b = 1; b <= view.block_count; ++b) {
         XrLirBlock block = {input, function.id, b};
         XrLirBlockView body;
         xr_lir_block_view(input, block, &body);
-        if (body.instruction_count < 3) continue;
+        if (body.instruction_count < 2) continue;
         XrLirInstructionView term = prune_view(input, block, body.instruction_count - 1);
         XrLirInstructionView status = prune_view(input, block, body.instruction_count - 2);
-        XrLirInstructionView point = prune_view(input, block, body.instruction_count - 3);
-        if (term.op != XR_LIR_FAIL_BR || term.edge_count != 2 || status.op != XR_LIR_FAIL_STATUS ||
-            point.op != XR_LIR_CALL || !point.callee) continue;
+        if (term.op != XR_LIR_FAIL_BR || term.edge_count != 2 || status.op != XR_LIR_FAIL_STATUS) continue;
+        uint32_t target = 0;
+        if (body.instruction_count == 2) target = entries[b] == 1 ? invoked[b] : 0;
+        else {
+            XrLirInstructionView point = prune_view(input, block, body.instruction_count - 3);
+            if (point.op == XR_LIR_CALL) target = point.callee;
+        }
         XrLirFunctionView callee;
-        if (xr_lir_function_view(input, (XrLirFunction){input, point.callee}, &callee) != XR_LIR_OK ||
+        if (!target || xr_lir_function_view(input, (XrLirFunction){input, target}, &callee) != XR_LIR_OK ||
             callee.kind != XR_LIR_FUNCTION_DEFINITION || callee.may_fail) continue;
         uint32_t next = term.edges[0].target, landing = term.edges[1].target;
         if (next == landing || next == b || entries[next] != 1 || entries[landing] != 1) continue;

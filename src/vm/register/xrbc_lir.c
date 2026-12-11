@@ -369,6 +369,34 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
 #include "xrbc_lir_set.inc.c"
 #include "xrbc_lir_map_literals.inc.c"
 #include "xrbc_lir_aggregate.inc.c"
+/* The handler that a dispatch block continues into, or 0. A dispatch block
+ * only reads the status an INVOKE's error edge delivers; a failure never
+ * returns as a status in the VM, so that edge enters the handler directly
+ * and the block, which forwards its formals unchanged, is not emitted. The
+ * call's error receiver builds the error in the handler's formal; the other
+ * formals must be registers, because the value homes plan a homed or
+ * aggregate formal's transfer on the edges as written. */
+static uint32_t rbc_lir_dispatch_handler(const RbcLirCompiler *c, uint32_t target) {
+    XrLirBlock block = {c->input, c->function.id, target};
+    XrLirBlockView view;
+    xr_lir_block_view(c->input, block, &view);
+    if (view.instruction_count != 2) return 0;
+    for (uint32_t p = 1; p < view.parameter_count; ++p) {
+        XrLirType type = XR_LIR_TYPE_INVALID;
+        xr_lir_value_type(c->input, (XrLirValue){c->input, c->function.id, view.parameters[p]}, &type);
+        if ((c->homes && c->homes->values[view.parameters[p]].type) || rbc_lir_aggregate_type(c->input, type))
+            return 0;
+    }
+    XrLirInstructionView read, branch;
+    xr_lir_instruction_view(c->input, block, 0, &read);
+    xr_lir_instruction_view(c->input, block, 1, &branch);
+    return read.op == XR_LIR_FAIL_STATUS && branch.op == XR_LIR_FAIL_BR ? branch.edges[0].target : 0;
+}
+static XrLirEdgeView rbc_lir_error_edge(const RbcLirCompiler *c, XrLirEdgeView edge) {
+    uint32_t handler = rbc_lir_dispatch_handler(c, edge.target);
+    if (handler) edge.target = handler;
+    return edge;
+}
 #include "xrbc_lir_callable_scope.inc.c"
 
 static bool rbc_lir_string_call(const XrLirModule *input, const XrLirInstructionView *i) {
@@ -1526,7 +1554,7 @@ static void rbc_lir_failure_values(RbcLirCompiler *c) {
         if (!view.instruction_count) continue;
         XrLirInstructionView last;
         xr_lir_instruction_view(c->input, block, view.instruction_count - 1, &last);
-        bool landing = last.op == XR_LIR_FAIL_RETURN;
+        bool landing = last.op == XR_LIR_FAIL_RETURN || rbc_lir_dispatch_handler(c, block.id);
         for (uint32_t p = 0; landing && p < view.parameter_count; ++p) c->failure_only[view.parameters[p]] = 1;
         for (uint32_t n = 0; n < view.instruction_count; ++n) {
             XrLirInstructionView i;
@@ -1538,7 +1566,7 @@ static void rbc_lir_failure_values(RbcLirCompiler *c) {
 static bool rbc_lir_failure_landing(const RbcLirCompiler *c, XrLirBlock block, const XrLirBlockView *view) {
     XrLirInstructionView last;
     xr_lir_instruction_view(c->input, block, view->instruction_count - 1, &last);
-    return last.op == XR_LIR_FAIL_RETURN;
+    return last.op == XR_LIR_FAIL_RETURN || rbc_lir_dispatch_handler(c, block.id);
 }
 
 static bool rbc_lir_conditional(RbcLirCompiler *c, const XrLirInstructionView *i) {

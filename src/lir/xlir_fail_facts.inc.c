@@ -42,6 +42,8 @@ static bool lir_fail_quiet_op(XrLirOp op) {
     case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_DOUBLE: case XR_LIR_FUNCTION_WEAKEN:
     /* It passes on a status that its failure edge's point already counted. */
     case XR_LIR_FAIL_RETURN:
+    /* A business error leaves through the caller's INVOKE, not as a failure. */
+    case XR_LIR_RETURN_ERROR:
         return true;
     default:
         return false;
@@ -55,6 +57,7 @@ static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uin
     if (lir_fail_quiet_op(op->op)) return false;
     /* A function value without captures is a code address; nothing is allocated. */
     if (op->op == XR_LIR_FUNCTION_REF && !op->operand_count) return false;
+    if (op->op == XR_LIR_SUM_NEW && lir_sum_scalar_inline(m, op->type)) return false;
     /* A division whose divisor is proved nonzero cannot fault. */
     if ((op->op == XR_LIR_DIV || op->op == XR_LIR_REM) && op->type == XR_LIR_I64 &&
         lir_cleanup_nonzero(f, block, op->operands[1])) return false;
@@ -231,6 +234,25 @@ static bool lir_fail_reads(const XrLirFunctionData *f, uint32_t value, uint32_t 
     return *uses != 0;
 }
 
+/* Whether block B (zero-based) is entered only through the error edge of
+ * one INVOKE: the handler whose first instruction may read that call's
+ * status. */
+static bool lir_fail_invoke_entry(const XrLirFunctionData *f, uint32_t b) {
+    uint32_t entries = 0;
+    bool invoke = false;
+    for (uint32_t p = 0; p < f->block_count; ++p) {
+        const XrLirBlockData *other = &f->blocks[p];
+        if (!other->instruction_count) continue;
+        const XrLirInstructionView *term = &other->instructions[other->instruction_count - 1].view;
+        for (uint32_t e = 0; e < term->edge_count; ++e)
+            if (term->edges[e].target == b + 1) {
+                ++entries;
+                invoke = xr_lir_typed_invoke(term->op) && e == 1;
+            }
+    }
+    return entries == 1 && invoke;
+}
+
 /* The local shape of failure edges: each status sits between its failure
  * point and the FAIL_BR that alone reads it; FAIL_RETURN and FAIL_DOUBLE
  * read only statuses that came from failure edges; and the status of a
@@ -251,12 +273,20 @@ static XrLirStatus lir_fail_shape(const XrLirModule *m, const XrLirFunctionData 
             const XrLirInstructionView *op = &block->instructions[i].view;
             if (op->op == XR_LIR_FAIL_STATUS) {
                 const XrLirInstructionView *term = &block->instructions[count - 1].view;
-                if (!i || i + 2 != count || term->op != XR_LIR_FAIL_BR || term->operands[0] != op->result)
+                if (i + 2 != count || term->op != XR_LIR_FAIL_BR || term->operands[0] != op->result ||
+                    (!i && !lir_fail_invoke_entry(f, b)))
                     return xr_lir_internal_error(d, "failure status must sit between its failure point and its FAIL_BR",
+                        function, b + 1, i + 1, &op->source);
+                /* A dispatch block hands the handler exactly what it received. */
+                bool forwards = i || term->edges[0].argument_count == block->parameter_count;
+                for (uint32_t a = 0; !i && forwards && a < block->parameter_count; ++a)
+                    forwards = term->edges[0].arguments[a] == block->parameters[a];
+                if (!forwards)
+                    return xr_lir_internal_error(d, "failure dispatch must forward its formals to the handler",
                         function, b + 1, i + 1, &op->source);
             }
             if (op->op == XR_LIR_FAIL_BR) {
-                const XrLirInstructionView *status = count >= 3 ? &block->instructions[count - 2].view : NULL;
+                const XrLirInstructionView *status = count >= 2 ? &block->instructions[count - 2].view : NULL;
                 if (!status || status->op != XR_LIR_FAIL_STATUS || status->result != op->operands[0])
                     return xr_lir_internal_error(d, "failure status must sit between its failure point and its FAIL_BR",
                         function, b + 1, i + 1, &op->source);
@@ -298,6 +328,7 @@ static XrLirStatus lir_fail_shape(const XrLirModule *m, const XrLirFunctionData 
             }
             if (op->op != XR_LIR_FAIL_BR) continue;
             /* A cleanup body that fails while its frame leaves is a double fault. */
+            if (block->instruction_count < 3) continue;
             const XrLirInstructionView *point = &block->instructions[block->instruction_count - 3].view;
             if (point->op != XR_LIR_CALL || !point->callee || point->callee > m->function_count ||
                 !m->functions[point->callee - 1].cleanup_owner) continue;

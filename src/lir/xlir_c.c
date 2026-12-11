@@ -315,6 +315,12 @@ static bool c_failure_live(const LirC *c, const XrLirBlockData *block) {
     if (point->op != XR_LIR_CALL || !point->callee) return true;
     return c->request->module->functions[point->callee - 1].may_fail;
 }
+/* Whether BLOCK, the handler of an INVOKE's error edge, opens by reading the
+ * status that edge delivers. */
+static bool c_status_handler(const LirC *c, uint32_t block) {
+    const XrLirBlockData *data = &c->request->module->functions[c->function.id - 1].blocks[block - 1];
+    return data->instruction_count && data->instructions[0].view.op == XR_LIR_FAIL_STATUS;
+}
 /* Whether a live failure edge reaches the failure landing LANDING. */
 static bool c_landing_live(const LirC *c, uint32_t landing) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
@@ -914,8 +920,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_FAIL_STATUS: {
             /* Only a point that writes its status can precede the edge. */
             const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
-            XrLirOp point = c->instruction > 1 ? block->instructions[c->instruction - 2].view.op : XR_LIR_OP_INVALID;
-            if (point != XR_LIR_DIV && point != XR_LIR_REM && point != XR_LIR_CALL)
+            XrLirOp point = c->instruction > 1 ? block->instructions[c->instruction - 2].view.op : XR_LIR_INVOKE;
+            if (point != XR_LIR_DIV && point != XR_LIR_REM && point != XR_LIR_CALL && point != XR_LIR_INVOKE)
                 c_error(c, XR_LIR_C_UNSUPPORTED, "failure edge after an operation without a C status");
             if (c_failure_live(c, block)) c->runtime = true;
             break;
@@ -2062,8 +2068,9 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         return;
     }
     /* A caller holding the context calls the body that returns its value and
-     * reads the status: an error takes the error edge and is cleared there,
-     * a panic or a fatal failure still leaves through the context. */
+     * reads the status: an error takes the error edge and is cleared there.
+     * A panic or a fatal failure takes the same edge when its handler opens
+     * with a status read, and otherwise still leaves through the context. */
     if (!indirect && c_error_twin(c, v->callee) && c_exec_form(c, c->function.id) && !c_task_call_site(c, v)) {
         if (!error_home)
             c_format(c,"    v%" PRIu32 " = (%s){0};\n",failure.parameters[0],c_type(c,callee.error));
@@ -2078,8 +2085,11 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         c_value(c, failure.parameters[0]);
         c_text(c, ");\n    if (xrl_exec->status == XRT_STATUS_OK) {\n");
         c_edge(c, &v->edges[0], 1, source, xr_lir_edge_parameter_offset(v, 0));
-        c_text(c, "    }\n    if (xrl_exec->status != XRT_STATUS_ERROR) xrt_exec_leave(xrl_exec);\n"
-            "    xrl_exec->status = XRT_STATUS_OK;\n");
+        if (c_status_handler(c, v->edges[1].target))
+            c_text(c, "    }\n    if (xrl_exec->status == XRT_STATUS_ERROR) xrl_exec->status = XRT_STATUS_OK;\n");
+        else
+            c_text(c, "    }\n    if (xrl_exec->status != XRT_STATUS_ERROR) xrt_exec_leave(xrl_exec);\n"
+                "    xrl_exec->status = XRT_STATUS_OK;\n");
         c_edge(c, &v->edges[1], 2, source, xr_lir_edge_parameter_offset(v, 1));
         return;
     }
@@ -3207,6 +3217,13 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             /* A division writes its own status; a call reads the context,
              * which only a callee with the status signature can have set. */
             const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
+            /* An INVOKE's handler reads what the call left: a business
+             * error was cleared on the way, any other failure was not. */
+            if (c->instruction == 1) {
+                if (c_exec_form(c, c->function.id)) c_format(c, "    v%" PRIu32 " = xrl_exec->status;\n", v->result);
+                else c_format(c, "    v%" PRIu32 " = 0;\n", v->result);
+                break;
+            }
             const XrLirInstructionView *point = &block->instructions[c->instruction - 2].view;
             if (point->op != XR_LIR_CALL) break;
             if (c_status_signature(c, point->callee) && c_exec_form(c, c->function.id) &&

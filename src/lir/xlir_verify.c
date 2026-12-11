@@ -2330,6 +2330,23 @@ static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionDa
     return block->parameter_count > 1 || retires_borrowed_array;
 }
 
+/* FROM is the only predecessor of the zero-based HANDLER. Finds the INVOKE
+ * whose error edge reaches the handler, directly or through a dispatch block
+ * that reads the status first: TERM becomes that INVOKE's terminator and
+ * FROM the block its error edge targets. Returns false if a dispatch block
+ * has more than one predecessor or does not continue into the handler. */
+static bool lir_invoke_through_dispatch(const XrLirFunctionData *f, const LirGraph *g, uint32_t handler,
+    uint32_t *from, const XrLirInstructionView **term) {
+    *term = lir_terminator(f, *from);
+    if ((*term)->op != XR_LIR_FAIL_BR || !xr_lir_invoke_dispatch(f, *from + 1)) {
+        *from = handler;
+        return true;
+    }
+    if ((*term)->edges[0].target != handler + 1 || g->offsets[*from + 1] - g->offsets[*from] != 1) return false;
+    *term = lir_terminator(f, g->predecessors[g->offsets[*from]]);
+    return true;
+}
+
 static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirFunctionData *f,
     const LirGraph *g,uint8_t *discarded) {
     bool startup=function==m->startup_entry,optional=false;
@@ -2357,7 +2374,9 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
                 uint32_t target = term->edges[e].target - 1;
                 if (g->offsets[target + 1] - g->offsets[target] != 1) return false;
             }
-            uint32_t target=term->edges[1].target-1;
+            /* A status read in front of the handler forwards what the
+             * edge delivers; the handler keeps the landing's shape. */
+            uint32_t target=xr_lir_invoke_handler(f, term->edges[1].target)-1;
             const XrLirBlockData *failed=&f->blocks[target];
             const XrLirInstructionView *exit=lir_terminator(f,target);
             bool owner_landing = lir_invoke_owned_landing(m, f, term, failed, exit);
@@ -2413,11 +2432,16 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
         const XrLirInstructionView *source = lir_terminator(f,predecessor);
         if (source->op == XR_LIR_BR) {
             if (g->offsets[predecessor + 1] - g->offsets[predecessor] != 1) return false;
-            const XrLirInstructionView *invoke = lir_terminator(f, g->predecessors[g->offsets[predecessor]]);
-            if (!xr_lir_typed_invoke(invoke->op) ||
+            uint32_t from = g->predecessors[g->offsets[predecessor]];
+            const XrLirInstructionView *invoke = NULL;
+            if (!lir_invoke_through_dispatch(f, g, predecessor, &from, &invoke) ||
                 !lir_invoke_owned_landing(m, f, invoke, &f->blocks[predecessor], source)) return false;
-            landing = predecessor;
+            landing = from;
             source = invoke;
+        } else {
+            uint32_t from = predecessor;
+            if (!lir_invoke_through_dispatch(f, g, landing, &from, &source)) return false;
+            landing = from;
         }
         if (!xr_lir_typed_invoke(source->op) || source->edges[1].target != landing + 1) return false;
     }
@@ -3209,6 +3233,10 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
             /* The result of a failed operation is not defined on its failure edge. */
             uint32_t failed = term->op == XR_LIR_FAIL_BR && e && block->instruction_count >= 3 ?
                 block->instructions[block->instruction_count - 3].view.result : 0;
+            /* A handler's status read follows an INVOKE whose error is
+             * defined only for a business error. */
+            if (term->op == XR_LIR_FAIL_BR && e && block->instruction_count == 2 && block->parameter_count)
+                failed = block->parameters[0];
             for (uint32_t a = 0; a < edge->argument_count; ++a) {
                 uint32_t id = edge->arguments[a];
                 if (failed && id == failed)

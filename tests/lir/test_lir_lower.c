@@ -731,6 +731,70 @@ static void call_failure_edges(void) {
         "print(f(8))\n", 1, 1, 0);
     call_edges("fn fib(n:i64)->i64{\nif (n<2) {return n}\nreturn fib(n-1)+fib(n-2)\n}\nprint(fib(10))\n", 0, 3, 0);
 }
+/* Counts INVOKE error edges that enter a dispatch block reading the status
+ * first, and those entering their handler directly. A dispatch block hands
+ * the handler exactly its formals on a business error; its landing releases
+ * every other owner and leaves with the status. */
+static void invoke_dispatches(const char *text, unsigned dispatched, unsigned direct, unsigned minimum_owners) {
+    XrLirLowered output = lower_text(text);
+    unsigned seen_dispatched = 0, seen_direct = 0, owners = 0;
+    for (uint32_t f = 0; f < xr_lir_function_count(output.module); ++f) {
+        XrLirFunction function; XrLirFunctionView view;
+        OK(xr_lir_function_at(output.module, f, &function));
+        OK(xr_lir_function_view(output.module, function, &view));
+        if (view.kind != XR_LIR_FUNCTION_DEFINITION || function.id == output.entry.id) continue;
+        for (uint32_t b = 0; b < view.block_count; ++b) {
+            XrLirBlock block; XrLirBlockView bv;
+            XrLirInstructionView term;
+            OK(xr_lir_block_at(output.module, function, b, &block));
+            OK(xr_lir_block_view(output.module, block, &bv));
+            OK(xr_lir_instruction_view(output.module, block, bv.instruction_count - 1, &term));
+            if (term.op != XR_LIR_INVOKE) continue;
+            XrLirBlock target = {output.module, function.id, term.edges[1].target};
+            XrLirBlockView tv;
+            XrLirInstructionView read, branch, leave;
+            OK(xr_lir_block_view(output.module, target, &tv));
+            OK(xr_lir_instruction_view(output.module, target, 0, &read));
+            if (read.op != XR_LIR_FAIL_STATUS) {
+                ++seen_direct;
+                continue;
+            }
+            CHECK(tv.instruction_count == 2);
+            OK(xr_lir_instruction_view(output.module, target, 1, &branch));
+            CHECK(branch.op == XR_LIR_FAIL_BR && branch.operands[0] == read.result);
+            CHECK(branch.edges[0].argument_count == tv.parameter_count);
+            for (uint32_t a = 0; a < tv.parameter_count; ++a) CHECK(branch.edges[0].arguments[a] == tv.parameters[a]);
+            XrLirBlock landing = {output.module, function.id, branch.edges[1].target};
+            XrLirBlockView lv;
+            OK(xr_lir_block_view(output.module, landing, &lv));
+            OK(xr_lir_instruction_view(output.module, landing, lv.instruction_count - 1, &leave));
+            CHECK(leave.op == XR_LIR_FAIL_RETURN && leave.operands[0] == lv.parameters[0]);
+            CHECK(lv.instruction_count == lv.parameter_count);
+            owners += lv.parameter_count - 1;
+            ++seen_dispatched;
+        }
+    }
+    if (seen_dispatched != dispatched || seen_direct != direct || owners < minimum_owners)
+        fprintf(stderr, "invoke dispatches: dispatched=%u direct=%u owners=%u\n", seen_dispatched, seen_direct, owners);
+    CHECK(seen_dispatched == dispatched && seen_direct == direct && owners >= minimum_owners);
+    xr_lir_lowered_free(&output);
+}
+static void invoke_failure_dispatch(void) {
+    /* The callee divides, so a panic reaches both callers; wrap releases
+     * the String it holds across the call before leaving. */
+    invoke_dispatches("enum Bad { Negative }\n"
+        "fn check(n:i64,d:i64) throws(Bad) -> i64 {\nif (n<0) {throw Bad.Negative}\nreturn n/d\n}\n"
+        "fn wrap(n:i64,d:i64) throws(Bad) -> i64 {\nconst s=\"x\"+n.toString()\nconst v=check(n,d)\nprint(s)\nreturn v\n}\n"
+        "fn safe(n:i64,d:i64) -> i64 {\nconst t=\"t\"+d.toString()\n"
+        "try {\nconst r=wrap(n,d)\nprint(t)\nreturn r\n} catch (e) {\nprint(t)\nreturn -1\n}\n}\n"
+        "print(safe(6,2))\n", 2, 0, 1);
+    /* A callee that only throws its business error needs no dispatch; its
+     * caller allocates, so the outer call keeps one. */
+    invoke_dispatches("enum Bad { Negative }\n"
+        "fn check(n:i64) throws(Bad) -> i64 {\nif (n<0) {throw Bad.Negative}\nreturn n\n}\n"
+        "fn wrap(n:i64) throws(Bad) -> i64 {\nconst s=\"x\"+n.toString()\nconst v=check(n)\nprint(s)\nreturn v\n}\n"
+        "fn safe(n:i64) -> i64 {\ntry {\nreturn wrap(n)\n} catch (e) {\nreturn 0\n}\n}\nprint(safe(3))\n", 1, 1, 0);
+}
 static void floating_negation_source(void) {
     const char *text = "fn negative(x:f64)->f64{\nprint(13)\nreturn -x\n}\nnegative(1.25)\nprint(2)\n";
     SourceFixture fixture = source_fixture(text);
@@ -2118,6 +2182,7 @@ int main(int argc, char **argv) {
     inlining_keeps_scalar_ref_callees();
     fixed_division(argv[1]);
     call_failure_edges();
+    invoke_failure_dispatch();
     unsupported();
     class_parent_views(argv[1]);
     unsupported_terminators(argv[1]);

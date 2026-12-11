@@ -13,6 +13,12 @@
  * status. Later instructions read the normal successor's parameters in place
  * of the original owners.
  *
+ * The handler of an INVOKE's error edge starts the same way: its first
+ * block reads the status the edge delivers. A business error reads zero and
+ * continues into the handler with the error and the owners; any other
+ * failure releases the owners and leaves. The error is not defined then, so
+ * it is neither forwarded nor released on that edge.
+ *
  * Only owners that a single release retires take part. A block with a held
  * or borrowed value, any other owner, an active cleanup frontier, Task owners,
  * Cells or a cleanup body keeps its failure point without an edge.
@@ -21,16 +27,28 @@
 /* Whether the function and block admit a failure edge at all. */
 static bool lower_fail_admitted(const LowerFunction *f, uint32_t b) {
     const XrLirFunctionData *function = &f->owner->module->functions[f->function.id - 1];
-    /* Cells are retired by the function's normal exits, which a failure
-     * landing is not. */
+    /* Managed Cells are retired by the function's normal exits, which a
+     * failure landing is not, and never cross an edge. A Cell live at a
+     * failure point was created in a dominating block, which is lowered
+     * first. A local holding a scalar or a String is an SSA value that
+     * crosses edges as an ordinary owner. */
+    for (uint32_t cell = 0; cell < f->cell_count; ++cell)
+        if (lir_pod_scalar(f->cell_types[cell]) >= XR_POD_SCALAR_COUNT && f->cell_types[cell] != XR_LIR_STRING)
+            return false;
+    for (uint32_t block = 0; block < function->block_count; ++block)
+        for (uint32_t i = 0; i < function->blocks[block].instruction_count; ++i)
+            if (function->blocks[block].instructions[i].view.op == XR_LIR_CELL_NEW) return false;
+    /* A test with an automatic deadline checks it on its own exits, which a
+     * failure landing does not reach. */
     return !f->source->blocks[b].frontier && !function->cleanup_owner && !function->strict_utf8 &&
-        !function->test_error_boundary && !function->generator && !f->local_tasks && !f->cell_count &&
-        !f->array_cells.count;
+        !function->test_error_boundary && !function->generator && !f->local_tasks && !f->array_cells.count &&
+        !f->deadline_checks;
 }
 
 /* Collects the live owners of the current block, or reports that one of its
  * values cannot cross a failure edge. */
-static bool lower_fail_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwners *owners, bool *admitted) {
+static bool lower_fail_owners(LowerFunction *f, XrLirBlock entry, uint32_t error, LowerGuardOwners *owners,
+    bool *admitted) {
     Lower *c = f->owner;
     const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
     const XrLirBlockData *block = &function->blocks[entry.id - 1];
@@ -51,7 +69,8 @@ static bool lower_fail_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwne
     for (uint32_t v = 0; v < function->value_count; ++v) {
         if (function->values[v].held) return true;
         if (!owners->forward[v]) continue;
-        if (xr_lir_internal_failure_release(c->module, function->values[v].type) == XR_LIR_OP_INVALID) return true;
+        if (v + 1 != error &&
+            xr_lir_internal_failure_release(c->module, function->values[v].type) == XR_LIR_OP_INVALID) return true;
         ++owners->count;
     }
     if (owners->count) {
@@ -68,7 +87,7 @@ static bool lower_fail_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwne
     return true;
 }
 
-static bool lower_fail_split(LowerFunction *f, uint32_t b, LowerGuardOwners *owners) {
+static bool lower_fail_split(LowerFunction *f, uint32_t b, uint32_t error, LowerGuardOwners *owners) {
     Lower *c = f->owner;
     XrLirSource source = lower_source(c);
     XrLirBlock entry = f->blocks[b], normal = {0}, failure = {0};
@@ -77,28 +96,51 @@ static bool lower_fail_split(LowerFunction *f, uint32_t b, LowerGuardOwners *own
         f->exits = lower_alloc(c, f->source->block_count, sizeof(*f->exits));
         if (!f->exits) return false;
     }
+    /* The failure edge carries every owner but the error. */
     XrLirType *types = lower_alloc(c, (size_t)owners->count + 1, sizeof(*types));
-    if (!types) return false;
+    XrLirValue *released = lower_alloc(c, (size_t)owners->count + 1, sizeof(*released));
+    if (!types || !released) {
+        xr_free(types);
+        xr_free(released);
+        return false;
+    }
+    uint32_t release_count = 0;
     types[0] = XR_LIR_U8;
-    if (owners->count) memcpy(types + 1, owners->types, owners->count * sizeof(*types));
-    bool added = lower_build(c, xr_lir_add_block(c->module, f->function, types + 1, owners->count, &normal)) &&
-        lower_build(c, xr_lir_add_block(c->module, f->function, types, owners->count + 1, &failure));
-    xr_free(types);
+    for (uint32_t a = 0; a < owners->count; ++a)
+        if (owners->values[a].id != error) {
+            released[release_count] = owners->values[a];
+            types[++release_count] = owners->types[a];
+        }
+    bool added = lower_build(c, xr_lir_add_block(c->module, f->function, owners->types, owners->count, &normal)) &&
+        lower_build(c, xr_lir_add_block(c->module, f->function, types, release_count + 1, &failure));
     XrLirValue status = {0}, delivered = {0};
     XrLirInstruction read = {.op=XR_LIR_FAIL_STATUS,.type=XR_LIR_U8,.source=source};
-    if (!added || !lower_build(c, xr_lir_emit_value(c->module, entry, &read, &status)) ||
-        !lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &delivered))) return false;
     XrLirInstruction branch = {.op=XR_LIR_FAIL_BR,.type=XR_LIR_UNIT,.operands=&status,.operand_count=1,
-        .edge_count=2,.edges={{normal, owners->values, owners->count}, {failure, owners->values, owners->count}},
+        .edge_count=2,.edges={{normal, owners->values, owners->count}, {failure, released, release_count}},
         .source=source};
-    if (!lower_build(c, xr_lir_set_terminator(c->module, entry, &branch))) return false;
-    for (uint32_t a = owners->count; a-- > 0;) {
-        XrLirValue retired;
-        if (!lower_build(c, xr_lir_block_parameter(c->module, failure, a + 1, &retired))) return false;
-        XrLirInstruction drop = {.op=xr_lir_internal_failure_release(c->module, owners->types[a]),.type=XR_LIR_UNIT,
-            .operands=&retired,.operand_count=1,.source=source};
-        if (!lower_build(c, xr_lir_emit_effect(c->module, failure, &drop))) return false;
+    bool emitted = added && lower_build(c, xr_lir_emit_value(c->module, entry, &read, &status)) &&
+        lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &delivered)) &&
+        lower_build(c, xr_lir_set_terminator(c->module, entry, &branch));
+    xr_free(released);
+    if (!emitted) {
+        xr_free(types);
+        return false;
     }
+    for (uint32_t a = release_count; a-- > 0;) {
+        XrLirValue retired;
+        XrLirInstruction drop = {.op=xr_lir_internal_failure_release(c->module, types[a + 1]),.type=XR_LIR_UNIT,
+            .operand_count=1,.source=source};
+        if (!lower_build(c, xr_lir_block_parameter(c->module, failure, a + 1, &retired))) {
+            xr_free(types);
+            return false;
+        }
+        drop.operands = &retired;
+        if (!lower_build(c, xr_lir_emit_effect(c->module, failure, &drop))) {
+            xr_free(types);
+            return false;
+        }
+    }
+    xr_free(types);
     for (uint32_t a = 0; a < owners->count; ++a) {
         XrLirValue continued;
         if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a, &continued))) return false;
@@ -179,10 +221,106 @@ static bool lower_fail_edge(LowerFunction *f, uint32_t b) {
     if (!lower_fail_admitted(f, b)) return true;
     LowerGuardOwners owners = {0};
     bool admitted = false;
-    bool good = lower_fail_owners(f, f->blocks[b], &owners, &admitted);
-    if (good && admitted) good = lower_fail_split(f, b, &owners);
+    bool good = lower_fail_owners(f, f->blocks[b], 0, &owners, &admitted);
+    if (good && admitted) good = lower_fail_split(f, b, 0, &owners);
     xr_free(owners.types);
     xr_free(owners.values);
     xr_free(owners.forward);
+    return good;
+}
+
+/* Puts a status read between an INVOKE and the handler its error edge enters
+ * when the function admits failure edges: the edge enters a new block with
+ * the handler's parameters, which continues into the handler on a business
+ * error and otherwise releases the owners and leaves. Without it any other
+ * failure of the callee stays implicit. */
+static bool lower_fail_invoke_dispatch(LowerFunction *f, uint32_t b, XrLirInstruction *call) {
+    Lower *c = f->owner;
+    const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
+    /* The startup entry publishes or reports its module's error directly. */
+    if (f->function.id == c->module->startup_entry || function->initializer_module ||
+        !lower_fail_call_blocks(f) || !lower_fail_admitted(f, b)) return true;
+    XrLirBlock handler = call->edges[1].target;
+    const XrLirBlockData *target = &function->blocks[handler.id - 1];
+    uint32_t count = target->parameter_count;
+    if (!count) return true;
+    /* Every owner but the error must be one a single release retires. */
+    for (uint32_t v = 0; v < function->value_count; ++v)
+        if (function->values[v].held) return true;
+    for (uint32_t p = 1; p < count; ++p) {
+        XrLirType type = function->values[target->parameters[p] - 1].type;
+        if (xr_lir_block_owner_type(c->module, type) &&
+            xr_lir_internal_failure_release(c->module, type) == XR_LIR_OP_INVALID) return true;
+    }
+    /* Adding blocks and values may move the function's arrays, so the
+     * handler's formals are copied first. */
+    XrLirType *types = lower_alloc(c, count, sizeof(*types));
+    XrLirType *elements = lower_alloc(c, count, sizeof(*elements));
+    XrLirValue *forwarded = lower_alloc(c, count, sizeof(*forwarded));
+    bool good = types && elements && forwarded;
+    for (uint32_t p = 0; good && p < count; ++p) {
+        const XrLirValueData *formal = &function->values[target->parameters[p] - 1];
+        types[p] = formal->type;
+        elements[p] = formal->array_element;
+    }
+    XrLirBlock dispatch = {0};
+    good = good && lower_build(c, xr_lir_add_block(c->module, f->function, types, count, &dispatch));
+    for (uint32_t p = 0; good && p < count; ++p)
+        good = lower_build(c, xr_lir_block_parameter(c->module, dispatch, p, &forwarded[p]));
+    /* The dispatch block's array formals keep the handler's shapes. */
+    for (uint32_t p = 0; good && p < count; ++p)
+        if (xr_lir_internal_array_type(types[p])) {
+            XrLirArrayShape shape = {elements[p]};
+            good = lower_build(c, xr_lir_set_array_shape(c->module, forwarded[p], &shape));
+        }
+    LowerGuardOwners owners = {0};
+    bool admitted = false;
+    if (good) good = lower_fail_owners(f, dispatch, forwarded[0].id, &owners, &admitted);
+    xr_free(owners.forward);
+    owners.forward = NULL;
+    XR_DCHECK(!good || admitted, "the handler's owners were checked above");
+    if (good) {
+        XrLirSource source = call->source;
+        XrLirType *released_types = lower_alloc(c, (size_t)owners.count + 1, sizeof(*released_types));
+        XrLirValue *released = lower_alloc(c, (size_t)owners.count + 1, sizeof(*released));
+        good = released_types && released;
+        uint32_t release_count = 0;
+        if (good) {
+            released_types[0] = XR_LIR_U8;
+            for (uint32_t a = 0; a < owners.count; ++a)
+                if (owners.values[a].id != forwarded[0].id) {
+                    released[release_count] = owners.values[a];
+                    released_types[++release_count] = owners.types[a];
+                }
+        }
+        XrLirBlock landing = {0};
+        XrLirValue status = {0}, delivered = {0};
+        XrLirInstruction read = {.op=XR_LIR_FAIL_STATUS,.type=XR_LIR_U8,.source=source};
+        XrLirInstruction branch = {.op=XR_LIR_FAIL_BR,.type=XR_LIR_UNIT,.operands=&status,.operand_count=1,
+            .edge_count=2,.edges={{handler, forwarded, count}, {landing, released, release_count}},.source=source};
+        good = good && lower_build(c, xr_lir_add_block(c->module, f->function, released_types, release_count + 1, &landing)) &&
+            lower_build(c, xr_lir_emit_value(c->module, dispatch, &read, &status)) &&
+            lower_build(c, xr_lir_block_parameter(c->module, landing, 0, &delivered));
+        branch.edges[1].target = landing;
+        good = good && lower_build(c, xr_lir_set_terminator(c->module, dispatch, &branch));
+        for (uint32_t a = release_count; good && a-- > 0;) {
+            XrLirValue retired;
+            good = lower_build(c, xr_lir_block_parameter(c->module, landing, a + 1, &retired));
+            XrLirInstruction drop = {.op=xr_lir_internal_failure_release(c->module, released_types[a + 1]),
+                .type=XR_LIR_UNIT,.operands=&retired,.operand_count=1,.source=source};
+            good = good && lower_build(c, xr_lir_emit_effect(c->module, landing, &drop));
+        }
+        XrLirInstruction leave = {.op=XR_LIR_FAIL_RETURN,.type=XR_LIR_UNIT,.operands=&delivered,.operand_count=1,
+            .source=source};
+        good = good && lower_build(c, xr_lir_set_terminator(c->module, landing, &leave));
+        if (good) call->edges[1].target = dispatch;
+        xr_free(released_types);
+        xr_free(released);
+    }
+    xr_free(owners.types);
+    xr_free(owners.values);
+    xr_free(types);
+    xr_free(elements);
+    xr_free(forwarded);
     return good;
 }
