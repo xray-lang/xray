@@ -1360,10 +1360,13 @@ static XR_AINLINE XrtManagedRoot **dispatch_bind_frames(XrtTaskDispatch *dispatc
 /* The caller does not hold the scheduler lock: the step runs and ends
  * without it. Every task owns its native
  * frame chain, so a continuation can resume on any runner. */
-static void run_one(XrtScheduler *s, XrtTask *t) {
+/* Runs one step of T. A step that fails returns with its failure pending
+ * and true; its driver returns at once to the driving loop, whose landing
+ * ends the task. */
+static bool run_one(XrtScheduler *s, XrtTask *t) {
     if (XR_UNLIKELY(t->root_continuation) && root_recalled(s)) {
         root_hand_back(s, t);
-        return;
+        return false;
     }
     XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
     XR_CHECK(dispatch && !dispatch->task, "a dispatch enters one ordinary task at a time");
@@ -1394,6 +1397,7 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
         "ordinary task steps do not nest the scheduler drive");
     XR_CHECK(!xrt_sched_lock_depth(s), "a step starts outside every scheduler operation");
     XrtTaskStep next=invoke(t);
+    if (XR_UNLIKELY(exec->status != XRT_STATUS_OK)) return true;
     t->recovery = exec->recovery;
     /* A completed task has left every cleanup it entered. */
     if (XR_UNLIKELY(exec->replaced != NULL)) {
@@ -1423,6 +1427,7 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
 #else
     step_end(s,t,&next);
 #endif
+    return false;
 }
 /* A failure reached the driving loop's landing pad. The running task, if any,
  * takes it as its result and driving goes on; anything else leaves. */
@@ -2405,6 +2410,11 @@ static void root_adopt(RootLoop *r) {
     r->adopted=t;
     r->step=(XrtTaskStep){.wait_for=t};
 }
+/* A step or drive inside the root's loop failed: its failure is pending in
+ * the loop's context, and the root returns to the loop's landing. */
+static bool root_step_failed(void) {
+    return XR_UNLIKELY(xrt_exec_current()->status != XRT_STATUS_OK);
+}
 static void root_idle_bind(RootLoop *r) {
     if (r->dispatch.idle_frames == &r->idle_frames) return;
     r->previous_frames=xrt_value_frame_root_bind(&r->idle_frames);
@@ -2429,6 +2439,7 @@ static void root_await_adopted(RootLoop *r) {
     root_idle_bind(r);
     r->dispatch.driving=true;
     XrtManagedStatus status=drive_tasks(s,t,false);
+    if (root_step_failed()) return;
     r->dispatch.driving=false;
     root_idle_release(r);
     xrt_sched_lock(s);
@@ -2485,6 +2496,7 @@ static void root_body(void *context) {
     while (r->step.wait_for) {
         if (r->adopted) {
             root_await_adopted(r);
+            if (root_step_failed()) return;
             continue;
         }
         XrtTaskStep step=r->step;
@@ -2509,6 +2521,7 @@ static void root_body(void *context) {
         XrtManagedStatus status=XRT_MANAGED_OK;
         if (drive_yield) status=sched_drive(s,NULL,false,true);
         else if (!yielding) status=drive_tasks(s,dependency,!dependency);
+        if (root_step_failed()) return;
         s->root_wait_source=0;
         r->dispatch.driving=false;
         raise_unobserved(s);
@@ -2525,6 +2538,7 @@ static void root_body(void *context) {
         r->dispatch.driving=true;
         s->root_cancel_mask=step.cancel_masked;
         XrtTaskStep next=step.resume(step.frame,ready);
+        if (root_step_failed()) return;
         if (next.result.failure) {
             /* The continuation propagates the dependency's borrowed failure;
              * own it before the dependency is released. */

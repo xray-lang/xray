@@ -1720,8 +1720,10 @@ static XrtTaskStep rbc_root_step(XrRbcExecution *execution) {
 static XrtTaskStep rbc_root_resume(void *frame, XrtTaskResult dependency) {
     RbcRootResume resume = {frame, dependency};
     XrtExecutionFailure failure = {0};
-    if (!xrt_execution_task_step(&resume.execution->values, rbc_root_dispatch, &resume, &failure))
-        xrt_execution_rethrow_take(&failure);
+    if (!xrt_execution_task_step(&resume.execution->values, rbc_root_dispatch, &resume, &failure)) {
+        (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
+        return (XrtTaskStep){0};
+    }
     return rbc_root_step(resume.execution);
 }
 
@@ -1778,7 +1780,8 @@ static void xr_rbc_root(void *context) {
     }
     while (execution->stack.group) rbc_scope_pop(&execution->stack);
     rbc_value_unwind_guarded_calls(&execution->stack);
-    if (!completed) xrt_execution_rethrow_take(&failure);
+    /* The root returns with its failure pending. */
+    if (!completed) (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
 }
 
 static void rbc_task_drop(void *frame) {
@@ -2484,7 +2487,11 @@ static XrtTaskStep rbc_worker_step(XrRbcExecution *child, const XrtTaskResult *d
         } else memcpy(&done.result.value, &child->pending->value.bits, sizeof(done.result.value));
     }
     if (!dependency) rbc_task_drop(child);
-    if (!ok) xrt_execution_rethrow_take(&failure);
+    /* A failed step returns with its failure pending. */
+    if (!ok) {
+        (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
+        return (XrtTaskStep){0};
+    }
     if (retired != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(retired), 0);
     if (status != XR_RBC_OK)
         xrt_native_managed_failure(status == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, 0);
@@ -2823,7 +2830,7 @@ typedef struct XrRbcHostedRoot {
 static void rbc_hosted_root(void *context) {
     const XrRbcHostedRoot *host = context;
     xr_rbc_root(host->execution);
-    if (host->execution->pending->status != XR_RBC_OK) return;
+    if (host->execution->pending->status != XR_RBC_OK || xrt_exec_current()->status != XRT_STATUS_OK) return;
     xrt_main_install(&host->loop);
     host->run_host(host->context);
     xrt_main_uninstall();

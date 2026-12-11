@@ -825,14 +825,17 @@ static XR_AINLINE void runner_task_set(XrtRunner *self, const XrtTask *t) {
     atomic_store_explicit(&self->task_id, t->id, memory_order_relaxed);
 }
 
-static void sched_run(XrtScheduler *s, XrtRunner *self, XrtTask *t) {
+/* True when the step failed: its failure is pending and the caller returns
+ * at once to the driving loop's landing. */
+static bool sched_run(XrtScheduler *s, XrtRunner *self, XrtTask *t) {
     t->state = TASK_RUNNING;
     atomic_store_explicit(&t->started, true, memory_order_relaxed);
     runner_task_set(self, t);
     sched_step_mark(self);
-    run_one(s, t);
+    if (run_one(s, t)) return true;
     atomic_store_explicit(&self->task_id, 0u, memory_order_relaxed);
     sched_step_end(s, self);
+    return false;
 }
 
 /* Under the lock, as a cancellation is requested: the step a running task
@@ -1061,7 +1064,7 @@ static void sched_worker_steps(void *context) {
          * then goes to a thread that wants it back. */
         bool batch = sched_claimable(s) && sched_batch_work(s, self);
         XrtTask *t = !batch && sched_claimable(s) ? sched_find(s, self) : NULL;
-        if (t) sched_run(s, self, t);
+        if (t && sched_run(s, self, t)) return;
         if (sched_proc_wanted(m)) {
             xrt_core_lock(m);
             if (sched_proc_wanted(m)) {
@@ -1170,7 +1173,7 @@ static void sched_pinned_steps(void *context) {
         self->pinned_ready = false;
         --m->pinned_ready;
         xrt_core_unlock(m);
-        sched_run(s, self, t);
+        if (sched_run(s, self, t)) return;
         xrt_core_lock(m);
         if (self->proc && (!self->pinned_ready || sched_proc_wanted(m) || !queue_empty(&self->proc->queue)))
             (void)sched_give_proc(s, self);
@@ -1470,12 +1473,16 @@ static bool sched_ordinary_waiting(XrtScheduler *s, const XrtRunner *self) {
 }
 
 /* Runs one ordinary task on the entry's processor. Returns with the lock
- * held, as it was entered; false when nothing was found. */
-static bool sched_entry_run(XrtScheduler *s, XrtRunner *self) {
+ * held, as it was entered; false when nothing was found. A failed step
+ * sets FAILED and returns without the lock. */
+static bool sched_entry_run(XrtScheduler *s, XrtRunner *self, bool *failed) {
     XrtSchedCore *m = s->core;
     xrt_core_unlock(m);
     XrtTask *t = sched_claimable(s) ? sched_find(s, self) : NULL;
-    if (t) sched_run(s, self, t);
+    if (t && sched_run(s, self, t)) {
+        *failed = true;
+        return true;
+    }
     xrt_core_lock(m);
     return t != NULL;
 }
@@ -1512,7 +1519,9 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
      * A task that yields again is published behind this position. */
     uint64_t main_at_yield = s->main_claimed;
     uint64_t main_before_root = yielding ? s->main_published - main_at_yield : 0;
-    bool lend = false, stuck = false;
+    /* A failed step returns at once, without the lock, to the driving
+     * loop's landing; the caller tests the context's status first. */
+    bool lend = false, stuck = false, step_failed = false;
     for (;;) {
         atomic_store_explicit(&m->entry_kick, false, m->hold.solo ? memory_order_relaxed : memory_order_seq_cst);
         if (atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed)) {
@@ -1541,7 +1550,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
             XrtTask *t = queue_get(&self->proc->queue, true);
             if (t) {
                 xrt_core_unlock(m);
-                sched_run(s, self, t);
+                if (sched_run(s, self, t)) return XRT_MANAGED_OK;
                 xrt_core_lock(m);
                 if (yielding) break;
                 continue;
@@ -1564,7 +1573,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
             xrt_core_unlock(m);
             runner_task_set(self, t);
             sched_step_mark(self);
-            run_one(s, t);
+            if (run_one(s, t)) return XRT_MANAGED_OK;
             atomic_store_explicit(&self->task_id, 0u, memory_order_relaxed);
             sched_step_end(s, self);
             xrt_core_lock(m);
@@ -1574,7 +1583,8 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
         }
         lend = false;
         if (!runner) {
-            if (self->proc && !sched_lend_proc(s, self) && !held && sched_entry_run(s, self)) {
+            if (self->proc && !sched_lend_proc(s, self) && !held && sched_entry_run(s, self, &step_failed)) {
+                if (step_failed) return XRT_MANAGED_OK;
                 if (yielding) break;
                 continue;
             }
@@ -1583,7 +1593,8 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
                 atomic_load_explicit(&m->free_count, memory_order_relaxed) >
                     atomic_load_explicit(&m->wanted, memory_order_relaxed))
                 runner_proc_set(self, sched_acquire_proc(m));
-            if (self->proc && sched_entry_run(s, self)) {
+            if (self->proc && sched_entry_run(s, self, &step_failed)) {
+                if (step_failed) return XRT_MANAGED_OK;
                 if (yielding) break;
                 continue;
             }

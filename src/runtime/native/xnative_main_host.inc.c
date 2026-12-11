@@ -112,7 +112,7 @@ static void main_host_dispatch(void *context) {
     xrt_core_lock(m);
     XrtTask *t = s->main_first ? claim_main_ready(s) : NULL;
     xrt_core_unlock(m);
-    if (t) run_one(s, t);
+    if (t) (void)run_one(s, t);
 }
 
 typedef struct XrtMainDrain {

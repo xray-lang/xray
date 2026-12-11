@@ -284,11 +284,12 @@ XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *loan, struct XrtMana
     xrt_stdout_set_guard(loan->stdout_guard.guard,loan->stdout_guard.context);
     bind_execution(&binding);
     const uint32_t depth = landing_depth(loan->tasks);
-    bool completed;
+    bool completed = false;
     if (XRT_SETJMP(target) == 0) {
         run(context);
-        completed = true;
-    } else {
+        completed = binding.exec.status == XRT_STATUS_OK;
+    }
+    if (!completed) {
         landing_receive(&binding);
         landing_restore(loan->tasks,depth);
         xrt_sched_set_cancel_mask(loan->tasks,false);
@@ -320,8 +321,9 @@ XR_FUNC bool xrt_execution_atomic_step(XrtValueRoot *values, XrtBillingOwner *bi
     bool complete = false;
     if (XRT_SETJMP(target) == 0) {
         run(context);
-        complete = true;
-    } else {
+        complete = binding.exec.status == XRT_STATUS_OK;
+    }
+    if (!complete) {
         landing_receive(&binding);
         landing_restore(tasks,depth);
     }
@@ -355,8 +357,11 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
     const uint32_t depth = landing_depth(step.tasks);
     bind_execution(&step);
     bool completed = false;
-    if (XRT_SETJMP(target) == 0) { run(context); completed = true; }
-    else {
+    if (XRT_SETJMP(target) == 0) {
+        run(context);
+        completed = step.exec.status == XRT_STATUS_OK;
+    }
+    if (!completed) {
         landing_receive(&step);
         landing_restore(step.tasks,depth);
     }
@@ -382,8 +387,10 @@ XR_FUNC bool xrt_execution_recover(XrtSynchronousRoot run, void *context) {
     binding->target = &target;
     if (XRT_SETJMP(target) == 0) {
         run(context);
-        binding->target = previous;
-        return true;
+        if (binding->exec.status == XRT_STATUS_OK) {
+            binding->target = previous;
+            return true;
+        }
     }
     XR_CHECK(current_execution == binding && binding->exec.status != XRT_STATUS_OK,
         "a landing receives a failure of the execution it guards");
@@ -437,19 +444,24 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
     struct XrtReplacedError *const replaced = loop.exec.replaced;
     struct XrtUnwind *const unwinding = loop.exec.unwinding;
     bind_execution(&loop);
-    if (XRT_SETJMP(target) != 0) {
-        landing_receive(&loop);
-        loop.exec.recovery = recovery;
-        xrt_replaced_errors_drop(&loop.exec, replaced);
-        xrt_unwinds_drop(&loop.exec, unwinding);
-        landing_restore(tasks,depth);
-        if (mask) *mask = previous_mask;
-        if (!caught(context, failure)) {
-            bind_execution(loop.previous);
-            xrt_execution_rethrow_take(failure);
+    bool landed = XRT_SETJMP(target) != 0;
+    for (;;) {
+        if (landed) {
+            landing_receive(&loop);
+            loop.exec.recovery = recovery;
+            xrt_replaced_errors_drop(&loop.exec, replaced);
+            xrt_unwinds_drop(&loop.exec, unwinding);
+            landing_restore(tasks,depth);
+            if (mask) *mask = previous_mask;
+            if (!caught(context, failure)) {
+                bind_execution(loop.previous);
+                xrt_execution_rethrow_take(failure);
+            }
         }
+        body(context);
+        if (loop.exec.status == XRT_STATUS_OK) break;
+        landed = true;
     }
-    body(context);
     bind_execution(loop.previous);
     if (mask) *mask = previous_mask;
 }
@@ -511,6 +523,7 @@ XR_FUNCDEF XrtStatus xrt_failure_status(const XrtExecutionFailure *failure) {
 
 static XR_NORET void panic_fatal(XrtExecutionBinding *, const XrtExec *);
 static XR_NORET void unwind_fault(XrtExecutionBinding *, const XrtExec *);
+static XR_NORET void failure_fatal(XrtExecutionBinding *);
 /* A failure a landing set aside while the cleanup code it runs is active. */
 typedef struct XrtUnwind {
     struct XrtUnwind *previous;
@@ -536,6 +549,11 @@ XR_FUNCDEF XrtStatus xrt_fail_publish(XrtExec *exec, XrtExecutionFailure owned) 
     if (XR_UNLIKELY(exec->status == XRT_STATUS_PANIC) && (!exec->recovery ||
             (cancellation_unwinding(binding) && binding->tasks->owns_process)))
         panic_fatal(binding, exec);
+    /* No handler takes a physical failure and no cleanup code runs for it,
+     * so in a program that owns its process it ends the process where it
+     * happens, inside a boundary or not. */
+    if (XR_UNLIKELY(exec->status == XRT_STATUS_FATAL) && binding->tasks && binding->tasks->owns_process)
+        failure_fatal(binding);
     return exec->status;
 }
 
@@ -1455,8 +1473,9 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
         XrtManagedStatus started = xrt_sched_init(tasks);
         if (started == XRT_MANAGED_OK && deadline) (void)test_deadline_start(&binding.exec, deadline);
         if (started != XRT_MANAGED_OK) (void)xrt_fail_managed(&binding.exec, started, 0);
-        else if (binding.exec.status == XRT_STATUS_OK) {
-            root(context);
+        else if (binding.exec.status == XRT_STATUS_OK) root(context);
+        /* A root that failed returns with the failure pending. */
+        if (started == XRT_MANAGED_OK && binding.exec.status == XRT_STATUS_OK) {
             xrt_sched_require_host_uninstalled(tasks);
             if (deadline) (void)test_deadline_finish(&binding.exec, deadline);
             XrtManagedStatus settled = xrt_sched_settle(tasks);
@@ -2206,13 +2225,17 @@ static int panic_relabel_write(void *context, const void *bytes, size_t length) 
     return !length || panic_write(NULL, bytes, length);
 }
 
-/* A panic outside every recovery boundary ends the program where it happens:
- * nothing unwinds and no defer runs, and output already written stays. The
- * first thread to get here reports; any other waits for the exit. */
-static XR_NORET void panic_fatal(XrtExecutionBinding *binding, const XrtExec *exec) {
+/* The first thread to end the process reports; any other waits for the exit. */
+static void fatal_claim(void) {
     static _Atomic(bool) claimed;
     if (atomic_exchange_explicit(&claimed, true, memory_order_acq_rel))
         for (;;) xr_time_sleep_ms(1000);
+}
+
+/* A panic outside every recovery boundary ends the program where it happens:
+ * nothing unwinds and no defer runs, and output already written stays. */
+static XR_NORET void panic_fatal(XrtExecutionBinding *binding, const XrtExec *exec) {
+    fatal_claim();
     (void)xrt_io_flush_stdout();
     /* A panic in cleanup code that cancellation is unwinding is a double
      * fault. One that a business error's propagation is running replaces
@@ -2240,10 +2263,8 @@ static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFa
  * ends without running more Xray code. Any other failure ends it as it
  * would at its root. */
 static XR_NORET void unwind_fault(XrtExecutionBinding *binding, const XrtExec *exec) {
-    if (exec->status != XRT_STATUS_PANIC) native_failure_exit(&binding->map, binding->failure);
-    static _Atomic(bool) claimed;
-    if (atomic_exchange_explicit(&claimed, true, memory_order_acq_rel))
-        for (;;) xr_time_sleep_ms(1000);
+    if (exec->status != XRT_STATUS_PANIC) failure_fatal(binding);
+    fatal_claim();
     (void)xrt_io_flush_stdout();
     PanicRelabel fatal = {"[Fatal Cleanup]", true};
     panic_format(&binding->map, binding->failure, &(XrValueFormatSink){&fatal, panic_relabel_write});
@@ -2256,6 +2277,12 @@ static XR_NORET void unwind_fault(XrtExecutionBinding *binding, const XrtExec *e
         panic_format(&binding->map, &prior->failure, &(XrValueFormatSink){&previous, panic_relabel_write});
     }
     _Exit(XR_ERROR_CORE_DEFER_THROW_EXIT);
+}
+
+static XR_NORET void failure_fatal(XrtExecutionBinding *binding) {
+    fatal_claim();
+    (void)xrt_io_flush_stdout();
+    native_failure_exit(&binding->map, binding->failure);
 }
 
 static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFailure *failure) {
