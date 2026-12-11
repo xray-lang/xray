@@ -18,26 +18,37 @@ fn _checkMonitorQueue() {
     _peerDirectory.push(_PeerDirectoryEntry{
         runtimeToken: 1, generation: 23, name: "peer", endpoint: null, flags: 0, state: _PEER_COMMITTED,
     })
-    _checkIncomingMonitors()
+    _checkIncomingMonitors(client, server)
     assert(_detachPeerTransport(23) != null)
     net.close(server)
     net.close(client)
     assert(_retireRuntimeGeneration(1))
 }
-fn _checkIncomingMonitors() {
+
+fn _receiveMonitor(client: NetConn, server: NetConn, wire: Array<u8>) -> bool {
+    if (net.writeBytes(client, wire) != len(wire)) { return false }
+    const received = _readPeerFrame(1, 23, server)
+    return received != null && _dispatchInboundFrame(1, 23, 0, received!)
+}
+fn _receiveReply(server: NetConn, client: NetConn, outgoing: Array<u8>,
+                 expectedName: string, expectedReason: string) {
+    assert(net.writeBytes(server, outgoing) == len(outgoing))
+    const decoded = decodeCoroExit(decodeFrame(_readPeerFrame(1, 23, client)!)!.payload)!
+    assert(decoded.name == expectedName && decoded.reason == expectedReason)
+    print(decoded.reason)
+}
+fn _checkIncomingMonitors(client: NetConn, server: NetConn) {
     const (finish, input) = Channel<i64>(1)
     var task = go _awaitSignal(input)
     assert(registerTask("job", task))
     assert(!registerTask("job", task))
     var incoming = encodeCoroMonitor("missing")!
-    assert(_dispatchInboundFrame(1, 23, 0, incoming))
+    assert(_receiveMonitor(client, server, incoming))
     var reply = _takePeerFrame(23)
-    var noProc = decodeCoroExit(decodeFrame(reply.wire!)!.payload)!
-    assert(noProc.name == "missing" && noProc.reason == "noproc")
-    print(noProc.reason)
+    _receiveReply(server, client, reply.wire!, "missing", "noproc")
     incoming = encodeCoroMonitor("job")!
-    assert(_dispatchInboundFrame(1, 23, 0, incoming))
-    assert(_dispatchInboundFrame(1, 23, 0, incoming))
+    assert(_receiveMonitor(client, server, incoming))
+    assert(_receiveMonitor(client, server, incoming))
     finish.send(7)
     task.awaitResult()
     var received = 0
@@ -45,10 +56,8 @@ fn _checkIncomingMonitors() {
     while (received < 2 && time.monotonic() < deadline) {
         const next = _takePeerFrame(23)
         if (next.status == _PEER_QUEUE_ACCEPTED) {
-            const exit = decodeCoroExit(decodeFrame(next.wire!)!.payload)!
-            assert(exit.name == "job" && exit.reason == "normal")
-            print(exit.reason)
-            received = received + 1
+            _receiveReply(server, client, next.wire!, "job", "normal")
+            received += 1
         } else { time.sleep(1) }
     }
     assert(received == 2)
