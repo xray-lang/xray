@@ -2865,6 +2865,21 @@ static void failure_edges(void) {
         if (variant == VALID) {
             if (finished != XR_LIR_OK) fprintf(stderr, "failure edge: %s\n", diagnostic.message);
             CHECK(finished == XR_LIR_OK && fail_fact(m, f));
+            /* Every module transform keeps the failure edge and the facts. */
+            XrLirStatus (*const transforms[])(const XrLirModule *, XrLirModule **) = {
+                xr_lir_rebuild, xr_lir_inline, xr_lir_inline_managed, xr_lir_sccp, xr_lir_owner_elide};
+            for (unsigned t = 0; t < sizeof(transforms) / sizeof(*transforms); ++t) {
+                XrLirModule *copy = NULL;
+                XrLirStatus copied = transforms[t](m, &copy);
+                if (copied != XR_LIR_OK) fprintf(stderr, "failure edge transform %u: %d\n", t, (int)copied);
+                CHECK(copied == XR_LIR_OK && fail_fact(copy, (XrLirFunction){.module = copy, .id = f.id}));
+                const XrLirBlockData *block = &copy->functions[f.id - 1].blocks[entry.id - 1];
+                CHECK(block->instruction_count >= 3 &&
+                    block->instructions[block->instruction_count - 1].view.op == XR_LIR_FAIL_BR &&
+                    block->instructions[block->instruction_count - 2].view.op == XR_LIR_FAIL_STATUS &&
+                    block->instructions[block->instruction_count - 3].view.op == XR_LIR_CALL);
+                xr_lir_module_destroy(copy);
+            }
         } else {
             if (finished != XR_LIR_VERIFY_ERROR || !strstr(diagnostic.message, expected[variant]))
                 fprintf(stderr, "failure edge variant %u: %d %s\n", variant, (int)finished, diagnostic.message);
@@ -2949,10 +2964,53 @@ static void callable_failure_bit(void) {
     }
 }
 
+/* A cleanup body that fails while its frame leaves is a double fault: the
+ * status it delivers escalates through FAIL_DOUBLE before anything reads it.
+ * Returning that status unchanged is rejected. */
+static void failing_cleanup_escalates(void) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    XrLirFunction owner = test_function(m, "owner", NULL, 0, XR_LIR_UNIT), cleanup = {0};
+    XrLirType scalar = XR_LIR_I64;
+    XrLirFunctionSpec spec = {.name = "cleanup", .name_length = 7, .parameters = &scalar,
+        .parameter_count = 1, .result = XR_LIR_UNIT, .cleanup_owner = owner.id};
+    OK(xr_lir_declare_function(m, &spec, &cleanup));
+    OK(xr_lir_define_function(m, cleanup));
+    XrLirBlock body = test_block(m, cleanup, NULL, 0);
+    OK(xr_lir_set_entry(m, cleanup, body));
+    XrLirValue divisor;
+    OK(xr_lir_function_parameter(m, cleanup, 0, &divisor));
+    test_binary(m, body, XR_LIR_DIV, divisor, divisor, 0);
+    test_return(m, body, (XrLirValue){0});
+    XrLirType status_type = XR_LIR_U8;
+    XrLirBlock entry = test_block(m, owner, NULL, 0), done = test_block(m, owner, NULL, 0);
+    XrLirBlock landing = test_block(m, owner, &status_type, 1);
+    OK(xr_lir_set_entry(m, owner, entry));
+    XrLirValue argument = test_constant(m, entry, scalar, 3);
+    XrLirInstruction run = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT, .callee = cleanup,
+        .operands = &argument, .operand_count = 1};
+    OK(xr_lir_emit_effect(m, entry, &run));
+    XrLirInstruction read = {.op = XR_LIR_FAIL_STATUS, .type = XR_LIR_U8};
+    XrLirValue status, delivered;
+    OK(xr_lir_emit_value(m, entry, &read, &status));
+    XrLirInstruction branch = {.op = XR_LIR_FAIL_BR, .type = XR_LIR_UNIT, .operands = &status, .operand_count = 1,
+        .edges = {{done, NULL, 0}, {landing, NULL, 0}}, .edge_count = 2};
+    OK(xr_lir_set_terminator(m, entry, &branch));
+    test_return(m, done, (XrLirValue){0});
+    OK(xr_lir_block_parameter(m, landing, 0, &delivered));
+    XrLirInstruction leave = {.op = XR_LIR_FAIL_RETURN, .type = XR_LIR_UNIT, .operands = &delivered, .operand_count = 1};
+    OK(xr_lir_set_terminator(m, landing, &leave));
+    XrLirDiagnostic diagnostic = {0};
+    CHECK(xr_lir_module_finish(m, &diagnostic) == XR_LIR_VERIFY_ERROR &&
+        strstr(diagnostic.message, "escalate through FAIL_DOUBLE"));
+    xr_lir_module_destroy(m);
+}
+
 int main(void) {
     function_failure_facts();
     failure_edges();
     callable_failure_bit();
+    failing_cleanup_escalates();
     task_owner_protocol();
     task_owner_branches();
     task_owner_borrowed();
