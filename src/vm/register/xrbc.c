@@ -1743,6 +1743,7 @@ static void xr_rbc_dispatch_task(void *context) {
             xrt_execution_cleanup_rethrow_take(&stack->pipe_call.original, &failure);
         }
         if (stack->pipe_call.caller && !xrt_execution_failure_is_fatal(&failure)) {
+            rbc_value_unwind_guarded_calls(stack, stack->pipe_call.caller);
             rbc_value_unwind_to_caller(stack, stack->pipe_call.caller, stack->pipe_call.boundary);
             const XrRbcFrame *caller = &stack->frames[stack->depth - 1];
             stack->slots[caller->base + stack->pipe_call.window].bits = 1;
@@ -1860,7 +1861,7 @@ static void xr_rbc_root(void *context) {
         completed = xrt_execution_task_guard(rbc_root_unwind_groups, execution, &failure);
     }
     while (execution->stack.group) rbc_scope_pop(&execution->stack);
-    rbc_value_unwind_guarded_calls(&execution->stack);
+    rbc_value_unwind_guarded_calls(&execution->stack, NULL);
     rbc_drop_frame_tasks_after(&execution->stack, 0);
     if (!completed) xrt_execution_rethrow_take(&failure);
 }
@@ -2547,7 +2548,7 @@ static XrtTaskStep rbc_worker_step(XrRbcExecution *child, const XrtTaskResult *d
     if (child->stack.guarded_calls) {
         rbc_drop_waits(&child->stack);
         while (child->stack.group) rbc_scope_pop(&child->stack);
-        rbc_value_unwind_guarded_calls(&child->stack);
+        rbc_value_unwind_guarded_calls(&child->stack, NULL);
     }
     /* After a suspension the scheduler already owns this frame and drops
      * it once the callback returns or unwinds to the task landing pad. */
@@ -2631,7 +2632,7 @@ static XrOsIoStatus rbc_generator_retire(RbcGenerator *generator) {
     XrRbcExecution *body = generator->body;
     generator->body = NULL;
     if (!body) return XR_OS_IO_OK;
-    rbc_value_unwind_guarded_calls(&body->stack);
+    rbc_value_unwind_guarded_calls(&body->stack, NULL);
     XrOsIoStatus retired = xrt_value_root_drain(&body->values);
     rbc_task_drop(body);
     return retired;
@@ -2875,7 +2876,7 @@ static void xr_rbc_stack_free(XrRbcStack *stack) {
     rbc_drop_waits(stack);
     if (stack->task_owners.slots != stack->inline_task_owners) xr_free(stack->task_owners.slots);
     while (stack->group) rbc_scope_pop(stack);
-    rbc_value_unwind_guarded_calls(stack);
+    rbc_value_unwind_guarded_calls(stack, NULL);
     rbc_drop_frame_tasks_after(stack, 0);
     xr_free(stack->frame_tasks);
     xrt_execution_failure_drop(&stack->pipe_call.original);

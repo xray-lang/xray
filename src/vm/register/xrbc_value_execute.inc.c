@@ -1927,9 +1927,12 @@ static void rbc_value_unwind_to_caller(XrRbcStack *stack, RbcValueActivation *ca
         --stack->closure_scope_count;
 }
 
-static void rbc_value_unwind_guarded_calls(XrRbcStack *stack) {
+/* Only retire guards whose invocation is leaving. A recovering outer call
+ * keeps its own activation and any guards held further up that stack. */
+static void rbc_value_unwind_guarded_calls(XrRbcStack *stack, const RbcValueActivation *landing) {
     if (!stack->guarded_calls) return;
-    for (RbcValueActivation *caller = stack->values->top; caller && stack->guarded_calls; caller = caller->previous) {
+    for (RbcValueActivation *caller = stack->values->top;
+         caller && caller != landing && stack->guarded_calls; caller = caller->previous) {
         RbcGuardedCall *guard = caller->guard;
         if (!guard || (!guard->release && !guard->integer.owner)) continue;
         rbc_value_unwind_to_caller(stack, caller, guard->boundary);
@@ -1941,7 +1944,7 @@ static void rbc_value_unwind_guarded_calls(XrRbcStack *stack) {
         guard->release = NULL;
         --stack->guarded_calls;
     }
-    XR_CHECK(!stack->guarded_calls, "every armed guarded invocation has an activation");
+    XR_CHECK(landing || !stack->guarded_calls, "every armed guarded invocation has an activation");
 }
 
 static void rbc_task_error_tag(uint8_t *address,size_t width,uint32_t ordinal) {
