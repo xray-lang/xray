@@ -1,0 +1,14 @@
+fn twice(n: i64) -> i64 { return n * 2 }
+fn boom(n: i64) -> i64 { return 10 / n }
+fn run(f: fn(i64) -> i64, n: i64) -> i64 { return f(n) }
+fn main() {
+    try {
+        print(run(twice, 4))
+        print(run(boom, 0))
+    } catch panic (p) { print("caught ${p.code}") }
+    const k = 3
+    const add = fn(x: i64) -> i64 { return x + k }
+    try { print(run(add, 1)); print(run(boom, 0)) } catch panic { print("again") }
+    print("done")
+}
+main()

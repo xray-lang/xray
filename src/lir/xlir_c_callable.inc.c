@@ -214,8 +214,30 @@ static void c_callable_error_parameters(LirC *c, XrLirCallableType signature, bo
     c_format(c, ", %s *%s", c_type(c, signature.error_type), names ? "error" : "");
 }
 #include "xlir_c_callable_values.inc.c"
+static bool c_status_signature(LirC *c, uint32_t id);
+/* Marks the callable types a function value is called through with a
+ * failure edge after the call: their values carry a status entry, which
+ * takes the execution context and leaves a failure in its status. */
+static void c_status_callable_types(LirC *c) {
+    const XrLirModule *m = c->request->module;
+    for (uint32_t id = 1; id <= m->function_count && c_request_poll(c); ++id) {
+        const XrLirFunctionData *f = &m->functions[id - 1];
+        if (f->kind != XR_LIR_FUNCTION_DEFINITION || !f->recovered) continue;
+        for (uint32_t b = 0; b < f->block_count; ++b)
+            for (uint32_t i = 0; i + 1 < f->blocks[b].instruction_count; ++i) {
+                const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
+                if (v->op != XR_LIR_CALL_INDIRECT || f->blocks[b].instructions[i + 1].view.op != XR_LIR_FAIL_STATUS)
+                    continue;
+                XrLirType type = f->values[v->operands[0] - 1].type;
+                if (type < XR_LIR_TYPE_COUNT || type - XR_LIR_TYPE_COUNT >= c->constructed_count) continue;
+                c->constructed_types[type - XR_LIR_TYPE_COUNT].status_callable = true;
+                c->status_callables = true;
+            }
+    }
+}
 static void c_callable_types(LirC *c) {
     if (!c->callables) return;
+    c_status_callable_types(c);
     /* Moving the pending path out of a thunk keeps its hot path small enough to
      * inline into the caller's loop. GCC and clang need the hint; MSVC also wants
      * the scalar result returned without building a task step. */
@@ -255,6 +277,21 @@ static void c_callable_types(LirC *c) {
             c_callable_parameters(c, signature, false); c_text(c, ", XrlColdStep *);\n");
         }
         if (steps) c_text(c, "};\n");
+        bool statuses = false;
+        for (uint32_t t = 0; t < c->constructed_count; ++t) {
+            if (!c->constructed_types[t].status_callable) continue;
+            XrLirCallableType signature;
+            c_callable_type(c, XR_LIR_TYPE_COUNT + t, &signature);
+            if (signature.throws || c_values_owned_type(c, signature.result)) {
+                c_error(c, XR_LIR_C_UNSUPPORTED, "function value status entry with a managed result or a business error");
+                return;
+            }
+            if (!statuses) c_text(c, "union {\n");
+            statuses = true;
+            c_format(c, "    %s (*r%" PRIu32 ")(XrtExec *, uintptr_t", c_type(c, signature.result), XR_LIR_TYPE_COUNT + t);
+            c_callable_parameters(c, signature, false); c_text(c, ");\n");
+        }
+        if (statuses) c_text(c, "};\n");
         c_text(c, "} XrlFnEntry;\n");
     }
     for (uint32_t t = 0; t < c->constructed_count && c_request_poll(c); ++t) {
@@ -534,9 +571,55 @@ static void c_callable_entries(LirC *c) {
             if (signature.result == XR_LIR_UNIT) c_text(c, "    return XRL_STEP_READY(0);\n");
             c_text(c, "}\n");
         }
+        /* The status entry calls the body's status signature; a body
+         * without one cannot fail and is called through its thunk. */
+        XrLirType status_type = 0;
+        for (uint32_t t = 0; c->status_callables && t < c->constructed_count; ++t)
+            if (c->constructed_types[t].status_callable &&
+                xr_lir_callable_accepts(c->request->module, XR_LIR_TYPE_COUNT + t, closure.callable)) {
+                status_type = XR_LIR_TYPE_COUNT + t;
+                break;
+            }
+        if (status_type) {
+            const XrLirFunctionData *body = &c->request->module->functions[function.id - 1];
+            bool status = c_status_signature(c, function.id);
+            if (!status && (body->kind != XR_LIR_FUNCTION_DEFINITION || body->may_fail)) {
+                c_error(c, XR_LIR_C_UNSUPPORTED, "function value status entry for a body without a status signature");
+                return;
+            }
+            c_format(c, "static %s xrl_status_thunk_%" PRIu32 "(XrtExec *exec, uintptr_t context",
+                c_type(c, signature.result), function.id);
+            c_callable_parameters(c, signature, true);
+            c_text(c, ") {\n    (void)context; (void)exec;\n");
+            if (!status) {
+                c_format(c, "    %sxrl_thunk_%" PRIu32 "(context", signature.result == XR_LIR_UNIT ? "" : "return ",
+                    function.id);
+                for (uint32_t p = 0; p < signature.parameter_count; ++p) c_format(c, ", a%" PRIu32, p);
+                if (xr_lir_callable_invocation_source(&signature)) c_text(c, ", invocation_source");
+                c_text(c, ");\n}\n");
+            } else {
+                if (xr_lir_callable_invocation_source(&signature)) c_text(c, "    (void)invocation_source;\n");
+                if (closure.capture_count)
+                    c_format(c, "    const XrlFnEnv_%" PRIu32 " *env = (const void *)context;\n", function.id);
+                c_format(c, "    %sxrl_f%" PRIu32 "_s(exec", signature.result == XR_LIR_UNIT ? "" : "return ",
+                    function.id);
+                for (uint32_t p = 0; p < target.parameter_count; ++p) {
+                    c_text(c, ", ");
+                    if (p < closure.capture_count) {
+                        if (c_indirect_parameter(c, target.parameter_types[p])) c_text(c, "&");
+                        c_format(c, "env->c%" PRIu32, p);
+                    } else if (closure.state_capture && p + 1 == target.parameter_count) {
+                        if (closure.capture_count) c_format(c, "env->c%" PRIu32, closure.capture_count);
+                        else c_text(c, "(XrtModuleState *)context");
+                    } else c_format(c, "a%" PRIu32, p - closure.capture_count);
+                }
+                c_text(c, ");\n}\n");
+            }
+        }
         c_format(c,"static const XrlFnEntry xrl_entry_%" PRIu32 " = {.s%" PRIu32 "=xrl_thunk_%" PRIu32,
             function.id,closure.callable,function.id);
         if (step_type) c_format(c,", .k%" PRIu32 "=xrl_step_thunk_%" PRIu32, step_type, function.id);
+        if (status_type) c_format(c,", .r%" PRIu32 "=xrl_status_thunk_%" PRIu32, status_type, function.id);
         c_text(c,"};\n");
     }
 }
@@ -553,9 +636,13 @@ static void c_callable_declarations(LirC *c) {
         }
     }
 }
+static bool c_exec_form(LirC *c, uint32_t id);
 static void c_callable_entry(LirC *c, uint32_t value, bool step) {
+    /* A call with a failure edge takes the value's status entry. */
+    bool status = !step && c_failure_status(c);
     c_text(c,"((const XrlFnEntry *)"); c_value(c,value);
-    c_format(c,".entry)->%c%" PRIu32 "(",step ? 'k' : 's',c_value_type(c,value));
+    c_format(c,".entry)->%c%" PRIu32 "(",step ? 'k' : status ? 'r' : 's',c_value_type(c,value));
+    if (status) c_format(c, "%s, ", c_exec_form(c, c->function.id) ? "xrl_exec" : "xrt_exec_current()");
     c_value(c,value); c_text(c,".environment");
 }
 static void c_callable_landing(LirC *c, uint32_t destination) {

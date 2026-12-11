@@ -6537,6 +6537,11 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     } else if (good) {
         good=lower_build(c,result==XR_LIR_UNIT ? xr_lir_emit_effect(c->module,normal,&call) :
             xr_lir_emit_value(c->module,normal,&call,&produced));
+        /* A failure edge ends the call's block; the forward leaves the next. */
+        if (good && lower_fail_indirect(f,b,&call)) {
+            good=lower_fail_edge(f,b,0);
+            normal=f->blocks[b];
+        }
     }
     if (good) good=lower_invoke_forward(f,b,term->targets[0],produced,&forward.edges[0]);
     const XrXirBlock *landed=&f->source->blocks[term->targets[0]];

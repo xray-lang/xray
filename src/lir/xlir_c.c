@@ -45,7 +45,7 @@ _Static_assert(XRT_TASK_LOCAL_OWNER_MAX == UINT8_MAX + 1u,
 typedef struct LirCConstructedType {
     XrLirTypeView shape;
     XrLirTypeLayout layout;
-    bool step_callable, string_map_callable;
+    bool step_callable, string_map_callable, status_callable;
     uint32_t pod_index;
     char name[32];
 } LirCConstructedType;
@@ -92,7 +92,7 @@ typedef struct LirC {
     bool error_metadata;
     uint32_t *literal_locals; /* literal ordinal - 1 -> function whose local for it is declared */
     LirCConstructedType *constructed_types;
-    bool step_callables, compact_steps, task_splits, direct_step_results;
+    bool step_callables, compact_steps, task_splits, direct_step_results, status_callables;
     bool unit_step_callers;
     uint32_t constructed_count, pod_count;
     XrLirFunction function;
@@ -927,7 +927,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             const XrLirInstructionView *prior = c->instruction > 1 ? &block->instructions[c->instruction - 2].view : NULL;
             XrLirOp point = prior ? prior->op : XR_LIR_INVOKE;
             if (point != XR_LIR_DIV && point != XR_LIR_REM && point != XR_LIR_CALL && point != XR_LIR_INVOKE &&
-                !xr_lir_internal_status_instruction(c->request->module, prior))
+                point != XR_LIR_CALL_INDIRECT && !xr_lir_internal_status_instruction(c->request->module, prior))
                 c_error(c, XR_LIR_C_UNSUPPORTED, "failure edge after an operation without a C status");
             if (c_failure_live(c, block)) c->runtime = true;
             break;
@@ -2901,6 +2901,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "stored suspending callable with a nullable byte Array result");
             return;
         }
+        /* A step entry raises; only a synchronous value has a status entry. */
+        if (indirect && c_failure_status(c)) {
+            c_error(c, XR_LIR_C_UNSUPPORTED, "suspending function value called where a panic handler can be active");
+            return;
+        }
         bool compact = c_compact_task(c, c->function.id);
         bool compact_child = !indirect && compact && v->callee == c->function.id;
         const char *scalar_done = indirect ? "xrl_indirect_done" : "xrl_compact_done";
@@ -3392,6 +3397,12 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 break;
             }
             const XrLirInstructionView *point = &block->instructions[c->instruction - 2].view;
+            /* A function value's status entry leaves its failure there. */
+            if (point->op == XR_LIR_CALL_INDIRECT) {
+                c_format(c, "    v%" PRIu32 " = %s->status;\n", v->result,
+                    c_exec_form(c, c->function.id) ? "xrl_exec" : "xrt_exec_current()");
+                break;
+            }
             if (point->op != XR_LIR_CALL) break;
             if (c_status_signature(c, point->callee) && c_exec_form(c, c->function.id) &&
                 !c_task_call_site(c, point))

@@ -171,6 +171,8 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
     /* A member that fails to start is recorded in its group, whose join
      * reports it. */
     if (op->op == XR_LIR_SCOPED_GO) return false;
+    /* A closure's environment fails only to allocate or retain a capture. */
+    if (op->op == XR_LIR_FUNCTION_REF) return false;
     /* Output fails only as the host does, which is fatal. */
     if (op->op == XR_LIR_CALL && op->callee && op->callee <= m->function_count &&
         m->functions[op->callee - 1].kind == XR_LIR_FUNCTION_EXTERNAL &&

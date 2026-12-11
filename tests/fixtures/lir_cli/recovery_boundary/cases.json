@@ -24,6 +24,11 @@
     "stdout": "inner 420\nouter body cleanup\nouter 430\ndone\n",
     "stderr": ""
   },
+  "closure_value_inside": {
+    "exit": 0,
+    "stdout": "8\ncaught 420\n4\nagain\ndone\n",
+    "stderr": ""
+  },
   "function_value_inside": {
     "exit": 1,
     "stdout": "divide cleanup\napply cleanup\ncaught\ndivide cleanup\napply cleanup\n1\n",

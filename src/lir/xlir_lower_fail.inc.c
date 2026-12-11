@@ -383,8 +383,26 @@ static bool lower_fail_call_blocks(LowerFunction *f) {
 static bool lower_fail_point_blocks(LowerFunction *f) {
     return lower_fail_call_blocks(f) || f->fail_calls == 3;
 }
+/* A function value called where a panic handler can be active leaves its
+ * failure in the status through its value's status entry. A value with a
+ * business error leaves through INVOKE_INDIRECT, and a managed result keeps
+ * its implicit failure. A backend that calls the value as a task step
+ * refuses the edge. */
+static bool lower_fail_indirect(LowerFunction *f, uint32_t b, const XrLirInstruction *call) {
+    const XrLirModule *m = f->owner->module;
+    if (call->op != XR_LIR_CALL_INDIRECT || !call->operand_count || !lower_task_recovered(f) ||
+        !lower_fail_point_blocks(f) || xr_lir_block_owner_type(m, call->type)) return false;
+    const XrLirFunctionData *function = &m->functions[f->function.id - 1];
+    XrLirCallableType signature;
+    if (xr_lir_callable_type_view(m, function->values[call->operands[0].id - 1].type, &signature) != XR_LIR_OK ||
+        signature.throws || (signature.flags & XR_LIR_CALLABLE_NO_FAIL)) return false;
+    const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
+    return !block->terminated && block->instruction_count &&
+        block->instructions[block->instruction_count - 1].view.op == XR_LIR_CALL_INDIRECT;
+}
 static bool lower_fail_call(LowerFunction *f, uint32_t b, const XrLirInstruction *call) {
     const XrLirModule *m = f->owner->module;
+    if (lower_fail_indirect(f, b, call)) return true;
     if (!lower_fail_point_blocks(f)) return false;
     if (call->op != XR_LIR_CALL || !call->callee.id || call->callee.id > m->function_count) return false;
     const XrXirInstruction *source = &f->source->instructions[f->owner->instruction];
