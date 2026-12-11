@@ -1477,7 +1477,7 @@ static bool source_string_literal(SourceContext *ctx, AstNode *node, const char 
     return source_literal_append(ctx, node, bytes, length, &id) &&
         source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_STRING, XR_XIR_STRING, {0, 0}, {0, 0}, id, {0}}, value);
 }
-#include "xxir_source_print_nullable.inc.c"
+#include "xxir_source_nullable_text.inc.c"
 #include "xxir_source_enum.inc.c"
 #include "xxir_source_enum_text.inc.c"
 #include "xxir_source_type_name.inc.c"
@@ -2396,7 +2396,6 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             (XrXirInstruction) {XR_XIR_TIMER_AFTER_MS, XR_XIR_UNIT, {args[0].id, 0}, {0, 0}, 0, {0}};
     } else if (print) {
         for (int i = 0; i < call->arg_count; ++i) {
-            if (!source_print_nullable(ctx, call->arguments[i], &args[i])) return false;
             if (args[i].type==XR_XIR_UNIT)
                 return source_fail(ctx,node,XR_XIR_BAD_TYPE,"print requires an admitted display type");
             if (args[i].type != XR_XIR_BOOL && args[i].type != XR_XIR_RUNE && !xr_xir_type_is_number(args[i].type) && args[i].type != XR_XIR_STRING)
@@ -2551,6 +2550,9 @@ static bool source_scalar_text(SourceContext *ctx,AstNode *node,SourceValue inpu
                 return source_fail(ctx,node,status,"ContextKey has no display; read its value with .get()");
             return source_fail(ctx,node,status,"value has no admitted builtin display");
         }
+        XrXirType element = xr_xir_nullable_element(&ctx->types, input.type);
+        if (element == XR_XIR_STRING || xr_xir_array_element(&ctx->types, element) == XR_XIR_U8)
+            return source_nullable_text(ctx, node, input, element, value);
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{input.id,0},{0},0,{0}},value);
     }
     XrHirCastTarget target;

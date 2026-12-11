@@ -11,3 +11,14 @@ var empty = values.pop()
 print("empty=${empty}")
 var found = values.contains(1)
 print("contains=${found}")
+
+var evaluations: i64 = 0
+fn packet(present: bool) -> Array<u8>? {
+    evaluations += 1
+    if (present) { return Array<u8>([0, 255, 127]) }
+    return null
+}
+print(packet(true))
+print(string(packet(false)))
+print("packet=${packet(true)}")
+print(evaluations)
