@@ -401,6 +401,9 @@ XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_i
 /* Runs all indices before releasing the caller's borrowed environment. */
 XRAY_API void xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers,
     void (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source_id);
+/* The same, recording a failure on the execution for the caller's landing. */
+XRAY_API void xrt_native_parallel_range_status(int64_t start, int64_t count, int64_t workers,
+    void (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source_id);
 /* Combines one private partial per lane in ascending lane order. */
 XRAY_API int64_t xrt_native_parallel_reduce_i64(int64_t start, int64_t count, int64_t workers,
     int64_t initial, int64_t (*body)(uintptr_t, int64_t), uintptr_t body_environment,

@@ -589,8 +589,43 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     c_format(c, "    goto bb%" PRIu32 ";\n    }\n", edge->target);
     return true;
 }
+static void c_values_signature_tail(LirC *c, bool definition) {
+    for (uint32_t p = 0; p < c->view.parameter_count && c_request_poll(c); ++p) {
+        if (c_landing_formal(c, p)) continue;
+        c_text(c, ", ");
+        c_parameter(c, p);
+    }
+    if (c->view.error)
+        c_format(c, ", %s *xrl_error", c_type(c, c->view.error));
+    if (c_strict_utf8_function(c, c->function.id)) c_text(c, ", uint32_t xrl_call_source");
+    c_text(c, definition ? ") {\n" : ");\n");
+}
+/* The usual entry of a landing function with the context. */
+static void c_values_status_entry(LirC *c) {
+    c_text(c, c->view.error ? "static uint8_t " : "static void ");
+    c_function_name(c, c->function.id);
+    c_format(c, "(XrlLanding_%" PRIu32 " xrl_result", c->function.id);
+    c_values_signature_tail(c, true);
+    c_format(c, "    XrtExec *xrl_exec = xrt_exec_boundary();\n    %sxrl_f%" PRIu32 "_s(xrl_exec, xrl_result",
+        c->view.error ? "uint8_t xrl_code = " : "", c->function.id);
+    for (uint32_t p = 0; p < c->view.parameter_count; ++p) {
+        if (c_landing_formal(c, p)) continue;
+        c_format(c, ", %s%" PRIu32, c_indirect_parameter(c, c->view.parameter_types[p]) ? "arg" : "p", p);
+    }
+    if (c->view.error) c_text(c, ", xrl_error");
+    if (c_strict_utf8_function(c, c->function.id)) c_text(c, ", xrl_call_source");
+    c_text(c, ");\n    if (xrl_exec->status != XRT_STATUS_OK) xrt_exec_leave(xrl_exec);\n");
+    if (c->view.error) c_text(c, "    return xrl_code;\n");
+    c_text(c, "}\n\n");
+}
 static bool c_values_signature(LirC *c, bool definition) {
     if (!c_values_owned_type(c, c->view.result) && !c_slice_type(c, c->view.result)) return false;
+    if (c_values_status(c, c->function.id)) {
+        c_format(c, "static %s xrl_f%" PRIu32 "_s(XrtExec *xrl_exec, XrlLanding_%" PRIu32 " xrl_result",
+            c->view.error ? "uint8_t" : "void", c->function.id, c->function.id);
+        c_values_signature_tail(c, definition);
+        if (definition) return true;
+    }
     c_text(c, c->view.error ? "static uint8_t " : "static void ");
     c_function_name(c, c->function.id);
     c_format(c, "(XrlLanding_%" PRIu32 " xrl_result", c->function.id);
@@ -823,8 +858,14 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c->landing_argument = c_values_landing_argument(c, v, source);
         if (c->status != XR_LIR_C_OK) return true;
         c_consumed_arguments_begin(c, &callee, v);
-        c_text(c, "    "); c_function_name(c, v->callee);
-        c_text(c, "(");
+        /* With a failure edge, a callee with the context leaves its failure
+         * there for the status read that follows. */
+        if (c_values_status(c, v->callee) && c_exec_form(c, c->function.id) && c_failure_status(c))
+            c_format(c, "    xrl_f%" PRIu32 "_s(xrl_exec, ", v->callee);
+        else {
+            c_text(c, "    "); c_function_name(c, v->callee);
+            c_text(c, "(");
+        }
         c_values_call_landing(c, v->callee, v->result);
         for (uint32_t a = 0; a < v->operand_count && c_request_poll(c); ++a) {
             if (a + 1 == c->landing_argument) continue;

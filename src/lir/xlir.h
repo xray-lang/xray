@@ -493,10 +493,16 @@ static inline bool xr_lir_await_landed(const XrLirInstructionView *term) {
     return (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_TASK_WAIT_RESULT || term->op == XR_LIR_SCOPE_JOIN) &&
         term->bits == XR_LIR_AWAIT_LANDED;
 }
+/* A terminator whose last edge is its failure landing: a landed await, or a
+ * try assertion that panics where a panic handler or cleanup code is active.
+ * The landing's first parameter receives the status. */
+static inline bool xr_lir_failure_landed(const XrLirInstructionView *term) {
+    return xr_lir_await_landed(term) || (term->op == XR_LIR_PANIC_ERROR && term->edge_count == 1);
+}
 static inline uint32_t xr_lir_edge_parameter_offset(const XrLirInstructionView *term,
     uint32_t edge) {
     return (term->op == XR_LIR_TASK_AWAIT && (edge || term->type != XR_LIR_UNIT)) ||
-        (xr_lir_await_landed(term) && edge + 1 == term->edge_count) ||
+        (xr_lir_failure_landed(term) && edge + 1 == term->edge_count) ||
         (term->op == XR_LIR_SCOPE_JOIN && edge) || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED ||
         (xr_lir_checked_managed(term->op) && (edge || term->type != XR_LIR_UNIT)) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
         (xr_lir_typed_invoke(term->op) && (edge || term->type != XR_LIR_UNIT)) ||

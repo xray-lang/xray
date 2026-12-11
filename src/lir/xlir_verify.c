@@ -1180,7 +1180,7 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
     if ((directory || allocation || managed) && v->edges[0].target == v->edges[1].target) return false;
     bool failure = v->op == XR_LIR_FAIL_BR;
     if (failure && (v->edge_count != 2 || v->edges[0].target == v->edges[1].target)) return false;
-    bool landed = xr_lir_await_landed(v);
+    bool landed = xr_lir_failure_landed(v);
     for (uint32_t e = 0; e < v->edge_count; ++e) {
         const XrLirEdgeView *edge = &v->edges[e];
         if (!edge->target || edge->target > f->block_count ||
@@ -1597,8 +1597,10 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     /* An await of a worker that may throw also leaves on its business error,
      * and so does the join of a group whose members may throw. */
     if (v->op == XR_LIR_TASK_AWAIT) edges = 1 + (xr_lir_internal_task_error(m, f, v->operands[0]) != 0);
-    /* A landed await adds its failure edge. */
+    /* A landed await adds its failure edge; a landed try assertion has only
+     * that edge. */
     if (xr_lir_await_landed(v)) edges += 1;
+    if (v->op == XR_LIR_PANIC_ERROR && v->edge_count == 1) edges = 1;
     if (v->op == XR_LIR_SCOPE_JOIN) {
         XrLirType error = v->operand_count == 1 ? xr_lir_internal_scope_error(m, f, v->operands[0]) : UINT32_MAX;
         edges = error == UINT32_MAX ? UINT32_MAX : 1 + (error != 0) + xr_lir_await_landed(v);
@@ -1705,7 +1707,9 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         }
         if (v->bits>UINT32_MAX || !xr_lir_error_literal_matches(m,error,(uint32_t)v->bits)) goto invalid;
         if (v->op==XR_LIR_PANIC_ERROR) {
-            if (!v->source.path) goto invalid;
+            /* A landed assertion copies its error for the report; the error
+             * owns nothing its landing would have to release. */
+            if (!v->source.path || (v->edge_count && xr_lir_block_owner_type(m, error))) goto invalid;
         } else {
             XrLirSource where=v->source;
             if ((function != m->startup_entry && !f->test_error_boundary) || where.path || where.path_length ||
@@ -2008,7 +2012,7 @@ static bool lir_failure_landing(const XrLirFunctionData *f, uint32_t b) {
         const XrLirBlockData *block = &f->blocks[p];
         if (!block->instruction_count) continue;
         const XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
-        if ((term->op == XR_LIR_FAIL_BR || xr_lir_await_landed(term)) && term->edge_count &&
+        if ((term->op == XR_LIR_FAIL_BR || xr_lir_failure_landed(term)) && term->edge_count &&
             term->edges[term->edge_count - 1].target == b) return true;
     }
     return false;
@@ -2479,8 +2483,10 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
         }
         if (term->op!=XR_LIR_PANIC_ERROR && term->op!=XR_LIR_UNCAUGHT_ERROR) continue;
         const XrLirBlockData *block = &f->blocks[b];
-        if (block->parameter_count != 1 || term->operands[0] != block->parameters[0] ||
-            g->offsets[b + 1] - g->offsets[b] != 1) return false;
+        /* A landed assertion's block also receives the owners its landing
+         * releases. */
+        if (!block->parameter_count || (block->parameter_count != 1 && !term->edge_count) ||
+            term->operands[0] != block->parameters[0] || g->offsets[b + 1] - g->offsets[b] != 1) return false;
         uint32_t predecessor = g->predecessors[g->offsets[b]], landing = b;
         const XrLirInstructionView *source = lir_terminator(f,predecessor);
         if (source->op == XR_LIR_BR) {

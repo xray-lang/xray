@@ -97,6 +97,12 @@ static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uin
     /* A function value without captures is a code address; nothing is allocated. */
     if (op->op == XR_LIR_FUNCTION_REF && !op->operand_count) return false;
     if (op->op == XR_LIR_SUM_NEW && lir_sum_scalar_inline(m, op->type)) return false;
+    /* An Array's length or capacity is a read of its header. */
+    if (op->op == XR_LIR_CALL_INTRINSIC) {
+        const XrLirArrayIntrinsic *array = xr_lir_internal_array_intrinsic(m, op->intrinsic);
+        if (array && (array->operation == XR_LIR_ARRAY_OP_LEN || array->operation == XR_LIR_ARRAY_OP_CAPACITY))
+            return false;
+    }
     if (op->op == XR_LIR_NULLABLE_UNWRAP && op->bits == XR_LIR_UNWRAP_PRESENT) return false;
     /* A PanicInfo field is read after its variant matched, without a check. */
     if (op->op == XR_LIR_SUM_GET && op->type == XR_LIR_PANIC_INFO) return false;
@@ -141,7 +147,7 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
     const XrLirBlockData *data = &f->blocks[block - 1];
     const XrLirInstructionView *op = &data->instructions[i].view;
     if (i + 1 >= data->instruction_count) {
-        if (xr_lir_await_landed(op)) return false;
+        if (xr_lir_failure_landed(op)) return false;
         switch (op->op) {
         case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET: case XR_LIR_RETURN_ERROR:
         case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN:
@@ -161,13 +167,19 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
      * PanicInfo fails only for a host failure, which ends the execution. */
     if (op->op == XR_LIR_STRING_LITERAL || op->op == XR_LIR_PANIC_INFO_CODE ||
         op->op == XR_LIR_PANIC_INFO_MESSAGE || op->op == XR_LIR_STRING_PRINT) return false;
-    /* Building a record or copying a field out of one fails only to allocate
-     * or to retain an owner, which is fatal. */
-    if (op->op == XR_LIR_RECORD_NEW || op->op == XR_LIR_RECORD_FIELD) return false;
+    /* Building a record or a Class instance, or copying a field out of a
+     * record, fails only to allocate or to retain an owner, which is fatal. */
+    if (op->op == XR_LIR_RECORD_NEW || op->op == XR_LIR_RECORD_FIELD || op->op == XR_LIR_CLASS_NEW) return false;
+    /* A Class field read fails only past the field row, which the verifier
+     * rules out; a field that owns a value is copied and keeps its check. */
+    if (op->op == XR_LIR_CLASS_FIELD && !xr_lir_block_owner_type(m, op->type)) return false;
     /* So does retaining an owner, except a PanicInfo copy, a status point:
      * a reference count past its limit or a failed copy is fatal. */
     if ((op->op == XR_LIR_VALUE_RETAIN && op->type != XR_LIR_PANIC_INFO) ||
-        op->op == XR_LIR_STRING_RETAIN) return false;
+        op->op == XR_LIR_STRING_RETAIN || op->op == XR_LIR_ARRAY_RETAIN) return false;
+    /* Holding or releasing a local Array moves it between slots of the
+     * function's own frame, whose aliases the hold pass proved exclusive. */
+    if (op->op == XR_LIR_ARRAY_HOLD || op->op == XR_LIR_ARRAY_UNHOLD) return false;
     /* Opening a task scope fails only to allocate or past a limit. */
     if (op->op == XR_LIR_SCOPE_BEGIN && op->bits != XR_LIR_SCOPE_CHECKED) return false;
     /* A member that fails to start is recorded in its group, whose join
@@ -360,7 +372,7 @@ static XrLirStatus lir_fail_statuses(const XrLirFunctionData *f, uint8_t *status
                 const XrLirBlockData *target = &f->blocks[edge->target - 1];
                 uint32_t offset = xr_lir_edge_parameter_offset(term, e);
                 bool delivered = (term->op == XR_LIR_FAIL_BR && e) ||
-                    (xr_lir_await_landed(term) && e + 1 == term->edge_count);
+                    (xr_lir_failure_landed(term) && e + 1 == term->edge_count);
                 if (offset && target->parameter_count && !delivered && status[target->parameters[0] - 1]) {
                     status[target->parameters[0] - 1] = 0;
                     changed = true;

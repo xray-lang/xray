@@ -332,6 +332,47 @@ static bool lower_fail_await(LowerFunction *f, uint32_t b, uint32_t edges, XrLir
     return true;
 }
 
+static XrLirType lower_value_type(const LowerFunction *, XrLirValue);
+/* A try assertion in a function a panic handler can be active in records
+ * its panic and takes a failure edge to the landing any failure point there
+ * takes. ERROR is the asserted error, which owns nothing. */
+static bool lower_fail_assert(LowerFunction *f, uint32_t b, XrLirValue error, XrLirEdge *edge, bool *landed) {
+    Lower *c = f->owner;
+    *landed = false;
+    if (!c->recovery || !lower_task_recovered(f) || !lower_fail_point_blocks(f) || !lower_fail_admitted(f, b))
+        return true;
+    if (xr_lir_block_owner_type(c->module, lower_value_type(f, error)))
+        return lower_unsupported(c, "try assertion of an error that owns a value inside a panic handler");
+    LowerGuardOwners owners = {0};
+    bool admitted = false;
+    bool good = lower_fail_owners(f, f->blocks[b], 0, &owners, &admitted);
+    xr_free(owners.forward);
+    if (!good || !admitted) {
+        xr_free(owners.types);
+        xr_free(owners.values);
+        return good && lower_unsupported(c, "try assertion with a borrowed or held owner inside a panic handler");
+    }
+    XrLirType *types = lower_alloc(c, (size_t)owners.count + 1, sizeof(*types));
+    XrLirBlock failure = {0};
+    good = types != NULL;
+    if (good) {
+        types[0] = XR_LIR_U8;
+        for (uint32_t a = 0; a < owners.count; ++a) types[a + 1] = owners.types[a];
+    }
+    good = good && lower_build(c, xr_lir_add_block(c->module, f->function, types, owners.count + 1, &failure)) &&
+        lower_fail_shapes(f, failure, owners.values, owners.count, 1) &&
+        lower_fail_landing(f, b, failure, types, owners.values, owners.count);
+    xr_free(types);
+    xr_free(owners.types);
+    if (!good) {
+        xr_free(owners.values);
+        return false;
+    }
+    *edge = (XrLirEdge){failure, owners.values, owners.count};
+    *landed = true;
+    return true;
+}
+
 /* An integer division can panic unless its divisor is proved nonzero, by the
  * same proof that admits divisions as cleanup leaves. */
 static bool lower_fail_division(LowerFunction *f, uint32_t b, const XrXirInstruction *op) {
@@ -412,8 +453,10 @@ static bool lower_fail_call(LowerFunction *f, uint32_t b, const XrLirInstruction
     if (f->fail_calls == 3 && (source->op != XR_XIR_CALL || source->immediate < 0 ||
         lower_fail_suspends(f->owner, (uint32_t)source->immediate))) return false;
     const XrLirFunctionData *callee = &m->functions[call->callee.id - 1];
+    /* Where a panic handler can be active a managed result continues on the
+     * normal edge only; elsewhere such a call keeps its implicit failure. */
     if (callee->kind != XR_LIR_FUNCTION_DEFINITION || callee->error || callee->cleanup_owner || callee->generator ||
-        xr_lir_block_owner_type(m, call->type)) return false;
+        (xr_lir_block_owner_type(m, call->type) && !lower_task_recovered(f))) return false;
     const XrLirFunctionData *function = &m->functions[f->function.id - 1];
     const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
     return !block->terminated && block->instruction_count &&

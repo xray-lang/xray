@@ -625,6 +625,21 @@ XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned) {
     (void)xrt_fail_rethrow_take(exec, owned);
     xrt_exec_raise(exec);
 }
+XR_FUNCDEF void xrt_execution_land_take(XrtExecutionFailure *owned) {
+    (void)xrt_fail_rethrow_take(xrt_exec_current(), owned);
+}
+XR_FUNCDEF bool xrt_execution_batch_end(XrtManagedStatus status, XrtExecutionFailure *failure, uint32_t source,
+    bool landed) {
+    if (failure->kind) {
+        if (!landed) xrt_execution_rethrow_take(failure);
+        xrt_execution_land_take(failure);
+        return false;
+    }
+    if (status == XRT_MANAGED_OK) return true;
+    if (!landed) xrt_native_managed_failure(status, source);
+    (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    return false;
+}
 
 XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void) {
     return current_execution ? current_execution->host_control : NULL;

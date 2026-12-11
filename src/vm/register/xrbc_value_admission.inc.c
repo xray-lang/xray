@@ -1343,9 +1343,11 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_PANIC_TAKE:
         return function->recovered && !a.source && !a.other && !a.index && !a.first && !a.count && !a.window &&
             rbc_value_kind(module,code,a.result) == XRT_VALUE_PANIC_INFO && rbc_value_inline(module,code,a.result,false);
+    /* A function with a business error leaves a failure the same way: its
+     * caller resumes at the mark before its INVOKE. */
     case XR_RBC_VALUE_FAIL_RETURN:
         return function->recovered && !a.source && !a.result && !a.other && !a.index && !a.first && !a.count &&
-            !a.window && !code->error_type;
+            !a.window;
     case XR_RBC_VALUE_PANIC_INFO_CODE: case XR_RBC_VALUE_PANIC_INFO_MESSAGE:
         return !a.other && !a.index && rbc_value_kind(module,code,a.source) == XRT_VALUE_PANIC_INFO &&
             rbc_value_inline(module,code,a.source,false) && (a.operation == XR_RBC_VALUE_PANIC_INFO_MESSAGE ?

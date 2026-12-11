@@ -216,11 +216,13 @@ static void hold_block(Hold *c, uint32_t block) {
             }
         }
         int operation = hold_array_operation(c, &v);
-        /* A read that reports its failure as a status keeps its owner unheld:
-         * the held view has no status form. */
-        if (operation == XR_LIR_ARRAY_OP_GET && v.operand_count && c->parent[v.operands[0]] &&
-            n + 1 < view.instruction_count && hold_view(c, block, n + 1).op == XR_LIR_FAIL_STATUS) {
-            c->borrowed[hold_find(c, v.operands[0])] = 1;
+        /* A failure point keeps the owners it uses and makes unheld: the held
+         * view has no status form, nothing may come between the point and
+         * its status read, and its result exists only on the normal edge. */
+        if (n + 1 < view.instruction_count && hold_view(c, block, n + 1).op == XR_LIR_FAIL_STATUS) {
+            for (uint32_t a = 0; a < v.operand_count; ++a)
+                if (c->parent[v.operands[a]]) c->borrowed[hold_find(c, v.operands[a])] = 1;
+            if (v.result && c->parent[v.result]) c->borrowed[hold_find(c, v.result)] = 1;
             continue;
         }
         if ((operation == XR_LIR_ARRAY_OP_GET || operation == XR_LIR_ARRAY_OP_LEN) && v.operand_count &&

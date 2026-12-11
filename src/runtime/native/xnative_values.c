@@ -834,9 +834,9 @@ static void native_map_scalar_lane(void *context, uint32_t lane, int64_t start,
 #undef XRT_MAP_LANE
 }
 
-XRAY_API XrtManagedHeader *xrt_native_parallel_map_scalar(XrtBackingArrayKind kind,
+static XrtManagedHeader *native_parallel_map_scalar(XrtBackingArrayKind kind,
     int64_t start, int64_t count, int64_t workers, XrtNativeScalarMapper body,
-    uintptr_t environment, uint32_t source) {
+    uintptr_t environment, uint32_t source, bool landed) {
     XrtValueRoot *owner = xrt_value_root_current(source);
     XrtManagedHeader *made = NULL;
     XRT_PROVEN(native_map_scalar_body_valid(kind, body), "a scalar map body matches its result family");
@@ -846,9 +846,17 @@ XRAY_API XrtManagedHeader *xrt_native_parallel_map_scalar(XrtBackingArrayKind ki
     XrtManagedStatus status = xrt_native_values_backings(owner, &types);
     if (status == XRT_MANAGED_OK)
         status = xrt_parallel_map_scalar(&made, types, kind, start, count, workers, native_map_scalar_lane, &map, &failure);
-    if (failure.kind) xrt_execution_rethrow_take(&failure);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    return made;
+    return xrt_execution_batch_end(status, &failure, source, landed) ? made : NULL;
+}
+XRAY_API XrtManagedHeader *xrt_native_parallel_map_scalar(XrtBackingArrayKind kind,
+    int64_t start, int64_t count, int64_t workers, XrtNativeScalarMapper body,
+    uintptr_t environment, uint32_t source) {
+    return native_parallel_map_scalar(kind, start, count, workers, body, environment, source, false);
+}
+XRAY_API XrtManagedHeader *xrt_native_parallel_map_scalar_status(XrtBackingArrayKind kind,
+    int64_t start, int64_t count, int64_t workers, XrtNativeScalarMapper body,
+    uintptr_t environment, uint32_t source) {
+    return native_parallel_map_scalar(kind, start, count, workers, body, environment, source, true);
 }
 
 typedef struct XrtNativeStringMap {
@@ -874,8 +882,8 @@ static void native_map_string_lane(void *context, uint32_t lane, int64_t start,
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, map->source);
 }
 
-XRAY_API XrtManagedHeader *xrt_native_parallel_map_string(int64_t start,
-    int64_t count, int64_t workers, XrtFunction body, XrtNativeStringMapLane lane, uint32_t source) {
+static XrtManagedHeader *native_parallel_map_string(int64_t start, int64_t count, int64_t workers,
+    XrtFunction body, XrtNativeStringMapLane lane, uint32_t source, bool landed) {
     XrtValueRoot *owner = xrt_value_root_current(source);
     XrtManagedHeader *made = NULL;
     XRT_PROVEN(body.entry && lane, "a String map names its body and lane");
@@ -886,9 +894,15 @@ XRAY_API XrtManagedHeader *xrt_native_parallel_map_string(int64_t start,
     if (status == XRT_MANAGED_OK)
         status = xrt_parallel_map_string(&made, types, start, count, workers,
             native_map_string_lane, &map, &failure);
-    if (failure.kind) xrt_execution_rethrow_take(&failure);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    return made;
+    return xrt_execution_batch_end(status, &failure, source, landed) ? made : NULL;
+}
+XRAY_API XrtManagedHeader *xrt_native_parallel_map_string(int64_t start,
+    int64_t count, int64_t workers, XrtFunction body, XrtNativeStringMapLane lane, uint32_t source) {
+    return native_parallel_map_string(start, count, workers, body, lane, source, false);
+}
+XRAY_API XrtManagedHeader *xrt_native_parallel_map_string_status(int64_t start,
+    int64_t count, int64_t workers, XrtFunction body, XrtNativeStringMapLane lane, uint32_t source) {
+    return native_parallel_map_string(start, count, workers, body, lane, source, true);
 }
 
 XRAY_API void xrt_native_parallel_map_into_scalar(const XrtPlace *binding,

@@ -170,6 +170,10 @@ typedef struct {
      * for its failure point's FAIL_STATUS, and of the UNWIND_BEGIN that waits
      * for its UNWIND_END; SIZE_MAX when none waits. */
     size_t recovery_mark, unwind_skip;
+    /* Per block: the JMP word of the RECOVERY_MARK an INVOKE left for the
+     * dispatch block its error edge enters, which reads the status first;
+     * SIZE_MAX when none waits. */
+    size_t *dispatch_marks;
     uint32_t *slots, *spill_home, *edge_spill;
     /* Values that exist only on a failure edge, which the interpreter never
      * takes: a failure status and everything in a failure landing. */
@@ -1392,7 +1396,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                     if (!rbc_lir_failure_edge(c, &i, failure, &edge)) return false;
                     offset = 0;
                 }
-                if ((!offset || i.op == XR_LIR_TASK_AWAIT || xr_lir_await_landed(&i)) && !xr_lir_typed_invoke(i.op) &&
+                if ((!offset || i.op == XR_LIR_TASK_AWAIT || xr_lir_failure_landed(&i)) && !xr_lir_typed_invoke(i.op) &&
                     !rbc_lir_copies(c,edge,e+1,offset,false,&scratch)) return false;
                 if (scratch) {
                     uint32_t count = c->state_ref_scratch ? 4u : c->state_scratch ? 3u : c->string_scratch ? 2u : 1u;
@@ -1624,14 +1628,14 @@ static bool rbc_lir_failure_edge(RbcLirCompiler *c, const XrLirInstructionView *
  * forwards the edge's arguments and reads the status into the target's
  * first parameter. */
 static bool rbc_lir_await_mark(RbcLirCompiler *c, const XrLirInstructionView *i) {
-    if (!xr_lir_await_landed(i)) return true;
+    if (!xr_lir_failure_landed(i)) return true;
     if (!c->view.recovered || c->recovery_mark != SIZE_MAX)
         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "landed await outside one marked failure point");
     c->recovery_mark = c->code_count + 1;
     return rbc_lir_emit(c, XR_RBC_RECOVERY_MARK, 0, 0, 0, 0) && rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0);
 }
 static bool rbc_lir_await_landing(RbcLirCompiler *c, const XrLirInstructionView *i) {
-    if (!xr_lir_await_landed(i)) return true;
+    if (!xr_lir_failure_landed(i)) return true;
     size_t mark = c->recovery_mark;
     c->recovery_mark = SIZE_MAX;
     XrLirEdgeView failure = i->edges[i->edge_count - 1];
@@ -2003,6 +2007,12 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
      * landing never runs. A recovered failure point's status is read at its
      * landing, which the failure edge emits. */
     case XR_LIR_FAIL_STATUS:
+        /* A dispatch block takes the mark its INVOKE left. */
+        if (c->view.recovered && c->recovery_mark == SIZE_MAX &&
+            c->dispatch_marks[c->diagnostic->block] != SIZE_MAX) {
+            c->recovery_mark = c->dispatch_marks[c->diagnostic->block];
+            c->dispatch_marks[c->diagnostic->block] = SIZE_MAX;
+        }
         if (c->view.recovered && c->recovery_mark == SIZE_MAX)
             return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure status has no marked failure point");
         return true;
@@ -2177,6 +2187,11 @@ static bool rbc_lir_cleanup_call(const RbcLirCompiler *c, const XrLirInstruction
 }
 static bool rbc_lir_spilled_instruction(RbcLirCompiler *c,const XrLirInstructionView *i) {
     bool handled = false;
+    /* A landed assertion is marked as a failure point; its raise resumes at
+     * the landing that reads the status. */
+    if (i->op == XR_LIR_PANIC_ERROR && i->edge_count)
+        return rbc_lir_await_mark(c, i) && rbc_lir_value_instruction(c, i, &handled) &&
+            rbc_lir_await_landing(c, i);
     if (!rbc_lir_value_instruction(c,i,&handled)) return false;
     if (handled) return true;
     if (rbc_lir_callable_scope_point(i)) return rbc_lir_callable_scope_emit(c, i);
@@ -2501,6 +2516,12 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
     c->blocks = xr_malloc(count * sizeof(*c->blocks));
     if (!c->blocks)
         return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate block offsets");
+    if (c->view.recovered) {
+        c->dispatch_marks = xr_malloc(count * sizeof(*c->dispatch_marks));
+        if (!c->dispatch_marks)
+            return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate dispatch marks");
+        for (size_t b = 0; b < count; ++b) c->dispatch_marks[b] = SIZE_MAX;
+    }
     XrLirBlock first;
     xr_lir_block_at(c->input, c->function, 0, &first);
     c->recovery_mark = c->unwind_skip = SIZE_MAX;
@@ -3011,6 +3032,7 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
         bool success = rbc_lir_function(&c, &((XrRbcFunction *) p->module.functions)[f]);
         source_id = c.source_id;
         xr_free(c.blocks);
+        xr_free(c.dispatch_marks);
         xr_free(c.patches);
         rbc_lir_output_free(&c.output);
         xr_free(c.slots);xr_free(c.spill_home);xr_free(c.edge_spill);xr_free(c.failure_only);

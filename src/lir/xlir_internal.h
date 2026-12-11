@@ -555,7 +555,7 @@ static inline bool xr_lir_internal_status_point(XrLirOp op) {
     case XR_LIR_STRING_TEST:
     case XR_LIR_GO: case XR_LIR_TASK_POLL:
     case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
-    case XR_LIR_ASSERT_CONDITION:
+    case XR_LIR_ASSERT_CONDITION: case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_MAP:
         return true;
     default:
         return false;

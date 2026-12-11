@@ -247,6 +247,19 @@ static bool rbc_lir_value_invoke(RbcLirCompiler *c,const XrLirInstructionView *i
     XrRbcValueAccess failed={.operation=XR_RBC_VALUE_INVOKE_ERROR,.index=origin,.result=access.other};
     XrRbcValueAccess returned={.operation=XR_RBC_VALUE_INVOKE_RESULT,.index=origin,.result=access.result};
     c->invoke_edges=true;
+    /* In a recovered function an error edge that reads the status first
+     * lands the callee's other failures: they resume at the mark, which the
+     * dispatch block's failure branch addresses. */
+    if (c->view.recovered && error.instruction_count) {
+        XrLirInstructionView read;
+        xr_lir_instruction_view(c->input,(XrLirBlock){c->input,c->function.id,failure.target},0,&read);
+        if (read.op==XR_LIR_FAIL_STATUS) {
+            if (c->dispatch_marks[failure.target]!=SIZE_MAX)
+                return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"dispatch block has two marked calls");
+            c->dispatch_marks[failure.target]=c->code_count+1;
+            if (!rbc_lir_emit(c,XR_RBC_RECOVERY_MARK,0,0,0,0) || !rbc_lir_emit(c,XR_RBC_JMP,0,0,0,0)) return false;
+        }
+    }
     return rbc_lir_value_arguments(c,i->operands,i->operand_count,&access.first) &&
         rbc_lir_value_append(c,access) &&
         rbc_lir_emit(c,XR_RBC_EQI,access.window,0,0,0) &&

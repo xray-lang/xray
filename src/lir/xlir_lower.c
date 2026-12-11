@@ -5696,7 +5696,9 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                                   ? xr_lir_emit_effect(c->module, f->blocks[b], &call)
                                   : xr_lir_emit_value(c->module, f->blocks[b], &call,
                                                       &f->values[f->source->parameter_count + i]));
-    if (good && shape == XR_NATIVE_HOST_NONE && lower_fail_call(f, b, &call)) good = lower_fail_edge(f, b, 0);
+    if (good && shape == XR_NATIVE_HOST_NONE && lower_fail_call(f, b, &call))
+        good = lower_fail_edge(f, b, xr_lir_block_owner_type(c->module, call.type) ?
+            f->values[f->source->parameter_count + i].id : 0);
     if (good && scoped) {
         XrLirValue *child = &f->values[f->source->parameter_count + i];
         XrLirInstruction release = {.op = XR_LIR_TASK_RELEASE, .type = XR_LIR_UNIT,
@@ -7246,6 +7248,13 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         lower_managed_release_block(f, b, &instruction);
     if (good) good = lower_lexical_terminator(f, b,
         op == XR_LIR_RET && lower_callable_type(f, f->source->result) ? &value : NULL);
+    /* The landing receives the owners left once the block released those
+     * the assertion does not need. */
+    if (good && op == XR_LIR_PANIC_ERROR) {
+        bool landed = false;
+        good = lower_fail_assert(f, b, value, &instruction.edges[0], &landed);
+        if (landed) instruction.edge_count = 1;
+    }
     if (good && directory_closed) {
         XrLirInstruction poll = {.op=XR_LIR_HOST_DIRECTORY_CLEANUP_POLL, .type=XR_LIR_UNIT,
             .source=instruction.source};
@@ -7637,9 +7646,43 @@ static bool lower_parallel_range_body(Lower *c, XrLirFunction function, XrLirOp 
     bool value = type != XR_LIR_UNIT;
     XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT,
         .operands=value ? &result : NULL, .operand_count=value ? 1u : 0u};
-    return lower_build(c, value ? xr_lir_emit_value(c->module, block, &batch, &result) :
-            xr_lir_emit_effect(c->module, block, &batch)) &&
-        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+    if (!lower_build(c, value ? xr_lir_emit_value(c->module, block, &batch, &result) :
+            xr_lir_emit_effect(c->module, block, &batch))) return false;
+    /* Where a panic handler can be active a worker's failure is the batch's
+     * status, which a failure edge returns; the result exists only on the
+     * normal edge. */
+    if (c->recovery && c->recovered && c->recovered[c->function] && xr_lir_internal_status_point(operation)) {
+        XrLirType u8 = XR_LIR_U8;
+        XrLirBlock normal, failure;
+        XrLirValue status = {0}, delivered = {0};
+        XrLirInstruction read = {.op=XR_LIR_FAIL_STATUS, .type=XR_LIR_U8, .source=batch.source};
+        XrLirInstruction branch = {.op=XR_LIR_FAIL_BR, .type=XR_LIR_UNIT, .operands=&status, .operand_count=1,
+            .source=batch.source};
+        XrLirInstruction leave = {.op=XR_LIR_FAIL_RETURN, .type=XR_LIR_UNIT, .operands=&delivered,
+            .operand_count=1, .source=batch.source};
+        /* An owned result crosses the normal edge as its argument. */
+        bool owned = value && xr_lir_block_owner_type(c->module, type);
+        XrLirValue formal = {0};
+        if (!lower_build(c, xr_lir_add_block(c->module, function, owned ? &type : NULL, owned, &normal)) ||
+            !lower_build(c, xr_lir_add_block(c->module, function, &u8, 1, &failure)) ||
+            !lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &delivered)) ||
+            !lower_build(c, xr_lir_emit_value(c->module, block, &read, &status))) return false;
+        if (owned) {
+            const XrLirValueData *made = &c->module->functions[function.id - 1].values[result.id - 1];
+            XrLirArrayShape shape = {made->array_element};
+            if (!lower_build(c, xr_lir_block_parameter(c->module, normal, 0, &formal)) ||
+                (xr_lir_internal_array_type(type) &&
+                    !lower_build(c, xr_lir_set_array_shape(c->module, formal, &shape)))) return false;
+        }
+        branch.edge_count = 2;
+        branch.edges[0] = (XrLirEdge){normal, owned ? &result : NULL, owned};
+        branch.edges[1] = (XrLirEdge){failure, NULL, 0};
+        if (!lower_build(c, xr_lir_set_terminator(c->module, block, &branch)) ||
+            !lower_build(c, xr_lir_set_terminator(c->module, failure, &leave))) return false;
+        block = normal;
+        if (owned) result = formal;
+    }
+    return lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
 static bool lower_function_body(Lower *c, uint32_t index, bool consuming, XrLirFunction status) {

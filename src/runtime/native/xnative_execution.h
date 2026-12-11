@@ -183,6 +183,14 @@ XR_FUNC void xrt_exec_take(XrtExec *, XrtExecutionFailure *empty);
 /* Move an owned failure, such as a child task's, into the context's record. */
 XR_FUNC XrtStatus xrt_fail_rethrow_take(XrtExec *, XrtExecutionFailure *owned);
 XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned);
+/* Records a failure on the current execution without leaving: the caller's
+ * landing reads the execution's status. */
+XR_FUNC void xrt_execution_land_take(XrtExecutionFailure *owned);
+/* Ends a batch entry: a worker's failure or STATUS is raised, or with
+ * LANDED recorded for the caller's landing. Returns whether the batch
+ * succeeded. */
+XR_FUNC bool xrt_execution_batch_end(XrtManagedStatus status, XrtExecutionFailure *failure, uint32_t source,
+    bool landed);
 /* Task-local landing pad. It shares the current execution's values and source
  * map; its recovery target expires when this synchronous step returns. */
 /* The root of the current run names a caller-owned value it may write

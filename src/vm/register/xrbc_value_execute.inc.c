@@ -3143,8 +3143,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         return rbc_value_call(module,stack,activation,access,pc,source);
     if (access.operation==XR_RBC_VALUE_RETURN || access.operation==XR_RBC_VALUE_RETURN_ERROR)
         return rbc_value_return(module,stack,activation,access,source);
+    /* An INVOKE's caller resumes at its mark and never reads the status the
+     * leave writes. */
     if (access.operation==XR_RBC_VALUE_FAIL_RETURN) {
-        if (activation->invoke_error || activation->guard) return XR_RBC_INVALID;
+        if (activation->guard) return XR_RBC_INVALID;
         XrRbcFrame frame=stack->frames[stack->depth-1];
         XrRbcStatus result=xr_rbc_closure_scope_return(module,stack,NULL,0,source);
         if (result!=XR_RBC_OK) return result;

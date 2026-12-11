@@ -322,13 +322,16 @@ static bool lower_recovery_take(LowerFunction *f, uint32_t b, const XrXirInstruc
         lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &take, &f->values[result]));
 }
 
-/* A function leaves with the recovery count it was entered with. A panic
- * that is not a failure point cannot reach a handler yet. */
+static bool lower_fail_point_blocks(LowerFunction *);
+/* A function leaves with the recovery count it was entered with. A try
+ * assertion inside a handler or cleanup code lands as a failure point does
+ * where the function takes failure edges. */
 static bool lower_recovery_exit(LowerFunction *f, uint32_t b, const XrXirInstruction *term) {
     Lower *c = f->owner;
     if (!c->recovery) return true;
     bool inside = lower_recovery_depth(f->source, b) != 0;
-    if (term->op == XR_XIR_PANIC_ERROR && (inside || f->source->blocks[b].frontier))
+    if (term->op == XR_XIR_PANIC_ERROR && (inside || f->source->blocks[b].frontier) &&
+        !(c->recovered && c->recovered[f->source - c->source->functions] && lower_fail_point_blocks(f)))
         return lower_unsupported(c, "panic that is not a failure point inside a handler or cleanup");
     if (!inside || (term->op != XR_XIR_RETURN && term->op != XR_XIR_THROW)) return true;
     return lower_recovery_set(f, f->blocks[b], 0);
