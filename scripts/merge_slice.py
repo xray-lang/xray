@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
-from current_gate_inventory import gate_tests
+from current_gate_inventory import gate_shard, gate_tests
 import xray_progress
 from xray_slot import Lease, save_json
 from xray_process import RecoveryRequired
@@ -36,7 +36,13 @@ HOST_TARGETS = {
     "ubuntu-24.04": ("linux-x86_64",),
     "ubuntu-24.04-arm": ("linux-arm64", "linux-aarch64"),
 }
-SAN_JOB = "Current gates (ASan + UBSan + paranoid)"
+SAN_SHARDS = 3
+
+
+def san_job(index: int) -> str:
+    return f"Current gates (ASan + UBSan + paranoid, {index}/{SAN_SHARDS})"
+
+
 CI_REPO = "xray-lang/xray"
 CI_API = f"https://api.github.com/repos/{CI_REPO}/actions"
 UPLOAD_STEP = "Run actions/upload-artifact@v4"
@@ -286,8 +292,10 @@ def valid_argv(argv) -> bool:
 
 
 def verify_current(package: ZipFile, host: str, candidate: str, tests: set[str], logs: Path, log: dict,
-                   profile: str = "Release") -> None:
-    prefix = host if profile == "Release" else "san"
+                   profile: str = "Release", prefix: str = "", registered=None) -> None:
+    """Check one gate package; `registered` is the whole inventory a shard must still find registered."""
+    prefix = prefix or (host if profile == "Release" else "san")
+    registered = tests if registered is None else registered
     directory = "current-evidence" if profile == "Release" else "sanitizer-evidence"
 
     def read(member: str, destination: str) -> bytes:
@@ -335,7 +343,7 @@ def verify_current(package: ZipFile, host: str, candidate: str, tests: set[str],
             if name == "identity" and stream == "stdout":
                 verify_identity(content, candidate, host, profile)
             if name == "ctest-list" and stream == "stdout":
-                if not 0 <= row.get("seconds", -1) <= 5 or not tests <= registry_names(content):
+                if not 0 <= row.get("seconds", -1) <= 5 or not registered <= registry_names(content):
                     raise ValueError(f"{prefix}: incomplete or slow CTest registration")
     if junit_outcomes(read(f"{directory}/current.xml", "current.xml")) != dict.fromkeys(tests, "run"):
         raise ValueError(f"{prefix}: current gates did not execute and pass the exact test list")
@@ -575,9 +583,12 @@ def verify_task339(root: Path, candidate: str, review: dict, logs: Path, log: di
 
     required = current_gate_tests(root, candidate, "ubuntu-24.04")
     steps = ["Configure combined sanitizers", "Build current products and kernels", "Verify exact CLI and current gates"]
-    with verified_ci_package(run, official_job(SAN_JOB), ci["artifacts"]["san"], "current-sanitizers",
-                             steps, run_artifacts, logs, log) as package:
-        verify_current(package, "ubuntu-24.04", candidate, required, logs, log, "Debug")
+    for index in range(1, SAN_SHARDS + 1):
+        shard = f"{index}of{SAN_SHARDS}"
+        with verified_ci_package(run, official_job(san_job(index)), ci["artifacts"]["san-" + str(index)],
+                                 "current-sanitizers-" + shard, steps, run_artifacts, logs, log) as package:
+            verify_current(package, "ubuntu-24.04", candidate, set(gate_shard(required, index, SAN_SHARDS)),
+                           logs, log, "Debug", prefix="san-" + shard, registered=required)
     log["gates"]["combinedSan"] = "PASS"
 
     paths = log["reviewScope"]["affected_san"]

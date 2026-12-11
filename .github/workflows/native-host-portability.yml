@@ -911,16 +911,21 @@ jobs:
 
   sanitizers:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
-    name: Current gates (ASan + UBSan + paranoid)
+    name: Current gates (ASan + UBSan + paranoid, ${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
+    # One job ran every gate at -j 2 and took 44 to 73 minutes of an 84 to 92
+    # minute job on slow runners. Each shard builds the whole tree (about four
+    # minutes) and runs a third of the gates, so the slowest shard keeps half
+    # of this limit spare. Identity and full registration are checked in every
+    # shard; the receipt check requires all three shards.
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       ASAN_OPTIONS: abort_on_error=1:detect_leaks=0
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-      # Red for reasons outside the runtime: a litmus program still uses the
-      # removed single-value Channel form, the plan cache emits no decision
-      # report, and the public header client does not compile.
-      XRAY_LABEL_EXCLUDED: ^(concurrency_litmus|program_plan_cache_qualification|native_managed_public_native)$
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -935,14 +940,7 @@ jobs:
         run: cmake --build build --parallel 4 --target all -- -k 0
       - name: Verify exact CLI and current gates
         id: current
-        run: python scripts/verify_current_build.py --build build --evidence sanitizer-evidence
-      - name: Check native callback and worker retirement
-        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^(native_sched_tasks|native_execution_scope|test_lir_cli_(host_blocking|time_sleep))$'
-      - name: Run the concurrency and native-runtime labels
-        if: always() && steps.current.outcome != 'cancelled'
-        run: >-
-          ctest --test-dir build --output-on-failure --no-tests=error -j 4
-          -L 'concurrency|native-runtime' -E "$XRAY_LABEL_EXCLUDED"
+        run: python scripts/verify_current_build.py --build build --evidence sanitizer-evidence --shard ${{ matrix.shard }}/3
       - name: Diagnose the original Array native build after a gate failure
         if: failure() && steps.current.outcome == 'failure'
         run: >-
@@ -952,7 +950,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: current-sanitizers-${{ github.sha }}
+          name: current-sanitizers-${{ matrix.shard }}of3-${{ github.sha }}
           path: |
             sanitizer-evidence
             build/CMakeCache.txt
@@ -974,6 +972,47 @@ jobs:
             build/src/xir/libxray_xir_admission.a
             build/src/xir/libxray_xir_declarations.a
             build/src/base/libxray_compile_resources.a
+
+  sanitizer-runtime:
+    if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
+    name: Concurrency and native runtime (ASan + UBSan + paranoid)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ASAN_OPTIONS: abort_on_error=1:detect_leaks=0
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      # Red for reasons outside the runtime: a litmus program still uses the
+      # removed single-value Channel form, the plan cache emits no decision
+      # report, and the public header client does not compile.
+      XRAY_LABEL_EXCLUDED: ^(concurrency_litmus|program_plan_cache_qualification|native_managed_public_native)$
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Configure combined sanitizers
+        run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          -DENABLE_ASAN=ON -DENABLE_UBSAN=ON -DXR_XIR_PARANOID=ON
+      - name: Build current products and kernels
+        run: cmake --build build --parallel 4 --target all -- -k 0
+      - name: Check native callback and worker retirement
+        id: retirement
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^(native_sched_tasks|native_execution_scope|test_lir_cli_(host_blocking|time_sleep))$'
+      - name: Run the concurrency and native-runtime labels
+        if: always() && steps.retirement.outcome != 'cancelled'
+        run: >-
+          ctest --test-dir build --output-on-failure --no-tests=error -j 4
+          -L 'concurrency|native-runtime' -E "$XRAY_LABEL_EXCLUDED"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sanitizer-runtime-${{ github.sha }}
+          path: |
+            build/CMakeCache.txt
+            build/Testing/Temporary
+            build/scheduler-stress/*/report.json
 
   thread-sanitizer:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance

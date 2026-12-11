@@ -18,6 +18,7 @@ from zipfile import ZipFile
 QUEUE = Path(__file__).resolve().parents[2] / "scripts/merge_slice.py"
 sys.path.insert(0, str(QUEUE.parent))
 import merge_slice
+from current_gate_inventory import gate_shard
 from host_release_comparison import compare as compare_release
 import xray_l1
 from xray_process import RecoveryRequired
@@ -143,15 +144,19 @@ class QueueTests(unittest.TestCase):
         endpoint = "/runs/100/attempts/1"
         api[endpoint] = run
         jobs, gates, artifacts = [], {}, []
-        hosts = [*merge_slice.HOST_JOBS.items(), ("san", merge_slice.SAN_JOB)]
+        shards = range(1, merge_slice.SAN_SHARDS + 1)
+        hosts = [*merge_slice.HOST_JOBS.items(), *((f"san-{index}", merge_slice.san_job(index)) for index in shards)]
         for artifact_id, (host, name) in enumerate(hosts, 50):
-            profile = "Debug" if host == "san" else "Release"
+            san = host.startswith("san-")
+            profile = "Debug" if san else "Release"
             directory = evidence / host
             directory.mkdir(exist_ok=True)
-            artifact_name = "current-sanitizers" if host == "san" else "current-" + host
+            index = int(host[4:]) if san else 0
+            artifact_name = f"current-sanitizers-{index}of{merge_slice.SAN_SHARDS}" if san else "current-" + host
             package = directory / "current.zip"
-            base_host = "ubuntu-24.04" if host == "san" else host
-            self.current_gate(package, base_host, sha, profile)
+            base_host = "ubuntu-24.04" if san else host
+            shard = set(gate_shard(FIXTURE_TESTS, index, merge_slice.SAN_SHARDS)) if san else None
+            self.current_gate(package, base_host, sha, profile, shard)
             api[f"/artifacts/{artifact_id}"] = {
                 "id": artifact_id, "name": artifact_name + "-" + sha, "expired": False,
                 "created_at": "2026-11-20T01:00:01Z", "size_in_bytes": package.stat().st_size,
@@ -161,7 +166,7 @@ class QueueTests(unittest.TestCase):
             artifacts.append(api[f"/artifacts/{artifact_id}"])
             kind = "Windows" if host == "windows-2022" else "Unix"
             steps = ([f"Configure {kind} Ninja Release", f"Build {kind} all without exclusions",
-                      f"Independently rebuild {kind} CLI", f"Verify {kind} current gates"] if host != "san" else
+                      f"Independently rebuild {kind} CLI", f"Verify {kind} current gates"] if not san else
                      ["Configure combined sanitizers", "Build current products and kernels", "Verify exact CLI and current gates"])
             jobs.append({"name": name, "run_id": 100, "run_attempt": 1, "head_sha": sha,
                          "run_url": merge_slice.CI_API + "/runs/100", "status": "completed", "conclusion": "success",
@@ -199,18 +204,20 @@ class QueueTests(unittest.TestCase):
         return common + "".join(f"{name}:BOOL=ON\n" for name in ("ENABLE_ASAN", "ENABLE_UBSAN", "XR_XIR_PARANOID")
                                 if profile == "Debug")
 
-    def current_gate(self, path, host, sha, profile):
+    def current_gate(self, path, host, sha, profile, shard=None):
         source = self.source_path(host, "hosted")
         build = source + "/build"
         exe = "xray.exe" if host == "windows-2022" else "xray"
         folder = "sanitizer-evidence" if profile == "Debug" else "current-evidence"
         tests = FIXTURE_TESTS | ({"windows_only"} if host == "windows-2022" else set())
+        registered = FULL_TESTS | tests
+        tests = tests if shard is None else shard
         commands = []
         with ZipFile(path, "w") as zipfile:
             zipfile.writestr("build/CMakeCache.txt", self.cache(source, profile))
             for name, argv, payload in (
                 ("identity", [build + "/" + exe, "--version", "--json"], json.dumps(self.identity(host, sha, profile))),
-                ("ctest-list", ["ctest", "--test-dir", build, "--show-only=json-v1"], json.dumps(registry(FULL_TESTS | tests))),
+                ("ctest-list", ["ctest", "--test-dir", build, "--show-only=json-v1"], json.dumps(registry(registered))),
                 ("current-tests", ["ctest", "--test-dir", build, "--output-on-failure", "--no-tests=error",
                                    "-j", "2", "-R", "^(" + "|".join(sorted(tests)) + ")$",
                                    "--output-junit", f"{source}/{folder}/current.xml"], "fixture terminal CTest output"),
@@ -413,10 +420,10 @@ class QueueTests(unittest.TestCase):
         metadata = branch[1].with_suffix(".api")
         api = json.loads(metadata.read_text(encoding="utf-8"))
         jobs = api["/runs/100/attempts/1/jobs?per_page=100"]["jobs"]
-        jobs[:] = [job for job in jobs if job["name"] != merge_slice.SAN_JOB]
+        jobs[:] = [job for job in jobs if job["name"] != merge_slice.san_job(2)]
         json_file(metadata, api)
         log = self.finish(self.start(branch), 1)
-        self.assertIn(merge_slice.SAN_JOB, log["error"])
+        self.assertIn(merge_slice.san_job(2), log["error"])
         self.assertEqual(log["gates"]["combinedSan"], "NOT_RUN")
         self.assertEqual(self.git("rev-parse", "main"), self.base)
 
@@ -589,6 +596,23 @@ class QueueTests(unittest.TestCase):
         json_file(metadata, api)
         log = self.finish(self.start(branch), 1)
         self.assertIn("unexpected command or build", log["error"])
+
+    def test_sanitizer_shard_must_run_its_own_slice(self):
+        branch = self.branch("core/shard", {"example": "yes"})
+        review = json.loads(branch[1].read_text(encoding="utf-8"))
+        artifact = review["ci"]["artifacts"]["san-1"]
+        path = Path(artifact["zip"])
+        sha = branch[2]
+        self.current_gate(path, "ubuntu-24.04", sha, "Debug",
+                          set(gate_shard(FIXTURE_TESTS, 2, merge_slice.SAN_SHARDS)))
+        metadata = branch[1].with_suffix(".api")
+        api = json.loads(metadata.read_text(encoding="utf-8"))
+        api[f"/artifacts/{artifact['id']}"].update(size_in_bytes=path.stat().st_size,
+                                                   digest="sha256:" + self.digest(path.read_bytes()))
+        json_file(metadata, api)
+        log = self.finish(self.start(branch), 1)
+        self.assertIn("san-1of3: current-tests has unexpected command or build", log["error"])
+        self.assertEqual(self.git("rev-parse", "main"), self.base)
 
     def test_full_receipt_rejects_spliced_commands_and_unrelated_junit(self):
         branch = self.branch("core/full-receipt", {"example": "yes"})
