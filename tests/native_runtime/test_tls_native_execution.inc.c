@@ -336,15 +336,15 @@ static void managed_execution(void *userdata) {
     XrOsTlsClientContextOptions policy = {.ca_file="missing.pem"};
     XrOsTlsStatus tls_status = XR_OS_TLS_INVALID;
     XrtManagedHeader *owner = NULL, *policy_owner = NULL, *address = NULL;
-    CHECK(xrt_tls_context_create(frame, 2, certificate, policy, &tls_status) == XRT_MANAGED_OK);
+    XrtManagedHeader *refused = NULL;
+    CHECK(xrt_tls_context_create(&refused, certificate, policy, &tls_status) == XRT_MANAGED_OK && !refused);
     CHECK(tls_status == XR_OS_TLS_CONFIG && !xrt_billing_finalizer_count(billing));
-    CHECK(xrt_managed_slot_borrow(frame, 2, &policy_owner) == XRT_MANAGED_OK && !policy_owner);
     policy.ca_file = probe->ca;
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_tls_context_create(frame, 2, certificate, policy, &tls_status) == XRT_MANAGED_OOM);
+    CHECK(xrt_tls_context_create(&refused, certificate, policy, &tls_status) == XRT_MANAGED_OOM && !refused);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     CHECK(tls_status == XR_OS_TLS_CONFIG && !xrt_billing_finalizer_count(billing));
-    CHECK(xrt_tls_context_create(frame, 2, certificate, policy, &tls_status) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, 2, xrt_tls_context_create(&slot_out, certificate, policy, &tls_status)) == XRT_MANAGED_OK);
     CHECK(tls_status == XR_OS_TLS_PREPARED && xrt_billing_finalizer_count(billing) == 1);
     CHECK(xrt_managed_slot_borrow(frame, 2, &policy_owner) == XRT_MANAGED_OK && policy_owner);
     CHECK(xrt_managed_retain(policy_owner));
@@ -358,11 +358,13 @@ static void managed_execution(void *userdata) {
     CHECK(xrt_managed_slot_borrow(frame, 0, &address) == XRT_MANAGED_OK && address);
     XrtConnectWait wait = {0};
     XrOsConnectStatus tcp;
+    XrtManagedHeader *immediate = NULL;
     CHECK(xrt_native_connect_begin((const XrtStringBacking *)address, probe->port, (int64_t)operation_deadline(),
-        connection, &wait, frame, 1, &tcp) == XRT_MANAGED_OK && tcp == XR_OS_CONNECT_PENDING);
+        connection, &wait, &immediate, &tcp) == XRT_MANAGED_OK && tcp == XR_OS_CONNECT_PENDING && !immediate);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(scheduler, wait.ready, &result) == XRT_MANAGED_OK);
-    CHECK(xrt_native_connect_finish(&wait, &tcp) == XRT_MANAGED_OK && tcp == XR_OS_CONNECT_OK);
+    CHECK(SLOT_INTO(frame, 1, xrt_native_connect_finish(&wait, &slot_out, &tcp)) == XRT_MANAGED_OK &&
+        tcp == XR_OS_CONNECT_OK);
     CHECK(xrt_managed_slot_borrow(frame, 1, &owner) == XRT_MANAGED_OK && owner);
     CHECK(xrt_managed_retain(owner));
     CHECK(xrt_billing_finalizer_count(billing) == 2);

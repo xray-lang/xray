@@ -691,15 +691,12 @@ static XrtManagedStatus connect_submit(XrtConnectService *service, const XrtStri
 
 XR_FUNC XrtManagedStatus xrt_native_connect_begin(const XrtStringBacking *literal, int64_t port,
     int64_t deadline_ms, XrtBoundClass binding, XrtConnectWait *wait,
-    XrtManagedFrame *frame, size_t slot, XrOsConnectStatus *out) {
+    XrtManagedHeader **empty, XrOsConnectStatus *out) {
     XrtScheduler *s = xrt_execution_tasks();
     XrtValueRoot *values = xrt_value_root_active();
-    XrtManagedHeader *dest = NULL;
-    XRT_PROVEN(s && values && !values->implicit && out && wait && !wait->request && !wait->frame && !wait->ready &&
-        xrt_backing_string_matches((const XrtManagedHeader *)literal) &&
-        xrt_managed_frame_root(frame) == xrt_native_values_existing_root(values) &&
-        xrt_managed_slot_borrow(frame, slot, &dest) == XRT_MANAGED_OK && !dest,
-        "a connect starts from an empty wait into an empty slot of its own frame");
+    XRT_PROVEN(s && values && !values->implicit && out && wait && !wait->request && !wait->payload && !wait->ready &&
+        xrt_backing_string_matches((const XrtManagedHeader *)literal) && empty && !*empty,
+        "a connect starts from an empty wait into an empty output");
     XrtManagedHeader *payload = NULL;
     XrtManagedStatus status = xrt_connect_socket_prepare(binding, &payload);
     if (status != XRT_MANAGED_OK) return status;
@@ -713,10 +710,9 @@ XR_FUNC XrtManagedStatus xrt_native_connect_begin(const XrtStringBacking *litera
         XrtConnectSocket *socket = (XrtConnectSocket *)payload;
         socket->status = immediate;
         socket->last_code = connect_last_code(immediate);
-        status = xrt_managed_slot_replace(frame, slot, &payload);
-        if (status == XRT_MANAGED_OK) *out = immediate;
-        xrt_managed_drop(payload);
-        return status;
+        *empty = payload;
+        *out = immediate;
+        return XRT_MANAGED_OK;
     }
     xrt_sched_lock(s);
     status = XRT_MANAGED_CLOSED;
@@ -727,23 +723,20 @@ XR_FUNC XrtManagedStatus xrt_native_connect_begin(const XrtStringBacking *litera
     }
     if (status == XRT_MANAGED_OK) {
         status = connect_submit(service, literal, (uint16_t)port, (uint64_t)deadline_ms, wait, payload);
-        if (status == XRT_MANAGED_OK) {
-            wait->frame = frame;
-            wait->slot = slot;
-            *out = XR_OS_CONNECT_PENDING;
-        }
+        if (status == XRT_MANAGED_OK) *out = XR_OS_CONNECT_PENDING;
     }
     xrt_sched_unlock(s);
     if (status != XRT_MANAGED_OK) xrt_managed_drop(payload);
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *wait, XrOsConnectStatus *out) {
-    XrtValueRoot *values = xrt_value_root_active();
-    XRT_PROVEN(values && wait && out && wait->request && wait->ready == XRT_TASK_PARKED &&
-        wait->request->scheduler == xrt_execution_tasks() &&
-        xrt_managed_frame_root(wait->frame) == xrt_native_values_existing_root(values),
-        "a connect finishes a parked wait of its own execution and frame");
+/* The wait owns its payload until here. Success moves it into the output;
+ * a failed request releases it, so it is retired exactly once either way. */
+XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *wait, XrtManagedHeader **empty,
+    XrOsConnectStatus *out) {
+    XRT_PROVEN(wait && out && empty && !*empty && wait->request && wait->payload &&
+        wait->ready == XRT_TASK_PARKED && wait->request->scheduler == xrt_execution_tasks(),
+        "a connect finishes a parked wait of its own execution into an empty output");
     XrtConnectRequest *request = wait->request;
     xrt_sched_lock(request->scheduler);
     XRT_PROVEN(request->state == CONNECT_DONE, "a connect finishes only after its provider completed it");
@@ -758,9 +751,12 @@ XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *wait, XrOsCon
         }
     }
     xrt_sched_unlock(request->scheduler);
-    if (managed == XRT_MANAGED_OK) managed = xrt_managed_slot_replace(wait->frame, wait->slot, &wait->payload);
-    if (managed == XRT_MANAGED_OK) *out = status;
-    xrt_managed_drop(wait->payload);
+    if (managed == XRT_MANAGED_OK) {
+        *empty = wait->payload;
+        *out = status;
+    } else {
+        xrt_managed_drop(wait->payload);
+    }
     *wait = (XrtConnectWait){0};
     connect_request_drop(request);
     return managed;

@@ -12,12 +12,14 @@
 #include "xnative_net_ready.h"
 #include "xray_native_connect.h"
 
-/* A pending wait owns the preallocated result independently of its frame.
- * Finish publishes into the active receiver. Drop releases the unused result.
- * The provider owns the socket until completion transfers it. */
+/* An immediate outcome fills the empty output with its connection. A pending
+ * wait owns the preallocated connection instead; finish moves it into the
+ * empty output and drop releases it. The provider owns the socket until
+ * completion transfers it. */
 XR_FUNC XrtManagedStatus xrt_native_connect_begin(const struct XrtStringBacking *, int64_t port,
-    int64_t deadline_ms, XrtBoundClass, XrtConnectWait *, XrtManagedFrame *, size_t slot, XrOsConnectStatus *);
-XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *, XrOsConnectStatus *);
+    int64_t deadline_ms, XrtBoundClass, XrtConnectWait *, XrtManagedHeader **empty, XrOsConnectStatus *);
+XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *, XrtManagedHeader **empty,
+    XrOsConnectStatus *);
 /* An unexposed owner is prepared before connect or accept reaches the OS. */
 XR_FUNC bool xrt_connect_socket_binding_matches(XrtBoundClass);
 XR_FUNC XrtManagedStatus xrt_connect_socket_prepare(XrtBoundClass, XrtManagedHeader **empty);

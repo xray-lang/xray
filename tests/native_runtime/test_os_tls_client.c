@@ -10,6 +10,7 @@
 #include "os/os_time.h"
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_net_listener.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_tls_client.h"

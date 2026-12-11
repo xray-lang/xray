@@ -25,9 +25,11 @@ typedef struct XrtTlsConnectInput {
 } XrtTlsConnectInput;
 
 XR_FUNC XrtManagedStatus xrt_tls_context_bind(XrtBillingOwner *, const XrtValuePlan *, XrtManagedOps **);
-XR_FUNC XrtManagedStatus xrt_tls_context_create(XrtManagedFrame *, size_t slot, XrtBoundClass,
+/* A configured context fills the empty output. A refused configuration
+ * returns OK, leaves the output empty and reports its provider status. */
+XR_FUNC XrtManagedStatus xrt_tls_context_create(XrtManagedHeader **empty, XrtBoundClass,
     XrOsTlsClientContextOptions, XrOsTlsStatus *);
-XR_FUNC XrtManagedStatus xrt_tls_server_context_create(XrtManagedFrame *, size_t slot, XrtBoundClass,
+XR_FUNC XrtManagedStatus xrt_tls_server_context_create(XrtManagedHeader **empty, XrtBoundClass,
     XrOsTlsServerContextOptions, XrOsTlsStatus *);
 /* The caller owns the provisional upgrade and serializes all steps until
  * verified publication or retirement. The original connection never lends

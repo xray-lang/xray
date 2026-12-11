@@ -1474,14 +1474,16 @@ static void c_net_connect_instruction(LirC *c, const XrLirInstructionView *v, ui
     const XrLirValueHome *home=&c->homes->values[v->result];
     c_values_ensure(c,site);
     c_format(c, "    { XrtConnectWait pending = {0};\n"
+        "      XrtManagedHeader *xrl_connected = NULL;\n"
         "      xrt_native_task_checkpoint(%u);\n", site);
     c_format(c, "      XrtManagedStatus status = xrt_native_net_connect_begin(&pending, &(XrtNativeConnectCall){"
-        ".image=&xrl_value_image,.type=%u,.frame=xrl_frame,.slot=%zu,.address=(const struct XrtStringBacking *)",
-        home->type, home->first_owner);
+        ".image=&xrl_value_image,.type=%u,.address=(const struct XrtStringBacking *)", home->type);
     c_value(c, v->operands[0]);
     c_text(c, ",.port="); c_value(c, v->operands[1]);
     c_text(c, ",.deadline="); c_value(c, v->operands[2]);
-    c_format(c, "}, %u);\n", site);
+    c_format(c, "}, &xrl_connected, %u);\n      if (xrl_connected) ", site);
+    c_frame_home_store(c,home->first_owner);
+    c_text(c,"xrl_connected);\n");
     c_array_require(c,site);
     c_format(c,"      if (!pending.ready) goto xrl_connect_done%u;\n",c->task_pc);
     c_text(c,"      bool fresh = !frame;\n"
@@ -1497,9 +1499,21 @@ static void c_net_connect_instruction(LirC *c, const XrLirInstructionView *v, ui
         ".drop_frame=xrl_task_drop%u,.cancel_masked=xrt_native_task_cancel_masked(),.wait_source=%u};\n",
         c->function.id,c->function.id,site);
     c_task_restore_frame(c,site);
-    c_text(c,"      status = xrt_native_net_connect_finish(&frame->connector);\n");
+    c_text(c,"      { XrtManagedHeader *xrl_connected_late = NULL;\n"
+        "        status = xrt_native_net_connect_finish(&frame->connector, &xrl_connected_late);\n"
+        "        if (xrl_connected_late) ");
+    c_frame_home_store(c,home->first_owner);
+    c_text(c,"xrl_connected_late); }\n");
     c_array_require(c,site);
     c_format(c,"xrl_connect_done%u: ;\n    }\n",c->task_pc);
+}
+
+/* A completed accept hands over the accepted connection, or NULL for None. */
+static void c_net_accept_store(LirC *c, uint32_t value, const char *made) {
+    c_frame_home_replace(c, c->homes->values[value].first_owner);
+    c_format(c, "%s);\n      ", made);
+    c_value(c, value);
+    c_format(c, ".tag = %s != NULL;\n", made);
 }
 
 static void c_net_accept_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
@@ -1507,17 +1521,19 @@ static void c_net_accept_instruction(LirC *c, const XrLirInstructionView *v, uin
     const XrLirValueHome *home=&c->homes->values[v->result];
     c_values_ensure(c,site);
     c_format(c, "    { XrtAcceptWait pending = {0};\n"
+        "      XrtManagedHeader *xrl_accepted = NULL;\n"
         "      xrt_native_task_checkpoint(%u);\n", site);
     const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];
     XR_CHECK(optional->kind == XRT_VALUE_NULLABLE, "verified accept result is nullable");
     c_format(c, "      XrtManagedStatus status = xrt_native_net_accept_begin(&pending, &(XrtNativeNetAcceptCall){"
-        ".image=&xrl_value_image,.listener_type=%u,.result_type=%u,.frame=xrl_frame,.destination=%zu,"
-        ".offset=%zu,.listener=",
-        c->homes->values[v->operands[0]].type, home->type, home->first_owner, home->offset);
+        ".image=&xrl_value_image,.listener_type=%u,.result_type=%u,.listener=",
+        c->homes->values[v->operands[0]].type, home->type);
     c_value(c, v->operands[0]);
-    c_format(c, "}, %u);\n", site);
+    c_format(c, "}, &xrl_accepted, %u);\n", site);
     c_array_require(c,site);
-    c_format(c,"      if (!pending.ready) goto xrl_accept_done%u;\n",c->task_pc);
+    c_text(c, "      if (!pending.ready) {\n  ");
+    c_net_accept_store(c, v->result, "xrl_accepted");
+    c_format(c, "        goto xrl_accept_done%u;\n      }\n", c->task_pc);
     c_text(c,"      bool fresh = !frame;\n"
         "      if (fresh) { void *storage = NULL; status = xrt_native_task_frame_allocate_checked(sizeof(*frame), &storage);\n");
     c_format(c,"          if (status != XRT_MANAGED_OK) { xrt_native_accept_drop(&pending); xrt_native_managed_failure(status, %u); }\n"
@@ -1536,8 +1552,11 @@ static void c_net_accept_instruction(LirC *c, const XrLirInstructionView *v, uin
         ".drop_frame=xrl_task_drop%u,.cancel_masked=xrt_native_task_cancel_masked(),.wait_source=%u};\n",
         c->view.parameter_count ? "xrl_restore" : "xrl_f",c->function.id,c->function.id,site);
     c_task_restore_frame(c,site);
-    c_text(c,"      status = xrt_native_net_accept_finish(&frame->acceptor);\n");
+    c_text(c,"      { XrtManagedHeader *xrl_accepted_late = NULL;\n"
+        "        status = xrt_native_net_accept_finish(&frame->acceptor, &xrl_accepted_late);\n");
     c_array_require(c,site);
+    c_net_accept_store(c, v->result, "xrl_accepted_late");
+    c_text(c, "      }\n");
     c_format(c,"xrl_accept_done%u: ;\n    }\n",c->task_pc);
 }
 

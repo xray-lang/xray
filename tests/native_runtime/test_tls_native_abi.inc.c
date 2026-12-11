@@ -125,13 +125,15 @@ static void tls_abi_execution(void *userdata) {
     XrtScheduler *scheduler = xrt_execution_tasks();
     if (!peer->ordinary_workers) scheduler->requested_workers = 1;
     CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
-    const XrtNativeConnectCall dial = {.image=&tls_abi_image,.type=2,.frame=frame,.slot=1,
+    const XrtNativeConnectCall dial = {.image=&tls_abi_image,.type=2,
         .address=(const XrtStringBacking *)address,.port=peer->port,.deadline=(int64_t)operation_deadline()};
     XrtConnectWait connect = {0};
-    CHECK(xrt_native_net_connect_begin(&connect, &dial, 1) == XRT_MANAGED_OK && connect.ready == XRT_TASK_PARKED);
+    XrtManagedHeader *immediate = NULL;
+    CHECK(xrt_native_net_connect_begin(&connect, &dial, &immediate, 1) == XRT_MANAGED_OK &&
+        connect.ready == XRT_TASK_PARKED && !immediate);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(scheduler, connect.ready, &result) == XRT_MANAGED_OK);
-    CHECK(xrt_native_net_connect_finish(&connect) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, 1, xrt_native_net_connect_finish(&connect, &slot_out)) == XRT_MANAGED_OK);
     CHECK(xrt_managed_slot_borrow(frame, 1, &owner) == XRT_MANAGED_OK && owner);
     xr_socket_t raw = XR_INVALID_SOCKET;
     const XrtValuePlan *plan = NULL;

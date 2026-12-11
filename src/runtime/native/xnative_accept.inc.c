@@ -13,7 +13,6 @@ typedef struct XrtAcceptRequest {
     XrtScheduler *scheduler;
     XrtBillingOwner *billing;
     const XrtValuePlan *connection_plan;
-    XrtHostNullableSlots output;
     XrtTaskPark park;
     _Atomic(unsigned) references;
     AcceptState state;
@@ -207,29 +206,20 @@ static XrtAcceptShard *accept_take_finished(XrtSchedCore *core) {
     return finished;
 }
 
-/* The receiving home belongs to a Frame of the active execution. */
-static XrtManagedStatus accept_output(const XrtHostNullableSlots *output) {
-    XrtValueRoot *values = xrt_value_root_active();
-    XRT_PROVEN(values && xrt_native_values_existing_root(values) && output->frame &&
-        xrt_managed_frame_root(output->frame) == xrt_native_values_existing_root(values),
-        "an accept delivers into a frame of the active execution");
-    return XRT_MANAGED_OK;
-}
-
-static XrtManagedStatus accept_publish(XrtAcceptRequest *request, XrOsAcceptResult *output) {
-    XrtManagedStatus status = accept_output(&request->output);
-    if (status != XRT_MANAGED_OK) return status;
+/* The accepted connection fills the empty output; it stays empty for None. */
+static XrtManagedStatus accept_publish(XrtAcceptRequest *request, XrOsAcceptResult *output,
+    XrtManagedHeader **empty) {
     XrtManagedHeader *peer = NULL;
     XrOsAcceptResult result = {0};
-    status = xrt_listener_accept_take(&request->accept, &result, &peer);
+    XrtManagedStatus status = xrt_listener_accept_take(&request->accept, &result, &peer);
     XR_DCHECK(status != XRT_MANAGED_OK || (peer != NULL) == (result.status == XR_ACCEPT_OK),
         "an accepted connection is present exactly when the accept succeeded");
     if (status == XRT_MANAGED_OK) {
-        status = xrt_host_nullable_deliver(&request->output, status, peer);
-        peer = NULL;
-        if (status == XRT_MANAGED_OK) *output = result;
+        *empty = peer;
+        *output = result;
+    } else {
+        xrt_managed_drop(peer);
     }
-    xrt_managed_drop(peer);
     return status;
 }
 
@@ -260,16 +250,15 @@ static XrtManagedStatus accept_register(XrtAcceptRequest *request, XrtAcceptWait
 }
 
 XR_FUNC XrtManagedStatus xrt_native_accept_begin(const XrtNativeAcceptCall *call, XrtAcceptWait *wait,
-    XrOsAcceptResult *output) {
+    XrOsAcceptResult *output, XrtManagedHeader **empty) {
     XrtScheduler *s = xrt_execution_tasks();
     XrtValueRoot *values = xrt_value_root_active();
     XRT_PROVEN(call && s && values && !values->implicit && wait && !wait->request && !wait->ready && output &&
-        xrt_connect_socket_binding_matches(call->connection) &&
+        empty && !*empty && xrt_connect_socket_binding_matches(call->connection) &&
         xrt_listener_matches(call->listener, call->listener_plan),
-        "an accept starts from an empty wait with a listener and a connection class");
-    XrtManagedStatus status = accept_output(&call->output);
+        "an accept starts from an empty wait into an empty output with a listener and a connection class");
     XrtBillingOwner *billing = NULL;
-    if (status == XRT_MANAGED_OK) status = xrt_native_values_prepare(values, &billing);
+    XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
     XRT_PROVEN(call->connection.ops->billing == billing && call->listener->ops->billing == billing,
         "an accept uses a listener and a connection class of its own execution");
@@ -282,8 +271,7 @@ XR_FUNC XrtManagedStatus xrt_native_accept_begin(const XrtNativeAcceptCall *call
         return status == XRT_MANAGED_OK ? XRT_MANAGED_REFCOUNT : status;
     }
     XrtAcceptRequest *request = memory;
-    *request = (XrtAcceptRequest){.scheduler=s,.billing=billing,.connection_plan=call->connection.plan,
-        .output=call->output};
+    *request = (XrtAcceptRequest){.scheduler=s,.billing=billing,.connection_plan=call->connection.plan};
     atomic_init(&request->references, 1u);
     status = xrt_listener_accept_start(call->listener, call->listener_plan, call->connection,
         call->deadline_ms, &request->accept);
@@ -293,20 +281,22 @@ XR_FUNC XrtManagedStatus xrt_native_accept_begin(const XrtNativeAcceptCall *call
             *output = (XrOsAcceptResult){XR_ACCEPT_PENDING, 0};
             return status;
         }
-    } else if (status == XRT_MANAGED_OK) status = accept_publish(request, output);
+    } else if (status == XRT_MANAGED_OK) status = accept_publish(request, output, empty);
     accept_request_drop(request);
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_native_accept_finish(XrtAcceptWait *wait, XrOsAcceptResult *output) {
-    XRT_PROVEN(wait && wait->request && wait->ready == XRT_TASK_PARKED && output &&
-        wait->request->scheduler == xrt_execution_tasks(), "an accept finishes a parked wait of its own execution");
+XR_FUNC XrtManagedStatus xrt_native_accept_finish(XrtAcceptWait *wait, XrOsAcceptResult *output,
+    XrtManagedHeader **empty) {
+    XRT_PROVEN(wait && wait->request && wait->ready == XRT_TASK_PARKED && output && empty && !*empty &&
+        wait->request->scheduler == xrt_execution_tasks(),
+        "an accept finishes a parked wait of its own execution into an empty output");
     XrtAcceptRequest *request = wait->request;
     xrt_sched_lock(request->scheduler);
     bool done = request->state == ACCEPT_DONE;
     xrt_sched_unlock(request->scheduler);
     XRT_PROVEN(done, "an accept finishes only after its provider completed it");
-    XrtManagedStatus status = accept_publish(request, output);
+    XrtManagedStatus status = accept_publish(request, output, empty);
     *wait = (XrtAcceptWait){0};
     accept_request_drop(request);
     return status;
@@ -318,7 +308,7 @@ XRAY_API XrtManagedStatus xrt_native_net_accept_park(const XrtAcceptWait *wait, 
     XRT_PROVEN(wait && wait->request && wait->ready == XRT_TASK_PARKED && active && (tasks || !task_count),
         "an accept parks a registered wait with its active frame");
     XRT_PROVEN(wait->request->scheduler == xrt_execution_tasks() && wait->request->accept.root == root &&
-        wait->request->output.frame == active, "an accept parks in its own execution, root and frame");
+        xrt_managed_frame_root(active) == root, "an accept parks in its own execution and root");
     const XrtTaskFrameCaptures captures = {managed, managed_count, tasks, task_count};
     return xrt_native_task_park_captures(root, active, parked, &captures);
 }

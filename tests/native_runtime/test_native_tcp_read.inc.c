@@ -95,13 +95,14 @@ static void read_tcp_loopback(void *context) {
     slot_keep(frame, 0, xrt_native_string_create("127.0.0.1", sizeof("127.0.0.1") - 1, 1));
     XrtManagedHeader *address = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &address) == XRT_MANAGED_OK);
-    const XrtNativeConnectCall connect = {.image=&socket_image,.type=2,.frame=frame,.slot=1,
+    const XrtNativeConnectCall connect = {.image=&socket_image,.type=2,
         .address=(const XrtStringBacking *)address,.port=probe->port,.deadline=(int64_t)xr_time_monotonic_ms()+3000};
     XrtConnectWait connection = {0};
-    CHECK(xrt_native_net_connect_begin(&connection, &connect, 1) == XRT_MANAGED_OK);
+    XrtManagedHeader *immediate = NULL;
+    CHECK(xrt_native_net_connect_begin(&connection, &connect, &immediate, 1) == XRT_MANAGED_OK && !immediate);
     XrtTaskResult ready = {0};
     CHECK(xrt_sched_await(scheduler, connection.ready, &ready) == XRT_MANAGED_OK);
-    CHECK(xrt_native_net_connect_finish(&connection) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, 1, xrt_native_net_connect_finish(&connection, &slot_out)) == XRT_MANAGED_OK);
     CHECK(xrt_managed_slot_borrow(frame, 1, &probe->connection) == XRT_MANAGED_OK);
     /* The SDK binds its own exact nominal plan in the execution registry. */
     const XrtValuePlan *plan = NULL;

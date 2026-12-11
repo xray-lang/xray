@@ -98,14 +98,12 @@ static XrtManagedStatus tls_current_billing(XrtBillingOwner **empty) {
     return xrt_native_values_prepare(root, empty);
 }
 
-static XrtManagedStatus tls_context_create(XrtManagedFrame *frame, size_t slot, XrtBoundClass binding,
+/* A configured context fills the empty output; a refused configuration
+ * leaves it empty and reports the provider status. */
+static XrtManagedStatus tls_context_create(XrtManagedHeader **empty, XrtBoundClass binding,
     TlsContextRole role, TlsContextOptions options, XrOsTlsStatus *outcome) {
-    XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_active());
-    XRT_PROVEN(root && frame && xrt_managed_frame_root(frame) == root && outcome &&
-        tls_context_ops(binding.ops, binding.plan), "a TLS context is made in its own frame from its bound class");
-    XrtManagedHeader *current = NULL;
-    XRT_PROVEN(xrt_managed_slot_borrow(frame, slot, &current) == XRT_MANAGED_OK && !current,
-        "a TLS context is made into an empty slot");
+    XRT_PROVEN(empty && !*empty && outcome && tls_context_ops(binding.ops, binding.plan),
+        "a TLS context is made into an empty output from its bound class");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = tls_current_billing(&billing);
     if (status != XRT_MANAGED_OK) return status;
@@ -119,26 +117,23 @@ static XrtManagedStatus tls_context_create(XrtManagedFrame *frame, size_t slot, 
     XrOsTlsStatus configured = role == TLS_SERVER_CONTEXT ?
         xr_os_tls_server_context_new(options.server, &context->policy.server) :
         xr_os_tls_client_context_new(options.client, &context->policy.client);
-    XrtManagedHeader *owner = NULL;
     if (configured == XR_OS_TLS_PREPARED) {
         xrt_billing_finalizer_register(billing);
-        status = xrt_managed_commit(&pending, &owner);
-        if (status == XRT_MANAGED_OK) status = xrt_managed_slot_adopt(frame, slot, &owner);
+        status = xrt_managed_commit(&pending, empty);
     }
     xrt_managed_abort(&pending);
-    xrt_managed_drop(owner);
     if (status == XRT_MANAGED_OK) *outcome = configured;
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_tls_context_create(XrtManagedFrame *frame, size_t slot, XrtBoundClass binding,
+XR_FUNC XrtManagedStatus xrt_tls_context_create(XrtManagedHeader **empty, XrtBoundClass binding,
     XrOsTlsClientContextOptions options, XrOsTlsStatus *outcome) {
-    return tls_context_create(frame, slot, binding, TLS_CLIENT_CONTEXT, (TlsContextOptions){.client=options}, outcome);
+    return tls_context_create(empty, binding, TLS_CLIENT_CONTEXT, (TlsContextOptions){.client=options}, outcome);
 }
 
-XR_FUNC XrtManagedStatus xrt_tls_server_context_create(XrtManagedFrame *frame, size_t slot, XrtBoundClass binding,
+XR_FUNC XrtManagedStatus xrt_tls_server_context_create(XrtManagedHeader **empty, XrtBoundClass binding,
     XrOsTlsServerContextOptions options, XrOsTlsStatus *outcome) {
-    return tls_context_create(frame, slot, binding, TLS_SERVER_CONTEXT, (TlsContextOptions){.server=options}, outcome);
+    return tls_context_create(empty, binding, TLS_SERVER_CONTEXT, (TlsContextOptions){.server=options}, outcome);
 }
 
 static XrtManagedStatus tls_prepare_stream(XrtBillingOwner *billing, XrtManagedHeader **empty) {

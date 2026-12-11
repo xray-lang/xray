@@ -9,6 +9,7 @@
 #include "os/os_time.h"
 #include "runtime/native/xnative_connect.h"
 #include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_net_listener.h"
 #include "runtime/native/xnative_task_record.h"
 #include "runtime/native/xnative_values.h"
@@ -473,6 +474,16 @@ static void *accept_task_row(XrtManagedFrame *frame) {
     return row;
 }
 
+/* Store an accept result into the Nullable row as compiled code does: the
+ * owner, or None, replaces the committed owner and the tag follows it. */
+static void accept_task_store(XrtManagedFrame *frame, XrtManagedHeader *made) {
+    XrtHostNullableOwner *row = accept_task_row(frame);
+    const bool present = made != NULL;
+    if (present) CHECK(xrt_managed_slot_replace(frame, 0, &made) == XRT_MANAGED_OK && !made);
+    else CHECK(xrt_managed_slot_drop(frame, 0) == XRT_MANAGED_OK);
+    row->present = present;
+}
+
 static XrtTaskStep accept_task_resume(void *context, XrtTaskResult ready) {
     AcceptTaskProbe *probe = context;
     XrtManagedFrameLocations locations = {0};
@@ -485,7 +496,9 @@ static XrtTaskStep accept_task_resume(void *context, XrtTaskResult ready) {
     }
     CHECK(ready.kind == XRT_TASK_VALUE && !result->present && !result->owner);
     XrOsAcceptResult accepted = {0};
-    CHECK(xrt_native_accept_finish(&probe->wait, &accepted) == XRT_MANAGED_OK && !probe->wait.request);
+    XrtManagedHeader *made = NULL;
+    CHECK(xrt_native_accept_finish(&probe->wait, &accepted, &made) == XRT_MANAGED_OK && !probe->wait.request);
+    accept_task_store(probe->frame, made);
     if (probe->mode == ACCEPT_TASK_PEER) {
         CHECK(accepted.status == XR_ACCEPT_OK && result->present && result->owner);
         const XrtValuePlan *plan = probe->batch->connection.plan;
@@ -513,7 +526,7 @@ static XrtTaskStep accept_task_begin(void *context, uint32_t role, const int64_t
     probe->root = xrt_native_managed_root(1);
     CHECK(xrt_managed_frame_enter_layout(probe->root, &listener_layout, &probe->frame) == XRT_MANAGED_OK);
     const XrtNativeAcceptCall call = {.listener=batch->listener,.listener_plan=batch->binding.plan,
-        .connection=batch->connection,.output={probe->frame,0,1,0,listener_offsets[1]},
+        .connection=batch->connection,
         .deadline_ms=probe->mode == ACCEPT_TASK_TIMEOUT ? xr_time_monotonic_ms() + 250 : 0};
     if (probe->mode == ACCEPT_TASK_CANCEL) {
         XrtManagedHeader *sentinel = NULL;
@@ -527,12 +540,14 @@ static XrtTaskStep accept_task_begin(void *context, uint32_t role, const int64_t
         CHECK(xrt_native_values_prepare(xrt_value_root_current(1), &billing) == XRT_MANAGED_OK);
         XrOsAcceptResult sentinel = {XR_ACCEPT_IO, 233};
         xrt_billing_owner_fail_after(billing, 0);
-        CHECK(xrt_native_accept_begin(&call, &probe->wait, &sentinel) == XRT_MANAGED_OOM &&
-            sentinel.status == XR_ACCEPT_IO && sentinel.error == 233 && !probe->wait.request);
+        XrtManagedHeader *refused = NULL;
+        CHECK(xrt_native_accept_begin(&call, &probe->wait, &sentinel, &refused) == XRT_MANAGED_OOM &&
+            sentinel.status == XR_ACCEPT_IO && sentinel.error == 233 && !probe->wait.request && !refused);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
     }
     XrOsAcceptResult result;
-    CHECK(xrt_native_accept_begin(&call, &probe->wait, &result) == XRT_MANAGED_OK);
+    XrtManagedHeader *immediate = NULL;
+    CHECK(xrt_native_accept_begin(&call, &probe->wait, &result, &immediate) == XRT_MANAGED_OK && !immediate);
     if (!probe->wait.request) {
         CHECK(probe->mode == ACCEPT_TASK_TIMEOUT && result.status == XR_ACCEPT_TIMEOUT);
         accept_task_drop(probe);

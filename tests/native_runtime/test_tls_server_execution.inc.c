@@ -5,14 +5,12 @@
  */
 
 typedef struct TlsServerSlots {
-    XrtHostNullableOwner listener, connection;
-    XrtManagedHeader *staging;
+    XrtHostNullableOwner listener;
 } TlsServerSlots;
 
 static XrtManagedHeader *managed_server_accept(XrtManagedRoot *root, XrtBoundClass listener, XrtBoundClass connection) {
-    const size_t owned[] = {offsetof(TlsServerSlots, listener.owner), offsetof(TlsServerSlots, connection.owner),
-        offsetof(TlsServerSlots, staging)};
-    const XrtManagedFrameSpec layout = {.slot_count=3,.payload_size=sizeof(TlsServerSlots),
+    const size_t owned[] = {offsetof(TlsServerSlots, listener.owner)};
+    const XrtManagedFrameSpec layout = {.slot_count=1,.payload_size=sizeof(TlsServerSlots),
         .payload_alignment=_Alignof(TlsServerSlots),.owned_offsets=owned};
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter_layout(root, &layout, &frame) == XRT_MANAGED_OK);
@@ -26,19 +24,18 @@ static XrtManagedHeader *managed_server_accept(XrtManagedRoot *root, XrtBoundCla
     CHECK(notice && fprintf(notice, "%d\n", (int)port) > 0 && fclose(notice) == 0);
 
     XrtNativeAcceptCall call = {.listener=listener_owner,.listener_plan=listener.plan,.connection=connection,
-        .output={frame, 1, 2, offsetof(TlsServerSlots, connection), owned[2]},.deadline_ms=operation_deadline()};
+        .deadline_ms=operation_deadline()};
     XrtAcceptWait wait = {0};
     XrOsAcceptResult result;
-    CHECK(xrt_native_accept_begin(&call, &wait, &result) == XRT_MANAGED_OK);
+    XrtManagedHeader *accepted = NULL;
+    CHECK(xrt_native_accept_begin(&call, &wait, &result, &accepted) == XRT_MANAGED_OK);
     if (wait.ready) {
         XrtTaskResult wake = {0};
-        CHECK(result.status == XR_ACCEPT_PENDING &&
+        CHECK(result.status == XR_ACCEPT_PENDING && !accepted &&
             xrt_sched_await(xrt_execution_tasks(), wait.ready, &wake) == XRT_MANAGED_OK);
-        CHECK(xrt_native_accept_finish(&wait, &result) == XRT_MANAGED_OK);
+        CHECK(xrt_native_accept_finish(&wait, &result, &accepted) == XRT_MANAGED_OK);
     }
-    CHECK(result.status == XR_ACCEPT_OK);
-    XrtManagedHeader *accepted = NULL;
-    CHECK(xrt_managed_slot_take(frame, 1, &accepted) == XRT_MANAGED_OK && accepted);
+    CHECK(result.status == XR_ACCEPT_OK && accepted);
     CHECK(xrt_listener_close(listener_owner, listener.plan) == XRT_MANAGED_OK);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     return accepted;
@@ -70,8 +67,8 @@ static void managed_server_execution(void *userdata) {
     XrOsTlsServerContextOptions options = {.cert_file="server.pem",.key_file="key.pem",.ca_file="ca.pem",
         .alpn=alpn,.alpn_length=sizeof(alpn),.require_client_certificate=true};
     XrOsTlsStatus status = XR_OS_TLS_INVALID;
-    CHECK(xrt_tls_server_context_create(frame, 0, certificate, options, &status) == XRT_MANAGED_OK &&
-        status == XR_OS_TLS_PREPARED);
+    CHECK(SLOT_INTO(frame, 0, xrt_tls_server_context_create(&slot_out, certificate, options, &status)) ==
+        XRT_MANAGED_OK && status == XR_OS_TLS_PREPARED);
     memset(alpn, 0, sizeof(alpn));
     XrtManagedHeader *policy = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &policy) == XRT_MANAGED_OK && policy);

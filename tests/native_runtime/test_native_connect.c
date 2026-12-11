@@ -202,7 +202,7 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
     XrOsConnectStatus status;
     XrtBillingOwner *billing = xrt_execution_tasks()->billing;
     if (!probe->batch_gate) xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_native_connect_finish(&probe->wait, &status) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(probe->frame, 1, xrt_native_connect_finish(&probe->wait, &slot_out, &status)) == XRT_MANAGED_OK);
     if (!probe->batch_gate) xrt_billing_owner_fail_after(billing, SIZE_MAX);
     CHECK(xrt_managed_slot_borrow(probe->frame, 1, &owner) == XRT_MANAGED_OK);
     XrOsConnectStatus observed;
@@ -283,14 +283,16 @@ static XrtTaskStep begin_connect(void *context, uint32_t role, const int64_t *ar
         XrtBillingOwner *billing = NULL;
         CHECK(xrt_native_values_prepare(xrt_value_root_active(), &billing) == XRT_MANAGED_OK);
         xrt_billing_owner_fail_after(billing, 0);
+        XrtManagedHeader *refused = NULL;
         CHECK(xrt_native_connect_begin((const XrtStringBacking *)address, probe->port,
-            (int64_t)probe->deadline, probe->binding, &probe->wait, probe->frame, 1, &status) == XRT_MANAGED_OOM &&
-            !probe->wait.request);
+            (int64_t)probe->deadline, probe->binding, &probe->wait, &refused, &status) == XRT_MANAGED_OOM &&
+            !probe->wait.request && !probe->wait.payload && !refused);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
     }
+    XrtManagedHeader *immediate = NULL;
     CHECK(xrt_native_connect_begin((const XrtStringBacking *)address, probe->port,
-        (int64_t)probe->deadline, probe->binding, &probe->wait, probe->frame, 1, &status) == XRT_MANAGED_OK);
-    CHECK(status == XR_OS_CONNECT_PENDING && probe->wait.ready == XRT_TASK_PARKED);
+        (int64_t)probe->deadline, probe->binding, &probe->wait, &immediate, &status) == XRT_MANAGED_OK);
+    CHECK(status == XR_OS_CONNECT_PENDING && probe->wait.ready == XRT_TASK_PARKED && probe->wait.payload && !immediate);
     if (probe->batch_gate) {
         Probe *gate = probe->batch_gate;
         xr_mutex_lock(&gate->lock);

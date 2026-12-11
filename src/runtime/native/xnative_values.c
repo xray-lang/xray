@@ -1099,17 +1099,16 @@ static XrtBoundClass native_class_bound(const XrtValueImage *image, uint32_t typ
 }
 
 XRAY_API XrtManagedStatus xrt_native_net_connect_begin(XrtConnectWait *wait,
-    const XrtNativeConnectCall *call, uint32_t source) {
+    const XrtNativeConnectCall *call, XrtManagedHeader **empty, uint32_t source) {
     XRT_PROVEN(call, "a connect call has its arguments");
     XrtBoundClass binding = native_class_raise(call->image, call->type, source);
     XrOsConnectStatus status;
-    return xrt_native_connect_begin(call->address, call->port, call->deadline, binding, wait,
-        call->frame, call->slot, &status);
+    return xrt_native_connect_begin(call->address, call->port, call->deadline, binding, wait, empty, &status);
 }
 
-XRAY_API XrtManagedStatus xrt_native_net_connect_finish(XrtConnectWait *wait) {
+XRAY_API XrtManagedStatus xrt_native_net_connect_finish(XrtConnectWait *wait, XrtManagedHeader **empty) {
     XrOsConnectStatus status;
-    return xrt_native_connect_finish(wait, &status);
+    return xrt_native_connect_finish(wait, empty, &status);
 }
 
 XRAY_API void xrt_native_net_conn_close(const XrtValueImage *image, uint32_t type,
@@ -1348,7 +1347,7 @@ XRAY_API bool xrt_native_net_accept_deadline(const XrtValueImage *image, uint32_
 }
 
 XRAY_API XrtManagedStatus xrt_native_net_accept_begin(XrtAcceptWait *wait,
-    const XrtNativeNetAcceptCall *call, uint32_t source) {
+    const XrtNativeNetAcceptCall *call, XrtManagedHeader **empty, uint32_t source) {
     XRT_PROVEN(call, "an accept call has its arguments");
     const XrtValuePlan *element = native_host_optional_element_raise(call->image, call->result_type, source);
     uint32_t type = call->image->types[call->result_type - 1].nullable_element;
@@ -1356,17 +1355,16 @@ XRAY_API XrtManagedStatus xrt_native_net_accept_begin(XrtAcceptWait *wait,
     XRT_PROVEN(connection.plan == element, "the accept result type matches its connection class");
     (void)element;
     XrtBoundClass listener = native_class_bound(call->image, call->listener_type, source);
-    XrtNativeAcceptCall request = {.listener=call->listener,.listener_plan=listener.plan,.connection=connection,
-        .output={.frame=call->frame,.destination=call->destination,.offset=call->offset}};
+    XrtNativeAcceptCall request = {.listener=call->listener,.listener_plan=listener.plan,.connection=connection};
     XrtManagedStatus status = xrt_listener_deadline(call->listener, listener.plan, &request.deadline_ms);
     XrOsAcceptResult result;
-    if (status == XRT_MANAGED_OK) status = xrt_native_accept_begin(&request, wait, &result);
+    if (status == XRT_MANAGED_OK) status = xrt_native_accept_begin(&request, wait, &result, empty);
     return status;
 }
 
-XRAY_API XrtManagedStatus xrt_native_net_accept_finish(XrtAcceptWait *wait) {
+XRAY_API XrtManagedStatus xrt_native_net_accept_finish(XrtAcceptWait *wait, XrtManagedHeader **empty) {
     XrOsAcceptResult result;
-    return xrt_native_accept_finish(wait, &result);
+    return xrt_native_accept_finish(wait, &result, empty);
 }
 
 XRAY_API XrtManagedHeader *xrt_native_host_file_open_read(uint32_t callable, const XrtNativeFileOpenRead *call,
