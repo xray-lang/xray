@@ -547,6 +547,7 @@ static inline bool xr_lir_internal_status_point(XrLirOp op) {
     case XR_LIR_STRING_I64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_F64:
     case XR_LIR_STRING_INDEX_OF: case XR_LIR_STRING_ORDER: case XR_LIR_STRING_LAST_INDEX_OF:
     case XR_LIR_STRING_TEST:
+    case XR_LIR_GO:
         return true;
     default:
         return false;

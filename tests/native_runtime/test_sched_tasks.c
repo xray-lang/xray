@@ -950,6 +950,9 @@ static XrtTaskStep start_argument(void *context) {
 static void submit_argument(void *context) {
     OwnedArgument *argument=context;
     XrtTaskHandle task=xrt_native_task_spawn_owned(start_argument,argument,drop_argument,1,NULL,0);
+    /* A failed spawn leaves its status, which the caller leaves with. */
+    XrtExec *exec=xrt_exec_current();
+    if (exec->status!=XRT_STATUS_OK) xrt_exec_leave(exec);
     CHECK(!argument->started && !argument->released);
     XrtTaskResult result={0};
     CHECK(xrt_sched_await(xrt_execution_tasks(),task,&result)==XRT_MANAGED_OK);
@@ -1015,8 +1018,10 @@ static void deadlocked_root(void *context) {
 static void deny_alloc(void *context) {
     (void)context;
     int64_t arg=0;
-    (void)xrt_native_task_spawn(scalar,&arg,1,1,NULL,0);
-    CHECK(0);
+    CHECK(!xrt_native_task_spawn(scalar,&arg,1,1,NULL,0));
+    XrtExec *exec = xrt_exec_current();
+    CHECK(exec->status != XRT_STATUS_OK);
+    xrt_exec_leave(exec);
 }
 /* A group (first or all) observes its pending inputs through watch nodes on
  * the inputs themselves; none remain once every group has settled. */
@@ -1906,8 +1911,11 @@ static void owned_await_retirement(void *context) {
 static void fail_while_spawning_second_owner(void *context) {
     xrt_native_task_local_owners_reserve(2,1);
     xrt_native_task_local_owner_store(xrt_native_task_local_owners_transit(),0,*(XrtTaskHandle *)context);
-    (void)xrt_native_task_spawn(fail,NULL,0,1,NULL,0);
-    CHECK(false);
+    /* A spawn leaves its failure in the status; the caller then leaves. */
+    CHECK(!xrt_native_task_spawn(fail,NULL,0,1,NULL,0));
+    XrtExec *exec = xrt_exec_current();
+    CHECK(exec->status != XRT_STATUS_OK);
+    xrt_exec_leave(exec);
 }
 
 static void fail_while_saving_local_owners(void *context) {

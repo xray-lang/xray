@@ -39,19 +39,20 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStar
     void *storage = NULL;
     if (status == XRT_MANAGED_OK)
         status = xrt_managed_metadata_allocate(scheduler->billing, sizeof(ChannelWorkerArguments), &storage);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    if (!xrt_managed_retain(borrowed->endpoint)) {
+    if (status == XRT_MANAGED_OK && !xrt_managed_retain(borrowed->endpoint)) {
         xrt_managed_metadata_free(scheduler->billing, storage, sizeof(ChannelWorkerArguments));
-        xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
+        status = XRT_MANAGED_REFCOUNT;
     }
-    ChannelWorkerArguments *box = storage;
-    *box = (ChannelWorkerArguments){.arguments=*borrowed, .billing=scheduler->billing};
-    if (scheduler->requested_workers > 1) {
+    ChannelWorkerArguments *box = status == XRT_MANAGED_OK ? storage : NULL;
+    if (box) *box = (ChannelWorkerArguments){.arguments=*borrowed, .billing=scheduler->billing};
+    if (box && scheduler->requested_workers > 1) {
         status = xrt_managed_publish(scheduler->billing, box->arguments.endpoint);
-        if (status != XRT_MANAGED_OK) {
-            drop_channel_worker_arguments(box);
-            xrt_native_managed_failure(status, source);
-        }
+        if (status != XRT_MANAGED_OK) drop_channel_worker_arguments(box);
+    }
+    /* Like every spawn, a failure stays in the execution's status. */
+    if (status != XRT_MANAGED_OK) {
+        (void)xrt_fail_managed(xrt_exec_current(), status, source);
+        return 0;
     }
     return xrt_native_task_spawn_owned(worker, box, drop_channel_worker_arguments, site,NULL,0);
 }
@@ -221,10 +222,7 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
 static XrtTaskHandle spawn_arguments_entry(XrtNativeTaskOwnedStart worker, const XrtTaskArgument *arguments,
     uint32_t count, uint32_t site, const char *name, uint32_t name_length, ArgumentTaskRoute route,
     XrtTaskScope *scope) {
-    XrtExec *exec = xrt_exec_current();
-    XrtTaskHandle task = spawn_arguments(exec, worker, arguments, count, site, name, name_length, route, scope);
-    xrt_exec_bridge(exec);
-    return task;
+    return spawn_arguments(xrt_exec_current(), worker, arguments, count, site, name, name_length, route, scope);
 }
 XRAY_API XrtTaskHandle xrt_native_task_spawn_arguments(XrtNativeTaskOwnedStart worker,
     const XrtTaskArgument *arguments, uint32_t count, uint32_t source, const char *name, uint32_t name_length) {
@@ -568,6 +566,8 @@ static void scope_spawn_arguments(void *context) {
     ScopeArgumentSubmission *call = context;
     call->child = spawn_arguments_entry(call->worker,call->arguments,call->count,call->source,NULL,0,
         call->affinity_main ? ARGUMENT_MAIN : ARGUMENT_WORKER,call->scope);
+    /* The scope's guard receives a failed submission as it is raised. */
+    xrt_exec_bridge(xrt_exec_current());
 }
 
 static XrtTaskHandle scope_submit_arguments(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,

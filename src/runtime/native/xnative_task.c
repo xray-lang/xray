@@ -1907,11 +1907,17 @@ static void check_status(XrtManagedStatus status,uint32_t source) {
 static uint32_t site_source(uint32_t site) {
     return site & ~XRT_TASK_SITE_MARKS;
 }
+/* A spawn leaves its failure in the execution's status and returns no
+ * handle; its caller tests the status. */
+static XrtTaskHandle spawn_status(XrtManagedStatus status, XrtTaskHandle id, uint32_t site) {
+    if (status == XRT_MANAGED_OK) return id;
+    (void)xrt_fail_managed(xrt_exec_current(), status, site_source(site));
+    return 0;
+}
 static XrtTaskHandle native_spawn(TaskStart start,const int64_t *args,uint32_t count,uint32_t site,TaskRoute route) {
     XrtTaskHandle id=0;
     XRT_PROVEN(start.leaf || start.native, "a spawn names its worker");
-    check_status(submit(xrt_execution_tasks(),start,args,count,&id,route,NULL),site_source(site));
-    return id;
+    return spawn_status(submit(xrt_execution_tasks(),start,args,count,&id,route,NULL),id,site);
 }
 XRAY_API XrtTaskHandle xrt_native_task_spawn(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source,
     const char *name,uint32_t name_length) {
@@ -1931,9 +1937,8 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_step(XrtNativeTaskStart worker,cons
 XRAY_API XrtTaskHandle xrt_native_task_spawn_owned(XrtNativeTaskOwnedStart worker, void *context,
     XrtTaskFrameDrop drop, uint32_t source, const char *name, uint32_t name_length) {
     XrtTaskHandle id=0;
-    check_status(xrt_sched_spawn_owned(xrt_execution_tasks(),worker,context,drop,0,source,name,name_length,NULL,&id),
-        site_source(source));
-    return id;
+    return spawn_status(xrt_sched_spawn_owned(xrt_execution_tasks(),worker,context,drop,0,source,name,name_length,
+        NULL,&id),id,source);
 }
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source,
     const char *name,uint32_t name_length) {
@@ -1948,9 +1953,8 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_main_step(XrtNativeTaskStart worker
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main_owned(XrtNativeTaskOwnedStart worker,void *context,
     XrtTaskFrameDrop drop,uint32_t source,const char *name,uint32_t name_length) {
     XrtTaskHandle id=0;
-    check_status(xrt_sched_spawn_main_owned(xrt_execution_tasks(),worker,context,drop,0,source,name,name_length,
-        NULL,&id),site_source(source));
-    return id;
+    return spawn_status(xrt_sched_spawn_main_owned(xrt_execution_tasks(),worker,context,drop,0,source,name,
+        name_length,NULL,&id),id,source);
 }
 XRAY_API void xrt_native_task_cancel(XrtTaskHandle id,uint32_t source) {
     check_status(xrt_sched_cancel(xrt_execution_tasks(),id,source),source);

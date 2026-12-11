@@ -733,6 +733,8 @@ static bool c_test_deadline_guard(const LirC *c, const XrLirInstructionView *v) 
     return !body->test_deadline_guarded || xr_lir_test_deadline_guard(v->op, v->bits);
 }
 
+static void c_runtime_open(LirC *c);
+static void c_runtime_close(LirC *c);
 #include "xlir_c_tasks.inc.c"
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_test_deadline_guard(v->op, v->bits) && !c_test_deadline_guard(c, v)) {

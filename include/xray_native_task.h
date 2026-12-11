@@ -195,6 +195,8 @@ _Noreturn XRAY_API void xrt_native_scope_raise_drained(XrtTaskScope *, uint32_t 
 #define XRT_TASK_SITE_MARKS (XRT_TASK_SITE_BACKGROUND | XRT_TASK_SITE_PINNED | XRT_TASK_SITE_THREAD)
 /* Every source ID is below the marks, so a location table holds fewer. */
 #define XRT_TASK_SITE_LIMIT 0x20000000u
+/* Every xrt_native_task_spawn* entry leaves a failure in the execution's
+ * status and returns 0; the caller tests the status after it. */
 XRAY_API XrtTaskHandle xrt_native_task_spawn(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id,
     const char *name, uint32_t name_length);
 /* Compiler-certified leaf: only copied scalar inputs and modular arithmetic.
