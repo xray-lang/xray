@@ -790,9 +790,10 @@ fn _serverQuery(requestTarget: string) -> QueryParams? {
 
 fn _serverRequest(msg: _HttpRequestBytes, params: Map<string, string>) -> HttpRequest? {
     const query = _serverQuery(msg.head.requestTarget)
-    if (query == null) { return null }
+    const method = HttpMethod.fromToken(msg.head.method)
+    if (query == null || method == null) { return null }
     return HttpRequest(
-        HttpMethod(msg.head.method),
+        method!,
         _serverTargetPath(msg.head.requestTarget),
         query!,
         msg.head.headers,
@@ -1235,7 +1236,7 @@ fn _isTokenChar(c: rune) -> bool {
            c == '`' || c == '|' || c == '~'
 }
 
-fn _headerNameValid(name: string) -> bool {
+fn _validHttpToken(name: string) -> bool {
     if (len(name) == 0) { return false }
     for (var i = 0; i < len(name); i++) {
         if (!_isTokenChar(name.runes().nth(i))) { return false }
@@ -1273,27 +1274,25 @@ export enum HttpVersion {
 // HttpMethod is an open HTTP token value. The standard methods are exposed as
 // constructors instead of a closed enum so extension methods remain valid.
 export class HttpMethod implements Stringable {
-    token: string
+    const token: string
 
-    init(token: string) {
-        var parsed = _requestMethod(token)
+    init(token: string) throws(HttpError) {
+        const parsed = _requestMethod(token)
         if (parsed == null) { throw HttpError.InvalidMethod { method: token } }
         this.token = parsed!
     }
 
     static fromToken(token: string) -> HttpMethod? {
-        var parsed = _requestMethod(token)
-        if (parsed == null) { return null }
-        return HttpMethod(parsed!)
+        return try? HttpMethod(token)
     }
 
-    static get() -> HttpMethod { return HttpMethod("GET") }
-    static head() -> HttpMethod { return HttpMethod("HEAD") }
-    static post() -> HttpMethod { return HttpMethod("POST") }
-    static put() -> HttpMethod { return HttpMethod("PUT") }
-    static patch() -> HttpMethod { return HttpMethod("PATCH") }
-    static delete() -> HttpMethod { return HttpMethod("DELETE") }
-    static options() -> HttpMethod { return HttpMethod("OPTIONS") }
+    static get() -> HttpMethod { return try! HttpMethod("GET") }
+    static head() -> HttpMethod { return try! HttpMethod("HEAD") }
+    static post() -> HttpMethod { return try! HttpMethod("POST") }
+    static put() -> HttpMethod { return try! HttpMethod("PUT") }
+    static patch() -> HttpMethod { return try! HttpMethod("PATCH") }
+    static delete() -> HttpMethod { return try! HttpMethod("DELETE") }
+    static options() -> HttpMethod { return try! HttpMethod("OPTIONS") }
 
     toString() -> string { return this.token }
 }
@@ -1315,14 +1314,14 @@ export class Headers {
     }
 
     add(name: string, value: string) throws(HttpError) {
-        if (!_headerNameValid(name)) { throw HttpError.InvalidHeaderName { name: name } }
+        if (!_validHttpToken(name)) { throw HttpError.InvalidHeaderName { name: name } }
         if (!_headerValueValid(value)) { throw HttpError.InvalidHeaderValue { value: value } }
         this.names.push(name)
         this.values.push(value)
     }
 
     set(name: string, value: string) throws(HttpError) {
-        if (!_headerNameValid(name)) { throw HttpError.InvalidHeaderName { name: name } }
+        if (!_validHttpToken(name)) { throw HttpError.InvalidHeaderName { name: name } }
         if (!_headerValueValid(value)) { throw HttpError.InvalidHeaderValue { value: value } }
         var nextNames: Array<string> = []
         var nextValues: Array<string> = []
@@ -1385,9 +1384,9 @@ fn _headersJson(headers: Headers) -> JSON.Object {
 }
 
 fn _requestMethod(method: string) -> string? {
-    var m = text.upper(text.trim(method))
-    if (len(m) == 0 || _hasCtlOr(m, " \t\r\n")) { return null }
-    return m
+    const token = text.trim(method)
+    if (!_validHttpToken(token)) { return null }
+    return text.upper(token)
 }
 
 fn _requestPath(path: string) -> string? {
@@ -1491,7 +1490,7 @@ fn _readHeaderLine(line: string, headers: Headers?) -> bool {
     if (colon <= 0) { return false }
     var name = line.slice(0, colon)
     var value = text.trim(line.slice(colon + 1))
-    if (headers == null) { return _headerNameValid(name) && _headerValueValid(value) }
+    if (headers == null) { return _validHttpToken(name) && _headerValueValid(value) }
     return _tryAddHeader(headers!, name, value)
 }
 
