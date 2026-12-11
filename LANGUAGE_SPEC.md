@@ -3079,7 +3079,7 @@ fn late_binding_and_copy() {
 - A movable owner read by a cleanup block is under a lexical loan until the owning block exits. Moving or returning it earlier reports `E0382`; ordinary rebinding and mutation remain legal.
 - A `defer` belongs to the nearest enclosing real block `{ ... }`. A function body is a block, so a top-level function-body `defer` still runs before the function exits.
 - **LIFO**: multiple `defer` statements in the same block run in reverse declaration order.
-- **Always executes**: runs when the owning block falls through or exits by `break`, `continue`, `return`, value-error propagation, or panic unwinding.
+- **Always executes**: runs when the owning block falls through or exits by `break`, `continue`, `return`, value-error propagation, cancellation unwinding, or panic unwinding inside a recovery boundary. A panic outside every recovery boundary ends the program without running `defer` (§8.2.1).
 - A `defer` inside a loop body runs at the end of each iteration, not at the end of the function.
 - `defer` is Xray's only deterministic-cleanup mechanism (replacing other languages' `finally`): it is bound to lexical block exits, not to a single function tail.
 - **No business error may escape a `defer` body**: the cleanup block's static error type must be `Never`, otherwise `E0387` is reported; business errors must be caught inside the `defer` body, or cleanup must use a non-throwing API. Business errors have no runtime fallback path. Full rules are in §8.3.1; the independent rules for panic during cleanup are in §8.2.5.
@@ -4795,13 +4795,14 @@ Xray separates two channels:
 | Channel | Syntax | Purpose |
 |--|--|--|
 | Value errors | `throws(E)`, `throw`, `try`, `catch` | Business errors and recoverable failures |
-| Panic | `catch panic` | Runtime faults such as bounds errors and division by zero |
+| Panic | `catch panic` | Runtime faults such as bounds errors and division by zero; recoverable only inside a recovery boundary (§8.2.1) |
 
 - **Errors are values**: error payloads are enum values; propagation does not turn them into `PanicInfo`.
 - **Signatures determine error types**: omitting `throws` means `Never`, a guarantee of no business errors. `throws(E)` declares the permitted escaping error type; bare `throws` means `throws(Error)`. See §2.2 and §5.2 for signatures and callable types.
 - **Checking is local**: each function is checked using its body and callee signatures, without inspecting callee bodies or whole-program error inference. A named function without a clause never acquires an inferred throwing signature; see §5.2 for closures.
 - **Business errors propagate by default**: calls, awaits and scope exits propagate business errors according to lexical handling. The function signature must cover the remainder. A `try?` or `try!` expression or a try block with an ordinary catch requires a business-error source (`E0336`). A try block with only a panic handler can serve as an independent fault boundary.
 - **Panic stays outside signatures**: a non-throwing function may still panic; `try?` never absorbs panic.
+- **Panics cost only where they can be recovered**: a panic unwinds only inside a recovery boundary; outside one, the program ends at the fault without running `defer` (§8.2.1). Code without a recovery boundary pays no run-time cost for panics.
 - **`defer` replaces `finally`**: cleanup belongs to the nearest real `{}` block and must statically have no escaping business errors (`E0387`, §8.3.1).
 
 This chapter specifies the target language rules of Task329. Smoke results determine example execution support; successful document generation does not establish implementation of `throws`, the new Task shape, or the new diagnostics.
@@ -4986,7 +4987,7 @@ ADT enums allow `match` to check exhaustiveness at compile time.
 
 `go f(...)` records the return and declared error types of `f` in `Task<T, E>`; the default error argument is `Never`. Spawning does not propagate the child's business errors to the caller, and an independent child failure does not automatically cancel its parent.
 
-- `await t` waits for `T` and propagates business errors as `E`; child panic stays on the panic channel, and a cancelled child makes the waiter enter cancellation unwinding (§10.3).
+- `await t` waits for `T` and propagates business errors as `E`; child panic stays on the panic channel, and a cancelled child makes the waiter enter cancellation unwinding (§10.3). Only a task created inside a recovery boundary can end with a panic; when a task created outside every recovery boundary panics, the program ends at once (§8.2.1).
 - `t.awaitResult()` returns the four-variant `TaskResult<T, E>` without rethrowing business errors. Cancellation of the waiter itself still unwinds that waiter.
 - Default scope cancels siblings on child failure. Isolated scope lets siblings continue and aggregates child business errors as `TaskFailures<E>`. Both forms drain all members before exit. Panic follows its independent channel. Body errors B and child errors E form `B | E` and `B | TaskFailures<E>` respectively, for the enclosing signature or an ordinary catch to cover. See §10.7.
 
@@ -5099,7 +5100,21 @@ A panic represents a **program bug or runtime invariant violation**, not busines
 - Runtime type assertion failure
 - Reading a value of the current module before its initializer ran (`E0505`, §11.6)
 
-Panics propagate via limited stack unwinding and generate `PanicInfo` objects with stack traces.
+A panic unwinds only inside a **recovery boundary**. There are four kinds:
+
+| Recovery boundary | Extent |
+|---|---|
+| The try body of `try { … } catch panic` | The dynamic extent of the body, including every function it calls directly or indirectly; the protected region of `assertPanics` (§13.5) is of this kind |
+| The test runner | Each call of a test function or hook (§12.5) |
+| A host execution root | An embedding host declares, when it creates an execution, that it survives a failure; this is the default. The host boundary of compile-time evaluation (§8.2.5) is also of this kind. The root of a standalone program (`xray run`, a native executable) is not a recovery boundary |
+| A task created inside a recovery boundary | The task body is itself a recovery boundary: a panic ends the task and reaches its waiter through `await`, `awaitResult()` or a scope (§10.3, §10.4, §10.7) |
+
+When a panic occurs:
+
+- If the current task is inside the dynamic extent of a recovery boundary, the panic unwinds the call chain to the nearest one, running `defer` blocks in LIFO order and releasing local bindings on the way, and produces a `PanicInfo` carrying the call stack.
+- Otherwise the program ends at the fault: it prints the diagnostic of §8.2.4 and exits with code 1, without unwinding and without running any `defer`.
+
+Whether code is inside a recovery boundary depends on the dynamic extent at the time of the call: a panic in a function called within the try body of a `catch panic` can be caught, while the same panic in the same function called outside every recovery boundary ends the program. This rule lets code without a recovery boundary pay no run-time cost for panics.
 
 #### 8.2.2 `catch panic`
 
@@ -5145,7 +5160,7 @@ main()
 ```
 <!-- /xr-source -->
 
-**Binding and scope rules**: A `try` has at most one `catch panic`, since it matches that channel unconditionally. Its header may be omitted or written as `catch panic (p)` / `catch panic (p: PanicInfo)`; the annotation must be `PanicInfo`, not a runtime type filter. The binding is read-only and scoped to the handler. Copying or returning the reference follows class identity and ownership rules and does not grant `Sendable`. A handler protects its try body, not sibling handlers; a new panic in a handler searches the enclosing handlers. Ordinary enum errors never enter a panic handler, and panics never enter ordinary catch handlers.
+**Binding and scope rules**: A `try` has at most one `catch panic`, since it matches that channel unconditionally. Its header may be omitted or written as `catch panic (p)` / `catch panic (p: PanicInfo)`; the annotation must be `PanicInfo`, not a runtime type filter. The binding is read-only and scoped to the handler. Copying or returning the reference follows class identity and ownership rules and does not grant `Sendable`. A handler protects its try body, not sibling handlers. The try body is a recovery boundary and the handler is outside it: a new panic in a handler looks for an enclosing recovery boundary and, without one, ends the program as §8.2.1 states. Ordinary enum errors never enter a panic handler, and panics never enter ordinary catch handlers.
 
 #### 8.2.3 The `PanicInfo` class
 
@@ -5195,16 +5210,17 @@ code: 430
 
 
 
-#### 8.2.4 Top-level diagnostic for an uncaught panic
+#### 8.2.4 A panic outside every recovery boundary
 
-A panic that reaches the top level uncaught by any `catch panic` prints its main
-diagnostic to stderr and exits with code 1:
+A panic outside every recovery boundary ends the program at the fault: standard output
+already written is flushed, the main diagnostic is printed to stderr, and the program
+exits with code 1 without running any `defer`:
 
 ```
 [Uncaught Panic] E<code>: <message>
 ```
 
-When `replacedError` is not `null`, print the following context on the line immediately after the main diagnostic. Format `<original error value>` using the business-error value format in §8.1.1. Omit the line when no error was replaced:
+When the panic occurs in a `defer` that runs while a business error propagates (§8.2.5), print the replaced error on the line immediately after the main diagnostic. Format `<original error value>` using the business-error value format in §8.1.1. Omit the line when no error was replaced:
 
 ```
 [Replaced Error] <original error value>
@@ -5214,10 +5230,14 @@ For example, division by zero prints `[Uncaught Panic] E0420: division by zero`,
 and an out-of-bounds write prints
 `[Uncaught Panic] E0430: array index out of range: 9 (length 3)`.
 
+A panic that reaches a host execution root (§8.2.1) gives the host the same
+diagnostic, and the host keeps running.
+
 **Backend contract**: the VM and AOT (`xray build --native`) produce
-**byte-identical** observable results for the same fault — exit code, stdout, the
-main stderr diagnostic and the optional `[Replaced Error]` line (the code, message
-and error value come from shared formatters). The contract covers exactly that surface.
+**byte-identical** observable results for the same fault — exit code, stdout (including
+which `defer` blocks ran), the main stderr diagnostic and the optional `[Replaced Error]`
+line (the code, message and error value come from shared formatters). The contract
+covers exactly that surface.
 
 **Presentation details, outside the contract**:
 
@@ -5235,14 +5255,14 @@ and error value come from shared formatters). The contract covers exactly that s
 
 #### 8.2.5 Panic during cleanup
 
-A panic may be caught by a handler inside its `defer`. If it escapes cleanup, the active unwinding context determines the result:
+A panic may be caught by a handler inside its `defer`. If it escapes cleanup, the active unwinding context and whether the code is inside a recovery boundary determine the result:
 
-| Context | Result |
-|---|---|
-| Normal scope exit, including `return`, `break` and `continue` | The panic becomes the current panic and propagates normally; an enclosing `catch panic` may catch it |
-| A business error is in flight | The panic replaces that error and propagates normally; an enclosing `catch panic` may catch it. `PanicInfo.replacedError` owns the original error and §8.2.4 prints it if the panic remains uncaught |
-| Another panic is already unwinding | A double fault ends execution immediately and uncatchably; a standalone program exits with code 70, while an embedded host ends only the current execution and remains alive |
-| Cancellation is unwinding | The same double-fault rule applies |
+| Context | Inside a recovery boundary | Outside every recovery boundary |
+|---|---|---|
+| Normal scope exit, including `return`, `break` and `continue` | The panic becomes the current panic and propagates normally; an enclosing `catch panic` may catch it | The program ends as §8.2.1 states |
+| A business error is in flight | The panic replaces that error and propagates normally; an enclosing `catch panic` may catch it. `PanicInfo.replacedError` owns the original error | The program ends and the diagnostic carries `[Replaced Error]` (§8.2.4) |
+| Another panic is already unwinding | A double fault ends execution immediately and uncatchably; a standalone program exits with code 70, while an embedded host ends only the current execution and remains alive | Cannot happen: a panic outside every recovery boundary does not unwind |
+| Cancellation is unwinding | The same double-fault rule applies | The same double-fault rule applies; the exit code is 70 |
 
 A double-fault diagnostic preserves the new panic's code and message, cleanup context and the original panic or cancellation context. When a panic was already in flight, report both the original and new panics. A new business-error wrapper cannot bypass the static rule in §8.3.1. Malformed artifacts violating a non-throwing signature or native protocol are invalid execution boundaries, not valid business-error propagation.
 
@@ -5250,7 +5270,7 @@ Compile-time evaluation has an independent host boundary: a single cleanup panic
 
 ### 8.3 `defer` — resource cleanup
 
-`defer` is a block-scoped cleanup statement guaranteed to run when the owning block exits (whether by fallthrough, `break` / `continue`, `return`, `throw`, or panic). Syntax: see §4.9.
+`defer` is a block-scoped cleanup statement that runs when the owning block exits by fallthrough, `break` / `continue`, `return`, `throw`, cancellation unwinding, or panic unwinding inside a recovery boundary. A panic outside every recovery boundary ends the program without running `defer` (§8.2.1). Syntax: see §4.9.
 
 A cleanup block reads its outer bindings at exit. A movable owner read by the block may not be moved or returned before the block exits (`E0382`); code that needs a registration-time value must create an explicit copy first. This owner-lifetime rule is independent of the error-channel rules below.
 
@@ -5272,7 +5292,7 @@ fn fetch(url: string) throws(IoErr | FetchErr) -> string {
 **Rules**:
 - `defer` belongs to the nearest real `{}` block; a top-level function-body `defer` still runs when the function exits
 - Multiple `defer`s in the same block run in **LIFO** order
-- `defer` executes on block fallthrough, `break`, `continue`, `return`, `throw`, and panic unwinding
+- `defer` executes on block fallthrough, `break`, `continue`, `return`, `throw`, cancellation unwinding, and panic unwinding inside a recovery boundary
 - A `defer` in a loop body runs as each iteration exits
 - No business error may escape a `defer` body (see §8.3.1)
 - A `defer` body must not directly or transitively suspend or create a task (`E0392`); an unresolved dynamic call fails closed with `E0444` before the side effect
@@ -5318,7 +5338,7 @@ main()
 ```
 <!-- /xr-source -->
 
-**Rule D3 (panic)**: a static guarantee of no business errors does not guarantee freedom from panic. A panic escaping cleanup during normal exit or business-error propagation propagates normally and may be caught by an enclosing `catch panic`. Only a double fault while another panic or cancellation is already unwinding ends execution uncatchably (§8.2.5). There is no E0443 runtime fallback for business errors escaping `defer`.
+**Rule D3 (panic)**: a static guarantee of no business errors does not guarantee freedom from panic. A panic escaping cleanup follows §8.2.5: inside a recovery boundary, it propagates normally during normal exit or business-error propagation and may be caught by an enclosing `catch panic`, and only a double fault while another panic or cancellation is already unwinding ends execution uncatchably; outside every recovery boundary, the panic ends the program. There is no E0443 runtime fallback for business errors escaping `defer`.
 
 ### 8.4 Optional and error handling
 
@@ -5987,7 +6007,7 @@ fn main() throws(Failure) {
 <!-- /xr-source -->
 
 - When a task whose handle was released without being observed ends with a business error, the runtime reports `[Unobserved Error]` and the task's start location on standard error, and the program continues.
-- When a task whose handle was released and that is not a `scope` member ends with a panic, the runtime reports `[Unobserved Panic]` and the panic location, and ends the program with a failure status as an uncaught panic in the root task does (§8.2.4).
+- When a task created inside a recovery boundary (§8.2.1), whose handle was released and that is not a `scope` member, ends with a panic, the runtime reports `[Unobserved Panic]` and the panic location, and ends the program with exit code 1. When a task created outside every recovery boundary panics, the program ends at the fault as §8.2.4 states.
 
 ### 10.3 `await` — wait for a result
 
@@ -6016,7 +6036,7 @@ var bounded = Task.timeout(task, 1000)
 <!-- /xr-source -->
 
 - The business error type is exactly the Task's `E`; no inference from the spawn site or worker body is needed. Cancellation is not a business error and never enters this type.
-- Child enum errors use the value-error channel; child panic uses the panic channel. A successful `null` is a real Optional result, not cancellation or failure.
+- Child enum errors use the value-error channel; child panic uses the panic channel, and only a task created inside a recovery boundary can end with a panic (§8.2.1). A successful `null` is a real Optional result, not cancellation or failure.
 - Task results must be copyable and Sendable. Repeated waits produce logical value copies while preserving class and synchronization identities. Failure to copy a result does not consume or modify the task's terminal outcome.
 - **Waiting on a cancelled task**: when the awaited task ends `Cancelled`, the waiter itself enters cancellation unwinding at that `await` (§10.4). It runs its defers, neither `catch (e)` nor `catch panic` intercepts the unwinding, the waiter also ends `Cancelled`, and the same rule then applies to whoever waits on it. Cancellation therefore propagates up the chain of waiters and never enters any function's error signature. A waiter whose own cancellation was already requested unwinds at that suspension point under §10.4 as well.
 - To observe cancellation without propagating it, use `t.awaitResult()` or `t.poll()`, which report it as the value `TaskResult.Cancelled` (§10.4).
@@ -6058,7 +6078,7 @@ var outcome = t.awaitResult()
 ```
 <!-- /xr-source -->
 
-`TaskResult<T, E>` has exactly four terminal variants: `Success(T)`, `Error(E)`, `Panic(PanicInfo)`, and `Cancelled`. Parentheses describe payload types, not construction syntax or field names. The outer Optional of `poll()` represents unfinished work; `Task.timeout` represents timeout as an error. Returning a terminal outcome does not exempt the waiter from its own cancellation unwinding.
+`TaskResult<T, E>` has exactly four terminal variants: `Success(T)`, `Error(E)`, `Panic(PanicInfo)`, and `Cancelled`; `Panic` occurs only for a task created inside a recovery boundary (§8.2.1). Parentheses describe payload types, not construction syntax or field names. The outer Optional of `poll()` represents unfinished work; `Task.timeout` represents timeout as an error. Returning a terminal outcome does not exempt the waiter from its own cancellation unwinding.
 
 Task publication and repeated observation require copyable, Sendable T and E. The entire reachable PanicInfo graph must also be owned, copyable and Sendable; a read-only binding alone is insufficient. The task retains its terminal outcome, and each observer receives an independent logical snapshot. Value copies and identity references follow their ownership rules without borrowing a retired executor frame.
 
@@ -6195,6 +6215,8 @@ ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
 <!-- /xr-source -->
 
 Both forms are statements and wait for all members to terminate and finish cleanup before exit. Business errors propagate at the exit boundary and must be covered by an enclosing ordinary catch or function signature. Calls within the body follow the same rule. An ordinary catch protects its lexical body. Nested functions and closures use their own signatures.
+
+The panic entries of the table apply only to a scope running inside a recovery boundary; outside every recovery boundary, a member panic ends the program at the fault (§8.2.1).
 
 | Form | On child failure (including panic) | On exit |
 |--|--|--|
@@ -6714,6 +6736,8 @@ Public Xray attributes come from one registry, exposed by `xray language attribu
 
 `N` is an integer literal in `0..2147483647`; zero leaves the file deadline unchanged. Empty parentheses, unknown parameters, and repeated or conflicting roles are invalid. `@test(skip)` prevents automatic test-entry execution, but its body is still fully type checked and otherwise valid ordinary calls remain legal. Test roles grant no additional ordinary function-call permission.
 
+Each call of a test function or hook is a recovery boundary (§8.2.1): a panic such as a failed assertion ends only that call, its `defer` blocks run as usual, and the runner records the item as failed and continues with the next one.
+
 Hooks and tests within a file share one Instance. The first selected call runs normal module initialization once; later calls retain that Instance's state. Failed initialization remains sticky and cannot be retried or bypassed by starting the next item. The Source-owned directory records actual specialized function identities. The directory grants no authority: restricted starts still validate the sealed Program's role and root-module identity.
 
 Other public attributes include `@deprecated("...")`, `@derive(Inspect, JSON, Eq, Hash, Clone)` (`Hash` requires `Eq`), plus the stable, low-level AOT code-shape directives `@inline` / `@noinline`. The public surface is seven ordinary/test/metadata attributes plus two code-shape directives; the count is not a compatibility goal, while category and semantic orthogonality are constraints. The latter two apply only to functions or methods, take no arguments, and cannot annotate the same declaration together. They do not change language semantics, effects, or ABI: the VM ignores them, while AOT respectively prefers expansion or preservation of a native call boundary. They are only for low-level hot paths backed by real benchmarks and generated-code shape gates; they neither unlock ordinary optimization nor guarantee that every call edge is eligible.
@@ -6856,8 +6880,8 @@ evaluated `msg`; an omitted message is the empty string. Diagnostics render the 
 source location and display prefix separately, without adding them to the message, truncating
 its bytes or treating a C string terminator as its boundary.
 
-The protected region covers only the action call and cleanup, not evaluation of action/message
-expressions. Typed errors and panics differ; OOM, LIMIT, cancellation and provider/ABI/admission
+The protected region is a recovery boundary (§8.2.1) and covers only the action call and cleanup, not
+evaluation of action/message expressions. Typed errors and panics differ; OOM, LIMIT, cancellation and provider/ABI/admission
 failures cannot satisfy an expectation. Unknown callable effects remain unknown, rather than being
 inferred from a concrete instance's body. Lexical bindings precede builtin names. The complete
 assertEqual capability/type domain is admitted by definition-site constraints, not by granting an
@@ -7509,7 +7533,7 @@ class PanicInfo {
 
 Recoverable user-level errors do not use `PanicInfo`: a `throw` statement accepts enum variant values only (see §8.1.1); non-enum error values are rejected at compile time (error code `E0370`).
 
-Stack unwinding (panic channel only): the VM's `xvm_unwind_stack()` walks the try-table to find `catch panic` handlers. Every edge that crosses a cleanup's owning scope enters a statically generated cleanup region, runs it in LIFO order, then releases locals and continues unwinding; the runtime maintains no dynamic defer stack. Recoverable errors use the value-return channel and never unwind the stack. See §8 for details.
+Stack unwinding (panic channel only, and only inside a recovery boundary, §8.2.1): the VM's `xvm_unwind_stack()` walks the try-table to find `catch panic` handlers. A panic outside every recovery boundary does not unwind; it ends the program at the fault. Every edge that crosses a cleanup's owning scope enters a statically generated cleanup region, runs it in LIFO order, then releases locals and continues unwinding; the runtime maintains no dynamic defer stack. Recoverable errors use the value-return channel and never unwind the stack. See §8 for details.
 
 ### 16.7 Value-return Error Channel Runtime
 
@@ -7523,7 +7547,7 @@ Ownership can transfer into owning storage, a consuming parameter, a return, an 
 
 Temporaries are released at the end of the complete statement unless transferred. READ and `ref` parameters are loans whose original owners manage release. A consuming parameter becomes an owning local at function entry, captures live with the closure environment, and task arguments are owned by the task. Releasing the final strong reference starts ordinary RC destruction, with cycle boundaries specified in §16.3.
 
-`defer` covers normal exit, return, loop transfers, error propagation, panic and cancellation. Current M2 cleanup bodies retain NoSuspend/NoTask obligations, with cancellation masked during cleanup. Qualification of later cleanup effects and the release optimizations in this section is specified in §17. The language has no user-defined destructor or `Drop` callback. Standard-library resource handles, and resources a user wraps with a C release function, are closed by the runtime when their last reference is released; this is a runtime-internal type destructor and runs no Xray code. A handle inside a reference cycle closes when its task ends and the reclamation domain breaks the cycle; a handle in the shared band closes on the thread of the task that releases it last. Cleanup that must run in order, or that needs the result of closing, uses `defer` with an explicit `close()`. Current qualification of resource handles is specified in §17.
+`defer` covers normal exit, return, loop transfers, error propagation, cancellation, and panic inside a recovery boundary. Current M2 cleanup bodies retain NoSuspend/NoTask obligations, with cancellation masked during cleanup. Qualification of later cleanup effects and the release optimizations in this section is specified in §17. The language has no user-defined destructor or `Drop` callback. Standard-library resource handles, and resources a user wraps with a C release function, are closed by the runtime when their last reference is released; this is a runtime-internal type destructor and runs no Xray code. A handle inside a reference cycle closes when its task ends and the reclamation domain breaks the cycle; a handle in the shared band closes on the thread of the task that releases it last. Cleanup that must run in order, or that needs the result of closing, uses `defer` with an explicit `close()`. Current qualification of resource handles is specified in §17.
 
 ### 16.9 Concurrency Memory Model
 

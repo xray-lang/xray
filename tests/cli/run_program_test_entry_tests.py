@@ -85,6 +85,19 @@ fn next() { assert(counter == 1) }
 fn done() { assert(counter == 2); print("teardown completed") }
 '''}, 1, "--jobs", "1", contains=("1 passed", "1 failed", "broken", "teardown completed"))
 
+    def test_failed_test_unwinds_its_cleanup(self):
+        # Each test call is a recovery boundary: the failed assertion unwinds
+        # through the test's own defer before the runner moves on.
+        self.invoke({"main_test.xr": '''
+@test
+fn broken() {
+    defer { print("broken cleanup") }
+    assert(false)
+}
+@test
+fn next() { print("next ran") }
+'''}, 1, "--jobs", "1", contains=("1 passed", "1 failed", "broken cleanup", "next ran"))
+
     def test_fail_fast_still_tears_down(self):
         self.invoke({"main_test.xr": '''
 @test

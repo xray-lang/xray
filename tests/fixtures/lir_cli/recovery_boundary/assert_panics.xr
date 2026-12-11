@@ -1,0 +1,11 @@
+fn main() {
+    defer { print("main cleanup") }
+    assertPanics(() => {
+        defer { print("action cleanup") }
+        var values: Array<i64> = []
+        print(values[0])
+    })
+    print("passed")
+}
+
+main()

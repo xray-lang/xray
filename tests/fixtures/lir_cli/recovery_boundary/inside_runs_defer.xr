@@ -1,0 +1,24 @@
+fn calculate(divisor: i64) -> i64 {
+    defer { print("calculate cleanup") }
+    print("before")
+    const quotient = 84 / divisor
+    print("after")
+    return quotient
+}
+
+fn relay(divisor: i64) -> i64 {
+    defer { print("relay cleanup") }
+    return calculate(divisor) + 1
+}
+
+fn main() {
+    try {
+        defer { print("body cleanup") }
+        print(relay(0))
+    } catch panic (p) {
+        print("caught", p.code)
+    }
+    print(relay(2))
+}
+
+main()

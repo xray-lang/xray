@@ -1,0 +1,15 @@
+enum Failure { Bad }
+
+fn work(zero: i64) throws(Failure) {
+    defer { print(1 / zero) }
+    print("work")
+    throw Failure.Bad
+}
+
+fn main() {
+    defer { print("main cleanup") }
+    try { work(0) } catch (e: Failure) { print("caught error") }
+    print("unreachable")
+}
+
+main()

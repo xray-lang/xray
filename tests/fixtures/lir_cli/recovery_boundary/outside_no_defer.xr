@@ -1,0 +1,16 @@
+fn calculate(divisor: i64) -> i64 {
+    defer { print("calculate cleanup") }
+    print("before")
+    const quotient = 84 / divisor
+    print("after")
+    return quotient
+}
+
+fn main() {
+    defer { print("main cleanup") }
+    print(calculate(2))
+    print(calculate(0))
+    print("unreachable")
+}
+
+main()

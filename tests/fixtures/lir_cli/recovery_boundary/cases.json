@@ -1,0 +1,70 @@
+{
+  "outside_no_defer": {
+    "exit": 1,
+    "stdout": "before\nafter\ncalculate cleanup\n42\nbefore\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "inside_runs_defer": {
+    "exit": 0,
+    "stdout": "before\ncalculate cleanup\nrelay cleanup\nbody cleanup\ncaught 420\nbefore\nafter\ncalculate cleanup\nrelay cleanup\n43\n",
+    "stderr": ""
+  },
+  "same_function_both": {
+    "exit": 1,
+    "stdout": "risky cleanup 0\nrecovered\nrisky cleanup 5\n2\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "handler_outside": {
+    "exit": 1,
+    "stdout": "handler 430\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "nested_handlers": {
+    "exit": 0,
+    "stdout": "inner 420\nouter body cleanup\nouter 430\ndone\n",
+    "stderr": ""
+  },
+  "function_value_inside": {
+    "exit": 1,
+    "stdout": "divide cleanup\napply cleanup\ncaught\ndivide cleanup\napply cleanup\n1\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "task_outside_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "task_inside": {
+    "exit": 0,
+    "stdout": "task cleanup\ncaught 420\ntask cleanup\nresult panic 420\ndone\n",
+    "stderr": ""
+  },
+  "scope_inside": {
+    "exit": 0,
+    "stdout": "boom cleanup\nwaiting cleanup\ncaught 420\ndone\n",
+    "stderr": ""
+  },
+  "defer_panic_error_outside": {
+    "exit": 1,
+    "stdout": "work\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
+  },
+  "defer_panic_error_inside": {
+    "exit": 0,
+    "stdout": "work\ncaught panic 420\ndone\n",
+    "stderr": ""
+  },
+  "assert_panics": {
+    "exit": 0,
+    "stdout": "action cleanup\npassed\nmain cleanup\n",
+    "stderr": ""
+  },
+  "callback_inside": {
+    "exit": 1,
+    "stdout": "caught 420\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  }
+}

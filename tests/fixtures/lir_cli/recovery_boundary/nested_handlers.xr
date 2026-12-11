@@ -1,0 +1,18 @@
+fn main() {
+    var zero = 0
+    try {
+        defer { print("outer body cleanup") }
+        try {
+            print(10 / zero)
+        } catch panic (p) {
+            print("inner", p.code)
+            var values: Array<i64> = []
+            print(values[0])
+        }
+    } catch panic (q) {
+        print("outer", q.code)
+    }
+    print("done")
+}
+
+main()

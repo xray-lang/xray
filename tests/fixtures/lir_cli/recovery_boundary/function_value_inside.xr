@@ -1,0 +1,19 @@
+fn divide(n: i64) -> i64 {
+    defer { print("divide cleanup") }
+    return 7 / n
+}
+
+fn apply(f: fn(i64) -> i64, n: i64) -> i64 {
+    defer { print("apply cleanup") }
+    return f(n)
+}
+
+fn main() {
+    const g = divide
+    try { print(apply(g, 0)) } catch panic { print("caught") }
+    print(apply(g, 7))
+    print(apply(g, 0))
+    print("unreachable")
+}
+
+main()

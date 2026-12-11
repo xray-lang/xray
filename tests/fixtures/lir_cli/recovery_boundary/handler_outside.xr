@@ -1,0 +1,14 @@
+fn main() {
+    defer { print("main cleanup") }
+    var zero = 0
+    try {
+        var values: Array<i64> = [1, 2, 3]
+        print(values[5])
+    } catch panic (p) {
+        print("handler", p.code)
+        print(10 / zero)
+    }
+    print("unreachable")
+}
+
+main()

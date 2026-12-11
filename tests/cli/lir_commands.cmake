@@ -524,6 +524,16 @@ foreach(defer_profile IN ITEMS sync lowering source propagation panic caught tas
         TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 endforeach()
 
+# A panic unwinds only inside a recovery boundary and ends the program at the
+# fault everywhere else; both backends must agree on which cleanups ran.
+add_test(NAME test_lir_cli_recovery_boundary
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/recovery_boundary --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-recovery-boundary)
+set_tests_properties(test_lir_cli_recovery_boundary PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
+
 add_test(NAME test_lir_cli_invoke_init_root
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

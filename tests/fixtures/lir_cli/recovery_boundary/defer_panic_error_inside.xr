@@ -1,0 +1,18 @@
+enum Failure { Bad }
+
+fn work(zero: i64) throws(Failure) {
+    defer { print(1 / zero) }
+    print("work")
+    throw Failure.Bad
+}
+
+fn main() {
+    try {
+        try { work(0) } catch (e: Failure) { print("caught error") }
+    } catch panic (p) {
+        print("caught panic", p.code)
+    }
+    print("done")
+}
+
+main()

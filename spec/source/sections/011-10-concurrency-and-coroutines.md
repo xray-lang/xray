@@ -114,7 +114,7 @@ fn main() throws(Failure) {
 <!-- /xr-source -->
 
 - 句柄已释放、从未被观察的任务以业务错误结束时，运行时在标准错误上报告 `[Unobserved Error]` 与任务的启动位置，程序照常继续。
-- 句柄已释放、也不是 `scope` 成员的任务以 panic 结束时，运行时报告 `[Unobserved Panic]` 与 panic 位置，并像根任务里未捕获的 panic 一样以失败状态结束程序（§8.2.4）。
+- 在恢复边界之内创建（§8.2.1）、句柄已释放、也不是 `scope` 成员的任务以 panic 结束时，运行时报告 `[Unobserved Panic]` 与 panic 位置，并以退出码 1 结束程序。恢复边界之外创建的任务 panic 时，程序在故障点按 §8.2.4 终止。
 
 ### 10.3 `await` — 等待结果
 
@@ -143,7 +143,7 @@ var bounded = Task.timeout(task, 1000)
 <!-- /xr-source -->
 
 - 等待的业务错误类型就是 Task 的 `E`，无需从任务创建点或函数体反推错误集合。取消不是业务错误，不进入这个类型。
-- 子任务的 enum 错误沿值错误通道传播，panic 沿 panic 通道传播。成功的 `null` 是真实 Optional 结果，不表示任务取消或失败。
+- 子任务的 enum 错误沿值错误通道传播，panic 沿 panic 通道传播；只有在恢复边界之内创建的任务会以 panic 结束（§8.2.1）。成功的 `null` 是真实 Optional 结果，不表示任务取消或失败。
 - Task 结果必须可复制且 Sendable；重复等待产生独立的逻辑值副本，class 与同步身份保持其身份。某次结果复制失败不消费或修改任务的终态。
 - **等待已取消的任务**：被等待的任务以 `Cancelled` 结束时，等待方自身在这个 `await` 处进入取消展开（§10.4）：执行 `defer`，不能被 `catch (e)` 或 `catch panic` 捕获，自身也以 `Cancelled` 结束，并按同一规则继续影响等待它的任务。取消因此沿等待链向上传播，不进入任何函数的错误签名。等待方自身已被请求取消时，同样在这个挂起点按 §10.4 展开。
 - 需要观察取消而不传播时，使用 `t.awaitResult()` 或 `t.poll()`，它们以 `TaskResult.Cancelled` 值报告（§10.4）。
@@ -185,7 +185,7 @@ var outcome = t.awaitResult()
 ```
 <!-- /xr-source -->
 
-`TaskResult<T, E>` 只有四种终态：`Success(T)`、`Error(E)`、`Panic(PanicInfo)`、`Cancelled`。括号表示载荷类型，不是构造语法或字段名声明；未完成由 `poll()` 的外层 Optional 表达，超时由 `Task.timeout` 的错误表达。`awaitResult()` 返回终态不意味着当前等待者免于取消展开。
+`TaskResult<T, E>` 只有四种终态：`Success(T)`、`Error(E)`、`Panic(PanicInfo)`、`Cancelled`；`Panic` 只出现在恢复边界之内创建的任务上（§8.2.1）。括号表示载荷类型，不是构造语法或字段名声明；未完成由 `poll()` 的外层 Optional 表达，超时由 `Task.timeout` 的错误表达。`awaitResult()` 返回终态不意味着当前等待者免于取消展开。
 
 跨 Task 发布和重复观察要求 T、E 可复制且 Sendable，PanicInfo 的完整可达图也必须拥有式、可复制且 Sendable；仅把绑定设为只读不满足这个要求。任务保留其终态，每个观察者取得独立逻辑快照；值复制与身份引用各遵守其拥有规则，不能借用已退出的执行器帧。
 
@@ -322,6 +322,8 @@ ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
 <!-- /xr-source -->
 
 两种 scope 都是语句，退出前等待所有成员终结并完成清理。业务错误在退出边界默认传播，由外层普通 catch 或函数签名覆盖。主体调用也按相同规则处理。普通 catch 的保护范围属于其主体，嵌套函数和闭包按自己的签名检查。
+
+表中关于 panic 的部分只适用于在恢复边界之内运行的 scope；恢复边界之外，成员 panic 时程序在故障点终止（§8.2.1）。
 
 | 形式 | 子任务失败（含 panic）时 | 结束时 |
 |--|--|--|
@@ -664,7 +666,7 @@ fn main() throws(Failure) {
 <!-- /xr-source -->
 
 - When a task whose handle was released without being observed ends with a business error, the runtime reports `[Unobserved Error]` and the task's start location on standard error, and the program continues.
-- When a task whose handle was released and that is not a `scope` member ends with a panic, the runtime reports `[Unobserved Panic]` and the panic location, and ends the program with a failure status as an uncaught panic in the root task does (§8.2.4).
+- When a task created inside a recovery boundary (§8.2.1), whose handle was released and that is not a `scope` member, ends with a panic, the runtime reports `[Unobserved Panic]` and the panic location, and ends the program with exit code 1. When a task created outside every recovery boundary panics, the program ends at the fault as §8.2.4 states.
 
 ### 10.3 `await` — wait for a result
 
@@ -693,7 +695,7 @@ var bounded = Task.timeout(task, 1000)
 <!-- /xr-source -->
 
 - The business error type is exactly the Task's `E`; no inference from the spawn site or worker body is needed. Cancellation is not a business error and never enters this type.
-- Child enum errors use the value-error channel; child panic uses the panic channel. A successful `null` is a real Optional result, not cancellation or failure.
+- Child enum errors use the value-error channel; child panic uses the panic channel, and only a task created inside a recovery boundary can end with a panic (§8.2.1). A successful `null` is a real Optional result, not cancellation or failure.
 - Task results must be copyable and Sendable. Repeated waits produce logical value copies while preserving class and synchronization identities. Failure to copy a result does not consume or modify the task's terminal outcome.
 - **Waiting on a cancelled task**: when the awaited task ends `Cancelled`, the waiter itself enters cancellation unwinding at that `await` (§10.4). It runs its defers, neither `catch (e)` nor `catch panic` intercepts the unwinding, the waiter also ends `Cancelled`, and the same rule then applies to whoever waits on it. Cancellation therefore propagates up the chain of waiters and never enters any function's error signature. A waiter whose own cancellation was already requested unwinds at that suspension point under §10.4 as well.
 - To observe cancellation without propagating it, use `t.awaitResult()` or `t.poll()`, which report it as the value `TaskResult.Cancelled` (§10.4).
@@ -735,7 +737,7 @@ var outcome = t.awaitResult()
 ```
 <!-- /xr-source -->
 
-`TaskResult<T, E>` has exactly four terminal variants: `Success(T)`, `Error(E)`, `Panic(PanicInfo)`, and `Cancelled`. Parentheses describe payload types, not construction syntax or field names. The outer Optional of `poll()` represents unfinished work; `Task.timeout` represents timeout as an error. Returning a terminal outcome does not exempt the waiter from its own cancellation unwinding.
+`TaskResult<T, E>` has exactly four terminal variants: `Success(T)`, `Error(E)`, `Panic(PanicInfo)`, and `Cancelled`; `Panic` occurs only for a task created inside a recovery boundary (§8.2.1). Parentheses describe payload types, not construction syntax or field names. The outer Optional of `poll()` represents unfinished work; `Task.timeout` represents timeout as an error. Returning a terminal outcome does not exempt the waiter from its own cancellation unwinding.
 
 Task publication and repeated observation require copyable, Sendable T and E. The entire reachable PanicInfo graph must also be owned, copyable and Sendable; a read-only binding alone is insufficient. The task retains its terminal outcome, and each observer receives an independent logical snapshot. Value copies and identity references follow their ownership rules without borrowing a retired executor frame.
 
@@ -872,6 +874,8 @@ ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
 <!-- /xr-source -->
 
 Both forms are statements and wait for all members to terminate and finish cleanup before exit. Business errors propagate at the exit boundary and must be covered by an enclosing ordinary catch or function signature. Calls within the body follow the same rule. An ordinary catch protects its lexical body. Nested functions and closures use their own signatures.
+
+The panic entries of the table apply only to a scope running inside a recovery boundary; outside every recovery boundary, a member panic ends the program at the fault (§8.2.1).
 
 | Form | On child failure (including panic) | On exit |
 |--|--|--|

@@ -17,13 +17,14 @@ Xray 的错误处理分为两个严格分离的通道：
 | 通道 | 语法 | 用途 |
 |--|--|--|
 | 值错误 | `throws(E)`、`throw`、`try`、`catch` | 业务错误与可恢复失败 |
-| panic | `catch panic` | 越界、除零等运行时故障 |
+| panic | `catch panic` | 越界、除零等运行时故障；只在恢复边界之内可以恢复（§8.2.1） |
 
 - **错误是值**：错误载荷是 enum 值；传播不把它转换为 `PanicInfo`。
 - **签名决定错误类型**：省略 `throws` 表示 `Never`，即保证不抛业务错误；`throws(E)` 声明允许逃逸的错误类型，裸 `throws` 等价于 `throws(Error)`。签名和函数类型规则见 §2.2、§5.2。
 - **检查是局部的**：每个函数按自身正文和被调用签名检查错误子集，不分析被调函数体、不做全程序错误推导。没有错误子句的具名函数不会自动获得抛错签名；闭包规则见 §5.2。
 - **业务错误默认传播**：调用、等待及 scope 退出点按词法处理规则传播业务错误。剩余错误必须由函数签名覆盖。没有业务错误来源的 `try?`、`try!` 或含普通 catch 的 try 块报 `E0336`。只有 panic handler 的 try 块可独立处理故障。
 - **panic 不进入签名**：不抛业务错误的函数仍可能 panic；`try?` 不会吞掉 panic。
+- **panic 按需付费**：panic 只在恢复边界之内展开；恢复边界之外，程序在故障点终止，不执行 `defer`（§8.2.1）。没有恢复边界的代码不为 panic 付运行时代价。
 - **`defer` 替代 `finally`**：清理绑定最近的真实 `{}` 块，清理体必须静态证明没有逃逸的业务错误（`E0387`，§8.3.1）。
 
 本章给出 Task329 的目标语言规则；示例的执行资格以冒烟门结果为准。规范生成通过不代表 `throws`、新 Task 形状或新诊断已经实现。
@@ -208,7 +209,7 @@ ADT enum 可让 `match` 在编译期检查错因穷举性。
 
 `go f(...)` 把 `f` 的返回类型与声明错误类型保存在 `Task<T, E>` 中；省略错误参数时 `E = Never`。启动本身不向调用方传播子任务的业务错误，独立子任务失败也不自动取消父任务。
 
-- `await t` 等待结果，成功时返回 `T`，业务错误按 `E` 传播；子任务 panic 仍走 panic 通道，子任务被取消时等待方进入取消展开（§10.3）。
+- `await t` 等待结果，成功时返回 `T`，业务错误按 `E` 传播；子任务 panic 仍走 panic 通道，子任务被取消时等待方进入取消展开（§10.3）。只有在恢复边界之内创建的任务会以 panic 结束；恢复边界之外创建的任务 panic 时程序立即终止（§8.2.1）。
 - `t.awaitResult()` 将终态作为四变体 `TaskResult<T, E>` 返回，业务错误不会从该方法重抛；等待者自身的取消仍按取消展开处理。
 - 默认 scope 在子任务失败时取消兄弟。isolated 保留兄弟执行，仅把子任务业务错误汇总为 `TaskFailures<E>`。两者都等待全体结束，panic 始终走独立通道。主体错误 B 与直接子任务错误 E 分别组成 `B | E` 和 `B | TaskFailures<E>`，由外围签名或普通 catch 覆盖。详见 §10.7。
 
@@ -321,7 +322,21 @@ panic 表示**程序 bug 或运行时不变量违背**，不应用于业务逻�
 - 运行时类型断言失败
 - 读取本模块尚未初始化的值（`E0505`，§11.6）
 
-panic 通过有限的栈展开传播，生成 `PanicInfo` 对象携带堆栈信息。
+panic 只在**恢复边界**之内展开。恢复边界有四种：
+
+| 恢复边界 | 范围 |
+|---|---|
+| `try { … } catch panic` 的 try 主体 | 主体的动态范围，包括它直接或间接调用的全部函数；`assertPanics` 的保护域（§13.5）属于这一种 |
+| 测试运行器 | 每次调用测试函数与 hook（§12.5） |
+| 宿主执行根 | 嵌入宿主创建执行时声明失败后继续存活，默认声明；编译期求值的宿主边界（§8.2.5）也属于这一种。独立程序（`xray run`、原生可执行文件）的根不是恢复边界 |
+| 在恢复边界之内创建的任务 | 任务体本身是恢复边界：panic 结束该任务，经 `await`、`awaitResult()` 或 scope 交给等待方（§10.3、§10.4、§10.7） |
+
+panic 发生时：
+
+- 当前任务处在某个恢复边界的动态范围之内：沿调用链展开到最近的恢复边界，途中按 LIFO 执行 `defer`、释放局部绑定，并生成携带调用栈的 `PanicInfo`。
+- 否则程序在故障点终止：按 §8.2.4 打印诊断并以退出码 1 结束，不展开，不执行任何 `defer`。
+
+是否处在恢复边界之内由调用时的动态范围决定：同一个函数在 `catch panic` 的 try 主体内被调用时，其中的 panic 可以被捕获；在恢复边界之外被调用时，同一个 panic 终止程序。这条规则让没有恢复边界的代码不为 panic 付运行时代价。
 
 #### 8.2.2 `catch panic`
 
@@ -367,7 +382,7 @@ main()
 ```
 <!-- /xr-source -->
 
-**绑定与作用域规则**：每个 `try` 至多有一个 `catch panic`，因为它无条件匹配该通道。可省略头部，或写 `catch panic (p)` / `catch panic (p: PanicInfo)`；注解必须是 `PanicInfo`，不是运行时类型过滤器。绑定只读且仅在 handler 内可见，复制或返回该引用遵守 class 的身份与所有权规则，不自动获得 `Sendable`。handler 只保护对应的 try 主体，不保护同级 handler；handler 中的新 panic 继续寻找外层处理器。普通 enum 错误不能进入 panic handler，panic 也不能进入普通 catch。
+**绑定与作用域规则**：每个 `try` 至多有一个 `catch panic`，因为它无条件匹配该通道。可省略头部，或写 `catch panic (p)` / `catch panic (p: PanicInfo)`；注解必须是 `PanicInfo`，不是运行时类型过滤器。绑定只读且仅在 handler 内可见，复制或返回该引用遵守 class 的身份与所有权规则，不自动获得 `Sendable`。handler 只保护对应的 try 主体，不保护同级 handler；try 主体是恢复边界，handler 不在该边界之内，handler 中的新 panic 继续寻找外层恢复边界，没有时按 §8.2.1 终止程序。普通 enum 错误不能进入 panic handler，panic 也不能进入普通 catch。
 
 #### 8.2.3 `PanicInfo` 类
 
@@ -417,15 +432,15 @@ code: 430
 
 
 
-#### 8.2.4 未捕获 panic 的顶层诊断
+#### 8.2.4 恢复边界之外的 panic
 
-未被任何 `catch panic` 捕获的 panic 到达顶层时，打印主诊断到 stderr 并以退出码 1 结束：
+恢复边界之外的 panic 在故障点结束程序：已写出的标准输出先刷新，然后打印主诊断到 stderr，以退出码 1 结束，不执行任何 `defer`：
 
 ```
 [Uncaught Panic] E<code>: <message>
 ```
 
-如果 `replacedError` 不为 `null`，紧接主诊断的下一行打印以下上下文；`<原错误值>` 使用 §8.1.1 的业务错误值格式，没有被取代错误时不打印该行：
+panic 发生在业务错误传播途中执行的 `defer` 里时（§8.2.5），紧接主诊断的下一行打印被取代的错误；`<原错误值>` 使用 §8.1.1 的业务错误值格式，没有被取代错误时不打印该行：
 
 ```
 [Replaced Error] <原错误值>
@@ -434,7 +449,9 @@ code: 430
 例如除零打印 `[Uncaught Panic] E0420: division by zero`，越界打印
 `[Uncaught Panic] E0430: array index out of range: 9 (length 3)`。
 
-**后端契约**：VM 与 AOT（`xray build --native`）对同一故障产生**逐字节相同**的可观测结果——退出码、stdout、stderr 主诊断和可选的 `[Replaced Error]` 行（错误码、消息和错误值取自同一套共享格式化器）。契约内容仅限于此。
+到达宿主执行根（§8.2.1）的 panic 由宿主取得同样的诊断，宿主继续运行。
+
+**后端契约**：VM 与 AOT（`xray build --native`）对同一故障产生**逐字节相同**的可观测结果——退出码、stdout（包括哪些 `defer` 执行过）、stderr 主诊断和可选的 `[Replaced Error]` 行（错误码、消息和错误值取自同一套共享格式化器）。契约内容仅限于此。
 
 **不属于契约的呈现细节**：
 
@@ -445,14 +462,14 @@ code: 430
 
 #### 8.2.5 清理期间的 panic
 
-panic 可在 `defer` 内由内部 `catch panic` 捕获。panic 逃出清理边界时，按当时的展开背景处理：
+panic 可在 `defer` 内由内部 `catch panic` 捕获。panic 逃出清理边界时，按当时的展开背景以及是否处在恢复边界之内处理：
 
-| 背景 | 结果 |
-|---|---|
-| 正常离开作用域，包括 `return`、`break`、`continue` | 该 panic 成为当前 panic，照常向外传播，可被外层 `catch panic` 捕获 |
-| 业务错误正在传播 | 该 panic 取代原错误并照常传播，可被外层 `catch panic` 捕获；原业务错误归 `PanicInfo.replacedError` 拥有，未捕获时按 §8.2.4 打印 |
-| 已有 panic 正在展开 | 双重故障，立即不可捕获地结束；独立程序退出码为 70，嵌入宿主只结束本次执行，宿主继续存活 |
-| 取消正在展开 | 同样按双重故障结束 |
+| 背景 | 恢复边界之内 | 恢复边界之外 |
+|---|---|---|
+| 正常离开作用域，包括 `return`、`break`、`continue` | 该 panic 成为当前 panic，照常向外传播，可被外层 `catch panic` 捕获 | 按 §8.2.1 终止程序 |
+| 业务错误正在传播 | 该 panic 取代原错误并照常传播，可被外层 `catch panic` 捕获；原业务错误归 `PanicInfo.replacedError` 拥有 | 终止程序，诊断附 `[Replaced Error]`（§8.2.4） |
+| 已有 panic 正在展开 | 双重故障，立即不可捕获地结束；独立程序退出码为 70，嵌入宿主只结束本次执行，宿主继续存活 | 不会出现：恢复边界之外的 panic 不展开 |
+| 取消正在展开 | 同样按双重故障结束 | 同样按双重故障结束，退出码为 70 |
 
 双重故障诊断保留新 panic 的编号和消息、清理上下文，以及原 panic 或取消的背景；已有 panic 时同时报告原 panic 与新 panic。普通业务错误不能用新的错误 wrapper 绕过 §8.3.1 的静态规则。违反不抛错签名的坏产物或 native 协议属于无效执行边界，不是合法业务错误传播。
 
@@ -460,7 +477,7 @@ panic 可在 `defer` 内由内部 `catch panic` 捕获。panic 逃出清理边�
 
 ### 8.3 `defer` — 资源清理
 
-`defer` 是块作用域的清理语句，在所属块退出时**保证执行**（无论正常结束、`break` / `continue`、`return`、`throw`、还是 panic）。语法见 §4.9。
+`defer` 是块作用域的清理语句，在所属块退出时执行：正常结束、`break` / `continue`、`return`、`throw`、取消展开，以及恢复边界之内的 panic 展开。恢复边界之外的 panic 终止程序，不执行 `defer`（§8.2.1）。语法见 §4.9。
 
 cleanup 块在退出时读取外部绑定。被读取的可移动 owner 在块退出前不得被 `move` 或返回，否则报 `E0382`；需要注册时值时必须先创建显式副本。这个 owner-lifetime 规则与下述错误通道规则相互独立。
 
@@ -482,7 +499,7 @@ fn fetch(url: string) throws(IoErr | FetchErr) -> string {
 **规则**：
 - `defer` 绑定最近的真实 `{}` 块；函数体顶层 `defer` 仍在函数退出时执行
 - 同一块可有多个 `defer`，按 **LIFO** 顺序执行
-- `defer` 在块正常结束、`break`、`continue`、`return`、`throw`、panic 展开时均执行
+- `defer` 在块正常结束、`break`、`continue`、`return`、`throw`、取消展开与恢复边界之内的 panic 展开时执行
 - 循环体中的 `defer` 每轮迭代退出时执行
 - `defer` 体不得让业务错误逃逸（见 §8.3.1）
 - `defer` 体不得直接或传递地挂起或创建任务（`E0392`）；动态未知调用在侧效前以 `E0444` 失败关闭
@@ -528,7 +545,7 @@ main()
 ```
 <!-- /xr-source -->
 
-**规则 D3（panic）**：静态不抛业务错误不等于不会 panic。逃出 cleanup 的 panic 在正常离开或业务错误传播时照常传播，可被外层 `catch panic` 捕获；只有已有 panic 或取消正在展开的双重故障才不可捕获地结束（§8.2.5）。不再定义业务错误逃出 defer 的 E0443 运行时兜底。
+**规则 D3（panic）**：静态不抛业务错误不等于不会 panic。逃出 cleanup 的 panic 按 §8.2.5 处理：恢复边界之内，正常离开或业务错误传播时照常传播，可被外层 `catch panic` 捕获，只有已有 panic 或取消正在展开的双重故障才不可捕获地结束；恢复边界之外，panic 终止程序。不再定义业务错误逃出 defer 的 E0443 运行时兜底。
 
 ### 8.4 Optional 与错误处理
 
@@ -767,13 +784,14 @@ Xray separates two channels:
 | Channel | Syntax | Purpose |
 |--|--|--|
 | Value errors | `throws(E)`, `throw`, `try`, `catch` | Business errors and recoverable failures |
-| Panic | `catch panic` | Runtime faults such as bounds errors and division by zero |
+| Panic | `catch panic` | Runtime faults such as bounds errors and division by zero; recoverable only inside a recovery boundary (§8.2.1) |
 
 - **Errors are values**: error payloads are enum values; propagation does not turn them into `PanicInfo`.
 - **Signatures determine error types**: omitting `throws` means `Never`, a guarantee of no business errors. `throws(E)` declares the permitted escaping error type; bare `throws` means `throws(Error)`. See §2.2 and §5.2 for signatures and callable types.
 - **Checking is local**: each function is checked using its body and callee signatures, without inspecting callee bodies or whole-program error inference. A named function without a clause never acquires an inferred throwing signature; see §5.2 for closures.
 - **Business errors propagate by default**: calls, awaits and scope exits propagate business errors according to lexical handling. The function signature must cover the remainder. A `try?` or `try!` expression or a try block with an ordinary catch requires a business-error source (`E0336`). A try block with only a panic handler can serve as an independent fault boundary.
 - **Panic stays outside signatures**: a non-throwing function may still panic; `try?` never absorbs panic.
+- **Panics cost only where they can be recovered**: a panic unwinds only inside a recovery boundary; outside one, the program ends at the fault without running `defer` (§8.2.1). Code without a recovery boundary pays no run-time cost for panics.
 - **`defer` replaces `finally`**: cleanup belongs to the nearest real `{}` block and must statically have no escaping business errors (`E0387`, §8.3.1).
 
 This chapter specifies the target language rules of Task329. Smoke results determine example execution support; successful document generation does not establish implementation of `throws`, the new Task shape, or the new diagnostics.
@@ -958,7 +976,7 @@ ADT enums allow `match` to check exhaustiveness at compile time.
 
 `go f(...)` records the return and declared error types of `f` in `Task<T, E>`; the default error argument is `Never`. Spawning does not propagate the child's business errors to the caller, and an independent child failure does not automatically cancel its parent.
 
-- `await t` waits for `T` and propagates business errors as `E`; child panic stays on the panic channel, and a cancelled child makes the waiter enter cancellation unwinding (§10.3).
+- `await t` waits for `T` and propagates business errors as `E`; child panic stays on the panic channel, and a cancelled child makes the waiter enter cancellation unwinding (§10.3). Only a task created inside a recovery boundary can end with a panic; when a task created outside every recovery boundary panics, the program ends at once (§8.2.1).
 - `t.awaitResult()` returns the four-variant `TaskResult<T, E>` without rethrowing business errors. Cancellation of the waiter itself still unwinds that waiter.
 - Default scope cancels siblings on child failure. Isolated scope lets siblings continue and aggregates child business errors as `TaskFailures<E>`. Both forms drain all members before exit. Panic follows its independent channel. Body errors B and child errors E form `B | E` and `B | TaskFailures<E>` respectively, for the enclosing signature or an ordinary catch to cover. See §10.7.
 
@@ -1071,7 +1089,21 @@ A panic represents a **program bug or runtime invariant violation**, not busines
 - Runtime type assertion failure
 - Reading a value of the current module before its initializer ran (`E0505`, §11.6)
 
-Panics propagate via limited stack unwinding and generate `PanicInfo` objects with stack traces.
+A panic unwinds only inside a **recovery boundary**. There are four kinds:
+
+| Recovery boundary | Extent |
+|---|---|
+| The try body of `try { … } catch panic` | The dynamic extent of the body, including every function it calls directly or indirectly; the protected region of `assertPanics` (§13.5) is of this kind |
+| The test runner | Each call of a test function or hook (§12.5) |
+| A host execution root | An embedding host declares, when it creates an execution, that it survives a failure; this is the default. The host boundary of compile-time evaluation (§8.2.5) is also of this kind. The root of a standalone program (`xray run`, a native executable) is not a recovery boundary |
+| A task created inside a recovery boundary | The task body is itself a recovery boundary: a panic ends the task and reaches its waiter through `await`, `awaitResult()` or a scope (§10.3, §10.4, §10.7) |
+
+When a panic occurs:
+
+- If the current task is inside the dynamic extent of a recovery boundary, the panic unwinds the call chain to the nearest one, running `defer` blocks in LIFO order and releasing local bindings on the way, and produces a `PanicInfo` carrying the call stack.
+- Otherwise the program ends at the fault: it prints the diagnostic of §8.2.4 and exits with code 1, without unwinding and without running any `defer`.
+
+Whether code is inside a recovery boundary depends on the dynamic extent at the time of the call: a panic in a function called within the try body of a `catch panic` can be caught, while the same panic in the same function called outside every recovery boundary ends the program. This rule lets code without a recovery boundary pay no run-time cost for panics.
 
 #### 8.2.2 `catch panic`
 
@@ -1117,7 +1149,7 @@ main()
 ```
 <!-- /xr-source -->
 
-**Binding and scope rules**: A `try` has at most one `catch panic`, since it matches that channel unconditionally. Its header may be omitted or written as `catch panic (p)` / `catch panic (p: PanicInfo)`; the annotation must be `PanicInfo`, not a runtime type filter. The binding is read-only and scoped to the handler. Copying or returning the reference follows class identity and ownership rules and does not grant `Sendable`. A handler protects its try body, not sibling handlers; a new panic in a handler searches the enclosing handlers. Ordinary enum errors never enter a panic handler, and panics never enter ordinary catch handlers.
+**Binding and scope rules**: A `try` has at most one `catch panic`, since it matches that channel unconditionally. Its header may be omitted or written as `catch panic (p)` / `catch panic (p: PanicInfo)`; the annotation must be `PanicInfo`, not a runtime type filter. The binding is read-only and scoped to the handler. Copying or returning the reference follows class identity and ownership rules and does not grant `Sendable`. A handler protects its try body, not sibling handlers. The try body is a recovery boundary and the handler is outside it: a new panic in a handler looks for an enclosing recovery boundary and, without one, ends the program as §8.2.1 states. Ordinary enum errors never enter a panic handler, and panics never enter ordinary catch handlers.
 
 #### 8.2.3 The `PanicInfo` class
 
@@ -1167,16 +1199,17 @@ code: 430
 
 
 
-#### 8.2.4 Top-level diagnostic for an uncaught panic
+#### 8.2.4 A panic outside every recovery boundary
 
-A panic that reaches the top level uncaught by any `catch panic` prints its main
-diagnostic to stderr and exits with code 1:
+A panic outside every recovery boundary ends the program at the fault: standard output
+already written is flushed, the main diagnostic is printed to stderr, and the program
+exits with code 1 without running any `defer`:
 
 ```
 [Uncaught Panic] E<code>: <message>
 ```
 
-When `replacedError` is not `null`, print the following context on the line immediately after the main diagnostic. Format `<original error value>` using the business-error value format in §8.1.1. Omit the line when no error was replaced:
+When the panic occurs in a `defer` that runs while a business error propagates (§8.2.5), print the replaced error on the line immediately after the main diagnostic. Format `<original error value>` using the business-error value format in §8.1.1. Omit the line when no error was replaced:
 
 ```
 [Replaced Error] <original error value>
@@ -1186,10 +1219,14 @@ For example, division by zero prints `[Uncaught Panic] E0420: division by zero`,
 and an out-of-bounds write prints
 `[Uncaught Panic] E0430: array index out of range: 9 (length 3)`.
 
+A panic that reaches a host execution root (§8.2.1) gives the host the same
+diagnostic, and the host keeps running.
+
 **Backend contract**: the VM and AOT (`xray build --native`) produce
-**byte-identical** observable results for the same fault — exit code, stdout, the
-main stderr diagnostic and the optional `[Replaced Error]` line (the code, message
-and error value come from shared formatters). The contract covers exactly that surface.
+**byte-identical** observable results for the same fault — exit code, stdout (including
+which `defer` blocks ran), the main stderr diagnostic and the optional `[Replaced Error]`
+line (the code, message and error value come from shared formatters). The contract
+covers exactly that surface.
 
 **Presentation details, outside the contract**:
 
@@ -1207,14 +1244,14 @@ and error value come from shared formatters). The contract covers exactly that s
 
 #### 8.2.5 Panic during cleanup
 
-A panic may be caught by a handler inside its `defer`. If it escapes cleanup, the active unwinding context determines the result:
+A panic may be caught by a handler inside its `defer`. If it escapes cleanup, the active unwinding context and whether the code is inside a recovery boundary determine the result:
 
-| Context | Result |
-|---|---|
-| Normal scope exit, including `return`, `break` and `continue` | The panic becomes the current panic and propagates normally; an enclosing `catch panic` may catch it |
-| A business error is in flight | The panic replaces that error and propagates normally; an enclosing `catch panic` may catch it. `PanicInfo.replacedError` owns the original error and §8.2.4 prints it if the panic remains uncaught |
-| Another panic is already unwinding | A double fault ends execution immediately and uncatchably; a standalone program exits with code 70, while an embedded host ends only the current execution and remains alive |
-| Cancellation is unwinding | The same double-fault rule applies |
+| Context | Inside a recovery boundary | Outside every recovery boundary |
+|---|---|---|
+| Normal scope exit, including `return`, `break` and `continue` | The panic becomes the current panic and propagates normally; an enclosing `catch panic` may catch it | The program ends as §8.2.1 states |
+| A business error is in flight | The panic replaces that error and propagates normally; an enclosing `catch panic` may catch it. `PanicInfo.replacedError` owns the original error | The program ends and the diagnostic carries `[Replaced Error]` (§8.2.4) |
+| Another panic is already unwinding | A double fault ends execution immediately and uncatchably; a standalone program exits with code 70, while an embedded host ends only the current execution and remains alive | Cannot happen: a panic outside every recovery boundary does not unwind |
+| Cancellation is unwinding | The same double-fault rule applies | The same double-fault rule applies; the exit code is 70 |
 
 A double-fault diagnostic preserves the new panic's code and message, cleanup context and the original panic or cancellation context. When a panic was already in flight, report both the original and new panics. A new business-error wrapper cannot bypass the static rule in §8.3.1. Malformed artifacts violating a non-throwing signature or native protocol are invalid execution boundaries, not valid business-error propagation.
 
@@ -1222,7 +1259,7 @@ Compile-time evaluation has an independent host boundary: a single cleanup panic
 
 ### 8.3 `defer` — resource cleanup
 
-`defer` is a block-scoped cleanup statement guaranteed to run when the owning block exits (whether by fallthrough, `break` / `continue`, `return`, `throw`, or panic). Syntax: see §4.9.
+`defer` is a block-scoped cleanup statement that runs when the owning block exits by fallthrough, `break` / `continue`, `return`, `throw`, cancellation unwinding, or panic unwinding inside a recovery boundary. A panic outside every recovery boundary ends the program without running `defer` (§8.2.1). Syntax: see §4.9.
 
 A cleanup block reads its outer bindings at exit. A movable owner read by the block may not be moved or returned before the block exits (`E0382`); code that needs a registration-time value must create an explicit copy first. This owner-lifetime rule is independent of the error-channel rules below.
 
@@ -1244,7 +1281,7 @@ fn fetch(url: string) throws(IoErr | FetchErr) -> string {
 **Rules**:
 - `defer` belongs to the nearest real `{}` block; a top-level function-body `defer` still runs when the function exits
 - Multiple `defer`s in the same block run in **LIFO** order
-- `defer` executes on block fallthrough, `break`, `continue`, `return`, `throw`, and panic unwinding
+- `defer` executes on block fallthrough, `break`, `continue`, `return`, `throw`, cancellation unwinding, and panic unwinding inside a recovery boundary
 - A `defer` in a loop body runs as each iteration exits
 - No business error may escape a `defer` body (see §8.3.1)
 - A `defer` body must not directly or transitively suspend or create a task (`E0392`); an unresolved dynamic call fails closed with `E0444` before the side effect
@@ -1290,7 +1327,7 @@ main()
 ```
 <!-- /xr-source -->
 
-**Rule D3 (panic)**: a static guarantee of no business errors does not guarantee freedom from panic. A panic escaping cleanup during normal exit or business-error propagation propagates normally and may be caught by an enclosing `catch panic`. Only a double fault while another panic or cancellation is already unwinding ends execution uncatchably (§8.2.5). There is no E0443 runtime fallback for business errors escaping `defer`.
+**Rule D3 (panic)**: a static guarantee of no business errors does not guarantee freedom from panic. A panic escaping cleanup follows §8.2.5: inside a recovery boundary, it propagates normally during normal exit or business-error propagation and may be caught by an enclosing `catch panic`, and only a double fault while another panic or cancellation is already unwinding ends execution uncatchably; outside every recovery boundary, the panic ends the program. There is no E0443 runtime fallback for business errors escaping `defer`.
 
 ### 8.4 Optional and error handling
 

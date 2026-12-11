@@ -80,7 +80,7 @@ class PanicInfo {
 
 用户级可恢复错误不使用 `PanicInfo`：`throw` 语句只接受 enum 变体值（见 §8.1.1）；非 enum 错误值在编译期被拒绝（错误码 `E0370`）。
 
-栈展开（仅 panic 通道）：VM `xvm_unwind_stack()` 按 try-table 查找 `catch panic` handler。每条跨越 cleanup 所属作用域的边都进入编译期生成的静态 cleanup 区域，按 LIFO 顺序执行后再释放局部并继续展开；运行时不维护动态 defer 栈。可恢复错误走值返回通道，不展开栈。详见 §8。
+栈展开（仅 panic 通道，且只在恢复边界之内，§8.2.1）：VM `xvm_unwind_stack()` 按 try-table 查找 `catch panic` handler。恢复边界之外的 panic 不展开，在故障点终止程序。每条跨越 cleanup 所属作用域的边都进入编译期生成的静态 cleanup 区域，按 LIFO 顺序执行后再释放局部并继续展开；运行时不维护动态 defer 栈。可恢复错误走值返回通道，不展开栈。详见 §8。
 
 ### 16.7 值返回错误通道运行时
 
@@ -94,7 +94,7 @@ class PanicInfo {
 
 临时值在完整语句结束时释放，已经转移的除外。READ 和 `ref` 参数是借用，由原 owner 管理释放。消费参数在函数入口成为局部拥有式绑定，捕获随闭包环境存活，任务参数由任务拥有。最后一份强引用释放时进入普通 RC 销毁路径，环的边界见 §16.3。
 
-`defer` 覆盖正常退出、返回、循环转移、错误传播、panic 和取消。当前 M2 清理体保持 NoSuspend/NoTask 义务，取消在清理期间屏蔽。后继阶段的清理效应和本节释放优化的当前实现资格见 §17。语言没有用户定义的析构或 `Drop` 回调。标准库的资源句柄，以及用户以 C 释放函数包装的资源，由运行时在最后一个引用释放时关闭；这是运行时内部的类型析构，不运行 Xray 代码。句柄在引用环中时，于任务结束、回收域断环后关闭；在共享带上时，由最后释放它的任务在其线程上关闭。需要按顺序清理或取得关闭失败结果时，使用 `defer` 与显式 `close()`。资源句柄的当前实现资格见 §17。
+`defer` 覆盖正常退出、返回、循环转移、错误传播、取消，以及恢复边界之内的 panic。当前 M2 清理体保持 NoSuspend/NoTask 义务，取消在清理期间屏蔽。后继阶段的清理效应和本节释放优化的当前实现资格见 §17。语言没有用户定义的析构或 `Drop` 回调。标准库的资源句柄，以及用户以 C 释放函数包装的资源，由运行时在最后一个引用释放时关闭；这是运行时内部的类型析构，不运行 Xray 代码。句柄在引用环中时，于任务结束、回收域断环后关闭；在共享带上时，由最后释放它的任务在其线程上关闭。需要按顺序清理或取得关闭失败结果时，使用 `defer` 与显式 `close()`。资源句柄的当前实现资格见 §17。
 
 ### 16.9 并发内存模型
 
@@ -261,7 +261,7 @@ class PanicInfo {
 
 Recoverable user-level errors do not use `PanicInfo`: a `throw` statement accepts enum variant values only (see §8.1.1); non-enum error values are rejected at compile time (error code `E0370`).
 
-Stack unwinding (panic channel only): the VM's `xvm_unwind_stack()` walks the try-table to find `catch panic` handlers. Every edge that crosses a cleanup's owning scope enters a statically generated cleanup region, runs it in LIFO order, then releases locals and continues unwinding; the runtime maintains no dynamic defer stack. Recoverable errors use the value-return channel and never unwind the stack. See §8 for details.
+Stack unwinding (panic channel only, and only inside a recovery boundary, §8.2.1): the VM's `xvm_unwind_stack()` walks the try-table to find `catch panic` handlers. A panic outside every recovery boundary does not unwind; it ends the program at the fault. Every edge that crosses a cleanup's owning scope enters a statically generated cleanup region, runs it in LIFO order, then releases locals and continues unwinding; the runtime maintains no dynamic defer stack. Recoverable errors use the value-return channel and never unwind the stack. See §8 for details.
 
 ### 16.7 Value-return Error Channel Runtime
 
@@ -275,7 +275,7 @@ Ownership can transfer into owning storage, a consuming parameter, a return, an 
 
 Temporaries are released at the end of the complete statement unless transferred. READ and `ref` parameters are loans whose original owners manage release. A consuming parameter becomes an owning local at function entry, captures live with the closure environment, and task arguments are owned by the task. Releasing the final strong reference starts ordinary RC destruction, with cycle boundaries specified in §16.3.
 
-`defer` covers normal exit, return, loop transfers, error propagation, panic and cancellation. Current M2 cleanup bodies retain NoSuspend/NoTask obligations, with cancellation masked during cleanup. Qualification of later cleanup effects and the release optimizations in this section is specified in §17. The language has no user-defined destructor or `Drop` callback. Standard-library resource handles, and resources a user wraps with a C release function, are closed by the runtime when their last reference is released; this is a runtime-internal type destructor and runs no Xray code. A handle inside a reference cycle closes when its task ends and the reclamation domain breaks the cycle; a handle in the shared band closes on the thread of the task that releases it last. Cleanup that must run in order, or that needs the result of closing, uses `defer` with an explicit `close()`. Current qualification of resource handles is specified in §17.
+`defer` covers normal exit, return, loop transfers, error propagation, cancellation, and panic inside a recovery boundary. Current M2 cleanup bodies retain NoSuspend/NoTask obligations, with cancellation masked during cleanup. Qualification of later cleanup effects and the release optimizations in this section is specified in §17. The language has no user-defined destructor or `Drop` callback. Standard-library resource handles, and resources a user wraps with a C release function, are closed by the runtime when their last reference is released; this is a runtime-internal type destructor and runs no Xray code. A handle inside a reference cycle closes when its task ends and the reclamation domain breaks the cycle; a handle in the shared band closes on the thread of the task that releases it last. Cleanup that must run in order, or that needs the result of closing, uses `defer` with an explicit `close()`. Current qualification of resource handles is specified in §17.
 
 ### 16.9 Concurrency Memory Model
 

@@ -91,7 +91,7 @@ Unit action 类型写 `fn()`，零 payload，不创建普通结果槽；其它�
 可复制、可保存结果合同。正常返回先销毁结果恰好一次，再产生缺失期望的 assertion panic。
 视图及不可复制结果须待各自返回合同准入，不放宽普通泛型 Unit 或存储规则。
 
-保护域只包括 action 调用及清理，action/msg 表达式本身的失败不在域内。typed error/panic
+保护域是恢复边界（§8.2.1），只包括 action 调用及清理，action/msg 表达式本身的失败不在域内。typed error/panic
 不同；OOM、LIMIT、取消及 provider/ABI/准入失败不能使断言成功。未知 callable 效应保持未知，
 不凭具体实例函数体补承诺；词法绑定优先于 builtin 名称。assertEqual 的完整能力及类型域
 按定义处约束合同逐族准入，无约束 T 不在特化时获得深比较权限。普通相等与容器键等价保持
@@ -213,8 +213,8 @@ evaluated `msg`; an omitted message is the empty string. Diagnostics render the 
 source location and display prefix separately, without adding them to the message, truncating
 its bytes or treating a C string terminator as its boundary.
 
-The protected region covers only the action call and cleanup, not evaluation of action/message
-expressions. Typed errors and panics differ; OOM, LIMIT, cancellation and provider/ABI/admission
+The protected region is a recovery boundary (§8.2.1) and covers only the action call and cleanup, not
+evaluation of action/message expressions. Typed errors and panics differ; OOM, LIMIT, cancellation and provider/ABI/admission
 failures cannot satisfy an expectation. Unknown callable effects remain unknown, rather than being
 inferred from a concrete instance's body. Lexical bindings precede builtin names. The complete
 assertEqual capability/type domain is admitted by definition-site constraints, not by granting an

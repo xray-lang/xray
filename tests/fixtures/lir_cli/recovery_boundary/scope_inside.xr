@@ -1,0 +1,30 @@
+fn boom(ready: Receiver<i64>, n: i64) -> i64 {
+    ready.recv()
+    defer { print("boom cleanup") }
+    return 100 / n
+}
+
+// The gate never opens, so this member can only end by the scope's cancellation.
+fn waiting(ready: Sender<i64>, gate: Receiver<i64>) -> i64 {
+    defer { print("waiting cleanup") }
+    ready.send(1)
+    return match (gate.recv()) { Recv.Value { value: n } => n, _ => -1 }
+}
+
+fn main() {
+    const (readyTx, readyRx) = Channel<i64>(1)
+    const (tx, rx) = Channel<i64>(1)
+    try {
+        scope {
+            go waiting(readyTx, rx)
+            go boom(readyRx, 0)
+        }
+        print("unreachable")
+    } catch panic (p) {
+        print("caught", p.code)
+    }
+    tx.send(1)
+    print("done")
+}
+
+main()

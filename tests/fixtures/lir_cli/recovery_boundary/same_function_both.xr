@@ -1,0 +1,14 @@
+fn risky(n: i64) -> i64 {
+    defer { print("risky cleanup", n) }
+    return 10 / n
+}
+
+fn main() {
+    try { print(risky(0)) } catch panic { print("recovered") }
+    print(risky(5))
+    defer { print("main cleanup") }
+    print(risky(0))
+    print("unreachable")
+}
+
+main()
