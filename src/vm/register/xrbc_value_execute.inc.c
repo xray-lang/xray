@@ -3207,8 +3207,7 @@ static XrRbcStatus rbc_scope_capture_step(const XrRbcModule *module, XrRbcStack 
             return XR_RBC_OK;
         }
     }
-    const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
-    if (activation->code->locations[access.result].kind != XR_RBC_VALUE_AGGREGATE) {
+    if (rbc_value_scalar(activation->code,&module->functions[frame->function],access.result,XR_RBC_BITS)) {
         int64_t value;
         bool published = xrt_native_scope_finish_i64(group,access.index,result,&value,source);
         if (published) rbc_value_register(stack,activation,access.result)->bits = (uint64_t)value;
@@ -3216,6 +3215,7 @@ static XrRbcStatus rbc_scope_capture_step(const XrRbcModule *module, XrRbcStack 
         frame->pc = pc;
         return XR_RBC_OK;
     }
+    const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
     const XrtValuePlan *plan = NULL;
     const XrtValueImageType *type = &activation->image->types[home->type - 1];
     if (result.kind == XRT_TASK_NULLABLE_CAPTURE && !result.failure) {

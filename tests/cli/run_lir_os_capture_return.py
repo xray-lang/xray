@@ -166,8 +166,9 @@ export fn verifyDuplicateCapture() {
         for workers in ("1", "4"):
             options = dict(env, XRAY_WORKERS=workers, XRAY_OS_CAPTURE_PYTHON=sys.executable,
                            XRAY_OS_CAPTURE_CHILD=str(child))
-            result = run(f"exec-result-native-{workers}", [native_exec], options)
-            assert result == (0, b"both ExecResult owners survived native suspension\n", b""), (workers, result)
+            for product, command in (("vm", [xray, "run", exec_probe]), ("native", [native_exec])):
+                result = run(f"exec-result-{product}-{workers}", command, options)
+                assert result == (0, b"both ExecResult owners survived native suspension\n", b""), (product, workers, result)
 
 
 if __name__ == "__main__":

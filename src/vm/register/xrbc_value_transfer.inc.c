@@ -632,7 +632,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_SCOPE_AWAIT_RESULT: {
         uint32_t group = code->locations[access.source].index;
         uint32_t mask = rbc_scope_observed_mask(state->state[group]), slot = 1u << access.index;
-        bool scalar = code->locations[access.result].kind != XR_RBC_VALUE_AGGREGATE;
+        bool scalar = rbc_value_scalar(code,state->function,access.result,XR_RBC_BITS);
         if (!(mask & slot) || (state->state[group] >= RBC_GROUP_I64_FIRST) != scalar || !rbc_bits_destination(state,access.window)) return false;
         state->state[group] = rbc_scope_observed_state(mask & ~slot,scalar);
         state->state[access.window] = RBC_BITS;
