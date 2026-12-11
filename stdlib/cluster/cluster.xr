@@ -2518,10 +2518,7 @@ fn _healthLoop(token: i64, tickMs: i64, heartbeatTimeoutMs: i64,
 }
 
 fn _activateClusterSource(state: _ClusterSourceState, tls: _ClusterTlsResources?,
-                          tickMs: i64, pending: move NetListener?) -> bool {
-    if (pending == null) { return false }
-    const listener: NetListener = pending!
-    pending = null
+                          tickMs: i64, listener: move NetListener) -> bool {
     var token = state.runtimeToken
     if (!_activateRuntimeGeneration(token)) {
         net.close(listener)
@@ -3187,11 +3184,13 @@ export fn start(config: ClusterConfig) -> bool {
         }
     }
 
-    var listener = _clusterListener(config.port)
-    if (listener == null) { return false }
-    var port = net.port(listener!)
+    var pending = _clusterListener(config.port)
+    if (pending == null) { return false }
+    var listener: NetListener = pending!
+    pending = null
+    var port = net.port(listener)
     if (port <= 0 || port > 65535) {
-        net.close(listener!)
+        net.close(listener)
         return false
     }
     var state: _ClusterSourceState = _ClusterSourceState{
