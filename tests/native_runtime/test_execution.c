@@ -647,7 +647,7 @@ static void once_gate_runtime_root(void *data) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root, 1, &frame));
-    xrt_native_once_gate_new(frame, 0, 1);
+    slot_keep(frame, 0, xrt_native_once_gate_new(1));
     XrtManagedHeader *gate = NULL;
     managed_require(xrt_managed_slot_borrow(frame, 0, &gate));
     XrtOnceGateWait immediate = {0};
@@ -737,7 +737,7 @@ static void native_unit_guard_root(void *data) {
     /* The same Class plan authenticates the scheduler-backed private gate.
      * A callback that panics after parking must release its real token. */
     XrtManagedHeader *gate = NULL, *instance_with_gate = NULL;
-    xrt_native_once_gate_new(frame, 0, 1);
+    slot_keep(frame, 0, xrt_native_once_gate_new(1));
     managed_require(xrt_managed_slot_borrow(frame, 0, &gate));
     slot_keep(frame, 1, xrt_native_class_create(&image, 3, &gate, 1));
     managed_require(xrt_managed_slot_borrow(frame, 1, &instance_with_gate));

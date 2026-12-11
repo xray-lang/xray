@@ -118,7 +118,7 @@ typedef union XrtNativePlanScalarMapper {
     uint64_t (*u64)(uintptr_t, int64_t lane_state, int64_t index);
     double (*f64)(uintptr_t, int64_t lane_state, int64_t index);
 } XrtNativePlanScalarMapper;
-XRAY_API void xrt_native_parallel_plan_map_scalar(XrtManagedFrame *, size_t destination, XrtBackingArrayKind,
+XRAY_API XrtManagedHeader *xrt_native_parallel_plan_map_scalar(XrtBackingArrayKind,
     const XrtNativeClassField *lifecycle, uint32_t lanes_field, uint32_t empty_field,
     int64_t start, int64_t count, int64_t workers, XrtNativePlanScalarMapper,
     uintptr_t environment, uint32_t source_id);

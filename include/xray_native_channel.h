@@ -38,7 +38,7 @@ typedef struct XrtOnceGateWait {
     XrtChannelI64Wait channel;
     XrtManagedHeader *gate;
 } XrtOnceGateWait;
-XRAY_API void xrt_native_once_gate_new(XrtManagedFrame *, size_t slot, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_once_gate_new(uint32_t source);
 XRAY_API bool xrt_native_once_gate_acquire(XrtManagedHeader *, XrtOnceGateWait *empty, uint32_t source);
 XRAY_API void xrt_native_once_gate_finish(XrtOnceGateWait *, XrtTaskResult, uint32_t source);
 XRAY_API void xrt_native_once_gate_drop(XrtOnceGateWait *);
@@ -134,10 +134,10 @@ XRAY_API void xrt_native_channel_i64_wait_drop(XrtChannelI64Wait *);
  * stream and counts as observed. The result goes to the frame slot. A merge
  * has at least one and at most XRT_STREAM_SOURCES sources. */
 #define XRT_STREAM_SOURCES 64u
-XRAY_API void xrt_native_channel_produce_i64(XrtManagedFrame *, size_t slot, int64_t capacity,
-    XrtManagedHeader *iterator, uint32_t source);
-XRAY_API void xrt_native_channel_merge_i64(XrtManagedFrame *, size_t slot,
-    XrtManagedHeader *const *receivers, uint32_t count, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_channel_produce_i64(int64_t capacity, XrtManagedHeader *iterator,
+    uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_channel_merge_i64(XrtManagedHeader *const *receivers, uint32_t count,
+    uint32_t source);
 /* Allocate a zeroed suspension frame. On success immediately move the token
  * into it. On failure the registration is revoked before unwinding. */
 XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *, uint32_t source_id);

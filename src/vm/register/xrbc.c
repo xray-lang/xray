@@ -1969,18 +1969,21 @@ static XrtManagedStatus rbc_parallel_range(const XrRbcModule *module, XrRbcStack
     if (status != XRT_MANAGED_OK) return status;
     XrtExecutionFailure failure = {0};
     if (result) {
-        const XrLirValueHome *home = rbc_value_home(activation->code, result);
+        XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations,
+            rbc_value_home(activation->code, result)->first_owner);
         const XrtBackingTypes *types = NULL;
         XrtValueRoot *values = xrt_value_root_current(source);
-        status = xrt_native_values_backings(values, &types);
+        XrtManagedHeader *made = NULL;
+        status = home ? xrt_native_values_backings(values, &types) : XRT_MANAGED_ARGUMENT;
         if (status == XRT_MANAGED_OK && string_result) {
             range.literals = xrt_native_values_literals(values);
-            status = xrt_parallel_map_string(activation->frame, home->first_owner, types,
+            status = xrt_parallel_map_string(&made, types,
                 start, count, workers, rbc_parallel_string_map_lane, &range, &failure);
         } else if (status == XRT_MANAGED_OK) {
-            status = xrt_parallel_map_scalar(activation->frame, home->first_owner, types,
+            status = xrt_parallel_map_scalar(&made, types,
                 kind, start, count, workers, rbc_parallel_map_lane, &range, &failure);
         }
+        if (made) xrt_managed_home_store(home, made);
     } else {
         status = xrt_sched_batch(scheduler, (uint64_t)count, 128, workers, rbc_parallel_lane, &range, &failure);
     }
@@ -2140,9 +2143,12 @@ static XrtManagedStatus rbc_parallel_plan_map(const XrRbcModule *module, XrRbcSt
     }
     XrtExecutionFailure failure = {0};
     if (result) {
-        const XrLirValueHome *home = rbc_value_home(activation->code, result);
-        status = xrt_parallel_plan_map_scalar(activation->frame, home->first_owner, types, kind, &dispatch,
-            start, rbc_parallel_plan_map_lane, &range, &failure);
+        XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations,
+            rbc_value_home(activation->code, result)->first_owner);
+        XrtManagedHeader *made = NULL;
+        status = home ? xrt_parallel_plan_map_scalar(&made, types, kind, &dispatch,
+            start, rbc_parallel_plan_map_lane, &range, &failure) : XRT_MANAGED_ARGUMENT;
+        if (made) xrt_managed_home_store(home, made);
     } else {
         status = xrt_parallel_plan_map_into_scalar(&output, types, kind,
             &dispatch, start, rbc_parallel_plan_map_lane, &range, &failure);
@@ -2518,9 +2524,11 @@ static void rbc_generator_construct(XrRbcStack *stack, RbcValueActivation *activ
             memcpy(&generator->arguments[p], &rbc_value_register(stack, activation, values[p])->bits,
                 sizeof(generator->arguments[p]));
     }
-    size_t slot = rbc_value_home(activation->code, access.result)->first_owner;
+    XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations,
+        rbc_value_home(activation->code, access.result)->first_owner);
+    XR_CHECK(home, "a generator Iterator lands in a frame home");
     bool rune = stack->task_owner->module->functions[access.index].generator_element == XRT_VALUE_RUNE;
-    xrt_native_iterator_producer_new(activation->frame, slot, rune, &rbc_generator_producer, generator, source);
+    xrt_managed_home_store(home, xrt_native_iterator_producer_new(rune, &rbc_generator_producer, generator, source));
 }
 
 /* The queue owns this capture until the first callback returns. A resumed

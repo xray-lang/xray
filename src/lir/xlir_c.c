@@ -2146,11 +2146,12 @@ static void c_channel_stream(LirC *c, const XrLirInstructionView *v) {
     }
     c_values_ensure(c, source);
     if (v->op == XR_LIR_CHANNEL_PRODUCE) {
-        c_format(c, "    xrt_native_channel_produce_i64(xrl_frame, %zu, ", home->first_owner);
+        c_frame_home_store(c, home->first_owner);
+        c_text(c, "xrt_native_channel_produce_i64(");
         c_value(c, v->operands[0]);
         c_text(c, ", ");
         c_value(c, v->operands[1]);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
         return;
     }
     c_text(c, "    { XrtManagedHeader *const xrl_sources[] = {");
@@ -2158,8 +2159,10 @@ static void c_channel_stream(LirC *c, const XrLirInstructionView *v) {
         if (a) c_text(c, ", ");
         c_value(c, v->operands[a]);
     }
-    c_format(c, "};\n      xrt_native_channel_merge_i64(xrl_frame, %zu, xrl_sources, UINT32_C(%" PRIu32
-        "), UINT32_C(%" PRIu32 ")); }\n", home->first_owner, v->operand_count, source);
+    c_text(c, "};\n  ");
+    c_frame_home_store(c, home->first_owner);
+    c_format(c, "xrt_native_channel_merge_i64(xrl_sources, UINT32_C(%" PRIu32
+        "), UINT32_C(%" PRIu32 "))); }\n", v->operand_count, source);
 }
 
 static void c_atomic_f64_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -2426,8 +2429,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_HOST_ONCE_GATE) {
         uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
         c_values_ensure(c, site);
-        c_format(c, "    xrt_native_once_gate_new(xrl_frame, %zu, %u);\n",
-            c->homes->values[v->result].first_owner, site);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_format(c, "xrt_native_once_gate_new(%u));\n", site);
         return;
     }
     if (v->op == XR_LIR_PARALLEL_PLAN_LIMIT) {
@@ -2468,10 +2471,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         if (map) {
             c_values_ensure(c, source);
-            size_t pending = c->homes->values[v->result].first_owner;
-            if (string_map) c_format(c, "    xrt_native_parallel_map_string(xrl_frame, %zu, ", pending);
-            else c_format(c, "    %s(xrl_frame, %zu, %s, ",
-                plan_map ? "xrt_native_parallel_plan_map_scalar" : "xrt_native_parallel_map_scalar", pending, mapper_kind);
+            c_frame_home_store(c, c->homes->values[v->result].first_owner);
+            if (string_map) c_text(c, "xrt_native_parallel_map_string(");
+            else c_format(c, "%s(%s, ",
+                plan_map ? "xrt_native_parallel_plan_map_scalar" : "xrt_native_parallel_map_scalar", mapper_kind);
         } else if (into) {
             c_text(c, plan_into ?
                 "    xrt_native_parallel_plan_map_into_scalar(&" : "    xrt_native_parallel_map_into_scalar(&");
@@ -2512,7 +2515,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_value(c, callback);
             c_text(c, ".environment, ");
         }
-        c_format(c, "UINT32_C(%" PRIu32 "));\n", source);
+        c_format(c, "UINT32_C(%" PRIu32 ")%s);\n", source, map ? ")" : "");
         return;
     }
     if (xr_lir_atomic_op(v->op)) { c_atomic_instruction(c, v); return; }
@@ -3142,7 +3145,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
     if (c->iterators) {
         c_text(c, "#include \"xray_native_iterator.h\"\n"
             "struct XrtStringBacking;\n"
-            "XRAY_API void xrt_native_iterator_rune_new(struct XrtManagedFrame *, size_t, const struct XrtStringBacking *, uint32_t);\n"
+            "XRAY_API XrtManagedHeader *xrt_native_iterator_rune_new(const struct XrtStringBacking *, uint32_t);\n"
             "XRAY_API bool xrt_native_iterator_rune_has_next(XrtManagedHeader *, uint32_t);\n"
             "XRAY_API uint64_t xrt_native_iterator_rune_next(XrtManagedHeader *, uint32_t);\n"
             "XRAY_API uint64_t xrt_native_iterator_rune_nth(XrtManagedHeader *, int64_t, uint32_t);\n"

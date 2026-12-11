@@ -117,9 +117,9 @@ typedef struct PlanMapProbe {
 
 static void exercise_plan_map(void *context) {
     PlanMapProbe *probe = context;
-    xrt_native_parallel_plan_map_scalar(probe->frame, 4, XRT_BACKING_ARRAY_I64,
+    slot_keep(probe->frame, 4, xrt_native_parallel_plan_map_scalar(XRT_BACKING_ARRAY_I64,
         &probe->plan->lifecycle, 1, 3, 5, 512, 0,
-        (XrtNativePlanScalarMapper){.i64=plan_map_index}, (uintptr_t)probe->plan, 1);
+        (XrtNativePlanScalarMapper){.i64=plan_map_index}, (uintptr_t)probe->plan, 1));
 }
 
 static int64_t plan_lifecycle(const PlanProbe *probe) {

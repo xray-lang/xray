@@ -91,7 +91,7 @@ static XrtManagedStatus iterator_initialize(XrtManagedHeader *owner, void *conte
     return XRT_MANAGED_OK;
 }
 
-XRAY_API void xrt_native_iterator_producer_new(XrtManagedFrame *frame, size_t slot, bool rune,
+XRAY_API XrtManagedHeader *xrt_native_iterator_producer_new(bool rune,
     const XrtIteratorProducer *producer, void *state, uint32_t source) {
     NativeIterator pending = {.input.generator = {producer, state},
         .kind = rune ? ITERATOR_RUNE_PRODUCER : ITERATOR_I64_PRODUCER};
@@ -107,24 +107,25 @@ XRAY_API void xrt_native_iterator_producer_new(XrtManagedFrame *frame, size_t sl
     if (status == XRT_MANAGED_OK)
         status = xrt_managed_construct(values->iterator_ops, sizeof(NativeIterator), &init, &made);
     else iterator_finish(&pending);
-    status = xrt_managed_slot_deliver(frame, slot, status, made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return made;
 }
 
 /* Generated C and the register VM use these typed runtime entry points.
  * The immutable String is borrowed until slot initialization acquires it. */
-XRAY_API void xrt_native_iterator_rune_new(XrtManagedFrame *frame, size_t slot,
-    const XrtStringBacking *text, uint32_t source) {
-    XrtValueRoot *owner = native_frame_execution(frame, source);
+XRAY_API XrtManagedHeader *xrt_native_iterator_rune_new(const XrtStringBacking *text, uint32_t source) {
     XRT_PROVEN(xrt_backing_string_matches((const XrtManagedHeader *)text), "a rune iterator walks a String");
-    XrtManagedStatus status = native_iterator_ops(owner->managed);
+    XrtExec *exec = xrt_exec_current();
+    struct XrtNativeValues *values = native_values(exec, source);
+    xrt_exec_bridge(exec);
+    XrtManagedStatus status = native_iterator_ops(values);
     NativeIterator pending = {.input.runes = {.text = text}, .kind = ITERATOR_STRING_RUNES};
     const XrtManagedSlotConstruction init = {.initialize=iterator_initialize,.finish=iterator_finish,.context=&pending};
     XrtManagedHeader *made = NULL;
     if (status == XRT_MANAGED_OK)
-        status = xrt_managed_construct(owner->managed->iterator_ops, sizeof(NativeIterator), &init, &made);
-    status = xrt_managed_slot_deliver(frame, slot, status, made);
+        status = xrt_managed_construct(values->iterator_ops, sizeof(NativeIterator), &init, &made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return made;
 }
 
 static NativeIterator *native_iterator(XrtManagedHeader *owner, bool rune, uint32_t source) {
@@ -285,7 +286,7 @@ static void native_step_release(void *context) {
 }
 static const XrtIteratorProducer native_step_producer = {native_step_resume, native_step_release};
 
-XRAY_API void xrt_native_generator_scalars_new(XrtManagedFrame *frame, size_t slot, bool rune, XrtGeneratorStart start,
+XRAY_API XrtManagedHeader *xrt_native_generator_scalars_new(bool rune, XrtGeneratorStart start,
     const int64_t *arguments, uint32_t count, uint32_t source) {
     XRT_PROVEN(start && count <= XRT_GENERATOR_ARGUMENTS && (!count || arguments),
         "the LIR verifier bounds generator arguments");
@@ -293,10 +294,10 @@ XRAY_API void xrt_native_generator_scalars_new(XrtManagedFrame *frame, size_t sl
     producer->start = start;
     producer->count = count;
     if (count) memcpy(producer->arguments.scalars, arguments, (size_t)count * sizeof(*arguments));
-    xrt_native_iterator_producer_new(frame, slot, rune, &native_step_producer, producer, source);
+    return xrt_native_iterator_producer_new(rune, &native_step_producer, producer, source);
 }
 
-XRAY_API void xrt_native_generator_arguments_new(XrtManagedFrame *frame, size_t slot, bool rune,
+XRAY_API XrtManagedHeader *xrt_native_generator_arguments_new(bool rune,
     XrtNativeTaskOwnedStart start, const XrtTaskArgument *arguments, uint32_t count, uint32_t source) {
     XRT_PROVEN(start && count && count <= XRT_GENERATOR_ARGUMENTS && arguments,
         "the LIR verifier bounds generator arguments");
@@ -312,5 +313,5 @@ XRAY_API void xrt_native_generator_arguments_new(XrtManagedFrame *frame, size_t 
         }
         producer->arguments.typed[producer->retained++] = arguments[a];
     }
-    xrt_native_iterator_producer_new(frame, slot, rune, &native_step_producer, producer, source);
+    return xrt_native_iterator_producer_new(rune, &native_step_producer, producer, source);
 }

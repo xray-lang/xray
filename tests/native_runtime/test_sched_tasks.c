@@ -133,8 +133,8 @@ static int64_t map_range_index(uintptr_t environment, int64_t index) {
 
 static void exercise_map(void *context) {
     MapProbe *probe = context;
-    xrt_native_parallel_map_scalar(probe->frame, 0, XRT_BACKING_ARRAY_I64, -512, 1024, 2,
-        (XrtNativeScalarMapper){.i64=map_range_index}, (uintptr_t)probe, 1);
+    slot_keep(probe->frame, 0, xrt_native_parallel_map_scalar(XRT_BACKING_ARRAY_I64, -512, 1024, 2,
+        (XrtNativeScalarMapper){.i64=map_range_index}, (uintptr_t)probe, 1));
 }
 
 static void invalid_map_lane(void *context, uint32_t lane, int64_t start,
@@ -163,10 +163,11 @@ static void parallel_map(void *context) {
     XrtManagedHeader *owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && !owner);
 
-    CHECK(xrt_parallel_map_scalar(frame, 0, types, XRT_BACKING_ARRAY_I64, INT64_MAX, 2, 2, invalid_map_lane, NULL,
-        &failure) == XRT_MANAGED_OVERFLOW);
-    CHECK(xrt_parallel_map_scalar(frame, 0, types, XRT_BACKING_ARRAY_I64, 0, INT64_MAX, 2, invalid_map_lane, NULL,
-        &failure) == XRT_MANAGED_OVERFLOW);
+    XrtManagedHeader *refused = NULL;
+    CHECK(xrt_parallel_map_scalar(&refused, types, XRT_BACKING_ARRAY_I64, INT64_MAX, 2, 2, invalid_map_lane, NULL,
+        &failure) == XRT_MANAGED_OVERFLOW && !refused);
+    CHECK(xrt_parallel_map_scalar(&refused, types, XRT_BACKING_ARRAY_I64, 0, INT64_MAX, 2, invalid_map_lane, NULL,
+        &failure) == XRT_MANAGED_OVERFLOW && !refused);
 
     atomic_store(&probe.arrived, 0);
     probe.fail = false;
@@ -182,8 +183,8 @@ static void parallel_map(void *context) {
     }
     CHECK(xrt_managed_slot_drop(frame, 0) == XRT_MANAGED_OK);
 
-    xrt_native_parallel_map_scalar(frame, 0, XRT_BACKING_ARRAY_I64, 0, 0, 2,
-        (XrtNativeScalarMapper){.i64=map_range_index}, (uintptr_t)&probe, 1);
+    slot_keep(frame, 0, xrt_native_parallel_map_scalar(XRT_BACKING_ARRAY_I64, 0, 0, 2,
+        (XrtNativeScalarMapper){.i64=map_range_index}, (uintptr_t)&probe, 1));
     owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner &&
         !((const XrtArrayBacking *)owner)->length);
@@ -226,7 +227,7 @@ static void string_map_lane(const XrtFunction *body, XrtManagedFrame *frame, Xrt
 static void exercise_string_map(void *context) {
     StringMapProbe *probe = context;
     const XrtFunction body = {.entry=probe, .environment=(uintptr_t)probe};
-    xrt_native_parallel_map_string(probe->destination, 0, 3, 256, 2, body, string_map_lane, 1);
+    slot_keep(probe->destination, 0, xrt_native_parallel_map_string(3, 256, 2, body, string_map_lane, 1));
 }
 
 static void parallel_map_string(void *context) {

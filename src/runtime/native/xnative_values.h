@@ -59,7 +59,7 @@ XR_FUNC XrtManagedStatus xrt_native_net_conn_plan(const XrtValueImage *, uint32_
     const XrtValuePlan **empty);
 /* Private generated-C and register entry points for a never-throwing String cursor. */
 struct XrtStringBacking;
-XRAY_API void xrt_native_iterator_rune_new(XrtManagedFrame *, size_t, const struct XrtStringBacking *, uint32_t);
+XRAY_API XrtManagedHeader *xrt_native_iterator_rune_new(const struct XrtStringBacking *, uint32_t);
 XRAY_API bool xrt_native_iterator_rune_has_next(XrtManagedHeader *, uint32_t);
 XRAY_API uint64_t xrt_native_iterator_rune_next(XrtManagedHeader *, uint32_t);
 XRAY_API uint64_t xrt_native_iterator_rune_nth(XrtManagedHeader *, int64_t, uint32_t);
@@ -70,16 +70,16 @@ struct XrtPlanI64Dispatch;
  * may publish it after the batch joins. */
 typedef void (*XrtParallelMapLane)(void *context, uint32_t lane, int64_t start,
     uint64_t begin, uint64_t end, unsigned char *output);
-XR_FUNC XrtManagedStatus xrt_parallel_map_scalar(XrtManagedFrame *, size_t, const XrtBackingTypes *,
+XR_FUNC XrtManagedStatus xrt_parallel_map_scalar(XrtManagedHeader **empty, const XrtBackingTypes *,
     XrtBackingArrayKind, int64_t start, int64_t count, int64_t workers, XrtParallelMapLane, void *context,
     struct XrtExecutionFailure *empty_failure);
 /* Workers move owned Strings into disjoint, initially empty pending rows. */
-XR_FUNC XrtManagedStatus xrt_parallel_map_string(XrtManagedFrame *, size_t, const XrtBackingTypes *,
+XR_FUNC XrtManagedStatus xrt_parallel_map_string(XrtManagedHeader **empty, const XrtBackingTypes *,
     int64_t start, int64_t count, int64_t workers, XrtParallelMapLane, void *context,
     struct XrtExecutionFailure *empty_failure);
 typedef void (*XrtParallelPlanMapLane)(void *context, uint32_t lane, int64_t state,
     int64_t start, uint64_t begin, uint64_t end, unsigned char *output);
-XR_FUNC XrtManagedStatus xrt_parallel_plan_map_scalar(XrtManagedFrame *, size_t, const XrtBackingTypes *,
+XR_FUNC XrtManagedStatus xrt_parallel_plan_map_scalar(XrtManagedHeader **empty, const XrtBackingTypes *,
     XrtBackingArrayKind, const struct XrtPlanI64Dispatch *, int64_t start, XrtParallelPlanMapLane, void *context,
     struct XrtExecutionFailure *empty_failure);
 typedef struct XrtParallelMapRequest {

@@ -270,7 +270,7 @@ static XrtManagedStatus native_once_initialize(XrtManagedHeader *owner, void *da
     return XRT_MANAGED_OK;
 }
 
-XRAY_API void xrt_native_once_gate_new(XrtManagedFrame *frame, size_t slot, uint32_t source) {
+XRAY_API XrtManagedHeader *xrt_native_once_gate_new(uint32_t source) {
     NativeOnceInit init = {.source=source};
     XrtManagedStatus status = xrt_native_values_channel_i64(xrt_value_root_current(source), &init.types, &init.element);
     XrtRuntimeTypePlan *plan = NULL;
@@ -285,8 +285,8 @@ XRAY_API void xrt_native_once_gate_new(XrtManagedFrame *frame, size_t slot, uint
     }
     xrt_managed_ops_drop(ops);
     xrt_runtime_type_plan_drop(plan);
-    status = xrt_managed_slot_deliver(frame, slot, status, made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return made;
 }
 
 static void native_once_take(NativeOnceGate *gate, int64_t token) {

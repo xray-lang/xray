@@ -207,7 +207,7 @@ XR_UNUSED static bool stream_sources_match(XrtManagedHeader *const *sources, uin
 
 /* The stream's sender belongs to its pumps alone and the creator gets only
  * the receiver, so the stream ends once the last pump does. */
-static void stream_open(XrtManagedFrame *frame, size_t slot, int64_t capacity,
+static XrtManagedHeader *stream_open(int64_t capacity,
     XrtManagedHeader *const *sources, uint32_t count, bool iterator, uint32_t source) {
     XrtScheduler *s = xrt_execution_tasks();
     XRT_PROVEN(s && count && count <= XRT_STREAM_SOURCES && sources && stream_sources_match(sources, count, iterator),
@@ -230,16 +230,16 @@ static void stream_open(XrtManagedFrame *frame, size_t slot, int64_t capacity,
     if (status == XRT_MANAGED_OK) status = xrt_channel_stream_adopt(pair.receiver, s, handles, count);
     else for (uint32_t i = 0; i < spawned; ++i) (void)xrt_sched_unwind_release(s, handles[i]);
     xrt_managed_drop(pair.sender);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_replace(frame, slot, &pair.receiver);
-    if (pair.receiver) xrt_managed_drop(pair.receiver);
+    if (status != XRT_MANAGED_OK) xrt_managed_drop(pair.receiver);
     stream_check(status, source);
+    return pair.receiver;
 }
 
-XRAY_API void xrt_native_channel_produce_i64(XrtManagedFrame *frame, size_t slot, int64_t capacity,
-    XrtManagedHeader *iterator, uint32_t source) {
-    stream_open(frame, slot, capacity, &iterator, 1, true, source);
+XRAY_API XrtManagedHeader *xrt_native_channel_produce_i64(int64_t capacity, XrtManagedHeader *iterator,
+    uint32_t source) {
+    return stream_open(capacity, &iterator, 1, true, source);
 }
-XRAY_API void xrt_native_channel_merge_i64(XrtManagedFrame *frame, size_t slot,
-    XrtManagedHeader *const *receivers, uint32_t count, uint32_t source) {
-    stream_open(frame, slot, 0, receivers, count, false, source);
+XRAY_API XrtManagedHeader *xrt_native_channel_merge_i64(XrtManagedHeader *const *receivers, uint32_t count,
+    uint32_t source) {
+    return stream_open(0, receivers, count, false, source);
 }

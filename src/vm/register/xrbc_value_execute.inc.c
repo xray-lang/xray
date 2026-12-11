@@ -2773,8 +2773,10 @@ static void rbc_value_iterator(XrRbcStack *stack, RbcValueActivation *activation
         const XrtStringBacking *text = NULL;
         XrtManagedStatus status = rbc_value_string_borrow(activation, access.source, &text);
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-        xrt_native_iterator_rune_new(activation->frame,
-            rbc_value_home(activation->code, access.result)->first_owner, text, source);
+        XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations,
+            rbc_value_home(activation->code, access.result)->first_owner);
+        XR_CHECK(home, "a rune Iterator lands in a frame home");
+        xrt_managed_home_store(home, xrt_native_iterator_rune_new(text, source));
         return;
     }
     if (access.operation == XR_RBC_VALUE_GENERATOR_NEW) {
@@ -2826,19 +2828,21 @@ static XrtManagedHeader *rbc_value_stream_source(RbcValueActivation *activation,
 /* The runtime starts the pumps; the sources stay borrowed by this frame. */
 static void rbc_value_stream(XrRbcStack *stack, RbcValueActivation *activation, XrRbcValueAccess access,
     uint32_t source) {
-    size_t slot = rbc_value_home(activation->code, access.result)->first_owner;
+    XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations,
+        rbc_value_home(activation->code, access.result)->first_owner);
+    XR_CHECK(home, "a stream receiver lands in a frame home");
     if (access.operation == XR_RBC_VALUE_CHANNEL_PRODUCE) {
         int64_t capacity;
         memcpy(&capacity, &rbc_value_register(stack, activation, access.source)->bits, sizeof(capacity));
-        xrt_native_channel_produce_i64(activation->frame, slot, capacity,
-            rbc_value_stream_source(activation, access.other, source), source);
+        xrt_managed_home_store(home, xrt_native_channel_produce_i64(capacity,
+            rbc_value_stream_source(activation, access.other, source), source));
         return;
     }
     XrtManagedHeader *receivers[XRT_STREAM_SOURCES];
     if (access.count > XRT_STREAM_SOURCES) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     const uint32_t *values = rbc_value_arguments(activation->code, access);
     for (uint32_t p = 0; p < access.count; ++p) receivers[p] = rbc_value_stream_source(activation, values[p], source);
-    xrt_native_channel_merge_i64(activation->frame, slot, receivers, access.count, source);
+    xrt_managed_home_store(home, xrt_native_channel_merge_i64(receivers, access.count, source));
 }
 
 static XrtManagedStatus rbc_value_atomic(const XrRbcModule *module, XrRbcStack *stack,
@@ -3755,8 +3759,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         xrt_native_process_exit(xr_rbc_signed(code->bits));
     }
     case XR_RBC_VALUE_HOST_ONCE_GATE: {
-        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-        xrt_native_once_gate_new(activation->frame, home->first_owner, source);
+        XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations,
+            rbc_value_home(activation->code, access.result)->first_owner);
+        if (!home) return XR_RBC_INVALID;
+        xrt_managed_home_store(home, xrt_native_once_gate_new(source));
         break;
     }
     case XR_RBC_VALUE_HOST_ONCE_ACQUIRE: {
