@@ -35,7 +35,8 @@ def main() -> None:
              "range_fill", "panic_range_negative", "panic_range_reversed", "panic_range_end",
              "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
              "array_move_parameter", "panic_array_move_parameter_bounds",
-             "callable_local_class_ref", "class_local_ref", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
+             "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_cancel",
+             "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
              "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
              "array_enum_matrix",
@@ -139,6 +140,7 @@ def main() -> None:
     }
 
     lower_refusals = {
+        "reject_class_local_ref_yield_helper": b"Class ref requires an ordinary synchronous direct entry",
         "reject_mutual_array_sum": b"recursive enum payload requires an indirect value plan",
         "reject_class_mutable_bool_array_field": b"record field has no canonical physical carrier",
         "reject_array_move_return": b"Array move without one local Cell initializer",
@@ -198,6 +200,9 @@ def main() -> None:
         if name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative"):
             diagnostic = b"[Uncaught Panic] E0422:"
             panic_location = b""
+        elif name == "panic_class_local_ref_yield":
+            diagnostic = b"[Uncaught Panic] E0420: division by zero"
+            panic_location = b""
         elif name.startswith("panic_map_"):
             diagnostic = b"[Uncaught Panic] E0431:"
             panic_location = b""
@@ -230,6 +235,12 @@ def main() -> None:
             transfers = 2 if name == "array_move_parameter" else 1
             assert generated_text.count("xrt_managed_slot_take(") == transfers, name
             assert generated_text.count("xrt_managed_slot_adopt(") == transfers, name
+        if name == "class_local_ref_yield":
+            assert "xrt_managed_frame_park(" in generated_text and "xrt_managed_frame_resume(" in generated_text
+            assert "xrt_managed_frame_discard(&frame->owned)" in generated_text
+            assert re.search(r"->s\d+\(\w+\.environment, \(XrtPlace\)\{\.frame=xrl_frame, \.slot=\d+", generated_text)
+            frames = re.findall(r"typedef struct \{ uint32_t pc;([^{}]*)\} XrlTaskFrame\d+;", generated_text)
+            assert frames and all("XrtPlace" not in fields for fields in frames)
         if name in ("class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds"):
             assert re.search(r"\bXrtPlace p\d+\b", generated_text), name
             assert ".external=&xrl_array_binding" in generated_text, name

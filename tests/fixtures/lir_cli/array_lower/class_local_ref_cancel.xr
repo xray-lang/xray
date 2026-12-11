@@ -1,0 +1,30 @@
+import time
+
+final class Connection {
+    number: i64
+    init(number: i64) { this.number = number }
+}
+
+fn replace(conn: ref Connection) { conn = Connection(7) }
+
+fn wait(signal: Atomic<bool>) -> i64 {
+    var local = Connection(1)
+    const previous = local
+    replace(ref local)
+    signal.store(true)
+    time.sleep(30000)
+    return local.number + previous.number
+}
+
+fn run() {
+    var signal = Atomic<bool>(false)
+    var child = go wait(signal)
+    while (!signal.load()) { Task.yieldNow() }
+    time.sleep(20)
+    child.cancel()
+    match (child.awaitResult()) {
+        TaskResult.Cancelled => print("cancelled"),
+        _ => print("unexpected"),
+    }
+}
+run()

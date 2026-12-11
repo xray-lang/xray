@@ -983,10 +983,11 @@ static void c_task_frame(LirC *c) {
         /* A local cell has a real slot in this activation, which can be
          * reconstructed from the same frame after reattaching it. */
         bool local_array_cell = type == XR_LIR_ARRAY_CELL && binding == XR_LIR_HOME_BINDING_LOCAL;
+        bool local_class_cell = binding == XR_LIR_HOME_BINDING_LOCAL && xr_lir_class_ref_payload(c->request->module, type);
         bool aggregate_home = aggregate && !owners && c->homes &&
             (c->homes->values[id].owner_count || c->homes->values[id].value_home) &&
             !c->homes->values[id].parameter && !c->homes->values[id].landing && c->homes->values[id].offset != SIZE_MAX;
-        if (c->task_live[id].spilled && (local_array_cell || aggregate_home)) {
+        if (c->task_live[id].spilled && (local_array_cell || local_class_cell || aggregate_home)) {
             c->task_live[id].parked_aggregate = true;
             c->task_parks_aggregates = true;
             continue;
@@ -1015,7 +1016,7 @@ static void c_task_frame(LirC *c) {
         bool entry_optional = direct_read && !c->task_live[id].spilled && f->values[id - 1].parameter &&
             !f->values[id - 1].block && xr_lir_optional_class_reference(c->request->module, type);
         bool scalar = (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
-        if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_home && !local_pipe_row && !optional_i64 &&
+        if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_class_cell && !local_home && !local_pipe_row && !optional_i64 &&
             !c_step_i64_pair(c->request->module,type) &&
             !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only &&
             !local_error && !state && !managed_leaf && !active_array_ref && !entry_optional && type != XR_LIR_TASK_GROUP &&
