@@ -613,11 +613,11 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
     return !directory_closed;
 }
 
-static bool lir_class_bool_cleanup_chain(const XrLirModule *m, uint32_t owner, uint32_t frontier) {
+static bool lir_class_release_chain(const XrLirModule *m, uint32_t owner, uint32_t frontier, bool allow_counted) {
     uint32_t remaining = m->functions[owner - 1].block_count;
     while (frontier) {
         const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, frontier);
-        if (!remaining-- || !registration || !xr_lir_class_guard_cleanup(m, frontier, false, NULL)) return false;
+        if (!remaining-- || !registration || !xr_lir_class_guard_cleanup(m, frontier, allow_counted, NULL)) return false;
         frontier = registration->frontier;
     }
     return true;
@@ -1450,7 +1450,8 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
                     XrLirType type = f->values[fault->arguments[a] - 1].type;
                     if (!xr_lir_class_payload(m, type, NULL)) continue;
                     if (class_owner || !f->parameter_count || f->parameter_types[0] != type ||
-                        lir_consumed_formal(f, f->parameters[0]) || !lir_class_bool_cleanup_chain(m, owner, from))
+                        lir_consumed_formal(f, f->parameters[0]) ||
+                        !lir_class_release_chain(m, owner, from, probe->op == XR_LIR_SLEEP_GUARD))
                         return false;
                     class_owner = true;
                 }
@@ -1561,7 +1562,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             }
             if ((term->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || term->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
                  term->op == XR_LIR_CHECKED_DIRECT_CALL || term->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) &&
-                !lir_class_bool_cleanup_chain(m, owner, from))
+                !lir_class_release_chain(m, owner, from, false))
                 return false;
             if (!from || remaining != from ||
                 !lir_cleanup_one_predecessor(g, term->edges[0].target - 1) ||

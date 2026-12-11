@@ -1451,9 +1451,9 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
     return true;
 }
 
-static LowerGuardOwners lower_class_cleanup_owners(const LowerFunction *f, uint32_t block) {
+static LowerGuardOwners lower_class_cleanup_owners(const LowerFunction *f, uint32_t block, bool allow_counted) {
     uint32_t frontier = f->source->blocks[block].frontier;
-    if (!frontier || !lower_class_bool_cleanup_chain(f->owner, f->source, frontier)) return (LowerGuardOwners){0};
+    if (!frontier || !lower_class_release_chain(f->owner, f->source, frontier, allow_counted)) return (LowerGuardOwners){0};
     return (LowerGuardOwners){.class_receiver=f->values[0].id,
         .class_parameter_type=lower_type(f->owner, f->source->parameters[0])};
 }
@@ -1472,7 +1472,7 @@ static bool lower_cleanup_guard_edge(LowerFunction *f, uint32_t b, const XrXirIn
         probe.operand_count = receive ? 1 : 2;
         failure = XR_LIR_CHANNEL_SEND_RAISE;
     }
-    LowerGuardOwners owners = channel ? (LowerGuardOwners){0} : lower_class_cleanup_owners(f, b);
+    LowerGuardOwners owners = channel ? (LowerGuardOwners){0} : lower_class_cleanup_owners(f, b, false);
     bool ok = lower_guard_owners(f, f->blocks[b], &owners) &&
         lower_guard_split(f,b,&probe,failure,&owners,true);
     xr_free(owners.types);

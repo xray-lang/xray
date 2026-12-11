@@ -11,6 +11,14 @@
       "xrt_native_call_i64_field(": 1
     }
   },
+  "counted_sleep": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "cancelled\n1\n0\n",
+    "stderr": ""
+  },
   "release_on_failure": {
     "exit": 0,
     "set_env": {
