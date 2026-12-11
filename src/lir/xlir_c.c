@@ -1258,72 +1258,7 @@ static void c_path(LirC *c, const XrLirSource *source) {
     }
     c_text(c, "\"");
 }
-/* The order a function's blocks appear in the C output: reverse postorder
- * from the entry, visiting each terminator's edges last to first so that
- * the first edge's target, the taken side of a branch and so the body of a
- * loop, directly follows its block; unreachable blocks follow in ID order.
- * A C compiler that keeps source order, as MSVC largely does, then takes one
- * jump per iteration of a loop, its back edge, instead of one per block.
- * The result holds block ordinals, followed by working storage. */
-static uint32_t *c_block_layout(LirC *c) {
-    const XrLirModule *m = c->request->module;
-    uint32_t n = c->view.block_count;
-    void *storage = NULL;
-    if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, (size_t)n * 4, sizeof(uint32_t), &storage))) {
-        xr_compile_resources_free(storage);
-        return NULL;
-    }
-    uint32_t *order = storage, *stack = order + n, *next = stack + n, *seen = next + n;
-    uint32_t count = 0, depth = 0;
-    stack[depth++] = c->view.entry - 1;
-    seen[c->view.entry - 1] = 1;
-    while (depth) {
-        uint32_t b = stack[depth - 1];
-        XrLirBlock block;
-        XrLirBlockView view;
-        xr_lir_block_at(m, c->function, b, &block);
-        xr_lir_block_view(m, block, &view);
-        XrLirInstructionView term;
-        xr_lir_instruction_view(m, block, view.instruction_count - 1, &term);
-        if (next[b] < term.edge_count) {
-            uint32_t target = term.edges[term.edge_count - 1 - next[b]++].target - 1;
-            if (!seen[target]) { seen[target] = 1; stack[depth++] = target; }
-            continue;
-        }
-        --depth;
-        order[count++] = b;
-    }
-    for (uint32_t i = 0; i < count / 2; ++i) {
-        uint32_t swap = order[i]; order[i] = order[count - 1 - i]; order[count - 1 - i] = swap;
-    }
-    for (uint32_t b = 0; b < n; ++b)
-        if (!seen[b]) order[count++] = b;
-    return order;
-}
-/* Blocks are emitted in ID order, which the home and location cursors
- * follow, and each block's text is self-contained: a label, its statements
- * and its terminator. Rearranging the finished texts changes only their
- * position. */
-static void c_block_reorder(LirC *c, const uint32_t *order, const size_t *starts) {
-    uint32_t n = c->view.block_count;
-    size_t total = starts[n] - starts[0];
-    void *storage = NULL;
-    if (!total) return;
-    if (!c_resource(c, xr_compile_resources_alloc(c->request->resources, total, &storage))) {
-        xr_compile_resources_free(storage);
-        return;
-    }
-    char *copy = storage;
-    size_t at = 0;
-    for (uint32_t k = 0; k < n; ++k) {
-        size_t length = starts[order[k] + 1] - starts[order[k]];
-        memcpy(copy + at, c->text + starts[order[k]], length);
-        at += length;
-    }
-    XR_DCHECK(at == total, "the layout places every block once");
-    memcpy(c->text + starts[0], copy, total);
-    xr_compile_resources_free(copy);
-}
+#include "xlir_c_layout.inc.c"
 static void c_locations(LirC *c) {
     if (!c->runtime)
         return;

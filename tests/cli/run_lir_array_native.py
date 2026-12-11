@@ -260,6 +260,13 @@ def main() -> None:
                 r"^(?:static|XRL_STEP_BODY) [^\n]* xrl_\w+\([^\n]*\) \{\n(.*?)^}", generated_text,
                 re.MULTILINE | re.DOTALL) if "const XrtArrayBacking *array" in body]
             assert sorted(checks) == [0, 0, 0, 2], checks
+            # Each loop's test, a length read and a comparison, is repeated
+            # at its back edge, so the loop tests at its bottom instead of
+            # jumping back to a test at its top.
+            tests = [re.findall(r"^    if \((v\d+ <=? v\d+)\) \{$", body, re.MULTILINE) for body in re.findall(
+                r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL)]
+            loops = [test for found in tests for test in found]
+            assert len(loops) == 12 and all(found.count(test) == 2 for found in tests for test in found), tests
         if name == "held_entry_unshare":
             # Per function: entry checks, writes that keep a runtime update,
             # and the branches the entry check evaluates. The loops that write
