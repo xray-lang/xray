@@ -1,5 +1,5 @@
-// A thread reads every ContextKey's default, even when spawned inside a
-// binding. Nothing joins it: the end of the program waits for it.
+// A thread inherits the bindings in force where it is spawned.
+// Nothing joins it: the end of the program waits for it.
 import sys
 
 const trace = ContextKey<i64>(7)

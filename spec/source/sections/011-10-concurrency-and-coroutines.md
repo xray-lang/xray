@@ -534,7 +534,7 @@ KeyPath ::= Identifier ('.' Identifier)?
 - **求值与生效**：条目从左到右在外层上下文中全部求值，任一项失败时照常传播，一个绑定都不生效；全部成功后一起生效，所以 `provide (a: 10, b: a.get())` 中 `b` 得到 `a` 在外层的值。
 - **块内与离开**：块内的调用与块内启动的任务读到这些值；块内 `return`、`break`、`continue`、`try`、`defer` 照常，块内的 `go` 仍属于外层 `scope`。离开块（包括展开）时恢复进入前的上下文，嵌套的 `provide` 只影响内层块。
 - **读取**：`k.get()`，没有绑定时得到默认值。绑定不可修改，没有 `set`；按请求累计的可变状态，绑定一个可变的 Sendable 对象。`ContextKey` 没有字符串显示，读值须写 `k.get()`。
-- **继承**：`go`（含各选项）与 `scope` 成员在启动时复制当前绑定；之后父任务重新绑定不影响已经启动的子任务。
+- **继承**：`go`（含各选项）、`scope` 成员与 `sys.Thread.spawn` 在启动时复制当前绑定；之后父方重新绑定不影响已经启动的子方。
 - `sys.ThreadLocal` 跟着线程走，用于 `sys.Thread` 与运行时组件；跟着任务走的上下文用 `ContextKey`。
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
@@ -1089,7 +1089,7 @@ KeyPath ::= Identifier ('.' Identifier)?
 - **Evaluation**: entries are evaluated left to right in the outer context. If any fails, the error propagates as usual and no binding takes effect; after all succeed they take effect together, so in `provide (a: 10, b: a.get())`, `b` receives the outer value of `a`.
 - **Inside and leaving the block**: calls inside the block and tasks started inside it read these values; `return`, `break`, `continue`, `try` and `defer` behave as usual, and a `go` in the block still belongs to the enclosing `scope`. Leaving the block, including by unwinding, restores the context in effect on entry, and a nested `provide` affects only its inner block.
 - **Reading**: `k.get()` gives the default when no binding is in effect. Bindings cannot be modified and there is no `set`; for mutable per-request state, bind a mutable Sendable object. A `ContextKey` has no string display; read the value with `k.get()`.
-- **Inheritance**: `go` (with any options) and `scope` members copy the current bindings when they start; a later rebinding in the parent does not affect children already started.
+- **Inheritance**: `go` (with any options), `scope` members and `sys.Thread.spawn` copy the current bindings when they start; a later rebinding in the parent does not affect children already started.
 - `sys.ThreadLocal` travels with the thread and serves `sys.Thread` and runtime components; context that travels with the task uses `ContextKey`.
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->

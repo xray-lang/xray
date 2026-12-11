@@ -386,7 +386,7 @@ print(len(empty))           // 0
 
 ### 14.18 线程与同步 handle
 
-`Thread<T>` 是 prelude handle 类型，公开 `done` 属性与 `join()` 方法。导入 `sys` 后，用 `sys.Thread.spawn(body)` 启动 OS 线程；与 `go` 相同，body 是无参数的函数值或一次直接调用，只能捕获任务可以捕获的值。body 在自己的线程上运行到结束：不得挂起，也不得抛出错误，并且读取每个 `ContextKey` 的默认值而不是启动方的绑定。`join()` 阻塞而不挂起，因此 `defer` 与不得挂起的代码都可以 join；它返回 body 结果的副本，重新抛出 body 的 panic，并且可以重复调用。Thread 不能被 await，也没有 detach：程序结束时会等待所有线程。`CountdownLatch`、`EventCount`、`ResultGroup`、`Semaphore`、`WorkQueue` 等类型从 `sync` 模块导入；`Logger` 从 `log` 模块导入；连接与监听器类型从 `net` 模块导入。
+`Thread<T>` 是 prelude handle 类型，公开 `done` 属性与 `join()` 方法。导入 `sys` 后，用 `sys.Thread.spawn(body)` 启动 OS 线程；与 `go` 相同，body 是无参数的函数值或一次直接调用，只能捕获任务可以捕获的值。body 在自己的线程上运行到结束：不得挂起，也不得抛出错误；它与任务一样继承启动处的 `ContextKey` 绑定。`join()` 阻塞而不挂起，因此 `defer` 与不得挂起的代码都可以 join；它返回 body 结果的副本，重新抛出 body 的 panic，并且可以重复调用。Thread 不能被 await，也没有 detach：程序结束时会等待所有线程。`CountdownLatch`、`EventCount`、`ResultGroup`、`Semaphore`、`WorkQueue` 等类型从 `sync` 模块导入；`Logger` 从 `log` 模块导入；连接与监听器类型从 `net` 模块导入。
 
 ### 14.19 `Atomic<T>` 方法
 
@@ -790,7 +790,7 @@ The four terminal outcomes of `TaskResult<T, E>` are `Success(T)`, `Error(E)`, `
 
 ### 14.18 Thread and Synchronization Handles
 
-`Thread<T>` is a prelude handle type with the `done` field and the `join()` method. After importing `sys`, start an OS thread with `sys.Thread.spawn(body)`; as with `go`, the body is a function value with no parameters or a direct call, and it captures only what a task may. The body runs on a thread of its own to its end: it may neither suspend nor throw, and it reads every `ContextKey` default rather than the spawner's bindings. `join()` blocks without suspending, so a `defer` or code that must not suspend may join; it returns a copy of the body's result, raises the body's panic, and may be called again. A Thread is not awaited and is never detached: the end of the program waits for every thread. Import `CountdownLatch`, `EventCount`, `ResultGroup`, `Semaphore`, and `WorkQueue` from `sync`; import `Logger` from `log`; and import connection and listener types from `net`.
+`Thread<T>` is a prelude handle type with the `done` field and the `join()` method. After importing `sys`, start an OS thread with `sys.Thread.spawn(body)`; as with `go`, the body is a function value with no parameters or a direct call, and it captures only what a task may. The body runs on a thread of its own to its end: it may neither suspend nor throw, and like a task it inherits the `ContextKey` bindings in force where it is spawned. `join()` blocks without suspending, so a `defer` or code that must not suspend may join; it returns a copy of the body's result, raises the body's panic, and may be called again. A Thread is not awaited and is never detached: the end of the program waits for every thread. Import `CountdownLatch`, `EventCount`, `ResultGroup`, `Semaphore`, and `WorkQueue` from `sync`; import `Logger` from `log`; and import connection and listener types from `net`.
 
 ### 14.19 `Atomic<T>` Methods
 

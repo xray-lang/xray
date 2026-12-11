@@ -123,7 +123,7 @@
   },
   "task_local": {
     "exit": 0,
-    "stdout": "19\n7\n",
+    "stdout": "19\n19\n",
     "stderr": ""
   },
   "template_join": {
@@ -142,6 +142,16 @@
   "unsafe_join": {
     "exit": 0,
     "stdout": "42\n",
+    "stderr": ""
+  },
+  "task_local_provide_in_body": {
+    "exit": 0,
+    "stdout": "19 req-7\n42 req-7\n19 req-7\n",
+    "stderr": ""
+  },
+  "task_local_nested_thread": {
+    "exit": 0,
+    "stdout": "outer 19 root\ninner 19 nested\n",
     "stderr": ""
   }
 }

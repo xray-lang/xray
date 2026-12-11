@@ -28,7 +28,7 @@
 6. 同步类型自身的 unsafe 实现须有独立审计 owner；“原语可信”不等于任意泛型实参可信。
 7. go 的参数与捕获必须 Sendable；禁止捕获 var。scope 缩短生命周期不能免除并发安全条件。
 8. sendable fn 只能安全捕获 Sendable 值；可转换为普通 fn，反向转换不得靠运行时猜测。
-9. 跨任务边界不要求唯一性证据（2026-11-13 决定，[决策记录](../../../../xray-docs/analysis/313-decision-cross-task-boundary-2026-11-13-cn.md)）。引用计数分本地带与共享带，本地带对象只被一个任务可达。值在 `go` 实参与捕获、Channel 发送、Task／scope 结果、存入同步句柄、模块 const 发布、`provide` 为 ContextKey 提供的值等提升点由发布方提升到共享带，遇到已共享的对象即停。共享带的对象不写：值类型对象需要独占修改时，计数为 −1 先降回本地带，否则写时复制。实现可以对不含身份的值改用复制，身份类型必须共享。
+9. 跨任务边界不要求唯一性证据（2026-11-13 决定，[决策记录](../../../../xray-docs/analysis/313-decision-cross-task-boundary-2026-11-13-cn.md)）。引用计数分本地带与共享带，本地带对象只被一个任务可达。值在 `go` 实参与捕获、Channel 发送、Task／scope 结果、存入同步句柄、模块 const 发布、`provide` 为 ContextKey 提供的值、继承到另一条 OS 线程的绑定等提升点由发布方提升到共享带，遇到已共享的对象即停。共享带的对象不写：值类型对象需要独占修改时，计数为 −1 先降回本地带，否则写时复制。实现可以对不含身份的值改用复制，身份类型必须共享。
 10. `Mutex<T>` 只有 `lock<U>(body: fn(ref T) -> U) -> U` 与 `tryLock<U>(body: fn(ref T) -> U) -> U?`；`RwLock<T>` 有 `read<U>(body: fn(T) -> U) -> U` 与 `write<U>(body: fn(ref T) -> U) -> U`；两者删除 `replace`。body 是不逃逸参数，原地修改槽里的值，不标记中毒（2026-11-13 决定，[决策记录](../../../../xray-docs/analysis/313-decision-mutex-in-place-2026-11-13-cn.md)）。
 
 ### 2.3 noncopyable、move 与析构责任

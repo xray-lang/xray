@@ -42,6 +42,17 @@ static void binding_clear(XrtScheduler *scheduler,XrtTaskBinding **head) {
     *head=NULL;
     binding_release(scheduler,binding);
 }
+/* Shares every key and value of a chain before a child on another OS thread
+ * may read or drop them. With several workers each push already did. */
+static XrtManagedStatus binding_publish(XrtScheduler *scheduler,XrtTaskBinding *binding) {
+    if (!binding || scheduler->requested_workers > 1) return XRT_MANAGED_OK;
+    XrtManagedPublication publication={.billing=scheduler->billing};
+    for (;binding;binding=binding->previous) {
+        (void)xrt_managed_publication_add(&publication,binding->key);
+        (void)xrt_managed_publication_add(&publication,binding->box);
+    }
+    return xrt_managed_publication_commit(&publication);
+}
 XR_FUNC XrtManagedHeader *xrt_sched_binding_lookup(XrtScheduler *scheduler,XrtManagedHeader *key) {
     for (XrtTaskBinding *p=scheduler?*binding_head(scheduler,xrt_task_current(scheduler)):NULL;p;p=p->previous)
         if (p->key==key) return p->box;
