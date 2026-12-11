@@ -2,6 +2,35 @@
 
 import http
 import { Headers, HttpError, urlEncode, urlDecode, responseText } from http
+import { QueryParams } from url
+
+struct BodyWithExtraFields {
+    id: i64
+}
+
+@test
+fn test_json_with_rest_body_bytes() {
+    const data = "{\"id\":7,\"extra\":true}".copyBytes()
+    const request = http.HttpRequest(http.HttpMethod.get(), "/", QueryParams(), Headers(),
+        data, len(data), Map<string, string>())
+    const response = http.HttpResponse(http.HttpVersion.Http1, 200, "OK", Headers(), data)
+    const req = try! request.jsonWithRest<BodyWithExtraFields>()
+    const res = try! response.jsonWithRest<BodyWithExtraFields>()
+    assertEqual(req.value.id, 7)
+    assertEqual(res.value.id, 7)
+    assertEqual(try! JSON.stringify(req.rest), "{\"extra\":true}")
+    assertEqual(try! JSON.stringify(res.rest), "{\"extra\":true}")
+
+    const invalid: Array<u8> = [255]
+    request.body = invalid
+    response.body = invalid
+    var rejected = 0
+    try { request.jsonWithRest<BodyWithExtraFields>() }
+    catch (e: JSON.ParseError) { if (e == JSON.ParseError.InvalidSyntax) { rejected += 1 } }
+    try { response.jsonWithRest<BodyWithExtraFields>() }
+    catch (e: JSON.ParseError) { if (e == JSON.ParseError.InvalidSyntax) { rejected += 1 } }
+    assertEqual(rejected, 2)
+}
 
 @test
 fn test_http_length_bounds() {

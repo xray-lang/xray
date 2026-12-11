@@ -1671,8 +1671,9 @@ export class HttpRequest {
         return JSON.parseValue(text)
     }
 
-    jsonWithRest<T: JSON.Decodable>() -> JSON.WithRest<T> {
-        return JSON.parseWithRest<T>(this.text())
+    jsonWithRest<T: JSON.Decodable>() throws(JSON.ParseError) -> JSON.WithRest<T> {
+        const text = jsonBodyText(this.body)
+        return JSON.parseWithRest<T>(text)
     }
 }
 
@@ -1718,8 +1719,9 @@ export class HttpResponse {
         return JSON.parseValue(text)
     }
 
-    jsonWithRest<T: JSON.Decodable>() -> JSON.WithRest<T> {
-        return JSON.parseWithRest<T>(this.text())
+    jsonWithRest<T: JSON.Decodable>() throws(JSON.ParseError) -> JSON.WithRest<T> {
+        const text = jsonBodyText(this.body)
+        return JSON.parseWithRest<T>(text)
     }
 }
 
