@@ -1304,6 +1304,7 @@ static XrRbcStatus xr_rbc_prepare_state(XrRbcExecution *execution, bool inject,
 
 typedef struct RbcPrepareRequest {
     const XrtValueRoot *monitoring_parent;
+    XrtValueRoot *main_task_parent;
     int64_t worker_execution_id;
     const XrtBillingOwner *session_monitoring_billing;
     const XrRbcModule *module;
@@ -1436,7 +1437,14 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     module = execution->module;
     execution->values.worker_execution_id = request->worker_execution_id;
     XrtManagedStatus monitor = XRT_MANAGED_OK;
-    if (request->monitoring_parent) {
+    if (request->main_task_parent) {
+        /* Root-affine tasks share the entry runner's allocation budget.
+         * Their value caches, owned frames and unwind chains remain private. */
+        XrtBillingOwner *billing = NULL;
+        monitor = xrt_native_values_prepare(request->main_task_parent, &billing);
+        if (monitor == XRT_MANAGED_OK)
+            monitor = xrt_native_values_prepare_shared_billing(&execution->values, billing);
+    } else if (request->monitoring_parent) {
         monitor = xrt_native_values_prepare_child(&execution->values, request->monitoring_parent);
     } else if (request->session_monitoring_billing) {
         monitor = xrt_native_values_prepare_in_domain(&execution->values, request->session_monitoring_billing);
@@ -2573,12 +2581,14 @@ static XrtTaskStep rbc_worker_step(XrRbcExecution *child, const XrtTaskResult *d
 static XrtTaskStep xr_rbc_task_start(void *context, uint32_t worker, const int64_t *arguments, uint32_t count) {
     XrRbcExecution *owner = context, *child = NULL;
     XrtScheduler *scheduler = xrt_execution_tasks();
+    bool main_task = xrt_native_task_is_main();
     uint64_t bits[XR_RBC_REGISTER_PARAMETER_MAX];
     for (uint32_t a = 0; a < count; ++a) memcpy(&bits[a], &arguments[a], sizeof(bits[a]));
     RbcPrepareRequest request = {.module=owner->module, .entry=worker, .arguments=bits,
         .direct_task=true, .argument_count=count, .locations=owner->pending->locations,
         .shared_layout=owner->task_state ? owner->layout : NULL,
-        .shared_state=xrt_native_task_is_main() ? owner->task_state : xrt_module_worker_view(owner->task_state),
+        .shared_state=main_task ? owner->task_state : xrt_module_worker_view(owner->task_state),
+        .main_task_parent=main_task ? scheduler->values : NULL,
         .literals=xrt_native_values_literals(scheduler->values), .monitoring_parent=scheduler->values,
         .worker_execution_id=scheduler->execution_id};
     XrRbcStatus prepared = rbc_prepare(&request, &child);
@@ -2724,9 +2734,11 @@ static XrtTaskStep rbc_start_owned_worker(void *context) {
     RbcTaskArguments *args = context;
     XrRbcExecution *root = args->root, *child = NULL;
     XrtScheduler *scheduler = xrt_execution_tasks();
+    bool main_task = xrt_native_task_is_main();
     RbcPrepareRequest request = {.module=root->module, .entry=args->worker, .argument_count=args->count,
         .task_arguments=args, .locations=root->pending->locations, .shared_layout=root->task_state ? root->layout : NULL,
-        .shared_state=xrt_native_task_is_main() ? root->task_state : xrt_module_worker_view(root->task_state),
+        .shared_state=main_task ? root->task_state : xrt_module_worker_view(root->task_state),
+        .main_task_parent=main_task ? scheduler->values : NULL,
         .literals=xrt_native_values_literals(scheduler->values), .monitoring_parent=scheduler->values,
         .worker_execution_id=scheduler->execution_id};
     XrRbcStatus status = rbc_prepare(&request, &child);

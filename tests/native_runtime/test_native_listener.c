@@ -8,6 +8,7 @@
 #include "os/os_thread.h"
 #include "os/os_time.h"
 #include "runtime/native/xnative_connect.h"
+#include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_net_listener.h"
 #include "runtime/native/xnative_net_read.h"
@@ -779,10 +780,11 @@ typedef struct NetDomainProbe {
     XrtScheduler *origin_scheduler;
     XrtValueRoot *origin_values;
     bool shared_billing;
+    XrtManagedHeader *other_bytes;
 } NetDomainProbe;
 
 static void reject_foreign_net_input(void *context) {
-    const NetDomainProbe *foreign = context;
+    NetDomainProbe *foreign = context;
     XrtBillingOwner *billing = NULL;
     CHECK(xrt_sched_init(xrt_execution_tasks()) == XRT_MANAGED_OK);
     CHECK(xrt_native_values_prepare(xrt_value_root_current(1), &billing) == XRT_MANAGED_OK);
@@ -807,6 +809,20 @@ static void reject_foreign_net_input(void *context) {
     const XrtNativeTcpReadCall read = {.connection=foreign->connection,.maximum=1,.deadline_ms=xr_time_monotonic_ms()+1000};
     CHECK(xrt_net_tcp_read_begin(&reading, &read, foreign->connection_plan, 1) == XRT_MANAGED_ARGUMENT);
     CHECK(!reading.request && !reading.ready && !reading.rejected_limit);
+    const XrtBackingTypes *types = NULL;
+    CHECK(xrt_native_values_backings(xrt_value_root_current(1), &types) == XRT_MANAGED_OK);
+    const uint8_t octet = 41;
+    CHECK(xrt_array_backing_u8_create(frame, 0, types, &octet, 1, 1) == XRT_MANAGED_OK);
+    XrtManagedHeader *bytes = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 0, &bytes) == XRT_MANAGED_OK && bytes);
+    XrtNetWriteInput capture = {0};
+    CHECK(xrt_net_write_capture(&capture, foreign->connection, bytes,
+        foreign->connection_plan, 1) == XRT_MANAGED_ARGUMENT);
+    CHECK(!capture.bytes && !capture.poller && xr_signed_rc_read(&bytes->references) == 1);
+    if (!foreign->shared_billing) {
+        CHECK(!foreign->other_bytes && xrt_managed_retain(bytes));
+        foreign->other_bytes = bytes;
+    }
     CHECK(xrt_billing_finalizer_count(billing) == owned_finalizers);
     xrt_managed_ops_drop(local_result.ops);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
@@ -843,6 +859,17 @@ static void published_resources_stay_in_execution(void *context) {
     XrtExecutionFailure failure = {0};
     CHECK(xrt_run_embedded_owned(locations, &failure, reject_foreign_net_input, &resources,
         &other) == XRT_EXECUTION_COMPLETED && xrt_value_root_empty(&other));
+    CHECK(resources.other_bytes && resources.other_bytes->ops->billing != billing);
+    if (origin) {
+        /* Return a valid byte owner to the local socket's execution. Its
+         * independent budget cannot authorize a write, even at positive RC. */
+        XrtNetWriteInput capture = {0};
+        CHECK(xrt_net_write_capture(&capture, resources.connection, resources.other_bytes,
+            resources.connection_plan, 1) == XRT_MANAGED_ARGUMENT);
+        CHECK(!capture.bytes && !capture.poller && xr_signed_rc_read(&resources.other_bytes->references) == 1);
+    }
+    xrt_managed_drop(resources.other_bytes);
+    resources.other_bytes = NULL;
     resources.shared_billing = true;
     XrtValueRoot shared = {0};
     CHECK(xrt_native_values_prepare_shared_billing(&shared, billing) == XRT_MANAGED_OK);
