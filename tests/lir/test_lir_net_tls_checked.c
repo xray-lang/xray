@@ -153,7 +153,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
                 facts.control.suspend == (factory ? XR_XIR_EFFECT_NONE : XR_XIR_EFFECT_MAY));
             XrXirType storage = factory ? xr_xir_nullable_element(module->types, function->result) : function->parameters[0];
             CHECK(xir_native_nominal_identity(module->types, storage, XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE));
-            CHECK(factory || xir_net_wrapper(module->types, function->parameters[1], false));
+            CHECK(factory || xir_net_wrapper(module->types, function->parameters[1], false, false));
             reject_forged_leaf(module, i, "__foreignTlsContext");
             context_leaves |= 1u << (identity->native_callable - XR_NATIVE_CALLABLE_NET_TLS_CLIENT_CONTEXT);
         }
@@ -168,31 +168,31 @@ static void verify_checked(const XrXirArtifact *artifact) {
     CHECK(xir_native_callable_verify(module, leaf) == XR_XIR_OK);
     const XrXirFunction *function = &module->functions[leaf];
     CHECK(function->parameter_count == 4 && function->result == XR_XIR_I64 && function->error_type == XR_XIR_NEVER);
-    CHECK(xir_net_wrapper(module->types, function->parameters[0], false));
+    CHECK(xir_net_wrapper(module->types, function->parameters[0], false, false));
     CHECK(function->parameters[1] == XR_XIR_STRING && function->parameters[2] == XR_XIR_I64 &&
         xr_xir_array_element(module->types, function->parameters[3]) == XR_XIR_U8);
     const XrXirFunction *code_function = &module->functions[code];
     CHECK(xir_native_callable_verify(module, code) == XR_XIR_OK);
     CHECK(code_function->parameter_count == 1 && code_function->result == XR_XIR_I64 &&
         code_function->error_type == XR_XIR_NEVER);
-    CHECK(xir_net_wrapper(module->types, code_function->parameters[0], false));
+    CHECK(xir_net_wrapper(module->types, code_function->parameters[0], false, false));
     const XrXirFunction *listener_function = &module->functions[listener_code];
     CHECK(xir_native_callable_verify(module, listener_code) == XR_XIR_OK);
     CHECK(listener_function->parameter_count == 1 && listener_function->result == XR_XIR_I64 &&
         listener_function->error_type == XR_XIR_NEVER);
-    CHECK(xir_net_wrapper(module->types, listener_function->parameters[0], true));
+    CHECK(xir_net_wrapper(module->types, listener_function->parameters[0], true, false));
     for (unsigned l = 0; l < sizeof(raw_errno) / sizeof(*raw_errno); ++l) {
         uint32_t id = raw_errno[l];
         CHECK(id != UINT32_MAX && xir_native_callable_verify(module, id) == XR_XIR_OK);
         const XrXirFunction *query = &module->functions[id];
         CHECK(query->parameter_count == 1 && query->result == XR_XIR_I64 && query->error_type == XR_XIR_NEVER &&
-            xir_net_wrapper(module->types, query->parameters[0], l != 0));
+            xir_net_wrapper(module->types, query->parameters[0], l != 0, false));
     }
     const XrXirFunction *stream_function = &module->functions[stream_read];
     CHECK(xir_native_callable_verify(module, stream_read) == XR_XIR_OK);
     CHECK(stream_function->parameter_count == 3 && stream_function->error_type == XR_XIR_NEVER &&
         stream_function->parameters[1] == XR_XIR_I64 && stream_function->parameters[2] == XR_XIR_I64 &&
-        xir_net_wrapper(module->types, stream_function->parameters[0], false) &&
+        xir_net_wrapper(module->types, stream_function->parameters[0], false, false) &&
         xr_xir_array_element(module->types, xr_xir_nullable_element(module->types, stream_function->result)) == XR_XIR_U8);
     XrXirEffectFacts native = xr_xir_effects_read(effects, leaf);
     XrXirEffectFacts caller = xr_xir_effects_read(effects, wrapper);
@@ -206,7 +206,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     const XrXirFunction *into_function = &module->functions[read_into];
     CHECK(xir_native_callable_verify(module, read_into) == XR_XIR_OK && into_function->parameter_count == 3 &&
         into_function->result == XR_XIR_I64 && into_function->error_type == XR_XIR_NEVER &&
-        xir_net_wrapper(module->types, into_function->parameters[0], false) &&
+        xir_net_wrapper(module->types, into_function->parameters[0], false, false) &&
         xr_xir_type_is_cell(module->types, into_function->parameters[1]) &&
         xr_xir_array_element(module->types, xr_xir_cell_element(module->types, into_function->parameters[1])) == XR_XIR_U8 &&
         into_function->parameters[2] == XR_XIR_I64);
@@ -215,7 +215,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
         into.control.throws == XR_XIR_EFFECT_NONE);
     const XrXirFunction *protocol_function = &module->functions[protocol];
     CHECK(xir_native_callable_verify(module, protocol) == XR_XIR_OK && protocol_function->parameter_count == 1 &&
-        xir_net_wrapper(module->types, protocol_function->parameters[0], false) &&
+        xir_net_wrapper(module->types, protocol_function->parameters[0], false, false) &&
         xr_xir_type_is_nullable(module->types, protocol_function->result) &&
         xr_xir_nullable_element(module->types, protocol_function->result) == XR_XIR_STRING);
     XrXirEffectFacts selected = xr_xir_effects_read(effects, protocol);
@@ -227,7 +227,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
         const XrXirFunction *writer = &module->functions[id];
         CHECK(xir_native_callable_verify(module, id) == XR_XIR_OK);
         CHECK(writer->parameter_count == 2 && writer->result == XR_XIR_I64 && writer->error_type == XR_XIR_NEVER &&
-            xir_net_wrapper(module->types, writer->parameters[0], false) &&
+            xir_net_wrapper(module->types, writer->parameters[0], false, false) &&
             xr_xir_array_element(module->types, writer->parameters[1]) == XR_XIR_U8);
         XrXirEffectFacts write = xr_xir_effects_read(effects, id);
         CHECK(write.status == XR_XIR_OK && write.control.suspend == XR_XIR_EFFECT_MAY &&
@@ -236,7 +236,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
     const XrXirFunction *shutdown_fn = &module->functions[shutdown];
     CHECK(xir_native_callable_verify(module, shutdown) == XR_XIR_OK && shutdown_fn->parameter_count == 2 &&
         shutdown_fn->result == XR_XIR_BOOL && shutdown_fn->error_type == XR_XIR_NEVER &&
-        xir_net_wrapper(module->types, shutdown_fn->parameters[0], false) && shutdown_fn->parameters[1] == XR_XIR_I64);
+        xir_net_wrapper(module->types, shutdown_fn->parameters[0], false, false) && shutdown_fn->parameters[1] == XR_XIR_I64);
     XrXirEffectFacts stop = xr_xir_effects_read(effects, shutdown);
     CHECK(stop.status == XR_XIR_OK && stop.control.suspend == XR_XIR_EFFECT_NONE &&
         stop.control.throws == XR_XIR_EFFECT_NONE);
