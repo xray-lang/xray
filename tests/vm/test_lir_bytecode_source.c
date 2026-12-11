@@ -74,7 +74,7 @@ static uint32_t source_callee(const XrXirModule *module) {
 
 static XrLirLowered lower_with(const char *text, bool local, bool inline_calls) {
     SourceFixture source = source_fixture(text);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, inline_calls};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, inline_calls, false};
     XrLirLowered result = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = local
@@ -140,7 +140,7 @@ static XrtFunction take_json_reader(const char *stdlib) {
         "    }\n"
         "}\n"
         "makeDocumentReader()\n", stdlib);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
@@ -230,7 +230,7 @@ static XrRbcProgram *json_value_program(const char *stdlib, uint32_t receivers[2
         "    return initial\n"
         "}\n"
         "produceTaken(false)\n", stdlib);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
@@ -363,7 +363,7 @@ static void emit_native_json_results(const char *stdlib, const char *success, co
         "}\n"
         "consumeValue(produceValue())\n"
         "produceFailure()\n", stdlib);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);

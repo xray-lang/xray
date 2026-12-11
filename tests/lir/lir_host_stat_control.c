@@ -117,7 +117,7 @@ static XrXirValueStatus run_program(const char *path, const char *stdlib_path, H
     XrModuleIdentityAuthority authority = {0};
     char *root = NULL;
     CHECK(xr_compile_module_identity_script_authority_from_source(resources, path, &authority, &root) == XR_MODULE_OK);
-    const XrLirSourceRequest source = {resources, path, stdlib_path, false, &authority, NULL, XR_XIR_HOST_TARGET, false};
+    const XrLirSourceRequest source = {resources, path, stdlib_path, false, &authority, NULL, XR_XIR_HOST_TARGET, false, false};
     XrLirSourceFailure failure = {0};
     XrLirLowered lowered = {0};
     CHECK(xr_lir_compile_source(&source, &lowered, &failure) == XR_LIR_SOURCE_OK);

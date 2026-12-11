@@ -1,7 +1,13 @@
 // Nobody reads the end of this stream, so the pump's panic stays unobserved.
+// The stream starts inside a recovery boundary; outside one its panic would
+// end the program at once.
 fn boom(z: i64) -> Iterator<i64> {
     yield 10 / z
 }
 
-const rx = produce(1, boom(0))
-print("end")
+try {
+    const rx = produce(1, boom(0))
+    print("end")
+} catch panic {
+    print("unreachable")
+}

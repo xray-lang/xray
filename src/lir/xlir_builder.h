@@ -47,6 +47,10 @@ typedef struct XrLirFunctionSpec {
      * body states its summary; the verifier rejects a definition whose body
      * contradicts it. */
     bool cannot_fail;
+    /* The function runs only outside every recovery boundary. A panic in it
+     * ends the program where it happens, so it has no failure edges and
+     * leaves no panic status for its caller. */
+    bool fast;
 } XrLirFunctionSpec;
 typedef struct XrLirEdge {
     XrLirBlock target;

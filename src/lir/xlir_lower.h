@@ -24,6 +24,11 @@ typedef struct XrLirLowerRequest {
     /* Expand small direct calls after holding, including managed ones. The
      * products set it; a request that inspects call shapes leaves it off. */
     bool inline_calls;
+    /* The program's root owns the process and runs outside every recovery
+     * boundary, so a panic ends the program where it happens and no function
+     * needs a panic landing. Otherwise the root is a host that outlives the
+     * run and every function keeps its failure edges. */
+    bool process_root;
 } XrLirLowerRequest;
 typedef struct XrLirLowered {
     XrLirModule *module;

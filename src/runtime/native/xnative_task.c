@@ -94,7 +94,7 @@ static XrtTask *task_of(const XrtScheduler *s, XrtTaskHandle handle) {
  * caller: a walk of the slabs may read it meanwhile. */
 static void record_reset(XrtTask *t) {
     _Static_assert(offsetof(XrtTask, state) == 0 && offsetof(XrtTask, scheduler) == sizeof(void *),
-        "only the state precedes the reset part of a record");
+        "only the state and the recovery count precede the reset part of a record");
     memset((char *)t + offsetof(XrtTask, scheduler), 0, sizeof(XrtTask) - offsetof(XrtTask, scheduler));
 }
 /* Visits every record in use. Slabs are never freed while the scheduler
@@ -208,6 +208,10 @@ static XrtManagedStatus submit_record(XrtScheduler *s, TaskStart start, const in
     }
     bool event = !start.worker && !start.leaf && !start.native && !start.owned;
     record_reset(t);
+    /* A task made inside a recovery boundary starts inside one of its own.
+     * A host thread outside every execution is such a boundary. */
+    const XrtExec *creator=xrt_exec_current();
+    t->recovery=!creator || creator->recovery ? 1u : 0u;
     t->scheduler=s;
     t->id=atomic_fetch_add_explicit(&s->last_id,1u,memory_order_relaxed)+1u;
     atomic_store_explicit(&t->owners,1u,memory_order_relaxed);
@@ -1362,6 +1366,13 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
     XR_CHECK(dispatch && !dispatch->task, "a dispatch enters one ordinary task at a time");
     dispatch->task = t;
     t->budget = XRT_TASK_BUDGET;
+    /* The step runs in the dispatch's context, which takes the task's
+     * recovery count for the step and gives it back when the step ends. A
+     * failed step ends the task, and the context is rebound before it runs
+     * code again. */
+    XrtExec *exec = xrt_exec_boundary();
+    const uint32_t outer = exec->recovery;
+    exec->recovery = t->recovery;
 #if XR_SCHEDULER_TRACE
     scheduler_trace_start(scheduler_trace_row(s, t->id), false);
 #endif
@@ -1372,6 +1383,8 @@ static void run_one(XrtScheduler *s, XrtTask *t) {
         "ordinary task steps do not nest the scheduler drive");
     XR_CHECK(!xrt_sched_lock_depth(s), "a step starts outside every scheduler operation");
     XrtTaskStep next=invoke(t);
+    t->recovery = exec->recovery;
+    exec->recovery = outer;
     if (t->own_frame_root) XR_CHECK(dispatch_bind_frames(dispatch, dispatch->idle_frames) == &t->frame_root,
         "a task step restores its native frame binding");
     dispatch->task = NULL;
@@ -2189,6 +2202,9 @@ typedef struct RootLoop {
     /* While the continuation uses the root's frame chain, this thread makes
      * values in a chain of its own; previous_frames is its binding before. */
     XrtManagedRoot *idle_frames, **previous_frames;
+    /* The context of the root's code, whose recovery count a continuation
+     * takes and gives back. */
+    XrtExec *exec;
     bool waiting, retained, propagate;
     /* The root's frames on its chain are native calls of this step, which a
      * root continuation takes over. Otherwise the steps keep frames there
@@ -2270,6 +2286,7 @@ static void root_adopt(RootLoop *r) {
     }
     /* The root keeps number 0: task numbers in diagnostics count spawns. */
     record_reset(t);
+    t->recovery=r->exec->recovery;
     t->scheduler=s;
     atomic_store_explicit(&t->owners,1u,memory_order_relaxed);
     atomic_store_explicit(&t->refs,2u,memory_order_relaxed);
@@ -2362,6 +2379,7 @@ static void root_await_adopted(RootLoop *r) {
         s->root_returned=false;
         s->root_bindings=t->bindings;
         s->root_cancel_mask=t->native_cancel_mask;
+        r->exec->recovery=t->recovery;
         t->bindings=NULL;
     }
     if (done) root_settle(s);
@@ -2383,6 +2401,7 @@ static void root_await_adopted(RootLoop *r) {
         t->step.result=(XrtTaskResult){.kind=XRT_TASK_VALUE};
         s->root_bindings=t->bindings;
         s->root_cancel_mask=t->native_cancel_mask;
+        r->exec->recovery=t->recovery;
         t->bindings=NULL;
     }
     xrt_sched_unlock(s);
@@ -2475,7 +2494,7 @@ XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep step,uint32_t source,bool
     XRT_PROVEN(step.wait_for!=XRT_TASK_YIELD || yield_step_valid(&step),
         "a yielding root step resumes and owns its frame");
     RootLoop r={.scheduler=s,.dispatch={.scheduler=s},.previous_dispatch=xrt_task_dispatch,.step=step,
-        .native_frames=native_frames};
+        .exec=xrt_exec_boundary(),.native_frames=native_frames};
     xrt_task_dispatch = &r.dispatch;
     if (step.wait_for && root_may_roam(&r)) root_adopt(&r);
     xrt_execution_loop(root_body,root_caught,&r,&r.failure);

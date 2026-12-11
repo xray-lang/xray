@@ -32,7 +32,7 @@ static bool text_write(void *context, const char *bytes, size_t length) {
  * hold transformation verifies its output before lowering publishes it. */
 static Text held_program(const char *text) {
     SourceFixture source = source_fixture(text);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
@@ -182,7 +182,7 @@ static void string_elements_unheld(void) {
  * expands small calls, and whether the lowered module verified. */
 static uint32_t calls_after_inlining(const char *text, const char *name) {
     SourceFixture source = source_fixture(text);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, true};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, true, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
@@ -252,7 +252,7 @@ static void inlined_managed_calls(void) {
 /* The one-based landing formal of the named consuming body, zero for none. */
 static uint32_t landing_of(const char *text, const char *name) {
     SourceFixture source = source_fixture(text);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     CHECK(xr_lir_lower_program_checked(&request, &lowered, &failure) == XR_LIR_OK);

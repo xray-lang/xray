@@ -232,6 +232,8 @@ static void exercise_string_map(void *context) {
 
 static void parallel_map_string(void *context) {
     (void)context;
+    /* The lane failures below are caught, as inside a recovery boundary. */
+    xrt_exec_current()->recovery = 1;
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 2;
     scheduler->cpu_limit = NULL;
@@ -332,6 +334,8 @@ static int64_t reduction_add(uintptr_t context, int64_t left, int64_t right) {
 
 static void parallel_reduce(void *context) {
     (void)context;
+    /* The lane failures below are caught, as inside a recovery boundary. */
+    xrt_exec_current()->recovery = 1;
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 4;
     scheduler->cpu_limit = NULL;
@@ -503,6 +507,8 @@ static void test_map_into_shared(XrtManagedFrame *frame, const XrtBackingTypes *
 
 static void parallel_map_into(void *context) {
     (void)context;
+    /* The lane failures below are caught, as inside a recovery boundary. */
+    xrt_exec_current()->recovery = 1;
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 2;
     scheduler->cpu_limit = NULL;
@@ -916,7 +922,13 @@ static void inspect_failure_after_shutdown(XrtManagedHeader **saved) {
 static void detached_failure(void *context) {
     const char *mode=context;
     if (strcmp(mode,"array")==0) { task_array_unobserved(); return; }
+    /* Only a task made inside a recovery boundary reports an unobserved
+     * panic; one made outside ends the program where it panics. */
+    XrtExec *exec=xrt_exec_current();
+    bool boundary=strcmp(mode,"boundary")==0;
+    exec->recovery+=boundary;
     XrtTaskHandle id=xrt_native_task_spawn(strcmp(mode,"warn")==0 ? error : fail,NULL,0,1,NULL,0);
+    exec->recovery-=boundary;
     if (strcmp(mode,"retained")!=0) xrt_native_task_release(id,1);
 }
 

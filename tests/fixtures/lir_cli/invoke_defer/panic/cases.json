@@ -1,12 +1,12 @@
 {
   "assertion_panic": {
     "exit": 1,
-    "stdout": "1\n301\n302\n",
+    "stdout": "1\n301\n",
     "stderr": "[Uncaught Panic] E0446: try! failed: Refusal.Failed(29)\n"
   },
   "assertion_literal_panic": {
     "exit": 1,
-    "stdout": "active\nleaf\nleaf cleanup\ncaller cleanup\n",
+    "stdout": "active\nleaf\nleaf cleanup\n",
     "stderr": "[Uncaught Panic] E0446: try! failed: Refusal.Failed(29)\n"
   },
   "assertion_success": {
@@ -24,7 +24,7 @@
   },
   "arithmetic_mutable_panic": {
     "exit": 1,
-    "stdout": "3\n",
+    "stdout": "",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "arithmetic_success": {
@@ -32,19 +32,23 @@
     "stdout": "0\n2\n1\n42\n0\n2\n1\n-9223372036854775808\n",
     "stderr": ""
   },
-  "borrowed_scalar_refusal": {
-    "lowering_error": ":3:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+  "borrowed_scalar_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "callee_with_cleanup_may_panic": {
     "lowering_error": ":12:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
   },
   "division_panic": {
     "exit": 1,
-    "stdout": "2\n1\n",
+    "stdout": "",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
-  "ordinary_assertion_refusal": {
-    "lowering_error": ":4:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+  "ordinary_assertion_panic": {
+    "exit": 1,
+    "stdout": "11\n",
+    "stderr": "[Uncaught Panic] E0445: \n    at {source}:4:5\n"
   },
   "registration_after_division": {
     "exit": 0,
@@ -53,12 +57,12 @@
   },
   "registration_after_division_panic": {
     "exit": 1,
-    "stdout": "2\n1\n",
+    "stdout": "",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "remainder_panic": {
     "exit": 1,
-    "stdout": "2\n1\n",
+    "stdout": "",
     "stderr": "[Uncaught Panic] E0421: modulo by zero\n"
   },
   "class_guarded_nullable_unwrap": {
@@ -68,7 +72,7 @@
   },
   "class_receiver": {
     "exit": 1,
-    "stdout": "41\n",
+    "stdout": "",
     "stderr": "[Uncaught Panic] E0446: try! failed: Refusal.Failed(29)\n"
   }
 }

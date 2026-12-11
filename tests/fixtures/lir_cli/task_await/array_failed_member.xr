@@ -12,4 +12,9 @@ fn printResults() {
     }
 }
 
-printResults()
+// The tasks start inside a recovery boundary, so a panic reaches its observer.
+try {
+    printResults()
+} catch panic (p) {
+    print(p.message)
+}

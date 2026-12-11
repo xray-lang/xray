@@ -10,10 +10,14 @@
     "stderr": ""
   },
   "array_bounds_in_cleanup": {
-    "lowering_error": ":4:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"
   },
   "array_repeat_in_cleanup": {
-    "lowering_error": ":3:11: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "normal_return": {
     "exit": 0,

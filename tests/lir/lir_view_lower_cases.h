@@ -57,7 +57,7 @@ static void view_cold_checked_sources(const char *programs) {
                     summary_view.functions[f].capture_count==actual->declarations->functions[f].capture_count);
         }
         XrLirLowered output = {0};
-        XrLirLowerRequest request = {closed, fixture.source.snapshot, false, false};
+        XrLirLowerRequest request = {closed, fixture.source.snapshot, false, false, false};
         XrLirLowerFailure failure = {0};
         XrLirStatus status=xr_lir_lower_program_checked(&request,&output,&failure);
         if (status!=XR_LIR_OK)

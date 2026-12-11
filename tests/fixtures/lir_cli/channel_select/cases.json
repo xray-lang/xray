@@ -1,8 +1,8 @@
 {
   "guarded_channel_fault": {"exit": 0, "stdout": "cleanup\n0\n", "stderr": ""},
-  "guarded_closed": {"exit": 1, "stdout": "select-cleanup\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+  "guarded_closed": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
   "guarded_capacity": {"exit": 1, "stdout": "allocated\ncleanup\ncleanup\n", "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:3:11-3:36\n"},
-  "single_send_sender_closed": {"exit": 1, "stdout": "select-cleanup\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+  "single_send_sender_closed": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
   "single_send_receiver_closed": {"exit": 0, "stdout": "waiting\nclosing\ncleanup\n3\n", "stderr": ""},
   "single_send_unwind": {"exit": 0, "stdout": "sent\nsender-cleanup\npacket-42\nsender-cleanup\n3\ntrue\n", "stderr": ""},
   "string_arms": {"exit": 0, "stdout": "empty\nsent\ndata-7\nwake\nclosed\n", "stderr": ""},

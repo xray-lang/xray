@@ -311,7 +311,7 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
                 m->functions[call->callee - 1].kind == XR_LIR_FUNCTION_DEFINITION) {
                 /* Inspect other function bodies after their SSA and operands have been validated. */
                 continue;
-            } else if (guarded && !lir_cleanup_nopanic(m, f, call) &&
+            } else if (guarded && !f->fast && !lir_cleanup_nopanic(m, f, call) &&
                 !lir_directory_nopanic_name(m, f, names, (uint32_t)(block - f->blocks), call) &&
                 !lir_transparent_frontier(m, owner, *frontier)) return false;
             continue;
@@ -372,6 +372,9 @@ static bool lir_cleanup_invoke_shape(const XrLirModule *m, const XrLirFunctionDa
         (lir_cleanup_catch_shape(f, failure, exit, frontier) ||
          (lir_invoke_owned_landing(m, f, call, failure, exit) &&
           lir_cleanup_frontier(f, exit->edges[0].target) == frontier))) return true;
+    /* Outside every recovery boundary the panic ends the program before any
+     * cleanup runs. */
+    if (f->fast && exit->op == XR_LIR_PANIC_ERROR) return true;
     bool typed_exit = exit->op == XR_LIR_PANIC_ERROR ||
         (exit->op == XR_LIR_RETURN_ERROR && f->error && f->error == m->functions[call->callee - 1].error) ||
         lir_cleanup_catch_shape(f, failure, exit, 0);
@@ -1073,7 +1076,9 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
          * complete normally even when it registers its own cleanup. */
         if (f->cleanup_owner && (term->op == XR_LIR_INVOKE || term->op == XR_LIR_PANIC_ERROR))
             return false;
-        bool guarded_arithmetic = from && lir_cleanup_arithmetic_code(block->instructions[0].view.op);
+        /* Outside every recovery boundary a panic ends the program before any
+         * cleanup runs, so it needs no landing. */
+        bool guarded_arithmetic = from && !f->fast && lir_cleanup_arithmetic_code(block->instructions[0].view.op);
         if (guarded_arithmetic && !lir_cleanup_arithmetic_pair(f, g, b, from)) return false;
         if (term->op == XR_LIR_ARITHMETIC_PANIC) {
             if (!scalar_frame) scalar_frame = lir_cleanup_scalar_frame(f);
@@ -1155,7 +1160,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
         if ((term->op == XR_LIR_CONDBR || term->op == XR_LIR_INVOKE) && remaining != from) return false;
         /* The invoke verifier already ties PANIC_ERROR to the original
          * failure value. Every terminal must empty the active frontier. */
-        if (!term->edge_count && remaining) return false;
+        if (!term->edge_count && remaining && !(f->fast && term->op == XR_LIR_PANIC_ERROR)) return false;
         for (uint32_t e = 0; e < term->edge_count; ++e)
             if (lir_cleanup_frontier(f, term->edges[e].target) != remaining) return false;
     }
@@ -1356,7 +1361,9 @@ static XrLirStatus lir_cleanup_ordinary_calls(const XrLirModule *m, XrLirDiagnos
     for (uint32_t n = 0; n < m->function_count && status == XR_LIR_OK; ++n) {
         const XrLirFunctionData *f = &m->functions[n];
         bool masked = f->cleanup_owner != 0;
-        if (!masked && !f->has_cleanups) continue;
+        /* Outside every recovery boundary a callee's panic ends the program
+         * before any cleanup runs. */
+        if (!masked && (!f->has_cleanups || f->fast)) continue;
         for (uint32_t b = 0; b < f->block_count && status == XR_LIR_OK; ++b) {
             if (!masked && (!lir_cleanup_frontier(f, b + 1) ||
                 lir_transparent_frontier(m, n + 1, lir_cleanup_frontier(f, b + 1)))) continue;
@@ -1433,7 +1440,7 @@ static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnosti
                 }
             }
             if (status != XR_LIR_OK) break;
-            if (term->op != XR_LIR_INVOKE || !lir_cleanup_frontier(body, b + 1)) continue;
+            if (term->op != XR_LIR_INVOKE || !lir_cleanup_frontier(body, b + 1) || body->fast) continue;
             if (!proofs) proofs = xr_calloc(m->function_count, sizeof(*proofs));
             if (!proofs) {
                 status = lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cleanup call proof allocation failed");

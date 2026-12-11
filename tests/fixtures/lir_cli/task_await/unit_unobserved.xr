@@ -3,4 +3,10 @@ fn example() {
     go fail(0)
     print(7)
 }
-example()
+// The task starts inside a recovery boundary; outside one its panic would
+// end the program at once.
+try {
+    example()
+} catch panic {
+    print("unreachable")
+}

@@ -153,7 +153,9 @@ typedef struct XrtExecutionFailure {
  * cancellation unwinds, and physical, host and boundary failures are fatal. */
 XR_FUNC XrtStatus xrt_failure_status(const XrtExecutionFailure *);
 /* Move a failure into the context's record and set its status. The context
- * holds no pending failure. Cold, allocates nothing and never jumps. */
+ * holds no pending failure. Cold, allocates nothing and never jumps. A panic
+ * in a context outside every recovery boundary does not return: it is
+ * reported where it happens and the process ends. */
 XR_FUNC XrtStatus xrt_fail_publish(XrtExec *, XrtExecutionFailure owned);
 XR_FUNC XrtStatus xrt_fail_value(XrtExec *, XrtValueFailure);
 static inline XrtStatus xrt_fail_status(XrtExec *exec, XrXirValueStatus status, uint32_t source_id) {
@@ -205,6 +207,11 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *, XrtSynchronousRoot, void *,
 /* Absorb a failure that reached xrt_execution_loop and return true, or return
  * false to send it on to the enclosing execution. */
 typedef bool (*XrtExecutionCaught)(void *context, XrtExecutionFailure *failure);
+/* Runs on the panicking thread after a panic outside every recovery boundary
+ * has been reported, just before the process ends. The current context and
+ * the contexts later bound inside it on this thread keep it. */
+typedef void (*XrtFatalObserver)(void *context, const XrtExecutionFailure *failure);
+XR_FUNC void xrt_execution_observe_fatal(XrtFatalObserver observer, void *context);
 /* One landing pad for a loop of steps, so no step pays for its own. A failure
  * lands in failure and goes to caught, which runs under the same pad. When it
  * is absorbed, body runs again and resumes from the progress it keeps in

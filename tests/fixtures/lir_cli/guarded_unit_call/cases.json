@@ -10,8 +10,10 @@
       "xrt_native_guarded_unit_call(": 1
     }
   },
-  "reject_mutable_release": {
-    "lowering_error": ":8:9: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+  "mutable_capture_call": {
+    "exit": 0,
+    "stdout": "17\nfalse\n",
+    "stderr": ""
   },
   "reject_unqualified_call": {
     "exit": 0,

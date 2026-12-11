@@ -55,7 +55,9 @@
     "lowering_error": ":9:9: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
   },
   "string_payload_throw_inside": {
-    "lowering_error": ":2:4: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "caught\ncleanup\n",
+    "stderr": ""
   },
   "string_crossing_call_inside": {
     "exit": 0,

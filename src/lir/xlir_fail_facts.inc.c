@@ -18,6 +18,10 @@
  * that may fail. The least fixpoint over the direct call graph gives the
  * same answer as visiting its strongly connected components bottom-up. A
  * function without a body takes the fact its declaration claims.
+ *
+ * A function that runs only outside every recovery boundary never fails in
+ * this sense: a panic there ends the program where it happens, and a
+ * business error leaves through its caller's INVOKE.
  */
 
 static bool lir_fail_quiet_op(XrLirOp op) {
@@ -54,7 +58,7 @@ static bool lir_fail_quiet_op(XrLirOp op) {
  * callee's fact instead; the caller propagates it. */
 static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uint32_t block,
     const XrLirInstructionView *op) {
-    if (lir_fail_quiet_op(op->op)) return false;
+    if (f->fast || lir_fail_quiet_op(op->op)) return false;
     /* A function value without captures is a code address; nothing is allocated. */
     if (op->op == XR_LIR_FUNCTION_REF && !op->operand_count) return false;
     if (op->op == XR_LIR_SUM_NEW && lir_sum_scalar_inline(m, op->type)) return false;
@@ -76,7 +80,7 @@ static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uin
 
 static bool lir_fail_call_edge(const XrLirModule *m, const XrLirFunctionData *f, uint32_t block,
     const XrLirInstructionView *op) {
-    return (op->op == XR_LIR_CALL || op->op == XR_LIR_INVOKE) && op->callee && op->callee <= m->function_count &&
+    return !f->fast && (op->op == XR_LIR_CALL || op->op == XR_LIR_INVOKE) && op->callee && op->callee <= m->function_count &&
         m->functions[op->callee - 1].kind == XR_LIR_FUNCTION_DEFINITION && !lir_fail_point(m, f, block, op);
 }
 
@@ -170,6 +174,14 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, uint8_t *output, XrLirDi
                     xr_lir_callable_type_view(m, op->type, &signature) == XR_LIR_OK &&
                     (signature.flags & XR_LIR_CALLABLE_NO_FAIL) && fails[op->callee - 1])
                     message = "function value claims it cannot fail but its target can";
+                /* Code outside every recovery boundary has no panic landing;
+                 * code inside one reaches only code that has them. */
+                if (!message && f->fast && (op->op == XR_LIR_FAIL_STATUS || op->op == XR_LIR_FAIL_BR ||
+                        op->op == XR_LIR_FAIL_RETURN || op->op == XR_LIR_FAIL_DOUBLE))
+                    message = "a function outside every recovery boundary has a failure edge";
+                if (!message && !f->fast && op->callee && op->callee <= count &&
+                    m->functions[op->callee - 1].kind == XR_LIR_FUNCTION_DEFINITION && m->functions[op->callee - 1].fast)
+                    message = "code inside a recovery boundary reaches a function outside every boundary";
                 if (message) {
                     status = xr_lir_internal_error(d, message, id, b + 1, i + 1, &op->source);
                 }

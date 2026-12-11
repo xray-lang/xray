@@ -64,4 +64,9 @@ fn trial() {
     })
 }
 
-trial()
+// The tasks start inside a recovery boundary, so a panic reaches its observer.
+try {
+    trial()
+} catch panic {
+    print("unreachable")
+}

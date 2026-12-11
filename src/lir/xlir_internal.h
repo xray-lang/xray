@@ -116,6 +116,7 @@ typedef struct XrLirFunctionData {
     bool defined, package_main_only, package_pinned, package_blocks;
     bool cannot_fail; /* Declared summary. */
     bool may_fail; /* Verified fact, published with the finished module. */
+    bool fast; /* Runs only outside every recovery boundary. */
     XrLirType generator;
     uint32_t entry;
     XrLirBlockData *blocks;

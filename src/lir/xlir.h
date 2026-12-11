@@ -392,6 +392,8 @@ typedef struct XrLirFunctionView {
      * function can leave through a panic, a business error or a physical
      * failure. */
     bool cannot_fail, may_fail;
+    /* The function runs only outside every recovery boundary. */
+    bool fast;
 } XrLirFunctionView;
 /* The Xray name of a function: its symbol without the identity prefix that
  * lowering adds and without the suffix of a consuming twin. A name the

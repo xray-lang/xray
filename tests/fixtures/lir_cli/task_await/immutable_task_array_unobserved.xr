@@ -2,5 +2,11 @@ struct ActiveWatch {
     const tasks: Array<Task<i64, Never>>
 }
 fn fail(n: i64) -> i64 { return 12 / n }
-const watch = ActiveWatch{tasks: [go fail(0)]}
-assertEqual(len(watch.tasks), 1)
+// The task starts inside a recovery boundary; outside one its panic would
+// end the program at once.
+try {
+    const watch = ActiveWatch{tasks: [go fail(0)]}
+    assertEqual(len(watch.tasks), 1)
+} catch panic {
+    print("unreachable")
+}

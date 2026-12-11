@@ -132,7 +132,7 @@ int main(int argc, char **argv) {
     path[root_length] = '/';
     memcpy(path + root_length + 1, source, source_length + 1);
     XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_SCRIPT, NULL, argv[1]};
-    XrLirSourceRequest request = {resources, path, argv[2], false, &authority, NULL, XR_XIR_HOST_TARGET, false};
+    XrLirSourceRequest request = {resources, path, argv[2], false, &authority, NULL, XR_XIR_HOST_TARGET, false, false};
     if (xr_lir_compile_test_catalog(&request, &plan, &failure) != XR_LIR_SOURCE_OK) {
         const char *message = failure.stage == XR_LIR_SOURCE_LOWER_FAILED ?
             failure.lower.diagnostic.message : failure.source.message;

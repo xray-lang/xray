@@ -90,11 +90,11 @@ def main() -> None:
             "cleanup_cross_frame": b"operation needs a panic landing with active cleanup",
             "cleanup_next_reassigned": b"operation needs a panic landing with active cleanup",
             "cleanup_next_cross_frame": b"operation needs a panic landing with active cleanup",
-            "cleanup_loop_write": b"operation needs a panic landing with active cleanup",
-            "cleanup_loop_escape": b"operation needs a panic landing with active cleanup",
-            "cleanup_loop_unguarded_name": b"operation needs a panic landing with active cleanup",
-            "cleanup_loop_path_reused": b"operation needs a panic landing with active cleanup",
-            "cleanup_loop_checked_array_prior_owner": b"operation needs a panic landing with active cleanup",
+            "cleanup_loop_write": b"directory cleanup requires a scalar frame",
+            "cleanup_loop_escape": b"directory cleanup requires a scalar frame",
+            "cleanup_loop_unguarded_name": b"directory cleanup requires a scalar frame",
+            "cleanup_loop_path_reused": b"CLASS_METHOD_REF is not supported",
+            "cleanup_loop_checked_array_prior_owner": b"directory cleanup requires a scalar frame",
         }
         def execute(index, case):
             nonlocal published

@@ -2697,14 +2697,17 @@ static void task_owner_borrowed(void) {
 /* A function may fail when its body has a failure point or it calls one that
  * may fail, through any cycle of the call graph. A declaration states its own
  * summary, and a definition that claims it cannot fail must not reach one. */
-static XrLirFunction fail_fact_function(XrLirModule *m, const char *name, bool claim) {
+static XrLirFunction fail_fact_function_in(XrLirModule *m, const char *name, bool claim, bool fast) {
     XrLirType parameter = XR_LIR_I64;
     XrLirFunctionSpec spec = {.name = name, .name_length = strlen(name), .parameters = &parameter,
-        .parameter_count = 1, .result = XR_LIR_I64, .cannot_fail = claim};
+        .parameter_count = 1, .result = XR_LIR_I64, .cannot_fail = claim, .fast = fast};
     XrLirFunction f = {0};
     OK(xr_lir_declare_function(m, &spec, &f));
     OK(xr_lir_define_function(m, f));
     return f;
+}
+static XrLirFunction fail_fact_function(XrLirModule *m, const char *name, bool claim) {
+    return fail_fact_function_in(m, name, claim, false);
 }
 static void fail_fact_body(XrLirModule *m, XrLirFunction f, XrLirOp op, XrLirFunction callee) {
     XrLirBlock entry = test_block(m, f, NULL, 0);
@@ -2776,6 +2779,20 @@ static void function_failure_facts(void) {
         CHECK(fail_fact(m, print) == !quiet_print && fail_fact(m, printer) == !quiet_print);
         xr_lir_module_destroy(m);
     }
+    /* Outside every recovery boundary a division panics where it happens, so
+     * neither the divider nor its caller fails. */
+    {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction divider = fail_fact_function_in(m, "divider", false, true);
+        XrLirFunction caller = fail_fact_function_in(m, "caller", true, true);
+        fail_fact_body(m, divider, XR_LIR_DIV, (XrLirFunction){0});
+        fail_fact_body(m, caller, XR_LIR_CALL, divider);
+        XrLirDiagnostic diagnostic = {0};
+        CHECK(xr_lir_module_finish(m, &diagnostic) == XR_LIR_OK);
+        CHECK(!fail_fact(m, divider) && !fail_fact(m, caller));
+        xr_lir_module_destroy(m);
+    }
     /* A claim that a body contradicts is rejected, directly or through a callee. */
     for (unsigned through_call = 0; through_call < 2; ++through_call) {
         XrLirModule *m = NULL;
@@ -2801,15 +2818,15 @@ static void function_failure_facts(void) {
  * when its callee turns out not to fail. */
 static void failure_edges(void) {
     enum { VALID, DROP_MISSING, DOUBLE_RELEASE, STATUS_REUSED, STATUS_MISPLACED, QUIET_POINT,
-        FORGED_RETURN, FORWARDS_RESULT, LIE, PROVED_DIVISION, QUIET_CALLEE, VARIANTS };
+        FORGED_RETURN, FORWARDS_RESULT, LIE, PROVED_DIVISION, QUIET_CALLEE, FAST_EDGE, CHECKED_CALLS_FAST, VARIANTS };
     for (unsigned variant = VALID; variant < VARIANTS; ++variant) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
-        XrLirFunction divider = fail_fact_function(m, "divider", false);
+        XrLirFunction divider = fail_fact_function_in(m, "divider", false, variant == CHECKED_CALLS_FAST);
         XrLirFunction adder = fail_fact_function(m, "adder", false);
         fail_fact_body(m, divider, XR_LIR_DIV, (XrLirFunction){0});
         fail_fact_body(m, adder, XR_LIR_ADD, (XrLirFunction){0});
-        XrLirFunction f = fail_fact_function(m, "f", variant == LIE);
+        XrLirFunction f = fail_fact_function_in(m, "f", variant == LIE, variant == FAST_EDGE);
         XrLirType string = XR_LIR_STRING;
         XrLirType landing_types[] = {XR_LIR_U8, XR_LIR_STRING, XR_LIR_U8};
         XrLirType forward_types[] = {XR_LIR_U8, XR_LIR_STRING, XR_LIR_I64};
@@ -2866,6 +2883,8 @@ static void failure_edges(void) {
             [FORGED_RETURN] = "does not come from a failure edge",
             [FORWARDS_RESULT] = "forwards the result of the failed operation",
             [LIE] = "claims it cannot fail",
+            [FAST_EDGE] = "outside every recovery boundary has a failure edge",
+            [CHECKED_CALLS_FAST] = "reaches a function outside every boundary",
         };
         if (variant == VALID) {
             if (finished != XR_LIR_OK) fprintf(stderr, "failure edge: %s\n", diagnostic.message);

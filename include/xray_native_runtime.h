@@ -54,15 +54,20 @@ typedef uint8_t XrtStatus;
 #define XRT_STATUS_OK ((XrtStatus)0)
 /* A business error: E is in the caller's error slot. */
 #define XRT_STATUS_ERROR ((XrtStatus)1)
-/* A panic: its PanicInfo material is in the failure record. */
+/* A panic inside a recovery boundary: its PanicInfo material is in the
+ * failure record. Outside every boundary a panic never returns. */
 #define XRT_STATUS_PANIC ((XrtStatus)2)
 /* Cancellation is unwinding: defer runs, catch panic does not take it. */
 #define XRT_STATUS_CANCEL ((XrtStatus)3)
 /* Physical, host or double fault: only owners are released, no Xray code runs. */
 #define XRT_STATUS_FATAL ((XrtStatus)4)
-/* The visible prefix of an execution context. Only the runtime writes it. */
+/* The visible prefix of an execution context. Only the runtime writes it.
+ * recovery counts the recovery boundaries around the running code. At zero
+ * a panic ends the program where it happens: no defer runs and nothing
+ * unwinds. The count belongs to the running task and moves with it. */
 typedef struct XrtExec {
     XrtStatus status;
+    uint32_t recovery;
 } XrtExec;
 /* The context of the activation running on this thread, NULL outside one. */
 XRAY_API XrtExec *xrt_exec_current(void);
@@ -168,7 +173,11 @@ XRAY_API const XrtSourceMap xrt_standalone_source_map;
 // static map needs no allocation or path copy. Normal return guarantees exactly
 // one completed root call. Invalid map/root violates a host precondition and
 // aborts before guest execution, without a specified guest configuration code.
-enum { XRT_EXECUTION_TRACK_LIVE_VALUES = 1u };
+// XRT_EXECUTION_HOST_BOUNDARY marks a root whose host outlives the run, such
+// as a host main loop: the execution starts inside a recovery boundary, so a
+// panic is delivered to the host instead of ending the process where it
+// happens.
+enum { XRT_EXECUTION_TRACK_LIVE_VALUES = 1u, XRT_EXECUTION_HOST_BOUNDARY = 2u };
 XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context, uint32_t flags);
 /* Generated roots register one empty managed result slot before taking
  * ownership. The slot stays live through execution. A successful runner

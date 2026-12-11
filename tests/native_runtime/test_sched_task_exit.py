@@ -4,7 +4,7 @@ import sys
 
 
 def main():
-    for mode in ("dropped", "retained", "warn", "array"):
+    for mode in ("boundary", "warn"):
         result = subprocess.run([sys.argv[1], mode], capture_output=True, text=True, timeout=10)
         kind = "Error" if mode == "warn" else "Panic"
         marker = f"[Unobserved {kind}]"
@@ -13,6 +13,14 @@ def main():
         expected = 0 if mode == "warn" else 1
         if result.returncode != expected or result.stdout:
             raise AssertionError((mode, result.stdout, result.stderr, result.returncode))
+
+    # A task made outside every recovery boundary ends the program where it
+    # panics, whether or not anything still holds it.
+    for mode in ("dropped", "retained", "array"):
+        result = subprocess.run([sys.argv[1], mode], capture_output=True, text=True, timeout=10)
+        assert (result.returncode, result.stdout) == (1, ""), (mode, result)
+        assert result.stderr.startswith("[Uncaught Panic] E0"), (mode, result.stderr)
+        assert "[Unobserved" not in result.stderr, (mode, result.stderr)
 
     result = subprocess.run([sys.argv[1], "--blocking-exhaustion"], capture_output=True, text=True, timeout=10)
     expected = (

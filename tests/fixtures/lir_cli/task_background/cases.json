@@ -15,7 +15,7 @@
   "background_panic": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Unobserved Panic] task #1 (boom), result 0 at {source}:8:15\n    panic at {source}:6:5\nXR_RUN_6002: value operation rejected (status 6) at {source}:6:5-6:5\n"
+    "stderr": "[Unobserved Panic] task #1 (boom), result 0 at {source}:10:15\n    panic at {source}:8:5\nXR_RUN_6002: value operation rejected (status 6) at {source}:8:5-8:5\n"
   },
   "duplicate_option": {
     "source_error": ":3:16: error: duplicate background option on go"

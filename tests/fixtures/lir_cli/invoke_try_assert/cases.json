@@ -70,7 +70,7 @@
   },
   "closed_send": {
     "exit": 1,
-    "stdout": "send-cleanup\n",
+    "stdout": "",
     "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"
   },
   "a03_panic_only_pure": {

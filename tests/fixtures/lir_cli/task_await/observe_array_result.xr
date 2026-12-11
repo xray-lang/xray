@@ -46,4 +46,9 @@ fn run() {
     show(saved!)
 }
 run()
-failures(0)
+// The tasks start inside a recovery boundary, so a panic reaches its observer.
+try {
+    failures(0)
+} catch panic {
+    print("unreachable")
+}

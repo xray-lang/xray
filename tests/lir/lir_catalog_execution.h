@@ -89,7 +89,7 @@ static int execute_source_observed(XrXirSourceResult *source, XrCompileResources
     XrXirStatus specialized = xr_xir_compile_specialize(source->checked, &closed, &diagnostic, NULL);
     if (specialized != XR_XIR_OK) fprintf(stderr, "specialize: %u\n", (unsigned)specialized);
     CHECK(specialized == XR_XIR_OK);
-    XrLirLowerRequest request = {closed, source->snapshot, false, true};
+    XrLirLowerRequest request = {closed, source->snapshot, false, true, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus lowered_status = xr_lir_lower_program_checked(&request, &lowered, &failure);

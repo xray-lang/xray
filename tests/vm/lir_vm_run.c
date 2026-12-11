@@ -33,7 +33,7 @@ static void compile_file(const char *path, bool optimize, const char *stdlib,
         fprintf(stderr, "lir_vm_run: cannot prepare source input: %s\n", path);
         return;
     }
-    XrLirSourceRequest request = {resources, path, stdlib, optimize, NULL, NULL, XR_XIR_HOST_TARGET, false};
+    XrLirSourceRequest request = {resources, path, stdlib, optimize, NULL, NULL, XR_XIR_HOST_TARGET, false, false};
     XrLirSourceStatus status;
     if (test_plan || session_name)
         status = xr_lir_compile_test_plan(&request, &plan, &failure);

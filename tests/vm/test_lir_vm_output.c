@@ -27,7 +27,7 @@ static XrRbcProgram *from_source(const char *text) {
     SourceFixture source = source_fixture(text);
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, false};
     OK(xr_lir_lower_program_checked(&request, &lowered, &failure));
     source_fixture_free(&source);
     XrRbcProgram *program = NULL;

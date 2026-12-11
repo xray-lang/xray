@@ -10,4 +10,9 @@ fn run() {
     tasks.push(go fragile(0))
     for (handle in tasks) { print(await handle) }
 }
-run()
+// The tasks start inside a recovery boundary, so a panic reaches its observer.
+try {
+    run()
+} catch panic (p) {
+    print(p.message)
+}

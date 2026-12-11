@@ -51,5 +51,10 @@ fn cancelBoth() {
     hold.close()
 }
 
-run()
+// The tasks start inside a recovery boundary, so a panic reaches its observer.
+try {
+    run()
+} catch panic {
+    print("unreachable")
+}
 cancelBoth()

@@ -33,4 +33,10 @@ fn owner() {
     }
     print(-3)
 }
-owner()
+// The owner runs inside a recovery boundary, so its panic unwinds the scope,
+// which cancels its member.
+try {
+    owner()
+} catch panic (p) {
+    print(p.message)
+}

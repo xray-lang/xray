@@ -24,4 +24,9 @@ fn observe(n: i64) -> i64 {
     return 12
 }
 fn main() { var t = go observe(0); print(await t) }
-main()
+// The tasks start inside a recovery boundary, so a panic reaches its observer.
+try {
+    main()
+} catch panic {
+    print("unreachable")
+}

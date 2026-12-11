@@ -22,4 +22,9 @@ fn main() {
     print(relay(1))
     print(relay(0))
 }
-main()
+// The tasks start inside a recovery boundary, so a panic reaches its observer.
+try {
+    main()
+} catch panic {
+    print("unreachable")
+}

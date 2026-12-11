@@ -127,7 +127,7 @@ static void source_failure(bool offset) {
         "import time\nprint(time.localOffsetAt(9223372036854775807))\nprint(99)\n" :
         "import time\nprint(time.nanos())\nprint(99)\n");
     XrLirLowered lir = {0};
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, false};
     OK(xr_lir_lower_program_checked(&request, &lir, NULL));
     XrRbcProgram *program = NULL;
     XrRbcCompileDiagnostic diagnostic = {0};
@@ -157,7 +157,7 @@ static void source_failure(bool offset) {
 static void emit_offset_range(const char *path, unsigned mode) {
     SourceFixture source=source_fixture("import time\nfn invalid(){\n"
         "time.localOffsetAt(9223372036854775807)\nprint(99)\n}\ninvalid()\n");
-    XrLirLowered lir={0};XrLirLowerRequest request={source.closed,source.source.snapshot,false, false};
+    XrLirLowered lir={0};XrLirLowerRequest request={source.closed,source.source.snapshot,false, false, false};
     OK(xr_lir_lower_program_checked(&request,&lir,NULL));source_fixture_free(&source);
     unsigned passes=mode==0?0:mode==3?4:1;
     for(unsigned p=0;p<passes;++p) {

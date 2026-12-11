@@ -1,11 +1,17 @@
 // A background task's panic is reported like any other unobserved failure;
 // the end of the program never hides it. Its handle goes when launch
 // returns, and the root then waits on a channel that only the panic ends.
+// The task starts inside a recovery boundary; outside one its panic would end
+// the program at once.
 fn boom() -> i64 {
     var a = [1]
     return a[5]
 }
 fn launch() { go(background) boom() }
-launch()
+try {
+    launch()
+} catch panic {
+    print("unreachable")
+}
 const (tx, rx) = Channel<i64>(1)
 rx.recv()

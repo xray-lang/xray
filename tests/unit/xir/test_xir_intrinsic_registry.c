@@ -154,7 +154,7 @@ static void registry(void) {
 static void lir_rejected(void) {
     SourceFixture source = source_fixture(
         "fn probe(text:string,search:string)->bool{return text.contains(search)}\nprobe(\"a\",\"a\")\n");
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, false};
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &output, &failure);

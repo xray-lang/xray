@@ -1031,6 +1031,9 @@ static bool lower_cleanup_exit(LowerFunction *f, uint32_t block, const XrXirInst
     if (term->op == XR_XIR_CLEANUP_LEAVE || term->op == XR_XIR_CLEANUP_ERROR)
         target = (uint32_t)term->immediate;
     else if (term->op != XR_XIR_RETURN && term->op != XR_XIR_THROW && term->op != XR_XIR_PANIC_ERROR) return true;
+    /* Outside every recovery boundary the panic ends the program before any
+     * cleanup runs. */
+    if (term->op == XR_XIR_PANIC_ERROR && f->owner->fast) return true;
     bool normal = (term->op == XR_XIR_RETURN || term->op == XR_XIR_CLEANUP_LEAVE) && !target;
     if (!lower_cleanup_unwind(f, f->blocks[block], frontier, target, normal ? directory_closed : NULL))
         return false;

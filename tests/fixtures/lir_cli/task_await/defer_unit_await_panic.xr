@@ -9,4 +9,9 @@ fn main() {
     await task
     print("unreachable")
 }
-main()
+// The tasks start inside a recovery boundary, so a panic reaches its observer.
+try {
+    main()
+} catch panic (p) {
+    print(p.message)
+}

@@ -1,5 +1,6 @@
 // The source panics after three elements; the consumer reads those, then the
-// end of the stream rethrows the panic, which counts as observed.
+// end of the stream rethrows the panic, which counts as observed. The stream
+// starts inside a recovery boundary, so its panic waits for the consumer.
 fn failing(n: i64) -> Iterator<i64> {
     for (i in 0..n) {
         const d = 10 / (3 - i)
@@ -7,6 +8,10 @@ fn failing(n: i64) -> Iterator<i64> {
     }
 }
 
-const rx = produce(2, failing(10))
-for (x in rx) { print(x) }
-print("unreachable")
+try {
+    const rx = produce(2, failing(10))
+    for (x in rx) { print(x) }
+    print("unreachable")
+} catch panic (p) {
+    print(p.message)
+}

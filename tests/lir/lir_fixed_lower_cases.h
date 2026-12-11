@@ -44,7 +44,7 @@ static void fixed_slot_diagnostic(void) {
     SourceFixture fixture = source_fixture("var first=1\nvar later:Array<bool>=[true]\n");
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
     CHECK(xr_lir_lower_program_checked(&request, &output, &failure) == XR_LIR_UNSUPPORTED);
     source_fixture_free(&fixture);
     CHECK(!output.module && !output.entry.id);

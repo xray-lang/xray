@@ -43,6 +43,8 @@ typedef struct XrLirSourceRequest {
     XrXirTarget target;
     /* Passed to lowering; see XrLirLowerRequest.inline_calls. */
     bool inline_calls;
+    /* Passed to lowering; see XrLirLowerRequest.process_root. */
+    bool process_root;
 } XrLirSourceRequest;
 
 typedef struct XrXirBuiltinStdlibModule XrXirBuiltinStdlibModule;

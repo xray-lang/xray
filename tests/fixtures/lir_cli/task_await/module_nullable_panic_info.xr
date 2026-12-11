@@ -28,4 +28,9 @@ fn example() {
     show(first)
     show(stored)
 }
-example()
+// The tasks start inside a recovery boundary, so a panic reaches its observer.
+try {
+    example()
+} catch panic {
+    print("unreachable")
+}

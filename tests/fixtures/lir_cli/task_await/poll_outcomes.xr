@@ -33,4 +33,9 @@ fn main() {
     show(cancelled.awaitResult())
     show(cancelled.poll())
 }
-main()
+// The tasks start inside a recovery boundary, so a panic reaches its observer.
+try {
+    main()
+} catch panic {
+    print("unreachable")
+}

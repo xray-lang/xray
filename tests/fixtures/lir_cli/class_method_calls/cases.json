@@ -134,7 +134,7 @@
     "stderr": ""
   },
   "cleanup": {
-    "lowering_error": ":8:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+    "lowering_error": ":8:5: CLASS_METHOD_REF is not supported by LIR lowering yet"
   },
   "dynamic_state": {
     "exit": 0,

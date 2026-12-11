@@ -60,6 +60,10 @@ struct XrtTask {
      * reads it at any time, so a reused record keeps it; everything after it
      * starts afresh. */
     _Atomic(TaskState) state;
+    /* The recovery count of the task's code between its steps: see XrtExec.
+     * It fills the state's padding, so every start sets it instead of the
+     * reset. */
+    uint32_t recovery;
     XrtScheduler *scheduler;
     XrtTask *dependency;
     /* Tasks parked until this one finishes, linked through their next and

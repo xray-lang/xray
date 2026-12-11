@@ -16,4 +16,9 @@ fn main() {
         _ => { print("unexpected task result") },
     }
 }
-main()
+// The tasks start inside a recovery boundary, so a panic reaches its observer.
+try {
+    main()
+} catch panic {
+    print("unreachable")
+}

@@ -288,7 +288,7 @@ static XrLirStatus inline_declarations(Inliner *c) {
             .package_main_only = v->package_main_only,
             .package_pinned = v->package_pinned,
             .package_blocks = v->package_blocks,
-            .generator = v->generator, .cannot_fail = v->cannot_fail,
+            .generator = v->generator, .cannot_fail = v->cannot_fail, .fast = v->fast,
             .callable_parameters=v->callable_parameters, .callable_parameter_count=v->callable_parameter_count,
             .consumed_parameters=v->consumed_parameters, .consumed_parameter_count=v->consumed_parameter_count,
             .initializer_module=v->initializer_module,

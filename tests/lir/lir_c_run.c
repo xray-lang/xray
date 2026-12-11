@@ -78,7 +78,10 @@ int main(int argc, char **argv) {
         fputs("cannot prepare source compilation\n", stderr);
         return 1;
     }
-    XrLirSourceRequest input = {resources, argv[1], stdlib, optimize, NULL, NULL, XR_XIR_HOST_TARGET, false};
+    /* A standalone program owns the process; a hosted one leaves its host
+     * running, and a test runs inside the runner's boundary. */
+    XrLirSourceRequest input = {resources, argv[1], stdlib, optimize, NULL, NULL, XR_XIR_HOST_TARGET, false,
+        !hosted && !test_name && !test_plan && !session_name && !export_name};
     XrLirSourceStatus status;
     if (test_plan || session_name)
         status = xr_lir_compile_test_plan(&input, &plan, &failure);

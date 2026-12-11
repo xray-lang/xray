@@ -3428,7 +3428,9 @@ static void c_hosted_entry(LirC *c, XrLirType result) {
     const char *runner = c->state ?
         (c->host_text_result ? "xrt_run_standalone_state_receiving_temp" : "xrt_run_standalone_state") :
         (c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone");
-    c_format(c, "    %s(&xrt_standalone_source_map, xrl_hosted_invoke, &host%s, %s);\n",
+    /* The host's loop outlives the run, so the run starts inside a recovery
+     * boundary and a panic comes back to the host. */
+    c_format(c, "    %s(&xrt_standalone_source_map, xrl_hosted_invoke, &host%s, %s | XRT_EXECUTION_HOST_BOUNDARY);\n",
         runner, c->state ? ", &xrl_state_spec" : "", c_execution_flags(c));
     if (has_result) c_text(c, "    return host.result;\n");
     c_text(c, "}\n");

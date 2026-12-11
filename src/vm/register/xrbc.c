@@ -1657,11 +1657,13 @@ static XrtManagedHeader **rbc_root_result(XrRbcExecution *execution) {
     return outcome->result_kind == XR_RBC_FUNCTION ? &outcome->function.owner : NULL;
 }
 
+static void rbc_fatal_trace(void *, const XrtExecutionFailure *);
 static void xr_rbc_root(void *context) {
     XrRbcExecution *execution = context;
     execution->stack.task_owner = execution;
     xr_rbc_begin(execution);
     if (execution->pending->status != XR_RBC_OK) return;
+    if (execution->pending->try_trace) xrt_execution_observe_fatal(rbc_fatal_trace, execution);
     XrtManagedHeader **result = rbc_root_result(execution);
     if (result) xrt_standalone_guard_result(result);
     else if (execution->pending->json_result) {
@@ -2690,6 +2692,29 @@ static void xr_rbc_try_trace(XrRbcExecution *execution,XrRbcOutcome *outcome) {
         uint32_t source=function->source_ids[caller->pc-1];
         if (source) outcome->try_callers[outcome->try_caller_count++]=source;
     }
+}
+
+static void rbc_trace_line(const XrtSourceLocation *site) {
+    if (!site) return;
+    char point[32];
+    int size = snprintf(point, sizeof(point), ":%u:%u\n", site->line, site->column);
+    (void)xrt_io_write(2, "    at ", 7);
+    (void)xrt_io_write(2, site->path, site->path_length);
+    if (size > 0 && (size_t)size < sizeof(point)) (void)xrt_io_write(2, point, (size_t)size);
+}
+/* A try assertion that ends the program prints the opt-in trace the run
+ * command prints for one that reaches the root, from the root's frames as
+ * the fault left them. */
+static void rbc_fatal_trace(void *context, const XrtExecutionFailure *failure) {
+    XrRbcExecution *execution = context;
+    XrRbcOutcome *outcome = execution->pending;
+    if (failure->kind != XRT_FAILURE_TRY_ASSERT) return;
+    xr_rbc_try_trace(execution, outcome);
+    static const char heading[] = "Stack trace:\n";
+    (void)xrt_io_write(2, heading, sizeof(heading) - 1);
+    rbc_trace_line(xrt_try_assert_location(failure->detail.assertion));
+    for (size_t i = 0; i < outcome->try_caller_count; ++i)
+        rbc_trace_line(xrt_locations_get(outcome->locations, outcome->try_callers[i]));
 }
 
 typedef struct XrRbcHostedRoot {

@@ -1,8 +1,14 @@
-// Borrowing a handle without awaiting it leaves its panic unobserved.
+// Borrowing a handle without awaiting it leaves its panic unobserved. The task
+// starts inside a recovery boundary; outside one its panic would end the
+// program at once.
 fn boom() -> i64 {
     var a = [1]
     return a[5]
 }
 fn ignore(task: Task<i64>) -> i64 { return 1 }
-var task = go boom()
-print(ignore(task))
+try {
+    var task = go boom()
+    print(ignore(task))
+} catch panic {
+    print("unreachable")
+}

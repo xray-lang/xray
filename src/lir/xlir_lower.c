@@ -111,6 +111,10 @@ typedef enum LowerErrorKind {
 
 typedef struct Lower {
     const XrLirLowerRequest *request;
+    /* The program runs outside every recovery boundary: a panic ends it
+     * where it happens, so no code gets a panic landing or reports a panic
+     * status. */
+    bool fast;
     XirViewRootResolver *pointer_roots;
     const XrXirModule *source;
     XrLirModule *module;
@@ -2737,6 +2741,25 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
     }
 }
 
+/* Outside every recovery boundary a panic ends the program where it
+ * happens, so an operation that can only panic needs no landing under an
+ * active cleanup. Exits, business errors and suspension keep their cleanup
+ * shapes: they still run the cleanups. */
+static bool lower_fast_cleanup_operation(const Lower *c, const XrXirInstruction *op) {
+    if (!c->fast) return false;
+    switch (op->op) {
+    case XR_XIR_INVOKE: case XR_XIR_INVOKE_RESULT: case XR_XIR_INVOKE_DISCARD: case XR_XIR_INVOKE_ERROR:
+    case XR_XIR_THROW: case XR_XIR_PANIC_ERROR: case XR_XIR_RETURN:
+    case XR_XIR_CLEANUP_ERROR: case XR_XIR_CLEANUP_LEAVE: case XR_XIR_CLEANUP_REGISTER:
+        return false;
+    default:
+        break;
+    }
+    XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+    return xr_xir_compile_specialization_suspend(c->request->closed, c->function, &suspend) == XR_XIR_OK &&
+        suspend == XR_XIR_EFFECT_NONE;
+}
+
 static bool lower_call_target_valid(Lower *c, uint32_t callee, bool invoke, bool checked_target) {
     const XrXirDeclarations *d = c->source->declarations;
     uint32_t owner = d->functions[c->function].module;
@@ -3654,7 +3677,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
                 continue;
             }
             if (lower_directory_projected_value(directory_tail, directory_loop, instruction)) continue;
-            bool guarded_arithmetic = !cleanup_body && block->frontier && lower_cleanup_arithmetic(instruction);
+            bool guarded_arithmetic = !c->fast && !cleanup_body && block->frontier && lower_cleanup_arithmetic(instruction);
             bool directory_operation = instruction == directory_loop.unwrap || instruction == directory_loop.length ||
                 instruction == directory_loop.push || (array_return && instruction >= array_return);
             bool discarded_receive = false;
@@ -3679,7 +3702,8 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
                 arithmetic = lower_cleanup_scalar_frame(c, f) ? ARITHMETIC_ALLOWED : ARITHMETIC_REFUSED;
             if ((block->frontier || cleanup_body) && !directory_operation && !discarded_receive && !discarded_await && !checked_aggregate &&
                 !(guarded_arithmetic && arithmetic == ARITHMETIC_ALLOWED) &&
-                !lower_cleanup_instruction(c, f, b, instruction, cleanup_body, &local_uses)) {
+                !lower_cleanup_instruction(c, f, b, instruction, cleanup_body, &local_uses) &&
+                (cleanup_body || !lower_fast_cleanup_operation(c, instruction))) {
                 good = lower_unsupported(c, "operation needs a panic landing with active cleanup");
                 break;
             }
@@ -5995,7 +6019,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             if (f->lexical.count && !lower_lexical_events(f,b,f->lexical.after[i])) return false;
             continue;
         }
-        if (block->frontier && lower_cleanup_arithmetic(op) && !lower_cleanup_arithmetic_edge(f, b, op))
+        if (!c->fast && block->frontier && lower_cleanup_arithmetic(op) && !lower_cleanup_arithmetic_edge(f, b, op))
             return false;
         if (op->op == XR_XIR_INVOKE_RESULT || op->op == XR_XIR_INVOKE_ERROR || op->op == XR_XIR_INVOKE_DISCARD) {
             if (op->op == XR_XIR_INVOKE_DISCARD) {
@@ -8065,6 +8089,11 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         return lower_error(&c, XR_LIR_INVALID_ARGUMENT, "invalid Closed Math archive binding");
     bool local = root_kind == LOWER_ROOT_LOCAL;
     bool exporting = root_kind == LOWER_ROOT_STDLIB_EXPORT;
+    /* A process-owning program root is outside every recovery boundary. Its
+     * code can enter one only through a panic handler, which lowering does
+     * not admit yet; tests, local evaluations, library exports and roots whose
+     * host outlives the run are inside one. */
+    c.fast = root_kind == LOWER_ROOT_PROGRAM && request->process_root;
     c.allow_class_calls = !local && !exporting && xir_effect_evidence_is_instance(source);
     const XrXirDeclarations *d = source->declarations;
     c.function = d->modules && d->module_count ? d->modules[0].initializer : d->entry_function;
@@ -8240,6 +8269,8 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         entry = c.functions[selected];
     else if (good && !entry.id)
         good = lower_wrapper(&c, program_entry, &entry);
+    for (uint32_t id = 0; good && c.fast && id < c.module->function_count; ++id)
+        c.module->functions[id].fast = c.module->functions[id].kind == XR_LIR_FUNCTION_DEFINITION;
     if (good)
         good = lower_build(&c, xr_lir_module_finish(c.module, NULL));
     /* A callee's own copies count as failure points until elision removes

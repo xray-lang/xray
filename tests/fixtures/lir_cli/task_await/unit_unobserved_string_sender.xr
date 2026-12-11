@@ -7,4 +7,10 @@ fn example() {
     go worker(tx)
     print(match (rx.recv()) { Recv.Closed => 3, _ => -1 })
 }
-example()
+// The task starts inside a recovery boundary; outside one its panic would
+// end the program at once.
+try {
+    example()
+} catch panic {
+    print("unreachable")
+}

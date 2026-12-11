@@ -7,4 +7,10 @@ fn collect() {
     const values = Task.all([b,a,b])
     for (v in values) { print(v) }
 }
-collect()
+// The task starts inside a recovery boundary; outside one its panic would
+// end the program at once.
+try {
+    collect()
+} catch panic {
+    print("unreachable")
+}

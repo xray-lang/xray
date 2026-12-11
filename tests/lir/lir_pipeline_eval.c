@@ -390,7 +390,7 @@ static XrLirLowered source_lower(Eval *e, const char *path, XrCompileResources *
     CHECK(xr_xir_compile_specialize(source.checked, &closed, NULL, NULL) == XR_XIR_OK);
     stage(e, "specialize", start);
     XrLirLowered lowered = {0}; XrLirLowerFailure lower_failure = {0};
-    XrLirLowerRequest lower = {closed, source.snapshot, false, false};
+    XrLirLowerRequest lower = {closed, source.snapshot, false, false, false};
     start = clock_ticks();
     XrLirStatus ls = xr_lir_lower_program_checked(&lower, &lowered, &lower_failure);
     if (ls != XR_LIR_OK) fprintf(stderr, "lower: %s\n", lower_failure.diagnostic.message);

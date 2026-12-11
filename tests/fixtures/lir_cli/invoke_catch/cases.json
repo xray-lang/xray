@@ -70,7 +70,7 @@
     "stdout": "2\n1\n2\ninvalid\n1\npolicy\n2\ntext\npolicy\nbody\n4\n",
     "stderr": "",
     "c_count": {
-      "if (xrl_exec->status == XRT_STATUS_OK) {": 5
+      "if (xrl_exec->status == XRT_STATUS_OK) {": 0
     }
   },
   "nominal_enum_argument_wrong_type": {

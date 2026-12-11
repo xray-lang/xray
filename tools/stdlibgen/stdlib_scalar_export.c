@@ -133,7 +133,7 @@ static const char *emit_scalar(XrCompileResources *resources, const XrXirSourceS
     const XrXirArtifact *closed, const XrModuleId *module, ScalarOutput *output) {
     XrLirLowered lowered = {0};
     XrLirLowerFailure lower_failure = {0};
-    XrLirLowerRequest lowering = {closed, snapshot, false, false};
+    XrLirLowerRequest lowering = {closed, snapshot, false, false, false};
     if (xr_lir_lower_stdlib_export_checked(&lowering, output->closed_index, &lowered, &lower_failure) != XR_LIR_OK) {
         fprintf(stderr, "%s\n", lower_failure.diagnostic.message);
         xr_lir_lowered_free(&lowered);

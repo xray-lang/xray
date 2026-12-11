@@ -14,4 +14,9 @@ fn drain() {
     }
     print("unreachable")
 }
-drain()
+// The tasks start inside a recovery boundary, so a panic reaches its observer.
+try {
+    drain()
+} catch panic (p) {
+    print(p.message)
+}

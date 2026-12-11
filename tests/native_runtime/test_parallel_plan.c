@@ -275,6 +275,8 @@ static void check_plan_map_into(PlanProbe *plan, XrtManagedFrame *frame,
 
 static void parallel_plan(void *context) {
     (void)context;
+    /* The lane failures below are caught, as inside a recovery boundary. */
+    xrt_exec_current()->recovery = 1;
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 2;
     scheduler->cpu_limit = NULL;

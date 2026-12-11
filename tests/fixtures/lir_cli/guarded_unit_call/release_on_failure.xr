@@ -65,5 +65,10 @@ fn retry() {
     gate.run(() => { print(value) })
     print(held.load(Ordering.Acquire))
 }
-run()
+// The tasks start inside a recovery boundary, so a panic reaches its observer.
+try {
+    run()
+} catch panic {
+    print("unreachable")
+}
 retry()
