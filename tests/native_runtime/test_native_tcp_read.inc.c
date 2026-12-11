@@ -142,6 +142,13 @@ static void read_tcp_loopback(void *context) {
     memcpy(probe->bytes, read_sentinel, sizeof(probe->bytes));
     const uint64_t deadline = xr_time_monotonic_ms() + (probe->mode == READ_DEADLINE ? 70u : 3000u);
     if (probe->mode == READ_DATA) {
+        /* The read allocation succeeds and the first shared descriptor allocation fails. */
+        xrt_billing_owner_fail_after(billing,1);
+        CHECK(xrt_tcp_read_begin(&probe->operation,poller,probe->connection,plan,deadline) == XRT_MANAGED_OOM);
+        xrt_billing_owner_fail_after(billing,SIZE_MAX);
+        xr_socket_t restored = XR_INVALID_SOCKET;
+        CHECK(!probe->operation && xrt_connect_socket_borrow(probe->connection,plan,&restored) &&
+            restored == probe->descriptor && xrt_billing_finalizer_count(billing) == 1);
         const XrtNativeTcpReadCall call = {.image=&socket_image,.connection_type=2,.connection=probe->connection,
             .maximum=4,.deadline_ms=(int64_t)deadline};
         XrtNativeTcpReadWait refused = {0};
@@ -228,6 +235,12 @@ static void read_tcp_loopback(void *context) {
         CHECK(xrt_tcp_read_finish(&probe->operation, &probe->result) == XRT_MANAGED_OK);
         CHECK(probe->result.outcome == XRT_TCP_READ_EOF && !probe->result.count);
         CHECK(xrt_connect_socket_last_code(probe->connection, plan, &code) == XRT_MANAGED_OK && code == 2);
+    }
+    if (probe->mode == READ_DEADLINE) {
+        XrtConnectUpgrade upgrade_after_read = {0};
+        CHECK(xrt_connect_upgrade_begin(probe->connection,plan,&upgrade_after_read) == XRT_MANAGED_OK);
+        CHECK(upgrade_after_read.descriptor == probe->descriptor && xrt_billing_finalizer_count(billing) == 1);
+        xrt_connect_upgrade_drop(&upgrade_after_read);
     }
     CHECK(xrt_connect_socket_close(probe->connection, plan) == XRT_MANAGED_OK);
     CHECK(!xrt_billing_finalizer_count(billing) && !socket_is_open(probe->descriptor));

@@ -410,7 +410,8 @@ int main(int argc, char **argv) {
     const bool udp4 = argc == 2 && !strcmp(argv[1], "--udp-receive-v4");
     const bool udp6 = argc == 2 && !strcmp(argv[1], "--udp-receive-v6");
     const bool published = argc == 2 && !strcmp(argv[1], "--published-listener");
-    CHECK(argc == 1 || udp4 || udp6 || published);
+    const bool duplex = argc == 2 && !strcmp(argv[1], "--tcp-duplex");
+    CHECK(argc == 1 || udp4 || udp6 || published || duplex);
 #ifdef XR_OS_POSIX
     if (argc == 1) test_native_exec_fd(argv[0]);
 #endif
@@ -418,9 +419,10 @@ int main(int argc, char **argv) {
     XrtSourceLocation source={.path="connect",.path_length=7,.line=1,.column=1};
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(&source, 1, &locations) == XRT_LOCATION_OK);
-    if (udp4 || udp6 || published) {
+    if (udp4 || udp6 || published || duplex) {
         int result = 0;
-        if (published) test_published_listener(locations);
+        if (duplex) { test_tcp_read(locations); test_tcp_write(locations); }
+        else if (published) test_published_listener(locations);
         else result = test_udp_read(locations, udp6);
         xrt_locations_release(locations);
         xr_winsock_cleanup();

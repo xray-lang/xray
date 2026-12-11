@@ -61,5 +61,23 @@
       "XRAY_WORKERS": "4",
       "XRAY_SCHEDULER_SEED": "17"
     }
+  },
+  "bidirectional_live": {
+    "exit": 0,
+    "stdout": "101\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "bidirectional_cancel": {
+    "exit": 0,
+    "stdout": "1\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
   }
 }

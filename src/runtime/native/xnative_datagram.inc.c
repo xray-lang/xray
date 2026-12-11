@@ -10,7 +10,7 @@ struct XrtDatagram {
     XrtNetPoller *poller;
     XrtDatagramWatch watch;
     XrOsUdpDestination destination;
-    XrtDatagramSocket *socket;
+    XrtNetDescriptor *socket;
     uint64_t deadline;
     size_t length;
     XrtManagedStatus status;
@@ -48,12 +48,12 @@ static XrtManagedStatus datagram_begin(XrtDatagram **empty, XrtNetPoller *poller
     xr_lock_acquire(&owner->transport_lock);
     if (owner->transport == CONNECT_DATAGRAM && (receive ? length && !owner->datagram_reader : destination != NULL)) {
         XR_CHECK(owner->descriptor != XR_INVALID_SOCKET, "a live datagram owns a descriptor");
-        if (!datagram_socket_retain(owner->datagram_socket)) {
+        if (!net_descriptor_retain(owner->shared_descriptor)) {
             xr_lock_release(&owner->transport_lock);
             xrt_datagram_drop(&io);
             return XRT_MANAGED_REFCOUNT;
         }
-        io->socket = owner->datagram_socket;
+        io->socket = owner->shared_descriptor;
         if (receive) {
             owner->datagram_reader = &io->watch;
             if (owner->deadlines.read_ms && owner->deadlines.read_ms < io->deadline)
@@ -167,7 +167,7 @@ static XrtTaskHandle datagram_step(XrtDatagram *io, const uint8_t *payload, uint
     }
     DatagramStep step = datagram_attempt(io, payload, buffer, observed);
     if (step != DATAGRAM_WOULD_BLOCK) return step == DATAGRAM_INTERRUPTED ? XRT_TASK_YIELD : NULL;
-    const XrtNetReadyOwner lifetime = {billing, io->socket, datagram_socket_retain, datagram_socket_drop};
+    const XrtNetReadyOwner lifetime = {billing, io->socket, net_descriptor_retain, net_descriptor_drop};
     io->status = xrt_net_ready_arm(io->poller, lifetime, io->socket->descriptor, !io->receive, io->deadline, &waiting);
     if (io->status != XRT_MANAGED_OK) {
         io->complete = true;
@@ -204,7 +204,7 @@ XR_FUNC void xrt_datagram_drop(XrtDatagram **owned) {
         *link = io->watch.next;
         if (io->receive) owner->datagram_reader = NULL;
         xr_lock_release(&owner->transport_lock);
-        datagram_socket_drop(io->socket);
+        net_descriptor_drop(io->socket);
     }
     XrtBillingOwner *billing = io->billing;
     xrt_managed_metadata_free(billing, io, sizeof(*io));

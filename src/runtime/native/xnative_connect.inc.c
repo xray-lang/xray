@@ -39,19 +39,19 @@ typedef struct XrtConnectService {
 } XrtConnectService;
 
 typedef enum ConnectTransport {
-    CONNECT_CLOSED, CONNECT_TCP, CONNECT_READING, CONNECT_WRITING, CONNECT_UPGRADE, CONNECT_ENCRYPTED,
+    CONNECT_CLOSED, CONNECT_TCP, CONNECT_UPGRADE, CONNECT_ENCRYPTED,
     CONNECT_DATAGRAM
 } ConnectTransport;
 
+typedef struct XrtNetDescriptor XrtNetDescriptor;
+
 struct XrtTcpRead {
     XrtBillingOwner *billing;
-    XrtBillingOwner *descriptor_billing; /* The original socket finalizer can outlive its guest owner. */
+    XrtNetDescriptor *socket;
     XrtNetPoller *poller;
     XrtManagedHeader *connection;
     XrtNetReadiness *waiting; /* Published under the connection's transport lock. */
-    xr_socket_t descriptor;
     uint64_t deadline;
-    atomic_uint references;
     XrtManagedStatus status;
     XrtTcpReadResult result;
     bool complete;
@@ -59,14 +59,12 @@ struct XrtTcpRead {
 
 struct XrtTcpWrite {
     XrtBillingOwner *billing;
-    XrtBillingOwner *descriptor_billing; /* The original socket finalizer can outlive its guest owner. */
+    XrtNetDescriptor *socket;
     XrtNetPoller *poller;
     XrtManagedHeader *connection;
     XrtNetReadiness *waiting;
-    xr_socket_t descriptor;
     uint64_t deadline;
     size_t length;
-    atomic_uint references;
     XrtManagedStatus status;
     XrtTcpWriteResult result;
     bool complete;
@@ -74,14 +72,14 @@ struct XrtTcpWrite {
 
 /* The poller can retire its descriptor reference on any thread. It never
  * owns a guest connection or accesses the task's send or payload. */
-typedef struct XrtDatagramSocket {
+struct XrtNetDescriptor {
     XrtBillingOwner *billing;
     xr_socket_t descriptor;
     atomic_size_t references;
-} XrtDatagramSocket;
+};
 
-static bool datagram_socket_retain(void *context) {
-    XrtDatagramSocket *socket = context;
+static bool net_descriptor_retain(void *context) {
+    XrtNetDescriptor *socket = context;
     size_t refs = atomic_load_explicit(&socket->references, memory_order_relaxed);
     while (refs && refs != SIZE_MAX) {
         if (atomic_compare_exchange_weak_explicit(&socket->references, &refs, refs + 1,
@@ -90,8 +88,8 @@ static bool datagram_socket_retain(void *context) {
     return false;
 }
 
-static void datagram_socket_drop(void *context) {
-    XrtDatagramSocket *socket = context;
+static void net_descriptor_drop(void *context) {
+    XrtNetDescriptor *socket = context;
     if (!socket || atomic_fetch_sub_explicit(&socket->references, 1, memory_order_acq_rel) != 1) return;
     if (socket->descriptor != XR_INVALID_SOCKET) {
         xr_os_connect_close(&socket->descriptor);
@@ -116,7 +114,7 @@ typedef struct XrtConnectSocket {
     XrtTcpRead *reader;
     XrtTcpWrite *writer;
     XrtDatagramWatch *datagrams, *datagram_reader;
-    XrtDatagramSocket *datagram_socket;
+    XrtNetDescriptor *shared_descriptor;
     XrOsUdpPeer last_peer;
     XrtNetReadiness *secure_io_wait;
     XrOsConnectStatus status;
@@ -129,6 +127,34 @@ typedef struct XrtConnectSocket {
     bool established_tls;
 } XrtConnectSocket;
 
+static XrtManagedStatus net_descriptor_create(XrtBillingOwner *billing, xr_socket_t descriptor, XrtNetDescriptor **out) {
+    void *memory = NULL;
+    XrtManagedStatus status = xrt_managed_metadata_allocate(billing,sizeof(XrtNetDescriptor),&memory);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!xrt_billing_owner_retain(billing)) {
+        xrt_managed_metadata_free(billing,memory,sizeof(XrtNetDescriptor));
+        return XRT_MANAGED_REFCOUNT;
+    }
+    XrtNetDescriptor *socket = memory;
+    socket->billing = billing;
+    socket->descriptor = descriptor;
+    atomic_init(&socket->references,1);
+    *out = socket;
+    return XRT_MANAGED_OK;
+}
+
+/* With transport_lock held, the connection retains one descriptor and each
+ * direction takes an independent reference. Poll registrations retain it too. */
+static XrtManagedStatus connect_hold_descriptor(XrtConnectSocket *owner, XrtNetDescriptor **out) {
+    if (!owner->shared_descriptor) {
+        XrtManagedStatus status = net_descriptor_create(owner->header.ops->billing,owner->descriptor,&owner->shared_descriptor);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    if (!net_descriptor_retain(owner->shared_descriptor)) return XRT_MANAGED_REFCOUNT;
+    *out = owner->shared_descriptor;
+    return XRT_MANAGED_OK;
+}
+
 /* Store one terminal operation's portable and raw results together under
  * transport_lock, or while the fresh socket is still unpublished. */
 static void connect_record(XrtConnectSocket *owner, XrNetErrorKind code, int error) {
@@ -140,10 +166,10 @@ static void connect_record(XrtConnectSocket *owner, XrNetErrorKind code, int err
  * Its provider finalizer runs outside the hold. */
 static void connect_socket_close(XrtConnectSocket *owner) {
     xr_lock_acquire(&owner->transport_lock);
-    XrtDatagramSocket *datagram = owner->datagram_socket;
-    xr_socket_t descriptor = datagram ? XR_INVALID_SOCKET : owner->descriptor;
+    XrtNetDescriptor *shared = owner->shared_descriptor;
+    xr_socket_t descriptor = shared ? XR_INVALID_SOCKET : owner->descriptor;
     XrtManagedHeader *encrypted = owner->encrypted;
-    owner->datagram_socket = NULL;
+    owner->shared_descriptor = NULL;
     owner->descriptor = XR_INVALID_SOCKET;
     owner->encrypted = NULL;
     if (owner->transport != CONNECT_CLOSED) connect_record(owner, XR_NETERR_CLOSED, 0);
@@ -158,7 +184,7 @@ static void connect_socket_close(XrtConnectSocket *owner) {
         xr_os_connect_close(&descriptor);
         xrt_billing_finalizer_unregister(owner->header.ops->billing);
     }
-    datagram_socket_drop(datagram);
+    net_descriptor_drop(shared);
     xrt_managed_drop(encrypted);
 }
 
@@ -289,22 +315,12 @@ static XrtManagedStatus connect_udp_open(const XrtHostNullableSlots *output, Xrt
         xr_os_udp_multicast_bind(address->bytes, (uint16_t)port, (uint8_t)ttl, loopback, &descriptor) :
         xr_os_udp_bind((uint16_t)port, address->bytes, &descriptor);
     if (opened) {
-        void *memory = NULL;
-        status = xrt_managed_metadata_allocate(billing, sizeof(XrtDatagramSocket), &memory);
-        if (status == XRT_MANAGED_OK && !xrt_billing_owner_retain(billing)) {
-            xrt_managed_metadata_free(billing, memory, sizeof(XrtDatagramSocket));
-            status = XRT_MANAGED_REFCOUNT;
-        }
+        status = net_descriptor_create(billing,descriptor,&((XrtConnectSocket *)owner)->shared_descriptor);
         if (status != XRT_MANAGED_OK) {
             xr_os_connect_close(&descriptor);
             xrt_managed_drop(owner);
             return status;
         }
-        XrtDatagramSocket *datagram = memory;
-        datagram->billing = billing;
-        datagram->descriptor = descriptor;
-        atomic_init(&datagram->references, 1);
-        ((XrtConnectSocket *)owner)->datagram_socket = datagram;
         connect_socket_attach(owner, &descriptor, CONNECT_DATAGRAM);
         status = xrt_managed_slot_adopt(output->frame, output->temporary, &owner);
     }
@@ -332,7 +348,7 @@ XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *header, const Xrt
     if (!descriptor || !connect_storage(plan) || !xrt_class_backing_matches(header, plan)) return false;
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
     xr_lock_acquire(&owner->transport_lock);
-    xr_socket_t current = owner->transport == CONNECT_TCP ? owner->descriptor : XR_INVALID_SOCKET;
+    xr_socket_t current = owner->transport == CONNECT_TCP && !owner->reader && !owner->writer ? owner->descriptor : XR_INVALID_SOCKET;
     xr_lock_release(&owner->transport_lock);
     if (current == XR_INVALID_SOCKET) return false;
     *descriptor = current;
@@ -367,8 +383,6 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_shutdown(XrtManagedHeader *header, c
     xr_socket_t socket = XR_INVALID_SOCKET;
     switch (owner->transport) {
     case CONNECT_TCP: case CONNECT_DATAGRAM: socket = owner->descriptor; break;
-    case CONNECT_READING: socket = owner->reader->descriptor; break;
-    case CONNECT_WRITING: socket = owner->writer->descriptor; break;
     case CONNECT_ENCRYPTED: case CONNECT_UPGRADE: connect_record(owner, XR_NETERR_TLS, 0); break;
     case CONNECT_CLOSED: connect_record(owner, XR_NETERR_CLOSED, 0); break;
     }
@@ -497,13 +511,19 @@ XR_FUNC XrtManagedStatus xrt_connect_upgrade_begin(XrtManagedHeader *header,
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
     xr_lock_acquire(&owner->transport_lock);
     XrtManagedStatus status = XRT_MANAGED_CLOSED;
-    if (owner->transport == CONNECT_TCP) {
+    XrtNetDescriptor *shared = NULL;
+    if (owner->transport == CONNECT_TCP && !owner->reader && !owner->writer &&
+        (!owner->shared_descriptor || atomic_load_explicit(&owner->shared_descriptor->references,memory_order_acquire) == 1)) {
+        shared = owner->shared_descriptor;
+        owner->shared_descriptor = NULL;
+        if (shared) shared->descriptor = XR_INVALID_SOCKET; /* The TLS loan takes the same finalizer charge. */
         *empty = (XrtConnectUpgrade){header, owner->descriptor, true};
         owner->descriptor = XR_INVALID_SOCKET;
         owner->transport = CONNECT_UPGRADE;
         status = XRT_MANAGED_OK;
     }
     xr_lock_release(&owner->transport_lock);
+    net_descriptor_drop(shared);
     if (status != XRT_MANAGED_OK) xrt_managed_drop(header);
     return status;
 }

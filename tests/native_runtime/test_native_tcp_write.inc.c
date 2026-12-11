@@ -19,6 +19,7 @@ typedef struct TcpWriteProbe {
     uint8_t *bytes;
     size_t length, received;
     atomic_bool parked;
+    TcpReadProbe *read_side;
 } TcpWriteProbe;
 
 static void drop_tcp_write(void *context) {
@@ -82,7 +83,8 @@ static XrtTaskStep resume_write_peer(void *context, XrtTaskResult wake) {
         CHECK(!tcp_write_peer_read(probe, 0));
         return probe->received == probe->length ? (XrtTaskStep){0} : pending;
     }
-    if (!atomic_load_explicit(&probe->parked, memory_order_acquire)) return pending;
+    if (!atomic_load_explicit(&probe->parked, memory_order_acquire) ||
+        (probe->read_side && !atomic_load_explicit(&probe->read_side->armed,memory_order_acquire))) return pending;
     if (probe->mode == WRITE_CLOSE) {
         CHECK(xrt_connect_socket_close(probe->connection, probe->plan) == XRT_MANAGED_OK);
     } else if (probe->mode == WRITE_CANCEL) {
@@ -164,6 +166,13 @@ static void write_tcp_loopback(void *context) {
         XRT_MANAGED_CLOSED && !other);
     CHECK(xrt_connect_upgrade_begin(probe->connection, probe->plan, &upgrade) == XRT_MANAGED_CLOSED);
 
+    TcpReadProbe reverse = {0};
+    if (probe->mode == WRITE_CLOSE || probe->mode == WRITE_CANCEL || probe->mode == WRITE_EXPIRE) {
+        probe->read_side = &reverse;
+        atomic_init(&reverse.armed,false);
+        CHECK(xrt_tcp_read_begin(&reverse.operation,poller,probe->connection,probe->plan,now+8000) == XRT_MANAGED_OK);
+        CHECK(xrt_sched_spawn(scheduler,start_tcp_reader,&reverse,0,NULL,0,&reverse.consumer) == XRT_MANAGED_OK);
+    }
     CHECK(xrt_sched_spawn(scheduler, start_tcp_write, probe, 0, NULL, 0, &probe->task) == XRT_MANAGED_OK);
     XrtTaskHandle peer_task = NULL;
     if (probe->mode != WRITE_EXPIRE)
@@ -193,6 +202,21 @@ static void write_tcp_loopback(void *context) {
     }
     if (probe->mode == WRITE_EXPIRE) CHECK(xr_time_monotonic_ms() >= due && probe->result.error == XR_ETIMEDOUT);
     if (probe->mode == WRITE_CANCEL) CHECK(probe->result.cancellation.source_id == 1);
+    if (probe->read_side) {
+        CHECK(atomic_load_explicit(&reverse.armed,memory_order_acquire));
+        if (probe->mode != WRITE_CLOSE) {
+            const uint8_t marker = 0x53;
+            CHECK(xr_socket_send(probe->peer,&marker,1) == 1);
+            CHECK(xrt_billing_finalizer_count(scheduler->billing) == 1);
+        }
+        XrtTaskResult read_result = {0};
+        CHECK(xrt_sched_await(scheduler,reverse.consumer,&read_result) == XRT_MANAGED_OK &&
+            read_result.kind == XRT_TASK_VALUE);
+        CHECK(xrt_sched_release(scheduler,reverse.consumer) == XRT_MANAGED_OK);
+        if (probe->mode == WRITE_CLOSE) CHECK(reverse.result.outcome == XRT_TCP_READ_CLOSED && !reverse.result.count);
+        else CHECK(reverse.result.outcome == XRT_TCP_READ_BYTES && reverse.result.count == 1 && reverse.bytes[0] == 0x53);
+        probe->read_side = NULL;
+    }
     if (probe->mode == WRITE_EXPIRE || probe->mode == WRITE_CANCEL) {
         CHECK(xrt_connect_socket_borrow(probe->connection, probe->plan, &live) && live == probe->descriptor);
         CHECK(shutdown(live, XR_SHUT_WR) == 0);

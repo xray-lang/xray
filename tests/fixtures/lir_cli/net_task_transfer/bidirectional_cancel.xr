@@ -1,0 +1,30 @@
+import net
+import time
+fn bridge(a: move net.NetConn, b: move net.NetConn) -> i64 {
+    var result = try! net.copyBidirectional(a,b)
+    return result.aToB + result.bToA
+}
+fn check() throws(net.NetError) -> i64 {
+    var listener = net.listen(0,2,true)
+    var left = net.dial("127.0.0.1", net.port(listener))
+    var a = net.accept(listener)!
+    var right = net.dial("127.0.0.1", net.port(listener))
+    var b = net.accept(listener)!
+    var child = go bridge(move a, move b)
+    const marker: Array<u8> = [73]
+    if (net.writeBytes(left,marker) != 1) { return -2 }
+    net.setReadDeadline(right,time.monotonic() + 3000)
+    var seen = Array<u8>(1)
+    if (net.readInto(right,ref seen,1) != 1 || seen[0] != 73) { return -3 }
+    child.cancel()
+    var cancelled = 0
+    match (child.awaitResult()) {
+        TaskResult.Cancelled => cancelled = 1,
+        _ => cancelled = -1,
+    }
+    net.close(left)
+    net.close(right)
+    net.close(listener)
+    return cancelled
+}
+print(try! check())

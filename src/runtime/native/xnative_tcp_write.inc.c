@@ -4,23 +4,10 @@
  * Licensed under the MIT License
  */
 
-static bool tcp_write_poll_retain(void *context) {
-    XrtTcpWrite *write = context;
-    unsigned sole = 1;
-    return atomic_compare_exchange_strong_explicit(&write->references, &sole, 2u,
-        memory_order_relaxed, memory_order_relaxed);
-}
-
-static void tcp_write_release(void *context) {
-    XrtTcpWrite *write = context;
-    if (atomic_fetch_sub_explicit(&write->references, 1u, memory_order_acq_rel) != 1u) return;
+static void tcp_write_release(XrtTcpWrite *write) {
     XrtBillingOwner *billing = write->billing;
-    if (write->descriptor != XR_INVALID_SOCKET) {
-        xr_os_connect_close(&write->descriptor);
-        xrt_billing_finalizer_unregister(write->descriptor_billing);
-    }
-    xrt_billing_owner_drop(write->descriptor_billing);
-    xrt_managed_metadata_free(billing, write, sizeof(*write));
+    net_descriptor_drop(write->socket);
+    xrt_managed_metadata_free(billing,write,sizeof(*write));
     xrt_billing_owner_drop(billing);
 }
 
@@ -39,13 +26,7 @@ XR_FUNC XrtManagedStatus xrt_tcp_write_begin_billed(XrtTcpWrite **empty, XrtNetP
     }
     XrtTcpWrite *write = memory;
     *write = (XrtTcpWrite){.billing = billing, .poller = poller, .connection = header,
-        .descriptor = XR_INVALID_SOCKET, .deadline = deadline ? deadline : UINT64_MAX, .length = length};
-    atomic_init(&write->references, 1u);
-    if (!xrt_billing_owner_retain(header->ops->billing)) {
-        tcp_write_release(write);
-        return XRT_MANAGED_REFCOUNT;
-    }
-    write->descriptor_billing = header->ops->billing;
+        .deadline = deadline ? deadline : UINT64_MAX, .length = length};
     if (!xrt_managed_retain(header)) {
         tcp_write_release(write);
         return XRT_MANAGED_REFCOUNT;
@@ -54,7 +35,7 @@ XR_FUNC XrtManagedStatus xrt_tcp_write_begin_billed(XrtTcpWrite **empty, XrtNetP
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
     xr_lock_acquire(&owner->transport_lock);
     status = XRT_MANAGED_CLOSED;
-    if (owner->transport == CONNECT_TCP) {
+    if (owner->transport == CONNECT_TCP && !owner->writer) {
         XR_CHECK(!owner->writer && owner->descriptor != XR_INVALID_SOCKET, "a TCP connection owns one socket");
         status = XRT_MANAGED_OK;
         if (!length) {
@@ -63,10 +44,8 @@ XR_FUNC XrtManagedStatus xrt_tcp_write_begin_billed(XrtTcpWrite **empty, XrtNetP
         } else if (xr_socket_prepare_stream_write(owner->descriptor) == 0) {
             if (owner->deadlines.write_ms && owner->deadlines.write_ms < write->deadline)
                 write->deadline = owner->deadlines.write_ms;
-            write->descriptor = owner->descriptor;
-            owner->descriptor = XR_INVALID_SOCKET;
-            owner->writer = write;
-            owner->transport = CONNECT_WRITING;
+            status = connect_hold_descriptor(owner,&write->socket);
+            if (status == XRT_MANAGED_OK) owner->writer = write;
         } else status = XRT_MANAGED_ARGUMENT;
     } else if (owner->transport == CONNECT_CLOSED) {
         write->result.code = XR_NETERR_CLOSED;
@@ -125,7 +104,7 @@ static TcpWriteStep tcp_write_attempt(XrtConnectSocket *owner, XrtTcpWrite *writ
         const size_t turn_bytes = 256 * 1024;
         size_t remaining = write->length - write->result.written;
         size_t request = remaining < turn_bytes ? remaining : turn_bytes;
-        ssize_t sent = xr_socket_send_stream(write->descriptor, bytes + write->result.written, request);
+        ssize_t sent = xr_socket_send_stream(write->socket->descriptor, bytes + write->result.written, request);
         if (sent > 0) {
             write->result.written += (size_t)sent;
             if (write->result.written < write->length) {
@@ -181,8 +160,8 @@ XR_FUNC XrtTaskHandle xrt_tcp_write_step(XrtTcpWrite *write, const uint8_t *byte
     }
     TcpWriteStep step = tcp_write_attempt(owner, write, bytes, observed);
     if (step != TCP_WRITE_WOULD_BLOCK) return step == TCP_WRITE_PROGRESS ? XRT_TASK_YIELD : NULL;
-    const XrtNetReadyOwner lifetime = {write->billing, write, tcp_write_poll_retain, tcp_write_release};
-    write->status = xrt_net_ready_arm(write->poller, lifetime, write->descriptor, true, write->deadline, &waiting);
+    const XrtNetReadyOwner lifetime = {write->billing, write->socket, net_descriptor_retain, net_descriptor_drop};
+    write->status = xrt_net_ready_arm(write->poller, lifetime, write->socket->descriptor, true, write->deadline, &waiting);
     if (write->status != XRT_MANAGED_OK) {
         write->complete = true;
         return NULL;
@@ -196,7 +175,7 @@ XR_FUNC void xrt_tcp_write_drop(XrtTcpWrite **owned) {
     XrtTcpWrite *write = *owned;
     *owned = NULL;
     XrtConnectSocket *owner = (XrtConnectSocket *)write->connection;
-    if (write->descriptor != XR_INVALID_SOCKET) {
+    if (write->socket) {
         xr_lock_acquire(&owner->transport_lock);
         XR_CHECK(owner->writer == write, "retire only the current TCP writer");
         XrtNetReadiness *waiting = write->waiting;
@@ -205,12 +184,9 @@ XR_FUNC void xrt_tcp_write_drop(XrtTcpWrite **owned) {
         if (waiting) {
             connect_record(owner, XR_NETERR_CLOSED, 0);
             owner->transport = CONNECT_CLOSED;
-        } else if (owner->transport == CONNECT_WRITING) {
-            owner->descriptor = write->descriptor;
-            write->descriptor = XR_INVALID_SOCKET;
-            owner->transport = CONNECT_TCP;
         }
         xr_lock_release(&owner->transport_lock);
+        if (waiting) connect_socket_close(owner);
         xrt_net_ready_abandon(&waiting);
     }
     xrt_managed_drop(write->connection);

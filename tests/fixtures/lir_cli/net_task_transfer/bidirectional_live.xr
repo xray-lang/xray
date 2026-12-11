@@ -1,0 +1,32 @@
+import net
+import time
+
+fn bridge(a: move net.NetConn, b: move net.NetConn) -> i64 {
+    var counts = try! net.copyBidirectional(a,b)
+    return counts.aToB * 100 + counts.bToA
+}
+
+fn check() throws(net.NetError) -> i64 {
+    var listener = net.listen(0,2,true)
+    var left = net.dial("127.0.0.1",net.port(listener))
+    var a = net.accept(listener)!
+    var right = net.dial("127.0.0.1",net.port(listener))
+    var b = net.accept(listener)!
+    var child = go bridge(move a,move b)
+    var limit = time.monotonic() + 4000
+    net.setReadDeadline(left,limit)
+    net.setReadDeadline(right,limit)
+    const request: Array<u8> = [41]
+    const reply: Array<u8> = [53]
+    var output = Array<u8>(1)
+    if (net.writeBytes(left,request) != 1 || net.readInto(right,ref output,1) != 1 || output[0] != 41) { return -1 }
+    if (!net.shutdownWrite(left) || net.readInto(right,ref output,1) != 0) { return -2 }
+    if (net.writeBytes(right,reply) != 1 || net.readInto(left,ref output,1) != 1 || output[0] != 53) { return -3 }
+    if (!net.shutdownWrite(right) || net.readInto(left,ref output,1) != 0) { return -4 }
+    var counts = await child
+    net.close(left)
+    net.close(right)
+    net.close(listener)
+    return counts
+}
+print(try! check())
