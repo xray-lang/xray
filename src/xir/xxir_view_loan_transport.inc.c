@@ -12,6 +12,7 @@
  */
 #include "xxir_view_loan_transport_internal.h"
 #include "xxir_view_types_internal.h"
+#include "xxir_class_method_internal.h"
 #include "../base/xhash.h"
 
 typedef struct ViewLoanEdge { uint32_t function, value, application, next; } ViewLoanEdge;
@@ -547,6 +548,27 @@ XR_FUNC XrXirStatus xir_view_loan_transport_use(XirViewLoanTransport *a, const X
     XirRestrictionPoint point = view->points[first];
     if (point.function != use->function || point.instruction != use->instruction || point.value != use->value ||
         point.carrier >= view->functions[use->function].value_count) return XR_XIR_UNRESOLVED;
+    if (point.formula >= view->formula_count) return XR_XIR_BAD_STRUCTURE;
+    const XirRestrictionFormulaRow *formula = &view->formulas[point.formula];
+    const XrXirFunction *body = &a->module->functions[use->function];
+    const XrXirInstruction *call = &body->instructions[use->instruction];
+    /* An immediately invoked bound method has exactly one capture, its owned
+     * receiver in this frame. Observe that value directly. Receiver aliases,
+     * virtual target effects and explicit arguments retain their own checks. */
+    if (!formula->incomplete && !formula->constant && !formula->count && use->instruction &&
+        (call->op == XR_XIR_CALL_INDIRECT || call->op == XR_XIR_INVOKE_INDIRECT) &&
+        call->immediate == use->value &&
+        (uint64_t)use->value == (uint64_t)body->parameter_count + use->instruction - 1) {
+        const XrXirInstruction *binding = call - 1;
+        if (binding->op == XR_XIR_CLASS_METHOD_REF) {
+            if (binding->args[0] >= use->value) return XR_XIR_BAD_STRUCTURE;
+            XrXirType receiver = xr_xir_operand_type(body, binding->args[0]);
+            XirClassMethodTarget target = {0};
+            XrXirStatus status = xir_compile_class_method_site(a->module, use->function,
+                use->instruction - 1, receiver, &target, a->control);
+            return status == XR_XIR_OK ? use->physical(use->context, binding->args[0]) : status;
+        }
+    }
     XirViewLoanDemand demand = {.function=use->function, .carrier=point.carrier,
         .frame_bytes=use->frame_bytes, .physical=use->physical, .context=use->context};
     XrXirStatus status = xir_view_loan_transport_demand(a, &demand,reason);
