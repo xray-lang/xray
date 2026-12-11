@@ -511,17 +511,23 @@ def main() -> None:
             [binary, "build", fixtures / "invalid.xr", *flag, "-o", path], 1)
         assert path.read_bytes() == sentinel
 
-    for name, diagnostic in (
-        ("constant_div_zero", b"[Uncaught Panic] E0420: division by zero\n"),
-        ("constant_conversion_range", b"[Uncaught Panic] E0422: numeric conversion is out of range\n"),
-    ):
-        source = fixtures / (name + ".xr")
-        refused = run(name + "-vm", [binary, "run", source], 1)
-        assert not refused.stdout and refused.stderr == diagnostic
-        executable = work / (name + (".exe" if os.name == "nt" else ""))
-        run(name + "-build", [binary, "build", source, "-o", executable], 0)
-        native = run(name + "-native", [executable], 1)
-        assert (native.stdout, native.stderr) == (refused.stdout, refused.stderr)
+    source = fixtures / "constant_div_zero.xr"
+    executable = work / ("constant_div_zero.exe" if os.name == "nt" else "constant_div_zero")
+    executable.write_bytes(sentinel)
+    for command in ("check", "run", "build"):
+        options = ["-o", executable] if command == "build" else []
+        rejected = run("constant-div-zero-" + command, [binary, command, source, *options], 1)
+        expected_error = f"{source}:1:24: error: division by zero in constant initializer"
+        assert not rejected.stdout and rejected.stderr.decode("utf-8").splitlines() == [expected_error]
+    assert executable.read_bytes() == sentinel
+
+    source = fixtures / "constant_conversion_range.xr"
+    vm = run("constant-conversion-vm", [binary, "run", source], 1)
+    assert not vm.stdout and vm.stderr == b"[Uncaught Panic] E0422: numeric conversion is out of range\n"
+    executable = work / ("constant_conversion_range.exe" if os.name == "nt" else "constant_conversion_range")
+    run("constant-conversion-build", [binary, "build", source, "-o", executable], 0)
+    native = run("constant-conversion-native", [executable], 1)
+    assert (native.stdout, native.stderr) == (vm.stdout, vm.stderr)
 
     verify_effects()
 
