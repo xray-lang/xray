@@ -1,0 +1,21 @@
+class Field {
+    value: string
+    init(value: string) { this.value = value }
+}
+
+class Form {
+    fields: Array<Field>
+    init() { this.fields = [] }
+
+    append(value: string) -> bool {
+        const size = len(value.bytes())
+        if (size > 4) { return false }
+        this.fields.push(Field(value))
+        return true
+    }
+}
+
+const form = Form()
+print(form.append("large"))
+print(form.append("okay"))
+print(form.fields[0].value)
