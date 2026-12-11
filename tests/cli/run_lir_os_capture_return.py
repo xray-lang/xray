@@ -130,9 +130,15 @@ export fn verifyDuplicateCapture() {
         module.write_text(code.replace("_CapturedOutput", "_OtherOutput"), encoding="utf-8", newline="\n")
         direct = work / "direct.xr"
         direct.write_text("import os\nos.verifyCaptures()\n", encoding="utf-8", newline="\n")
-        status, stdout, stderr = run("unrelated", [xray, "build", "--native", direct, "-o", rejected])
-        assert status == 1 and not stdout and b"task continuation signature" in stderr
-        assert not rejected.exists()
+        def check_direct_result(label, source):
+            product = work / (label + (".exe" if os.name == "nt" else ""))
+            built = run(label + "-build", [xray, "build", "--native", source, "-o", product])
+            assert built[0] == 0 and not built[2] and product.is_file(), built
+            vm = run(label + "-vm", [xray, "run", source])
+            native = run(label + "-native", [product])
+            assert vm == native == (0, b"capture owners\n", b""), (label, vm, native)
+
+        check_direct_result("renamed-direct", direct)
 
         scoped = work / "scoped.xr"
         scoped.write_text("import os\nos.verifyScopedCapture()\n", encoding="utf-8", newline="\n")
@@ -146,9 +152,7 @@ export fn verifyDuplicateCapture() {
         carrier = code[code.index("final class _CapturedOutput"):code.index("// A capture limit")]
         show = code[code.index("fn capturedAfter("):code.index("export fn verifyCaptureTasks(")]
         foreign.write_text("import time\n" + carrier + show + "verifyCaptures()\n", encoding="utf-8", newline="\n")
-        status, stdout, stderr = run("foreign", [xray, "build", "--native", foreign, "-o", rejected])
-        assert status == 1 and not stdout and b"task continuation signature" in stderr
-        assert not rejected.exists()
+        check_direct_result("foreign-direct", foreign)
 
         # Use the published module for the direct caller of os.exec. Each real
         # child writes a MiB to both pipes even when the retained limit is zero.
