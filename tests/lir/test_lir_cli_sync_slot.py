@@ -85,7 +85,7 @@ const failed = __ProtectedSlotStorage(43)
 fn failWriter() -> i64 { return failed.withWrite<i64>(changeThenPanic) }
 fn successfulWrite() -> i64 { return slotProbe.write(increase) }
 fn tryAgain() -> i64 { return slotProbe.tryWrite(increase) ?? -1 }
-fn failGuarded(v: ref i64) -> i64 { return 1 / 0 }
+fn failGuarded(v: ref i64) -> i64 { v += 4; return 1 / (v - v) }
 fn failWhileLocked() -> i64 { return slotProbe.write(failGuarded) }
 fn readAfterFailure() -> i64 { return failed.snapshot<i64>() }
 export fn writeSlotProbe() -> i64 {
@@ -144,7 +144,7 @@ def main():
         vm = run("run", source)
         run("build", "--native", source, "-o", native)
         built = proc.run([native], cwd=work, env=env, timeout=30)
-        assert built.ok and vm.stdout == built.stdout == b"48\n420\n43\n420\n50\n47\n", (vm.stdout, built.stdout, built.stderr)
+        assert built.ok and vm.stdout == built.stdout == b"48\n420\n43\n420\n54\n47\n", (vm.stdout, built.stdout, built.stderr)
 
         source.write_text("import { readOwners } from sync\nreadOwners()\n", encoding="utf-8")
         run("check", source)
@@ -152,6 +152,40 @@ def main():
         run("build", "--native", source, "-o", native)
         built = proc.run([native], cwd=work, env=env, timeout=30)
         assert built.ok and vm.stdout == built.stdout == b"hello\n4\n3\nhello\n0\n3\n0\n", (vm.stdout, built.stdout, built.stderr)
+
+        # The same scoped argument leaves the callback's module access intact.
+        module.write_bytes(original + PROBE.encode() + b"""
+var globalCount: i64 = 0
+fn changeGlobal(v: ref i64) -> i64 { globalCount += 1; v += 1; return v }
+fn writeGlobal() -> i64 { return slotProbe.write(changeGlobal) }
+export fn unsafeWorker() -> i64 { var task = go writeGlobal(); return await task }
+""")
+        source.write_text("import { unsafeWorker } from sync\nprint(unsafeWorker())\n", encoding="utf-8")
+        run("check", source, expected=b"GO target requires the current instance root execution")
+
+        # A second application to an ordinary ref retains the unscoped bound.
+        module.write_bytes(original + PROBE.encode() + b"""
+final class _MixedSlot implements Sendable {
+    private const slot: __ProtectedSlotStorage
+    init() { this.slot = __ProtectedSlotStorage(5) }
+    run(cb: fn(ref i64) -> i64) -> i64 {
+        var other: i64 = 0
+        const extra = cb(ref other)
+        return this.slot.withWrite<i64>(cb) + extra
+    }
+}
+const mixed = _MixedSlot()
+fn writeMixed() -> i64 { return mixed.run(increase) }
+export fn unsafeWorker() -> i64 { var task = go writeMixed(); return await task }
+""")
+        run("check", source, expected=b"GO target requires the current instance root execution")
+
+        # A mutable callable slot keeps its ordinary bound at the same call.
+        module.write_bytes(original + PROBE.encode() + b"""
+fn viaUnknown() -> i64 { var cb = increase; return slotProbe.write(cb) }
+export fn unsafeWorker() -> i64 { var task = go viaUnknown(); return await task }
+""")
+        run("check", source, expected=b"GO target requires the current instance root execution")
 
         source.write_text("fn hold(s: __ProtectedSlotStorage) {}\n", encoding="utf-8")
         run("check", source, expected=b"internal to the standard module")

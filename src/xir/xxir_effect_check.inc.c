@@ -46,6 +46,7 @@ static XrXirRootEffects effect_root_facts(uint64_t mask) {
         (mask & EFFECT_ROOT_PINNED) != 0};
 }
 
+enum { EFFECT_CHECK_SHAPE_UNKNOWN, EFFECT_CHECK_SHAPE_REJECTED, EFFECT_CHECK_SHAPE_VERIFIED };
 typedef struct EffectCheckFunction {
     uint32_t first, values, contents, parameters, words, root, result, result_contents, last, module, generic_parameters;
     uint32_t declaration, type_first, type_count, pending_first, pending_count;
@@ -54,7 +55,7 @@ typedef struct EffectCheckFunction {
     uint32_t callback_loans;
     uint32_t callback_loan_revision, callback_loan_seen;
     uint64_t *bits, *suspend_bits;
-    uint8_t throws;
+    uint8_t throws, protected_slot_formal, scalar_ref_body;
     bool default_callback, cleanup;
 } EffectCheckFunction;
 
@@ -150,6 +151,7 @@ typedef struct EffectCheckCall {
     uint32_t environment;
     uint32_t type_first, type_count;
     uint32_t suspend_actuals;
+    uint32_t protected_callback; /* One-based, closed direct function identity. */
     XrXirType json_parse_result;
     uint8_t protocol;
     bool has_environment, default_result, fixed_effects, suspend_projected, class_ref_argument;
@@ -854,7 +856,9 @@ static bool effect_check_call_record(EffectCheckBuild *build, uint32_t output, E
             use == 2 && p < callee.capture_count ? 1u : use;
     if (call.protocol == 1) for (uint32_t p = call.count; p < callee.parameters; ++p)
         roots->node[callee.first + p].cell_use |= 2;
-    if (!effect_check_dependency(build, call.target, output)) return false;
+    if (!effect_check_dependency(build, call.target, output) ||
+        (call.protected_callback && !effect_check_dependency(build, roots->function[call.protected_callback - 1].root, output)))
+        return false;
     for (uint32_t p = 0; p < call.count; ++p) {
         uint32_t actual = roots->argument[call.first + p];
         if (!effect_check_dependency(build, actual, output) ||
@@ -887,6 +891,103 @@ typedef enum EffectCheckCallOutput {
     EFFECT_CHECK_OUTPUT_CONTENTS
 } EffectCheckCallOutput;
 
+/* Every application of this formal has precisely one argument, the canonical
+ * immediate protected loan. An escape, forwarding use or unknown callee keeps
+ * the ordinary closed callable bound. The input has already passed SSA checks. */
+static bool effect_check_protected_formal(EffectCheckBuild *build, uint32_t target) {
+    EffectCheckFunction *row = &build->roots->function[target];
+    if (row->protected_slot_formal != EFFECT_CHECK_SHAPE_UNKNOWN) return row->protected_slot_formal == EFFECT_CHECK_SHAPE_VERIFIED;
+    row->protected_slot_formal = EFFECT_CHECK_SHAPE_REJECTED;
+    const XrXirFunction *f = &build->module->functions[target];
+    if (f->parameter_count != 2 || xr_xir_function_parameter_escaping(f, 1)) return false;
+    bool observed = false;
+    for (uint32_t i = 0; i < f->instruction_count; ++i) {
+        if (!effect_check_poll(build)) return false;
+        const XrXirInstruction *op = &f->instructions[i];
+        switch (op->op) {
+        case XR_XIR_CALL: case XR_XIR_CLEANUP_REGISTER: case XR_XIR_CLASS_GET:
+        case XR_XIR_PROTECTED_SLOT_REF: case XR_XIR_RETURN: break;
+        case XR_XIR_CALL_INDIRECT:
+            if (op->immediate != 1) return false;
+            break;
+        default: return false;
+        }
+        if (op->op == XR_XIR_CALL_INDIRECT) {
+            if (!i || f->instructions[i - 1].op != XR_XIR_PROTECTED_SLOT_REF ||
+                op->args[1] != 1 || op->args[0] >= f->operand_count ||
+                f->operands[op->args[0]] != f->parameter_count + i - 1) return false;
+            observed = true;
+        }
+        uint32_t count = xir_instruction_operand_count(f, op, build->module);
+        const uint32_t *operands = op->args;
+        if (xr_xir_op_uses_operand_table(op->op) && count) {
+            if (op->args[0] > f->operand_count || count > f->operand_count - op->args[0]) return false;
+            operands = &f->operands[op->args[0]];
+        }
+        for (uint32_t p = 0; p < count; ++p) {
+            if (!effect_check_poll(build) || operands[p] == 1) return false;
+        }
+    }
+    if (observed) row->protected_slot_formal = EFFECT_CHECK_SHAPE_VERIFIED;
+    return observed;
+}
+/* Only this closed leaf has a single possible memory origin. A call, global,
+ * captured value, or user-visible effect must keep its full callable bound. */
+static bool effect_check_scalar_ref_body(EffectCheckBuild *build, uint32_t target) {
+    EffectCheckFunction *row = &build->roots->function[target];
+    if (row->scalar_ref_body != EFFECT_CHECK_SHAPE_UNKNOWN) return row->scalar_ref_body == EFFECT_CHECK_SHAPE_VERIFIED;
+    row->scalar_ref_body = EFFECT_CHECK_SHAPE_REJECTED;
+    const XrXirFunction *f = &build->module->functions[target];
+    const XrXirDeclarations *declarations = build->module->declarations;
+    if (!declarations || !declarations->functions || !declarations->modules || row->module >= declarations->module_count ||
+        declarations->modules[row->module].initializer == target ||
+        (declarations->functions[target].promises & XR_XIR_FUNCTION_PACKAGE_C_FLAGS)) return false;
+    if (!f->instruction_count || row->generic_parameters || row->native_callable ||
+        row->capture_count || row->cleanup) return false;
+    for (uint32_t i = 0; i < f->instruction_count; ++i) {
+        if (!effect_check_poll(build)) return false;
+        const XrXirInstruction *op = &f->instructions[i];
+        switch (op->op) {
+        case XR_XIR_CELL_READ: case XR_XIR_CELL_WRITE:
+            if (op->args[0] != 0) return false;
+            break;
+        case XR_XIR_CONST_INT: case XR_XIR_ADD_INT: case XR_XIR_SUB_INT:
+        case XR_XIR_MUL_INT: case XR_XIR_DIV_INT: case XR_XIR_REM_INT:
+        case XR_XIR_RETURN: break;
+        default: return false;
+        }
+    }
+    row->scalar_ref_body = EFFECT_CHECK_SHAPE_VERIFIED;
+    return true;
+}
+static uint32_t effect_check_protected_application(EffectCheckBuild *build, const XrXirFunction *caller,
+    const XrXirInstruction *op, uint32_t target) {
+    if (build->module->linkage_kind != XR_XIR_PROGRAM || op->op != XR_XIR_CALL || op->args[1] != 2 ||
+        op->type != XR_XIR_I64) return 0;
+    uint32_t value = caller->operands[op->args[0] + 1];
+    if (value < caller->parameter_count || value - caller->parameter_count >= caller->instruction_count) return 0;
+    const XrXirInstruction *definition = &caller->instructions[value - caller->parameter_count];
+    if (definition->op == XR_XIR_COPY) {
+        uint32_t origin = definition->args[0];
+        if (origin < caller->parameter_count || origin >= value) return 0;
+        definition = &caller->instructions[origin - caller->parameter_count];
+    }
+    if (definition->op != XR_XIR_FUNCTION_REF || definition->args[1] || definition->immediate < 0 ||
+        (uint64_t)definition->immediate >= build->module->function_count) return 0;
+    /* The function value advertises the upper bound for any caller, including
+     * one passing a module Cell. Resolve only this unweakened, immediate use. */
+    const XrXirFunction *body = &build->module->functions[definition->immediate];
+    const XrXirTypeNode *signature = xr_xir_callable_signature(build->module->types, definition->type);
+    if (!signature || signature->parameter_count != 1 || !signature->parameters ||
+        (signature->flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_ROOT_PINNED)) ||
+        signature->result != XR_XIR_I64 || signature->element != XR_XIR_NEVER ||
+        signature->parameters[0].mode != XR_PARAM_REF || signature->parameters[0].escaping ||
+        body->parameter_count != 1 || body->result != XR_XIR_I64 || body->parameters[0] != signature->parameters[0].type ||
+        xr_xir_cell_element(build->module->types, body->parameters[0]) != XR_XIR_I64 ||
+        !effect_check_scalar_ref_body(build, (uint32_t)definition->immediate) ||
+        !effect_check_protected_formal(build, target)) return 0;
+    return (uint32_t)definition->immediate + 1;
+}
 static bool effect_check_call(EffectCheckBuild *build, uint32_t output,
     uint32_t target, const XrXirInstruction *op, uint32_t instruction, EffectCheckCallOutput result) {
     EffectCheckedRoots *roots = build->roots;
@@ -921,7 +1022,10 @@ static bool effect_check_call(EffectCheckBuild *build, uint32_t output,
     EffectCheckCall call = {.target = callee, .first = first, .count = argument_count,
         .instruction = instruction, .protocol = protocol,
         .default_result = result && (op->op == XR_XIR_CALL_DEFAULT || op->op == XR_XIR_INVOKE_DEFAULT)};
-    if (!effect_check_type_arguments(build, caller, op, &call.type_first, &call.type_count)) return false;
+    if (result == EFFECT_CHECK_OUTPUT_ROOT)
+        call.protected_callback = effect_check_protected_application(build, function, op, target);
+    if (build->status != XR_XIR_OK ||
+        !effect_check_type_arguments(build, caller, op, &call.type_first, &call.type_count)) return false;
     return effect_check_call_record(build, output, call);
 }
 
@@ -2561,6 +2665,17 @@ static bool effect_check_merge(EffectCheckedRoots *roots, uint32_t target, uint3
     return changed;
 }
 
+/* Discharge only the dependency on the callback's single scoped Cell. New
+ * facts discovered by the solver retain the ordinary closed callable bound. */
+static bool effect_check_scoped_callback(EffectCheckedRoots *roots, const EffectCheckCall *call, uint64_t term) {
+    if (!call->protected_callback || term != 1) return false;
+    const EffectCheckFunction *callback = &roots->function[call->protected_callback - 1];
+    const EffectCheckNode *node = &roots->node[callback->root];
+    if (callback->parameters != 1 || callback->words != 1) return false;
+    uint64_t cell = UINT64_C(1) << (EFFECT_ROOT_FACTS + callback->parameters);
+    return !node->deferred &&
+        !node->worker_blocked && !node->access_denied && !(effect_check_bits(roots, callback->root)[0] & ~cell);
+}
 static bool effect_check_apply(EffectCheckedRoots *roots, uint32_t output, const EffectCheckCall *call) {
     if (call->fixed_effects) return false;
     const EffectCheckFunction *callee = &roots->function[roots->node[call->target].function];
@@ -2599,6 +2714,7 @@ static bool effect_check_apply(EffectCheckedRoots *roots, uint32_t output, const
                 }
                 continue;
             }
+            if (effect_check_scoped_callback(roots, call, bit)) continue;
             uint32_t actual = roots->argument[call->first + parameter];
             if (bit >= (uint64_t)callee->parameters * 2) actual = effect_check_actual_contents(roots, actual);
             changed |= effect_check_merge(roots, output, actual);
@@ -2776,7 +2892,7 @@ static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
             if (parameter < call.count) {
                 uint32_t source = roots->argument[call.first + parameter];
                 if (p >= (uint64_t)callee.parameters * 2) source = effect_check_actual_contents(roots, source);
-                mask |= roots->node[source].closed;
+                if (!effect_check_scoped_callback(roots, &call, p)) mask |= roots->node[source].closed;
                 blocked |= roots->node[source].worker_blocked;
             } else if (call.protocol == 1) {
                 if (effect_check_invocation_class_cell(&call, callee.parameters, p)) continue;
