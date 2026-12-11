@@ -814,9 +814,11 @@ static void reject_foreign_net_input(void *context) {
 
 static void published_resources_stay_in_execution(void *context) {
     const XrtLocationOwner *locations = context;
-    CHECK(xrt_sched_init(xrt_execution_tasks()) == XRT_MANAGED_OK);
+    XrtScheduler *origin = xrt_execution_tasks();
+    if (origin) CHECK(xrt_sched_init(origin) == XRT_MANAGED_OK);
     XrtBillingOwner *billing = NULL;
     CHECK(xrt_native_values_prepare(xrt_value_root_current(1), &billing) == XRT_MANAGED_OK);
+    CHECK(xrt_net_actor_execution(billing) == (origin ? origin->execution_id : 0));
     XrtValueImagePlans *plans = NULL;
     CHECK(xrt_value_image_bind(billing, &listener_image, (XrtManagedLease){0}, &plans) == XRT_MANAGED_OK);
     XrtBoundClass listener = {0}, connection = {0};
@@ -876,6 +878,14 @@ static void published_resources_stay_in_execution(void *context) {
 }
 
 XR_FUNC void test_published_listener(const XrtLocationOwner *locations) {
+    /* A synchronous host can legitimately open resources with a value root
+     * but no scheduler. It keeps using them after embedded executions return. */
+    XrtValueRoot detached = {0};
+    CHECK(!xrt_execution_tasks());
+    XrtValueBinding previous = xrt_value_root_bind((XrtValueBinding){.root=&detached,.sources=1});
+    published_resources_stay_in_execution((void *)locations);
+    CHECK(xrt_value_root_drain(&detached) == XR_OS_IO_OK && xrt_value_root_empty(&detached));
+    (void)xrt_value_root_bind(previous);
     XrtValueRoot resources = {0};
     XrtExecutionFailure outer = {0};
     CHECK(xrt_run_embedded_owned(locations, &outer, published_resources_stay_in_execution, (void *)locations,

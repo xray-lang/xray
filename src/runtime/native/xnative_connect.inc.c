@@ -206,7 +206,9 @@ XR_FUNC int64_t xrt_net_actor_execution(const XrtBillingOwner *actor) {
 XR_FUNC bool xrt_net_resource_billing(const XrtManagedHeader *header, int64_t execution_id,
     const XrtBillingOwner *actor) {
     if (!actor) return false;
-    if (!execution_id) return header->ops->billing == actor;
+    /* Standalone host kernels may operate on a standalone resource. An
+     * execution must present its own nonzero identity even when budgets match. */
+    if (!execution_id) return !xrt_execution_tasks() && header->ops->billing == actor;
     if (execution_id != xrt_net_actor_execution(actor)) return false;
     if (header->ops->billing == actor) return true;
     int32_t references = xr_signed_rc_read(&header->references);
