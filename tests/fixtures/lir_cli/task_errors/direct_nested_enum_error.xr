@@ -3,16 +3,16 @@ enum Choice { First, Second, Last }
 enum Single { Only }
 enum Problem { Missing, Text { reason: string }, BadChoice { choice: Choice }, Singleton { choice: Single } }
 final class Reply { code: i64; init(code: i64) { this.code = code } }
-fn produce(n: i64, pause: i64) throws(Problem) -> Reply {
-    if (pause > 0) { Task.yieldNow() }
+fn produce(n: i64, reply: Reply, pause: bool, choice: Choice) throws(Problem) -> Reply {
+    if (pause) { Task.yieldNow() }
     if (n == 0) { throw Problem.Missing }
     if (n == 1) { throw Problem.Text { reason: "bad-" + string(n) } }
-    if (n == 2) { throw Problem.BadChoice { choice: Choice.Last } }
+    if (n == 2) { throw Problem.BadChoice { choice: choice } }
     if (n == 3) { throw Problem.Singleton { choice: Single.Only } }
-    return Reply(n)
+    return reply
 }
 fn test(n: i64, pause: i64) {
-    try { print(produce(n, pause).code) }
+    try { print(produce(n, Reply(n), pause > 0, Choice.Last).code) }
     catch (e: Problem) {
         match (e) {
             Problem.Missing => print("missing"),

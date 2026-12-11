@@ -762,7 +762,7 @@ static bool c_task_class_formal(const LirC *c, uint32_t value) {
     const XrLirValueHome *home = &c->homes->values[value];
     if (!home->parameter || home->owner_count != 1 || home->first_owner != SIZE_MAX) return false;
     if (home->parameter == 1 && f->parameters[0] == value && c_step_class_receiver(c, c->function.id)) return true;
-    if (c_step_owned_tuple(c, f->result) && c_direct_payload_error_step(c, c->function.id) &&
+    if (c_direct_payload_error_step(c, c->function.id) &&
         home->parameter <= f->parameter_count && f->parameters[home->parameter - 1] == value) {
         XrLirType type = f->parameter_types[home->parameter - 1];
         if (xr_lir_class_payload(c->request->module, type, NULL) && !xr_lir_class_storage(c->request->module, type))
@@ -943,6 +943,7 @@ static void c_task_frame(LirC *c) {
     bool direct_read = c_direct_read_step(c, c->function.id);
     uint32_t argument_count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
     bool mixed_parameters = xr_lir_task_mixed_parameters(c->request->module, argument_count, f->parameter_types);
+    bool typed_direct_arguments = direct_read && c_step_struct_arguments(c, c->function.id);
     bool net_step = false;
     for (uint32_t p = 0; p < f->parameter_count && !net_step; ++p)
         net_step = c_net_conn_wrapper(c->request->module, f->parameter_types[p]) &&
@@ -951,7 +952,8 @@ static void c_task_frame(LirC *c) {
         if (f->parameter_types[p] != XR_LIR_I64 && f->parameter_types[p] != XR_LIR_U64 &&
             !(accepts_array_ref && f->parameter_types[p] == XR_LIR_ARRAY_REF) && !c_task_local_class_ref(c, f->parameters[p]) &&
             !(direct_read && xr_lir_optional_class_reference(c->request->module, f->parameter_types[p])) &&
-            !((f->generator || net_step || mixed_parameters) && f->parameter_types[p] == XR_LIR_I1) && !c_task_callable_parameter(c, f->parameters[p]) &&
+            !(typed_direct_arguments && xr_lir_internal_enum_tag_count(c->request->module, f->parameter_types[p])) &&
+            !((f->generator || net_step || mixed_parameters || typed_direct_arguments) && f->parameter_types[p] == XR_LIR_I1) && !c_task_callable_parameter(c, f->parameters[p]) &&
             !c_task_borrowed_parameter(c, f->parameters[p]) && !xr_lir_task_handle(f->parameter_types[p]) &&
             !(p + 1 == f->parameter_count && f->parameter_types[p] == XR_LIR_STATE)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation parameter type"); return;
@@ -1199,7 +1201,8 @@ static void c_task_frame(LirC *c) {
          * ordinary activation-owned copy can be live after suspension. */
         bool entry_optional = direct_read && !c->task_live[id].spilled && f->values[id - 1].parameter &&
             !f->values[id - 1].block && xr_lir_optional_class_reference(c->request->module, type);
-        bool scalar = (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
+        bool scalar = (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE ||
+            xr_lir_internal_enum_tag_count(c->request->module,type) != 0;
         if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_class_cell && !local_home && !local_pipe_row && !optional_i64 &&
             !c_step_i64_pair(c->request->module,type) &&
             !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only &&
