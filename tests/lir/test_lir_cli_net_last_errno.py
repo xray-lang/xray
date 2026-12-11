@@ -34,14 +34,16 @@ export fn checkErrno(port: i64) {
     assert(__connIoCode(socket) == 3)
     print(lastErrno(socket))
     print(lastErrno(socket))
-    if (__shutdownDirection(socket, 1)) {
-        assert(__connIoCode(socket) == 0 && lastErrno(socket) == 0)
-    } else {
-        assert(lastErrno(socket) != 0)
-    }
+    // The write half is still open. A successful empty write clears the reset.
     assert(__writeBytes(socket, Array<u8>()) == 0)
     assert(__connIoCode(socket) == 0)
     print(lastErrno(socket))
+    if (__shutdownDirection(socket, 1)) {
+        assert(__connIoCode(socket) == 0 && lastErrno(socket) == 0)
+        assert(__writeBytes(socket, Array<u8>()) == -1 && __connIoCode(socket) == 2)
+    } else {
+        assert(lastErrno(socket) != 0)
+    }
     __closeConn(socket)
 
     const listener = NetListener(__listenFd(0, 8, true)!)
