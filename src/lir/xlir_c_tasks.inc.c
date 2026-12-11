@@ -2264,12 +2264,15 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             (pinned ? " | XRT_TASK_SITE_BACKGROUND | XRT_TASK_SITE_PINNED" : " | XRT_TASK_SITE_BACKGROUND") :
             pinned ? " | XRT_TASK_SITE_PINNED" : "";
         const XrLirFunctionData *worker = &c->request->module->functions[v->callee - 1];
-        /* A spawn leaves its failure in the context's status. */
-        c_runtime_open(c);
+        /* A spawn with a failure edge leaves its failure in the context's
+         * status; any other spawn leaves through the raising entry. */
+        bool failure = c_failure_status(c) != 0;
+        const char *entry = failure ? "_status" : "";
+        if (failure) c_runtime_open(c);
         if (xr_lir_task_mixed_parameters(c->request->module, v->operand_count, worker->parameter_types)) {
             const char *route = v->bits == XR_LIR_GO_SYNC && c_scalar_worker(worker,true) ? "_atomic" : affinity;
-            c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s_arguments(xrl_mixed_start%" PRIu32 ", ",
-                v->result, route, v->callee);
+            c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s_arguments%s(xrl_mixed_start%" PRIu32 ", ",
+                v->result, route, entry, v->callee);
             c_task_mixed_arguments(c, v, worker->parameter_types);
             c_format(c, ", %" PRIu32 ", %" PRIu32 "%s", v->operand_count, site, mark);
             c_task_name_arguments(c, v);
@@ -2278,24 +2281,29 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             xr_lir_channel_endpoint(c_value_type(c, v->operands[0])))) {
             c_text(c, "    { XrtManagedHeader *argument = ");
             c_value(c, v->operands[0]);
-            c_format(c, ";\n      v%" PRIu32 " = 0;\n      if (!xrt_managed_retain(argument)) "
-                "(void)xrt_fail_managed(xrl_x, XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n", v->result, site);
-            c_format(c, "      else v%" PRIu32 " = xrt_native_task_spawn%s_owned(xrl_owned_start%" PRIu32
+            if (failure) {
+                c_format(c, ";\n      v%" PRIu32 " = 0;\n      if (!xrt_managed_retain(argument)) "
+                    "(void)xrt_fail_managed(xrl_x, XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n      else ", v->result, site);
+            } else {
+                c_format(c, ";\n      if (!xrt_managed_retain(argument)) "
+                    "xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n      ", site);
+            }
+            c_format(c, "v%" PRIu32 " = xrt_native_task_spawn%s_owned%s(xrl_owned_start%" PRIu32
                 ", argument, xrt_native_task_drop_managed_argument, %" PRIu32 "%s", v->result,
-                affinity, v->callee, site, mark);
+                affinity, entry, v->callee, site, mark);
             c_task_name_arguments(c, v);
             c_text(c, "); }\n");
         } else {
             bool step = (v->bits & XR_LIR_GO_MAY_SUSPEND) != 0;
             const char *kind = step ? "_step" : !main && !pinned && c_scalar_worker(worker,false) ? "_scalar" : "";
-            c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s%s(%s%" PRIu32 ", ", v->result,
-                affinity, kind, step ? "xrl_start" : "xrl_worker", v->callee);
+            c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s%s%s(%s%" PRIu32 ", ", v->result,
+                affinity, kind, entry, step ? "xrl_start" : "xrl_worker", v->callee);
             c_task_arguments(c, v);
             c_format(c, ", %" PRIu32 ", %" PRIu32 "%s", v->operand_count, site, mark);
             c_task_name_arguments(c, v);
             c_text(c, ");\n");
         }
-        c_runtime_close(c);
+        if (failure) c_runtime_close(c);
         return;
     }
     if (v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND) {
@@ -2431,10 +2439,13 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_TASK_POLL) {
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_values_ensure(c, site);
-        c_runtime_open(c);
-        c_format(c, "    xrt_native_task_poll_into(%s, &xrl_value_image, UINT32_C(%" PRIu32 "), (unsigned char *)xrl_payload + %zu, UINT32_C(%" PRIu32 "));\n",
-            c_task_name(c, arg).text, home->type, home->offset, site);
-        c_runtime_close(c);
+        /* Only a poll with a failure edge leaves its failure in the status. */
+        bool failure = c_failure_status(c) != 0;
+        if (failure) c_runtime_open(c);
+        c_format(c, "    xrt_native_task_poll_into%s(%s, &xrl_value_image, UINT32_C(%" PRIu32 "), ",
+            failure ? "_status" : "", c_task_name(c, arg).text, home->type);
+        c_format(c, "(unsigned char *)xrl_payload + %zu, UINT32_C(%" PRIu32 "));\n", home->offset, site);
+        if (failure) c_runtime_close(c);
         return;
     }
     if (v->op == XR_LIR_TASK_CANCEL) {

@@ -2176,13 +2176,22 @@ XRAY_API XrtManagedHeader *xrt_native_panic_info_message(const XrtManagedHeader 
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return made;
 }
-XRAY_API void xrt_native_task_poll_into(XrtTaskHandle task, const XrtValueImage *image,
-    uint32_t optional, void *destination, uint32_t source_id) {
+static XR_AINLINE XrtManagedStatus native_task_poll_into(XrtTaskHandle task, const XrtValueImage *image,
+    uint32_t optional, void *destination) {
     const XrtValuePlan *plan = NULL;
     XrtManagedStatus status = native_value_plan(image, optional, &plan);
     if (status == XRT_MANAGED_OK)
         status = xrt_sched_poll_into(xrt_execution_tasks(), task, image, optional, plan, destination);
-    /* The failure stays in the execution's status for the caller to test. */
+    return status;
+}
+XRAY_API void xrt_native_task_poll_into(XrtTaskHandle task, const XrtValueImage *image,
+    uint32_t optional, void *destination, uint32_t source_id) {
+    XrtManagedStatus status = native_task_poll_into(task, image, optional, destination);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+}
+XRAY_API void xrt_native_task_poll_into_status(XrtTaskHandle task, const XrtValueImage *image,
+    uint32_t optional, void *destination, uint32_t source_id) {
+    XrtManagedStatus status = native_task_poll_into(task, image, optional, destination);
     if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source_id);
 }
 /* Public field entries leave through the landing pad when the class cannot
