@@ -164,8 +164,10 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
     /* Building a record or copying a field out of one fails only to allocate
      * or to retain an owner, which is fatal. */
     if (op->op == XR_LIR_RECORD_NEW || op->op == XR_LIR_RECORD_FIELD) return false;
-    /* So does retaining an owner, except a PanicInfo copy, a status point. */
-    if (op->op == XR_LIR_VALUE_RETAIN && op->type != XR_LIR_PANIC_INFO) return false;
+    /* So does retaining an owner, except a PanicInfo copy, a status point:
+     * a reference count past its limit or a failed copy is fatal. */
+    if ((op->op == XR_LIR_VALUE_RETAIN && op->type != XR_LIR_PANIC_INFO) ||
+        op->op == XR_LIR_STRING_RETAIN) return false;
     /* Opening a task scope fails only to allocate or past a limit. */
     if (op->op == XR_LIR_SCOPE_BEGIN && op->bits != XR_LIR_SCOPE_CHECKED) return false;
     /* A member that fails to start is recorded in its group, whose join

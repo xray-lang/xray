@@ -797,10 +797,20 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_text(c, "    if (!"); c_value(c, v->operands[0]); c_text(c, ") {\n");
             c_values_literal_keeper(c, literal, source);
         }
-        c_text(c, "    xrt_assert_condition("); c_value(c, v->operands[0]);
+        /* With a failure edge the failed check records its panic and the
+         * edge reads the status. */
+        uint32_t status = c_failure_status(c);
+        if (status) {
+            if (!deferred) { c_text(c, "    if (!"); c_value(c, v->operands[0]); c_text(c, ") {\n"); }
+            c_format(c, "    v%" PRIu32 " = (uint8_t)xrt_assert_check(%s, ", status, c_exec(c));
+            c_value(c, v->operands[0]);
+        } else {
+            c_text(c, "    xrt_assert_condition("); c_value(c, v->operands[0]);
+        }
         c_text(c, ", (const XrtStringBacking *)"); c_value(c, message);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        if (deferred) c_text(c, "    }\n");
+        if (status) c_format(c, "    } else v%" PRIu32 " = 0;\n", status);
+        else if (deferred) c_text(c, "    }\n");
         return true;
     }
     if (v->op == XR_LIR_CALL && c_slice_type(c, v->type)) {

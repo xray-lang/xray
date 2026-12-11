@@ -1783,11 +1783,12 @@ static bool lower_buffer_scoped_call(const Lower *, const XrXirInstruction *);
 static const XrXirTypeNode *lower_invoke_callable(const Lower *, const XrXirFunction *,
     const XrXirInstruction *);
 
-/* The closed assertion recipe has an impossible business-error edge when
- * its specialised action does not throw. It still executes the action. */
+/* A closed assertion recipe has an impossible business-error edge when its
+ * specialised action does not throw. It still executes the action. */
 static bool lower_core_empty_invoke(const Lower *c, const XrXirFunction *f, const XrXirInstruction *call) {
-    if (call->op != XR_XIR_INVOKE_INDIRECT ||
-        lower_core_builtin(c, (uint32_t)(f - c->source->functions)) != XR_CORE_BUILTIN_ASSERT_THROWS)
+    uint32_t builtin = call->op == XR_XIR_INVOKE_INDIRECT ?
+        lower_core_builtin(c, (uint32_t)(f - c->source->functions)) : 0;
+    if (builtin != XR_CORE_BUILTIN_ASSERT_THROWS && builtin != XR_CORE_BUILTIN_ASSERT_PANICS)
         return false;
     const XrXirTypeNode *signature = lower_invoke_callable(c, f, call);
     return signature && signature->element == XR_XIR_NEVER;
@@ -2308,7 +2309,9 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     }
     if (exit->op==XR_XIR_JUMP)
         return lower_invoke_failure_predecessor(c,f,call->targets[1]) != 0;
-    return propagated || asserted || (indirect && lower_invoke_consumes_error(c, f, call, failure, exit));
+    /* An assertion's impossible error edge is never lowered. */
+    return propagated || asserted || (indirect && lower_invoke_consumes_error(c, f, call, failure, exit)) ||
+        lower_core_empty_invoke(c, f, call);
 }
 
 /* The exact business error a checked call, an await of a worker that may

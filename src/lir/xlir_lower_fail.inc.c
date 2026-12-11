@@ -273,6 +273,9 @@ static bool lower_fail_split(LowerFunction *f, uint32_t b, uint32_t error, Lower
     if (owners->count) {
         lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);
         lower_guard_forward(owners, f->current, f->cell_count);
+        /* A point in the terminator splits after the body recorded the
+         * states the block's edges pass. */
+        if (f->cell_count) lower_guard_forward(owners, &f->states[(size_t)b * f->cell_count], f->cell_count);
     }
     f->blocks[b] = normal;
     return true;
@@ -444,8 +447,9 @@ static bool lower_fail_runtime(LowerFunction *f, uint32_t b) {
     /* An Array operation lands only where a panic handler can take its
      * failure; elsewhere it keeps the raising entry and its held view. */
     if (xr_lir_internal_array_status(f->owner->module, last) && !lower_task_recovered(f)) return true;
-    /* So does a blocking channel operation. */
-    if (xr_lir_channel_blocking_status(last->op) && !lower_task_recovered(f)) return true;
+    /* So do a blocking channel operation and an assertion. */
+    if ((xr_lir_channel_blocking_status(last->op) || last->op == XR_LIR_ASSERT_CONDITION) &&
+        !lower_task_recovered(f)) return true;
     return lower_fail_edge(f, b, last->result);
 }
 

@@ -78,6 +78,12 @@ static void source_query_publish(SourceContext *ctx, XrXirSourceResult *output) 
             (XrXirSourceBuiltinBinding){XR_CORE_BUILTIN_ASSERT_THROWS, ctx->assert_throws->index,
                 ctx->assert_throws->declaration}, xr_xir_compile_artifact_module(output->checked));
     }
+    if (status == XR_XIR_OK && ctx->assert_panics) {
+        failure = "source panic assertion binding publication failed";
+        status = xr_xir_compile_source_builtin_bind(output->snapshot,
+            (XrXirSourceBuiltinBinding){XR_CORE_BUILTIN_ASSERT_PANICS, ctx->assert_panics->index,
+                ctx->assert_panics->declaration}, xr_xir_compile_artifact_module(output->checked));
+    }
     if (status == XR_XIR_OK) {
         failure = "source dependency snapshot publication failed";
         status = source_dependencies_publish(ctx, output->snapshot);
