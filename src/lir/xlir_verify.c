@@ -3238,7 +3238,7 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
         XrLirType type = f->parameter_types[p];
         if (!xr_lir_internal_type_valid(m, type, false) || type == XR_LIR_FUNCTION_SCOPE ||
             type == XR_LIR_MAP_JSON_CELL || xr_lir_local_map_binding_payload(m, type) ||
-            (type == XR_LIR_I64_REF && (f->kind != XR_LIR_FUNCTION_DEFINITION || f->closure.callable)))
+            (type == XR_LIR_I64_REF && f->kind != XR_LIR_FUNCTION_DEFINITION))
             return false;
         if (xr_lir_class_ref_payload(m, type) &&
             (++class_refs > 1 || f->kind != XR_LIR_FUNCTION_DEFINITION || f->error ||
@@ -4088,8 +4088,12 @@ static bool lir_field_i64_leaf_op(const XrLirFunctionData *body, const XrLirInst
     }
 }
 
+static bool lir_scalar_ref_callback(const XrLirFunctionData *f) {
+    return f->closure.callable && f->parameter_count == 1 && f->parameter_types[0] == XR_LIR_I64_REF;
+}
+
 static bool lir_class_ref_formal(const XrLirModule *m, const XrLirFunctionData *f) {
-    if (f->field_ref_target) return true;
+    if (f->field_ref_target || lir_scalar_ref_callback(f)) return true;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (xr_lir_class_ref_payload(m, f->parameter_types[p])) return true;
     return false;
@@ -4129,8 +4133,10 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
             const XrLirBlockData *block = &body->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
-                if (body->field_ref_target && !lir_field_i64_leaf_op(body, v)) {
-                    status = xr_lir_internal_error(d, "class field reference requires a synchronous integer leaf",
+                if ((body->field_ref_target || lir_scalar_ref_callback(body)) && !lir_field_i64_leaf_op(body, v)) {
+                    status = xr_lir_internal_error(d, body->field_ref_target ?
+                        "class field reference requires a synchronous integer leaf" :
+                        "scalar reference callback requires a synchronous integer leaf",
                         f + 1, b + 1, i + 1, &v->source);
                     break;
                 }

@@ -44,6 +44,9 @@ XR_FUNC bool xr_lir_internal_closure_target_valid(const XrLirModule *m,
         signature.parameter_count != function->parameter_count - target.capture_count - target.state_capture ||
         signature.result != function->result || signature.result_element != function->array_result)
         return false;
+    if (signature.parameter_count == 1 && signature.parameters[0].type == XR_LIR_I64_REF &&
+        (target.capture_count || target.state_capture || function->generator || function->cleanup_owner || function->initializer_module))
+        return false;
     if (signature.throws && (!xr_lir_internal_throwing_callable_abi(m, &signature) ||
         function->initializer_module || target.capture_count ||
         function->consumed_parameter_count)) return false;

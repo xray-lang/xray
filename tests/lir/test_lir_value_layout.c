@@ -330,13 +330,17 @@ static void callable_layouts(void) {
     input = (XrLirCallableParameter){.type=XR_LIR_I64_CELL,.mode=XR_PARAM_REF};
     signature = (XrLirCallableType){.parameters=&input,.parameter_count=1,.result=XR_LIR_UNIT};
     LIR(xr_lir_callable_type(module, &signature, &cell_ref));
+    XrLirType integer_ref = 0;
+    input.type = XR_LIR_I64_REF;
+    signature.result = XR_LIR_I64;
+    LIR(xr_lir_callable_type(module, &signature, &integer_ref));
     memset(parameters, 0xa5, sizeof(parameters)); memset(&input, 0xa5, sizeof(input));
     LIR(xr_lir_module_finish(module, NULL));
     Owner owner; owner_new(&owner, SIZE_MAX);
-    XrLirValueLayoutKey roots[] = {{outer,0,0},{array_result,0,0},{unit,0,0}};
+    XrLirValueLayoutKey roots[] = {{outer,0,0},{array_result,0,0},{unit,0,0},{integer_ref,0,0}};
     XrLirValueLayouts *set = NULL;
     XrtBillingStats baseline = xrt_billing_owner_stats(owner.billing);
-    LAYOUT(xr_lir_value_layouts_create(module, roots, 3, owner.billing, &set));
+    LAYOUT(xr_lir_value_layouts_create(module, roots, 4, owner.billing, &set));
     size_t allocations = xrt_billing_owner_stats(owner.billing).allocations - baseline.allocations;
     const XrtValuePlan *plan = get(set, outer); XrtValuePlanSpec spec = view(plan);
     CHECK(spec.kind == XRT_VALUE_FUNCTION && spec.size == sizeof(XrtFunction) && spec.alignment == alignof(XrtFunction));
@@ -355,6 +359,10 @@ static void callable_layouts(void) {
     CHECK(view(get(set, callback)).signature.flags == XRT_VALUE_NO_SUSPEND);
     CHECK(view(get(set, c_callback)).signature.flags == (XRT_VALUE_NO_SUSPEND | XRT_VALUE_C_ABI));
     CHECK(view(view(get(set, array_result)).signature.result).kind == XRT_VALUE_ARRAY_STRING);
+    XrtValuePlanSpec reference = view(get(set, integer_ref));
+    CHECK(reference.signature.parameter_count == 1 && reference.signature.parameters[0].mode == XR_PARAM_REF &&
+        !reference.signature.parameters[0].escaping && reference.signature.parameters[0].type == get(set, XR_LIR_I64) &&
+        reference.signature.result == get(set, XR_LIR_I64));
     XrtValuePlanSpec empty = view(get(set, unit));
     CHECK(!empty.signature.parameter_count && !empty.signature.parameters && view(empty.signature.result).kind == XRT_VALUE_UNIT);
     const XrtValuePlan *seen[32]; size_t count = xr_lir_value_layouts_count(set); CHECK(count <= 32);
@@ -374,7 +382,7 @@ static void callable_layouts(void) {
     XrtBillingStats held = xrt_billing_owner_stats(owner.billing);
     for (size_t allowed = 0; allowed < allocations; ++allowed) {
         xrt_billing_owner_fail_after(owner.billing, allowed);
-        CHECK(xr_lir_value_layouts_create(module, roots, 3, owner.billing, &set) == XR_LIR_VALUE_LAYOUT_OOM && !set);
+        CHECK(xr_lir_value_layouts_create(module, roots, 4, owner.billing, &set) == XR_LIR_VALUE_LAYOUT_OOM && !set);
         XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
         CHECK(after.bytes == held.bytes && after.blocks == held.blocks);
     }

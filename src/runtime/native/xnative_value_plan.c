@@ -479,8 +479,9 @@ static bool signature_valid(const XrtValueSignatureSpec *signature, const XrtVal
             !xr_param_mode_is_valid(parameter.mode) ||
             (parameter.escaping && parameter.type->view.kind != XRT_VALUE_FUNCTION) ||
             (parameter.mode == XR_PARAM_REF && parameter.type->view.kind != XRT_VALUE_CELL &&
-                !(parameter.type->view.kind == XRT_VALUE_CLASS && signature->parameter_count == 1 &&
-                    !error && signature->result->view.kind == XRT_VALUE_UNIT && !(signature->flags & XRT_VALUE_C_ABI))) ||
+                !(signature->parameter_count == 1 && !error && !(signature->flags & XRT_VALUE_C_ABI) &&
+                    ((parameter.type->view.kind == XRT_VALUE_CLASS && signature->result->view.kind == XRT_VALUE_UNIT) ||
+                     (parameter.type->view.kind == XRT_VALUE_I64 && signature->result->view.kind == XRT_VALUE_I64)))) ||
             (parameter.type->view.kind == XRT_VALUE_CELL && parameter.mode != XR_PARAM_REF)) return false;
     }
     return true;

@@ -4713,7 +4713,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
             return lower_unsupported(c, "captured u32 parameter");
         }
         if (parameters[p] == XR_LIR_I64_CELL && (identity->cleanup_owner || p >= identity->capture_count)) {
-            if (c->closure_types && c->closure_types[index]) {
+            if (c->closure_types && c->closure_types[index] && (p || count != 1 || identity->capture_count)) {
                 xr_free(name);
                 xr_free(parameters);
                 return lower_unsupported(c, "function reference with a scalar ref parameter");
@@ -4979,7 +4979,8 @@ static bool lower_frame_bindings(LowerFunction *f) {
             uint32_t value = source->operands[op->args[0] + p];
             bool class_ref = (call && xr_lir_class_ref_payload(c->module, callee->parameter_types[p])) ||
                 (indirect && xr_lir_class_ref_payload(c->module, lower_type(c, xr_xir_operand_type(source, value))));
-            if (indirect && (!class_ref || lower_module_cell(c, c->function, value) != UINT32_MAX)) continue;
+            if (indirect && ((!class_ref && lower_type(c, xr_xir_operand_type(source, value)) != XR_LIR_I64_CELL) ||
+                lower_module_cell(c, c->function, value) != UINT32_MAX)) continue;
             if (call && ((!class_ref && callee->parameter_types[p] != XR_LIR_I64_REF) ||
                 lower_module_cell(c,c->function,value) != UINT32_MAX)) continue;
             if (!class_ref && lower_type(c, xr_xir_operand_type(source, value)) != XR_LIR_I64_CELL &&

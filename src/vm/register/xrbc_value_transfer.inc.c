@@ -435,6 +435,10 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         for (uint32_t p=0;p<access.count;++p) {
             uint32_t actual = code->arguments[access.first+p];
             if (!rbc_value_flow_read(state,code,actual,&incoming)) return false;
+            const XrRbcCallableType *signature = &state->module->callable_types[access.index - 1];
+            if (signature->parameters[p].value.kind == XR_RBC_CALLABLE_I64_REF &&
+                !rbc_value_i64_ref(state->module, code, actual) && incoming.value.state != RBC_CELL_BORROWED)
+                return false;
             if (rbc_value_binding(code, actual) && rbc_value_kind(state->module, code, actual) == XRT_VALUE_CLASS &&
                 !rbc_value_flow_binding(state, code, actual, true)) return false;
         }

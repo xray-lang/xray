@@ -124,7 +124,8 @@ XR_FUNC bool xr_lir_internal_callable_instruction(const XrLirModule *m,
             return false;
         for (uint32_t p = 0; p < signature.parameter_count; ++p) {
             const XrLirValueData *argument = &f->values[v->operands[p + 1] - 1];
-            if ((argument->type != signature.parameters[p].type &&
+            bool local_integer = signature.parameters[p].type == XR_LIR_I64_REF && argument->type == XR_LIR_I64_CELL;
+            if ((argument->type != signature.parameters[p].type && !local_integer &&
                     !xr_lir_callable_accepts(m, signature.parameters[p].type, argument->type)) ||
                 (xr_lir_internal_array_type(argument->type) &&
                     argument->array_element != signature.parameters[p].array_element)) return false;

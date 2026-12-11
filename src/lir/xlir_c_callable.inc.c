@@ -103,7 +103,7 @@ static bool c_class_callback_target(const LirC *c, uint32_t function) {
 static const char *c_callable_parameter_type(LirC *c, XrLirCallableParameter parameter) {
     if (parameter.mode != XR_PARAM_REF) return c_type(c, parameter.type);
     if (xr_lir_class_ref_payload(c->request->module, parameter.type)) return "XrtPlace";
-    if (parameter.type == XR_LIR_I64) return "int64_t *";
+    if (parameter.type == XR_LIR_I64_REF) return "XrlI64Ref";
     if (parameter.type == XR_LIR_ARRAY || parameter.type == XR_LIR_MAP_STRING_I64 || parameter.type == XR_LIR_SET_I64) return "XrtPlace";
     return NULL;
 }
@@ -646,14 +646,21 @@ static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32
     bool owned = v->result && c_values_owned_type(c,v->type);
     c_callable_entry(c, v->operands[0], step);
     if (owned && !step) c_callable_landing(c, v->result);
+    XrLirCallableType signature;
+    if (!c_callable_type(c, c_value_type(c, v->operands[0]), &signature)) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "indirect call lost its signature");
+        return;
+    }
     for (uint32_t p = 1; p < v->operand_count; ++p) {
         c_text(c, ", ");
-        if (c_indirect_parameter(c, c_value_type(c, v->operands[p]))) c_text(c, "&");
-        c_value(c, v->operands[p]);
+        if (signature.parameters[p - 1].type == XR_LIR_I64_REF)
+            c_call_argument(c, XR_LIR_I64_REF, v->operands[p]);
+        else {
+            if (c_indirect_parameter(c, c_value_type(c, v->operands[p]))) c_text(c, "&");
+            c_value(c, v->operands[p]);
+        }
     }
-    XrLirCallableType signature;
-    if (c_callable_type(c, c_value_type(c, v->operands[0]), &signature) &&
-        xr_lir_callable_invocation_source(&signature))
+    if (xr_lir_callable_invocation_source(&signature))
         c_format(c, ", UINT32_C(%" PRIu32 ")", source);
     if (step) c_text(c, xr_lir_class_callback_signature(c->request->module, &signature) ?
         ", &xrl_immediate, &xrl_pending" : ", &cold");

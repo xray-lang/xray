@@ -30,6 +30,10 @@ static bool rbc_lir_payloadless_sum_signature(const XrLirModule *input, XrLirTyp
 
 static bool rbc_lir_callable_value(const XrLirModule *input, const XrRbcProgram *program,
     const XrLirValueLayouts *layouts, XrLirType type, XrLirType element, XrRbcCallableValue *output) {
+    if (type == XR_LIR_I64_REF) {
+        *output = (XrRbcCallableValue){XR_RBC_CALLABLE_I64_REF, XR_POD_I64};
+        return true;
+    }
     XrLirType payload = xr_lir_class_ref_payload(input, type);
     if (payload) {
         const XrtValuePlan *plan = NULL;

@@ -449,6 +449,8 @@ static bool rbc_state_only_worker(const XrRbcModule *module, uint32_t target) {
 #include "xrbc_array_admission.inc.c"
 
 #include "xrbc_state_admission.inc.c"
+static bool rbc_value_i64_ref(const XrRbcModule *, const XrRbcValueCode *, uint32_t);
+static bool rbc_field_ref_leaf(const XrRbcFunction *, const XrRbcValueCode *);
 #include "xrbc_callable_admission.inc.c"
 #include "xrbc_aggregate_admission.inc.c"
 #include "xrbc_value_admission.inc.c"

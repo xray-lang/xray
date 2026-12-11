@@ -73,6 +73,9 @@ static bool rbc_value_scope(const XrRbcModule *module,const XrRbcValueCode *code
 }
 static bool rbc_value_callable_argument(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,uint32_t value,XrRbcCallableValue expected) {
+    if (expected.kind == XR_RBC_CALLABLE_I64_REF) {
+        return rbc_value_i64_ref(module, code, value) || rbc_value_scalar(code, function, value, XR_RBC_I64_BINDING);
+    }
     if (expected.kind == XR_RBC_CALLABLE_CLASS_REF) {
         const XrLirHomeBinding *binding = rbc_value_binding(code, value);
         return binding && binding->kind == XR_LIR_HOME_BINDING_LOCAL &&
