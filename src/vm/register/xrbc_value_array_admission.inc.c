@@ -43,7 +43,8 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
         return false;
     if ((kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_RUNE) &&
         binding->kind != XR_LIR_HOME_BINDING_LOCAL) return false;
-    if (kind == XRT_VALUE_CLASS && (binding->kind != XR_LIR_HOME_BINDING_STATE_BORROW &&
+    if (kind == XRT_VALUE_CLASS && (binding->kind != XR_LIR_HOME_BINDING_LOCAL &&
+        binding->kind != XR_LIR_HOME_BINDING_STATE_BORROW &&
         binding->kind != XR_LIR_HOME_BINDING_PARAMETER)) return false;
     if (state_cap) {
         if ((kind!=XRT_VALUE_STRING && kind!=XRT_VALUE_MAP_STRING_I64 && kind!=XRT_VALUE_MAP_STRING_JSON_SCALAR &&
@@ -231,13 +232,19 @@ static bool rbc_value_binding_access_valid(const XrRbcModule *module,const XrRbc
     bool string = type == XRT_VALUE_STRING;
     if (type == XRT_VALUE_CLASS) {
         bool read = a.operation == XR_RBC_VALUE_BINDING_READ;
-        if (!read && a.operation != XR_RBC_VALUE_BINDING_WRITE) return false;
-        uint32_t operand = read ? a.result : a.other;
+        bool create = a.operation == XR_RBC_VALUE_BINDING_NEW;
+        bool drop = a.operation == XR_RBC_VALUE_BINDING_DROP;
+        if (create || drop) {
+            if (binding->kind != XR_LIR_HOME_BINDING_LOCAL || a.other) return false;
+            if (drop) return !a.result && rbc_value_binding_event(module, code, a, value, 0,
+                XR_LIR_OWNERSHIP_BINDING_RELEASE);
+        } else if (!read && a.operation != XR_RBC_VALUE_BINDING_WRITE) return false;
+        uint32_t operand = create ? a.source : read ? a.result : a.other;
         const XrLirValueHome *home = rbc_value_home(code, operand);
-        return (read ? !a.other : !a.result) && home && !home->parameter &&
+        return (create || (read ? !a.other : !a.result)) && home && !home->parameter &&
             home->type == binding->type && rbc_value_inline(module, code, operand, read) &&
-            rbc_value_binding_event(module, code, a, value, operand, read ?
-                XR_LIR_OWNERSHIP_BINDING_READ : XR_LIR_OWNERSHIP_BINDING_WRITE);
+            rbc_value_binding_event(module, code, a, value, operand, create ? XR_LIR_OWNERSHIP_BINDING_NEW :
+                read ? XR_LIR_OWNERSHIP_BINDING_READ : XR_LIR_OWNERSHIP_BINDING_WRITE);
     }
     if (string || type == XRT_VALUE_MAP_STRING_I64 || type == XRT_VALUE_SET_I64 ||
         ((type == XRT_VALUE_MAP_STRING_JSON_SCALAR || type == XRT_VALUE_MAP_STRING_RECORD ||

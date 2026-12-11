@@ -11,12 +11,14 @@
  *   call. All owned results publish through their real Frame leaf slots.
  */
 static bool c_class_ref_point(LirC *c, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_CLASS_REF_STATE || ((v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) &&
+    return v->op == XR_LIR_CLASS_REF_STATE || v->op == XR_LIR_CLASS_CELL_DROP ||
+        (v->op == XR_LIR_CELL_NEW && xr_lir_class_ref_payload(c->request->module, v->type)) || ((v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) &&
         xr_lir_class_ref_payload(c->request->module, c_value_type(c, v->operands[0])));
 }
 
 static void c_class_ref_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    uint32_t binding = v->op == XR_LIR_CLASS_REF_STATE ? v->result : v->operands[0];
+    bool create = v->op == XR_LIR_CELL_NEW;
+    uint32_t binding = create || v->op == XR_LIR_CLASS_REF_STATE ? v->result : v->operands[0];
     const XrLirHomeBinding *home = &c->homes->bindings[binding];
     if (v->op == XR_LIR_CLASS_REF_STATE) {
         if (home->kind != XR_LIR_HOME_BINDING_STATE_BORROW || home->source != v->operands[0]) {
@@ -26,8 +28,17 @@ static void c_class_ref_instruction(LirC *c, const XrLirInstructionView *v, uint
         c_state_place_borrow(c, binding, home->source, source);
         return;
     }
+    if (v->op == XR_LIR_CLASS_CELL_DROP) {
+        if (home->kind != XR_LIR_HOME_BINDING_LOCAL) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "Class Cell release lost its owning frame");
+            return;
+        }
+        c_format(c, "    { XrtManagedStatus status = xrt_managed_slot_drop(xrl_frame, %zu);\n", home->first_owner);
+        c_array_require(c, source); c_text(c, "    }\n");
+        return;
+    }
     bool read = v->op == XR_LIR_CELL_READ;
-    const XrLirValueHome *value = &c->homes->values[read ? v->result : v->operands[1]];
+    const XrLirValueHome *value = &c->homes->values[read ? v->result : v->operands[create ? 0 : 1]];
     if (home->type != value->type || value->owner_count != 1 || value->parameter) {
         c_error(c, XR_LIR_C_INVALID_LIR, "Class reference lost its exact owned operand");
         return;
@@ -35,7 +46,8 @@ static void c_class_ref_instruction(LirC *c, const XrLirInstructionView *v, uint
     c_values_ensure(c, source);
     c_text(c, "    { XrtManagedStatus status = xrt_place_copy_replace(");
     if (read) c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE}, ", value->first_owner);
-    c_value(c, binding);
+    if (create) c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE}", home->first_owner);
+    else c_value(c, binding);
     if (!read) c_format(c, ", (XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}", value->first_owner);
     c_text(c, ", NULL);\n"); c_array_require(c, source); c_text(c, "    }\n");
 }

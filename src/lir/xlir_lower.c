@@ -4346,7 +4346,8 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             lower_type(c, f->parameters[p]) == XR_LIR_ARRAY_CELL;
         c->maps |= xr_lir_map_value_type(c->module, lower_type(c, f->parameters[p])) ||
             lower_type(c, f->parameters[p]) == XR_LIR_MAP_STRING_I64_CELL;
-        c->scalar_bindings |= lower_type(c, f->parameters[p]) == XR_LIR_I64_CELL;
+        c->scalar_bindings |= lower_type(c, f->parameters[p]) == XR_LIR_I64_CELL ||
+            xr_lir_class_ref_payload(c->module, lower_type(c, f->parameters[p]));
         if (lower_type(c, f->parameters[p]) <= XR_LIR_UNIT)
             return lower_unsupported(c, "function parameter type");
     }
@@ -4832,9 +4833,10 @@ static bool lower_frame_bindings(LowerFunction *f) {
         const XrLirFunctionData *callee = call ? &c->module->functions[target - 1] : NULL;
         for (uint32_t p = 0; p < op->args[1]; ++p) {
             uint32_t value = source->operands[op->args[0] + p];
-            if (call && (callee->parameter_types[p] != XR_LIR_I64_REF ||
+            bool class_ref = call && xr_lir_class_ref_payload(c->module, callee->parameter_types[p]);
+            if (call && ((!class_ref && callee->parameter_types[p] != XR_LIR_I64_REF) ||
                 lower_module_cell(c,c->function,value) != UINT32_MAX)) continue;
-            if (lower_type(c, xr_xir_operand_type(source, value)) != XR_LIR_I64_CELL &&
+            if (!class_ref && lower_type(c, xr_xir_operand_type(source, value)) != XR_LIR_I64_CELL &&
                 !(c->owned_bindings && c->owned_bindings[c->function] &&
                     value < f->value_count && c->owned_bindings[c->function][value])) continue;
             bool found = false;
@@ -7030,10 +7032,12 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             bool create = op->op == XR_XIR_CELL_NEW, read = op->op == XR_XIR_CELL_READ;
             if (!lower_value(f, op->args[0], &arguments[0]) ||
                 (!create && !read && !lower_value(f, op->args[1], &arguments[1]))) return false;
+            XrLirType binding_type = lower_type(c, op->type);
+            if (create && !xr_lir_class_ref_payload(c->module, binding_type))
+                binding_type = c->owned_bindings && c->owned_bindings[c->function] &&
+                    c->owned_bindings[c->function][result] ? lower_owned_cell_type(c, op->type) : XR_LIR_I64_CELL;
             XrLirInstruction binding = {.op=create ? XR_LIR_CELL_NEW : read ? XR_LIR_CELL_READ : XR_LIR_CELL_WRITE,
-                .type=create ? (c->owned_bindings && c->owned_bindings[c->function] &&
-                    c->owned_bindings[c->function][result] ? lower_owned_cell_type(c, op->type) : XR_LIR_I64_CELL) :
-                    read ? lower_type(c, op->type) : XR_LIR_UNIT, .operands=arguments,
+                .type=create || read ? binding_type : XR_LIR_UNIT, .operands=arguments,
                 .operand_count=create || read ? 1u : 2u, .source=lower_source(c)};
             if (!lower_build(c, read || create ? xr_lir_emit_value(c->module, f->blocks[b], &binding, &f->values[result]) :
                 xr_lir_emit_effect(c->module, f->blocks[b], &binding))) return false;

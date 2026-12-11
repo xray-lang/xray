@@ -15,11 +15,14 @@ static bool lir_cfg_cell(const XrLirModule *m, XrLirType type) {
     return type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(m, type) || type==XR_LIR_SET_I64_CELL;
 }
 static bool lir_cfg_cell_value(const XrLirModule *m, const XrLirFunctionData *f, const XrLirValueData *value) {
-    return lir_cfg_cell(m, value->type) || xr_lir_late_string_cell(f, value);
+    const XrLirInstructionView *producer = xr_lir_class_ref_payload(m, value->type) ?
+        xr_lir_internal_value_definition(f, (uint32_t)(value - f->values) + 1) : NULL;
+    return lir_cfg_cell(m, value->type) || xr_lir_late_string_cell(f, value) ||
+        (producer && producer->op == XR_LIR_CELL_NEW);
 }
 static bool lir_cfg_cell_release(XrLirOp op) {
     return op == XR_LIR_ARRAY_CELL_DROP || op == XR_LIR_MAP_CELL_DROP || op == XR_LIR_SET_CELL_DROP ||
-        op == XR_LIR_STRING_CELL_DROP;
+        op == XR_LIR_STRING_CELL_DROP || op == XR_LIR_CLASS_CELL_DROP;
 }
 static bool lir_cfg_reference(const XrLirModule *m, XrLirType type) {
     return type == XR_LIR_ARRAY_REF || type == XR_LIR_MAP_STRING_I64_REF || type==XR_LIR_SET_I64_REF ||
@@ -74,8 +77,8 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
     if (type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF)
         return lir_cfg_string_use(m, v, argument, type);
     if (xr_lir_class_ref_payload(m, type))
-        return v->op == XR_LIR_CALL || (value->parameter && argument == 0 &&
-            (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE));
+        return v->op == XR_LIR_CALL || (argument == 0 &&
+            (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CLASS_CELL_DROP));
     if (lir_cfg_reference(m, type))
         return v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE ||
             v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
@@ -120,8 +123,8 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
             if (!lir_cfg_cell_use(flow->module, v, a, value))
                 return xr_lir_internal_error(d, "Managed Cell handle cannot escape its activation",
                     function, block + 1, i + 1, &v->source);
-            if (xr_lir_class_ref_payload(flow->module, type) && !value->parameter &&
-                (value->block != block + 1 || i == 0 || body->instructions[i - 1].view.result != id))
+            if (xr_lir_class_ref_payload(flow->module, type) && !value->parameter && !owner &&
+                (v->op != XR_LIR_CALL || value->block != block + 1 || i == 0 || body->instructions[i - 1].view.result != id))
                 return xr_lir_internal_error(d, "Class State borrow requires its immediate direct call",
                     function, block + 1, i + 1, &v->source);
             if (lir_cfg_cell_release(v->op)) {
@@ -155,12 +158,18 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                 if (flow->current[c] != LIR_ARRAY_CELL_EMPTY)
                     return xr_lir_internal_error(d, "Managed Cell owner requires release on each normal exit",
                         function, block + 1, i + 1, &v->source);
-        if (v->op == XR_LIR_RETURN_ERROR)
-            for (uint32_t id = 0; id < f->value_count; ++id)
+        if (v->op == XR_LIR_RETURN_ERROR) {
+            for (uint32_t id = 0; id < f->value_count; ++id) {
+                if (flow->owners[id] && xr_lir_class_ref_payload(flow->module, f->values[id].type) &&
+                    flow->current[flow->owners[id] - 1] != LIR_ARRAY_CELL_EMPTY)
+                    return xr_lir_internal_error(d, "Class Cell requires release before returning a business error",
+                        function, block + 1, i + 1, &v->source);
                 if (xr_lir_late_string_cell(f, &f->values[id]) &&
                     flow->current[flow->owners[id] - 1] != LIR_ARRAY_CELL_EMPTY)
                     return xr_lir_internal_error(d, "String Cell requires release before returning a business error",
                         function, block + 1, i + 1, &v->source);
+            }
+        }
     }
     return XR_LIR_OK;
 }

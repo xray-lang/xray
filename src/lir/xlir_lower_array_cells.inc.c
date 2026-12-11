@@ -12,7 +12,10 @@
  */
 static bool lower_physical_cell(const XrLirModule *m, const XrLirFunctionData *f, uint32_t index) {
     const XrLirValueData *value = &f->values[index];
-    return value->type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(m, value->type) ||
+    const XrLirInstructionView *producer = xr_lir_class_ref_payload(m, value->type) ?
+        xr_lir_internal_value_definition(f, index + 1) : NULL;
+    return (producer && producer->op == XR_LIR_CELL_NEW) ||
+        value->type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(m, value->type) ||
         value->type == XR_LIR_SET_I64_CELL || xr_lir_late_string_cell(f, value);
 }
 #include "xlir_lower_view_cells.inc.c"
@@ -245,6 +248,7 @@ static bool lower_array_cells_release(LowerFunction *f, uint32_t from,
         if (!lower_array_cell_drop_edge(f, from, source, edge, owner)) continue;
         XrLirType type = lower_value_type(f, f->array_cells.owners[owner]);
         XrLirInstruction drop = {.op = xr_lir_map_local_cell(f->owner->module, type) ? XR_LIR_MAP_CELL_DROP :
+            xr_lir_class_ref_payload(f->owner->module, type) ? XR_LIR_CLASS_CELL_DROP :
             type == XR_LIR_SET_I64_CELL ? XR_LIR_SET_CELL_DROP :
             type == XR_LIR_STRING_CELL ? XR_LIR_STRING_CELL_DROP : XR_LIR_ARRAY_CELL_DROP, .type = XR_LIR_UNIT,
             .operands = &f->array_cells.owners[owner], .operand_count = 1, .source = term->source};

@@ -181,8 +181,9 @@ static bool lir_plan_binding(XrLirOwnershipPlan *plan, const XrLirModule *m, con
     XrLirOwnershipFact fact = {.function=function,.block=block,.instruction=instruction};
     switch (v->op) {
     case XR_LIR_CELL_NEW:
-        if (!lir_cfg_cell(m, v->type) && v->type != XR_LIR_STRING_CELL) return true;
+        if (!lir_cfg_cell(m, v->type) && !xr_lir_class_ref_payload(m, v->type) && v->type != XR_LIR_STRING_CELL) return true;
         fact.kind=XR_LIR_OWNERSHIP_BINDING_NEW; fact.value=v->result; fact.target_value=v->operands[0]; break;
+    case XR_LIR_CLASS_CELL_DROP:
     case XR_LIR_ARRAY_CELL_DROP: case XR_LIR_MAP_CELL_DROP: case XR_LIR_STRING_CELL_DROP: case XR_LIR_SET_CELL_DROP:
         fact.kind=XR_LIR_OWNERSHIP_BINDING_RELEASE; fact.value=v->operands[0]; break;
     case XR_LIR_ARRAY_BORROW: case XR_LIR_MAP_BORROW: case XR_LIR_SET_BORROW: case XR_LIR_CLASS_REF_STATE:

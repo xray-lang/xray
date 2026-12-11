@@ -904,7 +904,11 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return xr_lir_type_view(m, a, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_NULLABLE &&
                 v->type == (v->op == XR_LIR_NULLABLE_IS_SOME ? XR_LIR_I1 : shape.element);
         }
+        case XR_LIR_CLASS_CELL_DROP:
+            return v->type == XR_LIR_UNIT && xr_lir_class_ref_payload(m, a);
         case XR_LIR_CELL_NEW: {
+            if (xr_lir_class_ref_payload(m, v->type))
+                return a == xr_lir_class_ref_payload(m, v->type);
             XrLirCellType cell;
             if (xr_lir_cell_type_view(m, v->type, &cell) == XR_LIR_OK)
                 return (cell.payload == XR_LIR_I64 || cell.payload == XR_LIR_MAP_STRING_I64) && a == cell.payload;

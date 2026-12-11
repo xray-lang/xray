@@ -145,8 +145,8 @@ static XrLirFunction class_ref_test_function(XrLirModule *m, const char *name, X
 }
 
 static void state_class_ref(void) {
-    enum { VALID, IMMUTABLE, WRONG_CLASS, LATE_BORROW, TRANSITIVE_PARK };
-    for (unsigned scenario = VALID; scenario <= TRANSITIVE_PARK; ++scenario) {
+    enum { VALID, IMMUTABLE, WRONG_CLASS, LATE_BORROW, TRANSITIVE_PARK, DROP_BORROW };
+    for (unsigned scenario = VALID; scenario <= DROP_BORROW; ++scenario) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
         const XrLirRecordField field = {"value", 5, XR_LIR_I64, 0, 0};
@@ -180,6 +180,12 @@ static void state_class_ref(void) {
             OK(xr_lir_set_terminator(m, inner, &ret));
             OK(xr_lir_emit_effect(m, callee, &call));
         }
+        if (scenario == DROP_BORROW) {
+            XrLirValue incoming;
+            OK(xr_lir_function_parameter(m, target, 0, &incoming));
+            OK(xr_lir_emit_effect(m, callee, &(XrLirInstruction){.op=XR_LIR_CLASS_CELL_DROP,
+                .type=XR_LIR_UNIT, .operands=&incoming, .operand_count=1}));
+        }
         OK(xr_lir_set_terminator(m, callee, &ret));
         XrLirValue state, original, borrowed = {0};
         OK(xr_lir_function_parameter(m, root, 0, &state));
@@ -205,7 +211,8 @@ static void state_class_ref(void) {
             XrLirStatus status = xr_lir_module_finish(m, &failure);
             if (scenario == VALID) CHECK(status == XR_LIR_OK);
             else CHECK(status == XR_LIR_VERIFY_ERROR && strstr(failure.message,
-                scenario == LATE_BORROW ? "immediate direct call" : "potentially suspending operation"));
+                scenario == LATE_BORROW ? "immediate direct call" : scenario == DROP_BORROW ?
+                    "incoming Managed Cell borrow cannot be released" : "potentially suspending operation"));
         }
         xr_lir_module_destroy(m);
     }
