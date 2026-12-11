@@ -240,7 +240,7 @@ static inline bool xr_lir_task_mixed_parameters(const XrLirModule *module, uint3
 
 /* The continuation result ABI transports these exact success carriers. */
 static inline bool xr_lir_task_continuation_result(XrLirType type, XrLirType array_element) {
-    return type == XR_LIR_UNIT || type == XR_LIR_I64 || type == XR_LIR_U64 || type == XR_LIR_STRING ||
+    return type == XR_LIR_UNIT || type == XR_LIR_I1 || type == XR_LIR_I64 || type == XR_LIR_U64 || type == XR_LIR_STRING ||
         (type == XR_LIR_ARRAY && array_element == XR_LIR_I64);
 }
 

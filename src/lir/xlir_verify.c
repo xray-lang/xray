@@ -1877,7 +1877,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     if (v->op == XR_LIR_TASK_TRACK) {
         XrLirType task = f->values[v->operands[0] - 1].type;
         if (v->type != XR_LIR_UNIT || v->bits >= XR_LIR_TASK_OWNER_MAX ||
-            (task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_UNIT && task != XR_LIR_TASK_CAPTURE) ||
+            (task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_BOOL && task != XR_LIR_TASK_UNIT && task != XR_LIR_TASK_CAPTURE) ||
             xr_lir_internal_task_borrowed(&f->values[v->operands[0] - 1]) ||
             xr_lir_internal_task_error(m, f, v->operands[0])) goto invalid;
         return XR_LIR_OK;
@@ -1887,7 +1887,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!xr_lir_task_handle(task) || (task == XR_LIR_TASK_CAPTURE ?
             !xr_lir_capture_result_type(m, v->type) : v->type != xr_lir_task_payload(task))) goto invalid;
         if (v->bits && (v->bits != XR_LIR_AWAIT_CONSUME ||
-            (task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_UNIT && task != XR_LIR_TASK_CAPTURE) ||
+            (task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_BOOL && task != XR_LIR_TASK_UNIT && task != XR_LIR_TASK_CAPTURE) ||
             v->edge_count != 1 || xr_lir_internal_task_borrowed(&f->values[v->operands[0] - 1])))
             goto invalid;
         return XR_LIR_OK;

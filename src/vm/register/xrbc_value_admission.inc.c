@@ -284,7 +284,7 @@ static bool rbc_task_spawn_handles_valid(const XrRbcModule *module, const XrRbcV
     /* Scalar spawns use the register form; only a Thread, which has no
      * register form, starts here without a managed argument. */
     return (task || (a.window & XR_RBC_SPAWN_THREAD)) &&
-        rbc_value_scalar(caller, function, a.result, worker->unit_result ? XR_RBC_TASK_UNIT : XR_RBC_TASK_I64);
+        rbc_value_scalar(caller, function, a.result, rbc_scalar_task_kind(worker));
 }
 
 /* A generator binds scalar words only, one for each of its formals; its
@@ -395,7 +395,7 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
     bool array = worker->result_kind == XR_RBC_ARRAY_I64;
     bool string = worker->result_kind == XR_RBC_STRING;
     XrtValueKind expected = array ? XRT_VALUE_ARRAY_I64 : string ? XRT_VALUE_STRING :
-        worker->unit_result ? XRT_VALUE_UNIT : XRT_VALUE_I64;
+        worker->unit_result ? XRT_VALUE_UNIT : worker->bool_result ? XRT_VALUE_BOOL : XRT_VALUE_I64;
     /* A worker with no value homes, only ever a Thread's scalar body here,
      * returns its scalar in a register. */
     uint32_t result_type = rbc_result_value_type(callee);
@@ -407,7 +407,7 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
     bool result = result_type ? rbc_image_value_kind(xr_rbc_module_value_image(module), result_type) == expected :
         !array && !string;
     return (managed || string || array || callee->error_type || (a.window & XR_RBC_SPAWN_THREAD)) && result &&
-        rbc_value_scalar(caller, function, a.result, array ? XR_RBC_TASK_ARRAY_I64 : string ? XR_RBC_TASK_STRING : worker->unit_result ? XR_RBC_TASK_UNIT : XR_RBC_TASK_I64);
+        rbc_value_scalar(caller, function, a.result, array ? XR_RBC_TASK_ARRAY_I64 : string ? XR_RBC_TASK_STRING : rbc_scalar_task_kind(worker));
 }
 static bool rbc_value_owner(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
     return rbc_value_string(module,code,value,destination) || rbc_value_container(module,code,value,destination) ||
@@ -1432,7 +1432,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             xrt_task_observation_shape(xr_rbc_module_value_image(module), result->type, &success) &&
             rbc_value_scalar(code, function, a.source, success == XRT_VALUE_ARRAY_I64 ? XR_RBC_TASK_ARRAY_I64 :
                 success == XRT_VALUE_STRING ? XR_RBC_TASK_STRING :
-                success == XRT_VALUE_UNIT ? XR_RBC_TASK_UNIT : XR_RBC_TASK_I64);
+                success == XRT_VALUE_UNIT ? XR_RBC_TASK_UNIT : success == XRT_VALUE_BOOL ? XR_RBC_TASK_BOOL : XR_RBC_TASK_I64);
     }
     case XR_RBC_VALUE_TASK_ERROR_EXACT: {
         const XrLirValueHome *home = rbc_value_home(code, a.result);

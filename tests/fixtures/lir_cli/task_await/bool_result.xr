@@ -1,0 +1,50 @@
+import time
+
+enum Problem { Denied }
+
+fn decide(n: i64) throws(Problem) -> bool {
+    time.sleep(1)
+    if (n == 2) { throw Problem.Denied }
+    if (n == 3) { assert(false, "worker panic") }
+    return n == 1
+}
+
+fn report(outcome: TaskResult<bool, Problem>) {
+    match (outcome) {
+        TaskResult.Success { value } => print(value),
+        TaskResult.Error { error: _ } => print("error"),
+        TaskResult.Panic { info: _ } => print("panic"),
+        TaskResult.Cancelled => print("cancelled"),
+    }
+}
+
+fn waitFor(gate: Receiver<i64>) -> bool {
+    gate.recv()
+    return true
+}
+
+fn matches(value: i64) -> bool { return value == 42 }
+
+fn run() {
+    var direct = go matches(0)
+    print(await direct)
+    var positive = go decide(1)
+    var negative = go decide(0)
+    var denied = go decide(2)
+    var panicked = go decide(3)
+    report(positive.awaitResult())
+    report(positive.poll()!)
+    report(negative.awaitResult())
+    report(negative.poll()!)
+    report(denied.awaitResult())
+    report(panicked.awaitResult())
+
+    const (release, gate) = Channel<i64>(1)
+    var pending = go waitFor(gate)
+    print(pending.poll() == null)
+    pending.cancel()
+    print(pending.awaitResult().ordinal)
+    release.close()
+}
+
+run()

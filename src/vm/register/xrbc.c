@@ -233,6 +233,7 @@ struct XrRbcOutcome {
     XrRbcStatus status;
     XrRbcRegister value;
     XrRbcRegisterKind result_kind;
+    bool bool_result;
     XrtExecutionFailure failure;
     XrtTempFailure temp;
     XrtLocationOwner *locations;
@@ -420,6 +421,11 @@ static bool xr_rbc_reserve(XrRbcStack *stack, size_t slots, size_t frames, size_
 static XrRbcRegisterKind rbc_register_kind(const XrRbcFunction *function, uint32_t slot) {
     return function->register_kinds ? function->register_kinds[slot] : XR_RBC_BITS;
 }
+static XrRbcRegisterKind rbc_scalar_task_kind(const XrRbcFunction *worker) {
+    if (worker->bool_result) return XR_RBC_TASK_BOOL;
+    return worker->unit_result ? XR_RBC_TASK_UNIT : XR_RBC_TASK_I64;
+}
+
 /* The execution supplies the final State capability of a module worker. */
 static uint32_t rbc_worker_arguments(const XrRbcFunction *worker) {
     return worker->parameter_count - (worker->parameter_count &&
@@ -715,9 +721,8 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         const XrRbcFunction *worker = &module->functions[index];
         if (worker->parameter_count > worker->register_count) return false;
         uint32_t count = rbc_worker_arguments(worker);
-        if (function->register_kinds[a] == XR_RBC_TASK_STRING || function->register_kinds[a] == XR_RBC_TASK_ARRAY_I64 ||
-            function->register_kinds[a] == XR_RBC_TASK_CAPTURE || (count < worker->parameter_count && !module->state_spec) ||
-            worker->unit_result != (function->register_kinds[a] == XR_RBC_TASK_UNIT) ||
+        if (function->register_kinds[a] != rbc_scalar_task_kind(worker) ||
+            (count < worker->parameter_count && !module->state_spec) ||
             worker->parameter_count > XR_RBC_REGISTER_PARAMETER_MAX ||
             count > registers - a - 1 || worker->result_kind != XR_RBC_BITS ||
             worker->capture_count || (worker->state_capture && !rbc_state_only_worker(module, index)) ||
@@ -727,7 +732,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         const XrRbcCallableType *signature = worker->callable ?
             &module->callable_types[worker->callable - 1] : NULL;
         if (signature && (signature->result.kind != XR_RBC_CALLABLE_SCALAR ||
-            signature->result.type != (worker->unit_result ? XR_POD_UNIT : XR_POD_I64) ||
+            signature->result.type != (worker->unit_result ? XR_POD_UNIT : worker->bool_result ? XR_POD_BOOL : XR_POD_I64) ||
             signature->parameter_count != count))
             return false;
         for (uint32_t p = 0; p < count; ++p) {
@@ -746,7 +751,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
             if (c == XR_RBC_AWAIT_OWNED_UNIT) return !a && function->register_kinds[b] == XR_RBC_TASK_UNIT;
             if (c == XR_RBC_AWAIT_OWNED_CAPTURE) return !a && function->register_kinds[b] == XR_RBC_TASK_CAPTURE &&
                 xr_rbc_module_code_owner(module);
-            return function->register_kinds[b] == XR_RBC_TASK_I64 &&
+            return (function->register_kinds[b] == XR_RBC_TASK_I64 || function->register_kinds[b] == XR_RBC_TASK_BOOL) &&
                 (function->register_kinds[a] == XR_RBC_BITS || function->register_kinds[a] == XR_RBC_CALL_WINDOW);
         }
         if (c == XR_RBC_AWAIT_COMPLETION) {
@@ -756,13 +761,13 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         } else if (function->register_kinds[b] == XR_RBC_TASK_STRING || function->register_kinds[b] == XR_RBC_TASK_ARRAY_I64 ||
             function->register_kinds[b] == XR_RBC_TASK_CAPTURE) {
             if (a || c != XR_RBC_AWAIT_MANAGED || !xr_rbc_module_code_owner(module)) return false;
-        } else if (function->register_kinds[b] != XR_RBC_TASK_I64 || c ||
+        } else if ((function->register_kinds[b] != XR_RBC_TASK_I64 && function->register_kinds[b] != XR_RBC_TASK_BOOL) || c ||
             (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
         break;
     case XR_RBC_TASK_TRACK:
         return remaining > 1 && !function->cleanup_only && a < registers && !c &&
             (rbc_register_kind(function,a) == XR_RBC_TASK_UNIT || rbc_register_kind(function,a) == XR_RBC_TASK_I64 ||
-                rbc_register_kind(function,a) == XR_RBC_TASK_CAPTURE) &&
+                rbc_register_kind(function,a) == XR_RBC_TASK_CAPTURE || rbc_register_kind(function,a) == XR_RBC_TASK_BOOL) &&
             rbc_immediate_spawn(module, function, pc, a, false);
     case XR_RBC_THREAD_JOIN:
         /* As TASK_AWAIT, but the caller blocks instead of suspending. */
@@ -771,7 +776,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
             if (a || c != XR_RBC_AWAIT_UNIT) return false;
         } else if (function->register_kinds[b] == XR_RBC_TASK_STRING || function->register_kinds[b] == XR_RBC_TASK_ARRAY_I64) {
             if (a || c != XR_RBC_AWAIT_MANAGED || !xr_rbc_module_code_owner(module)) return false;
-        } else if (function->register_kinds[b] != XR_RBC_TASK_I64 || c ||
+        } else if ((function->register_kinds[b] != XR_RBC_TASK_I64 && function->register_kinds[b] != XR_RBC_TASK_BOOL) || c ||
             (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
         break;
     case XR_RBC_THREAD_DONE:
@@ -895,6 +900,7 @@ static XrRbcStatus xr_rbc_module_valid(const XrRbcModule *module) {
     const XrRbcCodeOwner *owner=xr_rbc_module_code_owner(module);
     for (size_t f = 0; f < module->function_count; ++f) {
         const XrRbcFunction *function=&module->functions[f];
+        if (function->bool_result && (function->unit_result || function->result_kind != XR_RBC_BITS)) return XR_RBC_INVALID;
         if (function->generator_element && (!owner || (function->generator_element != XRT_VALUE_I64 &&
             function->generator_element != XRT_VALUE_RUNE))) return XR_RBC_INVALID;
         if ((function->cleanup_only && !owner) || (!xr_rbc_function_valid(function) &&
@@ -1478,6 +1484,7 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     execution->stack.call_locations=locations;
     execution->pending->status = XR_RBC_INVALID;
     execution->pending->result_kind = function->result_kind;
+    execution->pending->bool_result = function->bool_result;
     execution->stack.entries = execution->entries;
     execution->stack.value_result = capture_result ? &execution->pending->capture_owner : &execution->pending->value.string;
     execution->stack.capture_result = execution->pending->capture_result = capture_result;
@@ -2545,6 +2552,8 @@ static XrtTaskStep rbc_worker_step(XrRbcExecution *child, const XrtTaskResult *d
         } else if (child->pending->result_kind == XR_RBC_ARRAY_I64) {
             done.result.kind = XRT_TASK_ARRAY_I64;
             if (!xr_rbc_outcome_take_array(child->pending, &done.result.managed)) status = XR_RBC_INVALID;
+        } else if (child->pending->bool_result && child->pending->value.bits > 1) {
+            status = XR_RBC_INVALID;
         } else memcpy(&done.result.value, &child->pending->value.bits, sizeof(done.result.value));
     }
     if (!dependency) rbc_task_drop(child);

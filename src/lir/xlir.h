@@ -85,6 +85,7 @@ enum XrLirBuiltinType {
     XR_LIR_ITERATOR_RUNE,
     XR_LIR_SENDER_ARRAY_U8, XR_LIR_RECEIVER_ARRAY_U8,
     XR_LIR_TASK_CAPTURE, /* Private Task over the nominal OS capture result. */
+    XR_LIR_TASK_BOOL,
     XR_LIR_TYPE_COUNT
 };
 
@@ -118,11 +119,12 @@ static inline bool xr_lir_failure_snapshot(XrLirType type) {
  * may throw, and a handle never leaves the function that spawned it, so the
  * error is always read from the spawning instruction. */
 static inline bool xr_lir_task_handle(XrLirType type) {
-    return type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING ||
+    return type == XR_LIR_TASK_BOOL || type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING ||
         type == XR_LIR_TASK_ARRAY_I64 || type == XR_LIR_TASK_CAPTURE;
 }
 static inline XrLirType xr_lir_task_payload(XrLirType task) {
     switch (task) {
+    case XR_LIR_TASK_BOOL: return XR_LIR_I1;
     case XR_LIR_TASK_I64: return XR_LIR_I64;
     case XR_LIR_TASK_UNIT: return XR_LIR_UNIT;
     case XR_LIR_TASK_STRING: return XR_LIR_STRING;

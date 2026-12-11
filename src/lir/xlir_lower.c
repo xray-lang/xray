@@ -292,6 +292,7 @@ static XrLirType lower_task_type(const Lower *c, XrXirType type) {
     const XrXirTypeNode *task = xr_xir_type_node(c->source->types, type);
     if (task && task->kind == XR_XIR_TYPE_TASK &&
         (task->result == XR_XIR_NEVER || lower_is_fieldless_nominal_enum(c,task->result))) {
+        if (task->element == XR_XIR_BOOL) return XR_LIR_TASK_BOOL;
         if (task->element == XR_XIR_I64) return XR_LIR_TASK_I64;
         if (task->element == XR_XIR_UNIT) return XR_LIR_TASK_UNIT;
         if (task->element == XR_XIR_STRING) return XR_LIR_TASK_STRING;
@@ -321,7 +322,7 @@ static XrLirType lower_array_element(const Lower *c, XrXirType type) {
     if (task) {
         /* A stored handle loses the go that names its worker's error. */
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types, element);
-        return task == XR_LIR_TASK_ARRAY_I64 || task == XR_LIR_TASK_CAPTURE || node->result != XR_XIR_NEVER ?
+        return task == XR_LIR_TASK_ARRAY_I64 || task == XR_LIR_TASK_CAPTURE || task == XR_LIR_TASK_BOOL || node->result != XR_XIR_NEVER ?
             XR_LIR_TYPE_INVALID : task;
     }
     XrLirType inline_element = element == XR_XIR_JSON_VALUE ? c->json_scalar : lower_constructed_type(c, element);
@@ -7498,7 +7499,7 @@ static uint32_t lower_observed_local_task(const LowerFunction *f, const XrXirBlo
     if (spawn->op != XR_XIR_GO || binding->op != XR_XIR_CELL_NEW || binding->args[0] != first + spawn_at ||
         uses[spawn_at] != 1 || uses[binding_at] != 1) return 0;
     XrLirType task = lower_type(f->owner, spawn->type);
-    if (task != XR_LIR_TASK_UNIT && task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_CAPTURE) return 0;
+    if (task != XR_LIR_TASK_UNIT && task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_BOOL && task != XR_LIR_TASK_CAPTURE) return 0;
     for (uint32_t n = 0; n < lexical->binding_count; ++n) {
         const XirLexicalBinding *local = &lexical->bindings[n];
         if (local->value == first + binding_at && local->role == XIR_LEXICAL_LOCAL &&

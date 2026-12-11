@@ -352,12 +352,12 @@ typedef enum XrRbcRegisterKind {
     XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY_I64,
     XR_RBC_ARRAY_BOOL, XR_RBC_ARRAY_BOOL_CELL, XR_RBC_ARRAY_BOOL_REF,
     XR_RBC_ARRAY_U32, XR_RBC_ARRAY_U32_CELL, XR_RBC_ARRAY_U32_REF,
-    XR_RBC_TASK_CAPTURE,
+    XR_RBC_TASK_CAPTURE, XR_RBC_TASK_BOOL,
     XR_RBC_REGISTER_KIND_COUNT
 } XrRbcRegisterKind;
 
 static inline bool xr_rbc_task_kind(XrRbcRegisterKind kind) {
-    return kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT || kind == XR_RBC_TASK_STRING ||
+    return kind == XR_RBC_TASK_BOOL || kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT || kind == XR_RBC_TASK_STRING ||
         kind == XR_RBC_TASK_ARRAY_I64 || kind == XR_RBC_TASK_CAPTURE;
 }
 /* A worker's business error is not part of the register kind: the typed flow
@@ -506,6 +506,7 @@ typedef struct {
     uint32_t environment_count, environment_size;
     /* Unit workers complete without defining a result register in their waiter. */
     bool unit_result;
+    bool bool_result;
     /* A generator body runs only as an Iterator's producer, on a stack of
      * its own, and parks that stack at each yield. Nothing calls it. */
     XrtValueKind generator_element;

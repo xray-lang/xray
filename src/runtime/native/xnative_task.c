@@ -1117,10 +1117,14 @@ XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *image, uint32_t opt
         const XrtValueImageSlot *field = &image->slots[sum->first_field + first++];
         if (!field->type || field->type >= outer->nullable_element || field->offset > sum->size) return false;
         const XrtValueImageType *leaf = &image->types[field->type - 1];
-        if (leaf->size > sum->size - field->offset ||
-            (i == 0 ? (leaf->kind != XRT_VALUE_I64 && leaf->kind != XRT_VALUE_STRING && leaf->kind != XRT_VALUE_ARRAY_I64) :
-                leaf->kind != (i == 1 ? XRT_VALUE_ERASED_ERROR : XRT_VALUE_PANIC_INFO)) ||
-            leaf->size != (leaf->kind == XRT_VALUE_I64 ? sizeof(int64_t) : sizeof(void *))) return false;
+        size_t width = sizeof(void *);
+        if (leaf->kind == XRT_VALUE_BOOL) width = 1;
+        if (leaf->kind == XRT_VALUE_I64) width = sizeof(int64_t);
+        if (leaf->size != width || width > sum->size - field->offset) return false;
+        if (i == 0) {
+            if (leaf->kind != XRT_VALUE_BOOL && leaf->kind != XRT_VALUE_I64 &&
+                leaf->kind != XRT_VALUE_STRING && leaf->kind != XRT_VALUE_ARRAY_I64) return false;
+        } else if (leaf->kind != (i == 1 ? XRT_VALUE_ERASED_ERROR : XRT_VALUE_PANIC_INFO)) return false;
         if (!i) success = leaf->kind;
     }
     if (success_kind) *success_kind = success;
@@ -1142,7 +1146,7 @@ XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, 
     if (ready) {
         switch (result.kind) {
         case XRT_TASK_VALUE:
-            if (success_kind != XRT_VALUE_I64 &&
+            if (success_kind != XRT_VALUE_I64 && !(success_kind == XRT_VALUE_BOOL && (result.value == 0 || result.value == 1)) &&
                 !(success_kind == XRT_VALUE_UNIT && result.value == 0)) return XRT_MANAGED_ARGUMENT;
             break;
         case XRT_TASK_ARRAY_STRING: case XRT_TASK_NET_SOCKET:
@@ -1171,6 +1175,8 @@ XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, 
         memcpy(payload + slots[field].offset, &owner, sizeof(owner));
     } else if (success_kind == XRT_VALUE_I64 && result.kind == XRT_TASK_VALUE)
         memcpy(payload + slots[0].offset, &result.value, sizeof(result.value));
+    else if (success_kind == XRT_VALUE_BOOL && result.kind == XRT_TASK_VALUE)
+        payload[slots[0].offset] = (uint8_t)result.value;
     payload[sum->sum_tag] = tag;
     row[outer->nullable_tag] = 1;
     return XRT_MANAGED_OK;

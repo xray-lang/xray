@@ -732,7 +732,7 @@ static void c_task_frame(LirC *c) {
     if ((f->error && !(c->seen[c->function.id - 1] & LIR_C_TIMEOUT_ROOT_STEP) &&
             !xr_lir_fieldless_error(c->request->module, f->error, NULL)) ||
         (!xr_lir_task_continuation_result(f->result, f->array_result) &&
-            !(f->result == XR_LIR_I1 && (direct_read || c_step_class_receiver(c, c->function.id))) && !result_method && !direct_nullable_class &&
+            !result_method && !direct_nullable_class &&
             xr_lir_nullable_array_element(c->request->module, f->result) != XR_LIR_U8 &&
             xr_lir_class_storage(c->request->module, f->result) != XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
             !(f->result == XR_LIR_ARRAY && f->array_result == XR_LIR_STRING))) {
