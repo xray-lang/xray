@@ -1,0 +1,44 @@
+var calls = 0
+fn fillRune() -> rune {
+    calls += 1
+    return '\u{10FFFF}'
+}
+
+fn exercise() {
+    var values = Array<rune>.withCapacity(3)
+    print(len(values), values.capacity)
+    values.push('雪')
+    const saved = copy values
+    values.reserve(32)
+    values.push('😀')
+    print(len(saved), saved[0], len(values), values.capacity >= 32, values[1])
+    var repeated = Array<rune>(3, fillRune())
+    const snapshot = copy repeated
+    repeated.resize(5, '\u{0}')
+    repeated[0] = 'é'
+    print(len(snapshot), snapshot[0].toUInt32(), len(repeated), repeated[0], repeated[4].toUInt32(), calls)
+    var flags = Array<bool>.withCapacity(0)
+    print(len(flags), flags.capacity)
+    flags.reserve(10)
+    flags.push(true)
+    print(flags[0], flags.capacity >= 10)
+    var mask = Array<bool>(3, false)
+    const before = copy mask
+    mask[2] = true
+    mask.resize(5, true)
+    print(len(before), before[2], len(mask), mask[0], mask[2], mask[4])
+}
+fn compact() -> bool {
+    var letters = Array<rune>.withCapacity(3)
+    letters.push('M')
+    letters.push('雪')
+    const before = copy letters
+    letters.reserve(19)
+    letters[1] = 'A'
+    var flags = Array<bool>(3, true)
+    flags[2] = false
+    return flags[0] && !flags[2] && before[1] == '雪' && letters[1] == 'A' && letters.capacity >= 19
+}
+const folded = comptime compact()
+print(folded, compact())
+exercise()

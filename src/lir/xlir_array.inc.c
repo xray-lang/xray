@@ -444,7 +444,9 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
         XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY_OP_LEN, XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_TASK_FIRST
     };
     const XrLirArrayOperation local_operations[] = {
-        XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY_OP_LEN, XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_SET
+        /* Inline arrays use a shape-dependent prefix through SET. */
+        XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY_OP_LEN, XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_SET,
+        XR_LIR_ARRAY_OP_REPEAT, XR_LIR_ARRAY_OP_CAPACITY, XR_LIR_ARRAY_OP_RESERVE, XR_LIR_ARRAY_OP_WITH_CAPACITY
     };
     const XrLirArrayOperation u32_operations[] = {
         XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY_OP_LEN, XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY_OP_SET,

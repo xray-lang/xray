@@ -33,7 +33,9 @@ typedef enum XrLirArrayOperation {
 static inline bool xr_lir_local_scalar_array_operation(XrLirArrayOperation operation) {
     return operation == XR_LIR_ARRAY_OP_NEW || operation == XR_LIR_ARRAY_OP_LEN ||
         operation == XR_LIR_ARRAY_OP_GET || operation == XR_LIR_ARRAY_OP_SET ||
-        operation == XR_LIR_ARRAY_OP_PUSH;
+        operation == XR_LIR_ARRAY_OP_PUSH || operation == XR_LIR_ARRAY_OP_REPEAT ||
+        operation == XR_LIR_ARRAY_OP_CAPACITY || operation == XR_LIR_ARRAY_OP_RESERVE ||
+        operation == XR_LIR_ARRAY_OP_WITH_CAPACITY;
 }
 
 static inline bool xr_lir_class_array_set_element_supported(XrLirType element) {

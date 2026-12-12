@@ -1,0 +1,6 @@
+fn negative(count: i64) {
+    var values: Array<bool> = [true]
+    values.reserve(count)
+    print(len(values))
+}
+negative(-1)

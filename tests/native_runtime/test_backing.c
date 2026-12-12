@@ -279,6 +279,8 @@ static void rune_arrays(void) {
     baseline = xrt_billing_owner_stats(fixture.billing);
     for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
         XrtArrayUpdate edit = {XRT_ARRAY_UPDATE_SET, 0, {.kind=kind, .value.rune=invalid[i]}};
+        BAD(xrt_array_backing_repeat_create(fixture.frame, 3, &fixture.types, &edit.item, 1));
+        CHECK(!borrow(&fixture, 3));
         for (unsigned attempt = 0; attempt < 2; ++attempt) {
             bool applied = true;
             BAD(xrt_array_backing_try_update(copy, &edit, &applied));
