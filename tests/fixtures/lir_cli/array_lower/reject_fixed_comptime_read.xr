@@ -1,0 +1,5 @@
+fn read() -> i64 {
+    const a: [i64; 3] = [1, 2, 3]
+    return a[-1]
+}
+print(comptime read())

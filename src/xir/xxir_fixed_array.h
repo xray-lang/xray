@@ -21,5 +21,7 @@ XR_FUNC XrXirValueStatus xr_xir_fixed_array_from_bytes(XrXirType type,const uint
     uint32_t count,XrXirValueAdmission *admission,XrXirValue *output);
 XR_FUNC XrXirValueStatus xr_xir_fixed_array_get(const XrXirValue *value,int64_t index,
     XrXirValue *output,XrXirFaultDetail *fault);
+XR_FUNC XrXirValueStatus xr_xir_fixed_array_update(const XrXirValue *value,int64_t index,
+    const XrXirValue *element,XrXirValueAdmission *admission,XrXirValue *output,XrXirFaultDetail *fault);
 XR_FUNC XrXirValueStatus xr_xir_fixed_array_count(const XrXirValue *value,int64_t *output);
 #endif

@@ -96,6 +96,31 @@ XR_FUNC XrXirValueStatus xr_xir_fixed_array_get(const XrXirValue *value,int64_t 
     *output=(XrXirValue){(uint32_t)element,0,
         fixed_array_load(fixed->bytes+(size_t)index*width,width)};return XR_XIR_VALUE_OK;
 }
+XR_FUNC XrXirValueStatus xr_xir_fixed_array_update(const XrXirValue *value,int64_t index,
+    const XrXirValue *element,XrXirValueAdmission *admission,XrXirValue *output,XrXirFaultDetail *fault) {
+    if(!admission || !admission->arena || !value || !unit_value(output) || !admission_domain_current(admission))
+        return XR_XIR_VALUE_BAD_ARGUMENT;
+    XrXirType type=(XrXirType)value->type;
+    const XrXirTypes *types=xr_xir_compile_type_arena_types(admission->arena);
+    XrXirType lane=xr_xir_fixed_array_element(types,type);
+    if(!xr_xir_fixed_array_element_admitted(lane) || !xr_xir_value_argument(value,admission->arena,type) ||
+        !xr_xir_value_argument(element,admission->arena,lane))
+        return XR_XIR_VALUE_BAD_ARGUMENT;
+    const XirFixedArray *source=(const XirFixedArray *)object_pointer(value);
+    if(index<0 || (uint64_t)index>=source->length) {
+        if(fault)*fault=(XrXirFaultDetail){XR_XIR_PANIC_BOUNDS,0,index,source->length};
+        return XR_XIR_VALUE_BOUNDS;
+    }
+    /* The source is borrowed and may still be observed through a snapshot. */
+    xr_xir_value_graph_begin();XirFixedArray *fixed=NULL;uint32_t width=0;
+    XrXirValueStatus status=fixed_array_prepare(type,source->length,admission,output,&width,&fixed);
+    if(status==XR_XIR_VALUE_OK) {
+        memcpy(fixed->bytes,source->bytes,(size_t)source->length*width);
+        fixed_array_store(fixed->bytes+(size_t)index*width,width,element->payload);
+        fixed_array_publish(fixed,output);
+    }
+    xr_xir_value_graph_end();return status;
+}
 XR_FUNC XrXirValueStatus xr_xir_fixed_array_count(const XrXirValue *value,int64_t *output) {
     if(!output || !xr_xir_value_valid(value) || !xr_xir_type_is_fixed_array(
         xr_xir_compile_type_arena_types(xr_xir_value_arena(value)),(XrXirType)value->type))return XR_XIR_VALUE_BAD_ARGUMENT;

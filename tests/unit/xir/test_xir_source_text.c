@@ -144,18 +144,33 @@ static void text_rejections(const XrXirSourceRequest *request) {
         CHECK(!result.checked && !result.snapshot); text_physical_zero();
     }
 }
-static void text_allocations(const XrXirSourceRequest *request) {
+static void fixed_facts(const XrXirSourceResult *result, const char *path) {
+    CHECK(path && result->checked && result->snapshot);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    CHECK(module);
+    unsigned folded=0;
+    for (uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *body=&module->functions[f];
+        for (uint32_t i=0;i<body->instruction_count;++i) {
+            const XrXirInstruction *op=&body->instructions[i];
+            if (op->op==XR_XIR_CONST_INT && op->type==XR_XIR_I64 && op->immediate==-24) ++folded;
+        }
+    }
+    CHECK(folded==1);
+}
+static void text_allocations(const XrXirSourceRequest *request,const char *source,size_t length,
+    void (*facts)(const XrXirSourceResult *,const char *)) {
     size_t sites = 0; XrCompileResourceStats required = {0};
     for (size_t probe = 0; probe <= sites; ++probe) {
         source_fixture_compile_attempts = 0;
         source_fixture_compile_fail_at = probe ? probe-1 : SIZE_MAX;
         source_fixture_compile_injected = false;
         XrXirSourceResult result = {0};
-        XrXirStatus status = text_check(request, "root.xr", entry_text, sizeof(entry_text)-1, text_limits(), &result);
+        XrXirStatus status = text_check(request, "root.xr", source, length, text_limits(), &result);
         if (!probe) {
             CHECK(status == XR_XIR_OK && result.checked && result.snapshot);
             sites = source_fixture_compile_attempts; required = text_stats; CHECK(sites);
-            text_facts(&result, request->entry_path);
+            facts(&result, request->entry_path);
         } else {
             CHECK(status == XR_XIR_OUT_OF_MEMORY && source_fixture_compile_injected);
             CHECK(source_fixture_compile_attempts > source_fixture_compile_fail_at);
@@ -169,9 +184,9 @@ static void text_allocations(const XrXirSourceRequest *request) {
         XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_FINITE,
             (uint64_t)((int64_t)required.peak_bytes + delta),true};
         XrXirSourceResult result = {0};
-        CHECK(text_check(request, "root.xr", entry_text, sizeof(entry_text)-1, limits, &result) ==
+        CHECK(text_check(request, "root.xr", source, length, limits, &result) ==
             (delta < 0 ? XR_XIR_MEMORY_LIMIT : XR_XIR_OK));
-        if (delta < 0) CHECK(!result.checked && !result.snapshot); else text_facts(&result, request->entry_path);
+        if (delta < 0) CHECK(!result.checked && !result.snapshot); else facts(&result, request->entry_path);
         xr_xir_compile_source_result_free(&result); text_physical_zero();
     }
     printf("Entry text fresh allocation sites=%zu; held-memory exact/minus1/plus1; physical=0/0\n", sites);
@@ -452,7 +467,14 @@ int main(int argc,char **argv) {
     text_facts(&result, path);
     xr_xir_compile_source_result_free(&result); text_physical_zero();
     /* The physical entry no longer exists: supplied bytes still have the same identity. */
-    if (argc==1) text_allocations(&request);
+    if (argc==1) {
+        static const char fixed[] =
+            "fn change(a:[i64;17])->[i64;17]{var b=a;b[16]=-42;return b}\n"
+            "fn folded()->i64{const a:[i64;17]=[1;17];const b=change(a);return a[16]+b[16]+len(b)}\n"
+            "print(comptime folded())\n";
+        text_allocations(&request,entry_text,sizeof(entry_text)-1,text_facts);
+        text_allocations(&request,fixed,sizeof(fixed)-1,fixed_facts);
+    }
     text_rejections(&request);text_null_descriptor(&request);
     XrModuleIdentityAuthority memory = {XR_MODULE_IDENTITY_MEMORY, "entry-query", NULL};
     XrXirSourceRequest memory_request = {NULL, NULL, &memory, NULL, NULL, NULL, XR_XIR_PROGRAM, NULL, XR_XIR_HOST_TARGET};

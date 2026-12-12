@@ -200,6 +200,25 @@ static void fixed_element_widths(const XrXirCompileContext *context, XrXirType e
     CHECK(xr_xir_fixed_array_new(fixed,elements,3,&admission,&out)==XR_XIR_VALUE_BAD_ARGUMENT && !out.type);
     elements[1].type=element==XR_XIR_U64 ? XR_XIR_I64 : XR_XIR_U64;
     CHECK(xr_xir_fixed_array_new(fixed,elements,3,&admission,&out)==XR_XIR_VALUE_BAD_ARGUMENT && !out.type);
+    CHECK(xr_xir_fixed_array_update(&value,0,elements+1,&admission,&out,&fault)==XR_XIR_VALUE_BAD_ARGUMENT && !out.type);
+    CHECK(xr_xir_fixed_array_update(&value,-1,elements,&admission,&out,&fault)==XR_XIR_VALUE_BOUNDS && !out.type);
+    CHECK(xr_xir_fixed_array_update(&value,3,elements,&admission,&out,&fault)==XR_XIR_VALUE_BOUNDS && !out.type);
+    uint64_t baseline=xr_xir_domain_stats(domain).live_bytes;
+    admission.work=2;
+    CHECK(xr_xir_fixed_array_update(&value,0,elements,&admission,&out,&fault)==XR_XIR_VALUE_LIMIT && !out.type);
+    admission.work=100;
+    fixed_bytes_fail_next();
+    CHECK(xr_xir_fixed_array_update(&value,0,elements,&admission,&out,&fault)==XR_XIR_VALUE_OOM &&
+        fixed_bytes_failure_observed() && !out.type && !out.payload && xr_xir_domain_stats(domain).live_bytes==baseline);
+    CHECK(xr_xir_fixed_array_update(&value,0,elements,&admission,&out,&fault)==XR_XIR_VALUE_OK);
+    XrXirValue lane={0};
+    CHECK(xr_xir_fixed_array_get(&value,0,&lane,&fault)==XR_XIR_VALUE_OK && lane.payload==1);
+    xr_xir_value_drop(&lane);
+    CHECK(xr_xir_fixed_array_get(&out,0,&lane,&fault)==XR_XIR_VALUE_OK && lane.payload==elements[0].payload);
+    xr_xir_value_drop(&lane);
+    CHECK(xr_xir_fixed_array_get(&out,2,&lane,&fault)==XR_XIR_VALUE_OK && lane.payload==INT64_MIN);
+    xr_xir_value_drop(&lane);xr_xir_value_drop(&out);
+    CHECK(xr_xir_domain_stats(domain).live_bytes==baseline);
     xr_xir_value_drop(&value);
     xr_xir_domain_drop(domain);xr_xir_compile_type_arena_drop(arena);
 }
