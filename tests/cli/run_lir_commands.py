@@ -364,7 +364,8 @@ def main() -> None:
                      "recursive_container", "class_field_recursive", "recursive_array_append", "recursive_map_local",
                      "object_iteration_snapshot",
                      "map_reads", "map_state_and_call", "map_state_edits", "map_snapshots", "map_records",
-                     "invoke_owned_record", "invoke_dynamic_result", "decode_exact", "invoke_owned_input",
+                     "invoke_owned_record", "invoke_dynamic_result", "decode_exact", "null_comparison",
+                     "invoke_owned_input",
                      "borrow_register_pressure", "optional_business_error", "invoke_borrowed_array",
                      "json_path_carrier", "public_record_parse", "invoke_live_record", "public_nested_record_parse",
                      "invoke_live_json_object", "public_loop_path_edit"):
@@ -432,6 +433,8 @@ def main() -> None:
             (json_fixtures / "class_object_path_private.xr", b"field access is not permitted"),
             (json_fixtures / "map_state_immutable.xr", b"value mutation requires a mutable named root"),
             (json_fixtures / "map_record_type_reject.xr", b"expression cannot satisfy its declared type"),
+            (json_fixtures / "null_comparison_nonnullable_reject.xr",
+             b"comparison with null requires a nullable operand"),
             (json_fixtures / "invoke_record_type_reject.xr", b"expression cannot satisfy its declared type"),
             (json_fixtures / "invoke_move_array_reject.xr", b"INVOKE is not supported by LIR lowering yet"),
             (json_fixtures / "encode_unmarked_class_reject.xr", b"JSON encoding of a class requires @derive(JSON)"),

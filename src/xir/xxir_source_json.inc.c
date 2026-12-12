@@ -147,15 +147,20 @@ static bool source_json_type_ref(SourceContext *ctx,const char *name,bool *match
     if(value){*output=XR_XIR_JSON_VALUE;return true;}
     return object?source_json_object_type(ctx,output):source_json_path_type(ctx,output);
 }
-static bool source_json_test_arm(SourceContext *ctx, SourceValue input,
-    XrXirJsonArm arm, SourceValue *output) {
+static bool source_json_compare_arm(SourceContext *ctx, SourceValue input,
+    XrXirJsonArm arm, bool equal, SourceValue *output) {
     SourceValue tag, ordinal;
     return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_TAG,
             .type=XR_XIR_I64, .args={input.id}}, &tag) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,
             .type=XR_XIR_I64, .immediate=arm}, &ordinal) &&
-        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_EQ_INT,
+        source_recipe_record(ctx, (XrXirInstruction){.op=equal ? XR_XIR_EQ_INT : XR_XIR_NE_INT,
             .type=XR_XIR_BOOL, .args={tag.id, ordinal.id}}, output);
+}
+
+static bool source_json_test_arm(SourceContext *ctx, SourceValue input,
+    XrXirJsonArm arm, SourceValue *output) {
+    return source_json_compare_arm(ctx, input, arm, true, output);
 }
 
 static bool source_json_null(SourceContext *ctx,AstNode *site,SourceValue *output) {
