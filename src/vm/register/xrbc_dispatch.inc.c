@@ -340,7 +340,7 @@ XR_RBC_CASE(SEXT) {
 XR_RBC_CASE(ARRAY_HELD_GET_U8) {
     const XrtArrayBacking *array = (const XrtArrayBacking *)XR_RBC_SLOT(XR_RBC_B()).array;
     uint64_t index = XR_RBC_REG(XR_RBC_C());
-    if (XR_UNLIKELY(index >= array->length)) xrt_native_managed_failure(XRT_MANAGED_BOUNDS, XR_RBC_SOURCE());
+    if (XR_UNLIKELY(index >= array->length)) return rbc_fail_managed(XRT_MANAGED_BOUNDS, XR_RBC_SOURCE());
     XR_RBC_REG(XR_RBC_A()) = array->elements[index];
     XR_RBC_NEXT();
 }
@@ -614,7 +614,7 @@ XR_RBC_CASE(TASK_AWAIT) {
         RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
         if (!activation || activation->depth != stack->depth || activation->awaited_owner ||
             value.kind != expected || !value.managed) return XR_RBC_INVALID;
-        if (!xrt_managed_retain(value.managed)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, XR_RBC_SOURCE());
+        if (!xrt_managed_retain(value.managed)) return rbc_fail_managed(XRT_MANAGED_REFCOUNT, XR_RBC_SOURCE());
         activation->awaited_owner = value.managed;
         activation->awaited_array = value.kind == XRT_TASK_ARRAY_I64;
         XR_RBC_NEXT();
@@ -633,7 +633,7 @@ XR_RBC_CASE(THREAD_JOIN) {
         RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
         if (!activation || activation->depth != stack->depth || activation->awaited_owner ||
             value.kind != expected || !value.managed) return XR_RBC_INVALID;
-        if (!xrt_managed_retain(value.managed)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, XR_RBC_SOURCE());
+        if (!xrt_managed_retain(value.managed)) return rbc_fail_managed(XRT_MANAGED_REFCOUNT, XR_RBC_SOURCE());
         activation->awaited_owner = value.managed;
         activation->awaited_array = value.kind == XRT_TASK_ARRAY_I64;
         XR_RBC_NEXT();
