@@ -91,7 +91,7 @@ static void pump_turn(void *context) {
     ChannelPump *pump = turn->pump;
     XrtScheduler *scheduler = xrt_execution_tasks();
     if (pump->wait.ready) {
-        xrt_native_task_check_result(turn->dependency, pump->source_id);
+        if (xrt_native_task_result_status(turn->dependency, pump->source_id)) return;
         XrtChannelI64Result answer = xrt_native_channel_i64_finish(&pump->wait, pump->source_id);
         if (pump->receiving) {
             pump->receiving = false;
@@ -146,7 +146,8 @@ static XrtTaskStep pump_run(ChannelPump *pump, XrtTaskResult dependency) {
     if (xrt_task_failure_result(&failure).kind == XRT_TASK_PANIC && pump->sender)
         xrt_channel_stream_fail(pump->sender, pump->index, &failure);
     pump_leave(pump);
-    xrt_execution_rethrow_take(&failure);
+    (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
+    return (XrtTaskStep){.failed=true};
 }
 static XrtTaskStep pump_resume(void *frame, XrtTaskResult dependency) {
     return pump_run(frame, dependency);

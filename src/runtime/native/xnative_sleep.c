@@ -257,10 +257,11 @@ static void run_guarded_sleep(void *context) {
     if (call->spill_size) {
         call->frame=xrt_native_sleep_spill(call->spill_size,call->wait,call->source);
     } else if (call->resume) {
-        xrt_native_task_check_result(call->dependency,call->source);
+        /* A failed dependency stays pending for the guard to take. */
+        if (xrt_native_task_result_status(call->dependency,call->source)) return;
         xrt_native_sleep_finish(call->wait,call->source);
     } else {
-        if (!call->masked) xrt_native_task_checkpoint(call->source);
+        if (!call->masked && xrt_native_task_checkpoint_status(call->source)) return;
         if (call->yield) yield_begin(call->wait, call->source);
         else sleep_begin_entry(call->milliseconds, call->wait, call->source, call->direct);
     }

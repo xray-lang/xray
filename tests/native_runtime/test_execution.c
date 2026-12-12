@@ -372,6 +372,8 @@ static void guarded_caller_start(void *data) {
     probe->child.pending = xrt_native_guarded_unit_start_caller(guarded_step_leaf_start, &probe->child,
         sizeof(GuardedCallerFrame), guarded_caller_return, guarded_caller_drop, &probe->saved,
         &probe->child.release, 0, 1);
+    /* A first step that failed leaves its failure pending, as a step does. */
+    if (probe->child.pending.failed) return;
     CHECK(probe->saved && probe->child.pending.wait_for);
     GuardedCallerFrame *frame = probe->saved;
     frame->probe = probe;

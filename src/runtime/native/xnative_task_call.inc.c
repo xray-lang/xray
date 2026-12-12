@@ -74,7 +74,10 @@ static XrtTaskStep task_call_resume(void *context, XrtTaskResult input) {
         XrtExecutionFailure failure = {0};
         bool returned = xrt_execution_task_guard(task_call_return, &call, &failure);
         if (owns_input) xrt_managed_drop(input.managed);
-        if (!returned && failure.kind == XRT_FAILURE_TEMP) xrt_execution_rethrow_take(&failure);
+        if (!returned && failure.kind == XRT_FAILURE_TEMP) {
+            (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
+            return (XrtTaskStep){.failed=true};
+        }
         if (!returned) call.next = (XrtTaskStep){.result=xrt_task_failure_result(&failure)};
         else if (call.next.result.failure && !xrt_execution_failure_copy(call.next.result.failure, &failure))
             xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, call.next.result.source_id);
@@ -174,7 +177,10 @@ XRAY_API XrtTaskStep xrt_native_task_start_caller(XrtTaskStep (*start)(void *), 
     XRT_PROVEN(!returned || !child.wait_for || child.resume, "a suspended first step names its resume");
     if (!returned || !child.wait_for) {
         task_call_release_reserved(allocation);
-        if (!returned) xrt_execution_rethrow_take(&failure);
+        if (!returned) {
+            (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
+            return (XrtTaskStep){.failed=true};
+        }
         return child;
     }
     if (child.resume == task_call_resume) {
@@ -227,7 +233,7 @@ static void native_unit_turn(void *context) {
         return;
     }
     if (xrt_task_managed_kind(turn->next.result.kind)) xrt_managed_drop(turn->next.result.managed);
-    xrt_native_task_check_result(turn->next.result, turn->guard->source);
+    if (xrt_native_task_result_status(turn->next.result, turn->guard->source)) return;
     XRT_PROVEN(turn->next.result.kind == XRT_TASK_VALUE, "a finished guarded unit step returns a unit value");
 }
 
@@ -259,7 +265,10 @@ static XrtTaskStep native_unit_step_turn(NativeUnitTurn *turn) {
         task_call_release_reserved(turn->reservation);
         xrt_native_task_frame_free(guard);
     }
-    if (!completed) xrt_execution_rethrow_take(&failure);
+    if (!completed) {
+        (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
+        return (XrtTaskStep){.failed=true};
+    }
     return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
 }
 
