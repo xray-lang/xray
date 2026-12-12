@@ -25,6 +25,10 @@ typedef XrXirStatus (*XirClassMethodVisitor)(void *owner,const XirClassMethodTar
 XR_FUNC XrXirStatus xir_compile_class_method_site(const XrXirModule *module,
     uint32_t caller,uint32_t instruction,XrXirType actual_receiver,
     XirClassMethodTarget *output,XrCompileRequestControl *control);
+/* Validate the binding and visit its static target followed by all overrides. */
+XR_FUNC XrXirStatus xir_compile_class_method_site_candidates(const XrXirModule *module,
+    uint32_t caller,uint32_t instruction,XirClassMethodVisitor visit,
+    void *owner,XrCompileRequestControl *control);
 XR_FUNC XrXirStatus xir_compile_class_method_candidates(const XrXirModule *module,
     XrXirType static_receiver,uint32_t slot,XirClassMethodVisitor visit,
     void *owner,XrCompileRequestControl *control);

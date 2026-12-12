@@ -591,7 +591,20 @@ static void class_method_index_allocations(const XrXirArtifact *closed) {
     source_fixture_compile_injected = false;
 }
 
-static void class_method_index_program(const XrXirSourceRequest *request, bool child) {
+typedef struct MethodVisits {
+    XirClassMethodTarget rows[2];
+    uint32_t count;
+    bool stop;
+} MethodVisits;
+
+static XrXirStatus record_method_visit(void *owner,const XirClassMethodTarget *target) {
+    MethodVisits *visits=owner;
+    CHECK(visits->count<2);
+    visits->rows[visits->count++]=*target;
+    return visits->stop ? XR_XIR_BUDGET : XR_XIR_OK;
+}
+
+static void class_method_index_program(const XrXirSourceRequest *request, uint32_t child) {
     static const char definitions[] =
         "class Box { value:i64; init(value:i64){this.value=value}\n"
         " first()->i64{return this.value} second()->i64{return 1} }\n"
@@ -599,8 +612,11 @@ static void class_method_index_program(const XrXirSourceRequest *request, bool c
         " first()->i64{return this.value} }\n"
         "fn run(value:Box)->i64{return value.first()+value.second()}\n";
     static const char subclass[] = "class Child extends Box { init(value:i64){super(value)} }\n";
-    char text[sizeof(definitions) + sizeof(subclass)];
-    int length = snprintf(text,sizeof(text),"%s%s",definitions,child ? subclass : "");
+    static const char override_child[] =
+        "class Child extends Box { init(value:i64){super(value)}\n"
+        " override first()->i64{return 42} }\n";
+    char text[sizeof(definitions) + sizeof(override_child)];
+    int length = snprintf(text,sizeof(text),"%s%s",definitions,child==2 ? override_child : child ? subclass : "");
     CHECK(length > 0 && (size_t)length < sizeof(text));
 
     XrXirSourceResult source = {0};
@@ -625,6 +641,29 @@ static void class_method_index_program(const XrXirSourceRequest *request, bool c
             XirClassMethodTarget selected = {0}, result = {0};
             CHECK(xir_compile_class_method_site(module,f,i,receiver,&selected,NULL) == XR_XIR_OK);
             CHECK(selected.function == (uint32_t)op->immediate && selected.receiver_type == receiver);
+            MethodVisits direct={0}, indexed={0}, stopped={.stop=true}, denied={0};
+            size_t attempts=source_fixture_compile_attempts;
+            CHECK(xir_compile_class_method_site_candidates(module,f,i,record_method_visit,&direct,NULL)==XR_XIR_OK);
+            CHECK(xir_compile_class_method_index_candidates(index,closed,f,i,record_method_visit,&indexed,NULL)==XR_XIR_OK);
+            const XrXirFunction *anchor=&module->functions[selected.function];
+            bool overridden=child==2 && anchor->name_length==5 && !memcmp(anchor->name,"first",5);
+            CHECK(direct.count==(overridden?2u:1u) && indexed.count==direct.count);
+            CHECK(direct.rows[0].function==selected.function && direct.rows[0].receiver_type==receiver);
+            for(uint32_t n=0;n<direct.count;++n) {
+                CHECK(direct.rows[n].function==indexed.rows[n].function);
+                CHECK(direct.rows[n].receiver_type==indexed.rows[n].receiver_type);
+            }
+            if(overridden) CHECK(direct.rows[1].function!=selected.function && direct.rows[1].receiver_type!=receiver);
+            CHECK(xir_compile_class_method_site_candidates(module,f,i,record_method_visit,&stopped,NULL)==XR_XIR_BUDGET);
+            CHECK(stopped.count==1 && stopped.rows[0].function==selected.function);
+            CHECK(xir_compile_class_method_site_candidates(module,f,body->instruction_count,record_method_visit,
+                &denied,NULL)==XR_XIR_BAD_STRUCTURE);
+            TextCancel cancel={0,1};
+            XrCompileRequestOptions options={.cancel_poll=text_cancel_poll,.cancel_context=&cancel};
+            XrCompileRequestControl control={0};
+            CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+            CHECK(xir_compile_class_method_site_candidates(module,f,i,record_method_visit,&denied,&control)==XR_XIR_CANCELLED);
+            CHECK(!denied.count && source_fixture_compile_attempts==attempts);
             CHECK(xir_compile_class_method_index_target(index,other,f,i,&result,NULL) == XR_XIR_BAD_STRUCTURE);
             CHECK(xir_compile_class_method_index_target(index,closed,f,body->instruction_count,&result,NULL) ==
                 XR_XIR_BAD_STRUCTURE);
@@ -890,8 +929,7 @@ int main(int argc,char **argv) {
             "var outer:Slice<i64>=data[:]; var part:Slice<i64>=outer[1:3]; return pick(part)}\n"
             "print(sample())\n");
         text_static_string_conversions(memory_request);
-        class_method_index_program(&memory_request,false);
-        class_method_index_program(&memory_request,true);
+        for(uint32_t child=0;child<3;++child) class_method_index_program(&memory_request,child);
         class_method_index_evaluation(&memory_request);
         timeout_checked(&memory_request);
         exported_requirement_proof(&memory_request);

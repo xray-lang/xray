@@ -244,17 +244,31 @@ static XrXirStatus class_method_index_find(const XirClassMethodIndex *index, uin
     return XR_XIR_OK;
 }
 
+static XrXirStatus class_method_site_candidates(const XirClassMethodIndex *index,
+    const XrXirModule *module, uint32_t caller, uint32_t instruction, XirClassMethodVisitor visit,
+    void *owner, XrCompileRequestControl *control) {
+    ClassMethodSite site = {0};
+    XrXirStatus status = class_method_site(module, caller, instruction, &site, control);
+    if (status != XR_XIR_OK) return status;
+    /* Enumeration already selects and validates the static receiver before
+     * calling the visitor. Do not scan the same slot once more at the site. */
+    XirMetadataDomain domain = xir_metadata_domain_from_module(module);
+    XirClassMethodRead input = {&domain,module,class_method_module_header};
+    return class_method_candidates_read(&input, index, site.receiver, site.slot, visit, owner, control);
+}
+
+XR_FUNC XrXirStatus xir_compile_class_method_site_candidates(const XrXirModule *module,
+    uint32_t caller, uint32_t instruction, XirClassMethodVisitor visit,
+    void *owner, XrCompileRequestControl *control) {
+    return class_method_site_candidates(NULL, module, caller, instruction, visit, owner, control);
+}
+
 XR_FUNC XrXirStatus xir_compile_class_method_index_candidates(const XirClassMethodIndex *index,
     const XrXirArtifact *artifact, uint32_t caller, uint32_t instruction, XirClassMethodVisitor visit,
     void *owner, XrCompileRequestControl *control) {
     if (!index || index->artifact != artifact || !index->capacity) return XR_XIR_BAD_STRUCTURE;
-    const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
-    ClassMethodSite site = {0};
-    XrXirStatus status = class_method_site(module, caller, instruction, &site, control);
-    if (status != XR_XIR_OK) return status;
-    XirMetadataDomain domain = xir_metadata_domain_from_module(module);
-    XirClassMethodRead input = {&domain,module,class_method_module_header};
-    return class_method_candidates_read(&input, index, site.receiver, site.slot, visit, owner, control);
+    return class_method_site_candidates(index, xr_xir_compile_artifact_module(artifact),
+        caller, instruction, visit, owner, control);
 }
 
 static XrXirStatus class_method_index_members(const XrXirCompileContext *context,

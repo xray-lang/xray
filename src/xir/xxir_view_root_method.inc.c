@@ -74,11 +74,9 @@ static XrXirStatus view_root_method_edges(ViewRootMethodEdges *query,uint32_t in
     if(producer==UINT32_MAX)return XR_XIR_OK;
     const XrXirInstruction *binding=&body->instructions[producer];
     if(binding->op!=XR_XIR_CLASS_METHOD_REF)return XR_XIR_OK;
-    XrXirType receiver=xr_xir_operand_type(body,binding->args[0]);XirClassMethodTarget selected={0};
-    XrXirStatus status=xir_compile_class_method_site(c->module,f,producer,receiver,&selected,control);
-    if(status!=XR_XIR_OK)return status;
     query->binding=binding;query->call=producer==instruction?NULL:op;
-    *handled=true;
-    return xir_compile_class_method_candidates(c->module,receiver,(uint32_t)binding->immediate,
+    XrXirStatus status=xir_compile_class_method_site_candidates(c->module,f,producer,
         view_root_method_candidate,query,control);
+    *handled=status==XR_XIR_OK;
+    return status;
 }
