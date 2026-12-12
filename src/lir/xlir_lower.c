@@ -4075,7 +4075,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         bool from_integer = from >= XR_LIR_I8 && from <= XR_LIR_U64;
         bool to_integer = to >= XR_LIR_I8 && to <= XR_LIR_U64;
         if (!(from_integer && (to_integer || to == XR_LIR_F32 || to == XR_LIR_F64)) &&
-            !(from == XR_LIR_F32 && to == XR_LIR_F64) &&
+            !(from == XR_LIR_F32 && (to == XR_LIR_I64 || to == XR_LIR_F64)) &&
             !(from == XR_LIR_F64 && (to == XR_LIR_I64 || to == XR_LIR_F32 || to == XR_LIR_F64))) {
             if ((source != XR_XIR_U32 && lower_narrow_scalar(source)) ||
                 (op->type != XR_XIR_U32 && lower_narrow_scalar(op->type)))
@@ -5518,7 +5518,8 @@ static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *o
             XrLirType to = lower_type(f->owner, op->type);
             if (from >= XR_LIR_I8 && from <= XR_LIR_U64 && to >= XR_LIR_I8 && to <= XR_LIR_U64)
                 return XR_LIR_INTCAST;
-            if (from == XR_LIR_F64 && to == XR_LIR_I64) return XR_LIR_FTOI;
+            if ((from == XR_LIR_F32 || from == XR_LIR_F64) && to == XR_LIR_I64)
+                return XR_LIR_FTOI;
             if (from >= XR_LIR_I8 && from <= XR_LIR_U64 && (to == XR_LIR_F32 || to == XR_LIR_F64))
                 return XR_LIR_ITOF;
             return XR_LIR_FCAST;
@@ -6317,6 +6318,16 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         for (uint32_t a = 0; a < instruction.operand_count; ++a)
             if (!lower_value(f, op->args[a], &operands[a]))
                 return false;
+        if (instruction.op == XR_LIR_FTOI && xr_xir_operand_type(f->source, op->args[0]) == XR_XIR_F32) {
+            /* Every finite binary32 value widens exactly. Keep the checked
+             * conversion and its failure location on the binary64 path. */
+            XrLirInstruction widen = {.op = XR_LIR_FCAST, .type = XR_LIR_F64,
+                .operand_count = 1, .operands = operands, .source = instruction.source};
+            XrLirValue widened = {0};
+            if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &widen, &widened)))
+                return false;
+            operands[0] = widened;
+        }
         XrXirType optional = lower_nullable_equality_type(f, op);
         if (optional != XR_XIR_UNIT)
             return lower_emit_nullable_equality(f, b, optional, operands, instruction.predicate, &f->values[result]);

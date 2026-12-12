@@ -1,0 +1,7 @@
+fn convert(value: f32) -> i64 { return value as i64 }
+print(convert(-42.75))
+print(convert(42.75))
+print(convert(-0.0))
+print(convert(1e-45))
+print(convert(-9223372036854775808.0))
+print(convert(9223371487098961920.0))
