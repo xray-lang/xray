@@ -467,6 +467,9 @@ int main(void) {
     check_projections("fn id(m:Map<string,i64>)->Map<string,i64>{return m}\n"
                       "var m:Map<string,i64>={}\nprint(len(id(m)))\n", 1);
     record_lower_failures();
+    all_workspace_failures("struct Bag{words:Array<string>;label:string}\n"
+        "fn add(flag:bool){var b=Bag{words:[\"a\"],label:\"keep\"}\n"
+        "if(flag){b.words.push(b.words[0])}}\nadd(true)\n");
     map_lower_failures();
     composition_lower_failures();
     tuple_lower_failures();

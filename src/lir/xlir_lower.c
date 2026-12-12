@@ -5209,13 +5209,15 @@ static bool lower_liveness(LowerFunction *f) {
                     size_t at = (size_t)b * f->cell_count + cell;
                     if (!f->define[at]) f->use[at] = 1;
                 }
-                if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) {
+                /* A field update reads the current record to preserve its siblings,
+                 * even if the updated binding dies immediately after the edit. */
+                if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_ARRAY_PUSH) {
                     const XrXirInstruction *place = lower_place_definition(source, op->args[0]);
                     const XrXirInstruction *root = lower_record_field_place(c, source, place);
                     if (root && f->cell_for[root->args[0]] != UINT32_MAX) {
                         size_t at = (size_t)b * f->cell_count + f->cell_for[root->args[0]];
                         if (!f->define[at]) f->use[at] = 1;
-                        if (op->op == XR_XIR_PLACE_WRITE) f->define[at] = 1;
+                        if (op->op != XR_XIR_PLACE_READ) f->define[at] = 1;
                     }
                 }
                 bool script_define = false;
