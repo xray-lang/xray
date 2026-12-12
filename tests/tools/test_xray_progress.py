@@ -4,6 +4,7 @@ from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -234,20 +235,28 @@ class MetricsTests(unittest.TestCase):
 
 
 class GitTests(unittest.TestCase):
-    def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix="xray-progress-")
-        self.root = Path(self.temporary.name)
-        self.git("init", "-b", "main")
-        self.git("config", "user.name", "Progress Fixture")
-        self.git("config", "user.email", "fixture@example.com")
-        self.git("config", "core.autocrlf", "false")
-        (self.root / "src/ir").mkdir(parents=True)
-        (self.root / "src/ir/old.c").write_text("one\ntwo\n", encoding="utf-8")
-        self.commit()
-        self.base = self.git("rev-parse", "HEAD")
+    @classmethod
+    def setUpClass(cls):
+        # Give every case a private copy of the same real repository. Repeating
+        # Git initialization and the first commit dominates Windows process time.
+        temporary = tempfile.TemporaryDirectory(prefix="xray-progress-base-")
+        cls.addClassCleanup(temporary.cleanup)
+        cls.seed = Path(temporary.name)
+        progress.git(cls.seed, "init", "-b", "main")
+        progress.git(cls.seed, "config", "user.name", "Progress Fixture")
+        progress.git(cls.seed, "config", "user.email", "fixture@example.com")
+        progress.git(cls.seed, "config", "core.autocrlf", "false")
+        (cls.seed / "src/ir").mkdir(parents=True)
+        (cls.seed / "src/ir/old.c").write_text("one\ntwo\n", encoding="utf-8")
+        progress.git(cls.seed, "add", ".")
+        progress.git(cls.seed, "commit", "-m", "Change fixture")
+        cls.base = progress.git(cls.seed, "rev-parse", "HEAD").decode("ascii").strip()
 
-    def tearDown(self):
-        self.temporary.cleanup()
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="xray-progress-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name) / "repo"
+        shutil.copytree(self.seed, self.root)
 
     def git(self, *args):
         return subprocess.check_output(["git", "-C", str(self.root), *args],
