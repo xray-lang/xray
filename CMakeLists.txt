@@ -1039,8 +1039,12 @@ foreach(XRAY_SOURCELESS_MODULE ${XRAY_STDLIB_SOURCELESS_MODULES})
     list(APPEND XRAY_STDLIB_SOURCELESS_MODULE_ARGS
         "--native-only-module" "${XRAY_SOURCELESS_MODULE}")
 endforeach()
-set(XRAY_STDLIB_EMBEDDED_DEPENDENCIES
-    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/cluster/_task_watch.xr"
+set(XRAY_STDLIB_EMBEDDED_DEPENDENCIES)
+if("${CMAKE_CURRENT_SOURCE_DIR}/stdlib/cluster/cluster.xr" IN_LIST XRAY_STDLIB_SCRIPT_SOURCES)
+    list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
+        "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/cluster/_task_watch.xr")
+endif()
+list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/_lexical.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/syntax.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/inspection.xr"
@@ -2014,7 +2018,9 @@ if(BUILD_TESTS)
         NAME stdlib_embedded_generator_self_test
         COMMAND ${XRAY_PYTHON}
                 ${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_stdlib_embedded.py
-                --self-test
+                --self-test --root ${CMAKE_CURRENT_SOURCE_DIR}
+                ${XRAY_STDLIB_DEPENDENCY_ARGS}
+                ${XRAY_STDLIB_SCRIPT_SOURCES}
     )
     set_tests_properties(stdlib_embedded_generator_self_test PROPERTIES
         LABELS "stdlib;embed;generator;unit"

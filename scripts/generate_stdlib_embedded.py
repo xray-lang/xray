@@ -262,6 +262,11 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.self_test:
+        if args.root is not None:
+            cluster = args.root / "stdlib" / "cluster"
+            expected = int(cluster / "cluster.xr" in args.sources)
+            if args.submodule_source.count(cluster / "_task_watch.xr") != expected:
+                parser.error("the cluster task watcher must be selected exactly with its owner")
         return self_test()
     if args.root is None:
         parser.error("--root is required")
