@@ -558,6 +558,17 @@ add_test(NAME lir_recursive_enum_class_leaf COMMAND ${XRAY_PYTHON} "${CMAKE_CURR
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/recursive-enum-class-leaf" ${lir_c_native_options})
 set_tests_properties(lir_recursive_enum_class_leaf PROPERTIES LABELS "unit;lir;vm;native;ownership" TIMEOUT 120)
+add_test(NAME lir_enum_class_array COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
+    --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
+    --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
+    --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
+    --program tests/lir/programs/enum-class-array.xr
+    --expect "17,module,2,local-changed,23,4,local-changed,23,empty,local-last"
+    --c-contains "xrt_native_array_inline_aggregate_append"
+    --command-timeout 30
+    --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/enum-class-array" ${lir_c_native_options})
+set_tests_properties(lir_enum_class_array PROPERTIES LABELS "unit;lir;vm;native;ownership" TIMEOUT 120)
 add_test(NAME lir_recursive_enum_class_array COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
     --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"

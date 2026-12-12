@@ -1455,7 +1455,7 @@ static void recursive_array_sum_keeps_its_finite_backing_groups(void) {
     CHECK(owner.audit.final == 1);
 }
 
-static void recursive_array_sum_keeps_exact_class_leaves(void) {
+static void array_sum_keeps_exact_class_leaves(bool recursive) {
     typedef struct Node { uint8_t tag; XrtManagedHeader *payload; } Node;
     const size_t owner_offset = 0;
     XrtValueImageSlot slots[] = {
@@ -1472,6 +1472,15 @@ static void recursive_array_sum_keeps_exact_class_leaves(void) {
         {.kind=XRT_VALUE_SUM,.size=sizeof(Node),.alignment=_Alignof(Node),.dynamic_owners=1,
             .first_field=1,.field_count=2,.sum_tag_size=1,.sum_payload=offsetof(Node,payload),.variant_count=2},
     };
+    uint32_t array_id = 4;
+    if (!recursive) {
+        XrtValueImageType sum_type = types[4];
+        types[4] = types[3];
+        types[4].element = 4;
+        types[3] = sum_type;
+        slots[2].type = 1;
+        array_id = 5;
+    }
     const XrtValueImage image = {.types=types,.type_count=5,.slots=slots,.slot_count=3,.names="amount",.name_bytes=6,
         .owned_offsets=&owner_offset,.owned_count=1,.variants=arms,.variant_count=2};
     Owner owner;
@@ -1491,7 +1500,7 @@ static void recursive_array_sum_keeps_exact_class_leaves(void) {
     XrtBoundInlineArray array = {0};
     MANAGED(xrt_value_image_class(bound, 3, &local_class));
     MANAGED(xrt_value_image_class(foreign, 3, &foreign_class));
-    MANAGED(xrt_value_image_inline_array(bound, 4, &array));
+    MANAGED(xrt_value_image_inline_array(bound, array_id, &array));
     XrtManagedRoot *root = NULL;
     XrtManagedFrame *frame = NULL;
     MANAGED(xrt_managed_root_new(owner.billing, &root));
@@ -2958,7 +2967,8 @@ int main(void) {
     scalar_sum_arrays_reject_invalid_rows_and_preserve_aliases();
     recursive_sum_import_rebinds_its_array_keys();
     recursive_array_sum_keeps_its_finite_backing_groups();
-    recursive_array_sum_keeps_exact_class_leaves();
+    array_sum_keeps_exact_class_leaves(true);
+    array_sum_keeps_exact_class_leaves(false);
     class_recursive_nullable_replaces_the_exact_owned_arm();
     class_recursive_array_construction_keeps_exact_owners();
     sum_arrays_keep_active_owners_on_failure_and_copy(false);

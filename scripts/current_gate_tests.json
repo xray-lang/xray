@@ -236,6 +236,7 @@
     "lir_array_enum_array",
     "lir_recursive_enum_array",
     "lir_recursive_enum_class_leaf",
+    "lir_enum_class_array",
     "lir_recursive_enum_class_array",
     "lir_recursive_array_class",
     "lir_recursive_array_class_backedge",

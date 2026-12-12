@@ -289,14 +289,16 @@ static inline bool xrt_value_array_sum_field(XrtValueKind kind) {
     return kind == XRT_VALUE_BOOL || (kind >= XRT_VALUE_I8 && kind <= XRT_VALUE_STRING) ||
         xrt_value_kind_is_scalar_array(kind);
 }
-static inline bool xrt_value_plan_array_sum(const XrtValuePlanSpec *spec) {
+static inline bool xrt_value_plan_array_sum(const XrtValuePlanSpec *spec, bool array_row) {
     if (spec->kind != XRT_VALUE_SUM || spec->owned_count || !spec->field_count) return false;
     bool dynamic = false;
     for (size_t f = 0; f < spec->field_count; ++f) {
         XrtValuePlanSpec child;
-        if (xrt_value_plan_view(spec->fields[f].type, &child) != XRT_MANAGED_OK ||
-            !xrt_value_array_sum_field(child.kind)) return false;
-        dynamic |= child.kind == XRT_VALUE_STRING || xrt_value_kind_is_scalar_array(child.kind);
+        if (xrt_value_plan_view(spec->fields[f].type, &child) != XRT_MANAGED_OK) return false;
+        bool class_leaf = array_row && child.kind == XRT_VALUE_CLASS && !child.class_storage &&
+            !xrt_value_plan_has_local_channel(spec->fields[f].type);
+        if (!class_leaf && !xrt_value_array_sum_field(child.kind)) return false;
+        dynamic |= class_leaf || child.kind == XRT_VALUE_STRING || xrt_value_kind_is_scalar_array(child.kind);
     }
     return spec->dynamic_owners == dynamic;
 }
@@ -305,7 +307,7 @@ static inline bool xrt_value_plan_array_sum(const XrtValuePlanSpec *spec) {
 static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *shape) {
     return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) ||
         (shape->kind == XRT_VALUE_SUM && (shape->json_scalar || xrt_value_plan_path_segment(shape))) ||
-        xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_array_sum(shape) ||
+        xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_array_sum(shape, true) ||
         xrt_value_plan_nested_array_element(shape) || xrt_value_plan_nullable_array_payload(shape) != XRT_VALUE_KIND_COUNT;
 }
 static inline bool xrt_value_plan_json_capture(const XrtValuePlanSpec *shape) {

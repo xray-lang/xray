@@ -686,7 +686,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
     XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
     if (status != XRT_MANAGED_OK) return status;
     bool enumeration = shape.kind == XRT_VALUE_SUM && !shape.json_scalar &&
-        (xrt_value_spec_payloadless_sum(&shape) || xrt_value_plan_array_sum(&shape) ||
+        (xrt_value_spec_payloadless_sum(&shape) || xrt_value_plan_array_sum(&shape, true) ||
             xrt_value_plan_is_recursive_array_sum(element));
     XrtValueKind nullable = xrt_value_plan_nullable_array_payload(&shape);
     if (!row || layout->code.context != element || (!xrt_value_kind_has_fields(shape.kind) &&

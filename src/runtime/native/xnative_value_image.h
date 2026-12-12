@@ -386,7 +386,7 @@ static inline bool xrt_value_image_ordinary_class(const XrtValueImage *image, ui
         type->owned_count == 1 && !type->dynamic_owners;
 }
 
-static inline bool xrt_value_image_array_sum_shape(const XrtValueImage *image, uint32_t index) {
+static inline bool xrt_value_image_sum_fields(const XrtValueImage *image, uint32_t index, bool array_row) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
     if (row->kind != XRT_VALUE_SUM || row->owned_count || !row->field_count ||
@@ -400,7 +400,7 @@ static inline bool xrt_value_image_array_sum_shape(const XrtValueImage *image, u
         const XrtValueImageType *field = &image->types[type - 1];
         bool handle = field->size == sizeof(XrtManagedHeader *) && field->alignment == _Alignof(XrtManagedHeader *);
         bool backedge = paired && type == index && handle;
-        bool class_leaf = paired && xrt_value_image_ordinary_class(image, type);
+        bool class_leaf = (paired || array_row) && xrt_value_image_ordinary_class(image, type);
         bool class_array = paired && handle && field->kind == XRT_VALUE_ARRAY_INLINE &&
             field->element && field->element < type && xrt_value_image_ordinary_class(image, field->element);
         bool owned = backedge || class_leaf || class_array || field->kind == XRT_VALUE_STRING ||
@@ -412,13 +412,17 @@ static inline bool xrt_value_image_array_sum_shape(const XrtValueImage *image, u
     return row->dynamic_owners == (uint32_t)dynamic;
 }
 
+static inline bool xrt_value_image_array_sum_shape(const XrtValueImage *image, uint32_t index) {
+    return xrt_value_image_sum_fields(image, index, true);
+}
+
 static inline bool xrt_value_image_class_optional_enum(const XrtValueImage *image, const XrtValueImageType *type) {
     if (type->kind != XRT_VALUE_NULLABLE || type->owned_count ||
         type->nullable_tag || !type->nullable_element ||
         type->nullable_element > (size_t)(type - image->types)) return false;
     uint32_t index = type->nullable_element - 1;
     const XrtValueImageType *child = &image->types[index];
-    return (xrt_value_image_payloadless_sum(child) || xrt_value_image_array_sum_shape(image, index)) &&
+    return (xrt_value_image_payloadless_sum(child) || xrt_value_image_sum_fields(image, index, false)) &&
         type->dynamic_owners == child->dynamic_owners && type->nullable_payload == child->alignment &&
         type->alignment == child->alignment && type->nullable_payload <= type->size &&
         type->size - type->nullable_payload == child->size;

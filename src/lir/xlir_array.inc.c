@@ -39,7 +39,7 @@ XR_FUNC bool xr_lir_inline_array_aggregate_element(const XrLirModule *m, XrLirTy
     return (data->shape.kind == XR_LIR_TYPE_RECORD && !data->class_payload_only) ||
         data->shape.kind == XR_LIR_TYPE_TUPLE;
 }
-static bool lir_inline_sum_element(const XrLirTypeData *data) {
+static bool lir_inline_sum_element(const XrLirTypeData *data, const XrLirModule *array_module) {
     if (!data || data->shape.kind != XR_LIR_TYPE_SUM) return false;
     if (data->record.flags == LIR_SUM_PAYLOADLESS_ENUM || data->record.flags == LIR_SUM_RECURSIVE_ARRAY) return true;
     if (!data->fields || !data->variant_count) return false;
@@ -48,6 +48,8 @@ static bool lir_inline_sum_element(const XrLirTypeData *data) {
         XrLirRecordField field = data->fields[f];
         if (field.type == XR_LIR_ARRAY && xr_lir_internal_array_family(field.array_element) != UINT32_MAX &&
             !xr_lir_task_handle(field.array_element)) continue;
+        if (array_module && xr_lir_class_payload(array_module, field.type, NULL) &&
+            !xr_lir_class_storage(array_module, field.type)) continue;
         if (field.type != XR_LIR_STRING && lir_pod_scalar(field.type) >= XR_POD_SCALAR_COUNT) return false;
     }
     return true;
@@ -55,7 +57,7 @@ static bool lir_inline_sum_element(const XrLirTypeData *data) {
 
 XR_FUNC bool xr_lir_class_enum_payload(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-    return row && !xr_lir_json_scalar_type(m, type) && lir_inline_sum_element(row);
+    return row && !xr_lir_json_scalar_type(m, type) && lir_inline_sum_element(row, NULL);
 }
 
 XR_FUNC bool xr_lir_class_record_array_element(const XrLirModule *m, XrLirType type) {
@@ -78,7 +80,7 @@ XR_FUNC bool xr_lir_class_record_array_element(const XrLirModule *m, XrLirType t
  * plans already admitted for ordinary inline Array rows. */
 XR_FUNC bool xr_lir_invoke_owned_sum_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-    return row && row->layout.managed && !xr_lir_json_scalar_type(m, type) && lir_inline_sum_element(row);
+    return row && row->layout.managed && !xr_lir_json_scalar_type(m, type) && lir_inline_sum_element(row, NULL);
 }
 
 static bool lir_inline_array_single_owner_append(const XrLirModule *m, XrLirType element) {
@@ -88,7 +90,7 @@ static bool lir_inline_array_single_owner_append(const XrLirModule *m, XrLirType
 XR_FUNC bool xr_lir_inline_array_row_append(const XrLirModule *m, XrLirType element) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
     return xr_lir_inline_array_aggregate_element(m, element) || (xr_lir_inline_array_ordinal(m, element) &&
-        (xr_lir_array_collection_element(m, element) || lir_inline_sum_element(row) || xr_lir_nullable_array_row(m, element)));
+        (xr_lir_array_collection_element(m, element) || lir_inline_sum_element(row, m) || xr_lir_nullable_array_row(m, element)));
 }
 XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *m, XrLirType element) {
     return lir_inline_array_single_owner_append(m, element) || xr_lir_inline_array_row_append(m, element);
@@ -114,7 +116,7 @@ static bool lir_inline_array_element_supported(const XrLirModule *m, XrLirType t
     return (kind == XR_LIR_TYPE_RECORD && !data->class_payload_only) || kind == XR_LIR_TYPE_TUPLE ||
         (kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type)) ||
         kind == XR_LIR_TYPE_ARRAY_ELEMENT || xr_lir_json_scalar_type(m, type) || lir_json_path_segment(data) ||
-        lir_inline_sum_element(data) || xr_lir_nullable_array_row(m, type);
+        lir_inline_sum_element(data, m) || xr_lir_nullable_array_row(m, type);
 }
 XR_FUNC bool xr_lir_internal_array_element(const XrLirModule *m, XrLirType type) {
     return xr_lir_internal_array_family(type) != UINT32_MAX ||

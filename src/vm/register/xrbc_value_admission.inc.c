@@ -1025,7 +1025,7 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
         const uint32_t type=rbc_result_value_type(callee);
         return rbc_value_exact_home(module,code,result,type,true) &&
             (xrt_value_image_json_scalar(&image->types[type-1]) ||
-             (image->types[type-1].dynamic_owners && xrt_value_image_array_sum_shape(image,type-1)));
+             (image->types[type-1].dynamic_owners && xrt_value_image_sum_fields(image,type-1,false)));
     }
     if (!aggregate && kind==XRT_VALUE_NULLABLE) {
         const XrLirValueHome *home=rbc_value_home(code,result);

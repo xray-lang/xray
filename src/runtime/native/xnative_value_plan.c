@@ -283,7 +283,7 @@ static bool class_optional_enum(const XrtValuePlanSpec *spec) {
     if (spec->kind != XRT_VALUE_NULLABLE || !spec->nullable.element) return false;
     const XrtValuePlan *element = spec->nullable.element;
     return xrt_value_plan_is_recursive_array_sum(element) || xrt_value_spec_payloadless_sum(&element->view) ||
-        xrt_value_plan_array_sum(&element->view);
+        xrt_value_plan_array_sum(&element->view, false);
 }
 static bool class_only_field(const XrtValuePlanSpec *spec) {
     return class_optional_enum(spec) || xrt_value_spec_optional_i64(spec) ||
@@ -1972,12 +1972,13 @@ static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payl
         const XrtValuePlan *child = field->type;
         const unsigned char *inner = payload + field->offset;
         if (!owner_tags_valid(child, inner, live)) return false;
+        if (live && child->view.kind == XRT_VALUE_CLASS &&
+            !xrt_class_backing_assignable(payload_child(inner, 0), child)) return false;
         if (live && plan->group_array) {
             XrtValueKind kind = child->view.kind;
             if (kind == XRT_VALUE_STRING && !xrt_backing_string_matches(payload_child(inner, 0))) return false;
             if (xrt_value_kind_is_scalar_array(kind) &&
                 !xrt_backing_array_matches(payload_child(inner, 0), xrt_backing_array_kind_from_value(kind))) return false;
-            if (kind == XRT_VALUE_CLASS && !xrt_class_backing_assignable(payload_child(inner, 0), child)) return false;
             if (class_reference_array(&child->view) &&
                 !xrt_array_backing_inline_matches(payload_child(inner, 0), child->view.element)) return false;
         } else if (live && child->view.kind == XRT_VALUE_ARRAY_STRING &&

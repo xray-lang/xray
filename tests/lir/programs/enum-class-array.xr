@@ -1,0 +1,40 @@
+class Label {
+    text: string
+    init(text: string) { this.text = text }
+}
+
+class Count {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+
+enum Item {
+    Named { label: Label },
+    Numbered { count: Count },
+    Empty
+}
+
+fn show(item: Item) {
+    match (item) {
+        Item.Named { label } => print(label.text),
+        Item.Numbered { count } => print(count.value),
+        Item.Empty => print("empty"),
+    }
+}
+
+fn exercise(prefix: string) {
+    var label = Label(prefix + "-owned")
+    var items = [Item.Named { label: label }, Item.Numbered { count: Count(23) }]
+    const alias = items
+    items.push(Item.Empty)
+    items.push(Item.Named { label: Label(prefix + "-last") })
+    label.text = prefix + "-changed"
+    print(len(alias))
+    for (item in alias) { show(item) }
+    print(len(items))
+    for (item in items) { show(item) }
+}
+
+var initial = [Item.Numbered { count: Count(17) }, Item.Named { label: Label("module") }]
+for (item in initial) { show(item) }
+exercise("local")
