@@ -129,10 +129,10 @@ static size_t observed_location_count(const XrtLocationOwner *owner) {
 static XrRbcExecution *slice_running_execution;
 static XrtManagedStatus slice_observe_inline(const XrtInlineValueHome *,const XrtInlineValueSpec *,const void *);
 static bool slice_observe_retain(XrtManagedHeader *);
-static _Noreturn void slice_observe_failure(XrtManagedStatus,uint32_t);
+static XrtStatus slice_observe_failure(XrtExec *,XrtManagedStatus,uint32_t);
 #define xrt_inline_value_replace slice_observe_inline
 #define xrt_managed_retain slice_observe_retain
-#define xrt_native_managed_failure slice_observe_failure
+#define xrt_fail_managed slice_observe_failure
 /* Typed activations come from billed metadata, not the hooked xr_malloc. */
 static size_t metadata_allocations;
 static XrtManagedStatus counted_metadata_allocate(XrtBillingOwner *billing,size_t bytes,void **empty) {
@@ -142,7 +142,7 @@ static XrtManagedStatus counted_metadata_allocate(XrtBillingOwner *billing,size_
 #define xrt_managed_metadata_allocate counted_metadata_allocate
 #include "vm/register/xrbc.c"
 #undef xrt_managed_metadata_allocate
-#undef xrt_native_managed_failure
+#undef xrt_fail_managed
 #undef xrt_managed_retain
 #undef xrt_inline_value_replace
 #undef xrt_locations_count

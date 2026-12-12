@@ -51,10 +51,10 @@ static void c_dead_return(LirC *c);
 static bool c_task_root_adapter(const LirC *c, uint32_t id);
 /* Code the root runs synchronously outside every task: the startup entry,
  * module initializers, and the adapters only the root calls that drive
- * steps. A step it drives that fails returns here with the failure
- * pending, and such code returns to the root with it. */
+ * steps, in a program with tasks. A step it drives that fails returns here
+ * with the failure pending, and such code returns to the root with it. */
 static bool c_root_driver(const LirC *c, uint32_t id) {
-    return c->runtime && !c_task_step(c, id) && !c_compact_task(c, id) &&
+    return c->runtime && c->tasks && !c_task_step(c, id) && !c_compact_task(c, id) &&
         (id == c->request->entry.id || c->request->module->functions[id - 1].initializer_module != 0 ||
             c_task_root_adapter(c, id));
 }

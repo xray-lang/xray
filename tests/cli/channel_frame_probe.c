@@ -11,14 +11,14 @@ static unsigned sends, receives, pending, spills, finishes, ordinary_frames;
 
 static XrtChannelI64Result observed_send(XrtScheduler *tasks, XrtManagedHeader *endpoint, int64_t value,
     XrtChannelI64Wait *wait, uint32_t source) {
-    XrtChannelI64Result result = xrt_native_channel_i64_send_begin(tasks, endpoint, value, wait, source);
+    XrtChannelI64Result result = xrt_native_channel_i64_send_begin_status(tasks, endpoint, value, wait, source);
     ++sends;
     if (wait->ready) ++pending;
     return result;
 }
 static XrtChannelI64Result observed_recv(XrtScheduler *tasks, XrtManagedHeader *endpoint,
     XrtChannelI64Wait *wait, uint32_t source) {
-    XrtChannelI64Result result = xrt_native_channel_i64_recv_begin(tasks, endpoint, wait, source);
+    XrtChannelI64Result result = xrt_native_channel_i64_recv_begin_status(tasks, endpoint, wait, source);
     ++receives;
     if (wait->ready) ++pending;
     return result;
@@ -29,23 +29,23 @@ static void *observed_spill(size_t size, XrtChannelI64Wait *wait, uint32_t sourc
 }
 static XrtChannelI64Result observed_finish(XrtChannelI64Wait *wait, uint32_t source) {
     ++finishes;
-    return xrt_native_channel_i64_finish(wait, source);
+    return xrt_native_channel_i64_finish_status(wait, source);
 }
 static XrtChannelI64Result observed_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
     XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source) {
     ++finishes;
-    return xrt_native_channel_i64_resume(wait, dependency, root, parked, homes, source);
+    return xrt_native_channel_i64_resume_status(wait, dependency, root, parked, homes, source);
 }
 static void *observed_frame(size_t size, uint32_t source) {
     ++ordinary_frames;
     return xrt_native_task_frame_allocate(size, source);
 }
 
-#define xrt_native_channel_i64_send_begin observed_send
-#define xrt_native_channel_i64_recv_begin observed_recv
+#define xrt_native_channel_i64_send_begin_status observed_send
+#define xrt_native_channel_i64_recv_begin_status observed_recv
 #define xrt_native_channel_i64_spill observed_spill
-#define xrt_native_channel_i64_finish observed_finish
-#define xrt_native_channel_i64_resume observed_resume
+#define xrt_native_channel_i64_finish_status observed_finish
+#define xrt_native_channel_i64_resume_status observed_resume
 #define xrt_native_task_frame_allocate observed_frame
 #define main channel_program_main
 #include "task_program.inc"

@@ -80,7 +80,7 @@ static bool slice_observe_retain(XrtManagedHeader *header) {
     bool retained=xrt_managed_retain(header); atomic_store(&header->references,references);
     CHECK(!retained); slice_fault.pending_edge=true; return retained;
 }
-static _Noreturn void slice_observe_failure(XrtManagedStatus status,uint32_t source) {
+static XrtStatus slice_observe_failure(XrtExec *exec,XrtManagedStatus status,uint32_t source) {
     if (slice_running_execution && slice_fault.pending_return) {
         CHECK(status==XRT_MANAGED_REFCOUNT &&
             memcmp(slice_fault.landing.value,&slice_fault.old_landing,sizeof(slice_fault.old_landing))==0 &&
@@ -104,7 +104,7 @@ static _Noreturn void slice_observe_failure(XrtManagedStatus status,uint32_t sou
             after.bytes==slice_fault.before_edge.bytes &&
             atomic_load(&slice_fault.backing->references)==slice_fault.references); slice_fault.checked=true;
     }
-    xrt_native_managed_failure(status,source);
+    return xrt_fail_managed(exec,status,source);
 }
 static void slice_alloc_outcome(XrRbcOutcome *outcome,bool success,XrXirValueStatus expected) {
     CHECK(outcome); XrRbcStatus status=xr_rbc_outcome_status(outcome);
