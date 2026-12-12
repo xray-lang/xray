@@ -21,9 +21,12 @@ typedef struct XirDisplayTypes {
     uint8_t *seen;
     uint32_t *pending,count;
 } XirDisplayTypes;
+static inline bool xir_display_leaf(XrXirType type) {
+    return type==XR_XIR_UNIT || type==XR_XIR_BOOL || type==XR_XIR_RUNE || type==XR_XIR_STRING ||
+        xr_xir_type_is_number(type);
+}
 static inline XrXirStatus xir_display_enqueue(XirDisplayTypes *walk,XrXirType type) {
-    if (type==XR_XIR_UNIT || type==XR_XIR_BOOL || type==XR_XIR_RUNE || type==XR_XIR_STRING ||
-        xr_xir_type_is_number(type)) return XR_XIR_OK;
+    if (xir_display_leaf(type)) return XR_XIR_OK;
     if ((uint32_t)type<XR_XIR_CONSTRUCTED_TYPE_BASE ||
         (uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE>=walk->types->count) return XR_XIR_BAD_TYPE;
     uint32_t index=(uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE;
@@ -35,13 +38,18 @@ static inline XrXirStatus xir_display_type(const XrXirCompileContext *compile,co
     if (type==XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
     /* The standalone JSON display does not qualify enclosing containers. */
     if (type==XR_XIR_JSON_VALUE) return XR_XIR_OK;
-    if (type==XR_XIR_BOOL || type==XR_XIR_RUNE || type==XR_XIR_STRING ||
-        xr_xir_type_is_number(type)) return XR_XIR_OK;
+    if (xir_display_leaf(type)) return XR_XIR_OK;
     if (!compile || !compile->resources || !types || !types->nodes || !types->count) return XR_XIR_BAD_TYPE;
     XrXirStatus status=xir_receive_poll(control);if (status!=XR_XIR_OK) return status;
     if (sizeof(uint32_t)>SIZE_MAX/(size_t)types->count) return XR_XIR_OVERFLOW;
     uint64_t scratch=(uint64_t)types->count*(1u+sizeof(uint32_t))+sizeof(XirDisplayTypes);
     if (scratch>compile->limits.frame_bytes) return XR_XIR_BUDGET;
+    /* A closed unary container of a leaf has no further pool edges.
+     * Keep the same request and frame checks without allocating a graph walk. */
+    const XrXirTypeNode *root=xr_xir_type_node(types,type);
+    if (root && !root->parameter_span &&
+        (root->kind==XR_XIR_TYPE_ARRAY || root->kind==XR_XIR_TYPE_NULLABLE) &&
+        xir_display_leaf(root->element)) return XR_XIR_OK;
     XirDisplayTypes walk={.types=types};uint32_t rows=0;
     walk.seen=xir_type_copy_zero(compile,types->count,1,&status,control);
     if (status==XR_XIR_OK) status=xir_compile_resource_status(xr_compile_resources_alloc(compile->resources,
