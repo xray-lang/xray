@@ -466,7 +466,7 @@ static uint32_t spec_intern(SpecContext *c, uint32_t declaration, const XrXirTyp
 }
 static XrXirStatus spec_nominal_fields(SpecContext *c);
 
-/* A numeric or boolean capture has no path back to a class. A bound receiver,
+/* A scalar or string capture has no path back to a class. A bound receiver,
  * foreign producer or opaque capture blocks the closed-program proof even
  * for other signatures. Weakening cannot introduce Sendable. */
 static bool spec_sendable_ref(SpecContext *c, const XrXirFunction *body, const XrXirInstruction *op) {
@@ -485,7 +485,7 @@ static bool spec_sendable_ref(SpecContext *c, const XrXirFunction *body, const X
     for (uint32_t i = 0; i < op->args[1]; ++i) {
         if (!spec_progress(c)) return false;
         XrXirType type = xr_xir_operand_type(body, body->operands[op->args[0] + i]);
-        if (type == XR_XIR_BOOL || xr_xir_type_is_number(type)) continue;
+        if (type == XR_XIR_BOOL || type == XR_XIR_STRING || xr_xir_type_is_number(type)) continue;
         c->opaque_sendable = true;
         return true;
     }

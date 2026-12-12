@@ -540,6 +540,52 @@ static void map_capture_retain_failure(const XrtFunction *function) {
     xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
     CHECK(atomic_load(&map->references)==-INT32_MAX); atomic_store(&map->references,references);
 }
+static void owned_string_capture(void) {
+    CArrayFixture c={0}; OK(xr_lir_module_create(NULL,&c.module));
+    XrLirCallableType signature={.result=XR_LIR_I64};
+    XrLirType reader=0,text=XR_LIR_STRING;
+    OK(xr_lir_callable_type(c.module,&signature,&reader));
+    XrLirFunction read={0},root={0}; XrLirBlock block={0};
+    XrLirFunctionSpec spec={.name="read",.name_length=4,.parameters=&text,.parameter_count=1,.result=XR_LIR_I64};
+    OK(xr_lir_declare_function(c.module,&spec,&read));
+    OK(xr_lir_set_closure_target(c.module,read,(XrLirClosureTarget){.callable=reader,.capture_count=1}));
+    OK(xr_lir_define_function(c.module,read)); OK(xr_lir_add_block(c.module,read,NULL,0,&block));
+    OK(xr_lir_set_entry(c.module,read,block));
+    XrLirValue borrowed={0}; OK(xr_lir_function_parameter(c.module,read,0,&borrowed));
+    XrLirValue length=ca_value(&c,block,XR_LIR_STRING_LEN,XR_LIR_I64,&borrowed,1);
+    ca_return(&c,block,length);
+    spec=(XrLirFunctionSpec){.name="make",.name_length=4,.result=reader};
+    OK(xr_lir_declare_function(c.module,&spec,&root)); OK(xr_lir_define_function(c.module,root));
+    OK(xr_lir_add_block(c.module,root,NULL,0,&block)); OK(xr_lir_set_entry(c.module,root,block));
+    XrLirLiteral literal={0}; OK(xr_lir_add_literal(c.module,"string",6,&literal));
+    XrLirInstruction op={.op=XR_LIR_STRING_LITERAL,.type=text,.bits=literal.id};
+    XrLirValue label={0},result={0}; OK(xr_lir_emit_value(c.module,block,&op,&label));
+    op=(XrLirInstruction){.op=XR_LIR_FUNCTION_REF,.type=reader,.callee=read,.operands=&label,
+        .operand_count=1,.bits=XR_LIR_CLOSURE_OWNED};
+    OK(xr_lir_emit_value(c.module,block,&op,&result));
+    map_capture_drop(&c,block,XR_LIR_STRING_DROP,label);
+    ca_return(&c,block,result);
+    OK(xr_lir_module_finish(c.module,NULL));
+    XrRbcProgram *program=compile(c.module,root);
+    xr_lir_module_destroy(c.module);
+    XrRbcModule raw=*xr_rbc_program_view(program);
+    raw.code_lease=(XrRbcCodeLease){0};
+    XrRbcExecution *execution=NULL;
+    CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
+    CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
+    xr_rbc_program_destroy(program);
+    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
+    xr_rbc_execution_free(&execution);
+    XrtFunction function={0};
+    CHECK(xr_rbc_outcome_take_function(outcome,&function) && function.owner);
+    xr_rbc_outcome_free(&outcome);
+    CHECK(xr_rbc_owned_function_prepare(&function,NULL,0,&execution)==XR_RBC_OK);
+    xrt_managed_drop(function.owner);
+    outcome=xr_rbc_execution_run(execution); xr_rbc_execution_free(&execution);
+    uint64_t value=0;
+    CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&value) && value==6);
+    xr_rbc_outcome_free(&outcome);
+}
 static void owned_map_captures(void) {
     for (unsigned mode=0;mode<10;++mode) {
         XrLirFunction root={0}; XrLirModule *input=map_capture_fixture(mode,&root);
@@ -1111,6 +1157,7 @@ int main(void) {
     owned_zero_capture();
     supported_and_rejected_captures();
     owned_map_captures();
+    owned_string_capture();
     borrowed_map_binding_frontier();
     set_bytecode_boundaries();
     slice_call_boundaries();

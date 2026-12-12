@@ -164,7 +164,7 @@ static bool rbc_value_function_access_valid(const XrRbcModule *module,const XrRb
                 if (home->transport != XR_LIR_CALLABLE_TRANSPORT_OWNED ||
                     !rbc_owned_capture_slot(xr_rbc_module_value_image(module), home->environment_type, p, capture.type) ||
                     !rbc_value_callable_argument(module, code, function, value, capture)) return false;
-            } else if ((capture.kind==XR_RBC_CALLABLE_FUNCTION &&
+            } else if (((capture.kind==XR_RBC_CALLABLE_FUNCTION || capture.kind==XR_RBC_CALLABLE_REFERENCE) &&
                     home->transport!=XR_LIR_CALLABLE_TRANSPORT_OWNED) ||
                 !rbc_value_callable_argument(module,code,function,value,capture)) return false;
         }

@@ -1,0 +1,15 @@
+fn capture(prefix: string, suffix: string) -> sendable fn(string) -> string {
+    return fn(x: string) -> string { return prefix + x + suffix }
+}
+fn escaped(s: string) -> sendable fn(string) -> string {
+    const copy = s + "!"
+    return capture(copy, "。")
+}
+fn test() {
+    const first = escaped("甲")
+    const other = capture("", "?")
+    print(first("one"))
+    print(other("two"))
+    print(first("three"))
+}
+test()

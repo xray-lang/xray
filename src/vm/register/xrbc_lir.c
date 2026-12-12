@@ -591,7 +591,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
         for (uint32_t p = 0; p < closure.capture_count; ++p)
             if (!rbc_lir_captured_scalar(v->parameter_types[p]) &&
                 v->parameter_types[p] != XR_LIR_I64_CELL && v->parameter_types[p] != XR_LIR_ATOMIC_I64 &&
-                v->parameter_types[p] != XR_LIR_MAP_STRING_I64 &&
+                v->parameter_types[p] != XR_LIR_MAP_STRING_I64 && v->parameter_types[p] != XR_LIR_STRING &&
                 !xr_lir_json_scalar_type(input, v->parameter_types[p]) &&
                 !rbc_lir_captured_cell(input, v->parameter_types[p]) && !rbc_lir_callable_type(input, v->parameter_types[p])) {
                 rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
@@ -787,6 +787,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
                 !rbc_lir_captured_cell(input,callee.parameter_types[p]) &&
                 !rbc_lir_callable_type(input,callee.parameter_types[p]) &&
                 !(i->bits == XR_LIR_CLOSURE_OWNED && (callee.parameter_types[p] == XR_LIR_MAP_STRING_I64 ||
+                    callee.parameter_types[p] == XR_LIR_STRING ||
                     callee.parameter_types[p] == XR_LIR_ATOMIC_I64 || xr_lir_json_scalar_type(input, callee.parameter_types[p]))) &&
                 (i->bits != XR_LIR_CLOSURE_FRAME || callee.parameter_types[p] != XR_LIR_I64_CELL)) return false;
         return true;
@@ -2335,6 +2336,8 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
                 rbc_lir_callable_type(c->input, c->view.parameter_types[p]) ?
                 (XrRbcCallableValue){XR_RBC_CALLABLE_FUNCTION,
                     c->literals->program->physical_callables[c->view.parameter_types[p] - XR_LIR_TYPE_COUNT]} :
+                c->view.parameter_types[p] == XR_LIR_STRING ?
+                (XrRbcCallableValue){XR_RBC_CALLABLE_REFERENCE, XR_RBC_STRING} :
                 c->view.parameter_types[p] == XR_LIR_MAP_STRING_I64 ?
                 (XrRbcCallableValue){XR_RBC_CALLABLE_REFERENCE, XR_RBC_MAP_STRING_I64} :
                 c->view.parameter_types[p] == XR_LIR_ATOMIC_I64 || xr_lir_json_scalar_type(c->input, c->view.parameter_types[p]) ?

@@ -398,7 +398,7 @@ static bool timeout_tuple_union(const XrtValuePlanSpec *parent,const XrtValueSlo
 static bool capture_type(const XrtValuePlan *plan) {
     XrtValueKind kind = plan->view.kind;
     return kind == XRT_VALUE_BOOL || kind == XRT_VALUE_I64 || kind == XRT_VALUE_U8 ||
-        kind == XRT_VALUE_U64 || kind == XRT_VALUE_F64 || kind == XRT_VALUE_FUNCTION ||
+        kind == XRT_VALUE_U64 || kind == XRT_VALUE_F64 || kind == XRT_VALUE_FUNCTION || kind == XRT_VALUE_STRING ||
         kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_CELL || kind == XRT_VALUE_ATOMIC_I64 || xrt_value_plan_json_capture(&plan->view);
 }
 static bool zero_bytes_are_null(void);

@@ -9,6 +9,16 @@
    "if (!xrt_managed_retain(lease)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, UINT32_C(0))": 0
   }
  },
+ "string_route": {
+  "exit": 0,
+  "stdout": "row-a42\nrow-a42\n",
+  "stderr": ""
+ },
+ "string_captures": {
+  "exit": 0,
+  "stdout": "甲!one。\ntwo?\n甲!three。\n",
+  "stderr": ""
+ },
  "callback_record": {
   "exit": 0,
   "stdout": "static\n4\nhandler\n42\nhandler\n43\nstatic\n4\n",

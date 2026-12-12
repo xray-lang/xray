@@ -291,17 +291,19 @@ static bool rbc_json_capture_type(const XrtValueImage *image, uint32_t type) {
         image->types[type - 1].variant_count == XR_XIR_JSON_ARM_COUNT &&
         xrt_value_image_json_scalar_shape(image, type - 1);
 }
+static uint32_t rbc_environment_capture_type(const XrtValueImage *image, uint32_t environment, uint32_t parameter) {
+    if (!image || !image->types || !environment || environment > image->type_count) return 0;
+    const XrtValueImageType *row = &image->types[environment - 1];
+    if (row->kind != XRT_VALUE_ENVIRONMENT || parameter >= row->capture_count || !image->slots ||
+        row->first_capture > image->slot_count || row->capture_count > image->slot_count - row->first_capture) return 0;
+    uint32_t type = image->slots[row->first_capture + parameter].type;
+    return type <= image->type_count ? type : 0;
+}
 static bool rbc_owned_capture_slot(const XrtValueImage *image, uint32_t environment,
     uint32_t parameter, uint32_t type) {
-    if (!image || !image->types || !type || type > image->type_count ||
-        !environment || environment > image->type_count) return false;
-    bool atomic = image->types[type - 1].kind == XRT_VALUE_ATOMIC_I64;
-    if (!atomic && !rbc_json_capture_type(image, type)) return false;
-    const XrtValueImageType *row = &image->types[environment - 1];
-    return row->kind == XRT_VALUE_ENVIRONMENT && (atomic || row->dynamic_owners) &&
-        parameter < row->capture_count && image->slots && row->first_capture <= image->slot_count &&
-        row->capture_count <= image->slot_count - row->first_capture &&
-        image->slots[row->first_capture + parameter].type == type;
+    if (!type || rbc_environment_capture_type(image, environment, parameter) != type) return false;
+    return image->types[type - 1].kind == XRT_VALUE_ATOMIC_I64 ||
+        (image->types[environment - 1].dynamic_owners && rbc_json_capture_type(image, type));
 }
 static bool rbc_scoped_class_ref_target(const XrRbcModule *module, const XrRbcFunction *target) {
     if (!xr_rbc_module_code_owner(module) || !target->callable || target->callable > module->callable_type_count ||
@@ -383,7 +385,17 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
                 continue;
             }
             if (value.kind == XR_RBC_CALLABLE_REFERENCE) {
-                if (value.type != XR_RBC_MAP_STRING_I64 || rbc_register_kind(f, p) != XR_RBC_MAP_STRING_I64) return false;
+                if ((value.type != XR_RBC_MAP_STRING_I64 && value.type != XR_RBC_STRING) ||
+                    rbc_register_kind(f, p) != (XrRbcRegisterKind)value.type) return false;
+                if (value.type == XR_RBC_STRING) {
+                    const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(m);
+                    const XrRbcCallableEntry *entries = xr_rbc_module_callable_entries(m);
+                    const XrtValueImage *image = xr_rbc_module_value_image(m);
+                    if (!owner || !entries || n >= xr_rbc_module_callable_entry_count(m) ||
+                        entries[n].producer != owner || f->state_capture ||
+                        !rbc_callable_image_value(m,
+                            rbc_environment_capture_type(image, entries[n].environment_type, p), value)) return false;
+                }
                 continue;
             }
             if (value.kind != XR_RBC_CALLABLE_SCALAR || value.type == XR_POD_UNIT ||
