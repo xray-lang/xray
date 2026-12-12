@@ -483,6 +483,25 @@ static void string_iteration_facts(const XrXirSourceResult *result,const char *p
     CHECK(closed==1);
     CHECK(references==1);
 }
+static void class_array_view_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    CHECK(path && module && result->snapshot);
+    unsigned arrays=0;
+    for (uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *body=&module->functions[f];
+        for (uint32_t i=0;i<body->instruction_count;++i) {
+            const XrXirInstruction *op=&body->instructions[i];
+            if (op->op!=XR_XIR_ARRAY_NEW) continue;
+            XrXirType element=xr_xir_array_element(module->types,op->type);
+            CHECK(xr_xir_type_is_class(module->types,element) && op->args[1]==2);
+            CHECK(op->args[0]<=body->operand_count && body->operand_count-op->args[0]>=2);
+            for (uint32_t p=0;p<2;++p)
+                CHECK(xr_xir_operand_type(body,body->operands[op->args[0]+p])==element);
+            ++arrays;
+        }
+    }
+    CHECK(arrays==1);
+}
 static void selective_lexical_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     CHECK(path && module && result->snapshot);
@@ -830,11 +849,15 @@ int main(int argc,char **argv) {
             "fn order()->Array<rune>{var values=['z','a'];return values.sort()}\n";
         static const char iterated[] =
             "fn walk(text:string){\nfor(i,point in text){if(i==1){continue};if(point=='x'){break}}\n}\n";
+        static const char handles[] =
+            "final class Item { tag:i64 init(v:i64){this.tag=v} }\n"
+            "fn keep(item:Item,loan:Slice<i64>)->i64{const items=[item,item];return loan[0]+items[0].tag}\n";
         text_allocations(&request,entry_text,sizeof(entry_text)-1,text_facts);
         text_allocations(&request,ordered,sizeof(ordered)-1,rune_sort_facts);
         text_allocations(&request,iterated,sizeof(iterated)-1,string_iteration_facts);
         text_allocations(&request,mixed,sizeof(mixed)-1,selective_lexical_facts);
         text_allocations(&request,fixed,sizeof(fixed)-1,fixed_facts);
+        text_allocations(&request,handles,sizeof(handles)-1,class_array_view_facts);
         fixed_receiving(&request);
     }
     text_rejections(&request);text_null_descriptor(&request);

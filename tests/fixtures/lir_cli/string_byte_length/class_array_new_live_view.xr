@@ -1,0 +1,18 @@
+final class Token {
+    value: i64
+    init(v: i64) { this.value = v }
+}
+fn keep(item: Token, borrowed: Slice<i64>) {
+    const items = [Token(3), item, item]
+    items[2].value = 9
+    print(items[0].value)
+    print(items[1].value)
+    print(borrowed[0])
+}
+fn run() {
+    var source = [5, 6]
+    const item = Token(2)
+    keep(item, source[:])
+    print(item.value)
+}
+run()

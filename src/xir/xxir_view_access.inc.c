@@ -828,6 +828,11 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
             /* Storing a class handle makes its fields accessible through the array.
              * Check publication against live loans on the stored object as a write. */
             bool publish_class=object && op->op==XR_XIR_ARRAY_PUSH && p==1;
+            if (object && op->op==XR_XIR_ARRAY_NEW && place==XR_XIR_PLACE_NONE && role==XR_XIR_OPERAND_VALUE) {
+                const XrXirTypeNode *array=xr_xir_type_node(types,op->type);
+                publish_class=array && array->kind==XR_XIR_TYPE_ARRAY && array->element==type &&
+                    !view_flags_at(types,flags,op->type);
+            }
             bool write=publish_class || (call && !(receiver_read && p==0)) || op->op==XR_XIR_CELL_TAKE || op->op==XR_XIR_CELL_WRITE_TAKE || op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE ||
                 op->op==XR_XIR_CELL_STRING_APPEND || op->op==XR_XIR_CLASS_SET || role==XR_XIR_OPERAND_WRITE;
             if (!read && !write) return XR_XIR_UNRESOLVED;

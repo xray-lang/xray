@@ -1,0 +1,11 @@
+class Entry {
+    data: Array<i64>
+    init() { this.data = [1, 2] }
+}
+fn keep(entry: Entry, borrowed: Slice<i64>) {
+    const entries = [entry, borrowed]
+    print(borrowed[0])
+    print(entries[0].data[0])
+}
+var source = [0, 1]
+keep(Entry(), source[:])
