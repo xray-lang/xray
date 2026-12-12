@@ -388,6 +388,7 @@ def parse_source(source, prelude):
                 'FLOAT_CEIL': ('ceil', '() -> i64', 'no_heap', 'numeric_range'),
                 'FLOAT_ROUND': ('round', '() -> i64', 'no_heap', 'numeric_range'),
                 'FLOAT_SQRT': ('sqrt', '() -> f64', 'no_heap', 'none'),
+                'FLOAT_POW': ('pow', '(exp: f64) -> f64', 'no_heap', 'none'),
                 'FLOAT_IS_NAN': ('isNaN', '() -> bool', 'no_heap', 'none')},
             14: {'BOOL_TO_STRING': ('toString', '() -> string', 'may_heap', 'allocation,retain,limit'),
                  'BOOL_TRY_PARSE': ('tryParse', '(text: string) -> bool?', 'may_heap', 'allocation,retain,limit')},
@@ -420,6 +421,7 @@ def parse_source(source, prelude):
                      'INTEGER_TO_HEX': ('toHex', '() -> string'),
                      'INTEGER_TO_F64': ('toF64', '() -> f64'),
                      'INTEGER_SQRT': ('sqrt', '() -> f64'),
+                     'INTEGER_POW': ('pow', '(exp: f64) -> f64'),
                      'INTEGER_MIN': ('min', '(other: i64) -> i64'),
                      'INTEGER_MAX': ('max', '(other: i64) -> i64'),
                      'INTEGER_POPCOUNT': ('popcount', '() -> i64'),
@@ -1129,6 +1131,7 @@ INTRINSICS = (
     (3, 'string', 'STRING_ENDS_WITH', 'READ', True, 'xr_xir_string_ends_with'),
     (4, 'string', 'STRING_SLICE', 'READ', True, 'xr_xir_string_slice'),
     (5, 'f64', 'FLOAT_SQRT', 'READ', True, 'xrt_f64_sqrt'),
+    (6, 'f64', 'FLOAT_POW', 'READ', True, 'xrt_f64_pow'),
 )
 
 

@@ -72,7 +72,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         members = [entry for entry in entries if entry["kind"] != "type"]
         self.assertEqual(len(members), 12)
         admitted = [entry for entry in members if entry["xir_admitted"]]
-        self.assertEqual(len(admitted), 9)
+        self.assertEqual(len(admitted), 10)
         member = next(m for m in admitted if m["operation"] == "F64_TRY_PARSE")
         self.assertEqual((member["name"], member["kind"], member["operation"],
                           member["allocation"], member["ownership"]),
@@ -82,6 +82,10 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         self.assertEqual((sqrt["name"], sqrt["kind"], sqrt["allocation"], sqrt["ownership"]),
                          ("sqrt", "method", "no_heap", "owned"))
         self.assertEqual(sqrt["failures"], [])
+        power = next(m for m in admitted if m["operation"] == "FLOAT_POW")
+        self.assertEqual((power["name"], power["kind"], power["allocation"], power["ownership"]),
+                         ("pow", "method", "no_heap", "owned"))
+        self.assertEqual(power["failures"], [])
 
 
     def test_admitted_operations_have_exact_admission_contracts(self) -> None:

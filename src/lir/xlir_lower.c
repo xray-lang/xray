@@ -1113,8 +1113,9 @@ static uint32_t lower_string_test_selector(XrNativeIntrinsicImplementation imple
 static XrLirOp lower_intrinsic_operation(const XrXirInstruction *instruction) {
     const XrNativeIntrinsicDeclaration *call = xr_xir_intrinsic(instruction->immediate);
     if (!call) return XR_LIR_OP_INVALID;
-    if (call->implementation == XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_SQRT)
-        return instruction->type == XR_XIR_F64 && instruction->args[1] == 1 ? XR_LIR_CALL : XR_LIR_OP_INVALID;
+    if (xr_xir_intrinsic_math_id(call))
+        return instruction->type == XR_XIR_F64 && instruction->args[1] == call->member->parameter_count + 1
+            ? XR_LIR_CALL : XR_LIR_OP_INVALID;
     if (call->implementation == XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_SLICE)
         return instruction->type == XR_XIR_STRING && instruction->args[1] == 3 ? XR_LIR_STRING_SLICE : XR_LIR_OP_INVALID;
     if (lower_string_test_selector(call->implementation) != UINT32_MAX)
@@ -6207,7 +6208,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         for (uint32_t a = 0; a < operand_count; ++a)
             if (!lower_value(f, f->source->operands[op->args[0] + a], &args[a])) return false;
         if (operation == XR_LIR_CALL) {
-            XrLirFunction target = c->math_externals[XR_LIR_EXTERN_MATH_SQRT];
+            XrLirFunction target = c->math_externals[lower_math_external_kind(xr_xir_intrinsic_math_id(intrinsic))];
             XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_F64, .callee=target,
                 .operands=args, .operand_count=operand_count, .source=lower_source(c)};
             return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[result]));
@@ -9706,8 +9707,10 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         if (math_kind != XR_LIR_EXTERN_NONE) good = lower_math_declare_external(&c, math_kind);
         for (uint32_t i = 0; good && i < function->instruction_count; ++i) {
             const XrXirInstruction *op = &function->instructions[i];
-            if (op->op == XR_XIR_CALL_INTRINSIC && lower_intrinsic_operation(op) == XR_LIR_CALL)
-                good = lower_math_declare_external(&c, XR_LIR_EXTERN_MATH_SQRT);
+            if (op->op == XR_XIR_CALL_INTRINSIC) {
+                uint32_t math = xr_xir_intrinsic_math_id(xr_xir_intrinsic(op->immediate));
+                if (math) good = lower_math_declare_external(&c, lower_math_external_kind(math));
+            }
             if (!good) break;
             XrXirType optional = lower_nullable_equality_type(&context, op);
             if (optional != XR_XIR_UNIT) good = lower_define_nullable_equality(&c, optional);

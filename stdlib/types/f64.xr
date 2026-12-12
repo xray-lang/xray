@@ -21,6 +21,7 @@ class f64 {
     round() -> i64
     // @native-operation FLOAT_SQRT allocation=no_heap failures=none ownership=owned
     sqrt() -> f64
+    // @native-operation FLOAT_POW allocation=no_heap failures=none ownership=owned
     pow(exp: f64) -> f64
     // @native-operation FLOAT_IS_NAN allocation=no_heap failures=none ownership=owned
     isNaN() -> bool
