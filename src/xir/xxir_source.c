@@ -1204,7 +1204,7 @@ static SourceName *visible_name(SourceContext *ctx, const char *name) {
 }
 static bool source_exported_const_syntax(SourceContext *ctx,AstNode *node);
 static bool source_exported_const(SourceContext *ctx,const SourceName *name);
-static bool source_exported_const_ground(SourceContext *ctx,AstNode *node,SourceExpectedType *output);
+static bool source_exported_const_ground(SourceContext *ctx,SourceName *binding,const char *name,SourceExpectedType *output);
 static bool source_imported_value(SourceContext *ctx,AstNode *node,SourceName *binding,
     SourceName *target,SourceExpectedType expected,SourceValue *value);
 /* Import visibility is a declaration fact shared by source and owned libraries. */

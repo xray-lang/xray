@@ -6,12 +6,33 @@
  *
  * xxir_source_ground_type.inc.c - Declaration type facts without evaluating values
  */
+static bool source_ground_depth(SourceContext *ctx,AstNode *node,uint32_t depth) {
+    return depth<128 || source_fail(ctx,node,XR_XIR_BUDGET,"ground type collection depth exhausted");
+}
+/* A named receiver and a bare read use the same resolved binding. Only an
+ * import can name an exported slot; local and module facts use the binding
+ * visible at this exact read, including any shadowing. */
+static bool source_ground_binding(SourceContext *ctx,AstNode *node,SourceName *binding,
+    SourceExpectedType *output,uint32_t *read_claims) {
+    if (ctx->diagnostic.status!=XR_XIR_OK) return false;
+    if (!binding) return true;
+    if (node->type==AST_VARIABLE && binding->kind==SOURCE_IMPORT)
+        return source_exported_const_ground(ctx,binding,binding->imported,output);
+    if (binding->kind==SOURCE_UNIT_LOCAL || binding->kind==SOURCE_UNIT_SLOT) {
+        *output=(SourceExpectedType){true,XR_XIR_UNIT,false,false};
+    } else if (binding->kind==SOURCE_LOCAL || binding->kind==SOURCE_SLOT) {
+        SourceNarrowing fact=source_symbol_fact(ctx,binding);
+        *output=(SourceExpectedType){true,source_refined_type(ctx,binding,fact),false,false};
+        if (read_claims) *read_claims=fact.prefix;
+    }
+    return true;
+}
 static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t depth,
     SourceExpectedType *output, uint32_t *read_claims) {
     *output=(SourceExpectedType){false,XR_XIR_UNIT, false, false};
     if (read_claims) *read_claims = 0;
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return node==NULL;
-    if (depth>=128) return source_fail(ctx,node,XR_XIR_BUDGET,"ground type collection depth exhausted");
+    if (!source_ground_depth(ctx,node,depth)) return false;
     if (node->type==AST_GROUPING)
         return source_ground_read_type(ctx, node->as.grouping, depth+1, output, read_claims);
     if (node->type==AST_FORCE_UNWRAP) {
@@ -78,21 +99,9 @@ static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t 
         }
         return true;
     }
-    if (node->type==AST_VARIABLE || node->type==AST_MEMBER_ACCESS) {
-        if (!source_exported_const_ground(ctx,node,output)) return false;
-        if (output->present) return true;
-    }
     if (node->type==AST_VARIABLE || node->type==AST_THIS_EXPR) {
         SourceName *binding=visible_name(ctx,node->type==AST_VARIABLE ? node->as.variable.name : "this");
-        if (binding && (binding->kind==SOURCE_UNIT_LOCAL || binding->kind==SOURCE_UNIT_SLOT)) {
-            *output=(SourceExpectedType){true,XR_XIR_UNIT,false,false};return true;
-        }
-        if (binding && (binding->kind==SOURCE_LOCAL || binding->kind==SOURCE_SLOT)) {
-            SourceNarrowing fact=source_symbol_fact(ctx,binding);
-            *output=(SourceExpectedType){true,source_refined_type(ctx,binding,fact), false, false};
-            if (read_claims) *read_claims=fact.prefix;
-        }
-        return true;
+        return source_ground_binding(ctx,node,binding,output,read_claims);
     }
     if (node->type==AST_INDEX_GET) {
         SourceExpectedType receiver;
@@ -180,8 +189,17 @@ static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t 
             return true;
         }
     }
-    SourceExpectedType receiver;
-    if (!source_ground_type(ctx,member->as.member_access.object,depth+1,&receiver)) return false;
+    SourceExpectedType receiver={0};
+    AstNode *object=member->as.member_access.object;
+    if (!call && object && object->type==AST_VARIABLE) {
+        SourceName *binding=visible_name(ctx,object->as.variable.name);
+        if (binding && binding->kind==SOURCE_MODULE) {
+            if (!source_exported_const_ground(ctx,binding,member->as.member_access.name,output)) return false;
+            if (output->present) return true;
+        }
+        if (!source_ground_depth(ctx,object,depth+1) ||
+            !source_ground_binding(ctx,object,binding,&receiver,NULL)) return false;
+    } else if (!source_ground_type(ctx,object,depth+1,&receiver)) return false;
     if (call && receiver.present && receiver.type==XR_XIR_STRING) {
         const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
         const XrNativeMemberDeclaration *method=source_native_member(ctx,native,member->as.member_access.name);

@@ -22,15 +22,8 @@ static bool source_exported_const(SourceContext *ctx,const SourceName *name) {
     return !ctx->slots[slot].mutable && ctx->slot_fact_present && ctx->slot_fact_present[slot] &&
         ctx->slot_facts[slot].slot==slot && ctx->slot_facts[slot].exported==1;
 }
-static bool source_exported_const_ground(SourceContext *ctx,AstNode *node,SourceExpectedType *output) {
-    SourceName *binding=NULL,*target=NULL;
-    if (node->type==AST_VARIABLE) {
-        binding=visible_name(ctx,node->as.variable.name);
-        if (binding && binding->kind==SOURCE_IMPORT)target=imported_declaration(ctx,binding,binding->imported);
-    } else if (node->type==AST_MEMBER_ACCESS && node->as.member_access.object->type==AST_VARIABLE) {
-        binding=visible_name(ctx,node->as.member_access.object->as.variable.name);
-        if (binding && binding->kind==SOURCE_MODULE)target=imported_declaration(ctx,binding,node->as.member_access.name);
-    }
+static bool source_exported_const_ground(SourceContext *ctx,SourceName *binding,const char *name,SourceExpectedType *output) {
+    SourceName *target=imported_declaration(ctx,binding,name);
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;
     if(!source_exported_const(ctx,target))return true;
     if(source_name_ready(target))*output=(SourceExpectedType){true,target->type,false,false};
