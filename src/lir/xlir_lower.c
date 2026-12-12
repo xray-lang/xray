@@ -3598,7 +3598,7 @@ static bool lower_call_target_valid(Lower *c, uint32_t callee, bool invoke, bool
     if (c->initializer_owner[callee] != UINT32_MAX)
         return lower_unsupported(c, "call back to module initializer");
     if (owner >= d->module_count || target >= d->module_count ||
-        !c->active_modules[target] || (!checked_target && !xr_xir_module_imports(d,owner,target)))
+        !c->active_modules[target] || (!checked_target && !xr_xir_imports_callee(d,owner,&d->functions[callee])))
         return lower_unsupported(c, "module call authority");
     if (!invoke && !lower_empty_error(c->source->functions[callee].error_type))
         return lower_unsupported(c,"error-capable CALL without INVOKE");
@@ -3608,8 +3608,8 @@ static bool lower_call_target_valid(Lower *c, uint32_t callee, bool invoke, bool
 static bool lower_direct_call_valid(Lower *c, uint32_t callee, bool invoke) {
     bool authorized = false;
     const XrXirDeclarations *declarations = c->source->declarations;
-    if (!xr_xir_module_imports(declarations, declarations->functions[c->function].module,
-            declarations->functions[callee].module)) {
+    if (!xr_xir_imports_callee(declarations, declarations->functions[c->function].module,
+            &declarations->functions[callee])) {
         const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
         XrXirStatus status = xir_nominal_requirement_call_authorized(context,c->source,
             c->function,c->instruction,callee,&authorized);

@@ -162,6 +162,7 @@ bool xr_xir_module_imports(const XrXirDeclarations *d, uint32_t from, uint32_t t
     return false;
 }
 #include "xxir_nominal_access.inc.c"
+#include "xxir_type_bindings.inc.c"
 typedef struct ModuleOrderNode {
     size_t first_user;
     uint32_t remaining;
@@ -416,6 +417,7 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
         d->functions[d->entry_function].nominal_owner || d->functions[d->entry_function].test_role ||
         (d->functions[d->entry_function].promises & XR_XIR_FUNCTION_GENERATOR))) return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status = declaration_modules(work, d, functions, control);
+    if(status==XR_XIR_OK)status=declaration_type_bindings_verify(compile_context,d,types,kind,control);
     if(status==XR_XIR_OK)status=declaration_map_literals_verify(compile_context,d);
     if(status==XR_XIR_OK)status=declaration_parameter_names_verify(compile_context,d,functions,types,true,control);
     if(status==XR_XIR_OK)status=xir_hashable_witnesses_shape(compile_context,types,d,functions,control);
@@ -518,6 +520,8 @@ void xr_xir_compile_declarations_free(XrXirDeclarations *d) {
     if (!d) return;
     declaration_map_literals_free(d);
     declaration_parameter_names_free(d);
+    for (uint32_t f=0;f<XR_XIR_BIND_FAMILIES;++f)
+        xr_compile_resources_free((void *)d->type_bindings[f].rows);
     xr_compile_resources_free((void *)d->hashable_witnesses);
     xr_xir_compile_implementations_free((XrXirImplementationTable *)d->implementations);
     if (d->modules) for (uint32_t i = 0; i < d->module_count; ++i) {
@@ -548,6 +552,17 @@ XrXirStatus xr_xir_compile_declarations_clone(const XrXirCompileContext *compile
     copy->map_literals=NULL;
     copy->parameter_names=NULL;
     copy->hashable_witnesses=NULL;
+    for (uint32_t f=0;f<XR_XIR_BIND_FAMILIES;++f) copy->type_bindings[f].rows=NULL;
+    for (uint32_t f=0;f<XR_XIR_BIND_FAMILIES;++f) {
+        const XrXirTypeBindings *table=&source->type_bindings[f];
+        if (!!table->count!=!!table->rows) {allocation_status=XR_XIR_BAD_STRUCTURE;goto failed;}
+        if (table->count>compile_context->limits.instructions ||
+            (uint64_t)table->count*sizeof(*table->rows)>SIZE_MAX) {allocation_status=XR_XIR_BUDGET;goto failed;}
+        if (!table->count) continue;
+        copy->type_bindings[f].rows=declaration_copy(compile_context,table->rows,
+            (size_t)table->count*sizeof(*table->rows),&allocation_status,control);
+        if (allocation_status!=XR_XIR_OK) goto failed;
+    }
     allocation_status=xir_hashable_witnesses_shape(compile_context,NULL,source,functions,control);
     if(allocation_status!=XR_XIR_OK)goto failed;
     copy->hashable_witnesses=declaration_copy(compile_context,source->hashable_witnesses,

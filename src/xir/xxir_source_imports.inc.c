@@ -54,6 +54,64 @@ static bool source_import_module(SourceContext *ctx, AstNode *node, const char *
     *module=(uint32_t)target;
     return true;
 }
+/* HIR decides the binding once. Retain literal ordinals, never pointers
+ * into a resizable literal or declaration vector. */
+static bool source_type_binding(SourceContext *ctx,AstNode *node,uint32_t from,
+    const SourceName *target,uint32_t role,const char *name,const char *selector,
+    uint32_t upstream,uint32_t *ordinal) {
+    uint32_t family=target->kind==SOURCE_INTERFACE?XR_XIR_BIND_INTERFACE:XR_XIR_BIND_NOMINAL;
+    XrXirTypeBindings *table=&ctx->type_bindings[family];
+    XrXirTypeBinding row={ctx->module,from,target->module,target->index,role,0,0,upstream};
+    if (table->count>=ctx->compile.limits.instructions)
+        return source_fail(ctx,node,XR_XIR_BUDGET,"type binding limit exceeded");
+    if (upstream>table->count)
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"missing upstream type spelling");
+    if (upstream) row.selector=table->rows[upstream-1].name;
+    else if (!source_literal_append(ctx,node,selector,source_text_size(ctx,selector),&row.selector)) return false;
+    if (name==selector) row.name=row.selector;
+    else if (!source_literal_append(ctx,node,name,source_text_size(ctx,name),&row.name)) return false;
+    XrXirTypeBinding *rows=source_query_append(ctx,table->rows,&table->count,
+        &ctx->type_binding_capacity[family],sizeof(*rows));
+    if (!rows) return false;
+    table->rows=rows;
+    rows[table->count-1]=row;
+    if (ordinal) *ordinal=table->count;
+    return true;
+}
+static bool source_select_reexport(SourceContext *ctx,SourceName *binding,const char *selector) {
+    uint32_t upstream=0;
+    SourceName *target=xr_hir_items_reexport(ctx->items,binding->module,selector,&upstream);
+    if (!target) return true;
+    return source_type_binding(ctx,binding->node,binding->module,target,
+        binding->kind==SOURCE_MODULE?XR_XIR_TYPE_QUALIFY:XR_XIR_TYPE_SELECT,
+        binding->name,selector,upstream,NULL);
+}
+static bool source_type_imports(SourceContext *ctx) {
+    for (uint32_t m=0;m<ctx->module_count;++m) {
+        if (!source_request_poll(ctx,NULL)) return false;
+        ctx->module=m;
+        for (SourceName *p=ctx->names[m];p;p=p->next) {
+            if (!source_request_poll(ctx,p->node)) return false;
+            if (p->kind!=SOURCE_IMPORT && p->kind!=SOURCE_MODULE) continue;
+            if (p->module>=ctx->module_count)
+                return source_fail(ctx,p->node,XR_XIR_BAD_STRUCTURE,"invalid import module");
+            if (!ctx->reexports[p->module]) continue;
+            if (p->kind==SOURCE_IMPORT) {
+                if (!source_select_reexport(ctx,p,p->imported)) return false;
+                continue;
+            }
+            for (SourceReexport *entry=ctx->reexports[p->module];entry;entry=entry->next) {
+                const ExportStmtNode *decl=&entry->node->as.export_stmt;
+                for (int i=0;i<decl->reexport_count;++i) {
+                    const ReexportMember *member=&decl->reexport_members[i];
+                    if (!source_request_poll(ctx,p->node) ||
+                        !source_select_reexport(ctx,p,member->alias?member->alias:member->name)) return false;
+                }
+            }
+        }
+    }
+    return true;
+}
 /* Topological order makes each alias a direct borrow of the canonical item,
  * even across multiple facades. No lexical names or graph edges are added. */
 static bool source_bind_reexports(SourceContext *ctx) {
@@ -78,14 +136,18 @@ static bool source_bind_reexports(SourceContext *ctx) {
                 if (!source_request_poll(ctx,node)) return false;
                 const char *name=decl->reexport_members[i].name;
                 SourceName *target=find_name(ctx,ctx->names[from],name);
-                if (!target) target=xr_hir_items_reexport(ctx->items,from,name);
+                uint32_t upstream=0,ordinal=0;
+                const char *alias=decl->reexport_members[i].alias;
+                if (!target) target=xr_hir_items_reexport(ctx->items,from,name,&upstream);
                 if (!target || (target->kind!=SOURCE_NOMINAL && target->kind!=SOURCE_INTERFACE) ||
                     !source_declaration_exported(ctx,target) || !target->hir_item ||
-                    !xr_hir_items_bind_reexport(ctx->items,entry->items[i],target->hir_item-1))
+                    !source_type_binding(ctx,node,from,target,XR_XIR_TYPE_FORWARD,alias?alias:name,name,upstream,&ordinal) ||
+                    !xr_hir_items_bind_reexport(ctx->items,entry->items[i],target->hir_item-1,ordinal))
                     return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"re-export requires an exported nominal type");
             }
         }
     }
+    if (!source_type_imports(ctx)) return false;
     ctx->module=previous;
     return true;
 }

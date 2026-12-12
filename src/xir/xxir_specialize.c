@@ -683,6 +683,8 @@ static bool spec_declarations(SpecContext *c, XrXirDeclarations *result) {
     if (!source) return true;
     *result = *source;
     result->implementations = NULL;
+    /* Interface declarations and their import rights end at specialization. */
+    result->type_bindings[XR_XIR_BIND_INTERFACE]=(XrXirTypeBindings){0};
     result->hashable_witnesses=c->hashable_witnesses;
     result->hashable_witness_count=c->hashable_witness_count;
     XrXirSourceModule *modules = spec_alloc(c, source->module_count, sizeof(*modules));

@@ -594,11 +594,30 @@ static bool provenance_ordinary(ProvenanceMatch *c, uint32_t source, uint32_t ou
     return output < c->count && c->origins[output].function == source && !c->origins[output].argument_count;
 }
 
+static XrXirStatus provenance_metadata_step(ProvenanceMatch *c,uint64_t *steps) {
+    if(!*steps)return XR_XIR_BUDGET;
+    --*steps;return xir_receive_poll(c->control);
+}
+
 static XrXirStatus provenance_declarations(ProvenanceMatch *c) {
     const XrXirDeclarations *a = c->source->declarations, *b = c->destination->declarations;
     if (!a) return XR_XIR_OK;
     if (b->implementations || (c->destination->types && c->destination->types->interfaces))
         return XR_XIR_BAD_STRUCTURE;
+    const XrXirTypeBindings *source_bindings=&a->type_bindings[XR_XIR_BIND_NOMINAL];
+    const XrXirTypeBindings *dest_bindings=&b->type_bindings[XR_XIR_BIND_NOMINAL];
+    if (b->type_bindings[XR_XIR_BIND_INTERFACE].count || b->type_bindings[XR_XIR_BIND_INTERFACE].rows ||
+        source_bindings->count!=dest_bindings->count || (source_bindings->count &&
+            (!source_bindings->rows || !dest_bindings->rows))) return XR_XIR_BAD_STRUCTURE;
+    uint64_t steps=c->remaining->limits.instructions;
+    for (uint32_t i=0;i<source_bindings->count;++i) {
+        XrXirStatus step=provenance_metadata_step(c,&steps);
+        if (step!=XR_XIR_OK) return step;
+        const XrXirTypeBinding *x=&source_bindings->rows[i], *y=&dest_bindings->rows[i];
+        if (x->module!=y->module || x->from!=y->from || x->owner!=y->owner || x->declaration!=y->declaration ||
+            x->role!=y->role || x->name!=y->name || x->selector!=y->selector || x->upstream!=y->upstream)
+            return XR_XIR_BAD_STRUCTURE;
+    }
     if (a->module_count != b->module_count || a->literal_count != b->literal_count ||
         a->slot_count != b->slot_count || a->root_module != b->root_module ||
         !b->modules || (b->literal_count && !b->literals) || (b->slot_count && !b->slots) ||
@@ -721,17 +740,13 @@ static XrXirStatus provenance_origin_insert(ProvenanceMatch *c,uint32_t *index,u
 /* Signature/body correspondence and nominal catalogs are already independent
  * priors. A metadata edge must still select the Source's actual witness pair
  * with exactly the closed subject's substitutions before it can be reachable. */
-static XrXirStatus provenance_hashable_step(ProvenanceMatch *c,uint64_t *steps) {
-    if(!*steps)return XR_XIR_BUDGET;
-    --*steps;return xir_receive_poll(c->control);
-}
 static XrXirStatus provenance_hashable(ProvenanceMatch *c) {
     const XrXirDeclarations *from=c->source->declarations,*to=c->destination->declarations;
     if(!to || !to->hashable_witness_count)return XR_XIR_OK;
     if(!from || !from->hashable_witnesses)return XR_XIR_BAD_STRUCTURE;
     uint64_t steps=c->remaining->limits.instructions;
     for(uint32_t i=0;i<to->hashable_witness_count;++i) {
-        XrXirStatus step=provenance_hashable_step(c,&steps);if(step!=XR_XIR_OK)return step;
+        XrXirStatus step=provenance_metadata_step(c,&steps);if(step!=XR_XIR_OK)return step;
         const XrXirHashableWitness *row=&to->hashable_witnesses[i];
         const XrXirTypeNode *node=xr_xir_type_node(c->destination->types,row->nominal_type);
         if(!node || node->kind!=XR_XIR_TYPE_NOMINAL || node->parameter_span ||
@@ -739,14 +754,14 @@ static XrXirStatus provenance_hashable(ProvenanceMatch *c) {
         const XrXirOrigin *equals=&c->origins[row->equals_function],*hash=&c->origins[row->hash_function];
         uint32_t lo=0,hi=from->hashable_witness_count;
         while(lo<hi) {
-            step=provenance_hashable_step(c,&steps);if(step!=XR_XIR_OK)return step;
+            step=provenance_metadata_step(c,&steps);if(step!=XR_XIR_OK)return step;
             uint32_t mid=lo+(hi-lo)/2;
             const XrXirTypeNode *n=xr_xir_type_node(c->source->types,from->hashable_witnesses[mid].nominal_type);
             if(n->nominal.declaration<node->nominal.declaration)lo=mid+1;else hi=mid;
         }
         bool found=false;
         for(;lo<from->hashable_witness_count;++lo) {
-            step=provenance_hashable_step(c,&steps);if(step!=XR_XIR_OK)return step;
+            step=provenance_metadata_step(c,&steps);if(step!=XR_XIR_OK)return step;
             const XrXirHashableWitness *raw=&from->hashable_witnesses[lo];
             const XrXirTypeNode *n=xr_xir_type_node(c->source->types,raw->nominal_type);
             if(n->nominal.declaration!=node->nominal.declaration)break;
@@ -754,7 +769,7 @@ static XrXirStatus provenance_hashable(ProvenanceMatch *c) {
             uint32_t count=n->parameter_span?node->nominal.argument_count:0;
             if(equals->argument_count!=count || hash->argument_count!=count)return XR_XIR_BAD_STRUCTURE;
             for(uint32_t a=0;a<count;++a) {
-                step=provenance_hashable_step(c,&steps);if(step!=XR_XIR_OK)return step;
+                step=provenance_metadata_step(c,&steps);if(step!=XR_XIR_OK)return step;
                 if(equals->arguments[a]!=node->nominal.arguments[a] || hash->arguments[a]!=node->nominal.arguments[a])
                     return XR_XIR_BAD_STRUCTURE;
             }
@@ -809,7 +824,7 @@ static XrXirStatus provenance_reachable(ProvenanceMatch *c) {
         const XrXirDeclarations *d=c->destination->declarations;
         uint64_t steps=c->remaining->limits.instructions;
         for(uint32_t i=0;i<d->hashable_witness_count;++i) {
-            status=provenance_hashable_step(c,&steps);if(status!=XR_XIR_OK)goto done;
+            status=provenance_metadata_step(c,&steps);if(status!=XR_XIR_OK)goto done;
             uint32_t targets[2]={d->hashable_witnesses[i].equals_function,d->hashable_witnesses[i].hash_function};
             for(uint32_t a=0;a<2;++a) {
                 uint32_t target=targets[a];

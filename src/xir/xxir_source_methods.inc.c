@@ -131,12 +131,13 @@ static bool source_class_method_reference(SourceContext *ctx,AstNode *node,Sourc
             .args={receiver.id},.immediate=method->index},value);
 }
 /* A nominal declaration owns its methods. Reaching one from another module
- * requires that module's ordinary import, and a type its module does not
+ * requires a direct import or the exact named type binding. A type its module does not
  * export is reachable only inside that module's scope. Report the miss where
  * the source names the method; otherwise it surfaces later as a
  * constructed-module failure without a source position. */
 static bool source_nominal_declaration_imported(SourceContext *ctx, AstNode *node,
-    const XrXirNominalDeclaration *declaration, const char *missing_import, const char *not_exported) {
+    uint32_t ordinal, const char *missing_import, const char *not_exported) {
+    const XrXirNominalDeclaration *declaration=&ctx->nominals.declarations[ordinal];
     uint32_t declaring = UINT32_MAX;
     for (uint32_t m = 0; m < ctx->module_count; ++m)
         if (ctx->modules[m].name_length == declaration->module.length &&
@@ -150,7 +151,7 @@ static bool source_nominal_declaration_imported(SourceContext *ctx, AstNode *nod
     (void)source_module_view(ctx, &declarations);
     if (!declaration->exported && !xr_xir_module_same_scope(&declarations, caller, declaring))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, not_exported);
-    if (!xr_xir_module_imports(&declarations, caller, declaring))
+    if (!xr_xir_imports_type(&declarations,caller,declaring,XR_XIR_BIND_NOMINAL,ordinal))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, missing_import);
     return true;
 }
@@ -163,13 +164,13 @@ static bool source_method_receiver_imported(SourceContext *ctx, AstNode *node, X
     if (!receiver || receiver->kind != XR_XIR_TYPE_NOMINAL || !ctx->nominals.declarations ||
         receiver->nominal.declaration >= ctx->nominals.count) return true;
     if (!source_nominal_declaration_imported(ctx, node,
-            &ctx->nominals.declarations[receiver->nominal.declaration],
+            receiver->nominal.declaration,
             "method requires importing the module that declares its receiver type",
             "method receiver type is not exported from its declaring module")) return false;
     if (!method || !method->nominal_owner || method->nominal_owner > ctx->nominals.count ||
         method->nominal_owner - 1 == receiver->nominal.declaration) return true;
     return source_nominal_declaration_imported(ctx, node,
-        &ctx->nominals.declarations[method->nominal_owner - 1],
+        method->nominal_owner - 1,
         "method requires importing the module that declares it",
         "method owner type is not exported from its declaring module");
 }

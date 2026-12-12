@@ -381,7 +381,8 @@ static XrXirModule source_module_view(SourceContext *ctx, XrXirDeclarations *dec
         ctx->linkage_kind == XR_XIR_LIBRARY ? UINT32_MAX : (uint32_t)ctx->graph->entry_index,
         ctx->linkage_kind == XR_XIR_LIBRARY ? UINT32_MAX : ctx->entry_function,
         ctx->implementations.count ? &ctx->implementations : NULL,ctx->map_literals,ctx->map_literal_count,
-        ctx->parameter_names,ctx->parameter_name_count,ctx->hashable_witnesses,ctx->hashable_witness_count};
+        ctx->parameter_names,ctx->parameter_name_count,ctx->hashable_witnesses,ctx->hashable_witness_count,
+        {ctx->type_bindings[XR_XIR_BIND_NOMINAL],ctx->type_bindings[XR_XIR_BIND_INTERFACE]}};
     return (XrXirModule){XR_XIR_BUILT,ctx->functions,ctx->function_count,declarations,
         ctx->has_generics ? ctx->generics : NULL,
         ctx->types.count || ctx->types.nominals || ctx->types.interfaces ? &ctx->types : NULL,ctx->effect_evidence,ctx->linkage_kind,
@@ -1230,17 +1231,8 @@ static bool source_declaration_exported(SourceContext *ctx, const SourceName *na
 }
 static SourceName *imported_declaration(SourceContext *ctx, SourceName *symbol, const char *name) {
     SourceName *target = find_name(ctx, ctx->names[symbol->module], name);
-    if (!target && ctx->reexports) {
-        target=xr_hir_items_reexport(ctx->items,symbol->module,name);
-        if (target) {
-            XrXirDeclarations declarations={.modules=ctx->modules,.module_count=ctx->module_count};
-            if (ctx->module>=ctx->module_count || target->module>=ctx->module_count ||
-                !xr_xir_module_imports(&declarations,ctx->module,target->module)) {
-                source_fail(ctx,symbol->node,XR_XIR_UNSUPPORTED,"re-export requires a direct dependency on the type owner");
-                return NULL;
-            }
-        }
-    }
+    if (!target && ctx->reexports)
+        target=xr_hir_items_reexport(ctx->items,symbol->module,name,NULL);
     if (!source_declaration_exported(ctx, target)) {
         source_fail(ctx, symbol->node, XR_XIR_BAD_STRUCTURE, "import requires an exported declaration"); return NULL;
     }

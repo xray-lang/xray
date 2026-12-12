@@ -29,7 +29,7 @@ static XrXirStatus interface_parent_access(const XrXirModule *module,
     if (owner != parent_owner) {
         if (!parent->exported && !xr_xir_module_same_scope(scope, owner, parent_owner)) return XR_XIR_BAD_TYPE;
 
-        if (!xr_xir_module_imports(scope, owner, parent_owner)) return XR_XIR_BAD_TYPE;
+        if (!xr_xir_imports_type(scope,owner,parent_owner,XR_XIR_BIND_INTERFACE,application->declaration)) return XR_XIR_BAD_TYPE;
     }
     for (uint32_t a = 0; a < application->argument_count; ++a) {
 

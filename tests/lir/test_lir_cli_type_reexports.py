@@ -38,11 +38,19 @@ def main():
 
         exercise(root / "tests/diff/cases/semantics/stdlib/simd_intrinsic_identity_alias.xr",
                  b"OK simd intrinsic identity alias\n")
+        (work / "vectors.xr").write_bytes(b'export { U32x4 as Words } from simd\n')
+        entry = work / "vectors_only.xr"
+        entry.write_bytes(b'import { Words as Alias } from "./vectors"\n'
+                          b"var x=Alias.splat(23).bitXor(Alias.splat(21))\n"
+                          b"print(x.extract(0))\n")
+        exercise(entry, b"2\n")
         (work / "owner.xr").write_bytes(
             b"export struct Box { value:i64 init(v:i64){this.value=v} }\n"
             b"struct Private { value:i64 }\nexport struct Other { value:i64 }\n"
             b"export enum Marker { Some, Other }\n"
-            b"export class Cell { value:i64 init(v:i64){this.value=v} }\n"
+            b"export class Cell { value:i64 init(v:i64){this.value=v} "
+            b"private hidden()->i64{return this.value} read()->i64{return this.hidden()} }\n"
+            b"export fn secret()->i64{return 42}\n"
             b"export interface Drawable { area()->i64 }\n")
         (work / "bridge.xr").write_bytes(b'export { Public as Second } from "./facade"\n')
         facade = work / "facade.xr"
@@ -64,9 +72,26 @@ def main():
                           b"print(readCell(Ref(10)))\nprint(matches(Tag.Some))\nprint(Tile().area())\n")
         exercise(entry, b"7\n9\n10\ntrue\n11\n")
 
+        # No direct dependency on owner.xr. Neither the original spelling
+        # nor a different facade spelling may escape through bridge.xr.
+        entry = work / "indirect.xr"
+        entry.write_bytes(b'import { Second as Local } from "./bridge"\n'
+                          b'import "./bridge" as api\n'
+                          b'import { Tag, Ref, Surface } from "./facade"\n'
+                          b"class Shape implements Surface { area()->i64{return 11} }\n"
+                          b"fn read(v: Local)->i64{return v.value}\n"
+                          b"print(read(api.Second(8)))\nprint(Ref(10).read())\n"
+                          b"print(Tag.Some==Tag.Other)\nprint(Shape().area())\n")
+        exercise(entry, b"8\n10\nfalse\n11\n")
+
         entry = work / "negative.xr"
         for source, declarations, diagnostic in (
-            (indirect, alias, b"direct dependency on the type owner"),
+            (b'import {Box} from "./bridge"\n', alias, b"import requires an exported declaration"),
+            (b'import {Public} from "./bridge"\n', alias, b"import requires an exported declaration"),
+            (b'import "./bridge" as f\nprint(f.secret())\n', alias, b"import requires an exported declaration"),
+            (b'import {Other} from "./facade"\n', alias, b"import requires an exported declaration"),
+            (b'import {Ref} from "./facade"\nprint(Ref(1).hidden())\n',
+             b'export { Cell as Ref } from "./owner"\n', b"method requires its declaration owner"),
             (direct + indirect, alias + alias, b"duplicate declaration name"),
             (direct + indirect, alias + b"export struct Public { b:i64 }\n", b"duplicate declaration name"),
             (direct + indirect + indirect, alias, b"duplicate declaration name"),

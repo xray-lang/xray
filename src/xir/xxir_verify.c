@@ -313,7 +313,7 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
                 d->functions[caller_id].nominal_owner != d->functions[op->immediate].nominal_owner) ||
             (uint32_t) op->immediate == d->modules[callee_module].initializer)
             return XR_XIR_BAD_STRUCTURE;
-        bool imported = xr_xir_module_imports(d, caller_module, callee_module);
+        bool imported = xr_xir_imports_callee(d,caller_module,&d->functions[op->immediate]);
         bool private_call = !xr_xir_module_same_scope(d,caller_module,callee_module) &&
             !d->functions[op->immediate].exported && !materializer;
         if (!imported || private_call) {

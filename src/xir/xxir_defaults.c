@@ -170,7 +170,7 @@ XR_FUNC XrXirStatus xir_compile_default_call_verify(const XrXirCompileContext *c
     const XrXirFunctionIdentity *f=&d->functions[a->owner],*c=&d->functions[caller];
 
     if ((f->member_access && c->nominal_owner!=f->nominal_owner) ||
-        !xr_xir_module_imports(d,c->module,f->module) || (!xr_xir_module_same_scope(d,c->module,f->module) && !f->exported))
+        !xr_xir_imports_callee(d,c->module,f) || (!xr_xir_module_same_scope(d,c->module,f->module) && !f->exported))
         return XR_XIR_BAD_STRUCTURE;
     XrXirInstruction call=*op; call.immediate=a->owner;
     s=xir_compile_generic_call_with_reader(b, m, construction, caller, &call, control);

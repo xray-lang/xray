@@ -23,8 +23,8 @@ XR_FUNC XrCompileResourceStatus xr_hir_items_claim(XrHirItems *,const XrHirItemS
 XR_FUNC bool xr_hir_items_find(const XrHirItems *,uint32_t,uint32_t,const char *,uint32_t *);
 /* A named re-export reserves a public spelling without creating a lexical
  * binding or a second owner for the original declaration. */
-XR_FUNC bool xr_hir_items_bind_reexport(XrHirItems *,uint32_t,uint32_t);
-XR_FUNC void *xr_hir_items_reexport(const XrHirItems *,uint32_t,const char *);
+XR_FUNC bool xr_hir_items_bind_reexport(XrHirItems *,uint32_t,uint32_t,uint32_t);
+XR_FUNC void *xr_hir_items_reexport(const XrHirItems *,uint32_t,const char *,uint32_t *);
 /* Methods and private parameter scopes each have one AST-keyed parameter owner. */
 XR_FUNC bool xr_hir_items_find_scope(const XrHirItems *,uint32_t,uint32_t,uint32_t *);
 XR_FUNC bool xr_hir_items_named_function(const XrHirItems *,uint32_t,uint32_t);

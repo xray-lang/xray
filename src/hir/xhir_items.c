@@ -6,7 +6,9 @@
 #include <string.h>
 typedef struct HirItem {
     char *name;
-    uint32_t module,parent,node,name_next,binding_next;
+    uint32_t module,parent,node,name_next;
+    /* Only an original declaration participates in the binding index. */
+    union { uint32_t binding_next; uint32_t reexport_row; };
     int line,column;
     XrHirItemKind kind;
     void *binding;
@@ -244,18 +246,21 @@ bool xr_hir_items_find(const XrHirItems *h,uint32_t module,uint32_t parent,const
     *out=item;
     return true;
 }
-bool xr_hir_items_bind_reexport(XrHirItems *h,uint32_t item,uint32_t source) {
-    if (!h || item>=h->count || source>=h->count || h->items[item].kind!=XR_HIR_ITEM_REEXPORT ||
+bool xr_hir_items_bind_reexport(XrHirItems *h,uint32_t item,uint32_t source,uint32_t row) {
+    if (!h || !row || item>=h->count || source>=h->count || h->items[item].kind!=XR_HIR_ITEM_REEXPORT ||
         h->items[item].binding || h->items[source].kind!=XR_HIR_ITEM_DECLARATION ||
         h->items[source].parent || h->items[source].module==h->items[item].module || !h->items[source].binding)
         return false;
+    h->items[item].reexport_row=row;
     h->items[item].binding=h->items[source].binding;
     return true;
 }
-void *xr_hir_items_reexport(const XrHirItems *h,uint32_t module,const char *name) {
+void *xr_hir_items_reexport(const XrHirItems *h,uint32_t module,const char *name,uint32_t *row) {
     uint32_t item;
-    return hir_item_lookup(h,module,0,name,&item) && h->items[item].kind==XR_HIR_ITEM_REEXPORT ?
-        h->items[item].binding : NULL;
+    if (!hir_item_lookup(h,module,0,name,&item) || h->items[item].kind!=XR_HIR_ITEM_REEXPORT ||
+        !h->items[item].binding) return NULL;
+    if (row) *row=h->items[item].reexport_row;
+    return h->items[item].binding;
 }
 bool xr_hir_items_find_scope(const XrHirItems *h,uint32_t module,uint32_t node,uint32_t *out) {
     if(!h||!node||!out||!h->scope_capacity)return false;

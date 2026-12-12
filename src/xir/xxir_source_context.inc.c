@@ -147,6 +147,8 @@ typedef struct SourceContext {
     uint32_t imported_parameter_owner_count;
     SourceName **names, *locals, *scope;
     SourceReexport **reexports;
+    XrXirTypeBindings type_bindings[XR_XIR_BIND_FAMILIES];
+    uint32_t type_binding_capacity[XR_XIR_BIND_FAMILIES];
     AstNode *recursive_initializer;
     AstNode *binding_site;
     uint32_t constant_initializer_owner; /* Function ordinal + 1, during a constant-form initializer. */
