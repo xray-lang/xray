@@ -171,11 +171,11 @@ static XrOsIoStatus owned_file_sync_open_error(DWORD error) {
 
 /* A console read waits for input. A pipe read waits for a peer unless bytes
  * are already there. Opening a pipe never waits: a busy pipe refuses. */
-static XrOsBlockingWait owned_file_read_wait(const OwnedFileState *file) {
-    if (file->type == FILE_TYPE_CHAR) return XR_OS_WAIT_PEER;
-    if (file->type != FILE_TYPE_PIPE) return XR_OS_WAIT_STORAGE;
+static XrOsBlockingWait owned_file_read_wait(HANDLE handle, DWORD type) {
+    if (type == FILE_TYPE_CHAR) return XR_OS_WAIT_PEER;
+    if (type != FILE_TYPE_PIPE) return XR_OS_WAIT_STORAGE;
     DWORD available = 0;
-    return PeekNamedPipe(file->handle, NULL, 0, NULL, &available, NULL) && available ?
+    return PeekNamedPipe(handle, NULL, 0, NULL, &available, NULL) && available ?
         XR_OS_WAIT_STORAGE : XR_OS_WAIT_PEER;
 }
 
@@ -245,7 +245,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_read_observed(XrOsFileOwner *owner, uint8_t *
     DWORD requested = owned_file_transfer_length(capacity);
     DWORD count = 0;
     owner->busy = true;
-    if (observer) observer->begin(observer->context, owned_file_read_wait(file));
+    if (observer) observer->begin(observer->context, owned_file_read_wait(handle, file->type));
     BOOL okay = ReadFile(handle, bytes, requested, &count, NULL);
     DWORD error = okay ? ERROR_SUCCESS : GetLastError();
     if (observer) observer->end(observer->context);
@@ -293,6 +293,43 @@ XR_FUNC XrOsIoStatus xr_os_io_file_write_sync(XrOsFileOwner *owner, const uint8_
     size_t length, size_t *written) {
     return xr_os_io_file_write_observed(owner, bytes, length, written, NULL);
 }
+
+/* Borrow the same Win32 handles as native print. CRT text-mode input
+ * would fold CRLF and stop at Ctrl-Z, and fread can wait for a full buffer. */
+static XrOsIoStatus standard_stream_transfer(int stream, uint8_t *input, const uint8_t *output,
+    size_t length, size_t *actual, const XrOsBlockingObserver *observer) {
+    HANDLE handle = GetStdHandle(stream == 0 ? STD_INPUT_HANDLE :
+        stream == 1 ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
+    if (!handle || handle == INVALID_HANDLE_VALUE) return XR_OS_IO_IO;
+    DWORD requested = owned_file_transfer_length(length), count = 0;
+    /* A write-only pipe cannot be probed with PeekNamedPipe. Use the
+     * ordinary observed file-write hint until a wait is established. */
+    if (observer) observer->begin(observer->context,
+        input ? owned_file_read_wait(handle, GetFileType(handle)) : XR_OS_WAIT_STORAGE);
+    BOOL okay = input ? ReadFile(handle, input, requested, &count, NULL) :
+        WriteFile(handle, output, requested, &count, NULL);
+    DWORD error = okay ? ERROR_SUCCESS : GetLastError();
+    if (observer) observer->end(observer->context);
+    XrOsFileProgress result = owned_file_handle_result(okay, count, error, input != NULL);
+    if (result.status != XR_OS_IO_OK) return result.status;
+    if (!result.success) return XR_OS_IO_IO;
+    *actual = result.count;
+    return XR_OS_IO_OK;
+}
+
+static XrOsIoStatus standard_stream_flush(int stream, const XrOsBlockingObserver *observer) {
+    HANDLE handle = GetStdHandle(stream == 1 ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
+    if (!handle || handle == INVALID_HANDLE_VALUE) return XR_OS_IO_IO;
+    if (observer) observer->begin(observer->context, XR_OS_WAIT_STORAGE);
+    (void)_set_doserrno(0);
+    int result = fflush(stream == 1 ? stdout : stderr);
+    unsigned long error = 0;
+    if (result) (void)_get_doserrno(&error);
+    if (observer) observer->end(observer->context);
+    return result ? owned_file_error(error) : XR_OS_IO_OK;
+}
+
+#include "../file_standard.inc.c"
 
 XR_FUNC XrOsIoStatus xr_os_io_file_close_sync(XrOsFileOwner *owner, bool *closed) {
     if (!owner || owner->busy || !closed) return XR_OS_IO_BAD_ARGUMENT;
