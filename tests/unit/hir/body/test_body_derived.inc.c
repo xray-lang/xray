@@ -38,7 +38,7 @@ static DerivedProbe derived_attempt(const XrXirCompileContext *compile,size_t po
     static const char source[]="class Leaf extends Mid{flag:bool=true}\n"
         "class Mid extends Base{items:Array<i64>=[7,8]}\n"
         "class Base{value:string=\"base-owned-value\"}\n"
-        "const instance=Leaf()\n";
+        "const instance=Leaf()\nconst view:Base?=instance\n";
     DerivedProbe probe={.cancel_at=cancel_at};
     XrCompileRequestOptions options={.cancel_poll=derived_cancel,.cancel_context=&probe};
     XrCompileRequestControl control={0};

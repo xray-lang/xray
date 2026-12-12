@@ -1,0 +1,36 @@
+class Root {
+    n:i64=3
+    read()->i64{return this.n}
+}
+class Mid extends Root {marker:string="marker"}
+class Leaf extends Mid {
+    items:Array<i64>=[5]
+    override read()->i64{return this.n+this.items[0]}
+}
+struct Holder {value:Root?}
+var calls=0
+fn leaf()->Leaf {calls+=1;return Leaf()}
+fn read(v:Root?)->i64{return v?.n ?? -1}
+fn get()->Root? {return leaf()}
+fn pair()->(Root?,i64){return (leaf(),17)}
+fn choose(flag:bool)->Root? {return flag?leaf():null}
+
+const stored:Root?=leaf()
+print(read(stored),calls)
+fn checkViews(){
+    var item=leaf()
+    const view:Root?=item
+    item.n=8
+    print(view?.n,view!.read(),calls)
+    var other:Root?=null
+    other=leaf()
+    print(read(other),calls)
+    print(read(leaf()),calls)
+    print(read(get()),calls)
+    print(read(choose(false)),calls,read(choose(true)),calls)
+    const box=Holder{value:leaf()}
+    print(read(box.value),calls)
+    var (first,second)=pair()
+    print(read(first),second,calls)
+}
+checkViews()

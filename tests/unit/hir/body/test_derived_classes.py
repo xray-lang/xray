@@ -40,6 +40,33 @@ def main():
             exercise(oop / f"{name}.xr", (oop / f"{name}.xr.expected").read_bytes())
         exercise(oop / "override_checked_valid.xr", b"auto-override-ok\n")
 
+        # The original also uses a recursive Node layout. Its entire source
+        # must pass type checking. Exercise the conversion independently on
+        # both execution paths without relaxing any layout proof.
+        invoke([cli, "check", oop / "optional_chain_class_field.xr"], b"")
+        exercise(Path(__file__).with_name("nullable_ancestor.xr"),
+                 b"3 1\n8 13 2\n3 3\n3 4\n3 5\n-1 5 3 6\n3 7\n3 17 8\n")
+        hierarchy = (b'class Root{n:i64=1}\nclass Leaf extends Root{}\n'
+                     b'class Peer{n:i64=1}\n')
+        for name, expression in {
+            "other": b'var bad:Root?=Peer()',
+            "down": b'var bad:Leaf?=Root()',
+            "nested": b'var bad:Root??=Leaf()',
+            "wrapped": b'fn bad(x:Leaf?)->Root?{return x}',
+            "numbers": b'var x:i8=3\nvar bad:i64?=x',
+            "arrays": b'var list:Array<Leaf>=[Leaf()]\nvar bad:Array<Root>?=list',
+        }.items():
+            source = work / f"{name}.xr"
+            source.write_bytes(hierarchy + expression + b'\n')
+            exercise(source, denial=b'expression cannot satisfy its declared type')
+        source = work / "moving.xr"
+        source.write_bytes(hierarchy + b'fn bad(){var x=Leaf()\nvar y:Root?=move x}\n')
+        exercise(source, denial=b'move conversion has no owned transfer recipe')
+        source = work / "interface.xr"
+        source.write_bytes(b'interface Marker{bit()->i64}\nclass Leaf implements Marker{bit()->i64{return 1}}\n'
+                           b'var bad:Marker?=Leaf()\n')
+        exercise(source, denial=b'name does not resolve to an admitted nominal type')
+
         # Two children must reuse the same stage and a fresh set of owned
         # fields per instance. The inherited Record has no implicit zero value.
         parent = work / "owner.xr"

@@ -124,6 +124,43 @@ static void controls(void) {
     context.control=NULL;CHECK(xr_hir_conversion_check(&context,&input,&node,&reason)==XR_XIR_OK);
     xr_compile_resources_release(owner.resources);
 }
+static void nullable_ancestor(void) {
+    XrXirCompileContext owner=context_new();
+    const XrXirType base=XR_XIR_CONSTRUCTED_TYPE_BASE,mid=(XrXirType)(base+1),leaf=(XrXirType)(base+2);
+    const XrXirType peer=(XrXirType)(base+3),optional=(XrXirType)(base+4);
+    const XrXirType nested=(XrXirType)(base+5),child_optional=(XrXirType)(base+6);
+    const XrXirNominalDeclaration declarations[]={
+        {.kind=XR_XIR_NOMINAL_CLASS},{.kind=XR_XIR_NOMINAL_CLASS,.parent=1},
+        {.kind=XR_XIR_NOMINAL_CLASS,.parent=2},{.kind=XR_XIR_NOMINAL_CLASS}};
+    const XrXirNominalTable nominals={.declarations=declarations,.count=4};
+    const XrXirTypeNode nodes[]={
+        {.kind=XR_XIR_TYPE_NOMINAL,.nominal={.declaration=0}},
+        {.kind=XR_XIR_TYPE_NOMINAL,.nominal={.declaration=1}},
+        {.kind=XR_XIR_TYPE_NOMINAL,.nominal={.declaration=2}},
+        {.kind=XR_XIR_TYPE_NOMINAL,.nominal={.declaration=3}},
+        {.kind=XR_XIR_TYPE_NULLABLE,.element=base},
+        {.kind=XR_XIR_TYPE_NULLABLE,.element=optional},
+        {.kind=XR_XIR_TYPE_NULLABLE,.element=leaf}};
+    XrXirTypes types={.nodes=nodes,.count=7,.nominals=&nominals};
+    XrHirConversionContext context={.compile=&owner,.types=&types};
+    XrHirConversion node=checked(&context,leaf,optional,false,false,XR_XIR_OK);
+    CHECK(node.kind==XR_HIR_CONVERSION_NULLABLE && node.source==leaf && node.target==optional &&
+        node.declared_bound==base && !node.copy_nullable_element && node.root==XR_HIR_CONVERSION_ROOT_NONE);
+    node=checked(&context,mid,optional,true,false,XR_XIR_OK);
+    CHECK(node.kind==XR_HIR_CONVERSION_NULLABLE && node.declared_bound==base);
+    node=checked(&context,base,optional,false,false,XR_XIR_OK);
+    CHECK(node.kind==XR_HIR_CONVERSION_NULLABLE && node.source==node.declared_bound);
+    (void)checked(&context,peer,optional,false,false,XR_XIR_BAD_TYPE);
+    (void)checked(&context,base,child_optional,false,false,XR_XIR_BAD_TYPE);
+    (void)checked(&context,leaf,nested,false,false,XR_XIR_BAD_TYPE);
+    (void)checked(&context,child_optional,optional,false,false,XR_XIR_BAD_TYPE);
+    XrHirConversionInput input={.actual=leaf,.expected=optional,.has_expected=true,.move_expression=true};
+    XrHirConversion saved=node;
+    CHECK(xr_hir_conversion_check(&context,&input,&node,NULL)==XR_XIR_UNSUPPORTED && !memcmp(&node,&saved,sizeof(node)));
+    input.expected=base;
+    CHECK(xr_hir_conversion_check(&context,&input,&node,NULL)==XR_XIR_UNSUPPORTED && !memcmp(&node,&saved,sizeof(node)));
+    xr_compile_resources_release(owner.resources);
+}
 static void closed_interface(void) {
     XrXirCompileContext owner=context_new();
     const XrXirType a=XR_XIR_CONSTRUCTED_TYPE_BASE,b=(XrXirType)(a+1),view_type=(XrXirType)(a+2);
@@ -187,6 +224,6 @@ static XrHirConversion retired_conversion(void) {
     return conversion;
 }
 int main(void) {
-    relations();open_result();controls();closed_interface();(void)retired_conversion();
+    relations();open_result();controls();closed_interface();nullable_ancestor();(void)retired_conversion();
     puts("Typed conversion HIR: complete contextual rules, preserved authority, controls and retired syntax to HIR PASS");return 0;
 }
