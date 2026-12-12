@@ -4,14 +4,14 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * file_temp_unix.c - Darwin exclusive temporary creation
+ * file_temp_unix.c - Darwin and Linux exclusive temporary creation
  */
 #include "../os_file_temp.h"
 #include "../../base/xio_policy.inc.h"
 
 XR_FUNC XrOsFileTempMode xr_os_io_temp_mode(bool directory) {
     (void)directory;
-#if defined(XR_OS_MACOS)
+#if defined(XR_OS_MACOS) || defined(XR_OS_LINUX)
     return XR_OS_TEMP_COMMIT_ON_CREATE;
 #else
     return XR_OS_TEMP_UNAVAILABLE;
@@ -24,7 +24,7 @@ static bool file_temp_request_valid(const XrOsFileTempRequest *request,
         request->root.text && io_policy_valid(request->policy);
 }
 
-#if defined(XR_OS_MACOS)
+#if defined(XR_OS_MACOS) || defined(XR_OS_LINUX)
 #include "../file_metadata_path.inc.h"
 #include "../os_random.h"
 #include <fcntl.h>
@@ -69,7 +69,7 @@ static void file_temp_leaf(char *name) {
     name[35] = 0;
 }
 
-/* The real file descriptor is consumed on Darwin even after a late close error. */
+/* The child descriptor is consumed even after a late close error. */
 static bool file_temp_create_at(int parent, const char *leaf, bool directory) {
     if (directory) return mkdirat(parent, leaf, 0700) == 0;
     int file = openat(parent, leaf, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
@@ -91,7 +91,13 @@ static XrOsIoStatus file_temp_commit(XrOsFileTempRequest *request, const char *r
     int parent = -1;
     if (!file_temp_current(request)) io.status = XR_OS_IO_CANCELLED;
     else {
+        /* Keep a directory reference without requiring read permission.
+         * Child creation checks search and write access on that directory. */
+#if defined(XR_OS_LINUX)
+        parent = open(root, O_PATH | O_DIRECTORY | O_CLOEXEC);
+#else
         parent = open(root, O_SEARCH | O_CLOEXEC);
+#endif
         if (parent < 0) io.status = file_temp_error(errno);
     }
     for (unsigned attempt = 0; parent >= 0 && attempt < 32; ++attempt) {
@@ -107,7 +113,7 @@ static XrOsIoStatus file_temp_commit(XrOsFileTempRequest *request, const char *r
         int error = errno;
         if (error != EEXIST) { io.status = file_temp_error(error); break; }
     }
-    /* Darwin consumes the descriptor even when close reports a late error.
+    /* Both platforms consume the descriptor even on a late close error.
      * After exclusive creation commits, retirement cannot change the result. */
     if (parent >= 0 && close(parent) != 0 && !*created)
         io_status(&io, io_errno_status(errno));
@@ -119,7 +125,7 @@ static XrOsIoStatus file_temp_commit(XrOsFileTempRequest *request, const char *r
 static XrOsIoStatus file_temp_create(const XrOsFileTempRequest *request,
     XrOsFileTempOwner *owner, bool *created, bool directory) {
     if (!file_temp_request_valid(request, owner, created)) return XR_OS_IO_BAD_ARGUMENT;
-#if defined(XR_OS_MACOS)
+#if defined(XR_OS_MACOS) || defined(XR_OS_LINUX)
     XrOsFileTempRequest work = *request;
     XrOsIoPolicy proxy = {&work, file_temp_allocate, file_temp_free};
     char *root = NULL;

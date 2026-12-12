@@ -45,6 +45,9 @@ def main():
     }[sys.argv[3]]
     with TemporaryDirectory(prefix="xray-stdlib-products-") as directory:
         work = Path(directory)
+        if sys.argv[3] == "temp":
+            # Multipart creates upload fixtures under io.tempDir().
+            env["TMPDIR"] = directory
         for name, stdout in expected.items():
             source = cases / (name + ".xr")
             if stdout is None:

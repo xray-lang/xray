@@ -262,16 +262,25 @@ int main(void) {
     if(passed)puts("file temp: real exclusive file/directory creation, prepared results and retained cleanup");
     return passed?0:1;
 }
-#elif defined(XR_OS_MACOS)
+#elif defined(XR_OS_MACOS) || defined(XR_OS_LINUX)
 static unsigned temp_create_calls, temp_close_calls, temp_polls_after_commit;
 static int temp_parent, temp_child;
 static bool temp_committed, temp_close_error, temp_zero_entropy, temp_child_cloexec;
 
-static int temp_mkdir_observed(int parent, const char *leaf, mode_t mode) {
-    ++temp_create_calls;
+static bool temp_check_parent(int parent) {
     temp_parent = parent;
     int flags = fcntl(parent, F_GETFD);
-    if (flags < 0 || !(flags & FD_CLOEXEC)) { errno = EINVAL; return -1; }
+    if (flags < 0 || !(flags & FD_CLOEXEC)) return false;
+#if defined(XR_OS_LINUX)
+    flags = fcntl(parent, F_GETFL);
+    if (flags < 0 || (flags & (O_PATH | O_DIRECTORY)) != (O_PATH | O_DIRECTORY)) return false;
+#endif
+    return true;
+}
+
+static int temp_mkdir_observed(int parent, const char *leaf, mode_t mode) {
+    ++temp_create_calls;
+    if (!temp_check_parent(parent)) { errno = EINVAL; return -1; }
     int result = mkdirat(parent, leaf, mode);
     if (!result) temp_committed = true;
     return result;
@@ -279,9 +288,7 @@ static int temp_mkdir_observed(int parent, const char *leaf, mode_t mode) {
 
 static int temp_openat_observed(int parent, const char *leaf, int flags, mode_t mode) {
     ++temp_create_calls;
-    temp_parent = parent;
-    int parent_flags = fcntl(parent, F_GETFD);
-    if (parent_flags < 0 || !(parent_flags & FD_CLOEXEC)) { errno = EINVAL; return -1; }
+    if (!temp_check_parent(parent)) { errno = EINVAL; return -1; }
     int result = openat(parent, leaf, flags, mode);
     if (result >= 0) {
         temp_child = result;
@@ -319,7 +326,7 @@ static bool temp_poll_observed(void *context) {
 #undef openat
 #undef mkdirat
 
-static int temp_darwin(const char *root, bool directory) {
+static int temp_exclusive(const char *root, bool directory) {
     reset_memory();
     temp_create_calls = temp_close_calls = temp_polls_after_commit = 0;
     temp_committed = temp_close_error = temp_zero_entropy = temp_child_cloexec = false;
@@ -377,9 +384,9 @@ int main(void) {
     if (!mkdtemp(root)) return 1;
     int length = snprintf(unicode, sizeof(unicode), "%s/\xe4\xb8\xad", root);
     if (length < 0 || (size_t)length >= sizeof(unicode) || mkdir(unicode, 0700)) return 1;
-    int passed = temp_darwin(unicode, true) && temp_darwin(unicode, false);
+    int passed = temp_exclusive(unicode, true) && temp_exclusive(unicode, false);
     if (rmdir(unicode) || rmdir(root)) passed = 0;
-    if (passed) puts("file temp: Darwin exclusive file and directory commits and pre-commit failures");
+    if (passed) puts("file temp: exclusive file and directory commits and pre-commit failures");
     return passed ? 0 : 1;
 }
 #else

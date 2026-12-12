@@ -478,7 +478,8 @@ set_tests_properties(test_lir_cli_sync_products PROPERTIES LABELS "lir;vm;native
 add_test(NAME test_lir_cli_stdlib_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" portable)
 set_tests_properties(test_lir_cli_stdlib_products PROPERTIES LABELS "lir;vm;native;stdlib" TIMEOUT 180)
-if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR
+   (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND XR_XIR_POSIX_SDK_ARCHITECTURE))
     add_test(NAME test_lir_cli_io_path_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
         $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" temp)
     set_tests_properties(test_lir_cli_io_path_products PROPERTIES LABELS "lir;vm;native;stdlib;host" TIMEOUT 90)

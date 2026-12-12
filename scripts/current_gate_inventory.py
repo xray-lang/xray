@@ -14,13 +14,13 @@ def gate_tests(content, system, machine, execution64):
     if any(not isinstance(name, str) or not name for name in names) or len(names) != len(set(names)):
         raise ValueError("Invalid or duplicate current gate name")
     selected = list(groups["common"])
+    x64 = machine in {"amd64", "x86_64"}
+    native_posix = execution64 and system in {"linux", "macos"} and (x64 or machine in {"arm64", "aarch64"})
     if execution64:
         selected.extend(groups["execution64"])
-        x64 = machine in {"amd64", "x86_64"}
-        if ((system == "windows" and x64) or
-                (system in {"linux", "macos"} and (x64 or machine in {"arm64", "aarch64"}))):
+        if (system == "windows" and x64) or native_posix:
             selected.extend(groups["native"])
-    if system in {"macos", "windows"}:
+    if system in {"macos", "windows"} or (system == "linux" and native_posix):
         selected.extend(groups["temporary_directory_hosts"])
     if system == "windows":
         selected.extend(groups["windows"])
