@@ -1,0 +1,14 @@
+final class Service {
+    static value() -> i64 { return 7 }
+}
+final class Item {
+    n: i64
+    init(n: i64) { this.n = n }
+    value() -> i64 { return this.n }
+}
+fn shadow(Service: Item?) -> i64 {
+    if (Service == null) { return -1 }
+    return Service.value()
+}
+const item = Item(42)
+print(Service.value(), shadow(item), shadow(null), item.value())

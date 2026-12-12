@@ -1,4 +1,15 @@
 {
+  "shadow_static_owner": {
+    "exit": 0,
+    "stdout": "7 42 -1 42\n",
+    "stderr": ""
+  },
+  "shadow_static_nonmethod": {
+    "source_error": ":5:20: error: integer member has no admitted value-operation contract"
+  },
+  "instance_through_type": {
+    "source_error": ":4:15: error: type-qualified access requires a static method"
+  },
   "catch_payload_scope": {
     "exit": 0,
     "stdout": "42\nmiss-1\nother-2\n42\n42\nmiss-1\nother-2\n42\ntrue\n",

@@ -1,0 +1,4 @@
+final class Counter {
+    count() -> i64 { return 7 }
+}
+print(Counter.count())

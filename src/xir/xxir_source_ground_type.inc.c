@@ -159,44 +159,43 @@ static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t 
         if (!source_pointer_namespace_type(ctx,member->as.member_access.object,&output->type)) return false;
         output->present=true;return true;
     }
-    if (call && member->as.member_access.object && member->as.member_access.object->type==AST_VARIABLE) {
-        SourceName *space=visible_name(ctx,member->as.member_access.object->as.variable.name);
-        if (space && space->kind==SOURCE_MODULE) {
-            if (source_mem_module(ctx,space->module) &&
+    AstNode *object=member->as.member_access.object;
+    bool named=object && object->type==AST_VARIABLE;
+    SourceName *binding=named ? visible_name(ctx,object->as.variable.name) : NULL;
+    if (ctx->diagnostic.status!=XR_XIR_OK) return false;
+    if (binding && binding->kind==SOURCE_MODULE) {
+        if (call) {
+            if (source_mem_module(ctx,binding->module) &&
                 source_text_same(ctx,node,member->as.member_access.name,"withSliceMut")) {
                 *output=(SourceExpectedType){true,XR_XIR_UNIT,false,false};return true;
             }
-            SourceName *target=imported_declaration(ctx,space,member->as.member_access.name);
+            SourceName *target=imported_declaration(ctx,binding,member->as.member_access.name);
             if (!target) return false;
             if (target->kind==SOURCE_FUNCTION && target->index<ctx->function_count &&
                 !ctx->generics[target->index].parameter_count)
                 *output=(SourceExpectedType){true,ctx->functions[target->index].result,false,false};
             return true;
         }
+        if (!source_exported_const_ground(ctx,binding,member->as.member_access.name,output)) return false;
+        if (output->present) return true;
     }
-    if (call && source_array_static_receiver(ctx, member->as.member_access.object)) {
+    if (call && source_array_static_receiver(ctx, object)) {
         const XrNativeMemberDeclaration *native = source_array_member(ctx, member, member->as.member_access.name);
         if (!native || native->operation != XR_NATIVE_OPERATION_ARRAY_WITH_CAPACITY || !native->is_static)
             return source_fail(ctx, member, XR_XIR_BAD_TYPE, "Array static member has no admitted result contract");
-        if (!source_array_static_type(ctx, member->as.member_access.object, &output->type)) return false;
+        if (!source_array_static_type(ctx, object, &output->type)) return false;
         output->present = true; return true;
     }
     if (call) {
         SourceStaticMethod selected = {0};
-        if (!source_static_select(ctx, member, true, &selected)) return false;
+        if (!source_static_select(ctx, member, binding, true, &selected)) return false;
         if (selected.method) {
             *output = (SourceExpectedType){.present = true, .type = ctx->functions[selected.method->index].result};
             return true;
         }
     }
     SourceExpectedType receiver={0};
-    AstNode *object=member->as.member_access.object;
-    if (!call && object && object->type==AST_VARIABLE) {
-        SourceName *binding=visible_name(ctx,object->as.variable.name);
-        if (binding && binding->kind==SOURCE_MODULE) {
-            if (!source_exported_const_ground(ctx,binding,member->as.member_access.name,output)) return false;
-            if (output->present) return true;
-        }
+    if (named) {
         if (!source_ground_depth(ctx,object,depth+1) ||
             !source_ground_binding(ctx,object,binding,&receiver,NULL)) return false;
     } else if (!source_ground_type(ctx,object,depth+1,&receiver)) return false;

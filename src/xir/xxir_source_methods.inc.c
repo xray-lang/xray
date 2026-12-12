@@ -31,9 +31,14 @@ typedef struct SourceStaticMethod {
     SourceName *method;
     SourceSubstitution substitution;
 } SourceStaticMethod;
-static bool source_static_select(SourceContext *ctx, AstNode *node, bool ground_only, SourceStaticMethod *selected) {
+static bool source_static_select(SourceContext *ctx, AstNode *node, SourceName *receiver,
+    bool ground_only, SourceStaticMethod *selected) {
     MemberAccessNode *member = &node->as.member_access;
     AstNode *path = member->object; SourceTypeArguments arguments = {0};
+    /* A resolved value binding shadows a nominal of the same spelling.
+     * Imports, type paths and unbound prelude names still need full selection. */
+    if (path->type==AST_VARIABLE && source_name_ready(receiver))
+        return ctx->diagnostic.status==XR_XIR_OK;
     SourceName *owner = NULL, *binding = NULL;
     if (!source_nominal_path(ctx, path, &arguments, &binding, &owner)) return false;
     if (!owner || owner->kind != SOURCE_NOMINAL) return true;
@@ -243,7 +248,7 @@ static bool source_member_value(SourceContext *ctx, AstNode *node, SourceTypeArg
         return source_enum_construct(ctx, node, &enumeration, NULL, value);
     }
     SourceStaticMethod selected = {0};
-    if (!source_static_select(ctx, node, false, &selected)) return false;
+    if (!source_static_select(ctx, node, NULL, false, &selected)) return false;
     if (selected.method) {
         if (!source_method_instantiation(ctx, node, selected.method->index, selected.substitution, type_arguments)) return false;
         selected.substitution = type_arguments->substitution;
