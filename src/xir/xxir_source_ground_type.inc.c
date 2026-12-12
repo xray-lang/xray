@@ -138,11 +138,15 @@ static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t 
         return true;
     }
     if (!member || member->type!=AST_MEMBER_ACCESS) return true;
-    if (call && source_string_static_receiver(ctx,member) &&
-        source_text_same(ctx,node,member->as.member_access.name,"fromRune")) {
-        if (!source_string_from_rune_signature(ctx,node,NULL)) return false;
-        *output=(SourceExpectedType){true,XR_XIR_STRING,false,false};
-        return true;
+    if (call && source_string_static_receiver(ctx,member)) {
+        bool from_rune=source_text_same(ctx,node,member->as.member_access.name,"fromRune");
+        bool join=source_text_same(ctx,node,member->as.member_access.name,"join");
+        if (from_rune || join) {
+            if (from_rune ? !source_string_from_rune_signature(ctx,node,NULL) :
+                !source_string_join_signature(ctx,node,NULL)) return false;
+            *output=(SourceExpectedType){true,XR_XIR_STRING,false,false};
+            return true;
+        }
     }
     /* A Thread's element is its body's result, known once the body lowers. */
     if (call && source_thread_spawn_callee(ctx, member)) return true;

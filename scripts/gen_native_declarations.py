@@ -489,6 +489,7 @@ def parse_source(source, prelude):
             'STRING_ENDS_WITH': ('endsWith', 'READ', ('STRING',), 'BOOL', 'no_heap', 'none', 'owned'),
             'STRING_FROM_UTF8': ('fromUtf8', 'READ', ('SLICE_U8',), 'STRING', 'may_heap', 'utf8,allocation,retain,limit', 'owned'),
             'STRING_FROM_RUNE': ('fromRune', 'READ', ('RUNE',), 'STRING', 'may_heap', 'allocation,retain,limit', 'owned'),
+            'STRING_JOIN': ('join', 'READ', ('ARRAY_STRING', 'STRING'), 'STRING', 'may_heap', 'allocation,retain,limit', 'owned'),
             'STRING_SLICE': ('slice', 'READ', ('I64', 'I64'), 'STRING', 'may_heap', 'bounds,allocation,retain,limit', 'owned'),
             'STRING_TO_STRING': ('toString', 'READ', (), 'STRING', 'no_heap', 'retain', 'owned'),
             'STRING_REPEAT': ('repeat', 'READ', ('I64',), 'STRING', 'may_heap', 'allocation,retain,limit', 'owned'),
@@ -499,8 +500,10 @@ def parse_source(source, prelude):
             'STRING_REPLACE_ALL': ('replaceAll', 'READ', ('STRING', 'STRING'), 'STRING', 'may_heap', 'allocation,retain,limit', 'owned'),
         }.get(member.operation)
         optional = tuple(p[3] for p in member.parameters)
-        expected_optional = (False, True) if member.operation in ('STRING_INDEX_OF', 'STRING_SLICE') else (False,) * len(member.parameters)
-        expected_static = member.operation in ('ARRAY_WITH_CAPACITY', 'STRING_FROM_UTF8', 'STRING_FROM_RUNE')
+        expected_optional = (False, True) if member.operation in ('STRING_INDEX_OF', 'STRING_SLICE', 'STRING_JOIN') else (False,) * len(member.parameters)
+        expected_static = member.operation in ('ARRAY_WITH_CAPACITY', 'STRING_FROM_UTF8', 'STRING_FROM_RUNE', 'STRING_JOIN')
+        if member.operation == 'STRING_JOIN' and tokens(member.signature) != tokens('(parts: Array<string>, separator?: string) -> string'):
+            raise ValueError('string.join requires its declared parameter names and types')
         if member.error != ('Utf8Error' if member.operation == 'STRING_FROM_UTF8' else
                             'StringPatternError' if member.operation == 'STRING_SPLIT' else 'Never'):
             raise ValueError('native operation error type disagrees with its declaration')
@@ -510,7 +513,7 @@ def parse_source(source, prelude):
     required = {'ARRAY_GET', 'ARRAY_SET', 'ARRAY_PUSH', 'ARRAY_CAPACITY', 'ARRAY_WITH_CAPACITY', 'ARRAY_RESERVE', 'ARRAY_BYTE_APPEND', 'ARRAY_BYTE_REPEAT'} | set(recipes) if header[0] == 1 else {
         'STRING_CONTAINS', 'STRING_STARTS_WITH', 'STRING_ENDS_WITH', 'STRING_INDEX_OF', 'STRING_LAST_INDEX_OF',
         'STRING_TO_STRING', 'STRING_REPEAT', 'STRING_COPY_BYTES', 'STRING_REPLACE', 'STRING_REPLACE_ALL', 'STRING_SLICE',
-        'STRING_FROM_UTF8', 'STRING_FROM_RUNE', 'STRING_RUNES', 'STRING_SPLIT'}
+        'STRING_FROM_UTF8', 'STRING_FROM_RUNE', 'STRING_JOIN', 'STRING_RUNES', 'STRING_SPLIT'}
     if used != required:
         raise ValueError('incorrect admitted native operation set')
     return header, members

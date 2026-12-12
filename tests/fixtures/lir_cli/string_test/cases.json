@@ -4,6 +4,26 @@
     "stdout": "true\ntrue\ntrue\nfalse\nfalse\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\n",
     "stderr": ""
   },
+  "join": {
+    "exit": 0,
+    "stdout": "separator\nparts\na||β\u0000中\nparts\nseparator\na||β\u0000中\naβ中\n\nalone\nx:y\nnew\n",
+    "stderr": ""
+  },
+  "join_bad_label": {
+    "source_error": ":1:19: error: E0327: unknown named argument"
+  },
+  "join_bad_parts": {
+    "source_error": ":1:20: error: expression cannot satisfy its declared type"
+  },
+  "join_bad_separator": {
+    "source_error": ":1:26: error: expression cannot satisfy its declared type"
+  },
+  "join_duplicate": {
+    "source_error": ":1:26: error: E0327: parameter is supplied more than once"
+  },
+  "join_missing_parts": {
+    "source_error": ":1:14: error: E0327: required parameter is not supplied"
+  },
   "reject_type": {
     "source_error": ":2:23: error: expression cannot satisfy its declared type"
   },

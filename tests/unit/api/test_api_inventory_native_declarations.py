@@ -193,10 +193,10 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             self.assertEqual(entry["operation"], member.operation)
             self.assertEqual(entry["xir_admitted"], member.name in {
                 "contains", "startsWith", "endsWith", "indexOf", "lastIndexOf", "toString", "repeat",
-                "copyBytes", "replace", "replaceAll", "fromUtf8", "fromRune", "slice", "split", "runes"})
+                "copyBytes", "replace", "replaceAll", "fromUtf8", "fromRune", "join", "slice", "split", "runes"})
             if entry["xir_admitted"]:
                 self.assertEqual(entry["allocation"], "may_heap" if member.name in {
-                    "repeat", "copyBytes", "replace", "replaceAll", "fromUtf8", "fromRune", "slice", "split", "runes"} else "no_heap")
+                    "repeat", "copyBytes", "replace", "replaceAll", "fromUtf8", "fromRune", "join", "slice", "split", "runes"} else "no_heap")
                 failures = {"indexOf": ["bounds", "limit"], "lastIndexOf": ["limit"],
                             "toString": ["retain"], "repeat": ["allocation", "retain", "limit"],
                             "copyBytes": ["allocation", "retain", "limit"],
@@ -206,6 +206,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                             "runes": ["allocation", "retain", "limit"],
                             "fromUtf8": ["utf8", "allocation", "retain", "limit"],
                             "fromRune": ["allocation", "retain", "limit"],
+                            "join": ["allocation", "retain", "limit"],
                             "slice": ["bounds", "allocation", "retain", "limit"]}
                 self.assertEqual(entry["failures"], failures.get(member.name, []))
                 self.assertEqual(entry["ownership"], "owned")
@@ -214,6 +215,9 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         self.assertEqual((actual["fromRune"]["native_member_id"], actual["fromRune"]["operation"],
                           actual["fromRune"]["signature"], members[2].static),
                          (3, "STRING_FROM_RUNE", "(value: rune): string", True))
+        self.assertEqual((actual["join"]["native_member_id"], actual["join"]["operation"],
+                          actual["join"]["signature"], members[3].static),
+                         (4, "STRING_JOIN", "(parts: Array<string>, separator?: string): string", True))
         self.assertEqual(actual["slice"]["operation"], "STRING_SLICE")
         self.assertEqual((actual["split"]["native_member_id"], actual["split"]["operation"],
                           members[10].signature, members[10].error),
@@ -224,7 +228,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                           actual["runes"]["signature"]),
                          (19, "STRING_RUNES", "(): Iterator<rune>"))
         unadmitted = {entry["name"] for entry in actual.values() if not entry["xir_admitted"]}
-        self.assertEqual({"fromUtf8Lossy", "join", "sliceBytes", "bytes"}, unadmitted)
+        self.assertEqual({"fromUtf8Lossy", "sliceBytes", "bytes"}, unadmitted)
         self.assertEqual((actual["bytes"]["native_member_id"], actual["bytes"]["signature"],
                           actual["bytes"]["operation"], actual["bytes"]["allocation"],
                           actual["bytes"]["ownership"]),

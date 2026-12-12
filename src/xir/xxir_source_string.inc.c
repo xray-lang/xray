@@ -101,28 +101,27 @@ static bool source_string_slice_reference(SourceContext *ctx,AstNode *node,
     }
     return source_query_target_token_reference(ctx,node,declaration,XR_XIR_SOURCE_CALL);
 }
-/* The three static conversions have distinct member IDs and one input each.
- * Intern once per declaration, even in modules with many conversion sites. */
-static bool source_string_static_unary_reference(SourceContext *ctx,AstNode *node,
-    const XrNativeMemberDeclaration *member,XrXirType type) {
+/* Intern each concrete static signature once, independent of omitted arguments. */
+static bool source_string_static_reference(SourceContext *ctx,AstNode *node,
+    const XrNativeMemberDeclaration *member,const XrXirType *types,uint32_t count) {
     if (!source_string_declaration(ctx)) return false;
-    if (!member || !member->is_static || member->parameter_count!=1 || !member->id ||
+    if (!member || !member->is_static || !types || !count || member->parameter_count!=count || !member->id ||
         member->id>sizeof(ctx->string_static_members)/sizeof(ctx->string_static_members[0]))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"static string conversion declaration is inconsistent");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"static string declaration is inconsistent");
     uint32_t *declaration=&ctx->string_static_members[member->id-1];
     if (!*declaration) {
         SourceName symbol={0};symbol.name=source_owned_text(ctx,member->name);
         const char *signature=source_owned_text(ctx,member->signature);
-        XrXirSourceType *parameter=source_alloc(ctx,1,sizeof(*parameter));
-        if (!symbol.name || !signature || !parameter) return false;
-        *parameter=(XrXirSourceType){type,0,true};
+        XrXirSourceType *parameters=source_alloc(ctx,count,sizeof(*parameters));
+        if (!symbol.name || !signature || !parameters) return false;
+        for (uint32_t p=0;p<count;++p) parameters[p]=source_query_type(ctx,types[p]);
         XrXirSourceRange range={ctx->string_module,(int)member->line,(int)member->column,
             (int)member->line,(int)(member->column+source_text_size(ctx,member->name))};
         if (!source_query_declare(ctx,&symbol,XR_XIR_SOURCE_MEMBER,ctx->string_declaration,range)) return false;
         *declaration=symbol.declaration;
         XrXirSourceDeclaration *row=(XrXirSourceDeclaration *)&ctx->query.declarations[*declaration-1];
         row->native_identity=member->id;row->signature=signature;row->exported=true;
-        row->type=(XrXirSourceType){XR_XIR_STRING,0,true};row->parameters=parameter;row->parameter_count=1;
+        row->type=(XrXirSourceType){XR_XIR_STRING,0,true};row->parameters=parameters;row->parameter_count=count;
     }
     return source_query_target_token_reference(ctx,node->as.member_access.object,ctx->string_declaration,XR_XIR_SOURCE_READ) &&
         source_query_target_token_reference(ctx,node,*declaration,XR_XIR_SOURCE_CALL);
@@ -163,8 +162,27 @@ static bool source_string_from_rune_call(SourceContext *ctx,AstNode *node,Source
     if (argument.type!=XR_XIR_RUNE)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"string.fromRune requires one rune");
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{argument.id,0},{0},0,{0}},value) &&
-        source_string_static_unary_reference(ctx,node->as.call_expr.callee,member,parameter) &&
+        source_string_static_reference(ctx,node->as.call_expr.callee,member,&parameter,1) &&
         source_native_read_signature(ctx,node,XR_XIR_STRING,member,&parameter,1,XR_XIR_STRING,&display);
+}
+static bool source_string_join_signature(SourceContext *ctx,AstNode *node,
+    const XrNativeMemberDeclaration **output) {
+    const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
+    if (!source_native_admit(ctx,native)) return false;
+    CallExprNode *call=&node->as.call_expr;
+    const XrNativeMemberDeclaration *member=source_native_member(ctx,native,call->callee->as.member_access.name);
+    if (!member || member->id!=4 || member->operation!=XR_NATIVE_OPERATION_STRING_JOIN ||
+        !member->is_static || !member->is_method || !member->is_public || member->receiver!=XR_NATIVE_RECEIVER_READ ||
+        member->parameter_count!=2 || !member->parameters || member->parameters[0].type!=XR_NATIVE_TERM_ARRAY_STRING ||
+        member->parameters[0].optional || member->parameters[0].variadic || member->parameters[0].escaping ||
+        member->parameters[1].type!=XR_NATIVE_TERM_STRING || !member->parameters[1].optional ||
+        member->parameters[1].variadic || member->parameters[1].escaping ||
+        member->result!=XR_NATIVE_TERM_STRING || member->allocation!=XR_NATIVE_ALLOCATION_MAY_HEAP ||
+        !member->failures || strcmp(member->failures,"allocation,retain,limit") ||
+        member->ownership!=XR_NATIVE_RESULT_OWNERSHIP_OWNED || call->type_arg_count || call->default_arg_count)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"string.join requires its declared static signature");
+    if (output) *output=member;
+    return true;
 }
 static bool source_string_intrinsic_call(SourceContext *ctx, AstNode *node,
     SourceValue receiver, const XrNativeIntrinsicDeclaration *call, SourceValue *value) {

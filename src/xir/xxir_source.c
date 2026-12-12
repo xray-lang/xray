@@ -1421,6 +1421,7 @@ typedef struct SourceCounter {
 static bool source_counter_open(SourceContext *, SourceValue, SourceValue, bool, SourceCounter *);
 static bool source_counter_close(SourceContext *, SourceCounter *);
 static SourceArrayRecipe source_array_recipe(XrNativeOperation operation);
+static bool source_string_join_call(SourceContext *, AstNode *, SourceValue *);
 static bool source_array_recipe_call(SourceContext *ctx, AstNode *node, SourceArrayRecipe recipe,
     const SourceValue *evaluated, SourceValue *value);
 static bool source_range_is(SourceContext *ctx,XrXirType type);
@@ -2271,6 +2272,8 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                 return source_from_utf8_lossy_call(ctx,node,value);
             if (source_text_same(ctx,callee,member->name,"fromRune"))
                 return source_string_from_rune_call(ctx,node,value);
+            if (source_text_same(ctx,callee,member->name,"join"))
+                return source_string_join_call(ctx,node,value);
         }
         if (source_task_aggregate_receiver(ctx,callee))
             return source_task_aggregate_call(ctx,node,value);
