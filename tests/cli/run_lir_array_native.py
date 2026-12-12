@@ -38,7 +38,7 @@ def main() -> None:
              "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
              "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
-             "record_array_push", "reject_bool", "module_compact_arrays", "reject_bool_ref_replace", "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
+             "record_array_push", "record_array_last_read", "reject_bool", "module_compact_arrays", "reject_bool_ref_replace", "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
              "array_enum_matrix",
              "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
              "class_byte_array_field", "record_byte_array_field", "class_readonly_scalar_array_field", "class_mutable_f64_array_field", "class_owned_class_field", "class_scalar_field", "class_i64_ref_call", "panic_class_i64_ref_call", "large", "large_string",

@@ -540,6 +540,9 @@ int main(void) {
         "fn run(fail:bool)->Array<u8>{var out=Array<u8>(1);out[0]=7 as u8\n"
         "try {const v=key(fail);put(ref out,v)} catch(e:Failure){return [9 as u8]};return out}\n"
         "print(run(true)[0] as i64)\n");
+    all_workspace_failures("struct Bag { items: Array<i64> }\n"
+        "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items)) }\ngrow(10)\n");
     diagnostic_copy_failure();
     CHECK(!lower_live && !lower_bytes);
     puts("representative lowering workspace and diagnostic-copy failures passed");

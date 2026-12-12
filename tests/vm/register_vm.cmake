@@ -19,6 +19,7 @@ add_executable(test_lir_bytecode ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_lir_b
 target_link_libraries(test_lir_bytecode PRIVATE xray_lir_bytecode)
 add_executable(test_lir_bytecode_alloc
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_lir_bytecode_alloc.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/rbc_record_push_fixture.c
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/rbc_task_argument_fixture.c)
 target_link_libraries(test_lir_bytecode_alloc PRIVATE xray_register_vm xray_lir_value_layout xray_native_runtime xray_lir_lower)
 add_test(NAME lir_bytecode COMMAND test_lir_bytecode)

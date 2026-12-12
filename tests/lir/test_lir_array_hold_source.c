@@ -370,7 +370,51 @@ static void consumed_string_map_formals(void) {
     free(tag); free(put); free(both); free(main_body); free(printed.bytes);
 }
 
+/* A last read of the sole Array field takes its own reference before
+ * retiring the old record. The hold must test sharing after that drop.
+ * Keep the original retirement when a sibling field, cleanup, or other
+ * operation prevents this local proof. */
+static void record_push_order(const char *text, bool early) {
+    Text printed = held_program(text);
+    char *grow = function_text(&printed, "func @f1_grow");
+    const char *push = strstr(grow, "array_held_push");
+    CHECK(push && !strstr(push + 1, "array_held_push"));
+    const char *field = strstr(grow, "record_field");
+    CHECK(field && field < push);
+    const char *hold = strstr(field, "array_hold ");
+    const char *drop = strstr(field, "value_drop ");
+    CHECK(hold && hold < push && drop);
+    CHECK(early ? drop < hold : push < drop);
+    free(grow);
+    free(printed.bytes);
+}
+
+static void record_push_cases(void) {
+    record_push_order("struct Bag { items: Array<i64> }\n"
+        "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items)) }\ngrow(10)\n", true);
+    record_push_order("struct Bag { items: Array<i64>\n    tag: string }\n"
+        "fn grow(n:i64) { var b = Bag{items: [], tag: \"kept\"}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.tag) }\ngrow(10)\n", false);
+    record_push_order("struct Bag { items: Array<i64> }\n"
+        "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); print(i); i += 1 }\nprint(len(b.items)) }\ngrow(10)\n", false);
+    /* A registered cleanup keeps the complete unprojected Cell round trip. */
+    Text printed = held_program("struct Bag { items: Array<i64> }\n"
+        "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items))\ndefer { print(n) } }\ngrow(10)\n");
+    char *grow = function_text(&printed, "func @f1_grow");
+    const char *field = strstr(grow, "record_field");
+    CHECK(field && !strstr(grow, "array_held_push"));
+    const char *retired = strstr(field, "array_cell_drop");
+    const char *drop = strstr(field, "value_drop ");
+    CHECK(retired && drop && retired < drop);
+    free(grow);
+    free(printed.bytes);
+}
+
 int main(void) {
+    record_push_cases();
     consumed_string_map_formals();
     landing_formals();
     inlined_managed_calls();
