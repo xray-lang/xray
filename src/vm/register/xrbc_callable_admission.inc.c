@@ -257,16 +257,13 @@ static bool rbc_callable_signatures_valid(const XrRbcModule *m) {
             !rbc_callable_class_home(image, type.parameters[0].value))) return false;
         if (type.error_type && ((type.flags & 2u) || !rbc_throwing_callable_signature(image, type)))
             return false;
-        /* Scalar argument validation indexes the register bank by logical
-         * ordinal. POD arguments occupy a separate bank and cannot be mixed. */
-        bool pod = type.parameter_count && type.parameters[0].value.kind == XR_RBC_CALLABLE_AGGREGATE;
-        if (pod && (type.error_type || (type.result.kind != XR_RBC_CALLABLE_SCALAR &&
-                type.result.kind != XR_RBC_CALLABLE_AGGREGATE))) return false;
+        bool pod = false, plain = true;
         for (uint32_t p = 0; p < type.parameter_count; ++p) {
             XrRbcCallableParameter parameter = type.parameters[p];
+            pod |= parameter.value.kind == XR_RBC_CALLABLE_AGGREGATE;
+            plain &= parameter.mode == XR_PARAM_READ && (parameter.value.kind == XR_RBC_CALLABLE_AGGREGATE ||
+                (parameter.value.kind == XR_RBC_CALLABLE_SCALAR && parameter.value.type != XR_POD_UNIT));
             if (parameter.mode > 2u || !rbc_callable_value_valid(m, parameter.value, t) ||
-                ((parameter.value.kind == XR_RBC_CALLABLE_AGGREGATE) != pod) ||
-                (pod && parameter.mode != XR_PARAM_READ) ||
                 (type.error_type && !rbc_throwing_callable_parameter(image, parameter)) ||
                 (rbc_callable_class_home(image, parameter.value) && !class_result) ||
                 ((parameter.value.kind == XR_RBC_CALLABLE_CLASS_REF || parameter.value.kind == XR_RBC_CALLABLE_I64_REF) &&
@@ -282,6 +279,8 @@ static bool rbc_callable_signatures_valid(const XrRbcModule *m) {
                     (type.parameter_count != 1 || !rbc_callable_unit_result(&type))) ||
                 (parameter.escaping && (parameter.value.kind != XR_RBC_CALLABLE_FUNCTION || parameter.mode != 0))) return false;
         }
+        if (pod && (!plain || type.error_type || (type.result.kind != XR_RBC_CALLABLE_SCALAR &&
+                type.result.kind != XR_RBC_CALLABLE_AGGREGATE))) return false;
     }
     return true;
 }
@@ -345,6 +344,12 @@ static bool rbc_scoped_class_ref_target(const XrRbcModule *module, const XrRbcFu
         if (target->captures[p].kind != XR_RBC_CALLABLE_SCALAR || target->captures[p].type != XR_POD_I64)
             return false;
     return true;
+}
+
+/* Both banks preserve declaration order. Walk the signature once, counting
+ * only preceding aggregates, so a scalar never indexes a logical POD slot. */
+static uint32_t rbc_callable_parameter_slot(XrRbcCallableValue value, uint32_t logical, uint32_t *aggregates) {
+    return value.kind == XR_RBC_CALLABLE_AGGREGATE ? (*aggregates)++ : logical - *aggregates;
 }
 
 static bool rbc_callable_pod_formals(const XrRbcModule *, const XrRbcValueCode *,

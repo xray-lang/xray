@@ -84,22 +84,33 @@ static bool rbc_value_callable_pod(const XrRbcModule *module, const XrRbcValueCo
 
 static bool rbc_callable_pod_formals(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, XrRbcCallableType type) {
-    if (function->parameter_count || function->spill_parameter_count || function->generator_element ||
-        function->cleanup_only || !function->aggregate_parameters ||
-        function->aggregate_parameter_count != type.parameter_count ||
+    if (function->capture_count || function->state_capture || function->spill_parameter_count ||
+        function->generator_element || function->cleanup_only || !function->aggregate_parameters ||
+        function->parameter_count > type.parameter_count ||
+        function->aggregate_parameter_count != type.parameter_count - function->parameter_count ||
         function->aggregate_parameter_count > function->aggregate_value_count ||
         !code || !code->homes || !code->parameters || code->parameter_count != type.parameter_count ||
         (type.result.kind == XR_RBC_CALLABLE_SCALAR &&
             (function->unit_result != (type.result.type == XR_POD_UNIT) ||
              function->bool_result != (type.result.type == XR_POD_BOOL) ||
              !rbc_callable_image_value(module, code->homes->result_type, type.result)))) return false;
+    uint32_t aggregates = 0;
     for (uint32_t p = 0; p < type.parameter_count; ++p) {
         uint32_t value = code->parameters[p];
-        if (!rbc_value_callable_pod(module, code, function, value, type.parameters[p].value) ||
+        XrRbcCallableValue expected = type.parameters[p].value;
+        uint32_t slot = rbc_callable_parameter_slot(expected, p, &aggregates);
+        if (expected.kind == XR_RBC_CALLABLE_SCALAR) {
+            if (slot >= function->parameter_count || !rbc_value_scalar(code, function, value, XR_RBC_BITS) ||
+                rbc_value_binding(code, value) || code->locations[value].kind != XR_RBC_VALUE_REGISTER ||
+                code->locations[value].index != slot) return false;
+            continue;
+        }
+        if (slot >= function->aggregate_parameter_count ||
+            !rbc_value_callable_pod(module, code, function, value, expected) ||
             rbc_value_home(code, value)->parameter != p + 1 ||
-            code->locations[value].index != function->aggregate_parameters[p]) return false;
+            code->locations[value].index != function->aggregate_parameters[slot]) return false;
     }
-    return true;
+    return aggregates == function->aggregate_parameter_count;
 }
 
 static bool rbc_value_callable_argument(const XrRbcModule *module,const XrRbcValueCode *code,

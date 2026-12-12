@@ -433,6 +433,73 @@ static void nullable_scalar_callback(XrLirType type, uint64_t bits, bool forward
     xr_free(accesses);
     execute(program, 1);
 }
+static void mixed_scalar_callback(XrLirType scalar, uint64_t maximum) {
+    CArrayFixture c = {0};
+    OK(xr_lir_module_create(NULL, &c.module));
+    XrLirType optional, callable;
+    OK(xr_lir_nullable_type(c.module, XR_LIR_I64, &optional));
+    XrLirType parameters[] = {optional, scalar, XR_LIR_I64};
+    XrLirCallableParameter formals[] = {{.type=optional}, {.type=scalar}, {.type=XR_LIR_I64}};
+    OK(xr_lir_callable_type(c.module, &(XrLirCallableType){.result=XR_LIR_I64,
+        .parameters=formals, .parameter_count=3}, &callable));
+    XrLirFunction target = {0}, root = {0};
+    XrLirBlock block = {0};
+    OK(xr_lir_declare_function(c.module, &(XrLirFunctionSpec){.name="last", .name_length=4,
+        .result=XR_LIR_I64, .parameters=parameters, .parameter_count=3}, &target));
+    OK(xr_lir_set_closure_target(c.module, target, (XrLirClosureTarget){.callable=callable}));
+    OK(xr_lir_define_function(c.module, target));
+    OK(xr_lir_add_block(c.module, target, NULL, 0, &block));
+    OK(xr_lir_set_entry(c.module, target, block));
+    XrLirValue last = {0};
+    OK(xr_lir_function_parameter(c.module, target, 2, &last));
+    ca_return(&c, block, last);
+    OK(xr_lir_declare_function(c.module, &(XrLirFunctionSpec){.name="root", .name_length=4,
+        .result=XR_LIR_I64, .parameters=&scalar, .parameter_count=1}, &root));
+    OK(xr_lir_define_function(c.module, root));
+    OK(xr_lir_add_block(c.module, root, NULL, 0, &block));
+    OK(xr_lir_set_entry(c.module, root, block));
+    XrLirValue args[4] = {{0}};
+    OK(xr_lir_emit_value(c.module, block, &(XrLirInstruction){.op=XR_LIR_FUNCTION_REF,
+        .type=callable, .callee=target}, &args[0]));
+    XrLirValue number = ca_constant(&c, block, 42);
+    args[1] = ca_value(&c, block, XR_LIR_NULLABLE_SOME, optional, &number, 1);
+    OK(xr_lir_function_parameter(c.module, root, 0, &args[2]));
+    args[3] = ca_constant(&c, block, 1);
+    ca_return(&c, block, ca_value(&c, block, XR_LIR_CALL_INDIRECT, XR_LIR_I64, args, 4));
+    OK(xr_lir_module_finish(c.module, NULL));
+    XrRbcProgram *program = compile(c.module, root);
+    xr_lir_module_destroy(c.module);
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    XrtLocationOwner *locations = xr_rbc_program_locations(program);
+    const XrRbcCodeOwner *producer = xr_rbc_module_code_owner(module);
+    CHECK(producer && module->function_count == 2 && producer->value_codes[1]);
+    XrRbcModule view = *module;
+    XrRbcCodeOwner receiver = *producer;
+    XrRbcValueCode callee = *producer->value_codes[1];
+    XrRbcValueCode *codes[] = {producer->value_codes[0], &callee};
+    receiver.module = &view;
+    receiver.value_codes = codes;
+    view.code_lease.owner = &receiver;
+    CHECK(callee.parameter_count == 3 && module->functions[1].parameter_count == 2);
+    CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_OK);
+    uint32_t swapped[] = {callee.parameters[0], callee.parameters[2], callee.parameters[1]};
+    callee.parameters = swapped;
+    CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+
+    /* Enter through the raw bit bank to exercise the callback's own range
+     * check. The following i64 slot holds 1, which passes either check. */
+    for (uint64_t bits = maximum; bits <= maximum + 1; ++bits) {
+        XrRbcExecution *execution = NULL;
+        CHECK(xr_rbc_module_prepare(module, 0, &bits, 1, locations, &execution) == XR_RBC_OK);
+        XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+        xr_rbc_execution_free(&execution);
+        CHECK(xr_rbc_outcome_status(outcome) == (bits == maximum ? XR_RBC_OK : XR_RBC_INVALID));
+        uint64_t result = 0;
+        if (bits == maximum) CHECK(xr_rbc_outcome_bits(outcome, &result) && result == 1);
+        xr_rbc_outcome_free(&outcome);
+    }
+    xr_rbc_program_destroy(program);
+}
 static void direct_weakened_formal(void) {
     CArrayFixture c={0}; OK(xr_lir_module_create(NULL,&c.module));
     XrLirCallableParameter parameter={.type=XR_LIR_I64};
@@ -1318,6 +1385,8 @@ int main(void) {
     nullable_scalar_callback(XR_LIR_F64, UINT64_C(0x4001000000000000), false);
     nullable_scalar_callback(XR_LIR_I64, 42, true);
     nullable_scalar_callback(XR_LIR_F64, UINT64_C(0x4001000000000000), true);
+    mixed_scalar_callback(XR_LIR_I1, 1);
+    mixed_scalar_callback(XR_LIR_U8, UINT8_MAX);
     nullable_array_direct_boundary();
     owned_zero_capture();
     supported_and_rejected_captures();
