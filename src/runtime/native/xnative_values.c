@@ -441,8 +441,8 @@ XRAY_API XrtManagedRoot *xrt_native_managed_root(uint32_t source_id) {
     XrtManagedRoot **slot = native_frame_root_slot(owner);
     if (native_values_accepts_work(owner) && slot && *slot) return *slot;
     XrtExec *exec = xrt_exec_current();
-    (void)native_values(exec, source_id);
-    xrt_exec_bridge(exec);
+    /* Outside an execution a preparation failure has nowhere to wait. */
+    if (!native_values(exec, source_id) && exec && exec->status != XRT_STATUS_OK) return NULL;
     return *native_frame_root_slot(owner);
 }
 XRAY_API XrtManagedStatus xrt_native_managed_root_checked(XrtManagedRoot **empty) {
@@ -874,13 +874,17 @@ static void native_map_string_lane(void *context, uint32_t lane, int64_t start,
     static const XrtManagedFrameSpec spec = {.slot_count=2, .payload_size=2 * sizeof(XrtManagedHeader *),
         .payload_alignment=_Alignof(XrtManagedHeader *), .owned_offsets=offsets};
     XrtManagedRoot *root = xrt_native_managed_root(map->source);
+    if (!root) return;
     XrtManagedFrame *landing = NULL;
     void *slots = NULL;
     XrtManagedStatus status = xrt_managed_frame_enter_payload(root, &spec, &landing, &slots);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, map->source);
+    if (status != XRT_MANAGED_OK) {
+        (void)xrt_fail_managed(xrt_exec_current(), status, map->source);
+        return;
+    }
     map->lane(&map->body, landing, slots, start, begin, end, output, map->source);
     status = xrt_managed_frame_leave(root, landing);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, map->source);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, map->source);
 }
 
 static XrtManagedHeader *native_parallel_map_string(int64_t start, int64_t count, int64_t workers,
@@ -2025,10 +2029,14 @@ static void native_json_host_root(void *context) {
     const XrtManagedFrameSpec spec = {.payload_size=row->size, .payload_alignment=row->alignment,
         .value_homes=homes, .value_home_count=1, .value_drop=xrt_value_home_drop};
     XrtManagedRoot *root = xrt_native_managed_root(0);
+    if (!root) return;
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
     status = xrt_managed_frame_enter_payload(root, &spec, &frame, &payload);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);
+    if (status != XRT_MANAGED_OK) {
+        (void)xrt_fail_managed(xrt_exec_current(), status, 0);
+        return;
+    }
     const XrtNativeJsonHostLanding landing = {frame, payload};
     call->produce(&landing);
     status = xrt_value_move_empty(plan, payload, result + 1);
@@ -2891,10 +2899,12 @@ XRAY_API void xrt_native_string_append_owned(XrtManagedFrame *frame,
     if (status == XRT_MANAGED_OK) status = xrt_string_backing_append_owned(frame, types, input);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
-XRAY_API void xrt_native_string_binding_prepare(uint32_t source_id) {
+XRAY_API bool xrt_native_string_binding_prepare(uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    if (XR_LIKELY(status == XRT_MANAGED_OK)) return false;
+    (void)xrt_fail_managed(xrt_exec_current(), status, source_id);
+    return true;
 }
 XRAY_API void xrt_native_string_append_place(XrtPlace binding,
     const XrtStringBacking *suffix, uint32_t source_id) {

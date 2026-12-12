@@ -1023,6 +1023,7 @@ static void c_task_worker(LirC *c, bool may_suspend) {
             "    static const XrtManagedFrameSpec spec = {.slot_count=1, .payload_size=sizeof(XrtManagedHeader *),"
             " .payload_alignment=_Alignof(XrtManagedHeader *), .owned_offsets=offsets};\n"
             "    XrtManagedRoot *root = xrt_native_managed_root(0); XrtManagedFrame *landing = NULL; void *storage = NULL;\n"
+            "    if (!root) xrt_exec_leave(xrt_exec_current());\n"
             "    XrtManagedStatus status = xrt_managed_frame_enter_payload(root, &spec, &landing, &storage);\n"
             "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n"
             "    XrtManagedHeader **slots = storage;\n    ");

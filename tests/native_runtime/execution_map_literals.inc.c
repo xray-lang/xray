@@ -7,7 +7,7 @@ typedef struct MapLiteralCall {
 } MapLiteralCall;
 static void map_literal_root(void *context) {
     MapLiteralCall *call = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1); XrtManagedFrame *frame = NULL;
+    XrtManagedRoot *root = test_root(); XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root, 4, &frame));
     slot_keep(frame, 0, xrt_native_string_create(call->mode == 3 ? call->key : "x", call->mode == 3 ? sizeof(call->key) : 1, 1));
     slot_keep(frame, 1, xrt_native_string_create("y", 1, 1));

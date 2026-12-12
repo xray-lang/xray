@@ -53,6 +53,7 @@ XRAY_API uint8_t xrt_native_buffer_storage_resize(const XrtValueImage *, uint32_
  * The borrowed root lives until that execution exits. Initialization is lazy;
  * scalar and POD-only code does not call this function or allocate a root.
  * The execution owns all frames before entering fallible generated code. */
+/* NULL when the Root cannot be prepared; the failure stays pending. */
 XRAY_API XrtManagedRoot *xrt_native_managed_root(uint32_t source_id);
 /* Borrow the root of the active, explicit execution. Failure preserves the
  * null receiver and returns the original preparation status to its caller. */
@@ -354,7 +355,8 @@ XRAY_API void xrt_native_string_append_owned(XrtManagedFrame *,
 /* Cold preparation only: initialize this execution's existing backing setup
  * before taking any checked String binding or suffix projection. This grants
  * no access permission and creates no Cell or managed Frame. */
-XRAY_API void xrt_native_string_binding_prepare(uint32_t source_id);
+/* True when preparing failed and left its failure pending. */
+XRAY_API bool xrt_native_string_binding_prepare(uint32_t source_id);
 /* Requires the preceding cold preparation. This receiver never performs lazy
  * setup; the actual binding is not consumed. Failure releases the binding
  * before nonlocal recovery. */

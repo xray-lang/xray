@@ -69,6 +69,14 @@ typedef struct Context {
     struct Context *inner;
 } Context;
 
+/* A Root that cannot be prepared leaves with its failure pending, as
+ * generated code does. */
+static XrtManagedRoot *test_root(void) {
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    if (!root) xrt_exec_leave(xrt_exec_current());
+    return root;
+}
+
 static void normal_root(void *data) { ++((Context *)data)->visits; }
 static void process_exit_root(void *data) {
     ++((Context *)data)->visits;
@@ -147,7 +155,7 @@ typedef struct FrameBoundaryCall {
 
 static void boundary_child(void *data) {
     FrameBoundaryCall *call = data;
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtManagedFrame *child = NULL;
     managed_require(xrt_managed_frame_enter(root, 1, &child));
     ++call->entered;
@@ -174,7 +182,7 @@ static void boundary_root(void *data) {
     XrtValueRoot *values = xrt_value_root_active();
     const XrtBackingTypes *backings = NULL;
     managed_require(xrt_native_values_backings(values, &backings));
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtManagedFrame *outer = NULL;
     managed_require(xrt_managed_frame_enter(root, 1, &outer));
     slot_keep(outer, 0, xrt_native_string_create("caller value", 12, 1));
@@ -238,7 +246,7 @@ typedef struct NativeUnitGuardProbe {
 
 static void native_unit_guard_child(uintptr_t environment) {
     NativeUnitGuardProbe *probe = (NativeUnitGuardProbe *)environment;
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root, 1, &frame));
     managed_require(xrt_managed_frame_leave(root, frame));
@@ -289,7 +297,7 @@ static XrtTaskStep guarded_step_leaf_resume(void *data, XrtTaskResult result) {
             .frame=frame, .drop_frame=guarded_step_leaf_drop, .wait_source=1};
     if (probe->mode == GUARDED_RESUME_PANIC) {
         XrtManagedFrame *managed = NULL;
-        managed_require(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &managed));
+        managed_require(xrt_managed_frame_enter(test_root(), 1, &managed));
         slot_keep(managed, 0, xrt_native_atomic_bool_new(true, 1));
         xrt_arithmetic_panic(421, 1);
     }
@@ -486,7 +494,7 @@ static void native_guarded_steps(XrtNativeClassField release, XrtManagedHeader *
         if (mode != GUARDED_OWNER_RETIRED)
             CHECK(!xrt_native_atomic_bool_load(held, XR_ORDER_ACQUIRE, 1));
         CHECK(!xrt_sched_frames_held(scheduler) && !xrt_sched_live(scheduler));
-        CHECK(xrt_managed_frame_boundary(xrt_native_managed_root(1)) == receiver_frame);
+        CHECK(xrt_managed_frame_boundary(test_root()) == receiver_frame);
     }
 }
 
@@ -646,7 +654,7 @@ static void once_gate_runtime_root(void *data) {
     (void)data;
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 1;
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root, 1, &frame));
     slot_keep(frame, 0, xrt_native_once_gate_new(1));
@@ -703,7 +711,7 @@ static void native_unit_guard_root(void *data) {
     static const XrtValueImage image = {.types=types,.type_count=3,.owned_offsets=owned,.owned_count=1,
         .slots=field,.slot_count=1,.names="held",.name_bytes=4};
     XrtBillingOwner *billing = data;
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root, 2, &frame));
     slot_keep(frame, 0, xrt_native_atomic_bool_new(true, 1));
@@ -809,7 +817,7 @@ static XrtTaskResult deadline_worker(const int64_t *args, uint32_t count) {
 
 static void deadline_cleanup(void *context) {
     DeadlineCase *test = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root, 1, &frame));
     static const char resource[] = "action resource";
@@ -894,7 +902,7 @@ typedef struct HostPathCall {
 static void host_path_root(void *context) {
     HostPathCall *call = context;
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame));
+    managed_require(xrt_managed_frame_enter(test_root(), 1, &frame));
     const char path[] = "native-execution-test-missing-parent/child";
     slot_keep(frame, 0, xrt_native_string_create(path, sizeof(path) - 1, 1));
     XrtManagedHeader *text = NULL;
@@ -955,7 +963,7 @@ static void metadata_root(void *context) {
     const XrtBackingTypes *types = NULL;
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_native_values_backings(call->root, &types));
-    managed_require(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame));
+    managed_require(xrt_managed_frame_enter(test_root(), 1, &frame));
     managed_require(SLOT_INTO(frame, 0, xrt_string_backing_create(types, "live", 4, 0, &slot_out)));
     CHECK(xrt_billing_owner_stats(call->billing).bytes > call->cold_bytes);
     if (call->guard_result) {
@@ -1127,7 +1135,7 @@ static void controlled_metadata_root(void *context) {
     XrtManagedFrame *frame = NULL;
     XrtManagedHeader *path = NULL;
     managed_require(xrt_native_values_backings(root, &types));
-    managed_require(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame));
+    managed_require(xrt_managed_frame_enter(test_root(), 1, &frame));
     const char name[] = ".\0invalid";
     managed_require(SLOT_INTO(frame, 0, xrt_string_backing_create(types, name, request->bad_path ? sizeof(name) - 1 : 1, 0, &slot_out)));
     managed_require(xrt_managed_slot_borrow(frame, 0, &path));
@@ -1218,7 +1226,7 @@ static void managed_chdir_root(void *context) {
     static const XrtValueImage image = {.types=types, .type_count=3, .owned_offsets=offsets, .owned_count=1,
         .slots=raw_fields, .slot_count=1, .names="raw", .name_bytes=3};
     HostChdirProbe *probe = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root, 2, &frame));
     const size_t length = strlen(probe->directory);
@@ -1405,7 +1413,7 @@ static void load_average_value(void *context) {
         .payload_alignment=_Alignof(XrtHostNullableOwner), .owned_offsets=frame_offsets};
     LoadAverageProbe *probe = context;
     void *payload = NULL;
-    managed_require(xrt_managed_frame_enter_payload(xrt_native_managed_root(1), &frame, &probe->frame, &payload));
+    managed_require(xrt_managed_frame_enter_payload(test_root(), &frame, &probe->frame, &payload));
     XrtHostNullableOwner *result = payload;
     XrtManagedHeader *made = xrt_native_os_loadavg(&image, 2, 1);
     xrt_exec_bridge(xrt_exec_current());
@@ -1487,7 +1495,7 @@ static void host_file_root(void *context) {
     const size_t frame_offsets[] = {owner_offset, SIZE_MAX, SIZE_MAX, SIZE_MAX};
     const XrtManagedFrameSpec spec = {.slot_count=4,.payload_size=sizeof(XrtHostNullableOwner),
         .payload_alignment=_Alignof(XrtHostNullableOwner),.owned_offsets=frame_offsets};
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
     managed_require(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
@@ -1614,7 +1622,7 @@ typedef struct HostFileReadPublicationCall {
 static void host_file_read_publication(void *context) {
     const HostFileReadPublicationCall *call = context;
     enum { READER, RESULT, PATH, MISSING, SLOT_COUNT };
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtValueRoot *execution = xrt_value_root_current(1);
     XrtBillingOwner *billing = NULL;
     const XrtBackingTypes *backings = NULL;
@@ -1702,7 +1710,7 @@ typedef struct HostFileReadAbiCall {
 
 static void host_file_read_abi_fault(void *context) {
     const HostFileReadAbiCall *call = context;
-    CHECK(xrt_native_managed_root(1));
+    CHECK(test_root());
     XrtValueRoot *execution = xrt_value_root_current(1);
     xrt_native_values_use_state(execution, call->state, &file_read_abi_image);
     XrtBillingOwner *billing = NULL;
@@ -1721,7 +1729,7 @@ static void host_file_read_abi_fault(void *context) {
 static void host_file_read_native_abi(void *context) {
     const HostFileReadPublicationCall *call = context;
     XrtValueRoot *execution = xrt_value_root_current(1);
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtBillingOwner *billing = NULL;
     managed_require(xrt_native_values_prepare(execution, &billing));
     const XrtModuleSpec module = {0};
@@ -2044,7 +2052,7 @@ static void host_environment_publication(void *context) {
     const size_t offsets[] = {owner, sizeof(XrtHostNullableOwner) + owner, SIZE_MAX};
     const XrtManagedFrameSpec spec = {.slot_count=SLOT_COUNT, .payload_size=2 * sizeof(XrtHostNullableOwner),
         .payload_alignment=_Alignof(XrtHostNullableOwner), .owned_offsets=offsets};
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
     managed_require(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
@@ -2353,7 +2361,7 @@ typedef struct HostEnvironmentEditCall {
 
 static void host_environment_edit_root(void *context) {
     HostEnvironmentEditCall *call = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root, 2, &frame));
     slot_keep(frame, 0, xrt_native_string_create(call->name, strlen(call->name), 1));
@@ -2535,7 +2543,9 @@ static void managed_host_environment(void) {
 static void managed_root(void *context) {
     ManagedCall *call = context;
     XrtManagedRoot *root = xrt_native_managed_root(1);
-    CHECK(root && root != call->outer && xrt_value_root_current(1) == call->owner);
+    /* A Root that cannot be prepared returns with its failure pending. */
+    if (!root) return;
+    CHECK(root != call->outer && xrt_value_root_current(1) == call->owner);
     XrtManagedFrame *frame = NULL; managed_require(xrt_managed_frame_enter(root,3,&frame));
     slot_keep(frame, 0, xrt_native_string_create("ab\0\xc3\xa9",5,1));
     XrtManagedHeader *text = NULL; managed_require(xrt_managed_slot_borrow(frame,0,&text));
@@ -2573,7 +2583,7 @@ static void managed_root(void *context) {
                 failure.detail.output.source_id == 1 && failure.detail.output.io.failed);
         }
         CHECK(xrt_value_root_empty(&inner_owner) && xrt_value_root_current(1) == call->owner &&
-            xrt_native_managed_root(1) == root);
+            test_root() == root);
         XrtManagedHeader *preserved = NULL;
         managed_require(xrt_managed_slot_borrow(frame,1,&preserved));
         CHECK(preserved == joined && ((const XrtStringBacking *)preserved)->length == 10);
@@ -2645,7 +2655,7 @@ typedef struct LiteralCall {
 } LiteralCall;
 static void literal_root(void *context) {
     LiteralCall *call = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtBillingStats held = {0};
     for (unsigned round = 0; round < 2; ++round) {
         XrtManagedFrame *frame = NULL; managed_require(xrt_managed_frame_enter(root,3,&frame));
@@ -2720,7 +2730,7 @@ typedef struct MessageCall {
 } MessageCall;
 static void message_root(void *context) {
     MessageCall *call = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1); XrtManagedFrame *frame = NULL;
+    XrtManagedRoot *root = test_root(); XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root, 1, &frame));
     slot_keep(frame, 0, xrt_native_string_create("owned\0\xc3\xa9", 8, 1));
     managed_require(xrt_managed_slot_take(frame, 0, &call->taken));
@@ -2769,12 +2779,13 @@ typedef struct StringBindingCall {
 } StringBindingCall;
 static void string_binding_root(void *context) {
     StringBindingCall *call = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1); XrtManagedFrame *frame = NULL;
+    XrtManagedRoot *root = test_root(); XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root, 4, &frame));
     size_t before = xrt_billing_owner_stats(call->billing).allocations;
     const XrtBackingTypes *types = NULL;
     if (call->scan) xrt_billing_owner_fail_after(call->billing, call->allowance);
-    xrt_native_string_binding_prepare(1);
+    /* A preparation that fails returns with its failure pending. */
+    if (xrt_native_string_binding_prepare(1)) return;
     call->preparation_allocations = xrt_billing_owner_stats(call->billing).allocations - before;
     CHECK(call->preparation_allocations);
     xrt_billing_owner_fail_after(call->billing, SIZE_MAX);
@@ -2827,9 +2838,9 @@ static void managed_string_bindings(void) {
 }
 static void state_string_root(void *context, XrtModuleState *state) {
     unsigned *completed = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1); XrtManagedFrame *frame = NULL;
+    XrtManagedRoot *root = test_root(); XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root,4,&frame));
-    xrt_native_string_binding_prepare(1);
+    if (xrt_native_string_binding_prepare(1)) return;
     const XrtBackingTypes *types = NULL;
     managed_require(xrt_native_values_backings(xrt_value_root_current(1), &types));
     slot_keep(frame, 0, xrt_native_string_create("state",5,1)); XrtManagedHeader *first = NULL;
@@ -3112,7 +3123,7 @@ static void checked_empty_array_root(void *context) {
     CHECK(xrt_native_managed_root_checked(&root) == XRT_MANAGED_OOM && !root);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     managed_require(xrt_native_managed_root_checked(&root));
-    CHECK(root && root == xrt_native_managed_root(1));
+    CHECK(root && root == test_root());
 
     const XrtBackingTypes *backings = NULL;
     managed_require(xrt_native_values_backings(xrt_value_root_active(), &backings));
@@ -3235,7 +3246,7 @@ static void await_pipe_transfer(XrtPipeWait *wait) {
 static void bound_pipe_read(void *context) {
     unsigned scenario = *(unsigned *)context;
     bool fail_allocation = scenario == 1;
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
     managed_require(xrt_managed_frame_enter_payload(root, &bound_pipe_read_frame, &frame, &payload));
@@ -3297,7 +3308,7 @@ static XrtTaskStep start_bound_pipe_read(void *context, uint32_t worker,
     (void)arguments;
     CHECK(!count);
     BoundPipeReadCancel *operation = context;
-    operation->root = xrt_native_managed_root(1);
+    operation->root = test_root();
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter_layout(operation->root, &bound_pipe_read_frame, &frame));
     managed_require(xrt_native_pipe_read_begin(&operation->wait, operation->reader, 8, 1));
@@ -3352,7 +3363,7 @@ static void managed_bound_pipe_read(void) {
 static void bound_pipe_write_snapshot_failure(void *context) {
     (void)context;
     XrtValueRoot *value_root = xrt_value_root_current(1);
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter_layout(root, &bound_pipe_read_frame, &frame));
     XrtBillingOwner *billing = NULL;
@@ -3479,7 +3490,7 @@ static void read_pipe_stdio(XrtManagedFrame *frame, void *payload, int64_t token
 
 static void exchange_pipe_stdio(pid_t child, int64_t input, int64_t output, int64_t error) {
     XrtValueRoot *value_root = xrt_value_root_current(1);
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtManagedFrame *frame = NULL;
     const XrtBackingTypes *types = NULL;
     void *payload = NULL;
@@ -3564,7 +3575,7 @@ static void managed_bound_pipe_stdio(const char *executable) {
 static void receive_nullable_bytes(void *context) {
     (void)context;
     XrtValueRoot *value_root = xrt_value_root_current(1);
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
     managed_require(xrt_managed_frame_enter_payload(root, &bound_pipe_read_frame, &frame, &payload));

@@ -261,8 +261,8 @@ def main():
             # The caller has already taken each consumed argument from its
             # slot, so a frame that cannot be entered releases both formals.
             # Adoption itself stores into an empty home and cannot fail.
-            assert re.search(r'if \(status != XRT_MANAGED_OK\) \{ xrt_managed_drop\(p0\); '
-                             r'xrt_managed_drop\(p1\); xrt_native_managed_failure\(', emitted)
+            assert re.search(r'if \(!xrl_root \|\| status != XRT_MANAGED_OK\) \{ xrt_managed_drop\(p0\); '
+                             r'xrt_managed_drop\(p1\);', emitted)
             assert 'xrt_managed_drop(owner); xrt_managed_drop(p1);' not in emitted
         if scalar:
             assert 'xrt_native_managed_root(' not in emitted and 'xrt_managed_frame_enter' not in emitted

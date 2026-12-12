@@ -591,7 +591,10 @@ static XrRbcStatus rbc_values_enter_frame(const XrRbcModule *module, XrRbcStack 
             XrtManagedRoot *root = NULL;
             status = xrt_native_managed_root_checked(&root);
             if (status == XRT_MANAGED_OK) runtime->root = root;
-        } else if (!runtime->root) runtime->root = xrt_native_managed_root(source);
+        } else if (!runtime->root) {
+            runtime->root = xrt_native_managed_root(source);
+            if (!runtime->root) return rbc_failure_pending;
+        }
         if (status == XRT_MANAGED_OK)
             status = rbc_value_frame_enter(module,stack,runtime->root,code->homes,&activation->frame_locations);
         if (status != XRT_MANAGED_OK) {
@@ -601,7 +604,7 @@ static XrRbcStatus rbc_values_enter_frame(const XrRbcModule *module, XrRbcStack 
         activation->frame = activation->frame_locations.frame;
         activation->payload = activation->frame_locations.payload;
         activation->inline_owner_reads = activation->owned_code && code->owner_plans && activation->payload;
-        if (code->string_binding_setup) xrt_native_string_binding_prepare(source);
+        if (code->string_binding_setup && xrt_native_string_binding_prepare(source)) return rbc_failure_pending;
     } else activation->inline_owner_reads = activation->owned_code && code->owner_plans;
     if (checked) runtime->top = activation;
     return XR_RBC_OK;

@@ -677,7 +677,9 @@ static void fixed_require(XrtManagedStatus status) {
 static void fixed_execution_root(void *context) {
     ExecutionValues *call = context;
     XrtManagedRoot *root = xrt_native_managed_root(1);
-    CHECK(root && root == xrt_native_managed_root(1) && call->owner->managed);
+    /* A Root that cannot be prepared returns with its failure pending. */
+    if (!root) return;
+    CHECK(root == xrt_native_managed_root(1) && call->owner->managed);
     CHECK(root != call->outer_root);
     XrtManagedFrame *parent = NULL, *child = NULL;
     fixed_require(xrt_managed_frame_enter(root, 3, &parent));

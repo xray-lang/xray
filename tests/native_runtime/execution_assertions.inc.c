@@ -16,7 +16,7 @@ typedef struct AssertionCall {
 } AssertionCall;
 static void assertion_root(void *context) {
     AssertionCall *call=context;
-    XrtManagedRoot *root=xrt_native_managed_root(1);
+    XrtManagedRoot *root=test_root();
     XrtManagedFrame *frame=NULL;
     managed_require(xrt_managed_frame_enter(root,1,&frame));
     slot_keep(frame, 0, xrt_native_string_create(call->bytes,call->length,1));

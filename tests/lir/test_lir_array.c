@@ -719,16 +719,17 @@ static void cs_binding_setup_scope(const char *text) {
     size_t calls=0,guarded=0;
     for (const char *cursor=text; (cursor=strstr(cursor,setup))!=NULL; cursor+=sizeof(setup)-1) ++calls;
     for (const char *cursor=text; (cursor=strstr(cursor,frame))!=NULL;) {
-        const char *end=strstr(cursor,"    }\n"); CHECK(end);
+        /* The block closes at its own indentation; nested leaves close deeper. */
+        const char *end=strstr(cursor,"\n    }\n"); CHECK(end);
         const char *prepare=strstr(cursor,setup);
         if (prepare && prepare<end) {
             const char *enter=strstr(cursor,"xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_");
             if (!enter || enter>=end) enter=strstr(cursor,"xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_");
-            const char *failure=strstr(cursor,"if (status != XRT_MANAGED_OK) xrt_native_managed_failure(");
+            const char *failure=strstr(cursor,"if (!xrl_root || status != XRT_MANAGED_OK) {");
             CHECK(enter && failure && enter<failure && failure<prepare);
             ++guarded;
         }
-        cursor=end+6;
+        cursor=end+7;
     }
     CHECK(calls && calls==guarded);
 }

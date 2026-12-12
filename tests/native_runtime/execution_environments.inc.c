@@ -57,7 +57,7 @@ static int64_t environment_invoke(XrtFunction value) {
 }
 static void environment_root(void *context) {
     EnvironmentCall *call = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1); XrtManagedFrame *frame = NULL;
+    XrtManagedRoot *root = test_root(); XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root,3,&frame));
     int64_t seed = 41;
     XrtNativeEnvironmentInput input = {.image=call->state ? NULL : &call->code->image,.state=call->state,
@@ -148,7 +148,7 @@ typedef struct CellCall {
 } CellCall;
 static void cell_factory_root(void *context) {
     CellCall *call = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1); XrtManagedFrame *frame = NULL;
+    XrtManagedRoot *root = test_root(); XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root,8,&frame));
     XrtNativeCellInput input = {.image=call->state ? NULL : &call->code->image,.state=call->state,
         .code=call->state ? (XrtManagedLease){0} : environment_code_lease(call->code),
@@ -187,7 +187,7 @@ static void cell_factory_root(void *context) {
 }
 static void cell_receiver_root(void *context) {
     CellCall *call = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1); XrtManagedFrame *frame = NULL;
+    XrtManagedRoot *root = test_root(); XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root,4,&frame));
     CHECK(xrt_native_cell_i64_read(call->escaped[0],1) == 42);
     xrt_native_cell_i64_write(call->escaped[0],43,1);

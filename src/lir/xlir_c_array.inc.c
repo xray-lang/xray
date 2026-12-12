@@ -111,7 +111,9 @@ static void c_array_adopt_end(LirC *c, uint32_t value, uint32_t source) {
     c_text(c, ";\n");
     c_text(c, "    *"); c_frame_owner(c, home->first_owner); c_text(c, " = owner; }\n");
     if (c->binding_prepare_deferred && !c_values_unadopted(c, c->instruction, false)) {
-        c_format(c, "    xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "));\n", source);
+        c_format(c, "    if (xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "))) {\n", source);
+        c_leave_pending(c, "        ");
+        c_text(c, "    }\n");
         c->binding_prepare_deferred = false;
     }
 }

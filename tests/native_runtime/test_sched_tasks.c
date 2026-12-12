@@ -1572,6 +1572,8 @@ static XrtTaskStep worker_frame_failure(void *context, uint32_t role, const int6
     CHECK(!count && !xrt_native_task_is_main());
     if (probe->deny) xrt_billing_owner_fail_after(xrt_execution_tasks()->billing,0);
     XrtManagedRoot *root = xrt_native_managed_root(1);
+    /* A Root that cannot be prepared fails the step with its failure pending. */
+    if (!root) return (XrtTaskStep){.failed=true};
     CHECK(root != probe->entry && !probe->deny);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);

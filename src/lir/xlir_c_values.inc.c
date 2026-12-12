@@ -371,21 +371,28 @@ static void c_values_ensure(LirC *c, uint32_t source) {
     c_text(c, "        xrl_root = xrt_native_managed_root(");
     c_owned_source(c, source);
     c_text(c, ");\n");
+    /* A Root that cannot be prepared has already recorded its failure. */
     if (c->binding_forwarding)
-        c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame_locations);\n", c->function.id);
-    else c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload);\n", c->function.id);
-    c_text(c, waiting ? "        if (status != XRT_MANAGED_OK) {" : "        if (status != XRT_MANAGED_OK)");
-    if (waiting) c_values_unadopted(c, c->instruction - 1, true);
-    c_text(c, " xrt_native_managed_failure(status, ");
+        c_format(c, "        XrtManagedStatus status = xrl_root ? xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame_locations) : XRT_MANAGED_OK;\n", c->function.id);
+    else c_format(c, "        XrtManagedStatus status = xrl_root ? xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload) : XRT_MANAGED_OK;\n", c->function.id);
+    c_text(c, "        if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, ");
     c_owned_source(c, source);
-    c_text(c, waiting ? "); }\n" : ");\n");
+    c_text(c, ");\n        if (!xrl_root || status != XRT_MANAGED_OK) {");
+    if (waiting) c_values_unadopted(c, c->instruction - 1, true);
+    c_text(c, "\n");
+    c_leave_pending(c, "            ");
+    c_text(c, "        }\n");
     if (c->binding_forwarding)
         c_text(c, "        xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n");
     /* Preparing string bindings can fail; it waits until no formal is held
      * only by its C parameter. */
     if (c->seen[c->function.id - 1] & LIR_C_FUNCTION_STRING_BINDING) {
         if (waiting) c->binding_prepare_deferred = true;
-        else c_format(c, "        xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "));\n", source);
+        else {
+            c_format(c, "        if (xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "))) {\n", source);
+            c_leave_pending(c, "            ");
+            c_text(c, "        }\n");
+        }
     }
     c_text(c, "    }\n");
 }
@@ -704,6 +711,7 @@ static void c_values_root(LirC *c) {
         "    static const XrtManagedFrameSpec spec = {.slot_count=1, .payload_size=sizeof(XrtManagedHeader *),"
         " .payload_alignment=_Alignof(XrtManagedHeader *), .owned_offsets=offsets};\n"
         "    XrtManagedRoot *root = xrt_native_managed_root(0);\n"
+        "    if (!root) return;\n"
         "    XrtManagedFrame *landing = NULL; void *storage = NULL;\n"
         "    XrtManagedStatus status = xrt_managed_frame_enter_payload(root, &spec, &landing, &storage);\n"
         "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n"
