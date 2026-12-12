@@ -196,6 +196,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
                 state->state[r]==RBC_VIEW_FRAME || state->state[r]==RBC_VIEW_CELL ||
                 state->state[r]==RBC_VIEW_SLICE || state->state[r]==RBC_VIEW_RETURNED) return false;
         return true;
+    case XR_RBC_VALUE_PANIC_INFO_REPLACED_ERROR:
     case XR_RBC_VALUE_PANIC_INFO_CODE: case XR_RBC_VALUE_PANIC_INFO_MESSAGE: case XR_RBC_VALUE_TASK_ERROR_EXACT:
         if (!rbc_value_flow_read(state,code,access.source,&incoming)) return false;
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
@@ -900,6 +901,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     }
     case XR_RBC_VALUE_UNCAUGHT_ERROR:
         return !rbc_scope_current(state) && rbc_value_flow_read(state,code,access.source,&incoming);
+    case XR_RBC_VALUE_FAIL_REPLACE:
     case XR_RBC_VALUE_PANIC_ERROR: case XR_RBC_VALUE_REPLACED_ERROR:
         return rbc_value_flow_read(state,code,access.source,&incoming);
     case XR_RBC_VALUE_RETURN: case XR_RBC_VALUE_RETURN_ERROR: {

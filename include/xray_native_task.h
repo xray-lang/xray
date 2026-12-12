@@ -28,6 +28,7 @@ typedef struct XrtTaskLocalOwners {
 struct XrtManagedFrame;
 XRAY_API int64_t xrt_native_panic_info_code(const XrtManagedHeader *, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_panic_info_message(const XrtManagedHeader *, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_panic_info_replaced_error(const XrtManagedHeader *, uint32_t source_id);
 /* The variant ordinal of the business error a TaskResult Error field holds,
  * below the error's variant count. */
 XRAY_API uint32_t xrt_native_task_error_ordinal(const XrtManagedHeader *, uint32_t variants, uint32_t source_id);

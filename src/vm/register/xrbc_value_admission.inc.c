@@ -905,7 +905,7 @@ static bool rbc_value_typed_error_op(XrRbcValueOperation operation) {
     return operation==XR_RBC_VALUE_INVOKE || operation==XR_RBC_VALUE_INVOKE_INDIRECT || operation==XR_RBC_VALUE_INVOKE_RESULT ||
         operation==XR_RBC_VALUE_INVOKE_ERROR || operation==XR_RBC_VALUE_RETURN_ERROR ||
         operation==XR_RBC_VALUE_PANIC_ERROR || operation==XR_RBC_VALUE_UNCAUGHT_ERROR ||
-        operation==XR_RBC_VALUE_REPLACED_ERROR;
+        operation==XR_RBC_VALUE_REPLACED_ERROR || operation==XR_RBC_VALUE_FAIL_REPLACE;
 }
 
 /* The operation's arm was selected from the canonical LIR union. Reprove
@@ -1485,8 +1485,11 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return function->recovered && !a.source && !a.result && !a.other && !a.index && !a.first && !a.count &&
             !a.window;
     case XR_RBC_VALUE_PANIC_INFO_CODE: case XR_RBC_VALUE_PANIC_INFO_MESSAGE:
+    case XR_RBC_VALUE_PANIC_INFO_REPLACED_ERROR:
         return !a.other && !a.index && rbc_value_kind(module,code,a.source) == XRT_VALUE_PANIC_INFO &&
-            rbc_value_inline(module,code,a.source,false) && (a.operation == XR_RBC_VALUE_PANIC_INFO_MESSAGE ?
+            rbc_value_inline(module,code,a.source,false) && (a.operation == XR_RBC_VALUE_PANIC_INFO_REPLACED_ERROR ?
+            rbc_process_optional_owner(module,code,a.result,XRT_VALUE_ERASED_ERROR) &&
+            rbc_value_inline(module,code,a.result,true) : a.operation == XR_RBC_VALUE_PANIC_INFO_MESSAGE ?
             rbc_value_string(module,code,a.result,true) : rbc_value_scalar(code,function,a.result,XR_RBC_BITS));
     case XR_RBC_VALUE_TASK_POLL: {
         const XrLirValueHome *result = rbc_value_home(code, a.result);
@@ -2752,6 +2755,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     }
     case XR_RBC_VALUE_RETURN_ERROR:
         return !a.result && !a.other && !a.index && rbc_error_home(module,code,a.source,code->error_type,false);
+    case XR_RBC_VALUE_FAIL_REPLACE:
     case XR_RBC_VALUE_PANIC_ERROR: case XR_RBC_VALUE_UNCAUGHT_ERROR: case XR_RBC_VALUE_REPLACED_ERROR: {
         if (a.operation==XR_RBC_VALUE_UNCAUGHT_ERROR) {
             const XrRbcCodeOwner *owner=xr_rbc_module_code_owner(module);
@@ -2761,7 +2765,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         }
         const XrLirValueHome *home=rbc_value_home(code,a.source);
         const XrtValueImage *image=xr_rbc_module_value_image(module);
-        if (a.result || !home || !rbc_error_home(module,code,a.source,home->type,false) ||
+        if (a.operation == XR_RBC_VALUE_FAIL_REPLACE ?
+            (!function->recovered || !rbc_value_scalar(code, function, a.result, XR_RBC_BITS)) : a.result != 0)
+            return false;
+        if (!home || !rbc_error_home(module,code,a.source,home->type,false) ||
             !a.other || a.index>=module->literal_count || !module->literals || !image) return false;
         const XrRbcLiteral *metadata=&module->literals[a.index];
         /* The literal names the compiler's nominal error key, its size, and

@@ -297,6 +297,16 @@
     "stdout": "work\ncaught panic 420\ndone\n",
     "stderr": ""
   },
+  "defer_replaced_error": {
+    "exit": 0,
+    "stdout": "true true\nordinary 420 true\n",
+    "stderr": ""
+  },
+  "task_replaced_error": {
+    "exit": 0,
+    "stdout": "420 true\n",
+    "stderr": ""
+  },
   "assert_panics": {
     "exit": 0,
     "stdout": "action cleanup\npassed\nmain cleanup\n",

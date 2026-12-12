@@ -225,6 +225,7 @@ static bool lower_fail_task_temporaries(LowerFunction *f, uint32_t b, uint32_t l
 }
 
 static bool lower_fail_terminator_cells(LowerFunction *, uint32_t, XrLirBlock);
+static XrLirType lower_value_type(const LowerFunction *, XrLirValue);
 
 /* A landing unwinds from FRONTIER, the cleanup code still to run. SOURCES
  * are the owners the failure edge passes, in the order of TYPES after the
@@ -249,8 +250,21 @@ static bool lower_fail_landing_from(LowerFunction *f, uint32_t b, XrLirBlock fai
         XrLirInstruction exit = {.op=XR_LIR_CONST,.type=XR_LIR_U8,.bits=outer,.source=source};
         XrLirInstruction escalate = {.op=XR_LIR_FAIL_DOUBLE,.type=XR_LIR_U8,.operands=statuses,.operand_count=2,
             .source=source};
-        good = lower_build(c, xr_lir_emit_value(c->module, failure, &exit, &statuses[0])) &&
-            lower_build(c, xr_lir_emit_value(c->module, failure, &escalate, &delivered));
+        if (outer == 1) {
+            /* Only the failing callback replaces the Error. Borrow its
+             * landing formal before the rest of the cleanup releases it. */
+            const XrXirInstruction *term = lower_term(c, f->source, b);
+            XrLirLiteral metadata = {0};
+            good = term && lower_value(f, term->args[0], &statuses[0]);
+            for (uint32_t a = 0; good && a < release_count; ++a)
+                if (sources[a].id == statuses[0].id) {
+                    good = lower_build(c, xr_lir_block_parameter(c->module, failure, a + 1, &statuses[0]));
+                    break;
+                }
+            if (good) good = lower_build(c, xr_lir_error_literal(c->module, lower_value_type(f, statuses[0]), &metadata));
+            escalate.bits = metadata.id;
+        } else good = lower_build(c, xr_lir_emit_value(c->module, failure, &exit, &statuses[0]));
+        good = good && lower_build(c, xr_lir_emit_value(c->module, failure, &escalate, &delivered));
     }
     good = good && lower_recovery_unwind(f, failure, frontier, target,
         (LowerCleanupTransfer){sources, release_count, 1});
@@ -522,7 +536,6 @@ static bool lower_fail_await(LowerFunction *f, uint32_t b, XrLirInstruction *awa
     return true;
 }
 
-static XrLirType lower_value_type(const LowerFunction *, XrLirValue);
 /* Decide both where the assertion unwinds and whether it has a failure
  * edge. Its cleanup calls must run exactly once, after recording the panic. */
 static bool lower_assert_lands(LowerFunction *f, uint32_t b) {

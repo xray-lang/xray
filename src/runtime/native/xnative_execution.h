@@ -86,6 +86,8 @@ XR_FUNC XR_NORET void xrt_execution_typed_error(const struct XrtValueImage *,
     uint32_t source, const XrtErrorClassPlans *);
 XR_FUNC void xrt_execution_replaced_error_enter(const struct XrtValueImage *,
     const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size, const XrtErrorClassPlans *);
+XR_FUNC XrtStatus xrt_fail_replace_typed_error(XrtExec *, const struct XrtValueImage *,
+    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size, const XrtErrorClassPlans *);
 typedef struct XrtValueFailure {
     XrXirValueStatus status;
     uint32_t source_id;
@@ -154,6 +156,8 @@ typedef struct XrtExecutionFailure {
     uint32_t temp_source;
     XrtExecutionFailureKind kind;
     XrtExecutionFailureDetail detail;
+    /* A panic raised while propagating an Error owns its displaced value. */
+    XrtErrorSnapshot *replaced;
     /* A double fault keeps the original kind with detail above. It takes the
      * cleanup cause inline, even when both failures are out of memory. */
     XrtExecutionFailureKind original_kind;
@@ -161,6 +165,7 @@ typedef struct XrtExecutionFailure {
         uint32_t temp_source;
         XrtExecutionFailureKind kind;
         XrtExecutionFailureDetail detail;
+        XrtErrorSnapshot *replaced;
     } cleanup;
 } XrtExecutionFailure;
 /* The language status a failure record carries: panics are catchable,

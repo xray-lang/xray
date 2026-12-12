@@ -258,6 +258,7 @@ XR_LIR_OP(SCOPE_RAISE_DRAINED, "scope_raise_drained", 1)
 XR_LIR_OP(TASK_WAIT_RESULT, "task_wait_result", 1)
 XR_LIR_OP(PANIC_INFO_CODE, "panic_info_code", 1)
 XR_LIR_OP(PANIC_INFO_MESSAGE, "panic_info_message", 1)
+XR_LIR_OP(PANIC_INFO_REPLACED_ERROR, "panic_info_replaced_error", 1)
 XR_LIR_OP(TASK_ERROR_EXACT, "task_error_exact", 1)
 XR_LIR_OP(TASK_POLL, "task_poll", 1)
 XR_LIR_OP(TASK_CANCEL, "task_cancel", 1)
@@ -416,8 +417,10 @@ XR_LIR_OP(FAIL_STATUS, "fail_status", 0)
 XR_LIR_OP(FAIL_BR, "fail_br", 1)
 /* Leaves the function with a failure status received from a failure edge. */
 XR_LIR_OP(FAIL_RETURN, "fail_return", 1)
-/* The status after a cleanup fails while its frame leaves with the first
- * status: a panic or cancellation becomes fatal, anything else a panic. */
+/* The status after a cleanup fails on a normal or business exit. A normal
+ * exit passes constant zero, a business exit its original Error and that
+ * Error's metadata literal in bits. An already failing exit is arbitrated
+ * by UNWIND_BEGIN/END. */
 XR_LIR_OP(FAIL_DOUBLE, "fail_double", 2)
 /* A business error's propagation runs the cleanup code between enter and
  * leave. A panic there replaces it, and the report of the panic names it.

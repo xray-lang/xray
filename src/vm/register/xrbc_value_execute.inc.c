@@ -3696,14 +3696,19 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc=pc;
         return XR_RBC_OK;
     }
-    if (access.operation==XR_RBC_VALUE_REPLACED_ERROR) {
+    if (access.operation==XR_RBC_VALUE_REPLACED_ERROR || access.operation==XR_RBC_VALUE_FAIL_REPLACE) {
         RbcValuePayload value={0};
         XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.source),&value);
         if (status!=XRT_MANAGED_OK) return rbc_fail_managed(status,source);
         const XrRbcLiteral *metadata=&module->literals[access.index];
         XrRbcValueClassResolver resolver={stack};
         XrtErrorClassPlans plans={&resolver,rbc_error_class_plan};
-        xrt_execution_replaced_error_enter(xr_rbc_module_value_image(module),(const uint8_t *)metadata->bytes,
+        if (access.operation==XR_RBC_VALUE_FAIL_REPLACE) {
+            XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
+            if (!output || xrt_exec_current()->status < XRT_STATUS_PANIC) return XR_RBC_INVALID;
+            output->bits=xrt_fail_replace_typed_error(xrt_exec_current(),xr_rbc_module_value_image(module),
+                (const uint8_t *)metadata->bytes,metadata->length,value.address,value.size,&plans);
+        } else xrt_execution_replaced_error_enter(xr_rbc_module_value_image(module),(const uint8_t *)metadata->bytes,
             metadata->length,value.address,value.size,&plans);
         stack->frames[stack->depth-1].pc=pc;
         return XR_RBC_OK;
@@ -3743,12 +3748,18 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         status = rbc_value_store_owner(activation, home->first_owner, XRT_MANAGED_OK, taken);
         break;
     }
+    case XR_RBC_VALUE_PANIC_INFO_REPLACED_ERROR:
     case XR_RBC_VALUE_PANIC_INFO_CODE: case XR_RBC_VALUE_PANIC_INFO_MESSAGE: {
         const XrtManagedHeader *owner = NULL;
         status = rbc_value_borrow_header(rbc_value_origin(activation,access.source),
             rbc_value_home(activation->code,access.source), &owner);
         if (status != XRT_MANAGED_OK) break;
-        if (access.operation == XR_RBC_VALUE_PANIC_INFO_MESSAGE) {
+        if (access.operation == XR_RBC_VALUE_PANIC_INFO_REPLACED_ERROR) {
+            const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
+            XrtManagedHeader *saved = xrt_native_panic_info_replaced_error(owner, source);
+            if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
+            status = rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, saved);
+        } else if (access.operation == XR_RBC_VALUE_PANIC_INFO_MESSAGE) {
             const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
             status = rbc_value_store_owner(activation, home->first_owner, XRT_MANAGED_OK,
                 xrt_native_panic_info_message(owner, source));

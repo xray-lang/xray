@@ -902,6 +902,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_CHANNEL_TRY_SEND: access.operation=XR_RBC_VALUE_CHANNEL_TRY_SEND; break;
     case XR_LIR_PANIC_INFO_CODE: access.operation=XR_RBC_VALUE_PANIC_INFO_CODE; break;
     case XR_LIR_PANIC_INFO_MESSAGE: access.operation=XR_RBC_VALUE_PANIC_INFO_MESSAGE; break;
+    case XR_LIR_PANIC_INFO_REPLACED_ERROR: access.operation=XR_RBC_VALUE_PANIC_INFO_REPLACED_ERROR; break;
     case XR_LIR_TASK_ERROR_EXACT: access.operation=XR_RBC_VALUE_TASK_ERROR_EXACT; break;
     case XR_LIR_TASK_LOCAL_LOOKUP: access.operation = XR_RBC_VALUE_TASK_LOCAL_LOOKUP; break;
     case XR_LIR_TASK_LOCAL_PUSH: access.operation = XR_RBC_VALUE_TASK_LOCAL_PUSH; break;
@@ -1627,8 +1628,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         c->invoke_edges=true;
         access.operation=XR_RBC_VALUE_RETURN_ERROR;
         break;
-    case XR_LIR_REPLACED_ERROR_ENTER:
-        access.operation=XR_RBC_VALUE_REPLACED_ERROR;
+    case XR_LIR_FAIL_DOUBLE: case XR_LIR_REPLACED_ERROR_ENTER:
+        if (!i->bits) return true;
+        access.operation=i->op==XR_LIR_FAIL_DOUBLE ? XR_RBC_VALUE_FAIL_REPLACE : XR_RBC_VALUE_REPLACED_ERROR;
         access.other=rbc_lir_value_type(c,i->operands[0]);
         if (!rbc_lir_error_literal(c,(uint32_t)i->bits,&access.index)) return false;
         break;

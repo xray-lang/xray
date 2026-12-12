@@ -404,7 +404,7 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
             return true;
         }
     }
-    if (shape.element == XR_LIR_STRING || shape.element == XR_LIR_PANIC_INFO ||
+    if (shape.element == XR_LIR_STRING || xr_lir_failure_snapshot(shape.element) ||
         shape.element == XR_LIR_MAP_STRING_I64 || shape.element == XR_LIR_MAP_STRING_STRING ||
         shape.element == XR_LIR_MAP_STRING_BOOL || shape.element == XR_LIR_MAP_STRING_F64 ||
         lir_nullable_array_shape(shape) || xr_lir_boxed_type(m, shape.element)) {

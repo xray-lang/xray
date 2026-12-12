@@ -1031,6 +1031,11 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             if (c_landing_live(c, c->block)) c->runtime = true;
             break;
         case XR_LIR_FAIL_DOUBLE:
+            if (v->bits) {
+                c->runtime = true;
+                c->error_metadata = true;
+                c->used_literals[v->bits - 1] |= C_LITERAL_ERROR_METADATA;
+            }
             break;
         case XR_LIR_RECOVERY_SET:
             c->runtime=true;
@@ -1228,7 +1233,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_SCOPE_WATCH_UNIT: case XR_LIR_SCOPE_AWAIT_UNIT:
         case XR_LIR_SCOPE_WATCH_RESULT: case XR_LIR_SCOPE_AWAIT_RESULT:
         case XR_LIR_TASK_AWAIT_DISCARD_GUARD: case XR_LIR_TASK_GUARDED_I64: case XR_LIR_TASK_AWAIT_RAISE: case XR_LIR_TASK_TIMEOUT_UNIT: case XR_LIR_TASK_TIMEOUT_I64: case XR_LIR_TASK_TIMEOUT_ERROR:
-        case XR_LIR_PANIC_INFO_CODE: case XR_LIR_PANIC_INFO_MESSAGE: case XR_LIR_TASK_ERROR_EXACT:
+        case XR_LIR_PANIC_INFO_CODE: case XR_LIR_PANIC_INFO_MESSAGE: case XR_LIR_PANIC_INFO_REPLACED_ERROR:
+        case XR_LIR_TASK_ERROR_EXACT:
         case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
         case XR_LIR_CONTEXT_CAPTURE: case XR_LIR_CONTEXT_SPREAD:
         case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_TRACK: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_RAISE_CANCEL: case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE: case XR_LIR_TASK_IS_MAIN:
@@ -4087,7 +4093,15 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         /* The verified exit was normal or a business error's propagation,
          * which the cleanup body's failure replaces. */
         case XR_LIR_FAIL_DOUBLE:
-            c_format(c, "    v%" PRIu32 " = v%" PRIu32 ";\n", v->result, v->operands[1]);
+            if (v->bits) {
+                c_format(c, "    (void)v%" PRIu32 ";\n    v%" PRIu32
+                    " = (uint8_t)xrt_fail_replace_error(%s, &xrl_value_image, xrl_error_metadata%" PRIu64
+                    ", sizeof(xrl_error_metadata%" PRIu64 "), &", v->operands[1], v->result, c_exec(c), v->bits, v->bits);
+                c_value(c, v->operands[0]);
+                c_text(c, ", sizeof(");
+                c_value(c, v->operands[0]);
+                c_text(c, "));\n");
+            } else c_format(c, "    v%" PRIu32 " = v%" PRIu32 ";\n", v->result, v->operands[1]);
             break;
         case XR_LIR_FAIL_RETURN:
             /* A first step can fail before it parks. Return that failure to

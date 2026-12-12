@@ -197,6 +197,12 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
                 lir_print_text(p, ", ");
             lir_print_edge(p, &v->edges[e]);
         }
+    } else if (v->op == XR_LIR_FAIL_DOUBLE && v->bits) {
+        lir_print_text(p, " ");
+        lir_print_value(p, v->operands[0]);
+        lir_print_text(p, ", ");
+        lir_print_value(p, v->operands[1]);
+        lir_print_format(p, ", metadata #%" PRIu64, v->bits);
     } else if (v->op == XR_LIR_ARITHMETIC_PANIC) {
         lir_print_format(p, " E%04" PRIu64, v->bits);
     } else if (v->op == XR_LIR_RET || v->op == XR_LIR_RETURN_ERROR ||

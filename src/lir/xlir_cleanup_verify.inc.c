@@ -230,7 +230,7 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_FAIL_DOUBLE:
         /* Moving the recovery count or a failure runs no guest code. */
         return true;
-    case XR_LIR_PANIC_INFO_CODE: case XR_LIR_PANIC_INFO_MESSAGE:
+    case XR_LIR_PANIC_INFO_CODE: case XR_LIR_PANIC_INFO_MESSAGE: case XR_LIR_PANIC_INFO_REPLACED_ERROR:
         /* A PanicInfo field fails only as the host does, which is fatal. */
         return true;
     case XR_LIR_TASK_CANCEL: {
@@ -2155,6 +2155,10 @@ static XrLirStatus lir_cleanup_ordinary_calls(const XrLirModule *m, XrLirDiagnos
                 if (op->op != XR_LIR_CALL || (!masked && lir_cleanup_landed_point(block, i))) continue;
                 const XrLirFunctionData *target = &m->functions[op->callee - 1];
                 if (target->kind != XR_LIR_FUNCTION_DEFINITION || target->cleanup_owner) continue;
+                /* A recovered callback propagates its marked call's failure
+                 * to the exit that ran it. That exit arbitrates replacement
+                 * or double fault and still owns the cancellation mask. */
+                if (masked && f->recovered && target->recovered && lir_cleanup_landed_point(block, i)) continue;
                 if (!proofs) proofs = xr_calloc(m->function_count, sizeof(*proofs));
                 if (!proofs) status = lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cleanup call proof allocation failed");
                 else if (!lir_cleanup_ordinary_safe(m, op->callee, masked, true, proofs))

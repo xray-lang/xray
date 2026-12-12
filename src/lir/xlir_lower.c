@@ -1278,7 +1278,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CHANNEL_NEW: case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_TRY_RECV:
         case XR_XIR_CHANNEL_SEND_TIMEOUT: case XR_XIR_CHANNEL_RECV_TIMEOUT:
         case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR: case XR_XIR_CHANNEL_SELECT:
-        case XR_XIR_PANIC_CODE: case XR_XIR_PANIC_MESSAGE:
+        case XR_XIR_PANIC_CODE: case XR_XIR_PANIC_MESSAGE: case XR_XIR_PANIC_REPLACED_ERROR:
         case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
         case XR_XIR_CONTEXT_CAPTURE: case XR_XIR_CONTEXT_SPREAD:
         case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_CHECK_CANCELLED: case XR_XIR_TASK_IS_MAIN:
@@ -7663,10 +7663,12 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         } else if (!handled && op->op == XR_XIR_TASK_IS_MAIN) {
             XrLirInstruction query = {.op=XR_LIR_TASK_IS_MAIN, .type=XR_LIR_I1, .source=lower_call_point(c)};
             if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &query, &f->values[result]))) return false;
-        } else if (!handled && (op->op == XR_XIR_PANIC_CODE || op->op == XR_XIR_PANIC_MESSAGE)) {
+        } else if (!handled && (op->op == XR_XIR_PANIC_CODE || op->op == XR_XIR_PANIC_MESSAGE ||
+                op->op == XR_XIR_PANIC_REPLACED_ERROR)) {
             XrLirValue info;
             if (!lower_value(f, op->args[0], &info)) return false;
-            XrLirInstruction field = {.op=op->op == XR_XIR_PANIC_CODE ? XR_LIR_PANIC_INFO_CODE : XR_LIR_PANIC_INFO_MESSAGE,
+            XrLirInstruction field = {.op=op->op == XR_XIR_PANIC_CODE ? XR_LIR_PANIC_INFO_CODE :
+                op->op == XR_XIR_PANIC_MESSAGE ? XR_LIR_PANIC_INFO_MESSAGE : XR_LIR_PANIC_INFO_REPLACED_ERROR,
                 .type=lower_type(c, op->type), .operands=&info, .operand_count=1, .source=lower_call_point(c)};
             if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &field, &f->values[result]))) return false;
         } else if (!handled && op->op == XR_XIR_TASK_POLL) {

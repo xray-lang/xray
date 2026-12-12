@@ -190,6 +190,10 @@ typedef enum XrRbcValueOperation {
     /* source is the business error whose propagation runs the cleanup code
      * up to REPLACED_ERROR_LEAVE; index is its error metadata literal. */
     XR_RBC_VALUE_REPLACED_ERROR,
+    /* Snapshot source only at the failed cleanup's landing, returning
+     * the status of the pending failure in result. */
+    XR_RBC_VALUE_FAIL_REPLACE,
+    XR_RBC_VALUE_PANIC_INFO_REPLACED_ERROR,
     /* result's PanicInfo home receives the pending panic a handler catches. */
     XR_RBC_VALUE_PANIC_TAKE,
     /* The activation leaves with its failure still pending; the landing

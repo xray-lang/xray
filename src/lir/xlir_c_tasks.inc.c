@@ -110,7 +110,8 @@ static void c_tls_input_drop(LirC *c) {
 static bool c_task_points(XrLirOp op) {
     return op == XR_LIR_TASK_YIELD || op == XR_LIR_TASK_TRACK || op == XR_LIR_TASK_LOCAL_LOOKUP || op == XR_LIR_TASK_LOCAL_PUSH || op == XR_LIR_TASK_LOCAL_POP ||
         op == XR_LIR_CONTEXT_CAPTURE || op == XR_LIR_CONTEXT_SPREAD ||
-        op == XR_LIR_PANIC_INFO_CODE || op == XR_LIR_PANIC_INFO_MESSAGE || op == XR_LIR_TASK_ERROR_EXACT || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
+        op == XR_LIR_PANIC_INFO_CODE || op == XR_LIR_PANIC_INFO_MESSAGE || op == XR_LIR_PANIC_INFO_REPLACED_ERROR ||
+        op == XR_LIR_TASK_ERROR_EXACT || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
         op == XR_LIR_HOST_ONCE_ACQUIRE || c_channel_wait(op) || op == XR_LIR_NET_RESOLVE || op == XR_LIR_NET_CONNECT ||
         op == XR_LIR_NET_ACCEPT || op == XR_LIR_NET_TLS_HANDSHAKE || op == XR_LIR_NET_TLS_READ_OWNED ||
         op == XR_LIR_NET_TCP_READ_OWNED || op == XR_LIR_NET_STREAM_READ_OWNED || op == XR_LIR_NET_WRITE || op == XR_LIR_NET_UDP_SEND ||
@@ -3525,6 +3526,17 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             c_task_owner_kind(xr_lir_task_payload(task));
         c_format(c, "xrl_ready%u: v%u = dependency.kind != %s || dependency.failure;\nxrl_await_done%u: ;\n",
             c->task_pc, v->result, kind ? kind : "XRT_TASK_VALUE", c->task_pc);
+        return;
+    }
+    if (v->op == XR_LIR_PANIC_INFO_REPLACED_ERROR) {
+        c_values_ensure(c, site);
+        c_text(c, "    { XrtManagedHeader *xrl_saved = xrt_native_panic_info_replaced_error(");
+        c_value(c, arg);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n      ", site);
+        c_frame_home_replace(c, c->homes->values[v->result].first_owner);
+        c_text(c, "xrl_saved);\n      ");
+        c_value(c, v->result);
+        c_text(c, ".tag = xrl_saved != NULL;\n    }\n");
         return;
     }
     if (v->op == XR_LIR_PANIC_INFO_MESSAGE) {

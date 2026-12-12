@@ -347,6 +347,10 @@ XRT_NORETURN XRAY_API void xrt_uncaught_error(const struct XrtValueImage *image,
 XRAY_API void xrt_replaced_error_enter(const struct XrtValueImage *image, const uint8_t *metadata,
     size_t metadata_size, const void *error, size_t error_size);
 XRAY_API void xrt_replaced_error_leave(void);
+/* A cleanup's failure edge snapshots the business error it displaced
+ * before the landing releases the error's owners. */
+XRAY_API XrtStatus xrt_fail_replace_error(XrtExec *, const struct XrtValueImage *, const uint8_t *metadata,
+    size_t metadata_size, const void *error, size_t error_size);
 /* A failure landing runs the cleanup code between its point and its target
  * between begin and end. Begin is false for a fatal status, whose landing
  * runs no Xray code; otherwise it sets the failure aside, so the cleanup

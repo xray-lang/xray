@@ -719,6 +719,11 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_CHANNEL_IS_CLOSED: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I1;
         case XR_LIR_PANIC_INFO_CODE: return a == XR_LIR_PANIC_INFO && v->type == XR_LIR_I64;
         case XR_LIR_PANIC_INFO_MESSAGE: return a == XR_LIR_PANIC_INFO && v->type == XR_LIR_STRING;
+        case XR_LIR_PANIC_INFO_REPLACED_ERROR: {
+            XrLirTypeView optional;
+            return a == XR_LIR_PANIC_INFO && xr_lir_type_view(m, v->type, &optional) == XR_LIR_OK &&
+                optional.kind == XR_LIR_TYPE_NULLABLE && optional.element == XR_LIR_ERASED_ERROR;
+        }
         /* A TaskResult Error field holds a typed worker's fieldless error. */
         case XR_LIR_TASK_ERROR_EXACT:
             return a == XR_LIR_ERASED_ERROR &&
@@ -1687,7 +1692,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_CLASS_FIELD &&
         v->op != XR_LIR_CLASS_IS &&
         v->op != XR_LIR_PANIC_ERROR && v->op != XR_LIR_UNCAUGHT_ERROR &&
-        v->op != XR_LIR_REPLACED_ERROR_ENTER && v->op != XR_LIR_RECOVERY_SET && v->op != XR_LIR_ARITHMETIC_PANIC &&
+        v->op != XR_LIR_REPLACED_ERROR_ENTER && v->op != XR_LIR_FAIL_DOUBLE &&
+        v->op != XR_LIR_RECOVERY_SET && v->op != XR_LIR_ARITHMETIC_PANIC &&
         v->op != XR_LIR_SUM_NEW && v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE &&
         v->op != XR_LIR_HOST_PATH_BOOL &&
         v->op != XR_LIR_HOST_FILE_OPEN_WRITE && v->op != XR_LIR_HOST_FILE_CLOSE && v->op != XR_LIR_HOST_FILE_WRITE &&
@@ -1752,6 +1758,13 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op == XR_LIR_FAIL_BR || v->op == XR_LIR_FAIL_RETURN) {
         bool value = v->op == XR_LIR_FAIL_STATUS || v->op == XR_LIR_FAIL_DOUBLE;
         XrLirType expected = value ? XR_LIR_U8 : XR_LIR_UNIT;
+        if (v->op == XR_LIR_FAIL_DOUBLE && v->bits) {
+            XrLirType error = f->values[v->operands[0] - 1].type;
+            if (!f->recovered || v->type != expected || v->edge_count || v->bits > UINT32_MAX ||
+                f->values[v->operands[1] - 1].type != XR_LIR_U8 ||
+                !xr_lir_error_literal_matches(m, error, (uint32_t)v->bits)) goto invalid;
+            return XR_LIR_OK;
+        }
         if (v->type != expected || v->bits ||
             v->edge_count != (v->op == XR_LIR_FAIL_BR ? 2u : 0u)) goto invalid;
         for (uint32_t a = 0; a < v->operand_count; ++a)

@@ -229,7 +229,8 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
      * PanicInfo fails only for a host failure, which ends the execution, and
      * output fails only as the host does, which is fatal. */
     if (op->op == XR_LIR_STRING_LITERAL || op->op == XR_LIR_PANIC_INFO_CODE ||
-        op->op == XR_LIR_PANIC_INFO_MESSAGE || op->op == XR_LIR_PRINT) return false;
+        op->op == XR_LIR_PANIC_INFO_MESSAGE || op->op == XR_LIR_PANIC_INFO_REPLACED_ERROR ||
+        op->op == XR_LIR_PRINT) return false;
     /* Building a record or a Class instance, or copying a field out of a
      * record, fails only to allocate or to retain an owner, which is fatal. */
     if (op->op == XR_LIR_RECORD_NEW || op->op == XR_LIR_RECORD_FIELD || op->op == XR_LIR_CLASS_NEW) return false;
@@ -646,7 +647,8 @@ static XrLirStatus lir_fail_shape(const XrLirModule *m, const XrLirFunctionData 
              * the runtime ends the process for a second failure. */
             if (op->op == XR_LIR_FAIL_DOUBLE) {
                 const XrLirInstructionView *outer = xr_lir_internal_value_definition(f, op->operands[0]);
-                valid = status[op->operands[1] - 1] && outer && outer->op == XR_LIR_CONST && outer->bits <= 1;
+                valid = status[op->operands[1] - 1] &&
+                    (op->bits || (outer && outer->op == XR_LIR_CONST && !outer->bits));
             }
             if (!valid) {
                 result = xr_lir_internal_error(d, "failure status does not come from a failure edge",

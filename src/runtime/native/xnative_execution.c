@@ -572,6 +572,7 @@ static void execution_cleanup_pair(XrtExecutionFailure *original, XrtExecutionFa
     original->kind = XRT_FAILURE_CLEANUP_DOUBLE;
     original->cleanup.kind = cleanup->kind;
     original->cleanup.detail = cleanup->detail;
+    original->cleanup.replaced = cleanup->replaced;
     original->cleanup.temp_source = cleanup->temp_source;
     *cleanup = (XrtExecutionFailure){0};
 }
@@ -1263,13 +1264,24 @@ XRAY_API XrtStatus xrt_fail_process_exit(XrtExec *exec, int64_t code) {
     exit((int)status);
 }
 static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFailure *failure);
+static bool error_snapshot_retain(XrtErrorSnapshot *error) {
+    if (!error) return true;
+    size_t refs = atomic_load_explicit(&error->references, memory_order_relaxed);
+    do {
+        if (!refs || refs == SIZE_MAX) return false;
+    } while (!atomic_compare_exchange_weak_explicit(&error->references, &refs, refs + 1,
+        memory_order_relaxed, memory_order_relaxed));
+    return true;
+}
+static void error_snapshot_drop(XrtErrorSnapshot *);
+
 XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtExecutionFailure *empty) {
     if (!source || !empty || empty == source) return false;
     if (source->kind == XRT_FAILURE_CLEANUP_DOUBLE) {
         const XrtExecutionFailure first = {.kind=source->original_kind, .detail=source->detail,
-            .temp_source=source->temp_source};
+            .temp_source=source->temp_source, .replaced=source->replaced};
         const XrtExecutionFailure second = {.kind=source->cleanup.kind, .detail=source->cleanup.detail,
-            .temp_source=source->cleanup.temp_source};
+            .temp_source=source->cleanup.temp_source, .replaced=source->cleanup.replaced};
         XrtExecutionFailure copied = {0};
         if (!xrt_execution_failure_copy(&first, empty)) return false;
         if (!xrt_execution_failure_copy(&second, &copied)) {
@@ -1280,18 +1292,13 @@ XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtEx
         empty->kind = XRT_FAILURE_CLEANUP_DOUBLE;
         empty->cleanup.kind = copied.kind;
         empty->cleanup.detail = copied.detail;
+        empty->cleanup.replaced = copied.replaced;
         empty->cleanup.temp_source = copied.temp_source;
         return true;
     }
     XrtErrorSnapshot *error = source->kind == XRT_FAILURE_TRY_ASSERT ? source->detail.assertion :
         source->kind == XRT_FAILURE_UNCAUGHT_ERROR ? source->detail.error : NULL;
-    if (error) {
-        size_t refs = atomic_load_explicit(&error->references,memory_order_relaxed);
-        do {
-            if (!refs || refs == SIZE_MAX) return false;
-        } while (!atomic_compare_exchange_weak_explicit(&error->references,&refs,refs+1,
-            memory_order_relaxed,memory_order_relaxed));
-    }
+    if (!error_snapshot_retain(error)) return false;
     if (source->kind == XRT_FAILURE_MESSAGE_PANIC && !xrt_managed_retain(source->detail.message.message))
         return false;
     XrtDeadlockReport *deadlock = NULL;
@@ -1299,6 +1306,12 @@ XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtEx
         deadlock = xr_malloc(sizeof(*deadlock));
         if (!deadlock) return false;
         *deadlock = *source->detail.deadlock;
+    }
+    if (!error_snapshot_retain(source->replaced)) {
+        if (source->kind == XRT_FAILURE_MESSAGE_PANIC) xrt_managed_drop(source->detail.message.message);
+        error_snapshot_drop(error);
+        xr_free(deadlock);
+        return false;
     }
     *empty = *source;
     if (deadlock) empty->detail.deadlock = deadlock;
@@ -1348,6 +1361,47 @@ XR_FUNC void xrt_cleanup_unpark(const void *task, XrtExec *exec) {
     exec->unwinding = chain->unwinding;
     *chain = (XrtParkedCleanup){0};
 }
+XR_FUNC XrtStatus xrt_fail_replace_typed_error(XrtExec *exec, const XrtValueImage *image,
+    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size,
+    const XrtErrorClassPlans *plans) {
+    XrtExecutionBinding *binding = exec_binding(exec);
+    XR_CHECK(binding && binding->failure && exec->status >= XRT_STATUS_PANIC,
+        "a cleanup replaces its business error only on a failure edge");
+    if (exec->status != XRT_STATUS_PANIC) return exec->status;
+    XrtErrorClassPlans native = {image, native_error_class_plan};
+    XrtErrorSnapshot *snapshot = NULL;
+    XrtManagedStatus status = error_snapshot_create(binding->strings, NULL, image, metadata, metadata_size,
+        error, error_size, plans ? plans : &native, &snapshot);
+    if (status != XRT_MANAGED_OK) {
+        XrtExecutionFailure displaced = {0};
+        xrt_exec_take(exec, &displaced);
+        xrt_execution_failure_drop(&displaced);
+        return xrt_fail_managed(exec, status, 0);
+    }
+    error_snapshot_drop(binding->failure->replaced);
+    binding->failure->replaced = snapshot;
+    return exec->status;
+}
+XRAY_API XrtStatus xrt_fail_replace_error(XrtExec *exec, const XrtValueImage *image,
+    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size) {
+    return xrt_fail_replace_typed_error(exec, image, metadata, metadata_size, error, error_size, NULL);
+}
+
+XRAY_API XrtManagedHeader *xrt_native_panic_info_replaced_error(const XrtManagedHeader *owner, uint32_t source) {
+    const XrtTaskResult *result = xrt_task_failure_snapshot_borrow(owner);
+    XR_CHECK(result && result->kind == XRT_TASK_PANIC, "replacedError reads a PanicInfo");
+    if (!result->failure || !result->failure->replaced) return NULL;
+    XrtExec *exec = xrt_exec_current();
+    XrtExecutionBinding *binding = exec_binding(exec);
+    XrtErrorSnapshot *saved = result->failure->replaced;
+    XrtExecutionFailure failure = {.kind=XRT_FAILURE_UNCAUGHT_ERROR, .detail.error=saved};
+    XrtTaskResult error = {.kind=XRT_TASK_ERROR, .value=saved->selected, .failure=&failure};
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_task_failure_snapshot(binding->tasks, error, &made);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source);
+    return made;
+}
+
 XR_FUNC void xrt_execution_replaced_error_enter(const XrtValueImage *image, const uint8_t *metadata,
     size_t metadata_size, const void *error, size_t error_size, const XrtErrorClassPlans *plans) {
     XrtExec *exec = xrt_exec_current();
@@ -1390,13 +1444,15 @@ XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *failure) {
     if (!failure) return;
     const bool double_fault = failure->kind == XRT_FAILURE_CLEANUP_DOUBLE;
     XrtExecutionFailure cleanup = double_fault ? (XrtExecutionFailure){.kind=failure->cleanup.kind,
-        .detail=failure->cleanup.detail, .temp_source=failure->cleanup.temp_source} : (XrtExecutionFailure){0};
+        .detail=failure->cleanup.detail, .temp_source=failure->cleanup.temp_source,
+        .replaced=failure->cleanup.replaced} : (XrtExecutionFailure){0};
     const XrtExecutionFailureKind original = double_fault ? failure->original_kind : failure->kind;
     XrtManagedHeader *message = original == XRT_FAILURE_MESSAGE_PANIC ? failure->detail.message.message : NULL;
     XrtErrorSnapshot *error = NULL;
     if (original == XRT_FAILURE_TRY_ASSERT) error = failure->detail.assertion;
     if (original == XRT_FAILURE_UNCAUGHT_ERROR) error = failure->detail.error;
     XrtDeadlockReport *deadlock = original == XRT_FAILURE_DEADLOCK ? failure->detail.deadlock : NULL;
+    error_snapshot_drop(failure->replaced);
     *failure = (XrtExecutionFailure){0};
     if (double_fault) xrt_execution_failure_drop(&cleanup);
     xr_free(deadlock);
