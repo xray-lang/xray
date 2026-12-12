@@ -77,10 +77,9 @@ XRAY_API XrtManagedStatus xrt_native_channel_new_checked(int64_t capacity, XrtVa
 
 XRAY_API void xrt_native_channel_new(int64_t capacity, XrtValueKind element, XrtManagedHeader **sender,
     XrtManagedHeader **receiver, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    (void)native_channel_status(exec,
+    /* A failure leaves both ends empty and stays pending. */
+    (void)native_channel_status(xrt_exec_current(),
         native_channel_new(xrt_value_root_current(source), element, capacity, source, sender, receiver), source);
-    xrt_exec_bridge(exec);
 }
 
 /* The governed SendResult and Recv declarations both place success at zero,

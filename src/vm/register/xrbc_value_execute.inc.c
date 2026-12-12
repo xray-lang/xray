@@ -2586,7 +2586,10 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
         XrtManagedStatus status = XRT_MANAGED_OK;
         if (access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW)
             status = xrt_native_channel_new_checked(capacity, element, source, &ends[0], &ends[1]);
-        else xrt_native_channel_new(capacity, element, &ends[0], &ends[1], source);
+        else {
+            xrt_native_channel_new(capacity, element, &ends[0], &ends[1], source);
+            if (xrt_exec_current()->status != XRT_STATUS_OK) return XRT_MANAGED_OK;
+        }
         XrtManagedStatus stored = rbc_value_store_owner(activation, result->first_owner, status, ends[0]);
         if (stored == XRT_MANAGED_OK) stored = rbc_value_store_owner(activation, result->first_owner + 1, XRT_MANAGED_OK, ends[1]);
         else xrt_managed_drop(ends[1]);

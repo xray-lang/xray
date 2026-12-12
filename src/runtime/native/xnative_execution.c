@@ -2348,6 +2348,11 @@ XRAY_API_NORET void xrt_null_unwrap(uint32_t source_id) {
 XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32_t source_id) {
     if (!xr_range_valid(start, end, length)) xrt_value_failure(XR_XIR_VALUE_BOUNDS, source_id);
 }
+XRAY_API bool xrt_range_valid(int64_t start, int64_t end, int64_t length, uint32_t source_id) {
+    if (XR_LIKELY(xr_range_valid(start, end, length))) return true;
+    (void)xrt_fail_value(xrt_exec_current(), (XrtValueFailure){.status=XR_XIR_VALUE_BOUNDS, .source_id=source_id});
+    return false;
+}
 
 /* message is process-lifetime text, or NULL for the default of code. */
 XR_FUNC XrtStatus xrt_fail_static(XrtExec *exec, uint32_t code, const char *message, uint32_t source_id) {

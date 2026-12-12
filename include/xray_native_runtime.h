@@ -276,6 +276,8 @@ XRAY_API uint32_t xrt_native_rune_from_i64(int64_t value, uint32_t source_id);
 XRAY_API bool xrt_native_rune_is_whitespace(uint64_t value, uint32_t source_id);
 XRT_NORETURN XRAY_API void xrt_typed_panic(uint32_t code, uint32_t source_id);
 XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32_t source_id);
+/* False when the range is out of bounds; the failure stays pending. */
+XRAY_API bool xrt_range_valid(int64_t start, int64_t end, int64_t length, uint32_t source_id);
 XRT_NORETURN XRAY_API void xrt_fixed_array_bounds(uint32_t source_id);
 XRT_NORETURN XRAY_API void xrt_null_unwrap(uint32_t source_id);
 /* The active execution must own its process. C exit flushes streams and

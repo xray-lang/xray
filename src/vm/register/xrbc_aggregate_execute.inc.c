@@ -50,7 +50,7 @@ static XrRbcStatus xr_rbc_aggregate_state_step(const XrRbcModule *module, XrRbcS
     XrtModuleAccess *reference = NULL;
     if (!construct && !initialize) {
         reference = xr_rbc_aggregate_scalar(stack, frame, operand)->state_ref;
-        xr_rbc_state_ready(reference, source);
+        if (!xrt_module_reference_ready(reference->reference)) return rbc_fail_typed(XR_ERR_MOD_UNINITIALIZED, source);
     }
     if (!xr_rbc_aggregate_reserve(stack, frame, f)) return XR_RBC_OUT_OF_MEMORY;
     XrRbcAggregateValue value = f->aggregate_values[read ? access.destination : access.source];
@@ -99,8 +99,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_step(const XrRbcModule *module, 
             uint64_t bits = xr_rbc_aggregate_scalar(stack, frame, f->aggregate_operands[access.first + p])->bits;
             memcpy(&arguments[p], &bits, sizeof(bits));
         }
-        xrt_range_check(arguments[0], arguments[1], arguments[2], source);
-        return XR_RBC_OK;
+        return xrt_range_valid(arguments[0], arguments[1], arguments[2], source) ? XR_RBC_OK : rbc_failure_pending;
     }
     XrRbcAggregateAccess access = f->aggregate_accesses[index];
     if (access.operation >= XR_RBC_AGGREGATE_STATE_READ && access.operation <= XR_RBC_AGGREGATE_STATE_INITIALIZE)

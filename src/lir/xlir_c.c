@@ -2536,6 +2536,7 @@ static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "xrl_sender);\n");
         c_frame_home_store(c, home->first_owner + 1);
         c_text(c, "xrl_receiver); }\n");
+        c_status_leave(c, "    ");
         return;
     } else if (v->op == XR_LIR_CHANNEL_TRY_RECV || v->op == XR_LIR_CHANNEL_TRY_SEND) {
         bool send = v->op == XR_LIR_CHANNEL_TRY_SEND;
@@ -3269,12 +3270,14 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (xr_lir_range_point(c->request->module, v)) {
-        c_text(c, "    xrt_range_check(");
+        c_text(c, "    if (!xrt_range_valid(");
         for (uint32_t p = 0; p < 3; ++p) {
             if (p) c_text(c, ", ");
             c_value(c, v->operands[p]);
         }
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", value_source);
+        c_format(c, ", UINT32_C(%" PRIu32 "))) {\n", value_source);
+        c_leave_pending(c, "        ");
+        c_text(c, "    }\n");
         return;
     }
     if (xr_lir_string_role(c->request->module, v)) {

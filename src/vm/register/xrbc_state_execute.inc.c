@@ -109,7 +109,8 @@ static XR_AINLINE XrRbcStatus xr_rbc_state_access(const XrRbcFunction *function,
             if (xr_rbc_word_op(next) == XR_RBC_STATE_READ && ((next >> 16) & 255) == a) {
                 uint32_t read_source = function->source_ids ? function->source_ids[*pc] : 0;
                 ++*pc;
-                xr_rbc_state_ready(published,read_source);
+                if (!xrt_module_reference_ready(published->reference))
+                    return rbc_fail_typed(XR_ERR_MOD_UNINITIALIZED, read_source);
                 return xr_rbc_state_read(published,registers,next);
             }
         }
@@ -117,7 +118,7 @@ static XR_AINLINE XrRbcStatus xr_rbc_state_access(const XrRbcFunction *function,
     }
     XrtModuleAccess *access = registers[op == XR_RBC_STATE_READ ? b : a].state_ref;
     if ((uint32_t)access->kind != c) return XR_RBC_INVALID;
-    xr_rbc_state_ready(access,source);
+    if (!xrt_module_reference_ready(access->reference)) return rbc_fail_typed(XR_ERR_MOD_UNINITIALIZED, source);
     if (op == XR_RBC_STATE_READ) return xr_rbc_state_read(access,registers,word);
     if (!access->is_mutable) return XR_RBC_INVALID;
     if (c == XRT_VALUE_STRING) {
