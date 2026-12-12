@@ -186,7 +186,6 @@ tests/diff/cases/semantics/json/json_parse_typed_error_path.xr  # error: name is
 tests/diff/cases/semantics/json/json_parse_value_invalid_panic.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/json/json_typed_root_values.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/json/json_with_rest_and_path.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/json/object_json_codec_bridge.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/modules/cleanup_init_error.xr  # error: E0335: imported modules allow only declarations and state initialization; move the statement to the ent
 tests/diff/cases/semantics/modules/cleanup_init_import_once.xr  # error: E0335: imported modules allow only declarations and state initialization; move the statement to the ent
 tests/diff/cases/semantics/modules/cleanup_init_panic.xr  # error: E0335: imported modules allow only declarations and state initialization; move the statement to the ent
