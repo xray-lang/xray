@@ -193,6 +193,12 @@ export fn unsafeWorker() -> i64 { var task = go viaUnknown(); return await task 
 fn tryLiteral() -> i64 {
     return slotProbe.tryWrite(fn(v: ref i64) -> i64 { v += 1; return v }) ?? -1
 }
+fn updateLow(v: ref i64) -> i64 {
+    if (v >= 45) { return -2 }
+    v = (v << 1) | 1
+    return v == 89 ? v : -3
+}
+fn tryLow() -> i64 { return slotProbe.tryWrite(updateLow) ?? -1 }
 export fn tryWorkers() {
     slotProbe.setBusy(true)
     var busy = go tryAgain()
@@ -204,6 +210,11 @@ export fn tryWorkers() {
     var literal = go tryLiteral()
     print(await literal)
     print(slotProbe.get())
+    var changed = go tryLow()
+    print(await changed)
+    var unchanged = go tryLow()
+    print(await unchanged)
+    print(slotProbe.get())
 }
 """)
         source.write_text("import { tryWorkers } from sync\ntryWorkers()\n", encoding="utf-8")
@@ -212,7 +223,8 @@ export fn tryWorkers() {
         vm = run("run", source)
         run("build", "--native", source, "-o", native)
         built = proc.run([native], cwd=work, env=env, timeout=30)
-        assert built.ok and vm.stdout == built.stdout == b"-1\n41\n48\n44\n44\n", (vm.stdout, built.stdout, built.stderr)
+        expected = b"-1\n41\n48\n44\n44\n89\n-2\n89\n"
+        assert built.ok and vm.stdout == built.stdout == expected, (vm.stdout, built.stdout, built.stderr)
         assert vm.stderr == built.stderr == b"", (vm.stderr, built.stderr)
 
         # Optional results do not erase effects or recover fixed identities.
@@ -220,6 +232,7 @@ export fn tryWorkers() {
         root_only = b"GO target requires the current instance root execution"
         for body, diagnostic in (
             ("return slotProbe.tryWrite(changeGlobal) ?? -1", root_only),
+            ("return slotProbe.tryWrite(changeIfNegative) ?? -1", root_only),
             ("var cb = increase; return slotProbe.tryWrite(cb) ?? -1", root_only),
             ("const cb: fn(ref i64) -> i64 = increase; return slotProbe.tryWrite(cb) ?? -1",
              b"GO target lacks proof for worker execution"),
@@ -227,6 +240,7 @@ export fn tryWorkers() {
             module.write_bytes(original + PROBE.encode() + b"""
 var globalCount: i64 = 0
 fn changeGlobal(v: ref i64) -> i64 { globalCount += 1; v += 1; return v }
+fn changeIfNegative(v: ref i64) -> i64 { if (v < 0) { globalCount += 1 }; return v }
 fn tryUnknown() -> i64 { """ + body.encode() + b""" }
 export fn unsafeWorker() -> i64 { var task = go tryUnknown(); return await task }
 """)

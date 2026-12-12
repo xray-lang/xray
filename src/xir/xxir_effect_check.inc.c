@@ -934,8 +934,8 @@ static bool effect_check_protected_formal(EffectCheckBuild *build, uint32_t targ
     if (observed) row->protected_slot_formal = EFFECT_CHECK_SHAPE_VERIFIED;
     return observed;
 }
-/* Only this closed leaf has a single possible memory origin. A call, global,
- * captured value, or user-visible effect must keep its full callable bound. */
+/* A scalar leaf has one possible memory origin. Check every branch, including
+ * paths that do not write. Joins carry scalars, never a Cell alias. */
 static bool effect_check_scalar_ref_body(EffectCheckBuild *build, uint32_t target) {
     EffectCheckFunction *row = &build->roots->function[target];
     if (row->scalar_ref_body != EFFECT_CHECK_SHAPE_UNKNOWN) return row->scalar_ref_body == EFFECT_CHECK_SHAPE_VERIFIED;
@@ -950,11 +950,27 @@ static bool effect_check_scalar_ref_body(EffectCheckBuild *build, uint32_t targe
     for (uint32_t i = 0; i < f->instruction_count; ++i) {
         if (!effect_check_poll(build)) return false;
         const XrXirInstruction *op = &f->instructions[i];
+        if (op->type != XR_XIR_I64 && op->type != XR_XIR_BOOL && op->type != XR_XIR_UNIT) return false;
         switch (op->op) {
         case XR_XIR_CELL_READ: case XR_XIR_CELL_WRITE:
             if (op->args[0] != 0) return false;
             break;
-        case XR_XIR_CONST_INT: case XR_XIR_ADD_INT: case XR_XIR_SUB_INT:
+        case XR_XIR_BRANCH: case XR_XIR_JUMP:
+            /* Leave backedges outside the synchronous leaf proof. */
+            if (op->targets[0] >= f->block_count || f->blocks[op->targets[0]].first <= i ||
+                (op->op == XR_XIR_BRANCH &&
+                 (op->targets[1] >= f->block_count || f->blocks[op->targets[1]].first <= i))) return false;
+            break;
+        case XR_XIR_EQUAL: {
+            XrXirType type = xr_xir_operand_type(f, op->args[0]);
+            if (type != XR_XIR_I64 && type != XR_XIR_BOOL) return false;
+            break;
+        }
+        case XR_XIR_PHI: case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT:
+        case XR_XIR_EQ_INT: case XR_XIR_NE_INT: case XR_XIR_LT_INT:
+        case XR_XIR_LE_INT: case XR_XIR_GT_INT: case XR_XIR_GE_INT:
+        case XR_XIR_AND_INT: case XR_XIR_OR_INT: case XR_XIR_XOR_INT:
+        case XR_XIR_SHL_INT: case XR_XIR_SHR_INT: case XR_XIR_ADD_INT: case XR_XIR_SUB_INT:
         case XR_XIR_MUL_INT: case XR_XIR_DIV_INT: case XR_XIR_REM_INT:
         case XR_XIR_RETURN: break;
         default: return false;
