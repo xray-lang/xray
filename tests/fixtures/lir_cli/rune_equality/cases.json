@@ -1,4 +1,27 @@
 {
+  "from_rune": {
+    "exit": 0,
+    "stdout": "雪 true 1\n😀 1\nA é 雪 😀\n1 2 3 4\ntrue true true\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_string_rune_create(": 2
+    }
+  },
+  "from_rune_type": {
+    "source_error": ":1:23: error: expression cannot satisfy its declared type"
+  },
+  "from_rune_arity": {
+    "source_error": ":1:14: error: string.fromRune requires one rune"
+  },
+  "from_rune_ref": {
+    "source_error": ":2:14: error: direct call arguments must use the declared READ contract"
+  },
+  "from_rune_instance": {
+    "source_error": ":1:11: error: string member has no admitted value-operation contract"
+  },
+  "from_rune_typearg": {
+    "source_error": ":1:14: error: string.fromRune requires its declared static signature"
+  },
   "letter": {
     "exit": 0,
     "stdout": "true false\ntrue 1\ntrue true false false false\ntrue true true true true\nfalse false false false\ntrue true true false\nfalse false false false false\n",

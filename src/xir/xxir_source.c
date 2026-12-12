@@ -2247,10 +2247,16 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             return source_json_projection_call(ctx, node, XR_XIR_JSON_OBJECT_ARM, value);
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
         if (source_pointer_namespace(ctx,member->object)) return source_pointer_null_call(ctx,node,value);
-        if (source_from_utf8_receiver(ctx,callee))
-            return source_from_utf8_call(ctx,node,value);
-        if (source_from_utf8_lossy_receiver(ctx,callee))
-            return source_from_utf8_lossy_call(ctx,node,value);
+        if (member->object && member->object->type==AST_VARIABLE &&
+            source_text_same(ctx,callee,member->object->as.variable.name,"string") &&
+            !source_native_type_shadowed(ctx,"string")) {
+            if (source_text_same(ctx,callee,member->name,"fromUtf8"))
+                return source_from_utf8_call(ctx,node,value);
+            if (source_text_same(ctx,callee,member->name,"fromUtf8Lossy"))
+                return source_from_utf8_lossy_call(ctx,node,value);
+            if (source_text_same(ctx,callee,member->name,"fromRune"))
+                return source_string_from_rune_call(ctx,node,value);
+        }
         if (source_task_aggregate_receiver(ctx,callee))
             return source_task_aggregate_call(ctx,node,value);
         XrXirType decimal = source_decimal_static_receiver(ctx, member);

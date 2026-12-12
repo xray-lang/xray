@@ -1,0 +1,17 @@
+fn encode(value: rune) -> string {
+    return string.fromRune(value)
+}
+
+var calls = 0
+fn next() -> rune {
+    calls += 1
+    return '😀'
+}
+
+const folded = comptime string.fromRune('雪')
+const zero = comptime string.fromRune('\u{0}')
+print(folded, zero == encode('\u{0}'), len(zero))
+print(string.fromRune(value: next()), calls)
+print(encode('A'), encode('é'), encode('雪'), encode('😀'))
+print(len(encode('\u{7F}').bytes()), len(encode('\u{80}').bytes()), len(encode('\u{800}').bytes()), len(encode('\u{10000}').bytes()))
+print(encode('\u{10FFFF}') == "\u{10FFFF}", encode('\u{D7FF}') == "\u{D7FF}", encode('\u{E000}') == "\u{E000}")
