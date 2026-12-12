@@ -1,0 +1,24 @@
+final class Samples {
+    static flag() -> bool? { return true }
+    static tiny() -> i8? { return -128 }
+    static small() -> i16? { return -32768 }
+    static medium() -> i32? { return -2147483648 }
+    static signed() -> i64? { return -42 }
+    static byte() -> u8? { return 255 }
+    static missing() -> u16? { return null }
+    static word() -> u32? { return 4294967295 }
+    static large() -> u64? { return 18446744073709551615 }
+    static single() -> f32? { return 1.25 }
+    static doubleValue() -> f64? { return 2.125 }
+    static letter() -> rune? { return 'a' }
+}
+
+fn read<T>(cb: fn() -> T?) -> T? { return cb() }
+
+const a: i8 = read<i8>(Samples.tiny) ?? 0
+const b: i16 = read<i16>(Samples.small) ?? 0
+const c: i32 = read<i32>(Samples.medium) ?? 0
+print(read<bool>(Samples.flag) ?? false, a == -128, b == -32768, c == -2147483648)
+print(read<i64>(Samples.signed) ?? 0, read<u8>(Samples.byte) ?? 0, read<u16>(Samples.missing) == null)
+print(read<u32>(Samples.word) ?? 0, read<u64>(Samples.large) ?? 0)
+print(read<f32>(Samples.single) ?? 0.0, read<f64>(Samples.doubleValue) ?? 0.0, read<rune>(Samples.letter) ?? 'z')

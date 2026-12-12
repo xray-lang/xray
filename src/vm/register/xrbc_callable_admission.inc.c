@@ -127,21 +127,20 @@ static bool rbc_callable_image_value(const XrRbcModule *module, uint32_t id, XrR
             kind==xrt_backing_array_value_kind((XrtBackingArrayKind)xr_rbc_array_family((XrRbcRegisterKind)value.type));
     return false;
 }
-static bool rbc_image_optional_i64(const XrtValueImage *, uint32_t, XrPodLayout, XrPodLayout);
+static bool rbc_aggregate_image_type(const XrRbcModule *, const XrtValueImage *, uint32_t, uint32_t);
 
 /* Indirect calls use a typed result value, even when its storage is an
  * owner-free aggregate. The signature identifies the physical aggregate,
  * not an image row or a scalar register. */
 static bool rbc_callable_image_result(const XrRbcModule *module, uint32_t id, XrRbcCallableValue result) {
     if (result.kind != XR_RBC_CALLABLE_AGGREGATE) return rbc_callable_image_value(module, id, result);
-    const XrtValueImage *image = xr_rbc_module_value_image(module);
-    if (!xr_rbc_module_code_owner(module) || !image || !image->types || !id || id > image->type_count ||
-        !module->aggregate_types || result.type == UINT32_MAX || result.type >= module->aggregate_type_count) return false;
+    const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
+    if (!owner || !module->aggregate_types || result.type == UINT32_MAX ||
+        result.type >= module->aggregate_type_count) return false;
     const XrPodType *type = &module->aggregate_types[result.type];
-    XrPodLayout scalar;
-    return type->kind == XR_POD_NULLABLE && type->element == XR_POD_I64 && xr_rbc_aggregate_type_valid(module, result.type) &&
-        xr_pod_scalar_layout(XR_POD_I64, &scalar) &&
-        rbc_image_optional_i64(image, id, scalar, type->physical);
+    return type->kind == XR_POD_NULLABLE && type->element != XR_POD_UNIT && type->element < XR_POD_SCALAR_COUNT &&
+        xr_rbc_aggregate_type_valid(module, result.type) &&
+        rbc_aggregate_image_type(module, owner->values, result.type, id);
 }
 static bool rbc_callable_image_valid(const XrRbcModule *module) {
     const XrtValueImage *image=xr_rbc_module_value_image(module);

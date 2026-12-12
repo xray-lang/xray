@@ -1,4 +1,9 @@
 {
+  "callback_scalars": {
+    "exit": 0,
+    "stdout": "true true true true\n-42 255 true\n4294967295 18446744073709551615\n1.25 2.125 a\n",
+    "stderr": ""
+  },
   "callback_result": {
     "exit": 0,
     "stdout": "42 -1 -42\n0 -1\n42\n0\n-9\n2\n-9\n4\n-9\n",

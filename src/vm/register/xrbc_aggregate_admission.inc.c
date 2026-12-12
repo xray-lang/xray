@@ -15,10 +15,9 @@ static bool rbc_aggregate_reference_location(const XrRbcFunction *f, XrRbcArrayL
         location.index >= f->reference_spill_count : rbc_register_kind(f, location.index) == XR_RBC_STATE_REF);
 }
 
-static bool rbc_aggregate_state_type(const XrRbcModule *module, uint32_t aggregate, uint32_t runtime) {
-    const XrtModuleLayoutSpec *spec = module->state_spec;
-    if (!spec || !spec->values || !spec->values->types) return false;
-    const XrtValueImage *image = spec->values;
+static bool rbc_aggregate_image_type(const XrRbcModule *module, const XrtValueImage *image,
+    uint32_t aggregate, uint32_t runtime) {
+    if (!image || !image->types) return false;
     /* The physical producer supplies both layouts. Match their descriptions
      * without binding a runtime plan or deriving a second field layout. */
     while (aggregate < module->aggregate_type_count && runtime && runtime <= image->type_count) {
@@ -52,6 +51,10 @@ static bool rbc_aggregate_state_type(const XrRbcModule *module, uint32_t aggrega
         aggregate = type.element - XR_POD_SCALAR_COUNT;
     }
     return false;
+}
+
+static bool rbc_aggregate_state_type(const XrRbcModule *module, uint32_t aggregate, uint32_t runtime) {
+    return module->state_spec && rbc_aggregate_image_type(module, module->state_spec->values, aggregate, runtime);
 }
 
 static bool rbc_nullable_access_valid(const XrRbcModule *module, const XrRbcFunction *f,

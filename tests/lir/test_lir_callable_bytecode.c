@@ -272,11 +272,11 @@ static void pure_captures(void) {
         execute(program,42);
     }
 }
-static void nullable_i64_callback_result(void) {
+static void nullable_scalar_callback_result(XrLirType type, uint64_t bits) {
     CArrayFixture c = {0};
     OK(xr_lir_module_create(NULL, &c.module));
     XrLirType optional, callable;
-    OK(xr_lir_nullable_type(c.module, XR_LIR_I64, &optional));
+    OK(xr_lir_nullable_type(c.module, type, &optional));
     OK(xr_lir_callable_type(c.module, &(XrLirCallableType){.result=optional}, &callable));
     XrLirFunction target = {0}, root = {0};
     XrLirBlock block = {0};
@@ -285,7 +285,8 @@ static void nullable_i64_callback_result(void) {
     OK(xr_lir_define_function(c.module, target));
     OK(xr_lir_add_block(c.module, target, NULL, 0, &block));
     OK(xr_lir_set_entry(c.module, target, block));
-    XrLirValue number = ca_constant(&c, block, 42);
+    XrLirValue number = {0};
+    OK(xr_lir_emit_value(c.module, block, &(XrLirInstruction){.op=XR_LIR_CONST, .type=type, .bits=bits}, &number));
     ca_return(&c, block, ca_value(&c, block, XR_LIR_NULLABLE_SOME, optional, &number, 1));
     OK(xr_lir_declare_function(c.module, &(XrLirFunctionSpec){.name="root", .name_length=4, .result=XR_LIR_I1}, &root));
     OK(xr_lir_define_function(c.module, root));
@@ -336,7 +337,7 @@ static void nullable_i64_callback_result(void) {
     functions[1].aggregate_result_type = 0;
     CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
     functions[1].aggregate_result_type = 1;
-    aggregate.element = XR_POD_F64;
+    aggregate.element = type == XR_LIR_F64 ? XR_POD_I64 : XR_POD_F64;
     CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
     aggregate = module->aggregate_types[0];
     XrtValueImage image = *producer->values;
@@ -1260,7 +1261,8 @@ int main(void) {
     class_owners_outlive_programs();
     frame_construction_proofs();
     direct_weakened_formal();
-    nullable_i64_callback_result();
+    nullable_scalar_callback_result(XR_LIR_I64, 42);
+    nullable_scalar_callback_result(XR_LIR_F64, UINT64_C(0x4001000000000000));
     nullable_array_direct_boundary();
     owned_zero_capture();
     supported_and_rejected_captures();
