@@ -348,7 +348,7 @@ static bool source_json_parse_nested_array(SourceContext *ctx, AstNode *node, co
 }
 
 static bool source_json_parse_optional_collection(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
-    XrXirType payload, XrXirType record_map, SourceValue *value) {
+    XrXirType payload, XrXirType record_map, const SourceJsonClassSchema *classes, SourceValue *value) {
     const SourceName *probe = source_json_array_document_reader(ctx, "jsonIsNullDocument", XR_XIR_BOOL, XR_XIR_NEVER);
     if (!probe || call->count != 2 || !call->values)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON nullable collection requires its exact null document probe");
@@ -360,7 +360,7 @@ static bool source_json_parse_optional_collection(SourceContext *ctx, AstNode *n
     SourceGuard guard;
     SourceDirectArguments inner = {.values=call->values,.count=call->count,.result=payload,.signature=call->signature};
     if (!source_guard_open(ctx, is_null, true, &guard)) return false;
-    bool parsed = record_map ? source_json_parse_record_collection(ctx, node, &inner, record_map, true, NULL, &decoded) :
+    bool parsed = record_map ? source_json_parse_record_collection(ctx, node, &inner, record_map, true, classes, &decoded) :
         source_json_parse_nested_array(ctx, node, &inner, &decoded);
     if (!parsed || !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=call->result,.args={decoded.id}},
         &present)) return false;

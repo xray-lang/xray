@@ -58,11 +58,11 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
         mode == XR_XIR_JSON_PARSE_WITH_REST ? source_json_parse_rest_value(ctx, site,
             xir_json_with_rest_payload(&ctx->types, declaration->result), declaration->result, formals, classes, &result) :
         nullable ? source_json_parse_optional_record(ctx, site, &input, classes, nullable, &result) :
-        map && map_type != declaration->result ? source_json_parse_optional_collection(ctx, site, &input, map_type, map, &result) :
+        map && map_type != declaration->result ? source_json_parse_optional_collection(ctx, site, &input, map_type, map, classes, &result) :
         element || map ? source_json_parse_record_collection(ctx, site, &input, element ? element : map,
             map != XR_XIR_UNIT, classes, &result) :
         scalar_tree ? (scalar_tree == declaration->result ? source_json_parse_nested_array(ctx, site, &input, &result) :
-            source_json_parse_optional_collection(ctx, site, &input, scalar_tree, XR_XIR_UNIT, &result)) :
+            source_json_parse_optional_collection(ctx, site, &input, scalar_tree, XR_XIR_UNIT, NULL, &result)) :
             source_json_parse_record(ctx, site, &input, classes, &result);
     bool ok = decoded &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_RETURN,.type=XR_XIR_UNIT,
