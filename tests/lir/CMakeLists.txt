@@ -471,9 +471,18 @@ set_tests_properties(test_lir_cli_net_tls_checked PROPERTIES LABELS "unit;lir;vm
 add_test(NAME test_lir_cli_sync_slot COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_sync_slot.py"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_sync_slot PROPERTIES LABELS "lir;vm;native;ownership;concurrency" TIMEOUT 60)
-add_test(NAME test_lir_cli_sync_products COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_sync_products.py"
-    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set(stdlib_products "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_stdlib_products.py")
+add_test(NAME test_lir_cli_sync_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" sync)
 set_tests_properties(test_lir_cli_sync_products PROPERTIES LABELS "lir;vm;native;concurrency" TIMEOUT 90)
+add_test(NAME test_lir_cli_stdlib_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" portable)
+set_tests_properties(test_lir_cli_stdlib_products PROPERTIES LABELS "lir;vm;native;stdlib" TIMEOUT 180)
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    add_test(NAME test_lir_cli_io_path_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
+        $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" temp)
+    set_tests_properties(test_lir_cli_io_path_products PROPERTIES LABELS "lir;vm;native;stdlib;host" TIMEOUT 90)
+endif()
 add_test(NAME lir_class_union_is COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_class_union_is.py"
     --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"

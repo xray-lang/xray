@@ -1,0 +1,53 @@
+"""Run unmodified examples of public standard library modules on both products."""
+
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest import proc
+
+
+def main():
+    cli, root = (Path(arg).resolve() for arg in sys.argv[1:3])
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
+    env.pop("XRAY_WORKERS", None)
+    cases = root / "tests/diff/cases/semantics/stdlib"
+    # None requires the original .xr.expected oracle to be present.
+    expected = {
+        "sync": {
+            "sync_cache_padded": b"42\nhot\n",
+            "sync_fence_alias": b"1\nnamespace-ok\nnamed-ok\n42\nok\n",
+            "sync_result_group_partial_batch": None,
+        },
+        "portable": {
+            "compress_gzip_members": None,
+            "compress_output_limit": None,
+            "csv_quoted_empty_field": None,
+            "mem_fence_shared_core": b"7\n42\n41\nfenced\n",
+            "simd_top_level_shared_vectors": b"OK simd top-level shared vectors\n",
+        },
+        "temp": {"io_path_result_shared_core": b"true\n" * 14},
+    }[sys.argv[3]]
+    with TemporaryDirectory(prefix="xray-stdlib-products-") as directory:
+        work = Path(directory)
+        for name, stdout in expected.items():
+            source = cases / (name + ".xr")
+            if stdout is None:
+                stdout = source.with_suffix(".xr.expected").read_bytes()
+                if not stdout:
+                    raise AssertionError(f"Empty stdout oracle for {source}")
+            native = work / (name + (".exe" if os.name == "nt" else ""))
+            build = proc.run([cli, "build", "--native", source, "-o", native], cwd=work, env=env, timeout=30)
+            if not build.ok or not native.is_file():
+                raise AssertionError((name, build.returncode, build.timed_out, build.stdout, build.stderr))
+            for command in ([cli, "run", source], [native]):
+                result = proc.run(command, cwd=work, env=env, timeout=30)
+                if not result.ok or result.stdout != stdout or result.stderr:
+                    raise AssertionError((result.argv, result.returncode, result.timed_out,
+                                          result.stdout, result.stderr, stdout))
+
+
+if __name__ == "__main__":
+    main()
