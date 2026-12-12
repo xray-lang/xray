@@ -25,13 +25,23 @@ def main():
             "compress_gzip_members": None,
             "compress_output_limit": None,
             "csv_quoted_empty_field": None,
+            "http_cookie_pure_direct": (
+                b"session\nabc123\nexample.com\n/account\ntrue\ntrue\nsession=abc123\n"
+                b"true\ntrue\nNone\ntrue\ntrue\ntrue\ntrue\n2\nsession=abc123\nnull\n"
+                b"false\ndomain=d\nnull\n3\nsession=def\n3\n4\n3\n0\n"
+            ),
+            "http_redirect_status_direct": b"false\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\n",
             "mem_fence_shared_core": b"7\n42\n41\nfenced\n",
+            "parallel_default_options": None,
             "simd_top_level_shared_vectors": b"OK simd top-level shared vectors\n",
             "ws_close_code_fastpath_direct": b"false\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\n",
             "ws_connect_options_type_surface": None,
             "ws_registered_close_payload": None,
         },
-        "temp": {"io_path_result_shared_core": b"true\n" * 14},
+        "temp": {
+            "http_formdata_pure_direct": b"true\n" * 11 + b"false\n0\ntrue\n4\ntrue\nfalse\n0\n",
+            "io_path_result_shared_core": b"true\n" * 14,
+        },
     }[sys.argv[3]]
     with TemporaryDirectory(prefix="xray-stdlib-products-") as directory:
         work = Path(directory)
