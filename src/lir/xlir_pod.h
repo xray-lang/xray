@@ -11,6 +11,12 @@
 #include "xlir.h"
 #include "../../include/xray_native_pod.h"
 
+/* Positive binary64 encodings of FLT_MAX and the midpoint to 2^128.
+ * Above FLT_MAX a C float cast is outside its guaranteed range. Round the
+ * lower half to FLT_MAX and the tie (even significand) to infinity. */
+#define XR_LIR_F32_MAX_F64_BITS UINT64_C(0x47efffffe0000000)
+#define XR_LIR_F32_OVERFLOW_F64_BITS UINT64_C(0x47effffff0000000)
+
 /* Binary32 transport uses the low word and a single positive quiet NaN. */
 static inline bool lir_f32_bits_valid(uint64_t bits) {
     return bits <= UINT32_MAX && ((bits & UINT32_C(0x7fffffff)) <= UINT32_C(0x7f800000) ||

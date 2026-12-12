@@ -4076,7 +4076,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         bool to_integer = to >= XR_LIR_I8 && to <= XR_LIR_U64;
         if (!(from_integer && (to_integer || to == XR_LIR_F32 || to == XR_LIR_F64)) &&
             !(from == XR_LIR_F32 && to == XR_LIR_F64) &&
-            !(from == XR_LIR_F64 && (to == XR_LIR_I64 || to == XR_LIR_F64))) {
+            !(from == XR_LIR_F64 && (to == XR_LIR_I64 || to == XR_LIR_F32 || to == XR_LIR_F64))) {
             if ((source != XR_XIR_U32 && lower_narrow_scalar(source)) ||
                 (op->type != XR_XIR_U32 && lower_narrow_scalar(op->type)))
                 return lower_unsupported(c, "numeric conversion involving a narrow scalar");

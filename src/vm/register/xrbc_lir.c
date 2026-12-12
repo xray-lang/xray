@@ -842,11 +842,11 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         return true;
     case XR_LIR_FNEG: case XR_LIR_FCAST: {
         XrLirType source = XR_LIR_TYPE_INVALID;
-        XrLirType expected = i->op == XR_LIR_FCAST ? XR_LIR_F32 : i->type;
-        return (i->type == XR_LIR_F64 || (i->op == XR_LIR_FNEG && i->type == XR_LIR_F32)) &&
-            i->operand_count == 1 &&
-            xr_lir_value_type(input, (XrLirValue){input, function.id, i->operands[0]},
-                &source) == XR_LIR_OK && source == expected;
+        if (i->operand_count != 1 || xr_lir_value_type(input,
+            (XrLirValue){input, function.id, i->operands[0]}, &source) != XR_LIR_OK) return false;
+        return (i->type == XR_LIR_F64 || i->type == XR_LIR_F32) &&
+            (source == XR_LIR_F64 || source == XR_LIR_F32) &&
+            (i->op == XR_LIR_FNEG ? source == i->type : source != i->type);
     }
     case XR_LIR_ITOF: case XR_LIR_FTOI: {
         XrLirType source = XR_LIR_TYPE_INVALID;
@@ -1857,7 +1857,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     case XR_LIR_RUNE_ORDINAL:
         return rbc_lir_emit(c, XR_RBC_MOV, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_FCAST:
-        return rbc_lir_emit(c, XR_RBC_F32_TO_F64, result, c->slots[i->operands[0]], 0, 0);
+        return rbc_lir_emit(c, i->type == XR_LIR_F32 ? XR_RBC_F64_TO_F32 : XR_RBC_F32_TO_F64,
+            result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_ITOF: {
         XrLirType source = rbc_lir_value_type(c, i->operands[0]);
         uint32_t input = c->slots[i->operands[0]];

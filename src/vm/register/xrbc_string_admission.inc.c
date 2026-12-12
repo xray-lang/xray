@@ -614,6 +614,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             s->state[v.a] = RBC_BITS; break;
         case XR_RBC_F32_TO_F64: case XR_RBC_ITOF: case XR_RBC_FTOI: case XR_RBC_RUNE_FROM_I64:
         case XR_RBC_I64_TO_F32: case XR_RBC_U64_TO_F32: case XR_RBC_U64_TO_F64:
+        case XR_RBC_F64_TO_F32:
         case XR_RBC_RUNE_IS_WHITESPACE:
             if (rbc_register_kind(s->function, v.a) != XR_RBC_BITS ||
                 rbc_register_kind(s->function, v.b) != XR_RBC_BITS ||
@@ -1147,7 +1148,7 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
         uint32_t word = f->code[pc], op = xr_rbc_word_op(word);
         numeric_conversion |= op == XR_RBC_ITOF || op == XR_RBC_FTOI || op == XR_RBC_F32_TO_F64 ||
             op == XR_RBC_I64_TO_F32 || op == XR_RBC_U64_TO_F32 || op == XR_RBC_U64_TO_F64 ||
-            op == XR_RBC_RUNE_FROM_I64 || op == XR_RBC_RUNE_IS_WHITESPACE;
+            op == XR_RBC_F64_TO_F32 || op == XR_RBC_RUNE_FROM_I64 || op == XR_RBC_RUNE_IS_WHITESPACE;
         scalar_cells|=op==XR_RBC_CELL_NEW || op==XR_RBC_CELL_READ || op==XR_RBC_CELL_WRITE;
         spill_arguments |= op == XR_RBC_SPILL_ARG;
         package_call |= op == XR_RBC_PACKAGE_CALL_I64;

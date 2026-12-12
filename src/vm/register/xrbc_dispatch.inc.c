@@ -314,6 +314,10 @@ XR_RBC_CASE(F32_LE) {
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32(XR_RBC_REG(XR_RBC_B())) <= xr_rbc_f32(XR_RBC_REG(XR_RBC_C()));
     XR_RBC_FLOAT_COMPARE_TAIL();
 }
+XR_RBC_CASE(F64_TO_F32) {
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_narrow_f32(XR_RBC_REG(XR_RBC_B()));
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(I64_TO_F32) {
     int64_t source = xr_rbc_signed(XR_RBC_REG(XR_RBC_B()));
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32_bits((float)source);

@@ -17,6 +17,11 @@
   "implicit_float_narrow": {
     "source_error": ":1:35: error: expression cannot satisfy its declared type"
   },
+  "f64_narrow": {
+    "exit": 0,
+    "stdout": "0.0 -0.0 nan\ninf -inf\n1.0 1.0000002\n1e-45 -0.0\n3.4028235e+38 -3.4028235e+38\ninf -inf\n",
+    "stderr": ""
+  },
   "int_to_float": {
     "exit": 0,
     "stdout": "true true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\ntrue true\n-128.0 -128.0 65535.0 65535.0 4294967300.0 4294967295.0\n",

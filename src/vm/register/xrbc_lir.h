@@ -43,7 +43,8 @@ typedef struct {
 // F32_TO_F64 widens the low 32 bits exactly. Typed F32 arguments and F32
 // arithmetic results (NEG, ADD, SUB, MUL, DIV) have zero high bits and use
 // 0x7fc00000 for NaN. F32 comparisons preserve IEEE unordered semantics.
-// Same-width FCAST is unsupported.
+// F64_TO_F32 uses nearest-even with signed overflow to infinity and
+// canonicalizes NaN. Same-width FCAST is unsupported.
 // Native calls bind the shared i64 output and fixed typed system
 // clocks and the I64-to-I64 UTC offset query. F64 arguments
 // retain every payload bit. I64 cells belong to an activation and may be

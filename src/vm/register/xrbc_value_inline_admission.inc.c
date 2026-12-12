@@ -211,7 +211,7 @@ static bool rbc_field_ref_leaf(const XrRbcFunction *body, const XrRbcValueCode *
         XrRbcOp op = xr_rbc_word_op(word);
         if ((op >= XR_RBC_MOV && op <= XR_RBC_JMP) || op == XR_RBC_RET ||
             op == XR_RBC_SPILL || op == XR_RBC_RELOAD || (op >= XR_RBC_FNEG && op <= XR_RBC_LEU) ||
-            (op >= XR_RBC_F32_TO_F64 && op <= XR_RBC_U64_TO_F64) || op == XR_RBC_ARITHMETIC_PANIC) continue;
+            (op >= XR_RBC_F32_TO_F64 && op <= XR_RBC_F64_TO_F32) || op == XR_RBC_ARITHMETIC_PANIC) continue;
         if ((op != XR_RBC_VALUE_ACCESS && op != XR_RBC_OWNER_RETURN && op != XR_RBC_OWNER_EDGE) || (word >> 16) >= code->access_count || !code->accesses) return false;
         XrRbcValueOperation access = code->accesses[word >> 16].operation;
         if (access == XR_RBC_VALUE_BINDING_READ || access == XR_RBC_VALUE_BINDING_WRITE) {

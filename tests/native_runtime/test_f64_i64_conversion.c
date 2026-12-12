@@ -193,7 +193,8 @@ static const struct { XrRbcOp op; uint64_t input, result, one; } raw_conversions
     {XR_RBC_ITOF, 42, UINT64_C(0x4045000000000000), UINT64_C(0x3ff0000000000000)},
     {XR_RBC_I64_TO_F32, (uint64_t)INT64_C(-42), UINT64_C(0xc2280000), UINT64_C(0x3f800000)},
     {XR_RBC_U64_TO_F32, UINT64_MAX, UINT64_C(0x5f800000), UINT64_C(0x3f800000)},
-    {XR_RBC_U64_TO_F64, UINT64_MAX, UINT64_C(0x43f0000000000000), UINT64_C(0x3ff0000000000000)}
+    {XR_RBC_U64_TO_F64, UINT64_MAX, UINT64_C(0x43f0000000000000), UINT64_C(0x3ff0000000000000)},
+    {XR_RBC_F64_TO_F32, UINT64_C(0xfff0000000000001), UINT64_C(0x7fc00000), 0}
 };
 static void raw_admission(XrtLocationOwner *locations) {
     for (size_t i=0;i<sizeof(raw_conversions)/sizeof(*raw_conversions);++i) {

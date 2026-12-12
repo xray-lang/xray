@@ -1970,7 +1970,7 @@ static void test_f64_constants_and_refusals(void) {
     }
     const struct { XrLirOp op; XrLirType input, output; uint32_t arity; } cases[] = {
         {XR_LIR_FCAST, XR_LIR_F64, XR_LIR_F64, 1},
-        {XR_LIR_FCAST, XR_LIR_F64, XR_LIR_F32, 1},
+        {XR_LIR_FCAST, XR_LIR_F32, XR_LIR_F32, 1},
         {XR_LIR_DIV, XR_LIR_U64, XR_LIR_U64, 2},
         {XR_LIR_REM, XR_LIR_U64, XR_LIR_U64, 2}
     };
