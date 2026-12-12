@@ -2612,7 +2612,7 @@ static bool source_cast_emit(SourceContext *ctx,AstNode *node,const XrHirCastTar
 }
 static bool source_scalar_text(SourceContext *ctx,AstNode *node,SourceValue input,XrHirCastRole role,SourceValue *value) {
     if (xr_xir_type_is_class(&ctx->types,input.type) && source_range_is(ctx,input.type))
-        return source_range_query(ctx,node,input,"toString",XR_XIR_STRING,value);
+        return source_range_query(ctx,node,input,"toString",NULL,XR_XIR_STRING,value);
     if (xr_xir_type_is_enum(&ctx->types, input.type))
         return source_enum_text(ctx, node, input, SOURCE_ENUM_DISPLAY, value);
     if (input.type!=XR_XIR_UNIT && input.type!=XR_XIR_STRING && input.type!=XR_XIR_BOOL && input.type!=XR_XIR_RUNE &&

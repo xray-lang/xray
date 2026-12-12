@@ -40,6 +40,41 @@ var high = 9223372036854775807
 print(low..=high)
 print(string(high..low))
 print(string(1..5) + "!", "empty=${10..10}")
+
+fn produce() -> Range {
+    print("read")
+    return 1..=3
+}
+for (i in produce()) { print(i) }
+var original = 4..=6
+for (n in original) {
+    original = 10..20
+    print(n)
+}
+var emptyMin = low..low
+for (i in emptyMin) { print("bad") }
+var singleMin = low..=low
+for (i in singleMin) { print(i); continue }
+var reversed = high..=low
+for (i in reversed) { print("bad") }
+var full = low..=high
+for (i in full) { print(i); break }
+var almost = (high - 1)..high
+for (i in almost) { print(i) }
+fn first(r: Range) -> i64 {
+    for (i in r) { return i }
+    return 8
+}
+print(first(low..=high), first(high..=low))
+var outer = 1..=3
+var inner = 1..=3
+items: for (i in outer) {
+    for (j in inner) {
+        if (i == 2) { continue items }
+        if (j == 2) { break }
+        print(i, j)
+    }
+}
 """
 
 EXPECTED_STDOUT = (
@@ -60,11 +95,21 @@ EXPECTED_STDOUT = (
     "-9223372036854775808..=9223372036854775807\n"
     "9223372036854775807..-9223372036854775808\n"
     "1..5! empty=10..10\n"
+    "read\n1\n2\n3\n4\n5\n6\n"
+    "-9223372036854775808\n"
+    "-9223372036854775808\n"
+    "9223372036854775806\n"
+    "-9223372036854775808 8\n"
+    "1 1\n3 1\n"
 )
 
 # A spelling, a matching method or a text conversion does not establish
 # canonical Range identity or an implementation of Stringable.
 REJECTIONS = (
+    ('var r = 1..=3\nfor (i, v in r) { print(i, v) }', "a range for-in binds one name"),
+    ('var r = 1..=3\nfor (i in r) { i = 2 }', "assignment requires a mutable binding"),
+    ('class Range { start: i64 = 1\nend: i64 = 3\ncontains(value: i64) -> bool { return true } }\n'
+     'for (i in Range()) { print(i) }', "for-in requires an iterator method returning Iterator"),
     ('class Range { toString() -> string { return "fake" } }\nprint(Range())',
      "value has no admitted builtin display"),
     ('class Other { toString() -> string { return "fake" } }\nprint(string(Other()))',
@@ -86,6 +131,7 @@ def main() -> int:
 
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(Path(arguments.root) / "stdlib"),
                        NO_COLOR="1")
+
     def run(command):
         return subprocess.run(command, cwd=arguments.root, capture_output=True, env=environment, timeout=120)
 
@@ -94,27 +140,21 @@ def main() -> int:
         source.write_text(PROGRAM, encoding="utf-8", newline="\n")
         failures = []
 
-        vm = run([arguments.binary, "run", str(source)])
-        if vm.returncode != 0:
-            failures.append(f"VM exit {vm.returncode}: {vm.stderr.decode('utf-8', 'replace').strip()}")
-        elif vm.stdout.decode("utf-8", "replace") != EXPECTED_STDOUT:
-            failures.append(f"VM stdout differs: {vm.stdout!r}")
-        elif vm.stderr:
-            failures.append(f"VM wrote stderr: {vm.stderr!r}")
-
-        executable = Path(workspace) / "range_members.exe"
-        built = run([arguments.binary, "build", str(source), "-o", str(executable)])
-        if built.returncode != 0 or not executable.is_file():
-            failures.append(f"native build exit {built.returncode}: "
-                            f"{built.stderr.decode('utf-8', 'replace').strip()}")
-        else:
-            native = run([str(executable)])
-            if native.returncode != 0:
-                failures.append(f"native exit {native.returncode}")
-            elif native.stdout.decode("utf-8", "replace") != EXPECTED_STDOUT:
-                failures.append(f"native stdout differs: {native.stdout!r}")
-            elif native.stderr:
-                failures.append(f"native wrote stderr: {native.stderr!r}")
+        original = Path(arguments.root) / "tests/diff/cases/semantics/range_value_for_in.xr"
+        answer = original.with_suffix(".xr.expected").read_bytes()
+        for program, expected in ((source, EXPECTED_STDOUT.encode()), (original, answer)):
+            executable = Path(workspace) / f"{program.stem}.exe"
+            vm = run([arguments.binary, "run", str(program)])
+            built = run([arguments.binary, "build", str(program), "-o", str(executable)])
+            results = [("VM", vm)]
+            if built.returncode or not executable.is_file():
+                failures.append(f"{program.name} native build exit {built.returncode}: {built.stderr!r}")
+            else:
+                results.append(("native", run([str(executable)])))
+            for backend, result in results:
+                if result.returncode or result.stdout != expected or result.stderr:
+                    failures.append(f"{program.name} {backend} exit {result.returncode}: "
+                                    f"{result.stdout!r} {result.stderr!r}")
 
         for index, (text, message) in enumerate(REJECTIONS):
             invalid = Path(workspace) / f"reject_{index}.xr"
