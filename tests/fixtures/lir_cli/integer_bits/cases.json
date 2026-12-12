@@ -32,6 +32,11 @@
     "stdout": "true\ntrue\ntrue\ntrue\n42\n",
     "stderr": ""
   },
+  "signed_widen": {
+    "exit": 0,
+    "stdout": "-128 127\n-32768 32767\n-2147483648 2147483647\n-99 70\n-32768\n",
+    "stderr": ""
+  },
   "ordinary_budget_loop": {
     "exit": 0,
     "stdout": "8390656\n",

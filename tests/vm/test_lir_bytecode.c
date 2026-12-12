@@ -980,6 +980,31 @@ static void test_integer_identity_cast(XrLirType source, XrLirType target) {
     xr_rbc_program_destroy(program);
 }
 
+static void test_signed_integer_widen(void) {
+    const XrLirType types[] = {XR_LIR_I8, XR_LIR_I16, XR_LIR_I32, XR_LIR_I64};
+    for (unsigned s = 0; s < 3; ++s) for (unsigned t = s + 1; t < 4; ++t) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction f = test_function(m, "widen", &types[s], 1, types[t]);
+        XrLirBlock b = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, b));
+        XrLirValue input = parameter(m, f, 0), result;
+        XrLirInstruction cast = {.op=XR_LIR_INTCAST,.type=types[t],.operands=&input,.operand_count=1};
+        OK(xr_lir_emit_value(m, b, &cast, &result));
+        test_return(m, b, result);
+        OK(xr_lir_module_finish(m, NULL));
+        XrRbcProgram *program = compile(m, f);
+        xr_lir_module_destroy(m);
+        /* The source sign bit determines the result even with noncanonical high bits. */
+        uint64_t sign = UINT64_C(1) << ((8u << s) - 1u);
+        const uint64_t raw[] = {0, sign - 1, sign, 2 * sign - 1, UINT64_MAX - 2 * sign + 1};
+        const uint64_t expected[] = {0, sign - 1, UINT64_MAX - sign + 1, UINT64_MAX, 0};
+        for (size_t n = 0; n < sizeof(raw) / sizeof(raw[0]); ++n)
+            CHECK(run(program, &raw[n], 1) == expected[n]);
+        xr_rbc_program_destroy(program);
+    }
+}
+
 static void test_u64_arithmetic_and_edges(void) {
     const XrLirOp operations[] = {XR_LIR_ADD, XR_LIR_SUB, XR_LIR_MUL, XR_LIR_NEG};
     const uint64_t inputs[][2] = {{0, 1}, {UINT64_MAX, 1}, {0, UINT64_MAX},
@@ -1865,7 +1890,9 @@ static void test_f64_constants_and_refusals(void) {
         {XR_LIR_FNEG, XR_LIR_F32, XR_LIR_F32, 1},
         {XR_LIR_FCMP, XR_LIR_F32, XR_LIR_I1, 2},
         {XR_LIR_FCAST, XR_LIR_F64, XR_LIR_F64, 1},
-        {XR_LIR_INTCAST, XR_LIR_I8, XR_LIR_I64, 1},
+        {XR_LIR_INTCAST, XR_LIR_I8, XR_LIR_U64, 1},
+        {XR_LIR_INTCAST, XR_LIR_U8, XR_LIR_I16, 1},
+        {XR_LIR_INTCAST, XR_LIR_I16, XR_LIR_I8, 1},
         {XR_LIR_INTCAST, XR_LIR_I64, XR_LIR_I8, 1},
         {XR_LIR_DIV, XR_LIR_U64, XR_LIR_U64, 2},
         {XR_LIR_REM, XR_LIR_U64, XR_LIR_U64, 2}
@@ -2860,6 +2887,7 @@ int main(int argc, char **argv) {
     test_integer_identity_cast(XR_LIR_I64, XR_LIR_I64);
     test_integer_identity_cast(XR_LIR_U64, XR_LIR_I64);
     test_integer_identity_cast(XR_LIR_I64, XR_LIR_U64);
+    test_signed_integer_widen();
     test_u64_arithmetic_and_edges();
     test_u64_ordered_comparisons();
     test_recursive_and_loop();

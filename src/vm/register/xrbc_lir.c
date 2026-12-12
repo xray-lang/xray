@@ -285,6 +285,14 @@ static bool rbc_lir_jump(RbcLirCompiler *c, uint32_t target) {
 static bool rbc_lir_unsigned_scalar(XrLirType type) {
     return type == XR_LIR_U8 || type == XR_LIR_U32 || type == XR_LIR_U64;
 }
+static bool rbc_lir_signed_widen(XrLirType source, XrLirType target) {
+    return source >= XR_LIR_I8 && source < target && target <= XR_LIR_I64;
+}
+static bool rbc_lir_integer_cast(XrLirType source, XrLirType target) {
+    return rbc_lir_signed_widen(source, target) ||
+        ((target == XR_LIR_I64 || rbc_lir_unsigned_scalar(target)) &&
+         (source == XR_LIR_I64 || rbc_lir_unsigned_scalar(source)));
+}
 static bool rbc_lir_scalar(XrLirType type) {
     // Slot transport carries the exact scalar bits. Operation admission remains separate.
     return type == XR_LIR_I64 || rbc_lir_unsigned_scalar(type) || type == XR_LIR_I1 ||
@@ -351,8 +359,7 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
     case XR_LIR_SHL: case XR_LIR_SHR: return true;
     case XR_LIR_ICMP: return rbc_lir_unsigned_scalar(source) ||
         i->predicate == XR_LIR_EQ || i->predicate == XR_LIR_NE;
-    case XR_LIR_INTCAST: return (i->type == XR_LIR_I64 || rbc_lir_unsigned_scalar(i->type)) &&
-        (source == XR_LIR_I64 || rbc_lir_unsigned_scalar(source));
+    case XR_LIR_INTCAST: return rbc_lir_integer_cast(source, i->type);
     default: return false;
     }
 }
@@ -839,9 +846,9 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         return true;
     case XR_LIR_INTCAST: {
         XrLirType source = XR_LIR_TYPE_INVALID;
-        return (i->type == XR_LIR_I64 || rbc_lir_unsigned_scalar(i->type)) && i->operand_count == 1 &&
+        return i->operand_count == 1 &&
             xr_lir_value_type(input, (XrLirValue){input, function.id, i->operands[0]},
-                &source) == XR_LIR_OK && (source == XR_LIR_I64 || rbc_lir_unsigned_scalar(source));
+                &source) == XR_LIR_OK && rbc_lir_integer_cast(source, i->type);
     }
     case XR_LIR_FNEG: {
         XrLirType source = XR_LIR_TYPE_INVALID;
@@ -1838,8 +1845,12 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_MOV, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_SHL: case XR_LIR_SHR:
         return rbc_lir_shift(c, i, result);
-    case XR_LIR_INTCAST:
-        return rbc_lir_normalize(c, i->type, result, c->slots[i->operands[0]]);
+    case XR_LIR_INTCAST: {
+        /* Widen from the source sign bit, even for a full-width destination. */
+        XrLirType source = rbc_lir_value_type(c, i->operands[0]);
+        XrLirType lane = rbc_lir_signed_widen(source, i->type) ? source : i->type;
+        return rbc_lir_normalize(c, lane, result, c->slots[i->operands[0]]);
+    }
     case XR_LIR_RUNE_IS_WHITESPACE:
         return rbc_lir_emit(c, XR_RBC_RUNE_IS_WHITESPACE, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_RUNE_FROM_I64:

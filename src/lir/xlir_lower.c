@@ -3995,8 +3995,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     if (op->op == XR_XIR_CONVERT_NUMBER) {
         XrXirType source = xr_xir_operand_type(f, op->args[0]);
-        if ((source != XR_XIR_U32 && lower_narrow_scalar(source)) ||
-            (op->type != XR_XIR_U32 && lower_narrow_scalar(op->type)))
+        bool signed_widen = xr_xir_integer_signed(source) && xr_xir_integer_signed(op->type) &&
+            xr_xir_integer_bits(source) < xr_xir_integer_bits(op->type);
+        if (!signed_widen && ((source != XR_XIR_U32 && lower_narrow_scalar(source)) ||
+            (op->type != XR_XIR_U32 && lower_narrow_scalar(op->type))))
             return lower_unsupported(c, "numeric conversion involving a narrow scalar");
     }
     const XrXirTypeNode *view = xr_xir_type_node(c->source->types, op->type);
