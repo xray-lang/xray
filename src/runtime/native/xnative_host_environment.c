@@ -191,10 +191,10 @@ XR_FUNC XrtHostEnvironmentResult xrt_host_environment_snapshot_read(XrtValueRoot
     if (result.managed != XRT_MANAGED_OK) return result;
     result.managed = xrt_managed_frame_enter(frame_root, ENVIRONMENT_SLOTS, &build.frame);
     if (result.managed == XRT_MANAGED_OK) {
-        XrtManagedHeader *empty = NULL;
-        result.managed = xrt_array_backing_string_create(build.types, NULL, 0, 0, &empty);
-        if (result.managed == XRT_MANAGED_OK) result.managed = xrt_managed_slot_adopt(build.frame, ENVIRONMENT_ARRAY, &empty);
-        xrt_managed_drop(empty);
+        XrtManagedHeader *array = NULL;
+        result.managed = xrt_array_backing_string_create(build.types, NULL, 0, 0, &array);
+        if (result.managed == XRT_MANAGED_OK) result.managed = xrt_managed_slot_adopt(build.frame, ENVIRONMENT_ARRAY, &array);
+        xrt_managed_drop(array);
     }
     if (result.managed == XRT_MANAGED_OK) {
         result.host = xr_os_io_environment_snapshot_open(&build.memory, &pending->snapshot,

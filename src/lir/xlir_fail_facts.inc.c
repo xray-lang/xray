@@ -171,6 +171,9 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
      * No Xray code runs while a field is replaced, so its guard is never
      * found busy. */
     if (op->op == XR_LIR_CLASS_FIELD) return false;
+    /* The verified entry prefix moves each consumed owner exactly once
+     * into a fresh home. Only frame setup can fail, which is fatal. */
+    if (op->op == XR_LIR_PARAMETER_ADOPT) return false;
     /* So does retaining an owner, except a PanicInfo copy, a status point:
      * a reference count past its limit or a failed copy is fatal. */
     if ((op->op == XR_LIR_VALUE_RETAIN && op->type != XR_LIR_PANIC_INFO) ||

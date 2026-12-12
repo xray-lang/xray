@@ -8,6 +8,7 @@
  */
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_execution.h"
+#include "slot_support.h"
 #include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_host_process.h"
 #include "runtime/native/xnative_task.h"
@@ -91,8 +92,8 @@ static void await_transfer(XrtPipeWait *wait) {
 }
 
 static void pipe_write(XrtManagedFrame *frame, const XrtBackingTypes *types, int64_t token) {
-    CHECK(xrt_array_backing_u8_create(frame, 1, types, input_bytes,
-        sizeof(input_bytes), sizeof(input_bytes)) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, 1, xrt_array_backing_u8_create(types, input_bytes,
+        sizeof(input_bytes), sizeof(input_bytes), &slot_out)) == XRT_MANAGED_OK);
     XrtManagedHeader *bytes = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 1, &bytes) == XRT_MANAGED_OK);
     XrtPipeWait wait = {0};
@@ -175,7 +176,7 @@ static int64_t spawn_argv_frame(const ProcessProbe *probe, int64_t stdin_token, 
     const XrtBackingTypes *types = NULL;
     CHECK(xrt_managed_frame_enter(root, SLOTS, &frame) == XRT_MANAGED_OK);
     CHECK(xrt_native_values_backings(xrt_value_root_current(1), &types) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame, PROGRAM, probe->executable.text, probe->executable.length, 1);
+    slot_keep(frame, PROGRAM, xrt_native_string_create(probe->executable.text, probe->executable.length, 1));
     wchar_t windows[4096];
     char cwd[4096];
     UINT length = GetWindowsDirectoryW(windows, sizeof(windows) / sizeof(*windows));
@@ -183,20 +184,20 @@ static int64_t spawn_argv_frame(const ProcessProbe *probe, int64_t stdin_token, 
     const int cwd_length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, windows, (int)length,
         cwd, sizeof(cwd), NULL, NULL);
     CHECK(cwd_length > 0);
-    xrt_native_string_create(frame, CWD, cwd, (size_t)cwd_length, 1);
+    slot_keep(frame, CWD, xrt_native_string_create(cwd, (size_t)cwd_length, 1));
     static const XrOsProcessText strings[] = {
         PROCESS_TEXT("--owned-child"), PROCESS_TEXT("space and \"quote\"\\"), PROCESS_TEXT(""),
         PROCESS_TEXT("XRAY_OWNED_PROCESS_ARGV_VALUE"), PROCESS_TEXT("with spaces = value")
     };
     for (size_t i = 0; i < sizeof(strings) / sizeof(*strings); ++i)
-        xrt_native_string_create(frame, FIRST + i, strings[i].text, strings[i].length, 1);
+        slot_keep(frame, FIRST + i, xrt_native_string_create(strings[i].text, strings[i].length, 1));
     XrtStringBacking *argv[] = {(XrtStringBacking *)borrow_argument(frame, FIRST),
         (XrtStringBacking *)borrow_argument(frame, SECOND), (XrtStringBacking *)borrow_argument(frame, THIRD)};
     XrtStringBacking *keys[] = {(XrtStringBacking *)borrow_argument(frame, KEY)};
     XrtStringBacking *values[] = {(XrtStringBacking *)borrow_argument(frame, VALUE)};
-    CHECK(xrt_array_backing_string_create(frame, ARGV, types, argv, 3, 3) == XRT_MANAGED_OK);
-    CHECK(xrt_array_backing_string_create(frame, ENV_KEYS, types, keys, 1, 1) == XRT_MANAGED_OK);
-    CHECK(xrt_array_backing_string_create(frame, ENV_VALUES, types, values, 1, 1) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, ARGV, xrt_array_backing_string_create(types, argv, 3, 3, &slot_out)) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, ENV_KEYS, xrt_array_backing_string_create(types, keys, 1, 1, &slot_out)) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, ENV_VALUES, xrt_array_backing_string_create(types, values, 1, 1, &slot_out)) == XRT_MANAGED_OK);
     XrtNativeProcessArguments input = {.program=borrow_argument(frame, PROGRAM), .arguments=borrow_argument(frame, ARGV),
         .cwd=borrow_argument(frame, CWD), .environment_keys=borrow_argument(frame, ENV_KEYS),
         .environment_values=borrow_argument(frame, ENV_VALUES),
@@ -246,7 +247,7 @@ static void system_shell(void *context) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     const XrtBackingTypes *types = NULL;
     XrtManagedFrame *frame = open_frame(root, &types);
-    xrt_native_string_create(frame, 1, command, sizeof(command) - 1, 1);
+    slot_keep(frame, 1, xrt_native_string_create(command, sizeof(command) - 1, 1));
     XrtManagedHeader *text = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 1, &text) == XRT_MANAGED_OK);
     const int64_t token = xrt_native_exec_shell_spawn(text, output[1], error[1], 1);

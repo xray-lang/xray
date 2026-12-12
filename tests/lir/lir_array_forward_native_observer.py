@@ -162,9 +162,9 @@ static void execute_pair(void *unused) {
     observation.without_old=xrt_billing_owner_stats(observation.billing);
     if (observation.mode==OLD_TARGET) {
         int64_t old=23;
-        XrtManagedHeader *made=NULL;
-        REQUIRE(xrt_array_backing_i64_create(types,&old,1,1,&made)==XRT_MANAGED_OK);
-        REQUIRE(xrt_managed_slot_replace(observation.view.frame,g[2],&made)==XRT_MANAGED_OK);
+        XrtManagedHeader *prior=NULL;
+        REQUIRE(xrt_array_backing_i64_create(types,&old,1,1,&prior)==XRT_MANAGED_OK);
+        REQUIRE(xrt_managed_slot_replace(observation.view.frame,g[2],&prior)==XRT_MANAGED_OK);
     }
     if (observation.mode==SAME_TARGET) {
         XrtManagedHeader *owned=observation.incoming; REQUIRE(xrt_managed_retain(owned));

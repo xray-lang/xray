@@ -34,6 +34,11 @@
     "stdout": "divide cleanup\napply cleanup\ncaught\ndivide cleanup\napply cleanup\n1\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
+  "step_call_failure": {
+    "exit": 0,
+    "stdout": "first step 420\n42\nresumed 420\ndone\n",
+    "stderr": ""
+  },
   "task_outside_fatal": {
     "exit": 1,
     "stdout": "",
@@ -111,6 +116,16 @@
     "exit": 1,
     "stdout": "caught\n-1\n2\n55\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "warm_main": {
+    "exit": 1,
+    "stdout": "0\n",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "state_string": {
+    "exit": 0,
+    "stdout": "read 505\nwrite 505\nready\nupdated\n",
+    "stderr": ""
   },
   "fast_twin": {
     "exit": 1,

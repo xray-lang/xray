@@ -68,8 +68,9 @@ static void c_value_copy_close(LirC *c, uint32_t source) {
         c_format(c, "xrl_copy_status, UINT32_C(%" PRIu32 ")); }\n", source);
         return;
     }
-    c_format(c, ");\n      if (xrl_copy_status != XRT_MANAGED_OK) xrt_native_managed_failure(xrl_copy_status, "
-        "UINT32_C(%" PRIu32 ")); }\n", source);
+    c_text(c, ");\n      if (xrl_copy_status != XRT_MANAGED_OK) xrt_native_managed_failure(xrl_copy_status, ");
+    c_owned_source(c, source);
+    c_text(c, "); }\n");
 }
 /* A frame spec names the drop row of each of its value homes. */
 static void c_value_home_row(LirC *c, uint32_t type, size_t offset, size_t size) {

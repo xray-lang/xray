@@ -825,8 +825,9 @@ XRAY_API XrtModuleStatus xrt_module_copy(const XrtModuleRef *reference, void *em
 }
 XRAY_API XrtModuleStatus xrt_module_reference_access(const XrtModuleRef *reference, XrtModuleAccess *out) {
     XRT_PROVEN(out && module_reference_valid(reference), "an access view has a reference and output");
-    XRT_PROVEN(module_slot_accessible(reference->state, reference->slot),
-        "the compiler confines byte-sender State members to the root execution");
+    /* A main task can bind metadata for a root-local slot. Access depends
+     * on the running task, so reference_ready checks it on every use,
+     * including uses of metadata cached by a different task. */
     XrtModuleState *state = reference->state;
     const XrtModuleSlotSpec *slot = &state->layout->view.slots[reference->slot];
     const ModuleType *type = module_slot_type(state, reference->slot);

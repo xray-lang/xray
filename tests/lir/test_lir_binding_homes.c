@@ -503,8 +503,8 @@ static void check_projection(const XrLirValueHomes *homes,XrtBillingOwner *billi
         CHECK(pending.value && !*location.owner); xrt_managed_abort(&pending);
         XrtBillingStats after=xrt_billing_owner_stats(billing); CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
         MANAGED(xrt_managed_prepare(ops,extent,&pending));
-        XrtManagedHeader *made=NULL; MANAGED(xrt_managed_commit(&pending,&made)); XrtManagedHeader *expected=made;
-        MANAGED(xrt_managed_slot_replace(frame,row.first_owner,&made)); CHECK(!made && *location.owner==expected);
+        XrtManagedHeader *made=NULL; MANAGED(xrt_managed_commit(&pending,&made)); XrtManagedHeader *installed=made;
+        MANAGED(xrt_managed_slot_replace(frame,row.first_owner,&made)); CHECK(!made && *location.owner==installed);
         MANAGED(xrt_managed_slot_drop(frame,row.first_owner)); CHECK(!*location.owner);
         after=xrt_billing_owner_stats(billing); CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
     }

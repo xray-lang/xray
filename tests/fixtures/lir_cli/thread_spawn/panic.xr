@@ -1,11 +1,11 @@
-// join raises the body's panic.
+// Outside a recovery boundary the thread can end the process before join.
 import sys
 
 fn divide(a: i64, b: i64) -> i64 {
+    print("spawned")
     return a / b
 }
 
 const t = sys.Thread.spawn(divide(1, 0))
-print("spawned")
 print(t.join())
 print("unreachable")

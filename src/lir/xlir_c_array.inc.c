@@ -156,6 +156,10 @@ static void c_array_scalar_get(LirC *c, const XrLirInstructionView *v, uint32_t 
     if (xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_IN_BOUNDS)) {
         c_format(c,"    memcpy(&v%" PRIu32 ", xrt_array_elements(array) + (size_t)index * sizeof(v%" PRIu32 "), sizeof(v%" PRIu32 "));\n    }\n",
             v->result,v->result,v->result);
+        /* The proof removes the bounds check after lowering has already
+         * given this read a failure edge. The load always succeeds. */
+        uint32_t status = c_array_status(c);
+        if (status) c_format(c, "    v%" PRIu32 " = 0;\n", status);
         return;
     }
     /* An unsigned comparison against a valid signed extent rejects negative

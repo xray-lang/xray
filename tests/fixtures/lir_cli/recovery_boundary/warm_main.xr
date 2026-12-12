@@ -1,0 +1,10 @@
+struct Subscription { sender: Sender<Array<u8>> }
+var subscriptions: Array<Subscription> = []
+
+fn readSubscriptions() -> i64 {
+    return len(subscriptions)
+}
+
+print(readSubscriptions())
+var child = go(main) readSubscriptions()
+print(await child)

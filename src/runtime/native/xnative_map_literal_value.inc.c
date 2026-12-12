@@ -159,7 +159,6 @@ XRAY_API XrtManagedHeader *xrt_native_map_string_literal_create(
     XrtManagedStatus status = xrt_map_string_literal_inputs_retain(literal, inputs, &capacity);
     if (status != XRT_MANAGED_OK) {
         xrt_native_managed_failure(status, source_id);
-        return NULL;
     }
     XrtBillingOwner *billing = NULL;
     XrtManagedOps *ops = NULL;

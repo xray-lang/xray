@@ -456,14 +456,14 @@ static bool lower_fail_await(LowerFunction *f, uint32_t b, uint32_t edges, XrLir
 }
 
 static XrLirType lower_value_type(const LowerFunction *, XrLirValue);
-/* A try assertion in a function a panic handler can be active in records
- * its panic and takes a failure edge to the landing any failure point there
+/* A try assertion in a status-returning function records its panic and
+ * takes a failure edge to the landing any failure point there
  * takes. ERROR is the asserted error; the panic records a copy of it, so an
  * error that owns a value rides the edge and the landing retires it. */
 static bool lower_fail_assert(LowerFunction *f, uint32_t b, XrLirValue error, XrLirEdge *edge, bool *landed) {
     Lower *c = f->owner;
     *landed = false;
-    if (!c->recovery || !lower_task_recovered(f) || !lower_fail_point_blocks(f) || !lower_fail_admitted(f, b))
+    if (!lower_fail_point_blocks(f) || !lower_fail_admitted(f, b))
         return true;
     XrLirType error_type = lower_value_type(f, error);
     bool owned = xr_lir_block_owner_type(c->module, error_type);

@@ -599,6 +599,7 @@ static void basic(void *context) {
     CHECK(s && !xrt_sched_live(s) && !s->billing);
     int64_t arg=42;
     XrtTaskHandle first=xrt_native_task_spawn(scalar,&arg,1,1,NULL,0);
+    CHECK(first && xrt_exec_current()->status==XRT_STATUS_OK);
     xrt_native_task_retain(first,1);
     arg=7;
     XrtTaskHandle second=xrt_native_task_spawn(scalar,&arg,1,1,NULL,0);
@@ -949,6 +950,26 @@ static XrtTaskStep start_argument(void *context) {
     CHECK(!argument->released && argument->started++==0);
     if (argument->panic) xrt_arithmetic_panic(420,1);
     return (XrtTaskStep){.result={.value=27}};
+}
+/* Each status entry must return the handle written by its own submission. */
+static void spawn_status_handles(void *context) {
+    (void)context;
+    OwnedArgument worker={0},main_argument={0};
+    XrtTaskHandle leaf=xrt_native_task_spawn_status(error,NULL,0,1,NULL,0);
+    CHECK(leaf && xrt_exec_current()->status==XRT_STATUS_OK);
+    XrtTaskHandle owned=xrt_native_task_spawn_owned_status(start_argument,&worker,drop_argument,1,NULL,0);
+    CHECK(owned && owned!=leaf && xrt_exec_current()->status==XRT_STATUS_OK);
+    XrtTaskHandle main_task=xrt_native_task_spawn_main_owned_status(start_argument,&main_argument,
+        drop_argument,1,NULL,0);
+    CHECK(main_task && main_task!=leaf && main_task!=owned && xrt_exec_current()->status==XRT_STATUS_OK);
+    CHECK(xrt_native_task_await(leaf,1).kind==XRT_TASK_ERROR);
+    CHECK(xrt_native_task_await(owned,1).value==27);
+    CHECK(xrt_native_task_await(main_task,1).value==27);
+    xrt_native_task_release(leaf,1);
+    xrt_native_task_release(owned,1);
+    xrt_native_task_release(main_task,1);
+    CHECK(worker.started==1 && worker.released==1 && main_argument.started==1 && main_argument.released==1);
+    CHECK(!xrt_sched_live(xrt_execution_tasks()));
 }
 static void submit_argument(void *context) {
     OwnedArgument *argument=context;
@@ -2186,6 +2207,7 @@ int main(int argc,char **argv) {
     CHECK(failure.detail.value.source_id==1 && xrt_value_root_empty(&limited));
     xrt_execution_failure_drop(&failure);
     OwnedArgument success={0}, panic={.panic=true}, queued={0}, denied={0};
+    CHECK(xrt_run_embedded(locations,&failure,spawn_status_handles,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,submit_argument,&success)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,submit_argument,&panic)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,discard_queue,&queued)==XRT_EXECUTION_COMPLETED);

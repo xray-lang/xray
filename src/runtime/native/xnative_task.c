@@ -2133,7 +2133,9 @@ static XrtTaskHandle spawn_status(XrtManagedStatus status, XrtTaskHandle id, uin
 static XrtTaskHandle native_spawn(TaskStart start,const int64_t *args,uint32_t count,uint32_t site,TaskRoute route) {
     XrtTaskHandle id=0;
     XRT_PROVEN(start.leaf || start.native, "a spawn names its worker");
-    return spawn_status(submit(xrt_execution_tasks(),start,args,count,&id,route,NULL),id,site);
+    /* C does not order argument evaluation: read the handle only after submission. */
+    XrtManagedStatus status=submit(xrt_execution_tasks(),start,args,count,&id,route,NULL);
+    return spawn_status(status,id,site);
 }
 XRAY_API XrtTaskHandle xrt_native_task_spawn_status(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source,
     const char *name,uint32_t name_length) {
@@ -2153,8 +2155,9 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_step_status(XrtNativeTaskStart work
 XRAY_API XrtTaskHandle xrt_native_task_spawn_owned_status(XrtNativeTaskOwnedStart worker, void *context,
     XrtTaskFrameDrop drop, uint32_t source, const char *name, uint32_t name_length) {
     XrtTaskHandle id=0;
-    return spawn_status(xrt_sched_spawn_owned(xrt_execution_tasks(),worker,context,drop,0,source,name,name_length,
-        NULL,&id),id,source);
+    XrtManagedStatus status=xrt_sched_spawn_owned(xrt_execution_tasks(),worker,context,drop,0,source,name,
+        name_length,NULL,&id);
+    return spawn_status(status,id,source);
 }
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main_status(XrtNativeTaskWorker worker,const int64_t *args,uint32_t count,uint32_t source,
     const char *name,uint32_t name_length) {
@@ -2169,8 +2172,9 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_main_step_status(XrtNativeTaskStart
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main_owned_status(XrtNativeTaskOwnedStart worker,void *context,
     XrtTaskFrameDrop drop,uint32_t source,const char *name,uint32_t name_length) {
     XrtTaskHandle id=0;
-    return spawn_status(xrt_sched_spawn_main_owned(xrt_execution_tasks(),worker,context,drop,0,source,name,
-        name_length,NULL,&id),id,source);
+    XrtManagedStatus status=xrt_sched_spawn_main_owned(xrt_execution_tasks(),worker,context,drop,0,source,name,
+        name_length,NULL,&id);
+    return spawn_status(status,id,source);
 }
 /* The raising entries leave with a failed spawn's status, for callers
  * without a failure edge. */

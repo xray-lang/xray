@@ -140,6 +140,18 @@ static const XrLirHomeWorkspace *c_string_binding_workspace(LirC *c, uint32_t va
     }
     c_error(c,XR_LIR_C_INVALID_LIR,"String operation lost its exact common pending workspace"); return NULL;
 }
+/* Local and reference bindings share these transfers with State, but do
+ * not require a module layout or its header. */
+static void c_string_binding_require(LirC *c, uint32_t source) {
+    if (!c->state_status) {
+        c_array_require(c, source);
+        return;
+    }
+    c->state_jumped = true;
+    c_format(c, "    if (status != XRT_MANAGED_OK) { v%" PRIu32 " = (uint8_t)xrt_fail_managed(%s, status, "
+        "UINT32_C(%" PRIu32 ")); goto xrl_state_failed%" PRIu32 "; }\n",
+        c->state_status, c_exec(c), source, c->state_status);
+}
 static void c_string_binding_cache(LirC *c, uint32_t value, uint32_t source) {
     const XrLirHomeBinding *binding = c_string_binding_home(c,value);
     if (!binding || binding->kind != XR_LIR_HOME_BINDING_STATE_BORROW) return;
@@ -148,8 +160,10 @@ static void c_string_binding_cache(LirC *c, uint32_t value, uint32_t source) {
         c_error(c,XR_LIR_C_INVALID_LIR,"String State binding lost its actual reference"); return;
     }
     c_state_check_value(c,binding->source,source);
-    c_text(c,"    { XrtManagedStatus status = xrt_module_external_owner("); c_value(c,binding->source);
-    c_format(c,", 0, &xrl_array_binding%" PRIu32 ");\n",value); c_array_require(c,source); c_text(c,"    }\n");
+    c_state_require(c);
+    c_text(c,"xrt_module_external_owner("); c_value(c,binding->source);
+    c_format(c,", 0, &xrl_array_binding%" PRIu32 ")",value);
+    c_state_require_end(c,source);
 }
 static void c_string_binding_place(LirC *c, uint32_t value) {
     if (c_value_type(c,value) == XR_LIR_STATE_REF)
@@ -172,7 +186,8 @@ static void c_string_binding_copy(LirC *c, uint32_t binding_value, uint32_t stri
     c_string_binding_cache(c,binding_value,source);
     if (stage) {
         c_text(c,"    { XrtManagedHeader *owner = "); c_value(c,string_value); c_text(c,";\n");
-        c_format(c,"      if (!xrt_managed_retain(owner)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, UINT32_C(%" PRIu32 "));\n",source);
+        c_text(c,"      XrtManagedStatus status = xrt_managed_retain(owner) ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;\n");
+        c_string_binding_require(c,source);
         c_text(c,"      xrt_managed_home_store("); c_frame_owner(c,stage->first_owner); c_text(c,", owner); }\n");
     }
     c_text(c,stage ? "    { XrtManagedStatus status = xrt_place_move_replace(" :
@@ -182,7 +197,15 @@ static void c_string_binding_copy(LirC *c, uint32_t binding_value, uint32_t stri
     c_text(c,", ");
     if (read) c_string_binding_place(c,binding_value);
     else c_format(c,"(XrtPlace){.frame=xrl_frame,.slot=%zu,.nulls=XRT_PLACE_NONNULL}",stage ? stage->first_owner : home->first_owner);
-    c_text(c,", NULL);\n"); c_array_require(c,source); c_text(c,"    }\n");
+    c_text(c,", NULL);\n");
+    if (stage) {
+        /* A refused move leaves the retained parameter in its staging slot. */
+        c_text(c,"    if (status != XRT_MANAGED_OK) {\n");
+        c_frame_owner_clear(c,"        ",stage->first_owner);
+        c_text(c,"    }\n");
+    }
+    c_string_binding_require(c,source);
+    c_text(c,"    }\n");
 }
 static void c_string_binding_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     uint32_t role = xr_lir_string_role(c->request->module,v);
@@ -211,7 +234,14 @@ static void c_string_binding_instruction(LirC *c, const XrLirInstructionView *v,
         if (binding->kind != XR_LIR_HOME_BINDING_LOCAL) { c_error(c,XR_LIR_C_INVALID_LIR,"String release requires its real local binding"); return; }
         c_frame_owner_clear(c,"    ",binding->first_owner); return;
     }
-    if (!append) { c_string_binding_copy(c,binding_value,target,read,source); return; }
+    if (!append) {
+        /* String State accesses use binding homes but keep the State
+         * instruction's status and readiness check on both transfers. */
+        c_state_begin(c, c_failure_status(c));
+        c_string_binding_copy(c,binding_value,target,read,source);
+        c_state_end(c);
+        return;
+    }
     const XrLirValueHome *right = c_string_home(c,target,true);
     if (!right || right->type != binding->type || event->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_BORROW) {
         c_error(c,XR_LIR_C_INVALID_LIR,"String append lost its nonconsuming binding and suffix"); return;

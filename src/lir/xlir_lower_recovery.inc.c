@@ -270,10 +270,20 @@ static bool lower_recovery_twins(Lower *c, const uint32_t *roots, uint32_t root_
 static bool lower_recovery_mark(Lower *c) {
     if (!c->recovery) return true;
     for (uint32_t f = 0; f < c->source->function_count; ++f) {
-        if (!c->recovered[f] || !c->active[f] || !c->functions[f].id ||
-            (c->source->declarations->functions[f].cleanup_owner && !c->cleanup_landed[f])) continue;
-        XrLirFunctionData *data = &c->module->functions[c->functions[f].id - 1];
-        if (data->kind == XR_LIR_FUNCTION_DEFINITION) data->recovered = true, data->rooted = c->rooted[f] != 0;
+        if (!c->recovered[f] && !(c->pulled && c->pulled[f])) continue;
+        /* Consuming and checked-append bodies use the same failure edges as
+         * their source. Only the explicit outside-boundary twin stays fast. */
+        XrLirFunction bodies[] = {c->functions[f], c->consuming ? c->consuming[f] : (XrLirFunction){0},
+            c->checked_append_targets ? c->checked_append_targets[f] : (XrLirFunction){0}};
+        for (size_t k = 0; k < sizeof(bodies) / sizeof(bodies[0]); ++k) {
+            if (!bodies[k].id) continue;
+            XrLirFunctionData *data = &c->module->functions[bodies[k].id - 1];
+            data->fast = false;
+            if (!c->recovered[f] || !c->active[f] || data->kind != XR_LIR_FUNCTION_DEFINITION ||
+                (c->source->declarations->functions[f].cleanup_owner && !c->cleanup_landed[f])) continue;
+            data->recovered = true;
+            data->rooted = c->rooted[f] != 0;
+        }
     }
     XrLirSource source = {0};
     XrLirStatus status = XR_LIR_OK;

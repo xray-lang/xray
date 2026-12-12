@@ -96,7 +96,6 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
             c_format(c, ".payload, (unsigned char *)xrl_payload + %zu", home->offset);
             c_value_copy_close(c, source);
             c_text(c, "    }\n");
-            if (status) c_format(c, "xrl_unwrap_failed%" PRIu32 ": ;\n", status);
             return;
         }
         bool owned = home && home->owner_count;
@@ -106,5 +105,4 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
         if (owned) c_values_replace_end(c, source); else c_text(c, ";\n");
     }
     c_text(c, "    }\n");
-    if (status) c_format(c, "xrl_unwrap_failed%" PRIu32 ": ;\n", status);
 }

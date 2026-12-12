@@ -13,6 +13,7 @@
 #include "vm/register/xrbc_value_homes.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "base/xmalloc.h"
+#include "base/xmax_align.h"
 #include <stdalign.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -401,7 +402,7 @@ static void complete_multi_leaf_return(void) {
     MANAGED(xr_rbc_value_homes_enter(caller, root, &destination)); MANAGED(xr_rbc_value_homes_enter(callee, root, &source));
     XrRbcHomeLocation incoming = {callee, source, returned}, landing = {caller, destination, result};
     void *source_bytes = NULL, *destination_bytes = NULL;
-    _Alignas(max_align_t) unsigned char snapshot[256];
+    _Alignas(XrMaxAlignment) unsigned char snapshot[256];
     CHECK(callee->values[returned].size <= sizeof(snapshot));
     MANAGED(xr_rbc_value_home_address(incoming, &source_bytes)); MANAGED(xr_rbc_value_home_address(landing, &destination_bytes));
     watch.source = source_bytes; watch.destination = destination_bytes;

@@ -53,7 +53,7 @@
   "ordinary_assertion_panic": {
     "exit": 1,
     "stdout": "11\n",
-    "stderr": "[Uncaught Panic] E0445: \n    at {source}:4:5\n"
+    "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:4:5\n"
   },
   "registration_after_division": {
     "exit": 0,

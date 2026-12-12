@@ -73,8 +73,11 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
     if (c->view.error || c->view.generator || c->input->functions[c->function.id - 1].task_parameter_errors) return true;
     XrLirClosureTarget target={0};
     if (xr_lir_closure_target_view(c->input,c->function,&target)==XR_LIR_OK && target.callable) return true;
+    /* A failure snapshot needs a typed home whether caught here or passed
+     * in by the handler, even if the only projection is its scalar code. */
     for (uint32_t v = 1; v <= c->view.value_count; ++v)
-        if (xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,v}) ||
+        if (xr_lir_failure_snapshot(rbc_lir_value_type(c, v)) ||
+            xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,v}) ||
             xr_lir_class_ref_payload(c->input, rbc_lir_value_type(c, v)) ||
             rbc_lir_captured_cell(c->input,rbc_lir_value_type(c,v)) || rbc_lir_slice_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_callable_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_inline_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_STRING || rbc_lir_value_type(c,v) == XR_LIR_ARRAY ||
             rbc_lir_value_type(c,v) == XR_LIR_ARRAY_CELL || rbc_lir_value_type(c,v) == XR_LIR_ARRAY_REF ||
@@ -105,9 +108,6 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
                 instruction.op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 || instruction.op == XR_LIR_TASK_LOCAL_POP ||
                 instruction.op == XR_LIR_MANAGED_FAILURE || instruction.op == XR_LIR_SCOPE_AWAIT_RESULT ||
                 instruction.op == XR_LIR_PARALLEL_PLAN_LIMIT ||
-                /* A caught PanicInfo lands in a typed home even when the
-                 * handler never reads it. */
-                (instruction.op == XR_LIR_PANIC_TAKE && instruction.result) ||
                 rbc_lir_scalar_ref_call(c,&instruction)) return true;
             if ((instruction.op == XR_LIR_STATE_CONSTRUCT || instruction.op == XR_LIR_STATE_INITIALIZE) &&
                 rbc_lir_value_string_slot(c,instruction.bits)) return true;

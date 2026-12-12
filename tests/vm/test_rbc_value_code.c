@@ -24,14 +24,14 @@
 #define OK(c) CHECK((c)==XR_LIR_OK)
 #include "../lir/lir_array_ref_fixture.h"
 
-static size_t attempts, failure = SIZE_MAX, compiler_live_allocations;
+static size_t attempts, fail_at_attempt = SIZE_MAX, compiler_live_allocations;
 static struct { void *pointer; size_t bytes; } allocations[4096];
 static size_t allocation_index(void *pointer) {
     for (size_t n = 0; n < 4096; ++n) if (allocations[n].pointer == pointer) return n;
     CHECK(false); return 0;
 }
 static void *allocate(size_t bytes) {
-    if (++attempts == failure) return NULL;
+    if (++attempts == fail_at_attempt) return NULL;
     void *memory = xr_malloc(bytes);
     if (memory) {
         size_t n = allocation_index(NULL); allocations[n].pointer = memory; allocations[n].bytes = bytes; ++compiler_live_allocations;
@@ -47,7 +47,7 @@ static void release(void *memory) {
     size_t n = allocation_index(memory); allocations[n].pointer = NULL; CHECK(compiler_live_allocations); --compiler_live_allocations; xr_free(memory);
 }
 static void *resize(void *old, size_t bytes) {
-    if (++attempts == failure) return NULL;
+    if (++attempts == fail_at_attempt) return NULL;
     void *memory = xr_malloc(bytes); if (!memory) return NULL;
     size_t n = allocation_index(old);
     if (old) { memcpy(memory,old,bytes < allocations[n].bytes ? bytes : allocations[n].bytes); xr_free(old); }
@@ -148,11 +148,11 @@ static void allocation_failures(void) {
     attempts = 0; XrRbcProgram *program = compile(module,root); size_t count = attempts;
     xr_rbc_program_destroy(program); CHECK(!compiler_live_allocations && count);
     for (size_t n = 1; n <= count; ++n) {
-        attempts = 0; failure = n; program = NULL;
+        attempts = 0; fail_at_attempt = n; program = NULL;
         CHECK(xr_rbc_compile(module,root,&program,NULL) == XR_RBC_COMPILE_OUT_OF_MEMORY && !program);
         CHECK(!compiler_live_allocations);
     }
-    failure = SIZE_MAX;
+    fail_at_attempt = SIZE_MAX;
     program = compile(module,root); check_receiving(program);
     const XrRbcValueCode *code = xr_rbc_module_value_code(xr_rbc_program_view(program),0);
     size_t mixed = 0;
@@ -295,10 +295,10 @@ static void array_binding_calls(void) {
         if (!e) {
             xr_rbc_program_destroy(program); program=NULL; CHECK(!compiler_live_allocations);
             for (size_t n=1;n<=sites;++n) {
-                attempts=0; failure=n;
+                attempts=0; fail_at_attempt=n;
                 CHECK(xr_rbc_compile(module,root,&program,NULL)==XR_RBC_COMPILE_OUT_OF_MEMORY && !program && !compiler_live_allocations);
             }
-            failure=SIZE_MAX; program=compile(module,root);
+            fail_at_attempt=SIZE_MAX; program=compile(module,root);
             printf("Array typed code allocation rollback sites: %zu\n",sites);
         }
         check_receiving(program);
@@ -420,10 +420,10 @@ static void map_outcome_lifetime(void) {
     attempts=0; XrRbcProgram *program=compile(module,root); size_t sites=attempts;
     xr_rbc_program_destroy(program); program=NULL; CHECK(!compiler_live_allocations && sites);
     for (size_t n=1;n<=sites;++n) {
-        attempts=0; failure=n;
+        attempts=0; fail_at_attempt=n;
         CHECK(xr_rbc_compile(module,root,&program,NULL)==XR_RBC_COMPILE_OUT_OF_MEMORY && !program && !compiler_live_allocations);
     }
-    failure=SIZE_MAX; program=compile(module,root); check_receiving(program);
+    fail_at_attempt=SIZE_MAX; program=compile(module,root); check_receiving(program);
     const XrRbcModule *view=xr_rbc_program_view(program);
     size_t local_reads=0, formal_reads=0;
     for (uint32_t f=0;f<view->function_count;++f) {
@@ -498,10 +498,10 @@ static void inline_code_retirement(void) {
     attempts=0; XrRbcProgram *program=compile(module,root); size_t sites=attempts;
     xr_rbc_program_destroy(program); program=NULL; CHECK(!compiler_live_allocations);
     for (size_t n=1;n<=sites;++n) {
-        attempts=0; failure=n;
+        attempts=0; fail_at_attempt=n;
         CHECK(xr_rbc_compile(module,root,&program,NULL)==XR_RBC_COMPILE_OUT_OF_MEMORY && !program && !compiler_live_allocations);
     }
-    failure=SIZE_MAX; program=compile(module,root); check_receiving(program);
+    fail_at_attempt=SIZE_MAX; program=compile(module,root); check_receiving(program);
     const XrRbcModule *code=xr_rbc_program_view(program); bool field=false,record=false;
     for (uint32_t f=0;f<code->function_count;++f) {
         const XrRbcValueCode *values=xr_rbc_module_value_code(code,f); CHECK(values);

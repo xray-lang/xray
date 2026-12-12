@@ -60,11 +60,11 @@ static void string_append_retirement(void) {
         if (mode) {
             xr_rbc_program_destroy(program); program=NULL; CHECK(!compiler_live_allocations);
             for (size_t point=1;point<=sites;++point) {
-                attempts=0; failure=point; XrRbcCompileDiagnostic diagnostic={0};
+                attempts=0; fail_at_attempt=point; XrRbcCompileDiagnostic diagnostic={0};
                 CHECK(xr_rbc_compile(input,root,&program,&diagnostic)==XR_RBC_COMPILE_OUT_OF_MEMORY &&
                     diagnostic.status==XR_RBC_COMPILE_OUT_OF_MEMORY && !program && !compiler_live_allocations);
             }
-            failure=SIZE_MAX; program=compile(input,root);
+            fail_at_attempt=SIZE_MAX; program=compile(input,root);
         }
         check_receiving(program);
         const XrRbcModule *module=xr_rbc_program_view(program);
@@ -206,11 +206,11 @@ static void string_binding_retirement(void) {
         attempts=0; XrRbcProgram *program=compile(input,root); size_t sites=attempts;
         xr_rbc_program_destroy(program); program=NULL;
         for (size_t point=1;point<=sites;++point) {
-            attempts=0; failure=point; XrRbcCompileDiagnostic diagnostic={0};
+            attempts=0; fail_at_attempt=point; XrRbcCompileDiagnostic diagnostic={0};
             CHECK(xr_rbc_compile(input,root,&program,&diagnostic)==XR_RBC_COMPILE_OUT_OF_MEMORY &&
                 diagnostic.status==XR_RBC_COMPILE_OUT_OF_MEMORY && !program && !compiler_live_allocations);
         }
-        failure=SIZE_MAX; program=compile(input,root); check_receiving(program);
+        fail_at_attempt=SIZE_MAX; program=compile(input,root); check_receiving(program);
         const XrRbcModule *module=xr_rbc_program_view(program);
         size_t stages=0,appends=0,self_caps=0,state_stages=0;
         for (uint32_t f=0;f<module->function_count;++f) {

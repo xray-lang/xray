@@ -92,6 +92,7 @@
   "stored_callback": {"exit": 0, "stdout": "6234450000\n225\n24691\n", "stderr": ""},
   "cancel_stored_callback": {"exit": 1, "stdout": "1\n41\n", "stderr": "[Uncaught Cancellation] at {source}:13:9-13:9\n"},
   "panic_info_arithmetic": {"exit": 0, "stdout": "420\ndivision by zero\n420\ndivision by zero\ncancelled\n12\n", "stderr": ""},
+  "status_after_observation": {"exit": 0, "stdout": "420\ndivision by zero\n8\n420\ndivision by zero\n4\n", "stderr": ""},
   "panic_info_assertion": {"exit": 0, "stdout": "445\npayload-9-界\u0000done\n445\npayload-9-界\u0000done\n", "stderr": ""},
   "panic_info_try_assert": {"exit": 0, "stdout": "446\ntry! failed: Problem.Detail(\"err-9-界\")\n446\ntry! failed: Problem.Detail(\"err-9-界\")\n", "stderr": ""},
   "await_result_string": {"exit": 0, "stdout": "result-17\nresult-17\n", "stderr": ""},

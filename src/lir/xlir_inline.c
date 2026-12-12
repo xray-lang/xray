@@ -397,8 +397,10 @@ static XrLirStatus inline_plan(InlineBody *b) {
             if (callee->view.fast != caller->fast || callee->view.recovered != caller->recovered) continue;
             /* Without threads nothing would release owners the edge carries. */
             if (!b->owner->managed && n + 2 < view.instruction_count &&
-                inline_view(b->owner, b->source, block + 1, n + 1).op == XR_LIR_FAIL_STATUS &&
-                inline_view(b->owner, b->source, block + 1, n + 2).edges[1].argument_count) continue;
+                inline_view(b->owner, b->source, block + 1, n + 1).op == XR_LIR_FAIL_STATUS) {
+                XrLirInstructionView term = inline_view(b->owner, b->source, block + 1, n + 2);
+                if (term.edges[1].argument_count) continue;
+            }
             if (callee->view.value_count < callee->view.parameter_count) {
                 xr_lir_loop_reads_free(&loops);
                 return XR_LIR_VERIFY_ERROR;

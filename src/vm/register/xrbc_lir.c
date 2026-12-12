@@ -2242,9 +2242,9 @@ static bool rbc_lir_cleanup_call(const RbcLirCompiler *c, const XrLirInstruction
 }
 static bool rbc_lir_spilled_instruction(RbcLirCompiler *c,const XrLirInstructionView *i) {
     bool handled = false;
-    /* A landed assertion is marked as a failure point; its raise resumes at
-     * the landing that reads the status. */
-    if (i->op == XR_LIR_PANIC_ERROR && i->edge_count)
+    /* A recovered frame resumes at the assertion's status landing. Other
+     * frames return the pending failure directly to the execution root. */
+    if (i->op == XR_LIR_PANIC_ERROR && i->edge_count && c->view.recovered)
         return rbc_lir_await_mark(c, i) && rbc_lir_value_instruction(c, i, &handled) &&
             rbc_lir_await_landing(c, i);
     if (!rbc_lir_value_instruction(c,i,&handled)) return false;

@@ -189,18 +189,22 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
 }
 
 static void c_state_operation(LirC *c, const XrLirInstructionView *v, uint32_t source, uint32_t group);
+static void c_state_begin(LirC *c, uint32_t status) {
+    XR_CHECK(!c->state_jumped, "a previous State jump reached its failure transfer");
+    c->state_status = status;
+    if (status) c_format(c, "    v%" PRIu32 " = 0;\n", status);
+}
+static void c_state_end(LirC *c) {
+    c->state_status = 0;
+}
 /* A State operation with a failure edge (see xr_lir_internal_status_point)
  * writes its status: zero, or the failure it records before it jumps past
  * the rest of the operation. A scope's member reports to its group. */
 static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     uint32_t group = c_current_group(c);
-    c->state_status = group || !xr_lir_internal_status_point(v->op) ? 0 : c_failure_status(c);
-    c->state_jumped = false;
-    if (c->state_status) c_format(c, "    v%" PRIu32 " = 0;\n", c->state_status);
+    c_state_begin(c, group || !xr_lir_internal_status_point(v->op) ? 0 : c_failure_status(c));
     c_state_operation(c, v, source, group);
-    if (c->state_jumped) c_format(c, "xrl_state_failed%" PRIu32 ": ;\n", c->state_status);
-    c->state_status = 0;
-    c->state_jumped = false;
+    c_state_end(c);
 }
 static void c_state_operation(LirC *c, const XrLirInstructionView *v, uint32_t source, uint32_t group) {
     if (group && v->op == XR_LIR_STATE_REFERENCE) {

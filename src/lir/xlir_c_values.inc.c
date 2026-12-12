@@ -417,14 +417,13 @@ static void c_values_replace_arguments(LirC *c, uint32_t value) {
 }
 static void c_values_replace_begin(LirC *c, uint32_t value, uint32_t source) {
     c_values_ensure(c, source);
-    c_text(c, "    { XrtManagedStatus status = xrt_inline_value_replace(");
+    c_text(c, "    { XrtManagedStatus xrl_copy_status = xrt_inline_value_replace(");
     c_values_replace_arguments(c, value);
 }
 static void c_values_replace_end(LirC *c, uint32_t source) {
-    c_text(c, ");\n");
-    c_text(c, "      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
-    c_owned_source(c, source);
-    c_text(c, "); }\n");
+    /* Retaining a snapshot has the same failure edge in an inline owner
+     * slot as in a dynamically laid out value home. */
+    c_value_copy_close(c, source);
 }
 static uint32_t c_values_scalar_count(LirC *c, const XrLirEdgeView *edge) {
     uint32_t count = 0;

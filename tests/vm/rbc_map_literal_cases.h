@@ -47,11 +47,11 @@ static void receiving_map_provenance(void) {
     attempts = 0; XrRbcProgram *program = compile(module,root); size_t sites = attempts;
     xr_rbc_program_destroy(program); CHECK(sites && !compiler_live_allocations);
     for (size_t site=1; site<=sites; ++site) {
-        attempts=0; failure=site; program=NULL;
+        attempts=0; fail_at_attempt=site; program=NULL;
         CHECK(xr_rbc_compile(module,root,&program,NULL)==XR_RBC_COMPILE_OUT_OF_MEMORY && !program);
         CHECK(!compiler_live_allocations);
     }
-    failure=SIZE_MAX; program=compile(module,root); check_receiving(program);
+    fail_at_attempt=SIZE_MAX; program=compile(module,root); check_receiving(program);
     const XrRbcModule *code=xr_rbc_program_view(program);
     XrtLocationOwner *locations=xr_rbc_program_locations(program);
     CHECK(code->map_literal_count==1 && code->map_literals && code->map_literals[0].items[0].line==3);

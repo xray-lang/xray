@@ -141,7 +141,8 @@ static Payload *prepare_value(Fixture *fixture, XrtManagedPending *pending, size
 }
 static XrtManagedStatus publish_value(XrtManagedPending *pending, XrtManagedFrame *frame, size_t slot) {
     XrtManagedHeader *made = NULL;
-    return slot_store(frame, slot, xrt_managed_commit(pending, &made), made);
+    XrtManagedStatus status = xrt_managed_commit(pending, &made);
+    return slot_store(frame, slot, status, made);
 }
 static size_t event_position(const Audit *audit, size_t id) {
     for (size_t i = 0; i < audit->count; ++i) if (audit->events[i] == id) return i;
@@ -710,10 +711,10 @@ static void fixed_execution_root(void *context) {
     }
     if (call->fail) {
         fixed_require(xrt_managed_frame_enter(root, 1, &child));
-        XrtManagedHeader *made = make_value(call->fixture, 71), *parent_owner = NULL;
+        XrtManagedHeader *child_value = make_value(call->fixture, 71), *parent_owner = NULL;
         OK(xrt_managed_slot_borrow(parent, 0, &parent_owner));
-        CHECK(xrt_managed_retain(parent_owner)); ((Payload *)made)->child = parent_owner;
-        OK(xrt_managed_slot_adopt(child, 0, &made));
+        CHECK(xrt_managed_retain(parent_owner)); ((Payload *)child_value)->child = parent_owner;
+        OK(xrt_managed_slot_adopt(child, 0, &child_value));
         static const unsigned char invalid[] = {0xff};
         slot_keep(parent, 1, xrt_native_string_create((const char *)invalid, sizeof(invalid), 1));
         CHECK(false);

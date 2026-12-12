@@ -128,13 +128,13 @@ typedef struct LirC {
     bool string_values, inline_values, callables, cells, binding_forwarding;
     bool recovery_sets; /* the module has a panic handler */
     /* The failure status a drive or a step call jumped to on a failure,
-     * whose FAIL_STATUS places the label; 0 when none is pending. */
+     * whose FAIL_BR places the label; 0 when none is pending. */
     uint32_t driven_failure;
     /* The failure status of the step call being emitted, whose leaves take
      * its failure edge; 0 elsewhere. */
     uint32_t leave_edge;
-    /* The failure status of the State operation being emitted, and whether
-     * it jumped to the end of the operation on a failure. */
+    /* The current State operation's status and whether its failure branch
+     * must emit a target for a jump past the result load. */
     uint32_t state_status;
     bool state_jumped;
     bool host_path_pair, host_text_result, host_directory, json_host_result;
@@ -2161,7 +2161,27 @@ static void c_failure_branch(LirC *c, const XrLirInstructionView *v) {
     c_value(c, v->operands[0]);
     c_text(c, " == 0) {\n");
     c_edge(c, &v->edges[0], 1, 0, 0);
-    c_format(c, "    } else {\n      v%" PRIu32 " = ", failure.parameters[0]);
+    c_text(c, "    } else {\n");
+    /* An absent optional or an uninitialized State slot has no payload.
+     * Jump straight to the failure transfer so no C path can reach a
+     * success use without defining it. */
+    const XrLirBlockData *block = &module->functions[c->function.id - 1].blocks[c->block - 1];
+    if (c->instruction >= 3 && block->instructions[c->instruction - 3].view.op == XR_LIR_NULLABLE_UNWRAP)
+        c_format(c, "xrl_unwrap_failed%" PRIu32 ": ;\n", v->operands[0]);
+    if (c->state_jumped) {
+        c_format(c, "xrl_state_failed%" PRIu32 ": ;\n", v->operands[0]);
+        c->state_jumped = false;
+    }
+    /* A failed drive or step skips result construction. Its jump must
+     * reach only the failure transfer, even when C cannot see the binding
+     * that the runtime updated before the jump. */
+    if (c->driven_failure) {
+        XR_CHECK(c->driven_failure == v->operands[0], "a drive jumps to its own failure transfer");
+        c_format(c, "xrl_driven_failure%" PRIu32 ": ;\n"
+            "      v%" PRIu32 " = xrt_exec_current()->status;\n", c->driven_failure, c->driven_failure);
+        c->driven_failure = 0;
+    }
+    c_format(c, "      v%" PRIu32 " = ", failure.parameters[0]);
     c_value(c, v->operands[0]);
     c_text(c, ";\n");
     c_edge(c, &v->edges[1], 2, 0, 1);
@@ -3949,13 +3969,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
              * reads the context, which only a callee with the status
              * signature can have set. */
             const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
-            /* A root driver's drive reads the result only when nothing
-             * failed, and jumps here past it on a failure. */
+            /* A drive may leave a pending status even on fallthrough.
+             * Explicit failure jumps go straight to the other edge. */
             if (c->driven_failure && c->driven_failure == v->result) {
-                c->driven_failure = 0;
-                c_format(c, "    v%" PRIu32 " = 0;\nxrl_driven_failure%" PRIu32 ": ;\n"
-                    "    if (xrt_exec_current()->status != XRT_STATUS_OK) v%" PRIu32 " = (uint8_t)xrt_exec_current()->status;\n",
-                    v->result, v->result, v->result);
+                c_format(c, "    v%" PRIu32 " = xrt_exec_current()->status;\n", v->result);
                 break;
             }
             /* An INVOKE's handler reads what the call left: a business
@@ -3991,14 +4008,14 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_format(c, "    v%" PRIu32 " = v%" PRIu32 ";\n", v->result, v->operands[1]);
             break;
         case XR_LIR_FAIL_RETURN:
-            /* The landing released this frame's owners. The frame leaves as
-             * on a return; the context keeps the failure for its landing pad. */
+            /* A first step can fail before it parks. Return that failure to
+             * the calling step so its recovery edge runs, just as on resume. */
             c_values_leave(c, 0);
             if (!c_landing_live(c, c->block) && !c_task_step(c, c->function.id) &&
                 !c_compact_task(c, c->function.id))
                 c_dead_return(c);
             else if (!c_exec_form(c, c->function.id))
-                c_text(c, "    xrt_exec_leave(xrt_exec_current());\n");
+                c_leave_pending(c, "    ");
             else if (c_values_status(c, c->function.id))
                 c_text(c, c->view.error ? "    return UINT8_C(1);\n" : "    return;\n");
             else if (c->view.result == XR_LIR_UNIT)

@@ -1,0 +1,34 @@
+fn divide(n: i64) -> i64 {
+    return 24 / n
+}
+
+// The callee needs a typed snapshot even when it only reads a scalar.
+fn showCode(info: PanicInfo) {
+    print(info.code)
+}
+
+fn report(result: TaskResult<i64, Never>) {
+    match (result) {
+        TaskResult.Panic { info } => { showCode(info); print(info.message) },
+        TaskResult.Success { value } => print(value),
+        _ => assert(false),
+    }
+}
+
+fn observe(n: i64) {
+    var child = go divide(n)
+    report(child.awaitResult())
+}
+
+// A snapshot retained by the observer must not leave a pending failure
+// for the next in-bounds read or the next child.
+fn run() {
+    const divisors = [0, 3, 0, 6]
+    for (n in divisors) { observe(n) }
+}
+
+try {
+    run()
+} catch panic {
+    print("unexpected panic")
+}
