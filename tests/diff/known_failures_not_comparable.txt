@@ -367,7 +367,6 @@ tests/diff/cases/semantics/stdlib/process_schema_shared_core.xr  # error: name i
 tests/diff/cases/semantics/stdlib/range_generic_format_shared_core.xr  # error: value has no admitted builtin display
 tests/diff/cases/semantics/stdlib/regex_escape_direct.xr  # error: receiver may be null: check it for null, unwrap it with !, or use ?.
 tests/diff/cases/semantics/stdlib/runtime_domain_bytes.xr  # module slot payload type is not supported by LIR lowering yet
-tests/diff/cases/semantics/stdlib/simd_intrinsic_identity_alias.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/stdlib/simd_portable_integer_vectors.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/stdlib/sync_module_import.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/stdlib/sync_namespace_import.xr  # error: struct declaration contract is not admitted

@@ -9,6 +9,11 @@
  * KEY CONCEPT:
  *   Actual receiving maps outlive the temporary checker before storage admission.
  */
+typedef struct SourceReexport {
+    struct SourceReexport *next;
+    AstNode *node;
+    uint32_t *items;
+} SourceReexport;
 typedef struct SourceFunctionValue {
     struct SourceFunctionValue *next;
     SourceName *function, *value;
@@ -141,6 +146,7 @@ typedef struct SourceContext {
     SourceImportedParameterNames **imported_parameter_names;
     uint32_t imported_parameter_owner_count;
     SourceName **names, *locals, *scope;
+    SourceReexport **reexports;
     AstNode *recursive_initializer;
     AstNode *binding_site;
     uint32_t constant_initializer_owner; /* Function ordinal + 1, during a constant-form initializer. */

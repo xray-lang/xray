@@ -158,6 +158,7 @@ static bool hir_item_spec_valid(const XrHirItems *h,const XrHirItemSpec *spec) {
     return h&&spec&&spec->name&&*spec->name&&spec->parent<=h->count&&
         (!spec->parent||h->items[spec->parent-1].module==spec->module)&&
         (spec->kind==XR_HIR_ITEM_DECLARATION||
+         (spec->kind==XR_HIR_ITEM_REEXPORT&&!spec->parent&&spec->node)||
          (spec->kind==XR_HIR_ITEM_PARAMETER&&spec->parent)||
          ((spec->kind==XR_HIR_ITEM_PARAMETER_SCOPE||spec->kind==XR_HIR_ITEM_NAMED_FUNCTION_SCOPE)&&spec->node)||
          (spec->kind==XR_HIR_ITEM_METHOD&&spec->parent&&spec->node));
@@ -218,7 +219,7 @@ XrCompileResourceStatus xr_hir_items_claim(XrHirItems *h,const XrHirItemSpec *sp
     if(spec->parent)return XR_COMPILE_RESOURCE_BAD_ARGUMENT;
     return xr_hir_items_reserve(h,spec,out);
 }
-bool xr_hir_items_find(const XrHirItems *h,uint32_t module,uint32_t parent,const char *name,uint32_t *out) {
+static bool hir_item_lookup(const XrHirItems *h,uint32_t module,uint32_t parent,const char *name,uint32_t *out) {
     if (!h || !name || !out)
         return false;
     uint32_t found = UINT32_MAX;
@@ -235,6 +236,26 @@ bool xr_hir_items_find(const XrHirItems *h,uint32_t module,uint32_t parent,const
         return false;
     *out = found;
     return true;
+}
+bool xr_hir_items_find(const XrHirItems *h,uint32_t module,uint32_t parent,const char *name,uint32_t *out) {
+    uint32_t item;
+    if (!out || !hir_item_lookup(h,module,parent,name,&item) || h->items[item].kind==XR_HIR_ITEM_REEXPORT)
+        return false;
+    *out=item;
+    return true;
+}
+bool xr_hir_items_bind_reexport(XrHirItems *h,uint32_t item,uint32_t source) {
+    if (!h || item>=h->count || source>=h->count || h->items[item].kind!=XR_HIR_ITEM_REEXPORT ||
+        h->items[item].binding || h->items[source].kind!=XR_HIR_ITEM_DECLARATION ||
+        h->items[source].parent || h->items[source].module==h->items[item].module || !h->items[source].binding)
+        return false;
+    h->items[item].binding=h->items[source].binding;
+    return true;
+}
+void *xr_hir_items_reexport(const XrHirItems *h,uint32_t module,const char *name) {
+    uint32_t item;
+    return hir_item_lookup(h,module,0,name,&item) && h->items[item].kind==XR_HIR_ITEM_REEXPORT ?
+        h->items[item].binding : NULL;
 }
 bool xr_hir_items_find_scope(const XrHirItems *h,uint32_t module,uint32_t node,uint32_t *out) {
     if(!h||!node||!out||!h->scope_capacity)return false;
@@ -254,7 +275,7 @@ bool xr_hir_items_module(const XrHirItems *h,uint32_t item,uint32_t *out) {
     return true;
 }
 bool xr_hir_items_bind(XrHirItems *h,uint32_t item,void *binding) {
-    if(!h||!binding||item>=h->count||h->items[item].binding)return false;
+    if(!h||!binding||item>=h->count||h->items[item].binding||h->items[item].kind==XR_HIR_ITEM_REEXPORT)return false;
     h->items[item].binding=binding;
     if(h->items[item].kind==XR_HIR_ITEM_DECLARATION&&!h->items[item].parent) {
         XR_DCHECK(h->index_capacity,"reserved items have binding index capacity");

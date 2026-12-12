@@ -1230,6 +1230,17 @@ static bool source_declaration_exported(SourceContext *ctx, const SourceName *na
 }
 static SourceName *imported_declaration(SourceContext *ctx, SourceName *symbol, const char *name) {
     SourceName *target = find_name(ctx, ctx->names[symbol->module], name);
+    if (!target && ctx->reexports) {
+        target=xr_hir_items_reexport(ctx->items,symbol->module,name);
+        if (target) {
+            XrXirDeclarations declarations={.modules=ctx->modules,.module_count=ctx->module_count};
+            if (ctx->module>=ctx->module_count || target->module>=ctx->module_count ||
+                !xr_xir_module_imports(&declarations,ctx->module,target->module)) {
+                source_fail(ctx,symbol->node,XR_XIR_UNSUPPORTED,"re-export requires a direct dependency on the type owner");
+                return NULL;
+            }
+        }
+    }
     if (!source_declaration_exported(ctx, target)) {
         source_fail(ctx, symbol->node, XR_XIR_BAD_STRUCTURE, "import requires an exported declaration"); return NULL;
     }
@@ -3808,7 +3819,7 @@ static bool collect_declarations(SourceContext *ctx) {
             if (node->type == AST_IMPORT_STMT && !declare_import(ctx, node)) return false;
         }
     }
-    if (!source_library_metadata(ctx) || !source_history_bindings(ctx,true)) return false;
+    if (!source_library_metadata(ctx) || !source_history_bindings(ctx,true) || !source_bind_reexports(ctx)) return false;
     if (!source_io_types(ctx) || !source_internal_storage_declare(ctx) || !source_nominal_constraints(ctx) || !source_interface_constraints(ctx) ||
         !source_interface_signatures(ctx) || !source_struct_fields(ctx) || !source_enum_fields(ctx) ||
         !source_class_field_capabilities(ctx)) return false;

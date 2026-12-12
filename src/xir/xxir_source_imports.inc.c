@@ -36,11 +36,10 @@ static bool source_import_syntax(SourceContext *ctx,const ImportStmtNode *decl,i
     XrXirSourceRange insertion={ctx->module,end.line,end.column,end.line,end.column};
     return source_import_marker(ctx,declaration,insertion,XR_XIR_SOURCE_MARKER_IMPORT_IMPLICIT);
 }
-static bool declare_import(SourceContext *ctx, AstNode *node) {
-    ImportStmtNode *decl = &node->as.import_stmt;
+static bool source_import_module(SourceContext *ctx, AstNode *node, const char *path, uint32_t *module) {
     XrModuleSpec *spec = &ctx->graph->specs[ctx->module];
     XrModuleId id = {0}; char *error = NULL;
-    XrModuleStatus resolved = xr_module_resolve_import(ctx->graph->resolver, spec, decl->module_name, &id, &error);
+    XrModuleStatus resolved = xr_module_resolve_import(ctx->graph->resolver, spec, path, &id, &error);
     int target = -1;
     if (resolved == XR_MODULE_OK && id.canonical && id.logical_path)
         resolved = xr_compile_module_graph_find(ctx->graph, id.canonical, &target);
@@ -52,6 +51,48 @@ static bool declare_import(SourceContext *ctx, AstNode *node) {
             source_module_fail(ctx, node, resolved, "import resolution failed") :
             source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "import does not resolve to the parsed graph");
     }
+    *module=(uint32_t)target;
+    return true;
+}
+/* Topological order makes each alias a direct borrow of the canonical item,
+ * even across multiple facades. No lexical names or graph edges are added. */
+static bool source_bind_reexports(SourceContext *ctx) {
+    if (!ctx->reexports) return true;
+    uint32_t previous=ctx->module;
+    if (ctx->graph->topo_count!=ctx->graph->spec_count || !ctx->graph->topo_order)
+        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"missing re-export dependency order");
+    for (int t=0;t<ctx->graph->topo_count;++t) {
+        if (!source_request_poll(ctx,NULL)) return false;
+        ctx->module=(uint32_t)ctx->graph->topo_order[t];
+        if (ctx->module>=ctx->module_count)
+            return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"invalid re-export owner");
+        for (SourceReexport *entry=ctx->reexports[ctx->module];entry;entry=entry->next) {
+            AstNode *node=entry->node;
+            const ExportStmtNode *decl=&node->as.export_stmt;
+            uint32_t from;
+            if (!source_import_module(ctx,node,decl->from_path,&from)) return false;
+            XrXirDeclarations declarations={.modules=ctx->modules,.module_count=ctx->module_count};
+            if (from>=ctx->module_count || from==ctx->module || !xr_xir_module_imports(&declarations,ctx->module,from))
+                return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"re-export requires a direct source module");
+            for (int i=0;i<decl->reexport_count;++i) {
+                if (!source_request_poll(ctx,node)) return false;
+                const char *name=decl->reexport_members[i].name;
+                SourceName *target=find_name(ctx,ctx->names[from],name);
+                if (!target) target=xr_hir_items_reexport(ctx->items,from,name);
+                if (!target || (target->kind!=SOURCE_NOMINAL && target->kind!=SOURCE_INTERFACE) ||
+                    !source_declaration_exported(ctx,target) || !target->hir_item ||
+                    !xr_hir_items_bind_reexport(ctx->items,entry->items[i],target->hir_item-1))
+                    return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"re-export requires an exported nominal type");
+            }
+        }
+    }
+    ctx->module=previous;
+    return true;
+}
+static bool declare_import(SourceContext *ctx, AstNode *node) {
+    ImportStmtNode *decl = &node->as.import_stmt;
+    uint32_t target;
+    if (!source_import_module(ctx,node,decl->module_name,&target)) return false;
     for (int i = 0; i < (decl->member_count ? decl->member_count : 1); ++i) {
         const char *name = decl->member_count ? (decl->members[i].alias ? decl->members[i].alias : decl->members[i].name) : decl->alias;
         SourceName *symbol = add_module_name(ctx, ctx->module, name, node);

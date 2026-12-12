@@ -94,7 +94,33 @@ static void typed_owners(void) {
 #include "test_body_native_names.inc.c"
 #include "test_body_collection_projection.inc.c"
 #include "test_body_declared_closures.inc.c"
+static void named_reexport_owner(void) {
+    XrCompileResources *resources=NULL;
+    XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
+    CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
+    XrHirItems *items=NULL;
+    CHECK(xr_hir_items_new(resources,&items)==XR_COMPILE_RESOURCE_OK);
+    XrHirItemSpec spec={"Vector",0,0,1,1,1,XR_HIR_ITEM_DECLARATION};
+    uint32_t source=0,alias=0,found=999;
+    int binding=0;
+    CHECK(xr_hir_items_reserve(items,&spec,&source)==XR_COMPILE_RESOURCE_OK);
+    spec=(XrHirItemSpec){"Alias",1,0,1,1,1,XR_HIR_ITEM_REEXPORT};
+    CHECK(xr_hir_items_reserve(items,&spec,&alias)==XR_COMPILE_RESOURCE_OK);
+    CHECK(!xr_hir_items_bind(items,alias,&binding));
+    CHECK(!xr_hir_items_bind_reexport(items,alias,source));
+    CHECK(xr_hir_items_bind(items,source,&binding));
+    CHECK(xr_hir_items_bind_reexport(items,alias,source));
+    CHECK(!xr_hir_items_bind_reexport(items,alias,source));
+    CHECK(!xr_hir_items_find(items,1,0,"Alias",&found) && found==999);
+    CHECK(xr_hir_items_reexport(items,1,"Alias")==&binding);
+    CHECK(!xr_hir_items_reexport(items,0,"Vector"));
+    CHECK(xr_hir_items_binding_module(items,&binding,&found) && found==0);
+    xr_hir_items_free(items);
+    xr_compile_resources_release(resources);
+    CHECK(!physical_live&&!physical_bytes);
+}
 int main(void) {
+    named_reexport_owner();
     declared_closure_receivers();
     call_binding_receivers();
     collection_receivers();

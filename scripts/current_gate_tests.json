@@ -300,6 +300,7 @@
     "test_lir_cli_atomic_task_workers",
     "test_lir_cli_stdlib_products",
     "test_lir_cli_sync_products",
+    "test_lir_cli_type_reexports",
     "test_lir_cli_parallel_batches",
     "test_lir_cli_task_await",
     "test_lir_cli_task_handles",
