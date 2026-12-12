@@ -311,3 +311,10 @@ XR_XIR_OP(TASK_YIELD,7,UNIT,0,0,0)
 
 /* Transfer the exact exclusive view owner without creating a new loan. */
 XR_XIR_OP(VIEW_MOVE,7,OWNED,1,0,0)
+
+/* Borrow the running task's binding chain as an i64 for the prelude Context
+ * constructor, which retains it. Only Context.current() spells it. */
+XR_XIR_OP(CONTEXT_CAPTURE,7,I64,0,0,0)
+/* Bind every key of a Context operand as one group. Like TASK_LOCAL_PUSH it is
+ * followed by the registration of a cleanup whose TASK_LOCAL_POP removes it. */
+XR_XIR_OP(CONTEXT_SPREAD,7,UNIT,1,0,0)

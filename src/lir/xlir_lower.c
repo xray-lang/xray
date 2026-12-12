@@ -1152,6 +1152,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR: case XR_XIR_CHANNEL_SELECT:
         case XR_XIR_PANIC_CODE: case XR_XIR_PANIC_MESSAGE:
         case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
+        case XR_XIR_CONTEXT_CAPTURE: case XR_XIR_CONTEXT_SPREAD:
         case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_CHECK_CANCELLED: case XR_XIR_TASK_IS_MAIN:
         case XR_XIR_SUSPEND:
         case XR_XIR_THREAD_JOIN: case XR_XIR_THREAD_DONE:
@@ -2957,7 +2958,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             bool task = xr_lir_task_handle(formal) && lower_task_error(c, worker->parameters[a]) == XR_XIR_NEVER;
             if (!worker->consume_parameter_count && (xr_lir_channel_endpoint(formal) || formal == XR_LIR_STRING ||
                 xr_lir_task_atomic_argument(formal) || task ||
-                (xir_task_local_key_type(c->source->types,worker->parameters[a]) && xr_lir_task_key_argument(c->module,formal))) &&
+                (xir_task_local_key_type(c->source->types,worker->parameters[a]) && xr_lir_task_key_argument(c->module,formal)) ||
+                (xir_context_type(c->source->types,worker->parameters[a]) && xr_lir_context_class(c->module,formal))) &&
                 xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
             const XrXirInstruction *argument = lower_place_definition(f, value);
             if (worker->parameter_count != 1 || c->worker_modes[target] != 1 + XR_LIR_GO_SYNC || !argument || argument->op != XR_XIR_COPY ||
@@ -6068,6 +6070,15 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                 .operands=count?inputs:NULL,.operand_count=count,.source=lower_source(c)};
             if (!lower_build(c,lookup ? xr_lir_emit_value(c->module,f->blocks[b],&access,&f->values[result]) :
                 xr_lir_emit_effect(c->module,f->blocks[b],&access))) return false;
+        } else if (!handled && op->op == XR_XIR_CONTEXT_CAPTURE) {
+            XrLirInstruction capture = {.op=XR_LIR_CONTEXT_CAPTURE,.type=XR_LIR_I64,.source=lower_source(c)};
+            if (!lower_build(c,xr_lir_emit_value(c->module,f->blocks[b],&capture,&f->values[result]))) return false;
+        } else if (!handled && op->op == XR_XIR_CONTEXT_SPREAD) {
+            XrLirValue input;
+            if (!lower_value(f,op->args[0],&input)) return false;
+            XrLirInstruction spread = {.op=XR_LIR_CONTEXT_SPREAD,.type=XR_LIR_UNIT,.operands=&input,.operand_count=1,
+                .source=lower_source(c)};
+            if (!lower_build(c,xr_lir_emit_effect(c->module,f->blocks[b],&spread))) return false;
         } else if (!handled && op->op == XR_XIR_SUSPEND) {
             if (block->frontier || block->panic) return lower_unsupported(c,"yield across a cleanup or panic frontier");
             XrLirInstruction yield = {.op=XR_LIR_TASK_YIELD,.type=XR_LIR_UNIT,.source=lower_source(c)};

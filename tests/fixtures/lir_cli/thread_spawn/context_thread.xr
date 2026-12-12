@@ -1,0 +1,13 @@
+// A thread takes a Context like any other Sendable argument and binds it.
+import sys
+const trace = ContextKey<string>("-")
+fn inside(c: Context) {
+    provide (...c) { print("thread ${trace.get()}") }
+}
+fn work() {
+    const c = Context.current()
+    sys.Thread.spawn(inside(c))
+}
+provide (trace: "req-9") {
+    go work()
+}

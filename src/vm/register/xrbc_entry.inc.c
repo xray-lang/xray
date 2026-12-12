@@ -125,6 +125,7 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
         writes = true;
         break;
     case XR_RBC_TASK_BEGIN_CANCEL_UNWIND: case XR_RBC_TEST_BEGIN_DEADLINE_UNWIND: case XR_RBC_TASK_IS_MAIN:
+    case XR_RBC_CONTEXT_CAPTURE:
         writes = true; break;
     case XR_RBC_TASK_TIMEOUT_UNIT:
         xr_rbc_entry_read(state,b); xr_rbc_entry_read(state,c); writes = true; break;

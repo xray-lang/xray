@@ -31,6 +31,20 @@ static inline bool xrt_value_image_record_has_atomic_field(const XrtValueImage *
     return false;
 }
 
+/* The Context class row: one immutable i64 named _chain, no parent, no storage. */
+static inline bool xrt_value_image_context_shape(const XrtValueImage *image,uint32_t type) {
+    if (!image || !image->types || !image->slots || !image->names || !type || type>image->type_count) return false;
+    const XrtValueImageType *context=&image->types[type-1];
+    if (context->kind!=XRT_VALUE_CLASS || context->flags!=XRT_VALUE_CONTEXT_SNAPSHOT || context->class_storage ||
+        context->class_parent || !context->element || context->element>=type) return false;
+    const XrtValueImageType *row=&image->types[context->element-1];
+    if (row->kind!=XRT_VALUE_RECORD || row->field_count!=1 || row->first_field>=image->slot_count) return false;
+    const XrtValueImageSlot *field=&image->slots[row->first_field];
+    return !field->flags && field->type && field->type<context->element && field->name_length==sizeof("_chain")-1 &&
+        field->name_offset<=image->name_bytes && field->name_length<=image->name_bytes-field->name_offset &&
+        !memcmp(image->names+field->name_offset,"_chain",field->name_length) &&
+        image->types[field->type-1].kind==XRT_VALUE_I64;
+}
 /* Standalone bytecode retains the exact physical class row, with an immutable
  * scalar or string field. Language-level key identity is checked before emission. */
 static inline bool xrt_value_image_task_key_shape(const XrtValueImage *image,uint32_t type) {

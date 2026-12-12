@@ -111,6 +111,7 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
         return lir_cleanup_scalar(op->type);
     case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
+    case XR_LIR_CONTEXT_CAPTURE: case XR_LIR_CONTEXT_SPREAD:
     case XR_LIR_CLASS_NEW: case XR_LIR_CLASS_FIELD: case XR_LIR_GO: case XR_LIR_TASK_RELEASE:
     case XR_LIR_THREAD_DONE:
         /* These operations allocate, borrow or schedule without running a guest callback. */

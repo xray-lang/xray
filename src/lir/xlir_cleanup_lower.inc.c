@@ -145,9 +145,11 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
     uint32_t function = (uint32_t)(f - c->source->functions);
     switch (op->op) {
     case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP: case XR_XIR_TASK_IS_MAIN:
+    case XR_XIR_CONTEXT_CAPTURE: case XR_XIR_CONTEXT_SPREAD:
         return true;
     case XR_XIR_SLOT_LOAD: case XR_XIR_CLASS_NEW:
-        return xir_task_local_key_type(c->source->types,op->type);
+        return xir_task_local_key_type(c->source->types,op->type) ||
+            (op->op==XR_XIR_CLASS_NEW && xir_context_type(c->source->types,op->type));
     case XR_XIR_CLASS_GET:
         return xir_task_local_key_type(c->source->types,xr_xir_operand_type(f,op->args[0])) ||
             lower_cleanup_boolean_field(c, f, op);

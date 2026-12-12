@@ -1,0 +1,3 @@
+const snapshot = Context.current()
+fn use(context: Context) -> i64 { return 42 }
+print(use(snapshot))

@@ -2186,6 +2186,11 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                 return source_plan_expression(ctx, call->arguments[0], (SourceExpectedType){false, XR_XIR_UNIT, false, false}, &input) &&
                     source_type_name(ctx, node, input, value);
             }
+            if (ctx->prelude_module==ctx->module+1 && source_text_same(ctx,node,name,"__contextCapture")) {
+                if(call->arg_count || call->type_arg_count)
+                    return source_fail(ctx,node,XR_XIR_BAD_TYPE,"context capture takes no arguments");
+                return source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CONTEXT_CAPTURE,.type=XR_XIR_I64},value);
+            }
             if (ctx->prelude_module==ctx->module+1 && source_text_same(ctx,node,name,"__taskLocalCurrent")) {
                 if(call->arg_count!=1 || call->type_arg_count || call->arguments[0]->type!=AST_THIS_EXPR)
                     return source_fail(ctx,node,XR_XIR_BAD_TYPE,"task-local lookup requires its canonical receiver");

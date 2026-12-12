@@ -43,7 +43,8 @@ typedef struct SourcePreludeScan {
 } SourcePreludeScan;
 static bool source_scoped_type_scan(AstNode *, void *);
 static bool source_prelude_class_name(SourceContext *ctx,AstNode *node,const char *name) {
-    return source_text_same(ctx,node,name,"Range") || source_text_same(ctx,node,name,"ContextKey");
+    return source_text_same(ctx,node,name,"Range") || source_text_same(ctx,node,name,"ContextKey") ||
+        source_text_same(ctx,node,name,"Context");
 }
 static bool source_prelude_word(SourcePreludeScan *scan,const char *name) {
     if (!name) return true;
@@ -539,6 +540,12 @@ static bool source_prelude_bind(SourceContext *ctx,SourceName *symbol,XrXirNomin
         if (!owned || symbol->node->type != AST_CLASS_DECL || record->kind != XR_XIR_NOMINAL_CLASS ||
             record->exported != 1 || symbol->node->as.class_decl.type_param_count != 1)
             return source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"canonical ContextKey source owner is invalid");
+        return true;
+    }
+    if(source_text_same(ctx,symbol->node,symbol->name,"Context")) {
+        if (!owned || symbol->node->type != AST_CLASS_DECL || record->kind != XR_XIR_NOMINAL_CLASS ||
+            record->exported != 1 || symbol->node->as.class_decl.type_param_count)
+            return source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"canonical Context source owner is invalid");
         return true;
     }
     if(source_text_same(ctx,symbol->node,symbol->name,"Range")) {

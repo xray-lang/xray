@@ -264,7 +264,7 @@ YieldStmt ::= 'yield' Expression
 ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
              // provide is recognized at the start of a statement when '(' follows
              // and the matching ')' is followed by '{' on the same line.
-ProvideEntry ::= KeyPath ':' Expression
+ProvideEntry ::= KeyPath ':' Expression | '...' Expression
 KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
@@ -607,7 +607,7 @@ YieldStmt ::= 'yield' Expression
 ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
              // provide is recognized at the start of a statement when '(' follows
              // and the matching ')' is followed by '{' on the same line.
-ProvideEntry ::= KeyPath ':' Expression
+ProvideEntry ::= KeyPath ':' Expression | '...' Expression
 KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->

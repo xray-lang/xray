@@ -112,6 +112,7 @@
 XR_BUILTIN_PRELUDE_TYPE("Array",         1, XR_TARRAY,    GENERIC_1)
 XR_BUILTIN_PRELUDE_TYPE("Atomic",        1, XR_TATOMIC,   GENERIC_1)
 XR_BUILTIN_PRELUDE_TYPE("BigInt",        0, XR_TINSTANCE, SIMPLE)
+XR_BUILTIN_PRELUDE_TYPE("Context",       0, XR_TINSTANCE, SIMPLE)
 XR_BUILTIN_PRELUDE_TYPE("ContextKey",    1, XR_TINSTANCE, GENERIC_1)
 /* Iterator<T> is instance-backed (XR_BK_ITERATOR), so it carries no dedicated
  * heap tag. It belongs here rather than in the constraint-interface list: it is

@@ -188,8 +188,8 @@ struct XrtTask {
     bool background : 1;
     /* Every step runs on one thread of its own. Spelled go(pinned). */
     bool pinned : 1;
-    /* The body of a Thread: pinned, never background, never suspended, and
-     * started with no ContextKey binding. Its completion wakes joiners. */
+    /* The body of a Thread: pinned, never background and never suspended.
+     * It inherits bindings like any task. Its completion wakes joiners. */
     bool thread : 1;
 };
 /* Every record has the same size, so any free record serves any task. */

@@ -128,6 +128,8 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
             return false;
         if ((type->flags & XRT_VALUE_IO_PATH) && !xrt_value_image_io_path_shape(image, i + 1))
             return false;
+        if ((type->flags & XRT_VALUE_CONTEXT_SNAPSHOT) && !xrt_value_image_context_shape(image, i + 1))
+            return false;
         uint32_t record_flags = type->flags & (XRT_VALUE_RECORD_SCALAR_OPTIONALS | XRT_VALUE_RECORD_JSON_FIELDS);
         if (record_flags && (type->kind != XRT_VALUE_RECORD || type->flags != record_flags))
             return false;
@@ -196,11 +198,13 @@ static XrtValuePlanSpec image_plan(XrtValueImagePlans *set, const XrtValueImage 
             type->variant_count ? scratch->variants : NULL, type->variant_count},
         .signature={type->parameter_count ? scratch->parameters : NULL, type->parameter_count,
             image_dependency(set, type->result), type->flags & ~(uint32_t)(XRT_VALUE_INLINE_DISPLAY |
-                XRT_VALUE_TASK_LOCAL_KEY | XRT_VALUE_RECORD_SCALAR_OPTIONALS | XRT_VALUE_RECORD_JSON_FIELDS | XRT_VALUE_IO_PATH),
+                XRT_VALUE_TASK_LOCAL_KEY | XRT_VALUE_RECORD_SCALAR_OPTIONALS | XRT_VALUE_RECORD_JSON_FIELDS | XRT_VALUE_IO_PATH |
+                XRT_VALUE_CONTEXT_SNAPSHOT),
             type->throws != 0},
         .entry={type->entry_ordinal, image_dependency(set, type->entry_signature)},
         .element=image_dependency(set, type->element), .class_parent=image_dependency(set, type->class_parent),
         .class_storage=type->class_storage, .task_local_key=(type->flags & XRT_VALUE_TASK_LOCAL_KEY)!=0,
+        .context_snapshot=(type->flags & XRT_VALUE_CONTEXT_SNAPSHOT)!=0,
         .record_scalar_optionals=(type->flags & XRT_VALUE_RECORD_SCALAR_OPTIONALS)!=0,
         .record_json_fields=(type->flags & XRT_VALUE_RECORD_JSON_FIELDS)!=0,
         .json_scalar=xrt_value_image_json_scalar(type)};

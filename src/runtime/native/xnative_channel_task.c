@@ -124,7 +124,7 @@ static bool task_managed_argument_matches(XrtTaskArgument value) {
     case XRT_TASK_ARGUMENT_RECEIVER_I64: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_RECEIVER_I64);
     case XRT_TASK_ARGUMENT_SENDER_STRING: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_SENDER_STRING);
     case XRT_TASK_ARGUMENT_RECEIVER_STRING: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_RECEIVER_STRING);
-    case XRT_TASK_ARGUMENT_TASK_LOCAL_KEY: return xrt_class_task_key_backing(value.as.managed);
+    case XRT_TASK_ARGUMENT_PRELUDE_CLASS: return xrt_class_task_argument_backing(value.as.managed);
     case XRT_TASK_ARGUMENT_STRING: return xrt_backing_string_matches(value.as.managed);
     case XRT_TASK_ARGUMENT_ATOMIC_I64: return xrt_native_atomic_matches(value.as.managed, XRT_VALUE_ATOMIC_I64);
     case XRT_TASK_ARGUMENT_ATOMIC_BOOL: return xrt_native_atomic_matches(value.as.managed, XRT_VALUE_ATOMIC_BOOL);

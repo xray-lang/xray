@@ -472,6 +472,10 @@ static XrtManagedStatus rbc_value_task_binding(const XrRbcModule *module, XrRbcS
         rbc_value_home(activation->code, access.source), &key);
     if (status != XRT_MANAGED_OK) return status;
     if (!key) return XRT_MANAGED_ARGUMENT;
+    if (access.operation == XR_RBC_VALUE_CONTEXT_SPREAD) {
+        int64_t chain = 0;
+        return xrt_class_context_chain(key, &chain) ? xrt_sched_binding_spread(scheduler, chain) : XRT_MANAGED_ARGUMENT;
+    }
     if (access.operation == XR_RBC_VALUE_TASK_LOCAL_LOOKUP) {
         box = xrt_sched_binding_lookup(scheduler, (XrtManagedHeader *)key);
         return rbc_value_inline_replace(module, stack, (RbcValueOrigin){activation, access.result}, &box);

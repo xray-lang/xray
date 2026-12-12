@@ -249,8 +249,12 @@ static bool rbc_task_argument(const XrRbcModule *module, const XrRbcValueCode *c
     XrtValueKind kind=rbc_value_kind(module,code,value);
     if (kind==XRT_VALUE_STRING) return rbc_value_string_borrow_operand(module,code,value);
     if (kind==XRT_VALUE_ARRAY_I64) return rbc_value_array(module,code,value,false);
-    if (kind==XRT_VALUE_CLASS)
-        return rbc_value_inline(module,code,value,false) && xrt_value_image_task_key_shape(xr_rbc_module_value_image(module),rbc_value_home(code,value)->type);
+    if (kind==XRT_VALUE_CLASS) {
+        const XrtValueImage *image=xr_rbc_module_value_image(module);
+        uint32_t type=rbc_value_home(code,value)->type;
+        return rbc_value_inline(module,code,value,false) &&
+            (xrt_value_image_task_key_shape(image,type) || xrt_value_image_context_shape(image,type));
+    }
     return (kind == XRT_VALUE_ATOMIC_I64 || kind == XRT_VALUE_ATOMIC_BOOL ||
         (xrt_value_kind_is_channel_endpoint(kind) && !xrt_value_kind_is_local_channel(kind))) &&
         rbc_value_inline(module,code,value,false);
@@ -1589,6 +1593,13 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_home(code,a.result)->type==rbc_value_home(code,a.source)->type && (a.operation == XR_RBC_VALUE_COPY || !rbc_value_home(code,a.source)->parameter);
     case XR_RBC_VALUE_TASK_LOCAL_POP:
         return owned && !a.source && !a.other && !a.result && !a.index;
+    case XR_RBC_VALUE_CONTEXT_SPREAD: {
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        if (!owned || a.other || a.result || a.index || !image || !image->types ||
+            rbc_value_kind(module, code, a.source) != XRT_VALUE_CLASS || !rbc_value_inline(module, code, a.source, false))
+            return false;
+        return xrt_value_image_context_shape(image, rbc_value_home(code, a.source)->type);
+    }
     case XR_RBC_VALUE_TASK_LOCAL_LOOKUP: case XR_RBC_VALUE_TASK_LOCAL_PUSH: {
         bool lookup = a.operation == XR_RBC_VALUE_TASK_LOCAL_LOOKUP;
         uint32_t peer = lookup ? a.result : a.other;

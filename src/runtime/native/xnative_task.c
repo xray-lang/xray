@@ -223,6 +223,11 @@ static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *
     }
     XrtManagedStatus status=prepare(s);
     if (status!=XRT_MANAGED_OK) return status;
+    /* A child on another OS thread than its parent, a pinned task or a
+     * Thread or a child of one, inherits the parent's bindings shared. */
+    if (!event && (pinned || (current && current->pinned)))
+        status=binding_publish(s,*binding_head(s,current));
+    if (status!=XRT_MANAGED_OK) return status;
     /* An ordinary child needs no scheduler lock: its record, number, live
      * shard, bindings and run queue each have their own. A scoped, main or
      * background child, a promise, and every submission while tracing take
@@ -303,8 +308,8 @@ static XrtManagedStatus submit_record(XrtScheduler *s, TaskStart start, const in
     t->parallel_atomic=route==TASK_ROUTE_ATOMIC;
     atomic_store_explicit(&t->state,event ? TASK_PROMISE : TASK_QUEUED,memory_order_relaxed);
     if (main_thread) s->main_thread = main_thread;
-    /* A thread reads every ContextKey's default. */
-    if (!event && !start.thread) t->bindings=binding_retain(*binding_head(s,current));
+    /* Every started task, a Thread included, inherits the spawner's bindings. */
+    if (!event) t->bindings=binding_retain(*binding_head(s,current));
     /* Counted before the task can run, and so before it can finish. */
     t->foreground=!event && !start.background;
     if (t->foreground) atomic_fetch_add_explicit(&s->foreground_started,1u,memory_order_seq_cst);
@@ -2105,6 +2110,14 @@ XRAY_API void xrt_native_task_local_push(XrtManagedHeader *key,XrtManagedHeader 
 }
 XRAY_API void xrt_native_task_local_pop(uint32_t source) {
     check_status(xrt_sched_binding_pop(xrt_execution_tasks()),source);
+}
+XRAY_API int64_t xrt_native_context_capture(void) {
+    return xrt_sched_context_capture(xrt_execution_tasks());
+}
+XRAY_API void xrt_native_context_spread(XrtManagedHeader *context,uint32_t source) {
+    int64_t chain=0;
+    check_status(xrt_class_context_chain(context,&chain) ?
+        xrt_sched_binding_spread(xrt_execution_tasks(),chain) : XRT_MANAGED_ARGUMENT,source);
 }
 XRAY_API XrtManagedStatus xrt_native_task_park_captures(XrtManagedRoot *root, XrtManagedFrame *active,
     XrtManagedFrame **parked, const XrtTaskFrameCaptures *captures) {

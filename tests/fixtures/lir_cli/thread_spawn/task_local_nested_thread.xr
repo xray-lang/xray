@@ -1,0 +1,25 @@
+// A thread spawned by a thread inherits the bindings of its spawner, and
+// a task the inner thread starts inherits them in turn.
+import sys
+
+const trace = ContextKey<i64>(7)
+const label = ContextKey<string>("none")
+
+fn show(tag: string) {
+    print("${tag} ${trace.get()} ${label.get()}")
+}
+
+fn inner() {
+    show("inner")
+}
+
+fn outer() {
+    show("outer")
+    provide (label: "nested") {
+        sys.Thread.spawn(inner())
+    }
+}
+
+provide (trace: 19, label: "root") {
+    sys.Thread.spawn(outer())
+}

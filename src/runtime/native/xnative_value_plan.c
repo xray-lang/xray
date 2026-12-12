@@ -11,6 +11,7 @@
  *   leaves before publication; physical object retirement stays in the kernel.
  */
 #include "xnative_value_plan.h"
+#include "xnative_task.h"
 #include "xray_native_task_array.h"
 #include "xnative_values.h"
 #include "xnative_channel.h"
@@ -625,6 +626,15 @@ static bool task_key_class_valid(const XrtValuePlanSpec *spec) {
     return !field->flags && field->name_length==sizeof("_default")-1 &&
         !memcmp(field->name,"_default",field->name_length) && xrt_value_task_key_leaf(field->type->view.kind);
 }
+static bool context_class_valid(const XrtValuePlanSpec *spec) {
+    if (spec->kind!=XRT_VALUE_CLASS || spec->class_parent || spec->class_storage || spec->task_local_key ||
+        !spec->element) return false;
+    const XrtValuePlanSpec *row=&spec->element->view;
+    if (row->kind!=XRT_VALUE_RECORD || row->field_count!=1 || row->owned_count || row->dynamic_owners) return false;
+    const XrtValueSlotSpec *field=row->fields;
+    return !field->flags && field->name_length==sizeof("_chain")-1 &&
+        !memcmp(field->name,"_chain",field->name_length) && field->type->view.kind==XRT_VALUE_I64;
+}
 static bool json_scalar_sum_valid(const XrtValuePlanSpec *spec) {
     const XrtValueSumSpec *sum = &spec->sum;
     const size_t last_arm = sum->variant_count == XR_XIR_JSON_ARM_COUNT ? XR_XIR_JSON_OBJECT_ARM :
@@ -650,6 +660,7 @@ static bool spec_valid(const XrtValuePlanSpec *spec, bool recursive_array) {
         (spec->json_scalar && spec->kind != XRT_VALUE_SUM) ||
         ((spec->record_scalar_optionals || spec->record_json_fields) && spec->kind != XRT_VALUE_RECORD) ||
         (spec->task_local_key && !task_key_class_valid(spec)) ||
+        (spec->context_snapshot && !context_class_valid(spec)) ||
         (!xrt_value_kind_has_fields(spec->kind) && spec->kind != XRT_VALUE_SUM && spec->field_count) ||
         (spec->kind != XRT_VALUE_ENVIRONMENT && (spec->capture_count || spec->entry.signature || spec->entry.ordinal)) ||
         (spec->kind != XRT_VALUE_FUNCTION && !signature_empty(spec->signature)) ||
@@ -1006,10 +1017,49 @@ static XrtManagedStatus class_dynamic_owners(XrtManagedHeader *box, void *contex
     return xrt_value_additional_owners_traverse(payload, (unsigned char *)box + class_payload_offset(&payload->view),
         visit, visitor_context);
 }
+static const XrtValuePlan *class_backing_plan(const XrtManagedHeader *owner);
+static int64_t context_chain(const XrtManagedHeader *box, const XrtValuePlan *class_plan) {
+    const XrtValuePlanSpec *row = &class_plan->view.element->view;
+    int64_t chain = 0;
+    memcpy(&chain, (const unsigned char *)box + class_payload_offset(row) + row->fields[0].offset, sizeof(chain));
+    return chain;
+}
+static void context_drop(XrtManagedHeader *box, void *context) {
+    xrt_task_context_release(context_chain(box, context));
+}
+static XrtManagedStatus context_owners(XrtManagedHeader *box, void *context,
+    XrtManagedOwnerVisitor visit, void *visitor_context) {
+    return xrt_task_context_owners(context_chain(box, context), visit, visitor_context);
+}
+/* A Context owns its chain through the integer field: the plan's destructor
+ * releases it and publication reaches every key and value on it. */
+static XrtManagedStatus context_backing_bind(XrtBillingOwner *billing, const XrtValuePlanSpec *payload,
+    XrtManagedLease code, XrtManagedOps **empty) {
+    size_t bytes = class_payload_offset(payload);
+    if (!extent_add(&bytes, payload->size, 1)) return XRT_MANAGED_OVERFLOW;
+    size_t alignment = payload->alignment > alignof(XrtManagedHeader) ? payload->alignment : alignof(XrtManagedHeader);
+    XrtRuntimeTypeSpec physical = {.fixed_size=bytes, .alignment=alignment, .capacity_offset=SIZE_MAX,
+        .drop_payload=context_drop, .code=code};
+    XrtRuntimeTypePlan *received = NULL;
+    XrtManagedStatus status = xrt_runtime_type_plan_new_dynamic(billing, &physical, context_owners, &received);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, received, empty);
+    xrt_runtime_type_plan_drop(received);
+    return status;
+}
+XR_FUNCDEF bool xrt_class_context_chain(const XrtManagedHeader *owner, int64_t *chain) {
+    const XrtValuePlan *actual = class_backing_plan(owner);
+    if (!chain || !actual || !actual->view.context_snapshot) return false;
+    *chain = context_chain(owner, actual);
+    return true;
+}
 XR_FUNCDEF XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *billing,
     const XrtValuePlan *class_plan, XrtManagedOps **empty) {
     if (!class_plan || class_plan->view.kind != XRT_VALUE_CLASS) return XRT_MANAGED_ARGUMENT;
     XrtManagedLease identity = {(void *)class_plan, class_plan_retain, class_plan_drop};
+    if (class_plan->view.context_snapshot) {
+        if (!billing || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+        return context_backing_bind(billing, &class_plan->view.element->view, identity, empty);
+    }
     if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE)
         return xrt_host_file_bind(billing, identity, empty);
     if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE)
@@ -1045,6 +1095,7 @@ typedef struct ClassConstruction {
     const XrtValuePlan *payload;
     const void *row;
     size_t pinned;
+    bool context;
 } ClassConstruction;
 static XrtManagedStatus class_initialize(XrtManagedHeader *pending, void *context) {
     ClassConstruction *construction = context;
@@ -1059,7 +1110,14 @@ static XrtManagedStatus class_initialize(XrtManagedHeader *pending, void *contex
         construction->pinned = 0;
         return XRT_MANAGED_OK;
     }
-    return xrt_value_copy_empty(construction->payload, construction->row, row);
+    XrtManagedStatus status = xrt_value_copy_empty(construction->payload, construction->row, row);
+    /* The chain was borrowed from the running task: the new Context owns it from here. */
+    if (status == XRT_MANAGED_OK && construction->context) {
+        int64_t chain = 0;
+        memcpy(&chain, row + payload->fields[0].offset, sizeof(chain));
+        xrt_task_context_retain(chain);
+    }
+    return status;
 }
 static void class_finish(void *context) {
     ClassConstruction *construction = context;
@@ -1218,7 +1276,7 @@ static XrtManagedStatus class_create(XrtManagedFrame *frame, size_t slot,
             aggregate_owners_match(field->type, bytes, true);
         if (!matched) return XRT_MANAGED_ARGUMENT;
     }
-    ClassConstruction context = {.payload=payload,.row=row};
+    ClassConstruction context = {.payload=payload,.row=row,.context=plan->view.context_snapshot};
     if (payload->view.dynamic_owners)
         status = xrt_value_pin_owners(payload, row, &context.pinned);
     const XrtManagedSlotConstruction construction = {class_initialize,class_finish,&context};
@@ -1247,9 +1305,10 @@ static const XrtValuePlan *class_backing_view(const XrtManagedHeader *owner, con
         if (ancestor == expected) return actual;
     return NULL;
 }
-XR_FUNCDEF bool xrt_class_task_key_backing(const XrtManagedHeader *owner) {
+/* A ContextKey or a Context: the sealed prelude classes a task may take. */
+XR_FUNCDEF bool xrt_class_task_argument_backing(const XrtManagedHeader *owner) {
     const XrtValuePlan *actual=class_backing_plan(owner);
-    return actual && actual->view.task_local_key;
+    return actual && (actual->view.task_local_key || actual->view.context_snapshot);
 }
 XR_FUNCDEF bool xrt_class_backing_matches(const XrtManagedHeader *owner, const XrtValuePlan *expected) {
     return expected && class_backing_plan(owner) == expected;
