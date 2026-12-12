@@ -6,6 +6,8 @@
  *
  * xxir_source_calls_owner.inc.c - Own canonical call observations after producer death
  */
+#include "xxir_source_integer_bit_contract.h"
+
 static bool query_call_callable(const XrXirSourceSnapshot *snapshot,uint32_t declaration) {
     if(!declaration||declaration>snapshot->view.declaration_count)return false;
     const XrXirSourceDeclaration *decl=&snapshot->view.declarations[declaration-1];
@@ -72,7 +74,8 @@ static const XrNativeMemberDeclaration *query_call_native(SourceQueryCopy *copy,
     const XrXirSourceDeclaration *callee=&view->declarations[target-1];
     if(callee->kind!=XR_XIR_SOURCE_MEMBER||!callee->native_identity||!callee->parent||callee->parent>view->declaration_count)return NULL;
     const XrXirSourceDeclaration *owner=&view->declarations[callee->parent-1];
-    if(owner->kind!=XR_XIR_SOURCE_TYPE||(owner->native_identity!=XR_NATIVE_DECLARATION_ARRAY&&owner->native_identity!=XR_NATIVE_DECLARATION_STRING)||
+    if(owner->kind!=XR_XIR_SOURCE_TYPE||(owner->native_identity!=XR_NATIVE_DECLARATION_ARRAY&&
+        owner->native_identity!=XR_NATIVE_DECLARATION_STRING&&owner->native_identity!=XR_NATIVE_DECLARATION_INTEGER)||
         owner->range.module>=view->module_count||callee->range.module!=owner->range.module)return NULL;
     const XrNativeTypeDeclaration *declaration=xr_native_declaration_by_id(owner->native_identity);
     if(!query_call_text_equal(copy,owner->name,declaration->name)||owner->range.line!=(int)declaration->line||
@@ -180,6 +183,12 @@ static XrXirStatus query_call_signature(SourceQueryCopy *copy,const XrXirSourceC
         uint32_t owner=view->declarations[callee->parent-1].native_identity;
         bool receiver=owner==XR_NATIVE_DECLARATION_ARRAY?xr_xir_type_is_array(view->types,signature->owner_type.type):
             owner==XR_NATIVE_DECLARATION_STRING&&signature->owner_type.type==XR_XIR_STRING;
+        if(owner==XR_NATIVE_DECLARATION_INTEGER) {
+            XrXirType type=signature->owner_type.type;
+            receiver=source_integer_bit_operation(native->operation)&&xr_xir_type_is_integer(type)&&
+                signature->result.type==(source_bits_preserve_type(native->operation)?type:XR_XIR_I64)&&
+                (!signature->parameter_count||signature->parameters[0].type==XR_XIR_I64);
+        }
         if(!signature->owner_type.known||!receiver||
             (!!signature->parameter_flags!=!!signature->parameter_count))return XR_XIR_BAD_TYPE;
     }

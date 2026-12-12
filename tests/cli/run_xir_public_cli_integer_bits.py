@@ -96,6 +96,18 @@ def main():
             (output / 'commands.json').write_text(json.dumps(records, indent=2) + '\n', encoding='utf-8')
             return result
 
+        narrow = {'byteswap': 16777216, 'rotateLeft': 2, 'rotateRight': 2147483648}
+        for method in methods:
+            argument = '1' if method.startswith('rotate') else ''
+            name = method + '-narrow'
+            text = f'var value:u32=1\nprint(value.{method}({argument}))\n'
+            if method in narrow:
+                cases.append((name, text, f'{narrow[method]}\n'.encode()))
+                continue
+            source = output / (name + '.xr')
+            source.write_text(text, encoding='utf-8')
+            result = invoke(name, binary, ['run', str(source)], hidden)
+            assert result.returncode == 1 and not result.stdout and result.stderr, result
         for name, text, answer in cases:
             source = output / (name + '.xr')
             source.write_text(text, encoding='utf-8')
@@ -110,12 +122,6 @@ def main():
             assert result.returncode == 0 and not result.stderr, result
             result = invoke(name + '-native', native, [], hidden)
             assert (result.returncode, result.stdout, result.stderr) == (0, answer, b''), (name, result)
-        for method in methods:
-            argument = '1' if method.startswith('rotate') else ''
-            source = output / (method + '-narrow.xr')
-            source.write_text(f'var value:u32=1\nprint(value.{method}({argument}))\n', encoding='utf-8')
-            result = invoke(method + '-narrow', binary, ['run', str(source)], hidden)
-            assert result.returncode == 1 and not result.stdout and result.stderr, result
         for name, text in [('wrong-arity', 'print(1.popcount(0))\n'),
                            ('missing-count', 'print(1.rotateLeft())\n'),
                            ('wrong-count', 'print(1.rotateRight("wrong"))\n'),

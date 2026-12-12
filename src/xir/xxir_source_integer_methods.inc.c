@@ -303,16 +303,26 @@ static bool source_integer_call(SourceContext *ctx,AstNode *node,
         control==SOURCE_INTEGER_CHECKED ? XR_NATIVE_TERM_NULLABLE_I64 :
         control==SOURCE_INTEGER_OVERFLOW ? XR_NATIVE_TERM_BOOL : XR_NATIVE_TERM_I64;
     if ((!unary && !extreme && !bits && !power && operation == XR_XIR_INVALID) ||
-        ((absolute || extreme || floating || square_root || power || hex || bits || control!=SOURCE_INTEGER_ORDINARY) && receiver.type != XR_XIR_I64) || member->result != result ||
+        ((absolute || extreme || floating || square_root || power || hex ||
+          (bits && !source_bits_preserve_type(member->operation)) || control!=SOURCE_INTEGER_ORDINARY) &&
+            receiver.type != XR_XIR_I64) || member->result != result ||
         member->parameter_count != (unary ? 0u : 1u) ||
         (!unary && member->parameters[0].type != (power ? XR_NATIVE_TERM_F64 : XR_NATIVE_TERM_I64)) ||
         call->type_arg_count || call->default_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"integer operation requires its exact ordinary declaration");
-    if (!source_primitive_member_reference(ctx,call->callee,native,member)) return false;
+    if (!bits && !source_primitive_member_reference(ctx,call->callee,native,member)) return false;
     XrXirType parameter=power ? XR_XIR_F64 : XR_XIR_I64;SourceValue other={0};uint32_t supplied;
+    SourceCallDisplayBinding display={0};
     if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&parameter,.minimum=unary ? 0u : 1u,.maximum=unary ? 0u : 1u,
-        .values=&other,.supplied=&supplied,.diagnostic="integer operation requires its exact ordinary declaration",.native_owner=native->id})) return false;
-    if (bits && unary) return source_integer_bits(ctx,member->operation,receiver,(SourceValue){0},value);
+        .values=&other,.supplied=&supplied,.diagnostic="integer operation requires its exact ordinary declaration",
+        .native_owner=native->id,.display=bits ? &display : NULL})) return false;
+    if (bits) {
+        if (rotation && other.type!=XR_XIR_I64)
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"rotation count requires i64");
+        return source_integer_bits(ctx,member->operation,receiver,other,value) &&
+            source_primitive_member_reference(ctx,call->callee,native,member) &&
+            source_native_read_signature(ctx,node,receiver.type,member,&parameter,supplied,value->type,&display);
+    }
     if (absolute) return source_integer_abs(ctx,receiver,value);
     if (hex) return source_integer_hex(ctx,node,receiver,value);
     if (text) return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{receiver.id,0},{0},0,{0}},value);
@@ -331,7 +341,6 @@ static bool source_integer_call(SourceContext *ctx,AstNode *node,
     }
     if (other.type != XR_XIR_I64)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"integer operation argument does not satisfy i64");
-    if (rotation) return source_integer_bits(ctx,member->operation,receiver,other,value);
     if (extreme) return source_integer_extreme(ctx,receiver,other,
         member->operation == XR_NATIVE_OPERATION_INTEGER_MAX,value);
     /* Wrapping operates in the receiver's ring. Reducing the declared i64
@@ -373,7 +382,8 @@ static bool source_integer_ground_result(SourceContext *ctx,AstNode *node,
     case XR_NATIVE_TERM_I64:
         type=member->operation==XR_NATIVE_OPERATION_INTEGER_WRAPPING_ADD ||
             member->operation==XR_NATIVE_OPERATION_INTEGER_WRAPPING_SUB ||
-            member->operation==XR_NATIVE_OPERATION_INTEGER_WRAPPING_MUL ? receiver.type : XR_XIR_I64;
+            member->operation==XR_NATIVE_OPERATION_INTEGER_WRAPPING_MUL ||
+            source_bits_preserve_type(member->operation) ? receiver.type : XR_XIR_I64;
         break;
     case XR_NATIVE_TERM_BOOL: type=XR_XIR_BOOL;break;
     case XR_NATIVE_TERM_STRING: type=XR_XIR_STRING;break;

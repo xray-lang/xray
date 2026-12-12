@@ -4,19 +4,11 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_source_integer_bits.inc.c - Ordinary exact i64 bit recipes
+ * xxir_source_integer_bits.inc.c - Ordinary exact-width integer bit recipes
  *
  * KEY CONCEPT: Unsigned intermediate values preserve all two's-complement bits.
  */
-static bool source_integer_bit_operation(XrNativeOperation operation) {
-    switch (operation) {
-    case XR_NATIVE_OPERATION_INTEGER_POPCOUNT: case XR_NATIVE_OPERATION_INTEGER_LEADING_ZEROS:
-    case XR_NATIVE_OPERATION_INTEGER_TRAILING_ZEROS: case XR_NATIVE_OPERATION_INTEGER_BYTESWAP:
-    case XR_NATIVE_OPERATION_INTEGER_ROTATE_LEFT: case XR_NATIVE_OPERATION_INTEGER_ROTATE_RIGHT:
-        return true;
-    default: return false;
-    }
-}
+#include "xxir_source_integer_bit_contract.h"
 static bool source_bits_constant(SourceContext *ctx,XrXirType type,int64_t bits,SourceValue *value) {
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,type,{0},{0},bits,{0}},value);
 }
@@ -53,9 +45,12 @@ static bool source_bits_popcount(SourceContext *ctx,SourceValue bits,SourceValue
 }
 static bool source_bits_byteswap(SourceContext *ctx,SourceValue bits,SourceValue *value) {
     const int64_t masks[]={INT64_C(0x00ff00ff00ff00ff),INT64_C(0x0000ffff0000ffff),INT64_C(0xffffffff)};
-    for (unsigned stage=0;stage<3;++stage) {
+    uint32_t width=xr_xir_integer_bits(bits.type);
+    uint64_t limit=UINT64_MAX>>(64-width);
+    for (unsigned stage=0;(8u<<stage)<width;++stage) {
         SourceValue mask,amount,left,right;
-        if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_bits_constant(ctx,XR_XIR_U64,masks[stage],&mask) ||
+        if (ctx->diagnostic.status!=XR_XIR_OK ||
+            !source_bits_constant(ctx,bits.type,(int64_t)((uint64_t)masks[stage]&limit),&mask) ||
             !source_bits_constant(ctx,XR_XIR_I64,(int64_t)(8u<<stage),&amount) ||
             !source_bits_binary(ctx,XR_XIR_SHR_INT,bits,amount,&right) ||
             !source_bits_binary(ctx,XR_XIR_AND_INT,right,mask,&right) ||
@@ -67,8 +62,15 @@ static bool source_bits_byteswap(SourceContext *ctx,SourceValue bits,SourceValue
 }
 static bool source_integer_bits(SourceContext *ctx,XrNativeOperation operation,
     SourceValue receiver,SourceValue amount,SourceValue *value) {
-    SourceValue bits;
-    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_U64,
+    uint32_t width=xr_xir_integer_bits(receiver.type);
+    if (!width) return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"bit method requires an integer");
+    if (width==8 && operation==XR_NATIVE_OPERATION_INTEGER_BYTESWAP) {
+        *value=(SourceValue){.id=receiver.id,.type=receiver.type};
+        return true;
+    }
+    XrXirType pattern=width==8 ? XR_XIR_U8 : width==16 ? XR_XIR_U16 : width==32 ? XR_XIR_U32 : XR_XIR_U64;
+    SourceValue bits=receiver;
+    if (pattern!=receiver.type && !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,pattern,
         {receiver.id,0},{0},0,{0}},&bits)) return false;
     if (operation==XR_NATIVE_OPERATION_INTEGER_LEADING_ZEROS) {
         for (int64_t count=1;count<=32;count*=2) {
@@ -98,9 +100,9 @@ static bool source_integer_bits(SourceContext *ctx,XrNativeOperation operation,
         if (!left && operation!=XR_NATIVE_OPERATION_INTEGER_ROTATE_RIGHT)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"integer bit recipe is not admitted");
         SourceValue zero,mask,opposite,a,b;
-        /* Mask both counts, including the opposite of zero. Existing shift
-         * semantics then avoid a host shift by 64 for every signed count. */
-        if (!source_bits_constant(ctx,XR_XIR_I64,0,&zero) || !source_bits_constant(ctx,XR_XIR_I64,63,&mask) ||
+        /* Mask both counts, including the opposite of zero, so each shift
+         * stays below the receiver width even for negative counts. */
+        if (!source_bits_constant(ctx,XR_XIR_I64,0,&zero) || !source_bits_constant(ctx,XR_XIR_I64,width-1,&mask) ||
             !source_bits_binary(ctx,XR_XIR_AND_INT,amount,mask,&amount) ||
             !source_bits_binary(ctx,XR_XIR_SUB_INT,zero,amount,&opposite) ||
             !source_bits_binary(ctx,XR_XIR_AND_INT,opposite,mask,&opposite) ||
@@ -108,6 +110,7 @@ static bool source_integer_bits(SourceContext *ctx,XrNativeOperation operation,
             !source_bits_binary(ctx,left ? XR_XIR_SHR_INT : XR_XIR_SHL_INT,bits,opposite,&b) ||
             !source_bits_binary(ctx,XR_XIR_OR_INT,a,b,&bits)) return false;
     }
-    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_I64,
+    if (pattern==receiver.type) { *value=bits; return true; }
+    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,receiver.type,
         {bits.id,0},{0},0,{0}},value);
 }

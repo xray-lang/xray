@@ -1,4 +1,18 @@
 {
+  "exact_rotations": {
+    "exit": 0,
+    "stdout": "3 384\n3 2\n129 3 128 64 -128\n-256 65535\n-2147483648 67305985\n9223372036854775808 1 -9223372036854775808 1\n16777216 2 2147483648\n",
+    "stderr": ""
+  },
+  "invalid_rotation_width": {
+    "source_error": ":1:0: error: expression cannot satisfy its declared type"
+  },
+  "invalid_rotated_result": {
+    "source_error": ":1:33: error: expression cannot satisfy its declared type"
+  },
+  "invalid_byteswap_extra": {
+    "source_error": ":1:32: error: integer operation requires its exact ordinary declaration"
+  },
   "widths": {
     "exit": 0,
     "stdout": "0\n-5\n-5\n7\n0\n-1\n0\n-5\n-5\n7\n-8\n-8\n0\n1\n9223372036854775808\n9223372036854775808\n128\n1\n0\n0\n129\n129\nnarrow\n",
