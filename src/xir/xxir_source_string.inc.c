@@ -127,7 +127,14 @@ static bool source_string_static_unary_reference(SourceContext *ctx,AstNode *nod
     return source_query_target_token_reference(ctx,node->as.member_access.object,ctx->string_declaration,XR_XIR_SOURCE_READ) &&
         source_query_target_token_reference(ctx,node,*declaration,XR_XIR_SOURCE_CALL);
 }
-static bool source_string_from_rune_call(SourceContext *ctx,AstNode *node,SourceValue *value) {
+static bool source_string_static_receiver(SourceContext *ctx,AstNode *callee) {
+    AstNode *object=callee->as.member_access.object;
+    return object && object->type==AST_VARIABLE &&
+        source_text_same(ctx,callee,object->as.variable.name,"string") &&
+        !source_native_type_shadowed(ctx,"string");
+}
+static bool source_string_from_rune_signature(SourceContext *ctx,AstNode *node,
+    const XrNativeMemberDeclaration **output) {
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
     if (!source_native_admit(ctx,native)) return false;
     CallExprNode *call=&node->as.call_expr;
@@ -137,19 +144,26 @@ static bool source_string_from_rune_call(SourceContext *ctx,AstNode *node,Source
         member->parameter_count!=1 || !member->parameters || member->parameters[0].type!=XR_NATIVE_TERM_RUNE ||
         member->parameters[0].optional || member->parameters[0].variadic || member->parameters[0].escaping ||
         member->result!=XR_NATIVE_TERM_STRING || member->allocation!=XR_NATIVE_ALLOCATION_MAY_HEAP ||
+        !member->failures || strcmp(member->failures,"allocation,retain,limit") ||
         member->ownership!=XR_NATIVE_RESULT_OWNERSHIP_OWNED || call->type_arg_count || call->default_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"string.fromRune requires its declared static signature");
+    if (output) *output=member;
+    return true;
+}
+static bool source_string_from_rune_call(SourceContext *ctx,AstNode *node,SourceValue *value) {
+    const XrNativeMemberDeclaration *member=NULL;
+    if (!source_string_from_rune_signature(ctx,node,&member)) return false;
     XrXirType parameter=XR_XIR_RUNE;
     SourceValue argument={0};
     uint32_t supplied=0;
     SourceCallDisplayBinding display={0};
     if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&parameter,.minimum=1,.maximum=1,
         .values=&argument,.supplied=&supplied,.diagnostic="string.fromRune requires one rune",
-        .native_owner=native->id,.display=&display})) return false;
+        .native_owner=XR_NATIVE_DECLARATION_STRING,.display=&display})) return false;
     if (argument.type!=XR_XIR_RUNE)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"string.fromRune requires one rune");
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{argument.id,0},{0},0,{0}},value) &&
-        source_string_static_unary_reference(ctx,call->callee,member,parameter) &&
+        source_string_static_unary_reference(ctx,node->as.call_expr.callee,member,parameter) &&
         source_native_read_signature(ctx,node,XR_XIR_STRING,member,&parameter,1,XR_XIR_STRING,&display);
 }
 static bool source_string_intrinsic_call(SourceContext *ctx, AstNode *node,

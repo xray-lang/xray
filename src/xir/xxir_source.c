@@ -1432,6 +1432,8 @@ static bool source_hash_for_each(SourceContext *ctx, AstNode *node, const Source
 #include "xxir_source_index.inc.c"
 static bool source_string_owned_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value);
+static bool source_string_runes_signature(SourceContext *ctx,AstNode *node,
+    XrXirType receiver,const XrNativeMemberDeclaration *member,XrXirType *type);
 static bool source_string_runes_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value);
 #include "xxir_source_string.inc.c"
@@ -2247,9 +2249,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             return source_json_projection_call(ctx, node, XR_XIR_JSON_OBJECT_ARM, value);
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
         if (source_pointer_namespace(ctx,member->object)) return source_pointer_null_call(ctx,node,value);
-        if (member->object && member->object->type==AST_VARIABLE &&
-            source_text_same(ctx,callee,member->object->as.variable.name,"string") &&
-            !source_native_type_shadowed(ctx,"string")) {
+        if (source_string_static_receiver(ctx,callee)) {
             if (source_text_same(ctx,callee,member->name,"fromUtf8"))
                 return source_from_utf8_call(ctx,node,value);
             if (source_text_same(ctx,callee,member->name,"fromUtf8Lossy"))

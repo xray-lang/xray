@@ -1,4 +1,18 @@
 {
+  "runes_context": {
+    "exit": 0,
+    "stdout": "1\n",
+    "stderr": ""
+  },
+  "runes_invalid_arity": {
+    "source_error": ":2:15: error: Rune producer requires its exact String receiver declaration"
+  },
+  "runes_out_of_range": {
+    "source_error": ":2:0: error: integer literal is outside its contextual type"
+  },
+  "runes_mismatched_type": {
+    "source_error": ":3:42: error: expression cannot satisfy its declared type"
+  },
   "from_rune": {
     "exit": 0,
     "stdout": "雪 true 1\n😀 1\nA é 雪 😀\n1 2 3 4\ntrue true true\n",

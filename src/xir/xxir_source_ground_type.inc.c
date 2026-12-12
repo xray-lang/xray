@@ -138,6 +138,12 @@ static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t 
         return true;
     }
     if (!member || member->type!=AST_MEMBER_ACCESS) return true;
+    if (call && source_string_static_receiver(ctx,member) &&
+        source_text_same(ctx,node,member->as.member_access.name,"fromRune")) {
+        if (!source_string_from_rune_signature(ctx,node,NULL)) return false;
+        *output=(SourceExpectedType){true,XR_XIR_STRING,false,false};
+        return true;
+    }
     /* A Thread's element is its body's result, known once the body lowers. */
     if (call && source_thread_spawn_callee(ctx, member)) return true;
     if (call) {
@@ -199,9 +205,22 @@ static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t 
         if (!source_ground_depth(ctx,object,depth+1) ||
             !source_ground_binding(ctx,object,binding,&receiver,NULL)) return false;
     } else if (!source_ground_type(ctx,object,depth+1,&receiver)) return false;
+    /* A literal can supply the receiver of a cursor without evaluating it.
+     * The recursive ground read already bounded the grouping depth. */
+    if (call && !receiver.present) {
+        AstNode *base=member->as.member_access.object;
+        while (base && base->type==AST_GROUPING) base=base->as.grouping;
+        if (base && base->type==AST_LITERAL_STRING && source_text_same(ctx,node,member->as.member_access.name,"runes"))
+            receiver=(SourceExpectedType){true,XR_XIR_STRING,false,false};
+    }
     if (call && receiver.present && receiver.type==XR_XIR_STRING) {
         const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
         const XrNativeMemberDeclaration *method=source_native_member(ctx,native,member->as.member_access.name);
+        if (method && method->operation==XR_NATIVE_OPERATION_STRING_RUNES) {
+            if (!source_string_runes_signature(ctx,node,receiver.type,method,&output->type)) return false;
+            output->present=true;
+            return true;
+        }
         if (source_string_bytes_contract(ctx,node,receiver.type,method)) {
             if (!source_string_bytes_type(ctx,&output->type)) return false;
             output->present=true;
