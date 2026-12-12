@@ -681,6 +681,126 @@ static void class_method_index_program(const XrXirSourceRequest *request, uint32
     text_physical_zero();
 }
 
+typedef struct MethodRootRows {
+    const XrXirModule *module;
+    uint32_t functions[3],cells[3][3],counts[3],used;
+} MethodRootRows;
+static XrXirStatus method_root_row(void *owner,const XrXirCompileContext *context,
+    const XrXirViewRootEvent *event) {
+    (void)context;
+    MethodRootRows *rows=owner;
+    if(event->kind!=XR_XIR_VIEW_ROOT_CELL)return XR_XIR_OK;
+    const XrXirFunction *method=&rows->module->functions[event->function];
+    if(method->instructions[event->instruction].op!=XR_XIR_VIEW_REBORROW)return XR_XIR_OK;
+    const XrXirFunction *caller=&rows->module->functions[event->root_function];
+    CHECK(caller->name_length==6 && !memcmp(caller->name,"sample",6));
+    uint32_t i=0;
+    while(i<rows->used && rows->functions[i]!=event->function)++i;
+    CHECK(i<3 && rows->counts[i]<3);
+    if(i==rows->used)rows->functions[rows->used++]=event->function;
+    rows->cells[i][rows->counts[i]++]=event->root_value;
+    return XR_XIR_OK;
+}
+static void method_root_replay(const XrXirSourceRequest *request) {
+    static const char source[] =
+        "class Base {\n"
+        "    value:i64\n"
+        "    init(value:i64){this.value=value}\n"
+        "    first(xs:Slice<i64>)->i64{var p:Slice<i64>=xs[:];return this.value+p[0]}\n"
+        "    second(xs:Slice<i64>)->i64{var q:Slice<i64>=xs[:];return this.value+q[1]}\n"
+        "}\n"
+        "class Child extends Base {\n"
+        "    init(value:i64){super(value)}\n"
+        "    override first(xs:Slice<i64>)->i64{var p:Slice<i64>=xs[:];return this.value-p[0]}\n"
+        "}\n"
+        "fn both(b:Base,a:Slice<i64>,z:Slice<i64>)->i64 {\n"
+        "    const saved=b.second\n"
+        "    return saved(a)+saved(z)+b.first(a)\n"
+        "}\n"
+        "fn inherited(c:Child,a:Slice<i64>)->i64 {return c.second(a)}\n"
+        "fn sample() {\n"
+        "    var x=[1,2]\n"
+        "    var y=[3,4]\n"
+        "    var a:Slice<i64>=x[:]\n"
+        "    var z:Slice<i64>=y[:]\n"
+        "    var extra=[5,6];var w:Slice<i64>=extra[:]\n"
+        "    print(both(Base(10),a,z),both(Child(20),a,z),inherited(Child(30),w))\n"
+        "}\n"
+        "sample()\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,NULL,source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
+    XirEffectInput input={module,xr_xir_compile_artifact_construction(result.checked),NULL};
+    XrXirCompileContext context={.limits=xr_xir_compile_default_limits()};
+    XrCompileResourceLimits limits=text_limits();
+    CHECK(xr_compile_resources_new(&limits,&context.resources)==XR_COMPILE_RESOURCE_OK);
+    MethodRootRows rows={.module=module};
+    size_t attempts=source_fixture_compile_attempts;
+    size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
+    CHECK(xir_compile_view_roots_verified(&context,input,method_root_row,&rows,NULL)==XR_XIR_OK);
+    attempts=source_fixture_compile_attempts-attempts;
+    CHECK(attempts && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    CHECK(rows.used==3);
+    uint32_t singles=0, inherited=0;
+    for(uint32_t i=0;i<rows.used;++i) {
+        const XrXirFunction *method=&module->functions[rows.functions[i]];
+        if(method->name_length==5 && !memcmp(method->name,"first",5)) {
+            CHECK(rows.counts[i]==1);
+            ++singles;
+        } else {
+            CHECK(method->name_length==6 && !memcmp(method->name,"second",6));
+            /* Each saved call and the inherited call have distinct owners. */
+            CHECK(rows.counts[i]==3 && rows.cells[i][0]!=rows.cells[i][1] &&
+                rows.cells[i][0]!=rows.cells[i][2] && rows.cells[i][1]!=rows.cells[i][2]);
+            ++inherited;
+        }
+    }
+    CHECK(singles==2 && inherited==1);
+    for(size_t n=0;n<attempts;++n) {
+        MethodRootRows prefix={.module=module};
+        source_fixture_compile_injected=false;
+        source_fixture_compile_fail_at=source_fixture_compile_attempts+n;
+        CHECK(xir_compile_view_roots_verified(&context,input,method_root_row,&prefix,NULL)==XR_XIR_OUT_OF_MEMORY);
+        CHECK(source_fixture_compile_injected && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    }
+    source_fixture_compile_fail_at=SIZE_MAX;
+    source_fixture_compile_injected=false;
+    size_t polls=0;
+    unsigned cancelled_calls=0;
+    for(size_t trigger=0;trigger<=polls;++trigger) {
+        TextCancel state={0,trigger};
+        XrCompileRequestOptions options={.cancel_poll=text_cancel_poll,.cancel_context=&state};
+        XrCompileRequestControl control={0};
+        CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+        input.control=&control;
+        MethodRootRows prefix={.module=module};
+        XrXirDiagnostic diagnostic={0};
+        XrXirStatus status=xir_compile_view_roots_verified(&context,input,method_root_row,&prefix,&diagnostic);
+        CHECK(status==(trigger?XR_XIR_CANCELLED:XR_XIR_OK));
+        if(trigger && diagnostic.function<module->function_count) {
+            const XrXirFunction *caller=&module->functions[diagnostic.function];
+            if(caller->name_length==4 && !memcmp(caller->name,"both",4) &&
+                diagnostic.instruction<caller->instruction_count &&
+                caller->instructions[diagnostic.instruction].op==XR_XIR_CALL_INDIRECT) {
+                unsigned ordinal=0;
+                for(uint32_t i=0;i<diagnostic.instruction;++i)
+                    ordinal+=caller->instructions[i].op==XR_XIR_CALL_INDIRECT;
+                if(ordinal<2)cancelled_calls|=1u<<ordinal;
+            }
+        }
+        CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+        if(!trigger) {
+            polls=state.polls;
+            CHECK(polls && prefix.used==rows.used);
+        }
+    }
+    CHECK(cancelled_calls==3);
+    printf("Method root replay allocations=%zu polls=%zu\n",attempts,polls);
+    xr_compile_resources_release(context.resources);
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
+}
+
 static void class_method_index_evaluation(const XrXirSourceRequest *request) {
     static const char text[] =
         "fn make<T>()->i64{return comptime {const v:Array<T>=[];len(v)+42}}\n"
@@ -931,6 +1051,7 @@ int main(int argc,char **argv) {
         text_static_string_conversions(memory_request);
         for(uint32_t child=0;child<3;++child) class_method_index_program(&memory_request,child);
         class_method_index_evaluation(&memory_request);
+        method_root_replay(&memory_request);
         timeout_checked(&memory_request);
         exported_requirement_proof(&memory_request);
         text_layout_reads(&memory_request);

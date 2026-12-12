@@ -92,11 +92,11 @@ static XrXirStatus view_root_edges(ViewRootCheck *c,bool fill,XrCompileRequestCo
     uint32_t count=0;
     for (uint32_t f=0;f<c->module->function_count;++f) {
         const XrXirFunction *body=&c->module->functions[f];
+        ViewRootMethodEdges method_edges={.check=c,.function=f,.count=&count,.fill=fill};
         for (uint32_t i=0;i<body->instruction_count;++i) {
 
             const XrXirInstruction *op=&body->instructions[i];uint32_t target,prefix;
             bool method=false;
-            ViewRootMethodEdges method_edges={c,NULL,NULL,f,&count,fill};
             XrXirStatus status=view_root_method_edges(&method_edges,i,&method,control);
             if(status!=XR_XIR_OK) {
                 uint32_t block=UINT32_MAX;
