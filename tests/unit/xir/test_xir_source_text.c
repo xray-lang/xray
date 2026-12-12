@@ -248,6 +248,7 @@ static void private_literal_types(const XrXirSourceRequest *request) {
     text_physical_zero();
 }
 #include "xir_dependency_snapshot_cases.h"
+#include "xir_debug_snapshot_cases.h"
 static void constructor_cancellation(const XrXirSourceRequest *request) {
     static const char source[] =
         "class Parcel { id:i64; init(id:i64) { this.id=id; this.id+=1 } }\n"
@@ -795,6 +796,7 @@ int main(int argc,char **argv) {
     if (argc == 1) {
         private_literal_types(&memory_request);
         dependency_snapshot_cases(&memory_request);
+        debug_snapshot_cases(&memory_request);
         constructor_cancellation(&memory_request);
         text_view_leaf_flags();
         text_view_scan(&memory_request);

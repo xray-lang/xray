@@ -7,6 +7,8 @@
  * xxir_source_debug_owner.inc.c - Owned source instruction observations
  */
 #include "xxir_source_handler_owner.inc.c"
+_Static_assert(_Alignof(SourceQueryMemory)>=_Alignof(XrXirSourceDebugPoint) &&
+    _Alignof(SourceQueryMemory)>=_Alignof(XrXirSourceDebugBinding), "debug observation alignment");
 static XrXirStatus source_debug_throw_validate(SourceQueryCopy *copy,
     const XrXirSourceDebugFunction *function,const XrXirModule *module,uint32_t f) {
     if (function->throw_count>function->instruction_count || (!!function->throw_count!=!!function->throw_sites) ||
@@ -61,6 +63,7 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_debug_copy(XrXirSourceSnapsho
         if (!((&copy)->status == XR_XIR_OK)) return copy.status;
         if (!bytes || !owner->name || bytes-1!=owner->name_length || memcmp(identity,owner->name,bytes-1)) return XR_XIR_BAD_STRUCTURE;
     }
+    size_t point_count=0,binding_count=0;
     for (uint32_t f=0;f<debug->function_count;++f) {
         if (!((&copy)->status == XR_XIR_OK)) return copy.status;
         const XrXirSourceDebugFunction *function=&debug->functions[f];
@@ -68,6 +71,8 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_debug_copy(XrXirSourceSnapsho
             function->parameter_count!=module->functions[f].parameter_count ||
             function->instruction_count!=module->functions[f].instruction_count ||
             (function->binding_count && !function->bindings)) return XR_XIR_BAD_STRUCTURE;
+        if (function->binding_count>SIZE_MAX-binding_count) return XR_XIR_BUDGET;
+        binding_count+=function->binding_count;
         for (uint32_t b=0;b<function->binding_count;++b) {
             if (!((&copy)->status == XR_XIR_OK)) return copy.status;
             const XrXirSourceDebugBinding *binding=&function->bindings[b];
@@ -84,6 +89,8 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_debug_copy(XrXirSourceSnapsho
         XrXirStatus handlers=source_debug_handler_validate(function,&module->functions[f]);
         if (handlers!=XR_XIR_OK) return handlers;
         if (!function->points) continue;
+        if (function->instruction_count>SIZE_MAX-point_count) return XR_XIR_BUDGET;
+        point_count+=function->instruction_count;
         for (uint32_t i=0;i<function->instruction_count;++i) {
             if (!((&copy)->status == XR_XIR_OK)) return copy.status;
             const XrXirSourceDebugPoint *point=&function->points[i];
@@ -102,13 +109,24 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_debug_copy(XrXirSourceSnapsho
     SourceQueryMemory *previous=snapshot->memory;
     XrXirSourceDebugGlobal *globals=query_copy(&copy,debug->globals,debug->global_count,sizeof(*globals));
     XrXirSourceDebugFunction *functions=query_copy(&copy,debug->functions,debug->function_count,sizeof(*functions));
+    /* These observations are immutable for the lifetime of the snapshot.
+     * Only functions with source points contribute to the point table. */
+    XrXirSourceDebugPoint *points=query_allocate(&copy,point_count,sizeof(*points));
+    XrXirSourceDebugBinding *bindings=query_allocate(&copy,binding_count,sizeof(*bindings));
     for (uint32_t f=0;functions && f<debug->function_count && copy.status==XR_XIR_OK;++f) {
-        if (debug->functions[f].points)
-            functions[f].points=query_copy(&copy,debug->functions[f].points,
-                debug->functions[f].instruction_count,sizeof(*functions[f].points));
-        if (debug->functions[f].binding_count)
-            functions[f].bindings=query_copy(&copy,debug->functions[f].bindings,
-                debug->functions[f].binding_count,sizeof(*functions[f].bindings));
+        const XrXirSourceDebugFunction *source=&debug->functions[f];
+        functions[f].points=NULL;
+        functions[f].bindings=NULL;
+        if (source->points && source->instruction_count) {
+            memcpy(points,source->points,source->instruction_count*sizeof(*points));
+            functions[f].points=points;
+            points+=source->instruction_count;
+        }
+        if (source->binding_count) {
+            memcpy(bindings,source->bindings,source->binding_count*sizeof(*bindings));
+            functions[f].bindings=bindings;
+            bindings+=source->binding_count;
+        }
         if (debug->functions[f].throw_count)
             functions[f].throw_sites=query_copy(&copy,debug->functions[f].throw_sites,
                 debug->functions[f].throw_count,sizeof(*functions[f].throw_sites));
