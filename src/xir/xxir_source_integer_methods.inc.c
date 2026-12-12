@@ -259,7 +259,15 @@ static bool source_integer_hex(SourceContext *ctx,AstNode *node,SourceValue rece
     *value=output; return true;
 }
 #include "xxir_source_integer_bits.inc.c"
-#include "xxir_source_integer_sqrt.inc.c"
+static bool source_f64_sqrt(SourceContext *ctx, AstNode *node, const XrNativeTypeDeclaration *owner,
+    const XrNativeMemberDeclaration *member, SourceValue input, SourceValue *value) {
+    const XrNativeIntrinsicDeclaration *intrinsic = xr_native_intrinsic_for_member(owner, member);
+    if (!intrinsic || intrinsic->implementation != XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_SQRT ||
+        xr_xir_intrinsic(intrinsic->id) != intrinsic || input.type != XR_XIR_F64)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "f64.sqrt requires its exact intrinsic declaration");
+    return source_recipe_group(ctx, (XrXirInstruction){XR_XIR_CALL_INTRINSIC, XR_XIR_F64,
+        {0}, {0}, intrinsic->id, {0}}, &input, 1, value);
+}
 static bool source_integer_call(SourceContext *ctx,AstNode *node,
     SourceValue receiver,SourceValue *value) {
     CallExprNode *call = &node->as.call_expr;
@@ -303,7 +311,16 @@ static bool source_integer_call(SourceContext *ctx,AstNode *node,
     if (hex) return source_integer_hex(ctx,node,receiver,value);
     if (text) return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{receiver.id,0},{0},0,{0}},value);
     if (floating) return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_F64,{receiver.id,0},{0},0,{0}},value);
-    if (square_root) return source_integer_sqrt(ctx,receiver,value);
+    if (square_root) {
+        /* The public operation rounds to binary64 before taking the root,
+         * including INT64_MAX rounding up to 2^63. */
+        const XrNativeTypeDeclaration *owner = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_FLOAT);
+        SourceValue rounded;
+        if (!source_native_admit(ctx, owner) ||
+            !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CONVERT_NUMBER, XR_XIR_F64,
+                {receiver.id}, {0}, 0, {0}}, &rounded)) return false;
+        return source_f64_sqrt(ctx, node, owner, source_native_member(ctx, owner, member->name), rounded, value);
+    }
     if (other.type != XR_XIR_I64)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"integer operation argument does not satisfy i64");
     if (rotation) return source_integer_bits(ctx,member->operation,receiver,other,value);

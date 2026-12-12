@@ -42,6 +42,14 @@
     "stdout": "5.0\n9.0\n-0.0\nnan\ninf\n",
     "stderr": ""
   },
+  "integer_sqrt": {
+    "exit": 0,
+    "stdout": "once\n9.0\nnan nan nan\n0.0 1.0 1.4142135623730951 1.7320508075688772\n94906265.62425154 94906265.62425156 94906265.62425156\n3037000499.97605 3037000499.97605\n",
+    "stderr": ""
+  },
+  "integer_sqrt_argument": {
+    "source_error": ":1:35: error: integer operation requires its exact ordinary declaration"
+  },
   "private_sqrt": {
     "source_error": ":1:1: error: import requires an exported declaration"
   },

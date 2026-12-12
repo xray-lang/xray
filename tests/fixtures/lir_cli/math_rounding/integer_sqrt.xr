@@ -1,0 +1,13 @@
+fn root(x: i64) -> f64 { return x.sqrt() }
+fn once() -> i64 {
+    print("once")
+    return 81
+}
+const low = comptime root(-9223372036854775808)
+const high = comptime root(9223372036854775807)
+const rounded = comptime root(9007199254740993)
+print(once().sqrt())
+print(root(-9223372036854775808), root(-1), low)
+print(root(0), root(1), root(2), root(3))
+print(root(9007199254740991), root(9007199254740993), rounded)
+print(root(9223372036854775807), high)
