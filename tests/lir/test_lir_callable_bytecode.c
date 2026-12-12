@@ -272,22 +272,31 @@ static void pure_captures(void) {
         execute(program,42);
     }
 }
-static void nullable_scalar_callback_result(XrLirType type, uint64_t bits) {
+static void nullable_scalar_callback(XrLirType type, uint64_t bits, bool forward) {
     CArrayFixture c = {0};
     OK(xr_lir_module_create(NULL, &c.module));
     XrLirType optional, callable;
     OK(xr_lir_nullable_type(c.module, type, &optional));
-    OK(xr_lir_callable_type(c.module, &(XrLirCallableType){.result=optional}, &callable));
+    XrLirCallableParameter parameter = {.type=optional};
+    OK(xr_lir_callable_type(c.module, &(XrLirCallableType){.result=optional,
+        .parameters=forward ? &parameter : NULL, .parameter_count=forward}, &callable));
     XrLirFunction target = {0}, root = {0};
     XrLirBlock block = {0};
-    OK(xr_lir_declare_function(c.module, &(XrLirFunctionSpec){.name="answer", .name_length=6, .result=optional}, &target));
+    OK(xr_lir_declare_function(c.module, &(XrLirFunctionSpec){.name="answer", .name_length=6, .result=optional,
+        .parameters=forward ? &optional : NULL, .parameter_count=forward}, &target));
     OK(xr_lir_set_closure_target(c.module, target, (XrLirClosureTarget){.callable=callable}));
     OK(xr_lir_define_function(c.module, target));
     OK(xr_lir_add_block(c.module, target, NULL, 0, &block));
     OK(xr_lir_set_entry(c.module, target, block));
-    XrLirValue number = {0};
-    OK(xr_lir_emit_value(c.module, block, &(XrLirInstruction){.op=XR_LIR_CONST, .type=type, .bits=bits}, &number));
-    ca_return(&c, block, ca_value(&c, block, XR_LIR_NULLABLE_SOME, optional, &number, 1));
+    XrLirInstruction constant = {.op=XR_LIR_CONST, .type=type, .bits=bits};
+    XrLirValue number = {0}, answer = {0};
+    if (forward) {
+        OK(xr_lir_function_parameter(c.module, target, 0, &answer));
+    } else {
+        OK(xr_lir_emit_value(c.module, block, &constant, &number));
+        answer = ca_value(&c, block, XR_LIR_NULLABLE_SOME, optional, &number, 1);
+    }
+    ca_return(&c, block, answer);
     OK(xr_lir_declare_function(c.module, &(XrLirFunctionSpec){.name="root", .name_length=4, .result=XR_LIR_I1}, &root));
     OK(xr_lir_define_function(c.module, root));
     OK(xr_lir_add_block(c.module, root, NULL, 0, &block));
@@ -295,7 +304,12 @@ static void nullable_scalar_callback_result(XrLirType type, uint64_t bits) {
     XrLirValue callback = {0};
     OK(xr_lir_emit_value(c.module, block, &(XrLirInstruction){.op=XR_LIR_FUNCTION_REF,
         .type=callable, .callee=target}, &callback));
-    XrLirValue result = ca_value(&c, block, XR_LIR_CALL_INDIRECT, optional, &callback, 1);
+    XrLirValue args[2] = {callback};
+    if (forward) {
+        OK(xr_lir_emit_value(c.module, block, &constant, &number));
+        args[1] = ca_value(&c, block, XR_LIR_NULLABLE_SOME, optional, &number, 1);
+    }
+    XrLirValue result = ca_value(&c, block, XR_LIR_CALL_INDIRECT, optional, args, forward ? 2 : 1);
     ca_return(&c, block, ca_value(&c, block, XR_LIR_NULLABLE_IS_SOME, XR_LIR_I1, &result, 1));
     OK(xr_lir_module_finish(c.module, NULL));
     XrRbcProgram *program = compile(c.module, root);
@@ -328,6 +342,45 @@ static void nullable_scalar_callback_result(XrLirType type, uint64_t bits) {
     size_t index = 0;
     while (index < caller.access_count && accesses[index].operation != XR_RBC_VALUE_FUNCTION_CALL) ++index;
     CHECK(index < caller.access_count);
+    if (forward) {
+        CHECK(functions[1].aggregate_parameter_count == 1 && !functions[1].parameter_count);
+        XrRbcValueCode callee = *codes[1];
+        codes[1] = &callee;
+        CHECK(callee.parameter_count == 1 && accesses[index].count == 1 && caller.argument_count == 1);
+        uint32_t wrong = accesses[index].source;
+        caller.arguments = &wrong;
+        CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+        caller.arguments = producer->value_codes[0]->arguments;
+        wrong = 0;
+        callee.parameters = &wrong;
+        CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+        callee.parameters = producer->value_codes[1]->parameters;
+        XrLirValueHomes homes = *callee.homes;
+        CHECK(homes.value_count == 1 && callee.parameters[0] == 1);
+        XrLirValueHome formals[] = {{0}, homes.values[1]};
+        homes.values = formals;
+        callee.homes = &homes;
+        CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_OK);
+        formals[1].parameter = 0;
+        CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+        formals[1].parameter = 1;
+        formals[1].borrow_source = 1;
+        CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+        formals[1].borrow_source = 0;
+        ++formals[1].size;
+        CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+        callee.homes = producer->value_codes[1]->homes;
+        callee.locations = NULL;
+        CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+        codes[1] = producer->value_codes[1];
+        functions[1].aggregate_parameter_count = 0;
+        CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+        functions[1] = module->functions[1];
+        functions[1].aggregate_parameters = NULL;
+        CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+        functions[1] = module->functions[1];
+        CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_OK);
+    }
     uint32_t destination = accesses[index].result;
     accesses[index].result = 0;
     CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
@@ -365,8 +418,8 @@ static void nullable_scalar_callback_result(XrLirType type, uint64_t bits) {
     };
     size_t count = functions[1].aggregate_access_count;
     XrRbcAggregateAccess *extra = xr_malloc((count + 1) * sizeof(*extra));
-    CHECK(extra && count && functions[1].aggregate_accesses);
-    memcpy(extra, functions[1].aggregate_accesses, count * sizeof(*extra));
+    CHECK(extra && (forward || count) && (!count || functions[1].aggregate_accesses));
+    if (count) memcpy(extra, functions[1].aggregate_accesses, count * sizeof(*extra));
     functions[1].aggregate_accesses = extra;
     CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_OK);
     ++functions[1].aggregate_access_count;
@@ -1261,8 +1314,10 @@ int main(void) {
     class_owners_outlive_programs();
     frame_construction_proofs();
     direct_weakened_formal();
-    nullable_scalar_callback_result(XR_LIR_I64, 42);
-    nullable_scalar_callback_result(XR_LIR_F64, UINT64_C(0x4001000000000000));
+    nullable_scalar_callback(XR_LIR_I64, 42, false);
+    nullable_scalar_callback(XR_LIR_F64, UINT64_C(0x4001000000000000), false);
+    nullable_scalar_callback(XR_LIR_I64, 42, true);
+    nullable_scalar_callback(XR_LIR_F64, UINT64_C(0x4001000000000000), true);
     nullable_array_direct_boundary();
     owned_zero_capture();
     supported_and_rejected_captures();
