@@ -16,7 +16,7 @@
 #include "os/os_file_temp.h"
 #include "os/os_random.h"
 #include "xray_native_managed.h"
-#include "../../native_runtime/slot_support.h"
+#include "../../native_runtime/slot_store.h"
 static char *temp_prepared;
 static char temp_candidate[65536];
 static unsigned temp_prepare_mode;

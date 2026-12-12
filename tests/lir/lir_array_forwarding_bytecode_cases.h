@@ -9,7 +9,9 @@
 #ifndef LIR_ARRAY_FORWARDING_BYTECODE_CASES_H
 #define LIR_ARRAY_FORWARDING_BYTECODE_CASES_H
 #include "lir_array_forwarding_fixture.h"
+#if defined(XR_ARRAY_FORWARDING_ALLOC_CASES)
 #include "../native_runtime/slot_support.h"
+#endif
 
 static XrRbcProgram *array_forwarding_compile(ArrayForwardFixture c) {
     XrRbcProgram *program=NULL; XrRbcCompileDiagnostic diagnostic={0};

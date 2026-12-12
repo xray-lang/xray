@@ -128,6 +128,13 @@ static int temp_managed_operation(TempManagedWitness *witness) {
     if (witness->mode == TEMP_MANAGED_CANCEL_AFTER)
         CHECK(temp_cancelled_path[0] && GetFileAttributesW(temp_cancelled_path) == INVALID_FILE_ATTRIBUTES);
     if (witness->retry) {
+        XrtHostTempRetry *pending = witness->retry;
+        XrtManagedHeader *empty = NULL;
+        unsigned checks = witness->current_checks;
+        XrtHostTempResult refused = xrt_host_temp_publish(path, true, NULL, temp_managed_current,
+            witness, 1, &witness->retry, &empty);
+        CHECK(refused.managed == XRT_MANAGED_ARGUMENT && witness->retry == pending && !empty &&
+            witness->current_checks == checks && temp_create_calls == calls + attempted);
         witness->retained_handle = temp_child;
         DWORD selected = GetFinalPathNameByHandleW(temp_child, witness->created, 32768, FILE_NAME_NORMALIZED);
         CHECK(selected && selected < 32768 && GetFileAttributesW(witness->created) != INVALID_FILE_ATTRIBUTES);
