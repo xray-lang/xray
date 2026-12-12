@@ -120,6 +120,12 @@ typedef struct LirC {
     bool runtime, runtime_header, f64, state, arrays, views, displays, tuple_displays, json_displays, maps, sets, i64_refs;
     bool string_values, inline_values, callables, cells, binding_forwarding;
     bool recovery_sets; /* the module has a panic handler */
+    /* The failure status a drive or a step call jumped to on a failure,
+     * whose FAIL_STATUS places the label; 0 when none is pending. */
+    uint32_t driven_failure;
+    /* The failure status of the step call being emitted, whose leaves take
+     * its failure edge; 0 elsewhere. */
+    uint32_t leave_edge;
     bool host_path_pair, host_text_result, host_directory, json_host_result;
     XrLirStateLayout state_layout;
     XrtBillingOwner *value_billing;
@@ -2738,6 +2744,7 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
 }
 
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
+    c->leave_edge = 0;
     if (!c_request_poll(c))
         return;
     if (v->op == XR_LIR_HOST_ONCE_GATE) {
@@ -2851,6 +2858,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_generator_op(v->op)) { c_generator_instruction(c, v); return; }
     if (v->op == XR_LIR_INVOKE && c_task_call_site(c, v)) { c_task_invoke(c, v); return; }
     if (c_task_call_site(c, v)) {
+        /* A step's call of a step with a failure edge takes it where the
+         * call would otherwise leave. */
+        if (v->op == XR_LIR_CALL && c->task_live) c->leave_edge = c_failure_status(c);
         bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
         uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
         if (c_direct_step_result_call(c, v)) { c_direct_step_result_call_instruction(c, v, site); return; }
@@ -3388,6 +3398,15 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
              * reads the context, which only a callee with the status
              * signature can have set. */
             const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
+            /* A root driver's drive reads the result only when nothing
+             * failed, and jumps here past it on a failure. */
+            if (c->driven_failure && c->driven_failure == v->result) {
+                c->driven_failure = 0;
+                c_format(c, "    v%" PRIu32 " = 0;\nxrl_driven_failure%" PRIu32 ": ;\n"
+                    "    if (xrt_exec_current()->status != XRT_STATUS_OK) v%" PRIu32 " = (uint8_t)xrt_exec_current()->status;\n",
+                    v->result, v->result, v->result);
+                break;
+            }
             /* An INVOKE's handler reads what the call left: a business
              * error was cleared on the way, any other failure was not. */
             if (c->instruction == 1) {

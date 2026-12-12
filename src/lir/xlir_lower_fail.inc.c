@@ -447,7 +447,8 @@ static bool lower_fail_call_blocks(LowerFunction *f) {
             implicit = node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE);
         }
         /* A recovered step lands its own failure points, its awaits and its
-         * calls of synchronous functions; a call of a step stays implicit. */
+         * calls of synchronous functions; a call of a step stays implicit,
+         * except on the root (see lower_fail_call). */
         f->fail_calls = implicit ? 2 : !suspends ? 1 : lower_task_recovered(f) ? 3 : 2;
     }
     return f->fail_calls == 1;
@@ -484,8 +485,12 @@ static bool lower_fail_call(LowerFunction *f, uint32_t b, const XrLirInstruction
     uint32_t target = source->op == XR_XIR_CALL && source->immediate >= 0 ? (uint32_t)source->immediate : UINT32_MAX;
     if (c->recovery && target < c->source->function_count &&
         (!c->recovered[target] || (c->fast_twins && c->fast_twins[target].id == call->callee.id))) return false;
+    /* A module initializer runs on the root, which drives a step it calls
+     * and reads the status the drive leaves. */
+    uint32_t index = (uint32_t)(f->source - c->source->functions);
+    bool root = c->initializer_owner && c->initializer_owner[index] != UINT32_MAX;
     if (f->fail_calls == 3 && (source->op != XR_XIR_CALL || source->immediate < 0 ||
-        lower_fail_suspends(f->owner, (uint32_t)source->immediate))) return false;
+        (!root && lower_fail_suspends(f->owner, (uint32_t)source->immediate)))) return false;
     const XrLirFunctionData *callee = &m->functions[call->callee.id - 1];
     /* Where a panic handler can be active a managed result continues on the
      * normal edge only; elsewhere such a call keeps its implicit failure. */

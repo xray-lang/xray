@@ -42,6 +42,12 @@ static bool c_compact_task(const LirC *c, uint32_t id) {
  * a failed step to its scheduler or driving step; other code leaves through
  * the execution's landing. */
 static void c_leave_pending(LirC *c, const char *indent) {
+    if (c->leave_edge) {
+        XR_CHECK(!c->driven_failure || c->driven_failure == c->leave_edge, "one failure edge per call");
+        c->driven_failure = c->leave_edge;
+        c_format(c, "%sgoto xrl_driven_failure%" PRIu32 ";\n", indent, c->leave_edge);
+        return;
+    }
     if (c_task_step(c, c->function.id) && !c_compact_task(c, c->function.id))
         c_format(c, "%sreturn (XrtTaskStep){.failed=true};\n", indent);
     else c_format(c, "%sxrt_exec_leave(xrt_exec_current());\n", indent);
@@ -59,8 +65,18 @@ static bool c_root_driver(const LirC *c, uint32_t id) {
             c_task_root_adapter(c, id));
 }
 /* Leaves after a step drive or a root driver's call when a failure is
- * pending. Other code still leaves through the execution's landing. */
+ * pending: a root driver takes the failure edge after the call, if it has
+ * one, or returns to the root. Other code still leaves through the
+ * execution's landing. */
 static void c_root_driven(LirC *c, const char *indent) {
+    uint32_t status = c_root_driver(c, c->function.id) ? c_failure_status(c) : 0;
+    if (status) {
+        XR_CHECK(!c->driven_failure || c->driven_failure == status, "one failure edge per call");
+        c->driven_failure = status;
+        c_format(c, "%sif (xrt_exec_current()->status != XRT_STATUS_OK) goto xrl_driven_failure%" PRIu32 ";\n",
+            indent, status);
+        return;
+    }
     c_format(c, "%sif (xrt_exec_current()->status != XRT_STATUS_OK) {\n", indent);
     if (c_root_driver(c, c->function.id)) c_dead_return(c);
     else c_format(c, "%s    xrt_exec_leave(xrt_exec_current());\n", indent);
