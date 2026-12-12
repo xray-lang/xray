@@ -10,6 +10,17 @@
   "nullable_ref_written": {
     "source_error": ":5:28: error: operator requires a declared concrete operand contract"
   },
+  "union_short_circuit": {
+    "exit": 0,
+    "stdout": "42 -1 -1\n42 -2 -2\n",
+    "stderr": ""
+  },
+  "union_residual": {
+    "source_error": ":3:12: error: len receiver family is not admitted"
+  },
+  "union_closure_write": {
+    "source_error": ":6:16: error: len receiver family is not admitted"
+  },
   "local_const_still_narrows": {
     "exit": 0,
     "stdout": "5\n",

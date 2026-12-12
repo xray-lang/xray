@@ -27,9 +27,9 @@ static bool source_match_arm_narrow(SourceContext *ctx,const SourceExpressionPla
         if (depth>=128) return source_fail(ctx,read->syntax,XR_XIR_BUDGET,"match scrutinee grouping depth exhausted");
         read=read->left;
     }
-    SourceFactSet set={0};SourceFact *before=ctx->facts;
-    if (!source_member_fact_collect(ctx,&set,read,arm->patterns[0].type,true) ||
-        !source_facts_apply(ctx,&set)) return false;
+    SourceFactEvidence matched={0};SourceFact *before=ctx->facts;
+    if (!source_member_fact_collect(ctx,read,arm->patterns[0].type,&matched,NULL) ||
+        !source_fact_apply(ctx,&matched)) return false;
     if (ctx->facts!=before) *pushed=ctx->facts;
     return true;
 }
