@@ -3027,6 +3027,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             rbc_parallel_plan_reduce(module, stack, activation, args, access.result, (XrPodScalar)access.index, source) :
             rbc_parallel_plan_range(module, stack, activation, args, access.result, source);
         if (status != XRT_MANAGED_OK) return rbc_fail_managed(status, source);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         return XR_RBC_OK;
     }
     if (access.operation == XR_RBC_VALUE_PARALLEL_PLAN_MAP || access.operation == XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO) {
@@ -3034,6 +3035,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const uint32_t *args = activation->code->arguments + access.first;
         XrtManagedStatus status = rbc_parallel_plan_map(module, stack, activation, args, access.result, source);
         if (status != XRT_MANAGED_OK) return rbc_fail_managed(status, source);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         return XR_RBC_OK;
     }
     if (access.operation == XR_RBC_VALUE_PARALLEL_MAP_INTO) {
@@ -3041,6 +3043,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const uint32_t *args = activation->code->arguments + access.first;
         XrtManagedStatus status = rbc_parallel_map_into(module, stack, activation, args, source);
         if (status != XRT_MANAGED_OK) return rbc_fail_managed(status, source);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         return XR_RBC_OK;
     }
     if (access.operation == XR_RBC_VALUE_PARALLEL_RANGE || access.operation == XR_RBC_VALUE_PARALLEL_MAP ||
@@ -3051,6 +3054,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             rbc_parallel_reduce(module, stack, activation, args, access.result, (XrPodScalar)access.index, source) :
             rbc_parallel_range(module, stack, activation, args, access.result, source);
         if (status != XRT_MANAGED_OK) return rbc_fail_managed(status, source);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         return XR_RBC_OK;
     }
     if ((access.operation >= XR_RBC_VALUE_GENERATOR_NEW && access.operation <= XR_RBC_VALUE_ITERATOR_CLOSE) ||
@@ -3137,7 +3141,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         XrtManagedStatus status = rbc_reserve_task_owners(stack,function,pc);
         if (status == XRT_MANAGED_OK)
             status = rbc_submit_owned_task(stack, activation, access, source, group ? group->handle : NULL, &task);
-        rbc_scope_submit_status(group,status,source);
+        if (rbc_scope_submit_status(group,status,source)) return rbc_failure_pending;
         rbc_value_register(stack,activation,access.result)->bits=xr_rbc_task_bits(task);
         stack->frames[stack->depth-1].pc=pc + (group != NULL);
         return XR_RBC_OK;
@@ -3186,8 +3190,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const XrtValueImage *image=xr_rbc_module_value_image(module);
         XrRbcValueClassResolver resolver={stack};
         XrtErrorClassPlans plans={&resolver,rbc_error_class_plan};
-        xrt_execution_typed_error(image,(const uint8_t *)metadata->bytes,metadata->length,value.address,value.size,
-            panic ? source : 0,&plans);
+        (void)xrt_fail_typed_error(xrt_exec_current(),image,(const uint8_t *)metadata->bytes,metadata->length,
+            value.address,value.size,panic ? source : 0,&plans);
+        return rbc_failure_pending;
     }
     XrtManagedStatus status=XRT_MANAGED_OK;
     /* The ranges below name every member; growing one must extend its case list. */

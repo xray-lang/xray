@@ -1411,6 +1411,13 @@ XR_FUNC bool xrt_test_action_deadline_begin_unwind(uint32_t source_id) {
     return deadline->pending.kind != 0;
 }
 
+XR_FUNC XrtStatus xrt_test_action_deadline_fail(XrtExec *exec) {
+    XrtTestActionDeadline *deadline = current_test_deadline();
+    XR_CHECK(deadline && deadline->started_ns &&
+        (deadline->pending.kind == XRT_FAILURE_TEST_TIMEOUT || deadline->pending.kind == XRT_FAILURE_HOST_CLOCK),
+        "a test deadline publishes a latched cause after unwinding");
+    return xrt_fail_rethrow_take(exec, &deadline->pending);
+}
 XR_FUNC XR_NORET void xrt_test_action_deadline_raise(void) {
     XrtTestActionDeadline *deadline = current_test_deadline();
     XR_CHECK(deadline && deadline->started_ns &&

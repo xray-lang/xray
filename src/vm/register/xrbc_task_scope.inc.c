@@ -53,17 +53,21 @@ static bool rbc_spawn_group(const XrRbcStack *stack, const XrRbcFunction *functi
     *group = open;
     return true;
 }
-static void rbc_scope_submit_status(const RbcTaskGroup *group, XrtManagedStatus status, uint32_t source) {
-    if (status == XRT_MANAGED_OK) return;
+/* True when the failure stays pending for the interpreter to leave with. */
+static bool rbc_scope_submit_status(const RbcTaskGroup *group, XrtManagedStatus status, uint32_t source) {
+    if (status == XRT_MANAGED_OK) return false;
     if (group && group->checked) {
         (void)xrt_native_scope_status(group->handle,status,source);
-        return;
+        return xrt_exec_current()->status != XRT_STATUS_OK;
     }
-    rbc_task_status(status,source);
+    return rbc_task_failed(status,source);
 }
 static void rbc_scope_result(void *context) {
     const XrtTaskResult *result = context;
-    if (result->kind == XRT_TASK_ERROR) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, result->source_id);
+    if (result->kind == XRT_TASK_ERROR) {
+        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, result->source_id);
+        return;
+    }
     (void)xrt_native_task_result_status(*result, result->source_id);
 }
 /* A group whose members may throw finishes with their first business error
@@ -84,7 +88,8 @@ static bool rbc_scope_poll_error(XrRbcStack *stack, XrtTaskResult body, uint32_t
     if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
     bool ready = false;
     XrtTaskResult result = {0};
-    rbc_task_status(xrt_sched_poll(stack->scheduler, group->join, &ready, &result), source);
+    /* A failed poll is not ready and leaves its failure pending. */
+    if (rbc_task_failed(xrt_sched_poll(stack->scheduler, group->join, &ready, &result), source)) return false;
     if (!ready) {
         stack->task_wait = group->join;
         stack->task_wait_source = source;
@@ -94,7 +99,10 @@ static bool rbc_scope_poll_error(XrRbcStack *stack, XrtTaskResult body, uint32_t
     if (error) {
         *error = 0;
         if (result.kind == XRT_TASK_ERROR && !result.failure) {
-            if (result.value < 0 || result.value == INT64_MAX) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+            if (result.value < 0 || result.value == INT64_MAX) {
+                (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
+                return false;
+            }
             *error = (uint64_t)result.value + 1u;
             result = (XrtTaskResult){.kind=XRT_TASK_VALUE};
         }
@@ -113,10 +121,11 @@ static void rbc_scope_unwind(void *context) {
         XrtTaskResult body = xrt_task_failure_result(&execution->scope_failure);
         XrtExecutionFailure selected = {0};
         if (!rbc_scope_poll(stack, body, body.source_id, &selected)) return;
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return;
         if (selected.kind) {
             xrt_execution_failure_drop(&execution->scope_failure);
             execution->scope_failure = selected;
         }
     }
-    xrt_execution_rethrow_take(&execution->scope_failure);
+    (void)xrt_fail_rethrow_take(xrt_exec_current(), &execution->scope_failure);
 }

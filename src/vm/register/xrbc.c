@@ -1101,7 +1101,7 @@ static RbcTaskArgument *rbc_task_args(RbcTaskArguments *args) {
 XR_STATIC_ASSERT(sizeof(RbcTaskArguments) % _Alignof(RbcTaskArgument) == 0,
     "task argument headers align their trailing formals");
 static bool rbc_spawn_group(const XrRbcStack *, const XrRbcFunction *, size_t pc, RbcTaskGroup **);
-static void rbc_scope_submit_status(const RbcTaskGroup *, XrtManagedStatus, uint32_t source);
+static bool rbc_scope_submit_status(const RbcTaskGroup *, XrtManagedStatus, uint32_t source);
 /* A failed return continues a recovered caller at the landing of the call
  * it returns from. Any other caller, or none, leaves through the execution's
  * landing. */
@@ -1121,16 +1121,18 @@ static XrtTaskStep xr_rbc_task_start(void *, uint32_t, const int64_t *, uint32_t
 static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *, XrRbcStack *, uint32_t, const int64_t *, uint32_t, uint32_t,
     XrtTaskScope *, XrtTaskHandle *, bool main);
 
-static void rbc_task_status(XrtManagedStatus status, uint32_t source) {
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+/* Records a failed scheduler operation; true when it failed. */
+static bool rbc_task_failed(XrtManagedStatus status, uint32_t source) {
+    if (XR_LIKELY(status == XRT_MANAGED_OK)) return false;
+    (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    return true;
 }
 /* A released handle may leave a task failure nobody observed; the root takes
  * it at this edge as the generated release entry does. */
-static void rbc_task_unobserved(XrtScheduler *s) {
-    if (s->disposing) return;
+static bool rbc_task_unobserved(XrtScheduler *s) {
+    if (s->disposing) return false;
     XrtExec *exec = xrt_exec_current();
-    (void)xrt_sched_unobserved_fail(exec, s);
-    xrt_exec_bridge(exec);
+    return xrt_sched_unobserved_fail(exec, s) != XRT_STATUS_OK;
 }
 
 #include "xrbc_task_scope.inc.c"
@@ -1785,9 +1787,10 @@ static void rbc_root_unwind_groups(void *context) {
     XrRbcExecution *execution = context;
     for (;;) {
         rbc_scope_unwind(execution);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return;
         XrtTaskResult done = {0};
-        rbc_task_status(xrt_sched_await(execution->stack.scheduler, execution->stack.task_wait, &done),
-            execution->stack.task_wait_source);
+        if (rbc_task_failed(xrt_sched_await(execution->stack.scheduler, execution->stack.task_wait, &done),
+            execution->stack.task_wait_source)) return;
     }
 }
 /* The outcome's managed result outlives the execution; the runner guards it
@@ -1952,7 +1955,7 @@ static void rbc_parallel_run_lane(const RbcParallelRange *range, uint64_t begin,
     XrtExecutionFailure failure = {0};
     bool complete = xrt_execution_task_step(&execution->values, rbc_parallel_dispatch, &work, &failure);
     rbc_task_drop(execution);
-    if (!complete) xrt_execution_rethrow_take(&failure);
+    if (!complete) (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
 }
 
 static void rbc_parallel_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
@@ -1990,7 +1993,7 @@ static void rbc_parallel_string_map_lane(void *context, uint32_t lane, int64_t s
     XrtExecutionFailure failure = {0};
     bool complete = xrt_execution_task_step(&execution->values, rbc_parallel_string_map_dispatch, &work, &failure);
     rbc_task_drop(execution);
-    if (!complete) xrt_execution_rethrow_take(&failure);
+    if (!complete) (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
 }
 
 static XrtManagedStatus rbc_parallel_arguments(const XrRbcModule *module, const XrRbcStack *stack,
@@ -2134,7 +2137,7 @@ static XrtManagedStatus rbc_parallel_range(const XrRbcModule *module, XrRbcStack
         status = xrt_sched_batch(scheduler, (uint64_t)count, 128, workers, rbc_parallel_lane, &range, &failure);
     }
     rbc_parallel_release(&range);
-    if (failure.kind) xrt_execution_rethrow_take(&failure);
+    if (failure.kind) (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
     return status;
 }
 
@@ -2165,7 +2168,7 @@ static XrtManagedStatus rbc_parallel_map_into(const XrRbcModule *module, XrRbcSt
     XrtExecutionFailure failure = {0};
     status = xrt_parallel_map_into_scalar(&output, types, kind, &request, &failure);
     rbc_parallel_release(&range);
-    if (failure.kind) xrt_execution_rethrow_take(&failure);
+    if (failure.kind) (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
     return status;
 }
 
@@ -2201,7 +2204,7 @@ static void rbc_parallel_plan_run_lane(void *context, int64_t state,
     XrtExecutionFailure failure = {0};
     bool complete = xrt_execution_task_step(&execution->values, rbc_parallel_plan_dispatch, &work, &failure);
     rbc_task_drop(execution);
-    if (!complete) xrt_execution_rethrow_take(&failure);
+    if (!complete) (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
 }
 
 static void rbc_parallel_plan_lane(void *context, uint32_t lane, int64_t state,
@@ -2257,7 +2260,10 @@ static XrtManagedStatus rbc_parallel_plan_range(const XrRbcModule *module, XrRbc
     XrtExecutionFailure failure = {0};
     status = xrt_sched_plan_i64(xrt_execution_tasks(), &dispatch, &outcome, &failure);
     rbc_parallel_release(&range);
-    if (failure.kind) xrt_execution_rethrow_take(&failure);
+    if (failure.kind) {
+        (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
+        return XRT_MANAGED_OK;
+    }
     if (status == XRT_MANAGED_OK)
         memcpy(&rbc_value_register(stack, activation, result)->bits, &outcome, sizeof(outcome));
     return status;
@@ -2300,7 +2306,7 @@ static XrtManagedStatus rbc_parallel_plan_map(const XrRbcModule *module, XrRbcSt
             &dispatch, start, rbc_parallel_plan_map_lane, &range, &failure);
     }
     rbc_parallel_release(&range);
-    if (failure.kind) xrt_execution_rethrow_take(&failure);
+    if (failure.kind) (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
     return status;
 }
 
@@ -2344,7 +2350,7 @@ static int64_t rbc_parallel_reduce_run_lane(RbcParallelReduce *reduce, int64_t l
     XrtExecutionFailure failure = {0};
     bool complete = xrt_execution_task_step(&execution->values, rbc_parallel_reduce_dispatch, &work, &failure);
     rbc_task_drop(execution);
-    if (!complete) xrt_execution_rethrow_take(&failure);
+    if (!complete) (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
     return work.subtotal;
 }
 
@@ -2372,7 +2378,7 @@ static int64_t rbc_parallel_combine(void *context, int64_t left, int64_t right) 
     if (!xrt_execution_task_step(&reduce->merge->values, rbc_parallel_combine_dispatch, &work, &failure)) {
         rbc_task_drop(reduce->merge);
         reduce->merge = NULL;
-        xrt_execution_rethrow_take(&failure);
+        (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
     }
     return work.result;
 }
@@ -2423,7 +2429,10 @@ static XrtManagedStatus rbc_parallel_reduce(const XrRbcModule *module, XrRbcStac
         status = xrt_sched_reduce_word(scheduler, &request, &accumulator, &failure);
     }
     rbc_parallel_reduce_drop(&reduce);
-    if (failure.kind) xrt_execution_rethrow_take(&failure);
+    if (failure.kind) {
+        (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
+        return XRT_MANAGED_OK;
+    }
     if (status == XRT_MANAGED_OK) memcpy(&output->bits, &accumulator, sizeof(accumulator));
     return status;
 }
@@ -2456,7 +2465,10 @@ static XrtManagedStatus rbc_parallel_plan_reduce(const XrRbcModule *module, XrRb
     if (status == XRT_MANAGED_OK)
         status = xrt_sched_plan_reduce_word(xrt_execution_tasks(), &request, &disposition, &reduced, &failure);
     rbc_parallel_reduce_drop(&reduce);
-    if (failure.kind) xrt_execution_rethrow_take(&failure);
+    if (failure.kind) {
+        (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
+        return XRT_MANAGED_OK;
+    }
     if (status != XRT_MANAGED_OK) return status;
     if (disposition) return XRT_MANAGED_ARGUMENT;
     memcpy(&output->bits, &reduced, sizeof(reduced));

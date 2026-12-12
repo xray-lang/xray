@@ -178,8 +178,11 @@ static void batch_reduce_merge(void *context) {
     XrtBatchWordPartials *partials = context;
     const XrtBatchWordReduce *request = partials->request;
     int64_t result = request->initial;
-    for (uint32_t lane = 0; lane < partials->count; ++lane)
+    /* A combine that fails returns with its failure pending. */
+    for (uint32_t lane = 0; lane < partials->count; ++lane) {
         result = request->combine(request->context, result, partials->values[lane]);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return;
+    }
     partials->result = result;
 }
 
