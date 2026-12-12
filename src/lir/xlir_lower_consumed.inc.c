@@ -203,7 +203,7 @@ static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstru
         /* The call has not adopted this copy until control reaches it.
          * An earlier argument must also follow a later copy's normal edge. */
         XrLirType type = lower_value_type(f, copy);
-        if ((xr_lir_map_element(type) || type == XR_LIR_SET_I64) && lower_task_recovered(f) &&
+        if ((type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64) && lower_task_recovered(f) &&
             lower_fail_point_blocks(f) && !lower_fail_edge_forward(f, b, copy.id, arguments,
                 c->source->functions[callee].parameter_count)) return false;
     }

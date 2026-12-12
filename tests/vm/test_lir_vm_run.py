@@ -1,6 +1,7 @@
 """Run the real Source driver and its shared output leaf."""
 import argparse
 import datetime
+import json
 from pathlib import Path
 import subprocess
 import time
@@ -67,6 +68,16 @@ def main():
         run('generic-summary-growth', generic_growth, stdout=generic_output)
 
         stdlib = Path(__file__).resolve().parents[2] / 'stdlib'
+        # In the embedded root SCCP makes one call under defer infallible.
+        # Cloning the remaining cleanup graph must preserve later panic exits.
+        fixtures = stdlib.parent / 'tests/fixtures/lir_cli/recovery_boundary'
+        expected = json.loads((fixtures / 'cases.json').read_text(encoding='utf-8'))['json_rows']['stdout']
+        for options in ([], ['--optimize']):
+            result = subprocess.run([args.driver, str(fixtures / 'json_rows.xr'), '--stdlib', str(stdlib),
+                                     '--twice', *options], capture_output=True, timeout=15)
+            assert result.returncode == 0 and not result.stderr, (options, result)
+            assert result.stdout == expected.encode() * 2, (options, result.stdout)
+
         time_library = stdlib / 'time/time.xr'
         time_bytes = time_library.read_bytes()
         path = root / 'time.xr'

@@ -1339,6 +1339,67 @@ static void cleanup_invoke_accepts_a_guarded_divisor(void) {
     }
 }
 
+static XrLirBlock directory_status_edge(XrLirModule *m, XrLirFunction f, XrLirBlock from, bool escalate) {
+    XrLirType type = XR_LIR_U8;
+    XrLirBlock normal = test_block(m, f, NULL, 0), failure = test_block(m, f, &type, 1);
+    XrLirValue status, delivered;
+    OK(xr_lir_emit_value(m, from, &(XrLirInstruction){.op=XR_LIR_FAIL_STATUS,.type=type}, &status));
+    OK(xr_lir_set_terminator(m, from, &(XrLirInstruction){.op=XR_LIR_FAIL_BR,.type=XR_LIR_UNIT,
+        .operands=&status,.operand_count=1,.edges={{normal,NULL,0},{failure,NULL,0}},.edge_count=2}));
+    OK(xr_lir_block_parameter(m, failure, 0, &delivered));
+    if (escalate) {
+        XrLirValue received[] = {test_constant(m, failure, type, 0), delivered};
+        OK(xr_lir_emit_value(m, failure, &(XrLirInstruction){.op=XR_LIR_FAIL_DOUBLE,.type=type,
+            .operands=received,.operand_count=2}, &delivered));
+    }
+    OK(xr_lir_set_terminator(m, failure, &(XrLirInstruction){.op=XR_LIR_FAIL_RETURN,.type=XR_LIR_UNIT,
+        .operands=&delivered,.operand_count=1}));
+    return normal;
+}
+
+static void directory_recovery_requires_masked_close_and_poll(void) {
+    enum { EXACT, OMITTED_POLL, UNLANDED_POLL, UNLANDED_CLOSE, OTHER_TOKEN, CASE_COUNT };
+    for (unsigned mode = EXACT; mode < CASE_COUNT; ++mode) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType scalar = XR_LIR_I64;
+        XrLirFunction owner, cleanup;
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="owner",.name_length=5,
+            .result=XR_LIR_UNIT,.recovered=true}, &owner));
+        OK(xr_lir_define_function(m, owner));
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="close",.name_length=5,
+            .parameters=&scalar,.parameter_count=1,.result=XR_LIR_UNIT,.cleanup_owner=owner.id,
+            .recovered=true}, &cleanup));
+        OK(xr_lir_define_function(m, cleanup));
+        XrLirBlock body = test_block(m, cleanup, NULL, 0);
+        OK(xr_lir_set_entry(m, cleanup, body));
+        XrLirValue token;
+        OK(xr_lir_function_parameter(m, cleanup, 0, &token));
+        if (mode == OTHER_TOKEN) token = test_constant(m, body, scalar, 12);
+        OK(xr_lir_emit_effect(m, body, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE,
+            .type=XR_LIR_UNIT,.operands=&token,.operand_count=1,.source={"cleanup.xr",10,3,9,3,9}}));
+        if (mode != UNLANDED_CLOSE) body = directory_status_edge(m, cleanup, body, false);
+        test_return(m, body, (XrLirValue){0});
+        XrLirBlock entry = test_block(m, owner, NULL, 0), active = test_block(m, owner, NULL, 0);
+        OK(xr_lir_set_entry(m, owner, entry));
+        XrLirValue capture = test_constant(m, entry, scalar, 17);
+        OK(xr_lir_internal_cleanup_block(m, entry, 0, cleanup.id, &capture, 1));
+        test_branch(m, entry, active, NULL, 0);
+        OK(xr_lir_internal_cleanup_block(m, active, cleanup.id, 0, NULL, 0));
+        OK(xr_lir_emit_effect(m, active, &(XrLirInstruction){.op=XR_LIR_CALL,
+            .type=XR_LIR_UNIT,.callee=cleanup,.operands=&capture,.operand_count=1}));
+        XrLirBlock done = directory_status_edge(m, owner, active, true);
+        if (mode != OMITTED_POLL) {
+            OK(xr_lir_emit_effect(m, done, &(XrLirInstruction){.op=XR_LIR_HOST_DIRECTORY_CLEANUP_POLL,
+                .type=XR_LIR_UNIT,.source={"cleanup.xr",10,5,5,5,5}}));
+            if (mode != UNLANDED_POLL) done = directory_status_edge(m, owner, done, true);
+        }
+        test_return(m, done, (XrLirValue){0});
+        CHECK(xr_lir_module_finish(m, NULL) == (mode == EXACT ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
+        xr_lir_module_destroy(m);
+    }
+}
+
 static void directory_cleanup_requires_a_complete_exit(void) {
     enum { EXACT, OMITTED_POLL, EARLY_POLL, OTHER_TOKEN, MANAGED_EDGE, CASE_COUNT };
     for (unsigned mode = EXACT; mode < CASE_COUNT; ++mode) {
@@ -3421,24 +3482,30 @@ static void failure_edges(void) {
 
 /* A recovered entry binding starts empty on constructor failure. Once
  * initialized it must retire once, whether the next write works or fails. */
-static void string_cell_failure_edges(void) {
+static void managed_cell_failure_edges(bool array) {
     enum { VALID, EARLY_DROP, MISSING_DROP, TWICE, VARIANTS };
     for (unsigned variant = VALID; variant < VARIANTS; ++variant) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
-        XrLirType text = XR_LIR_STRING, status = XR_LIR_U8;
-        XrLirFunctionSpec spec = {.name="binding",.name_length=7,.parameters=&text,
+        XrLirType type = array ? XR_LIR_ARRAY : XR_LIR_STRING, status = XR_LIR_U8;
+        XrLirFunctionSpec spec = {.name="binding",.name_length=7,.parameters=&type,
             .parameter_count=1,.result=XR_LIR_I64,.recovered=true};
         XrLirFunction f = {0};
         OK(xr_lir_declare_function(m, &spec, &f));
         OK(xr_lir_define_function(m, f));
         XrLirValue input, cell;
         OK(xr_lir_function_parameter(m, f, 0, &input));
+        if (array) {
+            XrLirArrayShape shape = {XR_LIR_STRING};
+            OK(xr_lir_set_array_shape(m, input, &shape));
+        }
         XrLirBlock entry = test_block(m, f, NULL, 0);
         OK(xr_lir_set_entry(m, f, entry));
-        XrLirInstruction make = {.op=XR_LIR_CELL_NEW,.type=XR_LIR_STRING_CELL,.operands=&input,.operand_count=1};
+        XrLirInstruction make = {.op=XR_LIR_CELL_NEW,.type=array ? XR_LIR_ARRAY_CELL : XR_LIR_STRING_CELL,
+            .operands=&input,.operand_count=1};
         OK(xr_lir_emit_value(m, entry, &make, &cell));
-        XrLirInstruction drop = {.op=XR_LIR_STRING_CELL_DROP,.type=XR_LIR_UNIT,.operands=&cell,.operand_count=1};
+        XrLirInstruction drop = {.op=array ? XR_LIR_ARRAY_CELL_DROP : XR_LIR_STRING_CELL_DROP,
+            .type=XR_LIR_UNIT,.operands=&cell,.operand_count=1};
         for (unsigned step = 0; step < 2; ++step) {
             XrLirBlock normal = test_block(m, f, NULL, 0), failed = test_block(m, f, &status, 1);
             if (step) {
@@ -3467,7 +3534,8 @@ static void string_cell_failure_edges(void) {
             "Managed Cell use follows release or precedes initialization";
         bool valid = variant == VALID ? finished == XR_LIR_OK :
             finished == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, expected);
-        if (!valid) fprintf(stderr, "String Cell failure variant %u: %s\n", variant, diagnostic.message);
+        if (!valid) fprintf(stderr, "%s Cell failure variant %u: %s\n",
+            array ? "Array" : "String", variant, diagnostic.message);
         CHECK(valid);
         xr_lir_module_destroy(m);
     }
@@ -3707,7 +3775,8 @@ static void rooted_calls(void) {
 int main(void) {
     function_failure_facts();
     failure_edges();
-    string_cell_failure_edges();
+    managed_cell_failure_edges(false);
+    managed_cell_failure_edges(true);
     identity_cell_failure_edges();
     rooted_calls();
     callable_failure_bit();
@@ -3774,6 +3843,7 @@ int main(void) {
     cleanup_invoke_checks_the_complete_callee();
     cleanup_invoke_accepts_a_guarded_divisor();
     directory_cleanup_requires_a_complete_exit();
+    directory_recovery_requires_masked_close_and_poll();
     directory_next_requires_exact_successors();
     cleanup_arithmetic_requires_the_actual_guard();
     cleanup_callback_cannot_assert();

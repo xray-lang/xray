@@ -1,4 +1,6 @@
 {
+  "recovered_discarded_mixed_panic": {"exit": 1, "stdout": "7\n", "stderr": "[Unobserved Panic] task #1 (fail), result 420 at {source}:7:5\n    panic at {source}:3:25\n[Uncaught Panic] E0420: division by zero\n"},
+  "recovered_typed_worker_exit_observation": {"exit": 0, "stdout": "index-job:completed\ndelivery-job:offline\nrefresh-job:panic\nmaintenance-job:cancelled\n", "stderr": ""},
   "reject_forwarded_nonescaping": {"source_error": ":14:11: error: E0398: parameter 'cb' cannot escape through a task or generator. Declare 'cb: escaping fn(...)'"},
   "scoped_forwarded_callback": {"exit": 0, "stdout": "42\n74\n", "stderr": ""},
   "cancel_forwarded_callback": {"exit": 0, "stdout": "3\n3\ntrue\ntrue\n", "stderr": ""},

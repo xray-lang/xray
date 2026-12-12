@@ -352,7 +352,10 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
     if (shape->operation == XR_LIR_ARRAY_OP_TIMING_EQUAL) {
         c_text(c,"    { bool equal = false; XrtManagedStatus status = xrt_native_array_timing_equal(");
         c_value(c,v->operands[0]); c_text(c,", "); c_value(c,v->operands[1]); c_text(c,", &equal);\n");
-        c_format(c,"      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(%" PRIu32 "));\n",source);
+        c->leave_edge = c_array_status(c);
+        c_format(c,"      if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(%s, status, UINT32_C(%" PRIu32 "));\n",
+            c_exec(c), source);
+        c_status_leave(c, "      ");
         c_format(c,"      v%" PRIu32 " = equal; }\n",v->result);
         return;
     }
@@ -419,11 +422,13 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
             c_error(c, XR_LIR_C_INVALID_LIR, "random byte fill lost its exact Array reference");
             return;
         }
-        c_text(c, "    xrt_native_array_update_place(");
+        c->leave_edge = c_array_status(c);
+        c_text(c, "    xrt_native_array_update_place_status(");
         c_value(c, v->operands[0]);
         c_format(c, ", XRT_BACKING_ARRAY_U8, "
             "&(XrtArrayUpdate){.operation=XRT_ARRAY_UPDATE_RANDOM_BYTES,.item={.kind=XRT_BACKING_ARRAY_U8}}, "
             "UINT32_C(%" PRIu32 "));\n", source);
+        c_status_leave(c, "    ");
         return;
     }
     case XR_LIR_ARRAY_OP_SET: case XR_LIR_ARRAY_OP_PUSH: {
@@ -536,6 +541,32 @@ static void c_checked_empty_array(LirC *c, const XrLirInstructionView *instructi
     c_format(c, "      goto bb%" PRIu32 ";\n    }\n", instruction->edges[0].target);
 }
 
+static bool c_array_take(LirC *c, const XrLirInstructionView *v) {
+    if (v->op!=XR_LIR_CELL_READ) return false;
+    while (c->array_take_cursor<c->homes->event_count) {
+        const XrLirHomeEvent *event=&c->homes->events[c->array_take_cursor];
+        if (event->kind!=XR_LIR_OWNERSHIP_BINDING_READ || event->transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_MOVE) {
+            ++c->array_take_cursor;
+            continue;
+        }
+        if (event->block>c->block || (event->block==c->block && event->instruction>c->instruction)) break;
+        ++c->array_take_cursor;
+        if (event->block!=c->block || event->instruction!=c->instruction) continue;
+        const XrLirHomeBinding *binding=&c->homes->bindings[v->operands[0]];
+        const XrLirValueHome *result=&c->homes->values[v->result];
+        if (event->source!=v->operands[0] || event->target!=v->result || event->edge!=1 ||
+            !event->target_block || !c_failure_status(c) || binding->kind!=XR_LIR_HOME_BINDING_LOCAL ||
+            !binding->type || result->type!=binding->type || result->owner_count!=1 ||
+            result->first_owner==binding->first_owner || binding->first_owner>=c->homes->frame.slot_count ||
+            result->first_owner>=c->homes->frame.slot_count) {
+            c_error(c,XR_LIR_C_INVALID_LIR,"Array read-back lost its checked owner move");
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if ((v->op >= XR_LIR_ARRAY_HOLD && v->op <= XR_LIR_ARRAY_HELD_LEN) ||
         (v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN)) {
@@ -571,6 +602,7 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             c_text(c, "    xrt_native_pipe_open_failure(");
             c_value(c, v->operands[0]);
             c_text(c, ");\n");
+            c_leave_pending(c, "    ");
             return;
         }
         if (v->bits == XR_LIR_MANAGED_NULL_UNWRAP) {
@@ -600,6 +632,7 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             c_value(c, v->operands[1]);
         }
         c_text(c, ");\n");
+        if (v->operand_count == 2) c_leave_pending(c, "    ");
         return;
     }
     XrLirArrayIntrinsic shape={0};
@@ -633,16 +666,17 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         bool read=v->op==XR_LIR_CELL_READ || v->op==XR_LIR_ARRAY_REF_READ;
         const XrLirValueHome *home=&c->homes->values[read ? v->result : v->operands[v->operand_count-1]];
         if (!read && !home->owner_count) { c_error(c,XR_LIR_C_UNSUPPORTED,"Array assignment requires its final owned source home"); return; }
-        bool forwarded_copy=c_binding_forward_begin(c,v);
-        c_text(c,"    { XrtManagedStatus status=xrt_place_copy_replace(");
+        bool take=c_array_take(c,v);
+        bool forwarded_copy=!take && c_binding_forward_begin(c,v);
+        c_text(c,take ? "    { XrtManagedStatus status=xrt_place_move_replace(" :
+            "    { XrtManagedStatus status=xrt_place_copy_replace(");
         if (read) c_format(c,"(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE}",home->first_owner);
         else c_value(c,v->op==XR_LIR_CELL_NEW ? v->result : v->operands[0]);
         c_text(c,", ");
         if (read) c_value(c,v->operands[0]);
         else c_format(c,"(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}",home->first_owner);
         c_text(c,", NULL);\n");
-        if (v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE) c_binding_require(c, source);
-        else c_array_require(c, source);
+        c_binding_require(c, source);
         c_text(c,"    }\n");
         if (forwarded_copy) c_text(c,"    }\n");
     }

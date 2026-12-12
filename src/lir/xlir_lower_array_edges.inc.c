@@ -48,8 +48,9 @@ static bool lower_copy_retire(LowerFunction *f, uint32_t b, uint32_t edge, XrLir
      * its region exit released owners which do not reach the destination. */
     uint32_t only = LOWER_NO_BLOCK;
     if (term->op == XR_XIR_JUMP || term->op == XR_XIR_CLEANUP_LEAVE) only = term->targets[0];
-    if (!returned && !lower_task_releases(f, b, c->instruction, failure, XR_LIR_TASK_UNWIND_RELEASE,
-        source, 0, LOWER_NO_BLOCK, only, NULL)) return false;
+    if (!returned && (!lower_task_releases(f, b, c->instruction, failure, XR_LIR_TASK_UNWIND_RELEASE,
+            source, 0, LOWER_NO_BLOCK, only, NULL) ||
+        !lower_fail_task_temporaries(f, b, c->instruction, failure, source))) return false;
     if (f->lexical.count && !lower_lexical_unwind_to(f, failure,
         edge == UINT32_MAX ? f->lexical.term_scope[b] : f->lexical.outgoing[b], 0)) return false;
     XrLirValue status = {0};
@@ -65,7 +66,8 @@ static bool lower_copy_status(LowerFunction *f, uint32_t b, uint32_t edge, XrLir
     XrLirValue copy, XrLirInstruction *term, XrLirValue *parameters, uint32_t count) {
     Lower *c = f->owner;
     XrLirType type = lower_value_type(f, copy);
-    if (!lower_task_recovered(f) || !(xr_lir_map_value_type(c->module, type) || type == XR_LIR_SET_I64))
+    if (!lower_task_recovered(f) ||
+        !(type == XR_LIR_ARRAY || xr_lir_map_value_type(c->module, type) || type == XR_LIR_SET_I64))
         return true;
     LowerGuardOwners owners = {0};
     bool admitted = false;
@@ -83,7 +85,10 @@ static bool lower_copy_status(LowerFunction *f, uint32_t b, uint32_t edge, XrLir
         lower_build(c, xr_lir_add_block(c->module, f->function, types, owners.count, &failure)) &&
         lower_fail_shapes(f, normal, owners.values, owners.count, 0) &&
         lower_fail_shapes(f, failure, owners.values, owners.count - 1, 1) &&
-        lower_recovery_role(f, normal, f->source->blocks[b].frontier) &&
+        /* The registration belongs to the final branch. A failed retain
+         * while preparing its arguments still precedes that registration. */
+        lower_recovery_role(f, edge == UINT32_MAX && lower_term(c, f->source, b)->op == XR_XIR_CLEANUP_REGISTER ?
+            *block : normal, f->source->blocks[b].frontier) &&
         lower_copy_retire(f, b, edge, failure, &owners, term->op == XR_LIR_RET);
     if (good) {
         XrLirSource source = lower_source(c);

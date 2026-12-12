@@ -50,6 +50,7 @@ static XrRbcStatus xr_rbc_nullable_step(const XrRbcModule *module, XrRbcStack *s
         if (identity) {
             int64_t value;
             bytes[0] = xrt_os_identity(access.slot, source, &value);
+            if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
             memcpy(bytes + payload.alignment, &value, sizeof(value));
             return XR_RBC_OK;
         }
@@ -57,6 +58,7 @@ static XrRbcStatus xr_rbc_nullable_step(const XrRbcModule *module, XrRbcStack *s
             const uint64_t bits = xr_rbc_aggregate_scalar(stack, frame, access.result)->bits;
             int64_t code = 0;
             bytes[0] = xrt_native_process_try_wait(xr_rbc_signed(bits), &code, source);
+            if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
             memcpy(bytes + payload.alignment, &code, sizeof(code));
             return XR_RBC_OK;
         }

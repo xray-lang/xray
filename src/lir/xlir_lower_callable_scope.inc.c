@@ -246,7 +246,7 @@ static bool lower_lexical_bind(LowerFunction *f, uint32_t b, const XirLexicalEve
         lower_type(f->owner, local ? binding->logical : binding->physical),
         .operands=operands, .operand_count=2, .bits=binding->order, .source=lower_source(f->owner)};
     if (!lower_build(f->owner, xr_lir_emit_value(f->owner->module, f->blocks[b], &bind, &retained))) return false;
-    if (cell && !lower_fail_runtime(f, b)) return false;
+    if (!lower_fail_runtime(f, b)) return false;
     if (local) { f->current[state] = retained; return true; }
     uint32_t previous = lexical->value_scopes[event->value];
     /* A borrowed formal or a wider binding remains the canonical SSA carrier.

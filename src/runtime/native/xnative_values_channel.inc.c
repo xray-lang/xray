@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  */
-/* Records a storage failure in exec; only the public entry leaves. */
+/* Records a storage failure in exec for the caller's status edge. */
 static XrtStatus native_channel_status(XrtExec *exec, XrtManagedStatus status, uint32_t source_id) {
     return status == XRT_MANAGED_OK ? XRT_STATUS_OK : xrt_fail_managed(exec, status, source_id);
 }
@@ -116,35 +116,31 @@ XRAY_API uint32_t xrt_native_channel_i64_try_send(XrtManagedHeader *sender, int6
     XrtExec *exec = xrt_exec_current();
     XrtChannelResult result = XRT_CHANNEL_SENT;
     const XrtValuePlan *plan = xrt_channel_endpoint_i64_plan(sender, XRT_VALUE_SENDER_I64);
-    (void)native_channel_status(exec, xrt_channel_try_send(sender, plan, &value, &result), source_id);
-    xrt_exec_bridge(exec);
+    if (native_channel_status(exec, xrt_channel_try_send(sender, plan, &value, &result), source_id) != XRT_STATUS_OK)
+        return 0;
     return native_channel_send_tag(result);
 }
 
 XRAY_API uint32_t xrt_native_channel_i64_try_recv(XrtManagedHeader *receiver, int64_t *value, uint32_t source_id) {
     XrtExec *exec = xrt_exec_current();
-    uint32_t tag = native_channel_try_recv(exec, receiver,
+    return native_channel_try_recv(exec, receiver,
         xrt_channel_endpoint_i64_plan(receiver, XRT_VALUE_RECEIVER_I64), value, source_id);
-    xrt_exec_bridge(exec);
-    return tag;
 }
 
 XRAY_API uint32_t xrt_native_channel_string_try_send(XrtManagedHeader *sender, XrtManagedHeader *value, uint32_t source_id) {
     XRT_PROVEN(xrt_backing_string_matches(value), "a string channel sends only managed strings");
     XrtExec *exec = xrt_exec_current();
     XrtChannelResult result = XRT_CHANNEL_SENT;
-    (void)native_channel_status(exec, xrt_channel_try_send_string(sender, value, &result), source_id);
-    xrt_exec_bridge(exec);
+    if (native_channel_status(exec, xrt_channel_try_send_string(sender, value, &result), source_id) != XRT_STATUS_OK)
+        return 0;
     return native_channel_send_tag(result);
 }
 
 XRAY_API uint32_t xrt_native_channel_string_try_recv(XrtManagedHeader *receiver, XrtManagedHeader **empty, uint32_t source_id) {
     XRT_PROVEN(empty && !*empty, "a string receive lands in an empty owner");
     XrtExec *exec = xrt_exec_current();
-    uint32_t tag = native_channel_try_recv(exec, receiver,
+    return native_channel_try_recv(exec, receiver,
         xrt_channel_endpoint_string_plan(receiver, XRT_VALUE_RECEIVER_STRING), empty, source_id);
-    xrt_exec_bridge(exec);
-    return tag;
 }
 
 XRAY_API uint32_t xrt_native_channel_array_u8_try_send(XrtManagedHeader *sender, XrtManagedHeader *value,
@@ -153,8 +149,8 @@ XRAY_API uint32_t xrt_native_channel_array_u8_try_send(XrtManagedHeader *sender,
     XrtExec *exec = xrt_exec_current();
     XrtChannelResult result = XRT_CHANNEL_SENT;
     const XrtValuePlan *element = xrt_channel_endpoint_plan(sender, XRT_VALUE_SENDER_ARRAY_U8);
-    (void)native_channel_status(exec, xrt_channel_try_send(sender, element, &value, &result), source);
-    xrt_exec_bridge(exec);
+    if (native_channel_status(exec, xrt_channel_try_send(sender, element, &value, &result), source) != XRT_STATUS_OK)
+        return 0;
     return native_channel_send_tag(result);
 }
 
@@ -162,10 +158,8 @@ XRAY_API uint32_t xrt_native_channel_array_u8_try_recv(XrtManagedHeader *receive
     uint32_t source) {
     XRT_PROVEN(empty && !*empty, "a byte receive lands in an empty owner");
     XrtExec *exec = xrt_exec_current();
-    uint32_t tag = native_channel_try_recv(exec, receiver,
+    return native_channel_try_recv(exec, receiver,
         xrt_channel_endpoint_plan(receiver, XRT_VALUE_RECEIVER_ARRAY_U8), empty, source);
-    xrt_exec_bridge(exec);
-    return tag;
 }
 
 XRAY_API int64_t xrt_native_channel_capacity(XrtManagedHeader *endpoint, uint32_t source_id) {

@@ -37,6 +37,9 @@ typedef struct XrLirCopyPlan {
      * instructions continue in the same receiving block. keep_block must drop
      * that successor and the failure landing. */
     bool (*fuse)(void *, uint32_t block);
+    /* A retirement-only parameter and its explicit edge argument are
+     * removed together. The projection must also remove its final drop. */
+    bool (*omit_parameter)(void *, uint32_t parameter);
 } XrLirCopyPlan;
 
 /* Emits one non-terminal instruction into the receiving block. Operands are

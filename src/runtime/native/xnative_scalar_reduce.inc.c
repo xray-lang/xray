@@ -7,29 +7,20 @@
  * xnative_scalar_reduce.inc.c - Exact native callbacks for range and Plan reduction
  */
 
-static void native_reduce_check(bool callbacks_valid, int64_t start, int64_t count, uint32_t source) {
-    XRT_PROVEN(callbacks_valid && count >= 0, "a reduction has its callbacks and a counted range");
-    (void)callbacks_valid;
-    if (count && start > INT64_MAX - (count - 1)) xrt_native_managed_failure(XRT_MANAGED_OVERFLOW, source);
-}
-
 static int64_t native_reduce_words(const XrtBatchWordReduce *request, uint32_t source) {
     XrtExecutionFailure failure = {0};
     int64_t result = 0;
     XrtManagedStatus status = xrt_sched_reduce_word(xrt_execution_tasks(), request, &result, &failure);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    if (failure.kind) xrt_execution_rethrow_take(&failure);
-    return result;
+    return xrt_execution_batch_end(status, &failure, source) ? result : 0;
 }
 
 static int64_t native_plan_reduce_words(const XrtPlanWordReduce *request, uint32_t source) {
     XrtExecutionFailure failure = {0};
     int64_t disposition = 0, result = 0;
     XrtManagedStatus status = xrt_sched_plan_reduce_word(xrt_execution_tasks(), request, &disposition, &result, &failure);
-    if (failure.kind) xrt_execution_rethrow_take(&failure);
+    if (!xrt_execution_batch_end(status, &failure, source)) return 0;
     /* The library checks the Plan is ready before it reduces through it. */
-    XRT_PROVEN(status != XRT_MANAGED_OK || !disposition, "a reduced Plan dispatch finds its Plan ready");
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    XRT_PROVEN(!disposition, "a reduced Plan dispatch finds its Plan ready");
     return result;
 }
 
@@ -83,7 +74,7 @@ static int64_t native_reduce_combine_##tag(void *context, int64_t left, int64_t 
 XRAY_API scalar xrt_native_parallel_reduce_##tag(int64_t start, int64_t count, int64_t workers, \
     scalar initial, scalar (*body)(uintptr_t, int64_t), uintptr_t body_environment, \
     scalar (*combine)(uintptr_t, scalar, scalar), uintptr_t combine_environment, uint32_t source) { \
-    native_reduce_check(body && combine, start, count, source); \
+    if (!native_parallel_range_check(body && combine, start, count, source)) return 0; \
     XrtNativeReduce_##tag native = {start, {.range=body}, combine, body_environment, combine_environment}; \
     const XrtBatchWordReduce request = {.count=(uint64_t)count, .grain=128, .requested=workers, \
         .initial=native_reduce_pack_##tag(initial), .lane=native_reduce_lane_##tag, \
@@ -94,8 +85,9 @@ XRAY_API scalar xrt_native_parallel_plan_reduce_##tag(const XrtNativeClassField 
     uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers, scalar initial, \
     scalar (*body)(uintptr_t, int64_t, int64_t), uintptr_t body_environment, \
     scalar (*combine)(uintptr_t, scalar, scalar), uintptr_t combine_environment, uint32_t source) { \
-    native_reduce_check(body && combine, start, count, source); \
-    const XrtClassFieldAccess field = native_class_field(lifecycle, source); \
+    XrtClassFieldAccess field = {0}; \
+    if (!native_parallel_range_check(body && combine, start, count, source) || \
+        !native_plan_field(lifecycle, &field, source)) return 0; \
     XrtNativeReduce_##tag native = {start, {.plan=body}, combine, body_environment, combine_environment}; \
     const XrtPlanWordReduce request = { \
         .dispatch={.instance=field.instance, .plan=field.plan, .lifecycle_field=lifecycle->field, \

@@ -145,6 +145,7 @@ static void invalid_map_lane(void *context, uint32_t lane, int64_t start,
 
 static void parallel_map(void *context) {
     (void)context;
+    xrt_exec_current()->recovery = 1;
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 2;
     scheduler->cpu_limit = NULL;
@@ -157,8 +158,11 @@ static void parallel_map(void *context) {
 
     MapProbe probe = {.frame = frame, .fail = true};
     XrtExecutionFailure failure = {0};
-    CHECK(!xrt_execution_task_guard(exercise_map, &probe, &failure));
-    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
+    exercise_map(&probe);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_PANIC);
+    xrt_exec_take(xrt_exec_current(), &failure);
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421 &&
+        failure.detail.panic.source_id == 1);
     xrt_execution_failure_drop(&failure);
     XrtManagedHeader *owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && !owner);
@@ -257,8 +261,11 @@ static void parallel_map_string(void *context) {
     atomic_store(&probe.arrived, 0);
     probe.fail = true;
     XrtExecutionFailure failure = {0};
-    CHECK(!xrt_execution_task_guard(exercise_string_map, &probe, &failure));
-    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
+    exercise_string_map(&probe);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_PANIC);
+    xrt_exec_take(xrt_exec_current(), &failure);
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421 &&
+        failure.detail.panic.source_id == 1);
     xrt_execution_failure_drop(&failure);
     owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && !owner);
@@ -382,6 +389,15 @@ static void parallel_reduce(void *context) {
     CHECK(xrt_native_parallel_reduce_i64(INT64_MAX, 1, 4, 0, reduction_item, (uintptr_t)&bias,
         reduction_add, (uintptr_t)&combines, 1) == INT64_MAX);
     CHECK(atomic_load(&combines) == 385);
+}
+
+static void parallel_reduce_overflow(void *context) {
+    (void)context;
+    int64_t bias = 0;
+    atomic_uint combines = 0;
+    CHECK(xrt_native_parallel_reduce_i64(INT64_MAX, 2, 4, 0, reduction_item, (uintptr_t)&bias,
+        reduction_add, (uintptr_t)&combines, 1) == 0);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_FATAL && !atomic_load(&combines));
 }
 
 typedef struct MapIntoProbe {
@@ -1000,6 +1016,8 @@ static void discard_queue(void *context) {
 typedef struct RootDeadlockProbe {
     XrtTaskPark park;
     bool revoked, dropped;
+    bool cleanup;
+    XrtManagedHeader *retained;
 } RootDeadlockProbe;
 
 static bool deadlocked_root_revoke(void *context) {
@@ -1028,6 +1046,15 @@ static void deadlocked_root_drop(void *context) {
 static void deadlocked_root(void *context) {
     RootDeadlockProbe *probe = context;
     XrtScheduler *s = xrt_execution_tasks();
+    if (probe->cleanup) {
+        XrtExec *exec = xrt_exec_current();
+        exec->recovery = 1;
+        XrtManagedHeader *text = complete_string(NULL, 0).string;
+        CHECK(xrt_managed_retain(text));
+        probe->retained = text;
+        CHECK(xrt_fail_message_take(exec, &text, 445, 1) == XRT_STATUS_PANIC && !text);
+        CHECK(xrt_unwind_begin(exec) && exec->unwinding);
+    }
     CHECK(xrt_sched_park(s, deadlocked_root_revoke, probe, &probe->park) == XRT_MANAGED_OK);
     xrt_native_task_root_unpin();
     XrtTaskStep step = {.wait_for=XRT_TASK_PARKED,.resume=deadlocked_root_resume,.frame=probe,
@@ -2080,6 +2107,10 @@ int main(int argc,char **argv) {
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,parallel_batch,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,parallel_reduce_overflow,NULL)==XRT_EXECUTION_FAILURE);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OVERFLOW &&
+        failure.detail.value.source_id == 1);
+    xrt_execution_failure_drop(&failure);
     XrtValueRoot map_owner = {0};
     CHECK(xrt_run_embedded_owned(locations,&failure,parallel_map,NULL,&map_owner)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&map_owner));
@@ -2183,6 +2214,16 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded_owned(locations,&failure,deadlocked_root,&deadlock,&deadlock_root)==XRT_EXECUTION_FAILURE);
     CHECK(failure.kind == XRT_FAILURE_DEADLOCK && deadlock.revoked && deadlock.dropped);
     CHECK(xrt_value_root_empty(&deadlock_root));
+    xrt_execution_failure_drop(&failure);
+    /* The adopted root never resumes. Its record gives up the parked
+     * panic's String owner even when disposal interrupts the cleanup. */
+    RootDeadlockProbe abandoned = {.cleanup=true};
+    XrtValueRoot abandoned_root = {0};
+    CHECK(xrt_run_embedded_owned(locations,&failure,deadlocked_root,&abandoned,&abandoned_root)==XRT_EXECUTION_FAILURE);
+    CHECK(failure.kind == XRT_FAILURE_DEADLOCK && abandoned.revoked && abandoned.dropped);
+    CHECK(abandoned.retained && atomic_load_explicit(&abandoned.retained->references, memory_order_relaxed) == 1);
+    xrt_managed_drop(abandoned.retained);
+    CHECK(xrt_value_root_empty(&abandoned_root));
     xrt_execution_failure_drop(&failure);
     CHECK(xrt_run_embedded(locations,&failure,yield_queued_root,NULL)==XRT_EXECUTION_COMPLETED);
     XrtValueRoot yielding_root = {0};

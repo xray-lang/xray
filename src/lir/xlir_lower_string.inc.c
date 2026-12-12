@@ -130,6 +130,21 @@ static bool lower_string_append(LowerFunction *f, uint32_t b, uint32_t i, bool *
         *made = (XrLirValue){0};
         return true;
     }
+    if (promoted && lower_task_recovered(f)) {
+        /* A private binding can stay held through the edit. A failed edit
+         * keeps that same owner for its landing, never a partial result. */
+        XrLirValue left = arguments[0];
+        XrLirInstruction hold = {.op=XR_LIR_STRING_HOLD,.type=XR_LIR_STRING,.bits=1,
+            .operands=&left,.operand_count=1,.source=call.source};
+        XrLirInstruction append = {.op=XR_LIR_STRING_HELD_APPEND,.type=XR_LIR_UNIT,
+            .operands=arguments,.operand_count=2,.source=call.source};
+        XrLirInstruction unhold = {.op=XR_LIR_STRING_UNHOLD,.type=XR_LIR_STRING,
+            .operands=arguments,.operand_count=1,.source=call.source};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &hold, arguments)) &&
+            lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &append)) &&
+            lower_fail_runtime_forward(f, b, arguments, 1) &&
+            lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &unhold, &f->current[cell]));
+    }
     return lower_build(c, promoted ?
         xr_lir_emit_value(c->module, f->blocks[b], &call, &f->current[cell]) :
         xr_lir_emit_effect(c->module, f->blocks[b], &call));

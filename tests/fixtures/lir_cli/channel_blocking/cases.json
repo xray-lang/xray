@@ -1,4 +1,10 @@
 {
+  "recovered_capacity": {
+    "exit": 0,
+    "stdout": "retired -1\nlower 430\nretired 4294967296\nupper 430\n42\nretired 1\n",
+    "stderr": ""
+  },
+  "recovered_defer_close_endpoint": {"exit": 0, "stdout": "drain\nsender closed\nwatch cancelled\nreceiver closed\ncannot send on a closed channel\npanic cleanup closed\n", "stderr": ""},
   "byte_array_receive": {"exit": 0, "stdout": "37\n255\n127\n42\n-1\n", "stderr": ""},
   "byte_array_receive_cancel": {"exit": 1, "stdout": "3\n", "stderr": "[Uncaught Cancellation] at {source}:20:5-20:5\n", "set_env": {"XRAY_WORKERS": "1"}},
   "byte_array_receive_guard_refused": {"lowering_error": ":5:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"},

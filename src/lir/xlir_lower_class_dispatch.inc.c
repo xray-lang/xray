@@ -8,7 +8,7 @@ static bool lower_class_dispatch_return(Lower *c, XrLirBlock block, XrLirValue *
         XrLirInstruction adopt = {.op=XR_LIR_CLASS_ADOPT,.type=expected,.operands=&receiver,
             .operand_count=1,.source=source};
         if (!lower_build(c, xr_lir_emit_value(c->module, block, &adopt, &arguments[0])) ||
-            !lower_synthetic_status_projected(c, dispatch, &block, expected, &arguments[0], source, NULL)) return false;
+            !lower_synthetic_status_projected(c, dispatch, &block, expected, &arguments[0], source, NULL, 0)) return false;
     }
     XrLirInstruction call = {.op=XR_LIR_CALL,.type=result,.callee=callee,.operands=arguments,
         .operand_count=count + lower_hidden_state(c,target),.source=source};
@@ -17,7 +17,7 @@ static bool lower_class_dispatch_return(Lower *c, XrLirBlock block, XrLirValue *
     /* Dispatch borrows its formals. Only a successfully adopted receiver
      * needs retiring on both outcomes of the selected method. */
     if (good) good = lower_synthetic_status_projected(c, dispatch, &block, result, &returned, source,
-        actual == expected ? NULL : &arguments[0]);
+        arguments, actual != expected);
     if (good && actual != expected) {
         XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&arguments[0],
             .operand_count=1,.source=source};

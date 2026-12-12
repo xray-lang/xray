@@ -28,6 +28,9 @@ typedef enum HoldMode {
     HOLD_PUSH_ELEMENT,      /* a push stores the wrong element type */
     HOLD_STRING_ELEMENT,    /* String elements are not holdable */
     HOLD_SHARED_WRITE,      /* a push reaches a hold that did not make the owner unique */
+    HOLD_NORMAL_DISCARD,    /* the ordinary loop exit pretends to be a failure */
+    HOLD_DOUBLE_DISCARD,    /* a landing retires the same owner twice */
+    HOLD_AFTER_DISCARD,     /* a landing reads the view after retirement */
     HOLD_MODE_COUNT
 } HoldMode;
 
@@ -104,7 +107,33 @@ static XrLirStatus hold_build(HoldMode mode, XrLirModule **output, char reason[1
     XrLirValue at[] = {tail[0], number(&h, done, XR_LIR_I64, 0)};
     XrLirValue first = value(&h, done, (XrLirInstruction){.op=XR_LIR_ARRAY_HELD_GET,.type=XR_LIR_I64,
         .operands=at,.operand_count=2});
-    if (mode == HOLD_DROP_ALIAS) {
+    if (mode == HOLD_DOUBLE_DISCARD || mode == HOLD_AFTER_DISCARD) {
+        XrLirValue read = value(&h, done, (XrLirInstruction){.op=XR_LIR_FAIL_STATUS,.type=XR_LIR_U8});
+        XrLirValue passed[2];
+        XrLirBlock normal = block(&h, element, true, passed, 1);
+        XrLirType types[] = {XR_LIR_U8, XR_LIR_ARRAY};
+        XrLirBlock failure = {0};
+        XrLirValue status, view;
+        OK(xr_lir_add_block(h.m, h.f, types, 2, &failure));
+        OK(xr_lir_block_parameter(h.m, failure, 0, &status));
+        OK(xr_lir_block_parameter(h.m, failure, 1, &view));
+        OK(xr_lir_set_array_shape(h.m, view, &(XrLirArrayShape){element}));
+        OK(xr_lir_set_held(h.m, view));
+        OK(xr_lir_set_terminator(h.m, done, &(XrLirInstruction){.op=XR_LIR_FAIL_BR,.type=XR_LIR_UNIT,
+            .operands=&read,.operand_count=1,.edge_count=2,.edges={{normal,tail,1},{failure,tail,1}}}));
+        XrLirInstruction discard = {.op=XR_LIR_ARRAY_HELD_DROP,.type=XR_LIR_UNIT,.operands=&view,.operand_count=1};
+        effect(&h, failure, discard);
+        if (mode == HOLD_DOUBLE_DISCARD) effect(&h, failure, discard);
+        else (void)value(&h, failure, (XrLirInstruction){.op=XR_LIR_ARRAY_HELD_LEN,.type=XR_LIR_I64,
+            .operands=&view,.operand_count=1});
+        OK(xr_lir_set_terminator(h.m, failure, &(XrLirInstruction){.op=XR_LIR_FAIL_RETURN,.type=XR_LIR_UNIT,
+            .operands=&status,.operand_count=1}));
+        done = normal;
+        tail[0] = passed[0];
+    }
+    if (mode == HOLD_NORMAL_DISCARD) {
+        effect(&h, done, (XrLirInstruction){.op=XR_LIR_ARRAY_HELD_DROP,.type=XR_LIR_UNIT,.operands=tail,.operand_count=1});
+    } else if (mode == HOLD_DROP_ALIAS) {
         effect(&h, done, (XrLirInstruction){.op=XR_LIR_ARRAY_DROP,.type=XR_LIR_UNIT,.operands=tail,.operand_count=1});
     } else if (mode != HOLD_MISSING_UNHOLD) {
         XrLirValue owner = value(&h, done, (XrLirInstruction){.op=mode == HOLD_TWICE ? XR_LIR_ARRAY_HOLD :
@@ -133,6 +162,7 @@ typedef enum TextMode {
     TEXT_HELD_SUFFIX,      /* the suffix is the held chain itself */
     TEXT_HELD_READ,        /* a synchronous String read borrows the held owner */
     TEXT_HELD_COPY,        /* a copy makes a second owner of the held String */
+    TEXT_NORMAL_DISCARD,   /* an ordinary exit cannot discard a held view */
     TEXT_MODE_COUNT
 } TextMode;
 
@@ -189,9 +219,13 @@ static XrLirStatus text_build(TextMode mode, XrLirModule **output, char reason[1
 
     XrLirValue length = value(&h, done, (XrLirInstruction){.op=XR_LIR_STRING_HELD_LEN,.type=XR_LIR_I64,
         .operands=tail,.operand_count=1});
-    XrLirValue unheld = value(&h, done, (XrLirInstruction){.op=XR_LIR_STRING_UNHOLD,.type=XR_LIR_STRING,
-        .operands=tail,.operand_count=1});
-    effect(&h, done, (XrLirInstruction){.op=XR_LIR_STRING_DROP,.type=XR_LIR_UNIT,.operands=&unheld,.operand_count=1});
+    if (mode == TEXT_NORMAL_DISCARD) {
+        effect(&h, done, (XrLirInstruction){.op=XR_LIR_STRING_HELD_DROP,.type=XR_LIR_UNIT,.operands=tail,.operand_count=1});
+    } else {
+        XrLirValue unheld = value(&h, done, (XrLirInstruction){.op=XR_LIR_STRING_UNHOLD,.type=XR_LIR_STRING,
+            .operands=tail,.operand_count=1});
+        effect(&h, done, (XrLirInstruction){.op=XR_LIR_STRING_DROP,.type=XR_LIR_UNIT,.operands=&unheld,.operand_count=1});
+    }
     if (h.emit == XR_LIR_OK)
         h.emit = xr_lir_set_terminator(h.m, done, &(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,
             .operands=&length,.operand_count=1});
@@ -236,6 +270,9 @@ int main(void) {
         [HOLD_MISSING_UNHOLD] = "Managed owner requires release or result transfer",
         [HOLD_PUSH_ELEMENT] = "construction refused",
         [HOLD_STRING_ELEMENT] = "construction refused",
+        [HOLD_NORMAL_DISCARD] = "held Array discard requires a failure edge owner",
+        [HOLD_DOUBLE_DISCARD] = "Managed use follows release or precedes ownership",
+        [HOLD_AFTER_DISCARD] = "Managed use follows release or precedes ownership",
         [HOLD_SHARED_WRITE] = "held Array write without a unique hold"};
     for (HoldMode mode = HOLD_DROP_ALIAS; mode < HOLD_MODE_COUNT; ++mode) {
         XrLirModule *rejected = NULL;
@@ -261,6 +298,7 @@ int main(void) {
     static const char *const text_reasons[TEXT_MODE_COUNT] = {
         [TEXT_READ_ONLY_HOLD] = "held String append without an appending hold",
         [TEXT_HELD_SUFFIX] = "held Array has an alias outside its chain",
+        [TEXT_NORMAL_DISCARD] = "held String discard requires a failure edge owner",
         [TEXT_HELD_COPY] = "held Array has an alias outside its chain"};
     XrLirModule *reading = NULL;
     OK(text_build(TEXT_HELD_READ, &reading, reason));

@@ -147,7 +147,7 @@ XR_FUNC XrtHostLinkResult xrt_host_link_text_publish(const XrtManagedHeader *pat
         xrt_managed_drop(made);
 #if defined(XR_OS_WINDOWS)
         if (request.cancelled.kind == XRT_TASK_CANCELLED)
-            xrt_native_task_check_result(request.cancelled, source_id);
+            (void)xrt_native_task_result_status(request.cancelled, source_id);
 #endif
         return result;
     }

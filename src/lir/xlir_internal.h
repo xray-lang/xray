@@ -191,6 +191,12 @@ struct XrLirModule {
     XrLirSliceFacts *slice_facts;
 };
 
+/* These body operations report failure to the task group and immediately
+ * transfer to its join. No endpoint result exists on the abrupt path. */
+static inline bool xr_lir_scope_channel_point(const XrLirInstructionView *v) {
+    return v->op == XR_LIR_CHANNEL_SEND || (v->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(v->type));
+}
+
 /* The task group block B of FUNCTION runs inside, or 0. A verified
  * frontier's registering branch identifies its private capability; the
  * normal cleanup successor shares the role, but has already consumed it. */
@@ -214,6 +220,7 @@ static inline uint32_t xr_lir_internal_block_group(const XrLirModule *m, uint32_
 
 /* Only the source Lower or a verified rebuild supplies this static role and
  * the actual SSA captures from its registration point. */
+XR_FUNC bool xr_lir_internal_pipe_closer(const XrLirFunctionData *);
 XR_FUNC XrLirStatus xr_lir_internal_cleanup_block(XrLirModule *, XrLirBlock, uint32_t frontier,
     uint32_t registration, const XrLirValue *captures, uint32_t count);
 
@@ -641,28 +648,72 @@ static inline bool xr_lir_byte_array_cell(const XrLirValueData *value) {
 static inline bool xr_lir_channel_blocking_status(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR;
 }
+/* These external scalar queries report a host or cancellation failure in
+ * the execution context. They have no Xray body to supply a status entry. */
+static inline bool xr_lir_external_query_status(XrLirExternKind kind) {
+    return (kind >= XR_LIR_EXTERN_CLOCK_REALTIME && kind <= XR_LIR_EXTERN_UTC_OFFSET_AT) ||
+        kind == XR_LIR_EXTERN_OS_TOTAL_MEMORY || kind == XR_LIR_EXTERN_OS_FREE_MEMORY ||
+        kind == XR_LIR_EXTERN_OS_PPID || kind == XR_LIR_EXTERN_OS_UPTIME;
+}
+static inline bool xr_lir_internal_class_edit_status(XrLirOp op) {
+    return op == XR_LIR_CLASS_SCALAR_WRITE || op == XR_LIR_CLASS_REFERENCE_CLEAR ||
+        op == XR_LIR_CLASS_STRING_WRITE || op == XR_LIR_CLASS_ARRAY_WRITE ||
+        op == XR_LIR_CLASS_ARRAY_SHIFT_I64 || op == XR_LIR_CLASS_ARRAY_PUSH || op == XR_LIR_CLASS_ARRAY_SET ||
+        op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES || op == XR_LIR_CLASS_ATOMIC_I64_RMW;
+}
 static inline bool xr_lir_internal_status_point(XrLirOp op) {
+    if (xr_lir_internal_class_edit_status(op)) return true;
     switch (op) {
+    case XR_LIR_BUFFER_ALLOC: case XR_LIR_BUFFER_LENGTH: case XR_LIR_BUFFER_BORROW_PTR:
+    case XR_LIR_BUFFER_RESIZE: case XR_LIR_BUFFER_PTR_OFFSET: case XR_LIR_BUFFER_PTR_READONLY:
+    case XR_LIR_BUFFER_PTR_LOAD: case XR_LIR_BUFFER_PTR_STORE:
+    case XR_LIR_BUFFER_PTR_COPY: case XR_LIR_BUFFER_PTR_MOVE:
+        return true;
     case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_REPLACE: case XR_LIR_STRING_SLICE:
     case XR_LIR_STRING_I64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_F64:
     case XR_LIR_STRING_INDEX_OF: case XR_LIR_STRING_ORDER: case XR_LIR_STRING_LAST_INDEX_OF:
     case XR_LIR_STRING_TEST:
+    case XR_LIR_RUNE_FROM_I64: case XR_LIR_RUNE_IS_WHITESPACE: case XR_LIR_STRING_RUNES:
     case XR_LIR_FTOI: case XR_LIR_FIXED_ARRAY_GET: case XR_LIR_FIXED_ARRAY_UPDATE:
     case XR_LIR_HOST_OPTIONAL_STRING_QUERY: case XR_LIR_CLASS_ADOPT:
     case XR_LIR_NET_SOCKET_FD: case XR_LIR_NET_CONN_CLOSE: case XR_LIR_NET_LISTENER_CLOSE:
     case XR_LIR_NET_UDP_PEER_HOST: case XR_LIR_NET_UDP_PEER_PORT:
     case XR_LIR_NET_UDP_BIND: case XR_LIR_NET_UDP_MULTICAST_BIND:
+    case XR_LIR_NET_TCP_READ_OWNED: case XR_LIR_NET_STREAM_READ_OWNED: case XR_LIR_NET_TLS_READ_OWNED:
     case XR_LIR_NET_RESOLVE: case XR_LIR_NET_READ_INTO: case XR_LIR_NET_UDP_SEND:
     case XR_LIR_NET_CONNECT: case XR_LIR_NET_ACCEPT: case XR_LIR_NET_LISTEN: case XR_LIR_NET_WRITE:
     case XR_LIR_NET_CONN_CODE: case XR_LIR_NET_LISTENER_CODE: case XR_LIR_NET_SOCKET_ERRNO:
     case XR_LIR_NET_LISTENER_PORT: case XR_LIR_NET_CONN_SHUTDOWN: case XR_LIR_NET_CONN_IS_TLS:
     case XR_LIR_NET_ACCEPT_DEADLINE: case XR_LIR_NET_CONN_SET_DEADLINE:
-    case XR_LIR_GO: case XR_LIR_TASK_POLL:
+    case XR_LIR_GO: case XR_LIR_TASK_POLL: case XR_LIR_TASK_YIELD:
+    case XR_LIR_THREAD_JOIN: case XR_LIR_THREAD_DONE:
+    case XR_LIR_TASK_TIMEOUT_I64: case XR_LIR_TASK_TIMEOUT_ERROR: case XR_LIR_TASK_TIMEOUT_UNIT:
+    case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_CONTEXT_SPREAD:
     case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
+    case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
+    case XR_LIR_CHANNEL_NEW: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV:
     case XR_LIR_ASSERT_CONDITION: case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_MAP:
+    case XR_LIR_PARALLEL_MAP_INTO: case XR_LIR_PARALLEL_REDUCE: case XR_LIR_PARALLEL_PLAN_LIMIT:
+    case XR_LIR_PARALLEL_PLAN_RANGE: case XR_LIR_PARALLEL_PLAN_REDUCE:
+    case XR_LIR_PARALLEL_PLAN_MAP: case XR_LIR_PARALLEL_PLAN_MAP_INTO:
     case XR_LIR_STATE_READ: case XR_LIR_STATE_WRITE: case XR_LIR_STATE_INITIALIZE: case XR_LIR_STATE_CONSTRUCT:
     case XR_LIR_STATE_PUBLISH: case XR_LIR_STATE_GROUP_INITIALIZE: case XR_LIR_SLEEP:
-    case XR_LIR_GUARDED_UNIT_CALL: case XR_LIR_HOST_ONCE_ACQUIRE: case XR_LIR_TASK_CHECK_CANCELLED:
+    case XR_LIR_CLASS_I64_REF_CALL: case XR_LIR_CLASS_REF_STATE:
+    case XR_LIR_PROTECTED_SLOT_NEW: case XR_LIR_PROTECTED_SLOT_READ: case XR_LIR_PROTECTED_I64_CALL:
+    case XR_LIR_GUARDED_CLASS_SLOT_READ: case XR_LIR_GUARDED_CLASS_SLOT_WRITE:
+    case XR_LIR_GUARDED_UNIT_CALL: case XR_LIR_GUARDED_I64_CALL:
+    case XR_LIR_HOST_FILE_OPEN_WRITE: case XR_LIR_HOST_PATH_CLASS: case XR_LIR_HOST_FILE_READ:
+    case XR_LIR_HOST_FILE_WRITE: case XR_LIR_HOST_FILE_CLOSE:
+    case XR_LIR_HOST_PATH_BOOL: case XR_LIR_HOST_CHDIR: case XR_LIR_HOST_CHMOD:
+    case XR_LIR_HOST_ENVIRONMENT_EDIT: case XR_LIR_HOST_ENVIRONMENT_SNAPSHOT: case XR_LIR_HOST_STRING_QUERY:
+    case XR_LIR_HOST_TEXT_RESULT: case XR_LIR_HOST_DIRECTORY:
+    case XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE: case XR_LIR_HOST_DIRECTORY_CLEANUP_POLL:
+    case XR_LIR_HOST_PROCESS_SPAWN: case XR_LIR_HOST_EXEC_SHELL_SPAWN: case XR_LIR_HOST_PROCESS_TRY_WAIT:
+    case XR_LIR_HOST_PIPE_OPEN: case XR_LIR_HOST_PIPE_CLOSE:
+    case XR_LIR_HOST_PIPE_READ: case XR_LIR_HOST_PIPE_WRITE:
+    case XR_LIR_HOST_PROCESS_EXIT: case XR_LIR_HOST_PROCESS_SIGNAL:
+    case XR_LIR_HOST_IDENTITY_QUERY: case XR_LIR_HOST_LOAD_AVERAGE:
+    case XR_LIR_HOST_ONCE_GATE: case XR_LIR_HOST_ONCE_ACQUIRE: case XR_LIR_TASK_CHECK_CANCELLED:
     case XR_LIR_GENERATOR_YIELD: case XR_LIR_ITERATOR_HAS_NEXT: case XR_LIR_ITERATOR_NEXT: case XR_LIR_ITERATOR_NTH:
     case XR_LIR_CHANNEL_SELECT:
         return true;
@@ -673,6 +724,8 @@ static inline bool xr_lir_internal_status_point(XrLirOp op) {
 /* Whether an Array intrinsic or copy has a status form: one that records
  * its failure on the execution instead of leaving. */
 static inline bool xr_lir_internal_array_status(const XrLirModule *m, const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_ARRAY_HELD_GET || v->op == XR_LIR_ARRAY_HELD_PUSH || v->op == XR_LIR_ARRAY_HELD_SET)
+        return true;
     if (v->op == XR_LIR_ARRAY_RETAIN || v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE) return true;
     const XrLirArrayIntrinsic *shape =
         v->op == XR_LIR_CALL_INTRINSIC ? xr_lir_internal_array_intrinsic(m, v->intrinsic) : NULL;
@@ -695,16 +748,37 @@ static inline bool xr_lir_internal_array_status(const XrLirModule *m, const XrLi
     case XR_LIR_ARRAY_OP_WITH_CAPACITY: case XR_LIR_ARRAY_OP_REPEAT: case XR_LIR_ARRAY_OP_RESERVE:
     case XR_LIR_ARRAY_OP_APPEND_BYTES: case XR_LIR_ARRAY_OP_REPEAT_BYTES:
     case XR_LIR_ARRAY_OP_COPY_STRING_BYTES: case XR_LIR_ARRAY_OP_DISPLAY:
+    case XR_LIR_ARRAY_OP_RANDOM_BYTES: case XR_LIR_ARRAY_OP_TIMING_EQUAL:
         return true;
     default:
         return false;
     }
 }
+/* Copying to or from a physical Array Cell may fail to retain the
+ * backing. The constructor publishes its Cell only on success. */
+static inline bool xr_lir_internal_array_cell_status(const XrLirFunctionData *f, const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_CELL_NEW) return v->type == XR_LIR_ARRAY_CELL;
+    return (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) && v->operand_count &&
+        v->operands[0] && v->operands[0] <= f->value_count && f->values[v->operands[0] - 1].type == XR_LIR_ARRAY_CELL;
+}
 /* An escaping lexical Cell is an identity with a managed payload, distinct
  * from a local physical binding and from a caller's reference. */
 static inline bool xr_lir_internal_identity_status(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_CELL_NEW || v->op == XR_LIR_FUNCTION_BIND || v->op == XR_LIR_VALUE_RETAIN)
+    if (v->op == XR_LIR_FUNCTION_BIND) {
+        /* A formal callable, including a weakened alias, stays borrowed.
+         * An owned binding can fail while acquiring its reference. */
+        if (v->operand_count != 2 || xr_lir_cell_value_type(m, v->type, NULL)) return true;
+        uint32_t value = v->operands[1];
+        for (uint32_t i = 0; value && value <= f->value_count && i < f->value_count; ++i) {
+            if (f->values[value - 1].parameter && !f->values[value - 1].block) return false;
+            const XrLirInstructionView *def = xr_lir_internal_value_definition(f, value);
+            if (!def || def->op != XR_LIR_FUNCTION_WEAKEN || def->operand_count != 1) break;
+            value = def->operands[0];
+        }
+        return true;
+    }
+    if (v->op == XR_LIR_CELL_NEW || v->op == XR_LIR_VALUE_RETAIN)
         return xr_lir_cell_value_type(m, v->type, NULL);
     return (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) && v->operand_count &&
         v->operands[0] && v->operands[0] <= f->value_count &&
@@ -715,6 +789,9 @@ static inline bool xr_lir_internal_identity_status(const XrLirModule *m, const X
 XR_FUNC uint32_t xr_lir_internal_map_role(const XrLirModule *, const XrLirInstructionView *);
 static inline bool xr_lir_internal_map_status(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *v) {
+    /* Nominal JSON and record Maps are copied through their value home.
+     * A refused retain has the same physical failure as a built-in Map. */
+    if (v->op == XR_LIR_VALUE_RETAIN) return xr_lir_map_value_type(m, v->type) != 0;
     if (v->op == XR_LIR_CELL_NEW) return xr_lir_map_local_cell(m, v->type);
     if (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE)
         return v->operand_count && v->operands[0] && v->operands[0] <= f->value_count &&
@@ -736,6 +813,7 @@ static inline bool xr_lir_internal_set_status(const XrLirFunctionData *f, const 
  * binding. Forming a reference only borrows the binding metadata. */
 static inline bool xr_lir_internal_string_status(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_STRING_HELD_APPEND) return true;
     if (v->op == XR_LIR_CELL_NEW) return v->type == XR_LIR_STRING_CELL;
     if (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE)
         return v->operand_count && v->operands[0] && v->operands[0] <= f->value_count &&
@@ -754,12 +832,21 @@ static inline bool xr_lir_internal_string_status(const XrLirModule *m, const XrL
  * an unwrap of a Nullable that is not proved present. */
 static inline bool xr_lir_internal_status_instruction(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_SUM_NEW && v->operands) {
+        for (uint32_t a = 0; a < v->operand_count; ++a) {
+            uint32_t id = v->operands[a];
+            if (id && id <= f->value_count && f->values[id - 1].type == XR_LIR_RUNE) return true;
+        }
+    }
     return xr_lir_internal_status_point(v->op) || (v->op == XR_LIR_VALUE_RETAIN && v->type == XR_LIR_PANIC_INFO) ||
         (v->op == XR_LIR_NULLABLE_UNWRAP && v->bits != XR_LIR_UNWRAP_PRESENT) ||
+        (v->op == XR_LIR_CELL_NEW && xr_lir_class_ref_payload(m, v->type)) ||
         ((v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) && v->operand_count &&
-            v->operands[0] && v->operands[0] <= f->value_count && f->values[v->operands[0] - 1].type == XR_LIR_I64_REF) ||
+            v->operands[0] && v->operands[0] <= f->value_count &&
+            (f->values[v->operands[0] - 1].type == XR_LIR_I64_REF ||
+             xr_lir_class_ref_payload(m, f->values[v->operands[0] - 1].type))) ||
         xr_lir_display_point(m, v) || xr_lir_range_point(m, v) ||
-        xr_lir_internal_identity_status(m, f, v) ||
+        xr_lir_internal_identity_status(m, f, v) || xr_lir_internal_array_cell_status(f, v) ||
         xr_lir_internal_map_status(m, f, v) || xr_lir_internal_set_status(f, v) ||
         xr_lir_internal_array_status(m, v) || xr_lir_internal_string_status(m, f, v) ||
         (v->op == XR_LIR_CALL_INTRINSIC && xr_lir_internal_slice_intrinsic(m, v->intrinsic));

@@ -1,0 +1,27 @@
+import io
+import os
+import path
+
+fn rename() {
+    defer { print("paths retired") }
+    print(io.rename(path.from("must-stay"), path.from("must-not-exist\0suffix")))
+}
+
+fn checked() {
+    const key = "XRAY_TEST_RECOVERED_HOST_ENV"
+    assert(os.setenv(key, "retained"))
+    const snapshot = os.environ()
+    assert(os.unsetenv(key))
+    const before = os.getcwd()
+    try { print(io.chdir(path.from("directory\0ignored"))) }
+    catch panic (p) { print("chdir", p.code) }
+    try { print(io.chmod(path.from("file\0ignored"), 256)) }
+    catch panic (p) { print("chmod", p.code) }
+    try { print(io.mkdir(path.from("must-not-exist\0ignored"))) }
+    catch panic (p) { print("mkdir", p.code) }
+    try { rename() } catch panic (p) { print("rename", p.code) }
+    assert(os.getcwd() == before)
+    print(snapshot[key])
+}
+
+try { checked() } catch panic (p) { print("unexpected", p.code) }

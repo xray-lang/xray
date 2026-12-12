@@ -77,7 +77,7 @@ static void c_state_place_borrow(LirC *c, uint32_t value, uint32_t state_ref, ui
     c_state_check_value(c, state_ref, source);
     c_text(c, "    { XrtManagedStatus status = xrt_module_external_owner("); c_value(c, state_ref);
     c_format(c, ", 0, &xrl_array_binding%" PRIu32 ");\n", value);
-    c_array_require(c, source); c_text(c, "    }\n");
+    c_binding_require(c, source); c_text(c, "    }\n");
     c_format(c, "    v%" PRIu32 " = (XrtPlace){.external=&xrl_array_binding%" PRIu32
         ", .nulls=XRT_PLACE_NONNULL};\n", value, value);
 }
@@ -216,7 +216,7 @@ static void c_state_operation(LirC *c, const XrLirInstructionView *v, uint32_t s
     }
     if (group && v->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(v->type)) {
         uint32_t ref = v->operands[0];
-        c_format(c,"    { XrtExternalOwner binding; XrtModuleStatus status = XRT_MANAGED_ARGUMENT;\n"
+        c_format(c,"    { XrtExternalOwner binding; XrtModuleStatus status = XRT_MANAGED_UNINITIALIZED;\n"
             "      if (xrt_module_reference_ready(xrl_access%u.reference))\n"
             "          status = xrt_module_external_owner(v%u, 0, &binding);\n",ref,ref);
         c_format(c,"      if (status == XRT_MANAGED_OK) status = xrt_place_copy_replace("

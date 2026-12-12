@@ -1,0 +1,15 @@
+fn sample(wait: i64) {
+    const (tx, rx) = Channel<i64>(1)
+    try {
+        defer { print("send retired") }
+        tx.sendTimeout(42, wait)
+    } catch panic (p) { print("send", p.code) }
+    assert(tx.trySend(41) == SendResult.Sent)
+    try {
+        defer { print("receive retired") }
+        rx.recvTimeout(wait)
+    } catch panic (p) { print("receive", p.code) }
+    print(match (rx.tryRecv()) { Recv.Value { value: n } => n, _ => -1 })
+}
+sample(-1)
+sample(86400001)

@@ -325,12 +325,18 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         state->origin[slot]=worker ? worker->error_type : 0;
         return true;
     }
+    case XR_RBC_VALUE_ARRAY_HELD_DROP:
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE: {
         uint32_t view=access.window;
         if (view>=state->function->register_count || rbc_register_kind(state->function,view)!=XR_RBC_BITS)
             return false;
         uint8_t held=rbc_value_kind(state->module,code,access.source)==XRT_VALUE_ARRAY_U8 ? RBC_HELD_BYTE : RBC_HELD_WIDE;
         if (access.operation==XR_RBC_VALUE_ARRAY_HELD_WRITE) return state->state[view]==held;
+        if (access.operation==XR_RBC_VALUE_ARRAY_HELD_DROP) {
+            if (state->state[view]!=held || !rbc_value_flow_read(state,code,access.source,&incoming)) return false;
+            state->state[view]=RBC_EMPTY;
+            return true;
+        }
         if (!rbc_value_flow_read(state,code,access.source,&incoming) ||
             !rbc_value_flow_write(state,code,access.result,incoming)) return false;
         if (access.operation==XR_RBC_VALUE_ARRAY_UNHOLD) {
@@ -948,6 +954,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_F64_TRY_PARSE:
     case XR_RBC_VALUE_GUARDED_CLASS_SLOT_READ:
     case XR_RBC_VALUE_PROTECTED_SLOT_READ: case XR_RBC_VALUE_PROTECTED_SLOT_NEW:
+    case XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64:
     case XR_RBC_VALUE_RECORD_FIELD: case XR_RBC_VALUE_CLASS_FIELD: case XR_RBC_VALUE_NULLABLE_SOME:
     case XR_RBC_VALUE_NULLABLE_IS_SOME: case XR_RBC_VALUE_NULLABLE_UNWRAP:
         return rbc_value_flow_read(state,code,access.source,&incoming) &&

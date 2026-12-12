@@ -1220,6 +1220,11 @@ static bool rbc_value_held_access_valid(const XrRbcModule *module, const XrRbcVa
     if (!xr_rbc_module_code_owner(module) || a.first || a.count || a.window >= function->register_count ||
         rbc_register_kind(function, a.window) != XR_RBC_BITS || !rbc_value_held_owner(module, code, a.source))
         return false;
+    if (a.operation == XR_RBC_VALUE_ARRAY_HELD_DROP) {
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        return !a.result && !a.index && !a.other &&
+            (rbc_value_header_owner(image, code, a.source) || rbc_value_landing_owner(image, code, a.source));
+    }
     if (a.operation == XR_RBC_VALUE_ARRAY_HELD_WRITE) return !a.result && !a.index && !a.other;
     return !a.other && a.index <= (a.operation == XR_RBC_VALUE_ARRAY_HOLD ? 1u : 0u) &&
         rbc_value_held_owner(module, code, a.result) &&
@@ -1400,7 +1405,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS &&
         a.operation!=XR_RBC_VALUE_CLASS_ATOMIC_I64_RMW &&
         a.operation!=XR_RBC_VALUE_ARRAY_HOLD && a.operation!=XR_RBC_VALUE_ARRAY_UNHOLD &&
-        a.operation!=XR_RBC_VALUE_ARRAY_HELD_WRITE && a.operation!=XR_RBC_VALUE_CHANNEL_SELECT &&
+        a.operation!=XR_RBC_VALUE_ARRAY_HELD_WRITE && a.operation!=XR_RBC_VALUE_ARRAY_HELD_DROP &&
+        a.operation!=XR_RBC_VALUE_CHANNEL_SELECT &&
         a.operation!=XR_RBC_VALUE_TASK_OWNER_SPAWN && a.operation!=XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE &&
         a.operation!=XR_RBC_VALUE_TASK_ERROR && a.operation!=XR_RBC_VALUE_SCOPE_ERROR &&
         a.operation!=XR_RBC_VALUE_GENERATOR_NEW && a.operation!=XR_RBC_VALUE_CHANNEL_MERGE &&
@@ -1649,6 +1655,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return rbc_parallel_signature(module, signature, 1, XR_POD_I64, result) &&
             (!reduce || rbc_parallel_signature(module, rbc_value_signature(module, code, args[5]), 2, result, result));
     }
+    case XR_RBC_VALUE_ARRAY_HELD_DROP:
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE:
         return rbc_value_held_access_valid(module,code,function,a);
     case XR_RBC_VALUE_CELL: return rbc_value_cell_access_valid(module,code,function,a);
@@ -2362,9 +2369,13 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_kind(module, code, a.other) == XRT_VALUE_ARRAY_U8 &&
             rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
     case XR_RBC_VALUE_HOST_PIPE_CLOSE:
-        /* A cleanup body outside every recovery boundary closes directly:
-         * a faulting close ends the program there, as the lowering admits. */
-        return owned && (!function->cleanup_only || !function->recovered) && !a.first && !a.count && !a.window &&
+        /* A recovered cleanup may only close the captured exec pipe at
+         * its own marked failure site. A direct fatal close needs no mark. */
+        return owned && (!function->cleanup_only || !function->recovered ||
+            (a.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE && pc >= 2 &&
+                xr_rbc_word_op(function->code[pc - 2]) == XR_RBC_RECOVERY_MARK &&
+                xr_rbc_word_op(function->code[pc - 1]) == XR_RBC_JMP)) &&
+            !a.first && !a.count && !a.window &&
             (((a.index == XR_NATIVE_CALLABLE_SYS_PIPE_CLOSE || a.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE_WRITE) &&
                 !a.other) ||
              (a.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE &&
@@ -2827,6 +2838,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_RECORD_NEW: case XR_RBC_VALUE_RECORD_FIELD: case XR_RBC_VALUE_CLASS_NEW: case XR_RBC_VALUE_CLASS_FIELD:
     case XR_RBC_VALUE_CLASS_REFERENCE_CLEAR:
     case XR_RBC_VALUE_CLASS_SCALAR_WRITE: case XR_RBC_VALUE_CLASS_STRING_WRITE:
+    case XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64:
     case XR_RBC_VALUE_CLASS_ARRAY_WRITE: case XR_RBC_VALUE_CLASS_ARRAY_PUSH:
     case XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES: case XR_RBC_VALUE_CLASS_ARRAY_SET:
     case XR_RBC_VALUE_NULLABLE_NONE: case XR_RBC_VALUE_NULLABLE_SOME:

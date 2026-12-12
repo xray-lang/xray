@@ -149,7 +149,19 @@ static bool lower_recovery_inside_set(Lower *c, const uint8_t *seen, const uint8
  * active it calls code outside every boundary. */
 static bool lower_recovery_plan(Lower *c, const uint32_t *roots, uint32_t root_count) {
     uint32_t count = c->source->function_count;
-    if (!c->fast || !count) return true;
+    if (!count) return true;
+    /* A test runner, evaluator, export or embedded host continues after
+     * a failed invocation. Every body it can enter inherits that boundary,
+     * including callbacks and members reached during admission. */
+    if (!c->fast) {
+        c->recovery = true;
+        c->recovered = lower_alloc(c, count, 1);
+        c->rooted = lower_alloc(c, count, 1);
+        c->cleanup_landed = lower_alloc(c, count, 1);
+        if (!c->recovered || !c->rooted || !c->cleanup_landed) return false;
+        memset(c->recovered, 1, count);
+        return true;
+    }
     uint8_t *seen = lower_alloc(c, count, 1);
     uint8_t *handlers = lower_alloc(c, count, 1);
     uint32_t *queue = lower_alloc(c, count, sizeof(*queue));
@@ -349,17 +361,21 @@ static bool lower_recovery_unwind(LowerFunction *f, XrLirBlock block, uint32_t f
         if (xr_xir_cleanup_frontier(f->source, frontier, &parent, &handler) != XR_XIR_OK)
             return lower_unsupported(c, "invalid cleanup frontier on a failure landing");
         const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
-        if (lower_directory_cleanup_call(c, (uint32_t)registration->immediate))
-            return lower_unsupported(c, "failure landing through a directory cleanup");
         /* A for-in registration already owns its iterator or borrows the
          * caller's formal. The ordinary cleanup closes and retires it. */
         bool iterator = registration->args[1] == 1 &&
             lower_iterator_cleanup_helper(c, (uint32_t)registration->immediate);
+        bool endpoint = registration->args[1] == 1 &&
+            lower_cleanup_channel_closer(c, &c->source->functions[registration->immediate]);
+        /* The first argument of a method cleanup can borrow the same
+         * receiver formal throughout the activation, including its landing. */
+        bool receiver = lower_cleanup_receiver_capture(c, f->source, registration);
         if (iterator && !retire) retire = frontier;
         for (uint32_t a = 0; a < registration->args[1]; ++a) {
             XrXirType type = xr_xir_operand_type(f->source, f->source->operands[registration->args[0] + a]);
             if (!lower_cleanup_scalar(type) && !lower_cleanup_cell(c, type) &&
-                !lower_cleanup_owner(c, type) && !(iterator && lower_iterator_type(c, type)))
+                !lower_cleanup_owner(c, type) && !lower_cleanup_ref(c, type) &&
+                !(iterator && lower_iterator_type(c, type)) && !endpoint && !(receiver && a == 0))
                 return lower_unsupported(c, "failure landing through a cleanup that captures a binding or owner");
         }
         if (!lower_cleanup_call(f, block, frontier, transfer)) return false;

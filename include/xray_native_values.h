@@ -209,8 +209,8 @@ XRAY_API void xrt_native_class_array_field_push_f64(const XrtNativeClassField *,
 XRAY_API void xrt_native_class_array_field_set_string(const XrtNativeClassField *,
     int64_t index, const XrtStringBacking *item, uint32_t source_id);
 /* Executes a numbered synchronous path operation. The String is borrowed for
- * this call only. Host refusals return false, while execution faults retire
- * the active execution after the OS kernel releases its temporary state. */
+ * this call only. A host refusal returns false with OK status. A failure
+ * records its status after releasing temporary state and returns false. */
 XRAY_API bool xrt_native_host_path_bool(uint32_t callable, const XrtStringBacking *, uint32_t source_id);
 /* Transitional result protocol of the hosted operations that still publish
  * through a frame slot pair: temporary stages the new owner, destination
@@ -269,10 +269,12 @@ typedef struct XrtNativeHostStringLookup {
  * status before replacing the caller's Nullable home. */
 XRAY_API XrtManagedHeader *xrt_native_host_optional_string_query(uint32_t callable,
     const XrtNativeHostStringLookup *, uint32_t source_id);
-/* Borrow whole Strings synchronously. An unset supplies no value backing. */
+/* Borrow whole Strings synchronously. An unset supplies no value backing.
+ * Check the execution status before using the result of a host operation. */
 XRAY_API bool xrt_native_host_environment_edit(uint32_t callable, const XrtManagedHeader *name,
     const XrtManagedHeader *value, uint32_t source_id);
-/* Publish an owned Array<String> after the process snapshot is released. */
+/* Publish an owned Array<String> after releasing the process snapshot.
+ * Failure returns NULL and publishes no owner. */
 XRAY_API XrtManagedHeader *xrt_native_host_environment_snapshot(uint32_t source_id);
 /* The admitted Path home must match the canonical type in its receiving image. */
 XRAY_API bool xrt_native_host_chdir(const XrtManagedHeader *, const XrtValueImage *, uint32_t type, uint32_t source_id);
@@ -316,20 +318,10 @@ XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_cleanup_close_checke
 XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_cleanup_poll_checked(uint32_t source_id);
 /* Close is secondary only when next was already failing. The caller has
  * retired any unreturned name before publishing a close or poll failure. */
-#ifdef __cplusplus
-[[noreturn]] XRAY_API void xrt_native_host_directory_cleanup_fail(XrtNativeDirectoryStatus primary,
+XRAY_API void xrt_native_host_directory_cleanup_fail(XrtNativeDirectoryStatus primary,
     XrtNativeDirectoryStatus secondary);
-#else
-_Noreturn XRAY_API void xrt_native_host_directory_cleanup_fail(XrtNativeDirectoryStatus primary,
-    XrtNativeDirectoryStatus secondary);
-#endif
-#ifdef __cplusplus
-[[noreturn]] XRAY_API void xrt_native_managed_failure_with_directory(XrtManagedStatus, uint32_t source_id,
+XRAY_API void xrt_native_managed_failure_with_directory(XrtManagedStatus, uint32_t source_id,
     XrtNativeDirectoryStatus close);
-#else
-_Noreturn XRAY_API void xrt_native_managed_failure_with_directory(XrtManagedStatus, uint32_t source_id,
-    XrtNativeDirectoryStatus close);
-#endif
 /* String producers return one new complete owner that the caller stores. A
  * failure records the original status and source id on the execution and
  * returns NULL. Inputs are borrowed until return only. */

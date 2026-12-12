@@ -278,10 +278,10 @@ XRAY_API int64_t xrt_runtime_shared_bytes(uint32_t source_id);
  * A false result leaves the two distinct token fields untouched. */
 XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, uint32_t source_id);
 /* A checked open publishes endpoint tokens only on success. The caller
- * must run its registered cleanup before raising a nonzero result. */
+ * must run its registered cleanup before publishing a nonzero result. */
 XRAY_API uint64_t xrt_native_pipe_open_checked(int64_t *read_token, int64_t *write_token,
     bool *opened, uint32_t source_id);
-XRT_NORETURN XRAY_API void xrt_native_pipe_open_failure(uint64_t failure);
+XRAY_API void xrt_native_pipe_open_failure(uint64_t failure);
 /* The generated wrapper receives its exact caller-owned result through
  * context. After a false return the verified synchronous cleanup runs before
  * the caller consumes its failure witness. */
@@ -319,16 +319,17 @@ XRAY_API void xrt_native_exec_pipe_cleanup_finish(void);
  * status. The context already holds the failure; its landing pad takes it. */
 XRT_NORETURN XRAY_API void xrt_exec_leave(XrtExec *exec);
 XRT_NORETURN XRAY_API void xrt_arithmetic_panic(uint32_t code, uint32_t source_id);
-XRAY_API uint32_t xrt_native_rune_from_i64(int64_t value, uint32_t source_id);
-XRAY_API bool xrt_native_rune_is_whitespace(uint64_t value, uint32_t source_id);
+XRAY_API XrtStatus xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_t source_id, uint64_t *out);
+XRAY_API XrtStatus xrt_native_rune_validate(XrtExec *exec, uint64_t value, uint32_t source_id);
+XRAY_API XrtStatus xrt_native_rune_is_whitespace(XrtExec *exec, uint64_t value, uint32_t source_id, bool *out);
 XRT_NORETURN XRAY_API void xrt_typed_panic(uint32_t code, uint32_t source_id);
 XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32_t source_id);
 /* False when the range is out of bounds; the failure stays pending. */
 XRAY_API bool xrt_range_valid(int64_t start, int64_t end, int64_t length, uint32_t source_id);
 XRT_NORETURN XRAY_API void xrt_null_unwrap(uint32_t source_id);
-/* The active execution must own its process. C exit flushes streams and
- * invokes atexit callbacks without unwinding the guest call stack. */
-XRT_NORETURN XRAY_API void xrt_native_process_exit(int64_t code);
+/* C exit flushes streams and invokes atexit callbacks without unwinding
+ * the guest stack. An embedded execution returns a fatal refusal instead. */
+XRAY_API XrtStatus xrt_fail_process_exit(XrtExec *, int64_t code);
 /* Error metadata names its field types by ids in the caller's own value
  * image, which resolves them; see the metadata layout in the shared value
  * formatter. Own the active fields and the checked source location before

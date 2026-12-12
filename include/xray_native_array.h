@@ -45,13 +45,9 @@ typedef union XrtNativeScalarMapper {
     double (*f64)(uintptr_t, int64_t);
 } XrtNativeScalarMapper;
 /* The admitted Array kind selects the exact mapper signature and tail layout.
- * The binding stays unpublished until every lane has retired. */
+ * The binding stays unpublished until every lane has retired. A failure
+ * records its status in the submitting execution and returns no Array. */
 XRAY_API XrtManagedHeader *xrt_native_parallel_map_scalar(
-    XrtBackingArrayKind, int64_t start, int64_t count, int64_t workers, XrtNativeScalarMapper,
-    uintptr_t environment, uint32_t source_id);
-/* The same, recording a failure on the execution for the caller's landing
- * instead of leaving; a failed map returns no Array. */
-XRAY_API XrtManagedHeader *xrt_native_parallel_map_scalar_status(
     XrtBackingArrayKind, int64_t start, int64_t count, int64_t workers, XrtNativeScalarMapper,
     uintptr_t environment, uint32_t source_id);
 /* Each generated adapter owns its lane's writes and uses a real two-slot
@@ -59,8 +55,6 @@ XRAY_API XrtManagedHeader *xrt_native_parallel_map_scalar_status(
 typedef void (*XrtNativeStringMapLane)(const XrtFunction *, XrtManagedFrame *, XrtManagedHeader **,
     int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_parallel_map_string(int64_t start,
-    int64_t count, int64_t workers, XrtFunction, XrtNativeStringMapLane, uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_parallel_map_string_status(int64_t start,
     int64_t count, int64_t workers, XrtFunction, XrtNativeStringMapLane, uint32_t source_id);
 /* Reuses or replaces the Array only after every lane has succeeded. */
 XRAY_API void xrt_native_parallel_map_into_scalar(const XrtPlace *output,
@@ -220,7 +214,7 @@ XRAY_API XrtManagedStatus xrt_native_array_update_place_checked(XrtPlace, XrtBac
  * index is out of bounds or a push needs capacity, and makes the owner of a
  * loop that writes on every iteration unshared before it starts. The held view's length was
  * written back first; the backing may move, so the caller reloads its view. */
-XRAY_API void xrt_native_array_held_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
+XRAY_API XrtManagedStatus xrt_native_array_held_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
     const XrtArrayUpdate *, uint32_t source_id);
 #ifdef __cplusplus
 }

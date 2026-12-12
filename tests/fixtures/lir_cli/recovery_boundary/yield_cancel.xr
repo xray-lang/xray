@@ -1,0 +1,19 @@
+fn step(ready: Sender<i64>, n: i64) -> i64 {
+    const name = "task-${n}"
+    defer { print("cleanup", name) }
+    ready.send(1)
+    print("yield")
+    Coro.yield()
+    print("unexpected")
+    return 7
+}
+
+fn run() {
+    const (ready, observed) = Channel<i64>(0)
+    var task = go step(ready, 42)
+    print(observed.recvOr(0))
+    task.cancel()
+    print(task.awaitResult().ordinal)
+}
+
+try { run() } catch panic (p) { print(p.code) }

@@ -167,8 +167,11 @@ static int64_t plan_reduce_add(uintptr_t environment, int64_t left, int64_t righ
 
 static void exercise_plan_reduce(void *context) {
     PlanReduceProbe *probe = context;
-    CHECK(xrt_native_parallel_plan_reduce_i64(&probe->plan->lifecycle, 1, 3, 5, 512, 0, reduce_initial,
-        plan_reduce_item, (uintptr_t)probe->plan, plan_reduce_add, (uintptr_t)probe, 1) == reduce_initial + 210944);
+    int64_t result = xrt_native_parallel_plan_reduce_i64(&probe->plan->lifecycle, 1, 3, 5, 512, 0, reduce_initial,
+        plan_reduce_item, (uintptr_t)probe->plan, plan_reduce_add, (uintptr_t)probe, 1);
+    if (probe->plan->fail || probe->fail_merge)
+        CHECK(xrt_exec_current()->status != XRT_STATUS_OK && !result);
+    else CHECK(xrt_exec_current()->status == XRT_STATUS_OK && result == reduce_initial + 210944);
 }
 
 static void check_plan_reduce(PlanProbe *plan) {
@@ -182,10 +185,13 @@ static void check_plan_reduce(PlanProbe *plan) {
         atomic_store(&plan->visits, 0);
         plan->fail = run == 1;
         XrtExecutionFailure failure = {0};
-        CHECK(xrt_execution_task_guard(exercise_plan_reduce, &probe, &failure) == (!plan->fail && !probe.fail_merge));
+        exercise_plan_reduce(&probe);
+        CHECK(xrt_exec_current()->status == (plan->fail || probe.fail_merge ? XRT_STATUS_PANIC : XRT_STATUS_OK));
         CHECK(atomic_load(&plan->arrived) == 2 && plan_lifecycle(plan) == 0);
         if (plan->fail || probe.fail_merge) {
-            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420 + run);
+            xrt_exec_take(xrt_exec_current(), &failure);
+            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420 + run &&
+                failure.detail.panic.source_id == 1);
             CHECK(probe.merged == run - 1);
             xrt_execution_failure_drop(&failure);
         } else {
@@ -228,8 +234,11 @@ static void check_plan_map_contents(const XrtArrayBacking *array, int64_t bias) 
 static void check_plan_map_into_failure(PlanMapIntoProbe *probe) {
     probe->plan->fail = true;
     XrtExecutionFailure failure = {0};
-    CHECK(!xrt_execution_task_guard(exercise_plan_map_into, probe, &failure));
-    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
+    exercise_plan_map_into(probe);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_PANIC);
+    xrt_exec_take(xrt_exec_current(), &failure);
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421 &&
+        failure.detail.panic.source_id == 1);
     CHECK(atomic_load(&probe->plan->arrived) == 2 && plan_lifecycle(probe->plan) == 0);
     XrtManagedHeader *scratch = NULL;
     CHECK(xrt_managed_slot_borrow(probe->frame, 5, &scratch) == XRT_MANAGED_OK && !scratch);
@@ -312,8 +321,11 @@ static void parallel_plan(void *context) {
     PlanMapProbe mapped = {&probe, frame};
     probe.fail = true;
     XrtExecutionFailure map_failure = {0};
-    CHECK(!xrt_execution_task_guard(exercise_plan_map, &mapped, &map_failure));
-    CHECK(map_failure.kind == XRT_FAILURE_TYPED_PANIC && map_failure.detail.panic.code == 421);
+    exercise_plan_map(&mapped);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_PANIC);
+    xrt_exec_take(xrt_exec_current(), &map_failure);
+    CHECK(map_failure.kind == XRT_FAILURE_TYPED_PANIC && map_failure.detail.panic.code == 421 &&
+        map_failure.detail.panic.source_id == 1);
     xrt_execution_failure_drop(&map_failure);
     XrtManagedHeader *unpublished = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 4, &unpublished) == XRT_MANAGED_OK && !unpublished);
@@ -334,10 +346,13 @@ static void parallel_plan(void *context) {
         probe.close = run == 3;
         const XrtBillingStats before = xrt_billing_owner_stats(billing);
         XrtExecutionFailure failure = {0};
-        CHECK(xrt_execution_task_guard(exercise_plan, &probe, &failure) == !probe.fail);
+        exercise_plan(&probe);
+        CHECK(xrt_exec_current()->status == (probe.fail ? XRT_STATUS_PANIC : XRT_STATUS_OK));
         CHECK(atomic_load(&probe.arrived) == 2 && probe.worker != probe.submitter);
         if (probe.fail) {
-            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
+            xrt_exec_take(xrt_exec_current(), &failure);
+            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421 &&
+                failure.detail.panic.source_id == 1);
             xrt_execution_failure_drop(&failure);
         } else {
             CHECK(!failure.kind && atomic_load(&probe.visits) == 512);

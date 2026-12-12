@@ -90,12 +90,27 @@ fn failWhileLocked() -> i64 { return slotProbe.write(failGuarded) }
 fn readAfterFailure() -> i64 { return failed.snapshot<i64>() }
 export fn writeSlotProbe() -> i64 {
     print(successfulWrite())
+    var worker = go failWriter()
+    match (worker.awaitResult()) {
+        TaskResult.Panic { info } => print(info.code),
+        _ => print("unexpected"),
+    }
+    print(slotProbe.get())
+    var locked = go failWhileLocked()
+    match (locked.awaitResult()) {
+        TaskResult.Panic { info } => print(info.code),
+        _ => print("unexpected"),
+    }
+    print(tryAgain())
+    return readAfterFailure()
+}
+export fn ordinaryWriteProbe() -> i64 {
+    print(successfulWrite())
     print(slotProbe.get())
     print(tryAgain())
     return readAfterFailure()
 }
-// A panic inside a protected write is fatal outside a recovery boundary, and
-// the lowering admits no boundary around a protected callback application yet.
+// Also exercise both writes without a recovery boundary.
 export fn failedWriteProbe() -> i64 { var worker = go failWriter(); return await worker }
 export fn lockedWriteProbe() -> i64 { var locked = go failWhileLocked(); return await locked }
 export fn runSlotProbe() -> i64 {
@@ -133,7 +148,14 @@ def main():
         built = proc.run([native], cwd=work, env=env, timeout=30)
         assert built.ok and vm.stdout == built.stdout == b"42\n", (vm.stdout, built.stdout, built.stderr)
 
-        source.write_text("import { writeSlotProbe } from sync\nprint(writeSlotProbe())\n", encoding="utf-8")
+        source.write_text("import { writeSlotProbe } from sync\ntry { print(writeSlotProbe()) } catch panic (p) { print(\"unexpected\", p.code) }\n", encoding="utf-8")
+        run("check", source)
+        vm = run("run", source)
+        run("build", "--native", source, "-o", native)
+        built = proc.run([native], cwd=work, env=env, timeout=30)
+        assert built.ok and vm.stdout == built.stdout == b"48\n420\n43\n420\n54\n47\n", (vm.stdout, built.stdout, built.stderr)
+
+        source.write_text("import { ordinaryWriteProbe } from sync\nprint(ordinaryWriteProbe())\n", encoding="utf-8")
         run("check", source)
         vm = run("run", source)
         run("build", "--native", source, "-o", native)

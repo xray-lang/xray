@@ -349,7 +349,8 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
     jmp_buf target;
     volatile bool pipe_pending = false;
     XrtExecutionBinding step = *current_execution;
-    step.exec.status = XRT_STATUS_OK;
+    step.exec = (XrtExec){.recovery=current_execution->exec.recovery};
+    xrt_cleanup_move(&step.exec, &current_execution->exec);
     step.previous = current_execution;
     step.failure = failure;
     step.pipe_pending = &pipe_pending;
@@ -375,6 +376,7 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
     /* A resumed frame that leaves the try body it was suspended in sets the
      * task's count, which outlives this run. */
     else step.previous->exec.recovery = step.exec.recovery;
+    xrt_cleanup_move(&step.previous->exec, &step.exec);
     bind_execution(step.previous);
     if (mask) *mask = previous_mask;
     if (values) (void)xrt_value_root_bind(previous_values);
@@ -436,7 +438,9 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
     jmp_buf target;
     volatile bool pipe_pending = false;
     XrtExecutionBinding loop = *current_execution;
-    loop.exec.status = XRT_STATUS_OK;
+    /* The driver does not borrow the caller's cleanup chains. A root
+     * continuation moves them to the runner only while it resumes. */
+    loop.exec = (XrtExec){.recovery=current_execution->exec.recovery};
     loop.previous = current_execution;
     loop.failure = failure;
     loop.pipe_pending = &pipe_pending;
@@ -453,16 +457,14 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
     /* A failed task step leaves its recovery count and the errors it had
      * in flight behind. */
     const uint32_t recovery = loop.exec.recovery;
-    struct XrtReplacedError *const replaced = loop.exec.replaced;
-    struct XrtUnwind *const unwinding = loop.exec.unwinding;
     bind_execution(&loop);
     bool landed = XRT_SETJMP(target) != 0;
     for (;;) {
         if (landed) {
             landing_receive(&loop);
             loop.exec.recovery = recovery;
-            xrt_replaced_errors_drop(&loop.exec, replaced);
-            xrt_unwinds_drop(&loop.exec, unwinding);
+            xrt_replaced_errors_drop(&loop.exec, NULL);
+            xrt_unwinds_drop(&loop.exec, NULL);
             landing_restore(tasks,depth);
             if (mask) *mask = previous_mask;
             /* A failure no task takes stays pending on the enclosing
@@ -539,12 +541,21 @@ XR_FUNCDEF XrtStatus xrt_failure_status(const XrtExecutionFailure *failure) {
 static XR_NORET void panic_fatal(XrtExecutionBinding *, const XrtExec *);
 static XR_NORET void unwind_fault(XrtExecutionBinding *, const XrtExec *);
 static XR_NORET void failure_fatal(XrtExecutionBinding *);
+/* Embedded in a live chain head. Parking never allocates and adds no
+ * pointers to ordinary task records. Both chains move as one unit. */
+typedef struct XrtParkedCleanup {
+    const void *task;
+    struct XrtParkedCleanup *next;
+    XrtReplacedError *replaced;
+    struct XrtUnwind *unwinding;
+} XrtParkedCleanup;
 /* A failure a landing set aside while the cleanup code it runs is active. */
 typedef struct XrtUnwind {
     struct XrtUnwind *previous;
     XrtExecutionFailure failure;
     XrtStatus status;
     uint32_t recovery;
+    XrtParkedCleanup parked;
 } XrtUnwind;
 /* A panic in cleanup code that runs because the task's cancellation is
  * unwinding is a double fault wherever it happens. */
@@ -600,7 +611,8 @@ XRAY_API bool xrt_unwind_begin(XrtExec *exec) {
     if (exec->status == XRT_STATUS_FATAL) return false;
     XrtUnwind *entry = xr_malloc(sizeof(*entry));
     XR_CHECK(entry, "a failure landing records the failure it sets aside");
-    *entry = (XrtUnwind){exec->unwinding, *binding->failure, exec->status, exec->recovery};
+    *entry = (XrtUnwind){.previous=exec->unwinding, .failure=*binding->failure, .status=exec->status,
+        .recovery=exec->recovery};
     *binding->failure = (XrtExecutionFailure){0};
     exec->status = XRT_STATUS_OK;
     exec->unwinding = entry;
@@ -686,18 +698,12 @@ XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned) {
     (void)xrt_fail_rethrow_take(exec, owned);
     xrt_exec_raise(exec);
 }
-XR_FUNCDEF void xrt_execution_land_take(XrtExecutionFailure *owned) {
-    (void)xrt_fail_rethrow_take(xrt_exec_current(), owned);
-}
-XR_FUNCDEF bool xrt_execution_batch_end(XrtManagedStatus status, XrtExecutionFailure *failure, uint32_t source,
-    bool landed) {
+XR_FUNCDEF bool xrt_execution_batch_end(XrtManagedStatus status, XrtExecutionFailure *failure, uint32_t source) {
     if (failure->kind) {
-        if (!landed) xrt_execution_rethrow_take(failure);
-        xrt_execution_land_take(failure);
+        (void)xrt_fail_rethrow_take(xrt_exec_current(), failure);
         return false;
     }
     if (status == XRT_MANAGED_OK) return true;
-    if (!landed) xrt_native_managed_failure(status, source);
     (void)xrt_fail_managed(xrt_exec_current(), status, source);
     return false;
 }
@@ -1247,7 +1253,7 @@ XR_FUNC XR_NORET void xrt_value_failure(XrXirValueStatus status, uint32_t source
     xrt_value_failure_publish((XrtValueFailure){.status=status,.source_id=source_id});
 }
 /* Exits a process the program owns; otherwise records the failure. */
-XR_FUNC XrtStatus xrt_fail_process_exit(XrtExec *exec, int64_t code) {
+XRAY_API XrtStatus xrt_fail_process_exit(XrtExec *exec, int64_t code) {
     const XrtExecutionBinding *binding = current_execution;
     if (!binding || !binding->tasks || !binding->tasks->owns_process)
         return xrt_fail_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_UNSUPPORTED});
@@ -1255,11 +1261,6 @@ XR_FUNC XrtStatus xrt_fail_process_exit(XrtExec *exec, int64_t code) {
     uint32_t low = (uint32_t)(uint64_t)code;
     int64_t status = low <= INT32_MAX ? (int64_t)low : (int64_t)low - INT64_C(4294967296);
     exit((int)status);
-}
-XRAY_API_NORET void xrt_native_process_exit(int64_t code) {
-    XrtExec *exec = xrt_exec_current();
-    (void)xrt_fail_process_exit(exec, code);
-    xrt_exec_raise(exec);
 }
 static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFailure *failure);
 XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtExecutionFailure *empty) {
@@ -1317,34 +1318,35 @@ static void error_snapshot_drop(XrtErrorSnapshot *error) {
 struct XrtReplacedError {
     struct XrtReplacedError *previous;
     XrtErrorSnapshot *error;
-    /* While the innermost entry's task is suspended, the chain waits in
-     * the parked list under the task's address. */
-    const void *parked_task;
-    struct XrtReplacedError *parked_next;
+    XrtParkedCleanup parked;
 };
-/* Zero is the unlocked state on every platform. Only a task suspended in
- * cleanup code that an error's propagation runs parks here. */
+/* Zero is the unlocked state on every platform. Only a task suspended
+ * while propagating a business error, panic or cancellation parks here. */
 static xr_lock_t parked_lock;
-static XrtReplacedError *parked_chains;
-XR_FUNC void xrt_replaced_errors_park(const void *task, XrtReplacedError *chain) {
-    XRT_PROVEN(task && chain, "a suspended task parks its errors in flight");
-    chain->parked_task = task;
+static XrtParkedCleanup *parked_chains;
+XR_FUNC void xrt_cleanup_park(const void *task, XrtExec *exec) {
+    XR_CHECK(task && (exec->replaced || exec->unwinding), "a suspended task parks its errors in flight");
+    XrtParkedCleanup *chain = exec->unwinding ? &exec->unwinding->parked : &exec->replaced->parked;
+    *chain = (XrtParkedCleanup){.task=task, .replaced=exec->replaced, .unwinding=exec->unwinding};
+    exec->replaced = NULL;
+    exec->unwinding = NULL;
     xr_lock_acquire(&parked_lock);
-    chain->parked_next = parked_chains;
+    chain->next = parked_chains;
     parked_chains = chain;
     xr_lock_release(&parked_lock);
 }
-XR_FUNC XrtReplacedError *xrt_replaced_errors_unpark(const void *task) {
+XR_FUNC void xrt_cleanup_unpark(const void *task, XrtExec *exec) {
+    XR_CHECK(task && !exec->replaced && !exec->unwinding, "a runner takes one parked cleanup at a time");
     xr_lock_acquire(&parked_lock);
-    XrtReplacedError **link = &parked_chains;
-    while (*link && (*link)->parked_task != task) link = &(*link)->parked_next;
-    XrtReplacedError *chain = *link;
-    if (chain) *link = chain->parked_next;
+    XrtParkedCleanup **link = &parked_chains;
+    while (*link && (*link)->task != task) link = &(*link)->next;
+    XrtParkedCleanup *chain = *link;
+    if (chain) *link = chain->next;
     xr_lock_release(&parked_lock);
-    XRT_PROVEN(chain, "a resumed task finds the errors it parked");
-    chain->parked_task = NULL;
-    chain->parked_next = NULL;
-    return chain;
+    XR_CHECK(chain, "a resumed task finds the errors it parked");
+    exec->replaced = chain->replaced;
+    exec->unwinding = chain->unwinding;
+    *chain = (XrtParkedCleanup){0};
 }
 XR_FUNC void xrt_execution_replaced_error_enter(const XrtValueImage *image, const uint8_t *metadata,
     size_t metadata_size, const void *error, size_t error_size, const XrtErrorClassPlans *plans) {
@@ -1360,7 +1362,7 @@ XR_FUNC void xrt_execution_replaced_error_enter(const XrtValueImage *image, cons
         (void)xrt_fail_managed(exec, status, 0);
         xrt_exec_raise(exec);
     }
-    *entry = (XrtReplacedError){exec->replaced, snapshot, NULL, NULL};
+    *entry = (XrtReplacedError){.previous=exec->replaced, .error=snapshot};
     exec->replaced = entry;
 }
 XRAY_API void xrt_replaced_error_enter(const XrtValueImage *image, const uint8_t *metadata, size_t metadata_size,
@@ -1422,16 +1424,22 @@ XR_FUNC XrtHostTempResult xrt_execution_receiving_admission(uint32_t source_id) 
     if (temp_receiver_taken(binding)) return (XrtHostTempResult){.managed=XRT_MANAGED_CLOSED};
     return (XrtHostTempResult){0};
 }
-XR_FUNC XrtHostLinkResult xrt_execution_link_result(const XrtManagedHeader *path, bool follow,
+XR_FUNC XrtStatus xrt_execution_link_result(XrtExec *exec, const XrtManagedHeader *path, bool follow,
     uint32_t source_id, XrtManagedHeader **empty) {
     XrtHostTempResult admitted = xrt_execution_receiving_admission(source_id);
     if (admitted.managed != XRT_MANAGED_OK)
-        return (XrtHostLinkResult){.managed=admitted.managed};
+        return xrt_fail_managed(exec, admitted.managed, source_id);
     /* An absent receiving binding has no place to publish a present answer,
      * so the query must not run at all. The caller reports the missing
      * binding rather than the host's empty optional. */
-    if (admitted.host != XR_OS_IO_OK) return (XrtHostLinkResult){.host=admitted.host};
-    return xrt_host_link_text_publish(path, follow, source_id, empty);
+    if (admitted.host != XR_OS_IO_OK) return xrt_fail_status(exec, XR_XIR_VALUE_UNSUPPORTED, source_id);
+    XrtHostLinkResult result = xrt_host_link_text_publish(path, follow, source_id, empty);
+    if (exec->status != XRT_STATUS_OK) return exec->status;
+    if (result.managed != XRT_MANAGED_OK) return xrt_fail_managed(exec, result.managed, source_id);
+    if (result.host == XR_OS_IO_UNSUPPORTED) return xrt_fail_status(exec, XR_XIR_VALUE_UNSUPPORTED, source_id);
+    if (xrt_host_link_fault(result.host, follow))
+        return xrt_fail_status(exec, xrt_host_io_failure(result.host), source_id);
+    return XRT_STATUS_OK;
 }
 
 XR_FUNC XrtStatus xrt_fail_temp_take(XrtExec *exec, XrtTempFailure *owned) {
@@ -2594,10 +2602,11 @@ static XrtStatus clock_fail(XrtExec *exec, uint32_t kind, uint32_t source_id, Xr
     return xrt_fail_publish(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_HOST_CLOCK,
         .detail.clock=(XrtHostClockFailure){kind, source_id, reason}});
 }
-XRAY_API uint32_t xrt_native_rune_from_i64(int64_t value, uint32_t source_id) {
+XRAY_API XrtStatus xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_t source_id, uint64_t *out) {
     if (value < 0 || value > UINT32_MAX || !xr_text_rune_is_scalar((uint32_t)value))
-        xrt_arithmetic_panic(422, source_id);
-    return (uint32_t)value;
+        return xrt_fail_typed(exec, 422, source_id);
+    *out = (uint32_t)value;
+    return XRT_STATUS_OK;
 }
 
 static XR_NORET void clock_failure(uint32_t kind, uint32_t source_id, XrtHostClockReason reason) {

@@ -1200,10 +1200,17 @@ static bool rbc_timeout_poll(XrRbcStack *stack, XrtTaskHandle input,
         int64_t milliseconds;
         memcpy(&milliseconds,&duration,sizeof(milliseconds));
         stack->timeout_wait = xrt_native_task_timeout_start(input,milliseconds,source,NULL,NULL);
+        if (!stack->timeout_wait) return false;
     }
     bool ready = false;
     XrtManagedStatus status = xrt_sched_poll(stack->scheduler,stack->timeout_wait,&ready,result);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+    if (status != XRT_MANAGED_OK) {
+        XrtManagedStatus release = xrt_sched_unwind_release(stack->scheduler, stack->timeout_wait);
+        stack->timeout_wait = 0;
+        XR_CHECK(release == XRT_MANAGED_OK, "a failed timeout poll retires its observation");
+        (void)xrt_fail_managed(xrt_exec_current(), status, source);
+        return false;
+    }
     if (!ready) {
         stack->task_wait = stack->timeout_wait;
         stack->task_wait_source = source;
@@ -1265,14 +1272,13 @@ XR_STATIC_ASSERT(sizeof(RbcTaskArguments) % _Alignof(RbcTaskArgument) == 0,
     "task argument headers align their trailing formals");
 static bool rbc_spawn_group(const XrRbcStack *, const XrRbcFunction *, size_t pc, RbcTaskGroup **);
 static bool rbc_scope_submit_status(const RbcTaskGroup *, XrtManagedStatus, uint32_t source);
-/* A failed return continues a recovered caller at the landing of the call
- * it returns from. Any other caller, or none, leaves through the execution's
- * landing. */
+static void rbc_guard_failed_at_landing(XrRbcStack *);
 /* Whether a recovered caller takes the failure at its landing; otherwise
  * the interpreter leaves with it. */
 static bool rbc_fail_resume(const XrRbcModule *module, XrRbcStack *stack) {
     XrRbcFrame *caller = stack->depth ? &stack->frames[stack->depth - 1] : NULL;
     if (!caller || !module->functions[caller->function].recovered || !caller->landing) return false;
+    if (stack->guarded_calls) rbc_guard_failed_at_landing(stack);
     caller->pc = caller->landing;
     caller->landing = 0;
     return true;
@@ -1892,7 +1898,10 @@ static void rbc_dispatch_step(void *context) {
     stack->task_wait = 0;
     stack->group_wait = false;
     stack->await_result = false;
-    if (!stack->guarded_calls) {
+    /* A nested task guard starts with a clean status and restores the
+     * caller's recovery count on failure. Recovered callbacks keep both
+     * the active count and any pending status in the existing execution. */
+    if (!stack->guarded_calls || execution->module->recovers) {
         xr_rbc_dispatch(execution);
         if (execution->pending->status != rbc_guarded_dispatch_needed) return;
     }
@@ -1932,18 +1941,14 @@ static void rbc_dispatch_step(void *context) {
 }
 
 /* A failure of the running frame's marked operation continues at its
- * landing, with the failure still pending. A fatal failure, one inside a
- * callback, or one that left a callee's typed values behind is not landed. */
+ * landing, with the failure still pending. A callback may have a landing
+ * of its own while its caller's guard remains armed. */
 static bool rbc_recovery_land(XrRbcExecution *execution, const XrtExec *exec) {
     XrRbcStack *stack = &execution->stack;
-    XrRbcFrame *frame = stack->depth ? &stack->frames[stack->depth - 1] : NULL;
-    if (!frame || !frame->landing || !execution->module->functions[frame->function].recovered ||
-        exec->status == XRT_STATUS_FATAL || stack->guarded_calls) return false;
+    if (exec->status == XRT_STATUS_FATAL) return false;
     const RbcValueActivation *top = stack->values ? stack->values->top : NULL;
     if (top && top->depth > stack->depth) return false;
-    frame->pc = frame->landing;
-    frame->landing = 0;
-    return true;
+    return rbc_fail_resume(execution->module, stack);
 }
 
 /* A cancellation delivered to a parked step: a recovered frame whose marked

@@ -1,0 +1,20 @@
+import mem
+
+fn edit(n: i64) {
+    var buffer = mem.allocZeroed(4)
+    defer { print("retired", n) }
+    unsafe {
+        const bytes = buffer.borrowPtr()
+        bytes[0] = 17
+        const suffix = bytes.offset(1)
+        suffix[0] = 23
+        const input: Ptr<u8> = bytes
+        print(input[0], input[1], len(buffer))
+        print(42 / n)
+    }
+}
+
+for (n in [1, 0, 2]) {
+    try { edit(n) }
+    catch panic (p) { print("caught", p.code) }
+}

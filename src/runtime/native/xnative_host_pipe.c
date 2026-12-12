@@ -182,17 +182,20 @@ XR_FUNC XrtHostPipeOpenResult xrt_host_pipe_open(uint32_t source) {
     return (XrtHostPipeOpenResult){.read_token=token,.write_token=token + 1};
 }
 
-XR_FUNC void xrt_host_pipe_open_raise(const XrtHostPipeOpenResult *result) {
-    if (result->cancelled.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(result->cancelled, result->source);
-    if (result->managed != XRT_MANAGED_OK) xrt_native_managed_failure(result->managed, result->source);
-    if (result->host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(result->host), result->source);
+XR_FUNC bool xrt_host_pipe_open_failed(const XrtHostPipeOpenResult *result) {
+    if (result->cancelled.kind == XRT_TASK_CANCELLED)
+        return xrt_native_task_result_status(result->cancelled, result->source) != XRT_STATUS_OK;
+    if (result->managed != XRT_MANAGED_OK)
+        return xrt_fail_managed(xrt_exec_current(), result->managed, result->source) != XRT_STATUS_OK;
+    if (result->host != XR_OS_IO_OK)
+        return xrt_fail_status(xrt_exec_current(), xrt_host_io_failure(result->host), result->source) != XRT_STATUS_OK;
+    return false;
 }
 
 XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, uint32_t source) {
     XR_CHECK(read_token && write_token && read_token != write_token, "pipe output fields must be distinct");
     XrtHostPipeOpenResult result = xrt_host_pipe_open(source);
-    xrt_host_pipe_open_raise(&result);
-    if (!result.read_token) return false;
+    if (xrt_host_pipe_open_failed(&result) || !result.read_token) return false;
     *read_token = result.read_token;
     *write_token = result.write_token;
     return true;
@@ -219,7 +222,7 @@ XRAY_API uint64_t xrt_native_pipe_open_checked(int64_t *read_token, int64_t *wri
     return 0;
 }
 
-_Noreturn XRAY_API void xrt_native_pipe_open_failure(uint64_t failure) {
+XRAY_API void xrt_native_pipe_open_failure(uint64_t failure) {
     uint32_t source = (uint32_t)(failure >> 32), code = (uint32_t)failure >> 8;
     XrtHostPipeOpenResult result = {.source=source};
     switch (failure & 255u) {
@@ -243,8 +246,8 @@ _Noreturn XRAY_API void xrt_native_pipe_open_failure(uint64_t failure) {
     default:
         XR_CHECK(false, "checked pipe failure has a producer");
     }
-    xrt_host_pipe_open_raise(&result);
-    XR_UNREACHABLE();
+    const bool failed = xrt_host_pipe_open_failed(&result);
+    XR_CHECK(failed, "the checked pipe witness carries a failure");
 }
 
 static XrOsIoStatus pipe_close_endpoint(XrtHostPipes *pipes, XrtBillingOwner *billing,
@@ -309,7 +312,10 @@ static XrOsIoStatus exec_pipe_close(int64_t read_token, int64_t write_token, uin
 XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token, uint32_t source) {
     bool closed = false;
     XrOsIoStatus failure = exec_pipe_close(read_token, write_token, source, &closed);
-    if (failure != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(failure), source);
+    if (failure != XR_OS_IO_OK) {
+        (void)xrt_fail_status(xrt_exec_current(), xrt_host_io_failure(failure), source);
+        return false;
+    }
     return closed;
 }
 
@@ -326,7 +332,8 @@ typedef struct ExecPipeOpen {
 
 static void exec_pipe_open(void *context) {
     ExecPipeOpen *open = context;
-    *open->opened = xrt_native_pipe_open(open->read_token, open->write_token, open->source);
+    const bool opened = xrt_native_pipe_open(open->read_token, open->write_token, open->source);
+    if (xrt_exec_current()->status == XRT_STATUS_OK) *open->opened = opened;
 }
 
 XRAY_API uint64_t xrt_native_exec_pipe_open_checked(int64_t *read_token, int64_t *write_token,
@@ -529,7 +536,8 @@ static XrtHostPipeTransfer *pipe_transfer_ready(XrtPipeWait *output, uint32_t so
     XR_CHECK(output && !output->ready, "only an available pipe transfer can publish its result");
     if (output->host_cancelled) {
         *output = (XrtPipeWait){0};
-        xrt_value_failure(XR_XIR_VALUE_CANCELLED, source);
+        (void)xrt_fail_status(xrt_exec_current(), XR_XIR_VALUE_CANCELLED, source);
+        return NULL;
     }
     return output->request;
 }
@@ -576,11 +584,13 @@ XRAY_API XrtManagedHeader *xrt_native_pipe_read_finish(XrtPipeWait *output, uint
     }
     if (host != XR_OS_IO_OK) {
         xrt_managed_drop(made);
-        xrt_value_failure(xrt_host_io_failure(host), source);
+        (void)xrt_fail_status(xrt_exec_current(), xrt_host_io_failure(host), source);
+        return NULL;
     }
     if (status != XRT_MANAGED_OK) {
         xrt_managed_drop(made);
-        xrt_native_managed_failure(status, source);
+        (void)xrt_fail_managed(xrt_exec_current(), status, source);
+        return NULL;
     }
     return made;
 }
@@ -594,10 +604,10 @@ typedef struct XrtPipeReadStart {
 
 static void pipe_read_begin_turn(void *context) {
     const XrtPipeReadStart *read = context;
-    xrt_native_task_check_result(read->dependency, read->source);
-    xrt_native_task_checkpoint(read->source);
+    if (xrt_native_task_result_status(read->dependency, read->source) ||
+        xrt_native_task_checkpoint_status(read->source)) return;
     const XrtManagedStatus status = xrt_native_pipe_read_begin(read->wait, read->token, read->length, read->source);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, read->source);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, read->source);
 }
 
 XRAY_API bool xrt_native_pipe_read_begin_checked(XrtPipeWait *wait, int64_t token, int64_t length,
@@ -640,7 +650,7 @@ static void pipe_read_finish_turn(void *context) {
     if (status == XRT_MANAGED_OK) status = xrt_host_nullable_publish(&places, present);
     if (status != XRT_MANAGED_OK) {
         xrt_managed_drop(made);
-        xrt_native_managed_failure(status, read->source);
+        (void)xrt_fail_managed(xrt_exec_current(), status, read->source);
     }
 }
 
@@ -664,8 +674,14 @@ XRAY_API int64_t xrt_native_pipe_write_finish(XrtPipeWait *output, uint32_t sour
     XRT_PROVEN(end == XR_OS_PIPE_WRITE, "a pipe write finishes a write transfer");
     if (xrt_exec_current()->status != XRT_STATUS_OK) return -1;
     if (host == XR_OS_IO_END) return -1;
-    if (host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(host), source);
-    if (count > INT64_MAX) xrt_native_managed_failure(XRT_MANAGED_OVERFLOW, source);
+    if (host != XR_OS_IO_OK) {
+        (void)xrt_fail_status(xrt_exec_current(), xrt_host_io_failure(host), source);
+        return -1;
+    }
+    if (count > INT64_MAX) {
+        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_OVERFLOW, source);
+        return -1;
+    }
     return (int64_t)count;
 }
 

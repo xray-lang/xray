@@ -1,4 +1,19 @@
 {
+  "rune_conversion": {
+    "exit": 0,
+    "stdout": "A\ncaught 422\nA\ncaught 422\nA\ncaught 422\nA\nC\nB\n",
+    "stderr": ""
+  },
+  "owned_callback": {
+    "exit": 0,
+    "stdout": "left 1\nvalue-42\nleft 0\ncaught 420\nleft 2\nvalue-21\n",
+    "stderr": ""
+  },
+  "captured_bindings": {
+    "exit": 0,
+    "stdout": "last inner! 20\ncaught 420 inner! 20\n5\nlast inner! 20\ninner! 20\ninner 446 entered! 1\nouter entered! 1\ninner 420 entered! 2\nouter entered! 2\n21\nouter entered! 4\ninner! 0\nexit 420\ninner! 5\n",
+    "stderr": ""
+  },
   "captured_owners": {
     "exit": 0,
     "stdout": "zero\n1 one!\none! 0\ncaught 420\nsome\n10\n3 two!\ntwo! 2\n1 outer\ninner 420\nouter 0\n10\n3 outer\nouter 2\n",
@@ -33,6 +48,159 @@
     "exit": 1,
     "stdout": "before\nafter\ncalculate cleanup\n42\nbefore\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "captured_await": {
+    "exit": 0,
+    "stdout": "ready! 40\ncaught 420\n21\nready! 40\n",
+    "stderr": ""
+  },
+  "park_replace": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "replaced 420\n5\nbusiness\nreplaced 420\n",
+    "stderr": ""
+  },
+  "park_alternate": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "11\n1 420\n22\n2 420\n",
+    "stderr": ""
+  },
+  "park_cancel": {
+    "exit": 1,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "1\n4\n",
+    "stderr": "[Uncaught Cancellation] at {source}:5:5-5:5\n"
+  },
+  "park_sleep": {
+    "exit": 1,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "cleanup\nchild\n42\nrestored\n3\n",
+    "stderr": "[Uncaught Cancellation] at {source}:25:5-25:5\n"
+  },
+  "park_result": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "0\n0\ncaught 420\n5\n0\n0\n0\n0\ncaught 420\n",
+    "stderr": ""
+  },
+  "park_unwind": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "2\n3\nouter\ncaught 420\n5\n4\n5\nouter\n2\n3\nouter\ncaught 420\n",
+    "stderr": ""
+  },
+  "park_double": {
+    "exit": 70,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "",
+    "stderr": "[Fatal Cleanup] E0420: division by zero\n[Prior Panic] E0420: division by zero\n"
+  },
+  "reobserve_landing": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "42 42 10\ncaught 420\n42 42 2\n42 42 3\n42 42 5\n",
+    "stderr": ""
+  },
+  "overlap_landing": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "caught 420\ncaught 420\n5280\nbranch 420\n26\n",
+    "stderr": ""
+  },
+  "scope_partial": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "drained\ncaught 505\nconsumed 11\ndrained\n42\n",
+    "stderr": ""
+  },
+  "scalar_suspension": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "input--1\n-83\ninput--1\nstep 420\ninput-0\nsync 420\ninput-0\nstep 420\ninput-2\n43\ninput-2\n8\n",
+    "stderr": ""
+  },
+  "callback_rebinding": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "caught 420\n42 74\n74\n",
+    "stderr": ""
+  },
+  "receiver_unwind": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "closing\n3\nfalse\nclosing\ncaught 420\nfalse\nclosing\n21\nfalse\n",
+    "stderr": ""
+  },
+  "yield_owners": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "cleanup step-0! 1\ncaught 420\ncleanup step-2! 3\n21\n",
+    "stderr": ""
+  },
+  "aggregate_recovery": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "cleanup job-0\ncaught 420\n21 14 21\n21\ncleanup job-2\n",
+    "stderr": ""
+  },
+  "yield_cancel": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "1"},
+    "stdout": "yield\n1\ncleanup task-42\n3\n",
+    "stderr": ""
+  },
+  "parallel_roll": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "map 420\n2 31 42 42\nreduce 420\n45\n",
+    "stderr": ""
+  },
+  "parallel_plan": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "into 420\n2 17 19 19\nmap 420\nvisit 420\nmerge 420\n1024\n",
+    "stderr": ""
+  },
+  "task_timeout": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "release held 0\ncaught 420\nheld 2 21\nheld 2\nrelease held 2\n",
+    "stderr": ""
+  },
+  "task_timeout_typed": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "caught 420\n21\nsecond\n",
+    "stderr": ""
+  },
+  "task_timeout_unit": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "caught 420\n21\n",
+    "stderr": ""
+  },
+  "thread_join": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "caught 420\n21 21 true\n20 22 44\n42\n",
+    "stderr": ""
+  },
+  "thread_context": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "outer 420\nouter\nroot\ninner21\nouter\nroot\n",
+    "stderr": ""
+  },
+  "class_refs": {
+    "exit": 0,
+    "stdout": "430\n3 7\n42 3\n",
+    "stderr": ""
+  },
+  "class_edits": {
+    "exit": 0,
+    "stdout": "430\n1 changed 8 1\n2 finished 42 1\n",
+    "stderr": ""
   },
   "class_adopt": {
     "exit": 0,
@@ -202,6 +370,36 @@
     "stdout": "add 505\nlen 505\n2\ntrue false\ntrue 1\nSet([2])\n0\n",
     "stderr": ""
   },
+  "range_fill_state": {
+    "exit": 0,
+    "stdout": "defer\nearly 505\ndefer\nnegative 430 1\ndefer\nreversed 430 2\ndefer\nend 430 3\ndefer\n[1, 7, 7] [1, 2, 3]\n",
+    "stderr": ""
+  },
+  "held_names": {
+    "exit": 0,
+    "stdout": "set 430\nnew row11 old 1\n",
+    "stderr": ""
+  },
+  "held_return": {
+    "exit": 0,
+    "stdout": "fail 430 [3, 5] [3, 5]\nok [42, 99, 7] [3, 5]\n2 1\n",
+    "stderr": ""
+  },
+  "held_text": {
+    "exit": 0,
+    "stdout": "32 hi\n64\ncaught 420 64 hi\n",
+    "stderr": ""
+  },
+  "held_failure": {
+    "exit": 0,
+    "stdout": "set 430\nget 430\n103\nsnapshot 430 7\n",
+    "stderr": ""
+  },
+  "range_fill_alias": {
+    "exit": 0,
+    "stdout": "error 430 old item\nnew old new old item\n",
+    "stderr": ""
+  },
   "map_transfer": {
     "exit": 0,
     "stdout": "42 null 42\n126\nmissing 431\n",
@@ -286,5 +484,30 @@
     "exit": 1,
     "stdout": "caught 420\n110\n8\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "pipe_process": {
+    "exit": 0,
+    "stdout": "probe retired\n445 retired endpoints\n",
+    "stderr": ""
+  },
+  "process_exit": {
+    "exit": 17,
+    "stdout": "",
+    "stderr": ""
+  },
+  "os_queries": {
+    "exit": 0,
+    "stdout": "445 aggregate failed\nqueries retired\n445 queries complete\n",
+    "stderr": ""
+  },
+  "json_rows": {
+    "exit": 0,
+    "stdout": "[{\"name\":\"abc\",\"index\":7}]\nabc 42\nretired\n[{\"name\":\"abc\",\"index\":7}]\nretired\ncaught 420\n[{\"name\":\"abc\",\"index\":7}]\nabc 21\nretired\n7\n",
+    "stderr": ""
+  },
+  "buffer_cleanup": {
+    "exit": 0,
+    "stdout": "17 23 4\n42\nretired 1\n17 23 4\nretired 0\ncaught 420\n17 23 4\n21\nretired 2\n",
+    "stderr": ""
   }
 }

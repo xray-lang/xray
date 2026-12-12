@@ -127,6 +127,21 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
             cells->indices[v] = cells->indices[op->operands[0] - 1];
     }
     for (uint32_t b = 0; b < f->source->block_count; ++b) if (f->reachable[b]) {
+        /* Callbacks can run on any exit. Their borrows stay live until
+         * the last active registration for the same Cell has run. */
+        for (uint32_t frontier = f->source->blocks[b].frontier; f->cleanup_refs && frontier;) {
+            uint32_t parent = 0, handler = 0;
+            if (xr_xir_cleanup_frontier(f->source, frontier, &parent, &handler) != XR_XIR_OK)
+                return lower_unsupported(c, "invalid registered Cell frontier");
+            const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
+            const XrLirValue *refs = f->cleanup_refs[frontier - 1];
+            for (uint32_t a = 0; refs && a < registration->args[1]; ++a) {
+                uint32_t ref = refs[a].id;
+                uint32_t owner = ref ? cells->indices[ref - 1] : 0;
+                if (owner) cells->use[(size_t)b * cells->count + owner - 1] |= LOWER_CELL_LIVE_USE;
+            }
+            frontier = parent;
+        }
         if (capture_owner && lower_cleanup_nil_return(c, f->source, &f->source->blocks[b])) {
             /* This return has no data use. Keep the buffer through its
              * lexical close and retire it on the exit itself. */
@@ -340,9 +355,9 @@ static bool lower_fail_cell_pads(LowerFunction *f) {
     return good;
 }
 
-/* The landing FAILURE of block B's terminator first drops the physical
- * Cells the terminator owns: those its block's end keeps for a successor,
- * except the ones the panic handler it enters still reads. */
+/* INVOKE dispatch follows ordinary retirement. A call specialized from
+ * INVOKE, an iterator pull or a callback can fail before retirement, while
+ * the block still owns even Cells its successors no longer need. */
 static bool lower_fail_terminator_cells(LowerFunction *f, uint32_t b, XrLirBlock failure) {
     const LowerArrayCells *cells = &f->array_cells;
     if (!cells->count) return true;
@@ -353,7 +368,7 @@ static bool lower_fail_terminator_cells(LowerFunction *f, uint32_t b, XrLirBlock
         uint32_t k = n - 1;
         size_t at = (size_t)b * cells->count + k;
         if ((!cells->live[at] && !cells->define[at]) ||
-            (term->op != XR_XIR_PANIC_ERROR && lower_array_cell_drop_edge(f, b, term, UINT32_MAX, k)) ||
+            (f->cells_retired_at_exit && lower_array_cell_drop_edge(f, b, term, UINT32_MAX, k)) ||
             (handler && cells->live[(size_t)handler * cells->count + k])) continue;
         XrLirInstruction drop = {.op = lower_cell_drop_op(f->owner->module, lower_value_type(f, cells->owners[k])),
             .type = XR_LIR_UNIT, .operands = &cells->owners[k], .operand_count = 1};

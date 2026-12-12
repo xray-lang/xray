@@ -184,6 +184,8 @@ static bool rbc_field_ref_leaf(const XrRbcFunction *body, const XrRbcValueCode *
     for (size_t pc = 0; pc < body->code_count; ++pc) {
         uint32_t word = body->code[pc];
         XrRbcOp op = xr_rbc_word_op(word);
+        if (body->recovered && (op == XR_RBC_RECOVERY_BASE || op == XR_RBC_RECOVERY_MARK ||
+            op == XR_RBC_FAIL_STATUS || op == XR_RBC_FAIL_RETURN)) continue;
         if ((op >= XR_RBC_MOV && op <= XR_RBC_JMP) || op == XR_RBC_RET ||
             op == XR_RBC_SPILL || op == XR_RBC_RELOAD || (op >= XR_RBC_FNEG && op <= XR_RBC_LEU) ||
             op == XR_RBC_ARITHMETIC_PANIC) continue;
@@ -192,7 +194,8 @@ static bool rbc_field_ref_leaf(const XrRbcFunction *body, const XrRbcValueCode *
         if (access == XR_RBC_VALUE_BINDING_READ || access == XR_RBC_VALUE_BINDING_WRITE) {
             if (!code->parameter_count || !code->parameters || code->accesses[word >> 16].source != code->parameters[0])
                 return false;
-        } else if (access != XR_RBC_VALUE_RETURN && access != XR_RBC_VALUE_EDGE) return false;
+        } else if (access != XR_RBC_VALUE_RETURN && access != XR_RBC_VALUE_EDGE &&
+            !(body->recovered && access == XR_RBC_VALUE_FAIL_RETURN)) return false;
     }
     return true;
 }
@@ -289,7 +292,7 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
     bool class_push=a.operation==XR_RBC_VALUE_CLASS_ARRAY_PUSH, class_write=a.operation==XR_RBC_VALUE_CLASS_ARRAY_WRITE;
     bool class_repeat=a.operation==XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES;
     bool class_set = a.operation == XR_RBC_VALUE_CLASS_ARRAY_SET;
-    bool shift = a.operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
+    bool shift = a.operation == XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64 || a.operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
     bool clear = a.operation == XR_RBC_VALUE_CLASS_REFERENCE_CLEAR;
     bool scalar_write=a.operation==XR_RBC_VALUE_CLASS_SCALAR_WRITE, string_write=a.operation==XR_RBC_VALUE_CLASS_STRING_WRITE;
     bool sum_new=a.operation==XR_RBC_VALUE_SUM_NEW, sum_tag=a.operation==XR_RBC_VALUE_SUM_TAG;

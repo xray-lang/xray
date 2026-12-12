@@ -1,0 +1,23 @@
+fn child(n: i64) -> i64 {
+    Task.yieldNow()
+    return n + 2
+}
+
+fn work(n: i64) {
+    defer {
+        var a = go child(n)
+        print(a.awaitResult().ordinal)
+        print(a.awaitResult().ordinal)
+    }
+    print(10 / n)
+}
+
+fn run(n: i64) {
+    try { work(n) }
+    catch panic (p) { print("caught", p.code) }
+}
+
+run(0)
+run(2)
+const job = go run(0)
+await job

@@ -163,8 +163,14 @@ XR_FUNC XrtHostProcessStart xrt_host_process_spawn(const XrtHostProcessRequest *
 }
 
 static int64_t process_publish(XrtHostProcessStart result, uint32_t source) {
-    if (result.cancelled.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(result.cancelled, source);
-    if (result.status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(result.status), source);
+    if (result.cancelled.kind == XRT_TASK_CANCELLED) {
+        (void)xrt_native_task_result_status(result.cancelled, source);
+        return 0;
+    }
+    if (result.status != XR_OS_IO_OK) {
+        (void)xrt_fail_status(xrt_exec_current(), xrt_host_io_failure(result.status), source);
+        return 0;
+    }
     return result.token;
 }
 
@@ -235,14 +241,19 @@ XRAY_API int64_t xrt_native_process_spawn(const XrtNativeProcessArguments *input
         (input->cwd && !xrt_backing_string_matches(input->cwd)) ||
         (!!input->environment_keys != !!input->environment_values) ||
         (input->environment_keys && (!xrt_backing_array_matches(input->environment_keys, XRT_BACKING_ARRAY_STRING) ||
-                                     !xrt_backing_array_matches(input->environment_values, XRT_BACKING_ARRAY_STRING))))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+                                     !xrt_backing_array_matches(input->environment_values, XRT_BACKING_ARRAY_STRING)))) {
+        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
+        return 0;
+    }
     return process_publish(process_spawn_arguments(input, source), source);
 }
 
 XRAY_API int64_t xrt_native_exec_shell_spawn(const XrtManagedHeader *command, int64_t stdout_token,
     int64_t stderr_token, uint32_t source) {
-    if (!xrt_backing_string_matches(command)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    if (!xrt_backing_string_matches(command)) {
+        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
+        return 0;
+    }
     const XrOsProcessText shell = process_text_view(command);
     if (!shell.length || memchr(shell.text, 0, shell.length)) return 0;
     const XrtHostProcessRequest request = {.shell=&shell,
@@ -269,10 +280,16 @@ XR_FUNC XrOsIoStatus xrt_host_process_poll(int64_t token, XrOsProcessProgress *o
 XRAY_API bool xrt_native_process_try_wait(int64_t token, int64_t *code, uint32_t source) {
     XR_CHECK(code, "a verified Process poll supplies its nullable payload");
     ProcessControl control = {.source=source};
-    if (!process_current(&control)) xrt_native_task_check_result(control.cancelled, source);
+    if (!process_current(&control)) {
+        (void)xrt_native_task_result_status(control.cancelled, source);
+        return false;
+    }
     XrOsProcessProgress progress = {0};
     const XrOsIoStatus status = xrt_host_process_poll(token, &progress, source);
-    if (status == XR_OS_IO_CANCELLED) xrt_value_failure(XR_XIR_VALUE_CANCELLED, source);
+    if (status == XR_OS_IO_CANCELLED) {
+        (void)xrt_fail_status(xrt_exec_current(), XR_XIR_VALUE_CANCELLED, source);
+        return false;
+    }
     if (status == XR_OS_IO_OK && !progress.exited) return false;
     *code = status == XR_OS_IO_OK ? progress.code : -1;
     return true;
@@ -294,7 +311,10 @@ static const void *process_wait_field(const CheckedProcessWait *wait, uint32_t f
         const void *value = NULL;
         const XrtManagedStatus status = xrt_class_field_borrow(wait->bound->instance,
             wait->bound->plan, field, &type, &value);
-        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, wait->source);
+        if (status != XRT_MANAGED_OK) {
+            (void)xrt_fail_managed(xrt_exec_current(), status, wait->source);
+            return NULL;
+        }
         return value;
     }
     const XrtNativeClassField *process = wait->process;
@@ -306,7 +326,7 @@ static void process_wait_close_flag(const CheckedProcessWait *wait) {
     if (wait->bound) {
         const XrtManagedStatus status = xrt_class_scalar_field_write(wait->bound->instance, wait->bound->plan, 1,
             &closed, sizeof(closed));
-        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, wait->source);
+        if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, wait->source);
     } else {
         XrtNativeClassField flag = *wait->process;
         flag.field = 1;
@@ -317,25 +337,29 @@ static void process_wait_close_flag(const CheckedProcessWait *wait) {
 static void process_wait_turn(void *context) {
     CheckedProcessWait *wait = context;
     if (wait->sleep->ready) {
-        xrt_native_task_check_result(wait->dependency, wait->source);
-        xrt_native_sleep_finish(wait->sleep, wait->source);
+        if (xrt_native_task_result_status(wait->dependency, wait->source) ||
+            xrt_native_sleep_finish(wait->sleep, wait->source)) return;
     }
     const uint8_t *open = process_wait_field(wait, 1);
+    if (!open) return;
     if (!*open) {
         *wait->result = -1;
         wait->done = true;
         return;
     }
     int64_t token;
-    memcpy(&token, process_wait_field(wait, 0), sizeof(token));
+    const void *bytes = process_wait_field(wait, 0);
+    if (!bytes) return;
+    memcpy(&token, bytes, sizeof(token));
     do {
         if (xrt_native_process_try_wait(token, wait->result, wait->source)) {
             process_wait_close_flag(wait);
-            wait->done = true;
+            wait->done = xrt_exec_current()->status == XRT_STATUS_OK;
             return;
         }
-        if (!xrt_native_task_cancel_masked()) xrt_native_task_checkpoint(wait->source);
-        xrt_native_sleep_park_begin(1, wait->sleep, wait->source);
+        if (xrt_exec_current()->status != XRT_STATUS_OK ||
+            (!xrt_native_task_cancel_masked() && xrt_native_task_checkpoint_status(wait->source)) ||
+            xrt_native_sleep_park_begin(1, wait->sleep, wait->source)) return;
     } while (!wait->sleep->ready);
 }
 

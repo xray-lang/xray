@@ -55,8 +55,8 @@ static void wait_ready(Fixture *f, XrtTaskHandle id) {
  * outcomes rather than as failures. */
 static XrtChannelI64Result timed(Fixture *f, bool sending, int64_t value, int64_t ms, XrtChannelI64Wait *token) {
     CHECK(!token->operation && !token->ready);
-    return sending ? xrt_native_channel_i64_send_timeout_begin(f->pair.sender, value, ms, token, 1) :
-        xrt_native_channel_i64_recv_timeout_begin(f->pair.receiver, ms, token, 1);
+    return sending ? xrt_native_channel_i64_send_timeout_begin_status(f->pair.sender, value, ms, token, 1) :
+        xrt_native_channel_i64_recv_timeout_begin_status(f->pair.receiver, ms, token, 1);
 }
 static void parked(Fixture *f, bool sending, int64_t value, int64_t ms, XrtChannelI64Wait *token) {
     XrtChannelI64Result result = timed(f, sending, value, ms, token);
@@ -188,24 +188,24 @@ static void facade_channel_timeout(Fixture *f) {
     unsigned reads = f->reads;
     XrtChannelI64Wait token = {0};
     xrt_billing_owner_fail_after(f->scheduler->billing, 0);
-    CHECK(xrt_native_channel_i64_send_timeout_begin(f->pair.sender, 41, 0, &token, 1).tag == 2);
-    CHECK(xrt_native_channel_i64_recv_timeout_begin(f->pair.receiver, 0, &token, 1).tag == 2);
+    CHECK(xrt_native_channel_i64_send_timeout_begin_status(f->pair.sender, 41, 0, &token, 1).tag == 2);
+    CHECK(xrt_native_channel_i64_recv_timeout_begin_status(f->pair.receiver, 0, &token, 1).tag == 2);
     xrt_billing_owner_fail_after(f->scheduler->billing, SIZE_MAX);
     CHECK(!token.ready && !token.operation && reads == f->reads);
 
-    (void)xrt_native_channel_i64_recv_timeout_begin(f->pair.receiver, 86400000, &token, 1);
+    (void)xrt_native_channel_i64_recv_timeout_begin_status(f->pair.receiver, 86400000, &token, 1);
     CHECK(token.ready && token.operation);
     expect_try_send(f, -INT64_C(9000000000), XRT_CHANNEL_SENT);
     wait_ready(f, token.ready);
-    XrtChannelI64Result result = xrt_native_channel_i64_timed_finish(&token, 1);
+    XrtChannelI64Result result = xrt_native_channel_i64_timed_finish_status(&token, 1);
     CHECK(!result.tag && result.value == -INT64_C(9000000000));
     CHECK(!token.ready && !token.operation && !xrt_sched_timer_pending(f->scheduler));
 
-    (void)xrt_native_channel_i64_send_timeout_begin(f->pair.sender, 42, 100, &token, 1);
+    (void)xrt_native_channel_i64_send_timeout_begin_status(f->pair.sender, 42, 100, &token, 1);
     CHECK(token.ready && token.operation);
     OK(xrt_channel_close(f->pair.receiver));
     wait_ready(f, token.ready);
-    result = xrt_native_channel_i64_timed_finish(&token, 1);
+    result = xrt_native_channel_i64_timed_finish_status(&token, 1);
     CHECK(result.tag == 3 && !token.ready && !xrt_sched_timer_pending(f->scheduler));
     pair_drop(f);
 }
@@ -368,7 +368,7 @@ static void timed_frame_drop(void *owned) {
 static XrtTaskStep timed_resume(void *owned, XrtTaskResult dependency) {
     TimedFrame *frame = owned;
     CHECK(dependency.kind == XRT_TASK_VALUE);
-    XrtChannelI64Result result = xrt_native_channel_i64_timed_finish(&frame->wait, 1);
+    XrtChannelI64Result result = xrt_native_channel_i64_timed_finish_status(&frame->wait, 1);
     CHECK(result.tag == 2 && !frame->wait.operation && !frame->wait.ready);
     return (XrtTaskStep){.result={.value=27}};
 }
@@ -378,7 +378,7 @@ static XrtTaskStep timed_worker(void *context, uint32_t id, const int64_t *args,
     TimedFrame *frame = xrt_native_task_frame_allocate(sizeof(*frame), 1);
     CHECK(frame);
     frame->fixture = context;
-    XrtChannelI64Result result = xrt_native_channel_i64_recv_timeout_begin(frame->fixture->pair.receiver, 3,
+    XrtChannelI64Result result = xrt_native_channel_i64_recv_timeout_begin_status(frame->fixture->pair.receiver, 3,
         &frame->wait, 1);
     CHECK(!result.tag && frame->wait.ready == XRT_TASK_PARKED);
     return (XrtTaskStep){.wait_for=frame->wait.ready, .frame=frame, .resume=timed_resume,

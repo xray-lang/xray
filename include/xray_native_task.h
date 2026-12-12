@@ -213,9 +213,7 @@ XRAY_API void xrt_native_scope_capture_drained(XrtTaskScope *, uint32_t source_i
 XRAY_API void xrt_native_scope_capture_open(XrtManagedStatus, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_scope_join_handle(XrtTaskScope *, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_scope_poll(XrtTaskScope *, void **frame, XrtTaskResult *, uint32_t source_id);
-XRAY_API void xrt_native_scope_finish(XrtTaskScope *, XrtTaskResult, uint32_t source_id);
-/* Finishes as xrt_native_scope_finish, but leaves a failure pending in the
- * execution's status, which it returns, for a join that lands it. */
+/* Finish the join and leave its failure pending for the caller's landing. */
 XRAY_API uint8_t xrt_native_scope_finish_status(XrtTaskScope *, XrtTaskResult, uint32_t source_id);
 /* Finishes a drained scope; a failure stays pending in the execution. */
 XRAY_API void xrt_native_scope_finish_ready(XrtTaskScope *, uint32_t source_id);
@@ -424,9 +422,9 @@ XRAY_API XrtTaskStep xrt_native_guarded_i64_start_caller(XrtTaskStep (*start)(vo
 XRAY_API bool xrt_native_task_is_ready(XrtTaskHandle, uint32_t source_id);
 /* Blocks the calling thread, without suspending its task, until the body of
  * a Thread returns; the caller's processor serves other tasks meanwhile. It
- * raises the body's panic, or returns its result, which the handle keeps
- * owning. It may be called again. done reports whether the body returned
- * and, unlike a join, leaves a panic unobserved. */
+ * records the body's failure in the current status, or returns a separate
+ * owner for a managed result. The handle keeps its original owner across
+ * repeated joins. done reports completion without observing a panic. */
 XRAY_API XrtTaskResult xrt_native_thread_join(XrtTaskHandle, uint32_t source_id);
 XRAY_API bool xrt_native_thread_done(XrtTaskHandle, uint32_t source_id);
 /* Writes the result of a finished task without reading its failure, which
@@ -466,11 +464,9 @@ XRAY_API void xrt_native_task_check_result(XrtTaskResult, uint32_t source_id);
 XRAY_API uint8_t xrt_native_task_checkpoint_status(uint32_t source_id);
 XRAY_API uint8_t xrt_native_task_result_status(XrtTaskResult, uint32_t source_id);
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);
-/* Runs all indices before releasing the caller's borrowed environment. */
+/* Batches retire all workers before returning the submitting execution's
+ * pending status and releasing the borrowed callback environment. */
 XRAY_API void xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers,
-    void (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source_id);
-/* The same, recording a failure on the execution for the caller's landing. */
-XRAY_API void xrt_native_parallel_range_status(int64_t start, int64_t count, int64_t workers,
     void (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source_id);
 /* Combines one private partial per lane in ascending lane order. */
 XRAY_API int64_t xrt_native_parallel_reduce_i64(int64_t start, int64_t count, int64_t workers,

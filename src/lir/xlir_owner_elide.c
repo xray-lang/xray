@@ -25,6 +25,7 @@
  */
 #include "xlir_owner_elide.h"
 #include "xlir_array.h"
+#include "xlir_internal.h"
 #include "xlir_rebuild_internal.h"
 #include "xlir_string.h"
 #include "base/xchecks.h"
@@ -33,6 +34,14 @@
 /* An incoming parameter stays valid until its call returns; a sum field read
  * only while its sum is owned, so a copy of one never shares its reference. */
 enum { ELIDE_PARAMETER = 1, ELIDE_FIELD = 2 };
+/* An owner passed through a status split may have only its plain drop
+ * left on each edge. Each uniquely entered parameter has one predecessor
+ * value. A join or a cycle without a proven drop blocks the optimization. */
+typedef struct {
+    uint32_t incoming, child[2], last, alias;
+    uint8_t edges, pending;
+    bool drop, read_only, blocked, omit;
+} ElideFlow;
 typedef struct {
     const XrLirModule *input;
     XrLirFunction function;
@@ -44,6 +53,9 @@ typedef struct {
     uint32_t *end;     // one-based ordinal of an owner's consuming instruction
     uint32_t *sum;     // the root sum an ELIDE_FIELD borrow reads from
     uint32_t *read_at; // one-based ordinal of an ELIDE_FIELD borrow's SUM_GET
+    ElideFlow *flow;
+    uint32_t *work;
+    uint8_t *reach;     // blocks still reachable after an eliminated retain
     uint8_t *take;     // flat SUM_GET instructions the projection turns into SUM_TAKE
 } Elide;
 
@@ -54,6 +66,7 @@ static void elide_end(void *context) {
     Elide *c = context;
     xr_free(c->first); xr_free(c->omit); xr_free(c->borrowed);
     xr_free(c->root); xr_free(c->end);
+    xr_free(c->flow); xr_free(c->work); xr_free(c->reach);
     xr_free(c->sum); xr_free(c->read_at); xr_free(c->take);
     *c = (Elide){0};
 }
@@ -189,7 +202,8 @@ static void elide_block(Elide *c, uint32_t id) {
     XR_DCHECK(last > 0, "verified blocks end in a terminator");
     for (uint32_t n = 0; n < last; ++n) {
         XrLirInstructionView v = elide_view(c, block, n);
-        if (elide_retires(v.op) || xr_lir_string_role(c->input, &v) == XR_LIR_STRING_OP_APPEND_OWNED ||
+        if (elide_retires(v.op) || v.op == XR_LIR_ARRAY_HOLD || v.op == XR_LIR_ARRAY_UNHOLD ||
+            v.op == XR_LIR_STRING_HOLD || v.op == XR_LIR_STRING_UNHOLD || xr_lir_string_role(c->input, &v) == XR_LIR_STRING_OP_APPEND_OWNED ||
             (v.op == XR_LIR_RET && v.operand_count))
             c->end[v.operands[0]] = n + 1;
         for (uint32_t a = 0; a < v.operand_count; ++a)
@@ -233,6 +247,177 @@ static void elide_block(Elide *c, uint32_t id) {
     }
 }
 
+/* The local pass above cannot see a release beyond FAIL_BR. Analyze
+ * forwarded owners backwards from their drops. No parameter with a
+ * read, a second incoming value, or an implicit edge result can disappear.
+ * The queue processes each value once, without following arbitrary paths. */
+static void elide_flow_build(Elide *c, const XrLirFunctionData *f) {
+    for (uint32_t v = 1; v <= f->value_count; ++v) {
+        c->flow[v].read_only = true;
+        if (c->root[v] != v) c->flow[c->root[v]].blocked = c->flow[v].blocked = true;
+        if (c->borrowed[v] || f->values[v - 1].held) c->flow[v].blocked = true;
+    }
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        const XrLirBlockData *block = &f->blocks[b];
+        for (uint32_t i = 0; i < block->instruction_count; ++i) {
+            const XrLirInstructionView *op = &block->instructions[i].view;
+            for (uint32_t a = 0; a < op->operand_count; ++a) {
+                ElideFlow *value = &c->flow[op->operands[a]];
+                if (op->op == XR_LIR_STRING_DROP || op->op == XR_LIR_ARRAY_DROP || op->op == XR_LIR_MAP_DROP)
+                    value->drop = true;
+                else {
+                    value->last = i + 1;
+                    if (op->op != XR_LIR_PRINT && op->op != XR_LIR_STRING_LEN && op->op != XR_LIR_STRING_BYTE_LEN)
+                        value->read_only = false;
+                }
+            }
+            for (uint32_t e = 0; e < op->edge_count; ++e) {
+                const XrLirEdgeView *edge = &op->edges[e];
+                const XrLirBlockData *next = &f->blocks[edge->target - 1];
+                uint32_t offset = xr_lir_edge_parameter_offset(op, e);
+                for (uint32_t p = 0; p < offset; ++p) c->flow[next->parameters[p]].blocked = true;
+                for (uint32_t a = 0; a < edge->argument_count; ++a) {
+                    uint32_t source = edge->arguments[a], parameter = next->parameters[offset + a];
+                    XrLirType type = f->values[source - 1].type;
+                    if (type != XR_LIR_STRING && type != XR_LIR_ARRAY && type != XR_LIR_MAP_STRING_I64) continue;
+                    ElideFlow *from = &c->flow[source], *to = &c->flow[parameter];
+                    if (to->incoming || edge->target == f->entry ||
+                        (op->op != XR_LIR_FAIL_BR && op->op != XR_LIR_BR)) to->blocked = true;
+                    to->incoming = source;
+                    if (from->edges == 2) from->blocked = true;
+                    else from->child[from->edges++] = parameter;
+                    from->pending = from->edges;
+                }
+            }
+        }
+    }
+    uint32_t count = 0;
+    for (uint32_t v = 1; v <= f->value_count; ++v) {
+        ElideFlow *use = &c->flow[v];
+        if (use->drop && !use->last && !use->blocked) c->work[count++] = v;
+    }
+    while (count) {
+        uint32_t parent = c->flow[c->work[--count]].incoming;
+        if (!parent) continue;
+        ElideFlow *use = &c->flow[parent];
+        if (!use->blocked && !--use->pending && !use->last) c->work[count++] = parent;
+    }
+}
+
+static bool elide_flow_dead(const ElideFlow *flow) {
+    return !flow->blocked && flow->edges && !flow->pending && !flow->omit;
+}
+static void elide_flow_remove(Elide *c, uint32_t value) {
+    uint32_t count = 0;
+    c->work[count++] = value;
+    while (count) {
+        ElideFlow *flow = &c->flow[c->work[--count]];
+        for (uint32_t a = 0; a < flow->edges; ++a) {
+            uint32_t parameter = flow->child[a];
+            c->flow[parameter].omit = true;
+            c->work[count++] = parameter;
+        }
+    }
+}
+/* A copy made just to borrow an argument to a call or scalar Array read
+ * may use the original success parameter. Both owners must reach the
+ * operation, the original survives it and only releases follow for the copy.
+ * Consuming formals never borrow. */
+static bool elide_read_argument(Elide *c, const XrLirFunctionData *f, const ElideFlow *old, const ElideFlow *made) {
+    if (old->edges != 2 || made->edges != 1) return false;
+    uint32_t source = old->child[0], copy = made->child[0];
+    const ElideFlow *owner = &c->flow[source];
+    ElideFlow *argument = &c->flow[copy];
+    uint32_t block = f->values[copy - 1].block;
+    if (!block || f->values[source - 1].block != block || owner->blocked || owner->last || owner->edges != 2 ||
+        owner->omit || !argument->last || !elide_flow_dead(argument)) return false;
+    const XrLirBlockData *next = &f->blocks[block - 1];
+    if (next->instruction_count - argument->last != 2 ||
+        next->instructions[next->instruction_count - 1].view.op != XR_LIR_FAIL_BR) return false;
+    for (uint32_t i = 0; i < argument->last; ++i) {
+        const XrLirInstructionView *op = &next->instructions[i].view;
+        for (uint32_t a = 0; a < op->operand_count; ++a) {
+            if (op->operands[a] != copy) continue;
+            if (i + 1 != argument->last || op->operand_count > f->value_count) return false;
+            if (op->op == XR_LIR_CALL && !elide_consumes(c->input, c->function, op, a)) continue;
+            const XrLirArrayIntrinsic *array = op->op == XR_LIR_CALL_INTRINSIC ?
+                xr_lir_internal_array_intrinsic(c->input, op->intrinsic) : NULL;
+            if (a || !array || array->operation != XR_LIR_ARRAY_OP_GET) return false;
+        }
+    }
+    argument->alias = source;
+    return true;
+}
+
+static XrLirStatus elide_flow(Elide *c) {
+    const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
+    if (!f->recovered || f->has_cleanups || f->cleanup_owner || f->block_count < 2) return XR_LIR_OK;
+    bool changed = false;
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        const XrLirBlockData *block = &f->blocks[b];
+        for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
+            const XrLirInstructionView *op = &block->instructions[i].view;
+            size_t at = c->first[b + 1] + i;
+            if (c->omit[at] || (op->op != XR_LIR_STRING_RETAIN && op->op != XR_LIR_ARRAY_RETAIN &&
+                !(op->op == XR_LIR_MAP_RETAIN && op->type == XR_LIR_MAP_STRING_I64))) continue;
+            bool landed = block->instructions[i + 1].view.op == XR_LIR_FAIL_STATUS;
+            if (landed && (i + 3 != block->instruction_count || block->instructions[i + 2].view.op != XR_LIR_FAIL_BR))
+                continue;
+            if (op->op == XR_LIR_ARRAY_RETAIN && !xr_lir_array_holdable(f->values[op->result - 1].array_element))
+                continue;
+            if (!c->flow) {
+                uint64_t count = (uint64_t)f->value_count + 1;
+                c->flow = elide_storage(count, sizeof(*c->flow));
+                c->work = elide_storage(count > f->block_count ? count : f->block_count, sizeof(*c->work));
+                if (!c->flow || !c->work) return XR_LIR_OUT_OF_MEMORY;
+                elide_flow_build(c, f);
+            }
+            uint32_t source = op->operands[0], copy = op->result;
+            ElideFlow *old = &c->flow[source], *made = &c->flow[copy];
+            if (old->blocked || made->blocked) continue;
+            /* Hand over the original owner after its final read, or borrow
+             * it for a local observation with no escaping copy. */
+            if (old->last == i + 1 && elide_flow_dead(old)) elide_flow_remove(c, source);
+            else if (old->edges && made->read_only && elide_flow_dead(made)) elide_flow_remove(c, copy);
+            else if (landed && elide_read_argument(c, f, old, made)) elide_flow_remove(c, copy);
+            else continue;
+            c->omit[at] = 1;
+            /* No reference was acquired. The removed operation therefore
+             * has no physical failure, but every surviving retain still
+             * owns its original status point and both transfers. */
+            if (landed) {
+                c->omit[at + 1] = c->omit[at + 2] = 1;
+                changed = true;
+            }
+        }
+    }
+    if (changed) {
+        c->reach = elide_storage((uint64_t)f->block_count + 1, sizeof(*c->reach));
+        if (!c->reach) return XR_LIR_OUT_OF_MEMORY;
+        uint32_t count = 0;
+        c->work[count++] = f->entry;
+        c->reach[f->entry] = 1;
+        while (count) {
+            uint32_t b = c->work[--count];
+            const XrLirBlockData *block = &f->blocks[b - 1];
+            uint32_t at = block->instruction_count - 1;
+            const XrLirInstructionView *term = &block->instructions[at].view;
+            uint32_t edges = c->omit[c->first[b] + at] ? 1u : term->edge_count;
+            for (uint32_t e = 0; e < edges; ++e) {
+                uint32_t next = term->edges[e].target;
+                if (c->reach[next]) continue;
+                c->reach[next] = 1;
+                c->work[count++] = next;
+            }
+        }
+    }
+    return XR_LIR_OK;
+}
+static bool elide_omit_parameter(void *context, uint32_t parameter) {
+    const Elide *c = context;
+    return c->flow && c->flow[parameter].omit;
+}
+
 static XrLirStatus elide_begin(void *context, const XrLirModule *input, XrLirFunction function) {
     Elide *c = context;
     XR_DCHECK(!c->first && !c->omit, "the preceding function released its scratch");
@@ -242,22 +427,36 @@ static XrLirStatus elide_begin(void *context, const XrLirModule *input, XrLirFun
     XrLirStatus status = elide_allocate(c);
     if (status != XR_LIR_OK) return status;
     for (uint32_t b = 1; b <= c->view.block_count; ++b) elide_block(c, b);
-    return XR_LIR_OK;
+    return elide_flow(c);
 }
 static bool elide_keep(void *context, uint32_t block) {
-    (void)context; (void)block;
-    return true;
+    const Elide *c = context;
+    return !c->reach || c->reach[block];
 }
 static void elide_project(void *context, uint32_t block, uint32_t ordinal,
     XrLirInstructionView *v) {
     const Elide *c = context;
     XR_DCHECK(block && block <= c->view.block_count, "projection visits verified blocks");
-    if (c->omit[c->first[block] + ordinal]) v->op = XR_LIR_OP_INVALID;
+    if (c->omit[c->first[block] + ordinal] && v->op == XR_LIR_FAIL_BR) {
+        v->op = XR_LIR_BR;
+        v->operand_count = 0;
+        v->edge_count = 1;
+    } else if (c->omit[c->first[block] + ordinal] ||
+        (elide_retires(v->op) && elide_omit_parameter(context, v->operands[0])))
+        v->op = XR_LIR_OP_INVALID;
     else if (c->take[c->first[block] + ordinal]) v->op = XR_LIR_SUM_TAKE;
+    else if ((v->op == XR_LIR_CALL || v->op == XR_LIR_CALL_INTRINSIC) && c->flow &&
+        v->operand_count <= c->view.value_count) {
+        for (uint32_t a = 0; a < v->operand_count; ++a) {
+            uint32_t alias = c->flow[v->operands[a]].alias;
+            c->work[a] = alias ? alias : v->operands[a];
+        }
+        if (v->operand_count) v->operands = c->work;
+    }
 }
 
 XR_FUNC XrLirStatus xr_lir_owner_elide(const XrLirModule *input, XrLirModule **output) {
     Elide c = {0};
-    const XrLirCopyPlan plan = {&c, elide_begin, elide_keep, elide_project, elide_end, NULL, NULL, NULL};
+    const XrLirCopyPlan plan = {&c, elide_begin, elide_keep, elide_project, elide_end, NULL, NULL, NULL, elide_omit_parameter};
     return xr_lir_internal_copy(input, output, &plan);
 }

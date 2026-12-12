@@ -1,0 +1,12 @@
+import time
+fn fail(n: i64) {
+    time.sleep(1)
+    print(42 / n)
+}
+fn waitFor(n: i64) {
+    const child = go fail(n)
+    try { Task.timeout(child, 10000) }
+    catch(e: Timeout) { print("expired") }
+}
+try { waitFor(0) } catch panic (p) { print("caught", p.code) }
+try { waitFor(2) } catch panic { print("unexpected") }

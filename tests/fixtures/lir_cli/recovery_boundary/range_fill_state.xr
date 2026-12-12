@@ -1,0 +1,12 @@
+fn fill(start: i64, end: i64) {
+    defer { print("defer") }
+    values.fill(7, start, end)
+}
+try { fill(0, 1) } catch panic (p) { print("early", p.code) }
+var values = [1,2,3]
+const saved = values
+try { fill(-1, 1) } catch panic (p) { print("negative", p.code, values[0]) }
+try { fill(2, 1) } catch panic (p) { print("reversed", p.code, values[1]) }
+try { fill(1, 4) } catch panic (p) { print("end", p.code, values[2]) }
+try { fill(1, 3) } catch panic (p) { print("unexpected", p.code) }
+print(values, saved)

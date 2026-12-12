@@ -86,6 +86,7 @@ static void checked_invalid_read(void *context) {
     test->secondary = xrt_native_host_directory_cleanup_close_checked(alive, CLOSE_SOURCE);
     CHECK(test->secondary);
     xrt_native_host_directory_cleanup_fail(test->primary, test->secondary);
+    CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
 }
 
 static void exercise_checked_failures(void) {
@@ -323,7 +324,7 @@ static void cleanup_cancel(void *context) {
     xrt_native_host_directory_cleanup_close(first, 0);
     CHECK(polls == test->polls_before_cleanup && !live_handles && close_calls == attempts + 2);
     xrt_native_host_directory_cleanup_poll(0);
-    CHECK(false);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
 }
 
 static void cleanup_os_refusal(void *context) {
@@ -490,6 +491,7 @@ static void checked_read_prepare_failure(void *context) {
     CHECK(test->failure && directory_queries == queries && !destination->present && !destination->owner);
     CHECK(!xrt_native_host_directory_cleanup_close_checked(call.token, CLOSE_SOURCE) && !live_handles);
     xrt_native_host_directory_cleanup_fail(test->failure, 0);
+    CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
 }
 
 static void checked_read_prepare_retry(void *context) {
@@ -536,6 +538,7 @@ static void checked_read_backing_failure(void *context) {
     CHECK(remaining == directory_file_count - 1 && !destination->owner); /* Two entries were consumed. */
     CHECK(!xrt_native_host_directory_cleanup_close_checked(call.token, CLOSE_SOURCE) && !live_handles);
     xrt_native_host_directory_cleanup_fail(test->failure, 0);
+    CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
 }
 
 static void checked_read_close_failure(void *context) {
@@ -550,6 +553,7 @@ static void checked_read_close_failure(void *context) {
     xrt_managed_home_replace(&destination->owner, NULL);
     destination->present = 0;
     xrt_native_host_directory_cleanup_fail(test->failure, 0);
+    CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
 }
 
 static void checked_read_poll_failure(void *context) {
@@ -569,6 +573,7 @@ static void checked_read_poll_failure(void *context) {
     xrt_managed_home_replace(&destination->owner, NULL);
     destination->present = 0;
     xrt_native_host_directory_cleanup_fail(test->failure, 0);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
 }
 
 static void exercise_checked_reads(const DirectoryNames *names) {

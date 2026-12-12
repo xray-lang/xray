@@ -61,7 +61,8 @@ static void c_value_copy_close(LirC *c, uint32_t source) {
     /* A copy that is itself a failure point leaves its failure in the status. */
     const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
     const XrLirInstructionView *copy = c->instruction ? &block->instructions[c->instruction - 1].view : NULL;
-    uint32_t status = copy && (copy->op == XR_LIR_VALUE_RETAIN || copy->op == XR_LIR_CLASS_ADOPT) ?
+    uint32_t status = copy && (copy->op == XR_LIR_VALUE_RETAIN || copy->op == XR_LIR_CLASS_ADOPT ||
+        copy->op == XR_LIR_FUNCTION_BIND || copy->op == XR_LIR_TASK_LOCAL_LOOKUP) ?
         c_failure_status(c) : 0;
     if (status) {
         c_format(c, ");\n      v%" PRIu32 " = 0;\n      if (xrl_copy_status != XRT_MANAGED_OK)", status);

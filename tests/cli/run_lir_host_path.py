@@ -281,7 +281,7 @@ def main() -> None:
         private_types = ("file_storage_private", "file_stat_private")
         chdir_rejections = ("chdir_string", "chdir_unrelated")
         for name in ("mkdir", "mkdirp", "nul_path", "chdir", "chdir_nul", *chdir_rejections,
-                     "rename", "rename_nul_source", "rename_nul_destination",
+                     "rename", "rename_nul_source", "rename_nul_destination", "recovered_mutation",
                      "remove", "remove_nul", "rmdir", "rmdir_nul", "touch", "touch_nul", "symlink_same_directory",
                      "file_open_write", "file_open_refused", "file_stat", "file_stat_nul",
                      "file_stat_public", "file_identity", *private_types):
@@ -300,7 +300,7 @@ def main() -> None:
                     (cwd / "起点.txt").write_bytes(b"old\x00bytes")
                     (cwd / "source").write_bytes(b"new")
                     (cwd / "occupied").write_bytes(b"existing")
-                elif name in ("rename_nul_source", "rename_nul_destination", "remove_nul"):
+                elif name in ("rename_nul_source", "rename_nul_destination", "remove_nul", "recovered_mutation"):
                     (cwd / "must-stay").write_bytes(b"untouched")
                 if name in ("remove", "rmdir"):
                     (cwd / "nonempty").mkdir()
@@ -355,6 +355,11 @@ def main() -> None:
                     assert vm == (0, b"true\n" * 9, b""), vm
                 elif name == "chdir_nul":
                     assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
+                elif name == "recovered_mutation":
+                    assert vm == (0, b"chdir 452\nchmod 452\nmkdir 452\npaths retired\nrename 452\nretained\n", b""), vm
+                    for cwd in (vm_dir, native_dir):
+                        assert (cwd / "must-stay").read_bytes() == b"untouched"
+                        assert not (cwd / "must-not-exist").exists()
                 elif name in ("nul_path", "file_stat_nul"):
                     assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
                     assert all(not (cwd / "must-not-exist").exists() for cwd in (vm_dir, native_dir)), name

@@ -230,6 +230,12 @@ static inline bool xr_lir_guarded_call(XrLirOp op) {
     return op == XR_LIR_GUARDED_UNIT_CALL || op == XR_LIR_GUARDED_I64_CALL;
 }
 
+/* These operations perform the registered release themselves on failure.
+ * Only their successful continuation still carries the logical claim. */
+static inline bool xr_lir_guard_released_on_failure(XrLirOp op) {
+    return xr_lir_guarded_call(op) || op == XR_LIR_GUARDED_CLASS_SLOT_READ || op == XR_LIR_GUARDED_CLASS_SLOT_WRITE;
+}
+
 enum { XR_LIR_TEST_DEADLINE_GUARD = 1 };
 static inline bool xr_lir_test_deadline_guard(XrLirOp op, uint64_t bits) {
     return bits == XR_LIR_TEST_DEADLINE_GUARD &&

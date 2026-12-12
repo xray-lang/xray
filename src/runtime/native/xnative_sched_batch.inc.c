@@ -219,23 +219,15 @@ static void parallel_range_lane(void *context, uint32_t lane, uint64_t begin, ui
         range->body(range->environment, range->start + (int64_t)offset);
 }
 
-static void native_parallel_range(int64_t start, int64_t count, int64_t workers,
-    void (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source, bool landed) {
+XRAY_API void xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers,
+    void (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source) {
     XRT_PROVEN(body && count >= 0 && (!count || start <= INT64_MAX - (count - 1)),
         "a parallel range has a body and a count that Range keeps inside i64");
     XrtParallelRange range = {start, body, environment};
     XrtExecutionFailure failure = {0};
     XrtManagedStatus status = xrt_sched_batch(xrt_execution_tasks(), (uint64_t)count, 128, workers,
         parallel_range_lane, &range, &failure);
-    (void)xrt_execution_batch_end(status, &failure, source, landed);
-}
-XRAY_API void xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers,
-    void (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source) {
-    native_parallel_range(start, count, workers, body, environment, source, false);
-}
-XRAY_API void xrt_native_parallel_range_status(int64_t start, int64_t count, int64_t workers,
-    void (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source) {
-    native_parallel_range(start, count, workers, body, environment, source, true);
+    (void)xrt_execution_batch_end(status, &failure, source);
 }
 
 #include "xnative_sched_plan.inc.c"

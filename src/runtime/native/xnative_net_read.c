@@ -47,32 +47,6 @@ XR_FUNC void xrt_net_read_result_drop(XrtNetReadResult *result) {
     *result = (XrtNetReadResult){0};
 }
 
-XR_FUNC XrtManagedStatus xrt_net_read_prepare(const XrtNativeFileResult *output, size_t temporary,
-    XrtHostNullablePlaces *places) {
-    XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_active());
-    const XrtHostNullableSlots slots = {output->frame, output->destination, output->temporary, output->offset, temporary};
-    XrtManagedStatus status = root ? xrt_host_nullable_prepare(&slots, root, places) : XRT_MANAGED_ARGUMENT;
-    if (status == XRT_MANAGED_OK && places->current && !xrt_backing_array_matches(places->current, XRT_BACKING_ARRAY_U8))
-        status = XRT_MANAGED_ARGUMENT;
-    return status;
-}
-
-XR_FUNC XrtManagedStatus xrt_net_read_stage(const XrtHostNullablePlaces *places, XrtManagedHeader **owned, size_t count) {
-    XrtArrayBacking *array = (XrtArrayBacking *)*owned;
-    if (!count || count > array->capacity) return XRT_MANAGED_BOUNDS;
-    array->length = count;
-    return xrt_managed_slot_adopt(places->temporary.frame, places->temporary.slot, owned);
-}
-
-XR_FUNC void xrt_net_read_publish(const XrtHostNullablePlaces *places, bool present, uint32_t source) {
-    XrtManagedStatus status = xrt_host_nullable_publish(places, present);
-    if (status != XRT_MANAGED_OK) {
-        XR_CHECK(xrt_managed_slot_drop(places->temporary.frame, places->temporary.slot) == XRT_MANAGED_OK,
-            "a rejected read publication retires its staging slot");
-        xrt_native_managed_failure(status, source);
-    }
-}
-
 XR_FUNC XrtManagedStatus xrt_net_read_take(XrtManagedHeader **owned, size_t count, XrtManagedHeader **empty) {
     XRT_PROVEN(owned && *owned && empty && !*empty, "a received Array moves into an empty output");
     XrtArrayBacking *array = (XrtArrayBacking *)*owned;
@@ -215,17 +189,19 @@ XRAY_API XrtManagedHeader *xrt_native_net_tcp_read_finish(XrtNativeTcpReadWait *
     XRT_PROVEN(wait && !wait->ready, "a TCP read finishes a woken wait");
     XrtNetReadResult result = {0};
     XrtManagedStatus status = xrt_net_tcp_read_collect(wait, &result);
-    const XrtTaskResult cancellation = result.cancellation;
-    const bool present = status == XRT_MANAGED_OK && result.count > 0 && cancellation.kind != XRT_TASK_CANCELLED;
+    return xrt_net_read_finish(&result, status, source);
+}
+
+XR_FUNC XrtManagedHeader *xrt_net_read_finish(XrtNetReadResult *result, XrtManagedStatus status, uint32_t source) {
+    const XrtTaskResult cancellation = result->cancellation;
     XrtManagedHeader *made = NULL;
-    if (present) status = xrt_net_read_take(&result.array, (size_t)result.count, &made);
-    xrt_net_read_result_drop(&result);
-    if (status != XRT_MANAGED_OK || cancellation.kind == XRT_TASK_CANCELLED) {
-        xrt_managed_drop(made);
-        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (status == XRT_MANAGED_OK && result->count > 0 && cancellation.kind != XRT_TASK_CANCELLED)
+        status = xrt_net_read_take(&result->array, (size_t)result->count, &made);
+    xrt_net_read_result_drop(result);
+    if (status != XRT_MANAGED_OK)
+        (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    else if (cancellation.kind == XRT_TASK_CANCELLED)
         (void)xrt_native_task_result_status(cancellation, source);
-        return NULL;
-    }
     return made;
 }
 

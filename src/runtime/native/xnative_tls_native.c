@@ -351,12 +351,6 @@ static XrtManagedStatus tls_io_status(XrOsTlsStatus outcome) {
     }
 }
 
-static void tls_io_require_outcome(XrOsTlsStatus outcome, uint32_t source) {
-    XrtManagedStatus status = tls_io_status(outcome);
-    if (status == XRT_MANAGED_ARGUMENT && outcome != XR_OS_TLS_INVALID) xrt_value_failure(XR_XIR_VALUE_IO, source);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-}
-
 static XrtManagedStatus native_tls_read_collect(XrtNativeTlsReadWait *wait, XrtNetReadResult *result,
     XrOsTlsStatus *outcome) {
     if (!wait || !wait->request || wait->ready || !result || result->array ||
@@ -379,32 +373,22 @@ static XrtManagedStatus native_tls_read_collect(XrtNativeTlsReadWait *wait, XrtN
     return status;
 }
 
-/* Only a closed billing owner makes the read's storage request invalid. */
-static void tls_read_require_outcome(XrOsTlsStatus outcome, uint32_t source) {
-    if (outcome == XR_OS_TLS_INVALID) xrt_native_managed_failure(XRT_MANAGED_CLOSED, source);
-    tls_io_require_outcome(outcome, source);
-}
-
 XRAY_API XrtManagedHeader *xrt_native_net_tls_read_finish(XrtNativeTlsReadWait *wait, uint32_t source) {
     XRT_PROVEN(wait && wait->request && !wait->ready && wait->request->scheduler == xrt_execution_tasks(),
         "a TLS read finishes a woken wait of its own execution");
     XrtNetReadResult result = {0};
     XrOsTlsStatus outcome = XR_OS_TLS_INVALID;
     XrtManagedStatus status = native_tls_read_collect(wait, &result, &outcome);
-    const XrtTaskResult cancellation = result.cancellation;
-    const bool present = status == XRT_MANAGED_OK && result.count > 0 && cancellation.kind != XRT_TASK_CANCELLED;
-    XrtManagedHeader *made = NULL;
-    if (present) status = xrt_net_read_take(&result.array, (size_t)result.count, &made);
-    xrt_net_read_result_drop(&result);
-    if (status != XRT_MANAGED_OK || cancellation.kind == XRT_TASK_CANCELLED) {
-        xrt_managed_drop(made);
-        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-        (void)xrt_native_task_result_status(cancellation, source);
-        return NULL;
+    if (status == XRT_MANAGED_OK && result.cancellation.kind != XRT_TASK_CANCELLED) {
+        /* Only a closed billing owner makes the storage request invalid. */
+        status = outcome == XR_OS_TLS_INVALID ? XRT_MANAGED_CLOSED : tls_io_status(outcome);
+        if (status == XRT_MANAGED_ARGUMENT) {
+            xrt_net_read_result_drop(&result);
+            (void)xrt_fail_value(xrt_exec_current(), (XrtValueFailure){.status=XR_XIR_VALUE_IO,.source_id=source});
+            return NULL;
+        }
     }
-    /* A received Array means a successful read, which never fails here. */
-    tls_read_require_outcome(outcome, source);
-    return made;
+    return xrt_net_read_finish(&result, status, source);
 }
 
 XR_FUNC XrtManagedStatus xrt_net_stream_read_begin_reserved(XrtNativeStreamReadWait *wait,
@@ -474,21 +458,10 @@ XRAY_API void xrt_native_net_stream_read_resume(XrtNativeStreamReadWait *wait, X
     }
 }
 
-XRAY_API void xrt_native_net_stream_read_finish(XrtNativeStreamReadWait *wait,
-    const XrtNativeFileResult *output, size_t offset, uint32_t source) {
-    if (!wait || !wait->request || wait->ready || !output) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    XrtHostNullablePlaces places = {0};
+XRAY_API XrtManagedHeader *xrt_native_net_stream_read_finish(XrtNativeStreamReadWait *wait, uint32_t source) {
     XrtNetReadResult result = {0};
     XrtManagedStatus status = xrt_net_stream_read_collect(wait, &result);
-    const XrtTaskResult cancellation = result.cancellation;
-    if (status == XRT_MANAGED_OK && cancellation.kind != XRT_TASK_CANCELLED)
-        status = xrt_net_read_prepare(output, offset, &places);
-    const bool present = status == XRT_MANAGED_OK && result.count > 0 && cancellation.kind != XRT_TASK_CANCELLED;
-    if (present) status = xrt_net_read_stage(&places, &result.array, (size_t)result.count);
-    xrt_net_read_result_drop(&result);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    xrt_native_task_check_result(cancellation, source);
-    xrt_net_read_publish(&places, present, source);
+    return xrt_net_read_finish(&result, status, source);
 }
 
 XR_FUNC XrtManagedStatus xrt_net_stream_read_collect(XrtNativeStreamReadWait *wait, XrtNetReadResult *result) {

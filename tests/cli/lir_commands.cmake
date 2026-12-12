@@ -562,6 +562,14 @@ add_test(NAME test_lir_cli_recovery_boundary
         --fixtures tests/fixtures/lir_cli/recovery_boundary --compiler "${CMAKE_C_COMPILER}"
         --output ${PROJECT_BINARY_DIR}/lir-cli-recovery-boundary)
 set_tests_properties(test_lir_cli_recovery_boundary PROPERTIES
+    TIMEOUT 180 COST 105 PROCESSORS 1 LABELS "cli;lir;native;ownership")
+
+add_test(NAME test_lir_cli_recovery_aggregates
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/recovery_aggregates --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-recovery-aggregates)
+set_tests_properties(test_lir_cli_recovery_aggregates PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 
 add_test(NAME test_lir_cli_invoke_init_root

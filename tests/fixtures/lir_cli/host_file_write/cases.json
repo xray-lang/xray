@@ -1,4 +1,9 @@
 {
+  "recovered_path": {
+    "stdout_utf8": "445 path retired\n",
+    "seed_hex": {},
+    "final_hex": {"probe.bin": "70726f6265"}
+  },
   "file_read_bytes": {
     "stdout_utf8": "0\n2\n0\n13\n3\n10\n128\n255\n0\ntrue\n-1\n",
     "seed_hex": {"read-界.bin": "000d0a80ff"},

@@ -1,4 +1,6 @@
 {
+  "recovered_net_local_alias_panic": {"exit": 0, "stdout": "released\n41\n2\ntrue\ncaught 446 try! failed: Refusal.Original(17)\n", "stderr": "", "set_env": {"XRAY_WORKERS": "4", "XRAY_SCHEDULER_SEED": "17"}},
+  "recovered_state_atomic_panic": {"exit": 0, "stdout": "37\nleaf\nleaf cleanup\ncaller cleanup\n2\ntrue\ncaught 446 try! failed: Refusal.Failed(29)\n", "stderr": ""},
   "cleanup_panic_on_return": {
     "exit": 1,
     "stdout": "11\n",

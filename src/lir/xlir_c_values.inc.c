@@ -255,7 +255,7 @@ static void c_values_function(LirC *c) {
     c->set_stage_event_cursor = c->set_stage_workspace_cursor = c->set_event_cursor = 0;
     c->view_call_cursor = c->view_event_cursor = c->landing_call_cursor = 0;
     c->array_frame_block = 0;
-    c->binding_forward_cursor = 0;
+    c->binding_forward_cursor = c->array_take_cursor = 0;
     c->binding_forward_pending = NULL;
     c->binding_forwarding = false;
     for (size_t n=0;c->homes && n<c->homes->event_count;++n)
@@ -967,6 +967,13 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         }
         c_text(c, ");\n");
         c_consumed_arguments_end(c, &callee);
+        /* A consumed argument already occupies the destination. Only a
+         * successful call publishes this result to its normal successor. */
+        if (c->landing_argument && c_failure_status(c)) {
+            c_format(c, "    if (%s->status != XRT_STATUS_OK) {\n", c_exec(c));
+            c_frame_owner_clear(c, "        ", c->homes->values[v->result].first_owner);
+            c_text(c, "    }\n");
+        }
         c->landing_argument = 0;
         return true;
     }
@@ -1011,9 +1018,13 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     }
     if (xr_lir_function_exit(v->op)) c_values_leave(c, source);
     if (v->op == XR_LIR_HOST_STRING_QUERY) {
+        c->leave_edge = c_failure_status(c);
         c_values_ensure(c, source);
+        c_format(c, "    { XrtManagedHeader *xrl_made = xrt_native_host_string_create(UINT32_C(%" PRIu64
+            "), UINT32_C(%" PRIu32 "));\n", v->bits, source);
+        c_status_leave(c, "      ");
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
-        c_format(c, "xrt_native_host_string_create(UINT32_C(%" PRIu64 "), UINT32_C(%" PRIu32 ")));\n", v->bits, source);
+        c_text(c, "xrl_made); }\n");
         return true;
     }
     if (v->op == XR_LIR_STRING_I64 || v->op == XR_LIR_STRING_RUNE) {
@@ -1096,6 +1107,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (v->op == XR_LIR_BUFFER_ALLOC) {
+        c->leave_edge = c_failure_status(c);
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_values_ensure(c, source);
         c_frame_home_store(c, home->first_owner);
@@ -1105,18 +1117,22 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         if (v->operand_count == 2) c_value(c, v->operands[1]);
         else c_text(c, "INT64_C(0)");
         c_format(c, ", %u));\n", source);
+        c_status_leave(c, "    ");
         return true;
     }
     if (v->op == XR_LIR_BUFFER_BORROW_PTR) {
+        c->leave_edge = c_failure_status(c);
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_values_ensure(c, source);
         c_frame_home_store(c, home->first_owner);
         c_format(c, "xrt_native_buffer_storage_borrow_pointer(&xrl_value_image, %u, ", home->type);
         c_value(c, v->operands[0]);
         c_format(c, ", %u, %u));\n", c->homes->values[v->operands[0]].type, source);
+        c_status_leave(c, "    ");
         return true;
     }
     if (v->op == XR_LIR_BUFFER_LENGTH || v->op == XR_LIR_BUFFER_RESIZE) {
+        c->leave_edge = c_failure_status(c);
         bool resize = v->op == XR_LIR_BUFFER_RESIZE;
         c_format(c, "    v%" PRIu32 " = %s(&xrl_value_image, %u, ",
             v->result, resize ? "xrt_native_buffer_storage_resize" : "xrt_native_buffer_storage_length",
@@ -1127,9 +1143,11 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_value(c, v->operands[1]);
         }
         c_format(c, ", %u);\n", source);
+        c_status_leave(c, "    ");
         return true;
     }
     if (v->op == XR_LIR_BUFFER_PTR_READONLY || v->op == XR_LIR_BUFFER_PTR_OFFSET) {
+        c->leave_edge = c_failure_status(c);
         bool readonly = v->op == XR_LIR_BUFFER_PTR_READONLY;
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_values_ensure(c, source);
@@ -1141,9 +1159,11 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         if (readonly) c_format(c, "%u", c->homes->values[v->operands[0]].type);
         else c_value(c, v->operands[1]);
         c_format(c, ", %u));\n", source);
+        c_status_leave(c, "    ");
         return true;
     }
     if (v->op == XR_LIR_BUFFER_PTR_LOAD || v->op == XR_LIR_BUFFER_PTR_STORE) {
+        c->leave_edge = c_failure_status(c);
         bool store = v->op == XR_LIR_BUFFER_PTR_STORE;
         if (store) c_text(c, "    ");
         else c_format(c, "    v%" PRIu32 " = ", v->result);
@@ -1158,9 +1178,11 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_value(c, v->operands[2]);
         }
         c_format(c, ", %u);\n", source);
+        c_status_leave(c, "    ");
         return true;
     }
     if (v->op == XR_LIR_BUFFER_PTR_COPY || v->op == XR_LIR_BUFFER_PTR_MOVE) {
+        c->leave_edge = c_failure_status(c);
         c_format(c, "    xrt_native_buffer_pointer_copy(&xrl_value_image, %u, ",
             c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);
@@ -1169,6 +1191,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_text(c, ", ");
         c_value(c, v->operands[2]);
         c_format(c, ", %s, %u);\n", v->op == XR_LIR_BUFFER_PTR_MOVE ? "true" : "false", source);
+        c_status_leave(c, "    ");
         return true;
     }
     if (v->op == XR_LIR_NET_TLS_SERVER_CONTEXT) {
@@ -1299,6 +1322,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (v->op == XR_LIR_HOST_PATH_BOOL) {
+        c->leave_edge = c_failure_status(c);
         bool pair = v->operand_count == 2;
         c_format(c, "    v%" PRIu32 " = %s(UINT32_C(%" PRIu64 ")", v->result,
             pair ? "xrt_native_host_path_pair_bool" : "xrt_native_host_path_bool", v->bits);
@@ -1307,6 +1331,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_value(c, v->operands[i]);
         }
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_status_leave(c, "    ");
         return true;
     }
     if (v->op == XR_LIR_STRING_INDEX_OF) {

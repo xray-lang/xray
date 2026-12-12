@@ -12,6 +12,7 @@
  */
 #ifndef XNATIVE_EXECUTION_H
 #define XNATIVE_EXECUTION_H
+#include "base/xchecks.h"
 #include "xnative_locations.h"
 #include "xnative_host_temp.h"
 #include "xnative_host_links.h"
@@ -183,7 +184,6 @@ static inline void xrt_exec_bridge(XrtExec *exec) {
     if (XR_UNLIKELY(exec && exec->status != XRT_STATUS_OK)) xrt_exec_raise(exec);
 }
 XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure);
-XR_FUNC XrtStatus xrt_fail_process_exit(XrtExec *, int64_t code);
 /* A message failure owns one fixed String and a typed error owns its
  * snapshot independently of execution retirement. Clear the owner before
  * drop callbacks. A receiver must drop or transfer it before reusing failure. */
@@ -195,14 +195,9 @@ XR_FUNC void xrt_exec_take(XrtExec *, XrtExecutionFailure *empty);
 /* Move an owned failure, such as a child task's, into the context's record. */
 XR_FUNC XrtStatus xrt_fail_rethrow_take(XrtExec *, XrtExecutionFailure *owned);
 XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned);
-/* Records a failure on the current execution without leaving: the caller's
- * landing reads the execution's status. */
-XR_FUNC void xrt_execution_land_take(XrtExecutionFailure *owned);
-/* Ends a batch entry: a worker's failure or STATUS is raised, or with
- * LANDED recorded for the caller's landing. Returns whether the batch
- * succeeded. */
-XR_FUNC bool xrt_execution_batch_end(XrtManagedStatus status, XrtExecutionFailure *failure, uint32_t source,
-    bool landed);
+/* A completed batch transfers any worker failure to the submitting
+ * execution. Only a successful batch can publish its result. */
+XR_FUNC bool xrt_execution_batch_end(XrtManagedStatus status, XrtExecutionFailure *failure, uint32_t source);
 XR_FUNC XR_NORET void xrt_execution_cleanup_rethrow_take(XrtExecutionFailure *original, XrtExecutionFailure *cleanup);
 XR_FUNC void xrt_execution_pipe_cleanup_failure(XrXirValueStatus, uint32_t source_id);
 XR_FUNC bool xrt_execution_take_pipe_failure(XrtExecutionFailure *);
@@ -365,8 +360,11 @@ XR_FUNC XrtHostTempResult xrt_execution_temp_result(XrtExec *,
     bool task_masked, uint32_t source_id, XrtManagedHeader **empty);
 /* The same receiving binding carries both kinds of textual leaf. */
 XR_FUNC XrtHostTempResult xrt_execution_receiving_admission(uint32_t source_id);
-XR_FUNC XrtHostLinkResult xrt_execution_link_result(const XrtManagedHeader *path, bool follow,
+/* Both backends publish a nullable text or Path only on OK status. */
+XR_FUNC XrtStatus xrt_execution_link_result(XrtExec *, const XrtManagedHeader *path, bool follow,
     uint32_t source_id, XrtManagedHeader **empty);
+XR_FUNC XrtStatus xrt_execution_temp_path(XrtExec *, const XrtManagedHeader *root, bool directory,
+    const XrtBoundClass *path, bool task_masked, uint32_t source_id, XrtManagedHeader **empty);
 XR_FUNC XrtStatus xrt_fail_temp_take(XrtExec *, XrtTempFailure *owned);
 
 // I/O helpers have already restored their OS state before this transfer.
@@ -452,9 +450,16 @@ typedef struct XrtReplacedError XrtReplacedError;
 /* Drops the errors in flight above kept, which a failed step left behind. */
 XR_FUNC void xrt_replaced_errors_drop(XrtExec *, XrtReplacedError *kept);
 XR_FUNC void xrt_unwinds_drop(XrtExec *, struct XrtUnwind *kept);
-/* A task suspended with errors in flight parks them until its next step. */
-XR_FUNC void xrt_replaced_errors_park(const void *task, XrtReplacedError *);
-XR_FUNC XrtReplacedError *xrt_replaced_errors_unpark(const void *task);
+/* A task suspended in cleanup code owns both chains until its next step. */
+XR_FUNC void xrt_cleanup_park(const void *task, XrtExec *);
+XR_FUNC void xrt_cleanup_unpark(const void *task, XrtExec *);
+static inline void xrt_cleanup_move(XrtExec *to, XrtExec *from) {
+    XR_CHECK(!to->replaced && !to->unwinding && to != from, "one execution owns each cleanup chain");
+    to->replaced = from->replaced;
+    to->unwinding = from->unwinding;
+    from->replaced = NULL;
+    from->unwinding = NULL;
+}
 XR_FUNC bool xrt_try_assert_report(const XrtTryAssertFailure *);
 XR_FUNC bool xrt_uncaught_error_report(const XrtErrorSnapshot *);
 /* The current execution's location for a source id, NULL for none. */

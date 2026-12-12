@@ -30,9 +30,10 @@ static bool text_write(void *context, const char *bytes, size_t length) {
 
 /* The LIR of a whole program. Lowering holds local Arrays itself, and the
  * hold transformation verifies its output before lowering publishes it. */
-static Text held_program(const char *text) {
+static Text held_root(const char *text, bool process_root) {
     SourceFixture source = source_fixture(text);
     XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, false};
+    request.process_root = process_root;
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
@@ -45,6 +46,7 @@ static Text held_program(const char *text) {
     source_fixture_free(&source);
     return printed;
 }
+static Text held_program(const char *text) { return held_root(text, false); }
 /* The body of one printed function. */
 static char *function_text(const Text *printed, const char *name) {
     const char *start = strstr(printed->bytes, name);
@@ -347,8 +349,8 @@ static void landing_formals(void) {
  * Array ones: the twin adopts each formal by its own type, the adopts lead
  * its entry block, and a caller that no longer needs its argument hands the
  * one reference over, while one that still reads it passes a copy. */
-static void consumed_string_map_formals(void) {
-    Text printed = held_program(
+static void consumed_string_map_formals(bool process_root) {
+    Text printed = held_root(
         "fn tag(s: string, n: i64) -> string {\n    var t = s\n    t += \"x\"\n    return t\n}\n"
         "fn put(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = m\n    t.set(\"k\", n)\n"
         "    return t\n}\n"
@@ -356,9 +358,18 @@ static void consumed_string_map_formals(void) {
         "    b.push(len(t))\n    return len(b)\n}\n"
         "fn main() {\n    var s = \"a\"\n    s = tag(s, 1)\n    const kept = tag(s, 2)\n    print(s)\n"
         "    print(kept)\n    var m = {\"k\": 0}\n    m = put(m, 3)\n    print(m[\"k\"])\n"
-        "    var a: Array<i64> = [1]\n    print(both(s, a))\n}\nmain()\n");
+        "    var a: Array<i64> = [1]\n    print(both(s, a))\n}\nmain()\n", process_root);
     char *tag = function_text(&printed, "@\"f1_tag$consume\"(%0: string consumed, %1: i64) -> string");
     CHECK(strstr(tag, "^b0:\n    %2 = adopt string %0\n    %3 = string_hold string %2\n"));
+    if (process_root) {
+        CHECK(strstr(tag, "string_held_append unit %3, %4\n    string_drop unit %4\n"
+            "    %5 = string_unhold string %3\n    ret %5") && !strstr(tag, "fail_status") &&
+            !strstr(tag, "string_retain"));
+    } else CHECK(strstr(tag, "string_held_append unit %3, %4\n    %5 = fail_status u8 ") &&
+        strstr(tag, "fail_br %5, ^b1(%4, %3), ^b2(%4, %3)") &&
+        strstr(tag, "string_unhold string %7\n    ret %8") &&
+        strstr(tag, "string_held_drop unit %11\n    string_drop unit %10\n    fail_return unit %9") &&
+        !strstr(tag, "string_retain"));
     char *put = function_text(&printed, "@\"f2_put$consume\"(%0: map_string_i64 consumed, %1: i64)");
     CHECK(strstr(put, "^b0:\n    %2 = adopt map_string_i64 %0\n"));
     char *both = function_text(&printed, "@\"f3_both$consume\"(%0: string consumed, %1: array consumed)");
@@ -371,7 +382,8 @@ static void consumed_string_map_formals(void) {
 }
 
 int main(void) {
-    consumed_string_map_formals();
+    consumed_string_map_formals(true);
+    consumed_string_map_formals(false);
     landing_formals();
     inlined_managed_calls();
     whole_function_chain();

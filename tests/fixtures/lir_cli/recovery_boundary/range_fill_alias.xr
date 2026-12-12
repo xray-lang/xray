@@ -1,0 +1,11 @@
+fn fill(values: ref Array<string>, at: i64) {
+    values.fill("new", at, 2)
+}
+fn exercise() {
+    var items = ["old","item"]
+    const saved = items
+    try { fill(ref items, -1) } catch panic (p) { print("error", p.code, items[0], items[1]) }
+    try { fill(ref items, 1) } catch panic (p) { print("unexpected", p.code) }
+    print("new", items[0], items[1], saved[0], saved[1])
+}
+exercise()

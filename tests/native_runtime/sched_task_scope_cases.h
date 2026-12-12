@@ -122,16 +122,6 @@ static void scope_owned_body_failure(XrtScheduler *s) {
     CHECK(!xrt_sched_live(s) && !s->scopes);
 }
 
-typedef struct ScopeFinishProbe {
-    XrtTaskScope *scope;
-    XrtTaskResult result;
-} ScopeFinishProbe;
-
-static void scope_finish_probe(void *context) {
-    ScopeFinishProbe *probe = context;
-    xrt_native_scope_finish(probe->scope,probe->result,1);
-}
-
 /* Deny all further allocations after the first accepted child. Both a
  * synchronous failure (no children) and a parked drain retain the same OOM. */
 static void scope_submit_oom(XrtScheduler *scheduler, bool has_member) {
@@ -147,17 +137,20 @@ static void scope_submit_oom(XrtScheduler *scheduler, bool has_member) {
     xrt_billing_owner_fail_after(scheduler->billing,0);
     CHECK(!xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1));
     CHECK(!xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1));
-    ScopeFinishProbe probe = {.scope=scope};
+    CHECK(xrt_native_scope_body_failed(scope) && xrt_exec_current()->status == XRT_STATUS_OK);
+    CHECK(!xrt_native_scope_status(scope, XRT_MANAGED_UNINITIALIZED, 1));
+    XrtTaskResult result = {0};
     void *frame = NULL;
-    XrtTaskHandle join = xrt_native_scope_poll(scope,&frame,&probe.result,1);
+    XrtTaskHandle join = xrt_native_scope_poll(scope,&frame,&result,1);
     CHECK(!!join == has_member && !!frame == has_member);
     if (join) {
-        CHECK(xrt_sched_await(scheduler,join,&probe.result) == XRT_MANAGED_OK);
+        CHECK(xrt_sched_await(scheduler,join,&result) == XRT_MANAGED_OK);
         xrt_native_task_frame_free(frame);
     }
-    CHECK(probe.result.kind == XRT_TASK_PANIC && probe.result.source_id == 1);
+    CHECK(result.kind == XRT_TASK_PANIC && result.source_id == 1);
     XrtExecutionFailure caught = {0};
-    CHECK(!xrt_execution_task_guard(scope_finish_probe,&probe,&caught));
+    CHECK(xrt_native_scope_finish_status(scope, result, 1) == XRT_STATUS_FATAL);
+    xrt_exec_take(xrt_exec_current(), &caught);
     CHECK(caught.kind == XRT_FAILURE_VALUE && caught.detail.value.source_id == 1 &&
         caught.detail.value.status == XR_XIR_VALUE_OOM);
     xrt_execution_failure_drop(&caught);

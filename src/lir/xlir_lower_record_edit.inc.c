@@ -69,7 +69,8 @@ static bool lower_record_edit_read(LowerFunction *f, uint32_t block, const XrXir
     if (!lower_value(f, root->args[0], reference)) return false;
     XrLirInstruction read = {.op=XR_LIR_STATE_READ,.type=lower_type(c,root->type),
         .operands=reference,.operand_count=1,.source=lower_source(c)};
-    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &read, record));
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &read, record)) &&
+        lower_fail_runtime_forward(f, block, record, 1);
 }
 
 static bool lower_record_replace_field(LowerFunction *f, uint32_t block, XrLirType type,
@@ -112,26 +113,33 @@ static bool lower_record_publish(LowerFunction *f, uint32_t block, const XrXirIn
 }
 
 static bool lower_record_array_push(LowerFunction *f, uint32_t block, XrLirType element,
-    XrLirValue array, XrLirValue item, XrLirValue *updated) {
+    XrLirValue *saved, uint32_t depth, XrLirValue *updated) {
     Lower *c = f->owner;
-    XrLirBlock target = f->blocks[block];
+    /* Each normal continuation carries the enclosing records, the
+     * snapshot and the item until the last use of that owner. */
+    XrLirValue *array = &saved[depth], *item = &saved[depth + 1];
     uint32_t intrinsic = 0;
     if (!lower_build(c, xr_lir_array_mutator(c->module, element, XR_LIR_ARRAY_CELL,
         XR_LIR_ARRAY_OP_PUSH, &intrinsic))) return false;
     XrLirInstruction cell = {.op=XR_LIR_CELL_NEW,.type=XR_LIR_ARRAY_CELL,
-        .operand_count=1,.operands=&array,.source=lower_source(c)};
-    XrLirValue args[] = {{0},item};
-    if (!lower_build(c, xr_lir_emit_value(c->module, target, &cell, &args[0]))) return false;
+        .operand_count=1,.operands=array,.source=lower_source(c)};
+    XrLirValue args[2] = {{0}};
+    if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &cell, &args[0])) ||
+        !lower_fail_runtime_forward(f, block, saved, depth + 2)) return false;
+    args[1] = *item;
     XrLirInstruction release = {.op=XR_LIR_ARRAY_DROP,.type=XR_LIR_UNIT,
-        .operand_count=1,.operands=&array,.source=cell.source};
+        .operand_count=1,.operands=array,.source=cell.source};
     XrLirInstruction append = {.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_UNIT,
         .intrinsic=intrinsic,.operand_count=2,.operands=args,.source=cell.source};
-    if (!lower_build(c, xr_lir_emit_effect(c->module, target, &release)) ||
-        !lower_build(c, xr_lir_emit_effect(c->module, target, &append)) ||
-        !lower_array_read(f, block, args[0], updated)) return false;
+    if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[block], &release)) ||
+        !lower_build(c, xr_lir_emit_effect(c->module, f->blocks[block], &append)) ||
+        !lower_fail_runtime_forward(f, block, saved, depth) ||
+        !lower_array_read(f, block, args[0], array) ||
+        !lower_fail_runtime_forward(f, block, saved, depth + 1)) return false;
+    *updated = *array;
     release.op = XR_LIR_ARRAY_CELL_DROP;
     release.operands = args;
-    return lower_build(c, xr_lir_emit_effect(c->module, target, &release));
+    return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[block], &release));
 }
 
 static bool lower_record_edit_instruction(LowerFunction *f, uint32_t block, uint32_t i, bool *handled) {
@@ -154,11 +162,10 @@ static bool lower_record_edit_instruction(LowerFunction *f, uint32_t block, uint
     XrLirType element = pushing ? lower_array_element(c, place->type) : XR_LIR_TYPE_INVALID;
     if (pushing && !xr_lir_array_collection_backing(c->module, element)) return true;
     *handled = true;
-    XrLirValue projected = {0};
-    XrLirValue reference = {0}, records[LOWER_RECORD_PATH_LIMIT];
+    XrLirValue reference = {0}, records[LOWER_RECORD_PATH_LIMIT + 2];
     if (!lower_record_edit_read(f, block, root, &reference, &records[depth - 1])) return false;
     bool writing = op->op == XR_XIR_PLACE_WRITE;
-    XrLirValue *leaf = pushing ? &projected : &f->values[source->parameter_count + i];
+    XrLirValue *leaf = pushing ? &records[depth] : &f->values[source->parameter_count + i];
     uint32_t last = writing ? 1 : 0;
     for (uint32_t n = depth; n > last;) {
         --n;
@@ -173,7 +180,10 @@ static bool lower_record_edit_instruction(LowerFunction *f, uint32_t block, uint
      * Publish through the original binding only after the whole edit succeeds. */
     XrLirValue value;
     if (!lower_value(f, op->args[1], &value)) return false;
-    if (pushing && !lower_record_array_push(f, block, element, projected, value, &value)) return false;
+    if (pushing) {
+        records[depth + 1] = value;
+        if (!lower_record_array_push(f, block, element, records, depth, &value)) return false;
+    }
     for (uint32_t n = 0; n < depth; ++n) {
         XrLirType parent = lower_type(c, n + 1 == depth ? root->type : path[n + 1]->type);
         XrLirInstruction field = {.op=XR_LIR_RECORD_FIELD,.type=lower_type(c,path[n]->type),

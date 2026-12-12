@@ -63,7 +63,9 @@ static bool lower_math_declare_external(Lower *c, XrLirExternKind kind) {
     XrLirFunctionSpec spec = {.name=shape.name, .name_length=strlen(shape.name),
         .parameters=shape.parameter_count ? types : NULL,
         .parameter_count=shape.parameter_count, .result=shape.result_type,
-        .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=kind};
+        /* libm returns an IEEE value. The entropy provider aborts on
+         * failure (os_random.h) and cannot deliver a guest panic. */
+        .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=kind, .cannot_fail=true};
     return lower_build(c, xr_lir_declare_function(c->module, &spec, target));
 }
 
@@ -147,7 +149,8 @@ static bool lower_math_rounding_body(Lower *c, XrLirFunction function, uint32_t 
     XrLirInstruction to_int = {.op=XR_LIR_FTOI, .type=XR_LIR_I64, .source=lower_source(c),
         .operands=&input, .operand_count=1};
     if (!lower_math_unary_entry(c, function, &entry, &input) ||
-        !lower_build(c, xr_lir_emit_value(c->module, entry, &to_int, &integral))) return false;
+        !lower_build(c, xr_lir_emit_value(c->module, entry, &to_int, &integral)) ||
+        !lower_synthetic_status_projected(c, function, &entry, XR_LIR_I64, &integral, to_int.source, NULL, 0)) return false;
     if (id == XR_NATIVE_CALLABLE_MATH_TRUNC)
         return lower_math_return(c, entry, integral);
 

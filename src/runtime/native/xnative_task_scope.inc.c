@@ -364,8 +364,12 @@ XRAY_API bool xrt_native_scope_guard(XrtTaskScope *scope, void (*operation)(void
 
 XRAY_API bool xrt_native_scope_status(XrtTaskScope *scope, XrtManagedStatus status, uint32_t source) {
     if (status == XRT_MANAGED_OK) return true;
-    ScopeSubmitFailure reason = {status, source};
-    return xrt_native_scope_guard(scope, scope_publish_submit_failure, &reason);
+    if (scope->body_raised || scope->closed) return false;
+    XrtExec *exec = xrt_exec_current();
+    (void)xrt_fail_managed(exec, status, source);
+    xrt_exec_take(exec, &scope->body_failure);
+    scope->body_raised = true;
+    return false;
 }
 
 XRAY_API bool xrt_native_scope_body_failed(const XrtTaskScope *scope) {
@@ -507,9 +511,7 @@ static XrtTaskHandle scope_submit_worker(XrtTaskScope *scope, XrtNativeTaskWorke
     XRT_PROVEN(!!leaf != !!step, "a scope child has exactly one entry form");
     XrtManagedStatus status = submit(scope->scheduler,start,arguments,count,&child,route,scope);
     if (status == XRT_MANAGED_OK) return child;
-    ScopeSubmitFailure reason = {status, source & ~XRT_TASK_SITE_MARKS};
-    bool returned = xrt_native_scope_guard(scope,scope_publish_submit_failure,&reason);
-    XR_CHECK(!returned, "failed scope submission must produce a native failure");
+    (void)xrt_native_scope_status(scope, status, source & ~XRT_TASK_SITE_MARKS);
     return 0;
 }
 
@@ -586,12 +588,6 @@ static XrtStatus scope_finish_result(XrtExec *exec, XrtTaskScope *scope, XrtTask
     if (!copied) return xrt_fail_managed(exec,XRT_MANAGED_REFCOUNT,source);
     if (captured) return xrt_fail_rethrow_take(exec,&failure);
     return xrt_task_result_fail(exec,result,source);
-}
-
-XRAY_API void xrt_native_scope_finish(XrtTaskScope *scope, XrtTaskResult result, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    (void)scope_finish_result(exec,scope,result,source,false);
-    xrt_exec_bridge(exec);
 }
 
 XRAY_API uint8_t xrt_native_scope_finish_status(XrtTaskScope *scope, XrtTaskResult result, uint32_t source) {

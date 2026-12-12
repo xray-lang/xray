@@ -91,6 +91,10 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
         xr_lir_block_at(c->input,c->function,b,&block); xr_lir_block_view(c->input,block,&view);
         for (uint32_t n = 0; n < view.instruction_count; ++n) {
             XrLirInstructionView instruction; xr_lir_instruction_view(c->input,block,n,&instruction);
+            /* A failed aggregate return must leave through the typed
+             * activation, without delivering a value to the caller. */
+            if (instruction.op == XR_LIR_FAIL_RETURN && c->view.recovered &&
+                rbc_lir_aggregate_type(c->input, c->view.result)) return true;
             if (rbc_lir_owned_spawn(c, &instruction) || instruction.op == XR_LIR_HOST_PROCESS_EXIT ||
                 instruction.op == XR_LIR_HOST_PROCESS_SIGNAL || instruction.op == XR_LIR_HOST_EXEC_SHELL_SPAWN ||
                 instruction.op == XR_LIR_HOST_PROCESS_SPAWN ||
@@ -542,7 +546,9 @@ static bool rbc_lir_binding_forwarding_metadata(RbcLirCompiler *c,XrRbcValueAcce
     while (c->binding_forwarding_cursor<c->homes->event_count) {
         size_t n=c->binding_forwarding_cursor;
         const XrLirHomeEvent *event=&c->homes->events[n];
-        if (!event->forwarding_mode && !event->forwarding_drop) { ++c->binding_forwarding_cursor; continue; }
+        bool take=event->kind==XR_LIR_OWNERSHIP_BINDING_READ &&
+            event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_MOVE;
+        if (!take && !event->forwarding_mode && !event->forwarding_drop) { ++c->binding_forwarding_cursor; continue; }
         if (event->block>c->diagnostic->block || (event->block==c->diagnostic->block &&
                 event->instruction>c->diagnostic->instruction)) break;
         ++c->binding_forwarding_cursor;
@@ -554,6 +560,14 @@ static bool rbc_lir_binding_forwarding_metadata(RbcLirCompiler *c,XrRbcValueAcce
             return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"binding forwarding lost its admitted type");
         XrtValueKind kind=image->types[binding->type-1].kind;
         bool map=kind==XRT_VALUE_MAP_STRING_I64;
+        if (take) {
+            if (create || access->index || !xrt_value_kind_is_array(kind) || event->source!=receiver ||
+                event->target!=value || event->edge!=1 || !event->target_block || n>=UINT32_MAX ||
+                binding->kind!=XR_LIR_HOME_BINDING_LOCAL || event->forwarding_mode || event->forwarding_drop)
+                return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Array read-back lost its checked owner move");
+            access->index=(uint32_t)n+1;
+            return true;
+        }
         bool valid_index=map ? access->index==n+1 : access->index==0;
         XrLirOp release=map ? (create ? XR_LIR_MAP_DROP : XR_LIR_MAP_CELL_DROP) :
             (create ? XR_LIR_ARRAY_DROP : XR_LIR_ARRAY_CELL_DROP);
@@ -937,6 +951,13 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index = target;
         break;
     }
+    case XR_LIR_STRING_HELD_DROP:
+        if (c->homes && c->homes->values[access.source].landing) {
+            *handled = true;
+            return true;
+        }
+        access.operation = XR_RBC_VALUE_DROP;
+        break;
     case XR_LIR_STRING_DROP:
         if (c->homes && c->homes->values[access.source].literal_borrow) {
             *handled=true;
@@ -960,11 +981,12 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index=(uint32_t)i->bits;
         access.window=c->slots[i->result];
         break;
+    case XR_LIR_ARRAY_HELD_DROP:
     case XR_LIR_ARRAY_UNHOLD:
         /* The view register is named only so admission can end the view. */
         if (c->slots[i->operands[0]] == UINT32_MAX)
             return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"held Array has no view register");
-        access.operation=XR_RBC_VALUE_ARRAY_UNHOLD;
+        access.operation=i->op==XR_LIR_ARRAY_HELD_DROP ? XR_RBC_VALUE_ARRAY_HELD_DROP : XR_RBC_VALUE_ARRAY_UNHOLD;
         access.window=c->slots[i->operands[0]];
         break;
     case XR_LIR_PRINT: {
@@ -1513,6 +1535,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_CLASS_STRING_WRITE:
         access.operation=XR_RBC_VALUE_CLASS_STRING_WRITE;
         access.index=(uint32_t)i->bits; break;
+    case XR_LIR_CLASS_ARRAY_SHIFT_I64:
+        access.operation = XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64;
+        access.index = (uint32_t)i->bits;
+        break;
     case XR_LIR_CLASS_ARRAY_WRITE: case XR_LIR_CLASS_ARRAY_PUSH:
     case XR_LIR_CLASS_ARRAY_REPEAT_BYTES: case XR_LIR_CLASS_ARRAY_SET:
         access.operation=i->op==XR_LIR_CLASS_ARRAY_WRITE ? XR_RBC_VALUE_CLASS_ARRAY_WRITE :

@@ -204,6 +204,7 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && !strcmp(argv[1], "offset")) {
         embedded_offset(); source_failure(true, false, false); source_failure(true, true, true);
+        source_failure(true, true, false);
         puts("UTC offset exact timestamps, range termination, retired location and host retry passed");
         return 0;
     }
@@ -226,6 +227,7 @@ int main(int argc, char **argv) {
     CHECK(xrt_run_embedded(owner, &failure, nested_root, owner) == XRT_EXECUTION_COMPLETED);
     source_failure(false, false, false);
     source_failure(false, true, true);
+    source_failure(false, true, false);
     ClockCall call = {.kind=3, .source=2};
     CHECK(xrt_run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED);
     CHECK(call.after && call.result == 2000000);

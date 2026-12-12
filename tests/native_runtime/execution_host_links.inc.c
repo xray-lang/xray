@@ -80,6 +80,13 @@ static void realpath_publish(void *context) {
         return;
     }
     XrtManagedHeader *result = xrt_native_host_text_result(XR_NATIVE_CALLABLE_IO_REALPATH, &call, 1);
+    if (probe->failure != XR_XIR_VALUE_OK) {
+        CHECK(!result && xrt_exec_current()->status != XRT_STATUS_OK);
+        CHECK(!host_environment_slot(frame, STAGE) && !host_environment_slot(frame, RESULT));
+        managed_require(xrt_managed_frame_leave(root, frame));
+        return;
+    }
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
     slot_keep(frame, RESULT, result);
     ((XrtHostNullableOwner *)payload)->present = result != NULL;
     CHECK(probe->failure == XR_XIR_VALUE_OK);

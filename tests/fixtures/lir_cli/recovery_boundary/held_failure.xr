@@ -1,0 +1,19 @@
+fn push_and_edit(at: i64, index: i64) -> i64 {
+    var values: Array<i64> = [4]
+    const before = values
+    var i = 0
+    while (i < 20) {
+        values.push(i)
+        i += 1
+    }
+    values[at] = 99
+    return before[0] + values[index]
+}
+fn exercise() {
+    try { print(push_and_edit(-1, 0)) } catch panic (p) { print("set", p.code) }
+    try { print(push_and_edit(0, 21)) } catch panic (p) { print("get", p.code) }
+    try { print(push_and_edit(0, 0)) } catch panic (p) { print("unexpected", p.code) }
+    var visible = [7]
+    try { visible[3] = 1 } catch panic (p) { print("snapshot", p.code, visible[0]) }
+}
+exercise()

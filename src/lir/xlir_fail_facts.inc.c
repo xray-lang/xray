@@ -34,6 +34,9 @@ static bool lir_fail_quiet_op(XrLirOp op) {
     /* A rejected scalar parse produces None. All three parsers borrow
      * the input bytes and write their scalar output only on success. */
     case XR_LIR_I64_TRY_PARSE: case XR_LIR_F64_TRY_PARSE: case XR_LIR_BOOL_TRY_PARSE:
+    /* Property lookup borrows the validated text. Unknown properties and
+     * out-of-domain code points have ordinary sentinel and false results. */
+    case XR_LIR_UNICODE_PROPERTY_ID: case XR_LIR_UNICODE_HAS_PROPERTY:
     case XR_LIR_FIXED_ARRAY_NEW:
     case XR_LIR_STATE_REFERENCE:
     case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP: case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_CELL_DROP:
@@ -43,11 +46,16 @@ static bool lir_fail_quiet_op(XrLirOp op) {
     case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE:
     case XR_LIR_ARRAY_BORROW: case XR_LIR_MAP_BORROW: case XR_LIR_SET_BORROW:
     case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN: case XR_LIR_STRING_EQUAL:
+    case XR_LIR_ARRAY_HELD_DROP: case XR_LIR_STRING_HELD_DROP:
+    case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
     case XR_LIR_ARRAY_HELD_LEN: case XR_LIR_STRING_HELD_LEN: case XR_LIR_SET_LEN:
     case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_IS_SOME: case XR_LIR_SUM_TAG: case XR_LIR_CLASS_IS:
     case XR_LIR_ATOMIC_LOAD: case XR_LIR_ATOMIC_STORE: case XR_LIR_ATOMIC_FETCH_ADD: case XR_LIR_ATOMIC_FETCH_SUB:
     case XR_LIR_ATOMIC_SWAP: case XR_LIR_ATOMIC_TOGGLE: case XR_LIR_ATOMIC_COMPARE_EXCHANGE:
     case XR_LIR_MEM_FENCE: case XR_LIR_TASK_IS_MAIN: case XR_LIR_RUNE_ORDINAL:
+    /* The capture reads the current chain head without retaining it.
+     * The Context constructor owns the subsequent retain. */
+    case XR_LIR_CONTEXT_CAPTURE:
     /* A task's business error is read after its Error variant matched. */
     case XR_LIR_TASK_ERROR_EXACT:
     /* Closing a channel, reading its state and requesting a task's
@@ -64,6 +72,8 @@ static bool lir_fail_quiet_op(XrLirOp op) {
     /* A timed scope's guarded steps keep their failure in the scope or the
      * guard; the scope's failure exit, a failure point, reports it. */
     case XR_LIR_SCOPE_OPEN_FAILED: case XR_LIR_SCOPE_OPEN_STATUS: case XR_LIR_SCOPE_SUBMIT_FAILED:
+    /* The group's observer takes the just-submitted handle by transfer. */
+    case XR_LIR_SCOPE_WATCH_UNIT: case XR_LIR_SCOPE_WATCH_RESULT:
     case XR_LIR_SCOPE_JOIN_CHECK: case XR_LIR_SCOPE_DRAIN_SLEEP: case XR_LIR_SCOPE_DRAIN_SUBMIT:
     case XR_LIR_SCOPE_FINISH_OK: case XR_LIR_SLEEP_GUARD:
         return true;
@@ -87,21 +97,11 @@ static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uin
      * only retires the scope. A promoted result may still need a copy. */
     if (op->op == XR_LIR_FUNCTION_SCOPE_ENTER || (op->op == XR_LIR_FUNCTION_SCOPE_LEAVE && !op->result))
         return false;
-    /* A callable leaving a scope moves its owner or remains borrowed.
-     * A local alias of a formal is also borrowed, even after weakening.
-     * An owned binding, in contrast, still has to acquire its reference. */
-    if (op->op == XR_LIR_FUNCTION_SCOPE_LEAVE || op->op == XR_LIR_FUNCTION_BIND) {
+    if (op->op == XR_LIR_FUNCTION_BIND) return xr_lir_internal_identity_status(m, f, op);
+    /* A callable leaving a scope moves its owner or remains borrowed. */
+    if (op->op == XR_LIR_FUNCTION_SCOPE_LEAVE) {
         XrLirCallableType signature;
-        if (xr_lir_callable_type_view(m, op->type, &signature) == XR_LIR_OK) {
-            if (op->op == XR_LIR_FUNCTION_SCOPE_LEAVE) return false;
-            uint32_t value = op->operands[1];
-            for (uint32_t step = 0; step < f->value_count; ++step) {
-                if (f->values[value - 1].parameter && !f->values[value - 1].block) return false;
-                const XrLirInstructionView *def = xr_lir_internal_value_definition(f, value);
-                if (!def || def->op != XR_LIR_FUNCTION_WEAKEN) break;
-                value = def->operands[0];
-            }
-        }
+        if (xr_lir_callable_type_view(m, op->type, &signature) == XR_LIR_OK) return false;
     }
     /* A function value without captures is a code address; nothing is allocated. */
     if (op->op == XR_LIR_FUNCTION_REF && !op->operand_count) return false;
@@ -125,9 +125,8 @@ static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uin
             return false;
     }
     if (op->op == XR_LIR_NULLABLE_UNWRAP && op->bits == XR_LIR_UNWRAP_PRESENT) return false;
-    /* A send in a task scope's body keeps its failure in the scope, whose
-     * join reports it. */
-    if (op->op == XR_LIR_CHANNEL_SEND && f->blocks[block - 1].cleanup &&
+    /* A scoped channel operation transfers its failure to the join. */
+    if (xr_lir_scope_channel_point(op) && f->blocks[block - 1].cleanup &&
         lir_task_scope_frontier(m, f, (uint32_t)(f - m->functions) + 1, f->blocks[block - 1].cleanup->frontier))
         return false;
     /* A timed scope keeps a failed open for its guard to read. */
@@ -137,15 +136,19 @@ static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uin
      * keeps on a union's tag guards that invariant; it is not a panic. */
     /* The elided form moves a String field into its owner slot. */
     if (op->op == XR_LIR_SUM_GET || op->op == XR_LIR_SUM_TAKE) return false;
+    /* Widening transfers the verified active member into preallocated
+     * result storage. The tag map is total and no reference is acquired. */
+    if (op->op == XR_LIR_SUM_WIDEN) return false;
     /* A division whose divisor is proved nonzero cannot fault. */
     if ((op->op == XR_LIR_DIV || op->op == XR_LIR_REM) && op->type == XR_LIR_I64 &&
         lir_cleanup_nonzero(f, block, op->operands[1])) return false;
-    /* A channel with a constant capacity in range fails only to allocate,
-     * which is fatal. */
+    /* Recovered channel constructors pass their status through the same
+     * edge for all capacities, even when inlining makes one constant. A
+     * constant in range can otherwise fail only to allocate, which is fatal. */
     /* So does a stream: its pumps fail to spawn only as allocation does, and
      * a merged stream is unbuffered. */
     if (op->op == XR_LIR_CHANNEL_MERGE) return false;
-    if ((op->op == XR_LIR_CHANNEL_NEW || op->op == XR_LIR_CHANNEL_PRODUCE) &&
+    if (((op->op == XR_LIR_CHANNEL_NEW && !f->recovered) || op->op == XR_LIR_CHANNEL_PRODUCE) &&
         op->operand_count == (op->op == XR_LIR_CHANNEL_NEW ? 1u : 2u)) {
         const XrLirInstructionView *capacity = xr_lir_internal_value_definition(f, op->operands[0]);
         if (capacity && capacity->op == XR_LIR_CONST && capacity->type == XR_LIR_I64 &&
@@ -178,6 +181,32 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
     const uint32_t *fails, uint32_t i) {
     const XrLirBlockData *data = &f->blocks[block - 1];
     const XrLirInstructionView *op = &data->instructions[i].view;
+    /* Scoped observations leave the failure in the group. The Unit guard
+     * branches on failure, the result terminator on success. Both must
+     * drain that same group and pass its status on to a landing. */
+    if (op->op == XR_LIR_SCOPE_DRAIN_PENDING) {
+        const XrLirInstructionView *raise = &data->instructions[data->instruction_count - 1].view;
+        return i || raise->op != XR_LIR_SCOPE_RAISE_DRAINED || raise->operands[0] != op->operands[0] ||
+            !xr_lir_failure_landed(raise);
+    }
+    if (op->op == XR_LIR_SCOPE_AWAIT_RESULT || op->op == XR_LIR_SCOPE_AWAIT_UNIT ||
+        op->op == XR_LIR_CHECKED_PROCESS_WAIT) {
+        const XrLirInstructionView *branch = &data->instructions[data->instruction_count - 1].view;
+        bool unit = op->op == XR_LIR_SCOPE_AWAIT_UNIT;
+        if (branch->edge_count != 2 || (unit ? branch->op != XR_LIR_CONDBR ||
+                branch->operands[0] != op->result : branch != op)) return true;
+        uint32_t target = branch->edges[unit ? 0 : 1].target;
+        if (!target || target > f->block_count) return true;
+        const XrLirBlockData *failure = &f->blocks[target - 1];
+        if (failure->instruction_count < 2) return true;
+        const XrLirInstructionView *drain = &failure->instructions[0].view;
+        const XrLirInstructionView *raise = &failure->instructions[failure->instruction_count - 1].view;
+        bool process = op->op == XR_LIR_CHECKED_PROCESS_WAIT;
+        return drain->op != (process ? XR_LIR_SCOPE_DRAIN_PENDING : XR_LIR_SCOPE_DRAIN_SUBMIT) ||
+            (!process && drain->operands[0] != op->operands[0]) ||
+            raise->op != XR_LIR_SCOPE_RAISE_DRAINED || raise->operands[0] != drain->operands[0] ||
+            !xr_lir_failure_landed(raise);
+    }
     if (i + 1 >= data->instruction_count) {
         if (xr_lir_failure_landed(op)) return false;
         if (xr_lir_await_error(op)) return !xr_lir_invoke_dispatch(f, op->edges[1].target);
@@ -212,10 +241,10 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
     /* The verified entry prefix moves each consumed owner exactly once
      * into a fresh home. Only frame setup can fail, which is fatal. */
     if (op->op == XR_LIR_PARAMETER_ADOPT) return false;
-    /* So does retaining an owner, except a PanicInfo copy, a status point:
-     * a reference count past its limit or a failed copy is fatal. */
-    if ((op->op == XR_LIR_VALUE_RETAIN && op->type != XR_LIR_PANIC_INFO) ||
-        op->op == XR_LIR_STRING_RETAIN || op->op == XR_LIR_ARRAY_RETAIN) return false;
+    /* Nominal Maps and PanicInfo have checked value-home copies. */
+    if ((op->op == XR_LIR_VALUE_RETAIN && op->type != XR_LIR_PANIC_INFO &&
+            !xr_lir_map_value_type(m, op->type)) ||
+        op->op == XR_LIR_STRING_RETAIN) return false;
     /* Holding or releasing a local Array moves it between slots of the
      * function's own frame, whose aliases the hold pass proved exclusive. */
     if (op->op == XR_LIR_ARRAY_HOLD || op->op == XR_LIR_ARRAY_UNHOLD) return false;
@@ -223,12 +252,6 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
      * generator only allocates its cell and retains its arguments: they fail
      * only to allocate or retain, which is fatal. */
     if (op->op == XR_LIR_NULLABLE_SOME || op->op == XR_LIR_ATOMIC_NEW || op->op == XR_LIR_GENERATOR_NEW) return false;
-    /* A temporary Array Cell takes or gives back a copy of its Array in the
-     * function's own frame, where no other code holds the slot: it fails
-     * only to retain, which is fatal. */
-    if ((op->op == XR_LIR_CELL_NEW && op->type == XR_LIR_ARRAY_CELL) ||
-        (op->op == XR_LIR_CELL_READ && op->type == XR_LIR_ARRAY &&
-            f->values[op->operands[0] - 1].type == XR_LIR_ARRAY_CELL)) return false;
     /* Opening a task scope fails only to allocate or past a limit. */
     if (op->op == XR_LIR_SCOPE_BEGIN && op->bits != XR_LIR_SCOPE_CHECKED) return false;
     /* A member that fails to start is recorded in its group, whose join
@@ -544,7 +567,8 @@ static XrLirStatus lir_fail_shape(const XrLirModule *m, const XrLirFunctionData 
     for (uint32_t b = 0; b < f->block_count && !any; ++b)
         for (uint32_t i = 0; i < f->blocks[b].instruction_count && !any; ++i) {
             XrLirOp op = f->blocks[b].instructions[i].view.op;
-            any = op == XR_LIR_FAIL_STATUS || op == XR_LIR_FAIL_BR || op == XR_LIR_FAIL_RETURN || op == XR_LIR_FAIL_DOUBLE;
+            any = op == XR_LIR_ARRAY_HELD_DROP || op == XR_LIR_STRING_HELD_DROP ||
+                op == XR_LIR_FAIL_STATUS || op == XR_LIR_FAIL_BR || op == XR_LIR_FAIL_RETURN || op == XR_LIR_FAIL_DOUBLE;
         }
     if (!any) return XR_LIR_OK;
     for (uint32_t b = 0; b < f->block_count; ++b) {
@@ -601,6 +625,19 @@ static XrLirStatus lir_fail_shape(const XrLirModule *m, const XrLirFunctionData 
         for (uint32_t i = 0; i < block->instruction_count && result == XR_LIR_OK; ++i) {
             const XrLirInstructionView *op = &block->instructions[i].view;
             bool valid = true;
+            /* A failure may arrive through a Cell cleanup pad. In both
+             * forms its first formal carries the delivered status, and the
+             * retired view must be another formal of that landing. */
+            if (op->op == XR_LIR_ARRAY_HELD_DROP || op->op == XR_LIR_STRING_HELD_DROP) {
+                const XrLirValueData *owner = &f->values[op->operands[0] - 1];
+                if (!block->parameter_count || !status[block->parameters[0] - 1] ||
+                    !owner->parameter || owner->block != b + 1 || f->entry == b + 1) {
+                    result = xr_lir_internal_error(d, op->op == XR_LIR_ARRAY_HELD_DROP ?
+                        "held Array discard requires a failure edge owner" : "held String discard requires a failure edge owner",
+                        function, b + 1, i + 1, &op->source);
+                    break;
+                }
+            }
             if (op->op == XR_LIR_FAIL_RETURN) valid = status[op->operands[0] - 1] != 0;
             /* The exit a cleanup body fails in is a normal exit (0) or a
              * business error's propagation (1), so the escalated status is

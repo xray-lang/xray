@@ -165,7 +165,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
     bool class_push=access.operation==XR_RBC_VALUE_CLASS_ARRAY_PUSH, class_write=access.operation==XR_RBC_VALUE_CLASS_ARRAY_WRITE;
     bool class_repeat=access.operation==XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES;
     bool class_set = access.operation == XR_RBC_VALUE_CLASS_ARRAY_SET;
-    bool shift = access.operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
+    bool shift = access.operation == XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64 || access.operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
     bool scalar_write=access.operation==XR_RBC_VALUE_CLASS_SCALAR_WRITE;
     bool clear = access.operation == XR_RBC_VALUE_CLASS_REFERENCE_CLEAR;
     bool string_write=access.operation==XR_RBC_VALUE_CLASS_STRING_WRITE;
@@ -275,10 +275,18 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             uint32_t at=type->first_field+variant.first_field+p;
             if (at>=activation->image->slot_count) return XRT_MANAGED_ARGUMENT;
             XrtValueImageSlot slot=activation->image->slots[at];
-            if (slot.offset>type->size || type->size-slot.offset<activation->image->types[slot.type-1].size)
+            if (!slot.type || slot.type > activation->image->type_count || slot.offset > type->size ||
+                type->size - slot.offset < activation->image->types[slot.type - 1].size)
                 return XRT_MANAGED_ARGUMENT;
+            uint32_t value = activation->code->arguments[access.first + p];
+            if (activation->image->types[slot.type - 1].kind == XRT_VALUE_RUNE) {
+                XrRbcRegister *input = rbc_value_register(stack, activation, value);
+                if (!input) return XRT_MANAGED_ARGUMENT;
+                if (xrt_native_rune_validate(xrt_exec_current(), input->bits, source) != XRT_STATUS_OK)
+                    return XRT_MANAGED_ARGUMENT;
+            }
             XrtManagedStatus status=rbc_value_inline_pack(module,stack,activation,
-                activation->code->arguments[access.first+p],slot.type,snapshot+slot.offset);
+                value,slot.type,snapshot+slot.offset);
             if (status!=XRT_MANAGED_OK) return status;
         }
         if (type->dynamic_owners) return rbc_value_sum_publish(module,stack,activation,access,type,variant,snapshot);

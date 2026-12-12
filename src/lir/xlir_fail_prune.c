@@ -138,6 +138,6 @@ XR_FUNC XrLirStatus xr_lir_fail_prune(const XrLirModule *input, XrLirModule **ou
         if (status != XR_LIR_OK) return status;
     }
     if (!fused) return XR_LIR_OK;
-    const XrLirCopyPlan plan = {&c, prune_begin, prune_keep, prune_project, prune_end, NULL, NULL, prune_fuse};
+    const XrLirCopyPlan plan = {&c, prune_begin, prune_keep, prune_project, prune_end, NULL, NULL, prune_fuse, NULL};
     return xr_lir_internal_copy(input, output, &plan);
 }

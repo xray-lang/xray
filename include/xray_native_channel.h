@@ -19,6 +19,8 @@ XRAY_API XrtManagedStatus xrt_native_channel_new_checked(int64_t capacity, XrtVa
     XrtManagedHeader **sender, XrtManagedHeader **receiver);
 XRAY_API void xrt_native_channel_new(int64_t capacity, XrtValueKind element, XrtManagedHeader **sender,
     XrtManagedHeader **receiver, uint32_t source);
+/* Nonblocking operations leave failures on the execution. Only success
+ * publishes a result tag or transfers the receive payload to the caller. */
 XRAY_API uint32_t xrt_native_channel_string_try_send(XrtManagedHeader *, XrtManagedHeader *value, uint32_t source);
 XRAY_API uint32_t xrt_native_channel_string_try_recv(XrtManagedHeader *, XrtManagedHeader **value, uint32_t source);
 XRAY_API uint32_t xrt_native_channel_array_u8_try_send(XrtManagedHeader *, XrtManagedHeader *value, uint32_t source);
@@ -38,10 +40,11 @@ typedef struct XrtOnceGateWait {
     XrtChannelI64Wait channel;
     XrtManagedHeader *gate;
 } XrtOnceGateWait;
+/* Returns the owned gate, or NULL with the failure pending. */
 XRAY_API XrtManagedHeader *xrt_native_once_gate_new(uint32_t source);
 /* Acquisition returns false when the caller must park on the wait. It
- * returns true when it took the token, or when the task was cancelled; the
- * cancellation is then pending on the execution and the wait stays empty. */
+ * returns true when it took the token or failed. On failure the execution
+ * holds the status and the wait stays empty. */
 XRAY_API bool xrt_native_once_gate_acquire(XrtManagedHeader *, XrtOnceGateWait *empty, uint32_t source);
 /* Returns true, with the failure pending, when the wait ended without the
  * token. */
@@ -108,11 +111,6 @@ XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin_status(XrtS
 XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin_status(XrtScheduler *, XrtManagedHeader *,
     XrtChannelI64Wait *empty, uint32_t source);
 XRAY_API XrtChannelStringResult xrt_native_channel_string_finish_status(XrtChannelI64Wait *, uint32_t source);
-XRAY_API XrtChannelStringResult xrt_native_channel_string_send_timeout_begin(XrtManagedHeader *, XrtManagedHeader *,
-    int64_t ms, XrtChannelI64Wait *, uint32_t source);
-XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_timeout_begin(XrtManagedHeader *, int64_t ms,
-    XrtChannelI64Wait *, uint32_t source);
-XRAY_API XrtChannelStringResult xrt_native_channel_string_timed_finish(XrtChannelI64Wait *, uint32_t source);
 /* Status forms of the timed String operations: a failure stays in the
  * execution's status for the caller to leave with. */
 XRAY_API XrtChannelStringResult xrt_native_channel_string_send_timeout_begin_status(XrtManagedHeader *,
@@ -159,13 +157,7 @@ XRAY_API bool xrt_native_scope_send_resume(XrtTaskScope *, XrtChannelI64Wait *,
     XrtTaskResult dependency, uint32_t source_id);
 XRAY_API bool xrt_native_scope_close(XrtTaskScope *, XrtManagedHeader *, uint32_t source_id);
 /* Timed operations report Timeout (2) or Closed (3) as regular outcomes.
- * Finish a pending timed token with timed_finish. */
-XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_timeout_begin(XrtManagedHeader *, int64_t value,
-    int64_t milliseconds, XrtChannelI64Wait *empty, uint32_t source_id);
-XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_timeout_begin(XrtManagedHeader *,
-    int64_t milliseconds, XrtChannelI64Wait *empty, uint32_t source_id);
-XRAY_API XrtChannelI64Result xrt_native_channel_i64_timed_finish(XrtChannelI64Wait *, uint32_t source_id);
-/* Status forms of the timed i64 operations. */
+ * Failure stays pending on the execution. */
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_timeout_begin_status(XrtManagedHeader *, int64_t value,
     int64_t ms, XrtChannelI64Wait *, uint32_t source_id);
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_timeout_begin_status(XrtManagedHeader *,

@@ -197,7 +197,10 @@ static XrtManagedStatus rbc_value_binding_step(const XrRbcModule *module,XrRbcSt
     }
     RbcValueOrigin from=read ? (RbcValueOrigin){activation,value} : rbc_value_origin(activation,value);
     status=rbc_value_place(from,0,&other);
-    return status==XRT_MANAGED_OK ? xrt_place_copy_replace(read ? other : place,read ? place : other,NULL) : status;
+    if (status!=XRT_MANAGED_OK) return status;
+    if (read && access.index && activation->code->homes->events[access.index-1].transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_MOVE)
+        return xrt_place_move_replace(other,place,NULL);
+    return xrt_place_copy_replace(read ? other : place,read ? place : other,NULL);
 }
 static XrtManagedStatus rbc_value_string_binding_append(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {

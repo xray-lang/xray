@@ -1,0 +1,26 @@
+import io
+import path
+
+fn checked() {
+    const first = io.directoryProbeOpen(path.Path("one"))
+    const second = io.directoryProbeOpen(path.Path("empty"))
+    assert(first > 0 && second > 0 && first != second)
+    const name = io.directoryProbeNext(first)
+    try { io.directoryProbeNextLate(first, second, -1, true) }
+    catch panic (p) { print("read", p.code) }
+    try { print(io.directoryProbeClose(first)) }
+    catch panic (p) { print("first", p.code) }
+    try { print(io.directoryProbeClose(second)) }
+    catch panic (p) { print("second", p.code) }
+    try { print(io.directoryProbeAppendCloseFailure(path.Path("one"), first) != null) }
+    catch panic (p) { print("append", p.code) }
+    const empty = io.directoryProbeOpen(path.Path("empty"))
+    assert(empty > 0)
+    try { print(io.directoryProbeUnguardedName(empty)) }
+    catch panic (p) { print("absent", p.code) }
+    try { print(io.directoryProbeClose(empty)) }
+    catch panic (p) { print("empty", p.code) }
+    print(name!)
+}
+
+try { checked() } catch panic (p) { print("unexpected", p.code) }

@@ -218,6 +218,34 @@ static void state_class_ref(void) {
     }
 }
 
+/* An ordinary branch is not the checked continuation of the entry.
+ * Even a balanced local owner must be rejected on that path. */
+static void class_cell_after_branch(void) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    const XrLirRecordField field = {"value", 5, XR_LIR_I64, 0, 0};
+    XrLirRecordIdentity identity = {.module="state", .module_length=5, .name="Holder", .name_length=6};
+    XrLirType holder, reference;
+    OK(xr_lir_internal_named_class_type(m, &identity, &field, 1, XR_LIR_TYPE_INVALID, &holder));
+    OK(xr_lir_class_ref_type(m, holder, &reference));
+    XrLirBlock entry, body;
+    XrLirFunction root = class_ref_test_function(m, "root", holder, &entry);
+    OK(xr_lir_add_block(m, root, NULL, 0, &body));
+    XrLirValue initial, binding;
+    OK(xr_lir_function_parameter(m, root, 0, &initial));
+    OK(xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_BR, .type=XR_LIR_UNIT,
+        .edges={{.target=body}}, .edge_count=1}));
+    OK(xr_lir_emit_value(m, body, &(XrLirInstruction){.op=XR_LIR_CELL_NEW, .type=reference,
+        .operands=&initial, .operand_count=1}, &binding));
+    OK(xr_lir_emit_effect(m, body, &(XrLirInstruction){.op=XR_LIR_CLASS_CELL_DROP,
+        .type=XR_LIR_UNIT, .operands=&binding, .operand_count=1}));
+    OK(xr_lir_set_terminator(m, body, &(XrLirInstruction){.op=XR_LIR_RET, .type=XR_LIR_UNIT}));
+    XrLirDiagnostic failure = {0};
+    CHECK(xr_lir_module_finish(m, &failure) == XR_LIR_VERIFY_ERROR &&
+        strstr(failure.message, "Class Cell requires the activation entry"));
+    xr_lir_module_destroy(m);
+}
+
 /* The explicit ref mode and exact class must agree before an indirect signature exists. */
 static void local_class_callable_signature(void) {
     enum { VALID, ORDINARY_CLASS, READ_REFERENCE, FOREIGN_ABI, REFERENCE_CAPTURE };
@@ -253,6 +281,7 @@ int main(void) {
     state_ownership(); state_rejections();
     state_json_map_rejections();
     state_class_ref();
+    class_cell_after_branch();
     local_class_callable_signature();
     puts("State layout ownership and capability rejection passed");
     return 0;

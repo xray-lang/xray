@@ -71,7 +71,11 @@ def main():
         child.write_text(CHILD, encoding="utf-8", newline="\n")
         program = work / "main.xr"
         program.write_text("import os\nos.verifyCaptures()\nos.verifyCaptureTasks()\n"
-            "os.verifyCancelledCaptureTask()\nos.verifyScopedCapture()\nos.verifyCancelledCaptureScope()\n"
+            "os.verifyCancelledCaptureTask()\n"
+            'try { os.verifyRecoveredCaptureTask() } catch panic { print("unexpected task failure") }\n'
+            "os.verifyScopedCapture()\n"
+            'try { os.verifyRecoveredCaptureScope() } catch panic { print("unexpected scope failure") }\n'
+            "os.verifyCancelledCaptureScope()\n"
             "os.verifyOnePipe()\n"
             f"assert(os.drainChild({json.dumps(sys.executable)}, {json.dumps(str(child))}) == 47)\n"
             f"assert(os.drainChild({json.dumps(sys.executable)}, {json.dumps(str(child))}, 1) == 47)\n"
@@ -98,8 +102,8 @@ def main():
         executable = work / ("capture.exe" if os.name == "nt" else "capture")
         built = run("build", [xray, "build", "--native", program, "-o", executable])
         assert built[0] == 0 and not built[2] and executable.is_file(), built
-        expected = (0, b"capture owners\ncapture task owners\ncapture task cancellation\n"
-                    b"scoped capture owners\n"
+        expected = (0, b"capture owners\ncapture task owners\ncapture task cancellation\ncapture task panic\n"
+                    b"scoped capture owners\ncapture sibling retired\ncapture scope retired\n"
                     b"capture worker retired\ncapture worker retired\ncancelled capture scope retired\n"
                     b"one pipe retired\nboth streams retired\n", b"")
         for workers in ("1", "4"):
@@ -179,15 +183,24 @@ export fn verifyDuplicateCapture() {
         generated = exec_c.read_text(encoding="utf-8")
         assert "xrt_native_task_receive_exec_result(dependency, false, &xrl_value_image" in generated
         assert "xrt_native_task_receive_exec_result(dependency, true, &xrl_value_image" in generated
-        native_exec = work / ("exec-result.exe" if os.name == "nt" else "exec-result")
-        built = run("exec-result-native", [xray, "build", "--native", exec_probe, "-o", native_exec])
-        assert built[0] == 0 and not built[2] and native_exec.is_file(), built
-        for workers in ("1", "4"):
-            options = dict(env, XRAY_WORKERS=workers, XRAY_OS_CAPTURE_PYTHON=sys.executable,
-                           XRAY_OS_CAPTURE_CHILD=str(child))
-            for product, command in (("vm", [xray, "run", exec_probe]), ("native", [native_exec])):
-                result = run(f"exec-result-{product}-{workers}", command, options)
-                assert result == (0, b"both ExecResult owners survived native suspension\n", b""), (product, workers, result)
+        # Reuse the exact byte, truncation and alias assertions in a recovered
+        # caller. The capture group drains before its deferred pipe closes.
+        body, call, tail = exec_probe.read_text(encoding="utf-8").rpartition("\ncheckExec()")
+        assert call and not tail.strip()
+        recovered = work / "exec-recovered.xr"
+        recovered.write_text(body + '\ntry { checkExec() } catch panic (p) { print("unexpected", p.code) }\n',
+                             encoding="utf-8", newline="\n")
+        for label, probe in (("exec-result", exec_probe), ("exec-recovered", recovered)):
+            native_exec = work / (label + (".exe" if os.name == "nt" else ""))
+            built = run(f"{label}-native", [xray, "build", "--native", probe, "-o", native_exec])
+            assert built[0] == 0 and not built[2] and native_exec.is_file(), built
+            for workers in ("1", "4"):
+                options = dict(env, XRAY_WORKERS=workers, XRAY_OS_CAPTURE_PYTHON=sys.executable,
+                               XRAY_OS_CAPTURE_CHILD=str(child))
+                for product, command in (("vm", [xray, "run", probe]), ("native", [native_exec])):
+                    result = run(f"{label}-{product}-{workers}", command, options)
+                    assert result == (0, b"both ExecResult owners survived native suspension\n", b""), (
+                        label, product, workers, result)
 
 
 if __name__ == "__main__":

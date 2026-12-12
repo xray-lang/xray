@@ -30,6 +30,7 @@ def main() -> None:
         ("read_cancel", b"pipe read cancelled and retired\n", []),
         ("roundtrip", b"0\n128\n255\n", []),
         ("write_cancel", b"pipe write cancelled and retired\n", []),
+        ("recovered_wait", b"445 pipe retired\n", []),
         ("wrapper_defer", b"cleanup\n", []),
         ("pipe_presence_defer", b"pipe check cleanup\npipe check cleanup\npipe presence\n", []),
         ("nil_return_defer", b"inner cleanup\nouter cleanup\nabsent capture with closed channel\n", []),
@@ -154,7 +155,7 @@ def main() -> None:
                 case_env = dict(case_env, XRAY_PROCESS_PROBE_EXE=sys.executable,
                                 XRAY_PROCESS_PROBE_SCRIPT=str(fixtures / "argv_child.py"))
             runtime_env = dict(case_env, XRAY_WORKERS="1") if name in {
-                "read_cancel", "write_cancel", "capture_read_cancel_defer",
+                "read_cancel", "write_cancel", "capture_read_cancel_defer", "recovered_wait",
             } else case_env
             vm = run([*wrapper, binary, "run", source], cwd, "vm", runtime_env)
             built = run([binary, "build", "--native", source, "-o", program], cwd, "build", case_env)

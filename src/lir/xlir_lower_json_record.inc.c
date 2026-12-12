@@ -117,7 +117,8 @@ static bool lower_emit_json_owned(LowerFunction *f, uint32_t block, XrXirType ty
         XrLirValue string = {0};
         const XrLirInstruction text = {.op=XR_LIR_STRING_RUNE, .type=XR_LIR_STRING, .operands=&value,
             .operand_count=1, .source=lower_source(c)};
-        if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &text, &string))) return false;
+        if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &text, &string)) ||
+            !lower_json_point(f, block, &string)) return false;
         value = string;
         type = XR_XIR_STRING;
     }
@@ -130,6 +131,8 @@ static bool lower_emit_json_owned(LowerFunction *f, uint32_t block, XrXirType ty
     XrXirJsonArm array = lower_json_scalar_array_arm(c, type);
     XrXirJsonArm map = lower_json_scalar_map_arm(c, type);
     const XrXirTypeNode *tuple = xr_xir_tuple_signature(c->source->types, type);
+    LowerJsonScope projected = {.parent=f->json_scope, .values=&value, .count=1};
+    f->json_scope = &projected;
     bool good;
     if (array != XR_XIR_JSON_ARM_COUNT) good = lower_emit_json_scalar_array(f, block, array, value, output);
     else if (map != XR_XIR_JSON_ARM_COUNT) good = lower_emit_json_scalar_map(f, block, map, value, output);
@@ -139,6 +142,7 @@ static bool lower_emit_json_owned(LowerFunction *f, uint32_t block, XrXirType ty
         good = lower_emit_json_branch_encoder(f, block, type, value, output);
     else if (tuple) good = lower_emit_json_tuple(f, block, tuple, value, depth, output);
     else good = lower_emit_json_record(f, block, type, value, depth, false, output);
+    f->json_scope = projected.parent;
     XrLirType physical = lower_type(c, type);
     return good && (!lower_managed_type(c, physical) || lower_json_drop(c, f->blocks[block], lower_source(c), physical, value));
 }
@@ -148,7 +152,6 @@ static bool lower_emit_json_tuple(LowerFunction *f, uint32_t block, const XrXirT
     Lower *c = f->owner;
     if (!depth) return lower_unsupported(c, "JSON tuple schema depth");
     XrLirSource source = lower_source(c);
-    XrLirBlock target = f->blocks[block];
     uint32_t count = tuple->parameter_count;
     XrLirValue *items = lower_alloc(c, count, sizeof(*items));
     if (!items) return false;
@@ -160,21 +163,28 @@ static bool lower_emit_json_tuple(LowerFunction *f, uint32_t block, const XrXirT
     bool good = lower_build(c, xr_lir_array_operation(c->module, c->json_scalar, XR_LIR_ARRAY_OP_NEW,
         &construct.intrinsic));
 
+    LowerJsonScope original = {.parent=f->json_scope, .values=&input, .count=1};
+    LowerJsonScope rows = {.parent=&original, .values=items};
+    f->json_scope = &rows;
     /* Each positional read owns its row. The array copies the complete rows
      * in declaration order before the temporary owners are released. */
     for (uint32_t i = 0; good && i < count; ++i) {
+        rows.count = i;
         XrXirType type = tuple->parameters[i].type;
         XrLirValue member = {0};
         const XrLirInstruction read = {.op=XR_LIR_RECORD_FIELD, .type=lower_type(c, type),
             .bits=i, .operands=&input, .operand_count=1, .source=source};
-        good = lower_build(c, xr_lir_emit_value(c->module, target, &read, &member)) &&
+        good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &read, &member)) &&
             lower_emit_json_owned(f, block, type, member, depth - 1, &items[i]);
     }
-    if (good) good = lower_build(c, xr_lir_emit_value(c->module, target, &construct, &array));
+    rows.count = count;
+    if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &construct, &array)) &&
+        lower_json_point(f, block, &array);
+    f->json_scope = original.parent;
     for (uint32_t i = 0; good && i < count; ++i)
-        good = lower_json_drop(c, target, source, c->json_scalar, items[i]);
+        good = lower_json_drop(c, f->blocks[block], source, c->json_scalar, items[i]);
     xr_free(items);
-    return good && lower_build(c, xr_lir_emit_value(c->module, target, &wrap, output));
+    return good && lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &wrap, output));
 }
 
 static bool lower_json_record_key(LowerFunction *f, uint32_t block, XrXirLiteral name, XrLirValue *value) {
@@ -191,30 +201,41 @@ typedef struct LowerJsonMapBuilder {
     uint32_t setter;
 } LowerJsonMapBuilder;
 
-static bool lower_json_map_open(Lower *c, XrLirBlock block, XrLirSource source, LowerJsonMapBuilder *builder) {
+static bool lower_json_map_open(LowerFunction *f, uint32_t b, XrLirSource source, LowerJsonMapBuilder *builder) {
+    Lower *c = f->owner;
     XrLirValue seed = {0};
     XrLirInstruction empty = {.op=XR_LIR_CALL_INTRINSIC, .type=c->json_map, .source=source};
     const XrLirInstruction bind = {.op=XR_LIR_CELL_NEW, .type=XR_LIR_MAP_JSON_CELL,
         .operands=&seed, .operand_count=1, .source=source};
-    return lower_build(c, xr_lir_map_operation(c->module, XR_LIR_MAP_OP_NEW, c->json_map, &empty.intrinsic)) &&
+    LowerJsonScope temporary = {.parent=f->json_scope, .values=&seed, .count=1};
+    f->json_scope = &temporary;
+    bool good = lower_build(c, xr_lir_map_operation(c->module, XR_LIR_MAP_OP_NEW, c->json_map, &empty.intrinsic)) &&
         lower_build(c, xr_lir_map_operation(c->module, XR_LIR_MAP_OP_SET, XR_LIR_MAP_JSON_CELL, &builder->setter)) &&
-        lower_build(c, xr_lir_emit_value(c->module, block, &empty, &seed)) &&
-        lower_build(c, xr_lir_emit_value(c->module, block, &bind, &builder->cell)) &&
-        lower_json_drop(c, block, source, c->json_map, seed);
+        lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &empty, &seed)) && lower_json_point(f, b, &seed) &&
+        lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &bind, &builder->cell)) && lower_json_point(f, b, &builder->cell) &&
+        lower_json_drop(c, f->blocks[b], source, c->json_map, seed);
+    f->json_scope = temporary.parent;
+    return good;
 }
 
-static bool lower_json_map_append(Lower *c, XrLirBlock block, XrLirSource source,
+static bool lower_json_map_append(LowerFunction *f, uint32_t b, XrLirSource source,
     LowerJsonMapBuilder builder, XrLirValue key, XrLirValue value) {
-    const XrLirValue arguments[] = {builder.cell, key, value};
+    Lower *c = f->owner;
+    XrLirValue arguments[] = {builder.cell, key, value};
+    LowerJsonScope row = {.parent=f->json_scope, .values=&arguments[1], .count=2};
+    f->json_scope = &row;
     const XrLirInstruction set = {.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_UNIT, .intrinsic=builder.setter,
         .operands=arguments, .operand_count=3, .source=source};
-    return lower_build(c, xr_lir_emit_effect(c->module, block, &set)) &&
-        lower_json_drop(c, block, source, XR_LIR_STRING, key) &&
-        lower_json_drop(c, block, source, c->json_scalar, value);
+    bool good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &set)) && lower_json_point(f, b, NULL) &&
+        lower_json_drop(c, f->blocks[b], source, XR_LIR_STRING, arguments[1]) &&
+        lower_json_drop(c, f->blocks[b], source, c->json_scalar, arguments[2]);
+    f->json_scope = row.parent;
+    return good;
 }
 
-static bool lower_json_map_close(Lower *c, XrLirBlock block, XrLirSource source, XrLirValue cell,
+static bool lower_json_map_close(LowerFunction *f, uint32_t b, XrLirSource source, XrLirValue cell,
     bool object_only, XrLirValue *output) {
+    Lower *c = f->owner;
     XrLirValue map = {0};
     const XrLirInstruction read = {.op=XR_LIR_CELL_READ, .type=c->json_map,
         .operands=&cell, .operand_count=1, .source=source};
@@ -222,9 +243,9 @@ static bool lower_json_map_close(Lower *c, XrLirBlock block, XrLirSource source,
         .operands=&cell, .operand_count=1, .source=source};
     const XrLirInstruction wrapped = {.op=XR_LIR_SUM_NEW, .type=c->json_scalar, .bits=XR_XIR_JSON_OBJECT_ARM,
         .operands=&map, .operand_count=1, .source=source};
-    if (!lower_build(c, xr_lir_emit_value(c->module, block, &read, &map)) ||
-        !lower_build(c, xr_lir_emit_effect(c->module, block, &drop_cell))) return false;
-    if (!object_only) return lower_build(c, xr_lir_emit_value(c->module, block, &wrapped, output));
+    if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &read, &map)) || !lower_json_point(f, b, &map) ||
+        !lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop_cell))) return false;
+    if (!object_only) return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &wrapped, output));
     *output = map;
     return true;
 }
@@ -236,27 +257,37 @@ static bool lower_emit_json_record(LowerFunction *f, uint32_t block, XrXirType t
     uint32_t flags;
     if (!depth) return lower_unsupported(c, "JSON record schema depth");
     if (!lower_json_record_description(c, type, &record, &flags)) return false;
-    XrLirBlock target = f->blocks[block];
     XrLirSource source = lower_source(c);
     LowerJsonMapBuilder builder = {0};
     const XrLirOp member = record.nominal_kind == XR_XIR_NOMINAL_CLASS ? XR_LIR_CLASS_FIELD : XR_LIR_RECORD_FIELD;
-    if (!lower_json_map_open(c, target, source, &builder)) return false;
+    XrLirValue locals[2] = {input, {0}};
+    LowerJsonScope scope = {.parent=f->json_scope, .values=locals, .count=2, .drop=XR_LIR_MAP_CELL_DROP};
+    f->json_scope = &scope;
+    bool good = lower_json_map_open(f, block, source, &builder);
+    scope.cell = builder.cell;
 
     /* The closed declaration supplies distinct names in field order. A local
      * Map accumulates them before publishing the complete Object. */
-    for (uint32_t i = 0; i < record.field_count; ++i) {
+    for (uint32_t i = 0; good && i < record.field_count; ++i) {
         XrXirFieldDescription field;
-        if (!lower_record_member(c, &record, i, &field)) return false;
+        good = lower_record_member(c, &record, i, &field);
+        if (!good) break;
         XirJsonFieldAccess access = xir_json_encoding_field(flags, field.flags);
         if (access == XIR_JSON_FIELD_OMIT) continue;
-        if (access == XIR_JSON_FIELD_DENY) return lower_unsupported(c, "JSON record field lacks public access");
-        XrLirValue field_value = {0}, key = {0}, json = {0};
+        if (access == XIR_JSON_FIELD_DENY) {
+            good = lower_unsupported(c, "JSON record field lacks public access");
+            break;
+        }
+        XrLirValue field_value = {0}, json = {0};
         XrLirInstruction project = {.op=member, .type=lower_type(c, field.type),
-            .bits=i, .operands=&input, .operand_count=1, .source=source};
-        if (!lower_json_record_key(f, block, field.name, &key) ||
-            !lower_build(c, xr_lir_emit_value(c->module, target, &project, &field_value)) ||
-            !lower_emit_json_owned(f, block, field.type, field_value, depth - 1, &json) ||
-            !lower_json_map_append(c, target, source, builder, key, json)) return false;
+            .bits=i, .operands=&locals[0], .operand_count=1, .source=source};
+        good = lower_json_record_key(f, block, field.name, &locals[1]) &&
+            lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &project, &field_value)) &&
+            lower_emit_json_owned(f, block, field.type, field_value, depth - 1, &json) &&
+            lower_json_map_append(f, block, source, builder, locals[1], json);
+        locals[1] = (XrLirValue){0};
     }
-    return lower_json_map_close(c, target, source, builder.cell, object_only, output);
+    good = good && lower_json_map_close(f, block, source, builder.cell, object_only, output);
+    f->json_scope = scope.parent;
+    return good;
 }

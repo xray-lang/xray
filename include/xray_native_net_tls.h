@@ -96,8 +96,7 @@ typedef struct XrtNativeStreamReadWait {
 XRAY_API XrtManagedStatus xrt_native_net_stream_read_begin(XrtNativeStreamReadWait *,
     const XrtNativeTcpReadCall *, uint32_t source);
 XRAY_API void xrt_native_net_stream_read_resume(XrtNativeStreamReadWait *, XrtTaskResult wake);
-XRAY_API void xrt_native_net_stream_read_finish(XrtNativeStreamReadWait *, const struct XrtNativeFileResult *,
-    size_t temporary_owner_offset, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_net_stream_read_finish(XrtNativeStreamReadWait *, uint32_t source);
 XRAY_API void xrt_native_net_stream_read_drop(XrtNativeStreamReadWait *);
 XRAY_API XrtManagedStatus xrt_native_net_stream_read_into_begin(XrtNativeStreamReadWait *, XrtNetReadInto *,
     const XrtNativeTcpReadCall *, uint32_t source);

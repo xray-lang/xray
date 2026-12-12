@@ -1,0 +1,16 @@
+import { File } from io
+import path
+
+fn probe() {
+    const target = path.from("probe.bin")
+    const writer = File.openWrite(target, false)!
+    assert(writer.writeString("probe", 0) == 5)
+    assert(writer.close())
+    const reader = File.open(target)!
+    const data = reader.read(5)!
+    assert(reader.close())
+    assert(len(data) == 5 && data[4] == 101)
+    assert(false, "path retired")
+}
+
+try { probe() } catch panic (p) { print(p.code, p.message) }

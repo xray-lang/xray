@@ -178,7 +178,10 @@ static bool host_path_bool(XrtExec *exec, uint32_t callable, const XrtStringBack
     XR_CHECK(!local.handle, "POSIX path mutation owns no metadata handle");
 #endif
     if (status == XR_OS_IO_OK && current && !current(policy.context)) status = XR_OS_IO_CANCELLED;
-    if (cancellation.task.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(cancellation.task, source_id);
+    if (cancellation.task.kind == XRT_TASK_CANCELLED) {
+        (void)xrt_native_task_result_status(cancellation.task, source_id);
+        return false;
+    }
     if (status != XR_OS_IO_OK) {
         (void)xrt_fail_status(exec, xrt_host_io_failure(status), source_id);
         return false;
@@ -186,24 +189,18 @@ static bool host_path_bool(XrtExec *exec, uint32_t callable, const XrtStringBack
     return result;
 }
 
-static bool host_path_bool_entry(uint32_t callable, const XrtStringBacking *text,
-    const XrtStringBacking *destination, uint32_t source_id) {
-    XrtExec *exec = xrt_exec_current();
-    bool result = host_path_bool(exec, callable, text, destination, source_id);
-    xrt_exec_bridge(exec);
-    return result;
-}
-
 XRAY_API bool xrt_native_host_path_bool(uint32_t callable, const XrtStringBacking *text, uint32_t source_id) {
-    return host_path_bool_entry(callable, text, NULL, source_id);
+    return host_path_bool(xrt_exec_current(), callable, text, NULL, source_id);
 }
 
 XRAY_API bool xrt_native_host_path_pair_bool(uint32_t callable, const XrtStringBacking *text,
     const XrtStringBacking *destination, uint32_t source_id) {
     if (!xrt_backing_string_matches((const XrtManagedHeader *)text) ||
-        !xrt_backing_string_matches((const XrtManagedHeader *)destination))
-        xrt_value_failure(XR_XIR_VALUE_BAD_ARGUMENT, source_id);
-    return host_path_bool_entry(callable, text, destination, source_id);
+        !xrt_backing_string_matches((const XrtManagedHeader *)destination)) {
+        (void)xrt_fail_status(xrt_exec_current(), XR_XIR_VALUE_BAD_ARGUMENT, source_id);
+        return false;
+    }
+    return host_path_bool(xrt_exec_current(), callable, text, destination, source_id);
 }
 
 static XrOsIoStatus host_mutation_path(const XrtStringBacking *text, HostPathRequest *request,
@@ -229,14 +226,18 @@ static bool host_mutation_bound(const XrtManagedHeader *path, const XrtValuePlan
     const XrtClassFieldAccess raw = {(XrtManagedHeader *)path, type, 0};
     XrtManagedHeader *text = NULL;
     XrtManagedStatus managed = xrt_class_string_field_copy(&raw, NULL, &text);
-    if (managed != XRT_MANAGED_OK) xrt_native_managed_failure(managed, source);
+    if (managed != XRT_MANAGED_OK) {
+        (void)xrt_fail_managed(xrt_exec_current(), managed, source);
+        return false;
+    }
     XR_CHECK(xrt_backing_string_matches(text),
         "the verified Path projection has an owned String while crossing the host boundary");
     XrtBillingOwner *billing = NULL;
     managed = xrt_native_values_prepare(xrt_value_root_current(source), &billing);
     if (managed != XRT_MANAGED_OK) {
         xrt_managed_drop(text);
-        xrt_native_managed_failure(managed, source);
+        (void)xrt_fail_managed(xrt_exec_current(), managed, source);
+        return false;
     }
 
     HostPathControl cancellation = {.host=xrt_execution_host_control(), .source=source};
@@ -245,8 +246,14 @@ static bool host_mutation_bound(const XrtManagedHeader *path, const XrtValuePlan
     bool changed = false;
     const XrOsIoStatus status = host_mutation_path((const XrtStringBacking *)text, &request, mode, &changed);
     xrt_managed_drop(text);
-    if (cancellation.task.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(cancellation.task, source);
-    if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source);
+    if (cancellation.task.kind == XRT_TASK_CANCELLED) {
+        (void)xrt_native_task_result_status(cancellation.task, source);
+        return false;
+    }
+    if (status != XR_OS_IO_OK) {
+        (void)xrt_fail_status(xrt_exec_current(), xrt_host_io_failure(status), source);
+        return false;
+    }
     return changed;
 }
 

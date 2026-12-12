@@ -98,7 +98,7 @@ static void scalar_scope_handoff(void *unused) {
     /* Once both members run they meet at once, possibly before this poll. */
     CHECK(!join == !frame);
     if (join) CHECK(xrt_sched_await(scheduler, join, &result) == XRT_MANAGED_OK);
-    xrt_native_scope_finish(scope, result, 1);
+    CHECK(xrt_native_scope_finish_status(scope, result, 1) == XRT_STATUS_OK);
     xrt_native_task_frame_free(frame);
 
     CHECK(xrt_sched_await(scheduler, a, &result) == XRT_MANAGED_OK && result.value == 30);

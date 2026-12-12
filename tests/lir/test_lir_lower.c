@@ -220,9 +220,36 @@ static void rejected(const char *text, bool overflow, const char *message) {
     xr_lir_lower_failure_free(&failure);
     CHECK(!failure.owned_path && !failure.diagnostic.source.path);
 }
+/* Follow only the assertion's success path through checked reads and
+ * field construction. No failure successor may publish the group. */
+static uint32_t group_after_assert(const XrLirLowered *out, XrLirFunction function,
+    uint32_t blocks, XrLirBlock block, uint32_t at) {
+    for (uint32_t step = 0; step < blocks; ++step) {
+        XrLirBlockView body;
+        OK(xr_lir_block_view(out->module, block, &body));
+        XrLirInstructionView op = {0};
+        for (; at < body.instruction_count; ++at) {
+            OK(xr_lir_instruction_view(out->module, block, at, &op));
+            CHECK(op.op != XR_LIR_ASSERT_CONDITION);
+            if (op.op == XR_LIR_STATE_GROUP_INITIALIZE) return block.id;
+        }
+        CHECK(op.op == XR_LIR_FAIL_BR && op.edge_count == 2);
+        XrLirBlock failure;
+        XrLirBlockView failed;
+        OK(xr_lir_block_at(out->module, function, op.edges[1].target - 1, &failure));
+        OK(xr_lir_block_view(out->module, failure, &failed));
+        XrLirInstructionView end;
+        OK(xr_lir_instruction_view(out->module, failure, failed.instruction_count - 1, &end));
+        CHECK(end.op == XR_LIR_FAIL_RETURN);
+        OK(xr_lir_block_at(out->module, function, op.edges[0].target - 1, &block));
+        at = 0;
+    }
+    return 0;
+}
 static void module_i64_groups(void) {
     XrLirLowered output = lower_text("var[a,_,b]=[1,2,3]\nconst[c]=[4]\nprint(a+b+c)\n");
     unsigned groups = 0, assertions = 0;
+    uint32_t checked[2] = {0}, published[2] = {0};
     for (uint32_t n = 0; n < xr_lir_function_count(output.module); ++n) {
         XrLirFunction function;
         XrLirFunctionView view;
@@ -231,16 +258,18 @@ static void module_i64_groups(void) {
         for (uint32_t b = 0; b < view.block_count; ++b) {
             XrLirBlock block;
             XrLirBlockView body;
-            unsigned checked = 0;
             OK(xr_lir_block_at(output.module, function, b, &block));
             OK(xr_lir_block_view(output.module, block, &body));
             for (uint32_t i = 0; i < body.instruction_count; ++i) {
                 XrLirInstructionView instruction;
                 OK(xr_lir_instruction_view(output.module, block, i, &instruction));
-                if (instruction.op == XR_LIR_ASSERT_CONDITION) { ++assertions; ++checked; }
+                if (instruction.op == XR_LIR_ASSERT_CONDITION) {
+                    CHECK(assertions < 2);
+                    checked[assertions++] = group_after_assert(&output, function, view.block_count, block, i + 1);
+                }
                 if (instruction.op != XR_LIR_STATE_GROUP_INITIALIZE) continue;
-                CHECK(checked && i);
-                --checked;
+                CHECK(groups < 2 && i);
+                published[groups] = block.id;
                 XrLirInstructionView tuple;
                 OK(xr_lir_instruction_view(output.module, block, i - 1, &tuple));
                 CHECK(tuple.op == XR_LIR_RECORD_NEW && tuple.result == instruction.operands[1]);
@@ -250,7 +279,8 @@ static void module_i64_groups(void) {
             }
         }
     }
-    CHECK(groups == 2 && assertions == 2);
+    CHECK(groups == 2 && assertions == 2 && checked[0] != checked[1]);
+    CHECK(checked[0] == published[0] && checked[1] == published[1]);
     xr_lir_lowered_free(&output);
     output = lower_text("var[a,b]=[1,2]\nconst[c]=[3]\nprint(17)\n");
     XrLirFunctionView entry;
@@ -1801,6 +1831,59 @@ static void checked_empty_array_contract(void) {
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
     XrLirLowered lowered = {0};
     OK(xr_lir_lower_program_checked(&request, &lowered, NULL));
+    /* The host must be able to continue after the failure. The allocation
+     * delivers the new owner only on success. The other edge carries the
+     * status and runs the registered action with its original capture. */
+    unsigned found = 0;
+    XrLirModule *host = lowered.module;
+    for (uint32_t id = 1; id <= host->function_count; ++id) {
+        XrLirFunctionData *body = &host->functions[id - 1];
+        if (body->parameter_count != 2) continue;
+        for (uint32_t b = 0; b < body->block_count; ++b) {
+            XrLirBlockData *block = &body->blocks[b];
+            const uint32_t count = block->instruction_count;
+            if (count < 3) continue;
+            XrLirInstructionView *ctor = &block->instructions[count - 3].view;
+            if (ctor->op != XR_LIR_CALL_INTRINSIC || ctor->operand_count) continue;
+            XrLirInstructionView *status = &block->instructions[count - 2].view;
+            XrLirInstructionView *branch = &block->instructions[count - 1].view;
+            CHECK(body->recovered && status->op == XR_LIR_FAIL_STATUS && branch->op == XR_LIR_FAIL_BR);
+            CHECK(ctor->source.line == 3 && branch->operands[0] == status->result &&
+                branch->edges[0].argument_count == 1 && branch->edges[0].arguments[0] == ctor->result &&
+                !branch->edges[1].argument_count);
+            XrLirBlockData *pad = &body->blocks[branch->edges[1].target - 1];
+            CHECK(pad->parameter_count == 1 && pad->instruction_count == 4 &&
+                pad->instructions[0].view.op == XR_LIR_UNWIND_BEGIN &&
+                pad->instructions[2].view.op == XR_LIR_UNWIND_END &&
+                pad->instructions[3].view.op == XR_LIR_FAIL_RETURN &&
+                pad->instructions[3].view.operands[0] == pad->parameters[0]);
+            XrLirInstructionView *invoke = &pad->instructions[1].view;
+            CHECK(invoke->op == XR_LIR_CALL && invoke->operand_count == 1 &&
+                invoke->operands[0] == body->parameters[0] && host->functions[invoke->callee - 1].cleanup_owner == id);
+            const uint32_t *saved = invoke->operands;
+            invoke->operands = &body->parameters[1];
+            CHECK(xr_lir_verify(host, NULL) == XR_LIR_VERIFY_ERROR);
+            invoke->operands = saved;
+            uint32_t wrong = 0;
+            OK(xr_lir_array_operation(host, XR_LIR_I64, XR_LIR_ARRAY_OP_NEW, &wrong));
+            uint32_t family = ctor->intrinsic;
+            CHECK(wrong != family);
+            ctor->intrinsic = wrong;
+            CHECK(xr_lir_verify(host, NULL) == XR_LIR_VERIFY_ERROR);
+            ctor->intrinsic = family;
+            ++found;
+        }
+    }
+    CHECK(found == 1);
+    OK(xr_lir_verify(host, NULL));
+    XrLirModule *host_copy = NULL;
+    OK(xr_lir_rebuild(host, &host_copy));
+    OK(xr_lir_verify(host_copy, NULL));
+    xr_lir_module_destroy(host_copy);
+    xr_lir_lowered_free(&lowered);
+    /* Retain the process-root shape and all of its mutation checks. */
+    request.process_root = true;
+    OK(xr_lir_lower_program_checked(&request, &lowered, NULL));
     source_fixture_free(&fixture);
 
     XrLirModule *module = lowered.module;
@@ -1970,6 +2053,35 @@ static void test_selected_role_timeout(const char *fixtures) {
     xr_lir_test_plan_free(plan);
     xr_lir_source_failure_free(&failure);
     xr_compile_resources_release(resources);
+}
+
+static void cleanup_task_observation(void) {
+    XrLirLowered output = lower_text("fn child(n:i64)->i64{return n}\n"
+        "fn work(){defer {var a=go child(1); var b=go child(2);"
+        "print(a.awaitResult().ordinal); print(b.awaitResult().ordinal)}}\n"
+        "try {work()} catch panic(p) {print(p.code)}\n");
+    XrLirInstructionView *polls[2] = {0};
+    unsigned count = 0;
+    for (uint32_t i = 0; i < output.module->function_count; ++i) {
+        XrLirFunctionData *f = &output.module->functions[i];
+        if (!f->cleanup_owner) continue;
+        for (uint32_t b = 0; b < f->block_count; ++b) {
+            XrLirBlockData *block = &f->blocks[b];
+            for (uint32_t n = 0; n < block->instruction_count; ++n) {
+                XrLirInstructionView *v = &block->instructions[n].view;
+                if (v->op == XR_LIR_TASK_POLL) { CHECK(count < 2); polls[count++] = v; }
+            }
+        }
+    }
+    CHECK(count == 2 && polls[0]->operands[0] != polls[1]->operands[0]);
+    /* The wait does not prove the other task has completed. */
+    const uint32_t *saved = polls[0]->operands;
+    polls[0]->operands = polls[1]->operands;
+    XrLirDiagnostic issue;
+    CHECK(xr_lir_verify(output.module, &issue) == XR_LIR_VERIFY_ERROR && strstr(issue.message, "cleanup frontier"));
+    polls[0]->operands = saved;
+    OK(xr_lir_verify(output.module, NULL));
+    xr_lir_lowered_free(&output);
 }
 
 static void task_scope_raw_ownership(void) {
@@ -2174,6 +2286,7 @@ int main(int argc, char **argv) {
     CHECK(argc == 3);
     cold_task_scope();
     task_scope_guarded_operations();
+    cleanup_task_observation();
     task_scope_raw_ownership();
     callable_source();
     throwing_callable_source();

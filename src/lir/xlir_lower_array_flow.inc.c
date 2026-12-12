@@ -97,7 +97,8 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
             f->promoted_arrays[array_return->args[0]] = 0;
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             const XrXirInstruction *op = &source->instructions[i];
-            const XrXirInstruction *capture = lower_capture_append(c, source, block->frontier, op);
+            const XrXirInstruction *capture = lower_task_recovered(f) ? NULL :
+                lower_capture_append(c, source, block->frontier, op);
             if (capture) {
                 uint32_t owner = capture->args[0] + 1;
                 if (f->capture_byte_cell && f->capture_byte_cell != owner)

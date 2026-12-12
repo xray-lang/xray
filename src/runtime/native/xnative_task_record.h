@@ -195,9 +195,9 @@ struct XrtTask {
     /* The body of a Thread: pinned, never background and never suspended.
      * It inherits bindings like any task. Its completion wakes joiners. */
     bool thread : 1;
-    /* A step ended with business errors in flight (see XrtExec): they wait,
+    /* A step ended with failures in flight (see XrtExec): they wait,
      * parked by the record's address, for its next step. */
-    bool replaced_parked : 1;
+    bool cleanup_parked;
 };
 /* Every record has the same size, so any free record serves any task. */
 #define XRT_TASK_RECORD_BYTES sizeof(XrtTask)

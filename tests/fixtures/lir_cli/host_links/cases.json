@@ -13,6 +13,16 @@
     "stdout": "true\ntrue\n",
     "stderr": ""
   },
+  "recovered_queries": {
+    "exit": 0,
+    "stdout": "445 queries complete\ntrue\n",
+    "stderr": "",
+    "set_env": {
+      "TEMP": "missing-temp-root",
+      "TMP": "missing-temp-root",
+      "TMPDIR": "missing-temp-root"
+    }
+  },
   "private_path": {
     "source_error": ":1:1: error: import requires an exported declaration"
   }

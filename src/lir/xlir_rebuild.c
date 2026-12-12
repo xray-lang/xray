@@ -172,6 +172,10 @@ static XrLirStatus rebuild_function_storage(Rebuild *c) {
     return maximum && !c->arguments ? XR_LIR_OUT_OF_MEMORY : XR_LIR_OK;
 }
 
+static bool rebuild_omit_parameter(const Rebuild *c, uint32_t parameter) {
+    return c->plan && c->plan->omit_parameter && c->plan->omit_parameter(c->plan->context, parameter);
+}
+
 static XrLirStatus rebuild_parameters(Rebuild *c) {
     XrLirFunction function = c->functions[c->source.id];
     XrLirStatus status = xr_lir_define_function(c->output, function);
@@ -186,20 +190,24 @@ static XrLirStatus rebuild_parameters(Rebuild *c) {
         xr_lir_block_at(c->input, c->source, b, &block);
         xr_lir_block_view(c->input, block, &view);
         if (c->plan && !c->plan->keep_block(c->plan->context, block.id)) continue;
+        uint32_t count = 0;
         for (uint32_t p = 0; p < view.parameter_count; ++p)
-            xr_lir_value_type(c->input, (XrLirValue){c->input, c->source.id, view.parameters[p]}, &c->types[p]);
+            if (!rebuild_omit_parameter(c, view.parameters[p]))
+                xr_lir_value_type(c->input, (XrLirValue){c->input, c->source.id, view.parameters[p]}, &c->types[count++]);
         XrLirBlock *target = &c->blocks[block.id].handle;
-        status = xr_lir_add_block(c->output, function, c->types, view.parameter_count, target);
+        status = xr_lir_add_block(c->output, function, c->types, count, target);
         if (status != XR_LIR_OK) return status;
+        count = 0;
         for (uint32_t p = 0; p < view.parameter_count; ++p) {
-            status = xr_lir_block_parameter(c->output, *target, p, &c->values[view.parameters[p]]);
+            if (rebuild_omit_parameter(c, view.parameters[p])) continue;
+            status = xr_lir_block_parameter(c->output, *target, count++, &c->values[view.parameters[p]]);
             if (status == XR_LIR_OK) status = lir_copy_array_value(c->input,
                 (XrLirValue){c->input, c->source.id, view.parameters[p]}, c->values[view.parameters[p]]);
             if (status == XR_LIR_OK && c->plan && c->plan->held &&
                 c->plan->held(c->plan->context, block.id, view.parameters[p]))
                 status = xr_lir_set_held(c->output, c->values[view.parameters[p]]);
             if (status != XR_LIR_OK) return status;
-            if (c->types[p] == XR_LIR_STATE_REF) {
+            if (c->types[count - 1] == XR_LIR_STATE_REF) {
                 XrLirStateReference shape;
                 status = xr_lir_state_reference_view(c->input,
                     (XrLirValue){c->input, c->source.id, view.parameters[p]}, &shape);
@@ -241,11 +249,25 @@ static XrLirStatus rebuild_instruction(Rebuild *c, XrLirBlock block,
         XrLirEdgeView edge = source->edges[e];
         if (!edge.target || edge.target > c->view.block_count ||
             !c->blocks[edge.target].handle.id) return XR_LIR_VERIFY_ERROR;
-        status = rebuild_arguments(c, edge.arguments, edge.argument_count, offset);
-        if (status != XR_LIR_OK) return status;
+        uint32_t count = edge.argument_count;
+        if (c->plan && c->plan->omit_parameter) {
+            const XrLirBlockData *target = &c->input->functions[c->source.id - 1].blocks[edge.target - 1];
+            uint32_t first = xr_lir_edge_parameter_offset(source, e);
+            if (first > target->parameter_count || count != target->parameter_count - first)
+                return XR_LIR_VERIFY_ERROR;
+            count = 0;
+            for (uint32_t a = 0; a < edge.argument_count; ++a) {
+                if (rebuild_omit_parameter(c, target->parameters[first + a])) continue;
+                status = rebuild_arguments(c, edge.arguments + a, 1, offset + count++);
+                if (status != XR_LIR_OK) return status;
+            }
+        } else {
+            status = rebuild_arguments(c, edge.arguments, count, offset);
+            if (status != XR_LIR_OK) return status;
+        }
         instruction.edges[e] = (XrLirEdge){c->blocks[edge.target].handle,
-            edge.argument_count ? c->arguments + offset : NULL, edge.argument_count};
-        offset += edge.argument_count;
+            count ? c->arguments + offset : NULL, count};
+        offset += count;
     }
     if (terminal) return xr_lir_set_terminator(c->output, block, &instruction);
     if (source->result)

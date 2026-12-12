@@ -13,6 +13,7 @@
 #include "xnative_string_backing.h"
 #include "xnative_task_record.h"
 #include "xnative_values.h"
+#include "xray_native_values.h"
 #include "base/xchecks.h"
 
 /* Retries form a chain when tasks of one execution fail their rollbacks at
@@ -218,4 +219,20 @@ XR_FUNC XrtHostTempResult xrt_execution_temp_result(XrtExec *exec,
         &failure.owner, empty);
     if (failure.owner) (void)xrt_fail_temp_take(exec, &failure);
     return failure.result;
+}
+
+XR_FUNC XrtStatus xrt_execution_temp_path(XrtExec *exec, const XrtManagedHeader *root, bool directory,
+    const XrtBoundClass *path, bool task_masked, uint32_t source, XrtManagedHeader **empty) {
+    XrtHostTempResult result = xrt_execution_temp_result(exec, root, directory, path, NULL, NULL,
+        task_masked, source, empty);
+    /* Cancellation and a failed rollback have already transferred their
+     * record to the execution. Never overwrite it with a host status. */
+    if (exec->status != XRT_STATUS_OK) return exec->status;
+    if (result.managed != XRT_MANAGED_OK) return xrt_fail_managed(exec, result.managed, source);
+    /* A missing receiver and a transport allocation failure cannot promise
+     * an empty optional. Only an ordinary host refusal yields None. */
+    if (result.host == XR_OS_IO_UNSUPPORTED) return xrt_fail_status(exec, XR_XIR_VALUE_UNSUPPORTED, source);
+    if (result.host == XR_OS_IO_OUT_OF_MEMORY || result.host == XR_OS_IO_MEMORY_LIMIT)
+        return xrt_fail_status(exec, xrt_host_io_failure(result.host), source);
+    return XRT_STATUS_OK;
 }

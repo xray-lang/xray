@@ -33,6 +33,7 @@ def behavior_case(name: str) -> tuple[Path, str, int, str]:
 
 CASES = {
     "never": invoke_case("await_never_aggregates"),
+    "missing_try": invoke_case("g11_missing_try"),
     "await_chain": behavior_case("await_chain"),
     "observe": behavior_case("observe"),
     "scope_failure": behavior_case("scope_failure"),
@@ -71,7 +72,8 @@ CASES = {
 # each checked refusal through VM, C emission, and native build.
 REJECTED = {
     name.removeprefix("g11_"): INVOKE_FIXTURES / f"{name}.xr"
-    for name in INVOKE_CASES if name.startswith("g11_") or name == "a10_dead_handler_redundant"
+    for name in INVOKE_CASES
+    if (name.startswith("g11_") and name != "g11_missing_try") or name == "a10_dead_handler_redundant"
 }
 
 

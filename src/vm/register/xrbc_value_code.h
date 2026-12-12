@@ -50,7 +50,7 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_SET,
     XR_RBC_VALUE_ASSERT_CONDITION, XR_RBC_VALUE_I64_TRY_PARSE, XR_RBC_VALUE_F64_TRY_PARSE,
     XR_RBC_VALUE_BOOL_TRY_PARSE,
-    XR_RBC_VALUE_CLASS_ARRAY_WRITE, XR_RBC_VALUE_CLASS_ARRAY_PUSH,
+    XR_RBC_VALUE_CLASS_ARRAY_WRITE, XR_RBC_VALUE_CLASS_ARRAY_PUSH, XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64,
     /* Class-identity union observation: ADOPT retains a handle under another
      * nominal class row; IS tests the live handle's nominal identity. */
     XR_RBC_VALUE_CLASS_ADOPT, XR_RBC_VALUE_CLASS_IS,
@@ -95,6 +95,7 @@ typedef enum XrRbcValueOperation {
      * out of bounds or no spare capacity: it writes through source's home
      * with the ordinary copy-on-write update, then reloads the view. */
     XR_RBC_VALUE_ARRAY_HOLD, XR_RBC_VALUE_ARRAY_UNHOLD, XR_RBC_VALUE_ARRAY_HELD_WRITE,
+    XR_RBC_VALUE_ARRAY_HELD_DROP,
     /* A consumed formal's reference moves from the caller's actual home into
      * result's home without a reference-count change. */
     XR_RBC_VALUE_PARAMETER_ADOPT,
@@ -589,7 +590,7 @@ static inline bool rbc_value_binding_copy(const XrtValueImage *image, const XrRb
         access.window || !homes || !homes->bindings || !access.source || access.source > code->value_count ||
         access.source > homes->value_count || !rbc_value_header_owner(image, code, access.result)) return false;
     if (access.index && (!homes->events || access.index > homes->event_count ||
-        homes->events[access.index - 1].forwarding_mode)) return false;
+        homes->events[access.index - 1].forwarding_mode || homes->events[access.index - 1].transfer_mode)) return false;
     const XrLirHomeBinding *binding = &homes->bindings[access.source];
     const XrLirValueHome *cell = &homes->values[access.source];
     return binding->type && binding->kind == XR_LIR_HOME_BINDING_LOCAL && !binding->parameter && !binding->source &&

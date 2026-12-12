@@ -317,13 +317,16 @@ static void c_callable_types(LirC *c) {
             if (!c->constructed_types[t].status_callable) continue;
             XrLirCallableType signature;
             c_callable_type(c, XR_LIR_TYPE_COUNT + t, &signature);
-            if (signature.throws || c_values_owned_type(c, signature.result)) {
-                c_error(c, XR_LIR_C_UNSUPPORTED, "function value status entry with a managed result or a business error");
+            bool owned = c_values_owned_type(c, signature.result);
+            if (signature.throws) {
+                c_error(c, XR_LIR_C_UNSUPPORTED, "function value status entry with a business error");
                 return;
             }
             if (!statuses) c_text(c, "union {\n");
             statuses = true;
-            c_format(c, "    %s (*r%" PRIu32 ")(XrtExec *, uintptr_t", c_type(c, signature.result), XR_LIR_TYPE_COUNT + t);
+            c_format(c, "    %s (*r%" PRIu32 ")(XrtExec *, uintptr_t", owned ? "void" : c_type(c, signature.result),
+                XR_LIR_TYPE_COUNT + t);
+            if (owned) c_format(c, ", XrlLandingValue_%" PRIu32, c_callable_result_type(c, signature));
             c_callable_parameters(c, signature, false); c_text(c, ");\n");
         }
         if (statuses) c_text(c, "};\n");
@@ -523,7 +526,7 @@ static void c_callable_step_thunk(LirC *c, XrLirFunction function, XrLirFunction
     /* The step takes the execution's actual State separately from its
      * physical argument vector and saves it through the normal homes. */
     if (closure.state_capture) c_text(c, ", (XrtModuleState *)context");
-    c_text(c,");\n    if (step.wait_for || step.result.kind != XRT_TASK_VALUE || step.result.failure) {\n"
+    c_text(c,");\n    if (step.failed || step.wait_for || step.result.kind != XRT_TASK_VALUE || step.result.failure) {\n"
         "        cold->step = step; return XRL_STEP_PENDING(cold);\n    }\n    return XRL_STEP_READY(step.result.value);\n");
     if (scalar && !outlined) c_text(c,"#endif\n");
     c_text(c,"}\n");
@@ -682,18 +685,20 @@ static void c_callable_entries(LirC *c) {
             }
         if (status_type) {
             const XrLirFunctionData *body = &c->request->module->functions[function.id - 1];
-            bool status = c_status_signature(c, function.id);
+            bool status = owned ? c_values_status(c, function.id) : c_status_signature(c, function.id);
             if (!status && (body->kind != XR_LIR_FUNCTION_DEFINITION || body->may_fail)) {
                 c_error(c, XR_LIR_C_UNSUPPORTED, "function value status entry for a body without a status signature");
                 return;
             }
             c_format(c, "static %s xrl_status_thunk_%" PRIu32 "(XrtExec *exec, uintptr_t context",
-                c_type(c, signature.result), function.id);
+                owned ? "void" : c_type(c, signature.result), function.id);
+            if (owned) c_format(c, ", XrlLandingValue_%" PRIu32 " landing", c_callable_result_type(c, signature));
             c_callable_parameters(c, signature, true);
             c_text(c, ") {\n    (void)context; (void)exec;\n");
             if (!status) {
-                c_format(c, "    %sxrl_thunk_%" PRIu32 "(context", signature.result == XR_LIR_UNIT ? "" : "return ",
+                c_format(c, "    %sxrl_thunk_%" PRIu32 "(context", void_result ? "" : "return ",
                     function.id);
+                if (owned) c_text(c, ", landing");
                 for (uint32_t p = 0; p < signature.parameter_count; ++p) c_format(c, ", a%" PRIu32, p);
                 if (xr_lir_callable_invocation_source(&signature)) c_text(c, ", invocation_source");
                 c_text(c, ");\n}\n");
@@ -701,8 +706,9 @@ static void c_callable_entries(LirC *c) {
                 if (xr_lir_callable_invocation_source(&signature)) c_text(c, "    (void)invocation_source;\n");
                 if (closure.capture_count)
                     c_format(c, "    const XrlFnEnv_%" PRIu32 " *env = (const void *)context;\n", function.id);
-                c_format(c, "    %sxrl_f%" PRIu32 "_s(exec", signature.result == XR_LIR_UNIT ? "" : "return ",
+                c_format(c, "    %sxrl_f%" PRIu32 "_s(exec", void_result ? "" : "return ",
                     function.id);
+                if (owned) c_text(c, ", landing");
                 for (uint32_t p = 0; p < target.parameter_count; ++p) {
                     c_text(c, ", ");
                     if (p < closure.capture_count) {
@@ -828,6 +834,7 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         else c_text(c, "0");
         c_text(c,", NULL};\n");
     } else if (v->op == XR_LIR_PROTECTED_I64_CALL || v->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE) {
+        c->leave_edge = c_failure_status(c);
         if (v->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE) {
             XrLirInstructionView release;
             if (!xr_lir_class_guard_cleanup(c->request->module, v->callee, false, &release)) {
@@ -848,6 +855,7 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         c_format(c, ".entry)->s%" PRIu32 ", ", c_value_type(c, v->operands[0]));
         c_value(c, v->operands[0]);
         c_format(c, ".environment, UINT32_C(%" PRIu32 "));\n", source);
+        c_status_leave(c, "    ");
     } else if (xr_lir_guarded_call(v->op)) {
         /* A failure leaves on the call's failure edge, if it has one. */
         c->leave_edge = c_failure_status(c);
@@ -881,6 +889,10 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         const XrLirHomeEvent *event = c_callable_event(c,v->result);
         if (!event) return;
         uint32_t value = v->operands[v->operand_count-1];
+        if (v->op == XR_LIR_FUNCTION_BIND && event->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_COPY) {
+            uint32_t status = c_failure_status(c);
+            if (status) c_format(c, "    v%" PRIu32 " = 0;\n", status);
+        }
         if (event->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_COPY) {
             c_values_replace_begin(c,v->result,source); c_text(c,"&"); c_value(c,value); c_values_replace_end(c,source);
         } else if (event->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_MOVE) {

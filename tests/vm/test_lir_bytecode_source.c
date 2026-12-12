@@ -476,6 +476,39 @@ static void local_map_edit(void) {
     xr_rbc_program_destroy(program);
 }
 
+/* A failure landing ends its view. Wrong register, result or owner
+ * descriptions must be refused before the first instruction executes. */
+static void held_failure_description(void) {
+    XrRbcProgram *program = callable(
+        "fn access(index: i64) -> i64 {\n"
+        "    var values: Array<i64> = []\n"
+        "    values.push(7)\n"
+        "    return values[index]\n"
+        "}\naccess(0)\n");
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    const XrRbcValueCode *code = xr_rbc_module_value_code(module, 0);
+    CHECK(code);
+    uint64_t argument = 0;
+    uint32_t discards = 0;
+    for (size_t n = 0; n < code->access_count; ++n) {
+        XrRbcValueAccess *access = (XrRbcValueAccess *)(void *)&code->accesses[n];
+        if (access->operation != XR_RBC_VALUE_ARRAY_HELD_DROP) continue;
+        ++discards;
+        XrRbcValueAccess saved = *access;
+        for (uint32_t change = 0; change < 3; ++change) {
+            XrRbcExecution *execution = NULL;
+            if (!change) access->window = module->functions[0].register_count;
+            if (change == 1) access->result = access->source;
+            if (change == 2) access->source = 0;
+            CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
+                &execution) == XR_RBC_INVALID && !execution);
+            *access = saved;
+        }
+    }
+    CHECK(discards == 2 && run(program, 0) == 7);
+    xr_rbc_program_destroy(program);
+}
+
 /* Element reads, lengths and Cell reads of plain local owners use their own
  * words; a local Array of fixed scalars is held and uses the held words.
  * Admission rejects any other word for those accesses, including a held word
@@ -513,6 +546,37 @@ static void local_owner_array_words(void) {
     }
     CHECK(gets == 2 && lengths == 1 && reads == 1 && held_gets == 1 && held_pushes == 1);
     uint64_t argument = 3;
+    /* The updated String Array comes from a checked move, not another
+     * retained read. A changed receiver or success edge cannot authorize it. */
+    const XrRbcValueCode *code = xr_rbc_module_value_code(module, 0);
+    CHECK(code && code->homes && code->homes->events);
+    size_t takes = 0;
+    for (size_t n = 0; n < code->access_count; ++n) {
+        XrRbcValueAccess *access = (XrRbcValueAccess *)(void *)&code->accesses[n];
+        if (access->operation != XR_RBC_VALUE_BINDING_READ || !access->index) continue;
+        CHECK(access->index <= code->homes->event_count);
+        XrLirHomeEvent *event = (XrLirHomeEvent *)(void *)&code->homes->events[access->index - 1];
+        if (event->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE) continue;
+        ++takes;
+        CHECK(event->source == access->source && event->target == access->result && event->edge == 1 &&
+            event->target_block && !event->forwarding_mode && !event->forwarding_drop);
+        XrRbcValueAccess saved = *access;
+        XrLirHomeEvent original = *event;
+        for (uint32_t change = 0; change < 6; ++change) {
+            XrRbcExecution *invalid = NULL;
+            if (!change) access->source = access->result;
+            if (change == 1) event->edge = 2;
+            if (change == 2) ++event->argument;
+            if (change == 3) ++event->target_block;
+            if (change == 4) event->transfer_mode = XR_LIR_OWNERSHIP_TRANSFER_COPY;
+            if (change == 5) event->forwarding_mode = XR_LIR_OWNERSHIP_TRANSFER_MOVE;
+            CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
+                &invalid) == XR_RBC_INVALID && !invalid);
+            *event = original;
+            *access = saved;
+        }
+    }
+    CHECK(takes == 1);
     XrRbcExecution *execution = NULL;
     CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution);
@@ -743,11 +807,21 @@ static void held_view_register_pressure(void) {
     memcpy(next, footer, sizeof(footer));
     XrRbcProgram *program = callable(source);
     const XrRbcModule *module = xr_rbc_program_view(program);
-    size_t held_sets = 0;
-    for (size_t f = 0; f < module->function_count; ++f)
-        for (size_t pc = 0; pc < module->functions[f].code_count; ++pc)
-            if (xr_rbc_word_op(module->functions[f].code[pc]) == XR_RBC_ARRAY_HELD_SET) ++held_sets;
+    size_t held_sets = 0, spilled_status = 0;
+    for (size_t f = 0; f < module->function_count; ++f) {
+        const XrRbcFunction *fn = &module->functions[f];
+        for (size_t pc = 0; pc < fn->code_count; ++pc) {
+            uint32_t word = fn->code[pc];
+            if (xr_rbc_word_op(word) == XR_RBC_ARRAY_HELD_SET) ++held_sets;
+            if (xr_rbc_word_op(word) != XR_RBC_FAIL_STATUS || pc + 1 >= fn->code_count) continue;
+            uint32_t next_word = fn->code[pc + 1];
+            if (xr_rbc_word_op(next_word) != XR_RBC_SPILL) continue;
+            CHECK((next_word & 0xff00u) == (word & 0xff00u) && (next_word >> 16) < fn->spill_count);
+            ++spilled_status;
+        }
+    }
     CHECK(held_sets >= 2 * scope_count);
+    CHECK(spilled_status > 0);
     CHECK(run(program, 7) == 6768 && run(program, UINT64_MAX) == 0);
     xr_rbc_program_destroy(program);
 }
@@ -1344,6 +1418,29 @@ static void numbered_values(void) {
     CHECK(execute(program, &argument, 1, &bits) == XR_RBC_OK && bits == 1);
     argument = 5;
     CHECK(execute(program, &argument, 1, &bits) != XR_RBC_OK);
+    xr_rbc_program_destroy(program);
+
+    /* A successful first read proves nothing about a different index.
+     * The repeated same-index pair still has to keep its first check. */
+    program = callable(
+        "fn adjacent(n:i64)->i64 {\n"
+        "    var a:Array<i64>=[1,2,3]\n"
+        "    var i=0\n"
+        "    var t=0\n"
+        "    while (i<1) {\n"
+        "        t=a[n]+a[n]+a[n+1]\n"
+        "        i=i+1\n"
+        "    }\n"
+        "    return t\n"
+        "}\nadjacent(1)\n");
+    argument = 1;
+    CHECK(execute(program, &argument, 1, &bits) == XR_RBC_OK && bits == 7);
+    argument = 2;
+    CHECK(execute(program, &argument, 1, &bits) != XR_RBC_OK);
+    argument = 3;
+    CHECK(execute(program, &argument, 1, &bits) != XR_RBC_OK);
+    argument = 0;
+    CHECK(execute(program, &argument, 1, &bits) == XR_RBC_OK && bits == 4);
     xr_rbc_program_destroy(program);
 }
 
@@ -2131,6 +2228,7 @@ int main(int argc, char **argv) {
     i64_equality();
     metadata_lifetime();
     local_map_edit();
+    held_failure_description();
     local_owner_array_words();
     local_string_words();
     owner_calls();
