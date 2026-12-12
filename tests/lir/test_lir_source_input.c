@@ -862,18 +862,37 @@ static void module_interface_fingerprints(const char *stdlib_path) {
         CHECK(xir_source_module_interface(&request, &edit, 1, unsupported_id, &preserved, NULL) == XR_XIR_UNSUPPORTED);
         CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
     }
-    const char *reexports[] = {"export { combine as add } from \"./leaf\"\n",
-        "export * from \"./leaf\"\n"};
+    const struct {
+        const char *text;
+        XrXirStatus status;
+        const char *message;
+    } reexports[] = {
+        {"export { combine as add } from \"./leaf\"\n", XR_XIR_BAD_STRUCTURE,
+            "re-export requires an exported nominal type"},
+        {"export * from \"./leaf\"\n", XR_XIR_UNSUPPORTED,
+            "only named re-exports in a source program are admitted"},
+    };
     for (size_t i = 0; i < sizeof(reexports) / sizeof(*reexports); ++i) {
-        const char *text = reexports[i];
+        const char *text = reexports[i].text;
         const XrModuleOverlayInput edit = {authority, "unsupported.xr", unsupported, text, strlen(text)};
         XrXirSourceDiagnostic diagnostic = {0};
-        /* Source currently rejects re-export syntax before interface projection. */
         CHECK(xir_source_module_interface(&request, &edit, 1, unsupported_id, &preserved, &diagnostic) ==
-            XR_XIR_BAD_STRUCTURE);
-        CHECK(diagnostic.line == 1 && strstr(diagnostic.message, "this statement syntax"));
+            reexports[i].status);
+        CHECK(diagnostic.status == reexports[i].status && diagnostic.line == 1 &&
+            !strcmp(diagnostic.message, reexports[i].message));
         CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
     }
+    /* A valid type re-export passes Source but cannot publish a scalar digest. */
+    const char owner[] = "export struct Box { value:i64 }\n";
+    const char facade[] = "export { Box as Public } from \"./leaf\"\n";
+    const XrModuleOverlayInput edits[] = {
+        {authority, "leaf.xr", leaf, owner, sizeof(owner) - 1},
+        {authority, "unsupported.xr", unsupported, facade, sizeof(facade) - 1},
+    };
+    XIR_OK(xr_xir_compile_source_check_overlay(&request, edits, 2, &accepted, NULL, NULL));
+    xr_xir_compile_source_result_free(&accepted);
+    CHECK(xir_source_module_interface(&request, edits, 2, unsupported_id, &preserved, NULL) == XR_XIR_UNSUPPORTED);
+    CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
     xr_compile_session_free(session);
     xr_compile_resources_free(missing_id);
     xr_compile_resources_free(unsupported_id);
