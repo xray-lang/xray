@@ -1,9 +1,8 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
-#include "xlsp_source_query.h"
+#include "xlsp_source_snapshot_internal.h"
 #include "xlsp_source_signature.h"
 #include "../../xir/xxir_source_calls.h"
 #include "../../xir/xxir_source_corpus.h"
-#include "../../module/xmodule_overlay.h"
 #include "../../shared/xr_utf8_core.h"
 #include "../../xir/xxir_compile_memory.h"
 #include "../../toolchain/xcompiler_session.h"
@@ -36,18 +35,6 @@ static XrXirStatus lsp_copy(const XlspSourceSnapshot *s, const char *bytes, size
 static XrXirStatus lsp_equal(const char *a, const char *b, size_t length, bool *equal) {
     *equal = !memcmp(a, b, length);
     return XR_XIR_OK;
-}
-static XrXirStatus lsp_path_equal(const char *a,const char *b,bool *out) {
-    if(!a||!b){*out=false;return XR_XIR_OK;}
-    for(;;++a,++b) {
-        char ac=*a,bc=*b;
-#if defined(_WIN32)
-        if(ac=='\\')ac='/';
-        if(bc=='\\')bc='/';
-#endif
-        if(ac!=bc){*out=false;return XR_XIR_OK;}
-        if(!ac){*out=true;return XR_XIR_OK;}
-    }
 }
 static XrXirStatus lsp_text_has_module(const LspSourceText *d,uint32_t module,bool *out) {
     for(size_t i=0;i<d->module_count;++i) {
@@ -177,12 +164,13 @@ void xlsp_source_snapshot_free(XlspSourceSnapshot *s) {
     }
     xr_compile_resources_free(s->texts); xr_compile_resources_free(s);
 }
-XrXirStatus xlsp_source_snapshot_build_authorities(const XrXirSourceRequest *request,
-    const XlspSourceDocument *documents, const XrModuleIdentityAuthority *authorities, size_t count, size_t entry,
+static XrXirStatus lsp_snapshot_build(const XrXirSourceRequest *request,
+    const XlspSourceDocument *documents, const XrModuleIdentityAuthority *authorities,
+    const XlspSourceAdmittedDocument *admitted, size_t count, size_t entry,
     XlspSourceSnapshot **output, XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
     if (!request || !request->context || !request->context->resources || !request->session ||
         !request->authority || request->authority->kind == XR_MODULE_IDENTITY_MEMORY ||
-        !documents || !count || entry >= count || !output || *output || !xr_xir_compile_source_failure_empty(failure) ||
+        (!documents && !admitted) || !count || entry >= count || !output || *output || !xr_xir_compile_source_failure_empty(failure) ||
         count > SIZE_MAX / sizeof(LspSourceText) || count > SIZE_MAX / sizeof(XrModuleOverlayInput)) return XR_XIR_BAD_STRUCTURE;
     XlspSourceSnapshot *s = NULL; XrModuleOverlayInput *inputs = NULL; XrXirSourceResult result = {0};
     XrXirStatus status = xir_compile_resource_status(xr_compile_session_poll(request->session));
@@ -198,12 +186,25 @@ XrXirStatus xlsp_source_snapshot_build_authorities(const XrXirSourceRequest *req
     for (size_t i = 0; i < count; ++i) {
         status = xir_compile_resource_status(xr_compile_session_poll(request->session));
         if (status != XR_XIR_OK) goto done;
-        const XlspSourceDocument *input = &documents[i]; LspSourceText *d = &s->texts[i];
+        const XlspSourceDocument *input = admitted ? admitted[i].document : &documents[i];
+        const XrModuleOverlayInput *binding = admitted ? admitted[i].binding : NULL;
+        const XrModuleIdentityAuthority *authority = authorities ? &authorities[i] : request->authority;
+        if (admitted) {
+            if (!input || !binding || !binding->source_path || binding->length != input->length ||
+                (i == entry && (&binding->authority != request->authority || binding->source_path != request->entry_path))) {
+                status = XR_XIR_BAD_STRUCTURE; goto done;
+            }
+            authority = &binding->authority;
+        }
+        LspSourceText *d = &s->texts[i];
         d->module = UINT32_MAX; d->uri_length = input->uri_length; d->length = input->length; d->version = input->version;
         status = lsp_copy(s, input->uri, input->uri_length, &d->uri); if (status != XR_XIR_OK) goto done;
-        status = lsp_copy(s, input->text, input->length, &d->text); if (status != XR_XIR_OK) goto done;
-        status = lsp_uri_path(s, d); if (status != XR_XIR_OK) goto done;
-        XrModuleStatus identity = xr_compile_module_identity_from_source(s->resources, authorities ? &authorities[i] : request->authority,
+        status = lsp_copy(s, binding ? binding->text : input->text, input->length, &d->text); if (status != XR_XIR_OK) goto done;
+        /* The workspace already decoded this URI and opened the TEXT authority.
+         * Keep its URI for the client and its canonical entry for all Source work. */
+        status = binding ? lsp_copy(s, binding->source_path, strlen(binding->source_path), &d->path) : lsp_uri_path(s, d);
+        if (status != XR_XIR_OK) goto done;
+        XrModuleStatus identity = xr_compile_module_identity_from_source(s->resources, authority,
             d->path, &d->identity, &d->logical);
         if (identity != XR_MODULE_OK) {
             switch (identity) {
@@ -218,16 +219,14 @@ XrXirStatus xlsp_source_snapshot_build_authorities(const XrXirSourceRequest *req
             }
             goto done;
         }
-        inputs[i] = (XrModuleOverlayInput){authorities ? authorities[i] : *request->authority, d->logical, d->path, d->text, d->length};
+        inputs[i] = (XrModuleOverlayInput){*authority, d->logical, d->path, d->text, d->length};
     }
     for(size_t i=0;i<count;++i)for(size_t j=0;j<i;++j) {
         status = xir_compile_resource_status(xr_compile_session_poll(request->session));
         if (status != XR_XIR_OK) goto done;
-        bool same=false;status=lsp_path_equal(s->texts[i].path,s->texts[j].path,&same);
-        if(status!=XR_XIR_OK)goto done;
-        if(!same)continue;
+        if(!xlsp_source_path_equal(s->texts[i].path,s->texts[j].path))continue;
         if(s->texts[i].version!=s->texts[j].version||s->texts[i].length!=s->texts[j].length){status=XR_XIR_BAD_STRUCTURE;goto done;}
-        status=lsp_equal(s->texts[i].text,s->texts[j].text,s->texts[i].length,&same);
+        bool same=false;status=lsp_equal(s->texts[i].text,s->texts[j].text,s->texts[i].length,&same);
         if(status!=XR_XIR_OK)goto done;
         if(!same){status=XR_XIR_BAD_STRUCTURE;goto done;}
     }
@@ -247,9 +246,7 @@ XrXirStatus xlsp_source_snapshot_build_authorities(const XrXirSourceRequest *req
             for(uint32_t m=0;m<view->module_count;++m) {
                 status = xir_compile_resource_status(xr_compile_session_poll(request->session));
                 if (status != XR_XIR_OK) goto done;
-                bool equal=false;status=lsp_path_equal(d->path,view->modules[m].path,&equal);
-                if(status!=XR_XIR_OK)goto done;
-                if(!equal)continue;
+                if(!xlsp_source_path_equal(d->path,view->modules[m].path))continue;
                 d->modules[d->module_count++]=m;d->module=m;
             }
         }
@@ -295,10 +292,7 @@ static XrXirStatus lsp_symbol_equal(const XrXirSourceView *view,
     if(a_id==b_id){*equal=true;return XR_XIR_OK;}
     XrXirSourceRange a=view->declarations[a_id-1].range,b=view->declarations[b_id-1].range;
     if(a.module>=view->module_count||b.module>=view->module_count)return XR_XIR_BAD_STRUCTURE;
-    bool same=a.module==b.module;
-    XrXirStatus status=XR_XIR_OK;
-    if(!same)status=lsp_path_equal(view->modules[a.module].path,view->modules[b.module].path,&same);
-    if(status!=XR_XIR_OK)return status;
+    bool same=a.module==b.module||xlsp_source_path_equal(view->modules[a.module].path,view->modules[b.module].path);
     *equal=same&&a.line==b.line&&a.column==b.column&&a.end_line==b.end_line&&a.end_column==b.end_column;
     return XR_XIR_OK;
 }
@@ -528,6 +522,16 @@ done:
     xlsp_source_locations_free(&locations); return status;
 }
 
+XrXirStatus xlsp_source_snapshot_build_admitted(const XrXirSourceRequest *request,
+    const XlspSourceAdmittedDocument *admitted,size_t count,size_t entry,
+    XlspSourceSnapshot **output,XrXirSourceDiagnostic *diagnostic,XrXirSourceFailure *failure) {
+    return lsp_snapshot_build(request,NULL,NULL,admitted,count,entry,output,diagnostic,failure);
+}
+XrXirStatus xlsp_source_snapshot_build_authorities(const XrXirSourceRequest *request,
+    const XlspSourceDocument *documents,const XrModuleIdentityAuthority *authorities,size_t count,size_t entry,
+    XlspSourceSnapshot **output,XrXirSourceDiagnostic *diagnostic,XrXirSourceFailure *failure) {
+    return lsp_snapshot_build(request,documents,authorities,NULL,count,entry,output,diagnostic,failure);
+}
 XrXirStatus xlsp_source_snapshot_build(const XrXirSourceRequest *request,
     const XlspSourceDocument *documents,size_t count,size_t entry,
     XlspSourceSnapshot **output,XrXirSourceDiagnostic *diagnostic,XrXirSourceFailure *failure) {
