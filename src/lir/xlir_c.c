@@ -775,6 +775,7 @@ static bool c_test_deadline_guard(const LirC *c, const XrLirInstructionView *v) 
 }
 
 static void c_runtime_open(LirC *c);
+static bool c_checked_code(const LirC *c);
 static void c_runtime_close(LirC *c);
 #include "xlir_c_tasks.inc.c"
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
@@ -2076,10 +2077,15 @@ static void c_float_conversion(LirC *c, const XrLirInstructionView *v) {
         c_text(c, ";\n");
     } else {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+        /* Checked code receives the conversion panic as a status. */
+        bool checked = c_checked_code(c);
+        if (checked) c_runtime_open(c);
         c_text(c, "    { uint64_t xrl_bits;\n        memcpy(&xrl_bits, &");
         c_value(c, v->operands[0]); c_text(c, ", sizeof(xrl_bits));\n        ");
         c_value(c, v->result);
-        c_format(c, " = xrt_f64_to_i64(xrl_bits, UINT32_C(%" PRIu32 "));\n    }\n", source);
+        c_format(c, checked ? " = xrt_f64_to_i64_status(xrl_x, xrl_bits, UINT32_C(%" PRIu32 "));\n    }\n" :
+            " = xrt_f64_to_i64(xrl_bits, UINT32_C(%" PRIu32 "));\n    }\n", source);
+        if (checked) c_runtime_close(c);
     }
 }
 /* A typed edge forwards its existing owners before the awaited result enters
@@ -2164,6 +2170,11 @@ static void c_conditional(LirC *c, const XrLirInstructionView *v) {
 }
 
 /* The execution context: the parameter of a status signature, else fetched. */
+/* Code inside a recovery boundary: its failures return to the caller as a
+ * status instead of ending the process. */
+static bool c_checked_code(const LirC *c) {
+    return c->runtime && !c->view.fast;
+}
 static const char *c_exec(LirC *c) {
     return c_exec_form(c, c->function.id) ? "xrl_exec" : "xrt_exec_current()";
 }

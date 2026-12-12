@@ -65,6 +65,14 @@ XRAY_API int64_t xrt_f64_to_i64(uint64_t bits, uint32_t source_id) {
         xrt_arithmetic_panic(422, source_id);
     return (int64_t)value;
 }
+XRAY_API int64_t xrt_f64_to_i64_status(XrtExec *exec, uint64_t bits, uint32_t source_id) {
+    double value = native_float_value(bits);
+    if (!(value >= -9223372036854775808.0 && value < 9223372036854775808.0)) {
+        (void)xrt_fail_typed(exec, 422, source_id);
+        return 0;
+    }
+    return (int64_t)value;
+}
 
 #define XR_MATH_HOST_BODY_1(name) \
     XRAY_API double xrt_f64_##name(double value, uint32_t source_id) { \

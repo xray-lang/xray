@@ -286,7 +286,9 @@ XR_RBC_CASE(RUNE_IS_WHITESPACE) {
 }
 XR_RBC_CASE(FTOI) {
     uint64_t source = XR_RBC_REG(XR_RBC_B());
-    int64_t result = xrt_f64_to_i64(source, function->source_ids ? function->source_ids[pc - 1] : 0);
+    int64_t result = xrt_f64_to_i64_status(xrt_exec_current(), source,
+        function->source_ids ? function->source_ids[pc - 1] : 0);
+    if (XR_UNLIKELY(xrt_exec_current()->status != XRT_STATUS_OK)) return rbc_failure_pending;
     XR_RBC_REG(XR_RBC_A()) = (uint64_t) result;
     XR_RBC_NEXT();
 }

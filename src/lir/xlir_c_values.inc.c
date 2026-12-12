@@ -335,7 +335,11 @@ static void c_runtime_open(LirC *c) {
 static void c_runtime_close(LirC *c) {
     uint32_t status = c_failure_status(c);
     if (status) c_format(c, "    v%" PRIu32 " = xrl_x->status; }\n", status);
-    else c_text(c, "    if (xrl_x->status != XRT_STATUS_OK) xrt_exec_leave(xrl_x); }\n");
+    else {
+        c_text(c, "    if (xrl_x->status != XRT_STATUS_OK) {\n");
+        c_leave_pending(c, "      ");
+        c_text(c, "    } }\n");
+    }
 }
 static void c_frame_home_store(LirC *c, size_t slot) {
     c_text(c, "    xrt_managed_home_store("); c_frame_owner(c, slot); c_text(c, ", ");
