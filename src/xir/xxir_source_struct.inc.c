@@ -322,8 +322,6 @@ static bool source_class_declare(SourceContext *ctx, AstNode *node) {
         if (decl->methods[i]->type == AST_METHOD_DECL && decl->methods[i]->as.method_decl.is_constructor) ++constructors;
     }
     if (constructors>1) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a class has at most one constructor");
-    if(decl->super_name && !constructors)
-        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"a derived class requires an explicit constructor");
     if (!source_nominal_declare(ctx,node,decl->name,decl->type_params,
         (uint32_t)decl->type_param_count,XR_XIR_NOMINAL_CLASS)) return false;
     uint32_t flags=decl->explicit_final?XR_XIR_NOMINAL_FINAL:0;

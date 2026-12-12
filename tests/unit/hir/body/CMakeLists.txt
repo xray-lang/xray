@@ -22,6 +22,12 @@ foreach(target test_hir_body  test_hir_tuple_control test_hir_nominal_control)
 endforeach()
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/empty-stdlib")
 add_test(NAME hir_body COMMAND test_hir_body)
+add_test(NAME hir_derived_allocations COMMAND test_hir_body --derived-allocations)
+set_tests_properties(hir_derived_allocations PROPERTIES TIMEOUT 120
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" LABELS "unit;hir;source;ownership;resources")
+add_test(NAME hir_derived_classes COMMAND ${XRAY_PYTHON} -B -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_derived_classes.py" "$<TARGET_FILE:xray>" "${PROJECT_SOURCE_DIR}")
+set_tests_properties(hir_derived_classes PROPERTIES TIMEOUT 120 LABELS "unit;hir;vm;native;ownership")
 add_test(NAME hir_reexport_allocations COMMAND test_hir_body --reexport-allocations)
 set_tests_properties(hir_reexport_allocations PROPERTIES TIMEOUT 120
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" LABELS "unit;hir;types;source;ownership;resources")

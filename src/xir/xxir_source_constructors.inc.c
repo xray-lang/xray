@@ -45,6 +45,13 @@ static bool source_constructor_receiver(SourceContext *ctx, AstNode *node) {
     SourceName *symbol = visible_name(ctx, "this");
     return symbol && symbol->construction;
 }
+/* A generated field transaction has no source receiver binding. */
+static XrXirType source_constructor_field_owner(SourceContext *ctx) {
+    AstNode *node=ctx->bodies[ctx->function].node;
+    if(node && node->type==AST_CLASS_DECL)
+        return ctx->nominal_sources[ctx->identities[ctx->function].nominal_owner-1]->type;
+    return visible_name(ctx,"this")->type;
+}
 static bool source_constructor_storage_type(SourceContext *ctx, XrXirType receiver, uint32_t field, XrXirType *type) {
     XrHirNominalShape shape={0};XrHirNominalField member={0};
     if(!source_hir_nominal_shape(ctx,NULL,receiver,&shape,NULL)||!source_hir_nominal_field(ctx,NULL,shape,field,&member))return false;
@@ -56,7 +63,7 @@ static bool source_constructor_storage_type(SourceContext *ctx, XrXirType receiv
 static bool source_constructor_storage(SourceContext *ctx, uint32_t field, SourceValue *value) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     XrXirType type;
-    if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_constructor_storage_type(ctx, visible_name(ctx, "this")->type, field, &type)) return false;
+    if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_constructor_storage_type(ctx, source_constructor_field_owner(ctx), field, &type)) return false;
     if (body->constructor_captured) { *value = (SourceValue){.id=body->constructor_places[field], .type=type,.place={0}}; return true; }
     return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_LOCAL_READ, type, {body->constructor_places[field]}, {0}, 0, {0}}, value);
 }
@@ -95,7 +102,7 @@ static bool source_constructor_return(SourceContext *ctx, AstNode *node) {
 static bool source_constructor_store(SourceContext *ctx, uint32_t field, SourceValue value) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     XrXirType storage;
-    if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_constructor_storage_type(ctx, visible_name(ctx, "this")->type, field, &storage)) return false;
+    if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_constructor_storage_type(ctx, source_constructor_field_owner(ctx), field, &storage)) return false;
     XrXirOp op = xr_xir_type_is_cell(&ctx->types, storage) ?
         (body->constructor_captured ? XR_XIR_CELL_WRITE : XR_XIR_CELL_LOCAL_WRITE) : XR_XIR_LOCAL_WRITE;
     return source_recipe_record(ctx, (XrXirInstruction) {op, XR_XIR_UNIT, {body->constructor_places[field], value.id}, {0}, 0, {0}}, NULL);
@@ -375,6 +382,19 @@ static bool source_constructor_parameters(SourceContext *ctx) {
     return true;
 }
 
+static bool source_constructor_places(SourceContext *ctx,XrXirType receiver,const XrXirNominalDeclaration *decl) {
+    SourceFunction *body=&ctx->bodies[ctx->function];
+    body->constructor_places = decl->field_count ? source_alloc(ctx, decl->field_count, sizeof(*body->constructor_places)) : NULL;
+    if (decl->field_count && !body->constructor_places) return false;
+    for (uint32_t f = 0; f < decl->field_count; ++f) {
+        SourceValue place; XrXirType storage;
+        if (!source_constructor_storage_type(ctx, receiver, f, &storage)) return false;
+        if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_LOCAL_UNINIT,
+            storage, {0}, {0}, (decl->fields[f].flags & XR_XIR_FIELD_MUTABLE) ? 0 : 1, {0}}, &place)) return false;
+        body->constructor_places[f] = place.id;
+    }
+    return true;
+}
 static bool source_constructor_body(SourceContext *ctx) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     MethodDeclNode *method = &body->node->as.method_decl;
@@ -387,8 +407,6 @@ static bool source_constructor_body(SourceContext *ctx) {
     uint32_t owner = ctx->identities[ctx->function].nominal_owner - 1;
     XrXirNominalDeclaration declaration=ctx->nominals.declarations[owner];
     const XrXirNominalDeclaration *decl=&declaration;
-    body->constructor_places = decl->field_count ? source_alloc(ctx, decl->field_count, sizeof(*body->constructor_places)) : NULL;
-    if (decl->field_count && !body->constructor_places) return false;
     if(!source_constructor_parameters(ctx))return false;
     SourceName *self = add_name(ctx, &ctx->locals, "this", body->node);
     if (!self) return false;
@@ -405,14 +423,7 @@ static bool source_constructor_body(SourceContext *ctx) {
         !source_query_syntax_role(ctx, self->declaration, XR_XIR_SOURCE_SYNTAX_RECEIVER, 0)) return false;
     XrHirBodyBinding self_binding={0};if(!source_hir_binding_register(ctx,self,&self_binding))return false;
     source_query_binding_type(ctx, self);
-    for (uint32_t f = 0; f < decl->field_count; ++f) {
-        SourceValue place; XrXirType storage;
-        if (!source_constructor_storage_type(ctx, self->type, f, &storage)) return false;
-        if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_LOCAL_UNINIT,
-            storage, {0}, {0}, (decl->fields[f].flags & XR_XIR_FIELD_MUTABLE) ? 0 : 1, {0}}, &place)) return false;
-        body->constructor_places[f] = place.id;
-
-    }
+    if(!source_constructor_places(ctx,self->type,decl))return false;
     if(!decl->parent && !source_class_field_defaults(ctx,0))return false;
     return statement(ctx, method->body, false) && (ctx->returned || source_constructor_return(ctx, NULL));
 }
