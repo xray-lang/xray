@@ -193,6 +193,8 @@ XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField
     XrtManagedFrame *, size_t workspace, const XrtStringBacking *item, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *,
     XrtManagedFrame *, size_t workspace, const void *item_row, uint32_t source_id);
+XRAY_API void xrt_native_class_array_field_set_record(const XrtNativeClassField *,
+    XrtManagedFrame *, size_t workspace, int64_t index, const void *item_row, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_set_i64(const XrtNativeClassField *,
     XrtManagedFrame *, size_t workspace, int64_t index, int64_t item, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_set_f64(const XrtNativeClassField *,

@@ -700,7 +700,8 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_set(XrtPlace binding,
-    size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, int64_t index, const void *row) {
+    XrtManagedFrame *frame, size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element,
+    int64_t index, const void *row) {
     const XrtRuntimeTypeSpec *layout = NULL;
     XrtValuePlanSpec shape;
     XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
@@ -711,7 +712,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_set(XrtPlace bind
     if (shape.kind != XRT_VALUE_RECORD && (shape.kind != XRT_VALUE_SUM || !shape.field_count ||
         shape.json_scalar || xrt_value_plan_is_recursive_array_sum(element) ||
         !xrt_array_backing_sum_row_valid(&shape, row))) return XRT_MANAGED_ARGUMENT;
-    return inline_array_edit(binding, binding.frame, temporary, ops,
+    return inline_array_edit(binding, frame, temporary, ops,
         (InlineArrayEdit){.layout=layout,.row=row,.index=index,.setting=true,.aggregate=true});
 }
 

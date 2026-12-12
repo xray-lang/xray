@@ -24,6 +24,7 @@ class Routes {
     private entries: Array<Entry>
     init() { this.entries = [] }
     append(entry: Entry) { this.entries.push(entry) }
+    replace(i: i64, entry: Entry) { this.entries[i] = entry }
     get(i: i64) -> Entry { return this.entries[i] }
     snapshot() -> Array<Entry> { return this.entries }
 }
@@ -36,5 +37,12 @@ fn run() {
     print(read(routes.get(1)))
     print(read(previous[0]))
     print(read(routes.get(0)))
+    const snapshot = routes.snapshot()
+    routes.replace(0, routes.get(1))
+    print(read(routes.get(0)))
+    print(read(snapshot[0]))
+    routes.replace(1, routes.get(1))
+    routes.replace(1, previous[0])
+    print(read(routes.get(1)))
 }
 run()

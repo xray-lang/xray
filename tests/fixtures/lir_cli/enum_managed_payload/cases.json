@@ -16,7 +16,8 @@
  },
  "callback_routes": {
   "exit": 0,
-  "stdout": "static\n4\nhandler\n42\nhandler\n42\n",
+  "stdout": "static\n4\nhandler\n42\nhandler\n42\nstatic\n4\nhandler\n42\nhandler\n42\n",
+  "c_count": {"xrt_native_class_array_field_set_record(": 1},
   "stderr": ""
  },
  "callback_borrow": {

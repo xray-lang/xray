@@ -31,6 +31,9 @@
     "stdout": "9\n1\n1\nlocal\nsecond\n6\nfirst\nmore\n",
     "stderr": ""
   },
+  "captured_route": {
+    "lowering_error": ":9:11: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+  },
   "cyclic_class_field": {
     "lowering_error": ":7:11: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
   },

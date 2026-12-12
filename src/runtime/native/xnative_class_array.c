@@ -134,6 +134,20 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_row(const XrtClassFieldAc
     return xrt_array_backing_inline_aggregate_append(place, frame, workspace, array.ops, binding.element, row);
 }
 
+XR_FUNCDEF XrtManagedStatus xrt_class_array_field_set_record(const XrtClassFieldAccess *access,
+    XrtManagedFrame *frame, size_t workspace, XrtBoundInlineArray array, int64_t index, const void *row) {
+    XrtClassArrayBinding binding;
+    XrtManagedStatus status = xrt_class_array_binding(access, &binding);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!binding.element || binding.element != array.element) return XRT_MANAGED_ARGUMENT;
+    XrtValuePlanSpec element;
+    status = xrt_value_plan_view(binding.element, &element);
+    if (status != XRT_MANAGED_OK) return status;
+    if (element.kind != XRT_VALUE_RECORD) return XRT_MANAGED_ARGUMENT;
+    XrtPlace place = {.external=&binding.field,.nulls=XRT_PLACE_NONNULL};
+    return xrt_array_backing_inline_aggregate_set(place, frame, workspace, array.ops, binding.element, index, row);
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_set_i64(const XrtClassFieldAccess *access,
     XrtManagedFrame *frame, size_t workspace, const XrtBackingTypes *types, int64_t index, int64_t item) {
     const XrtArrayUpdate update = {

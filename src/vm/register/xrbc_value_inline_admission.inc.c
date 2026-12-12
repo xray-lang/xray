@@ -439,7 +439,8 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             rbc_value_inline_operand(module,code,function,a.other,field->type,false);
         if (string_write) return !a.window && rbc_writable_class_string(image,member) &&
             rbc_class_string_operand(module,code,a.other,field->type,member->kind,false);
-        bool inline_array = class_push && rbc_class_inline_array(image, member);
+        bool inline_array = (class_push && rbc_class_inline_array(image, member)) ||
+            (class_set && member->element < field->type && rbc_class_record_array(image, member));
         bool replace_class_array = class_write && member->kind == XRT_VALUE_ARRAY_INLINE &&
             member->element && member->element < field->type &&
             (xrt_value_image_ordinary_class(image, member->element) || rbc_class_record_array(image, member));
@@ -453,12 +454,14 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             if (!rbc_value_scalar(code,function,a.other,XR_RBC_BITS) ||
                 !rbc_value_scalar(code,function,count,XR_RBC_BITS)) return false;
         } else if (class_set) {
-            if ((member->kind != XRT_VALUE_ARRAY_I64 && member->kind != XRT_VALUE_ARRAY_F64 &&
+            if ((!inline_array && member->kind != XRT_VALUE_ARRAY_I64 && member->kind != XRT_VALUE_ARRAY_F64 &&
                 member->kind != XRT_VALUE_ARRAY_STRING) ||
                 a.count != 1 || !code->arguments ||
                 a.first >= code->argument_count ||
                 !rbc_value_scalar(code, function, code->arguments[a.first], XR_RBC_BITS)) return false;
-            if (member->kind == XRT_VALUE_ARRAY_STRING) {
+            if (inline_array) {
+                if (!rbc_value_inline_operand(module, code, function, a.other, member->element, false)) return false;
+            } else if (member->kind == XRT_VALUE_ARRAY_STRING) {
                 if (!rbc_value_string_borrow_operand(module, code, a.other)) return false;
             } else if (!rbc_value_scalar(code, function, a.other, XR_RBC_BITS)) return false;
         } else if (shift) {

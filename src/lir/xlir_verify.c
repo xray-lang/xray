@@ -819,7 +819,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             if (v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES)
                 return element == XR_LIR_U8 && b == XR_LIR_I64 && f->values[v->operands[2]-1].type == XR_LIR_I64;
             if (v->op == XR_LIR_CLASS_ARRAY_SET)
-                return xr_lir_class_array_set_element_supported(element) && b == XR_LIR_I64 &&
+                return (xr_lir_class_array_set_element_supported(element) || xr_lir_class_record_array_element(m, element)) &&
+                    b == XR_LIR_I64 &&
                     f->values[v->operands[2] - 1].type == element;
             if (shift) {
                 XrLirTypeView result;
