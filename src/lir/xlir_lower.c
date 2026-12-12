@@ -9195,6 +9195,19 @@ static bool lower_wrapper(Lower *c, uint32_t entry, XrLirFunction *output) {
     return true;
 }
 
+/* Only inspect a finished module. Elision needs a retained String, Array
+ * or Map result, and held chains start at String or Array values. With
+ * none of those SSA types both projections would rebuild the same module. */
+static bool lower_has_consumable_values(const XrLirModule *module) {
+    for (uint32_t i = 0; i < module->function_count; ++i) {
+        const XrLirFunctionData *function = &module->functions[i];
+        if (function->kind == XR_LIR_FUNCTION_EXTERNAL) continue;
+        for (uint32_t v = 0; v < function->value_count; ++v)
+            if (xr_lir_consumable_type(function->values[v].type)) return true;
+    }
+    return false;
+}
+
 /* Copy bindings above retain unconditionally and blocks drop every remaining
  * owner. The published module shares one reference wherever a copy or its
  * source would otherwise only be dropped; the entry handle follows it. */
@@ -9755,10 +9768,8 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         good = lower_wrapper(&c, program_entry, &entry);
     if (good)
         good = lower_build(&c, xr_lir_module_finish(c.module, NULL));
-    if (good)
-        good = lower_elide(&c, &entry);
-    if (good)
-        good = lower_hold(&c, &entry);
+    if (good && lower_has_consumable_values(c.module))
+        good = lower_elide(&c, &entry) && lower_hold(&c, &entry);
     if (good && request->inline_calls)
         good = lower_inline(&c, &entry);
     if (good)
