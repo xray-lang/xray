@@ -1,0 +1,26 @@
+import xml
+
+fn check() {
+    const mixed = xml.parseReport("<r><?p x?><!--ok--><![CDATA[t]]><_v.2-x/></r>", preserveComments: true)
+    print(len(mixed.diagnostics))
+    const kids = xml.children(mixed.doc!)
+    print(len(kids))
+    print(xml.tag(kids[2])!)
+
+    const located = xml.parseReport("<r>\r\n🙂<a:b-2.c />&bad;</r>")
+    print(len(located.diagnostics))
+    const bad = located.diagnostics[0]
+    print(bad.kind == xml.XmlErrorKind.InvalidEntity)
+    print(bad.line)
+    print(bad.column)
+
+    const incomplete = xml.parseReport("<r><")
+    print(incomplete.diagnostics[0].kind == xml.XmlErrorKind.InvalidTag)
+    const mismatch = xml.parseReport("<r><long-name>\r</other></r>")
+    const close = mismatch.diagnostics[0]
+    print(close.kind == xml.XmlErrorKind.MismatchedTag)
+    print(close.line)
+    print(close.column)
+}
+
+check()
