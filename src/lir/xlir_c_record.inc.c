@@ -237,7 +237,13 @@ static void c_host_optional_string_query(LirC *c, const XrLirInstructionView *v,
     if (v->operand_count) c_value(c, v->operands[0]);
     else c_text(c, "NULL");
     c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
+    /* A failed lookup produced no optional, even when absence would
+     * have been represented by the same null owner. */
+    uint32_t status = c_failure_status(c);
+    if (status) c_format(c, "      v%u = %s->status;\n      if (!v%u) {\n", status, c_exec(c), status);
+    else c_status_leave(c, "      ");
     c_nullable_home_close(c, v->result);
+    if (status) c_text(c, "    }\n");
 }
 static void c_host_load_average(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     const XrLirValueHome *home = &c->homes->values[v->result];

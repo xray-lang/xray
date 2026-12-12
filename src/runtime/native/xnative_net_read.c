@@ -293,7 +293,12 @@ XRAY_API void xrt_native_net_udp_receive_drop(XrtNativeUdpReceiveWait *wait) {
 
 XRAY_API int64_t xrt_native_net_udp_receive_into_finish(XrtNativeUdpReceiveWait *wait, XrtNetReadInto *into,
     XrtPlace place, size_t temporary, uint32_t source) {
-    if (!wait || wait->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    if (!wait || wait->ready) {
+        xrt_native_net_udp_receive_drop(wait);
+        xrt_net_read_into_drop(into);
+        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
+        return -1;
+    }
     XrtDatagramResult packet = {.count=-1,.cancellation=wait->cancellation};
     XrtManagedStatus status = XRT_MANAGED_OK;
     if (!wait->rejected && packet.cancellation.kind != XRT_TASK_CANCELLED)

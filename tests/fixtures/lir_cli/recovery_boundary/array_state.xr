@@ -1,0 +1,15 @@
+fn show() {
+    print(len(items), items.capacity >= 2)
+}
+
+try { show() } catch panic (p) { print("early", p.code) }
+var items = Array<i64>.withCapacity(2)
+items.push(8)
+try {
+    show()
+    print(items[0])
+    print(items[2])
+} catch panic (p) {
+    print("bounds", p.code)
+    show()
+}

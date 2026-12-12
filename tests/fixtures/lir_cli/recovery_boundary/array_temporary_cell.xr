@@ -1,0 +1,10 @@
+fn exercise(index: i64) {
+    var values: Array<bool> = []
+    values.push(true)
+    values[index] = false
+    values.push(true)
+    print(values[0], values[1])
+}
+
+try { exercise(2) } catch panic (p) { print("set", p.code) }
+try { exercise(0) } catch panic (p) { print("unexpected", p.code) }

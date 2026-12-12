@@ -122,7 +122,7 @@ static XrLirStatus lir_callable_scopes(const XrLirModule *m, const XrLirFunction
             }
             if (v->result && lir_scope_callable(m, v->type))
                 owners[v->result] = v->op == XR_LIR_FUNCTION_BIND ? v->operands[0] : current;
-            if (v->op == XR_LIR_RET && current) goto invalid;
+            if ((v->op == XR_LIR_RET || v->op == XR_LIR_FAIL_RETURN) && current) goto invalid;
         }
         outgoing[b] = current;
     }

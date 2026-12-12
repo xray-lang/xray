@@ -80,7 +80,7 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
             XrtValueKind expected=string ? XRT_VALUE_STRING : xrt_backing_array_value_kind(kind);
             if (!reference || !reference->state_ref || reference->state_ref->kind!=expected ||
                 reference->state_ref->size!=sizeof(backing)) return XRT_MANAGED_ARGUMENT;
-            xr_rbc_state_ready(reference->state_ref,source);
+            if (!xrt_module_reference_ready(reference->state_ref->reference)) return XRT_MANAGED_UNINITIALIZED;
             const void *borrowed=NULL;
             status=xrt_module_borrow(reference->state_ref->reference,&borrowed);
             if (status==XRT_MANAGED_OK) memcpy(&backing,borrowed,sizeof(backing));
@@ -142,11 +142,9 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
         return rbc_value_store_owner(activation,home->first_owner,status,made);
     }
     if (access.index==XR_LIR_SLICE_OP_COPY) {
-        const XrtBackingTypes *types=NULL;
-        status=xrt_native_values_backings(xrt_value_root_current(source),&types);
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
         XrtManagedHeader *made=NULL;
-        if (status==XRT_MANAGED_OK) status=xrt_window_copy_create(types,kind,&slice,&made);
+        status=xrt_native_window_copy(kind,&slice,source,&made);
         return rbc_value_store_owner(activation,home->first_owner,status,made);
     }
     XrRbcRegister *output=rbc_value_register(stack,activation,access.result);

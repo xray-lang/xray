@@ -1,0 +1,9 @@
+fn child(i: i64) {
+    var n = 10
+    defer { print("unreachable", n) }
+    defer { print(42 / n) }
+    n = i
+    print(20 / i)
+}
+
+try { child(0) } catch panic (p) { print("unexpected", p.code) }

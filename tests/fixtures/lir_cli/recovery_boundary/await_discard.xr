@@ -1,0 +1,24 @@
+fn word(n: i64) -> string {
+    return "value ${42 / n}"
+}
+
+fn row(n: i64) -> Array<i64> {
+    return [n, n + 1]
+}
+
+fn run(n: i64) {
+    defer { print("cleanup") }
+    const message = "live ${n}"
+    const a = go row(n)
+    await a
+    const b = go word(n)
+    await b
+    print(message)
+}
+
+fn main() {
+    try { run(1) } catch panic { print("unexpected") }
+    try { run(0) } catch panic (p) { print("caught", p.code) }
+}
+
+main()

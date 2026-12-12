@@ -298,9 +298,18 @@ static void strict_utf8_transaction(void *context) {
     const XrtReadonlyArraySlice valid = {(const XrtArrayBacking *)bytes, 1, 4};
     const XrtReadonlyArraySlice invalid = {(const XrtArrayBacking *)bytes, 0, 1};
     CHECK(strict_utf8(storage, &(XrtReadonlyArraySlice){(const XrtArrayBacking *)bytes, 2, SIZE_MAX}) == XRT_MANAGED_BOUNDS);
+    XrtManagedHeader *copy = NULL;
+    const XrtReadonlyWindow window = {bytes, 1, 4};
+    const XrtReadonlyWindow overflow = {bytes, 2, SIZE_MAX};
+    CHECK(xrt_native_window_copy(XRT_BACKING_ARRAY_U8, &overflow, 0, &copy) == XRT_MANAGED_BOUNDS && !copy);
     xrt_billing_owner_fail_after(billing, 0);
+    CHECK(xrt_native_window_copy(XRT_BACKING_ARRAY_U8, &window, 0, &copy) == XRT_MANAGED_OOM && !copy);
     CHECK(strict_utf8(storage, &valid) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    OK(SLOT_INTO(frame, 1, xrt_native_window_copy(XRT_BACKING_ARRAY_U8, &window, 0, &slot_out)));
+    OK(xrt_managed_slot_borrow(frame, 1, &copy));
+    CHECK(copy && copy != bytes);
+    OK(xrt_managed_slot_drop(frame, 1));
     CHECK(storage->result.present == 1 && storage->result.owner == old);
 
     OK(strict_utf8(storage, &invalid));

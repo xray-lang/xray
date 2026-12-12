@@ -1,18 +1,23 @@
 /* Lower a verified method family to ordinary typed LIR calls. */
 static bool lower_class_dispatch_return(Lower *c, XrLirBlock block, XrLirValue *arguments,
     XrLirType actual, uint32_t target, uint32_t count, XrLirType result, XrLirSource source) {
-    XrLirFunction callee = c->functions[target];
+    XrLirFunction callee = c->functions[target], dispatch = {block.module, block.function};
     XrLirType expected = c->module->functions[callee.id - 1].parameter_types[0];
     XrLirValue receiver = arguments[0], returned = {0};
     if (actual != expected) {
         XrLirInstruction adopt = {.op=XR_LIR_CLASS_ADOPT,.type=expected,.operands=&receiver,
             .operand_count=1,.source=source};
-        if (!lower_build(c, xr_lir_emit_value(c->module, block, &adopt, &arguments[0]))) return false;
+        if (!lower_build(c, xr_lir_emit_value(c->module, block, &adopt, &arguments[0])) ||
+            !lower_synthetic_status_projected(c, dispatch, &block, expected, &arguments[0], source, NULL)) return false;
     }
     XrLirInstruction call = {.op=XR_LIR_CALL,.type=result,.callee=callee,.operands=arguments,
         .operand_count=count + lower_hidden_state(c,target),.source=source};
     bool good = result == XR_LIR_UNIT ? lower_build(c, xr_lir_emit_effect(c->module, block, &call)) :
         lower_build(c, xr_lir_emit_value(c->module, block, &call, &returned));
+    /* Dispatch borrows its formals. Only a successfully adopted receiver
+     * needs retiring on both outcomes of the selected method. */
+    if (good) good = lower_synthetic_status_projected(c, dispatch, &block, result, &returned, source,
+        actual == expected ? NULL : &arguments[0]);
     if (good && actual != expected) {
         XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&arguments[0],
             .operand_count=1,.source=source};
@@ -57,6 +62,8 @@ static bool lower_class_dispatch(LowerFunction *f, const LowerClassCall *method,
             lower_build(c, xr_lir_add_block(c->module, *selected, NULL, 0, &next)) &&
             lower_build(c, xr_lir_set_entry(c->module, *selected, next));
     }
+    if (good && lower_source_recovered(c, c->function))
+        c->module->functions[selected->id - 1].recovered = true;
     for (uint32_t p = 0; good && p < count; ++p) {
         good = lower_build(c, xr_lir_function_parameter(c->module, *selected, p, &arguments[p]));
         if (good && types[p] == XR_LIR_ARRAY) {

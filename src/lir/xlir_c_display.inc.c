@@ -9,7 +9,7 @@
 static bool c_display_point(LirC *c, const XrLirInstructionView *v) {
     return xr_lir_display_point(c->request->module, v);
 }
-static void c_display_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+static void c_display_create(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     XrLirType type = c_value_type(c, v->operands[0]);
     bool json_scalar = xr_lir_json_scalar_type(c->request->module, type);
     if (json_scalar || xr_lir_tuple_display_type(c->request->module, type)) {
@@ -46,4 +46,10 @@ static void c_display_instruction(LirC *c, const XrLirInstructionView *v, uint32
         (uint64_t)physical.size, physical.alignment, physical.scalar_count);
     c_value(c, v->operands[0]);
     c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
+}
+static void c_display_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    c_state_begin(c, c_failure_status(c));
+    c_display_create(c, v, source);
+    c_collection_pending(c);
+    c_state_end(c);
 }

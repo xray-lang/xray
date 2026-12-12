@@ -532,6 +532,12 @@ static inline bool xr_lir_await_landed(const XrLirInstructionView *term) {
     return (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_TASK_WAIT_RESULT || term->op == XR_LIR_SCOPE_JOIN) &&
         term->bits == XR_LIR_AWAIT_LANDED;
 }
+/* A throwing worker already uses both edges. In a recovered function
+ * its second edge dispatches on the pending status before reading E. */
+static inline bool xr_lir_await_error(const XrLirInstructionView *term) {
+    return (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_SCOPE_JOIN) &&
+        term->edge_count == 2 && !term->bits;
+}
 /* A terminator whose last edge is its failure landing: a landed await, a
  * try assertion that panics where a panic handler or cleanup code is active,
  * or the failure exit of a timed task scope in such a function, which has

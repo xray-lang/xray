@@ -1,0 +1,8 @@
+fn make(key: string) {
+    var values = {"ok": 1}
+    defer { print("cleanup") }
+    values.set("other", 2)
+    print(values[key])
+}
+try { make("missing") } catch panic (p) { print("absent", p.code) }
+try { make("other") } catch panic (p) { print("unexpected", p.code) }

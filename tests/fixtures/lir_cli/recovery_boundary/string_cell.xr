@@ -1,0 +1,41 @@
+fn divide(value: i64) -> i64 { return 6 / value }
+
+fn change(text: ref string, divisor: i64) {
+    text += "!"
+    print(divide(divisor))
+    text += "ok"
+}
+
+fn retained(divisor: i64) {
+    var text = "entry"
+    try {
+        change(ref text, divisor)
+    } catch panic (p) {
+        print("caught", p.code, text)
+    }
+    print(text)
+}
+
+fn late(divisor: i64) {
+    print(divide(divisor))
+    var text = "late"
+    change(ref text, divisor)
+    print(text)
+}
+
+fn promoted() {
+    var text = "start"
+    try {
+        text += "+"
+        assert(false)
+    } catch panic (p) {
+        print("promoted", p.code, text)
+    }
+    print(text)
+}
+
+retained(0)
+retained(2)
+try { late(0) } catch panic (p) { print("before", p.code) }
+try { late(2) } catch panic (p) { print("unexpected", p.code) }
+promoted()

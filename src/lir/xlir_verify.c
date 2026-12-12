@@ -3375,6 +3375,7 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
             if (type==XR_LIR_STATE && p+1==f->parameter_count) continue;
             if (xr_lir_iterator_handle(type) && lir_iterator_closer(m, function)) continue;
             if (xr_lir_channel_endpoint(type) && lir_cleanup_channel_closer(f)) continue;
+            if (!f->consumed_parameter_count && (type == XR_LIR_STRING || type == XR_LIR_ARRAY)) continue;
             /* A borrowed handle its owner's scope keeps alive, for a join. */
             if (xr_lir_task_handle(type)) continue;
             if (p == 0 && !f->consumed_parameter_count &&
@@ -3438,8 +3439,8 @@ static bool lir_frame_cell_owner(const XrLirModule *m, const XrLirFunctionData *
     return definition && definition->op == XR_LIR_CELL_NEW && lir_managed_cell(m, definition->type);
 }
 
-/* Entry String Cells preserve their established frame lifetime. A later
- * constructor is owned by the shared CFG analysis instead. */
+/* Entry String Cells without recovery preserve their frame lifetime. The
+ * shared CFG analysis verifies recovered and later constructors. */
 static XrLirStatus lir_frame_cells(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
     uint8_t *released, XrLirDiagnostic *d) {
     for (uint32_t id = 1; id <= f->value_count; ++id) {

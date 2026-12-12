@@ -84,8 +84,9 @@ XRAY_API XrtManagedStatus xrt_mutable_window_bind(const XrtInlineValueHome *, Xr
 XRAY_API XrtManagedStatus xrt_mutable_window_length(const XrtMutableWindow *, XrtBackingArrayKind, int64_t *);
 XRAY_API XrtManagedStatus xrt_mutable_window_read_bits(const XrtMutableWindow *, XrtBackingArrayKind, int64_t, uint64_t *);
 XRAY_API XrtManagedStatus xrt_mutable_window_write_bits(const XrtMutableWindow *, XrtBackingArrayKind, int64_t, uint64_t);
-XRAY_API XrtManagedHeader *xrt_native_window_copy(XrtBackingArrayKind, const XrtReadonlyWindow *,
-    uint32_t source_id);
+/* A failed copy leaves the receiving owner empty. */
+XRAY_API XrtManagedStatus xrt_native_window_copy(XrtBackingArrayKind, const XrtReadonlyWindow *,
+    uint32_t source_id, XrtManagedHeader **empty);
 /* Valid UTF-8 puts a fresh String in the true-empty output; invalid UTF-8
  * also returns OK and leaves the output empty for None. Any other status is
  * a failure with an empty output. The caller stores the result in its

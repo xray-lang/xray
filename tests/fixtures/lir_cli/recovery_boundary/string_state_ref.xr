@@ -1,0 +1,16 @@
+fn append(text: ref string) { text += "!" }
+fn show(text: ref string) {
+    print(text)
+    text = "updated"
+}
+fn relay() { append(ref label) }
+fn read() { show(ref label) }
+
+try { relay() } catch panic (p) { print("append", p.code) }
+try { read() } catch panic (p) { print("read", p.code) }
+var label = "ready"
+try {
+    relay()
+    read()
+    print(label)
+} catch panic (p) { print("unexpected", p.code) }

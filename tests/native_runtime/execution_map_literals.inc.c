@@ -16,7 +16,13 @@ static void map_literal_root(void *context) {
     managed_require(xrt_managed_slot_borrow(frame, 1, &y));
     XrtStringBacking *keys[] = {(XrtStringBacking *)x, (XrtStringBacking *)y};
     int64_t values[] = {8, 9}; XrtMapInput map = {keys, values, 2};
-    slot_keep(frame, 2, xrt_native_map_create(&map, 1));
+    XrtManagedHeader *created = xrt_native_map_create(&map, 1);
+    if (!created) {
+        CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
+        managed_require(xrt_managed_frame_leave(root, frame));
+        return;
+    }
+    slot_keep(frame, 2, created);
     managed_require(xrt_managed_slot_borrow(frame, 2, &spread));
     XrtMapLiteralOrigin origins[] = {{0, 10, 3}, {0, 11, 7}, {0, 12, 9}};
     XrtMapLiteralInput inputs[] = {{{.key=(const XrtStringBacking *)x}, 1},
@@ -28,13 +34,46 @@ static void map_literal_root(void *context) {
     }
     if (call->mode == 3) { literal.path = call->path; literal.path_length = sizeof(call->path); }
     if (call->mode == 4) { literal.path = NULL; literal.path_length = 0; }
-    slot_keep(frame, 3, xrt_native_map_literal_create(&literal, inputs, 1));
+    XrtManagedHeader *literal_owner = xrt_native_map_literal_create(&literal, inputs, 1);
+    if (!literal_owner) {
+        CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
+        managed_require(xrt_managed_frame_leave(root, frame));
+        return;
+    }
+    slot_keep(frame, 3, literal_owner);
     XrtManagedHeader *result = NULL;
     managed_require(xrt_managed_slot_borrow(frame, 3, &result));
     int64_t value = 0;
     CHECK(((const XrtMapBacking *)result)->length == 2 &&
         xrt_native_map_get(result, (const XrtStringBacking *)x, &value, 1) && value == (call->mode == 1 ? 8 : 1));
     CHECK(xrt_native_map_get(result, (const XrtStringBacking *)y, &value, 1) && value == (call->mode == 1 ? 3 : 2));
+    if (call->mode == 0) {
+        /* A failed projection retires its pin. A failed detach preserves
+         * both the live binding and the removed output. */
+        XrtManagedHeader *projection = xrt_native_map_project(result, XRT_MAP_KEYS, 1);
+        if (!projection) {
+            CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
+            managed_require(xrt_managed_frame_leave(root, frame));
+            return;
+        }
+        xrt_managed_drop(projection);
+        CHECK(xrt_managed_retain(result));
+        const XrtPlace place = {.frame=frame,.slot=3,.nulls=XRT_PLACE_NONNULL};
+        const XrtMapUpdate update = {XRT_MAP_UPDATE_SET, (const XrtStringBacking *)x, 9};
+        bool removed = true;
+        xrt_native_map_update_place(place, &update, &removed, 1);
+        const XrtManagedHeader *current = NULL;
+        managed_require(xrt_place_borrow(place,&current));
+        CHECK(xrt_map_lookup_i64(result, update.key, &value) && value == 1);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) {
+            CHECK(removed && current == result);
+            xrt_managed_drop(result);
+            managed_require(xrt_managed_frame_leave(root, frame));
+            return;
+        }
+        CHECK(!removed && current != result && xrt_map_lookup_i64(current, update.key, &value) && value == 9);
+        xrt_managed_drop(result);
+    }
     managed_require(xrt_managed_frame_leave(root, frame)); call->completed = true;
 }
 static size_t map_literal_expected(const MapLiteralCall *call, char *bytes) {

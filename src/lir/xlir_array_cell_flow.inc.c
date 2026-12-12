@@ -42,8 +42,20 @@ static void lir_array_cell_input(LirArrayCellFlow *flow, uint32_t block) {
     const LirGraph *g = flow->graph;
     memset(flow->current, block == g->entry ? LIR_ARRAY_CELL_EMPTY : 0, flow->count);
     for (uint32_t p = g->offsets[block]; p < g->offsets[block + 1]; ++p) {
-        const uint8_t *out = &flow->out[(size_t)g->predecessors[p] * flow->count];
-        for (uint32_t c = 0; c < flow->count; ++c) flow->current[c] |= out[c];
+        uint32_t predecessor = g->predecessors[p];
+        const uint8_t *out = &flow->out[(size_t)predecessor * flow->count];
+        const XrLirBlockData *body = &flow->function->blocks[predecessor];
+        /* A constructor only produces the Cell on the normal edge. Keep
+         * the failure edge empty even when the target has other inputs. */
+        uint32_t failed = 0;
+        if (body->instruction_count >= 3) {
+            const XrLirInstructionView *term = &body->instructions[body->instruction_count - 1].view;
+            const XrLirInstructionView *point = &body->instructions[body->instruction_count - 3].view;
+            if (term->op == XR_LIR_FAIL_BR && term->edges[1].target == block + 1 &&
+                point->op == XR_LIR_CELL_NEW) failed = flow->owners[point->result - 1];
+        }
+        for (uint32_t c = 0; c < flow->count; ++c)
+            flow->current[c] |= c + 1 == failed ? LIR_ARRAY_CELL_EMPTY : out[c];
     }
 }
 static void lir_array_cell_transfer(LirArrayCellFlow *flow, uint32_t block) {
@@ -166,6 +178,11 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
             for (uint32_t c = 0; c < flow->count; ++c)
                 if (flow->current[c] != LIR_ARRAY_CELL_EMPTY)
                     return xr_lir_internal_error(d, "Managed Cell owner requires release on each normal exit",
+                        function, block + 1, i + 1, &v->source);
+        if (v->op == XR_LIR_FAIL_RETURN)
+            for (uint32_t c = 0; c < flow->count; ++c)
+                if (flow->current[c] != LIR_ARRAY_CELL_EMPTY)
+                    return xr_lir_internal_error(d, "Managed Cell owner requires release on each failure exit",
                         function, block + 1, i + 1, &v->source);
         if (v->op == XR_LIR_RETURN_ERROR) {
             for (uint32_t id = 0; id < f->value_count; ++id) {

@@ -47,7 +47,7 @@ def adapter(cpp=False, generated=False):
         text += '#include <type_traits>\n#define ABI(f,t) static_assert(std::is_same<decltype(&f),t>::value,"conversion ABI")\n'
     else:
         text += '#define ABI(f,t) _Static_assert(_Generic(&f,t:1,default:0),"conversion ABI")\n'
-    text += 'typedef uint64_t (*IntegerBits)(int64_t);\ntypedef int64_t (*FractionBits)(uint64_t,uint32_t);\n'
+    text += 'typedef uint64_t (*IntegerBits)(int64_t);\ntypedef XrtStatus (*FractionBits)(XrtExec *,uint64_t,uint32_t,int64_t *);\n'
     text += 'ABI(xrt_i64_to_f64,IntegerBits);ABI(xrt_f64_to_i64,FractionBits);\n'
     if generated:
         text += ('typedef double (*IntegerSource)(int64_t);\ntypedef int64_t (*FractionSource)(double);\n'
@@ -84,7 +84,7 @@ static uint64_t to_float(int64_t input){
              ' return xrt_i64_to_f64(input);\n}\n')
     text += 'static int64_t to_integer(uint64_t input){\n'
     text += (' double value;memcpy(&value,&input,8);return fraction_get()(value);\n}\n' if generated else
-             ' return xrt_f64_to_i64(input,1);\n}\n')
+             ' int64_t result; XrtExec *exec=xrt_exec_current();\n if(xrt_f64_to_i64(exec,input,1,&result)!=XRT_STATUS_OK)xrt_exec_leave(exec);\n return result;\n}\n')
     text += r'''
 static void on_exit(void){fputs("EXIT_CALLBACK",stderr);}
 static void failed(void *data){

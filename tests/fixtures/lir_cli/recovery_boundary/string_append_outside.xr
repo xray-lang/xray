@@ -1,0 +1,8 @@
+fn appendState(suffix: string) {
+    label += suffix
+}
+
+try { appendState("early") } catch panic (p) { print("caught", p.code) }
+appendState("outside")
+var label = "unreachable"
+print(label)

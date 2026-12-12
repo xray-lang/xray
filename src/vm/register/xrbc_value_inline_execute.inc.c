@@ -233,6 +233,21 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             if (slot.offset>type->size || field_size>type->size-slot.offset)
                 return XRT_MANAGED_ARGUMENT;
             const XrLirValueHome *result=rbc_value_home(activation->code,access.result);
+            if (access.operation == XR_RBC_VALUE_SUM_TAKE) {
+                /* The verifier grants exclusive access to the sum through its
+                 * final drop. Move the field without a transient retain. */
+                XrtManagedHeader *taken = NULL;
+                if (!result || result->borrow_source || result->owner_count != 1 ||
+                    field->kind != XRT_VALUE_STRING || field_size != sizeof(taken) || !input.address ||
+                    slot.offset > input.size || field_size > input.size - slot.offset) return XRT_MANAGED_ARGUMENT;
+                XrtManagedHeader **target = xrt_managed_frame_local_owner(&activation->frame_locations, result->first_owner);
+                if (!target) return XRT_MANAGED_ARGUMENT;
+                memcpy(&taken, input.address + slot.offset, sizeof(taken));
+                if (!taken) return XRT_MANAGED_ARGUMENT;
+                memset(input.address + slot.offset, 0, sizeof(taken));
+                xrt_managed_home_store(target, taken);
+                return XRT_MANAGED_OK;
+            }
             if (result && result->borrow_source) {
                 /* A borrowed owner field: the address of its bytes, which the
                  * sum keeps owning and in place while the borrow lasts. */
@@ -241,17 +256,8 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                 output->bits=(uint64_t)(uintptr_t)(input.address+slot.offset);
                 return XRT_MANAGED_OK;
             }
-            XrtManagedStatus extracted=rbc_value_inline_extract(module,stack,activation,access.result,slot.type,
+            return rbc_value_inline_extract(module,stack,activation,access.result,slot.type,
                 input.address+slot.offset);
-            if (extracted!=XRT_MANAGED_OK || access.operation!=XR_RBC_VALUE_SUM_TAKE) return extracted;
-            /* The result now holds its own reference; the field's moves out
-             * with it, leaving the field empty for the sum's release. */
-            XrtManagedHeader *taken=NULL;
-            if (field_size!=sizeof(taken)) return XRT_MANAGED_ARGUMENT;
-            memcpy(&taken,input.address+slot.offset,sizeof(taken));
-            memset(input.address+slot.offset,0,sizeof(taken));
-            xrt_managed_drop(taken);
-            return XRT_MANAGED_OK;
         }
         if (access.index>=type->variant_count) return XRT_MANAGED_ARGUMENT;
         XrtValueImageVariant variant=activation->image->variants[type->first_variant+access.index];

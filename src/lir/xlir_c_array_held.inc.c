@@ -439,13 +439,16 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
         if (literal) c_values_literal_keeper(c, literal, source);
         c_held_text_flush(c, held);
         /* A landing String grows in its caller's slot. */
+        c_text(c, "    { XrtManagedStatus status = ");
         if (home->landing)
-            c_text(c, "    xrt_native_string_append_place((XrtPlace){.frame=xrl_result.frame, .slot=xrl_result.first_owner, "
+            c_text(c, "xrt_native_string_append_place((XrtPlace){.frame=xrl_result.frame, .slot=xrl_result.first_owner, "
                 ".nulls=XRT_PLACE_NONNULL}, (const XrtStringBacking *)");
-        else c_format(c, "    xrt_native_string_append_place((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, "
+        else c_format(c, "xrt_native_string_append_place((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, "
             "(const XrtStringBacking *)", home->first_owner);
         c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_binding_require(c, source);
+        c_text(c, "    }\n");
         c_held_text_load(c, held);
         c_cold_return(c, label, start);
         /* An empty literal leaves nothing to write back on either path. */

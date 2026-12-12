@@ -1,0 +1,20 @@
+enum Failure { Bad }
+
+fn read(fail: bool) throws(Failure) -> i64 {
+    if (fail) { throw Failure.Bad }
+    return 42
+}
+
+fn run(fail: bool) {
+    defer { print("outer") }
+    defer { print("inner") }
+    print(try! read(fail))
+    print("returned")
+}
+
+fn main() {
+    try { run(false) } catch panic { print("unexpected") }
+    try { run(true) } catch panic (p) { print("caught", p.code) }
+}
+
+main()

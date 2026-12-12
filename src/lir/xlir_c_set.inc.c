@@ -60,8 +60,7 @@ static void c_set_operation(LirC *c,const XrLirInstructionView *v,uint32_t sourc
     if (v->op==XR_LIR_SET_REMOVE) c_format(c,"    v%" PRIu32 " = removed;\n",v->result);
     c_text(c,"    }\n");
 }
-static void c_set_instruction(LirC *c,const XrLirInstructionView *v,uint32_t source) {
-    if (v->op>=XR_LIR_SET_NEW && v->op<=XR_LIR_SET_CLEAR) {c_set_operation(c,v,source);return;}
+static void c_set_binding(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     bool copy=v->op==XR_LIR_SET_REF_WRITE || (v->op==XR_LIR_CELL_NEW && v->type==XR_LIR_SET_I64_CELL) ||
         (v->op==XR_LIR_CELL_WRITE && c_value_type(c,v->operands[0])==XR_LIR_SET_I64_CELL);
     if (copy && c->homes->values[v->operands[v->operand_count-1]].parameter) {
@@ -72,13 +71,10 @@ static void c_set_instruction(LirC *c,const XrLirInstructionView *v,uint32_t sou
     if (v->op==XR_LIR_SET_BORROW) {
         const XrLirHomeBinding *binding=&c->homes->bindings[v->result];
         if (binding->kind==XR_LIR_HOME_BINDING_STATE_BORROW) {
-            c_state_check_value(c,binding->source,source);
-            c_text(c,"    { XrtManagedStatus status = xrt_module_external_owner(");c_value(c,binding->source);
-            c_format(c,", 0, &xrl_array_binding%" PRIu32 ");\n",v->result);c_array_require(c,source);c_text(c,"    }\n");
-            c_format(c,"    v%" PRIu32 " = (XrtPlace){.external=&xrl_array_binding%" PRIu32 ", .nulls=XRT_PLACE_NONNULL};\n",v->result,v->result);
+            c_collection_state_borrow(c, v, binding, source);
         } else {c_format(c,"    v%" PRIu32 " = ",v->result);c_value(c,binding->source);c_text(c,";\n");}
     } else if (v->op==XR_LIR_SET_RETAIN) {
-        c_text(c,"    { XrtManagedHeader *owner = ");c_value(c,v->operands[0]);c_array_copy_end(c,v->result,source);
+        c_collection_retain(c, v, source);
     } else if (v->op==XR_LIR_SET_DROP || v->op==XR_LIR_SET_CELL_DROP) {
         size_t slot=v->op==XR_LIR_SET_DROP?c->homes->values[v->operands[0]].first_owner:
             c->homes->bindings[v->operands[0]].first_owner;
@@ -95,6 +91,15 @@ static void c_set_instruction(LirC *c,const XrLirInstructionView *v,uint32_t sou
         c_text(c,", ");
         if (read) c_value(c,v->operands[0]);
         else c_format(c,"(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}",home->first_owner);
-        c_text(c,", NULL);\n");c_array_require(c,source);c_text(c,"    }\n");
+        c_text(c,", NULL);\n");c_binding_require(c,source);c_text(c,"    }\n");
     }
+}
+
+static void c_set_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    c_state_begin(c, c_failure_status(c));
+    if (v->op >= XR_LIR_SET_NEW && v->op <= XR_LIR_SET_CLEAR) {
+        c_set_operation(c, v, source);
+        if (v->op != XR_LIR_SET_LEN) c_collection_pending(c);
+    } else c_set_binding(c, v, source);
+    c_state_end(c);
 }

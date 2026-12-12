@@ -1047,8 +1047,16 @@ static void array_c_output(const char *name, const char *path) {
         CHECK(!strstr(output.bytes,"xrt_native_string_binding_prepare("));
     if (!strncmp(name,"map-formal-",11)) {
         CHECK(!strstr(output.bytes,"xrt_native_string_binding_prepare("));
-        if (strcmp(name,"map-formal-construct") && strcmp(name,"map-formal-initialize"))
-            CHECK(strstr(output.bytes," = owner;\n      XrtManagedStatus status = xrt_place_move_replace("));
+        if (strcmp(name,"map-formal-construct") && strcmp(name,"map-formal-initialize")) {
+            const char *retain = strstr(output.bytes, "XrtManagedStatus status = xrt_managed_retain(owner) ? "
+                "XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;\n");
+            CHECK(retain);
+            const char *guard = strstr(retain, "if (status != XRT_MANAGED_OK)");
+            const char *stage = strstr(retain, " = owner;\n      status = xrt_place_move_replace(");
+            CHECK(guard && stage && guard < stage);
+            const char *failure = strstr(guard, "xrt_fail_managed(");
+            CHECK(failure && failure < stage);
+        }
     }
     if (!strncmp(name,"slice-boundary-",15)) {
         slice_c_reader_has_no_owners(output.bytes);

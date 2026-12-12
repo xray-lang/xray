@@ -170,7 +170,7 @@ typedef struct {
     /* The marked point is a cleanup call, whose landing restores the
      * cancellation mask the call raised. */
     bool recovery_masked;
-    /* Per block: the JMP word of the RECOVERY_MARK an INVOKE left for the
+    /* Per block: the JMP word of the RECOVERY_MARK a call or await left for the
      * dispatch block its error edge enters, which reads the status first;
      * SIZE_MAX when none waits. */
     size_t *dispatch_marks;
@@ -1632,22 +1632,35 @@ static bool rbc_lir_failure_edge(RbcLirCompiler *c, const XrLirInstructionView *
     *edge = (XrLirEdgeView){failure.target, storage, failure.argument_count + 1};
     return true;
 }
+/* Only a business error defines E. A failure still transfers every other
+ * argument to the dispatch block before entering its status landing. */
+static bool rbc_lir_dispatch_landing(RbcLirCompiler *c, size_t mark, XrLirEdgeView edge) {
+    if (mark == SIZE_MAX || c->dispatch_marks[edge.target] != SIZE_MAX)
+        return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "dispatch requires exactly one marked failure point");
+    if (!xr_rbc_jump(&c->code[mark], mark, c->code_count, c->code_count + 1))
+        return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "failure point exceeds jump encoding");
+    if (edge.argument_count && !rbc_lir_value_edge(c, edge, 2, 1, false)) return false;
+    c->dispatch_marks[edge.target] = c->code_count;
+    return rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0);
+}
 /* A landed await is a failure point whose failure edge is its last edge.
  * Its mark precedes the await; its landing follows the ordinary paths,
  * forwards the edge's arguments and reads the status into the target's
  * first parameter. */
 static bool rbc_lir_await_mark(RbcLirCompiler *c, const XrLirInstructionView *i) {
-    if (!xr_lir_failure_landed(i)) return true;
+    if (!xr_lir_failure_landed(i) && !(c->view.recovered && xr_lir_await_error(i))) return true;
     if (!c->view.recovered || c->recovery_mark != SIZE_MAX)
         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "landed await outside one marked failure point");
     c->recovery_mark = c->code_count + 1;
     return rbc_lir_emit(c, XR_RBC_RECOVERY_MARK, 0, 0, 0, 0) && rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0);
 }
 static bool rbc_lir_await_landing(RbcLirCompiler *c, const XrLirInstructionView *i) {
-    if (!xr_lir_failure_landed(i)) return true;
+    bool dispatch = c->view.recovered && xr_lir_await_error(i);
+    if (!xr_lir_failure_landed(i) && !dispatch) return true;
     size_t mark = c->recovery_mark;
     c->recovery_mark = SIZE_MAX;
     XrLirEdgeView failure = i->edges[i->edge_count - 1];
+    if (dispatch) return rbc_lir_dispatch_landing(c, mark, failure);
     XrLirBlockView target;
     xr_lir_block_view(c->input, (XrLirBlock){c->input, c->function.id, failure.target}, &target);
     uint32_t home = c->slots[target.parameters[0]];
@@ -1872,7 +1885,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_SCOPE_PROPAGATE_PENDING, 0, 0, 0, 0);
     case XR_LIR_SCOPE_JOIN:
         if (c->scope_joins) c->scope_joins[i->operands[0]] = c->code_count;
-        if (i->edge_count - xr_lir_await_landed(i) == 2) return rbc_lir_scope_error_join(c, i);
+        if (xr_lir_await_error(i)) return rbc_lir_await_mark(c, i) && rbc_lir_scope_error_join(c, i) &&
+            rbc_lir_await_landing(c, i);
         return rbc_lir_await_mark(c, i) && rbc_lir_emit(c, XR_RBC_SCOPE_JOIN, c->slots[i->operands[0]], 0, 0, 0) &&
             rbc_lir_edge(c, i->edges[0], 1) && rbc_lir_await_landing(c, i);
     case XR_LIR_SCOPE_DRAIN_SLEEP:

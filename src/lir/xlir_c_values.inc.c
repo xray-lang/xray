@@ -890,6 +890,11 @@ static void c_print(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     c_leave_pending(c, "        ");
     c_text(c, "      }\n    }\n");
 }
+static void c_socket_status(LirC *c) {
+    uint32_t status = c_failure_status(c);
+    if (status) c_format(c, "    v%u = %s->status;\n", status, c_exec(c));
+    else c_status_leave(c, "    ");
+}
 static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op == XR_LIR_MEM_FENCE) {
         c_text(c, "    xrt_native_mem_fence(");
@@ -949,8 +954,8 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_consumed_arguments_begin(c, &callee, v);
         /* With a failure edge, a callee with the context leaves its failure
          * there for the status read that follows. */
-        if (c_values_status(c, v->callee) && c_exec_form(c, c->function.id) && c_failure_status(c))
-            c_format(c, "    xrl_f%" PRIu32 "_s(xrl_exec, ", v->callee);
+        if (c_values_status(c, v->callee) && c_failure_status(c))
+            c_format(c, "    xrl_f%" PRIu32 "_s(%s, ", v->callee, c_exec(c));
         else {
             c_text(c, "    "); c_function_name(c, v->callee);
             c_text(c, "(");
@@ -1211,6 +1216,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
                 c_value(c, v->operands[3]);
             }
             c_format(c, "}, %u);\n", source);
+            c_socket_status(c);
             return true;
         }
         c_nullable_home_open(c);
@@ -1222,7 +1228,10 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_text(c, ", .force_ipv4=");
         c_value(c, v->operands[2]);
         c_format(c, "}, %u);\n", source);
+        c_socket_status(c);
+        if (c_failure_status(c)) c_format(c, "      if (!v%u) {\n", c_failure_status(c));
         c_nullable_home_close(c, v->result);
+        if (c_failure_status(c)) c_text(c, "    }\n");
         return true;
     }
     if (v->op == XR_LIR_NET_UDP_PEER_HOST) {
@@ -1230,6 +1239,8 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, "    xrt_native_net_udp_peer_host(&xrl_value_image, %u, ", c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);
         c_format(c, ", xrl_frame, %zu, %u);\n", c->homes->values[v->result].temporary_first_owner, source);
+        c_socket_status(c);
+        if (c_failure_status(c)) c_format(c, "    if (!v%u) ", c_failure_status(c));
         c_values_publish_leaf(c, v->result, source);
         return true;
     }
@@ -1247,6 +1258,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);
         c_format(c, ", %u);\n", source);
+        c_socket_status(c);
         return true;
     }
     if (v->op == XR_LIR_NET_UDP_PEER_PORT || v->op == XR_LIR_NET_CONN_CODE || v->op == XR_LIR_NET_LISTENER_PORT ||
@@ -1267,6 +1279,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);
         c_format(c, ", %u);\n", source);
+        if (xr_lir_internal_status_point(v->op)) c_socket_status(c);
         return true;
     }
     if (v->op == XR_LIR_NET_ACCEPT_DEADLINE || v->op == XR_LIR_NET_CONN_SET_DEADLINE ||
@@ -1282,6 +1295,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_value(c, v->operands[p]);
         }
         c_format(c, ", %u);\n", source);
+        c_socket_status(c);
         return true;
     }
     if (v->op == XR_LIR_HOST_PATH_BOOL) {

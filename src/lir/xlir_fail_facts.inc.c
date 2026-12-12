@@ -31,9 +31,14 @@ static bool lir_fail_quiet_op(XrLirOp op) {
     case XR_LIR_ICMP: case XR_LIR_FCMP: case XR_LIR_INTCAST: case XR_LIR_ITOF: case XR_LIR_FCAST:
     case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR: case XR_LIR_SHL: case XR_LIR_SHR:
     case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
+    /* A rejected scalar parse produces None. All three parsers borrow
+     * the input bytes and write their scalar output only on success. */
+    case XR_LIR_I64_TRY_PARSE: case XR_LIR_F64_TRY_PARSE: case XR_LIR_BOOL_TRY_PARSE:
+    case XR_LIR_FIXED_ARRAY_NEW:
     case XR_LIR_STATE_REFERENCE:
     case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP: case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_CELL_DROP:
     case XR_LIR_MAP_DROP: case XR_LIR_MAP_CELL_DROP: case XR_LIR_SET_DROP: case XR_LIR_SET_CELL_DROP:
+    case XR_LIR_CLASS_CELL_DROP:
     case XR_LIR_VALUE_DROP: case XR_LIR_SLICE_CLEANUP: case XR_LIR_SLICE_FORMAL_CLEANUP:
     case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE:
     case XR_LIR_ARRAY_BORROW: case XR_LIR_MAP_BORROW: case XR_LIR_SET_BORROW:
@@ -72,6 +77,32 @@ static bool lir_fail_quiet_op(XrLirOp op) {
 static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uint32_t block,
     const XrLirInstructionView *op) {
     if (f->fast || lir_fail_quiet_op(op->op)) return false;
+    /* A verified one-shot frame binding is just an initialized scalar
+     * slot in both backends. A formal ref can also denote module State
+     * and must check publication before each read or write. */
+    if ((op->op == XR_LIR_CELL_NEW && op->type == XR_LIR_I64_CELL) ||
+        ((op->op == XR_LIR_CELL_READ || op->op == XR_LIR_CELL_WRITE) &&
+            f->values[op->operands[0] - 1].type == XR_LIR_I64_CELL)) return false;
+    /* A lexical scope token is a local ordinal. Leaving without a value
+     * only retires the scope. A promoted result may still need a copy. */
+    if (op->op == XR_LIR_FUNCTION_SCOPE_ENTER || (op->op == XR_LIR_FUNCTION_SCOPE_LEAVE && !op->result))
+        return false;
+    /* A callable leaving a scope moves its owner or remains borrowed.
+     * A local alias of a formal is also borrowed, even after weakening.
+     * An owned binding, in contrast, still has to acquire its reference. */
+    if (op->op == XR_LIR_FUNCTION_SCOPE_LEAVE || op->op == XR_LIR_FUNCTION_BIND) {
+        XrLirCallableType signature;
+        if (xr_lir_callable_type_view(m, op->type, &signature) == XR_LIR_OK) {
+            if (op->op == XR_LIR_FUNCTION_SCOPE_LEAVE) return false;
+            uint32_t value = op->operands[1];
+            for (uint32_t step = 0; step < f->value_count; ++step) {
+                if (f->values[value - 1].parameter && !f->values[value - 1].block) return false;
+                const XrLirInstructionView *def = xr_lir_internal_value_definition(f, value);
+                if (!def || def->op != XR_LIR_FUNCTION_WEAKEN) break;
+                value = def->operands[0];
+            }
+        }
+    }
     /* A function value without captures is a code address; nothing is allocated. */
     if (op->op == XR_LIR_FUNCTION_REF && !op->operand_count) return false;
     if (op->op == XR_LIR_SUM_NEW && lir_sum_scalar_inline(m, op->type)) return false;
@@ -82,8 +113,13 @@ static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uin
         for (uint32_t a = 0; a < op->operand_count; ++a) rune |= f->values[op->operands[a] - 1].type == XR_LIR_RUNE;
         if (!rune) return false;
     }
-    /* An Array's length or capacity is a read of its header. */
+    /* A collection length or capacity reads its header. */
     if (op->op == XR_LIR_CALL_INTRINSIC) {
+        /* A String reference borrows a location. Readiness is checked by
+         * the first access and each subsequent access, not by the borrow. */
+        uint32_t role = xr_lir_string_role(m, op);
+        if (role == XR_LIR_STRING_OP_BORROW_CELL || role == XR_LIR_STRING_OP_BORROW_STATE) return false;
+        if (xr_lir_internal_map_role(m, op) == XR_LIR_MAP_OP_LEN) return false;
         const XrLirArrayIntrinsic *array = xr_lir_internal_array_intrinsic(m, op->intrinsic);
         if (array && (array->operation == XR_LIR_ARRAY_OP_LEN || array->operation == XR_LIR_ARRAY_OP_CAPACITY))
             return false;
@@ -99,7 +135,8 @@ static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uin
     /* A field is read only where a tag test proved its variant: a match
      * arm, a narrowed union or a PanicInfo's variant. A check the C backend
      * keeps on a union's tag guards that invariant; it is not a panic. */
-    if (op->op == XR_LIR_SUM_GET) return false;
+    /* The elided form moves a String field into its owner slot. */
+    if (op->op == XR_LIR_SUM_GET || op->op == XR_LIR_SUM_TAKE) return false;
     /* A division whose divisor is proved nonzero cannot fault. */
     if ((op->op == XR_LIR_DIV || op->op == XR_LIR_REM) && op->type == XR_LIR_I64 &&
         lir_cleanup_nonzero(f, block, op->operands[1])) return false;
@@ -143,6 +180,7 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
     const XrLirInstructionView *op = &data->instructions[i].view;
     if (i + 1 >= data->instruction_count) {
         if (xr_lir_failure_landed(op)) return false;
+        if (xr_lir_await_error(op)) return !xr_lir_invoke_dispatch(f, op->edges[1].target);
         switch (op->op) {
         case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET: case XR_LIR_RETURN_ERROR:
         case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN:
@@ -479,9 +517,7 @@ static bool lir_fail_reads(const XrLirFunctionData *f, uint32_t value, uint32_t 
     return *uses != 0;
 }
 
-/* Whether block B (zero-based) is entered only through the error edge of
- * one INVOKE: the handler whose first instruction may read that call's
- * status. */
+/* A status read at entry must belong to the unique error predecessor. */
 static bool lir_fail_invoke_entry(const XrLirFunctionData *f, uint32_t b) {
     uint32_t entries = 0;
     bool invoke = false;
@@ -492,7 +528,7 @@ static bool lir_fail_invoke_entry(const XrLirFunctionData *f, uint32_t b) {
         for (uint32_t e = 0; e < term->edge_count; ++e)
             if (term->edges[e].target == b + 1) {
                 ++entries;
-                invoke = xr_lir_typed_invoke(term->op) && e == 1;
+                invoke = e == 1 && (xr_lir_typed_invoke(term->op) || (f->recovered && xr_lir_await_error(term)));
             }
     }
     return entries == 1 && invoke;
@@ -529,6 +565,11 @@ static XrLirStatus lir_fail_shape(const XrLirModule *m, const XrLirFunctionData 
                 if (!forwards)
                     return xr_lir_internal_error(d, "failure dispatch must forward its formals to the handler",
                         function, b + 1, i + 1, &op->source);
+                /* Neither a failed call nor a failed await produced E. */
+                for (uint32_t a = 0; !i && block->parameter_count && a < term->edges[1].argument_count; ++a)
+                    if (term->edges[1].arguments[a] == block->parameters[0])
+                        return xr_lir_internal_error(d, "failure dispatch reads an undefined business error",
+                            function, b + 1, i + 1, &op->source);
             }
             if (op->op == XR_LIR_FAIL_BR) {
                 const XrLirInstructionView *status = count >= 2 ? &block->instructions[count - 2].view : NULL;

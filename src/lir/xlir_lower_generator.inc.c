@@ -259,7 +259,8 @@ static bool lower_generator_park_owners(LowerFunction *f, uint32_t block, uint32
     return true;
 }
 
-/* The only executing successor is a resume. Close discards the parked frame. */
+/* A failure to park leaves the owners in the running frame. On success
+ * only a resume executes the normal successor. Close discards the frame. */
 static bool lower_generator_yield(LowerFunction *f, uint32_t b, const XrXirInstruction *op) {
     Lower *c = f->owner;
     XrLirValue element = {0}, closing = {0};
@@ -268,36 +269,22 @@ static bool lower_generator_yield(LowerFunction *f, uint32_t b, const XrXirInstr
         f->exits = lower_alloc(c, f->source->block_count, sizeof(*f->exits));
         if (!f->exits) return false;
     }
-    XrLirBlock entry = f->blocks[b], resumed = {0};
+    XrLirBlock entry = f->blocks[b];
     XrLirSource site = lower_source(c);
     XrLirInstruction park = {.op=XR_LIR_GENERATOR_YIELD, .type=XR_LIR_I1, .operands=&element,
         .operand_count=1, .source=site};
     LowerGuardOwners owners = {0};
+    /* The next pull can have a different caller and recovery count. Give
+     * this pull back its count, then enter our handlers relative to the
+     * next pull's count only after it has restored the parked owners. */
+    uint32_t depth = lower_task_recovered(f) && lower_recovery_inside(c, f->source, b) ?
+        lower_recovery_depth(f->source, b) : 0;
     bool good = lower_generator_park_owners(f, b, (uint32_t)(op - f->source->instructions), entry, site, &owners) &&
-        lower_build(c, xr_lir_emit_value(c->module, entry, &park, &closing)) &&
-        lower_build(c, xr_lir_add_block(c->module, f->function, owners.types, owners.count, &resumed));
-    for (uint32_t a = 0; a < owners.count && good; ++a) {
-        XrLirValue continued;
-        good = lower_build(c, xr_lir_block_parameter(c->module, resumed, a, &continued));
-        if (good && owners.types[a] == XR_LIR_ARRAY) {
-            const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
-            XrLirArrayShape shape = {function->values[owners.values[a].id - 1].array_element};
-            good = lower_build(c, xr_lir_set_array_shape(c->module, continued, &shape));
-        }
-        if (good) owners.forward[owners.values[a].id - 1] = continued.id;
-    }
-    if (good) {
-        XrLirInstruction branch = {.op=XR_LIR_BR, .type=XR_LIR_UNIT,.edge_count=1,
-            .edges={{.target=resumed,.arguments=owners.values,.argument_count=owners.count}}, .source=site};
-        good = lower_build(c, xr_lir_set_terminator(c->module, entry, &branch));
-    }
-    if (good) {
-        if (owners.count) {
-            lower_guard_forward(&owners, f->values, f->source->parameter_count + f->source->instruction_count);
-            lower_guard_forward(&owners, f->current, f->cell_count);
-        }
-        f->blocks[b] = resumed;
-    }
+        (!depth || lower_recovery_set(f, entry, 0)) &&
+        lower_build(c, xr_lir_emit_value(c->module, entry, &park, &closing));
+    if (good) good = lower_task_recovered(f) ? lower_fail_split(f, b, 0, &owners) :
+        lower_forward_branch(f, b, 0, &owners);
+    if (good && depth) good = lower_recovery_set(f, f->blocks[b], depth);
     xr_free(owners.values);
     xr_free(owners.types);
     xr_free(owners.forward);

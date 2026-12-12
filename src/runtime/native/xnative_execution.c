@@ -1496,9 +1496,6 @@ XRAY_API void xrt_assert_condition(uint8_t condition, const XrtStringBacking *me
 XRAY_API XrtStatus xrt_fail_bounds(XrtExec *exec, uint32_t source_id) {
     return xrt_fail_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_BOUNDS,.source_id=source_id});
 }
-XRAY_API_NORET void xrt_fixed_array_bounds(uint32_t source_id) {
-    xrt_value_failure(XR_XIR_VALUE_BOUNDS, source_id);
-}
 
 typedef struct XrtExecutionHooks {
     XrtMetadataCloser close_metadata;
@@ -2626,20 +2623,14 @@ static int64_t clock_read(XrtExec *exec, uint32_t kind, uint32_t source_id) {
         reading > INT64_MAX ? XRT_CLOCK_OUT_OF_RANGE : XRT_CLOCK_READ_FAILED);
     return 0;
 }
-static int64_t clock_read_entry(uint32_t kind, uint32_t source_id) {
-    XrtExec *exec = xrt_exec_current();
-    int64_t reading = clock_read(exec, kind, source_id);
-    xrt_exec_bridge(exec);
-    return reading;
-}
 XRAY_API int64_t xrt_clock_realtime_nanos(uint32_t source_id) {
-    return clock_read_entry(1, source_id);
+    return clock_read(xrt_exec_current(), 1, source_id);
 }
 XRAY_API int64_t xrt_clock_process_cpu_nanos(uint32_t source_id) {
-    return clock_read_entry(2, source_id);
+    return clock_read(xrt_exec_current(), 2, source_id);
 }
 XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id) {
-    return clock_read_entry(3, source_id);
+    return clock_read(xrt_exec_current(), 3, source_id);
 }
 XRAY_API void xrt_sys_thread_yield(uint32_t source_id) {
     (void)source_id;
@@ -2663,5 +2654,6 @@ XRAY_API int64_t xrt_clock_utc_offset_at(int64_t seconds, uint32_t source_id) {
         "UTC offset queries require an active execution and registered source id");
     int64_t minutes = 0;
     if (xr_time_utc_offset_at(seconds, &minutes)) return minutes;
-    clock_failure(4, source_id, XRT_CLOCK_OUT_OF_RANGE);
+    (void)clock_fail(xrt_exec_current(), 4, source_id, XRT_CLOCK_OUT_OF_RANGE);
+    return 0;
 }

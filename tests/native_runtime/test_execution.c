@@ -2231,7 +2231,9 @@ static void host_environment_publication(void *context) {
     const XrtNativeHostStringLookup call = {&image, 2, name};
 
     host_environment_fixture_set(key, "present");
-    host_environment_store(result, xrt_native_host_optional_string_query(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1));
+    XrtManagedHeader *value = xrt_native_host_optional_string_query(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
+    host_environment_store(result, value);
     const XrtManagedHeader *prior = host_environment_slot(frame, RESULT);
     CHECK(*tag == 1 && !host_environment_slot(frame, STAGE));
     host_environment_value(prior, "present");
@@ -2254,12 +2256,29 @@ static void host_environment_publication(void *context) {
     CHECK(rejected.host == XR_OS_IO_OUT_OF_MEMORY && !made && *tag == 1 && host_environment_slot(frame, RESULT) == prior);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks && !host_environment_slot(frame, STAGE));
 
+    xrt_billing_owner_fail_after(billing, 0);
+    value = xrt_native_host_optional_string_query(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    CHECK(!value && xrt_exec_current()->status != XRT_STATUS_OK);
+    XrtExecutionFailure failure = {0};
+    xrt_exec_take(xrt_exec_current(), &failure);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM &&
+        failure.detail.value.source_id == 1);
+    xrt_execution_failure_drop(&failure);
+    after = xrt_billing_owner_stats(billing);
+    CHECK(after.bytes == before.bytes && after.blocks == before.blocks && !host_environment_slot(frame, STAGE));
+    CHECK(*tag == 1 && host_environment_slot(frame, RESULT) == prior);
+
     host_environment_fixture_set(key, "");
-    host_environment_store(result, xrt_native_host_optional_string_query(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1));
+    value = xrt_native_host_optional_string_query(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
+    host_environment_store(result, value);
     CHECK(*tag == 1 && !host_environment_slot(frame, STAGE));
     host_environment_value(host_environment_slot(frame, RESULT), "");
     host_environment_fixture_set(key, NULL);
-    host_environment_store(result, xrt_native_host_optional_string_query(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1));
+    value = xrt_native_host_optional_string_query(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
+    host_environment_store(result, value);
     CHECK(*tag == 0 && !host_environment_slot(frame, RESULT) && !host_environment_slot(frame, STAGE));
     managed_require(xrt_managed_frame_leave(root, frame));
 }
@@ -2968,13 +2987,24 @@ static void string_binding_root(void *context) {
     managed_require(xrt_place_borrow(binding, &left));
     managed_require(xrt_place_borrow((XrtPlace){.frame=frame,.slot=3,.nulls=XRT_PLACE_NONNULL}, &suffix));
     ++call->projections;
-    xrt_native_string_append_place(binding, (const XrtStringBacking *)suffix, 1);
-    xrt_native_string_append_place(binding, (const XrtStringBacking *)left, 1);
+    managed_require(xrt_native_string_append_place(binding, (const XrtStringBacking *)suffix, 1));
+    managed_require(xrt_native_string_append_place(binding, (const XrtStringBacking *)left, 1));
     const XrtManagedHeader *after = NULL;
     managed_require(xrt_place_borrow(binding, &after));
     const XrtStringBacking *text = (const XrtStringBacking *)after;
     CHECK(after == left && text->length == 6 && !memcmp(text->bytes, "abzabz", 6) &&
         xr_signed_rc_read(&after->references) == 1);
+    /* The append consumes its input on failure. The original binding and
+     * suffix are still owned, and nothing was published in the result. */
+    managed_require(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=1,.nulls=XRT_PLACE_NULLABLE},
+        binding,NULL));
+    XrtStringAppendOwned update = {.source_slot=1,.result_slot=2,.suffix=(const XrtStringBacking *)suffix};
+    CHECK(xrt_native_string_append_owned(frame,&update,1) == XRT_MANAGED_OOM);
+    XrtManagedHeader *retired = NULL, *unpublished = NULL;
+    managed_require(xrt_managed_slot_borrow(frame,1,&retired));
+    managed_require(xrt_managed_slot_borrow(frame,2,&unpublished));
+    CHECK(!retired && !unpublished && xr_signed_rc_read(&after->references) == 1 &&
+        xr_signed_rc_read(&suffix->references) == 1 && !memcmp(text->bytes, "abzabz", 6));
     XrtBillingStats stats = xrt_billing_owner_stats(call->billing);
     CHECK(stats.allocations == before && !stats.fail_after);
     managed_require(xrt_managed_frame_leave(root, frame)); ++call->completed;
@@ -3032,7 +3062,7 @@ static void state_string_root(void *context, XrtModuleState *state) {
     slot_keep(frame, 2, xrt_native_string_create("!",1,1));
     XrtManagedHeader *suffix = NULL; managed_require(xrt_managed_slot_borrow(frame,2,&suffix));
     XrtPlace place = {.external=&source,.nulls=XRT_PLACE_NONNULL};
-    xrt_native_string_append_place(place,(const XrtStringBacking *)suffix,1);
+    managed_require(xrt_native_string_append_place(place,(const XrtStringBacking *)suffix,1));
     const XrtManagedHeader *current = NULL; managed_require(xrt_place_borrow(place,&current));
     CHECK(current != replacement && ((const XrtStringBacking *)current)->length == 4 &&
         !memcmp(((const XrtStringBacking *)current)->bytes,"new!",4));
@@ -3041,13 +3071,14 @@ static void state_string_root(void *context, XrtModuleState *state) {
     managed_require(xrt_native_values_prepare(xrt_value_root_current(1),&billing));
     xrt_billing_owner_fail_after(billing,0);
     size_t allocations = xrt_billing_owner_stats(billing).allocations;
-    xrt_native_string_append_place(place,(const XrtStringBacking *)current,1);
+    managed_require(xrt_native_string_append_place(place,(const XrtStringBacking *)current,1));
     const XrtManagedHeader *doubled = NULL; managed_require(xrt_place_borrow(place,&doubled));
     CHECK(doubled == current && ((const XrtStringBacking *)doubled)->length == 8 &&
         !memcmp(((const XrtStringBacking *)doubled)->bytes,"new!new!",8) &&
         xrt_billing_owner_stats(billing).allocations == allocations);
     managed_require(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=0,.nulls=XRT_PLACE_NONNULL},place,NULL));
     CHECK(xrt_string_backing_append_place(place,types,(const XrtStringBacking *)suffix) == XRT_MANAGED_OOM);
+    CHECK(xrt_native_string_append_place(place,(const XrtStringBacking *)suffix,1) == XRT_MANAGED_OOM);
     const XrtManagedHeader *preserved = NULL; managed_require(xrt_place_borrow(place,&preserved));
     CHECK(preserved == doubled && ((const XrtStringBacking *)preserved)->length == 8);
     XrtManagedHeader *escaped = NULL; managed_require(xrt_managed_slot_take(frame,0,&escaped));

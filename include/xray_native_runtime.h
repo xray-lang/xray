@@ -146,12 +146,10 @@ XRAY_API uint64_t xrt_f64_divide(uint64_t left, uint64_t right);
 XRAY_API int32_t xrt_f64_compare(uint64_t left, uint64_t right);
 // Integer conversion uses that same default environment. Conversion to binary64
 // rounds to nearest with ties to even. Conversion to integer truncates toward
-// zero; NaN, infinity and out-of-range values require an active execution and
-// end it with numeric conversion panic 422 at the supplied source id.
+// zero. NaN, infinity and out-of-range inputs require an active execution,
+// record numeric conversion panic 422 and leave the destination untouched.
 XRAY_API uint64_t xrt_i64_to_f64(int64_t value);
-XRAY_API int64_t xrt_f64_to_i64(uint64_t bits, uint32_t source_id);
-/* The status form records the conversion panic in exec and returns 0. */
-XRAY_API int64_t xrt_f64_to_i64_status(XrtExec *exec, uint64_t bits, uint32_t source_id);
+XRAY_API XrtStatus xrt_f64_to_i64(XrtExec *exec, uint64_t bits, uint32_t source_id, int64_t *out);
 XRAY_API double xrt_f64_sin(double value, uint32_t source_id);
 XRAY_API double xrt_f64_cos(double value, uint32_t source_id);
 XRAY_API double xrt_f64_sqrt(double value, uint32_t source_id);
@@ -242,8 +240,9 @@ XRAY_API size_t xrt_print_text_rune(char *out, uint64_t rune, uint32_t source_lo
 // execution. Source zero is unknown; nonzero IDs belong to its prepared map.
 // Realtime/monotonic read failures and any reading beyond INT64_MAX end the
 // current execution as a host-clock failure, independently of output or panic.
-// Process CPU time may legitimately be zero. These calls do not allocate or
-// suspend. Standalone failure renders once and exits with 1.
+// All four clock operations leave the failure on the current execution
+// and return zero. Check the status before publishing the result. Process
+// CPU time may legitimately be zero. These calls do not allocate or suspend.
 XRAY_API int64_t xrt_clock_realtime_nanos(uint32_t source_id);
 XRAY_API int64_t xrt_clock_process_cpu_nanos(uint32_t source_id);
 XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id);
@@ -326,7 +325,6 @@ XRT_NORETURN XRAY_API void xrt_typed_panic(uint32_t code, uint32_t source_id);
 XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32_t source_id);
 /* False when the range is out of bounds; the failure stays pending. */
 XRAY_API bool xrt_range_valid(int64_t start, int64_t end, int64_t length, uint32_t source_id);
-XRT_NORETURN XRAY_API void xrt_fixed_array_bounds(uint32_t source_id);
 XRT_NORETURN XRAY_API void xrt_null_unwrap(uint32_t source_id);
 /* The active execution must own its process. C exit flushes streams and
  * invokes atexit callbacks without unwinding the guest call stack. */

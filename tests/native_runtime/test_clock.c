@@ -47,12 +47,15 @@ const XrtSourceMap xrt_standalone_source_map = {points, 2, NULL, 0};
 typedef struct ClockCall { uint32_t kind, source; bool after; int64_t result, seconds; } ClockCall;
 static void invoke(void *opaque) {
     ClockCall *call = opaque;
+    int64_t result;
     switch (call->kind) {
-    case 1: call->result = xrt_clock_realtime_nanos(call->source); break;
-    case 2: call->result = xrt_clock_process_cpu_nanos(call->source); break;
-    case 4: call->result = xrt_clock_utc_offset_at(call->seconds, call->source); break;
-    default: call->result = xrt_clock_monotonic_nanos(call->source); break;
+    case 1: result = xrt_clock_realtime_nanos(call->source); break;
+    case 2: result = xrt_clock_process_cpu_nanos(call->source); break;
+    case 4: result = xrt_clock_utc_offset_at(call->seconds, call->source); break;
+    default: result = xrt_clock_monotonic_nanos(call->source); break;
     }
+    if (xrt_exec_current()->status != XRT_STATUS_OK) return;
+    call->result = result;
     call->after = true;
 }
 static void callback(void) { fputs("EXIT_CALLBACK\n", stderr); }
@@ -122,12 +125,14 @@ static bool source_time_path(const XrtSourceLocation *point) {
     return point && point->path_length >= sizeof(suffix)-1 &&
         !memcmp(point->path + point->path_length-(sizeof(suffix)-1),suffix,sizeof(suffix)-1);
 }
-static void source_failure(bool offset) {
-    SourceFixture source = source_fixture(offset ?
+static void source_failure(bool offset, bool handler, bool process_root) {
+    SourceFixture source = source_fixture(handler ? (offset ?
+        "import time\ntry { print(time.localOffsetAt(9223372036854775807)) } catch panic { print(99) }\n" :
+        "import time\ntry { print(time.nanos()) } catch panic { print(99) }\n") : (offset ?
         "import time\nprint(time.localOffsetAt(9223372036854775807))\nprint(99)\n" :
-        "import time\nprint(time.nanos())\nprint(99)\n");
+        "import time\nprint(time.nanos())\nprint(99)\n"));
     XrLirLowered lir = {0};
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, process_root};
     OK(xr_lir_lower_program_checked(&request, &lir, NULL));
     XrRbcProgram *program = NULL;
     XrRbcCompileDiagnostic diagnostic = {0};
@@ -198,7 +203,7 @@ int main(int argc, char **argv) {
         emit_offset_range(argv[2],(unsigned)(argv[3][0]-'0'));return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "offset")) {
-        embedded_offset(); source_failure(true);
+        embedded_offset(); source_failure(true, false, false); source_failure(true, true, true);
         puts("UTC offset exact timestamps, range termination, retired location and host retry passed");
         return 0;
     }
@@ -219,7 +224,8 @@ int main(int argc, char **argv) {
     XrtLocationOwner *owner = NULL; XrtExecutionFailure failure = {0};
     CHECK(xrt_locations_create(points, 2, &owner) == XRT_LOCATION_OK);
     CHECK(xrt_run_embedded(owner, &failure, nested_root, owner) == XRT_EXECUTION_COMPLETED);
-    source_failure(false);
+    source_failure(false, false, false);
+    source_failure(false, true, true);
     ClockCall call = {.kind=3, .source=2};
     CHECK(xrt_run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED);
     CHECK(call.after && call.result == 2000000);

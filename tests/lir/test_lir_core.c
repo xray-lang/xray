@@ -647,6 +647,54 @@ static void cleanup_closes_its_forwarded_endpoint(void) {
     }
 }
 
+static void cleanup_proves_each_forwarded_owner(void) {
+    const XrLirType types[] = {XR_LIR_STRING, XR_LIR_STRING, XR_LIR_I1};
+    for (uint32_t swap = 0; swap < 2; ++swap) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction owner = test_function(m, "owner", types, 3, XR_LIR_UNIT);
+        XrLirFunction cleanup = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="use", .name_length=3,
+            .parameters=types, .parameter_count=1, .result=XR_LIR_UNIT, .cleanup_owner=owner.id}, &cleanup));
+        OK(xr_lir_define_function(m, cleanup));
+        XrLirBlock entry = test_block(m, owner, NULL, 0);
+        XrLirBlock active = test_block(m, owner, types, 2);
+        XrLirBlock join = test_block(m, owner, types, 2);
+        XrLirBlock body = test_block(m, cleanup, NULL, 0);
+        OK(xr_lir_set_entry(m, owner, entry));
+        OK(xr_lir_set_entry(m, cleanup, body));
+        XrLirValue owners[2], moved[2], joined[2], choose;
+        OK(xr_lir_function_parameter(m, owner, 2, &choose));
+        for (uint32_t p = 0; p < 2; ++p) {
+            XrLirValue input;
+            OK(xr_lir_function_parameter(m, owner, p, &input));
+            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_RETAIN,
+                .type=XR_LIR_STRING, .operands=&input, .operand_count=1}, &owners[p]));
+            OK(xr_lir_block_parameter(m, active, p, &moved[p]));
+            OK(xr_lir_block_parameter(m, join, p, &joined[p]));
+        }
+        OK(xr_lir_internal_cleanup_block(m, entry, 0, cleanup.id, owners, 1));
+        test_branch(m, entry, active, owners, 2);
+        OK(xr_lir_internal_cleanup_block(m, active, cleanup.id, 0, NULL, 0));
+        XrLirValue other[2] = {moved[swap], moved[1 - swap]};
+        OK(xr_lir_set_terminator(m, active, &(XrLirInstruction){.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT,
+            .operands=&choose, .operand_count=1, .edges={{join,moved,2}, {join,other,2}}, .edge_count=2}));
+        OK(xr_lir_internal_cleanup_block(m, join, cleanup.id, 0, NULL, 0));
+        OK(xr_lir_emit_effect(m, join, &(XrLirInstruction){.op=XR_LIR_CALL, .type=XR_LIR_UNIT,
+            .callee=cleanup, .operands=joined, .operand_count=1}));
+        for (uint32_t p = 0; p < 2; ++p)
+            OK(xr_lir_emit_effect(m, join, &(XrLirInstruction){.op=XR_LIR_STRING_DROP,
+                .type=XR_LIR_UNIT, .operands=&joined[p], .operand_count=1}));
+        test_return(m, join, (XrLirValue){0});
+        test_return(m, body, (XrLirValue){0});
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
+        if (swap) CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "cleanup frontier"));
+        else CHECK(status == XR_LIR_OK);
+        xr_lir_module_destroy(m);
+    }
+}
+
 static void cleanup_proves_transitive_calls(void) {
     enum { STRAIGHT_LINE, RECURSIVE, CHECKPOINT, MASKED_CHECKPOINT };
     for (unsigned mode = STRAIGHT_LINE; mode <= MASKED_CHECKPOINT; ++mode) {
@@ -3371,6 +3419,121 @@ static void failure_edges(void) {
     }
 }
 
+/* A recovered entry binding starts empty on constructor failure. Once
+ * initialized it must retire once, whether the next write works or fails. */
+static void string_cell_failure_edges(void) {
+    enum { VALID, EARLY_DROP, MISSING_DROP, TWICE, VARIANTS };
+    for (unsigned variant = VALID; variant < VARIANTS; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType text = XR_LIR_STRING, status = XR_LIR_U8;
+        XrLirFunctionSpec spec = {.name="binding",.name_length=7,.parameters=&text,
+            .parameter_count=1,.result=XR_LIR_I64,.recovered=true};
+        XrLirFunction f = {0};
+        OK(xr_lir_declare_function(m, &spec, &f));
+        OK(xr_lir_define_function(m, f));
+        XrLirValue input, cell;
+        OK(xr_lir_function_parameter(m, f, 0, &input));
+        XrLirBlock entry = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, entry));
+        XrLirInstruction make = {.op=XR_LIR_CELL_NEW,.type=XR_LIR_STRING_CELL,.operands=&input,.operand_count=1};
+        OK(xr_lir_emit_value(m, entry, &make, &cell));
+        XrLirInstruction drop = {.op=XR_LIR_STRING_CELL_DROP,.type=XR_LIR_UNIT,.operands=&cell,.operand_count=1};
+        for (unsigned step = 0; step < 2; ++step) {
+            XrLirBlock normal = test_block(m, f, NULL, 0), failed = test_block(m, f, &status, 1);
+            if (step) {
+                XrLirValue pair[] = {cell, input};
+                XrLirInstruction write = {.op=XR_LIR_CELL_WRITE,.type=XR_LIR_UNIT,.operands=pair,.operand_count=2};
+                OK(xr_lir_emit_effect(m, entry, &write));
+            }
+            XrLirValue observed, delivered;
+            XrLirInstruction read = {.op=XR_LIR_FAIL_STATUS,.type=status};
+            OK(xr_lir_emit_value(m, entry, &read, &observed));
+            XrLirInstruction branch = {.op=XR_LIR_FAIL_BR,.type=XR_LIR_UNIT,.operands=&observed,.operand_count=1,
+                .edges={{.target=normal},{.target=failed}},.edge_count=2};
+            OK(xr_lir_set_terminator(m, entry, &branch));
+            OK(xr_lir_block_parameter(m, failed, 0, &delivered));
+            if (step ? variant != MISSING_DROP : variant == EARLY_DROP) OK(xr_lir_emit_effect(m, failed, &drop));
+            if (step && variant == TWICE) OK(xr_lir_emit_effect(m, failed, &drop));
+            XrLirInstruction leave = {.op=XR_LIR_FAIL_RETURN,.type=XR_LIR_UNIT,.operands=&delivered,.operand_count=1};
+            OK(xr_lir_set_terminator(m, failed, &leave));
+            entry = normal;
+        }
+        OK(xr_lir_emit_effect(m, entry, &drop));
+        test_return(m, entry, test_constant(m, entry, XR_LIR_I64, 0));
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus finished = xr_lir_module_finish(m, &diagnostic);
+        const char *expected = variant == MISSING_DROP ? "Managed Cell owner requires release on each failure exit" :
+            "Managed Cell use follows release or precedes initialization";
+        bool valid = variant == VALID ? finished == XR_LIR_OK :
+            finished == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, expected);
+        if (!valid) fprintf(stderr, "String Cell failure variant %u: %s\n", variant, diagnostic.message);
+        CHECK(valid);
+        xr_lir_module_destroy(m);
+    }
+}
+
+/* A lexical Cell may be constructed after an earlier split. Failure of
+ * construction cannot create an identity. A later failure passes an
+ * existing Cell after the implicit status, and leaves its active scope. */
+static void identity_cell_failure_edges(void) {
+    enum { VALID, EARLY_RELEASE, OPEN_SCOPE, RELEASE_TWICE, VARIANTS };
+    for (unsigned variant = VALID; variant < VARIANTS; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType identity = 0;
+        OK(xr_lir_cell_type(m, (XrLirCellType){XR_LIR_I64, 0}, &identity));
+        XrLirFunctionSpec spec = {.name="identity",.name_length=8,.result=XR_LIR_I64,.recovered=true};
+        XrLirFunction f = {0};
+        OK(xr_lir_declare_function(m, &spec, &f));
+        OK(xr_lir_define_function(m, f));
+        XrLirBlock first = test_block(m, f, NULL, 0), entry = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, first));
+        XrLirValue scope, cell, value = {0};
+        XrLirInstruction open = {.op=XR_LIR_FUNCTION_SCOPE_ENTER,.type=XR_LIR_FUNCTION_SCOPE};
+        OK(xr_lir_emit_value(m, first, &open, &scope));
+        XrLirInstruction jump = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edges={{.target=entry}},.edge_count=1};
+        OK(xr_lir_set_terminator(m, first, &jump));
+        XrLirValue input = test_constant(m, entry, XR_LIR_I64, 17);
+        XrLirInstruction make = {.op=XR_LIR_CELL_NEW,.type=identity,.operands=&input,.operand_count=1};
+        OK(xr_lir_emit_value(m, entry, &make, &cell));
+        XrLirInstruction close = {.op=XR_LIR_FUNCTION_SCOPE_LEAVE,.type=XR_LIR_UNIT,.operands=&scope,.operand_count=1};
+        for (uint32_t step = 0; step < 2; ++step) {
+            XrLirType types[] = {XR_LIR_U8, identity};
+            XrLirBlock normal = test_block(m, f, NULL, 0), failure = test_block(m, f, types, step + 1);
+            if (step) {
+                XrLirInstruction read = {.op=XR_LIR_CELL_READ,.type=XR_LIR_I64,.operands=&cell,.operand_count=1};
+                OK(xr_lir_emit_value(m, entry, &read, &value));
+            }
+            XrLirValue status, delivered, retired = cell;
+            XrLirInstruction observe = {.op=XR_LIR_FAIL_STATUS,.type=XR_LIR_U8};
+            OK(xr_lir_emit_value(m, entry, &observe, &status));
+            XrLirInstruction branch = {.op=XR_LIR_FAIL_BR,.type=XR_LIR_UNIT,.operands=&status,.operand_count=1,
+                .edges={{.target=normal},{failure,step ? &cell : NULL,step}},.edge_count=2};
+            OK(xr_lir_set_terminator(m, entry, &branch));
+            OK(xr_lir_block_parameter(m, failure, 0, &delivered));
+            if (step) OK(xr_lir_block_parameter(m, failure, 1, &retired));
+            XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&retired,.operand_count=1};
+            if (step || variant == EARLY_RELEASE) OK(xr_lir_emit_effect(m, failure, &drop));
+            if (step && variant == RELEASE_TWICE) OK(xr_lir_emit_effect(m, failure, &drop));
+            if (step || variant != OPEN_SCOPE) OK(xr_lir_emit_effect(m, failure, &close));
+            XrLirInstruction leave = {.op=XR_LIR_FAIL_RETURN,.type=XR_LIR_UNIT,.operands=&delivered,.operand_count=1};
+            OK(xr_lir_set_terminator(m, failure, &leave));
+            entry = normal;
+        }
+        OK(xr_lir_emit_effect(m, entry, &close));
+        test_return(m, entry, value);
+        XrLirDiagnostic d = {0};
+        XrLirStatus status = xr_lir_module_finish(m, &d);
+        const char *expected = variant == OPEN_SCOPE ? "function scope parent or selected-edge lifetime" :
+            "Cell use follows release or precedes ownership";
+        bool valid = variant == VALID ? status == XR_LIR_OK : status == XR_LIR_VERIFY_ERROR && strstr(d.message, expected);
+        if (!valid) fprintf(stderr, "identity Cell failure variant %u: %s\n", variant, d.message);
+        CHECK(valid);
+        xr_lir_module_destroy(m);
+    }
+}
+
 /* A function value that cannot fail is called without a failure edge. It may
  * be widened to a value that can fail, never narrowed, and a value that
  * claims it cannot fail must name a target that cannot. */
@@ -3544,6 +3707,8 @@ static void rooted_calls(void) {
 int main(void) {
     function_failure_facts();
     failure_edges();
+    string_cell_failure_edges();
+    identity_cell_failure_edges();
     rooted_calls();
     callable_failure_bit();
     failing_cleanup_escalates();
@@ -3599,6 +3764,7 @@ int main(void) {
     error_union_widening();
     cleanup_requires_a_registered_exit();
     cleanup_closes_its_forwarded_endpoint();
+    cleanup_proves_each_forwarded_owner();
     cleanup_proves_transitive_calls();
     cleanup_suffix_precedes_retirement();
     checked_pipe_call_preserves_its_failure();

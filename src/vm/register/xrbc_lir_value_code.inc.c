@@ -325,12 +325,7 @@ static bool rbc_lir_value_invoke(RbcLirCompiler *c,const XrLirInstructionView *i
         !rbc_lir_value_append(c,returned) ||
         (forwards && !rbc_lir_value_edge(c,i->edges[0],1,xr_lir_edge_parameter_offset(i,0),false)) ||
         !rbc_lir_jump(c,i->edges[0].target)) return false;
-    if (mark==SIZE_MAX) return true;
-    if (!xr_rbc_jump(&c->code[mark],mark,c->code_count,c->code_count+1))
-        return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"failure point exceeds jump encoding");
-    if (forwards && !rbc_lir_value_edge(c,failure,2,1,false)) return false;
-    c->dispatch_marks[failure.target]=c->code_count;
-    return rbc_lir_emit(c,XR_RBC_JMP,0,0,0,0);
+    return mark == SIZE_MAX || rbc_lir_dispatch_landing(c, mark, failure);
 }
 /* A Thread handle is read without suspending. A String or Array result
  * reaches its home through the same value step as an awaited one. */
@@ -470,6 +465,9 @@ static bool rbc_lir_string_binding_operation(RbcLirCompiler *c,uint32_t role,XrR
     else if (role==XR_LIR_STRING_OP_WRITE_REF) access->operation=XR_RBC_VALUE_BINDING_WRITE;
     else if (role==XR_LIR_STRING_OP_APPEND_CELL || role==XR_LIR_STRING_OP_APPEND_STATE || role==XR_LIR_STRING_OP_APPEND_REF) {
         access->operation=XR_RBC_VALUE_STRING_APPEND_BINDING;
+        /* The suffix and the destination can both be borrowed. Even a
+         * function without local owner slots prepares the backing family. */
+        c->value_code->string_binding_setup=true;
         access->index=rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_STRING_OPERATION,access->source);
         if (!access->index) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"String binding append lost its common event");
     } else return rbc_lir_fail(c,XR_RBC_COMPILE_UNSUPPORTED,"String operation has no fixed binding receiver");

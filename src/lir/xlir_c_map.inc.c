@@ -87,10 +87,7 @@ static uint32_t c_kept_map_read(LirC *c, const XrLirInstructionView *v) {
     return read && c->loop_reads.kind[read - 1] == XR_LIR_LOOP_READ_MAP_INDEX ? read : 0;
 }
 static uint32_t c_map_role(LirC *c, const XrLirInstructionView *v) {
-    XrLirIntrinsic entry;
-    return v->op == XR_LIR_CALL_INTRINSIC &&
-        xr_lir_intrinsic_view(c->request->module, v->intrinsic, &entry) == XR_LIR_OK &&
-        xr_lir_map_intrinsic_valid(c->request->module, &entry) ? entry.operation : 0;
+    return xr_lir_internal_map_role(c->request->module, v);
 }
 static bool c_map_point(LirC *c, const XrLirInstructionView *v) {
     return c_map_role(c, v) || v->op == XR_LIR_MAP_LITERAL_NEW || v->op == XR_LIR_MAP_RETAIN || v->op == XR_LIR_MAP_BORROW ||
@@ -101,6 +98,26 @@ static bool c_map_point(LirC *c, const XrLirInstructionView *v) {
             xr_lir_json_map_element(c->request->module, v->type) ||
             xr_lir_record_map_element(c->request->module, v->type))) ||
         (v->op == XR_LIR_CELL_WRITE && xr_lir_map_local_cell(c->request->module, c_value_type(c, v->operands[0])));
+}
+/* An operation that reports on the execution must not publish a
+ * Nullable tag, read a rejected row, or populate the loop cache on failure. */
+static void c_collection_pending(LirC *c) {
+    if (c->state_status) {
+        c->state_jumped = true;
+        c_format(c, "    if ((v%" PRIu32 " = (uint8_t)%s->status) != 0) goto xrl_state_failed%" PRIu32 ";\n",
+            c->state_status, c_exec(c), c->state_status);
+    } else if (!c->view.fast) c_status_leave(c, "    ");
+}
+/* A missing key is E0431 only if the lookup itself succeeded. */
+static void c_map_missing(LirC *c, uint32_t source) {
+    c_format(c, " { if (%s->status == XRT_STATUS_OK) (void)xrt_fail_typed(%s, 431, UINT32_C(%" PRIu32 "));\n",
+        c_exec(c), c_exec(c), source);
+    if (c->state_status) {
+        c->state_jumped = true;
+        c_format(c, "      v%" PRIu32 " = (uint8_t)%s->status; goto xrl_state_failed%" PRIu32 ";\n",
+            c->state_status, c_exec(c), c->state_status);
+    } else c_leave_pending(c, "      ");
+    c_text(c, "    }\n");
 }
 static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, uint32_t source) {
     if (role == XR_LIR_MAP_OP_NEW && xr_lir_json_map_element(c->request->module,v->type)) {
@@ -208,6 +225,7 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         c_value(c, v->operands[0]);
         c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_collection_pending(c);
         c_nullable_home_close(c, v->result);
         return;
     }
@@ -228,6 +246,7 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
             c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]); c_text(c, ", (const XrtStringBacking *)");
         c_value(c, v->operands[1]); c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_collection_pending(c);
         if (result->owner_count) {
             c_values_replace_begin(c, v->result, source); c_text(c, "row"); c_values_replace_end(c, source);
         } else {
@@ -263,9 +282,10 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
             if (role == XR_LIR_MAP_OP_GET) c_text(c,".payload");
         }
         c_format(c,", UINT32_C(%" PRIu32 "))",source);
-        if (role == XR_LIR_MAP_OP_INDEX)
-            c_format(c,") xrt_typed_panic(431, UINT32_C(%" PRIu32 "))",source);
-        c_text(c,";\n");
+        if (role == XR_LIR_MAP_OP_INDEX) {
+            c_text(c, ")");
+            c_map_missing(c, source);
+        } else c_text(c,";\n");
         return;
     }
     XrLirType receiver = v->operand_count ? c_value_type(c, v->operands[0]) : XR_LIR_TYPE_INVALID;
@@ -282,8 +302,10 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
             c_format(c, ", &v%" PRIu32 ".payload, UINT32_C(%" PRIu32 "));\n", v->result, source);
         else if (role == XR_LIR_MAP_OP_CONTAINS)
             c_format(c, ", &ignored, UINT32_C(%" PRIu32 "));\n    }\n", source);
-        else c_format(c, ", &v%" PRIu32 ", UINT32_C(%" PRIu32 "))) xrt_typed_panic(431, UINT32_C(%" PRIu32 "));\n",
-            v->result, source, source);
+        else {
+            c_format(c, ", &v%" PRIu32 ", UINT32_C(%" PRIu32 ")))", v->result, source);
+            c_map_missing(c, source);
+        }
         return;
     }
     uint32_t memo = c_kept_map_read(c, v);
@@ -297,7 +319,8 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         if (key && key->op == XR_LIR_STRING_LITERAL) c_values_literal_keeper(c, key, source);
         c_text(c, "    if (!xrt_map_lookup_i64(");
         c_value(c, v->operands[0]); c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
-        c_format(c, ", &v%" PRIu32 ")) xrt_typed_panic(431, UINT32_C(%" PRIu32 "));\n", v->result, source);
+        c_format(c, ", &v%" PRIu32 "))", v->result);
+        c_map_missing(c, source);
         c_format(c, "    xrl_mv%" PRIu32 " = v%" PRIu32 "; xrl_mm%" PRIu32 " = true;\n    }\n", memo - 1, v->result, memo - 1);
         return;
     }
@@ -312,7 +335,10 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         c_value(c, v->operands[0]); c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
         if (role == XR_LIR_MAP_OP_GET) c_format(c, ", &v%" PRIu32 ".payload);\n", v->result);
         else if (role == XR_LIR_MAP_OP_CONTAINS) c_text(c, ", &ignored);\n    }\n");
-        else c_format(c, ", &v%" PRIu32 ")) xrt_typed_panic(431, UINT32_C(%" PRIu32 "));\n", v->result, source);
+        else {
+            c_format(c, ", &v%" PRIu32 "))", v->result);
+            c_map_missing(c, source);
+        }
         return;
     }
     const XrLirHomeBinding *binding = &c->homes->bindings[v->operands[0]];
@@ -369,7 +395,7 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
             c_text(c, "XrtExternalOwner binding;\n    XrtManagedStatus status = xrt_module_external_owner(");
             c_value(c,v->operands[0]);
             c_text(c, ", 0, &binding);\n");
-            c_array_require(c,source);
+            c_binding_require(c,source);
         }
         c_text(c, "    xrt_native_map_json_update_place(");
         if (state) c_text(c, "(XrtPlace){.external=&binding, .nulls=XRT_PLACE_NONNULL}");
@@ -454,17 +480,18 @@ static void c_collection_binding_stage_copy(LirC *c,uint32_t receiver,uint32_t i
     if (c_value_type(c,receiver)==XR_LIR_STATE_REF) {
         c_state_check_value(c,receiver,source);
         c_text(c,"    { XrtManagedStatus status = xrt_module_external_owner("); c_value(c,receiver);
-        c_format(c,", 0, &xrl_array_binding%" PRIu32 ");\n",receiver); c_array_require(c,source); c_text(c,"    }\n");
+        c_format(c,", 0, &xrl_array_binding%" PRIu32 ");\n",receiver); c_binding_require(c,source); c_text(c,"    }\n");
     }
     c_text(c,"    { XrtManagedHeader *owner = "); c_value(c,input); c_text(c,";\n");
-    c_format(c,"      if (!xrt_managed_retain(owner)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, UINT32_C(%" PRIu32 "));\n",source);
+    c_text(c,"      XrtManagedStatus status = xrt_managed_retain(owner) ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;\n");
+    c_binding_require(c,source);
     c_text(c,"      *"); c_frame_owner(c,stage->first_owner); c_text(c," = owner;\n");
-    c_text(c,"      XrtManagedStatus status = xrt_place_move_replace(");
+    c_text(c,"      status = xrt_place_move_replace(");
     if (c_value_type(c,receiver)==XR_LIR_STATE_REF)
         c_format(c,"(XrtPlace){.external=&xrl_array_binding%" PRIu32 ",.nulls=XRT_PLACE_NONNULL}",receiver);
     else c_value(c,receiver);
     c_format(c,", (XrtPlace){.frame=xrl_frame,.slot=%zu,.nulls=XRT_PLACE_NONNULL}, NULL);\n",stage->first_owner);
-    c_frame_owner_clear(c,"      ",stage->first_owner); c_array_require(c,source); c_text(c,"    }\n");
+    c_frame_owner_clear(c,"      ",stage->first_owner); c_binding_require(c,source); c_text(c,"    }\n");
 }
 /* A landing Map's Cell is the caller's landing: binding the adopted owner,
  * releasing it, reading the Cell for the return and releasing the Cell all
@@ -493,7 +520,25 @@ static void c_json_map_literal_inputs(LirC *c, const XrLirInstructionView *v, Xr
         }
     }
 }
-static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+static void c_collection_state_borrow(LirC *c, const XrLirInstructionView *v,
+    const XrLirHomeBinding *binding, uint32_t source) {
+    /* Forming a reference caches a location. The place guard
+     * checks initialization when a read or mutation takes place. */
+    c_text(c, "    { XrtManagedStatus status = xrt_module_external_owner(");
+    c_value(c, binding->source);
+    c_format(c, ", 0, &xrl_array_binding%" PRIu32 ");\n", v->result);
+    c_binding_require(c, source);
+    c_format(c, "    v%" PRIu32 " = (XrtPlace){.external=&xrl_array_binding%" PRIu32
+        ", .nulls=XRT_PLACE_NONNULL}; }\n", v->result, v->result);
+}
+static void c_collection_retain(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    c_text(c, "    { XrtManagedHeader *owner = "); c_value(c, v->operands[0]);
+    c_text(c, ";\n      XrtManagedStatus status = xrt_managed_retain(owner) ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;\n");
+    c_binding_require(c, source);
+    c_frame_home_store(c, c->homes->values[v->result].first_owner);
+    c_text(c, "owner); }\n");
+}
+static void c_map_operation(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (c->status != XR_LIR_C_OK) return;
     if (c_map_landing_round_trip(c, v)) return;
     if (v->op == XR_LIR_MAP_LITERAL_NEW) {
@@ -566,17 +611,19 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
     if (v->op == XR_LIR_MAP_REF_WRITE && c->homes->bindings[v->operands[0]].kind == XR_LIR_HOME_BINDING_CELL_PAYLOAD_BORROW) {
         const XrLirHomeBinding *binding = &c->homes->bindings[v->operands[0]];
         c_text(c,"    xrt_native_cell_map_write("); c_value(c,binding->source); c_text(c,", ");
-        c_value(c,v->operands[1]); c_format(c,", UINT32_C(%" PRIu32 "));\n",source); return;
+        c_value(c,v->operands[1]); c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
+        c_collection_pending(c);
+        return;
     }
     bool forwarded_drop=(v->op==XR_LIR_MAP_DROP || v->op==XR_LIR_MAP_CELL_DROP) && c_binding_forward_drop(c,v);
     if (!forwarded_drop && v->op!=XR_LIR_MAP_BORROW) c_values_ensure(c, source);
     if (v->op == XR_LIR_MAP_BORROW) {
         const XrLirHomeBinding *binding = &c->homes->bindings[v->result];
         if (binding->kind == XR_LIR_HOME_BINDING_STATE_BORROW) {
-            c_state_place_borrow(c, v->result, binding->source, source);
+            c_collection_state_borrow(c, v, binding, source);
         } else { c_format(c, "    v%" PRIu32 " = ", v->result); c_value(c, binding->source); c_text(c, ";\n"); }
     } else if (v->op == XR_LIR_MAP_RETAIN) {
-        c_text(c, "    { XrtManagedHeader *owner = "); c_value(c, v->operands[0]); c_array_copy_end(c, v->result, source);
+        c_collection_retain(c, v, source);
     } else if (v->op == XR_LIR_MAP_DROP || v->op == XR_LIR_MAP_CELL_DROP) {
         size_t slot = v->op == XR_LIR_MAP_DROP ? c->homes->values[v->operands[0]].first_owner : c->homes->bindings[v->operands[0]].first_owner;
         c_frame_owner_clear(c, "    ", slot);
@@ -591,8 +638,17 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         c_text(c, ", ");
         if (read) c_value(c, v->operands[0]);
         else c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}", home->first_owner);
-        c_text(c, ", NULL);\n"); c_array_require(c, source); c_text(c, "    }\n");
+        c_text(c, ", NULL);\n"); c_binding_require(c, source); c_text(c, "    }\n");
         if (forwarded_copy) c_text(c,"    }\n");
     }
     if (forwarded_drop) c_text(c,"    }\n");
+}
+
+static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    c_state_begin(c, c_failure_status(c));
+    c_map_operation(c, v, source);
+    if (v->op == XR_LIR_MAP_LITERAL_NEW || (v->op == XR_LIR_CALL_INTRINSIC &&
+            c_map_role(c, v) != XR_LIR_MAP_OP_LEN))
+        c_collection_pending(c);
+    c_state_end(c);
 }

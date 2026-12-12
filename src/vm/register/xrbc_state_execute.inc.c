@@ -33,10 +33,6 @@ static XR_AINLINE XrtModuleAccess *rbc_published_slot(XrtModuleAccess *accesses,
     if (!access->reference) xrt_module_require(xrt_module_access(state, slot, access), source);
     return access;
 }
-static XR_AINLINE void xr_rbc_state_ready(const XrtModuleAccess *access, uint32_t source) {
-    if (!xrt_module_reference_ready(access->reference))
-        xrt_module_uninitialized(source);
-}
 
 /* Exact-width objects also make these transfers independent of host byte
  * order. A signed narrow load extends its value into the register lane. */

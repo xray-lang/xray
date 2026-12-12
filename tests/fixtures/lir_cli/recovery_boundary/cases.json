@@ -1,8 +1,53 @@
 {
+  "captured_owners": {
+    "exit": 0,
+    "stdout": "zero\n1 one!\none! 0\ncaught 420\nsome\n10\n3 two!\ntwo! 2\n1 outer\ninner 420\nouter 0\n10\n3 outer\nouter 2\n",
+    "stderr": ""
+  },
+  "captured_scalar": {
+    "exit": 0,
+    "stdout": "last 42 42\ncaught 420 42\n10\nlast 84 42\n84\nread 505\nwrite 505\n7\n",
+    "stderr": ""
+  },
+  "captured_double": {
+    "exit": 70,
+    "stdout": "",
+    "stderr": "[Fatal Cleanup] E0420: division by zero\n[Prior Panic] E0420: division by zero\n"
+  },
+  "slice_unwind": {
+    "exit": 0,
+    "stdout": "read cleanup\n430 45\n45\nread cleanup\n24\n22\n",
+    "stderr": ""
+  },
+  "slice_mut_bytes": {
+    "exit": 0,
+    "stdout": "write 430\nread 430\n15 2\n97 3\n",
+    "stderr": ""
+  },
+  "invoke_binding": {
+    "exit": 0,
+    "stdout": "cleanup\n446 45 entered\n45 entered\nbusiness entered\ncleanup\n22 entered\ncleanup\n420 45 entered\n45 entered\ncleanup\n420 45 entered\n45 entered\n42\ncleanup\n22 entered\n42\ncleanup\n22 entered\n",
+    "stderr": ""
+  },
   "outside_no_defer": {
     "exit": 1,
     "stdout": "before\nafter\ncalculate cleanup\n42\nbefore\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "class_adopt": {
+    "exit": 0,
+    "stdout": "41\ncaught 420\n82\n",
+    "stderr": ""
+  },
+  "host_optional": {
+    "exit": 0,
+    "stdout": "absent\n",
+    "stderr": ""
+  },
+  "slice_task_frame": {
+    "exit": 0,
+    "stdout": "42\ncaught 430\ncaught 420\n21\n22\n",
+    "stderr": ""
   },
   "inside_runs_defer": {
     "exit": 0,
@@ -112,10 +157,30 @@
     "stdout": "",
     "stderr": "[Fatal Cleanup] E0420: division by zero\n[Prior Panic] E0420: division by zero\n"
   },
+  "await_discard": {
+    "exit": 0,
+    "stdout": "live 1\ncleanup\ncleanup\ncaught 420\n",
+    "stderr": ""
+  },
+  "invoke_cleanup": {
+    "exit": 0,
+    "stdout": "42\nvalue 42\nreturned\ncleanup\n-42\nbusiness\nreturned\ncleanup\ncleanup\ncaught 420\n",
+    "stderr": ""
+  },
+  "assert_cleanup": {
+    "exit": 0,
+    "stdout": "42\nreturned\ninner\nouter\ninner\nouter\ncaught 446\n",
+    "stderr": ""
+  },
   "fast_outside_handler": {
     "exit": 1,
     "stdout": "caught\n-1\n2\n55\n",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "array_state": {
+    "exit": 0,
+    "stdout": "early 505\n1 true\n8\nbounds 430\n1 true\n",
+    "stderr": ""
   },
   "warm_main": {
     "exit": 1,
@@ -125,6 +190,96 @@
   "state_string": {
     "exit": 0,
     "stdout": "read 505\nwrite 505\nready\nupdated\n",
+    "stderr": ""
+  },
+  "array_temporary_cell": {
+    "exit": 0,
+    "stdout": "set 430\nfalse true\n",
+    "stderr": ""
+  },
+  "set_state": {
+    "exit": 0,
+    "stdout": "add 505\nlen 505\n2\ntrue false\ntrue 1\nSet([2])\n0\n",
+    "stderr": ""
+  },
+  "map_transfer": {
+    "exit": 0,
+    "stdout": "42 null 42\n126\nmissing 431\n",
+    "stderr": ""
+  },
+  "map_ref": {
+    "exit": 0,
+    "stdout": "write 505\n1 2 3\n",
+    "stderr": ""
+  },
+  "map_defer": {
+    "exit": 0,
+    "stdout": "cleanup\nabsent 431\n2\ncleanup\n",
+    "stderr": ""
+  },
+  "map_outside": {
+    "exit": 1,
+    "stdout": "caught 431\nready\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_local": {
+    "exit": 0,
+    "stdout": "duplicate 434\ncaught 431 1 2\n2 1 1\n2\n2 1 1\n",
+    "stderr": ""
+  },
+  "map_scalar": {
+    "exit": 0,
+    "stdout": "string 431\nfloat 431\nbool 431\nowned\n2.5\ntrue\n",
+    "stderr": ""
+  },
+  "map_state": {
+    "exit": 0,
+    "stdout": "set 505\nget 505\n2\nabsent 431 2\n",
+    "stderr": ""
+  },
+  "map_json": {
+    "exit": 0,
+    "stdout": "json 431\ntrue\n",
+    "stderr": ""
+  },
+  "map_record": {
+    "exit": 0,
+    "stdout": "record 431\n持有\n",
+    "stderr": ""
+  },
+  "string_append": {
+    "exit": 0,
+    "stdout": "append 505\nready! ready!?\nready!\nlocal local++\n",
+    "stderr": ""
+  },
+  "string_append_outside": {
+    "exit": 1,
+    "stdout": "caught 505\n",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "string_cell": {
+    "exit": 0,
+    "stdout": "caught 420 entry!\nentry!\n3\nentry!ok\nbefore 420\n3\n3\nlate!ok\npromoted 445 start+\nstart+\n",
+    "stderr": ""
+  },
+  "string_state_ref": {
+    "exit": 0,
+    "stdout": "append 505\nread 505\nready!\nupdated\n",
+    "stderr": ""
+  },
+  "array_size": {
+    "exit": 0,
+    "stdout": "capacity 422\nrepeat 422\nreserve 422 7\n7\n0\n3\n1\n7\n",
+    "stderr": ""
+  },
+  "numeric_bounds": {
+    "exit": 0,
+    "stdout": "get 430\nconvert 422\n98\n3\n",
+    "stderr": ""
+  },
+  "array_inline": {
+    "exit": 0,
+    "stdout": "get 430\nset 430\noriginal original\noriginal\nwritten original\n",
     "stderr": ""
   },
   "fast_twin": {

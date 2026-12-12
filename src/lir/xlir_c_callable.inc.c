@@ -791,12 +791,17 @@ static void c_guarded_unit_release(LirC *c, const XrLirInstructionView *v, uint3
     if (v->result) c_text(c, cleanup.op == XR_LIR_CLEANUP_CLASS_READ_RELEASE ? ", true" : ", false");
 }
 
+static void c_state_begin(LirC *, uint32_t);
+static void c_state_uninitialized(LirC *, uint32_t);
+static void c_state_end(LirC *);
 static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (c_i64_ref_point(c,v)) {
         uint32_t reference = v->operands[0];
+        c_state_begin(c, c_failure_status(c));
         c_text(c,"    { XrlI64Ref ref = "); c_value(c,reference); c_text(c,";\n");
-        c_format(c,"    if (ref.module && !xrt_module_reference_ready(ref.module))\n"
-            "        xrt_module_uninitialized(UINT32_C(%" PRIu32 "));\n",source);
+        c_text(c,"    if (ref.module && !xrt_module_reference_ready(ref.module))\n");
+        c_state_uninitialized(c, source);
+        c_state_end(c);
         if (v->op == XR_LIR_CELL_READ) c_format(c,"    v%" PRIu32 " = *ref.address;\n",v->result);
         else {
             c_text(c,"    *ref.address = "); c_value(c,v->operands[1]); c_text(c,";\n");

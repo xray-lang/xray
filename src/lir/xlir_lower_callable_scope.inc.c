@@ -104,7 +104,17 @@ static bool lower_lexical_index(LowerFunction *f) {
         if (event->position == XIR_LEXICAL_BLOCK_ENTRY) head = &lexical->entries[event->block];
         else if (event->position == XIR_LEXICAL_BEFORE) head = &lexical->before[event->instruction];
         else if (event->position == XIR_LEXICAL_AFTER) head = &lexical->after[event->instruction];
-        else if (event->kind == XIR_LEXICAL_PANIC && event->target == UINT32_MAX) continue;
+        else if (event->kind == XIR_LEXICAL_PANIC) {
+            if (event->target == UINT32_MAX) continue;
+            uint32_t handler = lower_recovery_handler(f->owner, f->source, event->block);
+            if (!handler) continue;
+            uint32_t target = event->target + 1;
+            if (event->target_frontier != f->source->blocks[handler].frontier ||
+                (lexical->incoming[handler] != UINT32_MAX && lexical->incoming[handler] != target))
+                return lower_unsupported(f->owner, "panic edges disagree on a handler's lexical extent");
+            lexical->incoming[handler] = target;
+            continue;
+        }
         else if (lower_lexical_invoke_panic(f->source, event)) continue;
         else return lower_unsupported(f->owner, "owned function extent on an unsupported outcome");
         lexical->next[n - 1] = *head;
@@ -205,10 +215,15 @@ static bool lower_lexical_leave(LowerFunction *f, uint32_t b, XrLirValue *protec
 }
 /* Only the synthetic failure terminates here. Keep the lexical stack intact
  * for normal fallthrough while retiring its bindings on the abrupt edge. */
-static bool lower_lexical_unwind(LowerFunction *f, XrLirBlock failure) {
-    for (uint32_t scope = f->lexical.current; scope; scope = f->lexical.parents[scope])
+static bool lower_lexical_unwind_to(LowerFunction *f, XrLirBlock failure, uint32_t from, uint32_t target) {
+    if (!lower_lexical_contains(&f->lexical, target, from))
+        return lower_unsupported(f->owner, "failure crosses an unrelated lexical extent");
+    for (uint32_t scope = from; scope != target; scope = f->lexical.parents[scope])
         if (!lower_lexical_leave_at(f, failure, scope, NULL)) return false;
     return true;
+}
+static bool lower_lexical_unwind(LowerFunction *f, XrLirBlock failure) {
+    return lower_lexical_unwind_to(f, failure, f->lexical.current, 0);
 }
 static bool lower_lexical_bind(LowerFunction *f, uint32_t b, const XirLexicalEvent *event) {
     LowerLexical *lexical = &f->lexical;
@@ -231,6 +246,7 @@ static bool lower_lexical_bind(LowerFunction *f, uint32_t b, const XirLexicalEve
         lower_type(f->owner, local ? binding->logical : binding->physical),
         .operands=operands, .operand_count=2, .bits=binding->order, .source=lower_source(f->owner)};
     if (!lower_build(f->owner, xr_lir_emit_value(f->owner->module, f->blocks[b], &bind, &retained))) return false;
+    if (cell && !lower_fail_runtime(f, b)) return false;
     if (local) { f->current[state] = retained; return true; }
     uint32_t previous = lexical->value_scopes[event->value];
     /* A borrowed formal or a wider binding remains the canonical SSA carrier.

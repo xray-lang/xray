@@ -1,4 +1,14 @@
 {
+  "recovered_assert": {
+    "exit": 0,
+    "stdout": "446 128\n192\nA\n65\ncleanup\nvalue! 446 66\n65 value!\nA\ncleanup\n65 value\n",
+    "stderr": ""
+  },
+  "recovered_decode": {
+    "exit": 0,
+    "stdout": "invalid\nA\n",
+    "stderr": ""
+  },
   "narrowed_slice_rebind": {
     "source_error": ":4:28: error: borrowed range requires a stable array owner after narrowing; read into a const binding first"
   },
@@ -49,8 +59,7 @@
   "live_window_across_suspend": {
     "exit": 0,
     "stdout": "A\u0000é\n",
-    "stderr": "",
-    "native_lowering_error": ":0:0: task continuation with managed or borrowed local storage"
+    "stderr": ""
   },
   "ws_message": {
     "stdlib_class": [

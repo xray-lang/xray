@@ -6,4 +6,5 @@ fn example(count: i64) {
     print(await saved)
     print(await saved)
 }
+example(1)
 example(3)

@@ -158,11 +158,12 @@ XRAY_API bool xrt_module_reference_ready(const XrtModuleRef *reference) {
 static bool module_frozen_slot(const XrtModuleRef *reference) {
     return reference->required_flags == SLOT_PUBLISHED && !module_slot_mutable(reference->state, reference->slot);
 }
-/* Both backends check readiness before lending a binding, and compiled code
- * never moves from a State member or replaces an immutable one. */
+/* A String reference can be passed before a member's initializer runs.
+ * Check readiness at the actual access, before any owner is read or edited. */
 static XrtManagedStatus module_binding_guard(void *context, XrtPlaceAction action) {
     const XrtModuleRef *reference = context;
-    XRT_PROVEN(xrt_module_reference_ready(reference) && action != XRT_PLACE_MOVE_FROM &&
+    if (!xrt_module_reference_ready(reference)) return XRT_MANAGED_UNINITIALIZED;
+    XRT_PROVEN(action != XRT_PLACE_MOVE_FROM &&
         (action != XRT_PLACE_REPLACE ||
          (reference->state->layout->view.slots[reference->slot].flags & XRT_MODULE_SLOT_MUTABLE)),
         "a lent State binding is ready and compiled actions respect its mutability");

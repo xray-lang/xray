@@ -142,9 +142,12 @@ static const XrLirHomeWorkspace *c_string_binding_workspace(LirC *c, uint32_t va
 }
 /* Local and reference bindings share these transfers with State, but do
  * not require a module layout or its header. */
-static void c_string_binding_require(LirC *c, uint32_t source) {
+static void c_binding_require(LirC *c, uint32_t source) {
     if (!c->state_status) {
-        c_array_require(c, source);
+        c_format(c, "    if (status != XRT_MANAGED_OK) { (void)xrt_fail_managed(%s, status, UINT32_C(%" PRIu32 "));\n",
+            c_exec(c), source);
+        c_leave_pending(c, "        ");
+        c_text(c, "    }\n");
         return;
     }
     c->state_jumped = true;
@@ -159,7 +162,9 @@ static void c_string_binding_cache(LirC *c, uint32_t value, uint32_t source) {
         c_value_type(c,binding->source) != XR_LIR_STATE_REF) {
         c_error(c,XR_LIR_C_INVALID_LIR,"String State binding lost its actual reference"); return;
     }
-    c_state_check_value(c,binding->source,source);
+    /* A ref names the location even before the member is initialized. The
+     * external owner's guard checks readiness when the callee uses it. */
+    if (value == binding->source) c_state_check_value(c,binding->source,source);
     c_state_require(c);
     c_text(c,"xrt_module_external_owner("); c_value(c,binding->source);
     c_format(c,", 0, &xrl_array_binding%" PRIu32 ")",value);
@@ -187,7 +192,7 @@ static void c_string_binding_copy(LirC *c, uint32_t binding_value, uint32_t stri
     if (stage) {
         c_text(c,"    { XrtManagedHeader *owner = "); c_value(c,string_value); c_text(c,";\n");
         c_text(c,"      XrtManagedStatus status = xrt_managed_retain(owner) ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;\n");
-        c_string_binding_require(c,source);
+        c_binding_require(c,source);
         c_text(c,"      xrt_managed_home_store("); c_frame_owner(c,stage->first_owner); c_text(c,", owner); }\n");
     }
     c_text(c,stage ? "    { XrtManagedStatus status = xrt_place_move_replace(" :
@@ -204,7 +209,7 @@ static void c_string_binding_copy(LirC *c, uint32_t binding_value, uint32_t stri
         c_frame_owner_clear(c,"        ",stage->first_owner);
         c_text(c,"    }\n");
     }
-    c_string_binding_require(c,source);
+    c_binding_require(c,source);
     c_text(c,"    }\n");
 }
 static void c_string_binding_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -246,11 +251,22 @@ static void c_string_binding_instruction(LirC *c, const XrLirInstructionView *v,
     if (!right || right->type != binding->type || event->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_BORROW) {
         c_error(c,XR_LIR_C_INVALID_LIR,"String append lost its nonconsuming binding and suffix"); return;
     }
-    c_values_ensure(c,source);
+    /* A borrowed suffix and an external binding can leave the function
+     * with no local owner slots. Prepare the backing family without a Frame. */
+    if (c->homes->owned_frame_needed) c_values_ensure(c, source);
+    else {
+        c_format(c, "    if (xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "))) {\n", source);
+        c_leave_pending(c, "        ");
+        c_text(c, "    }\n");
+    }
+    c_state_begin(c, c_failure_status(c));
     c_string_binding_cache(c,binding_value,source);
-    c_text(c,"    xrt_native_string_append_place("); c_string_binding_place(c,binding_value);
+    c_text(c,"    { XrtManagedStatus status = xrt_native_string_append_place("); c_string_binding_place(c,binding_value);
     c_text(c,", (const XrtStringBacking *)"); c_value(c,target);
     c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
+    c_binding_require(c,source);
+    c_text(c,"    }\n");
+    c_state_end(c);
 }
 static void c_string_library(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (xr_lir_string_role(c->request->module, v) != XR_LIR_STRING_OP_APPEND_OWNED ||
@@ -272,10 +288,14 @@ static void c_string_library(LirC *c, const XrLirInstructionView *v, uint32_t so
     /* Frame setup precedes the suffix borrow. The runtime consumes the left
      * owner and publishes the complete result under one registered guard. */
     c_values_ensure(c, source);
-    c_format(c, "    xrt_native_string_append_owned(xrl_frame, &(const XrtStringAppendOwned){.source_slot=%zu,\n",
+    c_state_begin(c, c_failure_status(c));
+    c_format(c, "    { XrtManagedStatus status = xrt_native_string_append_owned(xrl_frame, &(const XrtStringAppendOwned){.source_slot=%zu,\n",
         left->first_owner);
     c_format(c, "        .result_slot=%zu, .suffix=(const XrtStringBacking *)", result->first_owner);
     c_value(c, v->operands[1]);
     c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
+    c_binding_require(c,source);
+    c_text(c,"    }\n");
+    c_state_end(c);
 }
 

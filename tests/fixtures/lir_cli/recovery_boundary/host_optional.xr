@@ -1,0 +1,9 @@
+import os
+
+fn query(name: string) {
+    const result = os.getenv(name)
+    if (result == null) { print("absent") }
+    else { print("present") }
+}
+
+try { query("XRAY_BAD_KEY\0MORE") } catch panic { print("unexpected") }

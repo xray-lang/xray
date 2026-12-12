@@ -1,0 +1,34 @@
+import time
+enum Failure { Bad, Worse }
+
+fn work(n: i64) throws(Failure) -> string {
+    time.sleep(1)
+    if (n < 0) { throw Failure.Worse }
+    return "value ${42 / n}"
+}
+
+fn grouped(n: i64) throws(Failure) {
+    scope { go work(n) }
+    print("joined")
+}
+
+fn run(n: i64) {
+    defer { print("cleanup") }
+    const message = "live ${n}"
+    const a = go grouped(n)
+    try { await a } catch (e: Failure) {
+        match (e) {
+            Failure.Bad => print("bad"),
+            Failure.Worse => print("worse"),
+        }
+    }
+    print(message)
+}
+
+fn main() {
+    try { run(1) } catch panic { print("unexpected") }
+    try { run(-1) } catch panic { print("unexpected") }
+    try { run(0) } catch panic (p) { print("caught", p.code) }
+}
+
+main()

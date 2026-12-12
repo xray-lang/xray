@@ -1,0 +1,32 @@
+enum Failure { Bad, Worse }
+
+fn work(n: i64) throws(Failure) -> i64 {
+    if (n == 0) { return 42 / n }
+    if (n < 0) { throw Failure.Worse }
+    return 42 / (n - 1)
+}
+
+fn value(n: i64) -> i64 { return n }
+
+fn run(n: i64) {
+    defer { print("cleanup") }
+    const t = go value(n)
+    print(await t)
+    const message = "live ${n}"
+    try { print(work(n)) } catch (e: Failure) {
+        match (e) {
+            Failure.Bad => print("bad"),
+            Failure.Worse => print("worse"),
+        }
+    }
+    print(message)
+}
+
+fn main() {
+    try { run(2) } catch panic { print("unexpected") }
+    try { run(-1) } catch panic { print("unexpected") }
+    try { run(1) } catch panic (p) { print("caught", p.code) }
+    try { run(0) } catch panic (p) { print("caught", p.code) }
+}
+
+main()

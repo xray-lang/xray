@@ -286,9 +286,10 @@ XR_RBC_CASE(RUNE_IS_WHITESPACE) {
 }
 XR_RBC_CASE(FTOI) {
     uint64_t source = XR_RBC_REG(XR_RBC_B());
-    int64_t result = xrt_f64_to_i64_status(xrt_exec_current(), source,
-        function->source_ids ? function->source_ids[pc - 1] : 0);
-    if (XR_UNLIKELY(xrt_exec_current()->status != XRT_STATUS_OK)) return rbc_failure_pending;
+    int64_t result;
+    XrtStatus status = xrt_f64_to_i64(xrt_exec_current(), source,
+        function->source_ids ? function->source_ids[pc - 1] : 0, &result);
+    if (XR_UNLIKELY(status != XRT_STATUS_OK)) return rbc_failure_pending;
     XR_RBC_REG(XR_RBC_A()) = (uint64_t) result;
     XR_RBC_NEXT();
 }
@@ -1044,11 +1045,18 @@ XR_RBC_CASE(CALLN) {
         return XR_RBC_INVALID;
     switch (kind) {
     case XR_RBC_NATIVE_CLOCK_REALTIME:
-        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_clock_realtime_nanos((uint32_t)id); break;
     case XR_RBC_NATIVE_CLOCK_CPU:
-        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_clock_process_cpu_nanos((uint32_t)id); break;
     case XR_RBC_NATIVE_CLOCK_MONOTONIC:
-        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_clock_monotonic_nanos((uint32_t)id); break;
+    case XR_RBC_NATIVE_UTC_OFFSET_AT: {
+        uint32_t site = (uint32_t)id;
+        int64_t result = kind == XR_RBC_NATIVE_CLOCK_REALTIME ? xrt_clock_realtime_nanos(site) :
+            kind == XR_RBC_NATIVE_CLOCK_CPU ? xrt_clock_process_cpu_nanos(site) :
+            kind == XR_RBC_NATIVE_CLOCK_MONOTONIC ? xrt_clock_monotonic_nanos(site) :
+            xrt_clock_utc_offset_at(xr_rbc_signed(XR_RBC_REG(XR_RBC_A() + 1)), site);
+        if (XR_UNLIKELY(xrt_exec_current()->status != XRT_STATUS_OK)) return rbc_failure_pending;
+        XR_RBC_REG(XR_RBC_A()) = (uint64_t)result;
+        break;
+    }
     case XR_RBC_NATIVE_SYS_THREAD_YIELD:
         xrt_sys_thread_yield((uint32_t)id); break;
     case XR_RBC_NATIVE_OS_CPU_COUNT:
@@ -1071,8 +1079,6 @@ XR_RBC_CASE(CALLN) {
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_runtime_live_objects((uint32_t)id); break;
     case XR_RBC_NATIVE_RUNTIME_SHARED_BYTES:
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_runtime_shared_bytes((uint32_t)id); break;
-    case XR_RBC_NATIVE_UTC_OFFSET_AT:
-        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_clock_utc_offset_at(xr_rbc_signed(XR_RBC_REG(XR_RBC_A() + 1)), (uint32_t)id); break;
 #define XR_MATH_RBC_INVOKE_1(name, base) \
     xrt_f64_##name(xr_rbc_float(XR_RBC_REG((base) + 1)), (uint32_t)id)
 #define XR_MATH_RBC_INVOKE_2(name, base) \

@@ -64,7 +64,6 @@ static XrtManagedHeader *map_literal_deliver(XrtManagedStatus status, XrtManaged
     XrtExec *exec = xrt_exec_current();
     if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
     else if (message) (void)xrt_fail_message_take(exec, &message, 434, source_id);
-    xrt_exec_bridge(exec);
     return made;
 }
 static XrtManagedHeader *native_scalar_map_literal_create(const XrtMapLiteral *literal,
@@ -135,7 +134,7 @@ static XrtManagedHeader *native_map_from_arrays(const XrtManagedHeader *keys, co
     if (values_held) xrt_managed_drop(value_pin);
     if (keys_held) xrt_managed_drop(key_pin);
     xrt_managed_ops_drop(ops);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    native_status_failure(status, source_id);
     return made;
 }
 
@@ -158,7 +157,8 @@ XRAY_API XrtManagedHeader *xrt_native_map_string_literal_create(
     size_t capacity = 0;
     XrtManagedStatus status = xrt_map_string_literal_inputs_retain(literal, inputs, &capacity);
     if (status != XRT_MANAGED_OK) {
-        xrt_native_managed_failure(status, source_id);
+        native_status_failure(status, source_id);
+        return NULL;
     }
     XrtBillingOwner *billing = NULL;
     XrtManagedOps *ops = NULL;
@@ -181,7 +181,7 @@ XRAY_API XrtManagedHeader *xrt_native_map_string_get(const XrtManagedHeader *map
     bool found = false;
     XrtManagedHeader *made = NULL;
     XrtManagedStatus status = xrt_map_string_get((const XrtMapBacking *)map, key, &found, &made);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    native_status_failure(status, source_id);
     return made;
 }
 
@@ -190,8 +190,8 @@ XRAY_API XrtManagedHeader *xrt_native_map_string_index(const XrtManagedHeader *m
     bool found = false;
     XrtManagedHeader *made = NULL;
     XrtManagedStatus status = xrt_map_string_get((const XrtMapBacking *)map, key, &found, &made);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    if (!found) xrt_typed_panic(431, source);
+    native_status_failure(status, source);
+    if (status == XRT_MANAGED_OK && !found) (void)xrt_fail_typed(xrt_exec_current(), 431, source);
     return made;
 }
 
@@ -264,7 +264,7 @@ XRAY_API bool xrt_native_map_json_lookup(const XrtValueImage *image, uint32_t ty
     bool found = false;
     if (status == XRT_MANAGED_OK)
         status = xrt_map_json_get((const XrtMapBacking *)map, binding.element, key, value, &found);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    native_status_failure(status, source);
     return found;
 }
 
@@ -281,14 +281,14 @@ XRAY_API XrtManagedHeader *xrt_native_map_json_key_at(const XrtValueImage *image
     uint32_t type, const XrtManagedHeader *map, int64_t ordinal, uint32_t source) {
     XrtManagedHeader *key = NULL;
     XrtManagedStatus status = native_json_map_at(image, type, map, ordinal, &key, NULL);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    native_status_failure(status, source);
     return key;
 }
 
 XRAY_API void xrt_native_map_json_value_at(const XrtValueImage *image, uint32_t type,
     const XrtManagedHeader *map, int64_t ordinal, void *value, uint32_t source) {
     XrtManagedStatus status = native_json_map_at(image, type, map, ordinal, NULL, value);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    native_status_failure(status, source);
 }
 
 XRAY_API void xrt_native_map_json_update_place(XrtPlace place,
@@ -297,7 +297,7 @@ XRAY_API void xrt_native_map_json_update_place(XrtPlace place,
     NativeJsonMapResolve call = {input->image,input->type};
     const XrtMapJsonUpdate update = {native_json_map_resolve,&call,input->operation,input->key,input->scalar};
     XrtManagedStatus status = xrt_map_json_update_place(place,&update,removed);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    native_status_failure(status, source);
 }
 
 typedef struct NativeRecordMap {
@@ -358,8 +358,8 @@ XRAY_API const void *xrt_native_map_record_index(const XrtValueImage *image, uin
     XrtManagedStatus status = native_record_map_binding(&address, false, &binding);
     const void *row = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_map_record_at((const XrtMapBacking *)map, binding.element, key, &row);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    if (!row) xrt_typed_panic(431, source);
+    native_status_failure(status, source);
+    if (status == XRT_MANAGED_OK && !row) (void)xrt_fail_typed(xrt_exec_current(), 431, source);
     return row;
 }
 XRAY_API void xrt_native_map_record_set(XrtPlace place,
@@ -368,5 +368,5 @@ XRAY_API void xrt_native_map_record_set(XrtPlace place,
     XrtBoundRecordMap binding = {0};
     XrtManagedStatus status = native_record_map_binding(&address, false, &binding);
     if (status == XRT_MANAGED_OK) status = xrt_map_record_set_value(place, &binding, key, row);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    native_status_failure(status, source);
 }

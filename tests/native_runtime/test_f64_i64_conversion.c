@@ -110,7 +110,7 @@ static void rbc_result(XrRbcProgram *program,uint64_t input,uint64_t expected,bo
 typedef struct NativeInteger { uint64_t input; int64_t output; bool after; } NativeInteger;
 static void native_integer(void *data) {
     NativeInteger *context=data;
-    context->output=xrt_f64_to_i64(context->input,1);
+    if (xrt_f64_to_i64(xrt_exec_current(), context->input, 1, &context->output) != XRT_STATUS_OK) return;
     context->after=true;
 }
 static void native_result(XrtLocationOwner *locations,uint64_t input,uint64_t expected,bool range) {
