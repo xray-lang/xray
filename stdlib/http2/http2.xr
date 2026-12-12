@@ -947,10 +947,11 @@ fn _validateSetting(id: i64, value: i64) -> i64 {
 // is written until every entry has been judged.
 export fn applySettingsPayload(settings: ref Settings, payload: Array<u8>, start: i64,
                                length: i64) -> i64 {
-    return _applySettingsPayload(settings, payload, start, length)
+    return _applySettingsPayload(settings, payload, start, length, 0)
 }
 
-fn _applySettingsPayload(settings: Settings, payload: Array<u8>, start: i64, length: i64) -> i64 {
+fn _applySettingsPayload(settings: Settings, payload: Array<u8>, start: i64, length: i64,
+                         streamOffset: i64) -> i64 {
     if (length % 6 != 0) { return FRAME_SIZE_ERROR }
     if (start + length > len(payload)) { return FRAME_SIZE_ERROR }
     var i = 0
@@ -959,6 +960,11 @@ fn _applySettingsPayload(settings: Settings, payload: Array<u8>, start: i64, len
         var value = _readU32(payload, start + i + 2)
         var err = _validateSetting(id, value)
         if (err != NO_ERROR) { return err }
+        // Check every occurrence, including an overflow followed by a
+        // smaller value in the same frame, before publishing any setting.
+        if (id == SETTINGS_INITIAL_WINDOW_SIZE && streamOffset + value > MAX_WINDOW) {
+            return FLOW_CONTROL_ERROR
+        }
         i = i + 6
     }
     i = 0
@@ -1259,6 +1265,12 @@ final class Exchange {
         this.outbox.appendFrom(bytes[:])
     }
 
+    queueGoaway(code: i64) {
+        // RFC 9113 §6.8 counts peer-initiated streams. This client
+        // disables push, so our own request stream never belongs here.
+        this.queue(encodeGoaway(0, code))
+    }
+
     available() -> i64 { return len(this.buf) - this.pos }
 
     // Drop the consumed prefix once it is worth the copy, so a long response
@@ -1372,7 +1384,7 @@ final class Exchange {
         // The C receiver allocated whatever length the peer claimed, up to
         // 16 MB, without ever comparing it to its own SETTINGS.
         if (h.length > this.settings.get(SETTINGS_MAX_FRAME_SIZE)) {
-            this.queue(encodeGoaway(this.streamId, FRAME_SIZE_ERROR))
+            this.queueGoaway(FRAME_SIZE_ERROR)
             throw Http2Error.FramingError { reason: "peer frame exceeds the advertised maximum" }
         }
         var payloadStart = this.pos + FRAME_HEADER_SIZE
@@ -1380,7 +1392,7 @@ final class Exchange {
 
         var shapeError = validateFrameHeader(h)
         if (shapeError != NO_ERROR) {
-            this.queue(encodeGoaway(this.streamId, shapeError))
+            this.queueGoaway(shapeError)
             throw Http2Error.FramingError { reason: "peer sent a malformed frame" }
         }
         this.handleFrame(h, payloadStart)
@@ -1405,11 +1417,17 @@ final class Exchange {
     handleFrame(h: FrameHeader, payloadStart: i64) throws(Http2Error) {
         if (h.kind == FRAME_SETTINGS) {
             if (h.hasFlag(FLAG_ACK)) { return }
-            var err = _applySettingsPayload(this.peerSettings, this.buf, payloadStart, h.length)
+            // RFC 9113 §6.9.2. Preserve bytes already spent and credit
+            // already granted while changing the stream's initial window.
+            // A negative window blocks DATA until the peer restores credit.
+            const active = this.state == StreamState.Open || this.state == StreamState.HalfClosedRemote
+            const offset = active ? this.sendWindow - this.peerSettings.get(SETTINGS_INITIAL_WINDOW_SIZE) : 0
+            var err = _applySettingsPayload(this.peerSettings, this.buf, payloadStart, h.length, offset)
             if (err != NO_ERROR) {
-                this.queue(encodeGoaway(this.streamId, err))
+                this.queueGoaway(err)
                 throw Http2Error.FramingError { reason: "peer sent invalid SETTINGS" }
             }
+            if (active) { this.sendWindow = this.peerSettings.get(SETTINGS_INITIAL_WINDOW_SIZE) + offset }
             this.queue(encodeSettingsAck())
             return
         }
@@ -1426,7 +1444,7 @@ final class Exchange {
             if (h.streamId == this.streamId && blockEnd > blockStart) {
                 var block = this.decoder.decodeRange(this.buf, blockStart, blockEnd)
                 if (block == null) {
-                    this.queue(encodeGoaway(this.streamId, COMPRESSION_ERROR))
+                    this.queueGoaway(COMPRESSION_ERROR)
                     throw Http2Error.CompressionError { reason: "could not decode the peer's header block" }
                 }
                 this.acceptHeaders(block!)
@@ -1509,7 +1527,7 @@ final class Exchange {
         var inc = _readU32(this.buf, payloadStart) & MAX_WINDOW
         if (inc == 0) {
             if (h.streamId == 0) {
-                this.queue(encodeGoaway(this.streamId, PROTOCOL_ERROR))
+                this.queueGoaway(PROTOCOL_ERROR)
                 throw Http2Error.FramingError { reason: "peer sent a zero connection window update" }
             }
             this.queue(encodeRstStream(h.streamId, PROTOCOL_ERROR))
@@ -1518,7 +1536,7 @@ final class Exchange {
         }
         if (h.streamId == 0) {
             if (this.connSendWindow + inc > MAX_WINDOW) {
-                this.queue(encodeGoaway(this.streamId, FLOW_CONTROL_ERROR))
+                this.queueGoaway(FLOW_CONTROL_ERROR)
                 throw Http2Error.FramingError { reason: "connection window overflowed" }
             }
             this.connSendWindow = this.connSendWindow + inc
@@ -1612,7 +1630,14 @@ fn _exchange(conn: NetConn, requestTarget: Target, method: string, names: Array<
             }
             ex.buf.appendFrom(chunk[:received])
         }
-        ex.consumeOneFrame()
+        try {
+            ex.consumeOneFrame()
+        } catch (err: Http2Error) {
+            // A frame error terminates the exchange before its next flush.
+            // Send any queued GOAWAY or reset within the original deadline.
+            if (len(ex.outbox) > 0) { net.writeBytes(conn, ex.outbox) }
+            throw err
+        }
         frames = frames + 1
         if (frames > MAX_FRAMES_PER_REQUEST) {
             throw Http2Error.ConnectionFailed { target: "peer never ended the response stream" }

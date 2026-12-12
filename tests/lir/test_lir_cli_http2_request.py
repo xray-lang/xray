@@ -39,13 +39,25 @@ def resume_upload(tls):
     if ack == (4, 1, 0, b""):
         ack = read_frame(tls)
     assert ack == (6, 1, 0, b"boundary"), ack
-    tls.sendall(frame(8, 0, 0, one))
+    # The stream had one byte available. Reducing its initial window by
+    # two must preserve a debt of one even as connection credit returns.
+    initial = b"\x00\x04" + (65533).to_bytes(4, "big")
+    tls.sendall(frame(4, 0, 0, initial) + frame(8, 0, 0, one) +
+                frame(6, 0, 0, b"negative"))
+    ack = read_frame(tls)
+    assert ack == (4, 1, 0, b""), ack
+    ack = read_frame(tls)
+    assert ack == (6, 1, 0, b"negative"), ack
+    tls.sendall(frame(8, 0, 1, one) + frame(6, 0, 0, b"now-zero"))
+    ack = read_frame(tls)
+    assert ack == (6, 1, 0, b"now-zero"), ack
+    tls.sendall(frame(8, 0, 1, one))
 
 
 def finish_response(tls):
     # Upload credit is now zero. Grant the maximum legal connection
     # increment. This must not suppress updates for the *response* bytes.
-    # 1 + 16384 + 16384 bytes on the wire, including two bytes of padding.
+    # 1 + 16384 + 16384 bytes on the wire, including pad length and padding.
     tls.sendall(frame(8, 0, 0, (2**31 - 1).to_bytes(4, "big")) +
                 frame(0, 0, 1, b"\0\xff" + bytes(16382)) +
                 frame(0, 8, 1, b"\x01" + bytes(16383)))
@@ -55,7 +67,7 @@ def finish_response(tls):
     tls.sendall(frame(0, 1, 1))
 
 
-def read_request(tls):
+def read_request(tls, pause_at_window=False):
     assert receive(tls, 24) == b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
     tls.sendall(frame(4, 0, 0))
     headers = False
@@ -74,6 +86,8 @@ def read_request(tls):
             body.extend(payload)
             if len(body) == 65535:
                 assert not flags & 1
+                if pause_at_window:
+                    return bytes(body)
                 resume_upload(tls)
         if kind in (0, 1) and flags & 1:
             assert headers

@@ -11,5 +11,16 @@ fn receive(method: string, body: Array<u8>) {
     assert(response[0] == 200)
     assert(len(response[3]) == 32767)
     assert(response[3][0] == 81 && response[3][1] == 0 && response[3][2] == 255)
+    // A later SETTINGS frame that overflows the active stream must end
+    // the connection with FLOW_CONTROL_ERROR, even if it repeats the key.
+    const second = try! net.dial("127.0.0.1", peerPort)
+    net.setDeadline(second, time.monotonic() + 15000)
+    try {
+        _exchange(second, target, method, names, values, body)
+        assert(false)
+    } catch (err: Http2Error) {
+        assert(err.name == "FramingError")
+    }
+    net.close(second)
     print("ok")
 }
