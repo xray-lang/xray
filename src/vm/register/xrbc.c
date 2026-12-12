@@ -65,6 +65,41 @@
 XR_STATIC_ASSERT(CHAR_BIT == 8 && sizeof(double) == 8 && sizeof(uint64_t) == 8 && FLT_RADIX == 2 &&
     DBL_MANT_DIG == 53 && DBL_MIN_EXP == -1021 && DBL_MAX_EXP == 1024,
     "The register interpreter requires binary64 double");
+
+/* The interpreter returns this, only to xr_rbc_dispatch, when it leaves with
+ * a failure pending on the execution. */
+static const XrRbcStatus rbc_failure_pending = (XrRbcStatus)(XR_RBC_TEST_TIMEOUT + 2);
+
+/* Each records a failure on the running execution and returns the pending
+ * status for the interpreter to leave with. */
+static XrRbcStatus rbc_fail_managed(XrtManagedStatus status, uint32_t source) {
+    (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    return rbc_failure_pending;
+}
+/* A checked call's fault word carries its status and, above it, its site. */
+static XrRbcStatus rbc_fail_managed_call(uint64_t fault, uint32_t call_site) {
+    uint32_t status = (uint32_t)fault, site = (uint32_t)(fault >> 32);
+    XR_CHECK(status > XRT_MANAGED_OK && status <= XRT_MANAGED_DEADLOCK,
+        "the checked call reports a valid managed status");
+    return rbc_fail_managed((XrtManagedStatus)status, site ? site : call_site);
+}
+static XrRbcStatus rbc_fail_typed(uint32_t code, uint32_t source) {
+    (void)xrt_fail_typed(xrt_exec_current(), code, source);
+    return rbc_failure_pending;
+}
+static XrRbcStatus rbc_fail_null_unwrap(uint32_t source) {
+    (void)xrt_fail_null_unwrap(xrt_exec_current(), source);
+    return rbc_failure_pending;
+}
+/* A program that does not own its process cannot exit it. */
+static XrRbcStatus rbc_process_exit(int64_t code) {
+    (void)xrt_fail_process_exit(xrt_exec_current(), code);
+    return rbc_failure_pending;
+}
+static XrRbcStatus rbc_fail_bounds(uint32_t source) {
+    (void)xrt_fail_bounds(xrt_exec_current(), source);
+    return rbc_failure_pending;
+}
 static double xr_rbc_float(uint64_t bits) {
     double value;
     memcpy(&value, &bits, sizeof(value));
@@ -981,10 +1016,6 @@ static void rbc_drop_waits(XrRbcStack *stack) {
         stack->timeout_wait = 0;
     }
 }
-/* The interpreter returns this, only to xr_rbc_dispatch, when it leaves with
- * a failure pending on the execution. */
-static const XrRbcStatus rbc_failure_pending = (XrRbcStatus)(XR_RBC_TEST_TIMEOUT + 2);
-
 /* Each returns whether it left a failure pending. */
 static bool rbc_deliver_cancel(XrRbcStack *stack, XrtTaskResult cancelled, uint32_t source) {
     rbc_drop_waits(stack);
@@ -1002,7 +1033,7 @@ static bool rbc_cancel_point(const XrRbcModule *module, XrRbcStack *stack, uint3
     return !rbc_task_cancel_masked(module, stack) && xrt_native_task_take_cancel(source, &cancelled) &&
         rbc_deliver_cancel(stack, cancelled, source);
 }
-static bool rbc_timeout_poll(const XrRbcModule *module, XrRbcStack *stack, XrtTaskHandle input,
+static bool rbc_timeout_poll(XrRbcStack *stack, XrtTaskHandle input,
     uint64_t duration, uint32_t source, XrtTaskResult *result) {
     if (!stack->timeout_wait) {
         int64_t milliseconds;
@@ -1143,6 +1174,8 @@ static XrtTaskStep rbc_isolated_dispatch(void *context) {
     XrRbcStack stack={.slots=(XrRbcRegister *)(activation+1),.frames=&frame,.depth=1};
     XrRbcRegister result={0};
     XrRbcStatus status=xr_rbc_execute(activation->module,&stack,NULL,&result,NULL);
+    /* A failed step leaves its failure pending for the scheduler. */
+    if (status==rbc_failure_pending) return (XrtTaskStep){.failed=true};
     XR_CHECK(status==XR_RBC_OK && !stack.depth,"admitted scalar code returns through its private frame");
     XrtTaskStep completed={0};
     memcpy(&completed.result.value,&result.bits,sizeof(result.bits));
@@ -1742,7 +1775,9 @@ static void rbc_root_run(void *context) {
     XrtTaskStep step = rbc_root_step(execution);
     /* Activations keep their frames on the root's chain across waits, and
      * the execution unwinds them itself. */
-    if (step.wait_for) (void)xrt_sched_drive_root(step, step.wait_source, false);
+    /* A failure, here or in the drive, stays pending for the root. */
+    if (step.wait_for && xrt_exec_current()->status == XRT_STATUS_OK)
+        (void)xrt_sched_drive_root(step, step.wait_source, false);
 }
 static void rbc_root_unwind_groups(void *context) {
     XrRbcExecution *execution = context;

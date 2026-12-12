@@ -560,11 +560,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_map_read_step(const XrRbcModule *module, X
         uint32_t source = rbc_value_source(module, stack, pc - 1);
         XrtManagedStatus status = rbc_value_literal_find(module, activation, literal->result, source, &keeper);
         if (status != XRT_MANAGED_OK || !keeper)
-            xrt_native_managed_failure(status == XRT_MANAGED_OK ? XRT_MANAGED_ARGUMENT : status, source);
+            return rbc_fail_managed(status == XRT_MANAGED_OK ? XRT_MANAGED_ARGUMENT : status, source);
     }
     bool missing = false;
     XrtManagedStatus status = rbc_map_read(module, stack, activation, access, (const XrtStringBacking *)keeper, &missing);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, rbc_value_source(module, stack, pc));
-    if (missing) xrt_typed_panic(431, rbc_value_source(module, stack, pc));
+    if (status != XRT_MANAGED_OK) return rbc_fail_managed(status, rbc_value_source(module, stack, pc));
+    if (missing) return rbc_fail_typed(431, rbc_value_source(module, stack, pc));
     return XR_RBC_OK;
 }

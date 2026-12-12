@@ -298,7 +298,7 @@ XR_RBC_CASE(REMI) {
         (XR_RBC_C() <= INT8_MAX ? (int64_t)XR_RBC_C() : (int64_t)XR_RBC_C() - 256) : xr_rbc_signed(XR_RBC_REG(XR_RBC_C()));
     if (!rhs) {
         uint32_t source_id = function->source_ids ? function->source_ids[pc - 1] : 0;
-        xrt_arithmetic_panic(op == XR_RBC_DIV ? 420u : 421u, source_id);
+        return rbc_fail_typed(op == XR_RBC_DIV ? 420u : 421u, source_id);
     }
     if (lhs == INT64_MIN && rhs == -1)
         XR_RBC_REG(XR_RBC_A()) = op == XR_RBC_DIV ? (uint64_t) INT64_MIN : 0;
@@ -307,7 +307,9 @@ XR_RBC_CASE(REMI) {
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(ARITHMETIC_PANIC) {
-    xrt_arithmetic_panic(instruction >> 16, XR_RBC_SOURCE());
+    XR_CHECK((instruction >> 16) >= 420u && (instruction >> 16) <= 422u,
+        "arithmetic operations use their admitted panic codes");
+    return rbc_fail_typed(instruction >> 16, XR_RBC_SOURCE());
 }
 XR_RBC_CASE(ZEXT) {
     // Admission restricts the width to 8, 16 or 32, so both shifts are in range.
@@ -640,7 +642,7 @@ XR_RBC_CASE(TASK_TIMEOUT_UNIT) {
     uint32_t source = XR_RBC_SOURCE();
     XrtTaskResult result = {0};
     if (rbc_cancel_point(module, stack, source)) return rbc_failure_pending;
-    if (!rbc_timeout_poll(module,stack,xr_rbc_task(XR_RBC_REG(XR_RBC_B())),XR_RBC_REG(XR_RBC_C()),source,&result)) {
+    if (!rbc_timeout_poll(stack,xr_rbc_task(XR_RBC_REG(XR_RBC_B())),XR_RBC_REG(XR_RBC_C()),source,&result)) {
         frame->pc = pc - 1;
         return XR_RBC_OK;
     }

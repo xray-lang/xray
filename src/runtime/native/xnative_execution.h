@@ -172,6 +172,7 @@ static inline void xrt_exec_bridge(XrtExec *exec) {
     if (XR_UNLIKELY(exec && exec->status != XRT_STATUS_OK)) xrt_exec_raise(exec);
 }
 XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure);
+XR_FUNC XrtStatus xrt_fail_process_exit(XrtExec *, int64_t code);
 /* A message failure owns one fixed String and a typed error owns its
  * snapshot independently of execution retirement. Clear the owner before
  * drop callbacks. A receiver must drop or transfer it before reusing failure. */
@@ -229,7 +230,8 @@ XR_FUNC void xrt_execution_observe_fatal(XrtFatalObserver observer, void *contex
 /* One landing pad for a loop of steps, so no step pays for its own. A failure
  * lands in failure and goes to caught, which runs under the same pad. When it
  * is absorbed, body runs again and resumes from the progress it keeps in
- * context; otherwise it leaves to the enclosing execution. The cancel mask is
+ * context; otherwise it returns with the failure pending on the enclosing
+ * execution. The cancel mask is
  * restored on every landing and when body returns. */
 XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caught, void *context,
     XrtExecutionFailure *failure);

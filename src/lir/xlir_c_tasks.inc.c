@@ -47,6 +47,23 @@ static void c_leave_pending(LirC *c, const char *indent) {
     else c_format(c, "%sxrt_exec_leave(xrt_exec_current());\n", indent);
 }
 
+static void c_dead_return(LirC *c);
+/* Code the root runs synchronously outside every task: the startup entry
+ * and module initializers. A step it drives that fails returns here with
+ * the failure pending, and such code returns to the root with it. */
+static bool c_root_driver(const LirC *c, uint32_t id) {
+    return !c_task_step(c, id) && !c_compact_task(c, id) &&
+        (id == c->request->entry.id || c->request->module->functions[id - 1].initializer_module != 0);
+}
+/* Leaves after a step drive or a root driver's call when a failure is
+ * pending. Other code still leaves through the execution's landing. */
+static void c_root_driven(LirC *c, const char *indent) {
+    c_format(c, "%sif (xrt_exec_current()->status != XRT_STATUS_OK) {\n", indent);
+    if (c_root_driver(c, c->function.id)) c_dead_return(c);
+    else c_format(c, "%s    xrt_exec_leave(xrt_exec_current());\n", indent);
+    c_format(c, "%s}\n", indent);
+}
+
 #include "xlir_c_task_leaf.inc.c"
 #include "xlir_c_recursive_range.inc.c"
 
@@ -1824,9 +1841,10 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     bool bytes = endpoint == XR_LIR_RECEIVER_ARRAY_U8;
     bool owned = text || bytes;
     const char *family = bytes ? "array_u8" : text ? "string" : "i64";
-    /* With a failure edge the operation leaves its failure in the status. */
+    /* The operation leaves its failure in the status: a failure edge reads
+     * it, and without one the step leaves with it. */
     uint32_t failure = c_failure_status(c);
-    const char *entry = failure ? "_status" : "";
+    const char *entry = "_status";
     if (owned && !send) c_values_ensure(c, site);
     c_format(c, "    { XrtChannelI64Wait pending; %s answer;\n      pending = (XrtChannelI64Wait){0};\n",
         bytes ? "XrtChannelArrayU8Result" : text ? "XrtChannelStringResult" : "XrtChannelI64Result");
@@ -1836,13 +1854,24 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     c_value(c, v->operands[0]);
     if (send) { c_text(c, ", "); c_value(c, v->operands[1]); }
     if (timed) { c_text(c, ", "); c_value(c, v->operands[v->operand_count - 1]); }
-    c_format(c, ", &pending, %" PRIu32 ");\n      if (pending.ready) {\n", site);
+    c_format(c, ", &pending, %" PRIu32 ");\n", site);
+    if (!failure) {
+        c_text(c, "      if (xrt_exec_current()->status != XRT_STATUS_OK) {\n");
+        c_leave_pending(c, "        ");
+        c_text(c, "      }\n");
+    }
+    c_text(c, "      if (pending.ready) {\n");
     bool checked = c_channel_checked(v->op);
     c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill",
         checked ? "frame->wait.masked" : "xrt_native_task_cancel_masked()", true);
     c_format(c, "      }\n      goto xrl_channel_ready%" PRIu32 ";\n", c->task_pc);
     if (checked && c->task_parks_frame && !owned) {
         c_channel_restore_frame(c, site, entry);
+        if (!failure) {
+            c_text(c, "      if (xrt_exec_current()->status != XRT_STATUS_OK) {\n");
+            c_leave_pending(c, "        ");
+            c_text(c, "      }\n");
+        }
     } else {
         if (c->task_parks_frame) c_task_restore_frame_as(c, site, failure != 0);
         else c_task_restore_as(c, site, failure != 0);
@@ -1853,6 +1882,11 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
                 "XrtChannelI64Result");
         c_format(c, "      answer = xrt_native_channel_%s_%sfinish%s(&frame->wait, %" PRIu32 ");\n",
             family, timed ? "timed_" : "", entry, site);
+        if (!failure) {
+            c_text(c, "      if (xrt_exec_current()->status != XRT_STATUS_OK) {\n");
+            c_leave_pending(c, "        ");
+            c_text(c, "      }\n");
+        }
     }
     c_format(c, "xrl_channel_ready%" PRIu32 ": ;\n", c->task_pc);
     if (failure) c_format(c, "      v%" PRIu32 " = xrt_exec_current()->status;\n", failure);
@@ -2601,6 +2635,9 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (consuming_await)
         c_format(c, "    xrt_native_task_await_complete_owned("
             "xrt_native_task_local_owner_take(owners, %u), dependency, %u); }\n", slot, site);
+    /* A result that was ready at once leaves with its failure here; a
+     * resumed one does where it is restored. */
+    else if (!landed && !observing) c_result_check(c, "    ", NULL, "dependency", site);
     c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
     if (consuming_await) {
         c_format(c, "xrl_resume%u: ;\n    xrt_native_task_await_complete_owned("

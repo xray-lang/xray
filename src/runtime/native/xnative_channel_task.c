@@ -293,18 +293,21 @@ XRAY_API XrtChannelStringResult xrt_native_channel_string_finish(XrtChannelI64Wa
 XRAY_API XrtChannelStringResult xrt_native_channel_string_timed_finish(XrtChannelI64Wait *wait, uint32_t source) {
     return channel_string_finish_entry(wait, true, source);
 }
+XRAY_API XrtChannelStringResult xrt_native_channel_string_timed_finish_status(XrtChannelI64Wait *wait, uint32_t source) {
+    return channel_string_finish(xrt_exec_current(), wait, true, source);
+}
 XRAY_API XrtChannelStringResult xrt_native_channel_string_finish_status(XrtChannelI64Wait *wait, uint32_t source) {
     return channel_string_finish(xrt_exec_current(), wait, false, source);
 }
 static XrtChannelStringResult channel_string_timeout_begin(XrtManagedHeader *endpoint, bool sending,
-    XrtManagedHeader *value, int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
+    XrtManagedHeader *value, int64_t ms, XrtChannelI64Wait *empty, bool raise, uint32_t source) {
     XrtScheduler *scheduler = xrt_execution_tasks();
     XRT_PROVEN(scheduler && empty && !empty->operation && !empty->ready, "a timed operation begins on an empty token");
     XrtExec *exec = xrt_exec_current();
     XrtChannelStringResult answer = {0};
     if (ms < 0 || ms > XRT_TIMER_MAX_DELAY_MS) {
         (void)xrt_fail_typed(exec, XR_ERR_OVERFLOW, source);
-        xrt_exec_bridge(exec);
+        if (raise) xrt_exec_bridge(exec);
         return answer;
     }
     /* An operation that completes now needs no deadline and no waiter. */
@@ -316,16 +319,24 @@ static XrtChannelStringResult channel_string_timeout_begin(XrtManagedHeader *end
         return answer;
     }
     answer = xrt_channel_string_timed_begin(exec, scheduler, endpoint, sending, value, ms, empty, source);
-    xrt_exec_bridge(exec);
+    if (raise) xrt_exec_bridge(exec);
     return answer;
 }
 XRAY_API XrtChannelStringResult xrt_native_channel_string_send_timeout_begin(XrtManagedHeader *endpoint,
     XrtManagedHeader *value, int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
-    return channel_string_timeout_begin(endpoint, true, value, ms, empty, source);
+    return channel_string_timeout_begin(endpoint, true, value, ms, empty, true, source);
+}
+XRAY_API XrtChannelStringResult xrt_native_channel_string_send_timeout_begin_status(XrtManagedHeader *endpoint,
+    XrtManagedHeader *value, int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
+    return channel_string_timeout_begin(endpoint, true, value, ms, empty, false, source);
 }
 XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_timeout_begin(XrtManagedHeader *endpoint,
     int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
-    return channel_string_timeout_begin(endpoint, false, NULL, ms, empty, source);
+    return channel_string_timeout_begin(endpoint, false, NULL, ms, empty, true, source);
+}
+XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_timeout_begin_status(XrtManagedHeader *endpoint,
+    int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
+    return channel_string_timeout_begin(endpoint, false, NULL, ms, empty, false, source);
 }
 /* A begin first delivers a pending cancellation; the failure stays in exec. */
 static XrtChannelStringResult channel_string_begin_entry(XrtExec *exec, XrtScheduler *scheduler,
@@ -418,13 +429,16 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_timed_finish(XrtChannelI64Wa
     xrt_exec_bridge(exec);
     return result;
 }
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_timed_finish_status(XrtChannelI64Wait *wait, uint32_t source) {
+    return xrt_channel_i64_finish_wait(xrt_exec_current(), wait, true, source);
+}
 static XrtChannelI64Result channel_i64_timeout_begin(XrtManagedHeader *endpoint, bool sending, int64_t value,
-    int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
+    int64_t ms, XrtChannelI64Wait *empty, bool raise, uint32_t source) {
     XRT_PROVEN(empty && !empty->ready && !empty->operation, "a timed operation begins on an empty token");
     XrtExec *exec = xrt_exec_current();
     if (ms < 0 || ms > XRT_TIMER_MAX_DELAY_MS) {
         (void)xrt_fail_typed(exec, XR_ERR_OVERFLOW, source);
-        xrt_exec_bridge(exec);
+        if (raise) xrt_exec_bridge(exec);
         return (XrtChannelI64Result){0};
     }
     /* An operation that completes now needs no deadline and no waiter. */
@@ -433,16 +447,24 @@ static XrtChannelI64Result channel_i64_timeout_begin(XrtManagedHeader *endpoint,
     if (tag != 1 || !ms) return (XrtChannelI64Result){.tag=tag == 1 ? 2u : tag, .value=(!sending && !tag) ? value : 0};
     XrtChannelI64Result result = xrt_channel_i64_timed_begin(exec, xrt_execution_tasks(), endpoint, sending, value,
         ms, empty, source);
-    xrt_exec_bridge(exec);
+    if (raise) xrt_exec_bridge(exec);
     return result;
 }
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_timeout_begin(XrtManagedHeader *endpoint, int64_t value,
     int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
-    return channel_i64_timeout_begin(endpoint, true, value, ms, empty, source);
+    return channel_i64_timeout_begin(endpoint, true, value, ms, empty, true, source);
+}
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_timeout_begin_status(XrtManagedHeader *endpoint, int64_t value,
+    int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
+    return channel_i64_timeout_begin(endpoint, true, value, ms, empty, false, source);
 }
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_timeout_begin(XrtManagedHeader *endpoint,
     int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
-    return channel_i64_timeout_begin(endpoint, false, 0, ms, empty, source);
+    return channel_i64_timeout_begin(endpoint, false, 0, ms, empty, true, source);
+}
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_timeout_begin_status(XrtManagedHeader *endpoint,
+    int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
+    return channel_i64_timeout_begin(endpoint, false, 0, ms, empty, false, source);
 }
 
 XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *wait, uint32_t source) {

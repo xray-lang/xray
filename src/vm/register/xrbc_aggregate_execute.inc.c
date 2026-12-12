@@ -65,7 +65,8 @@ static XrRbcStatus xr_rbc_aggregate_state_step(const XrRbcModule *module, XrRbcS
     if (read) {
         /* Admission and capability flow prove this is a POD-only plan. The
          * receiving State kernel snapshots it without creating owner leaves. */
-        xrt_module_require(xrt_module_copy(reference->reference,payload),source);
+        { XrtModuleStatus xrl_required = xrt_module_copy(reference->reference,payload);
+        if (xrl_required != XRT_MANAGED_OK) return rbc_fail_managed(xrl_required, source); }
         if (packed) xr_rbc_aggregate_unpack(type,lanes,bytes);
         return XR_RBC_OK;
     }
@@ -84,7 +85,8 @@ static XrRbcStatus xr_rbc_aggregate_state_step(const XrRbcModule *module, XrRbcS
             }
         }
     } else status = xrt_module_replace(reference->reference, payload);
-    xrt_module_require(status,source);
+    { XrtModuleStatus xrl_required = status;
+    if (xrl_required != XRT_MANAGED_OK) return rbc_fail_managed(xrl_required, source); }
     return XR_RBC_OK;
 }
 
@@ -121,7 +123,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_step(const XrRbcModule *module, 
             XrRbcArrayLocation operand = f->aggregate_operands[access.first + n];
             if (width < 8 && xr_rbc_aggregate_scalar(stack, frame, operand)->bits >=
                 (UINT64_C(1) << (width * 8)))
-                xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+                return rbc_fail_managed(XRT_MANAGED_ARGUMENT,source);
         }
         for (uint32_t n = 0; n < access.count; ++n) {
             uint64_t bits = xr_rbc_aggregate_scalar(stack, frame, f->aggregate_operands[access.first + n])->bits;
@@ -131,7 +133,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_step(const XrRbcModule *module, 
         }
     } else if (access.operation == XR_RBC_AGGREGATE_GET) {
         uint64_t offset = xr_rbc_aggregate_scalar(stack, frame, f->aggregate_operands[access.first])->bits;
-        if (offset >= type.count) xrt_fixed_array_bounds(source);
+        if (offset >= type.count) return rbc_fail_bounds(source);
         uint64_t bits = 0;
         if (layout.scalar_slots)
             memcpy(&bits, bytes + (size_t)offset * sizeof(bits), sizeof(bits));
@@ -140,11 +142,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_step(const XrRbcModule *module, 
         xr_rbc_aggregate_scalar(stack, frame, access.result)->bits = bits;
     } else if (access.operation == XR_RBC_AGGREGATE_UPDATE) {
         uint64_t offset = xr_rbc_aggregate_scalar(stack, frame, f->aggregate_operands[access.first])->bits;
-        if (offset >= type.count) xrt_fixed_array_bounds(source);
+        if (offset >= type.count) return rbc_fail_bounds(source);
         uint64_t bits = xr_rbc_aggregate_scalar(stack, frame, f->aggregate_operands[access.first + 1])->bits;
         uint32_t width = xr_rbc_pod_scalar_size(type.element);
         if (width < 8 && bits >= (UINT64_C(1) << (width * 8)))
-            xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+            return rbc_fail_managed(XRT_MANAGED_ARGUMENT,source);
         uint8_t *original = xr_rbc_aggregate_value(stack, frame, f->aggregate_values[access.source]);
         memmove(bytes, original, layout.size);
         if (layout.scalar_slots)

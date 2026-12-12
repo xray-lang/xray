@@ -1008,8 +1008,9 @@ static void deadlocked_root(void *context) {
     xrt_native_task_root_unpin();
     XrtTaskStep step = {.wait_for=XRT_TASK_PARKED,.resume=deadlocked_root_resume,.frame=probe,
         .drop_frame=deadlocked_root_drop,.wait_source=1};
+    /* The deadlock returns to the root with its failure pending. */
     (void)xrt_native_task_drive_step(step, 1);
-    CHECK(0);
+    CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
 }
 
 static void deny_alloc(void *context) {

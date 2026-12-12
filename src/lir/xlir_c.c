@@ -2250,7 +2250,9 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         c_format(c," = (%s){0};\n",c_type(c,callee.error));
         c_text(c,"    { volatile int64_t xrl_status = xrt_native_task_drive_step("); c_fresh_step_call(c,v->callee);
         if (v->operand_count) { c_text(c,", "); c_value(c,v->operands[0]); }
-        c_format(c,"), %u).value;\n        if (xrl_status == 0) {\n",source);
+        c_format(c,"), %u).value;\n",source);
+        c_root_driven(c,"        ");
+        c_text(c,"        if (xrl_status == 0) {\n");
         c_edge(c,&v->edges[0],1,source,0);
         c_text(c,"        }\n");
         c_edge(c,&v->edges[1],2,source,1);
@@ -2780,6 +2782,7 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "    { XrtTaskResult xrl_invoked = xrt_native_task_drive_step("); c_fresh_step_call(c, v->callee);
         c_step_call_arguments(c, v, false);
         c_format(c, "), %" PRIu32 ");\n", site);
+        c_root_driven(c, "      ");
     }
     c_task_error_edge(c, &v->edges[1], result, site);
     uint32_t produced = xr_lir_edge_parameter_offset(v, 0);
@@ -2820,6 +2823,7 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
     if (!c->task_live) {
         c_text(c, "        *xrl_pending = &xrl_immediate;\n      }\n");
         c_format(c, "      (void)xrt_native_task_drive_step(child, %" PRIu32 ");\n", site);
+        c_root_driven(c, "      ");
         c_direct_step_result_receive(c, v->result, "xrl_immediate", site);
         c_text(c, "    }\n");
         return;
@@ -3002,7 +3006,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 if (forward) c_format(c, "      if (%s) return cold.step;\n"
                     "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE, .value=value}};\n", slow);
                 else {
-                    c_format(c, "      if (%s) value = xrt_native_task_drive_step(cold.step, %" PRIu32 ").value;\n", slow, site);
+                    c_format(c, "      if (%s) {\n        value = xrt_native_task_drive_step(cold.step, %" PRIu32 ").value;\n",
+                        slow, site);
+                    c_root_driven(c, "        ");
+                    c_text(c, "      }\n");
                     if (v->result) c_format(c, "      v%" PRIu32 " = value;\n", v->result);
                     else c_text(c, "      (void)value;\n");
                 }
@@ -3014,7 +3021,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             else c_text(c, "(void)value; ");
             c_format(c, "goto %s%" PRIu32 "; }\n      XrtTaskStep child = cold.step;\n", scalar_done, c->task_pc);
         } else {
-            if (c->task_live || cleanup) c_text(c, "    { ");
+            bool driven = !c->task_live && !forward;
+            if (c->task_live || cleanup || driven) c_text(c, "    { ");
             if (cleanup) c_text(c, "bool xrl_parent_mask = xrt_native_task_mask_cleanup();\n      ");
             if (c->task_live) {
                 ++c->task_pc;
@@ -3022,31 +3030,35 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             } else if (forward) {
                 c_text(c, "    return ");
             } else {
-                if (nullable_bytes) {
-                    c_nullable_home_open(c);
-                    c_text(c, "xrt_native_task_receive_nullable_bytes(");
-                } else if (owner_kind) {
-                    c_frame_home_store(c, c->homes->values[v->result].first_owner);
-                    c_text(c, "xrt_native_task_take_managed(");
-                } else {
-                    c_text(c, "    ");
-                    if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
-                    else c_text(c, "(void)");
-                }
-                c_text(c, "xrt_native_task_drive_step(");
+                c_text(c, "XrtTaskResult xrl_driven = xrt_native_task_drive_step(");
             }
             if (cleanup) c_text(c, "xrt_native_task_end_cleanup_call(");
             c_fresh_step_call(c, v->callee);
             c_step_call_arguments(c, v, false);
             if (cleanup) c_text(c, "), xrl_parent_mask");
             if (!c->task_live) {
-                if (forward) c_text(c, ");\n");
-                else if (nullable_bytes) {
-                    c_format(c, "), %u)", site);
+                if (forward) {
+                    c_text(c, ");\n");
+                    if (cleanup) c_text(c, "    }\n");
+                    return;
+                }
+                /* The drive's result is read once no failure is pending. */
+                c_format(c, "), %" PRIu32 ");\n", site);
+                c_root_driven(c, "      ");
+                if (nullable_bytes) {
+                    c_nullable_home_open(c);
+                    c_text(c, "xrt_native_task_receive_nullable_bytes(xrl_driven");
                     c_task_nullable_bytes_destination(c, v->result, false, site);
-                } else if (owner_kind) c_format(c, "), %u), %s, %u));\n", site, owner_kind, site);
-                else c_format(c, "), %" PRIu32 ").value;\n", site);
-                if (cleanup) c_text(c, "    }\n");
+                } else if (owner_kind) {
+                    c_frame_home_store(c, c->homes->values[v->result].first_owner);
+                    c_format(c, "xrt_native_task_take_managed(xrl_driven, %s, %u));\n", owner_kind, site);
+                } else {
+                    c_text(c, "    ");
+                    if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
+                    else c_text(c, "(void)");
+                    c_text(c, "xrl_driven.value;\n");
+                }
+                c_text(c, "    }\n");
                 return;
             }
             c_text(c, ");\n");
@@ -3376,6 +3388,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, ");\n");
             c_consumed_arguments_end(c, &callee);
             if (masked) c_text(c, "    xrt_native_task_restore_cleanup_mask(xrl_parent_mask); }\n");
+            if (callee.kind == XR_LIR_FUNCTION_DEFINITION && c_root_driver(c, c->function.id) &&
+                c_root_driver(c, v->callee)) c_root_driven(c, "    ");
             /* Without a failure edge the failure keeps leaving as before. */
             if (status_call && !c_failure_status(c))
                 c_text(c, "    if (xrl_exec->status != XRT_STATUS_OK) xrt_exec_leave(xrl_exec);\n");

@@ -68,7 +68,7 @@ static XrRbcStatus xr_rbc_nullable_step(const XrRbcModule *module, XrRbcStack *s
         xr_rbc_aggregate_scalar(stack, frame, access.result)->bits = bytes[0];
         return XR_RBC_OK;
     }
-    if (!bytes[0]) xrt_null_unwrap(source);
+    if (!bytes[0]) return rbc_fail_null_unwrap(source);
     if (aggregate) xr_rbc_aggregate_unpack(child, bytes + payload.alignment,
         xr_rbc_aggregate_value(stack, frame, f->aggregate_values[access.destination]));
     else if (payload.size) {

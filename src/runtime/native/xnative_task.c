@@ -1544,6 +1544,7 @@ static XrtManagedStatus drive(XrtScheduler *s,XrtTask *until,bool root) {
     Drive d={.scheduler=s,.until=until,.previous_dispatch=xrt_task_dispatch,.root=root};
     xrt_task_dispatch = &dispatch;
     xrt_execution_loop(drive_body,drive_caught,&d,&d.failure);
+    xrt_exec_bridge(xrt_exec_current());
     xrt_task_dispatch = d.previous_dispatch;
     raise_unobserved(s);
     if (d.status!=XRT_MANAGED_OK) return d.status;
@@ -2138,10 +2139,10 @@ XRAY_API bool xrt_native_thread_done(XrtTaskHandle id, uint32_t source) {
     (void)source;
     return atomic_load_explicit(&t->state, memory_order_acquire) == TASK_DONE;
 }
+/* The caller reads a ready result's failure with its status form. */
 XRAY_API bool xrt_native_task_try_ready(XrtTaskHandle id,XrtTaskResult *out,uint32_t source) {
     bool ready=false;
     check_status(xrt_sched_poll(xrt_execution_tasks(),id,&ready,out),source);
-    if (ready) xrt_native_task_check_result(*out,source);
     return ready;
 }
 XRAY_API bool xrt_native_task_await_probe(XrtTaskHandle id, XrtTaskResult *out, uint32_t source) {
@@ -2566,9 +2567,11 @@ XRAY_API void xrt_native_task_root_unpin(void) {
     XrtScheduler *s=xrt_execution_tasks();
     if (s && !xrt_task_current(s) && xrt_execution_root_driver(s)) s->root_roams=true;
 }
+/* A root drive that fails returns an empty result with the failure pending
+ * on the execution, which its caller returns to the root with. */
 XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep step,uint32_t source,bool native_frames) {
-    /* The first step ran in the caller, which leaves with its failure. */
-    if (XR_UNLIKELY(step.failed)) xrt_exec_raise(xrt_exec_current());
+    /* The first step ran in the caller and left its failure pending. */
+    if (XR_UNLIKELY(step.failed)) return (XrtTaskResult){0};
     XrtScheduler *s=xrt_execution_tasks();
     XRT_PROVEN(s && !xrt_task_dispatch_driving(s) && !s->disposing,
         "a root step drives from the entry thread outside the drive loop");
@@ -2580,9 +2583,19 @@ XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep step,uint32_t source,bool
     if (step.wait_for && root_may_roam(&r)) root_adopt(&r);
     xrt_execution_loop(root_body,root_caught,&r,&r.failure);
     xrt_task_dispatch = r.previous_dispatch;
-    check_status(r.status,source);
-    if (r.propagate) xrt_execution_rethrow_take(&r.propagated);
-    xrt_native_task_check_result(r.step.result,source);
+    XrtExec *exec=xrt_exec_current();
+    /* A step that failed in the loop left its failure pending already. */
+    if (XR_UNLIKELY(exec->status!=XRT_STATUS_OK || r.status!=XRT_MANAGED_OK)) {
+        if (r.propagate) xrt_execution_failure_drop(&r.propagated);
+        if (exec->status!=XRT_STATUS_OK) return (XrtTaskResult){0};
+        (void)xrt_fail_managed(exec,r.status,source);
+        return (XrtTaskResult){0};
+    }
+    if (r.propagate) {
+        (void)xrt_fail_rethrow_take(exec,&r.propagated);
+        return (XrtTaskResult){0};
+    }
+    if (xrt_native_task_result_status(r.step.result,source)) return (XrtTaskResult){0};
     return r.step.result;
 }
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t source) {

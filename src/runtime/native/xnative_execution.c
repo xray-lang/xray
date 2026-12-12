@@ -453,9 +453,12 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
             xrt_unwinds_drop(&loop.exec, unwinding);
             landing_restore(tasks,depth);
             if (mask) *mask = previous_mask;
+            /* A failure no task takes stays pending on the enclosing
+             * execution, which the caller returns with. */
             if (!caught(context, failure)) {
                 bind_execution(loop.previous);
-                xrt_execution_rethrow_take(failure);
+                (void)xrt_fail_rethrow_take(xrt_exec_current(), failure);
+                return;
             }
         }
         body(context);
@@ -1139,14 +1142,20 @@ XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure failure) {
 XR_FUNC XR_NORET void xrt_value_failure(XrXirValueStatus status, uint32_t source_id) {
     xrt_value_failure_publish((XrtValueFailure){.status=status,.source_id=source_id});
 }
-XRAY_API_NORET void xrt_native_process_exit(int64_t code) {
+/* Exits a process the program owns; otherwise records the failure. */
+XR_FUNC XrtStatus xrt_fail_process_exit(XrtExec *exec, int64_t code) {
     const XrtExecutionBinding *binding = current_execution;
     if (!binding || !binding->tasks || !binding->tasks->owns_process)
-        xrt_value_failure(XR_XIR_VALUE_UNSUPPORTED, 0);
+        return xrt_fail_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_UNSUPPORTED});
     _Static_assert(INT_MAX == INT32_MAX && INT_MIN == INT32_MIN, "C process status is signed 32-bit");
     uint32_t low = (uint32_t)(uint64_t)code;
     int64_t status = low <= INT32_MAX ? (int64_t)low : (int64_t)low - INT64_C(4294967296);
     exit((int)status);
+}
+XRAY_API_NORET void xrt_native_process_exit(int64_t code) {
+    XrtExec *exec = xrt_exec_current();
+    (void)xrt_fail_process_exit(exec, code);
+    xrt_exec_raise(exec);
 }
 static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFailure *failure);
 XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtExecutionFailure *empty) {

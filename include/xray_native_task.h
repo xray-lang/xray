@@ -370,6 +370,8 @@ XRAY_API bool xrt_native_task_is_ready(XrtTaskHandle, uint32_t source_id);
  * and, unlike a join, leaves a panic unobserved. */
 XRAY_API XrtTaskResult xrt_native_thread_join(XrtTaskHandle, uint32_t source_id);
 XRAY_API bool xrt_native_thread_done(XrtTaskHandle, uint32_t source_id);
+/* Writes the result of a finished task without reading its failure, which
+ * the caller takes with xrt_native_task_result_status. */
 XRAY_API bool xrt_native_task_try_ready(XrtTaskHandle, XrtTaskResult *output, uint32_t source_id);
 /* A ready outcome borrows the producer's failure while the caller owns the
  * Task. A cancelled waiter has its own outcome even if the child is pending. */

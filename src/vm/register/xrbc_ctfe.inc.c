@@ -165,7 +165,9 @@ static XrRbcStatus xr_rbc_execute_ctfe(RbcCtfeRun *run) {
 
 static void rbc_ctfe_root(void *context) {
     RbcCtfeRun *run = context;
-    if (xr_rbc_execute_ctfe(run) != XR_RBC_OK && run->status == XR_RBC_CTFE_OK)
+    /* A panic stays pending on the evaluation's execution, which reports it. */
+    XrRbcStatus status = xr_rbc_execute_ctfe(run);
+    if (status != XR_RBC_OK && status != rbc_failure_pending && run->status == XR_RBC_CTFE_OK)
         run->status = XR_RBC_CTFE_INVALID;
 }
 

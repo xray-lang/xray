@@ -97,6 +97,13 @@ XRAY_API XrtChannelStringResult xrt_native_channel_string_send_timeout_begin(Xrt
 XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_timeout_begin(XrtManagedHeader *, int64_t ms,
     XrtChannelI64Wait *, uint32_t source);
 XRAY_API XrtChannelStringResult xrt_native_channel_string_timed_finish(XrtChannelI64Wait *, uint32_t source);
+/* Status forms of the timed String operations: a failure stays in the
+ * execution's status for the caller to leave with. */
+XRAY_API XrtChannelStringResult xrt_native_channel_string_send_timeout_begin_status(XrtManagedHeader *,
+    XrtManagedHeader *, int64_t ms, XrtChannelI64Wait *, uint32_t source);
+XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_timeout_begin_status(XrtManagedHeader *, int64_t ms,
+    XrtChannelI64Wait *, uint32_t source);
+XRAY_API XrtChannelStringResult xrt_native_channel_string_timed_finish_status(XrtChannelI64Wait *, uint32_t source);
 /* A begin is a cancellation checkpoint: a pending cancellation of the running
  * task is delivered before the operation is attempted. The scheduler is the
  * one xrt_native_task_scheduler returns. A zero-initialized
@@ -142,6 +149,12 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_timeout_begin(XrtManage
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_timeout_begin(XrtManagedHeader *,
     int64_t milliseconds, XrtChannelI64Wait *empty, uint32_t source_id);
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_timed_finish(XrtChannelI64Wait *, uint32_t source_id);
+/* Status forms of the timed i64 operations. */
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_timeout_begin_status(XrtManagedHeader *, int64_t value,
+    int64_t ms, XrtChannelI64Wait *, uint32_t source_id);
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_timeout_begin_status(XrtManagedHeader *,
+    int64_t ms, XrtChannelI64Wait *, uint32_t source_id);
+XRAY_API XrtChannelI64Result xrt_native_channel_i64_timed_finish_status(XrtChannelI64Wait *, uint32_t source_id);
 XRAY_API void xrt_native_channel_i64_wait_drop(XrtChannelI64Wait *);
 /* A stream is a receiver fed by pump tasks; the creator holds only the
  * receiver. produce moves an unstarted Iterator into one pump that sends its
