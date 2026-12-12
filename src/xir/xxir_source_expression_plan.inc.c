@@ -28,9 +28,9 @@ static bool source_plan_numeric_prepare(SourceContext *ctx,SourceExpressionPlan 
 }
 /* Recipe temporaries are needed only after both children have been prepared. */
 static bool source_plan_conditional_recipe(SourceContext *ctx,SourceExpressionPlan *plan,SourceExpectedType hint) {
-    SourceConditionalRecipe recipe;
-    if (!source_conditional_plan(ctx,plan->syntax,plan->left->ground_type,plan->right->ground_type,hint,&recipe)) return false;
-    SourceConditionalRecipe *recorded_recipe=source_recipe_storage(ctx,1,sizeof(*recorded_recipe));
+    XrHirConditional recipe;
+    if (!source_conditional_check(ctx,plan->syntax,plan->left->ground_type,plan->right->ground_type,hint,&recipe)) return false;
+    XrHirConditional *recorded_recipe=source_recipe_storage(ctx,1,sizeof(*recorded_recipe));
     if (!recorded_recipe) return false;
     *recorded_recipe=recipe;plan->conditional=recorded_recipe;plan->type_ready=true;plan->ground_type=recipe.result;
     return true;

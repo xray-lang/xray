@@ -20,17 +20,27 @@ static XrXirStatus nullable_poll(XrCompileRequestControl *control,const char **r
     XrXirStatus status=control?xir_compile_resource_status(xr_compile_request_control_poll(control)):XR_XIR_OK;
     return status==XR_XIR_OK?status:nullable_failure(reason,status,"source request interrupted");
 }
-static XrXirStatus nullable_default(const XrHirNullableContext *context,const XrHirNullableInput *input,
-    XrHirNullablePlan *plan,const char **reason) {
-    XrXirType base=input->role==XR_HIR_NULLABLE_DEAD_DEFAULT?input->default_base:input->source;
-    plan->kind=XR_HIR_NULLABLE_IDENTITY;plan->has_default=true;plan->default_type=base;
-    if(!input->null_default || xr_xir_type_is_nullable(context->types,base))return XR_XIR_OK;
+XR_FUNC XrXirStatus xr_hir_nullable_null_hint(const XrHirNullableContext *context,XrXirType base,
+    XrXirType *output,const char **reason) {
+    if(reason)*reason=NULL;
+    if(!context || !context->types || !output)
+        return nullable_failure(reason,XR_XIR_BAD_STRUCTURE,"nullable expression input is missing");
+    if(xr_xir_type_is_nullable(context->types,base)) {*output=base;return XR_XIR_OK;}
     if(xr_xir_type_is_cell(context->types,base))
         return nullable_failure(reason,XR_XIR_BAD_TYPE,"nullable element must be an ordinary value type");
     if(!context->intern)return nullable_failure(reason,XR_XIR_BAD_STRUCTURE,"nullable type interner is missing");
     XrXirTypeNode node={.kind=XR_XIR_TYPE_NULLABLE,.element=base};
-    XrXirStatus status=context->intern(context->intern_owner,&node,&plan->default_type);
-    return status==XR_XIR_OK?status:nullable_failure(reason,status,"nullable default type could not be interned");
+    XrXirType type;
+    XrXirStatus status=context->intern(context->intern_owner,&node,&type);
+    if(status!=XR_XIR_OK)return nullable_failure(reason,status,"nullable default type could not be interned");
+    *output=type;return XR_XIR_OK;
+}
+static XrXirStatus nullable_default(const XrHirNullableContext *context,const XrHirNullableInput *input,
+    XrHirNullablePlan *plan,const char **reason) {
+    XrXirType base=input->role==XR_HIR_NULLABLE_DEAD_DEFAULT?input->default_base:input->source;
+    plan->kind=XR_HIR_NULLABLE_IDENTITY;plan->has_default=true;plan->default_type=base;
+    if(!input->null_default)return XR_XIR_OK;
+    return xr_hir_nullable_null_hint(context,base,&plan->default_type,reason);
 }
 XR_FUNC XrXirStatus xr_hir_nullable_prepare(const XrHirNullableContext *context,const XrHirNullableInput *input,
     XrHirNullablePlan *output,const char **reason) {

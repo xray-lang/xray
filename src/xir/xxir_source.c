@@ -57,6 +57,7 @@
 #include "../hir/xhir_literal.h"
 #include "../hir/xhir_conversion.h"
 #include "../hir/xhir_binary.h"
+#include "../hir/xhir_conditional.h"
 #include "../hir/xhir_unary.h"
 #include "../hir/xhir_boolean.h"
 #include "../hir/xhir_cast.h"
@@ -150,7 +151,7 @@ typedef struct SourceBlockReference { uint32_t owner, identity; } SourceBlockRef
 typedef enum SourceTermState { SOURCE_TERM_UNRESOLVED, SOURCE_TERM_CHECKING, SOURCE_TERM_GROUND, SOURCE_TERM_FAILED, SOURCE_TERM_DISCARDED } SourceTermState;
 typedef struct SourceExpressionPlan {
     struct SourceExpressionPlan *parent, *left, *right, *condition;
-    struct SourceConditionalRecipe *conditional;
+    XrHirConditional *conditional;
     struct SourceMatchPlan *match;
 
     XrHirBinary *binary;
@@ -2792,24 +2793,20 @@ static bool source_arithmetic(SourceContext *ctx, AstNode *node, SourceExpectedT
     }
 }
 #include "xxir_source_update.inc.c"
-typedef struct SourceConditionalRecipe {
-    XrHirConversion yes,no;
-    XrXirType result;
-} SourceConditionalRecipe;
-static bool source_conditional_plan(SourceContext *ctx,AstNode *node,XrXirType yes,XrXirType no,
-    SourceExpectedType hint,SourceConditionalRecipe *output) {
-    XrXirType common=hint.present ? hint.type : yes;
-    if (!hint.present && yes!=no) {
-        if (xr_xir_float_bits(yes) && xr_xir_float_bits(no)) common=XR_XIR_F64;
-        else if (!xr_xir_type_is_integer(yes) || !xr_xir_type_is_integer(no) ||
-            xr_xir_integer_signed(yes)!=xr_xir_integer_signed(no))
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"conditional requires a common admitted type");
-        if (xr_xir_integer_bits(no)>xr_xir_integer_bits(common)) common=no;
-    }
-    SourceConditionalRecipe recipe={0};recipe.result=common;
-    if (!source_conversion_plan(ctx,node,yes,(SourceExpectedType){true,common, false, !hint.present || hint.inferred},&recipe.yes) ||
-        !source_conversion_plan(ctx,node,no,(SourceExpectedType){true,common, false, !hint.present || hint.inferred},&recipe.no)) return false;
-    *output=recipe;return true;
+static bool source_conditional_check(SourceContext *ctx,AstNode *node,XrXirType yes,XrXirType no,
+    SourceExpectedType hint,XrHirConditional *output) {
+    XrXirSourceRange range=source_query_range(ctx,node,NULL);
+    XrHirConditionalInput input={.origin={node->node_id,range.module,range.line,range.column,range.end_line,range.end_column},
+        .yes=yes,.no=no,.expected=hint.type,.has_expected=hint.present,.inferred=hint.inferred,
+        .argument_bound=ctx->effect_argument && ctx->effect_argument->owner==ctx->function && ctx->effect_argument->syntax==node,
+        .interface_view=ctx->interface_values && hint.present && (yes!=hint.type || no!=hint.type)?
+            source_interface_value(ctx,hint.type):NULL};
+    XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
+    XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
+    XrHirConversionContext context={&ctx->compile,&ctx->types,&proof,ctx->request,ctx,source_conversion_intern};
+    const char *reason=NULL;
+    XrXirStatus status=xr_hir_conditional_check(&context,&input,output,&reason);
+    return status==XR_XIR_OK || source_fail(ctx,node,status,reason);
 }
 /* A bare null has no type. A known value in the other arm supplies its
  * Nullable context without running or rewriting either arm. */
@@ -2821,8 +2818,10 @@ static bool source_conditional_nullable_hint(SourceContext *ctx, SourceExpressio
     if (yes_null == no_null) return ctx->diagnostic.status == XR_XIR_OK;
     const SourceExpressionPlan *present = yes_null ? plan->right : plan->left;
     if (!present->type_ready) return true;
-    XrXirType type = present->ground_type;
-    if (!xr_xir_type_is_nullable(&ctx->types, type) && !source_nullable_type(ctx, type, &type)) return false;
+    XrHirNullableContext context={&ctx->types,ctx->request,ctx,source_conversion_intern};
+    XrXirType type;const char *reason=NULL;
+    XrXirStatus status=xr_hir_nullable_null_hint(&context,present->ground_type,&type,&reason);
+    if(status!=XR_XIR_OK)return source_fail(ctx,NULL,status,reason);
     *expected = (SourceExpectedType){.present=true,.type=type,.inferred=true};
     return true;
 }
@@ -2856,10 +2855,10 @@ static bool source_conditional(SourceContext *ctx, AstNode *node, SourceExpected
     SourceFact *joined=NULL;
     if (!source_facts_join(ctx,yes_facts,yes_epochs,no_facts,no_epochs,&joined)) return false;
     ctx->facts=joined;
-    SourceConditionalRecipe local;
-    const SourceConditionalRecipe *recipe=plan->conditional;
+    XrHirConditional local;
+    const XrHirConditional *recipe=plan->conditional;
     if (!recipe) {
-        if (!source_conditional_plan(ctx,node,yes.type,no.type,expected,&local)) return false;
+        if (!source_conditional_check(ctx,node,yes.type,no.type,expected,&local)) return false;
         recipe=&local;
     }
     if (!source_conversion_emit(ctx,&recipe->no,&no)) return false;

@@ -7,6 +7,7 @@
  * test_conversion.c - Complete conversions survive syntax retirement and lowering
  */
 #include "hir/xhir_conversion.h"
+#include "hir/xhir_conditional.h"
 #include "xir/xxir_types.h"
 #include "xir/xxir_construction.h"
 #include "xir/xxir_generic.h"
@@ -193,7 +194,17 @@ static void closed_interface(void) {
     CHECK(xr_hir_conversion_check(&context,&input,&output,NULL)==XR_XIR_OK);
     CHECK(output.kind==XR_HIR_CONVERSION_INTERFACE && output.interface_variant==1 && output.source==a);
     XrHirConversion saved=output;
+    XrHirConditionalInput arms={.yes=b,.no=a,.expected=view_type,.has_expected=true};
+    XrHirConditional joined={0};
+    CHECK(xr_hir_conditional_check(&context,&arms,&joined,NULL)==XR_XIR_BAD_TYPE);
+    arms.interface_view=&view;
+    CHECK(xr_hir_conditional_check(&context,&arms,&joined,NULL)==XR_XIR_OK);
+    CHECK(joined.result==view_type && joined.yes.kind==XR_HIR_CONVERSION_INTERFACE &&
+        joined.no.kind==XR_HIR_CONVERSION_INTERFACE && joined.yes.interface_variant==0 && joined.no.interface_variant==1);
+    unsigned char retained[sizeof(joined)];memcpy(retained,&joined,sizeof(joined));
     ordinals[1]=0;
+    CHECK(xr_hir_conditional_check(&context,&arms,&joined,NULL)==XR_XIR_BAD_STRUCTURE);
+    CHECK(!memcmp(retained,&joined,sizeof(joined)));
     CHECK(xr_hir_conversion_check(&context,&input,&output,NULL)==XR_XIR_BAD_STRUCTURE);
     ordinals[1]=1;
     requirement.exported=1;
