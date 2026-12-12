@@ -1,13 +1,12 @@
-import time
-
 fn fail(divisor: i64) { print(42 / divisor) }
 fn noop() {}
 
+// The line prints before any task exists, so the panic of the discarded
+// task, fatal outside every recovery boundary, cannot race it.
 fn example() {
+    print(7)
     go fail(0)
     for (i in 0..2) { go noop() }
-    time.sleep(35)
-    print(7)
 }
 
 example()

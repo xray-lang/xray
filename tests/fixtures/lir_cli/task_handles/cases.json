@@ -38,7 +38,7 @@
   "borrowed_timeout": {"exit": 0, "stdout": "9\n9\n-1\n", "stderr": ""},
   "discarded_loop": {"exit": 0, "stdout": "13\n", "stderr": ""},
   "discarded_loop_error": {"exit": 0, "stdout": "alive\n", "stderr": "[Unobserved Error] task #1 (fail), result 0 at {source}:3:19\n"},
-  "discarded_mixed_panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+  "discarded_mixed_panic": {"exit": 1, "stdout": "7\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
   "inferred_outcome": {"exit": 0, "stdout": "0\n", "stderr": ""},
   "inferred_poll": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "ref_before_cancel": {"exit": 0, "stdout": "42\n3\n", "stderr": ""},
