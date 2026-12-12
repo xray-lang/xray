@@ -211,6 +211,8 @@ static XrXirArtifact *root_source(const char *file,XrXirStatus expected) {
 #include "xir_lexical_source_cases.h"
 #include "xir_indirect_callable_binding_cases.h"
 
+#include "xir_storage_anchor_cases.h"
+
 static void captured_cell_bound_types(void) {
     EffectMark baseline = effect_mark();
     XrXirArtifact *artifact = root_source("captured_cell_bounds.xr",XR_XIR_OK);
@@ -1807,6 +1809,7 @@ int main(int argc, char **argv) {
         {direct_root_equations,true},
         {generic_resource_failures,false},
         {storage_workspace_ownership,false},
+        {storage_anchor_cases,false},
         {captured_cell_bound_types,false},
         {stored_environment_ownership,false},
         {entry_footprint_ownership,false},

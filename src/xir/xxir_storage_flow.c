@@ -16,6 +16,7 @@
 #include "xxir_receive_control.h"
 #include "xxir_operand_roles.h"
 #include "xxir_declarations.h"
+#include "xxir_value.h"
 #include "../base/xchecks.h"
 #include "../base/xhash.h"
 #include "../shared/xr_align_guard.h"
@@ -72,7 +73,14 @@ typedef struct StorageCellEnvironmentIndex {
     bool ready;
 } StorageCellEnvironmentIndex;
 enum { STORAGE_TRUTH_UNKNOWN, STORAGE_TRUTH_FALSE, STORAGE_TRUTH_TRUE };
-typedef struct StorageOperation { XrXirOp op; uint32_t source, destination, receiver; uint8_t truth; } StorageOperation;
+typedef struct StorageOperation {
+    XrXirOp op;
+    uint32_t source, destination;
+    /* Only indirect calls have a receiver. For a direct CALL, indexing
+     * replaces the candidate target with the last possible storage effect. */
+    union { uint32_t receiver, direct_target, call_barrier; };
+    uint8_t truth;
+} StorageOperation;
 typedef struct StorageRead {
     uint32_t source, target, point;
     XirStoragePointKind kind;
@@ -112,7 +120,7 @@ typedef struct StorageFunction {
     StoragePublication *publications;
     uint32_t *publication_index, publication_index_capacity;
     uint32_t publication_count, publication_capacity, exposure_capacity;
-    bool events_ready, cyclic, panic_independent;
+    bool events_ready, cyclic, panic_independent, local_leaf;
     uint32_t panic_bottom;
     uint32_t *blocks, *predecessors;
     StoragePredecessor *edges;
@@ -341,6 +349,10 @@ static uint32_t storage_anchor(const XirStorageFlow *flow, uint32_t function,
     uint32_t begin = row->write_offsets[handle], end = row->write_offsets[handle + 1];
     uint32_t write = storage_before(row->write_points, begin, end - begin, point);
     uint32_t call = storage_before(row->calls, 0, row->call_count, point);
+    /* A history transfer treats even a local leaf as unknown. Panic joins
+     * use the complete call list, independently of these ordinary anchors. */
+    if (!(kind & STORAGE_HISTORY_KIND) && call != UINT32_MAX && row->operations[call].op == XR_XIR_CALL)
+        call = row->operations[call].call_barrier;
     uint32_t anchor = first;
     if (write != UINT32_MAX && write >= first) anchor = write + 1;
     if (call != UINT32_MAX && call >= first && call + 1 > anchor) anchor = call + 1;
@@ -594,6 +606,19 @@ static bool storage_index_events(XirStorageFlow *flow, uint32_t function,
 
 static bool storage_index_writes(XirStorageFlow *flow, uint32_t function) {
     StorageFunction *row = &flow->rows[function];
+    /* The entire module has been observed. Across a direct local leaf the
+     * normal transfer would only link the input version to itself. Keep
+     * the execution site and all outcomes, skipping only those identity
+     * edges when finding the preceding storage event inside one block. */
+    uint32_t barrier = UINT32_MAX;
+    for (uint32_t i = 0; i < row->call_count; ++i) {
+        if (!storage_step(flow)) return false;
+        uint32_t point = row->calls[i];
+        StorageOperation *op = &row->operations[point];
+        if (op->op != XR_XIR_CALL || op->direct_target == UINT32_MAX ||
+            !flow->rows[op->direct_target].local_leaf) barrier = point;
+        if (op->op == XR_XIR_CALL) op->call_barrier = barrier;
+    }
     row->events_ready = storage_index_events(flow, function, row->writes, row->write_count,
         &row->write_offsets, &row->write_points);
     return row->events_ready;
@@ -1618,6 +1643,13 @@ static bool storage_prepare_function(XirStorageFlow *flow, uint32_t function) {
         flow->status = XR_XIR_BAD_STRUCTURE; return false;
     }
     row->header = *body;
+    const XrXirDeclarations *declarations = flow->module->declarations;
+    if (declarations && declarations->functions && body->block_count == 1 && body->instruction_count) {
+        const XrXirFunctionIdentity *id = &declarations->functions[function];
+        row->local_leaf = !id->native_callable && !id->capture_owner && !id->capture_count && !id->cleanup_owner &&
+            !(id->promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_PACKAGE_C)) &&
+            (id->method_kind == XR_XIR_NON_MEMBER || id->method_kind == XR_XIR_CONSTRUCTOR);
+    }
     row->first_environment_effect = body->instruction_count;
     row->header.name = NULL; row->header.name_length = 0; row->header.instructions = NULL;
     row->header.blocks = NULL;
@@ -1741,6 +1773,47 @@ XR_FUNC XrXirStatus xir_storage_flow_new(const XrXirCompileContext *memory, cons
     return XR_XIR_OK;
 }
 
+/* A scalar-only signature is insufficient on its own. Check every body
+ * operation during collection, including unused writes. All writable
+ * locations must be private locals, with no slot, ref, callback or Cell. */
+static bool storage_leaf_scalar(XrXirType type) {
+    return type == XR_XIR_BOOL || type == XR_XIR_RUNE || xr_xir_type_is_number(type);
+}
+static bool storage_leaf_operation(const StorageFunction *row, const XrXirInstruction *op) {
+    switch (op->op) {
+    case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_CONST_FLOAT:
+    case XR_XIR_RETURN: case XR_XIR_STRUCT_NEW:
+        return true;
+    case XR_XIR_LOCAL_NEW: case XR_XIR_SCALAR_LOCAL_NEW: case XR_XIR_LOCAL_UNINIT:
+        return storage_leaf_scalar(op->type);
+    case XR_XIR_LOCAL_READ: case XR_XIR_SCALAR_LOCAL_READ:
+    case XR_XIR_LOCAL_WRITE: case XR_XIR_SCALAR_LOCAL_WRITE: {
+        if (op->args[0] < row->body->parameter_count) return false;
+        uint32_t local = op->args[0] - row->body->parameter_count;
+        if (local >= row->observed) return false;
+        XrXirOp origin = row->operations[local].op;
+        return origin == XR_XIR_LOCAL_NEW || origin == XR_XIR_SCALAR_LOCAL_NEW || origin == XR_XIR_LOCAL_UNINIT;
+    }
+    default: return false;
+    }
+}
+static uint32_t storage_direct_candidate(XirStorageFlow *flow, const StorageFunction *row,
+    const XrXirInstruction *op, uint32_t value) {
+    if (op->immediate < 0 || (uint64_t)op->immediate >= flow->view.function_count || op->type_arguments[1])
+        return UINT32_MAX;
+    uint32_t target = (uint32_t)op->immediate, first, count;
+    const XrXirFunction *callee = flow->rows[target].body;
+    if (!xr_xir_direct_argument_range(op, &first, &count) || count != callee->parameter_count ||
+        first > row->body->operand_count || count > row->body->operand_count - first) return UINT32_MAX;
+    for (uint32_t p = 0; p < count; ++p) {
+        if (!storage_step(flow)) return UINT32_MAX;
+        uint32_t actual = row->body->operands[first + p];
+        if (actual >= value || row->handles[actual] || row->types[actual] != callee->parameters[p] ||
+            !storage_leaf_scalar(callee->parameters[p])) return UINT32_MAX;
+    }
+    return target;
+}
+
 /* An entry footprint is valid only before any operation that can mutate an
  * existing environment. The observer records this bound without another walk. */
 static bool storage_preserves_entry_environment(XrXirOp op) {
@@ -1771,7 +1844,12 @@ XR_FUNC XrXirStatus xir_storage_flow_observe(XirStorageFlow *flow, uint32_t func
     row->types[value] = op->type;
     row->handles[value] = xr_xir_place_op_kind(op->op) != XR_XIR_PLACE_NONE ||
         xr_xir_type_is_cell(flow->module->types, op->type);
-    StorageOperation record = {op->op, op->args[0], UINT32_MAX, UINT32_MAX, 0};
+    StorageOperation record = {.op=op->op, .source=op->args[0], .destination=UINT32_MAX, .receiver=UINT32_MAX};
+    if (row->local_leaf) row->local_leaf = storage_leaf_operation(row, op);
+    if (op->op == XR_XIR_CALL) {
+        record.direct_target = storage_direct_candidate(flow, row, op, value);
+        if (flow->status != XR_XIR_OK) return flow->status;
+    }
     if (op->op == XR_XIR_CONST_BOOL) record.truth = op->immediate ? STORAGE_TRUTH_TRUE : STORAGE_TRUTH_FALSE;
     if (storage_write(op->op)) { record.destination = op->args[0]; record.source = op->args[1]; }
     if (storage_new_place(op->op)) record.destination = value;
