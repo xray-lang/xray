@@ -9,6 +9,11 @@
    "if (!xrt_managed_retain(lease)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, UINT32_C(0))": 0
   }
  },
+ "callback_record": {
+  "exit": 0,
+  "stdout": "static\n4\nhandler\n42\nhandler\n43\nstatic\n4\n",
+  "stderr": ""
+ },
  "callback_borrow": {
   "source_error": ":3:5: error: E0398: parameter 'cb' cannot escape through aggregate or collection storage. Declare 'cb: escaping fn(...)'"
  },

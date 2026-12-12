@@ -138,6 +138,7 @@ typedef struct XrLirTypeData {
     bool inline_display;
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
     bool local_channel; /* An owned path reaches a channel with local-only endpoints. */
+    bool callback_arm; /* At least one variant stores a persistent closure. */
 } XrLirTypeData;
 struct XrLirModule {
     XrLirTypeData *types;
@@ -700,6 +701,13 @@ static inline bool xr_lir_invoke_string_array_enum(const XrLirModule *m, XrLirTy
     return xr_lir_sum_variants(m, type, &fields, &field_count, &variants, &variant_count) &&
         variant_count > 1 && field_count == 1 &&
         fields[0].type == XR_LIR_ARRAY && fields[0].array_element == XR_LIR_STRING;
+}
+
+/* A callback arm owns one persistent environment. Its enclosing record
+ * receives the extent and active owners from the tagged value plan. */
+static inline bool xr_lir_record_callback_enum(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    return row && row->callback_arm && !row->record.name && !row->record.flags;
 }
 
 /* A fixed record field can carry a single Rune payload and fieldless alternatives. */

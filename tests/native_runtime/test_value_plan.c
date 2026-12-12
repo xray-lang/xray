@@ -1006,6 +1006,42 @@ static void record_with_task_array(void) {
     fixture_done(&fixture);
 }
 
+static void record_with_callback_enum(void) {
+    Fixture f; fixture_init(&f, SIZE_MAX, false);
+    XrtValuePlan *integer = scalar(&f, XRT_VALUE_I64, 8, 8);
+    size_t owner = offsetof(XrtFunction, owner);
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        bool mixed = mode == 2;
+        XrtValuePlan *callback = new_plan(&f, (XrtValuePlanSpec){
+            .kind=XRT_VALUE_FUNCTION, .size=sizeof(XrtFunction), .alignment=alignof(XrtFunction),
+            .owned_offsets=&owner, .owned_count=1,
+            .signature={.result=integer, .flags=mode ? XRT_VALUE_SENDABLE : 0}});
+        XrtValueSlotSpec members[] = {{.type=callback,.offset=8},{.type=integer,.offset=8+sizeof(XrtFunction)}};
+        XrtValueSumVariantSpec variants[] = {{0,0},{0,mixed ? 2u : 1u}};
+        size_t size = 8 + sizeof(XrtFunction) + (mixed ? 8 : 0);
+        XrtValuePlan *choice = sum_plan(&f, 1, 8, size, members, mixed ? 2 : 1, variants, 2, true);
+        CHECK(choice);
+        XrtValueSlotSpec field = {.type=choice,.name="action",.name_length=6};
+        XrtValuePlanSpec row = {.kind=XRT_VALUE_RECORD,.size=size,.alignment=8,
+            .fields=&field,.field_count=1,.dynamic_owners=true};
+        XrtValuePlan *record = NULL;
+        XrtBillingStats before = xrt_billing_owner_stats(f.billing);
+        if (mode == 1) {
+            OK(xrt_value_plan_new(f.billing, &row, &record));
+            alignas(8) unsigned char bytes[8+sizeof(XrtFunction)] = {2};
+            CHECK(owners_seen(record, bytes, XRT_MANAGED_ARGUMENT) == 0);
+            xrt_value_plan_drop(record);
+        } else {
+            STATUS(xrt_value_plan_new(f.billing, &row, &record), XRT_MANAGED_ARGUMENT);
+            CHECK(!record);
+        }
+        same_bill(&f, before);
+        xrt_value_plan_drop(choice);
+        xrt_value_plan_drop(callback);
+    }
+    xrt_value_plan_drop(integer);
+    fixture_retire(&f);
+}
 static void record_with_string_array_enum(void) {
     Fixture f; fixture_init(&f, SIZE_MAX, true);
     XrtValuePlan *array = reference(&f, XRT_VALUE_ARRAY_STRING), *text = reference(&f, XRT_VALUE_STRING);
@@ -1821,6 +1857,7 @@ int main(void) {
     dynamic_sum_admission(); dynamic_sum_values(); optional_dynamic_sum(); nested_dynamic_sums(); dynamic_sum_image();
     record_with_task_array();
     record_with_string_array_enum();
+    record_with_callback_enum();
     tls_context_image();
     json_scalar_image(); path_segment_array_image(); nested_array_aggregate_fields();
     record_array_replacement_preserves_owners();

@@ -1,0 +1,38 @@
+struct Reply { text: string }
+
+enum Action {
+    Handle { callback: sendable fn(i64) -> i64 },
+    Static { reply: Reply }
+}
+
+struct Entry {
+    name: string
+    action: Action
+}
+
+fn make(n: i64) -> Entry {
+    const action = Action.Handle { callback: fn(x: i64) -> i64 { return x + n } }
+    return Entry{name: "handler", action: action}
+}
+
+fn read(entry: Entry) -> i64 {
+    print(entry.name)
+    return match (entry.action) {
+        Action.Handle { callback } => callback(40),
+        Action.Static { reply } => len(reply.text),
+    }
+}
+
+fn example(n: i64) {
+    var entries: Array<Entry> = [make(n)]
+    const previous = entries
+    entries.push(Entry{name: "static", action: Action.Static {reply: Reply{text: "abcd"}}})
+    entries[0] = entries[1]
+    print(read(entries[0]))
+    print(read(previous[0]))
+    entries[0] = make(3)
+    print(read(entries[0]))
+    entries[1] = entries[1]
+    print(read(entries[1]))
+}
+example(2)

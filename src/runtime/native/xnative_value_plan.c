@@ -42,6 +42,7 @@ struct XrtValuePlan {
     _Atomic(const void *) native_entry;
     bool checked_leaf_owners;
     bool class_payload_only;
+    bool callback_enum;
     bool collection_union;
     bool local_channel;
     /* Nesting of dynamic sums and nullable gates, including this plan. */
@@ -322,7 +323,29 @@ static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
     }
     return false;
 }
-static bool record_single_payload_enum(const XrtValuePlanSpec *spec) {
+/* Called once after sum validation. Neither record construction nor class
+ * array edits need to rescan the arms of a referenced type. */
+static bool record_callback_enum(const XrtValuePlanSpec *spec) {
+    if (spec->kind != XRT_VALUE_SUM || spec->owned_count) return false;
+    if (spec->dynamic_owners) {
+        bool callback = false;
+        for (size_t i = 0; i < spec->sum.variant_count; ++i) {
+            XrtValueSumVariantSpec arm = spec->sum.variants[i];
+            for (size_t n = 0; n < arm.field_count; ++n) {
+                const XrtValuePlanSpec *field = &spec->fields[arm.field_begin + n].type->view;
+                if (field->kind != XRT_VALUE_FUNCTION) continue;
+                if (arm.field_count != 1 || !(field->signature.flags & XRT_VALUE_SENDABLE) ||
+                    (field->signature.flags & XRT_VALUE_C_ABI)) return false;
+                callback = true;
+            }
+        }
+        return callback;
+    }
+    return false;
+}
+static bool record_payload_enum(const XrtValuePlan *plan) {
+    if (plan->callback_enum) return true;
+    const XrtValuePlanSpec *spec = &plan->view;
     size_t tag = spec->sum.tag_size;
     /* The admitted sum plan fixes payload offsets and the aggregate extent.
      * A fieldless alternative requires a real, canonical tag. */
@@ -353,7 +376,7 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
             xrt_value_kind_is_atomic(kind) ||
             record_map_kind(kind) || record_checked_array(&plan->view) || xrt_value_kind_is_task_array(kind) ||
             class_only_field(&plan->view) ||
-            class_reference_array(&plan->view) || class_record_array(&plan->view) || record_single_payload_enum(&plan->view))) ||
+            class_reference_array(&plan->view) || class_record_array(&plan->view) || record_payload_enum(plan))) ||
         (kind == XRT_VALUE_NULLABLE && ((named && optional_record_map_field(&plan->view)) ||
             (!named && class_optional_enum(&plan->view)) || managed_nullable(plan, named) ||
             (scalar_optionals ? scalar_optional(plan) : xrt_value_spec_optional_i64(&plan->view))));
@@ -565,7 +588,7 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
         const XrtValueSlotSpec *field = &payload->fields[i];
         const XrtValuePlanSpec *member = &field->type->view;
         const XrtValueKind leaf = nullable_leaf(field->type)->view.kind;
-        if (member->kind == XRT_VALUE_FIXED_INT || record_single_payload_enum(member) ||
+        if (member->kind == XRT_VALUE_FIXED_INT || record_payload_enum(field->type) ||
             xrt_value_kind_is_task_array(member->kind) ||
             (record_inline_scalar_array(member) && !class_string_matrix(member)) ||
             member->kind == XRT_VALUE_MAP_STRING_RECORD ||
@@ -860,6 +883,7 @@ static XrtManagedStatus plan_allocate(XrtBillingOwner *billing, const XrtValuePl
 static void plan_facts(XrtValuePlan *plan) {
     const XrtValuePlanSpec *spec = &plan->view;
     plan->checked_leaf_owners = plan_has_checked_leaf_owners(spec);
+    plan->callback_enum = record_callback_enum(spec);
     plan->collection_union = xrt_value_plan_collection_union(spec);
     plan->local_channel = plan_local_channel(spec);
     /* Class construction checks these tags before publishing the payload. The
