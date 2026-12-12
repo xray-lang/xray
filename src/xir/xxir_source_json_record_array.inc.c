@@ -412,16 +412,18 @@ static bool source_json_parse_record_collection(SourceContext *ctx, AstNode *nod
         source_json_record_stage_publish(ctx, node, &stage, call->result, map ? scanned : (SourceValue){0}, pending, value);
 }
 
-static bool source_json_parse_pending_collection(SourceContext *ctx, AstNode *node, XrXirType type, XrXirType element,
-    SourceValue token, SourceValue unknown, unsigned depth, SourceJsonPendingRecord **pending) {
+static bool source_json_parse_pending_collection(SourceContext *ctx, AstNode *node,
+    const SourceJsonRecordDecoder *decoder, const SourceJsonFieldDecoder *field, SourceValue token,
+    unsigned depth, SourceJsonPendingRecord **pending) {
     if (!pending) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record collection field lost its deferred result");
-    SourceValue formals[] = {token, unknown}, scanned;
-    const SourceDirectArguments call = {.values=formals,.count=2,.result=type};
-    SourceJsonArrayStage stage = {0};
+    SourceValue formals[] = {token, decoder->unknown}, scanned;
+    const SourceDirectArguments call = {.values=formals,.count=2,.result=field->payload};
+    bool map = !xr_xir_type_is_array(&ctx->types, field->payload);
+    SourceJsonArrayStage stage = {.layout={.classes=map ? NULL : decoder->classes}};
     SourceJsonPendingRecord *row = NULL;
-    bool map = !xr_xir_type_is_array(&ctx->types, type);
-    return source_json_prepare_record_collection(ctx, node, &call, element, map, depth, &stage, &scanned, &row) &&
-        source_json_stage_pending_collection(ctx, node, &stage, type, map ? scanned : (SourceValue){0}, row, pending);
+    return source_json_prepare_record_collection(ctx, node, &call, field->record_element, map, depth, &stage, &scanned, &row) &&
+        source_json_stage_pending_collection(ctx, node, &stage, field->payload,
+            map ? scanned : (SourceValue){0}, row, pending);
 }
 
 static bool source_json_parse_pending_indexed_collection(SourceContext *ctx, AstNode *node,

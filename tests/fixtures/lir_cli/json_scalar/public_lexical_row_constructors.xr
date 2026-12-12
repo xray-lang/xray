@@ -1,0 +1,39 @@
+var calls = 0
+
+@derive(JSON)
+class Animal {
+    age: i64
+    init(age: i64) {
+        calls += 1
+        this.age = age
+    }
+}
+
+struct Entry { pet: Animal }
+struct Batch { items: Array<Entry>; tail: i64 }
+
+fn parse(text: string) throws(JSON.ParseError) -> Batch {
+    return JSON.parse<Batch>(text)
+}
+
+fn reject(text: string) {
+    try {
+        const result = parse(text)
+        print(result.tail)
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.TypeMismatch)
+    }
+}
+
+fn verify() {
+    reject("{\"items\":[{\"pet\":{\"age\":3}},{\"pet\":{\"age\":false}}],\"tail\":1}")
+    reject("{\"items\":[{\"pet\":{\"age\":4}}],\"tail\":false}")
+    print(calls)
+    const saved = try! parse("{\"items\":[{\"pet\":{\"age\":5}},{\"pet\":{\"age\":6}}],\"tail\":7}")
+    print(saved.items[0].pet.age, saved.items[1].pet.age, calls)
+    reject("{\"items\":[{\"pet\":{\"age\":8}}],\"tail\":false}")
+    print(saved.items[0].pet.age, calls)
+}
+
+verify()

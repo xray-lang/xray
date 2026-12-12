@@ -189,8 +189,8 @@ static XrXirType source_json_collection_element(const XrXirTypes *types, XrXirTy
 
 static bool source_json_parse_record_value(SourceContext *, AstNode *, const SourceJsonRecordDecoder *,
     const SourceJsonRecordInput *, SourceValue *);
-static bool source_json_parse_pending_collection(SourceContext *, AstNode *, XrXirType, XrXirType,
-    SourceValue, SourceValue, unsigned, SourceJsonPendingRecord **);
+static bool source_json_parse_pending_collection(SourceContext *, AstNode *, const SourceJsonRecordDecoder *,
+    const SourceJsonFieldDecoder *, SourceValue, unsigned, SourceJsonPendingRecord **);
 static bool source_json_parse_pending_indexed_collection(SourceContext *, AstNode *, const SourceJsonRecordDecoder *,
     const SourceJsonFieldDecoder *, SourceValue, unsigned, SourceJsonPendingRecord **);
 
@@ -199,8 +199,7 @@ static bool source_json_parse_field_value(SourceContext *ctx, AstNode *node, con
     SourceJsonPendingRecord **deferred) {
     if (field->record_element)
         return decoder->indexed ? source_json_parse_pending_indexed_collection(ctx, node, decoder, field, token, depth, deferred) :
-            source_json_parse_pending_collection(ctx, node, field->payload, field->record_element,
-            token, decoder->unknown, depth, deferred);
+            source_json_parse_pending_collection(ctx, node, decoder, field, token, depth, deferred);
     if (field->nested_scalar) {
         XrXirType row_type = field->nested_scalar;
         uint32_t scalar_reader;
