@@ -5468,6 +5468,11 @@ static XrLirPredicate lower_predicate(const XrXirInstruction *op) {
             return XR_LIR_PREDICATE_NONE;
     }
 }
+static XrLirOp lower_comparison_operation(XrXirType operand) {
+    if (operand == XR_XIR_F32 || operand == XR_XIR_F64) return XR_LIR_FCMP;
+    if (operand == XR_XIR_STRING) return XR_LIR_STRING_EQUAL;
+    return XR_LIR_ICMP;
+}
 static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *op) {
     switch (op->op) {
         case XR_XIR_CONST_BOOL:
@@ -5523,12 +5528,8 @@ static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *o
             return XR_LIR_FCAST;
         }
         default:
-            if (lower_predicate(op)) {
-                XrXirType operand = xr_xir_operand_type(f->source, op->args[0]);
-                if (operand == XR_XIR_F32 || operand == XR_XIR_F64) return XR_LIR_FCMP;
-                if (operand == XR_XIR_STRING) return XR_LIR_STRING_EQUAL;
-                return XR_LIR_ICMP;
-            }
+            if (lower_predicate(op))
+                return lower_comparison_operation(xr_xir_operand_type(f->source, op->args[0]));
             return XR_LIR_OP_INVALID;
     }
 }

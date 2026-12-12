@@ -4,6 +4,11 @@
     "stdout": "true\ntrue\nfalse\nfalse\ntrue\nfalse\n1\n2\n",
     "stderr": ""
   },
+  "optional": {
+    "exit": 0,
+    "stdout": "true false\nfalse true\nfalse true\ntrue false\nfalse true\ntrue false\n",
+    "stderr": ""
+  },
   "ordering": {
     "source_error": ":2:0: error: operator requires a declared concrete operand contract"
   },

@@ -18,9 +18,8 @@ static XrXirType lower_nullable_equality_type(const LowerFunction *f, const XrXi
     if (left != xr_xir_operand_type(f->source, op->args[1]) || !xr_xir_type_is_nullable(types, left))
         return XR_XIR_UNIT;
     XrXirType element = xr_xir_nullable_element(types, left);
-    /* f32 storage is admitted, but the register VM does not yet execute f32 comparison. */
-    if (element != XR_XIR_STRING && element != XR_XIR_BOOL && element != XR_XIR_F64 &&
-        !xr_xir_type_is_integer(element) && !lower_enum_equality_type(f->owner, element)) return XR_XIR_UNIT;
+    if (element != XR_XIR_STRING && element != XR_XIR_BOOL && element != XR_XIR_RUNE &&
+        !xr_xir_type_is_number(element) && !lower_enum_equality_type(f->owner, element)) return XR_XIR_UNIT;
     return left;
 }
 
@@ -97,7 +96,7 @@ static bool lower_define_nullable_equality(Lower *c, XrXirType type) {
             payloads[i] = ordinal;
         }
     }
-    equal.op = owned ? XR_LIR_STRING_EQUAL : payload == XR_LIR_F64 ? XR_LIR_FCMP : XR_LIR_ICMP;
+    equal.op = lower_comparison_operation(element);
     equal.operands = payloads;
     if (!lower_build(c, xr_lir_emit_value(c->module, both, &equal, &both_values[2]))) return false;
     for (uint32_t i = 0; owned && i < 2; ++i) {

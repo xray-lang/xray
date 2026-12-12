@@ -1,0 +1,24 @@
+fn compare(left: f32?, right: f32?) {
+    print(left == right, left != right)
+}
+fn special(one: f32, zero: f32) {
+    compare(one / zero, one / zero)
+    compare(one / zero, -one / zero)
+    const nan: f32? = zero / zero
+    compare(nan, nan)
+}
+fn withView(bytes: Slice<u8>, left: f32?, right: f32?) {
+    print(len(bytes), left == right)
+    assertEqual(left, right)
+}
+fn viewExample() {
+    const text = "ab"
+    withView(text.bytes(), 1e-45, 1e-45)
+}
+compare(null, null)
+compare(null, 0.0)
+compare(0.0, null)
+compare(-0.0, 0.0)
+compare(1.0, 1.0000001)
+special(1.0, 0.0)
+viewExample()
