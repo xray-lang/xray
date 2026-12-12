@@ -32,27 +32,28 @@ static void storage_anchor_cancellation(const XrXirModule *module, const XirExec
     }
 }
 
-static uint32_t storage_anchor_work(uint32_t pairs, bool arithmetic) {
+static uint32_t storage_anchor_work(uint32_t pairs, const char *pair) {
     EffectMark baseline = effect_mark();
     static const char prefix[] =
         "fn leaf()->i64{return 1}\n"
         "fn affine(x:i64)->i64{return (x+1)*3-2}\n"
         "fn floating(x:f64)->f64{return (x+1.0)*3.0-2.0}\n"
+        "fn widen(x:i32)->i64{return x as i64}\n"
+        "fn truncate(x:f64)->i64{return x as i64}\n"
         "struct Box{value:i64 init(v:i64){this.value=v}}\n"
         "var state:i64=0\n"
         "fn mutate(x:i64)->i64{state+=1;return (x+1)*3-2}\n"
+        "fn convertAndWrite(x:i32)->i64{state+=1;return x as i64}\n"
         "fn writer()->i64{state=42;return 1}\n"
         "fn reader()->i64{return state}\n"
         "fn nested()->i64{const action=writer;return action()}\n"
         "fn through(v:ref i64)->i64{v=22;return 1}\n"
         "fn relay(v:ref i64)->i64{return through(ref v)}\n"
         "var sum:i64=0\n";
-    const char *pair = arithmetic ? "sum+=affine(2)\nsum+=(floating(2.0) as i64)\n" :
-        "sum+=leaf()\nsum+=Box(1).value\n";
     size_t pair_size = strlen(pair);
     static const char tail[] =
         "sum+=writer()\nsum+=reader()\nsum+=nested()\nsum+=through(ref state)\nsum+=relay(ref state)\n"
-        "sum+=mutate(2)\nsum+=leaf()\nif (state>0) {sum+=leaf()}\nprint(sum)\nprint(state)\n";
+        "sum+=mutate(2)\nsum+=convertAndWrite(2)\nsum+=leaf()\nif (state>0) {sum+=leaf()}\nprint(sum)\nprint(state)\n";
     char source[8192];
     CHECK(sizeof(prefix) + pairs * pair_size + sizeof(tail) <= sizeof(source));
     memcpy(source, prefix, sizeof(prefix) - 1);
@@ -90,8 +91,8 @@ static uint32_t storage_anchor_work(uint32_t pairs, bool arithmetic) {
         CHECK(xir_storage_flow_contents(storage, owner, i, handle, &before) == XR_XIR_OK);
         CHECK(xir_storage_flow_contents(storage, owner, i + 1, handle, &after) == XR_XIR_OK);
         /* A module write or read, an indirect call, a Cell write, a forwarded
-         * ref and arithmetic with a hidden write must all remain barriers. */
-        uint32_t last_barrier = 2 * pairs + 5;
+         * ref and scalar operations with hidden writes all remain barriers. */
+        uint32_t last_barrier = 2 * pairs + 6;
         CHECK((before == after) == (calls < 2 * pairs || calls > last_barrier));
         if (calls == last_barrier + 1) CHECK(before == last);
         if (calls == last_barrier + 2) CHECK(before != last); /* next block */
@@ -107,7 +108,7 @@ static uint32_t storage_anchor_work(uint32_t pairs, bool arithmetic) {
         }
         ++calls;
     }
-    CHECK(calls == 2 * pairs + 8);
+    CHECK(calls == 2 * pairs + 9);
     XirStorageFlowView view = {0};
     CHECK(xir_storage_flow_seal(storage, &view) == XR_XIR_OK);
     uint32_t outcomes[3] = {0};
@@ -129,11 +130,16 @@ static uint32_t storage_anchor_work(uint32_t pairs, bool arithmetic) {
 }
 
 static void storage_anchor_cases(void) {
-    for (unsigned arithmetic = 0; arithmetic < 2; ++arithmetic) {
-        uint32_t small = storage_anchor_work(16, arithmetic != 0);
-        uint32_t large = storage_anchor_work(64, arithmetic != 0);
+    static const struct { const char *name, *pair; } cases[] = {
+        {"constructor", "sum+=leaf()\nsum+=Box(1).value\n"},
+        {"arithmetic", "sum+=affine(2)\nsum+=(floating(2.0) as i64)\n"},
+        {"conversion", "sum+=widen(2)\nsum+=truncate(2.0)\n"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        uint32_t small = storage_anchor_work(16, cases[i].pair);
+        uint32_t large = storage_anchor_work(64, cases[i].pair);
         CHECK(small && large > small && large <= 4 * small);
         printf("storage anchors (%s): 16/64 pairs, %u/%u auxiliary values and edges PASS\n",
-            arithmetic ? "arithmetic" : "constructor", small, large);
+            cases[i].name, small, large);
     }
 }

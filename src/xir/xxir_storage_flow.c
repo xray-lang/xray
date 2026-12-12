@@ -1784,8 +1784,10 @@ static bool storage_leaf_operation(const StorageFunction *row, const XrXirInstru
     case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_CONST_FLOAT:
     case XR_XIR_RETURN: case XR_XIR_STRUCT_NEW:
         return true;
-    /* Built-in arithmetic cannot dispatch a method or touch a location.
+    /* Built-in arithmetic and numeric conversions cannot dispatch a method or touch a location.
      * This classifies only a normal continuation, never the panic port. */
+    case XR_XIR_CONVERT_NUMBER:
+        return xr_xir_type_is_number(op->type);
     case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT:
         return xr_xir_type_is_integer(op->type);
     case XR_XIR_ADD_FLOAT: case XR_XIR_SUB_FLOAT: case XR_XIR_MUL_FLOAT:
