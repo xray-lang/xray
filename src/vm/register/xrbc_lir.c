@@ -177,6 +177,8 @@ typedef struct {
     /* In a recovered function: per task group value, where its join starts,
      * or SIZE_MAX; and the RECOVERY_MARK words of the operations in its body that
      * land there, with the group in place of a block. */
+    uint32_t *failure_arguments;
+    size_t failure_capacity;
     size_t *scope_joins;
     RbcLirPatch *scope_failures;
     size_t scope_failure_count, scope_failure_capacity;
@@ -1287,7 +1289,7 @@ static bool rbc_lir_memo_layout(RbcLirCompiler *c, uint64_t *registers) {
     *registers += memo;
     return true;
 }
-static bool rbc_lir_failure_edge(RbcLirCompiler *, const XrLirInstructionView *, uint32_t *, XrLirEdgeView *);
+static bool rbc_lir_failure_edge(RbcLirCompiler *, const XrLirInstructionView *, XrLirEdgeView *);
 static bool rbc_lir_layout(RbcLirCompiler *c) {
     uint32_t window = 0;
     for(uint32_t b=0;b<c->view.block_count;++b) {
@@ -1402,9 +1404,8 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                 bool scratch = false;
                 uint32_t offset = xr_lir_edge_parameter_offset(&i,e);
                 XrLirEdgeView edge = i.edges[e];
-                uint32_t failure[XR_RBC_REGISTER_COUNT_MAX];
                 if (i.op == XR_LIR_FAIL_BR && e && c->view.recovered) {
-                    if (!rbc_lir_failure_edge(c, &i, failure, &edge)) return false;
+                    if (!rbc_lir_failure_edge(c, &i, &edge)) return false;
                     offset = 0;
                 }
                 if ((!offset || i.op == XR_LIR_TASK_AWAIT || xr_lir_failure_landed(&i)) && !xr_lir_typed_invoke(i.op) &&
@@ -1624,11 +1625,17 @@ static bool rbc_lir_conditional(RbcLirCompiler *c, const XrLirInstructionView *i
 
 /* A recovered failure edge as its copies see it: the status its block
  * receives first, then the edge's own arguments. */
-static bool rbc_lir_failure_edge(RbcLirCompiler *c, const XrLirInstructionView *i, uint32_t *storage,
+static bool rbc_lir_failure_edge(RbcLirCompiler *c, const XrLirInstructionView *i,
     XrLirEdgeView *edge) {
     XrLirEdgeView failure = i->edges[1];
-    if (failure.argument_count >= XR_RBC_REGISTER_COUNT_MAX)
-        return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "failure edge carries more values than registers");
+    /* Owners in homes and spilled values do not consume registers here.
+     * Both the layout pass and emission borrow this array for one edge. */
+    if (failure.argument_count == UINT32_MAX)
+        return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "failure edge argument count overflow");
+    void *buffer = c->failure_arguments;
+    if (!rbc_lir_grow(c, &buffer, &c->failure_capacity, failure.argument_count + 1,
+            sizeof(*c->failure_arguments))) return false;
+    uint32_t *storage = c->failure_arguments = buffer;
     storage[0] = i->operands[0];
     if (failure.argument_count) memcpy(storage + 1, failure.arguments, failure.argument_count * sizeof(*storage));
     *edge = (XrLirEdgeView){failure.target, storage, failure.argument_count + 1};
@@ -1739,13 +1746,12 @@ static bool rbc_lir_task_await(RbcLirCompiler *c, const XrLirInstructionView *i)
  * only a failure reaches, reads the pending status and takes the failure
  * edge. */
 static bool rbc_lir_failure_branch(RbcLirCompiler *c, const XrLirInstructionView *i) {
-    uint32_t arguments[XR_RBC_REGISTER_COUNT_MAX];
     XrLirEdgeView failure;
     size_t mark = c->recovery_mark;
     c->recovery_mark = SIZE_MAX;
     if (mark == SIZE_MAX)
         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure edge has no marked failure point");
-    if (!rbc_lir_failure_edge(c, i, arguments, &failure) || !rbc_lir_edge(c, i->edges[0], 1)) return false;
+    if (!rbc_lir_failure_edge(c, i, &failure) || !rbc_lir_edge(c, i->edges[0], 1)) return false;
     size_t landing = c->code_count;
     bool masked = c->recovery_masked;
     c->recovery_masked = false;
@@ -3194,6 +3200,7 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
         source_id = c.source_id;
         xr_free(c.blocks);
         xr_free(c.dispatch_marks);
+        xr_free(c.failure_arguments);
         xr_free(c.scope_joins);
         xr_free(c.scope_failures);
         xr_free(c.patches);

@@ -562,8 +562,8 @@ static bool rbc_lir_copies(RbcLirCompiler *c, XrLirEdgeView edge, uint32_t ordin
     if (!c->typed_values && emit && !rbc_lir_aggregate_edge(c, edge, &target)) return false;
     bool spilled = !split && !typed && c->typed_spills && rbc_lir_spilled_edge(c, edge, &target);
     if (spilled && emit && !rbc_lir_edge_spill_copy(c, edge, &target, false)) return false;
-    uint32_t destinations[255], sources[255], count = 0;
-    XrRbcRegisterKind kinds[255];
+    uint32_t destinations[XR_RBC_REGISTER_COUNT_MAX], sources[XR_RBC_REGISTER_COUNT_MAX], count = 0;
+    XrRbcRegisterKind kinds[XR_RBC_REGISTER_COUNT_MAX];
     for (uint32_t p = 0; p < edge.argument_count; ++p) {
         if (!rbc_lir_held(c, target.parameters[p])) {
             if (typed) continue;
@@ -575,6 +575,8 @@ static bool rbc_lir_copies(RbcLirCompiler *c, XrLirEdgeView edge, uint32_t ordin
         }
         uint32_t destination = c->slots[target.parameters[p]], source = c->slots[edge.arguments[p]];
         if (destination != source) {
+            if (count == XR_RBC_REGISTER_COUNT_MAX)
+                return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "parallel copies exceed the register file");
             destinations[count] = destination;
             XrLirType type = XR_LIR_TYPE_INVALID;
             xr_lir_value_type(c->input, (XrLirValue){c->input,c->function.id,edge.arguments[p]}, &type);
