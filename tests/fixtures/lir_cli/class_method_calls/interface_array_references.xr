@@ -19,5 +19,11 @@ fn exercise() {
     first.emit()
     for (v in snapshot) { v.emit() }
     for (v in values) { v.emit() }
+    const before = values
+    values[0] = values[1]
+    values[2] = values[2]
+    original.amount = 9
+    before[0].emit()
+    for (v in values) { v.emit() }
 }
 exercise()

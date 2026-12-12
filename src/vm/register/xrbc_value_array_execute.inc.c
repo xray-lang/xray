@@ -239,10 +239,10 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
         return status;
     }
     if (status != XRT_MANAGED_OK) return status;
-    if (setting && row->kind == XRT_VALUE_RECORD) {
+    if (setting && (row->kind == XRT_VALUE_RECORD || row->kind == XRT_VALUE_SUM)) {
         if (row->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
         status = rbc_value_inline_pack(module, stack, activation, args[2], element, activation->snapshots);
-        return status == XRT_MANAGED_OK ? xrt_array_backing_inline_record_set(binding,
+        return status == XRT_MANAGED_OK ? xrt_array_backing_inline_aggregate_set(binding,
             workspace->first_owner, array.ops, array.element, index, activation->snapshots) : status;
     }
     if (!setting && (xrt_value_kind_has_fields(row->kind) || xrt_value_kind_is_scalar_map(row->kind) ||

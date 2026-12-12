@@ -1226,6 +1226,8 @@ static void scalar_sum_arrays_reject_invalid_rows_and_preserve_aliases(void) {
     XrtBillingStats before = xrt_billing_owner_stats(owner.billing);
     CHECK(xrt_array_backing_inline_aggregate_append(binding, frame, 1, ops, plan, &bad_tag) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_array_backing_inline_aggregate_append(binding, frame, 1, ops, plan, &bad_bool) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_array_backing_inline_aggregate_set(binding, 1, ops, plan, 0, &bad_tag) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_array_backing_inline_aggregate_set(binding, 1, ops, plan, 0, &bad_bool) == XRT_MANAGED_ARGUMENT);
     xrt_billing_owner_fail_after(owner.billing, 0);
     CHECK(xrt_array_backing_inline_aggregate_append(binding, frame, 1, ops, plan, &next) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
@@ -1517,6 +1519,29 @@ static void array_sum_keeps_exact_class_leaves(bool recursive) {
     XrtPlace place = {.frame=frame,.slot=2,.nulls=XRT_PLACE_NONNULL};
     CHECK(xrt_array_backing_inline_aggregate_append(place, frame, 3, array.ops, array.element, &wrong) ==
         XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_array_backing_inline_aggregate_set(place, 3, array.ops, array.element, 0, &wrong) ==
+        XRT_MANAGED_ARGUMENT);
+    if (recursive) {
+        CHECK(xrt_array_backing_inline_aggregate_set(place, 3, array.ops, array.element, 0, &local) ==
+            XRT_MANAGED_ARGUMENT);
+    } else {
+        CHECK(xrt_array_backing_inline_aggregate_set(place, 3, array.ops, array.element, 1, &local) ==
+            XRT_MANAGED_BOUNDS);
+        xrt_billing_owner_fail_after(owner.billing, 0);
+        CHECK(xrt_array_backing_inline_aggregate_set(place, 3, array.ops, array.element, 0, &local) ==
+            XRT_MANAGED_OOM);
+        xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+        atomic_store_explicit(&local.payload->references, INT32_MAX, memory_order_relaxed);
+        CHECK(xrt_array_backing_inline_aggregate_set(place, 3, array.ops, array.element, 0, &local) ==
+            XRT_MANAGED_REFCOUNT);
+        atomic_store_explicit(&local.payload->references, 2, memory_order_relaxed);
+        XrtManagedHeader *pending = NULL;
+        MANAGED(xrt_managed_slot_borrow(frame, 3, &pending)); CHECK(!pending);
+        Node scalar = {.tag=1};
+        MANAGED(xrt_array_backing_inline_aggregate_set(place, 3, array.ops, array.element, 0, &scalar));
+        CHECK(xr_signed_rc_read(&local.payload->references) == 1);
+        MANAGED(xrt_array_backing_inline_aggregate_set(place, 3, array.ops, array.element, 0, &local));
+    }
     xrt_billing_owner_fail_after(owner.billing, 0);
     CHECK(xrt_array_backing_inline_aggregate_append(place, frame, 3, array.ops, array.element, &local) ==
         XRT_MANAGED_OOM);

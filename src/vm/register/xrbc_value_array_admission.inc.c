@@ -342,7 +342,8 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
     bool json = xrt_value_image_json_scalar_shape(image, element - 1);
     bool scalar_map = xrt_value_kind_is_scalar_map(kind);
     bool nested = xrt_value_image_nested_array_element(image, element - 1);
-    if ((setting && ((!json && !nested && !scalar_map && kind != XRT_VALUE_RECORD) || !rbc_value_scalar(code, function, args[1], XR_RBC_BITS))) ||
+    if ((setting && ((!json && !nested && !scalar_map && !xrt_value_image_array_row_set(image, element - 1)) ||
+        !rbc_value_scalar(code, function, args[1], XR_RBC_BITS))) ||
         (!setting && !json && kind != XRT_VALUE_CLASS && !aggregate && !scalar_map)) return false;
     if (aggregate && xrt_value_image_type_owner_free(row))
         return rbc_value_inline_operand(module, code, function, args[item_arg], element, false);

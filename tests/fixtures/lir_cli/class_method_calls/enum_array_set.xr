@@ -1,0 +1,33 @@
+enum Payload {
+    Empty,
+    Text { text: string },
+    Values { items: Array<i64> }
+}
+fn show(p: Payload) {
+    match (p) {
+        Payload.Empty => print("empty"),
+        Payload.Text { text } => print(text),
+        Payload.Values { items } => print(items[0]),
+    }
+}
+enum Option {
+    Missing,
+    Number { n: i64 }
+}
+fn test(n: i64) {
+    var xs = [Payload.Empty, Payload.Text { text: "v-" + string(n) }]
+    const before = xs
+    xs[0] = xs[1]
+    xs[1] = Payload.Values { items: [n] }
+    for (x in before) { show(x) }
+    for (x in xs) { show(x) }
+    xs[0] = Payload.Empty
+    show(xs[0])
+    var ys = [Option.Missing]
+    ys[0] = Option.Number { n: n + 1 }
+    match (ys[0]) {
+        Option.Number { n } => print(n),
+        Option.Missing => print("missing"),
+    }
+}
+test(41)

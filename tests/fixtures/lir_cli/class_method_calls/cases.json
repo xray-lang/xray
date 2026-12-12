@@ -271,7 +271,12 @@
   },
   "interface_array_references": {
     "exit": 0,
-    "stdout": "6\n6\n2\n6\n2\n6\n",
+    "stdout": "6\n6\n2\n6\n2\n6\n9\n2\n2\n9\n",
+    "stderr": ""
+  },
+  "enum_array_set": {
+    "exit": 0,
+    "stdout": "empty\nv-41\nv-41\n41\nempty\n42\n",
     "stderr": ""
   }
 }

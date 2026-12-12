@@ -71,6 +71,7 @@ XR_FUNC uint32_t xr_lir_inline_array_ordinal(const XrLirModule *, XrLirType elem
 XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *, XrLirType element);
 XR_FUNC bool xr_lir_inline_array_aggregate_element(const XrLirModule *, XrLirType element);
 XR_FUNC bool xr_lir_inline_array_row_append(const XrLirModule *, XrLirType element);
+XR_FUNC bool xr_lir_inline_array_row_set(const XrLirModule *, XrLirType element);
 XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *, XrLirType, XrLirArrayOperation);
 XR_FUNC XrLirStatus xr_lir_array_operation(const XrLirModule *, XrLirType element,
     XrLirArrayOperation, uint32_t *id);

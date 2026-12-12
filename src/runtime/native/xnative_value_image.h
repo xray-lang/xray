@@ -416,6 +416,14 @@ static inline bool xrt_value_image_array_sum_shape(const XrtValueImage *image, u
     return xrt_value_image_sum_fields(image, index, true);
 }
 
+static inline bool xrt_value_image_array_row_set(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const XrtValueImageType *row = &image->types[index];
+    if (row->kind == XRT_VALUE_RECORD) return true;
+    return !row->flags && xrt_value_image_array_sum_shape(image, index) &&
+        (!index || !xrt_value_image_recursive_array_pair(image, index - 1));
+}
+
 static inline bool xrt_value_image_class_optional_enum(const XrtValueImage *image, const XrtValueImageType *type) {
     if (type->kind != XRT_VALUE_NULLABLE || type->owned_count ||
         type->nullable_tag || !type->nullable_element ||

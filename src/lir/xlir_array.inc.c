@@ -95,13 +95,18 @@ XR_FUNC bool xr_lir_inline_array_row_append(const XrLirModule *m, XrLirType elem
 XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *m, XrLirType element) {
     return lir_inline_array_single_owner_append(m, element) || xr_lir_inline_array_row_append(m, element);
 }
+XR_FUNC bool xr_lir_inline_array_row_set(const XrLirModule *m, XrLirType element) {
+    if (!xr_lir_inline_array_ordinal(m, element)) return false;
+    const XrLirTypeData *row = &m->types[element - XR_LIR_TYPE_COUNT];
+    if (row->shape.kind == XR_LIR_TYPE_RECORD) return !row->class_payload_only;
+    return !row->record.flags && lir_inline_sum_element(row, m);
+}
 XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *m, XrLirType element,
     XrLirArrayOperation operation) {
     if (operation == XR_LIR_ARRAY_OP_PUSH) return xr_lir_inline_array_push_element(m, element);
     return operation == XR_LIR_ARRAY_OP_SET && xr_lir_inline_array_ordinal(m, element) &&
         (xr_lir_json_scalar_type(m, element) || xr_lir_array_collection_backing(m, element) ||
-            (xr_lir_inline_array_aggregate_element(m, element) &&
-                m->types[element-XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_RECORD));
+            xr_lir_inline_array_row_set(m, element));
 }
 /* JSON.Path uses an ordinary string | i64 with exactly two payload arms. */
 static bool lir_json_path_segment(const XrLirTypeData *data) {
