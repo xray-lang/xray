@@ -644,9 +644,13 @@ static void callback_cycle_facts(const char *stdlib_path) {
     XrCompileResources *resources = NULL;
     CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
     XrOsIoPolicy policy = xr_compile_io_policy(resources);
-    const struct { const char *path; XrXirClassCycleKind expected; } cases[] = {
-        {"../tests/lir/programs/class-callback-empty.xr", XR_XIR_CLASS_CYCLE_ACYCLIC},
-        {"../tests/lir/programs/class-callback-captured.xr", XR_XIR_CLASS_CYCLE_UNKNOWN}
+    const struct { const char *path, *name; XrXirClassCycleKind expected; } cases[] = {
+        {"../tests/lir/programs/class-callback-empty.xr", "Registry", XR_XIR_CLASS_CYCLE_ACYCLIC},
+        {"../tests/lir/programs/class-callback-captured.xr", "Registry", XR_XIR_CLASS_CYCLE_UNKNOWN},
+        {"../tests/fixtures/lir_cli/inline_class_array_push/scalar_route_snapshot.xr", "Routes",
+            XR_XIR_CLASS_CYCLE_ACYCLIC},
+        {"../tests/fixtures/lir_cli/inline_class_array_push/captured_class_route.xr", "Routes",
+            XR_XIR_CLASS_CYCLE_UNKNOWN}
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
         char *path = NULL;
@@ -661,11 +665,11 @@ static void callback_cycle_facts(const char *stdlib_path) {
         xr_xir_compile_source_result_free(&source);
         XrXirClassCycles *cycles = NULL;
         XIR_OK(xr_xir_class_cycles_build(closed, &cycles, NULL));
-        XrXirType type = cycle_test_type(closed, "Registry", XR_XIR_UNIT, XR_XIR_UNIT, false);
+        XrXirType type = cycle_test_type(closed, cases[i].name, XR_XIR_UNIT, XR_XIR_UNIT, false);
         XrXirClassCycleKind kind;
         XIR_OK(xr_xir_class_cycles_query(cycles, closed, type, &kind));
         CHECK(kind == cases[i].expected);
-        if (kind == XR_XIR_CLASS_CYCLE_ACYCLIC) {
+        if (kind == XR_XIR_CLASS_CYCLE_ACYCLIC && !strcmp(cases[i].name, "Registry")) {
             type = cycle_test_type(closed, "WithoutProducer", XR_XIR_UNIT, XR_XIR_UNIT, false);
             XIR_OK(xr_xir_class_cycles_query(cycles, closed, type, &kind));
             CHECK(kind == XR_XIR_CLASS_CYCLE_UNKNOWN);

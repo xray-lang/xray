@@ -30,7 +30,7 @@ typedef struct ClassCycleFrame {
 typedef struct ClassCycleWalk {
     const XrXirTypes *types;
     const uint8_t *derived;
-    const uint8_t *empty_sendable_environments;
+    const uint8_t *leaf_sendable_environments;
     bool only_leaf_slots;
     ClassCycleVertex *vertices;
     ClassCycleFrame *frames;
@@ -56,8 +56,8 @@ static uint32_t class_cycle_edge_count(const ClassCycleWalk *walk, uint32_t inde
     }
     switch (node->kind) {
     case XR_XIR_TYPE_CALLABLE:
-        if ((node->flags & XR_XIR_CALLABLE_SENDABLE) && walk->empty_sendable_environments &&
-            walk->empty_sendable_environments[index]) return 0;
+        if ((node->flags & XR_XIR_CALLABLE_SENDABLE) && walk->leaf_sendable_environments &&
+            walk->leaf_sendable_environments[index]) return 0;
         break;
     case XR_XIR_TYPE_ARRAY:
     case XR_XIR_TYPE_SET:
@@ -243,7 +243,7 @@ XR_FUNC XrXirStatus xr_xir_class_cycles_build(const XrXirArtifact *artifact, XrX
             if (status == XR_XIR_OK) status = xir_receive_step(control, &steps);
         }
         ClassCycleWalk walk = {.types=types, .derived=derived, .vertices=vertices,
-            .empty_sendable_environments=artifact->empty_sendable_environments,
+            .leaf_sendable_environments=artifact->leaf_sendable_environments,
             .frames=frames, .active=active, .kinds=(uint8_t *)(cycles + 1)};
         if (status == XR_XIR_OK && has_protected_slot)
             status = class_cycle_leaf_slots(module, control, &steps, &walk.only_leaf_slots);

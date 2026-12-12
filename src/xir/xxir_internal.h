@@ -175,7 +175,7 @@ struct XrXirArtifact {
     XrXirEffects *checked_effects;
     XrXirEffects *program_final;
     /* Indexed by the specialized type pool. Absent on raw or rechecked inputs. */
-    uint8_t *empty_sendable_environments;
+    uint8_t *leaf_sendable_environments;
     uint32_t evaluation_only;
 };
 

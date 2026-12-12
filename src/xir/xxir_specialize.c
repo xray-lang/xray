@@ -466,15 +466,26 @@ static uint32_t spec_intern(SpecContext *c, uint32_t declaration, const XrXirTyp
 }
 static XrXirStatus spec_nominal_fields(SpecContext *c);
 
-/* Each instance contributes the set of Sendable signatures it constructs
- * and an unknown bit for a bound receiver, captured operand or foreign code.
- * Union these facts while specializing. Weakening can erase Sendable but
- * cannot introduce it. Even a differently typed capture blocks this proof. */
-static bool spec_sendable_ref(SpecContext *c, const XrXirInstruction *op) {
+/* A numeric or boolean capture has no path back to a class. A bound receiver,
+ * foreign producer or opaque capture blocks the closed-program proof even
+ * for other signatures. Weakening cannot introduce Sendable. */
+static bool spec_sendable_ref(SpecContext *c, const XrXirFunction *body, const XrXirInstruction *op) {
     const XrXirTypeNode *signature = xr_xir_callable_signature(&c->types, op->type);
     if (!signature) { c->diagnostic.status = XR_XIR_BAD_TYPE; return false; }
     if (!(signature->flags & XR_XIR_CALLABLE_SENDABLE)) return true;
-    if (op->op != XR_XIR_FUNCTION_REF || op->args[1]) {
+    if (op->op != XR_XIR_FUNCTION_REF) {
+        c->opaque_sendable = true;
+        return true;
+    }
+    if (op->args[0] > body->operand_count || op->args[1] > body->operand_count - op->args[0] ||
+        (op->args[1] && !body->operands)) {
+        c->diagnostic.status = XR_XIR_BAD_STRUCTURE;
+        return false;
+    }
+    for (uint32_t i = 0; i < op->args[1]; ++i) {
+        if (!spec_progress(c)) return false;
+        XrXirType type = xr_xir_operand_type(body, body->operands[op->args[0] + i]);
+        if (type == XR_XIR_BOOL || xr_xir_type_is_number(type)) continue;
         c->opaque_sendable = true;
         return true;
     }
@@ -493,14 +504,14 @@ static bool spec_sendable_ref(SpecContext *c, const XrXirInstruction *op) {
 
 /* Checked program entry and module initializers have no arguments. Parameters,
  * slots, returns and containers transport existing values. Neither a signature
- * without a producer nor an unverified program supplies an empty environment. */
+ * without a producer nor an unverified program proves a class-free environment. */
 static XrXirStatus spec_sendable_environments(SpecContext *c, XrXirArtifact *built) {
     if (c->opaque_sendable || !c->sendable_refs || c->evaluation || !c->effects || !built->module.declarations)
         return XR_XIR_OK;
     if (!built->module.types || built->module.types->count != c->types.count) return XR_XIR_BAD_STRUCTURE;
     uint8_t *facts = xir_type_copy_zero(&c->remaining, c->types.count, sizeof(*facts), &c->diagnostic.status, c->control);
     if (!facts) return c->diagnostic.status;
-    built->empty_sendable_environments = facts;
+    built->leaf_sendable_environments = facts;
     uint32_t count = c->types.count < c->sendable_capacity ? c->types.count : c->sendable_capacity;
     return spec_copy(c, facts, c->sendable_refs, count) ? XR_XIR_OK : c->diagnostic.status;
 }
@@ -514,7 +525,7 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
     if (!spec_progress(c)) return false;
     if ((op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_CLASS_METHOD_REF) &&
         !c->opaque_sendable && c->effects && !c->pending && !c->evaluation &&
-        !spec_sendable_ref(c, op)) return false;
+        !spec_sendable_ref(c, &function, op)) return false;
     if(op->op==XR_XIR_CLASS_METHOD_REF) {
         if(op->immediate<0 || (uint64_t)op->immediate>=c->source->function_count ||
             c->ordinary[op->immediate]==UINT32_MAX || op->type_arguments[0] || op->type_arguments[1]) {
