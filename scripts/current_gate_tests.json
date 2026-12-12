@@ -287,6 +287,7 @@
     "test_lir_cli_nosuspend_packages",
     "test_native_package_aot",
     "test_lir_cli_atomic_task_workers",
+    "test_lir_cli_sync_products",
     "test_lir_cli_task_await",
     "test_lir_cli_task_handles",
     "test_lir_cli_net_tcp_write",
