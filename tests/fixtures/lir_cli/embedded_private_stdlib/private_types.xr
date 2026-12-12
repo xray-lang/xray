@@ -1,0 +1,2 @@
+import "std/json/types" as types
+print(42)

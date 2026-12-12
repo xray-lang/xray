@@ -1054,7 +1054,15 @@ list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/float-decoding.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/string-decoding.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/dynamic-document.xr"
-    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/scalar-document-decoding.xr")
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/scalar-document-decoding.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/types.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/dynamic-encoding.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/float-encoding.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/string-encoding.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/record-with-rest.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/path-require.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/path-editing.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/merge-rest.xr")
 set(XRAY_STDLIB_DEPENDENCY_ARGS)
 foreach(source IN LISTS XRAY_STDLIB_EMBEDDED_DEPENDENCIES)
     list(APPEND XRAY_STDLIB_DEPENDENCY_ARGS --submodule-source "${source}")
@@ -2033,6 +2041,13 @@ if(BUILD_TESTS)
                 $<TARGET_FILE:xray> ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(stdlib_embedded_private_source PROPERTIES
         LABELS "vm;aot;stdlib;embed;regression" TIMEOUT 120)
+    if(XR_STDLIB_FULL)
+        add_test(NAME stdlib_embedded_all_imports
+            COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/test_embedded_private_stdlib.py
+                    $<TARGET_FILE:xray> ${CMAKE_CURRENT_SOURCE_DIR} --all29)
+        set_tests_properties(stdlib_embedded_all_imports PROPERTIES
+            LABELS "vm;aot;stdlib;embed;product" TIMEOUT 120)
+    endif()
 
     add_test(
         NAME test_stdlib_return_ownership_gate
