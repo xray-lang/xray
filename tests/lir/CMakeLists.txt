@@ -478,6 +478,9 @@ set_tests_properties(test_lir_cli_sync_slot PROPERTIES LABELS "lir;vm;native;own
 add_test(NAME test_lir_cli_type_reexports COMMAND ${XRAY_PYTHON}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_type_reexports.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_type_reexports PROPERTIES LABELS "lir;hir;vm;native;module" TIMEOUT 90)
+add_test(NAME test_lir_cli_dependency_edits COMMAND ${XRAY_PYTHON}
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_dependency_edits.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_dependency_edits PROPERTIES LABELS "lir;cli;vm;native;module" TIMEOUT 90)
 set(stdlib_products "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_stdlib_products.py")
 add_test(NAME test_lir_cli_record_array_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" record_arrays)
