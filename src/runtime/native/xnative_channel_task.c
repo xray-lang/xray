@@ -531,13 +531,15 @@ XRAY_API bool xrt_native_channel_i64_recv_discard_guard(XrtManagedHeader *receiv
     ScopeChannelCall call = {.endpoint=receiver, .wait=empty, .source=source};
     return channel_send_guard(scope_channel_recv_discard, &call, failure);
 }
-_Noreturn XRAY_API void xrt_native_channel_send_raise(XrtChannelSendFailure failure) {
-    if (failure.kind == XRT_SEND_CLOSED) xrt_typed_panic(XR_ERR_CORO_CHANNEL_CLOSED, failure.source);
-    if (failure.kind == XRT_SEND_CANCELLED)
-        xrt_value_failure_publish((XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
-            .source_id=failure.source, .cancel_scope=failure.cancel_scope});
-    XRT_PROVEN(false, "a saved send failure is closed or cancelled");
-    XR_UNREACHABLE();
+XRAY_API void xrt_native_channel_send_fail(XrtChannelSendFailure failure) {
+    XrtExec *exec = xrt_exec_current();
+    if (failure.kind == XRT_SEND_CLOSED) {
+        (void)xrt_fail_typed(exec, XR_ERR_CORO_CHANNEL_CLOSED, failure.source);
+        return;
+    }
+    XRT_PROVEN(failure.kind == XRT_SEND_CANCELLED, "a saved send failure is closed or cancelled");
+    (void)xrt_fail_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
+        .source_id=failure.source, .cancel_scope=failure.cancel_scope});
 }
 static void scope_channel_close(void *context) {
     ScopeChannelCall *call = context;

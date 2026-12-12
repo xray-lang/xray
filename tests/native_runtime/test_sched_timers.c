@@ -161,7 +161,7 @@ static void spill_sleep(void *context) {
     (void)xrt_native_sleep_spill(64, context, 1);
 }
 static void raise_guarded_sleep(void *context) {
-    xrt_native_sleep_raise(*(XrtSleepFailure *)context);
+    xrt_native_sleep_fail(*(XrtSleepFailure *)context);
 }
 
 typedef struct SleepWinnerProbe {

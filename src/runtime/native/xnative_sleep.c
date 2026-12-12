@@ -321,7 +321,7 @@ XRAY_API bool xrt_native_sleep_guard_park(XrtSleepWait *wait, XrtSleepFailure *f
     }
     return false;
 }
-_Noreturn XRAY_API void xrt_native_sleep_raise(XrtSleepFailure saved) {
+XRAY_API void xrt_native_sleep_fail(XrtSleepFailure saved) {
     XrtExecutionFailure failure={.kind=(XrtExecutionFailureKind)saved.kind};
     if (failure.kind==XRT_FAILURE_VALUE)
         failure.detail.value=(XrtValueFailure){.status=(XrXirValueStatus)saved.code,.source_id=saved.source,
@@ -335,5 +335,5 @@ _Noreturn XRAY_API void xrt_native_sleep_raise(XrtSleepFailure saved) {
         XRT_PROVEN(false, "a saved sleep failure is a value, clock or typed panic");
         XR_UNREACHABLE();
     }
-    xrt_execution_rethrow_take(&failure);
+    (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
 }

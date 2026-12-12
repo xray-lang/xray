@@ -1857,7 +1857,8 @@ static XrtTaskStep cancel_shift_worker(void *context, uint32_t worker, const int
     CHECK(probe->requests == 1 && result.cancelled && !result.present && !result.value);
     CHECK(borrow(fixture, 0) == probe->original && borrow(fixture, 2) == probe->original && !borrow(fixture, 1));
     same_bill(fixture->billing, before);
-    xrt_native_task_raise_cancel(1);
+    xrt_native_task_cancel_fail(1);
+    return (XrtTaskStep){.failed=true};
 }
 static void cancel_shift_before_publish(void *context) {
     (void)context;

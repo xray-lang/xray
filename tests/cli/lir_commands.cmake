@@ -907,13 +907,16 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     target_include_directories(test_native_checked_channel_rollback PRIVATE "${PROJECT_SOURCE_DIR}/src")
     foreach(fault IN ITEMS frame allocation projection)
         add_test(NAME test_native_checked_channel_${fault} COMMAND test_native_checked_channel_rollback ${fault})
-        set_tests_properties(test_native_checked_channel_${fault} PROPERTIES TIMEOUT 30 LABELS "lir;native;channel;ownership")
+        set_tests_properties(test_native_checked_channel_${fault} PROPERTIES TIMEOUT 30 LABELS "lir;native;channel;ownership"
+            PASS_REGULAR_EXPRESSION "failure observed[^~]*XR_RUN_" FAIL_REGULAR_EXPRESSION "^[0-9]+: |\n[0-9]+: ")
     endforeach()
 
     xray_add_task_probe(test_native_sleep_capture_rollback task_await/guarded_sleep_captures task_sleep_capture_probe.c)
     target_include_directories(test_native_sleep_capture_rollback PRIVATE "${PROJECT_SOURCE_DIR}/src")
     add_test(NAME test_native_sleep_capture_rollback COMMAND test_native_sleep_capture_rollback)
-    set_tests_properties(test_native_sleep_capture_rollback PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;ownership")
+    set_tests_properties(test_native_sleep_capture_rollback PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;ownership"
+        PASS_REGULAR_EXPRESSION "failure observed[^~]*XR_RUN_6002: value operation rejected"
+        FAIL_REGULAR_EXPRESSION "^[0-9]+: |\n[0-9]+: ")
 
     xray_add_task_probe(test_native_task_string_resume task_await/live_string task_string_probe.c)
     xray_add_task_probe(test_native_task_string_unwind task_await/panic_string task_string_probe.c)

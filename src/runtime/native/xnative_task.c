@@ -2165,19 +2165,20 @@ static XrtStatus task_await_fail(XrtExec *exec, XrtTaskHandle id, XrtTaskResult 
     return xrt_fail_managed(exec, status, source);
 }
 
-_Noreturn XRAY_API void xrt_native_task_await_raise(XrtTaskHandle id, XrtTaskResult result, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    (void)task_await_fail(exec, id, result, source);
-    xrt_exec_raise(exec);
+XRAY_API void xrt_native_task_await_fail(XrtTaskHandle id, XrtTaskResult result, uint32_t source) {
+    (void)task_await_fail(xrt_exec_current(), id, result, source);
 }
-_Noreturn XRAY_API void xrt_native_task_await_raise_borrowed(XrtTaskResult result, uint32_t source) {
-    xrt_native_task_check_result(result, source);
-    XRT_PROVEN(false, "a raising borrowed await holds a failed, panicked or cancelled result");
-    XR_UNREACHABLE();
+XRAY_API void xrt_native_task_await_fail_borrowed(XrtTaskResult result, uint32_t source) {
+    XrtStatus status = xrt_task_result_fail(xrt_exec_current(), result, source);
+    XRT_PROVEN(status != XRT_STATUS_OK, "a failing borrowed await holds a failed, panicked or cancelled result");
+    (void)status;
 }
 XRAY_API void xrt_native_task_await_complete_owned(XrtTaskHandle id, XrtTaskResult result, uint32_t source) {
-    if (result.failure || result.kind == XRT_TASK_CANCELLED || result.kind == XRT_TASK_PANIC)
-        xrt_native_task_await_raise(id, result, source);
+    if (result.failure || result.kind == XRT_TASK_CANCELLED || result.kind == XRT_TASK_PANIC) {
+        XrtExec *exec = xrt_exec_current();
+        (void)task_await_fail(exec, id, result, source);
+        xrt_exec_raise(exec);
+    }
     check_status(release_owner(xrt_execution_tasks(), id), source);
     XRT_PROVEN(result.kind == XRT_TASK_VALUE, "an owned await completes with a scalar value");
 }
@@ -2566,6 +2567,8 @@ XRAY_API void xrt_native_task_root_unpin(void) {
     if (s && !xrt_task_current(s) && xrt_execution_root_driver(s)) s->root_roams=true;
 }
 XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep step,uint32_t source,bool native_frames) {
+    /* The first step ran in the caller, which leaves with its failure. */
+    if (XR_UNLIKELY(step.failed)) xrt_exec_raise(xrt_exec_current());
     XrtScheduler *s=xrt_execution_tasks();
     XRT_PROVEN(s && !xrt_task_dispatch_driving(s) && !s->disposing,
         "a root step drives from the entry thread outside the drive loop");

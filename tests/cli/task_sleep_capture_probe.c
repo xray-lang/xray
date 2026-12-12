@@ -13,7 +13,7 @@
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); abort(); } } while (0)
 static uint32_t sleep_source;
-static unsigned cleanups, outcomes, raises;
+static unsigned cleanups, raises;
 
 static bool refuse_second_capture(XrtSleepWait *wait, XrtSleepFailure *failure, XrtManagedRoot *root,
     XrtManagedFrame *active, XrtManagedFrame **parked, const XrtManagedFrameCapture *captures, size_t count, uint32_t source) {
@@ -42,20 +42,23 @@ static void observe_print(const char *bytes, size_t size, uint32_t source) {
     }
     xrt_print_string(bytes, size, source);
 }
+/* The refused retain is a physical failure outside every recovery
+ * boundary, which ends the program where it is reported. */
 static void observe_result(int64_t result, uint32_t source) {
-    CHECK(raises == 1 && result == XRT_TASK_PANIC);
-    ++outcomes;
-    xrt_print_i64(result, source);
+    (void)result; (void)source;
+    CHECK(!"a physical failure outside every recovery boundary ends the program");
 }
-static _Noreturn void observe_raise(XrtSleepFailure failure) {
+static void observe_fail(XrtSleepFailure failure) {
     CHECK(cleanups == 1 && failure.kind == XRT_FAILURE_VALUE && failure.code == XR_XIR_VALUE_REFCOUNT_LIMIT &&
         failure.source == sleep_source);
     ++raises;
-    xrt_native_sleep_raise(failure);
+    fputs("failure observed\n", stdout);
+    fflush(stdout);
+    xrt_native_sleep_fail(failure);
 }
 
 #define xrt_native_sleep_guard_park refuse_second_capture
-#define xrt_native_sleep_raise observe_raise
+#define xrt_native_sleep_fail observe_fail
 #define xrt_print_string observe_print
 #define xrt_print_i64 observe_result
 #define main task_program_main
@@ -64,7 +67,7 @@ static _Noreturn void observe_raise(XrtSleepFailure failure) {
 
 int main(int argc, char **argv) {
     (void)argc;
-    int status = task_program_main(1, argv);
-    CHECK(!status && cleanups == 1 && raises == 1 && outcomes == 1);
-    return status;
+    (void)task_program_main(1, argv);
+    CHECK(!"a physical failure outside every recovery boundary ends the program");
+    return 1;
 }

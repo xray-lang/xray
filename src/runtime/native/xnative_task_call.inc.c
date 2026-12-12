@@ -221,6 +221,7 @@ static void native_unit_turn(void *context) {
     NativeUnitTurn *turn = context;
     const XrtTaskStep *inner = &turn->guard->inner;
     turn->next = turn->start ? turn->start(turn->context) : inner->resume(inner->frame, turn->input);
+    if (turn->next.failed) return;
     if (turn->next.wait_for) {
         XRT_PROVEN(turn->next.resume, "a suspended guarded unit step names its resume");
         return;

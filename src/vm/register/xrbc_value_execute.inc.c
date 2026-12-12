@@ -2244,8 +2244,10 @@ static XrRbcStatus rbc_value_report_managed_failure(XrRbcStack *stack, const XrR
         if (!status || status > XRT_MANAGED_DEADLOCK) return XR_RBC_INVALID;
         xrt_native_managed_call_failure(fault->bits, source);
     }
-    if (access.index == XR_LIR_MANAGED_SHIFT && fault->bits == XRT_ARRAY_I64_SHIFT_CANCELLED)
-        xrt_native_task_raise_cancel(source);
+    if (access.index == XR_LIR_MANAGED_SHIFT && fault->bits == XRT_ARRAY_I64_SHIFT_CANCELLED) {
+        xrt_native_task_cancel_fail(source);
+        xrt_exec_raise(xrt_exec_current());
+    }
     if (fault->bits > XRT_MANAGED_DUPLICATE_KEY) return XR_RBC_INVALID;
     if (access.other) {
         const XrRbcRegister *close = rbc_value_scalar_place(stack,frame,code,access.other);

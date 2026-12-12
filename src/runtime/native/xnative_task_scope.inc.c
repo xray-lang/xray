@@ -83,13 +83,12 @@ XRAY_API bool xrt_native_task_begin_cancel_unwind(uint32_t source) {
     xrt_sched_unlock(s);
     return taken;
 }
-_Noreturn XRAY_API void xrt_native_task_raise_cancel(uint32_t source) {
+XRAY_API void xrt_native_task_cancel_fail(uint32_t source) {
     const XrtTask *t = xrt_task_current(xrt_execution_tasks());
     XRT_PROVEN(t && t->unwinding_cancel, "only a task unwinding its cancellation raises it again");
     (void)t;
     XrtExec *exec = xrt_exec_current();
     (void)xrt_task_result_fail(exec, (XrtTaskResult){.kind=XRT_TASK_CANCELLED}, source);
-    xrt_exec_raise(exec);
 }
 XRAY_API void xrt_native_task_checkpoint(uint32_t source) {
     /* One execution lookup decides the common case: nothing to deliver. */
@@ -252,9 +251,9 @@ XRAY_API void xrt_native_scope_drop_unopened(XrtTaskScope *scope) {
     xrt_sched_unlock(s);
 }
 
-_Noreturn XRAY_API void xrt_native_scope_raise_open(XrtManagedStatus status, uint32_t source) {
+XRAY_API void xrt_native_scope_open_fail(XrtManagedStatus status, uint32_t source) {
     XR_CHECK(status != XRT_MANAGED_OK, "the checked opener's failure edge carries its original status");
-    xrt_native_managed_failure(status,source);
+    (void)xrt_fail_managed(xrt_exec_current(), status, source);
 }
 
 XR_UNUSED static bool scope_admits(const XrtScheduler *s, const XrtTaskScope *scope) {
@@ -396,7 +395,7 @@ XRAY_API XrtTaskHandle xrt_native_scope_submit_scalar(XrtTaskScope *scope, XrtNa
 }
 
 static void scope_raise_sleep(void *context) {
-    xrt_native_sleep_raise(*(const XrtSleepFailure *)context);
+    xrt_native_sleep_fail(*(const XrtSleepFailure *)context);
 }
 
 XRAY_API void xrt_native_scope_sleep_failure(XrtTaskScope *scope, XrtSleepFailure failure) {
@@ -480,7 +479,7 @@ XRAY_API void xrt_native_scope_finish_ready(XrtTaskScope *scope, uint32_t source
     xrt_exec_bridge(exec);
 }
 
-_Noreturn XRAY_API void xrt_native_scope_raise_drained(XrtTaskScope *scope, uint32_t source) {
+XRAY_API void xrt_native_scope_drained_fail(XrtTaskScope *scope, uint32_t source) {
     XrtExec *exec = xrt_exec_current();
     XrtTaskResult result = scope_drained_result(exec,scope,source);
     if (exec->status == XRT_STATUS_OK) {
@@ -488,5 +487,4 @@ _Noreturn XRAY_API void xrt_native_scope_raise_drained(XrtTaskScope *scope, uint
         XRT_PROVEN(status != XRT_STATUS_OK, "a scope raised after its body failed holds that failure");
         (void)status;
     }
-    xrt_exec_raise(exec);
 }

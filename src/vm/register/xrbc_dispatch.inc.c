@@ -468,7 +468,8 @@ XR_RBC_CASE(SCOPE_OPEN_STATUS) {
 XR_RBC_CASE(SCOPE_RAISE_OPEN) {
     XrtManagedStatus status = (XrtManagedStatus)XR_RBC_REG(XR_RBC_B());
     if (status == XRT_MANAGED_OK) return XR_RBC_INVALID;
-    xrt_native_scope_raise_open(status, XR_RBC_SOURCE());
+    xrt_native_scope_open_fail(status, XR_RBC_SOURCE());
+    xrt_exec_raise(xrt_exec_current());
 }
 XR_RBC_CASE(SCOPE_MEMBER) {
     /* The spawn before this word consumes it; reaching it on its own means
@@ -530,7 +531,8 @@ XR_RBC_CASE(SCOPE_FINISH_OK) {
         xrt_native_scope_finish_ready(rbc_scope_take(stack), source);
         XR_RBC_NEXT();
     }
-    xrt_native_scope_raise_drained(rbc_scope_take(stack), source);
+    xrt_native_scope_drained_fail(rbc_scope_take(stack), source);
+    xrt_exec_raise(xrt_exec_current());
 }
 XR_RBC_CASE(TASK_SPAWN)
 XR_RBC_CASE(TASK_SPAWN_MAIN)
@@ -679,13 +681,15 @@ XR_RBC_CASE(TASK_AWAIT_RAISE) {
     XrtTaskResult result = stack->guarded_dependency;
     stack->guarded_dependency = (XrtTaskResult){0};
     XR_RBC_REG(XR_RBC_A()) = 0;
-    xrt_native_task_await_raise(task, result, XR_RBC_SOURCE());
+    xrt_native_task_await_fail(task, result, XR_RBC_SOURCE());
+    xrt_exec_raise(xrt_exec_current());
 }
 /* A borrowed parameter's handle stays with the caller's owner. */
 XR_RBC_CASE(TASK_AWAIT_RAISE_BORROWED) {
     XrtTaskResult guarded = stack->guarded_dependency;
     stack->guarded_dependency = (XrtTaskResult){0};
-    xrt_native_task_await_raise_borrowed(guarded, XR_RBC_SOURCE());
+    xrt_native_task_await_fail_borrowed(guarded, XR_RBC_SOURCE());
+    xrt_exec_raise(xrt_exec_current());
 }
 XR_RBC_CASE(SLEEP) {
     uint32_t source = XR_RBC_SOURCE();
@@ -752,7 +756,8 @@ XR_RBC_CASE(SLEEP_RAISE) {
     XrtSleepFailure failure;
     size_t slot = frame->spill_base + (function->spill_count - XR_RBC_SLEEP_FAILURE_SLOTS);
     memcpy(&failure, &stack->spills[slot], sizeof(failure));
-    xrt_native_sleep_raise(failure);
+    xrt_native_sleep_fail(failure);
+    xrt_exec_raise(xrt_exec_current());
 }
 XR_RBC_CASE(TASK_BEGIN_CANCEL_UNWIND) {
     XR_RBC_REG(XR_RBC_A()) = !rbc_task_cancel_masked(module, stack) && xrt_native_task_begin_cancel_unwind(XR_RBC_SOURCE());
@@ -769,10 +774,12 @@ XR_RBC_CASE(TEST_RAISE_DEADLINE) {
 }
 XR_RBC_CASE(CHANNEL_SEND_RAISE) {
     if (!stack->values || !stack->values->top || stack->values->top->depth != stack->depth) return XR_RBC_INVALID;
-    xrt_native_channel_send_raise(stack->values->top->send_failure);
+    xrt_native_channel_send_fail(stack->values->top->send_failure);
+    xrt_exec_raise(xrt_exec_current());
 }
 XR_RBC_CASE(TASK_RAISE_CANCEL) {
-    xrt_native_task_raise_cancel(XR_RBC_SOURCE());
+    xrt_native_task_cancel_fail(XR_RBC_SOURCE());
+    xrt_exec_raise(xrt_exec_current());
 }
 XR_RBC_CASE(TASK_CHECK_CANCELLED) {
     rbc_cancel_point(module, stack, XR_RBC_SOURCE());

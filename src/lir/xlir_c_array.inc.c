@@ -482,7 +482,10 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         if (v->bits == XR_LIR_MANAGED_SHIFT) {
             c_text(c, "    if (");
             c_value(c, v->operands[0]);
-            c_format(c, " == XRT_ARRAY_I64_SHIFT_CANCELLED) xrt_native_task_raise_cancel(UINT32_C(%" PRIu32 "));\n", source);
+            c_format(c, " == XRT_ARRAY_I64_SHIFT_CANCELLED) {\n        xrt_native_task_cancel_fail(UINT32_C(%" PRIu32 "));\n",
+                source);
+            c_leave_pending(c, "        ");
+            c_text(c, "    }\n");
         }
         c_text(c, v->operand_count == 2 ? "    xrt_native_managed_failure_with_directory((XrtManagedStatus)" :
             "    xrt_native_managed_failure((XrtManagedStatus)");

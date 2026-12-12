@@ -38,6 +38,15 @@ static bool c_compact_task(const LirC *c, uint32_t id) {
     return (c->seen[id - 1] & LIR_C_COMPACT_STEP) != 0;
 }
 
+/* Leaves the function with the failure the execution holds. A step returns
+ * a failed step to its scheduler or driving step; other code leaves through
+ * the execution's landing. */
+static void c_leave_pending(LirC *c, const char *indent) {
+    if (c_task_step(c, c->function.id) && !c_compact_task(c, c->function.id))
+        c_format(c, "%sreturn (XrtTaskStep){.failed=true};\n", indent);
+    else c_format(c, "%sxrt_exec_leave(xrt_exec_current());\n", indent);
+}
+
 #include "xlir_c_task_leaf.inc.c"
 #include "xlir_c_recursive_range.inc.c"
 
@@ -2149,7 +2158,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (v->op == XR_LIR_SCOPE_RAISE_OPEN) {
-        c_format(c,"    xrt_native_scope_raise_open((XrtManagedStatus)v%u, %u);\n",v->operands[1],site);
+        c_format(c,"    xrt_native_scope_open_fail((XrtManagedStatus)v%u, %u);\n",v->operands[1],site);
+        c_leave_pending(c, "    ");
         return;
     }
     if (v->op == XR_LIR_SCOPE_OPEN_STATUS) {
@@ -2179,11 +2189,13 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_SCOPE_RAISE_DRAINED || v->op == XR_LIR_SCOPE_FINISH_OK) {
         c_format(c,"    if (frame) frame->group = NULL;\n    %s(v%u, %u);\n",
-            v->op == XR_LIR_SCOPE_FINISH_OK ? "xrt_native_scope_finish_ready" : "xrt_native_scope_raise_drained",v->operands[0],site);
+            v->op == XR_LIR_SCOPE_FINISH_OK ? "xrt_native_scope_finish_ready" : "xrt_native_scope_drained_fail",v->operands[0],site);
+        if (v->op == XR_LIR_SCOPE_RAISE_DRAINED) c_leave_pending(c, "    ");
         return;
     }
     if (v->op == XR_LIR_SLEEP_RAISE) {
-        c_text(c,"    xrt_native_sleep_raise(xrl_sleep_failure);\n");
+        c_text(c,"    xrt_native_sleep_fail(xrl_sleep_failure);\n");
+        c_leave_pending(c, "    ");
         return;
     }
     if (v->op == XR_LIR_SLEEP_GUARD) {
@@ -2208,7 +2220,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (v->op == XR_LIR_CHANNEL_SEND_RAISE) {
-        c_text(c, "    xrt_native_channel_send_raise(xrl_send_failure);\n");
+        c_text(c, "    xrt_native_channel_send_fail(xrl_send_failure);\n");
+        c_leave_pending(c, "    ");
         return;
     }
     if (xr_lir_channel_wait_guard(v->op)) {
@@ -2403,7 +2416,10 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_TASK_RAISE_CANCEL) {
         if (c_test_deadline_guard(c, v))
             c_text(c, "    xrt_test_action_deadline_raise();\n");
-        else c_format(c, "    xrt_native_task_raise_cancel(%" PRIu32 ");\n", site);
+        else {
+            c_format(c, "    xrt_native_task_cancel_fail(%" PRIu32 ");\n", site);
+            c_leave_pending(c, "    ");
+        }
         return;
     }
     if (v->op == XR_LIR_TASK_CHECK_CANCELLED) {
@@ -2436,7 +2452,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_TASK_AWAIT_RAISE && v->bits == XR_LIR_AWAIT_BORROWED) {
         c_format(c, "    if (xrl_await_status != XRT_MANAGED_OK) xrt_native_managed_failure(xrl_await_status, %u);\n"
-            "    xrt_native_task_await_raise_borrowed(dependency, %u);\n", site, site);
+            "    xrt_native_task_await_fail_borrowed(dependency, %u);\n", site, site);
+        c_leave_pending(c, "    ");
         return;
     }
     if (v->op == XR_LIR_TASK_AWAIT_RAISE) {
@@ -2445,7 +2462,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "    if (xrl_await_status != XRT_MANAGED_OK) {\n"
             "        xrt_native_task_unwind_release(v%u, %u);\n"
             "        xrt_native_managed_failure(xrl_await_status, %u);\n"
-            "    }\n    xrt_native_task_await_raise(v%u, dependency, %u);\n", arg, site, site, arg, site);
+            "    }\n    xrt_native_task_await_fail(v%u, dependency, %u);\n", arg, site, site, arg, site);
+        c_leave_pending(c, "    ");
         return;
     }
     if (v->op == XR_LIR_TASK_GUARDED_I64) {

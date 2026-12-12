@@ -467,6 +467,13 @@ static void c_parameter(LirC *c, uint32_t p) {
 }
 #include "xlir_c_nullable.inc.c"
 static bool c_task_step(const LirC *c, uint32_t id);
+static void c_leave_pending(LirC *c, const char *indent);
+/* A step called directly that left with a failure passes it on. */
+static void c_child_failed(LirC *c) {
+    c_text(c, "      if (child.failed) {\n");
+    c_leave_pending(c, "        ");
+    c_text(c, "      }\n");
+}
 static bool c_recovery_function(const LirC *c);
 static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v);
 #include "xlir_c_callable.inc.c"
@@ -2705,7 +2712,9 @@ static void c_unit_step_call(LirC *c, const XrLirInstructionView *v, uint32_t si
         ", &next", c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id);
     if (guarded) c_guarded_unit_release(c, v, site);
     else c_format(c, ", %" PRIu32, site);
-    c_text(c, ");\n      if (child.wait_for) {\n");
+    c_text(c, ");\n");
+    c_child_failed(c);
+    c_text(c, "      if (child.wait_for) {\n");
     c_text(c, "        xrt_native_task_stage_step(&child);\n");
     const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
     bool transfers_tasks = false;
@@ -2738,7 +2747,9 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
         ++c->task_pc;
         c_text(c, "    { XrtTaskStep child = "); c_fresh_step_call(c, v->callee);
         c_step_call_arguments(c, v, false);
-        c_text(c, ");\n      if (child.wait_for) {\n");
+        c_text(c, ");\n");
+        c_child_failed(c);
+        c_text(c, "      if (child.wait_for) {\n");
         c_spill_step_caller(c, site);
         c_task_save(c, site);
         c_text(c, "        return child;\n      }\n      dependency = child.result;\n    }\n");
@@ -2782,7 +2793,9 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
         "      XrtTaskStep child = ");
     c_fresh_step_call(c, v->callee);
     c_step_call_arguments(c, v, true);
-    c_text(c, ");\n      if (child.wait_for) {\n"
+    c_text(c, ");\n");
+    if (c->task_live) c_child_failed(c);
+    c_text(c, "      if (child.wait_for) {\n"
         "        if (!xrl_pending) { if (child.drop_frame) child.drop_frame(child.frame); "
         "xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, ");
     c_format(c, "%" PRIu32 "); }\n", site);
@@ -3020,6 +3033,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             c_text(c, ");\n");
         }
+        c_child_failed(c);
         c_text(c, "      if (child.wait_for) {\n");
         c_spill_step_caller(c, site);
         if (parks_sleep_failure) c_text(c, "        frame->sleep_failure = xrl_sleep_failure;\n");

@@ -266,6 +266,7 @@ static bool native_step_resume(void *context, int64_t *element) {
     } else {
         next = producer->parked.resume(producer->parked.frame, (XrtTaskResult){.kind = XRT_TASK_VALUE});
     }
+    if (XR_UNLIKELY(next.failed)) xrt_exec_raise(xrt_exec_current());
     XR_CHECK(!next.wait_for && !!next.frame == !!next.drop_frame && !!next.frame == !!next.resume,
         "a generator step either yields its frame or returns");
     if (producer->parked.drop_frame &&

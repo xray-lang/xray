@@ -16,7 +16,7 @@ typedef enum { FRAME, ALLOCATION, PROJECTION } FaultSite;
 extern const XrtSourceMap xrt_standalone_source_map;
 static FaultSite fault_site;
 static bool checked_frame, injected;
-static unsigned cleanups, failures, results;
+static unsigned cleanups, failures;
 static XrtManagedHeader *receiver;
 
 static XrtBillingOwner *active_billing(void) {
@@ -88,16 +88,19 @@ static void observe_cleanup(const char *bytes, size_t size, uint32_t source) {
     ++cleanups;
     xrt_print_string(bytes, size, source);
 }
+/* The fault is a physical failure outside every recovery boundary, which
+ * ends the program where it is reported: the awaiting task never resumes. */
 static void observe_result(int64_t result, uint32_t source) {
-    CHECK(result == XRT_TASK_PANIC && cleanups == 1 && failures == 1);
-    ++results;
-    xrt_print_i64(result, source);
+    (void)result; (void)source;
+    CHECK(!"a physical failure outside every recovery boundary ends the program");
 }
 static _Noreturn void observe_raise(XrtManagedStatus status, uint32_t source) {
-    CHECK(injected && cleanups == 1 && source && source <= xrt_standalone_source_map.count);
+    CHECK(injected && cleanups == 1 && !failures && source && source <= xrt_standalone_source_map.count);
     CHECK(status == (fault_site == PROJECTION ? XRT_MANAGED_REFCOUNT : XRT_MANAGED_OOM));
     CHECK(xrt_standalone_source_map.locations[source - 1].line == 3);
     ++failures;
+    fputs("failure observed\n", stdout);
+    fflush(stdout);
     xrt_native_managed_failure(status, source);
 }
 
@@ -120,7 +123,7 @@ int main(int argc, char **argv) {
         CHECK(!strcmp(argv[1], "projection"));
         fault_site = PROJECTION;
     }
-    int status = task_program_main(1, argv);
-    CHECK(!status && injected && cleanups == 1 && failures == 1 && results == 1);
-    return status;
+    (void)task_program_main(1, argv);
+    CHECK(!"a physical failure outside every recovery boundary ends the program");
+    return 1;
 }
