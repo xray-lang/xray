@@ -17,10 +17,17 @@ static bool query_call_contains(XrXirSourceRange outer,XrXirSourceRange inner) {
         (inner.line>outer.line||(inner.line==outer.line&&inner.column>=outer.column))&&
         (inner.end_line<outer.end_line||(inner.end_line==outer.end_line&&inner.end_column<=outer.end_column));
 }
-static XrXirStatus query_call_functions(SourceQueryCopy *copy,const XrXirSourceCalls *calls) {
+static XrXirStatus query_call_functions(SourceQueryCopy *copy,const XrXirSourceCalls *calls,
+    unsigned char *receivers) {
     const XrXirSourceView *view=&copy->snapshot->view;
     for(uint32_t i=0;i<calls->declaration_count;++i) {
         if(!((copy)->status == XR_XIR_OK))return copy->status;
+        /* Syntax admission already proved the parent is a non-static method. */
+        if(copy->snapshot->syntax.declarations[i].role==XR_XIR_SOURCE_SYNTAX_RECEIVER) {
+            uint32_t parent=view->declarations[i].parent;
+            if(receivers[parent-1])return XR_XIR_BAD_STRUCTURE;
+            receivers[parent-1]=1;
+        }
         const XrXirSourceFunctionRange *fact=&calls->functions[i];
         XrXirSourceRange range=fact->range;
         if(!fact->known) {
@@ -89,7 +96,8 @@ static const XrNativeMemberDeclaration *query_call_native(SourceQueryCopy *copy,
     return member;
 }
 #include "xxir_source_core_calls_owner.inc.c"
-static XrXirStatus query_call_signature(SourceQueryCopy *copy,const XrXirSourceCall *call) {
+static XrXirStatus query_call_signature(SourceQueryCopy *copy,const XrXirSourceCall *call,
+    const unsigned char *receiver_index) {
     const XrXirSourceCallSignature *signature=&call->signature;
     if(!signature->known) {
         return signature->parameters||signature->parameter_count||signature->receiver_count||signature->result.type||
@@ -154,15 +162,9 @@ static XrXirStatus query_call_signature(SourceQueryCopy *copy,const XrXirSourceC
         (target&&target<=view->declaration_count&&view->declarations[target-1].native_identity)) {
         XrXirStatus core=query_call_core(copy,target);if(core!=XR_XIR_OK)return core;
     }
-    const XrXirSourceDeclaration *callee=&view->declarations[view->references[call->reference].target-1];
-    if(signature->parameter_count!=callee->parameter_count)return XR_XIR_BAD_STRUCTURE;
-    uint32_t receivers=0;
-    for(uint32_t i=0;i<view->declaration_count;++i) {
-        if(!((copy)->status == XR_XIR_OK))return copy->status;
-        if(view->declarations[i].parent==callee->id&&
-            copy->snapshot->syntax.declarations[i].role==XR_XIR_SOURCE_SYNTAX_RECEIVER)++receivers;
-    }
-    if(!((copy)->status == XR_XIR_OK))return copy->status;
+    const XrXirSourceDeclaration *callee=&view->declarations[target-1];
+    if(callee->id!=target||signature->parameter_count!=callee->parameter_count)return XR_XIR_BAD_STRUCTURE;
+    uint32_t receivers=receiver_index[target-1];
     if(callee->checked_receiver_count) {
         if(!((copy)->status == XR_XIR_OK))return copy->status;
         if(callee->checked_receiver_count!=1||receivers||callee->kind!=XR_XIR_SOURCE_FUNCTION||
@@ -219,7 +221,8 @@ static XrXirStatus query_call_argument_bindings(const XrXirSourceCall *call) {
     }
     return XR_XIR_OK;
 }
-static XrXirStatus query_call_items(SourceQueryCopy *copy,const XrXirSourceCalls *calls) {
+static XrXirStatus query_call_items(SourceQueryCopy *copy,const XrXirSourceCalls *calls,
+    const unsigned char *receiver_index) {
     const XrXirSourceSnapshot *snapshot=copy->snapshot;
     const XrXirSourceView *view=&snapshot->view;
     uint32_t next=0;
@@ -233,7 +236,7 @@ static XrXirStatus query_call_items(SourceQueryCopy *copy,const XrXirSourceCalls
         if(call->caller!=caller)return XR_XIR_BAD_STRUCTURE;
         if(call->caller&&call->selection_known&&calls->functions[call->caller-1].known&&
             !query_call_contains(calls->functions[call->caller-1].range,call->range))return XR_XIR_BAD_STRUCTURE;
-        XrXirStatus signature=query_call_signature(copy,call);if(signature!=XR_XIR_OK)return signature;
+        XrXirStatus signature=query_call_signature(copy,call,receiver_index);if(signature!=XR_XIR_OK)return signature;
         signature=query_call_argument_bindings(call);if(signature!=XR_XIR_OK)return signature;
         if(call->reference==UINT32_MAX)continue;
         while(next<view->reference_count&&view->references[next].access!=XR_XIR_SOURCE_CALL) {
@@ -257,11 +260,16 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_calls_copy(XrXirSourceSnapsho
         calls->declaration_count!=snapshot->view.declaration_count||
         (!!calls->functions!=!!calls->declaration_count)|| (!!calls->items!=!!calls->count))return XR_XIR_BAD_STRUCTURE;
     SourceQueryCopy copy={snapshot,XR_XIR_OK};
-    XrXirStatus status=query_call_functions(&copy,calls);
-    if(status==XR_XIR_OK)status=query_call_items(&copy,calls);
-    if(status!=XR_XIR_OK)return status;
     SourceQueryMemory *previous=snapshot->memory;
     XrXirSourceCalls owned=*calls;
+    /* The first declaration_count bytes of the zeroed function table hold the
+     * temporary receiver index until we copy the ranges for publication. */
+    void *functions=query_allocate(&copy,calls->declaration_count,sizeof(*calls->functions));
+    if(copy.status==XR_XIR_OK)copy.status=query_call_functions(&copy,calls,functions);
+    if(copy.status==XR_XIR_OK)copy.status=query_call_items(&copy,calls,functions);
+    if(copy.status==XR_XIR_OK&&functions)
+        memcpy(functions,calls->functions,calls->declaration_count*sizeof(*calls->functions));
+    owned.functions=functions;
     owned.items=query_copy(&copy,calls->items,calls->count,sizeof(*calls->items));
     if(copy.status==XR_XIR_OK)for(uint32_t i=0;i<calls->count&&copy.status==XR_XIR_OK;++i) {
         const XrXirSourceCallSignature *signature=&calls->items[i].signature;
@@ -278,7 +286,6 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_calls_copy(XrXirSourceSnapsho
             signature->parameter_flags?signature->parameter_count:0,sizeof(*signature->parameter_flags));
         if(copy.status==XR_XIR_OK)((XrXirSourceCall *)owned.items)[i].signature=value;
     }
-    owned.functions=query_copy(&copy,calls->functions,calls->declaration_count,sizeof(*calls->functions));
     (void)((&copy)->status == XR_XIR_OK);
     if(copy.status!=XR_XIR_OK) {
         while(snapshot->memory!=previous) {SourceQueryMemory *next=snapshot->memory->next;xr_compile_resources_free(snapshot->memory);snapshot->memory=next;}

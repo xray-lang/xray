@@ -87,6 +87,70 @@ static XrXirSourceSnapshot *root_generator_call_owner(const XrXirSourceSnapshot 
     printf("captured generator call snapshot: %zu allocation failures PASS\n",sites);
     return copy;
 }
+static void root_call_receiver_owner(const XrXirSourceSnapshot *source) {
+    EffectMark baseline=effect_mark();
+    XrXirSourceView view=*xr_xir_compile_source_snapshot_view(source);
+    const XrXirSourceSyntaxView *syntax=xr_xir_compile_source_snapshot_syntax(source);
+    const XrXirSourceCalls *calls=xr_xir_compile_source_snapshot_calls(source);
+    uint32_t method=0,other=UINT32_MAX;
+    for(uint32_t i=0;i<view.declaration_count;++i) {
+        if(syntax->declarations[i].role!=XR_XIR_SOURCE_SYNTAX_RECEIVER)continue;
+        uint32_t parent=view.declarations[i].parent;
+        if(!strcmp(view.declarations[parent-1].name,"get"))method=parent;
+        if(!strcmp(view.declarations[parent-1].name,"init"))other=i;
+    }
+    CHECK(method&&other!=UINT32_MAX);
+    uint32_t call=UINT32_MAX;
+    for(uint32_t i=0;i<calls->count;++i) {
+        uint32_t ref=calls->items[i].reference;
+        if(ref!=UINT32_MAX&&view.references[ref].target==method)call=i;
+    }
+    CHECK(call!=UINT32_MAX&&calls->items[call].signature.receiver_count==1);
+    XrXirSourceDeclaration *decls=effect_malloc(view.declaration_count*sizeof(*decls));
+    CHECK(decls);
+    const XrXirSourceDeclaration *original=view.declarations;
+    view.declarations=decls;
+    enum { DUPLICATE, WRONG_ID, IMPLICIT_AND_EXPLICIT, VALID };
+    for(int probe=DUPLICATE;probe<=VALID;++probe) {
+        memcpy(decls,original,view.declaration_count*sizeof(*decls));
+        if(probe==DUPLICATE)decls[other].parent=method;
+        if(probe==WRONG_ID)decls[method-1].id=0;
+        if(probe==IMPLICIT_AND_EXPLICIT)decls[method-1].checked_receiver_count=1;
+        XrXirSourceSnapshot *copy=NULL;
+        CHECK(xr_xir_compile_source_snapshot_copy_v2(&effect_context,&view,
+            xr_xir_compile_source_snapshot_construction(source),&copy)==XR_XIR_OK);
+        CHECK(xr_xir_compile_source_snapshot_syntax_copy(copy,syntax)==XR_XIR_OK);
+        EffectMark mark=effect_mark();
+        if(probe!=VALID) {
+            CHECK(xr_xir_compile_source_snapshot_calls_copy(copy,calls)==XR_XIR_BAD_STRUCTURE);
+            CHECK(!xr_xir_compile_source_snapshot_calls(copy));effect_mark_check(mark);
+        } else {
+            XrXirSourceCalls altered=*calls;
+            XrXirSourceCall *items=effect_malloc(calls->count*sizeof(*items));
+            CHECK(items);
+            memcpy(items,calls->items,calls->count*sizeof(*items));
+            items[call].signature.receiver_count=0;altered.items=items;
+            CHECK(xr_xir_compile_source_snapshot_calls_copy(copy,&altered)==XR_XIR_BAD_STRUCTURE);
+            effect_free(items);
+            CHECK(!xr_xir_compile_source_snapshot_calls(copy));effect_mark_check(mark);
+            /* Each failed copy rolls back to the same syntax owner for a retry. */
+            for(size_t site=0;;++site) {
+                attempts=0;injected=false;fail_at=site;
+                XrXirStatus status=xr_xir_compile_source_snapshot_calls_copy(copy,calls);
+                fail_at=SIZE_MAX;
+                if(status==XR_XIR_OK){CHECK(!injected&&site==attempts&&site>0);break;}
+                CHECK(injected&&status==XR_XIR_OUT_OF_MEMORY);
+                CHECK(!xr_xir_compile_source_snapshot_calls(copy));effect_mark_check(mark);
+            }
+            const XrXirSourceCalls *owned=xr_xir_compile_source_snapshot_calls(copy);
+            CHECK(owned&&owned->items[call].signature.receiver_count==1);
+            CHECK(owned->functions!=calls->functions);
+            CHECK(!memcmp(owned->functions,calls->functions,calls->declaration_count*sizeof(*calls->functions)));
+        }
+        xr_xir_compile_source_snapshot_free(copy);
+    }
+    effect_free(decls);effect_mark_check(baseline);
+}
 static XrXirArtifact *root_source_expect(const char *file,XrXirStatus expected,const char *message) {
     char path[1024];CHECK(snprintf(path,sizeof(path),"%s/%s",XR_ROOT_EFFECT_FIXTURES,file)>0);
     XrCompilerSession *session=NULL;CHECK(xr_compile_session_new(effect_context.resources,&session)==XR_COMPILE_RESOURCE_OK);
@@ -113,6 +177,7 @@ static XrXirArtifact *root_source_expect(const char *file,XrXirStatus expected,c
         const XrXirSourceCalls *calls=xr_xir_compile_source_snapshot_calls(observed.snapshot);
         const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(observed.snapshot);
         CHECK(calls && view && calls->declaration_count==view->declaration_count);
+        if(!strcmp(file,"cleanup_receiver_footprints.xr"))root_call_receiver_owner(observed.snapshot);
         if(!strcmp(file,"entry_cell_footprints.xr"))retained_calls=root_generator_call_owner(observed.snapshot);
         xr_xir_compile_source_result_free(&observed);
     }
