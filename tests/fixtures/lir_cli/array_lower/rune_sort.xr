@@ -1,0 +1,14 @@
+fn runeValues() {
+    var values: Array<rune> = ['\u{10FFFF}', '\u{1F600}', 'A', '\u{0}', '中', '\u{E000}', '\u{D7FF}', 'A']
+    const original = values
+    var ordered = values.sort()
+    print(i64(values[0]), i64(values[1]), i64(values[2]), i64(values[3]))
+    print(i64(values[4]), i64(values[5]), i64(values[6]), i64(values[7]))
+    values[0] = 'B'
+    ordered[1] = 'C'
+    print(i64(original[0]), i64(original[3]), i64(ordered[0]), i64(ordered[1]), i64(values[0]), i64(values[1]))
+    var empty: Array<rune> = []
+    var single = ['\u{1F600}']
+    print(len(empty.sort()), single.sort()[0].toUInt32())
+}
+runeValues()

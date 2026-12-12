@@ -675,8 +675,17 @@ static bool source_array_recipe_callbacks(SourceContext *ctx, AstNode *node, Sou
  * writes cannot publish a partially sorted caller root. No callback is invoked. */
 static bool source_array_sort_type(SourceContext *ctx,AstNode *node,XrXirType array) {
     XrXirType element=xr_xir_type_is_array(&ctx->types,array)?xr_xir_array_element(&ctx->types,array):XR_XIR_UNIT;
-    return element==XR_XIR_I64 || element==XR_XIR_STRING ||
-        source_fail(ctx,node,XR_XIR_BAD_TYPE,"sort currently requires exact Array<i64> or Array<string> and no comparator");
+    return element==XR_XIR_I64 || element==XR_XIR_STRING || element==XR_XIR_RUNE ||
+        source_fail(ctx,node,XR_XIR_BAD_TYPE,"sort currently requires exact Array<i64>, Array<string> or Array<rune> and no comparator");
+}
+static bool source_array_sort_less(SourceContext *ctx,SourceValue left,SourceValue right,SourceValue *less) {
+    /* Only the ordering keys are code points. The array still exchanges runes. */
+    if (left.type==XR_XIR_RUNE) {
+        if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RUNE_TO_INTEGER,XR_XIR_I64,{left.id},{0},0,{0}},&left) ||
+            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RUNE_TO_INTEGER,XR_XIR_I64,{right.id},{0},0,{0}},&right)) return false;
+    }
+    XrXirOp order=left.type==XR_XIR_STRING?XR_XIR_LT_STRING:XR_XIR_LT_INT;
+    return source_recipe_record(ctx,(XrXirInstruction){order,XR_XIR_BOOL,{left.id,right.id},{0},0,{0}},less);
 }
 static bool source_array_sort_call(SourceContext *ctx,AstNode *node,SourceValue *value,SourceNativeCallShape *shape) {
     CallExprNode *call=&node->as.call_expr;
@@ -701,7 +710,7 @@ static bool source_array_sort_call(SourceContext *ctx,AstNode *node,SourceValue 
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,root.type,{place.id},{0},0,{0}},&current) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_GET,element,{current.id,outer.index.id},{0},0,{0}},&left) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_GET,element,{current.id,inner.index.id},{0},0,{0}},&right) ||
-        !source_recipe_record(ctx,(XrXirInstruction){element==XR_XIR_STRING?XR_XIR_LT_STRING:XR_XIR_LT_INT,XR_XIR_BOOL,{right.id,left.id},{0},0,{0}},&less) ||
+        !source_array_sort_less(ctx,right,left,&less) ||
         !source_guard_open(ctx,less,false,&swap)) return false;
     SourceValue left_write[]={place,outer.index,right},right_write[]={place,inner.index,left};
     if (!source_recipe_group(ctx,(XrXirInstruction){XR_XIR_ARRAY_SET,XR_XIR_UNIT,{0},{0},0,{0}},left_write,3,NULL) ||

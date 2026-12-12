@@ -432,6 +432,22 @@ static void fixed_facts(const XrXirSourceResult *result, const char *path) {
     }
     CHECK(folded==1);
 }
+static void rune_sort_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    CHECK(path && module && result->snapshot);
+    unsigned keys=0,swaps=0,publications=0;
+    for (uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *body=&module->functions[f];
+        if (body->name_length!=5 || memcmp(body->name,"order",5)) continue;
+        for (uint32_t i=0;i<body->instruction_count;++i) {
+            const XrXirInstruction *op=&body->instructions[i];
+            if (op->op==XR_XIR_RUNE_TO_INTEGER && op->type==XR_XIR_I64) ++keys;
+            if (op->op==XR_XIR_ARRAY_SET) ++swaps;
+            if (op->op==XR_XIR_PLACE_WRITE) ++publications;
+        }
+    }
+    CHECK(keys==2 && swaps==2 && publications==1);
+}
 static void selective_lexical_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     CHECK(path && module && result->snapshot);
@@ -775,7 +791,10 @@ int main(int argc,char **argv) {
         static const char mixed[] =
             "fn scalar(x:i64)->i64{var n=x;if(x>0){n=n+1};return n}\n"
             "fn keep(cb:fn(i64)->i64){var saved=cb}\n";
+        static const char ordered[] =
+            "fn order()->Array<rune>{var values=['z','a'];return values.sort()}\n";
         text_allocations(&request,entry_text,sizeof(entry_text)-1,text_facts);
+        text_allocations(&request,ordered,sizeof(ordered)-1,rune_sort_facts);
         text_allocations(&request,mixed,sizeof(mixed)-1,selective_lexical_facts);
         text_allocations(&request,fixed,sizeof(fixed)-1,fixed_facts);
         fixed_receiving(&request);
