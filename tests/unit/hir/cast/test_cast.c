@@ -76,6 +76,28 @@ static void relations(void) {
     qualified=target(XR_HIR_CAST_EXPLICIT,XR_XIR_I64);qualified.type=XR_XIR_STRING;XrHirCast node={0};
     CHECK(xr_hir_cast_check(&types,&qualified,XR_XIR_I64,NULL,&node,NULL)==XR_XIR_BAD_STRUCTURE);
 }
+static void json_number_projection(void) {
+    XrXirType optional=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
+    XrXirTypeNode nullable={.kind=XR_XIR_TYPE_NULLABLE};
+    XrXirTypes types={.nodes=&nullable,.count=1};
+    XrHirCastTargetInput input={.role=XR_HIR_CAST_EXPLICIT,.target=optional,.safe=true};
+    for(size_t i=0;i<sizeof(numbers)/sizeof(numbers[0]);++i) {
+        nullable.element=numbers[i];
+        XrHirCastTarget target={0};
+        CHECK(xr_hir_cast_target_check(&types,&input,NULL,&target,NULL)==XR_XIR_OK);
+        CHECK(target.kind==XR_HIR_CAST_JSON_NUMBER_OPTION && target.type==optional);
+        XrHirCast node={0};
+        CHECK(xr_hir_cast_check(&types,&target,XR_XIR_JSON_VALUE,NULL,&node,NULL)==XR_XIR_OK);
+        CHECK(node.kind==target.kind && node.target==optional && node.source==XR_XIR_JSON_VALUE);
+        XrHirCast before=node;
+        CHECK(xr_hir_cast_check(&types,&target,numbers[i],NULL,&node,NULL)==XR_XIR_BAD_TYPE);
+        CHECK(!memcmp(&node,&before,sizeof(node)));
+        nullable.element=XR_XIR_STRING;
+        CHECK(xr_hir_cast_check(&types,&target,XR_XIR_JSON_VALUE,NULL,&node,NULL)==XR_XIR_BAD_STRUCTURE);
+        CHECK(!memcmp(&node,&before,sizeof(node)));
+        CHECK(xr_hir_cast_target_check(&types,&input,NULL,&target,NULL)==XR_XIR_BAD_TYPE);
+    }
+}
 typedef struct Cancel {unsigned polls;bool stop;} Cancel;
 static bool cancel(const void *opaque) {Cancel *state=(Cancel *)opaque;++state->polls;return state->stop;}
 static void controls(void) {
@@ -113,6 +135,6 @@ static XrHirCast retired_cast(void) {
     xr_compile_resources_release(resources);return node;
 }
 int main(void) {
-    relations();controls();(void)retired_cast();
+    relations();json_number_projection();controls();(void)retired_cast();
     puts("Cast HIR: complete numeric/text domains, literal context, request failures and retired facts to HIR PASS");return 0;
 }

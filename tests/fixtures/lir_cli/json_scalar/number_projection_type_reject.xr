@@ -1,0 +1,1 @@
+fn small(value: JSON.Value) -> u16? { return value as u32? }

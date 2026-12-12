@@ -2570,11 +2570,18 @@ static bool source_cast_target(SourceContext *ctx,AstNode *node,XrHirCastTargetI
     const char *reason=NULL;XrXirStatus status=xr_hir_cast_target_check(&ctx->types,&input,ctx->request,target,&reason);
     return status==XR_XIR_OK || source_fail(ctx,node,status,reason);
 }
+static bool source_json_number_check(SourceContext *, SourceValue, XrXirType, XrXirType, SourceValue *);
 static bool source_cast_emit(SourceContext *ctx,AstNode *node,const XrHirCastTarget *target,SourceValue input,SourceValue *value) {
     XrHirCast typed;const char *reason=NULL;
     XrXirStatus status=xr_hir_cast_check(&ctx->types,target,input.type,ctx->request,&typed,&reason);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason);
     if(typed.kind==XR_HIR_CAST_IDENTITY){*value=input;return true;}
+    if (typed.kind==XR_HIR_CAST_JSON_NUMBER_OPTION) {
+        XrXirType member=xr_xir_nullable_element(&ctx->types,typed.target);
+        XrXirJsonArm arm=xr_xir_json_inject_arm(&ctx->types,member);
+        if (arm!=XR_XIR_JSON_ARM_COUNT) return source_json_project_optional(ctx,input,arm,member,value);
+        return source_json_number_check(ctx,input,member,typed.target,value);
+    }
     return source_recipe_record(ctx,xr_hir_cast_instruction(&typed,input.id),value);
 }
 static bool source_scalar_text(SourceContext *ctx,AstNode *node,SourceValue input,XrHirCastRole role,SourceValue *value) {
@@ -2645,7 +2652,16 @@ static bool source_string_conversion(SourceContext *ctx, AstNode *node, SourceVa
 static bool source_explicit_cast(SourceContext *ctx,AstNode *node,SourceValue *value) {
     AsExprNode *cast = &node->as.as_expr;
     XrXirType type=XR_XIR_UNIT;SourceValue input;XrHirCastTarget target;
-    if(!cast->is_safe && !source_type(ctx,cast->type,&type))return false;
+    /* A safe numeric target needs a known dynamic source. Keep target
+     * qualification ahead of evaluating its operand or reporting a read. */
+    SourceExpressionPlan *operand = NULL;
+    if (cast->is_safe) {
+        if (!source_request_poll(ctx,cast->expr)) return false;
+        operand=source_plan_collect(ctx,cast->expr,(SourceExpectedType){0});
+        if (!operand) return false;
+        if (operand->type_ready && operand->ground_type==XR_XIR_JSON_VALUE &&
+            !source_type(ctx,cast->type,&type)) return false;
+    } else if (!source_type(ctx,cast->type,&type)) return false;
     if(!source_cast_target(ctx,node,(XrHirCastTargetInput){.role=XR_HIR_CAST_EXPLICIT,.target=type,.safe=cast->is_safe},&target))return false;
     SourceExpectedType context={0};
     if(target.kind==XR_HIR_CAST_NUMBER) {
@@ -2654,7 +2670,8 @@ static bool source_explicit_cast(SourceContext *ctx,AstNode *node,SourceValue *v
         XrHirCastLiteralContext hint=xr_hir_cast_literal_context(&target,literal.present,literal.negative,literal.magnitude);
         context=(SourceExpectedType){hint.present,hint.type,false,false};
     }
-    return source_plan_expression(ctx,cast->expr,context,&input) && source_cast_emit(ctx,node,&target,input,value);
+    return (operand ? source_plan_complete(ctx,operand,&input) : source_plan_expression(ctx,cast->expr,context,&input)) &&
+        source_cast_emit(ctx,node,&target,input,value);
 }
 #include "xxir_source_binary_plan.inc.c"
 static bool source_arithmetic(SourceContext *ctx, AstNode *node, SourceExpectedType expected, SourceValue *value) {
@@ -2893,12 +2910,16 @@ static bool source_block_functions(SourceContext *ctx,AstNode *block);
 /* A JSON number retains its family but not its width. Only read the active
  * payload, then check exactness with a same-family round trip. A negative
  * i64 would also round-trip through u64 modulo 2^64, so test its sign. */
-static bool source_json_number_fits(SourceContext *ctx, SourceValue input, XrXirType target, SourceValue *value) {
+static bool source_json_number_check(SourceContext *ctx, SourceValue input, XrXirType target,
+    XrXirType optional, SourceValue *value) {
     XrXirType family = target == XR_XIR_F32 ? XR_XIR_F64 : XR_XIR_I64;
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, family);
     SourceGuard guard;
-    SourceValue matches, payload, exact;
+    SourceValue matches, payload, exact, narrowed = {0};
     if (!source_json_test_arm(ctx, input, arm, &matches)) return false;
+    SourceValue absent = matches;
+    if (optional && !source_recipe_record(ctx,
+        (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=optional}, &absent)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
     uint32_t other = body->current_block.identity;
     if (!source_guard_open(ctx, matches, false, &guard) ||
@@ -2910,7 +2931,7 @@ static bool source_json_number_fits(SourceContext *ctx, SourceValue input, XrXir
             !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_GE_INT,.type=XR_XIR_BOOL,
                 .args={payload.id,zero.id}}, &exact)) return false;
     } else {
-        SourceValue narrowed, restored;
+        SourceValue restored;
         XrXirOp equal = family == XR_XIR_F64 ? XR_XIR_EQ_FLOAT : XR_XIR_EQ_INT;
         if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONVERT_NUMBER,.type=target,
                 .args={payload.id}}, &narrowed) ||
@@ -2920,7 +2941,23 @@ static bool source_json_number_fits(SourceContext *ctx, SourceValue input, XrXir
                 .args={payload.id,restored.id}}, &exact)) return false;
     }
     uint32_t found = body->current_block.identity;
-    return source_guard_close(ctx, &guard) && source_json_decode_phi(ctx, other, matches, found, exact, value);
+    if (!optional)
+        return source_guard_close(ctx, &guard) && source_json_decode_phi(ctx, other, matches, found, exact, value);
+
+    /* Both mismatches use the same None. Reuse the round trip's candidate
+     * for Some, and only convert i64 to u64 after checking the sign. */
+    SourceGuard fits;
+    SourceValue present;
+    if (!source_guard_open(ctx, exact, false, &fits)) return false;
+    if (target == XR_XIR_U64 && !source_recipe_record(ctx, (XrXirInstruction){
+            .op=XR_XIR_CONVERT_NUMBER,.type=target,.args={payload.id}}, &narrowed)) return false;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=optional,
+            .args={narrowed.id}}, &present)) return false;
+    uint32_t success = body->current_block.identity;
+    if (!source_guard_close(ctx, &fits)) return false;
+    body->recipes[guard.branch].instruction.targets[1] = body->current_block.identity;
+    SourceValue inputs[] = {{.id=other}, absent, {.id=found}, absent, {.id=success}, present};
+    return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=optional}, inputs, 6, value);
 }
 /* `is T` over a closed data union is a variant test of the synthesized enum:
  * one tag comparison for a scalar/string member set, one nominal identity read
@@ -2940,7 +2977,7 @@ static bool source_is_expression(SourceContext *ctx, AstNode *node, SourceValue 
     if (input.type==XR_XIR_JSON_VALUE) {
         XrXirJsonArm arm=null_target ? XR_XIR_JSON_NULL_ARM : xr_xir_json_inject_arm(&ctx->types,target);
         if (arm==XR_XIR_JSON_ARM_COUNT && xr_xir_type_is_number(target))
-            return source_json_number_fits(ctx,input,target,value);
+            return source_json_number_check(ctx,input,target,XR_XIR_UNIT,value);
         if (arm==XR_XIR_JSON_ARM_COUNT)
             return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"this JSON.Value type test is not implemented");
         return source_json_test_arm(ctx,input,arm,value);

@@ -357,7 +357,8 @@ def main() -> None:
         assert checked.stdout == checked.stderr == b"", (checked.stdout, checked.stderr)
         json_cases = [(original, original.with_suffix(".xr.expected")), (optional, None)]
         for name in ("scalar_contract", "joins", "standalone_null", "shadow_class",
-                     "public_inspection", "number_fits", "partial_global", "partial_string", "comptime_inspection", "nullable_layers",
+                     "public_inspection", "number_fits", "number_projection", "partial_global", "partial_string",
+                     "comptime_inspection", "nullable_layers",
                      "scalar_array", "scalar_callable", "class_field", "class_field_inherited",
                      "owned_string_aggregate", "record_i64_array", "record_string_array",
                      "recursive_container", "class_field_recursive", "recursive_array_append", "recursive_map_local",
@@ -421,6 +422,8 @@ def main() -> None:
             (exported, b"comptime result must belong to an admitted closed value family"),
             (json_fixtures / "bad_mode_ref.xr", b"JSON.value requires one READ value and at most one type argument"),
             (json_fixtures / "public_inspection_ref_reject.xr", b"direct call arguments must use the declared READ contract"),
+            (json_fixtures / "number_projection_static_reject.xr", b"numeric cast requires a concrete nonnullable numeric target"),
+            (json_fixtures / "number_projection_type_reject.xr", b"expression cannot satisfy its declared type"),
             (json_fixtures / "class_field_immutable.xr", b"field access is not permitted"),
             (json_fixtures / "class_object_path_readonly.xr", b"field access is not permitted"),
             (json_fixtures / "nested_class_record_path_edit_reject.xr",
