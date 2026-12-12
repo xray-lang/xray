@@ -347,7 +347,7 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
     case XR_LIR_RUNE_ORDINAL:
         return source == XR_LIR_RUNE && i->type == XR_LIR_U32;
     case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
-        return i->type != XR_LIR_U16 && rbc_lir_unsigned_scalar(i->type);
+        return rbc_lir_unsigned_scalar(i->type);
     case XR_LIR_NEG:
         return i->type == XR_LIR_U64 || i->type == XR_LIR_U8;
     case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR:

@@ -2193,22 +2193,14 @@ static const XrXirInstruction *lower_class_i64_projection(Lower *c, const XrXirF
     return root;
 }
 
-/* Narrow scalars have exact physical widths. U32 has the ordinary integer
- * conversion and wrapping addition, subtraction, and multiplication paths. */
+/* Narrow integers use their own widths for wrapping operations. Division
+ * and remainder require a separate proof of the failure boundary. */
 static bool lower_narrow_scalar(XrXirType type) {
     return type == XR_XIR_I8 || type == XR_XIR_I16 || type == XR_XIR_I32 ||
         type == XR_XIR_U16 || type == XR_XIR_U32 || type == XR_XIR_F32;
 }
 static bool lower_unsupported_narrow_arithmetic(XrXirOp op, XrXirType type) {
-    if (!lower_narrow_scalar(type)) return false;
-    switch (op) {
-    case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT:
-        return type != XR_XIR_U32;
-    case XR_XIR_DIV_INT: case XR_XIR_REM_INT:
-        return true;
-    default:
-        return false;
-    }
+    return (op == XR_XIR_DIV_INT || op == XR_XIR_REM_INT) && lower_narrow_scalar(type);
 }
 /* f32 reaches a NaN-inclusive comparison only through its exact bits; ordinary
  * float arithmetic and comparison lower as f64, so they stay refused. */

@@ -1053,15 +1053,17 @@ static void test_integer_cast_edges(void) {
     }
 }
 
-static void test_u64_arithmetic_and_edges(void) {
+static void test_unsigned_arithmetic_and_edges(XrLirType type) {
+    uint64_t mask = type == XR_LIR_U16 ? UINT16_MAX : UINT64_MAX;
     const XrLirOp operations[] = {XR_LIR_ADD, XR_LIR_SUB, XR_LIR_MUL, XR_LIR_NEG};
     const uint64_t inputs[][2] = {{0, 1}, {UINT64_MAX, 1}, {0, UINT64_MAX},
         {UINT64_C(0x8000000000000000), 2}, {UINT64_MAX, UINT64_MAX},
         {UINT64_C(0xa5a55a5adeadbeef), UINT64_C(0x0102030405060708)}};
     for (size_t op = 0; op < sizeof(operations) / sizeof(*operations); ++op) {
+        if (type == XR_LIR_U16 && operations[op] == XR_LIR_NEG) continue;
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
-        XrLirType types[] = {XR_LIR_U64, XR_LIR_U64, XR_LIR_I1}, type = XR_LIR_U64;
+        XrLirType types[] = {type, type, XR_LIR_I1};
         XrLirFunction f = test_function(m, "unsigned_edges", types, 3, type);
         XrLirBlock entry = test_block(m, f, NULL, 0), join = test_block(m, f, &type, 1);
         OK(xr_lir_set_entry(m, f, entry));
@@ -1076,7 +1078,7 @@ static void test_u64_arithmetic_and_edges(void) {
         XrRbcProgram *program = compile(m, f);
         xr_lir_module_destroy(m);
         for (size_t n = 0; n < sizeof(inputs) / sizeof(*inputs); ++n) {
-            uint64_t left = inputs[n][0], right = inputs[n][1], expected = 0;
+            uint64_t left = inputs[n][0] & mask, right = inputs[n][1] & mask, expected = 0;
             switch (operations[op]) {
             case XR_LIR_ADD: expected = left + right; break;
             case XR_LIR_SUB: expected = left - right; break;
@@ -1087,7 +1089,7 @@ static void test_u64_arithmetic_and_edges(void) {
             uint64_t arguments[] = {left, right, 0};
             CHECK(run(program, arguments, 3) == left);
             arguments[2] = 1;
-            CHECK(run(program, arguments, 3) == expected);
+            CHECK(run(program, arguments, 3) == (expected & mask));
         }
         xr_rbc_program_destroy(program);
     }
@@ -1938,7 +1940,6 @@ static void test_f64_constants_and_refusals(void) {
         {XR_LIR_FNEG, XR_LIR_F32, XR_LIR_F32, 1},
         {XR_LIR_FCMP, XR_LIR_F32, XR_LIR_I1, 2},
         {XR_LIR_FCAST, XR_LIR_F64, XR_LIR_F64, 1},
-        {XR_LIR_ADD, XR_LIR_U16, XR_LIR_U16, 2},
         {XR_LIR_DIV, XR_LIR_U64, XR_LIR_U64, 2},
         {XR_LIR_REM, XR_LIR_U64, XR_LIR_U64, 2}
     };
@@ -2935,7 +2936,8 @@ int main(int argc, char **argv) {
     test_signed_integer_widen();
     test_u16_integer_widen();
     test_integer_cast_edges();
-    test_u64_arithmetic_and_edges();
+    test_unsigned_arithmetic_and_edges(XR_LIR_U64);
+    test_unsigned_arithmetic_and_edges(XR_LIR_U16);
     test_u64_ordered_comparisons();
     test_recursive_and_loop();
     test_immediate_selection();
