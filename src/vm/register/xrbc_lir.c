@@ -351,7 +351,7 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
     case XR_LIR_NEG:
         return i->type == XR_LIR_U64 || i->type == XR_LIR_U8;
     case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR:
-    case XR_LIR_SHL: case XR_LIR_SHR: case XR_LIR_INTCAST: return true;
+    case XR_LIR_SHL: case XR_LIR_SHR: case XR_LIR_INTCAST: case XR_LIR_ITOF: return true;
     case XR_LIR_ICMP: return rbc_lir_unsigned_scalar(source) ||
         i->predicate == XR_LIR_EQ || i->predicate == XR_LIR_NE;
     default: return false;
@@ -849,12 +849,11 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     }
     case XR_LIR_ITOF: case XR_LIR_FTOI: {
         XrLirType source = XR_LIR_TYPE_INVALID;
-        bool to_float = i->op == XR_LIR_ITOF;
-        XrLirType result_type = to_float ? XR_LIR_F64 : XR_LIR_I64;
-        XrLirType operand_type = to_float ? XR_LIR_I64 : XR_LIR_F64;
-        return i->type == result_type && i->operand_count == 1 &&
-            xr_lir_value_type(input, (XrLirValue){input, function.id, i->operands[0]},
-                &source) == XR_LIR_OK && source == operand_type;
+        if (i->operand_count != 1 || xr_lir_value_type(input,
+            (XrLirValue){input, function.id, i->operands[0]}, &source) != XR_LIR_OK) return false;
+        if (i->op == XR_LIR_FTOI) return i->type == XR_LIR_I64 && source == XR_LIR_F64;
+        return (i->type == XR_LIR_F32 || i->type == XR_LIR_F64) &&
+            source >= XR_LIR_I8 && source <= XR_LIR_U64;
     }
     case XR_LIR_FADD: case XR_LIR_FSUB: case XR_LIR_FMUL: case XR_LIR_FDIV: case XR_LIR_FCMP: {
         XrLirType left=XR_LIR_TYPE_INVALID,right=XR_LIR_TYPE_INVALID;
@@ -1858,9 +1857,21 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_MOV, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_FCAST:
         return rbc_lir_emit(c, XR_RBC_F32_TO_F64, result, c->slots[i->operands[0]], 0, 0);
-    case XR_LIR_ITOF: case XR_LIR_FTOI:
-        return rbc_lir_emit(c, i->op == XR_LIR_ITOF ? XR_RBC_ITOF : XR_RBC_FTOI,
-            result, c->slots[i->operands[0]], 0, 0);
+    case XR_LIR_ITOF: {
+        XrLirType source = rbc_lir_value_type(c, i->operands[0]);
+        uint32_t input = c->slots[i->operands[0]];
+        if (rbc_lir_lane_width(source)) {
+            if (!rbc_lir_normalize(c, source, result, input)) return false;
+            input = result;
+        }
+        /* Only U64 can exceed the positive range of a signed register. */
+        XrRbcOp op = i->type == XR_LIR_F32 ?
+            (source == XR_LIR_U64 ? XR_RBC_U64_TO_F32 : XR_RBC_I64_TO_F32) :
+            (source == XR_LIR_U64 ? XR_RBC_U64_TO_F64 : XR_RBC_ITOF);
+        return rbc_lir_emit(c, op, result, input, 0, 0);
+    }
+    case XR_LIR_FTOI:
+        return rbc_lir_emit(c, XR_RBC_FTOI, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_CELL_NEW:
         c->cell_kinds[c->cell_count] = XR_RBC_BITS;
         return rbc_lir_emit(c, XR_RBC_MOV, result, c->slots[i->operands[0]], 0, 0) &&

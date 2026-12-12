@@ -37,8 +37,9 @@ typedef struct {
 // Entry identifies the execution root. Only its direct-call closure is
 // admitted, but the whole input is verified at this trust boundary. Output
 // must initially be NULL and remains NULL on failure. INTCAST converts between
-// signed and unsigned integers of widths 8, 16, 32 and 64. F64 supports
-// negation, arithmetic, comparison and conversion to and from signed I64.
+// signed and unsigned integers of widths 8, 16, 32 and 64. ITOF rounds
+// each of those widths directly to the requested F32 or F64 precision.
+// F64 supports negation, arithmetic, comparison and conversion to signed I64.
 // F32_TO_F64 widens the low 32 bits exactly. Typed F32 arguments and F32
 // arithmetic results (NEG, ADD, SUB, MUL, DIV) have zero high bits and use
 // 0x7fc00000 for NaN. F32 comparisons preserve IEEE unordered semantics.

@@ -583,6 +583,65 @@ int main(void) {
                         'objects': [{'path': str(obj), 'sha256': digest(obj)} for obj in objects]})
 
 
+def _integer_float_cases(args, root, results):
+    vectors = (Path(__file__).resolve().parents[1] / 'unit/xir/xir_float_vectors.def').read_text(encoding='ascii')
+    rows = [line for line in vectors.splitlines() if line.startswith('XIR_I2F(')]
+    assert len(rows) == 284
+    gateway = ['#include "generated.c"', 'uint64_t convert(unsigned kind, uint64_t raw) {', '    switch (kind) {']
+    for i, width in enumerate((8, 16, 32, 64, 8, 16, 32, 64)):
+        # The U32 helper receives a U64 at the host boundary, then constructs U32 in LIR.
+        width = 64 if i == 6 else width
+        for j, result in enumerate(('float', 'double')):
+            kind = 2 * i + j
+            gateway.extend([f'    case {kind}: {{',
+                            f'        uint{width}_t bits = (uint{width}_t)raw;',
+                            f'        {"" if i < 4 else "u"}int{width}_t input;',
+                            '        memcpy(&input, &bits, sizeof(input));',
+                            f'        {result} value = xrl_f{kind + 2}(input);',
+                            f'        uint{32 if j == 0 else 64}_t output;',
+                            '        memcpy(&output, &value, sizeof(output));',
+                            '        return output;', '    }'])
+    gateway.extend(['    default: return UINT64_MAX;', '    }', '}', ''])
+    for mode in ('before', 'after'):
+        work = root / ('int-to-float-' + mode)
+        work.mkdir()
+        generated = work / 'generated.c'
+        producer = run([args.driver, 'int-to-float', mode, generated], work)
+        assert not producer['stderrHex']
+        text = generated.read_text(encoding='ascii')
+        assert ' = (float)' in text and ' = (double)' in text and 'xrt_' not in text
+        (work / 'gateway.c').write_text('\n'.join(gateway), encoding='ascii')
+        (work / 'vectors.def').write_text('\n'.join(rows) + '\n', encoding='ascii')
+        (work / 'adapter.c').write_text(r'''
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+extern uint64_t convert(unsigned kind, uint64_t raw);
+static const struct { unsigned kind; uint64_t input, expected; } cases[] = {
+#define XIR_I2F(w, sign, target, input, output) \
+    {(sign ? 0 : 8) + (w == 8 ? 0 : w == 16 ? 2 : w == 32 ? 4 : 6) + (target == 64), input, output},
+#include "vectors.def"
+#undef XIR_I2F
+};
+int main(void) {
+    for (size_t n = 0; n < sizeof(cases) / sizeof(*cases); ++n) {
+        if (convert(cases[n].kind, cases[n].input) != cases[n].expected) return 1;
+    }
+    return 0;
+}
+''', encoding='ascii')
+        flags, objects, compiles, link, executable = _fneg_commands(args, work, False, 'strict')
+        compiled = [run(command, work) for command in compiles]
+        linked = run(link, work)
+        native = run([executable], work)
+        assert not native['stdoutHex'] and not native['stderrHex']
+        controls = _fneg_controls(args, flags, generated, work)
+        results.append({'case': 'int-to-float', 'mode': mode, 'producer': producer, 'compiles': compiled,
+                        'link': linked, 'generatedSHA256': digest(generated), 'native': native,
+                        'controls': controls, 'rationalCases': len(rows),
+                        'objects': [{'path': str(obj), 'sha256': digest(obj)} for obj in objects]})
+
+
 def _map_literal_cases(args, root, results):
     for case, expected in [('map-literal', b'42'), ('map-literal-empty', b'0'),
                            ('map-literal-duplicate', None), ('map-bool-vectors', b'2'), ('map-f64-vectors', b'2')]:
@@ -739,6 +798,7 @@ def main():
     _fneg_cases(args, root, results)
     _widen_cases(args, root, results)
     _f32_arithmetic_cases(args, root, results)
+    _integer_float_cases(args, root, results)
     _map_literal_cases(args, root, results)
     complete_native_artifacts(root)
     print('Typed carriers and explicit target frontiers passed across separate native TUs', flush=True)

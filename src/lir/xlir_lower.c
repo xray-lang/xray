@@ -4074,8 +4074,9 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         XrLirType to = lower_type(c, op->type);
         bool from_integer = from >= XR_LIR_I8 && from <= XR_LIR_U64;
         bool to_integer = to >= XR_LIR_I8 && to <= XR_LIR_U64;
-        if (!(from_integer && to_integer) && !(from == XR_LIR_F32 && to == XR_LIR_F64) &&
-            !((from == XR_LIR_I64 || from == XR_LIR_F64) && (to == XR_LIR_I64 || to == XR_LIR_F64))) {
+        if (!(from_integer && (to_integer || to == XR_LIR_F32 || to == XR_LIR_F64)) &&
+            !(from == XR_LIR_F32 && to == XR_LIR_F64) &&
+            !(from == XR_LIR_F64 && (to == XR_LIR_I64 || to == XR_LIR_F64))) {
             if ((source != XR_XIR_U32 && lower_narrow_scalar(source)) ||
                 (op->type != XR_XIR_U32 && lower_narrow_scalar(op->type)))
                 return lower_unsupported(c, "numeric conversion involving a narrow scalar");
@@ -5518,7 +5519,8 @@ static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *o
             if (from >= XR_LIR_I8 && from <= XR_LIR_U64 && to >= XR_LIR_I8 && to <= XR_LIR_U64)
                 return XR_LIR_INTCAST;
             if (from == XR_LIR_F64 && to == XR_LIR_I64) return XR_LIR_FTOI;
-            if (from == XR_LIR_I64 && to == XR_LIR_F64) return XR_LIR_ITOF;
+            if (from >= XR_LIR_I8 && from <= XR_LIR_U64 && (to == XR_LIR_F32 || to == XR_LIR_F64))
+                return XR_LIR_ITOF;
             return XR_LIR_FCAST;
         }
         default:

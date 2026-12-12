@@ -976,25 +976,22 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             if (v->type != XR_LIR_F64 || c_value_type(c, v->operands[0]) != XR_LIR_F32)
                 c_error(c, XR_LIR_C_UNSUPPORTED, "operation has no admitted portable C implementation");
             break;
-        case XR_LIR_ITOF: case XR_LIR_FTOI: {
-            bool to_float = v->op == XR_LIR_ITOF;
-            XrLirType result_type = to_float ? XR_LIR_F64 : XR_LIR_I64;
-            XrLirType operand_type = to_float ? XR_LIR_I64 : XR_LIR_F64;
-            if (v->type != result_type || c_value_type(c, v->operands[0]) != operand_type) {
+        case XR_LIR_ITOF:
+            /* Every verified integer fits the exponent range of either target. */
+            break;
+        case XR_LIR_FTOI:
+            if (v->type != XR_LIR_I64 || c_value_type(c, v->operands[0]) != XR_LIR_F64) {
                 c_error(c, XR_LIR_C_UNSUPPORTED, "numeric conversion requires signed64 and binary64");
                 break;
             }
-            if (!to_float) {
-                c->runtime_header = true;
-                c->runtime = true;
-                if (c_located(&v->source)) {
-                    if (c->location_count == UINT32_MAX)
-                        c_error(c, XR_LIR_C_OVERFLOW, "source location count exceeds 32 bits");
-                    else ++c->location_count;
-                }
+            c->runtime_header = true;
+            c->runtime = true;
+            if (c_located(&v->source)) {
+                if (c->location_count == UINT32_MAX)
+                    c_error(c, XR_LIR_C_OVERFLOW, "source location count exceeds 32 bits");
+                else ++c->location_count;
             }
             break;
-        }
         case XR_LIR_FADD: case XR_LIR_FSUB: case XR_LIR_FMUL: case XR_LIR_FDIV:
         case XR_LIR_FCMP:
             if (v->type == XR_LIR_F32)
@@ -1734,7 +1731,9 @@ static void c_float_operation(LirC *c, const XrLirInstructionView *v) {
 }
 static void c_float_conversion(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_ITOF || v->op == XR_LIR_FCAST) {
-        c_format(c, "    v%" PRIu32 " = (double)", v->result);
+        /* Cast directly to the requested precision. A binary64 intermediate
+         * would lose sticky bits for large integers next to an f32 midpoint. */
+        c_format(c, "    v%" PRIu32 " = (%s)", v->result, v->type == XR_LIR_F32 ? "float" : "double");
         c_value(c, v->operands[0]);
         c_text(c, ";\n");
     } else {
@@ -3523,10 +3522,10 @@ static void c_preamble(LirC *c) {
             "&& DBL_MAX_EXP == 1024, \"binary64 precision\");\n\n");
         if (c->f32)
             c_text(c, "_Static_assert(sizeof(float) == 4 && FLT_MANT_DIG == 24 && FLT_MIN_EXP == -125 "
-                "&& FLT_MAX_EXP == 128, \"binary32 precision\");\n\n");
+                "&& FLT_MAX_EXP == 128, \"binary32 precision\");\n"
+                "_Static_assert(FLT_EVAL_METHOD == 0, \"binary32 evaluation\");\n\n");
         if (c->f32_arithmetic)
-            c_text(c, "_Static_assert(FLT_EVAL_METHOD == 0, \"binary32 evaluation\");\n"
-                "static float xrl_canonical_f32(float value) {\n"
+            c_text(c, "static float xrl_canonical_f32(float value) {\n"
                 "    uint32_t bits;\n"
                 "    memcpy(&bits, &value, sizeof(bits));\n"
                 "    if ((bits & UINT32_C(0x7fffffff)) > UINT32_C(0x7f800000)) {\n"
