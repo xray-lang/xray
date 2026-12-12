@@ -276,6 +276,20 @@
   "interface_read_move": {
     "source_error": ":6:17: error: interface method requires ordinary read arguments"
   },
+  "interface_member_edit": {
+    "exit": 0,
+    "stdout": "8\n6\n22\n11\n15\n28\n15\n26\n",
+    "stderr": ""
+  },
+  "interface_member_outside": {
+    "source_error": ":6:13: error: interface value requires a class already present in the inferred array"
+  },
+  "interface_member_move": {
+    "source_error": ":8:17: error: move destination has no owned transfer recipe"
+  },
+  "interface_member_enum": {
+    "source_error": ":8:12: error: expression cannot satisfy its declared type"
+  },
   "interface_array_private_tag": {
     "source_error": ":5:17: error: interface value requires a declared method call"
   },

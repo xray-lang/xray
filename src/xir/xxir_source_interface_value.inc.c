@@ -11,7 +11,14 @@
  *   A private sum holds exactly one class reference. Its tag selects a verified
  *   binding of the interface requirement, never a second method-name lookup.
  */
-static bool source_interface_view_declare(SourceContext *ctx,AstNode *node,SourceInterfaceValue *view) {
+static bool source_interface_injection(SourceContext *ctx,const XrHirConversion *conversion,SourceValue *value) {
+    const XrHirConversionOrigin *site=&conversion->origin;
+    XrHirBodyOrigin origin={ctx->function,site->module,site->node_id,0,
+        site->line,site->column,site->end_line,site->end_column};
+    SourceNominalEmission emission={conversion->target,conversion->interface_variant,value,1};
+    return source_hir_nominal_construct_at(ctx,NULL,origin,&emission,value);
+}
+static bool source_interface_view_declare(SourceContext *ctx,AstNode *node,XrHirInterfaceView *view) {
     uint32_t d=ctx->nominals.count,count=view->count;
     if(d>=ctx->nominal_capacity || d-ctx->interface_value_first>=ctx->interfaces.count)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"interface view has no reserved declaration");
@@ -70,7 +77,7 @@ static bool source_interface_array(SourceContext *ctx,AstNode *node,const XrHirA
     uint32_t used=ctx->nominals.count-ctx->interface_value_first,at=0;
     while(at<used && ctx->interface_values[at].requirement!=requirement)++at;
     if(at>=ctx->interfaces.count)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"interface view inventory changed");
-    SourceInterfaceValue *view=&ctx->interface_values[at];
+    XrHirInterfaceView *view=&ctx->interface_values[at];
     if(at==used) {
         view->requirement=requirement;
         view->count=shared->count;
@@ -144,7 +151,7 @@ static bool source_interface_invoke(SourceContext *ctx,AstNode *node,const XrHir
             .type=call->result,.immediate=target},args,out);
 }
 static bool source_interface_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
-    const SourceInterfaceValue *view,SourceValue *value) {
+    const XrHirInterfaceView *view,SourceValue *value) {
     AstNode *callee=node->as.call_expr.callee;
     const char *name=callee->as.member_access.name;
     size_t length=source_text_size(ctx,name);

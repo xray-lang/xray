@@ -1417,7 +1417,7 @@ static bool source_range_index(SourceContext *ctx,AstNode *node,SourceValue rece
 static bool source_mem_length(SourceContext *ctx,AstNode *node,SourceValue receiver,SourceValue *value);
 static bool source_scalar_text(SourceContext *, AstNode *, SourceValue, XrHirCastRole, SourceValue *);
 static bool source_interface_array(SourceContext *,AstNode *,const XrHirArrayInterface *,SourceValue *,XrHirCollectionEntry *);
-static bool source_interface_call(SourceContext *,AstNode *,SourceValue,const SourceInterfaceValue *,SourceValue *);
+static bool source_interface_call(SourceContext *,AstNode *,SourceValue,const XrHirInterfaceView *,SourceValue *);
 #include "xxir_source_array.inc.c"
 #include "xxir_source_pointer.inc.c"
 static bool source_hash_for_each(SourceContext *ctx, AstNode *node, const SourceValue *evaluated,
@@ -2306,7 +2306,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                 }
             }
             if (!expression(ctx, member->object, &receiver)) return false;
-            const SourceInterfaceValue *view=source_interface_value(ctx,receiver.type);
+            const XrHirInterfaceView *view=source_interface_value(ctx,receiver.type);
             if(view)return source_interface_call(ctx,node,receiver,view,value);
             const XrXirTypeNode *slot = xr_xir_type_node(&ctx->types, receiver.type);
             if (slot && slot->kind == XR_XIR_TYPE_NOMINAL &&

@@ -12,6 +12,8 @@
 #include "../xir/xxir_types.h"
 #include "../xir/xxir_data_union.h"
 #include "../xir/xxir_class_hierarchy_internal.h"
+#include "../xir/xxir_implementation.h"
+#include "../xir/xxir_declarations.h"
 #include "../xir/xxir_pointer.h"
 #include "../xir/xxir_compile_memory.h"
 #include "../base/xchecks.h"
@@ -54,6 +56,39 @@ XR_FUNC XrXirStatus xr_hir_conversion_contains_callable(const XrXirTypes *types,
         *output = contains;
     return status;
 }
+static XrXirStatus conversion_interface(const XrHirConversionContext *context,
+    const XrHirInterfaceView *view,XrHirConversion *node,const char **reason) {
+    const XrXirTypes *types=context->types;
+    const XrXirTypeNode *target=xr_xir_type_node(types,node->target);
+    const XrXirModule *module=context->proof?context->proof->module:NULL;
+    const XrXirImplementationTable *table=module && module->declarations?module->declarations->implementations:NULL;
+    if(!table || !table->records || module->types!=types || !xr_xir_type_is_enum(types,node->target) ||
+        !types->nominals->declarations || !target || target->nominal.argument_count || view->type!=node->target ||
+        !view->implementations || view->count<2 || !target->nominal.fields || target->nominal.field_count!=view->count ||
+        !types->interfaces || !types->interfaces->declarations || view->requirement>=types->interfaces->count)
+        return conversion_failure(reason,XR_XIR_BAD_STRUCTURE,"interface conversion has no closed witness set");
+    const XrXirInterfaceDeclaration *owner=&types->interfaces->declarations[view->requirement];
+    const XrXirNominalDeclaration *shape=&types->nominals->declarations[target->nominal.declaration];
+    if(owner->exported || owner->parameter_count || owner->parent_count || shape->exported ||
+        shape->variant_count!=view->count || !shape->variants || shape->field_count!=view->count || !shape->fields)
+        return conversion_failure(reason,XR_XIR_BAD_STRUCTURE,"interface conversion lost its closed declaration");
+    if(xr_xir_type_is_class(types,node->source))for(uint32_t v=0;v<view->count;++v) {
+        XrXirStatus status=conversion_poll(context->control,reason);
+        if(status!=XR_XIR_OK)return status;
+        if(target->nominal.fields[v]!=node->source)continue;
+        uint32_t index=view->implementations[v];
+        const XrXirTypeNode *actual=xr_xir_type_node(types,node->source);
+        if(shape->variants[v].field_begin!=v || shape->variants[v].field_count!=1 || shape->fields[v].type!=node->source ||
+            index>=table->count || table->records[index].interface.declaration!=view->requirement ||
+            table->records[index].interface.argument_count || actual->nominal.argument_count ||
+            table->records[index].nominal_declaration!=actual->nominal.declaration)
+            return conversion_failure(reason,XR_XIR_BAD_STRUCTURE,"interface conversion lost its witness");
+        node->kind=XR_HIR_CONVERSION_INTERFACE;
+        node->interface_variant=v;
+        return XR_XIR_OK;
+    }
+    return conversion_failure(reason,XR_XIR_BAD_TYPE,"interface value requires a class already present in the inferred array");
+}
 XR_FUNC XrXirStatus xr_hir_conversion_check(const XrHirConversionContext *context,
     const XrHirConversionInput *input,XrHirConversion *output,const char **reason) {
     if(reason)*reason=NULL;
@@ -92,7 +127,10 @@ XR_FUNC XrXirStatus xr_hir_conversion_check(const XrHirConversionContext *contex
         } else {
             node.target=expected;
             const XrXirTypeNode *target=xr_xir_type_node(context->types,expected);
-            if(expected==XR_XIR_JSON_VALUE) {
+            if(input->interface_view) {
+                status=conversion_interface(context,input->interface_view,&node,reason);
+                if(status!=XR_XIR_OK)return status;
+            } else if(expected==XR_XIR_JSON_VALUE) {
                 if (input->explicit_json_value) {
                     if (xr_xir_json_inject_arm(context->types, input->actual) == XR_XIR_JSON_ARM_COUNT) {
                         uint32_t id = (uint32_t)input->actual;
