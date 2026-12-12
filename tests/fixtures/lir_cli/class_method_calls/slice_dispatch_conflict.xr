@@ -1,0 +1,21 @@
+var side = [3, 4]
+var data = [1, 2]
+class Base {
+    value: i64
+    init(value: i64) { this.value = value }
+    first(x: i64) -> i64 { return this.value + x }
+    second(x: i64) -> i64 { return this.value + x }
+}
+class Child extends Base {
+    init(value: i64) { super(value) }
+    override first(x: i64) -> i64 {
+        data[0] = x
+        return this.value - x
+    }
+}
+fn inspect(b: Base, c: Child) {
+    var p: Slice<i64> = data[:]
+    print(b.first(p[0]), c.second(p[1]), p[0])
+}
+inspect(Child(20),Child(30))
+print(side[0])

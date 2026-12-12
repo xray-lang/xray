@@ -33,6 +33,10 @@ static bool lower_class_dispatch(LowerFunction *f, const LowerClassCall *method,
     if (!method->override_count && receiver == base->parameter_types[0]) return true;
     for (uint32_t i = 0; i < method->override_count; ++i)
         *hidden |= lower_hidden_state(c, method->overrides[i]);
+    if (method->dispatch) {
+        *selected = (XrLirFunction){c->module, method->dispatch};
+        return true;
+    }
     if (op->args[1] >= UINT32_MAX - *hidden) return lower_unsupported(c, "class dispatch parameter count");
     uint32_t parameters = op->args[1] + 1, count = parameters + *hidden;
     XrLirType *types = lower_alloc(c, count, sizeof(*types));
@@ -85,4 +89,53 @@ static bool lower_class_dispatch(LowerFunction *f, const LowerClassCall *method,
     xr_free(arguments);
     xr_free(types);
     return good;
+}
+
+/* lower_class_target_fits checked the source signature of every arm. Require
+ * the corresponding physical declaration before copying its parameters. */
+static bool lower_class_dispatch_fits(Lower *c, XrLirFunction handle, uint32_t parameters, uint32_t hidden) {
+    if (handle.module != c->module || !handle.id || handle.id > c->module->function_count) return false;
+    const XrLirFunctionData *arm = &c->module->functions[handle.id - 1];
+    return hidden <= UINT32_MAX - parameters && arm->parameter_count == parameters + hidden &&
+        arm->parameter_types && (!hidden || arm->parameter_types[parameters] == XR_LIR_STATE);
+}
+
+static bool lower_class_dispatch_arm_fits(Lower *c, uint32_t target, uint32_t parameters) {
+    return target < c->source->function_count && c->active[target] &&
+        c->source->functions[target].parameter_count == parameters &&
+        lower_class_dispatch_fits(c,c->functions[target],parameters,lower_hidden_state(c,target));
+}
+
+/* Slice binding demand already needs the full receiving directory while
+ * lowering bodies. Materialize ordinary dispatch helpers before publishing
+ * it, using the same checked call sites and trailing State capability. */
+static bool lower_prepare_class_dispatch(Lower *c) {
+    for (uint32_t n = 0; n < c->source->function_count; ++n) {
+        LowerClassCall *calls = c->class_calls[n].calls;
+        if (!c->active[n] || !calls) continue;
+        const XrXirFunction *body = &c->source->functions[n];
+        LowerFunction caller = {.owner=c,.source=body};
+        for (uint32_t i = 0; i < body->instruction_count; ++i) {
+            LowerClassCall *method = &calls[i];
+            if (!method->callee || body->instructions[i].op != XR_XIR_CALL_INDIRECT) continue;
+            c->function = n; c->instruction = i;
+            uint32_t explicit_count = body->instructions[i].args[1];
+            if (explicit_count == UINT32_MAX || method->override_count == UINT32_MAX ||
+                (method->override_count && !method->overrides) ||
+                !lower_class_dispatch_arm_fits(c,method->callee - 1,explicit_count + 1))
+                return lower_unsupported(c, "class dispatch target differs from its declaration");
+            for (uint32_t a = 0; a < method->override_count; ++a)
+                if (!lower_class_dispatch_arm_fits(c,method->overrides[a],explicit_count + 1))
+                    return lower_unsupported(c, "class dispatch override differs from its declaration");
+            XrLirFunction selected = c->functions[method->callee - 1];
+            uint32_t hidden = lower_hidden_state(c, method->callee - 1);
+            uint32_t previous = c->module->function_count;
+            if (!lower_class_dispatch(&caller, method, &body->instructions[i], &selected, &hidden)) return false;
+            if (selected.id == c->functions[method->callee - 1].id) continue;
+            if (selected.id <= previous || !lower_class_dispatch_fits(c,selected,explicit_count + 1,hidden))
+                return lower_unsupported(c, "class dispatch helper has no receiving function");
+            method->dispatch = selected.id;
+        }
+    }
+    return true;
 }

@@ -1,4 +1,17 @@
 {
+  "slice_dispatch_state": {
+    "exit": 0,
+    "stdout": "19 32 1\n1\n",
+    "stderr": ""
+  },
+  "slice_dispatch_array": {
+    "exit": 0,
+    "stdout": "19 34 5\n",
+    "stderr": ""
+  },
+  "slice_dispatch_conflict": {
+    "lowering_error": ":18:5: Array binding write conflicts with a live readonly Slice loan"
+  },
   "receiver_class_ref": {
     "source_error": ":4:5: error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)"
   },

@@ -93,7 +93,7 @@ typedef struct LowerCatchPlan {
 typedef struct LowerClassCall {
     uint32_t callee, receiver;
     const uint32_t *overrides;
-    uint32_t override_count;
+    uint32_t override_count, dispatch;
 } LowerClassCall;
 
 typedef struct LowerClassFamily {
@@ -9760,6 +9760,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         if (c.json_scalar_map_type[arm])
             good = lower_define_json_scalar_map(&c, c.json_scalar_map_type[arm], arm);
     if (good && c.json_branch_encoders) good = lower_define_json_branch_encoders(&c);
+    if (good && c.views && c.class_calls) good = lower_prepare_class_dispatch(&c);
     if (good) good = lower_slice_effects(&c);
     for (uint32_t f = 0; f < source->function_count && good; ++f)
         if (c.active[f] && !lower_core_assertion(&c, f))

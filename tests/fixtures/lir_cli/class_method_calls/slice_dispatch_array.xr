@@ -1,0 +1,16 @@
+class Base {
+    value: i64
+    init(value: i64) { this.value = value }
+    first(xs: Array<i64>) -> i64 { return this.value + xs[0] }
+    second(xs: Array<i64>) -> i64 { return this.value + xs[1] }
+}
+class Child extends Base {
+    init(value: i64) { super(value) }
+    override first(xs: Array<i64>) -> i64 { return this.value - xs[0] }
+}
+fn inspect(b: Base, c: Child) {
+    var other = [5, 6]
+    var p: Slice<i64> = other[:]
+    print(b.first([1, 2]), c.second([3, 4]), p[0])
+}
+inspect(Child(20), Child(30))
