@@ -16,7 +16,7 @@ typedef struct XrHirCastOrigin {
 } XrHirCastOrigin;
 typedef enum XrHirCastRole {XR_HIR_CAST_EXPLICIT=1,XR_HIR_CAST_TEXT,XR_HIR_CAST_INTERPOLATION} XrHirCastRole;
 typedef enum XrHirCastKind {
-    XR_HIR_CAST_IDENTITY,XR_HIR_CAST_NUMBER,XR_HIR_CAST_TO_TEXT,XR_HIR_CAST_JSON_NUMBER_OPTION
+    XR_HIR_CAST_IDENTITY,XR_HIR_CAST_NUMBER,XR_HIR_CAST_TO_TEXT,XR_HIR_CAST_JSON_SCALAR_OPTION
 } XrHirCastKind;
 typedef struct XrHirCastTargetInput {
     XrHirCastOrigin origin;

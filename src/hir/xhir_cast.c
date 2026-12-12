@@ -22,9 +22,13 @@ static XrXirStatus cast_poll(XrCompileRequestControl *control,const char **reaso
 static bool numeric_cast_target(const XrHirCastTarget *target) {
     return target->kind==XR_HIR_CAST_NUMBER && target->role==XR_HIR_CAST_EXPLICIT && xr_xir_type_is_number(target->type);
 }
+static bool json_scalar_target(const XrXirTypes *types,XrXirType type) {
+    XrXirType member=xr_xir_nullable_element(types,type);
+    return member==XR_XIR_BOOL || member==XR_XIR_STRING || xr_xir_type_is_number(member);
+}
 static bool cast_target_valid(const XrXirTypes *types,const XrHirCastTarget *target) {
-    if (target->kind==XR_HIR_CAST_JSON_NUMBER_OPTION)
-        return target->role==XR_HIR_CAST_EXPLICIT && xr_xir_type_is_number(xr_xir_nullable_element(types,target->type));
+    if (target->kind==XR_HIR_CAST_JSON_SCALAR_OPTION)
+        return target->role==XR_HIR_CAST_EXPLICIT && json_scalar_target(types,target->type);
     return numeric_cast_target(target) || (target->kind==XR_HIR_CAST_TO_TEXT && target->type==XR_XIR_STRING &&
         target->role>=XR_HIR_CAST_EXPLICIT && target->role<=XR_HIR_CAST_INTERPOLATION);
 }
@@ -35,9 +39,8 @@ XR_FUNC XrXirStatus xr_hir_cast_target_check(const XrXirTypes *types,const XrHir
     XrXirStatus status=cast_poll(control,reason);if(status!=XR_XIR_OK)return status;
     if(input->role<XR_HIR_CAST_EXPLICIT || input->role>XR_HIR_CAST_INTERPOLATION)
         return cast_failure(reason,XR_XIR_BAD_STRUCTURE,"unknown scalar conversion role");
-    if(input->role==XR_HIR_CAST_EXPLICIT && input->safe &&
-        xr_xir_type_is_number(xr_xir_nullable_element(types,input->target))) {
-        *output=(XrHirCastTarget){input->origin,input->role,XR_HIR_CAST_JSON_NUMBER_OPTION,input->target};
+    if(input->role==XR_HIR_CAST_EXPLICIT && input->safe && json_scalar_target(types,input->target)) {
+        *output=(XrHirCastTarget){input->origin,input->role,XR_HIR_CAST_JSON_SCALAR_OPTION,input->target};
         return XR_XIR_OK;
     }
     if(input->role==XR_HIR_CAST_EXPLICIT) {
@@ -55,9 +58,9 @@ XR_FUNC XrXirStatus xr_hir_cast_check(const XrXirTypes *types,const XrHirCastTar
     XrXirStatus status=cast_poll(control,reason);if(status!=XR_XIR_OK)return status;
     if(!cast_target_valid(types,target))return cast_failure(reason,XR_XIR_BAD_STRUCTURE,"cast target qualification is invalid");
     XrHirCast node={target->origin,target->kind,operand,target->type};
-    if(target->kind==XR_HIR_CAST_JSON_NUMBER_OPTION) {
+    if(target->kind==XR_HIR_CAST_JSON_SCALAR_OPTION) {
         if(operand!=XR_XIR_JSON_VALUE)
-            return cast_failure(reason,XR_XIR_BAD_TYPE,"a checked numeric projection requires a JSON.Value operand");
+            return cast_failure(reason,XR_XIR_BAD_TYPE,"a checked JSON projection requires a JSON.Value operand");
     } else if(target->kind==XR_HIR_CAST_NUMBER) {
         if(!xr_xir_type_is_number(operand))
             return cast_failure(reason,XR_XIR_BAD_TYPE,"numeric cast requires a concrete numeric operand");

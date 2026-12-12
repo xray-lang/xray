@@ -2576,7 +2576,7 @@ static bool source_cast_emit(SourceContext *ctx,AstNode *node,const XrHirCastTar
     XrXirStatus status=xr_hir_cast_check(&ctx->types,target,input.type,ctx->request,&typed,&reason);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason);
     if(typed.kind==XR_HIR_CAST_IDENTITY){*value=input;return true;}
-    if (typed.kind==XR_HIR_CAST_JSON_NUMBER_OPTION) {
+    if (typed.kind==XR_HIR_CAST_JSON_SCALAR_OPTION) {
         XrXirType member=xr_xir_nullable_element(&ctx->types,typed.target);
         XrXirJsonArm arm=xr_xir_json_inject_arm(&ctx->types,member);
         if (arm!=XR_XIR_JSON_ARM_COUNT) return source_json_project_optional(ctx,input,arm,member,value);
@@ -2652,7 +2652,7 @@ static bool source_string_conversion(SourceContext *ctx, AstNode *node, SourceVa
 static bool source_explicit_cast(SourceContext *ctx,AstNode *node,SourceValue *value) {
     AsExprNode *cast = &node->as.as_expr;
     XrXirType type=XR_XIR_UNIT;SourceValue input;XrHirCastTarget target;
-    /* A safe numeric target needs a known dynamic source. Keep target
+    /* A safe scalar target needs a known dynamic source. Keep target
      * qualification ahead of evaluating its operand or reporting a read. */
     SourceExpressionPlan *operand = NULL;
     if (cast->is_safe) {

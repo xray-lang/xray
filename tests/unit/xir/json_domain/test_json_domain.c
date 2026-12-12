@@ -342,26 +342,29 @@ static void owned_tags(void) {
     XrXirJsonArm observed=XR_XIR_JSON_ARM_COUNT;
     CHECK(xr_xir_json_value_arm(&boxes[XR_XIR_JSON_NULL_ARM],foreign,&observed)==XR_XIR_VALUE_BAD_ARGUMENT);
     CHECK(observed==XR_XIR_JSON_ARM_COUNT);
-    CHECK(xr_xir_json_value_number(&boxes[XR_XIR_JSON_I64_ARM],foreign,XR_XIR_I64,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
-    CHECK(xr_xir_json_value_number(&boxes[XR_XIR_JSON_I64_ARM],arena,XR_XIR_I32,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
-    CHECK(xr_xir_json_value_number(&boxes[XR_XIR_JSON_STRING_ARM],arena,XR_XIR_STRING,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
+    CHECK(xr_xir_json_value_scalar(&boxes[XR_XIR_JSON_I64_ARM],foreign,XR_XIR_I64,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
+    CHECK(xr_xir_json_value_scalar(&boxes[XR_XIR_JSON_I64_ARM],arena,XR_XIR_I32,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
+    CHECK(xr_xir_json_value_scalar(&boxes[XR_XIR_JSON_STRING_ARM],foreign,XR_XIR_STRING,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
+    CHECK(xr_xir_json_value_scalar(&boxes[XR_XIR_JSON_ARRAY_ARM],arena,array,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
     CHECK(!refused.type && !refused.reserved && !refused.payload);
     for (unsigned arm=0;arm<XR_XIR_JSON_ARM_COUNT;++arm) {
         CHECK(xr_xir_json_value_arm(&boxes[arm],arena,&observed)==XR_XIR_VALUE_OK && (unsigned)observed==arm);
         CHECK(xr_xir_value_admit(&boxes[arm],XR_XIR_JSON_VALUE,&admission)==XR_XIR_VALUE_OK);
-        const XrXirType families[]={XR_XIR_I64,XR_XIR_F64};
-        for (unsigned i=0;i<2;++i) {
-            XrXirValue number={0};
-            XrXirValueStatus got=xr_xir_json_value_number(&boxes[arm],arena,families[i],&number);
+        const XrXirType families[]={XR_XIR_I64,XR_XIR_F64,XR_XIR_BOOL,XR_XIR_STRING};
+        for (unsigned i=0;i<sizeof(families)/sizeof(families[0]);++i) {
+            XrXirValue scalar={0};
+            XrXirValueStatus got=xr_xir_json_value_scalar(&boxes[arm],arena,families[i],&scalar);
             if (members[arm].type==(uint32_t)families[i]) {
-                CHECK(got==XR_XIR_VALUE_OK && number.type==members[arm].type && !number.reserved);
-                CHECK(xr_xir_json_value_number(&boxes[arm],arena,families[i],&number)==XR_XIR_VALUE_BAD_ARGUMENT);
-                CHECK(number.payload==members[arm].payload);
-            } else CHECK(got==XR_XIR_VALUE_BAD_ARGUMENT && !number.type && !number.reserved && !number.payload);
+                CHECK(got==XR_XIR_VALUE_OK && scalar.type==members[arm].type && !scalar.reserved);
+                CHECK(xr_xir_json_value_scalar(&boxes[arm],arena,families[i],&scalar)==XR_XIR_VALUE_BAD_ARGUMENT);
+                CHECK(scalar.payload==members[arm].payload);
+                xr_xir_value_drop(&scalar);
+            } else CHECK(got==XR_XIR_VALUE_BAD_ARGUMENT && !scalar.type && !scalar.reserved && !scalar.payload);
         }
     }
 
-    XrXirValue retained={0};
+    XrXirValue retained={0},text={0};
+    CHECK(xr_xir_json_value_scalar(&boxes[XR_XIR_JSON_STRING_ARM],arena,XR_XIR_STRING,&text)==XR_XIR_VALUE_OK);
     CHECK(xr_xir_value_copy(&boxes[XR_XIR_JSON_OBJECT_ARM],&retained)==XR_XIR_VALUE_OK);
     for (unsigned arm=0;arm<XR_XIR_JSON_ARM_COUNT;++arm) {
         xr_xir_value_drop(&members[arm]);
@@ -372,6 +375,10 @@ static void owned_tags(void) {
     CHECK(xr_xir_json_value_arm(&retained,xr_xir_value_arena(&retained),&observed)==XR_XIR_VALUE_OK &&
         observed==XR_XIR_JSON_OBJECT_ARM);
     xr_xir_value_drop(&retained);
+    const char *contents=NULL;
+    size_t length=0;
+    CHECK(xr_xir_string_view(&text,&contents,&length) && length==5 && !memcmp(contents,"field",length));
+    xr_xir_value_drop(&text);
     CHECK(xr_xir_domain_stats(domain).live_bytes==baseline);
     xr_xir_domain_drop(domain);
     xr_compile_resources_release(context.resources);
@@ -894,7 +901,14 @@ static void nongoverned_record_selector(void) {
     zero();
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc==2 && !strcmp(argv[1],"--projection-failures")) {
+        const char projection[]="fn read(value:JSON.Value)->string {return (value as string?)!}\n"
+            "const result=comptime read(\"a\\0b\")\n";
+        failures_for(projection,sizeof(projection)-1,false);
+        return 0;
+    }
+    CHECK(argc==1);
     puts("JSON owner phase: canonical logical domain");fflush(stdout);canonical();
     concrete_record_reader();
     initializer_record_reader();
