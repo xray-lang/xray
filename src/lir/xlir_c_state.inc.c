@@ -110,7 +110,7 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
         if (shape.payload == XR_LIR_UNIT) return;
         if (shape.payload >= XR_LIR_TYPE_COUNT &&
             (xr_lir_inline_aggregate_type(c->request->module, shape.payload) ||
-             xr_lir_recursive_array_sum_type(c->request->module, shape.payload) ||
+             xr_lir_state_owned_sum(c->request->module, shape.payload) ||
              xr_lir_json_scalar_type(c->request->module, shape.payload) || c_callable_type(c,shape.payload,NULL) ||
              xr_lir_class_payload(c->request->module, shape.payload, NULL))) {
             const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;

@@ -38,3 +38,11 @@ fn exercise(prefix: string) {
 var initial = [Item.Numbered { count: Count(17) }, Item.Named { label: Label("module") }]
 for (item in initial) { show(item) }
 exercise("local")
+
+var current = initial[1]
+const snapshot = current
+current = initial[0]
+show(current)
+current = Item.Empty
+show(snapshot)
+show(current)

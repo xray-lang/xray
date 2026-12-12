@@ -113,6 +113,17 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
     }
     return true;
 }
+/* The image walk has already bounded every field and its dependency. */
+static bool rbc_state_owned_sum(const XrtValueImage *image, uint32_t index) {
+    if (index && xrt_value_image_recursive_array_pair(image, index - 1)) return true;
+    const XrtValueImageType *row = &image->types[index];
+    if (row->kind != XRT_VALUE_SUM || row->flags || row->dynamic_owners != 1 ||
+        row->owned_count || !row->field_count) return false;
+    for (uint32_t i = 0; i < row->field_count; ++i)
+        if (!xrt_value_image_ordinary_class(image, image->slots[row->first_field + i].type)) return false;
+    return true;
+}
+
 static bool rbc_state_spec_shape(const XrtModuleLayoutSpec *spec) {
     if (!spec || !rbc_state_image_shape(spec->values) || !spec->module_count ||
         !rbc_state_vector(spec->modules,spec->module_count,sizeof(*spec->modules)) ||
@@ -139,10 +150,9 @@ static bool rbc_state_spec_shape(const XrtModuleLayoutSpec *spec) {
         bool pod = xrt_value_image_type_owner_free(type) && (type->kind == XRT_VALUE_FIXED_INT ||
             type->kind == XRT_VALUE_NULLABLE);
         bool payloadless_sum = xrt_value_image_payloadless_sum(type);
-        bool recursive_sum = slot->type >= 2 &&
-            xrt_value_image_recursive_array_pair(spec->values, slot->type - 2);
+        bool owned_sum = rbc_state_owned_sum(spec->values, slot->type - 1);
         if (type->kind == XRT_VALUE_ARRAY_BOOL || type->kind == XRT_VALUE_ARRAY_RUNE ||
-            (!xr_rbc_state_payload_kind(type->kind) && !pod && !payloadless_sum && !recursive_sum && !json_value) ||
+            (!xr_rbc_state_payload_kind(type->kind) && !pod && !payloadless_sum && !owned_sum && !json_value) ||
             slot->size != type->size || slot->alignment != type->alignment ||
             slot->alignment > spec->payload_alignment || slot->offset % slot->alignment || slot->offset < end ||
             slot->offset > spec->payload_size || slot->size > spec->payload_size - slot->offset) return false;

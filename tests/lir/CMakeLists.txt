@@ -563,8 +563,8 @@ add_test(NAME lir_enum_class_array COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURC
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
     --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --program tests/lir/programs/enum-class-array.xr
-    --expect "17,module,2,local-changed,23,4,local-changed,23,empty,local-last"
-    --c-contains "xrt_native_array_inline_aggregate_append"
+    --expect "17,module,2,local-changed,23,4,local-changed,23,empty,local-last,17,module,empty"
+    --c-contains "xrt_native_array_inline_aggregate_append,xrt_module_copy"
     --command-timeout 30
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/enum-class-array" ${lir_c_native_options})
