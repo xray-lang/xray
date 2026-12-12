@@ -21,36 +21,41 @@ static bool source_bits_shift(SourceContext *ctx,SourceValue bits,int64_t count,
     return source_bits_constant(ctx,XR_XIR_I64,count,&amount) &&
         source_bits_binary(ctx,XR_XIR_SHR_INT,bits,amount,value);
 }
+static bool source_bits_mask(SourceContext *ctx,XrXirType type,uint64_t pattern,SourceValue *mask) {
+    uint32_t width=xr_xir_integer_bits(type);
+    if (!width) return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"bit mask requires an integer");
+    return source_bits_constant(ctx,type,(int64_t)(pattern & (UINT64_MAX>>(64-width))),mask);
+}
 static bool source_bits_popcount(SourceContext *ctx,SourceValue bits,SourceValue *value) {
     SourceValue shifted,mask,left,right;
+    uint32_t width=xr_xir_integer_bits(bits.type);
     /* Each lane counts its original bits before the wider lanes are added.
      * Unsigned multiplication extracts the sum without signed overflow. */
-    return source_bits_shift(ctx,bits,1,&shifted) &&
-        source_bits_constant(ctx,XR_XIR_U64,INT64_C(0x5555555555555555),&mask) &&
+    if (!(source_bits_shift(ctx,bits,1,&shifted) &&
+        source_bits_mask(ctx,bits.type,UINT64_C(0x5555555555555555),&mask) &&
         source_bits_binary(ctx,XR_XIR_AND_INT,shifted,mask,&right) &&
         source_bits_binary(ctx,XR_XIR_SUB_INT,bits,right,&bits) &&
-        source_bits_constant(ctx,XR_XIR_U64,INT64_C(0x3333333333333333),&mask) &&
+        source_bits_mask(ctx,bits.type,UINT64_C(0x3333333333333333),&mask) &&
         source_bits_binary(ctx,XR_XIR_AND_INT,bits,mask,&left) &&
         source_bits_shift(ctx,bits,2,&shifted) &&
         source_bits_binary(ctx,XR_XIR_AND_INT,shifted,mask,&right) &&
         source_bits_binary(ctx,XR_XIR_ADD_INT,left,right,&bits) &&
         source_bits_shift(ctx,bits,4,&shifted) &&
         source_bits_binary(ctx,XR_XIR_ADD_INT,bits,shifted,&bits) &&
-        source_bits_constant(ctx,XR_XIR_U64,INT64_C(0x0f0f0f0f0f0f0f0f),&mask) &&
-        source_bits_binary(ctx,XR_XIR_AND_INT,bits,mask,&bits) &&
-        source_bits_constant(ctx,XR_XIR_U64,INT64_C(0x0101010101010101),&mask) &&
-        source_bits_binary(ctx,XR_XIR_MUL_INT,bits,mask,&bits) &&
-        source_bits_shift(ctx,bits,56,&bits) && source_recipe_record(ctx,
-            (XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_I64,{bits.id,0},{0},0,{0}},value);
+        source_bits_mask(ctx,bits.type,UINT64_C(0x0f0f0f0f0f0f0f0f),&mask) &&
+        source_bits_binary(ctx,XR_XIR_AND_INT,bits,mask,&bits))) return false;
+    if (width>8 && (!source_bits_mask(ctx,bits.type,UINT64_C(0x0101010101010101),&mask) ||
+        !source_bits_binary(ctx,XR_XIR_MUL_INT,bits,mask,&bits) ||
+        !source_bits_shift(ctx,bits,width-8,&bits))) return false;
+    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_I64,{bits.id,0},{0},0,{0}},value);
 }
 static bool source_bits_byteswap(SourceContext *ctx,SourceValue bits,SourceValue *value) {
-    const int64_t masks[]={INT64_C(0x00ff00ff00ff00ff),INT64_C(0x0000ffff0000ffff),INT64_C(0xffffffff)};
+    const uint64_t masks[]={UINT64_C(0x00ff00ff00ff00ff),UINT64_C(0x0000ffff0000ffff),UINT64_C(0xffffffff)};
     uint32_t width=xr_xir_integer_bits(bits.type);
-    uint64_t limit=UINT64_MAX>>(64-width);
     for (unsigned stage=0;(8u<<stage)<width;++stage) {
         SourceValue mask,amount,left,right;
         if (ctx->diagnostic.status!=XR_XIR_OK ||
-            !source_bits_constant(ctx,bits.type,(int64_t)((uint64_t)masks[stage]&limit),&mask) ||
+            !source_bits_mask(ctx,bits.type,masks[stage],&mask) ||
             !source_bits_constant(ctx,XR_XIR_I64,(int64_t)(8u<<stage),&amount) ||
             !source_bits_binary(ctx,XR_XIR_SHR_INT,bits,amount,&right) ||
             !source_bits_binary(ctx,XR_XIR_AND_INT,right,mask,&right) ||
@@ -73,20 +78,20 @@ static bool source_integer_bits(SourceContext *ctx,XrNativeOperation operation,
     if (pattern!=receiver.type && !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,pattern,
         {receiver.id,0},{0},0,{0}},&bits)) return false;
     if (operation==XR_NATIVE_OPERATION_INTEGER_LEADING_ZEROS) {
-        for (int64_t count=1;count<=32;count*=2) {
+        for (uint32_t count=1;count<width;count*=2) {
             SourceValue shifted;
             if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_bits_shift(ctx,bits,count,&shifted) ||
                 !source_bits_binary(ctx,XR_XIR_OR_INT,bits,shifted,&bits)) return false;
         }
         SourceValue total,popcount;
-        return source_bits_popcount(ctx,bits,&popcount) && source_bits_constant(ctx,XR_XIR_I64,64,&total) &&
+        return source_bits_popcount(ctx,bits,&popcount) && source_bits_constant(ctx,XR_XIR_I64,width,&total) &&
             source_bits_binary(ctx,XR_XIR_SUB_INT,total,popcount,value);
     }
     if (operation==XR_NATIVE_OPERATION_INTEGER_TRAILING_ZEROS) {
         SourceValue zero,one,negative;
         /* For zero, the isolated low bit is zero and its predecessor is all
-         * ones, so the same identity returns 64 without a special branch. */
-        if (!source_bits_constant(ctx,XR_XIR_U64,0,&zero) || !source_bits_constant(ctx,XR_XIR_U64,1,&one) ||
+         * ones, so the same identity returns the whole width for zero. */
+        if (!source_bits_constant(ctx,pattern,0,&zero) || !source_bits_constant(ctx,pattern,1,&one) ||
             !source_bits_binary(ctx,XR_XIR_SUB_INT,zero,bits,&negative) ||
             !source_bits_binary(ctx,XR_XIR_AND_INT,bits,negative,&bits) ||
             !source_bits_binary(ctx,XR_XIR_SUB_INT,bits,one,&bits)) return false;

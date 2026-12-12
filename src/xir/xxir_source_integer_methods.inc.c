@@ -303,8 +303,7 @@ static bool source_integer_call(SourceContext *ctx,AstNode *node,
         control==SOURCE_INTEGER_CHECKED ? XR_NATIVE_TERM_NULLABLE_I64 :
         control==SOURCE_INTEGER_OVERFLOW ? XR_NATIVE_TERM_BOOL : XR_NATIVE_TERM_I64;
     if ((!unary && !extreme && !bits && !power && operation == XR_XIR_INVALID) ||
-        ((absolute || extreme || floating || square_root || power || hex ||
-          (bits && !source_bits_preserve_type(member->operation)) || control!=SOURCE_INTEGER_ORDINARY) &&
+        ((absolute || extreme || floating || square_root || power || hex || control!=SOURCE_INTEGER_ORDINARY) &&
             receiver.type != XR_XIR_I64) || member->result != result ||
         member->parameter_count != (unary ? 0u : 1u) ||
         (!unary && member->parameters[0].type != (power ? XR_NATIVE_TERM_F64 : XR_NATIVE_TERM_I64)) ||
