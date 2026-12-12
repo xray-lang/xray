@@ -185,7 +185,9 @@ static bool rbc_aggregate_metadata_valid(const XrRbcModule *module, const XrRbcF
         if (access.operation == XR_RBC_AGGREGATE_CALL) continue;
         if (access.callee || access.window) return false;
         if (access.operation == XR_RBC_AGGREGATE_RETURN) {
-            if (!f->aggregate_result_type || access.source >= f->aggregate_value_count ||
+            /* An indirect target must return to a typed caller value, never
+             * interpret that SSA number as a physical aggregate index. */
+            if (f->callable || !f->aggregate_result_type || access.source >= f->aggregate_value_count ||
                 f->aggregate_values[access.source].type != f->aggregate_result_type - 1 ||
                 access.destination || access.first || access.count || access.slot || access.result.index || access.result.spill)
                 return false;

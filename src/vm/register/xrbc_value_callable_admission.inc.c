@@ -191,6 +191,12 @@ static bool rbc_value_function_access_valid(const XrRbcModule *module,const XrRb
         for (uint32_t p=0;p<access.count;++p)
             if (!rbc_value_callable_argument(module,code,function,code->arguments[access.first+p],signature->parameters[p].value)) return false;
         XrRbcCallableValue result=signature->result;
+        if (result.kind == XR_RBC_CALLABLE_AGGREGATE) {
+            const XrLirValueHome *home = rbc_value_home(code, access.result);
+            return home && !home->parameter && !home->landing && code->locations && function->aggregate_values &&
+                rbc_callable_image_result(module, home->type, result) &&
+                rbc_value_pod(module, code, function, access.result, result.type + 1);
+        }
         if (result.kind==XR_RBC_CALLABLE_FUNCTION)
             return rbc_callable_accepts(module,rbc_value_signature(module,code,access.result),result.type+1);
         return result.kind==XR_RBC_CALLABLE_SCALAR ? result.type==XR_POD_UNIT ? !access.result :

@@ -1,0 +1,29 @@
+final class Reading {
+    const number: i64?
+    init(n: i64?) { this.number = n }
+}
+
+fn answer() -> i64? { return Reading(42).number }
+fn absent() -> i64? { return Reading(null).number }
+fn read(cb: fn() -> i64?) -> i64 { return cb() ?? -1 }
+fn capture(n: i64) -> fn() -> i64? {
+    return fn() -> i64? { return n }
+}
+fn choose(v: i64) -> i64? {
+    if (v < 0) { return null }
+    return v
+}
+fn forward(cb: fn(i64) -> i64?, n: i64) -> i64? { return cb(n) }
+fn alternating(cb: fn(i64) -> i64?) {
+    var i: i64 = 0
+    while (i < 6) {
+        const input = (i & 1) == 0 ? i : -1
+        print(cb(input) ?? -9)
+        i += 1
+    }
+}
+
+print(read(answer), read(absent), read(capture(-42)))
+print(forward(choose, 0) ?? -1, forward(choose, -2) ?? -1)
+print(answer() ?? -1)
+alternating(choose)
