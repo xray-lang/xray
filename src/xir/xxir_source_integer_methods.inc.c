@@ -224,41 +224,54 @@ static bool source_integer_text_literal(SourceContext *ctx,AstNode *node,
     return source_literal_append(ctx,node,text,length,&literal) && source_recipe_record(ctx,
         (XrXirInstruction){XR_XIR_CONST_STRING,XR_XIR_STRING,{0},{0},literal,{0}},value);
 }
-static bool source_integer_hex(SourceContext *ctx,AstNode *node,SourceValue receiver,SourceValue *value) {
-    SourceValue zero,negative,magnitude,positive_prefix,negative_prefix,output,started,truth,fifteen;
-    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},&zero) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_LT_INT,XR_XIR_BOOL,{receiver.id,zero.id},{0},0,{0}},&negative) ||
-        !source_integer_abs(ctx,receiver,&magnitude) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_U64,{magnitude.id,0},{0},0,{0}},&magnitude) ||
-        !source_integer_text_literal(ctx,node,"0x",2,&positive_prefix) ||
-        !source_integer_text_literal(ctx,node,"-0x",3,&negative_prefix) ||
-        !source_integer_pick(ctx,negative,negative_prefix,positive_prefix,&output) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_BOOL,XR_XIR_BOOL,{0},{0},0,{0}},&started) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_BOOL,XR_XIR_BOOL,{0},{0},1,{0}},&truth) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_U64,{0},{0},15,{0}},&fifteen)) return false;
-    for (int digit=15; digit>=0; --digit) {
-        SourceValue shift,nibble,nonzero,ten,decimal,offset,letter,ascii,rune,text,candidate;
-        if (!((ctx)->diagnostic.status == XR_XIR_OK) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},digit*4,{0}},&shift) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_SHR_INT,XR_XIR_U64,{magnitude.id,shift.id},{0},0,{0}},&nibble) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_AND_INT,XR_XIR_U64,{nibble.id,fifteen.id},{0},0,{0}},&nibble) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_I64,{nibble.id,0},{0},0,{0}},&nibble) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_NE_INT,XR_XIR_BOOL,{nibble.id,zero.id},{0},0,{0}},&nonzero) ||
-            !source_integer_pick(ctx,started,truth,digit ? nonzero : truth,&started) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},10,{0}},&ten) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_LT_INT,XR_XIR_BOOL,{nibble.id,ten.id},{0},0,{0}},&decimal) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},48,{0}},&offset) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},87,{0}},&letter) ||
-            !source_integer_pick(ctx,decimal,offset,letter,&offset) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ADD_INT,XR_XIR_I64,{offset.id,nibble.id},{0},0,{0}},&ascii) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_INTEGER_TO_RUNE,XR_XIR_RUNE,{ascii.id,0},{0},0,{0}},&rune) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{rune.id,0},{0},0,{0}},&text) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONCAT_STRING,XR_XIR_STRING,{output.id,text.id},{0},0,{0}},&candidate) ||
-            !source_integer_pick(ctx,started,candidate,output,&output)) return false;
-    }
-    *value=output; return true;
-}
 #include "xxir_source_integer_bits.inc.c"
+static bool source_integer_hex(SourceContext *ctx, AstNode *node, SourceValue receiver, SourceValue *value) {
+    XrXirType cell;
+    SourceValue zero, negative, magnitude, positive_prefix, negative_prefix, prefix, store;
+    SourceValue bound, last, four, mask, one, none, visible, ten, number, letter;
+    if (!source_bits_constant(ctx, XR_XIR_I64, 0, &zero) ||
+        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_LT_INT,XR_XIR_BOOL,{receiver.id,zero.id},{0},0,{0}}, &negative) ||
+        !source_integer_abs(ctx, receiver, &magnitude) ||
+        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_U64,{magnitude.id,0},{0},0,{0}}, &magnitude) ||
+        !source_integer_text_literal(ctx, node, "0x", 2, &positive_prefix) ||
+        !source_integer_text_literal(ctx, node, "-0x", 3, &negative_prefix) ||
+        !source_integer_pick(ctx, negative, negative_prefix, positive_prefix, &prefix) ||
+        !source_cell_type(ctx, XR_XIR_STRING, &cell) ||
+        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_NEW,cell,{prefix.id},{0},0,{0}}, &store) ||
+        !source_bits_constant(ctx, XR_XIR_I64, 16, &bound) ||
+        !source_bits_constant(ctx, XR_XIR_I64, 15, &last) ||
+        !source_bits_constant(ctx, XR_XIR_I64, 4, &four) ||
+        !source_bits_constant(ctx, XR_XIR_U64, 15, &mask) ||
+        !source_bits_constant(ctx, XR_XIR_U64, 1, &one) ||
+        !source_bits_constant(ctx, XR_XIR_U64, 0, &none) ||
+        !source_bits_binary(ctx, XR_XIR_OR_INT, magnitude, one, &visible) ||
+        !source_bits_constant(ctx, XR_XIR_I64, 10, &ten) ||
+        !source_bits_constant(ctx, XR_XIR_I64, '0', &number) ||
+        !source_bits_constant(ctx, XR_XIR_I64, 'a'-10, &letter)) return false;
+
+    /* A set low bit in the guard keeps the units digit even for zero.
+     * Always extract digits from the untouched unsigned magnitude. */
+    SourceCounter counter;
+    SourceGuard guard;
+    SourceValue digit, shift, high, emit, nibble, decimal, offset, ascii, rune, text;
+    return source_counter_open(ctx, zero, bound, false, &counter) &&
+        source_bits_binary(ctx, XR_XIR_SUB_INT, last, counter.index, &digit) &&
+        source_bits_binary(ctx, XR_XIR_MUL_INT, digit, four, &shift) &&
+        source_bits_binary(ctx, XR_XIR_SHR_INT, visible, shift, &high) &&
+        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_NE_INT,XR_XIR_BOOL,{high.id,none.id},{0},0,{0}}, &emit) &&
+        source_guard_open(ctx, emit, false, &guard) &&
+        source_bits_binary(ctx, XR_XIR_SHR_INT, magnitude, shift, &nibble) &&
+        source_bits_binary(ctx, XR_XIR_AND_INT, nibble, mask, &nibble) &&
+        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_I64,{nibble.id,0},{0},0,{0}}, &nibble) &&
+        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_LT_INT,XR_XIR_BOOL,{nibble.id,ten.id},{0},0,{0}}, &decimal) &&
+        source_integer_pick(ctx, decimal, number, letter, &offset) &&
+        source_bits_binary(ctx, XR_XIR_ADD_INT, offset, nibble, &ascii) &&
+        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_INTEGER_TO_RUNE,XR_XIR_RUNE,{ascii.id,0},{0},0,{0}}, &rune) &&
+        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{rune.id,0},{0},0,{0}}, &text) &&
+        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_STRING_APPEND,XR_XIR_UNIT,{store.id,text.id},{0},0,{0}}, NULL) &&
+        source_guard_close(ctx, &guard) && source_counter_close(ctx, &counter) &&
+        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_READ,XR_XIR_STRING,{store.id,0},{0},0,{0}}, value);
+}
 static bool source_f64_math(SourceContext *ctx, AstNode *node, const XrNativeTypeDeclaration *owner,
     const XrNativeMemberDeclaration *member, XrNativeOperation expected,
     SourceValue input, const SourceValue *exponent, SourceValue *value) {

@@ -1,4 +1,12 @@
 {
+  "hex_digits": {
+    "exit": 0,
+    "stdout": "-0x2a -0x8000000000000000\n0x0 0xf 0x10 0x1000 0x7fffffffffffffff\n-0xff 1\n0xa0x0-0xb\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_string_rune_create(": 3
+    }
+  },
   "exact_counts": {
     "exit": 0,
     "stdout": "16 32 8\n0 8 8\n1 0 7\n8 0 0\n1 0 7\n12 0 4\n0 16 16\n2 0 0\n1 0 31\n1 31 0\n1 0 31\n0 64 64\n64 0 0\n1 0 63\n",

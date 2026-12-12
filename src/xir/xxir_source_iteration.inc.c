@@ -79,12 +79,6 @@ static bool source_receiver_loop(SourceContext *ctx, AstNode *node, SourceValue 
 
 /* A counting loop over [first, bound) or [first, bound] on an i64 cursor cell. The emitter is left in the
  * body block with the loop registered for break and continue; the body reads `index` once per iteration. */
-typedef struct SourceCounter {
-    SourceValue cursor, index, bound;
-    uint32_t head, branch, last_branch;
-    bool inclusive;
-    SourceLoop loop;
-} SourceCounter;
 static bool source_counter_open(SourceContext *ctx, SourceValue first, SourceValue bound, bool inclusive,
     SourceCounter *counter) {
     XrXirType cursor_type;

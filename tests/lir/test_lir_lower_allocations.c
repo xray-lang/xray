@@ -534,6 +534,9 @@ int main(void) {
         "print(same(null,Color.Blue))\n");
     all_workspace_failures("const n=6*7\nconst f=(n as f64)/2.0\nconst b=f>20.0\nprint(n)\n");
     all_workspace_failures(
+        "fn render(value:i64)->string{return value.toHex()}\n"
+        "print(render(-42))\n");
+    all_workspace_failures(
         "enum Failure { Bad }\n"
         "fn key(fail:bool) throws(Failure)->Array<u8> {if(fail){throw Failure.Bad};return [2 as u8]}\n"
         "fn put(out:ref Array<u8>, v:Array<u8>){out[0]=v[0]}\n"

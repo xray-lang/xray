@@ -1412,6 +1412,14 @@ typedef enum SourceArrayRecipe {
 typedef struct SourceGuard { uint32_t branch, jump; bool jumped, when_false; } SourceGuard;
 static bool source_guard_open(SourceContext *ctx,SourceValue condition,bool when_false,SourceGuard *guard);
 static bool source_guard_close(SourceContext *ctx,SourceGuard *guard);
+typedef struct SourceCounter {
+    SourceValue cursor, index, bound;
+    uint32_t head, branch, last_branch;
+    bool inclusive;
+    SourceLoop loop;
+} SourceCounter;
+static bool source_counter_open(SourceContext *, SourceValue, SourceValue, bool, SourceCounter *);
+static bool source_counter_close(SourceContext *, SourceCounter *);
 static SourceArrayRecipe source_array_recipe(XrNativeOperation operation);
 static bool source_array_recipe_call(SourceContext *ctx, AstNode *node, SourceArrayRecipe recipe,
     const SourceValue *evaluated, SourceValue *value);
