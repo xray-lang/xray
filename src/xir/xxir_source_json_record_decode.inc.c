@@ -438,12 +438,7 @@ static bool source_json_decode_enum(SourceContext *ctx, AstNode *node, SourceJso
     XrXirStatus status = xr_xir_compile_type_description(&ctx->compile, &ctx->types, type, &description);
     if (status != XR_XIR_OK) return source_fail(ctx, node, status, "JSON enum declaration is unavailable");
     uint32_t count = description.variant_count;
-    if (description.nominal_kind != XR_XIR_NOMINAL_ENUM || !description.definition ||
-        description.definition->native.native_id || description.field_count || !count || !description.variants)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON enum decoding requires declared payload-free members");
-    const SourceName *owner = ctx->nominal_sources[description.declaration];
-    if (!owner || (owner->module != ctx->module && !description.definition->exported))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON enum decoding requires a visible declaration");
+    if (!source_json_enum_declaration(ctx, node, &description)) return false;
     if (count > UINT32_MAX / 2)
         return source_fail(ctx, node, XR_XIR_BUDGET, "JSON enum member count exhausted");
     SourceFunction *body = &ctx->bodies[ctx->function];

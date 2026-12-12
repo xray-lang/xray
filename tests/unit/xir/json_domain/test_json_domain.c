@@ -902,6 +902,12 @@ static void nongoverned_record_selector(void) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--enum-encode-failures")) {
+        const char enum_writer[] = "enum WireKind { Text, Binary, Other }\n"
+            "fn write(value: WireKind) -> JSON.Value { return JSON.value(value) }\n";
+        failures_for(enum_writer, sizeof(enum_writer)-1, false);
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "--enum-decode-failures")) {
         const char enum_reader[] = "enum WireKind { Text, Binary, Other }\n"
             "fn read(value: JSON.Value) -> WireKind? { return JSON.decode<WireKind>(value) }\n";

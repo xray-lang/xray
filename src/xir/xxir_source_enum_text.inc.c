@@ -36,8 +36,21 @@ static bool source_enum_text_literal(SourceContext *ctx, AstNode *node,
         source_string_literal(ctx, node, text.bytes, text.length, value);
 }
 typedef enum SourceEnumText {
-    SOURCE_ENUM_NAME, SOURCE_ENUM_TOSTRING, SOURCE_ENUM_DISPLAY
+    SOURCE_ENUM_NAME, SOURCE_ENUM_TOSTRING, SOURCE_ENUM_DISPLAY, SOURCE_ENUM_JSON_NAME
 } SourceEnumText;
+
+static bool source_json_enum_declaration(SourceContext *ctx, AstNode *node,
+    const XrXirTypeDescription *description) {
+    if (description->nominal_kind != XR_XIR_NOMINAL_ENUM || !description->definition ||
+        description->definition->native.native_id || description->field_count ||
+        !description->variant_count || !description->variants || !description->instance ||
+        description->instance->argument_count)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON enum conversion requires declared payload-free members");
+    const SourceName *owner = ctx->nominal_sources[description->declaration];
+    if (!owner || (owner->module != ctx->module && !description->definition->exported))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON enum conversion requires a visible declaration");
+    return true;
+}
 
 static bool source_enum_text(SourceContext *ctx, AstNode *node, SourceValue receiver,
     SourceEnumText rendering, SourceValue *value) {
@@ -52,8 +65,11 @@ static bool source_enum_text(SourceContext *ctx, AstNode *node, SourceValue rece
         return source_fail(ctx, node, status, status == XR_XIR_BUDGET ?
             "enum identity budget exhausted" : "enum identity requires a declared enum type");
     uint32_t count = description.variant_count;
-    bool qualified = rendering != SOURCE_ENUM_NAME;
-    if (rendering == SOURCE_ENUM_DISPLAY) {
+    bool qualified = rendering == SOURCE_ENUM_TOSTRING || rendering == SOURCE_ENUM_DISPLAY;
+    if (rendering == SOURCE_ENUM_JSON_NAME) {
+        /* The codec reads the declaration directly, without a source-level .name reference. */
+        if (!source_json_enum_declaration(ctx, node, &description)) return false;
+    } else if (rendering == SOURCE_ENUM_DISPLAY) {
         if (description.field_count || description.instance->argument_count)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "value has no admitted builtin display");
     } else {

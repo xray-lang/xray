@@ -13,6 +13,8 @@ add_test(NAME test_xir_json_projection_failures COMMAND test_xir_json_domain --p
 set_tests_properties(test_xir_json_projection_failures PROPERTIES TIMEOUT 180 LABELS "unit;xir;hir;types;ownership;allocations")
 add_test(NAME test_xir_json_enum_decode_failures COMMAND test_xir_json_domain --enum-decode-failures)
 set_tests_properties(test_xir_json_enum_decode_failures PROPERTIES TIMEOUT 180 LABELS "unit;xir;hir;types;ownership;allocations")
+add_test(NAME test_xir_json_enum_encode_failures COMMAND test_xir_json_domain --enum-encode-failures)
+set_tests_properties(test_xir_json_enum_encode_failures PROPERTIES TIMEOUT 180 LABELS "unit;xir;hir;types;ownership;allocations")
 add_test(NAME test_xir_json_domain_cli COMMAND ${XRAY_PYTHON} -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/test_json_cli.py" --binary $<TARGET_FILE:xray>)
 set_tests_properties(test_xir_json_domain_cli PROPERTIES TIMEOUT 90 LABELS "unit;xir;hir;types;source;cli")
