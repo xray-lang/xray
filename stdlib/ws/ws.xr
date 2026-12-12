@@ -586,67 +586,29 @@ export fn parseFrame(
     allowRsv1: bool = false,
     maxPayloadBytes: i64 = 67108864
 ) -> ParsedFrame? {
-    if (len(raw) < 2) { return null }
+    const limit = maxPayloadBytes > 0 ? maxPayloadBytes : len(raw)
+    const span = _frameSpan(raw, expectMasked, enforceMask, allowRsv1, limit)
+    if (span <= 0) { return null }
+    return _decodeFrame(raw, span)
+}
 
-    var first: i64 = raw[0] as i64
-    var second: i64 = raw[1] as i64
-    var rsv1 = (first & 64) != 0
-    var rsv23 = (first & 48) != 0
-    if (rsv23 || (rsv1 && !allowRsv1)) { return null }
-
-    var fin = (first & 128) != 0
-    var opcode: i64 = first & 15
-    if (!_validOpcode(opcode)) { return null }
-
-    var control = (opcode & 8) != 0
-    if (control && !fin) { return null }
-
-    var maskMode = ((second & 128) != 0) ? 1 : 0
-    var expectedMaskMode = expectMasked ? 1 : 0
-    if (enforceMask && maskMode != expectedMaskMode) { return null }
-
-    var payloadLen: i64 = second & 127
-    var offset = 2
-    if (control && payloadLen > 125) { return null }
-
-    if (payloadLen == 126) {
-        if (len(raw) < 4) { return null }
-        var lenHi: i64 = raw[2] as i64
-        var lenLo: i64 = raw[3] as i64
-        payloadLen = (lenHi << 8) | lenLo
-        if (payloadLen < 126) { return null }
-        offset = 4
-    } else if (payloadLen == 127) {
-        if (len(raw) < 10) { return null }
-        if ((raw[2] & 128) != 0) { return null }
-        var n = 0
-        for (var i = 0; i < 8; i++) {
-            n = (n << 8) | (raw[2 + i] as i64)
-        }
-        if (n <= 65535) { return null }
-        payloadLen = n
-        offset = 10
-    }
-
-    if (maxPayloadBytes > 0 && payloadLen > maxPayloadBytes) { return null }
-
-    var maskStart = offset
-    if (maskMode == 1) {
-        if (len(raw) < offset + 4) { return null }
-        offset = offset + 4
-    }
-
-    if (len(raw) < offset + payloadLen) { return null }
+// Called only with a complete, validated frame. Bytes following it belong
+// to the next frame and are not part of this payload.
+fn _decodeFrame(raw: Array<u8>, span: i64) -> ParsedFrame {
+    const first = raw[0] as i64
+    const second = raw[1] as i64
+    const masked = (second & 128) != 0
+    const code = second & 127
+    const maskStart = code == 126 ? 4 : (code == 127 ? 10 : 2)
+    const offset = masked ? maskStart + 4 : maskStart
+    const payloadLen = span - offset
     var payload = Array<u8>(payloadLen)
     for (var i = 0; i < payloadLen; i++) {
         var b = raw[offset + i] as i64
-        if (maskMode == 1) {
-            b = (b ^ (raw[maskStart + (i % 4)] as i64)) & 255
-        }
+        if (masked) { b = b ^ (raw[maskStart + (i % 4)] as i64) }
         payload[i] = b as u8
     }
-
-    return ParsedFrame(fin, rsv1, opcode, maskMode == 1, payload, offset + payloadLen)
+    return ParsedFrame((first & 128) != 0, (first & 64) != 0, first & 15, masked, payload, span)
 }
 
 export fn frame(payload: Array<u8>, opcode: i64 = _OP_TEXT, mask: bool = true) -> Array<u8> {
@@ -768,48 +730,45 @@ export final class WsMessage {
     }
 }
 
-// Total byte span of the frame at the front of raw: a positive complete-frame
-// length, 0 when more bytes are needed, or -1 on a protocol violation. This
-// gives recv the three-way verdict parseFrame's nullable result cannot, so a
-// malformed frame closes with 1002 instead of blocking for more data.
-fn _frameSpan(raw: Array<u8>, maxPayload: i64) -> i64 {
-    var n = len(raw)
+// Both the public parser and the stream reader validate the same header.
+// Return zero for an incomplete frame and a negated close code for a fault.
+fn _frameSpan(raw: Array<u8>, expectMasked: bool, enforceMask: bool,
+              allowRsv1: bool, maxPayload: i64) -> i64 {
+    const n = len(raw)
     if (n < 2) { return 0 }
-    var first: i64 = raw[0] as i64
-    var rsv23 = (first & 48) != 0
-    if (rsv23) { return -1 }
-    var opcode: i64 = first & 15
-    if (!_validOpcode(opcode)) { return -1 }
-    var control = (opcode & 8) != 0
-    var fin = (first & 128) != 0
-    if (control && !fin) { return -1 }
-
-    var second: i64 = raw[1] as i64
-    var masked = (second & 128) != 0
-    var lenCode: i64 = second & 127
-    if (control && lenCode > 125) { return -1 }
+    const first = raw[0] as i64
+    const second = raw[1] as i64
+    const opcode = first & 15
+    const masked = (second & 128) != 0
+    if ((first & 48) != 0 || ((first & 64) != 0 && !allowRsv1) || !_validOpcode(opcode)) {
+        return -_WS_CLOSE_PROTOCOL_ERROR
+    }
+    if (enforceMask && masked != expectMasked) { return -_WS_CLOSE_PROTOCOL_ERROR }
+    var payloadLen = second & 127
+    if ((opcode & 8) != 0 && ((first & 128) == 0 || payloadLen > 125)) {
+        return -_WS_CLOSE_PROTOCOL_ERROR
+    }
 
     var offset = 2
-    var payloadLen = lenCode
-    if (lenCode == 126) {
+    if (payloadLen == 126) {
         if (n < 4) { return 0 }
         payloadLen = ((raw[2] as i64) << 8) | (raw[3] as i64)
+        if (payloadLen < 126) { return -_WS_CLOSE_PROTOCOL_ERROR }
         offset = 4
-    } else if (lenCode == 127) {
+    } else if (payloadLen == 127) {
         if (n < 10) { return 0 }
+        if ((raw[2] & 128) != 0) { return -_WS_CLOSE_PROTOCOL_ERROR }
         payloadLen = 0
         for (var i = 0; i < 8; i++) {
-            if (i < 4 && raw[2 + i] != 0) { return -1 }
             payloadLen = (payloadLen << 8) | (raw[2 + i] as i64)
         }
-        if (payloadLen < 0) { return -1 }
+        if (payloadLen <= 65535) { return -_WS_CLOSE_PROTOCOL_ERROR }
         offset = 10
     }
-    if (payloadLen > maxPayload) { return -1 }
+    if (payloadLen > maxPayload) { return -_WS_CLOSE_TOO_LARGE }
     if (masked) { offset = offset + 4 }
-    var total = offset + payloadLen
-    if (n < total) { return 0 }
-    return total
+    if (payloadLen > n - offset) { return 0 }
+    return offset + payloadLen
 }
 
 // A WebSocket connection. Wraps a net connection plus the read buffer and the
@@ -894,7 +853,12 @@ export final class WsConn {
         if (this._conn == null) { return WsMessage(null, false, "closed") }
         net.setReadDeadline(this._conn!, timeout >= 0 ? time.monotonic() + timeout : 0)
         while (true) {
-            var span = _frameSpan(this._rbuf, this._maxMessage)
+            // RFC 6455 §§5.1, 5.5: enforce both directions of masking.
+            // Control frames have their own limit, independent of messages.
+            const control = len(this._rbuf) > 0 && (this._rbuf[0] & 8) != 0
+            const limit = control ? 125 : this._maxMessage
+            const span = _frameSpan(this._rbuf, this._isServer, true, false, limit)
+            if (span == -_WS_CLOSE_TOO_LARGE) { return this._fail(_WS_CLOSE_TOO_LARGE, "message too large") }
             if (span < 0) { return this._fail(_WS_CLOSE_PROTOCOL_ERROR, "protocol error") }
             if (span == 0) {
                 if (!this._fill()) {
@@ -906,12 +870,10 @@ export final class WsConn {
                 continue
             }
 
-            var enforce = this._isServer
-            var parsed = parseFrame(this._rbuf, enforce, enforce, false, this._maxMessage)
-            if (parsed == null) { return this._fail(_WS_CLOSE_PROTOCOL_ERROR, "protocol error") }
-            this._consume(parsed!.consumedBytes)
-            var opcode = parsed!.opcode
-            var payload = parsed!.payload
+            const parsed = _decodeFrame(this._rbuf, span)
+            this._consume(parsed.consumedBytes)
+            var opcode = parsed.opcode
+            var payload = parsed.payload
 
             if (opcode == _OP_CLOSE) {
                 if (len(payload) == 1) {
@@ -940,7 +902,7 @@ export final class WsConn {
                     return this._fail(_WS_CLOSE_TOO_LARGE, "message too large")
                 }
                 for (var i = 0; i < len(payload); i++) { this._fragBuf.push(payload[i]) }
-                if (parsed!.fin) {
+                if (parsed.fin) {
                     var whole = this._fragBuf
                     var binary = this._fragOpcode == _OP_BINARY
                     this._fragBuf = Array<u8>()
@@ -957,7 +919,7 @@ export final class WsConn {
                 return this._fail(_WS_CLOSE_PROTOCOL_ERROR, "protocol error")
             }
             var binary = opcode == _OP_BINARY
-            if (!parsed!.fin) {
+            if (!parsed.fin) {
                 this._fragBuf = payload
                 this._fragOpcode = opcode
                 continue

@@ -1,0 +1,31 @@
+import net
+import ws
+import { WsConn, WsConnectOptions } from ws
+
+fn exchange(conn: WsConn) {
+    assert(conn.isOpen())
+    // The peer waits for this frame before sending application bytes.
+    assert(conn.ping())
+    const message = conn.recv(5000)!
+    if (message.error != null) {
+        print(message.error!)
+    } else {
+        print(message.text()!)
+    }
+    conn.close()
+}
+
+fn client() {
+    const url = "ws://127.0.0.1:" + peerPort.toString() + "/proof"
+    exchange(ws.connect(url, WsConnectOptions(5000, 0, 0, 2)))
+}
+
+fn serverFrames() {
+    // The server framing role only needs an established transport.
+    const socket = try! net.dial("127.0.0.1", peerPort)
+    exchange(WsConn(socket, true, "", null, 2))
+}
+
+for (i in 0..5) { client() }
+serverFrames()
+serverFrames()

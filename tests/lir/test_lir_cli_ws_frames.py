@@ -1,0 +1,96 @@
+"""Exercise both WebSocket framing roles against an independent loopback peer."""
+import base64
+import hashlib
+import os
+from pathlib import Path
+import socket
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+
+from test_lir_cli_net_connect import run_product
+from test_lir_cli_net_tcp_read import confirm_binary
+from test_lir_cli_net_tls_transfer import listen, receive
+
+
+def upgrade(sock):
+    head = bytearray()
+    while b"\r\n\r\n" not in head:
+        part = sock.recv(4096)
+        assert part and len(head) < 16384
+        head.extend(part)
+    assert head.startswith(b"GET /proof HTTP/1.1\r\n")
+    key, = (line.split(b":", 1)[1].strip() for line in head.split(b"\r\n")
+            if line.lower().startswith(b"sec-websocket-key:"))
+    assert len(base64.b64decode(key, validate=True)) == 16
+    digest = hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()
+    sock.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                 b"Connection: Upgrade\r\nSec-WebSocket-Accept: " + base64.b64encode(digest) + b"\r\n\r\n")
+
+
+def control(sock, opcode, masked):
+    first, second = receive(sock, 2)
+    assert first == 0x80 | opcode and bool(second & 128) == masked
+    length = second & 127
+    assert length <= 125
+    key = receive(sock, 4) if masked else bytes(4)
+    return bytes(b ^ key[i % 4] for i, b in enumerate(receive(sock, length)))
+
+
+def serve(peer, outcomes):
+    # Masking key 'abcd' applied to text 'ok'.
+    masked_text = b"\x81\x82abcd\x0e\x09"
+    ping = bytes(range(125))
+    cases = (
+        (True, b"\x01\x01o\x89\x7d" + ping + b"\x80\x01k", 1000),
+        (True, masked_text, 1002),
+        (True, b"\x81\x03abc", 1009),
+        (True, b"\x01\x01a\x80\x02bc", 1009),
+        (True, b"\x81\x7e\x00\x01", 1002),  # non-minimal length, no body needed
+        (False, masked_text, 1000),
+        (False, b"\x81\x02ok", 1002),
+    )
+    try:
+        for client, wire, expected in cases:
+            with peer.accept()[0] as sock:
+                sock.settimeout(8)
+                if client:
+                    upgrade(sock)
+                ready = control(sock, 9, client)
+                assert ready == b""
+                sock.sendall(wire)
+                if client and expected == 1000:
+                    pong = control(sock, 10, client)
+                    assert pong == ping
+                close = control(sock, 8, client)
+                assert close[:2] == expected.to_bytes(2, "big"), close
+                outcomes.append(expected)
+    except Exception as exc:
+        outcomes.append(repr(exc))
+
+
+def main():
+    cli, root = (Path(path).resolve() for path in sys.argv[1:])
+    fixture = (root / "tests/fixtures/lir_cli/ws_frames/exchange.xr").read_bytes()
+    with TemporaryDirectory(prefix="xray-ws-frames-") as tmp, socket.socket() as peer:
+        workspace = Path(tmp)
+        env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
+        program = workspace / "exchange.xr"
+        program.write_bytes(f"const peerPort = {listen(peer, 30)}\n".encode() + fixture)
+        exe = workspace / ("exchange.exe" if os.name == "nt" else "exchange")
+        run_product([cli, "build", "--native", program, "-o", exe], workspace, env)
+        confirm_binary(exe)
+        for command in ([cli, "run", program], [exe]):
+            outcomes = []
+            server = Thread(target=serve, args=(peer, outcomes), daemon=True)
+            server.start()
+            result = run_product(command, workspace, env)
+            server.join(12)
+            assert outcomes == [1000, 1002, 1009, 1009, 1002, 1000, 1002], outcomes
+            expected = (b"ok\nprotocol error\nmessage too large\nmessage too large\n"
+                        b"protocol error\nok\nprotocol error\n")
+            assert result.stdout == expected and not result.stderr, result
+
+
+if __name__ == "__main__":
+    main()
