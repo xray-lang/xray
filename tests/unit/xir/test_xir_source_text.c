@@ -64,6 +64,51 @@ static bool text_cancel_poll(const void *opaque) {
     ++state->polls;
     return state->trigger && state->polls >= state->trigger;
 }
+static void text_view_leaf_flags(void) {
+    XrCompileResourceLimits limits=text_limits();
+    XrXirCompileContext context={.limits=xr_xir_compile_default_limits()};
+    CHECK(xr_compile_resources_new(&limits,&context.resources)==XR_COMPILE_RESOURCE_OK);
+    XrXirCallableParameter fields[]={ {(XrXirType)256,0,0}, {(XrXirType)257,0,0} };
+    XrXirTypeNode nodes[]={
+        {.kind=XR_XIR_TYPE_SLICE,.element=XR_XIR_I64},
+        {.kind=XR_XIR_TYPE_MUT_SLICE,.element=XR_XIR_I64},
+        {.kind=XR_XIR_TYPE_TUPLE,.parameters=fields,.parameter_count=2},
+        {.kind=XR_XIR_TYPE_NULLABLE,.element=(XrXirType)258},
+        {.kind=XR_XIR_TYPE_PTR,.element=XR_XIR_U8}
+    };
+    XrXirTypes types={nodes,5,NULL,NULL};
+    CHECK(xr_xir_compile_types_structure_verify(&context,&types)==XR_XIR_OK);
+    uint8_t *packed=NULL;
+    CHECK(xir_compile_view_flags_new(&context,&types,&packed)==XR_XIR_OK && packed);
+    CHECK(packed[0]==(XR_XIR_VIEW_SHARED|4u) && packed[1]==(XR_XIR_VIEW_MUTABLE|4u));
+    CHECK(packed[2]==(XR_XIR_VIEW_SHARED|XR_XIR_VIEW_MUTABLE|8u) && packed[3]==packed[2] && !packed[4]);
+    xr_compile_resources_free(packed);
+    packed=NULL;
+    CHECK(xir_compile_view_static_flags_new(&context,&types,&packed)==XR_XIR_OK && packed);
+    CHECK(packed[4]==(XR_XIR_VIEW_SHARED|4u));
+    xr_compile_resources_free(packed);
+    uint32_t flags=99;
+    context.limits.frame_bytes=types.count-1;
+    CHECK(xr_xir_compile_view_type_flags(&context,&types,(XrXirType)256,&flags)==XR_XIR_BUDGET && flags==99);
+    context.limits.frame_bytes=types.count;
+    source_fixture_compile_injected=false;
+    source_fixture_compile_fail_at=source_fixture_compile_attempts;
+    for (unsigned i=0;i<128;++i) {
+        CHECK(xr_xir_compile_view_type_flags(&context,&types,(XrXirType)256,&flags)==XR_XIR_OK && flags==XR_XIR_VIEW_SHARED);
+        CHECK(xr_xir_compile_view_type_flags(&context,&types,(XrXirType)257,&flags)==XR_XIR_OK && flags==XR_XIR_VIEW_MUTABLE);
+        CHECK(xr_xir_compile_view_type_flags(&context,&types,(XrXirType)260,&flags)==XR_XIR_OK && flags==0);
+    }
+    CHECK(source_fixture_compile_attempts==source_fixture_compile_fail_at && !source_fixture_compile_injected);
+    flags=99;
+    CHECK(xr_xir_compile_view_type_flags(&context,&types,(XrXirType)259,&flags)==XR_XIR_OUT_OF_MEMORY);
+    CHECK(source_fixture_compile_injected && flags==99);
+    source_fixture_compile_fail_at=SIZE_MAX;
+    source_fixture_compile_injected=false;
+    CHECK(xr_xir_compile_view_type_flags(&context,&types,(XrXirType)259,&flags)==XR_XIR_OK &&
+        flags==(XR_XIR_VIEW_SHARED|XR_XIR_VIEW_MUTABLE));
+    xr_compile_resources_release(context.resources);
+    text_physical_zero();
+}
 /* A checked module can lend its static view flags to the root replay
  * performed inside the same boundary check. Independent queries each
  * retain their own construction and verification responsibilities. */
@@ -669,6 +714,7 @@ int main(int argc,char **argv) {
     CHECK(!result.checked && !result.snapshot); text_physical_zero();
     if (argc == 1) {
         constructor_cancellation(&memory_request);
+        text_view_leaf_flags();
         text_view_scan(&memory_request);
         text_view_boundary(&memory_request,
             "fn sample()->i64 {var data:Array<i64>=[1,2,3]\n"
