@@ -209,13 +209,20 @@ static void closed_origin_refusal(const XrXirCompileContext *compile,const XrXir
 #include "hashable_source_failure_cases.inc.c"
 #include "hashable_closed_reader_cases.inc.c"
 #include "hashable_native_owner_cases.inc.c"
-int main(void) {
+#include "hash_native_declaration_cases.inc.c"
+int main(int argc,char **argv) {
+    if(argc>=2 && !strcmp(argv[1],"--hash-query")) {
+        CHECK(argc==2 || argc==3);
+        hash_native_declarations(argc==3?argv[2]:NULL);
+        return 0;
+    }
+    CHECK(argc==1);
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,true};XrXirCompileContext compile={0};
     CHECK(xr_compile_resources_new(&limits,&compile.resources)==XR_COMPILE_RESOURCE_OK);
     compile.limits=xr_xir_compile_default_limits();
     native_file_stat_discovery(&compile);
     no_nominal_specialization(&compile);
-    source_failures(&compile);fprintf(stderr,"Hashable phase unused origin\n");fflush(stderr);
+    source_failures(&compile,producer);fprintf(stderr,"Hashable phase unused origin\n");fflush(stderr);
     unused_origin_argument_refusal(&compile);
     char *text=xr_malloc(sizeof(producer));CHECK(text);memcpy(text,producer,sizeof(producer));
     XrXirSourceResult result={0};

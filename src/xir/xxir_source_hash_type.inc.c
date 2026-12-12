@@ -10,15 +10,17 @@
  *   Ordered native binders and query provenance belong to the source owner;
  *   the complete module must prove each key's Hashable obligation.
  */
-static bool source_native_hash_declaration(SourceContext *ctx,
-    const XrNativeTypeDeclaration *native, uint32_t *output) {
-    for (uint32_t i = 0; i < ctx->query.declaration_count; ++i) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        const XrXirSourceDeclaration *record = &ctx->query.declarations[i];
-        if (record->kind == XR_XIR_SOURCE_TYPE && record->native_identity == native->id) {
-            *output = record->id; return true;
-        }
+static bool source_hash_declaration_matches(SourceContext *ctx, uint32_t id, uint32_t module,
+    XrXirSourceDeclarationKind kind, uint32_t parent, uint32_t identity) {
+    if (id && id <= ctx->query.declaration_count && module < ctx->query.module_count) {
+        const XrXirSourceDeclaration *row = &ctx->query.declarations[id - 1];
+        if (row->id == id && row->kind == kind && row->parent == parent &&
+            row->range.module == module && row->native_identity == identity) return true;
     }
+    return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "hash declaration identity changed");
+}
+static bool source_hash_declare_type(SourceContext *ctx,
+    const XrNativeTypeDeclaration *native, SourceHashDeclarations *owner) {
     if (!source_native_admit(ctx, native)) return false;
     XrXirSourceQueryModule *modules = source_query_append(ctx, ctx->query.modules,
         &ctx->query.module_count, &ctx->query_module_capacity, sizeof(*modules));
@@ -47,7 +49,30 @@ static bool source_native_hash_declaration(SourceContext *ctx,
         record = (XrXirSourceDeclaration *) &ctx->query.declarations[parameter.declaration - 1];
         record->type = (XrXirSourceType) {(XrXirType) (XR_XIR_TYPE_PARAMETER_BASE + p), declaration, true};
     }
-    *output = declaration; return true;
+    /* Publish only after every binder has its owned constraint and type. */
+    owner->module = module;
+    owner->declaration = declaration;
+    return true;
+}
+static SourceHashDeclarations *source_hash_declarations(SourceContext *ctx, const XrNativeTypeDeclaration *native) {
+    if (ctx->diagnostic.status != XR_XIR_OK) return NULL;
+    SourceHashDeclarations *owner;
+    if (native == xr_native_declaration_by_id(XR_NATIVE_DECLARATION_MAP)) owner = &ctx->map_declarations;
+    else if (native == xr_native_declaration_by_id(XR_NATIVE_DECLARATION_SET)) owner = &ctx->set_declarations;
+    else {
+        source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "hash declaration owner is missing");
+        return NULL;
+    }
+    if (!owner->declaration) return source_hash_declare_type(ctx, native, owner) ? owner : NULL;
+    return source_hash_declaration_matches(ctx, owner->declaration, owner->module,
+        XR_XIR_SOURCE_TYPE, 0, native->id) ? owner : NULL;
+}
+static bool source_native_hash_declaration(SourceContext *ctx,
+    const XrNativeTypeDeclaration *native, uint32_t *output) {
+    SourceHashDeclarations *owner = source_hash_declarations(ctx, native);
+    if (!owner) return false;
+    *output = owner->declaration;
+    return true;
 }
 static bool source_native_hash_type(SourceContext *ctx, XrTypeRef *ref, XrXirType *type) {
     const XrNativeTypeDeclaration *native = source_native_find(ctx, ref->name);
