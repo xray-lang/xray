@@ -448,6 +448,41 @@ static void rune_sort_facts(const XrXirSourceResult *result,const char *path) {
     }
     CHECK(keys==2 && swaps==2 && publications==1);
 }
+static void string_iteration_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result->snapshot);
+    CHECK(path && module && view);
+    unsigned created=0,pulled=0,results=0,closed=0,references=0;
+    for(uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *body=&module->functions[f];
+        for(uint32_t i=0;i<body->instruction_count;++i) {
+            const XrXirInstruction *op=&body->instructions[i];
+            if(op->op==XR_XIR_STRING_RUNES) ++created;
+            if(op->op==XR_XIR_ITERATOR_NEXT) ++pulled;
+            if(op->op==XR_XIR_INVOKE_RESULT && op->type==XR_XIR_RUNE) {
+                CHECK((uint64_t)op->immediate<i && body->instructions[op->immediate].op==XR_XIR_ITERATOR_NEXT);
+                ++results;
+            }
+            if(op->op==XR_XIR_ITERATOR_CLOSE) ++closed;
+            CHECK(op->op!=XR_XIR_ITERATOR_NTH);
+        }
+    }
+    for(uint32_t i=0;i<view->reference_count;++i) {
+        const XrXirSourceReference *r=&view->references[i];
+        if(r->access!=XR_XIR_SOURCE_CALL) continue;
+        CHECK(r->target && r->target<=view->declaration_count);
+        const XrXirSourceDeclaration *d=&view->declarations[r->target-1];
+        if(d->kind!=XR_XIR_SOURCE_MEMBER || strcmp(d->name,"runes")) continue;
+        CHECK(d->native_identity && d->parent && d->parent<=view->declaration_count);
+        CHECK(!strcmp(view->declarations[d->parent-1].name,"string"));
+        CHECK(r->range.line==2 && r->range.column==1 && r->range.end_column==4);
+        ++references;
+    }
+    CHECK(created==1);
+    CHECK(pulled==1 && results==1);
+    CHECK(closed==1);
+    CHECK(references==1);
+}
 static void selective_lexical_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     CHECK(path && module && result->snapshot);
@@ -793,8 +828,11 @@ int main(int argc,char **argv) {
             "fn keep(cb:fn(i64)->i64){var saved=cb}\n";
         static const char ordered[] =
             "fn order()->Array<rune>{var values=['z','a'];return values.sort()}\n";
+        static const char iterated[] =
+            "fn walk(text:string){\nfor(i,point in text){if(i==1){continue};if(point=='x'){break}}\n}\n";
         text_allocations(&request,entry_text,sizeof(entry_text)-1,text_facts);
         text_allocations(&request,ordered,sizeof(ordered)-1,rune_sort_facts);
+        text_allocations(&request,iterated,sizeof(iterated)-1,string_iteration_facts);
         text_allocations(&request,mixed,sizeof(mixed)-1,selective_lexical_facts);
         text_allocations(&request,fixed,sizeof(fixed)-1,fixed_facts);
         fixed_receiving(&request);
