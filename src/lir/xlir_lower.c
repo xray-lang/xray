@@ -8834,6 +8834,8 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     case XR_NATIVE_HOST_TEXT_RESULT: operation = XR_LIR_HOST_TEXT_RESULT; break;
     case XR_NATIVE_HOST_DIRECTORY: operation = XR_LIR_HOST_DIRECTORY; break;
     case XR_NATIVE_HOST_FILE_CLOSE: operation = XR_LIR_HOST_FILE_CLOSE; break;
+    case XR_NATIVE_HOST_FILE_STANDARD: operation = XR_LIR_HOST_FILE_STANDARD; break;
+    case XR_NATIVE_HOST_FILE_FLUSH: operation = XR_LIR_HOST_FILE_FLUSH; break;
     case XR_NATIVE_HOST_FILE_WRITE_BYTES: case XR_NATIVE_HOST_FILE_WRITE_STRING:
         operation = XR_LIR_HOST_FILE_WRITE; break;
     default: return lower_unsupported(c, "unregistered host leaf");

@@ -1889,6 +1889,25 @@ XRAY_API_NORET void xrt_native_managed_failure_with_directory(XrtManagedStatus s
         directory_status(source, NATIVE_DIRECTORY_ALLOCATION, XR_OS_IO_OK, status), close);
 }
 
+XRAY_API void xrt_native_host_file_standard(uint32_t callable, XrtManagedFrame *frame, size_t slot,
+    const XrtValueImage *image, uint32_t type, int64_t stream, uint32_t source) {
+    if (xr_native_host_shape(callable) != XR_NATIVE_HOST_FILE_STANDARD)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtManagedStatus status = xrt_host_file_standard((XrtHostFileTarget){frame, slot, source},
+        native_class(image, type, source), stream);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
+XRAY_API bool xrt_native_host_file_flush(uint32_t callable, const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, uint32_t source) {
+    if (xr_native_host_shape(callable) != XR_NATIVE_HOST_FILE_FLUSH)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    bool flushed;
+    XrOsIoStatus status = xrt_host_file_flush(native_class(image, type, source), owner, &flushed, source);
+    if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source);
+    return flushed;
+}
+
 XRAY_API bool xrt_native_host_file_close(uint32_t callable, const XrtValueImage *image, uint32_t type,
     const XrtManagedHeader *owner, uint32_t source) {
     if (xr_native_host_shape(callable) != XR_NATIVE_HOST_FILE_CLOSE)

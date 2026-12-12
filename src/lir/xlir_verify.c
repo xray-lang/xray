@@ -1300,9 +1300,14 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                     a == f->result);
         case XR_LIR_HOST_DIRECTORY_FAIL:
             return v->type == XR_LIR_UNIT && a == XR_LIR_U64 && b == XR_LIR_U64;
+        case XR_LIR_HOST_FILE_STANDARD:
+            return a == XR_LIR_I64 && xr_lir_class_storage(m, v->type) == XR_NATIVE_DECLARATION_FILE_STORAGE &&
+                v->bits <= UINT32_MAX && xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_FILE_STANDARD;
+        case XR_LIR_HOST_FILE_FLUSH:
         case XR_LIR_HOST_FILE_CLOSE:
             return v->type == XR_LIR_I1 && xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_FILE_STORAGE &&
-                v->bits <= UINT32_MAX && xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_FILE_CLOSE;
+                v->bits <= UINT32_MAX && xr_native_host_shape((uint32_t)v->bits) ==
+                    (v->op == XR_LIR_HOST_FILE_FLUSH ? XR_NATIVE_HOST_FILE_FLUSH : XR_NATIVE_HOST_FILE_CLOSE);
         case XR_LIR_HOST_FILE_WRITE: {
             if (v->type != XR_LIR_I64 || xr_lir_class_storage(m, a) != XR_NATIVE_DECLARATION_FILE_STORAGE ||
                 v->operand_count != 3 || f->values[v->operands[2] - 1].type != XR_LIR_I64 || v->bits > UINT32_MAX)
@@ -1669,6 +1674,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_SUM_NEW && v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE &&
         v->op != XR_LIR_HOST_PATH_BOOL &&
         v->op != XR_LIR_HOST_FILE_OPEN_WRITE && v->op != XR_LIR_HOST_FILE_CLOSE && v->op != XR_LIR_HOST_FILE_WRITE &&
+        v->op != XR_LIR_HOST_FILE_STANDARD && v->op != XR_LIR_HOST_FILE_FLUSH &&
         v->op != XR_LIR_HOST_PATH_CLASS && v->op != XR_LIR_HOST_FILE_READ && v->op != XR_LIR_HOST_OPTIONAL_STRING_QUERY &&
         v->op != XR_LIR_HOST_TEXT_RESULT && v->op != XR_LIR_HOST_STRING_QUERY &&
         v->op != XR_LIR_HOST_IDENTITY_QUERY && v->op != XR_LIR_HOST_PROCESS_TRY_WAIT && v->op != XR_LIR_HOST_LOAD_AVERAGE &&

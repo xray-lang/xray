@@ -242,6 +242,10 @@ typedef struct XrtNativeFileRead {
  * owned empty byte Array. Typed faults retire the active execution. */
 XRAY_API void xrt_native_host_file_open_read(uint32_t callable, const XrtNativeFileOpenRead *, uint32_t source_id);
 XRAY_API void xrt_native_host_file_read(uint32_t callable, const XrtNativeFileRead *, uint32_t source_id);
+XRAY_API void xrt_native_host_file_standard(uint32_t callable, XrtManagedFrame *, size_t slot,
+    const XrtValueImage *, uint32_t type, int64_t stream, uint32_t source_id);
+XRAY_API bool xrt_native_host_file_flush(uint32_t callable, const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, uint32_t source_id);
 XRAY_API bool xrt_native_host_file_close(uint32_t callable, const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source_id);
 typedef struct XrtNativeFileWrite {

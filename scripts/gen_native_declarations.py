@@ -2055,6 +2055,8 @@ def render_host_leaves(declarations, stat_fields):
         '__stat': ('blocking-file-stat', 'XR_NATIVE_BLOCKING_FILE_STAT(XR_NATIVE_CALLABLE_IO_STAT)'),
         '__fileOpenWrite': ('blocking-file-open-write', 'XR_NATIVE_BLOCKING_FILE_OPEN_WRITE(XR_NATIVE_CALLABLE_IO_FILE_OPEN_WRITE)'),
         '__fileClose': ('blocking-file-close', 'XR_NATIVE_BLOCKING_FILE_CLOSE(XR_NATIVE_CALLABLE_IO_FILE_CLOSE)'),
+        '__fileFlush': ('blocking-file-flush', 'XR_NATIVE_BLOCKING_FILE_FLUSH(XR_NATIVE_CALLABLE_IO_FILE_FLUSH)'),
+        '__fileStandard': ('file-standard', 'XR_NATIVE_FILE_STANDARD(XR_NATIVE_CALLABLE_IO_FILE_STANDARD)'),
         '__fileRead': ('blocking-file-read', 'XR_NATIVE_BLOCKING_FILE_READ(XR_NATIVE_CALLABLE_IO_FILE_READ)'),
         '__fileWrite': ('blocking-file-write-bytes', 'XR_NATIVE_BLOCKING_FILE_WRITE(XR_NATIVE_CALLABLE_IO_FILE_WRITE, BYTES)'),
         '__fileWriteStr': ('blocking-file-write-string', 'XR_NATIVE_BLOCKING_FILE_WRITE(XR_NATIVE_CALLABLE_IO_FILE_WRITE_STR, STRING)'),

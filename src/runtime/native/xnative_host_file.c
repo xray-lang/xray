@@ -17,9 +17,16 @@
 typedef struct XrtHostFile {
     XrtManagedHeader header;
     XrOsFileOwner owner;
+    /* One-based borrowed stream. No descriptor ownership or finalizer debt. */
+    uint8_t standard;
 } XrtHostFile;
 
 static XrOsIoStatus host_file_close_owned(XrtHostFile *file, bool *closed) {
+    if (file->standard) {
+        file->standard = 0;
+        *closed = true;
+        return XR_OS_IO_OK;
+    }
     bool registered = file->owner.state != NULL;
     XrOsIoStatus status = xr_os_io_file_close_sync(&file->owner, closed);
     if (registered && !file->owner.state) xrt_billing_finalizer_unregister(file->header.ops->billing);
@@ -62,6 +69,24 @@ static void host_file_begin(void *context, XrOsBlockingWait wait) {
 
 static XrOsBlockingObserver host_file_observer(XrtBlockingCall *call) {
     return (XrOsBlockingObserver){.context=call,.begin=host_file_begin,.end=xrt_blocking_leave};
+}
+
+XR_FUNC XrtManagedStatus xrt_host_file_standard(XrtHostFileTarget target, XrtBoundClass binding,
+    int64_t stream) {
+    if (stream < 0 || stream > 2 || !host_file_storage(binding)) return XRT_MANAGED_ARGUMENT;
+    XrtManagedHeader *pending = NULL;
+    XrtManagedStatus status = xrt_managed_slot_prepare(target.frame, target.slot, binding.ops,
+        sizeof(XrtHostFile), &pending);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!xrt_class_backing_matches(pending, binding.plan)) status = XRT_MANAGED_ARGUMENT;
+    else {
+        ((XrtHostFile *)pending)->standard = (uint8_t)(stream + 1);
+        status = xrt_managed_slot_commit(target.frame, target.slot);
+    }
+    if (status != XRT_MANAGED_OK)
+        XR_CHECK(xrt_managed_slot_abort(target.frame, target.slot) == XRT_MANAGED_OK,
+            "standard stream owns only its unpublished wrapper");
+    return status;
 }
 
 static XrtHostFileOpen host_file_open(XrtHostFileTarget target, XrtBoundClass binding,
@@ -110,8 +135,9 @@ XR_FUNC XrtHostFileRead xrt_host_file_read(XrtHostFileTarget target, XrtBoundCla
     XrtHostFile *file = (XrtHostFile *)value;
     /* Keep the historical byte Array extent and finish all allocation before
      * the provider can advance this file's position. */
-    if (max_bytes < 0 || max_bytes > INT32_MAX || !file->owner.state ||
-        (max_bytes && !xr_os_io_file_readable_sync(&file->owner))) return (XrtHostFileRead){0};
+    if (max_bytes < 0 || max_bytes > INT32_MAX || (!file->standard && !file->owner.state) ||
+        (max_bytes && (file->standard ? file->standard != 1 : !xr_os_io_file_readable_sync(&file->owner))))
+        return (XrtHostFileRead){0};
     if ((uint64_t)max_bytes > SIZE_MAX - sizeof(XrtArrayBacking))
         return (XrtHostFileRead){.managed=XRT_MANAGED_OVERFLOW};
     size_t capacity = (size_t)max_bytes;
@@ -126,7 +152,9 @@ XR_FUNC XrtHostFileRead xrt_host_file_read(XrtHostFileTarget target, XrtBoundCla
         size_t received = 0;
         XrtBlockingCall call = {.operation="__fileRead",.source_id=target.source_id};
         const XrOsBlockingObserver observer = host_file_observer(&call);
-        result.host = xr_os_io_file_read_observed(&file->owner,array->elements,capacity,&received,&observer);
+        result.host = file->standard ?
+            xr_os_io_stream_read_observed(file->standard - 1,array->elements,capacity,&received,&observer) :
+            xr_os_io_file_read_observed(&file->owner,array->elements,capacity,&received,&observer);
         if (result.host == XR_OS_IO_OK) {
             XR_CHECK(received <= capacity, "read must fit the actual pending byte Array");
             array->length = received;
@@ -153,6 +181,23 @@ XR_FUNC XrtManagedStatus xrt_host_file_close(XrtBoundClass binding, const XrtMan
     return XRT_MANAGED_OK;
 }
 
+XR_FUNC XrOsIoStatus xrt_host_file_flush(XrtBoundClass binding, const XrtManagedHeader *value,
+    bool *flushed, uint32_t source_id) {
+    if (!flushed || !host_file_storage(binding) || !xrt_class_backing_matches(value, binding.plan))
+        return XR_OS_IO_BAD_ARGUMENT;
+    const XrtHostFile *file = (const XrtHostFile *)value;
+    if (!file->standard) {
+        *flushed = file->owner.state != NULL;
+        return XR_OS_IO_OK;
+    }
+    XrtBlockingCall call = {.operation="__fileFlush",.source_id=source_id};
+    const XrOsBlockingObserver observer = host_file_observer(&call);
+    XrOsIoStatus status = xr_os_io_stream_flush_observed(file->standard - 1,&observer);
+    if (status != XR_OS_IO_OK && status != XR_OS_IO_IO) return status;
+    *flushed = status == XR_OS_IO_OK;
+    return XR_OS_IO_OK;
+}
+
 XR_FUNC XrOsIoStatus xrt_host_file_write(XrtBoundClass binding, XrNativeHostShape shape,
     XrtHostFileWriteInput input, int64_t *result, uint32_t source_id) {
     if (!result || !host_file_storage(binding) || !xrt_class_backing_matches(input.file, binding.plan))
@@ -172,7 +217,7 @@ XR_FUNC XrOsIoStatus xrt_host_file_write(XrtBoundClass binding, XrNativeHostShap
         return XR_OS_IO_BAD_ARGUMENT;
     }
     XrtHostFile *file = (XrtHostFile *)input.file;
-    if (!file->owner.state || input.offset < 0) { *result = -1; return XR_OS_IO_OK; }
+    if ((!file->standard && !file->owner.state) || input.offset < 0) { *result = -1; return XR_OS_IO_OK; }
     if ((uint64_t)input.offset >= length) { *result = 0; return XR_OS_IO_OK; }
 
     size_t start = (size_t)input.offset;
@@ -180,7 +225,9 @@ XR_FUNC XrOsIoStatus xrt_host_file_write(XrtBoundClass binding, XrNativeHostShap
     XrtBlockingCall call = {.operation=shape == XR_NATIVE_HOST_FILE_WRITE_BYTES ? "__fileWrite" : "__fileWriteStr",
         .source_id=source_id};
     const XrOsBlockingObserver observer = host_file_observer(&call);
-    XrOsIoStatus status = xr_os_io_file_write_observed(&file->owner,bytes+start,length-start,&written,&observer);
+    XrOsIoStatus status = file->standard ?
+        xr_os_io_stream_write_observed(file->standard - 1,bytes+start,length-start,&written,&observer) :
+        xr_os_io_file_write_observed(&file->owner,bytes+start,length-start,&written,&observer);
     if (status == XR_OS_IO_IO) { *result = -1; return XR_OS_IO_OK; }
     if (status != XR_OS_IO_OK) return status;
     if (written > length - start || written > INT64_MAX) return XR_OS_IO_OVERFLOW;

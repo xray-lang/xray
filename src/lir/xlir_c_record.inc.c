@@ -59,6 +59,7 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_GUARDED_CLASS_SLOT_READ || v->op == XR_LIR_CLASS_FIELD ||
         v->op == XR_LIR_CLASS_ADOPT ||
         v->op == XR_LIR_HOST_FILE_OPEN_WRITE || v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
+        v->op == XR_LIR_HOST_FILE_STANDARD || v->op == XR_LIR_HOST_FILE_FLUSH ||
         v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
         v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_LOAD_AVERAGE || v->op == XR_LIR_HOST_DIRECTORY ||
         v->op == XR_LIR_HOST_PROCESS_SIGNAL || v->op == XR_LIR_HOST_EXEC_SHELL_SPAWN ||
@@ -120,16 +121,26 @@ static void c_host_file_instruction(LirC *c, const XrLirInstructionView *v, uint
         c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
-    if (v->op == XR_LIR_HOST_FILE_CLOSE) {
+    if (v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_FLUSH) {
         uint32_t type = c->homes->values[v->operands[0]].type;
-        c_format(c, "    v%" PRIu32 " = xrt_native_host_file_close(UINT32_C(%" PRIu64
-            "), &xrl_value_image, UINT32_C(%" PRIu32 "), ", v->result, v->bits, type);
+        c_format(c, "    v%" PRIu32 " = xrt_native_host_file_%s(UINT32_C(%" PRIu64
+            "), &xrl_value_image, UINT32_C(%" PRIu32 "), ", v->result,
+            v->op == XR_LIR_HOST_FILE_CLOSE ? "close" : "flush", v->bits, type);
         c_value(c, v->operands[0]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
     c_values_ensure(c, source);
     const XrLirValueHome *home = &c->homes->values[v->result];
+    if (v->op == XR_LIR_HOST_FILE_STANDARD) {
+        c_format(c, "    xrt_native_host_file_standard(UINT32_C(%" PRIu64
+            "), xrl_frame, %zu, &xrl_value_image, UINT32_C(%" PRIu32 "), ",
+            v->bits, home->temporary_first_owner, home->type);
+        c_value(c, v->operands[0]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_values_publish_leaf(c, v->result, source);
+        return;
+    }
     const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
     const XrtValueImageType *nullable = &image->types[home->type - 1];
     c_format(c, "    xrt_native_host_file_open_write(UINT32_C(%" PRIu64 "), &(XrtNativeFileOpen){"
@@ -541,6 +552,7 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return;
     }
     if (v->op == XR_LIR_HOST_FILE_OPEN_WRITE || v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
+        v->op == XR_LIR_HOST_FILE_STANDARD || v->op == XR_LIR_HOST_FILE_FLUSH ||
         v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ) {
         c_host_file_instruction(c, v, source);
         return;

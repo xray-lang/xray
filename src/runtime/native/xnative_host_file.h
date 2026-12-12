@@ -41,6 +41,8 @@ typedef struct XrtHostFileWriteInput {
 } XrtHostFileWriteInput;
 
 XR_FUNC XrtManagedStatus xrt_host_file_bind(XrtBillingOwner *, XrtManagedLease identity, XrtManagedOps **);
+XR_FUNC XrtManagedStatus xrt_host_file_standard(XrtHostFileTarget, XrtBoundClass, int64_t stream);
+XR_FUNC XrOsIoStatus xrt_host_file_flush(XrtBoundClass, const XrtManagedHeader *, bool *, uint32_t source_id);
 XR_FUNC XrtHostFileOpen xrt_host_file_open_read(XrtHostFileTarget, XrtBoundClass,
     const XrOsIoPolicy *, const XrtStringBacking *);
 XR_FUNC XrtHostFileOpen xrt_host_file_open_write(XrtHostFileTarget, XrtBoundClass,

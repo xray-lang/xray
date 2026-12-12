@@ -2579,8 +2579,14 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_HOST_DIRECTORY_FAIL:
         return !a.index && !a.result && rbc_value_scalar(code,function,a.source,XR_RBC_BITS) &&
             rbc_value_scalar(code,function,a.other,XR_RBC_BITS);
+    case XR_RBC_VALUE_HOST_FILE_STANDARD:
+        return !a.other && xr_native_host_shape(a.index) == XR_NATIVE_HOST_FILE_STANDARD &&
+            rbc_value_inline(module, code, a.result, true) && rbc_value_file_storage(module, code, a.result, false) &&
+            rbc_value_scalar(code, function, a.source, XR_RBC_BITS);
+    case XR_RBC_VALUE_HOST_FILE_FLUSH:
     case XR_RBC_VALUE_HOST_FILE_CLOSE:
-        return !a.other && xr_native_host_shape(a.index) == XR_NATIVE_HOST_FILE_CLOSE &&
+        return !a.other && xr_native_host_shape(a.index) ==
+            (a.operation == XR_RBC_VALUE_HOST_FILE_FLUSH ? XR_NATIVE_HOST_FILE_FLUSH : XR_NATIVE_HOST_FILE_CLOSE) &&
             rbc_value_file_storage(module,code,a.source,false) && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
     case XR_RBC_VALUE_HOST_FILE_WRITE: {
         if (a.count != 1 || a.window || a.first >= code->argument_count || !code->arguments ||
