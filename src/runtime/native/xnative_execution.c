@@ -2561,6 +2561,19 @@ XR_FUNC XrtStatus xrt_fail_static(XrtExec *exec, uint32_t code, const char *mess
         .detail.panic=(XrtArithmeticPanic){.code=code, .source_id=source_id, .static_message=message}});
 }
 XRAY_API_NORET void xrt_exec_leave(XrtExec *exec) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    /* A leave without a failure is a defect of generated code or of the
+     * runtime. The report names the context first, so a failure seen only
+     * on a machine that is not at hand still says which path reached it. */
+    if (XR_UNLIKELY(!exec || exec->status == XRT_STATUS_OK)) {
+        const XrtExecutionBinding *binding = exec ? exec_binding(exec) : NULL;
+        const XrtTask *t = binding && binding->tasks ? xrt_task_current(binding->tasks) : NULL;
+        fprintf(stderr, "[Diagnostic] leave without a failure: bound %d, current %d, recovery %u, unwinding %d, "
+            "replaced %d, task %u, pending failure kind %d\n", binding != NULL, binding == current_execution,
+            exec ? (unsigned)exec->recovery : 0u, exec && exec->unwinding != NULL, exec && exec->replaced != NULL,
+            t ? (unsigned)t->id : 0u, binding && binding->failure ? (int)binding->failure->kind : -1);
+    }
+#endif
     XRT_PROVEN(exec && exec->status != XRT_STATUS_OK, "generated code leaves only with a recorded failure");
     xrt_exec_raise(exec);
 }
