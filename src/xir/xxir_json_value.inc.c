@@ -60,3 +60,18 @@ XR_FUNC XrXirValueStatus xr_xir_json_value_arm(const XrXirValue *value,
     xr_xir_value_graph_end();
     return valid ? XR_XIR_VALUE_OK : XR_XIR_VALUE_BAD_ARGUMENT;
 }
+
+XR_FUNC XrXirValueStatus xr_xir_json_value_number(const XrXirValue *value,
+    const XrXirTypeArena *arena, XrXirType family, XrXirValue *output) {
+    if ((family != XR_XIR_I64 && family != XR_XIR_F64) || !unit_value(output))
+        return XR_XIR_VALUE_BAD_ARGUMENT;
+    xr_xir_value_graph_begin();
+    bool valid = xr_xir_value_argument(value, arena, XR_XIR_JSON_VALUE);
+    if (valid) {
+        const XirNominalValue *box = (const XirNominalValue *)object_pointer(value);
+        valid = box->count == 1 && box->fields[0].type == (uint32_t)family;
+        if (valid) *output = box->fields[0];
+    }
+    xr_xir_value_graph_end();
+    return valid ? XR_XIR_VALUE_OK : XR_XIR_VALUE_BAD_ARGUMENT;
+}

@@ -72,6 +72,12 @@ static XrXirCtfeStatus ctfe_nominal_step(ScalarRun *run,VmState *vm,CtfeOwnedSta
             variant=(uint32_t)arm;
         } else value_status=xr_xir_enum_variant(&receiver,&variant);
         result=(XrXirValue){XR_XIR_I64,0,variant};
+    } else if (type==XR_XIR_JSON_VALUE) {
+        if (op->op!=XR_XIR_ENUM_GET || op->args[1] ||
+            op->immediate!=xr_xir_json_inject_arm(run->module->types,op->type))
+            return XR_XIR_CTFE_BAD_ARTIFACT;
+        if (op->type!=XR_XIR_I64 && op->type!=XR_XIR_F64) return XR_XIR_CTFE_NOT_SUPPORTED;
+        value_status=xr_xir_json_value_number(&receiver,state->arena,op->type,&result);
     } else {
         status=ctfe_value_graph_admit(run,state,&receiver);if (status!=XR_XIR_CTFE_OK) return status;
         value_status=op->op==XR_XIR_STRUCT_GET?xr_xir_struct_get(&receiver,(uint32_t)op->immediate,&admission,&result):

@@ -2890,6 +2890,38 @@ static bool source_block_functions(SourceContext *ctx,AstNode *block);
 #include "xxir_source_view.inc.c"
 #include "xxir_source_copy.inc.c"
 #include "xxir_source_unsafe.inc.c"
+/* A JSON number retains its family but not its width. Only read the active
+ * payload, then check exactness with a same-family round trip. A negative
+ * i64 would also round-trip through u64 modulo 2^64, so test its sign. */
+static bool source_json_number_fits(SourceContext *ctx, SourceValue input, XrXirType target, SourceValue *value) {
+    XrXirType family = target == XR_XIR_F32 ? XR_XIR_F64 : XR_XIR_I64;
+    XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, family);
+    SourceGuard guard;
+    SourceValue matches, payload, exact;
+    if (!source_json_test_arm(ctx, input, arm, &matches)) return false;
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    uint32_t other = body->current_block.identity;
+    if (!source_guard_open(ctx, matches, false, &guard) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_GET,.type=family,
+            .args={input.id},.immediate=arm}, &payload)) return false;
+    if (target == XR_XIR_U64) {
+        SourceValue zero;
+        if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) ||
+            !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_GE_INT,.type=XR_XIR_BOOL,
+                .args={payload.id,zero.id}}, &exact)) return false;
+    } else {
+        SourceValue narrowed, restored;
+        XrXirOp equal = family == XR_XIR_F64 ? XR_XIR_EQ_FLOAT : XR_XIR_EQ_INT;
+        if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONVERT_NUMBER,.type=target,
+                .args={payload.id}}, &narrowed) ||
+            !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONVERT_NUMBER,.type=family,
+                .args={narrowed.id}}, &restored) ||
+            !source_recipe_record(ctx, (XrXirInstruction){.op=equal,.type=XR_XIR_BOOL,
+                .args={payload.id,restored.id}}, &exact)) return false;
+    }
+    uint32_t found = body->current_block.identity;
+    return source_guard_close(ctx, &guard) && source_json_decode_phi(ctx, other, matches, found, exact, value);
+}
 /* `is T` over a closed data union is a variant test of the synthesized enum:
  * one tag comparison for a scalar/string member set, one nominal identity read
  * when every member is a Class handle (no stored tag there). The target must be
@@ -2907,6 +2939,8 @@ static bool source_is_expression(SourceContext *ctx, AstNode *node, SourceValue 
     if (!source_plan_complete(ctx,plan->left,&input)) return false;
     if (input.type==XR_XIR_JSON_VALUE) {
         XrXirJsonArm arm=null_target ? XR_XIR_JSON_NULL_ARM : xr_xir_json_inject_arm(&ctx->types,target);
+        if (arm==XR_XIR_JSON_ARM_COUNT && xr_xir_type_is_number(target))
+            return source_json_number_fits(ctx,input,target,value);
         if (arm==XR_XIR_JSON_ARM_COUNT)
             return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"this JSON.Value type test is not implemented");
         return source_json_test_arm(ctx,input,arm,value);

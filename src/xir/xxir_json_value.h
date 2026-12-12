@@ -10,4 +10,7 @@ XR_FUNC XrXirValueStatus xr_xir_json_value_new(const XrXirValue *member,
     XrXirValueAdmission *admission, XrXirValue *output);
 XR_FUNC XrXirValueStatus xr_xir_json_value_arm(const XrXirValue *value,
     const XrXirTypeArena *arena, XrXirJsonArm *arm);
+/* Read the exact numeric arm into an empty slot, without converting it. */
+XR_FUNC XrXirValueStatus xr_xir_json_value_number(const XrXirValue *value,
+    const XrXirTypeArena *arena, XrXirType family, XrXirValue *output);
 #endif // XXIR_JSON_VALUE_H

@@ -342,9 +342,23 @@ static void owned_tags(void) {
     XrXirJsonArm observed=XR_XIR_JSON_ARM_COUNT;
     CHECK(xr_xir_json_value_arm(&boxes[XR_XIR_JSON_NULL_ARM],foreign,&observed)==XR_XIR_VALUE_BAD_ARGUMENT);
     CHECK(observed==XR_XIR_JSON_ARM_COUNT);
+    CHECK(xr_xir_json_value_number(&boxes[XR_XIR_JSON_I64_ARM],foreign,XR_XIR_I64,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
+    CHECK(xr_xir_json_value_number(&boxes[XR_XIR_JSON_I64_ARM],arena,XR_XIR_I32,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
+    CHECK(xr_xir_json_value_number(&boxes[XR_XIR_JSON_STRING_ARM],arena,XR_XIR_STRING,&refused)==XR_XIR_VALUE_BAD_ARGUMENT);
+    CHECK(!refused.type && !refused.reserved && !refused.payload);
     for (unsigned arm=0;arm<XR_XIR_JSON_ARM_COUNT;++arm) {
         CHECK(xr_xir_json_value_arm(&boxes[arm],arena,&observed)==XR_XIR_VALUE_OK && (unsigned)observed==arm);
         CHECK(xr_xir_value_admit(&boxes[arm],XR_XIR_JSON_VALUE,&admission)==XR_XIR_VALUE_OK);
+        const XrXirType families[]={XR_XIR_I64,XR_XIR_F64};
+        for (unsigned i=0;i<2;++i) {
+            XrXirValue number={0};
+            XrXirValueStatus got=xr_xir_json_value_number(&boxes[arm],arena,families[i],&number);
+            if (members[arm].type==(uint32_t)families[i]) {
+                CHECK(got==XR_XIR_VALUE_OK && number.type==members[arm].type && !number.reserved);
+                CHECK(xr_xir_json_value_number(&boxes[arm],arena,families[i],&number)==XR_XIR_VALUE_BAD_ARGUMENT);
+                CHECK(number.payload==members[arm].payload);
+            } else CHECK(got==XR_XIR_VALUE_BAD_ARGUMENT && !number.type && !number.reserved && !number.payload);
+        }
     }
 
     XrXirValue retained={0};
