@@ -1,0 +1,5 @@
+class Box {
+    n: i64
+    init() { this.n = 41 }
+    move bump() { this.n = this.n + 1 }
+}

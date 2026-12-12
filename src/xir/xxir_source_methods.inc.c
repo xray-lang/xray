@@ -395,6 +395,12 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                 if (!source_constructor_declare(ctx, owner, node, next)) return false;
                 continue;
             }
+            if (owner->node->type == AST_CLASS_DECL && !method->is_static &&
+                (method->receiver_mode == XR_PARAM_REF || method->receiver_mode == XR_PARAM_MOVE))
+                return source_fail_position(ctx, node, method->receiver_mode_span.line, method->receiver_mode_span.column,
+                    XR_XIR_BAD_TYPE, method->receiver_mode == XR_PARAM_REF ?
+                    "class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)" :
+                    "class methods cannot declare a move receiver (remove 'move' to use the object by reference)");
             bool by_reference = method->receiver_mode == XR_PARAM_REF && !method->is_static &&
                 owner->node->type != AST_CLASS_DECL;
             if ((method->is_private && method->is_protected) ||
