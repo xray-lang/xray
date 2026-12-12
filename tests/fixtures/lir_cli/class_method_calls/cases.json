@@ -278,5 +278,13 @@
     "exit": 0,
     "stdout": "empty\nv-41\nv-41\n41\nempty\n42\n",
     "stderr": ""
+  },
+  "class_array_local_channel": {
+    "lowering_error": ":8:9: LIR construction is unsupported"
+  },
+  "class_array_replace": {
+    "exit": 0,
+    "stdout": "3\n90\n90\n3\n",
+    "stderr": ""
   }
 }

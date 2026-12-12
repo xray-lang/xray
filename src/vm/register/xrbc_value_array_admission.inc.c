@@ -347,6 +347,8 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
         (!setting && !json && kind != XRT_VALUE_CLASS && !aggregate && !scalar_map)) return false;
     if (aggregate && xrt_value_image_type_owner_free(row))
         return rbc_value_inline_operand(module, code, function, args[item_arg], element, false);
+    /* A subclass reference already has the array's static element type here.
+     * Its concrete class is checked against the bound plan at replacement. */
     const XrLirValueHome *item = rbc_value_home(code, args[item_arg]);
     if (scalar_map ? (!item || item->type != element || !rbc_value_map(module, code, args[item_arg], false)) :
         !rbc_value_exact_home(module, code, args[item_arg], element, false)) return false;

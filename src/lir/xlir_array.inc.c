@@ -83,7 +83,7 @@ XR_FUNC bool xr_lir_invoke_owned_sum_type(const XrLirModule *m, XrLirType type) 
     return row && row->layout.managed && !xr_lir_json_scalar_type(m, type) && lir_inline_sum_element(row, NULL);
 }
 
-static bool lir_inline_array_single_owner_append(const XrLirModule *m, XrLirType element) {
+static bool lir_inline_array_single_owner(const XrLirModule *m, XrLirType element) {
     return xr_lir_inline_array_ordinal(m, element) && (xr_lir_json_scalar_type(m, element) ||
         (xr_lir_class_payload(m, element, NULL) && !xr_lir_class_storage(m, element)));
 }
@@ -93,7 +93,7 @@ XR_FUNC bool xr_lir_inline_array_row_append(const XrLirModule *m, XrLirType elem
         (xr_lir_array_collection_element(m, element) || lir_inline_sum_element(row, m) || xr_lir_nullable_array_row(m, element)));
 }
 XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *m, XrLirType element) {
-    return lir_inline_array_single_owner_append(m, element) || xr_lir_inline_array_row_append(m, element);
+    return lir_inline_array_single_owner(m, element) || xr_lir_inline_array_row_append(m, element);
 }
 XR_FUNC bool xr_lir_inline_array_row_set(const XrLirModule *m, XrLirType element) {
     if (!xr_lir_inline_array_ordinal(m, element)) return false;
@@ -105,7 +105,8 @@ XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *m, XrLirTyp
     XrLirArrayOperation operation) {
     if (operation == XR_LIR_ARRAY_OP_PUSH) return xr_lir_inline_array_push_element(m, element);
     return operation == XR_LIR_ARRAY_OP_SET && xr_lir_inline_array_ordinal(m, element) &&
-        (xr_lir_json_scalar_type(m, element) || xr_lir_array_collection_backing(m, element) ||
+        ((lir_inline_array_single_owner(m, element) && !xr_lir_internal_local_channel_type(m, element)) ||
+            xr_lir_array_collection_backing(m, element) ||
             xr_lir_inline_array_row_set(m, element));
 }
 /* JSON.Path uses an ordinary string | i64 with exactly two payload arms. */
@@ -372,7 +373,7 @@ typedef struct LirArrayCatalogRow {
 
 static uint32_t lir_inline_array_operation_count(const XrLirModule *m, XrLirType element) {
     if (!xr_lir_inline_array_ordinal(m, element)) return 0;
-    return XR_LIR_ARRAY_OP_GET + (uint32_t)lir_inline_array_single_owner_append(m, element) +
+    return XR_LIR_ARRAY_OP_GET + (uint32_t)lir_inline_array_single_owner(m, element) +
         (uint32_t)xr_lir_inline_array_mutation_element(m, element, XR_LIR_ARRAY_OP_SET);
 }
 
@@ -526,7 +527,7 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
             while (used[next]) ++next;
             used[next] = 1;
             XrLirArrayOperation operation = local_operations[op];
-            if (operation == XR_LIR_ARRAY_OP_PUSH && !lir_inline_array_single_owner_append(m, element))
+            if (operation == XR_LIR_ARRAY_OP_PUSH && !lir_inline_array_single_owner(m, element))
                 operation = XR_LIR_ARRAY_OP_SET;
             lir_array_catalog_signature(m, &parts[row], &entries[count + row], next, element, operation, false);
         }

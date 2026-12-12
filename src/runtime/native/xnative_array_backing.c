@@ -721,7 +721,11 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace binding
     XrtValuePlanSpec shape;
     XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
     if (status != XRT_MANAGED_OK) return status;
-    if (!array_inline_collection_row(&shape) || !array_inline_collection_row_valid(&shape, &item))
+    if (shape.kind == XRT_VALUE_CLASS) {
+        const XrtValuePlan *expected = layout->code.context;
+        if (shape.class_storage || xrt_value_plan_has_local_channel(expected) ||
+            !xrt_class_backing_assignable(item, expected)) return XRT_MANAGED_ARGUMENT;
+    } else if (!array_inline_collection_row(&shape) || !array_inline_collection_row_valid(&shape, &item))
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, binding.frame, temporary, ops, (InlineArrayEdit){.layout=layout,
         .row=&item, .row_owner=item, .setting=true, .nested=true, .index=index});

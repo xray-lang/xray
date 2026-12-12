@@ -1702,6 +1702,35 @@ static void test_spill_late_predecessor(void) {
 }
 
 
+static void test_borrowed_class_array_channel_admission(void) {
+    const size_t offset = 0;
+    const XrtValueImageSlot field = {.type=1,.name_length=4};
+    const size_t size = sizeof(XrtManagedHeader *), align = _Alignof(XrtManagedHeader *);
+    XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_SENDER_I64,.size=size,.alignment=align,.owned_count=1},
+        {.kind=XRT_VALUE_RECORD,.size=size,.alignment=align,.owned_count=1,.field_count=1},
+        {.kind=XRT_VALUE_CLASS,.size=size,.alignment=align,.owned_count=1,.element=2},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=size,.alignment=align,.owned_count=1,.element=3},
+    };
+    XrtValueImage image = {.types=types,.type_count=4,.slots=&field,.slot_count=1,
+        .names="send",.name_bytes=4,.owned_offsets=&offset,.owned_count=1};
+    const struct XrRbcValueCode *codes[] = {NULL};
+    uint32_t code[1];
+    emit(code, 0, XR_RBC_RET0, 0, 0, 0);
+    const XrRbcFunction function = {.code=code,.code_count=1,.register_count=1};
+    const XrRbcModule module = {.functions=&function,.function_count=1,
+        .borrowed_value_codes=codes,.borrowed_value_code_count=1,.borrowed_value_image=&image};
+    XrtLocationOwner *locations = NULL;
+    CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK);
+    CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_OK);
+    // A local endpoint is valid in a record, but must never escape through a class.
+    types[0].kind = XRT_VALUE_SENDER_ARRAY_U8;
+    CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_INVALID);
+    image.type_count = 2;
+    CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_OK);
+    xrt_locations_release(locations);
+}
+
 static void test_module_capabilities(void) {
     XrtValueImageType type = {.kind=XRT_VALUE_I64, .size=8, .alignment=8};
     XrtValueImage values = {.types=&type, .type_count=1};
@@ -1792,6 +1821,7 @@ int main(int argc, char **argv) {
     test_raw_aggregate_types();
     test_raw_nullable_boundaries();
     test_raw_fixed_aggregate_execution();
+    test_borrowed_class_array_channel_admission();
     test_module_capabilities();
     test_float_constant_comparison();
     test_immediates();
