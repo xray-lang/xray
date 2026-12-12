@@ -704,6 +704,8 @@ static void exported_requirement_proof(const XrXirSourceRequest *request) {
     text_physical_zero();
 }
 
+#include "xir_layout_input_cases.h"
+
 int main(int argc,char **argv) {
     CHECK(argc==1 || (argc==2 && !strcmp(argv[1],"--facts")));
     XrXirSourceResult absent = {0}; XrXirSourceDiagnostic diagnostic = {0};
@@ -780,6 +782,7 @@ int main(int argc,char **argv) {
         class_method_index_evaluation(&memory_request);
         timeout_checked(&memory_request);
         exported_requirement_proof(&memory_request);
+        text_layout_reads(&memory_request);
     }
     CHECK(xr_test_rmdir(directory) == 0);
     puts("Entry bytes: fixed bindings/ranges, disk shadow, absent entry, producer death and failures passed");

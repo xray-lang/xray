@@ -97,21 +97,24 @@ static XrXirStatus layout_path_capacity(const LayoutInputRequest *request,
                 XrXirStatus controlled=layout_control_poll(request->control);
                 if (controlled!=XR_XIR_OK) return controlled;
             }
-            LayoutInputSlot slot;
-            status=layout_read_slot(request,head,function,id,&slot);
-            if (status!=XR_XIR_OK) return status;
-            if (slot.place!=XR_XIR_PLACE_FIELD && slot.place!=XR_XIR_PLACE_INDEX) {
-                cell_root=slot.place==XR_XIR_PLACE_CELL;
+            if (id<head->parameter_count) {
+                if (!head->parameters) return XR_XIR_BAD_STRUCTURE;
                 break;
             }
-
-            if (depth==head->instruction_count) return XR_XIR_BAD_VALUE;
-            ++depth;
+            /* Classify the projection and read its parent from the same
+             * scratch instruction. Only the ID crosses the next read. */
             XrXirInstruction parent_storage;const XrXirInstruction *parent=NULL;
             status=request->input->instruction(request->context,request->input->owner,
                 function,id-head->parameter_count,&parent_storage,&parent);
             if (status!=XR_XIR_OK) return status;
             if (!parent) return XR_XIR_BAD_STRUCTURE;
+            XrXirPlaceKind place=xr_xir_place_op_kind(parent->op);
+            if (place!=XR_XIR_PLACE_FIELD && place!=XR_XIR_PLACE_INDEX) {
+                cell_root=place==XR_XIR_PLACE_CELL;
+                break;
+            }
+            if (depth==head->instruction_count) return XR_XIR_BAD_VALUE;
+            ++depth;
             id=parent->args[0];
         }
         /* A direct Cell uses the same implicit selector as a nested place. */
