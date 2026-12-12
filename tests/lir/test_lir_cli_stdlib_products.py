@@ -27,6 +27,9 @@ def main():
             "csv_quoted_empty_field": None,
             "mem_fence_shared_core": b"7\n42\n41\nfenced\n",
             "simd_top_level_shared_vectors": b"OK simd top-level shared vectors\n",
+            "ws_close_code_fastpath_direct": b"false\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\n",
+            "ws_connect_options_type_surface": None,
+            "ws_registered_close_payload": None,
         },
         "temp": {"io_path_result_shared_core": b"true\n" * 14},
     }[sys.argv[3]]

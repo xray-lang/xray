@@ -522,9 +522,10 @@ export fn parseUrl(url: string) -> WsUrl? {
 }
 
 export fn isValidCloseCode(code: i64) -> bool {
-    return code == 1000 || code == 1001 || code == 1002 || code == 1003 ||
-        code == 1007 || code == 1008 || code == 1009 || code == 1010 ||
-        code == 1011 || (code >= 3000 && code <= 4999)
+    // IANA WebSocket Close Code Number Registry. 1004–1006 and 1015
+    // are never sent on the wire. 1012–1014 are registered server statuses.
+    return (code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1014) ||
+        (code >= 3000 && code <= 4999)
 }
 
 export fn parseClosePayload(payload: Array<u8>) -> ClosePayload? {
