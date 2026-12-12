@@ -80,9 +80,13 @@ static bool source_match_normalize_arms(SourceContext *ctx, AstNode *node, XrXir
     SourceMatchPattern **rows=source_alloc(ctx,total,sizeof(*rows));
     if (!rows) return false;
     uint32_t row_count=0; bool complete=false;
+    bool explicit_variants=xr_xir_type_is_enum(&ctx->types,type);
     for (uint32_t i=0;i<count;++i) {
         MatchArmNode *arm=&match->arms[i]->as.match_arm; AstNode *root=arm->pattern;
-        if (complete) return source_fail(ctx,root,XR_XIR_BAD_STRUCTURE,"unreachable match arm is not admitted");
+        /* A trailing default after named variants is still an ordinary arm.
+         * Keep its body in the checked control flow, including moves and effects. */
+        if (complete && !(explicit_variants && i+1==count && !arm->guard && root->type==AST_PATTERN_WILDCARD))
+            return source_fail(ctx,root,XR_XIR_BAD_STRUCTURE,"unreachable match arm is not admitted");
         XrHirBodyScope previous_scope={0};if(!source_hir_scope_enter(ctx,match->arms[i],&previous_scope))return false;
         arms[i].typed_scope=ctx->bodies[ctx->function].typed_scope;
         for (uint32_t j=0;j<arms[i].count;++j) {
@@ -93,7 +97,11 @@ static bool source_match_normalize_arms(SourceContext *ctx, AstNode *node, XrXir
                 if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
                 if (p->index!=j+1) return source_fail(ctx,pattern,XR_XIR_BAD_TYPE,"alternative is missing a common binding");
             }
-            if (!arm->guard) rows[row_count++]=&arms[i].patterns[j];
+            if (!arm->guard) {
+                SourceMatchPattern *row=&arms[i].patterns[j];
+                if (!row->selection.owner) explicit_variants=false;
+                rows[row_count++]=row;
+            }
         }
         if (!arm->guard && !source_pattern_coverage(ctx,(SourcePatternMatrix){&type,rows,1,row_count},0,&complete)) return false;
         source_hir_scope_leave(ctx,previous_scope);

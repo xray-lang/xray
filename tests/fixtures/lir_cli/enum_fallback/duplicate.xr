@@ -1,0 +1,2 @@
+enum E { A, B }
+print(match (E.A) { _ => 1, _ => 0 })

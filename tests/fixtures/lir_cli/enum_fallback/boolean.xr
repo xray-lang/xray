@@ -1,0 +1,1 @@
+print(match (true) { true => 1, false => 2, _ => 0 })

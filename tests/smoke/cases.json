@@ -141,13 +141,9 @@
       "id": "demos/03-oop/structs_and_interfaces.xr",
       "path": "demos/03-oop/structs_and_interfaces.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/03-oop/structs_and_interfaces.xr:79:9: error: unreachable match arm is not admitted"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/structs_and_interfaces.txt"
     },
     {
       "id": "demos/04-functional/functional.xr",
@@ -845,13 +841,9 @@
       "id": "native:demos/03-oop/structs_and_interfaces.xr",
       "path": "demos/03-oop/structs_and_interfaces.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/03-oop/structs_and_interfaces.xr:79:9: error: unreachable match arm is not admitted"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/structs_and_interfaces.txt"
     },
     {
       "id": "native:demos/06-networking/http_server.xr",

@@ -1,0 +1,43 @@
+{
+  "variants": {
+    "exit": 0,
+    "stdout": "known\nknown\nerror\nempty\nhello\nfallback\n",
+    "stderr": ""
+  },
+  "duplicate": {
+    "source_error": ":2:29: error: unreachable match arm is not admitted"
+  },
+  "guard": {
+    "source_error": ":2:41: error: unreachable match arm is not admitted"
+  },
+  "binding": {
+    "source_error": ":2:33: error: unreachable match arm is not admitted"
+  },
+  "variant": {
+    "source_error": ":2:41: error: unreachable match arm is not admitted"
+  },
+  "alternative": {
+    "source_error": ":2:0: error: unreachable match arm is not admitted"
+  },
+  "extra": {
+    "source_error": ":2:41: error: unreachable match arm is not admitted"
+  },
+  "tuple": {
+    "source_error": ":2:59: error: unreachable match arm is not admitted"
+  },
+  "boolean": {
+    "source_error": ":1:45: error: unreachable match arm is not admitted"
+  },
+  "name": {
+    "source_error": ":2:46: error: name is not an initialized value"
+  },
+  "type": {
+    "source_error": ":2:46: error: match arms need the same admitted type"
+  },
+  "effect": {
+    "source_error": ":7:11: error: GO target requires the current instance root execution"
+  },
+  "consumed": {
+    "source_error": ":2:4: error: constructed XIR failed checking at function 1 block 5 instruction 18 (status 4)"
+  }
+}

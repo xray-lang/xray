@@ -1,0 +1,9 @@
+a = (3.0, 4.0), length = 5.0
+b = (1.0, 2.0)
+a + b = (4.0, 6.0)
+Circle(r=5.0) -> area = 78.53975
+Rect(3.0x4.0) -> area = 12.0
+Color.Red: name=Red, ordinal=0
+Color.Green: ordinal=1
+NotFound ordinal = 1
+Not Found
