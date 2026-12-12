@@ -259,5 +259,19 @@
   },
   "interface_array_virtual_receiver": {
     "source_error": ":6:14: error: interface array requires closed class and interface declarations"
+  },
+  "interface_array_private_display": {
+    "source_error": ":5:1: error: value has no admitted builtin display"
+  },
+  "interface_array_private_match": {
+    "source_error": ":5:0: error: interface value does not expose a variant"
+  },
+  "interface_array_conflicting_set": {
+    "source_error": ":6:14: error: interface arrays require the same closed witness set"
+  },
+  "interface_array_references": {
+    "exit": 0,
+    "stdout": "6\n6\n2\n6\n2\n6\n",
+    "stderr": ""
   }
 }

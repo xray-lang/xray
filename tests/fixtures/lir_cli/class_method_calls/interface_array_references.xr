@@ -1,0 +1,23 @@
+interface Reporter { emit() }
+class Reading implements Reporter {
+    amount: i64
+    init(n: i64) { this.amount = n }
+    emit() { print(this.amount) }
+}
+class Marker implements Reporter {
+    init() {}
+    emit() { print(2) }
+}
+
+fn exercise() {
+    var original = Reading(3)
+    var values = [original, Marker()]
+    const snapshot = values
+    const first = values[0]
+    values.push(first)
+    original.amount = 6
+    first.emit()
+    for (v in snapshot) { v.emit() }
+    for (v in values) { v.emit() }
+}
+exercise()
