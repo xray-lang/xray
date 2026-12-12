@@ -123,7 +123,7 @@ typedef struct LirC {
     uint8_t *owner_local;
     XrLirSource source;
     uint32_t location_count, location_cursor;
-    bool runtime, runtime_header, f64, f32_widen, state, arrays, views, displays, tuple_displays, json_displays, maps, sets, i64_refs;
+    bool runtime, runtime_header, f64, f32, f32_arithmetic, state, arrays, views, displays, tuple_displays, json_displays, maps, sets, i64_refs;
     bool string_values, inline_values, callables, guarded_predicate, cells, binding_forwarding;
     bool host_path_pair, host_text_result, host_directory, json_host_result;
     XrLirStateLayout state_layout;
@@ -474,6 +474,7 @@ static bool c_scalar(LirC *c, XrLirType type) {
     if (!c_type(c, type))
         c_error(c, XR_LIR_C_UNSUPPORTED, "C backend requires integer, bool, unit, f64 transport or data pointer types");
     c->f64 |= type == XR_LIR_F64;
+    c->f32 |= type == XR_LIR_F32;
     c->string_values |= type == XR_LIR_STRING || type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF;
     c->state |= type == XR_LIR_STATE || type == XR_LIR_STATE_REF;
     c->arrays |= type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF;
@@ -966,14 +967,14 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             break;
         case XR_LIR_FNEG:
-            if (v->type != XR_LIR_F64)
-                c_error(c, XR_LIR_C_UNSUPPORTED, "floating negation requires f64");
+            if (v->type == XR_LIR_F32)
+                c->f32_arithmetic = true;
+            else if (v->type != XR_LIR_F64)
+                c_error(c, XR_LIR_C_UNSUPPORTED, "floating negation requires f32 or f64");
             break;
         case XR_LIR_FCAST:
             if (v->type != XR_LIR_F64 || c_value_type(c, v->operands[0]) != XR_LIR_F32)
                 c_error(c, XR_LIR_C_UNSUPPORTED, "operation has no admitted portable C implementation");
-            else
-                c->f32_widen = true;
             break;
         case XR_LIR_ITOF: case XR_LIR_FTOI: {
             bool to_float = v->op == XR_LIR_ITOF;
@@ -996,10 +997,12 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         case XR_LIR_FADD: case XR_LIR_FSUB: case XR_LIR_FMUL: case XR_LIR_FDIV:
         case XR_LIR_FCMP:
-            if (c_value_type(c,v->operands[0]) != XR_LIR_F64 ||
+            if (v->type == XR_LIR_F32)
+                c->f32_arithmetic = true;
+            else if (c_value_type(c,v->operands[0]) != XR_LIR_F64 ||
                 c_value_type(c,v->operands[1]) != XR_LIR_F64)
-                c_error(c,XR_LIR_C_UNSUPPORTED,"floating operation requires f64 operands");
-            else if (!c->export_symbol)
+                c_error(c,XR_LIR_C_UNSUPPORTED,"floating comparison requires f64 operands");
+            if (!c->export_symbol)
                 c->runtime = true;
             break;
         case XR_LIR_HOST_ONCE_GATE:
@@ -1706,9 +1709,9 @@ static void c_shift(LirC *c, const XrLirInstructionView *v) {
 }
 
 static void c_fneg(LirC *c, const XrLirInstructionView *v) {
-    c_format(c, "    v%" PRIu32 " = -", v->result);
+    c_format(c, "    v%" PRIu32 " = %s-", v->result, v->type == XR_LIR_F32 ? "xrl_canonical_f32(" : "");
     c_value(c, v->operands[0]);
-    c_text(c, ";\n");
+    c_text(c, v->type == XR_LIR_F32 ? ");\n" : ";\n");
 }
 static void c_float_operation(LirC *c, const XrLirInstructionView *v) {
     const char *symbol = NULL;
@@ -1726,11 +1729,11 @@ static void c_float_operation(LirC *c, const XrLirInstructionView *v) {
         symbol = v->op == XR_LIR_FADD ? " + " : v->op == XR_LIR_FSUB ? " - " :
             v->op == XR_LIR_FMUL ? " * " : " / ";
     }
-    c_format(c, "    v%" PRIu32 " = ", v->result);
+    c_format(c, "    v%" PRIu32 " = %s", v->result, v->type == XR_LIR_F32 ? "xrl_canonical_f32(" : "");
     c_value(c, v->operands[0]);
     c_text(c, symbol);
     c_value(c, v->operands[1]);
-    c_text(c, ";\n");
+    c_text(c, v->type == XR_LIR_F32 ? ");\n" : ";\n");
 }
 static void c_float_conversion(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_ITOF || v->op == XR_LIR_FCAST) {
@@ -3508,7 +3511,7 @@ static void c_hosted_entry(LirC *c, XrLirType result) {
 /* Compiler target macros belong to the emitted target, not this host.
  * The selected binary64 closure must fail before unsupported C can execute. */
 static void c_preamble(LirC *c) {
-    if (c->f64) {
+    if (c->f64 || c->f32) {
         c_text(c, "#if defined(_M_FP_FAST) || defined(__FAST_MATH__) || "
             "(defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)\n"
             "#error F64_TRANSPORT_REQUIRES_NONFAST_FLOATING_POINT_MODE\n#endif\n"
@@ -3521,9 +3524,20 @@ static void c_preamble(LirC *c) {
             "\"binary64 object size\");\n"
             "_Static_assert(FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MIN_EXP == -1021 "
             "&& DBL_MAX_EXP == 1024, \"binary64 precision\");\n\n");
-        if (c->f32_widen)
+        if (c->f32)
             c_text(c, "_Static_assert(sizeof(float) == 4 && FLT_MANT_DIG == 24 && FLT_MIN_EXP == -125 "
                 "&& FLT_MAX_EXP == 128, \"binary32 precision\");\n\n");
+        if (c->f32_arithmetic)
+            c_text(c, "_Static_assert(FLT_EVAL_METHOD == 0, \"binary32 evaluation\");\n"
+                "static float xrl_canonical_f32(float value) {\n"
+                "    uint32_t bits;\n"
+                "    memcpy(&bits, &value, sizeof(bits));\n"
+                "    if ((bits & UINT32_C(0x7fffffff)) > UINT32_C(0x7f800000)) {\n"
+                "        bits = UINT32_C(0x7fc00000);\n"
+                "        memcpy(&value, &bits, sizeof(value));\n"
+                "    }\n"
+                "    return value;\n"
+                "}\n\n");
     } else {
         c_text(c, "#include <stdint.h>\n#include <stddef.h>\n#include <string.h>\n#include <stdio.h>\n\n");
     }

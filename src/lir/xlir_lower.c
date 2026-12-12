@@ -2202,12 +2202,8 @@ static bool lower_narrow_scalar(XrXirType type) {
 static bool lower_unsupported_narrow_arithmetic(XrXirOp op, XrXirType type) {
     return (op == XR_XIR_DIV_INT || op == XR_XIR_REM_INT) && lower_narrow_scalar(type);
 }
-/* f32 reaches a NaN-inclusive comparison only through its exact bits; ordinary
- * float arithmetic and comparison lower as f64, so they stay refused. */
-static bool lower_float_width_operation(XrXirOp op) {
+static bool lower_float_comparison(XrXirOp op) {
     switch (op) {
-    case XR_XIR_ADD_FLOAT: case XR_XIR_SUB_FLOAT: case XR_XIR_MUL_FLOAT:
-    case XR_XIR_DIV_FLOAT: case XR_XIR_NEG_FLOAT:
     case XR_XIR_EQ_FLOAT: case XR_XIR_NE_FLOAT: case XR_XIR_LT_FLOAT:
     case XR_XIR_LE_FLOAT: case XR_XIR_GT_FLOAT: case XR_XIR_GE_FLOAT:
         return true;
@@ -3981,11 +3977,11 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     if (lower_unsupported_narrow_arithmetic(op->op, op->type))
         return lower_unsupported(c, "arithmetic on a narrow scalar");
-    if (lower_float_width_operation(op->op)) {
+    if (lower_float_comparison(op->op)) {
         XrXirType left = xr_xir_operand_type(f, op->args[0]);
-        XrXirType right = op->op == XR_XIR_NEG_FLOAT ? XR_XIR_UNIT : xr_xir_operand_type(f, op->args[1]);
-        if (left == XR_XIR_F32 || right == XR_XIR_F32 || op->type == XR_XIR_F32)
-            return lower_unsupported(c, "float arithmetic on f32");
+        XrXirType right = xr_xir_operand_type(f, op->args[1]);
+        if (left == XR_XIR_F32 || right == XR_XIR_F32)
+            return lower_unsupported(c, "comparison on f32");
     }
     const XrXirTypeNode *view = xr_xir_type_node(c->source->types, op->type);
     if (view && (view->kind == XR_XIR_TYPE_SLICE || view->kind == XR_XIR_TYPE_MUT_SLICE))

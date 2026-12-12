@@ -607,7 +607,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (s->state[v.b] != RBC_BITS || !rbc_bits_destination(s, v.a) || !rbc_bits_destination(s, v.a + 1u))
                 return false;
             s->state[v.a] = s->state[v.a + 1u] = RBC_BITS; break;
-        case XR_RBC_NEG: case XR_RBC_FNEG:
+        case XR_RBC_NEG: case XR_RBC_FNEG: case XR_RBC_F32_NEG:
         case XR_RBC_ADDI: case XR_RBC_SUBI: case XR_RBC_MULI: case XR_RBC_REMI:
         case XR_RBC_FLEK: case XR_RBC_ZEXT: case XR_RBC_SEXT:
             if (s->state[v.b] != RBC_BITS || !rbc_bits_destination(s, v.a)) return false;
@@ -620,6 +620,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             s->state[v.a] = RBC_BITS; break;
         case XR_RBC_ADD: case XR_RBC_SUB: case XR_RBC_MUL: case XR_RBC_DIV: case XR_RBC_REM:
         case XR_RBC_FADD: case XR_RBC_FSUB: case XR_RBC_FMUL: case XR_RBC_FDIV:
+        case XR_RBC_F32_ADD: case XR_RBC_F32_SUB: case XR_RBC_F32_MUL: case XR_RBC_F32_DIV:
         case XR_RBC_FEQ: case XR_RBC_FNE: case XR_RBC_FLT: case XR_RBC_FLE: case XR_RBC_FGT: case XR_RBC_FGE:
         case XR_RBC_AND: case XR_RBC_OR: case XR_RBC_XOR: case XR_RBC_SHL: case XR_RBC_SHR: case XR_RBC_USHR:
             if (s->state[v.b] != RBC_BITS || s->state[v.c] != RBC_BITS || !rbc_bits_destination(s, v.a)) return false;

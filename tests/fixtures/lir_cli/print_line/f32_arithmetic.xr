@@ -1,0 +1,23 @@
+fn combine(a: f32, b: f32, c: f32) -> f32 { return a * b + c }
+fn separate(a: f32, b: f32, c: f32) -> f32 {
+    var product = a * b
+    return product + c
+}
+fn show(a: f32, b: f32) {
+    print(a + b, a - b, a * b, a / b, -b)
+}
+fn update(a: f32, b: f32) -> f32 {
+    var v = a
+    v += b
+    v *= b
+    v -= a
+    v /= b
+    return v
+}
+show(1.0, -0.0)
+show(0.0, 0.0)
+show(0.1, 0.2)
+print(combine(4097.0, 4097.0, -16785408.0))
+print(separate(4097.0, 4097.0, -16785408.0))
+print(separate(1e-45, 2.0, -1e-45))
+print(update(2.0, 4.0))

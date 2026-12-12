@@ -609,6 +609,7 @@ static void test_f32_widening(void) {
 
 static void test_f64_family(void) {
     const XrRbcOp arithmetic[]={XR_RBC_FADD,XR_RBC_FSUB,XR_RBC_FMUL,XR_RBC_FDIV};
+    const XrRbcOp arithmetic32[]={XR_RBC_F32_ADD,XR_RBC_F32_SUB,XR_RBC_F32_MUL,XR_RBC_F32_DIV};
     const XrRbcOp comparisons[]={XR_RBC_FEQ,XR_RBC_FNE,XR_RBC_FLT,XR_RBC_FLE,XR_RBC_FGT,XR_RBC_FGE};
     const int modes[]={FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO};
     fenv_t original;CHECK(fegetenv(&original)==0);
@@ -649,20 +650,23 @@ static void test_f64_family(void) {
 #else
 #define RUNTIME_FLOAT_ENV() (fegetround()==FE_TONEAREST)
 #endif
-    unsigned raw_rows=0;
+    unsigned raw_rows=0,raw_rows32=0;
     for(unsigned i=0;i<sizeof(float_arithmetic_witnesses)/sizeof(*float_arithmetic_witnesses);++i) {
-        if(float_arithmetic_witnesses[i].width!=64)continue;
+        bool single=float_arithmetic_witnesses[i].width==32;
+        const XrRbcOp *ops=single?arithmetic32:arithmetic;
         uint64_t args[]={float_arithmetic_witnesses[i].left,float_arithmetic_witnesses[i].right};
         for(unsigned destination=0;destination<3;++destination) {
-            uint32_t code[2];emit(code,0,arithmetic[float_arithmetic_witnesses[i].operation],destination,0,1);
+            uint32_t code[2];emit(code,0,ops[float_arithmetic_witnesses[i].operation],destination,0,1);
             emit(code,1,XR_RBC_RET,destination,0,0);
             XrRbcFunction f={.code=code,.code_count=2,.register_count=3,.parameter_count=2};
-            CHECK(float_runtime_equal(run_function(f,args,2),float_arithmetic_witnesses[i].expected));
+            uint64_t actual=run_function(f,args,2);
+            CHECK(single?actual==float_arithmetic_witnesses[i].expected:
+                float_runtime_equal(actual,float_arithmetic_witnesses[i].expected));
             CHECK(RUNTIME_FLOAT_ENV());
         }
-        ++raw_rows;
+        if(single)++raw_rows32;else ++raw_rows;
     }
-    CHECK(raw_rows==3216);
+    CHECK(raw_rows==3216 && raw_rows32==3216);
     for(unsigned a=0;a<26;++a)for(unsigned b=0;b<26;++b)for(unsigned p=0;p<6;++p) {
         uint64_t args[]={float_order_witnesses[a].bits,float_order_witnesses[b].bits};
         for(unsigned destination=0;destination<3;++destination) {
@@ -696,6 +700,7 @@ static void test_f64_family(void) {
 
 static void test_float_kinds_and_spills(void) {
     const XrRbcOp ops[]={XR_RBC_FADD,XR_RBC_FSUB,XR_RBC_FMUL,XR_RBC_FDIV,
+        XR_RBC_F32_ADD,XR_RBC_F32_SUB,XR_RBC_F32_MUL,XR_RBC_F32_DIV,
         XR_RBC_FEQ,XR_RBC_FNE,XR_RBC_FLT,XR_RBC_FLE,XR_RBC_FGT,XR_RBC_FGE};
     uint32_t code[4],root=XR_RBC_RET0;emit(code,1,XR_RBC_RET,2,0,0);
     XrRbcRegisterKind kinds[]={XR_RBC_BITS,XR_RBC_BITS,XR_RBC_BITS};
@@ -703,7 +708,7 @@ static void test_float_kinds_and_spills(void) {
         {.code=code,.code_count=2,.register_count=3,.parameter_count=2,
          .register_kinds=kinds,.register_kind_count=3}};
     XrRbcModule module={.functions=functions,.function_count=2};
-    for(unsigned op=0;op<10;++op) {
+    for(unsigned op=0;op<sizeof(ops)/sizeof(*ops);++op) {
         emit(code,0,ops[op],2,0,1);
         for(unsigned position=0;position<3;++position) {
             for(unsigned kind=XR_RBC_STRING;kind<=XR_RBC_STRING_CELL;++kind) {

@@ -188,7 +188,12 @@
     X(SCOPE_CAPTURE_DRAINED, A) \
     X(SCOPE_CAPTURE_OPEN, AB) \
     X(SCOPE_PROPAGATE_PENDING, NONE) \
-    X(F32_TO_F64, AB)
+    X(F32_TO_F64, AB)                                                                              \
+    X(F32_NEG, AB)                                                                                 \
+    X(F32_ADD, ABC)                                                                                \
+    X(F32_SUB, ABC)                                                                                \
+    X(F32_MUL, ABC)                                                                                \
+    X(F32_DIV, ABC)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,

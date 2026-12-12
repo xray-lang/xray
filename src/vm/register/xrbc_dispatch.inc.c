@@ -271,10 +271,31 @@ XR_RBC_CASE(FGE) {
     XR_RBC_FLOAT_COMPARE_TAIL();
 }
 XR_RBC_CASE(F32_TO_F64) {
-    uint32_t bits = (uint32_t)XR_RBC_REG(XR_RBC_B());
-    float source;
-    memcpy(&source, &bits, sizeof(source));
-    XR_RBC_REG(XR_RBC_A()) = xr_rbc_float_bits((double)source);
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_float_bits((double)xr_rbc_f32(XR_RBC_REG(XR_RBC_B())));
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(F32_NEG) {
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32_bits(-xr_rbc_f32(XR_RBC_REG(XR_RBC_B())));
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(F32_ADD) {
+    float left = xr_rbc_f32(XR_RBC_REG(XR_RBC_B())), right = xr_rbc_f32(XR_RBC_REG(XR_RBC_C()));
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32_bits(left + right);
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(F32_SUB) {
+    float left = xr_rbc_f32(XR_RBC_REG(XR_RBC_B())), right = xr_rbc_f32(XR_RBC_REG(XR_RBC_C()));
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32_bits(left - right);
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(F32_MUL) {
+    float left = xr_rbc_f32(XR_RBC_REG(XR_RBC_B())), right = xr_rbc_f32(XR_RBC_REG(XR_RBC_C()));
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32_bits(left * right);
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(F32_DIV) {
+    float left = xr_rbc_f32(XR_RBC_REG(XR_RBC_B())), right = xr_rbc_f32(XR_RBC_REG(XR_RBC_C()));
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32_bits(left / right);
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(ITOF) {

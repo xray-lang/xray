@@ -518,6 +518,71 @@ int main(void) {
                         'objects': [{'path': str(obj), 'sha256': digest(obj)} for obj in objects]})
 
 
+def _f32_arithmetic_cases(args, root, results):
+    tests = Path(__file__).resolve().parents[1]
+    vectors = (tests / 'vm/f32_arithmetic_vectors.def').read_text(encoding='ascii')
+    rational = (tests / 'unit/xir/xir_float_arithmetic_vectors.def').read_text(encoding='ascii')
+    rows = [line for line in rational.splitlines() if line.startswith('XIR_FLOAT_ARITHMETIC(32,')]
+    assert len(rows) == 3216
+    for mode in ('before', 'after'):
+        work = root / ('f32-arithmetic-' + mode)
+        work.mkdir()
+        generated = work / 'generated.c'
+        producer = run([args.driver, 'f32-arithmetic', mode, generated], work)
+        assert not producer['stderrHex']
+        (work / 'vectors.def').write_text(vectors + '\n' + '\n'.join(rows) + '\n', encoding='ascii')
+        (work / 'gateway.c').write_text(r'''
+#include "generated.c"
+float arithmetic(int op, float left, float right) {
+    switch (op) {
+    case 0: return xrl_f2(left);
+    case 1: return xrl_f3(left, right);
+    case 2: return xrl_f4(left, right);
+    case 3: return xrl_f5(left, right);
+    default: return xrl_f6(left, right);
+    }
+}
+''', encoding='ascii')
+        (work / 'adapter.c').write_text(r'''
+#include <fenv.h>
+#include <stdint.h>
+#include <string.h>
+extern float arithmetic(int, float, float);
+enum { NEG, ADD, SUB, MUL, DIV, XR_XIR_FLOAT_ADD = ADD, XR_XIR_FLOAT_SUBTRACT = SUB,
+       XR_XIR_FLOAT_MULTIPLY = MUL, XR_XIR_FLOAT_DIVIDE = DIV };
+static const struct { int op; uint32_t left, right, expected; } cases[] = {
+#define XR_F32(op, a, b, result) {op, UINT32_C(0x##a), UINT32_C(0x##b), UINT32_C(0x##result)},
+#define XIR_FLOAT_ARITHMETIC(width, op, a, b, result) {op, (uint32_t)a, (uint32_t)b, (uint32_t)result},
+#include "vectors.def"
+#undef XIR_FLOAT_ARITHMETIC
+#undef XR_F32
+};
+int main(void) {
+    if (fegetround() != FE_TONEAREST) return 1;
+    for (size_t n = 0; n < sizeof(cases) / sizeof(*cases); ++n) {
+        float left, right;
+        uint32_t actual;
+        memcpy(&left, &cases[n].left, sizeof(left));
+        memcpy(&right, &cases[n].right, sizeof(right));
+        float result = arithmetic(cases[n].op, left, right);
+        memcpy(&actual, &result, sizeof(actual));
+        if (actual != cases[n].expected || fegetround() != FE_TONEAREST) return 2;
+    }
+    return 0;
+}
+''', encoding='ascii')
+        flags, objects, compiles, link, executable = _fneg_commands(args, work, True, 'strict')
+        compiled = [run(command, work) for command in compiles]
+        linked = run(link, work)
+        native = run([executable], work)
+        assert not native['stdoutHex'] and not native['stderrHex']
+        controls = _fneg_controls(args, flags, generated, work)
+        results.append({'case': 'f32-arithmetic', 'mode': mode, 'producer': producer, 'compiles': compiled,
+                        'link': linked, 'generatedSHA256': digest(generated), 'native': native,
+                        'controls': controls, 'rationalCases': len(rows),
+                        'objects': [{'path': str(obj), 'sha256': digest(obj)} for obj in objects]})
+
+
 def _map_literal_cases(args, root, results):
     for case, expected in [('map-literal', b'42'), ('map-literal-empty', b'0'),
                            ('map-literal-duplicate', None), ('map-bool-vectors', b'2'), ('map-f64-vectors', b'2')]:
@@ -673,6 +738,7 @@ def main():
     _f64_cases(args, root, results)
     _fneg_cases(args, root, results)
     _widen_cases(args, root, results)
+    _f32_arithmetic_cases(args, root, results)
     _map_literal_cases(args, root, results)
     complete_native_artifacts(root)
     print('Typed carriers and explicit target frontiers passed across separate native TUs', flush=True)

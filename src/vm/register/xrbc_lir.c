@@ -841,8 +841,9 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         return true;
     case XR_LIR_FNEG: case XR_LIR_FCAST: {
         XrLirType source = XR_LIR_TYPE_INVALID;
-        XrLirType expected = i->op == XR_LIR_FCAST ? XR_LIR_F32 : XR_LIR_F64;
-        return i->type == XR_LIR_F64 && i->operand_count == 1 &&
+        XrLirType expected = i->op == XR_LIR_FCAST ? XR_LIR_F32 : i->type;
+        return (i->type == XR_LIR_F64 || (i->op == XR_LIR_FNEG && i->type == XR_LIR_F32)) &&
+            i->operand_count == 1 &&
             xr_lir_value_type(input, (XrLirValue){input, function.id, i->operands[0]},
                 &source) == XR_LIR_OK && source == expected;
     }
@@ -857,11 +858,12 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     }
     case XR_LIR_FADD: case XR_LIR_FSUB: case XR_LIR_FMUL: case XR_LIR_FDIV: case XR_LIR_FCMP: {
         XrLirType left=XR_LIR_TYPE_INVALID,right=XR_LIR_TYPE_INVALID;
-        XrLirType result_type = i->op == XR_LIR_FCMP ? XR_LIR_I1 : XR_LIR_F64;
-        return i->operand_count==2 && i->type==result_type &&
+        XrLirType width = i->op == XR_LIR_FCMP ? XR_LIR_F64 : i->type;
+        return i->operand_count==2 && (width==XR_LIR_F64 || width==XR_LIR_F32) &&
+            (i->op!=XR_LIR_FCMP || i->type==XR_LIR_I1) &&
             xr_lir_value_type(input,(XrLirValue){input,function.id,i->operands[0]},&left)==XR_LIR_OK &&
             xr_lir_value_type(input,(XrLirValue){input,function.id,i->operands[1]},&right)==XR_LIR_OK &&
-            left==XR_LIR_F64 && right==XR_LIR_F64;
+            left==width && right==width;
     }
     default: return false;
     }
@@ -1979,11 +1981,11 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         case XR_LIR_DIV: op = XR_RBC_DIV; break;
         case XR_LIR_REM: op = XR_RBC_REM; break;
         case XR_LIR_NEG: op = XR_RBC_NEG; break;
-        case XR_LIR_FNEG: op = XR_RBC_FNEG; break;
-        case XR_LIR_FADD: op = XR_RBC_FADD; break;
-        case XR_LIR_FSUB: op = XR_RBC_FSUB; break;
-        case XR_LIR_FMUL: op = XR_RBC_FMUL; break;
-        case XR_LIR_FDIV: op = XR_RBC_FDIV; break;
+        case XR_LIR_FNEG: op = i->type == XR_LIR_F32 ? XR_RBC_F32_NEG : XR_RBC_FNEG; break;
+        case XR_LIR_FADD: op = i->type == XR_LIR_F32 ? XR_RBC_F32_ADD : XR_RBC_FADD; break;
+        case XR_LIR_FSUB: op = i->type == XR_LIR_F32 ? XR_RBC_F32_SUB : XR_RBC_FSUB; break;
+        case XR_LIR_FMUL: op = i->type == XR_LIR_F32 ? XR_RBC_F32_MUL : XR_RBC_FMUL; break;
+        case XR_LIR_FDIV: op = i->type == XR_LIR_F32 ? XR_RBC_F32_DIV : XR_RBC_FDIV; break;
         default: return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED, "unsupported operation");
         }
         bool wraps = i->op == XR_LIR_ADD || i->op == XR_LIR_SUB || i->op == XR_LIR_MUL ||
