@@ -1,0 +1,15 @@
+// Exercise the internal wire exchange over a loopback connection. The
+// public HTTPS entry, including ALPN, runs in the static TLS product gate.
+fn receive(method: string, body: Array<u8>) {
+    const conn = try! net.dial("127.0.0.1", peerPort)
+    net.setDeadline(conn, time.monotonic() + 15000)
+    const target = try! _parseTarget("https://127.0.0.1:" + peerPort.toString() + "/test")
+    const names: Array<string> = ["x-client"]
+    const values: Array<string> = ["probe"]
+    const response = try! _exchange(conn, target, method, names, values, body)
+    net.close(conn)
+    assert(response[0] == 200)
+    assert(len(response[3]) == 32767)
+    assert(response[3][0] == 81 && response[3][1] == 0 && response[3][2] == 255)
+    print("ok")
+}

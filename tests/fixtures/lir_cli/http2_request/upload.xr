@@ -1,0 +1,9 @@
+// One byte beyond both initial HTTP/2 flow-control windows.
+fn uploadBody() -> Array<u8> {
+    var upload = Array<u8>(65536)
+    upload[0] = 65
+    upload[65535] = 255
+    return upload
+}
+
+receive("POST", uploadBody())

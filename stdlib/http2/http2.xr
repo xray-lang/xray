@@ -1207,7 +1207,10 @@ final class Exchange {
     peerSettings: Settings
     decoder: HpackDecoder
     encoder: HpackEncoder
-    connWindow: i64
+    // RFC 9113 §5.2.1: the peer grants upload credit, and only our
+    // WINDOW_UPDATE frames replenish the peer's download credit.
+    connSendWindow: i64
+    connRecvWindow: i64
     goawayCode: i64
 
     streamId: i64
@@ -1230,7 +1233,8 @@ final class Exchange {
         this.peerSettings = Settings()
         this.decoder = HpackDecoder()
         this.encoder = HpackEncoder()
-        this.connWindow = DEFAULT_INITIAL_WINDOW_SIZE
+        this.connSendWindow = DEFAULT_INITIAL_WINDOW_SIZE
+        this.connRecvWindow = DEFAULT_INITIAL_WINDOW_SIZE
         this.goawayCode = -1
 
         // Client-initiated streams are odd-numbered; this connection carries
@@ -1338,7 +1342,7 @@ final class Exchange {
         }
         var maxFrame = this.peerSettings.get(SETTINGS_MAX_FRAME_SIZE)
         while (this.bodyPos < total) {
-            var room = this.sendWindow < this.connWindow ? this.sendWindow : this.connWindow
+            var room = this.sendWindow < this.connSendWindow ? this.sendWindow : this.connSendWindow
             if (room <= 0) { return }
             var chunk = total - this.bodyPos
             if (chunk > maxFrame) { chunk = maxFrame }
@@ -1350,7 +1354,7 @@ final class Exchange {
             frame.appendFrom(payload[this.bodyPos:this.bodyPos + chunk])
             this.queue(frame)
             this.sendWindow = this.sendWindow - chunk
-            this.connWindow = this.connWindow - chunk
+            this.connSendWindow = this.connSendWindow - chunk
             this.bodyPos = this.bodyPos + chunk
         }
         this.bodySent = true
@@ -1446,7 +1450,7 @@ final class Exchange {
                 // RFC 7540 Section 6.9.1 counts the whole payload, padding
                 // included, against both windows.
                 this.recvWindow = this.recvWindow - h.length
-                this.connWindow = this.connWindow - h.length
+                this.connRecvWindow = this.connRecvWindow - h.length
                 this.replenish()
             }
             if (h.hasFlag(FLAG_END_STREAM) && h.streamId == this.streamId) {
@@ -1488,10 +1492,10 @@ final class Exchange {
     // sent two WINDOW_UPDATE frames after every DATA frame no matter how
     // small, which is two extra writes per frame.
     replenish() {
-        if (this.connWindow < DEFAULT_INITIAL_WINDOW_SIZE / 2) {
-            var bump = DEFAULT_INITIAL_WINDOW_SIZE - this.connWindow
+        if (this.connRecvWindow < DEFAULT_INITIAL_WINDOW_SIZE / 2) {
+            var bump = DEFAULT_INITIAL_WINDOW_SIZE - this.connRecvWindow
             this.queue(encodeWindowUpdate(0, bump))
-            this.connWindow = this.connWindow + bump
+            this.connRecvWindow = this.connRecvWindow + bump
         }
         if (this.recvWindow < DEFAULT_INITIAL_WINDOW_SIZE / 2 &&
             this.state != StreamState.Closed) {
@@ -1513,11 +1517,11 @@ final class Exchange {
             return
         }
         if (h.streamId == 0) {
-            if (this.connWindow + inc > MAX_WINDOW) {
+            if (this.connSendWindow + inc > MAX_WINDOW) {
                 this.queue(encodeGoaway(this.streamId, FLOW_CONTROL_ERROR))
                 throw Http2Error.FramingError { reason: "connection window overflowed" }
             }
-            this.connWindow = this.connWindow + inc
+            this.connSendWindow = this.connSendWindow + inc
             return
         }
         if (h.streamId == this.streamId) {
