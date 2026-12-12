@@ -484,6 +484,9 @@ set_tests_properties(test_lir_cli_sync_products PROPERTIES LABELS "lir;vm;native
 add_test(NAME test_lir_cli_parallel_batches COMMAND ${XRAY_PYTHON} "${stdlib_products}"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" parallel)
 set_tests_properties(test_lir_cli_parallel_batches PROPERTIES LABELS "lir;vm;native;concurrency" TIMEOUT 90)
+add_test(NAME test_lir_cli_sys_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" sys)
+set_tests_properties(test_lir_cli_sys_products PROPERTIES LABELS "lir;vm;native;stdlib;concurrency" TIMEOUT 90)
 add_test(NAME test_lir_cli_stdlib_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" portable)
 set_tests_properties(test_lir_cli_stdlib_products PROPERTIES LABELS "lir;vm;native;stdlib" TIMEOUT 180)

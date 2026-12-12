@@ -30,6 +30,12 @@ def main():
             "parallel_map_vm_batch": b"256\n1\n128\n256\n6\n6\n16\n",
             "parallel_reduce_vm_batch": b"500500\n32\n",
         },
+        "sys": {
+            "sys_condvar_direct": b"false\ntrue\n",
+            "sys_mutex_direct": b"true\ntrue\ntrue\n",
+            "sys_once_direct": b"1\n",
+            "sys_rwlock_direct": b"true\ntrue\n",
+        },
         "portable": {
             "compress_gzip_members": None,
             "compress_output_limit": None,
