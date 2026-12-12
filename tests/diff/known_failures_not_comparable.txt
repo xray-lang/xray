@@ -172,7 +172,6 @@ tests/diff/cases/semantics/int_wrap/stringbuilder_numeric_shared_core.xr  # erro
 tests/diff/cases/semantics/int_wrap/uint64_divmod_unsigned.xr  # error: usize type is not yet supported by the compiler
 tests/diff/cases/semantics/iter_order/map_set_order.xr  # error: for-in requires an iterator method returning Iterator
 tests/diff/cases/semantics/json/json_decode_type_matrix.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/json/json_decode_typed_fields.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/json/json_derive_decode.xr  # error: class declaration contract is not admitted
 tests/diff/cases/semantics/json/json_derive_struct_encode.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/json/json_encode_boundary.xr  # error: name is not an initialized value
@@ -187,9 +186,6 @@ tests/diff/cases/semantics/modules/cleanup_init_import_once.xr  # error: E0335: 
 tests/diff/cases/semantics/modules/cleanup_init_panic.xr  # error: E0335: imported modules allow only declarations and state initialization; move the statement to the ent
 tests/diff/cases/semantics/modules/cross_module_borrowed_arg_release.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/modules/exported_struct_methods.xr  # error: static constructor cannot have parameters
-tests/diff/cases/semantics/modules/value_struct_arg_alias_import.xr  # error: this fixed array element is not yet supported by the compiler
-tests/diff/cases/semantics/modules/value_struct_arg_without_type_import.xr  # error: this fixed array element is not yet supported by the compiler
-tests/diff/cases/semantics/modules/value_struct_copy_without_type_import.xr  # error: this fixed array element is not yet supported by the compiler
 tests/diff/cases/semantics/modules/xmod_class.xr  # error: method declaration contract is not admitted
 tests/diff/cases/semantics/modules/xmod_dead_net_helper.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/modules/xmod_ptr_offset_imported_const.xr  # error: this function declaration syntax is not yet supported by the compiler
