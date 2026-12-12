@@ -1891,7 +1891,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             goto invalid;
         if (v->op == XR_LIR_GUARDED_UNIT_CALL) {
             if (v->result || v->type != XR_LIR_UNIT || signature.parameter_count) goto invalid;
-        } else if (v->type != XR_LIR_I64 || signature.parameter_count != 1 ||
+        } else if ((v->type != XR_LIR_I64 && v->type != XR_LIR_I1) || signature.parameter_count != 1 ||
             signature.parameters[0].type != XR_LIR_I64 || signature.parameters[0].mode != XR_PARAM_READ ||
             signature.parameters[0].escaping || f->values[v->operands[2] - 1].type != XR_LIR_I64) goto invalid;
         return XR_LIR_OK;

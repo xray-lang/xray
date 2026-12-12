@@ -124,7 +124,7 @@ typedef struct LirC {
     XrLirSource source;
     uint32_t location_count, location_cursor;
     bool runtime, runtime_header, f64, state, arrays, views, displays, tuple_displays, json_displays, maps, sets, i64_refs;
-    bool string_values, inline_values, callables, cells, binding_forwarding;
+    bool string_values, inline_values, callables, guarded_predicate, cells, binding_forwarding;
     bool host_path_pair, host_text_result, host_directory, json_host_result;
     XrLirStateLayout state_layout;
     XrtBillingOwner *value_billing;

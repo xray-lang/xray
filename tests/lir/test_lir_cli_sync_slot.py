@@ -19,7 +19,7 @@ final class _SlotProbe<T: Sendable> implements Sendable {
         this.readers = Atomic<i64>(0)
         this.writer = Atomic<bool>(false)
     }
-    read(body: fn(T) -> i64) -> i64 {
+    read<U>(body: fn(T) -> U) -> U {
         this.readers.fetchAdd(1, Ordering.AcquireRelease)
         defer { this.readers.fetchSub(1, Ordering.AcquireRelease) }
         return body(this.storage.snapshot<T>())
@@ -208,6 +208,7 @@ fn takeEven(v: ref i64) -> bool {
     return true
 }
 fn takeBool() -> bool { return slotProbe.write(takeEven) }
+fn readBool() -> bool { return slotProbe.read((v) => v == 91) }
 fn useLocal(cb: fn(ref i64) -> bool) -> bool {
     var local: i64 = 4
     return cb(ref local)
@@ -239,6 +240,10 @@ export fn tryWorkers() {
     print(direct.withWrite<i64>(takeEven))
     print(direct.snapshot<i64>())
     print(useLocal(takeEven))
+    var observed = go readBool()
+    print(await observed)
+    print(slotProbe.read((v) => v < 0))
+    print(slotProbe.readerCount())
 }
 """)
         source.write_text("import { tryWorkers } from sync\ntryWorkers()\n", encoding="utf-8")
@@ -250,7 +255,7 @@ export fn tryWorkers() {
         vm = run("run", source)
         run("build", "--native", source, "-o", native)
         built = proc.run([native], cwd=work, env=env, timeout=30)
-        expected = b"-1\n41\n48\n44\n44\n89\n-2\n89\ntrue\ntrue\nfalse\n91\ntrue\n3\ntrue\n"
+        expected = b"-1\n41\n48\n44\n44\n89\n-2\n89\ntrue\ntrue\nfalse\n91\ntrue\n3\ntrue\ntrue\nfalse\n0\n"
         assert built.ok and vm.stdout == built.stdout == expected, (vm.stdout, built.stdout, built.stderr)
         assert vm.stderr == built.stderr == b"", (vm.stderr, built.stderr)
 
@@ -258,6 +263,9 @@ export fn tryWorkers() {
         source.write_text("import { unsafeWorker } from sync\nprint(unsafeWorker())\n", encoding="utf-8")
         root_only = b"GO target requires the current instance root execution"
         for body, diagnostic in (
+            ("return slotProbe.read(readGlobal) ? 1 : 0", root_only),
+            ("const cb: fn(i64) -> bool = testZero; return slotProbe.read(cb) ? 1 : 0",
+             b"GO target lacks proof for worker execution"),
             ("return slotProbe.write(changeBool) ? 1 : 0", root_only),
             ("const cb: fn(ref i64) -> bool = isZero; return slotProbe.write(cb) ? 1 : 0",
              b"GO target lacks proof for worker execution"),
@@ -272,6 +280,8 @@ var globalCount: i64 = 0
 fn changeGlobal(v: ref i64) -> i64 { globalCount += 1; v += 1; return v }
 fn changeIfNegative(v: ref i64) -> i64 { if (v < 0) { globalCount += 1 }; return v }
 fn changeBool(v: ref i64) -> bool { if (v < 0) { globalCount += 1 }; return v == 0 }
+fn readGlobal(v: i64) -> bool { globalCount += 1; return v == globalCount }
+fn testZero(v: i64) -> bool { return v == 0 }
 fn isZero(v: ref i64) -> bool { return v == 0 }
 fn tryUnknown() -> i64 { """ + body.encode() + b""" }
 export fn unsafeWorker() -> i64 { var task = go tryUnknown(); return await task }

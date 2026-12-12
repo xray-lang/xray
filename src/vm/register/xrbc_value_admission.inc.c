@@ -1675,7 +1675,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
                 signature->parameters[0].value.kind != XR_RBC_CALLABLE_SCALAR ||
                 signature->parameters[0].value.type != XR_POD_I64 ||
                 signature->parameters[0].mode != XR_PARAM_READ || signature->parameters[0].escaping ||
-                signature->result.kind != XR_RBC_CALLABLE_SCALAR || signature->result.type != XR_POD_I64 ||
+                signature->result.kind != XR_RBC_CALLABLE_SCALAR ||
+                (signature->result.type != XR_POD_I64 && signature->result.type != XR_POD_BOOL) ||
                 !rbc_value_function_access_valid(module, code, function, invocation)) return false;
         }
         return !(signature->flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature->error_type &&

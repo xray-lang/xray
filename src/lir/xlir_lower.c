@@ -133,6 +133,7 @@ typedef struct Lower {
     bool allow_class_calls;
     XrXirType *class_types;
     XrLirType *closure_types;
+    XrLirType guarded_predicate;
     uint8_t **owned_bindings;
     LowerByteLength **byte_lengths;
     LowerOptionalErrorBlock **optional_errors;
@@ -2929,21 +2930,27 @@ static uint32_t lower_managed_append_target(const Lower *c, const XrXirFunction 
         lower_managed_append_body(c, callee) ? target + 1 : 0;
 }
 
-static bool lower_guarded_call(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
+static bool lower_guarded_call(Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
     uint32_t frontier) {
     uint32_t parent, handler;
+    bool reader = op->type == XR_XIR_I64 || op->type == XR_XIR_BOOL;
     if (op->op != XR_XIR_CALL_INDIRECT ||
         f->parameter_count != 2 || op->immediate != 1 || !frontier ||
         xr_xir_function_parameter_escaping(f, 1) ||
         xr_xir_cleanup_frontier(f, frontier, &parent, &handler) != XR_XIR_OK || parent || handler ||
-        !lower_class_release_chain(c, f, frontier, op->type == XR_XIR_I64)) return false;
+        !lower_class_release_chain(c, f, frontier, reader)) return false;
     const XrXirTypeNode *callable = xr_xir_type_node(c->source->types, f->parameters[1]);
-    return callable && callable->kind == XR_XIR_TYPE_CALLABLE &&
+    bool supported = callable && callable->kind == XR_XIR_TYPE_CALLABLE &&
         !(callable->flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST)) &&
         callable->element == XR_XIR_NEVER && callable->result == op->type && callable->parameter_count == op->args[1] &&
         ((!op->args[1] && op->type == XR_XIR_UNIT) ||
-         (op->args[1] == 1 && op->type == XR_XIR_I64 && callable->parameters[0].type == XR_XIR_I64 &&
+         (op->args[1] == 1 && reader && callable->parameters[0].type == XR_XIR_I64 &&
           callable->parameters[0].mode == XR_PARAM_READ && !callable->parameters[0].escaping));
+    if (supported && op->type == XR_XIR_BOOL) {
+        if (callable->flags & XR_XIR_CALLABLE_SENDABLE) return false;
+        if (!(callable->flags & XR_XIR_CALLABLE_NO_SUSPEND)) c->guarded_predicate = lower_type(c, f->parameters[1]);
+    }
+    return supported;
 }
 
 static bool lower_cleanup_pipe_open(const Lower *c, const XrXirInstruction *op) {
@@ -4859,6 +4866,15 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
     if (good && !consumed_count && c->closure_types && c->closure_types[index]) {
         XrLirClosureTarget closure = {.callable=c->closure_types[index],
             .capture_count=identity->capture_count, .state_capture=hidden != 0};
+        /* An ordinary fn(i64) -> bool can also accept a stronger callable.
+         * Prove every compatible closed target synchronous after discovery,
+         * without a separate walk per call site. */
+        if (c->guarded_predicate && xr_lir_callable_accepts(c->module, c->guarded_predicate, closure.callable)) {
+            XrXirEffect suspend;
+            if (xr_xir_compile_specialization_suspend(c->request->closed, index, &suspend) != XR_XIR_OK ||
+                suspend != XR_XIR_EFFECT_NONE)
+                good = lower_unsupported(c, "suspending guarded predicate");
+        }
         if (f->parameter_count && xr_lir_class_ref_payload(c->module, parameters[f->parameter_count - 1])) {
             XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
             if (xr_xir_compile_specialization_suspend(c->request->closed, index, &suspend) != XR_XIR_OK)
@@ -6690,10 +6706,10 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
             XrLirInstruction guarded = {.op=XR_LIR_GUARDED_UNIT_CALL,.type=XR_LIR_UNIT,
                 .operands=arguments,.operand_count=2,.source=lower_source(c),
                 .callee=lower_cleanup_target(f, &f->source->instructions[frontier - 1])};
-            if (op->type == XR_XIR_I64) {
+            if (op->type == XR_XIR_I64 || op->type == XR_XIR_BOOL) {
                 if (!lower_value(f, f->source->operands[op->args[0]], &arguments[2])) return false;
                 guarded.op = XR_LIR_GUARDED_I64_CALL;
-                guarded.type = XR_LIR_I64;
+                guarded.type = lower_type(c, op->type);
                 guarded.operand_count = 3;
                 return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &guarded,
                     &f->values[f->source->parameter_count + i]));

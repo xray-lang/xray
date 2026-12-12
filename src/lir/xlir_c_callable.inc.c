@@ -217,6 +217,7 @@ static bool c_callable_admit(LirC *c, const XrLirInstructionView *v) {
         }
         if (!c_callable_signature_admit(c,signature)) return false;
         if (v->op == XR_LIR_PROTECTED_I64_CALL || v->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE || xr_lir_guarded_call(v->op)) c->runtime = true;
+        if (v->op == XR_LIR_GUARDED_I64_CALL && v->type == XR_LIR_I1) c->guarded_predicate = true;
     }
     return c_request_poll(c);
 }
@@ -259,6 +260,15 @@ static const char *c_callable_entry_result(LirC *c, XrLirCallableType signature,
 }
 static void c_callable_types(LirC *c) {
     if (!c->callables) return;
+    /* Preserve the ordinary predicate ABI. The existing guard invokes its
+     * signed-word entry synchronously and never keeps the adapter context. */
+    if (c->guarded_predicate) {
+        c_format(c, "typedef struct XrlPredicate { %s (*entry)(uintptr_t, int64_t); uintptr_t environment; } XrlPredicate;\n",
+            c_type(c, XR_LIR_I1));
+        c_text(c, "static int64_t xrl_predicate_word(uintptr_t context, int64_t value) {\n"
+            "    const XrlPredicate *predicate = (const XrlPredicate *)context;\n"
+            "    return predicate->entry(predicate->environment, value);\n}\n");
+    }
     /* Moving the pending path out of a thunk keeps its hot path small enough to
      * inline into the caller's loop. GCC and clang need the hint; MSVC also wants
      * the scalar result returned without building a task step. */
@@ -766,12 +776,15 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         c_value(c, v->operands[0]);
         c_format(c, ".environment, UINT32_C(%" PRIu32 "))%s;\n", source, v->type == XR_LIR_I1 ? " != 0" : "");
     } else if (xr_lir_guarded_call(v->op)) {
-        if (v->result) c_format(c, "    v%" PRIu32 " = xrt_native_guarded_i64_call(((const XrlFnEntry *)", v->result);
+        if (v->type == XR_LIR_I1)
+            c_format(c, "    v%" PRIu32 " = 0 != xrt_native_guarded_i64_call(xrl_predicate_word, "
+                "(uintptr_t)&(XrlPredicate){((const XrlFnEntry *)", v->result);
+        else if (v->result) c_format(c, "    v%" PRIu32 " = xrt_native_guarded_i64_call(((const XrlFnEntry *)", v->result);
         else c_text(c, "    xrt_native_guarded_unit_call(((const XrlFnEntry *)");
         c_value(c, v->operands[0]);
         c_format(c, ".entry)->s%" PRIu32 ", ", c_value_type(c, v->operands[0]));
         c_value(c, v->operands[0]);
-        c_text(c, ".environment");
+        c_text(c, v->type == XR_LIR_I1 ? ".environment}" : ".environment");
         if (v->result) { c_text(c, ", "); c_value(c, v->operands[2]); }
         c_guarded_unit_release(c, v, source);
         c_text(c, ");\n");

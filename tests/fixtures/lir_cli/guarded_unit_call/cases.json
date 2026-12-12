@@ -1,4 +1,15 @@
 {
+  "bool_read_callback": {
+    "exit": 0,
+    "stdout": "true\n0\npredicate failed\n0\nfalse\n0\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_guarded_i64_call(xrl_predicate_word,": 1
+    }
+  },
+  "reject_suspending_predicate": {
+    "lowering_error": ":16:4: suspending guarded predicate is not supported by LIR lowering yet"
+  },
   "class_field_unwind": {
     "exit": 0,
     "set_env": {
