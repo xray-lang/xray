@@ -912,6 +912,9 @@ int main(int argc, char **argv) {
         const char enum_reader[] = "enum WireKind { Text, Binary, Other }\n"
             "fn read(value: JSON.Value) -> WireKind? { return JSON.decode<WireKind>(value) }\n";
         failures_for(enum_reader, sizeof(enum_reader)-1, false);
+        const char array_reader[] = "enum WireKind { Text, Binary }\n"
+            "fn read(value: JSON.Value) -> Array<WireKind>? { return JSON.decode<Array<WireKind>>(value) }\n";
+        failures_for(array_reader, sizeof(array_reader)-1, false);
         return 0;
     }
     if (argc==2 && !strcmp(argv[1],"--projection-failures")) {

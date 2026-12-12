@@ -365,7 +365,7 @@ def main() -> None:
                      "object_iteration_snapshot",
                      "map_reads", "map_state_and_call", "map_state_edits", "map_snapshots", "map_records",
                      "invoke_owned_record", "invoke_dynamic_result", "decode_exact", "null_comparison", "enum_decode",
-                     "enum_encode", "invoke_owned_input",
+                     "enum_array_decode", "enum_encode", "invoke_owned_input",
                      "borrow_register_pressure", "optional_business_error", "invoke_borrowed_array",
                      "json_path_carrier", "public_record_parse", "invoke_live_record", "public_nested_record_parse",
                      "invoke_live_json_object", "public_loop_path_edit"):
@@ -437,6 +437,7 @@ def main() -> None:
              b"comparison with null requires a nullable operand"),
             (json_fixtures / "enum_decode_payload_reject.xr", b"JSON decoding target has no admitted decoder"),
             (json_fixtures / "enum_decode_private_reject.xr", b"import requires an exported declaration"),
+            (json_fixtures / "enum_array_decode_payload_reject.xr", b"JSON decoding target has no admitted decoder"),
             (json_fixtures / "enum_encode_payload_reject.xr",
              b"JSON.value encoding for this argument type is not implemented"),
             (json_fixtures / "enum_encode_private_reject.xr",

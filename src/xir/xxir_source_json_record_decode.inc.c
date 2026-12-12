@@ -236,7 +236,7 @@ static bool source_json_plain_enum(const XrXirTypes *types, XrXirType type) {
 static bool source_json_schema_decoding(const XrXirTypes *types, XrXirType type, bool class_arrays) {
     XrXirType element = xr_xir_array_element(types, type);
     return xr_xir_type_is_struct(types, type) || xr_xir_type_is_class(types, type) || xr_xir_type_is_nullable(types, type) ||
-        source_json_plain_enum(types, type) ||
+        source_json_plain_enum(types, type) || source_json_plain_enum(types, element) ||
         xr_xir_json_scalar_map_element(types, type) || xir_json_record_map_element(types, type) ||
         xr_xir_json_implicit_scalar(element) || xir_json_nullable_scalar_array_element(types, type) ||
         xr_xir_type_is_struct(types, element) ||
@@ -501,7 +501,8 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
                 .args={value.id}}, output);
     }
     element = xr_xir_array_element(&ctx->types, type);
-    if (xr_xir_json_implicit_scalar(element) || xir_json_nullable_scalar_array_element(&ctx->types, type))
+    if (xr_xir_json_implicit_scalar(element) || xir_json_nullable_scalar_array_element(&ctx->types, type) ||
+        (decode->root_enum && decode->root_enum == element))
         return source_json_decode_array(ctx, node, decode, type, element, input, depth, output);
     if (xir_json_nested_scalar_array_element(&ctx->types, type) ||
         xir_json_scalar_map_array_element(&ctx->types, type))
@@ -568,6 +569,7 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
         decode.record_array = root;
     if (xir_json_record_map_element(&ctx->types, root)) decode.record_map = root;
     if (source_json_plain_enum(&ctx->types, root)) decode.root_enum = root;
+    else if (source_json_plain_enum(&ctx->types, record_element)) decode.root_enum = record_element;
     bool direct_map = input.type == decode.object &&
         (decode.record_map || xr_xir_json_scalar_map_element(&ctx->types, root));
     if (!direct_record && !direct_map && !source_json_carrier(ctx, node, &input)) return false;

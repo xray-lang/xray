@@ -1,0 +1,39 @@
+import { WireKind as Tag } from "./enum_decode_owner"
+
+var visits = 0
+
+fn read(value: JSON.Value) -> Array<Tag>? {
+    visits += 1
+    return JSON.decode<Array<Tag>>(value)
+}
+
+fn verify() {
+    const good = try! JSON.parseValue("[\"Text\",\"Other\",\"Binary\"]")
+    const bad = try! JSON.parseValue("[\"Binary\",\"missing\"]")
+    const wrong = try! JSON.parseValue("[\"Text\",false]")
+    const empty = try! JSON.parseValue("[]")
+    const saved = read(good)!
+    print(saved[0].name, saved[2].ordinal, visits)
+    print(read(bad) == null, read(wrong) == null)
+    print(read(null) == null, read("Text") == null)
+    print(len(read(empty)!))
+    print(saved[1].name, visits)
+    const absent: JSON.Value = null
+    const outer = JSON.decode<Array<Tag>?>(absent)
+    print(outer == null, outer! == null)
+    print(JSON.decode<Array<Tag>?>(good)!![1] == Tag.Other)
+    const root: JSON.Object = {"samples":good, "bad":bad}
+    print(JSON.get<Array<Tag>>(root, ["samples"])![2] == Tag.Binary)
+    print(JSON.get<Array<Tag>>(root, ["bad"]) == null)
+    print(JSON.decodeObject<Array<Tag>>(root) == null)
+    var index = 0
+    while (index < 100) {
+        const current = JSON.decode<Array<Tag>>(good)!
+        assert(JSON.decode<Array<Tag>>(bad) == null)
+        assert(current[2] == Tag.Binary)
+        index += 1
+    }
+    print(try! JSON.stringify(saved))
+}
+
+verify()

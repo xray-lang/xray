@@ -1,0 +1,3 @@
+enum Mixed { Empty, Full { count: i64 } }
+const raw = try! JSON.parseValue("[\"Empty\"]")
+print(JSON.decode<Array<Mixed>>(raw) == null)
