@@ -558,7 +558,7 @@ typedef struct InlineArrayEdit {
     XrtManagedHeader *row_owner;
     XrtArrayBacking *source;
     int64_t index;
-    bool setting, nested, aggregate, applied;
+    bool setting, nested, aggregate, tag_only, applied;
 } InlineArrayEdit;
 
 static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *context) {
@@ -582,6 +582,14 @@ static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *con
     size_t index = edit->setting ? (size_t)edit->index : array->length;
     unsigned char *slot = tail + index * layout->stride;
     if (edit->aggregate) {
+        if (edit->tag_only) {
+            /* An authenticated, owner-free tag cannot invalidate uniqueness.
+             * Even a completely full Array permits an aliased replacement. */
+            if (!xr_signed_rc_unique(&owner->references)) return XRT_MANAGED_OK;
+            memmove(slot, edit->row, layout->stride);
+            edit->applied = true;
+            return XRT_MANAGED_OK;
+        }
         /* A complete incoming row must be retained before publication. A
          * spare tail row can stage it without allocating or changing length. */
         if (edit->setting && array->length == array->capacity) return XRT_MANAGED_OK;
@@ -709,11 +717,12 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_set(XrtPlace bind
     if (!row || layout->code.context != element || (uintptr_t)row % shape.alignment) return XRT_MANAGED_ARGUMENT;
     /* The producer retained an admitted immutable element plan. Validate only
      * the selected arm here, independent of the number of other variants. */
-    if (shape.kind != XRT_VALUE_RECORD && (shape.kind != XRT_VALUE_SUM || !shape.field_count ||
+    bool tag_only = xrt_value_spec_payloadless_sum(&shape);
+    if (shape.kind != XRT_VALUE_RECORD && (shape.kind != XRT_VALUE_SUM || (!shape.field_count && !tag_only) ||
         shape.json_scalar || xrt_value_plan_is_recursive_array_sum(element) ||
         !xrt_array_backing_sum_row_valid(&shape, row))) return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, frame, temporary, ops,
-        (InlineArrayEdit){.layout=layout,.row=row,.index=index,.setting=true,.aggregate=true});
+        (InlineArrayEdit){.layout=layout,.row=row,.index=index,.setting=true,.aggregate=true,.tag_only=tag_only});
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace binding,

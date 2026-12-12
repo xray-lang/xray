@@ -100,7 +100,7 @@ XR_FUNC bool xr_lir_inline_array_row_set(const XrLirModule *m, XrLirType element
     if (!xr_lir_inline_array_ordinal(m, element)) return false;
     const XrLirTypeData *row = &m->types[element - XR_LIR_TYPE_COUNT];
     if (row->shape.kind == XR_LIR_TYPE_RECORD) return !row->class_payload_only;
-    return !row->record.flags && lir_inline_sum_element(row, m);
+    return (!row->record.flags || row->record.flags == LIR_SUM_PAYLOADLESS_ENUM) && lir_inline_sum_element(row, m);
 }
 XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *m, XrLirType element,
     XrLirArrayOperation operation) {

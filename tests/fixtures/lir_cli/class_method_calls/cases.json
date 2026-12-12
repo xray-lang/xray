@@ -357,6 +357,22 @@
     "stdout": "6\n6\n2\n6\n2\n6\n9\n2\n2\n9\n",
     "stderr": ""
   },
+  "tag_array_set": {
+    "exit": 0,
+    "stdout": "0 1 2\n2 1 0\n1 0\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_array_inline_aggregate_set(": 4
+    }
+  },
+  "tag_array_set_foreign": {
+    "source_error": ":6:22: error: expression cannot satisfy its declared type"
+  },
+  "tag_array_fill": {
+    "exit": 0,
+    "stdout": "true true\n",
+    "stderr": ""
+  },
   "enum_array_set": {
     "exit": 0,
     "stdout": "empty\nv-41\nv-41\n41\nempty\n42\n",

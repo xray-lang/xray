@@ -1,0 +1,16 @@
+enum Kind { Small, Big, Huge }
+enum Unit { One }
+
+fn test() {
+    var items = [Kind.Small, Kind.Big, Kind.Huge]
+    const before = items
+    items[0] = items[2]
+    items[1] = items[1]
+    items[2] = Kind.Small
+    print(before[0].ordinal, before[1].ordinal, before[2].ordinal)
+    print(items[0].ordinal, items[1].ordinal, items[2].ordinal)
+    var unit = [Unit.One]
+    unit[0] = Unit.One
+    print(len(unit), unit[0].ordinal)
+}
+test()

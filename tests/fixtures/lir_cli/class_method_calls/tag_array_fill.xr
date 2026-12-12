@@ -1,0 +1,12 @@
+enum Label { Start, Middle, End }
+fn filled() -> bool {
+    var items = [Label.Start, Label.Middle, Label.End]
+    const before = items
+    const after = items.fill(items[2], 0, 2)
+    items[2] = Label.Start
+    return before[0] == Label.Start && before[1] == Label.Middle &&
+        items[0] == Label.End && items[1] == Label.End &&
+        after[2] == Label.End && items[2] == Label.Start
+}
+const folded = comptime filled()
+print(folded, filled())
