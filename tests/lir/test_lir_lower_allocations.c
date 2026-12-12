@@ -545,6 +545,10 @@ int main(void) {
         "fn render(value:i64)->string{return value.toHex()}\n"
         "print(render(-42))\n");
     all_workspace_failures(
+        "fn empty(){}\n"
+        "fn run(flag:bool){var u:()=empty();if(flag){u=empty()};print(u)}\n"
+        "run(true)\n");
+    all_workspace_failures(
         "enum Failure { Bad }\n"
         "fn key(fail:bool) throws(Failure)->Array<u8> {if(fail){throw Failure.Bad};return [2 as u8]}\n"
         "fn put(out:ref Array<u8>, v:Array<u8>){out[0]=v[0]}\n"

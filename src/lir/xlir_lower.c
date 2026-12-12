@@ -3733,7 +3733,42 @@ static bool lower_direct_worker_reference(Lower *c, const XrXirBlock *block,
     return xr_xir_compile_lexical_function(c->request->closed, c->function, &lexical) == XR_XIR_OK;
 }
 
-static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+/* Cell<Unit> carries no data operand. Keep the checked Cell in XIR and omit
+ * its storage only when every use is a direct read or write. Inspect actual
+ * operands once per affected function, including captures and phi inputs. */
+static bool lower_unit_cell_uses(Lower *c, const XrXirFunction *f) {
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        const XrXirBlock *block = &f->blocks[b];
+        for (uint32_t i = block->first; i < block->first + block->count; ++i) {
+            const XrXirInstruction *op = &f->instructions[i];
+            uint32_t count = xir_instruction_operand_count(f, op, c->source);
+            uint32_t stride = op->op == XR_XIR_PHI ? 2u : 1u;
+            bool table = xr_xir_op_uses_operand_table(op->op);
+            for (uint32_t a = stride - 1; a < count; a += stride) {
+                if (!a && (op->op == XR_XIR_CELL_READ || op->op == XR_XIR_CELL_WRITE)) continue;
+                uint32_t value = table ? f->operands[op->args[0] + a] : op->args[a];
+                const XrXirInstruction *cell = lower_place_definition(f, value);
+                if (!cell || cell->op != XR_XIR_CELL_NEW || !xr_xir_cell_is_unit(c->source->types, cell->type) ||
+                    lower_module_cell(c, c->function, value) != UINT32_MAX) continue;
+                c->block = b;
+                c->instruction = i;
+                return lower_unsupported(c, "observable local Unit Cell identity");
+            }
+        }
+    }
+    return true;
+}
+
+/* The caller has already excluded module storage. Never treat a parameter
+ * or a borrowed Cell as a direct local definition. */
+static bool lower_unit_cell_access(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    if (op->op != XR_XIR_CELL_NEW && op->op != XR_XIR_CELL_READ && op->op != XR_XIR_CELL_WRITE) return false;
+    const XrXirInstruction *cell = op->op == XR_XIR_CELL_NEW ? op : lower_place_definition(f, op->args[0]);
+    return cell && cell->op == XR_XIR_CELL_NEW && xr_xir_cell_is_unit(c->source->types, cell->type);
+}
+
+static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
+    bool *unit_cells_checked) {
     if (lower_buffer_pointer_operation(op->op)) return lower_buffer_pointer_admit(c, f, op);
     if (lower_buffer_scoped_call(c, op)) return lower_buffer_scoped_admit(c, f, op);
     uint32_t buffer_receiver;
@@ -4097,11 +4132,14 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             lower_unsupported(c, "TaskResult error read other than a fieldless error enum");
     }
     if (op->op == XR_XIR_CELL_NEW) {
-        if (!xr_xir_type_is_cell(c->source->types, op->type) ||
-            (lower_type(c, xr_xir_cell_element(c->source->types, op->type)) <= XR_LIR_UNIT &&
-             lower_module_cell(c, c->function, f->parameter_count +
-                 (uint32_t)(op - f->instructions)) == UINT32_MAX))
+        if (!xr_xir_type_is_cell(c->source->types, op->type))
             return lower_unsupported(c, "non-scalar Cell");
+        if (lower_type(c, payload) <= XR_LIR_UNIT && lower_module_cell(c, c->function,
+            f->parameter_count + (uint32_t)(op - f->instructions)) == UINT32_MAX) {
+            if (payload != XR_XIR_UNIT) return lower_unsupported(c, "non-scalar Cell");
+            if (!*unit_cells_checked && !lower_unit_cell_uses(c, f)) return false;
+            *unit_cells_checked = true;
+        }
     } else if (!lower_type(c, op->type))
         return lower_unsupported(c, xr_xir_op_name(op->op));
     if (op->op == XR_XIR_FUNCTION_REF) {
@@ -4586,6 +4624,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     queue[0] = 0;
     seen[0] = 1;
     uint8_t *local_uses = NULL, *scope_reference_uses = NULL, *scope_owner_uses = NULL;
+    bool unit_cells_checked = false;
     bool good = true;
     bool cleanup_body = c->source->declarations->functions[function].cleanup_owner != 0;
     const XrXirInstruction *directory_close = lower_directory_cleanup_call(c, function);
@@ -4680,7 +4719,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
                 good = lower_unsupported(c, "operation needs a panic landing with active cleanup");
                 break;
             }
-            if (!lower_admit_instruction(c, f, instruction)) {
+            if (!lower_admit_instruction(c, f, instruction, &unit_cells_checked)) {
                 good = false;
                 break;
             }
@@ -5156,7 +5195,8 @@ static bool lower_cell_inventory(LowerFunction *f) {
                 if (lower_state_new(op->op) && !lower_directory_projected_value(tail, f->directory_loop, op) &&
                     !lower_binding_storage(f, op) && !lower_scope_observer_binding(f,source->blocks[b].frontier,i) &&
                     !lower_managed_storage(f, op) &&
-                    lower_module_cell(c, c->function, source->parameter_count + i) == UINT32_MAX) {
+                    lower_module_cell(c, c->function, source->parameter_count + i) == UINT32_MAX &&
+                    !lower_unit_cell_access(c, source, op)) {
                     XR_DCHECK(f->cell_count < f->value_count,
                               "each state has one defining value");
                     f->cell_for[id] = f->cell_count;
@@ -5240,6 +5280,7 @@ static bool lower_liveness(LowerFunction *f) {
                 if (!lower_state_new(op->op) && !lower_state_read(op->op) &&
                     !lower_state_write(op->op) && op->op != XR_XIR_CELL_STRING_APPEND)
                     continue;
+                if (lower_unit_cell_access(c, source, op)) continue;
                 c->block = b;
                 c->instruction = i;
                 uint32_t cell = 0;
@@ -7035,6 +7076,10 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
             xr_lir_emit_effect(c->module, f->blocks[b], &access));
     }
     uint32_t slot = lower_module_cell(c, c->function, create ? result : op->args[0]);
+    if (slot == UINT32_MAX && lower_unit_cell_access(c, f->source, op)) {
+        *handled = true;
+        return true;
+    }
     if (slot != UINT32_MAX && c->script_locals && c->script_locals[slot]) {
         *handled = true;
         if (create) return true;

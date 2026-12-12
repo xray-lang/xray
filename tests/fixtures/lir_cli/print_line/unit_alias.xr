@@ -1,0 +1,7 @@
+fn nothing() {}
+fn run() {
+    var u: () = nothing()
+    const f = fn() { u = nothing() }
+    f()
+}
+run()

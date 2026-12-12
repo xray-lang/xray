@@ -1,0 +1,6 @@
+fn nothing() {}
+fn run() {
+    var u: () = nothing()
+    u = 1
+}
+run()
