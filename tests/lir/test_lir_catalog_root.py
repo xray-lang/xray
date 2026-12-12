@@ -908,6 +908,9 @@ def run_json_lexical_record_map(args, work):
     run_json_class_forwarder_case(args, work / "record-map",
                                  fixtures / "record-map-provider.xr", consumer,
                                  consumer.with_suffix(".out").read_bytes())
+    run_public_json_document(args, work / "row-constructors", "public_record_map_row_constructors")
+    run_json_public_panic(args, work / "late-row-ctor", "indexed_record_map_row_late_reject",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
 
 
 def run_json_generic_lexical_record_map(args, work):

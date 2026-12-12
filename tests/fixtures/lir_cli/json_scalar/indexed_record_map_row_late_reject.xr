@@ -1,0 +1,18 @@
+@derive(JSON)
+class Animal {
+    age: i64
+    init(age: i64) {
+        print("constructor evaluated")
+        this.age = age
+    }
+}
+
+struct Entry { pet: Animal }
+struct Batch { items: Map<string, Entry>; tail: i64 }
+
+fn verify() {
+    const parts = JSON.parseWithRest<Batch>("{\"items\":{\"a\":{\"pet\":{\"age\":3}}},\"tail\":false}")
+    print(parts.value.tail)
+}
+
+verify()

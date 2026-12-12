@@ -419,7 +419,7 @@ static bool source_json_parse_pending_collection(SourceContext *ctx, AstNode *no
     SourceValue formals[] = {token, decoder->unknown}, scanned;
     const SourceDirectArguments call = {.values=formals,.count=2,.result=field->payload};
     bool map = !xr_xir_type_is_array(&ctx->types, field->payload);
-    SourceJsonArrayStage stage = {.layout={.classes=map ? NULL : decoder->classes}};
+    SourceJsonArrayStage stage = {.layout={.classes=decoder->classes}};
     SourceJsonPendingRecord *row = NULL;
     return source_json_prepare_record_collection(ctx, node, &call, field->record_element, map, depth, &stage, &scanned, &row) &&
         source_json_stage_pending_collection(ctx, node, &stage, field->payload,
@@ -434,7 +434,7 @@ static bool source_json_parse_pending_indexed_collection(SourceContext *ctx, Ast
     if (!pending || scanner == UINT32_MAX)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON indexed collection field lost its staging plan");
     SourceValue args[] = {decoder->bytes, decoder->index, token};
-    SourceJsonArrayStage stage = {.layout={.classes=map ? NULL : decoder->classes}};
+    SourceJsonArrayStage stage = {.layout={.classes=decoder->classes}};
     SourceValue entries, entry, offset, row;
     SourceJsonPendingRecord *prepared = NULL;
     if (!source_json_record_call(ctx, node, scanner, args, 3, &entries, NULL) ||
