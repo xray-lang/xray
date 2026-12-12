@@ -147,7 +147,6 @@ tests/diff/cases/semantics/ffi/mem_with_slice_mut_extern_layout.xr  # error: thi
 tests/diff/cases/semantics/ffi/ptr_memory.xr  # error: this function declaration syntax is not yet supported by the compiler
 tests/diff/cases/semantics/ffi/rawptr_copy_nonoverlap_owner.xr  # error: Array member has no admitted value-operation contract
 tests/diff/cases/semantics/ffi/rawptr_static_null.xr  # error: pointer member is not executable
-tests/diff/cases/semantics/function_value_to_string.xr  # error: value has no admitted builtin display
 tests/diff/cases/semantics/functions/bare_lambda_expression_positions.xr  # error: type has no admitted default initializer
 tests/diff/cases/semantics/functions/function_type_surface.xr  # error: constructed XIR failed checking at function 6 block 4294967295 instruction 2 (status 10)
 tests/diff/cases/semantics/functions/higher_order_closures.xr  # error: method declaration contract is not admitted
