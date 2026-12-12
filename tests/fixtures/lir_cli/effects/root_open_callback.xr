@@ -1,0 +1,6 @@
+var count: i64 = 0
+fn update(value: i64) -> i64 { count += value; return count }
+fn apply<U>(body: fn(i64) -> U) -> U? { return body(20) }
+fn worker() -> i64 { return apply(update) ?? -1 }
+var task = go worker()
+print(await task)

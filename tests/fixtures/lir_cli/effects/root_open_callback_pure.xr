@@ -1,0 +1,10 @@
+fn increment(value: i64) -> i64 { return value + 1 }
+fn identity<T>(value: T) -> T { return value }
+fn apply<U>(body: fn(i64) -> U) -> U? { return body(20) }
+fn worker() -> i64 {
+    const left = apply(increment) ?? -1
+    const right = apply(identity<i64>) ?? -1
+    return left + right
+}
+var task = go worker()
+print(await task)
