@@ -48,6 +48,7 @@ def main():
         verify("posix", empty, cases / "path_isabsolute.xr", b"true\nfalse\ntrue\nfalse\nabs\nrel\n")
         windows = cases / "path_windows_verbatim_join.xr"
         verify("windows", empty, windows, windows.with_suffix(".xr.expected").read_bytes())
+        verify("logical", empty, fixtures / "logical.xr", "a/中/file\n".encode("utf-8"))
 
         # Only the quoted stdlib name may select the embedded module. A real
         # file in the selected stdlib root still wins over its embedded copy.
@@ -70,6 +71,10 @@ def main():
                b"error: module graph build failed\n")
         reject("mismatch", b'import "std/path/posix" as foreign\nimport path\nprint(path.basename(foreign.from("/tmp/x")))\n',
                f"{root / 'mismatch.xr'}:3:29: error: expression cannot satisfy its declared type\n".encode())
+        reject("private", b'import { LogicalPath } from "std/path/logical"\nprint(LogicalPath("bad").toString())\n',
+               f"{root / 'private.xr'}:2:7: error: constructor arity or authority mismatch\n".encode())
+        reject("logical-type", b'import path\nimport "std/path/logical" as logical\nprint(path.basename(logical.from("x")!))\n',
+               f"{root / 'logical-type.xr'}:3:38: error: expression cannot satisfy its declared type\n".encode())
 
         # Resolve the implicit JSON owners as well as their relative imports.
         for name in ("public_nullable_parse_merge", "public_path_edit", "public_require_path"):

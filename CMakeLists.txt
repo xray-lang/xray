@@ -1046,6 +1046,7 @@ if("${CMAKE_CURRENT_SOURCE_DIR}/stdlib/cluster/cluster.xr" IN_LIST XRAY_STDLIB_S
 endif()
 list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/_lexical.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/logical.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/posix.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/windows.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/syntax.xr"
