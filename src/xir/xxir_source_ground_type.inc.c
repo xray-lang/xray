@@ -88,9 +88,9 @@ static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t 
             *output=(SourceExpectedType){true,XR_XIR_UNIT,false,false};return true;
         }
         if (binding && (binding->kind==SOURCE_LOCAL || binding->kind==SOURCE_SLOT)) {
-            *output=(SourceExpectedType){true,source_symbol_type(ctx,binding), false, false};
-            if (read_claims && source_fact_subject(ctx, binding))
-                *read_claims = source_fact_depth(ctx, binding);
+            SourceNarrowing fact=source_symbol_fact(ctx,binding);
+            *output=(SourceExpectedType){true,source_refined_type(ctx,binding,fact), false, false};
+            if (read_claims) *read_claims=fact.prefix;
         }
         return true;
     }

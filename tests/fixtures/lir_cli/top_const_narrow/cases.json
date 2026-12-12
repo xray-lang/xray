@@ -1,4 +1,15 @@
 {
+  "nullable_union_join": {
+    "exit": 0,
+    "stdout": "xy\n2\n4\n4\n42\n-1\n",
+    "stderr": ""
+  },
+  "nullable_union_reassigned": {
+    "source_error": ":6:16: error: len receiver family is not admitted"
+  },
+  "nullable_ref_written": {
+    "source_error": ":5:28: error: operator requires a declared concrete operand contract"
+  },
   "local_const_still_narrows": {
     "exit": 0,
     "stdout": "5\n",

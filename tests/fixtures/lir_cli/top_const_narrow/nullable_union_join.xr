@@ -1,0 +1,13 @@
+fn valueSize(input: (i64 | string)?, left: bool) -> i64 {
+    if (input == null) { return -1 }
+    if (input is string) {
+        if (left) { print(input) } else { print(len(input)) }
+        return len(input)
+    }
+    return input + 1
+}
+fn some(v: i64 | string) -> (i64 | string)? { return v }
+print(valueSize(some("xy"), true))
+print(valueSize(some("abcd"), false))
+print(valueSize(some(41), false))
+print(valueSize(null, true))
