@@ -4772,7 +4772,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
             if (!xr_lir_internal_array_carrier(c->module, XR_LIR_ARRAY_REF, element)) {
                 xr_free(name);
                 xr_free(parameters);
-                return lower_unsupported(c, element == XR_LIR_RUNE ? "ref Array<rune> parameter" : "ref Array<bool> parameter");
+                return lower_unsupported(c, "ref Array parameter for this element type");
             }
             parameters[p] = XR_LIR_ARRAY_REF;
         }

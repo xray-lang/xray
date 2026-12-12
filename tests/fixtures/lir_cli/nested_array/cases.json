@@ -1,4 +1,19 @@
 {
+  "rune_array_refs": {
+    "exit": 0,
+    "stdout": "1114111 😀 false true\n1 😀 1 true\n2 雪 λ 1 false\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_array_update_place(p0, XRT_BACKING_ARRAY_RUNE": 2,
+      "xrt_native_array_update_place(p1, XRT_BACKING_ARRAY_BOOL": 2
+    }
+  },
+  "rune_ref_alias": {
+    "source_error": ":7:26: error: ref arguments of one call must not alias"
+  },
+  "rune_ref_wrong_element": {
+    "source_error": ":6:5: error: expression cannot satisfy its declared type"
+  },
   "peer_queue_writeback": {
     "exit": 0,
     "stdout": "[17, 128, 255]\n[0, 128, 255]\n[0, 99, 255]\ntrue\ntrue\n[0, 128, 255]\n0\n",

@@ -1,0 +1,24 @@
+fn mutate(values: ref Array<rune>, flags: ref Array<bool>) {
+    values.push(values[0])
+    values[0] = '\u{10FFFF}'
+    flags.push(flags[0])
+    flags[0] = false
+}
+
+fn relay(values: ref Array<rune>, flags: ref Array<bool>) {
+    mutate(ref values, ref flags)
+    print(values[0].toUInt32(), values[1], flags[0], flags[1])
+    values = ['雪', 'λ']
+    flags = [false]
+}
+
+fn exercise() {
+    var values: Array<rune> = ['😀']
+    var flags: Array<bool> = [true]
+    const original = copy values
+    const saved = copy flags
+    relay(ref values, ref flags)
+    print(len(original), original[0], len(saved), saved[0])
+    print(len(values), values[0], values[1], len(flags), flags[0])
+}
+exercise()

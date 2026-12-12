@@ -42,7 +42,10 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
     if (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR && !state_cap && binding->kind != XR_LIR_HOME_BINDING_LOCAL)
         return false;
     if ((kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_RUNE) &&
-        binding->kind != XR_LIR_HOME_BINDING_LOCAL) return false;
+        binding->kind != XR_LIR_HOME_BINDING_LOCAL &&
+        (!xr_rbc_module_code_owner(module) || rbc_value_code(module, function) != code ||
+         (binding->kind != XR_LIR_HOME_BINDING_PARAMETER && binding->kind != XR_LIR_HOME_BINDING_CELL_BORROW)))
+        return false;
     if (kind == XRT_VALUE_CLASS && (binding->kind != XR_LIR_HOME_BINDING_LOCAL &&
         binding->kind != XR_LIR_HOME_BINDING_STATE_BORROW &&
         binding->kind != XR_LIR_HOME_BINDING_PARAMETER)) return false;
@@ -384,7 +387,7 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
      * Bool or I64 types. Raw container instructions have no such receipt. */
     if ((kind == XRT_VALUE_ARRAY_RUNE || kind == XRT_VALUE_ARRAY_BOOL) &&
         (!xr_rbc_module_code_owner(module) || rbc_value_code(module, function) != code ||
-         !xr_lir_local_scalar_array_operation((XrLirArrayOperation)a.index))) return false;
+         !xr_lir_compact_array_operation((XrLirArrayOperation)a.index))) return false;
     if (rbc_value_module_array(module, code, function, array)) {
         if (create || a.other || a.window != UINT32_MAX || !rbc_value_scalar(code,function,a.result,XR_RBC_BITS))
             return false;

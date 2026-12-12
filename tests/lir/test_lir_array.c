@@ -292,10 +292,10 @@ static void rune_mutator_catalog(void) {
     OK(xr_lir_array_catalog_install(m));
     OK(xr_lir_module_finish(m, NULL));
     for (uint32_t op = XR_LIR_ARRAY_OP_SET; op <= XR_LIR_ARRAY_OP_PUSH; ++op) {
-        uint32_t cell = 0, ref = 1;
+        uint32_t cell = 0, ref = 0;
         OK(xr_lir_array_mutator(m, XR_LIR_RUNE, XR_LIR_ARRAY_CELL, (XrLirArrayOperation)op, &cell));
-        CHECK(xr_lir_array_mutator(m, XR_LIR_RUNE, XR_LIR_ARRAY_REF, (XrLirArrayOperation)op, &ref) ==
-            XR_LIR_UNSUPPORTED && !ref);
+        OK(xr_lir_array_mutator(m, XR_LIR_RUNE, XR_LIR_ARRAY_REF, (XrLirArrayOperation)op, &ref));
+        CHECK(cell && ref && cell != ref);
         uint32_t i = 0;
         while (i < m->intrinsic_count && m->intrinsics[i].id != cell) ++i;
         CHECK(i < m->intrinsic_count);
@@ -308,6 +308,19 @@ static void rune_mutator_catalog(void) {
         parameters[0] = XR_LIR_ARRAY_REF;
         CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
         parameters[0] = XR_LIR_ARRAY_CELL;
+        OK(xr_lir_verify(m, NULL));
+        i = 0;
+        while (i < m->intrinsic_count && m->intrinsics[i].id != ref) ++i;
+        CHECK(i < m->intrinsic_count);
+        parameters = (XrLirType *)m->intrinsics[i].parameters;
+        CHECK(m->intrinsics[i].parameter_count == item + 1 && parameters[0] == XR_LIR_ARRAY_REF &&
+            parameters[item] == XR_LIR_RUNE);
+        parameters[item] = XR_LIR_I1;
+        CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+        parameters[item] = XR_LIR_RUNE;
+        parameters[0] = XR_LIR_ARRAY_CELL;
+        CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+        parameters[0] = XR_LIR_ARRAY_REF;
         OK(xr_lir_verify(m, NULL));
     }
     xr_lir_module_destroy(m);

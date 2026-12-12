@@ -551,9 +551,16 @@ static inline bool xr_lir_internal_array_type(XrLirType type) {
     return type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF;
 }
 static inline bool xr_lir_internal_array_carrier(const XrLirModule *m, XrLirType type, XrLirType element) {
-    return xr_lir_internal_array_element(m, element) &&
-        (type != XR_LIR_ARRAY_REF || (element != XR_LIR_I1 && element != XR_LIR_RUNE &&
-            !xr_lir_array_collection_element(m, element) && !xr_lir_nullable_array_row(m, element)));
+    if (!xr_lir_internal_array_element(m, element)) return false;
+    if (type != XR_LIR_ARRAY_REF) return true;
+    /* A compact reference needs its own verified mutator rows. A plain
+     * scalar register or an unrelated byte array does not establish them. */
+    if (element == XR_LIR_I1 || element == XR_LIR_RUNE) {
+        uint32_t family = xr_lir_internal_array_family(element);
+        return m && family < XR_LIR_ARRAY_FAMILY_COUNT &&
+            m->array_ref_operations[family][0] && m->array_ref_operations[family][1];
+    }
+    return !xr_lir_array_collection_element(m, element) && !xr_lir_nullable_array_row(m, element);
 }
 static inline bool xr_lir_internal_fixed_array_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);

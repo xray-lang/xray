@@ -44,13 +44,14 @@ static void array_bool_formal_rejected(bool finish_plan) {
     xr_lir_module_destroy(m);
 }
 
-static void array_bool_borrow_rejected(void) {
+static void array_compact_borrow(XrLirType element) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
-    m->needs_bool_array = true;
+    m->needs_bool_array = element == XR_LIR_I1;
+    m->needs_rune_array = element == XR_LIR_RUNE;
     OK(xr_lir_array_catalog_install(m));
     uint32_t create;
-    OK(xr_lir_array_operation(m, XR_LIR_I1, XR_LIR_ARRAY_OP_NEW, &create));
+    OK(xr_lir_array_operation(m, element, XR_LIR_ARRAY_OP_NEW, &create));
     XrLirFunction function = {0};
     const XrLirFunctionSpec spec = {.name="borrow",.name_length=6,.result=XR_LIR_UNIT};
     OK(xr_lir_declare_function(m, &spec, &function));
@@ -63,8 +64,18 @@ static void array_bool_borrow_rejected(void) {
         .intrinsic=create}, &array));
     OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_CELL_NEW,.type=XR_LIR_ARRAY_CELL,
         .operands=&array,.operand_count=1}, &binding));
-    CHECK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_ARRAY_BORROW,.type=XR_LIR_ARRAY_REF,
-        .operands=&binding,.operand_count=1}, &borrow) == XR_LIR_VERIFY_ERROR && !borrow.id);
+    OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_ARRAY_BORROW,.type=XR_LIR_ARRAY_REF,
+        .operands=&binding,.operand_count=1}, &borrow));
+    OK(xr_lir_emit_effect(m, block, &(XrLirInstruction){.op=XR_LIR_ARRAY_CELL_DROP,.type=XR_LIR_UNIT,
+        .operands=&binding,.operand_count=1}));
+    OK(xr_lir_emit_effect(m, block, &(XrLirInstruction){.op=XR_LIR_ARRAY_DROP,.type=XR_LIR_UNIT,
+        .operands=&array,.operand_count=1}));
+    OK(xr_lir_set_terminator(m, block, &(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT}));
+    OK(xr_lir_module_finish(m, NULL));
+    XrLirValueData *reference = &m->functions[function.id - 1].values[borrow.id - 1];
+    CHECK(reference->array_element == element);
+    reference->array_element = XR_LIR_U8;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
     xr_lir_module_destroy(m);
 }
 
@@ -103,7 +114,8 @@ static void array_reference_owners(void) {
     array_reference_readonly();
     array_bool_formal_rejected(false);
     array_bool_formal_rejected(true);
-    array_bool_borrow_rejected();
+    array_compact_borrow(XR_LIR_I1);
+    array_compact_borrow(XR_LIR_RUNE);
     const XrLirType elements[] = {XR_LIR_I64, XR_LIR_STRING, XR_LIR_U8, XR_LIR_U64};
     for (size_t i = 0; i < sizeof(elements) / sizeof(*elements); ++i) {
         XrLirModule *input = NULL, *copy = NULL, *inlined = NULL;

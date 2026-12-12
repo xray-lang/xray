@@ -1,0 +1,8 @@
+fn append(a: ref Array<rune>) {
+    a.push('A')
+}
+fn bad() {
+    var values: Array<u32> = [65]
+    append(ref values)
+}
+bad()

@@ -2671,8 +2671,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             } else if (binding && !rbc_value_binding_state_cap(callee,callee->parameters[p])) {
                 const XrLirHomeBinding *actual=rbc_value_binding(code,source);
                 if (!actual || binding->kind!=XR_LIR_HOME_BINDING_PARAMETER || binding->parameter!=p+1 ||
-                    rbc_value_kind(module,callee,callee->parameters[p])==XRT_VALUE_ARRAY_BOOL ||
                     binding->type!=actual->type || !rbc_value_binding_valid(module,code,function,source)) return false;
+                XrtValueKind formal_kind = rbc_value_kind(module,callee,callee->parameters[p]);
+                if ((formal_kind == XRT_VALUE_ARRAY_BOOL || formal_kind == XRT_VALUE_ARRAY_RUNE) &&
+                    (invoke || !rbc_value_binding_valid(module,callee,target,callee->parameters[p]))) return false;
                 if (rbc_value_kind(module, callee, callee->parameters[p]) == XRT_VALUE_CLASS &&
                     (invoke || (target->scoped_class_ref && actual->kind != XR_LIR_HOME_BINDING_LOCAL))) return false;
                 if (invoke && rbc_value_kind(module, callee, callee->parameters[p]) == XRT_VALUE_STRING) {
