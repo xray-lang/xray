@@ -1,4 +1,4 @@
-import { Entry, count } from "./generic-forward"
+import { Animal, Entry, count } from "./generic-forward"
 
 fn verifyArray() {
     try {
@@ -29,6 +29,27 @@ fn verifyNullable() {
     print(actual!["k"].pet.age, count())
 }
 
+struct Plain { n: i64 }
+
+fn verifyNullableArray() {
+    const missing = try! JSON.parse<Array<Entry>?>(" null ")
+    const empty = try! JSON.parse<Array<Entry>?>("[]")
+    print(missing == null, len(empty!), count())
+    try {
+        const bad = JSON.parse<Array<Entry>?>("[{\"pet\":{\"age\":6}},{\"pet\":false}]")
+        print(len(bad!))
+    } catch (error: JSON.ParseError) {
+        print(error == JSON.ParseError.TypeMismatch, count())
+    }
+    const saved = try! JSON.parse<Array<Entry>?>("[{\"extra\":0,\"pet\":{\"age\":6}}]", JSON.UnknownFields.Ignore)
+    print(saved![0].pet.age, count())
+    const plain = try! JSON.parse<Array<Plain>?>("[{\"n\":7}]")
+    print(plain![0].n)
+    const pets = try! JSON.parse<Array<Animal>?>("[{\"age\":8}]")
+    print(pets![0].age, count())
+}
+
 verifyArray()
 verifyMap()
 verifyNullable()
+verifyNullableArray()

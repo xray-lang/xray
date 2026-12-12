@@ -1,0 +1,3 @@
+import { LockedEntry } from "./generic-forward"
+const items = try! JSON.parse<Array<LockedEntry>?>("null")
+print(items == null)

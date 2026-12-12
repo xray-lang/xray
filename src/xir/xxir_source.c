@@ -1611,8 +1611,9 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
     AstNode *reference=node->type==AST_CALL_EXPR?node->as.call_expr.callee:node;
     uint32_t reference_before=ctx->query.reference_count;
     XrXirType optional_record = lexical_parse ? source_json_optional_record_payload(ctx, prepared.result) : XR_XIR_UNIT;
-    XrXirType record_element = lexical_parse ? xir_json_lexical_record_array_element(&ctx->types, prepared.result) : XR_XIR_UNIT;
     XrXirType optional_payload = lexical_parse ? xr_xir_nullable_element(&ctx->types, prepared.result) : XR_XIR_UNIT;
+    XrXirType record_element = lexical_parse ?
+        xir_json_lexical_record_array_element(&ctx->types, optional_payload ? optional_payload : prepared.result) : XR_XIR_UNIT;
     XrXirType record_map = lexical_parse ?
         xir_json_record_map_element(&ctx->types, optional_payload ? optional_payload : prepared.result) : XR_XIR_UNIT;
     bool nested_array = lexical_parse && xir_json_scalar_tree_leaf(&ctx->types, prepared.result);
@@ -1622,10 +1623,10 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
             !source_direct_call_signature(ctx,node,target->index,&prepared,reference_before)) return false;
         if (optional_record)
             return source_json_parse_optional_record(ctx, node, &prepared, classes, optional_record, value);
+        if ((record_element || record_map) && optional_payload)
+            return source_json_parse_optional_collection(ctx, node, &prepared, optional_payload, record_map, classes, value);
         if (record_element)
             return source_json_parse_record_collection(ctx, node, &prepared, record_element, false, classes, value);
-        if (record_map && optional_payload)
-            return source_json_parse_optional_collection(ctx, node, &prepared, optional_payload, record_map, classes, value);
         if (record_map)
             return source_json_parse_record_collection(ctx, node, &prepared, record_map, true, classes, value);
         if (nested_array)

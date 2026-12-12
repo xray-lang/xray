@@ -360,7 +360,8 @@ static bool source_json_parse_optional_collection(SourceContext *ctx, AstNode *n
     SourceGuard guard;
     SourceDirectArguments inner = {.values=call->values,.count=call->count,.result=payload,.signature=call->signature};
     if (!source_guard_open(ctx, is_null, true, &guard)) return false;
-    bool parsed = record_map ? source_json_parse_record_collection(ctx, node, &inner, record_map, true, classes, &decoded) :
+    XrXirType row = record_map ? record_map : xir_json_lexical_record_array_element(&ctx->types, payload);
+    bool parsed = row ? source_json_parse_record_collection(ctx, node, &inner, row, record_map != XR_XIR_UNIT, classes, &decoded) :
         source_json_parse_nested_array(ctx, node, &inner, &decoded);
     if (!parsed || !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=call->result,.args={decoded.id}},
         &present)) return false;

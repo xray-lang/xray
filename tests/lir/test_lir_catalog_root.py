@@ -917,6 +917,8 @@ def run_json_lexical_record_map(args, work):
                                  fixtures / "root-row-provider.xr", rows,
                                  rows.with_suffix(".out").read_bytes(),
                                  extra_denials=(("array", fixtures / "root-row-private-array.xr", private),
+                                                ("optional-array", fixtures / "root-row-private-optional-array.xr", private),
+                                                ("optional-class", fixtures / "root-row-private-optional-class.xr", private),
                                                 ("map", fixtures / "root-row-private-map.xr", private)))
 
 
