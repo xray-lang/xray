@@ -981,25 +981,29 @@ static void rbc_drop_waits(XrRbcStack *stack) {
         stack->timeout_wait = 0;
     }
 }
-static void rbc_deliver_cancel(XrRbcStack *stack, XrtTaskResult cancelled, uint32_t source) {
+/* The interpreter returns this, only to xr_rbc_dispatch, when it leaves with
+ * a failure pending on the execution. */
+static const XrRbcStatus rbc_failure_pending = (XrRbcStatus)(XR_RBC_TEST_TIMEOUT + 2);
+
+/* Each returns whether it left a failure pending. */
+static bool rbc_deliver_cancel(XrRbcStack *stack, XrtTaskResult cancelled, uint32_t source) {
     rbc_drop_waits(stack);
     if (!cancelled.source_id) cancelled.source_id = source;
-    xrt_native_task_check_result(cancelled, source);
+    return xrt_native_task_result_status(cancelled, source) != XRT_STATUS_OK;
 }
-static void rbc_cancel_point(const XrRbcModule *module, XrRbcStack *stack, uint32_t source) {
+static bool rbc_cancel_point(const XrRbcModule *module, XrRbcStack *stack, uint32_t source) {
     /* This instruction already observed cancellation before parking. Consume
      * its winning dependency before observing a later cancellation request. */
     if (stack->resuming_wait) {
         stack->resuming_wait = false;
-        return;
+        return false;
     }
     XrtTaskResult cancelled = {0};
-    if (!rbc_task_cancel_masked(module, stack) && xrt_native_task_take_cancel(source, &cancelled))
+    return !rbc_task_cancel_masked(module, stack) && xrt_native_task_take_cancel(source, &cancelled) &&
         rbc_deliver_cancel(stack, cancelled, source);
 }
 static bool rbc_timeout_poll(const XrRbcModule *module, XrRbcStack *stack, XrtTaskHandle input,
     uint64_t duration, uint32_t source, XrtTaskResult *result) {
-    rbc_cancel_point(module,stack,source);
     if (!stack->timeout_wait) {
         int64_t milliseconds;
         memcpy(&milliseconds,&duration,sizeof(milliseconds));
@@ -1068,12 +1072,14 @@ static void rbc_scope_submit_status(const RbcTaskGroup *, XrtManagedStatus, uint
 /* A failed return continues a recovered caller at the landing of the call
  * it returns from. Any other caller, or none, leaves through the execution's
  * landing. */
-static void rbc_fail_resume(const XrRbcModule *module, XrRbcStack *stack) {
+/* Whether a recovered caller takes the failure at its landing; otherwise
+ * the interpreter leaves with it. */
+static bool rbc_fail_resume(const XrRbcModule *module, XrRbcStack *stack) {
     XrRbcFrame *caller = stack->depth ? &stack->frames[stack->depth - 1] : NULL;
-    if (!caller || !module->functions[caller->function].recovered || !caller->landing)
-        xrt_exec_raise(xrt_exec_current());
+    if (!caller || !module->functions[caller->function].recovered || !caller->landing) return false;
     caller->pc = caller->landing;
     caller->landing = 0;
+    return true;
 }
 
 #include "xrbc_value_execute.inc.c"
@@ -1591,8 +1597,10 @@ static void xr_rbc_begin(XrRbcExecution *execution) {
 
 static void xr_rbc_dispatch(void *context) {
     XrRbcExecution *execution = context;
-    execution->pending->status = xr_rbc_execute(execution->module, &execution->stack,
+    XrRbcStatus status = xr_rbc_execute(execution->module, &execution->stack,
         execution->pending->locations, &execution->pending->value, execution->entries);
+    /* A pending failure is the execution's, and its root lands it. */
+    execution->pending->status = status == rbc_failure_pending ? XR_RBC_OK : status;
 }
 
 static void xr_rbc_try_trace(XrRbcExecution *, XrRbcOutcome *);
@@ -1616,7 +1624,10 @@ static void rbc_dispatch_step(void *context) {
     bool completed = xrt_execution_task_guard(xr_rbc_dispatch, execution, &failure);
     stack->guarded_dispatch = false;
     if (!completed && failure.kind == XRT_FAILURE_TRY_ASSERT) xr_rbc_try_trace(execution, execution->pending);
-    if (!completed) xrt_execution_rethrow_take(&failure);
+    if (!completed) {
+        (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
+        return;
+    }
     if (stack->guarded_calls && execution->pending->status == XR_RBC_OK && !stack->task_wait)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);
 }
@@ -1638,18 +1649,15 @@ static bool rbc_recovery_land(XrRbcExecution *execution, const XrtExec *exec) {
 
 /* A cancellation delivered to a parked step: a recovered frame whose marked
  * operation parked continues at its landing with the cancellation pending. */
-static void rbc_deliver_cancel_landed(XrRbcExecution *execution, XrtTaskResult cancelled, uint32_t source) {
+static bool rbc_deliver_cancel_landed(XrRbcExecution *execution, XrtTaskResult cancelled, uint32_t source) {
     XrRbcStack *stack = &execution->stack;
-    if (!execution->module->recovers) {
-        rbc_deliver_cancel(stack, cancelled, source);
-        return;
-    }
+    if (!execution->module->recovers) return rbc_deliver_cancel(stack, cancelled, source);
     rbc_drop_waits(stack);
     if (!cancelled.source_id) cancelled.source_id = source;
     XrtExec *exec = xrt_exec_current();
     if (stack->recovery_held) exec->recovery = stack->recovery;
     (void)xrt_native_task_result_status(cancelled, source);
-    if (!rbc_recovery_land(execution, exec)) xrt_exec_raise(exec);
+    return !rbc_recovery_land(execution, exec);
 }
 
 /* Recovered code keeps the execution's recovery count across its steps,
@@ -1668,7 +1676,7 @@ static void xr_rbc_dispatch_task(void *context) {
             xrt_managed_drop(stack->panic_held);
             stack->panic_held = NULL;
         }
-        if (!rbc_recovery_land(execution, exec)) xrt_exec_raise(exec);
+        if (!rbc_recovery_land(execution, exec)) return;
     }
     stack->recovery = exec->recovery;
     stack->recovery_held = true;
@@ -1686,7 +1694,7 @@ static void rbc_root_dispatch(void *context) {
     if (execution->stack.guarded_wait) execution->stack.guarded_dependency = resume->dependency;
     else if ((execution->stack.task_wait == XRT_TASK_YIELD || owned_wait) &&
         resume->dependency.kind == XRT_TASK_CANCELLED)
-        rbc_deliver_cancel_landed(execution,resume->dependency,execution->stack.task_wait_source);
+        if (rbc_deliver_cancel_landed(execution,resume->dependency,execution->stack.task_wait_source)) return;
     if (owned_wait) execution->stack.resuming_wait = true;
     xr_rbc_dispatch_task(execution);
 }
@@ -2432,7 +2440,7 @@ static void rbc_worker_dispatch(void *context) {
     }
     if (child->stack.guarded_wait && dispatch->dependency) child->stack.guarded_dependency = *dispatch->dependency;
     else if (!child->stack.group_wait && dispatch->dependency && dispatch->dependency->kind == XRT_TASK_CANCELLED)
-        rbc_deliver_cancel_landed(child, *dispatch->dependency, child->stack.task_wait_source);
+        if (rbc_deliver_cancel_landed(child, *dispatch->dependency, child->stack.task_wait_source)) return;
     child->stack.resuming_wait = dispatch->dependency && !child->stack.group_wait && child->stack.task_wait != XRT_TASK_YIELD;
     if (!child->consumed) {
         child->consumed = true;

@@ -64,7 +64,7 @@ static void rbc_scope_submit_status(const RbcTaskGroup *group, XrtManagedStatus 
 static void rbc_scope_result(void *context) {
     const XrtTaskResult *result = context;
     if (result->kind == XRT_TASK_ERROR) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, result->source_id);
-    xrt_native_task_check_result(*result, result->source_id);
+    (void)xrt_native_task_result_status(*result, result->source_id);
 }
 /* A group whose members may throw finishes with their first business error
  * as its result; the join reports it as variant ordinal plus one, or zero. */
