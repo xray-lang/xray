@@ -7,11 +7,7 @@
  *
  * fuzz_lexer.c - Fuzzing harness for the lexer
  *
- * Build with libFuzzer:
- *   clang -g -O1 -fsanitize=fuzzer,address,undefined \
- *     -I../../src -I../../src/frontend/lexer \
- *     fuzz_lexer.c ../../src/frontend/lexer/xlex.c \
- *     -o fuzz_lexer
+ * Build the fuzz_lexer target with ENABLE_FUZZING.
  *
  * Run:
  *   ./fuzz_lexer corpus/ -max_len=4096
@@ -22,7 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "frontend/lexer/xlex.h"
+#include "base/xmalloc.h"
+#include "../unit/frontend/lexer_fixture_owner.h"
 
 /*
  * libFuzzer entry point
@@ -30,12 +27,12 @@
  */
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     /* Skip empty input */
-    if (size == 0) {
+    if (size == 0 || size == SIZE_MAX) {
         return 0;
     }
 
     /* Create null-terminated string from fuzzer input */
-    char *input = (char *) malloc(size + 1);
+    char *input = xr_malloc(size + 1);
     if (!input) {
         return 0;
     }
@@ -43,8 +40,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     input[size] = '\0';
 
     /* Initialize scanner */
+    lexer_fixture_open();
     Scanner scanner;
-    xr_scanner_init(&scanner, input);
+    lexer_scanner_open(&scanner, input, false);
 
     /* Scan all tokens until EOF or error */
     Token token;
@@ -61,7 +59,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         }
     } while (token.type != TK_EOF && token.type != TK_ERROR);
 
-    free(input);
+    lexer_fixture_close();
+    xr_free(input);
     return 0;
 }
 

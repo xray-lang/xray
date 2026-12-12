@@ -15,7 +15,7 @@ fn highServer(listener: move NetListener) -> bool {
     return n == 5 && written == 5
 }
 
-fn highClient(port: i64) -> bool {
+fn highClient(port: i64) throws(net.NetError) -> bool {
     var conn = net.dial("127.0.0.1", port)
     net.writeBytes(conn, Array<u8>([195, 169, 226, 130, 172]))
     var buffer = Array<u8>(16)
@@ -32,7 +32,7 @@ fn copyServer(listener: move NetListener) -> bool {
     return copied == 6
 }
 
-fn copyClient(port: i64) -> bool {
+fn copyClient(port: i64) throws(net.NetError) -> bool {
     var conn = net.dial("127.0.0.1", port)
     net.writeBytes(conn, Array<u8>([110, 97, 116, 105, 118, 101]))
     net.shutdownWrite(conn)
@@ -43,7 +43,7 @@ fn copyClient(port: i64) -> bool {
     return ok
 }
 
-fn run() {
+fn run() throws(net.NetError) {
     var highListener = net.listen(0, 8)
     var highPort = net.port(highListener)
     var highServerTask = go highServer(move highListener)

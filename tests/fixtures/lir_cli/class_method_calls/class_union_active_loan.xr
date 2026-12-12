@@ -1,0 +1,18 @@
+import { Buffer } from mem
+
+final class Other {}
+
+fn inspect(buffer: Buffer | Other) -> i64 { return 1 }
+
+fn consume(buffer: move Buffer) -> i64 {
+    const alias = buffer
+    const bytes: Slice<u8> = buffer.asBytes()
+    return inspect(alias) + len(bytes)
+}
+
+fn exercise() {
+    var buffer = Buffer(3, true)
+    print(consume(move buffer))
+}
+
+exercise()

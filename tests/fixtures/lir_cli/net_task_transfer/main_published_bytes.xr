@@ -1,0 +1,37 @@
+import net
+import time
+
+var packet: Array<u8> = []
+
+fn publish(value: i64) {
+    assert(Task.isMain())
+    packet = Array<u8>(3, value as u8)
+}
+
+fn exchange() {
+    const listener = try! net.listen(0, 4, true)
+    const client = try! net.dial("127.0.0.1", net.port(listener))
+    const server = net.accept(listener)!
+    net.close(listener)
+    net.setReadDeadline(server, time.monotonic() + 3000)
+    net.setWriteDeadline(client, time.monotonic() + 3000)
+    assert(net.writeBytes(client, packet) == 3)
+    net.shutdownWrite(client)
+    var bytes = Array<u8>(3)
+    var received = 0
+    while (received < 3) {
+        const count = net.readInto(server, ref bytes, 3 - received)
+        assert(count > 0)
+        for (byte in bytes) { print(byte) }
+        received = received + count
+    }
+    net.close(client)
+    net.close(server)
+}
+
+fn makePacket() {
+    var worker = go(main) publish(41)
+    worker.awaitResult()
+}
+makePacket()
+exchange()

@@ -1,0 +1,44 @@
+import runtime
+
+enum Fault {
+    Bad { description: string },
+    Missing,
+    End { detail: string }
+}
+
+fn check(which: i64) throws(Fault) {
+    if (which == 1) { throw Fault.Bad { description: "first-" + which.toString() } }
+    Task.yieldNow()
+    if (which == 2) { throw Fault.End { detail: "last-" + which.toString() } }
+    if (which == 3) { throw Fault.Missing }
+}
+
+fn relay(which: i64) throws(Fault) {
+    check(which)
+}
+
+fn watch(which: i64) {
+    try {
+        relay(which)
+        print("normal")
+    } catch (e: Fault) {
+        match (e) {
+            Fault.Bad { description } => { print(description) },
+            Fault.Missing => { print("missing") },
+            Fault.End { detail } => { print(detail) },
+        }
+    }
+}
+
+fn exercise() {
+    watch(1)
+    watch(2)
+    watch(3)
+    watch(0)
+    watch(2)
+}
+
+exercise()
+const before = runtime.liveBytes()
+exercise()
+print(runtime.liveBytes() == before)

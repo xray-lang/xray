@@ -84,6 +84,8 @@ enum XrLirBuiltinType {
     XR_LIR_MAP_STRING_F64,
     XR_LIR_ITERATOR_RUNE,
     XR_LIR_SENDER_ARRAY_U8, XR_LIR_RECEIVER_ARRAY_U8,
+    XR_LIR_TASK_CAPTURE, /* Private Task over the nominal OS capture result. */
+    XR_LIR_TASK_BOOL,
     XR_LIR_TYPE_COUNT
 };
 
@@ -117,10 +119,12 @@ static inline bool xr_lir_failure_snapshot(XrLirType type) {
  * may throw, and a handle never leaves the function that spawned it, so the
  * error is always read from the spawning instruction. */
 static inline bool xr_lir_task_handle(XrLirType type) {
-    return type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING || type == XR_LIR_TASK_ARRAY_I64;
+    return type == XR_LIR_TASK_BOOL || type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING ||
+        type == XR_LIR_TASK_ARRAY_I64 || type == XR_LIR_TASK_CAPTURE;
 }
 static inline XrLirType xr_lir_task_payload(XrLirType task) {
     switch (task) {
+    case XR_LIR_TASK_BOOL: return XR_LIR_I1;
     case XR_LIR_TASK_I64: return XR_LIR_I64;
     case XR_LIR_TASK_UNIT: return XR_LIR_UNIT;
     case XR_LIR_TASK_STRING: return XR_LIR_STRING;
@@ -203,7 +207,7 @@ enum {
     XR_LIR_GO_PINNED = 8,
     XR_LIR_GO_THREAD = 16
 };
-enum { XR_LIR_SCOPE_CHECKED = 1 };
+enum { XR_LIR_SCOPE_CHECKED = 1, XR_LIR_SCOPE_CAPTURE_SLOTS = 2 };
 /* TASK_AWAIT_RAISE on a borrowed task parameter leaves the handle with its owner. */
 enum { XR_LIR_AWAIT_BORROWED = 1 };
 enum { XR_LIR_AWAIT_CONSUME = 1 };
@@ -216,6 +220,9 @@ typedef enum XrLirOp {
 #undef XR_LIR_OP
     XR_LIR_OP_COUNT
 } XrLirOp;
+static inline bool xr_lir_guarded_call(XrLirOp op) {
+    return op == XR_LIR_GUARDED_UNIT_CALL || op == XR_LIR_GUARDED_I64_CALL;
+}
 
 enum { XR_LIR_TEST_DEADLINE_GUARD = 1 };
 static inline bool xr_lir_test_deadline_guard(XrLirOp op, uint64_t bits) {
@@ -435,7 +442,7 @@ typedef struct XrLirInstructionView {
 } XrLirInstructionView;
 
 /* This verified helper is a complete nonallocating lexical cleanup. */
-XR_FUNC bool xr_lir_class_bool_cleanup(const XrLirModule *, uint32_t function, XrLirInstructionView *);
+XR_FUNC bool xr_lir_class_guard_cleanup(const XrLirModule *, uint32_t function, bool allow_counted, XrLirInstructionView *);
 
 static inline bool xr_lir_task_timeout(XrLirOp op) {
     return op == XR_LIR_TASK_TIMEOUT_UNIT || op == XR_LIR_TASK_TIMEOUT_I64 || op == XR_LIR_TASK_TIMEOUT_ERROR;
@@ -447,19 +454,39 @@ static inline bool xr_lir_checked_channel(XrLirOp op) {
 /* MANAGED_FAILURE interpretations, derived from its checked predecessor. */
 enum {
     XR_LIR_MANAGED_STATUS = 0, XR_LIR_MANAGED_SHIFT = 1, XR_LIR_MANAGED_DIRECT = 2,
-    XR_LIR_MANAGED_NULL_UNWRAP = 3
+    XR_LIR_MANAGED_NULL_UNWRAP = 3, XR_LIR_MANAGED_PIPE_OPEN = 4, XR_LIR_MANAGED_PIPE_CALL = 5,
+    XR_LIR_MANAGED_STRING_RECV = 6, XR_LIR_MANAGED_PIPE_ROOT = 7, XR_LIR_MANAGED_PIPE_READ = 8
 };
 
+static inline bool xr_lir_checked_sync_call(XrLirOp op) {
+    return op == XR_LIR_CHECKED_PIPE_CALL || op == XR_LIR_CHECKED_EXEC_SPAWN;
+}
+
+static inline bool xr_lir_pending_cleanup_failure(XrLirOp op) {
+    return xr_lir_checked_sync_call(op) || op == XR_LIR_CHECKED_EXEC_PIPE_OPEN ||
+        op == XR_LIR_CHECKED_PIPE_READ || op == XR_LIR_CHECKED_CAPTURE_NEW || op == XR_LIR_CHECKED_CAPTURE_BYTE ||
+        op == XR_LIR_CHECKED_PROCESS_WAIT || op == XR_LIR_CHECKED_CAPTURE_PUSH ||
+        op == XR_LIR_CHECKED_CAPTURE_EMPTY;
+}
+
 static inline uint32_t xr_lir_managed_failure_mode(XrLirOp op) {
+    if (op == XR_LIR_CHECKED_PIPE_OPEN) return XR_LIR_MANAGED_PIPE_OPEN;
+    if (op == XR_LIR_CHECKED_EXEC_PIPE_OPEN || op == XR_LIR_CHECKED_CAPTURE_NEW ||
+        op == XR_LIR_CHECKED_CAPTURE_BYTE || op == XR_LIR_CHECKED_PROCESS_WAIT ||
+        op == XR_LIR_CHECKED_CAPTURE_PUSH || op == XR_LIR_CHECKED_CAPTURE_EMPTY) return XR_LIR_MANAGED_PIPE_ROOT;
+    if (xr_lir_checked_sync_call(op)) return XR_LIR_MANAGED_PIPE_CALL;
+    if (op == XR_LIR_CHECKED_PIPE_READ) return XR_LIR_MANAGED_PIPE_READ;
+    if (op == XR_LIR_CHECKED_STRING_RECV) return XR_LIR_MANAGED_STRING_RECV;
     if (op == XR_LIR_CHECKED_DIRECT_CALL) return XR_LIR_MANAGED_DIRECT;
     if (op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) return XR_LIR_MANAGED_NULL_UNWRAP;
     return op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ? XR_LIR_MANAGED_SHIFT : XR_LIR_MANAGED_STATUS;
 }
 
 static inline bool xr_lir_checked_managed(XrLirOp op) {
-    return xr_lir_checked_channel(op) || op == XR_LIR_CHECKED_TASK_AGGREGATE ||
-        op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
-        op == XR_LIR_CHECKED_DIRECT_CALL || op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP;
+    return xr_lir_checked_channel(op) || op == XR_LIR_CHECKED_TASK_AGGREGATE || op == XR_LIR_CHECKED_PIPE_OPEN ||
+        xr_lir_pending_cleanup_failure(op) || op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
+        op == XR_LIR_CHECKED_DIRECT_CALL || op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP ||
+        op == XR_LIR_CHECKED_STRING_RECV || op == XR_LIR_SCOPE_AWAIT_RESULT;
 }
 static inline bool xr_lir_channel_wait_guard(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;

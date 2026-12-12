@@ -142,7 +142,8 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
         XrLirTypeView shape;
         if (xr_lir_type_view(module, type, &shape) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         if (shape.kind == XR_LIR_TYPE_ARRAY_ELEMENT) {
-            XrLirValueLayoutStatus status = need_shaped_type(set, XR_LIR_ARRAY, shape.element, type);
+            XrLirValueLayoutStatus status = xr_lir_scalar_map_type(shape.element) ?
+                need_type(set, shape.element, type) : need_shaped_type(set, XR_LIR_ARRAY, shape.element, type);
             if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
         } else if (shape.kind == XR_LIR_TYPE_NULLABLE) {
             XrLirType element = xr_lir_nullable_array_element(module, type);
@@ -189,8 +190,11 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
             XrLirValueLayoutStatus status = need_shaped_type(set, signature.result, signature.result_element, type);
             if (status == XR_LIR_VALUE_LAYOUT_OK && signature.throws)
                 status = need_type(set, signature.error_type, type);
-            for (uint32_t p = 0; p < signature.parameter_count && status == XR_LIR_VALUE_LAYOUT_OK; ++p)
-                status = need_shaped_type(set, signature.parameters[p].type, signature.parameters[p].array_element, type);
+            for (uint32_t p = 0; p < signature.parameter_count && status == XR_LIR_VALUE_LAYOUT_OK; ++p) {
+                XrLirCallableParameter parameter = signature.parameters[p];
+                XrLirType payload = parameter.type == XR_LIR_I64_REF ? XR_LIR_I64 : xr_lir_class_ref_payload(module, parameter.type);
+                status = need_shaped_type(set, payload ? payload : parameter.type, parameter.array_element, type);
+            }
             if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
         } else if (shape.kind == XR_LIR_TYPE_FIXED_ARRAY) {
             /* The element is a plain scalar row, so the fixed plan's size and
@@ -341,6 +345,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         *spec = (XrtValuePlanSpec){.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),
             .owned_count=1,.element=dependency(set,shape.element),.class_parent=parent ? dependency(set,parent) : NULL,
             .class_storage=xr_lir_class_storage(module,type),.task_local_key=xr_lir_task_key_argument(module,type),
+            .net_wrapper_storage=xr_lir_net_argument_storage(module,type),
             .io_path=xr_lir_host_path_class(module,type),.context_snapshot=xr_lir_context_class(module,type)};
         return extent_add(scratch_bytes,1,sizeof(size_t)) ? XR_LIR_VALUE_LAYOUT_OK : XR_LIR_VALUE_LAYOUT_OVERFLOW;
     }
@@ -371,7 +376,8 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         spec->signature = (XrtValueSignatureSpec){.parameter_count=signature.parameter_count,
             .result=shaped_dependency(set, signature.result, signature.result_element),
             .flags=((signature.flags & XR_LIR_CALLABLE_NO_SUSPEND) ? XRT_VALUE_NO_SUSPEND : 0u) |
-                ((signature.flags & XR_LIR_CALLABLE_C_ABI) ? XRT_VALUE_C_ABI : 0u), .throws=signature.throws};
+                ((signature.flags & XR_LIR_CALLABLE_C_ABI) ? XRT_VALUE_C_ABI : 0u) |
+                ((signature.flags & XR_LIR_CALLABLE_SENDABLE) ? XRT_VALUE_SENDABLE : 0u), .throws=signature.throws};
         if (!extent_add(scratch_bytes, signature.parameter_count, sizeof(XrtValueParameterSpec)) ||
             !extent_add(scratch_bytes, 1, sizeof(size_t))) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
         return XR_LIR_VALUE_LAYOUT_OK;
@@ -507,7 +513,8 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
         spec->signature.parameters = signature.parameter_count ? parameters : NULL;
         for (uint32_t p = 0; p < signature.parameter_count; ++p) {
             XrLirCallableParameter parameter = signature.parameters[p];
-            parameters[p] = (XrtValueParameterSpec){.type=shaped_dependency(set, parameter.type, parameter.array_element),
+            XrLirType payload = parameter.type == XR_LIR_I64_REF ? XR_LIR_I64 : xr_lir_class_ref_payload(module, parameter.type);
+            parameters[p] = (XrtValueParameterSpec){.type=shaped_dependency(set, payload ? payload : parameter.type, parameter.array_element),
                 .mode=parameter.mode, .escaping=parameter.escaping};
         }
         return;
@@ -563,8 +570,8 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
             "record offsets were checked before scratch allocation");
         bool writable = xr_lir_class_scalar_field_supported(module, fields[f].type) ||
             xr_lir_class_string_field_supported(module, fields[f].type) ||
-            (row->class_payload_only && (xr_lir_json_map_element(module, fields[f].type) ||
-                xr_lir_class_reference_field_type(module, fields[f].type) ||
+            (row->class_payload_only && (xr_lir_writable_class_map(module, fields[f].type) ||
+                xr_lir_class_reference_field_type(module, fields[f].type) || xr_lir_optional_class_reference(module, fields[f].type) ||
                 (fields[f].type == XR_LIR_ARRAY && xr_lir_class_inline_array_element(module, fields[f].array_element)))) ||
             (fields[f].type == XR_LIR_ARRAY && xr_lir_writable_class_array_element_supported(fields[f].array_element));
         uint32_t flags = writable && (fields[f].flags & XR_LIR_RECORD_MUTABLE) ? XRT_VALUE_FIELD_MUTABLE : 0;
@@ -615,8 +622,8 @@ static XrLirValueLayoutStatus build_row(const XrLirModule *module, XrLirValueLay
     if (spec.kind == XRT_VALUE_ARRAY_INLINE) {
         XrLirType element = set->values[row].key.array_element;
         XrLirType inner = xr_lir_array_inner_element(module, element);
-        /* Nested rows have the same plan as an ordinary Array of that shape. */
-        spec.element = inner ? shaped_dependency(set, XR_LIR_ARRAY, inner) : dependency(set, element);
+        spec.element = inner ? shaped_dependency(set, XR_LIR_ARRAY, inner) :
+            dependency(set, xr_lir_array_item_type(module, element));
         XR_CHECK(spec.element, "the exact inline Array row plan precedes its Array");
     }
     void *scratch = NULL;
@@ -690,7 +697,7 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_create(const XrLirModule 
             else status = build_recursive_array_sum(module, set, i, row);
             continue;
         }
-        if (set->values[i].needed && !xr_lir_array_inner_element(module, (XrLirType)i))
+        if (set->values[i].needed && !xr_lir_array_collection_element(module, (XrLirType)i))
             status = build_row(module, set, i);
         if (ordinal && status == XR_LIR_VALUE_LAYOUT_OK) {
             size_t row = arrays + XR_LIR_ARRAY_FAMILY_COUNT + ordinal - 1;
@@ -779,6 +786,13 @@ static bool rewrite_name(ErrorRewrite *r) {
     r->next += length; r->remaining -= length;
     return true;
 }
+static bool rewrite_enum_names(ErrorRewrite *r, const XrtValuePlanSpec *child) {
+    uint32_t variants;
+    if (child->field_count || !rewrite_name(r) || !rewrite_copy(r,&variants) || variants != child->sum.variant_count)
+        return false;
+    for (uint32_t v=0; v<variants; ++v) if (!rewrite_name(r)) return false;
+    return true;
+}
 static bool rewrite_error_class(ErrorRewrite *r, const XrtValuePlanSpec *class_plan) {
     XrtValuePlanSpec body;
     uint32_t fields;
@@ -788,10 +802,7 @@ static bool rewrite_error_class(ErrorRewrite *r, const XrtValuePlanSpec *class_p
         XrtValuePlanSpec child;
         if (xrt_value_plan_view(body.fields[f].type,&child) != XRT_MANAGED_OK) return false;
         if (child.kind != XRT_VALUE_SUM) continue;
-        uint32_t variants;
-        if (child.field_count || !rewrite_name(r) || !rewrite_copy(r,&variants) || variants != child.sum.variant_count)
-            return false;
-        for (uint32_t v=0; v<variants; ++v) if (!rewrite_name(r)) return false;
+        if (!rewrite_enum_names(r,&child)) return false;
     }
     return true;
 }
@@ -827,7 +838,8 @@ static XrLirValueLayoutStatus rewrite_enum(const XrLirValueLayouts *set, ErrorRe
             if (!rewrite_word(r, id) || !rewrite_copy(r, &word) || !rewrite_name(r)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
             XrtValuePlanSpec field;
             if (xrt_value_plan_view(plan,&field) != XRT_MANAGED_OK ||
-                (field.kind == XRT_VALUE_CLASS && !rewrite_error_class(r,&field)))
+                (field.kind == XRT_VALUE_CLASS && !rewrite_error_class(r,&field)) ||
+                (field.kind == XRT_VALUE_SUM && !rewrite_enum_names(r,&field)))
                 return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         }
     }

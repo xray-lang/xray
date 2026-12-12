@@ -4,6 +4,17 @@
     "stdout": "false\ntrue\ntrue\nfalse\n73\ntrue\nfalse\ntrue\nfalse\n73\nfalse\ntrue\ntrue\nfalse\n37\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\n",
     "stderr": ""
   },
+  "nullable": {
+    "exit": 0,
+    "stdout": "true\nfalse\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\n0\nfalse\nfalse\ntrue\n3\n37\n",
+    "stderr": ""
+  },
+  "nullable_distinct": {
+    "source_error": ":4:60: error: equality requires the same declared operand type"
+  },
+  "nullable_payload": {
+    "source_error": ":3:62: error: equality requires its declaration predicate"
+  },
   "distinct_nominal": {
     "source_error": ":4:17: error: equality requires the same declared operand type"
   },

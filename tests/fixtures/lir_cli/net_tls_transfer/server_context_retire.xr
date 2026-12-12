@@ -1,0 +1,42 @@
+import net
+import runtime
+import time
+
+fn negotiate(conn: move net.NetConn) -> i64 {
+    try {
+        const policy = net.TlsServerContext.create("server.pem", "key.pem", "ca.pem", true)
+        policy.accept(conn, 15000)
+        return 9
+    } catch (error: net.NetError) {
+        return error == net.NetError.Cancelled ? 42 : -1
+    }
+}
+
+fn run() throws(net.NetError) {
+    const listener = net.listen(0, 4, true)
+    const control = net.dial("127.0.0.1", controlPort)
+    const port = net.port(listener)
+    const address: Array<u8> = [(port / 256) as u8, (port % 256) as u8]
+    assert(net.writeBytes(control, address) == 2)
+    net.setAcceptDeadline(listener, time.monotonic() + 5000)
+    var conn = net.accept(listener)!
+    net.close(listener)
+    const alias = conn
+    var pending = go negotiate(move conn)
+    var ready = Array<u8>(1)
+    net.setReadDeadline(control, time.monotonic() + 5000)
+    assert(net.readInto(control, ref ready, 1) == 1 && ready[0] == 82)
+    print(pending.poll() == null)
+    if (cancel) {
+        pending.cancel()
+        print(pending.awaitResult().ordinal)
+    } else {
+        net.close(alias)
+        print(await pending)
+    }
+    print(net.isClosed(alias))
+    net.close(alias)
+    net.close(control)
+}
+try! run()
+print(runtime.finalizerCount())

@@ -1,0 +1,26 @@
+import sys
+import { readCaptureInScopeForProbe } from os
+
+fn verify() {
+    const data = sys.Pipe.open()!
+    assert(data.write(Array<u8>([0, 255, 128, 0])) == 4)
+    const capture = readCaptureInScopeForProbe(data.readEnd(), data.writeEnd(), 3)
+    assert(capture != null && len(capture!) == 3)
+    print(capture!)
+    assert(data.read(1) == null)
+    assert(data.write(Array<u8>([17])) == -1)
+
+    const empty = sys.Pipe.open()!
+    assert(empty.closeWrite())
+    const eof = readCaptureInScopeForProbe(empty.readEnd(), -1, 8)
+    assert(eof != null && len(eof!) == 0)
+    assert(empty.read(1) == null)
+
+    const invalid = sys.Pipe.open()!
+    assert(readCaptureInScopeForProbe(invalid.readEnd(), invalid.writeEnd(), -1) == null)
+    assert(invalid.read(1) == null)
+    assert(invalid.write(Array<u8>([17])) == -1)
+    print("guarded Pipe read cap and EOF")
+}
+
+verify()

@@ -1,0 +1,40 @@
+final class DatagramSender {
+    host: string
+
+    init(host: string) { this.host = host }
+}
+
+struct Datagram {
+    sender: DatagramSender
+    bytes: Array<u8>
+}
+
+fn receive(sender: DatagramSender?, bytes: Array<u8>) -> Datagram? {
+    if (sender == null) { return null }
+    return Datagram{bytes: bytes, sender: sender!}
+}
+
+fn verify() {
+    var input: Array<u8> = [45, 0, 255, 3]
+    var datagram = receive(DatagramSender("local"), input)
+    assert(datagram != null)
+    input[0] = 7
+    assert(datagram!.bytes[0] == 45)
+    const sender = datagram!.sender
+    const retained = datagram!.bytes
+    var changed = retained
+    changed[1] = 128
+    changed.push(200)
+    var replacement = datagram!
+    replacement.bytes = [22 as u8]
+    assert(replacement.bytes[0] == 22)
+    assert(datagram!.bytes[0] == 45)
+    datagram = null
+    print(sender.host)
+    print(input)
+    print(retained)
+    print(changed)
+    assert(receive(null, input) == null)
+}
+
+verify()

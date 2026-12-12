@@ -1,0 +1,9 @@
+import { parse } from "./_imported_result_api"
+
+var endpoint = parse()
+print(endpoint.host)
+fn local() {
+    const result = parse()
+    print(result.host)
+}
+local()

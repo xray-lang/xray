@@ -1,0 +1,31 @@
+class Item {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+class Holder {
+    item: Item?
+    init(item: Item?) { this.item = item }
+    read() -> Item? { return this.item }
+    clear() { this.item = null }
+}
+class TaggedHolder extends Holder {
+    const label: string
+    init(item: Item?) { super(item); this.label = "tagged" }
+}
+fn run() {
+    const x = Item(41)
+    const derived = TaggedHolder(x)
+    var h: Holder = derived
+    const saved = h.read()!
+    h.clear()
+    print(h.read() == null)
+    saved.value = 73
+    print(x.value)
+    print(derived.label)
+    h.clear()
+    print(h.read() == null)
+    var empty = Holder(null)
+    empty.clear()
+    print(empty.read() == null)
+}
+run()

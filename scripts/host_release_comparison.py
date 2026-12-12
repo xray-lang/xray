@@ -1,6 +1,6 @@
 """Capture and compare complete Release CTest receipts on one host.
 
-Both sides are built from exact commits in a detached worktree with the
+Each side is built from an exact commit in a fresh detached worktree with the
 canonical Release preset, run through the full registered CTest inventory,
 and compared test by test. The comparison fails only on a changed build
 configuration, a new failure, a missing required gate test, or a failed
@@ -66,9 +66,20 @@ def clean(source, head):
     return {"head": actual, "status": status, "diffSha256": hashlib.sha256(b"").hexdigest()}
 
 
+def capture_worktree(repository, workspace, folder, head, host, cmake, ctest, jobs, label):
+    source = workspace / "source"
+    build = workspace / f"{label}-build"
+    # Switching revisions can retain bytes checked out under older attributes.
+    # Reuse the path with a fresh checkout to keep the two builds comparable.
+    git(repository, "worktree", "add", "--detach", str(source), head)
+    try:
+        return capture(source, build, folder, head, host, cmake, ctest, jobs, label)
+    finally:
+        git(repository, "worktree", "remove", "--force", str(source))
+
+
 def capture(source, build, folder, head, host, cmake, ctest, jobs, label):
     folder.mkdir()
-    git(source, "switch", "--detach", head)
     record = {"head": head, "source": str(source), "build": str(build), "host": host,
               "side": label, "state": "RUNNING", "identity": clean(source, head), "commands": []}
     receipt = folder / "result.json"
@@ -217,15 +228,11 @@ def main(argv):
     workspace = output.with_name(output.name + "-workspace")
     output.mkdir()
     workspace.mkdir()
-    source = workspace / "source"
-    git(repository, "worktree", "prune")
-    git(repository, "worktree", "add", "--detach", "--force", str(source), args.base)
     try:
-        before, base_config = capture(source, workspace / "base-build", output / "base", args.base,
-                                      args.host, cmake, ctest, str(args.jobs), "base")
-        after, candidate_config = capture(source, workspace / "candidate-build", output / "candidate",
-                                          args.candidate, args.host, cmake, ctest, str(args.jobs),
-                                          "candidate")
+        before, base_config = capture_worktree(repository, workspace, output / "base", args.base,
+                                               args.host, cmake, ctest, str(args.jobs), "base")
+        after, candidate_config = capture_worktree(repository, workspace, output / "candidate", args.candidate,
+                                                   args.host, cmake, ctest, str(args.jobs), "candidate")
     except Exception as error:
         message = " ".join(str(error).split())
         write_json(output / "comparison.json", {"state": "ERROR", "host": args.host,
@@ -236,9 +243,6 @@ def main(argv):
                                             encoding="utf-8", newline="\n")
         print(f"::error title=Release comparison ({args.host})::{message[:900]}", flush=True)
         return 1
-    finally:
-        subprocess.run(["git", "-C", str(repository), "worktree", "remove", "--force", str(source)],
-                       capture_output=True)
     result, summary = compare(args.base, args.candidate, before, after, base_config, candidate_config,
                               args.host, required)
     result["hostIdentity"] = {"host": platform.node(), "platform": platform.platform(),

@@ -96,6 +96,7 @@ typedef struct XrtValuePlanSpec {
     XrtManagedLease code;
     /* Only the compiler-authorized JSON scalar sum sets this bit. */
     bool json_scalar;
+    uint32_t net_wrapper_storage;
     bool task_local_key; /* Sealed canonical key with a verified immutable leaf. */
     bool context_snapshot; /* Sealed Context class whose i64 field owns a binding chain. */
     bool io_path; /* Canonical Path class received by the exclusive directory leaf. */
@@ -166,6 +167,8 @@ XR_FUNC bool xrt_value_plan_is_recursive_array_sum(const XrtValuePlan *);
 XR_FUNC bool xrt_value_plan_retain(XrtValuePlan *);
 XR_FUNC void xrt_value_plan_drop(XrtValuePlan *);
 /* All returned slices and dependency pointers borrow the retained plan. */
+XR_FUNC bool xrt_value_plan_bind_native_entry(XrtValuePlan *, const void *);
+XR_FUNC bool xrt_value_plan_matches_native_entry(const XrtValuePlan *, const void *);
 XR_FUNC XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *, XrtValuePlanSpec *);
 XR_FUNC bool xrt_value_plan_has_local_channel(const XrtValuePlan *);
 /* Ordinary record plans with fixed ownership may back an immutable row box. */
@@ -211,26 +214,32 @@ static inline bool xrt_value_json_scalar_array_kind(XrtValueKind kind) {
         kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64;
 }
 
-static inline bool xrt_value_json_union_map_kind(XrtValueKind kind) {
-    return kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
-        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING;
+static inline bool xrt_value_kind_is_nested_array_leaf(XrtValueKind kind) {
+    return kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_BOOL ||
+        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING;
 }
 
-/* Bool, F64 and String rows are admitted only in a two-level Array. */
-static inline bool xrt_value_kind_is_matrix_row(XrtValueKind kind) {
-    return kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING;
+static inline bool xrt_value_kind_is_nullable_array_payload(XrtValueKind kind) {
+    return kind == XRT_VALUE_I64 || kind == XRT_VALUE_BOOL ||
+        kind == XRT_VALUE_F64 || kind == XRT_VALUE_STRING;
+}
+
+static inline XrtValueKind xrt_value_plan_nullable_array_payload(const XrtValuePlanSpec *shape) {
+    XrtValuePlanSpec payload;
+    return shape->kind == XRT_VALUE_NULLABLE && shape->nullable.element &&
+        xrt_value_plan_view(shape->nullable.element, &payload) == XRT_MANAGED_OK &&
+        xrt_value_kind_is_nullable_array_payload(payload.kind) ? payload.kind : XRT_VALUE_KIND_COUNT;
 }
 
 static inline bool xrt_value_plan_nested_array_element(const XrtValuePlanSpec *shape) {
-    const XrtValuePlanSpec *element = shape;
     XrtValuePlanSpec inner;
     for (;;) {
         if (shape->size != sizeof(XrtManagedHeader *) || shape->alignment != _Alignof(XrtManagedHeader *) ||
             shape->owned_count != 1 || !shape->owned_offsets || shape->owned_offsets[0]) return false;
-        if (shape->kind == XRT_VALUE_ARRAY_I64) return !shape->element;
-        if (xrt_value_kind_is_matrix_row(shape->kind)) return shape == element && !shape->element;
+        if (xrt_value_kind_is_nested_array_leaf(shape->kind)) return !shape->element;
         if (shape->kind != XRT_VALUE_ARRAY_INLINE || !shape->element ||
             xrt_value_plan_view(shape->element, &inner) != XRT_MANAGED_OK) return false;
+        if (xrt_value_plan_nullable_array_payload(&inner) != XRT_VALUE_KIND_COUNT) return true;
         shape = &inner;
     }
 }
@@ -252,7 +261,7 @@ static inline bool xrt_value_plan_collection_union(const XrtValuePlanSpec *shape
     if (children[0].kind == XRT_VALUE_I64)
         return children[1].kind == XRT_VALUE_ARRAY_F64 && !children[1].element;
     if (children[0].kind != XRT_VALUE_STRING) return false;
-    if (xrt_value_json_union_map_kind(children[1].kind) || xrt_value_json_scalar_array_kind(children[1].kind))
+    if (xrt_value_kind_is_scalar_map(children[1].kind) || xrt_value_json_scalar_array_kind(children[1].kind))
         return !children[1].element;
     if (children[1].kind == XRT_VALUE_MAP_STRING_RECORD)
         return xrt_value_plan_fixed_record(children[1].element, &item);
@@ -297,7 +306,7 @@ static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *s
     return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) ||
         (shape->kind == XRT_VALUE_SUM && (shape->json_scalar || xrt_value_plan_path_segment(shape))) ||
         xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_array_sum(shape) ||
-        xrt_value_plan_nested_array_element(shape);
+        xrt_value_plan_nested_array_element(shape) || xrt_value_plan_nullable_array_payload(shape) != XRT_VALUE_KIND_COUNT;
 }
 static inline bool xrt_value_plan_json_capture(const XrtValuePlanSpec *shape) {
     return shape->kind == XRT_VALUE_SUM && shape->json_scalar && shape->dynamic_owners &&
@@ -306,6 +315,20 @@ static inline bool xrt_value_plan_json_capture(const XrtValuePlanSpec *shape) {
 /* This describes, but does not acquire, a reference. RuntimeTypePlan takes its
  * own reference when it receives the lease; ValuePlan never owns that plan. */
 XR_FUNC XrtManagedLease xrt_value_plan_lease(XrtValuePlan *);
+
+/* Each protected slot has an immutable element kind and a distinct provider
+ * identity. Claims pin its actual payload through return or unwind. */
+typedef struct XrtProtectedI64Read { XrtManagedHeader *owner; const int64_t *value; } XrtProtectedI64Read;
+typedef struct XrtProtectedI64Write { XrtManagedHeader *owner; int64_t *value; } XrtProtectedI64Write;
+XR_FUNC XrtManagedStatus xrt_protected_i64_create(XrtManagedFrame *, size_t slot, XrtManagedOps *, int64_t initial);
+XR_FUNC XrtManagedStatus xrt_protected_i64_begin_read(XrtManagedHeader *, XrtProtectedI64Read *empty);
+XR_FUNC void xrt_protected_i64_end_read(XrtProtectedI64Read *);
+XR_FUNC XrtManagedStatus xrt_protected_i64_begin_write(XrtManagedHeader *, XrtProtectedI64Write *empty);
+XR_FUNC void xrt_protected_i64_end_write(XrtProtectedI64Write *);
+XR_FUNC XrtManagedStatus xrt_protected_owner_create(XrtManagedFrame *, size_t slot, XrtManagedOps *,
+    XrtValueKind, XrtManagedHeader *borrowed_initial);
+/* On success the caller owns one reference acquired while the reader held its claim. */
+XR_FUNC XrtManagedStatus xrt_protected_owner_snapshot(XrtManagedHeader *, XrtValueKind, XrtManagedHeader **empty);
 
 /* Fixed-size object backing for an inline payload following its Header.
  * Shifted offsets borrow scratch through binding, then belong to Ops. */
@@ -321,10 +344,15 @@ XR_FUNC XrtManagedStatus xrt_class_create(XrtManagedFrame *, size_t slot,
 XR_FUNC bool xrt_class_task_argument_backing(const XrtManagedHeader *);
 /* The chain a Context owns, if the owner is one. */
 XR_FUNC bool xrt_class_context_chain(const XrtManagedHeader *, int64_t *chain);
+XR_FUNC uint32_t xrt_class_net_backing_storage(const XrtManagedHeader *);
 XR_FUNC bool xrt_class_backing_matches(const XrtManagedHeader *, const XrtValuePlan *expected);
+XR_FUNC bool xrt_capture_result_class_plan(const XrtValuePlan *);
+XR_FUNC bool xrt_capture_result_class_backing(const XrtManagedHeader *);
+XR_FUNC bool xrt_exec_result_class_plan(const XrtValuePlan *);
+XR_FUNC bool xrt_exec_result_class_backing(const XrtManagedHeader *);
 XR_FUNC bool xrt_class_ops_match(const XrtManagedOps *, const XrtValuePlan *expected);
 XR_FUNC bool xrt_class_backing_storage(const XrtManagedHeader *, uint32_t native_id);
-XR_FUNC XrtManagedLease xrt_tls_context_storage_lease(const XrtValuePlan *);
+XR_FUNC XrtManagedStatus xrt_tls_context_bind(XrtBillingOwner *, const XrtValuePlan *, XrtManagedOps **);
 XR_FUNC bool xrt_class_backing_assignable(const XrtManagedHeader *, const XrtValuePlan *expected);
 typedef struct XrtPlanI64ClassFields {
     unsigned char *lifecycle;
@@ -349,6 +377,24 @@ XR_FUNC XrtManagedStatus xrt_class_field_borrow(const XrtManagedHeader *,
 XR_FUNC XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *,
     const XrtValuePlan *expected, size_t index, const void *bytes, size_t size);
 struct XrtClassFieldAccess;
+typedef struct XrtClassI64Borrow {
+    XrtManagedHeader *owner;
+    int64_t *field;
+    bool *busy;
+} XrtClassI64Borrow;
+/* A successful acquisition pins the confined owner until the same nonescaping
+ * invocation returns or unwinds. Its activation owns exactly one release. */
+XR_FUNC XrtManagedStatus xrt_class_i64_borrow_begin(const struct XrtClassFieldAccess *, XrtClassI64Borrow *empty);
+XR_FUNC void xrt_class_i64_borrow_end(XrtClassI64Borrow *);
+typedef XrtManagedStatus (*XrtClassI64Edit)(void *context, int64_t *field);
+/* The callback receives the live slot of an executor-confined ordinary Class.
+ * It must return normally without suspending or retaining the slot pointer.
+ * Completed writes survive a failure result. */
+XR_FUNC XrtManagedStatus xrt_class_edit_i64_field(const struct XrtClassFieldAccess *,
+    XrtClassI64Edit, void *context);
+XR_FUNC XrtManagedStatus xrt_class_optional_reference_copy(const struct XrtClassFieldAccess *,
+    XrtManagedFrame *, size_t destination, size_t offset);
+XR_FUNC XrtManagedStatus xrt_class_reference_field_clear(const struct XrtClassFieldAccess *);
 XR_FUNC XrtManagedStatus xrt_class_reference_field_copy(const struct XrtClassFieldAccess *,
     XrtManagedFrame *, size_t destination);
 XR_FUNC XrtManagedStatus xrt_class_string_field_borrow(const XrtManagedHeader *,

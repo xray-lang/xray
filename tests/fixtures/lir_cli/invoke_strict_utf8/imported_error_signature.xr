@@ -1,0 +1,3 @@
+import { Decoder } from "./support/decoder"
+
+print(Decoder().text())

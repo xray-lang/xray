@@ -185,7 +185,26 @@ typedef enum XrRbcValueOperation {
     /* Insert the initial i64 before the lane mapper and binary combine. */
     XR_RBC_VALUE_PARALLEL_PLAN_REDUCE,
     XR_RBC_VALUE_PARALLEL_PLAN_MAP,
-    XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO,
+    XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO, XR_RBC_VALUE_CHECKED_PIPE_OPEN,
+    XR_RBC_VALUE_NET_LISTENER_CODE, XR_RBC_VALUE_NET_STREAM_READ_OWNED, XR_RBC_VALUE_NET_WRITE,
+    XR_RBC_VALUE_CHECKED_PIPE_CALL, XR_RBC_VALUE_NET_CONN_SHUTDOWN, XR_RBC_VALUE_NET_READ_INTO,
+    XR_RBC_VALUE_NET_SOCKET_FD, XR_RBC_VALUE_HOST_EXEC_SHELL_SPAWN,
+    XR_RBC_VALUE_CHECKED_STRING_RECV, XR_RBC_VALUE_NET_TLS_PROTOCOL,
+    XR_RBC_VALUE_HOST_PROCESS_SPAWN, XR_RBC_VALUE_NET_SOCKET_ERRNO, XR_RBC_VALUE_NET_UDP_BIND,
+    XR_RBC_VALUE_HOST_PIPE_CLEANUP_CLOSE, XR_RBC_VALUE_HOST_PIPE_CLEANUP_FINISH,
+    XR_RBC_VALUE_TASK_CAPTURE_RESULT,
+    XR_RBC_VALUE_CHECKED_PIPE_READ,
+    XR_RBC_VALUE_CHECKED_CAPTURE_NEW, XR_RBC_VALUE_SCOPE_AWAIT_RESULT,
+    XR_RBC_VALUE_CHECKED_CAPTURE_BYTE, XR_RBC_VALUE_CHECKED_PROCESS_WAIT,
+    XR_RBC_VALUE_CHECKED_CAPTURE_PUSH, XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY,
+    XR_RBC_VALUE_NET_UDP_MULTICAST_BIND, XR_RBC_VALUE_NET_UDP_SEND,
+    XR_RBC_VALUE_NET_UDP_PEER_HOST, XR_RBC_VALUE_NET_UDP_PEER_PORT,
+    XR_RBC_VALUE_CLASS_REFERENCE_CLEAR, XR_RBC_VALUE_NET_TLS_SERVER_CONTEXT,
+    XR_RBC_VALUE_CLASS_I64_REF_CALL, XR_RBC_VALUE_GUARDED_I64_CALL,
+    XR_RBC_VALUE_CLEANUP_CLASS_READ_RELEASE, XR_RBC_VALUE_GUARDED_I64_READ_CALL,
+    XR_RBC_VALUE_PROTECTED_SLOT_NEW, XR_RBC_VALUE_PROTECTED_SLOT_READ,
+    XR_RBC_VALUE_GUARDED_CLASS_SLOT_READ, XR_RBC_VALUE_PROTECTED_I64_CALL,
+    XR_RBC_VALUE_GUARDED_CLASS_SLOT_WRITE,
     /* Bind every key of the Context in source as one group; TASK_LOCAL_POP removes it. */
     XR_RBC_VALUE_CONTEXT_SPREAD
 } XrRbcValueOperation;
@@ -248,6 +267,7 @@ typedef struct XrRbcValueAccess {
      * common checked receivers use index to name their producing access. */
     /* CHECKED_TASK_AGGREGATE uses first/source for the complete item span and
      * index for the aggregate role. count stays the selected-edge flag. */
+    /* CHECKED_STRING_RECV uses index for an optional timeout operand. */
     /* CLASS_ATOMIC_I64_RMW names the field in index, order in first, and subtraction in count. */
     /* CHECKED_CLASS_ARRAY_PUSH uses first for the item's SSA ID and its
      * replacement workspace, in that order. SHIFT uses only the workspace.
@@ -256,7 +276,8 @@ typedef struct XrRbcValueAccess {
      * uses the ordinary Class Array push fields and an owner-free result. */
     /* GUARDED_UNIT_CALL borrows the Fn in source and its defer receiver in
      * other. Index is the Fn signature, first is the field, and count is the
-     * optional one-based containing field. There are no language arguments. */
+     * optional one-based containing field. GUARDED_I64_CALL adds its scalar result
+     * and uses window as the checked index of its single language argument. */
     uint32_t index, first, count, window;
 } XrRbcValueAccess;
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");
@@ -270,10 +291,25 @@ static inline bool rbc_value_checked_managed(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY || rbc_value_checked_channel(operation) ||
         operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE || operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH ||
         operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64 || operation == XR_RBC_VALUE_CHECKED_DIRECT_CALL ||
-        operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP;
+        operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP || operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN ||
+        operation == XR_RBC_VALUE_CHECKED_PIPE_CALL || operation == XR_RBC_VALUE_CHECKED_STRING_RECV ||
+        operation == XR_RBC_VALUE_CHECKED_PIPE_READ || operation == XR_RBC_VALUE_CHECKED_CAPTURE_NEW ||
+        operation == XR_RBC_VALUE_SCOPE_AWAIT_RESULT || operation == XR_RBC_VALUE_CHECKED_CAPTURE_BYTE ||
+        operation == XR_RBC_VALUE_CHECKED_PROCESS_WAIT || operation == XR_RBC_VALUE_CHECKED_CAPTURE_PUSH ||
+        operation == XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY;
 }
 static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || rbc_value_checked_managed(operation);
+}
+
+static inline XrRbcValueAccess rbc_capture_new_access(XrRbcValueAccess access) {
+    return (XrRbcValueAccess){.operation=XR_RBC_VALUE_CLASS_NEW,.result=access.result,.first=access.first,
+        .count=access.index ? access.index : 2};
+}
+
+static inline XrRbcValueAccess rbc_capture_push_access(XrRbcValueAccess access) {
+    return (XrRbcValueAccess){.operation=XR_RBC_VALUE_ARRAY,.index=XR_LIR_ARRAY_OP_PUSH,
+        .first=access.first,.count=2,.window=access.index};
 }
 
 /* A read operand of an owner word, resolved once at emission: the payload
@@ -318,6 +354,12 @@ typedef struct XrRbcValueCode {
     uint32_t value_count;
     const uint32_t *parameters; /* Logical LIR parameter SSA ids, in order. */
     uint32_t parameter_count;
+    const uint32_t *task_parameter_errors; /* Exact error image rows of borrowed formals. */
+    /* Value-indexed error identities of TaskResult, its Nullable wrapper,
+     * and its projected Error owner. Zero means no exact business error. */
+    const uint32_t *task_value_errors;
+    /* Sealed SSA identities of boolean words in a shared scalar register or spill. */
+    const uint8_t *boolean_values;
     /* Bit p is set when formal p is a plain scalar; filled after compilation
      * for the first 64 formals, which every register call window covers. */
     uint64_t scalar_formals;
@@ -347,7 +389,13 @@ typedef struct XrRbcValueCode {
     size_t display_count;
     const uint32_t *scope_values; /* Physical scope ordinal -> original SSA capability. */
     uint32_t scope_count;
+    uint32_t process_constructor_source; /* Eager allocation uses the verified constructor's first owning instruction. */
 } XrRbcValueCode;
+
+static inline bool rbc_value_boolean(const XrRbcValueCode *code, uint32_t value) {
+    return code && code->boolean_values && value && value <= code->value_count &&
+        ((code->boolean_values[value / 8u] >> (value % 8u)) & 1u);
+}
 
 static inline bool rbc_value_checked_class_edit(const XrRbcValueCode *code, XrRbcValueAccess access,
     XrRbcValueAccess *edit) {

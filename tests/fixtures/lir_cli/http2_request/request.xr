@@ -1,0 +1,56 @@
+import http2
+import net
+import runtime
+import time
+
+fn receive(method: string, body: Array<u8>) {
+    const names: Array<string> = ["x-client"]
+    const values: Array<string> = ["probe"]
+    try {
+        const response = http2.request("https://127.0.0.1:" + peerPort.toString() + "/test",
+            method, names, values, body, 15000)
+        print(response[0])
+        print(len(response[1]))
+        print(response[1][0])
+        print(response[1][1])
+        print(response[2][0])
+        print(response[2][1])
+        print(len(response[3]))
+        print(response[3][0])
+        print(response[3][1])
+        print(response[3][2])
+    } catch (err: http2.Http2Error) {
+        print(err.ordinal)
+    }
+}
+
+fn pending(port: i64) -> i64 {
+    const names: Array<string> = []
+    const body: Array<u8> = []
+    try {
+        const response = http2.request("https://127.0.0.1:" + port.toString() + "/pending",
+            "GET", names, names, body, 15000)
+        return response[0]
+    } catch (err: http2.Http2Error) {
+        return -1
+    }
+}
+
+fn cancelPending() throws(net.NetError) {
+    const control = net.dial("127.0.0.1", controlPort)
+    var task = go(main) pending(peerPort)
+    var ready = Array<u8>(1)
+    net.setReadDeadline(control, time.monotonic() + 10000)
+    assert(net.readInto(control, ref ready, 1) == 1 && ready[0] == 82)
+    print(task.poll() == null)
+    task.cancel()
+    print(task.awaitResult().ordinal)
+    net.close(control)
+}
+
+const empty: Array<u8> = []
+const payload: Array<u8> = [0, 7, 255]
+receive("GET", empty)
+receive("POST", payload)
+try! cancelPending()
+print(runtime.finalizerCount())

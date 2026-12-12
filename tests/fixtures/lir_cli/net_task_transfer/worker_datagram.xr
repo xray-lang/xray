@@ -1,0 +1,34 @@
+import net
+import os
+
+fn peerPort() -> i64 {
+    const addressPort = os.getenv("XRAY_TEST_NET_UDP_PORT")!
+    const digits = addressPort.bytes()
+    var port = 0
+    for (var i = 0; i < len(digits); i++) {
+        port = port * 10 + (digits[i] as i64) - 48
+    }
+    return port
+}
+
+fn exchange(conn: move net.NetConn, port: i64) throws(net.NetError) -> i64 {
+    const marker: Array<u8> = [73]
+    var sent = net.sendTo(conn, marker, "127.0.0.1", port, 3000)
+    var bytes = Array<u8>(1)
+    var from = net.recvFrom(conn, ref bytes, 3000)
+    net.close(conn)
+    if (sent != 1 || from == null) { return -1 }
+    if (from!.n != 1 || from!.host != "127.0.0.1" || from!.port != port) { return -2 }
+    return bytes[0] as i64
+}
+
+fn run() throws(net.NetError) -> i64 {
+    var conn = net.udpBind(0, "127.0.0.1")
+    const alias = conn
+    var child = go exchange(move conn, peerPort())
+    var received = await child
+    if (!net.isClosed(alias)) { return -3 }
+    return received
+}
+
+print(try! run())

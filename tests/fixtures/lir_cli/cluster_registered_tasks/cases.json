@@ -1,0 +1,37 @@
+{
+  "lifecycle": {
+    "exit": 0,
+    "stdout": "normal\nerror\npanic\ncancelled\nrestart and reuse\n",
+    "stderr": ""
+  },
+  "competing_names": {
+    "exit": 0,
+    "stdout": "one live owner\n",
+    "stderr": ""
+  },
+  "worker_pure": {
+    "exit": 0,
+    "stdout": "true\n",
+    "stderr": ""
+  },
+  "worker_valid_name": {
+    "exit": 0,
+    "stdout": "true\n",
+    "stderr": ""
+  },
+  "worker_start": {
+    "source_error": ":7:5: error: GO target requires the current instance root execution"
+  },
+  "incoming_monitors": {
+    "stdlib_module": "cluster",
+    "exit": 0,
+    "stdout": "noproc\nnormal\nnormal\nregistry\n",
+    "stderr": ""
+  },
+  "monitor_delivery": {
+    "stdlib_module": "cluster",
+    "exit": 0,
+    "stdout": "monitor delivery\n",
+    "stderr": ""
+  }
+}

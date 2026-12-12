@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 from owned_case_workers import SpawnGate, run_ordered
 
@@ -26,22 +27,24 @@ def main() -> None:
              "callable_inline_array_parameter", "callable_inline_array_result", "inline_tuple_callable_roundtrip",
              "inline_aggregate_callable_roundtrip",
              "factory_bindings", "factory_loop", "factory_transfer_temporaries",
-             "module_double", "module_snapshot", "module_counter", "counter_shared_binding",
+             "module_double", "module_snapshot", "module_counter", "module_nested_array", "counter_shared_binding",
              "tuple_values", "tuple_flow", "tuple_mixed_fields", "tuple_byte_enum", "tuple_mixed_owned", "tuple_array_state", "tuple_array_return",
-             "scalar_ref_call", "scalar_ref_array_callable",
+             "scalar_ref_call", "scalar_ref_array_callable", "scalar_ref_indirect",
              "map_values", "map_bindings", "map_pod_calls", "map_fixed_operations", "record_values", "record_nullable", "record_lifetimes", "record_multileaf", "record_nullable_pod", "record_state_first_read", "record_generic_branch", "record_generic_owned_branch", "nullable_managed",
              "panic_map_index_missing", "panic_map_direct_missing", "panic_map_formal_missing", "panic_map_stationary_cleanup", "panic_nullable_managed", "callable_map_capture", "callable_map_value", "callable_unit_owned", "reject_owned_binding",
              "range_fill", "panic_range_negative", "panic_range_reversed", "panic_range_end",
              "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
              "array_move_parameter", "panic_array_move_parameter_bounds",
-             "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
+             "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
+             "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
              "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
+             "array_enum_matrix",
              "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
-             "class_byte_array_field", "class_readonly_scalar_array_field", "class_owned_class_field", "class_scalar_field", "large", "large_string",
+             "class_byte_array_field", "record_byte_array_field", "class_readonly_scalar_array_field", "class_mutable_f64_array_field", "class_owned_class_field", "class_scalar_field", "class_i64_ref_call", "panic_class_i64_ref_call", "large", "large_string",
              "array_capacity_reserve", "panic_array_reserve_negative", "panic_array_with_capacity_negative", "array_borrowed_formal_binding", "buffered_writer_bytes",
              "string_copy_bytes", "buffered_writer_string", "nullable_class", "nullable_class_aggregate", "panic_nullable_class",
-             "nullable_array", "nullable_inline_array", "nullable_inline_array_signature", "panic_nullable_array", "cfn_scalar_home_control",
+             "nullable_array", "nullable_array_index_context", "nullable_inline_array", "nullable_inline_array_signature", "panic_nullable_array", "cfn_scalar_home_control",
              "local_loop", "loop_temporary", "nested_lifetimes", "loop_lifetimes", "loop_carry",
              "region_zero", "region_one", "region_set", "region_two", "region_scalar_phi", "push_capacity", "array_stationary_edges",
              "element_update", "element_update_carried", "held_bounds", "held_entry_unshare", "plain_bounds",
@@ -87,8 +90,13 @@ def main() -> None:
         "reject_class_constructor_array_const": b"field access is not permitted",
         "reject_array_class_elements_type": b"expression cannot satisfy its declared type",
         "reject_class_byte_array_field_type": b"expression cannot satisfy its declared type",
+        "reject_record_byte_array_field_type": b"expression cannot satisfy its declared type",
+        "reject_record_byte_array_nominal_type": b"expression cannot satisfy its declared type",
         "reject_class_owned_class_field_type": b"expression cannot satisfy its declared type",
         "reject_class_scalar_field_const": b"field access is not permitted",
+        "reject_callable_class_ref_module": b"ref of module binding `sharedConnection` conflicts with unknown module access",
+        "reject_callable_class_ref_throws": b"callable conversion may only weaken its outer execution contract",
+        "reject_callable_class_ref_transfer": b"is a function value, which is not Sendable",
         "reject_class_state_ref_const": b"ref argument requires a mutable stored binding",
         "reject_class_state_ref_type": b"expression cannot satisfy its declared type",
         "reject_class_state_ref_suspend": b"borrow of shared storage may not cross a call or await that can suspend",
@@ -132,9 +140,11 @@ def main() -> None:
     }
 
     lower_refusals = {
+        "reject_scalar_ref_indirect_suspend": b"scalar reference callback requires a synchronous integer leaf",
+        "reject_scalar_ref_indirect_capture": b"function reference with a scalar ref parameter",
+        "reject_class_i64_ref_call_nested": b"class field reference requires a synchronous integer leaf",
         "reject_mutual_array_sum": b"recursive enum payload requires an indirect value plan",
         "reject_class_mutable_bool_array_field": b"record field has no canonical physical carrier",
-        "reject_class_mutable_f64_array_field": b"record field has no canonical physical carrier",
         "reject_array_move_return": b"Array move without one local Cell initializer",
         "reject_array_move_discard": b"Array move without one local Cell initializer",
         "reject_array_move_suspending_call": b"Array move without one local Cell initializer or consuming Array call",
@@ -142,7 +152,6 @@ def main() -> None:
         "reject_array_move_observed_target": b"Array move requires a local Cell without observed identity",
         "reject_bool": b"module slot payload type is not supported",
         "reject_bool_ref_replace": b"ref Array<bool> parameter is not supported by LIR lowering yet",
-        "reject_nested": b"module slot payload type is not supported",
         "reject_function_reassign": b"owned mutable function binding extent",
         "reject_function_alias": b"FUNCTION_REF captured physical binding transport",
         "reject_function_ref": b"COPY is not supported",
@@ -193,6 +202,9 @@ def main() -> None:
         if name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative"):
             diagnostic = b"[Uncaught Panic] E0422:"
             panic_location = b""
+        elif name in ("panic_class_local_ref_yield", "panic_class_i64_ref_call"):
+            diagnostic = b"[Uncaught Panic] E0420: division by zero"
+            panic_location = b""
         elif name.startswith("panic_map_"):
             diagnostic = b"[Uncaught Panic] E0431:"
             panic_location = b""
@@ -225,6 +237,12 @@ def main() -> None:
             transfers = 2 if name == "array_move_parameter" else 1
             assert generated_text.count("xrt_managed_slot_take(") == transfers, name
             assert generated_text.count("xrt_managed_slot_adopt(") == transfers, name
+        if name == "class_local_ref_yield":
+            assert "xrt_managed_frame_park(" in generated_text and "xrt_managed_frame_resume(" in generated_text
+            assert "xrt_managed_frame_discard(&frame->owned)" in generated_text
+            assert re.search(r"->s\d+\(\w+\.environment, \(XrtPlace\)\{\.frame=xrl_frame, \.slot=\d+", generated_text)
+            frames = re.findall(r"typedef struct \{ uint32_t pc;([^{}]*)\} XrlTaskFrame\d+;", generated_text)
+            assert frames and all("XrtPlace" not in fields for fields in frames)
         if name in ("class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds"):
             assert re.search(r"\bXrtPlace p\d+\b", generated_text), name
             assert ".external=&xrl_array_binding" in generated_text, name
@@ -360,7 +378,10 @@ def main() -> None:
             command = [binary, "build", source, "-o", executable]
             if compiler:
                 command += ["--cc", compiler]
-            status, _, _ = run(name + f"-build-{ordinal}", command, 0)
+            # The XML round trip emits a larger translation unit. Give its
+            # Windows compiler the same build budget as the XML product gate.
+            build_timeout = 120 if os.name == "nt" and name == "xml_report_roundtrip" else 30
+            status, _, _ = run(name + f"-build-{ordinal}", command, 0, timeout=build_timeout)
             if status:
                 continue
             for repeat in range(2):
@@ -414,19 +435,29 @@ def main() -> None:
         failures = []
         journal = work / "result.jsonl"
 
-        def run(name, command, expected_exit):
+        def run(name, command, expected_exit, *, timeout=30):
             command = list(map(str, command))
             paths = {stream: work / (name + "." + stream) for stream in ("stdout", "stderr")}
-            with paths["stdout"].open("xb") as out, paths["stderr"].open("xb") as err:
-                status = run_child(command, cwd=work, env=case_environment, stdin=subprocess.DEVNULL,
-                                   stdout=out, stderr=err, timeout=30, spawn_guard=gate.launch)
+            started = time.monotonic()
+            deadline_error = None
+            try:
+                with paths["stdout"].open("xb") as out, paths["stderr"].open("xb") as err:
+                    status = run_child(command, cwd=work, env=case_environment, stdin=subprocess.DEVNULL,
+                                       stdout=out, stderr=err, timeout=timeout, spawn_guard=gate.launch)
+            except subprocess.TimeoutExpired as error:
+                # run_child propagates this only after draining the process tree.
+                status = None
+                deadline_error = error
             row = {"name": name, "argv": command, "exit": status, "expected_exit": expected_exit,
-                   "state": "TERMINAL_DRAINED"}
+                   "state": "TERMINAL_DRAINED", "timed_out": deadline_error is not None,
+                   "timeout_seconds": timeout, "elapsed_seconds": time.monotonic() - started}
             for stream, path in paths.items():
                 row[stream] = {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
             # Keep the completed command available even if the suite times out.
             with journal.open("a", encoding="utf-8", newline="\n") as output:
                 output.write(json.dumps(row, separators=(",", ":")) + "\n")
+            if deadline_error is not None:
+                raise deadline_error
             records.append(row)
             if status != expected_exit:
                 failures.append((name, status, paths["stderr"].read_text(encoding="utf-8", errors="replace")))

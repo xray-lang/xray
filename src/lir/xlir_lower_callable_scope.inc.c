@@ -183,9 +183,9 @@ static bool lower_lexical_enter(LowerFunction *f, uint32_t b, uint32_t scope) {
     lexical->current = scope;
     return true;
 }
-static bool lower_lexical_leave(LowerFunction *f, uint32_t b, XrLirValue *protected_value) {
+static bool lower_lexical_leave_at(LowerFunction *f, XrLirBlock block, uint32_t scope,
+    XrLirValue *protected_value) {
     LowerLexical *lexical = &f->lexical;
-    uint32_t scope = lexical->current;
     if (!scope || !lexical->caps[scope].id)
         return lower_unsupported(f->owner, "lexical retirement has no active entry");
     XrLirValue operands[2] = {lexical->caps[scope], protected_value ? *protected_value : (XrLirValue){0}};
@@ -193,11 +193,22 @@ static bool lower_lexical_leave(LowerFunction *f, uint32_t b, XrLirValue *protec
         f->owner->module->functions[f->function.id - 1].values[protected_value->id - 1].type : XR_LIR_UNIT;
     XrLirInstruction leave = {.op=XR_LIR_FUNCTION_SCOPE_LEAVE, .type=type,
         .operands=operands, .operand_count=protected_value ? 2u : 1u, .source=lower_source(f->owner)};
-    bool good = lower_build(f->owner, protected_value ?
-        xr_lir_emit_value(f->owner->module, f->blocks[b], &leave, protected_value) :
-        xr_lir_emit_effect(f->owner->module, f->blocks[b], &leave));
-    if (good) lexical->current = lexical->parents[scope];
-    return good;
+    return lower_build(f->owner, protected_value ?
+        xr_lir_emit_value(f->owner->module, block, &leave, protected_value) :
+        xr_lir_emit_effect(f->owner->module, block, &leave));
+}
+static bool lower_lexical_leave(LowerFunction *f, uint32_t b, XrLirValue *protected_value) {
+    uint32_t scope = f->lexical.current;
+    if (!lower_lexical_leave_at(f, f->blocks[b], scope, protected_value)) return false;
+    f->lexical.current = f->lexical.parents[scope];
+    return true;
+}
+/* Only the synthetic failure terminates here. Keep the lexical stack intact
+ * for normal fallthrough while retiring its bindings on the abrupt edge. */
+static bool lower_lexical_unwind(LowerFunction *f, XrLirBlock failure) {
+    for (uint32_t scope = f->lexical.current; scope; scope = f->lexical.parents[scope])
+        if (!lower_lexical_leave_at(f, failure, scope, NULL)) return false;
+    return true;
 }
 static bool lower_lexical_bind(LowerFunction *f, uint32_t b, const XirLexicalEvent *event) {
     LowerLexical *lexical = &f->lexical;

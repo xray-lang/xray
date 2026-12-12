@@ -1,0 +1,24 @@
+import net
+enum Refusal { Original { code: i64 } }
+fn fail() throws(Refusal) -> i64 { throw Refusal.Original {code: 17} }
+fn closeListener(listener: net.NetListener, done: Sender<i64>) {
+    net.close(listener)
+    done.send(41)
+}
+fn queue(listener: net.NetListener, done: Sender<i64>) {
+    var live = listener
+    defer { print("released") }
+    go closeListener(live, done)
+    print(try! fail())
+}
+fn run() throws(net.NetError) {
+    const listener = net.listen(0, 2, true)
+    const (done, ready) = Channel<i64>(1)
+    var worker = go queue(listener, done)
+    const result = worker.awaitResult().ordinal
+    print(ready.recvOr(-1))
+    print(result)
+    print(net.isClosed(listener))
+    await worker
+}
+try! run()

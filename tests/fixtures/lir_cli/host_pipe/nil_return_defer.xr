@@ -1,0 +1,13 @@
+import os
+
+fn finish(sender: Sender<string>) -> os.ExecResult? {
+    defer { print("outer cleanup") }
+    defer { sender.close() }
+    defer { print("inner cleanup") }
+    return null
+}
+
+const (sender, receiver) = Channel<string>(1)
+assert(finish(sender) == null)
+assert(sender.isClosed() && receiver.isClosed())
+print("absent capture with closed channel")

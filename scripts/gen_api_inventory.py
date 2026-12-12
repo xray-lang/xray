@@ -22,6 +22,8 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import builtin_symbols  # noqa: E402  (repo-local helper, needs the path above)
 import gen_native_declarations  # noqa: E402
+from gen_stdlib_types import PURE_ENUM_PATTERN  # noqa: E402
+from inventory_enum_migration import lex, matching_pairs, split_payload_fields  # noqa: E402
 
 
 ITEM_SORT_KEY = lambda item: (
@@ -901,6 +903,58 @@ def collect_source_intrinsics(root: Path) -> list[dict[str, Any]]:
             for match in pattern.finditer(text)]
 
 
+def parse_xray_exported_enums(root: Path, path: Path, text: str, module: str) -> list[dict[str, Any]]:
+    matches = list(PURE_ENUM_PATTERN.finditer(text))
+    if not matches:
+        return []
+    tokens = lex(text)
+    token_indices = {token.start: index for index, token in enumerate(tokens)}
+    braces = matching_pairs(tokens, "{", "}")
+    out: list[dict[str, Any]] = []
+    for match in matches:
+        name_index = token_indices.get(match.start(1), 0)
+        if (name_index < 2 or tokens[name_index - 2].spelling != "export"
+                or tokens[name_index - 1].spelling != "enum"):
+            continue
+        opening = token_indices.get(match.end() - 1, -1)
+        closing = braces.get(opening)
+        if closing is None:
+            continue
+        name = match.group(1)
+        doc_surface, doc_module = stdlib_doc_surface_for_name("stdlib", module, name)
+        provenance = dict(category="stdlib-module", namespace=module, source=rel(root, path),
+                          doc_surface=doc_surface, doc_module=doc_module)
+        declaration = " ".join(text[match.start(1):match.end() - 1].split())
+        out.append(item(name=name, kind="enum", signature=f"enum {declaration}",
+                        line=tokens[name_index].line, **provenance))
+
+        cursor = opening + 1
+        while cursor < closing:
+            variant = tokens[cursor]
+            following = tokens[cursor + 1].spelling
+            # Method declarations follow the variant list.
+            if (variant.kind != "identifier" or following in {"(", "<"}
+                    or variant.spelling in {"static", "ref", "move"}):
+                break
+            cursor += 1
+            qualified = f"{name}.{variant.spelling}"
+            signature = qualified
+            if following == "{":
+                end = braces[cursor]
+                fields = split_payload_fields(tokens, cursor + 1, end)
+                payload = ", ".join(
+                    " ".join(text[field[0].start:field[-1].end].split()) for field in fields
+                )
+                signature = f"{qualified} {{ {payload} }}"
+                cursor = end + 1
+            out.append(item(name=qualified, kind="enum-variant", signature=signature,
+                            line=variant.line, summary="Enum variant", **provenance))
+            if tokens[cursor].spelling != ",":
+                break
+            cursor += 1
+    return out
+
+
 def collect_pure_stdlib(root: Path) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     stdlib = root / "stdlib"
@@ -948,6 +1002,7 @@ def collect_pure_stdlib(root: Path) -> list[dict[str, Any]]:
                     doc_module=doc_module,
                 )
             )
+        out.extend(parse_xray_exported_enums(root, path, text, module))
         out.extend(
             parse_xray_classes(
                 root,

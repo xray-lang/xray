@@ -1,0 +1,8 @@
+final class Connection { number: i64; init() { this.number = 0 } }
+var sharedConnection = Connection()
+
+fn call(handler: escaping fn(ref Connection)) {
+    handler(ref sharedConnection)
+}
+
+call(fn(conn: ref Connection) { conn.number = 1 })

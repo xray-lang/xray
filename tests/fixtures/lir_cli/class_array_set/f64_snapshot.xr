@@ -1,0 +1,27 @@
+final class Window {
+    intervals: Array<f64>
+    init(count: i64) { this.intervals = Array<f64>(count) }
+    record(index: i64, value: f64) { this.intervals[index] = value }
+    append(value: f64) { this.intervals.push(value) }
+    replace(samples: Array<f64>) { this.intervals = samples }
+}
+
+fn example() {
+    const window = Window(2)
+    const alias = window
+    const before = window.intervals
+    window.record(1, 2.75)
+    print(alias.intervals[1])
+    print(before[1])
+    var samples: Array<f64> = [3.25, 7.5]
+    window.replace(samples)
+    samples[1] = -1.125
+    print(alias.intervals[1])
+    const saved = window.intervals
+    alias.record(0, -9.375)
+    window.append(0.125)
+    print(saved[0])
+    print(alias.intervals[0])
+    print(window.intervals[2])
+}
+example()

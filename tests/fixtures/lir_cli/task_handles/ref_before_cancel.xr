@@ -1,0 +1,21 @@
+fn increment(value: ref i64) { value += 3 }
+
+fn worker(ready: Sender<i64>, wait: Receiver<i64>) -> i64 {
+    var value = 39
+    increment(ref value)
+    ready.send(value)
+    wait.recv()
+    return value
+}
+
+fn observe() {
+    const (ready, observed) = Channel<i64>(0)
+    const (release, blocked) = Channel<i64>(0)
+    var child = go worker(ready, blocked)
+    print(observed.recvOr(0))
+    child.cancel()
+    print(child.awaitResult().ordinal)
+    ready.close()
+    release.close()
+}
+observe()

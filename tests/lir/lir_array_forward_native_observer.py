@@ -37,7 +37,10 @@ def array_forward_observer_source(generated):
             raise ValueError("forwarding fragment changed original source nullability")
         kind = "READ" if kinds[0] == "XRT_PLACE_NULLABLE" else "NEW"
         source_ids = re.findall(r"xrt_native_managed_failure\(status, UINT32_C\((\d+)\)\)", fragment)
-        factories = re.findall(r"enter_locations\(xrl_root, &xrl_frame_(\d+), &xrl_frame_locations\)", emitted[:match.start()])
+        factories = re.findall(
+            r"(?:xrt_managed_frame_enter_locations\(xrl_root, |xrl_enter_locations\()"
+            r"&xrl_frame_(\d+), &xrl_frame_locations(?:\)|, (?:UINT32_C\(\d+\)|xrl_call_source)\))",
+            emitted[:match.start()])
         if len(source_ids) != 2 or not factories:
             raise ValueError("fragment lost original diagnostics or actual factory locations")
         function = factories[-1]

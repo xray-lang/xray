@@ -1,0 +1,14 @@
+import http
+import { HttpRequest, HttpResponse, HttpVersion, Headers } from http
+class Owner {
+    value: string
+    init(value: string) { this.value = value }
+}
+fn register() {
+    const owner = Owner("bad")
+    const server = http.Server()
+    print(server.routeHandler("GET", "/", fn(req: HttpRequest) -> HttpResponse {
+        return HttpResponse(HttpVersion.Http1, 200, owner.value, Headers(), [])
+    }))
+}
+register()

@@ -1,0 +1,48 @@
+import runtime
+
+fn maybe(mode: i64) -> string? {
+    if (mode == 0) { return null }
+    if (mode == 1) { return "" }
+    Task.yieldNow()
+    if (mode == 2) { return "name-" + mode.toString() }
+    return null
+}
+fn relay(mode: i64) -> string? {
+    return maybe(mode)
+}
+fn name() -> string? {
+    Task.yieldNow()
+    return "zero"
+}
+fn show(x: string?) {
+    if (x == null) { print("absent") }
+    else { print("present"); print(x!) }
+}
+enum Failure { Failed { reason: string } }
+fn checked(mode: i64) throws(Failure) -> string? {
+    const result = maybe(mode)
+    if (mode == 4) { throw Failure.Failed { reason: "failure-" + mode.toString() } }
+    return result
+}
+fn none() -> string? {
+    Task.yieldNow()
+    return null
+}
+fn run() {
+    show(relay(0))
+    show(relay(1))
+    show(relay(2))
+    show(relay(3))
+    show(name())
+    show(none())
+    try {
+        show(checked(2))
+        show(checked(4))
+    } catch (e: Failure) {
+        match (e) { Failure.Failed { reason } => { print(reason) } }
+    }
+}
+run()
+const before = runtime.liveBytes()
+run()
+print(runtime.liveBytes() == before)

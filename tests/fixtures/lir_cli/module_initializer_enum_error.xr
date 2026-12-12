@@ -1,0 +1,10 @@
+enum WireVersion { Http1, Http2 }
+enum Failure { Invalid { text: string }, Unsupported { version: WireVersion, detail: string } }
+
+fn checked(fail: bool) throws(Failure) -> i64 {
+    if (fail) { throw Failure.Unsupported { version: WireVersion.Http2, detail: "request" } }
+    return 42
+}
+
+print(checked(false))
+print(checked(true))

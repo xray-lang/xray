@@ -706,6 +706,12 @@ XRAY_API XrtManagedStatus xrt_managed_slot_location(XrtManagedFrame *frame, size
 XR_FUNCDEF XrtManagedRoot *xrt_managed_frame_root(XrtManagedFrame *frame) {
     return frame ? frame->root : NULL;
 }
+XR_FUNCDEF bool xrt_managed_root_has_active_frame(const XrtManagedRoot *root, const XrtManagedFrame *candidate) {
+    if (!root || root->busy || !candidate) return false;
+    for (const XrtManagedFrame *frame = root->top; frame; frame = frame->previous)
+        if (frame == candidate) return true;
+    return false;
+}
 XR_FUNCDEF bool xrt_managed_frame_uses_billing(const XrtManagedFrame *frame, const XrtBillingOwner *billing) {
     return frame && frame->root && frame->header.ops->billing == billing;
 }

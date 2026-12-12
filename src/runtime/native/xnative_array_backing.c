@@ -360,15 +360,28 @@ static XrtManagedStatus array_inline_dynamic_create(XrtManagedFrame *frame, size
     return array_finish(frame, slot, (XrtArrayBacking *)payload, count, XRT_MANAGED_OK);
 }
 
-static bool array_inline_matrix_row_valid(XrtValueKind kind, const void *row) {
+static bool array_inline_collection_row_valid(const XrtValuePlanSpec *shape, const void *row) {
     XrtManagedHeader *owner = NULL;
     memcpy(&owner, row, sizeof(owner));
-    switch (kind) {
-    case XRT_VALUE_ARRAY_BOOL: return xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_BOOL);
-    case XRT_VALUE_ARRAY_F64: return xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_F64);
-    case XRT_VALUE_ARRAY_STRING: return xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_STRING);
-    default: return false;
-    }
+    if (shape->kind == XRT_VALUE_ARRAY_INLINE)
+        return xrt_array_backing_inline_matches(owner, shape->element);
+    return xrt_backing_collection_matches(owner, shape->kind);
+}
+
+static bool array_inline_collection_row(const XrtValuePlanSpec *shape) {
+    return xrt_value_plan_nested_array_element(shape) || xrt_value_kind_is_scalar_map(shape->kind);
+}
+
+static bool array_inline_nullable_row_valid(const XrtValuePlanSpec *shape, XrtValueKind kind,
+    const unsigned char *row) {
+    uint8_t present = row[shape->nullable.tag_offset];
+    if (present > 1) return false;
+    const unsigned char *payload = row + shape->nullable.payload_offset;
+    if (kind == XRT_VALUE_BOOL) return !present || *payload <= 1;
+    if (kind != XRT_VALUE_STRING) return true;
+    const XrtManagedHeader *owner = NULL;
+    memcpy(&owner, payload, sizeof(owner));
+    return present ? xrt_backing_string_matches(owner) : !owner;
 }
 
 XR_FUNCDEF bool xrt_array_backing_sum_row_valid(const XrtValuePlanSpec *shape, const unsigned char *row) {
@@ -419,9 +432,15 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *fra
     }
     if (element.dynamic_owners)
         return array_inline_dynamic_create(frame, slot, ops, spec, rows, count, capacity, bytes);
-    if (xrt_value_kind_is_matrix_row(element.kind)) {
+    if (array_inline_collection_row(&element)) {
         for (size_t row = 0; row < count; ++row)
-            if (!array_inline_matrix_row_valid(element.kind, (const unsigned char *)rows + row * spec->stride))
+            if (!array_inline_collection_row_valid(&element, (const unsigned char *)rows + row * spec->stride))
+                return XRT_MANAGED_ARGUMENT;
+    }
+    XrtValueKind nullable = xrt_value_plan_nullable_array_payload(&element);
+    if (nullable != XRT_VALUE_KIND_COUNT) {
+        for (size_t row = 0; row < count; ++row)
+            if (!array_inline_nullable_row_valid(&element, nullable, (const unsigned char *)rows + row * spec->stride))
                 return XRT_MANAGED_ARGUMENT;
     }
     if (element.kind == XRT_VALUE_CLASS) {
@@ -539,7 +558,7 @@ typedef struct InlineArrayEdit {
     XrtManagedHeader *row_owner;
     XrtArrayBacking *source;
     int64_t index;
-    bool setting, aggregate, applied;
+    bool setting, nested, aggregate, applied;
 } InlineArrayEdit;
 
 static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *context) {
@@ -563,14 +582,25 @@ static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *con
     size_t index = edit->setting ? (size_t)edit->index : array->length;
     unsigned char *slot = tail + index * layout->stride;
     if (edit->aggregate) {
-        XrtManagedStatus status = xrt_value_copy_empty(layout->code.context, edit->row, slot);
+        /* A complete incoming row must be retained before publication. A
+         * spare tail row can stage it without allocating or changing length. */
+        if (edit->setting && array->length == array->capacity) return XRT_MANAGED_OK;
+        unsigned char *staged = edit->setting ? tail + array->length * layout->stride : slot;
+        XrtManagedStatus status = xrt_value_copy_empty(layout->code.context, edit->row, staged);
         if (status != XRT_MANAGED_OK) return status;
         /* An incoming owner may refer back to the source Array. */
         if (!xr_signed_rc_unique(&owner->references)) {
-            xrt_value_drop(layout->code.context, slot);
+            xrt_value_drop(layout->code.context, staged);
             return XRT_MANAGED_OK;
         }
-        ++array->length;
+        if (edit->setting) {
+            for (size_t i = 0; i < layout->stride; ++i) {
+                unsigned char old = slot[i];
+                slot[i] = staged[i];
+                staged[i] = old;
+            }
+            xrt_value_drop(layout->code.context, staged);
+        } else ++array->length;
         edit->applied = true;
         return XRT_MANAGED_OK;
     }
@@ -579,9 +609,11 @@ static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *con
         xrt_managed_drop(edit->row_owner);
         return XRT_MANAGED_OK;
     }
-    /* Replacement is only admitted for canonical JSON, whose active arm
-     * determines whether the overwritten row holds an owner. */
-    XrtManagedHeader *old = edit->setting ? json_array_row_owner(slot) : NULL;
+    XrtManagedHeader *old = NULL;
+    if (edit->setting) {
+        if (edit->nested) memcpy(&old, slot, sizeof(old));
+        else old = json_array_row_owner(slot);
+    }
     memcpy(slot, edit->row, layout->stride);
     if (!edit->setting) ++array->length;
     edit->applied = true;
@@ -656,12 +688,38 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
     bool enumeration = shape.kind == XRT_VALUE_SUM && !shape.json_scalar &&
         (xrt_value_spec_payloadless_sum(&shape) || xrt_value_plan_array_sum(&shape) ||
             xrt_value_plan_is_recursive_array_sum(element));
+    XrtValueKind nullable = xrt_value_plan_nullable_array_payload(&shape);
     if (!row || layout->code.context != element || (!xrt_value_kind_has_fields(shape.kind) &&
-        !xrt_value_plan_nested_array_element(&shape) && !enumeration) ||
+        !array_inline_collection_row(&shape) && !enumeration && nullable == XRT_VALUE_KIND_COUNT) ||
         (enumeration && !xrt_array_backing_sum_row_valid(&shape, row)) ||
-        (xrt_value_kind_is_matrix_row(shape.kind) && !array_inline_matrix_row_valid(shape.kind, row)))
+        (nullable != XRT_VALUE_KIND_COUNT && !array_inline_nullable_row_valid(&shape, nullable, row)) ||
+        (array_inline_collection_row(&shape) &&
+            !array_inline_collection_row_valid(&shape, row)))
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, frame, temporary, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_record_set(XrtPlace binding,
+    size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, int64_t index, const void *row) {
+    const XrtRuntimeTypeSpec *layout = NULL;
+    XrtValuePlanSpec shape;
+    XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!row || layout->code.context != element || shape.kind != XRT_VALUE_RECORD) return XRT_MANAGED_ARGUMENT;
+    return inline_array_edit(binding, binding.frame, temporary, ops,
+        (InlineArrayEdit){.layout=layout,.row=row,.index=index,.setting=true,.aggregate=true});
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace binding,
+    size_t temporary, XrtManagedOps *ops, int64_t index, XrtManagedHeader *item) {
+    const XrtRuntimeTypeSpec *layout = NULL;
+    XrtValuePlanSpec shape;
+    XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!array_inline_collection_row(&shape) || !array_inline_collection_row_valid(&shape, &item))
+        return XRT_MANAGED_ARGUMENT;
+    return inline_array_edit(binding, binding.frame, temporary, ops, (InlineArrayEdit){.layout=layout,
+        .row=&item, .row_owner=item, .setting=true, .nested=true, .index=index});
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_edit_pinned(XrtPlace binding,

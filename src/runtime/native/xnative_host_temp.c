@@ -152,7 +152,7 @@ static XrtManagedStatus temp_retry_prepare(XrtBillingOwner *billing, XrtHostTemp
 XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtHostNullableSlots *output,
     const XrtManagedHeader *root, bool directory, const XrtBoundClass *path, bool (*current)(void *), void *context,
     uint32_t source_id, XrtHostTempRetry **retained) {
-    if (!retained || *retained || !output || !xrt_backing_string_matches(root) || (path && !directory))
+    if (!retained || *retained || !output || !xrt_backing_string_matches(root))
         return (XrtHostTempResult){.managed=XRT_MANAGED_ARGUMENT};
     XrOsFileTempMode mode = xr_os_io_temp_mode(directory);
     if (mode == XR_OS_TEMP_UNAVAILABLE) return (XrtHostTempResult){.host=XR_OS_IO_UNSUPPORTED};
@@ -190,7 +190,7 @@ XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtHostNullableSlots *outp
     result.managed = preparation.status;
     if (mode == XR_OS_TEMP_COMMIT_ON_CREATE) {
         if (created) {
-            /* The exact destination and result were admitted before mkdirat.
+            /* The exact destination and result were admitted before exclusive creation.
              * No cancellation or other check can revoke the committed path. */
             XrtManagedHeader *retired = xrt_place_staged_move_end(&preparation.staged, places.tag, true);
             xrt_managed_drop(retired);

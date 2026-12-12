@@ -7,6 +7,7 @@ import text
 // use the low-level `src/base/xtoml` parser.
 
 import io
+import math
 
 const TOML_MAX_DEPTH = 256
 
@@ -32,189 +33,97 @@ export class TomlDateTime {
     }
 }
 
-export class TomlFloat {
-    value: f64
-    text: string
+export final class TomlFloat {
+    const value: f64
+    const text: string
 
     init(value: f64, text: string = "") {
         this.value = value
-        if (len(text) > 0) {
-            this.text = text
-        } else {
-            this.text = string(value)
-        }
+        this.text = len(text) > 0 ? text : string(value)
     }
 
-    toString() -> string {
-        return this.text
-    }
+    toString() -> string { return this.text }
 }
 
-fn _tomlArrayLength(values: Array<TomlValue>) -> i64 {
-    return len(values)
+export enum TomlValue {
+    Bool { value: bool },
+    Int { value: i64 },
+    Float { value: TomlFloat },
+    String { value: string },
+    DateTime { raw: string },
+    Array { items: Array<TomlValue> },
+    Table { keys: Array<string>, values: Array<TomlValue> }
 }
 
 export class TomlArray {
-    values: Array<TomlValue>
+    private items: Array<TomlValue>
 
-    init() {
-        this.values = []
-    }
+    init() { this.items = [] }
 
-    push(value: TomlValue) {
-        this.values.push(value)
-    }
+    push(value: TomlValue) { this.items.push(value) }
 
     at(index: i64) -> TomlValue? {
-        if (index < 0 || index >= _tomlArrayLength(this.values)) { return null }
-        return this.values[index]
+        if (index < 0 || index >= len(this.items)) { return null }
+        return this.items[index]
     }
 
-    len() -> i64 {
-        return _tomlArrayLength(this.values)
+    len() -> i64 { return len(this.items) }
+
+    finish() -> TomlValue { return TomlValue.Array { items: copy this.items } }
+}
+
+class TomlTableEntry {
+    const key: string
+    const value: TomlValue
+
+    init(key: string, value: TomlValue) {
+        this.key = key
+        this.value = value
     }
 }
 
 export class TomlTable {
-    values: Map<string, TomlValue>
+    private entries: Array<TomlTableEntry>
 
-    init() {
-        this.values = {}
-    }
+    init() { this.entries = [] }
 
     get(key: string) -> TomlValue? {
-        return this.values.get(key)
+        for (entry in this.entries) {
+            if (entry.key == key) { return entry.value }
+        }
+        return null
     }
 
     set(key: string, value: TomlValue) {
-        this.values.set(key, value)
+        for (var i = 0; i < len(this.entries); i++) {
+            if (this.entries[i].key != key) { continue }
+            var updated: Array<TomlTableEntry> = []
+            for (var j = 0; j < len(this.entries); j++) {
+                if (i == j) { updated.push(TomlTableEntry(key, value)) }
+                else { updated.push(this.entries[j]) }
+            }
+            this.entries = updated
+            return
+        }
+        this.entries.push(TomlTableEntry(key, value))
     }
 
-    containsKey(key: string) -> bool {
-        return this.values.containsKey(key)
-    }
+    containsKey(key: string) -> bool { return this.get(key) != null }
 
     keys() -> Array<string> {
-        return this.values.keys()
-    }
-}
-
-export class TomlValue {
-    kind: string
-    boolValue: bool
-    intValue: i64
-    floatValue: TomlFloat?
-    stringValue: string
-    dateTimeValue: TomlDateTime?
-    arrayValue: TomlArray?
-    tableValue: TomlTable?
-
-    init(kind: string) {
-        this.kind = kind
-        this.boolValue = false
-        this.intValue = 0
-        this.floatValue = null
-        this.stringValue = ""
-        this.dateTimeValue = null
-        this.arrayValue = null
-        this.tableValue = null
+        var keys: Array<string> = []
+        for (entry in this.entries) { keys.push(entry.key) }
+        return keys
     }
 
-    static Bool(value: bool) -> TomlValue {
-        var out = TomlValue("bool")
-        out.boolValue = value
-        return out
-    }
-
-    static Int(value: i64) -> TomlValue {
-        var out = TomlValue("int")
-        out.intValue = value
-        return out
-    }
-
-    static Float(value: TomlFloat) -> TomlValue {
-        var out = TomlValue("float")
-        out.floatValue = value
-        return out
-    }
-
-    static String(value: string) -> TomlValue {
-        var out = TomlValue("string")
-        out.stringValue = value
-        return out
-    }
-
-    static DateTime(value: TomlDateTime) -> TomlValue {
-        var out = TomlValue("datetime")
-        out.dateTimeValue = value
-        return out
-    }
-
-    static Array(value: TomlArray) -> TomlValue {
-        var out = TomlValue("array")
-        out.arrayValue = value
-        return out
-    }
-
-    static Table(value: TomlTable) -> TomlValue {
-        var out = TomlValue("table")
-        out.tableValue = value
-        return out
-    }
-
-    get(key: string) -> TomlValue? {
-        if (this.kind != "table" || this.tableValue == null) { return null }
-        return this.tableValue!.get(key)
-    }
-
-    at(index: i64) -> TomlValue? {
-        if (this.kind != "array" || this.arrayValue == null) { return null }
-        return this.arrayValue!.at(index)
-    }
-
-    len() -> i64 {
-        if (this.kind == "array" && this.arrayValue != null) { return this.arrayValue!.len() }
-        return 0
-    }
-
-    keys() -> Array<string> {
-        if (this.kind == "table" && this.tableValue != null) { return this.tableValue!.keys() }
-        return []
-    }
-
-    asBool() -> bool? {
-        if (this.kind == "bool") { return this.boolValue }
-        return null
-    }
-
-    asInt() -> i64? {
-        if (this.kind == "int") { return this.intValue }
-        return null
-    }
-
-    asFloat() -> f64? {
-        if (this.kind == "float" && this.floatValue != null) { return this.floatValue!.value }
-        return null
-    }
-
-    asString() -> string? {
-        if (this.kind == "string") { return this.stringValue }
-        return null
-    }
-
-    asDateTime() -> TomlDateTime? {
-        if (this.kind == "datetime") { return this.dateTimeValue }
-        return null
-    }
-
-    asArray() -> TomlArray? {
-        if (this.kind == "array") { return this.arrayValue }
-        return null
-    }
-
-    asTable() -> TomlTable? {
-        if (this.kind == "table") { return this.tableValue }
-        return null
+    finish() -> TomlValue {
+        var keys: Array<string> = []
+        var values: Array<TomlValue> = []
+        for (entry in this.entries) {
+            keys.push(entry.key)
+            values.push(entry.value)
+        }
+        return TomlValue.Table { keys: keys, values: values }
     }
 }
 
@@ -244,7 +153,7 @@ export class TomlDiagnostic {
 }
 
 export class TomlParseReport {
-    data: TomlValue
+    const data: TomlValue
     errors: Array<TomlDiagnostic>
     lines: i64
     keys: i64
@@ -319,16 +228,40 @@ fn _isValueTerminator(c: string) -> bool {
 }
 
 
-class TomlParser {
+// Draft nodes name their children by index. Parsing can extend a previously
+// opened table without making the final value own a mutable or cyclic graph.
+class TomlDraftEntry {
+    const key: string
+    const node: i64
+
+    init(key: string, node: i64) {
+        this.key = key
+        this.node = node
+    }
+}
+
+class TomlDraftNode {
+    const seed: TomlValue
+    entries: Array<TomlDraftEntry>
+    declared: bool
+
+    init(seed: TomlValue) {
+        this.seed = seed
+        this.entries = []
+        this.declared = false
+    }
+}
+
+fn _emptyTable() -> TomlValue { return TomlValue.Table { keys: [], values: [] } }
+
+final class TomlParser {
     data: string
     pos: i64
     line: i64
     column: i64
-    root: TomlValue
-    rootTable: TomlTable
-    current: TomlTable
+    nodes: Array<TomlDraftNode>
+    current: i64
     errors: Array<TomlDiagnostic>
-    definedTables: Map<string, bool>
     keyCount: i64
 
     init(data: string) {
@@ -336,12 +269,9 @@ class TomlParser {
         this.pos = 0
         this.line = 1
         this.column = 1
-        var table = TomlTable()
-        this.rootTable = table
-        this.root = TomlValue.Table(table)
-        this.current = table
+        this.nodes = [TomlDraftNode(_emptyTable())]
+        this.current = 0
         this.errors = []
-        this.definedTables = {}
         this.keyCount = 0
     }
 
@@ -607,296 +537,355 @@ class TomlParser {
 
     parseNumberLiteral(raw: string) -> TomlValue {
         var s = _stripUnderscores(raw)
-        if (s == "inf" || s == "+inf") { return TomlValue.Float(TomlFloat(1.0e308, "inf")) }
-        if (s == "-inf") { return TomlValue.Float(TomlFloat(-1.0e308, "-inf")) }
-        if (s == "nan" || s == "+nan" || s == "-nan") { return TomlValue.Float(TomlFloat(0.0, "nan")) }
+        if (s == "inf" || s == "+inf") { return TomlValue.Float { value: TomlFloat(math.INF, "inf") } }
+        if (s == "-inf") { return TomlValue.Float { value: TomlFloat(-math.INF, "-inf") } }
+        if (s == "nan" || s == "+nan" || s == "-nan") { return TomlValue.Float { value: TomlFloat(math.NAN, "nan") } }
 
         var signOffset = 0
         if (s.startsWith("+") || s.startsWith("-")) { signOffset = 1 }
         if (signOffset + 1 < len(s) && s.slice(signOffset, (signOffset) + 1) == "0") {
             var p = text.lower(s.slice(signOffset + 1, (signOffset + 1) + 1))
-            if (p == "x") { return TomlValue.Int(this.parseBaseInt(s, 16)) }
-            if (p == "o") { return TomlValue.Int(this.parseBaseInt(s, 8)) }
-            if (p == "b") { return TomlValue.Int(this.parseBaseInt(s, 2)) }
+            if (p == "x") { return TomlValue.Int { value: this.parseBaseInt(s, 16) } }
+            if (p == "o") { return TomlValue.Int { value: this.parseBaseInt(s, 8) } }
+            if (p == "b") { return TomlValue.Int { value: this.parseBaseInt(s, 2) } }
         }
 
         if (s.contains(".") || s.contains("e") || s.contains("E")) {
             var f = f64.tryParse(s)
-            if (f != null) { return TomlValue.Float(TomlFloat(f!, s)) }
+            if (f != null) { return TomlValue.Float { value: TomlFloat(f!, s) } }
             this.addError(TomlErrorKind.InvalidNumber, "Invalid number")
-            return TomlValue.Float(TomlFloat(0.0, "0.0"))
+            return TomlValue.Float { value: TomlFloat(0.0, "0.0") }
         }
         var i = i64.tryParse(s)
-        if (i != null) { return TomlValue.Int(i!) }
+        if (i != null) { return TomlValue.Int { value: i! } }
         this.addError(TomlErrorKind.InvalidNumber, "Invalid number")
-        return TomlValue.Int(0)
+        return TomlValue.Int { value: 0 }
     }
 
-    parseDateTimeLiteral(raw: string) -> TomlValue {
-        return TomlValue.DateTime(TomlDateTime(raw))
-    }
+}
 
-    parseArray() -> TomlValue {
-        this.advance()
-        var arr = TomlArray()
-        this.skipWsAndNewlines()
-        if (this.peek() == "]") {
-            this.advance()
-            return TomlValue.Array(arr)
-        }
-        while (!this.atEnd()) {
-            this.skipWsAndNewlines()
-            arr.push(this.parseValue())
-            this.skipWsAndNewlines()
-            if (this.peek() == "]") {
-                this.advance()
-                break
-            }
-            if (this.peek() == ",") {
-                this.advance()
-                continue
-            }
-            this.addExpected("',' or ']'")
-            break
-        }
-        return TomlValue.Array(arr)
-    }
+fn _addNode(parser: TomlParser, value: TomlValue) -> i64 {
+    const index = len(parser.nodes)
+    parser.nodes.push(TomlDraftNode(value))
+    return index
+}
 
-    parseInlineTable() -> TomlValue {
-        this.advance()
-        var obj = TomlTable()
-        this.skipWs()
-        if (this.peek() == "}") {
-            this.advance()
-            return TomlValue.Table(obj)
-        }
-        while (!this.atEnd()) {
-            this.skipWs()
-            var keys = this.parseKeyPath()
-            this.skipWs()
-            if (this.peek() != "=") {
-                this.addExpected("'='")
-                break
-            }
-            this.advance()
-            this.skipWs()
-            this.setNestedValue(obj, keys, this.parseValue())
-            this.skipWs()
-            if (this.peek() == "}") {
-                this.advance()
-                break
-            }
-            if (this.peek() == ",") {
-                this.advance()
-                continue
-            }
-            this.addExpected("',' or '}'")
-            break
-        }
-        return TomlValue.Table(obj)
-    }
+fn _entryKey(parent: i64, key: string) -> string {
+    return string(parent) + ":" + key
+}
 
-    parseValue() -> TomlValue {
-        this.skipWs()
-        if (this.atEnd()) {
-            this.addError(TomlErrorKind.SyntaxError, "Expected value")
-            return TomlValue.String("")
-        }
-        var c = this.peek()
-        if (c == "\"") { return TomlValue.String(this.parseBasicString()) }
-        if (c == "'") { return TomlValue.String(this.parseLiteralString()) }
-        if (_startsWithAt(this.data, this.pos, "true") && !_isAlphaNum(this.peekAt(4))) {
-            this.pos = this.pos + 4
-            this.column = this.column + 4
-            return TomlValue.Bool(true)
-        }
-        if (_startsWithAt(this.data, this.pos, "false") && !_isAlphaNum(this.peekAt(5))) {
-            this.pos = this.pos + 5
-            this.column = this.column + 5
-            return TomlValue.Bool(false)
-        }
-        if (c == "[") { return this.parseArray() }
-        if (c == "{") { return this.parseInlineTable() }
+fn _getChild(parser: TomlParser, parent: i64, key: string, entries: Map<string, i64>) -> i64? {
+    const slot = entries.get(_entryKey(parent, key))
+    if (slot == null) { return null }
+    return parser.nodes[parent].entries[slot!].node
+}
 
-        var raw = this.scanLiteral()
-        if (len(raw) >= 5 && _isDigit(raw.slice(0, (0) + 1)) && _isDigit(raw.slice(1, (1) + 1)) &&
-            _isDigit(raw.slice(2, (2) + 1)) && _isDigit(raw.slice(3, (3) + 1)) && raw.slice(4, (4) + 1) == "-") {
-            return this.parseDateTimeLiteral(raw)
-        }
-        if (raw == "inf" || raw == "+inf" || raw == "-inf" || raw == "nan" ||
-            raw == "+nan" || raw == "-nan" || len(raw) > 0) {
-            return this.parseNumberLiteral(raw)
-        }
-        this.addError(TomlErrorKind.InvalidValue, "Invalid value")
-        return TomlValue.String("")
-    }
+fn _appendChild(parser: TomlParser, parent: i64, key: string, child: i64, entries: ref Map<string, i64>) {
+    const row = parser.nodes[parent]
+    entries.set(_entryKey(parent, key), len(row.entries))
+    row.entries.push(TomlDraftEntry(key, child))
+}
 
-    setNestedValue(rootObj: TomlTable, keys: Array<string>, value: TomlValue) {
-        var current = rootObj
-        if (len(keys) == 0) { return }
-        for (var i = 0; i < len(keys) - 1; i++) {
-            var key = keys[i]
-            var existing = current.get(key)
-            if (existing == null) {
-                var child = TomlTable()
-                current.set(key, TomlValue.Table(child))
-                current = child
-            } else if (existing!.kind == "table") {
-                current = existing!.asTable()!
-            } else {
-                var child = TomlTable()
-                current.set(key, TomlValue.Table(child))
-                current = child
-            }
-        }
-        var last = keys[len(keys) - 1]
-        if (current.containsKey(last)) {
-            this.addError(TomlErrorKind.DuplicateKey, "Duplicate key")
+fn _setNestedValue(parser: TomlParser, root: i64, keys: Array<string>, node: i64, entries: ref Map<string, i64>) {
+    if (len(keys) == 0) { return }
+    var current = root
+    for (var i = 0; i < len(keys) - 1; i++) {
+        const key = keys[i]
+        const existing = _getChild(parser, current, key, entries)
+        if (existing == null) {
+            const child = _addNode(parser, _emptyTable())
+            _appendChild(parser, current, key, child, ref entries)
+            current = child
+        } else if (isTable(parser.nodes[existing!].seed)) {
+            current = existing!
+        } else {
+            parser.addError(TomlErrorKind.TableConflict, "Table definition conflict")
             return
         }
-        current.set(last, value)
-        this.keyCount = this.keyCount + 1
     }
-
-    tablePath(keys: Array<string>) -> string {
-        var out = ""
-        for (var i = 0; i < len(keys); i++) {
-            if (i > 0) { out += "." }
-            out += keys[i]
-        }
-        return out
+    const last = keys[len(keys) - 1]
+    if (_getChild(parser, current, last, entries) != null) {
+        parser.addError(TomlErrorKind.DuplicateKey, "Duplicate key")
+        return
     }
+    _appendChild(parser, current, last, node, ref entries)
+    parser.keyCount = parser.keyCount + 1
+}
 
-    getOrCreateTable(keys: Array<string>) -> TomlTable {
-        var path = this.tablePath(keys)
-        if (this.definedTables.containsKey(path)) {
-            this.addError(TomlErrorKind.DuplicateKey, "Table already defined")
-        }
-        this.definedTables.set(path, true)
-
-        var current = this.rootTable
-        for (var i = 0; i < len(keys); i++) {
-            var key = keys[i]
-            var existing = current.get(key)
-            if (existing == null) {
-                var child = TomlTable()
-                current.set(key, TomlValue.Table(child))
-                current = child
-            } else if (existing!.kind == "table") {
-                current = existing!.asTable()!
-            } else {
-                this.addError(TomlErrorKind.TableConflict, "Table definition conflict")
-                return this.rootTable
-            }
-        }
-        return current
-    }
-
-    getOrCreateArrayTable(keys: Array<string>) -> TomlTable {
-        var current = this.rootTable
-        for (var i = 0; i < len(keys) - 1; i++) {
-            var key = keys[i]
-            var existing = current.get(key)
-            if (existing == null) {
-                var child = TomlTable()
-                current.set(key, TomlValue.Table(child))
-                current = child
-            } else if (existing!.kind == "table") {
-                current = existing!.asTable()!
-            } else if (existing!.kind == "array") {
-                var arr = existing!.asArray()!
-                if (arr.len() > 0 && arr.at(arr.len() - 1)!.kind == "table") {
-                    current = arr.at(arr.len() - 1)!.asTable()!
-                } else {
-                    return this.rootTable
-                }
-            } else {
-                return this.rootTable
-            }
-        }
-        if (len(keys) == 0) { return current }
-        var last = keys[len(keys) - 1]
-        var slot = current.get(last)
-        var arr = TomlArray()
-        if (slot == null) {
-            current.set(last, TomlValue.Array(arr))
-        } else if (slot!.kind == "array") {
-            arr = slot!.asArray()!
+fn _headerParent(parser: TomlParser, keys: Array<string>, end: i64, entries: ref Map<string, i64>) -> i64? {
+    var current = 0
+    for (var i = 0; i < end; i++) {
+        const key = keys[i]
+        const existing = _getChild(parser, current, key, entries)
+        if (existing == null) {
+            const child = _addNode(parser, _emptyTable())
+            _appendChild(parser, current, key, child, ref entries)
+            current = child
         } else {
-            return this.rootTable
+            const row = parser.nodes[existing!]
+            if (isTable(row.seed)) {
+                current = existing!
+            } else if (_isArray(row.seed) && len(row.entries) > 0) {
+                const child = row.entries[len(row.entries) - 1].node
+                if (!isTable(parser.nodes[child].seed)) { return null }
+                current = child
+            } else {
+                return null
+            }
         }
-        var table = TomlTable()
-        arr.push(TomlValue.Table(table))
-        return table
+    }
+    return current
+}
+
+fn _header(parser: TomlParser, keys: Array<string>, arrayTable: bool, entries: ref Map<string, i64>) -> i64 {
+    const count = len(keys)
+    if (count == 0) { return 0 }
+    const parent = _headerParent(parser, keys, count - 1, ref entries)
+    if (parent == null) {
+        parser.addError(TomlErrorKind.TableConflict, "Table definition conflict")
+        return 0
+    }
+    const key = keys[count - 1]
+    const current = _getChild(parser, parent!, key, entries)
+    if (arrayTable) {
+        var array = 0
+        if (current == null) {
+            array = _addNode(parser, TomlValue.Array { items: [] })
+            _appendChild(parser, parent!, key, array, ref entries)
+        } else if (_isArray(parser.nodes[current!].seed)) {
+            array = current!
+        } else {
+            parser.addError(TomlErrorKind.TableConflict, "Table definition conflict")
+            return 0
+        }
+        const child = _addNode(parser, _emptyTable())
+        const row = parser.nodes[array]
+        row.entries.push(TomlDraftEntry("", child))
+        return child
     }
 
-    parseDocument() -> TomlValue {
-        while (!this.atEnd()) {
-            this.skipWsAndNewlines()
-            if (this.atEnd()) { break }
+    var table = 0
+    if (current == null) {
+        table = _addNode(parser, _emptyTable())
+        _appendChild(parser, parent!, key, table, ref entries)
+    } else if (isTable(parser.nodes[current!].seed)) {
+        table = current!
+    } else {
+        parser.addError(TomlErrorKind.TableConflict, "Table definition conflict")
+        return 0
+    }
+    const row = parser.nodes[table]
+    if (row.declared) { parser.addError(TomlErrorKind.DuplicateKey, "Table already defined") }
+    row.declared = true
+    return table
+}
 
-            if (this.peek() == "[") {
-                var isArrayTable = _startsWithAt(this.data, this.pos, "[[")
-                if (isArrayTable) {
-                    this.pos = this.pos + 2
-                    this.column = this.column + 2
-                } else {
-                    this.advance()
-                }
-                this.skipWs()
-                var tableKeys = this.parseKeyPath()
-                this.skipWs()
-                if (this.peek() != "]") {
-                    this.addExpected("']'")
-                    this.skipToEol()
+fn _beginValue(parser: TomlParser) -> i64 {
+    parser.skipWs()
+    if (parser.atEnd()) {
+        parser.addError(TomlErrorKind.SyntaxError, "Expected value")
+        return _addNode(parser, TomlValue.String { value: "" })
+    }
+    const c = parser.peek()
+    if (c == "\"") { return _addNode(parser, TomlValue.String { value: parser.parseBasicString() }) }
+    if (c == "'") { return _addNode(parser, TomlValue.String { value: parser.parseLiteralString() }) }
+    if (_startsWithAt(parser.data, parser.pos, "true") && !_isAlphaNum(parser.peekAt(4))) {
+        parser.pos = parser.pos + 4
+        parser.column = parser.column + 4
+        return _addNode(parser, TomlValue.Bool { value: true })
+    }
+    if (_startsWithAt(parser.data, parser.pos, "false") && !_isAlphaNum(parser.peekAt(5))) {
+        parser.pos = parser.pos + 5
+        parser.column = parser.column + 5
+        return _addNode(parser, TomlValue.Bool { value: false })
+    }
+    if (c == "[") {
+        parser.advance()
+        return _addNode(parser, TomlValue.Array { items: [] })
+    }
+    if (c == "{") {
+        parser.advance()
+        return _addNode(parser, _emptyTable())
+    }
+
+    const raw = parser.scanLiteral()
+    if (len(raw) >= 5 && _isDigit(raw.slice(0, 1)) && _isDigit(raw.slice(1, 2)) &&
+        _isDigit(raw.slice(2, 3)) && _isDigit(raw.slice(3, 4)) && raw.slice(4, 5) == "-") {
+        return _addNode(parser, TomlValue.DateTime { raw: raw })
+    }
+    if (len(raw) > 0) { return _addNode(parser, parser.parseNumberLiteral(raw)) }
+    parser.addError(TomlErrorKind.InvalidValue, "Invalid value")
+    return _addNode(parser, TomlValue.String { value: "" })
+}
+
+fn _isContainer(value: TomlValue) -> bool { return isTable(value) || _isArray(value) }
+
+fn _parseValue(parser: TomlParser, entries: ref Map<string, i64>) -> i64? {
+    const root = _beginValue(parser)
+    if (!_isContainer(parser.nodes[root].seed)) { return root }
+
+    // Keep each container's delimiter state while reading its child.
+    var stack: Array<i64> = [root]
+    var needsComma: Array<i64> = [0]
+    while (len(stack) > 0) {
+        const top = len(stack) - 1
+        const node = stack[top]
+        const row = parser.nodes[node]
+        const array = _isArray(row.seed)
+        const end = array ? "]" : "}"
+        if (array) { parser.skipWsAndNewlines() }
+        else { parser.skipWs() }
+        const next = parser.peek()
+        if (next == end) {
+            parser.advance()
+            stack.pop()
+            needsComma.pop()
+            continue
+        }
+        if (needsComma[top] != 0) {
+            if (next != ",") {
+                parser.addExpected(array ? "',' or ']'" : "',' or '}'")
+                return root
+            }
+            parser.advance()
+            needsComma[top] = 0
+            continue
+        }
+        if (parser.atEnd()) {
+            parser.addExpected(array ? "']'" : "'}'")
+            return root
+        }
+        if (top >= TOML_MAX_DEPTH) {
+            parser.addError(TomlErrorKind.InvalidValue, "Maximum TOML depth exceeded")
+            return null
+        }
+
+        var keys: Array<string> = []
+        if (!array) {
+            keys = parser.parseKeyPath()
+            parser.skipWs()
+            if (parser.peek() != "=") {
+                parser.addExpected("'='")
+                return root
+            }
+            parser.advance()
+        }
+        const child = _beginValue(parser)
+        if (array) { row.entries.push(TomlDraftEntry("", child)) }
+        else { _setNestedValue(parser, node, keys, child, ref entries) }
+        needsComma[top] = 1
+        if (_isContainer(parser.nodes[child].seed)) {
+            stack.push(child)
+            needsComma.push(0)
+        }
+    }
+    return root
+}
+
+fn _parseDocument(parser: TomlParser) {
+    var entries: Map<string, i64> = {}
+    while (!parser.atEnd()) {
+        parser.skipWsAndNewlines()
+        if (parser.atEnd()) { break }
+        if (parser.peek() == "[") {
+            const arrayTable = _startsWithAt(parser.data, parser.pos, "[[")
+            parser.advance()
+            if (arrayTable) { parser.advance() }
+            parser.skipWs()
+            const tableKeys = parser.parseKeyPath()
+            parser.skipWs()
+            if (parser.peek() != "]") {
+                parser.addExpected("']'")
+                parser.skipToEol()
+                continue
+            }
+            parser.advance()
+            if (arrayTable) {
+                if (parser.peek() != "]") {
+                    parser.addExpected("']]")
+                    parser.skipToEol()
                     continue
                 }
-                this.advance()
-                if (isArrayTable) {
-                    if (this.peek() != "]") {
-                        this.addExpected("']]")
-                        this.skipToEol()
-                        continue
-                    }
-                    this.advance()
-                    this.current = this.getOrCreateArrayTable(tableKeys)
-                } else {
-                    this.current = this.getOrCreateTable(tableKeys)
-                }
-                this.skipToEol()
+                parser.advance()
+            }
+            parser.current = _header(parser, tableKeys, arrayTable, ref entries)
+        } else {
+            const keys = parser.parseKeyPath()
+            parser.skipWs()
+            if (parser.peek() != "=") {
+                parser.addExpected("'='")
+                parser.skipToEol()
                 continue
             }
-
-            var keys = this.parseKeyPath()
-            this.skipWs()
-            if (this.peek() != "=") {
-                this.addExpected("'='")
-                this.skipToEol()
-                continue
-            }
-            this.advance()
-            this.skipWs()
-            var value = this.parseValue()
-            this.setNestedValue(this.current, keys, value)
-            this.skipToEol()
+            parser.advance()
+            parser.skipWs()
+            const value = _parseValue(parser, ref entries)
+            if (value != null) { _setNestedValue(parser, parser.current, keys, value!, ref entries) }
         }
-        return this.root
+        parser.skipToEol()
     }
 }
 
-fn _parseWithDetails(data: string) -> TomlParser {
-    var parser = TomlParser(data)
-    parser.parseDocument()
-    return parser
+fn _freezeNode(row: TomlDraftNode, order: Array<i64>, finished: Array<TomlValue>) -> TomlValue {
+    match (row.seed) {
+        TomlValue.Array { items } => {
+            var children: Array<TomlValue> = []
+            for (entry in row.entries) { children.push(finished[order[entry.node]]) }
+            return TomlValue.Array { items: children }
+        },
+        TomlValue.Table { keys, values } => {
+            var names: Array<string> = []
+            var children: Array<TomlValue> = []
+            for (entry in row.entries) {
+                names.push(entry.key)
+                children.push(finished[order[entry.node]])
+            }
+            return TomlValue.Table { keys: names, values: children }
+        },
+        _ => { return row.seed },
+    }
+}
+
+fn _freeze(parser: TomlParser) -> TomlValue {
+    var stack: Array<i64> = [0]
+    var nextChild: Array<i64> = [0]
+    var order = Array<i64>(len(parser.nodes))
+    var finished: Array<TomlValue> = []
+    while (len(stack) > 0) {
+        const top = len(stack) - 1
+        const node = stack[top]
+        const row = parser.nodes[node]
+        const next = nextChild[top]
+        if (top > TOML_MAX_DEPTH) {
+            parser.addError(TomlErrorKind.InvalidValue, "Maximum TOML depth exceeded")
+            order[node] = len(finished)
+            finished.push(TomlValue.String { value: "" })
+        } else if (next < len(row.entries)) {
+            nextChild[top] = next + 1
+            stack.push(row.entries[next].node)
+            nextChild.push(0)
+            continue
+        } else {
+            order[node] = len(finished)
+            finished.push(_freezeNode(row, order, finished))
+        }
+        stack.pop()
+        nextChild.pop()
+    }
+    return finished[order[0]]
 }
 
 export fn parse(data: string) -> TomlValue {
-    return _parseWithDetails(data).root
+    const parser = TomlParser(data)
+    _parseDocument(parser)
+    return _freeze(parser)
 }
 
 export fn parseReport(data: string) -> TomlParseReport {
-    var parser = _parseWithDetails(data)
-    return TomlParseReport(parser.root, parser.errors, parser.line, parser.keyCount)
+    const parser = TomlParser(data)
+    _parseDocument(parser)
+    const result = _freeze(parser)
+    return TomlParseReport(result, parser.errors, parser.line, parser.keyCount)
 }
 
 fn _escapeString(value: string) -> string {
@@ -937,47 +926,49 @@ fn _writeKey(key: string) -> string {
     return _escapeString(key)
 }
 
+fn _isArray(value: TomlValue) -> bool {
+    return match (value) { TomlValue.Array { items } => true, _ => false }
+}
+
 fn _isArrayOfTables(value: TomlValue) -> bool {
-    if (value.kind != "array") { return false }
-    return value.len() > 0 && value.at(0)!.kind == "table"
+    match (value) {
+        TomlValue.Array { items } => {
+            if (len(items) == 0) { return false }
+            for (item in items) {
+                if (!isTable(item)) { return false }
+            }
+            return true
+        },
+        _ => { return false },
+    }
 }
 
 fn _valueText(value: TomlValue, depth: i64 = 0) -> string {
     if (depth > TOML_MAX_DEPTH) { return "\"\"" }
-    if (value.kind == "string") { return _escapeString(value.stringValue) }
-    if (value.kind == "bool") { return string(value.boolValue) }
-    if (value.kind == "int") { return string(value.intValue) }
-    if (value.kind == "float" && value.floatValue != null) { return value.floatValue!.toString() }
-    if (value.kind == "datetime" && value.dateTimeValue != null) {
-        return value.dateTimeValue!.toISOString()
+    match (value) {
+        TomlValue.String { value: content } => { return _escapeString(content) },
+        TomlValue.Bool { value: flag } => { return string(flag) },
+        TomlValue.Int { value: number } => { return string(number) },
+        TomlValue.Float { value: number } => { return number.text },
+        TomlValue.DateTime { raw } => { return raw },
+        TomlValue.Array { items } => {
+            var out = "["
+            for (var i = 0; i < len(items); i++) {
+                if (i > 0) { out += ", " }
+                out += _valueText(items[i], depth + 1)
+            }
+            return out + "]"
+        },
+        TomlValue.Table { keys, values } => {
+            if (len(keys) != len(values)) { return "{}" }
+            var out = "{"
+            for (var i = 0; i < len(keys); i++) {
+                if (i > 0) { out += ", " }
+                out += _writeKey(keys[i]) + " = " + _valueText(values[i], depth + 1)
+            }
+            return out + "}"
+        },
     }
-    if (value.kind == "array") {
-        var out = ""
-        out += "["
-        for (var i = 0; i < value.len(); i++) {
-            if (i > 0) { out += ", " }
-            out += _valueText(value.at(i)!, depth + 1)
-        }
-        out += "]"
-        return out
-    }
-    if (value.kind == "table") {
-        var out = ""
-        out += "{"
-        var first = true
-        var keys = value.keys()
-        for (var i = 0; i < len(keys); i++) {
-            var key = keys[i]
-            if (!first) { out += ", " }
-            first = false
-            out += _writeKey(key)
-            out += " = "
-            out += _valueText(value.get(key)!, depth + 1)
-        }
-        out += "}"
-        return out
-    }
-    return "\"\""
 }
 
 fn _tablePrefix(prefix: string, key: string) -> string {
@@ -987,9 +978,9 @@ fn _tablePrefix(prefix: string, key: string) -> string {
 
 fn _arrayTableText(arr: TomlValue, prefix: string, depth: i64) -> string {
     var out = ""
-    for (var i = 0; i < arr.len(); i++) {
-        var value = arr.at(i)!
-        if (value.kind == "table") {
+    for (var i = 0; i < length(arr); i++) {
+        var value = at(arr, i)!
+        if (isTable(value)) {
             out += "\n[["
             out += prefix
             out += "]]\n"
@@ -1001,39 +992,39 @@ fn _arrayTableText(arr: TomlValue, prefix: string, depth: i64) -> string {
 
 fn _tableText(obj: TomlValue, prefix: string, depth: i64 = 0) -> string {
     if (depth > TOML_MAX_DEPTH) { return "" }
-    var out = ""
-    var keys = obj.keys()
-    for (var ki = 0; ki < len(keys); ki++) {
-        var key = keys[ki]
-        var value = obj.get(key)!
-        var p = _tablePrefix(prefix, key)
-        if (value.kind == "table") {
-            out += "\n["
-            out += p
-            out += "]\n"
-            out += _tableText(value, p, depth + 1)
-        } else if (value.kind == "array" && _isArrayOfTables(value)) {
-            out += _arrayTableText(value, p, depth)
-        } else {
-                out += _writeKey(key)
-                out += " = "
-                out += _valueText(value)
-                out += "\n"
-        }
+    match (obj) {
+        TomlValue.Table { keys, values } => {
+            if (len(keys) != len(values)) { return "" }
+            var out = ""
+            var sections = ""
+            for (var i = 0; i < len(keys); i++) {
+                const key = keys[i]
+                const value = values[i]
+                if (isTable(value)) {
+                    const path = _tablePrefix(prefix, _writeKey(key))
+                    sections += "\n[" + path + "]\n"
+                    sections += _tableText(value, path, depth + 1)
+                } else if (_isArrayOfTables(value)) {
+                    sections += _arrayTableText(value, _tablePrefix(prefix, _writeKey(key)), depth)
+                } else {
+                    out += _writeKey(key) + " = " + _valueText(value) + "\n"
+                }
+            }
+            return out + sections
+        },
+        _ => { return "" },
     }
-    return out
 }
 
 export fn stringify(value: TomlValue) -> string {
-    if (value.kind == "table") { return _tableText(value, "") }
+    if (isTable(value)) { return _tableText(value, "") }
     return _valueText(value)
 }
 
 export fn parseFile(path: Path) -> TomlValue {
     var content = io.readFile(path)
     if (content == null) {
-        var empty = TomlTable()
-        return TomlValue.Table(empty)
+        return _emptyTable()
     }
     return parse(content!)
 }
@@ -1050,74 +1041,80 @@ export fn newArray() -> TomlArray {
     return TomlArray()
 }
 
-export fn tableSet(table: ref TomlTable, key: string, value: TomlValue) {
+export fn tableSet(table: TomlTable, key: string, value: TomlValue) {
     table.set(key, value)
 }
 
-export fn arrayPush(array: ref TomlArray, value: TomlValue) {
+export fn arrayPush(array: TomlArray, value: TomlValue) {
     array.push(value)
 }
 
-export fn boolValue(value: bool) -> TomlValue {
-    return TomlValue.Bool(value)
-}
+export fn boolValue(value: bool) -> TomlValue { return TomlValue.Bool { value: value } }
 
-export fn intValue(value: i64) -> TomlValue {
-    return TomlValue.Int(value)
-}
+export fn intValue(value: i64) -> TomlValue { return TomlValue.Int { value: value } }
 
-export fn floatValue(value: f64) -> TomlValue {
-    return TomlValue.Float(TomlFloat(value))
-}
+export fn floatValue(value: f64) -> TomlValue { return TomlValue.Float { value: TomlFloat(value) } }
 
-export fn stringValue(value: string) -> TomlValue {
-    return TomlValue.String(value)
-}
+export fn stringValue(value: string) -> TomlValue { return TomlValue.String { value: value } }
 
-export fn dateTimeValue(value: string) -> TomlValue {
-    return TomlValue.DateTime(TomlDateTime(value))
-}
+export fn dateTimeValue(value: string) -> TomlValue { return TomlValue.DateTime { raw: value } }
 
-export fn arrayValue(value: TomlArray) -> TomlValue {
-    return TomlValue.Array(value)
-}
+export fn arrayValue(value: TomlArray) -> TomlValue { return value.finish() }
 
-export fn tableValue(value: TomlTable) -> TomlValue {
-    return TomlValue.Table(value)
-}
+export fn tableValue(value: TomlTable) -> TomlValue { return value.finish() }
 
 export fn get(value: TomlValue, key: string) -> TomlValue? {
-    return value.get(key)
+    match (value) {
+        TomlValue.Table { keys, values } => {
+            if (len(keys) != len(values)) { return null }
+            for (var i = 0; i < len(keys); i++) {
+                if (keys[i] == key) { return values[i] }
+            }
+        },
+        _ => {},
+    }
+    return null
 }
 
 export fn at(value: TomlValue, index: i64) -> TomlValue? {
-    return value.at(index)
+    match (value) {
+        TomlValue.Array { items } => {
+            if (index >= 0 && index < len(items)) { return items[index] }
+        },
+        _ => {},
+    }
+    return null
 }
 
 export fn length(value: TomlValue) -> i64 {
-    return value.len()
+    return match (value) { TomlValue.Array { items } => len(items), _ => 0 }
 }
 
 export fn asBool(value: TomlValue) -> bool? {
-    return value.asBool()
+    match (value) { TomlValue.Bool { value: flag } => { return flag }, _ => {} }
+    return null
 }
 
 export fn asInt(value: TomlValue) -> i64? {
-    return value.asInt()
+    match (value) { TomlValue.Int { value: number } => { return number }, _ => {} }
+    return null
 }
 
 export fn asFloat(value: TomlValue) -> f64? {
-    return value.asFloat()
+    match (value) { TomlValue.Float { value: number } => { return number.value }, _ => {} }
+    return null
 }
 
 export fn asString(value: TomlValue) -> string? {
-    return value.asString()
+    match (value) { TomlValue.String { value: content } => { return content }, _ => {} }
+    return null
 }
 
 export fn asDateTime(value: TomlValue) -> TomlDateTime? {
-    return value.asDateTime()
+    match (value) { TomlValue.DateTime { raw } => { return TomlDateTime(raw) }, _ => {} }
+    return null
 }
 
 export fn isTable(value: TomlValue) -> bool {
-    return value.kind == "table"
+    return match (value) { TomlValue.Table { keys, values } => true, _ => false }
 }

@@ -764,7 +764,24 @@ XR_FUNC XrXirStatus xir_effects_finish_prepared_input(const XrXirCompileContext 
     if (status == XR_XIR_OK) status = effect_check_cell_roles(&build);
     if (status == XR_XIR_OK) status = effect_cleanup_suspend_project(&build);
     if (status == XR_XIR_OK) status = effect_check_close(&build);
-    if (status == XR_XIR_OK) status = effect_shared_loans_suspend(&build, input, diagnostic);
+    if (status == XR_XIR_OK) {
+        status = effect_shared_loans_suspend(&build, input, diagnostic);
+        /* A shared loan can also conflict with module access at the same call.
+         * Explain the specific binding while its closed effect facts are alive. */
+        if (status == XR_XIR_BAD_TYPE && diagnostic && diagnostic->reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND &&
+            refiner && refiner->explain && effects->checked_roots->module_access) {
+            XirModuleBorrowConflict conflict = {0};
+            XrXirStatus query = xir_effects_module_borrow_site(memory, effects, input.module,
+                diagnostic->function, diagnostic->instruction, &conflict);
+            if (query != XR_XIR_OK) status = query;
+            else if (conflict.slot != UINT32_MAX) {
+                XrXirDiagnostic detail = *diagnostic;
+                detail.reason = conflict.unknown ? XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN :
+                    XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS;
+                refiner->explain(refiner->context, input.module, effects, &detail);
+            }
+        }
+    }
     if (status==XR_XIR_OK) effects->checked_roots->callback_loans_closed=
         effects->checked_roots->callback_loans_observed && effects->checked_roots->module_access;
     if (status==XR_XIR_OK && (!refiner || !refiner->admit) &&

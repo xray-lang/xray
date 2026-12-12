@@ -1116,11 +1116,16 @@ include("${CMAKE_CURRENT_LIST_DIR}/base/pipe_owned.cmake")
 if(NOT WIN32)
     add_executable(test_os_process_owned_unix base/test_process_owned_unix.c
         "${PROJECT_SOURCE_DIR}/src/os/unix/process_owned_unix.c")
+    target_compile_definitions(test_os_process_owned_unix PRIVATE _POSIX_C_SOURCE=200809L)
+    # The process library's macOS self-path resolver calls the file-system
+    # helpers that only the host toolchain library compiles, so a build without
+    # dead stripping needs that library rather than the process library alone.
+    target_link_libraries(test_os_process_owned_unix PRIVATE xray_host_toolchain)
     target_include_directories(test_os_process_owned_unix PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_compile_options(test_os_process_owned_unix PRIVATE -Wall -Wextra -Werror -pedantic)
     set_target_properties(test_os_process_owned_unix PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
     add_test(NAME os_process_owned_unix COMMAND test_os_process_owned_unix)
-    set_tests_properties(os_process_owned_unix PROPERTIES LABELS "unit;ownership;os;process")
+    set_tests_properties(os_process_owned_unix PROPERTIES TIMEOUT 20 LABELS "unit;ownership;os;process")
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/base/thread_token.cmake")
 add_executable(test_os_signal base/test_signal.c)

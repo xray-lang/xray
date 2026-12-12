@@ -1,0 +1,28 @@
+import runtime
+enum Lookup { Missing { name: string }, Other { name: string } }
+class Reply {
+    code: i64
+    init(code: i64) { this.code = code }
+    read() -> i64 { return this.code }
+}
+fn lookup(kind: i64) throws(Lookup) {
+    if (kind == 1) { throw Lookup.Missing { name: "miss-" + string(kind) } }
+    if (kind == 2) { throw Lookup.Other { name: "other-" + string(kind) } }
+}
+fn check(kind: i64) {
+    var response = Reply(42)
+    try {
+        lookup(kind)
+    } catch (Lookup.Missing { name }) {
+        print(name)
+        return
+    } catch (Lookup.Other { name }) {
+        print(name)
+    } catch (err) { print(0) }
+    print(response.read())
+}
+fn trial() { check(0); check(1); check(2) }
+trial()
+const warm = runtime.liveBytes()
+trial()
+print(runtime.liveBytes() == warm)

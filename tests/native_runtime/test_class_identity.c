@@ -189,6 +189,7 @@ typedef struct StringClassBacking {
 typedef struct StringRetirement {
     const void *watched;
     const bool *field_guard;
+    const uint8_t *present;
     XrtManagedHeader *const *published;
     const XrtManagedHeader *replacement;
     XrtManagedFrame *frame;
@@ -214,6 +215,7 @@ static void string_allocator_free(void *context, void *memory, size_t bytes) {
     if (memory == audit->watched) {
         audit->watched = NULL;
         CHECK(!*audit->field_guard && *audit->published == audit->replacement);
+        if (audit->present) CHECK(!*audit->present);
         if (audit->frame) CHECK(xrt_managed_slot_drop(audit->frame, audit->slot) == XRT_MANAGED_ARGUMENT);
         ++audit->observed;
     }
@@ -635,6 +637,125 @@ static void class_reference_field_append(XrtBillingOwner *billing, XrtManagedRoo
         xrt_billing_owner_stats(billing).blocks == empty.blocks);
 }
 
+static void optional_class_field_clear(void) {
+    StringRetirement audit = {0};
+    XrtManagedAllocator allocator = {&audit, string_allocator_alloc, string_allocator_free,
+        {&audit, string_allocator_retain, string_allocator_drop}};
+    XrtBillingOwner *billing = NULL;
+    OK(xrt_billing_owner_new(&allocator, SIZE_MAX, &billing));
+    const XrtBillingStats empty = xrt_billing_owner_stats(billing);
+    XrtValueImagePlans *plans = NULL;
+    XrtBoundClass base = {0}, child = {0};
+    OK(xrt_value_image_bind(billing, &image, (XrtManagedLease){0}, &plans));
+    OK(xrt_value_image_class(plans, ROW_BASE, &base));
+    OK(xrt_value_image_class(plans, ROW_DERIVED, &child));
+    const size_t owner_at = offsetof(XrtHostNullableOwner, owner), zero = 0;
+    XrtValuePlan *nullable = string_field_plan(billing, (XrtValuePlanSpec){.kind=XRT_VALUE_NULLABLE,
+        .size=sizeof(XrtHostNullableOwner),.alignment=alignof(XrtHostNullableOwner),
+        .owned_offsets=&owner_at,.owned_count=1,.nullable={.element=base.plan,.payload_offset=owner_at}});
+    const XrtValueSlotSpec field = {nullable,0,"child",5,XRT_VALUE_FIELD_MUTABLE};
+    XrtValuePlan *row = string_field_plan(billing, (XrtValuePlanSpec){.kind=XRT_VALUE_RECORD,
+        .size=sizeof(XrtHostNullableOwner),.alignment=alignof(XrtHostNullableOwner),
+        .fields=&field,.field_count=1,.owned_offsets=&owner_at,.owned_count=1});
+    XrtValuePlan *type = string_field_plan(billing, (XrtValuePlanSpec){.kind=XRT_VALUE_CLASS,.size=sizeof(void *),
+        .alignment=alignof(void *),.owned_offsets=&zero,.owned_count=1,.element=row});
+    typedef struct { XrtHostNullableOwner field; int64_t stamp; } DerivedRow;
+    typedef struct { XrtManagedHeader header; DerivedRow payload; bool guards[2]; } Backing;
+    const int64_t stamp = INT64_C(0x7654321001234567);
+    XrtValuePlan *integer = string_field_plan(billing, (XrtValuePlanSpec){.kind=XRT_VALUE_I64,
+        .size=sizeof(int64_t),.alignment=alignof(int64_t)});
+    const XrtValueSlotSpec fields[] = {field, {integer,offsetof(DerivedRow,stamp),"stamp",5,0}};
+    XrtValuePlan *derived_row = string_field_plan(billing, (XrtValuePlanSpec){.kind=XRT_VALUE_RECORD,
+        .size=sizeof(DerivedRow),.alignment=alignof(DerivedRow),.fields=fields,.field_count=2,
+        .owned_offsets=&owner_at,.owned_count=1});
+    XrtValuePlan *derived_type = string_field_plan(billing, (XrtValuePlanSpec){.kind=XRT_VALUE_CLASS,.size=sizeof(void *),
+        .alignment=alignof(void *),.owned_offsets=&zero,.owned_count=1,.element=derived_row,.class_parent=type});
+    XrtManagedOps *ops = NULL;
+    OK(xrt_class_backing_bind(billing, derived_type, &ops));
+    const size_t homes[] = {SIZE_MAX, SIZE_MAX, owner_at};
+    const XrtManagedFrameSpec layout = {.slot_count=3,.payload_size=sizeof(XrtHostNullableOwner),
+        .payload_alignment=alignof(XrtHostNullableOwner),.owned_offsets=homes};
+    enum { CHILD, HOLDER, SNAPSHOT };
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    void *bytes = NULL;
+    OK(xrt_managed_root_new(billing, &root));
+    OK(xrt_managed_frame_enter_payload(root, &layout, &frame, &bytes));
+    XrtHostNullableOwner *snapshot = bytes;
+    OK(xrt_class_create(frame, CHILD, child.ops, &(Payload){42}));
+    const XrtHostNullableOwner item = {1, read_owner(frame, CHILD)};
+    OK(xrt_class_create(frame, HOLDER, ops, &(DerivedRow){item, stamp}));
+    Backing *backing = (Backing *)read_owner(frame, HOLDER);
+    const XrtClassFieldAccess access = {&backing->header,type,0};
+    const XrtClassFieldAccess foreign = {&backing->header,base.plan,0};
+    CHECK(xrt_class_reference_field_clear(&foreign) == XRT_MANAGED_ARGUMENT);
+    XrtManagedSlotLocation guard = {.busy=&backing->guards[0]};
+    OK(xrt_managed_domain_enter(guard));
+    CHECK(xrt_class_reference_field_clear(&access) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_class_optional_reference_copy(&access, frame, SNAPSHOT, 0) == XRT_MANAGED_ARGUMENT);
+    xrt_managed_domain_leave(guard);
+    CHECK(backing->payload.field.owner == item.owner && backing->payload.field.present && !snapshot->owner);
+    const XrtClassFieldAccess hidden = {&backing->header,type,1};
+    CHECK(xrt_class_reference_field_clear(&hidden) == XRT_MANAGED_BOUNDS);
+    CHECK(xrt_class_optional_reference_copy(&hidden, frame, SNAPSHOT, 0) == XRT_MANAGED_BOUNDS);
+    const XrtHostNullableOwner invalid[] = {{2, item.owner}, {0, item.owner}, {1, NULL}, {1, &backing->header}};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+        backing->payload.field = invalid[i];
+        CHECK(xrt_class_reference_field_clear(&access) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_class_optional_reference_copy(&access, frame, SNAPSHOT, 0) == XRT_MANAGED_ARGUMENT);
+        CHECK(backing->payload.field.owner == invalid[i].owner && backing->payload.field.present == invalid[i].present);
+        CHECK(!snapshot->owner && !snapshot->present && !backing->guards[0] && backing->payload.stamp == stamp);
+    }
+    backing->payload.field = item;
+    OK(xrt_class_optional_reference_copy(&access, frame, SNAPSHOT, 0));
+    OK(xrt_managed_slot_drop(frame, CHILD));
+    OK(xrt_class_reference_field_clear(&access));
+    CHECK(!backing->payload.field.owner && !backing->payload.field.present && snapshot->owner == item.owner && snapshot->present);
+    OK(xrt_class_reference_field_clear(&access));
+    OK(xrt_class_optional_reference_copy(&access, frame, SNAPSHOT, 0));
+    CHECK(!snapshot->owner && !snapshot->present && backing->payload.stamp == stamp && !backing->guards[0]);
+
+    OK(xrt_managed_slot_drop(frame, HOLDER));
+    OK(xrt_class_create(frame, CHILD, child.ops, &(Payload){73}));
+    const XrtHostNullableOwner last = {1, read_owner(frame, CHILD)};
+    OK(xrt_class_create(frame, HOLDER, ops, &(DerivedRow){last, stamp}));
+    backing = (Backing *)read_owner(frame, HOLDER);
+    const XrtClassFieldAccess final = {&backing->header,type,0};
+    OK(xrt_managed_slot_drop(frame, CHILD));
+    audit.watched = last.owner; audit.field_guard = &backing->guards[0];
+    audit.published = &backing->payload.field.owner; audit.present = &backing->payload.field.present;
+    OK(xrt_class_reference_field_clear(&final));
+    CHECK(!backing->payload.field.present && !backing->payload.field.owner);
+    OK(xrt_managed_slot_drop(frame, HOLDER));
+    OK(xrt_class_create(frame, CHILD, child.ops, &(Payload){91}));
+    const XrtHostNullableOwner shared = {1, read_owner(frame, CHILD)};
+    OK(xrt_class_create(frame, HOLDER, ops, &(DerivedRow){shared, stamp}));
+    backing = (Backing *)read_owner(frame, HOLDER);
+    const XrtClassFieldAccess published = {&backing->header,type,0};
+    OK(xrt_managed_publish(billing, &backing->header));
+    /* A published snapshot never reads or writes the confined mutation guard. */
+    backing->guards[0] = true;
+    CHECK(xrt_class_reference_field_clear(&published) == XRT_MANAGED_ARGUMENT);
+    OK(xrt_class_optional_reference_copy(&published, frame, SNAPSHOT, 0));
+    CHECK(snapshot->present && snapshot->owner == shared.owner && backing->payload.field.owner == shared.owner);
+    CHECK(backing->guards[0] && backing->payload.stamp == stamp);
+    backing->guards[0] = false;
+    CHECK(audit.observed == 1 && !audit.watched);
+    OK(xrt_managed_root_destroy(&root));
+    xrt_managed_ops_drop(ops);
+    xrt_value_plan_drop(derived_type);
+    xrt_value_plan_drop(derived_row);
+    xrt_value_plan_drop(integer);
+    xrt_value_plan_drop(type);
+    xrt_value_plan_drop(row);
+    xrt_value_plan_drop(nullable);
+    xrt_value_image_drop(&plans);
+    const XrtBillingStats remaining = xrt_billing_owner_stats(billing);
+    CHECK(remaining.bytes == empty.bytes && remaining.blocks == empty.blocks);
+    xrt_billing_owner_drop(billing);
+    CHECK(!audit.leases);
+}
+
 static void inline_class_append(void) {
     enum { FIRST, SECOND, OTHER, DERIVED, ARRAY, STAGING, ALIAS, SLOT_COUNT };
     const size_t limit = 65536;
@@ -971,6 +1092,52 @@ static void buffer_pointer_copy_control(XrtManagedFrame *frame, XrtBoundClass bu
     OK(xrt_managed_slot_drop(frame, 3));
 }
 
+/* A normal owned class field must retain the exact protected slot from this
+ * receiving image while the private factory alone can construct its backing. */
+static void protected_slot_field(void) {
+    const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,
+            .element=1,.class_storage=XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE},
+        {.kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.field_count=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=3}
+    };
+    const XrtValueImageSlot fields[] = {{.type=2,.name_length=5}};
+    const XrtValueImage storage = {.types=types,.type_count=4,.slots=fields,.slot_count=1,
+        .owned_offsets=class_owned,.owned_count=1,.names="_slot",.name_bytes=5};
+    XrtBillingOwner *billing = NULL;
+    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
+    XrtValueImagePlans *first = NULL, *second = NULL;
+    OK(xrt_value_image_bind(billing, &storage, (XrtManagedLease){0}, &first));
+    OK(xrt_value_image_bind(billing, &storage, (XrtManagedLease){0}, &second));
+    XrtBoundClass slot = {0}, wrapper = {0}, foreign = {0};
+    OK(xrt_value_image_class(first, 2, &slot));
+    OK(xrt_value_image_class(first, 4, &wrapper));
+    OK(xrt_value_image_class(second, 4, &foreign));
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    OK(xrt_managed_root_new(billing, &root));
+    OK(xrt_managed_frame_enter(root, 2, &frame));
+    OK(xrt_protected_i64_create(frame, 0, slot.ops, 21));
+    XrtManagedHeader *owner = slot_owner(frame, 0);
+    CHECK(xrt_class_create(frame, 1, foreign.ops, &owner) == XRT_MANAGED_ARGUMENT && !slot_owner(frame, 1));
+    OK(xrt_class_create(frame, 1, wrapper.ops, &owner));
+    xrt_value_image_drop(&first);
+    xrt_value_image_drop(&second);
+    OK(xrt_managed_slot_drop(frame, 0));
+    OK(xrt_managed_publish(billing, slot_owner(frame, 1)));
+    CHECK(xr_signed_rc_read(&owner->references) == -1);
+    XrtProtectedI64Write write = {0};
+    OK(xrt_protected_i64_begin_write(owner, &write));
+    OK(xrt_managed_slot_drop(frame, 1));
+    *write.value *= 2;
+    CHECK(*write.value == 42);
+    xrt_protected_i64_end_write(&write);
+    OK(xrt_managed_frame_leave(root, frame));
+    OK(xrt_managed_root_destroy(&root));
+    xrt_billing_owner_drop(billing);
+}
+
 static void buffer_storage_ownership(void) {
     static const XrtValueImageType types[] = {
         {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
@@ -1249,11 +1416,13 @@ static void buffer_storage_ownership(void) {
 }
 
 int main(void) {
+    protected_slot_field();
     buffer_storage_ownership();
     class_string_matrix_append();
     inline_class_append();
     file_stat_payload_facts();
     string_field_transactions();
+    optional_class_field_clear();
     XrtValueRoot owner = {0};
     XrtValueBinding previous = xrt_value_root_bind((XrtValueBinding){.root=&owner, .sources=1});
     XrtManagedRoot *root = xrt_native_managed_root(1);

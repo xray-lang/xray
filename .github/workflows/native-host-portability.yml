@@ -21,6 +21,10 @@ on:
         description: Capture original standard library product outputs on Windows and macOS
         type: boolean
         default: false
+      intel_macos_receipts:
+        description: Use Intel macOS for standard library receipts and static TLS checks
+        type: boolean
+        default: false
       scheduler_stress:
         description: Run every concurrency fixture for 1000 random schedules
         type: boolean
@@ -47,8 +51,8 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    # The Windows runner can spend 45 minutes on the current test step alone.
-    timeout-minutes: ${{ matrix.os == 'windows-2022' && 75 || 60 }}
+    # Both hosts collect executable receipts before running the full native gates.
+    timeout-minutes: ${{ inputs.stdlib_receipts && (matrix.os == 'windows-2022' || startsWith(matrix.os, 'macos-')) && 90 || (matrix.os == 'windows-2022' && 75 || 60) }}
     concurrency:
       group: native-host-${{ github.ref }}-${{ matrix.os }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/agent/direct-cutover' }}
@@ -58,7 +62,7 @@ jobs:
         include:
           - os: windows-2022
             name: Native Windows (MSVC x64)
-          - os: macos-latest
+          - os: ${{ inputs.stdlib_receipts && inputs.intel_macos_receipts && 'macos-15-intel' || 'macos-latest' }}
             name: Native macOS (Ninja Release)
           - os: ubuntu-24.04
             name: Native Linux (ubuntu-24.04)
@@ -541,6 +545,11 @@ jobs:
             build/tests/lir/catalog-root/*/public-json*/*.stderr
             build/tests/lir/catalog-root/*/public-json*/*.exit
             build/tests/lir/catalog-root/*/public-json*/*.command.json
+            build/tests/lir/json-regression-catalogs/*/*/*.stdout
+            build/tests/lir/json-regression-catalogs/*/*/*.stderr
+            build/tests/lir/json-regression-catalogs/*/*/*.exit
+            build/tests/lir/json-regression-catalogs/*/*/vm.json
+            build/tests/lir/json-regression-catalogs/*/*/native.json
             build/lir-cli-assertions/**/result.json
             build/lir-cli-assertions/**/*.stdout
             build/lir-cli-assertions/**/*.stderr
@@ -548,6 +557,74 @@ jobs:
             build/lir-cli-array-native/**/result.jsonl
             build/lir-cli-array-native/**/*.stdout
             build/lir-cli-array-native/**/*.stderr
+
+  static-tls-products:
+    if: inputs.stdlib_receipts
+    name: Static TLS products (${{ matrix.os }}${{ matrix.suffix }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+          - os: ${{ inputs.intel_macos_receipts && 'macos-15-intel' || 'macos-latest' }}
+          - os: ${{ inputs.intel_macos_receipts && 'macos-15-intel' || 'macos-latest' }}
+            suffix: '-tsan'
+    env:
+      PYTHONUTF8: '1'
+      XR_TLS_PROFILE: ${{ matrix.suffix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Build pinned Windows static OpenSSL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $provider = Join-Path $env:RUNNER_TEMP 'xray-tls-vcpkg'
+          git init --quiet $provider
+          git -C $provider fetch --quiet --depth=1 https://github.com/microsoft/vcpkg.git 2e873fa0a7685804126a8de40866dc8643f5a4aa
+          git -C $provider checkout --quiet --detach FETCH_HEAD
+          & "$provider/bootstrap-vcpkg.bat" -disableMetrics
+          & "$provider/vcpkg.exe" install openssl:x64-windows-static "--vcpkg-root=$provider"
+          "OPENSSL_ROOT_DIR=$provider/installed/x64-windows-static" >> $env:GITHUB_ENV
+      - name: Select macOS OpenSSL
+        if: runner.os == 'macOS'
+        run: |
+          brew list --versions openssl@3 || brew install openssl@3
+          echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+      - name: Build static TLS products
+        shell: python
+        run: |
+          import os, pathlib, subprocess, sys
+          provider = pathlib.Path(os.environ['OPENSSL_ROOT_DIR'])
+          options = ['-DENABLE_TLS=ON', '-DOPENSSL_USE_STATIC_LIBS=ON', f'-DOPENSSL_ROOT_DIR={provider}']
+          if os.environ['XR_TLS_PROFILE'] == '-tsan':
+              options += ['-DENABLE_TSAN=ON', '-DXR_XIR_PARANOID=ON', '-DCMAKE_BUILD_TYPE=Debug']
+          if sys.platform == 'win32':
+              subprocess.run(['cmd', '/d', '/c', 'chcp 65001'], check=True)
+              options.append('-DOPENSSL_MSVC_STATIC_RT=ON')
+          subprocess.run(['cmake', '--preset', 'default', *options], check=True)
+          subprocess.run(['cmake', '--build', 'build', '--parallel', '4', '--target',
+                          'xray', 'test_os_tls_client', 'test_lir_net_tls_checked', 'test_native_connect', 'xray_native_tls_sdk'], check=True)
+      - name: Verify provider and product TLS peers
+        run: >-
+          ctest --test-dir build --output-on-failure --no-tests=error
+          -R "^(native_tls_client|native_listener_publication|test_lir_cli_http2_request|test_lir_cli_net_(tls_checked|tls_transfer|tls_server_context|task_transfer))$" --output-junit "${{ github.workspace }}/build/static-tls.xml"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: static-tls-${{ matrix.os }}${{ matrix.suffix }}-${{ github.sha }}
+          path: build/static-tls.xml
+          if-no-files-found: warn
 
   windows-string-shard:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
@@ -961,6 +1038,11 @@ jobs:
             build/tests/lir/catalog-root/*/public-json*/*.stderr
             build/tests/lir/catalog-root/*/public-json*/*.exit
             build/tests/lir/catalog-root/*/public-json*/*.command.json
+            build/tests/lir/json-regression-catalogs/*/*/*.stdout
+            build/tests/lir/json-regression-catalogs/*/*/*.stderr
+            build/tests/lir/json-regression-catalogs/*/*/*.exit
+            build/tests/lir/json-regression-catalogs/*/*/vm.json
+            build/tests/lir/json-regression-catalogs/*/*/native.json
             build/lir-cli-array-native/**/result.json
             build/lir-cli-array-native/**/result.jsonl
             build/lir-cli-array-native/**/*.stdout
@@ -1023,10 +1105,9 @@ jobs:
     timeout-minutes: 90
     env:
       TSAN_OPTIONS: halt_on_error=1
-      # Red for reasons outside the runtime: a litmus program still uses the
-      # removed single-value Channel form, the plan cache emits no decision
-      # report, and the public header client does not compile.
-      XRAY_LABEL_EXCLUDED: ^(concurrency_litmus|program_plan_cache_qualification|native_managed_public_native)$
+      # The litmus program uses the removed single-value Channel form,
+      # and the plan cache emits no decision report.
+      XRAY_LABEL_EXCLUDED: ^(concurrency_litmus|program_plan_cache_qualification)$
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

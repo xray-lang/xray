@@ -1,4 +1,8 @@
 {
+  "inferred_mixed_owned": {"exit": 0, "stdout": "normal\ncaught Left\nleft-true\nrethrown Right\nright-true\n", "stderr": ""},
+  "http2_target": {"stdlib_module": "http2", "exit": 0, "stdout": "::1:8443/path\ninvalid port: oops\nexample.test:1443/again\n", "stderr": ""},
+  "scalar_array_tuple": {"exit": 0, "stdout": "-7\n1.5\ntrue\n", "stderr": ""},
+  "owned_array_tuple": {"exit": 0, "stdout": "201\nnew\nheader\n1\n255\nrefused\n201\nnew\nheader\n1\n255\n1\n", "stderr": ""},
   "inferred_nested_prefix": {
     "exit": 0,
     "stdout": "negative\nnegative\nmiddle\nmiddle\nport\nlarge\nouter\n",
@@ -22,6 +26,11 @@
   "typed_direct": {
     "exit": 0,
     "stdout": "7\n11\n11\n99\n13\n7\n11\n42\n13\n",
+    "stderr": ""
+  },
+  "nullable_byte_array": {
+    "exit": 0,
+    "stdout": "255\n0\ntrue\nInvalid\n",
     "stderr": ""
   },
   "ordered_propagation": {

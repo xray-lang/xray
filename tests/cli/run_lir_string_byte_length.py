@@ -31,11 +31,14 @@ def main() -> None:
         "byte_view_module_origin": b"true\n",
         "byte_view_lifetime": b"65\n3\n0\n195\n169\n66\n0\n8\n",
         "byte_view_after_array_owner": "é!\nshort\n".encode("utf-8"),
+        "class_array_push_after_view": b"false\ntrue\nokay\n",
         "byte_view_utf8": "é\ntrue\n".encode("utf-8"),
         "byte_view_nul_local_and_inline": b"true\ntrue\n",
     }
     negatives = {
         "active_view_write": b"during view lifetime normalization",
+        "array_push_borrowed_receiver": b"(ARRAY_PUSH)",
+        "class_array_push_unproven_alias": b"(ARRAY_PUSH)",
         "invalid_arity": b"bytes requires its exact lowered readonly String declaration",
         "byte_view_module_slot_escape": b":3:16: error: E0383: cannot store Slice view in module-level binding",
         "byte_view_ref_conflict": b"during view lifetime normalization",

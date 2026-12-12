@@ -1,0 +1,41 @@
+import time
+import net
+fn closeListener(listener: net.NetListener, done: Sender<i64>) {
+    net.close(listener)
+    done.send(41)
+}
+fn queue(listener: net.NetListener, done: Sender<i64>) {
+    var live = listener
+    defer { print("released") }
+    go(main) closeListener(live, done)
+}
+fn writeConn(conn: net.NetConn, done: Sender<i64>) {
+    const bytes: Array<u8> = [73]
+    assert(net.writeBytes(conn, bytes) == 1)
+    net.close(conn)
+    done.send(1)
+}
+fn queueConn(first: net.NetConn, second: net.NetConn, done: Sender<i64>) {
+    var live = first
+    live = second
+    defer { print("connection cleanup") }
+    go(main) writeConn(live, done)
+}
+fn run() throws(net.NetError) {
+    const listener = net.listen(0, 2, true)
+    const client = net.dial("127.0.0.1", net.port(listener))
+    const server = net.accept(listener)!
+    net.setReadDeadline(client, time.monotonic() + 3000)
+    const (done, ready) = Channel<i64>(1)
+    queueConn(client, server, done)
+    assert(ready.recvOr(-1) == 1)
+    assert(!net.isClosed(client) && net.isClosed(server))
+    var byte = Array<u8>(1)
+    assert(net.readInto(client, ref byte, 1) == 1)
+    print(byte[0])
+    net.close(client)
+    queue(listener, done)
+    print(ready.recvOr(-1))
+    print(net.isClosed(listener))
+}
+try! run()

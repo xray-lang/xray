@@ -22,7 +22,7 @@ static ScopedCellFixture scoped_cell_fixture(bool map, unsigned attack) {
     OK(xr_lir_callable_type(f.c.module,&(XrLirCallableType){.result=XR_LIR_I64},&signature));
     OK(xr_lir_declare_function(f.c.module,&(XrLirFunctionSpec){.name="borrow_cell",.name_length=11,
         .parameters=&f.cell,.parameter_count=1,.result=XR_LIR_I64},&f.target));
-    OK(xr_lir_set_closure_target(f.c.module,f.target,(XrLirClosureTarget){signature,1,false}));
+    OK(xr_lir_set_closure_target(f.c.module,f.target,(XrLirClosureTarget){.callable=signature, .capture_count=1}));
     OK(xr_lir_define_function(f.c.module,f.target));
     XrLirBlock body = {0}; XrLirValue formal = {0};
     OK(xr_lir_add_block(f.c.module,f.target,NULL,0,&body)); OK(xr_lir_set_entry(f.c.module,f.target,body));
@@ -234,7 +234,7 @@ static void scoped_cell_capture_lifetimes(void) {
         XrLirFunction target = {0}, root = {0}; XrLirBlock block = {0}; XrLirValue formal = {0};
         OK(xr_lir_declare_function(c.module,&(XrLirFunctionSpec){.name="read",.name_length=4,
             .parameters=&cell,.parameter_count=1,.result=XR_LIR_I64},&target));
-        OK(xr_lir_set_closure_target(c.module,target,(XrLirClosureTarget){callable,1,false}));
+        OK(xr_lir_set_closure_target(c.module,target,(XrLirClosureTarget){.callable=callable, .capture_count=1}));
         OK(xr_lir_define_function(c.module,target));
         OK(xr_lir_add_block(c.module,target,NULL,0,&block)); OK(xr_lir_set_entry(c.module,target,block));
         OK(xr_lir_function_parameter(c.module,target,0,&formal));

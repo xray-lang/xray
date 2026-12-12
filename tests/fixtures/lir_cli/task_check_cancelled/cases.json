@@ -4,6 +4,17 @@
     "stdout": "2\n1\n",
     "stderr": ""
   },
+  "lock_sendable_payloads": {
+    "exit": 0,
+    "stdout": "Mutex<i64>\nRwLock<string>\nMutex<Array<i64>>\nRwLock<Array<i64>>\n",
+    "stderr": ""
+  },
+  "mutex_rejects_mutable_payload": {
+    "source_error": ":10:18: error: type argument does not prove the declared constraint"
+  },
+  "rwlock_rejects_mutable_payload": {
+    "source_error": ":10:18: error: type argument does not prove the declared constraint"
+  },
   "unwind_suspending_defer": {
     "exit": 1,
     "stdout": "1\n2\n3\n4\n9\n5\n",
@@ -40,15 +51,38 @@
     "stdout": "3\n4\n9\n",
     "stderr": ""
   },
+  "sync_shared_primitives": {
+    "exit": 0,
+    "stdout": "true\n2\ntrue\n1\n0\n0\nfalse\n",
+    "stderr": ""
+  },
   "countdown_latch_worker": {
     "exit": 0,
     "stdout": "1\nfalse\n0\n21\ntrue\ntrue\ntrue\n0\n23\n1\nfalse\n0\nfalse\n",
     "stderr": ""
   },
+  "countdown_latch_reset": {
+    "exit": 0,
+    "stdout": "256\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "4"}
+  },
+  "barrier_worker": {
+    "exit": 0,
+    "stdout": "1\ntrue\n2\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "event_count_workers": {
+    "exit": 0,
+    "stdout": "12\n12\ntrue\n12\n12\ntrue\n12\n12\ntrue\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "4"}
+  },
   "class_receiver": {
     "exit": 1,
     "stdout": "true\n41\n",
-    "stderr": "[Uncaught Cancellation] at {source}:36:1-36:1\n",
+    "stderr": "[Uncaught Cancellation] at {source}:41:1-41:1\n",
     "set_env": {"XRAY_WORKERS": "2"}
   },
   "yield_root_only": {

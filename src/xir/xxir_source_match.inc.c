@@ -133,6 +133,14 @@ static bool source_pattern_integer_value(SourceContext *ctx, XrXirType type, uin
     int64_t payload=bits<=INT64_MAX?(int64_t)bits:-1-(int64_t)(UINT64_MAX-bits);
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,type,{0},{0},payload, {0}},value);
 }
+static bool source_match_variant_test(SourceContext *ctx, uint32_t variant,
+    SourceValue receiver, SourceMatchFailure **failures) {
+    SourceValue tag,ordinal,condition;
+    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ENUM_TAG,XR_XIR_I64,{receiver.id,0},{0},0,{0}},&tag) &&
+        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},variant,{0}},&ordinal) &&
+        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_EQ_INT,XR_XIR_BOOL,{tag.id,ordinal.id},{0},0,{0}},&condition) &&
+        source_match_test(ctx,condition,true,failures);
+}
 static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern,
     SourceValue receiver, bool test, SourceMatchFailure **failures, uint32_t depth) {
     if (!pattern) return true;
@@ -189,13 +197,7 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
             {receiver.id,0},{0},0,{0}},&member) && source_match_payload(ctx,child,member,test,failures,depth+1);
     }
     SourceEnumSelection *selected=&pattern->selection;
-    if (test) {
-        SourceValue tag,ordinal,condition;
-        if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ENUM_TAG,XR_XIR_I64,{receiver.id,0},{0},0, {0}},&tag) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},selected->variant, {0}},&ordinal) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_EQ_INT,XR_XIR_BOOL,{tag.id,ordinal.id},{0},0, {0}},&condition) ||
-            !source_match_test(ctx,condition,true,failures)) return false;
-    }
+    if (test && !source_match_variant_test(ctx,selected->variant,receiver,failures)) return false;
     for (uint32_t i=0;i<pattern->count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         SourceMatchPattern *child=pattern->fields[i];

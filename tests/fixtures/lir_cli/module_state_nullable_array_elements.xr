@@ -1,0 +1,12 @@
+var values: Array<i64?> = [1, null]
+
+fn append() {
+    const snapshot = values
+    values.push(3)
+    print(values[0]!)
+    print(values[1] == null)
+    print(values[2]!)
+    print(len(snapshot))
+}
+
+append()

@@ -1,0 +1,52 @@
+fn relay(requests: Receiver<string>, ready: Sender<i64>, notifications: Sender<string>) {
+    defer { notifications.close() }
+    ready.send(1)
+    const first = requests.recv()
+    ready.send(2)
+    const second = requests.recv()
+    match (first) {
+        Recv.Value { value: earlier } => {
+            match (second) {
+                Recv.Value { value: later } => notifications.send(earlier + "/" + later),
+                Recv.Closed => notifications.send(earlier + "/closed"),
+                _ => notifications.send("unexpected second result"),
+            }
+        },
+        _ => notifications.send("unexpected first result"),
+    }
+}
+
+fn verifyDelivery(mode: i64) {
+    const (tx, rx) = Channel<string>(0)
+    const (signal, ready) = Channel<i64>(1)
+    const (notifications, delivered) = Channel<string>(1)
+    var worker = go(main) relay(rx, signal, notifications)
+    assert(ready.recvOr(0) == 1)
+    tx.send("initial ${mode}")
+    assert(ready.recvOr(0) == 2)
+    if (mode == 2) { worker.cancel() }
+    else if (mode == 1) { tx.close() }
+    else { tx.send("next ${mode}") }
+    match (worker.awaitResult()) {
+        TaskResult.Cancelled => {
+            assert(mode == 2)
+            print("receive cancelled")
+        },
+        TaskResult.Success { value: _ } => assert(mode != 2),
+        _ => assert(false),
+    }
+    if (mode != 2) {
+        match (delivered.tryRecv()) {
+            Recv.Value { value } => print(value),
+            _ => assert(false),
+        }
+    }
+    match (delivered.tryRecv()) {
+        Recv.Closed => print("notifications closed"),
+        _ => assert(false),
+    }
+}
+
+verifyDelivery(0)
+verifyDelivery(1)
+verifyDelivery(2)

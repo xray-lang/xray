@@ -1,0 +1,24 @@
+import sys
+import { constructCaptureInScopeForProbe } from os
+
+fn verify() {
+    const source = sys.Pipe.open()!
+    const other = sys.Pipe.open()!
+    const capture = constructCaptureInScopeForProbe(source.readEnd(), source.writeEnd(), other.readEnd(), other.writeEnd())
+    assert(capture.readEnd() == source.readEnd())
+    assert(capture.writeEnd() == source.writeEnd())
+    assert(other.write(Array<u8>([42])) == -1)
+    assert(other.read(1) == null)
+    assert(capture.write(Array<u8>([0, 255, 128, 0])) == 4)
+    assert(source.closeWrite())
+    const received = capture.read(8)
+    assert(received != null)
+    print(received!)
+    const eof = capture.read(8)
+    assert(eof != null && len(eof!) == 0)
+    assert(capture.closeRead())
+    assert(source.read(8) == null)
+    print("guarded Pipe construction and EOF")
+}
+
+verify()

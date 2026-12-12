@@ -1,0 +1,25 @@
+import os
+
+fn checkExec() {
+    assert(os.exec("") == null)
+    const command = os.platform() == "windows" ? "\"%XRAY_OS_CAPTURE_PYTHON%\" \"%XRAY_OS_CAPTURE_CHILD%\"" :
+        "\"$XRAY_OS_CAPTURE_PYTHON\" \"$XRAY_OS_CAPTURE_CHILD\""
+    const first = os.exec(command, 7, 9)
+    assert(first != null)
+    const second = os.exec(command, 0, 0)!
+    assert(second.exitCode == 47 && second.stdoutTruncated && second.stderrTruncated)
+    assert(len(second.stdout) == 0 && len(second.stderr) == 0)
+
+    const saved = first!
+    const out = saved.stdout
+    const err = saved.stderr
+    assert(saved.exitCode == 47 && saved.stdoutTruncated && saved.stderrTruncated)
+    assert(len(out) == 7 && len(err) == 9)
+    assert(out[0] == 0 && out[1] == 128 && out[2] == 255 && out[3] == 65 && out[6] == 255)
+    assert(err[0] == 255 && err[1] == 0 && err[2] == 129 && err[3] == 66 && err[8] == 255)
+    saved.exitCode = 19
+    assert(saved.exitCode == 19 && second.exitCode == 47)
+    print("both ExecResult owners survived native suspension")
+}
+
+checkExec()

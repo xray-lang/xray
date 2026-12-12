@@ -10,7 +10,7 @@ static void callable_owned_edge_binding(void) {
     XrLirFunctionSpec spec = {.name="answer", .name_length=6,
         .parameters=&capture_type, .parameter_count=1, .result=XR_LIR_I64};
     OK(xr_lir_declare_function(c.module, &spec, &target));
-    OK(xr_lir_set_closure_target(c.module, target, (XrLirClosureTarget){callable, 1, false}));
+    OK(xr_lir_set_closure_target(c.module, target, (XrLirClosureTarget){.callable=callable, .capture_count=1}));
     OK(xr_lir_define_function(c.module, target));
     XrLirBlock block;
     OK(xr_lir_add_block(c.module, target, NULL, 0, &block));
@@ -81,7 +81,7 @@ static void captured_cell_frame_extent(void) {
         XrLirFunctionSpec spec = {.name="read_cell", .name_length=9,
             .parameters=&cell, .parameter_count=1, .result=XR_LIR_I64};
         OK(xr_lir_declare_function(c.module, &spec, &target));
-        OK(xr_lir_set_closure_target(c.module, target, (XrLirClosureTarget){callable, 1, false}));
+        OK(xr_lir_set_closure_target(c.module, target, (XrLirClosureTarget){.callable=callable, .capture_count=1}));
         OK(xr_lir_define_function(c.module, target));
         XrLirBlock block;
         OK(xr_lir_add_block(c.module, target, NULL, 0, &block));

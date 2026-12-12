@@ -1,9 +1,11 @@
 final class Gate {
+    private const _cleanupValue: Atomic<i64>
     private _busy: Atomic<bool>
     private _started: Atomic<bool>
     private _proceed: Atomic<bool>
 
     init(busy: Atomic<bool>, started: Atomic<bool>, proceed: Atomic<bool>) {
+        this._cleanupValue = Atomic<i64>(-1)
         this._busy = busy
         this._started = started
         this._proceed = proceed
@@ -11,11 +13,14 @@ final class Gate {
 
     run() {
         this._busy.store(true, Ordering.Release)
+        var cleanupValue = -1
         defer {
             this._busy.store(false, Ordering.Release)
             Task.checkCancelled()
-            if (!this._busy.load(Ordering.Acquire)) { print(41) }
+            this._cleanupValue.store(cleanupValue, Ordering.Release)
+            if (!this._busy.load(Ordering.Acquire)) { print(this._cleanupValue.load(Ordering.Acquire)) }
         }
+        cleanupValue = 41
         this._started.store(true, Ordering.Release)
         while (!this._proceed.load(Ordering.Acquire)) {}
         Task.checkCancelled()

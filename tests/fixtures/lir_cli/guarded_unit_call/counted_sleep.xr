@@ -1,0 +1,33 @@
+import time
+
+final class Gate implements Sendable {
+    private const waiting: Atomic<i64>
+    private const open: Atomic<bool>
+
+    init() {
+        this.waiting = Atomic<i64>(0)
+        this.open = Atomic<bool>(false)
+    }
+    count() -> i64 { return this.waiting.load(Ordering.Acquire) }
+    release() { this.open.store(true, Ordering.Release) }
+    wait() {
+        this.waiting.fetchAdd(1, Ordering.AcquireRelease)
+        defer { this.waiting.fetchSub(1, Ordering.AcquireRelease) }
+        while (!this.open.load(Ordering.Acquire)) { time.sleep(1) }
+    }
+}
+
+const gate = Gate()
+fn park() { gate.wait() }
+fn check() {
+    var first = go park()
+    var second = go park()
+    while (gate.count() != 2) { time.sleep(1) }
+    first.cancel()
+    match (first.awaitResult()) { TaskResult.Cancelled => print("cancelled"), _ => print("unexpected") }
+    print(gate.count())
+    gate.release()
+    await second
+    print(gate.count())
+}
+check()

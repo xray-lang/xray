@@ -1,0 +1,21 @@
+import sys
+import { closeCaptureForProbe, closeCapturesInScopeForProbe } from os
+
+fn verify() {
+    const first = sys.Pipe.open()!
+    const second = sys.Pipe.open()!
+    assert(first.write(Array<u8>([0, 255, 64, 0])) == 4)
+    assert(first.closeWrite())
+    const bytes = first.read(8)
+    assert(bytes != null)
+    print(bytes!)
+    const eof = first.read(8)
+    assert(eof != null && len(eof!) == 0)
+    closeCapturesInScopeForProbe(first.readEnd(), -1, second.readEnd(), second.writeEnd())
+    assert(first.read(8) == null && second.read(8) == null)
+    assert(!closeCaptureForProbe(first.readEnd(), -1))
+    assert(!closeCaptureForProbe(second.readEnd(), second.writeEnd()))
+    print("both capture defers retired their endpoints")
+}
+
+verify()

@@ -1,0 +1,50 @@
+final class Connection {
+    number: i64
+    init(number: i64) { this.number = number }
+}
+fn apply(handler: escaping fn(ref Connection)) {
+    var local = Connection(1)
+    const before = local
+    Task.yieldNow()
+    handler(ref local)
+    Task.yieldNow()
+    print(before.number)
+    print(local.number)
+}
+fn check(number: i64) {
+    apply(fn(c: ref Connection) { c = Connection(number) })
+}
+check(7)
+check(11)
+
+fn replace(conn: ref Connection) { conn = Connection(9) }
+
+fn afterYield() {
+    Task.yieldNow()
+    var local = Connection(1)
+    replace(ref local)
+    print(local.number)
+}
+
+fn beforeYield() {
+    var local = Connection(3)
+    replace(ref local)
+    print(local.number)
+    Task.yieldNow()
+}
+afterYield()
+beforeYield()
+
+enum Failure { Rejected }
+
+fn failAfterWrite() throws(Failure) -> i64 {
+    var local = Connection(2)
+    const alias = local
+    replace(ref local)
+    Task.yieldNow()
+    print(alias.number)
+    print(local.number)
+    throw Failure.Rejected
+}
+
+try { print(failAfterWrite()) } catch (error: Failure) { print("caught") }

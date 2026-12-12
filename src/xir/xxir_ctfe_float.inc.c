@@ -11,7 +11,13 @@
  *   the host FPU. Numeric range and division failures keep their original status.
  */
 #include "xxir_float.h"
+#include "xxir_math_eval_internal.h"
+static bool ctfe_float_sqrt(const XrXirInstruction *op) {
+    const XrNativeIntrinsicDeclaration *call = op->op == XR_XIR_CALL_INTRINSIC ? xr_xir_intrinsic(op->immediate) : NULL;
+    return call && call->ctfe && call->implementation == XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_SQRT;
+}
 static bool ctfe_float_opcode(const ScalarRun *run,const XrXirInstruction *op) {
+    if (ctfe_float_sqrt(op)) return true;
     if (op->op==XR_XIR_CONST_FLOAT || op->op==XR_XIR_NEG_FLOAT ||
         (op->op>=XR_XIR_EQ_FLOAT && op->op<=XR_XIR_GE_FLOAT) ||
         (op->op>=XR_XIR_ADD_FLOAT && op->op<=XR_XIR_DIV_FLOAT)) return true;
@@ -25,6 +31,13 @@ static XrXirCtfeStatus ctfe_float_step(ScalarRun *run,uint32_t *cursor) {
      * are bounded by 64-bit formats. Reserve before entering any numeric API. */
     XrXirRunStatus status=XR_XIR_RUN_OK;
     if (op->op==XR_XIR_CONST_FLOAT) result=op->immediate;
+    else if (ctfe_float_sqrt(op)) {
+        uint32_t operand = run->function->operands[op->args[0]];
+        XrXirValue input = {XR_XIR_F64, 0, xr_xir_scalar_load(run->frame, run->layout->offsets[operand])};
+        XrXirValue output = {0};
+        status = xir_math_native_evaluate(XR_NATIVE_CALLABLE_MATH_SQRT, &input, 1, &output);
+        result = output.payload;
+    }
     else {
         XrXirType type=xr_xir_operand_type(run->function,op->args[0]);
         int64_t left=xr_xir_scalar_load(run->frame,run->layout->offsets[op->args[0]]);

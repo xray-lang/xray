@@ -1,0 +1,11 @@
+struct Subscription { sender: Sender<Array<u8>> }
+var subscriptions: Array<Subscription> = []
+var counter = 0
+fn update(label: string) {
+    counter = counter + 1
+    print(label)
+}
+print(len(subscriptions))
+var child = go(main) update("job")
+await child
+print(counter)

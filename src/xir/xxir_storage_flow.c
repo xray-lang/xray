@@ -1006,6 +1006,27 @@ static bool storage_bound_identity(XirStorageFlow *flow, uint32_t site_index,
     return true;
 }
 
+/* A forwarded ref belongs to the invocation inside the receiving function.
+ * Resolve its local handle there before reading the state at that instruction. */
+static XrXirStatus storage_forwarded_cell(XirStorageFlow *flow, const XirExecutionSite *entry,
+    uint32_t parameter, XirExecutionArgument actual, XirExecutionSite *use, uint32_t *handle) {
+    if (entry->entry_context >= flow->view.application_count || actual.environment != entry->entry_context)
+        return XR_XIR_UNRESOLVED;
+    XrXirStatus status = xir_execution_site(flow->execution, XIR_EXECUTION_PENDING, entry->index, use);
+    if (status != XR_XIR_OK) return status;
+    const XirStorageApplication *frame = &flow->view.applications[entry->entry_context];
+    if (frame->target != use->caller_instance || frame->declaration != use->function ||
+        actual.function != use->function) return XR_XIR_UNRESOLVED;
+    XirExecutionArgument local = {0};
+    status = xir_execution_argument(flow->execution, use, parameter - entry->capture_count, &local);
+    if (status != XR_XIR_OK) return status;
+    if (!local.cell || local.function != actual.function || local.value != actual.value ||
+        local.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT || local.caller_handle == UINT32_MAX)
+        return XR_XIR_UNRESOLVED;
+    *handle = local.caller_handle;
+    return XR_XIR_OK;
+}
+
 static bool storage_bind_application(XirStorageFlow *flow, uint32_t site_index, XirExecutionPort outcome) {
     StorageExecution record = flow->sites[site_index];
     uint32_t application_index = record.applications[outcome];
@@ -1055,18 +1076,27 @@ static bool storage_bind_application(XirStorageFlow *flow, uint32_t site_index, 
          * observed when the closure is called or published, never here. */
         if (storage_environment_site(&site)) continue;
         uint32_t handle = actual.caller_handle;
-        if (handle == UINT32_MAX && actual.function == site.function && actual.environment == UINT32_MAX)
+        const XirExecutionSite *use = &site;
+        XirExecutionSite pending;
+        uint32_t environment = XIR_EXECUTION_CURRENT_ENVIRONMENT;
+        if (site.kind == XIR_EXECUTION_CALLBACK_ENTRY && p >= site.capture_count) {
+            status = storage_forwarded_cell(flow, &site, p, actual, &pending, &handle);
+            if (status == XR_XIR_UNRESOLVED) { complete = false; continue; }
+            if (status != XR_XIR_OK) { flow->status = status; return false; }
+            use = &pending;
+            environment = site.entry_context;
+        } else if (handle == UINT32_MAX && actual.function == site.function && actual.environment == UINT32_MAX)
             handle = actual.value;
         if (handle == UINT32_MAX) { complete = false; continue; }
-        if (handle >= flow->view.functions[site.function].physical_values ||
-            !storage_is_handle(flow, site.function, handle)) { flow->status = XR_XIR_BAD_STRUCTURE; return false; }
+        if (handle >= flow->view.functions[use->function].physical_values ||
+            !storage_is_handle(flow, use->function, handle)) { flow->status = XR_XIR_BAD_STRUCTURE; return false; }
         uint32_t formal = flow->rows[site.declaration].content_inputs[p];
         if (formal == UINT32_MAX) { complete = false; continue; }
         /* An immediate callback invocation supplies a before-state violation
          * witness. The opaque remainder preserves its later entry obligations. */
-        uint32_t contents = storage_call_input(flow, &site, handle);
-        if (formal == UINT32_MAX || contents == UINT32_MAX || !storage_binding(flow,
-            (XirStorageBinding){site.declaration, formal, site.function, contents, UINT32_MAX})) return false;
+        uint32_t contents = storage_call_input(flow, use, handle);
+        if (contents == UINT32_MAX || !storage_binding(flow,
+            (XirStorageBinding){site.declaration, formal, use->function, contents, environment})) return false;
         if (flow->exposure_started && p < site.capture_count) {
             formal = flow->rows[site.declaration].exposure_inputs[p];
             uint32_t exposure = storage_call_input_bank(flow, &site, handle, XIR_STORAGE_EXPOSURE);

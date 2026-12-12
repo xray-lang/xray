@@ -1,0 +1,33 @@
+struct Labels { items: Array<string?> }
+
+fn decodeForward<T: JSON.Decodable>(value: JSON.Value) -> T? {
+    return JSON.decode<T>(value)
+}
+
+fn inspect() {
+    const root = try! JSON.parseValue("{\"ints\":[1,null,9007199254740993],\"strings\":[\"雪\",null],\"bad\":[\"first\",false],\"nums\":[1.25,null],\"flags\":[true,null,false]}")
+    const ints = try! JSON.require<Array<i64?>>(root, ["ints"])
+    print(ints[2]!)
+    print(ints[1] == null)
+    print(len(ints))
+    const strings = JSON.get<Array<string?>>(root, ["strings"])!
+    print(strings[0]!)
+    print(strings[1] == null)
+    const bad = try! JSON.require<JSON.Value>(root, ["bad"])
+    print(decodeForward<Array<string?>>(bad) == null)
+    const nums = decodeForward<Array<f64?>>(try! JSON.require<JSON.Value>(root, ["nums"]))!
+    print(nums[0]!)
+    print(nums[1] == null)
+    const flags = try! JSON.require<Array<bool?>>(root, ["flags"])
+    print(flags[0]!)
+    print(flags[1] == null)
+    print(flags[2]!)
+
+    const document = try! JSON.parseValue("{\"items\":[null,\"湾\"]}")
+    const direct = JSON.decode<Labels>(document)!
+    const object = JSON.decodeObject<Labels>(JSON.asObject(document)!)!
+    print(direct.items[0] == null)
+    print(object.items[1]!)
+}
+
+inspect()

@@ -1,0 +1,166 @@
+import time
+
+export final class Watch {
+    const name: string
+    const state: Atomic<i64>
+    private const requested: Atomic<i64>
+    private const checked: Atomic<i64>
+    const wake: Sender<i64>
+
+    private init(name: string, wake: Sender<i64>) {
+        this.name = name
+        this.state = Atomic<i64>(0)
+        this.requested = Atomic<i64>(0)
+        this.checked = Atomic<i64>(0)
+        this.wake = wake
+    }
+
+    isLive() -> bool {
+        if (this.state.load() != LIVE) { return false }
+        const ticket = this.requested.fetchAdd(1) + 1
+        if (!this.wake.isClosed()) { this.wake.trySend(1) }
+        while (this.checked.load() - ticket < 0 && this.state.load() == LIVE) {
+            if (this.wake.isClosed()) {
+                this.state.compareExchange(LIVE, RETIRED)
+                return false
+            }
+            time.sleep(1)
+        }
+        return this.state.load() == LIVE
+    }
+
+    retire() {
+        this.state.compareExchange(LIVE, RETIRED)
+        if (!this.wake.isClosed()) { this.wake.trySend(1) }
+    }
+
+    static start<T: Sendable, E: Error & Sendable>(name: string, task: Task<T, E>) -> Watch? {
+        if (_taskStatus(task) != LIVE) { return null }
+        const (wake, requests) = Channel<i64>(1)
+        const entry = Watch(name, wake)
+        go _observeRegisteredTask(task, entry.state, entry.requested, entry.checked, wake, requests)
+        return entry
+    }
+}
+
+export const LIVE = 0
+const _TASK_NORMAL = 1
+const _TASK_ERROR = 2
+const _TASK_PANIC = 3
+const _TASK_CANCELLED = 4
+export const RETIRED = 5
+
+fn _terminalStatus<T: Sendable, E: Error & Sendable>(result: TaskResult<T, E>) -> i64 {
+    return match (result) {
+        TaskResult.Success { value: _ } => _TASK_NORMAL,
+        TaskResult.Error { error: _ } => _TASK_ERROR,
+        TaskResult.Panic { info: _ } => _TASK_PANIC,
+        TaskResult.Cancelled => _TASK_CANCELLED,
+    }
+}
+
+fn _taskStatus<T: Sendable, E: Error & Sendable>(task: Task<T, E>) -> i64 {
+    var handle = task
+    const result = handle.poll()
+    if (result == null) { return LIVE }
+    return _terminalStatus(result!)
+}
+
+fn _publishExit<T: Sendable, E: Error & Sendable>(task: Task<T, E>, state: Atomic<i64>, wake: Sender<i64>) {
+    var handle = task
+    const terminal = handle.awaitResult()
+    state.compareExchange(LIVE, _terminalStatus(terminal))
+    if (!wake.isClosed()) { wake.trySend(1) }
+}
+
+// Sleep until a query, retirement or Task completion. Every caller's ticket
+// must be sampled after the query, even when several wake signals coalesce.
+fn _observeRegisteredTask<T: Sendable, E: Error & Sendable>(task: Task<T, E>, state: Atomic<i64>,
+        requested: Atomic<i64>, checked: Atomic<i64>, wake: Sender<i64>, requests: Receiver<i64>) {
+    var completion = go _publishExit(task, state, wake)
+    while (state.load() == LIVE) {
+        requests.recv()
+        const ticket = requested.load()
+        const status = _taskStatus(task)
+        if (status != LIVE) { state.compareExchange(LIVE, status) }
+        checked.store(ticket)
+    }
+    completion.cancel()
+    completion.awaitResult()
+}
+
+export fn exitReason(state: i64) -> string {
+    if (state == _TASK_NORMAL) { return "normal" }
+    if (state == _TASK_ERROR) { return "error" }
+    if (state == _TASK_PANIC) { return "panic" }
+    if (state == _TASK_CANCELLED) { return "cancelled" }
+    return "noproc"
+}
+
+
+// Cluster owns this directory on the root execution stream. A liveness query
+// may suspend, so its snapshot must be rechecked before installing a name.
+export final class Directory {
+    private _generation: i64
+    private _revision: i64
+    private _entries: Array<Watch>
+
+    init() {
+        this._generation = 0
+        this._revision = 0
+        this._entries = []
+    }
+
+    activate(token: i64) -> bool {
+        if (token <= 0 || this._generation != 0) { return false }
+        this._generation = token
+        return true
+    }
+
+    retire(token: i64) {
+        if (token == 0 || this._generation != token) { return }
+        const entries = this._entries
+        this._entries = []
+        this._generation = 0
+        this._revision = 0
+        for (var i = 0; i < len(entries); i++) { entries[i].retire() }
+    }
+
+    register<T: Sendable, E: Error & Sendable>(token: i64, name: string, task: Task<T, E>) -> bool {
+        while (token != 0 && this._generation == token) {
+            const revision = this._revision
+            if (revision == 9223372036854775807) { return false }
+            const entries = this._entries
+            var next: Array<Watch> = []
+            for (var i = 0; i < len(entries); i++) {
+                const entry = entries[i]
+                if (entry.state.load() != LIVE) { continue }
+                if (entry.name == name) {
+                    if (entry.isLive()) { return false }
+                } else { next.push(entry) }
+            }
+            if (this._generation != token || this._revision != revision) { continue }
+            const watch = Watch.start(name, task)
+            if (watch == null) { return false }
+            if (this._generation != token || this._revision != revision) {
+                watch!.retire()
+                continue
+            }
+            next.push(watch!)
+            this._entries = next
+            this._revision = revision + 1
+            return true
+        }
+        return false
+    }
+
+    lookup(token: i64, name: string) -> Watch? {
+        if (token == 0 || this._generation != token) { return null }
+        const entries = this._entries
+        for (var i = 0; i < len(entries); i++) {
+            const watch = entries[i]
+            if (watch.name == name && watch.isLive()) { return watch }
+        }
+        return null
+    }
+}

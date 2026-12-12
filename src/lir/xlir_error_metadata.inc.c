@@ -37,6 +37,16 @@ static bool lir_error_name(LirErrorMetadata *metadata,const char *text,uint32_t 
 }
 
 static bool lir_error_metadata(const XrLirModule *m,XrLirType type,LirErrorMetadata *metadata);
+static bool lir_error_enum_names(const XrLirModule *m, XrLirType type, LirErrorMetadata *metadata) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m,type);
+    if (!row || row->shape.kind != XR_LIR_TYPE_SUM || row->fields ||
+        !row->record.name || !row->variant_count ||
+        !lir_error_name(metadata,row->record.name,row->record.name_length) ||
+        !lir_error_u32(metadata,row->variant_count)) return false;
+    for (uint32_t v=0; v<row->variant_count; ++v)
+        if (!lir_error_name(metadata,row->variants[v].name,row->variants[v].name_length)) return false;
+    return true;
+}
 /* The class plan supplies physical fields and their names. This extension
  * carries only the class and fieldless enum names absent from the image. */
 static bool lir_error_class_metadata(const XrLirModule *m, XrLirType type, LirErrorMetadata *metadata) {
@@ -52,13 +62,7 @@ static bool lir_error_class_metadata(const XrLirModule *m, XrLirType type, LirEr
     for (uint32_t f=0; f<count; ++f) {
         XrLirType child = fields[f].type;
         if (child == XR_LIR_STRING || lir_pod_scalar(child) < XR_POD_SCALAR_COUNT) continue;
-        const XrLirTypeData *row = xr_lir_internal_constructed_data(m,child);
-        if (!row || row->shape.kind != XR_LIR_TYPE_SUM || row->fields ||
-            !row->record.name || !row->variant_count ||
-            !lir_error_name(metadata,row->record.name,row->record.name_length) ||
-            !lir_error_u32(metadata,row->variant_count)) return false;
-        for (uint32_t v=0; v<row->variant_count; ++v)
-            if (!lir_error_name(metadata,row->variants[v].name,row->variants[v].name_length)) return false;
+        if (!lir_error_enum_names(m,child,metadata)) return false;
     }
     return true;
 }
@@ -125,6 +129,9 @@ static bool lir_error_metadata(const XrLirModule *m,XrLirType type,LirErrorMetad
                 !lir_error_u32(metadata,offset) || !lir_error_name(metadata,field.name,field.name_length))
                 return false;
             if (xr_lir_class_payload(m,field.type,NULL) && !lir_error_class_metadata(m,field.type,metadata))
+                return false;
+            const XrLirTypeData *nested = xr_lir_internal_constructed_data(m,field.type);
+            if (nested && nested->shape.kind == XR_LIR_TYPE_SUM && !lir_error_enum_names(m,field.type,metadata))
                 return false;
             offset+=(uint32_t)child.size;
         }

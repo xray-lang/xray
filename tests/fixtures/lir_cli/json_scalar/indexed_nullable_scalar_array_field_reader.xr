@@ -1,0 +1,38 @@
+export struct Fields {
+    ints: Array<i64?>
+    words: Array<Array<string?>>
+    flags: Array<bool?>?
+    floats: Array<f64?> = [null, 2.5]
+}
+
+export struct NullableRow {
+    rows: Array<i64?>? = [null, 9]
+}
+
+export struct NullableNested {
+    row: NullableRow?
+}
+
+export struct NullableTable {
+    entries: Map<string, NullableRow>
+}
+
+export struct RequiredRow {
+    rows: Array<i64?>
+}
+
+export struct OptionalRecord {
+    row: RequiredRow?
+}
+
+export struct DefaultedRecord {
+    row: RequiredRow = RequiredRow{rows: [null, 13]}
+}
+
+export struct OptionalTable {
+    entries: Map<string, NullableRow>?
+}
+
+export fn read<T: JSON.Decodable>(text: string) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(text)
+}

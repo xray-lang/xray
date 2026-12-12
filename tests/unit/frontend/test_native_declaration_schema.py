@@ -132,8 +132,15 @@ class NativeDeclarations(unittest.TestCase):
                          ('READ', 'owned', 0, 'ARRAY_ENTRIES', 'ARRAY_INDEX_ELEMENT'))
         clear = next(member for member in members if member.name == 'clear')
         self.assertEqual((clear.receiver, clear.ownership, clear.result), ('REF', 'unit', ('tuple', ())))
+        display = next(member for member in members if member.name == 'toString')
+        self.assertEqual((display.receiver, display.ownership, len(display.parameters),
+                          display.operation, schema.simple_term(display.result, 'T')),
+                         ('READ', 'owned', 0, 'ARRAY_TO_STRING', 'STRING'))
+        with self.assertRaises(ValueError):
+            schema.parse_source(self.source.replace('toString() -> string', 'toString(separator: string) -> string'),
+                                self.prelude)
         self.assertEqual({m.name for m in members if m.operation == 'NONE'},
-                         {'ptr', 'mutPtr', 'toString',
+                         {'ptr', 'mutPtr',
                           'iterator', 'entriesIterator'})
 
     def test_binary64_owned_text_conversion_contract(self):
@@ -141,7 +148,7 @@ class NativeDeclarations(unittest.TestCase):
         header, members = schema.parse_source(source, self.prelude)
         self.assertEqual(header[:3], (13, 'f64', ()))
         admitted = [m for m in members if m.operation != 'NONE']
-        self.assertEqual(len(admitted), 8)
+        self.assertEqual(len(admitted), 9)
         member = next(m for m in admitted if m.operation == 'F64_TRY_PARSE')
         self.assertEqual((member.name, member.operation, member.static, member.lowered,
                           member.allocation, member.failures, member.ownership),
@@ -467,7 +474,7 @@ class StringBuilder {
                     self.assertNotEqual(target.stat().st_mtime_ns, expected[relative][1], relative)
 
     def test_scalar_complete_contracts_and_fail_closed_mutations(self):
-        for stem, identity, total, admitted in [('f64',13,12,8),('bool',14,2,2),('rune',15,6,3)]:
+        for stem, identity, total, admitted in [('f64',13,12,9),('bool',14,2,2),('rune',15,6,3)]:
             source = (ROOT / 'stdlib/types' / (stem+'.xr')).read_text(encoding='utf-8')
             header, members = schema.parse_source(source, self.prelude)
             self.assertEqual((identity,stem,()),header[:3])
@@ -476,6 +483,8 @@ class StringBuilder {
             self.assertNotIn('xr_native_def_'+stem,embed.render(ROOT / 'stdlib/types'))
         bad = [
             ('f64','abs() -> f64','abs() -> i64'),
+            ('f64','sqrt() -> f64','sqrt() -> i64'),
+            ('f64','FLOAT_SQRT allocation=no_heap','FLOAT_SQRT allocation=may_heap'),
             ('f64','FLOAT_TO_I64 allocation=no_heap failures=numeric_range','FLOAT_TO_I64 allocation=no_heap failures=none'),
             ('f64','FLOAT_FLOOR allocation=no_heap','FLOAT_FLOOR allocation=may_heap'),
             ('f64','FLOAT_IS_NAN','UNKNOWN_OPERATION'),
@@ -890,9 +899,9 @@ class IoCallableSchemaTests(unittest.TestCase):
         self.assertIn('{"link", "Path", XR_NATIVE_TERM_PATH, false, false, false}', text)
         self.assertEqual(text.count('{"root", "string", XR_NATIVE_TERM_STRING, false, false, false}'), 2)
         self.assertIn('"__makeTempDir", "(root: string): Path?", "Path?"', text)
-        self.assertIn('"__makeTempFile", "(root: string): string?", "string?"', text)
-        self.assertEqual(text.count('1, XR_NATIVE_TERM_NULLABLE_STRING'), 4)
-        self.assertEqual(text.count('1, XR_NATIVE_TERM_NULLABLE_PATH'), 1)
+        self.assertIn('"__makeTempFile", "(root: string): Path?", "Path?"', text)
+        self.assertEqual(text.count('1, XR_NATIVE_TERM_NULLABLE_STRING'), 3)
+        self.assertEqual(text.count('1, XR_NATIVE_TERM_NULLABLE_PATH'), 2)
         self.assertIn('"__dirOpen", "(path: Path): i64", "i64"', text)
         self.assertIn('"__dirNext", "(handle: i64): string?", "string?"', text)
         self.assertIn('"__dirClose", "(handle: i64): bool", "bool"', text)
@@ -1073,6 +1082,8 @@ class SysDylibDeclarations(unittest.TestCase):
 
 
 class ShellCaptureCleanupDeclarations(unittest.TestCase):
+    pipe_names = ('__execPipeClose', '__execPipeCloseWrite', '__execPipeOpen')
+
     @classmethod
     def setUpClass(cls):
         sys.path.insert(0, str(ROOT / 'tools/stdlibgen'))
@@ -1118,14 +1129,17 @@ class ShellCaptureCleanupDeclarations(unittest.TestCase):
 
     def test_cleanup_has_no_legacy_provider(self):
         from stdlibgen import unique_vm_binding_entries, emit_aot_methods, emit_driver_metadata, emit_provider_aot_sources, parse_def_metadata
-        lines, rows = schema.render_os_exec_pipe_close(self.declarations)
-        self.assertEqual(len(rows), 1)
-        self.assertIn('XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE', rows[0])
+        lines, rows = schema.render_os_exec_pipe_resources(self.declarations)
+        self.assertEqual(len(rows), len(self.pipe_names))
+        self.assertIn('{XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE,', rows[0])
+        self.assertIn('{XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE_WRITE,', rows[1])
+        self.assertIn('{XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN,', rows[2])
         self.assertIn('XR_NATIVE_TERM_BOOL', '\n'.join(lines))
-        row = next(r for r in self.declarations if r.module == 'os' and r.name == '__execPipeClose')
-        self.assertNotIn(row, unique_vm_binding_entries(self.declarations))
+        for row in self.declarations:
+            if row.module == 'os' and row.name in self.pipe_names:
+                self.assertNotIn(row, unique_vm_binding_entries(self.declarations))
         entries, constants, _, _, enums, _, native_classes, *_ = parse_def_metadata(ROOT)
-        without = [r for r in entries if not (r.module == 'os' and r.name == '__execPipeClose')]
+        without = [r for r in entries if not (r.module == 'os' and r.name in self.pipe_names)]
         self.assertEqual(emit_aot_methods(entries, constants, enums, native_classes),
                          emit_aot_methods(without, constants, enums, native_classes))
         self.assertEqual(emit_driver_metadata(entries, constants), emit_driver_metadata(without, constants))
@@ -1135,7 +1149,7 @@ class ShellCaptureCleanupDeclarations(unittest.TestCase):
         row = next(r for r in self.declarations if r.module == 'os' and r.name == '__execPipeClose')
         for changed in ([r for r in self.declarations if r is not row], self.declarations + [row]):
             with self.assertRaises(ValueError):
-                schema.render_os_exec_pipe_close(changed)
+                schema.render_os_exec_pipe_resources(changed)
         changes = [('module', 'sys'), ('name', '__other'), ('signature', '(readToken: i64, writeToken: i64): bool throws(Error)'),
             ('argc', '1'), ('arg_spec', 'iv'), ('visibility', 'public'), ('effect', 'other'), ('allocation', 'no_heap'),
             ('return_ownership', 'borrowed'), ('layer', 'core'), ('vm', 'sys_pipe_close'), ('aot', 'xrt_pipe_close'),
@@ -1145,12 +1159,24 @@ class ShellCaptureCleanupDeclarations(unittest.TestCase):
         for key, value in changes:
             self.assertNotEqual(getattr(row, key), value)
             with self.subTest(field=key), self.assertRaises(ValueError):
-                schema.render_os_exec_pipe_close([replace(r, **{key: value}) if r is row else r for r in self.declarations])
+                schema.render_os_exec_pipe_resources([replace(r, **{key: value}) if r is row else r for r in self.declarations])
         for signature in ('(readToken: i64, writeToken: i64): ()', '(readToken: ref i64, writeToken: i64): bool',
                 '(readToken: i64, writeToken: string): bool', '(...readToken: i64): bool',
                 'nosuspend (readToken: i64, writeToken: i64): bool'):
             with self.subTest(signature=signature), self.assertRaises(ValueError):
-                schema.render_os_exec_pipe_close([replace(r, signature=signature) if r is row else r for r in self.declarations])
+                schema.render_os_exec_pipe_resources([replace(r, signature=signature) if r is row else r for r in self.declarations])
+        write_only = next(r for r in self.declarations if r.module == 'os' and r.name == '__execPipeCloseWrite')
+        for changed in ([r for r in self.declarations if r is not write_only], self.declarations + [write_only],
+                        [replace(r, visibility='public') if r is write_only else r for r in self.declarations],
+                        [replace(r, signature='(writeToken: string): bool') if r is write_only else r
+                         for r in self.declarations]):
+            with self.assertRaises(ValueError):
+                schema.render_os_exec_pipe_resources(changed)
+        open_pipe = next(r for r in self.declarations if r.module == 'os' and r.name == '__execPipeOpen')
+        for changed in ([r for r in self.declarations if r is not open_pipe], self.declarations + [open_pipe],
+                        [replace(r, signature='(): (i64, i64)') if r is open_pipe else r for r in self.declarations]):
+            with self.assertRaises(ValueError):
+                schema.render_os_exec_pipe_resources(changed)
 
 
 class PathCurrentDirectoryDeclarations(unittest.TestCase):

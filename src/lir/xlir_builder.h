@@ -43,6 +43,8 @@ typedef struct XrLirFunctionSpec {
     uint32_t task_name_offset, task_name_length;
     bool package_main_only, package_pinned, package_blocks;
     XrLirType generator; /* Element type of a generator body, or zero. */
+    /* Exact business error of each borrowed Task formal, or zero. */
+    const XrLirType *task_parameter_errors;
 } XrLirFunctionSpec;
 typedef struct XrLirEdge {
     XrLirBlock target;

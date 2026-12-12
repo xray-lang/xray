@@ -67,7 +67,7 @@ static XrXirStatus json_class_array_decode_capture(const XrXirModule *module, co
         if (!value || value->type != type) return XR_XIR_BAD_TYPE;
         if (xr_xir_json_scalar_array_element(module->types, type)) {
             status = json_materialized_array_rows(module->types, body, block + 1, 1, input, type,
-                test_count + 1, mismatch, 1, &finished, control, &progress);
+                test_count + 1, mismatch, 1, &finished, NULL, control, &progress);
             if (status != XR_XIR_OK) return status;
         } else {
             XrXirJsonArm arm = xr_xir_json_inject_arm(module->types, type);

@@ -1,0 +1,6 @@
+import sys
+fn run() {
+    defer { print("cleanup") }
+    const unused = sys.Pipe.open()
+}
+run()

@@ -1,0 +1,11 @@
+import sys
+
+fn closeUnderDefer() -> bool {
+    defer { print("cleanup") }
+    const opened = sys.Pipe.open()
+    if (opened == null) { return false }
+    const pipe = opened!
+    return pipe.closeWrite()
+}
+
+assert(closeUnderDefer())

@@ -137,7 +137,10 @@ class ClusterAotBoundaryTests(unittest.TestCase):
         self.assertIn("endpoint!.ready.trySend(1)", cluster_xr)
         self.assertIn("fn _readPeerFrame(runtimeToken: i64, peerGeneration: i64,", cluster_xr)
         self.assertIn("peer.queuedBytes >= OUTPUT_QUEUE_HIGH_WATERMARK_BYTES", cluster_xr)
-        self.assertIn("Coro.yield()", cluster_xr)
+        writer = cluster_xr.split("fn _peerWriteLoop(", 1)[1].split("\nfn _drivePeer(", 1)[0]
+        self.assertIn("rearm.trySend(1)", writer)
+        self.assertIn("Task.yieldNow()", writer)
+        self.assertLess(writer.index("rearm.trySend(1)"), writer.index("Task.yieldNow()"))
         self.assertIn("kind == FRAME_CORO_EXIT", cluster_xr)
         self.assertIn("fn _advanceMissedHeartbeat", cluster_xr)
         self.assertIn("var peers = _peerTransportHealthSnapshots(token)", cluster_xr)
@@ -208,7 +211,11 @@ class ClusterAotBoundaryTests(unittest.TestCase):
         self.assertNotIn("running: bool", cluster_xr)
         self.assertIn("endpoint: Endpoint?", cluster_xr)
         self.assertNotIn("export class NodeAddress", cluster_xr)
-        self.assertIn("export fn parseAddress(addr: string) -> Endpoint", cluster_xr)
+        self.assertIn(
+            "export fn parseAddress(addr: string) throws(AddressError) -> Endpoint",
+            cluster_xr,
+        )
+        self.assertIn("export fn join(addr: string) throws(AddressError) -> bool", cluster_xr)
         self.assertIn("Endpoint(host, port), ack!.flags", cluster_xr)
         self.assertIn(
             "_adoptReservedPeer(move conn, token, request!.name, null, request!.flags)",

@@ -1,0 +1,33 @@
+import { read, ReadFailure } from "./modules/bytes"
+import runtime
+
+fn put(target: ref Array<u8>, source: Array<u8>) {
+    target[0] = source[0]
+}
+
+fn assemble(original: Array<u8>, mode: i64) -> Array<u8> {
+    var out = original
+    out[0] = 17 as u8
+    try {
+        const bytes = read(mode)
+        put(ref out, bytes)
+    } catch (error: ReadFailure) {
+        return original
+    }
+    return out
+}
+
+fn exercise() {
+    const input: Array<u8> = [7]
+    print(assemble(input, 41)[0] as i64)
+    print(assemble(input, -23)[0] as i64)
+    print(input[0] as i64)
+}
+
+const bytes = runtime.liveBytes()
+const objects = runtime.liveObjects()
+exercise()
+const remainingBytes = runtime.liveBytes()
+const remainingObjects = runtime.liveObjects()
+print(remainingBytes == bytes)
+print(remainingObjects == objects)

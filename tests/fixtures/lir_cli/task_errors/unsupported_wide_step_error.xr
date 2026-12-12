@@ -1,0 +1,12 @@
+enum Fault { Bad { first: string, second: string } }
+fn check(i: i64) throws(Fault) {
+    Task.yieldNow()
+    throw Fault.Bad { first: "one", second: "two" }
+}
+fn run() {
+    try { check(1) }
+    catch (e: Fault) {
+        match (e) { Fault.Bad { first, second } => { print(first); print(second) } }
+    }
+}
+run()

@@ -48,7 +48,7 @@ static SliceCallbackLoanFixture slice_callback_loan_fixture(XrLirType element,Sl
     XrLirBlock invoke=callback_loan_function(m,"loan_invoke",invoke_types,2,&c.invoke);
     XrLirBlock relay=callback_loan_function(m,"loan_relay",relay_types,2,&c.relay);
     XrLirFunction change={0};XrLirBlock writer=callback_loan_function(m,"loan_change",&state_type,1,&change);
-    OK(xr_lir_set_closure_target(m,change,(XrLirClosureTarget){callback,0,true}));
+    OK(xr_lir_set_closure_target(m,change,(XrLirClosureTarget){.callable=callback, .state_capture=true}));
     XrLirValue state={0};OK(xr_lir_function_parameter(m,c.root,0,&state));
     callback_loan_effect(root,(XrLirInstruction){.op=XR_LIR_MODULE_BEGIN,.type=XR_LIR_UNIT,.operands=&state,.operand_count=1});
     uint32_t new_array=0;OK(xr_lir_array_operation(m,element,XR_LIR_ARRAY_OP_NEW,&new_array));
@@ -74,14 +74,14 @@ static SliceCallbackLoanFixture slice_callback_loan_fixture(XrLirType element,Sl
         forwarding_body=callback_loan_function(m,"loan_forward",&callback,1,&forwarding);
         XrLirCallableParameter parameter={.type=callback,.mode=XR_PARAM_READ};
         XrLirType type=0;OK(xr_lir_callable_type(m,&(XrLirCallableType){.parameters=&parameter,.parameter_count=1,.result=XR_LIR_I64},&type));
-        OK(xr_lir_set_closure_target(m,forwarding,(XrLirClosureTarget){type,0,false}));
+        OK(xr_lir_set_closure_target(m,forwarding,(XrLirClosureTarget){.callable=type}));
         dispatch=callback_loan_value(root,(XrLirInstruction){.op=XR_LIR_FUNCTION_REF,.type=type,
             .callee=forwarding,.bits=XR_LIR_CLOSURE_FRAME});
     }
     if (indirect_slice) {
         XrLirCallableParameter parameters[]={{.type=callback,.mode=XR_PARAM_READ},{.type=slice,.mode=XR_PARAM_READ}};
         XrLirType type=0;OK(xr_lir_callable_type(m,&(XrLirCallableType){.parameters=parameters,.parameter_count=2,.result=XR_LIR_I64},&type));
-        OK(xr_lir_set_closure_target(m,c.relay,(XrLirClosureTarget){type,0,false}));
+        OK(xr_lir_set_closure_target(m,c.relay,(XrLirClosureTarget){.callable=type}));
         dispatch=callback_loan_value(root,(XrLirInstruction){.op=XR_LIR_FUNCTION_REF,.type=type,
             .callee=c.relay,.bits=XR_LIR_CLOSURE_FRAME});
     }
@@ -235,7 +235,7 @@ static inline XrLirModule *slice_callback_loan_capture_fixture(XrLirType element
     OK(xr_lir_callable_type(m,&(XrLirCallableType){.parameters=&parameter,.parameter_count=1,.result=XR_LIR_I64},&closure));
     XrLirType types[]={slice,callback};XrLirFunction function={0};
     XrLirBlock block=callback_loan_function(m,"loan_capture",types,2,&function);
-    OK(xr_lir_set_closure_target(m,function,(XrLirClosureTarget){closure,1,false}));
+    OK(xr_lir_set_closure_target(m,function,(XrLirClosureTarget){.callable=closure, .capture_count=1}));
     XrLirValue part={0},cb={0};OK(xr_lir_function_parameter(m,function,0,&part));OK(xr_lir_function_parameter(m,function,1,&cb));
     XrLirValue called=callback_loan_value(block,(XrLirInstruction){.op=XR_LIR_CALL_INDIRECT,.type=XR_LIR_I64,.operands=&cb,.operand_count=1});
     uint32_t role=0;OK(xr_lir_slice_operation(m,XR_LIR_SLICE_OP_LEN,element,0,&role));

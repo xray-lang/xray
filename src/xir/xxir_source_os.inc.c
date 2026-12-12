@@ -63,6 +63,9 @@ static bool source_os_declare(SourceContext *ctx) {
                     !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=array},&result))return false;
                 break;
             }
+            case XR_NATIVE_TERM_NULLABLE_I64_PAIR:
+                if (!source_optional_pipe_tokens(ctx, &result)) return false;
+                break;
             default:return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"os result requires its governed exact type");
             }
             if(!xir_os_native_signature(id,&ctx->types,parameters,count,result,XR_XIR_NEVER))

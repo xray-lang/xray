@@ -52,13 +52,12 @@ static void managed_server_execution(void *userdata) {
     const XrtValuePlanSpec payload_spec = {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1};
     XrtValuePlan *payload = NULL;
     CHECK(xrt_value_plan_new(billing, &payload_spec, &payload) == XRT_MANAGED_OK);
-    XrtValuePlan *certificate_plan = tls_test_class(billing, payload, XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE);
     XrtValuePlan *connection_plan = tls_test_class(billing, payload, XR_NATIVE_DECLARATION_NET_CONN_STORAGE);
     XrtValuePlan *listener_plan = tls_test_class(billing, payload, XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE);
     xrt_value_plan_drop(payload);
-    XrtBoundClass certificate = {.plan=certificate_plan}, connection = {.plan=connection_plan},
+    XrtBoundClass certificate = {0}, connection = {.plan=connection_plan},
         listener = {.plan=listener_plan};
-    CHECK(xrt_tls_context_bind(billing, certificate.plan, &certificate.ops) == XRT_MANAGED_OK);
+    XrtValueImagePlans *context_image = tls_test_context_image(billing, &certificate);
     CHECK(xrt_class_backing_bind(billing, connection.plan, &connection.ops) == XRT_MANAGED_OK);
     CHECK(xrt_class_backing_bind(billing, listener.plan, &listener.ops) == XRT_MANAGED_OK);
     XrtScheduler *scheduler = xrt_execution_tasks();
@@ -83,6 +82,14 @@ static void managed_server_execution(void *userdata) {
     const uint64_t deadline = timeout ? xr_time_monotonic_ms() + 350 : operation_deadline();
     XrtTlsConnectInput input = {.connection=owner,.connection_plan=connection.plan,.context=policy,
         .context_plan=certificate.plan,.peer={.deadline_ms=deadline}};
+    XrtNativeTlsWait invalid = {0};
+    XrtNativeTlsServerCall call = {.connection=owner,.context=policy,.deadline_ms=(int64_t)deadline};
+    CHECK(xrt_net_tls_handshake_server_begin(&invalid, &call, connection.plan, connection.plan, 1) == XRT_MANAGED_ARGUMENT);
+    CHECK(!invalid.request && !invalid.ready && xrt_billing_finalizer_count(billing) == 2);
+    xrt_billing_owner_fail_after(billing, 0);
+    CHECK(xrt_net_tls_handshake_server_begin(&invalid, &call, connection.plan, certificate.plan, 1) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    CHECK(!invalid.request && !invalid.ready && xrt_billing_finalizer_count(billing) == 2);
     XrtTlsConnect pending = {0};
     CHECK(xrt_tls_connect_begin(&input, &pending, &status) == XRT_MANAGED_ARGUMENT && !pending.stream);
     xr_socket_t raw = XR_INVALID_SOCKET;
@@ -97,6 +104,7 @@ static void managed_server_execution(void *userdata) {
     CHECK(xrt_tls_handshake_task_adopt(&rejected, poller, &pending, listener.plan) == XRT_MANAGED_ARGUMENT);
     CHECK(!rejected.poller && xrt_tls_connect_poll_socket(&pending) == raw);
     const TlsHandshakeAction action = !strcmp(probe->mode, "server-close") ? CLOSE_HANDSHAKE :
+        !strcmp(probe->mode, "server-alias-close") ? CLOSE_HANDSHAKE_ALIAS :
         !strcmp(probe->mode, "server-cancel") ? CANCEL_HANDSHAKE : KEEP_HANDSHAKE;
     status = consume_tls_handshake(poller, &pending, connection.plan, action, "server-armed");
     CHECK(!xrt_connect_socket_borrow(owner, connection.plan, &raw));
@@ -119,17 +127,16 @@ static void managed_server_execution(void *userdata) {
     xrt_managed_drop(owner);
     xrt_net_poller_drop(&poller);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
-    xrt_managed_ops_drop(certificate.ops);
     xrt_managed_ops_drop(connection.ops);
     xrt_managed_ops_drop(listener.ops);
-    xrt_value_plan_drop(certificate_plan);
+    xrt_value_image_drop(&context_image);
     xrt_value_plan_drop(connection_plan);
     xrt_value_plan_drop(listener_plan);
 }
 
 static void run_managed_server(const char *mode, bool ordinary_workers) {
     CHECK(!strcmp(mode, "server-exchange") || !strcmp(mode, "server-reject") ||
-        !strcmp(mode, "server-close") || !strcmp(mode, "server-cancel") || !strcmp(mode, "server-timeout"));
+        !strcmp(mode, "server-close") || !strcmp(mode, "server-alias-close") || !strcmp(mode, "server-cancel") || !strcmp(mode, "server-timeout"));
     TlsExecutionProbe probe = {.mode=mode,.ordinary_workers=ordinary_workers};
     const XrtSourceLocation source = {.path="test-tls-server",.path_length=15,.line=1,.column=1};
     XrtLocationOwner *locations = NULL;

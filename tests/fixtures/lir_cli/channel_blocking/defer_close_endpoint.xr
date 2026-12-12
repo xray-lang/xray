@@ -1,0 +1,70 @@
+fn closeAgain(tx: Sender<string>) {
+    defer { tx.close() }
+}
+
+fn verifyLocalSender() {
+    const (tx, rx) = Channel<string>(1)
+    const alias = tx
+    if (alias.trySend("drain") == SendResult.Sent) {
+        defer { tx.close() }
+    }
+    assert(alias.isClosed())
+    const closing = go closeAgain(alias)
+    await closing
+    match (rx.tryRecv()) {
+        Recv.Value { value } => print(value),
+        _ => assert(false),
+    }
+    match (rx.tryRecv()) {
+        Recv.Closed => print("sender closed"),
+        _ => assert(false),
+    }
+}
+
+fn watch(requests: Receiver<string>, ready: Sender<i64>, control: Receiver<i64>) {
+    defer { requests.close() }
+    ready.send(1)
+    control.recv()
+    print("unexpected receive")
+}
+
+fn verifyCancellation() {
+    const (tx, rx) = Channel<string>(0)
+    const alias = rx
+    const (ready, started) = Channel<i64>(0)
+    const (resume, control) = Channel<i64>(0)
+    var task = go(main) watch(rx, ready, control)
+    assert(started.recvOr(0) == 1)
+    task.cancel()
+    match (task.awaitResult()) {
+        TaskResult.Cancelled => print("watch cancelled"),
+        _ => assert(false),
+    }
+    assert(alias.isClosed())
+    alias.close()
+    resume.close()
+    assert(tx.trySend("late request") == SendResult.Closed)
+    print("receiver closed")
+}
+
+fn sendClosed(tx: Sender<string>, status: Sender<string>) {
+    defer { status.close() }
+    tx.send("never published")
+}
+
+fn verifyPanic() {
+    const (tx, rx) = Channel<string>(0)
+    const (status, observed) = Channel<string>(0)
+    tx.close()
+    var task = go sendClosed(tx, status)
+    match (task.awaitResult()) {
+        TaskResult.Panic { info } => print(info.message),
+        _ => assert(false),
+    }
+    assert(status.isClosed() && observed.isClosed() && rx.isClosed())
+    print("panic cleanup closed")
+}
+
+verifyLocalSender()
+verifyCancellation()
+verifyPanic()

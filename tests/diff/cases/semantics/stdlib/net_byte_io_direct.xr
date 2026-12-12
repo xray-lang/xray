@@ -18,7 +18,7 @@ fn echoThree(conn: move NetConn) -> i64 {
     return len(buffer)
 }
 
-fn main() {
+fn main() throws(net.NetError) {
     var listener = net.listen(0, 1)
     const port = net.port(listener)
     var client = net.dial("127.0.0.1", port)

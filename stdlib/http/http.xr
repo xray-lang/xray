@@ -57,26 +57,29 @@ fn _timeFromCivil(year: i64, month: i64, day: i64, hour: i64, minute: i64, secon
            minute * 60 + second
 }
 
-fn _parseIntStrict(s: string) -> i64? {
-    var t = text.trim(s)
-    if (len(t) == 0) { return null }
-    var sign = 1
+fn _parseIntStrict(s: string, allowSign: bool = true) -> i64? {
+    const t = text.trim(s)
+    const bytes = t.bytes()
+    if (len(bytes) == 0) { return null }
+    const negative = bytes[0] == 45
     var i = 0
-    if (t.runes().nth(0) == '-') {
-        sign = -1
-        i = 1
-    } else if (t.runes().nth(0) == '+') {
+    if (negative || bytes[0] == 43) {
+        if (!allowSign) { return null }
         i = 1
     }
-    if (i >= len(t)) { return null }
-    var out = 0
-    while (i < len(t)) {
-        var c = (t.runes().nth(i).toUInt32() as i64)
-        if (c < 48 || c > 57) { return null }
-        out = out * 10 + (c - 48)
+    if (i == len(bytes)) { return null }
+    // Accumulate below zero so the full signed range is representable.
+    const limit = negative ? (-9223372036854775807 - 1) : -9223372036854775807
+    const cutoff = limit / 10
+    const lastDigit = -(limit % 10)
+    var out: i64 = 0
+    while (i < len(bytes)) {
+        const digit = (bytes[i] as i64) - 48
+        if (digit < 0 || digit > 9 || out < cutoff || (out == cutoff && digit > lastDigit)) { return null }
+        out = out * 10 - digit
         i = i + 1
     }
-    return sign * out
+    return negative ? out : -out
 }
 
 fn _splitWs(s: string) -> Array<string> {
@@ -663,110 +666,38 @@ export fn router<T>() -> Router<T> {
     return Router<T>()
 }
 
-class _ServerRouteMatch {
-    value: JSON.Value
-    handler: fn(HttpRequest) -> HttpResponse
-    hasHandler: bool
-    params: Map<string, string>
-
-    init(
-        value: JSON.Value,
-        params: Map<string, string>,
-        handler: escaping fn(HttpRequest) -> HttpResponse,
-        hasHandler: bool
-    ) {
-        this.value = value
-        this.params = params
-        this.handler = handler
-        this.hasHandler = hasHandler
-    }
+enum _ServerRouteAction {
+    Static { response: _StaticResponse },
+    Handler { callback: sendable fn(HttpRequest) -> HttpResponse },
 }
 
-class _ServerRouteEntry {
+struct _ServerRouteEntry {
     method: string
     path: string
-    value: JSON.Value
-    handler: fn(HttpRequest) -> HttpResponse
-    hasHandler: bool
-
-    init(
-        method: string,
-        path: string,
-        value: JSON.Value,
-        handler: escaping fn(HttpRequest) -> HttpResponse,
-        hasHandler: bool
-    ) {
-        this.method = method
-        this.path = path
-        this.value = value
-        this.handler = handler
-        this.hasHandler = hasHandler
-    }
+    action: _ServerRouteAction
 }
 
-fn _serverDefaultHandler(req: HttpRequest) -> HttpResponse {
-    return HttpResponse(
-        HttpVersion.Http1,
-        500,
-        "Internal Server Error",
-        Headers(),
-        Array<u8>(0)
-    )
+struct _ServerRouteMatch {
+    action: _ServerRouteAction
+    params: Map<string, string>
 }
 
-class _ServerRouter {
-    routes: Array<_ServerRouteEntry>
+fn _findServerRoute(routes: Array<_ServerRouteEntry>, method: string, path: string) -> _ServerRouteMatch? {
+    var m = _routeMethodKey(method)
+    if (len(m) == 0 || !_routeValidPath(path)) { return null }
 
-    init() {
-        this.routes = []
-    }
-
-    add<T: JSON.Encodable>(method: string, path: string, value: T) -> bool {
-        return this.addRouteJson(method, path, JSON.value(value), _serverDefaultHandler, false)
-    }
-
-    addHandler(method: string, path: string, handler: escaping fn(HttpRequest) -> HttpResponse) -> bool {
-        var value: JSON.Value = JSON.value({})
-        return this.addRouteJson(method, path, value, handler, true)
-    }
-
-    addRouteJson(
-        method: string,
-        path: string,
-        value: JSON.Value,
-        handler: escaping fn(HttpRequest) -> HttpResponse,
-        hasHandler: bool
-    ) -> bool {
-        var m = _routeMethodKey(method)
-        if (len(m) == 0 || !_routePatternValid(path)) { return false }
-        for (var i = 0; i < len(this.routes); i++) {
-            var entry = this.routes[i]
-            if (entry.method == m && entry.path == path) {
-                this.routes[i] = _ServerRouteEntry(m, path, value, handler, hasHandler)
-                return true
-            }
+    var dynamicMatch: _ServerRouteMatch? = null
+    for (var i = 0; i < len(routes); i++) {
+        var entry = routes[i]
+        if (entry.method != m) { continue }
+        var params = _matchRoutePath(entry.path, path)
+        if (params != null) {
+            var found = _ServerRouteMatch{action: entry.action, params: params!}
+            if (_routePatternIsStatic(entry.path)) { return found }
+            if (dynamicMatch == null) { dynamicMatch = found }
         }
-        this.routes.push(_ServerRouteEntry(m, path, value, handler, hasHandler))
-        return true
     }
-
-    find(method: string, path: string) -> _ServerRouteMatch? {
-        var m = _routeMethodKey(method)
-        if (len(m) == 0 || !_routeValidPath(path)) { return null }
-
-        var dynamicMatch: _ServerRouteMatch? = null
-        for (var i = 0; i < len(this.routes); i++) {
-            var entry = this.routes[i]
-            if (entry.method != m) { continue }
-            var params = _matchRoutePath(entry.path, path)
-            if (params != null) {
-                var found = _ServerRouteMatch(entry.value, params!, entry.handler, entry.hasHandler)
-                if (_routePatternIsStatic(entry.path)) { return found }
-                if (dynamicMatch == null) { dynamicMatch = found }
-            }
-        }
-        return dynamicMatch
-    }
+    return dynamicMatch
 }
 
 fn _serverTargetPath(requestTarget: string) -> string {
@@ -787,13 +718,14 @@ fn _serverQuery(requestTarget: string) -> QueryParams? {
 
 fn _serverRequest(msg: _HttpRequestBytes, params: Map<string, string>) -> HttpRequest? {
     const query = _serverQuery(msg.head.requestTarget)
-    if (query == null) { return null }
+    const method = HttpMethod.fromToken(msg.head.method)
+    if (query == null || method == null) { return null }
     return HttpRequest(
-        HttpMethod(msg.head.method),
+        method!,
         _serverTargetPath(msg.head.requestTarget),
         query!,
         msg.head.headers,
-        _copyByteArray(msg.body),
+        msg.body,
         msg.head.contentLength,
         params
     )
@@ -805,6 +737,12 @@ fn _serverStatusResponse(status: i64, body: string, keepAlive: bool = false) -> 
     return "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 21\r\nConnection: close\r\n\r\nInternal Server Error"
 }
 
+fn _tryAddHeader(headers: Headers, name: string, value: string) -> bool {
+    try { headers.add(name, value) }
+    catch (e: HttpError) { return false }
+    return true
+}
+
 fn _serverHeadersFrom(value: JSON.Value) -> Headers? {
     var headers = Headers()
     if (JSON.isNull(value)) { return headers }
@@ -812,12 +750,12 @@ fn _serverHeadersFrom(value: JSON.Value) -> Headers? {
     if (object == null) { return null }
     var fields: JSON.Object = object!
     for (name, rawValue in fields) {
-        if (!JSON.isNull(rawValue)) { headers.add(name, string(rawValue)) }
+        if (!JSON.isNull(rawValue) && !_tryAddHeader(headers, name, string(rawValue))) { return null }
     }
     return headers
 }
 
-fn _serverArrayResponse(arr: Array<JSON.Value>, keepAlive: bool) -> string {
+fn _serverArrayResponse(arr: Array<JSON.Value>) -> _StaticResponse {
     var status = 200
     var contentType = "text/plain; charset=utf-8"
     var body = ""
@@ -829,29 +767,29 @@ fn _serverArrayResponse(arr: Array<JSON.Value>, keepAlive: bool) -> string {
     if (len(arr) >= 4) {
         var parsedHeaders = _serverHeadersFrom(arr[3])
         if (parsedHeaders == null) {
-            return _serverStatusResponse(500, "Internal Server Error", false)
+            return _staticErrorResponse()
         }
         headers = parsedHeaders!
     }
 
-    var text = responseText(status, body, contentType, headers, keepAlive)
+    var text = _prepareTextResponse(status, body, contentType, headers)
     if (text != null) { return text! }
-    return _serverStatusResponse(500, "Internal Server Error", false)
+    return _staticErrorResponse()
 }
 
-fn _serverResponseFor(value: JSON.Value, keepAlive: bool) throws(JSON.EncodeError) -> string {
-    if (JSON.isNull(value)) { return _serverStatusResponse(204, "", keepAlive) }
+fn _serverResponseFor(value: JSON.Value) throws(JSON.EncodeError) -> _StaticResponse {
+    if (JSON.isNull(value)) { return _prepareTextResponse(204, "", "text/plain; charset=utf-8", null)! }
     const array = JSON.asArray(value)
-    if (array != null) { return _serverArrayResponse(array!, keepAlive) }
+    if (array != null) { return _serverArrayResponse(array!) }
     const kind = JSON.kindOf(value)
     if (kind == "string") {
-        return responseText(200, string(value), "text/plain; charset=utf-8", null, keepAlive)!
+        return _prepareTextResponse(200, string(value), "text/plain; charset=utf-8", null)!
     }
     if (kind == "int" || kind == "float" || kind == "bool") {
-        return responseText(200, string(value), "text/plain; charset=utf-8", null, keepAlive)!
+        return _prepareTextResponse(200, string(value), "text/plain; charset=utf-8", null)!
     }
     const document = JSON.stringify(value)
-    return responseText(200, document, "application/json; charset=utf-8", null, keepAlive)!
+    return _prepareTextResponse(200, document, "application/json; charset=utf-8", null)!
 }
 
 fn _serverResponseHead(response: HttpResponse, keepAlive: bool) -> string? {
@@ -911,41 +849,38 @@ fn _serverGracefulClose(conn: NetConn) {
     net.shutdownRead(conn)
 }
 
-fn _serverDispatch(router: _ServerRouter, conn: NetConn, msg: _HttpRequestBytes) -> bool {
+fn _serverDispatch(routes: Array<_ServerRouteEntry>, conn: NetConn, msg: _HttpRequestBytes) -> bool {
     var path = _serverTargetPath(msg.head.requestTarget)
-    var found = router.find(msg.head.method, path)
+    var found = _findServerRoute(routes, msg.head.method, path)
     if (found == null) {
         return _serverWriteAll(conn, _serverStatusResponse(404, "Not Found", msg.head.keepAlive)) &&
                msg.head.keepAlive
     }
 
-    if (found!.hasHandler) {
-        const req = _serverRequest(msg, found!.params)
-        if (req == null) {
-            _serverWriteAll(conn, _serverStatusResponse(400, "Bad Request", false))
-            return false
-        }
-        const handler = found!.handler
-        return _serverWriteHttpResponse(conn, handler(req!), msg.head.keepAlive)
-    }
-
-    try {
-        const response = _serverResponseFor(found!.value, msg.head.keepAlive)
-        return _serverWriteAll(conn, response) && msg.head.keepAlive
-    } catch (error: JSON.EncodeError) {
-        _serverWriteAll(conn, _serverStatusResponse(500, "Internal Server Error", false))
-        return false
+    match (found!.action) {
+        _ServerRouteAction.Handler { callback } => {
+            const req = _serverRequest(msg, found!.params)
+            if (req == null) {
+                _serverWriteAll(conn, _serverStatusResponse(400, "Bad Request", false))
+                return false
+            }
+            return _serverWriteHttpResponse(conn, callback(req!), msg.head.keepAlive)
+        },
+        _ServerRouteAction.Static { response } => {
+            const keep = msg.head.keepAlive && !response.close
+            return _serverWriteAll(conn, response.text(keep)) && keep
+        },
     }
 }
 
 fn _serveHttpConnection(
     conn: move NetConn,
-    router: _ServerRouter,
+    routes: Array<_ServerRouteEntry>,
     running: Atomic<bool>
 ) -> bool {
     var live = conn
     defer {
-        try { net.close(live) } catch (e) {}
+        net.close(live)
     }
     // Byte accumulation with a consumed-offset cursor: chunk pushes are
     // amortized O(1) and pipelined requests advance `start` without copying
@@ -972,7 +907,7 @@ fn _serveHttpConnection(
 
             var msg = _parseRequestBytes(raw, start, headEnd, head!, HTTP_SERVER_MAX_BODY_BYTES)
             if (msg != null) {
-                var keep = _serverDispatch(router, live, msg!)
+                var keep = _serverDispatch(routes, live, msg!)
                 if (!keep) {
                     _serverGracefulClose(live)
                     return true
@@ -1029,15 +964,11 @@ fn _serverListenSocket(port: i64) -> NetListener? {
     }
 }
 
-fn _serverListen(router: _ServerRouter, port: i64, running: Atomic<bool>) -> bool {
+fn _serverListen(routes: Array<_ServerRouteEntry>, port: i64, running: Atomic<bool>) -> bool {
     if (!running.load()) { return false }
     var listener = _serverListenSocket(port)
     if (listener == null) { return false }
 
-    // `const` keeps this binding fixed.
-    // `copy router` retains the same `_ServerRouter` class identity.
-    // Connections using this binding refer to that same router.
-    const snapshot: _ServerRouter = copy router
     var healthy = true
     try {
         // The watcher converts an ordinary lifecycle transition into a failing
@@ -1056,7 +987,7 @@ fn _serverListen(router: _ServerRouter, port: i64, running: Atomic<bool>) -> boo
                 if (conn != null) {
                     var accepted: NetConn = conn!
                     conn = null
-                    go _serveHttpConnection(move accepted, snapshot, shared_running)
+                    go _serveHttpConnection(move accepted, routes, shared_running)
                     continue
                 }
                 var err = net.lastError(listener!)
@@ -1080,29 +1011,39 @@ fn _serverListen(router: _ServerRouter, port: i64, running: Atomic<bool>) -> boo
 // an immutable snapshot and then runs one structured coroutine per accepted
 // connection.  There is no hidden module-global server or route registry.
 export class Server {
-    private router: _ServerRouter
+    private routes: Array<_ServerRouteEntry>
 
     init() {
-        this.router = _ServerRouter()
+        this.routes = []
     }
 
     route<T: JSON.Encodable>(method: string, path: string, value: T) -> bool {
-        return this.router.add(method, path, value)
+        const response = try? _serverResponseFor(JSON.value(value))
+        return this.addRoute(method, path, _ServerRouteAction.Static { response: response ?? _staticErrorResponse() })
     }
 
-    routeHandler(
-        method: string,
-        path: string,
-        handler: escaping fn(HttpRequest) -> HttpResponse
-    ) -> bool {
-        return this.router.addHandler(method, path, handler)
+    routeHandler(method: string, path: string, handler: escaping sendable fn(HttpRequest) -> HttpResponse) -> bool {
+        return this.addRoute(method, path, _ServerRouteAction.Handler { callback: handler })
     }
 
-    // Listen while the caller-owned synchronization capability remains true.
-    // A false initial value is rejected.  Setting it to false stops accept and
-    // lets the structured scope drain active keep-alive connections promptly.
+    private addRoute(method: string, path: string, action: _ServerRouteAction) -> bool {
+        var m = _routeMethodKey(method)
+        if (len(m) == 0 || !_routePatternValid(path)) { return false }
+        const route = _ServerRouteEntry{method: m, path: path, action: action}
+        for (var i = 0; i < len(this.routes); i++) {
+            var entry = this.routes[i]
+            if (entry.method == m && entry.path == path) {
+                this.routes[i] = route
+                return true
+            }
+        }
+        this.routes.push(route)
+        return true
+    }
+
+    // Array value semantics keep the routes seen by active connections stable.
     listen(port: i64, running: Atomic<bool>) -> bool {
-        return _serverListen(this.router, port, running)
+        return _serverListen(this.routes, port, running)
     }
 }
 
@@ -1226,7 +1167,7 @@ fn _isTokenChar(c: rune) -> bool {
            c == '`' || c == '|' || c == '~'
 }
 
-fn _headerNameValid(name: string) -> bool {
+fn _validHttpToken(name: string) -> bool {
     if (len(name) == 0) { return false }
     for (var i = 0; i < len(name); i++) {
         if (!_isTokenChar(name.runes().nth(i))) { return false }
@@ -1264,27 +1205,25 @@ export enum HttpVersion {
 // HttpMethod is an open HTTP token value. The standard methods are exposed as
 // constructors instead of a closed enum so extension methods remain valid.
 export class HttpMethod implements Stringable {
-    token: string
+    const token: string
 
-    init(token: string) {
-        var parsed = _requestMethod(token)
+    init(token: string) throws(HttpError) {
+        const parsed = _requestMethod(token)
         if (parsed == null) { throw HttpError.InvalidMethod { method: token } }
         this.token = parsed!
     }
 
     static fromToken(token: string) -> HttpMethod? {
-        var parsed = _requestMethod(token)
-        if (parsed == null) { return null }
-        return HttpMethod(parsed!)
+        return try? HttpMethod(token)
     }
 
-    static get() -> HttpMethod { return HttpMethod("GET") }
-    static head() -> HttpMethod { return HttpMethod("HEAD") }
-    static post() -> HttpMethod { return HttpMethod("POST") }
-    static put() -> HttpMethod { return HttpMethod("PUT") }
-    static patch() -> HttpMethod { return HttpMethod("PATCH") }
-    static delete() -> HttpMethod { return HttpMethod("DELETE") }
-    static options() -> HttpMethod { return HttpMethod("OPTIONS") }
+    static get() -> HttpMethod { return try! HttpMethod("GET") }
+    static head() -> HttpMethod { return try! HttpMethod("HEAD") }
+    static post() -> HttpMethod { return try! HttpMethod("POST") }
+    static put() -> HttpMethod { return try! HttpMethod("PUT") }
+    static patch() -> HttpMethod { return try! HttpMethod("PATCH") }
+    static delete() -> HttpMethod { return try! HttpMethod("DELETE") }
+    static options() -> HttpMethod { return try! HttpMethod("OPTIONS") }
 
     toString() -> string { return this.token }
 }
@@ -1305,15 +1244,15 @@ export class Headers {
         this.values = []
     }
 
-    add(name: string, value: string) {
-        if (!_headerNameValid(name)) { throw HttpError.InvalidHeaderName { name: name } }
+    add(name: string, value: string) throws(HttpError) {
+        if (!_validHttpToken(name)) { throw HttpError.InvalidHeaderName { name: name } }
         if (!_headerValueValid(value)) { throw HttpError.InvalidHeaderValue { value: value } }
         this.names.push(name)
         this.values.push(value)
     }
 
-    set(name: string, value: string) {
-        if (!_headerNameValid(name)) { throw HttpError.InvalidHeaderName { name: name } }
+    set(name: string, value: string) throws(HttpError) {
+        if (!_validHttpToken(name)) { throw HttpError.InvalidHeaderName { name: name } }
         if (!_headerValueValid(value)) { throw HttpError.InvalidHeaderValue { value: value } }
         var nextNames: Array<string> = []
         var nextValues: Array<string> = []
@@ -1376,9 +1315,9 @@ fn _headersJson(headers: Headers) -> JSON.Object {
 }
 
 fn _requestMethod(method: string) -> string? {
-    var m = text.upper(text.trim(method))
-    if (len(m) == 0 || _hasCtlOr(m, " \t\r\n")) { return null }
-    return m
+    const token = text.trim(method)
+    if (!_validHttpToken(token)) { return null }
+    return text.upper(token)
 }
 
 fn _requestPath(path: string) -> string? {
@@ -1450,8 +1389,8 @@ fn _parseStatusCode(raw: string) -> i64 {
     return code
 }
 
-fn _hexValue(c: rune) -> i64 {
-    var o = c.toUInt32()
+fn _hexValue(byte: u8) -> i64 {
+    const o = byte as i64
     if (o >= 48 && o <= 57) { return (o - 48) as i64 }
     if (o >= 65 && o <= 70) { return (10 + o - 65) as i64 }
     if (o >= 97 && o <= 102) { return (10 + o - 97) as i64 }
@@ -1466,23 +1405,24 @@ fn _parseChunkSize(line: string) -> i64? {
     if (len(raw) == 0) { return null }
 
     var size = 0
-    for (var i = 0; i < len(raw); i++) {
-        var v = _hexValue(raw.runes().nth(i))
-        if (v < 0) { return null }
+    const bytes = raw.bytes()
+    for (var i = 0; i < len(bytes); i++) {
+        var v = _hexValue(bytes[i])
+        if (v < 0 || size > (9223372036854775807 - v) / 16) { return null }
         size = size * 16 + v
     }
     return size
 }
 
-fn _parseHeaderLine(line: string) -> (string, string)? {
-    if (len(line) == 0) { return null }
-    if (line.runes().nth(0) == ' ' || line.runes().nth(0) == '\t') { return null }
+// A null destination validates a trailer that the byte decoder discards.
+fn _readHeaderLine(line: string, headers: Headers?) -> bool {
+    if (len(line) == 0 || line.runes().nth(0) == ' ' || line.runes().nth(0) == '\t') { return false }
     var colon = line.indexOf(":")
-    if (colon <= 0) { return null }
+    if (colon <= 0) { return false }
     var name = line.slice(0, colon)
     var value = text.trim(line.slice(colon + 1))
-    if (!_headerNameValid(name) || !_headerValueValid(value)) { return null }
-    return (name, value)
+    if (headers == null) { return _validHttpToken(name) && _headerValueValid(value) }
+    return _tryAddHeader(headers!, name, value)
 }
 
 fn _hasHeaderToken(value: string, token: string) -> bool {
@@ -1524,7 +1464,7 @@ fn _contentLengthFrom(headers: Headers) -> i64? {
     var length = -1
     for (var i = 0; i < len(pairs); i++) {
         if (!_headerKeyEquals(pairs[i][0], "Content-Length")) { continue }
-        var parsed = _parseIntStrict(pairs[i][1])
+        var parsed = _parseIntStrict(pairs[i][1], false)
         if (parsed == null || parsed! < 0) { return null }
         if (found && parsed! != length) { return null }
         found = true
@@ -1615,14 +1555,18 @@ class _HttpRequestUrl {
     }
 }
 
-// HttpRequest is the typed server handler input. Query parameters preserve
-// duplicates through url.QueryParams; route parameters are available by name.
+fn bodyText(body: Array<u8>) throws(Utf8Error) -> string {
+    return string.fromUtf8(body[:])
+}
+
 fn jsonBodyText(body: Array<u8>) throws(JSON.ParseError) -> string {
-    const text = try? string.fromUtf8(body[:])
+    const text = try? bodyText(body)
     if (text == null) { throw JSON.ParseError.InvalidSyntax }
     return text!
 }
 
+// HttpRequest is the typed server handler input. Query parameters preserve
+// duplicates through url.QueryParams; route parameters are available by name.
 export class HttpRequest {
     method: HttpMethod
     path: string
@@ -1650,7 +1594,7 @@ export class HttpRequest {
         this.params = params
     }
 
-    text() -> string { return string.fromUtf8(this.body[:]) }
+    text() throws(Utf8Error) -> string { return bodyText(this.body) }
 
     json<T: JSON.Decodable>() throws(JSON.ParseError) -> T {
         const text = jsonBodyText(this.body)
@@ -1667,8 +1611,9 @@ export class HttpRequest {
         return JSON.parseValue(text)
     }
 
-    jsonWithRest<T: JSON.Decodable>() -> JSON.WithRest<T> {
-        return JSON.parseWithRest<T>(this.text())
+    jsonWithRest<T: JSON.Decodable>() throws(JSON.ParseError) -> JSON.WithRest<T> {
+        const text = jsonBodyText(this.body)
+        return JSON.parseWithRest<T>(text)
     }
 }
 
@@ -1697,7 +1642,7 @@ export class HttpResponse {
 
     isSuccess() -> bool { return this.status >= 200 && this.status < 300 }
 
-    text() -> string { return string.fromUtf8(this.body[:]) }
+    text() throws(Utf8Error) -> string { return bodyText(this.body) }
 
     json<T: JSON.Decodable>() throws(JSON.ParseError) -> T {
         const text = jsonBodyText(this.body)
@@ -1714,8 +1659,9 @@ export class HttpResponse {
         return JSON.parseValue(text)
     }
 
-    jsonWithRest<T: JSON.Decodable>() -> JSON.WithRest<T> {
-        return JSON.parseWithRest<T>(this.text())
+    jsonWithRest<T: JSON.Decodable>() throws(JSON.ParseError) -> JSON.WithRest<T> {
+        const text = jsonBodyText(this.body)
+        return JSON.parseWithRest<T>(text)
     }
 }
 
@@ -1745,11 +1691,12 @@ export fn jsonResponse<T: JSON.Encodable>(
     if (headers != null) {
         var pairs = headers!.entries()
         for (var i = 0; i < len(pairs); i++) {
-            responseHeaders.add(pairs[i][0], pairs[i][1])
+            // Both private arrays contain only previously validated fields.
+            try! responseHeaders.add(pairs[i][0], pairs[i][1])
         }
     }
     if (!responseHeaders.contains("Content-Type")) {
-        responseHeaders.add("Content-Type", "application/json; charset=utf-8")
+        try! responseHeaders.add("Content-Type", "application/json; charset=utf-8")
     }
     return HttpResponse(
         HttpVersion.Http1,
@@ -1878,7 +1825,7 @@ fn _httpRequestUrlText(url: _HttpRequestUrl) -> string {
     return url.scheme + "://" + _httpRequestHostHeader(url) + url.path
 }
 
-fn _requestWireHeaders(headers: Headers, stripSensitive: bool = false) -> Headers {
+fn _requestWireHeaders(headers: Headers, stripSensitive: bool = false) throws(HttpError) -> Headers {
     var out = Headers()
     var pairs = headers.entries()
     for (var i = 0; i < len(pairs); i++) {
@@ -1906,10 +1853,8 @@ class _HttpResponseBytes {
 
 fn _byteArrayRange(raw: Array<u8>, start: i64, end: i64) -> Array<u8>? {
     if (start < 0 || end < start || end > len(raw)) { return null }
-    var out = Array<u8>(end - start)
-    for (var i = start; i < end; i++) {
-        out[i - start] = raw[i]
-    }
+    var out = Array<u8>()
+    out.appendFrom(raw[start:end])
     return out
 }
 
@@ -1938,12 +1883,6 @@ fn _byteArrayHeadEnd(raw: Array<u8>, start: i64 = 0) -> i64 {
         pos = pos + 1
     }
     return -1
-}
-
-fn _copyByteArray(data: Array<u8>) -> Array<u8> {
-    var out = Array<u8>(len(data))
-    for (var i = 0; i < len(data); i++) { out[i] = data[i] }
-    return out
 }
 
 // _ChunkedBytes - Decoded chunked payload plus the offset one past its
@@ -1979,13 +1918,13 @@ fn _parseChunkedBytes(raw: Array<u8>, start: i64, maxBodyBytes: i64) -> _Chunked
                 if (trailer == null) { return null }
                 pos = trailerEnd + 2
                 if (len(trailer!) == 0) { return _ChunkedBytes(out, pos) }
-                if (_parseHeaderLine(trailer!) == null) { return null }
+                if (!_readHeaderLine(trailer!, null)) { return null }
             }
         }
 
-        if (maxBodyBytes > 0 && len(out) + size! > maxBodyBytes) { return null }
-        if (pos + size! + 2 > len(raw)) { return null }
-        for (var i = 0; i < size!; i++) { out.push(raw[pos + i]) }
+        if (maxBodyBytes > 0 && size! > maxBodyBytes - len(out)) { return null }
+        if (size! > len(raw) - pos - 2) { return null }
+        out.appendFrom(raw[pos:pos + size!])
         pos = pos + size!
         if (pos + 1 >= len(raw) || raw[pos] != 13 || raw[pos + 1] != 10) {
             return null
@@ -2024,6 +1963,7 @@ fn _parseRequestBytes(raw: Array<u8>, start: i64, headEnd: i64, head: RequestHea
     }
     if (head.contentLength >= 0) {
         if (maxBodyBytes > 0 && head.contentLength > maxBodyBytes) { return null }
+        if (head.contentLength > len(raw) - headEnd) { return null }
         var bodyEnd = headEnd + head.contentLength
         var body = _byteArrayRange(raw, headEnd, bodyEnd)
         if (body == null) { return null }
@@ -2034,53 +1974,49 @@ fn _parseRequestBytes(raw: Array<u8>, start: i64, headEnd: i64, head: RequestHea
 
 fn _readHttpResponse(conn: NetConn, method: string) -> _HttpResponseBytes? {
     var raw = Array<u8>()
+    const readSize = 8192
+    var chunk = Array<u8>(readSize)
+    var head: ResponseHead? = null
+    var scanFrom = 0
+    var headEnd = 0
     var closeDelimited = false
-    while (len(raw) <= HTTP_MAX_RESPONSE_BYTES) {
-        var chunk = Array<u8>(8192)
-        var read = net.readInto(conn, ref chunk, 8192)
-        if (read < 0) { return null }
-        if (read == 0) { break }
-        for (var i = 0; i < read; i++) { raw.push(chunk[i]) }
-        if (len(raw) > HTTP_MAX_RESPONSE_BYTES) { return null }
+    while (true) {
+        const count = net.readInto(conn, ref chunk, readSize)
+        if (count < 0) { return null }
+        if (count == 0) { break }
+        if (count > HTTP_MAX_RESPONSE_BYTES - len(raw)) { return null }
+        raw.appendFrom(chunk[:])
 
-        var headEnd = _byteArrayHeadEnd(raw)
-        if (headEnd < 0) { continue }
-        var headText = _byteArrayText(raw, 0, headEnd)
-        if (headText == null) { return null }
-        var head = parseResponseHead(headText!)
-        if (head == null) { return null }
-        head!.headerBytes = headEnd
-
-        var noBody = !_responseAllowsBody(head!.status) || method == "HEAD"
-        if (noBody) { return _HttpResponseBytes(head!, Array<u8>(0)) }
+        if (head == null) {
+            headEnd = _byteArrayHeadEnd(raw, scanFrom)
+            if (headEnd < 0) {
+                // A four-byte delimiter can straddle two reads.
+                scanFrom = len(raw) > 3 ? len(raw) - 3 : 0
+                continue
+            }
+            const headText = _byteArrayText(raw, 0, headEnd)
+            if (headText == null) { return null }
+            head = parseResponseHead(headText!)
+            if (head == null) { return null }
+            head!.headerBytes = headEnd
+            // Successful CONNECT switches protocols at the end of its header section.
+            if (!_responseAllowsBody(head!.status) || method == "HEAD" ||
+                (method == "CONNECT" && head!.status >= 200 && head!.status < 300)) {
+                return _HttpResponseBytes(head!, Array<u8>())
+            }
+            if (head!.contentLength > HTTP_MAX_RESPONSE_BYTES) { return null }
+            closeDelimited = !head!.chunked && head!.contentLength < 0
+        }
 
         if (head!.chunked) {
-            var chunked = _parseChunkedBytes(raw, headEnd, HTTP_MAX_RESPONSE_BYTES)
-            if (chunked != null) { return _HttpResponseBytes(head!, chunked!.body) }
-            continue
+            const message = _parseChunkedBytes(raw, headEnd, HTTP_MAX_RESPONSE_BYTES)
+            if (message != null) { return _HttpResponseBytes(head!, message!.body) }
+        } else if (head!.contentLength >= 0 && head!.contentLength <= len(raw) - headEnd) {
+            return _HttpResponseBytes(head!, _byteArrayRange(raw, headEnd, headEnd + head!.contentLength)!)
         }
-
-        if (head!.contentLength >= 0) {
-            if (head!.contentLength > HTTP_MAX_RESPONSE_BYTES) { return null }
-            var bodyEnd = headEnd + head!.contentLength
-            var body = _byteArrayRange(raw, headEnd, bodyEnd)
-            if (body != null) { return _HttpResponseBytes(head!, body!) }
-            continue
-        }
-
-        closeDelimited = !noBody && !head!.chunked && head!.contentLength < 0 && !head!.keepAlive
-        if (closeDelimited) { continue }
     }
     if (closeDelimited) {
-        var headEnd = _byteArrayHeadEnd(raw)
-        if (headEnd < 0) { return null }
-        var headText = _byteArrayText(raw, 0, headEnd)
-        if (headText == null) { return null }
-        var head = parseResponseHead(headText!)
-        if (head == null) { return null }
-        head!.headerBytes = headEnd
-        var body = _byteArrayRange(raw, headEnd, len(raw))
-        if (body != null) { return _HttpResponseBytes(head!, body!) }
+        return _HttpResponseBytes(head!, _byteArrayRange(raw, headEnd, len(raw))!)
     }
     return null
 }
@@ -2137,7 +2073,7 @@ fn _singleRequest(url: _HttpRequestUrl, method: HttpMethod, headers: Headers, bo
         msg!.head.status,
         msg!.head.reason,
         msg!.head.headers,
-        _copyByteArray(msg!.body)
+        msg!.body
     )
 }
 
@@ -2484,17 +2420,15 @@ export fn parseChunkedBody(
                     return ChunkedBody(body, trailers, pos)
                 }
 
-                var parsed = _parseHeaderLine(line!)
-                if (parsed == null) { return null }
-                trailers.add(parsed![0], parsed![1])
+                if (!_readHeaderLine(line!, trailers)) { return null }
                 if (maxTrailerHeaders > 0 && len(trailers.entries()) > maxTrailerHeaders) {
                     return null
                 }
             }
         }
 
-        if (maxBodyBytes > 0 && total + size! > maxBodyBytes) { return null }
-        if (pos + size! + 2 > len(raw.bytes())) { return null }
+        if (maxBodyBytes > 0 && size! > maxBodyBytes - total) { return null }
+        if (size! > len(raw.bytes()) - pos - 2) { return null }
         var chunk = _byteSlice(raw, pos, pos + size!)
         if (chunk == null) { return null }
         body += chunk!
@@ -2537,9 +2471,7 @@ export fn parseRequestHead(raw: string, maxHeaders: i64 = 100) -> RequestHead? {
     for (var i = 1; i < len(lines); i++) {
         var line = _trimLineEnd(lines[i])
         if (len(line) == 0) { break }
-        var parsed = _parseHeaderLine(line)
-        if (parsed == null) { return null }
-        headers.add(parsed![0], parsed![1])
+        if (!_readHeaderLine(line, headers)) { return null }
         if (maxHeaders > 0 && len(headers.entries()) > maxHeaders) { return null }
     }
 
@@ -2587,6 +2519,7 @@ export fn parseRequestText(
 
     if (head!.contentLength >= 0) {
         if (maxBodyBytes > 0 && head!.contentLength > maxBodyBytes) { return null }
+        if (head!.contentLength > len(raw.bytes()) - bodyStart) { return null }
         var bodyEnd = bodyStart + head!.contentLength
         var fixedBody = _byteSlice(raw, bodyStart, bodyEnd)
         if (fixedBody == null) { return null }
@@ -2633,6 +2566,7 @@ export fn parseResponseText(
 
     if (head!.contentLength >= 0) {
         if (maxBodyBytes > 0 && head!.contentLength > maxBodyBytes) { return null }
+        if (head!.contentLength > len(raw.bytes()) - bodyStart) { return null }
         var bodyEnd = bodyStart + head!.contentLength
         var fixedBody = _byteSlice(raw, bodyStart, bodyEnd)
         if (fixedBody == null) { return null }
@@ -2678,13 +2612,7 @@ export fn parseResponseHead(raw: string, maxHeaders: i64 = 100) -> ResponseHead?
     for (var i = 1; i < len(lines); i++) {
         var line = _trimLineEnd(lines[i])
         if (len(line) == 0) { break }
-        if (line.runes().nth(0) == ' ' || line.runes().nth(0) == '\t') { return null }
-        var colon = line.indexOf(":")
-        if (colon <= 0) { return null }
-        var name = line.slice(0, colon)
-        var value = text.trim(line.slice(colon + 1))
-        if (!_headerNameValid(name) || !_headerValueValid(value)) { return null }
-        headers.add(name, value)
+        if (!_readHeaderLine(line, headers)) { return null }
         if (maxHeaders > 0 && len(headers.entries()) > maxHeaders) { return null }
     }
 
@@ -2891,6 +2819,28 @@ export fn responseText(
     headers: Headers? = null,
     keepAlive: bool = true
 ) -> string? {
+    const response = _prepareTextResponse(status, body, contentType, headers)
+    if (response == null) { return null }
+    return response!.text(keepAlive)
+}
+
+struct _StaticResponse {
+    head: string
+    body: string
+    close: bool
+
+    text(keepAlive: bool) -> string {
+        return this.head + (keepAlive ? "Connection: keep-alive\r\n\r\n" : "Connection: close\r\n\r\n") + this.body
+    }
+}
+
+fn _staticErrorResponse() -> _StaticResponse {
+    var response = _prepareTextResponse(500, "Internal Server Error", "text/plain; charset=utf-8", null)!
+    response.close = true
+    return response
+}
+
+fn _prepareTextResponse(status: i64, body: string, contentType: string, headers: Headers?) -> _StaticResponse? {
     var ct = contentType
     if (len(ct) == 0) { ct = "text/plain; charset=utf-8" }
     if (!_headerValueValid(ct)) { return null }
@@ -2919,8 +2869,5 @@ export fn responseText(
     for (var i = 0; i < len(custom); i++) {
         _appendHeader(ref out, custom[i][0], custom[i][1])
     }
-    _appendHeader(ref out, "Connection", keepAlive ? "keep-alive" : "close")
-    out += "\r\n"
-    out += body
-    return out
+    return _StaticResponse{head: out, body: body, close: false}
 }

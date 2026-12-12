@@ -1,0 +1,24 @@
+import net
+const proceed = Atomic<bool>(false)
+fn closeListener(listener: net.NetListener, done: Sender<i64>) {
+    net.close(listener)
+    done.send(41)
+}
+fn queue(listener: net.NetListener, done: Sender<i64>) {
+    var live = listener
+    defer { print("released") }
+    go closeListener(live, done)
+    while (!proceed.load()) {}
+    Task.checkCancelled()
+}
+fn run() throws(net.NetError) {
+    const listener = net.listen(0, 2, true)
+    const (done, ready) = Channel<i64>(1)
+    var worker = go queue(listener, done)
+    print(ready.recvOr(-1))
+    worker.cancel()
+    proceed.store(true)
+    print(worker.awaitResult().ordinal)
+    print(net.isClosed(listener))
+}
+try! run()

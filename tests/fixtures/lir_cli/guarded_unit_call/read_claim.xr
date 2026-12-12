@@ -1,0 +1,57 @@
+final class Readers implements Sendable {
+    private const state: Atomic<i64>
+    init(state: Atomic<i64>) { this.state = state }
+    release() { this.state.fetchSub(1, Ordering.AcquireRelease) }
+}
+final class Gate implements Sendable {
+    private const readers: Readers
+    private const value: i64
+    private const count: Atomic<i64>
+    init(count: Atomic<i64>, value: i64) {
+        this.readers = Readers(count)
+        this.count = count
+        this.value = value
+    }
+    read(body: fn(i64) -> i64) -> i64 {
+        this.count.fetchAdd(1, Ordering.AcquireRelease)
+        defer { this.readers.release() }
+        return body(this.value)
+    }
+}
+const active = Atomic<i64>(0)
+const entered = Atomic<i64>(0)
+const proceed = Atomic<bool>(false)
+const gate = Gate(active, 41)
+fn pause(v: i64) -> i64 {
+    entered.fetchAdd(1, Ordering.AcquireRelease)
+    while (!proceed.load(Ordering.Acquire)) { Task.yieldNow() }
+    return v + 1
+}
+fn pending() -> i64 { return gate.read(pause) }
+fn callbackPanic(v: i64) -> i64 {
+    Task.yieldNow()
+    assert(v == 0, "read failed")
+    return v
+}
+fn fails() -> i64 { return gate.read(callbackPanic) }
+fn trial() {
+    var a = go pending()
+    var b = go pending()
+    while (entered.load(Ordering.Acquire) != 2) { Task.yieldNow() }
+    print(active.load(Ordering.Acquire))
+    a.cancel()
+    print(a.awaitResult().ordinal)
+    print(active.load(Ordering.Acquire))
+    var x = go fails()
+    match (x.awaitResult()) {
+        TaskResult.Panic { info } => print(info.message),
+        _ => print("unobserved"),
+    }
+    print(active.load(Ordering.Acquire))
+    proceed.store(true, Ordering.Release)
+    print(await b)
+    print(active.load(Ordering.Acquire))
+    print(gate.read((v) => v - 1))
+    print(active.load(Ordering.Acquire))
+}
+trial()

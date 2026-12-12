@@ -102,6 +102,15 @@ class StdlibDefMigrationResidueTest(unittest.TestCase):
                 current.replace(path_open, path_open + cwd, 1),
                 "Path host fact requires its sole governed declaration: __getcwd",
             ),
+            "native class without host storage": (
+                current.replace(
+                    path_open,
+                    path_open + '  native_class __Extra {\n    visibility: "internal"\n'
+                    '    core_slot: "pathExtraClass"\n    native_body_expr: "xr_path_extra_body_desc()"\n  }\n',
+                    1,
+                ),
+                "migrated module 'path' has ungoverned internal .def declaration '__Extra'",
+            ),
             "class field cannot borrow the private callable identity": (
                 current.replace(
                     path_open,

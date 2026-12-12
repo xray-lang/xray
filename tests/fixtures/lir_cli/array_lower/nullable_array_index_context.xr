@@ -1,0 +1,10 @@
+fn frame() -> Array<u8>? { return Array<u8>([0, 255]) }
+
+fn checkFrame(bytes: Array<u8>?) {
+    assertEqual(bytes![0], 0)
+    assert(bytes![1] == 255)
+    if (bytes != null) { assertEqual((bytes!)[1], 255) }
+}
+
+checkFrame(frame())
+print("frame checked")

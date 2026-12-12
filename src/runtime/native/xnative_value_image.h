@@ -13,8 +13,58 @@
 #ifndef XNATIVE_VALUE_IMAGE_H
 #define XNATIVE_VALUE_IMAGE_H
 #include "xnative_value_plan.h"
+#include "shared/xnative_declaration.h"
 
 #include <string.h>
+
+/* Register task receivers require the fixed private capture carrier. The
+ * code-owned image retains the nominal plan used to match the actual result. */
+static inline bool xrt_value_image_capture_class(const XrtValueImage *image, uint32_t type) {
+    if (!image || !image->types || !image->slots || !type || type > image->type_count) return false;
+    const XrtValueImageType *cls = &image->types[type - 1];
+    if (cls->kind != XRT_VALUE_CLASS || cls->class_parent || cls->class_storage ||
+        !cls->element || cls->element >= type) return false;
+    const XrtValueImageType *payload = &image->types[cls->element - 1];
+    if (payload->kind != XRT_VALUE_RECORD || payload->field_count != 2 || payload->owned_count != 1 ||
+        payload->dynamic_owners || payload->first_field > image->slot_count ||
+        image->slot_count - payload->first_field < 2) return false;
+    const XrtValueImageSlot *fields = image->slots + payload->first_field;
+    return !fields[0].flags && !fields[1].flags &&
+        fields[0].type && fields[0].type < cls->element && fields[1].type && fields[1].type < cls->element &&
+        image->types[fields[0].type - 1].kind == XRT_VALUE_ARRAY_U8 &&
+        image->types[fields[1].type - 1].kind == XRT_VALUE_BOOL;
+}
+
+/* Checked ExecResult creation also verifies the public physical field contract.
+ * The receiving plan remains the same plan later used to publish Some. */
+static inline bool xrt_value_image_exec_result_class(const XrtValueImage *image, uint32_t type) {
+    static const XrtValueKind kinds[] = {XRT_VALUE_ARRAY_U8, XRT_VALUE_ARRAY_U8, XRT_VALUE_I64, XRT_VALUE_BOOL, XRT_VALUE_BOOL};
+    static const char *const names[] = {"stdout", "stderr", "exitCode", "stdoutTruncated", "stderrTruncated"};
+    if (!image || !image->types || !image->slots || !image->names || !type || type > image->type_count) return false;
+    const XrtValueImageType *cls = &image->types[type - 1];
+    if (cls->kind != XRT_VALUE_CLASS || cls->class_parent || cls->class_storage ||
+        !cls->element || cls->element >= type) return false;
+    const XrtValueImageType *row = &image->types[cls->element - 1];
+    if (row->kind != XRT_VALUE_RECORD || row->field_count != sizeof(kinds) / sizeof(kinds[0]) ||
+        row->owned_count != 2 || row->dynamic_owners || row->first_field > image->slot_count ||
+        row->field_count > image->slot_count - row->first_field) return false;
+    for (uint32_t i = 0; i < row->field_count; ++i) {
+        const XrtValueImageSlot *field = &image->slots[row->first_field + i];
+        size_t length = strlen(names[i]);
+        if (!field->type || field->type >= cls->element || image->types[field->type - 1].kind != kinds[i] ||
+            field->flags != XRT_VALUE_FIELD_MUTABLE || field->name_length != length ||
+            field->name_offset > image->name_bytes || length > image->name_bytes - field->name_offset ||
+            memcmp(image->names + field->name_offset, names[i], length)) return false;
+    }
+    return true;
+}
+
+static inline bool xrt_value_image_capture_result(const XrtValueImage *image, uint32_t type) {
+    if (!image || !image->types || !type || type > image->type_count) return false;
+    const XrtValueImageType *optional = &image->types[type - 1];
+    return optional->kind == XRT_VALUE_NULLABLE && optional->nullable_element < type &&
+        xrt_value_image_capture_class(image, optional->nullable_element);
+}
 
 /* An Atomic field is admitted in a class payload, never in an ordinary
  * record value. The payload may have a row in a shared value image. */
@@ -78,6 +128,28 @@ static inline bool xrt_value_image_io_path_shape(const XrtValueImage *image, uin
         field->name_offset <= image->name_bytes && field->name_length <= image->name_bytes - field->name_offset &&
         !memcmp(image->names + field->name_offset, "raw", field->name_length) &&
         image->types[field->type - 1].kind == XRT_VALUE_STRING;
+}
+
+static inline uint32_t xrt_value_image_net_storage(const XrtValueImage *image, uint32_t type) {
+    if (!image || !image->types || !image->slots || !image->names || !type || type > image->type_count)
+        return 0;
+    const XrtValueImageType *wrapper = &image->types[type - 1];
+    if (wrapper->kind != XRT_VALUE_CLASS || wrapper->flags != XRT_VALUE_NET_HANDLE || wrapper->class_storage ||
+        wrapper->class_parent || !wrapper->element || wrapper->element >= type) return 0;
+    const XrtValueImageType *row = &image->types[wrapper->element - 1];
+    if (row->kind != XRT_VALUE_RECORD || row->size != sizeof(XrtManagedHeader *) ||
+        row->alignment != _Alignof(XrtManagedHeader *) || row->dynamic_owners ||
+        row->owned_count != 1 || !image->owned_offsets || row->first_owned >= image->owned_count ||
+        image->owned_offsets[row->first_owned] || row->field_count != 1 ||
+        row->first_field >= image->slot_count) return 0;
+    const XrtValueImageSlot *field = &image->slots[row->first_field];
+    bool valid = !field->flags && !field->offset && field->type &&
+        field->type < wrapper->element && field->name_length == sizeof("_storage") - 1 &&
+        field->name_offset <= image->name_bytes && field->name_length <= image->name_bytes - field->name_offset &&
+        !memcmp(image->names + field->name_offset, "_storage", field->name_length) &&
+        image->types[field->type - 1].kind == XRT_VALUE_CLASS;
+    uint32_t storage = valid ? image->types[field->type - 1].class_storage : 0;
+    return storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE || storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ? storage : 0;
 }
 
 static inline bool xrt_value_image_json_scalar(const XrtValueImageType *type) {
@@ -172,18 +244,24 @@ static inline bool xrt_value_image_scalar_union(const XrtValueImage *image, uint
     return true;
 }
 
+static inline bool xrt_value_image_nullable_array_element(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const XrtValueImageType *row = &image->types[index];
+    return row->kind == XRT_VALUE_NULLABLE && row->nullable_element && row->nullable_element <= index &&
+        xrt_value_kind_is_nullable_array_payload(image->types[row->nullable_element - 1].kind);
+}
+
 static inline bool xrt_value_image_nested_array_element(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
-    const uint32_t element = index;
     for (;;) {
         const XrtValueImageType *row = &image->types[index];
         if (row->size != sizeof(XrtManagedHeader *) || row->alignment != _Alignof(XrtManagedHeader *) ||
             row->dynamic_owners || row->owned_count != 1 || !image->owned_offsets ||
             row->first_owned >= image->owned_count || image->owned_offsets[row->first_owned]) return false;
-        if (row->kind == XRT_VALUE_ARRAY_I64) return !row->element;
-        if (xrt_value_kind_is_matrix_row(row->kind)) return index == element && !row->element;
+        if (xrt_value_kind_is_nested_array_leaf(row->kind)) return !row->element;
         if (row->kind != XRT_VALUE_ARRAY_INLINE || !row->element || row->element > index) return false;
         index = row->element - 1;
+        if (xrt_value_image_nullable_array_element(image, index)) return true;
     }
 }
 
@@ -211,7 +289,7 @@ static inline bool xrt_value_image_collection_union(const XrtValueImage *image, 
     if (children[0]->kind == XRT_VALUE_I64)
         return collection->kind == XRT_VALUE_ARRAY_F64 && !collection->element;
     if (children[0]->kind != XRT_VALUE_STRING) return false;
-    if (xrt_value_json_union_map_kind(collection->kind) || xrt_value_json_scalar_array_kind(collection->kind))
+    if (xrt_value_kind_is_scalar_map(collection->kind) || xrt_value_json_scalar_array_kind(collection->kind))
         return !collection->element;
     if (collection->kind == XRT_VALUE_MAP_STRING_RECORD)
         return xrt_value_image_record_map_shape(image, (uint32_t)(collection - image->types));
@@ -352,7 +430,7 @@ static inline bool xrt_value_image_inline_array_element(const XrtValueImage *ima
     return xrt_value_inline_array_element_supported(row->kind, row->class_storage) ||
         xrt_value_image_json_scalar_shape(image, index) || xrt_value_image_path_segment(image, index) ||
         xrt_value_image_payloadless_sum(row) || xrt_value_image_array_sum_shape(image, index) ||
-        xrt_value_image_nested_array_element(image, index);
+        xrt_value_image_nested_array_element(image, index) || xrt_value_image_nullable_array_element(image, index);
 }
 
 static inline bool xrt_value_image_nested_display(const XrtValueImageType *type) {

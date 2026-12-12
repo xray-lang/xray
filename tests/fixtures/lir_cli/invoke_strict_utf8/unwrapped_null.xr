@@ -1,0 +1,4 @@
+fn decode(input: Array<u8>?) -> string? {
+    return try? string.fromUtf8(input![:])
+}
+print(decode(null))

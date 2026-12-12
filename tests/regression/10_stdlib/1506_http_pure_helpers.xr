@@ -2,6 +2,130 @@
 
 import http
 import { Headers, HttpError, urlEncode, urlDecode, responseText } from http
+import { QueryParams } from url
+
+struct BodyWithExtraFields {
+    id: i64
+}
+
+@test
+fn test_http_method_tokens() {
+    assertEqual((try! http.HttpMethod("propfind")).token, "PROPFIND")
+    assertEqual(http.HttpMethod.fromToken("M-SEARCH")!.token, "M-SEARCH")
+    assertEqual(http.HttpMethod.get().token, "GET")
+    assertEqual(http.HttpMethod.head().token, "HEAD")
+    assertEqual(http.HttpMethod.post().token, "POST")
+    assertEqual(http.HttpMethod.put().token, "PUT")
+    assertEqual(http.HttpMethod.patch().token, "PATCH")
+    assertEqual(http.HttpMethod.delete().token, "DELETE")
+    assertEqual(http.HttpMethod.options().token, "OPTIONS")
+    assert(http.HttpMethod.fromToken("A/B") == null)
+    assert(http.HttpMethod.fromToken("É") == null)
+    try {
+        const method = http.HttpMethod("bad method")
+        assert(false)
+    } catch (e: HttpError) {
+        match (e) {
+            HttpError.InvalidMethod { method } => { assertEqual(method, "bad method") },
+            _ => { assert(false) },
+        }
+    }
+}
+
+@test
+fn test_json_with_rest_body_bytes() {
+    const data = "{\"id\":7,\"extra\":true}".copyBytes()
+    const request = http.HttpRequest(http.HttpMethod.get(), "/", QueryParams(), Headers(),
+        data, len(data), Map<string, string>())
+    const response = http.HttpResponse(http.HttpVersion.Http1, 200, "OK", Headers(), data)
+    const req = try! request.jsonWithRest<BodyWithExtraFields>()
+    const res = try! response.jsonWithRest<BodyWithExtraFields>()
+    assertEqual(req.value.id, 7)
+    assertEqual(res.value.id, 7)
+    assertEqual(try! JSON.stringify(req.rest), "{\"extra\":true}")
+    assertEqual(try! JSON.stringify(res.rest), "{\"extra\":true}")
+
+    const invalid: Array<u8> = [255]
+    request.body = invalid
+    response.body = invalid
+    var rejected = 0
+    try { request.jsonWithRest<BodyWithExtraFields>() }
+    catch (e: JSON.ParseError) { if (e == JSON.ParseError.InvalidSyntax) { rejected += 1 } }
+    try { response.jsonWithRest<BodyWithExtraFields>() }
+    catch (e: JSON.ParseError) { if (e == JSON.ParseError.InvalidSyntax) { rejected += 1 } }
+    assertEqual(rejected, 2)
+}
+
+@test
+fn test_headers_set_validates_before_mutation() {
+    const headers = Headers()
+    try! headers.add("X-Test", "first")
+    try! headers.add("x-test", "second")
+    var rejectedName = false
+    try { headers.set("Bad Name", "new") }
+    catch (e: HttpError) {
+        rejectedName = match (e) {
+            HttpError.InvalidHeaderName { name } => name == "Bad Name",
+            _ => false,
+        }
+    }
+    var rejectedValue = false
+    try { headers.set("X-Test", "bad\rvalue") }
+    catch (e: HttpError) {
+        rejectedValue = match (e) {
+            HttpError.InvalidHeaderValue { value } => value == "bad\rvalue",
+            _ => false,
+        }
+    }
+    assert(rejectedName && rejectedValue)
+    const values = headers.getAll("X-Test")
+    assertEqual(len(values), 2)
+    assertEqual(values[0], "first")
+    assertEqual(values[1], "second")
+    assert(!headers.contains("Bad Name"))
+}
+
+@test
+fn test_malformed_wire_headers_return_null() {
+    assert(http.parseRequestHead("GET / HTTP/1.1\r\nBad Name: v\r\n\r\n") == null)
+    assert(http.parseResponseHead("HTTP/1.1 200 OK\r\nX-Test: bad\rvalue\r\n\r\n") == null)
+    assert(http.parseChunkedBody("0\r\nBad Name: v\r\n\r\n") == null)
+}
+
+@test
+fn test_text_body_utf8() {
+    const data = "雪".copyBytes()
+    const request = http.HttpRequest(http.HttpMethod.get(), "/", QueryParams(), Headers(),
+        data, len(data), Map<string, string>())
+    const response = http.HttpResponse(http.HttpVersion.Http1, 200, "OK", Headers(), data)
+    assertEqual(try! request.text(), "雪")
+    assertEqual(try! response.text(), "雪")
+
+    const invalid: Array<u8> = [255]
+    request.body = invalid
+    response.body = invalid
+    var rejected = 0
+    try { request.text() }
+    catch (e: Utf8Error) { if (e == Utf8Error.InvalidUtf8) { rejected += 1 } }
+    try { response.text() }
+    catch (e: Utf8Error) { if (e == Utf8Error.InvalidUtf8) { rejected += 1 } }
+    assertEqual(rejected, 2)
+}
+
+@test
+fn test_http_length_bounds() {
+    const request = "POST / HTTP/1.1\r\nContent-Length: "
+    const end = "\r\n\r\n"
+    const largest = http.parseRequestHead(request + "9223372036854775807" + end)
+    assert(largest != null)
+    assertEqual(largest!.contentLength, 9223372036854775807)
+    assert(http.parseRequestHead(request + "9223372036854775808" + end) == null)
+    assert(http.parseRequestHead(request + "+1" + end) == null)
+    assert(http.parseRequestText(request + "9223372036854775807" + end, 0) == null)
+    assert(http.parseRequestText(request + "0001" + end + "x", 1) != null)
+    assert(http.parseChunkedBody("7fffffffffffffff\r\n", 0) == null)
+    assert(http.parseChunkedBody("1\r\nx\r\n0\r\n\r\n", 1) != null)
+}
 
 fn withHeader(name: string, value: string) -> Headers {
     var headers = Headers()

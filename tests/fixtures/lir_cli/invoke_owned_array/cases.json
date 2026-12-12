@@ -7,5 +7,7 @@
   "families": {"exit": 0, "stdout": "14\n29\nread\nrecord\n31\n", "stderr": ""},
   "wrong_element": {"source_error": ":4:36: error: expression cannot satisfy its declared type"},
   "branch_array": {"exit": 0, "stdout": "1\n93\n0\n-3\n", "stderr": ""},
+  "byte_cell_assert": {"exit": 1, "stdout": "17\n41\n41\n7\n-23\n", "stderr": "[Uncaught Panic] E0446: try! failed: ReadFailure.Unavailable(-23)\n"},
+  "byte_cell_recover": {"exit": 0, "stdout": "41\n41\n-23\n7\n7\ntrue\ntrue\n", "stderr": ""},
   "branch_string": {"exit": 0, "stdout": "false\n猫\ntrue\n", "stderr": ""}
 }

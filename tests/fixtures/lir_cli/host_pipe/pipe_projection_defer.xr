@@ -1,0 +1,4 @@
+import { checkPipeThroughDefer } from "./pipe_projection"
+
+assert(checkPipeThroughDefer())
+print("checked pipe present")

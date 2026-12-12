@@ -36,27 +36,31 @@ final class _CapturedOutput implements Sendable {
 
 // A capture limit bounds retained memory, not pipe progress. Once the limit is
 // reached the reader keeps draining so a child cannot deadlock on a full pipe.
-fn _capturePipe(ends: (i64, i64), maxBytes: i64) -> _CapturedOutput? {
-    defer { __execPipeClose(ends[0], ends[1]) }
-    var pipe = Pipe(ends[0], ends[1])
+fn _capturePipe(readEnd: i64, writeEnd: i64, maxBytes: i64) -> _CapturedOutput? {
+    const chunkBytes = EXEC_READ_CHUNK_BYTES
+    defer { __execPipeClose(readEnd, writeEnd) }
+    const pipe = Pipe(readEnd, writeEnd)
     var out = Array<u8>()
-    var truncated = false
+    // Negative means a byte arrived after the retention budget was exhausted.
+    var available = maxBytes
     while (true) {
-        var chunk = pipe.read(EXEC_READ_CHUNK_BYTES)
+        const chunk = pipe.read(chunkBytes)
         if (chunk == null) { return null }
-        if (len(chunk!) == 0) { return _CapturedOutput(out, truncated) }
+        const bytes = chunk!
+        if (len(bytes) == 0) { return _CapturedOutput(out, available < 0) }
 
-        var available = maxBytes - len(out)
         if (available <= 0) {
-            truncated = true
+            available = -1
             continue
         }
-        var take = len(chunk!)
+        var take = len(bytes)
         if (take > available) {
             take = available
-            truncated = true
+            available = -1
+        } else {
+            available = available - take
         }
-        for (var i = 0; i < take; i++) { out.push(chunk![i]) }
+        for (var i = 0; i < take; i++) { out.push(bytes[i]) }
     }
     return null
 }
@@ -158,6 +162,17 @@ export fn freeMemory() -> i64 { return __freeMemory() }
 export fn uptime() -> f64 { return __uptime() }
 export fn loadavg() -> Array<f64>? { return __loadavg() }
 
+fn _spawnExecChild(command: string, stdoutWrite: i64, stderrWrite: i64) -> Process? {
+    if (platform() == "windows") {
+        const id = __execShellSpawn(command, stdoutWrite, stderrWrite)
+        if (id <= 0) { return null }
+        return Process(id, false)
+    }
+    const args: Array<string> = ["-c", command]
+    return sys.Process.spawn("/bin/sh", args,
+        ProcessOptions(null, null, null, stdoutWrite, stderrWrite))
+}
+
 // Shell execution is source-owned composition over the typed process and pipe
 // resources. Both output streams are byte arrays: a child may emit embedded
 // NUL or invalid UTF-8, so decoding belongs to the caller's declared protocol.
@@ -175,51 +190,45 @@ export fn exec(command: string, maxStdoutBytes: i64 = DEFAULT_EXEC_CAPTURE_BYTES
     defer { __execPipeClose(stdoutRead, stdoutWrite) }
     defer { __execPipeClose(stderrRead, stderrWrite) }
 
-    var stdoutOpened = sys.Pipe.open()
+    const stdoutOpened = __execPipeOpen()
     if (stdoutOpened == null) { return null }
-    var stdoutPipe = stdoutOpened!
-    stdoutRead = stdoutPipe.readEnd()
-    stdoutWrite = stdoutPipe.writeEnd()
+    const stdoutEnds = stdoutOpened!
+    stdoutRead = stdoutEnds[0]
+    stdoutWrite = stdoutEnds[1]
 
-    var stderrOpened = sys.Pipe.open()
+    const stderrOpened = __execPipeOpen()
     if (stderrOpened == null) { return null }
-    var stderrPipe = stderrOpened!
-    stderrRead = stderrPipe.readEnd()
-    stderrWrite = stderrPipe.writeEnd()
+    const stderrEnds = stderrOpened!
+    stderrRead = stderrEnds[0]
+    stderrWrite = stderrEnds[1]
 
-    var spawned: Process? = null
-    if (platform() == "windows") {
-        var id = __execShellSpawn(command, stdoutWrite, stderrWrite)
-        if (id > 0) { spawned = Process(id, false) }
-    } else {
-        var program = "/bin/sh"
-        var args: Array<string> = ["-c", command]
-        spawned = sys.Process.spawn(program, args,
-            ProcessOptions(null, null, null, stdoutWrite, stderrWrite))
-    }
+    const spawned = _spawnExecChild(command, stdoutWrite, stderrWrite)
     if (spawned == null) { return null }
+    const process = spawned!
 
     // Process.spawn borrows redirection endpoints. The parent must close both
     // write ends before waiting, otherwise EOF can never reach the readers.
-    var stdoutWriteClosed = stdoutPipe.closeWrite()
-    var stderrWriteClosed = stderrPipe.closeWrite()
+    const stdoutWriteClosed = __execPipeCloseWrite(stdoutWrite)
+    const stderrWriteClosed = __execPipeCloseWrite(stderrWrite)
     if (stdoutWriteClosed) { stdoutWrite = -1 }
     if (stderrWriteClosed) { stderrWrite = -1 }
     var stdoutCapture: _CapturedOutput? = null
     var stderrCapture: _CapturedOutput? = null
     var exitCode = -1
     scope {
-        var stdoutTask = go _capturePipe((stdoutRead, stdoutWrite), maxStdoutBytes)
-        var stderrTask = go _capturePipe((stderrRead, stderrWrite), maxStderrBytes)
-        exitCode = spawned!.wait()
+        const stdoutTask = go _capturePipe(stdoutRead, stdoutWrite, maxStdoutBytes)
+        const stderrTask = go _capturePipe(stderrRead, stderrWrite, maxStderrBytes)
+        exitCode = process.wait()
         stdoutCapture = await stdoutTask
         stderrCapture = await stderrTask
     }
 
-    if (!stdoutWriteClosed || !stderrWriteClosed ||
-        stdoutCapture == null || stderrCapture == null) {
-        return null
-    }
-    return ExecResult(stdoutCapture!.bytes, stderrCapture!.bytes, exitCode,
-                      stdoutCapture!.truncated, stderrCapture!.truncated)
+    if (!stdoutWriteClosed || !stderrWriteClosed) { return null }
+    const stdout = stdoutCapture
+    if (stdout == null) { return null }
+    const output = stdout!
+    const stderr = stderrCapture
+    if (stderr == null) { return null }
+    const errors = stderr!
+    return ExecResult(output.bytes, errors.bytes, exitCode, output.truncated, errors.truncated)
 }

@@ -38,6 +38,30 @@ static bool source_from_utf8_reference(SourceContext *ctx,AstNode *node,
     return source_query_target_token_reference(ctx,node->as.member_access.object,ctx->string_declaration,XR_XIR_SOURCE_READ) &&
         source_query_target_token_reference(ctx,node,declaration,XR_XIR_SOURCE_CALL);
 }
+/* A whole shared view passed directly to this no-suspend decoder has no
+ * intervening bound evaluation or escaping result. Retain the unwrapped
+ * Array value in a local Cell for the duration of the ordinary call. */
+static bool source_from_utf8_argument(SourceContext *ctx, AstNode *node,
+    XrXirType slice, SourceValue *argument) {
+    SourceExpectedType expected = {.present=true, .type=slice};
+    if (!node || node->type != AST_SLICE_EXPR || node->as.slice_expr.start ||
+        node->as.slice_expr.end || !node->as.slice_expr.source ||
+        node->as.slice_expr.source->type != AST_FORCE_UNWRAP)
+        return source_plan_expression(ctx, node, expected, argument);
+
+    SourceValue array, operands[3];
+    XrXirType cell;
+    if (!expression(ctx, node->as.slice_expr.source, &array)) return false;
+    if (!xr_xir_type_is_array(&ctx->types, array.type) ||
+        xr_xir_array_element(&ctx->types, array.type) != XR_XIR_U8)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "strict UTF-8 conversion requires Slice<u8>");
+    if (!source_cell_type(ctx, array.type, &cell) ||
+        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_NEW,cell,{array.id},{0},0,{0}}, operands) ||
+        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}}, operands+1) ||
+        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,{array.id},{0},0,{0}}, operands+2))
+        return false;
+    return source_recipe_group(ctx, (XrXirInstruction){XR_XIR_VIEW_NEW,slice,{0},{0},0,{0}}, operands,3,argument);
+}
 static bool source_from_utf8_call(SourceContext *ctx,AstNode *node,SourceValue *output) {
     CallExprNode *call=&node->as.call_expr;
     const XrNativeCallableDeclaration *native=xr_native_callable_by_id(1);
@@ -52,7 +76,7 @@ static bool source_from_utf8_call(SourceContext *ctx,AstNode *node,SourceValue *
     XrXirType slice;
     if (!source_intern_type(ctx,(XrXirTypeNode){XR_XIR_TYPE_SLICE,XR_XIR_U8,NULL,0,XR_XIR_UNIT,0,0,{0}},&slice)) return false;
     SourceValue argument;
-    if (!source_plan_expression(ctx,call->arguments[0],(SourceExpectedType){true,slice,false,false},&argument)) return false;
+    if (!source_from_utf8_argument(ctx,call->arguments[0],slice,&argument)) return false;
     if (argument.type!=slice) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"strict UTF-8 conversion requires Slice<u8>");
     uint32_t target=UINT32_MAX;
     for (uint32_t f=0;f<ctx->function_count;++f)

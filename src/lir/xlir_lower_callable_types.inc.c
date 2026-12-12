@@ -24,7 +24,11 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
     const XrXirTypeNode *result = xr_xir_type_node(c->source->types, node->result);
     if (result && result->kind == XR_XIR_TYPE_CALLABLE)
         return lower_unsupported(c, "owned callable result transport");
-    if (xr_xir_type_is_class(c->source->types, node->result))
+    bool class_pair = !throws && !(node->flags & XR_XIR_CALLABLE_C_ABI) &&
+        xr_xir_type_is_class(c->source->types, node->result) && node->parameter_count == 1 &&
+        node->parameters[0].mode == XR_PARAM_READ &&
+        xr_xir_type_is_class(c->source->types, node->parameters[0].type);
+    if (xr_xir_type_is_class(c->source->types, node->result) && !class_pair)
         return lower_unsupported(c, "class callable result transport");
     if (!lower_receive_type(c, node->result)) return false;
     bool c_abi = (node->flags & XR_XIR_CALLABLE_C_ABI) != 0;
@@ -41,16 +45,21 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
     for (uint32_t p = 0; p < node->parameter_count && good; ++p) {
         XrXirCallableParameter source = node->parameters[p];
         const XrXirTypeNode *parameter = xr_xir_type_node(c->source->types, source.type);
-        if (source.mode == XR_PARAM_REF || (parameter && parameter->kind == XR_XIR_TYPE_CALLABLE)) {
+        bool class_ref = source.mode == XR_PARAM_REF && !c_abi &&
+            xr_xir_type_is_class(c->source->types, xr_xir_cell_element(c->source->types, source.type));
+        bool integer_ref = source.mode == XR_PARAM_REF && !source.escaping && !c_abi && !throws &&
+            node->parameter_count == 1 && node->result == XR_XIR_I64 &&
+            xr_xir_cell_element(c->source->types, source.type) == XR_XIR_I64;
+        if ((source.mode == XR_PARAM_REF && !class_ref && !integer_ref) || (parameter && parameter->kind == XR_XIR_TYPE_CALLABLE)) {
             good = lower_unsupported(c, "nested or reference callable parameter transport");
             break;
         }
-        if (xr_xir_type_is_class(c->source->types, source.type)) {
+        if (xr_xir_type_is_class(c->source->types, source.type) && !class_pair) {
             good = lower_unsupported(c, "class callable parameter transport");
             break;
         }
         good = lower_receive_type(c, source.type);
-        parameters[p] = (XrLirCallableParameter){.type=lower_type(c, source.type),
+        parameters[p] = (XrLirCallableParameter){.type=integer_ref ? XR_LIR_I64_REF : lower_type(c, source.type),
             .array_element=lower_array_element(c, source.type), .mode=(XrParamMode)source.mode,
             .escaping=source.escaping != 0};
         bool nullable_array = xr_lir_nullable_array_element(c->module, parameters[p].type) != XR_LIR_TYPE_INVALID;
@@ -67,7 +76,8 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
     XrLirCallableType shape = {.parameters=parameters, .parameter_count=node->parameter_count,
         .result=result_type, .result_element=lower_array_element(c, node->result),
         .flags=(node->flags & XR_XIR_CALLABLE_NO_SUSPEND ? XR_LIR_CALLABLE_NO_SUSPEND : 0u) |
-            (c_abi ? XR_LIR_CALLABLE_C_ABI : 0u)};
+            (c_abi ? XR_LIR_CALLABLE_C_ABI : 0u) |
+            (!c_abi && (node->flags & XR_XIR_CALLABLE_SENDABLE) ? XR_LIR_CALLABLE_SENDABLE : 0u)};
     if (throws) {
         shape.throws = true;
         shape.error_type = lower_type(c, node->element);

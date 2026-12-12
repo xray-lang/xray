@@ -1,0 +1,25 @@
+import runtime
+
+fn slow() -> i64 {
+    Task.yieldNow()
+    return 19
+}
+fn work(value: i64) -> i64 {
+    const cb: sendable fn() -> i64 = fn() -> i64 {
+        Task.yieldNow()
+        return value
+    }
+    const named: sendable fn() -> i64 = slow
+    return cb() + named()
+}
+fn start() {
+    const t = go work(23)
+    print(await t)
+}
+fn run() {
+    start()
+    const before = runtime.liveBytes()
+    start()
+    print(runtime.liveBytes() == before)
+}
+run()

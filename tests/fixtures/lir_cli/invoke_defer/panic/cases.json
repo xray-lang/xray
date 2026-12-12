@@ -70,5 +70,57 @@
     "exit": 1,
     "stdout": "41\n",
     "stderr": "[Uncaught Panic] E0446: try! failed: Refusal.Failed(29)\n"
+  },
+  "state_atomic_return": {
+    "exit": 0,
+    "stdout": "37\nreleased\ntrue\n",
+    "stderr": ""
+  },
+  "state_atomic_panic": {
+    "exit": 1,
+    "stdout": "37\nleaf\nleaf cleanup\ncaller cleanup\n2\ntrue\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Refusal.Failed(29)\n"
+  },
+  "state_atomic_cancel": {
+    "exit": 0,
+    "stdout": "37\nreleased\n3\ntrue\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "state_atomic_mutable_refusal": {
+    "lowering_error": ":5:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+  },
+  "net_local_alias": {
+    "exit": 0,
+    "stdout": "connection cleanup\n73\nreleased\n41\ntrue\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "net_local_alias_cancel": {
+    "exit": 0,
+    "stdout": "41\nreleased\n3\ntrue\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "net_local_alias_panic": {
+    "exit": 1,
+    "stdout": "released\n41\n2\ntrue\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Refusal.Original(17)\n",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "net_consumed_alias_refusal": {
+    "lowering_error": ":9:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
   }
 }

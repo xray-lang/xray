@@ -1391,7 +1391,7 @@ def parse_def_metadata(
                 },
                 "blocking-text-result": {
                     "__makeTempDir": "(root: string): Path?",
-                    "__makeTempFile": "(root: string): string?",
+                    "__makeTempFile": "(root: string): Path?",
                     "__readlink": "(path: Path): string?",
                     "__realpath": "(path: Path): string?",
                 },

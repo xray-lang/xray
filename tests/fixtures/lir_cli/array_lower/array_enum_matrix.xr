@@ -1,0 +1,12 @@
+enum Rows { Empty, Grid { items: Array<Array<i64>> } }
+fn inspect(v: Rows) {
+    match (v) {
+        Rows.Empty => print(0),
+        Rows.Grid { items } => print(42),
+    }
+}
+fn check() {
+    const grid: Array<Array<i64>> = [[1, 2], []]
+    inspect(Rows.Grid { items: grid })
+}
+check()

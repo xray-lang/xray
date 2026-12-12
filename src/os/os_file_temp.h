@@ -45,7 +45,7 @@ XR_FUNC XrOsFileTempMode xr_os_io_temp_mode(bool directory);
  * COMMIT_ON_CREATE requires complete receiving admission in prepare. A true
  * outcome has committed at exclusive creation and needs only infallible
  * result transfer. No callback, cancellation or new-object cleanup follows
- * successful creation in this mode. The local parent descriptor is retired.
+ * successful creation in this mode. Any local child and parent descriptors are retired.
  * Root path resolution is an observation, not a namespace transaction. */
 XR_FUNC XrOsIoStatus xr_os_io_temp_directory(const XrOsFileTempRequest *request,
     XrOsFileTempOwner *owner,bool *created);

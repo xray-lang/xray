@@ -11,6 +11,7 @@
 #include "xnative_host_io.h"
 #include "xnative_host_nullable.h"
 #include "xnative_array_backing.h"
+#include "xnative_status.h"
 #include "xnative_task_record.h"
 #include "xnative_values.h"
 #include "xray_native_pipe.h"
@@ -43,19 +44,6 @@ typedef struct XrtHostPipeTransfer {
     atomic_bool revoked, notified;
     bool cancelling;
 } XrtHostPipeTransfer;
-
-/* Tokens do not recycle even across roots, so a late close cannot identify
- * an unrelated pipe when the operating system reuses one of its handles. */
-static atomic_uint_fast64_t pipe_sequence;
-
-static int64_t pipe_reserve_tokens(void) {
-    uint_fast64_t count = atomic_load_explicit(&pipe_sequence, memory_order_relaxed);
-    while (count <= INT64_MAX - 2) {
-        if (atomic_compare_exchange_weak_explicit(&pipe_sequence, &count, count + 2,
-                memory_order_relaxed, memory_order_relaxed)) return (int64_t)count + 1;
-    }
-    return 0;
-}
 
 static void pipe_link(XrtHostPipes *pipes, XrtHostPipe *pipe) {
     xr_lock_acquire(&pipes->lock);
@@ -168,7 +156,7 @@ XR_FUNC XrtHostPipeOpenResult xrt_host_pipe_open(uint32_t source) {
     void *memory = NULL;
     XrOsIoStatus status = policy.alloc(policy.context, sizeof(XrtHostPipe), &memory);
     if (status != XR_OS_IO_OK) return (XrtHostPipeOpenResult){.host=status,.source=source};
-    int64_t token = pipe_reserve_tokens();
+    int64_t token = xrt_host_token_reserve(2);
     if (!token) {
         policy.free(policy.context, memory);
         return (XrtHostPipeOpenResult){.host=XR_OS_IO_OVERFLOW,.source=source};
@@ -208,6 +196,55 @@ XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, ui
     *read_token = result.read_token;
     *write_token = result.write_token;
     return true;
+}
+
+enum { PIPE_OPEN_MANAGED = 1, PIPE_OPEN_HOST, PIPE_OPEN_TASK_CANCELLED };
+
+XRAY_API uint64_t xrt_native_pipe_open_checked(int64_t *read_token, int64_t *write_token,
+    bool *opened, uint32_t source) {
+    XR_CHECK(read_token && write_token && read_token != write_token && opened,
+        "checked pipe open has distinct, verified output fields");
+    XrtHostPipeOpenResult result = xrt_host_pipe_open(source);
+    if (result.cancelled.kind == XRT_TASK_CANCELLED)
+        return ((uint64_t)result.cancelled.source_id << 32) | PIPE_OPEN_TASK_CANCELLED;
+    if (result.managed != XRT_MANAGED_OK)
+        return ((uint64_t)result.source << 32) | ((uint32_t)result.managed << 8) | PIPE_OPEN_MANAGED;
+    if (result.host != XR_OS_IO_OK)
+        return ((uint64_t)result.source << 32) | ((uint32_t)result.host << 8) | PIPE_OPEN_HOST;
+    *opened = result.read_token != 0;
+    if (*opened) {
+        *read_token = result.read_token;
+        *write_token = result.write_token;
+    }
+    return 0;
+}
+
+_Noreturn XRAY_API void xrt_native_pipe_open_failure(uint64_t failure) {
+    uint32_t source = (uint32_t)(failure >> 32), code = (uint32_t)failure >> 8;
+    XrtHostPipeOpenResult result = {.source=source};
+    switch (failure & 255u) {
+    case PIPE_OPEN_MANAGED:
+        XR_CHECK(code && code <= XRT_MANAGED_DUPLICATE_KEY, "checked pipe allocation failed");
+        result.managed = (XrtManagedStatus)code;
+        break;
+    case PIPE_OPEN_HOST:
+        XR_CHECK(code && code <= XR_OS_IO_CLOCK_FAILURE, "checked host pipe open failed");
+        result.host = (XrOsIoStatus)code;
+        break;
+    case PIPE_OPEN_TASK_CANCELLED: {
+        /* The first request fixes the scope for this task. Ordinary cleanup
+         * masks delivery and does not replace that request. */
+        XrtTask *task = xrt_task_current(xrt_execution_tasks());
+        XR_CHECK(!code && task && task->cancel_delivered, "pipe open delivered its task cancellation");
+        result.cancelled = (XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=source,
+            .cancel_scope=task->cancel_scope};
+        break;
+    }
+    default:
+        XR_CHECK(false, "checked pipe failure has a producer");
+    }
+    xrt_host_pipe_open_raise(&result);
+    XR_UNREACHABLE();
 }
 
 static XrOsIoStatus pipe_close_endpoint(XrtHostPipes *pipes, XrtBillingOwner *billing,
@@ -254,7 +291,7 @@ XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source) {
     return closed;
 }
 
-XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token, uint32_t source) {
+static XrOsIoStatus exec_pipe_close(int64_t read_token, int64_t write_token, uint32_t source, bool *closed) {
     XrtValueRoot *root = xrt_execution_resource_root(source);
     XrtBillingOwner *billing = NULL;
     XrtHostPipes *pipes = xrt_native_values_pipes(root, &billing);
@@ -265,9 +302,43 @@ XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token
     XrOsIoStatus write_status = write_token == -1 ? XR_OS_IO_OK :
         pipe_close_endpoint(pipes, billing, write_token, &write_end, &write_closed);
     /* A fault in the first end must not prevent retiring the second. */
-    XrOsIoStatus failure = read_status == XR_OS_IO_OK ? write_status : read_status;
+    *closed = read_closed && write_closed;
+    return read_status == XR_OS_IO_OK ? write_status : read_status;
+}
+
+XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token, uint32_t source) {
+    bool closed = false;
+    XrOsIoStatus failure = exec_pipe_close(read_token, write_token, source, &closed);
     if (failure != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(failure), source);
-    return read_closed && write_closed;
+    return closed;
+}
+
+XRAY_API bool xrt_native_exec_pipe_close_write(int64_t write_token, uint32_t source) {
+    bool closed = false;
+    return exec_pipe_close(-1, write_token, source, &closed) == XR_OS_IO_OK && closed;
+}
+
+typedef struct ExecPipeOpen {
+    int64_t *read_token, *write_token;
+    bool *opened;
+    uint32_t source;
+} ExecPipeOpen;
+
+static void exec_pipe_open(void *context) {
+    ExecPipeOpen *open = context;
+    *open->opened = xrt_native_pipe_open(open->read_token, open->write_token, open->source);
+}
+
+XRAY_API uint64_t xrt_native_exec_pipe_open_checked(int64_t *read_token, int64_t *write_token,
+    bool *opened, uint32_t source) {
+    ExecPipeOpen open = {read_token, write_token, opened, source};
+    return xrt_native_pipe_call_checked(exec_pipe_open, &open, source) ? 0 : 1;
+}
+
+XRAY_API void xrt_native_exec_pipe_cleanup_close(int64_t read_token, int64_t write_token, uint32_t source) {
+    bool closed = false;
+    XrOsIoStatus failure = exec_pipe_close(read_token, write_token, source, &closed);
+    if (failure != XR_OS_IO_OK) xrt_execution_pipe_cleanup_failure(xrt_host_io_failure(failure), source);
 }
 
 static void pipe_transfer_release(void *context) {
@@ -503,6 +574,51 @@ XRAY_API void xrt_native_pipe_read_finish(XrtPipeWait *output, const XrtNativeFi
     if (host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(host), source);
     if (status == XRT_MANAGED_OK) status = xrt_host_nullable_publish(&places, present);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
+typedef struct XrtPipeReadStart {
+    XrtPipeWait *wait;
+    int64_t token, length;
+    XrtTaskResult dependency;
+    uint32_t source;
+} XrtPipeReadStart;
+
+static void pipe_read_begin_turn(void *context) {
+    const XrtPipeReadStart *read = context;
+    xrt_native_task_check_result(read->dependency, read->source);
+    xrt_native_task_checkpoint(read->source);
+    const XrtManagedStatus status = xrt_native_pipe_read_begin(read->wait, read->token, read->length, read->source);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, read->source);
+}
+
+XRAY_API bool xrt_native_pipe_read_begin_checked(XrtPipeWait *wait, int64_t token, int64_t length,
+    XrtTaskResult dependency, uint32_t source) {
+    if (token < 0 || length < 0) return true;
+    XrtPipeReadStart read = {wait, token, length, dependency, source};
+    return xrt_native_pipe_call_checked(pipe_read_begin_turn, &read, source);
+}
+
+typedef struct XrtPipeReadFinish {
+    XrtPipeWait *wait;
+    const XrtNativeFileResult *result;
+    size_t owner_offset;
+    uint32_t source;
+} XrtPipeReadFinish;
+
+static void pipe_read_finish_turn(void *context) {
+    const XrtPipeReadFinish *read = context;
+    xrt_native_pipe_read_finish(read->wait, read->result, read->owner_offset, read->source);
+}
+
+XRAY_API bool xrt_native_pipe_read_finish_checked(XrtPipeWait *wait, const XrtNativeFileResult *result,
+    size_t owner_offset, uint32_t source) {
+    XrtPipeReadFinish read = {wait, result, owner_offset, source};
+    return xrt_native_pipe_call_checked(pipe_read_finish_turn, &read, source);
+}
+
+XRAY_API void xrt_native_pipe_managed_pending(XrtManagedStatus status, uint32_t source) {
+    XR_CHECK(status != XRT_MANAGED_OK, "Pipe cleanup carries a failed staging status");
+    xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(status), source);
 }
 
 XRAY_API int64_t xrt_native_pipe_write_finish(XrtPipeWait *output, uint32_t source) {

@@ -210,7 +210,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:36:61: error: E0326: Map literal values have different types: string and i64"
+        "first_diagnostic": "demos/06-networking/http_server.xr:23:5: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
       }
     },
     {
@@ -321,13 +321,9 @@
       "id": "stdlib/cluster/cluster.xr",
       "path": "stdlib/cluster/cluster.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/cluster/cluster.xr:1528:27: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "stdlib/compress/compress.xr",
@@ -381,25 +377,17 @@
       "id": "stdlib/http/http.xr",
       "path": "stdlib/http/http.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "stdlib/http2/http2.xr",
       "path": "stdlib/http2/http2.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "stdlib/io/io.xr",
@@ -437,13 +425,9 @@
       "id": "stdlib/net/net.xr",
       "path": "stdlib/net/net.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "stdlib/os/os.xr",
@@ -577,13 +561,9 @@
       "id": "stdlib/ws/ws.xr",
       "path": "stdlib/ws/ws.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "stdlib/xml/xml.xr",
@@ -882,44 +862,32 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:36:61: error: E0326: Map literal values have different types: string and i64"
+        "first_diagnostic": "demos/06-networking/http_server.xr:23:5: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
       }
     },
     {
       "id": "native:stdlib/cluster/cluster.xr",
       "path": "stdlib/cluster/cluster.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/cluster/cluster.xr:1528:27: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "native:stdlib/http/http.xr",
       "path": "stdlib/http/http.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "native:stdlib/http2/http2.xr",
       "path": "stdlib/http2/http2.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "native:stdlib/io/io.xr",
@@ -941,13 +909,9 @@
       "id": "native:stdlib/net/net.xr",
       "path": "stdlib/net/net.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "native:stdlib/runtime/runtime.xr",
@@ -985,13 +949,9 @@
       "id": "native:stdlib/ws/ws.xr",
       "path": "stdlib/ws/ws.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:342:12: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/one.txt"
     },
     {
       "id": "native:stdlib/xml/xml.xr",

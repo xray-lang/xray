@@ -55,18 +55,24 @@ static XrLirExternKind lower_math_external_kind(uint32_t id) {
     }
 }
 
-static bool lower_math_external_body(Lower *c, XrLirFunction function, XrLirExternKind kind) {
+static bool lower_math_declare_external(Lower *c, XrLirExternKind kind) {
+    XrLirFunction *target = &c->math_externals[kind];
+    if (target->id) return true;
     XrLirMathExternal shape = xr_lir_math_external(kind);
     const XrLirType types[] = {shape.parameter_type, shape.parameter_type};
-    XrLirFunction target = {0};
-    XrLirBlock entry = {0};
-    XrLirValue arguments[2] = {{0}}, result = {0};
     XrLirFunctionSpec spec = {.name=shape.name, .name_length=strlen(shape.name),
         .parameters=shape.parameter_count ? types : NULL,
         .parameter_count=shape.parameter_count, .result=shape.result_type,
         .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=kind};
-    if (!lower_build(c, xr_lir_declare_function(c->module, &spec, &target)) ||
-        !lower_build(c, xr_lir_define_function(c->module, function)) ||
+    return lower_build(c, xr_lir_declare_function(c->module, &spec, target));
+}
+
+static bool lower_math_external_body(Lower *c, XrLirFunction function, XrLirExternKind kind) {
+    XrLirMathExternal shape = xr_lir_math_external(kind);
+    XrLirFunction target = c->math_externals[kind];
+    XrLirBlock entry = {0};
+    XrLirValue arguments[2] = {{0}}, result = {0};
+    if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
         !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &entry)) ||
         !lower_build(c, xr_lir_set_entry(c->module, function, entry))) return false;
     for (uint32_t p = 0; p < shape.parameter_count; ++p)

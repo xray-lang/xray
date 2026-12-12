@@ -5,8 +5,9 @@ import json
 
 def gate_tests(content, system, machine, execution64):
     groups = json.loads(content)
+    required = {"common", "execution64", "native", "temporary_directory_hosts", "windows"}
     if (not isinstance(groups, dict)
-            or set(groups) != {"common", "execution64", "native", "temporary_directory_hosts", "windows"}
+            or set(groups) not in (required, required | {"posix"})
             or any(not isinstance(group, list) for group in groups.values())):
         raise ValueError("Invalid current gate inventory")
     names = [name for group in groups.values() for name in group]
@@ -23,6 +24,8 @@ def gate_tests(content, system, machine, execution64):
         selected.extend(groups["temporary_directory_hosts"])
     if system == "windows":
         selected.extend(groups["windows"])
+    if system in {"linux", "macos"}:
+        selected.extend(groups.get("posix", ()))
     return selected
 
 

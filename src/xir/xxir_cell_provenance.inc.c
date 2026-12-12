@@ -729,6 +729,8 @@ static bool cell_proof_edge_row(CellProofBuild *build,uint32_t f,uint32_t i,
     if (op->op == XR_XIR_CELL_PROJECT && !cell_proof_project_identity(build,f,op->args[0])) return false;
     if (cell && (op->op == XR_XIR_CELL_NEW || op->op==XR_XIR_CELL_NEW_TAKE)) {
         if (!cell_proof_seed(build,result,XR_XIR_CELL_ORIGIN_OWNED)) return false;
+    } else if (cell && op->op == XR_XIR_PROTECTED_SLOT_REF) {
+        if (!cell_proof_seed(build, result, XR_XIR_CELL_ORIGIN_SCOPED)) return false;
     } else if (cell && op->op == XR_XIR_CELL_PROJECT) {
         if (!cell_proof_seed(build,result,XR_XIR_CELL_ORIGIN_SCOPED) ||
             !cell_proof_edge(build,begin+op->args[0],result,false)) return false;

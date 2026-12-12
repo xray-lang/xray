@@ -1421,7 +1421,7 @@ static void assertion_declaration_and_scope_sources(const char *programs) {
         xr_lir_lowered_free(&output);
     }
 }
-static void guarded_unit_admission(const char *programs, const char *fixture) {
+static void guarded_callback_admission(const char *programs, const char *fixture) {
     char *text = read_file(programs, fixture, "xr");
     XrLirLowered lowered = lower_checked_text(text);
     xr_free(text);
@@ -1432,7 +1432,7 @@ static void guarded_unit_admission(const char *programs, const char *fixture) {
         for (uint32_t b = 0; b < function->block_count; ++b)
             for (uint32_t i = 0; i < function->blocks[b].instruction_count; ++i) {
                 XrLirInstructionView *candidate = &function->blocks[b].instructions[i].view;
-                if (candidate->op == XR_LIR_GUARDED_UNIT_CALL) {
+                if (xr_lir_guarded_call(candidate->op)) {
                     CHECK(!guard);
                     guard = candidate;
                     caller = f + 1;
@@ -1441,6 +1441,13 @@ static void guarded_unit_admission(const char *programs, const char *fixture) {
     }
     CHECK(guard && guard->callee != caller);
     uint32_t original = guard->callee;
+    XrLirInstructionView *release = &lowered.module->functions[original - 1].blocks[0].instructions[0].view;
+    XrLirOp expected = release->op;
+    CHECK(expected == XR_LIR_CLEANUP_CLASS_READ_RELEASE || expected == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR);
+    release->op = expected == XR_LIR_CLEANUP_CLASS_READ_RELEASE ?
+        XR_LIR_CLEANUP_CLASS_BOOL_CLEAR : XR_LIR_CLEANUP_CLASS_READ_RELEASE;
+    CHECK(xr_lir_verify(lowered.module, NULL) == XR_LIR_VERIFY_ERROR);
+    release->op = expected;
     guard->callee = caller;
     CHECK(xr_lir_verify(lowered.module, NULL) == XR_LIR_VERIFY_ERROR);
     guard->callee = original;
@@ -1462,7 +1469,9 @@ static void guarded_unit_admission(const char *programs, const char *fixture) {
         for (size_t pc = 0; code && pc < function->code_count; ++pc) {
             uint32_t word = function->code[pc], index = word >> 16;
             if (xr_rbc_word_op(word) != XR_RBC_VALUE_ACCESS || index >= code->access_count ||
-                code->accesses[index].operation != XR_RBC_VALUE_GUARDED_UNIT_CALL) continue;
+                (code->accesses[index].operation != XR_RBC_VALUE_GUARDED_UNIT_CALL &&
+                 code->accesses[index].operation != XR_RBC_VALUE_GUARDED_I64_CALL &&
+                 code->accesses[index].operation != XR_RBC_VALUE_GUARDED_I64_READ_CALL)) continue;
             CHECK(!tested && xr_rbc_value_instruction_valid(module, function, pc));
             XrRbcValueAccess *accesses = xr_malloc(code->access_count * sizeof(*accesses));
             CHECK(accesses);
@@ -1476,6 +1485,18 @@ static void guarded_unit_admission(const char *programs, const char *fixture) {
             codes[f] = &candidate;
             view.code_lease.owner = &owner;
             CHECK(xr_rbc_value_instruction_valid(&view, function, pc));
+            if (accesses[index].operation != XR_RBC_VALUE_GUARDED_UNIT_CALL) {
+                accesses[index].operation = expected == XR_LIR_CLEANUP_CLASS_READ_RELEASE ?
+                    XR_RBC_VALUE_GUARDED_I64_CALL : XR_RBC_VALUE_GUARDED_I64_READ_CALL;
+                CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
+                accesses[index] = code->accesses[index];
+                accesses[index].window = UINT32_MAX;
+                CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
+                accesses[index] = code->accesses[index];
+                accesses[index].result = accesses[index].other;
+                CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
+                accesses[index] = code->accesses[index];
+            }
             accesses[index].first = UINT32_MAX;
             CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
             accesses[index] = code->accesses[index];
@@ -1890,7 +1911,7 @@ static void cold_task_scope(void) {
             if (f->instructions[block->first].op != XR_XIR_SCOPE_BEGIN) continue;
             ++scopes;
             XrLirScopePlan plan = {0};
-            CHECK(!xr_lir_scope_plan(module, f, b, &plan));
+            CHECK(!xr_lir_scope_plan(module,f,b,NULL,NULL,&plan));
             CHECK(plan.member_count == 2 && plan.frontier == block->frontier);
             const XrXirInstruction *join = &f->instructions[f->blocks[plan.join_block].first];
             CHECK(join->op == XR_XIR_SCOPE_JOIN && join->args[0] == plan.group);
@@ -2008,8 +2029,10 @@ int main(int argc, char **argv) {
     callable_source();
     throwing_callable_source();
     assertion_declaration_and_scope_sources(argv[1]);
-    guarded_unit_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/resource_failure");
-    guarded_unit_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/wait_release");
+    guarded_callback_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/read_claim");
+    guarded_callback_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/scalar_read_callback");
+    guarded_callback_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/resource_failure");
+    guarded_callback_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/wait_release");
     class_layout_sources();
     class_method_local_control();
     class_method_evaluation_control();

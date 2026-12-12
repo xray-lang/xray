@@ -4,6 +4,7 @@
   "early_exit": {"exit": 0, "stdout": "take 0\nafter 0\ntake 1\nafter 1\nafter 0\nafter 1\nafter 2\nafter 3\n4\nafter 0\nafter 1\nafter 2\nafter 3\nafter 4\nafter 5\nafter 6\nafter 7\nafter 8\nafter 9\nfinished\n-1\n", "stderr": ""},
   "exhausted": {"exit": 1, "stdout": "7\nfalse\n", "stderr": "[Uncaught Panic] E0432: Iterator.next() on an exhausted iterator: every next() must follow a hasNext() that returned true\n"},
   "lazy_order": {"exit": 0, "stdout": "created\nstart\nproduce 0\ntrue\ntrue\n0\nproduce 1\n10\nend\nfalse\nfalse\n", "stderr": ""},
+  "module_slice_storage": {"exit": 0, "stdout": "20\ntrue\n50\n", "stderr": ""},
   "nth_cached": {"exit": 0, "stdout": "yield 0\ntrue\nyield 1\nyield 2\n20\nyield 3\n30\nyield 4\n40\nfalse\n", "stderr": ""},
   "nth_exhausted": {"exit": 1, "stdout": "1\n2\n", "stderr": "[Uncaught Panic] E0432: Iterator.nth(index) ran past the end: the iterator was exhausted before reaching index\n"},
   "nth_negative": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0430: Iterator.nth index must be non-negative\n"},

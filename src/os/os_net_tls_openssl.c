@@ -9,6 +9,10 @@
 #include "base/xmalloc.h"
 #include "base/xio_policy.inc.h"
 #include <limits.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "crypt32.lib")
+#pragma comment(lib, "user32.lib")
+#endif
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <openssl/sslerr.h>
@@ -434,6 +438,12 @@ static XrOsTlsStatus tls_complete(XrOsTlsClient *client, XrOsTlsStatus status, s
     client->count = count;
     if (status == XR_OS_TLS_CONNECTED) client->verified = true;
     if (status == XR_OS_TLS_EOF) client->peer_closed = true;
+#ifdef XR_OS_WINDOWS
+    /* With unread peer handshake bytes, closesocket can reset the connection
+     * before the peer receives OpenSSL's fatal verification alert. */
+    if (status == XR_OS_TLS_VERIFY && client->socket != XR_INVALID_SOCKET)
+        (void)shutdown(client->socket, XR_SHUT_WR);
+#endif
     if (status != XR_OS_TLS_CONNECTED && status != XR_OS_TLS_READ &&
             status != XR_OS_TLS_WRITTEN && status != XR_OS_TLS_EOF)
         tls_transport_retire(client);
@@ -575,7 +585,10 @@ XR_FUNC XrOsTlsStatus xr_os_tls_client_step(XrOsTlsClient *client) {
     default: status = XR_OS_TLS_INVALID; break;
     }
     ERR_clear_error();
-    if (client->deadline_ms <= xr_time_monotonic_ms()) return tls_complete(client, XR_OS_TLS_TIMEOUT, 0);
+    /* SSL_write_ex may have accepted the record before returning. Preserve
+     * that count even when the caller cannot start another record on time. */
+    if (status != XR_OS_TLS_WRITTEN && client->deadline_ms <= xr_time_monotonic_ms())
+        return tls_complete(client, XR_OS_TLS_TIMEOUT, 0);
     if (status == XR_OS_TLS_WANT_READ || status == XR_OS_TLS_WANT_WRITE) {
         client->status = status;
         return status;

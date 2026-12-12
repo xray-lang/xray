@@ -17,6 +17,15 @@ typedef struct XrtHostLinkResult {
     bool present;
 } XrtHostLinkResult;
 
+static inline bool xrt_host_link_fault(XrOsIoStatus status, bool follow) {
+#if defined(XR_OS_WINDOWS)
+    if (follow) return status != XR_OS_IO_OK && status != XR_OS_IO_UNSUPPORTED;
+#else
+    (void)follow;
+#endif
+    return status == XR_OS_IO_OUT_OF_MEMORY || status == XR_OS_IO_MEMORY_LIMIT;
+}
+
 /* One path query publishes its textual answer as one owned String in the
  * validated non-null branch, or leaves the validated empty optional when the
  * host has no answer (a missing path, a leaf that is not a link, or a platform

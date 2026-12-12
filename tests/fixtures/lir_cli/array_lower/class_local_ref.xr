@@ -1,0 +1,29 @@
+final class Connection {
+    sequence: i64
+    init(sequence: i64) { this.sequence = sequence }
+}
+
+fn replace(conn: ref Connection, next: i64) {
+    conn = Connection(next)
+}
+
+fn forward(conn: ref Connection, next: i64) {
+    replace(ref conn, next)
+}
+
+fn serveLocal(first: i64) {
+    var local = Connection(first)
+    const original = local
+    for (var i = 0; i < 3; i += 1) {
+        if (i == 1) {
+            forward(ref local, first + i)
+        } else {
+            replace(ref local, first + i)
+        }
+    }
+    print(local.sequence)
+    print(original.sequence)
+}
+
+serveLocal(10)
+serveLocal(20)

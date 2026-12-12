@@ -26,6 +26,9 @@ XR_FUNC XrtManagedStatus xrt_place_replacement_begin(XrtPlace, XrtManagedFrame *
 XR_FUNC XrtManagedStatus xrt_place_replacement_publish(XrtPlaceReplacement *);
 XR_FUNC XrtManagedStatus xrt_place_replacement_end(XrtPlaceReplacement *);
 
+/* Reject an expired or foreign class binding before touching its slot guard. */
+XR_FUNC XrtManagedStatus xrt_scoped_frame_slot_access(void *, XrtPlaceAction);
+
 /* A private synchronous move between two nullable slots in one frame.
  * Begin resolves and locks both owner fields. End writes the already verified
  * presence byte along with the owner, or leaves both values alone if tag is

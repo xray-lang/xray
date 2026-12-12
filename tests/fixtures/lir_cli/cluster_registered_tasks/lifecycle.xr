@@ -1,0 +1,69 @@
+import "std/cluster/_task_watch" as observations
+import time
+var directory = observations.Directory()
+enum Fault { Failed }
+fn runWorker(release: Receiver<i64>, mode: i64, entered: Atomic<bool>) throws(Fault) -> i64 {
+    entered.store(true)
+    release.recv()
+    if (mode == 1) { throw Fault.Failed }
+    if (mode == 2) { assert(false, "task failed") }
+    return 42
+}
+fn runCase(mode: i64) {
+    const (release, input) = Channel<i64>(1)
+    const entered = Atomic<bool>(false)
+    var task = go runWorker(input, mode, entered)
+    while (!entered.load()) { time.sleep(1) }
+    assert(directory.activate(7))
+    assert(directory.register(7, "worker", task))
+    assert(!directory.register(7, "worker", task))
+    const watch = directory.lookup(7, "worker")!
+    assert(watch.isLive())
+    if (mode == 3) { task.cancel() } else { release.send(1) }
+    assert(task.awaitResult().ordinal == mode)
+    release.close()
+    assert(!watch.isLive())
+    print(observations.exitReason(watch.state.load()))
+    assert(!directory.register(7, "finished", task))
+    assert(directory.lookup(7, "worker") == null)
+    directory.retire(7)
+    assert(directory.activate(8))
+    directory.retire(8)
+}
+runCase(0)
+runCase(1)
+runCase(2)
+runCase(3)
+
+fn checkGenerations() {
+    assert(directory.activate(91))
+    const entered = Atomic<bool>(false)
+    const (oldRelease, oldInput) = Channel<i64>(1)
+    const (newRelease, newInput) = Channel<i64>(1)
+    var old = go runWorker(oldInput, 0, entered)
+    var replacement = go runWorker(newInput, 1, entered)
+    assert(directory.register(91, "name", old))
+    const first = directory.lookup(91, "name")!
+    oldRelease.send(1)
+    old.awaitResult()
+    assert(directory.register(91, "name", replacement))
+    const second = directory.lookup(91, "name")!
+    assert(observations.exitReason(first.state.load()) == "normal")
+    assert(second.isLive())
+    directory.retire(91)
+    assert(!second.isLive())
+    assert(directory.activate(92))
+    assert(directory.lookup(92, "name") == null)
+    assert(directory.register(92, "name", replacement))
+    const third = directory.lookup(92, "name")!
+    newRelease.send(1)
+    replacement.awaitResult()
+    assert(!third.isLive())
+    assert(observations.exitReason(third.state.load()) == "error")
+    assert(directory.lookup(92, "name") == null)
+    directory.retire(92)
+    oldRelease.close()
+    newRelease.close()
+    print("restart and reuse")
+}
+checkGenerations()

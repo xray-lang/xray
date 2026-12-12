@@ -1,0 +1,12 @@
+import { CountdownLatch } from sync
+
+const done = CountdownLatch(1)
+const total = Atomic<i64>(7)
+
+go fn(delta: i64) {
+    total.fetchAdd(delta)
+    done.done()
+}(5)
+
+done.wait()
+print(total.load())

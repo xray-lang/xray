@@ -73,6 +73,9 @@ typedef struct XrtExecutionBinding {
     const struct XrtExecutionBinding *previous;
     jmp_buf *target;
     XrtExecutionFailure *failure;
+    /* A pending cause borrows the failure slot only after filling it. A host's
+     * untouched output otherwise need not contain any initialized fields. */
+    volatile bool *pipe_pending;
     XrtValueRoot *strings;
     const XrtHostExecutionControl *host_control;
     XrtTempFailure *temp;
@@ -262,8 +265,9 @@ XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *loan, struct XrtMana
     XR_CHECK(loan && loan->tasks && run && caught && failure && !current_execution,
         "a substitute binds the execution only while it has the lease");
     jmp_buf target;
+    volatile bool pipe_pending = false;
     const XrtExecutionBinding binding = {.worker_state=xrt_native_values_worker_state(loan->values),
-        .map=loan->map,.target=&target,.failure=failure,.strings=loan->values,
+        .map=loan->map,.target=&target,.failure=failure,.pipe_pending=&pipe_pending,.strings=loan->values,
         .host_control=loan->host_control,.temp=loan->temp,.tasks=loan->tasks};
     const XrtStdoutBinding previous_stdout = xrt_stdout_get_guard();
     const XrtValueBinding previous_values = xrt_value_root_bind((XrtValueBinding){.root=loan->values,
@@ -296,8 +300,9 @@ XR_FUNC bool xrt_execution_atomic_step(XrtValueRoot *values, XrtBillingOwner *bi
         return false;
     }
     jmp_buf target;
+    volatile bool pipe_pending = false;
     const XrtExecutionBinding binding = {.map=*map,.target=&target,.failure=failure,.strings=values,
-        .previous=current_execution};
+        .pipe_pending=&pipe_pending,.previous=current_execution};
     XrtValueBinding previous = xrt_value_root_bind((XrtValueBinding){.root=values,.sources=map->count});
     XrtScheduler *tasks = binding.previous ? binding.previous->tasks : NULL;
     const uint32_t depth = landing_depth(tasks);
@@ -322,9 +327,11 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
         return true;
     }
     jmp_buf target;
+    volatile bool pipe_pending = false;
     XrtExecutionBinding step = *current_execution;
     step.previous = current_execution;
     step.failure = failure;
+    step.pipe_pending = &pipe_pending;
     step.target = &target;
     XrtValueBinding previous_values = {0};
     if (values) {
@@ -373,9 +380,11 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
         return;
     }
     jmp_buf target;
+    volatile bool pipe_pending = false;
     XrtExecutionBinding loop = *current_execution;
     loop.previous = current_execution;
     loop.failure = failure;
+    loop.pipe_pending = &pipe_pending;
     loop.target = &target;
     XrtScheduler *tasks = loop.tasks;
     /* The failure handler can still be unwinding a different task. Restore
@@ -397,13 +406,92 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
     if (mask) *mask = previous_mask;
 }
 
+static void execution_cleanup_pair(XrtExecutionFailure *original, XrtExecutionFailure *cleanup) {
+    XR_CHECK(original->kind != XRT_FAILURE_CLEANUP_DOUBLE && cleanup->kind != XRT_FAILURE_CLEANUP_DOUBLE &&
+        original != cleanup,
+        "a double fault takes two owned leaf failures");
+    original->original_kind = original->kind;
+    original->kind = XRT_FAILURE_CLEANUP_DOUBLE;
+    original->cleanup.kind = cleanup->kind;
+    original->cleanup.detail = cleanup->detail;
+    original->cleanup.temp_source = cleanup->temp_source;
+    *cleanup = (XrtExecutionFailure){0};
+}
+
+static XR_NORET void execution_publish_failure(const XrtExecutionBinding *binding, XrtExecutionFailure failure) {
+    XrtExecutionFailure *slot = binding->failure;
+    if (*binding->pipe_pending) {
+        *binding->pipe_pending = false;
+        if (failure.kind == XRT_FAILURE_CLEANUP_DOUBLE) {
+            xrt_execution_failure_drop(slot);
+            *slot = failure;
+        } else execution_cleanup_pair(slot, &failure);
+    } else *slot = failure;
+    XRT_LONGJMP(*binding->target);
+}
+
 XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned) {
     const XrtExecutionBinding *binding = current_execution;
     XR_CHECK(binding && binding->target && owned && owned != binding->failure,
         "Rethrow transfers an owned failure into the active execution");
-    *binding->failure = *owned;
+    XrtExecutionFailure failure = *owned;
     *owned = (XrtExecutionFailure){0};
-    XRT_LONGJMP(*binding->target);
+    execution_publish_failure(binding, failure);
+}
+
+XR_FUNC XR_NORET void xrt_execution_cleanup_rethrow_take(XrtExecutionFailure *original,
+    XrtExecutionFailure *cleanup) {
+    execution_cleanup_pair(original, cleanup);
+    xrt_execution_rethrow_take(original);
+}
+
+XRAY_API bool xrt_native_pipe_call_checked(XrtSynchronousRoot wrapper, void *context, uint32_t source) {
+    const XrtExecutionBinding *owner = current_execution;
+    XR_CHECK(owner && owner->target && wrapper && source <= owner->map.count && !*owner->pipe_pending,
+        "a checked Pipe wrapper belongs to one synchronous caller");
+    const XrtExecutionFrameBoundary caller = xrt_execution_frame_boundary(xrt_value_root_current(source));
+    XrtExecutionFailure failure = {0};
+    bool completed = xrt_execution_task_guard(wrapper, context, &failure);
+    xrt_execution_finish_frames(caller, completed);
+    if (!completed) {
+        if (xrt_execution_failure_is_fatal(&failure)) xrt_execution_rethrow_take(&failure);
+        *owner->failure = failure;
+        *owner->pipe_pending = true;
+    }
+    return completed;
+}
+
+XR_FUNC bool xrt_execution_take_pipe_failure(XrtExecutionFailure *empty) {
+    const XrtExecutionBinding *binding = current_execution;
+    if (!binding || !binding->target || !*binding->pipe_pending) return false;
+    XR_CHECK(empty && !empty->kind, "moving a Pipe failure needs an empty destination");
+    *empty = *binding->failure;
+    *binding->failure = (XrtExecutionFailure){0};
+    *binding->pipe_pending = false;
+    return true;
+}
+
+XRAY_API_NORET void xrt_native_pipe_call_failure(uint64_t witness) {
+    XrtExecutionFailure failure = {0};
+    XR_CHECK(witness == 1 && xrt_execution_take_pipe_failure(&failure),
+        "only the verified cleanup edge can finish its Pipe failure");
+    xrt_execution_rethrow_take(&failure);
+}
+
+XR_FUNC void xrt_execution_pipe_cleanup_failure(XrXirValueStatus status, uint32_t source) {
+    const XrtExecutionBinding *binding = current_execution;
+    XR_CHECK(binding && binding->target && status != XR_XIR_VALUE_OK && source <= binding->map.count,
+        "a Pipe close failure belongs to its active cleanup and source");
+    if (*binding->pipe_pending) xrt_value_failure(status, source);
+    *binding->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
+        .detail.value={.status=status,.source_id=source}};
+    *binding->pipe_pending = true;
+}
+
+XRAY_API void xrt_native_exec_pipe_cleanup_finish(void) {
+    const XrtExecutionBinding *binding = current_execution;
+    XR_CHECK(binding && binding->target, "Pipe cleanup finishes in its active execution");
+    if (*binding->pipe_pending) xrt_native_pipe_call_failure(1);
 }
 
 XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void) {
@@ -503,6 +591,10 @@ static bool error_field(XrtErrorCursor *cursor,const XrtValueImage *image,size_t
         if (!xr_pod_scalar_layout(scalar,&layout) || !layout.size) return false;
         width=layout.size;
         alignment=layout.alignment;
+    } else if (type->kind==XRT_VALUE_SUM && !type->field_count && !type->sum_tag && type->variant_count) {
+        width=type->size;
+        alignment=type->alignment;
+        if (!alignment || (alignment & (alignment-1))) return false;
     } else if (type->kind!=XRT_VALUE_STRING && type->kind!=XRT_VALUE_CLASS) return false;
     return width==type->size && *offset<=size && width<=size-*offset && *offset%alignment==0;
 }
@@ -556,7 +648,7 @@ static int error_view_read(const void *context,XrValueFormatNode node,XrValueFor
 /* The admitted class reporter has one field level. A nominal enum field
  * keeps its name and active tag; scalar and String fields use their existing
  * error formatting. The layout and field names come from the actual image. */
-static bool error_class_enum(XrtErrorCursor *cursor,const XrtValueImageType *row,
+static bool error_enum_names(XrtErrorCursor *cursor,const XrtValueImageType *row,
     const uint8_t *value,XrValueFormatView *view) {
     uint32_t count=0,length=0;
     if (row->field_count || row->sum_tag || !error_name(cursor,&view->name,&length) ||
@@ -612,7 +704,7 @@ static bool error_class(XrtErrorCursor *cursor,const XrtValueImage *image,uint32
         } else {
             if (value && xrt_class_field_borrow(object,plan,f,&selected,&bytes)!=XRT_MANAGED_OK) return false;
             if (field->kind==XRT_VALUE_SUM) {
-                if (!error_class_enum(cursor,field,bytes,&view)) return false;
+                if (!error_enum_names(cursor,field,bytes,&view)) return false;
             } else if (error_image_scalar(field->kind)==XR_POD_SCALAR_COUNT) {
                 return false;
             } else if (value) {
@@ -638,6 +730,16 @@ typedef struct XrtErrorEnum {
     const uint8_t *value;
     size_t value_size;
 } XrtErrorEnum;
+
+static bool error_structured_field(XrtErrorCursor *cursor,const XrtValueImage *image,uint32_t id,
+    const XrtErrorClassPlans *plans,const uint8_t *value,XrValueFormatSink sink) {
+    const XrtValueImageType *type=&image->types[id-1];
+    if (type->kind==XRT_VALUE_CLASS) return error_class(cursor,image,id,plans,value,sink);
+    XrValueFormatView view={0};
+    return type->kind==XRT_VALUE_SUM && error_enum_names(cursor,type,value,&view) &&
+        (!value || xr_value_format_value((XrValueFormatReader){&view,error_view_read,NULL},
+            (XrValueFormatNode){0},sink,1));
+}
 
 static bool error_header(XrtErrorCursor *cursor,uint32_t *kind) {
     uint32_t version=0,form=0;
@@ -691,8 +793,8 @@ static bool error_enum(XrtErrorCursor *cursor,const XrtValueImage *image,const u
             const XrtValueImageSlot *slot=&image->slots[row->first_field+variant->first_field+f];
             uint32_t id,offset;
             if (!error_field(cursor,image,row->size,&id,&offset) || slot->type!=id || slot->offset!=offset ||
-                (image->types[id-1].kind==XRT_VALUE_CLASS &&
-                    !error_class(cursor,image,id,NULL,NULL,(XrValueFormatSink){0}))) return false;
+                ((image->types[id-1].kind==XRT_VALUE_CLASS || image->types[id-1].kind==XRT_VALUE_SUM) &&
+                    !error_structured_field(cursor,image,id,NULL,NULL,(XrValueFormatSink){0}))) return false;
         }
     }
     out->selected=selected;
@@ -753,9 +855,9 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
         if (!error_field(&scan,image,value_size,&id,&offset)) return XRT_MANAGED_ARGUMENT;
         const XrtValueImageType *field=&image->types[id-1];
         size_t length=0;
-        if (field->kind==XRT_VALUE_CLASS) {
+        if (field->kind==XRT_VALUE_CLASS || field->kind==XRT_VALUE_SUM) {
             XrtErrorText measure={.capacity=SIZE_MAX};
-            if (!error_class(&scan,image,id,plans,value+offset,(XrValueFormatSink){&measure,error_text_write}))
+            if (!error_structured_field(&scan,image,id,plans,value+offset,(XrValueFormatSink){&measure,error_text_write}))
                 return XRT_MANAGED_ARGUMENT;
             length=measure.count;
         } else if (field->kind==XRT_VALUE_STRING) {
@@ -801,8 +903,8 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
         uint32_t id,offset;
         size_t begin=text.count;
         bool good=error_field(&active,image,value_size,&id,&offset);
-        if (good && image->types[id-1].kind==XRT_VALUE_CLASS) {
-            good=error_class(&active,image,id,plans,value+offset,(XrValueFormatSink){&text,error_text_write});
+        if (good && (image->types[id-1].kind==XRT_VALUE_CLASS || image->types[id-1].kind==XRT_VALUE_SUM)) {
+            good=error_structured_field(&active,image,id,plans,value+offset,(XrValueFormatSink){&text,error_text_write});
             values[f]=(XrtErrorField){.text=text.bytes+begin,.size=text.count-begin,.rendered=true};
         } else if (good) {
             good=error_scalar_field(&image->types[id-1],value+offset,&values[f]);
@@ -836,9 +938,9 @@ XR_FUNC XR_NORET void xrt_execution_typed_error(const XrtValueImage *image,const
     XrtManagedStatus status=error_snapshot_create(binding->strings,location,image,metadata,metadata_size,
         error,error_size,plans ? plans : &native,&failure);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
-    if (source_id) *binding->failure=(XrtExecutionFailure){.kind=XRT_FAILURE_TRY_ASSERT,.detail.assertion=failure};
-    else *binding->failure=(XrtExecutionFailure){.kind=XRT_FAILURE_UNCAUGHT_ERROR,.detail.error=failure};
-    XRT_LONGJMP(*binding->target);
+    if (source_id) execution_publish_failure(binding,
+        (XrtExecutionFailure){.kind=XRT_FAILURE_TRY_ASSERT,.detail.assertion=failure});
+    execution_publish_failure(binding, (XrtExecutionFailure){.kind=XRT_FAILURE_UNCAUGHT_ERROR,.detail.error=failure});
 }
 
 XRAY_API_NORET void xrt_try_assert_panic(const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,
@@ -857,8 +959,7 @@ XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure failure) {
     XR_CHECK(binding && binding->target && failure.status != XR_XIR_VALUE_OK &&
         failure.source_id <= binding->map.count && failure.directory_close_source_id <= binding->map.count,
         "Value failure retains the actual root status and source ids");
-    *binding->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,.detail.value=failure};
-    XRT_LONGJMP(*binding->target);
+    execution_publish_failure(binding, (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,.detail.value=failure});
 }
 XR_FUNC XR_NORET void xrt_value_failure(XrXirValueStatus status, uint32_t source_id) {
     xrt_value_failure_publish((XrtValueFailure){.status=status,.source_id=source_id});
@@ -875,6 +976,24 @@ XRAY_API_NORET void xrt_native_process_exit(int64_t code) {
 static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFailure *failure);
 XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtExecutionFailure *empty) {
     if (!source || !empty || empty == source) return false;
+    if (source->kind == XRT_FAILURE_CLEANUP_DOUBLE) {
+        const XrtExecutionFailure first = {.kind=source->original_kind, .detail=source->detail,
+            .temp_source=source->temp_source};
+        const XrtExecutionFailure second = {.kind=source->cleanup.kind, .detail=source->cleanup.detail,
+            .temp_source=source->cleanup.temp_source};
+        XrtExecutionFailure copied = {0};
+        if (!xrt_execution_failure_copy(&first, empty)) return false;
+        if (!xrt_execution_failure_copy(&second, &copied)) {
+            xrt_execution_failure_drop(empty);
+            return false;
+        }
+        empty->original_kind = empty->kind;
+        empty->kind = XRT_FAILURE_CLEANUP_DOUBLE;
+        empty->cleanup.kind = copied.kind;
+        empty->cleanup.detail = copied.detail;
+        empty->cleanup.temp_source = copied.temp_source;
+        return true;
+    }
     XrtErrorSnapshot *error = source->kind == XRT_FAILURE_TRY_ASSERT ? source->detail.assertion :
         source->kind == XRT_FAILURE_UNCAUGHT_ERROR ? source->detail.error : NULL;
     if (error) {
@@ -899,12 +1018,17 @@ XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtEx
 
 XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *failure) {
     if (!failure) return;
-    XrtManagedHeader *message = failure->kind == XRT_FAILURE_MESSAGE_PANIC ? failure->detail.message.message : NULL;
+    const bool double_fault = failure->kind == XRT_FAILURE_CLEANUP_DOUBLE;
+    XrtExecutionFailure cleanup = double_fault ? (XrtExecutionFailure){.kind=failure->cleanup.kind,
+        .detail=failure->cleanup.detail, .temp_source=failure->cleanup.temp_source} : (XrtExecutionFailure){0};
+    const XrtExecutionFailureKind original = double_fault ? failure->original_kind : failure->kind;
+    XrtManagedHeader *message = original == XRT_FAILURE_MESSAGE_PANIC ? failure->detail.message.message : NULL;
     XrtErrorSnapshot *error = NULL;
-    if (failure->kind == XRT_FAILURE_TRY_ASSERT) error = failure->detail.assertion;
-    if (failure->kind == XRT_FAILURE_UNCAUGHT_ERROR) error = failure->detail.error;
-    XrtDeadlockReport *deadlock = failure->kind == XRT_FAILURE_DEADLOCK ? failure->detail.deadlock : NULL;
+    if (original == XRT_FAILURE_TRY_ASSERT) error = failure->detail.assertion;
+    if (original == XRT_FAILURE_UNCAUGHT_ERROR) error = failure->detail.error;
+    XrtDeadlockReport *deadlock = original == XRT_FAILURE_DEADLOCK ? failure->detail.deadlock : NULL;
     *failure = (XrtExecutionFailure){0};
+    if (double_fault) xrt_execution_failure_drop(&cleanup);
     xr_free(deadlock);
     xrt_managed_drop(message);
     if (error && atomic_fetch_sub_explicit(&error->references,1,memory_order_acq_rel) == 1) {
@@ -964,8 +1088,7 @@ XR_FUNC XR_NORET void xrt_execution_temp_failure_take(XrtTempFailure *owned) {
     XR_CHECK(!binding->temp->owner, "the receiver takes one rollback failure");
     *binding->temp = *owned;
     owned->owner = NULL;
-    *binding->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_TEMP, .temp_source=owned->source_id};
-    XRT_LONGJMP(*binding->target);
+    execution_publish_failure(binding, (XrtExecutionFailure){.kind=XRT_FAILURE_TEMP,.temp_source=owned->source_id});
 }
 XR_FUNC const XrtSourceLocation *xrt_execution_location(uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
@@ -975,10 +1098,8 @@ XR_FUNC XR_NORET void xrt_deadlock_failure_take(XrtDeadlockReport **owned) {
     const XrtExecutionBinding *binding = current_execution;
     XR_CHECK(binding && owned && *owned, "a deadlock report ends the active execution");
     XrtDeadlockReport *report = *owned; *owned = NULL;
-    if (binding->target) {
-        *binding->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_DEADLOCK, .detail.deadlock=report};
-        XRT_LONGJMP(*binding->target);
-    }
+    if (binding->target)
+        execution_publish_failure(binding, (XrtExecutionFailure){.kind=XRT_FAILURE_DEADLOCK,.detail.deadlock=report});
     if (!xrt_deadlock_report(report)) {
         static const char fallback[] = "XR_RUN_6005: cannot render deadlock\n";
         (void)xrt_io_write(2, fallback, sizeof(fallback) - 1);
@@ -991,11 +1112,8 @@ XR_FUNC XR_NORET void xrt_message_panic_take(XrtManagedHeader **owned, uint32_t 
     XR_CHECK(binding && binding->target && (code == 434 || code == 445) && source_id <= binding->map.count && owned && *owned,
         "message panic consumes a genuine String owner at its active source point");
     XrtManagedHeader *message = *owned; *owned = NULL;
-    binding->failure->kind = XRT_FAILURE_MESSAGE_PANIC;
-    binding->failure->detail.message.code = code;
-    binding->failure->detail.message.source_id = source_id;
-    binding->failure->detail.message.message = message;
-    XRT_LONGJMP(*binding->target);
+    execution_publish_failure(binding, (XrtExecutionFailure){.kind=XRT_FAILURE_MESSAGE_PANIC,
+        .detail.message={.code=code,.source_id=source_id,.message=message}});
 }
 XRAY_API void xrt_assert_condition(uint8_t condition, const XrtStringBacking *message, uint32_t source_id) {
     XR_CHECK(condition <= 1 && message, "assertion operands are an evaluated Bool and genuine String borrow");
@@ -1087,8 +1205,9 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks, XrtScheduler *tasks,
     XrtTestActionDeadline *deadline) {
     jmp_buf target;
+    volatile bool pipe_pending = false;
     const XrtExecutionBinding binding = {.worker_state=xrt_native_values_worker_state(strings), .map = *map, .previous = current_execution,
-        .target = &target, .failure = failure, .strings = strings,
+        .target = &target, .failure = failure, .pipe_pending=&pipe_pending, .strings = strings,
         .host_control = hooks.control, .temp = hooks.temp, .tasks = tasks,
         .result_guard = hooks.result_guard, .test_deadline = deadline, .root_driver = true};
     bind_execution(&binding);
@@ -1634,11 +1753,8 @@ XR_FUNC XR_NORET void xrt_end_execution(XrtIoResult failure,
     XrtOutputOperation operation, uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
     XR_CHECK(binding && failure.failed, "Output failure requires an active execution");
-    if (binding->target) {
-        binding->failure->kind = XRT_FAILURE_OUTPUT;
-        binding->failure->detail.output = (XrtOutputFailure) {failure, operation, source_id};
-        XRT_LONGJMP(*binding->target);
-    }
+    if (binding->target) execution_publish_failure(binding, (XrtExecutionFailure){.kind=XRT_FAILURE_OUTPUT,
+        .detail.output={failure,operation,source_id}});
     xrt_output_exit(&binding->map, failure, operation, source_id);
 }
 
@@ -1785,7 +1901,74 @@ XR_FUNC bool xrt_message_panic_report(uint32_t code, const char *message, size_t
     const XrtSourceLocation *source) {
     return xrt_message_panic_format(code, message, length, source, &(XrValueFormatSink){NULL, panic_write});
 }
+static const XrtSourceLocation *execution_source(const XrtSourceMap *map, uint32_t id) {
+    return id && id <= map->count ? &map->locations[id - 1] : NULL;
+}
+
+static bool cleanup_cause_location(XrValueFormatSink sink, const XrtSourceLocation *source) {
+    if (!source) return true;
+    char position[48];
+    int written = snprintf(position, sizeof(position), ":%u:%u\n", source->line, source->column);
+    return written > 0 && (size_t)written < sizeof(position) && xr_value_format_write(sink, "    at ", 7) &&
+        xr_value_format_write(sink, source->path, source->path_length) && xr_value_format_write(sink, position, (size_t)written);
+}
+
+static bool cleanup_cause_format(const XrtSourceMap *map, XrtExecutionFailureKind kind,
+    XrtExecutionFailureDetail detail, uint32_t temp_source, const XrValueFormatSink *sink) {
+    switch (kind) {
+    case XRT_FAILURE_VALUE:
+        return xrt_value_failure_format(detail.value.status, execution_source(map,detail.value.source_id),
+            execution_source(map,detail.value.directory_close_source_id), sink);
+    case XRT_FAILURE_TYPED_PANIC:
+        return xrt_typed_panic_format(&detail.panic, sink) &&
+            cleanup_cause_location(*sink, execution_source(map, detail.panic.source_id));
+    case XRT_FAILURE_MESSAGE_PANIC: {
+        const XrtStringBacking *message = (const XrtStringBacking *)detail.message.message;
+        return xrt_message_panic_format(detail.message.code, message->bytes, message->length, NULL, sink) &&
+            cleanup_cause_location(*sink, execution_source(map, detail.message.source_id));
+    }
+    case XRT_FAILURE_NULL_UNWRAP:
+        return xrt_null_unwrap_format(execution_source(map, detail.panic.source_id), sink);
+    case XRT_FAILURE_OUTPUT:
+        if (detail.output.io.broken_pipe)
+            return xr_value_format_text(*sink, "xray: output pipe closed\n") &&
+                cleanup_cause_location(*sink, execution_source(map, detail.output.source_id));
+        return xrt_output_failure_format(map, detail.output, sink);
+    case XRT_FAILURE_HOST_CLOCK: return xrt_clock_failure_format(map, detail.clock, sink);
+    case XRT_FAILURE_TRY_ASSERT: return xrt_try_assert_format(detail.assertion, sink);
+    case XRT_FAILURE_UNCAUGHT_ERROR: return xrt_uncaught_error_format(detail.error, sink);
+    case XRT_FAILURE_TEMP: return xrt_temp_failure_format(execution_source(map, temp_source), sink);
+    case XRT_FAILURE_DEADLOCK: return xrt_deadlock_format(detail.deadlock, sink);
+    case XRT_FAILURE_TEST_TIMEOUT: return xrt_test_timeout_format(execution_source(map, detail.test_timeout_source), sink);
+    case XRT_FAILURE_CLEANUP_DOUBLE: return false;
+    }
+    return false;
+}
+
+static bool cleanup_failure_format(const XrtSourceMap *map, const XrtExecutionFailure *failure, const XrValueFormatSink *sink) {
+    return sink && xr_value_format_text(*sink, "xray: double fault in cleanup\nOriginal failure:\n") &&
+        cleanup_cause_format(map, failure->original_kind, failure->detail, failure->temp_source, sink) &&
+        xr_value_format_text(*sink, "Cleanup failure:\n") &&
+        cleanup_cause_format(map, failure->cleanup.kind, failure->cleanup.detail, failure->cleanup.temp_source, sink);
+}
+
+XR_FUNC bool xrt_execution_cleanup_failure_format(const XrtLocationOwner *locations, const XrtExecutionFailure *failure,
+    const XrValueFormatSink *sink) {
+    if (!failure || failure->kind != XRT_FAILURE_CLEANUP_DOUBLE) return false;
+    const XrtSourceMap map = {xrt_locations_get(locations, 1), xrt_locations_count(locations), NULL, 0};
+    return cleanup_failure_format(&map, failure, sink);
+}
+
+XR_FUNC void xrt_execution_cleanup_failure_report(const XrtLocationOwner *locations, const XrtExecutionFailure *failure) {
+    (void)xrt_execution_cleanup_failure_format(locations, failure, &(XrValueFormatSink){NULL, panic_write});
+}
+
 static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFailure *failure) {
+    if (failure->kind == XRT_FAILURE_CLEANUP_DOUBLE) {
+        (void)cleanup_failure_format(map, failure, &(XrValueFormatSink){NULL, panic_write});
+        xrt_execution_failure_drop(failure);
+        _Exit(70);
+    }
     if (failure->kind == XRT_FAILURE_TEMP) {
         uint32_t id = failure->temp_source;
         xrt_temp_failure_report(id && id <= map->count ? &map->locations[id - 1] : NULL);
@@ -1856,9 +2039,8 @@ XRAY_API_NORET void xrt_null_unwrap(uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
     XR_CHECK(binding && binding->target && source_id <= binding->map.count,
         "Null unwrap uses the active execution and its actual source point");
-    binding->failure->kind = XRT_FAILURE_NULL_UNWRAP;
-    binding->failure->detail.panic = (XrtArithmeticPanic){.code=413, .source_id=source_id};
-    XRT_LONGJMP(*binding->target);
+    execution_publish_failure(binding, (XrtExecutionFailure){.kind=XRT_FAILURE_NULL_UNWRAP,
+        .detail.panic={.code=413,.source_id=source_id}});
 }
 
 XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32_t source_id) {
@@ -1873,11 +2055,8 @@ XR_FUNC XR_NORET void xrt_static_panic(uint32_t code, const char *message, uint3
          (code == XR_ERR_INDEX_OUT_OF_BOUNDS && message)),
         "Typed panic requires an active execution, admitted code and source id");
     XrtArithmeticPanic panic = {.code=code, .source_id=source_id, .static_message=message};
-    if (binding->target) {
-        binding->failure->kind = XRT_FAILURE_TYPED_PANIC;
-        binding->failure->detail.panic = panic;
-        XRT_LONGJMP(*binding->target);
-    }
+    if (binding->target)
+        execution_publish_failure(binding, (XrtExecutionFailure){.kind=XRT_FAILURE_TYPED_PANIC,.detail.panic=panic});
     XrValueFormatSink sink = {NULL, panic_write};
     if (!xrt_typed_panic_format(&panic, &sink)) {
         static const char fallback[] = "XR_RUN_6005: cannot render uncaught typed panic\n";
@@ -1902,11 +2081,8 @@ XRAY_API uint32_t xrt_native_rune_from_i64(int64_t value, uint32_t source_id) {
 static XR_NORET void clock_failure(uint32_t kind, uint32_t source_id, XrtHostClockReason reason) {
     const XrtExecutionBinding *binding = current_execution;
     XrtHostClockFailure failure = {kind, source_id, reason};
-    if (binding->target) {
-        binding->failure->kind = XRT_FAILURE_HOST_CLOCK;
-        binding->failure->detail.clock = failure;
-        XRT_LONGJMP(*binding->target);
-    }
+    if (binding->target)
+        execution_publish_failure(binding, (XrtExecutionFailure){.kind=XRT_FAILURE_HOST_CLOCK,.detail.clock=failure});
     xrt_clock_exit(&binding->map, failure);
 }
 XR_FUNC XR_NORET void xrt_execution_timer_clock_failure(uint32_t source_id) {

@@ -17,6 +17,7 @@
 
 /* The stream and accept results are nonblocking and close on exec. */
 XR_FUNC int xr_os_exec_stream_socket(int family);
+XR_FUNC int xr_os_exec_datagram_socket(int family);
 XR_FUNC int xr_os_exec_accept(int listener);
 XR_FUNC bool xr_os_exec_pipe(int ends[2], bool nonblocking);
 /* The fork child must exec or exit without reentering descriptor creation. */

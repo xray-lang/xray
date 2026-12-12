@@ -277,16 +277,19 @@ XrXirType xr_xir_cell_element(const XrXirTypes *types, XrXirType type) {
 XrXirType xr_xir_array_element(const XrXirTypes *types, XrXirType type) {
     return type_element(types, type, XR_XIR_TYPE_ARRAY);
 }
-XR_FUNC XrXirType xr_xir_nested_i64_array_element(const XrXirTypes *types, XrXirType type) {
+XR_FUNC XrXirType xr_xir_nested_array_element_for_leaf(const XrXirTypes *types, XrXirType type, XrXirType leaf) {
     XrXirType element = xr_xir_array_element(types, type);
     if (!xr_xir_type_is_array(types, element)) return XR_XIR_UNIT;
     XrXirType inner = element;
     for (uint32_t depth = 0; depth < 128; ++depth) {
         inner = xr_xir_array_element(types, inner);
-        if (inner == XR_XIR_I64) return element;
+        if (inner == leaf) return element;
         if (!xr_xir_type_is_array(types, inner)) break;
     }
     return XR_XIR_UNIT;
+}
+XR_FUNC XrXirType xr_xir_nested_i64_array_element(const XrXirTypes *types, XrXirType type) {
+    return xr_xir_nested_array_element_for_leaf(types, type, XR_XIR_I64);
 }
 XR_FUNC XrXirType xr_xir_nullable_element(const XrXirTypes *types, XrXirType type) {
     return type_element(types, type, XR_XIR_TYPE_NULLABLE);

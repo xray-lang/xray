@@ -1260,8 +1260,7 @@ def run_json_generic_nested_integer_array(args, work):
     consumer = fixtures / "nested-integer-generic-consumer.xr"
     expected = consumer.with_suffix(".out").read_bytes()
     run_json_class_forwarder_case(args, work / "uninstantiated-provider", provider, consumer, expected,
-                                 unowned=fixtures / "nested-integer-generic-wrong-kind.xr",
-                                 denial=b"constructed XIR failed checking without a recorded position (status 11)")
+                                 unowned=fixtures / "nested-integer-generic-wrong-kind.xr")
 
     archived = work / "closed-provider.xr"
     archived.write_bytes(provider.read_bytes() + b"""
@@ -1430,12 +1429,18 @@ def run_json_nested_array_parse(args, work):
     integer = "public_nested_i64_array_parse"
     floating = "public_nested_f64_array_parse"
     boolean = "public_nested_bool_array_parse"
+    deep = "public_deep_scalar_array"
+    nullable = "public_lexical_nullable_array_elements"
     run_public_json_document(args, work / "warm-nested-array", integer)
     run_public_json_document(args, work / "warm-nested-f64-array", floating)
     run_public_json_document(args, work / "warm-nested-bool-array", boolean)
     run_cold_json_parse_cases(args, work, ((integer, "cold-nested-array"),
                                           (floating, "cold-nested-f64-array"),
-                                          (boolean, "cold-nested-bool-array")))
+                                          (boolean, "cold-nested-bool-array"),
+                                          (nullable, "cold-nullable-array-elements")))
+    run_public_json_document(args, work / "warm-deep-array", deep)
+    run_public_json_document(args, work / "warm-nullable-array-elements", nullable)
+    run_cold_json_parse_cases(args, work / "deep-array", ((deep, "cold-deep-array"),), require_path=True)
 
 
 def run_json_lexical_nested_array_field(args, work):
@@ -1493,6 +1498,11 @@ def run_json_indexed_scalar_matrix_field(args, work):
                                  fixtures / "indexed_scalar_matrix_field_reader.xr", consumer,
                                  consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
 
+    nullable_consumer = fixtures / "public_indexed_nullable_scalar_array_field.xr"
+    run_json_class_forwarder_case(args, work / "nullable-scalar-array-fields",
+                                 fixtures / "indexed_nullable_scalar_array_field_reader.xr", nullable_consumer,
+                                 nullable_consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+
     class_consumer = fixtures / "public_indexed_scalar_matrix_class.xr"
     run_json_class_forwarder_case(args, work / "class-matrix-fields",
                                  fixtures / "indexed_scalar_matrix_class_reader.xr", class_consumer,
@@ -1504,6 +1514,8 @@ def run_json_indexed_scalar_matrix_field(args, work):
                                  policy_consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
 
     run_json_public_panic(args, work / "wrong-arm", "indexed_scalar_matrix_field_wrong_arm",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
+    run_json_public_panic(args, work / "nullable-wrong-arm", "indexed_nullable_scalar_array_field_wrong_arm",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
 
 
@@ -1540,6 +1552,13 @@ def run_cold_generic_json(args, work, fixture, forwarder, *, path=False):
     run_cold_pair(args, work / "consumer", modes[1], root, packet, digest,
                   consumer, source.with_suffix(".out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
+
+
+def run_json_lexical_scalar_map_array(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    consumer = fixtures / "public_lexical_scalar_map_array.xr"
+    run_json_class_forwarder_case(args, work, fixtures / "lexical_scalar_map_array_reader.xr",
+                                 consumer, consumer.with_suffix(".out").read_bytes())
 
 
 def run_json_generic_decode_controls(args, work):
@@ -1648,6 +1667,18 @@ def run_json_materialized_nested_array_controls(args, work):
     run_public_json_document(args, work / "public-json-materialized-nested-bool-array", boolean)
     run_cold_json_parse_cases(args, work, ((floating, "cold-json-materialized-nested-f64-array"),
                                           (boolean, "cold-json-materialized-nested-bool-array")))
+    nullable = "public_materialized_nullable_array_elements"
+    run_public_json_document(args, work / "warm-nullable-array-elements", nullable)
+    run_public_json_document(args, work / "warm-encode-nullable-array-elements", "public_encode_nullable_array_elements")
+    run_cold_json_parse_cases(args, work / "nullable-array-elements", ((nullable, "cold-nullable-array-elements"),),
+                             require_path=True)
+
+
+def run_json_materialized_scalar_map_array(args, work):
+    fixture = "public_materialized_scalar_map_array"
+    run_public_json_document(args, work / "decode", fixture)
+    run_public_json_document(args, work / "encode", "public_encode_scalar_map_array")
+    run_cold_generic_json(args, work / "cold-decode", fixture, "materialized_scalar_map_array_reader", path=True)
 
 
 def run_json_materialized_nested_array_field_controls(args, work):
@@ -2016,10 +2047,11 @@ def run_json_generic_record_encoding(args, work):
     }
     for provider in providers:
         shutil.copyfile(fixtures / provider, work / provider)
+    warm_env = dict(os.environ, XRAY_STDLIB_PATH=str(args.source_root / "stdlib"))
     for case, (source, diagnostic) in denied_cases.items():
         warm_source = work / f"{case}.xr"
         warm_source.write_bytes(source)
-        warm = invoke(work, f"{case}-warm", [args.binary, "check", warm_source])
+        warm = invoke(work, f"{case}-warm", [args.binary, "check", warm_source], env=warm_env)
         require(warm[:2] == (1, b"") and warm[2].rstrip().endswith(diagnostic), warm)
         cold_source = consumer.parent / warm_source.name
         shutil.copyfile(warm_source, cold_source)
@@ -2069,10 +2101,11 @@ def run_json_generic_class_encoding(args, work):
     }
     for provider in providers:
         shutil.copyfile(fixtures / provider, work / provider)
+    warm_env = dict(os.environ, XRAY_STDLIB_PATH=str(args.source_root / "stdlib"))
     for case, (source, diagnostic) in denied_cases.items():
         warm_source = work / f"{case}.xr"
         warm_source.write_bytes(source)
-        warm = invoke(work, f"{case}-warm", [args.binary, "check", warm_source])
+        warm = invoke(work, f"{case}-warm", [args.binary, "check", warm_source], env=warm_env)
         require(warm[:2] == (1, b"") and warm[2].rstrip().endswith(diagnostic), warm)
         cold_source = consumer.parent / warm_source.name
         shutil.copyfile(warm_source, cold_source)
@@ -2276,6 +2309,7 @@ def main():
         "json_parse": run_json_parse_controls,
         "json_parse_with_rest": run_cold_json_parse_with_rest,
         "json_nested_array_parse": run_json_nested_array_parse,
+        "json_lexical_scalar_map_array": run_json_lexical_scalar_map_array,
         "json_lexical_nested_array_field": run_json_lexical_nested_array_field,
         "json_indexed_nested_array_field": run_json_indexed_nested_array_field,
         "json_indexed_record_map_field": run_json_indexed_record_map_field,
@@ -2299,6 +2333,7 @@ def main():
         "json_materialized_f64_map": run_json_materialized_f64_map,
         "json_generic_materialized_record_map": run_json_generic_materialized_record_map,
         "json_materialized_nested_array": run_json_materialized_nested_array_controls,
+        "json_materialized_scalar_map_array": run_json_materialized_scalar_map_array,
         "json_materialized_nested_array_field": run_json_materialized_nested_array_field_controls,
         "json_generic_object_targets": run_json_generic_object_target_controls,
         "json_write": run_json_write_controls,

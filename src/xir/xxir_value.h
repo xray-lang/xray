@@ -28,6 +28,11 @@ typedef enum XrXirType { XR_XIR_UNIT, XR_XIR_BOOL, XR_XIR_I64, XR_XIR_STRING,
     /* Constructed and binder IDs inhabit the same published representation.
      * This bound makes their C++ enum loads defined; pool checks admit types. */
     XR_XIR_TYPE_ID_LAST = XR_XIR_TYPE_PARAMETER_LIMIT - 1 } XrXirType;
+
+static inline bool xr_xir_type_is_parameter(XrXirType type) {
+    uint32_t id = (uint32_t)type;
+    return id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT;
+}
 /* Never denotes an empty error type expression and has no runtime values. */
 /* A Rune is one Unicode scalar, independently of every integer type. */
 static inline bool xr_xir_rune_payload_valid(int64_t payload) {

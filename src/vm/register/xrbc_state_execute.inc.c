@@ -20,15 +20,19 @@ static XrtManagedStatus xr_rbc_state_caches(XrtModuleLayout *layout, XrtModuleSt
     if (count > SIZE_MAX / sizeof(XrtModuleAccess) / 2) return XRT_MANAGED_OVERFLOW;
     XrtModuleAccess *accesses = xr_calloc(count * 2,sizeof(*accesses));
     if (!accesses) return XRT_MANAGED_OOM;
-    for (size_t slot = 0; slot < count; ++slot) {
-        if (xrt_module_state_read_only(state) && (view.slots[slot].flags & XRT_MODULE_SLOT_MUTABLE)) continue;
-        status = xrt_module_access(state,(uint32_t)slot,&accesses[slot * 2 + 1]);
-        if (status != XRT_MANAGED_OK) { xr_free(accesses); return status; }
-    }
     *out = accesses;
     return XRT_MANAGED_OK;
 }
 
+/* Bind a published slot on its first instruction in this execution. An
+ * unrelated main task can share the layout while lacking access to a
+ * root-local slot. Its own accesses still pass through the State guard. */
+static XR_AINLINE XrtModuleAccess *rbc_published_slot(XrtModuleAccess *accesses,
+    XrtModuleState *state, uint32_t slot, uint32_t source) {
+    XrtModuleAccess *access = &accesses[(size_t)slot * 2 + 1];
+    if (!access->reference) xrt_module_require(xrt_module_access(state, slot, access), source);
+    return access;
+}
 static XR_AINLINE void xr_rbc_state_ready(const XrtModuleAccess *access, uint32_t source) {
     if (!xrt_module_reference_ready(access->reference))
         xrt_module_uninitialized(source);
@@ -101,8 +105,7 @@ static XR_AINLINE XrRbcStatus xr_rbc_state_access(const XrRbcFunction *function,
     uint32_t op = xr_rbc_word_op(word), a = (word >> 8) & 255, b = (word >> 16) & 255, c = word >> 24;
     if (op == XR_RBC_STATE_REFERENCE) {
         XrRbcStateAccess row = function->state_accesses[word >> 16];
-        XrtModuleAccess *published = &accesses[(size_t)row.slot * 2 + 1];
-        if (!published->reference) return XR_RBC_INVALID;
+        XrtModuleAccess *published = rbc_published_slot(accesses, registers[row.state].state, row.slot, source);
         registers[a].state_ref = published;
         if (*pc < function->code_count) {
             uint32_t next = function->code[*pc];
@@ -143,8 +146,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_state_step(const XrRbcFunction *function,
         status = xrt_module_publish(registers[a].state_ref->reference);
     } else {
         XrRbcStateAccess row = function->state_accesses[word >> 16];
-        XrtModuleAccess *published = &accesses[(size_t)row.slot * 2 + 1];
         XrtModuleState *state = registers[op == XR_RBC_STATE_INITIALIZE ? a : row.state].state;
+        XrtModuleAccess *published = rbc_published_slot(accesses, state, row.slot, source);
         union { uint64_t bits; XrtManagedHeader *borrow; } payload = {0};
         const void *value = &payload;
         if (published->kind == XRT_VALUE_UNIT) value = NULL;

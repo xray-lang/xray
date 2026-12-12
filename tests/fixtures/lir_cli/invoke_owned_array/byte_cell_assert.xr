@@ -1,0 +1,23 @@
+import { read } from "./modules/bytes"
+
+fn put(target: ref Array<u8>, offset: i64, source: Array<u8>) {
+    target[offset] = source[0]
+}
+
+fn assemble(input: Array<u8>, checked: bool, mode: i64) -> Array<u8> {
+    var out = Array<u8>(2)
+    out[0] = 17 as u8
+    if (checked) {
+        const bytes = try! read(mode)
+        put(ref out, 0, bytes)
+    }
+    put(ref out, 1, input)
+    return out
+}
+
+const original: Array<u8> = [7]
+print(assemble(original, false, -1)[0] as i64)
+const assembled = assemble(original, true, 41)
+print(assembled[0] as i64)
+print(assembled[1] as i64)
+print(assemble(original, true, -23)[0] as i64)

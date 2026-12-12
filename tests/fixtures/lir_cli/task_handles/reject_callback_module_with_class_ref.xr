@@ -1,0 +1,19 @@
+class Box {
+    number: i64
+    init(number: i64) { this.number = number }
+}
+var moduleBox = Box(41)
+fn run(callback: escaping sendable fn(ref Box)) -> i64 {
+    var local = Box(41)
+    callback(ref local)
+    return local.number
+}
+fn main() {
+    const increment: sendable fn(ref Box) = fn(box: ref Box) {
+        print(box.number)
+        print(moduleBox.number)
+    }
+    const worker = go run(increment)
+    print(await worker)
+}
+main()

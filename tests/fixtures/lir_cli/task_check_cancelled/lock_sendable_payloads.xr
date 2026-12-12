@@ -1,0 +1,15 @@
+import { Mutex, RwLock } from sync
+
+fn constructLocks() {
+    const count = Mutex<i64>(41)
+    const message = RwLock<string>("ready")
+    const values = [1, 2]
+    const pending = Mutex<Array<i64>>(values)
+    const completed = RwLock<Array<i64>>(values)
+    print(typeName(count))
+    print(typeName(message))
+    print(typeName(pending))
+    print(typeName(completed))
+}
+
+constructLocks()

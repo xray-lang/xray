@@ -207,7 +207,8 @@ static bool source_witness_message(SourceContext *ctx, const XrXirImplementation
         snprintf(head, sizeof(head), "does not match signature required by interface '%.*s': expected '",
             (int) interface->name.length, (const char *) interface->name.bytes);
         source_obligation_text(sink, head);
-        source_signature_text(ctx, sink, &signature->parameters[0].type, sizeof(signature->parameters[0]),
+        const void *parameters = signature->parameter_count ? &signature->parameters[0].type : NULL;
+        source_signature_text(ctx, sink, parameters, sizeof(signature->parameters[0]),
             signature->parameter_count, signature->result);
         source_obligation_text(sink, "', found '");
         source_signature_text(ctx, sink, f->parameters + 1, sizeof(f->parameters[0]), f->parameter_count - 1, f->result);

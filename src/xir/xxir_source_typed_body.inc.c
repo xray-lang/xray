@@ -48,16 +48,25 @@ static bool source_hir_scope_root(SourceContext *ctx) {
     return source_lexical_event(ctx,(XirLexicalEvent){.kind=XIR_LEXICAL_ENTER,
         .scope=root.index,.target=UINT32_MAX,.binding=UINT32_MAX,.value=UINT32_MAX});
 }
-static bool source_hir_scope_enter(SourceContext *ctx,AstNode *node,XrHirBodyScope *previous) {
+static bool source_hir_scope_declare(SourceContext *ctx, AstNode *node,
+    XrHirBodyScope *previous, XrHirBodyScope *scope) {
     if (!source_hir_scope_root(ctx)) return false;
-    SourceFunction *function=&ctx->bodies[ctx->function];*previous=function->typed_scope;
-    XrHirBodyScope scope={0};XrXirStatus status=xr_hir_body_scope(ctx->typed_body,*previous,
-        source_hir_origin(ctx,node,0),ctx->request,&scope);
-    if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"typed scope receive failed");
-    function->typed_scope=scope;
+    *previous = ctx->bodies[ctx->function].typed_scope;
+    XrXirStatus status = xr_hir_body_scope(ctx->typed_body, *previous,
+        source_hir_origin(ctx,node,0), ctx->request, scope);
+    return status == XR_XIR_OK || source_fail(ctx,node,status,"typed scope receive failed");
+}
+static bool source_hir_scope_activate(SourceContext *ctx, XrHirBodyScope scope,
+    XrHirBodyScope previous) {
+    ctx->bodies[ctx->function].typed_scope = scope;
     return source_lexical_event(ctx, (XirLexicalEvent){.kind=XIR_LEXICAL_ENTER,
-        .scope=scope.index, .target=previous->owner ? previous->index : UINT32_MAX,
+        .scope=scope.index, .target=previous.owner ? previous.index : UINT32_MAX,
         .binding=UINT32_MAX, .value=UINT32_MAX});
+}
+static bool source_hir_scope_enter(SourceContext *ctx,AstNode *node,XrHirBodyScope *previous) {
+    XrHirBodyScope scope = {0};
+    return source_hir_scope_declare(ctx,node,previous,&scope) &&
+        source_hir_scope_activate(ctx,scope,*previous);
 }
 static void source_hir_scope_leave(SourceContext *ctx,XrHirBodyScope previous) {
     SourceFunction *body = &ctx->bodies[ctx->function];

@@ -16,6 +16,10 @@ static bool sendable_key_projection(const XrXirConstraintEnvironment *env,const 
     XrXirType type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+(node-env->types->nodes));
     return xir_task_local_key_type(env->types,type);
 }
+static XrXirStatus sendable_callable(const XrXirTypeNode *node) {
+    return (node->flags & XR_XIR_CALLABLE_SENDABLE) && xr_xir_callable_flags_valid(node->flags)
+        ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+}
 typedef struct SendableFrame { uint32_t index, next, identities; } SendableFrame;
 static bool sendable_task_result(const XrXirConstraintEnvironment *environment,
     const XrXirTypeNode *node,XrXirTaskResultType *info) {
@@ -122,6 +126,7 @@ static XrXirStatus sendable_enter(const XrXirConstraintEnvironment *environment,
     }
     if (!node || node->parameter_span > environment->parameter_count) return XR_XIR_BAD_TYPE;
     uint32_t index = id - XR_XIR_CONSTRUCTED_TYPE_BASE;
+    if (node->kind == XR_XIR_TYPE_CALLABLE) return sendable_callable(node);
     if (walk->state[index] == UINT32_MAX) return XR_XIR_OK;
     if (walk->state[index]) {
 

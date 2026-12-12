@@ -12,6 +12,9 @@
 #include "os/os_lock.h"
 #include "os/os_thread.h"
 
+XR_FUNC bool xrt_native_scope_finish_capture_plan(XrtTaskScope *, uint32_t slot, XrtTaskResult, const XrtValuePlan *,
+    const struct XrtNativeFileResult *, size_t temporary_owner_offset, uint32_t source_id);
+
 typedef struct XrtTask XrtTask;
 /* Padding that keeps a field written by one set of threads off the cache
  * lines another set reads or writes, whatever the base alignment: Apple's
@@ -193,6 +196,7 @@ struct XrtScheduler {
      * operation. Each task makes its own. */
     void *root_held;
     /* Lazy provider readiness, retired after the external waits and frames. */
+    int64_t execution_id; /* Stable across pool resizing, unique across executions. */
     struct XrtNetPoller *net_poller;
     /* The processors, their run queues, the threads that hold them and the
      * lock that guards the scheduler records. xrt_sched_init creates it and
@@ -310,7 +314,7 @@ XR_FUNC XrtTaskStep xrt_task_guarded_unit_step(XrtTaskStep (*start)(void *), voi
     XrtManagedHeader *cell, uint32_t source);
 XR_FUNC XrtTaskStep xrt_task_guarded_unit_start_caller(XrtTaskStep (*start)(void *), void *context,
     size_t frame_size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty,
-    XrtManagedHeader *cell, uint32_t source);
+    XrtManagedHeader *cell, uint32_t source, bool scalar);
 XR_FUNC bool xrt_sched_frames_held(XrtScheduler *);
 /* Lookup borrows the matching box, or the default key until the next chain edit. */
 XR_FUNC XrtManagedHeader *xrt_sched_binding_lookup(XrtScheduler *,XrtManagedHeader *key);

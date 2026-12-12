@@ -1,0 +1,25 @@
+enum BoundsError { Invalid { reason: string } }
+
+fn bounds(start: i64, size: i64) throws(BoundsError) -> (i64, i64, bool) {
+    if (size < 0) { throw BoundsError.Invalid { reason: "negative length" } }
+    return (start, start + size, size == 0)
+}
+
+fn forward(start: i64, size: i64) throws(BoundsError) -> (i64, i64, bool) {
+    return bounds(start, size)
+}
+
+fn show(size: i64) {
+    try {
+        const result = forward(2, size)
+        print(result[0])
+        print(result[1])
+        print(result[2])
+    } catch (e: BoundsError) {
+        match (e) { BoundsError.Invalid { reason } => print(reason), }
+    }
+}
+
+show(4)
+show(0)
+show(-1)

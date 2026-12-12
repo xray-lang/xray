@@ -1,0 +1,10 @@
+fn slow() -> i64 {
+    Task.yieldNow()
+    return 42
+}
+
+fn start() {
+    const callback: sendable fn() -> i64 = slow
+    print(callback())
+}
+start()

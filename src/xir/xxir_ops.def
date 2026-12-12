@@ -318,3 +318,7 @@ XR_XIR_OP(CONTEXT_CAPTURE,7,I64,0,0,0)
 /* Bind every key of a Context operand as one group. Like TASK_LOCAL_PUSH it is
  * followed by the registration of a cleanup whose TASK_LOCAL_POP removes it. */
 XR_XIR_OP(CONTEXT_SPREAD,7,UNIT,1,0,0)
+/* The owning Sync module creates an opaque, synchronized slot from a Sendable value. */
+XR_XIR_OP(PROTECTED_SLOT_NEW,7,OWNED,1,0,0)
+XR_XIR_OP(PROTECTED_SLOT_READ,7,VALUE,1,0,0)
+XR_XIR_OP(PROTECTED_SLOT_REF,7,VALUE,1,0,0)

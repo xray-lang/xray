@@ -38,7 +38,7 @@ static FrameScalarCellFixture frame_scalar_cell_fixture(FrameScalarCellCase kind
     XrLirFunction worker={0};
     OK(xr_lir_declare_function(c.module,&(XrLirFunctionSpec){.name="increment",.name_length=9,
         .parameters=&cell_type,.parameter_count=1,.result=XR_LIR_I64},&worker));
-    OK(xr_lir_set_closure_target(c.module,worker,(XrLirClosureTarget){callable,1,false}));
+    OK(xr_lir_set_closure_target(c.module,worker,(XrLirClosureTarget){.callable=callable, .capture_count=1}));
     OK(xr_lir_define_function(c.module,worker));XrLirBlock body={0};XrLirValue formal={0};
     OK(xr_lir_add_block(c.module,worker,NULL,0,&body));OK(xr_lir_set_entry(c.module,worker,body));
     OK(xr_lir_function_parameter(c.module,worker,0,&formal));

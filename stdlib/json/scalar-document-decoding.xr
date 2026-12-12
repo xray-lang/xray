@@ -668,6 +668,23 @@ export fn jsonParseRecordTokens(text: string, fields: Array<string>, omission: A
     return tokens
 }
 
+export fn jsonParseScalarMapArrayIndex(bytes: Array<u8>) throws(JSON.ParseError) -> Array<i64> {
+    const index = jsonStrictTokenIndex(bytes)
+    if (bytes[index[0]] != 91) { throw JSON.ParseError.TypeMismatch }
+    return index
+}
+
+// Each direct child is read using the same validated byte sequence.
+export fn jsonScalarMapArrayRows(index: Array<i64>) -> Array<i64> {
+    var rows: Array<i64> = []
+    var row = 3
+    while (row < index[2]) {
+        rows.push(row)
+        row = index[row + 2]
+    }
+    return rows
+}
+
 export fn jsonParseRecordArrayTokens(text: string) throws(JSON.ParseError) -> Array<string> {
     const bytes = text.copyBytes()
     const index = jsonStrictTokenIndex(bytes)

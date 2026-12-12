@@ -93,8 +93,13 @@ enum { XRT_VALUE_FIELD_MUTABLE = 1u };
 static inline int xrt_value_kind_has_fields(XrtValueKind kind) {
     return kind == XRT_VALUE_RECORD || kind == XRT_VALUE_TUPLE;
 }
+static inline int xrt_value_kind_is_scalar_map(XrtValueKind kind) {
+    return kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
+        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING;
+}
 static inline int xrt_value_inline_array_element_supported(XrtValueKind kind, uint32_t class_storage) {
-    return xrt_value_kind_has_fields(kind) || (kind == XRT_VALUE_CLASS && !class_storage);
+    return xrt_value_kind_has_fields(kind) || xrt_value_kind_is_scalar_map(kind) ||
+        (kind == XRT_VALUE_CLASS && !class_storage);
 }
 /* Fixed storage repeats one unsigned scalar of exactly these widths. */
 static inline int xrt_value_kind_is_fixed_element(XrtValueKind kind) {
@@ -111,7 +116,7 @@ static inline int xrt_value_kind_is_task_array(XrtValueKind kind) {
 static inline int xrt_value_kind_is_array(XrtValueKind kind) {
     return xrt_value_kind_is_scalar_array(kind) || xrt_value_kind_is_task_array(kind) || kind == XRT_VALUE_ARRAY_INLINE;
 }
-enum { XRT_VALUE_NO_SUSPEND = 1u, XRT_VALUE_C_ABI = 2u };
+enum { XRT_VALUE_NO_SUSPEND = 1u, XRT_VALUE_C_ABI = 2u, XRT_VALUE_SENDABLE = 256u };
 /* Tuple and Nullable rows may carry a verified display closure. */
 enum {
     XRT_VALUE_INLINE_DISPLAY = 4u,
@@ -120,7 +125,10 @@ enum {
     XRT_VALUE_RECORD_JSON_FIELDS = 32u,
     XRT_VALUE_IO_PATH = 64u,
     /* The sealed Context class: one immutable i64 holding a retained binding chain. */
-    XRT_VALUE_CONTEXT_SNAPSHOT = 128u
+    XRT_VALUE_CONTEXT_SNAPSHOT = 128u,
+    /* Signature rows keep XRT_VALUE_SENDABLE in the same flags word, so the
+     * network handle marker skips bit 256. */
+    XRT_VALUE_NET_HANDLE = 512u
 };
 
 static inline int xrt_value_kind_is_display_leaf(XrtValueKind kind) {

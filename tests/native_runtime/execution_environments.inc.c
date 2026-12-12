@@ -91,6 +91,29 @@ static void environment_escaped_drop(EnvironmentCall *call, unsigned *retired) {
     xrt_managed_drop(call->escaped[0].owner); CHECK(!*retired);
     xrt_managed_drop(call->escaped[1].owner); CHECK(*retired == 1);
 }
+static XrtTaskStep environment_unexpected_worker(void *arguments) {
+    (void)arguments;
+    return (XrtTaskStep){0};
+}
+
+static void environment_submit_swapped(void *context) {
+    EnvironmentCall *call = context;
+    XrtFunction swapped = call->escaped[1];
+    swapped.entry = call->escaped[0].entry;
+    const XrtTaskArgument argument = {.kind=XRT_TASK_ARGUMENT_FUNCTION, .as.function=&swapped};
+    (void)xrt_native_task_spawn_arguments(environment_unexpected_worker, &argument, 1, 1, NULL, 0);
+    ++call->after;
+}
+
+/* A genuine owner and entry still need a Sendable signature when an opaque
+ * formal is forwarded. A plain function returned by a host is insufficient. */
+static void environment_forward_plain(void *context) {
+    EnvironmentCall *call = context;
+    const XrtTaskArgument argument = {.kind=XRT_TASK_ARGUMENT_FORWARDED_FUNCTION, .as.function=&call->escaped[1]};
+    (void)xrt_native_task_spawn_arguments(environment_unexpected_worker, &argument, 1, 1, NULL, 0);
+    ++call->after;
+}
+
 static void managed_environments(void) {
     XrtLocationOwner *map = locations("environment-execution.xr");
     for (unsigned stateful=0; stateful<2; ++stateful) {
@@ -106,6 +129,15 @@ static void managed_environments(void) {
         XrtValueRoot owner={0}; XrtExecutionFailure failure={0};
         EnvironmentCall call={.owner=&owner,.code=code,.state=state};
         CHECK(xrt_run_embedded_owned(map,&failure,environment_root,&call,&owner) == XRT_EXECUTION_COMPLETED && call.after == 1);
+        CHECK(xrt_value_root_empty(&owner) && !xrt_value_root_active());
+        CHECK(xrt_run_embedded_owned(map, &failure, environment_forward_plain, &call, &owner) == XRT_EXECUTION_FAILURE);
+        CHECK(call.after == 1 && failure.kind == XRT_FAILURE_VALUE &&
+            failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT && failure.detail.value.source_id == 1);
+        xrt_execution_failure_drop(&failure);
+        CHECK(xrt_run_embedded_owned(map, &failure, environment_submit_swapped, &call, &owner) == XRT_EXECUTION_FAILURE);
+        CHECK(call.after == 1 && failure.kind == XRT_FAILURE_VALUE &&
+            failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT && failure.detail.value.source_id == 1);
+        xrt_execution_failure_drop(&failure);
         CHECK(xrt_value_root_empty(&owner) && !xrt_value_root_active());
         xrt_module_state_drop(&state); xrt_billing_owner_drop(state_billing);
         environment_escaped_drop(&call,&retired);

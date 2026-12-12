@@ -4,3 +4,7 @@ shift=1
 last=2
 empty=null
 contains=false
+[0, 255, 127]
+null
+packet=[0, 255, 127]
+3

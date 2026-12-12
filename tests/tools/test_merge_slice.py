@@ -19,7 +19,9 @@ QUEUE = Path(__file__).resolve().parents[2] / "scripts/merge_slice.py"
 sys.path.insert(0, str(QUEUE.parent))
 import merge_slice
 from current_gate_inventory import gate_shard
+from host_release_comparison import capture_worktree
 from host_release_comparison import compare as compare_release
+from current_gate_inventory import gate_tests
 import xray_l1
 from xray_process import RecoveryRequired
 FIXTURE_TESTS = {"actual"} | merge_slice.CURRENT_CORE
@@ -45,6 +47,19 @@ def registry(tests):
 def json_file(path, data):
     path.write_text(json.dumps(data), encoding="utf-8")
     return str(path)
+
+
+class ProductGateTests(unittest.TestCase):
+    def test_posix_gate_keeps_archived_inventories_readable(self):
+        archived = {"common": ["everywhere"], "execution64": [], "native": [],
+                    "temporary_directory_hosts": [], "windows": ["windows_only"]}
+        self.assertEqual(gate_tests(json.dumps(archived), "linux", "x86_64", True), ["everywhere"])
+        current = json.dumps(dict(archived, posix=["os_process_owned_unix"]))
+        for system, machine in (("linux", "aarch64"), ("macos", "arm64")):
+            with self.subTest(system=system):
+                self.assertEqual(gate_tests(current, system, machine, True),
+                                 ["everywhere", "os_process_owned_unix"])
+        self.assertEqual(gate_tests(current, "windows", "amd64", True), ["everywhere", "windows_only"])
 
 
 class QueueTests(unittest.TestCase):
@@ -775,6 +790,60 @@ class GroupedReportTests(unittest.TestCase):
 
 
 class HostReleaseComparisonTests(unittest.TestCase):
+    def test_each_side_uses_its_own_checkout_attributes_and_preserves_failure_receipt(self):
+        with tempfile.TemporaryDirectory(prefix="xray-release-comparison-") as temporary:
+            root = Path(temporary).resolve()
+            repository = root / "repo"
+            repository.mkdir()
+
+            def git(*arguments):
+                return subprocess.check_output(
+                    ["git", "-C", str(repository), *arguments],
+                    stderr=subprocess.STDOUT, text=True, encoding="utf-8").strip()
+
+            git("init", "-b", "main")
+            git("config", "user.name", "Release Comparison Fixture")
+            git("config", "user.email", "fixture@example.com")
+            git("config", "core.autocrlf", "true")
+            (repository / "version.h").write_bytes(b"version\n")
+            git("add", "version.h")
+            git("commit", "-m", "Create the version header")
+            base = git("rev-parse", "HEAD")
+            (repository / ".gitattributes").write_bytes(b"version.h text eol=lf\n")
+            git("add", ".gitattributes")
+            git("commit", "-m", "Pin the version header checkout bytes")
+            candidate = git("rev-parse", "HEAD")
+            self.assertEqual(git("rev-parse", f"{base}:version.h"), git("rev-parse", f"{candidate}:version.h"))
+
+            workspace = root / "workspace"
+            workspace.mkdir()
+            source = workspace / "source"
+            seen = []
+
+            def capture(checkout, build, folder, head, host, cmake, ctest, jobs, label):
+                seen.append((checkout, build, head, (checkout / "version.h").read_bytes()))
+                if label == "candidate":
+                    folder.mkdir()
+                    (folder / "build.log").write_bytes(b"capture failure\n")
+                    (checkout / "untracked").touch()
+                    raise RuntimeError("capture failure")
+
+            with mock.patch("host_release_comparison.capture", side_effect=capture):
+                capture_worktree(repository, workspace, root / "base", base,
+                                 "windows-2022", "cmake", "ctest", "4", "base")
+                self.assertFalse(source.exists())
+                with self.assertRaisesRegex(RuntimeError, "capture failure"):
+                    capture_worktree(repository, workspace, root / "candidate", candidate,
+                                     "windows-2022", "cmake", "ctest", "4", "candidate")
+
+            self.assertEqual(seen, [
+                (source, workspace / "base-build", base, b"version\r\n"),
+                (source, workspace / "candidate-build", candidate, b"version\n"),
+            ])
+            self.assertFalse(source.exists())
+            self.assertNotIn(source.as_posix(), git("worktree", "list", "--porcelain"))
+            self.assertEqual((root / "candidate/build.log").read_bytes(), b"capture failure\n")
+
     def test_new_default_off_test_registration_options_are_reported(self):
         before = {"current": "run", "dap_session": "fail", "mcp_run": "fail"}
         after = {"current": "run", "dap_unavailable": "run"}

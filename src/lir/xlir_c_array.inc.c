@@ -160,7 +160,7 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
             home->temporary_first_owner,home->type);
         if (!v->operand_count) c_text(c,"NULL");
         else {
-            XrLirType item = xr_lir_array_inner_element(c->request->module, element) ? XR_LIR_ARRAY : element;
+            XrLirType item = xr_lir_array_item_type(c->request->module, element);
             c_format(c,"(const %s[]){",c_type(c,item));
             for (uint32_t i=0;i<v->operand_count;++i) {
                 if (i) c_text(c,", ");
@@ -186,8 +186,13 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
             binding->first_owner < c->homes->frame.slot_count &&
             workspace->first_owner != binding->first_owner,
             "verified local inline Array edit has an exact distinct pending home");
-        c_text(c, setting ? "    xrt_native_array_json_set(" : json ? "    xrt_native_array_json_append(" :
-            aggregate ? "    xrt_native_array_inline_aggregate_append(" : "    xrt_native_array_inline_class_append(");
+        bool record_set = setting && xr_lir_inline_array_aggregate_element(c->request->module, element);
+        if (setting)
+            c_text(c, json ? "    xrt_native_array_json_set(" :
+                record_set ? "    xrt_native_array_inline_record_set(" : "    xrt_native_array_inline_nested_set(");
+        else
+            c_text(c, json ? "    xrt_native_array_json_append(" :
+                aggregate ? "    xrt_native_array_inline_aggregate_append(" : "    xrt_native_array_inline_class_append(");
         c_value(c, v->operands[0]);
         c_format(c, ", %zu, &xrl_value_image, UINT32_C(%" PRIu32 "), ",
             workspace->first_owner, binding->type);
@@ -195,7 +200,7 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
             c_value(c, v->operands[1]);
             c_text(c, ", ");
         }
-        c_text(c, json || aggregate ? "&" : "(XrtManagedHeader *)");
+        c_text(c, json || record_set || (!setting && aggregate) ? "&" : "(XrtManagedHeader *)");
         c_value(c, v->operands[v->operand_count - 1]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         return;
@@ -479,6 +484,23 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         return;
     }
     if (v->op == XR_LIR_MANAGED_FAILURE) {
+        if (v->bits == XR_LIR_MANAGED_STRING_RECV) {
+            c_text(c, "    xrt_native_channel_send_raise(xrl_send_failure);\n");
+            return;
+        }
+        if (v->bits == XR_LIR_MANAGED_PIPE_CALL || v->bits == XR_LIR_MANAGED_PIPE_ROOT ||
+            v->bits == XR_LIR_MANAGED_PIPE_READ) {
+            c_text(c, "    xrt_native_pipe_call_failure(");
+            c_value(c, v->operands[0]);
+            c_text(c, ");\n");
+            return;
+        }
+        if (v->bits == XR_LIR_MANAGED_PIPE_OPEN) {
+            c_text(c, "    xrt_native_pipe_open_failure(");
+            c_value(c, v->operands[0]);
+            c_text(c, ");\n");
+            return;
+        }
         if (v->bits == XR_LIR_MANAGED_NULL_UNWRAP) {
             c_format(c, "    xrt_null_unwrap(UINT32_C(%" PRIu32 "));\n", source);
             return;

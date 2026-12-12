@@ -1,0 +1,86 @@
+import time
+// A suspended reader and writer each owns an entry flag that its defer releases.
+final class Gate implements Sendable {
+    private const _entry: Atomic<bool>
+    private const _state: Atomic<i64>
+
+    init() {
+        this._entry = Atomic<bool>(false)
+        this._state = Atomic<i64>(0)
+    }
+
+    _enter() {
+        while (true) {
+            const (_, held) = this._entry.compareExchange(false, true, Ordering.AcquireRelease)
+            if (held) { return }
+            time.sleep(1)
+        }
+    }
+
+    beginRead() {
+        this._enter()
+        defer { this._entry.store(false, Ordering.Release) }
+        while (true) {
+            const current = this._state.load(Ordering.Acquire)
+            if (current >= 0 && current < 9223372036854775807) {
+                this._state.fetchAdd(1, Ordering.AcquireRelease)
+                return
+            }
+            time.sleep(1)
+        }
+    }
+
+    endRead() {
+        this._state.fetchSub(1, Ordering.AcquireRelease)
+    }
+
+    beginWrite() {
+        this._enter()
+        defer { this._entry.store(false, Ordering.Release) }
+        while (true) {
+            if (this._state.load(Ordering.Acquire) == 0) {
+                this._state.store(-1, Ordering.Release)
+                return
+            }
+            time.sleep(1)
+        }
+    }
+
+    endWrite() {
+        this._state.store(0, Ordering.Release)
+    }
+    hasEntry() -> bool { return this._entry.load(Ordering.Acquire) }
+}
+
+const gate = Gate()
+fn writeOnce() {
+    gate.beginWrite()
+    gate.endWrite()
+}
+fn readOnce() {
+    gate.beginRead()
+    gate.endRead()
+}
+fn trial() {
+    gate.beginRead()
+    var w = go writeOnce()
+    while (!gate.hasEntry()) { Task.yieldNow() }
+    w.cancel()
+    match (w.awaitResult()) { TaskResult.Cancelled => print(101), _ => print(-1), }
+    gate.endRead()
+    gate.beginWrite()
+    var r = go readOnce()
+    while (!gate.hasEntry()) { Task.yieldNow() }
+    r.cancel()
+    match (r.awaitResult()) { TaskResult.Cancelled => print(102), _ => print(-2), }
+    gate.endWrite()
+    gate.beginRead()
+    gate.beginRead()
+    gate.endRead()
+    gate.endRead()
+    gate.beginWrite()
+    gate.endWrite()
+    print(103)
+}
+
+trial()

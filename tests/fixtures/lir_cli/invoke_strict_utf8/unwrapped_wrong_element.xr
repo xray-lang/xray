@@ -1,0 +1,4 @@
+fn decode(input: Array<i64>?) -> string? {
+    return try? string.fromUtf8(input![:])
+}
+print(decode([65]))

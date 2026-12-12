@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Xinglei Xu <xuxinglei@gmail.com>
  * Licensed under the MIT License
  */
+#include "base/xmalloc.h"
 #include "os/os_file_metadata.h"
 #include "os/os_net.h"
 #include "os/os_thread.h"
@@ -328,7 +329,11 @@ static XrtValueImagePlans *socket_binding(XrtBoundClass *binding) {
     return plans;
 }
 
+#include "test_native_read_into.inc.c"
 #include "test_native_tcp_read.inc.c"
+#include "test_native_tcp_write.inc.c"
+#include "test_native_udp_send.inc.c"
+#include "test_native_udp_read.inc.c"
 
 static void connect_run(void *context) {
     Probe *probe = context;
@@ -392,6 +397,7 @@ static void connect_retired(void *context) {
 }
 
 XR_FUNC void test_native_listener(const XrtLocationOwner *);
+XR_FUNC void test_published_listener(const XrtLocationOwner *);
 #ifdef XR_OS_POSIX
 XR_FUNC void test_native_exec_fd(const char *);
 XR_FUNC int test_native_exec_fd_child(const char *, const char *);
@@ -401,16 +407,27 @@ int main(int argc, char **argv) {
 #ifdef XR_OS_POSIX
     if (argc == 4 && !strcmp(argv[1], "--check-accepted-fd")) return test_native_exec_fd_child(argv[2], argv[3]);
 #endif
-    CHECK(argc == 1);
+    const bool udp4 = argc == 2 && !strcmp(argv[1], "--udp-receive-v4");
+    const bool udp6 = argc == 2 && !strcmp(argv[1], "--udp-receive-v6");
+    const bool published = argc == 2 && !strcmp(argv[1], "--published-listener");
+    const bool duplex = argc == 2 && !strcmp(argv[1], "--tcp-duplex");
+    CHECK(argc == 1 || udp4 || udp6 || published || duplex);
 #ifdef XR_OS_POSIX
-    test_native_exec_fd(argv[0]);
-#else
-    (void)argv;
+    if (argc == 1) test_native_exec_fd(argv[0]);
 #endif
     CHECK(xr_winsock_init() == 0);
     XrtSourceLocation source={.path="connect",.path_length=7,.line=1,.column=1};
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(&source, 1, &locations) == XRT_LOCATION_OK);
+    if (udp4 || udp6 || published || duplex) {
+        int result = 0;
+        if (duplex) { test_tcp_read(locations); test_tcp_write(locations); }
+        else if (published) test_published_listener(locations);
+        else result = test_udp_read(locations, udp6);
+        xrt_locations_release(locations);
+        xr_winsock_cleanup();
+        return result;
+    }
     const ConnectMode modes[] = {ACCEPT, REFUSE, DEADLINE, CANCEL};
     for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
         Probe probe = {.mode=modes[i],.provider_fd=XR_INVALID_SOCKET};
@@ -450,6 +467,8 @@ int main(int argc, char **argv) {
     xr_mutex_destroy(&gate.lock);
     CHECK(xr_closesocket(gate.listener) == 0);
     test_tcp_read(locations);
+    test_tcp_write(locations);
+    test_udp_send(locations);
     test_native_listener(locations);
     xrt_locations_release(locations);
     xr_winsock_cleanup();

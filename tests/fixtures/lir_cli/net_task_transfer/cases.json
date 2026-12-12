@@ -1,0 +1,134 @@
+{
+  "suspending_class_ref_connection": {
+    "exit": 0,
+    "stdout": "1\n0\n3\n1\n0\n3\ntrue\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "4", "XRAY_SCHEDULER_SEED": "17"}
+  },
+  "main_published_bytes": {
+    "exit": 0,
+    "stdout": "41\n41\n41\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "main_published_cow": {
+    "exit": 0,
+    "stdout": "41\n73\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "worker_connection": {
+    "exit": 0,
+    "stdout": "73\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "worker_listener": {
+    "exit": 0,
+    "stdout": "73\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "mixed_positions": {
+    "exit": 0,
+    "stdout": "7475\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "two_moved_handles": {
+    "exit": 0,
+    "stdout": "75\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "worker_datagram": {
+    "exit": 0,
+    "stdout": "74\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "shared_connection": {
+    "exit": 0,
+    "stdout": "73\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "bidirectional_half_close": {
+    "exit": 0,
+    "stdout": "203\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "bidirectional_live": {
+    "exit": 0,
+    "stdout": "101\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "bidirectional_cancel": {
+    "exit": 0,
+    "stdout": "1\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "shutdown_parked_read": {
+    "exit": 0,
+    "stdout": "true\nclosed\n1\n-1\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "main_streams": {
+    "exit": 0,
+    "stdout": "43\n0\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  },
+  "main_bool": {
+    "exit": 0,
+    "stdout": "23\n30\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "4",
+      "XRAY_SCHEDULER_SEED": "17"
+    }
+  }
+}

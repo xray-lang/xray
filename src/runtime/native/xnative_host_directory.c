@@ -13,7 +13,6 @@
 #include "xnative_values.h"
 #include "base/xchecks.h"
 #include "base/xplatform.h"
-#include <stdatomic.h>
 
 struct XrtHostDirectory {
     XrtHostDirectory *next;
@@ -82,19 +81,6 @@ static DirectoryClose directory_close_owned(XrtHostDirectories *list, XrtHostDir
 }
 
 #if defined(XR_OS_WINDOWS) || defined(XR_OS_LINUX) || defined(XR_OS_MACOS)
-/* The counter owns no handles. Uniqueness prevents stale tokens from naming
- * a cursor in a later generation, even when the root storage is reused. */
-static atomic_uint_fast64_t directory_sequence;
-
-static int64_t directory_reserve_token(void) {
-    uint_fast64_t sequence = atomic_load_explicit(&directory_sequence, memory_order_relaxed);
-    while (sequence < INT64_MAX) {
-        if (atomic_compare_exchange_weak_explicit(&directory_sequence, &sequence, sequence + 1,
-                memory_order_relaxed, memory_order_relaxed)) return (int64_t)(sequence + 1);
-    }
-    return 0;
-}
-
 static XrOsIoStatus directory_billing_status(XrtManagedStatus status) {
     switch (status) {
     case XRT_MANAGED_LIMIT: return XR_OS_IO_MEMORY_LIMIT;
@@ -116,7 +102,7 @@ XR_FUNC XrOsIoStatus xrt_host_directory_open(XrOsPathSpan path, int64_t *token) 
     if (prepared != XRT_MANAGED_OK) return directory_billing_status(prepared);
     XrtHostDirectories *list = xrt_native_values_directories(root, NULL);
     XR_CHECK(list, "a prepared explicit root supplies its own cursor list");
-    int64_t reserved = directory_reserve_token();
+    int64_t reserved = xrt_host_token_reserve(1);
     if (!reserved) return XR_OS_IO_OVERFLOW;
 
     XrOsIoPolicy policy = xrt_host_io_policy(billing);

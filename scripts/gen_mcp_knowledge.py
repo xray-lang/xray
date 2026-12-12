@@ -461,7 +461,7 @@ def main(argv: list[str]) -> int:
         return 0
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(rendered, encoding="utf-8")
+    args.out.write_text(rendered, encoding="utf-8", newline="\n")
     print(
         f"wrote {args.out} "
         f"({len(topics)} topics, {len(stdlib)} stdlib modules, "

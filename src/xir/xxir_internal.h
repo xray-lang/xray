@@ -404,4 +404,9 @@ XR_FUNC XrXirStatus xir_artifact_verify(const XrXirArtifact *artifact,
 XR_FUNC XrXirStatus xir_check(const XrXirCompileContext *context,const XrXirModule *built,
     const XrXirConstruction *construction,XrXirArtifact **output,XrXirDiagnostic *diagnostic,XrCompileRequestControl *control);
 
+/* Full-module verification can authenticate imported public return types.
+ * Metadata-only verification retains its direct-import checks. */
+XR_FUNC XrXirStatus xir_module_declarations_verify(const XrXirCompileContext *context,
+    const XrXirModule *module, XrCompileRequestControl *control);
+
 #endif // XXIR_INTERNAL_H

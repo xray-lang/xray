@@ -1,0 +1,7 @@
+var flag = Atomic<i64>(37)
+
+fn observe() -> i64 {
+    defer { print("released") }
+    return flag.load()
+}
+print(observe())

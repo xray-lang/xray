@@ -34,7 +34,8 @@ static void xr_rbc_aggregate_unpack(XrPodType type, const uint8_t *bytes, uint8_
 static XrRbcStatus xr_rbc_nullable_step(const XrRbcModule *module, XrRbcStack *stack,
     XrRbcFrame *frame, const XrRbcFunction *f, XrRbcAggregateAccess access, uint32_t source) {
     bool identity = access.operation == XR_RBC_NULLABLE_IDENTITY;
-    bool create = identity || access.operation == XR_RBC_NULLABLE_NONE || access.operation == XR_RBC_NULLABLE_SOME;
+    bool process = access.operation == XR_RBC_NULLABLE_PROCESS_WAIT;
+    bool create = identity || process || access.operation == XR_RBC_NULLABLE_NONE || access.operation == XR_RBC_NULLABLE_SOME;
     XrRbcAggregateValue value = f->aggregate_values[create ? access.destination : access.source];
     XrPodType type = module->aggregate_types[value.type];
     uint8_t *bytes = xr_rbc_aggregate_value(stack, frame, value);
@@ -50,6 +51,13 @@ static XrRbcStatus xr_rbc_nullable_step(const XrRbcModule *module, XrRbcStack *s
             int64_t value;
             bytes[0] = xrt_os_identity(access.slot, source, &value);
             memcpy(bytes + payload.alignment, &value, sizeof(value));
+            return XR_RBC_OK;
+        }
+        if (process) {
+            const uint64_t bits = xr_rbc_aggregate_scalar(stack, frame, access.result)->bits;
+            int64_t code = 0;
+            bytes[0] = xrt_native_process_try_wait(xr_rbc_signed(bits), &code, source);
+            memcpy(bytes + payload.alignment, &code, sizeof(code));
             return XR_RBC_OK;
         }
         if (aggregate) xr_rbc_aggregate_pack(child,

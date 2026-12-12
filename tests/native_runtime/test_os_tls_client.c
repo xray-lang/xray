@@ -23,6 +23,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
@@ -67,13 +71,13 @@ static X509 *certificate(EVP_PKEY *key, long serial, const char *name, X509 *iss
 
 static void write_certificate(const char *name, X509 *certificate, EVP_PKEY *signer) {
     CHECK(X509_sign(certificate, signer, EVP_sha256()) > 0);
-    FILE *file = fopen(name, "wb");
-    CHECK(file && PEM_write_X509(file, certificate) == 1 && fclose(file) == 0);
+    BIO *file = BIO_new_file(name, "wb");
+    CHECK(file && PEM_write_bio_X509(file, certificate) == 1 && BIO_free(file) == 1);
 }
 
 static void write_key(const char *name, EVP_PKEY *key) {
-    FILE *file = fopen(name, "wb");
-    CHECK(file && PEM_write_PrivateKey(file, key, NULL, NULL, 0, NULL, NULL) == 1 && fclose(file) == 0);
+    BIO *file = BIO_new_file(name, "wb");
+    CHECK(file && PEM_write_bio_PrivateKey(file, key, NULL, NULL, 0, NULL, NULL) == 1 && BIO_free(file) == 1);
 }
 
 static void make_identity(void) {
@@ -376,6 +380,11 @@ static void run_client(uint16_t port, const char *host, const char *ca, int wait
                 puts("connected without ALPN");
             }
             if (record_mode) exercise_records(client, mutual ? "exchange" : record_mode);
+            else {
+                const uint64_t close_deadline = operation_deadline();
+                CHECK(xr_os_tls_client_shutdown_begin(client, close_deadline) == XR_OS_TLS_PREPARED);
+                CHECK(drive(client, close_deadline) == XR_OS_TLS_CLOSED);
+            }
         } else {
             CHECK(!xr_os_tls_client_alpn(client, &negotiated, &length));
             CHECK(xr_os_tls_client_socket(client) == XR_INVALID_SOCKET);
@@ -400,6 +409,9 @@ static void run_client(uint16_t port, const char *host, const char *ca, int wait
 #include "test_tls_native_abi.inc.c"
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    CHECK(_setmode(_fileno(stdout), _O_BINARY) != -1);
+#endif
     if (argc == 2 && !strcmp(argv[1], "--make-identity")) {
         make_identity();
         return 0;

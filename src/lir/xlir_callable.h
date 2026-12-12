@@ -17,7 +17,8 @@
 
 enum {
     XR_LIR_CALLABLE_NO_SUSPEND = 1u,
-    XR_LIR_CALLABLE_C_ABI = 2u
+    XR_LIR_CALLABLE_C_ABI = 2u,
+    XR_LIR_CALLABLE_SENDABLE = 256u
 };
 
 typedef enum XrLirClosureStorage {
@@ -48,6 +49,8 @@ typedef struct XrLirClosureTarget {
     XrLirType callable;
     uint32_t capture_count;
     bool state_capture;
+    /* Its final ref borrows an actual local slot through same-task suspension. */
+    bool scoped_class_ref;
 } XrLirClosureTarget;
 
 /* FUNCTION_SCOPE_ENTER borrows an optional parent scope operand and produces
@@ -71,6 +74,7 @@ XR_FUNC XrLirStatus xr_lir_callable_type_view(const XrLirModule *, XrLirType, Xr
 /* Call operands can forget NoSuspend. All other signature components, including
  * parameter modes, escape contracts and the C ABI bit, remain exact. */
 XR_FUNC bool xr_lir_callable_accepts(const XrLirModule *, XrLirType expected, XrLirType actual);
+XR_FUNC bool xr_lir_class_callback_signature(const XrLirModule *, const XrLirCallableType *);
 /* This closed entry role has no captures or language-level hidden parameters. */
 XR_FUNC bool xr_lir_assertion_entry_signature(const XrLirType *, uint32_t count, XrLirType result);
 /* Physical callable thunks in this compatible signature family receive an

@@ -4,7 +4,9 @@
  * Licensed under the MIT License
  */
 
-typedef enum ReadCase { READ_DATA, READ_DEADLINE, READ_CANCEL, READ_CLOSE, READ_RESET } ReadCase;
+typedef enum ReadCase {
+    READ_DATA, READ_DEADLINE, READ_CANCEL, READ_CLOSE, READ_RESET, READ_HALF_CLOSE, READ_LOCAL_SHUT, READ_INTO
+} ReadCase;
 typedef struct TcpReadProbe {
     ReadCase mode;
     uint16_t port;
@@ -54,6 +56,20 @@ static XrtTaskStep resume_read_control(void *context, XrtTaskResult wake) {
         return (XrtTaskStep){.wait_for=XRT_TASK_YIELD,.resume=resume_read_control,.frame=probe,
             .drop_frame=drop_read_control,.wait_source=1};
     switch (probe->mode) {
+    case READ_LOCAL_SHUT: {
+        bool changed = false;
+        CHECK(xrt_connect_socket_shutdown(probe->connection,probe->plan,0,&changed) == XRT_MANAGED_OK && changed);
+        break;
+    }
+    case READ_HALF_CLOSE: {
+        bool shut_down = false;
+        CHECK(xrt_connect_socket_shutdown(probe->connection, probe->plan, 1, &shut_down) == XRT_MANAGED_OK && shut_down);
+        uint8_t byte;
+        CHECK(xr_socket_recv(probe->peer, &byte, sizeof(byte)) == 0);
+        CHECK(xr_socket_send(probe->peer, read_payload, sizeof(read_payload)) == sizeof(read_payload));
+        CHECK(shutdown(probe->peer, XR_SHUT_WR) == 0);
+        break;
+    }
     case READ_DATA:
         CHECK(xr_socket_send(probe->peer, read_payload, sizeof(read_payload)) == sizeof(read_payload));
         CHECK(shutdown(probe->peer, XR_SHUT_WR) == 0);
@@ -73,7 +89,7 @@ static XrtTaskStep resume_read_control(void *context, XrtTaskResult wake) {
         probe->peer = XR_INVALID_SOCKET;
         break;
     }
-    case READ_DEADLINE: CHECK(false); break;
+    case READ_DEADLINE: case READ_INTO: CHECK(false); break;
     }
     return (XrtTaskStep){0};
 }
@@ -82,6 +98,12 @@ static XrtTaskStep start_read_control(void *context, uint32_t role, const int64_
     (void)role; (void)args;
     CHECK(!count);
     return resume_read_control(context, (XrtTaskResult){0});
+}
+
+static void publish_into_tcp_peer(void *context) {
+    TcpReadProbe *probe = context;
+    CHECK(xr_socket_send(probe->peer, into_payload, sizeof(into_payload)) == sizeof(into_payload));
+    CHECK(shutdown(probe->peer, XR_SHUT_WR) == 0);
 }
 
 static void read_tcp_loopback(void *context) {
@@ -113,10 +135,25 @@ static void read_tcp_loopback(void *context) {
     XrtNetPoller *poller = NULL;
     XrtBillingOwner *billing = scheduler->billing;
     CHECK(xrt_net_poller_for_execution(scheduler, billing, &poller) == XRT_MANAGED_OK);
+    if (probe->mode == READ_INTO) {
+        check_native_read_into(probe->connection, plan, publish_into_tcp_peer, probe);
+        CHECK(xrt_connect_socket_close(probe->connection, plan) == XRT_MANAGED_OK);
+        CHECK(!xrt_billing_finalizer_count(billing) && !socket_is_open(probe->descriptor));
+        CHECK(xr_closesocket(probe->peer) == 0);
+        CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+        return;
+    }
 
     memcpy(probe->bytes, read_sentinel, sizeof(probe->bytes));
-    const uint64_t deadline = xr_time_monotonic_ms() + (probe->mode == READ_DEADLINE ? 70u : 3000u);
+    const uint64_t deadline = probe->mode == READ_LOCAL_SHUT ? 0 : xr_time_monotonic_ms() + (probe->mode == READ_DEADLINE ? 70u : 3000u);
     if (probe->mode == READ_DATA) {
+        /* The read allocation succeeds and the first shared descriptor allocation fails. */
+        xrt_billing_owner_fail_after(billing,1);
+        CHECK(xrt_tcp_read_begin(&probe->operation,poller,probe->connection,plan,deadline) == XRT_MANAGED_OOM);
+        xrt_billing_owner_fail_after(billing,SIZE_MAX);
+        xr_socket_t restored = XR_INVALID_SOCKET;
+        CHECK(!probe->operation && xrt_connect_socket_borrow(probe->connection,plan,&restored) &&
+            restored == probe->descriptor && xrt_billing_finalizer_count(billing) == 1);
         const XrtNativeTcpReadCall call = {.image=&socket_image,.connection_type=2,.connection=probe->connection,
             .maximum=4,.deadline_ms=(int64_t)deadline};
         XrtNativeTcpReadWait refused = {0};
@@ -166,8 +203,8 @@ static void read_tcp_loopback(void *context) {
     }
 
     const XrtTcpReadOutcome expected[] = {XRT_TCP_READ_BYTES, XRT_TCP_READ_TIMEOUT, XRT_TCP_READ_CANCELLED,
-        XRT_TCP_READ_CLOSED, XRT_TCP_READ_RESET};
-    const int64_t expected_code[] = {0, 1, 9, 2, 3};
+        XRT_TCP_READ_CLOSED, XRT_TCP_READ_RESET, XRT_TCP_READ_BYTES, XRT_TCP_READ_CLOSED};
+    const int64_t expected_code[] = {0, 1, 9, 2, 3, 0, 2};
     int64_t code = -1;
     CHECK(probe->result.outcome == expected[probe->mode]);
     CHECK(xrt_connect_socket_last_code(probe->connection, plan, &code) == XRT_MANAGED_OK &&
@@ -175,7 +212,7 @@ static void read_tcp_loopback(void *context) {
     CHECK(ready.kind == (probe->mode == READ_CANCEL ? XRT_TASK_CANCELLED : XRT_TASK_VALUE));
     if (probe->mode == READ_CANCEL) CHECK(ready.source_id == 1 && probe->result.cancellation.source_id == 1);
     if (probe->mode == READ_DEADLINE) CHECK(xr_time_monotonic_ms() >= deadline);
-    if (probe->mode == READ_DATA) {
+    if (probe->mode == READ_DATA || probe->mode == READ_HALF_CLOSE) {
         size_t total = 0;
         for (;;) {
             const size_t bytes = probe->result.count;
@@ -204,6 +241,25 @@ static void read_tcp_loopback(void *context) {
         CHECK(probe->result.outcome == XRT_TCP_READ_EOF && !probe->result.count);
         CHECK(xrt_connect_socket_last_code(probe->connection, plan, &code) == XRT_MANAGED_OK && code == 2);
     }
+    if (probe->mode == READ_LOCAL_SHUT) {
+        CHECK(xrt_tcp_read_begin(&probe->operation,poller,probe->connection,plan,0) == XRT_MANAGED_OK);
+        CHECK(!xrt_tcp_read_step(probe->operation,probe->bytes,sizeof(probe->bytes),(XrtTaskResult){0},1));
+        CHECK(xrt_tcp_read_finish(&probe->operation,&probe->result) == XRT_MANAGED_OK &&
+            probe->result.outcome == XRT_TCP_READ_CLOSED && !probe->result.count);
+        XrtTcpWrite *writer = NULL;
+        XrtTcpWriteResult written = {0};
+        CHECK(xrt_tcp_write_begin(&writer,poller,probe->connection,plan,1,0) == XRT_MANAGED_OK);
+        CHECK(!xrt_tcp_write_step(writer,read_payload,1,(XrtTaskResult){0},1));
+        CHECK(xrt_tcp_write_finish(&writer,&written) == XRT_MANAGED_OK && written.written == 1 && written.code == XR_NETERR_NONE);
+        uint8_t marker;
+        CHECK(xr_socket_recv(probe->peer,&marker,1) == 1 && marker == read_payload[0]);
+    }
+    if (probe->mode == READ_DEADLINE) {
+        XrtConnectUpgrade upgrade_after_read = {0};
+        CHECK(xrt_connect_upgrade_begin(probe->connection,plan,&upgrade_after_read) == XRT_MANAGED_OK);
+        CHECK(upgrade_after_read.descriptor == probe->descriptor && xrt_billing_finalizer_count(billing) == 1);
+        xrt_connect_upgrade_drop(&upgrade_after_read);
+    }
     CHECK(xrt_connect_socket_close(probe->connection, plan) == XRT_MANAGED_OK);
     CHECK(!xrt_billing_finalizer_count(billing) && !socket_is_open(probe->descriptor));
     if (probe->peer != XR_INVALID_SOCKET) CHECK(xr_closesocket(probe->peer) == 0);
@@ -214,6 +270,7 @@ static void test_tcp_read(const XrtLocationOwner *locations) {
     const struct { ReadCase mode; uint8_t workers; } cases[] = {
         {READ_DATA,1}, {READ_DEADLINE,1}, {READ_CANCEL,1}, {READ_CLOSE,1}, {READ_RESET,1},
         {READ_DATA,4}, {READ_CANCEL,4},
+        {READ_HALF_CLOSE,1}, {READ_HALF_CLOSE,4}, {READ_LOCAL_SHUT,1}, {READ_LOCAL_SHUT,4}, {READ_INTO,1}, {READ_INTO,4},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
         TcpReadProbe probe = {.mode=cases[i].mode,.workers=cases[i].workers};
@@ -225,5 +282,6 @@ static void test_tcp_read(const XrtLocationOwner *locations) {
         CHECK(xrt_value_root_empty(&values) && !probe.operation);
         CHECK(xr_closesocket(probe.listener) == 0);
     }
-    puts("TCP read: binary short reads, EOF, timeout, cancellation, alias close, and reset");
+    puts("TCP read: binary short reads, EOF, timeout, cancellation, alias close, reset, and write half-close");
+    puts("TCP read into: active-place publication, preserved capacity, COW, timeout, and clean EOF");
 }

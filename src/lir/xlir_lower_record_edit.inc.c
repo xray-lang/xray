@@ -111,6 +111,29 @@ static bool lower_record_publish(LowerFunction *f, uint32_t block, const XrXirIn
     return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[block], &write));
 }
 
+static bool lower_record_array_push(LowerFunction *f, uint32_t block, XrLirType element,
+    XrLirValue array, XrLirValue item, XrLirValue *updated) {
+    Lower *c = f->owner;
+    XrLirBlock target = f->blocks[block];
+    uint32_t intrinsic = 0;
+    if (!lower_build(c, xr_lir_array_mutator(c->module, element, XR_LIR_ARRAY_CELL,
+        XR_LIR_ARRAY_OP_PUSH, &intrinsic))) return false;
+    XrLirInstruction cell = {.op=XR_LIR_CELL_NEW,.type=XR_LIR_ARRAY_CELL,
+        .operand_count=1,.operands=&array,.source=lower_source(c)};
+    XrLirValue args[] = {{0},item};
+    if (!lower_build(c, xr_lir_emit_value(c->module, target, &cell, &args[0]))) return false;
+    XrLirInstruction release = {.op=XR_LIR_ARRAY_DROP,.type=XR_LIR_UNIT,
+        .operand_count=1,.operands=&array,.source=cell.source};
+    XrLirInstruction append = {.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_UNIT,
+        .intrinsic=intrinsic,.operand_count=2,.operands=args,.source=cell.source};
+    if (!lower_build(c, xr_lir_emit_effect(c->module, target, &release)) ||
+        !lower_build(c, xr_lir_emit_effect(c->module, target, &append)) ||
+        !lower_array_read(f, block, args[0], updated)) return false;
+    release.op = XR_LIR_ARRAY_CELL_DROP;
+    release.operands = args;
+    return lower_build(c, xr_lir_emit_effect(c->module, target, &release));
+}
+
 static bool lower_record_edit_instruction(LowerFunction *f, uint32_t block, uint32_t i, bool *handled) {
     Lower *c = f->owner;
     const XrXirFunction *source = f->source;
@@ -121,30 +144,36 @@ static bool lower_record_edit_instruction(LowerFunction *f, uint32_t block, uint
         return true;
     }
     *handled = false;
-    if (op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE) return true;
+    bool pushing = op->op == XR_XIR_ARRAY_PUSH;
+    if (!pushing && op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE) return true;
     const XrXirInstruction *path[LOWER_RECORD_PATH_LIMIT];
     uint32_t depth = 0;
     const XrXirInstruction *place = lower_place_definition(source, op->args[0]);
     const XrXirInstruction *root = lower_record_path(c, source, place, path, &depth);
     if (!root) return true;
+    XrLirType element = pushing ? lower_array_element(c, place->type) : XR_LIR_TYPE_INVALID;
+    if (pushing && !xr_lir_array_collection_backing(c->module, element)) return true;
     *handled = true;
+    XrLirValue projected = {0};
     XrLirValue reference = {0}, records[LOWER_RECORD_PATH_LIMIT];
     if (!lower_record_edit_read(f, block, root, &reference, &records[depth - 1])) return false;
     bool writing = op->op == XR_XIR_PLACE_WRITE;
+    XrLirValue *leaf = pushing ? &projected : &f->values[source->parameter_count + i];
     uint32_t last = writing ? 1 : 0;
     for (uint32_t n = depth; n > last;) {
         --n;
         XrLirInstruction field = {.op=XR_LIR_RECORD_FIELD,.type=lower_type(c,path[n]->type),
             .bits=(uint64_t)path[n]->immediate,.operands=&records[n],.operand_count=1,.source=lower_source(c)};
-        XrLirValue *output = n ? &records[n - 1] : &f->values[source->parameter_count + i];
+        XrLirValue *output = n ? &records[n - 1] : leaf;
         if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &field, output))) return false;
     }
-    if (!writing) return true;
+    if (!writing && !pushing) return true;
 
     /* Rebuild each owning value with siblings read from the current root.
      * Publish through the original binding only after the whole edit succeeds. */
     XrLirValue value;
     if (!lower_value(f, op->args[1], &value)) return false;
+    if (pushing && !lower_record_array_push(f, block, element, projected, value, &value)) return false;
     for (uint32_t n = 0; n < depth; ++n) {
         XrLirType parent = lower_type(c, n + 1 == depth ? root->type : path[n + 1]->type);
         XrLirInstruction field = {.op=XR_LIR_RECORD_FIELD,.type=lower_type(c,path[n]->type),

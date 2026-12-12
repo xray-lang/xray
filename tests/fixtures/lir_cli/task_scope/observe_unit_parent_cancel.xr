@@ -1,0 +1,25 @@
+import time
+fn blocked(tx: Sender<i64>) {
+    defer { print("child retired") }
+    tx.send(1)
+    time.sleep(10000)
+    print("unreachable child")
+}
+fn parent(tx: Sender<i64>) {
+    defer { print("parent retired") }
+    scope {
+        const child = go blocked(tx)
+        await child
+    }
+    print("unreachable parent")
+}
+fn owner() {
+    defer { print("owner retired") }
+    const (tx, rx) = Channel<i64>(1)
+    var worker = go parent(tx)
+    rx.recv()
+    worker.cancel()
+    await worker
+    print("unreachable owner")
+}
+owner()

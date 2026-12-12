@@ -30,6 +30,19 @@ static bool rbc_lir_payloadless_sum_signature(const XrLirModule *input, XrLirTyp
 
 static bool rbc_lir_callable_value(const XrLirModule *input, const XrRbcProgram *program,
     const XrLirValueLayouts *layouts, XrLirType type, XrLirType element, XrRbcCallableValue *output) {
+    if (type == XR_LIR_I64_REF) {
+        *output = (XrRbcCallableValue){XR_RBC_CALLABLE_I64_REF, XR_POD_I64};
+        return true;
+    }
+    XrLirType payload = xr_lir_class_ref_payload(input, type);
+    if (payload) {
+        const XrtValuePlan *plan = NULL;
+        uint32_t id;
+        if (xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){payload,0,0}, &plan, &id) != XR_LIR_VALUE_LAYOUT_OK)
+            return false;
+        *output = (XrRbcCallableValue){XR_RBC_CALLABLE_CLASS_REF, id};
+        return true;
+    }
     XrPodScalar scalar = lir_pod_scalar(type);
     if (scalar < XR_POD_SCALAR_COUNT) {
         *output = (XrRbcCallableValue){XR_RBC_CALLABLE_SCALAR, scalar};
@@ -40,7 +53,8 @@ static bool rbc_lir_callable_value(const XrLirModule *input, const XrRbcProgram 
     XrLirTypeView view;
     bool scoped_bytes = xr_lir_type_view(input, type, &view) == XR_LIR_OK &&
         view.kind == XR_LIR_TYPE_SLICE && view.element == XR_LIR_U8 && view.count == 1;
-    if (scoped_bytes || inline_array || xr_lir_json_map_element(input,type) || rbc_lir_inline_signature_home_type(input, type) ||
+    if (scoped_bytes || inline_array ||
+        (xr_lir_class_payload(input, type, NULL) && !xr_lir_class_storage(input, type)) || xr_lir_json_map_element(input,type) || rbc_lir_inline_signature_home_type(input, type) ||
         rbc_lir_nullable_json_scalar(input, type) ||
         rbc_lir_payloadless_sum_signature(input, type) ||
         (type >= XR_LIR_TYPE_COUNT && xr_lir_nullable_array_element(input, type))) {

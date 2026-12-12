@@ -12,8 +12,10 @@
 #include "runtime/native/xnative_value_image.h"
 #include "runtime/native/xnative_map_backing.h"
 #include "lir/xlir_internal.h"
+#include "lir/xlir_verify.h"
 #include "lir/xlir_builtin_admission.h"
 #include "shared/xr_value_format_core.h"
+#include "shared/xnative_declaration.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "xray_native_function.h"
 #include "xray_native_array_slice.h"
@@ -328,13 +330,17 @@ static void callable_layouts(void) {
     input = (XrLirCallableParameter){.type=XR_LIR_I64_CELL,.mode=XR_PARAM_REF};
     signature = (XrLirCallableType){.parameters=&input,.parameter_count=1,.result=XR_LIR_UNIT};
     LIR(xr_lir_callable_type(module, &signature, &cell_ref));
+    XrLirType integer_ref = 0;
+    input.type = XR_LIR_I64_REF;
+    signature.result = XR_LIR_I64;
+    LIR(xr_lir_callable_type(module, &signature, &integer_ref));
     memset(parameters, 0xa5, sizeof(parameters)); memset(&input, 0xa5, sizeof(input));
     LIR(xr_lir_module_finish(module, NULL));
     Owner owner; owner_new(&owner, SIZE_MAX);
-    XrLirValueLayoutKey roots[] = {{outer,0,0},{array_result,0,0},{unit,0,0}};
+    XrLirValueLayoutKey roots[] = {{outer,0,0},{array_result,0,0},{unit,0,0},{integer_ref,0,0}};
     XrLirValueLayouts *set = NULL;
     XrtBillingStats baseline = xrt_billing_owner_stats(owner.billing);
-    LAYOUT(xr_lir_value_layouts_create(module, roots, 3, owner.billing, &set));
+    LAYOUT(xr_lir_value_layouts_create(module, roots, 4, owner.billing, &set));
     size_t allocations = xrt_billing_owner_stats(owner.billing).allocations - baseline.allocations;
     const XrtValuePlan *plan = get(set, outer); XrtValuePlanSpec spec = view(plan);
     CHECK(spec.kind == XRT_VALUE_FUNCTION && spec.size == sizeof(XrtFunction) && spec.alignment == alignof(XrtFunction));
@@ -353,6 +359,10 @@ static void callable_layouts(void) {
     CHECK(view(get(set, callback)).signature.flags == XRT_VALUE_NO_SUSPEND);
     CHECK(view(get(set, c_callback)).signature.flags == (XRT_VALUE_NO_SUSPEND | XRT_VALUE_C_ABI));
     CHECK(view(view(get(set, array_result)).signature.result).kind == XRT_VALUE_ARRAY_STRING);
+    XrtValuePlanSpec reference = view(get(set, integer_ref));
+    CHECK(reference.signature.parameter_count == 1 && reference.signature.parameters[0].mode == XR_PARAM_REF &&
+        !reference.signature.parameters[0].escaping && reference.signature.parameters[0].type == get(set, XR_LIR_I64) &&
+        reference.signature.result == get(set, XR_LIR_I64));
     XrtValuePlanSpec empty = view(get(set, unit));
     CHECK(!empty.signature.parameter_count && !empty.signature.parameters && view(empty.signature.result).kind == XRT_VALUE_UNIT);
     const XrtValuePlan *seen[32]; size_t count = xr_lir_value_layouts_count(set); CHECK(count <= 32);
@@ -372,7 +382,7 @@ static void callable_layouts(void) {
     XrtBillingStats held = xrt_billing_owner_stats(owner.billing);
     for (size_t allowed = 0; allowed < allocations; ++allowed) {
         xrt_billing_owner_fail_after(owner.billing, allowed);
-        CHECK(xr_lir_value_layouts_create(module, roots, 3, owner.billing, &set) == XR_LIR_VALUE_LAYOUT_OOM && !set);
+        CHECK(xr_lir_value_layouts_create(module, roots, 4, owner.billing, &set) == XR_LIR_VALUE_LAYOUT_OOM && !set);
         XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
         CHECK(after.bytes == held.bytes && after.blocks == held.blocks);
     }
@@ -421,7 +431,7 @@ static void cell_layouts(void) {
     XrLirFunction target = {0};
     LIR(xr_lir_declare_function(module,&(XrLirFunctionSpec){.name="cells",.name_length=5,
         .parameters=cells,.parameter_count=2,.result=XR_LIR_I64},&target));
-    LIR(xr_lir_set_closure_target(module,target,(XrLirClosureTarget){callable,2,false}));
+    LIR(xr_lir_set_closure_target(module,target,(XrLirClosureTarget){.callable=callable, .capture_count=2}));
     LIR(xr_lir_define_function(module,target));
     XrLirBlock entry = {0}; XrLirValue input = {0}, result = {0};
     LIR(xr_lir_add_block(module,target,NULL,0,&entry)); LIR(xr_lir_set_entry(module,target,entry));
@@ -906,7 +916,82 @@ static void record_map_layouts(void) {
     CHECK(atomic_load(&owner.audit.final) == 1);
 }
 
+static void protected_slot_operations(XrLirModule *module, XrLirType slot_type) {
+    XrLirFunction function;
+    const XrLirType formals[] = {XR_LIR_I64, slot_type};
+    LIR(xr_lir_declare_function(module, &(XrLirFunctionSpec){.name="slot",.name_length=4,
+        .parameters=formals,.parameter_count=2,.result=XR_LIR_I64}, &function));
+    LIR(xr_lir_define_function(module, function));
+    XrLirBlock block;
+    LIR(xr_lir_add_block(module, function, NULL, 0, &block));
+    LIR(xr_lir_set_entry(module, function, block));
+    XrLirValue initial, created, result;
+    LIR(xr_lir_function_parameter(module, function, 0, &initial));
+    LIR(xr_lir_emit_value(module, block, &(XrLirInstruction){.op=XR_LIR_PROTECTED_SLOT_NEW,
+        .type=slot_type,.operands=&initial,.operand_count=1}, &created));
+    LIR(xr_lir_emit_value(module, block, &(XrLirInstruction){.op=XR_LIR_PROTECTED_SLOT_READ,
+        .type=XR_LIR_I64,.operands=&created,.operand_count=1}, &result));
+    LIR(xr_lir_emit_effect(module, block, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
+        .operands=&created,.operand_count=1}));
+    LIR(xr_lir_set_terminator(module, block, &(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,
+        .operands=&result,.operand_count=1}));
+    LIR(xr_lir_verify(module, NULL));
+    XrLirInstructionData *ops = module->functions[function.id-1].blocks[block.id-1].instructions;
+    const uint32_t *argument = ops[1].view.operands;
+    ops[1].view.operands = &initial.id;
+    CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
+    ops[1].view.operands = argument;
+    XrLirInstructionView snapshot = ops[1].view;
+    const uint32_t invalid_call[] = {initial.id, created.id};
+    ops[1].view.op = XR_LIR_PROTECTED_I64_CALL;
+    ops[1].view.operand_count = 2;
+    ops[1].view.operands = invalid_call;
+    ops[1].view.source = (XrLirSource){.path="slot.xr", .path_length=7, .line=1, .column=1, .end_line=1, .end_column=2};
+    CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
+    ops[1].view = snapshot;
+    ops[0].view.callee = function.id;
+    CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
+    ops[0].view.callee = 0;
+    LIR(xr_lir_verify(module, NULL));
+}
+
+static void opaque_storage_layout(uint32_t native_id, const char *owner, const char *name) {
+    const XrLirRecordField field = {.name="field",.name_length=5,.type=XR_LIR_I64};
+    enum { VALID, RECORD_WITH_FIELD, CLASS_WITH_FIELD, EXPORTED, FOREIGN };
+    for (int example = VALID; example <= FOREIGN; ++example) {
+        XrLirModule *module = NULL;
+        LIR(xr_lir_module_create(NULL, &module));
+        XrLirRecordIdentity identity = {.module=owner,.module_length=(uint32_t)strlen(owner),.name=name,
+            .name_length=(uint32_t)strlen(name),.native_id=native_id};
+        if (example == FOREIGN) {
+            identity.module = "project";
+            identity.module_length = 7;
+        }
+        identity.exported = example == EXPORTED;
+        XrLirType type = XR_LIR_TYPE_INVALID;
+        XrLirStatus status;
+        if (example == RECORD_WITH_FIELD)
+            status = xr_lir_record_type(module, &identity, &field, 1, &type);
+        else if (example == CLASS_WITH_FIELD)
+            status = xr_lir_internal_named_class_type(module, &identity, &field, 1, 0, &type);
+        else
+            status = xr_lir_internal_named_class_type(module, &identity, NULL, 0, 0, &type);
+        if (example == VALID) {
+            LIR(status);
+            CHECK(xr_lir_class_storage(module, type) == native_id);
+            if (native_id == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE) protected_slot_operations(module, type);
+        } else {
+            CHECK(status == XR_LIR_INVALID_ARGUMENT && !type && module->type_count == 0);
+        }
+        xr_lir_module_destroy(module);
+    }
+}
+
 int main(void) {
+    opaque_storage_layout(XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE,
+        "stdlib-module-v1:module=3:net:path=10:net/net.xr", "__TlsContextStorage");
+    opaque_storage_layout(XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE,
+        XR_NATIVE_PROTECTED_SLOT_MODULE, XR_NATIVE_PROTECTED_SLOT_NAME);
     record_map_layouts();
     natural_layouts(); creator_retirement(); failures_and_boundaries(); inline_overflow(); callable_layouts();
     slice_layouts(); cell_layouts(); inline_array_layouts(); error_metadata_rewrite(); throwing_callable_layouts();

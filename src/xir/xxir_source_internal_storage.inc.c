@@ -13,10 +13,14 @@
  *   becomes is final with no fields: the host keeps the body.
  */
 #include "xxir_internal_storage.h"
-static bool source_internal_storage_module(SourceContext *ctx, uint32_t module, const char *name) {
+#include "xxir_native_opaque.h"
+static bool source_internal_storage_module(SourceContext *ctx, uint32_t module,
+    const XrInternalStorageType *storage) {
     const XrModuleSpec *spec = &ctx->graph->specs[module];
     return spec->authority.kind == XR_MODULE_IDENTITY_STDLIB && spec->authority.namespace_id &&
-        source_text_same(ctx, NULL, spec->authority.namespace_id, name) && spec->logical_path;
+        source_text_same(ctx, NULL, spec->authority.namespace_id, storage->module) && spec->logical_path &&
+        (storage->native_id != XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE ||
+            source_text_same(ctx, NULL, spec->logical_path, "sync/sync.xr"));
 }
 static bool source_internal_storage_nominal(SourceContext *ctx, const XrNativeTypeDeclaration *native) {
     if (!source_nominal_reserve(ctx)) return false;
@@ -29,7 +33,9 @@ static bool source_internal_storage_nominal(SourceContext *ctx, const XrNativeTy
     XrXirSourceModule module = ctx->modules[ctx->module];
     XrXirNominalDeclaration record = {.module = {module.name, module.name_length},
         .name = {name, (uint32_t) strlen(name)}, .kind = XR_XIR_NOMINAL_CLASS,
-        .flags = XR_XIR_NOMINAL_FINAL, .fields = NULL, .field_count = 0};
+        .flags = XR_XIR_NOMINAL_FINAL |
+            (xir_native_sendable_storage(native->id) ? XR_XIR_NOMINAL_SENDABLE : 0u),
+        .fields = NULL, .field_count = 0};
     record.native.native_id = native->id;
     if (!source_copy_bytes(ctx, NULL, record.native.source_fingerprint,
         native->source_fingerprint.bytes, 32)) return false;
@@ -54,7 +60,7 @@ static bool source_internal_storage_declare(SourceContext *ctx) {
         if (source_owned_checked(&ctx->graph->specs[m])) continue;
         for (uint32_t i = 0; i < count; ++i) {
             if (table[i].carrier != XR_INTERNAL_STORAGE_NOMINAL) continue;
-            if (!source_internal_storage_module(ctx, m, table[i].module)) continue;
+            if (!source_internal_storage_module(ctx, m, &table[i])) continue;
             const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(table[i].native_id);
             if (!native || native->kind != XR_NATIVE_DECLARATION_STORAGE || !native->name ||
                 strcmp(native->name, table[i].name) || !xr_native_declaration_validate(native))

@@ -1,0 +1,28 @@
+class Box {
+    number: i64
+    init(number: i64) { this.number = number }
+}
+fn run(callback: escaping sendable fn(ref Box)) -> i64 {
+    var local = Box(41)
+    const original = local
+    callback(ref local)
+    print(original.number)
+    print(local.number)
+    return local.number
+}
+fn forward(cb: escaping sendable fn(ref Box)) -> i64 {
+    const worker = go run(cb)
+    return await worker
+}
+fn main() {
+    const increment: sendable fn(ref Box) = fn(box: ref Box) {
+        Task.yieldNow()
+        box.number = box.number + 1
+        box = Box(73)
+        Task.yieldNow()
+        box.number = box.number + 1
+    }
+    const outer = go forward(increment)
+    print(await outer)
+}
+main()

@@ -27,6 +27,12 @@ XRAY_API XrtManagedStatus xrt_native_pipe_write_begin(XrtPipeWait *,
 XRAY_API void xrt_native_pipe_resume(XrtPipeWait *, XrtTaskResult wake);
 XRAY_API void xrt_native_pipe_read_finish(XrtPipeWait *, const XrtNativeFileResult *,
     size_t temporary_owner_offset, uint32_t source);
+/* Each checked turn leaves no failure pending when it parks. A false result
+ * leaves a synchronous failure for the caller's verified Pipe cleanup edge. */
+XRAY_API bool xrt_native_pipe_read_begin_checked(XrtPipeWait *, int64_t token, int64_t length,
+    XrtTaskResult dependency, uint32_t source);
+XRAY_API bool xrt_native_pipe_read_finish_checked(XrtPipeWait *, const XrtNativeFileResult *,
+    size_t temporary_owner_offset, uint32_t source);
 XRAY_API int64_t xrt_native_pipe_write_finish(XrtPipeWait *, uint32_t source);
 XRAY_API void xrt_native_pipe_drop(XrtPipeWait *);
 #endif

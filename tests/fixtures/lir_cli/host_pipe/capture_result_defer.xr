@@ -1,0 +1,3 @@
+import { verifyCaptureConstructionForProbe } from os
+
+verifyCaptureConstructionForProbe()
