@@ -260,11 +260,12 @@ static bool source_integer_hex(SourceContext *ctx,AstNode *node,SourceValue rece
 }
 #include "xxir_source_integer_bits.inc.c"
 static bool source_f64_math(SourceContext *ctx, AstNode *node, const XrNativeTypeDeclaration *owner,
-    const XrNativeMemberDeclaration *member, SourceValue input, const SourceValue *exponent, SourceValue *value) {
+    const XrNativeMemberDeclaration *member, XrNativeOperation expected,
+    SourceValue input, const SourceValue *exponent, SourceValue *value) {
     const XrNativeIntrinsicDeclaration *intrinsic = xr_native_intrinsic_for_member(owner, member);
-    const uint32_t expected = exponent ? XR_NATIVE_CALLABLE_MATH_POW : XR_NATIVE_CALLABLE_MATH_SQRT;
     if (!intrinsic || xr_xir_intrinsic(intrinsic->id) != intrinsic ||
-        xr_xir_intrinsic_math_id(intrinsic) != expected ||
+        !xr_xir_intrinsic_math_id(intrinsic) || member->operation != expected ||
+        member->parameter_count != (exponent ? 1u : 0u) ||
         input.type != XR_XIR_F64 || (exponent && exponent->type != XR_XIR_F64))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "floating math requires its exact intrinsic declaration");
     SourceValue arguments[2] = {input, {0}};
@@ -325,6 +326,7 @@ static bool source_integer_call(SourceContext *ctx,AstNode *node,
             !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CONVERT_NUMBER, XR_XIR_F64,
                 {receiver.id}, {0}, 0, {0}}, &rounded)) return false;
         return source_f64_math(ctx, node, owner, source_native_member(ctx, owner, member->name),
+            power ? XR_NATIVE_OPERATION_FLOAT_POW : XR_NATIVE_OPERATION_FLOAT_SQRT,
             rounded, power ? &other : NULL, value);
     }
     if (other.type != XR_XIR_I64)

@@ -1132,6 +1132,7 @@ INTRINSICS = (
     (4, 'string', 'STRING_SLICE', 'READ', True, 'xr_xir_string_slice'),
     (5, 'f64', 'FLOAT_SQRT', 'READ', True, 'xrt_f64_sqrt'),
     (6, 'f64', 'FLOAT_POW', 'READ', True, 'xrt_f64_pow'),
+    (7, 'f64', 'FLOAT_ABS', 'READ', True, 'fabs'),
 )
 
 

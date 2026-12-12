@@ -22,6 +22,16 @@
   "private": {
     "source_error": ":1:1: error: import requires an exported declaration"
   },
+  "method_abs": {
+    "exit": 0,
+    "stdout": "once\n7.0\n0.0 0.0 inf\n5e-324 5e-324\ninf inf\nnan nan nan\n3.25\n",
+    "stderr": ""
+  },
+  "method_abs_shared": {
+    "exit": 0,
+    "stdout": "2 11.0 11.0 17.0\n2 0.0 0.0 17.0\n",
+    "stderr": ""
+  },
   "abs": {
     "exit": 0,
     "stdout": "0.0\n0.0\n5e-324\n5e-324\ninf\ninf\nnan\nnan\n42.0\n42.0\ninf\n8.0\n17.0\n",

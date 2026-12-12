@@ -13,18 +13,6 @@ static uint32_t source_scalar_identity(XrXirType type) {
         type==XR_XIR_BOOL ? XR_NATIVE_DECLARATION_BOOLEAN :
         type==XR_XIR_RUNE ? XR_NATIVE_DECLARATION_RUNE : 0;
 }
-static bool source_float_abs(SourceContext *ctx,SourceValue receiver,SourceValue *value) {
-    SourceValue canonical,zero,negative,negated,selected,is_zero;
-    /* A same-width numeric conversion canonicalizes NaNs. Explicitly choosing
-     * positive zero avoids treating -0 as a negative comparison operand. */
-    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_F64,{receiver.id,0},{0},0,{0}},&canonical) &&
-        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_FLOAT,XR_XIR_F64,{0},{0},0,{0}},&zero) &&
-        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_LT_FLOAT,XR_XIR_BOOL,{canonical.id,zero.id},{0},0,{0}},&negative) &&
-        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_NEG_FLOAT,XR_XIR_F64,{canonical.id,0},{0},0,{0}},&negated) &&
-        source_integer_pick(ctx,negative,negated,canonical,&selected) &&
-        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_EQ_FLOAT,XR_XIR_BOOL,{canonical.id,zero.id},{0},0,{0}},&is_zero) &&
-        source_integer_pick(ctx,is_zero,zero,selected,value);
-}
 static bool source_float_rounding(SourceContext *ctx,SourceValue receiver,
     XrNativeOperation operation,SourceValue *value) {
     SourceValue integral,back,fraction,one,zero,high,low,condition;
@@ -84,9 +72,8 @@ static bool source_scalar_call(SourceContext *ctx,AstNode *node,SourceValue rece
             {receiver.id,0},{0},0,{0}},value);
     case XR_NATIVE_OPERATION_RUNE_TO_U32:
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RUNE_TO_INTEGER,XR_XIR_U32,{receiver.id,0},{0},0,{0}},value);
-    case XR_NATIVE_OPERATION_FLOAT_ABS: return source_float_abs(ctx,receiver,value);
-    case XR_NATIVE_OPERATION_FLOAT_SQRT: case XR_NATIVE_OPERATION_FLOAT_POW:
-        return source_f64_math(ctx, node, native, member, receiver, power ? &argument : NULL, value);
+    case XR_NATIVE_OPERATION_FLOAT_ABS: case XR_NATIVE_OPERATION_FLOAT_SQRT: case XR_NATIVE_OPERATION_FLOAT_POW:
+        return source_f64_math(ctx, node, native, member, member->operation, receiver, power ? &argument : NULL, value);
     case XR_NATIVE_OPERATION_FLOAT_TO_I64:
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_I64,{receiver.id,0},{0},0,{0}},value);
     case XR_NATIVE_OPERATION_FLOAT_IS_NAN:

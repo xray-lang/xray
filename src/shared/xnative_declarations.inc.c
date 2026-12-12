@@ -759,6 +759,7 @@ static const XrNativeIntrinsicDeclaration xr_native_intrinsics[] = {
     {UINT32_C(4), XR_NATIVE_INTRINSIC_READ, &xr_native_string, &xr_native_string_members[7], true, XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_SLICE, "xr_xir_string_slice"},
     {UINT32_C(5), XR_NATIVE_INTRINSIC_READ, &xr_native_f64, &xr_native_f64_members[9], true, XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_SQRT, "xrt_f64_sqrt"},
     {UINT32_C(6), XR_NATIVE_INTRINSIC_READ, &xr_native_f64, &xr_native_f64_members[10], true, XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_POW, "xrt_f64_pow"},
+    {UINT32_C(7), XR_NATIVE_INTRINSIC_READ, &xr_native_f64, &xr_native_f64_members[2], true, XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_ABS, "fabs"},
 };
 
 static const XrNativeParameter xr_native_buffer_0_parameters[] = {

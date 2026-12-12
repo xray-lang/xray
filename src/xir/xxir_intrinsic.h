@@ -65,8 +65,10 @@ static inline const XrNativeIntrinsicDeclaration *xr_xir_intrinsic(int64_t id) {
             strcmp(call->member->failures, "none")) return NULL;
         break;
     case XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_SQRT:
+    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_ABS:
         if (call->owner->id != XR_NATIVE_DECLARATION_FLOAT ||
-            call->member->operation != XR_NATIVE_OPERATION_FLOAT_SQRT ||
+            call->member->operation != (call->implementation == XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_ABS
+                ? XR_NATIVE_OPERATION_FLOAT_ABS : XR_NATIVE_OPERATION_FLOAT_SQRT) ||
             call->member->result != XR_NATIVE_TERM_F64 || call->member->parameter_count ||
             call->member->allocation != XR_NATIVE_ALLOCATION_NO_HEAP ||
             strcmp(call->member->failures, "none")) return NULL;
@@ -81,6 +83,7 @@ static inline uint32_t xr_xir_intrinsic_math_id(const XrNativeIntrinsicDeclarati
     switch (call->implementation) {
     case XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_SQRT: return XR_NATIVE_CALLABLE_MATH_SQRT;
     case XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_POW: return XR_NATIVE_CALLABLE_MATH_POW;
+    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_ABS: return XR_NATIVE_CALLABLE_MATH_ABS;
     default: return 0;
     }
 }
