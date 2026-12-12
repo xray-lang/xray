@@ -211,6 +211,8 @@ XRAY_API XrtChannelI64SelectArm *xrt_native_channel_i64_select_arms_new(uint32_t
 XRAY_API void xrt_native_channel_i64_select_arms_drop(XrtChannelI64SelectArm *, uint32_t count);
 XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_owned(XrtChannelI64SelectArm *,
     uint32_t count, XrtChannelI64Fallback, int64_t milliseconds, XrtChannelI64Select *empty, uint32_t source_id);
+/* A resumed select leaves a failure, such as a cancellation delivered at
+ * the wake, pending in the execution's status for its caller. */
 XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_resume(XrtChannelI64Select *, uint32_t source_id);
 XRAY_API void xrt_native_channel_i64_select_drop(XrtChannelI64Select *);
 XRAY_API void *xrt_native_channel_i64_select_spill(size_t size, XrtChannelI64Select *, uint32_t source_id);

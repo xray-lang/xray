@@ -85,14 +85,15 @@ static XrtTaskStep pump_done(ChannelPump *pump) {
     return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
 }
 /* One turn: finish the parked operation, then pull and send until a send or
- * receive parks or the source ends. Every failure raises out of the turn. */
+ * receive parks or the source ends. A failure returns with it pending. */
 static void pump_turn(void *context) {
     PumpTurn *turn = context;
     ChannelPump *pump = turn->pump;
     XrtScheduler *scheduler = xrt_execution_tasks();
     if (pump->wait.ready) {
         if (xrt_native_task_result_status(turn->dependency, pump->source_id)) return;
-        XrtChannelI64Result answer = xrt_native_channel_i64_finish(&pump->wait, pump->source_id);
+        XrtChannelI64Result answer = xrt_native_channel_i64_finish_status(&pump->wait, pump->source_id);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return;
         if (pump->receiving) {
             pump->receiving = false;
             if (answer.tag) {
@@ -106,14 +107,18 @@ static void pump_turn(void *context) {
     for (;;) {
         if (!pump->holding) {
             if (pump->iterator) {
-                if (!xrt_native_iterator_i64_has_next(pump->source, pump->source_id)) {
+                bool more = xrt_native_iterator_i64_has_next(pump->source, pump->source_id);
+                if (xrt_exec_current()->status != XRT_STATUS_OK) return;
+                if (!more) {
                     turn->step = pump_done(pump);
                     return;
                 }
                 pump->element = xrt_native_iterator_i64_next(pump->source, pump->source_id);
+                if (xrt_exec_current()->status != XRT_STATUS_OK) return;
             } else {
-                XrtChannelI64Result answer = xrt_native_channel_i64_recv_begin(scheduler, pump->source,
+                XrtChannelI64Result answer = xrt_native_channel_i64_recv_begin_status(scheduler, pump->source,
                     &pump->wait, pump->source_id);
+                if (xrt_exec_current()->status != XRT_STATUS_OK) return;
                 if (pump->wait.ready) {
                     pump->receiving = true;
                     turn->step = pump_park(pump);
@@ -127,8 +132,9 @@ static void pump_turn(void *context) {
             }
             pump->holding = true;
         }
-        (void)xrt_native_channel_i64_send_begin(scheduler, pump->sender, pump->element, &pump->wait,
+        (void)xrt_native_channel_i64_send_begin_status(scheduler, pump->sender, pump->element, &pump->wait,
             pump->source_id);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return;
         if (pump->wait.ready) {
             turn->step = pump_park(pump);
             return;

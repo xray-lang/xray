@@ -2227,7 +2227,6 @@ static unsigned timeout_result(XrtExec *exec, XrtTaskHandle observation, XrtTask
 static uint8_t timeout_finish_scalar(XrtTaskHandle observation, XrtTaskResult result, int64_t *value, uint32_t source) {
     XrtExec *exec = xrt_exec_current();
     unsigned outcome = timeout_result(exec,observation,result,value,source);
-    xrt_exec_bridge(exec);
     XRT_PROVEN(outcome != XRT_TASK_TIMEOUT_ERROR, "a scalar timeout's task has no error type");
     return outcome == XRT_TASK_TIMEOUT_EXPIRED;
 }
@@ -2245,8 +2244,8 @@ XRAY_API unsigned xrt_native_task_timeout_error_finish(XrtTaskHandle observation
     XrtExec *exec = xrt_exec_current();
     int64_t value=0;
     unsigned outcome=timeout_result(exec,observation,result,&value,source);
-    xrt_exec_bridge(exec);
-    XRT_PROVEN(ordinal && variants && (outcome!=XRT_TASK_TIMEOUT_ERROR || (value>=0 && value<variants)),
+    XRT_PROVEN(ordinal && variants && (exec->status != XRT_STATUS_OK || outcome!=XRT_TASK_TIMEOUT_ERROR ||
+        (value>=0 && value<variants)),
         "an error timeout names its receiver and a declared error ordinal");
     *ordinal=outcome==XRT_TASK_TIMEOUT_ERROR ? (uint32_t)value : 0;
     return outcome;

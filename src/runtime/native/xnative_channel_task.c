@@ -492,24 +492,25 @@ typedef struct ScopeChannelCall {
 static void scope_channel_send(void *context) {
     ScopeChannelCall *call = context;
     if (call->string) {
-        (void)xrt_native_channel_string_send_begin(xrt_execution_tasks(), call->endpoint, call->text, call->wait, call->source);
+        (void)xrt_native_channel_string_send_begin_status(xrt_execution_tasks(), call->endpoint, call->text, call->wait,
+            call->source);
         return;
     }
     if (xrt_native_task_checkpoint_status(call->source)) return;
-    (void)xrt_native_channel_i64_send_begin(xrt_execution_tasks(), call->endpoint, call->value, call->wait,
+    (void)xrt_native_channel_i64_send_begin_status(xrt_execution_tasks(), call->endpoint, call->value, call->wait,
         call->source);
 }
 static void scope_channel_recv_discard(void *context) {
     ScopeChannelCall *call = context;
     if (xrt_native_task_checkpoint_status(call->source)) return;
-    (void)xrt_native_channel_i64_recv_begin(xrt_execution_tasks(), call->endpoint, call->wait, call->source);
+    (void)xrt_native_channel_i64_recv_begin_status(xrt_execution_tasks(), call->endpoint, call->wait, call->source);
 }
 static void scope_channel_resume(void *context) {
     ScopeChannelCall *call = context;
     /* A failed dependency stays pending for the guard to take. */
     if (xrt_native_task_result_status(call->dependency, call->source)) return;
-    if (call->string) (void)xrt_native_channel_string_finish(call->wait, call->source);
-    else (void)xrt_native_channel_i64_finish(call->wait, call->source);
+    if (call->string) (void)xrt_native_channel_string_finish_status(call->wait, call->source);
+    else (void)xrt_native_channel_i64_finish_status(call->wait, call->source);
 }
 /* The channel and scheduler settle ownership before any lexical cleanup.
  * Transport only guest panic and cancellation through this landing. */

@@ -476,7 +476,6 @@ XRAY_API void xrt_native_scope_finish_ready(XrtTaskScope *scope, uint32_t source
     XrtExec *exec = xrt_exec_current();
     XrtTaskResult result = scope_drained_result(exec,scope,source);
     if (exec->status == XRT_STATUS_OK) (void)scope_finish_result(exec,scope,result,source,false);
-    xrt_exec_bridge(exec);
 }
 
 XRAY_API void xrt_native_scope_drained_fail(XrtTaskScope *scope, uint32_t source) {

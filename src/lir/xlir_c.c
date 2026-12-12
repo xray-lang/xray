@@ -485,6 +485,14 @@ static void c_result_check(LirC *c, const char *indent, const char *guard, const
     c_leave_pending(c, inner);
     c_format(c, "%s}\n", indent);
 }
+/* Leaves with the failure the execution holds after a status-form call. */
+static void c_status_leave(LirC *c, const char *indent) {
+    c_format(c, "%sif (xrt_exec_current()->status != XRT_STATUS_OK) {\n", indent);
+    char inner[32];
+    snprintf(inner, sizeof(inner), "%s    ", indent);
+    c_leave_pending(c, inner);
+    c_format(c, "%s}\n", indent);
+}
 /* Leaves with a cancellation that is due at this checkpoint. */
 static void c_checkpoint(LirC *c, const char *indent, uint32_t site) {
     c_format(c, "%sif (xrt_native_task_checkpoint_status(%" PRIu32 ")) {\n", indent, site);

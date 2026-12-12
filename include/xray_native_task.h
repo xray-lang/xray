@@ -187,6 +187,7 @@ XRAY_API void xrt_native_scope_finish(XrtTaskScope *, XrtTaskResult, uint32_t so
 /* Finishes as xrt_native_scope_finish, but leaves a failure pending in the
  * execution's status, which it returns, for a join that lands it. */
 XRAY_API uint8_t xrt_native_scope_finish_status(XrtTaskScope *, XrtTaskResult, uint32_t source_id);
+/* Finishes a drained scope; a failure stays pending in the execution. */
 XRAY_API void xrt_native_scope_finish_ready(XrtTaskScope *, uint32_t source_id);
 XRAY_API void xrt_native_scope_drained_fail(XrtTaskScope *, uint32_t source_id);
 
@@ -438,6 +439,8 @@ XRAY_API XrtTaskHandle xrt_native_task_timeout_start(XrtTaskHandle, int64_t mill
 enum XrtTaskTimeoutOutcome {
     XRT_TASK_TIMEOUT_VALUE, XRT_TASK_TIMEOUT_ERROR, XRT_TASK_TIMEOUT_EXPIRED
 };
+/* The timeout finishes leave a failure of the observed task pending in the
+ * execution's status for the caller. */
 XRAY_API unsigned xrt_native_task_timeout_error_finish(XrtTaskHandle, XrtTaskResult, uint32_t variants,
     uint32_t *ordinal, uint32_t source_id);
 XRAY_API uint8_t xrt_native_task_timeout_unit_finish(XrtTaskHandle, XrtTaskResult, uint32_t source_id);

@@ -101,7 +101,6 @@ XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_resume(XrtChann
         xrt_native_channel_i64_select_drop(token);
         (void)xrt_task_result_fail(exec, cancelled, source);
     } else result = channel_i64_select_poll(exec, token, 0, source);
-    xrt_exec_bridge(exec);
     return result;
 }
 

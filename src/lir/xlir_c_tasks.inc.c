@@ -48,12 +48,15 @@ static void c_leave_pending(LirC *c, const char *indent) {
 }
 
 static void c_dead_return(LirC *c);
-/* Code the root runs synchronously outside every task: the startup entry
- * and module initializers. A step it drives that fails returns here with
- * the failure pending, and such code returns to the root with it. */
+static bool c_task_root_adapter(const LirC *c, uint32_t id);
+/* Code the root runs synchronously outside every task: the startup entry,
+ * module initializers, and the adapters only the root calls that drive
+ * steps. A step it drives that fails returns here with the failure
+ * pending, and such code returns to the root with it. */
 static bool c_root_driver(const LirC *c, uint32_t id) {
-    return !c_task_step(c, id) && !c_compact_task(c, id) &&
-        (id == c->request->entry.id || c->request->module->functions[id - 1].initializer_module != 0);
+    return c->runtime && !c_task_step(c, id) && !c_compact_task(c, id) &&
+        (id == c->request->entry.id || c->request->module->functions[id - 1].initializer_module != 0 ||
+            c_task_root_adapter(c, id));
 }
 /* Leaves after a step drive or a root driver's call when a failure is
  * pending. Other code still leaves through the execution's landing. */
@@ -945,7 +948,8 @@ static void c_task_dispatch(LirC *c) {
     for (uint32_t id=0; id<f->value_count; ++id) {
         if (f->values[id].type != XR_LIR_TASK_GROUP) continue;
         c_text(c,"        if (frame->departing) { XrtTaskScope *scope = frame->group; frame->group = NULL;\n"
-            "            xrt_native_scope_finish(scope, dependency, 0); return (XrtTaskStep){.result=dependency}; }\n");
+            "            if (xrt_native_scope_finish_status(scope, dependency, 0)) return (XrtTaskStep){.failed=true};\n"
+            "            return (XrtTaskStep){.result=dependency}; }\n");
         break;
     }
     uint32_t pc = 0;
@@ -2085,7 +2089,9 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             !xr_lir_internal_task_borrowed(&f->values[id-1]))
             c_format(c,"    if (frame) frame->v%u = 0;\n    xrt_native_task_release(v%u,%u);\n",id,id,site);
     c_values_leave(c,site);
-    c_format(c,"    xrt_native_scope_finish(v%u,dependency,%u); return (XrtTaskStep){.result=dependency};\n",group,site);
+    c_format(c,"    if (xrt_native_scope_finish_status(v%u,dependency,%u)) {\n",group,site);
+    c_leave_pending(c,"      ");
+    c_text(c,"    }\n    return (XrtTaskStep){.result=dependency};\n");
 leave:
     c_format(c,"xrl_scope_leave%u: ;\n",group);
     c_format(c, "    { void *scope_frame = frame; XrtTaskHandle wait = xrt_native_scope_poll(v%" PRIu32
@@ -2097,11 +2103,14 @@ leave:
         c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, site);
     char finish[32] = "";
     if (landed) snprintf(finish, sizeof(finish), "v%" PRIu32 " = ", status);
-    c_format(c, "    %sxrt_native_scope_finish%s(v%" PRIu32 ", dependency, %" PRIu32 ");\n    goto xrl_ready%" PRIu32 ";\n",
-        finish, landed ? "_status" : "", group, site, c->task_pc);
+    c_format(c, "    %sxrt_native_scope_finish_status(v%" PRIu32 ", dependency, %" PRIu32 ");\n",
+        finish, group, site);
+    if (!landed) c_status_leave(c, "    ");
+    c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
     c_format(c, "xrl_resume%" PRIu32 ": ;\n    { XrtTaskScope *done = frame->group; frame->group = 0; "
-        "%sxrt_native_scope_finish%s(done, dependency, %" PRIu32 "); }\n",
-        c->task_pc, finish, landed ? "_status" : "", site);
+        "%sxrt_native_scope_finish_status(done, dependency, %" PRIu32 "); }\n",
+        c->task_pc, finish, site);
+    if (!landed) c_status_leave(c, "    ");
     c_task_restore_values(c, site);
     c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
     if (landed) {
@@ -2237,6 +2246,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c,"    if (frame) frame->group = NULL;\n    %s(v%u, %u);\n",
             v->op == XR_LIR_SCOPE_FINISH_OK ? "xrt_native_scope_finish_ready" : "xrt_native_scope_drained_fail",v->operands[0],site);
         if (v->op == XR_LIR_SCOPE_RAISE_DRAINED) c_leave_pending(c, "    ");
+        else c_status_leave(c, "    ");
         return;
     }
     if (v->op == XR_LIR_SLEEP_RAISE) {
@@ -2348,6 +2358,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         else if (typed) c_format(c,"      uint32_t task_error_ordinal;\n"
             "      unsigned timeout_outcome = xrt_native_task_timeout_error_finish(timeout_wait, dependency, %u, &task_error_ordinal, %u);\n",variants,site);
         else c_format(c,"      uint8_t timeout_expired = xrt_native_task_timeout_unit_finish(timeout_wait, dependency, %u);\n",site);
+        c_status_leave(c,"      ");
         if (c->task_parks_frame) c_task_resume_homes(c,site);
         else c_task_restore_values(c,site);
         if (typed) {

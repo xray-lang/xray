@@ -2936,6 +2936,7 @@ static XrRbcStatus rbc_typed_timeout_write(const XrRbcModule *module,XrRbcStack 
     stack->timeout_wait=0;
     uint32_t ordinal=0;
     unsigned outcome=xrt_native_task_timeout_error_finish(observation,result,error->variant_count,&ordinal,source);
+    if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
     RbcValuePayload output={0};
     XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.result),&output);
     if (status!=XRT_MANAGED_OK) return rbc_fail_managed(status,source);
@@ -3087,6 +3088,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         XrtManagedStatus status=access.operation == XR_RBC_VALUE_CHANNEL_SELECT ?
             rbc_channel_select(module,stack,activation,access,source) : rbc_channel_step(module,stack,activation,access,source);
         if (status!=XRT_MANAGED_OK) return rbc_fail_managed(status,source);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         stack->frames[stack->depth-1].pc=stack->task_wait ? pc-1 : pc;
         return XR_RBC_OK;
     }
@@ -3108,6 +3110,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->timeout_wait = 0;
         int64_t value = 0;
         uint8_t expired = xrt_native_task_timeout_i64_finish(observation,result,&value,source);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         RbcValuePayload output = {0};
         XrtManagedStatus status = rbc_value_payload(module,stack,(RbcValueOrigin){activation,access.result},&output);
         if (status != XRT_MANAGED_OK) return rbc_fail_managed(status,source);

@@ -1057,11 +1057,13 @@ static bool rbc_channel_i64_block(XrRbcStack *stack, XrtManagedHeader *endpoint,
     bool send, int64_t *value, XrtChannelResult *outcome, uint32_t source) {
     XrtChannelI64Result result;
     if (stack->channel_wait.ready) {
-        result = xrt_native_channel_i64_finish(&stack->channel_wait, source);
+        result = xrt_native_channel_i64_finish_status(&stack->channel_wait, source);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return false;
     } else {
         XrtExec *exec = xrt_exec_current();
         result = xrt_channel_i64_begin(exec, endpoint, send, send ? *value : 0, &stack->channel_wait, source);
-        xrt_exec_bridge(exec);
+        /* A failed operation leaves its failure pending for the word. */
+        if (exec->status != XRT_STATUS_OK) return false;
         if (stack->channel_wait.ready) {
             stack->scheduler = xrt_execution_tasks();
             stack->task_wait = stack->channel_wait.ready;

@@ -531,6 +531,7 @@ XR_RBC_CASE(SCOPE_FINISH_OK) {
     uint32_t source = XR_RBC_SOURCE();
     if (xr_rbc_word_op(instruction) == XR_RBC_SCOPE_FINISH_OK) {
         xrt_native_scope_finish_ready(rbc_scope_take(stack), source);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         XR_RBC_NEXT();
     }
     xrt_native_scope_drained_fail(rbc_scope_take(stack), source);
@@ -649,6 +650,7 @@ XR_RBC_CASE(TASK_TIMEOUT_UNIT) {
     XrtTaskHandle observation = stack->timeout_wait;
     stack->timeout_wait = 0;
     XR_RBC_REG(XR_RBC_A()) = xrt_native_task_timeout_unit_finish(observation,result,source);
+    if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_AWAIT_DISCARD_GUARD) {
