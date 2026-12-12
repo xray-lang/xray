@@ -1457,6 +1457,13 @@ def run_json_lexical_nested_array_field(args, work):
 
 def run_json_indexed_nested_array_field(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    records = fixtures / "public_indexed_record_array_field.xr"
+    run_json_class_forwarder_case(args, work / "record-array-field",
+                                 fixtures / "indexed_record_array_field_reader.xr", records,
+                                 records.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+    run_public_json_document(args, work / "record-array-constructors", "public_indexed_row_constructors")
+    run_json_public_panic(args, work / "late-record-array", "indexed_record_array_late_reject",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
     consumer = fixtures / "public_indexed_nested_array_field.xr"
     run_json_class_forwarder_case(args, work / "nested-array-field",
                                  fixtures / "indexed_nested_array_field_reader.xr", consumer,

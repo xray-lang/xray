@@ -134,7 +134,8 @@ static bool source_json_parse_rest_value(SourceContext *ctx, AstNode *node, XrXi
     decoder.unknown = arguments[1];
     SourceJsonPendingRecord *pending = NULL;
     const SourceJsonRecordInput input = {.type=record,.token=root,.depth=128,.rest=&fields[1],
-        .deferred=&pending,.record_collection_fields=record_maps};
+        .deferred=&pending,.record_collection_fields=record_maps ||
+            (decoder.nested_arrays && xr_xir_type_is_struct(&ctx->types, record))};
     return source_json_parse_record_value(ctx, node, &decoder, &input, &fields[0]) &&
         (!pending || source_json_finish_record(ctx, node, pending, &fields[0])) &&
         source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){result,0,fields,2}, value);

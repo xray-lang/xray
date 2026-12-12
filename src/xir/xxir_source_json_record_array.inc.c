@@ -424,20 +424,25 @@ static bool source_json_parse_pending_collection(SourceContext *ctx, AstNode *no
         source_json_stage_pending_collection(ctx, node, &stage, type, map ? scanned : (SourceValue){0}, row, pending);
 }
 
-static bool source_json_parse_pending_indexed_map(SourceContext *ctx, AstNode *node, const SourceJsonRecordDecoder *decoder,
-    const SourceJsonFieldDecoder *field, SourceValue token, unsigned depth, SourceJsonPendingRecord **pending) {
-    if (!pending || decoder->record_map_entries_reader == UINT32_MAX)
-        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON indexed Map field lost its staging plan");
+static bool source_json_parse_pending_indexed_collection(SourceContext *ctx, AstNode *node,
+    const SourceJsonRecordDecoder *decoder, const SourceJsonFieldDecoder *field, SourceValue token,
+    unsigned depth, SourceJsonPendingRecord **pending) {
+    bool map = !xr_xir_type_is_array(&ctx->types, field->payload);
+    uint32_t scanner = field->reader;
+    if (!pending || scanner == UINT32_MAX)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON indexed collection field lost its staging plan");
     SourceValue args[] = {decoder->bytes, decoder->index, token};
-    SourceJsonArrayStage stage = {0};
+    SourceJsonArrayStage stage = {.layout={.classes=map ? NULL : decoder->classes}};
     SourceValue entries, entry, offset, row;
     SourceJsonPendingRecord *prepared = NULL;
-    if (!source_json_record_call(ctx, node, decoder->record_map_entries_reader, args, 3, &entries, NULL) ||
+    if (!source_json_record_call(ctx, node, scanner, args, 3, &entries, NULL) ||
         !source_json_array_stage_open(ctx, node, &stage, field->record_element, entries, depth) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,
-            .type=xr_xir_array_element(&ctx->types, entries.type),.args={entries.id,stage.prepare.index.id}}, &entry) ||
-        !source_tuple_projection(ctx, node, entry, 1, &offset)) return false;
+            .type=xr_xir_array_element(&ctx->types, entries.type),.args={entries.id,stage.prepare.index.id}}, &entry)) return false;
+    offset = entry;
+    if (map && !source_tuple_projection(ctx, node, entry, 1, &offset)) return false;
     const SourceJsonRecordInput input = {.type=field->record_element,.token=offset,.depth=depth,.deferred=&prepared};
     return source_json_parse_record_value(ctx, node, decoder, &input, &row) &&
-        source_json_stage_pending_collection(ctx, node, &stage, field->payload, entries, prepared, pending);
+        source_json_stage_pending_collection(ctx, node, &stage, field->payload,
+            map ? entries : (SourceValue){0}, prepared, pending);
 }

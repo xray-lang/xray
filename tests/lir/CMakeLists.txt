@@ -394,6 +394,10 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
         # Cold typed readers and derived classes build large MSVC translation units.
         set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
     endif()
+    if(MSVC AND catalog_group STREQUAL "json_indexed_nested_array_field")
+        # The sequential native builds for scalar and record rows take about 103s.
+        set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES COST 103)
+    endif()
     set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES
         LABELS "unit;lir;vm;native;module" TIMEOUT ${catalog_timeout})
 endforeach()
