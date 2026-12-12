@@ -475,6 +475,9 @@ set(stdlib_products "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_stdlib_products.py
 add_test(NAME test_lir_cli_sync_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" sync)
 set_tests_properties(test_lir_cli_sync_products PROPERTIES LABELS "lir;vm;native;concurrency" TIMEOUT 90)
+add_test(NAME test_lir_cli_parallel_batches COMMAND ${XRAY_PYTHON} "${stdlib_products}"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" parallel)
+set_tests_properties(test_lir_cli_parallel_batches PROPERTIES LABELS "lir;vm;native;concurrency" TIMEOUT 90)
 add_test(NAME test_lir_cli_stdlib_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" portable)
 set_tests_properties(test_lir_cli_stdlib_products PROPERTIES LABELS "lir;vm;native;stdlib" TIMEOUT 180)

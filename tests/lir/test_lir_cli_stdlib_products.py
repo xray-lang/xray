@@ -21,6 +21,11 @@ def main():
             "sync_fence_alias": b"1\nnamespace-ok\nnamed-ok\n42\nok\n",
             "sync_result_group_partial_batch": None,
         },
+        "parallel": {
+            "parallel_for_each_vm_batch": b"1000\n",
+            "parallel_map_vm_batch": b"256\n1\n128\n256\n6\n6\n16\n",
+            "parallel_reduce_vm_batch": b"500500\n32\n",
+        },
         "portable": {
             "compress_gzip_members": None,
             "compress_output_limit": None,
