@@ -348,12 +348,16 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
         XrLirStatus query = mutation ? xr_lir_array_mutator(c->module,
             element, lower_value_type(f, args[0]), operation, &intrinsic) :
             xr_lir_array_operation(c->module, element, operation, &intrinsic);
-        /* The query has no intrinsic row for an inline element constructor.
-         * Name the missing capability instead of failing on the empty block. */
+        /* A missing intrinsic row is a capability gap. Finishing the partially
+         * lowered block instead would diagnose a missing terminator. */
         if (query == XR_LIR_UNSUPPORTED && element == XR_LIR_RUNE)
             good = lower_unsupported(c, "Array<rune> operation");
         else if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_WITH_CAPACITY)
             good = lower_unsupported(c, "Array.withCapacity for an inline element");
+        else if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_REPEAT)
+            good = lower_unsupported(c, "Array repetition for this element");
+        else if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_RESERVE)
+            good = lower_unsupported(c, "Array.reserve for this element");
         else if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_SET)
             good = lower_unsupported(c, "indexed assignment for this Array element");
         else good = lower_build(c, query);

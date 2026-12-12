@@ -28,6 +28,15 @@
   "capacity_inline_element": {
     "lowering_error": ":7:5: Array.withCapacity for an inline element is not supported by LIR lowering yet"
   },
+  "repeat_inline_element": {
+    "lowering_error": ":6:5: Array repetition for this element is not supported by LIR lowering yet"
+  },
+  "resize_inline_element": {
+    "lowering_error": ":4:5: Array repetition for this element is not supported by LIR lowering yet"
+  },
+  "reserve_inline_element": {
+    "lowering_error": ":4:5: Array.reserve for this element is not supported by LIR lowering yet"
+  },
   "capacity_type_error": {
     "exit": 1,
     "stdout": "",
