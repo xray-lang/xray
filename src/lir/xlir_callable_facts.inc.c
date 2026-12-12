@@ -117,6 +117,8 @@ static void lir_callable_materializations(const XrLirModule *m, const XrLirFunct
         for (uint32_t n = 0; n < block->instruction_count; ++n) {
             const XrLirInstructionView *v = &block->instructions[n].view;
             if (v->op == XR_LIR_RET && v->operand_count) lir_callable_need_owner(rows,v->operands[0]);
+            else if (v->op == XR_LIR_SUM_NEW && v->operand_count == 1)
+                lir_callable_need_owner(rows,v->operands[0]);
             else if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
                 for (uint32_t p = v->op == XR_LIR_SCOPED_GO; p < v->operand_count; ++p)
                     lir_callable_need_owner(rows, v->operands[p]);
@@ -173,7 +175,7 @@ static XrLirStatus lir_callable_transports(const XrLirFunctionData *f, XrLirCall
         else if (rows[v].operation == XR_LIR_FUNCTION_REF)
             masks[v] = rows[v].materialize || rows[v].constructor_storage == XR_LIR_CLOSURE_OWNED ? 4 : 1;
         else if (rows[v].operation == XR_LIR_CALL || rows[v].operation == XR_LIR_CALL_INDIRECT ||
-            rows[v].operation == XR_LIR_STATE_READ) masks[v] = 4;
+            rows[v].operation == XR_LIR_STATE_READ || rows[v].operation == XR_LIR_SUM_GET) masks[v] = 4;
         if (masks[v]) { work[waiting++] = v; queued[v] = 1; }
         if (rows[v].alias_source) lir_callable_flow_edge(flow,&used,heads,rows[v].alias_source,v);
     }

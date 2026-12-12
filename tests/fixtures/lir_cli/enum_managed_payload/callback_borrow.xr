@@ -1,0 +1,6 @@
+enum Action { Handle { callback: sendable fn(i64) -> i64 } }
+fn bad(cb: sendable fn(i64) -> i64) -> Action {
+    return Action.Handle { callback: cb }
+}
+fn run() { const value = bad(fn(x: i64) -> i64 { return x }) }
+run()

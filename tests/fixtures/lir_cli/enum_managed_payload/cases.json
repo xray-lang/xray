@@ -1,4 +1,20 @@
 {
+ "callback": {
+  "exit": 0,
+  "stdout": "42\n9\n7\n9\n54\n1\n2\n3\n",
+  "stderr": "",
+  "c_count": {
+   "if (!xrt_managed_retain(lease))": 4,
+   "if (!lease) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, UINT32_C(0))": 0,
+   "if (!xrt_managed_retain(lease)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, UINT32_C(0))": 0
+  }
+ },
+ "callback_borrow": {
+  "source_error": ":3:5: error: E0398: parameter 'cb' cannot escape through aggregate or collection storage. Declare 'cb: escaping fn(...)'"
+ },
+ "callback_pair": {
+  "lowering_error": ":5:18: enum callback sharing a variant with other fields is not supported by LIR lowering yet"
+ },
  "text_payload": {
   "exit": 0,
   "stdout": "text:hello\nempty\ncount\n",

@@ -597,7 +597,7 @@ static void c_integer(LirC *c, const XrLirInstructionView *v);
 #include "xlir_c_set.inc.c"
 #include "xlir_c_record.inc.c"
 static bool c_sum_point(const XrLirInstructionView *);
-static bool c_sum_rune_point(LirC *, const XrLirInstructionView *);
+static bool c_sum_location_point(LirC *, const XrLirInstructionView *);
 static void c_sum_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static bool c_owner_locals(LirC *);
 static bool c_strict_utf8_function(const LirC *c, uint32_t id) {
@@ -798,7 +798,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         (void)c_callable_admit(c,v); return;
     }
-    if (c_callable_type(c,v->type,NULL) && v->op != XR_LIR_CALL && v->op != XR_LIR_STATE_READ) {
+    if (c_callable_type(c,v->type,NULL) && v->op != XR_LIR_CALL && v->op != XR_LIR_STATE_READ &&
+        v->op != XR_LIR_SUM_GET) {
         c_error(c,XR_LIR_C_UNSUPPORTED,"callable result requires owned environment transport"); return;
     }
     uint32_t string_role = xr_lir_string_role(c->request->module, v);
@@ -839,7 +840,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (c_sum_point(v)) {
-        if (c_sum_rune_point(c, v)) {
+        if (c_sum_location_point(c, v)) {
             c->runtime = true;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX)
@@ -1349,7 +1350,7 @@ static void c_locations(LirC *c) {
                 xr_lir_instruction_view(c->request->module, block, i, &v);
                 if ((!xr_lir_atomic_op(v.op) && v.op != XR_LIR_HOST_ONCE_GATE && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_channel_stream(v.op) && !xr_lir_checked_managed(v.op) && !c_task_points(v.op) && !xr_lir_generator_op(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) && !c_class_ref_point(c, &v) &&
-                     !c_arithmetic_point(c, &v) && !c_sum_rune_point(c, &v) && !xr_lir_buffer_pointer_op(v.op) &&
+                     !c_arithmetic_point(c, &v) && !c_sum_location_point(c, &v) && !xr_lir_buffer_pointer_op(v.op) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_FIXED_ARRAY_UPDATE && v.op != XR_LIR_NULLABLE_UNWRAP &&
                      v.op != XR_LIR_PANIC_ERROR && !xr_lir_parallel_op(v.op)) || !c_located(&v.source))
                     continue;
@@ -3204,7 +3205,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (c_sum_point(v)) {
-        uint32_t source = c_sum_rune_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
+        uint32_t source = c_sum_location_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
         c_sum_instruction(c, v, source);
         return;
     }

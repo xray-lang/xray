@@ -12,17 +12,20 @@
  *   payload and publishes it into the result's frame value home; projection
  *   reads a field in place, and an owner field read is a borrow. A take moves
  *   a String field's reference into the result's owner slot and empties the
- *   field, so the sum's later release skips it.
+ *   field, so the sum's later release skips it. A callable has a lexical owner,
+ *   so construction and projection each retain the environment independently.
  */
 static bool c_sum_point(const XrLirInstructionView *v) {
     return v->op == XR_LIR_SUM_NEW || v->op == XR_LIR_SUM_TAG || v->op == XR_LIR_SUM_GET ||
         v->op == XR_LIR_SUM_TAKE || v->op == XR_LIR_SUM_WIDEN;
 }
-static bool c_sum_rune_point(LirC *c, const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_SUM_GET) return v->type == XR_LIR_RUNE;
+static bool c_sum_location_point(LirC *c, const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_SUM_GET) return v->type == XR_LIR_RUNE || c_callable_type(c,v->type,NULL);
     if (v->op == XR_LIR_SUM_NEW)
-        for (uint32_t f = 0; f < v->operand_count; ++f)
-            if (c_value_type(c, v->operands[f]) == XR_LIR_RUNE) return true;
+        for (uint32_t f = 0; f < v->operand_count; ++f) {
+            XrLirType type = c_value_type(c, v->operands[f]);
+            if (type == XR_LIR_RUNE || c_callable_type(c,type,NULL)) return true;
+        }
     return false;
 }
 
@@ -193,7 +196,9 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
             XrtValueSumVariantSpec row = spec->sum.variants[variant];
             if (at < row.field_begin || at >= row.field_begin + row.field_count) continue;
             bool rune = v->op == XR_LIR_SUM_GET && v->type == XR_LIR_RUNE;
-            bool checked_field = rune || xr_lir_invoke_string_array_enum(c->request->module,
+            XrLirCallableType signature;
+            bool callable = xr_lir_callable_type_view(c->request->module, v->type, &signature) == XR_LIR_OK;
+            bool checked_field = rune || callable || xr_lir_invoke_string_array_enum(c->request->module,
                 c_value_type(c, v->operands[0]));
             if ((checked_field && spec->sum.tag_size) || spec->json_scalar || xrt_value_plan_scalar_union(spec) ||
                 xrt_value_plan_collection_union(spec) ||
@@ -204,6 +209,14 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
                     (unsigned)(spec->sum.tag_size * 8), variant, source);
             }
             if (v->op == XR_LIR_SUM_TAKE) { c_sum_take(c, v, variant); return; }
+            if (callable) {
+                c_values_replace_begin(c, v->result, source);
+                c_text(c, "&(");
+                c_value(c, v->operands[0]);
+                c_format(c, ".payload.variant%zu.f%" PRIu64 ")", variant, at);
+                c_values_replace_end(c, source);
+                return;
+            }
             c_format(c, "    v%" PRIu32 " = ", v->result);
             c_value(c, v->operands[0]);
             c_format(c, ".payload.variant%zu.f%" PRIu64 ";\n", variant, at);
@@ -248,6 +261,14 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
     }
     if (!wrote) c_text(c, "0");
     c_text(c, "};\n");
+    XrLirCallableType signature;
+    if (variant.field_count == 1 &&
+        xr_lir_callable_type_view(c->request->module, c_value_type(c, v->operands[0]), &signature) == XR_LIR_OK) {
+        c_format(c, "      XrtManagedHeader *lease = input.payload.variant%" PRIu64 ".f%u.owner;\n",
+            v->bits, (unsigned)variant.field_begin);
+        c_format(c, "      if (!lease) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, UINT32_C(%" PRIu32 "));\n", source);
+        c_format(c, "      if (!xrt_managed_retain(lease)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, UINT32_C(%" PRIu32 "));\n", source);
+    }
     c_sum_publish(c, v);
 }
 

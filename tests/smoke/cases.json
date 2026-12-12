@@ -206,7 +206,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:23:5: enum payload field without an inline value plan is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/06-networking/http_server.xr:23:5: record field has no canonical physical carrier is not supported by LIR lowering yet"
       }
     },
     {
@@ -854,7 +854,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:23:5: enum payload field without an inline value plan is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/06-networking/http_server.xr:23:5: record field has no canonical physical carrier is not supported by LIR lowering yet"
       }
     },
     {

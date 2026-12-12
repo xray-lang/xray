@@ -64,7 +64,7 @@ static bool lir_callable_persistence_seed(const XrLirFunctionData *f, uint32_t v
     if (definition->op == XR_LIR_FUNCTION_REF)
         return definition->bits == XR_LIR_CLOSURE_OWNED || !definition->operand_count;
     if (definition->op == XR_LIR_CALL || definition->op == XR_LIR_CALL_INDIRECT ||
-        definition->op == XR_LIR_STATE_READ) return true;
+        definition->op == XR_LIR_STATE_READ || definition->op == XR_LIR_SUM_GET) return true;
     if (definition->op == XR_LIR_FUNCTION_WEAKEN) *next = definition->operands[0];
     else if ((definition->op == XR_LIR_FUNCTION_BIND || definition->op == XR_LIR_FUNCTION_SCOPE_LEAVE) &&
              definition->operand_count == 2) *next = definition->operands[1];

@@ -228,6 +228,7 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
     if (fields_seen && !fields) return false;
     uint32_t field_count = (uint32_t)fields_seen;
     bool managed = false, deferred = false, backedge = false;
+    uint32_t variant_index = 0;
     for (uint32_t f = 0; f < field_count; ++f) {
         XrLirRecordField field = fields[f];
         if (field.flags || (field.type < XR_LIR_TYPE_COUNT && field.type <= XR_LIR_UNIT)) return false;
@@ -248,7 +249,19 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
         XrLirTypeLayout child = {0, 1, 0, false};
         if (field.type >= XR_LIR_TYPE_COUNT) {
             XrLirTypeKind kind = m->types[field.type - XR_LIR_TYPE_COUNT].shape.kind;
-            if (kind == XR_LIR_TYPE_SLICE || kind == XR_LIR_TYPE_CALLABLE || kind == XR_LIR_TYPE_CELL) return false;
+            if (kind == XR_LIR_TYPE_SLICE || kind == XR_LIR_TYPE_CELL) return false;
+            if (kind == XR_LIR_TYPE_CALLABLE) {
+                /* Publishing a persistent closure copies one environment
+                 * reference. No other owner can be in flight on that arm. */
+                while (variant_index < shape.count && f >=
+                    variants[variant_index].field_begin + variants[variant_index].field_count) ++variant_index;
+                if (variant_index == shape.count || variants[variant_index].field_count != 1) return false;
+                const XrLirCallableType *signature = &m->types[field.type - XR_LIR_TYPE_COUNT].callable;
+                if (!(signature->flags & XR_LIR_CALLABLE_SENDABLE) || (signature->flags & XR_LIR_CALLABLE_C_ABI))
+                    return false;
+                deferred = managed = true;
+                continue;
+            }
             child = m->types[field.type - XR_LIR_TYPE_COUNT].layout;
         } else {
             XrLirStatus st = xr_lir_type_layout(m, field.type, &child);

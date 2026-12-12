@@ -884,6 +884,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             for (uint32_t n = 0; n < variant->field_count; ++n) {
                 const XrLirValueData *input = &f->values[v->operands[n] - 1];
                 XrLirRecordField field = fields[variant->field_begin + n];
+                XrLirCallableType signature;
+                if (field.type >= XR_LIR_TYPE_COUNT && xr_lir_callable_type_view(m, field.type, &signature) == XR_LIR_OK &&
+                    (variant->field_count != 1 || !xr_lir_internal_callable_persistent(m, f, v->operands[n])))
+                    return false;
                 if (field.type == XR_LIR_JSON_CONTAINER) {
                     if (!xr_lir_json_scalar_type(m, v->type)) return false;
                     if (v->bits == XR_XIR_JSON_ARRAY_ARM) {

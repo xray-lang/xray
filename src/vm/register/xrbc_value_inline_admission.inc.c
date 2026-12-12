@@ -283,6 +283,27 @@ static bool rbc_value_class_release_valid(const XrRbcModule *module, const XrRbc
         image->types[field - 1].kind == (counted ? XRT_VALUE_ATOMIC_I64 : XRT_VALUE_ATOMIC_BOOL);
 }
 
+/* Weakening a function changes its signature but keeps the same environment.
+ * Follow only sealed callable aliases to the formal that grants escape. */
+static bool rbc_sum_function_input(const XrRbcModule *module,const XrRbcValueCode *code,
+    const XrRbcFunction *function,uint32_t value,uint32_t field) {
+    if (!xr_rbc_module_code_owner(module)) return false;
+    const XrLirValueHome *home=rbc_value_home(code,value);
+    if (!home || home->type!=field) return false;
+    for (uint32_t remaining=code->value_count;remaining;--remaining) {
+        if (!home || !rbc_value_function(module,code,value,false)) return false;
+        if (home->transport==XR_LIR_CALLABLE_TRANSPORT_OWNED) return true;
+        if (home->transport!=XR_LIR_CALLABLE_TRANSPORT_BORROW) return false;
+        if (home->parameter)
+            return home->parameter<=code->parameter_count && code->parameters &&
+                code->parameters[home->parameter-1]==value &&
+                rbc_callable_parameter_owned(module,function,home->parameter-1);
+        value=home->borrow_source;
+        home=rbc_value_home(code,value);
+    }
+    return false;
+}
+
 static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess a) {
     bool class_new=a.operation==XR_RBC_VALUE_CLASS_NEW, class_field=a.operation==XR_RBC_VALUE_CLASS_FIELD;
@@ -318,6 +339,11 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
                 uint32_t field = image->slots[at].type;
                 uint32_t operand = code->arguments[a.first+p];
                 if (!field || field > image->type_count) return false;
+                if (image->types[field-1].kind == XRT_VALUE_FUNCTION) {
+                    return a.count == 1 && type->dynamic_owners &&
+                        (image->types[field-1].flags & (XRT_VALUE_SENDABLE | XRT_VALUE_C_ABI)) == XRT_VALUE_SENDABLE &&
+                        rbc_sum_function_input(module,code,function,operand,field);
+                }
                 if (image->types[field-1].kind == XRT_VALUE_JSON_CONTAINER) {
                     const XrLirValueHome *input = rbc_value_home(code, operand);
                     if (!xrt_value_image_json_scalar_shape(image, home->type-1) ||
@@ -340,6 +366,9 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             type->field_count>image->slot_count-type->first_field) return false;
         uint32_t field=image->slots[type->first_field+a.index].type;
         const XrLirValueHome *got=rbc_value_home(code,a.result);
+        if (field && field <= image->type_count && image->types[field-1].kind == XRT_VALUE_FUNCTION)
+            return !sum_take && xr_rbc_module_code_owner(module) && got && got->type == field &&
+                got->transport == XR_LIR_CALLABLE_TRANSPORT_OWNED && rbc_value_function(module, code, a.result, true);
         if (field && field <= image->type_count && image->types[field-1].kind == XRT_VALUE_JSON_CONTAINER) {
             if (sum_take || !xrt_value_image_json_scalar_shape(image, home->type-1) ||
                 !got || !got->type || got->type > image->type_count) return false;

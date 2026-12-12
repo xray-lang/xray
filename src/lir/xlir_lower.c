@@ -716,14 +716,8 @@ static bool lower_missing_sum_field(Lower *c, XrXirType owner, XrXirType field) 
     return lower_unsupported(c, backedge ? "recursive enum payload requires an indirect value plan" :
         "enum payload field type");
 }
-/* Only owner-free scalar payload fields are admitted in this phase. The tag
- * selects a variant field range; no payload leaf owns a reference yet. The
- * admitted carriers are the scalars ordinary instructions carry and every
- * value with a receiving plan: String, an Array with its exact element, Map,
- * Set and the inline aggregates, including another sum. A field that owns
- * anything makes the sum an owner; construction moves each such field in and
- * a read borrows it, so a payload is never admitted here and then fails on
- * its first constant or read. */
+/* The active variant selects the owner walk. Ordinary block owners move
+ * into the payload. Persistent functions keep an independent code lease. */
 static bool lower_sum_payload_carrier(Lower *c, XrXirType owner, XrXirType type, XrLirType *output, XrLirType *element) {
     if (!lower_receive_type(c, type)) return false;
     XrLirType carrier = lower_type(c, type);
@@ -732,9 +726,16 @@ static bool lower_sum_payload_carrier(Lower *c, XrXirType owner, XrXirType type,
     if (carrier >= XR_LIR_TYPE_COUNT) {
         XrLirTypeView shape;
         if (xr_lir_type_view(c->module, carrier, &shape) != XR_LIR_OK || shape.kind == XR_LIR_TYPE_SLICE ||
-            shape.kind == XR_LIR_TYPE_CALLABLE || shape.kind == XR_LIR_TYPE_CELL ||
+            shape.kind == XR_LIR_TYPE_CELL ||
             shape.kind == XR_LIR_TYPE_FIXED_ARRAY)
             return lower_unsupported(c, "enum payload field without an inline value plan");
+        if (shape.kind == XR_LIR_TYPE_CALLABLE) {
+            XrLirCallableType signature;
+            if (!xr_xir_type_is_enum(c->source->types, owner) ||
+                xr_lir_callable_type_view(c->module, carrier, &signature) != XR_LIR_OK ||
+                !(signature.flags & XR_LIR_CALLABLE_SENDABLE) || (signature.flags & XR_LIR_CALLABLE_C_ABI))
+                return lower_unsupported(c, "enum callback requires a Sendable function");
+        }
         /* An optional Array keeps its element owner apart from a plain value plan. */
         if (shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_ARRAY)
             return lower_unsupported(c, "enum payload field of an optional Array");
@@ -860,6 +861,11 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
             else if (recursive_array && xr_xir_type_is_array(c->source->types, member.type) &&
                 xr_xir_array_element(c->source->types, member.type) == type) carrier = XR_LIR_ARRAY;
             else if (!lower_sum_payload_carrier(c, type, member.type, &carrier, &element)) { good = false; break; }
+            XrLirCallableType signature;
+            if (stored != 1 && carrier >= XR_LIR_TYPE_COUNT &&
+                xr_lir_callable_type_view(c->module, carrier, &signature) == XR_LIR_OK) {
+                good = lower_unsupported(c, "enum callback sharing a variant with other fields"); break;
+            }
             if (error && carrier != XR_LIR_STRING && lir_pod_scalar(carrier) >= XR_POD_SCALAR_COUNT &&
                 !(kind == LOWER_ERROR_STRUCTURED && (xr_lir_class_payload(c->module,carrier,NULL) ||
                     lower_is_fieldless_nominal_enum(c,member.type)))) {

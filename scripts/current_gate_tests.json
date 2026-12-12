@@ -217,6 +217,7 @@
     "test_lir_cli_class_enum_field",
     "test_lir_cli_enum_equality",
     "test_lir_cli_enum_fallback",
+    "test_lir_cli_enum_managed_payload",
     "test_lir_state",
     "native_module_state_owner",
     "test_lir_cli_module_state",
