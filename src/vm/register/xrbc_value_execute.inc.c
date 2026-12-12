@@ -3615,6 +3615,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
         status = rbc_value_store_nullable(activation, home, XRT_MANAGED_OK,
             xrt_native_net_tcp_read_finish(&stack->tcp_read, source));
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         break;
     }
 #ifdef XR_PRODUCT_NET_TLS
@@ -3650,6 +3651,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
         status = rbc_value_store_nullable(activation, home, XRT_MANAGED_OK,
             xrt_native_net_tls_read_finish(&stack->tls_read, source));
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         break;
     }
     case XR_RBC_VALUE_NET_TLS_HANDSHAKE: {
@@ -3884,6 +3886,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             status = rbc_value_store_nullable(activation, home, XRT_MANAGED_OK,
                 xrt_native_pipe_read_finish(&stack->pipe_wait, source));
         }
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         break;
     }
     case XR_RBC_VALUE_HOST_PIPE_CLOSE: {

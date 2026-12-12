@@ -476,7 +476,7 @@ static XrOsIoStatus pipe_transfer_finish(XrtPipeWait *output, uint32_t source) {
     if (host == XR_OS_IO_OK) host = retired;
     xrt_sched_external_release(&transfer->wait);
     xrt_native_pipe_drop(output);
-    if (cancelled.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(cancelled, source);
+    if (cancelled.kind == XRT_TASK_CANCELLED) (void)xrt_native_task_result_status(cancelled, source);
     return host;
 }
 
@@ -498,6 +498,10 @@ XRAY_API XrtManagedHeader *xrt_native_pipe_read_finish(XrtPipeWait *output, uint
     /* A cancelled or failed transfer made no Array; a failed close retires
      * the one it made before reporting. */
     XrOsIoStatus host = pipe_transfer_finish(output, source);
+    if (xrt_exec_current()->status != XRT_STATUS_OK) {
+        xrt_managed_drop(made);
+        return NULL;
+    }
     if (host != XR_OS_IO_OK) {
         xrt_managed_drop(made);
         xrt_value_failure(xrt_host_io_failure(host), source);
@@ -516,6 +520,7 @@ XRAY_API int64_t xrt_native_pipe_write_finish(XrtPipeWait *output, uint32_t sour
     size_t count = transfer->progress.count;
     XrOsIoStatus host = pipe_transfer_finish(output, source);
     XRT_PROVEN(end == XR_OS_PIPE_WRITE, "a pipe write finishes a write transfer");
+    if (xrt_exec_current()->status != XRT_STATUS_OK) return -1;
     if (host == XR_OS_IO_END) return -1;
     if (host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(host), source);
     if (count > INT64_MAX) xrt_native_managed_failure(XRT_MANAGED_OVERFLOW, source);

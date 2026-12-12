@@ -1744,6 +1744,10 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
         c_nullable_home_open(c);
         c_format(c, "xrt_native_net_%s_finish(&frame->%s, %u);\n", operation, operation, site);
         c_nullable_home_close(c, v->result);
+        /* A cancelled read stored None and left its failure pending. */
+        c_text(c, "    if (xrt_exec_current()->status != XRT_STATUS_OK) {\n");
+        c_leave_pending(c, "      ");
+        c_text(c, "    }\n");
         return;
     }
     c_text(c, "    { XrtNativeTlsResult result = {0};\n"
@@ -1805,11 +1809,17 @@ static void c_pipe_transfer_instruction(LirC *c, const XrLirInstructionView *v, 
         c_text(c, "    ");
         c_value(c, v->result);
         c_format(c, " = xrt_native_pipe_write_finish(&frame->pipe_wait, %u);\n", site);
+        c_text(c, "    if (xrt_exec_current()->status != XRT_STATUS_OK) {\n");
+        c_leave_pending(c, "      ");
+        c_text(c, "    }\n");
     } else {
         c_task_resume_homes(c, site);
         c_nullable_home_open(c);
         c_format(c, "xrt_native_pipe_read_finish(&frame->pipe_wait, %u);\n", site);
         c_nullable_home_close(c, v->result);
+        c_text(c, "    if (xrt_exec_current()->status != XRT_STATUS_OK) {\n");
+        c_leave_pending(c, "      ");
+        c_text(c, "    }\n");
     }
 }
 

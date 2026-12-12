@@ -120,7 +120,7 @@ XRAY_API XrtManagedHeader *xrt_native_net_tcp_read_finish(XrtNativeTcpReadWait *
     XrtTcpReadResult result = {.cancellation=request->cancellation};
     if (result.cancellation.kind == XRT_TASK_CANCELLED) {
         xrt_native_net_tcp_read_drop(wait);
-        xrt_native_task_check_result(result.cancellation, source);
+        (void)xrt_native_task_result_status(result.cancellation, source);
         return NULL;
     }
     XrtManagedStatus status = xrt_tcp_read_finish(&request->read, &result);
@@ -131,7 +131,7 @@ XRAY_API XrtManagedHeader *xrt_native_net_tcp_read_finish(XrtNativeTcpReadWait *
     if (status != XRT_MANAGED_OK || result.cancellation.kind == XRT_TASK_CANCELLED) {
         xrt_managed_drop(made);
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-        xrt_native_task_check_result(result.cancellation, source);
+        (void)xrt_native_task_result_status(result.cancellation, source);
         return NULL;
     }
     return made;
