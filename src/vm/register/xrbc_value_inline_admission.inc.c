@@ -35,6 +35,30 @@ static bool rbc_writable_class_scalar(const XrtValueImage *image, const XrtValue
             type->nullable_element<=image->type_count &&
             image->types[type->nullable_element-1].kind==XRT_VALUE_I64);
 }
+static bool rbc_record_callback_enum(const XrtValueImage *image, uint32_t type) {
+    const XrtValueImageType *row = &image->types[type - 1];
+    if (row->kind != XRT_VALUE_SUM || !row->dynamic_owners || row->owned_count ||
+        !image->variants || row->first_variant > image->variant_count ||
+        row->variant_count > image->variant_count - row->first_variant ||
+        !image->slots || row->first_field > image->slot_count ||
+        row->field_count > image->slot_count - row->first_field) return false;
+    bool callback = false;
+    uint32_t next = 0;
+    for (uint32_t i = 0; i < row->variant_count; ++i) {
+        const XrtValueImageVariant *arm = &image->variants[row->first_variant + i];
+        if (arm->first_field != next || arm->field_count > row->field_count - next) return false;
+        for (uint32_t n = 0; n < arm->field_count; ++n) {
+            uint32_t child = image->slots[row->first_field + next++].type;
+            if (!child || child >= type) return false;
+            const XrtValueImageType *field = &image->types[child - 1];
+            if (field->kind != XRT_VALUE_FUNCTION) continue;
+            if (arm->field_count != 1 || (field->flags & (XRT_VALUE_SENDABLE | XRT_VALUE_C_ABI)) !=
+                XRT_VALUE_SENDABLE) return false;
+            callback = true;
+        }
+    }
+    return callback && next == row->field_count;
+}
 static bool rbc_class_record_array(const XrtValueImage *image, const XrtValueImageType *member) {
     if (member->kind != XRT_VALUE_ARRAY_INLINE || !member->element || member->element > image->type_count) return false;
     const XrtValueImageType *row = &image->types[member->element - 1];
@@ -42,7 +66,8 @@ static bool rbc_class_record_array(const XrtValueImage *image, const XrtValueIma
         row->field_count > image->slot_count - row->first_field || (row->field_count && !image->slots)) return false;
     for (uint32_t i = 0; i < row->field_count; ++i) {
         uint32_t type = image->slots[row->first_field + i].type;
-        if (!type || type >= member->element || !xrt_value_array_sum_field(image->types[type - 1].kind)) return false;
+        if (!type || type >= member->element ||
+            (!xrt_value_array_sum_field(image->types[type - 1].kind) && !rbc_record_callback_enum(image, type))) return false;
     }
     return true;
 }

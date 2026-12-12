@@ -71,6 +71,7 @@ XR_FUNC bool xr_lir_class_record_array_element(const XrLirModule *m, XrLirType t
         XrLirRecordField field = fields[i];
         if (field.type == XR_LIR_ARRAY && xr_lir_internal_array_family(field.array_element) < XR_LIR_ARRAY_VALUE_FAMILIES)
             continue;
+        if (xr_lir_record_callback_enum(m, field.type)) continue;
         if (field.type != XR_LIR_STRING && lir_pod_scalar(field.type) >= XR_POD_SCALAR_COUNT) return false;
     }
     return true;

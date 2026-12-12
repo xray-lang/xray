@@ -203,7 +203,8 @@ static bool class_record_array(const XrtValuePlanSpec *spec) {
     const XrtValuePlanSpec *row = &spec->element->view;
     if (row->kind != XRT_VALUE_RECORD) return false;
     for (size_t i = 0; i < row->field_count; ++i)
-        if (!xrt_value_array_sum_field(row->fields[i].type->view.kind)) return false;
+        if (!xrt_value_array_sum_field(row->fields[i].type->view.kind) &&
+            !row->fields[i].type->callback_enum) return false;
     return true;
 }
 static bool class_inline_array(const XrtValuePlanSpec *spec) {
@@ -847,6 +848,7 @@ static XrtManagedStatus plan_allocate(XrtBillingOwner *billing, const XrtValuePl
     plan->collection_union = false;
     plan->local_channel = false;
     plan->class_payload_only = false;
+    plan->callback_enum = false;
     plan->owner_depth = 0;
     plan->group_owner = NULL;
     plan->group_array = NULL;
