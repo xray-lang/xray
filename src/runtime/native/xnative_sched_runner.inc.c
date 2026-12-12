@@ -1365,14 +1365,14 @@ static bool sched_monitor_owed(const XrtSchedCore *m) {
     return m->pinned_starting || m->starts_owed || m->pinned_ended;
 }
 
-static XR_NORET void sched_rethrow(XrtScheduler *s) {
+static XrtStatus sched_fail_worker(XrtExec *exec, XrtScheduler *s) {
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
     XrtExecutionFailure failure = m->failure;
     m->failure = (XrtExecutionFailure){0};
     xrt_core_unlock(m);
     XR_CHECK(failure.kind, "a failed worker leaves its failure for the entry thread");
-    xrt_execution_rethrow_take(&failure);
+    return xrt_fail_rethrow_take(exec, &failure);
 }
 
 static bool drive_done(const XrtScheduler *s, const XrtTask *until, bool root);
@@ -1634,7 +1634,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
     bool failed = m->failed && m->failure.kind;
     xrt_core_unlock(m);
     sched_step_mark(self);
-    if (failed) sched_rethrow(s);
+    if (failed) (void)sched_fail_worker(xrt_exec_current(), s);
     return status;
 }
 

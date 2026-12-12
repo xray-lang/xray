@@ -109,7 +109,10 @@ static void exercise(void *context) {
     PipeWaitProbe *probe = context;
     XrtScheduler *scheduler = xrt_execution_tasks();
     start_read(probe, scheduler);
-    if (probe->fail) xrt_arithmetic_panic(420, 1);
+    if (probe->fail) {
+        (void)xrt_fail_typed(xrt_exec_current(), 420, 1);
+        return;
+    }
 
     bool closed = false;
     CHECK(xr_os_io_pipe_close_end(&probe->pipe, XR_OS_PIPE_READ, &closed) == XR_OS_IO_OK && !closed);

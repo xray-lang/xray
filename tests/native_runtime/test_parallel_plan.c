@@ -96,7 +96,7 @@ static void plan_index(uintptr_t environment, int64_t state, int64_t index) {
         xrt_native_class_scalar_field_write(&probe->lifecycle, &closing, sizeof(closing), 1);
         CHECK(xrt_native_parallel_plan_i64(&probe->lifecycle, 1, 3, 0, 0, 0, plan_forbidden, 0, 1) == 1);
     }
-    if (probe->fail) xrt_arithmetic_panic(421, 1);
+    if (probe->fail) (void)xrt_fail_typed(xrt_exec_current(), 421, 1);
 }
 
 static void exercise_plan(void *context) {
@@ -161,7 +161,10 @@ static int64_t plan_reduce_add(uintptr_t environment, int64_t left, int64_t righ
     CHECK(xrt_native_parallel_plan_i64(&probe->plan->lifecycle, 1, 3, 0, 0, 0, plan_forbidden, 0, 1) == 2);
     const int64_t partials[] = {59776, 151168};
     CHECK(probe->merged < 2 && right == partials[probe->merged++]);
-    if (probe->fail_merge) xrt_arithmetic_panic(422, 1);
+    if (probe->fail_merge) {
+        (void)xrt_fail_typed(xrt_exec_current(), 422, 1);
+        return 0;
+    }
     return left + right;
 }
 
@@ -209,7 +212,10 @@ typedef struct PlanMapIntoProbe {
 static int64_t plan_map_into_item(uintptr_t environment, int64_t state, int64_t index) {
     const PlanMapIntoProbe *probe = (const PlanMapIntoProbe *)environment;
     plan_visit(probe->plan, state, index);
-    if (probe->plan->fail && index == 5) xrt_arithmetic_panic(421, 1);
+    if (probe->plan->fail && index == 5) {
+        (void)xrt_fail_typed(xrt_exec_current(), 421, 1);
+        return 0;
+    }
     return state + index + probe->bias;
 }
 

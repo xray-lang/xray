@@ -522,6 +522,16 @@ def main():
             text = generated.read_text(encoding='utf-8')
             assert '({' not in text and 'XrtString *' not in text and 'xrt_string_drop(' not in text
             assert 'xrt_string_append_cursor' not in text
+            if mode == 'raw' and name == 'length-over-64':
+                # The initial owned literal dominates all materializations.
+                assert text.count('if (!xrl_frame) {') == 1
+                assert text.count('xrt_native_string_binding_prepare(') == 1
+            if mode == 'raw' and name == 'length-spill-branches':
+                # Only the positive arm needs a frame. No guard may move
+                # above the branch or disappear from the arm that uses it.
+                assert text.count('if (!xrl_require_payload(') == 1
+                assert text.index('if (p0 >') < text.index('if (!xrl_require_payload(') < text.index(
+                    'xrt_native_literal_keep(')
             if 'xrt_native_string_' in text:
                 assert ('xrt_managed_frame_enter_payload(' in text or 'xrt_managed_frame_enter_locations(' in text) and 'XrtManagedHeader *' in text
             main = folder / 'main.c'

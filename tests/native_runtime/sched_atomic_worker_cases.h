@@ -31,7 +31,10 @@ static XrtTaskStep atomic_roundtrip_step(void *context) {
         xrt_managed_drop(phase);
     }
     if (role) xrt_native_atomic_i64_store(phase,2,XR_ORDER_RELEASE,1);
-    if (!role && args[2].as.scalar) xrt_native_managed_failure(XRT_MANAGED_OOM,1);
+    if (!role && args[2].as.scalar) {
+        CHECK(xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_OOM, 1) == XRT_STATUS_FATAL);
+        return (XrtTaskStep){.failed=true};
+    }
     CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK);
     return (XrtTaskStep){.result.value=role ? 2 : 40};
 }
@@ -51,8 +54,8 @@ static void ordinary_atomic_roundtrip(void *context) {
         {.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=0},{.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=fail}};
     XrtTaskArgument second[] = {{.kind=XRT_TASK_ARGUMENT_ATOMIC_I64,.as.managed=phase},
         {.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=1},{.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=0}};
-    XrtTaskHandle waiter = xrt_native_task_spawn_atomic_arguments(atomic_roundtrip_step,first,3,1,NULL,0);
-    XrtTaskHandle publisher = xrt_native_task_spawn_atomic_arguments(atomic_roundtrip_step,second,3,1,NULL,0);
+    XrtTaskHandle waiter = xrt_native_task_spawn_atomic_arguments_status(atomic_roundtrip_step,first,3,1,NULL,0);
+    XrtTaskHandle publisher = xrt_native_task_spawn_atomic_arguments_status(atomic_roundtrip_step,second,3,1,NULL,0);
     CHECK(xr_signed_rc_read(&phase->references) == -(references+2));
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,waiter,&result) == XRT_MANAGED_OK);
@@ -95,7 +98,7 @@ static void ordinary_atomic_cancelled_unclaimed(void *unused) {
     XrtTaskArgument args[] = {{.kind=XRT_TASK_ARGUMENT_ATOMIC_I64,.as.managed=phase}};
     /* No runner claims the task before its cancellation. */
     xrt_sched_lock(s);
-    XrtTaskHandle cancelled = xrt_native_task_spawn_atomic_arguments(unexpected_atomic_step,args,1,1,NULL,0);
+    XrtTaskHandle cancelled = xrt_native_task_spawn_atomic_arguments_status(unexpected_atomic_step,args,1,1,NULL,0);
     CHECK(xrt_sched_cancel(s,cancelled,1) == XRT_MANAGED_OK);
     xrt_sched_unlock(s);
     XrtTaskResult result = {0};

@@ -202,7 +202,10 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_ATOMIC_LOAD: case XR_LIR_ATOMIC_STORE:
         return lir_cleanup_scalar(xr_lir_atomic_payload(f->values[op->operands[0] - 1].type));
     case XR_LIR_VALUE_DROP:
-        /* Releasing a PanicInfo runs no guest code. */
+        /* A final Iterator release closes its producer. Require the same
+         * proof as an explicit close before accepting it under a defer. */
+        if (xr_lir_iterator_handle(f->values[op->operands[0] - 1].type))
+            return lir_iterator_close_silent(m);
         return xr_lir_class_payload(m, f->values[op->operands[0] - 1].type, NULL) ||
             xr_lir_failure_snapshot(f->values[op->operands[0] - 1].type) ||
             lir_exec_spawn_result(m, f->values[op->operands[0] - 1].type) ||

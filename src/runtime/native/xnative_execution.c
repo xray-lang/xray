@@ -143,18 +143,23 @@ static void local_task_transit_reset(void) {
     else xrt_native_task_frame_free(slots);
 }
 
-XRAY_API void xrt_native_task_local_owners_reserve(uint32_t count, uint32_t source) {
+XRAY_API XrtManagedStatus xrt_native_task_local_owners_reserve(uint32_t count) {
     XR_CHECK(current_execution && current_execution->tasks &&
         count && count <= XRT_TASK_LOCAL_OWNER_MAX &&
         (!task_transit.binding || (task_transit.binding == current_execution && task_transit.owners.count == count)),
         "an execution activation protects its own temporary Task owners");
     if (!task_transit.binding) {
         XrtTaskHandle *slots = task_transit.inline_slots;
-        if (count > sizeof(task_transit.inline_slots) / sizeof(*slots))
-            slots = xrt_native_task_frame_allocate((size_t)count * sizeof(*slots), source);
+        if (count > sizeof(task_transit.inline_slots) / sizeof(*slots)) {
+            void *storage = NULL;
+            XrtManagedStatus status = xrt_native_task_frame_allocate_checked((size_t)count * sizeof(*slots), &storage);
+            if (status != XRT_MANAGED_OK) return status;
+            slots = storage;
+        }
         task_transit.owners = (XrtTaskLocalOwners){slots, count};
         task_transit.binding = current_execution;
     }
+    return XRT_MANAGED_OK;
 }
 
 XRAY_API XrtTaskLocalOwners xrt_native_task_local_owners_transit(void) {
@@ -709,10 +714,10 @@ XR_FUNCDEF bool xrt_execution_batch_end(XrtManagedStatus status, XrtExecutionFai
     return false;
 }
 
-XR_FUNC XR_NORET void xrt_execution_cleanup_rethrow_take(XrtExecutionFailure *original,
+XR_FUNC XrtStatus xrt_fail_cleanup_take(XrtExecutionFailure *original,
     XrtExecutionFailure *cleanup) {
     execution_cleanup_pair(original, cleanup);
-    xrt_execution_rethrow_take(original);
+    return xrt_fail_rethrow_take(xrt_exec_current(), original);
 }
 
 /* A checked Pipe call keeps a non-fatal failure pending in the owner's record
@@ -726,7 +731,10 @@ XRAY_API bool xrt_native_pipe_call_checked(XrtSynchronousRoot wrapper, void *con
     bool completed = xrt_execution_task_guard(wrapper, context, &failure);
     xrt_execution_finish_frames(caller, completed);
     if (!completed) {
-        if (xrt_execution_failure_is_fatal(&failure)) xrt_execution_rethrow_take(&failure);
+        if (xrt_execution_failure_is_fatal(&failure)) {
+            (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
+            return false;
+        }
         *owner->failure = failure;
         *owner->pipe_pending = true;
     }
@@ -743,27 +751,28 @@ XR_FUNC bool xrt_execution_take_pipe_failure(XrtExecutionFailure *empty) {
     return true;
 }
 
-XRAY_API_NORET void xrt_native_pipe_call_failure(uint64_t witness) {
+XRAY_API XrtStatus xrt_fail_pipe_call(uint64_t witness) {
     XrtExecutionFailure failure = {0};
     XR_CHECK(witness == 1 && xrt_execution_take_pipe_failure(&failure),
         "only the verified cleanup edge can finish its Pipe failure");
-    xrt_execution_rethrow_take(&failure);
+    return xrt_fail_rethrow_take(xrt_exec_current(), &failure);
 }
 
-XR_FUNC void xrt_execution_pipe_cleanup_failure(XrXirValueStatus status, uint32_t source) {
+XR_FUNC XrtStatus xrt_execution_pipe_cleanup_failure(XrXirValueStatus status, uint32_t source) {
     const XrtExecutionBinding *binding = current_execution;
     XR_CHECK(binding && binding->target && status != XR_XIR_VALUE_OK && source <= binding->map.count,
         "a Pipe close failure belongs to its active cleanup and source");
-    if (*binding->pipe_pending) xrt_value_failure(status, source);
+    if (*binding->pipe_pending) return xrt_fail_status(xrt_exec_current(), status, source);
     *binding->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
         .detail.value={.status=status,.source_id=source}};
     *binding->pipe_pending = true;
+    return XRT_STATUS_OK;
 }
 
-XRAY_API void xrt_native_exec_pipe_cleanup_finish(void) {
+XRAY_API XrtStatus xrt_native_exec_pipe_cleanup_finish(void) {
     const XrtExecutionBinding *binding = current_execution;
     XR_CHECK(binding && binding->target, "Pipe cleanup finishes in its active execution");
-    if (*binding->pipe_pending) xrt_native_pipe_call_failure(1);
+    return *binding->pipe_pending ? xrt_fail_pipe_call(1) : XRT_STATUS_OK;
 }
 
 XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void) {
@@ -1414,7 +1423,7 @@ XR_FUNC void xrt_execution_replaced_error_enter(const XrtValueImage *image, cons
     if (status != XRT_MANAGED_OK) {
         xr_free(entry);
         (void)xrt_fail_managed(exec, status, 0);
-        xrt_exec_raise(exec);
+        return;
     }
     *entry = (XrtReplacedError){.previous=exec->replaced, .error=snapshot};
     exec->replaced = entry;
@@ -1670,12 +1679,12 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){.root=strings,.sources=map->count});
     XrtExecutionStatus result = XRT_EXECUTION_COMPLETED;
     if (XRT_SETJMP(target) == 0) {
+        XrtManagedStatus started = XRT_MANAGED_OK;
         if (strings->track_live_values && !strings->managed) {
             XrtBillingOwner *billing = NULL;
-            XrtManagedStatus prepared = xrt_native_values_prepare(strings, &billing);
-            if (prepared != XRT_MANAGED_OK) xrt_native_managed_failure(prepared, 0);
+            started = xrt_native_values_prepare(strings, &billing);
         }
-        XrtManagedStatus started = xrt_sched_init(tasks);
+        if (started == XRT_MANAGED_OK) started = xrt_sched_init(tasks);
         if (started == XRT_MANAGED_OK && deadline) (void)test_deadline_start(&binding.exec, deadline);
         if (started != XRT_MANAGED_OK) (void)xrt_fail_managed(&binding.exec, started, 0);
         else if (binding.exec.status == XRT_STATUS_OK) root(context);
@@ -1683,7 +1692,8 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
         if (started == XRT_MANAGED_OK && binding.exec.status == XRT_STATUS_OK) {
             xrt_sched_require_host_uninstalled(tasks);
             if (deadline) (void)test_deadline_finish(&binding.exec, deadline);
-            XrtManagedStatus settled = xrt_sched_settle(tasks);
+            XrtManagedStatus settled = binding.exec.status == XRT_STATUS_OK ?
+                xrt_sched_settle(tasks) : XRT_MANAGED_OK;
             if (settled != XRT_MANAGED_OK && binding.exec.status == XRT_STATUS_OK)
                 (void)xrt_fail_managed(&binding.exec, settled, 0);
             if (binding.exec.status == XRT_STATUS_OK && xrt_sched_live(tasks)) {
@@ -2649,9 +2659,9 @@ XR_FUNC XR_NORET void xrt_static_panic(uint32_t code, const char *message, uint3
 XRAY_API_NORET void xrt_typed_panic(uint32_t code, uint32_t source_id) {
     xrt_static_panic(code, NULL, source_id);
 }
-XRAY_API_NORET void xrt_arithmetic_panic(uint32_t code, uint32_t source_id) {
+XRAY_API XrtStatus xrt_fail_arithmetic(XrtExec *exec, uint32_t code, uint32_t source_id) {
     XR_CHECK(code == 420 || code == 421 || code == 422, "arithmetic operations use their admitted panic codes");
-    xrt_typed_panic(code, source_id);
+    return xrt_fail_typed(exec, code, source_id);
 }
 
 static XrtStatus clock_fail(XrtExec *exec, uint32_t kind, uint32_t source_id, XrtHostClockReason reason) {

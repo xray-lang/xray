@@ -185,17 +185,14 @@ XRAY_API XrtManagedHeader *xrt_native_array_repeat_bytes(const XrtManagedHeader 
  * Failure leaves the output unchanged. No allocation or binding change. */
 XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *,
     const XrtManagedHeader *, bool *);
-/* String GET returns a synchronous borrow, not a new owner. */
+/* String GET returns a synchronous borrow. On failure all reads and
+ * updates leave the status on the current execution. */
 XRAY_API void xrt_native_array_get(const XrtManagedHeader *, XrtBackingArrayKind,
     int64_t index, XrtArrayItem *output, uint32_t source_id);
 XRAY_API XrtManagedStatus xrt_native_capture_byte_get(const XrtManagedHeader *, int64_t index, uint8_t *byte);
-XRAY_API void xrt_native_array_get_status(const XrtManagedHeader *, XrtBackingArrayKind,
-    int64_t index, XrtArrayItem *output, uint32_t source_id);
 /* Keep the Array live while its String is borrowed and retained. Return the
  * new reference for the caller to store. */
 XRAY_API XrtManagedHeader *xrt_native_array_string_read_copy(const XrtManagedHeader *, int64_t index,
-    uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_array_string_read_copy_status(const XrtManagedHeader *, int64_t index,
     uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_array_display(const XrtManagedHeader *, XrtBackingArrayKind,
     uint32_t source_id);
@@ -203,8 +200,6 @@ XRAY_API XrtManagedHeader *xrt_native_array_display(const XrtManagedHeader *, Xr
  * Its REPLACE guard proves readiness and the caller's existing authority.
  * No source retain forces COW. */
 XRAY_API void xrt_native_array_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
-    const XrtArrayUpdate *, uint32_t source_id);
-XRAY_API void xrt_native_array_update_place_status(XrtPlace, XrtBackingArrayKind binding_kind,
     const XrtArrayUpdate *, uint32_t source_id);
 /* Checked generated code receives the operation status before leaving an
  * active cleanup scope. The binding is a Frame slot of the active root. */

@@ -16,12 +16,13 @@ typedef struct AssertionCall {
 } AssertionCall;
 static void assertion_root(void *context) {
     AssertionCall *call=context;
-    XrtManagedRoot *root=test_root();
+    XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *frame=NULL;
-    managed_require(xrt_managed_frame_enter(root,1,&frame));
-    slot_keep(frame, 0, xrt_native_string_create(call->bytes,call->length,1));
+    if (!managed_ok(xrt_managed_frame_enter(root,1,&frame))) return;
+    if (!slot_text(frame, 0, call->bytes,call->length)) return;
     XrtManagedHeader *message=NULL;
-    managed_require(xrt_managed_slot_borrow(frame,0,&message));
+    if (!managed_ok(xrt_managed_slot_borrow(frame,0,&message))) return;
     call->ready=true;
     call->allocations=xrt_billing_owner_stats(call->billing).allocations;
     xrt_billing_owner_fail_after(call->billing,0);

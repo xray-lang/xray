@@ -57,10 +57,11 @@ XR_FUNC XrtManagedStatus xrt_net_tls_server_context(const XrtNativeTlsServerCont
 }
 
 XRAY_API void xrt_native_tls_server_context(const XrtNativeTlsServerContextCall *call, uint32_t source) {
-    if (!call) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    XrtBoundClass binding = xrt_native_tls_context_result_binding(call->image, call->result_type, source);
-    XrtManagedStatus status = xrt_net_tls_server_context(call, binding);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    XrtBoundClass binding = {0};
+    XrtManagedStatus status = call ? xrt_native_tls_context_result_binding(call->image, call->result_type, &binding) :
+        XRT_MANAGED_ARGUMENT;
+    if (status == XRT_MANAGED_OK) status = xrt_net_tls_server_context(call, binding);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
 }
 
 typedef struct XrtNativeTlsRequest {
@@ -248,7 +249,7 @@ XRAY_API void xrt_native_net_tls_negotiated_protocol(const XrtValueImage *image,
     const XrtValuePlan *plan = NULL;
     XrtManagedStatus status = xrt_native_net_conn_plan(image, type, connection, &plan);
     if (status == XRT_MANAGED_OK) status = xrt_net_tls_protocol_publish(connection, plan, output, temporary_owner_offset);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
 }
 
 typedef struct XrtNativeTlsReadRequest {

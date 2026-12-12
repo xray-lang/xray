@@ -896,7 +896,10 @@ static void pipe_call_cleanup_output(void *context, bool entering) {
         for (uint32_t id = 1; ; ++id) {
             const XrtSourceLocation *site = xrt_execution_location(id);
             CHECK(site);
-            if (site->line == 4 && site->column == 5) xrt_static_panic(420, "cleanup failed", id);
+            if (site->line == 4 && site->column == 5) {
+                (void)xrt_fail_static(xrt_exec_current(), 420, "cleanup failed", id);
+                return;
+            }
         }
     }
 }

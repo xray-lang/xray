@@ -58,8 +58,9 @@ XR_FUNC XrtManagedStatus xrt_native_values_bound_class_plan(const XrtValueRoot *
     const XrtValueImage *, uint32_t type, const XrtValuePlan **empty);
 XR_FUNC XrtManagedStatus xrt_native_values_optional_element(const XrtValueRoot *,
     const XrtValueImage *, uint32_t type, const XrtValuePlan **empty);
-/* Resolve the authenticated private NetConn row of the calling code image. */
-XR_FUNC struct XrtBoundClass xrt_native_tls_context_result_binding(const XrtValueImage *, uint32_t, uint32_t source);
+/* Resolve the TLS context result without publishing a partial binding. */
+struct XrtBoundClass;
+XR_FUNC XrtManagedStatus xrt_native_tls_context_result_binding(const XrtValueImage *, uint32_t, struct XrtBoundClass *);
 XR_FUNC XrtManagedStatus xrt_native_tls_context_plan(const XrtValueImage *, uint32_t, const XrtManagedHeader *,
     const XrtValuePlan **);
 XR_FUNC XrtManagedStatus xrt_native_net_conn_plan(const XrtValueImage *, uint32_t type, const XrtManagedHeader *,

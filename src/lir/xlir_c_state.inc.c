@@ -53,17 +53,25 @@ static void c_state_layout(LirC *c) {
  * the rest of the operation on a failure; elsewhere a failure leaves. */
 static void c_state_require(LirC *c) {
     if (c->state_status) c_format(c, "    if ((v%" PRIu32 " = xrt_module_status(", c->state_status);
-    else c_text(c, "    xrt_module_require(");
+    else c_text(c, "    if (xrt_module_status(");
 }
 static void c_state_require_end(LirC *c, uint32_t source) {
-    if (!c->state_status) { c_format(c, ", UINT32_C(%" PRIu32 "));\n", source); return; }
+    if (!c->state_status) {
+        c_format(c, ", UINT32_C(%" PRIu32 "))) {\n", source);
+        c_leave_pending(c, "        ");
+        c_text(c, "    }\n");
+        return;
+    }
     c->state_jumped = true;
     c_format(c, ", UINT32_C(%" PRIu32 ")))) goto xrl_state_failed%" PRIu32 ";\n", source, c->state_status);
 }
 /* Reports a State member read before its initializer ran. */
 static void c_state_uninitialized(LirC *c, uint32_t source) {
     if (!c->state_status) {
-        c_format(c, "        xrt_module_uninitialized(UINT32_C(%" PRIu32 "));\n", source);
+        c_format(c, "        { (void)xrt_fail_typed(xrt_exec_current(), UINT32_C(%u), UINT32_C(%" PRIu32 "));\n",
+            (unsigned)XR_ERR_MOD_UNINITIALIZED, source);
+        c_leave_pending(c, "          ");
+        c_text(c, "        }\n");
         return;
     }
     c->state_jumped = true;
@@ -289,8 +297,11 @@ static void c_state_root(LirC *c, XrLirType result) {
     c_text(c, "static void xrl_invoke(void *context, XrtModuleState *state) {\n");
     c_root_unpin(c);
     if (result == XR_LIR_UNIT) c_text(c, "    (void)context;\n    ");
-    else c_format(c, "    *(%s *)context = ", type);
-    c_function_name(c, c->request->entry.id); c_text(c, "(state);\n}\n\n");
+    else c_format(c, "    %s xrl_result = ", type);
+    c_function_name(c, c->request->entry.id); c_text(c, "(state);\n");
+    if (result != XR_LIR_UNIT)
+        c_format(c, "    if (xrt_exec_current()->status == XRT_STATUS_OK) *(%s *)context = xrl_result;\n", type);
+    c_text(c, "}\n\n");
     c_format(c, "%s xray_lir_entry(void) {\n", type);
     if (result != XR_LIR_UNIT) c_format(c, "    %s result = {0};\n", type);
     c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, %s, &xrl_state_spec, %s);\n",

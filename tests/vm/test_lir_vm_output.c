@@ -252,7 +252,10 @@ static void nested_root(void *data) {
     Nested *nested = data;
     nested->outcome = xr_rbc_execution_run(nested->execution);
     ++nested->after_inner;
-    if (nested->outer_panic) xrt_arithmetic_panic(421, 1);
+    if (nested->outer_panic) {
+        (void)xrt_fail_typed(xrt_exec_current(), 421, 1);
+        return;
+    }
     if (xrt_print_line(&(XrtPrintPiece){"555", 3}, 1, 1)) return;
     ++nested->after_outer;
 }

@@ -395,23 +395,14 @@ XRAY_API void xrt_native_scope_watch_result(XrtTaskScope *scope, uint32_t slot, 
     scope_watch(scope,slot,task);
 }
 
-typedef struct ScopeProbe {
-    XrtTaskHandle task;
-    XrtTaskResult *result;
-    uint32_t source;
-    bool ready;
-} ScopeProbe;
-
-static void scope_probe(void *context) {
-    ScopeProbe *probe = context;
-    probe->ready = xrt_native_task_await_probe(probe->task,probe->result,probe->source);
-}
-
 static XrtTaskHandle scope_await_observed(XrtTaskScope *scope, uint32_t slot, XrtTaskResult *result, uint32_t source) {
     XR_CHECK(scope && slot < XRT_SCOPE_CAPTURE_SLOTS && scope->observed[slot] && result,
         "await needs the scope's explicit observer");
-    ScopeProbe probe = {.task=scope->observed[slot],.result=result,.source=source};
-    return xrt_native_scope_guard(scope,scope_probe,&probe) && !probe.ready ? probe.task : 0;
+    if (scope->body_raised || scope->closed) return 0;
+    bool ready = false;
+    XrtTaskHandle task = scope->observed[slot];
+    XrtManagedStatus status = xrt_native_task_probe(task, true, &ready, result, source);
+    return xrt_native_scope_status(scope, status, source) && !ready ? task : 0;
 }
 
 XRAY_API XrtTaskHandle xrt_native_scope_await_unit(XrtTaskScope *scope, XrtTaskResult *result, uint32_t source) {

@@ -12,16 +12,17 @@
 static unsigned probes, allocations, frees, caller_spills, allocations_at_ready;
 static bool first_pending, second_ready;
 
-static bool probe_ready(XrtTaskHandle id, XrtTaskResult *out, uint32_t source) {
-    bool ready = xrt_native_task_try_ready(id, out, source);
-    if (probes == 0) first_pending = !ready;
-    if (probes == 1) { second_ready = ready; allocations_at_ready = allocations; }
+static XrtManagedStatus probe_ready(XrtTaskHandle id, bool cancellable, bool *ready, XrtTaskResult *out, uint32_t source) {
+    XrtManagedStatus status = xrt_native_task_probe(id, cancellable, ready, out, source);
+    if (status != XRT_MANAGED_OK) return status;
+    if (probes == 0) first_pending = !*ready;
+    if (probes == 1) { second_ready = *ready; allocations_at_ready = allocations; }
     ++probes;
-    return ready;
+    return status;
 }
-static void *probe_allocate(size_t size, uint32_t source) {
+static XrtManagedStatus probe_allocate(size_t size, void **empty) {
     ++allocations;
-    return xrt_native_task_frame_allocate(size, source);
+    return xrt_native_task_frame_allocate_checked(size, empty);
 }
 static XrtTaskStep probe_caller(XrtTaskStep step, size_t bytes, XrtTaskResume resume, XrtTaskFrameDrop drop,
     void **saved, uint32_t source) {
@@ -33,8 +34,8 @@ static void probe_free(void *frame) {
     xrt_native_task_frame_free(frame);
 }
 
-#define xrt_native_task_try_ready probe_ready
-#define xrt_native_task_frame_allocate probe_allocate
+#define xrt_native_task_probe probe_ready
+#define xrt_native_task_frame_allocate_checked probe_allocate
 #define xrt_native_task_frame_free probe_free
 #define xrt_native_task_spill_caller probe_caller
 #define main task_program_main

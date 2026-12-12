@@ -52,7 +52,8 @@ static void c_callable_move(LirC *c, uint32_t destination, uint32_t source, uint
     c_text(c,"      XrtPlacePublication publication = {xrl_fn_publish, &context};\n");
     c_format(c,"      XrtManagedStatus status = xrt_place_move_replace((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE},\n",to->first_owner);
     c_format(c,"          (XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, &publication);\n",from);
-    c_format(c,"      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(%" PRIu32 "));\n",source_id);
+    c_text(c, "      if (status != XRT_MANAGED_OK)");
+    c_managed_leave(c, "status", source_id);
 }
 static void c_callable_owned_constructor(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     const XrLirValueHome *home = &c->homes->values[v->result];
@@ -68,6 +69,10 @@ static void c_callable_owned_constructor(LirC *c, const XrLirInstructionView *v,
     if (v->operand_count) c_format(c,"&xrl_env_%" PRIu32,v->result); else c_text(c,"NULL");
     c_format(c,", .type=UINT32_C(%" PRIu32 ")};\n",home->environment_type);
     c_format(c,"      XrtFunction incoming = xrt_native_environment_create(&input, UINT32_C(%" PRIu32 "));\n",source);
+    c_text(c, "      if (!incoming.owner) {\n");
+    c->leave_edge = c_failure_status(c);
+    c_leave_pending(c, "          ");
+    c_text(c, "      }\n");
     /* The whole new value is in place before the replaced Env retires. */
     c_text(c,"      XrtManagedHeader *xrl_old = "); c_value(c,v->result); c_text(c,".owner;\n      ");
     c_value(c,v->result); c_text(c," = incoming;\n      xrt_managed_drop(xrl_old);\n    }\n");

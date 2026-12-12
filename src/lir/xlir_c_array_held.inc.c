@@ -179,7 +179,7 @@ static void c_held_runtime(LirC *c, uint32_t held, XrLirType element, const char
  * reloading the view, or marking its backing unique. */
 static void c_held_failure(LirC *c, const char *failure, uint32_t source, uint32_t status) {
     if (!status) {
-        c_format(c, " xrt_native_managed_failure(%s, UINT32_C(%" PRIu32 "));\n", failure, source);
+        c_managed_leave(c, failure, source);
         return;
     }
     c_format(c, " { v%" PRIu32 " = (uint8_t)xrt_fail_managed(%s, %s, UINT32_C(%" PRIu32

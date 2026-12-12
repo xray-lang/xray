@@ -211,8 +211,8 @@ def main():
             # without a failure edge still leaves on a set status.
             body = re.search(r'static int64_t xrl_f1(_s)?\((?:void|XrtExec \*xrl_exec)\) \{(.*?)\n\}', text, re.S)
             assert body
-            code = body.group(2).replace(
-                '\n    if (xrl_exec->status != XRT_STATUS_OK) xrt_exec_leave(xrl_exec);', '')
+            code = body.group(2)
+            assert "xrt_exec_leave" not in text
             assert code.count('xrl_f1' + (body.group(1) or '') + '(') == 1
             assert 'xray_lir_entry' not in code and 'xrt_' not in code
         result_type, expected_result = typed_results.get(name, ('int64_t', 'INT64_C(0)'))

@@ -184,7 +184,7 @@ XR_FUNC XrtManagedStatus xrt_listener_set_deadline(XrtManagedHeader *header, con
 }
 
 /* Observe cancellation without overriding a lexical cleanup mask. The
- * caller retires any unpublished owner before raising the captured cause. */
+ * caller retires any unpublished owner before publishing the captured cause. */
 static bool listener_cancelled(uint32_t source, XrtTaskResult *task) {
     const XrtHostExecutionControl *host = xrt_execution_host_control();
     return (xrt_sched_cancel_due(xrt_execution_tasks()) && xrt_native_task_take_cancel(source, task)) ||
@@ -244,8 +244,10 @@ XR_FUNC XrtManagedStatus xrt_listener_open(XrtBoundClass binding, XrtListenerOpt
     }
     xrt_managed_drop(owner);
     if (cancelled) {
-        if (cancellation.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(cancellation, source);
-        xrt_value_failure(XR_XIR_VALUE_CANCELLED, source);
+        if (cancellation.kind == XRT_TASK_CANCELLED)
+            (void)xrt_native_task_result_status(cancellation, source);
+        else
+            (void)xrt_fail_status(xrt_exec_current(), XR_XIR_VALUE_CANCELLED, source);
     }
     return status;
 }

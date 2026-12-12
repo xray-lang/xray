@@ -117,7 +117,7 @@ int xray_header_values(void) {
             '#ifdef __cplusplus\nextern "C" int xray_header_values(void);\n'
             '#else\nint xray_header_values(void);\n#endif\n'
             'const XrtSourceMap xrt_standalone_source_map = {NULL, 0, NULL, 0};\n'
-            'static void (*const leaf)(uint32_t, uint32_t) = xrt_arithmetic_panic;\n'
+            'static XrtStatus (*const leaf)(XrtExec *, uint32_t, uint32_t) = xrt_fail_arithmetic;\n'
             'static bool (*const text)(const XrtPrintPiece *, uint32_t, uint32_t) = xrt_print_line;\n'
             'static const XrtPrintPiece header = {"header", 6};\n'
             'static int64_t (*const realtime)(uint32_t) = xrt_clock_realtime_nanos;\n'
@@ -128,7 +128,7 @@ int xray_header_values(void) {
             ' if (a <= 0 || realtime(0) <= 0 || cpu(0) < 0 || monotonic(0) < a ||\n'
             ' offset(INT64_C(1700000000), 0) != offset(INT64_C(1700000000), 0)) return;\n'
             ' if (!xray_header_values()) return;\n'
-            ' text(&header, 1, 0); leaf(*(uint32_t *)context, 0); }\n'
+            ' text(&header, 1, 0); (void)leaf(xrt_exec_current(), *(uint32_t *)context, 0); }\n'
             'int main(void) { uint32_t code = 421;\n'
             'xrt_run_standalone(&xrt_standalone_source_map, invoke, &code, 0); return 77; }\n')
     records = []

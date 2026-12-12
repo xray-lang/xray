@@ -276,7 +276,7 @@ static void unpublished_cancel(void *context) {
     CHECK(xrt_host_directory_open(current_path, &token) == XR_OS_IO_CANCELLED);
     CHECK(token == -1 && live_handles == 1 && failed_handle);
     CHECK(directory_finalizers() == 1);
-    xrt_value_failure(XR_XIR_VALUE_CANCELLED, 0);
+    (void)xrt_fail_status(xrt_exec_current(), XR_XIR_VALUE_CANCELLED, 0);
 }
 
 static void close_cancel(void *context) {
@@ -288,7 +288,7 @@ static void close_cancel(void *context) {
     CHECK(!live_handles);
     CHECK(!directory_finalizers());
     invalid_token(token);
-    xrt_value_failure(XR_XIR_VALUE_CANCELLED, 0);
+    (void)xrt_fail_status(xrt_exec_current(), XR_XIR_VALUE_CANCELLED, 0);
 }
 
 static void cancel_before_close(void *context) {

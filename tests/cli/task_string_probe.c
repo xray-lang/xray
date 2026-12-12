@@ -17,12 +17,13 @@ static XrtManagedHeader *spilled;
 static unsigned allocations, frees, spills, restores, drops;
 static bool wrong_owner;
 
-static void *probe_allocate(size_t size, uint32_t source) {
-    void *frame = xrt_native_task_frame_allocate(size, source);
+static XrtManagedStatus probe_allocate(size_t size, void **empty) {
+    XrtManagedStatus status = xrt_native_task_frame_allocate_checked(size, empty);
+    if (status != XRT_MANAGED_OK) return status;
     ++allocations;
-    frame_base = (uintptr_t)frame;
+    frame_base = (uintptr_t)*empty;
     frame_size = size;
-    return frame;
+    return status;
 }
 static void probe_free(void *frame) {
     wrong_owner |= (uintptr_t)frame != frame_base;
@@ -55,7 +56,7 @@ static void probe_drop(XrtManagedHeader *owner) {
     xrt_managed_drop(owner);
 }
 
-#define xrt_native_task_frame_allocate probe_allocate
+#define xrt_native_task_frame_allocate_checked probe_allocate
 #define xrt_native_task_frame_free probe_free
 #define xrt_managed_home_take probe_home_take
 #define xrt_managed_drop probe_drop

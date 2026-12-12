@@ -207,8 +207,8 @@ static void native_error_root(void *context) {
     const NativeError *error = context;
     const uint8_t *metadata = (const uint8_t *)error->metadata->bytes;
     if (error->uncaught)
-        xrt_uncaught_error(error->image, metadata, error->metadata->length, &error->value, sizeof(error->value));
-    xrt_try_assert_panic(error->image, metadata, error->metadata->length, &error->value, sizeof(error->value), 1);
+        (void)xrt_fail_uncaught_error(xrt_exec_current(), error->image, metadata, error->metadata->length, &error->value, sizeof(error->value));
+    else (void)xrt_fail_try_assert(xrt_exec_current(), error->image, metadata, error->metadata->length, &error->value, sizeof(error->value), 1);
 }
 
 static void native_error_reenter(void *context) { ++*(unsigned *)context; }

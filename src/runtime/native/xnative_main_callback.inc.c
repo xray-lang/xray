@@ -35,7 +35,7 @@ static bool main_callback_running(const XrtScheduler *s) {
         !atomic_load_explicit(&m->entry.call_operation, memory_order_relaxed);
 }
 
-XRAY_API void xrt_main_reentrant_call(XrtSynchronousRoot foreign_call, void *context) {
+XRAY_API XrtStatus xrt_main_reentrant_call(XrtSynchronousRoot foreign_call, void *context) {
     XrtScheduler *s = xrt_execution_tasks();
     XR_CHECK(foreign_call && s && !main_host_callback && xrt_execution_root_driver(s),
         "a reentrant native call starts in the main execution domain");
@@ -43,14 +43,14 @@ XRAY_API void xrt_main_reentrant_call(XrtSynchronousRoot foreign_call, void *con
     const XrtMainForeignCall *outer = main_foreign_call;
     if (outer && outer->scheduler == s) {
         foreign_call(context);
-        return;
+        return XRT_STATUS_OK;
     }
     XrtMainFailure failure = {0};
     XrtMainForeignCall scope = {.scheduler=s, .failure=&failure};
     main_foreign_call = &scope;
     foreign_call(context);
     main_foreign_call = outer;
-    if (failure.pending) xrt_execution_rethrow_take(&failure.error);
+    return failure.pending ? xrt_fail_rethrow_take(xrt_exec_current(), &failure.error) : XRT_STATUS_OK;
 }
 
 /* An event from the installed loop, outside any drain, takes the entry's

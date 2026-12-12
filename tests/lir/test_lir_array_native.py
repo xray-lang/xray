@@ -144,6 +144,7 @@ static void probe(void *context) {{
     Probe *p = context;
     XrtArrayItem item = {{0}};
     xrt_native_array_get(p->array, {kind}, 0, &item, 0);
+    if (xrt_exec_current()->status != XRT_STATUS_OK) return;
     {observe}
     p->value += (int64_t)((const XrtArrayBacking *)p->array)->length;
 }}

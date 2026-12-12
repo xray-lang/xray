@@ -201,10 +201,6 @@ static XrtManagedStatus pump_spawn(XrtScheduler *scheduler, XrtManagedHeader *so
         NULL, empty);
 }
 
-static void stream_check(XrtManagedStatus status, uint32_t source) {
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-}
-
 XR_UNUSED static bool stream_sources_match(XrtManagedHeader *const *sources, uint32_t count, bool iterator) {
     for (uint32_t i = 0; i < count; ++i)
         if (iterator ? !xrt_native_iterator_matches(sources[i]) :
@@ -220,12 +216,12 @@ static XrtManagedHeader *stream_open(int64_t capacity,
     XRT_PROVEN(s && count && count <= XRT_STREAM_SOURCES && sources && stream_sources_match(sources, count, iterator),
         "a stream opens on its execution from one to the admitted number of sources of its kind");
     XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values, &s->billing);
-    stream_check(status, source);
     const XrtChannelTypes *types = NULL;
     XrtValuePlan *element = NULL;
-    stream_check(xrt_native_values_channel_i64(xrt_value_root_current(source), &types, &element), source);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_native_values_channel_i64(xrt_value_root_current(source), &types, &element);
     XrtChannelPair pair = {0};
-    stream_check(xrt_channel_new(types, element, capacity, source, &pair), source);
+    if (status == XRT_MANAGED_OK) status = xrt_channel_new(types, element, capacity, source, &pair);
     XrtTaskHandle handles[XRT_STREAM_SOURCES] = {0};
     uint32_t spawned = 0;
     while (status == XRT_MANAGED_OK && spawned < count) {
@@ -237,8 +233,11 @@ static XrtManagedHeader *stream_open(int64_t capacity,
     if (status == XRT_MANAGED_OK) status = xrt_channel_stream_adopt(pair.receiver, s, handles, count);
     else for (uint32_t i = 0; i < spawned; ++i) (void)xrt_sched_unwind_release(s, handles[i]);
     xrt_managed_drop(pair.sender);
-    if (status != XRT_MANAGED_OK) xrt_managed_drop(pair.receiver);
-    stream_check(status, source);
+    if (status != XRT_MANAGED_OK) {
+        xrt_managed_drop(pair.receiver);
+        (void)xrt_fail_managed(xrt_exec_current(), status, source);
+        return NULL;
+    }
     return pair.receiver;
 }
 

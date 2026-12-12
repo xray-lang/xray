@@ -26,7 +26,7 @@ typedef struct Probe {
     XrtManagedHeader *edge_header;
     int32_t edge_references;
     unsigned char payload_before[8192];
-    bool edge_failed, completed;
+    bool edge_failed, returned, completed;
 } Probe;
 static Probe probe;
 static void same_storage(XrtBillingStats before) {
@@ -186,7 +186,13 @@ typedef struct Observation { XrtValueRoot values; } Observation;
 static void observe(void *data) {
     (void)data;
     int64_t answer=0; xrl_invoke(&answer);
-    REQUIRE(answer==68 && !probe.depth && probe.enters==probe.leaves && probe.returns && probe.retain_calls);
+    REQUIRE(!probe.depth && probe.enters==probe.leaves);
+    probe.returned=true;
+    if (xrt_exec_current()->status != XRT_STATUS_OK) {
+        REQUIRE(xrt_exec_current()->status == XRT_STATUS_FATAL && probe.injected==1);
+        return;
+    }
+    REQUIRE(answer==68 && probe.returns && probe.retain_calls);
     probe.completed=true;
 }
 int main(void) {
@@ -203,7 +209,7 @@ int main(void) {
         REQUIRE(xrt_native_values_prepare(&observation.values,&probe.billing)==XRT_MANAGED_OK);
         REQUIRE(xrt_billing_owner_retain(probe.billing));
         XrtExecutionStatus status=xrt_run_embedded_owned(locations,&failure,observe,&observation,&observation.values);
-        REQUIRE(xrt_value_root_empty(&observation.values));
+        REQUIRE(probe.returned && xrt_value_root_empty(&observation.values));
         xrt_billing_owner_fail_after(probe.billing,SIZE_MAX);
         XrtBillingStats final=xrt_billing_owner_stats(probe.billing);
         /* The observer still owns the billing handle. Its actual control

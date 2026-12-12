@@ -788,7 +788,9 @@ static void scalar_edge_structure(const char *text,XrLirModule *module,XrLirFunc
         snprintf(marker,sizeof(marker),"XrtManagedStatus edge_status = xrl_edge_%" PRIu32 "_%" PRIu32 "_%" PRIu32
             "(xrl_frame, xrl_payload, %s",function.id,blocks[e],edges[e],mixed?"&scalar_publication":"NULL");
         const char *call=strstr(cursor,marker); CHECK(call);
-        const char *failure=strstr(call,"if (edge_status != XRT_MANAGED_OK) xrt_native_managed_failure(edge_status, 0);\n");
+        const char *failure=strstr(call,"if (edge_status != XRT_MANAGED_OK) { (void)xrt_fail_managed(");
+        CHECK(failure && (strstr(failure, "xrl_exec, edge_status, 0);\n        goto xrl_pending;\n    }\n") ||
+            strstr(failure, "xrt_exec_current(), edge_status, 0);\n        goto xrl_pending;\n    }\n")));
         CHECK(failure);
         snprintf(marker,sizeof(marker),"    goto bb%" PRIu32 ";\n",targets[e]);
         const char *jump=strstr(failure,marker); CHECK(jump);
@@ -1086,6 +1088,7 @@ static void array_vm_result(void *context) {
         result->element == XR_LIR_U8 ? XRT_BACKING_ARRAY_U8 :
         result->element == XR_LIR_U64 ? XRT_BACKING_ARRAY_U64 : XRT_BACKING_ARRAY_I64;
     xrt_native_array_get(result->array, kind, 0, &item, 0);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
     result->value = (int64_t)((const XrtArrayBacking *)result->array)->length;
     if (result->string) result->value += (int64_t)item.value.string->runes;
     else if (result->element == XR_LIR_U8) result->value += item.value.u8;

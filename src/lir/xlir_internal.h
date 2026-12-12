@@ -653,7 +653,8 @@ static inline bool xr_lir_channel_blocking_status(XrLirOp op) {
 static inline bool xr_lir_external_query_status(XrLirExternKind kind) {
     return (kind >= XR_LIR_EXTERN_CLOCK_REALTIME && kind <= XR_LIR_EXTERN_UTC_OFFSET_AT) ||
         kind == XR_LIR_EXTERN_OS_TOTAL_MEMORY || kind == XR_LIR_EXTERN_OS_FREE_MEMORY ||
-        kind == XR_LIR_EXTERN_OS_PPID || kind == XR_LIR_EXTERN_OS_UPTIME;
+        kind == XR_LIR_EXTERN_OS_PPID || kind == XR_LIR_EXTERN_OS_UPTIME ||
+        kind == XR_LIR_EXTERN_RUNTIME_LIVE_BYTES || kind == XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS;
 }
 static inline bool xr_lir_internal_class_edit_status(XrLirOp op) {
     return op == XR_LIR_CLASS_SCALAR_WRITE || op == XR_LIR_CLASS_REFERENCE_CLEAR ||
@@ -679,6 +680,7 @@ static inline bool xr_lir_internal_status_point(XrLirOp op) {
     case XR_LIR_NET_SOCKET_FD: case XR_LIR_NET_CONN_CLOSE: case XR_LIR_NET_LISTENER_CLOSE:
     case XR_LIR_NET_UDP_PEER_HOST: case XR_LIR_NET_UDP_PEER_PORT:
     case XR_LIR_NET_UDP_BIND: case XR_LIR_NET_UDP_MULTICAST_BIND:
+    case XR_LIR_NET_TLS_SERVER_CONTEXT: case XR_LIR_NET_TLS_PROTOCOL:
     case XR_LIR_NET_TCP_READ_OWNED: case XR_LIR_NET_STREAM_READ_OWNED: case XR_LIR_NET_TLS_READ_OWNED:
     case XR_LIR_NET_RESOLVE: case XR_LIR_NET_READ_INTO: case XR_LIR_NET_UDP_SEND:
     case XR_LIR_NET_CONNECT: case XR_LIR_NET_ACCEPT: case XR_LIR_NET_LISTEN: case XR_LIR_NET_WRITE:
@@ -691,6 +693,7 @@ static inline bool xr_lir_internal_status_point(XrLirOp op) {
     case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_CONTEXT_SPREAD:
     case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
     case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
+    case XR_LIR_CHANNEL_PRODUCE:
     case XR_LIR_CHANNEL_NEW: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV:
     case XR_LIR_ASSERT_CONDITION: case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_MAP:
     case XR_LIR_PARALLEL_MAP_INTO: case XR_LIR_PARALLEL_REDUCE: case XR_LIR_PARALLEL_PLAN_LIMIT:

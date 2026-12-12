@@ -197,7 +197,10 @@ def _f64_cases(args, root, results):
                     text = generated.read_text(encoding='ascii')
                     assert 'double' in text and 'memcpy' in text and 'binary64 precision' in text and _FP_ERROR in text
                     if output:
-                        assert '*(double *)context = xrl_f1();' in text and 'xrt_run_standalone(' in text
+                        assert ('double xrl_result = xrl_f1();\n'
+                                '    if (xrt_exec_current()->status == XRT_STATUS_OK) '
+                                '*(double *)context = xrl_result;') in text
+                        assert 'xrt_run_standalone(' in text
                     else:
                         assert 'xrt_' not in text and 'xray_native_runtime.h' not in text
                     (work / 'carrier.h').write_text('typedef double Scalar;\ntypedef Scalar (*Carrier)(Scalar);\n'

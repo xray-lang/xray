@@ -147,20 +147,13 @@ XRAY_API XrtModuleStatus xrt_module_reference_access(const XrtModuleRef *, XrtMo
 /* After worker borrows have drained, clear pending construction in reverse
  * order, then successful publications in reverse publication order. It
  * allocates nothing and is valid after root String draining, normal return,
- * failure, cancellation or longjmp. */
+ * failure or cancellation. */
 XRAY_API void xrt_module_state_clear(XrtModuleState *);
-XRAY_API void xrt_module_require(XrtModuleStatus, uint32_t source_id);
-/* The status form of xrt_module_require: zero for success; otherwise records
- * the failure on the running execution and returns its status. */
+/* Zero on success. Otherwise record the pending failure on the execution. */
 XRAY_API uint8_t xrt_module_status(XrtModuleStatus, uint32_t source_id);
-#ifdef __cplusplus
-[[noreturn]] XRAY_API void xrt_module_uninitialized(uint32_t source_id);
-#else
-_Noreturn XRAY_API void xrt_module_uninitialized(uint32_t source_id);
-#endif
 
 typedef void (*XrtSynchronousStateRoot)(void *context, XrtModuleState *state);
-/* This entry owns setup and teardown outside its existing recovery jump.
+/* This entry owns setup and teardown around the synchronous callback.
  * Both setup failures and guest failures retire all owners before reporting.
  * The callback synchronously borrows state; retaining a capability is invalid. */
 XRAY_API void xrt_run_standalone_state(const XrtSourceMap *, XrtSynchronousStateRoot,

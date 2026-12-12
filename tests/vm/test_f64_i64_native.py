@@ -84,12 +84,13 @@ static uint64_t to_float(int64_t input){
              ' return xrt_i64_to_f64(input);\n}\n')
     text += 'static int64_t to_integer(uint64_t input){\n'
     text += (' double value;memcpy(&value,&input,8);return fraction_get()(value);\n}\n' if generated else
-             ' int64_t result; XrtExec *exec=xrt_exec_current();\n if(xrt_f64_to_i64(exec,input,1,&result)!=XRT_STATUS_OK)xrt_exec_leave(exec);\n return result;\n}\n')
+             ' int64_t result; XrtExec *exec=xrt_exec_current();\n if(xrt_f64_to_i64(exec,input,1,&result)!=XRT_STATUS_OK)return 0;\n return result;\n}\n')
     text += r'''
 static void on_exit(void){fputs("EXIT_CALLBACK",stderr);}
 static void failed(void *data){
  uint64_t *bits=(uint64_t *)data;const XrtPrintPiece before={"before",6};xrt_print_line(&before,1,0);
- (void)to_integer(*bits);fputs("AFTER_CONVERSION",stderr);
+ (void)to_integer(*bits);if(xrt_exec_current()->status!=XRT_STATUS_OK)return;
+ fputs("AFTER_CONVERSION",stderr);
 }
 int main(int argc,char **argv){
 #ifdef CONVERSION_RANGE_INDEX

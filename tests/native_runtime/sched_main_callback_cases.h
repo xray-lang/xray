@@ -63,13 +63,20 @@ static void main_widget_handler(void *context) {
         XrtManagedHeader *message = NULL;
         CHECK(xrt_managed_slot_take(owned,1,&message) == XRT_MANAGED_OK);
         probe->panic_message = message;
-        xrt_message_panic_take(&message,445,1);
+        (void)xrt_fail_message_take(xrt_exec_current(), &message,445,1);
+        return;
     }
     if (call->event->value == 7) {
-        xrt_main_reentrant_call(fake_widget_emit_nested,probe);
+        XrtStatus status = xrt_main_reentrant_call(fake_widget_emit_nested,probe);
+        if (probe->hosted) {
+            CHECK(status == XRT_STATUS_PANIC);
+            return;
+        }
+        CHECK(status == XRT_STATUS_OK);
         probe->reentrant_returned = true;
         CHECK(probe->nested_returned);
-        xrt_arithmetic_panic(422,1);
+        (void)xrt_fail_typed(xrt_exec_current(), 422,1);
+        return;
     }
     call->result = call->event->value + 1;
 }
@@ -110,8 +117,7 @@ static void fake_widget_run_nested(void *context) {
 }
 
 static void fake_widget_run_reentrant(void *context) {
-    xrt_main_reentrant_call(fake_widget_run_nested,context);
-    CHECK(false);
+    CHECK(xrt_main_reentrant_call(fake_widget_run_nested,context) == XRT_STATUS_PANIC);
 }
 
 static void main_callback_reentrant(void *unused) {
@@ -171,8 +177,7 @@ static void fake_widget_loop(MainCallbackProbe *probe) {
 
 static void main_callback_uninstall(void *unused) {
     (void)unused;
-    xrt_main_uninstall();
-    CHECK(false);
+    CHECK(xrt_main_uninstall() == XRT_STATUS_PANIC);
 }
 
 static void main_callback_hosted(void *unused) {
@@ -211,7 +216,7 @@ static void main_callback_hosted_guest(void *unused) {
     main_host_probe_install(&loop);
     main_host_probe_posts(&loop,1);
     CHECK(!xrt_main_drain(UINT64_MAX) && !loop.quits);
-    xrt_main_uninstall();
+    CHECK(xrt_main_uninstall() == XRT_STATUS_OK);
     CHECK(xrt_native_task_await(task,1).value == 42);
     xrt_native_task_release(task,1);
     main_host_probe_destroy(&loop);

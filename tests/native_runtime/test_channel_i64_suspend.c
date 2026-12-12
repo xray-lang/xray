@@ -304,10 +304,6 @@ static XrtTaskStep send_pair_value(void *context) {
     CHECK(xrt_native_channel_i64_try_send(pair->endpoint, pair->scalar, 1) == 0);
     return (XrtTaskStep){.result={.value=pair->scalar}};
 }
-static void spawn_pair(void *context) {
-    PairSpawn *attempt = context;
-    attempt->child = xrt_native_task_spawn_endpoint_i64(send_pair_value, &attempt->borrowed, 1);
-}
 static void worker_argument_cases(Fixture *f) {
     new_pair(f, 1);
     XrtBillingOwner *owner = f->scheduler->billing;
@@ -316,9 +312,11 @@ static void worker_argument_cases(Fixture *f) {
     for (size_t n = 0; n < 8 && !attempt.child; ++n) {
         XrtExecutionFailure failure = {0};
         xrt_billing_owner_fail_after(owner, n);
-        bool submitted = xrt_execution_task_guard(spawn_pair, &attempt, &failure);
+        attempt.child = xrt_native_task_spawn_endpoint_i64_status(send_pair_value, &attempt.borrowed, 1);
         xrt_billing_owner_fail_after(owner, SIZE_MAX);
-        if (!submitted) {
+        if (!attempt.child) {
+            CHECK(xrt_exec_current()->status == XRT_STATUS_FATAL);
+            xrt_exec_take(xrt_exec_current(), &failure);
             CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
             xrt_execution_failure_drop(&failure);
             check_usage(owner, before);
@@ -352,10 +350,6 @@ static XrtTaskStep run_mixed(void *context) {
     CHECK(xrt_native_channel_i64_try_recv(a[3].as.endpoint,&value,1) == 0 && value == INT64_MAX);
     return (XrtTaskStep){.result={.value=value}};
 }
-static void spawn_mixed(void *context) {
-    MixedSpawn *attempt = context;
-    attempt->child = xrt_native_task_spawn_arguments(run_mixed,attempt->arguments,5,1,NULL,0);
-}
 static void mixed_worker_arguments(Fixture *f) {
     new_pair(f,2);
     MixedSpawn attempt = {.arguments={
@@ -369,9 +363,11 @@ static void mixed_worker_arguments(Fixture *f) {
     XrtExecutionFailure failure = {0};
     for (size_t n = 0; n < 8 && !attempt.child; ++n) {
         xrt_billing_owner_fail_after(billing,n);
-        bool accepted = xrt_execution_task_guard(spawn_mixed,&attempt,&failure);
+        attempt.child = xrt_native_task_spawn_arguments_status(run_mixed,attempt.arguments,5,1,NULL,0);
         xrt_billing_owner_fail_after(billing,SIZE_MAX);
-        if (!accepted) {
+        if (!attempt.child) {
+            CHECK(xrt_exec_current()->status == XRT_STATUS_FATAL);
+            xrt_exec_take(xrt_exec_current(), &failure);
             CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
             xrt_execution_failure_drop(&failure);
             CHECK(xr_signed_rc_read(&f->pair.sender->references) == 1);

@@ -26,8 +26,10 @@ static XrtTaskStep save_call(XrtTaskStep step, XrtTaskResume resume,
     return step;
 }
 static XrtTaskStep wait_leaf(XrtNativeTaskWorker worker) {
-    Frame *frame = xrt_native_task_frame_allocate(sizeof(*frame), 1);
-    frame->child = xrt_native_task_spawn(worker, NULL, 0, 1,NULL,0);
+    void *storage = NULL;
+    CHECK(xrt_native_task_frame_allocate_checked(sizeof(Frame), &storage) == XRT_MANAGED_OK);
+    Frame *frame = storage;
+    frame->child = xrt_native_task_spawn_status(worker, NULL, 0, 1,NULL,0);
     return (XrtTaskStep){.wait_for=frame->child, .frame=frame, .drop_frame=release_frame, .resume=resumed};
 }
 static XrtTaskResult leaf_value(const int64_t *args, uint32_t count) {
@@ -43,7 +45,8 @@ static XrtTaskStep enter_inner_call(void *memory, XrtTaskResult input) {
 static XrtTaskStep throw_on_resume(void *memory, XrtTaskResult input) {
     CallerFrame *frame = memory;
     CHECK(input.kind == XRT_TASK_VALUE && (*frame->resumes)++ == 0);
-    xrt_arithmetic_panic(420, 1);
+    (void)xrt_fail_typed(xrt_exec_current(), 420, 1);
+    return (XrtTaskStep){.failed=true};
 }
 typedef struct NestedCalls {
     unsigned resumes, released;
@@ -140,7 +143,10 @@ static XrtTaskStep reserved_call_start(void *context) {
     CHECK(xrt_sched_frames_held(s) && !probe->saved);
     ++probe->starts;
     if (probe->mode == CALL_READY) return (XrtTaskStep){.result={.value=11}};
-    if (probe->mode == CALL_PANIC) xrt_arithmetic_panic(421, 1);
+    if (probe->mode == CALL_PANIC) {
+        (void)xrt_fail_typed(xrt_exec_current(), 421, 1);
+        return (XrtTaskStep){.failed=true};
+    }
     XrtTaskStep next = wait_leaf(probe->mode == CALL_CANCEL ? cancelled : leaf_value);
     if (probe->mode == CALL_NESTED)
         next = save_call(next, return_through_caller, 0, &probe->resumes, &probe->released);
@@ -236,7 +242,9 @@ static XrtTaskStep staged_timer_finish(void *context, XrtTaskResult dependency) 
 
 static XrtTaskStep staged_timer_start(void *context) {
     StagedCall *probe = context;
-    StagedTimer *timer = xrt_native_task_frame_allocate(sizeof(*timer), 1);
+    void *storage = NULL;
+    CHECK(xrt_native_task_frame_allocate_checked(sizeof(StagedTimer), &storage) == XRT_MANAGED_OK);
+    StagedTimer *timer = storage;
     timer->releases = &probe->leaf_releases;
     xrt_native_sleep_begin(probe->panic || probe->refuse ? 3600000 : 1, &timer->wait, 1);
     CHECK(timer->wait.ready);
@@ -254,12 +262,18 @@ static void stage_pending_call(void *context) {
     CallerFrame *frame = saved;
     frame->resumes = &probe->resumes;
     frame->released = &probe->releases;
-    if (probe->panic) xrt_arithmetic_panic(422, 1);
+    if (probe->panic) {
+        (void)xrt_fail_typed(xrt_exec_current(), 422, 1);
+        return;
+    }
     if (probe->refuse) {
         XrtScheduler *scheduler = xrt_execution_tasks();
         xrt_billing_owner_fail_after(scheduler->billing, 0);
-        (void)xrt_native_task_frame_allocate(sizeof(CallerFrame), 1);
-        CHECK(0);
+        void *storage = NULL;
+        XrtManagedStatus status = xrt_native_task_frame_allocate_checked(sizeof(CallerFrame), &storage);
+        CHECK(status == XRT_MANAGED_OOM && !storage);
+        CHECK(xrt_fail_managed(xrt_exec_current(), status, 1) == XRT_STATUS_FATAL);
+        return;
     }
     xrt_native_task_publish_step(&step);
     probe->ready = step;

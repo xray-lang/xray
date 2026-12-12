@@ -104,7 +104,7 @@ def main() -> None:
         assert emitted_wrapper[0] == 0 and not emitted_wrapper[2], emitted_wrapper
         wrapper_c = checked_wrapper.read_text(encoding="utf-8")
         assert wrapper_c.count("xrt_native_pipe_call_checked(") == 1
-        assert wrapper_c.count("xrt_native_pipe_call_failure(") == 1
+        assert wrapper_c.count("xrt_fail_pipe_call(") == 1
         assert wrapper_c.count("xrt_native_pipe_open(") == 1
         checked_read = work / "pipe-read-source.c"
         emitted_read = run([binary, "build", "-c", fixtures / "capture_read_defer.xr", "-o", checked_read],
@@ -119,7 +119,7 @@ def main() -> None:
         assert emitted_spawn[0] == 0 and not emitted_spawn[2], emitted_spawn
         spawn_c = checked_spawn.read_text(encoding="utf-8")
         assert spawn_c.count("xrt_native_pipe_call_checked(") == 3
-        assert spawn_c.count("xrt_native_pipe_call_failure(") == 6
+        assert spawn_c.count("xrt_fail_pipe_call(") == 6
         assert spawn_c.count("xrt_native_exec_pipe_cleanup_close(") == 6
         assert spawn_c.count("xrt_native_exec_shell_spawn(") == 1
         assert spawn_c.count("xrt_native_process_spawn(") == 1
@@ -133,7 +133,7 @@ def main() -> None:
         result_c = checked_result.read_text(encoding="utf-8")
         assert result_c.count("xrt_native_capture_class_create_checked(") == 1
         assert result_c.count("xrt_native_exec_pipe_cleanup_close(") == 2
-        assert result_c.count("xrt_native_pipe_call_failure(") == 1
+        assert result_c.count("xrt_fail_pipe_call(") == 1
         generated = work / "pipe-source.c"
         emitted = run([binary, "build", "-c", fixtures / "roundtrip.xr", "-o", generated], work, "source")
         assert emitted[0] == 0 and not emitted[2]

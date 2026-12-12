@@ -28,7 +28,7 @@ static void drop_channel_worker_arguments(void *context) {
     xrt_managed_metadata_free(box->billing, box, sizeof(*box));
 }
 
-XRAY_API XrtTaskHandle xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStart worker,
+XRAY_API XrtTaskHandle xrt_native_task_spawn_endpoint_i64_status(XrtNativeTaskOwnedStart worker,
     const XrtTaskEndpointI64Args *borrowed, uint32_t site) {
     uint32_t source = site & ~XRT_TASK_SITE_MARKS;
     XRT_PROVEN(worker && borrowed && (xrt_channel_endpoint_matches(borrowed->endpoint, XRT_VALUE_RECEIVER_I64) ||
@@ -40,10 +40,14 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStar
     void *storage = NULL;
     if (status == XRT_MANAGED_OK)
         status = xrt_managed_metadata_allocate(scheduler->billing, sizeof(ChannelWorkerArguments), &storage);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (status != XRT_MANAGED_OK) {
+        (void)xrt_fail_managed(xrt_exec_current(), status, source);
+        return 0;
+    }
     if (!xrt_managed_retain(borrowed->endpoint)) {
         xrt_managed_metadata_free(scheduler->billing, storage, sizeof(ChannelWorkerArguments));
-        xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
+        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
+        return 0;
     }
     ChannelWorkerArguments *box = storage;
     *box = (ChannelWorkerArguments){.arguments=*borrowed, .billing=scheduler->billing};
@@ -51,10 +55,11 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStar
         status = xrt_managed_publish(scheduler->billing, box->arguments.endpoint);
         if (status != XRT_MANAGED_OK) {
             drop_channel_worker_arguments(box);
-            xrt_native_managed_failure(status, source);
+            (void)xrt_fail_managed(xrt_exec_current(), status, source);
+            return 0;
         }
     }
-    return xrt_native_task_spawn_owned(worker, box, drop_channel_worker_arguments, site,NULL,0);
+    return xrt_native_task_spawn_owned_status(worker, box, drop_channel_worker_arguments, site,NULL,0);
 }
 
 /* The owner of a worker's tagged arguments, which follow it. */
@@ -310,26 +315,6 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_atomic_arguments_status(XrtNativeTa
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main_arguments_status(XrtNativeTaskOwnedStart worker,
     const XrtTaskArgument *arguments, uint32_t count, uint32_t source, const char *name, uint32_t name_length) {
     return spawn_arguments_entry(worker,arguments,count,source,name,name_length,ARGUMENT_MAIN,NULL);
-}
-
-/* The raising forms leave with a failed spawn's status. */
-static XrtTaskHandle spawn_arguments_leave(XrtTaskHandle task) {
-    xrt_exec_bridge(xrt_exec_current());
-    return task;
-}
-XRAY_API XrtTaskHandle xrt_native_task_spawn_arguments(XrtNativeTaskOwnedStart worker,
-    const XrtTaskArgument *arguments, uint32_t count, uint32_t source, const char *name, uint32_t name_length) {
-    return spawn_arguments_leave(xrt_native_task_spawn_arguments_status(worker,arguments,count,source,name,name_length));
-}
-XRAY_API XrtTaskHandle xrt_native_task_spawn_atomic_arguments(XrtNativeTaskOwnedStart worker,
-    const XrtTaskArgument *arguments, uint32_t count, uint32_t source, const char *name, uint32_t name_length) {
-    return spawn_arguments_leave(xrt_native_task_spawn_atomic_arguments_status(worker,arguments,count,source,name,
-        name_length));
-}
-XRAY_API XrtTaskHandle xrt_native_task_spawn_main_arguments(XrtNativeTaskOwnedStart worker,
-    const XrtTaskArgument *arguments, uint32_t count, uint32_t source, const char *name, uint32_t name_length) {
-    return spawn_arguments_leave(xrt_native_task_spawn_main_arguments_status(worker,arguments,count,source,name,
-        name_length));
 }
 
 XRAY_API void xrt_native_channel_i64_wait_drop(XrtChannelI64Wait *wait) {

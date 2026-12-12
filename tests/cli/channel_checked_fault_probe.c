@@ -92,14 +92,15 @@ static bool observe_print(const XrtPrintPiece *pieces, uint32_t count, uint32_t 
     ++cleanups;
     return xrt_print_line(pieces, count, source);
 }
-static _Noreturn void observe_raise(XrtManagedStatus status, uint32_t source) {
+static XrtStatus observe_failure(XrtExec *exec, XrtManagedStatus status, uint32_t source) {
+    CHECK(exec == xrt_exec_current());
     CHECK(injected && cleanups == 1 && !failures && source && source <= xrt_standalone_source_map.count);
     CHECK(status == (fault_site == PROJECTION ? XRT_MANAGED_REFCOUNT : XRT_MANAGED_OOM));
     CHECK(xrt_standalone_source_map.locations[source - 1].line == 3);
     ++failures;
     fputs("failure observed\n", stdout);
     fflush(stdout);
-    xrt_native_managed_failure(status, source);
+    return xrt_fail_managed(exec, status, source);
 }
 
 #define xrt_native_managed_root_checked mark_checked_frame
@@ -107,7 +108,7 @@ static _Noreturn void observe_raise(XrtManagedStatus status, uint32_t source) {
 #define xrt_native_channel_new_checked observe_construct
 #define xrt_inline_value_replace observe_projection
 #define xrt_print_line observe_print
-#define xrt_native_managed_failure observe_raise
+#define xrt_fail_managed observe_failure
 #define main task_program_main
 #include "task_program.inc"
 #undef main

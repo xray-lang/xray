@@ -87,9 +87,12 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
     if (status)
         c_format(c, ".tag;\n    if (!xrl_tag) { v%" PRIu32 " = (uint8_t)xrt_fail_null_unwrap(xrt_exec_current(), UINT32_C(%"
             PRIu32 ")); goto xrl_unwrap_failed%" PRIu32 "; }\n", status, source, status);
-    else
+    else {
         c_format(c, ".tag;\n    if (!xrl_tag) { volatile uint8_t xrl_rejected = xrl_tag;\n"
-            "        if (!xrl_rejected) xrt_null_unwrap(UINT32_C(%" PRIu32 "));\n    }\n", source);
+            "        if (!xrl_rejected) { (void)xrt_fail_null_unwrap(%s, UINT32_C(%" PRIu32 "));\n", c_exec(c), source);
+        c_leave_pending(c, "            ");
+        c_text(c, "        }\n    }\n");
+    }
     if (v->type != XR_LIR_UNIT) {
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
         if (home && home->value_home) {

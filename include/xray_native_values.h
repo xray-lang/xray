@@ -81,11 +81,7 @@ _Noreturn XRAY_API void xrt_native_managed_failure(XrtManagedStatus, uint32_t so
 static inline uint64_t xrt_native_managed_call_status(XrtManagedStatus status, uint32_t source) {
     return status == XRT_MANAGED_OK ? 0 : ((uint64_t)source << 32) | (uint32_t)status;
 }
-#ifdef __cplusplus
-[[noreturn]] XRAY_API void xrt_native_managed_call_failure(uint64_t, uint32_t call_site);
-#else
-_Noreturn XRAY_API void xrt_native_managed_call_failure(uint64_t, uint32_t call_site);
-#endif
+XRAY_API XrtStatus xrt_fail_managed_call(XrtExec *, uint64_t, uint32_t call_site);
 /* Generated callers supply an exact type id from their own receiving image.
  * The constructor row is complete and borrowed until the call returns. A
  * field read is a synchronous borrow under the caller's live class owner. */
@@ -320,7 +316,7 @@ XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_cleanup_poll_checked
  * retired any unreturned name before publishing a close or poll failure. */
 XRAY_API void xrt_native_host_directory_cleanup_fail(XrtNativeDirectoryStatus primary,
     XrtNativeDirectoryStatus secondary);
-XRAY_API void xrt_native_managed_failure_with_directory(XrtManagedStatus, uint32_t source_id,
+XRAY_API XrtStatus xrt_fail_managed_with_directory(XrtExec *, XrtManagedStatus, uint32_t source_id,
     XrtNativeDirectoryStatus close);
 /* String producers return one new complete owner that the caller stores. A
  * failure records the original status and source id on the execution and

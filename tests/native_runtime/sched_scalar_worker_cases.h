@@ -43,8 +43,8 @@ static void scalar_handoff(void *unused) {
     int64_t zero=0,one=1;
     for (unsigned round=0;round<8;++round) {
         atomic_store(&scalar_arrivals,0);
-        XrtTaskHandle a=xrt_native_task_spawn_scalar(scalar_meet,&zero,1,1,NULL,0);
-        XrtTaskHandle b=xrt_native_task_spawn_scalar(scalar_meet,&one,1,1,NULL,0);
+        XrtTaskHandle a=xrt_native_task_spawn_scalar_status(scalar_meet,&zero,1,1,NULL,0);
+        XrtTaskHandle b=xrt_native_task_spawn_scalar_status(scalar_meet,&one,1,1,NULL,0);
         if (round&1) CHECK(xrt_sched_release(s,a)==XRT_MANAGED_OK);
         XrtTaskResult result={0};
         CHECK(xrt_sched_await(s,b,&result)==XRT_MANAGED_OK && result.value==31);
@@ -59,14 +59,14 @@ static void scalar_handoff(void *unused) {
     /* No runner claims a between its spawn and its cancellation: the other
      * runner is held, and this thread runs no task meanwhile. */
     atomic_store(&scalar_hold_state,0u);
-    XrtTaskHandle hold=xrt_native_task_spawn_scalar(scalar_hold_runner,&zero,1,1,NULL,0);
+    XrtTaskHandle hold=xrt_native_task_spawn_scalar_status(scalar_hold_runner,&zero,1,1,NULL,0);
     while (atomic_load(&scalar_hold_state)!=1u) xr_thread_yield();
     xrt_sched_lock(s);
-    XrtTaskHandle a=xrt_native_task_spawn_scalar(scalar_constant,&zero,1,1,NULL,0);
+    XrtTaskHandle a=xrt_native_task_spawn_scalar_status(scalar_constant,&zero,1,1,NULL,0);
     CHECK(xrt_sched_cancel(s,a,1)==XRT_MANAGED_OK);
     xrt_sched_unlock(s);
     atomic_store(&scalar_hold_state,2u);
-    XrtTaskHandle b=xrt_native_task_spawn_scalar(scalar_constant,&one,1,1,NULL,0);
+    XrtTaskHandle b=xrt_native_task_spawn_scalar_status(scalar_constant,&one,1,1,NULL,0);
     XrtTaskResult result={0};
     CHECK(xrt_sched_await(s,a,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_CANCELLED);
     CHECK(xrt_sched_await(s,b,&result)==XRT_MANAGED_OK && result.value==1);
@@ -142,8 +142,8 @@ static void scalar_cancel_inflight(void *detach) {
     atomic_store(&scalar_started,false);
     atomic_store(&scalar_continue,false);
     atomic_store(&scalar_returned,false);
-    XrtTaskHandle held=xrt_native_task_spawn_scalar(scalar_hold,&argument,1,1,NULL,0);
-    XrtTaskHandle fast=xrt_native_task_spawn(scalar_observe_start,&argument,1,1,NULL,0);
+    XrtTaskHandle held=xrt_native_task_spawn_scalar_status(scalar_hold,&argument,1,1,NULL,0);
+    XrtTaskHandle fast=xrt_native_task_spawn_status(scalar_observe_start,&argument,1,1,NULL,0);
     XrtTaskResult result={0};
     CHECK(xrt_sched_await(s,fast,&result)==XRT_MANAGED_OK && result.value==17);
     bool ready=true;
@@ -181,7 +181,7 @@ static void scalar_handoff_group(void *context) {
         atomic_store(&scalar_lane_bits,0);
         for (unsigned i=0;i<lanes;++i) {
             int64_t args[2]={(int64_t)i,(int64_t)lanes};
-            ids[i]=xrt_native_task_spawn_scalar(scalar_meet_group,args,2,1,NULL,0);
+            ids[i]=xrt_native_task_spawn_scalar_status(scalar_meet_group,args,2,1,NULL,0);
         }
         for (unsigned i=0;i<lanes;++i) {
             XrtTaskResult result={0};
@@ -208,7 +208,7 @@ static void scalar_cancel_published(void *unused) {
     /* Holding the scheduler lock keeps every runner from claiming the task
      * between its publication and its cancellation. */
     xrt_sched_lock(s);
-    XrtTaskHandle pending=xrt_native_task_spawn_scalar(scalar_must_be_revoked,&number,1,1,NULL,0);
+    XrtTaskHandle pending=xrt_native_task_spawn_scalar_status(scalar_must_be_revoked,&number,1,1,NULL,0);
     CHECK(xrt_sched_cancel(s,pending,1)==XRT_MANAGED_OK);
     xrt_sched_unlock(s);
     XrtTaskResult result={0};

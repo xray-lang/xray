@@ -342,10 +342,10 @@ XRAY_API uint64_t xrt_native_exec_pipe_open_checked(int64_t *read_token, int64_t
     return xrt_native_pipe_call_checked(exec_pipe_open, &open, source) ? 0 : 1;
 }
 
-XRAY_API void xrt_native_exec_pipe_cleanup_close(int64_t read_token, int64_t write_token, uint32_t source) {
+XRAY_API XrtStatus xrt_native_exec_pipe_cleanup_close(int64_t read_token, int64_t write_token, uint32_t source) {
     bool closed = false;
     XrOsIoStatus failure = exec_pipe_close(read_token, write_token, source, &closed);
-    if (failure != XR_OS_IO_OK) xrt_execution_pipe_cleanup_failure(xrt_host_io_failure(failure), source);
+    return failure == XR_OS_IO_OK ? XRT_STATUS_OK : xrt_execution_pipe_cleanup_failure(xrt_host_io_failure(failure), source);
 }
 
 static void pipe_transfer_release(void *context) {
@@ -647,7 +647,14 @@ static void pipe_read_finish_turn(void *context) {
     const bool present = made != NULL;
     if (status == XRT_MANAGED_OK && present)
         status = xrt_managed_slot_adopt(places.temporary.frame, places.temporary.slot, &made);
-    if (status == XRT_MANAGED_OK) status = xrt_host_nullable_publish(&places, present);
+    if (status == XRT_MANAGED_OK) {
+        status = xrt_host_nullable_publish(&places, present);
+        /* A failed move leaves the prior destination intact and the
+         * adopted Array in the caller's scratch slot. */
+        if (status != XRT_MANAGED_OK && present)
+            XR_CHECK(xrt_managed_slot_drop(places.temporary.frame, places.temporary.slot) == XRT_MANAGED_OK,
+                "a rejected Pipe read retires its staged Array");
+    }
     if (status != XRT_MANAGED_OK) {
         xrt_managed_drop(made);
         (void)xrt_fail_managed(xrt_exec_current(), status, read->source);

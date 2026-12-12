@@ -43,8 +43,10 @@ static void text_equal(const XrtManagedHeader *value, const char *expected) {
 static void retire_text(XrtManagedHeader **owner) {
     XrtManagedHeader *value=*owner; *owner=NULL; xrt_managed_drop(value);
 }
-static void text_require(XrtManagedStatus status) {
-    if(status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,0);
+static bool text_ok(XrtManagedStatus status) {
+    if (status == XRT_MANAGED_OK) return true;
+    (void)xrt_fail_managed(xrt_exec_current(), status, 0);
+    return false;
 }
 typedef struct NativeText {
     unsigned index;
@@ -55,14 +57,15 @@ typedef struct NativeText {
 static void native_text(void *data) {
     NativeText *context=data;
     XrtManagedRoot *root=xrt_native_managed_root(0); XrtManagedFrame *frame=NULL;
-    text_require(xrt_managed_frame_enter(root,1,&frame));
+    if (!root || !text_ok(xrt_managed_frame_enter(root,1,&frame))) return;
     const XrtBackingTypes *types=NULL;
-    text_require(xrt_native_values_backings(&context->strings,&types));
-    text_require(SLOT_INTO(frame, 0, xrt_string_backing_f64_create(types,witnesses[context->index].bits, &slot_out)));
-    XrtManagedHeader *value=NULL; text_require(xrt_managed_slot_borrow(frame,0,&value));
+    if (!text_ok(xrt_native_values_backings(&context->strings,&types))) return;
+    if (!text_ok(SLOT_INTO(frame, 0, xrt_string_backing_f64_create(types,witnesses[context->index].bits, &slot_out)))) return;
+    XrtManagedHeader *value=NULL;
+    if (!text_ok(xrt_managed_slot_borrow(frame,0,&value))) return;
     text_equal(value,witnesses[context->index].text);
-    if(context->take) text_require(xrt_managed_slot_take(frame,0,&context->escaped));
-    text_require(xrt_managed_frame_leave(root,frame));
+    if (context->take && !text_ok(xrt_managed_slot_take(frame,0,&context->escaped))) return;
+    (void)text_ok(xrt_managed_frame_leave(root,frame));
 }
 static XrLirModule *text_module(XrLirType parameter, XrLirType result, unsigned arity,
     XrLirFunction *function,XrLirStatus *rejected) {

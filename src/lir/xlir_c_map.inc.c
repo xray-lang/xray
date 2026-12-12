@@ -106,7 +106,7 @@ static void c_collection_pending(LirC *c) {
         c->state_jumped = true;
         c_format(c, "    if ((v%" PRIu32 " = (uint8_t)%s->status) != 0) goto xrl_state_failed%" PRIu32 ";\n",
             c->state_status, c_exec(c), c->state_status);
-    } else if (!c->view.fast) c_status_leave(c, "    ");
+    } else c_status_leave(c, "    ");
 }
 /* A missing key is E0431 only if the lookup itself succeeded. */
 static void c_map_missing(LirC *c, uint32_t source) {

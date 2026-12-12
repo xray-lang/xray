@@ -7,23 +7,25 @@ typedef struct MapLiteralCall {
 } MapLiteralCall;
 static void map_literal_root(void *context) {
     MapLiteralCall *call = context;
-    XrtManagedRoot *root = test_root(); XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root, 4, &frame));
-    slot_keep(frame, 0, xrt_native_string_create(call->mode == 3 ? call->key : "x", call->mode == 3 ? sizeof(call->key) : 1, 1));
-    slot_keep(frame, 1, xrt_native_string_create("y", 1, 1));
+    XrtManagedRoot *root = test_root();
+    if (!root) return;
+    XrtManagedFrame *frame = NULL;
+    if (!managed_ok(xrt_managed_frame_enter(root, 4, &frame))) return;
+    if (!slot_text(frame, 0, call->mode == 3 ? call->key : "x", call->mode == 3 ? sizeof(call->key) : 1)) return;
+    if (!slot_text(frame, 1, "y", 1)) return;
     XrtManagedHeader *x = NULL, *y = NULL, *spread = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, 0, &x));
-    managed_require(xrt_managed_slot_borrow(frame, 1, &y));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &x))) return;
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &y))) return;
     XrtStringBacking *keys[] = {(XrtStringBacking *)x, (XrtStringBacking *)y};
     int64_t values[] = {8, 9}; XrtMapInput map = {keys, values, 2};
     XrtManagedHeader *created = xrt_native_map_create(&map, 1);
     if (!created) {
         CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
-        managed_require(xrt_managed_frame_leave(root, frame));
+        if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
         return;
     }
     slot_keep(frame, 2, created);
-    managed_require(xrt_managed_slot_borrow(frame, 2, &spread));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 2, &spread))) return;
     XrtMapLiteralOrigin origins[] = {{0, 10, 3}, {0, 11, 7}, {0, 12, 9}};
     XrtMapLiteralInput inputs[] = {{{.key=(const XrtStringBacking *)x}, 1},
         {{.key=(const XrtStringBacking *)y}, 2}, {{.key=(const XrtStringBacking *)x}, 3}};
@@ -37,12 +39,12 @@ static void map_literal_root(void *context) {
     XrtManagedHeader *literal_owner = xrt_native_map_literal_create(&literal, inputs, 1);
     if (!literal_owner) {
         CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
-        managed_require(xrt_managed_frame_leave(root, frame));
+        if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
         return;
     }
     slot_keep(frame, 3, literal_owner);
     XrtManagedHeader *result = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, 3, &result));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 3, &result))) return;
     int64_t value = 0;
     CHECK(((const XrtMapBacking *)result)->length == 2 &&
         xrt_native_map_get(result, (const XrtStringBacking *)x, &value, 1) && value == (call->mode == 1 ? 8 : 1));
@@ -53,7 +55,7 @@ static void map_literal_root(void *context) {
         XrtManagedHeader *projection = xrt_native_map_project(result, XRT_MAP_KEYS, 1);
         if (!projection) {
             CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
-            managed_require(xrt_managed_frame_leave(root, frame));
+            if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
             return;
         }
         xrt_managed_drop(projection);
@@ -63,18 +65,18 @@ static void map_literal_root(void *context) {
         bool removed = true;
         xrt_native_map_update_place(place, &update, &removed, 1);
         const XrtManagedHeader *current = NULL;
-        managed_require(xrt_place_borrow(place,&current));
+        if (!managed_ok(xrt_place_borrow(place,&current))) return;
         CHECK(xrt_map_lookup_i64(result, update.key, &value) && value == 1);
         if (xrt_exec_current()->status != XRT_STATUS_OK) {
             CHECK(removed && current == result);
             xrt_managed_drop(result);
-            managed_require(xrt_managed_frame_leave(root, frame));
+            if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
             return;
         }
         CHECK(!removed && current != result && xrt_map_lookup_i64(current, update.key, &value) && value == 9);
         xrt_managed_drop(result);
     }
-    managed_require(xrt_managed_frame_leave(root, frame)); call->completed = true;
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return; call->completed = true;
 }
 static size_t map_literal_expected(const MapLiteralCall *call, char *bytes) {
     if (call->mode != 3) {

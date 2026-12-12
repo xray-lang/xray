@@ -16,7 +16,10 @@ static XrtTaskStep scope_cleanup_done(void *memory, XrtTaskResult result) {
     ScopeWorker *worker = memory;
     CHECK(result.kind == XRT_TASK_VALUE && result.value == 19);
     ++worker->cleanups;
-    if (worker->panic) xrt_arithmetic_panic(420,1);
+    if (worker->panic) {
+        (void)xrt_fail_typed(xrt_exec_current(), 420,1);
+        return (XrtTaskStep){.failed=true};
+    }
     return (XrtTaskStep){.result={.kind=XRT_TASK_CANCELLED,.source_id=1}};
 }
 
@@ -60,7 +63,8 @@ static XrtTaskStep scope_raise_after_cancel(void *memory, XrtTaskResult input) {
     ++worker->resumes;
     uint32_t code = 420 + worker->resumes;
     if (!*worker->first_panic) *worker->first_panic = code;
-    xrt_arithmetic_panic(code,1);
+    (void)xrt_fail_typed(xrt_exec_current(), code,1);
+    return (XrtTaskStep){.failed=true};
 }
 static XrtTaskStep scope_wait_to_raise(void *memory, uint32_t id, const int64_t *args, uint32_t count) {
     ScopeWorker *worker = memory;
@@ -179,7 +183,7 @@ static void scope_open_oom(XrtScheduler *scheduler) {
 
 static void pipe_body_failure(void *context) {
     (void)context;
-    xrt_value_failure(XR_XIR_VALUE_OOM, 1);
+    CHECK(xrt_fail_status(xrt_exec_current(), XR_XIR_VALUE_OOM, 1) == XRT_STATUS_FATAL);
 }
 
 static void scope_pending_pipe_failure(void *context) {
@@ -215,11 +219,11 @@ static void scope_pending_pipe_failure(void *context) {
     CHECK(!xrt_sched_cancel_masked(scheduler));
     CHECK(!scheduler->scopes && !xrt_sched_live(scheduler));
     for (unsigned pipe = 0; pipe < 2; ++pipe) {
-        xrt_native_exec_pipe_cleanup_close(reader[pipe], writer[pipe], 2);
+        CHECK(xrt_native_exec_pipe_cleanup_close(reader[pipe], writer[pipe], 2) == XRT_STATUS_OK);
         CHECK(!xrt_native_exec_pipe_close(reader[pipe], writer[pipe], 2));
     }
-    if (fail_close) xrt_execution_pipe_cleanup_failure(XR_XIR_VALUE_IO, 2);
-    xrt_native_pipe_call_failure(1);
+    if (fail_close) CHECK(xrt_execution_pipe_cleanup_failure(XR_XIR_VALUE_IO, 2) == XRT_STATUS_FATAL);
+    else CHECK(xrt_fail_pipe_call(1) == XRT_STATUS_FATAL);
 }
 
 static void scope_pipe_pending_checks(void) {
@@ -334,7 +338,7 @@ static void scope_kernel(void *context) {
     member = 0;
     CHECK(xrt_sched_spawn_owned(s,start_argument,&adopted,drop_argument,0,1,NULL,0,scope,&member) == XRT_MANAGED_OK);
     xrt_native_task_release(member,1);
-    XrtTaskHandle outside = xrt_native_task_spawn_owned(start_argument,&independent,drop_argument,1,NULL,0);
+    XrtTaskHandle outside = xrt_native_task_spawn_owned_status(start_argument,&independent,drop_argument,1,NULL,0);
     xrt_native_scope_drop(scope);
     CHECK(!adopted.started && !adopted.released);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);

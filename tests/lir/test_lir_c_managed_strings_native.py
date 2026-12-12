@@ -25,6 +25,7 @@ def run(argv, work, success=True):
 
 RECOVERY = r'''
 #include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_values.h"
 #include "xray_native_values.h"
 #include <stdlib.h>
 #include <stdio.h>
@@ -44,9 +45,21 @@ static XrtManagedHeader *watched_concat(XrtExec *exec, const XrtManagedHeader *l
 #undef xrt_native_string_create
 #undef xrt_native_string_concat_create
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); abort(); } } while (0)
-typedef struct Run { int64_t result; unsigned after; } Run;
+typedef struct Run { int64_t result; unsigned returned, after; } Run;
 static void execute(void *context) {
-    Run *run = context; xrl_invoke(&run->result); ++run->after;
+    Run *run = context;
+    XrtExecutionFrameBoundary before = xrt_execution_frame_boundary(xrt_value_root_active());
+    run->result = INT64_C(7919);
+    xrl_invoke(&run->result);
+    /* Every callee has explicitly retired its own Frame, even on failure.
+     * No host unwind or execution drain should be needed to reach here. */
+    CHECK(xrt_execution_frame_boundary(xrt_value_root_active()).frame == before.frame);
+    ++run->returned;
+    if (xrt_exec_current()->status != XRT_STATUS_OK) {
+        CHECK(run->result == INT64_C(7919));
+        return;
+    }
+    ++run->after;
 }
 int main(void) {
     XrtLocationOwner *locations = NULL;
@@ -56,9 +69,9 @@ int main(void) {
     unsigned failures = 0, late_failures = 0, successes = 0;
     (void)&watched_create; (void)&watched_concat;
     for (uint64_t limit = 1; limit <= UINT64_C(65536); limit *= 2) {
-        owner.byte_limit = limit; call.after = 0; constructions = 0;
+        owner.byte_limit = limit; call.returned = call.after = 0; constructions = 0;
         XrtExecutionStatus status = xrt_run_embedded_owned(locations, &failure, execute, &call, &owner);
-        CHECK(xrt_value_root_empty(&owner) && owner.byte_limit == limit);
+        CHECK(call.returned == 1 && xrt_value_root_empty(&owner) && owner.byte_limit == limit);
         if (status == XRT_EXECUTION_FAILURE) {
             CHECK(!call.after);
             if (failure.kind == XRT_FAILURE_VALUE) {
@@ -68,10 +81,10 @@ int main(void) {
         } else CHECK(!PANIC && status == XRT_EXECUTION_COMPLETED && call.after == 1 && ++successes);
     }
     CHECK(failures && (PANIC || (late_failures && successes)));
-    owner.byte_limit = 0; call.after = 0;
+    owner.byte_limit = 0; call.returned = call.after = 0;
     CHECK(xrt_run_embedded_owned(locations, &failure, execute, &call, &owner) ==
         (PANIC ? XRT_EXECUTION_FAILURE : XRT_EXECUTION_COMPLETED));
-    CHECK(xrt_value_root_empty(&owner) && call.after == (PANIC ? 0u : 1u));
+    CHECK(call.returned == 1 && xrt_value_root_empty(&owner) && call.after == (PANIC ? 0u : 1u));
     if (PANIC) CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
     xrt_locations_release(locations); return 0;
 }
@@ -100,11 +113,19 @@ STATE_RECOVERY = r'''
 #include <stdlib.h>
 #include "GENERATED"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); abort(); } } while (0)
-typedef struct StateRun { XrtModuleState *state; int64_t result; unsigned after; } StateRun;
+typedef struct StateRun { XrtModuleState *state; int64_t result; unsigned returned, after; } StateRun;
 static volatile unsigned scalar_mode = SCALAR_MODE, panic_mode = PANIC_MODE;
 static void execute(void *context) {
     StateRun *call = context;
+    XrtExecutionFrameBoundary before = xrt_execution_frame_boundary(xrt_value_root_active());
+    call->result = INT64_C(7919);
     xrl_invoke(&call->result, call->state);
+    CHECK(xrt_execution_frame_boundary(xrt_value_root_active()).frame == before.frame);
+    ++call->returned;
+    if (xrt_exec_current()->status != XRT_STATUS_OK) {
+        CHECK(call->result == INT64_C(7919));
+        return;
+    }
     if (scalar_mode) CHECK(xrt_native_values_prepared(xrt_value_root_active()));
     ++call->after;
 }
@@ -127,7 +148,7 @@ int main(void) {
             xrt_native_values_use_state(&owner, call.state, xrl_state_spec.values);
             if (mode) xrt_billing_owner_fail_after(billing, point);
             XrtExecutionStatus result = xrt_run_embedded_owned(locations, &failure, execute, &call, &owner);
-            CHECK(xrt_value_root_empty(&owner));
+            CHECK(call.returned == 1 && xrt_value_root_empty(&owner));
             if (result == XRT_EXECUTION_FAILURE) {
                 CHECK(!call.after);
                 if (failure.kind == XRT_FAILURE_VALUE) {
@@ -284,10 +305,19 @@ def main():
         ('format', 'print("n=${42}")\n', b'n=42\n'),
         ('array', 'var xs=Array<i64>(2,0)\nprint(len(xs))\n', b'2\n'),
         ('cell', 'fn work(){var text="local"\nprint(len(text))}\nwork()\n', b'5\n'),
+        ('frame-join', 'fn choose(n:i64)->i64{\nif(n>0){var value="left"\nvalue += "!"\nprint(value)}\n'
+                       'var after="right"\nprint(after)\nreturn len(after)}\nprint(choose(0))\nprint(choose(1))\n',
+                       b'right\n5\nleft!\nright\n5\n'),
     ]:
         source, generated = root / (name + '.xr'), root / (name + '-generated.c')
         source.write_text(text, encoding='utf-8')
         run([args.driver.resolve(), source, generated], root)
+        if name == 'frame-join':
+            # Only the positive arm has a frame at the join. The second
+            # guard must survive even though the first arm was emitted first.
+            emitted = generated.read_text(encoding='utf-8')
+            assert emitted.count('if (!xrl_frame) {') == 2
+            assert emitted.index('if (p0 >') < emitted.index('if (!xrl_frame) {')
         normal = compile_run(name, '#include ' + json.dumps(generated.as_posix()) +
                              '\nint main(void) { (void)xray_lir_entry(); return 0; }\n')
         assert (normal.stdout, normal.stderr) == (expected, b'')

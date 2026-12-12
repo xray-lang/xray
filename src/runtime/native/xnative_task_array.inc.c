@@ -219,13 +219,6 @@ XRAY_API XrtManagedStatus xrt_native_task_array_create_checked(
     if (status != XRT_MANAGED_OK) xrt_managed_abort(&pending);
     return status;
 }
-XRAY_API XrtManagedHeader *xrt_native_task_array_create(
-    XrtValueKind kind, const XrtTaskHandle *items, size_t count, uint32_t source) {
-    XrtManagedHeader *made=NULL;
-    XrtManagedStatus status=xrt_native_task_array_create_checked(kind,items,count,&made);
-    if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
-    return made;
-}
 XRAY_API XrtManagedStatus xrt_native_task_array_aggregate_checked(XrtValueKind kind, bool first,
     const XrtTaskHandle *items, size_t count, uint32_t source, XrtTaskHandle *empty) {
     XRT_PROVEN(empty && !*empty && xrt_value_kind_is_task_array(kind) && (!count || items) &&
@@ -301,10 +294,6 @@ XRAY_API XrtManagedStatus xrt_native_task_array_push_checked(XrtPlace binding, X
     xrt_place_update_end(&update);
     return status;
 }
-XRAY_API void xrt_native_task_array_push(XrtPlace binding, XrtTaskHandle item, uint32_t source) {
-    XrtManagedStatus status=xrt_native_task_array_push_checked(binding,item);
-    if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
-}
 XRAY_API XrtManagedStatus xrt_native_task_array_get_checked(const XrtManagedHeader *owner, int64_t index,
     XrtTaskHandle *empty) {
     XRT_PROVEN(empty && !*empty, "a task Array read fills an empty output");
@@ -316,12 +305,6 @@ XRAY_API XrtManagedStatus xrt_native_task_array_get_checked(const XrtManagedHead
     XrtManagedStatus status=xrt_sched_retain(s,id);
     if (status==XRT_MANAGED_OK) *empty=id;
     return status;
-}
-XRAY_API XrtTaskHandle xrt_native_task_array_get(const XrtManagedHeader *owner, int64_t index, uint32_t source) {
-    XrtTaskHandle id=0;
-    XrtManagedStatus status=xrt_native_task_array_get_checked(owner,index,&id);
-    if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
-    return id;
 }
 XRAY_API int64_t xrt_native_task_array_length(const XrtManagedHeader *owner, uint32_t source) {
     const XrtArrayBacking *array=task_array_backing(xrt_execution_tasks(),owner);

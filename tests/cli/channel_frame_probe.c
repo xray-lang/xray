@@ -36,9 +36,9 @@ static XrtChannelI64Result observed_resume(XrtChannelI64Wait *wait, XrtTaskResul
     ++finishes;
     return xrt_native_channel_i64_resume_status(wait, dependency, root, parked, homes, source);
 }
-static void *observed_frame(size_t size, uint32_t source) {
+static XrtManagedStatus observed_frame(size_t size, void **empty) {
     ++ordinary_frames;
-    return xrt_native_task_frame_allocate(size, source);
+    return xrt_native_task_frame_allocate_checked(size, empty);
 }
 
 #define xrt_native_channel_i64_send_begin_status observed_send
@@ -46,7 +46,7 @@ static void *observed_frame(size_t size, uint32_t source) {
 #define xrt_native_channel_i64_spill observed_spill
 #define xrt_native_channel_i64_finish_status observed_finish
 #define xrt_native_channel_i64_resume_status observed_resume
-#define xrt_native_task_frame_allocate observed_frame
+#define xrt_native_task_frame_allocate_checked observed_frame
 #define main channel_program_main
 #include "task_program.inc"
 #undef main

@@ -202,8 +202,8 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
                 xr_lir_invoke_record_union(c->request->module, c_value_type(c, v->operands[0]))) {
                 c_text(c, "    if (");
                 c_value(c, v->operands[0]);
-                c_format(c, ".tag != UINT%u_C(%zu)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, UINT32_C(%" PRIu32 "));\n",
-                    (unsigned)(spec->sum.tag_size * 8), variant, source);
+                c_format(c, ".tag != UINT%u_C(%zu))", (unsigned)(spec->sum.tag_size * 8), variant);
+                c_managed_leave(c, "XRT_MANAGED_ARGUMENT", source);
             }
             if (v->op == XR_LIR_SUM_TAKE) { c_sum_take(c, v, variant); return; }
             c_format(c, "    v%" PRIu32 " = ", v->result);

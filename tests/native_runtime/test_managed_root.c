@@ -671,8 +671,10 @@ typedef struct ExecutionValues {
     size_t after;
 } ExecutionValues;
 
-static void fixed_require(XrtManagedStatus status) {
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 1);
+static bool fixed_ok(XrtManagedStatus status) {
+    if (status == XRT_MANAGED_OK) return true;
+    (void)xrt_fail_managed(xrt_exec_current(), status, 1);
+    return false;
 }
 
 static void fixed_execution_root(void *context) {
@@ -683,10 +685,12 @@ static void fixed_execution_root(void *context) {
     CHECK(root == xrt_native_managed_root(1) && call->owner->managed);
     CHECK(root != call->outer_root);
     XrtManagedFrame *parent = NULL, *child = NULL;
-    fixed_require(xrt_managed_frame_enter(root, 3, &parent));
+    if (!fixed_ok(xrt_managed_frame_enter(root, 3, &parent))) return;
     XrtManagedHeader *value = make_value(call->fixture, 70);
     OK(xrt_managed_slot_adopt(parent, 0, &value)); CHECK(!value);
-    slot_keep(parent, 1, xrt_native_string_create("fixed\0text", 10, 1));
+    XrtManagedHeader *original = xrt_native_string_create("fixed\0text", 10, 1);
+    if (!original) return;
+    slot_keep(parent, 1, original);
     XrtManagedHeader *header = NULL;
     OK(xrt_managed_slot_borrow(parent, 1, &header));
     const XrtStringBacking *text = (const XrtStringBacking *)header;
@@ -710,21 +714,25 @@ static void fixed_execution_root(void *context) {
         CHECK(xrt_native_managed_root(1) == root);
     }
     if (call->fail) {
-        fixed_require(xrt_managed_frame_enter(root, 1, &child));
+        if (!fixed_ok(xrt_managed_frame_enter(root, 1, &child))) return;
         XrtManagedHeader *child_value = make_value(call->fixture, 71), *parent_owner = NULL;
         OK(xrt_managed_slot_borrow(parent, 0, &parent_owner));
         CHECK(xrt_managed_retain(parent_owner)); ((Payload *)child_value)->child = parent_owner;
         OK(xrt_managed_slot_adopt(child, 0, &child_value));
         static const unsigned char invalid[] = {0xff};
-        slot_keep(parent, 1, xrt_native_string_create((const char *)invalid, sizeof(invalid), 1));
-        CHECK(false);
+        XrtManagedHeader *rejected = xrt_native_string_create((const char *)invalid, sizeof(invalid), 1);
+        CHECK(!rejected && exec->status == XRT_STATUS_PANIC);
+        XrtManagedHeader *previous = NULL;
+        OK(xrt_managed_slot_borrow(parent, 1, &previous));
+        CHECK(previous == header);
+        return;
     }
     ++call->after;
 }
 
 static void explicit_managed_failure(void *context) {
     XrtManagedStatus *status = context;
-    xrt_native_managed_failure(*status, 1);
+    (void)xrt_fail_managed(xrt_exec_current(), *status, 1);
 }
 
 static void fixed_scalar_root(void *context) {

@@ -489,7 +489,9 @@ static void timeout_contract(void *context) {
     bool fresh_dropped = false;
     OK(xrt_sched_spawn(s,timeout_start_queued_value,clock,0,NULL,0,&task));
     OK(xrt_sched_retain(s,task));
-    TimeoutStartFrame *frame = xrt_native_task_frame_allocate(sizeof(*frame),1);
+    void *storage = NULL;
+    CHECK(xrt_native_task_frame_allocate_checked(sizeof(TimeoutStartFrame), &storage) == XRT_MANAGED_OK);
+    TimeoutStartFrame *frame = storage;
     *frame = (TimeoutStartFrame){.input=task,.dropped=&fresh_dropped};
     XrtExecutionFailure failed_start = {0};
     xrt_billing_owner_fail_after(s->billing,0);

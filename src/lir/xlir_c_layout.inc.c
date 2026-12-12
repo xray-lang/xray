@@ -29,7 +29,10 @@ static uint32_t *c_block_layout(LirC *c) {
     uint32_t *order = storage, *stack = order + n, *next = stack + n, *seen = next + n;
     uint32_t count = 0, depth = 0;
     stack[depth++] = c->view.entry - 1;
-    seen[c->view.entry - 1] = 1;
+    /* Record the unique reachable predecessor while visiting each edge.
+     * Use the block's own ID for the entry and joins. These aren't earlier
+     * predecessors, so they cannot pass on a frame fact in emission order. */
+    seen[c->view.entry - 1] = c->view.entry;
     while (depth) {
         uint32_t b = stack[depth - 1];
         XrLirBlock block;
@@ -40,7 +43,8 @@ static uint32_t *c_block_layout(LirC *c) {
         xr_lir_instruction_view(m, block, view.instruction_count - 1, &term);
         if (next[b] < term.edge_count) {
             uint32_t target = term.edges[term.edge_count - 1 - next[b]++].target - 1;
-            if (!seen[target]) { seen[target] = 1; stack[depth++] = target; }
+            if (!seen[target]) { seen[target] = block.id; stack[depth++] = target; }
+            else seen[target] = target + 1;
             continue;
         }
         --depth;

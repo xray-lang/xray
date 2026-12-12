@@ -115,8 +115,8 @@ typedef struct XrtHostLoop {
  * from any thread, quit requests that the loop return on the main thread.
  * Both callbacks return normally and do not reenter the adapter. Uninstall
  * delivers any pending execution failure after the driver strand is restored. */
-XRAY_API void xrt_main_install(const XrtHostLoop *loop);
-XRAY_API void xrt_main_uninstall(void);
+XRAY_API XrtStatus xrt_main_install(const XrtHostLoop *loop);
+XRAY_API XrtStatus xrt_main_uninstall(void);
 /* A turn completes a step that has started, even at a zero budget. Returns
  * whether another turn is needed. Calls off the installed owner do no work. */
 XRAY_API bool xrt_main_drain(uint64_t budget_ns);
@@ -124,7 +124,7 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns);
 /* Enter a C call declared reentrant by its binding. The outermost call
  * delivers a pending main-domain failure after C returns. The C thunk and
  * its context stay live until the call returns normally. */
-XRAY_API void xrt_main_reentrant_call(XrtSynchronousRoot foreign_call, void *context);
+XRAY_API XrtStatus xrt_main_reentrant_call(XrtSynchronousRoot foreign_call, void *context);
 /* Run a synchronous main-domain callback under a reentrant C call or a host
  * loop. The thunk borrows context only through this call. False asks the
  * thunk to return its binding's default result. A thread contract violation
@@ -283,10 +283,11 @@ XRAY_API uint64_t xrt_native_pipe_open_checked(int64_t *read_token, int64_t *wri
     bool *opened, uint32_t source_id);
 XRAY_API void xrt_native_pipe_open_failure(uint64_t failure);
 /* The generated wrapper receives its exact caller-owned result through
- * context. After a false return the verified synchronous cleanup runs before
- * the caller consumes its failure witness. */
+ * context. On false, propagate an already pending status immediately.
+ * Otherwise run the verified synchronous cleanup before consuming the
+ * caller's failure witness. */
 XRAY_API bool xrt_native_pipe_call_checked(XrtSynchronousRoot wrapper, void *context, uint32_t source_id);
-XRT_NORETURN XRAY_API void xrt_native_pipe_call_failure(uint64_t witness);
+XRAY_API XrtStatus xrt_fail_pipe_call(uint64_t witness);
 XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source_id);
 XRAY_API int64_t xrt_native_exec_shell_spawn(const struct XrtManagedHeader *command, int64_t stdout_token,
     int64_t stderr_token, uint32_t source_id);
@@ -306,8 +307,8 @@ XRAY_API uint64_t xrt_native_exec_pipe_open_checked(int64_t *read_token, int64_t
 /* Only verified scalar capture callbacks use this pair of entries. The first
  * close failure replaces a normal exit. A second failure ends the unwind
  * with both diagnostics. Finish runs after the enclosing callbacks. */
-XRAY_API void xrt_native_exec_pipe_cleanup_close(int64_t read_token, int64_t write_token, uint32_t source_id);
-XRAY_API void xrt_native_exec_pipe_cleanup_finish(void);
+XRAY_API XrtStatus xrt_native_exec_pipe_cleanup_close(int64_t read_token, int64_t write_token, uint32_t source_id);
+XRAY_API XrtStatus xrt_native_exec_pipe_cleanup_finish(void);
 
 // End the active synchronous execution with division (420) or modulo (421)
 // by zero, or numeric conversion out of range (422). The source id must be zero
@@ -318,7 +319,7 @@ XRAY_API void xrt_native_exec_pipe_cleanup_finish(void);
 /* Transitional: leaves generated code whose caller cannot yet test the
  * status. The context already holds the failure; its landing pad takes it. */
 XRT_NORETURN XRAY_API void xrt_exec_leave(XrtExec *exec);
-XRT_NORETURN XRAY_API void xrt_arithmetic_panic(uint32_t code, uint32_t source_id);
+XRAY_API XrtStatus xrt_fail_arithmetic(XrtExec *exec, uint32_t code, uint32_t source_id);
 XRAY_API XrtStatus xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_t source_id, uint64_t *out);
 XRAY_API XrtStatus xrt_native_rune_validate(XrtExec *exec, uint64_t value, uint32_t source_id);
 XRAY_API XrtStatus xrt_native_rune_is_whitespace(XrtExec *exec, uint64_t value, uint32_t source_id, bool *out);

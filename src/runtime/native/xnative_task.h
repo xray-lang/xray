@@ -473,6 +473,8 @@ XR_FUNC const XrtTaskResult *xrt_task_failure_snapshot_borrow(const XrtManagedHe
 XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *, uint32_t optional, XrtValueKind *success_kind);
 XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *, XrtTaskHandle, const XrtValueImage *,
     uint32_t optional, const XrtValuePlan *, void *destination);
+/* A drive can return a scheduler fault or leave a failure on a bound
+ * execution. Only success in both publishes the borrowed result. */
 XR_FUNC XrtManagedStatus xrt_sched_await(XrtScheduler *, XrtTaskHandle, XrtTaskResult *output);
 /* Drives a program root's step to its end, as xrt_native_task_drive_step
  * does for a compiled root. native_frames: the frames the step leaves on the

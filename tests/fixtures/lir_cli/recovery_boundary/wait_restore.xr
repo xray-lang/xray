@@ -1,0 +1,37 @@
+import sys
+import time
+
+const once = sys.OsOnce()
+const entered = Atomic<bool>(false)
+const waiting = Atomic<bool>(false)
+const done = Atomic<bool>(false)
+
+fn holder() {
+    once.call(() => {
+        entered.store(true, Ordering.Release)
+        while (!done.load(Ordering.Acquire)) { Task.yieldNow() }
+    })
+}
+fn waiter(label: string, sleep: bool) {
+    const text = label + "!"
+    defer { print(text) }
+    waiting.store(true, Ordering.Release)
+    if (sleep) { time.sleep(86400000) }
+    else { once.call(() => { print("unexpected") }) }
+}
+fn trial(label: string, sleep: bool) {
+    waiting.store(false, Ordering.Release)
+    var t = go(main) waiter(label, sleep)
+    while (!waiting.load(Ordering.Acquire)) { Task.yieldNow() }
+    t.cancel()
+    print(t.awaitResult().ordinal)
+}
+
+try {
+    const owner = go(main) holder()
+    while (!entered.load(Ordering.Acquire)) { Task.yieldNow() }
+    trial("once", false)
+    trial("sleep", true)
+    done.store(true, Ordering.Release)
+    await owner
+} catch panic { print("unexpected") }

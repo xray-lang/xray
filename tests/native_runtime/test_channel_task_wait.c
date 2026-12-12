@@ -61,7 +61,9 @@ static XrtTaskStep worker(void *context, uint32_t id, const int64_t *args, uint3
     XrtScheduler *scheduler = xrt_execution_tasks();
     if (id == 1) {
         CHECK(x->stage == 0);
-        ReceiveFrame *frame = xrt_native_task_frame_allocate(sizeof(*frame), 1);
+        void *storage = NULL;
+        CHECK(xrt_native_task_frame_allocate_checked(sizeof(ReceiveFrame), &storage) == XRT_MANAGED_OK);
+        ReceiveFrame *frame = storage;
         frame->exchange = x;
         XrtTaskHandle ready;
         if (x->select) {

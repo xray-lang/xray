@@ -30,7 +30,7 @@ static XrtManagedStatus xr_rbc_state_caches(XrtModuleLayout *layout, XrtModuleSt
 static XR_AINLINE XrtModuleAccess *rbc_published_slot(XrtModuleAccess *accesses,
     XrtModuleState *state, uint32_t slot, uint32_t source) {
     XrtModuleAccess *access = &accesses[(size_t)slot * 2 + 1];
-    if (!access->reference) xrt_module_require(xrt_module_access(state, slot, access), source);
+    if (!access->reference && xrt_module_status(xrt_module_access(state, slot, access), source)) return NULL;
     return access;
 }
 
@@ -102,6 +102,7 @@ static XR_AINLINE XrRbcStatus xr_rbc_state_access(const XrRbcFunction *function,
     if (op == XR_RBC_STATE_REFERENCE) {
         XrRbcStateAccess row = function->state_accesses[word >> 16];
         XrtModuleAccess *published = rbc_published_slot(accesses, registers[row.state].state, row.slot, source);
+        if (!published) return rbc_failure_pending;
         registers[a].state_ref = published;
         if (*pc < function->code_count) {
             uint32_t next = function->code[*pc];
@@ -146,6 +147,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_state_step(const XrRbcFunction *function,
         XrRbcStateAccess row = function->state_accesses[word >> 16];
         XrtModuleState *state = registers[op == XR_RBC_STATE_INITIALIZE ? a : row.state].state;
         XrtModuleAccess *published = rbc_published_slot(accesses, state, row.slot, source);
+        if (!published) return rbc_failure_pending;
         union { uint64_t bits; XrtManagedHeader *borrow; } payload = {0};
         const void *value = &payload;
         if (published->kind == XRT_VALUE_UNIT) value = NULL;

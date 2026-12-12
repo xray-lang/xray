@@ -565,7 +565,8 @@ static void c_callable_class_ready_thunk(LirC *c, uint32_t function, XrLirCallab
         "        const XrtInlineValueHome *home = out->landing->home;\n");
     c_format(c, "        landing = (XrlLandingValue_%u){home->frame, home->first_owner, home->value};\n", result_type);
     c_text(c, "    } else {\n"
-        "        if (!out->discard) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);\n"
+        "        if (!out->discard) { (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, 0);\n"
+        "            return (XrtTaskStep){.failed=true}; }\n"
         "        static const size_t owned[] = {");
     for (size_t i = 0; i < spec->owned_count && c_request_poll(c); ++i) {
         if (i) c_text(c, ", ");
@@ -575,12 +576,14 @@ static void c_callable_class_ready_thunk(LirC *c, uint32_t function, XrLirCallab
         ".payload_alignment=%zu, .owned_offsets=owned};\n", spec->owned_count, spec->size, spec->alignment);
     c_text(c, "        void *payload = NULL;\n"
         "        root = xrt_native_managed_root(0);\n"
+        "        if (!root) return (XrtTaskStep){.failed=true};\n"
         "        XrtManagedStatus status = xrt_managed_frame_enter_payload(root, &spec, &discard, &payload);\n"
-        "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n");
+        "        if (status != XRT_MANAGED_OK) { (void)xrt_fail_managed(xrt_exec_current(), status, 0);\n"
+        "            return (XrtTaskStep){.failed=true}; }\n");
     c_format(c, "        landing = (XrlLandingValue_%u){discard, 0, payload};\n"
         "    }\n    xrl_thunk_%u(context, landing, a0);\n", result_type, function);
-    c_text(c, "    if (discard) { XrtManagedStatus status = xrt_managed_frame_leave(root, discard);\n"
-        "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0); }\n"
+    c_text(c, "    if (discard && xrt_managed_frame_leave(root, discard) != XRT_MANAGED_OK) abort();\n"
+        "    if (xrt_exec_current()->status != XRT_STATUS_OK) return (XrtTaskStep){.failed=true};\n"
         "    out->ready = true;\n    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}};\n}\n");
 }
 
@@ -630,7 +633,7 @@ static void c_callable_entries(LirC *c) {
         c_callable_error_parameters(c, signature, owned, true);
         c_text(c, ") {\n    (void)context;\n");
         if (target.kind == XR_LIR_FUNCTION_EXTERNAL && target.extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION) {
-            c_text(c, "    xrt_assert_condition(a0, (const XrtStringBacking *)a1, invocation_source);\n}\n");
+            c_text(c, "    (void)xrt_assert_check(xrt_exec_current(), a0, (const XrtStringBacking *)a1, invocation_source);\n}\n");
             c_format(c,"static const XrlFnEntry xrl_entry_%" PRIu32 " = {.s%" PRIu32 "=xrl_thunk_%" PRIu32 "};\n",
                 function.id,closure.callable,function.id);
             continue;
@@ -882,6 +885,7 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         c_text(c,"    "); if (v->result && !owned) { c_value(c,v->result); c_text(c," = "); }
         c_callable_invocation(c,v,source,false);
         c_text(c,");\n");
+        if (c->runtime && !c_failure_status(c)) c_status_leave(c, "    ");
     } else if (v->op == XR_LIR_FUNCTION_SCOPE_ENTER)
         c_format(c,"    v%" PRIu32 " = UINT32_C(%" PRIu32 ");\n",v->result,v->result);
     else if (v->op == XR_LIR_FUNCTION_WEAKEN || v->op == XR_LIR_FUNCTION_BIND ||

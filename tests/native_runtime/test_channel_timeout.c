@@ -375,7 +375,9 @@ static XrtTaskStep timed_resume(void *owned, XrtTaskResult dependency) {
 static XrtTaskStep timed_worker(void *context, uint32_t id, const int64_t *args, uint32_t count) {
     (void)args;
     CHECK(id == 1 && !count);
-    TimedFrame *frame = xrt_native_task_frame_allocate(sizeof(*frame), 1);
+    void *storage = NULL;
+    CHECK(xrt_native_task_frame_allocate_checked(sizeof(TimedFrame), &storage) == XRT_MANAGED_OK);
+    TimedFrame *frame = storage;
     CHECK(frame);
     frame->fixture = context;
     XrtChannelI64Result result = xrt_native_channel_i64_recv_timeout_begin_status(frame->fixture->pair.receiver, 3,

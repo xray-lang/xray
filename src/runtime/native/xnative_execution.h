@@ -203,8 +203,8 @@ XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned);
 /* A completed batch transfers any worker failure to the submitting
  * execution. Only a successful batch can publish its result. */
 XR_FUNC bool xrt_execution_batch_end(XrtManagedStatus status, XrtExecutionFailure *failure, uint32_t source);
-XR_FUNC XR_NORET void xrt_execution_cleanup_rethrow_take(XrtExecutionFailure *original, XrtExecutionFailure *cleanup);
-XR_FUNC void xrt_execution_pipe_cleanup_failure(XrXirValueStatus, uint32_t source_id);
+XR_FUNC XrtStatus xrt_fail_cleanup_take(XrtExecutionFailure *original, XrtExecutionFailure *cleanup);
+XR_FUNC XrtStatus xrt_execution_pipe_cleanup_failure(XrXirValueStatus, uint32_t source_id);
 XR_FUNC bool xrt_execution_take_pipe_failure(XrtExecutionFailure *);
 static inline bool xrt_execution_failure_is_fatal(const XrtExecutionFailure *failure) {
     return failure->kind == XRT_FAILURE_CLEANUP_DOUBLE || failure->kind == XRT_FAILURE_TEMP;

@@ -82,7 +82,7 @@ static void external_runtime_names(void) {
     CHECK(!strcmp(c_external_name(XR_LIR_EXTERN_CLOCK_CPU), "xrt_clock_process_cpu_nanos"));
     CHECK(!strcmp(c_external_name(XR_LIR_EXTERN_CLOCK_MONOTONIC), "xrt_clock_monotonic_nanos"));
     CHECK(!strcmp(c_external_name(XR_LIR_EXTERN_UTC_OFFSET_AT), "xrt_clock_utc_offset_at"));
-    CHECK(!strcmp(c_external_name(XR_LIR_EXTERN_ASSERT_CONDITION), "xrt_assert_condition"));
+    CHECK(!strcmp(c_external_name(XR_LIR_EXTERN_ASSERT_CONDITION), "xrt_assert_check"));
     CHECK(!c_external_name(XR_LIR_EXTERN_NONE));
     CHECK(!c_external_name((XrLirExternKind)(XR_LIR_EXTERN_ASSERT_CONDITION + 1)));
 }

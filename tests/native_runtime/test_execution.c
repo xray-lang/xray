@@ -74,8 +74,18 @@ typedef struct Context {
  * generated code does. */
 static XrtManagedRoot *test_root(void) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
-    if (!root) xrt_exec_leave(xrt_exec_current());
+    if (!root) CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
     return root;
+}
+
+static bool slot_text(XrtManagedFrame *frame, size_t slot, const char *bytes, size_t length) {
+    XrtManagedHeader *made = xrt_native_string_create(bytes, length, 1);
+    if (!made) {
+        CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
+        return false;
+    }
+    slot_keep(frame, slot, made);
+    return true;
 }
 
 static void normal_root(void *data) { ++((Context *)data)->visits; }
@@ -94,7 +104,7 @@ static void output_root(void *data) {
 static void panic_root(void *data) {
     Context *context = data;
     ++context->visits;
-    xrt_arithmetic_panic(context->panic_code, context->source_id);
+    (void)xrt_fail_typed(xrt_exec_current(), context->panic_code, context->source_id);
 }
 static void string_root(void *data) {
     Context *context = data;
@@ -147,8 +157,12 @@ typedef struct ManagedCall {
     XrtManagedHeader *escaped;
     unsigned mode, after;
 } ManagedCall;
-static void managed_require(XrtManagedStatus status) {
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,1);
+static bool managed_ok(XrtManagedStatus status) {
+    if (status == XRT_MANAGED_OK) return true;
+    XrtExec *exec = xrt_exec_current();
+    CHECK(exec);
+    (void)xrt_fail_managed(exec, status, 1);
+    return false;
 }
 
 typedef struct FrameBoundaryCall {
@@ -160,38 +174,41 @@ typedef struct FrameBoundaryCall {
 static void boundary_child(void *data) {
     FrameBoundaryCall *call = data;
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *child = NULL;
-    managed_require(xrt_managed_frame_enter(root, 1, &child));
+    if (!managed_ok(xrt_managed_frame_enter(root, 1, &child))) return;
     ++call->entered;
     if (call->fail) {
         XrtManagedHeader *pending = NULL, *message = NULL;
         const XrtBackingTypes *backings = NULL;
-        managed_require(xrt_native_values_backings(xrt_value_root_active(), &backings));
+        if (!managed_ok(xrt_native_values_backings(xrt_value_root_active(), &backings))) return;
         CHECK(backings->arrays[XRT_BACKING_ARRAY_U8] == call->array_ops);
-        managed_require(xrt_array_backing_u8_create(backings, NULL, 0, 0, &pending));
+        if (!managed_ok(xrt_array_backing_u8_create(backings, NULL, 0, 0, &pending))) return;
         CHECK(pending);
-        managed_require(xrt_managed_slot_adopt(child, 0, &pending));
+        if (!managed_ok(xrt_managed_slot_adopt(child, 0, &pending))) return;
         XrtManagedFrame *grandchild = NULL;
-        managed_require(xrt_managed_frame_enter(root, 2, &grandchild));
-        slot_keep(grandchild, 0, xrt_native_string_create("private child value", 19, 1));
-        slot_keep(grandchild, 1, xrt_native_string_create("original callback panic", 23, 1));
-        managed_require(xrt_managed_slot_take(grandchild, 1, &message));
-        xrt_message_panic_take(&message, 445, 1);
+        if (!managed_ok(xrt_managed_frame_enter(root, 2, &grandchild))) return;
+        if (!slot_text(grandchild, 0, "private child value", 19)) return;
+        if (!slot_text(grandchild, 1, "original callback panic", 23)) return;
+        if (!managed_ok(xrt_managed_slot_take(grandchild, 1, &message))) return;
+        (void)xrt_fail_message_take(xrt_exec_current(), &message, 445, 1);
+        return;
     }
-    managed_require(xrt_managed_frame_leave(root, child));
+    if (!managed_ok(xrt_managed_frame_leave(root, child))) return;
 }
 
 static void boundary_root(void *data) {
     XrtBillingOwner *billing = data;
     XrtValueRoot *values = xrt_value_root_active();
     const XrtBackingTypes *backings = NULL;
-    managed_require(xrt_native_values_backings(values, &backings));
+    if (!managed_ok(xrt_native_values_backings(values, &backings))) return;
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *outer = NULL;
-    managed_require(xrt_managed_frame_enter(root, 1, &outer));
-    slot_keep(outer, 0, xrt_native_string_create("caller value", 12, 1));
+    if (!managed_ok(xrt_managed_frame_enter(root, 1, &outer))) return;
+    if (!slot_text(outer, 0, "caller value", 12)) return;
     XrtManagedHeader *original = NULL;
-    managed_require(xrt_managed_slot_borrow(outer, 0, &original));
+    if (!managed_ok(xrt_managed_slot_borrow(outer, 0, &original))) return;
     CHECK(original);
     const XrtBillingStats before = xrt_billing_owner_stats(billing);
     FrameBoundaryCall call = {.array_ops=backings->arrays[XRT_BACKING_ARRAY_U8], .fail=true};
@@ -224,11 +241,11 @@ static void boundary_root(void *data) {
     xrt_execution_finish_frames(boundary, completed);
     CHECK(completed && call.entered == 2 && xrt_managed_frame_boundary(root) == outer);
     XrtManagedHeader *owner = NULL;
-    managed_require(xrt_managed_slot_borrow(outer, 0, &owner));
+    if (!managed_ok(xrt_managed_slot_borrow(outer, 0, &owner))) return;
     CHECK(owner == original);
     after = xrt_billing_owner_stats(billing);
     CHECK(after.blocks == before.blocks && after.bytes == before.bytes);
-    managed_require(xrt_managed_frame_leave(root, outer));
+    if (!managed_ok(xrt_managed_frame_leave(root, outer))) return;
 }
 
 static void frame_boundary_guard(void) {
@@ -251,9 +268,10 @@ typedef struct NativeUnitGuardProbe {
 static void native_unit_guard_child(uintptr_t environment) {
     NativeUnitGuardProbe *probe = (NativeUnitGuardProbe *)environment;
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root, 1, &frame));
-    managed_require(xrt_managed_frame_leave(root, frame));
+    if (!managed_ok(xrt_managed_frame_enter(root, 1, &frame))) return;
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
     ++probe->completed;
 }
 
@@ -301,9 +319,12 @@ static XrtTaskStep guarded_step_leaf_resume(void *data, XrtTaskResult result) {
             .frame=frame, .drop_frame=guarded_step_leaf_drop, .wait_source=1};
     if (probe->mode == GUARDED_RESUME_PANIC) {
         XrtManagedFrame *managed = NULL;
-        managed_require(xrt_managed_frame_enter(test_root(), 1, &managed));
+        XrtManagedRoot *active = test_root();
+        if (!active) return (XrtTaskStep){.failed=true};
+        if (!managed_ok(xrt_managed_frame_enter(active, 1, &managed))) return (XrtTaskStep){.failed=true};
         slot_keep(managed, 0, xrt_native_atomic_bool_new(true, 1));
-        xrt_arithmetic_panic(421, 1);
+        (void)xrt_fail_typed(xrt_exec_current(), 421, 1);
+        return (XrtTaskStep){.failed=true};
     }
     return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
 }
@@ -320,12 +341,18 @@ static XrtTaskStep guarded_step_leaf_start(void *data) {
     GuardedStepProbe *probe = data;
     ++probe->starts;
     CHECK(xrt_native_atomic_bool_load(probe->held, XR_ORDER_ACQUIRE, 1));
-    if (probe->mode == GUARDED_FIRST_PANIC) xrt_arithmetic_panic(420, 1);
-    GuardedStepFrame *frame = xrt_native_task_frame_allocate(sizeof(*frame), 1);
+    if (probe->mode == GUARDED_FIRST_PANIC) {
+        (void)xrt_fail_typed(xrt_exec_current(), 420, 1);
+        return (XrtTaskStep){.failed=true};
+    }
+    void *storage = NULL;
+    CHECK(xrt_native_task_frame_allocate_checked(sizeof(GuardedStepFrame), &storage) == XRT_MANAGED_OK);
+    GuardedStepFrame *frame = storage;
     frame->probe = probe;
     XrtTaskHandle wait = XRT_TASK_YIELD;
     if (probe->mode == GUARDED_CANCEL) {
-        frame->dependency = xrt_native_task_spawn(guarded_step_cancelled_worker, NULL, 0, 1, NULL, 0);
+        frame->dependency = xrt_native_task_spawn_status(guarded_step_cancelled_worker, NULL, 0, 1, NULL, 0);
+        CHECK(frame->dependency && xrt_exec_current()->status == XRT_STATUS_OK);
         xrt_native_task_cancel(frame->dependency, 1);
         wait = frame->dependency;
     } else if (probe->mode == GUARDED_ABANDON || probe->mode == GUARDED_OWNER_RETIRED) {
@@ -395,7 +422,7 @@ static void guarded_caller_refuse_publication(void *data) {
     GuardedCallerProbe *probe = data;
     guarded_caller_start(probe);
     xrt_native_task_stage_step(&probe->child.pending);
-    xrt_arithmetic_panic(422, 1);
+    (void)xrt_fail_typed(xrt_exec_current(), 422, 1);
 }
 
 static void native_guarded_caller_checks(XrtNativeClassField release, XrtManagedHeader *held, XrtBillingOwner *billing) {
@@ -472,8 +499,8 @@ static void native_guarded_steps(XrtNativeClassField release, XrtManagedHeader *
             if (mode == GUARDED_ABANDON || mode == GUARDED_OWNER_RETIRED) {
                 if (mode == GUARDED_OWNER_RETIRED) {
                     XrtManagedHeader *instance = NULL, *observer = NULL;
-                    managed_require(xrt_managed_slot_take(receiver_frame, 1, &instance));
-                    managed_require(xrt_managed_slot_take(receiver_frame, 0, &observer));
+                    if (!managed_ok(xrt_managed_slot_take(receiver_frame, 1, &instance))) return;
+                    if (!managed_ok(xrt_managed_slot_take(receiver_frame, 0, &observer))) return;
                     xrt_managed_drop(instance);
                     xrt_managed_drop(observer);
                 }
@@ -615,9 +642,9 @@ static void once_gate_abandon_trial(XrtScheduler *scheduler, XrtManagedHeader *g
     xr_thread_t releaser = {0};
     if (concurrent) CHECK(xr_thread_create(&releaser, once_gate_release_thread, &abandon));
     XrtTaskHandle actor = 0;
-    managed_require(xrt_sched_spawn(scheduler, once_gate_abandon_task, &abandon, 0, NULL, 0, &actor));
+    if (!managed_ok(xrt_sched_spawn(scheduler, once_gate_abandon_task, &abandon, 0, NULL, 0, &actor))) return;
     XrtTaskResult result = {0};
-    managed_require(xrt_sched_await(scheduler, actor, &result));
+    if (!managed_ok(xrt_sched_await(scheduler, actor, &result))) return;
     CHECK(result.kind == XRT_TASK_VALUE);
     xrt_native_task_release(actor, 1);
     if (concurrent) CHECK(xr_thread_join(releaser, NULL) == 0);
@@ -629,15 +656,15 @@ static void once_gate_cancel_trial(XrtScheduler *scheduler, XrtManagedHeader *ga
     atomic_init(&race.second_queued, false);
     OnceGateActor first = {.race=&race, .first=true}, second = {.race=&race};
     XrtTaskHandle other = 0, release = 0;
-    managed_require(xrt_sched_spawn(scheduler, once_gate_actor_start, &first, 0, NULL, 0, &race.first));
-    managed_require(xrt_sched_spawn(scheduler, once_gate_actor_start, &second, 0, NULL, 0, &other));
-    managed_require(xrt_sched_spawn(scheduler, once_gate_control_start, &race, 0, NULL, 0, &release));
+    if (!managed_ok(xrt_sched_spawn(scheduler, once_gate_actor_start, &first, 0, NULL, 0, &race.first))) return;
+    if (!managed_ok(xrt_sched_spawn(scheduler, once_gate_actor_start, &second, 0, NULL, 0, &other))) return;
+    if (!managed_ok(xrt_sched_spawn(scheduler, once_gate_control_start, &race, 0, NULL, 0, &release))) return;
     XrtTaskResult result = {0};
-    managed_require(xrt_sched_await(scheduler, release, &result));
+    if (!managed_ok(xrt_sched_await(scheduler, release, &result))) return;
     CHECK(result.kind == XRT_TASK_VALUE);
-    managed_require(xrt_sched_await(scheduler, race.first, &result));
+    if (!managed_ok(xrt_sched_await(scheduler, race.first, &result))) return;
     CHECK(result.kind == XRT_TASK_CANCELLED);
-    managed_require(xrt_sched_await(scheduler, other, &result));
+    if (!managed_ok(xrt_sched_await(scheduler, other, &result))) return;
     CHECK(result.kind == XRT_TASK_VALUE && result.value == 81);
     xrt_native_task_release(release, 1);
     xrt_native_task_release(race.first, 1);
@@ -650,16 +677,17 @@ static void once_gate_runtime_root(void *data) {
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 1;
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root, 1, &frame));
+    if (!managed_ok(xrt_managed_frame_enter(root, 1, &frame))) return;
     slot_keep(frame, 0, xrt_native_once_gate_new(1));
     XrtManagedHeader *gate = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, 0, &gate));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &gate))) return;
     XrtOnceGateWait immediate = {0};
     CHECK(xrt_native_once_gate_acquire(gate, &immediate, 1) && !immediate.gate);
 
     XrtBillingOwner *billing = NULL;
-    managed_require(xrt_native_values_prepare(scheduler->values, &billing));
+    if (!managed_ok(xrt_native_values_prepare(scheduler->values, &billing))) return;
     XrtOnceGateWait denied = {0};
     XrtExecutionFailure failure = {0};
     xrt_billing_owner_fail_after(billing, 0);
@@ -687,14 +715,14 @@ static void once_gate_runtime_root(void *data) {
     CHECK(!xrt_sched_frames_held(scheduler) && !xrt_sched_live(scheduler));
     CHECK(xrt_native_once_gate_acquire(gate, &immediate, 1) && !immediate.gate);
     xrt_native_atomic_bool_store(gate, false, XR_ORDER_RELEASE, 1);
-    managed_require(xrt_managed_frame_leave(root, frame));
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
 static void once_gate_runtime(void) {
     XrtLocationOwner *map = locations("once-gate-runtime.xr");
     XrtValueRoot owner = {0};
     XrtBillingOwner *billing = NULL;
-    managed_require(xrt_native_values_prepare(&owner, &billing));
+    if (!managed_ok(xrt_native_values_prepare(&owner, &billing))) return;
     CHECK(xrt_billing_owner_retain(billing));
     XrtExecutionFailure failure = {0};
     CHECK(xrt_run_embedded_owned(map, &failure, once_gate_runtime_root, NULL, &owner) == XRT_EXECUTION_COMPLETED);
@@ -716,7 +744,10 @@ static int64_t protected_edit(uintptr_t environment, XrtNativeI64Ref reference) 
     CHECK(xrt_protected_i64_begin_read(trial->slot, &contested) == XRT_MANAGED_ARGUMENT && !contested.owner);
     ++trial->entries;
     *reference.address += 2;
-    if (trial->panic) xrt_arithmetic_panic(420, 1);
+    if (trial->panic) {
+        (void)xrt_fail_typed(xrt_exec_current(), 420, 1);
+        return 0;
+    }
     return *reference.address + 10;
 }
 
@@ -755,18 +786,18 @@ static void guarded_slot_snapshot(void) {
     static const XrtValueImage image = {.types=types,.type_count=8,.slots=fields,.slot_count=4,
         .owned_offsets=owned,.owned_count=2,.names="slotcountheld",.name_bytes=13};
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(xrt_native_managed_root(1), 5, &frame));
+    if (!managed_ok(xrt_managed_frame_enter(xrt_native_managed_root(1), 5, &frame))) return;
     xrt_native_protected_i64_create(frame, 0, &image, SLOT_TYPE, 41, 1);
     slot_keep(frame, 1, xrt_native_atomic_i64_new(2, 1));
     XrtManagedHeader *payload[2] = {0}, *wrapper = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, 0, &payload[0]));
-    managed_require(xrt_managed_slot_borrow(frame, 1, &payload[1]));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &payload[0]))) return;
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &payload[1]))) return;
     slot_keep(frame, 2, xrt_native_class_create(&image, WRAPPER_TYPE, payload, 1));
-    managed_require(xrt_managed_slot_borrow(frame, 2, &wrapper));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 2, &wrapper))) return;
     const XrtValuePlan *plan = NULL;
-    managed_require(xrt_native_values_bound_class_plan(xrt_value_root_current(1), &image, WRAPPER_TYPE, &plan));
+    if (!managed_ok(xrt_native_values_bound_class_plan(xrt_value_root_current(1), &image, WRAPPER_TYPE, &plan))) return;
     XrtProtectedI64Write writer = {0};
-    managed_require(xrt_protected_i64_begin_write(payload[0], &writer));
+    if (!managed_ok(xrt_protected_i64_begin_write(payload[0], &writer))) return;
     int64_t result = 17;
     CHECK(xrt_guarded_slot_read(wrapper, plan, 0, 1, 0, true, 1, &result) == XRT_MANAGED_ARGUMENT);
     CHECK(result == 17 && xrt_native_atomic_i64_load(payload[1], XR_ORDER_ACQUIRE, 1) == 1);
@@ -778,12 +809,12 @@ static void guarded_slot_snapshot(void) {
         XRT_MANAGED_ARGUMENT);
     CHECK(xrt_native_atomic_i64_load(payload[1], XR_ORDER_ACQUIRE, 1) == 0);
     XrtManagedHeader *unchanged = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, 4, &unchanged));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 4, &unchanged))) return;
     CHECK(!unchanged);
     ProtectedEditTrial trial = {.slot=payload[0]};
     XrtExecutionFailure failure = {0};
     XrtProtectedI64Read reader = {0};
-    managed_require(xrt_protected_i64_begin_read(trial.slot, &reader));
+    if (!managed_ok(xrt_protected_i64_begin_read(trial.slot, &reader))) return;
     CHECK(!xrt_execution_task_guard(protected_edit_trial, &trial, &failure) && !trial.entries);
     CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT);
     xrt_execution_failure_drop(&failure);
@@ -797,9 +828,9 @@ static void guarded_slot_snapshot(void) {
 
     XrtManagedHeader *pair[] = {payload[0], NULL}, *writer_owner = NULL;
     slot_keep(frame, 3, xrt_native_atomic_bool_new(true, 1));
-    managed_require(xrt_managed_slot_borrow(frame, 3, &pair[1]));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 3, &pair[1]))) return;
     slot_keep(frame, 4, xrt_native_class_create(&image, WRITER_TYPE, pair, 1));
-    managed_require(xrt_managed_slot_borrow(frame, 4, &writer_owner));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 4, &writer_owner))) return;
     GuardedSlotEditTrial scoped = {.field={writer_owner, &image, WRITER_TYPE, 0}, .edit={.slot=payload[0]}};
     CHECK(xrt_native_guarded_slot_write(&scoped.field, 1, 0, protected_edit, (uintptr_t)&scoped.edit, 1) == 58);
     CHECK(xrt_native_atomic_bool_load(pair[1], XR_ORDER_ACQUIRE, 1));
@@ -810,31 +841,31 @@ static void guarded_slot_snapshot(void) {
     CHECK(!xrt_native_atomic_bool_load(pair[1], XR_ORDER_ACQUIRE, 1));
     CHECK(xrt_native_protected_i64_read(payload[0], 1) == 50);
     xrt_native_atomic_bool_store(pair[1], true, XR_ORDER_RELEASE, 1);
-    managed_require(xrt_protected_i64_begin_read(payload[0], &reader));
+    if (!managed_ok(xrt_protected_i64_begin_read(payload[0], &reader))) return;
     CHECK(!xrt_execution_task_guard(guarded_slot_edit_trial, &scoped, &failure) && scoped.edit.entries == 2);
     CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT);
     xrt_execution_failure_drop(&failure);
     CHECK(!xrt_native_atomic_bool_load(pair[1], XR_ORDER_ACQUIRE, 1) && *reader.value == 50);
     xrt_protected_i64_end_read(&reader);
 
-    slot_keep(frame, 0, xrt_native_string_create("held", 4, 1));
+    if (!slot_text(frame, 0, "held", 4)) return;
     XrtManagedHeader *text = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, 0, &text));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &text))) return;
     xrt_native_protected_owner_create(frame, 3, &image, SLOT_TYPE, XRT_VALUE_STRING, text, 1);
     payload[0] = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, 3, &payload[0]));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 3, &payload[0]))) return;
     slot_keep(frame, 2, xrt_native_class_create(&image, WRAPPER_TYPE, payload, 1));
     wrapper = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, 2, &wrapper));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 2, &wrapper))) return;
     xrt_native_atomic_i64_store(payload[1], 1, XR_ORDER_RELEASE, 1);
     int32_t held = xr_signed_rc_read(&text->references);
     xrt_native_guarded_slot_owner_read(frame, 4, XRT_VALUE_STRING,
         &(XrtNativeClassField){wrapper, &image, WRAPPER_TYPE, 0}, 1, 0, true, 1);
     XrtManagedHeader *snapshot = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, 4, &snapshot));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 4, &snapshot))) return;
     CHECK(snapshot == text && xr_signed_rc_read(&text->references) == held - 1 &&
         xrt_native_atomic_i64_load(payload[1], XR_ORDER_ACQUIRE, 1) == 1);
-    managed_require(xrt_managed_frame_leave(xrt_native_managed_root(1), frame));
+    if (!managed_ok(xrt_managed_frame_leave(xrt_native_managed_root(1), frame))) return;
 }
 
 static void native_unit_guard_root(void *data) {
@@ -850,29 +881,30 @@ static void native_unit_guard_root(void *data) {
         .slots=field,.slot_count=1,.names="held",.name_bytes=4};
     XrtBillingOwner *billing = data;
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root, 2, &frame));
+    if (!managed_ok(xrt_managed_frame_enter(root, 2, &frame))) return;
     slot_keep(frame, 0, xrt_native_atomic_bool_new(true, 1));
     XrtManagedHeader *held = NULL, *instance = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, 0, &held));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &held))) return;
     slot_keep(frame, 1, xrt_native_class_create(&image, 3, &held, 1));
-    managed_require(xrt_managed_slot_borrow(frame, 1, &instance));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &instance))) return;
     XrtPlace local = {.frame=frame, .slot=1, .nulls=XRT_PLACE_NONNULL}, through = {0};
     XrtScopedFrameSlot lent = {0}, rejected = {0};
     XrtExternalOwner turn = {0};
     CHECK(xrt_native_local_class_ref(&image, 3, (XrtPlace){.frame=frame, .slot=0, .nulls=XRT_PLACE_NONNULL},
         &rejected) == XRT_MANAGED_ARGUMENT && !rejected.owner);
-    managed_require(xrt_native_local_class_ref(&image, 3, local, &lent));
+    if (!managed_ok(xrt_native_local_class_ref(&image, 3, local, &lent))) return;
     XrtManagedFrame *parked = NULL;
-    managed_require(xrt_managed_frame_park(root, frame, &parked));
-    managed_require(xrt_native_local_class_ref_place(&lent, &turn, &through));
+    if (!managed_ok(xrt_managed_frame_park(root, frame, &parked))) return;
+    if (!managed_ok(xrt_native_local_class_ref_place(&lent, &turn, &through))) return;
     const XrtManagedHeader *borrowed = NULL;
-    managed_require(xrt_place_borrow(through, &borrowed));
+    if (!managed_ok(xrt_place_borrow(through, &borrowed))) return;
     CHECK(borrowed == instance);
     /* Another task's frame root can share the entire billing owner. It still
      * cannot bind the suspended caller's slot, or obtain a place to it. */
     XrtManagedRoot *foreign = NULL;
-    managed_require(xrt_managed_root_new(billing, &foreign));
+    if (!managed_ok(xrt_managed_root_new(billing, &foreign))) return;
     XrtManagedRoot **previous = xrt_value_frame_root_bind(&foreign);
     XrtPlace unchanged = local;
     CHECK(xrt_native_local_class_ref(&image, 3, local, &rejected) == XRT_MANAGED_ARGUMENT && !rejected.owner);
@@ -882,9 +914,9 @@ static void native_unit_guard_root(void *data) {
     borrowed = NULL;
     CHECK(xrt_place_borrow(through, &borrowed) == XRT_MANAGED_ARGUMENT && !borrowed);
     CHECK(xrt_value_frame_root_bind(previous) == &foreign);
-    managed_require(xrt_managed_root_destroy(&foreign));
+    if (!managed_ok(xrt_managed_root_destroy(&foreign))) return;
     XrtManagedFrameLocations restored = {0};
-    managed_require(xrt_managed_frame_resume(root, &parked, &restored));
+    if (!managed_ok(xrt_managed_frame_resume(root, &parked, &restored))) return;
     CHECK(restored.frame == frame && !parked);
     NativeUnitGuardProbe probe = {.release={instance, &image, 3, 0}};
     const XrtBillingStats before = xrt_billing_owner_stats(billing);
@@ -915,9 +947,9 @@ static void native_unit_guard_root(void *data) {
      * A callback that panics after parking must release its real token. */
     XrtManagedHeader *gate = NULL, *instance_with_gate = NULL;
     slot_keep(frame, 0, xrt_native_once_gate_new(1));
-    managed_require(xrt_managed_slot_borrow(frame, 0, &gate));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &gate))) return;
     slot_keep(frame, 1, xrt_native_class_create(&image, 3, &gate, 1));
-    managed_require(xrt_managed_slot_borrow(frame, 1, &instance_with_gate));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &instance_with_gate))) return;
     XrtOnceGateWait wait = {0};
     CHECK(xrt_native_once_gate_acquire(gate, &wait, 1) && !wait.gate);
     GuardedCallerProbe suspended = {.child={.release={instance_with_gate, &image, 3, 0}, .held=gate,
@@ -929,14 +961,14 @@ static void native_unit_guard_root(void *data) {
     xrt_execution_failure_drop(&failure);
     CHECK(xrt_native_once_gate_acquire(gate, &wait, 1) && !wait.gate);
     xrt_native_cleanup_class_bool_clear(instance_with_gate, &image, 3, 0, 0, 1);
-    managed_require(xrt_managed_frame_leave(root, frame));
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
 static void native_unit_guard_resource_failure(void) {
     XrtLocationOwner *map = locations("guarded-unit-allocation.xr");
     XrtValueRoot owner = {0};
     XrtBillingOwner *billing = NULL;
-    managed_require(xrt_native_values_prepare(&owner, &billing));
+    if (!managed_ok(xrt_native_values_prepare(&owner, &billing))) return;
     CHECK(xrt_billing_owner_retain(billing));
     XrtExecutionFailure failure = {0};
     CHECK(xrt_run_embedded_owned(map, &failure, native_unit_guard_root, billing, &owner) == XRT_EXECUTION_COMPLETED);
@@ -970,10 +1002,11 @@ static XrtTaskResult deadline_cancel_worker(const int64_t *args, uint32_t count)
 
 static void late_cancel(void *context) {
     late_return(context);
-    XrtTaskHandle worker = xrt_native_task_spawn(deadline_cancel_worker, NULL, 0, 1, NULL, 0);
+    XrtTaskHandle worker = xrt_native_task_spawn_status(deadline_cancel_worker, NULL, 0, 1, NULL, 0);
+    CHECK(worker && xrt_exec_current()->status == XRT_STATUS_OK);
     xrt_native_task_cancel(worker, 1);
     (void)xrt_native_task_await(worker, 1);
-    CHECK(false);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
 }
 
 static XrtTaskResult deadline_worker(const int64_t *args, uint32_t count) {
@@ -985,15 +1018,17 @@ static XrtTaskResult deadline_worker(const int64_t *args, uint32_t count) {
 static void deadline_cleanup(void *context) {
     DeadlineCase *test = context;
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root, 1, &frame));
+    if (!managed_ok(xrt_managed_frame_enter(root, 1, &frame))) return;
     static const char resource[] = "action resource";
-    slot_keep(frame, 0, xrt_native_string_create(resource, sizeof(resource) - 1, 1));
+    if (!slot_text(frame, 0, resource, sizeof(resource) - 1)) return;
 
     late_return(context);
     XrtExecutionFailure inner = {0};
     CHECK(xrt_run_embedded(test->locations, &inner, no_deadline, NULL) == XRT_EXECUTION_COMPLETED);
-    XrtTaskHandle worker = xrt_native_task_spawn(deadline_worker, NULL, 0, 1, NULL, 0);
+    XrtTaskHandle worker = xrt_native_task_spawn_status(deadline_worker, NULL, 0, 1, NULL, 0);
+    CHECK(worker && xrt_exec_current()->status == XRT_STATUS_OK);
     CHECK(xrt_native_task_await(worker, 1).value == 42);
     xrt_native_task_release(worker, 1);
 
@@ -1002,9 +1037,9 @@ static void deadline_cleanup(void *context) {
     xrt_native_task_restore_cleanup_mask(previous);
     CHECK(xrt_test_action_deadline_begin_unwind(1));
     CHECK(!xrt_test_action_deadline_begin_unwind(0));
-    managed_require(xrt_managed_frame_leave(root, frame));
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
     ++test->cleanup;
-    xrt_test_action_deadline_raise();
+    CHECK(xrt_test_action_deadline_fail(xrt_exec_current()) != XRT_STATUS_OK);
 }
 
 static void deadline_retirement(void *context) {
@@ -1031,7 +1066,7 @@ static void test_action_deadline(void) {
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
         XrtValueRoot root = {0};
         XrtBillingOwner *billing = NULL;
-        managed_require(xrt_native_values_prepare(&root, &billing));
+        if (!managed_ok(xrt_native_values_prepare(&root, &billing))) return;
         CHECK(xrt_billing_owner_retain(billing));
         DeadlineCase test = {.locations=where};
         const XrtTestRetirementHook hook = {deadline_retirement, &test};
@@ -1051,7 +1086,7 @@ static void test_action_deadline(void) {
     XrtValueRoot root = {0};
     XrtBillingOwner *billing = NULL;
     XrtExecutionFailure failure = {.kind=XRT_FAILURE_TYPED_PANIC,.detail.panic={.code=421}};
-    managed_require(xrt_native_values_prepare(&root, &billing));
+    if (!managed_ok(xrt_native_values_prepare(&root, &billing))) return;
     CHECK(xrt_run_embedded_test_action(where, &failure, no_deadline, NULL, &root,
         xr_os_io_file_metadata_close, NULL, NULL, (XrtTestActionBudget){UINT32_MAX, 1}) == XRT_EXECUTION_INVALID);
     CHECK(xrt_run_embedded_test_action(where, &failure, no_deadline, NULL, &root,
@@ -1069,15 +1104,17 @@ typedef struct HostPathCall {
 static void host_path_root(void *context) {
     HostPathCall *call = context;
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(test_root(), 1, &frame));
+    XrtManagedRoot *active = test_root();
+    if (!active) return;
+    if (!managed_ok(xrt_managed_frame_enter(active, 1, &frame))) return;
     const char path[] = "native-execution-test-missing-parent/child";
-    slot_keep(frame, 0, xrt_native_string_create(path, sizeof(path) - 1, 1));
+    if (!slot_text(frame, 0, path, sizeof(path) - 1)) return;
     XrtManagedHeader *text = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, 0, &text));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &text))) return;
     xrt_billing_owner_fail_after(call->billing, call->allowance);
     CHECK(!xrt_native_host_path_bool(XR_NATIVE_CALLABLE_IO_MKDIR, (const XrtStringBacking *)text, 1));
     CHECK(xrt_exec_current()->status == XRT_STATUS_FATAL);
-    managed_require(xrt_managed_frame_leave(test_root(), frame));
+    if (!managed_ok(xrt_managed_frame_leave(active, frame))) return;
 }
 
 static void managed_host_path_scratch(void) {
@@ -1118,26 +1155,28 @@ static void metadata_root(void *context) {
     ++call->visits;
     CHECK(xrt_value_root_active() == call->root);
     if (call->reserve_slot) {
-        managed_require(xrt_native_values_prepare(call->root, &call->billing));
+        if (!managed_ok(xrt_native_values_prepare(call->root, &call->billing))) return;
         xrt_billing_owner_fail_after(call->billing, 0);
         CHECK(xrt_native_values_metadata_reserve(call->root, call->billing, &call->metadata) == XRT_MANAGED_OOM &&
             !call->metadata);
         xrt_billing_owner_fail_after(call->billing, SIZE_MAX);
-        managed_require(xrt_native_values_metadata_reserve(call->root, call->billing, &call->metadata));
+        if (!managed_ok(xrt_native_values_metadata_reserve(call->root, call->billing, &call->metadata))) return;
     } else {
-        managed_require(xrt_native_values_stat_prepare(call->root, &call->billing, &call->metadata));
+        if (!managed_ok(xrt_native_values_stat_prepare(call->root, &call->billing, &call->metadata))) return;
     }
     CHECK(call->metadata && !call->metadata->handle && xrt_billing_owner_retain(call->billing));
     call->cold_bytes = xrt_billing_owner_stats(call->billing).bytes;
     const XrtBackingTypes *types = NULL;
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_native_values_backings(call->root, &types));
-    managed_require(xrt_managed_frame_enter(test_root(), 1, &frame));
-    managed_require(SLOT_INTO(frame, 0, xrt_string_backing_create(types, "live", 4, 0, &slot_out)));
+    if (!managed_ok(xrt_native_values_backings(call->root, &types))) return;
+    XrtManagedRoot *active = test_root();
+    if (!active) return;
+    if (!managed_ok(xrt_managed_frame_enter(active, 1, &frame))) return;
+    if (!managed_ok(SLOT_INTO(frame, 0, xrt_string_backing_create(types, "live", 4, 0, &slot_out)))) return;
     CHECK(xrt_billing_owner_stats(call->billing).bytes > call->cold_bytes);
     if (call->guard_result) {
         xrt_standalone_guard_result(&call->result);
-        managed_require(xrt_managed_slot_take(frame, 0, &call->result));
+        if (!managed_ok(xrt_managed_slot_take(frame, 0, &call->result))) return;
         CHECK(xrt_managed_retain(call->result));
         call->witness = call->result;
     }
@@ -1147,11 +1186,11 @@ static void metadata_root(void *context) {
         xrt_native_values_metadata_finish(call->root, call->metadata);
         xrt_billing_owner_fail_after(call->billing, SIZE_MAX);
         XrOsFileMetadataOwner *next = NULL;
-        managed_require(xrt_native_values_metadata_reserve(call->root, call->billing, &next));
+        if (!managed_ok(xrt_native_values_metadata_reserve(call->root, call->billing, &next))) return;
         CHECK(next != call->metadata && next->handle == 0);
         xrt_native_values_metadata_finish(call->root, next);
     }
-    if (call->fail_guest) xrt_value_failure(XR_XIR_VALUE_BAD_UTF8, 1);
+    if (call->fail_guest) (void)xrt_fail_status(xrt_exec_current(), XR_XIR_VALUE_BAD_UTF8, 1);
 }
 
 static XrOsIoStatus metadata_close(XrOsFileMetadataOwner *owner) {
@@ -1254,7 +1293,7 @@ static void managed_test_session_close_only(void) {
         MetadataRetirement call = {.fail_guest=true};
         metadata_retirement = &call;
         session_initializations = session_successes = 0;
-        managed_require(xrt_test_session_create_native_with_metadata_close(&file, metadata_close, &metadata_session));
+        if (!managed_ok(xrt_test_session_create_native_with_metadata_close(&file, metadata_close, &metadata_session))) return;
         XrtExecutionFailure first = {0}, second = {0};
         CHECK(xrt_test_session_run_native(metadata_session, 2, &first) == XRT_EXECUTION_INVALID);
         CHECK(!session_initializations);
@@ -1299,15 +1338,17 @@ static void controlled_metadata_root(void *context) {
     CHECK(control && control->context == request);
     XrtValueRoot *root = xrt_value_root_active();
     XrtHostStatQuery query = {.current=control->current, .context=control->context};
-    managed_require(xrt_native_values_stat_prepare(root, &query.billing, &query.owner));
+    if (!managed_ok(xrt_native_values_stat_prepare(root, &query.billing, &query.owner))) return;
     const XrtBackingTypes *types = NULL;
     XrtManagedFrame *frame = NULL;
     XrtManagedHeader *path = NULL;
-    managed_require(xrt_native_values_backings(root, &types));
-    managed_require(xrt_managed_frame_enter(test_root(), 1, &frame));
+    if (!managed_ok(xrt_native_values_backings(root, &types))) return;
+    XrtManagedRoot *active = test_root();
+    if (!active) return;
+    if (!managed_ok(xrt_managed_frame_enter(active, 1, &frame))) return;
     const char name[] = ".\0invalid";
-    managed_require(SLOT_INTO(frame, 0, xrt_string_backing_create(types, name, request->bad_path ? sizeof(name) - 1 : 1, 0, &slot_out)));
-    managed_require(xrt_managed_slot_borrow(frame, 0, &path));
+    if (!managed_ok(SLOT_INTO(frame, 0, xrt_string_backing_create(types, name, request->bad_path ? sizeof(name) - 1 : 1, 0, &slot_out)))) return;
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &path))) return;
     XrOsFileMetadata result = {.size=77};
     XrOsIoStatus status = xrt_host_stat_query(&query, path, &result);
     if (status != XR_OS_IO_OK) {
@@ -1316,7 +1357,8 @@ static void controlled_metadata_root(void *context) {
             CHECK(status == XR_OS_IO_BAD_ARGUMENT);
             atomic_store_explicit(&request->cancelled, true, memory_order_release);
         }
-        xrt_value_failure(xrt_host_io_failure(status), 1);
+        (void)xrt_fail_status(xrt_exec_current(), xrt_host_io_failure(status), 1);
+        return;
     }
     CHECK(result.present && result.is_dir);
 }
@@ -1396,22 +1438,23 @@ static void managed_chdir_root(void *context) {
         .slots=raw_fields, .slot_count=1, .names="raw", .name_bytes=3};
     HostChdirProbe *probe = context;
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root, 2, &frame));
+    if (!managed_ok(xrt_managed_frame_enter(root, 2, &frame))) return;
     const size_t length = strlen(probe->directory);
     char bytes[64];
     CHECK(length + 2 <= sizeof(bytes));
     memcpy(bytes, probe->directory, length + 1);
     bytes[length + 1] = 'x';
-    slot_keep(frame, 0, xrt_native_string_create(bytes, length + (probe->invalid_span ? 2u : 0u), 1));
+    if (!slot_text(frame, 0, bytes, length + (probe->invalid_span ? 2u : 0u))) return;
     XrtManagedHeader *raw = NULL, *target = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, 0, &raw));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &raw))) return;
     slot_keep(frame, 1, xrt_native_class_create(&image, 3, &raw, 1));
-    managed_require(xrt_managed_slot_borrow(frame, 1, &target));
-    managed_require(xrt_native_values_prepare(xrt_value_root_current(1), &probe->billing));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &target))) return;
+    if (!managed_ok(xrt_native_values_prepare(xrt_value_root_current(1), &probe->billing))) return;
     probe->changed = xrt_native_host_chdir(target, &image, 3, 1);
     if (probe->invalid_span) CHECK(!probe->changed && xrt_exec_current()->status == XRT_STATUS_PANIC);
-    managed_require(xrt_managed_frame_leave(root, frame));
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
 static void managed_host_chdir(void) {
@@ -1584,7 +1627,9 @@ static void load_average_value(void *context) {
         .payload_alignment=_Alignof(XrtHostNullableOwner), .owned_offsets=frame_offsets};
     LoadAverageProbe *probe = context;
     void *payload = NULL;
-    managed_require(xrt_managed_frame_enter_payload(test_root(), &frame, &probe->frame, &payload));
+    XrtManagedRoot *active = test_root();
+    if (!active) return;
+    if (!managed_ok(xrt_managed_frame_enter_payload(active, &frame, &probe->frame, &payload))) return;
     XrtHostNullableOwner *result = payload;
     XrtManagedHeader *made = xrt_native_os_loadavg(&image, 2, 1);
     if (xrt_exec_current()->status != XRT_STATUS_OK) {
@@ -1592,7 +1637,7 @@ static void load_average_value(void *context) {
         return;
     }
     host_environment_store(result, made);
-    managed_require(xrt_managed_slot_borrow(probe->frame, 0, &probe->before));
+    if (!managed_ok(xrt_managed_slot_borrow(probe->frame, 0, &probe->before))) return;
     probe->available = probe->before != NULL;
     CHECK(*(const unsigned char *)payload == probe->available);
 #if defined(XR_OS_LINUX) || defined(XR_OS_MACOS)
@@ -1614,8 +1659,8 @@ static void load_average_value(void *context) {
 static void load_average_retirement(void *context) {
     LoadAverageProbe *probe = context;
     XrtManagedHeader *current = NULL, *temporary = NULL;
-    managed_require(xrt_managed_slot_borrow(probe->frame, 0, &current));
-    managed_require(xrt_managed_slot_borrow(probe->frame, 1, &temporary));
+    if (!managed_ok(xrt_managed_slot_borrow(probe->frame, 0, &current))) return;
+    if (!managed_ok(xrt_managed_slot_borrow(probe->frame, 1, &temporary))) return;
     CHECK(!temporary);
     if (!probe->published) CHECK(current == probe->before);
     probe->retired = true;
@@ -1627,7 +1672,7 @@ static void managed_host_load_average(void) {
         XrtValueRoot root = {0};
         XrtExecutionFailure failure = {0};
         LoadAverageProbe probe = {.scenario=scenario};
-        managed_require(xrt_native_values_prepare(&root, &probe.billing));
+        if (!managed_ok(xrt_native_values_prepare(&root, &probe.billing))) return;
         CHECK(xrt_billing_owner_retain(probe.billing));
         const XrtHostExecutionControl control = {load_average_current, &probe};
         const XrtTestRetirementHook retiring = {load_average_retirement, &probe};
@@ -1673,12 +1718,13 @@ static void host_file_root(void *context) {
     const XrtManagedFrameSpec spec = {.slot_count=4,.payload_size=sizeof(XrtHostNullableOwner),
         .payload_alignment=_Alignof(XrtHostNullableOwner),.owned_offsets=frame_offsets};
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
-    managed_require(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
-    slot_keep(frame, 2, xrt_native_string_create(call->path, strlen(call->path), 1));
+    if (!managed_ok(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload))) return;
+    if (!slot_text(frame, 2, call->path, strlen(call->path))) return;
     XrtManagedHeader *text = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, 2, &text));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 2, &text))) return;
     bool invalid_data = call->mode == HOST_FILE_WRONG_BACKING || call->mode == HOST_FILE_INVALID_LENGTH;
     const XrtNativeFileOpen open = {
         .image=&host_file_image,.type=2,.path=(const XrtStringBacking *)text,.append=invalid_data,
@@ -1688,14 +1734,14 @@ static void host_file_root(void *context) {
     slot_keep(frame, 0, opened);
     if (invalid_data) {
         XrtManagedHeader *file = NULL;
-        managed_require(xrt_managed_slot_borrow(frame, 0, &file));
+        if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &file))) return;
         XrtManagedHeader *data = text;
         if (call->mode == HOST_FILE_INVALID_LENGTH) {
             const uint8_t byte = 0xff;
             const XrtArrayInput input = {XRT_BACKING_ARRAY_U8,&byte,1};
             slot_keep(frame, 3, xrt_native_array_create(&input, 1));
             data = NULL;
-            managed_require(xrt_managed_slot_borrow(frame, 3, &data));
+            if (!managed_ok(xrt_managed_slot_borrow(frame, 3, &data))) return;
             XrtArrayBacking *array = (XrtArrayBacking *)data;
             array->length = array->capacity + 1;
         }
@@ -1706,18 +1752,18 @@ static void host_file_root(void *context) {
     }
     const XrtPlace owner = {.frame=frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
     const XrtPlace alias = {.frame=frame,.slot=3,.nulls=XRT_PLACE_NONNULL};
-    managed_require(xrt_place_copy_replace(alias, owner, NULL));
-    managed_require(xrt_managed_slot_drop(frame, 0));
+    if (!managed_ok(xrt_place_copy_replace(alias, owner, NULL))) return;
+    if (!managed_ok(xrt_managed_slot_drop(frame, 0))) return;
 #if defined(XR_OS_WINDOWS)
     HANDLE probe = CreateFileA(call->path, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     CHECK(probe == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION);
 #endif
-    managed_require(xrt_managed_slot_drop(frame, 3));
+    if (!managed_ok(xrt_managed_slot_drop(frame, 3))) return;
 #if defined(XR_OS_WINDOWS)
     probe = CreateFileA(call->path, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     CHECK(probe != INVALID_HANDLE_VALUE && CloseHandle(probe));
 #endif
-    managed_require(xrt_managed_frame_leave(root, frame));
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
 static void managed_host_file(void) {
@@ -1801,18 +1847,19 @@ static void host_file_read_publication(void *context) {
     const HostFileReadPublicationCall *call = context;
     enum { READER, RESULT, PATH, MISSING, SLOT_COUNT };
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtValueRoot *execution = xrt_value_root_current(1);
     XrtBillingOwner *billing = NULL;
     const XrtBackingTypes *backings = NULL;
-    managed_require(xrt_native_values_prepare(execution, &billing));
-    managed_require(xrt_native_values_backings(execution, &backings));
+    if (!managed_ok(xrt_native_values_prepare(execution, &billing))) return;
+    if (!managed_ok(xrt_native_values_backings(execution, &backings))) return;
     XrtValueImagePlans *plans = NULL;
     XrtBoundClass binding = {0};
-    managed_require(xrt_value_image_bind(billing, &host_file_image, (XrtManagedLease){0}, &plans));
-    managed_require(xrt_value_image_class(plans, 2, &binding));
+    if (!managed_ok(xrt_value_image_bind(billing, &host_file_image, (XrtManagedLease){0}, &plans))) return;
+    if (!managed_ok(xrt_value_image_class(plans, 2, &binding))) return;
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root, SLOT_COUNT, &frame));
-    managed_require(SLOT_INTO(frame, PATH, xrt_string_backing_create(backings, call->path, strlen(call->path), 0, &slot_out)));
+    if (!managed_ok(xrt_managed_frame_enter(root, SLOT_COUNT, &frame))) return;
+    if (!managed_ok(SLOT_INTO(frame, PATH, xrt_string_backing_create(backings, call->path, strlen(call->path), 0, &slot_out)))) return;
     const XrtStringBacking *path = (const XrtStringBacking *)host_file_borrow(frame, PATH);
     XrtManagedHeader *made = NULL;
     XrtHostFileOpen opened = xrt_host_file_open_current(binding, path, false, false, 1, &made);
@@ -1840,11 +1887,11 @@ static void host_file_read_publication(void *context) {
     char missing[96];
     int length = snprintf(missing, sizeof(missing), "%s/no-entry", call->path);
     CHECK(length > 0 && (size_t)length < sizeof(missing));
-    managed_require(SLOT_INTO(frame, MISSING, xrt_string_backing_create(backings, missing, (size_t)length, 0, &slot_out)));
+    if (!managed_ok(SLOT_INTO(frame, MISSING, xrt_string_backing_create(backings, missing, (size_t)length, 0, &slot_out)))) return;
     const XrtStringBacking *missing_path = (const XrtStringBacking *)host_file_borrow(frame, MISSING);
     opened = xrt_host_file_open_current(binding, missing_path, false, false, 1, &made);
     CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK && !opened.opened && !made);
-    managed_require(xrt_managed_frame_leave(root, frame));
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
     xrt_value_image_drop(&plans);
 }
 
@@ -1893,8 +1940,8 @@ static void host_file_read_abi_fault(void *context) {
     xrt_native_values_use_state(execution, call->state, &file_read_abi_image);
     XrtBillingOwner *billing = NULL;
     const XrtBackingTypes *types = NULL;
-    managed_require(xrt_native_values_prepare(execution, &billing));
-    managed_require(xrt_native_values_backings(execution, &types));
+    if (!managed_ok(xrt_native_values_prepare(execution, &billing))) return;
+    if (!managed_ok(xrt_native_values_backings(execution, &types))) return;
     xrt_billing_owner_fail_after(billing, 0);
     const XrtNativeFileRead read = {
         .image=&file_read_abi_image,.type=READ_ABI_FILE,.result_type=READ_ABI_NULL_BYTES,
@@ -1908,23 +1955,24 @@ static void host_file_read_native_abi(void *context) {
     const HostFileReadPublicationCall *call = context;
     XrtValueRoot *execution = xrt_value_root_current(1);
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtBillingOwner *billing = NULL;
-    managed_require(xrt_native_values_prepare(execution, &billing));
+    if (!managed_ok(xrt_native_values_prepare(execution, &billing))) return;
     const XrtModuleSpec module = {0};
     const XrtModuleSlotSpec module_slot = {0, READ_ABI_FILE, 0, 0, sizeof(void *), _Alignof(void *)};
     const XrtModuleLayoutSpec module_spec = {&file_read_abi_image, &module, 1, NULL, 0, &module_slot, 1,
         sizeof(void *), _Alignof(void *)};
     XrtModuleLayout *layout = NULL;
     XrtModuleState *state = NULL;
-    managed_require(xrt_module_layout_new(billing, &module_spec, (XrtManagedLease){0}, &layout));
-    managed_require(xrt_module_state_new(layout, billing, &state));
+    if (!managed_ok(xrt_module_layout_new(billing, &module_spec, (XrtManagedLease){0}, &layout))) return;
+    if (!managed_ok(xrt_module_state_new(layout, billing, &state))) return;
     xrt_module_layout_drop(&layout);
     xrt_native_values_use_state(execution, state, &file_read_abi_image);
 
     XrtManagedFrame *file_frame = NULL, *read_frame = NULL;
     void *file_payload = NULL, *read_payload = NULL;
-    managed_require(xrt_managed_frame_enter_payload(root, &file_read_abi_frame, &file_frame, &file_payload));
-    slot_keep(file_frame, FILE_ABI_PATH, xrt_native_string_create(call->path, strlen(call->path), 1));
+    if (!managed_ok(xrt_managed_frame_enter_payload(root, &file_read_abi_frame, &file_frame, &file_payload))) return;
+    if (!slot_text(file_frame, FILE_ABI_PATH, call->path, strlen(call->path))) return;
     const XrtManagedHeader *path = host_file_borrow(file_frame, FILE_ABI_PATH);
     const XrtNativeFileOpenRead open = {.image=&file_read_abi_image,.type=READ_ABI_FILE,
         .result_type=READ_ABI_NULL_FILE,.path=path};
@@ -1944,7 +1992,7 @@ static void host_file_read_native_abi(void *context) {
     xrt_locations_release(location);
 
     /* The nested failure borrowed this same live reader and left its cursor in place. */
-    managed_require(xrt_managed_frame_enter_payload(root, &file_read_abi_frame, &read_frame, &read_payload));
+    if (!managed_ok(xrt_managed_frame_enter_payload(root, &file_read_abi_frame, &read_frame, &read_payload))) return;
     XrtNativeFileRead read = {.image=&file_read_abi_image,.type=READ_ABI_FILE,
         .result_type=READ_ABI_NULL_BYTES,.file=reader,.max_bytes=2};
     slot_keep(read_frame, FILE_ABI_RESULT, xrt_native_host_file_read(XR_NATIVE_CALLABLE_IO_FILE_READ, &read, 1));
@@ -1958,8 +2006,8 @@ static void host_file_read_native_abi(void *context) {
     CHECK(xrt_native_host_file_close(XR_NATIVE_CALLABLE_IO_FILE_CLOSE, &file_read_abi_image, READ_ABI_FILE, reader, 1));
     CHECK(!xrt_native_host_file_read(XR_NATIVE_CALLABLE_IO_FILE_READ, &read, 1));
 
-    managed_require(xrt_managed_frame_leave(root, read_frame));
-    managed_require(xrt_managed_frame_leave(root, file_frame));
+    if (!managed_ok(xrt_managed_frame_leave(root, read_frame))) return;
+    if (!managed_ok(xrt_managed_frame_leave(root, file_frame))) return;
     xrt_module_state_drop(&state);
 }
 
@@ -2231,10 +2279,11 @@ static void host_environment_publication(void *context) {
     const XrtManagedFrameSpec spec = {.slot_count=SLOT_COUNT, .payload_size=2 * sizeof(XrtHostNullableOwner),
         .payload_alignment=_Alignof(XrtHostNullableOwner), .owned_offsets=offsets};
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
-    managed_require(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
-    slot_keep(frame, NAME, xrt_native_string_create(key, strlen(key), 1));
+    if (!managed_ok(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload))) return;
+    if (!slot_text(frame, NAME, key, strlen(key))) return;
     const XrtManagedHeader *name = host_environment_slot(frame, NAME);
     XrtHostNullableOwner *result = payload;
     uint8_t *tag = &result->present;
@@ -2248,7 +2297,7 @@ static void host_environment_publication(void *context) {
     CHECK(*tag == 1 && !host_environment_slot(frame, STAGE));
     host_environment_value(prior, "present");
     XrtBillingOwner *billing = NULL;
-    managed_require(xrt_native_values_prepare(xrt_value_root_current(1), &billing));
+    if (!managed_ok(xrt_native_values_prepare(xrt_value_root_current(1), &billing))) return;
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     XrtManagedHeader *made = NULL;
     XrtHostStringLookup rejected = {0};
@@ -2290,7 +2339,7 @@ static void host_environment_publication(void *context) {
     CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
     host_environment_store(result, value);
     CHECK(*tag == 0 && !host_environment_slot(frame, RESULT) && !host_environment_slot(frame, STAGE));
-    managed_require(xrt_managed_frame_leave(root, frame));
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
 typedef struct HostLookupControl {
@@ -2477,15 +2526,15 @@ static void managed_host_environment_retirement(const char *key) {
         XrtValueRoot instance = {0}, call = {0};
         XrtBillingOwner *instance_billing = NULL;
         XrtBillingOwner *call_billing = NULL;
-        managed_require(xrt_native_values_prepare(&instance, &instance_billing));
-        managed_require(xrt_native_values_prepare(&call, &call_billing));
+        if (!managed_ok(xrt_native_values_prepare(&instance, &instance_billing))) return;
+        if (!managed_ok(xrt_native_values_prepare(&call, &call_billing))) return;
         CHECK(call_billing != instance_billing && xrt_billing_owner_retain(call_billing));
 
         XrtManagedRoot *frames = NULL;
-        managed_require(xrt_managed_root_new(call_billing, &frames));
+        if (!managed_ok(xrt_managed_root_new(call_billing, &frames))) return;
         XrtValueBinding previous = xrt_value_root_bind((XrtValueBinding){.root=&call, .frames=&frames});
         XrtManagedFrame *output = NULL;
-        managed_require(xrt_managed_frame_enter(frames, 1, &output));
+        if (!managed_ok(xrt_managed_frame_enter(frames, 1, &output))) return;
 
         EnvironmentSnapshotRetirement probe = {.billing=call_billing, .fail_closes=scenario == 3 ? 3u : 0u,
             .cancel_acquired=scenario == 4, .cancel_after_close=scenario == 1,
@@ -2508,7 +2557,7 @@ static void managed_host_environment_retirement(const char *key) {
             unsigned found = 0;
             for (size_t i = 0; i < entries->length; ++i) {
                 const XrtStringBacking *text = NULL;
-                managed_require(xrt_array_backing_string_at(entries, i, &text));
+                if (!managed_ok(xrt_array_backing_string_at(entries, i, &text))) return;
                 if (text->length > key_length && text->bytes[key_length] == '=' && !memcmp(text->bytes, key, key_length)) {
                     CHECK(text->length == key_length + 1 + strlen(seed) && !strcmp(text->bytes + key_length + 1, seed));
                     ++found;
@@ -2524,9 +2573,9 @@ static void managed_host_environment_retirement(const char *key) {
         }
 
         xrt_billing_owner_fail_after(call_billing, SIZE_MAX);
-        managed_require(xrt_managed_frame_leave(frames, output));
+        if (!managed_ok(xrt_managed_frame_leave(frames, output))) return;
         (void)xrt_value_root_bind(previous);
-        managed_require(xrt_managed_root_destroy(&frames));
+        if (!managed_ok(xrt_managed_root_destroy(&frames))) return;
         CHECK(xrt_value_root_drain(&call) == XR_OS_IO_OK && xrt_value_root_empty(&call));
         CHECK(xrt_billing_finalizer_count(call_billing) == (scenario == 3 ? 1u : 0u));
         const unsigned polls = probe.polls;
@@ -2559,23 +2608,24 @@ typedef struct HostEnvironmentEditCall {
 static void host_environment_edit_root(void *context) {
     HostEnvironmentEditCall *call = context;
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root, 2, &frame));
-    slot_keep(frame, 0, xrt_native_string_create(call->name, strlen(call->name), 1));
+    if (!managed_ok(xrt_managed_frame_enter(root, 2, &frame))) return;
+    if (!slot_text(frame, 0, call->name, strlen(call->name))) return;
     const XrtManagedHeader *name = host_environment_slot(frame, 0);
     const XrtManagedHeader *value = NULL;
     if (call->callable == XR_NATIVE_CALLABLE_OS_SETENV) {
-        slot_keep(frame, 1, xrt_native_string_create("next", 4, 1));
+        if (!slot_text(frame, 1, "next", 4)) return;
         value = host_environment_slot(frame, 1);
     }
 #if defined(XR_OS_WINDOWS)
     XrtBillingOwner *billing = NULL;
-    managed_require(xrt_native_values_prepare(xrt_value_root_current(1), &billing));
+    if (!managed_ok(xrt_native_values_prepare(xrt_value_root_current(1), &billing))) return;
     xrt_billing_owner_fail_after(billing, call->fail_after);
 #endif
     call->result = xrt_native_host_environment_edit(call->callable, name, value, 1);
     CHECK(call->result == (xrt_exec_current()->status == XRT_STATUS_OK));
-    managed_require(xrt_managed_frame_leave(root, frame));
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
 static void managed_host_environment_edit(const char *key, XrtBillingOwner *billing) {
@@ -2744,24 +2794,34 @@ static void managed_root(void *context) {
     /* A Root that cannot be prepared returns with its failure pending. */
     if (!root) return;
     CHECK(root != call->outer && xrt_value_root_current(1) == call->owner);
-    XrtManagedFrame *frame = NULL; managed_require(xrt_managed_frame_enter(root,3,&frame));
-    slot_keep(frame, 0, xrt_native_string_create("ab\0\xc3\xa9",5,1));
-    XrtManagedHeader *text = NULL; managed_require(xrt_managed_slot_borrow(frame,0,&text));
+    XrtManagedFrame *frame = NULL; if (!managed_ok(xrt_managed_frame_enter(root,3,&frame))) return;
+    if (!slot_text(frame, 0, "ab\0\xc3\xa9",5)) return;
+    XrtManagedHeader *text = NULL; if (!managed_ok(xrt_managed_slot_borrow(frame,0,&text))) return;
     /* The entry leaves a failure in the context; leave with it as generated code does. */
     XrtExec *exec = xrt_exec_boundary();
     XrtManagedHeader *concatenated = xrt_native_string_concat_create(exec,text,text,1);
-    if (exec->status != XRT_STATUS_OK) xrt_exec_leave(exec);
+    if (exec->status != XRT_STATUS_OK) return;
     slot_keep(frame, 1, concatenated);
-    XrtManagedHeader *joined = NULL; managed_require(xrt_managed_slot_borrow(frame,1,&joined));
+    XrtManagedHeader *joined = NULL; if (!managed_ok(xrt_managed_slot_borrow(frame,1,&joined))) return;
     const XrtStringBacking *bytes = (const XrtStringBacking *)joined;
     CHECK(bytes->length == 10 && bytes->runes == 8 && !memcmp(bytes->bytes,"ab\0\xc3\xa9" "ab\0\xc3\xa9",10));
-    managed_require(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=2,.nulls=XRT_PLACE_NONNULL},
-        (XrtPlace){.frame=frame,.slot=1,.nulls=XRT_PLACE_NONNULL},NULL));
-    if (call->mode == 1) slot_keep(frame, 0, xrt_native_string_create("\xff",1,1));
-    if (call->mode == 2) xrt_arithmetic_panic(422,1);
-    if (call->mode == 3) managed_require(xrt_managed_slot_take(frame,2,&call->escaped));
+    if (!managed_ok(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=2,.nulls=XRT_PLACE_NONNULL},
+        (XrtPlace){.frame=frame,.slot=1,.nulls=XRT_PLACE_NONNULL},NULL))) return;
+    if (call->mode == 1) {
+        XrtManagedHeader *invalid = xrt_native_string_create("\xff",1,1);
+        CHECK(!invalid && xrt_exec_current()->status == XRT_STATUS_PANIC);
+        XrtManagedHeader *previous = NULL;
+        CHECK(xrt_managed_slot_borrow(frame, 0, &previous) == XRT_MANAGED_OK);
+        CHECK(previous == text);
+        return;
+    }
+    if (call->mode == 2) {
+        (void)xrt_fail_typed(xrt_exec_current(), 422,1);
+        return;
+    }
+    if (call->mode == 3 && !managed_ok(xrt_managed_slot_take(frame,2,&call->escaped))) return;
     if (call->mode == 5 && xrt_print_line(&(XrtPrintPiece){bytes->bytes,bytes->length},1,1))
-        xrt_exec_leave(xrt_exec_boundary());
+        return;
     if (call->mode == 4 || call->mode >= 6) {
         XrtValueRoot inner_owner = {0}; XrtExecutionFailure failure = {0};
         ManagedCall inner = {.owner=&inner_owner,.locations=call->locations,.outer=root,
@@ -2784,12 +2844,12 @@ static void managed_root(void *context) {
         CHECK(xrt_value_root_empty(&inner_owner) && xrt_value_root_current(1) == call->owner &&
             test_root() == root);
         XrtManagedHeader *preserved = NULL;
-        managed_require(xrt_managed_slot_borrow(frame,1,&preserved));
+        if (!managed_ok(xrt_managed_slot_borrow(frame,1,&preserved))) return;
         CHECK(preserved == joined && ((const XrtStringBacking *)preserved)->length == 10);
-        managed_require(xrt_managed_slot_drop(frame,0));
-        slot_keep(frame, 0, xrt_native_string_create("continued",9,1));
+        if (!managed_ok(xrt_managed_slot_drop(frame,0))) return;
+        if (!slot_text(frame, 0, "continued",9)) return;
     }
-    managed_require(xrt_managed_frame_leave(root,frame)); ++call->after;
+    if (!managed_ok(xrt_managed_frame_leave(root,frame))) return; ++call->after;
 }
 static void managed_scopes(void) {
     XrtLocationOwner *map = locations("fixed-execution.xr");
@@ -2855,17 +2915,26 @@ typedef struct LiteralCall {
 static void literal_root(void *context) {
     LiteralCall *call = context;
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtBillingStats held = {0};
     for (unsigned round = 0; round < 2; ++round) {
-        XrtManagedFrame *frame = NULL; managed_require(xrt_managed_frame_enter(root,3,&frame));
-        if (call->mode == 1) slot_keep(frame, 0, xrt_native_literal_keep(&literal_set,2,"\xff",1,1));
-        slot_keep(frame, 0, xrt_native_literal_keep(&literal_set,1,"key\xc3\xa9",5,1));
-        slot_keep(frame, 1, xrt_native_literal_keep(&literal_set,1,"key\xc3\xa9",5,1));
-        slot_keep(frame, 2, xrt_native_literal_keep(&literal_set,2,"",0,1));
+        XrtManagedFrame *frame = NULL; if (!managed_ok(xrt_managed_frame_enter(root,3,&frame))) return;
+        if (call->mode) {
+            XrtManagedHeader *bad = call->mode == 1 ? xrt_native_literal_keep(&literal_set,2,"\xff",1,1) :
+                xrt_native_literal_borrow(&literal_set,2,"\xff",1,1);
+            CHECK(!bad && xrt_exec_current()->status != XRT_STATUS_OK);
+            return;
+        }
+        for (size_t slot = 0; slot < 3; ++slot) {
+            XrtManagedHeader *made = slot == 2 ? xrt_native_literal_keep(&literal_set,2,"",0,1) :
+                xrt_native_literal_keep(&literal_set,1,"key\xc3\xa9",5,1);
+            if (!made) { CHECK(xrt_exec_current()->status != XRT_STATUS_OK); return; }
+            slot_keep(frame, slot, made);
+        }
         XrtManagedHeader *first = NULL, *second = NULL, *empty = NULL;
-        managed_require(xrt_managed_slot_borrow(frame,0,&first));
-        managed_require(xrt_managed_slot_borrow(frame,1,&second));
-        managed_require(xrt_managed_slot_borrow(frame,2,&empty));
+        if (!managed_ok(xrt_managed_slot_borrow(frame,0,&first))) return;
+        if (!managed_ok(xrt_managed_slot_borrow(frame,1,&second))) return;
+        if (!managed_ok(xrt_managed_slot_borrow(frame,2,&empty))) return;
         const XrtStringBacking *text = (const XrtStringBacking *)first;
         CHECK(first == second && first != empty && text->length == 5 && text->runes == 4 &&
             !memcmp(text->bytes,"key\xc3\xa9",5) && !((const XrtStringBacking *)empty)->length);
@@ -2881,14 +2950,14 @@ static void literal_root(void *context) {
             XrtBillingStats again = xrt_native_values_literal_stats(call->owner);
             CHECK(first == call->first && again.bytes == held.bytes && again.blocks == held.blocks);
         }
-        managed_require(xrt_managed_frame_leave(root,frame));
+        if (!managed_ok(xrt_managed_frame_leave(root,frame))) return;
         CHECK(xr_signed_rc_immortal(&first->references));
     }
     ++call->after;
 }
 static void managed_literals(void) {
     XrtLocationOwner *map = locations("literal-execution.xr");
-    for (unsigned mode = 0; mode < 2; ++mode) {
+    for (unsigned mode = 0; mode < 3; ++mode) {
         XrtValueRoot owner = {0}; XrtExecutionFailure failure = {0};
         LiteralCall call = {.owner=&owner,.mode=mode};
         XrtExecutionStatus status = xrt_run_embedded_owned(map,&failure,literal_root,&call,&owner);
@@ -2929,12 +2998,14 @@ typedef struct MessageCall {
 } MessageCall;
 static void message_root(void *context) {
     MessageCall *call = context;
-    XrtManagedRoot *root = test_root(); XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root, 1, &frame));
-    slot_keep(frame, 0, xrt_native_string_create("owned\0\xc3\xa9", 8, 1));
-    managed_require(xrt_managed_slot_take(frame, 0, &call->taken));
-    managed_require(xrt_managed_frame_leave(root, frame));
-    xrt_message_panic_take(&call->taken, 434, 1);
+    XrtManagedRoot *root = test_root();
+    if (!root) return;
+    XrtManagedFrame *frame = NULL;
+    if (!managed_ok(xrt_managed_frame_enter(root, 1, &frame))) return;
+    if (!slot_text(frame, 0, "owned\0\xc3\xa9", 8)) return;
+    if (!managed_ok(xrt_managed_slot_take(frame, 0, &call->taken))) return;
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
+    (void)xrt_fail_message_take(xrt_exec_current(), &call->taken, 434, 1);
 }
 static void managed_message_owner(void) {
     XrtLocationOwner *map = locations("message-owner.xr");
@@ -2978,8 +3049,10 @@ typedef struct StringBindingCall {
 } StringBindingCall;
 static void string_binding_root(void *context) {
     StringBindingCall *call = context;
-    XrtManagedRoot *root = test_root(); XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root, 4, &frame));
+    XrtManagedRoot *root = test_root();
+    if (!root) return;
+    XrtManagedFrame *frame = NULL;
+    if (!managed_ok(xrt_managed_frame_enter(root, 4, &frame))) return;
     size_t before = xrt_billing_owner_stats(call->billing).allocations;
     const XrtBackingTypes *types = NULL;
     if (call->scan) xrt_billing_owner_fail_after(call->billing, call->allowance);
@@ -2988,37 +3061,37 @@ static void string_binding_root(void *context) {
     call->preparation_allocations = xrt_billing_owner_stats(call->billing).allocations - before;
     CHECK(call->preparation_allocations);
     xrt_billing_owner_fail_after(call->billing, SIZE_MAX);
-    managed_require(xrt_native_values_backings(call->owner, &types));
-    managed_require(SLOT_INTO(frame, 0, xrt_string_backing_create(types, "ab", 2, 64, &slot_out)));
-    managed_require(SLOT_INTO(frame, 3, xrt_string_backing_create(types, "z", 1, 0, &slot_out)));
+    if (!managed_ok(xrt_native_values_backings(call->owner, &types))) return;
+    if (!managed_ok(SLOT_INTO(frame, 0, xrt_string_backing_create(types, "ab", 2, 64, &slot_out)))) return;
+    if (!managed_ok(SLOT_INTO(frame, 3, xrt_string_backing_create(types, "z", 1, 0, &slot_out)))) return;
     before = xrt_billing_owner_stats(call->billing).allocations;
     xrt_billing_owner_fail_after(call->billing, 0);
     const XrtManagedHeader *left = NULL, *suffix = NULL;
     XrtPlace binding = {.frame=frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
-    managed_require(xrt_place_borrow(binding, &left));
-    managed_require(xrt_place_borrow((XrtPlace){.frame=frame,.slot=3,.nulls=XRT_PLACE_NONNULL}, &suffix));
+    if (!managed_ok(xrt_place_borrow(binding, &left))) return;
+    if (!managed_ok(xrt_place_borrow((XrtPlace){.frame=frame,.slot=3,.nulls=XRT_PLACE_NONNULL}, &suffix))) return;
     ++call->projections;
-    managed_require(xrt_native_string_append_place(binding, (const XrtStringBacking *)suffix, 1));
-    managed_require(xrt_native_string_append_place(binding, (const XrtStringBacking *)left, 1));
+    if (!managed_ok(xrt_native_string_append_place(binding, (const XrtStringBacking *)suffix, 1))) return;
+    if (!managed_ok(xrt_native_string_append_place(binding, (const XrtStringBacking *)left, 1))) return;
     const XrtManagedHeader *after = NULL;
-    managed_require(xrt_place_borrow(binding, &after));
+    if (!managed_ok(xrt_place_borrow(binding, &after))) return;
     const XrtStringBacking *text = (const XrtStringBacking *)after;
     CHECK(after == left && text->length == 6 && !memcmp(text->bytes, "abzabz", 6) &&
         xr_signed_rc_read(&after->references) == 1);
     /* The append consumes its input on failure. The original binding and
      * suffix are still owned, and nothing was published in the result. */
-    managed_require(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=1,.nulls=XRT_PLACE_NULLABLE},
-        binding,NULL));
+    if (!managed_ok(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=1,.nulls=XRT_PLACE_NULLABLE},
+        binding,NULL))) return;
     XrtStringAppendOwned update = {.source_slot=1,.result_slot=2,.suffix=(const XrtStringBacking *)suffix};
     CHECK(xrt_native_string_append_owned(frame,&update,1) == XRT_MANAGED_OOM);
     XrtManagedHeader *retired = NULL, *unpublished = NULL;
-    managed_require(xrt_managed_slot_borrow(frame,1,&retired));
-    managed_require(xrt_managed_slot_borrow(frame,2,&unpublished));
+    if (!managed_ok(xrt_managed_slot_borrow(frame,1,&retired))) return;
+    if (!managed_ok(xrt_managed_slot_borrow(frame,2,&unpublished))) return;
     CHECK(!retired && !unpublished && xr_signed_rc_read(&after->references) == 1 &&
         xr_signed_rc_read(&suffix->references) == 1 && !memcmp(text->bytes, "abzabz", 6));
     XrtBillingStats stats = xrt_billing_owner_stats(call->billing);
     CHECK(stats.allocations == before && !stats.fail_after);
-    managed_require(xrt_managed_frame_leave(root, frame)); ++call->completed;
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return; ++call->completed;
 }
 static void managed_string_bindings(void) {
     XrtLocationOwner *map = locations("string-binding.xr");
@@ -3048,52 +3121,56 @@ static void managed_string_bindings(void) {
 }
 static void state_string_root(void *context, XrtModuleState *state) {
     unsigned *completed = context;
-    XrtManagedRoot *root = test_root(); XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root,4,&frame));
+    XrtManagedRoot *root = test_root();
+    if (!root) return;
+    XrtManagedFrame *frame = NULL;
+    if (!managed_ok(xrt_managed_frame_enter(root,4,&frame))) return;
     if (xrt_native_string_binding_prepare(1)) return;
     const XrtBackingTypes *types = NULL;
-    managed_require(xrt_native_values_backings(xrt_value_root_current(1), &types));
-    slot_keep(frame, 0, xrt_native_string_create("state",5,1)); XrtManagedHeader *first = NULL;
-    managed_require(xrt_managed_slot_borrow(frame,0,&first));
-    xrt_module_require(xrt_module_begin(state,0),1); XrtModuleRef *reference = NULL;
-    xrt_module_require(xrt_module_construct(state,0,&first,&reference),1);
-    xrt_module_require(xrt_module_publish(reference),1); xrt_module_require(xrt_module_ready(state,0),1);
-    XrtExternalOwner source; xrt_module_require(xrt_module_external_owner(reference,0,&source),1);
-    managed_require(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=1,.nulls=XRT_PLACE_NONNULL},
-        (XrtPlace){.external=&source,.nulls=XRT_PLACE_NONNULL},NULL));
-    managed_require(xrt_managed_slot_drop(frame,0));
-    slot_keep(frame, 0, xrt_native_string_create("new",3,1)); XrtManagedHeader *replacement = NULL;
-    managed_require(xrt_managed_slot_borrow(frame,0,&replacement));
-    xrt_module_require(xrt_module_replace(reference,&replacement),1);
-    XrtManagedHeader *snapshot = NULL; managed_require(xrt_managed_slot_borrow(frame,1,&snapshot));
+    if (!managed_ok(xrt_native_values_backings(xrt_value_root_current(1), &types))) return;
+    if (!slot_text(frame, 0, "state",5)) return;
+    XrtManagedHeader *first = NULL;
+    if (!managed_ok(xrt_managed_slot_borrow(frame,0,&first))) return;
+    if (!managed_ok(xrt_module_begin(state,0))) return; XrtModuleRef *reference = NULL;
+    if (!managed_ok(xrt_module_construct(state,0,&first,&reference))) return;
+    if (!managed_ok(xrt_module_publish(reference))) return; if (!managed_ok(xrt_module_ready(state,0))) return;
+    XrtExternalOwner source; if (!managed_ok(xrt_module_external_owner(reference,0,&source))) return;
+    if (!managed_ok(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=1,.nulls=XRT_PLACE_NONNULL},
+        (XrtPlace){.external=&source,.nulls=XRT_PLACE_NONNULL},NULL))) return;
+    if (!managed_ok(xrt_managed_slot_drop(frame,0))) return;
+    if (!slot_text(frame, 0, "new",3)) return;
+    XrtManagedHeader *replacement = NULL;
+    if (!managed_ok(xrt_managed_slot_borrow(frame,0,&replacement))) return;
+    if (!managed_ok(xrt_module_replace(reference,&replacement))) return;
+    XrtManagedHeader *snapshot = NULL; if (!managed_ok(xrt_managed_slot_borrow(frame,1,&snapshot))) return;
     const XrtStringBacking *old = (const XrtStringBacking *)snapshot;
     CHECK(old->length == 5 && !memcmp(old->bytes,"state",5));
-    const void *binding = NULL; xrt_module_require(xrt_module_borrow(reference,&binding),1);
+    const void *binding = NULL; if (!managed_ok(xrt_module_borrow(reference,&binding))) return;
     CHECK(*(XrtManagedHeader *const *)binding == replacement);
-    slot_keep(frame, 2, xrt_native_string_create("!",1,1));
-    XrtManagedHeader *suffix = NULL; managed_require(xrt_managed_slot_borrow(frame,2,&suffix));
+    if (!slot_text(frame, 2, "!",1)) return;
+    XrtManagedHeader *suffix = NULL; if (!managed_ok(xrt_managed_slot_borrow(frame,2,&suffix))) return;
     XrtPlace place = {.external=&source,.nulls=XRT_PLACE_NONNULL};
-    managed_require(xrt_native_string_append_place(place,(const XrtStringBacking *)suffix,1));
-    const XrtManagedHeader *current = NULL; managed_require(xrt_place_borrow(place,&current));
+    if (!managed_ok(xrt_native_string_append_place(place,(const XrtStringBacking *)suffix,1))) return;
+    const XrtManagedHeader *current = NULL; if (!managed_ok(xrt_place_borrow(place,&current))) return;
     CHECK(current != replacement && ((const XrtStringBacking *)current)->length == 4 &&
         !memcmp(((const XrtStringBacking *)current)->bytes,"new!",4));
     CHECK(((const XrtStringBacking *)replacement)->length == 3 && !memcmp(old->bytes,"state",5));
     XrtBillingOwner *billing = NULL;
-    managed_require(xrt_native_values_prepare(xrt_value_root_current(1),&billing));
+    if (!managed_ok(xrt_native_values_prepare(xrt_value_root_current(1),&billing))) return;
     xrt_billing_owner_fail_after(billing,0);
     size_t allocations = xrt_billing_owner_stats(billing).allocations;
-    managed_require(xrt_native_string_append_place(place,(const XrtStringBacking *)current,1));
-    const XrtManagedHeader *doubled = NULL; managed_require(xrt_place_borrow(place,&doubled));
+    if (!managed_ok(xrt_native_string_append_place(place,(const XrtStringBacking *)current,1))) return;
+    const XrtManagedHeader *doubled = NULL; if (!managed_ok(xrt_place_borrow(place,&doubled))) return;
     CHECK(doubled == current && ((const XrtStringBacking *)doubled)->length == 8 &&
         !memcmp(((const XrtStringBacking *)doubled)->bytes,"new!new!",8) &&
         xrt_billing_owner_stats(billing).allocations == allocations);
-    managed_require(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=0,.nulls=XRT_PLACE_NONNULL},place,NULL));
+    if (!managed_ok(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=0,.nulls=XRT_PLACE_NONNULL},place,NULL))) return;
     CHECK(xrt_string_backing_append_place(place,types,(const XrtStringBacking *)suffix) == XRT_MANAGED_OOM);
     CHECK(xrt_native_string_append_place(place,(const XrtStringBacking *)suffix,1) == XRT_MANAGED_OOM);
-    const XrtManagedHeader *preserved = NULL; managed_require(xrt_place_borrow(place,&preserved));
+    const XrtManagedHeader *preserved = NULL; if (!managed_ok(xrt_place_borrow(place,&preserved))) return;
     CHECK(preserved == doubled && ((const XrtStringBacking *)preserved)->length == 8);
-    XrtManagedHeader *escaped = NULL; managed_require(xrt_managed_slot_take(frame,0,&escaped));
-    managed_require(xrt_managed_frame_leave(root,frame));
+    XrtManagedHeader *escaped = NULL; if (!managed_ok(xrt_managed_slot_take(frame,0,&escaped))) return;
+    if (!managed_ok(xrt_managed_frame_leave(root,frame))) return;
     xrt_module_state_clear(state);
     CHECK(((const XrtStringBacking *)escaped)->length == 8 &&
         !memcmp(((const XrtStringBacking *)escaped)->bytes,"new!new!",8) &&
@@ -3159,24 +3236,24 @@ static void reentrant_state_literals(XrtBillingOwner *billing, XrtModuleState *s
     static const uint8_t keys[2] = {0};
     static const char text[] = "reentrant literal";
     XrtValueRoot outer = {0}, peer = {0};
-    managed_require(xrt_native_values_prepare_shared_billing(&outer,billing));
-    managed_require(xrt_native_values_prepare_shared_billing(&peer,billing));
+    if (!managed_ok(xrt_native_values_prepare_shared_billing(&outer,billing))) return;
+    if (!managed_ok(xrt_native_values_prepare_shared_billing(&peer,billing))) return;
     xrt_native_values_use_state(&outer,state,image);
     xrt_native_values_use_state(&peer,state,image);
 
     XrtManagedHeader *value = NULL;
-    managed_require(xrt_native_literal_find(&outer,&keys[0],1,1,"warm",4,&value));
+    if (!managed_ok(xrt_native_literal_find(&outer,&keys[0],1,1,"warm",4,&value))) return;
     XrtBillingStats before = xrt_native_values_literal_stats(&outer);
     *allocator = (ReentrantLiteralAllocator){.peer=&peer,.key=&keys[1],.length=sizeof(text)-1,
         .text=text,.ordinal=1};
-    managed_require(xrt_native_literal_find(&outer,&keys[1],2,1,text,sizeof(text)-1,&value));
+    if (!managed_ok(xrt_native_literal_find(&outer,&keys[1],2,1,text,sizeof(text)-1,&value))) return;
     CHECK(!allocator->peer && allocator->published == value);
     XrtBillingStats after = xrt_native_values_literal_stats(&outer);
     CHECK(after.blocks == before.blocks + 3);
 
     *allocator = (ReentrantLiteralAllocator){.peer=&peer,.key=&keys[1],.length=sizeof(text)-1,
         .allocation_size=sizeof(XrtStringBacking)+sizeof(text),.text=text,.ordinal=2};
-    managed_require(xrt_native_literal_find(&outer,&keys[1],2,2,text,sizeof(text)-1,&value));
+    if (!managed_ok(xrt_native_literal_find(&outer,&keys[1],2,2,text,sizeof(text)-1,&value))) return;
     CHECK(!allocator->peer && allocator->published == value);
     XrtBillingStats final = xrt_native_values_literal_stats(&outer);
     CHECK(final.blocks == after.blocks + 1 && final.bytes - after.bytes == allocator->allocation_size);
@@ -3194,15 +3271,15 @@ typedef struct LiteralPublisher {
 
 static void *publish_literal(void *context) {
     LiteralPublisher *publisher = context;
-    managed_require(xrt_native_literal_find(&publisher->root,&racing_literal_key,RACING_LITERAL_SLOTS,1,
-        racing_literal,sizeof(racing_literal)-1,&publisher->received));
+    if (!managed_ok(xrt_native_literal_find(&publisher->root,&racing_literal_key,RACING_LITERAL_SLOTS,1,
+        racing_literal,sizeof(racing_literal)-1,&publisher->received))) return NULL;
     XrtManagedRoot *root = xrt_native_values_existing_root(&publisher->root);
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root,1,&frame));
+    if (!managed_ok(xrt_managed_frame_enter(root,1,&frame))) return NULL;
     for (unsigned i = 0; i < 64; ++i)
-        managed_require(SLOT_INTO(frame,0,xrt_native_literal_acquire(&publisher->root,&racing_literal_key,
-            RACING_LITERAL_SLOTS,1,racing_literal,sizeof(racing_literal)-1,&slot_out)));
-    managed_require(xrt_managed_frame_leave(root,frame));
+        if (!managed_ok(SLOT_INTO(frame,0,xrt_native_literal_acquire(&publisher->root,&racing_literal_key,
+            RACING_LITERAL_SLOTS,1,racing_literal,sizeof(racing_literal)-1,&slot_out)))) return NULL;
+    if (!managed_ok(xrt_managed_frame_leave(root,frame))) return NULL;
     return NULL;
 }
 
@@ -3212,10 +3289,10 @@ static void parallel_state_literals(XrtBillingOwner *billing, XrtModuleState *st
     LiteralPublisher publishers[2] = {0};
     for (unsigned i = 0; i < 2; ++i) {
         XrtValueRoot *root = &publishers[i].root;
-        managed_require(xrt_native_values_prepare_shared_billing(root,billing));
+        if (!managed_ok(xrt_native_values_prepare_shared_billing(root,billing))) return;
         xrt_native_values_use_state(root,state,image);
         XrtManagedHeader *warm = NULL;
-        managed_require(xrt_native_literal_find(root,&warm_keys[i],1,1,"warm",4,&warm));
+        if (!managed_ok(xrt_native_literal_find(root,&warm_keys[i],1,1,"warm",4,&warm))) return;
     }
     const XrtBillingStats before = xrt_native_values_literal_stats(&publishers[0].root);
     LiteralAllocationRace race = {.table_slots_bytes=RACING_LITERAL_SLOTS * sizeof(_Atomic(XrtManagedHeader *)),
@@ -3253,13 +3330,13 @@ static void state_literals_across_native_roots(void) {
         {&provider,retain_literal_provider,drop_literal_provider}};
     CHECK(xrt_billing_owner_new(&allocator,SIZE_MAX,&billing) == XRT_MANAGED_OK);
     const XrtBillingStats empty = xrt_billing_owner_stats(billing);
-    managed_require(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
-    managed_require(xrt_module_state_new(layout,billing,&state));
+    if (!managed_ok(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout))) return;
+    if (!managed_ok(xrt_module_state_new(layout,billing,&state))) return;
     XrtManagedHeader *first = NULL;
     XrtBillingStats literals = {0};
     for (unsigned pass = 0; pass < 2; ++pass) {
         XrtValueRoot root = {0};
-        managed_require(xrt_native_values_prepare_shared_billing(&root,billing));
+        if (!managed_ok(xrt_native_values_prepare_shared_billing(&root,billing))) return;
         xrt_native_values_use_state(&root,state,&image);
         XrtManagedHeader *value = NULL;
         if (!pass) {
@@ -3267,23 +3344,23 @@ static void state_literals_across_native_roots(void) {
                 XRT_MANAGED_BAD_UTF8 && !value);
             CHECK(xrt_native_values_literal_stats(&root).blocks == 2);
         }
-        managed_require(xrt_native_literal_find(&root,&literal_set_key,1,1,"root",4,&value));
+        if (!managed_ok(xrt_native_literal_find(&root,&literal_set_key,1,1,"root",4,&value))) return;
         XrtBillingStats held = xrt_native_values_literal_stats(&root);
         if (!pass) {
             first = value;
             literals = held;
             CHECK(held.blocks == 3 && held.bytes);
-            managed_require(xrt_module_begin(state,0));
-            managed_require(xrt_module_initialize(state,0,&value));
-            managed_require(xrt_module_ready(state,0));
+            if (!managed_ok(xrt_module_begin(state,0))) return;
+            if (!managed_ok(xrt_module_initialize(state,0,&value))) return;
+            if (!managed_ok(xrt_module_ready(state,0))) return;
         } else {
             CHECK(value == first && held.blocks == literals.blocks && held.bytes == literals.bytes);
         }
         CHECK(xrt_value_root_drain(&root) == XR_OS_IO_OK && xrt_value_root_empty(&root));
         XrtModuleRef *reference = NULL;
         const void *binding = NULL;
-        managed_require(xrt_module_reference(state,0,&reference));
-        managed_require(xrt_module_borrow(reference,&binding));
+        if (!managed_ok(xrt_module_reference(state,0,&reference))) return;
+        if (!managed_ok(xrt_module_borrow(reference,&binding))) return;
         CHECK(*(XrtManagedHeader *const *)binding == first && xr_signed_rc_immortal(&first->references));
     }
     reentrant_state_literals(billing,state,&image,&provider);
@@ -3299,12 +3376,12 @@ static void checked_directory_name_append(XrtManagedRoot *root, XrtBillingOwner 
     const XrtBackingTypes *backings) {
     enum { NAMES, NAME, SLOT_COUNT };
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root, SLOT_COUNT, &frame));
-    managed_require(SLOT_INTO(frame, NAMES, xrt_native_array_empty_checked(XRT_BACKING_ARRAY_STRING, &slot_out)));
-    managed_require(SLOT_INTO(frame, NAME, xrt_string_backing_create(backings, "entry", 5, 0, &slot_out)));
+    if (!managed_ok(xrt_managed_frame_enter(root, SLOT_COUNT, &frame))) return;
+    if (!managed_ok(SLOT_INTO(frame, NAMES, xrt_native_array_empty_checked(XRT_BACKING_ARRAY_STRING, &slot_out)))) return;
+    if (!managed_ok(SLOT_INTO(frame, NAME, xrt_string_backing_create(backings, "entry", 5, 0, &slot_out)))) return;
     XrtManagedHeader *before = NULL, *borrowed_name = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, NAMES, &before));
-    managed_require(xrt_managed_slot_borrow(frame, NAME, &borrowed_name));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, NAMES, &before))) return;
+    if (!managed_ok(xrt_managed_slot_borrow(frame, NAME, &borrowed_name))) return;
     XrtPlace binding = {.frame=frame,.slot=NAMES,.nulls=XRT_PLACE_NONNULL};
     XrtArrayUpdate push = {.operation=XRT_ARRAY_UPDATE_PUSH,
         .item={.kind=XRT_BACKING_ARRAY_STRING,.value.string=(XrtStringBacking *)borrowed_name}};
@@ -3314,17 +3391,18 @@ static void checked_directory_name_append(XrtManagedRoot *root, XrtBillingOwner 
         XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     XrtManagedHeader *same = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, NAMES, &same));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, NAMES, &same))) return;
     CHECK(same == before && !((const XrtArrayBacking *)same)->length);
     CHECK(xrt_billing_owner_stats(billing).bytes == bill.bytes);
-    managed_require(xrt_native_array_update_place_checked(binding, XRT_BACKING_ARRAY_STRING, &push));
+    if (!managed_ok(xrt_native_array_update_place_checked(binding, XRT_BACKING_ARRAY_STRING, &push))) return;
     XrtManagedHeader *array = NULL;
-    managed_require(xrt_managed_slot_borrow(frame, NAMES, &array));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, NAMES, &array))) return;
     CHECK(((const XrtArrayBacking *)array)->length == 1);
     XrtArrayItem item = {0};
     xrt_native_array_get(array, XRT_BACKING_ARRAY_STRING, 0, &item, 1);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
     CHECK((XrtManagedHeader *)item.value.string == borrowed_name);
-    managed_require(xrt_managed_frame_leave(root, frame));
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
 static void checked_empty_array_root(void *context) {
@@ -3333,11 +3411,11 @@ static void checked_empty_array_root(void *context) {
     xrt_billing_owner_fail_after(billing, 0);
     CHECK(xrt_native_managed_root_checked(&root) == XRT_MANAGED_OOM && !root);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    managed_require(xrt_native_managed_root_checked(&root));
+    if (!managed_ok(xrt_native_managed_root_checked(&root))) return;
     CHECK(root && root == test_root());
 
     const XrtBackingTypes *backings = NULL;
-    managed_require(xrt_native_values_backings(xrt_value_root_active(), &backings));
+    if (!managed_ok(xrt_native_values_backings(xrt_value_root_active(), &backings))) return;
     CHECK(backings);
     for (unsigned k = 0; k < XRT_BACKING_ARRAY_COUNT; ++k) {
         XrtBackingArrayKind kind = (XrtBackingArrayKind)k;
@@ -3347,7 +3425,7 @@ static void checked_empty_array_root(void *context) {
         CHECK(xrt_native_array_empty_checked(kind, &owner) == XRT_MANAGED_OOM);
         CHECK(!owner && xrt_billing_owner_stats(billing).bytes == before.bytes);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
-        managed_require(xrt_native_array_empty_checked(kind, &owner));
+        if (!managed_ok(xrt_native_array_empty_checked(kind, &owner))) return;
         CHECK(xrt_backing_array_matches(owner, kind));
         const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
         CHECK(!array->length && !array->capacity);
@@ -3370,7 +3448,7 @@ static void checked_empty_array_root(void *context) {
     CHECK(xrt_native_array_inline_empty_checked(&image, 3, &owner) == XRT_MANAGED_OOM);
     CHECK(!owner && xrt_billing_owner_stats(billing).bytes == before.bytes);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    managed_require(xrt_native_array_inline_empty_checked(&image, 3, &owner));
+    if (!managed_ok(xrt_native_array_inline_empty_checked(&image, 3, &owner))) return;
     CHECK(owner);
     const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
     CHECK(!array->length && !array->capacity);
@@ -3383,7 +3461,7 @@ static void managed_checked_empty_arrays(void) {
     XrtExecutionFailure failure = {0};
     XrtValueRoot value_root = {0};
     XrtBillingOwner *billing = NULL;
-    managed_require(xrt_native_values_prepare(&value_root, &billing));
+    if (!managed_ok(xrt_native_values_prepare(&value_root, &billing))) return;
     CHECK(xrt_billing_owner_retain(billing));
     CHECK(xrt_run_embedded_owned(source, &failure, checked_empty_array_root, billing, &value_root) ==
         XRT_EXECUTION_COMPLETED);
@@ -3396,7 +3474,7 @@ static void managed_directory_allocation_failure(void *context) {
     const bool fail_close = *(const bool *)context;
     XrtNativeDirectoryStatus closed = fail_close ? xrt_native_host_directory_cleanup_close_checked(0, 2) : 0;
     CHECK((closed != 0) == fail_close);
-    xrt_native_managed_failure_with_directory(XRT_MANAGED_OOM, 1, closed);
+    CHECK(xrt_fail_managed_with_directory(xrt_exec_current(), XRT_MANAGED_OOM, 1, closed) == XRT_STATUS_FATAL);
     CHECK(xrt_exec_current()->status == XRT_STATUS_FATAL);
 }
 
@@ -3447,7 +3525,7 @@ static const XrtManagedFrameSpec bound_pipe_read_frame = {.slot_count=2,
 
 static void await_pipe_transfer(XrtPipeWait *wait) {
     XrtTaskResult wake = {0};
-    managed_require(xrt_sched_await(xrt_execution_tasks(), wait->ready, &wake));
+    if (!managed_ok(xrt_sched_await(xrt_execution_tasks(), wait->ready, &wake))) return;
     xrt_native_pipe_resume(wait, wake);
     while (wait->ready) {
         xr_thread_yield();
@@ -3459,24 +3537,25 @@ static void bound_pipe_read(void *context) {
     unsigned scenario = *(unsigned *)context;
     bool fail_allocation = scenario == 1;
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
-    managed_require(xrt_managed_frame_enter_payload(root, &bound_pipe_read_frame, &frame, &payload));
+    if (!managed_ok(xrt_managed_frame_enter_payload(root, &bound_pipe_read_frame, &frame, &payload))) return;
     XrtBillingOwner *billing = NULL;
     const XrtBackingTypes *types = NULL;
-    managed_require(xrt_native_values_prepare(xrt_value_root_current(1), &billing));
-    managed_require(xrt_native_values_backings(xrt_value_root_current(1), &types));
+    if (!managed_ok(xrt_native_values_prepare(xrt_value_root_current(1), &billing))) return;
+    if (!managed_ok(xrt_native_values_backings(xrt_value_root_current(1), &types))) return;
 
     int64_t reader = 0, writer = 0;
     CHECK(xrt_native_pipe_open(&reader, &writer, 1));
     XrtPipeWait wait = {0};
-    managed_require(xrt_native_pipe_read_begin(&wait, writer, 8, 1));
+    if (!managed_ok(xrt_native_pipe_read_begin(&wait, writer, 8, 1))) return;
     CHECK(!wait.request && !wait.ready);
     nullable_land(payload, xrt_native_pipe_read_finish(&wait, 1));
     CHECK(!*(uint8_t *)payload && !host_file_borrow(frame, 0));
 
     if (scenario != 2) CHECK(xrt_native_pipe_close(writer, 1));
-    managed_require(xrt_native_pipe_read_begin(&wait, reader, scenario == 2 ? 0 : 8, 1));
+    if (!managed_ok(xrt_native_pipe_read_begin(&wait, reader, scenario == 2 ? 0 : 8, 1))) return;
     CHECK(wait.request && wait.ready == XRT_TASK_PARKED && !xrt_native_pipe_close(reader, 1));
     await_pipe_transfer(&wait);
     if (fail_allocation) xrt_billing_owner_fail_after(billing, 0);
@@ -3490,7 +3569,7 @@ static void bound_pipe_read(void *context) {
     check_file_read_bytes(frame, 0, NULL, 0, 0);
     if (scenario == 2) CHECK(xrt_native_pipe_close(writer, 1));
     CHECK(xrt_native_pipe_close(reader, 1));
-    managed_require(xrt_managed_frame_leave(root, frame));
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
 typedef struct BoundPipeReadCancel {
@@ -3504,7 +3583,7 @@ typedef struct BoundPipeReadCancel {
 static void drop_bound_pipe_read(void *context) {
     BoundPipeReadCancel *operation = context;
     xrt_native_pipe_drop(&operation->wait);
-    if (operation->parked) managed_require(xrt_managed_frame_discard(&operation->parked));
+    if (operation->parked) if (!managed_ok(xrt_managed_frame_discard(&operation->parked))) return;
 }
 
 static XrtTaskStep resume_bound_pipe_read(void *context, XrtTaskResult wake) {
@@ -3513,7 +3592,7 @@ static XrtTaskStep resume_bound_pipe_read(void *context, XrtTaskResult wake) {
     if (operation->wait.ready) return (XrtTaskStep){.wait_for=operation->wait.ready,
         .resume=resume_bound_pipe_read, .frame=operation, .drop_frame=drop_bound_pipe_read};
     XrtManagedFrameLocations locations = {0};
-    managed_require(xrt_managed_frame_resume(operation->root, &operation->parked, &locations));
+    if (!managed_ok(xrt_managed_frame_resume(operation->root, &operation->parked, &locations))) return (XrtTaskStep){.failed=true};
     CHECK(!xrt_native_pipe_read_finish(&operation->wait, 1));
     CHECK(xrt_exec_current()->status != XRT_STATUS_OK && !operation->wait.request &&
         !operation->wait.ready && !*(uint8_t *)locations.payload);
@@ -3527,12 +3606,13 @@ static XrtTaskStep start_bound_pipe_read(void *context, uint32_t worker,
     CHECK(!count);
     BoundPipeReadCancel *operation = context;
     operation->root = test_root();
+    if (!operation->root) return (XrtTaskStep){.failed=true};
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter_layout(operation->root, &bound_pipe_read_frame, &frame));
-    managed_require(xrt_native_pipe_read_begin(&operation->wait, operation->reader, 8, 1));
+    if (!managed_ok(xrt_managed_frame_enter_layout(operation->root, &bound_pipe_read_frame, &frame))) return (XrtTaskStep){.failed=true};
+    if (!managed_ok(xrt_native_pipe_read_begin(&operation->wait, operation->reader, 8, 1))) return (XrtTaskStep){.failed=true};
     CHECK(operation->wait.ready == XRT_TASK_PARKED);
-    managed_require(xrt_managed_frame_park(operation->root, frame, &operation->parked));
-    managed_require(xrt_sched_resolve(xrt_execution_tasks(), operation->started, (XrtTaskResult){0}));
+    if (!managed_ok(xrt_managed_frame_park(operation->root, frame, &operation->parked))) return (XrtTaskStep){.failed=true};
+    if (!managed_ok(xrt_sched_resolve(xrt_execution_tasks(), operation->started, (XrtTaskResult){0}))) return (XrtTaskStep){.failed=true};
     return (XrtTaskStep){.wait_for=operation->wait.ready, .resume=resume_bound_pipe_read,
         .frame=operation, .drop_frame=drop_bound_pipe_read};
 }
@@ -3543,17 +3623,17 @@ static void cancel_bound_pipe_read(void *context) {
     int64_t writer = 0;
     CHECK(xrt_native_pipe_open(&operation->reader, &writer, 1));
     XrtTaskHandle read_task = NULL;
-    managed_require(xrt_sched_promise(scheduler, &operation->started));
-    managed_require(xrt_sched_spawn(scheduler, start_bound_pipe_read, operation, 0, NULL, 0, &read_task));
+    if (!managed_ok(xrt_sched_promise(scheduler, &operation->started))) return;
+    if (!managed_ok(xrt_sched_spawn(scheduler, start_bound_pipe_read, operation, 0, NULL, 0, &read_task))) return;
     XrtTaskResult result = {0};
-    managed_require(xrt_sched_await(scheduler, operation->started, &result));
-    managed_require(xrt_sched_release(scheduler, operation->started));
+    if (!managed_ok(xrt_sched_await(scheduler, operation->started, &result))) return;
+    if (!managed_ok(xrt_sched_release(scheduler, operation->started))) return;
     CHECK(!xrt_native_pipe_close(operation->reader, 1));
-    managed_require(xrt_sched_cancel(scheduler, read_task, 1));
-    managed_require(xrt_sched_await(scheduler, read_task, &result));
+    if (!managed_ok(xrt_sched_cancel(scheduler, read_task, 1))) return;
+    if (!managed_ok(xrt_sched_await(scheduler, read_task, &result))) return;
     CHECK(result.kind == XRT_TASK_CANCELLED && result.source_id == 1);
     CHECK(xrt_native_pipe_close(operation->reader, 1) && xrt_native_pipe_close(writer, 1));
-    managed_require(xrt_sched_release(scheduler, read_task));
+    if (!managed_ok(xrt_sched_release(scheduler, read_task))) return;
 }
 
 static void managed_bound_pipe_read(void) {
@@ -3582,21 +3662,22 @@ static void bound_pipe_write_snapshot_failure(void *context) {
     (void)context;
     XrtValueRoot *value_root = xrt_value_root_current(1);
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter_layout(root, &bound_pipe_read_frame, &frame));
+    if (!managed_ok(xrt_managed_frame_enter_layout(root, &bound_pipe_read_frame, &frame))) return;
     XrtBillingOwner *billing = NULL;
     const XrtBackingTypes *types = NULL;
-    managed_require(xrt_native_values_prepare(value_root, &billing));
-    managed_require(xrt_native_values_backings(value_root, &types));
+    if (!managed_ok(xrt_native_values_prepare(value_root, &billing))) return;
+    if (!managed_ok(xrt_native_values_backings(value_root, &types))) return;
     const uint8_t bytes[] = {0, 128, 255};
-    managed_require(SLOT_INTO(frame, 0, xrt_array_backing_u8_create(types, bytes, sizeof(bytes), sizeof(bytes), &slot_out)));
+    if (!managed_ok(SLOT_INTO(frame, 0, xrt_array_backing_u8_create(types, bytes, sizeof(bytes), sizeof(bytes), &slot_out)))) return;
     int64_t reader, writer;
     CHECK(xrt_native_pipe_open(&reader, &writer, 1));
     /* The transfer record and the raw operation allocate before the worker
      * can acquire its independent snapshot. Fail that snapshot allocation. */
     xrt_billing_owner_fail_after(billing, 2);
     XrtPipeWait wait = {0};
-    managed_require(xrt_native_pipe_write_begin(&wait, writer, host_file_borrow(frame, 0), 1));
+    if (!managed_ok(xrt_native_pipe_write_begin(&wait, writer, host_file_borrow(frame, 0), 1))) return;
     CHECK(wait.ready && wait.request);
     await_pipe_transfer(&wait);
     CHECK(xrt_native_pipe_write_finish(&wait, 1) == -1);
@@ -3699,7 +3780,7 @@ static pid_t start_pipe_stdio_child(const char *executable, const XrtHostPipeStd
 static void read_pipe_stdio(XrtManagedFrame *frame, void *payload, int64_t token, const uint8_t *expected, size_t length) {
     for (unsigned attempt = 0; attempt < 2; ++attempt) {
         XrtPipeWait wait = {0};
-        managed_require(xrt_native_pipe_read_begin(&wait, token, 8, 1));
+        if (!managed_ok(xrt_native_pipe_read_begin(&wait, token, 8, 1))) return;
         await_pipe_transfer(&wait);
         nullable_land(payload, xrt_native_pipe_read_finish(&wait, 1));
         check_file_read_bytes(frame, 0, expected, attempt ? 0 : length, attempt ? 0 : length);
@@ -3709,16 +3790,17 @@ static void read_pipe_stdio(XrtManagedFrame *frame, void *payload, int64_t token
 static void exchange_pipe_stdio(pid_t child, int64_t input, int64_t output, int64_t error) {
     XrtValueRoot *value_root = xrt_value_root_current(1);
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *frame = NULL;
     const XrtBackingTypes *types = NULL;
     void *payload = NULL;
-    managed_require(xrt_managed_frame_enter_payload(root, &bound_pipe_read_frame, &frame, &payload));
-    managed_require(xrt_native_values_backings(value_root, &types));
-    managed_require(SLOT_INTO(frame, 1, xrt_array_backing_u8_create(types, pipe_stdio_input,
-        sizeof(pipe_stdio_input), sizeof(pipe_stdio_input), &slot_out)));
+    if (!managed_ok(xrt_managed_frame_enter_payload(root, &bound_pipe_read_frame, &frame, &payload))) return;
+    if (!managed_ok(xrt_native_values_backings(value_root, &types))) return;
+    if (!managed_ok(SLOT_INTO(frame, 1, xrt_array_backing_u8_create(types, pipe_stdio_input,
+        sizeof(pipe_stdio_input), sizeof(pipe_stdio_input), &slot_out)))) return;
     XrtPipeWait writing = {0};
-    managed_require(xrt_native_pipe_write_begin(&writing, input, host_file_borrow(frame, 1), 1));
-    managed_require(xrt_managed_slot_drop(frame, 1));
+    if (!managed_ok(xrt_native_pipe_write_begin(&writing, input, host_file_borrow(frame, 1), 1))) return;
+    if (!managed_ok(xrt_managed_slot_drop(frame, 1))) return;
     await_pipe_transfer(&writing);
     CHECK(xrt_native_pipe_write_finish(&writing, 1) == sizeof(pipe_stdio_input));
     CHECK(xrt_native_pipe_close(input, 1));
@@ -3726,7 +3808,7 @@ static void exchange_pipe_stdio(pid_t child, int64_t input, int64_t output, int6
     CHECK(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 23);
     read_pipe_stdio(frame, payload, output, pipe_stdio_output, sizeof(pipe_stdio_output));
     read_pipe_stdio(frame, payload, error, pipe_stdio_error, sizeof(pipe_stdio_error));
-    managed_require(xrt_managed_frame_leave(root, frame));
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 #endif
 
@@ -3794,29 +3876,30 @@ static void receive_nullable_bytes(void *context) {
     (void)context;
     XrtValueRoot *value_root = xrt_value_root_current(1);
     XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
-    managed_require(xrt_managed_frame_enter_payload(root, &bound_pipe_read_frame, &frame, &payload));
+    if (!managed_ok(xrt_managed_frame_enter_payload(root, &bound_pipe_read_frame, &frame, &payload))) return;
     XrtHostNullableOwner *optional = payload;
     XrtBillingOwner *billing = NULL;
     const XrtBackingTypes *types = NULL;
-    managed_require(xrt_native_values_prepare(value_root, &billing));
-    managed_require(xrt_native_values_backings(value_root, &types));
+    if (!managed_ok(xrt_native_values_prepare(value_root, &billing))) return;
+    if (!managed_ok(xrt_native_values_backings(value_root, &types))) return;
     XrtBillingStats empty = xrt_billing_owner_stats(billing);
 
     static const uint8_t bytes[] = {0, 128, 255};
-    managed_require(SLOT_INTO(frame, 1, xrt_array_backing_u8_create(types, bytes, sizeof(bytes), sizeof(bytes), &slot_out)));
+    if (!managed_ok(SLOT_INTO(frame, 1, xrt_array_backing_u8_create(types, bytes, sizeof(bytes), sizeof(bytes), &slot_out)))) return;
     XrtTaskResult some = {.kind=XRT_TASK_NULLABLE_ARRAY_U8};
-    managed_require(xrt_managed_slot_take(frame, 1, &some.managed));
+    if (!managed_ok(xrt_managed_slot_take(frame, 1, &some.managed))) return;
     nullable_land(optional, xrt_native_task_receive_nullable_bytes(some, false, 1));
     CHECK(optional->present == 1 && optional->owner == some.managed);
     check_file_read_bytes(frame, 0, bytes, sizeof(bytes), sizeof(bytes));
     CHECK(!host_file_borrow(frame, 1));
 
 
-    managed_require(SLOT_INTO(frame, 1, xrt_array_backing_u8_create(types, NULL, 0, 0, &slot_out)));
+    if (!managed_ok(SLOT_INTO(frame, 1, xrt_array_backing_u8_create(types, NULL, 0, 0, &slot_out)))) return;
     XrtTaskResult borrowed_empty = {.kind=XRT_TASK_NULLABLE_ARRAY_U8};
-    managed_require(xrt_managed_slot_take(frame, 1, &borrowed_empty.managed));
+    if (!managed_ok(xrt_managed_slot_take(frame, 1, &borrowed_empty.managed))) return;
     nullable_land(optional, xrt_native_task_receive_nullable_bytes(borrowed_empty, true, 1));
     xrt_managed_drop(borrowed_empty.managed);
     CHECK(optional->present == 1 && optional->owner == borrowed_empty.managed);
@@ -3827,7 +3910,7 @@ static void receive_nullable_bytes(void *context) {
     CHECK(!optional->present && !optional->owner && !host_file_borrow(frame, 1));
     XrtBillingStats released = xrt_billing_owner_stats(billing);
     CHECK(released.bytes == empty.bytes && released.blocks == empty.blocks);
-    managed_require(xrt_managed_frame_leave(root, frame));
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
 static void managed_nullable_bytes_result(void) {
@@ -3864,7 +3947,7 @@ static void controlled_pipe_open(void *context) {
     XrtBillingStats before = {0};
     int64_t prior_read = 0, prior_write = 0;
     if (request->retire_prior) {
-        managed_require(xrt_native_values_prepare(xrt_value_root_current(1), &prior_billing));
+        if (!managed_ok(xrt_native_values_prepare(xrt_value_root_current(1), &prior_billing))) return;
         before = xrt_billing_owner_stats(prior_billing);
         const unsigned cancel_at = request->cancel_at;
         request->cancel_at = 0;
@@ -3877,7 +3960,7 @@ static void controlled_pipe_open(void *context) {
     if (request->expected != XR_XIR_VALUE_CANCELLED) {
         XrtValueRoot *root = xrt_value_root_current(1);
         XrtBillingOwner *billing = NULL;
-        managed_require(xrt_native_values_prepare(root, &billing));
+        if (!managed_ok(xrt_native_values_prepare(root, &billing))) return;
         if (request->expected == XR_XIR_VALUE_OOM) {
             xrt_billing_owner_fail_after(billing, request->allocations);
         } else {
@@ -3885,7 +3968,7 @@ static void controlled_pipe_open(void *context) {
             CHECK(used < root->byte_limit && xrt_billing_owner_retain(billing));
             request->billing = billing;
             request->reserved_bytes = (size_t)root->byte_limit - used;
-            managed_require(xrt_managed_metadata_allocate(billing, request->reserved_bytes, &request->reserved));
+            if (!managed_ok(xrt_managed_metadata_allocate(billing, request->reserved_bytes, &request->reserved))) return;
         }
     }
     if (!request->retire_prior) {
@@ -3919,8 +4002,8 @@ static void controlled_pipe_open(void *context) {
     CHECK(after.bytes == before.bytes + request->reserved_bytes &&
         after.blocks == before.blocks + (request->reserved != NULL));
     request->retired_prior = true;
-    if (request->check == PIPE_OPEN_PENDING) xrt_native_pipe_call_failure(saved);
-    if (request->check == PIPE_OPEN_PACKED) xrt_native_pipe_open_failure(saved);
+    if (request->check == PIPE_OPEN_PENDING) CHECK(xrt_fail_pipe_call(saved) != XRT_STATUS_OK);
+    else if (request->check == PIPE_OPEN_PACKED) xrt_native_pipe_open_failure(saved);
     else CHECK(xrt_host_pipe_open_failed(&result));
     CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
 }
@@ -3972,10 +4055,10 @@ static void pipe_wrapper_open(void *context) {
     PipeWrapperRun *run = context;
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *child = NULL;
-    managed_require(xrt_managed_frame_enter(root, 1, &child));
+    if (!managed_ok(xrt_managed_frame_enter(root, 1, &child))) return;
     if (run->oom) {
         XrtBillingOwner *billing = NULL;
-        managed_require(xrt_native_values_prepare(xrt_execution_resource_root(1), &billing));
+        if (!managed_ok(xrt_native_values_prepare(xrt_execution_resource_root(1), &billing))) return;
         xrt_billing_owner_fail_after(billing, 0);
     }
     bool opened = xrt_native_pipe_open(&run->read_token, &run->write_token, 1);
@@ -3984,20 +4067,20 @@ static void pipe_wrapper_open(void *context) {
         return;
     }
     CHECK(opened && xrt_exec_current()->status == XRT_STATUS_OK);
-    managed_require(xrt_managed_frame_leave(root, child));
+    if (!managed_ok(xrt_managed_frame_leave(root, child))) return;
 }
 
 static void pipe_wrapper_root(void *context) {
     PipeWrapperRun *run = context;
     XrtManagedRoot *root = xrt_native_managed_root(2);
     XrtManagedFrame *caller = NULL;
-    managed_require(xrt_managed_frame_enter(root, 1, &caller));
+    if (!managed_ok(xrt_managed_frame_enter(root, 1, &caller))) return;
     bool opened = xrt_native_pipe_call_checked(pipe_wrapper_open, run, 2);
     CHECK(xrt_managed_frame_boundary(root) == caller);
     ++run->cleanups;
     if (opened) {
         CHECK(xrt_native_exec_pipe_close(run->read_token, run->write_token, 2));
-        managed_require(xrt_managed_frame_leave(root, caller));
+        if (!managed_ok(xrt_managed_frame_leave(root, caller))) return;
         return;
     }
     if (run->nested) {
@@ -4010,8 +4093,8 @@ static void pipe_wrapper_root(void *context) {
             failure.detail.value.status == XR_XIR_VALUE_OOM && xrt_value_root_empty(&values));
         xrt_execution_failure_drop(&failure);
     }
-    if (run->double_fault) xrt_static_panic(420, "cleanup failed", 2);
-    xrt_native_pipe_call_failure(1);
+    if (run->double_fault) CHECK(xrt_fail_static(xrt_exec_current(), 420, "cleanup failed", 2) == XRT_STATUS_FATAL);
+    else CHECK(xrt_fail_pipe_call(1) == XRT_STATUS_FATAL);
 }
 
 static void managed_pipe_wrapper_failures(void) {
@@ -4045,7 +4128,7 @@ typedef struct PipeCleanupRun {
 
 static void pipe_cleanup_body_failure(void *context) {
     (void)context;
-    xrt_value_failure(XR_XIR_VALUE_OOM, 1);
+    CHECK(xrt_fail_status(xrt_exec_current(), XR_XIR_VALUE_OOM, 1) == XRT_STATUS_FATAL);
 }
 
 static void pipe_cleanup_run(void *context) {
@@ -4054,16 +4137,22 @@ static void pipe_cleanup_run(void *context) {
     CHECK(xrt_native_pipe_open(&outer_read, &outer_write, 1));
     CHECK(xrt_native_pipe_open(&inner_read, &inner_write, 1));
     if (run->mode == 1) CHECK(!xrt_native_pipe_call_checked(pipe_cleanup_body_failure, NULL, 1));
-    xrt_native_exec_pipe_cleanup_close(inner_read, inner_write, 2);
+    CHECK(xrt_native_exec_pipe_cleanup_close(inner_read, inner_write, 2) == XRT_STATUS_OK);
     ++run->completed_closes;
-    if (run->mode) xrt_execution_pipe_cleanup_failure(XR_XIR_VALUE_IO, 2);
-    xrt_native_exec_pipe_cleanup_close(outer_read, outer_write, 3);
+    if (run->mode) {
+        XrtStatus status = xrt_execution_pipe_cleanup_failure(XR_XIR_VALUE_IO, 2);
+        CHECK(status == (run->mode == 1 ? XRT_STATUS_FATAL : XRT_STATUS_OK));
+        if (status != XRT_STATUS_OK) return;
+    }
+    CHECK(xrt_native_exec_pipe_cleanup_close(outer_read, outer_write, 3) == XRT_STATUS_OK);
     ++run->completed_closes;
     CHECK(!xrt_native_exec_pipe_close(outer_read, outer_write, 3));
     CHECK(!xrt_native_exec_pipe_close(inner_read, inner_write, 2));
-    if (run->mode == 3) xrt_execution_pipe_cleanup_failure(XR_XIR_VALUE_BAD_ARGUMENT, 3);
-    xrt_native_exec_pipe_cleanup_finish();
-    CHECK(run->mode == 0);
+    if (run->mode == 3) {
+        CHECK(xrt_execution_pipe_cleanup_failure(XR_XIR_VALUE_BAD_ARGUMENT, 3) == XRT_STATUS_FATAL);
+        return;
+    }
+    CHECK(xrt_native_exec_pipe_cleanup_finish() == (run->mode ? XRT_STATUS_FATAL : XRT_STATUS_OK));
 }
 
 static void managed_pipe_cleanup_failures(void) {
@@ -4108,7 +4197,7 @@ static XrtTaskStep cancel_pipe_open_after_prior_pair(void *context, uint32_t wor
     XrtScheduler *scheduler = xrt_execution_tasks();
     XrtTaskHandle running = xrt_task_current(scheduler);
     CHECK(running);
-    managed_require(xrt_sched_cancel(scheduler, running, 1));
+    if (!managed_ok(xrt_sched_cancel(scheduler, running, 1))) return (XrtTaskStep){.failed=true};
     PipeCancelObservation *observation = context;
     XrtHostPipeOpenResult result = {0};
     uint64_t saved = 0;
@@ -4134,11 +4223,11 @@ static XrtTaskStep cancel_pipe_open_after_prior_pair(void *context, uint32_t wor
 static void wait_for_cancelled_pipe_open(void *context) {
     XrtScheduler *scheduler = xrt_execution_tasks();
     XrtTaskHandle task = NULL;
-    managed_require(xrt_sched_spawn(scheduler, cancel_pipe_open_after_prior_pair, context, 0, NULL, 0, &task));
+    if (!managed_ok(xrt_sched_spawn(scheduler, cancel_pipe_open_after_prior_pair, context, 0, NULL, 0, &task))) return;
     XrtTaskResult cancelled = {0};
-    managed_require(xrt_sched_await(scheduler, task, &cancelled));
+    if (!managed_ok(xrt_sched_await(scheduler, task, &cancelled))) return;
     CHECK(cancelled.kind == XRT_TASK_CANCELLED && cancelled.source_id == 1);
-    managed_require(xrt_sched_release(scheduler, task));
+    if (!managed_ok(xrt_sched_release(scheduler, task))) return;
 }
 
 static void managed_host_pipe_task_cancellation(bool checked) {

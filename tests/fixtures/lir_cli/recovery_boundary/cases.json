@@ -72,6 +72,16 @@
     "stdout": "1\n4\n",
     "stderr": "[Uncaught Cancellation] at {source}:5:5-5:5\n"
   },
+  "wait_restore": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "once!\n3\nsleep!\n3\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_once_gate_finish(&frame->once_wait, dependency,": 1,
+      "xrt_native_sleep_drop(&frame->sleep);\n        goto xrl_driven_failure": 4
+    }
+  },
   "park_sleep": {
     "exit": 1,
     "set_env": {"XRAY_WORKERS": "2"},
@@ -95,6 +105,12 @@
     "set_env": {"XRAY_WORKERS": "2"},
     "stdout": "",
     "stderr": "[Fatal Cleanup] E0420: division by zero\n[Prior Panic] E0420: division by zero\n"
+  },
+  "task_array_bounds": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "caught 430\n42\n42\n42\ncaught 430\n42\n",
+    "stderr": ""
   },
   "reobserve_landing": {
     "exit": 0,

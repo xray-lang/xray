@@ -148,7 +148,7 @@ static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uin
     /* So does a stream: its pumps fail to spawn only as allocation does, and
      * a merged stream is unbuffered. */
     if (op->op == XR_LIR_CHANNEL_MERGE) return false;
-    if (((op->op == XR_LIR_CHANNEL_NEW && !f->recovered) || op->op == XR_LIR_CHANNEL_PRODUCE) &&
+    if (!f->recovered && (op->op == XR_LIR_CHANNEL_NEW || op->op == XR_LIR_CHANNEL_PRODUCE) &&
         op->operand_count == (op->op == XR_LIR_CHANNEL_NEW ? 1u : 2u)) {
         const XrLirInstructionView *capacity = xr_lir_internal_value_definition(f, op->operands[0]);
         if (capacity && capacity->op == XR_LIR_CONST && capacity->type == XR_LIR_I64 &&

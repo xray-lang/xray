@@ -773,6 +773,7 @@ static bool lower_fail_runtime_forward(LowerFunction *f, uint32_t b, XrLirValue 
     /* So do a blocking channel operation, an assertion and an Iterator pull. */
     if ((xr_lir_channel_blocking_status(last->op) || last->op == XR_LIR_ASSERT_CONDITION ||
             last->op == XR_LIR_CHANNEL_SEND_TIMEOUT || last->op == XR_LIR_CHANNEL_RECV_TIMEOUT ||
+            last->op == XR_LIR_CHANNEL_PRODUCE ||
             last->op == XR_LIR_CHANNEL_NEW || last->op == XR_LIR_CHANNEL_TRY_SEND || last->op == XR_LIR_CHANNEL_TRY_RECV ||
             last->op == XR_LIR_ITERATOR_HAS_NEXT || last->op == XR_LIR_ITERATOR_NEXT ||
             last->op == XR_LIR_ITERATOR_NTH || last->op == XR_LIR_CHANNEL_SELECT ||

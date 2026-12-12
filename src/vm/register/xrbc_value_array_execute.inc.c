@@ -498,7 +498,9 @@ static XrtManagedStatus rbc_task_array_step(const XrRbcModule *module, XrRbcStac
     if (!index) return XRT_MANAGED_ARGUMENT;
     int64_t at;
     memcpy(&at,&index->bits,sizeof(at));
-    XrtTaskHandle task = xrt_native_task_array_get(owner,at,source);
+    XrtTaskHandle task = 0;
+    status = xrt_native_task_array_get_checked(owner, at, &task);
+    if (status != XRT_MANAGED_OK) return status;
     rbc_record_frame_task(stack, activation->code, slot, task);
     result->bits=xr_rbc_task_bits(task);
     if (!stack->scheduler) stack->scheduler=xrt_execution_tasks();
