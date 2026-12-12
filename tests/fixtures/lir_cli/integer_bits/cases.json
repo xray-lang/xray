@@ -22,6 +22,17 @@
     "stdout": "",
     "stderr": "[Uncaught Panic] E0446: try! failed: HexError.InvalidDigit(1, 103)\n"
   },
+  "integer_casts": {
+    "exit": 0,
+    "stdout": "65408 4294967168 18446744073709551488\n-1 65535 4294967295\n-128 -2147483520 2147483776\n-1 65535 -1\n-2147483648\n",
+    "stderr": ""
+  },
+  "implicit_narrow": {
+    "source_error": ":1:35: error: expression cannot satisfy its declared type"
+  },
+  "implicit_sign": {
+    "source_error": ":1:36: error: expression cannot satisfy its declared type"
+  },
   "loop_count": {
     "exit": 0,
     "stdout": "true\ntrue\n",

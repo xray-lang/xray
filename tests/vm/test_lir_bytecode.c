@@ -980,21 +980,26 @@ static void test_integer_identity_cast(XrLirType source, XrLirType target) {
     xr_rbc_program_destroy(program);
 }
 
+static XrRbcProgram *integer_cast_program(XrLirType from, XrLirType to) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    XrLirFunction f = test_function(m, "cast", &from, 1, to);
+    XrLirBlock b = test_block(m, f, NULL, 0);
+    OK(xr_lir_set_entry(m, f, b));
+    XrLirValue input = parameter(m, f, 0), result;
+    XrLirInstruction cast = {.op=XR_LIR_INTCAST,.type=to,.operands=&input,.operand_count=1};
+    OK(xr_lir_emit_value(m, b, &cast, &result));
+    test_return(m, b, result);
+    OK(xr_lir_module_finish(m, NULL));
+    XrRbcProgram *program = compile(m, f);
+    xr_lir_module_destroy(m);
+    return program;
+}
+
 static void test_signed_integer_widen(void) {
     const XrLirType types[] = {XR_LIR_I8, XR_LIR_I16, XR_LIR_I32, XR_LIR_I64};
     for (unsigned s = 0; s < 3; ++s) for (unsigned t = s + 1; t < 4; ++t) {
-        XrLirModule *m = NULL;
-        OK(xr_lir_module_create(NULL, &m));
-        XrLirFunction f = test_function(m, "widen", &types[s], 1, types[t]);
-        XrLirBlock b = test_block(m, f, NULL, 0);
-        OK(xr_lir_set_entry(m, f, b));
-        XrLirValue input = parameter(m, f, 0), result;
-        XrLirInstruction cast = {.op=XR_LIR_INTCAST,.type=types[t],.operands=&input,.operand_count=1};
-        OK(xr_lir_emit_value(m, b, &cast, &result));
-        test_return(m, b, result);
-        OK(xr_lir_module_finish(m, NULL));
-        XrRbcProgram *program = compile(m, f);
-        xr_lir_module_destroy(m);
+        XrRbcProgram *program = integer_cast_program(types[s], types[t]);
         /* The source sign bit determines the result even with noncanonical high bits. */
         uint64_t sign = UINT64_C(1) << ((8u << s) - 1u);
         const uint64_t raw[] = {0, sign - 1, sign, 2 * sign - 1, UINT64_MAX - 2 * sign + 1};
@@ -1009,24 +1014,41 @@ static void test_u16_integer_widen(void) {
     const XrLirType sources[] = {XR_LIR_U8, XR_LIR_U16, XR_LIR_U16};
     const XrLirType targets[] = {XR_LIR_U16, XR_LIR_U32, XR_LIR_U64};
     for (unsigned i = 0; i < 3; ++i) {
-        XrLirModule *m = NULL;
-        OK(xr_lir_module_create(NULL, &m));
-        XrLirFunction f = test_function(m, "widen", &sources[i], 1, targets[i]);
-        XrLirBlock b = test_block(m, f, NULL, 0);
-        OK(xr_lir_set_entry(m, f, b));
-        XrLirValue input = parameter(m, f, 0), result;
-        XrLirInstruction cast = {.op=XR_LIR_INTCAST,.type=targets[i],.operands=&input,.operand_count=1};
-        OK(xr_lir_emit_value(m, b, &cast, &result));
-        test_return(m, b, result);
-        OK(xr_lir_module_finish(m, NULL));
-        XrRbcProgram *program = compile(m, f);
-        xr_lir_module_destroy(m);
+        XrRbcProgram *program = integer_cast_program(sources[i], targets[i]);
         uint64_t max = sources[i] == XR_LIR_U8 ? UINT8_MAX : UINT16_MAX;
         const uint64_t cases[] = {0, max / 2, max / 2 + 1, max};
         for (size_t n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n)
             CHECK(run(program, &cases[n], 1) == cases[n]);
         uint64_t overflow = max + 1, unchanged = 77;
         CHECK(execute(program, &overflow, 1, &unchanged) == XR_RBC_INVALID && unchanged == 77);
+        xr_rbc_program_destroy(program);
+    }
+}
+
+static void test_integer_cast_edges(void) {
+    const struct {
+        XrLirType from, to;
+        uint64_t input, expected;
+    } cases[] = {
+        {XR_LIR_I8, XR_LIR_U16, 0x80, 0xff80},
+        {XR_LIR_I8, XR_LIR_U32, 0xff, UINT32_MAX},
+        {XR_LIR_I8, XR_LIR_U64, 0xff, UINT64_MAX},
+        {XR_LIR_I16, XR_LIR_U32, 0x8000, 0xffff8000},
+        {XR_LIR_I16, XR_LIR_U16, 0xfffe, 65534},
+        {XR_LIR_I16, XR_LIR_I8, 0x0180, UINT64_MAX - 127},
+        {XR_LIR_I32, XR_LIR_U64, UINT32_MAX, UINT64_MAX},
+        {XR_LIR_I64, XR_LIR_I8, 0x01ff, UINT64_MAX},
+        {XR_LIR_I64, XR_LIR_U16, UINT64_MAX, 65535},
+        {XR_LIR_U8, XR_LIR_I16, 255, 255},
+        {XR_LIR_U16, XR_LIR_I64, 65535, 65535},
+        {XR_LIR_U16, XR_LIR_U8, 0xabc0, 0xc0},
+        {XR_LIR_U16, XR_LIR_I16, 0x8000, UINT64_MAX - 32767},
+        {XR_LIR_U64, XR_LIR_U16, UINT64_MAX - 1, 65534},
+        {XR_LIR_U64, XR_LIR_I32, UINT64_MAX, UINT64_MAX}
+    };
+    for (size_t n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n) {
+        XrRbcProgram *program = integer_cast_program(cases[n].from, cases[n].to);
+        CHECK(run(program, &cases[n].input, 1) == cases[n].expected);
         xr_rbc_program_destroy(program);
     }
 }
@@ -1916,13 +1938,6 @@ static void test_f64_constants_and_refusals(void) {
         {XR_LIR_FNEG, XR_LIR_F32, XR_LIR_F32, 1},
         {XR_LIR_FCMP, XR_LIR_F32, XR_LIR_I1, 2},
         {XR_LIR_FCAST, XR_LIR_F64, XR_LIR_F64, 1},
-        {XR_LIR_INTCAST, XR_LIR_I8, XR_LIR_U64, 1},
-        {XR_LIR_INTCAST, XR_LIR_U8, XR_LIR_I16, 1},
-        {XR_LIR_INTCAST, XR_LIR_I16, XR_LIR_I8, 1},
-        {XR_LIR_INTCAST, XR_LIR_I64, XR_LIR_I8, 1},
-        {XR_LIR_INTCAST, XR_LIR_U16, XR_LIR_U8, 1},
-        {XR_LIR_INTCAST, XR_LIR_U16, XR_LIR_I64, 1},
-        {XR_LIR_INTCAST, XR_LIR_U64, XR_LIR_U16, 1},
         {XR_LIR_ADD, XR_LIR_U16, XR_LIR_U16, 2},
         {XR_LIR_DIV, XR_LIR_U64, XR_LIR_U64, 2},
         {XR_LIR_REM, XR_LIR_U64, XR_LIR_U64, 2}
@@ -2919,6 +2934,7 @@ int main(int argc, char **argv) {
     test_integer_identity_cast(XR_LIR_I64, XR_LIR_U64);
     test_signed_integer_widen();
     test_u16_integer_widen();
+    test_integer_cast_edges();
     test_u64_arithmetic_and_edges();
     test_u64_ordered_comparisons();
     test_recursive_and_loop();

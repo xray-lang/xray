@@ -3984,15 +3984,6 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (left == XR_XIR_F32 || right == XR_XIR_F32 || op->type == XR_XIR_F32)
             return lower_unsupported(c, "float arithmetic on f32");
     }
-    if (op->op == XR_XIR_CONVERT_NUMBER) {
-        XrXirType source = xr_xir_operand_type(f, op->args[0]);
-        bool integer_widen = xr_xir_type_is_integer(source) &&
-            xr_xir_integer_signed(source) == xr_xir_integer_signed(op->type) &&
-            xr_xir_integer_bits(source) < xr_xir_integer_bits(op->type);
-        if (!integer_widen && ((source != XR_XIR_U32 && lower_narrow_scalar(source)) ||
-            (op->type != XR_XIR_U32 && lower_narrow_scalar(op->type))))
-            return lower_unsupported(c, "numeric conversion involving a narrow scalar");
-    }
     const XrXirTypeNode *view = xr_xir_type_node(c->source->types, op->type);
     if (view && (view->kind == XR_XIR_TYPE_SLICE || view->kind == XR_XIR_TYPE_MUT_SLICE))
         c->views = c->arrays = true;
@@ -4093,13 +4084,18 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         !lower_array_element(c, xr_xir_operand_type(f, op->args[0])))
         return lower_unsupported(c, "String conversion for this operand type");
     if (op->op == XR_XIR_CONVERT_NUMBER) {
-        XrLirType from = lower_type(c, xr_xir_operand_type(f, op->args[0]));
+        XrXirType source = xr_xir_operand_type(f, op->args[0]);
+        XrLirType from = lower_type(c, source);
         XrLirType to = lower_type(c, op->type);
         bool from_integer = from >= XR_LIR_I8 && from <= XR_LIR_U64;
         bool to_integer = to >= XR_LIR_I8 && to <= XR_LIR_U64;
         if (!(from_integer && to_integer) &&
-            !((from == XR_LIR_I64 || from == XR_LIR_F64) && (to == XR_LIR_I64 || to == XR_LIR_F64)))
+            !((from == XR_LIR_I64 || from == XR_LIR_F64) && (to == XR_LIR_I64 || to == XR_LIR_F64))) {
+            if ((source != XR_XIR_U32 && lower_narrow_scalar(source)) ||
+                (op->type != XR_XIR_U32 && lower_narrow_scalar(op->type)))
+                return lower_unsupported(c, "numeric conversion involving a narrow scalar");
             return lower_unsupported(c, "numeric conversion between these exact types");
+        }
     }
     if (op->op == XR_XIR_CLOCK_NANOS) {
         if (op->immediate < 1 || op->immediate > 3)
