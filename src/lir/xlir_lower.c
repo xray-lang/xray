@@ -1471,7 +1471,7 @@ static bool lower_state_layout(Lower *c) {
          * would lose the go that names its worker's business error. */
         if (xr_lir_task_handle(physical.payload) && lower_task_error(c, type) != XR_XIR_NEVER)
             return lower_unsupported(c, "module slot holding a task whose worker may throw");
-        if (physical.payload == XR_LIR_U32 || physical.array_element == XR_LIR_I1 ||
+        if (physical.array_element == XR_LIR_I1 ||
             physical.array_element == XR_LIR_RUNE ||
             (xr_lir_internal_local_channel_type(c->module, physical.array_element) &&
                 !xr_lir_internal_state_byte_sender_array(c->module, physical.array_element, physical.mutable)) ||

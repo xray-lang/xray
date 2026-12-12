@@ -65,6 +65,11 @@
   "rune_ordinal_function_value": {
     "lowering_error": ":5:11: callable result physical type is not supported by LIR lowering yet"
   },
+  "u32_globals": {
+    "exit": 0,
+    "stdout": "4294967295 2147483648\n4294967295\n0\n128578\n",
+    "stderr": ""
+  },
   "u8_bool_operand": {
     "source_error": ":2:20: error: operator requires a declared concrete operand contract"
   },
