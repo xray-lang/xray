@@ -1,0 +1,17 @@
+fn increment(value: i64) -> i64 { return value + 1 }
+
+fn child(value: i64) -> i64 {
+    const task = go increment(value)
+    return await task
+}
+
+fn caller(value: i64) -> i64 {
+    const version = 1 + 1
+    const label = "api/v${version}"
+    const result = child(value)
+    print(label)
+    return result
+}
+
+const pending = go caller(41)
+print(await pending)

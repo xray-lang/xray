@@ -12,10 +12,15 @@ fn test_kilobytes_are_the_bytes_scaled() {
 
 @test
 fn test_a_snapshot_reports_a_live_domain() {
+    // A fresh test execution may hold no managed value yet, so keep one live
+    // across the snapshot; the counters then have something to report.
+    var held: Array<i64> = [1, 2]
+    held.push(3)
     var i = runtime.info()
     assert(i.liveBytes > 0)
     assert(i.liveObjects > 0)
     assert(i.finalizerCount >= 0)
+    assertEqual(held[2], 3)
 }
 
 @test
@@ -32,9 +37,8 @@ fn test_scalar_readings_agree_with_the_snapshot() {
 }
 
 @test
-fn test_process_wide_counters_are_nonnegative() {
-    // These read the system heap, not the coroutine domain, so they answer
-    // independently of what the snapshot reports.
+fn test_process_wide_counter_is_nonnegative() {
+    // Shared synchronization storage is counted process-wide, not in the
+    // execution domain, so it answers independently of the snapshot.
     assert(runtime.sharedBytes() >= 0)
-    assert(runtime.staticBytes() > 0)
 }

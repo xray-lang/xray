@@ -1,12 +1,12 @@
-fn observe(key: TaskLocal<string>, ready: Sender<i64>, gate: Receiver<i64>) {
+fn observe(key: ContextKey<string>, ready: Sender<i64>, gate: Receiver<i64>) {
     ready.send(1)
     print(gate.recvOr(-1))
     print(key.get())
 }
 fn launch(ready: Sender<i64>, gate: Receiver<i64>) {
-    const key = TaskLocal<string>("default")
-    provide key = "snapshot" { go observe(key, ready, gate) }
-    provide key = "replacement" { print(key.get()) }
+    const key = ContextKey<string>("default")
+    provide (key: "snapshot") { go observe(key, ready, gate) }
+    provide (key: "replacement") { print(key.get()) }
     print(key.get())
 }
 fn run() {

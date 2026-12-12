@@ -110,6 +110,15 @@ add_test(NAME test_lir_cli_integer_bits
 set_tests_properties(test_lir_cli_integer_bits PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native")
 
+# One print joins its arguments with single spaces into one written line.
+add_test(NAME test_lir_cli_print_line
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/print_line --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-print-line)
+set_tests_properties(test_lir_cli_print_line PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native")
+
 add_test(NAME test_lir_cli_wide_calls
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -504,13 +513,13 @@ add_test(NAME test_cli_method_import_visibility
 set_tests_properties(test_cli_method_import_visibility PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;ownership")
 
-foreach(enum_profile IN ITEMS class_enum_field enum_equality)
-    add_test(NAME test_lir_cli_${enum_profile}
+foreach(profile IN ITEMS class_enum_field enum_equality tuple_subscript const_initializers)
+    add_test(NAME test_lir_cli_${profile}
         COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
             --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
-            --fixtures tests/fixtures/lir_cli/${enum_profile} --compiler "${CMAKE_C_COMPILER}"
-            --output ${PROJECT_BINARY_DIR}/lir-cli-${enum_profile})
-    set_tests_properties(test_lir_cli_${enum_profile} PROPERTIES
+            --fixtures tests/fixtures/lir_cli/${profile} --compiler "${CMAKE_C_COMPILER}"
+            --output ${PROJECT_BINARY_DIR}/lir-cli-${profile})
+    set_tests_properties(test_lir_cli_${profile} PROPERTIES
         TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 endforeach()
 

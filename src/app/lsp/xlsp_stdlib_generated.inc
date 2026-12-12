@@ -590,10 +590,9 @@ static const XlspSymbolInfo g_xlsp_stdlib_runtime_symbols[] = {
     {"liveObjects", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
     {"finalizerCount", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
     {"sharedBytes", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
-    {"staticBytes", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
     {"RuntimeInfo", XLSP_SYM_CLASS, "type RuntimeInfo", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_RUNTIME_SYMBOL_COUNT 7
+#define GEN_XLSP_STDLIB_RUNTIME_SYMBOL_COUNT 6
 
 // simd module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_simd_symbols[] = {

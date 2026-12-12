@@ -15,7 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-_Static_assert(sizeof(global_callable_source)-1==700,"complete original Source size");
+_Static_assert(sizeof(global_callable_source)-1==701,"complete Source size");
 _Static_assert(sizeof(global_callable_expected)-1==13,"complete original output size");
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 static uint64_t held(XrCompileResources *resources) {
@@ -68,8 +68,8 @@ int main(void) {
     XrXirCompileContext context={.limits=xr_xir_compile_default_limits()};
     CHECK(xr_compile_resources_new(&limits,&context.resources)==XR_COMPILE_RESOURCE_OK);uint64_t before=held(context.resources);
     char source[sizeof(global_callable_source)];memcpy(source,global_callable_source,sizeof(source));
-    const uint8_t expected_digest[]={0xb7,0x30,0x00,0x54,0x9c,0x19,0x9f,0xa5,0x78,0x9a,0x89,0x76,0x5c,0xc2,0x3a,0x65,
-        0xa4,0x13,0xa8,0x00,0x0c,0xee,0x3d,0x49,0x02,0x13,0xa7,0xb4,0x06,0x76,0x11,0x47};
+    const uint8_t expected_digest[]={0x5e,0xaa,0x2f,0x45,0xdd,0xe4,0xae,0xcc,0xb6,0x91,0x7f,0x95,0x8e,0x2a,0xd0,0xc8,
+        0x77,0x49,0x87,0xd7,0x00,0xa9,0xc0,0x18,0x12,0xb0,0x76,0x4f,0x64,0xf5,0xa8,0xe7};
     uint8_t digest[32];xr_sha256((const uint8_t *)source,sizeof(source)-1,digest);
     CHECK(!memcmp(digest,expected_digest,sizeof(digest)));
     XrCompilerSession *session=NULL;CHECK(xr_compile_session_new(context.resources,&session)==XR_COMPILE_RESOURCE_OK);
@@ -87,5 +87,5 @@ int main(void) {
     xr_xir_compile_checked_packet_free(&packet);CHECK(xr_xir_compile_artifact_verify(artifact,NULL)==XR_XIR_OK);
     reject_changed_producers(artifact);xr_xir_compile_artifact_free(artifact);
     CHECK(held(context.resources)==before);xr_compile_resources_release(context.resources);
-    puts("Global callable Source: original700 bytes, retired inputs, exact packet intake and producer/advertisement refusals PASS");return 0;
+    puts("Global callable Source: 701 source bytes, retired inputs, exact packet intake and producer/advertisement refusals PASS");return 0;
 }

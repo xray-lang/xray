@@ -58,22 +58,32 @@ typedef struct ChannelEndpoint {
 } ChannelEndpoint;
 
 typedef enum ChannelWaitState { WAIT_NEW, WAIT_LINKED, WAIT_DONE, WAIT_TAKEN } ChannelWaitState;
+/* What a wait calls once it is done. The lease was retained when the wait
+ * was made, so only its context and drop remain. */
+typedef struct ChannelWaitWake {
+    void (*ready)(void *context);
+    void *context;
+    void (*drop)(void *context);
+} ChannelWaitWake;
 struct XrtChannelWait {
     ChannelEndpoint *endpoint;
-    XrtChannelWake wake;
+    ChannelWaitWake wake;
     XrtChannelWait *prev, *next;
     void *value;
-    _Atomic(unsigned) refs;
-    ChannelWaitState state;
-    XrtChannelResult result;
-    /* A held waiter belongs to a parked operation, not to the queue. */
-    bool owns_value, watching, held;
     XrtChannelSelectWatch *offer;
     /* A parked select's node: the scheduler whose processor caches it
      * returns to. */
     XrtScheduler *cache;
+    _Atomic(unsigned) refs;
     uint32_t ordinal;
+    uint8_t state;  /* ChannelWaitState */
+    uint8_t result; /* XrtChannelResult */
+    /* A held waiter belongs to a parked operation, not to the queue. */
+    bool owns_value, watching, held;
+    /* A held waiter's direction, and whether its operation armed a deadline. */
+    bool sending, timed;
 };
+_Static_assert(WAIT_TAKEN <= UINT8_MAX && XRT_CHANNEL_BAD_CLOCK <= UINT8_MAX, "wait state and result fit a byte");
 
 static XrtChannelWait *channel_peer(ChannelWaitList *, XrtChannelSelection *exclude, bool claim);
 static void offer_delivery(XrtChannelWait *, XrtChannelResult);
@@ -374,7 +384,7 @@ static void wait_finish_locked(ChannelWaitList *list, XrtChannelWait *w, XrtChan
     if (w->prev) w->prev->next = w->next; else list->head = w->next;
     if (w->next) w->next->prev = w->prev; else list->tail = w->prev;
     w->prev = NULL; w->next = *notify; *notify = w;
-    w->state = WAIT_DONE; w->result = result;
+    w->state = WAIT_DONE; w->result = (uint8_t)result;
 }
 static void wait_complete_all_locked(ChannelWaitList *list, XrtChannelResult result, XrtChannelWait **notify) {
     while (list->head) wait_finish_locked(list, list->head, result, notify);
@@ -537,7 +547,7 @@ static XR_AINLINE ChannelWordStep channel_word_fast_locked(ChannelQueue *q, bool
     if (peer->next) peer->next->prev = NULL; else peers->tail = NULL;
     peer->next = NULL;
     peer->state = WAIT_DONE;
-    peer->result = sending ? XRT_CHANNEL_VALUE : XRT_CHANNEL_SENT;
+    peer->result = (uint8_t)(sending ? XRT_CHANNEL_VALUE : XRT_CHANNEL_SENT);
     *completed = peer;
     return CHANNEL_WORD_DONE;
 }

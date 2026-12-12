@@ -61,8 +61,8 @@ static void all_publish(XrtScheduler *s, XrtTask *promise, XrtTask *failure,
         return;
     }
     promise->state=TASK_RESOLVING;
-    promise->registration.promise.revoke=NULL;
-    promise->registration.promise.context=NULL;
+    promise->promise.revoke=NULL;
+    promise->promise.context=NULL;
     XrtManagedHeader *values=NULL;
     XRT_PROVEN(!failure, "a failed row of an i64 Task.all carries no managed result");
     XrtManagedStatus status=all_collect(s,array,&values);
@@ -72,9 +72,7 @@ static void all_publish(XrtScheduler *s, XrtTask *promise, XrtTask *failure,
         promise->step.result=result;
     } else {
         xrt_managed_drop(values);
-        promise->failure=(XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
-            .detail.value={.status=xrt_managed_value_status(status),.source_id=source}};
-        promise->step.result=xrt_task_failure_result(&promise->failure);
+        promise->step.result=promise_failure(s,promise,status,source);
     }
     finish(s,promise);
 }

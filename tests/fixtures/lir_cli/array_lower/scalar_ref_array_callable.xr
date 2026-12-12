@@ -10,7 +10,7 @@ fn exerciseLocal() {
     const kept = relay(ref answer, fn(rows: Array<(string, i64)>) -> Array<(string, i64)> {
         return rows
     }, original)
-    print("${answer}:${original[0].0}:${kept[0].1}:${len(kept)}")
+    print("${answer}:${original[0][0]}:${kept[0][1]}:${len(kept)}")
 }
 
 var answer = 42
@@ -19,4 +19,4 @@ const original: Array<(string, i64)> = [("item-42", 42)]
 const kept = relay(ref answer, fn(rows: Array<(string, i64)>) -> Array<(string, i64)> {
     return rows
 }, original)
-print("${answer}:${original[0].0}:${kept[0].1}:${len(kept)}")
+print("${answer}:${original[0][0]}:${kept[0][1]}:${len(kept)}")

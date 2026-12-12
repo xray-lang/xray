@@ -240,23 +240,23 @@ fn xray_top_const_nested_struct_runtime() -> i64 {
 }
 
 fn xray_top_const_tuple_runtime() -> i64 {
-    return PAIR.0 + PAIR.1
+    return PAIR[0] + PAIR[1]
 }
 
 fn xray_top_const_tuple_float_runtime() -> f64 {
-    return PAIR.2
+    return PAIR[2]
 }
 
 fn xray_top_const_tuple_array_runtime(i: i64) -> i64 {
-    return PAIR_ROWS[i].0 + PAIR_ROWS[i].1
+    return PAIR_ROWS[i][0] + PAIR_ROWS[i][1]
 }
 
 fn xray_top_const_nested_tuple_runtime() -> i64 {
-    return NESTED.0.0 + NESTED.1.1
+    return NESTED[0][0] + NESTED[1][1]
 }
 
 fn xray_top_const_nested_tuple_float_runtime() -> f64 {
-    return NESTED.1.0
+    return NESTED[1][0]
 }
 
 fn xray_top_const_string_print() -> i64 {
@@ -265,18 +265,18 @@ fn xray_top_const_string_print() -> i64 {
 }
 
 fn xray_top_const_tuple_string_print() -> i64 {
-    print(LABELED.0)
-    return LABELED.1
+    print(LABELED[0])
+    return LABELED[1]
 }
 
 fn xray_top_const_tuple_array_string_print(i: i64) -> i64 {
-    print(LABELED_ROWS[i].0)
-    return LABELED_ROWS[i].1
+    print(LABELED_ROWS[i][0])
+    return LABELED_ROWS[i][1]
 }
 
 fn xray_top_const_nested_tuple_string_print() -> i64 {
-    print(NESTED.0.1)
-    return NESTED.0.0
+    print(NESTED[0][1])
+    return NESTED[0][0]
 }
 
 fn xray_top_const_struct_string_print() -> i64 {

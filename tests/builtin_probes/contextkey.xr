@@ -1,0 +1,3 @@
+const key = ContextKey<string>("root")
+fn use(key: ContextKey<string>) -> i64 { return 42 }
+print(use(key))

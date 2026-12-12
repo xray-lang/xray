@@ -8,12 +8,12 @@ fn main() {
         var t = go boom(0)
         print(await t)
     } catch panic (p) {
-        print("caught ${p.code}")
+        print("caught", p.code)
     }
     try {
         var u = go boom(0)
         match (u.awaitResult()) {
-            TaskResult.Panic { info } => { print("result panic ${info.code}") },
+            TaskResult.Panic { info } => { print("result panic", info.code) },
             _ => { print("other") },
         }
     } catch panic {

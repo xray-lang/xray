@@ -83,16 +83,14 @@ static XrtManagedStatus observe_projection(const XrtInlineValueHome *home,
     return status;
 }
 
-static void observe_cleanup(const char *bytes, size_t size, uint32_t source) {
-    CHECK(size == 7 && !memcmp(bytes, "cleanup", size) && injected && !failures && !cleanups);
+/* The program prints the cleanup text. The fault is a physical failure
+ * outside every recovery boundary, which ends the program where it is
+ * reported: the awaiting task never resumes to print its result. */
+static void observe_print(const XrtPrintPiece *pieces, uint32_t count, uint32_t source) {
+    CHECK(count == 1 && pieces[0].length == 7 && !memcmp(pieces[0].bytes, "cleanup", 7));
+    CHECK(injected && !failures && !cleanups);
     ++cleanups;
-    xrt_print_string(bytes, size, source);
-}
-/* The fault is a physical failure outside every recovery boundary, which
- * ends the program where it is reported: the awaiting task never resumes. */
-static void observe_result(int64_t result, uint32_t source) {
-    (void)result; (void)source;
-    CHECK(!"a physical failure outside every recovery boundary ends the program");
+    xrt_print_line(pieces, count, source);
 }
 static _Noreturn void observe_raise(XrtManagedStatus status, uint32_t source) {
     CHECK(injected && cleanups == 1 && !failures && source && source <= xrt_standalone_source_map.count);
@@ -108,8 +106,7 @@ static _Noreturn void observe_raise(XrtManagedStatus status, uint32_t source) {
 #define xrt_managed_frame_enter_payload observe_frame
 #define xrt_native_channel_new_checked observe_construct
 #define xrt_inline_value_replace observe_projection
-#define xrt_print_string observe_cleanup
-#define xrt_print_i64 observe_result
+#define xrt_print_line observe_print
 #define xrt_native_managed_failure observe_raise
 #define main task_program_main
 #include "task_program.inc"

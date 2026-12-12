@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_source_index.inc.c - Exact Array and Map indexing with one receiver
+ * xxir_source_index.inc.c - Type-directed indexing with one receiver
  */
 static bool source_index_map_reference(SourceContext *ctx, AstNode *node, XrXirType type) {
     const XrNativeTypeDeclaration *native = source_hash_native(ctx, type);
@@ -16,6 +16,12 @@ static bool source_index_get(SourceContext *ctx, AstNode *node, SourceValue *val
     AstNode *receiver = node->as.index_get.array, *index = node->as.index_get.index;
     SourceValue container = {0}, key = {0};
     if (!source_array_receiver(ctx, receiver, index, false, &container)) return false;
+    if (xr_hir_tuple_kind(&ctx->types, container.type) != XR_HIR_TUPLE_OTHER) {
+        uint32_t field;
+        return source_tuple_subscript(ctx, index, container.type, &field) &&
+            source_tuple_index_references(index, ctx) &&
+            source_tuple_projection(ctx, node, container, field, value);
+    }
     if(xr_xir_type_is_fixed_array(&ctx->types,container.type)) {
         if(!source_plan_expression(ctx,index,(SourceExpectedType){true,XR_XIR_I64,false,false},&key))return false;
         if(key.type!=XR_XIR_I64)return source_fail(ctx,index,XR_XIR_BAD_TYPE,"fixed array index requires exact i64");
@@ -96,6 +102,8 @@ static bool source_index_set(SourceContext *ctx, AstNode *node, SourceValue *val
     SourceExpectedType receiver={0};
     AstNode *target=node->as.index_set.array;
     if (!source_ground_type(ctx,target,0,&receiver)) return false;
+    if (receiver.present && xr_hir_tuple_kind(&ctx->types, receiver.type) == XR_HIR_TUPLE_ORDERED)
+        return source_fail(ctx, target, XR_XIR_BAD_TYPE, "E0373: Tuple fields are immutable");
     if (receiver.present && xr_xir_type_is_fixed_array(&ctx->types,receiver.type))
         return source_fixed_index_set(ctx,node,target,receiver.type,value);
     uint32_t view_kind=0;XrXirType view_element=XR_XIR_UNIT;

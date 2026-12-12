@@ -1,7 +1,7 @@
-const key = TaskLocal<i64>(7)
+const key = ContextKey<i64>(7)
 fn run() {
     for (i in 0..3) {
-        provide key = i {
+        provide (key: i) {
             print(key.get())
             if (i == 1) { break }
             continue

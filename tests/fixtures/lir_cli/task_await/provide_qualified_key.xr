@@ -1,0 +1,10 @@
+import "./context_keys/keys" as keys
+import {trace} from "./context_keys/keys"
+const local = ContextKey<string>("-")
+provide (keys.trace: 23, local: "x") {
+    keys.show()
+    print(trace.get())
+    print(local.get())
+    provide (trace: 24) { keys.show() }
+}
+keys.show()

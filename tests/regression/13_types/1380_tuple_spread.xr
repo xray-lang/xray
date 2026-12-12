@@ -33,11 +33,11 @@ fn test_tuple_concat_pure_spread() {
     var head = (1, 2)
     var tail = (3, 4, 5)
     var all = (...head, ...tail)
-    assertEqual(all.0, 1)
-    assertEqual(all.1, 2)
-    assertEqual(all.2, 3)
-    assertEqual(all.3, 4)
-    assertEqual(all.4, 5)
+    assertEqual(all[0], 1)
+    assertEqual(all[1], 2)
+    assertEqual(all[2], 3)
+    assertEqual(all[3], 4)
+    assertEqual(all[4], 5)
 }
 
 // ===== Tuple 拼接：spread + 显式元素混合 =====
@@ -46,13 +46,13 @@ fn test_tuple_concat_mixed() {
     var head = (1, 2)
     var tail = (4, 5)
     var mixed = (0, ...head, 3, ...tail, 6)
-    assertEqual(mixed.0, 0)
-    assertEqual(mixed.1, 1)
-    assertEqual(mixed.2, 2)
-    assertEqual(mixed.3, 3)
-    assertEqual(mixed.4, 4)
-    assertEqual(mixed.5, 5)
-    assertEqual(mixed.6, 6)
+    assertEqual(mixed[0], 0)
+    assertEqual(mixed[1], 1)
+    assertEqual(mixed[2], 2)
+    assertEqual(mixed[3], 3)
+    assertEqual(mixed[4], 4)
+    assertEqual(mixed[5], 5)
+    assertEqual(mixed[6], 6)
 }
 
 // ===== 异构类型：spread 保留每个槽位的精确类型 =====
@@ -70,8 +70,8 @@ fn test_spread_heterogeneous() {
 fn test_nested_spread() {
     var inner = (2, 3)
     var outer: (i64, i64, i64, i64) = (1, ...inner, 4)
-    assertEqual(outer.0, 1)
-    assertEqual(outer.1, 2)
-    assertEqual(outer.2, 3)
-    assertEqual(outer.3, 4)
+    assertEqual(outer[0], 1)
+    assertEqual(outer[1], 2)
+    assertEqual(outer[2], 3)
+    assertEqual(outer[3], 4)
 }

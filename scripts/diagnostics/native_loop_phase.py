@@ -236,7 +236,7 @@ def macho_functions(path):
         if typ & 0xe0 or typ & 14 != 14 or not section:
             continue
         label = data[stroff + name:].split(b'\0', 1)[0].decode()
-        if label not in ('_xrl_invoke', '_xrl_f3', '_fib', '_work', '_run_bound', '_main', '_xrt_print_i64'):
+        if label not in ('_xrl_invoke', '_xrl_f3', '_fib', '_work', '_run_bound', '_main', '_xrt_print_line'):
             continue
         entry = sections[section - 1]
         stop = next((s for s in starts if s > address), entry[2] + entry[3])
@@ -348,9 +348,9 @@ def execute():
     output = fixed_source('src/runtime/native/xnative_output.c')
     (args.output / 'output-normal.c').write_text(output, encoding='utf-8')
     output = replace_once(output, '#include "xnative_execution.h"', '#include "xnative_execution.h"\n#include "native_loop_phase_clock.h"')
-    begin, end = output.index('XRAY_API void xrt_print_i64('), output.index('XRAY_API void xrt_print_string(')
+    begin, end = output.index('XRAY_API void xrt_print_line('), output.index('XRAY_API size_t xrt_print_text_i64(')
     function = output[begin:end]
-    function = replace_once(function, '    char bytes[22];', '    phase_begin(PHASE_OUTPUT);\n    char bytes[22];')
+    function = replace_once(function, '    XR_CHECK(pieces || !count', '    phase_begin(PHASE_OUTPUT);\n    XR_CHECK(pieces || !count')
     function = function.rstrip()
     assert function.endswith('}')
     function = function[:-1] + '    phase_end(PHASE_OUTPUT);\n}\n\n'

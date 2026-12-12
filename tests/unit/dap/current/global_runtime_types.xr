@@ -15,6 +15,6 @@ var callback:fn(i64)->i64=first
 const incomingCallback:fn(i64)->i64=second
 fn inspect()->i64 {
     const result=lib.leaf(5)
-    return pair.0+(optional ?? 0)+score(choice)+box.value+callback(0)+result
+    return pair[0]+(optional ?? 0)+score(choice)+box.value+callback(0)+result
 }
 print(inspect())

@@ -1,0 +1,15 @@
+const a = ContextKey<i64>(1)
+const b = ContextKey<i64>(0)
+const label = ContextKey<string>("-")
+provide (a: 10, b: a.get(), label: "first",) {
+    print(b.get())
+    print(a.get())
+    print(label.get())
+}
+provide (
+    a: 3,
+    b: 4,
+) {
+    print(a.get() + b.get())
+}
+print(a.get())

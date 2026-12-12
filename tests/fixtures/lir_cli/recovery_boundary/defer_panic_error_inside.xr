@@ -10,7 +10,7 @@ fn main() {
     try {
         try { work(0) } catch (e: Failure) { print("caught error") }
     } catch panic (p) {
-        print("caught panic ${p.code}")
+        print("caught panic", p.code)
     }
     print("done")
 }

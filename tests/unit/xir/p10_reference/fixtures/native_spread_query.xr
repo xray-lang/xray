@@ -17,5 +17,5 @@ export fn referenceAnswer() -> i64 {
     var copied = combined
     copied.clear(...empty())
     if (!found || joined != "a\0b|x") { return 0 }
-    return trace * 1000000 + index * 100000 + indexed[0].1 * 1000 + len(combined) * 100 + combined[3] * 10 + len(copied)
+    return trace * 1000000 + index * 100000 + indexed[0][1] * 1000 + len(combined) * 100 + combined[3] * 10 + len(copied)
 }

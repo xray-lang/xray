@@ -1,0 +1,17 @@
+{
+  "scalars": {
+    "exit": 0,
+    "stdout": "42\n-9223372036854775808 9223372036854775807\n200 0 1.0 -0.0 nan inf -inf 0.1\na é 中 true false  text 2.5\n",
+    "stderr": ""
+  },
+  "composite": {
+    "exit": 0,
+    "stdout": "(1, \"two\")\n7 null\n(1, \"two\") 7 named 3 r false end 0.5\n",
+    "stderr": ""
+  },
+  "strings": {
+    "exit": 0,
+    "stdout": "w1 2 false\nw2 2 true\nw3 2 false\n  \na  b\n",
+    "stderr": ""
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "text": {
+    "exit": 0,
+    "stdout": "路/v1/api\n路/v1/v2\na\u0000中\napi/v2\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_string_concat_create(": 0
+    }
+  },
+  "runtime_text": {
+    "exit": 0,
+    "stdout": "x/api\n1\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_string_concat_create(": 1
+    }
+  },
+  "integers": {
+    "exit": 0,
+    "stdout": "32768\nfield\n",
+    "stderr": "",
+    "c_count": {
+      "UINT64_C(8192)": 1,
+      "UINT64_C(32768)": 1
+    }
+  },
+  "runtime_branch": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  },
+  "divide_zero": {
+    "source_error": ":2:19: error: division by zero in constant initializer"
+  },
+  "shared_layout": {
+    "exit": 0,
+    "stdout": "1\n",
+    "stderr": ""
+  },
+  "templates": {
+    "exit": 0,
+    "stdout": "v2: [2, 3]\n路/v2/3\u0000界/true\nmax=18446744073709551615\nMode.Ready,Mode.Busy,null,(1, \"two\")\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_string_concat_create(": 0,
+      "xrt_native_string_i64_create(": 0,
+      "xrt_native_string_u64_create(": 0,
+      "xrt_native_tuple_display_create(": 0,
+      "xrt_native_array_display(": 0
+    }
+  },
+  "floats": {
+    "exit": 0,
+    "stdout": "0.0 2.5 -0.0 inf nan\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_string_concat_create(": 0,
+      "xrt_native_string_f64_create(": 0,
+      "xrt_native_string_f32_create(": 0
+    }
+  },
+  "runtime_template": {
+    "exit": 0,
+    "stdout": "v3/1:2\n2\nvalue=7.5\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_string_concat_create(": 6,
+      "xrt_native_string_i64_create(": 3,
+      "xrt_native_string_f64_create(": 1,
+      " = p0 * ": 1
+    }
+  },
+  "template_divide_zero": {
+    "source_error": ":1:3: error: division by zero in constant initializer"
+  },
+  "custom_display": {
+    "exit": 0,
+    "stdout": "=X\n=X\n2\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_string_concat_create(": 2
+    }
+  },
+  "instance_template": {
+    "exit": 0,
+    "stdout": "api/v2\napi/v2\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_string_concat_create(": 0,
+      "xrt_native_string_i64_create(": 0
+    }
+  }
+}

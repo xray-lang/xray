@@ -1,0 +1,7 @@
+// runtime.staticBytes() was removed because no backend ever lowered its
+// counter. Calling it must be rejected as an unknown member at compile time,
+// not answered with a placeholder value.
+
+import runtime
+
+print(runtime.staticBytes())

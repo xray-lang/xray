@@ -6,6 +6,6 @@ fn inspect(values: Array<string>, text: string, marker: i64) -> i64 {
 export fn referenceAnswer() -> i64 {
     var parts = (["cedar"], "birch")
     const result = inspect(...parts, replace(ref parts))
-    if (parts.0[0] != "other" || parts.1 != "changed") { return 0 }
+    if (parts[0][0] != "other" || parts[1] != "changed") { return 0 }
     return result
 }

@@ -35,18 +35,14 @@ static bool refuse_second_capture(XrtSleepWait *wait, XrtSleepFailure *failure, 
     return failed;
 }
 
-static void observe_print(const char *bytes, size_t size, uint32_t source) {
-    if (size == 7 && !memcmp(bytes, "cleanup", size)) {
-        CHECK(sleep_source && !raises);
-        ++cleanups;
-    }
-    xrt_print_string(bytes, size, source);
-}
-/* The refused retain is a physical failure outside every recovery
- * boundary, which ends the program where it is reported. */
-static void observe_result(int64_t result, uint32_t source) {
-    (void)result; (void)source;
-    CHECK(!"a physical failure outside every recovery boundary ends the program");
+/* The program prints the cleanup text. The refused retain is a physical
+ * failure outside every recovery boundary, which ends the program where it
+ * is reported, before the panicked task's ordinal is printed. */
+static void observe_print(const XrtPrintPiece *pieces, uint32_t count, uint32_t source) {
+    CHECK(count == 1 && pieces[0].length == 7 && !memcmp(pieces[0].bytes, "cleanup", 7));
+    CHECK(sleep_source && !raises);
+    ++cleanups;
+    xrt_print_line(pieces, count, source);
 }
 static void observe_fail(XrtSleepFailure failure) {
     CHECK(cleanups == 1 && failure.kind == XRT_FAILURE_VALUE && failure.code == XR_XIR_VALUE_REFCOUNT_LIMIT &&
@@ -59,8 +55,7 @@ static void observe_fail(XrtSleepFailure failure) {
 
 #define xrt_native_sleep_guard_park refuse_second_capture
 #define xrt_native_sleep_fail observe_fail
-#define xrt_print_string observe_print
-#define xrt_print_i64 observe_result
+#define xrt_print_line observe_print
 #define main task_program_main
 #include "task_program.inc"
 #undef main

@@ -384,20 +384,25 @@ static XrtTaskStep dependency_probe_resume(void *frame, XrtTaskResult input) {
     probe->seen = input;
     return (XrtTaskStep){.result={.value=input.kind == XRT_TASK_CANCELLED ? -1 : input.value}};
 }
+/* A record's join list lives in its cold block, which its first joiner makes. */
+static bool dependency_probe_waiters(XrtTask *t, const XrtTask *first, const XrtTask *last) {
+    XrtTaskCold *cold = atomic_load_explicit(&t->cold, memory_order_acquire);
+    return cold ? cold->waiting_first == first && cold->waiting_last == last : !first && !last;
+}
 static XrtTaskStep dependency_probe_control(void *context, uint32_t worker, const int64_t *args, uint32_t count) {
     (void)worker; (void)args; (void)count;
     DependencyProbe *probe = context;
     XrtScheduler *s = xrt_execution_tasks();
     XrtTask *waiting = probe->waiting, *promise = probe->promise;
     while (xrt_park_phase(atomic_load_explicit(&waiting->park, memory_order_acquire)) != XRT_PARK_PARKED) {}
-    CHECK(promise->waiting_first == waiting && promise->waiting_last == waiting);
+    CHECK(dependency_probe_waiters(promise, waiting, waiting));
     CHECK(atomic_load_explicit(&waiting->state, memory_order_relaxed) == TASK_PARKED);
     if (probe->race == DEPENDENCY_COMPLETED) {
         CHECK(xrt_sched_resolve(s, probe->promise, (XrtTaskResult){.value=30}) == XRT_MANAGED_OK);
-        CHECK(!promise->waiting_first && !promise->waiting_last);
+        CHECK(dependency_probe_waiters(promise, NULL, NULL));
     }
     CHECK(xrt_sched_cancel(s, waiting, 1) == XRT_MANAGED_OK);
-    CHECK(!promise->waiting_first && !promise->waiting_last);
+    CHECK(dependency_probe_waiters(promise, NULL, NULL));
     CHECK(probe->revokes == (probe->race == DEPENDENCY_CANCELLED ? 1u : 0u));
     return (XrtTaskStep){.result={.value=0}};
 }

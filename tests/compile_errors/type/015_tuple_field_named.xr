@@ -1,5 +1,5 @@
 // 015_tuple_field_named.xr
-// Tuple field access requires a numeric index `.0`, `.1`, ...
+// Tuple field access requires a compile-time integer subscript
 // Named field access on a tuple value is rejected at compile time.
 fn main() {
     var t = (1, "hi", true)

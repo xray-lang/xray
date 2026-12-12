@@ -1265,7 +1265,33 @@ AstNode *xr_parse_statement(Parser *parser) {
     }
     return node;
 }
+/* `provide` opens a statement only when '(' follows on the same line and the
+ * matching ')' is followed by '{' on that line. A call followed by a block on
+ * one line is not a valid statement sequence, so a function, method or
+ * variable named `provide` keeps its meaning everywhere else. */
 static bool parser_starts_provide(Parser *parser) {
+    if (!xr_parser_check_name(parser, "provide")) return false;
+    Scanner lookahead;
+    if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner,
+            sizeof(lookahead)) != XR_COMPILE_RESOURCE_OK) return false;
+    lookahead.collect_trivia = false;
+    Token open = xr_scanner_scan(&lookahead);
+    if (open.type != TK_LPAREN || open.line != parser->current.line) return false;
+    int depth = 1;
+    Token token = open;
+    while (depth > 0) {
+        token = xr_scanner_scan(&lookahead);
+        if (token.type == TK_EOF || token.type == TK_ERROR) return false;
+        if (token.type == TK_LPAREN) ++depth;
+        else if (token.type == TK_RPAREN) --depth;
+    }
+    Token body = xr_scanner_scan(&lookahead);
+    return body.type == TK_LBRACE && body.line == token.line;
+}
+
+/* The retired `provide key = value { }` spelling is diagnosed instead of being
+ * parsed as an expression statement followed by an unrelated name. */
+static bool parser_starts_retired_provide(Parser *parser) {
     if (!xr_parser_check_name(parser, "provide")) return false;
     Scanner lookahead;
     if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner,
@@ -1280,6 +1306,11 @@ static bool parser_starts_provide(Parser *parser) {
 static AstNode *parse_statement_body(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     if (parser_starts_provide(parser)) return xr_parse_provide_block(parser);
+    if (parser_starts_retired_provide(parser)) {
+        xr_parser_error_at_current(parser,
+            "provide bindings are written 'provide (key: value) { }'");
+        return NULL;
+    }
     if (parser->current.type == TK_NAME) {
         Parser checkpoint;
         if (xr_compile_state_copy(parser->state, &checkpoint, parser, sizeof(checkpoint)) != XR_COMPILE_RESOURCE_OK) return NULL;

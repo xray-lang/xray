@@ -16,6 +16,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 static XrtIoResult io_error(int code) {
@@ -63,6 +64,32 @@ XR_FUNCDEF XrtIoResult xrt_io_write(unsigned stream, const char *bytes, size_t l
         if (!written) { result = io_error(0); break; }
         bytes += (size_t)written;
         length -= (size_t)written;
+    }
+    return pipe_end(&guard, result);
+}
+
+enum { IO_SPAN_BATCH = 64 };
+
+XR_FUNCDEF XrtIoResult xrt_io_write_spans(unsigned stream, XrtIoSpan *spans, size_t count) {
+    XrOsPipeGuard guard;
+    int code = xr_os_pipe_guard_begin(&guard);
+    if (code) return io_error(code);
+    XrtIoResult result = {0};
+    size_t at = xrt_io_spans_skip(spans, count, 0);
+    while (at < count) {
+        struct iovec vectors[IO_SPAN_BATCH];
+        size_t batch = count - at < IO_SPAN_BATCH ? count - at : IO_SPAN_BATCH;
+        for (size_t i = 0; i < batch; ++i)
+            vectors[i] = (struct iovec){(void *)(uintptr_t)spans[at + i].bytes, spans[at + i].length};
+        ssize_t written = writev(stream == 1 ? STDOUT_FILENO : STDERR_FILENO, vectors, (int)batch);
+        if (written < 0) {
+            if (errno == EINTR) continue;
+            result = io_error(errno);
+            break;
+        }
+        /* The first span of every batch has bytes left, so no progress is a failure. */
+        if (!written) { result = io_error(0); break; }
+        at += xrt_io_spans_skip(spans + at, count - at, (size_t)written);
     }
     return pipe_end(&guard, result);
 }

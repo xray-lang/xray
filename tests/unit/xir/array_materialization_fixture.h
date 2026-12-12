@@ -37,7 +37,7 @@ static const char array_materialization_source[]=
     " var lower=copy xs[-9223372036854775808:9223372036854775807]\n"
     " var higher=copy xs[9223372036854775807:];var below=copy xs[:-9223372036854775808]\n"
     " var plain=(optional,pair,lookup,members)\n"
-    " return sorted[0]==1&&sorted[1]==2&&sorted[2]==3&&old[0]==3&&part[0]==9&&xs[0]==8&&all[0]==8&&len(tail)==2&&len(head)==2&&len(empty)==0&&ticks==12&&ordered[0]==2&&ordered[1]==3&&bytecopy[0]==7&&bytecopy[1]==8&&bytes[1]==9&&single[0]==1&&len(none)==0&&alias[0]== -1&&alias[1]==0&&alias[2]==3&&alias[3]==3&&unchanged[0]==3&&plain.0==7&&len(lower)==3&&lower[0]==8&&len(higher)==0&&len(below)==0&&borrowOrder()==240&&copyOrder()==310&&borrowError()==1&&copyError()==1?42:0\n"
+    " return sorted[0]==1&&sorted[1]==2&&sorted[2]==3&&old[0]==3&&part[0]==9&&xs[0]==8&&all[0]==8&&len(tail)==2&&len(head)==2&&len(empty)==0&&ticks==12&&ordered[0]==2&&ordered[1]==3&&bytecopy[0]==7&&bytecopy[1]==8&&bytes[1]==9&&single[0]==1&&len(none)==0&&alias[0]== -1&&alias[1]==0&&alias[2]==3&&alias[3]==3&&unchanged[0]==3&&plain[0]==7&&len(lower)==3&&lower[0]==8&&len(higher)==0&&len(below)==0&&borrowOrder()==240&&copyOrder()==310&&borrowError()==1&&copyError()==1?42:0\n"
     "}\n"
     "export fn kept()->string{return \"A\\0B\"}\n"
     "export fn negative()->i64{var xs=[1];var out=copy xs[-1:];return len(out)}\n"

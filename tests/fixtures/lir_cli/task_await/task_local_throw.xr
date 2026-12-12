@@ -1,7 +1,7 @@
 enum Refusal { Denied { code: i64 } }
-const key = TaskLocal<i64>(7)
+const key = ContextKey<i64>(7)
 fn mayFail() throws(Refusal) -> i64 {
-    provide key = 19 {
+    provide (key: 19) {
         defer { print(key.get()) }
         throw Refusal.Denied { code: 8 }
     }

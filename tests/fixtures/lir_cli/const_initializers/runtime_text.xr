@@ -1,0 +1,12 @@
+var calls = 0
+fn readName() -> string {
+    calls += 1
+    return "x"
+}
+fn path(name: string) -> string {
+    const value = name + "/api"
+    return value
+}
+const endpoint = path(readName())
+print(endpoint)
+print(calls)

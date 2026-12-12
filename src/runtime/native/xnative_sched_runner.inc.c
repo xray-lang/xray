@@ -577,7 +577,7 @@ XR_FUNC void xrt_sched_put(XrtScheduler *s, XrtTask *t, bool next) {
     t->state = TASK_QUEUED;
     /* A pinned task goes to its own runner. One whose thread has ended is
      * never run again: the execution is closing or has failed. */
-    if (XR_UNLIKELY(t->start.pinned)) {
+    if (XR_UNLIKELY(t->pinned)) {
         XrtRunner *w = sched_pinned_runner(m, t);
         if (!w) return;
         if (!w->pinned_ready) {
@@ -615,7 +615,7 @@ XR_FUNC void xrt_sched_put(XrtScheduler *s, XrtTask *t, bool next) {
  * goes through the locked enqueue. */
 static XR_AINLINE void sched_put(XrtScheduler *s, XrtTask *t, bool next) {
     XrtSchedCore *m = s->core;
-    XrtRunQueue *q = t->affinity_main || t->start.pinned ? NULL : sched_own_queue(s);
+    XrtRunQueue *q = t->affinity_main || t->pinned ? NULL : sched_own_queue(s);
     if (XR_LIKELY(q != NULL) && !atomic_load_explicit(&m->closing, memory_order_relaxed)) {
         atomic_store_explicit(&t->state, TASK_QUEUED, memory_order_relaxed);
         queue_put(s, q, t, next);
@@ -819,8 +819,8 @@ static XR_AINLINE void sched_step_end(XrtScheduler *s, XrtRunner *self) {
 #define RUNNER_TASK_FOREGROUND (UINT64_C(1) << 63)
 /* The runner names the task whose step it is about to run. */
 static XR_AINLINE void runner_task_set(XrtRunner *self, const XrtTask *t) {
-    atomic_store_explicit(&self->task_name, t->start.name, memory_order_relaxed);
-    atomic_store_explicit(&self->task_label, t->start.source_id | (uint64_t)t->start.name_length << 32 |
+    atomic_store_explicit(&self->task_name, t->name, memory_order_relaxed);
+    atomic_store_explicit(&self->task_label, t->source_id | (uint64_t)t->name_length << 32 |
         (t->foreground ? RUNNER_TASK_FOREGROUND : 0u), memory_order_relaxed);
     atomic_store_explicit(&self->task_id, t->id, memory_order_relaxed);
 }
@@ -854,8 +854,8 @@ static void sched_cancel_watch(XrtScheduler *s, const XrtTask *t) {
     uint64_t now = xr_time_monotonic_ns();
     if (!now) return;
     uint32_t step = atomic_load_explicit(&runner->steps, memory_order_relaxed) | 1u;
-    m->cancel_watch[m->cancel_watched++] = (struct XrtCancelWatch){.id=t->id, .source=t->start.source_id,
-        .name_length=t->start.name_length, .step=step, .name=t->start.name, .runner=runner, .since=now};
+    m->cancel_watch[m->cancel_watched++] = (struct XrtCancelWatch){.id=t->id, .source=t->source_id,
+        .name_length=t->name_length, .step=step, .name=t->name, .runner=runner, .since=now};
 }
 
 static uint32_t sched_random(XrtRunner *self) {

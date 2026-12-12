@@ -54,8 +54,8 @@ fn quadruple() -> (i64, i64, i64, i64) {
 fn test_partial_capture() {
     // Tuple field access lets callers pick only the elements they need
     var q = quadruple()
-    assertEqual(q.0, 1)
-    assertEqual(q.1, 2)
+    assertEqual(q[0], 1)
+    assertEqual(q[1], 2)
 }
 
 // Test 4: Tuple return in a conditional

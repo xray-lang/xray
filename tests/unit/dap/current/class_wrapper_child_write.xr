@@ -15,7 +15,7 @@ fn inspect()->i64 {
     const empty:WrappedChoice=WrappedChoice.Empty
     const before:i64=box.value
     const incoming:i64=99
-    return box.value+before+pair.1
+    return box.value+before+pair[1]
 }
 const job=go inspect()
 print(await job)

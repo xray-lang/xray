@@ -302,7 +302,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "b818d9062b21da0fd7196095e97f01e6a029c05fd7a30ca1f1bb78e84bca1788",
+      "body_sha256": "92d1fd3a02722beab24411f7c182dfd0ea5b108c7e4b968ebbacc7f6642a6239",
       "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -324,7 +324,8 @@
           "observed_mode": "check",
           "receipt_id": "cn:311005bcdcba1bced071d00da1839df7ed4ef9524edfd07ef2728e5bd9f3694a"
         }
-      ]
+      ],
+      "migration": "TUPLE_COMPILE_TIME_SUBSCRIPT"
     },
     {
       "id": "cn:003-2-type-system:types-alias",
@@ -3195,7 +3196,7 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "0af0633216102918490fd20f1e38ff7908bdc7e32eb7c0ee008af8597a77280d",
+      "body_sha256": "7c777abe6aa66b9354b662268cb07b4f5eb46b9b8c323b28d85846eb724301ee",
       "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -3217,7 +3218,8 @@
           "observed_mode": "check",
           "receipt_id": "en:057ea0ec69b27d194cd8d26429a1c77bcfa768d35c2fa5c2cb87ec11020beeca"
         }
-      ]
+      ],
+      "migration": "TUPLE_COMPILE_TIME_SUBSCRIPT"
     },
     {
       "id": "en:003-2-type-system:types-alias",

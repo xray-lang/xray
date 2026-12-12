@@ -78,13 +78,8 @@ static XrLirFunction comparator(XrLirModule *m, bool equal) {
     OK(xr_lir_emit_value(m, b, &v, &result)); ret(m, b, result); return f;
 }
 static void output_value(XrLirModule *m, XrLirBlock b) {
-    XrLirType type = XR_LIR_I64; XrLirFunction print;
-    XrLirFunctionSpec spec = {.name = "xrt_print_i64", .name_length = sizeof("xrt_print_i64") - 1,
-        .parameters = &type, .parameter_count = 1, .result = XR_LIR_UNIT,
-        .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_PRINT_I64};
-    OK(xr_lir_declare_function(m, &spec, &print));
-    XrLirValue value = constant(m, b, type, 42);
-    XrLirInstruction v = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT, .callee = print,
+    XrLirValue value = constant(m, b, XR_LIR_I64, 42);
+    XrLirInstruction v = {.op = XR_LIR_PRINT, .type = XR_LIR_UNIT,
         .operands = &value, .operand_count = 1, .source = {"pointer.xr", 10, 5, 1, 5, 9}};
     OK(xr_lir_emit_effect(m, b, &v));
 }

@@ -118,7 +118,8 @@ int xray_header_values(void) {
             '#else\nint xray_header_values(void);\n#endif\n'
             'const XrtSourceMap xrt_standalone_source_map = {NULL, 0, NULL, 0};\n'
             'static void (*const leaf)(uint32_t, uint32_t) = xrt_arithmetic_panic;\n'
-            'static void (*const text)(const char *, size_t, uint32_t) = xrt_print_string;\n'
+            'static void (*const text)(const XrtPrintPiece *, uint32_t, uint32_t) = xrt_print_line;\n'
+            'static const XrtPrintPiece header = {"header", 6};\n'
             'static int64_t (*const realtime)(uint32_t) = xrt_clock_realtime_nanos;\n'
             'static int64_t (*const cpu)(uint32_t) = xrt_clock_process_cpu_nanos;\n'
             'static int64_t (*const monotonic)(uint32_t) = xrt_clock_monotonic_nanos;\n'
@@ -127,7 +128,7 @@ int xray_header_values(void) {
             ' if (a <= 0 || realtime(0) <= 0 || cpu(0) < 0 || monotonic(0) < a ||\n'
             ' offset(INT64_C(1700000000), 0) != offset(INT64_C(1700000000), 0)) return;\n'
             ' if (!xray_header_values()) return;\n'
-            ' text("header", 6, 0); leaf(*(uint32_t *)context, 0); }\n'
+            ' text(&header, 1, 0); leaf(*(uint32_t *)context, 0); }\n'
             'int main(void) { uint32_t code = 421;\n'
             'xrt_run_standalone(&xrt_standalone_source_map, invoke, &code, 0); return 77; }\n')
     records = []
@@ -254,6 +255,8 @@ def main():
         assert run('prefix-order', mode='prefix') == (0, b'prefix:12\n', b'')
         assert run('string-bytes', mode='string-values') == (0, b'A\0\xe4\xb8\xad\r\nZ\n\n', b'')
         assert run('string-prefix', mode='string-prefix') == (0, b'prefix:text\n', b'')
+        pieces = [b'', b'a', b'', b'x' * 70000] + [str(n).encode() for n in range(36)]
+        assert run('pieces', mode='pieces') == (0, b' '.join(pieces) + b'\n\n', b'')
     elif args.suite == 'failures':
         for mode, expected in [('panic-div', b'[Uncaught Panic] E0420: division by zero\n'),
                                ('panic-rem', b'[Uncaught Panic] E0421: modulo by zero\n'),
@@ -315,7 +318,7 @@ def main():
             assert run('string-' + mode, mode='string-' + mode, pipe=True) == (74, b'', b'')
         code, output, error = run('string-bad-span', mode='string-bad-span')
         assert code not in (0, 1, 74) and not output, (code, output, error)
-        assert b'String output requires bytes for a nonempty span' in error
+        assert b'a nonempty print piece has bytes' in error
     elif args.suite == 'link_contract':
         header_clients(Path(args.build).resolve(), args.logs.resolve(), args.library)
         for name, diagnostic in [('missing', rb'LNK20(?:01|19)|undefined (?:reference|symbol)'),

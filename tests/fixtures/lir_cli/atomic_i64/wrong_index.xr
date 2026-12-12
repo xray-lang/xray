@@ -1,5 +1,5 @@
 fn probe() {
     const cell = Atomic(0)
-    const result = cell.compareExchange(0, 1); print(result.2)
+    const result = cell.compareExchange(0, 1); print(result[2])
 }
 probe()

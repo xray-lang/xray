@@ -18,7 +18,7 @@ xray demos/01-basics/hello.xr
 | [quoted_literals.xr](01-basics/quoted_literals.xr) | inline/raw strings, variable-quote blocks, `b/br/c/cr` fixed bytes |
 | [variables.xr](01-basics/variables.xr) | var, const, types, nullable, destructuring |
 | [functions.xr](01-basics/functions.xr) | fn, arrow functions, default params, rest params, recursion |
-| [tuples.xr](01-basics/tuples.xr) | tuple literals, `.N` access, destructure, match patterns, spread, generics |
+| [tuples.xr](01-basics/tuples.xr) | tuple literals, `[N]` access, destructure, match patterns, spread, generics |
 | [control_flow.xr](01-basics/control_flow.xr) | if/else, while, for, for-in, match, try/catch |
 
 ### 02 — Collections
@@ -82,9 +82,9 @@ const PI = 3.14        // immutable
 fn add(a: int, b: int) -> int { return a + b }
 var double = (x: int) -> x * 2
 
-// Tuples (heterogeneous, fixed arity, .N access)
+// Tuples (heterogeneous, fixed arity, [N] access)
 var p: (int, string) = (1, "hi")
-print(p.0); print(p.1)
+print(p[0]); print(p[1])
 fn divmod(a: int, b: int) -> (int, int) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)
 var combined = (...p, true)         // spread → (1, "hi", true)

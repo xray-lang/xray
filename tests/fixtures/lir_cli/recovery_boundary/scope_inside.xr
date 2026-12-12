@@ -25,7 +25,7 @@ fn main() {
         }
         print("unreachable")
     } catch panic (p) {
-        print("caught ${p.code}")
+        print("caught", p.code)
     }
     hold(tx)
     print("done")

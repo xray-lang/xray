@@ -89,7 +89,6 @@ struct XrRbcProgram {
     uint32_t *type_callables;
 };
 
-#define RBC_LIR_PRINT_STRING (UINT32_MAX - 1)
 #define RBC_LIR_ASSERT_ENTRY (UINT32_MAX - 2)
 #define RBC_LIR_NATIVE_BASE (RBC_LIR_ASSERT_ENTRY - XR_RBC_NATIVE_COUNT)
 #define RBC_LIR_PACKAGE_BASE (RBC_LIR_NATIVE_BASE - 65536u)
@@ -134,8 +133,6 @@ static bool rbc_lir_package(uint32_t mapping) {
 }
 
 typedef struct {
-    uint32_t *literals;
-    bool *lengths;
     uint8_t *uses;
 } RbcLirOutputValues;
 
@@ -411,11 +408,16 @@ static XrLirEdgeView rbc_lir_error_edge(const RbcLirCompiler *c, XrLirEdgeView e
 }
 #include "xrbc_lir_callable_scope.inc.c"
 
-static bool rbc_lir_string_call(const XrLirModule *input, const XrLirInstructionView *i) {
-    if (i->op != XR_LIR_CALL) return false;
-    XrLirFunctionView callee;
-    return xr_lir_function_view(input, (XrLirFunction) {input, i->callee}, &callee) == XR_LIR_OK &&
-        callee.kind == XR_LIR_FUNCTION_EXTERNAL && callee.extern_kind == XR_LIR_EXTERN_PRINT_STRING;
+/* PRINT kinds by LIR operand type; registers keep a U8 zero-extended. */
+static XrRbcPrintKind rbc_lir_print_kind(XrLirType type) {
+    switch (type) {
+    case XR_LIR_I64: case XR_LIR_U8: return XR_RBC_PRINT_I64;
+    case XR_LIR_F64: return XR_RBC_PRINT_F64;
+    case XR_LIR_RUNE: return XR_RBC_PRINT_RUNE;
+    case XR_LIR_I1: return XR_RBC_PRINT_BOOL;
+    case XR_LIR_STRING: return XR_RBC_PRINT_STRING;
+    default: return XR_RBC_PRINT_KIND_COUNT;
+    }
 }
 
 /* A program's root may continue on any worker unless a function it reaches
@@ -441,7 +443,6 @@ static bool rbc_lir_root_roams(const XrLirModule *input, const uint32_t *ids, ui
 }
 
 static void rbc_lir_output_free(RbcLirOutputValues *output) {
-    xr_free(output->literals); xr_free(output->lengths);
     xr_free(output->uses);
     *output=(RbcLirOutputValues){0};
 }
@@ -454,14 +455,12 @@ static bool rbc_lir_output_values(const XrLirModule *input, XrLirFunction f,
     const XrLirFunctionView *view, RbcLirOutputValues *output, XrRbcCompileDiagnostic *d) {
     *output = (RbcLirOutputValues) {0};
     size_t count=(size_t)view->value_count+1;
-    if (!count || count>SIZE_MAX/sizeof(*output->literals)) {
+    if (!count || count>SIZE_MAX/sizeof(*output->uses)) {
         rbc_lir_error(d,XR_RBC_COMPILE_LIMIT,"SSA bookkeeping exceeds address space",(XrLirSource){0});
         return false;
     }
-    output->literals=xr_calloc(count,sizeof(*output->literals));
-    output->lengths=xr_calloc(count,sizeof(*output->lengths));
     output->uses=xr_calloc(count,sizeof(*output->uses));
-    if (!output->literals || !output->lengths || !output->uses) {
+    if (!output->uses) {
         rbc_lir_output_free(output);
         rbc_lir_error(d,XR_RBC_COMPILE_OUT_OF_MEMORY,"cannot allocate SSA output bookkeeping",(XrLirSource){0});
         return false;
@@ -479,10 +478,6 @@ static bool rbc_lir_output_values(const XrLirModule *input, XrLirFunction f,
             for (uint32_t e = 0; e < i.edge_count; ++e)
                 for (uint32_t a = 0; a < i.edges[e].argument_count; ++a)
                     rbc_lir_count_use(output, i.edges[e].arguments[a]);
-            if (i.op == XR_LIR_LITERAL_ADDR) output->literals[i.result] = (uint32_t)i.bits;
-            // The LIR verifier owns the pair's provenance, exact length and
-            // unique direct address use. These IDs only select no-code values.
-            if (rbc_lir_string_call(input, &i)) output->lengths[i.operands[1]] = true;
         }
     }
     return true;
@@ -679,9 +674,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
              type != XR_LIR_SET_I64 && type != XR_LIR_SET_I64_CELL && type != XR_LIR_SET_I64_REF &&
              type != XR_LIR_ARRAY && type != XR_LIR_ARRAY_CELL && type != XR_LIR_ARRAY_REF && type != XR_LIR_STRING_REF &&
              !rbc_lir_inline_type(input, type) && !rbc_lir_aggregate_type(input, type) && !rbc_lir_callable_type(input, type) && !rbc_lir_captured_cell(input, type) && !rbc_lir_slice_type(input,type) &&
-             !xr_lir_class_ref_payload(input, type) &&
-             !(type == XR_LIR_PTR && output->literals[value]) &&
-             !(type == XR_LIR_U64 && output->lengths[value]))) {
+             !xr_lir_class_ref_payload(input, type))) {
             rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
                 "value type is not an admitted scalar",
                 rbc_lir_value_source(input, f, v, value, d));
@@ -705,7 +698,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
 }
 
 static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
-    const XrLirInstructionView *i, const RbcLirOutputValues *output) {
+    const XrLirInstructionView *i) {
     uint32_t string_role = xr_lir_string_role(input,i);
     if (string_role >= XR_LIR_STRING_OP_END) return false;
     if (i->op == XR_LIR_RECORD_NEW || i->op == XR_LIR_RECORD_FIELD ||
@@ -767,7 +760,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         xr_lir_value_type(input,(XrLirValue){input,function.id,i->operands[0]},&type);
         if (rbc_lir_captured_cell(input,type)) return true;
     }
-    if (rbc_lir_string_call(input, i)) return true;
+    if (i->op == XR_LIR_PRINT) return true;
     RbcLirCompiler set = {.input=input,.function=function};
     if (rbc_lir_set_point(&set,i)) return true;
     if (!rbc_lir_unsigned_operation(input, function, i)) return false;
@@ -808,14 +801,6 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
             if (type >= XR_LIR_TYPE_COUNT) return false;
         }
     }
-    // A length can also be an operand of otherwise valid unsigned LIR. Its
-    // output use must not silently enable signed arithmetic or comparisons.
-    for (uint32_t a = 0; a < i->operand_count; ++a)
-        if (output->literals[i->operands[a]] || output->lengths[i->operands[a]]) return false;
-    for (uint32_t e = 0; e < i->edge_count; ++e)
-        for (uint32_t a = 0; a < i->edges[e].argument_count; ++a)
-            if (output->literals[i->edges[e].arguments[a]] ||
-                output->lengths[i->edges[e].arguments[a]]) return false;
     switch (i->op) {
     case XR_LIR_FUNCTION_REF: {
         XrLirClosureTarget target;
@@ -863,7 +848,6 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_SUM_NEW: case XR_LIR_SUM_TAG: case XR_LIR_SUM_GET: case XR_LIR_SUM_TAKE: case XR_LIR_SUM_WIDEN:
     case XR_LIR_FIXED_ARRAY_NEW: case XR_LIR_FIXED_ARRAY_GET:
     case XR_LIR_FIXED_ARRAY_UPDATE:
-    case XR_LIR_LITERAL_ADDR:
     case XR_LIR_RUNE_FROM_I64: case XR_LIR_RUNE_ORDINAL: case XR_LIR_RUNE_IS_WHITESPACE:
     case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
     case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR:
@@ -879,7 +863,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT:
     case XR_LIR_STRING_SLICE: case XR_LIR_STRING_REPLACE:
     case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP:
-    case XR_LIR_STRING_PRINT: case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN: case XR_LIR_STRING_EQUAL:
+    case XR_LIR_PRINT: case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN: case XR_LIR_STRING_EQUAL:
     case XR_LIR_STRING_INDEX_OF: case XR_LIR_STRING_TEST: case XR_LIR_STRING_LAST_INDEX_OF:
     case XR_LIR_STRING_ORDER:
     case XR_LIR_I64_TRY_PARSE: case XR_LIR_F64_TRY_PARSE: case XR_LIR_BOOL_TRY_PARSE:
@@ -1012,7 +996,7 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                         if (callable.captures[row->first_capture+p]!=i.operands[p]) goto frame_unproven;
                     if (row->constructor_may_repeat) goto frame_rejected;
                 }
-                if (!rbc_lir_operation(input, f, &i, &output)) {
+                if (!rbc_lir_operation(input, f, &i)) {
                     /* Name the operation: "no admitted bytecode" alone cannot
                      * distinguish a missing lowering from a wrong shape, and the
                      * first diagnostic is what a caller acts on. */
@@ -1058,7 +1042,7 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                             continue;
                         }
                         if (callee.kind != XR_LIR_FUNCTION_EXTERNAL ||
-                            (callee.extern_kind < XR_LIR_EXTERN_PRINT_I64 ||
+                            (callee.extern_kind < XR_LIR_EXTERN_CLOCK_REALTIME ||
                              callee.extern_kind > XR_LIR_EXTERN_UTC_OFFSET_AT)) {
                             rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
                                 callee.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64 ?
@@ -1066,10 +1050,8 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                                 i.source);
                             goto rejected;
                         }
-                        mapping[i.callee - 1] = callee.extern_kind == XR_LIR_EXTERN_PRINT_STRING ?
-                            RBC_LIR_PRINT_STRING : RBC_LIR_NATIVE_BASE +
-                            (callee.extern_kind == XR_LIR_EXTERN_PRINT_I64 ? XR_RBC_NATIVE_PRINT_I64 :
-                             XR_RBC_NATIVE_CLOCK_REALTIME + callee.extern_kind - XR_LIR_EXTERN_CLOCK_REALTIME);
+                        mapping[i.callee - 1] = RBC_LIR_NATIVE_BASE +
+                            XR_RBC_NATIVE_CLOCK_REALTIME + callee.extern_kind - XR_LIR_EXTERN_CLOCK_REALTIME;
                         continue;
                     }
                     if (*count == 65536) {
@@ -1226,7 +1208,7 @@ static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i
 static bool rbc_lir_direct_scalar_call(RbcLirCompiler *c, const XrLirInstructionView *i) {
     if (i->op != XR_LIR_CALL || rbc_lir_aggregate_call(c->input, i)) return false;
     uint32_t mapped = c->functions[i->callee - 1];
-    if (mapped == RBC_LIR_PRINT_STRING || rbc_lir_native(mapped) || rbc_lir_package(mapped)) return false;
+    if (rbc_lir_native(mapped) || rbc_lir_package(mapped)) return false;
     for (uint32_t a = 0; a < i->operand_count; ++a)
         if (!rbc_lir_scalar(rbc_lir_value_type(c, i->operands[a]))) return false;
     return true;
@@ -1310,8 +1292,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
             bool direct = rbc_lir_direct_scalar_call(c, &i);
             for(uint32_t a=0;!direct && a<i.operand_count;++a) {
                 uint32_t v=i.operands[a];XrLirType type=rbc_lir_value_type(c,v);
-                if(c->output.literals[v] || c->output.lengths[v] ||
-                    xr_lir_map_local_cell(c->input, type) || type==XR_LIR_MAP_STRING_I64_REF || type==XR_LIR_SET_I64_CELL || type==XR_LIR_SET_I64_REF || type==XR_LIR_STRING_CELL || type==XR_LIR_ARRAY_CELL || type==XR_LIR_ARRAY_REF || type==XR_LIR_STRING_REF ||
+                if(xr_lir_map_local_cell(c->input, type) || type==XR_LIR_MAP_STRING_I64_REF || type==XR_LIR_SET_I64_CELL || type==XR_LIR_SET_I64_REF || type==XR_LIR_STRING_CELL || type==XR_LIR_ARRAY_CELL || type==XR_LIR_ARRAY_REF || type==XR_LIR_STRING_REF ||
                     type==XR_LIR_I64_CELL || type==XR_LIR_STATE ||
                     type==XR_LIR_VIEW_FRAME || type==XR_LIR_VIEW_CELL || type==XR_LIR_SLICE_I64 || type>=XR_LIR_TYPE_COUNT)continue;
                 if(type==XR_LIR_MAP_STRING_I64)++maps;else if(type==XR_LIR_STRING)++strings;else if(type==XR_LIR_STATE_REF)++refs;
@@ -1323,7 +1304,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                         return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Array operand lacks an exact common home");
                 } else ++bits;
             }
-            if(i.result && !c->output.literals[i.result] && !c->output.lengths[i.result]) {
+            if(i.result) {
                 if(i.type==XR_LIR_MAP_STRING_I64)++maps;
                 else if(i.type==XR_LIR_STRING)++strings;
                 else if(i.type==XR_LIR_ARRAY) {
@@ -1354,7 +1335,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
             if ((i.op == XR_LIR_TASK_AWAIT || i.op == XR_LIR_INVOKE_INDIRECT) && !window) window = 1;
             if ((i.op == XR_LIR_GO || i.op == XR_LIR_CALL_INDIRECT) && window < i.operand_count) window = i.operand_count;
             if (i.op == XR_LIR_SCOPED_GO && window < i.operand_count - 1) window = i.operand_count - 1;
-            if((i.op==XR_LIR_CALL || i.op==XR_LIR_INVOKE) && c->functions[i.callee-1]!=RBC_LIR_PRINT_STRING) {
+            if(i.op==XR_LIR_CALL || i.op==XR_LIR_INVOKE) {
                 uint32_t mapped=c->functions[i.callee-1];
                 if (rbc_lir_package(mapped)) continue;
                 uint32_t physical=rbc_lir_native(mapped)?
@@ -1383,7 +1364,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
             if (i.op == XR_LIR_SCOPED_GO && window < i.operand_count - 1) window = i.operand_count - 1;
             if (i.op == XR_LIR_CALL || i.op == XR_LIR_INVOKE) {
                 uint32_t mapped = c->functions[i.callee - 1];
-                if (mapped == RBC_LIR_PRINT_STRING || rbc_lir_package(mapped)) continue;
+                if (rbc_lir_package(mapped)) continue;
                 uint32_t physical = rbc_lir_native(mapped) ?
                     xr_rbc_native_shape((XrRbcNativeKind)(mapped - RBC_LIR_NATIVE_BASE)).window_inputs :
                     rbc_lir_window_arguments(rbc_lir_scalar_arguments(c->input, &i));
@@ -1429,7 +1410,7 @@ static bool rbc_lir_kinds(RbcLirCompiler *c) {
     for (uint32_t v = 1; v <= c->view.value_count; ++v) {
         XrLirType type = XR_LIR_TYPE_INVALID;
         xr_lir_value_type(c->input, (XrLirValue){c->input, c->function.id, v}, &type);
-        if (c->output.literals[v] || c->output.lengths[v] || rbc_lir_aggregate_type(c->input, type) ||
+        if (rbc_lir_aggregate_type(c->input, type) ||
             type == XR_LIR_FUNCTION_SCOPE || c->failure_only[v]) continue;
         if (rbc_lir_common_value(c, v) && c->slots[v] == UINT32_MAX) continue;
         XrRbcRegisterKind kind = rbc_lir_register_kind(c, v, type);
@@ -1957,9 +1938,21 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
             uint8_t width = (uint8_t)(8u << (unsigned)(i->type - XR_LIR_I8));
             return rbc_lir_constant(c, result, xr_integer_convert_bits(i->bits, width, true, 64, true));
         }
-        return c->output.lengths[i->result] || rbc_lir_constant(c, result, i->bits);
-    case XR_LIR_LITERAL_ADDR:
-        return true;
+        return rbc_lir_constant(c, result, i->bits);
+    case XR_LIR_PRINT: {
+        /* A line of scalars: the pool holds its count, then one register
+         * and kind per operand. A String operand prints as typed code. */
+        uint32_t shape, entry;
+        if (!rbc_lir_pool(c, i->operand_count, &shape)) return false;
+        for (uint32_t a = 0; a < i->operand_count; ++a) {
+            uint32_t slot = c->slots[i->operands[a]];
+            XrRbcPrintKind kind = rbc_lir_print_kind(rbc_lir_value_type(c, i->operands[a]));
+            if (kind >= XR_RBC_PRINT_STRING || slot >= XR_RBC_REGISTER_COUNT_MAX)
+                return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "print operand has no scalar register");
+            if (!rbc_lir_pool(c, xr_rbc_print_descriptor(kind, slot), &entry)) return false;
+        }
+        return rbc_lir_emit(c, XR_RBC_PRINT, 0, 0, 0, shape);
+    }
     case XR_LIR_FUNCTION_WEAKEN:
         return rbc_lir_emit(c, XR_RBC_MOV, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_SHL: case XR_LIR_SHR:
@@ -2078,11 +2071,6 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         if (rbc_lir_package(mapped))
             return rbc_lir_emit(c, XR_RBC_MOV, result, c->slots[i->operands[0]], 0, 0) &&
                 rbc_lir_emit(c, XR_RBC_PACKAGE_CALL_I64, result, 0, 0, mapped - RBC_LIR_PACKAGE_BASE);
-        if (mapped == RBC_LIR_PRINT_STRING) {
-            uint32_t ordinal;
-            return rbc_lir_literal(c, c->output.literals[i->operands[0]], &ordinal) &&
-                rbc_lir_emit(c, XR_RBC_PRINT_LITERAL, 0, 0, 0, ordinal);
-        }
         if (rbc_lir_native(mapped)) {
             XrRbcNativeKind kind = (XrRbcNativeKind)(mapped - RBC_LIR_NATIVE_BASE);
             const XrRbcProgram *program = c->literals->program;

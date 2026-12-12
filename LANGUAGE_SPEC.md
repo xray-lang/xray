@@ -376,7 +376,7 @@ Writing `unknown` in a type annotation is rejected by the parser; it is not a le
 | `nosuspend` | Non-suspending function type prefix |
 | `override` | Explicit override marker on an instance method |
 | `pinned` | pinned-thread prefix on extern functions and function types, and the `go(pinned)` option (§10.2) |
-| `provide` | `provide k = v { ... }` at the start of a statement binds `TaskLocal` values (§10.13) |
+| `provide` | `provide (k: v) { ... }` at the start of a statement provides `ContextKey` values (§10.13) |
 <!-- /xr-source -->
 
 These are not in the lexer keyword table; the parser recognizes them by position. They **may** be used as ordinary identifiers:
@@ -778,6 +778,7 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | resolver built-in |
+| `ContextKey<T>` | prelude |
 | `CoroLocal<T>` | resolver built-in |
 | `EnumPayloadField<T>` | resolver built-in |
 | `EnumPayloads<T>` | resolver built-in |
@@ -809,7 +810,6 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | resolver built-in |
-| `TaskLocal<T>` | prelude |
 | `Thread<T>` | prelude |
 
 **Built-in enums**
@@ -1060,7 +1060,7 @@ This section defines the language contract, not implementation admission for eve
 
 #### 2.4.1.1 Fixed Arrays `[T; N]`
 
-`[T; N]` is a fixed-layout array type for `N` elements of type `T`. `N` is part of the type and must evaluate during analysis to a positive compile-time integer expression. The current expression subset includes integer literals, `const` integer identifiers, grouping, unary `-`/`~`, and integer arithmetic/bitwise operators. The current backend encoding limit is 65535 elements.
+`[T; N]` is a fixed-layout array type for `N` elements of type `T`. `N` is part of the type and must evaluate during analysis to a positive compile-time integer expression. The current expression subset includes integer literals, `const` integer identifiers, grouping, unary `-`/`~`, integer arithmetic/bitwise operators, and closed integers produced by explicit `comptime`. The current backend encoding limit is 65535 elements.
 
 The fixed-array language contract permits inline struct fields, local variables and recursively composed element types.
 
@@ -1398,12 +1398,13 @@ var single = (99,)                // single-element tuple: note trailing comma
 // Type annotation
 var p: (i64, string) = (7, "ok")
 
-// Field access: .N (N is a compile-time constant integer index)
-var first = t.0                   // 1
-var mid   = t.1                   // 2
+// Zero-based fields accept compile-time integer expressions
+var first = t[0]                   // 1
+const FIRST = 0
+var mid   = t[FIRST + 1]                   // 2
 var nest  = ((1, 2), (3, 4))
-var a     = nest.0.0              // 1
-var b     = nest.1.1              // 4
+var a     = nest[0][0]              // 1
+var b     = nest[1][1]              // 4
 
 // Function return and destructuring
 fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
@@ -1418,8 +1419,8 @@ var p2 = pair(1, "x")             // (i64, string)
 **Notes**:
 
 - A **single-element tuple** must use a trailing comma `(x,)` — `(x)` without a comma is a grouping parenthesis (a plain expression).
-- In field access `t.N`, N **must be an integer literal**; using a variable or string is the compile error `XR_ERR_ANALYZE_TUPLE_FIELD_NAME` / `_RANGE`.
-- Tuples are **immutable**: `t.0 = v` is a compile error. To modify, build a new tuple.
+- `t[I]` reads the zero-based field with its declared type. The index must be a compile-time integer and may use integer literals, known integer `const` bindings and integer arithmetic. A closed integer produced by explicit `comptime` also qualifies, either directly as `t[comptime chooseSlot()]` or by name as `const i = comptime chooseSlot()` followed by `t[i]`. A generic function body must determine the field index when its definition is checked. Negative, out-of-bounds and runtime indices are compile errors, including for homogeneous tuples.
+- Tuples are **immutable**: `t[0] = v` is a compile error. To modify, build a new tuple.
 
 **Ownership and evaluation contract (frozen 2026-10-05; complete new XIR implementation pending)**: evaluate fields once each, left to right, and preserve their ordered type vector. `()` remains Unit; `(x,)` differs from `x`. Copying, saving parameters, returning, and projecting a field obtain independently owned values according to each field's contract. Copying stops at class and Atomic synchronization identities. Physical sharing does not permit field mutation. Destructuring evaluates its RHS once and prepares every field result before publishing the complete set of bindings; preparation failure releases partial results and publishes no new binding. Arguments and returns use the same Checked type, permission, layout, and value admission; untyped multiple returns or fabricated nominal declarations do not represent tuples.
 
@@ -1433,8 +1434,8 @@ Sendable is the conjunction of all fields; this family does not automatically ex
 ```xray
 fn main() {
     var pair = (1, "hello")
-    print(pair.0)   // prints 1
-    print(pair.1)   // prints hello
+    print(pair[0])   // prints 1
+    print(pair[1])   // prints hello
     var (a, b) = pair    // destructuring
     print(a)        // prints 1
     print(b)        // prints hello
@@ -1648,7 +1649,7 @@ Rules `N-1` … `N-13` in this section are normative. Each has a conformance cas
 
 **N-1** Only **simple bindings** narrow, named by a bare identifier: local `var` / `const` bindings, parameters, and a top-level `const` of the current module. A top-level `var` never narrows, because any called function can assign it. A `const` imported from another module never narrows; extract a local binding (N-3) when one is needed.
 
-**N-2** The following positions **never narrow**, even after a null check or an `is` check: field access `p.f`, `this.f`, index `a[i]`, tuple component `t.0`, call results `f()`, and any other non-identifier expression. A check on such a position determines the type of the check expression itself only; it does not affect later accesses spelled the same way.
+**N-2** The following positions **never narrow**, even after a null check or an `is` check: field access `p.f`, `this.f`, index `a[i]`, tuple component `t[0]`, call results `f()`, and any other non-identifier expression. A check on such a position determines the type of the check expression itself only; it does not affect later accesses spelled the same way.
 
 > Rationale: only a simple binding has all of its write sites statically enumerable; a top-level `const` has none after its initialization. Fields and elements can change through an alias, another coroutine, or a method call; narrowing them would require place equivalence plus alias invalidation analysis, whose cost and uncertainty exceed the benefit.
 
@@ -2049,6 +2050,8 @@ Admitted ordinary and higher-order calls, finite recursion and loops use the sam
 
 Exportable results are admitted scalars, String, Unit, Tuple, Nullable, Array and closed struct/enum data; finite recursive nominal data follows17.68. Internal Class/Function/Cell values may participate under their specific rules, but their identities or external resource handles cannot become constant results. Private-field constant replay uses authentic declaration bindings from17.67 without granting private construction authority to consumers. Type-description and derivation services do not thereby become arbitrary CTFE values or field permissions.
 
+A known local integer such as `const k = 1` can be used directly in `pair[k]`. The expression `comptime k` establishes a separate evaluation scope, which currently cannot read an enclosing local binding. The evaluator also currently rejects loading a module `const` slot, including one initialized by an integer literal. Put the required local declarations inside the same `comptime { ... }` block to require evaluation of the calculation.
+
 <!-- xr-source:example 004-3-expressions-example-003 -->
 ```xray
 fn fact(n:i64)->i64 { return n==0 ? 1 : n*fact(n-1) }
@@ -2392,7 +2395,7 @@ var moved = Point{...p, x: 10}
 
 - Every Map key is an expression. Evaluate each key before its value, and all entries and spread sources once in written order. A bare identifier reads its binding. An undefined bare key receives a note suggesting a quoted string key such as `"name"`.
 - Empty Arrays, Maps, and Set construction without type arguments require an expected type. Without context, Array elements need one type, and Map keys and values each need one type; inference does not silently form unions. Existing contextual conversions apply, including scalar widening into JSON.Value in a JSON.Object literal.
-- Two explicit keys equivalent under existing key equivalence are duplicates. The syntactically defined compile-time classes are string, integer, rune and bool literals, payload-free enum variants, comptime expressions, and const bindings initialized directly or transitively from these forms. Duplicates in these classes report `E0325: duplicate key "name" in Map literal`, at the later key, with `the key first appears here` at the first key.
+- Two explicit keys equivalent under existing key equivalence are duplicates. Syntactic compile-time keys include string, integer, rune and bool literals, payload-free enum variants, explicit `comptime` expressions, and names holding compile-time constants of the key type under §5.1.2, including integer arithmetic and constant string concatenation. Duplicates in these classes report `E0325: duplicate key "name" in Map literal`, at the later key, with `the key first appears here` at the first key.
 - Other duplicates panic with E0434 during construction. The message includes the key and both explicit-entry positions, for example `duplicate key "name" in Map literal (entries at app.xr:3:12 and 3:24)`. Reuse the insertion probe's hit result without another lookup; the constructor owns provenance storage and failure cleanup.
 - Map spreads overwrite in written order. Overwriting between a spread and an explicit entry is allowed. Two explicit entries must remain distinct even when a spread separates them.
 
@@ -2671,7 +2674,7 @@ var greeting = "Hello, ${name}! Age: ${user.age + 1}"
 
 - `${...}` accepts any expression (calls, object access, arithmetic).
 - Embedded string literals inside `${...}` may use the same quote as the outer template; the lexer matches expression braces by depth and skips nested strings / raw strings / rune literals.
-- The expression's type must be convertible to a string (implement `toString()` or be a primitive).
+- The expression type must support interpolation's text conversion. In a simple `const` initializer, a template with established constant values and built-in conversions produces its complete string during compilation (§5.1.2).
 
 ### 3.16 `yield` Statement
 
@@ -3177,6 +3180,24 @@ var empty: string = ""            // string requires an explicit initializer
 - Non-nullable `string`, class instances, `Array` / `Map` / `Set`, `Sender`, `Receiver`, `Task`, function / closure, interface / union, and similar types require an explicit initializer. `var a: Array<T>` does not default-construct an empty array.
 
 #### 5.1.2 `const` — immutable binding
+
+Every `const` creates a read-only binding. For a simple name declaration `const x = E`, the following table lists the initializer forms guaranteed to produce a compile-time value. Parentheses preserve the classification of their contents.
+
+| Initializer form | Compile-time guarantee |
+|---|---|
+| Integer, floating-point, Boolean, rune, or non-interpolated UTF-8 string literal | The literal supplies the value. Ordinary and raw strings follow the same rule. A contextually typed `null`, the Unit literal `()`, and payload-free enum variants also have fixed values. |
+| A visible, readable name with an established constant value | The name supplies that value, as in `const BASE = ROOT` following `const ROOT = "路"`. Module qualification and selective imports follow normal visibility rules. |
+| Unary `-` or `~` and binary `+ - * / % & \| ^ << >>` on integer constants | Evaluation uses ordinary integer width and signedness rules during compilation. For example, `const PAGE = 8 * 1024`. An evaluation error such as division by zero is a compile error even when the binding never appears in a tuple index. |
+| Unary floating-point `-`, or binary `+ - * /` with a floating-point result, on numeric constants | Ordinary numeric rules select conversions and the result width. Each operation rounds to its own `f32` or `f64` precision, including ordinary signed-zero, infinity and NaN behavior. An implicit numeric widening required by the declaration also occurs during compilation. |
+| `+` between two string constants | Concatenation joins the UTF-8 bytes during compilation, including embedded NUL bytes. Chaining is allowed, as in `const PATH = BASE + "/api"`. Executing the initializer performs no string concatenation. |
+| An interpolated string whose fragments are all constants and use built-in text conversion | Formatting and concatenation during compilation produce the same UTF-8 bytes as ordinary interpolation. Given `const version = 1 + 1`, the declaration `const path = "api/v${version}"` produces `"api/v2"`. Executing this initializer performs no formatting or concatenation. |
+| `comptime expr` or `comptime { ... }` | Evaluation follows the closure, effect, and resource rules in §3. Success produces a constant, including admitted aggregate values. Failure is a compile error. |
+
+Other initializer forms guarantee only read-only binding permissions. These include reading a parameter or a `var`, ordinary calls, explicit casts, comparisons, conditional expressions, ordinary aggregate construction and field reads. A runtime operand in arithmetic, or any interpolation fragment that needs a runtime value or a user-defined `Stringable.toString()` call, gives the whole initializer ordinary evaluation semantics. Interpolation preserves left-to-right evaluation. Classification follows the complete initializer, its operand types and the bindings of its names. An ordinary `const x = f()` uses ordinary call evaluation. Write `const x = comptime f()` to require compile-time execution of the function. Optimization can simplify an ordinary expression without changing its constant eligibility.
+
+Implicit constant operations use values established when the declaration is checked. When a generic value depends on instance type arguments, place the operations or template inside a single `comptime` expression or block to require the whole computation during compilation of each instance (§3).
+
+These guarantees concern computation of the initializer. A string used at runtime still follows the loading and lifetime rules for string literals. In `var x = comptime f()` the right-hand side is evaluated at compile time, and subsequent reads of the mutable name observe its current value. Destructuring and immutable instance fields retain the read-only permissions specified for those forms.
 
 <!-- xr-source:example decl-const -->
 ```xray
@@ -6409,31 +6430,36 @@ A program has one logical root task: the top-level code of its entry module. A f
 Runtime capabilities propagate only from final artifact roots such as the executable entry and manifest-selected C exports. An unreachable helper containing `go`, `await`, or Channel operations does not force the artifact to link a scheduler, timer, netpoll, or hosted runtime.
 
 A hosted target selects a NONE / SINGLE / MULTI scheduler from the verified entry plan. A freestanding target remains coroutine-runtime-free when reachable code needs only core. If reachable code needs task/frame allocation, submit, park/wake, timer, interrupt completion, or an executor pump, the target manifest must provide a versioned provider ABI and the required hooks; missing capabilities fail before generation or linking. The provider is a target/build contract and introduces no `async main`, `static main`, or freestanding-only source-language keyword.
-### 10.13 `TaskLocal` — task-local values
+### 10.13 Task context: `ContextKey` and `provide`
 
-Values such as a request ID, a tracing span or log fields must reach through a whole call chain and the tasks it starts, without becoming a parameter of every function. A `TaskLocal<T>` travels with the task:
+Values such as a request ID, a tracing span or log fields must reach through a whole call chain and the tasks it starts, without becoming a parameter of every function. Such values live in the task context, which travels with the task: a `ContextKey<T>` declares a key, `provide` supplies its value within a block, and `get()` reads it.
 
 <!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-08 -->
 ```ebnf
-ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
-             // provide is recognized only at the start of a statement, before a name and '='.
-ProvideBinding ::= Identifier '=' Expression
+ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
+             // provide is recognized at the start of a statement when '(' follows
+             // and the matching ')' is followed by '{' on the same line.
+ProvideEntry ::= KeyPath ':' Expression
+KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
 
-- **Declaration**: `TaskLocal<T>(default)` is named by a `const`; `T` must be Sendable.
-- **Binding**: `provide k = v, k2 = v2 { … }` is the only form. `provide` is a contextual keyword recognized only at the start of a statement, before a name and `=`; the left side must be a `const` binding of a `TaskLocal<T>`, and the right side has type `T`. Calls inside the block and tasks started inside it read these values; leaving the block, including by unwinding, restores the outer values, and a nested `provide` affects only its inner block.
-- **Reading**: `k.get()` gives the default when no binding is in effect. Bindings cannot be modified and there is no `set`; for mutable per-request state, bind a mutable Sendable object.
+- **Declaration**: `ContextKey<T>(default)` is named by a `const`; `T` must be Sendable. The `ContextKey` object itself is an identity (the key); the constructor argument is the default value `get()` returns when nothing is provided, not the key's name.
+- **Recognition**: `provide` is a contextual keyword recognized only at the start of a statement when `(` follows and the matching `)` is followed by `{` on the same line; elsewhere `provide` is an ordinary identifier.
+- **Entries**: a key path must resolve to a `const` binding of a `ContextKey<T>`: a local, a binding of the current module, a name-imported export or a module-qualified export. Parameters, `var` bindings and expression results are rejected. The value has type `T`. A trailing comma is allowed and entries may span lines; an empty list, or the same key twice in one statement header, is a compile error.
+- **Evaluation**: entries are evaluated left to right in the outer context. If any fails, the error propagates as usual and no binding takes effect; after all succeed they take effect together, so in `provide (a: 10, b: a.get())`, `b` receives the outer value of `a`.
+- **Inside and leaving the block**: calls inside the block and tasks started inside it read these values; `return`, `break`, `continue`, `try` and `defer` behave as usual, and a `go` in the block still belongs to the enclosing `scope`. Leaving the block, including by unwinding, restores the context in effect on entry, and a nested `provide` affects only its inner block.
+- **Reading**: `k.get()` gives the default when no binding is in effect. Bindings cannot be modified and there is no `set`; for mutable per-request state, bind a mutable Sendable object. A `ContextKey` has no string display; read the value with `k.get()`.
 - **Inheritance**: `go` (with any options) and `scope` members copy the current bindings when they start; a later rebinding in the parent does not affect children already started.
-- `sys.ThreadLocal` travels with the thread and serves `sys.Thread` and runtime components; context that travels with the task uses `TaskLocal`.
+- `sys.ThreadLocal` travels with the thread and serves `sys.Thread` and runtime components; context that travels with the task uses `ContextKey`.
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
 ```xray @run
-const trace = TaskLocal<i64>(7)
+const trace = ContextKey<i64>(7)
 fn report(out: Sender<i64>) { out.send(trace.get()) }
 fn main() {
     const (tx, rx) = Channel<i64>(1)
-    provide trace = 10 {
+    provide (trace: 10) {
         go report(tx)
     }
     print(trace.get())
@@ -7292,7 +7318,7 @@ The four terminal outcomes of `TaskResult<T, E>` are `Success(T)`, `Error(E)`, `
 
 ### 14.18 Thread and Synchronization Handles
 
-`Thread<T>` is a prelude handle type with the `done` field and the `join()` method. After importing `sys`, start an OS thread with `sys.Thread.spawn(body)`; as with `go`, the body is a function value with no parameters or a direct call, and it captures only what a task may. The body runs on a thread of its own to its end: it may neither suspend nor throw, and it reads every `TaskLocal` default rather than the spawner's bindings. `join()` blocks without suspending, so a `defer` or code that must not suspend may join; it returns a copy of the body's result, raises the body's panic, and may be called again. A Thread is not awaited and is never detached: the end of the program waits for every thread. Import `CountdownLatch`, `EventCount`, `ResultGroup`, `Semaphore`, and `WorkQueue` from `sync`; import `Logger` from `log`; and import connection and listener types from `net`.
+`Thread<T>` is a prelude handle type with the `done` field and the `join()` method. After importing `sys`, start an OS thread with `sys.Thread.spawn(body)`; as with `go`, the body is a function value with no parameters or a direct call, and it captures only what a task may. The body runs on a thread of its own to its end: it may neither suspend nor throw, and it reads every `ContextKey` default rather than the spawner's bindings. `join()` blocks without suspending, so a `defer` or code that must not suspend may join; it returns a copy of the body's result, raises the body's panic, and may be called again. A Thread is not awaited and is never detached: the end of the program waits for every thread. Import `CountdownLatch`, `EventCount`, `ResultGroup`, `Semaphore`, and `WorkQueue` from `sync`; import `Logger` from `log`; and import connection and listener types from `net`.
 
 ### 14.19 `Atomic<T>` Methods
 
@@ -7609,7 +7635,7 @@ The publisher promotes reachable local objects before another task can observe t
 | Task / scope results | Before publication of the terminal result |
 | Synchronized containers | Before another task can observe the new value, with Mutex / RwLock re-promotion before unlock |
 | Module `const` and literals | Mark the value-semantics portion immortal for this execution at publication |
-| Values provided by TaskLocal | Before provision to the task |
+| Values provided to a ContextKey by `provide` | Before provision to the task |
 | Reachable values of `sys.Thread` bodies and `CFn` callbacks | Before access by the thread or external callback |
 
 Publication of a module constant or literal performs promotion and immortal marking in one traversal. The mark follows owned value-semantics edges and stops at class objects and synchronization handles, which continue to use ordinary counting. Publication of a module `var` does not enable immortal marking. Each execution registers its own immortal objects. Its module state releases them and refunds their allocation charges at execution end. Module unloading and hot reload during an execution are outside this rule's scope.
@@ -9454,9 +9480,11 @@ ClosedArm  ::= 'closed' Expression '=>' Block
 TimeoutArm ::= 'after' Expression '=>' Block
 DefaultArm ::= '_' '=>' Block
 YieldStmt ::= 'yield' Expression
-ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
-             // provide is recognized only at the start of a statement, before a name and '='.
-ProvideBinding ::= Identifier '=' Expression
+ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
+             // provide is recognized at the start of a statement when '(' follows
+             // and the matching ')' is followed by '{' on the same line.
+ProvideEntry ::= KeyPath ':' Expression
+KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
 

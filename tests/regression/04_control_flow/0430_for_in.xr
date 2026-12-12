@@ -183,7 +183,7 @@ fn test_entries_iterator_yields_tuples() {
     var acc = ""
     while (it.hasNext()) {
         var pair = it.next()
-        acc += "${pair.0}=${pair.1};"
+        acc += "${pair[0]}=${pair[1]};"
     }
     assertEqual(acc, "0=10;1=20;")
 }

@@ -9,8 +9,8 @@
  * KEY CONCEPT:
  *   Tag-only selection never reads payloads or grants construction authority.
  */
-static bool source_enum_text_literal(SourceContext *ctx, AstNode *node,
-    const XrXirTypeDescription *description, uint32_t variant, bool qualified, SourceValue *value) {
+static bool source_enum_spelling(SourceContext *ctx, AstNode *node,
+    const XrXirTypeDescription *description, uint32_t variant, bool qualified, XrXirLiteral *text) {
     const XrXirLiteral *name = &description->variants[variant].name;
     uint64_t length = name->length;
     if (qualified) length += (uint64_t)description->name.length + 1;
@@ -26,7 +26,14 @@ static bool source_enum_text_literal(SourceContext *ctx, AstNode *node,
         prefix = description->name.length; bytes[prefix++] = '.';
     }
     if (!source_copy_bytes(ctx,node,bytes+prefix,name->bytes,name->length)) return false;
-    return source_string_literal(ctx, node, bytes, (size_t)length, value);
+    *text = (XrXirLiteral){bytes,(uint32_t)length};
+    return true;
+}
+static bool source_enum_text_literal(SourceContext *ctx, AstNode *node,
+    const XrXirTypeDescription *description, uint32_t variant, bool qualified, SourceValue *value) {
+    XrXirLiteral text;
+    return source_enum_spelling(ctx, node, description, variant, qualified, &text) &&
+        source_string_literal(ctx, node, text.bytes, text.length, value);
 }
 typedef enum SourceEnumText {
     SOURCE_ENUM_NAME, SOURCE_ENUM_TOSTRING, SOURCE_ENUM_DISPLAY

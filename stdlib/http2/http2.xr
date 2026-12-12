@@ -513,8 +513,8 @@ fn _readString(src: Array<u8>, pos: i64, limit: i64) -> (Array<u8>, i64) {
     if (pos >= limit) { return (empty, -1) }
     var huffman = ((src[pos] as i64) & 0x80) != 0
     var head = _readInt(src, pos, limit, 7)
-    var strLen = head.0
-    var next = head.1
+    var strLen = head[0]
+    var next = head[1]
     if (next < 0) { return (empty, -1) }
     if (strLen > limit - next) { return (empty, -1) }
     if (huffman) {
@@ -658,18 +658,18 @@ export final class HpackDecoder {
             if ((b & 0x80) != 0) {
                 // Indexed header field (Section 6.1).
                 var r = _readInt(block, pos, limit, 7)
-                if (r.1 < 0) { return null }
-                pos = r.1
-                var name = this.lookupName(r.0)
-                var value = this.lookupValue(r.0)
+                if (r[1] < 0) { return null }
+                pos = r[1]
+                var name = this.lookupName(r[0])
+                var value = this.lookupValue(r[0])
                 if (name == null || value == null) { return null }
                 out.add(name!, value!)
             } else if ((b & 0x40) != 0) {
                 // Literal with incremental indexing (Section 6.2.1).
                 var r = _readInt(block, pos, limit, 6)
-                if (r.1 < 0) { return null }
-                pos = r.1
-                var pair = this.readNameValue(block, pos, limit, r.0)
+                if (r[1] < 0) { return null }
+                pos = r[1]
+                var pair = this.readNameValue(block, pos, limit, r[0])
                 if (pair == null) { return null }
                 pos = pair!.pos
                 this.table.add(pair!.name, pair!.value)
@@ -677,19 +677,19 @@ export final class HpackDecoder {
             } else if ((b & 0x20) != 0) {
                 // Dynamic table size update (Section 6.3).
                 var r = _readInt(block, pos, limit, 5)
-                if (r.1 < 0) { return null }
-                pos = r.1
+                if (r[1] < 0) { return null }
+                pos = r[1]
                 // Section 6.3 caps the new size at the value the decoder
                 // advertised in SETTINGS_HEADER_TABLE_SIZE. The C decoder
                 // took whatever the peer asked for.
-                if (r.0 > DEFAULT_HEADER_TABLE_SIZE) { return null }
-                this.table.setMaxSize(r.0)
+                if (r[0] > DEFAULT_HEADER_TABLE_SIZE) { return null }
+                this.table.setMaxSize(r[0])
             } else {
                 // Literal without indexing / never indexed (6.2.2, 6.2.3).
                 var r = _readInt(block, pos, limit, 4)
-                if (r.1 < 0) { return null }
-                pos = r.1
-                var pair = this.readNameValue(block, pos, limit, r.0)
+                if (r[1] < 0) { return null }
+                pos = r[1]
+                var pair = this.readNameValue(block, pos, limit, r[0])
                 if (pair == null) { return null }
                 pos = pair!.pos
                 out.add(pair!.name, pair!.value)
@@ -706,18 +706,18 @@ export final class HpackDecoder {
         var name = ""
         if (nameIndex == 0) {
             var ns = _readString(block, at, limit)
-            if (ns.1 < 0) { return null }
-            at = ns.1
-            name = string.fromUtf8Lossy(ns.0[:])
+            if (ns[1] < 0) { return null }
+            at = ns[1]
+            name = string.fromUtf8Lossy(ns[0][:])
         } else {
             var found = this.lookupName(nameIndex)
             if (found == null) { return null }
             name = found!
         }
         var vs = _readString(block, at, limit)
-        if (vs.1 < 0) { return null }
-        at = vs.1
-        return _NameValue(name, string.fromUtf8Lossy(vs.0[:]), at)
+        if (vs[1] < 0) { return null }
+        at = vs[1]
+        return _NameValue(name, string.fromUtf8Lossy(vs[0][:]), at)
     }
 }
 
@@ -1403,8 +1403,8 @@ final class Exchange {
         }
         if (h.kind == FRAME_HEADERS) {
             var bounds = this.stripPadding(h, payloadStart)
-            var blockStart = bounds.0
-            var blockEnd = bounds.1
+            var blockStart = bounds[0]
+            var blockEnd = bounds[1]
             if (h.hasFlag(FLAG_PRIORITY)) {
                 if (blockEnd - blockStart < 5) {
                     throw Http2Error.FramingError { reason: "HEADERS priority section is truncated" }
@@ -1426,12 +1426,12 @@ final class Exchange {
         }
         if (h.kind == FRAME_DATA) {
             var bounds = this.stripPadding(h, payloadStart)
-            if (h.streamId == this.streamId && bounds.1 > bounds.0) {
-                if (len(this.responseBody) + (bounds.1 - bounds.0) > MAX_RESPONSE_BODY_BYTES) {
+            if (h.streamId == this.streamId && bounds[1] > bounds[0]) {
+                if (len(this.responseBody) + (bounds[1] - bounds[0]) > MAX_RESPONSE_BODY_BYTES) {
                     this.queue(encodeRstStream(this.streamId, ENHANCE_YOUR_CALM))
                     throw Http2Error.ProtocolError { reason: "response body exceeds the size ceiling" }
                 }
-                this.responseBody.appendFrom(this.buf[bounds.0:bounds.1])
+                this.responseBody.appendFrom(this.buf[bounds[0]:bounds[1]])
             }
             if (h.length > 0) {
                 // RFC 7540 Section 6.9.1 counts the whole payload, padding

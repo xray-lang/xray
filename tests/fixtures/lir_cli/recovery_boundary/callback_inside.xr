@@ -9,10 +9,10 @@ fn main() {
         var values = try! parallel.map(0..1024, fail, parallel.Options(2))
         print(len(values))
     } catch panic (p) {
-        print("caught ${p.code}")
+        print("caught", p.code)
     }
     var values = try! parallel.map(0..1024, fail, parallel.Options(2))
-    print("unreachable ${len(values)}")
+    print("unreachable", len(values))
 }
 
 main()

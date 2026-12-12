@@ -1580,22 +1580,9 @@ module runtime {
 
   fn __sharedLiveBytes {
     signature: "(): i64"
-    doc: "Live bytes held by SYNC_SHARED system-heap objects (process-wide)"
+    doc: "Live bytes of shared synchronization storage (process-wide)"
     vm: "runtime_shared_bytes"
     aot: "xr_aot_runtime_shared_bytes"
-    argc: 0
-    arg_spec: ""
-    aot_direct: false
-    link_object: false
-    layer: "runtime"
-    visibility: "internal"
-  }
-
-  fn __staticAllocBytes {
-    signature: "(): i64"
-    doc: "Memory allocated into the MODULE_STATIC class/module arena (process-wide)"
-    vm: "runtime_static_bytes"
-    aot: "xr_aot_runtime_static_bytes"
     argc: 0
     arg_spec: ""
     aot_direct: false

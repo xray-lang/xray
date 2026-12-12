@@ -928,8 +928,6 @@ XR_RBC_CASE(CALLN) {
     if (id > UINT32_MAX || id > xrt_locations_count(stack->call_locations))
         return XR_RBC_INVALID;
     switch (kind) {
-    case XR_RBC_NATIVE_PRINT_I64:
-        xrt_print_i64(xr_rbc_signed(XR_RBC_REG(XR_RBC_A() + 1)), (uint32_t)id); break;
     case XR_RBC_NATIVE_CLOCK_REALTIME:
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_clock_realtime_nanos((uint32_t)id); break;
     case XR_RBC_NATIVE_CLOCK_CPU:
@@ -1009,10 +1007,8 @@ XR_RBC_CASE(PACKAGE_CALL_I64) {
         xrt_package_call_i64(binding->bridge, input, XR_RBC_SOURCE()));
     XR_RBC_NEXT();
 }
-XR_RBC_CASE(PRINT_LITERAL) {
-    const XrRbcLiteral *literal = &module->literals[instruction >> 16];
-    uint32_t source_id = function->source_ids ? function->source_ids[pc - 1] : 0;
-    xrt_print_string(literal->bytes, literal->length, source_id);
+XR_RBC_CASE(PRINT) {
+    rbc_print_registers(function, registers, instruction >> 16, XR_RBC_SOURCE());
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(RET)

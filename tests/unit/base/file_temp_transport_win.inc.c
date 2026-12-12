@@ -207,24 +207,30 @@ XR_FUNC XrtIoResult xrt_io_write(unsigned stream, const char *bytes, size_t leng
         temp_transport_entry(transport_output);
     return (XrtIoResult){0};
 }
+/* The probe line is short, so it arrives through xrt_io_write above; a
+ * gathered line is passed on span by span and never matches the probe. */
+XR_FUNC XrtIoResult xrt_io_write_spans(unsigned stream, XrtIoSpan *spans, size_t count) {
+    for (size_t i = 0; i < count; ++i) {
+        XrtIoResult result = xrt_io_write(stream, spans[i].bytes, spans[i].length);
+        if (result.failed) return result;
+    }
+    return (XrtIoResult){0};
+}
 
 static int temp_transport_program(XrRbcProgram **program) {
     XrLirModule *module = NULL;
     CHECK(xr_lir_module_create(NULL, &module) == XR_LIR_OK);
-    XrLirFunction root = {0}, print = {0};
+    XrLirFunction root = {0};
     XrLirFunctionSpec spec = {.name="root",.name_length=4,.result=XR_LIR_UNIT};
     CHECK(xr_lir_declare_function(module, &spec, &root) == XR_LIR_OK);
     CHECK(xr_lir_define_function(module, root) == XR_LIR_OK);
     const XrLirType i64 = XR_LIR_I64;
-    spec = (XrLirFunctionSpec){.name="xrt_print_i64",.name_length=13,.parameters=&i64,.parameter_count=1,
-        .result=XR_LIR_UNIT,.kind=XR_LIR_FUNCTION_EXTERNAL,.extern_kind=XR_LIR_EXTERN_PRINT_I64};
-    CHECK(xr_lir_declare_function(module, &spec, &print) == XR_LIR_OK);
     XrLirBlock block = {0};
     XrLirValue value = {0};
     CHECK(xr_lir_add_block(module, root, NULL, 0, &block) == XR_LIR_OK);
     CHECK(xr_lir_set_entry(module, root, block) == XR_LIR_OK);
     CHECK(xr_lir_emit_value(module, block, &(XrLirInstruction){.op=XR_LIR_CONST,.type=i64,.bits=42}, &value) == XR_LIR_OK);
-    CHECK(xr_lir_emit_effect(module, block, &(XrLirInstruction){.op=XR_LIR_CALL,.type=XR_LIR_UNIT,.callee=print,
+    CHECK(xr_lir_emit_effect(module, block, &(XrLirInstruction){.op=XR_LIR_PRINT,.type=XR_LIR_UNIT,
         .operands=&value,.operand_count=1,.source={transport_path,sizeof(transport_path)-1,3,5,3,15}}) == XR_LIR_OK);
     CHECK(xr_lir_set_terminator(module, block, &(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT}) == XR_LIR_OK);
     CHECK(xr_lir_module_finish(module, NULL) == XR_LIR_OK);

@@ -1,0 +1,19 @@
+var calls = 0
+fn next() -> i64 { calls += 1; return calls }
+fn mixed(v: i64) -> string {
+    const text = "v${v}/${next()}:${next()}"
+    return text
+}
+fn guarded(v: i64) -> string {
+    const text = "${1 / 0}:${v}"
+    return text
+}
+print(mixed(3))
+print(calls)
+
+fn scale(input: f64) -> string {
+    const value = input * 2.5
+    const text = "value=${value}"
+    return text
+}
+print(scale(3.0))

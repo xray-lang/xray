@@ -1,0 +1,2 @@
+const value = "v${2 / 0}"
+print(value)

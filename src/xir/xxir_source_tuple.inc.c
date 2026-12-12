@@ -6,11 +6,44 @@
  *
  * xxir_source_tuple.inc.c - Ordered evaluation with a non-Unit operand table
  */
-static bool source_tuple_index(SourceContext *ctx,AstNode *node,const char *name,uint32_t *field) {
-    size_t length=0;
-    if (!source_text_length(ctx,node,name,&length)) return false;
-    const char *reason=NULL;XrXirStatus status=xr_hir_tuple_index(name,length,ctx->request,field,&reason);
-    return status==XR_XIR_OK||source_fail(ctx,node,status,reason?reason:"Tuple index receive failed");
+static bool source_tuple_subscript(SourceContext *ctx, AstNode *index, XrXirType tuple, uint32_t *field) {
+    SourceStaticInteger integer;
+    if (!source_required_integer(ctx, index, &integer))
+        return source_fail(ctx, index, XR_XIR_BAD_TYPE, "Tuple index must be a compile-time integer");
+    const XrXirTypeNode *signature = xr_xir_tuple_signature(&ctx->types, tuple);
+    uint32_t arity = signature ? signature->parameter_count : 0;
+    if (integer.value < 0 || (uint64_t)integer.value >= arity)
+        return source_fail(ctx, index, XR_XIR_BAD_TYPE, "E0369: Tuple index out of range");
+    *field = (uint32_t)integer.value;
+    return true;
+}
+/* Index names participate in editor navigation even though projection emits
+ * no operand for the index. Only the committed read publishes references. */
+static bool source_tuple_index_references(AstNode *node, void *owner) {
+    SourceContext *ctx = owner;
+    if (!node || node->type == AST_LITERAL_INT) return true;
+    if (!source_request_poll(ctx, node)) return false;
+    if (node->type == AST_COMPTIME_EXPR) {
+        SourceValue evaluated;
+        SourceEarlyInteger *fact = source_integer_fact(ctx, node);
+        SourceExpectedType expected = {0};
+        if (fact && fact->hint != XR_XIR_UNIT)
+            expected = (SourceExpectedType){.present=true,.type=fact->hint};
+        return source_plan_expression(ctx, node, expected, &evaluated);
+    }
+    if (node->type == AST_MEMBER_ACCESS) {
+        SourceName *module = visible_name(ctx, node->as.member_access.object->as.variable.name);
+        SourceName *target = imported_declaration(ctx, module, node->as.member_access.name);
+        return target && source_query_module_qualifier(ctx, node, module) &&
+            source_query_reference(ctx, node, module, target, XR_XIR_SOURCE_READ);
+    }
+    if (node->type == AST_VARIABLE) {
+        SourceName *binding = visible_name(ctx, node->as.variable.name);
+        SourceName *target = binding && binding->kind == SOURCE_IMPORT ?
+            imported_declaration(ctx, binding, binding->imported) : binding;
+        return target && source_query_reference(ctx, node, binding, target, XR_XIR_SOURCE_READ);
+    }
+    return xr_ast_for_each_child(node, source_tuple_index_references, ctx);
 }
 typedef struct SourceTuplePrefix {
     XrHirTupleContext context;
@@ -227,9 +260,4 @@ static bool source_tuple_expanded_literal(SourceContext *ctx,AstNode *node,
     }
     XrXirType tuple;
     return source_hir_tuple_type(ctx,types,count,&tuple)&&source_tuple_construct(ctx,node,tuple,fields,count,context,value);
-}
-static bool source_tuple_field(SourceContext *ctx,AstNode *node,SourceValue receiver,SourceValue *value) {
-    uint32_t field=0;
-    if (!source_tuple_index(ctx,node,node->as.member_access.name,&field)) return false;
-    return source_tuple_projection(ctx,node,receiver,field,value);
 }

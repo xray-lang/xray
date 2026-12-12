@@ -1,10 +1,10 @@
-const first = TaskLocal<string>("default")
-const second = TaskLocal<string>("default")
+const first = ContextKey<string>("default")
+const second = ContextKey<string>("default")
 fn show() { print(first.get()); print(second.get()) }
 show()
-provide first = "outer", second = "other" {
+provide (first: "outer", second: "other") {
     show()
-    provide first = "inner" { show() }
+    provide (first: "inner") { show() }
     show()
 }
 show()

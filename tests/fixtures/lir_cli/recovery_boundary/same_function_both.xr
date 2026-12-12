@@ -1,5 +1,5 @@
 fn risky(n: i64) -> i64 {
-    defer { print("risky cleanup ${n}") }
+    defer { print("risky cleanup", n) }
     return 10 / n
 }
 

@@ -21,11 +21,11 @@ try {
 var aei = a.entriesIterator()
 while (aei.hasNext()) {
     var entry = aei.next()
-    print("arr-entry " + string(entry.0) + "=" + string(entry.1))
+    print("arr-entry " + string(entry[0]) + "=" + string(entry[1]))
 }
 try {
     var gone = aei.next()
-    print("unreachable " + string(gone.0))
+    print("unreachable " + string(gone[0]))
 } catch panic (p) {
     print("arr-entry-next " + string(p.code))
 }
@@ -52,11 +52,11 @@ try {
 var mei = m.entriesIterator()
 while (mei.hasNext()) {
     var pair = mei.next()
-    print("map-entry " + pair.0 + "=" + string(pair.1))
+    print("map-entry " + pair[0] + "=" + string(pair[1]))
 }
 try {
     var stale = mei.next()
-    print("unreachable " + stale.0)
+    print("unreachable " + stale[0])
 } catch panic (p) {
     print("map-entry-next " + string(p.code))
 }

@@ -1,10 +1,10 @@
-const traceId = TaskLocal<string>("-")
-const userId = TaskLocal<i64>(0)
+const traceId = ContextKey<string>("-")
+const userId = ContextKey<i64>(0)
 
 fn show() {
-    provide traceId = "outer", userId = 27 {
+    provide (traceId: "outer", userId: 27) {
         print(userId.get())
-        provide traceId = "inner" {
+        provide (traceId: "inner") {
             print(traceId.get())
         }
     }

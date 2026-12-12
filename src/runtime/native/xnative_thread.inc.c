@@ -24,7 +24,7 @@ static void sched_thread_finished(XrtScheduler *s) {
 /* The record of a live Thread handle, or NULL. */
 static XrtTask *thread_of(XrtScheduler *s, XrtTaskHandle id) {
     XrtTask *t = s ? task_of(s, id) : NULL;
-    return t && t->start.thread && atomic_load_explicit(&t->owners, memory_order_relaxed) ? t : NULL;
+    return t && t->thread && atomic_load_explicit(&t->owners, memory_order_relaxed) ? t : NULL;
 }
 
 static XrtManagedStatus sched_thread_wait(XrtScheduler *s, XrtTaskHandle id, uint32_t source) {

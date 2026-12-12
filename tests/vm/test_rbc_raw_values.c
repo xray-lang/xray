@@ -133,7 +133,7 @@ static void scalar_and_mapping(void) {
     xr_rbc_program_destroy(program); xr_lir_module_destroy(module);
     XrLirModule *samples[] = {test_fib(),test_sum()};
     for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); ++i) {
-        OK(xr_lir_function_at(samples[i],1,&root)); program = NULL;
+        OK(xr_lir_function_at(samples[i],0,&root)); program = NULL;
         CHECK(xr_rbc_compile(samples[i],root,&program,NULL) == XR_RBC_COMPILE_OK);
         CHECK(!xr_rbc_module_value_image(xr_rbc_program_view(program)) &&
             !xr_rbc_module_value_homes(xr_rbc_program_view(program),0));
@@ -264,7 +264,7 @@ static void ctfe_admission_and_panic(void) {
                                 {.code=output_call, .code_count=2, .register_count=3,
                                   .source_ids=source_ids, .source_id_count=2}};
     XrtLocationOwner *locations = ctfe_locations();
-    XrRbcNativeKind native = XR_RBC_NATIVE_PRINT_I64;
+    XrRbcNativeKind native = XR_RBC_NATIVE_UTC_OFFSET_AT;
     XrRbcModule ordinary = {.functions=functions, .function_count=2, .natives=&native, .native_count=1};
     uint64_t args[] = {(uint64_t)INT64_MIN, 0};
     XrRbcCtfeRequest request = {.functions=functions, .function_count=2, .arguments=args,

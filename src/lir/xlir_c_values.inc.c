@@ -813,6 +813,49 @@ static void c_values_leave(LirC *c, uint32_t source) {
         c_text(c, "); }\n");
     }
 }
+/* A line's scalar texts are formatted into stack buffers and its Strings
+ * lend their bytes, so printing allocates nothing. */
+static void c_print(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    c_text(c, "    {\n");
+    for (uint32_t a = 0; a < v->operand_count; ++a) {
+        XrLirType type = c_value_type(c, v->operands[a]);
+        if (type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_F64 || type == XR_LIR_RUNE)
+            c_format(c, "      char xrl_print_text%" PRIu32 "[XRT_PRINT_TEXT_MAX];\n", a);
+        if (type == XR_LIR_F64) {
+            c_format(c, "      uint64_t xrl_print_bits%" PRIu32 "; memcpy(&xrl_print_bits%" PRIu32 ", &", a, a);
+            c_value(c, v->operands[a]);
+            c_format(c, ", sizeof(xrl_print_bits%" PRIu32 "));\n", a);
+        }
+    }
+    c_format(c, "      const XrtPrintPiece xrl_print_pieces[%" PRIu32 "] = {\n", v->operand_count);
+    for (uint32_t a = 0; a < v->operand_count; ++a) {
+        XrLirType type = c_value_type(c, v->operands[a]);
+        c_text(c, "        ");
+        if (type == XR_LIR_STRING) {
+            c_text(c, "{((const XrtStringBacking *)"); c_value(c, v->operands[a]);
+            c_text(c, ")->bytes, ((const XrtStringBacking *)"); c_value(c, v->operands[a]);
+            c_text(c, ")->length}");
+        } else if (type == XR_LIR_I1) {
+            c_text(c, "{"); c_value(c, v->operands[a]); c_text(c, " ? \"true\" : \"false\", ");
+            c_value(c, v->operands[a]); c_text(c, " ? 4u : 5u}");
+        } else if (type == XR_LIR_F64) {
+            c_format(c, "{xrl_print_text%" PRIu32 ", xrt_print_text_f64(xrl_print_text%" PRIu32 ", xrl_print_bits%" PRIu32 ")}",
+                a, a, a);
+        } else if (type == XR_LIR_RUNE) {
+            c_format(c, "{xrl_print_text%" PRIu32 ", xrt_print_text_rune(xrl_print_text%" PRIu32 ", ", a, a);
+            c_value(c, v->operands[a]); c_format(c, ", UINT32_C(%" PRIu32 "))}", source);
+        } else if (type == XR_LIR_I64 || type == XR_LIR_U8) {
+            c_format(c, "{xrl_print_text%" PRIu32 ", xrt_print_text_i64(xrl_print_text%" PRIu32 ", (int64_t)", a, a);
+            c_value(c, v->operands[a]); c_text(c, ")}");
+        } else {
+            c_error(c, XR_LIR_C_INVALID_LIR, "print operand has no text format");
+            return;
+        }
+        c_text(c, a + 1 < v->operand_count ? ",\n" : "};\n");
+    }
+    c_format(c, "      xrt_print_line(xrl_print_pieces, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n    }\n",
+        v->operand_count, source);
+}
 static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op == XR_LIR_MEM_FENCE) {
         c_text(c, "    xrt_native_mem_fence(");
@@ -1220,14 +1263,16 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_text(c, "    }\n");
         return true;
     }
-    if (v->op == XR_LIR_STRING_PRINT || v->op == XR_LIR_STRING_LEN || v->op == XR_LIR_STRING_BYTE_LEN) {
+    if (v->op == XR_LIR_PRINT) {
+        c_print(c, v, source);
+        return true;
+    }
+    if (v->op == XR_LIR_STRING_LEN || v->op == XR_LIR_STRING_BYTE_LEN) {
         c_text(c, "    { const XrtStringBacking *value = (const XrtStringBacking *)");
         c_value(c, v->operands[0]); c_text(c, ";\n");
-        if (v->op == XR_LIR_STRING_PRINT)
-            c_format(c, "      xrt_print_string(value->bytes, value->length, UINT32_C(%" PRIu32 "));\n", source);
         /* No allocation reaches PTRDIFF_MAX bytes, so a live String's byte
          * and rune counts both fit an i64 and reading them cannot fail. */
-        else if (v->op == XR_LIR_STRING_BYTE_LEN) c_format(c, "      v%" PRIu32 " = (int64_t)value->length;\n", v->result);
+        if (v->op == XR_LIR_STRING_BYTE_LEN) c_format(c, "      v%" PRIu32 " = (int64_t)value->length;\n", v->result);
         else c_format(c, "      v%" PRIu32 " = (int64_t)value->runes;\n", v->result);
         c_text(c, "    }\n");
         return true;

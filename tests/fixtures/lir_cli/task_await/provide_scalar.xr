@@ -1,2 +1,2 @@
 const key = 1
-provide key = "x" { print(key) }
+provide (key: "x") { print(key) }

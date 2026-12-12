@@ -1,6 +1,6 @@
 fn entry() {
-    const key = TaskLocal<i64>(0)
-    const action = fn() { provide key = "bad" { print(7) } }
+    const key = ContextKey<i64>(0)
+    const action = fn() { provide (key: "bad") { print(7) } }
     action()
 }
 entry()

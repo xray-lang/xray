@@ -1,0 +1,10 @@
+fn maybe(present: bool) -> i64? {
+    if (present) { return 7 }
+    return null
+}
+
+const pair = (1, "two")
+const name: string? = "named"
+print(pair)
+print(maybe(true), maybe(false))
+print(pair, maybe(true), name, 3, 'r', false, "end", 0.5)

@@ -180,7 +180,7 @@ T0_TESTS: Dict[str, Tuple[str, ...]] = {
     "test_lir_ownership_inventory_scope": (),
     # Register bytecode and the VM that executes it.
     "register_vm": ("test_register_vm",),
-    "register_vm_native_print": ("test_register_vm",),
+    "register_vm_print": ("test_register_vm",),
     "register_vm_alloc": ("test_register_vm_alloc",),
     "lir_bytecode": ("test_lir_bytecode",),
     "lir_bytecode_alloc": ("test_lir_bytecode_alloc",),

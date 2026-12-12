@@ -31,7 +31,7 @@ static bool lir_fail_quiet_op(XrLirOp op) {
     case XR_LIR_ICMP: case XR_LIR_FCMP: case XR_LIR_INTCAST: case XR_LIR_ITOF: case XR_LIR_FCAST:
     case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR: case XR_LIR_SHL: case XR_LIR_SHR:
     case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
-    case XR_LIR_LITERAL_ADDR: case XR_LIR_STATE_REFERENCE:
+    case XR_LIR_STATE_REFERENCE:
     case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP: case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_CELL_DROP:
     case XR_LIR_MAP_DROP: case XR_LIR_MAP_CELL_DROP: case XR_LIR_SET_DROP: case XR_LIR_SET_CELL_DROP:
     case XR_LIR_VALUE_DROP: case XR_LIR_SLICE_CLEANUP: case XR_LIR_SLICE_FORMAL_CLEANUP:
@@ -164,9 +164,10 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
         return !handler->instruction_count || handler->instructions[0].view.op != XR_LIR_FAIL_STATUS;
     }
     /* A literal fails only to allocate, which is fatal. A field of a
-     * PanicInfo fails only for a host failure, which ends the execution. */
+     * PanicInfo fails only for a host failure, which ends the execution, and
+     * output fails only as the host does, which is fatal. */
     if (op->op == XR_LIR_STRING_LITERAL || op->op == XR_LIR_PANIC_INFO_CODE ||
-        op->op == XR_LIR_PANIC_INFO_MESSAGE || op->op == XR_LIR_STRING_PRINT) return false;
+        op->op == XR_LIR_PANIC_INFO_MESSAGE || op->op == XR_LIR_PRINT) return false;
     /* Building a record or a Class instance, or copying a field out of a
      * record, fails only to allocate or to retain an owner, which is fatal. */
     if (op->op == XR_LIR_RECORD_NEW || op->op == XR_LIR_RECORD_FIELD || op->op == XR_LIR_CLASS_NEW) return false;
@@ -187,11 +188,6 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
     if (op->op == XR_LIR_SCOPED_GO) return false;
     /* A closure's environment fails only to allocate or retain a capture. */
     if (op->op == XR_LIR_FUNCTION_REF) return false;
-    /* Output fails only as the host does, which is fatal. */
-    if (op->op == XR_LIR_CALL && op->callee && op->callee <= m->function_count &&
-        m->functions[op->callee - 1].kind == XR_LIR_FUNCTION_EXTERNAL &&
-        (m->functions[op->callee - 1].extern_kind == XR_LIR_EXTERN_PRINT_I64 ||
-         m->functions[op->callee - 1].extern_kind == XR_LIR_EXTERN_PRINT_STRING)) return false;
     /* The cleanup verifier proves that cleanup code cannot panic, unless the
      * body lands its own failures. A landing runs such a body between
      * UNWIND_BEGIN and UNWIND_END, where the runtime ends the process for any

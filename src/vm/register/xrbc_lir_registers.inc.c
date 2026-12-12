@@ -454,8 +454,7 @@ static bool rbc_lir_spill_slots(RbcLirCompiler *c, uint32_t window) {
             }
         }
         for(uint32_t v=1;v<=c->view.value_count;++v) {
-            if(c->slots[v]!=UINT32_MAX || c->spill_home[v]!=UINT32_MAX ||
-                c->output.literals[v] || c->output.lengths[v] || c->failure_only[v])continue;
+            if(c->slots[v]!=UINT32_MAX || c->spill_home[v]!=UINT32_MAX || c->failure_only[v])continue;
             /* Common homes already own these values. Creating another bank
              * slot would emit a second, unused owner declaration at pressure. */
             if (rbc_lir_common_value(c, v)) continue;
@@ -513,8 +512,7 @@ static bool rbc_lir_scalar_edge(RbcLirCompiler *c, XrLirEdgeView edge, const XrL
     for (uint32_t p = 0; p < edge.argument_count; ++p) {
         uint32_t actual = edge.arguments[p], formal = target->parameters[p];
         if (xr_lir_home_stationary_edge(c->homes, actual, formal)) continue;
-        if (!rbc_lir_scalar(rbc_lir_value_type(c, actual)) || c->output.literals[actual] ||
-            c->output.lengths[actual]) return false;
+        if (!rbc_lir_scalar(rbc_lir_value_type(c, actual))) return false;
     }
     return true;
 }
@@ -534,7 +532,6 @@ static bool rbc_lir_split_edge(RbcLirCompiler *c, XrLirEdgeView edge, const XrLi
         if (xr_lir_home_stationary_edge(c->homes, actual, formal)) continue;
         if (c->homes->values[formal].type) { owners = true; continue; }
         if (c->homes->values[actual].type || !rbc_lir_scalar(rbc_lir_value_type(c, actual)) ||
-            c->output.literals[actual] || c->output.lengths[actual] ||
             (c->aggregate_home && c->aggregate_home[actual] != UINT32_MAX)) return false;
         scalars = true;
     }

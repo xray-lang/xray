@@ -138,8 +138,13 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
     case XR_RBC_REPLACED_ERROR_LEAVE:
     case XR_RBC_RECOVERY_BASE: case XR_RBC_RECOVERY_SET: case XR_RBC_RECOVERY_MARK: case XR_RBC_FAIL_RETURN:
     case XR_RBC_UNWIND_BEGIN: case XR_RBC_UNWIND_END: case XR_RBC_PANIC_DISCARD:
-    case XR_RBC_JMP: case XR_RBC_RET0: case XR_RBC_ARITHMETIC_PANIC: case XR_RBC_PRINT_LITERAL:
+    case XR_RBC_JMP: case XR_RBC_RET0: case XR_RBC_ARITHMETIC_PANIC:
         break;
+    case XR_RBC_PRINT: {
+        const uint64_t *shape = function->constants + (word >> 16);
+        for (uint64_t n = 1; n <= shape[0]; ++n) xr_rbc_entry_read(state, xr_rbc_print_register(shape[n]));
+        break;
+    }
     default:
         memset(state->clear, 1, sizeof(state->clear));
         break;

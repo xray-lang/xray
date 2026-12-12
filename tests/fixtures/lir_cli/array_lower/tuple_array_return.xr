@@ -9,7 +9,7 @@ fn relay(rows: Array<(string, i64)>) -> Array<(string, i64)> {
 fn exercise() {
     const actual = pack(42)
     const kept = relay(actual)
-    print("${actual[0].0}:${kept[0].1}:${len(kept)}")
+    print("${actual[0][0]}:${kept[0][1]}:${len(kept)}")
 }
 
 exercise()

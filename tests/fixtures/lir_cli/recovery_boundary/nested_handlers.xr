@@ -5,12 +5,12 @@ fn main() {
         try {
             print(10 / zero)
         } catch panic (p) {
-            print("inner ${p.code}")
+            print("inner", p.code)
             var values: Array<i64> = []
             print(values[0])
         }
     } catch panic (q) {
-        print("outer ${q.code}")
+        print("outer", q.code)
     }
     print("done")
 }

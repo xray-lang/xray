@@ -2,7 +2,7 @@ import time
 
 // The entry reaches no go(main), so the root may continue on another worker
 // after it first waits. What it sees must not depend on which one.
-const trace = TaskLocal<i64>(7)
+const trace = ContextKey<i64>(7)
 var hits: i64 = 0
 
 fn read() -> i64 { return trace.get() }
@@ -32,12 +32,12 @@ fn relay(out: Sender<i64>) {
 
 fn run() {
     const (tx, rx) = Channel<i64>(0)
-    provide trace = 10 {
+    provide (trace: 10) {
         const first = go pause()
         await first
         print(trace.get())
     }
-    provide trace = 11 {
+    provide (trace: 11) {
         go relay(tx)
         rx.recv()
         print(trace.get())

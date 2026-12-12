@@ -1,0 +1,21 @@
+import { path as base } from "./support/path"
+import "./support/version" as config
+
+enum Mode { Ready, Busy }
+const major = config.version
+const endpoint = "${base}/${major + 1}"
+const alias = endpoint
+const empty = ""
+const text = "${empty}${alias}\0${'界'}/${true}"
+const widest: u64 = 18446744073709551615
+const limit = "max=${widest}"
+const state = Mode.Ready
+const none: i64? = null
+const pair = comptime (1, "two")
+const display = "${state},${Mode.Busy},${none},${pair}"
+fn one() -> i64 { return 1 }
+const direct = "v${(comptime one()) + 1}: ${comptime [2, 3]}"
+print(direct)
+print(text)
+print(limit)
+print(display)

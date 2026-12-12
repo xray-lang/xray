@@ -415,6 +415,9 @@ static bool source_struct_field(SourceContext *ctx,AstNode *node,XrXirType type,
     size_t length=source_text_size(ctx,name);if(length>UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"field name size exhausted");
     uint32_t field=0;const char *reason=NULL;
     XrXirStatus status=xr_hir_body_nominal_find(ctx->typed_body,shape,(XrXirLiteral){name,(uint32_t)length},ctx->request,&field,&reason);
+    /* Values reach a context key only through provide; say so instead of "unknown field". */
+    if(status==XR_XIR_BAD_TYPE && source_text_same(ctx,node,name,"set") && source_context_key_type(ctx,type))
+        return source_fail(ctx,node,status,"ContextKey has no set; bind a value with provide (key: value) { }");
     if(!source_hir_nominal_status(ctx,node,status,reason))return false;
     XrHirPlaceAction selected;
     if(!source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_SELECT,.value=type,

@@ -251,7 +251,7 @@ typedef enum {
 // Destructuring pattern types (flat only, no nesting)
 typedef enum {
     PATTERN_ARRAY,       // [a, b, c]
-    PATTERN_TUPLE,       // (a, b, c) — fixed-arity positional, lowered to .0/.1/...
+    PATTERN_TUPLE,       // (a, b, c) — fixed-arity positional, lowered to static tuple field reads
     PATTERN_IDENTIFIER,  // x
     PATTERN_SKIP         // _
 } PatternType;

@@ -63,9 +63,9 @@ fn checkDocument(bytes: Array<u8>) -> DynamicRoot {
         const start = jsonWhitespaceEnd(bytes, end)
         const top = depth - 1
         const step = jsonFrameStep(bytes, start, frames[top])
-        if (step.0 < 0) { return DynamicRoot.Invalid }
-        end = step.0
-        const command = step.1
+        if (step[0] < 0) { return DynamicRoot.Invalid }
+        end = step[0]
+        const command = step[1]
         if (command < 0) {
             if (command == -2) {
                 if (duplicate) { return DynamicRoot.Duplicate }
@@ -162,8 +162,8 @@ fn materializeDocument(bytes: Array<u8>) -> JSON.Value {
         const state = states[top]
         const start = jsonWhitespaceEnd(bytes, end)
         const step = jsonFrameStep(bytes, start, state)
-        const command = step.1
-        end = step.0
+        const command = step[1]
+        end = step[0]
         if (command == -2) { break }
         const first = bytes[start]
         if (command == -1) {
@@ -233,9 +233,9 @@ export fn jsonStrictTokenIndex(bytes: Array<u8>) throws(JSON.ParseError) -> Arra
         const top = len(frames) - 1
         const state = frames[top]
         const step = jsonFrameStep(bytes, start, state)
-        if (step.0 < 0) { throw JSON.ParseError.InvalidSyntax }
-        end = step.0
-        const command = step.1
+        if (step[0] < 0) { throw JSON.ParseError.InvalidSyntax }
+        end = step[0]
+        const command = step[1]
         if (command == -2) { break }
         if (command == -1) {
             const first = opened.pop()!

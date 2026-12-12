@@ -1,0 +1,16 @@
+var calls = 0
+struct Label implements Stringable {
+    value: i64
+    toString() -> string { calls += 1; return "X" }
+}
+fn label() -> Label { return Label{value: 1} }
+const cached = comptime label()
+const p = "=${cached}"
+const q = "=${comptime label()}"
+fn guarded() -> string {
+    const s = "${1 / 0}:${comptime label()}"
+    return s
+}
+print(p)
+print(q)
+print(calls)

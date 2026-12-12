@@ -1,5 +1,4 @@
 module {
-  extern @xrt_print_i64(i64) -> unit
   func @fib(%0: i64) -> i64 {
     entry ^b0
   ^b0:
@@ -22,7 +21,7 @@ module {
   ^b0:
     %0 = const i64 32
     %1 = call @fib(%0)
-    call @xrt_print_i64(%1)
+    print unit %1
     ret
   }
 }

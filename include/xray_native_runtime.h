@@ -206,18 +206,34 @@ XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSync
 /* One line per unresolved rollback obligation; the process still owns it. */
 XRAY_API void xrt_temp_failure_report(const XrtSourceLocation *source);
 
-// Emit signed decimal followed by exactly one LF. Zero means unknown source;
-// ids 1..count select locations[id - 1]. On write or flush failure this does
-// not return: it ends the active supported execution without guest cleanup.
+// One argument's text in a printed line, borrowed for the synchronous call.
+// The bytes are preserved exactly, including embedded NUL, and need no
+// terminator. NULL is valid only for an empty piece.
+typedef struct XrtPrintPiece {
+    const char *bytes;
+    size_t length;
+} XrtPrintPiece;
+
+// Write one line: the pieces joined by single spaces, then exactly one LF.
+// Zero pieces write the LF alone. A line shorter than 256 bytes is joined on
+// the stack and written with one write; a longer one with one gathered write
+// per 32 pieces. Either happens while holding the process print lock, so lines
+// from different threads never interleave. Zero means unknown source; ids
+// 1..count select locations[id - 1]. On write or flush failure this does not
+// return: it ends the active supported execution without guest cleanup.
 // Under xrt_run_standalone the process exits with 74, without exit callbacks;
 // a broken pipe emits no diagnostic. Raw unbound leaf calls are unsupported.
-XRAY_API void xrt_print_i64(int64_t value, uint32_t source_location_id);
+XRAY_API void xrt_print_line(const XrtPrintPiece *pieces, uint32_t count, uint32_t source_location_id);
 
-// Borrow bytes for this synchronous call, preserving byte_length bytes exactly
-// (including embedded NUL), then emit one LF. No NUL terminator is required.
-// NULL is valid only for an empty span. Nonempty spans must be readable.
-// Flush/write failures use the same execution-ending protocol as integer output.
-XRAY_API void xrt_print_string(const char *bytes, size_t byte_length, uint32_t source_location_id);
+// Room for the text of any i64, f64 or rune print argument.
+#define XRT_PRINT_TEXT_MAX 32u
+// Each writes an argument's print text into out, which has XRT_PRINT_TEXT_MAX
+// bytes, and returns its length. Integers use signed decimal and f64 the
+// shortest round-trip decimal, the same text as their String conversion.
+// A rune that is not a Unicode scalar is a managed argument failure.
+XRAY_API size_t xrt_print_text_i64(char *out, int64_t value);
+XRAY_API size_t xrt_print_text_f64(char *out, uint64_t bits);
+XRAY_API size_t xrt_print_text_rune(char *out, uint64_t rune, uint32_t source_location_id);
 
 
 // Read the selected system clock in nanoseconds under an active synchronous

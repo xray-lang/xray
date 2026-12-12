@@ -19,6 +19,6 @@ fn zero() -> i64 {
 
 fn main() -> i64 {
     var t = (zero, 1)
-    const f = t.0
+    const f = t[0]
     return f()
 }

@@ -82,6 +82,11 @@ static bool source_comptime_store(SourceContext *ctx,const XrXirModule *module,
         return source_fail(ctx,site->syntax,ctx->diagnostic.status==XR_XIR_OK?XR_XIR_BAD_STRUCTURE:ctx->diagnostic.status,
             "comptime returned a noncanonical value");
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
+    /* Field selection during type checking must agree with the original
+     * lexical helper in the completely checked program. */
+    SourceEarlyInteger *fact = source_integer_fact(ctx, site->syntax);
+    if (fact && (fact->result.type != (XrXirType)value->type || fact->result.value != value->payload))
+        return source_fail(ctx, site->syntax, XR_XIR_BAD_TYPE, "static integer changed in its declaration context");
     site->value=*value;*value=(XrXirValue){0};return true;
 }
 /* Select helpers in the complete specialized module before admitting the
@@ -188,6 +193,7 @@ static void source_comptime_context_free(SourceContext *ctx,SourceContext *paren
     while (ctx->memory) { SourceMemory *next=ctx->memory->next;xr_compile_resources_free(ctx->memory);ctx->memory=next; }
 }
 static void source_comptime_inherit_module_owners(SourceContext *replay, const SourceContext *source) {
+    if (replay->graph == source->graph) replay->early_integers = source->early_integers;
     /* These ordinals refer to the same authenticated module graph. */
     replay->prelude_module = source->prelude_module;
     replay->core_factory = source->core_factory;

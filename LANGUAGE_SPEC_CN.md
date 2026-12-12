@@ -377,7 +377,7 @@ IdContinue ::= IdStart | '0'..'9'
 | `nosuspend` | 函数类型的无挂起承诺前缀 |
 | `override` | 类实例方法的显式覆写标记 |
 | `pinned` | extern 函数与函数类型的钉住线程前缀，以及 `go(pinned)` 选项（§10.2） |
-| `provide` | 语句开头绑定 `TaskLocal` 值的 `provide k = v { ... }`（§10.13） |
+| `provide` | 语句开头为 `ContextKey` 提供值的 `provide (k: v) { ... }`（§10.13） |
 <!-- /xr-source -->
 
 不在 lexer 关键字表中，由 parser 按位置识别。**可以**作为普通标识符使用：
@@ -779,6 +779,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | 解析器内建 |
+| `ContextKey<T>` | prelude |
 | `CoroLocal<T>` | 解析器内建 |
 | `EnumPayloadField<T>` | 解析器内建 |
 | `EnumPayloads<T>` | 解析器内建 |
@@ -810,7 +811,6 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | 解析器内建 |
-| `TaskLocal<T>` | prelude |
 | `Thread<T>` | prelude |
 
 **内置 enum**
@@ -1048,7 +1048,7 @@ var c: Array<string> = []         // 显式空数组
 
 #### 2.4.1.1 定长数组 `[T; N]`
 
-`[T; N]` 是定长布局数组类型，表示 `N` 个 `T` 元素。`N` 是类型的一部分，必须能在分析期求值为正的编译期整数表达式；当前支持整数字面量、`const` 整数标识符、括号、一元 `-`/`~`，以及整数算术/位运算。当前后端编码上限为 65535 个元素。
+`[T; N]` 是定长布局数组类型，表示 `N` 个 `T` 元素。`N` 是类型的一部分，必须能在分析期求值为正的编译期整数表达式；当前支持整数字面量、`const` 整数标识符、括号、一元 `-`/`~`，整数算术/位运算，以及显式 `comptime` 产生的封闭整数。当前后端编码上限为 65535 个元素。
 
 定长数组的语言合同允许 inline struct 字段、局部变量及递归组合的元素类型。
 
@@ -1386,12 +1386,13 @@ var single = (99,)                // 单元素元组：注意尾逗号
 // 类型注解
 var p: (i64, string) = (7, "ok")
 
-// 字段访问：.N（N 是编译期常量整数下标）
-var first = t.0                   // 1
-var mid   = t.1                   // 2
+// 字段下标从 0 开始，可以是编译期整数表达式
+var first = t[0]                   // 1
+const FIRST = 0
+var mid   = t[FIRST + 1]                   // 2
 var nest  = ((1, 2), (3, 4))
-var a     = nest.0.0              // 1
-var b     = nest.1.1              // 4
+var a     = nest[0][0]              // 1
+var b     = nest[1][1]              // 4
 
 // 函数返回与解构
 fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
@@ -1406,8 +1407,8 @@ var p2 = pair(1, "x")             // (i64, string)
 **注意事项**：
 
 - **单元素元组**必须用尾逗号 `(x,)`——不带逗号的 `(x)` 是分组括号（普通表达式）。
-- 字段访问 `t.N` 中 N **必须是字面量整数**；用变量或字符串访问是编译错误 `XR_ERR_ANALYZE_TUPLE_FIELD_NAME` / `_RANGE`。
-- 元组**不可变**：`t.0 = v` 是编译错误。修改必须重新构造。
+- `t[I]` 按从零开始的位置读取字段，结果类型就是该位置声明的类型。下标须为编译期可确定的整数，支持整数字面量、已知整数的 `const` 绑定及其整数运算。显式 `comptime` 得到的封闭整数也可用作下标，例如 `t[comptime chooseSlot()]` 或 `const i = comptime chooseSlot()` 后的 `t[i]`。泛型函数体中的字段编号须能在检查该函数定义时确定。负数、超出元组长度和运行时下标均为编译错误，同构元组也遵守此规则。
+- 元组**不可变**：`t[0] = v` 是编译错误。修改必须重新构造。
 
 **拥有与求值合同（2026-10-05 冻结，完整新 XIR 实施待完成）**：字段按源码从左到右各求值一次，类型保留有序字段向量；`()` 沿用 Unit，`(x,)` 与 `x` 不同。复制、保存参数、返回、字段投影取得符合字段合同的独立拥有式值，复制在 class/Atomic 同步身份边界停止；普通可复制元组不能因物理共享而允许修改字段。解构的 RHS 只求值一次，所有字段结果先准备，准备失败释放已取得的部分且不发布任何新绑定；准备完成后才发布整组绑定。调用参数和返回经过同一 Checked 类型/权限/布局与值准入，不能用无类型双返回或伪名义声明代替元组。
 
@@ -1421,8 +1422,8 @@ Sendable 按全部字段合取；本族不自动增加 Tuple 的 Equal 资格。
 ```xray
 fn main() {
     var pair = (1, "hello")
-    print(pair.0)   // 输出：1
-    print(pair.1)   // 输出：hello
+    print(pair[0])   // 输出：1
+    print(pair[1])   // 输出：hello
     var (a, b) = pair    // 解构
     print(a)        // 输出：1
     print(b)        // 输出：hello
@@ -1620,7 +1621,7 @@ Xray 默认只保留最小类型身份层：
 
 **N-1** 只有**简单绑定**可被收窄，且须以裸标识符书写：局部 `var` / `const` 绑定、函数参数，以及当前模块的顶层 `const`。顶层 `var` 不可收窄，因为任何被调用的函数都可能给它赋值。从其他模块导入的 `const` 不可收窄，需要时按 N-3 先提取局部绑定。
 
-**N-2** 以下位置**不可收窄**，即使对其做了空检查或 `is` 检查：字段访问 `p.f`、`this.f`、索引 `a[i]`、元组分量 `t.0`、调用结果 `f()`，以及任何其它非标识符表达式。对这些位置的检查只决定该检查表达式自身的类型，不影响后续对同一写法的访问。
+**N-2** 以下位置**不可收窄**，即使对其做了空检查或 `is` 检查：字段访问 `p.f`、`this.f`、索引 `a[i]`、元组分量 `t[0]`、调用结果 `f()`，以及任何其它非标识符表达式。对这些位置的检查只决定该检查表达式自身的类型，不影响后续对同一写法的访问。
 
 > 理由：只有简单绑定的全部写入点可被静态枚举；顶层 `const` 初始化之后没有写入点。字段与元素可经别名、其它协程或方法调用改变；收窄它们需要引入位置（place）等价与别名失效分析，其代价与不确定性超过收益。
 
@@ -2021,6 +2022,8 @@ unsafe {
 
 可导出结果是准入的标量、String、Unit、Tuple、Nullable、Array及关闭的struct/enum数据；有限递归nominal数据遵守§17.68。内部Class/Function/Cell等可以按其专属规则参与计算，但其身份或外部资源句柄不能成为常量结果。私有字段的常量重放使用§17.67的真实声明绑定，不给使用方私有构造权。类型描述与派生服务不由此成为任意CTFE值或字段权限。
 
+在函数体中，已知整数局部绑定 `const k = 1` 可直接用于 `pair[k]`。`comptime k` 会建立独立的求值作用域，当前不能读取外围局部绑定。当前求值器也会拒绝读取模块 `const` 存储槽，即使其初值为整数字面量。要强制执行计算，可以把所需局部声明放在同一 `comptime { ... }` 块内。
+
 <!-- xr-source:example 004-3-expressions-example-003 -->
 ```xray
 fn fact(n:i64)->i64 { return n==0 ? 1 : n*fact(n-1) }
@@ -2364,7 +2367,7 @@ var moved = Point{...p, x: 10}
 
 - Map 键是任意表达式，先求键、再求值；条目与展开源按书写顺序各求值一次。裸标识符取其绑定的值。未定义的裸键附提示：若想写字符串键，使用 `"name"`。
 - 空 Array、Map 与无类型实参的 Set 构造需要类型上下文。没有上下文时，Array 元素须有同一类型，Map 的键和值分别须有同一类型；不自动生成联合类型。有上下文时沿用该类型的转换规则；`JSON.Object` 中标量值按已有 JSON widening 进入 `JSON.Value`。
-- 两个显式键在既有键等价关系下相同就是重复。字符串、整数、rune、bool 字面量、无载荷 enum 变体、`comptime` 表达式，以及初值直接或传递地属于这些形式的 const 绑定，是由语法确定的编译期键；这类键的重复报 `E0325: duplicate key "name" in Map literal`。主位置在后一个键，note `the key first appears here` 指向前一个。
+- 两个显式键在既有键等价关系下相同就是重复。字符串、整数、rune、bool 字面量、无载荷 enum 变体、`comptime` 表达式，以及持有该键类型的 §5.1.2 编译期常量名（含整数运算或常量字符串拼接的结果），是由语法确定的编译期键；这类键的重复报 `E0325: duplicate key "name" in Map literal`。主位置在后一个键，note `the key first appears here` 指向前一个。
 - 其他重复在构造时 panic E0434，消息含键及两个显式项的位置，例如 `duplicate key "name" in Map literal (entries at app.xr:3:12 and 3:24)`。检查复用插入时已有的命中结果，不额外查询；来源位置的存储与失败清理由构造器负责。
 - Map 展开按书写顺序覆盖。展开项与显式项相互覆盖不触发重复错误；两个显式项即使被展开隔开也必须互不相同。
 
@@ -2643,7 +2646,7 @@ var greeting = "Hello, ${name}! Age: ${user.age + 1}"
 
 - `${...}` 内任意表达式（含函数调用、对象访问、算术）。
 - `${...}` 内的字符串字面量可使用与外层模板相同的引号；lexer 按表达式大括号深度匹配，并跳过内层字符串 / raw string / rune 字面量。
-- 表达式类型必须可转为字符串（实现 `toString()` 或为基本类型）。
+- 表达式类型必须支持插值的文本转换。简单名字的 `const` 初始化中，值已确定且每个片段使用内建转换的模板在编译期生成完整字符串（§5.1.2）。
 
 ### 3.16 `yield` 语句
 
@@ -3147,6 +3150,24 @@ var empty: string = ""            // string 必须显式初始化
 - 非 nullable 的 `string`、class instance、`Array` / `Map` / `Set`、`Sender`、`Receiver`、`Task`、function / closure、interface / union 等必须显式初始化。`var a: Array<T>` 不默认构造空数组。
 
 #### 5.1.2 `const` — 不可变绑定
+
+每个 `const` 都建立只读绑定。对简单名字声明 `const x = E`，下表穷举保证编译期得到值的初始化形式。圆括号分组保留内部表达式的分类。
+
+| 初始化形式 | 编译期保证 |
+|---|---|
+| 整数、浮点、布尔、rune、无插值的 UTF-8 字符串字面量 | 值来自字面量。普通字符串和 raw 字符串适用同一规则。具有明确类型的 `null`、Unit 字面量 `()` 和无载荷 enum 变体也有固定值。 |
+| 已经确定值且在此处可读的常量名 | 复制相应值。例如 `const ROOT = "路"` 后的 `const BASE = ROOT`。模块限定名和选择性导入遵守同一可见性规则。 |
+| 整数常量上的一元 `-`、`~` 和二元 `+ - * / % & \| ^ << >>` | 按普通类型规则确定整数宽度与有符号性，在编译期执行运算。例：`const PAGE = 8 * 1024`。除零等求值错误必须在编译时报出，即使该名字未用于元组下标。 |
+| 数值常量上的浮点一元 `-`，以及结果为浮点型的二元 `+ - * /` | 使用普通数值类型规则确定操作数转换和结果位宽。每一步按该步的 `f32` 或 `f64` 精度舍入，保留普通运算的负零、无穷和 NaN 语义。声明类型所要求的合法数值拓宽也在编译期完成。 |
+| 两个字符串常量之间的 `+` | 编译期拼接 UTF-8 字节，保留内嵌 NUL。可连续拼接。例：`const PATH = BASE + "/api"`。执行初始化时无字符串拼接操作。 |
+| 字符串插值的每个片段都是常量，且使用语言内建的文本转换 | 编译期完成格式化与拼接，生成与普通插值逐字节相同的 UTF-8 字符串。例如 `const version = 1 + 1` 时，`const path = "api/v${version}"` 得到 `"api/v2"`。执行初始化时无格式化或拼接操作。 |
+| `comptime expr` 或 `comptime { ... }` | 依 §3 的封闭性、效果及资源限制求值。成功即得到常量，包括准入的聚合值；失败即为编译错误。 |
+
+其他初始化形式只提供绑定的只读保证，包括读取参数或 `var`、普通函数调用、显式类型转换、比较、条件表达式以及普通聚合构造或字段读取。数值运算含有运行时操作数，或模板中任一片段依赖运行时值或用户的 `Stringable.toString()` 调用时，整个初始化式按普通规则求值。插值保留从左到右的求值顺序。判断以整条初始化表达式的形式、操作数类型及名字绑定为准。`const x = f()` 沿普通调用路径求值；要求函数在编译期运行时写 `const x = comptime f()`。优化器可以简化普通表达式，优化级别不改变常量资格。
+
+隐式常量运算使用检查当前声明时已确定的常量值。若泛型表达式的值依赖实例的类型实参，要保证整段计算在每个实例的编译期完成，将运算或模板放入同一个 `comptime` 表达式或块（§3）。
+
+上述保证针对初始化表达式的计算。字符串作为运行时值使用时仍遵守字符串字面量的装载和生命周期规则。`var x = comptime f()` 同样在编译期计算右侧，之后读取可变名字 `x` 取其当时的值。解构和实例的 `const` 字段按各自规则建立只读权限。
 
 <!-- xr-source:example decl-const -->
 ```xray
@@ -6357,31 +6378,36 @@ for (i in 0..1000) {
 runtime capability 只从 executable entry、manifest C export 等最终 artifact roots 传播。不可达的 `go` / `await` / Channel helper 不会迫使产物链接 scheduler、timer、netpoll 或 hosted runtime。
 
 Hosted target 按 verified entry plan 选择 NONE / SINGLE / MULTI scheduler。Freestanding target 若可达代码只需要 core，则保持零 coroutine runtime；若需要 task、frame、submit、park/wake、timer、interrupt completion 或 executor pump，target manifest 必须提供版本化 provider ABI 及所需 hooks，缺失能力在生成或链接前硬失败。provider 是 target/build 契约，不引入 `async main`、`static main` 或 freestanding 专用源语言关键字。
-### 10.13 `TaskLocal` — 任务局部值
+### 10.13 任务上下文：`ContextKey` 与 `provide`
 
-请求 ID、追踪 span、日志字段这类值要穿过整条调用链和派生的子任务，又不宜加在每个函数的参数上。`TaskLocal<T>` 跟着任务走：
+请求 ID、追踪 span、日志字段这类值要穿过整条调用链和派生的子任务，又不宜加在每个函数的参数上。这类值放在任务上下文里，跟着任务走：用 `ContextKey<T>` 声明 key，用 `provide` 在一个块内为它提供值，用 `get()` 读取。
 
 <!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-08 -->
 ```ebnf
-ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
-             // provide is recognized only at the start of a statement, before a name and '='.
-ProvideBinding ::= Identifier '=' Expression
+ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
+             // provide is recognized at the start of a statement when '(' follows
+             // and the matching ')' is followed by '{' on the same line.
+ProvideEntry ::= KeyPath ':' Expression
+KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
 
-- **声明**：`TaskLocal<T>(默认值)` 以 `const` 命名，`T` 须是 Sendable。
-- **绑定**：`provide k = v, k2 = v2 { … }` 是唯一写法。`provide` 是上下文关键字，只在语句开头、后跟名字与 `=` 时识别；左边必须是 `TaskLocal<T>` 的 `const` 绑定，右边类型为 `T`。块内的调用与块内启动的任务读到这些值；离开块（包括展开）时恢复外层的值，嵌套的 `provide` 只影响内层块。
-- **读取**：`k.get()`，没有绑定时得到默认值。绑定不可修改，没有 `set`；按请求累计的可变状态，绑定一个可变的 Sendable 对象。
+- **声明**：`ContextKey<T>(默认值)` 以 `const` 命名，`T` 须是 Sendable。`ContextKey` 对象本身是身份（key），构造参数是没有提供值时 `get()` 返回的默认值，不是 key 的名字。
+- **识别**：`provide` 是上下文关键字，只在语句开头、后跟 `(`、且与之匹配的 `)` 后在同一行紧跟 `{` 时识别；其它位置的 `provide` 是普通标识符。
+- **条目**：key 路径必须解析到 `ContextKey<T>` 的 `const` 绑定，可以是本地、本模块、按名字导入或带模块限定的导出常量；参数、`var` 与表达式结果都不行。值的类型为 `T`。允许尾逗号，条目可以跨行；空列表、同一语句头中同一 key 出现两次都是编译错误。
+- **求值与生效**：条目从左到右在外层上下文中全部求值，任一项失败时照常传播，一个绑定都不生效；全部成功后一起生效，所以 `provide (a: 10, b: a.get())` 中 `b` 得到 `a` 在外层的值。
+- **块内与离开**：块内的调用与块内启动的任务读到这些值；块内 `return`、`break`、`continue`、`try`、`defer` 照常，块内的 `go` 仍属于外层 `scope`。离开块（包括展开）时恢复进入前的上下文，嵌套的 `provide` 只影响内层块。
+- **读取**：`k.get()`，没有绑定时得到默认值。绑定不可修改，没有 `set`；按请求累计的可变状态，绑定一个可变的 Sendable 对象。`ContextKey` 没有字符串显示，读值须写 `k.get()`。
 - **继承**：`go`（含各选项）与 `scope` 成员在启动时复制当前绑定；之后父任务重新绑定不影响已经启动的子任务。
-- `sys.ThreadLocal` 跟着线程走，用于 `sys.Thread` 与运行时组件；跟着任务走的上下文用 `TaskLocal`。
+- `sys.ThreadLocal` 跟着线程走，用于 `sys.Thread` 与运行时组件；跟着任务走的上下文用 `ContextKey`。
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
 ```xray @run
-const trace = TaskLocal<i64>(7)
+const trace = ContextKey<i64>(7)
 fn report(out: Sender<i64>) { out.send(trace.get()) }
 fn main() {
     const (tx, rx) = Channel<i64>(1)
-    provide trace = 10 {
+    provide (trace: 10) {
         go report(tx)
     }
     print(trace.get())
@@ -7232,7 +7258,7 @@ print(len(empty))           // 0
 
 ### 14.18 线程与同步 handle
 
-`Thread<T>` 是 prelude handle 类型，公开 `done` 属性与 `join()` 方法。导入 `sys` 后，用 `sys.Thread.spawn(body)` 启动 OS 线程；与 `go` 相同，body 是无参数的函数值或一次直接调用，只能捕获任务可以捕获的值。body 在自己的线程上运行到结束：不得挂起，也不得抛出错误，并且读取每个 `TaskLocal` 的默认值而不是启动方的绑定。`join()` 阻塞而不挂起，因此 `defer` 与不得挂起的代码都可以 join；它返回 body 结果的副本，重新抛出 body 的 panic，并且可以重复调用。Thread 不能被 await，也没有 detach：程序结束时会等待所有线程。`CountdownLatch`、`EventCount`、`ResultGroup`、`Semaphore`、`WorkQueue` 等类型从 `sync` 模块导入；`Logger` 从 `log` 模块导入；连接与监听器类型从 `net` 模块导入。
+`Thread<T>` 是 prelude handle 类型，公开 `done` 属性与 `join()` 方法。导入 `sys` 后，用 `sys.Thread.spawn(body)` 启动 OS 线程；与 `go` 相同，body 是无参数的函数值或一次直接调用，只能捕获任务可以捕获的值。body 在自己的线程上运行到结束：不得挂起，也不得抛出错误，并且读取每个 `ContextKey` 的默认值而不是启动方的绑定。`join()` 阻塞而不挂起，因此 `defer` 与不得挂起的代码都可以 join；它返回 body 结果的副本，重新抛出 body 的 panic，并且可以重复调用。Thread 不能被 await，也没有 detach：程序结束时会等待所有线程。`CountdownLatch`、`EventCount`、`ResultGroup`、`Semaphore`、`WorkQueue` 等类型从 `sync` 模块导入；`Logger` 从 `log` 模块导入；连接与监听器类型从 `net` 模块导入。
 
 ### 14.19 `Atomic<T>` 方法
 
@@ -7549,7 +7575,7 @@ class PanicInfo {
 | Task / scope 结果 | 终态结果发布前 |
 | 同步容器 | 新值对其他任务可见前，Mutex / RwLock 在解锁前重新提升 |
 | 模块 `const` 与字面量 | 发布时把值语义部分标为本次执行内永生 |
-| TaskLocal 提供的值 | 提供给任务前 |
+| `provide` 提供给 ContextKey 的值 | 提供给任务前 |
 | `sys.Thread` 体与 `CFn` 可达值 | 线程或外部回调可访问前 |
 
 模块常量与字面量在发布时由同一次遍历完成提升与永生标记。标记沿值语义的拥有边传播，在 class 对象和同步句柄处停止，这些对象继续使用普通计数。模块 `var` 的发布不启用永生标记。每次执行登记自己的永生对象，执行结束时由该执行的模块状态统一释放并退还计费。执行中途的模块卸载与热重载不在此规则范围内。
@@ -9224,9 +9250,11 @@ ClosedArm  ::= 'closed' Expression '=>' Block
 TimeoutArm ::= 'after' Expression '=>' Block
 DefaultArm ::= '_' '=>' Block
 YieldStmt ::= 'yield' Expression
-ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
-             // provide is recognized only at the start of a statement, before a name and '='.
-ProvideBinding ::= Identifier '=' Expression
+ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
+             // provide is recognized at the start of a statement when '(' follows
+             // and the matching ')' is followed by '{' on the same line.
+ProvideEntry ::= KeyPath ':' Expression
+KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
 

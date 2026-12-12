@@ -25,10 +25,7 @@ static bool source_collection_key_copy(SourceContext *ctx,XrXirConstantKey input
     }
     *output=key;return true;
 }
-static bool source_collection_key(SourceContext *ctx,AstNode *node,SourceValue value,XrXirConstantKey *output) {
-    *output=(XrXirConstantKey){0};
-    while(node && node->type==AST_GROUPING)node=node->as.grouping;
-    if(!node)return true;
+static SourceName *source_constant_binding(SourceContext *ctx, AstNode *node) {
     SourceName *binding=NULL;
     if(node->type==AST_VARIABLE) {
         binding=visible_name(ctx,node->as.variable.name);
@@ -37,17 +34,26 @@ static bool source_collection_key(SourceContext *ctx,AstNode *node,SourceValue v
         SourceName *owner=visible_name(ctx,node->as.member_access.object->as.variable.name);
         if(owner && owner->kind==SOURCE_MODULE)binding=imported_declaration(ctx,owner,node->as.member_access.name);
     }
+    return binding && binding->const_origin ? binding->const_origin : binding;
+}
+static bool source_collection_key(SourceContext *ctx,AstNode *node,SourceValue value,XrXirConstantKey *output) {
+    *output=(XrXirConstantKey){0};
+    while(node && node->type==AST_GROUPING)node=node->as.grouping;
+    if(!node)return true;
+    SourceName *binding=source_constant_binding(ctx,node);
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;
     if(binding && !binding->mutable && source_name_ready(binding) && binding->type==value.type) {
-        *output=binding->constant_key;return true;
+        *output=binding->constant_key;
+        if (!output->kind && binding->has_static_integer)
+            *output=(XrXirConstantKey){.kind=XR_XIR_KEY_SCALAR,.bits=(uint64_t)binding->static_integer};
+        return true;
     }
     bool comptime=node->type==AST_COMPTIME_EXPR;
-    bool scalar=node->type==AST_LITERAL_INT || node->type==AST_LITERAL_RUNE || node->type==AST_LITERAL_TRUE || node->type==AST_LITERAL_FALSE;
-    if(node->type==AST_UNARY_NEG) {
-        SourceInteger integer={0};if(!source_direct_integer(ctx,node,&integer))return false;
-        scalar=integer.present;
-    }
-    bool text=node->type==AST_LITERAL_STRING;
+    bool arithmetic=node->type>=AST_BINARY_ADD && node->type<=AST_BINARY_RSHIFT;
+    bool scalar=(binding && xr_xir_type_is_number(value.type)) || arithmetic || node->type==AST_LITERAL_INT || node->type==AST_LITERAL_FLOAT ||
+        node->type==AST_LITERAL_RUNE || node->type==AST_LITERAL_TRUE || node->type==AST_LITERAL_FALSE ||
+        node->type==AST_UNARY_NEG || node->type==AST_UNARY_BNOT;
+    bool text=node->type==AST_LITERAL_STRING || node->type==AST_BINARY_ADD || node->type==AST_TEMPLATE_STRING;
     bool variant=node->type==AST_MEMBER_ACCESS || node->type==AST_NEW_EXPR || node->type==AST_CALL_EXPR;
     if(!comptime && !scalar && !text && !variant)return true;
     uint32_t parameters=ctx->functions[ctx->function].parameter_count;
@@ -59,7 +65,7 @@ static bool source_collection_key(SourceContext *ctx,AstNode *node,SourceValue v
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"constant key has no literal owner");
         *output=(XrXirConstantKey){.kind=XR_XIR_KEY_STRING,.string=ctx->literals[instruction.immediate]};
     } else if((scalar || comptime) && (instruction.op==XR_XIR_CONST_INT || instruction.op==XR_XIR_CONST_BOOL ||
-        instruction.op==XR_XIR_CONST_RUNE || (comptime && instruction.op==XR_XIR_CONST_FLOAT)))
+        instruction.op==XR_XIR_CONST_RUNE || instruction.op==XR_XIR_CONST_FLOAT))
         *output=(XrXirConstantKey){.kind=XR_XIR_KEY_SCALAR,.bits=(uint64_t)instruction.immediate};
     else if((variant || comptime) && instruction.op==XR_XIR_ENUM_NEW && !instruction.args[1])
         *output=(XrXirConstantKey){.kind=XR_XIR_KEY_ENUM,.bits=(uint64_t)instruction.immediate};

@@ -88,18 +88,18 @@ export fn jsonFrameStep(bytes:Array<u8>,start:i64,state:i64)->(i64,i64) {
 // stack across fields. Input depth determines stack storage, not call depth.
 export fn jsonValueEnd(bytes: Array<u8>, start: i64, frames: ref Array<i64>) -> i64 {
     const initial = jsonFrameStep(bytes, start, 0)
-    if (initial.0 < 0 || initial.1 < 16) { return initial.0 }
+    if (initial[0] < 0 || initial[1] < 16) { return initial[0] }
 
     var depth = 1
-    var end = initial.0
-    if (len(frames) == 0) { frames.push(initial.1 & 15) }
-    else { frames[0] = initial.1 & 15 }
+    var end = initial[0]
+    if (len(frames) == 0) { frames.push(initial[1] & 15) }
+    else { frames[0] = initial[1] & 15 }
     while (depth > 0) {
         const top = depth - 1
         const step = jsonFrameStep(bytes, jsonWhitespaceEnd(bytes, end), frames[top])
-        if (step.0 < 0) { return -1 }
-        end = step.0
-        const command = step.1
+        if (step[0] < 0) { return -1 }
+        end = step[0]
+        const command = step[1]
         if (command < 0) {
             depth--
         } else if (command >= 16) {

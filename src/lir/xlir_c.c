@@ -559,8 +559,6 @@ static bool c_runtime_call(LirC *c, const XrLirInstructionView *v) {
  * entry must fail the emission instead of borrowing another entry's name. */
 static const char *c_external_name(XrLirExternKind kind) {
     switch (kind) {
-    case XR_LIR_EXTERN_PRINT_I64: return "xrt_print_i64";
-    case XR_LIR_EXTERN_PRINT_STRING: return "xrt_print_string";
     case XR_LIR_EXTERN_ASSERT_CONDITION: return "xrt_assert_condition";
     default: {
         const char *host_name = xr_lir_host_external(kind).name;
@@ -606,7 +604,7 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
         v->op == XR_LIR_STRING_RUNE || v->op == XR_LIR_STRING_CONCAT ||
         v->op == XR_LIR_STRING_SLICE || v->op == XR_LIR_STRING_REPLACE ||
         v->op == XR_LIR_STRING_RETAIN ||
-        v->op == XR_LIR_STRING_PRINT || v->op == XR_LIR_STRING_LEN || v->op == XR_LIR_STRING_BYTE_LEN ||
+        v->op == XR_LIR_PRINT || v->op == XR_LIR_STRING_LEN || v->op == XR_LIR_STRING_BYTE_LEN ||
         v->op == XR_LIR_I64_TRY_PARSE || v->op == XR_LIR_F64_TRY_PARSE || v->op == XR_LIR_BOOL_TRY_PARSE ||
         v->op == XR_LIR_STRING_EQUAL || v->op == XR_LIR_STRING_INDEX_OF || v->op == XR_LIR_STRING_TEST ||
         v->op == XR_LIR_STRING_ORDER ||
@@ -916,7 +914,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_STRING_REPLACE:
         case XR_LIR_HOST_STRING_QUERY:
         case XR_LIR_STRING_RETAIN:
-        case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP: case XR_LIR_STRING_PRINT:
+        case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP: case XR_LIR_PRINT:
         case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN: case XR_LIR_STRING_EQUAL:
         case XR_LIR_STRING_INDEX_OF: case XR_LIR_STRING_LAST_INDEX_OF: case XR_LIR_STRING_TEST:
         case XR_LIR_UNICODE_PROPERTY_ID:
@@ -944,9 +942,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_error(c, XR_LIR_C_UNSUPPORTED, "intrinsic has no native implementation");
             break;
         }
-        case XR_LIR_LITERAL_ADDR: case XR_LIR_STRING_LITERAL:
+        case XR_LIR_STRING_LITERAL:
             c->used_literals[v->bits - 1] |= C_LITERAL_BYTES;
-            c->literal_set |= v->op == XR_LIR_STRING_LITERAL;
+            c->literal_set = true;
             break;
         case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
         case XR_LIR_NULLABLE_IS_SOME: case XR_LIR_NULLABLE_UNWRAP:
@@ -1356,48 +1354,6 @@ static void c_path(LirC *c, const XrLirSource *source) {
     }
     c_text(c, "\"");
 }
-/* The order a function's blocks appear in the C output: reverse postorder
- * from the entry, visiting each terminator's edges last to first so that
- * the first edge's target, the taken side of a branch and so the body of a
- * loop, directly follows its block; unreachable blocks follow in ID order.
- * A C compiler that keeps source order, as MSVC largely does, then takes one
- * jump per iteration of a loop, its back edge, instead of one per block.
- * The result holds block ordinals, followed by working storage. */
-static uint32_t *c_block_layout(LirC *c) {
-    const XrLirModule *m = c->request->module;
-    uint32_t n = c->view.block_count;
-    void *storage = NULL;
-    if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, (size_t)n * 4, sizeof(uint32_t), &storage))) {
-        xr_compile_resources_free(storage);
-        return NULL;
-    }
-    uint32_t *order = storage, *stack = order + n, *next = stack + n, *seen = next + n;
-    uint32_t count = 0, depth = 0;
-    stack[depth++] = c->view.entry - 1;
-    seen[c->view.entry - 1] = 1;
-    while (depth) {
-        uint32_t b = stack[depth - 1];
-        XrLirBlock block;
-        XrLirBlockView view;
-        xr_lir_block_at(m, c->function, b, &block);
-        xr_lir_block_view(m, block, &view);
-        XrLirInstructionView term;
-        xr_lir_instruction_view(m, block, view.instruction_count - 1, &term);
-        if (next[b] < term.edge_count) {
-            uint32_t target = term.edges[term.edge_count - 1 - next[b]++].target - 1;
-            if (!seen[target]) { seen[target] = 1; stack[depth++] = target; }
-            continue;
-        }
-        --depth;
-        order[count++] = b;
-    }
-    for (uint32_t i = 0; i < count / 2; ++i) {
-        uint32_t swap = order[i]; order[i] = order[count - 1 - i]; order[count - 1 - i] = swap;
-    }
-    for (uint32_t b = 0; b < n; ++b)
-        if (!seen[b]) order[count++] = b;
-    return order;
-}
 /* A failure landing releases the owners alive at its failure point and
  * leaves. The landings of successive points in one block differ only in the
  * owners defined between them, so their texts share long tails: a release
@@ -1453,81 +1409,7 @@ static void c_ladder_label(char *copy, size_t *at, const char *format, uint32_t 
     XR_DCHECK(written > 0 && written < 32, "a ladder label fits its reserved bytes");
     *at += (size_t)written;
 }
-/* Blocks are emitted in ID order, which the home and location cursors
- * follow, and each block's text is self-contained: a label, its statements
- * and its terminator. Rearranging the finished texts changes only their
- * position. MARKS holds, for a landing in LANDING_MARK, where each of its
- * instructions starts; its tail is laid on the function's release ladder. */
-static void c_block_reorder(LirC *c, const uint32_t *order, const size_t *starts, const size_t *marks,
-    const uint32_t *landing_mark, uint32_t mark_count) {
-    uint32_t n = c->view.block_count;
-    size_t total = starts[n] - starts[0];
-    if (!total) return;
-    uint32_t landings = 0;
-    for (uint32_t b = 0; b < n; ++b) landings += landing_mark[b] != UINT32_MAX;
-    void *rung_storage = NULL, *path_storage = NULL, *storage = NULL;
-    size_t reserve = (size_t)(landings + mark_count) * 32u;
-    if ((landings && (!c_resource(c, xr_compile_resources_calloc(c->request->resources, (size_t)mark_count + 1,
-            sizeof(LirCRung), &rung_storage)) ||
-        !c_resource(c, xr_compile_resources_calloc(c->request->resources, (size_t)n * 2u + mark_count + 1,
-            sizeof(uint32_t), &path_storage)))) ||
-        !c_resource(c, xr_compile_resources_alloc(c->request->resources, total + reserve + 1, &storage))) {
-        xr_compile_resources_free(rung_storage); xr_compile_resources_free(path_storage);
-        xr_compile_resources_free(storage);
-        return;
-    }
-    LirCRung *rungs = rung_storage;
-    uint32_t *jump = path_storage, *inline_count = jump ? jump + n : NULL, *path = jump ? jump + 2u * n : NULL;
-    uint32_t rung_count = 1;
-    /* The first pass lays every landing's tail on the ladder, in output
-     * order, and decides where each landing jumps. */
-    for (uint32_t k = 0; landings && k < n; ++k) {
-        uint32_t b = order[k], first = landing_mark[b];
-        if (first == UINT32_MAX) continue;
-        uint32_t count = c_ladder_count(c, b);
-        uint32_t node = 0;
-        for (uint32_t i = count; i-- > 0;)
-            path[i] = node = c_ladder_rung(c, rungs, &rung_count, node, marks[first + i],
-                marks[first + i + 1] - marks[first + i]);
-        uint32_t i = 0;
-        while (i < count && !rungs[path[i]].emitted) rungs[path[i++]].emitted = true;
-        jump[b] = 0;
-        inline_count[b] = count;
-        if (i < count && rungs[path[i]].tail >= C_LADDER_MIN_TAIL) {
-            jump[b] = path[i];
-            inline_count[b] = i;
-            rungs[path[i]].referenced = true;
-        }
-    }
-    char *copy = storage;
-    size_t at = 0;
-    for (uint32_t k = 0; k < n; ++k) {
-        uint32_t b = order[k], first = landing_mark[b];
-        if (first == UINT32_MAX) {
-            c_ladder_copy(copy, &at, c->text + starts[b], starts[b + 1] - starts[b]);
-            continue;
-        }
-        c_ladder_copy(copy, &at, c->text + starts[b], marks[first] - starts[b]);
-        uint32_t count = c_ladder_count(c, b);
-        uint32_t node = 0;
-        for (uint32_t i = count; i-- > 0;)
-            path[i] = node = c_ladder_rung(c, rungs, &rung_count, node, marks[first + i],
-                marks[first + i + 1] - marks[first + i]);
-        for (uint32_t i = 0; i < inline_count[b]; ++i) {
-            LirCRung *rung = &rungs[path[i]];
-            if (!rung->placed && rung->referenced) c_ladder_label(copy, &at, "xrl_rung%" PRIu32 ": ;\n", path[i]);
-            rung->placed = true;
-            c_ladder_copy(copy, &at, c->text + rung->at, rung->length);
-        }
-        if (jump[b]) c_ladder_label(copy, &at, "    goto xrl_rung%" PRIu32 ";\n", jump[b]);
-    }
-    XR_DCHECK(at <= total + reserve, "the layout places every block once within its reserve");
-    xr_compile_resources_free(rung_storage); xr_compile_resources_free(path_storage);
-    c->length = starts[0];
-    c->text[c->length] = '\0';
-    c_bytes(c, copy, at);
-    xr_compile_resources_free(copy);
-}
+#include "xlir_c_layout.inc.c"
 static void c_locations(LirC *c) {
     if (!c->runtime)
         return;
@@ -1839,11 +1721,6 @@ static void c_dead_return(LirC *c) {
     else c_format(c, "    { %s xrl_zero; memset(&xrl_zero, 0, sizeof(xrl_zero)); return xrl_zero; }\n",
         c_type(c, c->view.result));
 }
-static bool c_literal_value(LirC *c, uint32_t id) {
-    const XrLirFunctionData *function = &c->request->module->functions[c->function.id - 1];
-    const XrLirInstructionView *definition = xr_lir_internal_value_definition(function, id);
-    return definition && definition->op == XR_LIR_LITERAL_ADDR;
-}
 /* A Map index that repeats unchanged across its loop keeps its first result
  * until an edge enters the loop again. */
 /* A cached literal whose only uses are the suffix of held appends, the key
@@ -1946,7 +1823,7 @@ static void c_declarations(LirC *c) {
             if (c_aliased(c, id) || c_fused(c, id) || c_values_declare(c, id)) continue;
             bool module_array = c->homes && c->homes->values[id].module_array_slot;
             c_format(c, "    %s v%" PRIu32 "%s;\n",
-                c_literal_value(c, id) ? "const void *" : c_type(c, c_value_type(c, id)), id,
+                c_type(c, c_value_type(c, id)), id,
                 module_array ? " = NULL" : "");
             c_format(c, "    (void)&v%" PRIu32 ";\n", id);
         }
@@ -3289,9 +3166,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     switch (v->op) {
-        case XR_LIR_LITERAL_ADDR:
-            c_format(c, "    v%" PRIu32 " = xrl_literal%" PRIu64 ";\n", v->result, v->bits);
-            break;
         case XR_LIR_CONST:
             if (v->type == XR_LIR_RUNE)
                 c_format(c, "    v%" PRIu32 " = UINT64_C(%" PRIu64 ");\n", v->result, v->bits);
@@ -3373,7 +3247,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             const bool math_lerp = callee.kind == XR_LIR_FUNCTION_EXTERNAL &&
                 callee.extern_kind == XR_LIR_EXTERN_STDLIB_MATH_LERP;
             const bool runtime = callee.kind == XR_LIR_FUNCTION_EXTERNAL && !math_lerp;
-            const bool string_output = runtime && callee.extern_kind == XR_LIR_EXTERN_PRINT_STRING;
             const bool package = callee.kind == XR_LIR_FUNCTION_EXTERNAL &&
                 callee.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64;
             /* Only a caller holding the context calls the status signature;
@@ -3398,7 +3271,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             for (uint32_t a = 0; a < v->operand_count && c->status == XR_LIR_C_OK; ++a) {
                 if (a)
                     c_text(c, ", ");
-                if (string_output && a == 1) c_text(c, "(size_t)");
                 if (callee.extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION && a == 1)
                     c_text(c, "(const XrtStringBacking *)");
                 c_consumed_argument(c, &callee, v, a);

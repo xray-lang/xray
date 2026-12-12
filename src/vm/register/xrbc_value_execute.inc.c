@@ -1291,6 +1291,30 @@ static XrtManagedStatus rbc_value_factory(const XrRbcModule *module, XrRbcStack 
     }
     return rbc_value_store_owner(activation,home->first_owner,status,made);
 }
+/* A PRINT line with a String operand: Strings lend their bytes from their
+ * homes, scalars are formatted from their registers or spill slots. */
+static XrtManagedStatus rbc_value_print(XrRbcStack *stack, RbcValueActivation *activation,
+    XrRbcValueAccess access, uint32_t source) {
+    const uint32_t *line = activation->code->arguments + access.first;
+    RbcPrintLine print;
+    if (!rbc_print_open(&print, access.count)) return XRT_MANAGED_OOM;
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    for (uint32_t p = 0; status == XRT_MANAGED_OK && p < access.count; ++p) {
+        uint32_t kind = line[access.count + p];
+        if (kind == XR_RBC_PRINT_STRING) {
+            const XrtStringBacking *string = NULL;
+            status = rbc_value_string_borrow(activation, line[p], &string);
+            if (status == XRT_MANAGED_OK) print.pieces[p] = (XrtPrintPiece){string->bytes, string->length};
+        } else {
+            const XrRbcRegister *input = rbc_value_register(stack, activation, line[p]);
+            if (!input) status = XRT_MANAGED_ARGUMENT;
+            else print.pieces[p] = rbc_print_scalar(print.text[p], kind, input->bits, source);
+        }
+    }
+    if (status == XRT_MANAGED_OK) rbc_print_close(&print, access.count, source);
+    else if (print.pieces != print.inline_pieces) xr_free(print.pieces);
+    return status;
+}
 static XrtManagedStatus rbc_value_string_append(RbcValueActivation *activation,
     XrRbcValueAccess access,uint32_t source) {
     const XrtBackingTypes *types=NULL;
@@ -4068,14 +4092,14 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
-    case XR_RBC_VALUE_STRING_PRINT:
+    case XR_RBC_VALUE_PRINT:
+        status=rbc_value_print(stack,activation,access,source);
+        break;
     case XR_RBC_VALUE_STRING_LENGTH:
     case XR_RBC_VALUE_STRING_BYTE_LENGTH: {
         const XrtStringBacking *string=NULL;
         status=rbc_value_string_borrow(activation,access.source,&string);
-        if (status==XRT_MANAGED_OK && access.operation==XR_RBC_VALUE_STRING_PRINT)
-            xrt_print_string(string->bytes,string->length,source);
-        else if (status==XRT_MANAGED_OK) {
+        if (status==XRT_MANAGED_OK) {
             XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
             size_t length = access.operation == XR_RBC_VALUE_STRING_BYTE_LENGTH ? string->length : string->runes;
             if (!output) status=XRT_MANAGED_ARGUMENT;

@@ -52,7 +52,6 @@ static inline bool xr_rbc_module_tracks_live_values(const XrRbcModule *module) {
 }
 static inline XrRbcNativeShape xr_rbc_native_shape(XrRbcNativeKind kind) {
     static const XrRbcNativeShape shapes[XR_RBC_NATIVE_COUNT] = {
-        [XR_RBC_NATIVE_PRINT_I64] = {.window_inputs = 2},
         [XR_RBC_NATIVE_CLOCK_REALTIME] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_CLOCK_CPU] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_CLOCK_MONOTONIC] = {.window_inputs = 1, .writes_result = true},

@@ -24,8 +24,8 @@ export fn next()->i64 {
 export fn current()->i64 {
     const n = record.n
     if(values[0]!=n){return 99;};
-    if(pair.0!=n){return 99;};
-    if(pair.1!=record.text){return 99;};
+    if(pair[0]!=n){return 99;};
+    if(pair[1]!=record.text){return 99;};
     if(n==0){if(optional!=null){return 99;};}else{if((optional ?? -1)!=n){return 99;};};
     if(callback(40)!=41){return 99;};
     if(object.n!=n){return 99;};

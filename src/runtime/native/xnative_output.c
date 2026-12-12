@@ -5,7 +5,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_output.c - Shared integer output and standalone failure diagnostics
+ * xnative_output.c - Shared line output and standalone failure diagnostics
  *
  * KEY CONCEPT:
  *   Successful output needs no execution lookup. Failure is handed to the
@@ -14,7 +14,10 @@
 #include "xnative_execution.h"
 #include "base/xchecks.h"
 #include "shared/xr_value_format_core.h"
+#include "shared/xr_float_to_decimal.h"
+#include "shared/xr_text_kernel.h"
 #include "shared/xerror_codes.h"
+#include "xray_native_values.h"
 #include "os/os_thread.h"
 #include <stdlib.h>
 #include <string.h>
@@ -143,44 +146,84 @@ XR_FUNC XR_NORET void xrt_output_exit(const XrtSourceMap *map, XrtIoResult failu
     _Exit(74);
 }
 
-/* Tasks on different threads print whole records: a text and its newline are
- * never split by another record. */
+/* Tasks on different threads print whole lines: no other line lands between
+ * a line's pieces, separators and newline. */
 static xr_mutex_t print_lock = XR_MUTEX_INITIALIZER;
 
-static void print_record(XrtExec *exec, const char *bytes, size_t length, bool append_newline, uint32_t source_id) {
+/* A line shorter than PRINT_SHORT_LINE bytes is joined on the stack; a longer
+ * one is gathered, PRINT_BATCH pieces per write. */
+enum { PRINT_BATCH = 32, PRINT_SHORT_LINE = 256 };
+
+/* Joins a short line into `line`; returns its length, or 0 if it is long. */
+static size_t print_short_line(char *line, const XrtPrintPiece *pieces, uint32_t count) {
+    size_t length = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (pieces[i].length >= PRINT_SHORT_LINE - length) return 0;
+        if (pieces[i].length) memcpy(line + length, pieces[i].bytes, pieces[i].length);
+        length += pieces[i].length;
+        line[length++] = i + 1 == count ? '\n' : ' ';
+    }
+    if (!count) line[length++] = '\n';
+    return length;
+}
+
+XRAY_API void xrt_print_line(const XrtPrintPiece *pieces, uint32_t count, uint32_t source_location_id) {
+    XR_CHECK(pieces || !count, "a printed line names its pieces");
+    for (uint32_t i = 0; i < count; ++i)
+        XR_CHECK(pieces[i].bytes || !pieces[i].length, "a nonempty print piece has bytes");
     XrtStdoutBinding binding = stdout_binding;
     if (binding.guard) binding.guard(binding.context, true);
     xr_mutex_lock(&print_lock);
     /* Flush preceding CRT output before bypassing newline translation. */
     XrtIoResult result = xrt_io_flush_stdout();
     XrtOutputOperation operation = XRT_OUTPUT_FLUSH;
-    if (!result.failed) {
+    char line[PRINT_SHORT_LINE];
+    size_t short_length = result.failed ? 0 : print_short_line(line, pieces, count);
+    if (short_length) {
+        /* One plain write is cheaper in the kernel than a gathered one. */
         operation = XRT_OUTPUT_WRITE;
-        result = xrt_io_write(1, bytes, length);
-        if (!result.failed && append_newline) result = xrt_io_write(1, "\n", 1);
+        result = xrt_io_write(1, line, short_length);
+    } else if (!result.failed) {
+        /* A long line has at least one piece. */
+        operation = XRT_OUTPUT_WRITE;
+        XrtIoSpan spans[2 * PRINT_BATCH];
+        for (uint32_t at = 0; !result.failed && at < count;) {
+            uint32_t batch = count - at < PRINT_BATCH ? count - at : PRINT_BATCH;
+            for (uint32_t i = 0; i < batch; ++i) {
+                spans[2 * i] = (XrtIoSpan){pieces[at + i].bytes, pieces[at + i].length};
+                spans[2 * i + 1] = (XrtIoSpan){at + i + 1 == count ? "\n" : " ", 1};
+            }
+            at += batch;
+            result = xrt_io_write_spans(1, spans, 2 * (size_t)batch);
+        }
     }
     xr_mutex_unlock(&print_lock);
     if (binding.guard) binding.guard(binding.context, false);
-    if (result.failed) (void)xrt_fail_output(exec, result, operation, source_id);
+    /* An output failure is fatal; outside a process the program owns it
+     * ends the execution. */
+    if (result.failed) {
+        XrtExec *exec = xrt_exec_current();
+        (void)xrt_fail_output(exec, result, operation, source_location_id);
+        xrt_exec_bridge(exec);
+    }
 }
 
-XRAY_API void xrt_print_i64(int64_t value, uint32_t source_location_id) {
-    char bytes[22];
+XRAY_API size_t xrt_print_text_i64(char *out, int64_t value) {
+    _Static_assert(XR_TEXT_I64_DISPLAY_MAX <= XRT_PRINT_TEXT_MAX, "i64 text fits a print buffer");
+    return xr_text_display_i64(value, (uint8_t *)out);
+}
+
+XRAY_API size_t xrt_print_text_f64(char *out, uint64_t bits) {
     size_t length = 0;
-    uint64_t magnitude = (uint64_t)value;
-    if (value < 0) { bytes[length++] = '-'; magnitude = UINT64_C(0) - magnitude; }
-    length += unsigned_decimal(bytes + length, magnitude);
-    bytes[length++] = '\n';
-    XrtExec *exec = xrt_exec_current();
-    print_record(exec, bytes, length, false, source_location_id);
-    xrt_exec_bridge(exec);
+    XR_CHECK(xr_float_to_decimal(64, bits, out, XRT_PRINT_TEXT_MAX, &length), "every binary64 pattern has canonical text");
+    return length;
 }
 
-XRAY_API void xrt_print_string(const char *bytes, size_t byte_length, uint32_t source_location_id) {
-    XR_CHECK(bytes || !byte_length, "String output requires bytes for a nonempty span");
-    XrtExec *exec = xrt_exec_current();
-    print_record(exec, bytes, byte_length, true, source_location_id);
-    xrt_exec_bridge(exec);
+XRAY_API size_t xrt_print_text_rune(char *out, uint64_t rune, uint32_t source_location_id) {
+    _Static_assert(XR_TEXT_RUNE_UTF8_MAX <= XRT_PRINT_TEXT_MAX, "rune text fits a print buffer");
+    size_t length = rune <= UINT32_MAX ? xr_text_encode_rune((uint32_t)rune, (uint8_t *)out) : 0;
+    if (!length) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_location_id);
+    return length;
 }
 
 XR_FUNC XR_NORET void xrt_clock_exit(const XrtSourceMap *map, XrtHostClockFailure failure) {

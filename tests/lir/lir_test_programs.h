@@ -83,38 +83,35 @@ static XrLirValue test_call(XrLirModule *m, XrLirBlock block, XrLirFunction call
     OK(xr_lir_emit_value(m, block, &instruction, &result));
     return result;
 }
-static XrLirFunction test_print_declaration(XrLirModule *m) {
-    XrLirType type = XR_LIR_I64;
-    XrLirFunctionSpec spec = {.name = "xrt_print_i64",
-                              .name_length = 13,
-                              .parameters = &type,
-                              .parameter_count = 1,
-                              .result = XR_LIR_UNIT,
+static inline XrLirFunction test_clock_declaration(XrLirModule *m) {
+    XrLirFunctionSpec spec = {.name = "xrt_clock_monotonic_nanos",
+                              .name_length = sizeof("xrt_clock_monotonic_nanos") - 1,
+                              .result = XR_LIR_I64,
                               .kind = XR_LIR_FUNCTION_EXTERNAL,
-                              .extern_kind = XR_LIR_EXTERN_PRINT_I64};
+                              .extern_kind = XR_LIR_EXTERN_CLOCK_MONOTONIC};
     XrLirFunction result = {0};
     OK(xr_lir_declare_function(m, &spec, &result));
     return result;
 }
-static void test_main(XrLirModule *m, XrLirFunction print, XrLirFunction callee, uint64_t input) {
+static void test_print(XrLirModule *m, XrLirBlock block, XrLirValue value) {
+    XrLirInstruction instruction = {.op = XR_LIR_PRINT,
+                                    .type = XR_LIR_UNIT,
+                                    .operands = &value,
+                                    .operand_count = 1};
+    OK(xr_lir_emit_effect(m, block, &instruction));
+}
+static void test_main(XrLirModule *m, XrLirFunction callee, uint64_t input) {
     XrLirFunction main = test_function(m, "main", NULL, 0, XR_LIR_UNIT);
     XrLirBlock entry = test_block(m, main, NULL, 0);
     OK(xr_lir_set_entry(m, main, entry));
     XrLirValue value = test_constant(m, entry, XR_LIR_I64, input);
-    XrLirValue result = test_call(m, entry, callee, value);
-    XrLirInstruction instruction = {.op = XR_LIR_CALL,
-                                    .type = XR_LIR_UNIT,
-                                    .callee = print,
-                                    .operands = &result,
-                                    .operand_count = 1};
-    OK(xr_lir_emit_effect(m, entry, &instruction));
+    test_print(m, entry, test_call(m, entry, callee, value));
     test_return(m, entry, (XrLirValue) {0});
 }
 
 static XrLirModule *test_fib(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
-    XrLirFunction print = test_print_declaration(m);
     XrLirType type = XR_LIR_I64;
     XrLirFunction fib = test_function(m, "fib", &type, 1, type);
     XrLirValue n = {0};
@@ -139,7 +136,7 @@ static XrLirModule *test_fib(void) {
     XrLirValue b = test_call(m, recur, fib, earlier);
     XrLirValue result = test_binary(m, recur, XR_LIR_ADD, a, b, XR_LIR_PREDICATE_NONE);
     test_return(m, recur, result);
-    test_main(m, print, fib, 32);
+    test_main(m, fib, 32);
     OK(xr_lir_module_finish(m, NULL));
     return m;
 }
@@ -147,7 +144,6 @@ static XrLirModule *test_fib(void) {
 static XrLirModule *test_sum(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
-    XrLirFunction print = test_print_declaration(m);
     XrLirType type = XR_LIR_I64, pair[] = {XR_LIR_I64, XR_LIR_I64};
     XrLirFunction sum = test_function(m, "sum", &type, 1, type);
     XrLirValue n = {0}, i = {0}, total = {0}, answer = {0};
@@ -174,7 +170,7 @@ static XrLirModule *test_sum(void) {
     XrLirValue carried[] = {next_i, next_total};
     test_branch(m, body, loop, carried, 2);
     test_return(m, done, answer);
-    test_main(m, print, sum, UINT64_C(100000000));
+    test_main(m, sum, UINT64_C(100000000));
     OK(xr_lir_module_finish(m, NULL));
     return m;
 }

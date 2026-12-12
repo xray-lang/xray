@@ -61,6 +61,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | 解析器内建 |
+| `ContextKey<T>` | prelude |
 | `CoroLocal<T>` | 解析器内建 |
 | `EnumPayloadField<T>` | 解析器内建 |
 | `EnumPayloads<T>` | 解析器内建 |
@@ -92,7 +93,6 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | 解析器内建 |
-| `TaskLocal<T>` | prelude |
 | `Thread<T>` | prelude |
 
 **内置 enum**
@@ -330,7 +330,7 @@ var c: Array<string> = []         // 显式空数组
 
 #### 2.4.1.1 定长数组 `[T; N]`
 
-`[T; N]` 是定长布局数组类型，表示 `N` 个 `T` 元素。`N` 是类型的一部分，必须能在分析期求值为正的编译期整数表达式；当前支持整数字面量、`const` 整数标识符、括号、一元 `-`/`~`，以及整数算术/位运算。当前后端编码上限为 65535 个元素。
+`[T; N]` 是定长布局数组类型，表示 `N` 个 `T` 元素。`N` 是类型的一部分，必须能在分析期求值为正的编译期整数表达式；当前支持整数字面量、`const` 整数标识符、括号、一元 `-`/`~`，整数算术/位运算，以及显式 `comptime` 产生的封闭整数。当前后端编码上限为 65535 个元素。
 
 定长数组的语言合同允许 inline struct 字段、局部变量及递归组合的元素类型。
 
@@ -668,12 +668,13 @@ var single = (99,)                // 单元素元组：注意尾逗号
 // 类型注解
 var p: (i64, string) = (7, "ok")
 
-// 字段访问：.N（N 是编译期常量整数下标）
-var first = t.0                   // 1
-var mid   = t.1                   // 2
+// 字段下标从 0 开始，可以是编译期整数表达式
+var first = t[0]                   // 1
+const FIRST = 0
+var mid   = t[FIRST + 1]                   // 2
 var nest  = ((1, 2), (3, 4))
-var a     = nest.0.0              // 1
-var b     = nest.1.1              // 4
+var a     = nest[0][0]              // 1
+var b     = nest[1][1]              // 4
 
 // 函数返回与解构
 fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
@@ -688,8 +689,8 @@ var p2 = pair(1, "x")             // (i64, string)
 **注意事项**：
 
 - **单元素元组**必须用尾逗号 `(x,)`——不带逗号的 `(x)` 是分组括号（普通表达式）。
-- 字段访问 `t.N` 中 N **必须是字面量整数**；用变量或字符串访问是编译错误 `XR_ERR_ANALYZE_TUPLE_FIELD_NAME` / `_RANGE`。
-- 元组**不可变**：`t.0 = v` 是编译错误。修改必须重新构造。
+- `t[I]` 按从零开始的位置读取字段，结果类型就是该位置声明的类型。下标须为编译期可确定的整数，支持整数字面量、已知整数的 `const` 绑定及其整数运算。显式 `comptime` 得到的封闭整数也可用作下标，例如 `t[comptime chooseSlot()]` 或 `const i = comptime chooseSlot()` 后的 `t[i]`。泛型函数体中的字段编号须能在检查该函数定义时确定。负数、超出元组长度和运行时下标均为编译错误，同构元组也遵守此规则。
+- 元组**不可变**：`t[0] = v` 是编译错误。修改必须重新构造。
 
 **拥有与求值合同（2026-10-05 冻结，完整新 XIR 实施待完成）**：字段按源码从左到右各求值一次，类型保留有序字段向量；`()` 沿用 Unit，`(x,)` 与 `x` 不同。复制、保存参数、返回、字段投影取得符合字段合同的独立拥有式值，复制在 class/Atomic 同步身份边界停止；普通可复制元组不能因物理共享而允许修改字段。解构的 RHS 只求值一次，所有字段结果先准备，准备失败释放已取得的部分且不发布任何新绑定；准备完成后才发布整组绑定。调用参数和返回经过同一 Checked 类型/权限/布局与值准入，不能用无类型双返回或伪名义声明代替元组。
 
@@ -703,8 +704,8 @@ Sendable 按全部字段合取；本族不自动增加 Tuple 的 Equal 资格。
 ```xray
 fn main() {
     var pair = (1, "hello")
-    print(pair.0)   // 输出：1
-    print(pair.1)   // 输出：hello
+    print(pair[0])   // 输出：1
+    print(pair[1])   // 输出：hello
     var (a, b) = pair    // 解构
     print(a)        // 输出：1
     print(b)        // 输出：hello
@@ -902,7 +903,7 @@ Xray 默认只保留最小类型身份层：
 
 **N-1** 只有**简单绑定**可被收窄，且须以裸标识符书写：局部 `var` / `const` 绑定、函数参数，以及当前模块的顶层 `const`。顶层 `var` 不可收窄，因为任何被调用的函数都可能给它赋值。从其他模块导入的 `const` 不可收窄，需要时按 N-3 先提取局部绑定。
 
-**N-2** 以下位置**不可收窄**，即使对其做了空检查或 `is` 检查：字段访问 `p.f`、`this.f`、索引 `a[i]`、元组分量 `t.0`、调用结果 `f()`，以及任何其它非标识符表达式。对这些位置的检查只决定该检查表达式自身的类型，不影响后续对同一写法的访问。
+**N-2** 以下位置**不可收窄**，即使对其做了空检查或 `is` 检查：字段访问 `p.f`、`this.f`、索引 `a[i]`、元组分量 `t[0]`、调用结果 `f()`，以及任何其它非标识符表达式。对这些位置的检查只决定该检查表达式自身的类型，不影响后续对同一写法的访问。
 
 > 理由：只有简单绑定的全部写入点可被静态枚举；顶层 `const` 初始化之后没有写入点。字段与元素可经别名、其它协程或方法调用改变；收窄它们需要引入位置（place）等价与别名失效分析，其代价与不确定性超过收益。
 
@@ -1217,6 +1218,7 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | resolver built-in |
+| `ContextKey<T>` | prelude |
 | `CoroLocal<T>` | resolver built-in |
 | `EnumPayloadField<T>` | resolver built-in |
 | `EnumPayloads<T>` | resolver built-in |
@@ -1248,7 +1250,6 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | resolver built-in |
-| `TaskLocal<T>` | prelude |
 | `Thread<T>` | prelude |
 
 **Built-in enums**
@@ -1499,7 +1500,7 @@ This section defines the language contract, not implementation admission for eve
 
 #### 2.4.1.1 Fixed Arrays `[T; N]`
 
-`[T; N]` is a fixed-layout array type for `N` elements of type `T`. `N` is part of the type and must evaluate during analysis to a positive compile-time integer expression. The current expression subset includes integer literals, `const` integer identifiers, grouping, unary `-`/`~`, and integer arithmetic/bitwise operators. The current backend encoding limit is 65535 elements.
+`[T; N]` is a fixed-layout array type for `N` elements of type `T`. `N` is part of the type and must evaluate during analysis to a positive compile-time integer expression. The current expression subset includes integer literals, `const` integer identifiers, grouping, unary `-`/`~`, integer arithmetic/bitwise operators, and closed integers produced by explicit `comptime`. The current backend encoding limit is 65535 elements.
 
 The fixed-array language contract permits inline struct fields, local variables and recursively composed element types.
 
@@ -1837,12 +1838,13 @@ var single = (99,)                // single-element tuple: note trailing comma
 // Type annotation
 var p: (i64, string) = (7, "ok")
 
-// Field access: .N (N is a compile-time constant integer index)
-var first = t.0                   // 1
-var mid   = t.1                   // 2
+// Zero-based fields accept compile-time integer expressions
+var first = t[0]                   // 1
+const FIRST = 0
+var mid   = t[FIRST + 1]                   // 2
 var nest  = ((1, 2), (3, 4))
-var a     = nest.0.0              // 1
-var b     = nest.1.1              // 4
+var a     = nest[0][0]              // 1
+var b     = nest[1][1]              // 4
 
 // Function return and destructuring
 fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
@@ -1857,8 +1859,8 @@ var p2 = pair(1, "x")             // (i64, string)
 **Notes**:
 
 - A **single-element tuple** must use a trailing comma `(x,)` — `(x)` without a comma is a grouping parenthesis (a plain expression).
-- In field access `t.N`, N **must be an integer literal**; using a variable or string is the compile error `XR_ERR_ANALYZE_TUPLE_FIELD_NAME` / `_RANGE`.
-- Tuples are **immutable**: `t.0 = v` is a compile error. To modify, build a new tuple.
+- `t[I]` reads the zero-based field with its declared type. The index must be a compile-time integer and may use integer literals, known integer `const` bindings and integer arithmetic. A closed integer produced by explicit `comptime` also qualifies, either directly as `t[comptime chooseSlot()]` or by name as `const i = comptime chooseSlot()` followed by `t[i]`. A generic function body must determine the field index when its definition is checked. Negative, out-of-bounds and runtime indices are compile errors, including for homogeneous tuples.
+- Tuples are **immutable**: `t[0] = v` is a compile error. To modify, build a new tuple.
 
 **Ownership and evaluation contract (frozen 2026-10-05; complete new XIR implementation pending)**: evaluate fields once each, left to right, and preserve their ordered type vector. `()` remains Unit; `(x,)` differs from `x`. Copying, saving parameters, returning, and projecting a field obtain independently owned values according to each field's contract. Copying stops at class and Atomic synchronization identities. Physical sharing does not permit field mutation. Destructuring evaluates its RHS once and prepares every field result before publishing the complete set of bindings; preparation failure releases partial results and publishes no new binding. Arguments and returns use the same Checked type, permission, layout, and value admission; untyped multiple returns or fabricated nominal declarations do not represent tuples.
 
@@ -1872,8 +1874,8 @@ Sendable is the conjunction of all fields; this family does not automatically ex
 ```xray
 fn main() {
     var pair = (1, "hello")
-    print(pair.0)   // prints 1
-    print(pair.1)   // prints hello
+    print(pair[0])   // prints 1
+    print(pair[1])   // prints hello
     var (a, b) = pair    // destructuring
     print(a)        // prints 1
     print(b)        // prints hello
@@ -2087,7 +2089,7 @@ Rules `N-1` … `N-13` in this section are normative. Each has a conformance cas
 
 **N-1** Only **simple bindings** narrow, named by a bare identifier: local `var` / `const` bindings, parameters, and a top-level `const` of the current module. A top-level `var` never narrows, because any called function can assign it. A `const` imported from another module never narrows; extract a local binding (N-3) when one is needed.
 
-**N-2** The following positions **never narrow**, even after a null check or an `is` check: field access `p.f`, `this.f`, index `a[i]`, tuple component `t.0`, call results `f()`, and any other non-identifier expression. A check on such a position determines the type of the check expression itself only; it does not affect later accesses spelled the same way.
+**N-2** The following positions **never narrow**, even after a null check or an `is` check: field access `p.f`, `this.f`, index `a[i]`, tuple component `t[0]`, call results `f()`, and any other non-identifier expression. A check on such a position determines the type of the check expression itself only; it does not affect later accesses spelled the same way.
 
 > Rationale: only a simple binding has all of its write sites statically enumerable; a top-level `const` has none after its initialization. Fields and elements can change through an alias, another coroutine, or a method call; narrowing them would require place equivalence plus alias invalidation analysis, whose cost and uncertainty exceed the benefit.
 

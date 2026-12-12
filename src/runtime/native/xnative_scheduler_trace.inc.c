@@ -61,7 +61,7 @@ static XrtSchedulerTraceRow *scheduler_trace_row(XrtScheduler *s, XrtTaskHandle 
 static void scheduler_trace_submit(XrtScheduler *s, const XrtTask *task) {
     XrtSchedulerTraceRow *row = scheduler_trace_row(s, task->id);
     if (!row) return;
-    row->source = task->start.source_id;
+    row->source = task->source_id;
     row->scalar = task->isolated_scalar || task->parallel_atomic;
     row->submitted = xr_time_monotonic_ns();
 }

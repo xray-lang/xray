@@ -11,7 +11,7 @@ fn verify() {
     const nested = ("雪", (4, true), 1.25)
     print(JSON.kindOf(JSON.value(nested)))
     print(try! JSON.stringify(nested))
-    print(nested.0)
+    print(nested[0])
     print(try! JSON.stringify(Reading{rank: 7, source: ("红", false)}))
 
     var caught = false

@@ -170,9 +170,6 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_CLEANUP_CLASS_BOOL_CLEAR: return f->cleanup_owner != 0;
     case XR_LIR_ITERATOR_CLOSE:
         return lir_iterator_closer(m, (uint32_t)(f - m->functions) + 1) && lir_iterator_close_silent(m);
-    case XR_LIR_LITERAL_ADDR:
-        /* The ordinary verifier restricts this address to one direct print. */
-        return true;
     case XR_LIR_ICMP: {
         XrLirType compared = f->values[op->operands[0] - 1].type;
         return lir_cleanup_scalar(compared) || compared == XR_LIR_U8;
@@ -192,7 +189,7 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         /* Retaining or releasing a temporary string runs no guest code. */
         return true;
     case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_I64: case XR_LIR_STRING_F64:
-    case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_PRINT:
+    case XR_LIR_STRING_CONCAT: case XR_LIR_PRINT:
         /* Formatting, concatenation and output fail only through the host
          * failure policy, as allocation does; none reaches a guest panic. */
         return true;
@@ -232,12 +229,6 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_SUM_TAG: case XR_LIR_SUM_GET:
         /* An inline sum's tag or scalar field is read in place. */
         return lir_cleanup_scalar(op->type) && !xr_lir_boxed_type(m, f->values[op->operands[0] - 1].type);
-    case XR_LIR_CALL: {
-        const XrLirFunctionData *callee = &m->functions[op->callee - 1];
-        return callee->kind == XR_LIR_FUNCTION_EXTERNAL &&
-            (callee->extern_kind == XR_LIR_EXTERN_PRINT_I64 ||
-             callee->extern_kind == XR_LIR_EXTERN_PRINT_STRING);
-    }
     default:
         return false;
     }
@@ -787,8 +778,7 @@ static bool lir_directory_loop_exit(const XrLirModule *m, const XrLirFunctionDat
         remaining == frontier;
 }
 
-static const XrLirInstructionView *lir_allocation_cleanup_print(const XrLirModule *m,
-    const XrLirFunctionData *role) {
+static const XrLirInstructionView *lir_allocation_cleanup_print(const XrLirFunctionData *role) {
     if (!role->cleanup_owner || role->has_cleanups || role->error || role->result != XR_LIR_UNIT ||
         role->block_count != 1 || !role->blocks || role->parameter_count > 1 ||
         (role->parameter_count && (!role->parameters || !role->parameter_types))) return NULL;
@@ -796,11 +786,9 @@ static const XrLirInstructionView *lir_allocation_cleanup_print(const XrLirModul
     if (!body->instructions || body->instruction_count < 2 || body->instruction_count > 3) return NULL;
     const XrLirInstructionView *print = &body->instructions[body->instruction_count - 2].view;
     const XrLirInstructionView *ret = &body->instructions[body->instruction_count - 1].view;
-    if (ret->op != XR_LIR_RET || ret->operand_count || print->op != XR_LIR_CALL || !print->callee ||
-        print->callee > m->function_count || print->operand_count != 1 || !print->operands) return NULL;
-    const XrLirFunctionData *output = &m->functions[print->callee - 1];
-    if (output->kind != XR_LIR_FUNCTION_EXTERNAL || output->extern_kind != XR_LIR_EXTERN_PRINT_I64)
-        return NULL;
+    if (ret->op != XR_LIR_RET || ret->operand_count || print->op != XR_LIR_PRINT ||
+        print->operand_count != 1 || !print->operands || !print->operands[0] ||
+        print->operands[0] > role->value_count || role->values[print->operands[0] - 1].type != XR_LIR_I64) return NULL;
     return print;
 }
 
@@ -818,7 +806,7 @@ static bool lir_allocation_cleanup_chain(const XrLirModule *m, const XrLirFuncti
         if (!registration || (registration->capture_count && !registration->captures)) return false;
         const XrLirFunctionData *role = &m->functions[frontier - 1];
         if (registration->capture_count != role->parameter_count) return false;
-        const XrLirInstructionView *print = lir_allocation_cleanup_print(m, role);
+        const XrLirInstructionView *print = lir_allocation_cleanup_print(role);
         if (!print) return false;
         uint32_t input = registration->capture_count ? registration->captures[0] : 0;
         const XrLirBlockData *body = &role->blocks[0];
@@ -841,8 +829,7 @@ static bool lir_allocation_cleanup_chain(const XrLirModule *m, const XrLirFuncti
             print->operands[0] != role->parameters[0]) return false;
         if (!input || position >= block->instruction_count) return false;
         const XrLirInstructionView *copy = &block->instructions[position++].view;
-        if (copy->op != XR_LIR_CALL || copy->callee != print->callee ||
-            copy->operand_count != 1 || copy->operands[0] != input ||
+        if (copy->op != XR_LIR_PRINT || copy->operand_count != 1 || copy->operands[0] != input ||
             !lir_cleanup_same_source(&copy->source, &print->source)) return false;
         frontier = registration->frontier;
     }

@@ -99,8 +99,11 @@ def dynamic_keys(binary: str, root: Path) -> None:
     ]
     path = root / 'dynamic.xr'
     native = root / ('dynamic.exe' if os.name == 'nt' else 'dynamic')
-    # Check the syntactic rule independently of the String/I64 native family.
+    # Arithmetic in a constant initializer supplies a static duplicate key.
     path.write_text('const key=1+1\nconst value={key:1,2:2}\n', encoding='utf-8')
+    result = command([binary, 'check', str(path)], False)
+    assert b'E0325: duplicate key 2 in Map literal' in result.stderr, result
+    path.write_text('fn key()->i64{return 1+1}\nconst value={key():1,2:2}\n', encoding='utf-8')
     command([binary, 'check', str(path)])
     for source in cases:
         path.write_text(source, encoding='utf-8')

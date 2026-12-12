@@ -271,7 +271,7 @@ IdContinue ::= IdStart | '0'..'9'
 | `nosuspend` | 函数类型的无挂起承诺前缀 |
 | `override` | 类实例方法的显式覆写标记 |
 | `pinned` | extern 函数与函数类型的钉住线程前缀，以及 `go(pinned)` 选项（§10.2） |
-| `provide` | 语句开头绑定 `TaskLocal` 值的 `provide k = v { ... }`（§10.13） |
+| `provide` | 语句开头为 `ContextKey` 提供值的 `provide (k: v) { ... }`（§10.13） |
 <!-- /xr-source -->
 
 不在 lexer 关键字表中，由 parser 按位置识别。**可以**作为普通标识符使用：
@@ -886,7 +886,7 @@ Writing `unknown` in a type annotation is rejected by the parser; it is not a le
 | `nosuspend` | Non-suspending function type prefix |
 | `override` | Explicit override marker on an instance method |
 | `pinned` | pinned-thread prefix on extern functions and function types, and the `go(pinned)` option (§10.2) |
-| `provide` | `provide k = v { ... }` at the start of a statement binds `TaskLocal` values (§10.13) |
+| `provide` | `provide (k: v) { ... }` at the start of a statement provides `ContextKey` values (§10.13) |
 <!-- /xr-source -->
 
 These are not in the lexer keyword table; the parser recognizes them by position. They **may** be used as ordinary identifiers:

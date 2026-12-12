@@ -454,7 +454,7 @@ static void register_workspace_failure(void) {
     XrLirModule *m = test_fib();
     XrLirFunction root;
     XrLirFunctionView view;
-    OK(xr_lir_function_at(m, 1, &root));
+    OK(xr_lir_function_at(m, 0, &root));
     OK(xr_lir_function_view(m, root, &view));
     XrRbcCompileDiagnostic diagnostic = {0};
     RbcLirCompiler compiler = {.input = m, .function = root, .view = view,
@@ -497,26 +497,25 @@ static XrLirModule *cell_compiler_module(XrLirFunction *root) {
 
 static void literal_allocation_failures(void) {
     XrLirModule *m=NULL;OK(xr_lir_module_create(NULL,&m));
-    XrLirType flag=XR_LIR_I1,types[]={XR_LIR_PTR,XR_LIR_U64};
-    XrLirFunction root=test_function(m,"literal_allocations",&flag,1,XR_LIR_UNIT),print;
-    XrLirFunctionSpec spec={.name="xrt_print_string",.name_length=16,.parameters=types,
-        .parameter_count=2,.result=XR_LIR_UNIT,.kind=XR_LIR_FUNCTION_EXTERNAL,
-        .extern_kind=XR_LIR_EXTERN_PRINT_STRING};
-    OK(xr_lir_declare_function(m,&spec,&print));
+    XrLirType flag=XR_LIR_I1;
+    XrLirFunction root=test_function(m,"literal_allocations",&flag,1,XR_LIR_UNIT);
     XrLirBlock entry=test_block(m,root,NULL,0),output=test_block(m,root,NULL,0),done=test_block(m,root,NULL,0);
     OK(xr_lir_set_entry(m,root,entry));
     XrLirValue argument;OK(xr_lir_function_parameter(m,root,0,&argument));
     XrLirInstruction conditional={.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&argument,.operand_count=1,
         .edges={{output,NULL,0},{done,NULL,0}},.edge_count=2};
     OK(xr_lir_set_terminator(m,entry,&conditional));
-    XrLirValue length=test_constant(m,output,XR_LIR_U64,29);
     for(unsigned n=0;n<20;++n) {
         char bytes[29];memset(bytes,(int)('A'+n),sizeof(bytes));bytes[1]=0;
         XrLirLiteral literal={0};OK(xr_lir_add_literal(m,bytes,sizeof(bytes),&literal));
         memset(bytes,'!',sizeof(bytes));
-        XrLirValue args[2]={{0},length};OK(xr_lir_literal_address(m,output,literal,&args[0]));
-        XrLirInstruction call={.op=XR_LIR_CALL,.type=XR_LIR_UNIT,.callee=print,.operands=args,.operand_count=2};
-        OK(xr_lir_emit_effect(m,output,&call));
+        XrLirValue text={0};
+        XrLirInstruction make={.op=XR_LIR_STRING_LITERAL,.type=XR_LIR_STRING,.bits=literal.id};
+        OK(xr_lir_emit_value(m,output,&make,&text));
+        XrLirInstruction print={.op=XR_LIR_PRINT,.type=XR_LIR_UNIT,.operands=&text,.operand_count=1};
+        OK(xr_lir_emit_effect(m,output,&print));
+        XrLirInstruction drop={.op=XR_LIR_STRING_DROP,.type=XR_LIR_UNIT,.operands=&text,.operand_count=1};
+        OK(xr_lir_emit_effect(m,output,&drop));
     }
     test_branch(m,output,done,NULL,0);test_return(m,done,(XrLirValue){0});
     OK(xr_lir_module_finish(m,NULL));

@@ -437,8 +437,8 @@
       "en": "pinned-thread prefix on extern functions and function types, and the `go(pinned)` option (§10.2)"
     },
     "provide": {
-      "cn": "语句开头绑定 `TaskLocal` 值的 `provide k = v { ... }`（§10.13）",
-      "en": "`provide k = v { ... }` at the start of a statement binds `TaskLocal` values (§10.13)"
+      "cn": "语句开头为 `ContextKey` 提供值的 `provide (k: v) { ... }`（§10.13）",
+      "en": "`provide (k: v) { ... }` at the start of a statement provides `ContextKey` values (§10.13)"
     }
   }
 }

@@ -17,8 +17,12 @@ static bool source_binding(SourceContext *ctx, AstNode *node, bool top) {
         if(recursive&&!recursive_name)return false;
         ctx->recursive_initializer=recursive?decl->initializer:NULL;
         ctx->recursive_name=recursive_name;
+        uint32_t saved_constant = ctx->constant_initializer_owner;
+        ctx->constant_initializer_owner = decl->is_const && source_constant_tree(ctx, decl->initializer, 0) ?
+            ctx->function + 1 : 0;
         bool built=source_plan_expression(ctx,decl->initializer,
             (SourceExpectedType){decl->type_annotation!=NULL,annotation,false,false},&initial);
+        ctx->constant_initializer_owner = saved_constant;
         ctx->recursive_initializer=saved_initializer;ctx->recursive_name=saved_name;
         ctx->binding_site=saved_binding;
         if(!built)return false;
@@ -34,13 +38,17 @@ static bool source_binding(SourceContext *ctx, AstNode *node, bool top) {
     }
 
     XrXirConstantKey constant={0};
-    SourceLengthInteger integer = {0};
-    bool has_length_integer = false;
+    SourceConstantObject object = {0};
+    SourceStaticInteger integer = {0};
+    bool has_static_integer = false;
     if(decl->is_const && decl->initializer) {
-        XrXirConstantKey borrowed={0};
-        if(!source_collection_key(ctx,decl->initializer,initial,&borrowed) || !source_collection_key_copy(ctx,borrowed,&constant))return false;
+        if ((uint32_t)initial.type >= XR_XIR_CONSTRUCTED_TYPE_BASE)
+            object = source_constant_object(ctx, decl->initializer, initial.type);
+        /* Literal bytes and resolved aliases share the Source lifetime.
+         * Publishing a slot fact owns a separate copy at that boundary. */
+        if (!source_collection_key(ctx, decl->initializer, initial, &constant)) return false;
         if (!constant.kind && xr_xir_type_is_integer(initial.type))
-            has_length_integer = source_fold_length(ctx, decl->initializer, initial.type, &integer);
+            has_static_integer = source_fold_integer(ctx, decl->initializer, initial.type, &integer);
     }
     SourceName *symbol;
     bool initial_some = false;
@@ -48,8 +56,9 @@ static bool source_binding(SourceContext *ctx, AstNode *node, bool top) {
         symbol = find_name(ctx, ctx->names[ctx->module], decl->name);
         if (!symbol || symbol->kind != SOURCE_SLOT) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "binding declaration missing");
         symbol->constant_key=constant;
-        symbol->has_length_integer=has_length_integer;
-        symbol->length_integer=integer.value;
+        symbol->constant_object=object;
+        symbol->has_static_integer=has_static_integer;
+        symbol->static_integer=integer.value;
         symbol->inferred=!decl->type_annotation;symbol->annotation=annotation;symbol->has_annotation=decl->type_annotation!=NULL;
         if (symbol->inferred && !source_root_join_record(ctx,&initial)) return false;
         if (!source_binding_prepare(ctx, symbol, &initial)) return false;
@@ -70,8 +79,8 @@ static bool source_binding(SourceContext *ctx, AstNode *node, bool top) {
     *symbol=(SourceName){.node=node,.kind=logical_type==XR_XIR_UNIT&&decl->is_const?SOURCE_UNIT_LOCAL:SOURCE_LOCAL,
         /* owned: This AST loan ends with Source construction; HIR/history copy the name. */
         .name=decl->name,.type=logical_type,.module=ctx->module,.mutable=!decl->is_const,.inferred=!decl->type_annotation,
-        .declared_const=decl->is_const,.annotation=annotation,.has_annotation=decl->type_annotation!=NULL,.constant_key=constant,
-        .has_length_integer=has_length_integer,.length_integer=integer.value};
+        .constant_object=object,.initializer_locals=ctx->locals,.declared_const=decl->is_const,.annotation=annotation,.has_annotation=decl->type_annotation!=NULL,.constant_key=constant,
+        .has_static_integer=has_static_integer,.static_integer=integer.value};
     bool direct_borrowed=false;
     if(!decl->is_const&&!source_local_borrowed_storage(ctx,symbol,&direct_borrowed))return false;
     symbol->direct_borrowed=direct_borrowed;

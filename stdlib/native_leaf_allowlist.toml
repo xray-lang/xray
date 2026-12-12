@@ -1234,10 +1234,10 @@ deletion_trigger = "rewriting it would fork a shared definition: several hundred
 # runtime -- reclamation-domain introspection
 # ============================================================================
 #
-# None of these crosses a host ABI. They read counters the runtime maintains,
-# and their AOT bindings are `xr_aot_runtime_*` in `src/coro/xaot_runtime.c`
-# rather than an `xrt_*` helper: the code generator special-cases them by name
-# instead of routing them through the AOT method table.
+# None of these crosses a host ABI. They read counters the native runtime
+# maintains: LIR lowers each one to a host external, generated C calls the
+# `xrt_runtime_*` reader directly and the register VM dispatches to the same
+# reader, so both backends answer from one implementation.
 
 [[leaf]]
 module = "runtime"
@@ -1246,7 +1246,7 @@ class = "runtime_leaf"
 abi = "none; reads a live-byte counter"
 ownership = "none"
 effect = "nothrow"
-provider = "the reclamation domain. The VM reads the TLS-active execution allocation context's local_heap->totalbytes; AOT (src/coro/xaot_runtime.c xr_aot_runtime_live_bytes) prefers the execution arena's live_bytes and falls back to its coroutine-heap counter when the arena is absent"
+provider = "src/runtime/native/xnative_values.c xrt_runtime_live_bytes. It reads the live-value counters of the current execution's billing owner, which both backends keep only for a program that references __liveBytes or __liveObjects"
 deletion_trigger = "when the reclamation domain's counters are readable from Xray source, which needs the runtime to expose the domain as a value rather than as ambient per-coroutine state"
 
 [[leaf]]
@@ -1256,7 +1256,7 @@ class = "runtime_leaf"
 abi = "none; reads a live-object counter"
 ownership = "none"
 effect = "nothrow"
-provider = "the reclamation domain. The VM reads heap->object_count; AOT (src/coro/xaot_runtime.c xr_aot_runtime_live_objects) prefers the execution arena's live_objects with the same fallback as __liveBytes"
+provider = "src/runtime/native/xnative_values.c xrt_runtime_live_objects. It reads the same billing-owner counters as __liveBytes"
 deletion_trigger = "when the reclamation domain's counters are readable from Xray source, which needs the runtime to expose the domain as a value rather than as ambient per-coroutine state"
 
 [[leaf]]
@@ -1266,7 +1266,7 @@ class = "runtime_leaf"
 abi = "none; reads a registered-finalizer counter"
 ownership = "none"
 effect = "nothrow"
-provider = "the reclamation domain. The VM reads heap->finalizer_count; AOT (src/coro/xaot_runtime.c xr_aot_runtime_finalizer_count) prefers the execution arena's finalizer_count with the same fallback as __liveBytes"
+provider = "src/runtime/native/xnative_values.c xrt_runtime_finalizer_count. It reads the finalization obligations of the current execution's billing owner and answers 0 before the first owned resource"
 deletion_trigger = "when the reclamation domain's counters are readable from Xray source, which needs the runtime to expose the domain as a value rather than as ambient per-coroutine state"
 
 [[leaf]]
@@ -1276,18 +1276,8 @@ class = "runtime_leaf"
 abi = "none; a relaxed atomic load of a process-wide counter"
 ownership = "none"
 effect = "nothrow"
-provider = "src/runtime/mem/xsystem_heap.c xr_sysheap_shared_live_bytes_total. Both backends call it: the AOT wrapper ignores its context argument and forwards to the same function"
-deletion_trigger = "when the system heap's shared-object counter is readable from Xray source; it is process-wide state with no coroutine-local form, so it needs a runtime surface of its own"
-
-[[leaf]]
-module = "runtime"
-symbol = "__staticAllocBytes"
-class = "runtime_leaf"
-abi = "none; a relaxed atomic load of a process-wide counter"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/mem/xsystem_heap.c xr_sysheap_static_alloc_bytes_total. Both backends call it; the AOT wrapper forwards directly"
-deletion_trigger = "when the module-static arena's counter is readable from Xray source; it is process-wide state with no coroutine-local form, so it needs a runtime surface of its own"
+provider = "src/runtime/native/xnative_values.c xrt_runtime_shared_bytes, which loads the process-wide counter that src/runtime/native/xnative_managed.c keeps for channels, atomic cells and once gates"
+deletion_trigger = "when the shared synchronization counter is readable from Xray source; it is process-wide state with no execution-local form, so it needs a runtime surface of its own"
 
 # ============================================================================
 # sys -- processes, pipes, signals and dynamic libraries

@@ -88,7 +88,7 @@ static uint64_t to_float(int64_t input){
     text += r'''
 static void on_exit(void){fputs("EXIT_CALLBACK",stderr);}
 static void failed(void *data){
- uint64_t *bits=(uint64_t *)data;xrt_print_string("before",6,0);
+ uint64_t *bits=(uint64_t *)data;const XrtPrintPiece before={"before",6};xrt_print_line(&before,1,0);
  (void)to_integer(*bits);fputs("AFTER_CONVERSION",stderr);
 }
 int main(int argc,char **argv){

@@ -61,7 +61,7 @@ fn run() {
     print(try! JSON.stringify(pair))
     print(try! forward(pair))
     print(try! write(box(pair)))
-    print(pair.0["z"])
+    print(pair[0]["z"])
     print(flags["z"])
 }
 
@@ -87,7 +87,7 @@ fn encodeNumbers() {
     print(tupleJSON)
     assertEqual(try! forward(packet), tupleJSON)
     assertEqual(try! write(box(packet)), tupleJSON)
-    assert(packet.0["zero"] == 0.0 && 1.0 / packet.0["zero"] < 0.0)
+    assert(packet[0]["zero"] == 0.0 && 1.0 / packet[0]["zero"] < 0.0)
     assertEqual(rates["zero"], 9.0)
 }
 

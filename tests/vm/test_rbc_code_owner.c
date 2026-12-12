@@ -185,14 +185,14 @@ static XrLirModule *fixture(unsigned kind, XrLirFunction *root) {
     if (!kind) {
         XrLirModule *module = NULL;
         OK(xr_lir_module_create(NULL, &module));
-        XrLirFunction print = test_print_declaration(module);
+        XrLirFunction clock = test_clock_declaration(module);
         *root = test_function(module, "native_leaf", NULL, 0, XR_LIR_I64);
         XrLirBlock block = test_block(module, *root, NULL, 0);
         OK(xr_lir_set_entry(module, *root, block));
-        XrLirValue value = test_constant(module, block, XR_LIR_I64, 7);
-        XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_UNIT, .callee=print,
-            .operands=&value, .operand_count=1};
-        OK(xr_lir_emit_effect(module, block, &call));
+        XrLirValue value = test_constant(module, block, XR_LIR_I64, 7), now = {0};
+        XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_I64, .callee=clock,
+            .source={"leaf.xr", 7, 1, 1, 1, 2}};
+        OK(xr_lir_emit_value(module, block, &call, &now));
         test_return(module, block, value);
         OK(xr_lir_module_finish(module, NULL));
         return module;

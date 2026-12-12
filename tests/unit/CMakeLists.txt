@@ -851,6 +851,8 @@ set_tests_properties(test_xtp_fuzz_evidence_runner PROPERTIES
 
 add_xray_unit_test(test_fs_atomic os/test_fs_atomic.c)
 add_xray_unit_test(test_lock os/test_lock.c)
+add_xray_unit_test(test_native_output_spans os/test_native_output_spans.c)
+set_tests_properties(test_native_output_spans PROPERTIES LABELS "native-runtime")
 # The CPU limit query lives with the production thread wrapper.
 if(WIN32)
     add_xray_unit_test(test_cpu_limit os/test_cpu_limit.c ${CMAKE_SOURCE_DIR}/src/os/win/thread_win.c)

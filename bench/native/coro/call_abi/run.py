@@ -10,6 +10,7 @@ import platform
 import shutil
 import statistics
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
@@ -108,6 +109,23 @@ def version(command):
     if not p.stdout.strip():
         raise RuntimeError(f"Missing tool version for {command}")
     return p.stdout.strip().splitlines()[0]
+
+
+def processor():
+    """The host processor's model name: one compiled kernel can differ by
+    a cycle per iteration between processor generations of one vendor."""
+    if sys.platform == "win32":
+        import winreg
+        key = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key) as handle:
+            return winreg.QueryValueEx(handle, "ProcessorNameString")[0].strip()
+    if sys.platform == "darwin":
+        return subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True,
+                              check=True, timeout=15).stdout.strip()
+    for line in Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("model name"):
+            return line.split(":", 1)[1].strip()
+    return platform.processor() or platform.machine()
 
 
 def padding_source(count, msvc):
@@ -211,7 +229,7 @@ def main():
         flags.append(("/D" if msvc else "-D") + "BENCH_WINDOWS")
     report = {
         "kind": "call-abi model", "mode": "quick" if args.quick else "baseline",
-        "host": platform.platform(), "machine": platform.machine(),
+        "host": platform.platform(), "machine": platform.machine(), "processor": processor(),
         "cc": cc, "cc_version": version([cc] if Path(cc).stem.lower() == "cl" else [cc, "--version"]),
         "go_version": version([go, "version"]), "flags": flags, "padding_bytes": OFFSETS,
         "rounds": 1 if args.quick else 5,

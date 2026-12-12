@@ -438,6 +438,7 @@ static bool lir_home_static_borrows(LirHomeCompiler *c, XrLirValueHome *values, 
                 }
                 if (!(uses[operand] & LITERAL)) continue;
                 if (v.op == XR_LIR_STRING_DROP) uses[operand] |= RELEASE;
+                else if (v.op == XR_LIR_PRINT) uses[operand] |= BORROW;
                 else if (a == 1 && (xr_lir_string_role(c->input, &v) == XR_LIR_STRING_OP_APPEND_OWNED ||
                     v.op == XR_LIR_STRING_HELD_APPEND || v.op == XR_LIR_ASSERT_CONDITION ||
                     lir_home_borrows_literal_key(c->input, &v)))

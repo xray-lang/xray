@@ -32,7 +32,7 @@ static const char source_comptime_output_text[]=
     "fn pair()->(i64,i64){return (21,21)}\n"
     "fn table_constant()->Array<i8>{return comptime table()}\n"
     "fn pair_constant()->(i64,i64){return comptime pair()}\n"
-    "export fn run()->i64{return comptime {const xs=table_constant();const p=pair_constant();xs[9] as i64+p.0+p.1-34}}\n";
+    "export fn run()->i64{return comptime {const xs=table_constant();const p=pair_constant();xs[9] as i64+p[0]+p[1]-34}}\n";
 static const char source_comptime_class_text[]=
     "class Box{items:Array<i64>;init(items:Array<i64>){this.items=items}}\n"
     "fn inc(x:ref i64){defer{x=x+2}}\n"
@@ -42,13 +42,13 @@ static const char source_comptime_dynamic_loan_text[]=
     "class Box{items:Array<(i64,i64)>;init(items:Array<(i64,i64)>){this.items=items}}\n"
     "fn add(xs:ref Array<(i64,i64)>){xs.push((1,1))}\n"
     "fn middle(xs:ref Array<(i64,i64)>){add(ref xs);xs[1]=(20,20);add(ref xs)}\n"
-    "fn answer()->i64{const b=Box([(0,0)]);middle(ref b.items);return b.items[1].0+b.items[1].1+b.items[2].0+b.items[2].1}\n"
+    "fn answer()->i64{const b=Box([(0,0)]);middle(ref b.items);return b.items[1][0]+b.items[1][1]+b.items[2][0]+b.items[2][1]}\n"
     "export fn run()->i64{return comptime answer()}\n";
 static const char source_comptime_inactive_loan_text[]=
     "class Box{items:Array<(i64,i64)>;next:Box?;init(items:Array<(i64,i64)>,next:Box?){this.items=items;this.next=next}}\n"
     "fn add(xs:ref Array<(i64,i64)>){xs.push((1,1))}\n"
     "fn middle(xs:ref Array<(i64,i64)>){add(ref xs);xs[1]=(20,20);add(ref xs)}\n"
-    "fn answer()->i64{const b=Box([(0,0)],null);middle(ref b.items);return b.items[1].0+b.items[1].1+b.items[2].0+b.items[2].1}\n"
+    "fn answer()->i64{const b=Box([(0,0)],null);middle(ref b.items);return b.items[1][0]+b.items[1][1]+b.items[2][0]+b.items[2][1]}\n"
     "export fn run()->i64{return comptime answer()}\n";
 static const char source_comptime_array_identity_text[]=
     "class Box{value:i64;init(value:i64){this.value=value}}\n"
@@ -108,7 +108,7 @@ static const char source_comptime_string_read_text[]=
     "export fn run()->i64 { return comptime answer() }\n";
 static const char source_comptime_tuple_text[]=
     "fn make()->(i8,string,()) { var p:(i8,string,())=(1,\"a\",()); p=(7,\"ab\",()); return p }\n"
-    "fn answer()->i64 { const t=make(); return t.0==7 && t.1==\"ab\" ? 42 : 0 }\n"
+    "fn answer()->i64 { const t=make(); return t[0]==7 && t[1]==\"ab\" ? 42 : 0 }\n"
     "export fn run()->i64 { comptime ((),()); comptime make(); return comptime answer() }\n";
 static const char source_comptime_float_text[]=
     "fn compute(x:f32)->f32 { return x/2.0 }\n"

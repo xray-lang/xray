@@ -148,7 +148,7 @@ static void test_readability(void) {
     xr_lir_module_destroy(copy);
     input = copy = NULL;
     OK(xr_lir_module_create(NULL, &input));
-    test_print_declaration(input);
+    test_clock_declaration(input);
     OK(xr_lir_module_finish(input, NULL));
     copy = copy_and_retire(input);
     CHECK(xr_lir_function_count(copy) == 1);
@@ -238,9 +238,9 @@ int main(int argc, char **argv) {
         test_invalid_graph();
         test_registry_and_bits();
         uint64_t n = 12;
-        CHECK(consume_vm(copy_and_retire(test_fib()), 1, &n, 1) == 144);
+        CHECK(consume_vm(copy_and_retire(test_fib()), 0, &n, 1) == 144);
         n = 100;
-        CHECK(consume_vm(copy_and_retire(test_sum()), 1, &n, 1) == 4950);
+        CHECK(consume_vm(copy_and_retire(test_sum()), 0, &n, 1) == 4950);
         CHECK(consume_vm(copy_and_retire(make_dominator(true)), 0, NULL, 0) == 42);
         CHECK(consume_vm(copy_and_retire(make_dominator(false)), 0, NULL, 0) == 43);
         CHECK(consume_vm(copy_and_retire(make_loop()), 0, NULL, 0) == 190);
@@ -253,7 +253,7 @@ int main(int argc, char **argv) {
     XrLirModule *module = fib ? test_fib() : unit ? make_unit() :
         !strcmp(argv[1], "loop") ? make_loop() : make_dominator(strcmp(argv[1], "false") != 0);
     module = copy_and_retire(module);
-    uint32_t ordinal = fib ? 2u : 0u;
+    uint32_t ordinal = fib ? 1u : 0u;
     if (argc == 2) {
         uint64_t bits = consume_vm(module, ordinal, NULL, 0);
         if (!fib) printf("%" PRIu64 "\n", bits);

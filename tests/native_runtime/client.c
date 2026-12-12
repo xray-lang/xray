@@ -89,18 +89,42 @@ static int start_idle_thread(void) {
 #endif
 }
 
+static void print_text(const char *bytes, size_t length, uint32_t id) {
+    XrtPrintPiece piece = {bytes, length};
+    xrt_print_line(&piece, 1, id);
+}
+
+static void print_i64(int64_t value, uint32_t id) {
+    char text[XRT_PRINT_TEXT_MAX];
+    XrtPrintPiece piece = {text, xrt_print_text_i64(text, value)};
+    xrt_print_line(&piece, 1, id);
+}
+
+/* Empty pieces, a piece larger than a pipe buffer and more pieces than one
+ * gathered write takes: the line still reads as its pieces joined by spaces. */
+enum { LONG_PIECE = 70000, SHORT_PIECES = 36 };
+static void print_pieces(void) {
+    static char long_piece[LONG_PIECE], digits[SHORT_PIECES][4];
+    XrtPrintPiece pieces[4 + SHORT_PIECES] = {{"", 0}, {"a", 1}, {NULL, 0}, {long_piece, LONG_PIECE}};
+    memset(long_piece, 'x', sizeof long_piece);
+    for (int n = 0; n < SHORT_PIECES; ++n)
+        pieces[4 + n] = (XrtPrintPiece){digits[n], (size_t)snprintf(digits[n], sizeof digits[n], "%d", n)};
+    xrt_print_line(pieces, 4 + SHORT_PIECES, 1);
+    xrt_print_line(NULL, 0, 0);
+}
+
 static int run_client(int argc, char **argv) {
     if (argc < 2) return 90;
     bool string_output = strncmp(argv[1], "string-", 7) == 0;
     const char *mode = string_output ? argv[1] + 7 : argv[1];
     if (string_output && strcmp(mode, "values") == 0) {
         const char bytes[] = "A\0\xe4\xb8\xad\r\nZ!";
-        xrt_print_string(bytes, sizeof bytes - 2, 1);
-        xrt_print_string(NULL, 0, 0);
+        print_text(bytes, sizeof bytes - 2, 1);
+        print_text(NULL, 0, 0);
         return 0;
     }
     if (string_output && strcmp(mode, "bad-span") == 0) {
-        xrt_print_string(NULL, 1, 1);
+        print_text(NULL, 1, 1);
         return 97;
     }
     if (strncmp(argv[1], "panic", 5) == 0) {
@@ -122,16 +146,20 @@ static int run_client(int argc, char **argv) {
         xrt_arithmetic_panic(code, id);
     }
     if (strcmp(argv[1], "values") == 0) {
-        xrt_print_i64(INT64_MIN, UINT32_MAX);
-        xrt_print_i64(0, 0);
-        xrt_print_i64(INT64_MAX, 1);
+        print_i64(INT64_MIN, UINT32_MAX);
+        print_i64(0, 0);
+        print_i64(INT64_MAX, 1);
+        return 0;
+    }
+    if (strcmp(argv[1], "pieces") == 0) {
+        print_pieces();
         return 0;
     }
     static char buffer[128];
     if (strcmp(mode, "prefix") == 0) {
         if (fputs("prefix:", stdout) < 0) return 96;
-        if (string_output) xrt_print_string("text", 4, 0);
-        else xrt_print_i64(12, 0);
+        if (string_output) print_text("text", 4, 0);
+        else print_i64(12, 0);
         return 0;
     }
     if (setvbuf(stdout, buffer, _IOFBF, sizeof buffer)) return 91;
@@ -153,8 +181,8 @@ static int run_client(int argc, char **argv) {
     uint32_t id = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 10) : 1;
     if (string_output) {
         bool empty = strcmp(mode, "empty-error") == 0 || strcmp(mode, "empty-pipe") == 0;
-        xrt_print_string(empty ? NULL : "text", empty ? 0 : 4, id);
-    } else xrt_print_i64(42, id);
+        print_text(empty ? NULL : "text", empty ? 0 : 4, id);
+    } else print_i64(42, id);
     fputs("AFTER_CALL\n", stderr);
     return 95;
 }

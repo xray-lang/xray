@@ -104,7 +104,7 @@ static void constructed_task_cases(void) {
         "fn main()->string { const task=go worker(); var first=await task; first[0][0]=\"changed\"; const second=await task; return second[0][0] }\n"
         "print(main())\n", "owned\n", 6, 0, false);
     expect_output("fn worker()->(i64,string) { Coro.yield(); return (42,\"owned\") }\n"
-        "fn main()->i64 { const task=go worker(); const first=await task; const second=await task; return second.0 }\n"
+        "fn main()->i64 { const task=go worker(); const first=await task; const second=await task; return second[0] }\n"
         "print(main())\n", "42\n", 3, 0, false);
     expect_output("fn leaf()->i64 { Coro.yield(); return 42 }\n"
         "fn worker()->Task<i64> { Coro.yield(); return go leaf() }\n"
