@@ -1286,6 +1286,7 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "xrt_native_iterator_rune_new((const struct XrtStringBacking *)");
         c_value(c, v->operands[0]);
         c_format(c, ", UINT32_C(%" PRIu32 ")));\n", site);
+        c_status_leave(c, "    ");
         return;
     case XR_LIR_GENERATOR_NEW: {
         const XrLirFunctionData *body = &c->request->module->functions[v->callee - 1];
@@ -1305,11 +1306,15 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, "}");
         } else c_text(c, "NULL");
         c_format(c, ", UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")));\n", v->operand_count, site);
+        c_status_leave(c, "    ");
         return;
     }
     case XR_LIR_GENERATOR_YIELD:
         ++c->task_pc;
         c_format(c, "    if (!frame) frame = xrt_native_generator_frame_allocate(sizeof(*frame), %" PRIu32 ");\n", site);
+        c_text(c, "    if (!frame) {\n");
+        c_leave_pending(c, "        ");
+        c_text(c, "    }\n");
         c_task_save(c, site);
         c_text(c, "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE, .value=");
         c_value(c, v->operands[0]);
@@ -1327,6 +1332,12 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
             c_value(c, v->operands[1]);
         }
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
+        /* A false has_next is the only answer that can carry a failure. */
+        if (v->op == XR_LIR_ITERATOR_HAS_NEXT) {
+            c_format(c, "    if (!v%" PRIu32 ") {\n", v->result);
+            c_status_leave(c, "        ");
+            c_text(c, "    }\n");
+        } else c_status_leave(c, "    ");
         return;
     default:
         c_format(c, "    xrt_native_iterator_%s_close(", lane);

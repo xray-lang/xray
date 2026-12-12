@@ -20,6 +20,7 @@
 #include "xray_native_runtime.h"
 #include "xray_native_task.h"
 #include "xnative_string_backing.h"
+#include "shared/xr_text_kernel.h"
 #include "xnative_string_backing_ops.h"
 #include "xnative_array_ops.h"
 #include "xnative_class_array.h"

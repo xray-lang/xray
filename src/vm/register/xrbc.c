@@ -2627,9 +2627,11 @@ static bool rbc_generator_resume(void *state, int64_t *element) {
             .shared_state=xrt_native_task_is_main() ? owner->task_state : xrt_module_worker_view(owner->task_state),
             .literals=xrt_native_values_literals(scheduler->values), .monitoring_parent=scheduler->values};
         XrRbcStatus prepared = rbc_prepare(&request, &generator->body);
-        if (prepared != XR_RBC_OK)
-            xrt_native_managed_failure(prepared == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT,
-                generator->source);
+        if (prepared != XR_RBC_OK) {
+            (void)xrt_fail_managed(xrt_exec_current(),
+                prepared == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, generator->source);
+            return false;
+        }
         /* The activation owns the capture until resume, failure or close retires it. */
         generator->body->task_arguments = captured;
         generator->captured = NULL;
@@ -2646,11 +2648,15 @@ static bool rbc_generator_resume(void *state, int64_t *element) {
         memcpy(element, &body->stack.generator_element, sizeof(*element));
         return true;
     }
+    /* The body's end leaves the first failure pending for the pull. */
     XrOsIoStatus retired = rbc_generator_retire(generator);
-    if (retired != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(retired), generator->source);
-    if (!ok) xrt_execution_rethrow_take(&failure);
-    if (status != XR_RBC_OK)
-        xrt_native_managed_failure(status == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT,
+    XrtExec *exec = xrt_exec_current();
+    if (retired != XR_OS_IO_OK) {
+        xrt_execution_failure_drop(&failure);
+        (void)xrt_fail_status(exec, xrt_host_io_failure(retired), generator->source);
+    } else if (!ok) (void)xrt_fail_rethrow_take(exec, &failure);
+    else if (status != XR_RBC_OK)
+        (void)xrt_fail_managed(exec, status == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT,
             generator->source);
     return false;
 }
@@ -2664,22 +2670,24 @@ static void rbc_generator_release(void *state) {
 }
 static const XrtIteratorProducer rbc_generator_producer = {rbc_generator_resume, rbc_generator_release};
 
-static void rbc_generator_construct(XrRbcStack *stack, RbcValueActivation *activation, XrRbcValueAccess access,
+static bool rbc_generator_construct(XrRbcStack *stack, RbcValueActivation *activation, XrRbcValueAccess access,
     uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
     if (!stack->task_owner || access.count > XRT_GENERATOR_ARGUMENTS)
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+        return xrt_fail_managed(exec, XRT_MANAGED_ARGUMENT, source) != XRT_STATUS_OK;
     const uint32_t *values = rbc_value_arguments(activation->code, access);
     bool typed = false;
     for (uint32_t p = 0; p < access.count; ++p)
         typed |= rbc_value_kind(stack->task_owner->module, activation->code, values[p]) == XRT_VALUE_STRING;
     RbcGenerator *generator = xrt_native_generator_frame_allocate(sizeof(*generator), source);
+    if (!generator) return true;
     *generator = (RbcGenerator){.owner=stack->task_owner, .function=access.index, .count=access.count, .source=source};
     if (typed) {
         if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
         XrtManagedStatus status = rbc_capture_arguments(stack, activation, access, source, &generator->captured);
         if (status != XRT_MANAGED_OK) {
             xrt_native_generator_frame_free(generator);
-            xrt_native_managed_failure(status, source);
+            return xrt_fail_managed(exec, status, source) != XRT_STATUS_OK;
         }
     } else {
         for (uint32_t p = 0; p < access.count; ++p)
@@ -2691,6 +2699,7 @@ static void rbc_generator_construct(XrRbcStack *stack, RbcValueActivation *activ
     XR_CHECK(home, "a generator Iterator lands in a frame home");
     bool rune = stack->task_owner->module->functions[access.index].generator_element == XRT_VALUE_RUNE;
     xrt_managed_home_store(home, xrt_native_iterator_producer_new(rune, &rbc_generator_producer, generator, source));
+    return exec->status != XRT_STATUS_OK;
 }
 
 /* The queue owns this capture until the first callback returns. A resumed
