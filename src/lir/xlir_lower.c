@@ -365,6 +365,11 @@ static bool lower_print_direct(XrXirType type) {
     return type == XR_XIR_I64 || type == XR_XIR_U8 || type == XR_XIR_F64 || type == XR_XIR_RUNE ||
         type == XR_XIR_BOOL || type == XR_XIR_STRING;
 }
+/* These scalar values have no direct text operation, but their entire
+ * mathematical range fits the existing signed decimal formatter. */
+static bool lower_widen_for_text(XrXirType type) {
+    return type == XR_XIR_I8 || type == XR_XIR_I16 || type == XR_XIR_I32 || type == XR_XIR_U16;
+}
 static XrLirOp lower_retain_operation(XrLirType type) {
     return type >= XR_LIR_TYPE_COUNT || xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) || xr_lir_iterator_handle(type) ? XR_LIR_VALUE_RETAIN : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_RETAIN :
         xr_lir_map_element(type) ? XR_LIR_MAP_RETAIN : type == XR_LIR_SET_I64 ? XR_LIR_SET_RETAIN : XR_LIR_STRING_RETAIN;
@@ -4051,7 +4056,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     if (op->op == XR_XIR_CELL_STRING_APPEND) {
         c->string_appends = true;
-        if (op->immediate) {
+        if (op->immediate && !lower_widen_for_text(xr_xir_operand_type(f, op->args[1]))) {
             XrLirType type = lower_type(c, xr_xir_operand_type(f, op->args[1]));
             if (type != XR_LIR_I64 && type != XR_LIR_F64 && !xr_lir_display_type(c->module, type))
                 return lower_unsupported(c, "String append scalar payload");
@@ -4078,6 +4083,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         c->displays = true;
     if (op->op == XR_XIR_TO_STRING &&
         !xr_lir_display_type(c->module, lower_type(c, xr_xir_operand_type(f, op->args[0]))) && xr_xir_operand_type(f, op->args[0]) != XR_XIR_I64 &&
+        !lower_widen_for_text(xr_xir_operand_type(f, op->args[0])) &&
         xr_xir_operand_type(f, op->args[0]) != XR_XIR_F64 &&
         xr_xir_operand_type(f, op->args[0]) != XR_XIR_RUNE &&
         xr_xir_operand_type(f, op->args[0]) != XR_XIR_STRING &&
@@ -4243,7 +4249,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         for (uint32_t a = 0; a < op->args[1]; ++a) {
             XrXirType type = xr_xir_operand_type(f, f->operands[op->args[0] + a]);
             if (!lower_receive_type(c, type)) return false;
-            if (lower_print_direct(type)) continue;
+            if (lower_print_direct(type) || lower_widen_for_text(type)) continue;
             if (!xr_lir_display_type(c->module, lower_type(c, type)))
                 return lower_unsupported(c, "print of a value without display text");
             c->displays = true;
@@ -5659,6 +5665,13 @@ static bool lower_nullable_instruction(LowerFunction *f, uint32_t b, uint32_t i)
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &invert, result));
 }
 
+static bool lower_text_integer(LowerFunction *f, uint32_t block, XrLirValue *value) {
+    Lower *c = f->owner;
+    XrLirValue input = *value;
+    XrLirInstruction cast = {.op=XR_LIR_INTCAST, .type=XR_LIR_I64,
+        .operands=&input, .operand_count=1, .source=lower_source(c)};
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &cast, value));
+}
 static bool lower_display(LowerFunction *f, uint32_t block, XrLirValue argument, XrLirValue *output) {
     Lower *c = f->owner;
     uint32_t intrinsic = 0;
@@ -6278,6 +6291,10 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             return lower_display(f, b, args[0], &f->values[result]);
         XrLirType output = lower_type(c, op->type);
         XrXirType physical_input = xr_xir_operand_type(f->source, op->args[0]);
+        if (op->op == XR_XIR_TO_STRING && lower_widen_for_text(physical_input)) {
+            if (!lower_text_integer(f, b, &args[0])) return false;
+            physical_input = XR_XIR_I64;
+        }
         bool ancestor_view = physical_input != op->type &&
             xr_xir_class_is_subtype(c->source->types, physical_input, op->type);
         XrLirInstruction owned = {.op = op->op == XR_XIR_COPY ?
@@ -6488,7 +6505,10 @@ static bool lower_print(LowerFunction *f, uint32_t b, const XrXirInstruction *op
     for (uint32_t a = 0; a < op->args[1] && good; ++a) {
         uint32_t value = f->source->operands[op->args[0] + a];
         good = lower_value(f, value, &operands[a]);
-        if (good && !lower_print_direct(xr_xir_operand_type(f->source, value))) {
+        if (!good) break;
+        XrXirType type = xr_xir_operand_type(f->source, value);
+        if (lower_widen_for_text(type)) good = lower_text_integer(f, b, &operands[a]);
+        else if (!lower_print_direct(type)) {
             XrLirValue text = {0};
             good = lower_display(f, b, operands[a], &text);
             operands[a] = text;

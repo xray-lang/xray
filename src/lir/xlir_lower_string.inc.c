@@ -87,7 +87,12 @@ static bool lower_string_append(LowerFunction *f, uint32_t b, uint32_t i, bool *
     XrLirValue arguments[2];
     if (!lower_value(f, op->args[1], &arguments[1])) return false;
     if (update == LOWER_STRING_KEEP && op->immediate) {
-        XrLirType type = lower_type(c, xr_xir_operand_type(f->source, op->args[1]));
+        XrXirType source = xr_xir_operand_type(f->source, op->args[1]);
+        XrLirType type = lower_type(c, source);
+        if (lower_widen_for_text(source)) {
+            if (!lower_text_integer(f, b, &arguments[1])) return false;
+            type = XR_LIR_I64;
+        }
         if (type == XR_LIR_I64 || type == XR_LIR_F64) {
             XrLirValue input = arguments[1];
             XrLirInstruction format = {.op=type == XR_LIR_I64 ? XR_LIR_STRING_I64 : XR_LIR_STRING_F64,

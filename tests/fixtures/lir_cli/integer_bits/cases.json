@@ -38,6 +38,11 @@
     "stdout": "true\ntrue\n",
     "stderr": ""
   },
+  "narrow_text": {
+    "exit": 0,
+    "stdout": "-128 -32768 -2147483648 65535 4294967295\na=-128,b=-32768,c=-2147483648,d=65535,e=4294967295\n-128 65535\nvalues -128 65535\n",
+    "stderr": ""
+  },
   "negative_narrow": {
     "exit": 0,
     "stdout": "true\ntrue\ntrue\ntrue\n42\n",
