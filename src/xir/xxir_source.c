@@ -261,6 +261,7 @@ typedef struct SourceFunction {
     SourceLexicalInstruction *lexical_instructions;
     bool lexical_unresolved;
     AstNode *node, *type_owner;
+    const AstNode *no_closure_writes; /* Exact body proved free of closure writes by N-11.4. */
     bool checked_library;
     const XrXirFunctionEffectContract *library_effect;
     XrGenericParam **type_parameters;

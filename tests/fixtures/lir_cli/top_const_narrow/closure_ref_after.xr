@@ -1,0 +1,10 @@
+fn clear(value: ref i64?) { value = null }
+fn read(a: i64?, b: i64?) -> i64 {
+    var x = b
+    if (a != null) { print(a + 1) }
+    if (x != null) { return x + 1 }
+    const write = fn() { clear(ref x) }
+    write()
+    return 0
+}
+print(read(1, 41))

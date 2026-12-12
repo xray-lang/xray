@@ -54,7 +54,7 @@ typedef struct SourceWriteScan {
     SourceContext *ctx;
     const char *name;
     uint32_t depth;
-    bool closure_only, inside_closure, found;
+    bool closure_only, inside_closure, found, may_write;
     bool local_storage; /* Conservative whole-region scan, including every dead branch. */
     AstNode *hidden_body;
 } SourceWriteScan;
@@ -95,6 +95,7 @@ static bool source_write_scan(AstNode *node, void *pointer) {
     case AST_ASSIGNMENT: written = node->as.assignment.name; break;
     case AST_DESTRUCTURE_ASSIGN: {
         bool writes=false;
+        if (counted) scan->may_write=true;
         if (counted && !source_tuple_assignment_writes(scan,node,&writes)) return false;
         if (writes) {scan->found=true;return true;}
         break;
@@ -106,6 +107,7 @@ static bool source_write_scan(AstNode *node, void *pointer) {
         CallExprNode *call = &node->as.call_expr;
         for (int a = 0; counted && a < call->arg_count; ++a) {
             if (!call->arg_accesses || call->arg_accesses[a]!=XR_CALL_ARG_REF) continue;
+            scan->may_write=true;
             AstNode *root=source_ref_root_syntax(scan->ctx,call->arguments[a]);
             if (scan->ctx->diagnostic.status!=XR_XIR_OK) return false;
             if (scan->local_storage && (!root || root->type!=AST_VARIABLE)) {scan->found=true;return true;}
@@ -118,6 +120,7 @@ static bool source_write_scan(AstNode *node, void *pointer) {
         const NewExprNode *call=&node->as.new_expr;
         for (int a=0;counted && !call->is_type_namespace && a<call->arg_count;++a) {
             if (!call->arg_accesses || call->arg_accesses[a]!=XR_CALL_ARG_REF) continue;
+            scan->may_write=true;
             AstNode *root=source_ref_root_syntax(scan->ctx,call->arguments[a]);
             if (scan->ctx->diagnostic.status!=XR_XIR_OK) return false;
             if (scan->local_storage && (!root || root->type!=AST_VARIABLE)) {scan->found=true;return true;}
@@ -128,7 +131,10 @@ static bool source_write_scan(AstNode *node, void *pointer) {
     }
     default: break;
     }
-    if (counted && written && source_text_same(scan->ctx, node, written, scan->name)) { scan->found = true; return true; }
+    if (counted && written) {
+        scan->may_write=true;
+        if (source_text_same(scan->ctx,node,written,scan->name)) {scan->found=true;return true;}
+    }
     bool inside = scan->inside_closure;AstNode *hidden=scan->hidden_body;
     if(scan->local_storage && (node->type==AST_FUNCTION_EXPR || node->type==AST_FUNCTION_DECL)) {
         const FunctionDeclNode *function=node->type==AST_FUNCTION_EXPR?&node->as.function_expr:&node->as.function_decl;
@@ -147,13 +153,6 @@ static bool source_write_scan(AstNode *node, void *pointer) {
     bool ok = xr_ast_for_each_child(node, source_write_scan, scan);
     --scan->depth; scan->inside_closure = inside;scan->hidden_body=hidden;
     return ok || source_fail(scan->ctx, node, XR_XIR_BAD_STRUCTURE, "unknown syntax in write scan");
-}
-static bool source_region_writes(SourceContext *ctx, AstNode *region, const char *name, bool closure_only, bool *writes) {
-    SourceWriteScan scan = {.ctx=ctx,.name=name,.closure_only=closure_only};
-    *writes = false;
-    if (!region) return true;
-    if (!source_write_scan(region, &scan)) return false;
-    *writes = scan.found; return true;
 }
 /* This is a physical storage choice for an actual mutable local, not a
  * language or callee promise. Possible writes/ref/captures conservatively
@@ -201,9 +200,17 @@ static bool source_narrowable(SourceContext *ctx, SourceName *symbol, bool *narr
     if (owner && owner->type == AST_FUNCTION_DECL) body = owner->as.function_decl.body;
     else if (owner && owner->type == AST_FUNCTION_EXPR) body = owner->as.function_expr.body;
     else if (owner && owner->type == AST_METHOD_DECL) body = owner->as.method_decl.body;
-    bool writes = false;
-    if (body && !source_region_writes(ctx, body, symbol->name, true, &writes)) return false;
-    *narrowable = !writes; return true;
+    /* Only a complete, name-independent absence proof belongs to the body.
+     * Even an unrelated ref argument needs fresh projection depth checks.
+     * A positive hit short-circuits and cannot establish anything for another
+     * binding. Loop writes, local storage and per-read epochs remain separate. */
+    if (!body || ctx->bodies[ctx->function].no_closure_writes==body) {
+        *narrowable=true;return true;
+    }
+    SourceWriteScan scan={.ctx=ctx,.name=symbol->name,.closure_only=true};
+    if (!source_write_scan(body,&scan) || ctx->diagnostic.status!=XR_XIR_OK) return false;
+    if (!scan.found && !scan.may_write) ctx->bodies[ctx->function].no_closure_writes=body;
+    *narrowable=!scan.found;return true;
 }
 struct SourceEpoch { SourceEpoch *next;SourceName *binding;uint64_t identity; };
 struct SourceConditionFlow { SourceFact *facts[2];SourceEpoch *epochs[2]; };
@@ -408,9 +415,9 @@ static bool source_facts_kill(SourceContext *ctx,AstNode *region) {
         if (!fact->prefix && !fact->member) continue;
         SourceNarrowing current=source_current_fact(ctx,fact->binding,NULL);
         if (!current.prefix && !current.member) continue;
-        bool writes;
-        if (!source_region_writes(ctx,region,fact->binding->name,false,&writes)) return false;
-        if (writes && !source_fact_push(ctx,fact->binding,0)) return false;
+        SourceWriteScan scan={.ctx=ctx,.name=fact->binding->name};
+        if (!source_write_scan(region,&scan)) return false;
+        if (scan.found && !source_fact_push(ctx,fact->binding,0)) return false;
     }
     return ctx->diagnostic.status==XR_XIR_OK;
 }

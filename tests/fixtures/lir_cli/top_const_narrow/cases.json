@@ -21,6 +21,20 @@
   "union_closure_write": {
     "source_error": ":6:16: error: len receiver family is not admitted"
   },
+  "closure_readonly": {
+    "exit": 0,
+    "stdout": "42 42 2\n",
+    "stderr": ""
+  },
+  "closure_ref_after": {
+    "source_error": ":5:31: error: operator requires a declared concrete operand contract"
+  },
+  "closure_write_after": {
+    "source_error": ":4:31: error: len receiver family is not admitted"
+  },
+  "closure_shadow": {
+    "source_error": ":3:50: error: operator requires a declared concrete operand contract"
+  },
   "local_const_still_narrows": {
     "exit": 0,
     "stdout": "5\n",
