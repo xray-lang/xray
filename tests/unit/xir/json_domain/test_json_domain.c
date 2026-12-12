@@ -902,6 +902,12 @@ static void nongoverned_record_selector(void) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--enum-decode-failures")) {
+        const char enum_reader[] = "enum WireKind { Text, Binary, Other }\n"
+            "fn read(value: JSON.Value) -> WireKind? { return JSON.decode<WireKind>(value) }\n";
+        failures_for(enum_reader, sizeof(enum_reader)-1, false);
+        return 0;
+    }
     if (argc==2 && !strcmp(argv[1],"--projection-failures")) {
         const char projection[]="fn read(value:JSON.Value)->string {return (value as string?)!}\n"
             "const result=comptime read(\"a\\0b\")\n";

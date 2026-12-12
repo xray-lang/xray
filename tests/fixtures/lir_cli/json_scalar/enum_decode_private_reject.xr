@@ -1,0 +1,2 @@
+import { Hidden } from "./enum_decode_owner"
+print(JSON.decode<Hidden>("Secret") == null)

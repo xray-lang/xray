@@ -143,6 +143,7 @@
     "test_lir_cli_json_parse_string",
     "test_xir_json_domain_cli",
     "test_xir_json_projection_failures",
+    "test_xir_json_enum_decode_failures",
     "test_xir_stages",
     "test_xir_entry_footprint_owner",
     "test_xir_callable_root_bounds",
