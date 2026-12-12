@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import date
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -19,6 +20,11 @@ LEGACY_COUNT_RETIREMENT = (
     "814645d2a1d6ed814d181a7da7e15dcb1e07cc5d",
 )
 TASK = "tasks/327-end-to-end-usability-first-reset-cn.md"
+SINGLE_WORKER_BYTE_CASES = frozenset((
+    "demos/05-concurrency/channels.xr",
+    "demos/05-concurrency/goroutines.xr",
+    "demos/05-concurrency/shared_data.xr",
+))
 
 
 def git(root: Path, *arguments: str) -> bytes:
@@ -181,8 +187,15 @@ def fixed_metrics(baseline: dict, cases: list[dict], results: list[dict]) -> dic
     def passed(name: str, stages: list[str]) -> bool:
         row = actual.get(name, {})
         commands = row.get("commands", [])
+        if current.get(name, {}).get("path") in SINGLE_WORKER_BYTE_CASES:
+            receipt = row.get("byte_receipt", {})
+            if (receipt.get("stage") != "single-worker" or receipt.get("workers") != 1
+                    or receipt.get("status") != "pass"):
+                return False
+            stages = stages + ["single-worker"]
         if current.get(name, {}).get("suite") is not None:
-            stages = stages + ["suite-native" if current[name]["mode"] == "build-run" else "suite-vm"]
+            stages = stages + (["suite-compile", "suite-native"] if current[name]["mode"] == "build-run"
+                               else ["suite-vm"])
         if current.get(name, {}).get("crypto_suite") is not None:
             stages = stages + xray_crypto_suite.command_stages(current[name]["mode"])
         return (current.get(name, {}).get("expect") == "pass" and row.get("status") == "pass"
@@ -191,13 +204,41 @@ def fixed_metrics(baseline: dict, cases: list[dict], results: list[dict]) -> dic
                 and row.get("executed") is True and [item.get("stage") for item in commands] == stages
                 and all(item.get("exit_code") == 0 and item.get("timed_out") is False for item in commands))
 
-    repaired = sorted(name for name in failed if passed(name, ["run"])
-                      and passed("native:" + name, ["build", "run"])
-                      and paired_suite(name)
-                      and current["native:" + name].get("path") == current[name]["path"]
-                      and current["native:" + name].get("mode") == "build-run")
+    def paired(name: str) -> bool:
+        native = "native:" + name
+        return (passed(name, ["run"]) and passed(native, ["build", "run"])
+                and current[name]["mode"] in ("run", "check")
+                and current[native]["path"] == current[name]["path"]
+                and current[native]["mode"] == "build-run" and paired_suite(name))
+
+    def run_hash(name: str) -> str | None:
+        # Only the normal execution represents the product's scheduling policy.
+        command = next(item for item in actual[name]["commands"] if item["stage"] == "run")
+        digest = command.get("stdout_sha256")
+        if (isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)
+                and command.get("stderr_sha256") == hashlib.sha256(b"").hexdigest()):
+            return digest
+        return None
+
+    # Three original native entries share their input with a VM entry.
+    pairs = {row["path"] for row in original if paired(row["path"])}
+    repaired = sorted(failed & pairs)
+    different, unavailable = [], []
+    for row in original:
+        path = row["path"]
+        if path not in pairs:
+            unavailable.append(row["id"])
+            continue
+        vm, native = run_hash(path), run_hash("native:" + path)
+        if vm is None or native is None:
+            unavailable.append(row["id"])
+        elif vm != native:
+            different.append(row["id"])
     return {"original_pass": sum(current[row["id"]]["expect"] == "pass" and actual[row["id"]]["status"] == "pass" and suite_passed(row["id"]) and
                                  xray_crypto_suite.passed(current[row["id"]], actual[row["id"]]) for row in original),
+            "original_paired_pass": sum(row["path"] in pairs for row in original),
+            "original_bytes_equal": len(original) - len(different) - len(unavailable),
+            "original_bytes_different_ids": different, "original_bytes_unavailable_ids": unavailable,
             "original_total": 60, "original_failed_demo_repaired": len(repaired),
             "original_failed_demo_total": 20, "repaired_demo_ids": repaired}
 

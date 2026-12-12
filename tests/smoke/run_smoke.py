@@ -17,17 +17,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc
 from xraytest.native_suite import native_suite_command
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from xray_progress import fixed_metrics
+from xray_progress import SINGLE_WORKER_BYTE_CASES, fixed_metrics
 from suite_catalog import SOURCE as TESTING_SOURCE, SuiteCommands, expected_catalog
 from xray_crypto_suite import CryptoCommands, expected_catalog as expected_crypto_catalog
 from trace_oracle import ChannelTrace, expected_channels, expected_traces, verify_pairs
-
-
-SINGLE_WORKER_BYTE_CASES = frozenset((
-    "demos/05-concurrency/channels.xr",
-    "demos/05-concurrency/goroutines.xr",
-    "demos/05-concurrency/shared_data.xr",
-))
 
 
 @dataclass(frozen=True)
@@ -364,6 +357,8 @@ def main() -> int:
             print(f"FAIL {row['id']} single-worker bytes: {receipt['reason']}", flush=True)
     metrics = fixed_metrics(baseline, cases, results)
     line = summary(results) + (f" original {metrics['original_pass']}/60"
+                              f" paired {metrics['original_paired_pass']}/60"
+                              f" run-bytes-equal {metrics['original_bytes_equal']}/60"
                               f" original-failed-demos-repaired {metrics['original_failed_demo_repaired']}/20")
     counts = {status: sum(row["status"] == status for row in results) for status in ("pass", "gap", "fail")}
     counts["not_run"] = sum(row.get("executed") is False for row in results)

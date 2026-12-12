@@ -1,6 +1,7 @@
 """Exercise immutable smoke identities, paired repairs and real Git deletions."""
 
 from copy import deepcopy
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -66,6 +67,51 @@ class MetricsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     progress.fixed_metrics(self.baseline, cases, self.results)
 
+    def test_paired_bytes_count_original_native_entries_and_require_run_evidence(self):
+        name = "demos/01-basics/hello.xr"
+        native = "native:" + name
+        next(case for case in self.cases if case["id"] == native)["expect"] = "pass"
+        rows = {item["id"]: item for item in self.results}
+        rows[native]["status"] = "pass"
+        self.assertEqual(self.metrics()["original_bytes_equal"], 0)
+        for key in (name, native):
+            rows[key]["commands"][-1].update(stdout_sha256="a" * 64, stderr_sha256=hashlib.sha256(b"").hexdigest())
+        value = self.metrics()
+        self.assertEqual((value["original_paired_pass"], value["original_bytes_equal"]), (2, 2))
+        self.assertEqual(len(value["original_bytes_unavailable_ids"]), 58)
+        rows[native]["commands"][-1]["stderr_sha256"] = "b" * 64
+        self.assertEqual(self.metrics()["original_bytes_equal"], 0)
+        rows[native]["commands"][0]["timed_out"] = True
+        self.assertEqual(self.metrics()["original_paired_pass"], 0)
+
+    def test_concurrency_compares_default_output_and_requires_both_extra_runs(self):
+        name = "demos/05-concurrency/channels.xr"
+        case = next(case for case in self.cases if case["id"] == name)
+        case["expect"] = "pass"
+        self.cases.append(dict(case, id="native:" + name, mode="build-run"))
+        vm = next(row for row in self.results if row["id"] == name)
+        vm.update(status="pass", byte_receipt={"stage": "single-worker", "workers": 1, "status": "pass"})
+        vm["commands"][0].update(stdout_sha256="a" * 64, stderr_sha256=hashlib.sha256(b"").hexdigest())
+        vm["commands"].append(dict(vm["commands"][0], stage="single-worker"))
+        native = deepcopy(vm)
+        native["id"] = "native:" + name
+        native["commands"][0]["stdout_sha256"] = "b" * 64
+        native["commands"].insert(0, {"stage": "build", "exit_code": 0, "timed_out": False})
+        self.results.append(native)
+        value = self.metrics()
+        self.assertEqual(value["repaired_demo_ids"], [name])
+        self.assertEqual(value["original_bytes_different_ids"], [name])
+        self.assertEqual(value["original_bytes_equal"], 0)
+        for row in (vm, native):
+            row["byte_receipt"]["status"] = "fail"
+            self.assertEqual(self.metrics()["original_paired_pass"], 0)
+            row["byte_receipt"]["status"] = "pass"
+            command = row["commands"].pop()
+            self.assertEqual(self.metrics()["repaired_demo_ids"], [])
+            row["commands"].append(command)
+        native["commands"].pop(1)
+        self.assertEqual(self.metrics()["original_paired_pass"], 0)
+
     def test_current_architecture_verdict_does_not_change_the_original_denominator(self):
         name = "demos/01-basics/hello.xr"
         next(row for row in self.cases if row["id"] == name)["expect"] = "gap"
@@ -95,7 +141,12 @@ class MetricsTests(unittest.TestCase):
             row["suite"] = {"status": "pass", "executed": True, "engine": engine, "catalog": deepcopy(catalog),
                             "generated_c_sha256": "1" * 64, "matches_vm": engine == "native"}
             row["commands"].append({"stage": "suite-" + engine, "exit_code": 0, "timed_out": False})
+        self.assertEqual(self.metrics()["original_failed_demo_repaired"], 0)
+        native_result["commands"].insert(-1, {"stage": "suite-compile", "exit_code": 0, "timed_out": False})
         self.assertEqual(self.metrics()["repaired_demo_ids"], [name])
+        native_result["commands"][-2]["exit_code"] = 1
+        self.assertEqual(self.metrics()["original_failed_demo_repaired"], 0)
+        native_result["commands"][-2]["exit_code"] = 0
         native_result["suite"]["executed"] = False
         self.assertEqual(self.metrics()["original_failed_demo_repaired"], 0)
         native_result["suite"]["executed"] = True
