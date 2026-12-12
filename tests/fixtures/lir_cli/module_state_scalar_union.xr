@@ -1,0 +1,12 @@
+var current: bool | i64 = 7
+
+fn number(x: bool | i64) -> i64 {
+    if (x is i64) { return x }
+    return -1
+}
+
+print(number(current))
+current = false
+print(number(current))
+current = 42
+print(number(current))

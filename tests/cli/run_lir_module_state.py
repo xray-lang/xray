@@ -43,6 +43,7 @@ def main() -> None:
     for name in ("module_state_mixed", "module_state_branch", "module_state_initializers", "module_state_array_borrow",
                  "module_state_acyclic_class", "module_state_class_array", "module_state_inherited_class",
                  "module_state_class_nested_owners", "module_state_unit_enum", "module_state_enum_array",
+                 "module_state_scalar_enum", "module_state_scalar_union",
                  "module_state_channel_pair", "module_state_optional_group", "module_state_rune",
                  "module_state_json_nested_arrays", "module_state_nullable_array_elements",
                  "module_state_byte_sender_array", "module_state_unrelated_main_slot", "module_state_restricted_main_slot",
@@ -97,6 +98,7 @@ def main() -> None:
     assert not wrong_output.exists()
 
     for name, diagnostic in (
+        ("module_state_scalar_enum_wrong_type", b"expression cannot satisfy its declared type"),
         ("module_initializer_enum_error_wrong_type", b"expression cannot satisfy its declared type"),
         ("module_state_byte_sender_worker", b"GO target requires the current instance root execution"),
         ("module_state_byte_sender_borrow", b"mutable borrow of module byte-sender array"),
@@ -107,6 +109,19 @@ def main() -> None:
         native = run(name + "-build", [str(binary), "build", "--native", str(source), "-o", str(executable)], 1)
         assert vm.stdout == native.stdout == b"" and vm.stderr == native.stderr and diagnostic in vm.stderr
         assert not executable.exists()
+
+    for path, expected in (
+        ("match/adt_enum_nonpayload_variant.xr", b"circle:3\nsquare:4\npoint\nunknown\n9\n-1\n-2\n-2\ntrue\n"),
+        ("semantics/oop/enum_namespace_ctor_with_nullable.xr", b"true\n5\n7\n7\n-1\n"),
+    ):
+        original = root / "tests/diff/cases" / path
+        name = original.stem
+        output = work / (name + (".exe" if os.name == "nt" else ""))
+        vm = run(name + "_vm", [str(binary), "run", str(original)], 0)
+        run(name + "_build", [str(binary), "build", "--native", str(original), "-o", str(output)], 0)
+        native = run(name + "_native", [str(output)], 0)
+        assert vm.stdout == native.stdout == expected, (name, vm.stdout, native.stdout)
+        assert vm.stderr == native.stderr == b"", (name, vm.stderr, native.stderr)
 
     oracle_path = root / "tests/unit/xir/legacy_consumers/product_driver_cases.json"
     oracle_rows = json.loads(oracle_path.read_text(encoding="utf-8"))["cases"]

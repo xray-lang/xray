@@ -1,0 +1,41 @@
+enum Reading {
+    Empty,
+    Count { value: i64 },
+    Pair { ready: bool, high: i64, low: i64 },
+    Scalar { ch: rune },
+    Narrow { byteValue: u8, signedValue: i16 },
+}
+
+const initial = Reading.Pair { ready: true, high: 40, low: 2 }
+var latest = Reading.Empty
+
+fn value(r: Reading) -> i64 {
+    return match (r) {
+        Reading.Empty => -1,
+        Reading.Count { value: n } => n,
+        Reading.Pair { ready, high, low } => ready ? high + low : 0,
+        Reading.Scalar { ch } => i64(ch),
+        Reading.Narrow { byteValue, signedValue } => byteValue == 255 ? signedValue : 0,
+    }
+}
+
+fn publish(r: Reading) { latest = r }
+fn read() -> Reading { return latest }
+
+fn exercise() {
+    print(value(read()))
+    publish(initial)
+    var snapshot = read()
+    publish(Reading.Count { value: -7 })
+    print(value(snapshot))
+    print(value(read()))
+    publish(Reading.Empty)
+    print(value(read()))
+    print(value(initial))
+    publish(Reading.Scalar { ch: '𐐀' })
+    print(value(read()))
+    publish(Reading.Narrow { byteValue: 255, signedValue: -32768 })
+    print(value(read()))
+}
+
+exercise()

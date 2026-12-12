@@ -124,6 +124,7 @@ typedef struct LirC {
     XrLirSource source;
     uint32_t location_count, location_cursor;
     bool runtime, runtime_header, f64, f32, f32_arithmetic, f32_narrow;
+    bool sum_projection;
     bool state, arrays, views, displays, tuple_displays, json_displays, maps, sets, i64_refs;
     bool string_values, inline_values, callables, guarded_predicate, cells, binding_forwarding;
     bool host_path_pair, host_text_result, host_directory, json_host_result;
@@ -843,6 +844,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (c_sum_point(v)) {
+        /* A tag check can call the managed failure helper even for a
+         * scalar-only union whose projection needs no source location. */
+        c->sum_projection |= v->op == XR_LIR_SUM_GET || v->op == XR_LIR_SUM_TAKE;
         if (c_sum_location_point(c, v)) {
             c->runtime = true;
             if (c_located(&v->source)) {
@@ -3637,7 +3641,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_text(c, "#include \"xray_native_runtime.h\"\n\n");
     if (c->string_values || c->arrays || c->maps || c->sets || c->inline_values || c->views || c->cells || c->host_directory)
         c_text(c, "#include <string.h>\n#include \"xray_native_values.h\"\n#include \"xray_native_place.h\"\n\n");
-    else if (c->atomics || c->guarded_await || c->iterators) c_text(c, "#include \"xray_native_values.h\"\n");
+    else if (c->atomics || c->guarded_await || c->iterators || c->sum_projection)
+        c_text(c, "#include \"xray_native_values.h\"\n");
     else if (c->value_types) c_text(c, "typedef struct XrtManagedHeader XrtManagedHeader;\n");
     if (c->value_types) c_text(c, "#include \"xray_native_value_image.h\"\n\n");
     if (c->inline_values)
