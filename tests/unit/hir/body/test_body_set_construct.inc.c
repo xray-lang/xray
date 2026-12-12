@@ -17,15 +17,24 @@ static void collection_source_retire(XrXirSourceResult *result) {
     xr_xir_compile_source_snapshot_free(result->snapshot);xr_xir_compile_artifact_free(result->checked);
     *result=(XrXirSourceResult){0};
 }
+static uint32_t interface_call_count(const XrXirModule *module,uint32_t target) {
+    uint32_t calls=0;
+    for(uint32_t f=0;f<module->function_count;++f)for(uint32_t n=0;n<module->functions[f].instruction_count;++n) {
+        XrXirInstruction op=module->functions[f].instructions[n];
+        calls+=op.op==XR_XIR_CALL && op.immediate==(int64_t)target;
+    }
+    return calls;
+}
 static void interface_array_receivers(void) {
     XrCompileResources *resources=NULL;XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
     CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
     XrXirCompileContext compile={.resources=resources,.limits=xr_xir_compile_default_limits()};
-    char source[]="interface Score { score() -> i64 }\n"
-        "class A implements Score { init() {} score() -> i64 { return 1 } }\n"
-        "class B implements Score { init() {} score() -> i64 { return 2 } }\n"
-        "class C implements Score { init() {} score() -> i64 { return 3 } }\n"
-        "var values=[B(),A(),B()]\nfor (item in values) { print(item.score()) }\n";
+    char source[]="interface Score { score() -> i64 add(n: i64) -> i64 }\n"
+        "class A implements Score { init() {} score() -> i64 { return 1 } add(x: i64) -> i64 { return x+1 } }\n"
+        "class B implements Score { init() {} score() -> i64 { return 2 } add(y: i64) -> i64 { return y+2 } }\n"
+        "class C implements Score { init() {} score() -> i64 { return 3 } add(z: i64) -> i64 { return z+3 } }\n"
+        "fn tick() -> i64 { print(0); return 7 }\n"
+        "var values=[B(),A(),B()]\nfor (item in values) { print(item.score()); print(item.add(tick())) }\n";
     XrXirSourceResult result={0};
     CHECK(collection_source_receive(&compile,source,NULL,&result)==XR_XIR_OK);
     memset(source,0xa5,sizeof(source));
@@ -39,16 +48,19 @@ static void interface_array_receivers(void) {
     CHECK(nominals->count==4 && nominals->declarations);
     const XrXirNominalDeclaration *view=&nominals->declarations[3];
     CHECK(view->kind==XR_XIR_NOMINAL_ENUM && view->variant_count==2 && view->field_count==2);
+    /* The argument producer must dominate the tag split, not be cloned into each arm. */
+    uint32_t producer=UINT32_MAX;
+    for(uint32_t f=0;f<module->function_count;++f)
+        if(module->functions[f].name_length==4 && !memcmp(module->functions[f].name,"tick",4))producer=f;
+    CHECK(producer!=UINT32_MAX && interface_call_count(module,producer)==1);
     for(uint32_t i=0;i<table->count;++i) {
         const XrXirImplementation *record=&table->records[i];
-        CHECK(record->binding_count==1 && record->nominal_declaration<3);
-        uint32_t target=record->bindings[0].function,calls=0;
-        for(uint32_t f=0;f<module->function_count;++f)for(uint32_t n=0;n<module->functions[f].instruction_count;++n) {
-            XrXirInstruction op=module->functions[f].instructions[n];
-            calls+=op.op==XR_XIR_CALL && op.immediate==(int64_t)target;
-        }
+        CHECK(record->binding_count==2 && record->nominal_declaration<3);
         XrXirLiteral name=nominals->declarations[record->nominal_declaration].name;
-        CHECK(name.length==1 && calls==(name.bytes[0]=='C'?0u:1u));
+        for(uint32_t b=0;b<record->binding_count;++b) {
+            uint32_t calls=interface_call_count(module,record->bindings[b].function);
+            CHECK(name.length==1 && calls==(name.bytes[0]=='C'?0u:1u));
+        }
     }
     collection_source_retire(&result);
     xr_compile_resources_release(resources);CHECK(!physical_live && !physical_bytes);

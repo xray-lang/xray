@@ -248,6 +248,34 @@
     "stdout": "add\nmul\nadd\nadd-4.0 = 5.0\nmul-3.0 = 15.0\nadd-7.0 = 8.0\n14.0\n4.0\n",
     "stderr": ""
   },
+  "interface_array_read": {
+    "exit": 0,
+    "stdout": "receiver\nfirst\nsecond\nxy:B24\nfirst\nsecond\nsecond\nxy:B24:A7\nsource:A9\nsource:B40\n",
+    "stderr": ""
+  },
+  "interface_effect_unused": {
+    "exit": 0,
+    "stdout": "11\n",
+    "stderr": ""
+  },
+  "interface_effect_used": {
+    "source_error": ":11:14: error: declared no_suspend function may suspend or call an unqualified callable. Reason run -> read -> sleep (suspending operation)"
+  },
+  "interface_read_arity": {
+    "source_error": ":5:17: error: interface method requires its declared arguments"
+  },
+  "interface_read_type": {
+    "source_error": ":5:22: error: expression cannot satisfy its declared type"
+  },
+  "interface_read_label": {
+    "source_error": ":5:17: error: interface dispatch requires positional arguments"
+  },
+  "interface_read_ref": {
+    "source_error": ":6:17: error: interface method requires ordinary read arguments"
+  },
+  "interface_read_move": {
+    "source_error": ":6:17: error: interface method requires ordinary read arguments"
+  },
   "interface_array_private_tag": {
     "source_error": ":5:17: error: interface value requires a declared method call"
   },

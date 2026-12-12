@@ -95,18 +95,53 @@ static bool source_interface_array(SourceContext *ctx,AstNode *node,const XrHirA
     }
     return true;
 }
+/* The receiver has already been evaluated. Complete each argument once in
+ * source order against the requirement before branching on the receiver tag. */
+static bool source_interface_arguments(SourceContext *ctx,AstNode *node,const XrHirInterfaceCall *call,
+    SourceValue **values) {
+    SourceCallSyntax syntax;
+    if(!source_call_syntax(ctx,node,&syntax))return false;
+    XrXirType type=ctx->interfaces.declarations[call->requirement].methods[call->member].signature;
+    const XrXirTypeNode *signature=xr_xir_callable_signature(&ctx->types,type);
+    if(!signature || signature->parameter_count!=(uint32_t)syntax.arg_count || syntax.type_arg_count)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface method requires its declared arguments");
+    if(syntax.arg_labels)return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"interface dispatch requires positional arguments");
+    SourceValue *args=source_recipe_storage(ctx,(uint32_t)syntax.arg_count+1,sizeof(*args));
+    if(!args)return false;
+    for(uint32_t p=0;p<(uint32_t)syntax.arg_count;++p) {
+        AstNode *arg=syntax.arguments[p];
+        if(!arg || arg->type==AST_SPREAD_EXPR || source_call_argument_access(&syntax,p)!=XR_CALL_ARG_PLAIN)
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface method requires ordinary read arguments");
+        /* Completing an expression may relocate the type pool. */
+        signature=xr_xir_callable_signature(&ctx->types,type);
+        XrXirType expected=signature->parameters[p].type;
+        if(!source_plan_expression(ctx,arg,(SourceExpectedType){.present=true,.type=expected},&args[p+1]))return false;
+    }
+    *values=args;
+    return true;
+}
 static bool source_interface_invoke(SourceContext *ctx,AstNode *node,const XrHirInterfaceCall *call,
-    uint32_t implementation,SourceValue actual,SourceValue *out) {
+    uint32_t implementation,SourceValue *args,SourceValue *out) {
     XrXirDeclarations declarations;
     XrXirModule module=source_module_view(ctx,&declarations);
     uint32_t target=0;
-    XrXirStatus status=xr_hir_interface_target(&module,call,implementation,actual.type,ctx->request,&target);
+    XrXirStatus status=xr_hir_interface_target(&module,call,implementation,args[0].type,ctx->request,&target);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"interface method lost its checked witness");
-    SourceDirectRequest direct={.function=target,.receiver=&actual};
-    SourceDirectArguments prepared={0};
-    if(!source_direct_arguments(ctx,node,&direct,&prepared))return false;
-    return source_hir_call_group(ctx,prepared.signature,(XrXirInstruction){.op=XR_XIR_CALL,
-        .type=prepared.result,.immediate=target},prepared.values,out);
+    const XrXirFunction function=ctx->functions[target];
+    SourceCallPlan plan={.family=SOURCE_CALL_FUNCTION,.function_parameters=function.parameters,
+        .parameter_offset=1,.value_offset=1,.declaration={.function=target}};
+    uint32_t count=function.parameter_count;
+    if(!source_hir_call_prepare(ctx,node,&plan,count))return false;
+    for(uint32_t p=1;p<count;++p) {
+        if(!source_hir_call_use(ctx,node,&plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_ACCESS,
+                .formal=p,.argument=p-1,.access=XR_CALL_ARG_PLAIN},NULL,NULL) ||
+            !source_hir_call_use(ctx,node,&plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_VALUE,
+                .formal=p,.argument=p-1},&args[p],NULL))return false;
+    }
+    return source_instantiation_prove(ctx,node,(XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,target,0},
+            (SourceSubstitution){0}) && source_hir_call_commit(ctx,node,&plan,args,count,count) &&
+        source_hir_call_group(ctx,plan.signature,(XrXirInstruction){.op=XR_XIR_CALL,
+            .type=call->result,.immediate=target},args,out);
 }
 static bool source_interface_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
     const SourceInterfaceValue *view,SourceValue *value) {
@@ -118,12 +153,12 @@ static bool source_interface_call(SourceContext *ctx,AstNode *node,SourceValue r
     XrXirStatus status=xr_hir_interface_call(&ctx->types,view->requirement,
         (XrXirLiteral){name,(uint32_t)length},ctx->request,&call);
     if(status==XR_XIR_BAD_TYPE)return source_fail(ctx,callee,status,"interface does not declare this method");
-    if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"interface dispatch requires a zero-argument read method");
-    if(node->as.call_expr.arg_count || node->as.call_expr.type_arg_count)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface method takes no arguments");
+    if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"interface dispatch requires a fixed read method");
     XrXirType result=call.result;
     if(!source_query_target_token_reference(ctx,callee,
         ctx->interface_member_declarations[view->requirement][call.member],XR_XIR_SOURCE_CALL))return false;
+    SourceValue *args=NULL;
+    if(!source_interface_arguments(ctx,node,&call,&args))return false;
     SourceValue *inputs=source_recipe_storage(ctx,view->count*2,sizeof(*inputs));
     uint32_t *jumps=source_recipe_storage(ctx,view->count,sizeof(*jumps));
     if(!inputs || !jumps)return false;
@@ -132,9 +167,9 @@ static bool source_interface_call(SourceContext *ctx,AstNode *node,SourceValue r
     for(uint32_t v=0;v<view->count;++v) {
         SourceMatchFailure *failure=NULL;
         if(v+1<view->count && !source_match_variant_test(ctx,v,receiver,&failure))return false;
-        SourceValue actual,out;
-        if(!source_hir_nominal_get(ctx,node,receiver,0,v,&actual) ||
-            !source_interface_invoke(ctx,node,&call,view->implementations[v],actual,&out))return false;
+        SourceValue out;
+        if(!source_hir_nominal_get(ctx,node,receiver,0,v,&args[0]) ||
+            !source_interface_invoke(ctx,node,&call,view->implementations[v],args,&out))return false;
         if(out.type!=result)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"interface witness result changed");
         inputs[2*v]=(SourceValue){.id=body->current_block.identity,.type=XR_XIR_UNIT};
         inputs[2*v+1]=out;

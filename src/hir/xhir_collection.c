@@ -137,8 +137,15 @@ XR_FUNC XrXirStatus xr_hir_interface_call(const XrXirTypes *types,uint32_t requi
         if(order)continue;
         const XrXirTypeNode *signature=xr_xir_callable_signature(types,method->signature);
         if(!signature)return XR_XIR_BAD_STRUCTURE;
-        if(signature->parameter_count || method->own_parameter_count || method->receiver ||
+        if(method->own_parameter_count || method->receiver || (signature->flags&XR_XIR_CALLABLE_REST) ||
             (signature->element!=XR_XIR_UNIT && signature->element!=XR_XIR_NEVER))return XR_XIR_UNSUPPORTED;
+        if(signature->parameter_count && !signature->parameters)return XR_XIR_BAD_STRUCTURE;
+        for(uint32_t p=0;p<signature->parameter_count;++p) {
+            if((status=collection_poll(control))!=XR_XIR_OK)return status;
+            XrXirCallableParameter formal=signature->parameters[p];
+            if(formal.mode!=XR_PARAM_READ || formal.escaping || xr_xir_callable_signature(types,formal.type))
+                return XR_XIR_UNSUPPORTED;
+        }
         *output=(XrHirInterfaceCall){requirement,m,signature->result};
         return XR_XIR_OK;
     }
@@ -150,6 +157,13 @@ XR_FUNC XrXirStatus xr_hir_interface_target(const XrXirModule *module,const XrHi
         return XR_XIR_BAD_STRUCTURE;
     const XrXirImplementationTable *table=module->declarations->implementations;
     if(!table || !table->records || implementation>=table->count)return XR_XIR_BAD_STRUCTURE;
+    const XrXirInterfaceTable *interfaces=module->types->interfaces;
+    if(!interfaces || !interfaces->declarations || call->requirement>=interfaces->count)return XR_XIR_BAD_STRUCTURE;
+    const XrXirInterfaceDeclaration *owner=&interfaces->declarations[call->requirement];
+    if(!owner->methods || call->member>=owner->method_count)return XR_XIR_BAD_STRUCTURE;
+    const XrXirTypeNode *signature=xr_xir_callable_signature(module->types,owner->methods[call->member].signature);
+    if(!signature || signature->result!=call->result || signature->parameter_count==UINT32_MAX ||
+        (signature->parameter_count && !signature->parameters))return XR_XIR_BAD_STRUCTURE;
     const XrXirImplementation *record=&table->records[implementation];
     const XrXirTypeNode *receiver=xr_xir_type_node(module->types,actual);
     if(!receiver || !xr_xir_type_is_class(module->types,actual) ||
@@ -163,8 +177,16 @@ XR_FUNC XrXirStatus xr_hir_interface_target(const XrXirModule *module,const XrHi
             binding->member!=call->member)continue;
         if(binding->function>=module->function_count)return XR_XIR_BAD_STRUCTURE;
         const XrXirFunction *function=&module->functions[binding->function];
-        if(function->parameter_count!=1 || !function->parameters || function->parameters[0]!=actual ||
-            function->result!=call->result)return XR_XIR_BAD_STRUCTURE;
+        if(function->parameter_count!=signature->parameter_count+1 || !function->parameters ||
+            function->parameters[0]!=actual || function->result!=call->result ||
+            function->consume_parameter_count)return XR_XIR_BAD_STRUCTURE;
+        for(uint32_t p=0;p<signature->parameter_count;++p) {
+            if((status=collection_poll(control))!=XR_XIR_OK)return status;
+            XrXirCallableParameter formal=signature->parameters[p];
+            if(formal.mode!=XR_PARAM_READ || formal.type!=function->parameters[p+1] ||
+                xr_xir_function_parameter_escaping(function,p+1) || xr_xir_type_is_cell(module->types,formal.type))
+                return XR_XIR_BAD_STRUCTURE;
+        }
         *output=binding->function;
         return XR_XIR_OK;
     }

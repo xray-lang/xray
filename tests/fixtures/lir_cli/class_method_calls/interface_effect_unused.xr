@@ -1,0 +1,15 @@
+import time
+
+interface Measure { read(n: i64) -> i64 }
+class A implements Measure { init() {} read(x: i64) -> i64 { return x + 1 } }
+class B implements Measure { init() {} read(x: i64) -> i64 { return x + 2 } }
+class Slow implements Measure {
+    init() {}
+    read(x: i64) -> i64 { time.sleep(1); return x }
+}
+
+nosuspend fn run() -> i64 {
+    var items = [A(), B()]
+    return items[0].read(10)
+}
+print(run())

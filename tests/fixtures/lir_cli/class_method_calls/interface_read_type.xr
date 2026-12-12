@@ -1,0 +1,5 @@
+interface S { show(n: i64) -> i64 }
+class A implements S { init() {} show(a: i64) -> i64 { return a } }
+class B implements S { init() {} show(b: i64) -> i64 { return b } }
+var values = [A(), B()]
+print(values[0].show("abc"))

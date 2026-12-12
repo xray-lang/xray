@@ -1,0 +1,31 @@
+interface Render {
+    decorate(prefix: string, x: i64) -> string
+}
+
+class A implements Render {
+    amount: i64
+    init(n: i64) { this.amount = n }
+    decorate(label: string, value: i64) -> string {
+        return "${label}:A${this.amount + value}"
+    }
+}
+
+class B implements Render {
+    amount: i64
+    init(n: i64) { this.amount = n }
+    decorate(name: string, number: i64) -> string {
+        return "${name}:B${this.amount * number}"
+    }
+}
+
+fn index() -> i64 { print("receiver"); return 1 }
+fn title() -> string { print("first"); return "x" + "y" }
+fn factor() -> i64 { print("second"); return 3 }
+
+fn run() {
+    var values = [A(4), B(8)]
+    print(values[index()].decorate(title(), factor()))
+    print(values[0].decorate(values[1].decorate(title(), factor()), factor()))
+    for (item in values) { print(item.decorate("source", 5)) }
+}
+run()
