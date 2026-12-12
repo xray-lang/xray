@@ -198,10 +198,13 @@ static bool class_recursive_array(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_ARRAY_INLINE && xrt_value_plan_is_recursive_array_sum(spec->element);
 }
 
+static bool inline_record_array(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element && !spec->element->class_payload_only &&
+        spec->element->view.kind == XRT_VALUE_RECORD;
+}
 static bool class_record_array(const XrtValuePlanSpec *spec) {
-    if (spec->kind != XRT_VALUE_ARRAY_INLINE || !spec->element || spec->element->class_payload_only) return false;
+    if (!inline_record_array(spec)) return false;
     const XrtValuePlanSpec *row = &spec->element->view;
-    if (row->kind != XRT_VALUE_RECORD) return false;
     for (size_t i = 0; i < row->field_count; ++i)
         if (!xrt_value_array_sum_field(row->fields[i].type->view.kind) &&
             !row->fields[i].type->callback_enum) return false;
@@ -222,7 +225,7 @@ static bool record_checked_array(const XrtValuePlanSpec *spec) {
 /* Byte Arrays also occur as leaves of a nested row. Validate their producer
  * before copying ownership into a record or tuple, like the other row kinds. */
 static bool record_checked_array_owner(const XrtValuePlanSpec *spec) {
-    return spec->kind == XRT_VALUE_ARRAY_U8 || record_checked_array(spec);
+    return spec->kind == XRT_VALUE_ARRAY_U8 || record_checked_array(spec) || inline_record_array(spec);
 }
 
 static bool record_map_kind(XrtValueKind kind) {
@@ -312,7 +315,8 @@ static bool class_string_value_valid(const XrtManagedHeader *owner, uint8_t pres
     return present == 1 ? xrt_backing_string_matches(owner) : !present && !owner;
 }
 static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
-    if (spec->kind != XRT_VALUE_RECORD || spec->record_scalar_optionals || spec->record_json_fields) return false;
+    if (spec->kind != XRT_VALUE_RECORD || spec->record_scalar_optionals || spec->record_json_fields ||
+        spec->record_array_rows) return false;
     for (size_t i = 0; i < spec->field_count; ++i) {
         const XrtValueSlotSpec *field = &spec->fields[i];
         const XrtValuePlanSpec *member = &field->type->view;
@@ -405,7 +409,7 @@ static bool zero_bytes_are_null(void);
 static uint32_t slot_owner_depth(const XrtValueSlotSpec *, size_t count);
 
 static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *slots, size_t count, bool record) {
-    const bool extended_record_fields = spec->record_scalar_optionals || spec->record_json_fields;
+    const bool extended_record_fields = spec->record_scalar_optionals || spec->record_json_fields || spec->record_array_rows;
     if (extended_record_fields && !count) return false;
     /* Portable C has no empty structure. Its one private padding byte carries
      * no language field and is shared with bytecode's physical home. A declared
@@ -415,11 +419,12 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
             (spec->alignment & (spec->alignment - 1)) == 0 && spec->size == spec->alignment;
     bool named = spec->kind == XRT_VALUE_RECORD;
     bool timeout_union = record && timeout_tuple_union(spec,slots);
-    bool dynamic = false, scalar_optional_field = false, json_field = false;
+    bool dynamic = false, scalar_optional_field = false, json_field = false, array_rows = false;
     size_t end = 0, alignment = 1, owned = 0;
     for (size_t i = 0; i < count; ++i) {
         XrtValueSlotSpec field = slots[i];
-        if (!field.type || (record ? (!record_field(field.type,named,spec->record_scalar_optionals) && !(timeout_union && !i)) ||
+        bool snapshot = field.type && spec->record_array_rows && inline_record_array(&field.type->view);
+        if (!field.type || (record ? (!snapshot && !record_field(field.type,named,spec->record_scalar_optionals) && !(timeout_union && !i)) ||
             named != (field.name_length != 0) :
             !capture_type(field.type))) return false;
         const XrtValuePlanSpec *type = &field.type->view;
@@ -429,12 +434,14 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
             if ((type->json_scalar && !spec->record_json_fields) ||
                 (xrt_value_spec_optional_i64(type) && !spec->record_scalar_optionals) ||
                 xrt_value_kind_is_atomic(type->kind) || xrt_value_spec_payloadless_sum(type) ||
-                class_optional_enum(type) || class_reference_array(type) || class_record_array(type) || class_recursive_array(type) ||
+                class_optional_enum(type) || class_reference_array(type) || class_recursive_array(type) ||
+                (inline_record_array(type) && (!snapshot || field.flags)) ||
                 xrt_value_plan_is_recursive_array_sum(field.type) ||
                 (field.flags && (writable_class_map(type) || class_string_matrix(type) ||
                     (writable_class_reference(type) || clearable_class_reference(type))))) return false;
             scalar_optional_field |= type->kind == XRT_VALUE_NULLABLE && scalar_optional(field.type);
             json_field |= type->json_scalar;
+            array_rows |= snapshot;
         }
         dynamic |= type->dynamic_owners;
         if (field.flags && (!named || field.flags != XRT_VALUE_FIELD_MUTABLE ||
@@ -456,7 +463,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
     size_t required = named && spec->alignment > alignment ? spec->alignment : alignment;
     if (!required || (required & (required - 1))) return false;
     return (!spec->record_scalar_optionals || scalar_optional_field) &&
-        (!spec->record_json_fields || json_field) && dynamic == spec->dynamic_owners &&
+        (!spec->record_json_fields || json_field) && spec->record_array_rows == array_rows && dynamic == spec->dynamic_owners &&
         (!dynamic || (zero_bytes_are_null() && slot_owner_depth(slots, count) <= XRT_VALUE_OWNER_DEPTH_LIMIT)) &&
         owned == spec->owned_count && required == spec->alignment &&
         end <= SIZE_MAX - (required - 1) && spec->size == ((end + required - 1) & ~(required - 1));
@@ -570,7 +577,8 @@ XR_FUNC bool xrt_host_stat_row_matches(const XrtValuePlanSpec *spec) {
 
 static bool class_payload_valid(const XrtValuePlanSpec *spec) {
     if (!spec->element || spec->element->view.kind != XRT_VALUE_RECORD || spec->element->local_channel ||
-        spec->element->view.record_scalar_optionals || spec->element->view.record_json_fields)
+        spec->element->view.record_scalar_optionals || spec->element->view.record_json_fields ||
+        spec->element->view.record_array_rows)
         return false;
     if (spec->class_storage == XR_NATIVE_DECLARATION_FILE_STAT)
         return !spec->class_parent && xrt_host_stat_row_matches(&spec->element->view);
@@ -731,7 +739,8 @@ static bool spec_valid(const XrtValuePlanSpec *spec, bool recursive_array) {
             spec->kind != XRT_VALUE_ENVIRONMENT &&
             !xrt_value_kind_has_fields(spec->kind)) ||
         (spec->json_scalar && spec->kind != XRT_VALUE_SUM) ||
-        ((spec->record_scalar_optionals || spec->record_json_fields) && spec->kind != XRT_VALUE_RECORD) ||
+        ((spec->record_scalar_optionals || spec->record_json_fields || spec->record_array_rows) &&
+            spec->kind != XRT_VALUE_RECORD) ||
         (spec->net_wrapper_storage && !net_wrapper_storage_valid(spec)) ||
         (spec->task_local_key && !task_key_class_valid(spec)) ||
         (spec->context_snapshot && !context_class_valid(spec)) ||

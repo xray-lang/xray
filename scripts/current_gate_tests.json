@@ -299,6 +299,7 @@
     "test_native_package_aot",
     "test_lir_cli_atomic_task_workers",
     "test_lir_cli_stdlib_products",
+    "test_lir_cli_record_array_products",
     "test_lir_cli_sync_products",
     "test_lir_cli_type_reexports",
     "test_lir_cli_parallel_batches",

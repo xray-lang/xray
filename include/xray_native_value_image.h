@@ -128,7 +128,8 @@ enum {
     XRT_VALUE_CONTEXT_SNAPSHOT = 128u,
     /* Signature rows keep XRT_VALUE_SENDABLE in the same flags word, so the
      * network handle marker skips bit 256. */
-    XRT_VALUE_NET_HANDLE = 512u
+    XRT_VALUE_NET_HANDLE = 512u,
+    XRT_VALUE_RECORD_ARRAY_ROWS = 1024u
 };
 
 static inline int xrt_value_kind_is_display_leaf(XrtValueKind kind) {

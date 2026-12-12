@@ -102,6 +102,7 @@ typedef struct XrtValuePlanSpec {
     bool io_path; /* Canonical Path class received by the exclusive directory leaf. */
     bool record_scalar_optionals; /* Inline value row with at least one scalar optional field. */
     bool record_json_fields; /* Inline value row with at least one authenticated JSON.Value field. */
+    bool record_array_rows; /* An inline value record owns a snapshot of an Array of value records. */
 } XrtValuePlanSpec;
 
 /* A zero owned_count alone does not mean plain bytes: a dynamic plan reports

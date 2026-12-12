@@ -261,7 +261,8 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             enumeration ? description.field_count : callable ? node->parameter_count + 1u : tuple ? node->parameter_count : 1u;
         if (frame->next < count) {
             XrXirType dependency = map_row != XR_XIR_UNIT ? map_row : node->element;
-            bool class_field = class_type && frame->next < description.field_count;
+            bool record_field = record && frame->next < description.field_count;
+            bool class_field = class_type && record_field;
             bool mutable_field = false;
             if (record || enumeration) {
                 if (frame->next < description.field_count) {
@@ -281,13 +282,14 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 if (array_element) dependency = array_element;
             }
             ++frame->next;
-            if (class_field || tuple || enumeration) {
+            if (record_field || tuple || enumeration) {
                 XrXirType element = lower_inline_array_source_element(c, dependency);
-                bool class_element = element && xr_xir_type_is_class(c->source->types, element);
+                bool class_element = (class_field || tuple || enumeration) && element &&
+                    xr_xir_type_is_class(c->source->types, element);
                 bool recursive_element = (class_field || tuple) && element && !class_element &&
                     lower_inline_array_enum(c, element, LOWER_ENUM_RECURSIVE_GROUP);
                 XrXirTypeDescription value_row = {0};
-                bool record_element = (class_field || tuple) && element && lower_record_description(c, element, &value_row);
+                bool record_element = (record_field || tuple) && element && lower_record_description(c, element, &value_row);
                 if (class_element || recursive_element || record_element) {
                     XrLirType physical = lower_constructed_type(c, element);
                     if (physical) {

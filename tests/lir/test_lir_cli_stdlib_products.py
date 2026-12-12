@@ -16,6 +16,10 @@ def main():
     cases = root / "tests/diff/cases/semantics/stdlib"
     # None requires the original .xr.expected oracle to be present.
     expected = {
+        "record_arrays": {
+            "cluster_typed_control_surface": b"true\n",
+            "cluster_record_snapshot": None,
+        },
         "sync": {
             "sync_cache_padded": b"42\nhot\n",
             "sync_fence_alias": b"1\nnamespace-ok\nnamed-ok\n42\nok\n",

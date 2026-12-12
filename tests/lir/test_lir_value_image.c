@@ -2751,6 +2751,88 @@ static void payloadless_enums_keep_their_tuple_field_identity(void) {
     CHECK(owner.audit.final == 1);
 }
 
+static void value_record_arrays_require_exact_rows(void) {
+    XrLirModule *module = NULL;
+    XrLirType row, batch, optional, object;
+    LIR(xr_lir_module_create(NULL, &module));
+    XrLirRecordIdentity id = {.module="tests.lir",.module_length=9,.name="Row",.name_length=3};
+    const XrLirRecordField label = {"label",5,XR_LIR_STRING,0,0};
+    LIR(xr_lir_record_type(module, &id, &label, 1, &row));
+    LIR(xr_lir_require_inline_array_element(module, row));
+    const XrLirRecordField rows = {"rows",4,XR_LIR_ARRAY,0,row};
+    id.name = "Batch"; id.name_length = 5;
+    LIR(xr_lir_record_type(module, &id, &rows, 1, &batch));
+    LIR(xr_lir_nullable_type(module, batch, &optional));
+    id.name = "Owner";
+    LIR(xr_lir_internal_named_class_type(module, &id, &rows, 1, XR_LIR_TYPE_INVALID, &object));
+    LIR(xr_lir_array_catalog_install(module));
+    LIR(xr_lir_module_finish(module, NULL));
+    Owner owner; owner_new(&owner, SIZE_MAX);
+    XrLirValueLayouts *layouts = NULL;
+    XrLirValueImage *image = NULL;
+    const XrLirValueLayoutKey roots[] = {{optional,0,0},{object,0,0},{row,0,0}};
+    LAYOUT(xr_lir_value_layouts_create(module, roots, 3, owner.billing, &layouts));
+    LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
+    const XrtValueImage *view = xr_lir_value_image_view(image);
+    uint32_t ids[3];
+    const XrtValuePlan *original_plans[3] = {0};
+    for (size_t i = 0; i < 3; ++i)
+        LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[i], &original_plans[i], &ids[i]));
+    uint32_t batch_id = view->types[ids[0]-1].nullable_element;
+    uint32_t payload_id = view->types[ids[1]-1].element;
+    CHECK(view->types[batch_id-1].flags == XRT_VALUE_RECORD_ARRAY_ROWS && !view->types[payload_id-1].flags);
+    XrtValueImageType types[32];
+    CHECK(view->type_count <= sizeof(types) / sizeof(*types));
+    XrtValueImage forged = *view;
+    forged.types = types;
+    XrtValueImagePlans *plans = NULL;
+    const uint32_t altered[] = {batch_id, payload_id, ids[2], ids[0]};
+    for (size_t i = 0; i < sizeof(altered) / sizeof(*altered); ++i) {
+        memcpy(types, view->types, view->type_count * sizeof(*types));
+        types[altered[i]-1].flags ^= XRT_VALUE_RECORD_ARRAY_ROWS;
+        CHECK(xrt_value_image_bind(owner.billing, &forged, (XrtManagedLease){0}, &plans) ==
+            XRT_MANAGED_ARGUMENT && !plans);
+    }
+    MANAGED(xrt_value_image_bind(owner.billing, view, (XrtManagedLease){0}, &plans));
+    const XrtValuePlan *plan = NULL, *element = NULL;
+    MANAGED(xrt_value_image_get(plans, batch_id, &plan));
+    MANAGED(xrt_value_image_get(plans, ids[2], &element));
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    MANAGED(xrt_managed_root_new(owner.billing, &root));
+    MANAGED(xrt_managed_frame_enter(root, 1, &frame));
+    /* Identical shape from a different binding still has a distinct lifetime. */
+    CHECK(original_plans[2] != element);
+    for (int valid = 0; valid <= 1; ++valid) {
+        XrtManagedOps *ops = NULL;
+        MANAGED(xrt_array_backing_inline_bind(owner.billing, valid ? element : original_plans[2], &ops));
+        MANAGED(xrt_array_backing_inline_create(frame, 0, ops, NULL, 0, 0));
+        XrtManagedHeader *source = NULL, *copy = NULL;
+        MANAGED(xrt_managed_slot_take(frame, 0, &source));
+        XrtManagedHeader *original = source;
+        if (valid) {
+            MANAGED(xrt_value_copy_empty(plan, &source, &copy));
+            CHECK(copy == original && xr_signed_rc_read(&source->references) == 2);
+            xrt_value_drop(plan, &copy);
+        } else {
+            CHECK(xrt_value_copy_empty(plan, &source, &copy) == XRT_MANAGED_ARGUMENT);
+            CHECK(xrt_value_move_empty(plan, &source, &copy) == XRT_MANAGED_ARGUMENT);
+            CHECK(xrt_value_publish(plan, &source, owner.billing) == XRT_MANAGED_ARGUMENT);
+        }
+        CHECK(source == original && !copy && xr_signed_rc_read(&source->references) == 1);
+        xrt_managed_drop(source);
+        xrt_managed_ops_drop(ops);
+    }
+    MANAGED(xrt_managed_frame_leave(root, frame));
+    MANAGED(xrt_managed_root_destroy(&root));
+    xrt_value_image_drop(&plans);
+    xr_lir_value_image_destroy(image);
+    xr_lir_value_layouts_destroy(layouts);
+    xr_lir_module_destroy(module);
+    owner_drop(&owner);
+    CHECK(owner.audit.final == 1);
+}
+
 static void inline_json_fields_keep_class_payloads_separate(void) {
     XrLirModule *module = NULL;
     XrLirType json, scalar, row, optional, class_type;
@@ -3010,6 +3092,7 @@ int main(void) {
     class_optional_i64_fields_keep_their_inline_layout();
     payloadless_enums_keep_their_tuple_field_identity();
     inline_json_fields_keep_class_payloads_separate();
+    value_record_arrays_require_exact_rows();
     copied_names_and_real_values(); failures_and_empty(); deep_single_inventory(); rejects_forged_display_closure();
     class_values_follow_their_exact_owner();
     puts("raw value images: billed ownership, copied names, exact ids, creator retirement and real inline values passed");

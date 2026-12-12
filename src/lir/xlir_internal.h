@@ -530,10 +530,15 @@ static inline bool xr_lir_record_array_element_supported(const XrLirModule *modu
         xr_lir_array_collection_backing(module, element) ||
         (xr_lir_inline_array_ordinal(module, element) && xr_lir_nullable_array_row(module, element));
 }
+static inline bool xr_lir_inline_record_array_element(const XrLirModule *m, XrLirType element) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
+    return row && row->shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_array_aggregate_element(m, element);
+}
 /* A record can keep a snapshot of the scheduler-leased Array. The common
  * value plan owns the backing; direct Task registers retain their own path. */
 static inline bool xr_lir_record_array_field_supported(const XrLirModule *m, XrLirType element, bool writable) {
     return element == XR_LIR_U8 || xr_lir_record_array_element_supported(m, element) ||
+        xr_lir_inline_record_array_element(m, element) ||
         (!writable && (element == XR_LIR_TASK_I64 || element == XR_LIR_TASK_UNIT || element == XR_LIR_TASK_STRING));
 }
 /* The caller consumes Checked's allocation-cycle result before admitting this shape. */
@@ -569,12 +574,11 @@ XR_FUNC bool xr_lir_internal_terminal(XrLirOp op);
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_invoke_owned_sum_type(const XrLirModule *, XrLirType);
 static inline bool xr_lir_invoke_array_owner_element(const XrLirModule *m, XrLirType element) {
-    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
     return element == XR_LIR_I1 || element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_F64 ||
         element == XR_LIR_STRING || xr_lir_json_scalar_type(m, element) ||
         (xr_lir_inline_array_ordinal(m, element) &&
             (xr_lir_array_collection_element(m, element) || xr_lir_nullable_array_row(m, element))) ||
-        (row && row->shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_array_aggregate_element(m, element));
+        xr_lir_inline_record_array_element(m, element);
 }
 static inline bool xr_lir_invoke_nominal_payload_type(const XrLirModule *m, XrLirType type) {
     XrLirTypeView shape = {0};
