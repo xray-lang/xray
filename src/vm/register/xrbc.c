@@ -617,6 +617,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_I64_TO_F32: case XR_RBC_U64_TO_F32: case XR_RBC_U64_TO_F64:
     case XR_RBC_F64_TO_F32:
     case XR_RBC_ITOF: case XR_RBC_FTOI: case XR_RBC_RUNE_FROM_I64:
+    case XR_RBC_RUNE_IS_LETTER:
     case XR_RBC_RUNE_IS_WHITESPACE:
     case XR_RBC_CELL_READ: case XR_RBC_CELL_WRITE:
     case XR_RBC_LT: case XR_RBC_LE: case XR_RBC_EQ:

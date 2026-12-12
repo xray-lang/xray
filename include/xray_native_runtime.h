@@ -266,6 +266,7 @@ XRAY_API void xrt_native_exec_pipe_cleanup_finish(void);
 // even if the diagnostic sink fails. No guest cleanup or exit callback runs.
 XRT_NORETURN XRAY_API void xrt_arithmetic_panic(uint32_t code, uint32_t source_id);
 XRAY_API uint32_t xrt_native_rune_from_i64(int64_t value, uint32_t source_id);
+XRAY_API bool xrt_native_rune_is_letter(uint64_t value, uint32_t source_id);
 XRAY_API bool xrt_native_rune_is_whitespace(uint64_t value, uint32_t source_id);
 XRT_NORETURN XRAY_API void xrt_typed_panic(uint32_t code, uint32_t source_id);
 XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32_t source_id);

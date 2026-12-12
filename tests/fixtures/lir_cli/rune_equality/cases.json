@@ -1,4 +1,9 @@
 {
+  "letter": {
+    "exit": 0,
+    "stdout": "true false\ntrue 1\ntrue true false false false\ntrue true true true true\nfalse false false false\ntrue true true false\nfalse false false false false\n",
+    "stderr": ""
+  },
   "equality": {
     "exit": 0,
     "stdout": "true\ntrue\nfalse\nfalse\ntrue\nfalse\n1\n2\n",

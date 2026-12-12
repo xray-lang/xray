@@ -14,6 +14,22 @@
 
 #include "../test_framework.h"
 #include "base/xunicode.h"
+#include "shared/xr_unicode_letter.h"
+
+TEST(unicode_rune_letters_17) {
+    /* Pinned against all Lu, Ll, Lt, Lm and Lo entries in UnicodeData 17.0.0. */
+    uint64_t hash = UINT64_C(0xcbf29ce484222325);
+    uint32_t count = 0;
+    for (uint32_t cp = 0; cp <= 0x10ffffu; ++cp) {
+        uint32_t letter = xr_unicode_rune_is_letter(cp);
+        count += letter;
+        hash = (hash ^ letter) * UINT64_C(0x100000001b3);
+    }
+    ASSERT_EQ_UINT(count, 145672);
+    ASSERT_EQ_UINT(hash, UINT64_C(0x922305fde0a6d1e9));
+    ASSERT_FALSE(xr_unicode_rune_is_letter(0x110000u));
+    ASSERT_FALSE(xr_unicode_rune_is_letter(UINT32_MAX));
+}
 
 /* ========== Property Lookup ========== */
 
@@ -200,6 +216,9 @@ TEST(unicode_is_property_any) {
 /* ========== Main ========== */
 
 TEST_MAIN_BEGIN()
+
+RUN_TEST_SUITE("Unicode - Rune Classification");
+RUN_TEST(unicode_rune_letters_17);
 
 RUN_TEST_SUITE("Unicode - Property Lookup");
 RUN_TEST(unicode_property_lookup_valid);

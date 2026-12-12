@@ -394,6 +394,7 @@ def parse_source(source, prelude):
                  'BOOL_TRY_PARSE': ('tryParse', '(text: string) -> bool?', 'may_heap', 'allocation,retain,limit')},
             15: {'RUNE_TO_U32': ('toUInt32', '() -> u32', 'no_heap', 'none'),
                 'RUNE_TO_STRING': ('toString', '() -> string', 'may_heap', 'allocation,retain,limit'),
+                'RUNE_IS_LETTER': ('isLetter', '() -> bool', 'no_heap', 'none'),
                 'RUNE_IS_WHITESPACE': ('isWhitespace', '() -> bool', 'no_heap', 'none')},
         }[header[0]]
         used = set()

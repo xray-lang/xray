@@ -201,7 +201,8 @@
     X(I64_TO_F32, AB)                                                                              \
     X(U64_TO_F32, AB)                                                                              \
     X(U64_TO_F64, AB)                                                                              \
-    X(F64_TO_F32, AB)
+    X(F64_TO_F32, AB)                                                                              \
+    X(RUNE_IS_LETTER, AB)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
