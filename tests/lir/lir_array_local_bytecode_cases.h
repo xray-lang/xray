@@ -121,10 +121,10 @@ static size_t array_native_allocation_failures(XrRbcProgram *program, uint64_t e
     CHECK(failures); xrt_billing_owner_drop(control);
     return failures;
 }
-XrRbcProgram *rbc_record_push_fixture(unsigned pushes);
-static size_t record_push_failures(unsigned pushes) {
-    XrRbcProgram *program = rbc_record_push_fixture(pushes);
-    uint64_t expected = 2 * pushes + 8;
+XrRbcProgram *rbc_record_push_fixture(unsigned pushes, bool siblings);
+static size_t record_push_failures(unsigned pushes, bool siblings) {
+    XrRbcProgram *program = rbc_record_push_fixture(pushes, siblings);
+    uint64_t expected = 2 * pushes + (siblings ? 1 : 8);
     size_t failures = array_native_allocation_failures(program, expected);
     array_forwarding_run_retired(program, NULL, 0, expected);
     CHECK(!live_allocations);
@@ -140,10 +140,12 @@ static void array_local_allocation_cases(void) {
     array_native_allocation_failures(program,42); array_forwarding_run_retired(program,NULL,0,42); CHECK(!live_allocations);
     /* The first push detaches from the saved record. Later pushes grow an
      * unshared backing. Every injected failure must refund the whole bill. */
-    size_t small = record_push_failures(32), large = record_push_failures(128);
-    /* Quadrupling the push count needs two additional capacity doublings. */
-    CHECK(large == small + 2);
-    printf("record Array push: %zu/%zu billed allocation failures refunded\n", small, large);
+    for (unsigned siblings = 0; siblings < 2; ++siblings) {
+        size_t small = record_push_failures(32, siblings != 0), large = record_push_failures(128, siblings != 0);
+        /* Quadrupling the push count needs two additional capacity doublings. */
+        CHECK(large == small + 2);
+        printf("record Array push (%u siblings): %zu/%zu billed allocation failures refunded\n", siblings, small, large);
+    }
 }
 #endif
 #endif // LIR_ARRAY_LOCAL_BYTECODE_CASES_H

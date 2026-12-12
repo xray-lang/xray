@@ -399,6 +399,15 @@ static void record_push_cases(void) {
     record_push_order("struct Bag { items: Array<i64> }\n"
         "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
         "while (i < n) { b.items.push(i); print(i); i += 1 }\nprint(len(b.items)) }\ngrow(10)\n", false);
+    record_push_order("struct Bag { id:i64; items:Array<i64>; hot:bool; rate:f64 }\n"
+        "fn grow(n:i64) { var b = Bag{id: 9, items: [], hot: true, rate: 2.5}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(b.rate, len(b.items), b.hot, b.id) }\ngrow(10)\n", true);
+    record_push_order("struct Bag { items:Array<i64>; mark:rune }\n"
+        "fn grow(n:i64) { var b = Bag{items: [], mark: 'X'}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.mark) }\ngrow(10)\n", false);
+    record_push_order("struct Bag { items:Array<i64>; other:Array<i64> }\n"
+        "fn grow(n:i64) { var b = Bag{items: [], other: [7]}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.other[0]) }\ngrow(10)\n", false);
     /* A registered cleanup keeps the complete unprojected Cell round trip. */
     Text printed = held_program("struct Bag { items: Array<i64> }\n"
         "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"

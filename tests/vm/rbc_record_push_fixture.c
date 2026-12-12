@@ -15,12 +15,13 @@
 #include "lir/xlir_lower.h"
 #include "vm/register/xrbc_lir.h"
 
-XrRbcProgram *rbc_record_push_fixture(unsigned pushes) {
+XrRbcProgram *rbc_record_push_fixture(unsigned pushes, bool siblings) {
     char text[512];
-    int size = snprintf(text, sizeof(text), "struct Bag { items: Array<i64> }\n"
-        "fn grow() -> i64 { var b = Bag{items: [7]}\nconst saved = b\nvar i = 0\n"
+    int size = snprintf(text, sizeof(text), "struct Bag { %sitems: Array<i64> }\n"
+        "fn grow() -> i64 { var b = Bag{%sitems: [7]}\nconst saved = b\nvar i = 0\n"
         "while (i < %u) { b.items.push(i); i += 1 }\n"
-        "return len(b.items) + len(saved.items) + saved.items[0] + b.items[%u] }\ngrow()\n", pushes, pushes);
+        "return len(b.items) + len(saved.items) + saved.items[0] + b.items[%u]%s }\ngrow()\n",
+        siblings ? "tag: i64; " : "", siblings ? "tag: -7, " : "", pushes, pushes, siblings ? " + b.tag" : "");
     CHECK(size > 0 && (size_t)size < sizeof(text));
     SourceFixture source = source_fixture(text);
     XrLirLowered lowered = {0};
