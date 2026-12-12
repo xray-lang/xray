@@ -124,6 +124,7 @@
     "stdlib_lsp_stdlib_sync",
     "test_lir_cli_effects",
     "test_lir_cli_integer_bits",
+    "test_lir_cli_print_line",
     "test_lir_cli_shared_loan_suspend",
     "test_native_package_source_contract",
     "test_native_package_vm_authority",
@@ -283,6 +284,8 @@
     "test_cli_resource_profiles_test_role"
   ],
   "native": [
+    "lir_sum_u16",
+    "lir_sum_carrier_gate",
     "test_cli_forwarded_ref_callback",
     "test_cli_resource_profiles_native",
     "test_lir_cli_host_links",
