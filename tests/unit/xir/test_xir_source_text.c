@@ -27,14 +27,16 @@ static XrCompileResourceLimits text_limits(void) {
     return (XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY,0,true};
 }
 /* This wraps the real resource/session/source calls. No result is fabricated. */
-static XrXirStatus text_check(const XrXirSourceRequest *input, const char *logical,
-    const char *text, size_t length, XrCompileResourceLimits limits, XrXirSourceResult *output) {
+static XrXirStatus text_check_control(const XrXirSourceRequest *input, const char *logical,
+    const char *text, size_t length, XrCompileResourceLimits limits, XrXirSourceResult *output,
+    XrCompileRequestControl *control) {
     XrXirCompileContext context = {0}; XrCompilerSession *session = NULL;
     XrCompileResourceStatus created = xr_compile_resources_new(&limits, &context.resources);
     if (created != XR_COMPILE_RESOURCE_OK)
         return xir_compile_resource_status(created);
     context.limits = xr_xir_compile_default_limits();
     XrCompileResourceStatus made = xr_compile_session_new(context.resources, &session);
+    if (made == XR_COMPILE_RESOURCE_OK && control) made = xr_compile_session_bind_request(session, control);
     XrXirStatus status = xir_compile_resource_status(made);
     if (status == XR_XIR_OK) {
         XrXirSourceRequest request = *input; request.context = &context; request.session = session;
@@ -47,8 +49,39 @@ static XrXirStatus text_check(const XrXirSourceRequest *input, const char *logic
     xr_compile_resources_release(context.resources);
     return status;
 }
+static XrXirStatus text_check(const XrXirSourceRequest *input, const char *logical,
+    const char *text, size_t length, XrCompileResourceLimits limits, XrXirSourceResult *output) {
+    return text_check_control(input, logical, text, length, limits, output, NULL);
+}
 static void text_physical_zero(void) {
     CHECK(!source_fixture_compile_live && !source_fixture_compile_bytes);
+}
+typedef struct ConstructorCancel { size_t polls, trigger; } ConstructorCancel;
+static bool constructor_cancel_poll(const void *opaque) {
+    ConstructorCancel *state = (ConstructorCancel *)opaque;
+    ++state->polls;
+    return state->trigger && state->polls >= state->trigger;
+}
+static void constructor_cancellation(const XrXirSourceRequest *request) {
+    static const char source[] =
+        "class Parcel { id:i64; init(id:i64) { this.id=id; this.id+=1 } }\n"
+        "fn make(n:i64) -> i64 { return Parcel(n).id }\n";
+    size_t polls = 0;
+    for (size_t trigger = 0; trigger <= polls; ++trigger) {
+        ConstructorCancel state = {0, trigger};
+        XrCompileRequestControl control = {0};
+        XrCompileRequestOptions options = {.cancel_poll=constructor_cancel_poll,.cancel_context=&state};
+        CHECK(xr_compile_request_control_init(&options, &control) == XR_COMPILE_RESOURCE_OK);
+        XrXirSourceResult result = {0};
+        XrXirStatus status = text_check_control(request, NULL, source, sizeof(source)-1, text_limits(), &result, &control);
+        if (!trigger) {
+            CHECK(status == XR_XIR_OK && result.checked && result.snapshot && state.polls);
+            polls = state.polls;
+        } else CHECK(status == XR_XIR_CANCELLED && !result.checked && !result.snapshot);
+        xr_xir_compile_source_result_free(&result);
+        text_physical_zero();
+    }
+    printf("Constructor cancellation prefixes=%zu physical=0/0\n", polls);
 }
 static void text_facts(const XrXirSourceResult *result, const char *path) {
     const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(result->snapshot);
@@ -545,6 +578,7 @@ int main(int argc,char **argv) {
     CHECK(text_check(&memory_request, "root.xr", entry_text, sizeof(entry_text)-1, text_limits(), &result) == XR_XIR_BAD_STRUCTURE);
     CHECK(!result.checked && !result.snapshot); text_physical_zero();
     if (argc == 1) {
+        constructor_cancellation(&memory_request);
         text_static_string_conversions(memory_request);
         class_method_index_program(&memory_request,false);
         class_method_index_program(&memory_request,true);

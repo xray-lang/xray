@@ -140,7 +140,8 @@ static bool source_class_stage_wrapper(SourceContext *ctx) {
 static bool source_class_field_defaults(SourceContext *ctx,uint32_t first) {
     SourceFunction *body=&ctx->bodies[ctx->function];
     uint32_t owner=ctx->identities[ctx->function].nominal_owner-1,count=ctx->nominals.declarations[owner].field_count;
-    XrXirType type=source_constructor_field_owner(ctx);
+    XrXirType type;
+    if(!source_constructor_field_owner(ctx,&type))return false;
     bool implicit=body->node->type==AST_CLASS_DECL;
     XrHirNominalDefaults defaults=source_hir_nominal_defaults(ctx,owner);
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;

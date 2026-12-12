@@ -1450,7 +1450,7 @@ static bool source_literal_append(SourceContext *ctx, AstNode *node, const char 
 #include "xxir_source_integer_methods.inc.c"
 #include "xxir_source_decimal.inc.c"
 #include "xxir_source_scalar_methods.inc.c"
-static bool source_constructor_receiver(SourceContext *ctx, AstNode *node);
+static SourceName *source_constructor_receiver(SourceContext *ctx, AstNode *node);
 static bool source_constructor_field(SourceContext *ctx, AstNode *node, const char *name, SourceValue *value, AstNode *incoming);
 static bool source_constructor_array_place(SourceContext *ctx, AstNode *node, XrXirType receiver, SourceValue *place);
 #include "xxir_source_nominal_contract.inc.c"
@@ -2282,6 +2282,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_SUSPEND, XR_XIR_UNIT, {0}, {0}, 0, {0}}, value);
         }
         if (source_thread_spawn_callee(ctx, callee)) return source_thread_spawn(ctx, node, result_context, value);
+        SourceName *constructor_receiver;
         if (!source_static_select(ctx, callee, base, false, &selected)) return false;
         if (selected.method) {
             binding = target = selected.method;
@@ -2291,8 +2292,8 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                 return source_buffer_scoped_call(ctx,node,base,value);
             binding = base; target = imported_declaration(ctx, base, member->name);
         }
-        else if (source_constructor_receiver(ctx, member->object) &&
-            !source_method_find(ctx, visible_name(ctx,"this")->type, member->name)) {
+        else if ((constructor_receiver = source_constructor_receiver(ctx, member->object)) &&
+            !source_method_find(ctx, constructor_receiver->type, member->name)) {
             if (!expression(ctx, callee, &indirect)) return false;
             indirect_ready = true;
         } else {
