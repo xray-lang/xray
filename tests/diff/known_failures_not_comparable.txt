@@ -297,44 +297,18 @@ tests/diff/cases/semantics/slice/slice_single_source_return.xr  # error: project
 tests/diff/cases/semantics/slice/slice_value_to_string.xr  # error: value has no admitted builtin display
 tests/diff/cases/semantics/slice/string_byte_slice_view.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/slice/string_from_utf8_slice.xr  # error: E0330: throwing call requires try or a try body
-tests/diff/cases/semantics/stdlib/base64_isvalid_direct.xr  # Nullable payload has no inline POD layout is not supported by LIR lowering yet
-tests/diff/cases/semantics/stdlib/base64_module.xr  # Nullable payload has no inline POD layout is not supported by LIR lowering yet
-tests/diff/cases/semantics/stdlib/base64_property_direct.xr  # Nullable payload has no inline POD layout is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/buffer_asbytes_write_rejected_shared_core.xr  # error: indexed view assignment requires an admitted MutSlice
-tests/diff/cases/semantics/stdlib/cluster_protocol_pure_direct.xr  # error: class field carrier is not implemented
-tests/diff/cases/semantics/stdlib/cluster_wire_protocol_pure_direct.xr  # error: class field carrier is not implemented
-tests/diff/cases/semantics/stdlib/compress_checksum_direct.xr  # XOR_INT is not supported by LIR lowering yet
-tests/diff/cases/semantics/stdlib/compress_external_codec_direct.xr  # throwing or variadic callable ABI is not supported by LIR lowering yet
-tests/diff/cases/semantics/stdlib/compress_roundtrip_direct.xr  # throwing or variadic callable ABI is not supported by LIR lowering yet
-tests/diff/cases/semantics/stdlib/compress_truncated_direct.xr  # throwing or variadic callable ABI is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/coro_typed_diagnostics_direct.xr  # error: name does not resolve to an admitted nominal type
 tests/diff/cases/semantics/stdlib/coro_typed_local_pool.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/stdlib/coro_typed_local_shell_reuse.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/stdlib/coro_typed_local_sync.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/stdlib/csv_pure_module_direct.xr  # record field has no canonical physical carrier is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/datetime_int_arg_shared_core.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/stdlib/encoding_property_direct.xr  # error: constructed XIR failed checking during view lifetime normalization at function 9 block 2 instruction 5 
 tests/diff/cases/semantics/stdlib/fixed_array_ptr_shared_core.xr  # error: this fixed array element is not yet supported by the compiler
-tests/diff/cases/semantics/stdlib/http2_surface_direct.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/stdlib/http_chunked_body_pure_direct.xr  # error: class field carrier is not implemented
 tests/diff/cases/semantics/stdlib/http_error_nested_enum_payload_direct.xr  # error: class field carrier is not implemented
-tests/diff/cases/semantics/stdlib/http_headers_typed_direct.xr  # error: class field carrier is not implemented
-tests/diff/cases/semantics/stdlib/http_pure_helpers_direct.xr  # error: class field carrier is not implemented
-tests/diff/cases/semantics/stdlib/http_request_head_pure_direct.xr  # error: class field carrier is not implemented
-tests/diff/cases/semantics/stdlib/http_request_message_pure_direct.xr  # error: class field carrier is not implemented
-tests/diff/cases/semantics/stdlib/http_request_text_pure_direct.xr  # error: class field carrier is not implemented
-tests/diff/cases/semantics/stdlib/http_response_head_pure_direct.xr  # error: class field carrier is not implemented
-tests/diff/cases/semantics/stdlib/http_response_text_pure_direct.xr  # error: class field carrier is not implemented
-tests/diff/cases/semantics/stdlib/http_router_pure_direct.xr  # error: class field carrier is not implemented
-tests/diff/cases/semantics/stdlib/http_typed_request_surface.xr  # error: class field carrier is not implemented
 tests/diff/cases/semantics/stdlib/io_chmod_shared_core.xr  # error: receiver may be null: check it for null, unwrap it with !, or use ?.
-tests/diff/cases/semantics/stdlib/io_system_direct.xr  # error: len receiver family is not admitted
 tests/diff/cases/semantics/stdlib/io_touch_shared_core.xr  # error: receiver may be null: check it for null, unwrap it with !, or use ?.
 tests/diff/cases/semantics/stdlib/io_write_shared_core.xr  # error: len receiver family is not admitted
-tests/diff/cases/semantics/stdlib/log_level_enum_direct.xr  # error: method declaration contract is not admitted
-tests/diff/cases/semantics/stdlib/log_pure_module_direct.xr  # error: method declaration contract is not admitted
 tests/diff/cases/semantics/stdlib/math_random_int_arg_shared_core.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/stdlib/mem_alloc_shared_core.xr  # error: indexed view assignment requires an admitted MutSlice
 tests/diff/cases/semantics/stdlib/mem_bulk_shared_core.xr  # error: this function declaration syntax is not yet supported by the compiler
 tests/diff/cases/semantics/stdlib/mem_cache_maintenance_shared_core.xr  # class without a proven acyclic allocation layout is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/mem_fence_unit_binding.xr  # error: unit argument is not admitted
@@ -347,14 +321,11 @@ tests/diff/cases/semantics/stdlib/mem_page_alloc_overloads_shared_core.xr  # err
 tests/diff/cases/semantics/stdlib/mem_page_shared_core.xr  # error: pointer member is not executable
 tests/diff/cases/semantics/stdlib/mem_prefetch_shared_core.xr  # error: this function declaration syntax is not yet supported by the compiler
 tests/diff/cases/semantics/stdlib/mem_volatile_shared_core.xr  # error: this function declaration syntax is not yet supported by the compiler
-tests/diff/cases/semantics/stdlib/net_byte_io_direct.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/stdlib/net_copy_bidirectional_cancel.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/stdlib/net_copy_bidirectional_error_enum.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/stdlib/net_copy_bidirectional_transfer.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/stdlib/net_copy_bidirectional_type_surface.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/stdlib/os_exec_system_direct.xr  # error: Array member has no admitted value-operation contract
-tests/diff/cases/semantics/stdlib/os_query_system_direct.xr  # Nullable payload has no inline POD layout is not supported by LIR lowering yet
-tests/diff/cases/semantics/stdlib/parallel_api_reference.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/stdlib/parallel_plan_close_during_dispatch.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/stdlib/parallel_plan_close_lifecycle.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/stdlib/parallel_plan_map_cleanup_after_panic.xr  # error: E0330: throwing call requires try or a try body
@@ -364,12 +335,9 @@ tests/diff/cases/semantics/stdlib/pointer_provenance_lifetime_shared_core.xr  # 
 tests/diff/cases/semantics/stdlib/probe_module_shapes.xr  # error: closure parameter requires an annotation or complete callable context
 tests/diff/cases/semantics/stdlib/process_schema_shared_core.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/stdlib/range_generic_format_shared_core.xr  # error: value has no admitted builtin display
-tests/diff/cases/semantics/stdlib/regex_escape_direct.xr  # error: receiver may be null: check it for null, unwrap it with !, or use ?.
 tests/diff/cases/semantics/stdlib/runtime_domain_bytes.xr  # module slot payload type is not supported by LIR lowering yet
-tests/diff/cases/semantics/stdlib/simd_portable_integer_vectors.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/stdlib/sync_module_import.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/stdlib/sync_namespace_import.xr  # error: struct declaration contract is not admitted
-tests/diff/cases/semantics/stdlib/sys_barrier_direct.xr  # record field has no canonical physical carrier is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/sys_condvar_direct.xr  # record field has no canonical physical carrier is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/sys_dylib_direct.xr  # error: import requires an exported declaration
 tests/diff/cases/semantics/stdlib/sys_mutex_direct.xr  # record field has no canonical physical carrier is not supported by LIR lowering yet
@@ -383,8 +351,6 @@ tests/diff/cases/semantics/stdlib/sys_threadlocal_basic.xr  # error: GO target r
 tests/diff/cases/semantics/stdlib/sys_threadlocal_init_throw_retry.xr  # class without a proven acyclic allocation layout is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/sys_threadlocal_nullable.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/sys_threadlocal_recursive_init.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/stdlib/ws_pure_protocol_direct.xr  # error: Array member has no admitted value-operation contract
-tests/diff/cases/semantics/stdlib/yaml_pure_module_direct.xr  # enum payload field of a non-scalar type is not supported by LIR lowering yet
 tests/diff/cases/semantics/string/builtin_runtime_string_split.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/string/char_scalar.xr  # error: scalar method requires its exact admitted ordinary declaration
 tests/diff/cases/semantics/string/multiconcat.xr  # error: null requires an exact nullable context
