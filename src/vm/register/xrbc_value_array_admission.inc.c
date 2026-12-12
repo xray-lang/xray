@@ -380,12 +380,11 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
     uint32_t array = create ? a.result : a.count ? args[0] : 0;
     XrtValueKind kind=rbc_value_kind(module,code,array);
     if (!xrt_value_kind_is_array(kind)) return false;
-    /* The sealed LIR receipt gives the plain register lanes their exact Rune
-     * or I64 types. Raw container instructions have no such receipt. */
-    if (kind == XRT_VALUE_ARRAY_RUNE && (!xr_rbc_module_code_owner(module) ||
-        rbc_value_code(module, function) != code || !xr_lir_rune_array_operation((XrLirArrayOperation)a.index))) return false;
-    if (kind == XRT_VALUE_ARRAY_BOOL && (!xr_rbc_module_code_owner(module) || a.index > XR_LIR_ARRAY_OP_PUSH))
-        return false;
+    /* The sealed LIR receipt gives plain register lanes their exact Rune,
+     * Bool or I64 types. Raw container instructions have no such receipt. */
+    if ((kind == XRT_VALUE_ARRAY_RUNE || kind == XRT_VALUE_ARRAY_BOOL) &&
+        (!xr_rbc_module_code_owner(module) || rbc_value_code(module, function) != code ||
+         !xr_lir_local_scalar_array_operation((XrLirArrayOperation)a.index))) return false;
     if (rbc_value_module_array(module, code, function, array)) {
         if (create || a.other || a.window != UINT32_MAX || !rbc_value_scalar(code,function,a.result,XR_RBC_BITS))
             return false;

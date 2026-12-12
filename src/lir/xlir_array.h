@@ -29,9 +29,11 @@ typedef enum XrLirArrayOperation {
     XR_LIR_ARRAY_OP_REPLACE_BATCH /* Ownership event for PARALLEL_MAP_INTO. */
 } XrLirArrayOperation;
 
-static inline bool xr_lir_rune_array_operation(XrLirArrayOperation operation) {
+/* Bool and Rune have typed local bindings, but no reference or State mutation ABI. */
+static inline bool xr_lir_local_scalar_array_operation(XrLirArrayOperation operation) {
     return operation == XR_LIR_ARRAY_OP_NEW || operation == XR_LIR_ARRAY_OP_LEN ||
-        operation == XR_LIR_ARRAY_OP_GET;
+        operation == XR_LIR_ARRAY_OP_GET || operation == XR_LIR_ARRAY_OP_SET ||
+        operation == XR_LIR_ARRAY_OP_PUSH;
 }
 
 static inline bool xr_lir_class_array_set_element_supported(XrLirType element) {

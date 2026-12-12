@@ -271,10 +271,30 @@ static void rune_arrays(void) {
     CHECK(!borrow(&fixture, 2));
     same_bill(fixture.billing, baseline);
     OK(xrt_array_backing_copy_create(fixture.frame, 2, &fixture.types, kind, original, 8));
-    const XrtArrayBacking *copy = (const XrtArrayBacking *)borrow(&fixture, 2);
+    XrtArrayBacking *copy = (XrtArrayBacking *)borrow(&fixture, 2);
     CHECK(copy != original && copy->length == 4 && copy->capacity == 8);
     CHECK(!memcmp(copy->elements, compact, sizeof(compact)));
     BAD(xrt_array_backing_display_create(fixture.frame, 3, &fixture.types, copy, kind));
+    const uint64_t invalid[] = {surrogate[1], out_of_range[1], upper_lane[1]};
+    baseline = xrt_billing_owner_stats(fixture.billing);
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+        XrtArrayUpdate edit = {XRT_ARRAY_UPDATE_SET, 0, {.kind=kind, .value.rune=invalid[i]}};
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            bool applied = true;
+            BAD(xrt_array_backing_try_update(copy, &edit, &applied));
+            BAD(xrt_array_backing_update_create(fixture.frame, 3, &fixture.types, copy, &edit));
+            CHECK(!applied && !borrow(&fixture, 3) && copy->length == 4);
+            CHECK(!memcmp(copy->elements, compact, sizeof(compact)));
+            edit.operation = XRT_ARRAY_UPDATE_PUSH;
+        }
+    }
+    XrtArrayUpdate append = {XRT_ARRAY_UPDATE_PUSH, 0, {.kind=kind, .value.rune=0x1f600}};
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    CHECK(xrt_array_backing_update_create(fixture.frame, 3, &fixture.types, original, &append) ==
+        XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+    CHECK(!borrow(&fixture, 3) && original->length == 4 && !memcmp(original->elements, compact, sizeof(compact)));
+    same_bill(fixture.billing, baseline);
     fixture_done(&fixture);
 }
 static void string_arrays(void) {

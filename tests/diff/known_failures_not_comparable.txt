@@ -350,7 +350,6 @@ tests/diff/cases/semantics/stdlib/sys_threadlocal_recursive_init.xr  # error: na
 tests/diff/cases/semantics/string/builtin_runtime_string_split.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/string/char_scalar.xr  # error: scalar method requires its exact admitted ordinary declaration
 tests/diff/cases/semantics/string/multiconcat.xr  # error: null requires an exact nullable context
-tests/diff/cases/semantics/string/rune_string_conversion.xr  # CONST_RUNE is not supported by LIR lowering yet
 tests/diff/cases/semantics/string/string_surface_declared_methods.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/string/template_nested_quotes.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/string/unicode_escape.xr  # GENERATOR_NEW is not supported by LIR lowering yet

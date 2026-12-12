@@ -31,7 +31,26 @@
     "source_error": ":2:34: error: expression cannot satisfy its declared type"
   },
   "rune_array_push": {
-    "lowering_error": ":3:5: Array<rune> operation is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "2\n",
+    "stderr": "",
+    "c_count": {
+      "XRT_ARRAY_UPDATE_PUSH": 1
+    }
+  },
+  "rune_array_mutate": {
+    "exit": 0,
+    "stdout": "2 0 雪\n3 😀 雪 😀\n4 雪 雪 57344 1114111 1\n",
+    "stderr": "",
+    "c_count": {
+      "XRT_ARRAY_UPDATE_PUSH": 4,
+      "XRT_ARRAY_UPDATE_SET": 3
+    }
+  },
+  "rune_array_set_bounds": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"
   },
   "wrong_depth": {
     "source_error": ":4:15: error: expression cannot satisfy its declared type"

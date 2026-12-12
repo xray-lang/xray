@@ -213,10 +213,10 @@ XR_FUNC bool xr_lir_internal_array_intrinsic_valid(const XrLirModule *m, const X
     XrLirType element = xr_lir_array_intrinsic_element(shape);
     XrLirType inner = xr_lir_array_inner_element(m, element);
     XrLirType item = xr_lir_array_item_type(m, element);
-    if (element == XR_LIR_I1 && (shape->operation < XR_LIR_ARRAY_OP_NEW ||
-        shape->operation > XR_LIR_ARRAY_OP_PUSH || (entry->parameter_count && entry->parameters[0] == XR_LIR_ARRAY_REF)))
+    if ((element == XR_LIR_I1 || element == XR_LIR_RUNE) &&
+        (!xr_lir_local_scalar_array_operation(shape->operation) ||
+         (entry->parameter_count && entry->parameters[0] == XR_LIR_ARRAY_REF)))
         return false;
-    if (element == XR_LIR_RUNE && !xr_lir_rune_array_operation(shape->operation)) return false;
     if (xr_lir_task_handle(element) && shape->operation != XR_LIR_ARRAY_OP_NEW &&
         shape->operation != XR_LIR_ARRAY_OP_GET && shape->operation != XR_LIR_ARRAY_OP_TASK_FIRST &&
         shape->operation != XR_LIR_ARRAY_OP_TASK_ALL_I64 && shape->operation != XR_LIR_ARRAY_OP_LEN &&
@@ -452,8 +452,9 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
         XR_LIR_ARRAY_OP_RESERVE, XR_LIR_ARRAY_OP_WITH_CAPACITY
     };
     enum { u32_value_rows = sizeof(u32_operations) / sizeof(*u32_operations), u32_ref_rows = 2 };
-    const uint32_t bool_rows = m->needs_bool_array ? sizeof(local_operations) / sizeof(local_operations[0]) : 0;
-    const uint32_t rune_rows = m->needs_rune_array ? XR_LIR_ARRAY_OP_GET : 0;
+    const uint32_t local_rows = sizeof(local_operations) / sizeof(local_operations[0]);
+    const uint32_t bool_rows = m->needs_bool_array ? local_rows : 0;
+    const uint32_t rune_rows = m->needs_rune_array ? local_rows : 0;
     const uint32_t u32_rows = m->needs_u32_array ? u32_value_rows + u32_ref_rows : 0;
     const uint32_t owned_count = sizeof(owned_operations) / sizeof(owned_operations[0]);
     uint32_t task_rows = 0;
