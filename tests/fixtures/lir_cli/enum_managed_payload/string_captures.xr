@@ -5,11 +5,27 @@ fn escaped(s: string) -> sendable fn(string) -> string {
     const copy = s + "!"
     return capture(copy, "。")
 }
+fn identity(s: string) -> fn(i64) -> string {
+    return fn(v: i64) -> string { return s }
+}
+fn choose(prefix: string) -> fn(i64) -> string {
+    const m: Map<string, i64> = {"answer": 40}
+    const s = prefix + "!"
+    return fn(v: i64) -> string { return s + string((m["answer"] ?? 0) + v) }
+}
+fn afterDrop(s: string) -> string {
+    const read = identity(s + "!")
+    return read(0)
+}
 fn test() {
     const first = escaped("甲")
     const other = capture("", "?")
     print(first("one"))
     print(other("two"))
     print(first("three"))
+    print(afterDrop("saved"))
+    const next = choose("owner")
+    print(next(2))
+    print(next(3))
 }
 test()

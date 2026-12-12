@@ -16,7 +16,7 @@
  },
  "string_captures": {
   "exit": 0,
-  "stdout": "甲!one。\ntwo?\n甲!three。\n",
+  "stdout": "甲!one。\ntwo?\n甲!three。\nsaved!\nowner!42\nowner!43\n",
   "stderr": ""
  },
  "callback_record": {

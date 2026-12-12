@@ -1289,12 +1289,16 @@ static XrtManagedStatus rbc_value_replace(const XrRbcModule *module, XrRbcStack 
         return rbc_value_inline_replace(module,stack,destination,input.address);
     if (home->value_home)
         return rbc_value_dynamic_replace(module, stack, destination, output.address, input.address, copy);
+    /* Captured headers are borrowed directly from the environment. They have
+     * no frame slot to copy from, so retain through the destination home. */
     if (copy && from->parameter &&
         from->parameter<=source.activation->code->parameter_count &&
         source.activation->borrowed_parameters[from->parameter-1] &&
         xr_rbc_module_code_owner(module) &&
-        rbc_value_map(module,source.activation->code,source.value,false) &&
-        rbc_value_map(module,destination.activation->code,destination.value,true))
+        ((rbc_value_map(module,source.activation->code,source.value,false) &&
+          rbc_value_map(module,destination.activation->code,destination.value,true)) ||
+         (rbc_value_string(module,source.activation->code,source.value,false) &&
+          rbc_value_string(module,destination.activation->code,destination.value,true))))
         return rbc_value_inline_replace(module,stack,destination,input.address);
     if (copy) {
         if (home->owner_count!=1) return XRT_MANAGED_ARGUMENT;
