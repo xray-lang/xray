@@ -11,6 +11,7 @@
  *   The byte count is type metadata; inline storage contains bytes, not handles.
  */
 #include "xir/xxir_fixed_array.h"
+#include "xir/xxir_compile_domain.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_array.h"
 #include "xir/xxir_types.h"
@@ -219,6 +220,19 @@ static void fixed_element_widths(const XrXirCompileContext *context, XrXirType e
     CHECK(xr_xir_fixed_array_get(&out,2,&lane,&fault)==XR_XIR_VALUE_OK && lane.payload==INT64_MIN);
     xr_xir_value_drop(&lane);xr_xir_value_drop(&out);
     CHECK(xr_xir_domain_stats(domain).live_bytes==baseline);
+    XrXirDomain *borrowed=NULL,*compiler=NULL;
+    CHECK(xr_xir_compile_value_domain_borrow(context->resources,&value,arena,&borrowed)==
+        XR_XIR_VALUE_BAD_ARGUMENT && !borrowed);
+    CHECK(xr_xir_compile_domain_new(context->resources,65536,&compiler)==XR_XIR_VALUE_OK);
+    XrXirValueAdmission target={.arena=arena,.domain=compiler};
+    CHECK(xr_xir_fixed_array_receive(fixed,&value,&target,&out)==XR_XIR_VALUE_OK && value.payload!=out.payload);
+    SourceFixtureOwner foreign={0};source_fixture_owner_new(&foreign);
+    CHECK(xr_xir_compile_value_domain_borrow(foreign.context.resources,&out,arena,&borrowed)==
+        XR_XIR_VALUE_BAD_ARGUMENT && !borrowed);
+    source_fixture_owner_free(&foreign);
+    CHECK(xr_xir_compile_value_domain_borrow(context->resources,&out,arena,&borrowed)==
+        XR_XIR_VALUE_OK && borrowed==compiler);
+    xr_xir_value_drop(&out);xr_xir_domain_drop(compiler);
     xr_xir_value_drop(&value);
     xr_xir_domain_drop(domain);xr_xir_compile_type_arena_drop(arena);
 }

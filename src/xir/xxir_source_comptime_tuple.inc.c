@@ -13,6 +13,7 @@
 #include "xxir_tuple.h"
 #include "xxir_nullable.h"
 #include "xxir_array.h"
+#include "xxir_fixed_array.h"
 #include "xxir_type_arena.h"
 #include "xxir_enum.h"
 #include "xxir_compile_domain.h"
@@ -49,6 +50,7 @@ static bool source_comptime_result_value(SourceContext *ctx,AstNode *node,
     }
     bool shape=type==XR_XIR_STRING?!arity:ordered?tuple.count==arity:
         arity==1 && (xr_xir_type_is_nullable(types,type) || xr_xir_type_is_array(types,type) ||
+            xr_xir_type_is_fixed_array(types,type) ||
             xr_xir_type_is_struct(types,type) || xr_xir_type_is_enum(types,type));
     if (!shape || !xr_xir_value_argument(value,arena,type)) return false;
     /* Empty enum carriers are owned by their immutable arena and have no
@@ -111,6 +113,26 @@ static bool source_comptime_constant_leaf(SourceContext *ctx,AstNode *node,
 }
 static bool source_comptime_constant(SourceContext *ctx,AstNode *node,
     const XrXirValue *input,XrXirType target,SourceValue *output) {
+    if (xr_xir_type_is_fixed_array(&ctx->types,target)) {
+        XrXirType element=xr_xir_fixed_array_element(&ctx->types,target);
+        uint32_t count=xr_xir_fixed_array_length(&ctx->types,target);
+        int64_t actual=0;
+        if (!count || xr_xir_fixed_array_count(input,&actual)!=XR_XIR_VALUE_OK || actual!=count)
+            return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"comptime fixed array changed length");
+        SourceValue *lanes=source_alloc(ctx,count,sizeof(*lanes));
+        if (!lanes) return false;
+        for (uint32_t i=0;i<count;++i) {
+            if (!(i&63u) && !source_request_poll(ctx,node)) return false;
+            XrXirValue lane={0};
+            if (xr_xir_fixed_array_get(input,i,&lane,NULL)!=XR_XIR_VALUE_OK || lane.type!=(uint32_t)element)
+                return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"comptime fixed array changed element type");
+            if (!source_comptime_constant_leaf(ctx,node,&lane,element,lanes+i)) return false;
+        }
+        bool emitted=source_recipe_group(ctx,(XrXirInstruction){.op=XR_XIR_FIXED_ARRAY_NEW,.type=target},
+            lanes,count,output);
+        source_retire_array(ctx,lanes);
+        return emitted;
+    }
     SourceComptimeTupleFrame *stack=NULL;uint32_t depth=0,capacity=0;
     XrXirValue current=*input;bool current_owned=false,ok=true;SourceValue result={0};
     for (;;) {

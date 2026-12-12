@@ -58,6 +58,18 @@ XR_FUNC XrXirValueStatus xr_xir_fixed_array_from_bytes(XrXirType type,const uint
     }
     xr_xir_value_graph_end();return status;
 }
+XR_FUNC XrXirValueStatus xr_xir_fixed_array_receive(XrXirType type,const XrXirValue *source,
+    XrXirValueAdmission *admission,XrXirValue *output) {
+    int64_t length=0;
+    if(!admission || !admission->arena || xr_xir_fixed_array_count(source,&length)!=XR_XIR_VALUE_OK)
+        return XR_XIR_VALUE_BAD_ARGUMENT;
+    const XrXirTypes *from=xr_xir_compile_type_arena_types(xr_xir_value_arena(source));
+    const XrXirTypes *to=xr_xir_compile_type_arena_types(admission->arena);
+    if(xr_xir_fixed_array_element(from,(XrXirType)source->type)!=xr_xir_fixed_array_element(to,type) ||
+        length!=xr_xir_fixed_array_length(to,type))return XR_XIR_VALUE_BAD_ARGUMENT;
+    const XirFixedArray *fixed=(const XirFixedArray *)object_pointer(source);
+    return xr_xir_fixed_array_from_bytes(type,fixed->bytes,(uint32_t)length,admission,output);
+}
 XR_FUNC XrXirValueStatus xr_xir_fixed_array_new(XrXirType type,const XrXirValue *values,
     uint32_t count,XrXirValueAdmission *admission,XrXirValue *output) {
     if(!values || !admission || !admission->arena || !admission_domain_current(admission) ||

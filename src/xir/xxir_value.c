@@ -681,7 +681,8 @@ XR_FUNC XrXirValueStatus xr_xir_compile_value_domain_borrow(XrCompileResources *
     if (!xr_xir_value_argument(value,arena,(XrXirType)value->type)) return XR_XIR_VALUE_BAD_ARGUMENT;
     XirObject *object=object_pointer(value);
     if (object->type!=XR_XIR_STRING && object->kind!=XR_XIR_TYPE_ARRAY && object->kind!=XR_XIR_TYPE_NOMINAL &&
-        object->kind!=XR_XIR_TYPE_NULLABLE && object->kind!=XR_XIR_TYPE_TUPLE) return XR_XIR_VALUE_BAD_ARGUMENT;
+        object->kind!=XR_XIR_TYPE_NULLABLE && object->kind!=XR_XIR_TYPE_TUPLE &&
+        object->kind!=XR_XIR_TYPE_FIXED_ARRAY) return XR_XIR_VALUE_BAD_ARGUMENT;
     if (!xr_xir_domain_is_compile(object->domain) || object->domain->compile_resources!=resources)
         return XR_XIR_VALUE_BAD_ARGUMENT;
     *output=object->domain;return XR_XIR_VALUE_OK;

@@ -48,6 +48,12 @@ static XrXirCtfeStatus ctfe_result_publish(ScalarRun *run,const XrXirValue *valu
         if ((uint64_t)length>maximum) return XR_XIR_CTFE_OUTPUT_LIMIT;
         return ctfe_value_status(xr_xir_value_copy(value,output));
     }
+    if (xr_xir_type_is_fixed_array(run->module->types,type)) {
+        uint64_t bytes=xr_xir_fixed_array_bytes(run->module->types,type);
+        if (!bytes) return XR_XIR_CTFE_BAD_ARTIFACT;
+        if (bytes>maximum) return XR_XIR_CTFE_OUTPUT_LIMIT;
+        return ctfe_value_status(xr_xir_value_copy(value,output));
+    }
     if (ctfe_composite_node(run->module->types,type)) {
         XrXirCtfeStatus status=ctfe_tuple_export_bytes(run,value,state,maximum);
         if (status!=XR_XIR_CTFE_OK) return status;

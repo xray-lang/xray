@@ -1,6 +1,9 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
 #include "xir/xxir_compile_memory.h"
 #include "xir/xxir_checked.h"
+#include "xir/xxir_ctfe.h"
+#include "xir/xxir_fixed_array.h"
+#include "base/xsha256.h"
 #include "xir/xxir_class_method_internal.h"
 #include "xir/xxir_comptime_pending_internal.h"
 #include "xir/xxir_construction_internal.h"
@@ -143,6 +146,57 @@ static void text_rejections(const XrXirSourceRequest *request) {
             (mode == 7 ? XR_XIR_BUDGET : XR_XIR_BAD_STRUCTURE));
         CHECK(!result.checked && !result.snapshot); text_physical_zero();
     }
+}
+static void fixed_receiving(const XrXirSourceRequest *request) {
+    static const char text[] =
+        "fn table()->[i64;3]{return [-9223372036854775808,-1,7]}\n"
+        "fn keep(a:[i64;3])->[i64;3]{return a}\n"
+        "fn unsignedTable(a:[u64;3])->[u64;3]{return a}\n"
+        "fn shorter(a:[i64;2])->[i64;2]{return a}\n"
+        "print(keep(table())[0])\nprint(unsignedTable([1;3])[0])\nprint(shorter([1;2])[0])\n";
+    XrXirSourceResult source={0};
+    CHECK(text_check(request,"root.xr",text,sizeof(text)-1,text_limits(),&source)==XR_XIR_OK);
+    XrXirArtifact *closed=NULL,*lowered=NULL;
+    CHECK(xr_xir_compile_specialize(source.checked,&closed,NULL,NULL)==XR_XIR_OK);
+    xr_xir_compile_source_result_free(&source);
+    XrXirCheckedPacket packet={0};
+    CHECK(xr_xir_compile_checked_write(closed,&packet,NULL)==XR_XIR_OK);
+    XrXirCtfeCallRequest call={.evaluation={.target=XR_XIR_HOST_TARGET,
+        .limits={XR_XIR_CTFE_MAX_STEPS,XR_XIR_CTFE_MAX_FRAME_BYTES,23}},.call_depth=XR_XIR_CTFE_MAX_CALL_DEPTH};
+    xr_sha256(packet.bytes,packet.length,call.evaluation.checked_identity);
+    xr_xir_compile_checked_packet_free(&packet);
+    CHECK(xr_xir_compile_lower(closed,&call.evaluation.target,NULL,&lowered,NULL)==XR_XIR_OK);
+    xr_xir_compile_artifact_free(closed);
+    call.evaluation.artifact=lowered;
+    const XrXirModule *module=xr_xir_compile_artifact_module(lowered);
+    const char *names[]={"table","keep","unsignedTable","shorter"};
+    XrXirValue table={0},received={0};
+    for (unsigned i=0;i<4;++i) {
+        uint32_t f=0;
+        for (;f<module->function_count;++f)
+            if (module->functions[f].name_length==strlen(names[i]) &&
+                !memcmp(module->functions[f].name,names[i],strlen(names[i]))) break;
+        CHECK(f<module->function_count);
+        call.evaluation.function=f;
+        if (!i) {
+            CHECK(xr_xir_compile_ctfe_calls(&call,&table)==XR_XIR_CTFE_OUTPUT_LIMIT && !table.type && !table.payload);
+            call.evaluation.limits.output_bytes=24;
+            CHECK(xr_xir_compile_ctfe_calls(&call,&table)==XR_XIR_CTFE_OK);
+            call.evaluation.arguments=&table;call.evaluation.argument_count=1;
+        } else if (i==1) {
+            CHECK(xr_xir_compile_ctfe_calls(&call,&received)==XR_XIR_CTFE_OK);
+            CHECK(received.payload!=table.payload && xr_xir_value_arena(&received)!=xr_xir_value_arena(&table));
+        } else {
+            XrXirValue invalid={0};
+            CHECK(xr_xir_compile_ctfe_calls(&call,&invalid)==XR_XIR_CTFE_BAD_ARGUMENT && !invalid.type && !invalid.payload);
+        }
+    }
+    xr_xir_value_drop(&table);
+    xr_xir_compile_artifact_free(lowered);
+    XrXirValue lane={0};
+    CHECK(xr_xir_fixed_array_get(&received,0,&lane,NULL)==XR_XIR_VALUE_OK &&
+        lane.type==XR_XIR_I64 && lane.payload==INT64_MIN);
+    xr_xir_value_drop(&lane);xr_xir_value_drop(&received);text_physical_zero();
 }
 static void fixed_facts(const XrXirSourceResult *result, const char *path) {
     CHECK(path && result->checked && result->snapshot);
@@ -471,9 +525,11 @@ int main(int argc,char **argv) {
         static const char fixed[] =
             "fn change(a:[i64;17])->[i64;17]{var b=a;b[16]=-42;return b}\n"
             "fn folded()->i64{const a:[i64;17]=[1;17];const b=change(a);return a[16]+b[16]+len(b)}\n"
-            "print(comptime folded())\n";
+            "print(comptime folded())\n"
+            "const saved=comptime change([1;17])\nprint(saved[16])\n";
         text_allocations(&request,entry_text,sizeof(entry_text)-1,text_facts);
         text_allocations(&request,fixed,sizeof(fixed)-1,fixed_facts);
+        fixed_receiving(&request);
     }
     text_rejections(&request);text_null_descriptor(&request);
     XrModuleIdentityAuthority memory = {XR_MODULE_IDENTITY_MEMORY, "entry-query", NULL};

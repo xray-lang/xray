@@ -104,9 +104,12 @@ static XrXirCtfeStatus ctfe_unit_enum_admit(
 static XrXirCtfeStatus ctfe_type_info(const XrXirCompileContext *context,
     const XrXirTypes *types,XrXirType type,bool internal,CtfeTypeInfo *output) {
     if (!xir_compile_context_valid(context)) return XR_XIR_CTFE_BAD_ARGUMENT;
-    /* Checked fixed lanes contain no descendant owners. Keep the external
-     * import and export families separate from internal call execution. */
-    if (internal && xr_xir_type_is_fixed_array(types,type)) {
+    /* A root fixed array stores only integer lanes, without child owners. */
+    if (xr_xir_type_is_fixed_array(types,type)) {
+        const XrXirTypeNode *node=xr_xir_type_node(types,type);
+        if (!xr_xir_fixed_array_element_admitted(node->element) || !node->parameter_count ||
+            node->parameter_count>65535 || node->parameters || node->flags || node->parameter_span ||
+            node->result!=XR_XIR_UNIT) return XR_XIR_CTFE_NOT_SUPPORTED;
         *output=(CtfeTypeInfo){false,false,true};return XR_XIR_CTFE_OK;
     }
     if (internal && ctfe_slice_u8_type(types,type)) {
