@@ -46,12 +46,17 @@ numbered roadmap and `rules/verification-policy.md` as the gate boundary:
 
 - L0: incremental builds and affected `.xr` positive and negative cases. Hot-path
   changes immediately run affected performance benchmarks after rebuild.
-- L1: Windows and macOS builds, smoke `run` and `build-run`, valid LIR and
+- L1: CI builds on Windows, macOS, Linux x64 and Linux ARM64 for the same
+  commit, smoke `run` and `build-run`, valid LIR and
   register-bytecode tests, and W1-W4 with real host C compilers before main.
 - L2: affected ASan, UBSan and `XR_XIR_PARANOID` coverage, plus an independent
   runtime ownership review when runtime, RC or code generation changes.
 - L3: the full `.xr` corpus, performance gates, Linux and complete sanitizers
   in the nightly lane.
+
+On a Windows development machine, run the usual edit, build and test loop with
+MSVC. Use the Native host portability workflow for Linux and macOS. Use WSL
+locally only to investigate a specific Linux failure that needs interactive debugging.
 
 Run the affected coverage for the change. Reuse passed results only when the
 source, effective dependencies, configuration and products are unchanged.
