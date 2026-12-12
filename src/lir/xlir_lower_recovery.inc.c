@@ -406,7 +406,7 @@ static bool lower_recovery_landing(LowerFunction *f, uint32_t b, XrLirBlock fail
     XrLirInstruction test = {.op=XR_LIR_ICMP,.type=XR_LIR_I1,.predicate=XR_LIR_EQ,.operands=compare,
         .operand_count=2,.source=source};
     XrLirInstruction enter = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.source=source};
-    XrLirInstruction forward = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.edges={{0}},.source=source};
+    XrLirInstruction forward = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.source=source};
     XrLirInstruction leave = {.op=XR_LIR_FAIL_RETURN,.type=XR_LIR_UNIT,.operands=&received,.operand_count=1,
         .source=source};
     bool good = lower_build(c, xr_lir_add_block(c->module, f->function, types, kept_count + 1, &dispatch)) &&

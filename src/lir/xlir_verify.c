@@ -1749,7 +1749,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     if (v->op == XR_LIR_FAIL_STATUS || v->op == XR_LIR_FAIL_DOUBLE ||
         v->op == XR_LIR_FAIL_BR || v->op == XR_LIR_FAIL_RETURN) {
         bool value = v->op == XR_LIR_FAIL_STATUS || v->op == XR_LIR_FAIL_DOUBLE;
-        if (v->type != (value ? XR_LIR_U8 : XR_LIR_UNIT) || v->bits ||
+        XrLirType expected = value ? XR_LIR_U8 : XR_LIR_UNIT;
+        if (v->type != expected || v->bits ||
             v->edge_count != (v->op == XR_LIR_FAIL_BR ? 2u : 0u)) goto invalid;
         for (uint32_t a = 0; a < v->operand_count; ++a)
             if (f->values[v->operands[a] - 1].type != XR_LIR_U8) goto invalid;

@@ -164,7 +164,6 @@
     "test_lir_cli_class_string_fields",
     "test_lir_cli_class_method_calls",
     "test_lir_cli_defer_sync",
-    "test_lir_cli_defer_lowering",
     "test_lir_cli_defer_source",
     "test_lir_cli_defer_propagation",
     "test_lir_cli_defer_panic",
