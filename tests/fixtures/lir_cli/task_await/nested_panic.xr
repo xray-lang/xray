@@ -9,8 +9,8 @@ fn middle(value: i64) -> i64 {
 }
 
 fn observe() {
-    const task = go middle(0)
     print(7)
+    const task = go middle(0)
     print(await task)
 }
 

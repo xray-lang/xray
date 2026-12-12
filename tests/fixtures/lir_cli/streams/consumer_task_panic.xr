@@ -12,7 +12,7 @@ fn drain() -> i64 {
     return total
 }
 
-const t = go drain()
 print("started")
+const t = go drain()
 const r = await t
 print("unreachable")
