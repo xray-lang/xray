@@ -11,6 +11,7 @@
 #include "xir/xxir_generic.h"
 #include "xir/xxir_internal.h"
 #include "xir/xxir_implementation_verify.h"
+#include "xir/xxir_source_query_internal.h"
 #include "xir/xxir_types.h"
 #include "xir/xxir_view_types_internal.h"
 #include "xir/xxir_view_roots_internal.h"
@@ -245,6 +246,7 @@ static void private_literal_types(const XrXirSourceRequest *request) {
     xr_xir_compile_source_result_free(&result);
     text_physical_zero();
 }
+#include "xir_dependency_snapshot_cases.h"
 static void constructor_cancellation(const XrXirSourceRequest *request) {
     static const char source[] =
         "class Parcel { id:i64; init(id:i64) { this.id=id; this.id+=1 } }\n"
@@ -764,6 +766,7 @@ int main(int argc,char **argv) {
     CHECK(!result.checked && !result.snapshot); text_physical_zero();
     if (argc == 1) {
         private_literal_types(&memory_request);
+        dependency_snapshot_cases(&memory_request);
         constructor_cancellation(&memory_request);
         text_view_leaf_flags();
         text_view_scan(&memory_request);
