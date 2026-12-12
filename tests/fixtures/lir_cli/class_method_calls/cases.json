@@ -286,7 +286,15 @@
     "source_error": ":5:20: error: E0326: Array literal elements have different types: A and B"
   },
   "interface_array_virtual_receiver": {
-    "source_error": ":6:14: error: interface array requires closed class and interface declarations"
+    "source_error": ":6:14: error: interface array requires a non-exported interface without parents and non-exported classes without subclasses"
+  },
+  "interface_array_exported": {
+    "source_error": ":5:17: error: interface array requires a non-exported interface without parents and non-exported classes without subclasses"
+  },
+  "interface_array_exported_concrete": {
+    "exit": 0,
+    "stdout": "1\n",
+    "stderr": ""
   },
   "interface_array_private_display": {
     "source_error": ":5:1: error: value has no admitted builtin display"

@@ -1,0 +1,8 @@
+export interface Measure { read() -> i64 }
+class A implements Measure { init() {} read() -> i64 { return 1 } }
+class B implements Measure { init() {} read() -> i64 { return 2 } }
+nosuspend fn run() -> i64 {
+    var items = [A(), A()]
+    return items[0].read()
+}
+print(run())

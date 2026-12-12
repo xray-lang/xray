@@ -54,6 +54,10 @@ static void array_interface_candidates(const XrXirCompileContext *compile) {
         CHECK(xr_hir_array_shared_interface(compile,&types,&witnesses,&input,&control,&shared)==XR_XIR_CANCELLED);
         CHECK(shared.declaration==99 && !shared.implementations && physical_live==live && physical_bytes==bytes);
     }
+    declarations[1].exported=1;
+    CHECK(xr_hir_array_shared_interface(compile,&types,&witnesses,&input,NULL,&shared)==XR_XIR_UNSUPPORTED);
+    CHECK(shared.declaration==99 && !shared.implementations && physical_live==live && physical_bytes==bytes);
+    declarations[1].exported=0;
     records[4].interface.declaration=2;
     CHECK(xr_hir_array_shared_interface(compile,&types,&witnesses,&input,NULL,&shared)==XR_XIR_BAD_STRUCTURE);
     CHECK(shared.declaration==99 && !shared.implementations && physical_live==live && physical_bytes==bytes);

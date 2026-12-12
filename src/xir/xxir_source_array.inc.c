@@ -271,7 +271,8 @@ static bool source_array_literal(SourceContext *ctx, AstNode *node, SourceExpect
             XrHirArrayInterface shared={0};
             status=xr_hir_array_shared_interface(&ctx->compile,&ctx->types,&ctx->implementations,&input,ctx->request,&shared);
             if(status!=XR_XIR_OK)return source_fail(ctx,node,status,status==XR_XIR_UNSUPPORTED?
-                "interface array requires closed class and interface declarations":"Array interface witness lookup failed");
+                "interface array requires a non-exported interface without parents and non-exported classes without subclasses":
+                "Array interface witness lookup failed");
             if(shared.declaration) {
                 bool converted=source_interface_array(ctx,node,&shared,elements,entries);
                 xr_hir_array_interface_free(&shared);

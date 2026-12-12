@@ -76,7 +76,9 @@ XR_FUNC XrXirStatus xr_hir_array_shared_interface(const XrXirCompileContext *com
     if(!shared)goto done;
     /* A direct witness needs an exact dynamic receiver. A class admitting
      * descendants needs an additional virtual dispatch proof. */
-    if(types->interfaces->declarations[shared-1].parent_count){status=XR_XIR_UNSUPPORTED;goto done;}
+    /* Local conversions alone cannot prove a closed set for a public interface. */
+    const XrXirInterfaceDeclaration *requirement=&types->interfaces->declarations[shared-1];
+    if(requirement->exported || requirement->parent_count){status=XR_XIR_UNSUPPORTED;goto done;}
     for(uint32_t d=0;d<types->nominals->count;++d) {
         status=collection_poll(control);
         if(status!=XR_XIR_OK)goto done;
