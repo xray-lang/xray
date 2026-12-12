@@ -239,20 +239,25 @@ static bool source_ref_method_call(SourceContext *ctx, AstNode *node, AstNode *o
     if (!source_reference_place(ctx,object,&receiver)) return false;
     return source_method_call(ctx,node,receiver,object,method,result_context,value) && source_fact_push(ctx,symbol,0);
 }
-static bool source_member_value(SourceContext *ctx, AstNode *node, SourceTypeArguments *type_arguments,
-    SourceExpectedType expected, SourceValue *value) {
-    SourceEnumSelection enumeration = {0};
-    if (!source_enum_select(ctx, node, &enumeration)) return false;
-    if (enumeration.owner) {
-        if (type_arguments->count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum variant has no method type parameters");
-        return source_enum_construct(ctx, node, &enumeration, NULL, value);
-    }
-    SourceStaticMethod selected = {0};
-    if (!source_static_select(ctx, node, NULL, false, &selected)) return false;
-    if (selected.method) {
-        if (!source_method_instantiation(ctx, node, selected.method->index, selected.substitution, type_arguments)) return false;
-        selected.substitution = type_arguments->substitution;
-        return source_static_value(ctx, node, &selected, expected, value);
+static bool source_member_value(SourceContext *ctx, AstNode *node, SourceName *base,
+    SourceTypeArguments *type_arguments, SourceExpectedType expected, SourceValue *value) {
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    /* The module check already resolved a direct name in this scope. A
+     * value binding cannot also name an enum variant or a static method. */
+    if (!source_name_ready(base)) {
+        SourceEnumSelection enumeration = {0};
+        if (!source_enum_select(ctx, node, &enumeration)) return false;
+        if (enumeration.owner) {
+            if (type_arguments->count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum variant has no method type parameters");
+            return source_enum_construct(ctx, node, &enumeration, NULL, value);
+        }
+        SourceStaticMethod selected = {0};
+        if (!source_static_select(ctx, node, NULL, false, &selected)) return false;
+        if (selected.method) {
+            if (!source_method_instantiation(ctx, node, selected.method->index, selected.substitution, type_arguments)) return false;
+            selected.substitution = type_arguments->substitution;
+            return source_static_value(ctx, node, &selected, expected, value);
+        }
     }
     if (source_constructor_receiver(ctx, node->as.member_access.object)) {
         const XrXirNominalDeclaration *decl = &ctx->nominals.declarations[ctx->identities[ctx->function].nominal_owner - 1];

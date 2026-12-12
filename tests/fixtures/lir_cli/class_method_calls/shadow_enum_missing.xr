@@ -1,0 +1,8 @@
+enum Status { Ready, Empty }
+final class Reading {
+    init() {}
+}
+fn pick(Status: Reading) -> i64 {
+    return Status.Ready.ordinal
+}
+print(pick(Reading()))

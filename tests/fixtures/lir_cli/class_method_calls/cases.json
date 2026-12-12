@@ -1,4 +1,15 @@
 {
+  "shadow_enum_field": {
+    "exit": 0,
+    "stdout": "0 42 -1\n",
+    "stderr": ""
+  },
+  "shadow_enum_missing": {
+    "source_error": ":6:19: error: unknown struct field"
+  },
+  "shadow_generic_static": {
+    "source_error": ":9:28: error: static method value requires type-qualified access"
+  },
   "shadow_static_owner": {
     "exit": 0,
     "stdout": "7 42 -1 42\n",

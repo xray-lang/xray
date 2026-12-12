@@ -2865,7 +2865,7 @@ static bool source_explicit_reference(SourceContext *ctx, AstNode *node, SourceE
         }
         else {
             SourceTypeArguments arguments = {node->as.function_ref.type_args, (uint32_t)node->as.function_ref.type_arg_count, {0}};
-            return source_member_value(ctx, callee, &arguments, expected, value);
+            return source_member_value(ctx, callee, base, &arguments, expected, value);
         }
     }
     return source_function_value(ctx,node,binding,symbol,expected,value);
@@ -3033,7 +3033,7 @@ static bool expression_structural_body(SourceContext *ctx, AstNode *node, Source
         MemberAccessNode *member = &node->as.member_access;
         SourceName *base = member->object->type == AST_VARIABLE ? visible_name(ctx, member->object->as.variable.name) : NULL;
         SourceTypeArguments arguments = {0};
-        if (!base || base->kind != SOURCE_MODULE) return source_member_value(ctx, node, &arguments, context, value);
+        if (!base || base->kind != SOURCE_MODULE) return source_member_value(ctx, node, base, &arguments, context, value);
         if(!source_query_module_qualifier(ctx,node,base))return false;
         return source_imported_value(ctx, node, base, imported_declaration(ctx, base, member->name), context, value);
     }
