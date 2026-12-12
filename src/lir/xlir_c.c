@@ -474,6 +474,25 @@ static void c_child_failed(LirC *c) {
     c_leave_pending(c, "        ");
     c_text(c, "      }\n");
 }
+/* Leaves with the failure of task result RESULT, if it has one. GUARD, when
+ * present, rules out the results that cannot fail without a call. */
+static void c_result_check(LirC *c, const char *indent, const char *guard, const char *result, uint32_t site) {
+    if (guard)
+        c_format(c, "%sif ((%s) && xrt_native_task_result_status(%s, %" PRIu32 ")) {\n", indent, guard, result, site);
+    else c_format(c, "%sif (xrt_native_task_result_status(%s, %" PRIu32 ")) {\n", indent, result, site);
+    char inner[32];
+    snprintf(inner, sizeof(inner), "%s    ", indent);
+    c_leave_pending(c, inner);
+    c_format(c, "%s}\n", indent);
+}
+/* Leaves with a cancellation that is due at this checkpoint. */
+static void c_checkpoint(LirC *c, const char *indent, uint32_t site) {
+    c_format(c, "%sif (xrt_native_task_checkpoint_status(%" PRIu32 ")) {\n", indent, site);
+    char inner[32];
+    snprintf(inner, sizeof(inner), "%s    ", indent);
+    c_leave_pending(c, inner);
+    c_format(c, "%s}\n", indent);
+}
 static bool c_recovery_function(const LirC *c);
 static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v);
 #include "xlir_c_callable.inc.c"
@@ -2727,10 +2746,9 @@ static void c_unit_step_call(LirC *c, const XrLirInstructionView *v, uint32_t si
     c_text(c, "        xrt_native_task_publish_step(&child);\n");
     c_text(c, c_compact_task(c, c->function.id) ? "        out->step = child;\n        out->slow = true;\n        return 0;\n"
         : "        return child;\n");
-    c_format(c, "      }\n      dependency = child.result;\n    }\n"
-        "    if (dependency.kind != XRT_TASK_VALUE || dependency.failure)\n"
-        "        xrt_native_task_check_result(dependency, %" PRIu32 ");\n"
-        "    goto xrl_ready%" PRIu32 ";\n", site, c->task_pc);
+    c_text(c, "      }\n      dependency = child.result;\n    }\n");
+    c_result_check(c, "    ", "dependency.kind != XRT_TASK_VALUE || dependency.failure", "dependency", site);
+    c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
     c_task_restore(c, site);
     c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
 }
@@ -2753,9 +2771,9 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
         c_spill_step_caller(c, site);
         c_task_save(c, site);
         c_text(c, "        return child;\n      }\n      dependency = child.result;\n    }\n");
-        c_format(c, "    if (dependency.kind != XRT_TASK_ERROR && (dependency.kind != XRT_TASK_VALUE || dependency.failure))\n"
-            "        xrt_native_task_check_result(dependency, %" PRIu32 ");\n    goto xrl_ready%" PRIu32 ";\n",
-            site, c->task_pc);
+        c_result_check(c, "    ", "dependency.kind != XRT_TASK_ERROR && "
+            "(dependency.kind != XRT_TASK_VALUE || dependency.failure)", "dependency", site);
+        c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
         c_task_restore(c, site);
         c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
     } else {
@@ -2810,7 +2828,7 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
     c_spill_step_caller(c, site);
     c_task_save(c, site);
     c_text(c, "        *xrl_pending = &frame->step_result;\n        return child;\n      }\n");
-    c_format(c, "      xrt_native_task_check_result(child.result, %" PRIu32 ");\n", site);
+    c_result_check(c, "      ", NULL, "child.result", site);
     c_direct_step_result_receive(c, v->result, "xrl_immediate", site);
     c_format(c, "    }\n    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
     c_task_restore(c, site);
@@ -3043,10 +3061,12 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "      }\n      dependency = child.result;\n    }\n");
         /* A completed direct call normally carries only a value. Avoid passing
          * the full result to the runtime unless it may propagate a failure. */
-        if (!nullable_bytes)
-            c_format(c, "    if (dependency.kind != %s || dependency.failure)\n"
-                "        xrt_native_task_check_result(dependency, %" PRIu32 ");\n",
-                owner_kind ? owner_kind : "XRT_TASK_VALUE", site);
+        if (!nullable_bytes) {
+            char guard[96];
+            snprintf(guard, sizeof(guard), "dependency.kind != %s || dependency.failure",
+                owner_kind ? owner_kind : "XRT_TASK_VALUE");
+            c_result_check(c, "    ", guard, "dependency", site);
+        }
         if (nullable_bytes) {
             c_nullable_home_open(c);
             c_text(c, "xrt_native_task_receive_nullable_bytes(dependency");

@@ -1243,8 +1243,9 @@ static void c_task_restore_values(LirC *c, uint32_t site) {
 
 /* With STATUS a failed dependency is left in the execution's status. */
 static void c_task_restore_as(LirC *c, uint32_t site, bool status) {
-    c_format(c, "xrl_resume%" PRIu32 ": ;\n    %s(dependency, %" PRIu32 ");\n",
-        c->task_pc, status ? "(void)xrt_native_task_result_status" : "xrt_native_task_check_result", site);
+    c_format(c, "xrl_resume%" PRIu32 ": ;\n", c->task_pc);
+    if (status) c_format(c, "    (void)xrt_native_task_result_status(dependency, %" PRIu32 ");\n", site);
+    else c_result_check(c, "    ", NULL, "dependency", site);
     c_task_restore_values(c, site);
 }
 static void c_task_restore(LirC *c, uint32_t site) {
@@ -1381,8 +1382,9 @@ static void c_task_resume_homes(LirC *c, uint32_t site) {
 }
 
 static void c_task_restore_frame_as(LirC *c, uint32_t site, bool status) {
-    c_format(c, "xrl_resume%" PRIu32 ": ;\n    %s(dependency, %" PRIu32 ");\n", c->task_pc,
-        status ? "(void)xrt_native_task_result_status" : "xrt_native_task_check_result", site);
+    c_format(c, "xrl_resume%" PRIu32 ": ;\n", c->task_pc);
+    if (status) c_format(c, "    (void)xrt_native_task_result_status(dependency, %" PRIu32 ");\n", site);
+    else c_result_check(c, "    ", NULL, "dependency", site);
     c_task_resume_homes(c, site);
 }
 static void c_task_restore_frame(LirC *c, uint32_t site) {
@@ -1505,9 +1507,9 @@ static void c_net_resolve_instruction(LirC *c, const XrLirInstructionView *v, ui
     const XrLirValueHome *home=&c->homes->values[v->result];
     c_values_ensure(c,site);
     c_format(c, "    { XrtResolveWait pending = {0};\n"
-        "      XrtManagedHeader *xrl_resolved = NULL;\n"
-        "      xrt_native_task_checkpoint(%u);\n"
-        "      XrtManagedStatus status = xrt_native_resolve_begin((const struct XrtStringBacking *)",site);
+        "      XrtManagedHeader *xrl_resolved = NULL;\n");
+    c_checkpoint(c, "      ", site);
+    c_text(c, "      XrtManagedStatus status = xrt_native_resolve_begin((const struct XrtStringBacking *)");
     c_value(c,v->operands[0]);
     c_text(c,", &pending, &xrl_resolved);\n      if (xrl_resolved) ");
     c_frame_home_store(c,home->first_owner);
@@ -1541,8 +1543,8 @@ static void c_net_connect_instruction(LirC *c, const XrLirInstructionView *v, ui
     const XrLirValueHome *home=&c->homes->values[v->result];
     c_values_ensure(c,site);
     c_format(c, "    { XrtConnectWait pending = {0};\n"
-        "      XrtManagedHeader *xrl_connected = NULL;\n"
-        "      xrt_native_task_checkpoint(%u);\n", site);
+        "      XrtManagedHeader *xrl_connected = NULL;\n");
+    c_checkpoint(c, "      ", site);
     c_format(c, "      XrtManagedStatus status = xrt_native_net_connect_begin(&pending, &(XrtNativeConnectCall){"
         ".image=&xrl_value_image,.type=%u,.address=(const struct XrtStringBacking *)", home->type);
     c_value(c, v->operands[0]);
@@ -1588,8 +1590,8 @@ static void c_net_accept_instruction(LirC *c, const XrLirInstructionView *v, uin
     const XrLirValueHome *home=&c->homes->values[v->result];
     c_values_ensure(c,site);
     c_format(c, "    { XrtAcceptWait pending = {0};\n"
-        "      XrtManagedHeader *xrl_accepted = NULL;\n"
-        "      xrt_native_task_checkpoint(%u);\n", site);
+        "      XrtManagedHeader *xrl_accepted = NULL;\n");
+    c_checkpoint(c, "      ", site);
     const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];
     XR_CHECK(optional->kind == XRT_VALUE_NULLABLE, "verified accept result is nullable");
     c_format(c, "      XrtManagedStatus status = xrt_native_net_accept_begin(&pending, &(XrtNativeNetAcceptCall){"
@@ -1682,9 +1684,9 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
     ++c->task_pc;
     XR_CHECK(c->task_parks_frame, "the Net wait has an owning continuation frame");
     c_values_ensure(c, site);
-    c_format(c, "    xrt_native_task_checkpoint(%u);\n"
-        "    { const %s input = {.image=&xrl_value_image,.connection_type=%u,"
-        ".connection=(XrtManagedHeader *)", site, call_type, c->homes->values[v->operands[0]].type);
+    c_checkpoint(c, "    ", site);
+    c_format(c, "    { const %s input = {.image=&xrl_value_image,.connection_type=%u,"
+        ".connection=(XrtManagedHeader *)", call_type, c->homes->values[v->operands[0]].type);
     c_value(c, v->operands[0]);
     c_text(c, read ? ",.maximum=" : ",.hostname=(const XrtManagedHeader *)");
     c_value(c, v->operands[1]);
@@ -1711,9 +1713,9 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
     c_format(c, "xrl_resume%u: ;\n", c->task_pc);
     c_format(c, "    if (frame->%s.request) xrt_native_net_%s_resume(&frame->%s, dependency);\n"
         "    else {\n", operation, operation, operation);
-    c_format(c, "      xrt_native_task_check_result(dependency, %u);\n"
-        "      XrtManagedStatus status = xrt_native_net_%s_begin(&frame->%s, &frame->%s, %u);\n",
-        site, operation, operation, input, site);
+    c_result_check(c, "      ", NULL, "dependency", site);
+    c_format(c, "      XrtManagedStatus status = xrt_native_net_%s_begin(&frame->%s, &frame->%s, %u);\n",
+        operation, operation, input, site);
     if (read) c_format(c, "      xrt_managed_drop(frame->%s.connection);\n", input);
     else c_tls_input_drop(c);
     c_format(c, "      frame->%s = (%s){0};\n", input, call_type);
@@ -1730,7 +1732,7 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
     c_text(c, "    { XrtNativeTlsResult result = {0};\n"
         "      XrtManagedStatus status = xrt_native_net_tls_handshake_finish(&frame->tls_handshake, &result);\n");
     c_array_require(c, site);
-    c_format(c, "      xrt_native_task_check_result(result.cancellation, %u);\n", site);
+    c_result_check(c, "      ", NULL, "result.cancellation", site);
     c_task_resume_homes(c, site);
     c_text(c, "      ");
     c_value(c, v->result);
@@ -1745,7 +1747,7 @@ static void c_pipe_transfer_instruction(LirC *c, const XrLirInstructionView *v, 
     const bool write = v->op == XR_LIR_HOST_PIPE_WRITE;
     ++c->task_pc;
     if (!write) c_values_ensure(c, site);
-    c_format(c, "    xrt_native_task_checkpoint(%u);\n", site);
+    c_checkpoint(c, "    ", site);
     c_format(c, "    { bool fresh = !frame;\n"
         "      if (fresh) frame = xrt_native_task_frame_allocate(sizeof(*frame), %u);\n", site);
     c_text(c, "      frame->pipe_token = ");
@@ -1773,8 +1775,8 @@ static void c_pipe_transfer_instruction(LirC *c, const XrLirInstructionView *v, 
     c_format(c, "xrl_resume%u: ;\n", c->task_pc);
     c_text(c, "    if (frame->pipe_wait.request) xrt_native_pipe_resume(&frame->pipe_wait, dependency);\n"
         "    else {\n");
-    c_format(c, "      xrt_native_task_check_result(dependency, %u);\n"
-        "      xrt_native_task_checkpoint(%u);\n", site, site);
+    c_result_check(c, "      ", NULL, "dependency", site);
+    c_checkpoint(c, "      ", site);
     c_format(c, "      XrtManagedStatus status = xrt_native_pipe_%s_begin(&frame->pipe_wait, frame->pipe_token,"
         " frame->pipe_%s, %u);\n", write ? "write" : "read", write ? "input" : "length", site);
     if (write)
@@ -2269,8 +2271,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (xr_lir_task_timeout(v->op)) {
         ++c->task_pc;
-        c_format(c, "    xrt_native_task_checkpoint(%u);\n"
-            "    if (!frame) frame = xrt_native_task_frame_allocate(sizeof(*frame), %u);\n",site,site);
+        c_checkpoint(c, "    ", site);
+        c_format(c, "    if (!frame) frame = xrt_native_task_frame_allocate(sizeof(*frame), %u);\n", site);
         if (c->task_parks_frame) c_task_save_frame(c,site);
         else c_task_save(c,site);
         c_format(c,"    frame->timeout_wait = xrt_native_task_timeout_start(%s, %s, %u, saved ? NULL : frame, xrl_task_drop%u);\n",
@@ -2331,7 +2333,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     } else if ((v->op == XR_LIR_TASK_AWAIT && !consuming_await) || v->op == XR_LIR_TASK_WAIT_RESULT ||
         v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT ||
         (c_channel_wait(v->op) && !c_channel_checked(v->op)))
-        c_format(c, "    xrt_native_task_checkpoint(%" PRIu32 ");\n", site);
+        c_checkpoint(c, "    ", site);
     if (v->op == XR_LIR_SCOPE_BEGIN || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_SCOPE_JOIN) {
         c_scope_instruction(c, v, site);
         return;
@@ -2423,7 +2425,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (v->op == XR_LIR_TASK_CHECK_CANCELLED) {
-        c_format(c, "    xrt_native_task_checkpoint(%" PRIu32 ");\n", site);
+        c_checkpoint(c, "    ", site);
         return;
     }
     if (v->op == XR_LIR_TASK_IS_MAIN) {
@@ -2432,8 +2434,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_TASK_YIELD) {
         ++c->task_pc;
-        c_format(c,"    xrt_native_task_checkpoint(%u);\n"
-            "    if (!frame) frame = xrt_native_task_frame_allocate(sizeof(*frame), %u);\n",site,site);
+        c_checkpoint(c, "    ", site);
+        c_format(c, "    if (!frame) frame = xrt_native_task_frame_allocate(sizeof(*frame), %u);\n", site);
         if (c->task_parks_frame) c_task_save_frame(c,site);
         else c_task_save(c,site);
         c_format(c,"    return (XrtTaskStep){.wait_for=XRT_TASK_YIELD, .resume=%s%u, .frame=frame,"
