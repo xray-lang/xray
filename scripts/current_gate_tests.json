@@ -315,6 +315,7 @@
     "test_lir_cli_sync_products",
     "test_lir_cli_sys_products",
     "test_lir_cli_type_reexports",
+    "test_lir_cli_dependency_edits",
     "hir_reexport_allocations",
     "test_lir_cli_parallel_batches",
     "test_lir_cli_task_await",
