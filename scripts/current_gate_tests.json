@@ -172,6 +172,7 @@
     "test_lir_cli_lossy_utf8",
     "test_lir_cli_rune_equality",
     "test_xir_source_text",
+    "hash_native_declarations",
     "test_xir_source_storage_owner",
     "test_lir_cli_class_optional_i64",
     "test_lir_cli_class_string_fields",
