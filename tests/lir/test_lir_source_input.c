@@ -639,6 +639,43 @@ static void class_cycle_facts(void) {
     xr_xir_compile_source_result_free(&source);
 }
 
+static void callback_cycle_facts(const char *stdlib_path) {
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
+    XrCompileResources *resources = NULL;
+    CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
+    XrOsIoPolicy policy = xr_compile_io_policy(resources);
+    const struct { const char *path; XrXirClassCycleKind expected; } cases[] = {
+        {"../tests/lir/programs/class-callback-empty.xr", XR_XIR_CLASS_CYCLE_ACYCLIC},
+        {"../tests/lir/programs/class-callback-captured.xr", XR_XIR_CLASS_CYCLE_UNKNOWN}
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+        char *path = NULL;
+        CHECK(xr_path_join_owned(&policy, stdlib_path, cases[i].path, &path) == XR_OS_IO_OK);
+        char *text = xr_file_read_all(path, "rb", NULL);
+        CHECK(text);
+        XrXirSourceResult source = compile_text(text);
+        xr_free(text);
+        xr_compile_resources_free(path);
+        XrXirArtifact *closed = NULL;
+        XIR_OK(xr_xir_compile_specialize(source.checked, &closed, NULL, NULL));
+        xr_xir_compile_source_result_free(&source);
+        XrXirClassCycles *cycles = NULL;
+        XIR_OK(xr_xir_class_cycles_build(closed, &cycles, NULL));
+        XrXirType type = cycle_test_type(closed, "Registry", XR_XIR_UNIT, XR_XIR_UNIT, false);
+        XrXirClassCycleKind kind;
+        XIR_OK(xr_xir_class_cycles_query(cycles, closed, type, &kind));
+        CHECK(kind == cases[i].expected);
+        if (kind == XR_XIR_CLASS_CYCLE_ACYCLIC) {
+            type = cycle_test_type(closed, "WithoutProducer", XR_XIR_UNIT, XR_XIR_UNIT, false);
+            XIR_OK(xr_xir_class_cycles_query(cycles, closed, type, &kind));
+            CHECK(kind == XR_XIR_CLASS_CYCLE_UNKNOWN);
+        }
+        xr_xir_class_cycles_free(cycles);
+        xr_xir_compile_artifact_free(closed);
+    }
+    xr_compile_resources_release(resources);
+}
+
 static void file_stat_cycle_facts(const char *stdlib_path) {
     static const char path_source[] =
         "export class Path{raw:string\ninit(raw:string){this.raw=raw}}\n";
@@ -859,6 +896,7 @@ int main(int argc, char **argv) {
     lowered_origin_rejected();
     evaluation_origin_rejected();
     class_cycle_facts();
+    callback_cycle_facts(argv[1]);
     file_stat_cycle_facts(argv[1]);
     module_interface_fingerprints(argv[1]);
     return 0;

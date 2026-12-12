@@ -73,6 +73,7 @@ void xr_xir_compile_artifact_free(XrXirArtifact *artifact) {
     xir_source_facts_release(artifact->source_facts);
     xr_xir_compile_effects_free(artifact->checked_effects);
     xr_xir_compile_effects_free(artifact->program_final);
+    xr_compile_resources_free(artifact->empty_sendable_environments);
     xr_xir_compile_construction_free(artifact->construction);
     xr_compile_resources_free(artifact->layouts);
     xr_xir_compile_checked_packet_free(&artifact->checked_packet);

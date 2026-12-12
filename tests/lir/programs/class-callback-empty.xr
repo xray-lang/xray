@@ -1,0 +1,33 @@
+enum Action {
+    Handle { callback: sendable fn(i64) -> i64 },
+    Constant { value: i64 }
+}
+
+struct Entry {
+    action: Action
+}
+
+class Registry {
+    private entries: Array<Entry>
+    init() { this.entries = [] }
+    add(callback: escaping sendable fn(i64) -> i64) {
+        this.entries.push(Entry{ action: Action.Handle { callback: callback } })
+    }
+}
+
+struct OtherEntry {
+    callback: sendable fn(string) -> string
+}
+
+class WithoutProducer {
+    private entries: Array<OtherEntry>
+    init() { this.entries = [] }
+    add(callback: escaping sendable fn(string) -> string) {
+        this.entries.push(OtherEntry{ callback: callback })
+    }
+}
+
+var registry = Registry()
+registry.add(fn(value: i64) -> i64 { return value + 1 })
+registry.add(fn(value: i64) -> i64 { return value - 1 })
+var other = WithoutProducer()

@@ -59,6 +59,9 @@ typedef struct SpecContext {
     XrXirFunction *functions;
     XrXirFunctionIdentity *identities;
     bool has_cleanup;
+    bool opaque_sendable;
+    uint8_t *sendable_refs;
+    uint32_t sendable_capacity;
     SpecInstance *instances;
     SpecIndexEntry *instance_index;
     uint32_t index_capacity;
@@ -463,6 +466,45 @@ static uint32_t spec_intern(SpecContext *c, uint32_t declaration, const XrXirTyp
 }
 static XrXirStatus spec_nominal_fields(SpecContext *c);
 
+/* Each instance contributes the set of Sendable signatures it constructs
+ * and an unknown bit for a bound receiver, captured operand or foreign code.
+ * Union these facts while specializing. Weakening can erase Sendable but
+ * cannot introduce it. Even a differently typed capture blocks this proof. */
+static bool spec_sendable_ref(SpecContext *c, const XrXirInstruction *op) {
+    const XrXirTypeNode *signature = xr_xir_callable_signature(&c->types, op->type);
+    if (!signature) { c->diagnostic.status = XR_XIR_BAD_TYPE; return false; }
+    if (!(signature->flags & XR_XIR_CALLABLE_SENDABLE)) return true;
+    if (op->op != XR_XIR_FUNCTION_REF || op->args[1]) {
+        c->opaque_sendable = true;
+        return true;
+    }
+    uint32_t index = (uint32_t)op->type - XR_XIR_CONSTRUCTED_TYPE_BASE;
+    if (index >= c->node_capacity) { c->diagnostic.status = XR_XIR_BAD_STRUCTURE; return false; }
+    if (index >= c->sendable_capacity) {
+        uint8_t *refs = spec_alloc(c, c->node_capacity, sizeof(*refs));
+        if (!refs || (c->sendable_capacity && !spec_copy(c, refs, c->sendable_refs, c->sendable_capacity)))
+            return false;
+        c->sendable_refs = refs;
+        c->sendable_capacity = c->node_capacity;
+    }
+    c->sendable_refs[index] = 1;
+    return true;
+}
+
+/* Checked program entry and module initializers have no arguments. Parameters,
+ * slots, returns and containers transport existing values. Neither a signature
+ * without a producer nor an unverified program supplies an empty environment. */
+static XrXirStatus spec_sendable_environments(SpecContext *c, XrXirArtifact *built) {
+    if (c->opaque_sendable || !c->sendable_refs || c->evaluation || !c->effects || !built->module.declarations)
+        return XR_XIR_OK;
+    if (!built->module.types || built->module.types->count != c->types.count) return XR_XIR_BAD_STRUCTURE;
+    uint8_t *facts = xir_type_copy_zero(&c->remaining, c->types.count, sizeof(*facts), &c->diagnostic.status, c->control);
+    if (!facts) return c->diagnostic.status;
+    built->empty_sendable_environments = facts;
+    uint32_t count = c->types.count < c->sendable_capacity ? c->types.count : c->sendable_capacity;
+    return spec_copy(c, facts, c->sendable_refs, count) ? XR_XIR_OK : c->diagnostic.status;
+}
+
 static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
     const SpecInstance instance = c->instances[index];
     const XrXirGeneric *generic = c->source->generics ? &c->source->generics[instance.declaration] : NULL;
@@ -470,6 +512,9 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
     XrXirInstruction *op = (XrXirInstruction *)&function.instructions[i];
     c->diagnostic.instruction = i;
     if (!spec_progress(c)) return false;
+    if ((op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_CLASS_METHOD_REF) &&
+        !c->opaque_sendable && c->effects && !c->pending && !c->evaluation &&
+        !spec_sendable_ref(c, op)) return false;
     if(op->op==XR_XIR_CLASS_METHOD_REF) {
         if(op->immediate<0 || (uint64_t)op->immediate>=c->source->function_count ||
             c->ordinary[op->immediate]==UINT32_MAX || op->type_arguments[0] || op->type_arguments[1]) {
@@ -615,6 +660,8 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
 }
 static bool spec_calls(SpecContext *c, uint32_t index) {
     c->diagnostic.function = c->instances[index].declaration;
+    if (c->identities && (c->identities[index].promises & XR_XIR_FUNCTION_PACKAGE_C))
+        c->opaque_sendable = true;
     uint32_t instructions = c->functions[index].instruction_count;
     for (uint32_t i = 0; i < instructions; ++i)
         if (!spec_call(c, index, i)) return false;
@@ -937,6 +984,7 @@ static XrXirStatus spec_run(const XrXirArtifact *checked,XrXirArtifact **output,
             XirProvenanceReceiving receiving={projected,c.effects?c.effects:c.verification_effects};
             c.diagnostic.status = xr_xir_compile_recheck_provenance_take(&limits, &specialized,
                 &receiving, &provenance, &built, &c.diagnostic, control);
+            if (c.diagnostic.status == XR_XIR_OK) c.diagnostic.status = spec_sendable_environments(&c, built);
         }
     }
     xr_xir_compile_construction_free(projected);
