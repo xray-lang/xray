@@ -1493,6 +1493,12 @@ static bool source_string_literal(SourceContext *ctx, AstNode *node, const char 
     return source_literal_append(ctx, node, bytes, length, &id) &&
         source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_STRING, XR_XIR_STRING, {0, 0}, {0, 0}, id, {0}}, value);
 }
+/* A Unit expression has already run for its effects. Only print and
+ * interpolation need this spelling, never an operand for a Unit SSA value. */
+static const XrXirLiteral source_unit_display = {"()", 2};
+static bool source_unit_text(SourceContext *ctx, AstNode *node, SourceValue *value) {
+    return source_string_literal(ctx, node, source_unit_display.bytes, source_unit_display.length, value);
+}
 #include "xxir_source_nullable_text.inc.c"
 #include "xxir_source_enum.inc.c"
 #include "xxir_source_enum_text.inc.c"
@@ -2430,7 +2436,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
         if (stream) expected = XR_XIR_STRING;
         if (host_time > (uint32_t) XR_XIR_CLOCK_MONOTONIC) expected = XR_XIR_I64;
         if (!source_plan_expression(ctx, call->arguments[i], (SourceExpectedType){expected != XR_XIR_UNIT,expected, false, false}, &args[i])) return false;
-        if (args[i].type == XR_XIR_UNIT) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "unit argument is not admitted");
+        if (!print && args[i].type == XR_XIR_UNIT) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "unit argument is not admitted");
     }
     if (stream) {
         if (call->arg_count != 1 || args[0].type != XR_XIR_STRING)
@@ -2445,8 +2451,10 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             (XrXirInstruction) {XR_XIR_TIMER_AFTER_MS, XR_XIR_UNIT, {args[0].id, 0}, {0, 0}, 0, {0}};
     } else if (print) {
         for (int i = 0; i < call->arg_count; ++i) {
-            if (args[i].type==XR_XIR_UNIT)
-                return source_fail(ctx,node,XR_XIR_BAD_TYPE,"print requires an admitted display type");
+            if (args[i].type == XR_XIR_UNIT) {
+                if (!source_unit_text(ctx, call->arguments[i], &args[i])) return false;
+                continue;
+            }
             if (args[i].type != XR_XIR_BOOL && args[i].type != XR_XIR_RUNE && !xr_xir_type_is_number(args[i].type) && args[i].type != XR_XIR_STRING)
                 if (!source_scalar_text(ctx,node,args[i],XR_HIR_CAST_TEXT,&args[i])) return false;
         }
@@ -2497,6 +2505,7 @@ static bool source_template(SourceContext *ctx, AstNode *node, SourceValue *valu
         } else {
             if (!expression(ctx, part, &piece)) return false;
             if (parts) {
+                if (piece.type == XR_XIR_UNIT) { parts[i].text = source_unit_display; continue; }
                 bool known;
                 if (!source_template_part(ctx, part, piece, &parts[i], &known)) return false;
                 if (known) continue;
@@ -2506,7 +2515,9 @@ static bool source_template(SourceContext *ctx, AstNode *node, SourceValue *valu
                 started = i != 0;
                 parts = NULL;
             }
-            if (!source_string_conversion(ctx, part, piece, XR_HIR_CAST_INTERPOLATION, &piece)) return false;
+            if (piece.type == XR_XIR_UNIT) {
+                if (!source_unit_text(ctx, part, &piece)) return false;
+            } else if (!source_string_conversion(ctx, part, piece, XR_HIR_CAST_INTERPOLATION, &piece)) return false;
         }
         if (!started) { result = piece; started = true; continue; }
         if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONCAT_STRING, XR_XIR_STRING, {result.id, piece.id}, {0}, 0, {0}}, &result))

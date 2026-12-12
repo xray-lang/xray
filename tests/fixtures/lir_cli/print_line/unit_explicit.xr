@@ -1,0 +1,2 @@
+fn nothing() {}
+print(string(nothing()))

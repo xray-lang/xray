@@ -1,0 +1,3 @@
+fn take(value: string) {}
+fn nothing() {}
+take(nothing())

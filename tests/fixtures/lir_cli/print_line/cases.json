@@ -1,4 +1,15 @@
 {
+  "unit": {
+    "exit": 0,
+    "stdout": "1\n2\nbefore () between () after\n3\n4\n() () () null ()\n5\n6\npieces=()()() fold=() ()42()\n",
+    "stderr": ""
+  },
+  "unit_explicit": {
+    "source_error": ":2:0: error: value has no admitted string conversion"
+  },
+  "unit_parameter": {
+    "source_error": ":3:6: error: expression cannot satisfy its declared type"
+  },
   "scalars": {
     "exit": 0,
     "stdout": "42\n-9223372036854775808 9223372036854775807\n200 0 1.0 -0.0 nan inf -inf 0.1\na é 中 true false  text 2.5\n",
