@@ -1,0 +1,23 @@
+var calls = 0
+
+@derive(JSON)
+class Animal {
+    age: i64
+    init(age: i64) {
+        calls += 1
+        this.age = age
+    }
+}
+
+struct Entry { pet: Animal }
+struct Batch { items: Array<Entry>; tail: i64 }
+
+fn read(input: JSON.Value) -> Batch? { return JSON.decode<Batch>(input) }
+
+const late = try! JSON.parseValue("{\"items\":[{\"pet\":{\"age\":5}}],\"tail\":false}")
+const good = try! JSON.parseValue("{\"items\":[{\"pet\":{\"age\":6}}],\"tail\":3}")
+print(read(late) == null, calls)
+const saved = read(good)!
+print(saved.items[0].pet.age, calls)
+print(read(late) == null, calls)
+print(saved.items[0].pet.age)

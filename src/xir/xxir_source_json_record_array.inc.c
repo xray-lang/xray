@@ -183,35 +183,37 @@ static bool source_json_record_stage_publish(SourceContext *ctx, AstNode *node, 
             stage->zero, stage->length, pending, value);
 }
 
-/* A Map field holds only the validated rows and ordered entries until the
+/* Keep only validated rows (plus ordered entries for a Map) until the
  * outer record has validated all of its siblings. */
-typedef struct SourceJsonPendingMap {
+typedef struct SourceJsonPendingCollection {
     SourceJsonStageLayout layout;
     SourceJsonPendingRecord *row;
-} SourceJsonPendingMap;
+} SourceJsonPendingCollection;
 
-static bool source_json_stage_pending_map(SourceContext *ctx, AstNode *node, SourceJsonArrayStage *stage,
-    XrXirType map, SourceValue entries, SourceJsonPendingRecord *row, SourceJsonPendingRecord **out) {
+static bool source_json_stage_pending_collection(SourceContext *ctx, AstNode *node, SourceJsonArrayStage *stage,
+    XrXirType collection, SourceValue entries, SourceJsonPendingRecord *row, SourceJsonPendingRecord **out) {
     SourceJsonPendingRecord *record = source_alloc(ctx, 1, sizeof(*record));
-    SourceJsonPendingMap *plan = source_alloc(ctx, 1, sizeof(*plan));
-    SourceValue *fields = source_alloc(ctx, 2, sizeof(*fields));
+    SourceJsonPendingCollection *plan = source_alloc(ctx, 1, sizeof(*plan));
+    uint32_t count = entries.type ? 2 : 1;
+    SourceValue *fields = source_alloc(ctx, count, sizeof(*fields));
     if (!record || !plan || !fields || !source_json_record_stage_capture(ctx, node, stage, row, &fields[0]))
         return false;
-    fields[1] = entries;
-    *plan = (SourceJsonPendingMap){.layout=stage->layout,.row=row};
-    *record = (SourceJsonPendingRecord){.type=map,.count=2,.fields=fields,.map=plan};
+    if (entries.type) fields[1] = entries;
+    *plan = (SourceJsonPendingCollection){.layout=stage->layout,.row=row};
+    *record = (SourceJsonPendingRecord){.type=collection,.count=count,.fields=fields,.collection=plan};
     *out = record;
     return true;
 }
 
-static bool source_json_finish_pending_map(SourceContext *ctx, AstNode *node,
+static bool source_json_finish_pending_collection(SourceContext *ctx, AstNode *node,
     const SourceJsonPendingRecord *record, SourceValue *value) {
-    SourceValue zero, length, staged = record->fields[0], entries = record->fields[1];
+    SourceValue zero, length, staged = record->fields[0];
+    SourceValue entries = record->count == 2 ? record->fields[1] : (SourceValue){0};
     return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_LEN,.type=XR_XIR_I64,
-            .args={entries.id}}, &length) &&
-        source_json_record_stage_commit(ctx, node, &record->map->layout, record->type, entries, staged,
-            zero, length, record->map->row, value);
+            .args={entries.type ? entries.id : staged.id}}, &length) &&
+        source_json_record_stage_commit(ctx, node, &record->collection->layout, record->type, entries, staged,
+            zero, length, record->collection->row, value);
 }
 
 static const SourceName *source_json_array_reader(SourceContext *ctx, const char *name, XrXirType output,
@@ -418,7 +420,7 @@ static bool source_json_parse_pending_map(SourceContext *ctx, AstNode *node, XrX
     SourceJsonArrayStage stage = {0};
     SourceJsonPendingRecord *row = NULL;
     return source_json_prepare_record_collection(ctx, node, &call, element, true, depth, &stage, &scanned, &row) &&
-        source_json_stage_pending_map(ctx, node, &stage, type, scanned, row, pending);
+        source_json_stage_pending_collection(ctx, node, &stage, type, scanned, row, pending);
 }
 
 static bool source_json_parse_pending_indexed_map(SourceContext *ctx, AstNode *node, const SourceJsonRecordDecoder *decoder,
@@ -436,5 +438,5 @@ static bool source_json_parse_pending_indexed_map(SourceContext *ctx, AstNode *n
         !source_tuple_projection(ctx, node, entry, 1, &offset)) return false;
     const SourceJsonRecordInput input = {.type=field->map_element,.token=offset,.depth=depth,.deferred=&prepared};
     return source_json_parse_record_value(ctx, node, decoder, &input, &row) &&
-        source_json_stage_pending_map(ctx, node, &stage, field->payload, entries, prepared, pending);
+        source_json_stage_pending_collection(ctx, node, &stage, field->payload, entries, prepared, pending);
 }

@@ -895,6 +895,10 @@ int main(void) {
     puts("JSON owner phase: Source producer retirement / cold packet / packet FI and cancellation");fflush(stdout);owned_receiving();
     puts("JSON owner phase: every Source allocation and cancellation");fflush(stdout);
     failures_for(json_domain_source, sizeof(json_domain_source)-1, true);
+    const char staged_rows[] = "struct Item { id:i64 }\n"
+        "struct Bag { items:Array<Item>? }\n"
+        "fn decode(value: JSON.Value) -> Bag? { return JSON.decode<Bag>(value) }\n";
+    failures_for(staged_rows, sizeof(staged_rows)-1, false);
     const char bounded[] = "struct Reading<T>{value:T}\n"
         "fn admit<T>() -> i64 where T: JSON.Decodable {return 1}\n"
         "var n=admit<Reading<Array<i64>>>()\n";

@@ -17,7 +17,7 @@ typedef struct SourceJsonPendingRecord {
     SourceValue *fields;
     struct SourceJsonPendingRecord **children;
     const SourceJsonDecodeClass *class_plan;
-    const struct SourceJsonPendingMap *map;
+    const struct SourceJsonPendingCollection *collection;
     const uint32_t *defaults;
     XrXirType nullable;
     SourceValue is_null, missing;
@@ -260,8 +260,8 @@ static bool source_json_pending_fields(SourceContext *ctx, AstNode *node, Source
     if (record->nullable && !source_json_pending_slot(ctx, &record->is_null, true, false, joins)) return false;
     if (record->missing.type == XR_XIR_BOOL && !source_json_pending_slot(ctx, &record->missing, true, false, joins))
         return false;
-    if (record->map) {
-        /* Both buffers are private and read only on the field's present edge.
+    if (record->collection) {
+        /* The staged buffers are private and read only on the field's present edge.
          * Keep their exact Array type at the join, with empty inactive buffers. */
         for (uint32_t f = 0; f < record->count; ++f) {
             if (!source_request_poll(ctx, node) ||
@@ -289,7 +289,7 @@ static bool source_json_pending_fields(SourceContext *ctx, AstNode *node, Source
 
 static bool source_json_stage_optional(SourceContext *ctx, AstNode *node, SourceGuard guard,
     XrXirType type, SourceValue is_null, SourceJsonPendingRecord *record) {
-    if (!record || (!record->class_plan && !record->map && !xr_xir_type_is_struct(&ctx->types, record->type)) || record->nullable ||
+    if (!record || (!record->class_plan && !record->collection && !xr_xir_type_is_struct(&ctx->types, record->type)) || record->nullable ||
         xr_xir_nullable_element(&ctx->types, type) != record->type)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "nullable JSON nominal value lost its staged fields");
     SourceJsonPendingJoin *joins = NULL;
@@ -326,7 +326,7 @@ static bool source_json_stage_optional(SourceContext *ctx, AstNode *node, Source
 
 static bool source_json_finish_record(SourceContext *, AstNode *, const SourceJsonPendingRecord *, SourceValue *);
 static bool source_json_finish_fields(SourceContext *, AstNode *, const SourceJsonPendingRecord *, SourceValue *);
-static bool source_json_finish_pending_map(SourceContext *, AstNode *, const SourceJsonPendingRecord *, SourceValue *);
+static bool source_json_finish_pending_collection(SourceContext *, AstNode *, const SourceJsonPendingRecord *, SourceValue *);
 
 static bool source_json_finish_required_default(SourceContext *ctx, AstNode *node, XrXirType owner,
     uint32_t field, const SourceJsonPendingRecord *record, SourceValue *output) {
@@ -386,7 +386,7 @@ static bool source_json_finish_fields(SourceContext *ctx, AstNode *node,
             if (!source_json_finish_child_default(ctx, node, record->type, f, child->missing, slot)) return false;
         } else if (!source_json_decode_default_member(ctx, node, record->type, f, slot)) return false;
     }
-    if (record->map) return source_json_finish_pending_map(ctx, node, record, output);
+    if (record->collection) return source_json_finish_pending_collection(ctx, node, record, output);
     if (record->class_plan)
         return source_json_decode_class_call(ctx, node, *record->class_plan, record->fields, record->count, output);
     return source_hir_nominal_construct(ctx, node,

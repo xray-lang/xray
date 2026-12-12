@@ -1654,6 +1654,12 @@ def run_json_materialized_record_array_controls(args, work):
     run_public_json_document(args, work / "public-json-materialized-record-array", fixture)
     run_cold_generic_json(args, work / "cold-json-materialized-record-array", fixture,
                           "materialized_record_array_reader", path=True)
+    field = "public_materialized_record_array_field"
+    run_public_json_document(args, work / "public-json-materialized-record-array-field", field)
+    run_cold_generic_json(args, work / "cold-json-materialized-record-array-field", field,
+                          "materialized_record_array_field_reader", path=True)
+    run_public_json_document(args, work / "public-json-materialized-row-constructors",
+                             "public_materialized_row_constructors")
 
 
 def run_json_materialized_nested_array_controls(args, work):

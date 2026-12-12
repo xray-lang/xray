@@ -464,13 +464,13 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
     return source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){type,0,fields,info.count}, value);
 }
 
-typedef struct SourceJsonRecordMapSearch {
+typedef struct SourceJsonCollectionSearch {
     uint8_t *seen;
     size_t capacity;
-} SourceJsonRecordMapSearch;
+} SourceJsonCollectionSearch;
 
-static bool source_json_mark_record_map_search(SourceContext *ctx, AstNode *node,
-    SourceJsonRecordMapSearch *search, size_t index) {
+static bool source_json_mark_collection_search(SourceContext *ctx, AstNode *node,
+    SourceJsonCollectionSearch *search, size_t index) {
     if (index >= search->capacity) {
         /* Resolving a generic nominal field can extend the Source type table. */
         size_t capacity = ctx->types.count;
@@ -483,41 +483,44 @@ static bool source_json_mark_record_map_search(SourceContext *ctx, AstNode *node
             return false;
         }
         if (search->seen) source_release_private(search->seen);
-        *search = (SourceJsonRecordMapSearch){seen,capacity};
+        *search = (SourceJsonCollectionSearch){seen,capacity};
     }
     search->seen[index] = 1;
     return true;
 }
 
-static bool source_json_find_nested_record_map(SourceContext *ctx, AstNode *node, XrXirType type,
-    unsigned depth, SourceJsonRecordMapSearch *search, bool *found) {
+static bool source_json_find_record_collection(SourceContext *ctx, AstNode *node, XrXirType type,
+    unsigned depth, bool materialized, SourceJsonCollectionSearch *search, bool *found) {
     if (!xr_xir_type_is_struct(&ctx->types, type)) return true;
     size_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
     if (index < search->capacity && search->seen[index]) return true;
     if (!depth) return source_fail(ctx, node, XR_XIR_BUDGET, "JSON record decoding schema depth exhausted");
     XrHirNominalShape shape = {0};
     XrHirNominalInfo info = {0};
-    if (!source_json_mark_record_map_search(ctx, node, search, index) ||
+    if (!source_json_mark_collection_search(ctx, node, search, index) ||
         !source_hir_nominal_shape(ctx, node, type, &shape, &info)) return false;
     for (uint32_t i = 0; i < info.count && !*found; ++i) {
         XrHirNominalField field;
         if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field)) return false;
-        if (xir_json_record_map_payload(&ctx->types, field.type)) {
+        XrXirType payload = xr_xir_nullable_element(&ctx->types, field.type);
+        if (!payload) payload = field.type;
+        if (xir_json_record_map_element(&ctx->types, payload) ||
+            (materialized && xir_json_record_array_element(&ctx->types, payload))) {
             *found = true;
             break;
         }
-        XrXirType payload = xr_xir_nullable_element(&ctx->types, field.type);
-        if (!source_json_find_nested_record_map(ctx, node, payload ? payload : field.type, depth - 1, search, found))
+        if (!source_json_find_record_collection(ctx, node, payload, depth - 1, materialized, search, found))
             return false;
     }
     return true;
 }
 
-static bool source_json_has_nested_record_map_field(SourceContext *ctx, AstNode *node, XrXirType type, bool *found) {
-    /* Map rows and class schemas have their own construction boundaries. */
-    SourceJsonRecordMapSearch search = {0};
+static bool source_json_has_record_collection(SourceContext *ctx, AstNode *node, XrXirType type,
+    bool materialized, bool *found) {
+    /* Collection rows and class schemas have their own construction boundaries. */
+    SourceJsonCollectionSearch search = {0};
     *found = false;
-    bool ok = source_json_find_nested_record_map(ctx, node, type, 128, &search, found);
+    bool ok = source_json_find_record_collection(ctx, node, type, 128, materialized, &search, found);
     if (search.seen) source_release_private(search.seen);
     return ok;
 }
@@ -530,7 +533,7 @@ static bool source_json_read_record(SourceContext *ctx, AstNode *node, const Sou
         !source_array_element_type(ctx, XR_XIR_I64, &flags) || !source_native_array_declaration(ctx)) return false;
     const SourceName *reader = source_json_record_reader(ctx, node, strings, flags, call->values[1].type);
     bool nested_maps = false;
-    if (!reader || !source_json_has_nested_record_map_field(ctx, node, call->result, &nested_maps)) return false;
+    if (!reader || !source_json_has_record_collection(ctx, node, call->result, false, &nested_maps)) return false;
     stage_structs |= nested_maps;
     SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.scanner=reader->index,
         .unknown=call->values[1],.classes=classes,.defer_structs=stage_structs,

@@ -1,0 +1,37 @@
+import {defaultsRun, findBatch, readBatch, readObject, requireBatch} from "./materialized_record_array_field_reader"
+
+fn verify(doc: JSON.Object) {
+    const root = JSON.value(doc)
+    assert(readBatch(doc["missing"]) == null)
+    assert(readBatch(doc["wrong"]) == null)
+    assert(readBatch(doc["badNull"]) == null)
+    assert(readBatch(doc["badRow"]) == null)
+    assert(readBatch(doc["badTail"]) == null)
+    assert(readObject(JSON.asObject(doc["unknown"])!) == null)
+    assert(findBatch(root, ["absent"]) == null)
+    try {
+        const bad = requireBatch(root, ["badTail"])
+        print(bad.tail)
+        assert(false)
+    } catch (error: JSON.PathError) {
+        assert(error == JSON.PathError.TypeMismatch)
+    }
+    print(defaultsRun())
+
+    const supplied = try! requireBatch(root, ["good"])
+    print(supplied.items[0].title, supplied.items[0].rank)
+    print(supplied.items[1].title, supplied.items[1].rank)
+    print(supplied.items[2].rank, supplied.extra![0].rank)
+    print(len(supplied.backup), supplied.tail)
+    print(defaultsRun())
+
+    const omitted = readBatch(doc["empty"])!
+    print(len(omitted.items), omitted.extra == null, omitted.backup[0].title)
+    const explicit = findBatch(root, ["nil"])!
+    print(explicit.extra == null, len(explicit.backup))
+    const allowed = readObject(JSON.asObject(doc["unknown"])!, JSON.UnknownFields.Ignore)!
+    print(allowed.items[0].rank, len(allowed.extra!))
+    print(supplied.items[0].rank, defaultsRun())
+}
+
+verify(try! JSON.parseObject("{\"missing\":{\"tail\":1},\"wrong\":{\"items\":{},\"tail\":1},\"badNull\":{\"items\":[],\"backup\":null,\"tail\":1},\"badRow\":{\"items\":[{\"title\":\"a\"},{\"title\":false}],\"tail\":1},\"badTail\":{\"items\":[{\"title\":\"b\"}],\"extra\":[{\"title\":\"c\"}],\"tail\":false},\"unknown\":{\"items\":[{\"title\":\"z\",\"ignored\":1}],\"extra\":[],\"backup\":[],\"tail\":2},\"good\":{\"items\":[{\"title\":\"杉\"},{\"title\":\"松\",\"rank\":9007199254740993},{\"title\":\"梅\"}],\"extra\":[{\"title\":\"a\"}],\"backup\":[],\"tail\":7},\"empty\":{\"items\":[],\"tail\":2},\"nil\":{\"items\":[],\"extra\":null,\"backup\":[],\"tail\":3}}"))
