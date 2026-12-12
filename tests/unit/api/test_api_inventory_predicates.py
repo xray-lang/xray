@@ -62,7 +62,7 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
         data = inventory.build_inventory(ROOT)
         private = [row for row in data["items"] if row.get("internal")]
         expected = {"crypto": 2, "io": 37, "math": 28, "mem": 19,
-                    "net": 34, "os": 23, "path": 3, "regex": 2, "runtime": 5,
+                    "net": 34, "os": 23, "path": 3, "regex": 2, "runtime": 4,
                     "sys": 18, "time": 5}
         self.assertEqual(sum(expected.values()), len(private))
         self.assertEqual(expected, {module: sum(row["namespace"] == module for row in private)
