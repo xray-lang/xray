@@ -11,6 +11,7 @@
 #include "xir/xxir_generic.h"
 #include "xir/xxir_internal.h"
 #include "xir/xxir_implementation_verify.h"
+#include "xir/xxir_lexical.h"
 #include "xir/xxir_source_query_internal.h"
 #include "xir/xxir_types.h"
 #include "xir/xxir_view_types_internal.h"
@@ -430,6 +431,29 @@ static void fixed_facts(const XrXirSourceResult *result, const char *path) {
     }
     CHECK(folded==1);
 }
+static void selective_lexical_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    CHECK(path && module && result->snapshot);
+    unsigned retained=0,omitted=0;
+    for (uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *body=&module->functions[f];
+        XirLexicalFunction row={0};
+        if (body->name_length==6 && !memcmp(body->name,"scalar",6)) {
+            CHECK(xr_xir_compile_lexical_function(result->checked,f,&row)==XR_XIR_UNRESOLVED);
+            CHECK(!row.scopes && !row.bindings && !row.events);
+            ++omitted;
+        } else if (body->name_length==4 && !memcmp(body->name,"keep",4)) {
+            CHECK(xr_xir_compile_lexical_function(result->checked,f,&row)==XR_XIR_OK);
+            CHECK(row.scope_count && row.binding_count>=2 && row.event_count);
+            for (uint32_t b=0;b<row.binding_count;++b) {
+                const XirLexicalBinding *binding=&row.bindings[b];
+                CHECK(binding->key.function==f && binding->scope<row.scope_count && binding->order==b);
+            }
+            ++retained;
+        }
+    }
+    CHECK(omitted==1 && retained==1);
+}
 static void text_allocations(const XrXirSourceRequest *request,const char *source,size_t length,
     void (*facts)(const XrXirSourceResult *,const char *)) {
     size_t sites = 0; XrCompileResourceStats required = {0};
@@ -747,7 +771,11 @@ int main(int argc,char **argv) {
             "fn folded()->i64{const a:[i64;17]=[1;17];const b=change(a);return a[16]+b[16]+len(b)}\n"
             "print(comptime folded())\n"
             "const saved=comptime change([1;17])\nprint(saved[16])\n";
+        static const char mixed[] =
+            "fn scalar(x:i64)->i64{var n=x;if(x>0){n=n+1};return n}\n"
+            "fn keep(cb:fn(i64)->i64){var saved=cb}\n";
         text_allocations(&request,entry_text,sizeof(entry_text)-1,text_facts);
+        text_allocations(&request,mixed,sizeof(mixed)-1,selective_lexical_facts);
         text_allocations(&request,fixed,sizeof(fixed)-1,fixed_facts);
         fixed_receiving(&request);
     }

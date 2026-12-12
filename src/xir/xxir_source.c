@@ -260,7 +260,7 @@ typedef struct SourceFunction {
     SourceLexicalTemporary *lexical_temporary;
     XirLexicalFunction lexical;
     SourceLexicalInstruction *lexical_instructions;
-    bool lexical_unresolved;
+    bool lexical_unresolved, lexical_required;
     AstNode *node, *type_owner;
     const AstNode *no_closure_writes; /* Exact body proved free of closure writes by N-11.4. */
     bool checked_library;
