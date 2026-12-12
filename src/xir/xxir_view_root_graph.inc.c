@@ -151,10 +151,11 @@ static XrXirStatus view_root_graph(ViewRootCheck *c,XrCompileRequestControl *con
     uint64_t edge_bytes=(uint64_t)c->edge_count*sizeof(*c->edges);
     if (status!=XR_XIR_OK) return status;
     if (edge_bytes>SIZE_MAX || edge_bytes>c->context->limits.frame_bytes-c->reserved) return XR_XIR_BUDGET;
-    if (edge_bytes) {
-        c->edges=xir_compile_alloc(c->context,(size_t)edge_bytes,&status);if (!c->edges) return status;
-        c->reserved+=edge_bytes;
-    }
+    /* The counting pass already checked each binding and method target.
+     * With no incoming edges every head is complete and there is no fill. */
+    if (!edge_bytes) return xir_receive_poll(control);
+    c->edges=xir_compile_alloc(c->context,(size_t)edge_bytes,&status);if (!c->edges) return status;
+    c->reserved+=edge_bytes;
     return view_root_edges(c,true,control);
 }
 static XrXirStatus view_root_push(ViewRootQuery *q,uint32_t f,uint32_t value,uint32_t path,uint32_t selection) {

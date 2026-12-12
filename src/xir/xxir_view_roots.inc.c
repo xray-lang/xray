@@ -263,18 +263,37 @@ static XrXirStatus view_root_walk(ViewRootCheck *c,bool captures,XrCompileReques
     }
     return XR_XIR_OK;
 }
-XR_FUNC XrXirStatus xir_compile_view_roots_verified(const XrXirCompileContext *context,XirEffectInput input,XrXirViewRootVisitor visitor,void *user,XrXirDiagnostic *diagnostic) {
+/* Only the enclosing module boundary can lend its pointer-inclusive flags.
+ * The graph, capture replay and concrete roots always come from this input. */
+static XrXirStatus view_roots_check(const XrXirCompileContext *context,XirEffectInput input,
+    const uint8_t *flags,XrXirViewRootVisitor visitor,void *user,XrXirDiagnostic *diagnostic) {
     const XrXirModule *module=input.module;const XrXirConstruction *construction=input.construction;
     if (!xir_compile_context_valid(context) || !module || !module->function_count || !module->functions) return XR_XIR_BAD_STRUCTURE;
+    XrXirStatus status=xir_receive_poll(input.control);
+    if (status!=XR_XIR_OK) return status;
     bool needed=false;
-    for (uint32_t f=0;f<module->function_count;++f) for (uint32_t i=0;i<module->functions[f].instruction_count;++i) {
-
-        const XrXirInstruction *op=&module->functions[f].instructions[i];
-        needed|=op->op==XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW || view_pointer_result(module->types,op->type);
+    uint32_t progress=0;
+    for (uint32_t f=0;f<module->function_count && !needed;++f) {
+        status=xir_receive_step(input.control,&progress);
+        if (status!=XR_XIR_OK) return status;
+        const XrXirFunction *body=module->functions+f;
+        for (uint32_t i=0;i<body->instruction_count;++i) {
+            status=xir_receive_step(input.control,&progress);
+            if (status!=XR_XIR_OK) return status;
+            const XrXirInstruction *op=body->instructions+i;
+            if (op->op==XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW || view_pointer_result(module->types,op->type)) {
+                needed=true;
+                break;
+            }
+        }
     }
     if (!needed) return XR_XIR_OK;
-    uint8_t *flags=NULL;XrXirStatus status=view_flags_build_mode(context,module->types,&flags,true);
-    if (status!=XR_XIR_OK || !flags) return status==XR_XIR_OK ? XR_XIR_BAD_TYPE : status;
+    uint8_t *owned=NULL;
+    if (!flags) {
+        status=view_flags_build_mode(context,module->types,&owned,true);
+        if (status!=XR_XIR_OK || !owned) return status==XR_XIR_OK ? XR_XIR_BAD_TYPE : status;
+        flags=owned;
+    }
     ViewRootCheck c={.context=context,.module=module,.construction=construction,.flags=flags,.visitor=visitor,.user=user,
         .location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE}};
     status=view_root_graph(&c,input.control);
@@ -282,7 +301,10 @@ XR_FUNC XrXirStatus xir_compile_view_roots_verified(const XrXirCompileContext *c
     if (status==XR_XIR_OK) status=view_root_walk(&c,false,input.control);
     if (diagnostic && status!=XR_XIR_OK) {*diagnostic=c.location;diagnostic->status=status;}
     view_root_set_drop(&c,&c.captured);xr_compile_resources_free(c.meta);xr_compile_resources_free(c.edges);
-    xr_compile_resources_free(flags);return status;
+    xr_compile_resources_free(owned);return status;
+}
+XR_FUNC XrXirStatus xir_compile_view_roots_verified(const XrXirCompileContext *context,XirEffectInput input,XrXirViewRootVisitor visitor,void *user,XrXirDiagnostic *diagnostic) {
+    return view_roots_check(context,input,NULL,visitor,user,diagnostic);
 }
 
 #include "xxir_view_root_resolver.inc.c"

@@ -12,6 +12,8 @@
 #include "xir/xxir_internal.h"
 #include "xir/xxir_implementation_verify.h"
 #include "xir/xxir_types.h"
+#include "xir/xxir_view_types_internal.h"
+#include "xir/xxir_view_roots_internal.h"
 #include "base/xmalloc.h"
 #include "toolchain/xcompiler_session.h"
 #include "../test_win_compat.h"
@@ -56,11 +58,99 @@ static XrXirStatus text_check(const XrXirSourceRequest *input, const char *logic
 static void text_physical_zero(void) {
     CHECK(!source_fixture_compile_live && !source_fixture_compile_bytes);
 }
-typedef struct ConstructorCancel { size_t polls, trigger; } ConstructorCancel;
-static bool constructor_cancel_poll(const void *opaque) {
-    ConstructorCancel *state = (ConstructorCancel *)opaque;
+typedef struct TextCancel { size_t polls, trigger; } TextCancel;
+static bool text_cancel_poll(const void *opaque) {
+    TextCancel *state = (TextCancel *)opaque;
     ++state->polls;
     return state->trigger && state->polls >= state->trigger;
+}
+/* A checked module can lend its static view flags to the root replay
+ * performed inside the same boundary check. Independent queries each
+ * retain their own construction and verification responsibilities. */
+static void text_view_boundary(const XrXirSourceRequest *request,const char *source) {
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,NULL,source,strlen(source),text_limits(),&result)==XR_XIR_OK);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
+    XirEffectInput input={module,xr_xir_compile_artifact_construction(result.checked),NULL};
+    CHECK(input.construction && module->types && module->types->count);
+    XrXirCompileContext context={.limits=xr_xir_compile_default_limits()};
+    XrCompileResourceLimits limits=text_limits();
+    CHECK(xr_compile_resources_new(&limits,&context.resources)==XR_COMPILE_RESOURCE_OK);
+    XrCompileResourceStats before={0},separate={0},combined={0};
+    CHECK(xr_compile_resources_stats(context.resources,&before)==XR_COMPILE_RESOURCE_OK);
+    CHECK(xir_compile_view_return_origins_verified(&context,input,NULL)==XR_XIR_OK);
+    CHECK(xir_compile_view_roots_verified(&context,input,NULL,NULL,NULL)==XR_XIR_OK);
+    CHECK(xr_compile_resources_stats(context.resources,&separate)==XR_COMPILE_RESOURCE_OK);
+    size_t first=source_fixture_compile_attempts;
+    CHECK(xir_compile_view_module_boundary_input(&context,input,NULL)==XR_XIR_OK);
+    size_t attempts=source_fixture_compile_attempts-first;
+    CHECK(xr_compile_resources_stats(context.resources,&combined)==XR_COMPILE_RESOURCE_OK);
+    CHECK(combined.held_bytes==before.held_bytes && separate.held_bytes==before.held_bytes);
+    printf("View boundary allocations separate=%llu combined=%llu types=%u saved=%llu physical=%zu\n",
+        (unsigned long long)(separate.allocation_count-before.allocation_count),
+        (unsigned long long)(combined.allocation_count-separate.allocation_count),module->types->count,
+        (unsigned long long)((separate.allocated_bytes-before.allocated_bytes)-(combined.allocated_bytes-separate.allocated_bytes)),attempts);
+    CHECK(combined.allocation_count-separate.allocation_count < separate.allocation_count-before.allocation_count);
+    CHECK(combined.allocated_bytes-separate.allocated_bytes < separate.allocated_bytes-before.allocated_bytes);
+    size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
+    CHECK(attempts>0);
+    for(size_t i=0;i<attempts;++i) {
+        source_fixture_compile_injected=false;
+        source_fixture_compile_fail_at=source_fixture_compile_attempts+i;
+        CHECK(xir_compile_view_module_boundary_input(&context,input,NULL)==XR_XIR_OUT_OF_MEMORY);
+        CHECK(source_fixture_compile_injected && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+        source_fixture_compile_fail_at=SIZE_MAX;
+    }
+    source_fixture_compile_injected=false;
+    TextCancel state={0,1};
+    XrCompileRequestControl control={0};
+    XrCompileRequestOptions options={.cancel_poll=text_cancel_poll,.cancel_context=&state};
+    CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+    input.control=&control;
+    CHECK(xir_compile_view_module_boundary_input(&context,input,NULL)==XR_XIR_CANCELLED);
+    CHECK(xir_compile_view_roots_verified(&context,input,NULL,NULL,NULL)==XR_XIR_CANCELLED);
+    CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    input.control=NULL;
+    XrXirCompileContext tiny=context;
+    tiny.limits.frame_bytes=module->types->count-1;
+    CHECK(xir_compile_view_module_boundary_input(&tiny,input,NULL)==XR_XIR_BUDGET);
+    CHECK(xir_compile_view_module_boundary_input(&context,input,NULL)==XR_XIR_OK);
+    xr_compile_resources_release(context.resources);
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
+}
+/* A module without views reaches the end of the demand scan. Cancellation
+ * must be observable after entry even when no root graph will be built. */
+static void text_view_scan(const XrXirSourceRequest *request) {
+    static const char source[] =
+        "fn sample(n:i64)->i64 {var v=n\n"
+        "v+=1;v+=2;v+=3;v+=4;v+=5;v+=6;v+=7;v+=8;\n"
+        "v+=1;v+=2;v+=3;v+=4;v+=5;v+=6;v+=7;v+=8;\n"
+        "v+=1;v+=2;v+=3;v+=4;v+=5;v+=6;v+=7;v+=8; return v}\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,NULL,source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
+    XrXirCompileContext context={.limits=xr_xir_compile_default_limits()};
+    XrCompileResourceLimits limits=text_limits();
+    CHECK(xr_compile_resources_new(&limits,&context.resources)==XR_COMPILE_RESOURCE_OK);
+    size_t rows=module->function_count;
+    for(uint32_t f=0;f<module->function_count;++f)rows+=module->functions[f].instruction_count;
+    CHECK(rows>=64);
+    for(unsigned mode=0;mode<3;++mode) {
+        TextCancel state={0,mode==0?2u:0u};
+        XrCompileRequestControl control={0};
+        XrCompileRequestOptions options={.cancel_poll=text_cancel_poll,.cancel_context=&state};
+        if(mode==1)options.deadline_mode=XR_COMPILE_DEADLINE_AFTER;
+        CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+        XirEffectInput input={module,xr_xir_compile_artifact_construction(result.checked),&control};
+        XrXirStatus status=xir_compile_view_roots_verified(&context,input,NULL,NULL,NULL);
+        if(mode==0)CHECK(status==XR_XIR_CANCELLED && state.polls==2);
+        if(mode==1)CHECK(status==XR_XIR_DEADLINE);
+        if(mode==2)CHECK(status==XR_XIR_OK && state.polls==1+rows/64);
+    }
+    xr_compile_resources_release(context.resources);
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
 }
 static void constructor_cancellation(const XrXirSourceRequest *request) {
     static const char source[] =
@@ -68,9 +158,9 @@ static void constructor_cancellation(const XrXirSourceRequest *request) {
         "fn make(n:i64) -> i64 { return Parcel(n).id }\n";
     size_t polls = 0;
     for (size_t trigger = 0; trigger <= polls; ++trigger) {
-        ConstructorCancel state = {0, trigger};
+        TextCancel state = {0, trigger};
         XrCompileRequestControl control = {0};
-        XrCompileRequestOptions options = {.cancel_poll=constructor_cancel_poll,.cancel_context=&state};
+        XrCompileRequestOptions options = {.cancel_poll=text_cancel_poll,.cancel_context=&state};
         CHECK(xr_compile_request_control_init(&options, &control) == XR_COMPILE_RESOURCE_OK);
         XrXirSourceResult result = {0};
         XrXirStatus status = text_check_control(request, NULL, source, sizeof(source)-1, text_limits(), &result, &control);
@@ -579,6 +669,16 @@ int main(int argc,char **argv) {
     CHECK(!result.checked && !result.snapshot); text_physical_zero();
     if (argc == 1) {
         constructor_cancellation(&memory_request);
+        text_view_scan(&memory_request);
+        text_view_boundary(&memory_request,
+            "fn sample()->i64 {var data:Array<i64>=[1,2,3]\n"
+            "var outer:Slice<i64>=data[:]; var part:Slice<i64>=outer[1:3]; return part[0]}\n"
+            "print(sample())\n");
+        text_view_boundary(&memory_request,
+            "fn pick(values:Slice<i64>)->i64 {return values[0]}\n"
+            "fn sample()->i64 {var data:Array<i64>=[1,2,3]\n"
+            "var outer:Slice<i64>=data[:]; var part:Slice<i64>=outer[1:3]; return pick(part)}\n"
+            "print(sample())\n");
         text_static_string_conversions(memory_request);
         class_method_index_program(&memory_request,false);
         class_method_index_program(&memory_request,true);
