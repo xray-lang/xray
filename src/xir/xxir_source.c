@@ -2459,9 +2459,14 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                 if (!source_scalar_text(ctx,node,args[i],XR_HIR_CAST_TEXT,&args[i])) return false;
         }
         op = (XrXirInstruction) {XR_XIR_PRINT, XR_XIR_UNIT, {0, 0}, {0, 0}, 0, {0}};
-    }
-    if (op.op == XR_XIR_PRINT)
+        if (!argument_count) {
+            // PRINT needs at least one piece. Empty text leaves only the line terminator.
+            SourceValue empty;
+            return source_string_literal(ctx, node, "", 0, &empty) &&
+                source_recipe_group(ctx, op, &empty, 1, value);
+        }
         return source_recipe_group(ctx, op, args, argument_count, value);
+    }
     return source_recipe_record(ctx, op, value);
 }
 static bool source_literal(SourceContext *ctx, AstNode *node, SourceValue *value) {

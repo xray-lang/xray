@@ -1,4 +1,9 @@
 {
+  "blank_lines": {
+    "exit": 0,
+    "stdout": "\na\n\n\nb\n\n",
+    "stderr": ""
+  },
   "unit": {
     "exit": 0,
     "stdout": "1\n2\nbefore () between () after\n3\n4\n() () () null ()\n5\n6\npieces=()()() fold=() ()42()\n",
