@@ -141,6 +141,7 @@
     "test_xir_json_domain_cli",
     "test_xir_stages",
     "test_xir_entry_footprint_owner",
+    "test_xir_callable_root_bounds",
     "test_xir_interfaces",
     "test_stdlib_json_syntax",
     "test_stdlib_json_numbers",
@@ -284,6 +285,8 @@
     "test_cli_resource_profiles_test_role"
   ],
   "native": [
+    "test_lir_cli_guarded_unit_call",
+    "test_lir_carriers_native",
     "lir_sum_u16",
     "lir_sum_carrier_gate",
     "test_cli_forwarded_ref_callback",
