@@ -43,7 +43,7 @@ def main() -> None:
     for name in ("module_state_mixed", "module_state_branch", "module_state_initializers", "module_state_array_borrow",
                  "module_state_acyclic_class", "module_state_class_array", "module_state_inherited_class",
                  "module_state_class_nested_owners", "module_state_unit_enum", "module_state_enum_array",
-                 "module_state_scalar_enum", "module_state_scalar_union",
+                 "module_state_scalar_enum", "module_state_scalar_union", "module_state_scalar_reload",
                  "module_state_channel_pair", "module_state_optional_group", "module_state_rune",
                  "module_state_json_nested_arrays", "module_state_nullable_array_elements",
                  "module_state_byte_sender_array", "module_state_unrelated_main_slot", "module_state_restricted_main_slot",

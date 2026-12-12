@@ -32,7 +32,7 @@ static void storage_anchor_cancellation(const XrXirModule *module, const XirExec
     }
 }
 
-static uint32_t storage_anchor_work(uint32_t pairs, const char *pair) {
+static uint32_t storage_anchor_work(uint32_t pairs, const char *pair, bool writes) {
     EffectMark baseline = effect_mark();
     static const char prefix[] =
         "fn leaf()->i64{return 1}\n"
@@ -93,7 +93,7 @@ static uint32_t storage_anchor_work(uint32_t pairs, const char *pair) {
         /* A module write or read, an indirect call, a Cell write, a forwarded
          * ref and scalar operations with hidden writes all remain barriers. */
         uint32_t last_barrier = 2 * pairs + 6;
-        CHECK((before == after) == (calls < 2 * pairs || calls > last_barrier));
+        CHECK((before == after) == ((!writes && calls < 2 * pairs) || calls > last_barrier));
         if (calls == last_barrier + 1) CHECK(before == last);
         if (calls == last_barrier + 2) CHECK(before != last); /* next block */
         last = after;
@@ -130,14 +130,15 @@ static uint32_t storage_anchor_work(uint32_t pairs, const char *pair) {
 }
 
 static void storage_anchor_cases(void) {
-    static const struct { const char *name, *pair; } cases[] = {
-        {"constructor", "sum+=leaf()\nsum+=Box(1).value\n"},
-        {"arithmetic", "sum+=affine(2)\nsum+=(floating(2.0) as i64)\n"},
-        {"conversion", "sum+=widen(2)\nsum+=truncate(2.0)\n"},
+    static const struct { const char *name, *pair; bool writes; } cases[] = {
+        {"constructor", "sum+=leaf()\nsum+=Box(1).value\n", false},
+        {"arithmetic", "sum+=affine(2)\nsum+=(floating(2.0) as i64)\n", false},
+        {"conversion", "sum+=widen(2)\nsum+=truncate(2.0)\n", false},
+        {"module writes", "sum+=convertAndWrite(2)\nsum+=mutate(2)\n", true},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
-        uint32_t small = storage_anchor_work(16, cases[i].pair);
-        uint32_t large = storage_anchor_work(64, cases[i].pair);
+        uint32_t small = storage_anchor_work(16, cases[i].pair, cases[i].writes);
+        uint32_t large = storage_anchor_work(64, cases[i].pair, cases[i].writes);
         CHECK(small && large > small && large <= 4 * small);
         printf("storage anchors (%s): 16/64 pairs, %u/%u auxiliary values and edges PASS\n",
             cases[i].name, small, large);
