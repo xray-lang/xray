@@ -4,6 +4,14 @@
     "stdout": "42\n-9223372036854775808 9223372036854775807\n200 0 1.0 -0.0 nan inf -inf 0.1\na é 中 true false  text 2.5\n",
     "stderr": ""
   },
+  "f32_widen": {
+    "exit": 0,
+    "stdout": "0.10000000149011612 0.10000000149011612\n-0.0 1.5\n0.10000000149011612 7.0\n",
+    "stderr": ""
+  },
+  "implicit_float_narrow": {
+    "source_error": ":1:35: error: expression cannot satisfy its declared type"
+  },
   "composite": {
     "exit": 0,
     "stdout": "(1, \"two\")\n7 null\n(1, \"two\") 7 named 3 r false end 0.5\n",

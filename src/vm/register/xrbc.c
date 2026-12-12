@@ -66,6 +66,8 @@
 XR_STATIC_ASSERT(CHAR_BIT == 8 && sizeof(double) == 8 && sizeof(uint64_t) == 8 && FLT_RADIX == 2 &&
     DBL_MANT_DIG == 53 && DBL_MIN_EXP == -1021 && DBL_MAX_EXP == 1024,
     "The register interpreter requires binary64 double");
+XR_STATIC_ASSERT(sizeof(float) == 4 && FLT_MANT_DIG == 24 && FLT_MIN_EXP == -125 && FLT_MAX_EXP == 128,
+    "The register interpreter requires binary32 float");
 static double xr_rbc_float(uint64_t bits) {
     double value;
     memcpy(&value, &bits, sizeof(value));
@@ -589,7 +591,8 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         if (a >= registers || remaining <= 2 || xr_rbc_word_op(function->code[pc + 1]) != XR_RBC_JMP)
             return false;
         break;
-    case XR_RBC_MOV: case XR_RBC_NEG: case XR_RBC_FNEG: case XR_RBC_ITOF: case XR_RBC_FTOI: case XR_RBC_RUNE_FROM_I64:
+    case XR_RBC_MOV: case XR_RBC_NEG: case XR_RBC_FNEG: case XR_RBC_F32_TO_F64:
+    case XR_RBC_ITOF: case XR_RBC_FTOI: case XR_RBC_RUNE_FROM_I64:
     case XR_RBC_RUNE_IS_WHITESPACE:
     case XR_RBC_CELL_READ: case XR_RBC_CELL_WRITE:
     case XR_RBC_LT: case XR_RBC_LE: case XR_RBC_EQ:

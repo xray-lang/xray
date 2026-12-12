@@ -284,13 +284,8 @@ static bool lir_constant_valid(XrLirType type, uint64_t bits) {
         unsigned width = 8u << ordinal;
         return width == 64 || (bits >> width) == 0;
     }
-    if (type == XR_LIR_F32) {
-        if (bits >> 32)
-            return false;
-        bool nan =
-            (bits & UINT64_C(0x7f800000)) == UINT64_C(0x7f800000) && (bits & UINT64_C(0x007fffff));
-        return !nan || bits == UINT64_C(0x7fc00000);
-    }
+    if (type == XR_LIR_F32)
+        return lir_f32_bits_valid(bits);
     if (type == XR_LIR_F64) {
         bool nan = (bits & UINT64_C(0x7ff0000000000000)) == UINT64_C(0x7ff0000000000000) &&
                    (bits & UINT64_C(0x000fffffffffffff));

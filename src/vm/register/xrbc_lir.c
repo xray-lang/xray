@@ -839,11 +839,12 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_I64_TRY_PARSE: case XR_LIR_F64_TRY_PARSE: case XR_LIR_BOOL_TRY_PARSE:
     case XR_LIR_ASSERT_CONDITION: case XR_LIR_HOST_PATH_BOOL:
         return true;
-    case XR_LIR_FNEG: {
+    case XR_LIR_FNEG: case XR_LIR_FCAST: {
         XrLirType source = XR_LIR_TYPE_INVALID;
+        XrLirType expected = i->op == XR_LIR_FCAST ? XR_LIR_F32 : XR_LIR_F64;
         return i->type == XR_LIR_F64 && i->operand_count == 1 &&
             xr_lir_value_type(input, (XrLirValue){input, function.id, i->operands[0]},
-                &source) == XR_LIR_OK && source == XR_LIR_F64;
+                &source) == XR_LIR_OK && source == expected;
     }
     case XR_LIR_ITOF: case XR_LIR_FTOI: {
         XrLirType source = XR_LIR_TYPE_INVALID;
@@ -1854,6 +1855,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_RUNE_FROM_I64, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_RUNE_ORDINAL:
         return rbc_lir_emit(c, XR_RBC_MOV, result, c->slots[i->operands[0]], 0, 0);
+    case XR_LIR_FCAST:
+        return rbc_lir_emit(c, XR_RBC_F32_TO_F64, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_ITOF: case XR_LIR_FTOI:
         return rbc_lir_emit(c, i->op == XR_LIR_ITOF ? XR_RBC_ITOF : XR_RBC_FTOI,
             result, c->slots[i->operands[0]], 0, 0);
@@ -3434,6 +3437,7 @@ XR_FUNC XrRbcStatus xr_rbc_program_prepare(const XrRbcProgram *p, const uint64_t
         uint64_t bits = arguments[i];
         if ((type == XR_LIR_I1 && bits > 1) || (type == XR_LIR_U8 && bits > UINT8_MAX) ||
             (type == XR_LIR_U16 && bits > UINT16_MAX) ||
+            (type == XR_LIR_F32 && !lir_f32_bits_valid(bits)) ||
             (type == XR_LIR_RUNE && !xr_text_rune_is_scalar(bits)))
             return XR_RBC_INVALID;
     }

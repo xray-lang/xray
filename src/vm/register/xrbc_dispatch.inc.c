@@ -270,6 +270,13 @@ XR_RBC_CASE(FGE) {
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_float(XR_RBC_REG(XR_RBC_B())) >= xr_rbc_float(XR_RBC_REG(XR_RBC_C()));
     XR_RBC_FLOAT_COMPARE_TAIL();
 }
+XR_RBC_CASE(F32_TO_F64) {
+    uint32_t bits = (uint32_t)XR_RBC_REG(XR_RBC_B());
+    float source;
+    memcpy(&source, &bits, sizeof(source));
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_float_bits((double)source);
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(ITOF) {
     int64_t source = xr_rbc_signed(XR_RBC_REG(XR_RBC_B()));
     XR_RBC_REG(XR_RBC_A()) = xrt_i64_to_f64(source);

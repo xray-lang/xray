@@ -472,6 +472,52 @@ def _fneg_cases(args, root, results):
                     (root / 'case-results.json').write_text(json.dumps(results, indent=2) + '\n')
 
 
+def _widen_cases(args, root, results):
+    vectors = (Path(__file__).resolve().parents[1] / 'vm/f32_widen_vectors.def').read_text(encoding='ascii')
+    for mode in ('before', 'after'):
+        work = root / ('f32-widen-' + mode)
+        work.mkdir()
+        generated = work / 'generated.c'
+        producer = run([args.driver, 'f32-widen', mode, generated], work)
+        assert not producer['stderrHex']
+        text = generated.read_text(encoding='ascii')
+        assert ' = (double)' in text and 'binary32 precision' in text and 'xrt_' not in text
+        (work / 'vectors.def').write_text(vectors, encoding='ascii')
+        (work / 'gateway.c').write_text(
+            '#include "generated.c"\n'
+            '_Static_assert(_Generic(&xrl_f2, double (*)(float): 1, default: 0), "widen type");\n'
+            'double widen(float input) { return xrl_f2(input); }\n', encoding='ascii')
+        (work / 'adapter.c').write_text(r'''
+#include <stdint.h>
+#include <string.h>
+extern double widen(float);
+static const struct { uint32_t input; uint64_t expected; } cases[] = {
+#define XR_WIDEN(input, expected) {UINT32_C(0x##input),UINT64_C(0x##expected)},
+#include "vectors.def"
+#undef XR_WIDEN
+};
+int main(void) {
+    for (size_t n = 0; n < sizeof(cases) / sizeof(*cases); ++n) {
+        float input;
+        uint64_t actual;
+        memcpy(&input, &cases[n].input, sizeof(input));
+        double result = widen(input);
+        memcpy(&actual, &result, sizeof(actual));
+        if (actual != cases[n].expected) return (int)n + 1;
+    }
+    return 0;
+}
+''', encoding='ascii')
+        _, objects, compiles, link, executable = _fneg_commands(args, work, False, 'strict')
+        compiled = [run(command, work) for command in compiles]
+        linked = run(link, work)
+        native = run([executable], work)
+        assert not native['stdoutHex'] and not native['stderrHex']
+        results.append({'case': 'f32-widen', 'mode': mode, 'producer': producer, 'compiles': compiled,
+                        'link': linked, 'generatedSHA256': digest(generated), 'native': native,
+                        'objects': [{'path': str(obj), 'sha256': digest(obj)} for obj in objects]})
+
+
 def _map_literal_cases(args, root, results):
     for case, expected in [('map-literal', b'42'), ('map-literal-empty', b'0'),
                            ('map-literal-duplicate', None), ('map-bool-vectors', b'2'), ('map-f64-vectors', b'2')]:
@@ -626,6 +672,7 @@ def main():
             (root / 'case-results.json').write_text(json.dumps(results, indent=2) + '\n')
     _f64_cases(args, root, results)
     _fneg_cases(args, root, results)
+    _widen_cases(args, root, results)
     _map_literal_cases(args, root, results)
     complete_native_artifacts(root)
     print('Typed carriers and explicit target frontiers passed across separate native TUs', flush=True)

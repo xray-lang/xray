@@ -11,6 +11,12 @@
 #include "xlir.h"
 #include "../../include/xray_native_pod.h"
 
+/* Binary32 transport uses the low word and a single positive quiet NaN. */
+static inline bool lir_f32_bits_valid(uint64_t bits) {
+    return bits <= UINT32_MAX && ((bits & UINT32_C(0x7fffffff)) <= UINT32_C(0x7f800000) ||
+        bits == UINT32_C(0x7fc00000));
+}
+
 static inline XrPodScalar lir_pod_scalar(XrLirType type) {
     switch (type) {
     case XR_LIR_UNIT: return XR_POD_UNIT;

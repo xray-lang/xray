@@ -250,7 +250,8 @@ static void reject_float_operations(void) {
         {XR_LIR_FMUL, XR_LIR_F32, XR_LIR_F32, 2}, {XR_LIR_FDIV, XR_LIR_F32, XR_LIR_F32, 2},
         {XR_LIR_FNEG, XR_LIR_F32, XR_LIR_F32, 1}, {XR_LIR_FCMP, XR_LIR_F32, XR_LIR_I1, 2},
         {XR_LIR_ITOF, XR_LIR_I8, XR_LIR_F64, 1}, {XR_LIR_ITOF, XR_LIR_I64, XR_LIR_F32, 1},
-        {XR_LIR_FCAST, XR_LIR_F64, XR_LIR_F64, 1}
+        {XR_LIR_FCAST, XR_LIR_F64, XR_LIR_F64, 1},
+        {XR_LIR_FCAST, XR_LIR_F64, XR_LIR_F32, 1}
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
         XrLirModule *m = NULL; OK(xr_lir_module_create(NULL, &m));
@@ -279,15 +280,56 @@ static void reject_float_operations(void) {
         xr_lir_module_destroy(m); xr_compile_resources_release(r);
     }
 }
+static XrLirModule *make_widening(void) {
+    XrLirModule *m = NULL; OK(xr_lir_module_create(NULL, &m));
+    XrLirType source = XR_LIR_F32;
+    XrLirFunction root = function(m, "root", NULL, 0, XR_LIR_F64);
+    XrLirFunction helper = function(m, "widen", &source, 1, XR_LIR_F64);
+    XrLirBlock b = block(m, helper, NULL, 0); OK(xr_lir_set_entry(m, helper, b));
+    XrLirValue input, result; OK(xr_lir_function_parameter(m, helper, 0, &input));
+    XrLirInstruction cast = {.op=XR_LIR_FCAST, .type=XR_LIR_F64, .operands=&input, .operand_count=1};
+    OK(xr_lir_emit_value(m, b, &cast, &result)); ret(m, b, result);
+    b = block(m, root, NULL, 0); OK(xr_lir_set_entry(m, root, b));
+    input = constant(m, b, source, UINT32_C(0x80000000));
+    XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_F64, .callee=helper, .operands=&input, .operand_count=1};
+    OK(xr_lir_emit_value(m, b, &call, &result)); ret(m, b, result);
+    OK(xr_lir_module_finish(m, NULL)); return m;
+}
+static void check_widening(XrRbcProgram *program) {
+    static const uint64_t vectors[][2] = {
+#define XR_WIDEN(input, expected) {UINT64_C(0x##input),UINT64_C(0x##expected)},
+#include "../vm/f32_widen_vectors.def"
+#undef XR_WIDEN
+    };
+    for (size_t i = 0; i < sizeof(vectors) / sizeof(*vectors); ++i)
+        check_vm(program, &vectors[i][0], 1, vectors[i][1]);
+    const uint64_t invalid[] = {UINT64_C(0x100000000), UINT64_C(0x7f800001),
+        UINT64_C(0xffc00000), UINT64_C(0x7fc00001)};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+        XrRbcExecution *execution = NULL;
+        CHECK(xr_rbc_program_prepare(program, &invalid[i], 1, &execution) == XR_RBC_INVALID && !execution);
+    }
+}
 static void emit_c(XrLirModule *m, const char *path) {
     XrLirFunction root; OK(xr_lir_function_at(m, 0, &root)); XrCompileResources *resources = resources_new();
     XrLirCRequest request = {.module = m, .entry = root, .resources = resources, .translation_unit = path, .control = NULL};
     XrLirFunctionView view; OK(xr_lir_function_view(m, root, &view));
     XrRbcProgram *helper = view.result == XR_LIR_F64 ? program_new(m, 1) : NULL;
+    bool widen = false;
+    if (helper) {
+        XrLirFunction f; XrLirFunctionView signature;
+        OK(xr_lir_function_at(m, 1, &f)); OK(xr_lir_function_view(m, f, &signature));
+        CHECK(signature.parameter_count == 1);
+        widen = signature.parameter_types[0] == XR_LIR_F32;
+    }
     XrLirCOutput out = {0}; CHECK(xr_lir_emit_c(&request, &out, NULL) == XR_LIR_C_OK);
     CHECK(out.entry_result == view.result);
     xr_lir_module_destroy(m); xr_compile_resources_release(resources);
-    if (helper) { dynamic_vm(helper); xr_rbc_program_destroy(helper); }
+    if (helper) {
+        if (widen) check_widening(helper);
+        else dynamic_vm(helper);
+        xr_rbc_program_destroy(helper);
+    }
     FILE *file = fopen(path, "wb"); CHECK(file && out.bytes && out.length);
     CHECK(fwrite(out.bytes, 1, out.length, file) == out.length && fclose(file) == 0);
     xr_lir_c_output_free(&out);
@@ -571,6 +613,12 @@ int main(int argc, char **argv) {
         puts("Typed carriers, parallel edges and explicit backend frontiers passed"); return 0;
     }
     CHECK(argc == 4); XrLirType type = XR_LIR_TYPE_INVALID;
+    if (!strcmp(argv[1], "f32-widen")) {
+        CHECK(!strcmp(argv[2], "before") || !strcmp(argv[2], "after"));
+        XrLirModule *m = make_widening();
+        if (!strcmp(argv[2], "after")) m = sccp_and_retire(m);
+        emit_c(m, argv[3]); return 0;
+    }
     if (!strcmp(argv[1],"map-bool-vectors") || !strcmp(argv[1],"map-f64-vectors")) {
         CHECK(!strcmp(argv[2],"before") || !strcmp(argv[2],"after"));
         map_vector_products(!strcmp(argv[1],"map-f64-vectors"),!strcmp(argv[2],"after"),argv[3]); return 0;

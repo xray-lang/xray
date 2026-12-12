@@ -123,7 +123,7 @@ typedef struct LirC {
     uint8_t *owner_local;
     XrLirSource source;
     uint32_t location_count, location_cursor;
-    bool runtime, runtime_header, f64, state, arrays, views, displays, tuple_displays, json_displays, maps, sets, i64_refs;
+    bool runtime, runtime_header, f64, f32_widen, state, arrays, views, displays, tuple_displays, json_displays, maps, sets, i64_refs;
     bool string_values, inline_values, callables, guarded_predicate, cells, binding_forwarding;
     bool host_path_pair, host_text_result, host_directory, json_host_result;
     XrLirStateLayout state_layout;
@@ -969,6 +969,12 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             if (v->type != XR_LIR_F64)
                 c_error(c, XR_LIR_C_UNSUPPORTED, "floating negation requires f64");
             break;
+        case XR_LIR_FCAST:
+            if (v->type != XR_LIR_F64 || c_value_type(c, v->operands[0]) != XR_LIR_F32)
+                c_error(c, XR_LIR_C_UNSUPPORTED, "operation has no admitted portable C implementation");
+            else
+                c->f32_widen = true;
+            break;
         case XR_LIR_ITOF: case XR_LIR_FTOI: {
             bool to_float = v->op == XR_LIR_ITOF;
             XrLirType result_type = to_float ? XR_LIR_F64 : XR_LIR_I64;
@@ -1727,7 +1733,7 @@ static void c_float_operation(LirC *c, const XrLirInstructionView *v) {
     c_text(c, ";\n");
 }
 static void c_float_conversion(LirC *c, const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_ITOF) {
+    if (v->op == XR_LIR_ITOF || v->op == XR_LIR_FCAST) {
         c_format(c, "    v%" PRIu32 " = (double)", v->result);
         c_value(c, v->operands[0]);
         c_text(c, ";\n");
@@ -3294,7 +3300,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_FNEG:
             c_fneg(c, v);
             break;
-        case XR_LIR_ITOF: case XR_LIR_FTOI:
+        case XR_LIR_ITOF: case XR_LIR_FTOI: case XR_LIR_FCAST:
             c_float_conversion(c, v);
             break;
         case XR_LIR_RUNE_ORDINAL:
@@ -3515,6 +3521,9 @@ static void c_preamble(LirC *c) {
             "\"binary64 object size\");\n"
             "_Static_assert(FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MIN_EXP == -1021 "
             "&& DBL_MAX_EXP == 1024, \"binary64 precision\");\n\n");
+        if (c->f32_widen)
+            c_text(c, "_Static_assert(sizeof(float) == 4 && FLT_MANT_DIG == 24 && FLT_MIN_EXP == -125 "
+                "&& FLT_MAX_EXP == 128, \"binary32 precision\");\n\n");
     } else {
         c_text(c, "#include <stdint.h>\n#include <stddef.h>\n#include <string.h>\n#include <stdio.h>\n\n");
     }

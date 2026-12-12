@@ -579,6 +579,34 @@ static void test_f64_negation(void) {
 
 }
 
+static void test_f32_widening(void) {
+    static const uint64_t vectors[][2] = {
+#define XR_WIDEN(input, expected) {UINT64_C(0x##input),UINT64_C(0x##expected)},
+#include "f32_widen_vectors.def"
+#undef XR_WIDEN
+    };
+    uint32_t code[4];
+    emit(code,0,XR_RBC_F32_TO_F64,0,0,0);
+    immediate(code,1,XR_RBC_SPILL,0,0);
+    immediate(code,2,XR_RBC_RELOAD,1,0);
+    emit(code,3,XR_RBC_RET,1,0,0);
+    XrRbcFunction f = {.code=code,.code_count=4,.register_count=2,.parameter_count=1,.spill_count=1};
+    for (size_t i=0;i<sizeof(vectors)/sizeof(*vectors);++i)
+        CHECK(run_function(f,&vectors[i][0],1)==vectors[i][1]);
+    XrRbcRegisterKind kinds[] = {XR_RBC_BITS,XR_RBC_BITS};
+    f.code_count=2; f.spill_count=0; f.register_kinds=kinds; f.register_kind_count=2;
+    XrRbcModule module = {.functions=&f,.function_count=1};
+    emit(code,0,XR_RBC_F32_TO_F64,1,0,0); emit(code,1,XR_RBC_RET,1,0,0);
+    uint64_t argument = 0;
+    for (unsigned position=0;position<2;++position) {
+        kinds[position]=XR_RBC_STRING;
+        reject_prepare(&module,0,&argument,1);
+        kinds[position]=XR_RBC_BITS;
+    }
+    code[0] |= 1u << 24;
+    reject_prepare(&module,0,&argument,1);
+}
+
 static void test_f64_family(void) {
     const XrRbcOp arithmetic[]={XR_RBC_FADD,XR_RBC_FSUB,XR_RBC_FMUL,XR_RBC_FDIV};
     const XrRbcOp comparisons[]={XR_RBC_FEQ,XR_RBC_FNE,XR_RBC_FLT,XR_RBC_FLE,XR_RBC_FGT,XR_RBC_FGE};
@@ -1834,6 +1862,7 @@ int main(int argc, char **argv) {
     test_f64_family();
     test_float_kinds_and_spills();
     test_f64_negation();
+    test_f32_widening();
     test_spill_branches();
     test_spills();
     if (argc == 2 && strcmp(argv[1], "--print") == 0) {

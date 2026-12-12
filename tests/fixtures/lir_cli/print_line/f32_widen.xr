@@ -1,0 +1,6 @@
+fn widen(value: f32) -> f64 { return value }
+fn explicit(value: f32) -> f64 { return value as f64 }
+fn choose(flag: bool, x: f32, y: f64) -> f64 { return flag ? x : y }
+print(widen(0.1), explicit(0.1))
+print(widen(-0.0), widen(1.5))
+print(choose(true, 0.1, 7.0), choose(false, 0.1, 7.0))

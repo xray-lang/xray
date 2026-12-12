@@ -36,10 +36,11 @@ typedef struct {
 
 // Entry identifies the execution root. Only its direct-call closure is
 // admitted, but the whole input is verified at this trust boundary. Output
-// must initially be NULL and remains NULL on failure. I64, I1, unit and raw
-// F64 transport, canonical F64 negation, arithmetic and comparisons are supported,
-// as are an I64-to-I64 INTCAST and signed64/binary64 cross conversions. Other
-// integer and floating conversions, including same-width FCAST, are not admitted.
+// must initially be NULL and remains NULL on failure. INTCAST converts between
+// signed and unsigned integers of widths 8, 16, 32 and 64. F64 supports
+// negation, arithmetic, comparison and conversion to and from signed I64.
+// F32_TO_F64 widens the low 32 bits exactly. Typed F32 arguments must have
+// zero high bits and use 0x7fc00000 for NaN. Same-width FCAST is unsupported.
 // Native calls bind the shared i64 output and fixed typed system
 // clocks and the I64-to-I64 UTC offset query. F64 arguments
 // retain every payload bit. I64 cells belong to an activation and may be

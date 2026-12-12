@@ -4093,7 +4093,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         XrLirType to = lower_type(c, op->type);
         bool from_integer = from >= XR_LIR_I8 && from <= XR_LIR_U64;
         bool to_integer = to >= XR_LIR_I8 && to <= XR_LIR_U64;
-        if (!(from_integer && to_integer) &&
+        if (!(from_integer && to_integer) && !(from == XR_LIR_F32 && to == XR_LIR_F64) &&
             !((from == XR_LIR_I64 || from == XR_LIR_F64) && (to == XR_LIR_I64 || to == XR_LIR_F64))) {
             if ((source != XR_XIR_U32 && lower_narrow_scalar(source)) ||
                 (op->type != XR_XIR_U32 && lower_narrow_scalar(op->type)))
