@@ -1,0 +1,29 @@
+var defaults = 0
+
+fn nextRank() -> i64 {
+    defaults += 1
+    return defaults
+}
+
+export struct Item {
+    title: string
+    rank: i64 = nextRank()
+}
+
+fn fallback() -> Array<Item>? {
+    defaults += 10
+    return [Item{title:"fallback", rank:99}]
+}
+
+export struct Batch {
+    items: Array<Item>
+    spare: Array<Item>? = fallback()
+    tail: i64
+}
+
+export fn defaultsRun() -> i64 { return defaults }
+
+export fn parseBatch(text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> Batch {
+    return JSON.parse<Batch>(unknown: unknown, text: text)
+}

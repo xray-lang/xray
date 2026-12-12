@@ -1449,6 +1449,10 @@ def run_json_lexical_nested_array_field(args, work):
     run_json_class_forwarder_case(args, work / "nested-array-field",
                                  fixtures / "lexical_nested_array_field_reader.xr", consumer,
                                  consumer.with_suffix(".out").read_bytes())
+    records = fixtures / "public_lexical_record_array_field.xr"
+    run_json_class_forwarder_case(args, work / "record-array-field",
+                                 fixtures / "lexical_record_array_field_reader.xr", records,
+                                 records.with_suffix(".out").read_bytes())
 
 
 def run_json_indexed_nested_array_field(args, work):

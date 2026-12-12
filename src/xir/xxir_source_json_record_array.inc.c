@@ -412,15 +412,16 @@ static bool source_json_parse_record_collection(SourceContext *ctx, AstNode *nod
         source_json_record_stage_publish(ctx, node, &stage, call->result, map ? scanned : (SourceValue){0}, pending, value);
 }
 
-static bool source_json_parse_pending_map(SourceContext *ctx, AstNode *node, XrXirType type, XrXirType element,
+static bool source_json_parse_pending_collection(SourceContext *ctx, AstNode *node, XrXirType type, XrXirType element,
     SourceValue token, SourceValue unknown, unsigned depth, SourceJsonPendingRecord **pending) {
-    if (!pending) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record Map field lost its deferred result");
+    if (!pending) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record collection field lost its deferred result");
     SourceValue formals[] = {token, unknown}, scanned;
     const SourceDirectArguments call = {.values=formals,.count=2,.result=type};
     SourceJsonArrayStage stage = {0};
     SourceJsonPendingRecord *row = NULL;
-    return source_json_prepare_record_collection(ctx, node, &call, element, true, depth, &stage, &scanned, &row) &&
-        source_json_stage_pending_collection(ctx, node, &stage, type, scanned, row, pending);
+    bool map = !xr_xir_type_is_array(&ctx->types, type);
+    return source_json_prepare_record_collection(ctx, node, &call, element, map, depth, &stage, &scanned, &row) &&
+        source_json_stage_pending_collection(ctx, node, &stage, type, map ? scanned : (SourceValue){0}, row, pending);
 }
 
 static bool source_json_parse_pending_indexed_map(SourceContext *ctx, AstNode *node, const SourceJsonRecordDecoder *decoder,
@@ -432,11 +433,11 @@ static bool source_json_parse_pending_indexed_map(SourceContext *ctx, AstNode *n
     SourceValue entries, entry, offset, row;
     SourceJsonPendingRecord *prepared = NULL;
     if (!source_json_record_call(ctx, node, decoder->record_map_entries_reader, args, 3, &entries, NULL) ||
-        !source_json_array_stage_open(ctx, node, &stage, field->map_element, entries, depth) ||
+        !source_json_array_stage_open(ctx, node, &stage, field->record_element, entries, depth) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,
             .type=xr_xir_array_element(&ctx->types, entries.type),.args={entries.id,stage.prepare.index.id}}, &entry) ||
         !source_tuple_projection(ctx, node, entry, 1, &offset)) return false;
-    const SourceJsonRecordInput input = {.type=field->map_element,.token=offset,.depth=depth,.deferred=&prepared};
+    const SourceJsonRecordInput input = {.type=field->record_element,.token=offset,.depth=depth,.deferred=&prepared};
     return source_json_parse_record_value(ctx, node, decoder, &input, &row) &&
         source_json_stage_pending_collection(ctx, node, &stage, field->payload, entries, prepared, pending);
 }

@@ -101,7 +101,7 @@ typedef struct SourceJsonRecordInput {
     SourceValue *rest;
     SourceJsonPendingRecord **deferred;
     XrHirBodySignature collection_scanner;
-    bool record_map_fields;
+    bool record_collection_fields;
 } SourceJsonRecordInput;
 
 static bool source_json_stage_child(const SourceContext *ctx, const SourceJsonRecordDecoder *decoder, XrXirType type) {
@@ -175,14 +175,21 @@ static bool source_json_record_field_reader(SourceContext *ctx, AstNode *node,
 }
 
 typedef struct SourceJsonFieldDecoder {
-    XrXirType type, payload, map_element, nested_scalar;
+    XrXirType type, payload, record_element, nested_scalar;
     uint32_t reader, index;
-    bool has_default, record_map_fields;
+    bool has_default, record_collection_fields;
 } SourceJsonFieldDecoder;
+
+/* Indexed readers have a separate entry format for Maps. Only ordinary
+ * text readers and materialized values stage arrays of records here. */
+static XrXirType source_json_collection_element(const XrXirTypes *types, XrXirType payload, bool include_arrays) {
+    XrXirType element = xir_json_record_map_element(types, payload);
+    return !element && include_arrays ? xir_json_record_array_element(types, payload) : element;
+}
 
 static bool source_json_parse_record_value(SourceContext *, AstNode *, const SourceJsonRecordDecoder *,
     const SourceJsonRecordInput *, SourceValue *);
-static bool source_json_parse_pending_map(SourceContext *, AstNode *, XrXirType, XrXirType,
+static bool source_json_parse_pending_collection(SourceContext *, AstNode *, XrXirType, XrXirType,
     SourceValue, SourceValue, unsigned, SourceJsonPendingRecord **);
 static bool source_json_parse_pending_indexed_map(SourceContext *, AstNode *, const SourceJsonRecordDecoder *,
     const SourceJsonFieldDecoder *, SourceValue, unsigned, SourceJsonPendingRecord **);
@@ -190,9 +197,9 @@ static bool source_json_parse_pending_indexed_map(SourceContext *, AstNode *, co
 static bool source_json_parse_field_value(SourceContext *ctx, AstNode *node, const SourceJsonRecordDecoder *decoder,
     const SourceJsonFieldDecoder *field, SourceValue token, unsigned depth, SourceValue *value,
     SourceJsonPendingRecord **deferred) {
-    if (field->map_element)
+    if (field->record_element)
         return decoder->indexed ? source_json_parse_pending_indexed_map(ctx, node, decoder, field, token, depth, deferred) :
-            source_json_parse_pending_map(ctx, node, field->payload, field->map_element,
+            source_json_parse_pending_collection(ctx, node, field->payload, field->record_element,
             token, decoder->unknown, depth, deferred);
     if (field->nested_scalar) {
         XrXirType row_type = field->nested_scalar;
@@ -211,7 +218,7 @@ static bool source_json_parse_field_value(SourceContext *ctx, AstNode *node, con
             decoder->indexed ? 3u : 1u, value, NULL);
     }
     const SourceJsonRecordInput input = {.type=field->payload,.token=token,.depth=depth,.deferred=deferred,
-        .record_map_fields=field->record_map_fields};
+        .record_collection_fields=field->record_collection_fields};
     return source_json_parse_record_value(ctx, node, decoder, &input, value);
 }
 
@@ -242,7 +249,7 @@ static bool source_json_parse_field(SourceContext *ctx, AstNode *node, const Sou
     }
 
     SourceValue decoded;
-    if (deferred && (field->map_element || source_json_stage_child(ctx, decoder, field->payload))) {
+    if (deferred && (field->record_element || source_json_stage_child(ctx, decoder, field->payload))) {
         SourceGuard guard;
         return source_guard_open(ctx, is_null, true, &guard) &&
             source_json_parse_field_value(ctx, node, decoder, field, token, depth, &decoded, deferred) &&
@@ -286,7 +293,7 @@ static bool source_json_parse_defaulted_field(SourceContext *ctx, AstNode *node,
             .args={token.id,marker.id}}, &missing)) return false;
 
     SourceFunction *body = &ctx->bodies[ctx->function];
-    if (deferred && field->type == field->payload && (field->map_element ||
+    if (deferred && field->type == field->payload && (field->record_element ||
         (decoder->defer_structs && xr_xir_type_is_struct(&ctx->types, field->payload)))) {
         XrXirType guarded;
         SourceGuard guard;
@@ -297,7 +304,7 @@ static bool source_json_parse_defaulted_field(SourceContext *ctx, AstNode *node,
         return true;
     }
     if (deferred && field->type != field->payload &&
-        (field->map_element || source_json_stage_child(ctx, decoder, field->payload))) {
+        (field->record_element || source_json_stage_child(ctx, decoder, field->payload))) {
         /* The scanner preserves an omitted key for default selection. Normalize it
          * only for the nullable payload reader, which skips a JSON null. */
         if (!decoder->indexed) {
@@ -390,10 +397,11 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
         if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field)) return false;
         XrXirType payload = field.type;
         if (xr_xir_type_is_nullable(&ctx->types, field.type)) payload = xr_xir_nullable_element(&ctx->types, field.type);
-        XrXirType map = input->record_map_fields ? xir_json_record_map_element(&ctx->types, payload) : XR_XIR_UNIT;
-        members[i] = (SourceJsonFieldDecoder){.type=field.type,.payload=payload,.map_element=map,
+        XrXirType element = input->record_collection_fields ?
+            source_json_collection_element(&ctx->types, payload, !decoder->indexed) : XR_XIR_UNIT;
+        members[i] = (SourceJsonFieldDecoder){.type=field.type,.payload=payload,.record_element=element,
             .reader=UINT32_MAX,.index=i,.has_default=defaults.fields[i] != 0,
-            .record_map_fields=input->record_map_fields &&
+            .record_collection_fields=input->record_collection_fields &&
                 xr_xir_type_is_struct(&ctx->types, payload)};
         XrXirType nested_scalar = decoder->nested_arrays && !class_plan ?
             xir_json_scalar_tree_leaf(&ctx->types, payload) : XR_XIR_UNIT;
@@ -406,7 +414,7 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
                 members[i].reader = scanner->index;
             }
             members[i].nested_scalar = nested_scalar;
-        } else if (!map && !xr_xir_type_is_struct(&ctx->types, payload) && !xr_xir_type_is_class(&ctx->types, payload) &&
+        } else if (!element && !xr_xir_type_is_struct(&ctx->types, payload) && !xr_xir_type_is_class(&ctx->types, payload) &&
             !source_json_record_field_reader(ctx, node, decoder, payload, &members[i].reader)) return false;
         if (!source_collection_key_copy(ctx, (XrXirConstantKey){.kind=XR_XIR_KEY_STRING,.string=field.name}, &name) ||
             !source_string_literal(ctx, node, name.string.bytes, name.string.length, &fields[i])) return false;
@@ -490,7 +498,7 @@ static bool source_json_mark_collection_search(SourceContext *ctx, AstNode *node
 }
 
 static bool source_json_find_record_collection(SourceContext *ctx, AstNode *node, XrXirType type,
-    unsigned depth, bool materialized, SourceJsonCollectionSearch *search, bool *found) {
+    unsigned depth, bool include_arrays, SourceJsonCollectionSearch *search, bool *found) {
     if (!xr_xir_type_is_struct(&ctx->types, type)) return true;
     size_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
     if (index < search->capacity && search->seen[index]) return true;
@@ -504,23 +512,22 @@ static bool source_json_find_record_collection(SourceContext *ctx, AstNode *node
         if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field)) return false;
         XrXirType payload = xr_xir_nullable_element(&ctx->types, field.type);
         if (!payload) payload = field.type;
-        if (xir_json_record_map_element(&ctx->types, payload) ||
-            (materialized && xir_json_record_array_element(&ctx->types, payload))) {
+        if (source_json_collection_element(&ctx->types, payload, include_arrays)) {
             *found = true;
             break;
         }
-        if (!source_json_find_record_collection(ctx, node, payload, depth - 1, materialized, search, found))
+        if (!source_json_find_record_collection(ctx, node, payload, depth - 1, include_arrays, search, found))
             return false;
     }
     return true;
 }
 
 static bool source_json_has_record_collection(SourceContext *ctx, AstNode *node, XrXirType type,
-    bool materialized, bool *found) {
+    bool include_arrays, bool *found) {
     /* Collection rows and class schemas have their own construction boundaries. */
     SourceJsonCollectionSearch search = {0};
     *found = false;
-    bool ok = source_json_find_record_collection(ctx, node, type, 128, materialized, &search, found);
+    bool ok = source_json_find_record_collection(ctx, node, type, 128, include_arrays, &search, found);
     if (search.seen) source_release_private(search.seen);
     return ok;
 }
@@ -532,15 +539,16 @@ static bool source_json_read_record(SourceContext *ctx, AstNode *node, const Sou
     if (!source_array_element_type(ctx, XR_XIR_STRING, &strings) ||
         !source_array_element_type(ctx, XR_XIR_I64, &flags) || !source_native_array_declaration(ctx)) return false;
     const SourceName *reader = source_json_record_reader(ctx, node, strings, flags, call->values[1].type);
-    bool nested_maps = false;
-    if (!reader || !source_json_has_record_collection(ctx, node, call->result, false, &nested_maps)) return false;
-    stage_structs |= nested_maps;
+    bool nested_collections = false;
+    if (!reader || !source_json_has_record_collection(ctx, node, call->result, true, &nested_collections)) return false;
+    stage_structs |= nested_collections;
     SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.scanner=reader->index,
         .unknown=call->values[1],.classes=classes,.defer_structs=stage_structs,
         .nested_arrays=xr_xir_type_is_struct(&ctx->types, call->result)};
     SourceJsonPendingRecord *pending = NULL;
     const SourceJsonRecordInput input = {.type=call->result,.token=call->values[0],.depth=128,
-        .bound=call->signature,.deferred=(classes || stage_structs) ? &pending : NULL,.record_map_fields=nested_maps};
+        .bound=call->signature,.deferred=(classes || stage_structs) ? &pending : NULL,
+        .record_collection_fields=nested_collections};
     return source_json_parse_record_value(ctx, node, &decoder, &input, value) &&
         (!pending || source_json_finish_record(ctx, node, pending, value));
 }

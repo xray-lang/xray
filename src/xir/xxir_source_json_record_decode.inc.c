@@ -64,8 +64,7 @@ static bool source_json_decode_nullable_record(SourceContext *ctx, AstNode *node
 static bool source_json_decode_can_stage(SourceContext *ctx, const SourceJsonDecodeRecord *decode,
     XrXirType type) {
     return xr_xir_type_is_struct(&ctx->types, type) || source_json_find_class(decode->classes, type) ||
-        (decode->nested_collections && (xir_json_record_map_element(&ctx->types, type) ||
-            xir_json_record_array_element(&ctx->types, type)));
+        (decode->nested_collections && source_json_collection_element(&ctx->types, type, true));
 }
 
 static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
