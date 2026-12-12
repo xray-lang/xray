@@ -1,0 +1,30 @@
+var constructors = 0
+
+@derive(JSON)
+class Parcel {
+    const id: i64
+    init(id: i64) {
+        constructors = constructors * 10 + id
+        this.id = id
+    }
+}
+
+fn verify(root: JSON.Value) {
+    const documents = JSON.decode<JSON.Object>(root)!
+    const missing = JSON.decode<Array<Parcel>?>(documents["nil"])
+    const empty = JSON.decode<Array<Parcel>?>(documents["empty"])
+    print(missing != null, missing! == null, len(empty!!), constructors)
+    print(JSON.decode<Array<Parcel>?>(documents["bad"]) == null, constructors)
+    print(JSON.decode<Array<Parcel>?>(documents["extra"]) == null, constructors)
+    const saved = JSON.decode<Array<Parcel>?>(documents["extra"], JSON.UnknownFields.Ignore)
+    print(saved!![0].id, saved!![1].id, constructors)
+
+    const present = JSON.get<Array<Parcel>?>(root, ["nil"])
+    print(present != null, present! == null, constructors)
+    print(JSON.get<Array<Parcel>?>(root, ["absent"]) == null, constructors)
+    print(JSON.get<Array<Parcel>?>(root, ["bad"]) == null, constructors)
+    const selected = JSON.get<Array<Parcel>?>(root, ["good"])
+    print(selected!![0].id, saved!![1].id, constructors)
+}
+
+verify(try! JSON.parseValue("{\"nil\":null,\"empty\":[],\"bad\":[{\"id\":9},{\"id\":false}],\"extra\":[{\"id\":1},{\"id\":2,\"k\":1}],\"good\":[{\"id\":3}]}"))

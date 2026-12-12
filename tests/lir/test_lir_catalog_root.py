@@ -1635,8 +1635,11 @@ def run_json_class_array_decode(args, work):
 
 def run_json_class_array_path(args, work):
     fixture = "public_class_array_path"
+    nullable = "public_nullable_class_array_decode"
     run_public_json_document(args, work / "warm-class-array-path", fixture)
-    run_cold_json_require_path(args, work, ((fixture, "cold-class-array-path"),))
+    run_public_json_document(args, work / "warm-nullable-class-array", nullable)
+    run_cold_json_require_path(args, work, ((fixture, "cold-class-array-path"),
+                                           (nullable, "cold-nullable-class-array")))
 
 
 def run_json_nullable_scalar_array_parse(args, work):

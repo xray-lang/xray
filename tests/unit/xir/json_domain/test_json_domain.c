@@ -917,6 +917,12 @@ int main(int argc, char **argv) {
         failures_for(array_reader, sizeof(array_reader)-1, false);
         return 0;
     }
+    if (argc == 2 && !strcmp(argv[1], "--nullable-class-array-failures")) {
+        const char reader[] = "@derive(JSON) class Parcel { id:i64; init(id:i64) {this.id=id} }\n"
+            "fn read(value: JSON.Value) -> Array<Parcel>? { return JSON.decode<Array<Parcel>?>(value)! }\n";
+        failures_for(reader, sizeof(reader)-1, false);
+        return 0;
+    }
     if (argc==2 && !strcmp(argv[1],"--projection-failures")) {
         const char projection[]="fn read(value:JSON.Value)->string {return (value as string?)!}\n"
             "const result=comptime read(\"a\\0b\")\n";

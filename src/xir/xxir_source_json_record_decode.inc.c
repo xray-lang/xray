@@ -564,8 +564,11 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     bool direct_record = input.type == decode.object && xr_xir_type_is_struct(&ctx->types, type);
     if (!source_json_has_record_collection(ctx, node, root, true, &decode.nested_collections)) return false;
     XrXirType record_element = xr_xir_array_element(&ctx->types, root);
+    /* A direct Value can contain JSON null or an array. Object-only and
+     * checked generic readers retain their existing result constraints. */
+    bool class_rows = root == type || (!checked_reader && input.type == XR_XIR_JSON_VALUE);
     if (xr_xir_type_is_struct(&ctx->types, record_element) ||
-        (root == type && source_json_find_class(decode.classes, record_element)))
+        (class_rows && source_json_find_class(decode.classes, record_element)))
         decode.record_array = root;
     if (xir_json_record_map_element(&ctx->types, root)) decode.record_map = root;
     if (source_json_plain_enum(&ctx->types, root)) decode.root_enum = root;
