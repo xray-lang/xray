@@ -29,6 +29,17 @@ print(half.toString())
 var empty = 5..5
 print(len(empty))
 print(empty.toString())
+
+fn mark(n: i64) -> Range {
+    print(n)
+    return Range(-n, n, n > 1)
+}
+print(mark(1), string(mark(2)), "x=${mark(3)}")
+var low = -9223372036854775807 - 1
+var high = 9223372036854775807
+print(low..=high)
+print(string(high..low))
+print(string(1..5) + "!", "empty=${10..10}")
 """
 
 EXPECTED_STDOUT = (
@@ -44,12 +55,24 @@ EXPECTED_STDOUT = (
     "1..3\n"
     "0\n"
     "5..5\n"
+    "1\n2\n3\n"
+    "-1..1 -2..=2 x=-3..=3\n"
+    "-9223372036854775808..=9223372036854775807\n"
+    "9223372036854775807..-9223372036854775808\n"
+    "1..5! empty=10..10\n"
 )
 
-
-def run(command, cwd, timeout=120):
-    started = subprocess.run(command, cwd=cwd, capture_output=True, timeout=timeout)
-    return started
+# A spelling, a matching method or a text conversion does not establish
+# canonical Range identity or an implementation of Stringable.
+REJECTIONS = (
+    ('class Range { toString() -> string { return "fake" } }\nprint(Range())',
+     "value has no admitted builtin display"),
+    ('class Other { toString() -> string { return "fake" } }\nprint(string(Other()))',
+     "value has no admitted builtin display"),
+    ('fn text<T: Stringable>(v: T) -> string { return v.toString() }\nprint(text(1..3))',
+     "type argument does not prove the declared constraint"),
+    ('var r = 1..3\nprint("r=" + r)', "operator requires a declared concrete operand contract"),
+)
 
 
 def main() -> int:
@@ -63,12 +86,15 @@ def main() -> int:
 
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(Path(arguments.root) / "stdlib"),
                        NO_COLOR="1")
+    def run(command):
+        return subprocess.run(command, cwd=arguments.root, capture_output=True, env=environment, timeout=120)
+
     with tempfile.TemporaryDirectory(prefix="xray-range-") as workspace:
         source = Path(workspace) / "range_members.xr"
         source.write_text(PROGRAM, encoding="utf-8", newline="\n")
         failures = []
 
-        vm = run([arguments.binary, "run", str(source)], arguments.root)
+        vm = run([arguments.binary, "run", str(source)])
         if vm.returncode != 0:
             failures.append(f"VM exit {vm.returncode}: {vm.stderr.decode('utf-8', 'replace').strip()}")
         elif vm.stdout.decode("utf-8", "replace") != EXPECTED_STDOUT:
@@ -77,18 +103,25 @@ def main() -> int:
             failures.append(f"VM wrote stderr: {vm.stderr!r}")
 
         executable = Path(workspace) / "range_members.exe"
-        built = run([arguments.binary, "build", str(source), "-o", str(executable)], arguments.root)
+        built = run([arguments.binary, "build", str(source), "-o", str(executable)])
         if built.returncode != 0 or not executable.is_file():
             failures.append(f"native build exit {built.returncode}: "
                             f"{built.stderr.decode('utf-8', 'replace').strip()}")
         else:
-            native = run([str(executable)], arguments.root)
+            native = run([str(executable)])
             if native.returncode != 0:
                 failures.append(f"native exit {native.returncode}")
             elif native.stdout.decode("utf-8", "replace") != EXPECTED_STDOUT:
                 failures.append(f"native stdout differs: {native.stdout!r}")
             elif native.stderr:
                 failures.append(f"native wrote stderr: {native.stderr!r}")
+
+        for index, (text, message) in enumerate(REJECTIONS):
+            invalid = Path(workspace) / f"reject_{index}.xr"
+            invalid.write_text(text + "\n", encoding="utf-8", newline="\n")
+            checked = run([arguments.binary, "check", str(invalid)])
+            if checked.returncode != 1 or checked.stdout or message.encode() not in checked.stderr:
+                failures.append(f"{invalid.name} exit {checked.returncode}: {checked.stdout!r} {checked.stderr!r}")
 
         if failures:
             for failure in failures:

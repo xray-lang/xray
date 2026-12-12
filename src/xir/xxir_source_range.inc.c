@@ -17,19 +17,25 @@ static bool source_range_is(SourceContext *ctx,XrXirType type) {
         node && node->kind==XR_XIR_TYPE_NOMINAL && node->nominal.declaration==name->index &&
         !node->nominal.argument_count;
 }
-static bool source_range_length(SourceContext *ctx,AstNode *node,SourceValue receiver,SourceValue *value) {
-    if(!source_range_is(ctx,receiver.type))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"len requires the actual canonical Range declaration");
+/* Count and display use the ordinary authenticated prelude bodies. Neither
+ * operation confers an interface witness on a type with a matching name. */
+static bool source_range_query(SourceContext *ctx,AstNode *node,SourceValue receiver,
+    const char *name,XrXirType result,SourceValue *value) {
     const XrXirTypeNode *nominal=xr_xir_type_node(&ctx->types,receiver.type);
-    SourceName *method=find_name(ctx,ctx->nominal_methods[nominal->nominal.declaration],"count");
-    if(!method) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"canonical Range count method is missing");
+    SourceName *method=find_name(ctx,ctx->nominal_methods[nominal->nominal.declaration],name);
+    if(!method) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"canonical Range query method is missing");
     const XrXirFunctionIdentity *identity=&ctx->identities[method->index];
     const XrXirFunction *function=&ctx->functions[method->index];
     if(identity->nominal_owner!=nominal->nominal.declaration+1 || identity->member_access ||
         !identity->exported || identity->method_kind!=XR_XIR_READ_METHOD || function->parameter_count!=1 ||
-        function->parameters[0]!=receiver.type || function->result!=XR_XIR_I64 || function->error_type!=XR_XIR_NEVER)
-        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"canonical Range count signature is invalid");
-    return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_CALL,XR_XIR_I64,{0},{0},method->index,{0}},&receiver,1,value);
+        function->parameters[0]!=receiver.type || function->result!=result || function->error_type!=XR_XIR_NEVER)
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"canonical Range query signature is invalid");
+    return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_CALL,result,{0},{0},method->index,{0}},&receiver,1,value);
+}
+static bool source_range_length(SourceContext *ctx,AstNode *node,SourceValue receiver,SourceValue *value) {
+    if(!source_range_is(ctx,receiver.type))
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"len requires the actual canonical Range declaration");
+    return source_range_query(ctx,node,receiver,"count",XR_XIR_I64,value);
 }
 static bool source_range_type(SourceContext *ctx,AstNode *node,XrXirType *type) {
     SourceName *name=source_prelude_name(ctx,"Range");
