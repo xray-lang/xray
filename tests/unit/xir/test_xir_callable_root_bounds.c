@@ -248,6 +248,46 @@ static void bound_weak_execution(void) {
     CHECK(xir_execution_visit_calls(effects->checked_roots,bound_physical_call,&calls)==XR_XIR_OK && calls==1);
     xr_xir_compile_effects_free(effects);xr_xir_compile_artifact_free(checked);bound_owner_free(&context);
 }
+typedef struct BoundPoll { size_t count, stop; } BoundPoll;
+static bool bound_cancel(const void *opaque) {
+    BoundPoll *poll=(BoundPoll *)opaque;
+    return ++poll->count==poll->stop;
+}
+static void bound_reference_pass(void) {
+    XrXirCompileContext context=bound_owner(bound_caps());
+    XrXirArtifact *cases[2]={0};
+    XrXirDiagnostic diagnostic={0};
+    CHECK(bound_fixture(&context,0,3,&cases[0],&diagnostic)==XR_XIR_OK);
+    CHECK(bound_implementation(&context,XR_XIR_CALLABLE_ROOT_NONE,false,&cases[1],&diagnostic)==XR_XIR_OK);
+    /* The second module has only an implementation binding. Both kinds of
+     * reads must admit the correct construction and be interruptible. */
+    for (size_t i=0;i<2;++i) {
+        XrXirArtifact *artifact=cases[i];
+        XrXirEffects *effects=NULL;
+        CHECK(xr_xir_compile_effects_analyze(artifact,&effects)==XR_XIR_OK);
+        XirEffectInput input={&artifact->module,cases[1-i]->construction,NULL};
+        CHECK(xir_effects_verify_callable_roots_input(input,effects,&context,&diagnostic)!=XR_XIR_OK);
+        input.construction=artifact->construction;
+        BoundMark mark=bound_mark();
+        size_t polls=0;
+        for (size_t stop=0;stop<=polls;++stop) {
+            BoundPoll poll={0,stop};
+            XrCompileRequestControl control={0};
+            XrCompileRequestOptions options={.cancel_poll=bound_cancel,.cancel_context=&poll};
+            CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+            input.control=&control;
+            XrXirStatus status=xir_effects_verify_callable_roots_input(input,effects,&context,&diagnostic);
+            if (!stop) { CHECK(status==XR_XIR_OK && poll.count>=2);polls=poll.count; }
+            else CHECK(status==XR_XIR_CANCELLED);
+            bound_balanced(mark);
+        }
+        input.control=NULL;
+        CHECK(xir_effects_verify_callable_roots_input(input,effects,&context,&diagnostic)==XR_XIR_OK);
+        xr_xir_compile_effects_free(effects);
+    }
+    xr_xir_compile_artifact_free(cases[0]);xr_xir_compile_artifact_free(cases[1]);
+    bound_owner_free(&context);
+}
 static void bound_resource_gates(void) {
     BoundMark mark=bound_mark();XrXirCompileContext context=bound_owner(bound_caps());
     size_t first=bound_attempts;XrXirArtifact *checked=NULL;XrXirDiagnostic diagnostic={0};
@@ -282,6 +322,7 @@ int main(void) {
     bound_equal_barrier_cases();bound_balanced(mark);
     bound_facts();bound_balanced(mark);bound_false_advertisements();bound_balanced(mark);
     bound_weak_execution();bound_balanced(mark);
+    bound_reference_pass();bound_balanced(mark);
     bound_interfaces();bound_balanced(mark);bound_packets();bound_balanced(mark);
     bound_resource_gates();bound_balanced(mark);puts("closed callable roots: independent flags, target checks and owned witnesses");return 0;
 }

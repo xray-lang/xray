@@ -144,9 +144,10 @@ XR_FUNC XrXirStatus xir_effect_binding_proof_lookup(const XrXirCompileContext *c
 
 struct XrXirEffects;
 
-/* The common verifier calls this with its freshly derived owner and the same
- * verified module. It consumes the real reference edge, never a target hint. */
-XR_FUNC XrXirStatus xir_effects_reference_root_input(const XrXirCompileContext *context, const struct XrXirEffects *effects, XirEffectInput input, uint32_t function, uint32_t instruction, uint32_t *output);
+/* Verify all real reference edges in one synchronous read of the same input.
+ * Individual root masks never leave the owner. */
+XR_FUNC XrXirStatus xir_effects_verify_callable_roots_input(XirEffectInput input,
+    const struct XrXirEffects *effects, XrXirCompileContext *remaining, XrXirDiagnostic *diagnostic);
 
 /* A producer view names a real instruction from the sealed owned body. It
  * contains no permission bit, and a consumer keeps its Effects owner alive. */

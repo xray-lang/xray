@@ -415,3 +415,4 @@ XrXirStatus xr_xir_compile_effects_analyze(const XrXirArtifact *artifact, XrXirE
 }
 
 #include "xxir_effect_input_entries.inc.c"
+#include "xxir_callable_root_obligations.inc.c"

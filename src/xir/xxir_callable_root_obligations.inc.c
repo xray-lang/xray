@@ -12,16 +12,24 @@
  */
 #include "xxir_implementation.h"
 #include "xxir_effect_contract_internal.h"
-typedef struct DeclarationCallableRootCheck {
-    XirEffectInput input;
-    const XrXirEffects *effects;
-    XrXirCompileContext *remaining;
-    XrXirDiagnostic *diagnostic;
-} DeclarationCallableRootCheck;
-static XrXirStatus declaration_callable_root_read(DeclarationCallableRootCheck *check) {
-    const XrXirModule *module=check->input.module;
-    const XrXirEffects *effects=check->effects;XrXirCompileContext *remaining=check->remaining;
-    XrXirDiagnostic *diagnostic=check->diagnostic;
+
+/* The immutable input is borrowed for this pass. Keep the empty case free of
+ * construction walks and retain cancellation points at individual sites. */
+static XrXirStatus callable_root_begin_read(XirEffectInput input, const XrXirEffects *effects,
+    const XrXirCompileContext *remaining, bool *reading) {
+    if (*reading) return xir_receive_poll(input.control);
+    XrXirStatus status=effect_input_facts_match(remaining,input,effects->input_facts);
+    if (status==XR_XIR_OK) *reading=true;
+    return status;
+}
+
+XR_FUNC XrXirStatus xir_effects_verify_callable_roots_input(XirEffectInput input,
+    const XrXirEffects *effects, XrXirCompileContext *remaining, XrXirDiagnostic *diagnostic) {
+    const XrXirModule *module=input.module;
+    if (!module || !module->declarations || !input.construction || !diagnostic ||
+        !xir_effects_context_matches(remaining,effects,module->function_count))
+        return XR_XIR_BAD_STRUCTURE;
+    bool reading=false;
     for (uint32_t f = 0; f < module->function_count; ++f) {
         const XrXirFunction *function = &module->functions[f];
         for (uint32_t i = 0; i < function->instruction_count; ++i) {
@@ -45,7 +53,10 @@ static XrXirStatus declaration_callable_root_read(DeclarationCallableRootCheck *
                     }
                 }
             }
-            XrXirStatus status=xir_effects_reference_root_input(remaining,effects,check->input,f,i,&mask);
+            XrXirStatus status=callable_root_begin_read(input,effects,remaining,&reading);
+            if (status!=XR_XIR_OK) return status;
+            status=effect_checked_reference_current(remaining,effects,module,f,i,&mask);
+            if (status==XR_XIR_OK) status=xir_receive_poll(input.control);
             if (status!=XR_XIR_OK) return status;
             if (!xr_xir_callable_root_accepts(!!(mask&XR_XIR_CALLABLE_ROOT_REQUIRED),
                 !!(mask&XR_XIR_CALLABLE_ROOT_UNRESOLVED),!!(mask&XR_XIR_CALLABLE_ROOT_PINNED),signature->flags)) {
@@ -67,6 +78,8 @@ static XrXirStatus declaration_callable_root_read(DeclarationCallableRootCheck *
             const XrXirInterfaceMethod *method =
                 &interfaces->declarations[binding->requirement.declaration].methods[binding->member];
             const XrXirTypeNode *signature = xr_xir_callable_signature(module->types, method->signature);
+            XrXirStatus status=callable_root_begin_read(input,effects,remaining,&reading);
+            if (status!=XR_XIR_OK) return status;
             XrXirEffectFacts actual_read=xir_effects_declaration_read(remaining,effects,binding->function,NULL);
             const XrXirRootEffects *actual=(actual_read.status==XR_XIR_OK?&actual_read.root:NULL);
             if (!signature || !actual) return XR_XIR_BAD_STRUCTURE;
@@ -78,12 +91,5 @@ static XrXirStatus declaration_callable_root_read(DeclarationCallableRootCheck *
             }
         }
     }
-    return XR_XIR_OK;
-}
-
-/* This one read-only proof retains neither the scope nor an input mutation. */
-static XrXirStatus declaration_callable_root_verify(XirEffectInput input,
-    const XrXirEffects *effects,XrXirCompileContext *remaining,XrXirDiagnostic *diagnostic) {
-    DeclarationCallableRootCheck check={input,effects,remaining,diagnostic};
-    return declaration_callable_root_read(&check);
+    return reading ? effect_input_facts_match(remaining,input,effects->input_facts) : XR_XIR_OK;
 }
