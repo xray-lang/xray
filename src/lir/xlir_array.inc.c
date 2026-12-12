@@ -214,7 +214,7 @@ XR_FUNC bool xr_lir_internal_array_intrinsic_valid(const XrLirModule *m, const X
     XrLirType inner = xr_lir_array_inner_element(m, element);
     XrLirType item = xr_lir_array_item_type(m, element);
     if ((element == XR_LIR_I1 || element == XR_LIR_RUNE) &&
-        !xr_lir_compact_array_operation(shape->operation))
+        !xr_lir_compact_array_operation(element, shape->operation))
         return false;
     if (xr_lir_task_handle(element) && shape->operation != XR_LIR_ARRAY_OP_NEW &&
         shape->operation != XR_LIR_ARRAY_OP_GET && shape->operation != XR_LIR_ARRAY_OP_TASK_FIRST &&
@@ -447,7 +447,7 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
         XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY_OP_LEN, XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_SET,
         XR_LIR_ARRAY_OP_REPEAT, XR_LIR_ARRAY_OP_CAPACITY, XR_LIR_ARRAY_OP_RESERVE, XR_LIR_ARRAY_OP_WITH_CAPACITY
     };
-    const XrLirArrayOperation u32_operations[] = {
+    const XrLirArrayOperation display_operations[] = {
         XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY_OP_LEN, XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY_OP_SET,
         XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_REPEAT, XR_LIR_ARRAY_OP_DISPLAY, XR_LIR_ARRAY_OP_CAPACITY,
         XR_LIR_ARRAY_OP_RESERVE, XR_LIR_ARRAY_OP_WITH_CAPACITY
@@ -455,15 +455,15 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
     /* Each requested family has two additional exact reference mutators. */
     enum { ref_rows = 2 };
     const uint32_t compact_rows = sizeof(local_operations) / sizeof(local_operations[0]);
-    const uint32_t u32_rows = sizeof(u32_operations) / sizeof(*u32_operations);
+    const uint32_t display_rows = sizeof(display_operations) / sizeof(*display_operations);
     const struct {
         XrLirType element;
         const XrLirArrayOperation *operations;
         uint32_t count;
     } scalar[] = {
-        {XR_LIR_I1, local_operations, m->needs_bool_array ? compact_rows : 0},
+        {XR_LIR_I1, display_operations, m->needs_bool_array ? display_rows : 0},
         {XR_LIR_RUNE, local_operations, m->needs_rune_array ? compact_rows : 0},
-        {XR_LIR_U32, u32_operations, m->needs_u32_array ? u32_rows : 0}
+        {XR_LIR_U32, display_operations, m->needs_u32_array ? display_rows : 0}
     };
     const uint32_t owned_count = sizeof(owned_operations) / sizeof(owned_operations[0]);
     uint32_t task_rows = 0;

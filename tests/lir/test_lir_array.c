@@ -285,12 +285,24 @@ static void array_corruptions(void) {
     }
 }
 
-static void rune_mutator_catalog(void) {
+static void compact_array_catalog(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
     m->needs_rune_array = true;
+    m->needs_bool_array = true;
     OK(xr_lir_array_catalog_install(m));
     OK(xr_lir_module_finish(m, NULL));
+    uint32_t display = 0;
+    OK(xr_lir_array_operation(m, XR_LIR_I1, XR_LIR_ARRAY_OP_DISPLAY, &display));
+    uint32_t row = 0;
+    while (row < m->intrinsic_count && m->intrinsics[row].id != display) ++row;
+    CHECK(row < m->intrinsic_count && m->array_intrinsics[row].parameter_count == 1);
+    XrLirType *element = (XrLirType *)m->array_intrinsics[row].parameter_elements;
+    CHECK(element[0] == XR_LIR_I1);
+    element[0] = XR_LIR_RUNE;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    element[0] = XR_LIR_I1;
+    OK(xr_lir_verify(m, NULL));
     for (uint32_t op = XR_LIR_ARRAY_OP_SET; op <= XR_LIR_ARRAY_OP_PUSH; ++op) {
         uint32_t cell = 0, ref = 0;
         OK(xr_lir_array_mutator(m, XR_LIR_RUNE, XR_LIR_ARRAY_CELL, (XrLirArrayOperation)op, &cell));
@@ -1286,7 +1298,7 @@ int main(int argc, char **argv) {
     fixed_bytecode_state();
     fixed_bytecode_calls();
     array_catalog();
-    rune_mutator_catalog();
+    compact_array_catalog();
     array_forwarding_bytecode_cases();
     array_reference_owners();
     array_unsigned_frontier();

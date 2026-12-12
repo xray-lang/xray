@@ -387,7 +387,8 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
      * Bool or I64 types. Raw container instructions have no such receipt. */
     if ((kind == XRT_VALUE_ARRAY_RUNE || kind == XRT_VALUE_ARRAY_BOOL) &&
         (!xr_rbc_module_code_owner(module) || rbc_value_code(module, function) != code ||
-         !xr_lir_compact_array_operation((XrLirArrayOperation)a.index))) return false;
+         !xr_lir_compact_array_operation(kind == XRT_VALUE_ARRAY_BOOL ? XR_LIR_I1 : XR_LIR_RUNE,
+             (XrLirArrayOperation)a.index))) return false;
     if (rbc_value_module_array(module, code, function, array)) {
         if (create || a.other || a.window != UINT32_MAX || !rbc_value_scalar(code,function,a.result,XR_RBC_BITS))
             return false;

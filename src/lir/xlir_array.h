@@ -30,7 +30,9 @@ typedef enum XrLirArrayOperation {
 } XrLirArrayOperation;
 
 /* Compact Bool and Rune elements keep their exact type through scalar accesses. */
-static inline bool xr_lir_compact_array_operation(XrLirArrayOperation operation) {
+static inline bool xr_lir_compact_array_operation(XrLirType element, XrLirArrayOperation operation) {
+    if (element != XR_LIR_I1 && element != XR_LIR_RUNE) return false;
+    if (operation == XR_LIR_ARRAY_OP_DISPLAY) return element == XR_LIR_I1;
     return operation == XR_LIR_ARRAY_OP_NEW || operation == XR_LIR_ARRAY_OP_LEN ||
         operation == XR_LIR_ARRAY_OP_GET || operation == XR_LIR_ARRAY_OP_SET ||
         operation == XR_LIR_ARRAY_OP_PUSH || operation == XR_LIR_ARRAY_OP_REPEAT ||
