@@ -981,8 +981,12 @@ static bool effect_check_scalar_ref_body(EffectCheckBuild *build, uint32_t targe
 }
 static uint32_t effect_check_protected_application(EffectCheckBuild *build, const XrXirFunction *caller,
     const XrXirInstruction *op, uint32_t target) {
-    if (build->module->linkage_kind != XR_XIR_PROGRAM || op->op != XR_XIR_CALL || op->args[1] != 2 ||
-        (op->type != XR_XIR_I64 && xr_xir_nullable_element(build->module->types, op->type) != XR_XIR_I64)) return 0;
+    if (build->module->linkage_kind != XR_XIR_PROGRAM || op->op != XR_XIR_CALL || op->args[1] != 2) return 0;
+    XrXirType result = op->type;
+    if (result != XR_XIR_I64 && result != XR_XIR_BOOL) {
+        if (xr_xir_nullable_element(build->module->types, result) != XR_XIR_I64) return 0;
+        result = XR_XIR_I64;
+    }
     uint32_t value = caller->operands[op->args[0] + 1];
     if (value < caller->parameter_count || value - caller->parameter_count >= caller->instruction_count) return 0;
     const XrXirInstruction *definition = &caller->instructions[value - caller->parameter_count];
@@ -999,9 +1003,9 @@ static uint32_t effect_check_protected_application(EffectCheckBuild *build, cons
     const XrXirTypeNode *signature = xr_xir_callable_signature(build->module->types, definition->type);
     if (!signature || signature->parameter_count != 1 || !signature->parameters ||
         (signature->flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_ROOT_PINNED)) ||
-        signature->result != XR_XIR_I64 || signature->element != XR_XIR_NEVER ||
+        signature->result != result || signature->element != XR_XIR_NEVER ||
         signature->parameters[0].mode != XR_PARAM_REF || signature->parameters[0].escaping ||
-        body->parameter_count != 1 || body->result != XR_XIR_I64 || body->parameters[0] != signature->parameters[0].type ||
+        body->parameter_count != 1 || body->result != result || body->parameters[0] != signature->parameters[0].type ||
         xr_xir_cell_element(build->module->types, body->parameters[0]) != XR_XIR_I64 ||
         !effect_check_scalar_ref_body(build, (uint32_t)definition->immediate) ||
         !effect_check_protected_formal(build, target)) return 0;

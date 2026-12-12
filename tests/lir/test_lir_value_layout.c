@@ -334,13 +334,18 @@ static void callable_layouts(void) {
     input.type = XR_LIR_I64_REF;
     signature.result = XR_LIR_I64;
     LIR(xr_lir_callable_type(module, &signature, &integer_ref));
+    XrLirType boolean_ref = 0;
+    signature.result = XR_LIR_I1;
+    LIR(xr_lir_callable_type(module, &signature, &boolean_ref));
+    CHECK(integer_ref != boolean_ref);
     memset(parameters, 0xa5, sizeof(parameters)); memset(&input, 0xa5, sizeof(input));
     LIR(xr_lir_module_finish(module, NULL));
     Owner owner; owner_new(&owner, SIZE_MAX);
-    XrLirValueLayoutKey roots[] = {{outer,0,0},{array_result,0,0},{unit,0,0},{integer_ref,0,0}};
+    XrLirValueLayoutKey roots[] = {{outer,0,0},{array_result,0,0},{unit,0,0},{integer_ref,0,0},{boolean_ref,0,0}};
+    const size_t root_count = sizeof(roots) / sizeof(roots[0]);
     XrLirValueLayouts *set = NULL;
     XrtBillingStats baseline = xrt_billing_owner_stats(owner.billing);
-    LAYOUT(xr_lir_value_layouts_create(module, roots, 4, owner.billing, &set));
+    LAYOUT(xr_lir_value_layouts_create(module, roots, root_count, owner.billing, &set));
     size_t allocations = xrt_billing_owner_stats(owner.billing).allocations - baseline.allocations;
     const XrtValuePlan *plan = get(set, outer); XrtValuePlanSpec spec = view(plan);
     CHECK(spec.kind == XRT_VALUE_FUNCTION && spec.size == sizeof(XrtFunction) && spec.alignment == alignof(XrtFunction));
@@ -363,6 +368,16 @@ static void callable_layouts(void) {
     CHECK(reference.signature.parameter_count == 1 && reference.signature.parameters[0].mode == XR_PARAM_REF &&
         !reference.signature.parameters[0].escaping && reference.signature.parameters[0].type == get(set, XR_LIR_I64) &&
         reference.signature.result == get(set, XR_LIR_I64));
+    reference = view(get(set, boolean_ref));
+    CHECK(reference.signature.parameter_count == 1 && reference.signature.parameters[0].mode == XR_PARAM_REF &&
+        !reference.signature.parameters[0].escaping && reference.signature.parameters[0].type == get(set, XR_LIR_I64) &&
+        reference.signature.result == get(set, XR_LIR_I1));
+    XrtValuePlan *invalid = NULL;
+    reference.signature.flags |= XRT_VALUE_C_ABI;
+    CHECK(xrt_value_plan_new(owner.billing, &reference, &invalid) == XRT_MANAGED_ARGUMENT && !invalid);
+    reference.signature.flags = 0;
+    reference.signature.result = view(get(set, unit)).signature.result;
+    CHECK(xrt_value_plan_new(owner.billing, &reference, &invalid) == XRT_MANAGED_ARGUMENT && !invalid);
     XrtValuePlanSpec empty = view(get(set, unit));
     CHECK(!empty.signature.parameter_count && !empty.signature.parameters && view(empty.signature.result).kind == XRT_VALUE_UNIT);
     const XrtValuePlan *seen[32]; size_t count = xr_lir_value_layouts_count(set); CHECK(count <= 32);
@@ -382,7 +397,7 @@ static void callable_layouts(void) {
     XrtBillingStats held = xrt_billing_owner_stats(owner.billing);
     for (size_t allowed = 0; allowed < allocations; ++allowed) {
         xrt_billing_owner_fail_after(owner.billing, allowed);
-        CHECK(xr_lir_value_layouts_create(module, roots, 4, owner.billing, &set) == XR_LIR_VALUE_LAYOUT_OOM && !set);
+        CHECK(xr_lir_value_layouts_create(module, roots, root_count, owner.billing, &set) == XR_LIR_VALUE_LAYOUT_OOM && !set);
         XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
         CHECK(after.bytes == held.bytes && after.blocks == held.blocks);
     }
@@ -918,9 +933,19 @@ static void record_map_layouts(void) {
 
 static void protected_slot_operations(XrLirModule *module, XrLirType slot_type) {
     XrLirFunction function;
-    const XrLirType formals[] = {XR_LIR_I64, slot_type};
+    XrLirCallableParameter ref = {.type=XR_LIR_I64_REF,.mode=XR_PARAM_REF};
+    XrLirCallableType signature = {.parameters=&ref,.parameter_count=1,.result=XR_LIR_I64};
+    XrLirType integer, boolean;
+    LIR(xr_lir_callable_type(module, &signature, &integer));
+    signature.result = XR_LIR_I1;
+    LIR(xr_lir_callable_type(module, &signature, &boolean));
+    const XrLirType formals[] = {XR_LIR_I64, slot_type, integer, boolean};
+    const XrLirFunctionCallableParameter contracts[] = {
+        {.parameter=2,.contract={.type=integer,.mode=XR_PARAM_READ}},
+        {.parameter=3,.contract={.type=boolean,.mode=XR_PARAM_READ}}};
     LIR(xr_lir_declare_function(module, &(XrLirFunctionSpec){.name="slot",.name_length=4,
-        .parameters=formals,.parameter_count=2,.result=XR_LIR_I64}, &function));
+        .parameters=formals,.parameter_count=4,.result=XR_LIR_I64,
+        .callable_parameters=contracts,.callable_parameter_count=2}, &function));
     LIR(xr_lir_define_function(module, function));
     XrLirBlock block;
     LIR(xr_lir_add_block(module, function, NULL, 0, &block));
@@ -947,6 +972,15 @@ static void protected_slot_operations(XrLirModule *module, XrLirType slot_type) 
     ops[1].view.operand_count = 2;
     ops[1].view.operands = invalid_call;
     ops[1].view.source = (XrLirSource){.path="slot.xr", .path_length=7, .line=1, .column=1, .end_line=1, .end_column=2};
+    CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
+    XrLirValue update, predicate;
+    LIR(xr_lir_function_parameter(module, function, 2, &update));
+    LIR(xr_lir_function_parameter(module, function, 3, &predicate));
+    uint32_t call[] = {update.id, created.id};
+    ops[1].view.operands = call;
+    LIR(xr_lir_verify(module, NULL));
+    /* Same loan, wrong result. A scalar register cannot erase this distinction. */
+    call[0] = predicate.id;
     CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
     ops[1].view = snapshot;
     ops[0].view.callee = function.id;

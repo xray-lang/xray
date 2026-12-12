@@ -2750,7 +2750,8 @@ static const XrXirInstruction *lower_guarded_slot_field(const Lower *c, const Xr
             xr_xir_cell_element(c->source->types, slot->type) != XR_XIR_I64) return NULL;
         const XrXirInstruction *call = slot + 1;
         if (call->op != XR_XIR_CALL_INDIRECT || call->immediate != 1 || call->args[1] != 1 ||
-            call->type != XR_XIR_I64 || f->operands[call->args[0]] != f->parameter_count + at + 1) return NULL;
+            (call->type != XR_XIR_I64 && call->type != XR_XIR_BOOL) ||
+            f->operands[call->args[0]] != f->parameter_count + at + 1) return NULL;
     } else if (slot->op != XR_XIR_PROTECTED_SLOT_READ || op->op == XR_XIR_CALL_INDIRECT ||
         (slot->type != XR_XIR_I64 && slot->type != XR_XIR_STRING && lower_array_element(c, slot->type) != XR_LIR_I64))
         return NULL;
@@ -6515,7 +6516,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     if (op->op == XR_XIR_CALL_INDIRECT && i > f->source->blocks[b].first && op->args[1] == 1 &&
         f->source->operands[op->args[0]] == f->source->parameter_count + i - 1 &&
         op[-1].op == XR_XIR_PROTECTED_SLOT_REF) {
-        if (op->type != XR_XIR_I64)
+        if (op->type != XR_XIR_I64 && op->type != XR_XIR_BOOL)
             return lower_unsupported(c, "protected scalar write callback result");
         uint32_t frontier = f->source->blocks[b].frontier;
         if (frontier) {
@@ -6524,7 +6525,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
             XrLirValue operands[2];
             if (!lower_value(f, (uint32_t)op->immediate, &operands[0]) ||
                 !lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &operands[1]))) return false;
-            XrLirInstruction call = {.op=XR_LIR_GUARDED_CLASS_SLOT_WRITE, .type=XR_LIR_I64,
+            XrLirInstruction call = {.op=XR_LIR_GUARDED_CLASS_SLOT_WRITE, .type=lower_type(c, op->type),
                 .operands=operands, .operand_count=2, .bits=(uint64_t)field->immediate, .source=lower_source(c),
                 .callee=lower_cleanup_target(f, &f->source->instructions[frontier - 1])};
             return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[f->source->parameter_count + i]));
@@ -6532,7 +6533,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirValue operands[2];
         if (!lower_value(f, (uint32_t)op->immediate, &operands[0]) ||
             !lower_value(f, op[-1].args[0], &operands[1])) return false;
-        XrLirInstruction call = {.op=XR_LIR_PROTECTED_I64_CALL, .type=XR_LIR_I64,
+        XrLirInstruction call = {.op=XR_LIR_PROTECTED_I64_CALL, .type=lower_type(c, op->type),
             .operands=operands, .operand_count=2, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call,
             &f->values[f->source->parameter_count + i]));

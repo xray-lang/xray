@@ -199,6 +199,19 @@ fn updateLow(v: ref i64) -> i64 {
     return v == 89 ? v : -3
 }
 fn tryLow() -> i64 { return slotProbe.tryWrite(updateLow) ?? -1 }
+fn bumpBool() -> bool {
+    return slotProbe.write(fn(v: ref i64) -> bool { v += 1; return v == 90 })
+}
+fn takeEven(v: ref i64) -> bool {
+    if ((v & 1) != 0) { return false }
+    v += 1
+    return true
+}
+fn takeBool() -> bool { return slotProbe.write(takeEven) }
+fn useLocal(cb: fn(ref i64) -> bool) -> bool {
+    var local: i64 = 4
+    return cb(ref local)
+}
 export fn tryWorkers() {
     slotProbe.setBusy(true)
     var busy = go tryAgain()
@@ -215,22 +228,39 @@ export fn tryWorkers() {
     var unchanged = go tryLow()
     print(await unchanged)
     print(slotProbe.get())
+    var raised = go bumpBool()
+    print(await raised)
+    var even = go takeBool()
+    print(await even)
+    var odd = go takeBool()
+    print(await odd)
+    print(slotProbe.get())
+    const direct = __ProtectedSlotStorage(2)
+    print(direct.withWrite<i64>(takeEven))
+    print(direct.snapshot<i64>())
+    print(useLocal(takeEven))
 }
 """)
         source.write_text("import { tryWorkers } from sync\ntryWorkers()\n", encoding="utf-8")
         env.pop("XRAY_WORKERS")
         run("check", source)
+        generated = work / "worker.c"
+        run("build", "-c", source, "-o", generated)
+        assert b"({" not in generated.read_bytes(), generated
         vm = run("run", source)
         run("build", "--native", source, "-o", native)
         built = proc.run([native], cwd=work, env=env, timeout=30)
-        expected = b"-1\n41\n48\n44\n44\n89\n-2\n89\n"
+        expected = b"-1\n41\n48\n44\n44\n89\n-2\n89\ntrue\ntrue\nfalse\n91\ntrue\n3\ntrue\n"
         assert built.ok and vm.stdout == built.stdout == expected, (vm.stdout, built.stdout, built.stderr)
         assert vm.stderr == built.stderr == b"", (vm.stderr, built.stderr)
 
-        # Optional results do not erase effects or recover fixed identities.
+        # Neither optional nor bool results erase effects or recover fixed identities.
         source.write_text("import { unsafeWorker } from sync\nprint(unsafeWorker())\n", encoding="utf-8")
         root_only = b"GO target requires the current instance root execution"
         for body, diagnostic in (
+            ("return slotProbe.write(changeBool) ? 1 : 0", root_only),
+            ("const cb: fn(ref i64) -> bool = isZero; return slotProbe.write(cb) ? 1 : 0",
+             b"GO target lacks proof for worker execution"),
             ("return slotProbe.tryWrite(changeGlobal) ?? -1", root_only),
             ("return slotProbe.tryWrite(changeIfNegative) ?? -1", root_only),
             ("var cb = increase; return slotProbe.tryWrite(cb) ?? -1", root_only),
@@ -241,6 +271,8 @@ export fn tryWorkers() {
 var globalCount: i64 = 0
 fn changeGlobal(v: ref i64) -> i64 { globalCount += 1; v += 1; return v }
 fn changeIfNegative(v: ref i64) -> i64 { if (v < 0) { globalCount += 1 }; return v }
+fn changeBool(v: ref i64) -> bool { if (v < 0) { globalCount += 1 }; return v == 0 }
+fn isZero(v: ref i64) -> bool { return v == 0 }
 fn tryUnknown() -> i64 { """ + body.encode() + b""" }
 export fn unsafeWorker() -> i64 { var task = go tryUnknown(); return await task }
 """)

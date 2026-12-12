@@ -2801,7 +2801,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             image->types[type - 1].kind == XRT_VALUE_CLASS &&
             image->types[type - 1].class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
             !(signature->flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature->error_type &&
-            signature->result.kind == XR_RBC_CALLABLE_SCALAR && signature->result.type == XR_POD_I64 &&
+            signature->result.kind == XR_RBC_CALLABLE_SCALAR &&
+            (signature->result.type == XR_POD_I64 || signature->result.type == XR_POD_BOOL) &&
             signature->parameter_count == 1 && signature->parameters && !signature->parameters[0].escaping &&
             signature->parameters[0].mode == XR_PARAM_REF && signature->parameters[0].value.kind == XR_RBC_CALLABLE_I64_REF &&
             signature->parameters[0].value.type == XR_POD_I64;

@@ -314,10 +314,11 @@ static bool lir_signature_matches(const XrLirModule *m, const XrLirFunctionData 
     return true;
 }
 
-static bool lir_protected_i64_callback(const XrLirModule *m, XrLirType type) {
+static bool lir_protected_i64_callback(const XrLirModule *m, XrLirType type, XrLirType result) {
     XrLirCallableType signature;
     return xr_lir_callable_type_view(m, type, &signature) == XR_LIR_OK &&
-        !(signature.flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature.throws && signature.result == XR_LIR_I64 &&
+        !(signature.flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature.throws &&
+        (result == XR_LIR_I64 || result == XR_LIR_I1) && signature.result == result &&
         signature.parameter_count == 1 && signature.parameters[0].mode == XR_PARAM_REF &&
         signature.parameters[0].type == XR_LIR_I64_REF && !signature.parameters[0].escaping;
 }
@@ -747,8 +748,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_VALUE_DROP:
             return v->type == XR_LIR_UNIT && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
         case XR_LIR_PROTECTED_I64_CALL:
-            return !v->callee && !v->bits && !v->edge_count && v->type == XR_LIR_I64 &&
-                v->source.path && v->source.line && v->source.column && lir_protected_i64_callback(m, a) &&
+            return !v->callee && !v->bits && !v->edge_count &&
+                v->source.path && v->source.line && v->source.column && lir_protected_i64_callback(m, a, v->type) &&
                 xr_lir_class_storage(m, b) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
         case XR_LIR_PROTECTED_SLOT_NEW: case XR_LIR_PROTECTED_SLOT_READ: {
             bool create = v->op == XR_LIR_PROTECTED_SLOT_NEW;
@@ -1874,8 +1875,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!v->source.path || !v->source.line || !v->source.column || f->cleanup_owner || f->consumed_parameter_count ||
             f->parameter_count != 2 || !v->callee || v->callee > m->function_count || v->edge_count ||
             f->parameters[0] != v->operands[1] || f->parameters[1] != v->operands[0] ||
-            !xr_lir_class_protected_slot_field(m, f->parameter_types[0], v->bits) || v->type != XR_LIR_I64 ||
-            !lir_protected_i64_callback(m, f->parameter_types[1])) goto invalid;
+            !xr_lir_class_protected_slot_field(m, f->parameter_types[0], v->bits) ||
+            !lir_protected_i64_callback(m, f->parameter_types[1], v->type)) goto invalid;
         return XR_LIR_OK;
     }
     if (xr_lir_guarded_call(v->op)) {
