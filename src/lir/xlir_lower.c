@@ -475,6 +475,8 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
         return XR_LIR_I64;
     if (type == XR_XIR_U8)
         return XR_LIR_U8;
+    if (type == XR_XIR_U16)
+        return XR_LIR_U16;
     if (type == XR_XIR_U32)
         return XR_LIR_U32;
     if (type == XR_XIR_U64)
@@ -497,19 +499,6 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
     if (type == XR_XIR_STRING)
         return XR_LIR_STRING;
     return XR_LIR_TYPE_INVALID;
-}
-
-/* Inline Nullable payload transport does not enable ordinary scalar operations
- * that the execution backend has not admitted. */
-static XrLirType lower_pod_element(const Lower *c, XrXirType type) {
-    switch (type) {
-    case XR_XIR_I8: return XR_LIR_I8;
-    case XR_XIR_I16: return XR_LIR_I16;
-    case XR_XIR_I32: return XR_LIR_I32;
-    case XR_XIR_U16: return XR_LIR_U16;
-    case XR_XIR_F32: return XR_LIR_F32;
-    default: return lower_type(c, type);
-    }
 }
 
 static XrLirSource lower_range_source(const Lower *c, XrXirSourceRange range) {
@@ -742,8 +731,9 @@ static bool lower_sum_payload_carrier(Lower *c, XrXirType owner, XrXirType type,
         *output = carrier; return true;
     }
     switch (carrier) {
+    case XR_LIR_U16: return lower_unsupported(c, "enum payload field type");
     case XR_LIR_I1: case XR_LIR_I8: case XR_LIR_I16: case XR_LIR_I32: case XR_LIR_I64:
-    case XR_LIR_U8: case XR_LIR_U16: case XR_LIR_U32: case XR_LIR_U64:
+    case XR_LIR_U8: case XR_LIR_U32: case XR_LIR_U64:
     case XR_LIR_F32: case XR_LIR_F64: case XR_LIR_RUNE:
     case XR_LIR_STRING: case XR_LIR_MAP_STRING_I64: case XR_LIR_MAP_STRING_STRING: case XR_LIR_SET_I64:
         *output = carrier; return true;
@@ -3995,9 +3985,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     if (op->op == XR_XIR_CONVERT_NUMBER) {
         XrXirType source = xr_xir_operand_type(f, op->args[0]);
-        bool signed_widen = xr_xir_integer_signed(source) && xr_xir_integer_signed(op->type) &&
+        bool integer_widen = xr_xir_type_is_integer(source) &&
+            xr_xir_integer_signed(source) == xr_xir_integer_signed(op->type) &&
             xr_xir_integer_bits(source) < xr_xir_integer_bits(op->type);
-        if (!signed_widen && ((source != XR_XIR_U32 && lower_narrow_scalar(source)) ||
+        if (!integer_widen && ((source != XR_XIR_U32 && lower_narrow_scalar(source)) ||
             (op->type != XR_XIR_U32 && lower_narrow_scalar(op->type))))
             return lower_unsupported(c, "numeric conversion involving a narrow scalar");
     }

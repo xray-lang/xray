@@ -530,7 +530,7 @@ static void test_frontier(void) {
             XrRbcProgram *program = NULL;
             XrRbcCompileStatus status = xr_rbc_compile(m, root, &program, NULL);
             bool transported = vm_types[i] == XR_LIR_F64 || vm_types[i] == XR_LIR_U64 ||
-                vm_types[i] == XR_LIR_I8 || vm_types[i] == XR_LIR_F32;
+                vm_types[i] == XR_LIR_I8 || vm_types[i] == XR_LIR_U16 || vm_types[i] == XR_LIR_F32;
             if (transported) {
                 CHECK(status == XR_RBC_COMPILE_OK && program);
                 xr_lir_module_destroy(m);

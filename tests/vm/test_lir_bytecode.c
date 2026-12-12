@@ -1005,6 +1005,32 @@ static void test_signed_integer_widen(void) {
     }
 }
 
+static void test_u16_integer_widen(void) {
+    const XrLirType sources[] = {XR_LIR_U8, XR_LIR_U16, XR_LIR_U16};
+    const XrLirType targets[] = {XR_LIR_U16, XR_LIR_U32, XR_LIR_U64};
+    for (unsigned i = 0; i < 3; ++i) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction f = test_function(m, "widen", &sources[i], 1, targets[i]);
+        XrLirBlock b = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, b));
+        XrLirValue input = parameter(m, f, 0), result;
+        XrLirInstruction cast = {.op=XR_LIR_INTCAST,.type=targets[i],.operands=&input,.operand_count=1};
+        OK(xr_lir_emit_value(m, b, &cast, &result));
+        test_return(m, b, result);
+        OK(xr_lir_module_finish(m, NULL));
+        XrRbcProgram *program = compile(m, f);
+        xr_lir_module_destroy(m);
+        uint64_t max = sources[i] == XR_LIR_U8 ? UINT8_MAX : UINT16_MAX;
+        const uint64_t cases[] = {0, max / 2, max / 2 + 1, max};
+        for (size_t n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n)
+            CHECK(run(program, &cases[n], 1) == cases[n]);
+        uint64_t overflow = max + 1, unchanged = 77;
+        CHECK(execute(program, &overflow, 1, &unchanged) == XR_RBC_INVALID && unchanged == 77);
+        xr_rbc_program_destroy(program);
+    }
+}
+
 static void test_u64_arithmetic_and_edges(void) {
     const XrLirOp operations[] = {XR_LIR_ADD, XR_LIR_SUB, XR_LIR_MUL, XR_LIR_NEG};
     const uint64_t inputs[][2] = {{0, 1}, {UINT64_MAX, 1}, {0, UINT64_MAX},
@@ -1636,10 +1662,10 @@ static void test_unused_and_invalid(void) {
     XrLirRegistry registry = {&intrinsic, 1};
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(&registry, &m));
-    XrLirFunction unused = test_function(m, "unused_narrow", NULL, 0, XR_LIR_U16);
+    XrLirFunction unused = test_function(m, "unused_pointer", NULL, 0, XR_LIR_PTR);
     XrLirBlock float_body = test_block(m, unused, NULL, 0);
     OK(xr_lir_set_entry(m, unused, float_body));
-    test_return(m, float_body, test_constant(m, float_body, XR_LIR_U16, 0));
+    test_return(m, float_body, test_constant(m, float_body, XR_LIR_PTR, 0));
     XrLirFunction root = test_function(m, "root", NULL, 0, XR_LIR_I64);
     XrLirBlock body = test_block(m, root, NULL, 0);
     OK(xr_lir_set_entry(m, root, body));
@@ -1894,6 +1920,10 @@ static void test_f64_constants_and_refusals(void) {
         {XR_LIR_INTCAST, XR_LIR_U8, XR_LIR_I16, 1},
         {XR_LIR_INTCAST, XR_LIR_I16, XR_LIR_I8, 1},
         {XR_LIR_INTCAST, XR_LIR_I64, XR_LIR_I8, 1},
+        {XR_LIR_INTCAST, XR_LIR_U16, XR_LIR_U8, 1},
+        {XR_LIR_INTCAST, XR_LIR_U16, XR_LIR_I64, 1},
+        {XR_LIR_INTCAST, XR_LIR_U64, XR_LIR_U16, 1},
+        {XR_LIR_ADD, XR_LIR_U16, XR_LIR_U16, 2},
         {XR_LIR_DIV, XR_LIR_U64, XR_LIR_U64, 2},
         {XR_LIR_REM, XR_LIR_U64, XR_LIR_U64, 2}
     };
@@ -1922,11 +1952,11 @@ static void test_f64_constants_and_refusals(void) {
     // Unsupported value admission still owns the available defining location.
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
-    XrLirFunction f = test_function(m, "narrow_value", NULL, 0, XR_LIR_I64);
+    XrLirFunction f = test_function(m, "pointer_value", NULL, 0, XR_LIR_I64);
     XrLirBlock b = test_block(m, f, NULL, 0);
     OK(xr_lir_set_entry(m, f, b));
     XrLirValue unused;
-    XrLirInstruction i = {.op = XR_LIR_CONST, .type = XR_LIR_U16, .bits = 0,
+    XrLirInstruction i = {.op = XR_LIR_CONST, .type = XR_LIR_PTR, .bits = 0,
         .source = {"unsupported-value.xr", 20, 7, 11, 7, 14}};
     OK(xr_lir_emit_value(m, b, &i, &unused));
     test_return(m, b, test_constant(m, b, XR_LIR_I64, 0));
@@ -1945,7 +1975,7 @@ static void test_f64_constants_and_refusals(void) {
 static void test_function_refusal_location(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
-    XrLirType parameter = XR_LIR_U16;
+    XrLirType parameter = XR_LIR_PTR;
     XrLirFunction f = test_function(m, "refused_root", &parameter, 1, XR_LIR_I64);
     XrLirBlock b = test_block(m, f, NULL, 0);
     OK(xr_lir_set_entry(m, f, b));
@@ -2888,6 +2918,7 @@ int main(int argc, char **argv) {
     test_integer_identity_cast(XR_LIR_U64, XR_LIR_I64);
     test_integer_identity_cast(XR_LIR_I64, XR_LIR_U64);
     test_signed_integer_widen();
+    test_u16_integer_widen();
     test_u64_arithmetic_and_edges();
     test_u64_ordered_comparisons();
     test_recursive_and_loop();

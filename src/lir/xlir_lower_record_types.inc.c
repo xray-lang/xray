@@ -399,7 +399,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             /* A previously received class union shares an erased member carrier.
              * That carrier does not describe all present Optional payloads. */
             XrLirType element = xr_xir_data_union_all_classes(c->source->types, node->element) ?
-                XR_LIR_TYPE_INVALID : lower_pod_element(c, node->element);
+                XR_LIR_TYPE_INVALID : lower_type(c, node->element);
             XrLirType array_element = element == XR_LIR_ARRAY ? lower_array_element(c, node->element) : XR_LIR_TYPE_INVALID;
             XrLirType *output = &c->constructed_types[(uint32_t)frame->type - XR_XIR_CONSTRUCTED_TYPE_BASE];
             if (inline_element || array_element == XR_LIR_I1 || array_element == XR_LIR_U8 || array_element == XR_LIR_I64 ||
