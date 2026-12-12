@@ -11,7 +11,7 @@ def main():
     assert sys.argv[3:] in ([], ["--all29"])
     fixtures = repository / "tests/fixtures/lir_cli/embedded_private_stdlib"
     with tempfile.TemporaryDirectory(prefix="xray-embedded-private-") as directory:
-        root = Path(directory)
+        root = Path(directory).resolve()
 
         def run(directory, argv, expected=0):
             result = subprocess.run(
@@ -44,6 +44,33 @@ def main():
         override.write_bytes(original.replace(header, header + b'\n    if (raw=="dir/embedded.xr") { return "disk.xr" }'))
         verify("embedded", empty, fixtures / "path.xr", b"embedded.xr\n")
         verify("disk", disk, fixtures / "path.xr", b"disk.xr\n")
+        cases = repository / "tests/diff/cases/semantics/stdlib"
+        verify("posix", empty, cases / "path_isabsolute.xr", b"true\nfalse\ntrue\nfalse\nabs\nrel\n")
+        windows = cases / "path_windows_verbatim_join.xr"
+        verify("windows", empty, windows, windows.with_suffix(".xr.expected").read_bytes())
+
+        # Only the quoted stdlib name may select the embedded module. A real
+        # file in the selected stdlib root still wins over its embedded copy.
+        probe = root / "separator.xr"
+        probe.write_bytes(b'import "std/path/posix" as posix\nprint(posix.sep)\n')
+        (disk / "path/posix.xr").write_bytes(b'export const sep: string = "override"\n')
+        verify("posix-override", disk, probe, b"override\n")
+
+        def reject(label, source, diagnostic):
+            entry = root / (label + ".xr")
+            entry.write_bytes(source)
+            output = root / (label + suffix)
+            vm = run(empty, [binary, "run", entry], 1)
+            assert run(empty, [binary, "build", entry, "-o", output], 1) == vm
+            assert vm == (b"", diagnostic) and not output.exists()
+
+        reject("relative", b'import "./path/posix" as posix\nprint(posix.sep)\n',
+               b"error: module not found\n")
+        reject("traversal", b'import "std/path/../path/posix" as posix\nprint(posix.sep)\n',
+               b"error: module graph build failed\n")
+        reject("mismatch", b'import "std/path/posix" as foreign\nimport path\nprint(path.basename(foreign.from("/tmp/x")))\n',
+               f"{root / 'mismatch.xr'}:3:29: error: expression cannot satisfy its declared type\n".encode())
+
         # Resolve the implicit JSON owners as well as their relative imports.
         for name in ("public_nullable_parse_merge", "public_path_edit", "public_require_path"):
             fixture = fixtures.parent / "json_scalar" / (name + ".xr")
