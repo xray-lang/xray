@@ -25,7 +25,6 @@ tests/diff/cases/semantics/cleanup/resource_release_order.xr  # CLEANUP_REGISTER
 tests/diff/cases/semantics/closure/capture_forms.xr  # FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
 tests/diff/cases/semantics/closure/shared_mutable_capture_cell.xr  # error: constructed XIR failed checking at function 0 block 4294967295 instruction 9 (status 10)
 tests/diff/cases/semantics/collections/array_capacity_panic_shared_core.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/collections/array_char_compact.xr  # error: sort currently requires exact Array<i64> or Array<string> and no comparator
 tests/diff/cases/semantics/collections/array_fill_ref_cross_module.xr  # ARRAY_NEW is not supported by LIR lowering yet
 tests/diff/cases/semantics/collections/array_join_shared_core.xr  # error: null requires an exact nullable context
 tests/diff/cases/semantics/collections/array_join_special_object_shared_core.xr  # error: join requires string, number, bool or rune elements
