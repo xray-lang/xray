@@ -1,0 +1,4 @@
+fn remainder(x: u32, y: u32) -> u32 { return x % y }
+print("before")
+remainder(4294967295, 0)
+print("after")

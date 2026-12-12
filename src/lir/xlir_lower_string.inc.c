@@ -90,7 +90,7 @@ static bool lower_string_append(LowerFunction *f, uint32_t b, uint32_t i, bool *
         XrXirType source = xr_xir_operand_type(f->source, op->args[1]);
         XrLirType type = lower_type(c, source);
         if (lower_widen_for_text(source)) {
-            if (!lower_text_integer(f, b, &arguments[1])) return false;
+            if (!lower_widen_integer(f, b, &arguments[1])) return false;
             type = XR_LIR_I64;
         }
         if (type == XR_LIR_I64 || type == XR_LIR_F64) {

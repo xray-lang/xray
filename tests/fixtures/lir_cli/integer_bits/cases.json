@@ -48,6 +48,21 @@
     "stdout": "-127 125 -2\n-32767 32767 -32768\n-2147483647 2147483645 -2\n65534 0 1\n54464 0 41984\n-32642 32640\n",
     "stderr": ""
   },
+  "narrow_divrem": {
+    "exit": 0,
+    "stdout": "-128 0\n-32768 0\n-2147483648 0\n-42 -1\n-42 1\n42 -1\n1 127\n255 255\n2147483647 1\n1 2147483647\n",
+    "stderr": ""
+  },
+  "narrow_divzero": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "narrow_remzero": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "[Uncaught Panic] E0421: modulo by zero\n"
+  },
   "negative_narrow": {
     "exit": 0,
     "stdout": "true\ntrue\ntrue\ntrue\n42\n",

@@ -2193,14 +2193,9 @@ static const XrXirInstruction *lower_class_i64_projection(Lower *c, const XrXirF
     return root;
 }
 
-/* Narrow integers use their own widths for wrapping operations. Division
- * and remainder require a separate proof of the failure boundary. */
 static bool lower_narrow_scalar(XrXirType type) {
     return type == XR_XIR_I8 || type == XR_XIR_I16 || type == XR_XIR_I32 ||
         type == XR_XIR_U16 || type == XR_XIR_U32 || type == XR_XIR_F32;
-}
-static bool lower_unsupported_narrow_arithmetic(XrXirOp op, XrXirType type) {
-    return (op == XR_XIR_DIV_INT || op == XR_XIR_REM_INT) && lower_narrow_scalar(type);
 }
 #include "xlir_lower_string_length.inc.c"
 
@@ -3966,8 +3961,6 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         return (marker->op==XR_XIR_INVOKE_ERROR && lower_invoke_origin(c,f,c->block,marker,true)) ||
             lower_unsupported(c,xr_xir_op_name(op->op));
     }
-    if (lower_unsupported_narrow_arithmetic(op->op, op->type))
-        return lower_unsupported(c, "arithmetic on a narrow scalar");
     const XrXirTypeNode *view = xr_xir_type_node(c->source->types, op->type);
     if (view && (view->kind == XR_XIR_TYPE_SLICE || view->kind == XR_XIR_TYPE_MUT_SLICE))
         c->views = c->arrays = true;
@@ -4164,9 +4157,14 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (!xr_lir_callable_accepts(c->module, lower_type(c, op->type), lower_type(c, xr_xir_operand_type(f, op->args[0]))))
             return lower_unsupported(c, "function reference signature conversion");
     }
-    if ((op->op == XR_XIR_DIV_INT || op->op == XR_XIR_REM_INT) &&
-        op->type != XR_XIR_I64)
-        return lower_unsupported(c, xr_xir_op_name(op->op));
+    if ((op->op == XR_XIR_DIV_INT || op->op == XR_XIR_REM_INT) && op->type != XR_XIR_I64) {
+        uint32_t width = xr_xir_integer_bits(op->type);
+        if (!width || width >= 64)
+            return lower_unsupported(c, xr_xir_op_name(op->op));
+        /* The guarded cleanup edge still requires an original i64 divisor. */
+        if (f->blocks[c->block].frontier || c->source->declarations->functions[c->function].cleanup_owner)
+            return lower_unsupported(c, "operation needs a panic landing with active cleanup");
+    }
     if (op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE) {
         if (op->op == XR_XIR_INVOKE && !lower_invoke_contract(c,f,op))
             return lower_unsupported(c,xr_xir_op_name(op->op));
@@ -5656,7 +5654,7 @@ static bool lower_nullable_instruction(LowerFunction *f, uint32_t b, uint32_t i)
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &invert, result));
 }
 
-static bool lower_text_integer(LowerFunction *f, uint32_t block, XrLirValue *value) {
+static bool lower_widen_integer(LowerFunction *f, uint32_t block, XrLirValue *value) {
     Lower *c = f->owner;
     XrLirValue input = *value;
     XrLirInstruction cast = {.op=XR_LIR_INTCAST, .type=XR_LIR_I64,
@@ -6283,7 +6281,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirType output = lower_type(c, op->type);
         XrXirType physical_input = xr_xir_operand_type(f->source, op->args[0]);
         if (op->op == XR_XIR_TO_STRING && lower_widen_for_text(physical_input)) {
-            if (!lower_text_integer(f, b, &args[0])) return false;
+            if (!lower_widen_integer(f, b, &args[0])) return false;
             physical_input = XR_XIR_I64;
         }
         bool ancestor_view = physical_input != op->type &&
@@ -6318,6 +6316,21 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         for (uint32_t a = 0; a < instruction.operand_count; ++a)
             if (!lower_value(f, op->args[a], &operands[a]))
                 return false;
+        if ((instruction.op == XR_LIR_DIV || instruction.op == XR_LIR_REM) && instruction.type != XR_LIR_I64) {
+            /* Both operands fit exactly, even for u32. The i64 operation
+             * preserves the zero-divisor trap. Narrow only its result so
+             * signed MIN / -1 wraps and MIN % -1 remains zero. */
+            if (!lower_widen_integer(f, b, &operands[0]) || !lower_widen_integer(f, b, &operands[1]))
+                return false;
+            XrLirInstruction wide = {.op = instruction.op, .type = XR_LIR_I64,
+                .operand_count = 2, .operands = operands, .source = instruction.source};
+            XrLirValue value = {0};
+            if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &wide, &value)))
+                return false;
+            instruction.op = XR_LIR_INTCAST;
+            instruction.operand_count = 1;
+            operands[0] = value;
+        }
         if (instruction.op == XR_LIR_FTOI && xr_xir_operand_type(f->source, op->args[0]) == XR_XIR_F32) {
             /* Every finite binary32 value widens exactly. Keep the checked
              * conversion and its failure location on the binary64 path. */
@@ -6508,7 +6521,7 @@ static bool lower_print(LowerFunction *f, uint32_t b, const XrXirInstruction *op
         good = lower_value(f, value, &operands[a]);
         if (!good) break;
         XrXirType type = xr_xir_operand_type(f->source, value);
-        if (lower_widen_for_text(type)) good = lower_text_integer(f, b, &operands[a]);
+        if (lower_widen_for_text(type)) good = lower_widen_integer(f, b, &operands[a]);
         else if (!lower_print_direct(type)) {
             XrLirValue text = {0};
             good = lower_display(f, b, operands[a], &text);
