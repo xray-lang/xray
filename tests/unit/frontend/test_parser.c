@@ -1321,6 +1321,28 @@ TEST(parser_call_expr) {
     teardown();
 }
 
+TEST(parser_force_unwrap_token_ranges) {
+    setup();
+    /* Lexer columns are one-based UTF-8 byte offsets. */
+    AstNode *call = parse_expr("encode(\n    \"\xe6\x9d\xad\xe5\xb7\x9e\", decoded!!\n)");
+    ASSERT_EQ_INT(call->type, AST_CALL_EXPR);
+    ASSERT_EQ_INT(call->as.call_expr.arg_count, 2);
+    AstNode *outer = call->as.call_expr.arguments[1];
+    ASSERT_EQ_INT(outer->type, AST_FORCE_UNWRAP);
+    ASSERT_EQ_INT(outer->line, 2);
+    ASSERT_EQ_INT(outer->column, 23);
+    ASSERT_EQ_INT(outer->end_line, 2);
+    ASSERT_EQ_INT(outer->end_column, 24);
+    AstNode *inner = outer->as.unary.operand;
+    ASSERT_EQ_INT(inner->type, AST_FORCE_UNWRAP);
+    ASSERT_EQ_INT(inner->line, 2);
+    ASSERT_EQ_INT(inner->column, 22);
+    ASSERT_EQ_INT(inner->end_line, 2);
+    ASSERT_EQ_INT(inner->end_column, 23);
+    ASSERT_EQ_INT(inner->as.unary.operand->column, 15);
+    teardown();
+}
+
 TEST(parser_call_labels_preserve_order_modes_and_positions) {
     setup();
     AstNode *call = parse_expr("foo(1, 2, 3, 4, 5, right: ref x, left: move y)");
@@ -1920,6 +1942,7 @@ int main(void) {
 
     // Calls
     RUN_TEST(parser_call_expr);
+    RUN_TEST(parser_force_unwrap_token_ranges);
     RUN_TEST(parser_call_labels_preserve_order_modes_and_positions);
     RUN_TEST(parser_call_labels_in_templates_keep_original_positions);
     RUN_TEST(parser_retired_builder_name_is_an_ordinary_identifier);

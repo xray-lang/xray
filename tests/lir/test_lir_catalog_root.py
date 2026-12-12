@@ -2275,6 +2275,7 @@ def run_json_warm_encode_controls(args, work):
 
 def run_json_warm_aggregate_encode_controls(args, work):
     run_public_json_document(args, work / "public-json-record-encode", "public_record_stringify")
+    run_public_json_document(args, work / "public-json-unwrapped-record-encode", "public_unwrapped_record_encode")
     run_public_json_document(args, work / "public-json-nullable-record-encode", "public_nullable_record_encode")
     run_public_json_document(args, work / "public-json-nullable-parse-merge", "public_nullable_parse_merge")
     run_public_json_document(args, work / "public-json-merge", "public_merge_rest")

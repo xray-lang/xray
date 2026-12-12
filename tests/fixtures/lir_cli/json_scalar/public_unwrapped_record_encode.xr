@@ -1,0 +1,10 @@
+struct City { name: string }
+struct Address { id: i64 city: City }
+
+fn roundtrip(value: JSON.Value) -> JSON.Value {
+    const decoded = JSON.decode<Address>(value)
+    return JSON.value(decoded!)
+}
+
+const original = Address{ id: 7, city: City{ name: "杭州" } }
+print(try! JSON.stringify(roundtrip(JSON.value(original))))
