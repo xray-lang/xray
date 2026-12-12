@@ -86,7 +86,7 @@ static void output_root(void *data) {
     Context *context = data;
     ++context->visits;
     XrtPrintPiece piece = {"17", 2};
-    xrt_print_line(&piece, 1, 1);
+    if (xrt_print_line(&piece, 1, 1)) return;
     ++context->after;
 }
 static void panic_root(void *data) {
@@ -98,7 +98,7 @@ static void string_root(void *data) {
     Context *context = data;
     ++context->visits;
     XrtPrintPiece piece = {"embedded\0text", 13};
-    xrt_print_line(&piece, 1, 1);
+    if (xrt_print_line(&piece, 1, 1)) return;
     ++context->after;
 }
 static void nested_root(void *data) {
@@ -2564,7 +2564,8 @@ static void managed_root(void *context) {
     if (call->mode == 1) slot_keep(frame, 0, xrt_native_string_create("\xff",1,1));
     if (call->mode == 2) xrt_arithmetic_panic(422,1);
     if (call->mode == 3) managed_require(xrt_managed_slot_take(frame,2,&call->escaped));
-    if (call->mode == 5) xrt_print_line(&(XrtPrintPiece){bytes->bytes,bytes->length},1,1);
+    if (call->mode == 5 && xrt_print_line(&(XrtPrintPiece){bytes->bytes,bytes->length},1,1))
+        xrt_exec_leave(xrt_exec_boundary());
     if (call->mode == 4 || call->mode >= 6) {
         XrtValueRoot inner_owner = {0}; XrtExecutionFailure failure = {0};
         ManagedCall inner = {.owner=&inner_owner,.locations=call->locations,.outer=root,

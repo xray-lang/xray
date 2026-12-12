@@ -1008,7 +1008,8 @@ XR_RBC_CASE(PACKAGE_CALL_I64) {
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(PRINT) {
-    rbc_print_registers(function, registers, instruction >> 16, XR_RBC_SOURCE());
+    XrRbcStatus printed = rbc_print_registers(function, registers, instruction >> 16, XR_RBC_SOURCE());
+    if (XR_UNLIKELY(printed != XR_RBC_OK)) return printed;
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(RET)

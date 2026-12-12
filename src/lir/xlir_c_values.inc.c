@@ -853,8 +853,10 @@ static void c_print(LirC *c, const XrLirInstructionView *v, uint32_t source) {
         }
         c_text(c, a + 1 < v->operand_count ? ",\n" : "};\n");
     }
-    c_format(c, "      xrt_print_line(xrl_print_pieces, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n    }\n",
+    c_format(c, "      if (xrt_print_line(xrl_print_pieces, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "))) {\n",
         v->operand_count, source);
+    c_leave_pending(c, "        ");
+    c_text(c, "      }\n    }\n");
 }
 static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op == XR_LIR_MEM_FENCE) {

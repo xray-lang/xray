@@ -400,10 +400,10 @@ static void emit(const char *name, const char *path) {
         CHECK(strstr(output.bytes, "{xrl_print_text0, xrt_print_text_i64(xrl_print_text0, (int64_t)v1)}"));
         if (!strcmp(name, "output-unknown"))
             CHECK(strstr(output.bytes, "xrt_standalone_source_map = { NULL, UINT32_C(0), xrl_functions, ") &&
-                  strstr(output.bytes, "xrt_print_line(xrl_print_pieces, UINT32_C(1), UINT32_C(0));"));
+                  strstr(output.bytes, "if (xrt_print_line(xrl_print_pieces, UINT32_C(1), UINT32_C(0))) {"));
         else
             CHECK(strstr(output.bytes, "\\303\\251\\012.xr") &&
-                  strstr(output.bytes, "xrt_print_line(xrl_print_pieces, UINT32_C(1), UINT32_C(1));"));
+                  strstr(output.bytes, "if (xrt_print_line(xrl_print_pieces, UINT32_C(1), UINT32_C(1))) {"));
     }
     if (path) {
         FILE *file = fopen(path, "wb");

@@ -86,11 +86,11 @@ static XrtManagedStatus observe_projection(const XrtInlineValueHome *home,
 /* The program prints the cleanup text. The fault is a physical failure
  * outside every recovery boundary, which ends the program where it is
  * reported: the awaiting task never resumes to print its result. */
-static void observe_print(const XrtPrintPiece *pieces, uint32_t count, uint32_t source) {
+static bool observe_print(const XrtPrintPiece *pieces, uint32_t count, uint32_t source) {
     CHECK(count == 1 && pieces[0].length == 7 && !memcmp(pieces[0].bytes, "cleanup", 7));
     CHECK(injected && !failures && !cleanups);
     ++cleanups;
-    xrt_print_line(pieces, count, source);
+    return xrt_print_line(pieces, count, source);
 }
 static _Noreturn void observe_raise(XrtManagedStatus status, uint32_t source) {
     CHECK(injected && cleanups == 1 && !failures && source && source <= xrt_standalone_source_map.count);

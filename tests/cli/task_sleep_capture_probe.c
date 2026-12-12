@@ -38,11 +38,11 @@ static bool refuse_second_capture(XrtSleepWait *wait, XrtSleepFailure *failure, 
 /* The program prints the cleanup text. The refused retain is a physical
  * failure outside every recovery boundary, which ends the program where it
  * is reported, before the panicked task's ordinal is printed. */
-static void observe_print(const XrtPrintPiece *pieces, uint32_t count, uint32_t source) {
+static bool observe_print(const XrtPrintPiece *pieces, uint32_t count, uint32_t source) {
     CHECK(count == 1 && pieces[0].length == 7 && !memcmp(pieces[0].bytes, "cleanup", 7));
     CHECK(sleep_source && !raises);
     ++cleanups;
-    xrt_print_line(pieces, count, source);
+    return xrt_print_line(pieces, count, source);
 }
 static void observe_fail(XrtSleepFailure failure) {
     CHECK(cleanups == 1 && failure.kind == XRT_FAILURE_VALUE && failure.code == XR_XIR_VALUE_REFCOUNT_LIMIT &&

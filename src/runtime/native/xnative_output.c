@@ -12,6 +12,7 @@
  *   active root only after the I/O helper has restored its local OS state.
  */
 #include "xnative_execution.h"
+#include "xnative_status.h"
 #include "base/xchecks.h"
 #include "shared/xr_value_format_core.h"
 #include "shared/xr_float_to_decimal.h"
@@ -167,7 +168,7 @@ static size_t print_short_line(char *line, const XrtPrintPiece *pieces, uint32_t
     return length;
 }
 
-XRAY_API void xrt_print_line(const XrtPrintPiece *pieces, uint32_t count, uint32_t source_location_id) {
+XRAY_API bool xrt_print_line(const XrtPrintPiece *pieces, uint32_t count, uint32_t source_location_id) {
     XR_CHECK(pieces || !count, "a printed line names its pieces");
     for (uint32_t i = 0; i < count; ++i)
         XR_CHECK(pieces[i].bytes || !pieces[i].length, "a nonempty print piece has bytes");
@@ -201,11 +202,8 @@ XRAY_API void xrt_print_line(const XrtPrintPiece *pieces, uint32_t count, uint32
     if (binding.guard) binding.guard(binding.context, false);
     /* An output failure is fatal; outside a process the program owns it
      * ends the execution. */
-    if (result.failed) {
-        XrtExec *exec = xrt_exec_current();
-        (void)xrt_fail_output(exec, result, operation, source_location_id);
-        xrt_exec_bridge(exec);
-    }
+    if (result.failed) (void)xrt_fail_output(xrt_exec_current(), result, operation, source_location_id);
+    return result.failed;
 }
 
 XRAY_API size_t xrt_print_text_i64(char *out, int64_t value) {
@@ -221,8 +219,9 @@ XRAY_API size_t xrt_print_text_f64(char *out, uint64_t bits) {
 
 XRAY_API size_t xrt_print_text_rune(char *out, uint64_t rune, uint32_t source_location_id) {
     _Static_assert(XR_TEXT_RUNE_UTF8_MAX <= XRT_PRINT_TEXT_MAX, "rune text fits a print buffer");
+    (void)source_location_id;
     size_t length = rune <= UINT32_MAX ? xr_text_encode_rune((uint32_t)rune, (uint8_t *)out) : 0;
-    if (!length) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_location_id);
+    XRT_PROVEN(length, "a Rune is a Unicode scalar value");
     return length;
 }
 

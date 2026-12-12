@@ -1145,9 +1145,11 @@ static bool rbc_print_open(RbcPrintLine *line, uint32_t count) {
     return true;
 }
 
-static void rbc_print_close(RbcPrintLine *line, uint32_t count, uint32_t source) {
-    xrt_print_line(line->pieces, count, source);
+/* True when the line failed to print; the failure is pending. */
+static bool rbc_print_close(RbcPrintLine *line, uint32_t count, uint32_t source) {
+    bool failed = xrt_print_line(line->pieces, count, source);
     if (line->pieces != line->inline_pieces) xr_free(line->pieces);
+    return failed;
 }
 
 /* Registers keep a U8 zero-extended, so it prints as an I64. */
@@ -1166,18 +1168,18 @@ static XrtPrintPiece rbc_print_scalar(char *text, uint32_t kind, uint64_t bits, 
 
 /* The scalar PRINT word: constants[shape] is the operand count, then one
  * descriptor per operand, register in the low byte and print kind above it. */
-static XR_NOINLINE void rbc_print_registers(const XrRbcFunction *function, const XrRbcRegister *registers,
+static XR_NOINLINE XrRbcStatus rbc_print_registers(const XrRbcFunction *function, const XrRbcRegister *registers,
     uint32_t shape, uint32_t source) {
     const uint64_t *operands = function->constants + shape;
     uint32_t count = (uint32_t)operands[0];
     RbcPrintLine line;
-    if (!rbc_print_open(&line, count)) xrt_native_managed_failure(XRT_MANAGED_OOM, source);
+    if (!rbc_print_open(&line, count)) return rbc_fail_managed(XRT_MANAGED_OOM, source);
     for (uint32_t n = 0; n < count; ++n) {
         uint64_t operand = operands[n + 1];
         line.pieces[n] = rbc_print_scalar(line.text[n], (uint32_t)xr_rbc_print_kind(operand),
             registers[xr_rbc_print_register(operand)].bits, source);
     }
-    rbc_print_close(&line, count, source);
+    return rbc_print_close(&line, count, source) ? rbc_failure_pending : XR_RBC_OK;
 }
 #include "xrbc_value_execute.inc.c"
 

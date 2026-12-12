@@ -118,7 +118,7 @@ int xray_header_values(void) {
             '#else\nint xray_header_values(void);\n#endif\n'
             'const XrtSourceMap xrt_standalone_source_map = {NULL, 0, NULL, 0};\n'
             'static void (*const leaf)(uint32_t, uint32_t) = xrt_arithmetic_panic;\n'
-            'static void (*const text)(const XrtPrintPiece *, uint32_t, uint32_t) = xrt_print_line;\n'
+            'static bool (*const text)(const XrtPrintPiece *, uint32_t, uint32_t) = xrt_print_line;\n'
             'static const XrtPrintPiece header = {"header", 6};\n'
             'static int64_t (*const realtime)(uint32_t) = xrt_clock_realtime_nanos;\n'
             'static int64_t (*const cpu)(uint32_t) = xrt_clock_process_cpu_nanos;\n'

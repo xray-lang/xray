@@ -216,7 +216,7 @@ def main():
     assert text.count('const XrtSourceMap xrt_standalone_source_map =') == 1
     assert text.count('xrt_run_standalone(') == 1
     assert 'xrt_print_text_i64(xrl_print_text0, (int64_t)' in text
-    assert re.search(r'xrt_print_line\(xrl_print_pieces, UINT32_C\(1\), UINT32_C\(1\)\);', text)
+    assert re.search(r'if \(xrt_print_line\(xrl_print_pieces, UINT32_C\(1\), UINT32_C\(1\)\)\) \{', text)
     results['ordinary-output-owned-text'] = 'PASS'
     scalar_export(args, root)
     results['scalar-stdlib-export-object-consumer'] = 'PASS'

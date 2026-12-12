@@ -198,7 +198,7 @@ def main():
         elif name.startswith('state-ref-'):
             assert 'xrt_run_standalone_state(' in text and 'xrt_module_' in text
         else:
-            assert re.search(r'xrt_print_line\(xrl_print_pieces, UINT32_C\([0-9]+\), UINT32_C\([0-9]+\)\);', text)
+            assert re.search(r'if \(xrt_print_line\(xrl_print_pieces, UINT32_C\([0-9]+\), UINT32_C\([0-9]+\)\)\) \{', text)
         if name.startswith('literal-terminator') or name == 'literal-utf8-nul':
             assert 'xrt_print_line(' in text
             assert 'static const unsigned char xrl_literal' in text

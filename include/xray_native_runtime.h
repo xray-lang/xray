@@ -219,18 +219,20 @@ typedef struct XrtPrintPiece {
 // the stack and written with one write; a longer one with one gathered write
 // per 32 pieces. Either happens while holding the process print lock, so lines
 // from different threads never interleave. Zero means unknown source; ids
-// 1..count select locations[id - 1]. On write or flush failure this does not
-// return: it ends the active supported execution without guest cleanup.
-// Under xrt_run_standalone the process exits with 74, without exit callbacks;
-// a broken pipe emits no diagnostic. Raw unbound leaf calls are unsupported.
-XRAY_API void xrt_print_line(const XrtPrintPiece *pieces, uint32_t count, uint32_t source_location_id);
+// 1..count select locations[id - 1]. Returns true when the write or flush
+// failed: the failure, which no recovery boundary catches, is then pending on
+// the active supported execution, and the caller returns to it without guest
+// cleanup. Under xrt_run_standalone the process exits with 74 instead, without
+// exit callbacks; a broken pipe emits no diagnostic. Raw unbound leaf calls
+// are unsupported.
+XRAY_API bool xrt_print_line(const XrtPrintPiece *pieces, uint32_t count, uint32_t source_location_id);
 
 // Room for the text of any i64, f64 or rune print argument.
 #define XRT_PRINT_TEXT_MAX 32u
 // Each writes an argument's print text into out, which has XRT_PRINT_TEXT_MAX
 // bytes, and returns its length. Integers use signed decimal and f64 the
 // shortest round-trip decimal, the same text as their String conversion.
-// A rune that is not a Unicode scalar is a managed argument failure.
+// The rune is a Unicode scalar value, as every Rune is.
 XRAY_API size_t xrt_print_text_i64(char *out, int64_t value);
 XRAY_API size_t xrt_print_text_f64(char *out, uint64_t bits);
 XRAY_API size_t xrt_print_text_rune(char *out, uint64_t rune, uint32_t source_location_id);

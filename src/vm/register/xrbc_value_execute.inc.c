@@ -1311,7 +1311,9 @@ static XrtManagedStatus rbc_value_print(XrRbcStack *stack, RbcValueActivation *a
             else print.pieces[p] = rbc_print_scalar(print.text[p], kind, input->bits, source);
         }
     }
-    if (status == XRT_MANAGED_OK) rbc_print_close(&print, access.count, source);
+    /* A line that failed to print leaves its failure pending, which the
+     * caller reads. */
+    if (status == XRT_MANAGED_OK) (void)rbc_print_close(&print, access.count, source);
     else if (print.pieces != print.inline_pieces) xr_free(print.pieces);
     return status;
 }
@@ -4094,6 +4096,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     }
     case XR_RBC_VALUE_PRINT:
         status=rbc_value_print(stack,activation,access,source);
+        if (status==XRT_MANAGED_OK && xrt_exec_current()->status!=XRT_STATUS_OK) return rbc_failure_pending;
         break;
     case XR_RBC_VALUE_STRING_LENGTH:
     case XR_RBC_VALUE_STRING_BYTE_LENGTH: {
