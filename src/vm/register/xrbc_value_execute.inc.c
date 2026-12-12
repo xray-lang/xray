@@ -2557,8 +2557,10 @@ static XrtManagedStatus rbc_channel_select(const XrRbcModule *module, XrRbcStack
             return status;
         }
         XrtChannelI64Fallback fallback = (XrtChannelI64Fallback)access.index;
-        answer = large ? xrt_native_channel_i64_select_begin_owned(arms, count, fallback, timeout, &stack->selection, source) :
-            xrt_native_channel_i64_select_begin(arms, count, fallback, timeout, &stack->selection, source);
+        /* The caller reads a failure from the status. */
+        answer = large ?
+            xrt_native_channel_i64_select_begin_owned_status(arms, count, fallback, timeout, &stack->selection, source) :
+            xrt_native_channel_i64_select_begin_status(arms, count, fallback, timeout, &stack->selection, source);
     }
     if (stack->selection.ready) {
         stack->scheduler = xrt_execution_tasks();
@@ -3867,7 +3869,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             stack->resuming_wait = false;
             stack->guarded_wait = false;
             stack->guarded_dependency = (XrtTaskResult){0};
-            xrt_native_once_gate_finish(&stack->once_wait, dependency, source);
+            if (xrt_native_once_gate_finish(&stack->once_wait, dependency, source)) return rbc_failure_pending;
             break;
         }
         if (rbc_cancel_point(module, stack, source)) return rbc_failure_pending;
@@ -3875,9 +3877,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         RbcValueOrigin origin = rbc_value_origin(activation, access.source);
         const XrLirValueHome *home = origin.activation ? rbc_value_home(origin.activation->code, origin.value) : NULL;
         status = rbc_value_borrow_header(origin, home, &gate);
-        if (status != XRT_MANAGED_OK ||
-            xrt_native_once_gate_acquire((XrtManagedHeader *)gate, &stack->once_wait, source))
+        if (status != XRT_MANAGED_OK) break;
+        if (xrt_native_once_gate_acquire((XrtManagedHeader *)gate, &stack->once_wait, source)) {
+            if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
             break;
+        }
         stack->guarded_wait = true;
         stack->scheduler = xrt_execution_tasks();
         stack->task_wait = stack->once_wait.channel.ready;

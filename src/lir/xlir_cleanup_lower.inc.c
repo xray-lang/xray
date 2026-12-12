@@ -1339,18 +1339,58 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
         if (!lower_build(c, xr_lir_emit_effect(c->module, cleanup, &drain))) return false;
         failure_op = XR_LIR_SCOPE_RAISE_DRAINED;
     }
-    if (!lower_cleanup_unwind(f, cleanup, frontier, 0, NULL)) return false;
+    /* In a function a panic handler can be active in, a timed scope's
+     * failure exit lands as a failure point outside the group does: the
+     * landing runs the cleanup code and retires the owners. */
+    bool landed = (failure_op == XR_LIR_SCOPE_RAISE_DRAINED || failure_op == XR_LIR_SCOPE_RAISE_OPEN) &&
+        lower_task_recovered(f);
+    XrLirValue *carried = landed ? lower_alloc(c, (size_t)owners->count + 1, sizeof(*carried)) : NULL;
+    if (landed && !carried) return false;
+    if (!landed && !lower_cleanup_unwind(f, cleanup, frontier, 0, NULL)) return false;
     for (uint32_t a = 0; a < owners->count; ++a) {
         XrLirValue failed, continued;
         if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a, &continued)) ||
-            !lower_build(c, xr_lir_block_parameter(c->module, cleanup, a, &failed))) return false;
+            !lower_build(c, xr_lir_block_parameter(c->module, cleanup, a, &failed))) {
+            xr_free(carried);
+            return false;
+        }
         owners->forward[owners->values[a].id - 1] = continued.id;
+        if (landed) {
+            carried[a] = failed;
+            continue;
+        }
         XrLirInstruction drop = {.op=lower_drop_operation(owners->types[a]),.type=XR_LIR_UNIT,
             .operands=&failed,.operand_count=1,.source=probe->source};
         if (!lower_build(c, xr_lir_emit_effect(c->module,cleanup,&drop))) return false;
     }
+    XrLirBlock landing = {0};
+    if (landed) {
+        uint32_t outer = frontier;
+        if (frontier < f->source->instruction_count && f->source->instructions[frontier].op == XR_XIR_SCOPE_BEGIN) {
+            uint32_t handler = 0;
+            if (xr_xir_cleanup_frontier(f->source, frontier, &outer, &handler) != XR_XIR_OK) {
+                xr_free(carried);
+                return lower_unsupported(c, "task scope without its cleanup frontier");
+            }
+        }
+        XrLirType *types = lower_alloc(c, (size_t)owners->count + 1, sizeof(*types));
+        bool good = types != NULL;
+        if (good) {
+            types[0] = XR_LIR_U8;
+            for (uint32_t a = 0; a < owners->count; ++a) types[a + 1] = owners->types[a];
+        }
+        good = good && lower_build(c, xr_lir_add_block(c->module, f->function, types, owners->count + 1, &landing)) &&
+            lower_fail_shapes(f, landing, owners->values, owners->count, 1) &&
+            lower_fail_landing_from(f, b, landing, types, owners->values, owners->count, outer, LOWER_FAIL_NO_OUTER);
+        xr_free(types);
+        if (!good) {
+            xr_free(carried);
+            return false;
+        }
+    }
     bool awaiting = failure_op == XR_LIR_TASK_AWAIT_RAISE;
-    if (!lower_guard_release_tasks(f,b,cleanup,probe->source,awaiting ? probe->operands[0].id : 0)) return false;
+    if (!landed && !lower_guard_release_tasks(f,b,cleanup,probe->source,awaiting ? probe->operands[0].id : 0))
+        return false;
     XrLirInstruction raise = {.op=failure_op,.type=XR_LIR_UNIT,.source=probe->source,
         .operands=awaiting ? probe->operands : NULL,.operand_count=awaiting};
     if (deadline) raise.bits = XR_LIR_TEST_DEADLINE_GUARD;
@@ -1364,7 +1404,13 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
         raise.operands = open_failure;
         raise.operand_count = 2;
     }
-    if (!lower_build(c, xr_lir_set_terminator(c->module, cleanup, &raise))) return false;
+    if (landed) {
+        raise.edge_count = 1;
+        raise.edges[0] = (XrLirEdge){landing, carried, owners->count};
+    }
+    bool raised = lower_build(c, xr_lir_set_terminator(c->module, cleanup, &raise));
+    xr_free(carried);
+    if (!raised) return false;
     if (forward && owners->count) {
         lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);
         lower_guard_forward(owners, f->current, f->cell_count);

@@ -39,8 +39,13 @@ typedef struct XrtOnceGateWait {
     XrtManagedHeader *gate;
 } XrtOnceGateWait;
 XRAY_API XrtManagedHeader *xrt_native_once_gate_new(uint32_t source);
+/* Acquisition returns false when the caller must park on the wait. It
+ * returns true when it took the token, or when the task was cancelled; the
+ * cancellation is then pending on the execution and the wait stays empty. */
 XRAY_API bool xrt_native_once_gate_acquire(XrtManagedHeader *, XrtOnceGateWait *empty, uint32_t source);
-XRAY_API void xrt_native_once_gate_finish(XrtOnceGateWait *, XrtTaskResult, uint32_t source);
+/* Returns true, with the failure pending, when the wait ended without the
+ * token. */
+XRAY_API bool xrt_native_once_gate_finish(XrtOnceGateWait *, XrtTaskResult, uint32_t source);
 XRAY_API void xrt_native_once_gate_drop(XrtOnceGateWait *);
 /* Both members fill a register, so a result passes through calls unchanged. */
 typedef struct XrtChannelI64Result {
@@ -210,6 +215,12 @@ XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin(const Xrt
 XRAY_API XrtChannelI64SelectArm *xrt_native_channel_i64_select_arms_new(uint32_t count, uint32_t source_id);
 XRAY_API void xrt_native_channel_i64_select_arms_drop(XrtChannelI64SelectArm *, uint32_t count);
 XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_owned(XrtChannelI64SelectArm *,
+    uint32_t count, XrtChannelI64Fallback, int64_t milliseconds, XrtChannelI64Select *empty, uint32_t source_id);
+/* The status forms of begin and begin_owned leave a failure pending in the
+ * execution's status, as resume does, instead of raising it. */
+XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_status(const XrtChannelI64SelectArm *,
+    uint32_t count, XrtChannelI64Fallback, int64_t milliseconds, XrtChannelI64Select *empty, uint32_t source_id);
+XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_owned_status(XrtChannelI64SelectArm *,
     uint32_t count, XrtChannelI64Fallback, int64_t milliseconds, XrtChannelI64Select *empty, uint32_t source_id);
 /* A resumed select leaves a failure, such as a cancellation delivered at
  * the wake, pending in the execution's status for its caller. */

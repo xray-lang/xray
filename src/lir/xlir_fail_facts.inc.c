@@ -43,6 +43,11 @@ static bool lir_fail_quiet_op(XrLirOp op) {
     case XR_LIR_ATOMIC_LOAD: case XR_LIR_ATOMIC_STORE: case XR_LIR_ATOMIC_FETCH_ADD: case XR_LIR_ATOMIC_FETCH_SUB:
     case XR_LIR_ATOMIC_SWAP: case XR_LIR_ATOMIC_TOGGLE: case XR_LIR_ATOMIC_COMPARE_EXCHANGE:
     case XR_LIR_MEM_FENCE: case XR_LIR_TASK_IS_MAIN: case XR_LIR_RUNE_ORDINAL:
+    /* A task's business error is read after its Error variant matched. */
+    case XR_LIR_TASK_ERROR_EXACT:
+    /* Closing a channel, reading its state and requesting a task's
+     * cancellation always succeed. */
+    case XR_LIR_CHANNEL_CLOSE: case XR_LIR_CHANNEL_CAPACITY: case XR_LIR_CHANNEL_IS_CLOSED: case XR_LIR_TASK_CANCEL:
     case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_DOUBLE: case XR_LIR_FUNCTION_WEAKEN:
     /* Moving the recovery count and setting a failure aside run no guest
      * code. A handler's PanicInfo is allocated or the process ends. */
@@ -51,6 +56,11 @@ static bool lir_fail_quiet_op(XrLirOp op) {
     case XR_LIR_FAIL_RETURN:
     /* A business error leaves through the caller's INVOKE, not as a failure. */
     case XR_LIR_RETURN_ERROR:
+    /* A timed scope's guarded steps keep their failure in the scope or the
+     * guard; the scope's failure exit, a failure point, reports it. */
+    case XR_LIR_SCOPE_OPEN_FAILED: case XR_LIR_SCOPE_OPEN_STATUS: case XR_LIR_SCOPE_SUBMIT_FAILED:
+    case XR_LIR_SCOPE_JOIN_CHECK: case XR_LIR_SCOPE_DRAIN_SLEEP: case XR_LIR_SCOPE_DRAIN_SUBMIT:
+    case XR_LIR_SCOPE_FINISH_OK: case XR_LIR_SLEEP_GUARD:
         return true;
     default:
         return false;
@@ -59,44 +69,19 @@ static bool lir_fail_quiet_op(XrLirOp op) {
 
 /* Whether this instruction fails by itself. A direct call is judged by its
  * callee's fact instead; the caller propagates it. */
-/* Whether BLOCK (one-based) is reached only through the edge on which a
- * branch found the tag of SUM equal to a constant: a match arm, whose field
- * reads have their variant. Single-entry blocks are dominated by their sole
- * predecessor, so the walk follows them back to such a branch. */
-static bool lir_fail_sum_matched(const XrLirFunctionData *f, uint32_t block, uint32_t sum) {
-    for (uint32_t step = 0; step < f->block_count && block != f->entry; ++step) {
-        uint32_t from = 0, edge = 0, entries = 0;
-        for (uint32_t b = 0; b < f->block_count && entries < 2; ++b) {
-            const XrLirInstructionView *term = lir_terminator(f, b);
-            for (uint32_t e = 0; e < term->edge_count; ++e)
-                if (term->edges[e].target == block) { from = b + 1; edge = e; ++entries; }
-        }
-        if (entries != 1) return false;
-        const XrLirInstructionView *term = lir_terminator(f, from - 1);
-        if (term->op == XR_LIR_CONDBR && term->edges[0].target != term->edges[1].target) {
-            const XrLirInstructionView *compare = xr_lir_internal_value_definition(f, term->operands[0]);
-            if (compare && compare->op == XR_LIR_ICMP && compare->operand_count == 2 &&
-                (compare->predicate == XR_LIR_EQ || compare->predicate == XR_LIR_NE) &&
-                edge == (compare->predicate == XR_LIR_EQ ? 0u : 1u))
-                for (uint32_t side = 0; side < 2; ++side) {
-                    const XrLirInstructionView *tag = xr_lir_internal_value_definition(f, compare->operands[side]);
-                    const XrLirInstructionView *constant =
-                        xr_lir_internal_value_definition(f, compare->operands[1 - side]);
-                    if (tag && tag->op == XR_LIR_SUM_TAG && tag->operands[0] == sum &&
-                        constant && constant->op == XR_LIR_CONST) return true;
-                }
-        }
-        block = from;
-    }
-    return false;
-}
-
 static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uint32_t block,
     const XrLirInstructionView *op) {
     if (f->fast || lir_fail_quiet_op(op->op)) return false;
     /* A function value without captures is a code address; nothing is allocated. */
     if (op->op == XR_LIR_FUNCTION_REF && !op->operand_count) return false;
     if (op->op == XR_LIR_SUM_NEW && lir_sum_scalar_inline(m, op->type)) return false;
+    /* Building a tagged sum fails only to retain a field, which is fatal,
+     * or to range-check a Rune field. */
+    if (op->op == XR_LIR_SUM_NEW) {
+        bool rune = false;
+        for (uint32_t a = 0; a < op->operand_count; ++a) rune |= f->values[op->operands[a] - 1].type == XR_LIR_RUNE;
+        if (!rune) return false;
+    }
     /* An Array's length or capacity is a read of its header. */
     if (op->op == XR_LIR_CALL_INTRINSIC) {
         const XrLirArrayIntrinsic *array = xr_lir_internal_array_intrinsic(m, op->intrinsic);
@@ -104,17 +89,27 @@ static bool lir_fail_point(const XrLirModule *m, const XrLirFunctionData *f, uin
             return false;
     }
     if (op->op == XR_LIR_NULLABLE_UNWRAP && op->bits == XR_LIR_UNWRAP_PRESENT) return false;
-    /* A PanicInfo field is read after its variant matched, without a check. */
-    if (op->op == XR_LIR_SUM_GET && op->type == XR_LIR_PANIC_INFO) return false;
-    /* A match arm reads its variant's field, which its branch proved. */
-    if (op->op == XR_LIR_SUM_GET && op->type != XR_LIR_RUNE && lir_fail_sum_matched(f, block, op->operands[0]))
+    /* A send in a task scope's body keeps its failure in the scope, whose
+     * join reports it. */
+    if (op->op == XR_LIR_CHANNEL_SEND && f->blocks[block - 1].cleanup &&
+        lir_task_scope_frontier(m, f, (uint32_t)(f - m->functions) + 1, f->blocks[block - 1].cleanup->frontier))
         return false;
+    /* A timed scope keeps a failed open for its guard to read. */
+    if (op->op == XR_LIR_SCOPE_BEGIN && op->bits == XR_LIR_SCOPE_CHECKED) return false;
+    /* A field is read only where a tag test proved its variant: a match
+     * arm, a narrowed union or a PanicInfo's variant. A check the C backend
+     * keeps on a union's tag guards that invariant; it is not a panic. */
+    if (op->op == XR_LIR_SUM_GET) return false;
     /* A division whose divisor is proved nonzero cannot fault. */
     if ((op->op == XR_LIR_DIV || op->op == XR_LIR_REM) && op->type == XR_LIR_I64 &&
         lir_cleanup_nonzero(f, block, op->operands[1])) return false;
     /* A channel with a constant capacity in range fails only to allocate,
      * which is fatal. */
-    if (op->op == XR_LIR_CHANNEL_NEW && op->operand_count == 1) {
+    /* So does a stream: its pumps fail to spawn only as allocation does, and
+     * a merged stream is unbuffered. */
+    if (op->op == XR_LIR_CHANNEL_MERGE) return false;
+    if ((op->op == XR_LIR_CHANNEL_NEW || op->op == XR_LIR_CHANNEL_PRODUCE) &&
+        op->operand_count == (op->op == XR_LIR_CHANNEL_NEW ? 1u : 2u)) {
         const XrLirInstructionView *capacity = xr_lir_internal_value_definition(f, op->operands[0]);
         if (capacity && capacity->op == XR_LIR_CONST && capacity->type == XR_LIR_I64 &&
             (uint64_t)capacity->bits <= UINT32_MAX) return false;
@@ -172,8 +167,10 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
      * record, fails only to allocate or to retain an owner, which is fatal. */
     if (op->op == XR_LIR_RECORD_NEW || op->op == XR_LIR_RECORD_FIELD || op->op == XR_LIR_CLASS_NEW) return false;
     /* A Class field read fails only past the field row, which the verifier
-     * rules out; a field that owns a value is copied and keeps its check. */
-    if (op->op == XR_LIR_CLASS_FIELD && !xr_lir_block_owner_type(m, op->type)) return false;
+     * rules out, or to retain the owner a field copy shares, which is fatal.
+     * No Xray code runs while a field is replaced, so its guard is never
+     * found busy. */
+    if (op->op == XR_LIR_CLASS_FIELD) return false;
     /* So does retaining an owner, except a PanicInfo copy, a status point:
      * a reference count past its limit or a failed copy is fatal. */
     if ((op->op == XR_LIR_VALUE_RETAIN && op->type != XR_LIR_PANIC_INFO) ||
@@ -181,6 +178,16 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
     /* Holding or releasing a local Array moves it between slots of the
      * function's own frame, whose aliases the hold pass proved exclusive. */
     if (op->op == XR_LIR_ARRAY_HOLD || op->op == XR_LIR_ARRAY_UNHOLD) return false;
+    /* Wrapping a present value copies its payload, and a new Atomic or
+     * generator only allocates its cell and retains its arguments: they fail
+     * only to allocate or retain, which is fatal. */
+    if (op->op == XR_LIR_NULLABLE_SOME || op->op == XR_LIR_ATOMIC_NEW || op->op == XR_LIR_GENERATOR_NEW) return false;
+    /* A temporary Array Cell takes or gives back a copy of its Array in the
+     * function's own frame, where no other code holds the slot: it fails
+     * only to retain, which is fatal. */
+    if ((op->op == XR_LIR_CELL_NEW && op->type == XR_LIR_ARRAY_CELL) ||
+        (op->op == XR_LIR_CELL_READ && op->type == XR_LIR_ARRAY &&
+            f->values[op->operands[0] - 1].type == XR_LIR_ARRAY_CELL)) return false;
     /* Opening a task scope fails only to allocate or past a limit. */
     if (op->op == XR_LIR_SCOPE_BEGIN && op->bits != XR_LIR_SCOPE_CHECKED) return false;
     /* A member that fails to start is recorded in its group, whose join

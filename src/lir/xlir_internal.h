@@ -83,7 +83,7 @@ static inline XrLirOp xr_lir_internal_failure_release(const XrLirModule *m, XrLi
     if (type == XR_LIR_SET_I64) return XR_LIR_SET_DROP;
     if (xr_lir_map_element(type)) return XR_LIR_MAP_DROP;
     if (xr_lir_channel_endpoint(type) || xr_lir_iterator_handle(type) || xr_lir_channel_pair(m, type) ||
-        xr_lir_failure_snapshot(type))
+        xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type))
         return XR_LIR_VALUE_DROP;
     /* A constructed value retires through its value image like any drop. */
     if (type >= XR_LIR_TYPE_COUNT && xr_lir_block_owner_type(m, type)) return XR_LIR_VALUE_DROP;
@@ -189,6 +189,26 @@ struct XrLirModule {
     XrLirCallableFacts *callable_facts;
     XrLirSliceFacts *slice_facts;
 };
+
+/* The task group block B of FUNCTION runs inside, or 0. A verified
+ * frontier's registering branch identifies its private capability; the
+ * normal cleanup successor shares the role, but has already consumed it. */
+static inline uint32_t xr_lir_internal_block_group(const XrLirModule *m, uint32_t function, uint32_t b) {
+    const XrLirFunctionData *f = &m->functions[function - 1];
+    const XrLirBlockData *block = &f->blocks[b];
+    if (!block->cleanup || !block->cleanup->frontier) return 0;
+    const XrLirInstructionView *first = &block->instructions[0].view;
+    if (first->op == XR_LIR_CALL && first->callee == block->cleanup->frontier) return 0;
+    if (first->op == XR_LIR_SCOPE_OPEN_STATUS || first->op == XR_LIR_SCOPE_DRAIN_SLEEP ||
+        first->op == XR_LIR_SCOPE_DRAIN_SUBMIT || first->op == XR_LIR_SCOPE_FINISH_OK) return 0;
+    const XrLirFunctionData *helper = &m->functions[block->cleanup->frontier - 1];
+    if (helper->cleanup_owner != function || !helper->cleanup_registration) return 0;
+    const XrLirBlockData *origin = &f->blocks[helper->cleanup_registration - 1];
+    const XrLirInstructionView *branch = &origin->instructions[origin->instruction_count - 1].view;
+    if (branch->op != XR_LIR_BR) return 0;
+    const XrLirInstructionView *begin = &f->blocks[branch->edges[0].target - 1].instructions[0].view;
+    return begin->op == XR_LIR_SCOPE_BEGIN ? begin->result : 0;
+}
 
 /* Only the source Lower or a verified rebuild supplies this static role and
  * the actual SSA captures from its registration point. */
@@ -557,6 +577,11 @@ static inline bool xr_lir_internal_status_point(XrLirOp op) {
     case XR_LIR_GO: case XR_LIR_TASK_POLL:
     case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
     case XR_LIR_ASSERT_CONDITION: case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_MAP:
+    case XR_LIR_STATE_READ: case XR_LIR_STATE_WRITE: case XR_LIR_STATE_INITIALIZE: case XR_LIR_STATE_CONSTRUCT:
+    case XR_LIR_STATE_PUBLISH: case XR_LIR_STATE_GROUP_INITIALIZE: case XR_LIR_SLEEP:
+    case XR_LIR_GUARDED_UNIT_CALL: case XR_LIR_HOST_ONCE_ACQUIRE: case XR_LIR_TASK_CHECK_CANCELLED:
+    case XR_LIR_ITERATOR_HAS_NEXT: case XR_LIR_ITERATOR_NEXT: case XR_LIR_ITERATOR_NTH:
+    case XR_LIR_CHANNEL_SELECT:
         return true;
     default:
         return false;
@@ -570,7 +595,16 @@ static inline bool xr_lir_internal_array_status(const XrLirModule *m, const XrLi
         v->op == XR_LIR_CALL_INTRINSIC ? xr_lir_internal_array_intrinsic(m, v->intrinsic) : NULL;
     if (!shape || !shape->id) return false;
     XrLirType element = xr_lir_array_intrinsic_element(shape);
-    if (xr_lir_task_handle(element) || xr_lir_inline_array_ordinal(m, element)) return false;
+    if (xr_lir_inline_array_ordinal(m, element)) return false;
+    if (xr_lir_task_handle(element)) {
+        switch (shape->operation) {
+        case XR_LIR_ARRAY_OP_NEW: case XR_LIR_ARRAY_OP_GET: case XR_LIR_ARRAY_OP_PUSH:
+        case XR_LIR_ARRAY_OP_TASK_FIRST: case XR_LIR_ARRAY_OP_TASK_ALL_I64:
+            return true;
+        default:
+            return false;
+        }
+    }
     switch (shape->operation) {
     case XR_LIR_ARRAY_OP_NEW: case XR_LIR_ARRAY_OP_GET: case XR_LIR_ARRAY_OP_SET: case XR_LIR_ARRAY_OP_PUSH:
     case XR_LIR_ARRAY_OP_WITH_CAPACITY: case XR_LIR_ARRAY_OP_REPEAT:
@@ -580,9 +614,11 @@ static inline bool xr_lir_internal_array_status(const XrLirModule *m, const XrLi
     }
 }
 /* The same for one instruction: a PanicInfo copy also leaves its failure
- * to retain the info in the status, and so do the Array intrinsics above. */
+ * to retain the info in the status, and so do the Array intrinsics above and
+ * an unwrap of a Nullable that is not proved present. */
 static inline bool xr_lir_internal_status_instruction(const XrLirModule *m, const XrLirInstructionView *v) {
     return xr_lir_internal_status_point(v->op) || (v->op == XR_LIR_VALUE_RETAIN && v->type == XR_LIR_PANIC_INFO) ||
+        (v->op == XR_LIR_NULLABLE_UNWRAP && v->bits != XR_LIR_UNWRAP_PRESENT) ||
         xr_lir_internal_array_status(m, v);
 }
 /* Whether one-based BLOCK only reads the status an INVOKE's error edge

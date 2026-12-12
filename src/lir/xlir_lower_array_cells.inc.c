@@ -117,14 +117,20 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
             cells->indices[v] = cells->indices[op->operands[0] - 1];
     }
     for (uint32_t b = 0; b < f->source->block_count; ++b) if (f->reachable[b]) {
-        const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
-        lower_array_cells_scan_body(cells, b, block);
-        if (block->instruction_count) {
-            const XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
-            /* This split evaluates the Cell constructor only after the
-             * allocation succeeds. Its failure block owns no Array Cell. */
-            if (term->op == XR_LIR_CHECKED_EMPTY_ARRAY)
-                lower_array_cells_scan_body(cells, b, &function->blocks[term->edges[0].target - 1]);
+        /* A failure edge splits a body into pieces joined by the normal
+         * edges of their FAIL_BR terminators. */
+        for (uint32_t id = f->blocks[b].id, piece = 0; id && piece <= function->block_count; ++piece) {
+            const XrLirBlockData *block = &function->blocks[id - 1];
+            lower_array_cells_scan_body(cells, b, block);
+            id = 0;
+            if (block->instruction_count) {
+                const XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
+                /* This split evaluates the Cell constructor only after the
+                 * allocation succeeds. Its failure block owns no Array Cell. */
+                if (term->op == XR_LIR_CHECKED_EMPTY_ARRAY)
+                    lower_array_cells_scan_body(cells, b, &function->blocks[term->edges[0].target - 1]);
+                if (term->op == XR_LIR_FAIL_BR && block->terminated) id = term->edges[0].target;
+            }
         }
         const XrXirInstruction *call = lower_term(c, f->source, b);
         if (!call || !lower_string_cell_invoke_uses(f, function, b, call)) return false;
@@ -197,6 +203,90 @@ static bool lower_directory_cells(LowerFunction *f, uint32_t b, XrLirBlock failu
         XrLirInstruction drop = {.op=XR_LIR_ARRAY_CELL_DROP,.type=XR_LIR_UNIT,
             .operands=&value,.operand_count=1,.source=source};
         if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, release, &drop))) return false;
+    }
+    return true;
+}
+
+static XrLirOp lower_cell_drop_op(const XrLirModule *m, XrLirType type) {
+    return xr_lir_map_local_cell(m, type) ? XR_LIR_MAP_CELL_DROP : type == XR_LIR_SET_I64_CELL ? XR_LIR_SET_CELL_DROP :
+        type == XR_LIR_STRING_CELL ? XR_LIR_STRING_CELL_DROP : XR_LIR_ARRAY_CELL_DROP;
+}
+
+/* Fills each failure pad: it drops the physical Cells its point owns, those
+ * live into the point's block or made before the point in it and not yet
+ * dropped, except the ones the panic handler it enters still reads, and
+ * continues to the landing. */
+static bool lower_fail_cell_pads(LowerFunction *f) {
+    Lower *c = f->owner;
+    const LowerArrayCells *cells = &f->array_cells;
+    uint8_t *owned = cells->count ? lower_alloc(c, cells->count, 1) : NULL;
+    XrLirValue *arguments = NULL;
+    bool good = !cells->count || owned;
+    for (uint32_t p = 0; good && p < f->cell_pad_count; ++p) {
+        const LowerCellPad *pad = &f->cell_pads[p];
+        const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
+        for (uint32_t k = 0; k < cells->count; ++k) owned[k] = cells->live[(size_t)pad->block * cells->count + k];
+        bool reached = false;
+        for (uint32_t id = f->blocks[pad->block].id, piece = 0; id && !reached && piece <= function->block_count; ++piece) {
+            const XrLirBlockData *block = &function->blocks[id - 1];
+            reached = id == pad->point.id;
+            uint32_t end = block->instruction_count;
+            /* The point's own result exists only on its normal edge. */
+            if (reached) while (end && block->instructions[end - 1].view.op != XR_LIR_FAIL_STATUS) --end;
+            if (reached && end) end -= 2;
+            for (uint32_t i = 0; cells->count && i < end; ++i) {
+                const XrLirInstructionView *v = &block->instructions[i].view;
+                uint32_t made = v->result ? cells->indices[v->result - 1] : 0;
+                if (made && v->op == XR_LIR_CELL_NEW) owned[made - 1] = 1;
+                if ((v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_MAP_CELL_DROP || v->op == XR_LIR_SET_CELL_DROP ||
+                    v->op == XR_LIR_STRING_CELL_DROP) && cells->indices[v->operands[0] - 1])
+                    owned[cells->indices[v->operands[0] - 1] - 1] = 0;
+            }
+            const XrLirInstructionView *term = block->instruction_count ?
+                &block->instructions[block->instruction_count - 1].view : NULL;
+            id = !reached && block->terminated && term && term->op == XR_LIR_FAIL_BR ? term->edges[0].target : 0;
+        }
+        if (!reached) {
+            good = lower_unsupported(c, "failure pad outside its block's pieces");
+            break;
+        }
+        uint32_t handler = lower_recovery_handler(c, f->source, pad->block);
+        for (uint32_t k = 0; good && k < cells->count; ++k) {
+            if (!owned[k] || (handler && cells->live[(size_t)handler * cells->count + k])) continue;
+            XrLirInstruction drop = {.op = lower_cell_drop_op(c->module, lower_value_type(f, cells->owners[k])),
+                .type = XR_LIR_UNIT, .operands = &cells->owners[k], .operand_count = 1};
+            good = lower_build(c, xr_lir_emit_effect(c->module, pad->pad, &drop));
+        }
+        arguments = good ? lower_alloc(c, pad->parameters, sizeof(*arguments)) : NULL;
+        good = good && arguments;
+        for (uint32_t a = 0; good && a < pad->parameters; ++a)
+            good = lower_build(c, xr_lir_block_parameter(c->module, pad->pad, a, &arguments[a]));
+        XrLirInstruction enter = {.op = XR_LIR_BR, .type = XR_LIR_UNIT, .edge_count = 1,
+            .edges = {{pad->landing, arguments, pad->parameters}}};
+        good = good && lower_build(c, xr_lir_set_terminator(c->module, pad->pad, &enter));
+        xr_free(arguments);
+        arguments = NULL;
+    }
+    xr_free(owned);
+    return good;
+}
+
+/* The landing FAILURE of block B's terminator first drops the physical
+ * Cells the terminator owns: those its block's end keeps for a successor,
+ * except the ones the panic handler it enters still reads. */
+static bool lower_fail_terminator_cells(LowerFunction *f, uint32_t b, XrLirBlock failure) {
+    const LowerArrayCells *cells = &f->array_cells;
+    if (!cells->count) return true;
+    const XrXirInstruction *term = lower_term(f->owner, f->source, b);
+    if (!term) return false;
+    uint32_t handler = lower_recovery_handler(f->owner, f->source, b);
+    for (uint32_t k = 0; k < cells->count; ++k) {
+        size_t at = (size_t)b * cells->count + k;
+        if ((!cells->live[at] && !cells->define[at]) || lower_array_cell_drop_edge(f, b, term, UINT32_MAX, k) ||
+            (handler && cells->live[(size_t)handler * cells->count + k])) continue;
+        XrLirInstruction drop = {.op = lower_cell_drop_op(f->owner->module, lower_value_type(f, cells->owners[k])),
+            .type = XR_LIR_UNIT, .operands = &cells->owners[k], .operand_count = 1};
+        if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, failure, &drop))) return false;
     }
     return true;
 }

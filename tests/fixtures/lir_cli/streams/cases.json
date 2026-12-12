@@ -9,6 +9,6 @@
   "refuse_merge_list": {"source_error": ":7:18: error: merge requires a list literal of receivers"},
   "select_closed_panic": {"exit": 0, "stdout": "0\n1\n2\ndivision by zero\n", "stderr": ""},
   "shadowed_names": {"exit": 0, "stdout": "3\n", "stderr": ""},
-  "unread_panic": {"exit": 1, "stdout": "end\n", "stderr": "[Unobserved Panic] task #1 (produce), result 420 at {source}:9:11\n    panic at {source}:5:4\n[Uncaught Panic] E0420: division by zero\n"},
+  "unread_panic": {"exit": 1, "stdout": "end\n", "stderr": "[Unobserved Panic] task #1 (produce), result 420 at {source}:9:11\n    panic at {source}:4:4\n[Uncaught Panic] E0420: division by zero\n"},
   "worker_pool": {"exit": 0, "stdout": "49500\n", "stderr": ""}
 }

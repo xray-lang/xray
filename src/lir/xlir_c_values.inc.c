@@ -526,6 +526,13 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     uint32_t source, uint32_t offset) {
     if (!c->homes) return false;
     const XrLirHomeEdge *home = NULL;
+    /* Records are sorted by block and edge. A landed await emits its failure
+     * edge before its ordinary ones, so step back within the block first. */
+    while (c->home_edge_cursor) {
+        const XrLirHomeEdge *before = &c->homes->edges[c->home_edge_cursor - 1];
+        if (before->block < c->block || (before->block == c->block && before->edge < selected)) break;
+        --c->home_edge_cursor;
+    }
     while (c->home_edge_cursor < c->homes->edge_count) {
         const XrLirHomeEdge *candidate = &c->homes->edges[c->home_edge_cursor];
         if (candidate->block > c->block || (candidate->block == c->block && candidate->edge > selected)) break;

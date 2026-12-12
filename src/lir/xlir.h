@@ -505,11 +505,14 @@ static inline bool xr_lir_await_landed(const XrLirInstructionView *term) {
     return (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_TASK_WAIT_RESULT || term->op == XR_LIR_SCOPE_JOIN) &&
         term->bits == XR_LIR_AWAIT_LANDED;
 }
-/* A terminator whose last edge is its failure landing: a landed await, or a
- * try assertion that panics where a panic handler or cleanup code is active.
- * The landing's first parameter receives the status. */
+/* A terminator whose last edge is its failure landing: a landed await, a
+ * try assertion that panics where a panic handler or cleanup code is active,
+ * or the failure exit of a timed task scope in such a function, which has
+ * drained its group or never opened it. The landing's first parameter
+ * receives the status. */
 static inline bool xr_lir_failure_landed(const XrLirInstructionView *term) {
-    return xr_lir_await_landed(term) || (term->op == XR_LIR_PANIC_ERROR && term->edge_count == 1);
+    return xr_lir_await_landed(term) || ((term->op == XR_LIR_PANIC_ERROR || term->op == XR_LIR_SCOPE_RAISE_DRAINED ||
+        term->op == XR_LIR_SCOPE_RAISE_OPEN) && term->edge_count == 1);
 }
 static inline uint32_t xr_lir_edge_parameter_offset(const XrLirInstructionView *term,
     uint32_t edge) {

@@ -324,7 +324,7 @@ XRAY_API bool xrt_native_once_gate_acquire(XrtManagedHeader *owner, XrtOnceGateW
     XrtManagedStatus status = billing ? XRT_MANAGED_OK : xrt_native_values_prepare(scheduler->values, &billing);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     XRT_PROVEN(owner->ops->billing == billing, "a Once gate is acquired inside the execution that made it");
-    xrt_native_task_checkpoint(source);
+    if (xrt_native_task_checkpoint_status(source)) return true;
     NativeOnceGate *gate = (NativeOnceGate *)owner;
     const XrtValuePlan *plan = xrt_channel_endpoint_i64_plan(gate->ends.receiver, XRT_VALUE_RECEIVER_I64);
     XrtChannelResult outcome = XRT_CHANNEL_EMPTY;
@@ -352,14 +352,15 @@ XRAY_API bool xrt_native_once_gate_acquire(XrtManagedHeader *owner, XrtOnceGateW
     return true;
 }
 
-XRAY_API void xrt_native_once_gate_finish(XrtOnceGateWait *wait, XrtTaskResult result, uint32_t source) {
+XRAY_API bool xrt_native_once_gate_finish(XrtOnceGateWait *wait, XrtTaskResult result, uint32_t source) {
     XRT_PROVEN(wait && native_once_gate_matches(wait->gate) && wait->channel.operation && wait->channel.ready,
         "a Once acquisition resumes its own settled wait");
     if (result.kind != XRT_TASK_VALUE || result.failure) {
         xrt_native_once_gate_drop(wait);
-        xrt_native_task_check_result(result, source);
-        XRT_PROVEN(false, "a Once wait resumes with its token or with a failure");
-        XR_UNREACHABLE();
+        uint8_t status = xrt_native_task_result_status(result, source);
+        XRT_PROVEN(status != 0, "a Once wait resumes with its token or with a failure");
+        (void)status;
+        return true;
     }
     int64_t token = 0;
     XrtChannelResult outcome = XRT_CHANNEL_EMPTY;
@@ -367,4 +368,5 @@ XRAY_API void xrt_native_once_gate_finish(XrtOnceGateWait *wait, XrtTaskResult r
         outcome == XRT_CHANNEL_VALUE, "only a delivered token resumes a successful Once acquisition");
     native_once_take((NativeOnceGate *)wait->gate, token);
     xrt_native_once_gate_drop(wait);
+    return false;
 }

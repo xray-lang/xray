@@ -322,7 +322,7 @@ static bool lower_iterator_terminator(LowerFunction *f, uint32_t b, const XrXirI
     default: return lower_unsupported(c, "unknown Iterator pull");
     }
     bool good = lower_build(c, pull.type == XR_LIR_UNIT ? xr_lir_emit_effect(c->module, f->blocks[b], &pull) :
-        xr_lir_emit_value(c->module, f->blocks[b], &pull, &produced));
+        xr_lir_emit_value(c->module, f->blocks[b], &pull, &produced)) && lower_fail_runtime(f, b);
     branch->edge_count = 1;
     return good && lower_invoke_forward(f, b, term->targets[0], produced, &branch->edges[0]);
 }

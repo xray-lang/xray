@@ -1009,7 +1009,9 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
     uint32_t queued = 0;
     for (uint32_t b = 0; valid && b < f->block_count; ++b) {
         const XrLirInstructionView *term = lir_terminator(f, b);
-        uint32_t target = term->op == XR_LIR_FAIL_BR ? term->edges[1].target - 1 : UINT32_MAX;
+        /* A landed await's failure edge is its last. */
+        uint32_t target = term->op == XR_LIR_FAIL_BR ? term->edges[1].target - 1 :
+            xr_lir_failure_landed(term) ? term->edges[term->edge_count - 1].target - 1 : UINT32_MAX;
         if (target != UINT32_MAX && !landing[target]) landing[target] = 1, queue[queued++] = target;
     }
     for (uint32_t head = 0; valid && head < queued; ++head) {
@@ -1222,6 +1224,8 @@ static bool lir_cleanup_landed_paths(const XrLirModule *m, const XrLirFunctionDa
                 if (!from || !lir_cleanup_invoke_shape(m, f, term, from)) return false;
             } else if (term->op != XR_LIR_BR && term->op != XR_LIR_CONDBR && term->op != XR_LIR_SCOPE_JOIN &&
                 !(f->cleanup_owner && !from && (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_TASK_WAIT_RESULT)) &&
+                /* A landed await's own landing runs the frontier's cleanup. */
+                !xr_lir_await_landed(term) &&
                 !xr_lir_function_exit(term->op) && term->op != XR_LIR_PANIC_ERROR &&
                 term->op != XR_LIR_FAIL_BR && term->op != XR_LIR_FAIL_RETURN &&
                 term->op != XR_LIR_ARITHMETIC_PANIC && term->op != XR_LIR_SLEEP_RAISE && term->op != XR_LIR_CHANNEL_SEND_RAISE &&
@@ -1233,13 +1237,29 @@ static bool lir_cleanup_landed_paths(const XrLirModule *m, const XrLirFunctionDa
         /* The invoke verifier already ties PANIC_ERROR to the original
          * failure value. Every terminal must empty the active frontier. */
         if (!term->edge_count && remaining && !(f->fast && term->op == XR_LIR_PANIC_ERROR)) return false;
-        /* A failed join has drained and dropped its group: its landing runs
-         * the cleanup code outside the group's own. */
+        /* A failed join, or a timed scope's landed failure exit, has drained
+         * and dropped its group or never opened it: its landing runs the
+         * cleanup code outside the group's own. */
         uint32_t joined = remaining;
-        if (term->op == XR_LIR_SCOPE_JOIN && xr_lir_await_landed(term)) {
+        if ((term->op == XR_LIR_SCOPE_JOIN && xr_lir_await_landed(term)) || ((scope_raise || scope_open_failure) && term->edge_count)) {
             const XrLirCleanupBlock *group = scoped ? lir_cleanup_registration(m, owner, remaining) : NULL;
             if (!group) return false;
             joined = group->frontier;
+        }
+        /* A guarded call that fails has run its own release, the innermost
+         * cleanup, so its failure edge enters the landing outside it. */
+        if (term->op == XR_LIR_FAIL_BR && term->edge_count == 2) {
+            const XrLirBlockData *body = &f->blocks[b];
+            uint32_t point = body->instruction_count;
+            while (point && (body->instructions[point - 1].view.op == XR_LIR_FAIL_BR ||
+                body->instructions[point - 1].view.op == XR_LIR_FAIL_STATUS)) --point;
+            const XrLirInstructionView *guarded = point ? &body->instructions[point - 1].view : NULL;
+            if (guarded && guarded->op == XR_LIR_GUARDED_UNIT_CALL) {
+                const XrLirCleanupBlock *release = guarded->callee == remaining ?
+                    lir_cleanup_registration(m, owner, remaining) : NULL;
+                if (!release) return false;
+                joined = release->frontier;
+            }
         }
         for (uint32_t e = 0; e < term->edge_count; ++e)
             if (lir_cleanup_frontier(f, term->edges[e].target) !=

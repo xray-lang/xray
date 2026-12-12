@@ -187,6 +187,14 @@ XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_owned(Xrt
     uint32_t count, XrtChannelI64Fallback fallback, int64_t ms, XrtChannelI64Select *empty, uint32_t source) {
     return channel_i64_select_begin_entry(arms, arms, count, fallback, ms, empty, source);
 }
+XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_status(const XrtChannelI64SelectArm *arms,
+    uint32_t count, XrtChannelI64Fallback fallback, int64_t ms, XrtChannelI64Select *empty, uint32_t source) {
+    return channel_i64_select_begin(xrt_exec_current(), arms, NULL, count, fallback, ms, empty, source);
+}
+XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_owned_status(XrtChannelI64SelectArm *arms,
+    uint32_t count, XrtChannelI64Fallback fallback, int64_t ms, XrtChannelI64Select *empty, uint32_t source) {
+    return channel_i64_select_begin(xrt_exec_current(), arms, arms, count, fallback, ms, empty, source);
+}
 
 XRAY_API void *xrt_native_channel_i64_select_spill(size_t size, XrtChannelI64Select *token, uint32_t source) {
     XRT_PROVEN(token && token->selection && token->watch && token->ready, "a select spills the token it parked");

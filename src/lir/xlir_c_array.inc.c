@@ -216,12 +216,20 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
     }
     c_text(c,"    }\n");
 }
+/* A Task Array operation with a failure edge records its managed status on
+ * the execution and writes the failure status; otherwise it leaves. */
+static void c_task_array_failed(LirC *c, uint32_t status, uint32_t source) {
+    if (status) c_format(c, " v%" PRIu32 " = xrl_status == XRT_MANAGED_OK ? 0 : "
+        "(uint8_t)xrt_fail_managed(%s, xrl_status, UINT32_C(%" PRIu32 "));", status, c_exec(c), source);
+    else c_format(c, " if (xrl_status != XRT_MANAGED_OK) xrt_native_managed_failure(xrl_status, %u);", source);
+}
 static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
     XrLirType element, XrLirArrayOperation op, uint32_t source) {
+    uint32_t status = c_array_status(c);
     if (op == XR_LIR_ARRAY_OP_NEW) {
         c_values_ensure(c, source);
-        c_frame_home_store(c, c->homes->values[v->result].first_owner);
-        c_format(c, "xrt_native_task_array_create(%s, ",
+        c_format(c, "    { XrtManagedHeader *xrl_made = NULL; XrtManagedStatus xrl_status = "
+            "xrt_native_task_array_create_checked(%s, ",
             element == XR_LIR_TASK_STRING ? "XRT_VALUE_ARRAY_TASK_STRING" :
             element == XR_LIR_TASK_I64 ? "XRT_VALUE_ARRAY_TASK_I64" : "XRT_VALUE_ARRAY_TASK_UNIT");
         if (v->operand_count) {
@@ -232,21 +240,36 @@ static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
             }
             c_text(c, "}");
         } else c_text(c, "NULL");
-        c_format(c, ", %u, %u));\n", v->operand_count, source);
+        c_format(c, ", %u, &xrl_made);", v->operand_count);
+        c_task_array_failed(c, status, source);
+        c_text(c, "\n");
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_text(c, "xrl_made); }\n");
         if (c->status == XR_LIR_C_OK) c->array_frame_block = c->block;
     } else if (op == XR_LIR_ARRAY_OP_PUSH) {
         c_values_ensure(c, source);
-        c_text(c, "    xrt_native_task_array_push(");
+        c_text(c, "    { XrtManagedStatus xrl_status = xrt_native_task_array_push_checked(");
         c_value(c, v->operands[0]);
         c_text(c, ", ");
         c_value(c, v->operands[1]);
-        c_format(c, ", %u);\n", source);
+        c_text(c, ");");
+        c_task_array_failed(c, status, source);
+        c_text(c, " }\n");
     } else if (op == XR_LIR_ARRAY_OP_TASK_FIRST || op == XR_LIR_ARRAY_OP_TASK_ALL_I64) {
-        c_format(c, "    { XrtTaskHandle task = 0; XrtManagedStatus status = xrt_native_task_%s_checked((XrtManagedHeader *)",
+        c_format(c, "    { XrtTaskHandle task = 0; XrtManagedStatus xrl_status = xrt_native_task_%s_checked((XrtManagedHeader *)",
             op == XR_LIR_ARRAY_OP_TASK_FIRST ? "first" : "all_i64");
         c_value(c,v->operands[0]);
-        c_format(c,", %u, &task); if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %u); v%u = task; }\n",
-            source,source,v->result);
+        c_format(c,", %u, &task);", source);
+        c_task_array_failed(c, status, source);
+        c_format(c, " v%u = task; }\n", v->result);
+    } else if (op == XR_LIR_ARRAY_OP_GET && status) {
+        c_format(c, "    { XrtTaskHandle xrl_task = 0; XrtManagedStatus xrl_status = xrt_native_task_array_get_checked(");
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        c_value(c, v->operands[1]);
+        c_text(c, ", &xrl_task);");
+        c_task_array_failed(c, status, source);
+        c_format(c, " v%u = xrl_task; }\n", v->result);
     } else if (op == XR_LIR_ARRAY_OP_GET || op == XR_LIR_ARRAY_OP_LEN) {
         c_format(c, "    v%u = xrt_native_task_array_%s(", v->result,
             op == XR_LIR_ARRAY_OP_GET ? "get" : "length");

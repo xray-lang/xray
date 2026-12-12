@@ -848,6 +848,9 @@ XRAY_API XrtModuleStatus xrt_module_access(const XrtModuleState *state, uint32_t
 XRAY_API void xrt_module_require(XrtModuleStatus status, uint32_t source_id) {
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
+XRAY_API uint8_t xrt_module_status(XrtModuleStatus status, uint32_t source_id) {
+    return status == XRT_MANAGED_OK ? 0 : (uint8_t)xrt_fail_managed(xrt_exec_current(), status, source_id);
+}
 /* Section 11.6 orders initializers but cannot see every call: an earlier
  * initializer may reach a later value of its own module. */
 XRAY_API_NORET void xrt_module_uninitialized(uint32_t source_id) {

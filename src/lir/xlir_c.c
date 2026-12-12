@@ -23,6 +23,7 @@
 #include "xlir_state_projection.h"
 #include "xlir_pod.h"
 #include "shared/xnative_declaration.h"
+#include "shared/xerror_codes.h"
 #include "xlir_value_layout.h"
 #include "xlir_value_homes.h"
 #include "xlir_value_image.h"
@@ -126,6 +127,10 @@ typedef struct LirC {
     /* The failure status of the step call being emitted, whose leaves take
      * its failure edge; 0 elsewhere. */
     uint32_t leave_edge;
+    /* The failure status of the State operation being emitted, and whether
+     * it jumped to the end of the operation on a failure. */
+    uint32_t state_status;
+    bool state_jumped;
     bool host_path_pair, host_text_result, host_directory, json_host_result;
     XrLirStateLayout state_layout;
     XrtBillingOwner *value_billing;
@@ -622,22 +627,9 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
         (v->op == XR_LIR_CELL_READ && v->type == XR_LIR_STRING) ||
         (v->op == XR_LIR_CELL_WRITE && c_value_type(c, v->operands[0]) == XR_LIR_STRING_CELL);
 }
-/* A verified frontier's registering branch identifies its private capability.
- * The normal cleanup successor shares the role, but has already consumed it. */
 static uint32_t c_block_group(const LirC *c, const XrLirFunctionData *f, uint32_t b) {
-    const XrLirBlockData *block = &f->blocks[b];
-    if (!block->cleanup || !block->cleanup->frontier) return 0;
-    const XrLirInstructionView *first = &block->instructions[0].view;
-    if (first->op == XR_LIR_CALL && first->callee == block->cleanup->frontier) return 0;
-    if (first->op == XR_LIR_SCOPE_OPEN_STATUS || first->op == XR_LIR_SCOPE_DRAIN_SLEEP ||
-        first->op == XR_LIR_SCOPE_DRAIN_SUBMIT || first->op == XR_LIR_SCOPE_FINISH_OK) return 0;
-    const XrLirFunctionData *helper = &c->request->module->functions[block->cleanup->frontier - 1];
-    if (helper->cleanup_owner != c->function.id || !helper->cleanup_registration) return 0;
-    const XrLirBlockData *origin = &f->blocks[helper->cleanup_registration - 1];
-    const XrLirInstructionView *branch = &origin->instructions[origin->instruction_count - 1].view;
-    if (branch->op != XR_LIR_BR) return 0;
-    const XrLirInstructionView *begin = &f->blocks[branch->edges[0].target - 1].instructions[0].view;
-    return begin->op == XR_LIR_SCOPE_BEGIN ? begin->result : 0;
+    (void)f;
+    return xr_lir_internal_block_group(c->request->module, c->function.id, b);
 }
 
 static uint32_t c_current_group(const LirC *c) {
@@ -2623,9 +2615,11 @@ static void c_unit_step_call(LirC *c, const XrLirInstructionView *v, uint32_t si
     c_text(c, ";\n      const XrlFnEntry *xrl_target = xrl_unit.entry;\n");
     c_format(c, "      if (xrl_target->s%" PRIu32 ") { ", type);
     if (guarded) {
-        c_format(c, "xrt_native_guarded_unit_call(xrl_target->s%" PRIu32 ", xrl_unit.environment", type);
+        c_format(c, "if (xrt_native_guarded_unit_call(xrl_target->s%" PRIu32 ", xrl_unit.environment", type);
         c_guarded_unit_release(c, v, site);
-        c_text(c, "); ");
+        c_text(c, ")) {\n");
+        c_leave_pending(c, "        ");
+        c_text(c, "      } ");
     } else c_format(c, "xrl_target->s%" PRIu32 "(xrl_unit.environment); ", type);
     c_format(c, "goto xrl_ready%" PRIu32 "; }\n", c->task_pc);
     c_format(c, "      XrlFirstUnitCall xrl_call = {xrl_target->k%" PRIu32 ", xrl_unit.environment};\n"
@@ -2858,9 +2852,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_generator_op(v->op)) { c_generator_instruction(c, v); return; }
     if (v->op == XR_LIR_INVOKE && c_task_call_site(c, v)) { c_task_invoke(c, v); return; }
     if (c_task_call_site(c, v)) {
-        /* A step's call of a step with a failure edge takes it where the
-         * call would otherwise leave. */
-        if (v->op == XR_LIR_CALL && c->task_live) c->leave_edge = c_failure_status(c);
+        /* A step's call of a step, direct or through a function value, with
+         * a failure edge takes it where the call would otherwise leave. */
+        if (c->task_live) c->leave_edge = c_failure_status(c);
         bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
         uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
         if (c_direct_step_result_call(c, v)) { c_direct_step_result_call_instruction(c, v, site); return; }

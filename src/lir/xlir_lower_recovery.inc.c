@@ -148,6 +148,32 @@ static bool lower_recovery_plan(Lower *c, const uint32_t *roots, uint32_t root_c
         c->rooted[f] = handlers[f] && !c->recovered[f];
         c->recovered[f] |= handlers[f];
     }
+    /* A generator body runs at each pull of its consumer and returns its
+     * failure there, as does everything it names. */
+    queued = 0;
+    if (good && c->recovery) {
+        c->pulled = lower_alloc(c, count, 1);
+        good = c->pulled != NULL;
+    }
+    for (uint32_t f = 0; good && c->pulled && f < count; ++f) {
+        const XrXirFunction *body = &c->source->functions[f];
+        for (uint32_t i = 0; c->recovered[f] && i < body->instruction_count; ++i) {
+            const XrXirInstruction *op = &body->instructions[i];
+            if (op->op != XR_XIR_GENERATOR_NEW || op->immediate < 0 || (uint64_t)op->immediate >= count) continue;
+            uint32_t target = (uint32_t)op->immediate;
+            if (!c->pulled[target]) c->pulled[target] = 1, queue[queued++] = target;
+        }
+    }
+    for (uint32_t head = 0; good && head < queued; ++head) {
+        const XrXirFunction *body = &c->source->functions[queue[head]];
+        for (uint32_t i = 0; i < body->instruction_count; ++i) {
+            const XrXirInstruction *op = &body->instructions[i];
+            if (!xr_xir_op_references_function(op->op) || op->immediate < 0 || (uint64_t)op->immediate >= count)
+                continue;
+            uint32_t target = (uint32_t)op->immediate;
+            if (!c->pulled[target]) c->pulled[target] = 1, queue[queued++] = target;
+        }
+    }
     xr_free(seen);
     xr_free(handlers);
     xr_free(queue);

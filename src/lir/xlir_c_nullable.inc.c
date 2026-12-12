@@ -65,10 +65,18 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    /* With a failure edge an absent value records its failure and skips
+     * the payload, which exists only on the normal edge. */
+    uint32_t status = c_failure_status(c);
+    if (status) c_format(c, "    v%" PRIu32 " = 0;\n", status);
     c_text(c, "    { uint8_t xrl_tag = ");
     c_value(c, v->operands[0]);
-    c_format(c, ".tag;\n    if (!xrl_tag) { volatile uint8_t xrl_rejected = xrl_tag;\n"
-        "        if (!xrl_rejected) xrt_null_unwrap(UINT32_C(%" PRIu32 "));\n    }\n", source);
+    if (status)
+        c_format(c, ".tag;\n    if (!xrl_tag) { v%" PRIu32 " = (uint8_t)xrt_fail_null_unwrap(xrt_exec_current(), UINT32_C(%"
+            PRIu32 ")); goto xrl_unwrap_failed%" PRIu32 "; }\n", status, source, status);
+    else
+        c_format(c, ".tag;\n    if (!xrl_tag) { volatile uint8_t xrl_rejected = xrl_tag;\n"
+            "        if (!xrl_rejected) xrt_null_unwrap(UINT32_C(%" PRIu32 "));\n    }\n", source);
     if (v->type != XR_LIR_UNIT) {
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
         if (home && home->value_home) {
@@ -79,6 +87,7 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
             c_format(c, ".payload, (unsigned char *)xrl_payload + %zu", home->offset);
             c_value_copy_close(c, source);
             c_text(c, "    }\n");
+            if (status) c_format(c, "xrl_unwrap_failed%" PRIu32 ": ;\n", status);
             return;
         }
         bool owned = home && home->owner_count;
@@ -88,4 +97,5 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
         if (owned) c_values_replace_end(c, source); else c_text(c, ";\n");
     }
     c_text(c, "    }\n");
+    if (status) c_format(c, "xrl_unwrap_failed%" PRIu32 ": ;\n", status);
 }

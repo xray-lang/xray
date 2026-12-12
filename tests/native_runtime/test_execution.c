@@ -523,7 +523,8 @@ static void once_gate_actor_drop(void *data) {
 static XrtTaskStep once_gate_actor_resume(void *data, XrtTaskResult input) {
     OnceGateActor *actor = data;
     ++actor->resumes;
-    xrt_native_once_gate_finish(&actor->wait, input, 1);
+    /* A cancelled wait ends without the token; the step leaves with it. */
+    if (xrt_native_once_gate_finish(&actor->wait, input, 1)) return (XrtTaskStep){.failed=true};
     CHECK(!actor->first && xrt_native_atomic_bool_load(actor->race->gate, XR_ORDER_ACQUIRE, 1));
     xrt_native_atomic_bool_store(actor->race->gate, false, XR_ORDER_RELEASE, 1);
     return (XrtTaskStep){.result.value=81};

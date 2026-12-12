@@ -148,11 +148,14 @@ static bool native_values_accepts_work(const XrtValueRoot *owner) {
         (!owner->managed || (!owner->managed->retired && !owner->managed->metadata.handle &&
             !owner->managed->spilled));
 }
-/* A root keeps a host metadata handle only after closing it failed; it then
+/* A retired root keeps host handles only after closing one failed; it then
  * refuses new work until it drains. Any other refusal is a runtime bug. */
 static XrtManagedStatus native_values_admit(const XrtValueRoot *owner) {
     if (native_values_accepts_work(owner)) return XRT_MANAGED_OK;
-    XRT_PROVEN(owner->managed && (owner->managed->metadata.handle || owner->managed->spilled),
+    XRT_PROVEN(owner->managed && (owner->managed->metadata.handle || owner->managed->spilled ||
+        owner->managed->pending_path_mutations || owner->managed->pending_system_queries ||
+        owner->managed->environment_snapshots || owner->managed->directories.first ||
+        owner->managed->pipes.first || owner->managed->pipes.retained_transfers),
         "a root refuses work only while it holds a host handle");
     return XRT_MANAGED_CLOSED;
 }
@@ -1901,7 +1904,7 @@ static void native_unit_call(void *data) {
     call->entry(call->environment);
 }
 
-XRAY_API void xrt_native_guarded_unit_call(void (*entry)(uintptr_t), uintptr_t environment,
+XRAY_API bool xrt_native_guarded_unit_call(void (*entry)(uintptr_t), uintptr_t environment,
     const XrtNativeClassField *release, uint32_t nested, uint32_t source) {
     XR_CHECK(entry && release, "the verified callback and release descriptor are present");
     const XrtBoundClass binding = native_class_bound(release->image, release->type, source);
@@ -1910,12 +1913,13 @@ XRAY_API void xrt_native_guarded_unit_call(void (*entry)(uintptr_t), uintptr_t e
     XrtExecutionFailure failure = {0};
     bool completed = xrt_execution_task_guard(native_unit_call, &call, &failure);
     xrt_execution_finish_frames(caller, completed);
-    if (completed) return;
+    if (completed) return false;
     bool previous_mask = xrt_native_task_mask_cleanup();
     XR_CHECK(xrt_class_atomic_bool_release_clear(release->instance, binding.plan, nested, release->field, source) ==
         XRT_MANAGED_OK, "verified cleanup borrows its live immutable Atomic field");
     xrt_native_task_restore_cleanup_mask(previous_mask);
-    xrt_execution_rethrow_take(&failure);
+    (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
+    return true;
 }
 
 static XrtManagedHeader *native_guarded_release_cell(const XrtNativeClassField *release,

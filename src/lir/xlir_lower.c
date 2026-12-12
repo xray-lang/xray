@@ -121,6 +121,10 @@ typedef struct Lower {
      * every handler still ends the program where it happens. */
     bool recovery;
     uint8_t *recovered; /* per source function: a handler can be active in it */
+    /* Per source function: a generator body, or what one calls, that a
+     * consumer a handler can be active in pulls. It returns its failure to
+     * the pull, so it is checked code instead of code outside every boundary. */
+    uint8_t *pulled;
     /* Per source function: it has handlers of its own and is entered only
      * outside every recovery boundary. */
     uint8_t *rooted;
@@ -197,6 +201,13 @@ typedef struct LowerArrayCells {
     uint8_t *use, *define, *live;
     uint32_t count;
 } LowerArrayCells;
+/* A failure edge of a function with physical Cells enters PAD, which drops
+ * the Cells the point owns and continues to LANDING. The point is the last
+ * operation before its FAIL_STATUS in POINT, a piece of source block BLOCK. */
+typedef struct LowerCellPad {
+    XrLirBlock pad, landing, point;
+    uint32_t block, parameters;
+} LowerCellPad;
 typedef struct LowerLexicalTemporary {
     uint32_t statement, scope;
 } LowerLexicalTemporary;
@@ -250,6 +261,10 @@ typedef struct LowerFunction {
     /* Per source block of a recovered function: the LIR blocks its body
      * added, from the first id to the end, beside its own entry block. */
     uint32_t *body_blocks;
+    LowerCellPad *cell_pads;
+    uint32_t cell_pad_count, cell_pad_capacity;
+    uint32_t cell_scan; /* values already checked for a physical Cell */
+    bool cells_seen;
     bool consuming; /* the body is the twin that adopts its consumed formals */
     bool managed_append; /* borrows formal zero and returns the private managed status */
     XrLirBlock *blocks, *exits;
@@ -2103,6 +2118,10 @@ static bool lower_unused_scope_reference(Lower *c, const XrXirFunction *body, ui
 #include "xlir_lower_catch.inc.c"
 static XrNativeHostShape lower_host_abi(const Lower *, uint32_t, uint32_t fields[2]);
 static XrLirPredicate lower_predicate(const XrXirInstruction *op);
+#define LOWER_FAIL_NO_OUTER UINT32_MAX
+static bool lower_fail_shapes(LowerFunction *, XrLirBlock, const XrLirValue *, uint32_t, uint32_t);
+static bool lower_fail_landing_from(LowerFunction *, uint32_t, XrLirBlock, const XrLirType *, const XrLirValue *,
+    uint32_t, uint32_t, uint32_t);
 #include "xlir_cleanup_lower.inc.c"
 #include "xlir_lower_recovery.inc.c"
 #include "xlir_lower_fail.inc.c"
@@ -4007,6 +4026,7 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->task_predecessors);
     xr_free(f->task_regions);
     xr_free(f->body_blocks);
+    xr_free(f->cell_pads);
     xr_free(f->array_cells.owners);
     xr_free(f->array_cells.indices);
     xr_free(f->array_cells.use);
@@ -6465,7 +6485,7 @@ static bool lower_frame_cells(LowerFunction *f) {
         if (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_STRING_CELL)
             f->frame_cells[f->frame_cell_count++] = (XrLirValue){f->owner->module, f->function.id, v->result};
     }
-    return lower_array_cells_inventory(f);
+    return lower_array_cells_inventory(f) && lower_fail_cell_pads(f);
 }
 static bool lower_invoke_forward(LowerFunction *f, uint32_t from, uint32_t target, XrLirValue produced,
     XrLirEdge *edge) {
@@ -7140,7 +7160,9 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         LowerGuardOwners owners = {0}; /* Verification permits only scalar values before the guard. */
         if (!lower_guard_split(f, b, &poll, XR_LIR_TASK_RAISE_CANCEL, &owners, false)) return false;
     }
-    if (lower_cleanup_discard_await(c, f->source, block->frontier, term, f->scope_reference_uses))
+    /* In a recovered function an await's failure landing runs the cleanup. */
+    if (!lower_task_recovered(f) &&
+        lower_cleanup_discard_await(c, f->source, block->frontier, term, f->scope_reference_uses))
         return lower_guarded_discard_await(f,b,term,false);
     if (!lower_task_recovered(f) && lower_cleanup_value_await(c, f->source, block->frontier, term))
         return lower_guarded_discard_await(f,b,term,true);
@@ -8518,7 +8540,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     for (uint32_t f = 0; good && c.recovery && f < source->function_count; ++f) {
         XrLirFunction bodies[3] = {c.functions[f], c.consuming ? c.consuming[f] : (XrLirFunction){0},
             c.checked_append_targets ? c.checked_append_targets[f] : (XrLirFunction){0}};
-        for (uint32_t k = 0; c.recovered[f] && k < 3; ++k)
+        for (uint32_t k = 0; (c.recovered[f] || (c.pulled && c.pulled[f])) && k < 3; ++k)
             if (bodies[k].id) c.module->functions[bodies[k].id - 1].fast = false;
     }
     if (good) good = lower_recovery_mark(&c);
@@ -8576,6 +8598,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     }
     xr_free(c.active);
     xr_free(c.recovered);
+    xr_free(c.pulled);
     xr_free(c.rooted);
     xr_free(c.cleanup_landed);
     xr_free(c.fast_twins);

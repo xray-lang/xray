@@ -1596,6 +1596,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
      * that edge. */
     if (xr_lir_await_landed(v)) edges += 1;
     if (v->op == XR_LIR_PANIC_ERROR && v->edge_count == 1) edges = 1;
+    if ((v->op == XR_LIR_SCOPE_RAISE_DRAINED || v->op == XR_LIR_SCOPE_RAISE_OPEN) && v->edge_count == 1) edges = 1;
     if (v->op == XR_LIR_SCOPE_JOIN) {
         XrLirType error = v->operand_count == 1 ? xr_lir_internal_scope_error(m, f, v->operands[0]) : UINT32_MAX;
         edges = error == UINT32_MAX ? UINT32_MAX : 1 + (error != 0) + xr_lir_await_landed(v);
@@ -1694,9 +1695,16 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         }
         if (v->bits>UINT32_MAX || !xr_lir_error_literal_matches(m,error,(uint32_t)v->bits)) goto invalid;
         if (v->op==XR_LIR_PANIC_ERROR) {
-            /* A landed assertion copies its error for the report; the error
-             * owns nothing its landing would have to release. */
-            if (!v->source.path || (v->edge_count && xr_lir_block_owner_type(m, error))) goto invalid;
+            /* A landed assertion copies its error for the report; an error
+             * that owns a value rides its failure edge, whose landing
+             * releases it. */
+            if (!v->source.path) goto invalid;
+            if (v->edge_count && xr_lir_block_owner_type(m, error)) {
+                const XrLirEdgeView *edge = &v->edges[0];
+                bool carried = false;
+                for (uint32_t a = 0; a < edge->argument_count; ++a) carried |= edge->arguments[a] == v->operands[0];
+                if (!carried) goto invalid;
+            }
         } else {
             XrLirSource where=v->source;
             if ((function != m->startup_entry && !f->test_error_boundary) || where.path || where.path_length ||
@@ -2795,10 +2803,12 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                         error = "incoming task groups disagree at join";
                     incoming_groups[edge->target - 1] = group;
                 }
-                /* A spawn that fails leaves no owner on its failure edge. */
+                /* An operation that fails, a spawn or a Task Array read, leaves
+                 * no owner on its failure edge. */
                 const XrLirInstructionView *spawn = v->op == XR_LIR_FAIL_BR && e && i >= 2 ?
                     &block->instructions[i - 2].view : NULL;
-                uint32_t failed = spawn && spawn->op == XR_LIR_GO && bits ? bits[spawn->result - 1] : UINT32_MAX;
+                uint32_t failed = spawn && spawn->result && xr_lir_task_handle(f->values[spawn->result - 1].type) &&
+                    !xr_lir_internal_task_borrowed(&f->values[spawn->result - 1]) ? bits[spawn->result - 1] : UINT32_MAX;
                 uint8_t failed_mask = failed == UINT32_MAX ? 0 : (uint8_t)(1u << (failed % 8));
                 bool held = failed_mask && (live[failed / 8] & failed_mask);
                 if (held) live[failed / 8] &= (uint8_t)~failed_mask;

@@ -78,7 +78,7 @@
     },
     "stdout": "scoped member\nfalse\n445\ncallback-17-\u754c\nfalse\nfalse\n1\nfalse\ntrue\n29\nfalse\n",
     "stderr": "",
-    "native_lowering_error": ":22:13: suspending callable requires scalar captures and parameters"
+    "native_lowering_error": ":19:5: suspending callable requires scalar captures and parameters"
   },
   "sys_once_contends": {
     "exit": 0,

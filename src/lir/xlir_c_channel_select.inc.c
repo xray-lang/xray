@@ -37,15 +37,20 @@ static void c_channel_select_instruction(LirC *c, const XrLirInstructionView *v,
         }
         c_text(c, "};\n");
     }
-    c_format(c, "      answer = xrt_native_channel_i64_select_%s(arms, %" PRIu32 ", %s, ",
-        heap_arms ? "begin_owned" : "begin", arms,
+    /* A select with a failure edge reads its failure from the status. */
+    c->leave_edge = c_failure_status(c);
+    bool status = c->leave_edge != 0;
+    c_format(c, "      answer = xrt_native_channel_i64_select_%s%s(arms, %" PRIu32 ", %s, ",
+        heap_arms ? "begin_owned" : "begin", status ? "_status" : "", arms,
         v->bits == XR_LIR_SELECT_AFTER ? "XRT_SELECT_I64_AFTER" :
         v->bits == XR_LIR_SELECT_DEFAULT ? "XRT_SELECT_I64_DEFAULT" : "XRT_SELECT_I64_WAIT");
     if (v->bits == XR_LIR_SELECT_AFTER) c_value(c, v->operands[arms]);
     else c_text(c, "0");
-    c_format(c, ", &pending, %" PRIu32 ");\n      if (!pending.ready) goto xrl_select_ready%" PRIu32 ";\n"
+    c_format(c, ", &pending, %" PRIu32 ");\n", site);
+    if (status) c_status_leave(c, "      ");
+    c_format(c, "      if (!pending.ready) goto xrl_select_ready%" PRIu32 ";\n"
         "      if (!frame) frame = xrt_native_channel_i64_select_spill(sizeof(*frame), &pending, %" PRIu32 ");\n"
-        "      frame->selection = pending;\nxrl_select_park%" PRIu32 ": ;\n", site, c->task_pc, site, c->task_pc);
+        "      frame->selection = pending;\nxrl_select_park%" PRIu32 ": ;\n", c->task_pc, site, c->task_pc);
     if (managed) c_task_save_frame(c, site);
     else c_task_save(c, site);
     c_format(c, "      return (XrtTaskStep){.wait_for=frame->selection.ready, .resume=%s%" PRIu32

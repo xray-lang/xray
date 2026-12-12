@@ -122,10 +122,8 @@ static XrtStatus sleep_finish(XrtExec *exec, XrtSleepWait *token, uint32_t sourc
     return XRT_STATUS_OK;
 }
 
-XRAY_API void xrt_native_sleep_finish(XrtSleepWait *token, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    (void)sleep_finish(exec, token, source);
-    xrt_exec_bridge(exec);
+XRAY_API bool xrt_native_sleep_finish(XrtSleepWait *token, uint32_t source) {
+    return sleep_finish(xrt_exec_current(), token, source) != XRT_STATUS_OK;
 }
 
 /* A running task parks on its own registration: nothing here takes the
@@ -206,27 +204,22 @@ static XrtStatus sleep_begin(XrtExec *exec, int64_t ms, XrtSleepWait *empty, uin
     return outcome;
 }
 
-static void sleep_begin_entry(int64_t ms, XrtSleepWait *empty, uint32_t source, bool direct) {
-    XrtExec *exec = xrt_exec_current();
-    (void)sleep_begin(exec, ms, empty, source, direct);
-    xrt_exec_bridge(exec);
+XRAY_API bool xrt_native_sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t source) {
+    return sleep_begin(xrt_exec_current(), ms, empty, source, false) != XRT_STATUS_OK;
 }
 
-XRAY_API void xrt_native_sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t source) {
-    sleep_begin_entry(ms, empty, source, false);
-}
-
-XRAY_API void xrt_native_sleep_park_begin(int64_t ms, XrtSleepWait *empty, uint32_t source) {
-    sleep_begin_entry(ms, empty, source, true);
+XRAY_API bool xrt_native_sleep_park_begin(int64_t ms, XrtSleepWait *empty, uint32_t source) {
+    return sleep_begin(xrt_exec_current(), ms, empty, source, true) != XRT_STATUS_OK;
 }
 static void yield_begin(XrtSleepWait *empty, uint32_t source) {
     (void)source;
     XRT_PROVEN(empty && !empty->operation && !empty->ready, "a yield begins on an empty token");
     empty->ready = XRT_TASK_YIELD;
 }
-XRAY_API void xrt_native_yield_begin(XrtSleepWait *empty, uint32_t source) {
-    xrt_native_task_checkpoint(source);
+XRAY_API bool xrt_native_yield_begin(XrtSleepWait *empty, uint32_t source) {
+    if (xrt_native_task_checkpoint_status(source)) return true;
     yield_begin(empty, source);
+    return false;
 }
 
 XRAY_API void *xrt_native_sleep_spill(size_t size, XrtSleepWait *token, uint32_t source) {
@@ -259,11 +252,11 @@ static void run_guarded_sleep(void *context) {
     } else if (call->resume) {
         /* A failed dependency stays pending for the guard to take. */
         if (xrt_native_task_result_status(call->dependency,call->source)) return;
-        xrt_native_sleep_finish(call->wait,call->source);
+        (void)xrt_native_sleep_finish(call->wait,call->source);
     } else {
         if (!call->masked && xrt_native_task_checkpoint_status(call->source)) return;
         if (call->yield) yield_begin(call->wait, call->source);
-        else sleep_begin_entry(call->milliseconds, call->wait, call->source, call->direct);
+        else (void)sleep_begin(xrt_exec_current(), call->milliseconds, call->wait, call->source, call->direct);
     }
 }
 

@@ -305,13 +305,21 @@ XRAY_API void xrt_native_task_array_push(XrtPlace binding, XrtTaskHandle item, u
     XrtManagedStatus status=xrt_native_task_array_push_checked(binding,item);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
-XRAY_API XrtTaskHandle xrt_native_task_array_get(const XrtManagedHeader *owner, int64_t index, uint32_t source) {
+XRAY_API XrtManagedStatus xrt_native_task_array_get_checked(const XrtManagedHeader *owner, int64_t index,
+    XrtTaskHandle *empty) {
+    XRT_PROVEN(empty && !*empty, "a task Array read fills an empty output");
     XrtScheduler *s=xrt_execution_tasks();
     const XrtArrayBacking *array=task_array_backing(s,owner);
     XRT_PROVEN(array, "a task Array read names a task Array of this execution");
-    if (index<0 || (uint64_t)index>=array->length) xrt_native_managed_failure(XRT_MANAGED_BOUNDS,source);
+    if (index<0 || (uint64_t)index>=array->length) return XRT_MANAGED_BOUNDS;
     XrtTaskHandle id=task_array_row(array,(size_t)index);
     XrtManagedStatus status=xrt_sched_retain(s,id);
+    if (status==XRT_MANAGED_OK) *empty=id;
+    return status;
+}
+XRAY_API XrtTaskHandle xrt_native_task_array_get(const XrtManagedHeader *owner, int64_t index, uint32_t source) {
+    XrtTaskHandle id=0;
+    XrtManagedStatus status=xrt_native_task_array_get_checked(owner,index,&id);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
     return id;
 }

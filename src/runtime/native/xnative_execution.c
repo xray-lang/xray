@@ -365,6 +365,9 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
         landing_receive(&step);
         landing_restore(step.tasks,depth);
     }
+    /* A resumed frame that leaves the try body it was suspended in sets the
+     * task's count, which outlives this run. */
+    else step.previous->exec.recovery = step.exec.recovery;
     bind_execution(step.previous);
     if (mask) *mask = previous_mask;
     if (values) (void)xrt_value_root_bind(previous_values);

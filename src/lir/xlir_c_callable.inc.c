@@ -714,13 +714,17 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         else c_text(c, "0");
         c_text(c,", NULL};\n");
     } else if (v->op == XR_LIR_GUARDED_UNIT_CALL) {
-        c_text(c, "    xrt_native_guarded_unit_call(((const XrlFnEntry *)");
+        /* A failure leaves on the call's failure edge, if it has one. */
+        c->leave_edge = c_failure_status(c);
+        c_text(c, "    if (xrt_native_guarded_unit_call(((const XrlFnEntry *)");
         c_value(c, v->operands[0]);
         c_format(c, ".entry)->s%" PRIu32 ", ", c_value_type(c, v->operands[0]));
         c_value(c, v->operands[0]);
         c_text(c, ".environment");
         c_guarded_unit_release(c, v, source);
-        c_text(c, ");\n");
+        c_text(c, ")) {\n");
+        c_leave_pending(c, "        ");
+        c_text(c, "    }\n");
     } else if (v->op == XR_LIR_CALL_INDIRECT) {
         bool owned = v->result && c_values_owned_type(c,v->type);
         if (owned) c_values_ensure(c,source);

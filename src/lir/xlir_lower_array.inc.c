@@ -313,7 +313,9 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
         : xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[result]));
     if (good && mutation && (cell != UINT32_MAX || state.id)) {
         XrLirValue updated = {0};
-        good = lower_array_read(f, b, args[0], &updated);
+        /* The update fails before the binding reads it back; its failure
+         * edge's pad drops the temporary Cell. */
+        good = lower_fail_runtime(f, b) && lower_array_read(f, b, args[0], &updated);
         if (good && state.id) {
             XrLirValue write_args[] = {state, updated};
             XrLirInstruction write = {.op = XR_LIR_STATE_WRITE, .type = XR_LIR_UNIT,

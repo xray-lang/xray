@@ -20,6 +20,7 @@
 #include "xlir_rebuild_internal.h"
 #include "xlir_internal.h"
 #include "base/xmalloc.h"
+#include <string.h>
 
 typedef struct {
     uint8_t *fuse;  // one-based blocks whose FAIL_BR is replaced by its normal successor
@@ -78,6 +79,31 @@ static XrLirStatus prune_scan(Prune *c, const XrLirModule *input, XrLirFunction 
         if (next == landing || next == b || entries[next] != 1 || entries[landing] != 1) continue;
         c->fuse[b] = c->drop[next] = c->drop[landing] = 1;
         ++*fused;
+    }
+    /* A landing can lead to blocks nothing else reaches; they go with it. A
+     * fused block continues with its normal successor's code. */
+    if (*fused) {
+        uint8_t *reached = (uint8_t *)entries;
+        memset(reached, 0, count);
+        uint32_t *stack = entries + count, depth = 0;
+        stack[depth++] = view.entry;
+        reached[view.entry] = 1;
+        while (depth) {
+            uint32_t b = stack[--depth];
+            XrLirBlock block = {input, function.id, b};
+            XrLirBlockView body;
+            xr_lir_block_view(input, block, &body);
+            XrLirInstructionView term = prune_view(input, block, body.instruction_count - 1);
+            uint32_t edges = c->fuse[b] ? 1u : term.edge_count;
+            for (uint32_t e = 0; e < edges; ++e) {
+                uint32_t target = term.edges[e].target;
+                if (reached[target]) continue;
+                reached[target] = 1;
+                stack[depth++] = target;
+            }
+        }
+        for (uint32_t b = 1; b <= view.block_count; ++b)
+            if (!reached[b]) c->drop[b] = 1;
     }
     xr_free(entries);
     return XR_LIR_OK;

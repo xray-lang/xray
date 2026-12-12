@@ -2728,8 +2728,14 @@ static void root_body(void *context) {
         if (status!=XRT_MANAGED_OK) { root_fail(r,status); return; }
         r->dispatch.driving=true;
         s->root_cancel_mask=step.cancel_masked;
+        /* The root's code resumes in the loop's context with the count it
+         * holds, which an adopted continuation may have changed, and gives
+         * back the count it leaves with. */
+        XrtExec *exec=xrt_exec_current();
+        exec->recovery=r->exec->recovery;
         XrtTaskStep next=step.resume(step.frame,ready);
         if (root_step_failed()) return;
+        r->exec->recovery=exec->recovery;
         if (next.result.failure) {
             /* The continuation propagates the dependency's borrowed failure;
              * own it before the dependency is released. */

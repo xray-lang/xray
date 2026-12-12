@@ -102,9 +102,10 @@ typedef struct XrtNativeClassField {
     uint32_t type, field;
 } XrtNativeClassField;
 /* The verified synchronous entry borrows its environment. If it fails, the
- * registered immutable Atomic field is cleared before the original failure
- * leaves the caller. The normal exit runs its ordinary lexical cleanup. */
-XRAY_API void xrt_native_guarded_unit_call(void (*entry)(uintptr_t), uintptr_t environment,
+ * registered immutable Atomic field is cleared and the call returns true
+ * with the original failure pending. The normal exit runs its ordinary
+ * lexical cleanup. */
+XRAY_API bool xrt_native_guarded_unit_call(void (*entry)(uintptr_t), uintptr_t environment,
     const XrtNativeClassField *release, uint32_t nested, uint32_t source_id);
 XRAY_API int64_t xrt_native_class_atomic_i64_rmw(const XrtNativeClassField *,
     int64_t operand, bool subtract, uint32_t order, uint32_t source);

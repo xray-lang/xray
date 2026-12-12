@@ -138,6 +138,9 @@ XRAY_API XrtModuleStatus xrt_module_reference_access(const XrtModuleRef *, XrtMo
  * failure, cancellation or longjmp. */
 XRAY_API void xrt_module_state_clear(XrtModuleState *);
 XRAY_API void xrt_module_require(XrtModuleStatus, uint32_t source_id);
+/* The status form of xrt_module_require: zero for success; otherwise records
+ * the failure on the running execution and returns its status. */
+XRAY_API uint8_t xrt_module_status(XrtModuleStatus, uint32_t source_id);
 #ifdef __cplusplus
 [[noreturn]] XRAY_API void xrt_module_uninitialized(uint32_t source_id);
 #else

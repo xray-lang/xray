@@ -487,7 +487,17 @@ XR_RBC_CASE(SCOPE_JOIN_ERROR) {
     XrtExecutionFailure failure = {0};
     bool typed = xr_rbc_word_op(instruction) == XR_RBC_SCOPE_JOIN_ERROR;
     uint64_t error = 0;
-    if (!rbc_scope_poll_error(stack, (XrtTaskResult){0}, XR_RBC_SOURCE(), &failure, typed ? &error : NULL)) {
+    /* A send in the body landed here with its failure pending: the scope
+     * leaves with it as the body's, which cancels the members. */
+    XrtExecutionFailure body_failure = {0};
+    XrtTaskResult body = {0};
+    if (!stack->group->join && xrt_exec_current()->status != XRT_STATUS_OK) {
+        xrt_exec_take(xrt_exec_current(), &body_failure);
+        body = xrt_task_failure_result(&body_failure);
+    }
+    bool joined = rbc_scope_poll_error(stack, body, XR_RBC_SOURCE(), &failure, typed ? &error : NULL);
+    xrt_execution_failure_drop(&body_failure);
+    if (!joined) {
         if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         frame->pc = pc - 1;
         return XR_RBC_OK;
@@ -706,13 +716,15 @@ XR_RBC_CASE(TASK_AWAIT_RAISE_BORROWED) {
 XR_RBC_CASE(SLEEP) {
     uint32_t source = XR_RBC_SOURCE();
     if (rbc_cancel_point(module, stack, source)) return rbc_failure_pending;
-    if (stack->sleep.ready) xrt_native_sleep_finish(&stack->sleep, source);
-    else {
-        if (XR_RBC_B()) xrt_native_yield_begin(&stack->sleep, source);
-        else {
+    if (stack->sleep.ready) {
+        if (xrt_native_sleep_finish(&stack->sleep, source)) return rbc_failure_pending;
+    } else {
+        if (XR_RBC_B()) {
+            if (xrt_native_yield_begin(&stack->sleep, source)) return rbc_failure_pending;
+        } else {
             int64_t milliseconds;
             memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_A()), sizeof(milliseconds));
-            xrt_native_sleep_park_begin(milliseconds, &stack->sleep, source);
+            if (xrt_native_sleep_park_begin(milliseconds, &stack->sleep, source)) return rbc_failure_pending;
         }
         if (stack->sleep.ready) {
             stack->scheduler = xrt_execution_tasks();
@@ -864,7 +876,12 @@ XR_RBC_CASE(TASK_RELEASE) {
     if (rbc_task_failed(xrt_sched_release(stack->scheduler, xr_rbc_task(XR_RBC_REG(XR_RBC_A()))), XR_RBC_SOURCE()))
         return rbc_failure_pending;
     XR_RBC_REG(XR_RBC_A()) = 0;
-    if (rbc_task_unobserved(stack->scheduler)) return rbc_failure_pending;
+    /* A release is not a failure point: the failure the root takes over here
+     * leaves the frame instead of landing at an earlier point's landing. */
+    if (rbc_task_unobserved(stack->scheduler)) {
+        frame->landing = 0;
+        return rbc_failure_pending;
+    }
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_UNWIND_RELEASE) {

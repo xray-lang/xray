@@ -134,7 +134,9 @@ static XrLirOwnershipFactKind lir_plan_transfer(const XrLirModule *m, const XrLi
     if (v->operand_count && xr_lir_cell_value_type(m,f->values[v->operands[0] - 1].type,NULL)) return 0;
     if (v->op == XR_LIR_RET && v->operand_count && xr_lir_block_owner_type(m,f->result))
         return XR_LIR_OWNERSHIP_RETURN_TRANSFER;
-    if ((v->op == XR_LIR_RETURN_ERROR || v->op == XR_LIR_PANIC_ERROR || v->op == XR_LIR_UNCAUGHT_ERROR) &&
+    /* A landed assertion's failure edge carries its error to the landing. */
+    if ((v->op == XR_LIR_RETURN_ERROR || (v->op == XR_LIR_PANIC_ERROR && !v->edge_count) ||
+            v->op == XR_LIR_UNCAUGHT_ERROR) &&
         v->operand_count && xr_lir_block_owner_type(m, f->values[v->operands[0] - 1].type))
         return XR_LIR_OWNERSHIP_ERROR_TRANSFER;
     if (xr_lir_string_role(m,v) == XR_LIR_STRING_OP_APPEND_OWNED) return XR_LIR_OWNERSHIP_APPEND_TRANSFER;

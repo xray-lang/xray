@@ -174,6 +174,12 @@ typedef struct {
      * dispatch block its error edge enters, which reads the status first;
      * SIZE_MAX when none waits. */
     size_t *dispatch_marks;
+    /* In a recovered function: per task group value, where its join starts,
+     * or SIZE_MAX; and the RECOVERY_MARK words of the sends in its body that
+     * land there, with the group in place of a block. */
+    size_t *scope_joins;
+    RbcLirPatch *scope_sends;
+    size_t scope_send_count, scope_send_capacity;
     uint32_t *slots, *spill_home, *edge_spill;
     /* Values that exist only on a failure edge, which the interpreter never
      * takes: a failure status and everything in a failure landing. */
@@ -1827,9 +1833,14 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_SCOPE_OPEN_STATUS, c->slots[i->operands[0]], result, 0, 0);
     case XR_LIR_SCOPE_SUBMIT_FAILED:
         return rbc_lir_emit(c, XR_RBC_SCOPE_SUBMIT_FAILED, c->slots[i->operands[0]], result, 0, 0);
+    /* A landed scope failure is marked as a failure point; it resumes at the
+     * landing that reads the status. */
     case XR_LIR_SCOPE_RAISE_OPEN:
-        return rbc_lir_emit(c, XR_RBC_SCOPE_RAISE_OPEN, c->slots[i->operands[0]], c->slots[i->operands[1]], 0, 0);
+        return rbc_lir_await_mark(c, i) &&
+            rbc_lir_emit(c, XR_RBC_SCOPE_RAISE_OPEN, c->slots[i->operands[0]], c->slots[i->operands[1]], 0, 0) &&
+            rbc_lir_await_landing(c, i);
     case XR_LIR_SCOPE_JOIN:
+        if (c->scope_joins) c->scope_joins[i->operands[0]] = c->code_count;
         if (i->edge_count - xr_lir_await_landed(i) == 2) return rbc_lir_scope_error_join(c, i);
         return rbc_lir_await_mark(c, i) && rbc_lir_emit(c, XR_RBC_SCOPE_JOIN, c->slots[i->operands[0]], 0, 0, 0) &&
             rbc_lir_edge(c, i->edges[0], 1) && rbc_lir_await_landing(c, i);
@@ -1842,7 +1853,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     case XR_LIR_SCOPE_FINISH_OK:
         return rbc_lir_emit(c, XR_RBC_SCOPE_FINISH_OK, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_SCOPE_RAISE_DRAINED:
-        return rbc_lir_emit(c, XR_RBC_SCOPE_RAISE_DRAINED, c->slots[i->operands[0]], 0, 0, 0);
+        return rbc_lir_await_mark(c, i) && rbc_lir_emit(c, XR_RBC_SCOPE_RAISE_DRAINED, c->slots[i->operands[0]], 0, 0, 0) &&
+            rbc_lir_await_landing(c, i);
     case XR_LIR_SCOPED_GO: {
         XrLirInstructionView spawn = *i;
         spawn.op = XR_LIR_GO;
@@ -2578,6 +2590,29 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
                         return false;
                 }
             }
+            /* A send in a task scope's body leaves its failure to the scope:
+             * it lands at the join, which takes the failure as the body's. */
+            uint32_t group = c->view.recovered && i.op == XR_LIR_CHANNEL_SEND ?
+                xr_lir_internal_block_group(c->input, c->function.id, block.id - 1) : 0;
+            if (group) {
+                if (c->recovery_mark != SIZE_MAX)
+                    return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "task scope send inside a marked failure point");
+                if (!c->scope_joins) {
+                    c->scope_joins = xr_malloc(((size_t)c->view.value_count + 1) * sizeof(*c->scope_joins));
+                    if (!c->scope_joins) return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "scope join table");
+                    for (size_t v = 0; v <= c->view.value_count; ++v) c->scope_joins[v] = SIZE_MAX;
+                }
+                if (c->scope_send_count == c->scope_send_capacity) {
+                    size_t capacity = c->scope_send_capacity ? c->scope_send_capacity * 2 : 4;
+                    RbcLirPatch *grown = xr_realloc(c->scope_sends, capacity * sizeof(*grown));
+                    if (!grown) return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "scope send table");
+                    c->scope_sends = grown;
+                    c->scope_send_capacity = capacity;
+                }
+                c->scope_sends[c->scope_send_count++] = (RbcLirPatch){c->code_count + 1, group};
+                if (!rbc_lir_emit(c, XR_RBC_RECOVERY_MARK, 0, 0, 0, 0) || !rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0))
+                    return false;
+            }
             if (!rbc_lir_memo_open(c, block, n, &bv, &i, &close) ||
                 (cleanup && !rbc_lir_emit(c, XR_RBC_TASK_MASK_CLEANUP, 0, 0, 0, 0)) ||
                 !rbc_lir_spilled_instruction(c, &i) ||
@@ -2589,6 +2624,13 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         RbcLirPatch patch = c->patches[i];
         if (!xr_rbc_jump(&c->code[patch.pc], patch.pc, c->blocks[patch.block], c->code_count))
             return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "branch exceeds jump encoding");
+    }
+    for (size_t i = 0; i < c->scope_send_count; ++i) {
+        RbcLirPatch send = c->scope_sends[i];
+        if (c->scope_joins[send.block] == SIZE_MAX)
+            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "task scope send without its join");
+        if (!xr_rbc_jump(&c->code[send.pc], send.pc, c->scope_joins[send.block], c->code_count))
+            return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "failure point exceeds jump encoding");
     }
     /* A failure point's mark addresses its FAIL_STATUS directly. */
     if ((!c->invoke_edges && !c->view.recovered && (!rbc_lir_thread_jumps(c) || !rbc_lir_compact_jumps(c))) ||
@@ -3037,6 +3079,8 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
         source_id = c.source_id;
         xr_free(c.blocks);
         xr_free(c.dispatch_marks);
+        xr_free(c.scope_joins);
+        xr_free(c.scope_sends);
         xr_free(c.patches);
         rbc_lir_output_free(&c.output);
         xr_free(c.slots);xr_free(c.spill_home);xr_free(c.edge_spill);xr_free(c.failure_only);

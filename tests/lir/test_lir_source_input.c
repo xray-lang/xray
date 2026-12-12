@@ -523,7 +523,8 @@ static void builtin_loader_identity(void) {
     const XrXirModule *checked=xr_xir_compile_artifact_module(source.checked);
     const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(source.snapshot);
     const uint32_t expected[] = {
-        XR_CORE_BUILTIN_ASSERT, XR_CORE_BUILTIN_ASSERT_EQUAL, XR_CORE_BUILTIN_ASSERT_THROWS
+        XR_CORE_BUILTIN_ASSERT, XR_CORE_BUILTIN_ASSERT_EQUAL, XR_CORE_BUILTIN_ASSERT_THROWS,
+        XR_CORE_BUILTIN_ASSERT_PANICS
     };
     XrXirSourceBuiltinBinding bindings[sizeof(expected)/sizeof(expected[0])]={{0}};
     uint32_t count=0;

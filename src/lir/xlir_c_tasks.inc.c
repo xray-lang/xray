@@ -240,6 +240,8 @@ static void c_task_calls(LirC *c) {
                     } else if (!v->callee || !c_task_step(c, v->callee)) continue;
                     if (v->op == XR_LIR_FUNCTION_REF) {
                         const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
+                        /* A refusal names the callable. */
+                        c->source = v->source;
                         if (target->error || (target->result != XR_LIR_I64 && target->result != XR_LIR_U64 && target->result != XR_LIR_UNIT)) {
                             c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires a scalar result"); return;
                         }
@@ -1341,6 +1343,7 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "    v%" PRIu32 " = false;\n", v->result);
         return;
     case XR_LIR_ITERATOR_HAS_NEXT: case XR_LIR_ITERATOR_NEXT: case XR_LIR_ITERATOR_NTH:
+        c->leave_edge = c_failure_status(c);
         c_format(c, "    v%" PRIu32 " = xrt_native_iterator_%s_%s(", v->result, lane,
             v->op == XR_LIR_ITERATOR_NEXT ? "next" : v->op == XR_LIR_ITERATOR_NTH ? "nth" : "has_next");
         c_value(c, v->operands[0]);
@@ -1693,11 +1696,16 @@ static void c_once_acquire_instruction(LirC *c, const XrLirInstructionView *v, u
         return;
     }
     ++c->task_pc;
+    /* A cancellation leaves on the acquisition's failure edge, if it has one. */
+    c->leave_edge = c_failure_status(c);
+    uint32_t done = c->task_pc;
     c_values_ensure(c, site);
     c_text(c, "    { XrtOnceGateWait pending = {0};\n"
         "      if (xrt_native_once_gate_acquire(");
     c_value(c, v->operands[0]);
-    c_format(c, ", &pending, %u)) goto xrl_once_done%u;\n", site, c->task_pc);
+    c_format(c, ", &pending, %u)) {\n        if (%s->status) {\n", site, c_exec(c));
+    c_leave_pending(c, "            ");
+    c_format(c, "        }\n        goto xrl_once_done%u;\n      }\n", done);
     c_text(c, "      bool fresh = !frame;\n"
         "      XrtManagedStatus status = XRT_MANAGED_OK;\n"
         "      if (fresh) { void *storage = NULL;\n"
@@ -1718,8 +1726,9 @@ static void c_once_acquire_instruction(LirC *c, const XrLirInstructionView *v, u
     c_task_park_handle(c, "frame->once_wait.channel.ready", site);
     c_text(c, "    }\n");
     c_task_restore_frame(c, site);
-    c_format(c, "    xrt_native_once_gate_finish(&frame->once_wait, dependency, %u);\n"
-        "xrl_once_done%u: ;\n", site, c->task_pc);
+    c_format(c, "    if (xrt_native_once_gate_finish(&frame->once_wait, dependency, %u)) {\n", site);
+    c_leave_pending(c, "        ");
+    c_format(c, "    }\nxrl_once_done%u: ;\n", done);
 }
 
 /* Reserve the caller chain before handing the live connection to a provider. */
@@ -1855,9 +1864,11 @@ static void c_pipe_transfer_instruction(LirC *c, const XrLirInstructionView *v, 
     }
 }
 
+/* A sleep that fails leaves: on its failure edge, if it has one. */
 static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     ++c->task_pc;
-    c_text(c, "    { XrtSleepWait pending = {0};\n      ");
+    c->leave_edge = c_failure_status(c);
+    c_text(c, "    { XrtSleepWait pending = {0};\n      if (");
     if (v->operand_count) {
         c_text(c, "xrt_native_sleep_park_begin(");
         c_value(c, v->operands[0]);
@@ -1865,13 +1876,15 @@ static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     } else {
         c_text(c, "xrt_native_yield_begin(");
     }
-    c_format(c, "&pending, %" PRIu32 ");\n      if (!pending.ready) goto xrl_sleep_done%" PRIu32 ";\n",
-        site, c->task_pc);
+    c_format(c, "&pending, %" PRIu32 ")) {\n", site);
+    c_leave_pending(c, "        ");
+    c_format(c, "      }\n      if (!pending.ready) goto xrl_sleep_done%" PRIu32 ";\n", c->task_pc);
     c_task_park_leaf(c, site, "sleep", "xrt_native_sleep_spill", "xrt_native_task_cancel_masked()", false);
     if (c->task_parks_frame) c_task_restore_frame(c, site);
     else c_task_restore(c, site);
-    c_format(c, "      xrt_native_sleep_finish(&frame->sleep, %" PRIu32 ");\nxrl_sleep_done%" PRIu32 ": ;\n    }\n",
-        site, c->task_pc);
+    c_format(c, "      if (xrt_native_sleep_finish(&frame->sleep, %" PRIu32 ")) {\n", site);
+    c_leave_pending(c, "        ");
+    c_format(c, "      }\nxrl_sleep_done%" PRIu32 ": ;\n    }\n", c->task_pc);
 }
 
 static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
@@ -2234,6 +2247,15 @@ static void c_task_error_edge(LirC *c, const XrLirEdgeView *edge, const char *re
     c_text(c, "    }\n");
 }
 
+/* A landed scope failure hands the pending status to its landing. */
+static void c_scope_landed(LirC *c, const XrLirInstructionView *v) {
+    XrLirBlockView landing;
+    const XrLirModule *module = c->request->module;
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &landing);
+    c_format(c, "    v%" PRIu32 " = (uint8_t)%s->status;\n", landing.parameters[0], c_exec(c));
+    c_edge(c, &v->edges[0], 1, 0, 1);
+}
+
 static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
     if (v->op == XR_LIR_SCOPE_OPEN_FAILED) {
@@ -2242,7 +2264,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_SCOPE_RAISE_OPEN) {
         c_format(c,"    xrt_native_scope_open_fail((XrtManagedStatus)v%u, %u);\n",v->operands[1],site);
-        c_leave_pending(c, "    ");
+        if (xr_lir_failure_landed(v)) c_scope_landed(c, v);
+        else c_leave_pending(c, "    ");
         return;
     }
     if (v->op == XR_LIR_SCOPE_OPEN_STATUS) {
@@ -2273,8 +2296,9 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_SCOPE_RAISE_DRAINED || v->op == XR_LIR_SCOPE_FINISH_OK) {
         c_format(c,"    if (frame) frame->group = NULL;\n    %s(v%u, %u);\n",
             v->op == XR_LIR_SCOPE_FINISH_OK ? "xrt_native_scope_finish_ready" : "xrt_native_scope_drained_fail",v->operands[0],site);
-        if (v->op == XR_LIR_SCOPE_RAISE_DRAINED) c_leave_pending(c, "    ");
-        else c_status_leave(c, "    ");
+        if (v->op == XR_LIR_SCOPE_FINISH_OK) c_status_leave(c, "    ");
+        else if (xr_lir_failure_landed(v)) c_scope_landed(c, v);
+        else c_leave_pending(c, "    ");
         return;
     }
     if (v->op == XR_LIR_SLEEP_RAISE) {
@@ -2415,8 +2439,11 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         if (v->op == XR_LIR_TASK_WAIT_RESULT) c_await_failure(c, v, site, NULL);
     } else if ((v->op == XR_LIR_TASK_AWAIT && !consuming_await) || v->op == XR_LIR_TASK_WAIT_RESULT ||
         v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT ||
-        (c_channel_wait(v->op) && !c_channel_checked(v->op)))
+        (c_channel_wait(v->op) && !c_channel_checked(v->op))) {
+        /* A cancellation due here takes the operation's failure edge. */
+        if (v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT) c->leave_edge = c_failure_status(c);
         c_checkpoint(c, "    ", site);
+    }
     if (v->op == XR_LIR_SCOPE_BEGIN || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_SCOPE_JOIN) {
         c_scope_instruction(c, v, site);
         return;
@@ -2508,6 +2535,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (v->op == XR_LIR_TASK_CHECK_CANCELLED) {
+        c->leave_edge = c_failure_status(c);
         c_checkpoint(c, "    ", site);
         return;
     }
