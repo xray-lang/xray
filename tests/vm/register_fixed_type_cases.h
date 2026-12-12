@@ -16,8 +16,8 @@ static void test_raw_aggregate_types(void) {
     XrRbcModule module = {.functions = &function, .function_count = 1,
         .aggregate_types = &type, .aggregate_type_count = 1};
     const uint32_t counts[] = {1, 11, 16, 17, 256, 65535};
-    const uint32_t elements[] = {XR_POD_U8, XR_POD_U32, XR_POD_U64};
-    const uint32_t widths[] = {1, 4, 8};
+    const uint32_t elements[] = {XR_POD_U8, XR_POD_U32, XR_POD_U64, XR_POD_I64};
+    const uint32_t widths[] = {1, 4, 8, 8};
     for (size_t e = 0; e < sizeof(elements) / sizeof(*elements); ++e)
         for (size_t i = 0; i < sizeof(counts) / sizeof(*counts); ++i) {
             type = xr_rbc_fixed_type(counts[i], elements[e]);
@@ -41,12 +41,11 @@ static void test_raw_aggregate_types(void) {
         if (scenario == 2) type.kind = (XrPodTypeKind)0;
         if (scenario == 3) type.kind = (XrPodTypeKind)UINT32_MAX;
         if (scenario == 4) module.aggregate_types = NULL;
-        /* Only the admitted unsigned widths repeat; a unit, a constructed
-         * ordinal or any other scalar width never describes fixed storage. */
+        /* Reject non-integer elements even when the storage width matches. */
         if (scenario == 5) type.element = XR_POD_UNIT;
         if (scenario == 6) type.element = XR_POD_SCALAR_COUNT;
         if (scenario == 7) type = xr_rbc_fixed_type(11, XR_POD_U16);
-        if (scenario == 8) type = xr_rbc_fixed_type(11, XR_POD_I64);
+        if (scenario == 8) type = xr_rbc_fixed_type(11, XR_POD_F64);
         XrRbcExecution *execution = NULL;
         CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_INVALID && !execution);
     }

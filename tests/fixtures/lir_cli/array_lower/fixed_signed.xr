@@ -1,0 +1,22 @@
+fn update(value: [i64; 17], index: i64) -> [i64; 17] {
+    var changed = value
+    changed[index] = -9223372036854775808
+    return changed
+}
+
+fn main() {
+    var short: [i64; 16] = [-1; 16]
+    short[15] = 9223372036854775807
+    print(short[0])
+    print(short[15])
+    const initial: [i64; 17] = [-72623859790382856; 17]
+    const saved = initial
+    const result = update(initial, 16)
+    print(len(result))
+    print(result[15])
+    print(result[16])
+    print(saved[16])
+    print(result[16] < 0)
+}
+
+main()

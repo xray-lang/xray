@@ -1,0 +1,3 @@
+const unsigned: u64 = 1
+const lanes: [i64; 2] = [1, unsigned]
+print(lanes[1])

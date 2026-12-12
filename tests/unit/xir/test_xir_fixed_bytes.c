@@ -11,6 +11,7 @@
  *   The byte count is type metadata; inline storage contains bytes, not handles.
  */
 #include "xir/xxir_fixed_array.h"
+#include "xir/xxir_checked.h"
 #include "xir/xxir_array.h"
 #include "xir/xxir_types.h"
 #include "xir/xxir_type_arena.h"
@@ -45,11 +46,19 @@ static void fixed_shapes(const XrXirCompileContext *context) {
     CHECK(xr_xir_compile_types_structure_verify(context,&types)==XR_XIR_BAD_TYPE);
     CHECK(xr_xir_compile_layout(context,&types,type,&target,XR_XIR_LAYOUT_STORAGE,&layout)==XR_XIR_OK &&
         layout.size==UINT32_MAX && layout.alignment==1);
+    nodes[0].element=XR_XIR_U32;
+    CHECK(xr_xir_compile_layout(context,&types,type,&target,XR_XIR_LAYOUT_STORAGE,&layout)==XR_XIR_BAD_LAYOUT);
+    nodes[0].element=XR_XIR_I64;
+    nodes[0].parameter_count=UINT32_MAX/8u+1u;
+    CHECK(xr_xir_compile_layout(context,&types,type,&target,XR_XIR_LAYOUT_STORAGE,&layout)==XR_XIR_BAD_LAYOUT);
+    nodes[0].element=XR_XIR_U8;
     nodes[0].parameter_count=65535;
     CHECK(xr_xir_compile_types_structure_verify(context,&types)==XR_XIR_OK);
     nodes[0].parameter_count=65536;
     CHECK(xr_xir_compile_types_structure_verify(context,&types)==XR_XIR_BAD_TYPE);
     nodes[0]=original;nodes[0].element=XR_XIR_I64;
+    CHECK(xr_xir_compile_types_structure_verify(context,&types)==XR_XIR_OK);
+    nodes[0].element=XR_XIR_I32;
     CHECK(xr_xir_compile_types_structure_verify(context,&types)==XR_XIR_BAD_TYPE);
     XrXirCallableParameter fake={XR_XIR_U8,0,0};nodes[0]=original;nodes[0].parameters=&fake;
     CHECK(xr_xir_compile_types_structure_verify(context,&types)==XR_XIR_BAD_TYPE);
@@ -140,48 +149,65 @@ static void fixed_instructions(const XrXirCompileContext *context) {
         CHECK(status==expected && (output!=NULL)==!attack);
         xr_xir_compile_artifact_free(output);memcpy(code,saved,sizeof(code));
     }
+    node.element=code[0].type=code[1].type=code[4].type=XR_XIR_I64;
+    code[0].immediate=INT64_MIN;
+    code[6].args[0]=4;
+    XrXirArtifact *checked=NULL,*decoded=NULL;
+    XrXirCheckedPacket packet={0};
+    CHECK(xir_fixture_check(context,&module,&checked,NULL)==XR_XIR_OK);
+    CHECK(xr_xir_compile_checked_write(checked,&packet,NULL)==XR_XIR_OK);
+    xr_xir_compile_artifact_free(checked);
+    CHECK(xr_xir_compile_checked_read(context,packet.bytes,packet.length,&decoded,NULL)==XR_XIR_OK);
+    memset(packet.bytes,0xcc,packet.length);
+    xr_xir_compile_checked_packet_free(&packet);
+    const XrXirModule *read=xr_xir_compile_artifact_module(decoded);
+    CHECK(read && xr_xir_fixed_array_element(read->types,fixed)==XR_XIR_I64);
+    CHECK(read->functions[0].instructions[0].immediate==INT64_MIN);
+    xr_xir_compile_artifact_free(decoded);
 }
-static void fixed_element_widths(const XrXirCompileContext *context) {
-    /* Storage repeats its declared element, so a u64 extent and alignment
-     * follow that width instead of a single byte-only rule. */
-    const XrXirTypeNode nodes[]={{.kind=XR_XIR_TYPE_FIXED_ARRAY,.element=XR_XIR_U64,.parameter_count=3}};
+static void fixed_element_widths(const XrXirCompileContext *context, XrXirType element) {
+    /* Both 64-bit storage layouts preserve the exact declared element type. */
+    const XrXirTypeNode nodes[]={{.kind=XR_XIR_TYPE_FIXED_ARRAY,.element=element,.parameter_count=3}};
     const XrXirTypes types={nodes,1,NULL,NULL};XrXirTypeArena *arena=NULL;
     CHECK(xr_xir_compile_types_structure_verify(context,&types)==XR_XIR_OK);
     CHECK(xr_xir_compile_type_arena_new(context,&types,&arena)==XR_XIR_VALUE_OK);
     const XrXirTypes *owned=xr_xir_compile_type_arena_types(arena);
-    CHECK(owned && xr_xir_fixed_array_element(owned,(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE)==XR_XIR_U64);
+    CHECK(owned && xr_xir_fixed_array_element(owned,(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE)==element);
     XrXirType fixed=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
     CHECK(xr_xir_fixed_array_bytes(owned,fixed)==24);
     const XrXirStorageLayout *storage=xr_xir_compile_type_arena_storage(arena,fixed);
     CHECK(storage && storage->value.size==24 && storage->value.alignment==8 && !storage->owned_depth);
     XrXirDomain *domain=NULL;CHECK(xr_xir_domain_new(65536,&domain)==XR_XIR_VALUE_OK);
     XrXirValueAdmission admission={arena,domain,NULL,NULL,100000,65536};
-    XrXirValue elements[3]={{XR_XIR_U64,0,11},{XR_XIR_U64,0,4000000000},{XR_XIR_U64,0,INT64_MAX}};
+    XrXirValue elements[3]={{element,0,11},{element,0,4000000000},{element,0,INT64_MAX}};
+    if(element==XR_XIR_I64){elements[0].payload=INT64_MIN;elements[1].payload=-1;}
     XrXirValue value={0},out={0};XrXirFaultDetail fault={0};
     CHECK(xr_xir_fixed_array_new(fixed,elements,3,&admission,&value)==XR_XIR_VALUE_OK);
     for(uint32_t i=0;i<3;++i) {
         CHECK(xr_xir_fixed_array_get(&value,(int64_t)i,&out,&fault)==XR_XIR_VALUE_OK &&
-            out.type==XR_XIR_U64 && out.payload==elements[i].payload);
+            out.type==(uint32_t)element && out.payload==elements[i].payload);
         xr_xir_value_drop(&out);
     }
-    const uint64_t raw[3]={1,2,UINT64_C(0x8000000000000000)};
+    const int64_t raw[3]={1,2,INT64_MIN};
     xr_xir_value_drop(&value);
     CHECK(xr_xir_fixed_array_from_bytes(fixed,(const uint8_t *)raw,3,&admission,&value)==XR_XIR_VALUE_OK);
     for(uint32_t i=0;i<3;++i) {
         CHECK(xr_xir_fixed_array_get(&value,(int64_t)i,&out,&fault)==XR_XIR_VALUE_OK &&
-            out.type==XR_XIR_U64 && out.payload==(int64_t)raw[i]);
+            out.type==(uint32_t)element && out.payload==raw[i]);
         xr_xir_value_drop(&out);
     }
     elements[1].type=XR_XIR_U8;
     CHECK(xr_xir_fixed_array_new(fixed,elements,3,&admission,&out)==XR_XIR_VALUE_BAD_ARGUMENT && !out.type);
-    elements[1].type=XR_XIR_U64;
+    elements[1].type=element==XR_XIR_U64 ? XR_XIR_I64 : XR_XIR_U64;
+    CHECK(xr_xir_fixed_array_new(fixed,elements,3,&admission,&out)==XR_XIR_VALUE_BAD_ARGUMENT && !out.type);
     xr_xir_value_drop(&value);
     xr_xir_domain_drop(domain);xr_xir_compile_type_arena_drop(arena);
 }
 int main(void) {
     SourceFixtureOwner owner={0};source_fixture_owner_new(&owner);
     fixed_shapes(&owner.context);fixed_values(&owner.context);fixed_instructions(&owner.context);
-    fixed_element_widths(&owner.context);
+    fixed_element_widths(&owner.context,XR_XIR_U64);
+    fixed_element_widths(&owner.context,XR_XIR_I64);
     source_fixture_owner_free(&owner);
     puts("fixed bytes: scalar lengths, exact storage, retirement and refusals");return 0;
 }

@@ -121,12 +121,21 @@ def main() -> int:
         (0, f'Generated: {fixed_c}\n'.encode(), b''))
     assert fixed_c.is_file() and fixed_c.stat().st_size > 0
 
+    words = work / 'fixed-signed.xr'
+    words.write_bytes(b'var value:[i64;2]=[1,2]\n')
+    run('signed-check', [binary, 'check', words], work, stdlib_env, (0, b'', b''))
+    run('signed-run', [binary, 'run', words], work, stdlib_env, (0, b'', b''))
+    words_c = work / 'fixed-signed.c'
+    run('signed-build-c', [binary, 'build', '-c', words, '-o', words_c], work, stdlib_env,
+        (0, f'Generated: {words_c}\n'.encode(), b''))
+    assert words_c.is_file() and words_c.stat().st_size > 0
+
     # Shared Source refusals preserve the reason and actual source position.
     # None of the three public commands may publish output before admission.
     refusals = (
         ('empty-bytes', 'var value = b""\n', 13, 'this fixed byte length is not yet supported by the compiler'),
         ('scope', '    scope {}\n', 5, 'scope has no direct go member; use an ordinary block'),
-        ('fixed-array', 'var value:[i64;2]=[1,2]\n', 11, 'this fixed array element is not yet supported by the compiler'),
+        ('fixed-array', 'var value:[i32;2]=[1,2]\n', 11, 'this fixed array element is not yet supported by the compiler'),
         ('unit-parameter', 'fn consume(value:())->i64{return 41}\n', 4, 'this parameter declaration syntax is not yet supported by the compiler'),
         ('target-scalar', 'var value:usize=0\n', 5, 'usize type is not yet supported by the compiler'),
         ('target-array', 'var value=Array<usize>()\n', 5, 'usize type is not yet supported by the compiler'),

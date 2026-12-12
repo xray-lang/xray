@@ -168,7 +168,7 @@ static void c_value_type_declaration(LirC *c, const LirCValueTypes *types, size_
             const char *name = spec->element &&
                 xrt_value_plan_view(spec->element, &element) == XRT_MANAGED_OK ?
                 (element.kind == XRT_VALUE_U8 ? "uint8_t" : element.kind == XRT_VALUE_U32 ? "uint32_t" :
-                 element.kind == XRT_VALUE_U64 ? "uint64_t" : NULL) : NULL;
+                 element.kind == XRT_VALUE_U64 ? "uint64_t" : element.kind == XRT_VALUE_I64 ? "int64_t" : NULL) : NULL;
             if (!name) {
                 c_error(c, XR_LIR_C_UNSUPPORTED, "fixed storage requires its admitted element width");
                 return;

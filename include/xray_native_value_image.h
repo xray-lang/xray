@@ -101,9 +101,9 @@ static inline int xrt_value_inline_array_element_supported(XrtValueKind kind, ui
     return xrt_value_kind_has_fields(kind) || xrt_value_kind_is_scalar_map(kind) ||
         (kind == XRT_VALUE_CLASS && !class_storage);
 }
-/* Fixed storage repeats one unsigned scalar of exactly these widths. */
+/* Narrow lanes are unsigned. A full-width lane preserves all signed or unsigned bits. */
 static inline int xrt_value_kind_is_fixed_element(XrtValueKind kind) {
-    return kind == XRT_VALUE_U8 || kind == XRT_VALUE_U32 || kind == XRT_VALUE_U64;
+    return kind == XRT_VALUE_U8 || kind == XRT_VALUE_U32 || kind == XRT_VALUE_U64 || kind == XRT_VALUE_I64;
 }
 static inline int xrt_value_kind_is_scalar_array(XrtValueKind kind) {
     return (kind >= XRT_VALUE_ARRAY_I64 && kind <= XRT_VALUE_ARRAY_U64) ||

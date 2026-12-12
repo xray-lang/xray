@@ -98,7 +98,13 @@ static void type_pool_rejections(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
     XrLirType output = XR_LIR_I64;
-    CHECK(xr_lir_fixed_array_type(m, XR_LIR_I64, 11, &output) == XR_LIR_INVALID_ARGUMENT && output == XR_LIR_I64);
+    XrLirType signed_words, unsigned_words;
+    OK(xr_lir_fixed_array_type(m, XR_LIR_I64, 11, &signed_words));
+    OK(xr_lir_fixed_array_type(m, XR_LIR_U64, 11, &unsigned_words));
+    XrLirScalarPart last;
+    OK(xr_lir_type_scalar(m, signed_words, 10, &last));
+    CHECK(signed_words != unsigned_words && last.type == XR_LIR_I64 && last.offset == 80);
+    CHECK(xr_lir_fixed_array_type(m, XR_LIR_I32, 11, &output) == XR_LIR_INVALID_ARGUMENT && output == XR_LIR_I64);
     xr_lir_module_destroy(m);
     m = NULL;
     OK(xr_lir_module_create(NULL, &m));

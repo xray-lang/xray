@@ -14,12 +14,12 @@
 static void fixed_array_store(uint8_t *at,uint32_t width,int64_t payload) {
     if(width==1) { *at=(uint8_t)payload; return; }
     if(width==4) { uint32_t element=(uint32_t)payload; memcpy(at,&element,sizeof element); return; }
-    uint64_t element=(uint64_t)payload; memcpy(at,&element,sizeof element);
+    memcpy(at,&payload,sizeof payload);
 }
 static int64_t fixed_array_load(const uint8_t *at,uint32_t width) {
     if(width==1) return *at;
     if(width==4) { uint32_t element=0; memcpy(&element,at,sizeof element); return (int64_t)element; }
-    uint64_t element=0; memcpy(&element,at,sizeof element); return (int64_t)element;
+    int64_t element=0; memcpy(&element,at,sizeof element); return element;
 }
 static XrXirValueStatus fixed_array_prepare(XrXirType type,uint32_t count,
     XrXirValueAdmission *admission,XrXirValue *output,uint32_t *width,XirFixedArray **prepared) {
