@@ -2202,15 +2202,6 @@ static bool lower_narrow_scalar(XrXirType type) {
 static bool lower_unsupported_narrow_arithmetic(XrXirOp op, XrXirType type) {
     return (op == XR_XIR_DIV_INT || op == XR_XIR_REM_INT) && lower_narrow_scalar(type);
 }
-static bool lower_float_comparison(XrXirOp op) {
-    switch (op) {
-    case XR_XIR_EQ_FLOAT: case XR_XIR_NE_FLOAT: case XR_XIR_LT_FLOAT:
-    case XR_XIR_LE_FLOAT: case XR_XIR_GT_FLOAT: case XR_XIR_GE_FLOAT:
-        return true;
-    default:
-        return false;
-    }
-}
 #include "xlir_lower_string_length.inc.c"
 
 /* Checked XIR places the cleanup of temporary loans after the receiving
@@ -3977,12 +3968,6 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     if (lower_unsupported_narrow_arithmetic(op->op, op->type))
         return lower_unsupported(c, "arithmetic on a narrow scalar");
-    if (lower_float_comparison(op->op)) {
-        XrXirType left = xr_xir_operand_type(f, op->args[0]);
-        XrXirType right = xr_xir_operand_type(f, op->args[1]);
-        if (left == XR_XIR_F32 || right == XR_XIR_F32)
-            return lower_unsupported(c, "comparison on f32");
-    }
     const XrXirTypeNode *view = xr_xir_type_node(c->source->types, op->type);
     if (view && (view->kind == XR_XIR_TYPE_SLICE || view->kind == XR_XIR_TYPE_MUT_SLICE))
         c->views = c->arrays = true;
@@ -5539,7 +5524,7 @@ static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *o
         default:
             if (lower_predicate(op)) {
                 XrXirType operand = xr_xir_operand_type(f->source, op->args[0]);
-                if (operand == XR_XIR_F64) return XR_LIR_FCMP;
+                if (operand == XR_XIR_F32 || operand == XR_XIR_F64) return XR_LIR_FCMP;
                 if (operand == XR_XIR_STRING) return XR_LIR_STRING_EQUAL;
                 return XR_LIR_ICMP;
             }

@@ -17,6 +17,11 @@
   "implicit_float_narrow": {
     "source_error": ":1:35: error: expression cannot satisfy its declared type"
   },
+  "f32_compare": {
+    "exit": 0,
+    "stdout": "true false false true false true\nfalse true false false false false\nfalse true false false false false\nfalse true false false false false\nfalse true false false true true\nfalse true true true false false\n1 2 3\n",
+    "stderr": ""
+  },
   "composite": {
     "exit": 0,
     "stdout": "(1, \"two\")\n7 null\n(1, \"two\") 7 named 3 r false end 0.5\n",

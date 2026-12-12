@@ -30,7 +30,8 @@ typedef struct {
 
 static bool rbc_lir_float_comparison(uint32_t op) {
     return op == XR_RBC_FEQ || op == XR_RBC_FNE || op == XR_RBC_FLT || op == XR_RBC_FLE ||
-        op == XR_RBC_FLEK || op == XR_RBC_FGT || op == XR_RBC_FGE;
+        op == XR_RBC_FLEK || op == XR_RBC_FGT || op == XR_RBC_FGE ||
+        (op >= XR_RBC_F32_EQ && op <= XR_RBC_F32_LE);
 }
 
 /* The preceding handler executes these words without dispatching them: the

@@ -701,6 +701,7 @@ static void test_f64_family(void) {
 static void test_float_kinds_and_spills(void) {
     const XrRbcOp ops[]={XR_RBC_FADD,XR_RBC_FSUB,XR_RBC_FMUL,XR_RBC_FDIV,
         XR_RBC_F32_ADD,XR_RBC_F32_SUB,XR_RBC_F32_MUL,XR_RBC_F32_DIV,
+        XR_RBC_F32_EQ,XR_RBC_F32_NE,XR_RBC_F32_LT,XR_RBC_F32_LE,
         XR_RBC_FEQ,XR_RBC_FNE,XR_RBC_FLT,XR_RBC_FLE,XR_RBC_FGT,XR_RBC_FGE};
     uint32_t code[4],root=XR_RBC_RET0;emit(code,1,XR_RBC_RET,2,0,0);
     XrRbcRegisterKind kinds[]={XR_RBC_BITS,XR_RBC_BITS,XR_RBC_BITS};

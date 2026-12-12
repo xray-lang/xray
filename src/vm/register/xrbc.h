@@ -193,7 +193,11 @@
     X(F32_ADD, ABC)                                                                                \
     X(F32_SUB, ABC)                                                                                \
     X(F32_MUL, ABC)                                                                                \
-    X(F32_DIV, ABC)
+    X(F32_DIV, ABC)                                                                                \
+    X(F32_EQ, ABC)                                                                                 \
+    X(F32_NE, ABC)                                                                                 \
+    X(F32_LT, ABC)                                                                                 \
+    X(F32_LE, ABC)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,

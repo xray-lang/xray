@@ -1815,6 +1815,42 @@ static void test_i64_to_f64_admission(void) {
     xr_rbc_program_destroy(program);
 }
 
+static void test_f32_comparisons(void) {
+    static const struct { uint64_t bits; int rank; } values[] = {
+        {0xff800000, 0}, {0xff7fffff, 1}, {0xbf800000, 2}, {0x80800000, 3},
+        {0x80000001, 4}, {0x80000000, 5}, {0, 5}, {1, 6}, {0x007fffff, 7},
+        {0x00800000, 8}, {0x3f800000, 9}, {0x7f7fffff, 10}, {0x7f800000, 11}, {0x7fc00000, -1}
+    };
+    const XrLirPredicate predicates[] = {XR_LIR_EQ, XR_LIR_NE, XR_LIR_LT, XR_LIR_LE, XR_LIR_GT, XR_LIR_GE};
+    for (size_t p = 0; p < sizeof(predicates) / sizeof(*predicates); ++p) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType types[] = {XR_LIR_F32, XR_LIR_F32};
+        XrLirFunction f = test_function(m, "compare", types, 2, XR_LIR_I1);
+        XrLirBlock body = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, body));
+        XrLirValue args[] = {parameter(m, f, 0), parameter(m, f, 1)}, result;
+        XrLirInstruction cmp = {.op = XR_LIR_FCMP, .type = XR_LIR_I1, .predicate = predicates[p],
+            .operands = args, .operand_count = 2};
+        OK(xr_lir_emit_value(m, body, &cmp, &result));
+        test_return(m, body, result);
+        OK(xr_lir_module_finish(m, NULL));
+        XrRbcProgram *program = compile(m, f);
+        xr_lir_module_destroy(m);
+        for (size_t a = 0; a < sizeof(values) / sizeof(*values); ++a) {
+            for (size_t b = 0; b < sizeof(values) / sizeof(*values); ++b) {
+                int x = values[a].rank, y = values[b].rank;
+                bool ordered = x >= 0 && y >= 0;
+                bool expected[] = {ordered && x == y, !ordered || x != y, ordered && x < y,
+                    ordered && x <= y, ordered && x > y, ordered && x >= y};
+                uint64_t pair[] = {values[a].bits, values[b].bits};
+                CHECK(run(program, pair, 2) == (uint64_t)expected[p]);
+            }
+        }
+        xr_rbc_program_destroy(program);
+    }
+}
+
 static void test_f64_constant_comparison(void) {
     const uint64_t constants[] = {0, UINT64_C(0x8000000000000000),
         UINT64_C(0x4010000000000000), UINT64_C(0x7ff0000000000000),
@@ -1933,7 +1969,6 @@ static void test_f64_constants_and_refusals(void) {
         xr_rbc_program_destroy(program);
     }
     const struct { XrLirOp op; XrLirType input, output; uint32_t arity; } cases[] = {
-        {XR_LIR_FCMP, XR_LIR_F32, XR_LIR_I1, 2},
         {XR_LIR_FCAST, XR_LIR_F64, XR_LIR_F64, 1},
         {XR_LIR_FCAST, XR_LIR_F64, XR_LIR_F32, 1},
         {XR_LIR_DIV, XR_LIR_U64, XR_LIR_U64, 2},
@@ -1948,8 +1983,7 @@ static void test_f64_constants_and_refusals(void) {
         XrLirValue a = parameter(m, f, 0), arguments[] = {a, a}, result;
         XrLirInstruction i = {.op = cases[n].op, .type = cases[n].output,
             .operands = arguments, .operand_count = cases[n].arity,
-            .predicate = cases[n].op == XR_LIR_FCMP ? XR_LIR_EQ :
-                cases[n].op == XR_LIR_ICMP ? XR_LIR_LT : XR_LIR_PREDICATE_NONE,
+            .predicate = XR_LIR_PREDICATE_NONE,
             .source = {"refused.xr", 10, 3, 5, 3, 9}};
         OK(xr_lir_emit_value(m, b, &i, &result));
         test_return(m, b, result);
@@ -2892,6 +2926,7 @@ int main(int argc, char **argv) {
     CHECK(argc==1);
     test_nullable_outcome_owner();
     test_state_reference_transport();
+    test_f32_comparisons();
     test_f64_constant_comparison();
     test_f64_constant_spills_and_phi();
     test_many_spilled_conditions();

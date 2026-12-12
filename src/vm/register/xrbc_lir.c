@@ -858,12 +858,11 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     }
     case XR_LIR_FADD: case XR_LIR_FSUB: case XR_LIR_FMUL: case XR_LIR_FDIV: case XR_LIR_FCMP: {
         XrLirType left=XR_LIR_TYPE_INVALID,right=XR_LIR_TYPE_INVALID;
-        XrLirType width = i->op == XR_LIR_FCMP ? XR_LIR_F64 : i->type;
-        return i->operand_count==2 && (width==XR_LIR_F64 || width==XR_LIR_F32) &&
-            (i->op!=XR_LIR_FCMP || i->type==XR_LIR_I1) &&
+        return i->operand_count==2 &&
             xr_lir_value_type(input,(XrLirValue){input,function.id,i->operands[0]},&left)==XR_LIR_OK &&
             xr_lir_value_type(input,(XrLirValue){input,function.id,i->operands[1]},&right)==XR_LIR_OK &&
-            left==width && right==width;
+            (left==XR_LIR_F32 || left==XR_LIR_F64) && left==right &&
+            i->type==(i->op==XR_LIR_FCMP ? XR_LIR_I1 : left);
     }
     default: return false;
     }
@@ -1876,6 +1875,20 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
             return rbc_lir_emit(c, XR_RBC_FLEK, result, c->slots[i->operands[0]],
                 c->immediates[i->operands[1]].constant, 0);
         XrRbcOp op;
+        if (rbc_lir_value_type(c, i->operands[0]) == XR_LIR_F32) {
+            /* Reverse the already evaluated values for > and >=. Negating <=
+             * or < instead would make unordered comparisons true. */
+            bool reverse = i->predicate == XR_LIR_GT || i->predicate == XR_LIR_GE;
+            switch (i->predicate) {
+                case XR_LIR_EQ: op = XR_RBC_F32_EQ; break;
+                case XR_LIR_NE: op = XR_RBC_F32_NE; break;
+                case XR_LIR_LT: case XR_LIR_GT: op = XR_RBC_F32_LT; break;
+                case XR_LIR_LE: case XR_LIR_GE: op = XR_RBC_F32_LE; break;
+                default: return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"invalid floating predicate");
+            }
+            return rbc_lir_emit(c, op, result, c->slots[i->operands[reverse ? 1 : 0]],
+                c->slots[i->operands[reverse ? 0 : 1]], 0);
+        }
         switch (i->predicate) {
             case XR_LIR_EQ: op=XR_RBC_FEQ;break;
             case XR_LIR_NE: op=XR_RBC_FNE;break;

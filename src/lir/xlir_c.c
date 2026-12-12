@@ -999,9 +999,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_FCMP:
             if (v->type == XR_LIR_F32)
                 c->f32_arithmetic = true;
-            else if (c_value_type(c,v->operands[0]) != XR_LIR_F64 ||
-                c_value_type(c,v->operands[1]) != XR_LIR_F64)
-                c_error(c,XR_LIR_C_UNSUPPORTED,"floating comparison requires f64 operands");
             if (!c->export_symbol)
                 c->runtime = true;
             break;
