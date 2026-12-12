@@ -153,6 +153,11 @@ static void c_array_scalar_get(LirC *c, const XrLirInstructionView *v, uint32_t 
 }
 static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirArrayIntrinsic *shape,
     XrLirType element, uint32_t source) {
+    if (shape->operation == XR_LIR_ARRAY_OP_CAPACITY) {
+        /* Literals take a uint32_t count; inline growth is capped at INT64_MAX. */
+        c_format(c,"    v%" PRIu32 " = (int64_t)((const XrtArrayBacking *)",v->result);
+        c_value(c,v->operands[0]); c_text(c,")->capacity;\n"); return;
+    }
     if (shape->operation == XR_LIR_ARRAY_OP_NEW) {
         c_values_ensure(c,source);
         const XrLirValueHome *home = &c->homes->values[v->result];

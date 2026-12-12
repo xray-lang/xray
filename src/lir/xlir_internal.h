@@ -124,6 +124,7 @@ XrLirStatus xr_lir_error_literal(XrLirModule *, XrLirType, XrLirLiteral *);
 bool xr_lir_error_literal_matches(const XrLirModule *, XrLirType, uint32_t literal);
 typedef struct XrLirTypeData {
     XrLirTypeView shape;
+    uint32_t inline_array_ordinal;
     XrLirTypeLayout layout;
     XrLirCallableType callable;
     XrLirType cell_element; /* Array element for a shaped Cell or Nullable payload. */
@@ -131,15 +132,20 @@ typedef struct XrLirTypeData {
     const XrLirRecordField *fields;
     const XrLirSumVariant *variants;
     uint32_t variant_count;
+    bool needs_inline_capacity; /* Install the exact reader only for a queried row. */
     XrLirRecordIdentity record;
     uint32_t *record_names, record_name_capacity;
-    uint32_t inline_array_ordinal;
-    uint32_t inline_array_operations[XR_LIR_ARRAY_OP_PUSH];
+    uint32_t inline_array_operations[XR_LIR_ARRAY_OP_PUSH + 1];
     bool inline_display;
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
     bool local_channel; /* An owned path reaches a channel with local-only endpoints. */
     bool callback_arm; /* At least one variant stores a persistent closure. */
 } XrLirTypeData;
+/* The inline catalog stores NEW through PUSH and a single capacity reader.
+ * Repeat and display have no slot in this compact index. */
+static inline uint32_t xr_lir_inline_array_slot(XrLirArrayOperation operation) {
+    return operation == XR_LIR_ARRAY_OP_CAPACITY ? XR_LIR_ARRAY_OP_PUSH : (uint32_t)operation - 1;
+}
 struct XrLirModule {
     XrLirTypeData *types;
     uint32_t type_count, type_capacity;

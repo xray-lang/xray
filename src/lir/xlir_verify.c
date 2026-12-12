@@ -3848,7 +3848,8 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             XrLirType element = xr_lir_array_intrinsic_element(shape);
             uint32_t family = xr_lir_internal_array_family(element);
             if (family == UINT32_MAX) {
-                if (m->types[element - XR_LIR_TYPE_COUNT].inline_array_operations[shape->operation - 1] != i + 1)
+                uint32_t slot = xr_lir_inline_array_slot(shape->operation);
+                if (m->types[element - XR_LIR_TYPE_COUNT].inline_array_operations[slot] != i + 1)
                     return lir_status_error(d, XR_LIR_VERIFY_ERROR, "inline Array operation index is invalid");
                 continue;
             }

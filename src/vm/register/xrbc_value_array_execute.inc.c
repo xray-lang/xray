@@ -287,12 +287,14 @@ static XrtManagedStatus rbc_value_array_inline(const XrRbcModule *module,XrRbcSt
         XrtManagedStatus status = rbc_value_borrow_header(origin, borrow, &owner);
         if (status != XRT_MANAGED_OK) return status;
     }
-    if (!create && access.index==XR_LIR_ARRAY_OP_LEN) {
+    if (access.index == XR_LIR_ARRAY_OP_LEN || access.index == XR_LIR_ARRAY_OP_CAPACITY) {
         XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
         const XrtArrayBacking *array=(const XrtArrayBacking *)owner;
         if (!output) return XRT_MANAGED_ARGUMENT;
-        if (array->length>INT64_MAX) return XRT_MANAGED_OVERFLOW;
-        output->bits=array->length;
+        if (access.index == XR_LIR_ARRAY_OP_CAPACITY && array->length > array->capacity) return XRT_MANAGED_ARGUMENT;
+        size_t extent = access.index == XR_LIR_ARRAY_OP_LEN ? array->length : array->capacity;
+        if (extent > INT64_MAX) return XRT_MANAGED_OVERFLOW;
+        output->bits = extent;
         return XRT_MANAGED_OK;
     }
     XrtBoundInlineArray binding={0};

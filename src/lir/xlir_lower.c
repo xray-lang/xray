@@ -3991,6 +3991,11 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         !lower_receive_type(c, op->type)) return false;
     if (lower_array_element(c, op->type) || lower_type(c, op->type) == XR_LIR_ARRAY_CELL)
         c->arrays = true;
+    if (op->op == XR_XIR_ARRAY_CAPACITY) {
+        XrLirType element = lower_array_element(c, xr_xir_operand_type(f, op->args[0]));
+        if (xr_lir_inline_array_ordinal(c->module, element))
+            c->module->types[element - XR_LIR_TYPE_COUNT].needs_inline_capacity = true;
+    }
     c->maps |= lower_map_type(c, payload) || lower_string_map_type(c, payload) ||
         lower_bool_map_type(c, payload) || lower_f64_map_type(c, payload);
     if (op->op == XR_XIR_OBJECT_PLACE)

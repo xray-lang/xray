@@ -514,9 +514,16 @@ static void nested_array_shapes(void) {
     CHECK(row != matrix);
     OK(xr_lir_require_inline_array_element(c.module, row));
     OK(xr_lir_require_inline_array_element(c.module, matrix));
+    c.module->types[matrix - XR_LIR_TYPE_COUNT].needs_inline_capacity = true;
     OK(xr_lir_array_catalog_install(c.module));
 
     uint32_t id;
+    OK(xr_lir_array_operation(c.module, matrix, XR_LIR_ARRAY_OP_CAPACITY, &id));
+    const XrLirArrayIntrinsic *capacity = xr_lir_internal_array_intrinsic(c.module, id);
+    CHECK(capacity && capacity->parameter_count == 1 && capacity->parameter_elements[0] == matrix);
+    CHECK(xr_lir_array_operation(c.module, row, XR_LIR_ARRAY_OP_CAPACITY, &id) == XR_LIR_UNSUPPORTED && !id);
+    CHECK(xr_lir_array_operation(c.module, matrix, XR_LIR_ARRAY_OP_REPEAT, &id) == XR_LIR_UNSUPPORTED && !id);
+    CHECK(xr_lir_array_operation(c.module, matrix, XR_LIR_ARRAY_OP_DISPLAY, &id) == XR_LIR_UNSUPPORTED && !id);
     OK(xr_lir_array_operation(c.module, matrix, XR_LIR_ARRAY_OP_GET, &id));
     const XrLirArrayIntrinsic *get = xr_lir_internal_array_intrinsic(c.module, id);
     CHECK(get && get->parameter_elements[0] == matrix && get->result_element == row);

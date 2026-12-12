@@ -28,6 +28,15 @@
   "capacity_inline_element": {
     "lowering_error": ":7:5: Array.withCapacity for an inline element is not supported by LIR lowering yet"
   },
+  "capacity_inline_read": {
+    "exit": 0,
+    "stdout": "true true\ntrue true true\ntrue\n1 1\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_array_capacity(": 0,
+      ")->capacity;": 8
+    }
+  },
   "repeat_inline_element": {
     "lowering_error": ":6:5: Array repetition for this element is not supported by LIR lowering yet"
   },
