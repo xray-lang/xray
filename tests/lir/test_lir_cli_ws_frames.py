@@ -13,7 +13,7 @@ from test_lir_cli_net_tcp_read import confirm_binary
 from test_lir_cli_net_tls_transfer import listen, receive
 
 
-def upgrade(sock):
+def upgrade(sock, *, size=None):
     head = bytearray()
     while b"\r\n\r\n" not in head:
         part = sock.recv(4096)
@@ -24,8 +24,13 @@ def upgrade(sock):
             if line.lower().startswith(b"sec-websocket-key:"))
     assert len(base64.b64decode(key, validate=True)) == 16
     digest = hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()
-    sock.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
-                 b"Connection: Upgrade\r\nSec-WebSocket-Accept: " + base64.b64encode(digest) + b"\r\n\r\n")
+    response = (b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                b"Connection: Upgrade\r\nSec-WebSocket-Accept: " + base64.b64encode(digest))
+    if size is not None:
+        response += b"\r\nX-Pad: "
+        response += b"x" * (size - len(response) - 4)
+        assert len(response) + 4 == size
+    sock.sendall(response + b"\r\n\r\n")
 
 
 def control(sock, opcode, masked):
@@ -51,6 +56,14 @@ def serve(peer, outcomes):
         (False, b"\x81\x02ok", 1002),
     )
     try:
+        with peer.accept()[0] as sock:
+            sock.settimeout(8)
+            upgrade(sock, size=16384)
+            assert control(sock, 8, True)[:2] == b"\x03\xe8"
+            outcomes.append(1000)
+        with peer.accept()[0] as sock:
+            sock.settimeout(8)
+            upgrade(sock, size=16385)
         for client, wire, expected in cases:
             with peer.accept()[0] as sock:
                 sock.settimeout(8)
@@ -86,7 +99,7 @@ def main():
             server.start()
             result = run_product(command, workspace, env)
             server.join(12)
-            assert outcomes == [1000, 1002, 1009, 1009, 1002, 1000, 1002], outcomes
+            assert outcomes == [1000, 1000, 1002, 1009, 1009, 1002, 1000, 1002], outcomes
             expected = (b"ok\nprotocol error\nmessage too large\nmessage too large\n"
                         b"protocol error\nok\nprotocol error\n")
             assert result.stdout == expected and not result.stderr, result
