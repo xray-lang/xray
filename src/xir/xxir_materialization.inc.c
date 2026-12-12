@@ -17,6 +17,9 @@ static bool materialization_scalar(XrXirType type) {
     return type==XR_XIR_UNIT || type==XR_XIR_BOOL || type==XR_XIR_RUNE ||
         type==XR_XIR_STRING || xr_xir_type_is_number(type);
 }
+static bool materialization_single(const XrXirTypeNode *node) {
+    return node->kind==XR_XIR_TYPE_ARRAY || node->kind==XR_XIR_TYPE_NULLABLE;
+}
 static XrXirStatus materialization_type_cycle(
     const XrXirTypes *types,const MaterializationTypeFrame *stack,uint32_t depth,XrXirType type) {
     bool reference=false,array_only=true;
@@ -33,7 +36,11 @@ static XrXirStatus materialization_data_type(const XrXirCompileContext *context,
     const XrXirTypes *types,XrXirType type) {
 
     if (materialization_scalar(type)) return XR_XIR_OK;
-    if (!types || !types->count || !xr_xir_type_node(types,type)) return XR_XIR_BAD_TYPE;
+    const XrXirTypeNode *root=xr_xir_type_node(types,type);
+    if (!root || root->parameter_span) return XR_XIR_BAD_TYPE;
+    /* No nested pool entry or reference cycle is possible on this edge. */
+    if (materialization_single(root) && materialization_scalar(root->element))
+        return root->element==XR_XIR_UNIT ? XR_XIR_BAD_TYPE : XR_XIR_OK;
     uint64_t bytes=(uint64_t)types->count*(sizeof(MaterializationTypeFrame)+1);
     if (bytes>SIZE_MAX) return XR_XIR_BUDGET;
     XrXirStatus status=XR_XIR_OK;
@@ -45,7 +52,7 @@ static XrXirStatus materialization_data_type(const XrXirCompileContext *context,
 
         MaterializationTypeFrame *frame=&stack[depth-1];
         const XrXirTypeNode *node=xr_xir_type_node(types,frame->type);
-        bool single=node->kind==XR_XIR_TYPE_ARRAY || node->kind==XR_XIR_TYPE_NULLABLE;
+        bool single=materialization_single(node);
         bool nominal=xr_xir_type_is_struct(types,frame->type) || xr_xir_type_is_enum(types,frame->type);
         if (node->parameter_span || (!single && !nominal && node->kind!=XR_XIR_TYPE_TUPLE)) { status=XR_XIR_BAD_TYPE;break; }
         if (nominal) {
@@ -127,7 +134,9 @@ XR_FUNC XrXirStatus xir_literal_type_names(const XrXirCompileContext *context,
             type=xr_xir_cell_element(module->types,type);
             if (!xr_xir_type_is_array(module->types,type)) return XR_XIR_OK;
         }
-        status=materialization_data_type(context,module->types,type);
+        /* The helper result was checked above in this same immutable pool.
+         * Opcode and call authority are independent of its data type. */
+        if (type!=body->result) status=materialization_data_type(context,module->types,type);
         if (op->op==XR_XIR_CALL && (op->immediate<0 || (uint64_t)op->immediate>=module->function_count ||
             op->args[1] || module->declarations->functions[op->immediate].method_kind!=XR_XIR_MATERIALIZER)) return XR_XIR_OK;
     }
@@ -157,7 +166,7 @@ static XrXirStatus materialization_target(const XrXirCompileContext *context,
             type=xr_xir_cell_element(module->types,type);
             if (!xr_xir_type_is_array(module->types,type)) return XR_XIR_BAD_TYPE;
         }
-        status=materialization_data_type(context,module->types,type);
+        if (type!=body->result) status=materialization_data_type(context,module->types,type);
         if (op->op==XR_XIR_CALL) {
             if (op->immediate<0 || (uint64_t)op->immediate>=module->function_count || op->args[1] ||
                 module->declarations->functions[op->immediate].method_kind!=XR_XIR_MATERIALIZER)

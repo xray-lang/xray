@@ -197,6 +197,54 @@ static void text_view_scan(const XrXirSourceRequest *request) {
     xr_xir_compile_source_result_free(&result);
     text_physical_zero();
 }
+static void private_literal_types(const XrXirSourceRequest *request) {
+    static const char source[] =
+        "struct Inner {private value:Array<string>;static inner()->Inner{return Inner{value:[\"a\",\"b\"]}};"
+        "get()->i64{return len(this.value)}}\n"
+        "fn read()->i64{const value=comptime Inner.inner();return value.get()}\n"
+        "print(read())\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,NULL,source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    const XrXirArtifact *checked=result.checked;
+    CHECK(checked && checked->construction && checked->construction->materialization_count==1);
+    const XrXirCompileContext *context=xr_xir_compile_artifact_context(checked);
+    size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
+    uint32_t helper=checked->construction->materializations[0].function;
+    bool literal=true;
+    source_fixture_compile_injected=false;
+    source_fixture_compile_fail_at=source_fixture_compile_attempts;
+    CHECK(xir_literal_type_names(context,&checked->module,checked->construction,helper,&literal)==XR_XIR_OUT_OF_MEMORY);
+    CHECK(source_fixture_compile_injected && !literal && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    source_fixture_compile_fail_at=SIZE_MAX;
+    source_fixture_compile_injected=false;
+    size_t begin=source_fixture_compile_attempts;
+    CHECK(xir_literal_type_names(context,&checked->module,checked->construction,helper,&literal)==XR_XIR_OK && literal);
+    CHECK(source_fixture_compile_attempts-begin==1 && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    begin=source_fixture_compile_attempts;
+    XrCompileResourceStats before={0},after={0};
+    CHECK(xr_compile_resources_stats(context->resources,&before)==XR_COMPILE_RESOURCE_OK);
+    CHECK(xir_materialization_verify(context,&checked->module,checked->construction)==XR_XIR_OK);
+    CHECK(xr_compile_resources_stats(context->resources,&after)==XR_COMPILE_RESOURCE_OK);
+    printf("Private array verification allocations=%llu bytes=%llu\n",
+        (unsigned long long)(after.allocation_count-before.allocation_count),
+        (unsigned long long)(after.allocated_bytes-before.allocated_bytes));
+    /* Coverage, result type graph and call graph. */
+    CHECK(after.held_bytes==before.held_bytes && after.allocation_count-before.allocation_count<=3);
+    size_t attempts=source_fixture_compile_attempts-begin;
+    CHECK(attempts && attempts==after.allocation_count-before.allocation_count);
+    for(size_t n=0;n<attempts;++n) {
+        source_fixture_compile_injected=false;
+        source_fixture_compile_fail_at=source_fixture_compile_attempts+n;
+        CHECK(xir_materialization_verify(context,&checked->module,checked->construction)==XR_XIR_OUT_OF_MEMORY);
+        CHECK(source_fixture_compile_injected && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+        source_fixture_compile_fail_at=SIZE_MAX;
+        source_fixture_compile_injected=false;
+        CHECK(xir_materialization_verify(context,&checked->module,checked->construction)==XR_XIR_OK);
+        CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    }
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
+}
 static void constructor_cancellation(const XrXirSourceRequest *request) {
     static const char source[] =
         "class Parcel { id:i64; init(id:i64) { this.id=id; this.id+=1 } }\n"
@@ -713,6 +761,7 @@ int main(int argc,char **argv) {
     CHECK(text_check(&memory_request, "root.xr", entry_text, sizeof(entry_text)-1, text_limits(), &result) == XR_XIR_BAD_STRUCTURE);
     CHECK(!result.checked && !result.snapshot); text_physical_zero();
     if (argc == 1) {
+        private_literal_types(&memory_request);
         constructor_cancellation(&memory_request);
         text_view_leaf_flags();
         text_view_scan(&memory_request);
