@@ -891,9 +891,9 @@ typedef enum EffectCheckCallOutput {
     EFFECT_CHECK_OUTPUT_CONTENTS
 } EffectCheckCallOutput;
 
-/* Every application of this formal has precisely one argument, the canonical
- * immediate protected loan. An escape, forwarding use or unknown callee keeps
- * the ordinary closed callable bound. The input has already passed SSA checks. */
+/* A failed lock attempt can return None without calling the formal. Scan
+ * every branch: each application must take the immediate protected loan and
+ * no other operand may use the formal. SSA has already been checked. */
 static bool effect_check_protected_formal(EffectCheckBuild *build, uint32_t target) {
     EffectCheckFunction *row = &build->roots->function[target];
     if (row->protected_slot_formal != EFFECT_CHECK_SHAPE_UNKNOWN) return row->protected_slot_formal == EFFECT_CHECK_SHAPE_VERIFIED;
@@ -905,6 +905,9 @@ static bool effect_check_protected_formal(EffectCheckBuild *build, uint32_t targ
         if (!effect_check_poll(build)) return false;
         const XrXirInstruction *op = &f->instructions[i];
         switch (op->op) {
+        case XR_XIR_CONST_BOOL: case XR_XIR_ENUM_NEW: case XR_XIR_ATOMIC_COMPARE_EXCHANGE:
+        case XR_XIR_TUPLE_FIELD: case XR_XIR_EQUAL: case XR_XIR_BRANCH: case XR_XIR_JUMP:
+        case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
         case XR_XIR_CALL: case XR_XIR_CLEANUP_REGISTER: case XR_XIR_CLASS_GET:
         case XR_XIR_PROTECTED_SLOT_REF: case XR_XIR_RETURN: break;
         case XR_XIR_CALL_INDIRECT:
@@ -963,7 +966,7 @@ static bool effect_check_scalar_ref_body(EffectCheckBuild *build, uint32_t targe
 static uint32_t effect_check_protected_application(EffectCheckBuild *build, const XrXirFunction *caller,
     const XrXirInstruction *op, uint32_t target) {
     if (build->module->linkage_kind != XR_XIR_PROGRAM || op->op != XR_XIR_CALL || op->args[1] != 2 ||
-        op->type != XR_XIR_I64) return 0;
+        (op->type != XR_XIR_I64 && xr_xir_nullable_element(build->module->types, op->type) != XR_XIR_I64)) return 0;
     uint32_t value = caller->operands[op->args[0] + 1];
     if (value < caller->parameter_count || value - caller->parameter_count >= caller->instruction_count) return 0;
     const XrXirInstruction *definition = &caller->instructions[value - caller->parameter_count];

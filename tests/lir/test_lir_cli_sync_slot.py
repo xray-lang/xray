@@ -42,6 +42,7 @@ final class _SlotProbe<T: Sendable> implements Sendable {
         defer { this.writer.store(false, Ordering.Release) }
         return this.storage.withWrite<T>(body)
     }
+    setBusy(busy: bool) { this.writer.store(busy, Ordering.Release) }
     get() -> T { return this.storage.snapshot<T>() }
     private pauseAndClaim() {
         time.sleep(1)
@@ -186,6 +187,50 @@ fn viaUnknown() -> i64 { var cb = increase; return slotProbe.write(cb) }
 export fn unsafeWorker() -> i64 { var task = go viaUnknown(); return await task }
 """)
         run("check", source, expected=b"GO target requires the current instance root execution")
+
+        # Both edges run on a worker. The busy edge must skip the callback.
+        module.write_bytes(original + PROBE.encode() + b"""
+fn tryLiteral() -> i64 {
+    return slotProbe.tryWrite(fn(v: ref i64) -> i64 { v += 1; return v }) ?? -1
+}
+export fn tryWorkers() {
+    slotProbe.setBusy(true)
+    var busy = go tryAgain()
+    print(await busy)
+    print(slotProbe.get())
+    slotProbe.setBusy(false)
+    var named = go tryAgain()
+    print(await named)
+    var literal = go tryLiteral()
+    print(await literal)
+    print(slotProbe.get())
+}
+""")
+        source.write_text("import { tryWorkers } from sync\ntryWorkers()\n", encoding="utf-8")
+        env.pop("XRAY_WORKERS")
+        run("check", source)
+        vm = run("run", source)
+        run("build", "--native", source, "-o", native)
+        built = proc.run([native], cwd=work, env=env, timeout=30)
+        assert built.ok and vm.stdout == built.stdout == b"-1\n41\n48\n44\n44\n", (vm.stdout, built.stdout, built.stderr)
+        assert vm.stderr == built.stderr == b"", (vm.stderr, built.stderr)
+
+        # Optional results do not erase effects or recover fixed identities.
+        source.write_text("import { unsafeWorker } from sync\nprint(unsafeWorker())\n", encoding="utf-8")
+        root_only = b"GO target requires the current instance root execution"
+        for body, diagnostic in (
+            ("return slotProbe.tryWrite(changeGlobal) ?? -1", root_only),
+            ("var cb = increase; return slotProbe.tryWrite(cb) ?? -1", root_only),
+            ("const cb: fn(ref i64) -> i64 = increase; return slotProbe.tryWrite(cb) ?? -1",
+             b"GO target lacks proof for worker execution"),
+        ):
+            module.write_bytes(original + PROBE.encode() + b"""
+var globalCount: i64 = 0
+fn changeGlobal(v: ref i64) -> i64 { globalCount += 1; v += 1; return v }
+fn tryUnknown() -> i64 { """ + body.encode() + b""" }
+export fn unsafeWorker() -> i64 { var task = go tryUnknown(); return await task }
+""")
+            run("check", source, expected=diagnostic)
 
         source.write_text("fn hold(s: __ProtectedSlotStorage) {}\n", encoding="utf-8")
         run("check", source, expected=b"internal to the standard module")
