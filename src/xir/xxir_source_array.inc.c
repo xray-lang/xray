@@ -268,13 +268,18 @@ static bool source_array_literal(SourceContext *ctx, AstNode *node, SourceExpect
     if(status==XR_XIR_BAD_TYPE && (!expected.present || expected.inferred) && error.kind==XR_HIR_COLLECTION_VALUE_TYPE) {
         if(!expected.present && xr_xir_type_is_class(&ctx->types,error.expected) &&
             xr_xir_type_is_class(&ctx->types,error.actual)) {
-            uint32_t shared=0;
+            XrHirArrayInterface shared={0};
             status=xr_hir_array_shared_interface(&ctx->compile,&ctx->types,&ctx->implementations,&input,ctx->request,&shared);
-            if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"Array interface witness lookup failed");
-            if(shared)return source_fail(ctx,literal->elements[error.second],XR_XIR_UNSUPPORTED,
-                "Array class elements require one complete common ancestor");
+            if(status!=XR_XIR_OK)return source_fail(ctx,node,status,status==XR_XIR_UNSUPPORTED?
+                "interface array requires closed class and interface declarations":"Array interface witness lookup failed");
+            if(shared.declaration) {
+                bool converted=source_interface_array(ctx,node,&shared,elements,entries);
+                xr_hir_array_interface_free(&shared);
+                if(!converted)return false;
+                status=xr_hir_collection_check(&ctx->compile,&ctx->types,&input,ctx->request,&checked,&error);
+            } else status=XR_XIR_BAD_TYPE;
         }
-        return source_collection_type_failure(ctx,node,&input,error);
+        if(status==XR_XIR_BAD_TYPE)return source_collection_type_failure(ctx,node,&input,error);
     }
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"Array literal elements require one exact type");
     element.type=checked.value;

@@ -151,6 +151,7 @@ struct XrHirBody {
     uint32_t *nominal_map;
     uint32_t nominal_map_capacity;
     unsigned char *nominal_available;
+    uint32_t nominal_available_count;
     XrHirBodyDeclarations declarations;
     bool ended,nominal_sealed,nominal_shape_only;
 };

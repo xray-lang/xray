@@ -1,0 +1,41 @@
+interface Sample {
+    label() -> string
+    measure() -> f64
+}
+
+class Offset implements Sample {
+    amount: f64
+    init(n: f64) { this.amount = n }
+    measure() -> f64 { return this.amount + 1.0 }
+    label() -> string { return "add-${this.amount}" }
+}
+
+class Scale implements Sample {
+    factor: f64
+    value: f64
+    init(factor: f64, value: f64) { this.factor = factor; this.value = value }
+    label() -> string { return "mul-${this.factor}" }
+    measure() -> f64 { return this.value * this.factor }
+}
+
+class Unused implements Sample {
+    init() {}
+    label() -> string { return "unused" }
+    measure() -> f64 { return -1.0 }
+}
+
+fn offset(n: f64) -> Offset { print("add"); return Offset(n) }
+fn scale(n: f64) -> Scale { print("mul"); return Scale(3.0, n) }
+
+var samples = [offset(4.0), scale(5.0), offset(7.0)]
+for (sample in samples) {
+    print("${sample.label()} = ${sample.measure()}")
+}
+
+fn local() {
+    var values = [Scale(2.0, 7.0), Offset(3.0)]
+    for (item in values) {
+        print(item.measure())
+    }
+}
+local()

@@ -53,6 +53,8 @@ static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan)
     if (match->arm_count<=0 || (uint32_t)match->arm_count>UINT32_MAX/2)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"match requires arms and a scrutinee");
     XrXirType type=plan->left->ground_type;
+    if(source_interface_value(ctx,type))
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface value does not expose a variant");
     if (source_pattern_product_kind(ctx,type)==XR_XIR_OP_COUNT && !xr_xir_type_is_enum(&ctx->types,type) &&
         !xr_xir_data_union_shape(&ctx->types,type) &&
         type!=XR_XIR_BOOL && type!=XR_XIR_RUNE && type!=XR_XIR_STRING &&

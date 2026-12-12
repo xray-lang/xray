@@ -99,6 +99,7 @@ int main(void) {
     call_binding_receivers();
     collection_receivers();
     collection_control_receivers();
+    interface_array_receivers();
     set_construct_receivers();
     array_named_receivers();
     native_named_source_receivers();

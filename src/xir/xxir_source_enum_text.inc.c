@@ -41,6 +41,8 @@ typedef enum SourceEnumText {
 
 static bool source_enum_text(SourceContext *ctx, AstNode *node, SourceValue receiver,
     SourceEnumText rendering, SourceValue *value) {
+    if(source_interface_value(ctx,receiver.type))
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface value has no builtin enum display");
     XrXirTypeDescription description = {0};
     XrXirStatus status = xr_xir_compile_type_description(&ctx->compile, &ctx->types,
         receiver.type, &description);

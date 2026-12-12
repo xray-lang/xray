@@ -1416,6 +1416,8 @@ static bool source_range_length(SourceContext *ctx,AstNode *node,SourceValue rec
 static bool source_range_index(SourceContext *ctx,AstNode *node,SourceValue receiver,AstNode *index,SourceValue *value);
 static bool source_mem_length(SourceContext *ctx,AstNode *node,SourceValue receiver,SourceValue *value);
 static bool source_scalar_text(SourceContext *, AstNode *, SourceValue, XrHirCastRole, SourceValue *);
+static bool source_interface_array(SourceContext *,AstNode *,const XrHirArrayInterface *,SourceValue *,XrHirCollectionEntry *);
+static bool source_interface_call(SourceContext *,AstNode *,SourceValue,const SourceInterfaceValue *,SourceValue *);
 #include "xxir_source_array.inc.c"
 #include "xxir_source_pointer.inc.c"
 static bool source_hash_for_each(SourceContext *ctx, AstNode *node, const SourceValue *evaluated,
@@ -2304,6 +2306,8 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                 }
             }
             if (!expression(ctx, member->object, &receiver)) return false;
+            const SourceInterfaceValue *view=source_interface_value(ctx,receiver.type);
+            if(view)return source_interface_call(ctx,node,receiver,view,value);
             const XrXirTypeNode *slot = xr_xir_type_node(&ctx->types, receiver.type);
             if (slot && slot->kind == XR_XIR_TYPE_NOMINAL &&
                 ctx->nominals.declarations[slot->nominal.declaration].native.native_id ==
@@ -2797,6 +2801,7 @@ static bool source_conditional(SourceContext *ctx, AstNode *node, SourceExpected
     return source_recipe_group(ctx, (XrXirInstruction) {XR_XIR_PHI, yes.type, {0}, {0}, 0, {0}}, inputs, 4, value);
 }
 #include "xxir_source_match.inc.c"
+#include "xxir_source_interface_value.inc.c"
 static bool source_function_value(SourceContext *ctx, AstNode *node, SourceName *binding, SourceName *symbol, SourceExpectedType expected, SourceValue *value) {
     if (symbol && symbol->kind == SOURCE_IMPORT) symbol = imported_declaration(ctx, symbol, symbol->imported);
     if (!symbol || symbol->kind != SOURCE_FUNCTION)

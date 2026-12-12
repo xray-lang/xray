@@ -269,7 +269,10 @@ static bool body_nominal_type_defaultable(const XrHirBody *body,XrXirType type,c
     const XrXirTypeNode *node=xr_xir_type_node(body->types,type);
     if(!node||node->kind!=XR_XIR_TYPE_NOMINAL||node->nominal.declaration>=body->nominal_declarations.count)return false;
     HirBodyNominalDeclaration row=((HirBodyNominalDeclaration *)body->nominal_declarations.items)[node->nominal.declaration];
-    const unsigned char *facts=available?available:body->nominal_available;
+    /* Private sums can be declared after the constructor schedule. Only the
+     * declarations present during scheduling own entries in that table. */
+    const unsigned char *facts=available?available:
+        (node->nominal.declaration<body->nominal_available_count?body->nominal_available:NULL);
     return row.kind!=XR_XIR_NOMINAL_CLASS&&(facts?facts[node->nominal.declaration]!=0:row.available);
 }
 XR_FUNC bool xr_hir_body_nominal_defaultable(const XrHirBody *body,XrXirType type) {
@@ -328,6 +331,7 @@ XR_FUNC XrXirStatus xr_hir_body_nominal_schedule(XrHirBody *body,uint32_t functi
     if(status==XR_XIR_OK)status=body_poll(control);
     if(status==XR_XIR_OK) {
         xr_compile_resources_free(body->nominal_available);body->nominal_available=available;available=NULL;
+        body->nominal_available_count=count;
         *added=total;
     }
     xr_compile_resources_free(available);return status;
@@ -335,7 +339,7 @@ XR_FUNC XrXirStatus xr_hir_body_nominal_schedule(XrHirBody *body,uint32_t functi
 XR_FUNC bool xr_hir_body_nominal_defaults(const XrHirBody *body,uint32_t declaration,XrHirNominalDefaults *out) {
     if(!body||body->ended||body->nominal_shape_only||!out||declaration>=body->nominal_declarations.count)return false;
     HirBodyNominalDeclaration row=((HirBodyNominalDeclaration *)body->nominal_declarations.items)[declaration];
-    bool available=(body->nominal_available?body->nominal_available[declaration]!=0:row.available);
+    bool available=declaration<body->nominal_available_count?body->nominal_available[declaration]!=0:row.available;
     *out=(XrHirNominalDefaults){row.constructor,available?row.constructor:0,row.count,row.field_functions,available,row.imported};return true;
 }
 static XrXirStatus body_nominal_function(const XrHirBody *body,uint32_t declaration,uint32_t function,
@@ -400,7 +404,7 @@ XR_FUNC XrXirStatus xr_hir_body_nominal_bind(XrHirBody *body,const XrHirNominalF
             source.origin!=row.field_origins[field])return XR_XIR_BAD_STRUCTURE;
     } else {
         if(row.constructor)return XR_XIR_BAD_STRUCTURE;
-        bool available=body->nominal_available&&body->nominal_available[input->declaration];
+        bool available=input->declaration<body->nominal_available_count&&body->nominal_available[input->declaration];
         if(!row.imported&&((input->kind==XR_HIR_NOMINAL_IMPLICIT&&(!available||row.explicit_initializer))||
             (input->kind==XR_HIR_NOMINAL_EXPLICIT&&!row.explicit_initializer)))return XR_XIR_BAD_STRUCTURE;
     }

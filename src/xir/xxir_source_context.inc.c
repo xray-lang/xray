@@ -9,6 +9,11 @@
  * KEY CONCEPT:
  *   Actual receiving maps outlive the temporary checker before storage admission.
  */
+typedef struct SourceInterfaceValue {
+    XrXirType type;
+    uint32_t requirement,count;
+    uint32_t *implementations;
+} SourceInterfaceValue;
 typedef struct SourceFunctionValue {
     struct SourceFunctionValue *next;
     SourceName *function, *value;
@@ -126,6 +131,8 @@ typedef struct SourceContext {
     uint32_t **nominal_members, **nominal_variants;
     SourceName **nominal_sources, **nominal_methods;
     uint32_t type_capacity, nominal_capacity;
+    SourceInterfaceValue *interface_values;
+    uint32_t interface_value_first;
     XrXirSlot *slots;
     XrXirSlotFact *slot_facts;
     bool *slot_fact_present;
@@ -207,3 +214,11 @@ typedef struct SourceContext {
     uint32_t string_module, string_declaration, string_members[5];
     SourceDecimalQuery i64_parse, f64_parse, bool_parse;
 } SourceContext;
+static const SourceInterfaceValue *source_interface_value(const SourceContext *ctx,XrXirType type) {
+    if(!ctx->interface_values)return NULL;
+    const XrXirTypeNode *node=xr_xir_type_node(&ctx->types,type);
+    if(!node || node->kind!=XR_XIR_TYPE_NOMINAL || node->nominal.declaration<ctx->interface_value_first ||
+        node->nominal.declaration>=ctx->nominals.count)return NULL;
+    const SourceInterfaceValue *view=&ctx->interface_values[node->nominal.declaration-ctx->interface_value_first];
+    return view->type==type?view:NULL;
+}

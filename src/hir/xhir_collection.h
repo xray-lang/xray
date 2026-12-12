@@ -39,12 +39,27 @@ typedef struct XrHirCollectionError {
     uint32_t first,second;
 } XrHirCollectionError;
 struct XrXirImplementationTable;
+typedef struct XrHirArrayInterface {
+    uint32_t declaration,count;
+    uint32_t *implementations,*ordinals;
+} XrHirArrayInterface;
 /* For an Array without a common class, find a single direct, closed interface
  * shared by every distinct concrete class. The returned declaration is one
  * based. No witness or competing witnesses leave it zero. This observation
- * grants neither conversion nor dispatch authority. */
+ * grants neither conversion nor dispatch authority. The implementation
+ * order is canonical within the verified table. The caller owns the result
+ * and frees it after copying the selected identities into its own storage. */
 XR_FUNC XrXirStatus xr_hir_array_shared_interface(const XrXirCompileContext *,const XrXirTypes *,
-    const struct XrXirImplementationTable *,const XrHirCollectionInput *,XrCompileRequestControl *,uint32_t *);
+    const struct XrXirImplementationTable *,const XrHirCollectionInput *,XrCompileRequestControl *,XrHirArrayInterface *);
+XR_FUNC void xr_hir_array_interface_free(XrHirArrayInterface *);
+typedef struct XrHirInterfaceCall {
+    uint32_t requirement,member;
+    XrXirType result;
+} XrHirInterfaceCall;
+XR_FUNC XrXirStatus xr_hir_interface_call(const XrXirTypes *,uint32_t,XrXirLiteral,
+    XrCompileRequestControl *,XrHirInterfaceCall *);
+XR_FUNC XrXirStatus xr_hir_interface_target(const XrXirModule *,const XrHirInterfaceCall *,
+    uint32_t,XrXirType,XrCompileRequestControl *,uint32_t *);
 /* Explicit items and whole-collection spreads share one effective type
  * projection. Semantic failures use ordinal zero for caller remapping. */
 XR_FUNC XrXirStatus xr_hir_collection_entry_types(const XrXirTypes *,XrHirCollectionKind,

@@ -7,9 +7,14 @@
  * xxir_source_nominal_reserve.inc.c - Owned nominal declaration vector growth
  */
 static bool source_nominal_reserve(SourceContext *ctx) {
-    if(ctx->nominals.count<ctx->nominal_capacity)return true;
+    if(ctx->nominals.count<ctx->nominal_capacity &&
+        ctx->nominal_capacity-ctx->nominals.count>ctx->interfaces.count)return true;
     uint32_t capacity=ctx->nominal_capacity?ctx->nominal_capacity*2:8;
     if(capacity<ctx->nominal_capacity)return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"nominal declaration capacity overflow");
+    if(ctx->interfaces.count>=UINT32_MAX-ctx->nominals.count)
+        return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"interface view capacity overflow");
+    uint32_t minimum=ctx->nominals.count+ctx->interfaces.count+1;
+    if(capacity<minimum)capacity=minimum;
     XrXirNominalDeclaration *declarations=source_alloc(ctx,capacity,sizeof(*declarations));
     SourceName **sources=source_alloc(ctx,capacity,sizeof(*sources)),**methods=source_alloc(ctx,capacity,sizeof(*methods));
     uint32_t **members=source_alloc(ctx,capacity,sizeof(*members)),**variants=source_alloc(ctx,capacity,sizeof(*variants));

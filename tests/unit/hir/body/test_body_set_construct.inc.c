@@ -17,6 +17,42 @@ static void collection_source_retire(XrXirSourceResult *result) {
     xr_xir_compile_source_snapshot_free(result->snapshot);xr_xir_compile_artifact_free(result->checked);
     *result=(XrXirSourceResult){0};
 }
+static void interface_array_receivers(void) {
+    XrCompileResources *resources=NULL;XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
+    CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
+    XrXirCompileContext compile={.resources=resources,.limits=xr_xir_compile_default_limits()};
+    char source[]="interface Score { score() -> i64 }\n"
+        "class A implements Score { init() {} score() -> i64 { return 1 } }\n"
+        "class B implements Score { init() {} score() -> i64 { return 2 } }\n"
+        "class C implements Score { init() {} score() -> i64 { return 3 } }\n"
+        "var values=[B(),A(),B()]\nfor (item in values) { print(item.score()) }\n";
+    XrXirSourceResult result={0};
+    CHECK(collection_source_receive(&compile,source,NULL,&result)==XR_XIR_OK);
+    memset(source,0xa5,sizeof(source));
+    xr_xir_compile_source_snapshot_free(result.snapshot);result.snapshot=NULL;
+    CHECK(xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
+    CHECK(module && module->types && module->types->nominals && module->declarations);
+    const XrXirImplementationTable *table=module->declarations->implementations;
+    CHECK(table && table->count==3);
+    const XrXirNominalTable *nominals=module->types->nominals;
+    CHECK(nominals->count==4 && nominals->declarations);
+    const XrXirNominalDeclaration *view=&nominals->declarations[3];
+    CHECK(view->kind==XR_XIR_NOMINAL_ENUM && view->variant_count==2 && view->field_count==2);
+    for(uint32_t i=0;i<table->count;++i) {
+        const XrXirImplementation *record=&table->records[i];
+        CHECK(record->binding_count==1 && record->nominal_declaration<3);
+        uint32_t target=record->bindings[0].function,calls=0;
+        for(uint32_t f=0;f<module->function_count;++f)for(uint32_t n=0;n<module->functions[f].instruction_count;++n) {
+            XrXirInstruction op=module->functions[f].instructions[n];
+            calls+=op.op==XR_XIR_CALL && op.immediate==(int64_t)target;
+        }
+        XrXirLiteral name=nominals->declarations[record->nominal_declaration].name;
+        CHECK(name.length==1 && calls==(name.bytes[0]=='C'?0u:1u));
+    }
+    collection_source_retire(&result);
+    xr_compile_resources_release(resources);CHECK(!physical_live && !physical_bytes);
+}
 static void set_construct_receivers(void) {
     XrCompileResources *resources=NULL;XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
     CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
