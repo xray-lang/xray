@@ -96,6 +96,22 @@ static bool rbc_callable_accepts(const XrRbcModule *m, uint32_t expected, uint32
 }
 
 
+/* Callable contracts use declaration ordinals, including aggregate inputs.
+ * Register walks skip exactly those inputs, in the producer's order. */
+static bool rbc_callable_split_formals(const XrRbcModule *m, const XrRbcFunction *f) {
+    return f->aggregate_parameter_count && m->function_callable_parameters &&
+        m->function_callable_parameters[f - m->functions].count;
+}
+static uint32_t rbc_next_register_formal(const XrRbcValueCode *code, uint32_t *cursor) {
+    if (!code || !code->parameters || !code->locations) return UINT32_MAX;
+    while (*cursor < code->parameter_count) {
+        uint32_t p = (*cursor)++, value = code->parameters[p];
+        if (!value || value > code->value_count) return UINT32_MAX;
+        if (code->locations[value].kind != XR_RBC_VALUE_AGGREGATE) return p;
+    }
+    return UINT32_MAX;
+}
+
 static bool rbc_callable_parameter_owned(const XrRbcModule *m, const XrRbcFunction *f, uint32_t parameter) {
     if (parameter < f->capture_count && f->captures[parameter].kind == XR_RBC_CALLABLE_FUNCTION) return true;
     if (!m->function_callable_parameters) return false;
@@ -441,13 +457,35 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
             XrRbcFunctionCallableParameters parameters = m->function_callable_parameters[n];
             if (parameters.count > f->parameter_count || (parameters.count ? !parameters.rows : parameters.rows != NULL))
                 return false;
+            const XrRbcValueCode *code = NULL;
+            if (rbc_callable_split_formals(m, f)) {
+                code = xr_rbc_module_value_code(m, (uint32_t)n);
+                if (!xr_rbc_module_code_owner(m) || !code || !code->parameters || !code->locations ||
+                    !code->homes || !code->homes->values || f->spill_parameter_count ||
+                    code->parameter_count < f->parameter_count ||
+                    code->parameter_count - f->parameter_count != f->aggregate_parameter_count) return false;
+            }
+            uint32_t cursor = 0, slot = 0;
             for (uint32_t p = 0; p < parameters.count; ++p) {
                 XrRbcFunctionCallableParameter row = parameters.rows[p];
-                if (row.parameter >= f->parameter_count || (p && parameters.rows[p - 1].parameter >= row.parameter) ||
+                if ((p && parameters.rows[p - 1].parameter >= row.parameter) ||
                     row.contract.mode != 0 || row.contract.value.kind != XR_RBC_CALLABLE_FUNCTION ||
-                    !rbc_callable_value_valid(m, row.contract.value, m->callable_type_count) ||
-                    rbc_register_kind(f, row.parameter) != XR_RBC_FUNCTION ||
-                    f->register_callables[row.parameter] != row.contract.value.type + 1) return false;
+                    !rbc_callable_value_valid(m, row.contract.value, m->callable_type_count)) return false;
+                if (code) {
+                    uint32_t formal;
+                    do {
+                        if (slot >= f->parameter_count) return false;
+                        formal = rbc_next_register_formal(code, &cursor);
+                        ++slot;
+                    } while (formal < row.parameter);
+                    if (formal == UINT32_MAX || formal != row.parameter) return false;
+                    uint32_t value = code->parameters[formal];
+                    if (value > code->homes->value_count || code->homes->values[value].parameter != formal + 1 ||
+                        !rbc_callable_image_value(m, code->homes->values[value].type, row.contract.value)) return false;
+                }
+                uint32_t reg = code ? slot - 1 : row.parameter;
+                if (reg >= f->parameter_count || rbc_register_kind(f, reg) != XR_RBC_FUNCTION ||
+                    f->register_callables[reg] != row.contract.value.type + 1) return false;
             }
         }
         if (!f->callable) {

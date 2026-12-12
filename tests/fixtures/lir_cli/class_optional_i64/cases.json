@@ -1,4 +1,9 @@
 {
+  "callback_after_nullable": {
+    "exit": 0,
+    "stdout": "0 -1\n42 -99\n-42 -1\n",
+    "stderr": ""
+  },
   "callback_mixed": {
     "exit": 0,
     "stdout": "53 33\n11 -8\n0 255\n-2.5 1.25\n",

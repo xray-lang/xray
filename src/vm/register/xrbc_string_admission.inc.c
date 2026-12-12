@@ -301,11 +301,15 @@ static bool rbc_strings_call(RbcStringAdmission *s, XrRbcOperands v) {
     if (!rbc_scope_pipe_call(s,callee,receiving)) return false;
     for (uint32_t p=0;receiving && receiving->parameters && p<receiving->parameter_count;++p)
         if (rbc_value_i64_ref(s->module,receiving,receiving->parameters[p])) return false;
+    bool split = rbc_callable_split_formals(s->module, callee);
+    uint32_t cursor = 0;
     for (uint32_t p = 0; p < callee->parameter_count; ++p) {
+        uint32_t formal = split ? rbc_next_register_formal(receiving, &cursor) : p;
+        if (formal == UINT32_MAX) return false;
         XrRbcRegisterKind kind = rbc_register_kind(callee, p);
         if (kind == XR_RBC_FUNCTION) {
             if (!rbc_function_state(s->state[v.a + 1 + p]) ||
-                (rbc_callable_parameter_owned(s->module, callee, p) && s->state[v.a + 1 + p] != RBC_FUNCTION_OWNED) ||
+                (rbc_callable_parameter_owned(s->module, callee, formal) && s->state[v.a + 1 + p] != RBC_FUNCTION_OWNED) ||
                 !rbc_callable_accepts(s->module, callee->register_callables[p], s->origin[v.a + 1 + p])) return false;
             continue;
         }
@@ -993,12 +997,17 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
             functions[value] = (RbcFunctionFlow){.storage=2, .worker_function=transferable};
         }
     }
+    bool split = rbc_callable_split_formals(g->work.module, f);
+    uint32_t cursor = 0;
     for (uint32_t r = 0; r < f->register_count; ++r) {
         XrRbcRegisterKind kind = rbc_register_kind(f,r);
+        uint32_t formal = r < f->parameter_count && split ?
+            rbc_next_register_formal(typed, &cursor) : r;
+        if (formal == UINT32_MAX) return XR_RBC_INVALID;
         g->work.state[r] = kind == XR_RBC_BITS &&
             (!g->parameters_only || r<f->parameter_count) ? RBC_BITS : RBC_EMPTY;
         if (r < f->parameter_count && kind == XR_RBC_FUNCTION) {
-            g->work.state[r] = rbc_callable_parameter_owned(g->work.module, f, r) ? RBC_FUNCTION_OWNED : RBC_FUNCTION;
+            g->work.state[r] = rbc_callable_parameter_owned(g->work.module, f, formal) ? RBC_FUNCTION_OWNED : RBC_FUNCTION;
             g->work.origin[r] = f->register_callables[r];
         }
         if (r < f->parameter_count && kind == XR_RBC_I64_BINDING) {

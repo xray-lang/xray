@@ -500,7 +500,7 @@ static void mixed_scalar_callback(XrLirType scalar, uint64_t maximum) {
     }
     xr_rbc_program_destroy(program);
 }
-static void direct_weakened_formal(void) {
+static void direct_weakened_formal(bool prefix) {
     CArrayFixture c={0}; OK(xr_lir_module_create(NULL,&c.module));
     XrLirCallableParameter parameter={.type=XR_LIR_I64};
     XrLirCallableType signature={.parameters=&parameter,.parameter_count=1,.result=XR_LIR_I64,
@@ -516,13 +516,18 @@ static void direct_weakened_formal(void) {
     OK(xr_lir_add_block(c.module,target,NULL,0,&block)); OK(xr_lir_set_entry(c.module,target,block));
     XrLirValue input={0}; OK(xr_lir_function_parameter(c.module,target,0,&input));
     ca_return(&c,block,ca_binary(&c,block,XR_LIR_ADD,input,ca_constant(&c,block,2)));
-    XrLirType parameters[]={weak,scalar};
-    spec=(XrLirFunctionSpec){.name="use_weak",.name_length=8,.parameters=parameters,.parameter_count=2,.result=scalar};
+    XrLirType optional=0;
+    if (prefix) OK(xr_lir_nullable_type(c.module,scalar,&optional));
+    XrLirType parameters[]={optional,weak,scalar};
+    XrLirFunctionCallableParameter contract={.parameter=1,.contract={.type=weak}};
+    spec=(XrLirFunctionSpec){.name="use_weak",.name_length=8,.parameters=parameters+!prefix,
+        .parameter_count=2u+prefix,.result=scalar,.callable_parameters=prefix?&contract:NULL,
+        .callable_parameter_count=prefix};
     OK(xr_lir_declare_function(c.module,&spec,&use)); OK(xr_lir_define_function(c.module,use));
     OK(xr_lir_add_block(c.module,use,NULL,0,&block)); OK(xr_lir_set_entry(c.module,use,block));
     XrLirValue arguments[2]={{0}};
-    OK(xr_lir_function_parameter(c.module,use,0,&arguments[0]));
-    OK(xr_lir_function_parameter(c.module,use,1,&arguments[1]));
+    OK(xr_lir_function_parameter(c.module,use,prefix,&arguments[0]));
+    OK(xr_lir_function_parameter(c.module,use,1u+prefix,&arguments[1]));
     ca_return(&c,block,ca_value(&c,block,XR_LIR_CALL_INDIRECT,scalar,arguments,2));
     spec=(XrLirFunctionSpec){.name="root",.name_length=4,.result=scalar};
     OK(xr_lir_declare_function(c.module,&spec,&root)); OK(xr_lir_define_function(c.module,root));
@@ -530,11 +535,36 @@ static void direct_weakened_formal(void) {
     XrLirInstruction instruction={.op=XR_LIR_FUNCTION_REF,.type=strong,.callee=target};
     OK(xr_lir_emit_value(c.module,block,&instruction,&arguments[0]));
     arguments[1]=ca_constant(&c,block,40);
-    instruction=(XrLirInstruction){.op=XR_LIR_CALL,.type=scalar,.callee=use,.operands=arguments,.operand_count=2};
+    XrLirValue actuals[3]={{0},arguments[0],arguments[1]};
+    if (prefix) actuals[0]=ca_value(&c,block,XR_LIR_NULLABLE_SOME,optional,&arguments[1],1);
+    instruction=(XrLirInstruction){.op=XR_LIR_CALL,.type=scalar,.callee=use,
+        .operands=actuals+!prefix,.operand_count=2u+prefix};
     XrLirValue result={0}; OK(xr_lir_emit_value(c.module,block,&instruction,&result));
     ca_return(&c,block,result); OK(xr_lir_module_finish(c.module,NULL));
     XrRbcProgram *program=compile(c.module,root);
-    xr_lir_module_destroy(c.module); execute(program,42);
+    xr_lir_module_destroy(c.module);
+    if (prefix) {
+        const XrRbcModule *module=xr_rbc_program_view(program);
+        XrtLocationOwner *locations=xr_rbc_program_locations(program);
+        CHECK(module->function_count==3 && module->function_callable_parameters);
+        XrRbcFunctionCallableParameters directory[3];
+        memcpy(directory,module->function_callable_parameters,sizeof(directory));
+        uint32_t index=directory[1].count?1u:2u;
+        CHECK(directory[index].count==1 && directory[index].rows[0].parameter==1);
+        XrRbcFunctionCallableParameter row=directory[index].rows[0];
+        directory[index].rows=&row;
+        XrRbcModule view=*module;
+        XrRbcCodeOwner receiver=*xr_rbc_module_code_owner(module);
+        view.function_callable_parameters=directory;
+        receiver.module=&view;
+        view.code_lease.owner=&receiver;
+        CHECK(xr_rbc_module_admit(&view,locations)==XR_RBC_OK);
+        row.parameter=0; /* The nullable aggregate is not the function in register zero. */
+        CHECK(xr_rbc_module_admit(&view,locations)==XR_RBC_INVALID);
+        row.parameter=2;
+        CHECK(xr_rbc_module_admit(&view,locations)==XR_RBC_INVALID);
+    }
+    execute(program,42);
 }
 static void frame_construction_proofs(void) {
     for (unsigned shape=0;shape<4;++shape) {
@@ -1380,7 +1410,8 @@ int main(void) {
     pure_captures();
     class_owners_outlive_programs();
     frame_construction_proofs();
-    direct_weakened_formal();
+    direct_weakened_formal(false);
+    direct_weakened_formal(true);
     nullable_scalar_callback(XR_LIR_I64, 42, false);
     nullable_scalar_callback(XR_LIR_F64, UINT64_C(0x4001000000000000), false);
     nullable_scalar_callback(XR_LIR_I64, 42, true);
