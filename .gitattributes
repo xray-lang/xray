@@ -78,6 +78,7 @@ tests/fixtures/lir_cli/module_state_mixed.out text eol=lf
 tests/fixtures/lir_cli/module_state_branch.out text eol=lf
 tests/fixtures/lir_cli/module_state_optional_group.out text eol=lf
 tests/fixtures/lir_cli/module_state_rune.out text eol=lf
+tests/fixtures/lir_cli/module_state_unit.out text eol=lf
 tests/fixtures/lir_cli/module_state_scalar_enum.out text eol=lf
 tests/fixtures/lir_cli/module_state_scalar_union.out text eol=lf
 tests/fixtures/lir_cli/module_state_scalar_reload.out text eol=lf

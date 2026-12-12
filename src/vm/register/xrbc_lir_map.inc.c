@@ -23,7 +23,8 @@ static bool rbc_lir_map_point(RbcLirCompiler *c, const XrLirInstructionView *i) 
     if (i->op == XR_LIR_MAP_LITERAL_NEW) return true;
     if (rbc_lir_map_role(c->input, i)) return true;
     if (i->op == XR_LIR_STATE_READ) return i->type == XR_LIR_MAP_STRING_I64;
-    if (i->op == XR_LIR_STATE_WRITE) {
+    /* A Unit slot write carries the reference alone. */
+    if (i->op == XR_LIR_STATE_WRITE && i->operand_count == 2) {
         XrLirType type = XR_LIR_TYPE_INVALID;
         return xr_lir_value_type(c->input, (XrLirValue){c->input, c->function.id, i->operands[1]}, &type) == XR_LIR_OK &&
             type == XR_LIR_MAP_STRING_I64;

@@ -1,0 +1,5 @@
+fn step(n: i64) { print(n) }
+var slot: () = step(1)
+fn change() { slot = step(2) }
+change()
+print(typeName(slot))
