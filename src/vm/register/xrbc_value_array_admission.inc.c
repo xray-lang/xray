@@ -44,7 +44,8 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
     if ((kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_RUNE) &&
         binding->kind != XR_LIR_HOME_BINDING_LOCAL &&
         (!xr_rbc_module_code_owner(module) || rbc_value_code(module, function) != code ||
-         (binding->kind != XR_LIR_HOME_BINDING_PARAMETER && binding->kind != XR_LIR_HOME_BINDING_CELL_BORROW)))
+         (binding->kind != XR_LIR_HOME_BINDING_PARAMETER && binding->kind != XR_LIR_HOME_BINDING_CELL_BORROW &&
+          !(binding->kind == XR_LIR_HOME_BINDING_STATE_BORROW && !state_cap))))
         return false;
     if (kind == XRT_VALUE_CLASS && (binding->kind != XR_LIR_HOME_BINDING_LOCAL &&
         binding->kind != XR_LIR_HOME_BINDING_STATE_BORROW &&

@@ -1,0 +1,2 @@
+const flags: Array<bool> = [true]
+flags[0] = false

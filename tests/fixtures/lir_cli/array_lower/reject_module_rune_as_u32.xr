@@ -1,0 +1,5 @@
+var letters: Array<rune> = ['A']
+fn change(values: ref Array<u32>) {
+    values[0] = 65
+}
+change(ref letters)
