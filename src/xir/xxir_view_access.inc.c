@@ -322,11 +322,14 @@ static bool view_access_owner_unreachable(const ViewAccess *a, uint32_t value, u
     const XrXirTypeNode *view = xr_xir_type_node(types, xr_xir_operand_type(a->body, owner));
     const XrXirTypeNode *node = xr_xir_type_node(types, object);
     if (!view || (view->kind != XR_XIR_TYPE_SLICE && view->kind != XR_XIR_TYPE_MUT_SLICE) ||
-        !node || node->kind != XR_XIR_TYPE_NOMINAL) return false;
+        !node || (node->kind != XR_XIR_TYPE_NOMINAL && !xr_xir_data_union_all_classes(types, object))) return false;
     ViewReach reach = {.types = types, .element = view->element,
         .open_world = a->resolver->check.module->linkage_kind == XR_XIR_LIBRARY,
         .steps_left = VIEW_REACH_WORK_LIMIT};
-    return view_reach_type_apart(&reach, object, 0);
+    if (node->kind == XR_XIR_TYPE_NOMINAL) return view_reach_type_apart(&reach, object, 0);
+    for (uint32_t p = 0; p < node->parameter_count; ++p)
+        if (!view_reach_type_apart(&reach, node->parameters[p].type, 0)) return false;
+    return true;
 }
 static XrXirStatus view_access_owner(ViewAccess *a,uint32_t value,uint32_t owner,bool writable,bool view,bool *blocked) {
     if (blocked) *blocked=false;
@@ -719,6 +722,20 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
         }
     }
     if (view_access_structural(op->op)) return XR_XIR_OK;
+    /* A Class-only union publishes an alias of its payload. Check the
+     * incoming instance against current loans before handing it on. */
+    if (op->op == XR_XIR_DATA_UNION_INJECT && xr_xir_data_union_all_classes(types, op->type))
+        return view_access_use(a, &event->before, op->args[0], true, false, NULL);
+    /* Receiving a moved Class parameter stores its identity in a new binding.
+     * Check outstanding loans against the incoming instance before the transfer. */
+    if (op->op==XR_XIR_CELL_NEW_TAKE && op->args[0]<a->body->parameter_count) {
+        uint32_t parameter=op->args[0];
+        XrXirType type=a->body->parameters[parameter];
+        if (xr_xir_type_is_class(types,type) && type==xr_xir_cell_element(types,op->type) &&
+            xr_xir_declared_parameter_mode(types,type,a->body->consume_parameters,
+                a->body->consume_parameter_count,parameter)==XR_PARAM_MOVE)
+            return view_access_use(a,&event->before,parameter,true,false,NULL);
+    }
     if (op->op==XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW) {
         uint32_t source=a->body->operands[op->args[0]];bool sub=op->op==XR_XIR_VIEW_REBORROW;
         XrXirStatus status=sub?XR_XIR_OK:view_access_constructor(a,source);
@@ -792,6 +809,12 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
                 (call || ((op->op==XR_XIR_PTR_STORE || op->op==XR_XIR_PTR_COPY) && p==0)));
             XrXirStatus status=view_access_use(a,&event->before,value,write,true,NULL);
             if (status!=XR_XIR_OK) return status;
+        } else if (xr_xir_data_union_all_classes(types, type)) {
+            /* A tag test observes identity. Other uses can pass on an alias of
+             * the member, including a call after a new view was borrowed. */
+            XrXirStatus status = view_access_use(a, &event->before, value,
+                op->op != XR_XIR_DATA_UNION_IS, false, NULL);
+            if (status != XR_XIR_OK) return status;
         } else if (cell || object || type==XR_XIR_BUFFER_STORAGE || place!=XR_XIR_PLACE_NONE) {
             /* Binding observes and retains identity; invocation has its own access obligations. */
             if (op->op==XR_XIR_FUNCTION_REF && cell &&
@@ -802,7 +825,10 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
             }
             bool read=op->op==XR_XIR_CELL_READ || op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_CLASS_METHOD_REF ||
                 role==XR_XIR_OPERAND_READ || (receiver_read && p==0);
-            bool write=(call && !(receiver_read && p==0)) || op->op==XR_XIR_CELL_TAKE || op->op==XR_XIR_CELL_WRITE_TAKE || op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE ||
+            /* Storing a class handle makes its fields accessible through the array.
+             * Check publication against live loans on the stored object as a write. */
+            bool publish_class=object && op->op==XR_XIR_ARRAY_PUSH && p==1;
+            bool write=publish_class || (call && !(receiver_read && p==0)) || op->op==XR_XIR_CELL_TAKE || op->op==XR_XIR_CELL_WRITE_TAKE || op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE ||
                 op->op==XR_XIR_CELL_STRING_APPEND || op->op==XR_XIR_CLASS_SET || role==XR_XIR_OPERAND_WRITE;
             if (!read && !write) return XR_XIR_UNRESOLVED;
             bool blocked=false;XrXirStatus status=view_access_use(a,&event->before,value,write,false,&blocked);

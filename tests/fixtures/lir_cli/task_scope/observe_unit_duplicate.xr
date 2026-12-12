@@ -1,0 +1,6 @@
+fn worker() {}
+scope {
+    const child = go worker()
+    await child
+    await child
+}

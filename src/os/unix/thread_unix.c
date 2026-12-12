@@ -13,6 +13,10 @@
  * wait is immune to wall-clock (CLOCK_REALTIME) jumps.
  */
 
+/* Standalone C11 builds also need the Linux affinity and thread-name declarations. */
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 /* Strict POSIX mode hides Darwin extension declarations; other hosts ignore this macro. */
 #ifndef _DARWIN_C_SOURCE
 #define _DARWIN_C_SOURCE

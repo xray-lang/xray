@@ -31,6 +31,20 @@ static XrXirStatus declaration_callable_root_read(DeclarationCallableRootCheck *
             const XrXirTypeNode *signature = xr_xir_callable_signature(module->types, op->type);
             uint32_t mask=0;
             if (!signature) return XR_XIR_BAD_STRUCTURE;
+            if (signature->flags & XR_XIR_CALLABLE_SENDABLE) {
+                const bool method = op->op == XR_XIR_CLASS_METHOD_REF;
+                uint32_t count = method ? 1 : op->args[1];
+                XrXirProofContext proof = {module, {XR_XIR_CONTEXT_FUNCTION, f, 0}};
+                for (uint32_t p = 0; p < count; ++p) {
+                    uint32_t argument = method ? op->args[0] : function->operands[op->args[0] + p];
+                    XrXirType capture = xr_xir_operand_type(function, argument);
+                    XrXirStatus status = xr_xir_compile_type_markers_prove(remaining, &proof, capture, XR_XIR_CONSTRAINT_SENDABLE);
+                    if (status != XR_XIR_OK) {
+                        *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i, XR_XIR_DIAGNOSTIC_CALLABLE_CAPTURE};
+                        return status;
+                    }
+                }
+            }
             XrXirStatus status=xir_effects_reference_root_input(remaining,effects,check->input,f,i,&mask);
             if (status!=XR_XIR_OK) return status;
             if (!xr_xir_callable_root_accepts(!!(mask&XR_XIR_CALLABLE_ROOT_REQUIRED),

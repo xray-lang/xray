@@ -1,0 +1,16 @@
+import os
+import sys
+
+fn observe() {
+    const output = sys.Pipe.open()!
+    const errors = sys.Pipe.open()!
+    const command = os.platform() == "windows" ? "exit /b 19" : "exit 19"
+    const process = os.spawnExecChildForProbe(command, output.writeEnd(), errors.writeEnd())!
+    assert(output.closeWrite() && errors.closeWrite())
+    assert(os.waitWithScopedCaptureClosesForProbe(process, output.readEnd(), -1, errors.readEnd(), -1) == 19)
+    assert(process.wait() == -1)
+    assert(!output.closeRead() && !errors.closeRead())
+    print("waited and closed captures after scope drain")
+}
+
+observe()

@@ -62,7 +62,7 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
         data = inventory.build_inventory(ROOT)
         private = [row for row in data["items"] if row.get("internal")]
         expected = {"crypto": 2, "io": 37, "math": 28, "mem": 19,
-                    "net": 34, "os": 23, "path": 3, "regex": 2, "runtime": 5,
+                    "net": 37, "os": 25, "path": 3, "regex": 2, "runtime": 4,
                     "sys": 18, "time": 5}
         self.assertEqual(sum(expected.values()), len(private))
         self.assertEqual(expected, {module: sum(row["namespace"] == module for row in private)
@@ -72,8 +72,16 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
         self.assertIn("net.__connLastCode", net_symbols)
         self.assertNotIn("net.__lastConnectCode", net_symbols)
         signatures = {
+            "net.__connIoCode": "(conn: NetConn): i64",
             "net.__tcpReadOwned": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
             "net.__tlsReadOwned": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
+            "net.__streamReadOwned": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
+            "net.__readInto": "(conn: NetConn, buffer: ref Array<u8>, maxlen: i64): i64",
+            "net.__tcpWrite": "(conn: NetConn, data: Array<u8>): i64",
+            "net.__writeBytes": "(conn: NetConn, data: Array<u8>): i64",
+            "net.__shutdownDirection": "(conn: NetConn, direction: i64): bool",
+            "os.__execPipeCloseWrite": "(writeToken: i64): bool",
+            "os.__execPipeOpen": "(): (i64, i64)?",
             "sys.__onceGate": "(): Atomic<bool>",
             "sys.__onceAcquire": "(gate: Atomic<bool>): ()",
         }

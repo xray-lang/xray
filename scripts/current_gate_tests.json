@@ -24,6 +24,7 @@
     "lir_vm_output",
     "test_lir_test_role_startup",
     "test_lir_test_suite_catalog",
+    "test_lir_json_regression_catalogs",
     "test_lir_catalog_root",
     "test_lir_catalog_record_map_calls",
     "test_lir_catalog_ordinary_bool_map",
@@ -41,6 +42,7 @@
     "test_lir_catalog_json_parse",
     "test_lir_catalog_json_parse_with_rest",
     "test_lir_catalog_json_nested_array_parse",
+    "test_lir_catalog_json_lexical_scalar_map_array",
     "test_lir_catalog_json_lexical_nested_array_field",
     "test_lir_catalog_json_indexed_nested_array_field",
     "test_lir_catalog_json_indexed_record_map_field",
@@ -70,6 +72,7 @@
     "test_lir_catalog_json_materialized_f64_map",
     "test_lir_catalog_json_generic_materialized_record_map",
     "test_lir_catalog_json_materialized_nested_array",
+    "test_lir_catalog_json_materialized_scalar_map_array",
     "test_lir_catalog_json_materialized_nested_array_field",
     "test_lir_catalog_json_generic_encode",
     "test_lir_catalog_json_generic_union_encode",
@@ -174,11 +177,18 @@
     "test_lir_cli_buffer_storage",
     "test_lir_cli_net_connect",
     "test_lir_cli_net_tcp_read",
+    "test_lir_cli_net_read_into",
+    "native_udp_receive_ipv4",
+    "native_udp_receive_ipv6",
+    "test_lir_cli_net_udp_receive_ipv4",
+    "test_lir_cli_net_udp_receive_ipv6",
+    "test_lir_cli_net_last_errno",
     "test_lir_cli_net_accept",
     "test_lir_cli_net_tls_checked",
     "test_lir_cli_target_platform",
     "test_lir_cli_host_directory",
     "test_lir_cli_host_pipe",
+    "test_lir_cli_os_capture_return",
     "native_host_directory",
     "os_directory_owned",
     "os_file_temp",
@@ -265,19 +275,29 @@
     "test_cli_resource_profiles_test_role"
   ],
   "native": [
+    "test_cli_forwarded_ref_callback",
     "test_cli_resource_profiles_native",
     "test_lir_cli_host_links",
     "test_lir_cli_nosuspend_packages",
     "test_native_package_aot",
     "test_lir_cli_atomic_task_workers",
     "test_lir_cli_task_await",
+    "test_lir_cli_task_handles",
+    "test_lir_cli_net_tcp_write",
+    "test_lir_cli_net_tcp_shutdown",
     "test_lir_cli_channel_blocking",
     "stdlib_embedded_private_source"
   ],
   "temporary_directory_hosts": [
-    "test_lir_cli_host_temp_directory"
+    "test_lir_cli_host_temp_directory",
+    "test_lir_cli_host_temp_file"
+  ],
+  "posix": [
+    "os_process_owned_unix"
   ],
   "windows": [
-    "test_lir_cli_host_temp_file"
+    "native_host_process",
+    "native_realpath_projection",
+    "os_file_links_following_path"
   ]
 }

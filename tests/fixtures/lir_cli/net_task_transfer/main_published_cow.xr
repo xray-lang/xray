@@ -1,0 +1,47 @@
+import net
+import time
+
+var published: Array<u8> = []
+
+fn produce(marker: i64) {
+    assert(Task.isMain())
+    const bytes: Array<u8> = [marker as u8, 19]
+    published = bytes
+}
+
+fn produceMixed(label: string, marker: i64) {
+    assert(label == "wire")
+    produce(marker)
+}
+
+fn transmit(client: net.NetConn, server: net.NetConn, marker: i64) -> i64 {
+    const saved = published
+    var edited = saved
+    edited[0] = 99
+    assert(edited[0] == 99 && saved[0] == marker as u8)
+    assert(net.writeBytes(client, saved) == 2)
+    var buffer = Array<u8>(1)
+    assert(net.readInto(server, ref buffer, 1) == 1)
+    const first = buffer[0] as i64
+    assert(net.readInto(server, ref buffer, 1) == 1 && buffer[0] == 19)
+    return first
+}
+
+fn run() throws(net.NetError) {
+    const listener = net.listen(0, 2, true)
+    const client = net.dial("127.0.0.1", net.port(listener))
+    const server = net.accept(listener)!
+    net.setReadDeadline(server, time.monotonic() + 3000)
+    var first = go(main) produce(41)
+    await first
+    print(transmit(client, server, 41))
+    var second = go(main) produceMixed("wire", 73)
+    await second
+    var writer = go(main) transmit(client, server, 73)
+    print(await writer)
+    net.close(server)
+    net.close(client)
+    net.close(listener)
+}
+
+try! run()

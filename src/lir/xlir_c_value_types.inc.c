@@ -20,6 +20,9 @@ typedef struct LirCValueTypes {
     LirCValueTypeRow *rows;
     size_t count, *index, capacity;
 } LirCValueTypes;
+static const XrtValuePlanSpec *c_value_type_spec(const LirC *c, uint32_t type) {
+    return &c->value_types->rows[type - 1].spec;
+}
 
 static size_t c_value_type_hash(const XrtValuePlan *plan) {
     uintptr_t bits = (uintptr_t)plan;

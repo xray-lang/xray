@@ -1,0 +1,40 @@
+import net
+import ws
+import time
+import { WsConn } from ws
+
+fn fragments() throws(net.NetError) {
+    const listener = net.listen(0, 1, true)
+    const peer = net.dial("127.0.0.1", net.port(listener))
+    const socket = net.accept(listener)!
+    net.close(listener)
+    const client = WsConn(socket, false, "", null, 32)
+
+    // Begin an empty text message, interleave a ping and pong between the
+    // bytes of a UTF-8 scalar, then finish a binary message with an empty FIN.
+    const wire: Array<u8> = [
+        1, 0, 0, 1, 195, 137, 1, 42, 138, 0, 128, 1, 169,
+        2, 2, 0, 255, 128, 0
+    ]
+    assert(net.writeBytes(peer, wire) == len(wire))
+    const text = client.recv(5000)!
+    const binary = client.recv(5000)!
+    assert(!text.binary && text.text() == "é")
+    const data = binary.data!
+    assert(binary.binary && len(data) == 2 && data[0] == 0 && data[1] == 255)
+
+    net.setReadDeadline(peer, time.monotonic() + 5000)
+    var reply = Array<u8>()
+    while (len(reply) < 7) {
+        var bytes = Array<u8>(7 - len(reply))
+        assert(net.readInto(peer, ref bytes, len(bytes)) > 0)
+        reply.appendFrom(bytes[:])
+    }
+    const pong = ws.parseFrame(reply, true, true)!
+    assert(pong.fin && pong.opcode == 10 && len(pong.payload) == 1 && pong.payload[0] == 42)
+    client.close()
+    net.close(peer)
+    print("ok")
+}
+
+fragments()

@@ -1,0 +1,26 @@
+import runtime
+import time
+
+fn wait(callback: escaping sendable fn() -> i64, ready: Sender<i64>) -> i64 {
+    ready.send(1)
+    time.sleep(60000)
+    return callback()
+}
+
+fn cancel(seed: i64) {
+    const captured = seed
+    const cb: sendable fn() -> i64 = fn() -> i64 { return captured }
+    const (sender, receiver) = Channel<i64>(1)
+    var task = go wait(cb, sender)
+    receiver.recv()
+    task.cancel()
+    print(task.awaitResult().ordinal)
+}
+
+fn run() {
+    cancel(41)
+    const before = runtime.liveBytes()
+    cancel(42)
+    print(runtime.liveBytes() == before)
+}
+run()

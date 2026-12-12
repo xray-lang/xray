@@ -20,6 +20,7 @@ static bool effect_default_access_local(const XrXirFunction *function,
             (op->immediate==0 || op->immediate==1);
     }
     case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
+    case XR_XIR_CONTEXT_CAPTURE: case XR_XIR_CONTEXT_SPREAD:
     case XR_XIR_TASK_CHECK_CANCELLED: case XR_XIR_TASK_IS_MAIN: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_POLL:
     case XR_XIR_THREAD_JOIN: case XR_XIR_THREAD_DONE:
     case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_CONST_FLOAT:

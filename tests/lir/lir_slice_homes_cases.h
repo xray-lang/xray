@@ -208,7 +208,7 @@ static void slice_homes(void) {
         XrLirOwnershipPlan *plan = NULL; OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){.module=module}, &plan, NULL));
         XrLirValueHomesRequest request = {module,{module,1},set,plan}; XrLirValueHomes *homes = NULL;
         attempts = 0; HOME(xr_lir_value_homes_create(&request, &homes)); size_t allocations = attempts;
-        CHECK(homes && homes->workspace_count == 4 && homes->frame.slot_count == 4 && homes->transfer_count == 2);
+        CHECK(homes && homes->workspace_count == 4 && homes->frame.slot_count == 8 && homes->transfer_count == 2);
         CHECK(homes->owned_frame_needed && !(homes->unmodeled & XR_LIR_OWNERSHIP_UNMODELED_CONSTRUCTED));
         for (size_t n = 0; n < homes->workspace_count; ++n) {
             XrLirHomeWorkspace workspace = homes->workspaces[n]; const XrLirValueHome *home = &homes->values[workspace.value];

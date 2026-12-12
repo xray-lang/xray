@@ -1,0 +1,10 @@
+import sys
+import { captureByteInScopeForProbe } from os
+
+fn readOutsideArray() {
+    const pipe = sys.Pipe.open()!
+    const value = captureByteInScopeForProbe(pipe.readEnd(), pipe.writeEnd(), Array<u8>([255]), 1)
+    print(value)
+}
+
+readOutsideArray()

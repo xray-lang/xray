@@ -47,7 +47,7 @@ static void exec_fd_discard(int fd) {
     errno = error;
 }
 
-static int exec_stream_finish(int socket) {
+static int exec_socket_finish(int socket) {
     if (socket >= 0 && !exec_fd_configure(socket, true)) {
         exec_fd_discard(socket);
         socket = -1;
@@ -62,7 +62,16 @@ XR_FUNC int xr_os_exec_stream_socket(int family) {
     return socket(family, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, IPPROTO_TCP);
 #else
     exec_fd_lock();
-    return exec_stream_finish(socket(family, SOCK_STREAM, IPPROTO_TCP));
+    return exec_socket_finish(socket(family, SOCK_STREAM, IPPROTO_TCP));
+#endif
+}
+
+XR_FUNC int xr_os_exec_datagram_socket(int family) {
+#if defined(XR_OS_LINUX)
+    return socket(family, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, IPPROTO_UDP);
+#else
+    exec_fd_lock();
+    return exec_socket_finish(socket(family, SOCK_DGRAM, IPPROTO_UDP));
 #endif
 }
 
@@ -71,7 +80,7 @@ XR_FUNC int xr_os_exec_accept(int listener) {
     return accept4(listener, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
 #else
     exec_fd_lock();
-    return exec_stream_finish(accept(listener, NULL, NULL));
+    return exec_socket_finish(accept(listener, NULL, NULL));
 #endif
 }
 

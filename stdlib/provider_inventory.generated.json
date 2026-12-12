@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "evidence_scope": "generated-provider-path; binding and tests require build-bound evidence",
-  "leaf_count": 162,
+  "leaf_count": 167,
   "leaves": [
     {
       "symbol": "crypto.__fillRandomBytes",
@@ -345,7 +345,7 @@
     },
     {
       "symbol": "io.__makeTempFile",
-      "signature": "(root: string): string?",
+      "signature": "(root: string): Path?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -1652,6 +1652,25 @@
       }
     },
     {
+      "symbol": "net.__connIoCode",
+      "signature": "(conn: NetConn): i64",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
       "symbol": "net.__connIsTLS",
       "signature": "(conn: NetConn): bool",
       "declared": false,
@@ -1881,7 +1900,7 @@
     },
     {
       "symbol": "net.__readInto",
-      "signature": "(conn: NetConn, buffer: Array<u8>, maxlen: i64): i64",
+      "signature": "(conn: NetConn, buffer: ref Array<u8>, maxlen: i64): i64",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -1975,8 +1994,46 @@
       }
     },
     {
+      "symbol": "net.__streamReadOwned",
+      "signature": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
       "symbol": "net.__tcpReadOwned",
       "signature": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "net.__tcpWrite",
+      "signature": "(conn: NetConn, data: Array<u8>): i64",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -2166,7 +2223,7 @@
     },
     {
       "symbol": "net.__udpRecvInto",
-      "signature": "(conn: NetConn, buffer: Array<u8>, deadlineMs: i64): i64",
+      "signature": "(conn: NetConn, buffer: ref Array<u8>, deadlineMs: i64): i64",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -2281,6 +2338,44 @@
     {
       "symbol": "os.__execPipeClose",
       "signature": "(readToken: i64, writeToken: i64): bool",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "os.__execPipeCloseWrite",
+      "signature": "(writeToken: i64): bool",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "os.__execPipeOpen",
+      "signature": "(): (i64, i64)?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [

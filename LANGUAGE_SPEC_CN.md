@@ -779,6 +779,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | 解析器内建 |
+| `Context` | prelude |
 | `ContextKey<T>` | prelude |
 | `CoroLocal<T>` | 解析器内建 |
 | `EnumPayloadField<T>` | 解析器内建 |
@@ -1459,13 +1460,15 @@ var f: Mapper2<i64, string> = (n) => string(n)
 
 **函数类型语法**：函数类型以 `fn` 引导，写作 `fn(T1, T2) -> R`；参数可带 `ref` / `move` mode（如 `fn(ref i64) -> i64`）。返回 `unit` 时省略箭头段，写作 `fn(T)` / `fn()`——类型位置**不允许**显式写 `-> ()`。这与函数声明位有意不对称：声明位 `fn f() -> ()` 与 `fn f()` 都合法（§5.2），而类型出现在参数、泛型实参、容器元素等密集内联位置，只保留一种拼写。类型位置的裸 `(` 只表示元组或分组括号，与表达式侧和 §2.7 一致——出现逗号才是元组，`(T)` 是分组；因此可空函数类型直接写作 `(fn() -> i64)?`。`CFn<...>` 内同样使用 `fn` 拼写（`CFn<fn(A, B) -> R>`，见 §3.12）。
 
+普通 Xray 函数值 `sendable fn` 可以传给其他 Task。构造时须证明捕获不可变且满足 Sendable，调用须满足无根执行流要求。可发送函数可以挂起。需要同时保证不挂起时写作 `nosuspend sendable fn`。逃逸连接回调可写作 `escaping sendable fn`。外部 C 函数指针仍须遵守 §3.12 的同步调用约束。
+
 函数类型允许可选的上下文前缀 `nosuspend fn(T1, T2) throws(E) -> R`。可逃逸参数和存储位置上的无前缀书写类型默认可能挂起。不逃逸函数参数在调用点代入实参的挂起性。`nosuspend` 在函数类型以及 §5.2.11 所列声明中紧接 `fn` 之前识别，其它位置仍可作普通名字；它不越过未分组的语句换行。该保证属于同一个 callable 类型身份，与 `throws(E)` 独立，并由别名替换、可空及嵌套类型、格式化和接收后的复验保留。直接处于该期望类型的函数字面量按此保证检查，未知或可能挂起的调用拒绝；已经构造的普通函数值不能根据其函数体被隐式强化。限定类型可放宽到普通 callable，反向需要已有真实承诺。
 
 函数类型还可带上下文前缀 `pinned`，如 `pinned fn() -> T`：调用它需要钉住的线程，只能在钉住线程的任务、根任务或 `go(main)` 任务中调用（§10.2）。`pinned` 与 `nosuspend` 各至多写一次，顺序不限。`pinned` 函数值只能转换为同样要求钉住线程的函数类型；`CFn` 回调不能要求钉住的线程。
 
 **函数参数的调用期限**
 
-函数类型参数默认不逃逸。函数类型内部的参数位置采用相同规则。需要跨调用保存的参数写作 `callback: escaping fn(...)`。`escaping` 仅在参数类型的 `fn` 或 `nosuspend fn` 前按上下文识别，其它位置可作普通名字。限定词顺序为参数 mode、`escaping`、`nosuspend`、`fn`。
+函数类型参数默认不逃逸。函数类型内部的参数位置采用相同规则。需要跨调用保存的参数写作 `callback: escaping fn(...)`。`escaping` 在参数位置位于函数类型及其限定词前，其它位置可作普通名字。
 
 - 不逃逸参数可被调用、转交给不逃逸参数、绑定到局部常量或变量、参与条件值选择，并被不逃逸的局部闭包捕获。别名、条件值和捕获闭包保留同一不逃逸限制。
 - 不逃逸值不能进入字段、数组、Map、Set、聚合或模块存储，不能从函数返回，不能被逃逸闭包捕获，不能传给 `escaping` 参数，不能写入 `ref` 所指变量。局部变量自身的保存与赋值保留不逃逸限制。
@@ -6387,18 +6390,19 @@ Hosted target 按 verified entry plan 选择 NONE / SINGLE / MULTI scheduler。F
 ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
              // provide is recognized at the start of a statement when '(' follows
              // and the matching ')' is followed by '{' on the same line.
-ProvideEntry ::= KeyPath ':' Expression
+ProvideEntry ::= KeyPath ':' Expression | '...' Expression
 KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
 
 - **声明**：`ContextKey<T>(默认值)` 以 `const` 命名，`T` 须是 Sendable。`ContextKey` 对象本身是身份（key），构造参数是没有提供值时 `get()` 返回的默认值，不是 key 的名字。
 - **识别**：`provide` 是上下文关键字，只在语句开头、后跟 `(`、且与之匹配的 `)` 后在同一行紧跟 `{` 时识别；其它位置的 `provide` 是普通标识符。
-- **条目**：key 路径必须解析到 `ContextKey<T>` 的 `const` 绑定，可以是本地、本模块、按名字导入或带模块限定的导出常量；参数、`var` 与表达式结果都不行。值的类型为 `T`。允许尾逗号，条目可以跨行；空列表、同一语句头中同一 key 出现两次都是编译错误。
-- **求值与生效**：条目从左到右在外层上下文中全部求值，任一项失败时照常传播，一个绑定都不生效；全部成功后一起生效，所以 `provide (a: 10, b: a.get())` 中 `b` 得到 `a` 在外层的值。
+- **条目**：key 路径必须解析到 `ContextKey<T>` 的 `const` 绑定，可以是本地、本模块、按名字导入或带模块限定的导出常量；参数、`var` 与表达式结果都不行。值的类型为 `T`。`...e` 条目展开一个 `Context` 快照，`e` 的类型须是 `Context`。允许尾逗号，条目可以跨行；空列表是编译错误。
+- **重复**：同一语句头中两个显式条目指向同一 key 是编译错误。展开与显式条目、展开与展开之间重叠时，后写的覆盖先写的。
+- **求值与生效**：条目从左到右在外层上下文中全部求值（含 `...` 的操作数），任一项失败时照常传播，一个绑定都不生效；全部成功后按书写顺序一起生效，所以 `provide (a: 10, b: a.get())` 中 `b` 得到 `a` 在外层的值。
 - **块内与离开**：块内的调用与块内启动的任务读到这些值；块内 `return`、`break`、`continue`、`try`、`defer` 照常，块内的 `go` 仍属于外层 `scope`。离开块（包括展开）时恢复进入前的上下文，嵌套的 `provide` 只影响内层块。
 - **读取**：`k.get()`，没有绑定时得到默认值。绑定不可修改，没有 `set`；按请求累计的可变状态，绑定一个可变的 Sendable 对象。`ContextKey` 没有字符串显示，读值须写 `k.get()`。
-- **继承**：`go`（含各选项）与 `scope` 成员在启动时复制当前绑定；之后父任务重新绑定不影响已经启动的子任务。
+- **继承**：`go`（含各选项）、`scope` 成员与 `sys.Thread.spawn` 在启动时复制当前绑定；之后父方重新绑定不影响已经启动的子方。
 - `sys.ThreadLocal` 跟着线程走，用于 `sys.Thread` 与运行时组件；跟着任务走的上下文用 `ContextKey`。
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
@@ -6418,6 +6422,46 @@ main()
 ```output
 7
 10
+```
+<!-- /xr-source -->
+**快照**：把一个任务的上下文交给另一个任务处理时，用 `Context` 快照。
+
+- **`Context`**：prelude 的 `final class`，实现 Sendable。不能构造，没有公开成员，也没有字符串显示。
+- **`Context.current()`**：捕获当前任务的整条绑定链，耗时为常数。快照只含被 `provide` 过的条目，不含默认值。
+- **展开**：`provide (...ctx) { }` 把快照中每个 key 的最内层条目叠加到当前上下文上；快照没有涉及的 key 保持当前值。
+- 快照是 Sendable 值，可以交给其他任务或线程，在那里展开。读值只有 `k.get()`，设值只有 `provide`；没有 `ctx.get(k)` 或 `ctx.with(k, v)`。
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-018 -->
+```xray @run
+const traceId = ContextKey<string>("-")
+const region = ContextKey<string>("-")
+
+fn show() {
+    print("${region.get()} ${traceId.get()}")
+}
+
+fn work(request: Context) {
+    provide (traceId: "idle", region: "eu") {
+        provide (...request) {
+            show()
+        }
+        show()
+    }
+}
+
+fn accept() {
+    const request = Context.current()
+    const handler = go work(request)
+    await handler
+}
+
+provide (traceId: "req-7") {
+    go accept()
+}
+```
+```output
+eu req-7
+eu idle
 ```
 <!-- /xr-source -->
 
@@ -7017,7 +7061,7 @@ print(a[0], a[1])           // head head
 ```
 <!-- /xr-source -->
 
-同源 Array 清单保留完整32成员：30个实例方法、1个静态方法和1个属性。当前结构化声明准入27个成员（25个实例方法、withCapacity和capacity）；sort当前仅接Array<i64>的零实参升序调用，比较器与其它元素类型仍拒绝。未准入的五个实例方法为iterator、entriesIterator、ptr、mutPtr和toString。操作身份来自 `stdlib/types/array.xr` 的同源结构化声明，名字只用于查找。准入是编译/执行边界，完整安全、资源与性能资格仍须各批实际证据。
+同源 Array 清单保留全部 32 个成员，包括 30 个实例方法、1 个静态方法和 1 个属性。当前准入 28 个成员，包括 26 个实例方法、withCapacity 和 capacity。sort 当前仅接收 Array<i64> 的零实参升序调用，比较器与其他元素类型仍拒绝。toString 复用现役 Array 容器显示。未准入的四个实例方法为 iterator、entriesIterator、ptr 和 mutPtr。操作身份来自 `stdlib/types/array.xr` 的同源结构化声明，名字只用于查找。准入是编译和执行边界，完整安全、资源与性能资格仍须各批实际证据。
 
 这些 READ 回调/查询先取得 receiver 的拥有式快照，再按源码顺序各求实参一次；reduce 的顺序为 receiver、callback、initial。map/filter/forEach 按递增索引执行，可接受声明允许的省略尾 index 回调；find/findIndex/every/some 按单元素 bool 回调短路。空 reduce 返回 initial，空 every 为 true，空 some/contains 为 false，无匹配 find 为 none、findIndex/indexOf 为 -1。contains/indexOf 在定义处要求 T:Equal；join 本片只支持 string/bool/rune/已准入数值，separator 默认为空字符串并保留 UTF-8/NUL 字节。ref clear 使用既有可写 place 与写回合同，复制值保持独立。回调继续使用普通间接调用的 throw/panic/suspend/取消与所有权管线，不能从未来实例补足约束。本段冻结操作合同，完整回归、安全、OOM 与物理释放资格以实际批次证据为准。
 
@@ -7258,7 +7302,7 @@ print(len(empty))           // 0
 
 ### 14.18 线程与同步 handle
 
-`Thread<T>` 是 prelude handle 类型，公开 `done` 属性与 `join()` 方法。导入 `sys` 后，用 `sys.Thread.spawn(body)` 启动 OS 线程；与 `go` 相同，body 是无参数的函数值或一次直接调用，只能捕获任务可以捕获的值。body 在自己的线程上运行到结束：不得挂起，也不得抛出错误，并且读取每个 `ContextKey` 的默认值而不是启动方的绑定。`join()` 阻塞而不挂起，因此 `defer` 与不得挂起的代码都可以 join；它返回 body 结果的副本，重新抛出 body 的 panic，并且可以重复调用。Thread 不能被 await，也没有 detach：程序结束时会等待所有线程。`CountdownLatch`、`EventCount`、`ResultGroup`、`Semaphore`、`WorkQueue` 等类型从 `sync` 模块导入；`Logger` 从 `log` 模块导入；连接与监听器类型从 `net` 模块导入。
+`Thread<T>` 是 prelude handle 类型，公开 `done` 属性与 `join()` 方法。导入 `sys` 后，用 `sys.Thread.spawn(body)` 启动 OS 线程；与 `go` 相同，body 是无参数的函数值或一次直接调用，只能捕获任务可以捕获的值。body 在自己的线程上运行到结束：不得挂起，也不得抛出错误；它与任务一样继承启动处的 `ContextKey` 绑定。`join()` 阻塞而不挂起，因此 `defer` 与不得挂起的代码都可以 join；它返回 body 结果的副本，重新抛出 body 的 panic，并且可以重复调用。Thread 不能被 await，也没有 detach：程序结束时会等待所有线程。`CountdownLatch`、`EventCount`、`ResultGroup`、`Semaphore`、`WorkQueue` 等类型从 `sync` 模块导入；`Logger` 从 `log` 模块导入；连接与监听器类型从 `net` 模块导入。
 
 ### 14.19 `Atomic<T>` 方法
 
@@ -7576,6 +7620,8 @@ class PanicInfo {
 | 同步容器 | 新值对其他任务可见前，Mutex / RwLock 在解锁前重新提升 |
 | 模块 `const` 与字面量 | 发布时把值语义部分标为本次执行内永生 |
 | `provide` 提供给 ContextKey 的值 | 提供给任务前 |
+| 继承到另一条 OS 线程的绑定（钉住任务、`sys.Thread` 及其子任务） | 子方启动前 |
+| `Context` 快照链上的 key 与值 | 快照作为值发布时，随快照一起 |
 | `sys.Thread` 体与 `CFn` 可达值 | 线程或外部回调可访问前 |
 
 模块常量与字面量在发布时由同一次遍历完成提升与永生标记。标记沿值语义的拥有边传播，在 class 对象和同步句柄处停止，这些对象继续使用普通计数。模块 `var` 的发布不启用永生标记。每次执行登记自己的永生对象，执行结束时由该执行的模块状态统一释放并退还计费。执行中途的模块卸载与热重载不在此规则范围内。
@@ -9253,7 +9299,7 @@ YieldStmt ::= 'yield' Expression
 ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
              // provide is recognized at the start of a statement when '(' follows
              // and the matching ')' is followed by '{' on the same line.
-ProvideEntry ::= KeyPath ':' Expression
+ProvideEntry ::= KeyPath ':' Expression | '...' Expression
 KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->

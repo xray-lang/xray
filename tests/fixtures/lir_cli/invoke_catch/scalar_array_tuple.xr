@@ -1,0 +1,11 @@
+enum Missing { Value }
+fn vectors() throws(Missing) -> (Array<i64>, Array<f64>, Array<bool>) {
+    return (Array<i64>([-7]), Array<f64>([1.5]), Array<bool>([true]))
+}
+fn receive() {
+    const row = try! vectors()
+    print(row[0][0])
+    print(row[1][0])
+    print(row[2][0])
+}
+receive()

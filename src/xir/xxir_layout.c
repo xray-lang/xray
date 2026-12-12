@@ -43,8 +43,7 @@ static XrXirStatus layout_function_bounds(const XrXirModule *module) {
 
 static XrXirStatus layout_structure(const XrXirModule *module, const XrXirCompileContext *context, XrCompileRequestControl *control) {
     XrXirStatus status = xr_xir_compile_types_structure_verify(context, module->types);
-    if (status == XR_XIR_OK) status = xr_xir_compile_declarations_verify(context,
-        module->declarations, module->types, module->function_count, module->linkage_kind, control);
+    if (status == XR_XIR_OK) status = xir_module_declarations_verify(context,module,control);
     return status == XR_XIR_OK ? layout_function_bounds(module) : status;
 }
 

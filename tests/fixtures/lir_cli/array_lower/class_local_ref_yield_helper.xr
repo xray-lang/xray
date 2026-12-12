@@ -1,0 +1,18 @@
+final class Connection {
+    number: i64
+    init(number: i64) { this.number = number }
+}
+
+fn helper() { Task.yieldNow() }
+
+fn replace(conn: ref Connection) {
+    helper()
+    conn = Connection(7)
+}
+
+fn invoke(handler: escaping fn(ref Connection)) {
+    var local = Connection(1)
+    handler(ref local)
+    print(local.number)
+}
+invoke(replace)

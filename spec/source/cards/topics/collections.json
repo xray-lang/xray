@@ -21,7 +21,7 @@
       "fences": [
         "types-array"
       ],
-      "markdown": "The new-XIR Array subset admits typed and homogeneous literals, contextual empty literals, ordinary logical copies, parameters/returns, index reads/writes and the27 structured member operations listed in spec §14.7. Its complete32-member inventory consists of30 instance methods, withCapacity and capacity. sort() currently accepts only zero-argument ascending Array<i64> calls; comparator arguments and other element types remain rejected. The five unadmitted instance methods are iterator, entriesIterator, ptr, mutPtr and toString. Array is a value struct; COW preserves independent copies. Borrowed slices and pointer/iterator protocols require their own admission and lifetime validation. Member admission does not replace full safety, resource or performance qualification."
+      "markdown": "The new-XIR Array subset admits typed and homogeneous literals, contextual empty literals, ordinary logical copies, parameters and returns, index reads and writes, and the 28 structured member operations listed in spec §14.7. Its complete 32-member inventory consists of 30 instance methods, withCapacity and capacity. sort() currently accepts only zero-argument ascending Array<i64> calls, with comparators and other element types still rejected. toString() uses container display, including for byte arrays. The four unadmitted instance methods are iterator, entriesIterator, ptr and mutPtr. Array is a value struct with COW for independent copies. Borrowed slices, pointers and iterator protocols require their own admission and lifetime validation. Full safety, resource and performance qualification still requires separate verification."
     },
     {
       "heading": "Map",

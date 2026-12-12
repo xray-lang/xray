@@ -257,6 +257,21 @@ def main() -> None:
                                    stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, timeout=30)
         return status, out.read_bytes(), err.read_bytes()
 
+    old_time_ns = 946684800 * 10**9
+
+    def run_path_case(command, cwd, name, *, limit=False, stdlib=None):
+        if name != "touch_nul":
+            return run(command, cwd, "run", limit=limit, stdlib=stdlib)
+        # Scope the timestamp observation to the rejected operation. In
+        # particular the native compiler works in this same directory.
+        sentinel = cwd / "file"
+        os.utime(sentinel, ns=(old_time_ns, old_time_ns))
+        result = run(command, cwd, "run", limit=limit, stdlib=stdlib)
+        after = sentinel.stat()
+        assert (after.st_atime_ns, after.st_mtime_ns) == (old_time_ns, old_time_ns), (
+            name, cwd.name, old_time_ns, after.st_atime_ns, after.st_mtime_ns)
+        return result
+
     with tempfile.TemporaryDirectory(prefix="host-path-", dir=args.output.resolve()) as directory:
         work = Path(directory)
         check_long_relative_path(work, fixtures, binary, run)
@@ -273,7 +288,6 @@ def main() -> None:
             source = fixtures / (name + ".xr")
             mirrored = stdlib if name in ("rmdir", "rmdir_nul") else None
             vm_dir, native_dir = work / (name + "-vm"), work / (name + "-native")
-            old_time_ns = 946684800 * 10**9
             for cwd in (vm_dir, native_dir):
                 cwd.mkdir()
                 (cwd / "file").write_bytes(b"keep")
@@ -302,8 +316,6 @@ def main() -> None:
                     (cwd / "目录").mkdir()
                     for name_to_touch in ("文件.txt", "目录"):
                         os.utime(cwd / name_to_touch, ns=(old_time_ns, old_time_ns))
-                elif name == "touch_nul":
-                    os.utime(cwd / "file", ns=(old_time_ns, old_time_ns))
                 if name == "file_open_write":
                     (cwd / "preserved").write_bytes(b"preserve")
                     (cwd / "truncated").write_bytes(b"truncate")
@@ -313,7 +325,7 @@ def main() -> None:
                 if name == "file_identity":
                     identity_links(cwd)
             limited = name == "file_open_write"
-            vm = run([binary, "run", source], vm_dir, "run", limit=limited, stdlib=mirrored)
+            vm = run_path_case([binary, "run", source], vm_dir, name, limit=limited, stdlib=mirrored)
             output = native_dir / ("program.exe" if os.name == "nt" else "program")
             built = run([binary, "build", source, "-o", output], native_dir, "build", stdlib=mirrored)
             if name in chdir_rejections:
@@ -327,7 +339,7 @@ def main() -> None:
                 assert expected in vm[2], vm
             else:
                 assert built[0] == 0 and not built[2], (name, built)
-                native = run([output], native_dir, "run", limit=limited)
+                native = run_path_case([output], native_dir, name, limit=limited)
                 assert vm == native, (name, vm, native)
                 if name == "mkdir":
                     assert vm == (0, b"true\ntrue\nfalse\nfalse\n", b""), vm
@@ -393,9 +405,6 @@ def main() -> None:
                         assert not (cwd / "missing").exists()
                 elif name == "touch_nul":
                     assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
-                    for cwd in (vm_dir, native_dir):
-                        metadata = (cwd / "file").stat()
-                        assert metadata.st_atime_ns == metadata.st_mtime_ns == old_time_ns
                 elif name == "file_open_write":
                     assert vm == (0, b"true\n" * 5, b""), vm
                     for cwd in (vm_dir, native_dir):

@@ -939,6 +939,34 @@ module os {
     return_ownership: "fresh"
   }
 
+  fn __execPipeCloseWrite {
+    signature: "(writeToken: i64): bool"
+    doc: "Close a shell capture write endpoint owned by the current execution root"
+    vm: ""
+    aot: ""
+    argc: 1
+    arg_spec: "i"
+    aot_direct: false
+    link_object: false
+    layer: "system"
+    visibility: "internal"
+    return_ownership: "fresh"
+  }
+
+  fn __execPipeOpen {
+    signature: "(): (i64, i64)?"
+    doc: "Open shell capture endpoints owned by the current execution root"
+    vm: ""
+    aot: ""
+    argc: 0
+    arg_spec: ""
+    aot_direct: false
+    link_object: false
+    layer: "system"
+    visibility: "internal"
+    return_ownership: "fresh"
+  }
+
   fn __platform {
     signature: "(): string"
     doc: "Host operating system name"
@@ -1510,7 +1538,7 @@ module io {
   }
 
   fn __makeTempFile {
-    signature: "(root: string): string?"
+    signature: "(root: string): Path?"
     doc: "Create a uniquely named file inside the given root"
     host_leaf: "blocking-text-result"
     vm: "io_make_temp_file"
@@ -2021,7 +2049,7 @@ module net {
   }
 
   fn __readInto {
-    signature: "(conn: NetConn, buffer: Array<u8>, maxlen: i64): i64"
+    signature: "(conn: NetConn, buffer: ref Array<u8>, maxlen: i64): i64"
     doc: "Read once into a caller buffer; 0 is EOF, -1 is a stored error"
     vm: "net_read_into_yieldable"
     vm_binding: "yieldable"
@@ -2195,6 +2223,17 @@ module net {
     layer: "runtime"
   }
 
+  fn __connIoCode {
+    signature: "(conn: NetConn): i64"
+    doc: "Portable error code recorded on a connected stream; 0 when none"
+    vm: ""
+    aot: ""
+    argc: 1
+    arg_spec: "v"
+    aot_direct: false
+    layer: "runtime"
+  }
+
   fn __connLastErrno {
     signature: "(conn: NetConn): i64"
     doc: "Raw errno captured for the last failed connection operation"
@@ -2334,6 +2373,33 @@ module net {
     caps: "coro,netpoll"
   }
 
+  fn __streamReadOwned {
+    signature: "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?"
+    doc: "Read into a fresh Array through the connection's current TCP or TLS transport; null means EOF or a stored error"
+    vm: ""
+    aot: ""
+    vm_binding: "yieldable"
+    argc: 3
+    arg_spec: "vvv"
+    aot_direct: false
+    layer: "runtime"
+    return_ownership: "fresh"
+    caps: "coro,netpoll"
+  }
+
+  fn __tcpWrite {
+    signature: "(conn: NetConn, data: Array<u8>): i64"
+    doc: "Drain a plain TCP connection with exclusive transport access; return the partial count or -1 when no bytes were written on error"
+    vm: ""
+    aot: ""
+    vm_binding: "yieldable"
+    argc: 2
+    arg_spec: "vv"
+    aot_direct: false
+    layer: "runtime"
+    caps: "coro,netpoll"
+  }
+
   fn __udpBind {
     signature: "(port: i64, addr: string): __NetConnStorage?"
     doc: "Bind a UDP socket; empty addr binds the wildcard address"
@@ -2375,7 +2441,7 @@ module net {
   }
 
   fn __udpRecvInto {
-    signature: "(conn: NetConn, buffer: Array<u8>, deadlineMs: i64): i64"
+    signature: "(conn: NetConn, buffer: ref Array<u8>, deadlineMs: i64): i64"
     doc: "Receive one datagram into a caller buffer under an absolute deadline; bytes received, or -1 with a stored code"
     vm: "net_udp_recv_into_yieldable"
     vm_binding: "yieldable"
@@ -2411,5 +2477,12 @@ module net {
     aot_direct: true
     link_object: false
     layer: "runtime"
+  }
+}
+
+module sync {
+  native_class __ProtectedSlotStorage {
+    visibility: "internal"
+    host_storage: true
   }
 }

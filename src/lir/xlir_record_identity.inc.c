@@ -52,6 +52,10 @@ static bool lir_record_identity_valid(const XrLirModule *m, const XrLirRecordIde
             name = XR_NATIVE_BUFFER_PTR_NAME;
             break;
         case XR_NATIVE_DECLARATION_FILE_STORAGE: name = "__FileStorage"; break;
+        case XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE:
+            module = XR_NATIVE_PROTECTED_SLOT_MODULE;
+            name = XR_NATIVE_PROTECTED_SLOT_NAME;
+            break;
         case XR_NATIVE_DECLARATION_FILE_STAT: name = "__FileStat"; break;
         case XR_NATIVE_DECLARATION_NET_CONN_STORAGE:
             module = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
@@ -60,6 +64,10 @@ static bool lir_record_identity_valid(const XrLirModule *m, const XrLirRecordIde
         case XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE:
             module = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
             name = "__NetListenerStorage";
+            break;
+        case XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE:
+            module = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
+            name = "__TlsContextStorage";
             break;
         default: return false;
         }
@@ -75,6 +83,8 @@ static bool lir_record_identity_valid(const XrLirModule *m, const XrLirRecordIde
 
 static bool lir_record_payload_identity_valid(const XrLirModule *m, const XrLirRecordIdentity *identity,
     const XrLirRecordField *fields, uint32_t count, bool class_only) {
+    if (identity->native_id == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE ||
+        identity->native_id == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE) return !count && !class_only;
     if (identity->native_id != XR_NATIVE_DECLARATION_FILE_STAT)
         return !class_only || (!identity->native_id && !identity->flags);
     if (!class_only || count != XR_NATIVE_FILE_STAT_FIELD_COUNT) return false;

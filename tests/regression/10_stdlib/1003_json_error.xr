@@ -14,9 +14,9 @@ fn test_parse_value_throws_on_error() {
     var caught = false
     try {
         JSON.parseValue("{incomplete")
-    } catch panic (e) {
+    } catch (e: JSON.ParseError) {
         caught = true
-        assert(string(e).contains("JSON"))
+        assertEqual(e, JSON.ParseError.InvalidSyntax)
     }
     assert(caught)
 }

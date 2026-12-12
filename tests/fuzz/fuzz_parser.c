@@ -7,11 +7,7 @@
  *
  * fuzz_parser.c - Fuzzing harness for the parser
  *
- * Build with libFuzzer:
- *   clang -g -O1 -fsanitize=fuzzer,address,undefined \
- *     -I../../src -I../../src/frontend/lexer -I../../src/frontend/parser \
- *     fuzz_parser.c -L../../build -lxray_core -lm -lpthread \
- *     -o fuzz_parser
+ * Build the fuzz_parser target with ENABLE_FUZZING.
  *
  * Run:
  *   ./fuzz_parser corpus/ -max_len=4096
@@ -22,21 +18,30 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "frontend/lexer/xlex.h"
-#include "frontend/parser/xparse.h"
-#include "frontend/parser/xast.h"
-#include "frontend/parser/xast_api.h"
 #include "base/xarena.h"
+#include "base/xmalloc.h"
+#include "frontend/parser/xparse.h"
+#include "frontend/parser/xast_api.h"
+#include "toolchain/xcompiler_arena_backing.h"
 #include "toolchain/xcompiler_session.h"
-#include "xray_vm.h"
 
-static XrVMRuntime *fuzz_isolate(void) {
-    static XrVMRuntime *iso = NULL;
-    if (!iso) {
-        XrVMConfig params = {0};
-        iso = xray_vm_new_full(&params);
+static void parse_input(XrCompilerSession *session, const char *input) {
+    XrArenaBacking backing = {0};
+    XrCompileState *state = xr_compile_session_compile_state(session);
+    if (xr_compiler_arena_state_backing(state, &backing) != XR_ARENA_OK)
+        return;
+
+    XrArena arena = {0};
+    Parser parser = {0};
+    if (xr_arena_open(&arena, XR_ARENA_SEGMENT_SIZE, &backing) == XR_ARENA_OK &&
+        xr_compile_parser_open(&parser, session, input, "<fuzz>", &arena) == XR_PARSE_OK) {
+        AstNode *program = NULL;
+        XrParseStatus status = xr_compile_parse_recoverable(&parser, &program);
+        if ((status == XR_PARSE_OK || status == XR_PARSE_RECOVERED) != (program != NULL))
+            abort();
+        xr_program_destroy(program);
     }
-    return iso;
+    xr_arena_destroy(&arena);
 }
 
 /*
@@ -55,44 +60,24 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     }
 
     /* Create null-terminated string from fuzzer input */
-    char *input = (char *) malloc(size + 1);
+    char *input = xr_malloc(size + 1);
     if (!input) {
         return 0;
     }
     memcpy(input, data, size);
     input[size] = '\0';
 
-    XrVMRuntime *iso = fuzz_isolate();
-    if (!iso) {
-        free(input);
-        return 0;
+    const XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, true};
+    XrCompileResources *resources = NULL;
+    if (xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK) {
+        XrCompilerSession *session = NULL;
+        if (xr_compile_session_new(resources, &session) == XR_COMPILE_RESOURCE_OK) {
+            parse_input(session, input);
+            xr_compile_session_free(session);
+        }
+        xr_compile_resources_release(resources);
     }
-
-    XrArena arena;
-    xr_arena_init(&arena, XR_ARENA_SEGMENT_SIZE);
-    XrCompilerSessionScope parse_scope;
-    if (!xr_compiler_session_push_arena(xr_compiler_session_current_for_isolate(iso), &arena,
-                                        "<fuzz>", &parse_scope)) {
-        xr_arena_destroy(&arena);
-        free(input);
-        return 0;
-    }
-
-    /* Initialize parser with an explicit compiler-session arena. */
-    Parser parser;
-    xr_parser_init(&parser, xr_compiler_session_current_for_isolate(iso), input, "<fuzz>", &arena);
-
-    /* Parse the input using recoverable mode - errors are expected */
-    AstNode *ast = xr_parse_recoverable(&parser);
-    xr_compiler_session_pop_arena(&parse_scope);
-
-    /* Free AST if successfully parsed */
-    if (ast) {
-        xr_program_destroy(ast);
-    }
-
-    xr_arena_destroy(&arena);
-    free(input);
+    xr_free(input);
     return 0;
 }
 

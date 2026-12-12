@@ -249,6 +249,7 @@ static bool source_authentic_reference_context(SourceContext *ctx,
     if (root == XR_XIR_CALLABLE_ROOT_UNRESOLVED && !no_suspend) return true;
     XrXirTypeNode signature = *xr_xir_callable_signature(&ctx->types, *type);
     signature.flags = (signature.flags & ~XR_XIR_CALLABLE_ROOT_MASK) | root;
+    if (context) signature.flags |= context->flags & XR_XIR_CALLABLE_SENDABLE;
     if (no_suspend) signature.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
     return source_intern_type(ctx, signature, type);
 }
@@ -272,7 +273,7 @@ static bool source_reference_promise(SourceContext *ctx, AstNode *node,
         XrXirTypeNode signature = *actual;
         signature.flags = (signature.flags & ~XR_XIR_CALLABLE_ROOT_MASK) |
             XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_NO_SUSPEND |
-            (context->flags & XR_XIR_CALLABLE_ROOT_MASK);
+            (context->flags & (XR_XIR_CALLABLE_ROOT_MASK | XR_XIR_CALLABLE_SENDABLE));
         if (!source_intern_type(ctx, signature, type)) return false;
         ctx->identities[function].promises |= XR_XIR_FUNCTION_NO_SUSPEND;
         return true;

@@ -1,0 +1,28 @@
+import runtime
+import time
+
+fn waiting() -> i64 {
+    time.sleep(60000)
+    return 0
+}
+fn invoke(callback: escaping sendable fn() -> i64) -> i64 { return callback() }
+
+fn cancel(seed: i64) {
+    const saved = seed
+    const callback: sendable fn() -> i64 = fn() -> i64 {
+        print(saved)
+        Task.yieldNow()
+        var child = go waiting()
+        child.cancel()
+        return await child
+    }
+    var task = go invoke(callback)
+    print(task.awaitResult().ordinal)
+}
+fn run() {
+    cancel(41)
+    const before = runtime.liveBytes()
+    cancel(42)
+    print(runtime.liveBytes() == before)
+}
+run()

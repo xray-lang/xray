@@ -44,7 +44,7 @@ static void slice_boundary_projection(SliceBoundaryFixture *c) {
             if (f == 2) CHECK(returned && homes->view_result_parameter == 1);
         }
         if (f == 1) {
-            CHECK(homes->transfer_count == 2 && homes->frame.slot_count == 5);
+            CHECK(homes->transfer_count == 2 && homes->frame.slot_count == 8);
             for (size_t t = 0; t < homes->transfer_count; ++t) {
                 const XrLirHomeTransfer *transfer = &homes->transfers[t];
                 CHECK(transfer->source == formal && !transfer->source_workspace && transfer->target_workspace &&

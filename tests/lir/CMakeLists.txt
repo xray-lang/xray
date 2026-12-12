@@ -85,7 +85,7 @@ add_dependencies(lir_host_remove_control xray)
 add_executable(test_lir_c_faults test_lir_c_faults.c "${PROJECT_SOURCE_DIR}/src/lir/xi_cgen_verify_output.c")
 target_include_directories(test_lir_c_faults PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(test_lir_c_faults PRIVATE xray_lir_value_layout xray_compile_resources)
-target_link_libraries(test_lir_core PRIVATE xray_lir)
+target_link_libraries(test_lir_core PRIVATE xray_lir xray_lir_bytecode)
 add_executable(test_lir_source_input test_lir_source_input.c)
 target_link_libraries(test_lir_source_input PRIVATE xray_xir_source)
 add_executable(test_lir_net_tls_checked test_lir_net_tls_checked.c)
@@ -294,6 +294,11 @@ add_test(NAME test_lir_test_suite_catalog COMMAND ${XRAY_PYTHON} -X utf8
     --vm-driver $<TARGET_FILE:lir_test_suite_vm>
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-suite" ${lir_test_suite_args})
 set_tests_properties(test_lir_test_suite_catalog PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
+add_test(NAME test_lir_json_regression_catalogs COMMAND ${XRAY_PYTHON} -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_test_suite_catalog.py" --migrated-json
+    --vm-driver $<TARGET_FILE:lir_test_suite_vm>
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/json-regression-catalogs" ${lir_test_suite_args})
+set_tests_properties(test_lir_json_regression_catalogs PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 180)
 set(lir_test_deadline_args ${lir_test_suite_args})
 if(ENABLE_TSAN)
     list(APPEND lir_test_deadline_args --tsan)
@@ -309,6 +314,7 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
         json_generic_lexical_nullable_record_map
         json_nested_lexical_record_map
         json_nested_array_parse json_lexical_nested_array_field json_indexed_nested_array_field
+        json_lexical_scalar_map_array
         json_indexed_record_map_field json_indexed_float_map_field json_indexed_scalar_matrix_field
         json_generic_decode json_generic_collections json_float_map_parse json_nullable_scalar_array_parse
         json_class_array_parse json_class_array_decode json_class_array_path json_generic_class_array json_generic_lexical_class_array_fields
@@ -318,7 +324,7 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
         json_generic_object_targets json_nullable_nominal_invoke json_materialized_record_array json_materialized_record_map
         json_materialized_bool_map json_materialized_f64_map
         json_generic_materialized_record_map
-        json_materialized_nested_array
+        json_materialized_nested_array json_materialized_scalar_map_array
         json_materialized_nested_array_field
         json_generic_encode json_generic_union_encode json_generic_float_map_union_encode
         json_generic_text_integer_map_union_encode json_generic_named_record_map_union_encode
@@ -353,10 +359,11 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
         --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
         --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
         --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/catalog-root" --group "${catalog_group}" ${lir_c_native_options} ${catalog_native_build_options})
-    # The JSON groups run several optimized VM/native pairs sequentially.
-    # Keep the per-command watchdog and give the aggregate MSVC group longer.
+    # Each command keeps its own watchdog. The aggregate allows for sequential
+    # optimized host builds, including all 14 parse-with-rest programs on macOS.
     set(catalog_timeout 120)
-    if(WIN32 AND NOT catalog_group STREQUAL "root")
+    if((WIN32 AND NOT catalog_group STREQUAL "root") OR
+            (CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND catalog_group STREQUAL "json_parse_with_rest"))
         set(catalog_timeout 240)
     endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
@@ -369,6 +376,10 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
     endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND catalog_group STREQUAL "json_public_class_defaults")
         # Each class-default native fixture compiles a large generated C source.
+        set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND catalog_group STREQUAL "json_public_records")
+        # This group builds its warm/cold record fixtures sequentially.
         set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
     endif()
     if(catalog_native_build_options)
@@ -403,15 +414,57 @@ set_tests_properties(test_lir_cli_net_connect PROPERTIES LABELS "unit;lir;vm;nat
 add_test(NAME test_lir_cli_net_tcp_read COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_tcp_read.py"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_net_tcp_read PROPERTIES LABELS "unit;lir;vm;native;native-runtime;concurrency;ownership" TIMEOUT 100)
+add_test(NAME test_lir_cli_net_read_into COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_read_into.py"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_net_read_into PROPERTIES LABELS "unit;lir;vm;native;native-runtime;concurrency;ownership" TIMEOUT 100)
+add_test(NAME test_lir_cli_net_last_errno COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_last_errno.py"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_net_last_errno PROPERTIES LABELS "unit;lir;vm;native;native-runtime;concurrency" TIMEOUT 100)
+add_test(NAME test_lir_cli_net_udp_bind COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_udp_bind.py"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_net_udp_bind PROPERTIES LABELS "unit;lir;vm;native;native-runtime;ownership" TIMEOUT 100)
+foreach(family IN ITEMS 4 6)
+    add_test(NAME test_lir_cli_net_udp_receive_ipv${family} COMMAND ${XRAY_PYTHON}
+        "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_udp_receive.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" ${family})
+    set_tests_properties(test_lir_cli_net_udp_receive_ipv${family} PROPERTIES LABELS "unit;lir;vm;native;native-runtime;ownership" TIMEOUT 100)
+endforeach()
+add_test(NAME test_lir_cli_net_tcp_write COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_tcp_write.py"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_net_tcp_write PROPERTIES LABELS "unit;lir;vm;native;native-runtime;concurrency;ownership" TIMEOUT 100)
+add_test(NAME test_lir_cli_net_tcp_shutdown COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_tcp_shutdown.py"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_net_tcp_shutdown PROPERTIES LABELS "unit;lir;vm;native;native-runtime;concurrency" TIMEOUT 75)
 add_test(NAME test_lir_cli_net_accept COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_accept.py"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_net_accept PROPERTIES LABELS "unit;lir;vm;native;native-runtime;concurrency" TIMEOUT 100)
+add_test(NAME test_lir_cli_net_task_transfer
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_net_task_transfer.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-net-task-transfer)
+set_tests_properties(test_lir_cli_net_task_transfer PROPERTIES TIMEOUT 480 PROCESSORS 2
+    LABELS "cli;lir;native;concurrency;ownership;net")
 if(TARGET xray_native_tls_sdk)
     set(tls_identity_driver $<TARGET_FILE:test_os_tls_client>)
+    add_test(NAME test_lir_cli_http2_request COMMAND ${XRAY_PYTHON}
+        "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_http2_request.py"
+        $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" ${tls_identity_driver})
+    set_tests_properties(test_lir_cli_http2_request PROPERTIES TIMEOUT 150 LABELS "lir;vm;native;tls;concurrency;ownership")
+    add_test(NAME test_lir_cli_net_tls_transfer COMMAND ${XRAY_PYTHON}
+        "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_tls_transfer.py"
+        $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" ${tls_identity_driver})
+    set_tests_properties(test_lir_cli_net_tls_transfer PROPERTIES TIMEOUT 90 LABELS "lir;vm;native;tls;concurrency")
+    add_test(NAME test_lir_cli_net_tls_server_context COMMAND ${XRAY_PYTHON}
+        "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_tls_server_context.py"
+        $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" ${tls_identity_driver})
+    set_tests_properties(test_lir_cli_net_tls_server_context PROPERTIES TIMEOUT 90 LABELS "lir;vm;native;tls;ownership;concurrency")
 endif()
 add_test(NAME test_lir_cli_net_tls_checked COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_tls_checked.py"
     $<TARGET_FILE:test_lir_net_tls_checked> $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" ${tls_identity_driver})
 set_tests_properties(test_lir_cli_net_tls_checked PROPERTIES LABELS "unit;lir;vm;native;ownership" TIMEOUT 60)
+add_test(NAME test_lir_cli_sync_slot COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_sync_slot.py"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_sync_slot PROPERTIES LABELS "lir;vm;native;ownership;concurrency" TIMEOUT 60)
 add_test(NAME lir_class_union_is COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_class_union_is.py"
     --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"

@@ -1,0 +1,32 @@
+// A Context handed to a worker carries the requester's bindings into a
+// provide there, without touching what the worker itself inherited.
+const trace = ContextKey<string>("-")
+const id = ContextKey<i64>(0)
+
+fn show(tag: string) {
+    print("${tag} ${id.get()} ${trace.get()}")
+}
+
+fn worker(c: Context) {
+    provide (trace: "worker", id: 1) {
+        show("before")
+        provide (...c) {
+            show("spread")
+        }
+        provide (...c, id: 5) {
+            show("explicit")
+        }
+        show("after")
+    }
+    show("outside")
+}
+
+fn relay() {
+    const c = Context.current()
+    const t = go worker(c)
+    await t
+}
+
+provide (trace: "req-7", id: 42) {
+    go relay()
+}

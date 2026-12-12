@@ -1,0 +1,6 @@
+const callback: nosuspend sendable fn() -> i64 = fn() -> i64 {
+    const task = go produce()
+    return await task
+}
+
+fn produce() -> i64 { return 42 }

@@ -74,7 +74,7 @@ static XrtTaskStep task_call_resume(void *context, XrtTaskResult input) {
         XrtExecutionFailure failure = {0};
         bool returned = xrt_execution_task_guard(task_call_return, &call, &failure);
         if (owns_input) xrt_managed_drop(input.managed);
-        if (!returned && failure.kind == XRT_FAILURE_TEMP) {
+        if (!returned && xrt_execution_failure_is_fatal(&failure)) {
             (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
             return (XrtTaskStep){.failed=true};
         }
@@ -198,11 +198,12 @@ typedef struct NativeGuardedUnit {
     XrtTaskStep inner;
     XrtManagedHeader *release;
     uint32_t source;
+    bool scalar;
 } NativeGuardedUnit;
 
 static void native_unit_release(NativeGuardedUnit *guard, bool abrupt) {
     if (abrupt && guard->release)
-        xrt_native_atomic_bool_store(guard->release, false, XR_ORDER_RELEASE, guard->source);
+        xrt_atomic_guard_release(guard->release, guard->source);
     xrt_managed_drop(guard->release);
     guard->release = NULL;
 }
@@ -258,6 +259,7 @@ static XrtTaskStep native_unit_step_turn(NativeUnitTurn *turn) {
     }
     if (next.drop_frame) next.drop_frame(next.frame);
     guard->inner = (XrtTaskStep){0};
+    int64_t value = guard->scalar ? next.result.value : 0;
     native_unit_release(guard, !completed);
     /* On later turns the scheduler still owns the wrapper and will retire
      * it. Only the first turn owns its unsubmitted reservation directly. */
@@ -269,7 +271,7 @@ static XrtTaskStep native_unit_step_turn(NativeUnitTurn *turn) {
         (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
         return (XrtTaskStep){.failed=true};
     }
-    return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
+    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=value}};
 }
 
 static XrtTaskStep native_unit_step_resume(void *data, XrtTaskResult input) {
@@ -279,13 +281,13 @@ static XrtTaskStep native_unit_step_resume(void *data, XrtTaskResult input) {
 
 static NativeGuardedUnit *native_unit_reserve(XrtManagedHeader *cell, uint32_t source) {
     if (!xrt_managed_retain(cell)) {
-        xrt_native_atomic_bool_store(cell, false, XR_ORDER_RELEASE, source);
+        xrt_atomic_guard_release(cell, source);
         xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
     }
     void *reserved = NULL;
     XrtManagedStatus status = xrt_native_task_frame_allocate_checked(sizeof(NativeGuardedUnit), &reserved);
     if (status != XRT_MANAGED_OK) {
-        xrt_native_atomic_bool_store(cell, false, XR_ORDER_RELEASE, source);
+        xrt_atomic_guard_release(cell, source);
         xrt_managed_drop(cell);
         xrt_native_managed_failure(status, source);
     }
@@ -301,8 +303,9 @@ XR_FUNC XrtTaskStep xrt_task_guarded_unit_step(XrtTaskStep (*start)(void *), voi
 }
 
 XR_FUNC XrtTaskStep xrt_task_guarded_unit_start_caller(XrtTaskStep (*start)(void *), void *context,
-    size_t size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty, XrtManagedHeader *cell, uint32_t source) {
+    size_t size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty, XrtManagedHeader *cell, uint32_t source, bool scalar) {
     NativeGuardedUnit *guard = native_unit_reserve(cell, source);
+    guard->scalar = scalar;
     XRT_PROVEN(empty && !*empty && resume && drop && size >= sizeof(XrtTaskCaller),
         "a guarded task call has its resume, drop and an empty caller frame");
     NativeUnitTurn turn = {.guard=guard, .start=start, .context=context};

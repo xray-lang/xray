@@ -1,0 +1,10 @@
+class Box { number:i64; init(n:i64){this.number=n} }
+fn use(box: ref Box) { print(box.number) }
+fn invoke(callback: escaping sendable fn(ref Box)) {}
+fn main() {
+    invoke(fn(box: ref Box) {
+        const child = go use(ref box)
+        await child
+    })
+}
+main()

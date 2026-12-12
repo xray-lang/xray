@@ -48,11 +48,13 @@ def main() -> None:
                  "module_state_acyclic_class", "module_state_class_array", "module_state_inherited_class",
                  "module_state_class_nested_owners", "module_state_unit_enum", "module_state_enum_array",
                  "module_state_channel_pair", "module_state_optional_group", "module_state_rune",
-                 "module_state_byte_sender_array", "module_state_string_map",
+                 "module_state_json_nested_arrays", "module_state_nullable_array_elements",
+                 "module_state_byte_sender_array", "module_state_unrelated_main_slot", "module_state_restricted_main_slot",
+                 "module_state_string_sender_array_push", "module_state_string_map",
                  "module_state_unpublished", "module_state_unpublished_cycle",
                  "module_state_unpublished_const", "module_state_unpublished_array"):
         source = fixtures / (name + ".xr")
-        negative = name.startswith("module_state_unpublished")
+        negative = name.startswith("module_state_unpublished") or name == "module_state_restricted_main_slot"
         expected_exit = 1 if negative else 0
         expected = b"" if negative else source.with_suffix(".out").read_bytes()
         executable = work / (name + (".exe" if os.name == "nt" else ""))
@@ -72,6 +74,14 @@ def main() -> None:
             else:
                 assert not native.stderr, (name, native.stderr)
 
+    source = fixtures / "module_initializer_enum_error.xr"
+    executable = work / ("enum_error.exe" if os.name == "nt" else "enum_error")
+    vm = run("module_enum_error_vm", [str(binary), "run", str(source)], 1)
+    run("module_enum_error_build", [str(binary), "build", "--native", str(source), "-o", str(executable)], 0)
+    native = run("module_enum_error_native", [str(executable)], 1)
+    assert vm.stdout == native.stdout == b"42\n"
+    assert vm.stderr == native.stderr == b'[Uncaught Error] Failure.Unsupported(WireVersion.Http2, "request")\n'
+
     missing_key = fixtures / "module_state_string_map_missing.xr"
     missing_output = work / ("missing_key.exe" if os.name == "nt" else "missing_key")
     vm = run("map_missing_key_vm", [str(binary), "run", str(missing_key)], 1)
@@ -90,6 +100,7 @@ def main() -> None:
     assert not wrong_output.exists()
 
     for name, diagnostic in (
+        ("module_initializer_enum_error_wrong_type", b"expression cannot satisfy its declared type"),
         ("module_state_byte_sender_worker", b"GO target requires the current instance root execution"),
         ("module_state_byte_sender_borrow", b"mutable borrow of module byte-sender array"),
     ):

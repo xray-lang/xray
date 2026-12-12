@@ -1,0 +1,35 @@
+// Independently negotiated HPACK capacities share the same HTTP/2 wire form.
+import { HpackDecoder, readFrameHeader, validateFrameHeader, NO_ERROR } from http2
+
+fn checkCapacity() {
+    // HEADERS, END_HEADERS, stream 1. The HPACK update to 65536 is the
+    // four-byte vector used by the default-capacity protocol regression.
+    // It follows a zero update that clears an existing dynamic entry.
+    const wire: Array<u8> = [0, 0, 6, 1, 4, 0, 0, 0, 1, 32, 63, 225, 255, 3, 130]
+    const header = readFrameHeader(wire, 0)!
+    assertEqual(validateFrameHeader(header), NO_ERROR)
+    assertEqual(header.length, 6)
+    const decoder = HpackDecoder(65536)
+    // RFC 7541 C.4.1 puts :authority in the first dynamic slot.
+    const request: Array<u8> = [
+        130, 134, 132, 65, 140, 241, 227, 194, 229, 242,
+        58, 107, 160, 171, 144, 244, 255
+    ]
+    assertEqual(decoder.decode(request)!.count(), 4)
+    assertEqual(decoder.lookupValue(62)!, "www.example.com")
+    const headers = decoder.decodeRange(wire, 9, 9 + header.length)!
+    assertEqual(headers.count(), 1)
+    assertEqual(headers.names[0], ":method")
+    assertEqual(headers.values[0], "GET")
+    assert(decoder.lookupValue(62) == null)
+    assertEqual(decoder.decode(request)!.count(), 4)
+    assertEqual(decoder.lookupValue(62)!, "www.example.com")
+    assert(HpackDecoder().decodeRange(wire, 9, 9 + header.length) == null)
+    // A small negotiated capacity follows the same inclusive limit.
+    const to64: Array<u8> = [63, 33, 130]
+    assertEqual(HpackDecoder(64).decode(to64)!.values[0], "GET")
+    assert(HpackDecoder(32).decode(to64) == null)
+}
+
+checkCapacity()
+print("ok")

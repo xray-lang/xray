@@ -1,0 +1,1 @@
+fn hold(slot: __ProtectedSlotStorage) {}

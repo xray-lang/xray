@@ -1,0 +1,12 @@
+fn bump(value: ref i64) -> i64 { value += 1; return value }
+fn apply(callback: fn(ref i64) -> i64, value: ref i64) -> i64 { return callback(ref value) }
+fn run() -> i64 {
+    var value: i64 = 40
+    const action: fn(ref i64) -> i64 = bump
+    print(action(ref value))
+    print(apply(action, ref value))
+    const twice: fn(ref i64) -> i64 = fn(v: ref i64) -> i64 { v *= 2; return v }
+    print(apply(twice, ref value))
+    return value
+}
+print(run())

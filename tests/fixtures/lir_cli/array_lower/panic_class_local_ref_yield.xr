@@ -1,0 +1,16 @@
+final class Connection {
+    number: i64
+    init(number: i64) { this.number = number }
+}
+
+fn replace(conn: ref Connection, divisor: i64) -> i64 {
+    conn = Connection(7)
+    return conn.number / divisor
+}
+
+fn run() {
+    var local = Connection(1)
+    Task.yieldNow()
+    print(replace(ref local, 0))
+}
+run()

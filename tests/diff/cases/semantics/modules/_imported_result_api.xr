@@ -1,0 +1,2 @@
+import { Endpoint } from "./_imported_result_owner"
+export fn parse() -> Endpoint { return Endpoint("localhost") }

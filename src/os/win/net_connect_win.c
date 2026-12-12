@@ -7,6 +7,9 @@
 #include <mswsock.h>
 #include <string.h>
 
+_Static_assert(offsetof(XrOsConnectOperation, overlapped) == 0,
+    "Completion port packets must point to the initial member of a connect operation");
+
 static XrOsConnectStatus connect_status(DWORD error) {
     switch (error) {
     case ERROR_SUCCESS: return XR_OS_CONNECT_OK;
@@ -92,7 +95,7 @@ XR_FUNC bool xr_os_connect_port_read(HANDLE port, int timeout_ms, XrOsConnectOpe
     BOOL ok = GetQueuedCompletionStatus(port, &transferred, &key, &overlapped,
         timeout_ms < 0 ? INFINITE : (DWORD)timeout_ms);
     *error = ok ? ERROR_SUCCESS : GetLastError();
-    *operation = overlapped ? CONTAINING_RECORD(overlapped, XrOsConnectOperation, overlapped) : NULL;
+    *operation = (XrOsConnectOperation *)overlapped;
     return ok || overlapped || *error == WAIT_TIMEOUT;
 }
 

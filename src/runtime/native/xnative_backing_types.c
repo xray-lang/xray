@@ -62,6 +62,7 @@ XR_FUNCDEF bool xrt_backing_collection_matches(const XrtManagedHeader *owner, Xr
     if (kind == XRT_VALUE_MAP_STRING_I64) return xrt_managed_layout_matches_static(owner,&map_i64_spec);
     if (kind == XRT_VALUE_MAP_STRING_BOOL) return backing_producer(owner) == &map_bool_producer;
     if (kind == XRT_VALUE_MAP_STRING_F64) return backing_producer(owner) == &map_f64_producer;
+    if (kind == XRT_VALUE_MAP_STRING_STRING) return xrt_map_string_value_matches(owner);
     if (kind == XRT_VALUE_SET_I64) return xrt_managed_layout_matches_static(owner,&set_i64_spec);
     return xrt_backing_array_matches(owner,xrt_backing_array_kind_from_value(kind));
 }

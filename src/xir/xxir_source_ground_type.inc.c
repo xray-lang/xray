@@ -6,11 +6,23 @@
  *
  * xxir_source_ground_type.inc.c - Declaration type facts without evaluating values
  */
-static bool source_ground_type(SourceContext *ctx,AstNode *node,uint32_t depth,SourceExpectedType *output) {
+static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t depth,
+    SourceExpectedType *output, uint32_t *read_claims) {
     *output=(SourceExpectedType){false,XR_XIR_UNIT, false, false};
+    if (read_claims) *read_claims = 0;
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return node==NULL;
     if (depth>=128) return source_fail(ctx,node,XR_XIR_BUDGET,"ground type collection depth exhausted");
-    if (node->type==AST_GROUPING) return source_ground_type(ctx,node->as.grouping,depth+1,output);
+    if (node->type==AST_GROUPING)
+        return source_ground_read_type(ctx, node->as.grouping, depth+1, output, read_claims);
+    if (node->type==AST_FORCE_UNWRAP) {
+        uint32_t claims;
+        if (!source_ground_read_type(ctx, node->as.unary.operand, depth+1, output, &claims)) return false;
+        /* Flow narrowing already removed any layers this read can claim. */
+        if (claims) --claims;
+        else if (output->present) output->type = xr_hir_nullable_force_hint(&ctx->types, output->type);
+        if (read_claims) *read_claims = claims;
+        return true;
+    }
     if (node->type==AST_IS_EXPR) {
         /* A runtime class-identity test always yields Bool. */
         *output=(SourceExpectedType){true,XR_XIR_BOOL,false,false};return true;
@@ -75,8 +87,11 @@ static bool source_ground_type(SourceContext *ctx,AstNode *node,uint32_t depth,S
         if (binding && (binding->kind==SOURCE_UNIT_LOCAL || binding->kind==SOURCE_UNIT_SLOT)) {
             *output=(SourceExpectedType){true,XR_XIR_UNIT,false,false};return true;
         }
-        if (binding && (binding->kind==SOURCE_LOCAL || binding->kind==SOURCE_SLOT))
+        if (binding && (binding->kind==SOURCE_LOCAL || binding->kind==SOURCE_SLOT)) {
             *output=(SourceExpectedType){true,source_symbol_type(ctx,binding), false, false};
+            if (read_claims && source_fact_subject(ctx, binding))
+                *read_claims = source_fact_depth(ctx, binding);
+        }
         return true;
     }
     if (node->type==AST_INDEX_GET) {
@@ -228,4 +243,8 @@ static bool source_ground_type(SourceContext *ctx,AstNode *node,uint32_t depth,S
         output->present=true;break;
     }
     return true;
+}
+
+static bool source_ground_type(SourceContext *ctx, AstNode *node, uint32_t depth, SourceExpectedType *output) {
+    return source_ground_read_type(ctx, node, depth, output, NULL);
 }

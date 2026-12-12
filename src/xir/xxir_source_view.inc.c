@@ -63,8 +63,14 @@ static bool source_slice_root(SourceContext *ctx,AstNode *node,uint32_t view_kin
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         node=node->as.grouping;
     }
-    if (!node || node->type!=AST_VARIABLE)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"projected view root has not completed Source admission");
+    if (!node || node->type!=AST_VARIABLE) {
+        AstNode *location = node;
+        if (node && node->type == AST_INDEX_GET && node->column <= 0 &&
+                node->as.index_get.index && node->as.index_get.index->line > 0 &&
+                node->as.index_get.index->column > 0)
+            location = node->as.index_get.index;
+        return source_fail(ctx,location,XR_XIR_BAD_TYPE,"projected view root has not completed Source admission");
+    }
     SourceName *binding=visible_name(ctx,node->as.variable.name);
     if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"borrowed range requires a stable typed binding");

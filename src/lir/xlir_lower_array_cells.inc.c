@@ -12,7 +12,10 @@
  */
 static bool lower_physical_cell(const XrLirModule *m, const XrLirFunctionData *f, uint32_t index) {
     const XrLirValueData *value = &f->values[index];
-    return value->type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(m, value->type) ||
+    const XrLirInstructionView *producer = xr_lir_class_ref_payload(m, value->type) ?
+        xr_lir_internal_value_definition(f, index + 1) : NULL;
+    return (producer && producer->op == XR_LIR_CELL_NEW) ||
+        value->type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(m, value->type) ||
         value->type == XR_LIR_SET_I64_CELL || xr_lir_late_string_cell(f, value);
 }
 #include "xlir_lower_view_cells.inc.c"
@@ -110,6 +113,13 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
             cells->indices[v] = ++count;
         }
     XR_DCHECK(count == cells->count, "physical Cell inventory keeps one owner per constructor");
+    uint32_t capture_owner = 0;
+    if (f->capture_byte_cell) {
+        uint32_t value = f->values[f->capture_byte_cell - 1].id;
+        if (!value || value > function->value_count || !cells->indices[value - 1])
+            return lower_unsupported(c, "capture append lost its local byte buffer");
+        capture_owner = cells->indices[value - 1];
+    }
     for (uint32_t v = 0; v < function->value_count; ++v) {
         const XrLirInstructionView *op = xr_lir_internal_value_definition(function, v + 1);
         if (op && (op->op == XR_LIR_ARRAY_BORROW || op->op == XR_LIR_MAP_BORROW || op->op == XR_LIR_SET_BORROW ||
@@ -117,11 +127,21 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
             cells->indices[v] = cells->indices[op->operands[0] - 1];
     }
     for (uint32_t b = 0; b < f->source->block_count; ++b) if (f->reachable[b]) {
+        if (capture_owner && lower_cleanup_nil_return(c, f->source, &f->source->blocks[b])) {
+            /* This return has no data use. Keep the buffer through its
+             * lexical close and retire it on the exit itself. */
+            cells->use[(size_t)b * cells->count + capture_owner - 1] |= LOWER_CELL_LIVE_USE;
+        }
+        /* A body-local guard moves ordinary execution to a fresh block whose
+         * failure successors retire the buffer independently. */
+        uint32_t guarded_exit = capture_owner && f->exits && f->exits[b].id && f->exits[b].id != f->blocks[b].id ?
+            f->exits[b].id : 0;
         /* A failure edge splits a body into pieces joined by the normal
          * edges of their FAIL_BR terminators. */
         for (uint32_t id = f->blocks[b].id, piece = 0; id && piece <= function->block_count; ++piece) {
             const XrLirBlockData *block = &function->blocks[id - 1];
             lower_array_cells_scan_body(cells, b, block);
+            uint32_t current = id;
             id = 0;
             if (block->instruction_count) {
                 const XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
@@ -130,6 +150,9 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
                 if (term->op == XR_LIR_CHECKED_EMPTY_ARRAY)
                     lower_array_cells_scan_body(cells, b, &function->blocks[term->edges[0].target - 1]);
                 if (term->op == XR_LIR_FAIL_BR && block->terminated) id = term->edges[0].target;
+                else if (guarded_exit && current != guarded_exit &&
+                    (xr_lir_pending_cleanup_failure(term->op) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY))
+                    id = term->edges[0].target;
             }
         }
         const XrXirInstruction *call = lower_term(c, f->source, b);
@@ -178,10 +201,21 @@ static bool lower_array_cells_edge(const LowerFunction *f, uint32_t block, uint3
     return false;
 }
 
+/* A local byte buffer or string can stay live on only one successor of
+ * a direct, unscoped call. Its cell belongs to the caller. */
+static bool lower_invoke_local_cell(const LowerFunction *f, uint32_t block,
+    const XrXirInstruction *call, uint32_t owner) {
+    if (call->op != XR_XIR_INVOKE || f->source->blocks[block].frontier) return false;
+    const XrLirFunctionData *function = &f->owner->module->functions[f->function.id - 1];
+    const XrLirValueData *cell = &function->values[f->array_cells.owners[owner].id - 1];
+    return xr_lir_byte_array_cell(cell) || xr_lir_late_string_cell(function, cell);
+}
+
 static bool lower_array_cells_invoke_retires(const LowerFunction *f, uint32_t b, const XrXirInstruction *call) {
     const LowerArrayCells *cells = &f->array_cells;
     for (uint32_t owner = 0; owner < cells->count; ++owner)
-        if ((cells->use[(size_t)b * cells->count + owner] & LOWER_CELL_INVOKE_USE) &&
+        if (((cells->use[(size_t)b * cells->count + owner] & LOWER_CELL_INVOKE_USE) ||
+                lower_invoke_local_cell(f, b, call, owner)) &&
             (lower_array_cell_drop_edge(f, b, call, 0, owner) ||
              lower_array_cell_drop_edge(f, b, call, 1, owner))) return true;
     return false;
@@ -301,6 +335,7 @@ static bool lower_array_cells_release(LowerFunction *f, uint32_t from,
         if (!lower_array_cell_drop_edge(f, from, source, edge, owner)) continue;
         XrLirType type = lower_value_type(f, f->array_cells.owners[owner]);
         XrLirInstruction drop = {.op = xr_lir_map_local_cell(f->owner->module, type) ? XR_LIR_MAP_CELL_DROP :
+            xr_lir_class_ref_payload(f->owner->module, type) ? XR_LIR_CLASS_CELL_DROP :
             type == XR_LIR_SET_I64_CELL ? XR_LIR_SET_CELL_DROP :
             type == XR_LIR_STRING_CELL ? XR_LIR_STRING_CELL_DROP : XR_LIR_ARRAY_CELL_DROP, .type = XR_LIR_UNIT,
             .operands = &f->array_cells.owners[owner], .operand_count = 1, .source = term->source};

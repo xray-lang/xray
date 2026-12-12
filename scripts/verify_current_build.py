@@ -15,7 +15,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
-from current_gate_inventory import gate_tests
+from current_gate_inventory import gate_shard, gate_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,7 +35,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--shard", default="1/1", metavar="K/N",
+                        help="Run only shard K of N of the gates; identity and registration are always checked whole")
     args = parser.parse_args()
+    shard = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", args.shard)
+    if not shard or int(shard[1]) > int(shard[2]):
+        parser.error("--shard must be K/N with 1 <= K <= N")
     args.build = args.build.resolve()
     args.evidence = args.evidence.resolve()
     args.evidence.mkdir(parents=True, exist_ok=True)
@@ -76,6 +81,7 @@ def main() -> None:
     required = host_gates()
     for name in required:
         require(names.count(name) == 1, "Missing or duplicate current gate: " + name)
+    required = gate_shard(required, int(shard[1]), int(shard[2]))
 
     pattern = "^(" + "|".join(map(re.escape, required)) + ")$"
     junit = args.evidence / "current.xml"
@@ -88,7 +94,12 @@ def main() -> None:
             "Requested and executed tests differ")
     require(not list(result.iter("skipped")) and not list(result.iter("failure"))
             and not list(result.iter("error")), "Current gates contain non-passing cases")
-    print(f"Current verification passed: exact CLI, full registration, {len(required)} tests.", flush=True)
+    slowest = sorted(cases, key=lambda case: -float(case.attrib.get("time", 0)))[:20]
+    print("Slowest gates (seconds):", flush=True)
+    for case in slowest:
+        print(f"  {float(case.attrib.get('time', 0)):9.2f}  {case.attrib['name']}", flush=True)
+    print(f"Current verification passed: exact CLI, full registration, {len(required)} tests"
+          f" (shard {args.shard}).", flush=True)
 
 
 if __name__ == "__main__":

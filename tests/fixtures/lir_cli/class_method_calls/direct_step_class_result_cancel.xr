@@ -1,0 +1,41 @@
+import runtime
+import time
+
+final class Reply {
+    id: i64
+    init(id: i64) { this.id = id }
+
+    after(ready: Sender<i64>, present: i64) -> Reply? {
+        ready.send(1)
+        time.sleep(200)
+        if (present > 0) { return this }
+        return null
+    }
+}
+
+fn read(ready: Sender<i64>, present: i64) -> i64 {
+    const reply = Reply(42)
+    const result = reply.after(ready, present)
+    if (result == null) { return -1 }
+    return result!.id
+}
+
+fn cancelRead(present: i64) {
+    const (tx, rx) = Channel<i64>(1)
+    var task = go read(tx, present)
+    rx.recv()
+    task.cancel()
+    match (task.awaitResult()) {
+        TaskResult.Cancelled => print("cancelled"),
+        _ => print("completed"),
+    }
+}
+
+const beforeBytes = runtime.liveBytes()
+const beforeObjects = runtime.liveObjects()
+cancelRead(1)
+cancelRead(0)
+const afterBytes = runtime.liveBytes()
+const afterObjects = runtime.liveObjects()
+print(afterBytes == beforeBytes)
+print(afterObjects == beforeObjects)

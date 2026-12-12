@@ -1,0 +1,58 @@
+struct Peer {
+    generation: i64
+    outbound: Array<Array<u8>>
+}
+var peers: Array<Peer> = []
+
+fn enqueue(generation: i64, wire: Array<u8>) {
+    for (var i=0; i<len(peers); i++) {
+        var peer = peers[i]
+        if (peer.generation == generation) {
+            peer.outbound.push(wire)
+            peers[i] = peer
+            return
+        }
+    }
+}
+fn take(generation: i64) -> Array<u8>? {
+    for (var i=0; i<len(peers); i++) {
+        var peer = peers[i]
+        if (peer.generation == generation) {
+            var wire = peer.outbound.shift()
+            peers[i] = peer
+            return wire
+        }
+    }
+    return null
+}
+fn detach(generation: i64) {
+    var retained: Array<Peer> = []
+    for (var i=0; i<len(peers); i++) {
+        var peer = peers[i]
+        if (peer.generation != generation) { retained.push(peer) }
+    }
+    peers = retained
+}
+fn exercise() {
+    peers.push(Peer{generation:1, outbound:[]})
+    peers.push(Peer{generation:2, outbound:[]})
+    var bytes: Array<u8> = [0, 128, 255]
+    enqueue(1, bytes)
+    enqueue(2, bytes)
+    bytes[1] = 99
+    enqueue(1, bytes)
+    const before = peers[0].outbound
+    var first = take(1)!
+    first[0] = 17
+    print(first)
+    print(before[0])
+    print(take(1)!)
+    print(take(1) == null)
+    enqueue(1, [23 as u8])
+    detach(1)
+    print(take(1) == null)
+    print(take(2)!)
+    detach(2)
+    print(len(peers))
+}
+exercise()

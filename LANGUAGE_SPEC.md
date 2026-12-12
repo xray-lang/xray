@@ -778,6 +778,7 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `Atomic<T>` | prelude |
 | `BigInt` | prelude |
 | `CFn<T>` | resolver built-in |
+| `Context` | prelude |
 | `ContextKey<T>` | prelude |
 | `CoroLocal<T>` | resolver built-in |
 | `EnumPayloadField<T>` | resolver built-in |
@@ -1487,13 +1488,15 @@ matching the expression side and §2.7 — a comma makes a tuple, `(T)` groups �
 a nullable function type is written directly as `(fn() -> i64)?`. `CFn<...>`
 uses the same `fn` spelling (`CFn<fn(A, B) -> R>`, see §3.12).
 
+An ordinary Xray `sendable fn` value can cross Task boundaries. Its captures must be immutable and Sendable, and its invocation must be independent of the root execution lane. It may suspend. Use `nosuspend sendable fn` to require both guarantees, or `escaping sendable fn` for a connection handler retained by the server. Foreign C function pointers retain the synchronous invocation requirements of §3.12.
+
 A function type may carry the contextual prefix `nosuspend fn(T1, T2) throws(E) -> R`. Written types on escaping parameters and storage positions may suspend without the prefix. Non-escaping function parameters substitute the actual argument suspension at each call. `nosuspend` is recognized immediately before `fn` in a function type and in the declarations listed in §5.2.11, without crossing an ungrouped statement line boundary. It remains an ordinary name elsewhere. The guarantee belongs to the same callable type identity, independently of `throws(E)`, and survives alias substitution, nullable and nested types, formatting and receiving revalidation. A function literal directly checked against this expected type must prove the guarantee; unknown or potentially suspending calls reject. An already constructed ordinary function value cannot be implicitly strengthened from its body. A restricted callable may weaken to an ordinary one; the reverse requires an actual existing promise.
 
 A function type may also carry the contextual prefix `pinned`, as in `pinned fn() -> T`: calling it requires a pinned thread, so it may be called only from a task pinned to a thread, the root task, or a `go(main)` task (§10.2). `pinned` and `nosuspend` may each be written at most once, in either order. A `pinned` function value converts only to a function type that also requires a pinned thread; a `CFn` callback cannot require a pinned thread.
 
 **Function parameter invocation lifetime**
 
-Function-typed parameters are non-escaping by default, including parameters inside function types. A parameter retained across its invocation is written `callback: escaping fn(...)`. The contextual `escaping` prefix is recognized only before `fn` or `nosuspend fn` in parameter positions and remains an ordinary name elsewhere. Qualifier order is the parameter mode, `escaping`, `nosuspend`, and `fn`.
+Function-typed parameters are non-escaping by default, including parameters inside function types. A parameter retained across its invocation is written `callback: escaping fn(...)`. The contextual `escaping` prefix precedes the qualified function type in parameter positions and remains an ordinary name elsewhere.
 
 - A non-escaping parameter can be called, forwarded to another non-escaping parameter, bound to a local constant or variable, selected by a conditional expression, and captured by a non-escaping local closure. Aliases, conditional values and capturing closures preserve its restriction.
 - Non-escaping values cannot enter fields, arrays, Map, Set, aggregates or module storage, leave through a return, be captured by an escaping closure, reach an `escaping` parameter, or be written into a `ref` referent. Local binding and assignment preserve the restriction.
@@ -6439,18 +6442,19 @@ Values such as a request ID, a tracing span or log fields must reach through a w
 ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
              // provide is recognized at the start of a statement when '(' follows
              // and the matching ')' is followed by '{' on the same line.
-ProvideEntry ::= KeyPath ':' Expression
+ProvideEntry ::= KeyPath ':' Expression | '...' Expression
 KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
 
 - **Declaration**: `ContextKey<T>(default)` is named by a `const`; `T` must be Sendable. The `ContextKey` object itself is an identity (the key); the constructor argument is the default value `get()` returns when nothing is provided, not the key's name.
 - **Recognition**: `provide` is a contextual keyword recognized only at the start of a statement when `(` follows and the matching `)` is followed by `{` on the same line; elsewhere `provide` is an ordinary identifier.
-- **Entries**: a key path must resolve to a `const` binding of a `ContextKey<T>`: a local, a binding of the current module, a name-imported export or a module-qualified export. Parameters, `var` bindings and expression results are rejected. The value has type `T`. A trailing comma is allowed and entries may span lines; an empty list, or the same key twice in one statement header, is a compile error.
-- **Evaluation**: entries are evaluated left to right in the outer context. If any fails, the error propagates as usual and no binding takes effect; after all succeed they take effect together, so in `provide (a: 10, b: a.get())`, `b` receives the outer value of `a`.
+- **Entries**: a key path must resolve to a `const` binding of a `ContextKey<T>`: a local, a binding of the current module, a name-imported export or a module-qualified export. Parameters, `var` bindings and expression results are rejected. The value has type `T`. A `...e` entry spreads a `Context` snapshot; `e` must have type `Context`. A trailing comma is allowed and entries may span lines; an empty list is a compile error.
+- **Duplicates**: two explicit entries for the same key in one statement header are a compile error. Where a spread overlaps an explicit entry or another spread, the later entry overrides the earlier one.
+- **Evaluation**: entries, including the operands of `...`, are evaluated left to right in the outer context. If any fails, the error propagates as usual and no binding takes effect; after all succeed they take effect together in written order, so in `provide (a: 10, b: a.get())`, `b` receives the outer value of `a`.
 - **Inside and leaving the block**: calls inside the block and tasks started inside it read these values; `return`, `break`, `continue`, `try` and `defer` behave as usual, and a `go` in the block still belongs to the enclosing `scope`. Leaving the block, including by unwinding, restores the context in effect on entry, and a nested `provide` affects only its inner block.
 - **Reading**: `k.get()` gives the default when no binding is in effect. Bindings cannot be modified and there is no `set`; for mutable per-request state, bind a mutable Sendable object. A `ContextKey` has no string display; read the value with `k.get()`.
-- **Inheritance**: `go` (with any options) and `scope` members copy the current bindings when they start; a later rebinding in the parent does not affect children already started.
+- **Inheritance**: `go` (with any options), `scope` members and `sys.Thread.spawn` copy the current bindings when they start; a later rebinding in the parent does not affect children already started.
 - `sys.ThreadLocal` travels with the thread and serves `sys.Thread` and runtime components; context that travels with the task uses `ContextKey`.
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
@@ -6470,6 +6474,46 @@ main()
 ```output
 7
 10
+```
+<!-- /xr-source -->
+**Snapshots**: to hand one task's context to another task, use a `Context` snapshot.
+
+- **`Context`**: a prelude `final class` that implements Sendable. It cannot be constructed, has no public members and has no string display.
+- **`Context.current()`**: captures the current task's whole binding chain in constant time. A snapshot holds only entries bound by `provide`, never defaults.
+- **Spreading**: `provide (...ctx) { }` lays the innermost entry of each key in the snapshot over the current context; keys the snapshot does not mention keep their current values.
+- A snapshot is a Sendable value: it can be handed to another task or thread and spread there. Values are read only with `k.get()` and set only with `provide`; there is no `ctx.get(k)` or `ctx.with(k, v)`.
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-018 -->
+```xray @run
+const traceId = ContextKey<string>("-")
+const region = ContextKey<string>("-")
+
+fn show() {
+    print("${region.get()} ${traceId.get()}")
+}
+
+fn work(request: Context) {
+    provide (traceId: "idle", region: "eu") {
+        provide (...request) {
+            show()
+        }
+        show()
+    }
+}
+
+fn accept() {
+    const request = Context.current()
+    const handler = go work(request)
+    await handler
+}
+
+provide (traceId: "req-7") {
+    go accept()
+}
+```
+```output
+eu req-7
+eu idle
 ```
 <!-- /xr-source -->
 
@@ -7084,7 +7128,7 @@ print(a[0], a[1])           // head head
 ```
 <!-- /xr-source -->
 
-The source-derived Array inventory retains all32 members:30 instance methods, one static method and one field. Structured declarations currently admit27 members:25 instance methods, withCapacity and capacity. The executable sort subset accepts only zero-argument ascending Array<i64> calls; comparators and other element types remain rejected. The five unadmitted instance methods are iterator, entriesIterator, ptr, mutPtr and toString. Operation identities come from the same structured declarations in `stdlib/types/array.xr`; names serve lookup only. Admission defines a compiler/execution boundary, while full safety, resource and performance qualification still requires actual batch evidence.
+The source-derived Array inventory retains all 32 members, including 30 instance methods, one static method and one field. Structured declarations currently admit 28 members, including 26 instance methods, withCapacity and capacity. The executable sort subset accepts only zero-argument ascending Array<i64> calls, with comparators and other element types still rejected. toString uses the existing Array container display. The four unadmitted instance methods are iterator, entriesIterator, ptr and mutPtr. Operation identities come from the structured declarations in `stdlib/types/array.xr`. Names serve lookup only. Admission defines the compiler and execution boundary. Full safety, resource and performance qualification still requires batch evidence.
 
 These READ callbacks/queries first own the receiver snapshot, then evaluate each explicit argument once in source order; reduce orders receiver, callback, initial. map/filter/forEach visit increasing indices and allow the trailing index argument to be omitted where the declaration permits it. find/findIndex/every/some short-circuit using a single-element bool callback. Empty reduce returns initial, empty every is true, empty some/contains is false, and no match produces none for find or -1 for findIndex/indexOf. contains/indexOf require T:Equal at the definition. This join subset admits string/bool/rune/admitted numeric elements, defaults its separator to the empty string and preserves UTF-8/NUL bytes. ref clear uses existing writable-place and writeback contracts; copied values remain independent. Callbacks keep ordinary indirect-call throw/panic/suspend/cancellation and ownership semantics; future instances cannot supply missing constraints. This paragraph freezes operation contracts; full regression, safety, OOM and physical-release qualification requires actual batch evidence.
 
@@ -7318,7 +7362,7 @@ The four terminal outcomes of `TaskResult<T, E>` are `Success(T)`, `Error(E)`, `
 
 ### 14.18 Thread and Synchronization Handles
 
-`Thread<T>` is a prelude handle type with the `done` field and the `join()` method. After importing `sys`, start an OS thread with `sys.Thread.spawn(body)`; as with `go`, the body is a function value with no parameters or a direct call, and it captures only what a task may. The body runs on a thread of its own to its end: it may neither suspend nor throw, and it reads every `ContextKey` default rather than the spawner's bindings. `join()` blocks without suspending, so a `defer` or code that must not suspend may join; it returns a copy of the body's result, raises the body's panic, and may be called again. A Thread is not awaited and is never detached: the end of the program waits for every thread. Import `CountdownLatch`, `EventCount`, `ResultGroup`, `Semaphore`, and `WorkQueue` from `sync`; import `Logger` from `log`; and import connection and listener types from `net`.
+`Thread<T>` is a prelude handle type with the `done` field and the `join()` method. After importing `sys`, start an OS thread with `sys.Thread.spawn(body)`; as with `go`, the body is a function value with no parameters or a direct call, and it captures only what a task may. The body runs on a thread of its own to its end: it may neither suspend nor throw, and like a task it inherits the `ContextKey` bindings in force where it is spawned. `join()` blocks without suspending, so a `defer` or code that must not suspend may join; it returns a copy of the body's result, raises the body's panic, and may be called again. A Thread is not awaited and is never detached: the end of the program waits for every thread. Import `CountdownLatch`, `EventCount`, `ResultGroup`, `Semaphore`, and `WorkQueue` from `sync`; import `Logger` from `log`; and import connection and listener types from `net`.
 
 ### 14.19 `Atomic<T>` Methods
 
@@ -7636,6 +7680,8 @@ The publisher promotes reachable local objects before another task can observe t
 | Synchronized containers | Before another task can observe the new value, with Mutex / RwLock re-promotion before unlock |
 | Module `const` and literals | Mark the value-semantics portion immortal for this execution at publication |
 | Values provided to a ContextKey by `provide` | Before provision to the task |
+| Bindings inherited by a child on another OS thread (a pinned task, a `sys.Thread`, or a child of either) | Before the child starts |
+| Keys and values on a `Context` snapshot's chain | With the snapshot, when it is published as a value |
 | Reachable values of `sys.Thread` bodies and `CFn` callbacks | Before access by the thread or external callback |
 
 Publication of a module constant or literal performs promotion and immortal marking in one traversal. The mark follows owned value-semantics edges and stops at class objects and synchronization handles, which continue to use ordinary counting. Publication of a module `var` does not enable immortal marking. Each execution registers its own immortal objects. Its module state releases them and refunds their allocation charges at execution end. Module unloading and hot reload during an execution are outside this rule's scope.
@@ -9483,7 +9529,7 @@ YieldStmt ::= 'yield' Expression
 ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
              // provide is recognized at the start of a statement when '(' follows
              // and the matching ')' is followed by '{' on the same line.
-ProvideEntry ::= KeyPath ':' Expression
+ProvideEntry ::= KeyPath ':' Expression | '...' Expression
 KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->

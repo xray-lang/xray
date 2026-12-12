@@ -124,6 +124,13 @@ def main() -> None:
     for source, variants in by_source.items():
         label = source.stem
         first_name, first_case = variants[0]
+        if "stdlib_module" in first_case:
+            # A same-module fixture exercises private transitions without exposing a test API.
+            module = first_case["stdlib_module"]
+            module_source = root / "stdlib" / module / f"{module}.xr"
+            program = module_source.read_bytes() + b"\n" + source.read_bytes()
+            source = work / source.name
+            source.write_bytes(program)
         if "stdlib_class" in first_case:
             # Exercise the shipped declaration when its transport dependencies
             # require providers outside the current execution profile.

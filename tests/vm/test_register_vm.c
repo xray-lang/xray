@@ -85,6 +85,23 @@ static void test_task_words(void) {
     reject_prepare(&fixture.module, 0, NULL, 0);
 }
 
+static void test_bool_task_words(void) {
+    TaskWordFixture fixture;
+    make_task_words(&fixture, true);
+    fixture.kinds[0] = XR_RBC_TASK_BOOL;
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    fixture.functions[1].bool_result = true;
+    uint64_t bits = 0;
+    immediate(fixture.code, 0, XR_RBC_LOADI, 2, 1);
+    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 1);
+    immediate(fixture.code, 0, XR_RBC_LOADI, 2, 0);
+    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 0);
+    immediate(fixture.code, 0, XR_RBC_LOADI, 2, 2);
+    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) != XR_RBC_OK);
+    fixture.functions[1].unit_result = true;
+    reject_prepare(&fixture.module, 0, NULL, 0);
+}
+
 static void test_task_group_words(void) {
     TaskWordFixture fixture;
     make_task_words(&fixture, true);
@@ -1801,6 +1818,7 @@ int main(int argc, char **argv) {
     test_encoding();
     test_task_words();
     test_sleep_word();
+    test_bool_task_words();
     test_task_group_words();
     test_loop_task_group_words();
     test_unit_task_words();

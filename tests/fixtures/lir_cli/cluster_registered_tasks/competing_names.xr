@@ -1,0 +1,66 @@
+import "std/cluster/_task_watch" as observations
+import time
+
+var directory = observations.Directory()
+const (start, permits) = Channel<i64>(2)
+const (finishA, workA) = Channel<i64>(1)
+const (finishB, workB) = Channel<i64>(1)
+const arrived = Atomic<i64>(0)
+const settledA = Atomic<i64>(0)
+const settledB = Atomic<i64>(0)
+
+enum Failure { Failed }
+fn work(release: Receiver<i64>, mode: i64) throws(Failure) -> i64 {
+    release.recv()
+    if (mode == 1) { throw Failure.Failed }
+    return 42
+}
+
+fn settle(job: Task<i64, Failure>, done: Atomic<i64>) {
+    var handle = job
+    handle.awaitResult()
+    done.store(1)
+}
+
+fn firstClaim() -> bool {
+    var job = go work(workA, 0)
+    go settle(job, settledA)
+    arrived.fetchAdd(1)
+    permits.recv()
+    return directory.register(7, "race", job)
+}
+
+fn secondClaim() -> bool {
+    var job = go work(workB, 1)
+    go settle(job, settledB)
+    arrived.fetchAdd(1)
+    permits.recv()
+    return directory.register(7, "race", job)
+}
+
+fn contest() {
+    assert(directory.activate(7))
+    var first = go(main) firstClaim()
+    var second = go(main) secondClaim()
+    while (arrived.load() != 2) { time.sleep(1) }
+    start.send(1)
+    start.send(1)
+    const ownsFirst = await first
+    const ownsSecond = await second
+    assert(ownsFirst != ownsSecond)
+    const watch = directory.lookup(7, "race")!
+    if (ownsFirst) {
+        finishB.send(1)
+        while (settledB.load() == 0) { time.sleep(1) }
+    } else {
+        finishA.send(1)
+        while (settledA.load() == 0) { time.sleep(1) }
+    }
+    assert(watch.isLive())
+    if (ownsFirst) { finishA.send(1) } else { finishB.send(1) }
+    while (watch.isLive()) { time.sleep(1) }
+    assert(observations.exitReason(watch.state.load()) == (ownsFirst ? "normal" : "error"))
+    directory.retire(7)
+    print("one live owner")
+}
+contest()

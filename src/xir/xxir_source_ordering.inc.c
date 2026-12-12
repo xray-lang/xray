@@ -43,7 +43,8 @@ typedef struct SourcePreludeScan {
 } SourcePreludeScan;
 static bool source_scoped_type_scan(AstNode *, void *);
 static bool source_prelude_class_name(SourceContext *ctx,AstNode *node,const char *name) {
-    return source_text_same(ctx,node,name,"Range") || source_text_same(ctx,node,name,"ContextKey");
+    return source_text_same(ctx,node,name,"Range") || source_text_same(ctx,node,name,"ContextKey") ||
+        source_text_same(ctx,node,name,"Context");
 }
 static bool source_prelude_word(SourcePreludeScan *scan,const char *name) {
     if (!name) return true;
@@ -168,6 +169,17 @@ static bool source_prelude_scan(AstNode *node,void *pointer) {
     if (scan->depth==128) return source_fail(scan->ctx,node,XR_XIR_BUDGET,"native source discovery depth exhausted");
     if (node->type==AST_VARIABLE && !source_prelude_word(scan,node->as.variable.name)) return false;
     if (!source_prelude_signature(scan,node)) return false;
+    /* An inferred Task receiver can use an outcome without naming TaskResult.
+     * Attach its owner here. Member resolution still checks the actual receiver. */
+    if (node->type==AST_CALL_EXPR && !node->as.call_expr.arg_count) {
+        const AstNode *callee=node->as.call_expr.callee;
+        if (callee && callee->type==AST_MEMBER_ACCESS) {
+            const XrNativeTypeDeclaration *task=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_TASK);
+            const XrNativeMemberDeclaration *member=source_native_member(scan->ctx,task,callee->as.member_access.name);
+            if (member && (member->result==XR_NATIVE_TERM_TASK_RESULT || member->result==XR_NATIVE_TERM_NULLABLE_TASK_RESULT))
+                scan->needed=true;
+        }
+    }
     if (node->type==AST_RANGE || node->type==AST_AWAIT_EXPR || node->type==AST_PROVIDE_BLOCK) scan->needed=true;
     if (node->type==AST_MEMBER_ACCESS &&
         (source_text_same(scan->ctx,node,node->as.member_access.name,"fromUtf8") ||
@@ -539,6 +551,12 @@ static bool source_prelude_bind(SourceContext *ctx,SourceName *symbol,XrXirNomin
         if (!owned || symbol->node->type != AST_CLASS_DECL || record->kind != XR_XIR_NOMINAL_CLASS ||
             record->exported != 1 || symbol->node->as.class_decl.type_param_count != 1)
             return source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"canonical ContextKey source owner is invalid");
+        return true;
+    }
+    if(source_text_same(ctx,symbol->node,symbol->name,"Context")) {
+        if (!owned || symbol->node->type != AST_CLASS_DECL || record->kind != XR_XIR_NOMINAL_CLASS ||
+            record->exported != 1 || symbol->node->as.class_decl.type_param_count)
+            return source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"canonical Context source owner is invalid");
         return true;
     }
     if(source_text_same(ctx,symbol->node,symbol->name,"Range")) {

@@ -251,6 +251,22 @@ static bool source_constructor_invoke(SourceContext *ctx, AstNode *node,
     XrXirType type = call->type;
     SourceName *binding = call->binding, *target = call->target;
     XrXirTypeNode nominal = *xr_xir_type_node(&ctx->types, type);
+    const XrXirNominalDeclaration *decl = &ctx->nominals.declarations[nominal.nominal.declaration];
+    if (decl->native.native_id == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE) {
+        if (target->module != ctx->module || call->count != 1 || !call->arguments ||
+            (call->accesses && call->accesses[0] != XR_CALL_ARG_PLAIN))
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "protected slot requires one initializer in its defining module");
+        SourceValue initial;
+        if (!source_plan_expression(ctx, call->arguments[0], (SourceExpectedType){0}, &initial)) return false;
+        XrXirDeclarations declarations;
+        XrXirModule module = source_module_view(ctx, &declarations);
+        XrXirStatus status = xr_xir_compile_type_constraints(&ctx->compile, &module, ctx->function, initial.type,
+            (XrXirConstraint){.markers=XR_XIR_CONSTRAINT_SENDABLE});
+        if (status != XR_XIR_OK) return source_fail(ctx, node, status, "protected slot payload must be Sendable");
+        return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PROTECTED_SLOT_NEW,.type=type,
+                .args={initial.id,0}}, value) &&
+            source_query_reference(ctx, call->reference, binding, target, XR_XIR_SOURCE_CALL);
+    }
     uint32_t index = source_hir_nominal_defaults(ctx,nominal.nominal.declaration).constructor;
     if (!index) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "type has no admitted constructor");
     XrXirFunction function = ctx->functions[index];

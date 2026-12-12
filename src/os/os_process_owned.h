@@ -28,10 +28,13 @@ typedef struct XrOsProcessProgress { bool exited; int64_t code; } XrOsProcessPro
 
 /* Zero-initialize a stable owner. Copies have no authority. The policy context
  * outlives close; the request, query and all text are borrowed only by prepare.
- * Prepare creates a suspended child inside a kill-on-close job. Ordinary
- * platform refusal is OK/false; typed failures preserve output. Every failure
+ * Windows prepares a suspended child; POSIX stages an explicit executable
+ * path, argv, cwd and environment for start. POSIX callers must serialize
+ * operations on the owner and preserve ordinary waitable children. The
+ * embedding host must reserve reaping those children for this API. Ordinary
+ * prepare refusal is OK/false; typed failures preserve output. Every failure
  * may retain an owner and must be followed by close. No PID is exposed.
- * Redirection handles are borrowed only until an immediate inheritable copy.
+ * Redirection handles are borrowed while prepare takes its own copies.
  * Neither this API nor a borrowed handle grants script or Root authority. */
 XR_FUNC XrOsIoStatus xr_os_io_process_prepare(const XrOsIoPolicy *memory,
     const XrOsProcessQuery *query,const XrOsProcessRequest *request,
@@ -46,16 +49,18 @@ XR_FUNC XrOsIoStatus xr_os_io_process_prepare_shell(const XrOsIoPolicy *memory,
     const XrOsProcessQuery *query,const XrOsProcessRequest *request,
     const XrOsProcessText *command,XrOsProcessOwner *owner,bool *created);
 /* C-only commit after result admission. Successful start is the last fallible
- * publication step. A detached child becomes independent only on success;
- * subsequent close releases handles without terminating its execution. */
+ * publication step. POSIX reports exec refusal here and currently requires a
+ * path containing a slash and a non-detached request. On Windows a detached
+ * child becomes independent only on success; close then releases handles. */
 XR_FUNC XrOsIoStatus xr_os_io_process_start(XrOsProcessOwner *owner);
 /* Nonblocking leader query; descendants do not delay an observed leader exit.
  * The process/job remains owned until close, including after this query. */
 XR_FUNC XrOsIoStatus xr_os_io_process_poll(XrOsProcessOwner *owner,XrOsProcessProgress *output);
 XR_FUNC XrOsIoStatus xr_os_io_process_kill(XrOsProcessOwner *owner,int64_t signal,bool *sent);
-/* Nonblocking terminate-tree, confirm actual job termination, then close each
- * native resource exactly once. Pending is OK/false; failure preserves the
- * exact remaining duties. Already-started detached children are never killed.
+/* Nonblocking retirement. Windows confirms job termination; POSIX signals the
+ * owned process group and reaps its leader while retaining its identity.
+ * Pending is OK/false; failure preserves the exact remaining duties.
+ * Already-started detached children are never killed.
  * Closing requires no allocation, request query, or guest execution. */
 XR_FUNC XrOsIoStatus xr_os_io_process_close(XrOsProcessOwner *owner,bool *closed);
 #endif // XR_OS_PROCESS_OWNED_H

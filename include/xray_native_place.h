@@ -45,6 +45,14 @@ typedef struct XrtExternalOwner {
     void *context;
     XrtManagedHeader *cell_domain;
 } XrtExternalOwner;
+/* A lexical borrower can copy this immutable authority across turns of one
+ * task. The caller retains its frame until the borrower returns or unwinds. */
+typedef struct XrtScopedFrameSlot {
+    XrtManagedHeader **owner;
+    bool *busy;
+    XrtManagedRoot *root;
+    XrtManagedRoot *(*current)(void);
+} XrtScopedFrameSlot;
 typedef struct XrtPlace {
     XrtManagedFrame *frame;
     size_t slot;

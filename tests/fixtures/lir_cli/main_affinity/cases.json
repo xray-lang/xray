@@ -36,6 +36,12 @@
     "stdout_utf8": "42\nfalse\n",
     "stderr_utf8": ""
   },
+  "state_only_worker": {
+    "source": "state_only_worker.xr",
+    "exit": 0,
+    "stdout_utf8": "12\n",
+    "stderr_utf8": ""
+  },
   "scoped_root_state": {
     "source": "scoped_root_state.xr",
     "c_count": {"xrt_native_task_root_unpin();": 0},

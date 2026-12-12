@@ -149,7 +149,8 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
     }
     lir_print_text(p, xr_lir_op_name(v->op));
     if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_CALL ||
-        v->op == XR_LIR_INVOKE || v->op == XR_LIR_CHECKED_DIRECT_CALL || v->op == XR_LIR_GUARDED_UNIT_CALL) {
+        v->op == XR_LIR_INVOKE || v->op == XR_LIR_CHECKED_DIRECT_CALL || xr_lir_checked_sync_call(v->op) ||
+        xr_lir_guarded_call(v->op) || v->op == XR_LIR_GUARDED_CLASS_SLOT_READ || v->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE || v->op == XR_LIR_CLASS_I64_REF_CALL) {
         if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
             if (v->bits & XR_LIR_GO_MAIN) lir_print_text(p, " main");
             if (v->bits & XR_LIR_GO_PINNED) lir_print_text(p, " pinned");
@@ -162,7 +163,7 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         lir_print_text(p, "(");
         lir_print_values(p, v->operands, v->operand_count);
         lir_print_text(p, ")");
-        if (v->op == XR_LIR_INVOKE || v->op == XR_LIR_CHECKED_DIRECT_CALL) {
+        if (v->op == XR_LIR_INVOKE || v->op == XR_LIR_CHECKED_DIRECT_CALL || xr_lir_checked_sync_call(v->op)) {
             lir_print_text(p," normal ");
             lir_print_edge(p,&v->edges[0]);
             lir_print_text(p, v->op == XR_LIR_INVOKE ? " error " : " failure ");
@@ -220,10 +221,12 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
             v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
             v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
             v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_STRING_QUERY ||
-            v->op == XR_LIR_HOST_IDENTITY_QUERY || v->op == XR_LIR_HOST_LOAD_AVERAGE ||
-            v->op == XR_LIR_HOST_PROCESS_SIGNAL || v->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
+            v->op == XR_LIR_HOST_IDENTITY_QUERY || v->op == XR_LIR_HOST_PROCESS_TRY_WAIT || v->op == XR_LIR_HOST_LOAD_AVERAGE ||
+            v->op == XR_LIR_HOST_PROCESS_SIGNAL || v->op == XR_LIR_HOST_EXEC_SHELL_SPAWN ||
+            v->op == XR_LIR_HOST_PROCESS_SPAWN || v->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
             v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT || v->op == XR_LIR_HOST_CHDIR ||
-            v->op == XR_LIR_HOST_PIPE_OPEN || v->op == XR_LIR_HOST_PIPE_CLOSE ||
+            v->op == XR_LIR_HOST_PIPE_OPEN || v->op == XR_LIR_CHECKED_PIPE_OPEN || v->op == XR_LIR_CHECKED_EXEC_PIPE_OPEN ||
+            v->op == XR_LIR_HOST_PIPE_CLOSE ||
             v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE ||
             v->op == XR_LIR_HOST_ONCE_GATE || v->op == XR_LIR_HOST_ONCE_ACQUIRE ||
             v->op == XR_LIR_HOST_CHMOD || v->op == XR_LIR_HOST_DIRECTORY) {

@@ -1,0 +1,9 @@
+const active = Atomic<i64>(37)
+fn release(tx: Sender<string>) {
+    defer { print("released") }
+    defer { tx.close() }
+    print(active.load())
+}
+const (tx, rx) = Channel<string>(1)
+release(tx)
+print(rx.isClosed())

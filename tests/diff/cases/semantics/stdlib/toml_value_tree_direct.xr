@@ -1,0 +1,57 @@
+import toml
+import math
+import { TomlErrorKind, TomlValue } from toml
+
+fn verify() {
+    const text = "\"a.b\".x = 7\nroot = 9\nmixed = [{ leaf = 11 }, 12,]\n[[rows]]\n[rows.info]\nname = \"first\"\n[[rows]]\n[rows.info]\nname = \"last\""
+    const parsed = toml.parseReport(text)
+    print(len(parsed.errors) == 0)
+    const next = toml.parse(toml.stringify(parsed.data))
+    print(toml.asInt(toml.get(toml.get(next, "a.b")!, "x")!) == 7)
+    print(toml.asInt(toml.get(next, "root")!) == 9)
+    const mixed = toml.get(next, "mixed")!
+    print(toml.length(mixed) == 2)
+    print(toml.asInt(toml.get(toml.at(mixed, 0)!, "leaf")!) == 11)
+    print(toml.asInt(toml.at(mixed, 1)!) == 12)
+    const rows = toml.get(next, "rows")!
+    print(toml.asString(toml.get(toml.get(toml.at(rows, 0)!, "info")!, "name")!) == "first")
+    print(toml.asString(toml.get(toml.get(toml.at(rows, 1)!, "info")!, "name")!) == "last")
+
+    const table = toml.newTable()
+    table.set("k", toml.intValue(17))
+    const snapshot = toml.tableValue(table)
+    table.set("k", toml.intValue(19))
+    print(toml.asInt(toml.get(snapshot, "k")!) == 17)
+    print(toml.asInt(toml.get(toml.tableValue(table), "k")!) == 19)
+
+    const conflict = toml.parseReport("scalar = 31\nscalar.field = 1")
+    print(conflict.errors[0].kind == TomlErrorKind.TableConflict)
+    print(toml.asInt(toml.get(conflict.data, "scalar")!) == 31)
+
+    const malformed = TomlValue.Table { keys: ["orphan"], values: [] }
+    print(toml.get(malformed, "orphan") == null && toml.stringify(malformed) == "")
+
+    var depth = "nested = "
+    for (var i = 0; i < 300; i++) { depth += "[" }
+    depth += "1"
+    for (var i = 0; i < 300; i++) { depth += "]" }
+    const recovered = toml.parseReport(depth + "\nafter = 7")
+    print(len(recovered.errors) == 1 && recovered.errors[0].kind == TomlErrorKind.InvalidValue)
+    print(toml.get(recovered.data, "nested") == null && toml.asInt(toml.get(recovered.data, "after")!) == 7)
+
+    var deep = "tree = "
+    for (var i = 0; i < 250; i++) { deep += "[" }
+    deep += "1"
+    for (var i = 0; i < 250; i++) { deep += "]" }
+    const valid = toml.parseReport(deep)
+    print(len(valid.errors) == 0)
+    print(toml.stringify(valid.data) == deep + "\n")
+
+    const floats = toml.parse("positive = inf\nnegative = -inf\nmissing = nan")
+    print(toml.asFloat(toml.get(floats, "positive")!) == math.INF)
+    print(toml.asFloat(toml.get(floats, "negative")!) == -math.INF)
+    const nan = toml.asFloat(toml.get(floats, "missing")!)!
+    print(nan != nan)
+}
+
+verify()

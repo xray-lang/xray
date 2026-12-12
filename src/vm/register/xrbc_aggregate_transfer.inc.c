@@ -35,7 +35,9 @@ static bool rbc_aggregate_state_transfer(RbcStringAdmission *s, XrRbcAggregateAc
 }
 
 static bool rbc_nullable_transfer(RbcStringAdmission *s, XrRbcAggregateAccess access) {
-    bool direct = access.operation == XR_RBC_NULLABLE_NONE || access.operation == XR_RBC_NULLABLE_IDENTITY;
+    bool process = access.operation == XR_RBC_NULLABLE_PROCESS_WAIT;
+    if (process && rbc_array_state(s, access.result) != RBC_BITS) return false;
+    bool direct = process || access.operation == XR_RBC_NULLABLE_NONE || access.operation == XR_RBC_NULLABLE_IDENTITY;
     if (direct) { s->aggregates[access.destination] = 1; return true; }
     bool create = access.operation == XR_RBC_NULLABLE_SOME;
     uint32_t home = create ? access.destination : access.source;
@@ -113,7 +115,11 @@ static bool rbc_aggregate_transfer(RbcStringAdmission *s, uint32_t index) {
             if (value.kind == XR_RBC_CALLABLE_FUNCTION) {
                 if (!rbc_function_state(s->state[r]) || (type.parameters[p].escaping && s->state[r] != RBC_FUNCTION_OWNED) ||
                     !rbc_callable_accepts(s->module, value.type + 1, s->origin[r])) return false;
-            } else if (!rbc_call_parameter_matches(s, r, rbc_callable_value_kind(value))) return false;
+            } else {
+                XrRbcRegisterKind kind = rbc_callable_value_kind(value);
+                if (!rbc_call_parameter_matches(s, r, kind) ||
+                    (xr_rbc_task_handle(kind) && !rbc_task_error_matches(s, r, 0))) return false;
+            }
         }
         if (!rbc_bits_destination(s, access.window)) return false;
         for (uint32_t p = 0; p < type.parameter_count; ++p) s->state[access.window + 1 + p] = RBC_EMPTY;
@@ -124,7 +130,7 @@ static bool rbc_aggregate_transfer(RbcStringAdmission *s, uint32_t index) {
     }
     if (access.operation == XR_RBC_STRING_LIBRARY || access.operation == XR_RBC_AGGREGATE_DISPLAY) return false;
 
-    if (access.operation >= XR_RBC_NULLABLE_NONE && access.operation <= XR_RBC_NULLABLE_UNWRAP)
+    if (xr_rbc_nullable_operation(access.operation))
         return rbc_nullable_transfer(s, access);
     if (access.operation == XR_RBC_AGGREGATE_CALL) {
         for (uint32_t n = 0; n < access.count; ++n)

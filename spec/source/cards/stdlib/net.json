@@ -18,7 +18,7 @@
     },
     {
       "heading": "Lifecycle",
-      "markdown": "`shutdownRead`, `shutdownWrite`, and `shutdown` expose TCP half-close semantics. `copyBidirectional(a, b)` runs two stream pumps and half-closes the opposite write side on EOF, which is the preferred primitive for generic TCP proxy and relay code."
+      "markdown": "`NetConn` and `NetListener` implement `Sendable`. Tasks in the same execution can share a handle. Closing it through any alias closes the underlying connection or listener for all aliases.\n\n`shutdownRead`, `shutdownWrite`, and `shutdown` expose TCP half-close semantics. `copyBidirectional(a, b)` runs two stream pumps and half-closes the opposite write side on EOF, which is the preferred primitive for generic TCP proxy and relay code."
     },
     {
       "heading": "Echo server",

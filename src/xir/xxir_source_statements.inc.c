@@ -28,16 +28,27 @@ static bool source_provide_keys(SourceContext *ctx, AstNode *node) {
     const ProvideBlockNode *block = &node->as.provide_block;
     if (!block->bindings || block->count < 1 || !block->body)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid provide block");
-    typedef struct Binding { SourceValue key,box; const SourceName *symbol; } Binding;
+    typedef struct Binding { SourceValue key,box; const SourceName *symbol; bool spread; } Binding;
     Binding *bindings=source_alloc(ctx,(size_t)block->count,sizeof(*bindings));
     if (!bindings) return false;
     for (int i = 0; i < block->count; ++i) {
         AstNode *key = block->bindings[i].key;
         if (!block->bindings[i].value)
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid provide binding");
-        if (!key)
-            return source_fail(ctx, block->bindings[i].value, XR_XIR_BAD_TYPE,
-                "provide spread requires a Context snapshot");
+        if (!key) {
+            /* A spread is evaluated in order with the other entries and applied in its place. */
+            const SourceName *context = source_prelude_name(ctx, "Context");
+            SourceValue snapshot;
+            if (!expression(ctx, block->bindings[i].value, &snapshot)) return false;
+            const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, snapshot.type);
+            if (!context || context->kind != SOURCE_NOMINAL || !type || type->kind != XR_XIR_TYPE_NOMINAL ||
+                type->nominal.declaration != context->index)
+                return source_fail(ctx, block->bindings[i].value, XR_XIR_BAD_TYPE,
+                    "provide spread requires a Context snapshot");
+            bindings[i].box = snapshot;
+            bindings[i].spread = true;
+            continue;
+        }
         if (key->type != AST_VARIABLE && key->type != AST_MEMBER_ACCESS)
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid provide binding");
         SourceName *symbol = source_provide_key_symbol(ctx, key);
@@ -56,7 +67,7 @@ static bool source_provide_keys(SourceContext *ctx, AstNode *node) {
         if (!is_const)
             return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide key must be a const ContextKey binding");
         for (int j = 0; j < i; ++j)
-            if (bindings[j].symbol == symbol)
+            if (!bindings[j].spread && bindings[j].symbol == symbol)
                 return source_fail(ctx, key, XR_XIR_BAD_TYPE, "provide names the same ContextKey twice");
         bindings[i].symbol = symbol;
         XrXirType element = type->nominal.arguments[0];
@@ -75,6 +86,8 @@ static bool source_provide_keys(SourceContext *ctx, AstNode *node) {
     for(int i=0;i<block->count;++i) {
         XrXirInstruction push={.op=XR_XIR_TASK_LOCAL_PUSH,.type=XR_XIR_UNIT,
             .args={bindings[i].key.id,bindings[i].box.id}};
+        if (bindings[i].spread)
+            push=(XrXirInstruction){.op=XR_XIR_CONTEXT_SPREAD,.type=XR_XIR_UNIT,.args={bindings[i].box.id,0}};
         if(!source_recipe_record(ctx,push,NULL) || !source_register_cleanup(ctx,node,block->body,true)) return false;
     }
     return true;

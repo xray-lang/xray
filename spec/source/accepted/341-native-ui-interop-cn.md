@@ -58,7 +58,7 @@ extern 签名里的函数类型参数，在 C 一侧降级为（函数指针，�
 |---|---|---|---|---|
 | 同步 | `fn(A) -> R`（Task340 默认不逃逸） | 只在这次调用返回前、在同一线程上调用 | 任意闭包，可以捕获借用；环境放在调用方的栈上，不分配 | 函数指针调用加一个直接调用；AOT 可以为调用点生成专门的蹦床 |
 | 主线程 | `escaping main fn(A) -> R` | 存起来，以后在主线程上调用 | 任意捕获，不要求 Sendable；闭包装箱，引用计数 | 一次线程本地标志检查，一次间接调用 |
-| 任意线程 | `escaping sendable fn(A) -> R`（`sendable` 即 `ROOT_NONE`，并隐含 `nosuspend`） | 存起来，可能在任何线程上调用（音频、文件监视） | 按 `go` 的捕获规则；函数体不挂起，也不能有 `main` 效应 | 同上，不做线程检查 |
+| 任意线程 | `escaping nosuspend sendable fn(A) -> R` | 存起来，可能在任何线程上调用（音频、文件监视） | 按 `go` 的捕获规则；函数体不挂起，也不能有 `main` 效应 | 同上，不做线程检查 |
 | 裸函数指针 | `CFn<fn(A) -> R>` | 没有上下文参数的 C API（`qsort`、`atexit`） | 模块级、非捕获（规范现状） | 无额外成本 |
 
 **主线程回调的生命周期。** 闭包装箱后，上下文指针持有一个引用。什么时候释放由契约给出，三选一：
@@ -270,7 +270,7 @@ fetch.onClicked(() -> {
 
 ```xray
 const levels = Channel<f32>(64)
-audio.start((samples: Slice<f32>) -> {        // escaping sendable fn：在音频线程上调用
+audio.start((samples: Slice<f32>) -> {        // escaping nosuspend sendable fn：在音频线程上同步调用
     levels.trySend(peak(samples))             // 不能挂起，所以用 trySend；只能碰 Sendable 的值
 })
 ```

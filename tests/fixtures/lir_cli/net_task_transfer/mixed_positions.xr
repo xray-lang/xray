@@ -1,0 +1,41 @@
+import net
+import time
+
+fn readMarker(conn: net.NetConn) -> i64 {
+    var received = Array<u8>(1)
+    var count = net.readInto(conn, ref received, 1)
+    net.close(conn)
+    if (count != 1) { return -1 }
+    return received[0] as i64
+}
+
+fn first(conn: move net.NetConn, offset: i64) -> i64 {
+    return readMarker(conn) + offset
+}
+
+fn second(offset: i64, conn: move net.NetConn) -> i64 {
+    return offset + readMarker(conn)
+}
+
+fn run() throws(net.NetError) -> i64 {
+    var listener = net.listen(0, 2, true)
+    var peer = net.dial("127.0.0.1", net.port(listener))
+    var conn = net.accept(listener)!
+    var peer2 = net.dial("127.0.0.1", net.port(listener))
+    var conn2 = net.accept(listener)!
+    const marker: Array<u8> = [73]
+    if (net.writeBytes(peer, marker) != 1) { return -1 }
+    if (net.writeBytes(peer2, marker) != 1) { return -2 }
+    net.setReadDeadline(conn, time.monotonic() + 3000)
+    net.setReadDeadline(conn2, time.monotonic() + 3000)
+    var left = go first(move conn, 1)
+    var right = go second(2, move conn2)
+    var a = await left
+    var b = await right
+    net.close(peer)
+    net.close(peer2)
+    net.close(listener)
+    return a * 100 + b
+}
+
+print(try! run())

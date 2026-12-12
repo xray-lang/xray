@@ -14,7 +14,6 @@
  *   so a frame spec is a static constant. Only the functions an output uses
  *   are emitted; they are spliced in ahead of the frame specs at the end.
  */
-enum { LIR_C_VALUE_DROP = 1u, LIR_C_VALUE_COPY = 2u, LIR_C_VALUE_HOME = 4u };
 typedef enum LirCValueWalk {
     LIR_C_WALK_DROP,
     LIR_C_WALK_RETAIN,
@@ -246,17 +245,61 @@ static void c_text_rotate(LirC *c, size_t at, size_t appended) {
     c_text_reverse(c->text, appended, c->length);
     c_text_reverse(c->text, at, c->length);
 }
+/* Frame entry is cold. Keep one copy of each used entry path in the C unit,
+ * including its original source id, irrespective of the host's inlining budget. */
+static void c_frame_entry_helpers(LirC *c) {
+    if (!c->frame_payload_helper && !c->frame_locations_helper && !c->frame_require_payload_helper) return;
+    c_text(c, "#if defined(_MSC_VER)\n#define XRL_FRAME_OUTLINE static __declspec(noinline)\n"
+        "#elif defined(__GNUC__) || defined(__clang__)\n#define XRL_FRAME_OUTLINE static __attribute__((noinline))\n"
+        "#else\n#define XRL_FRAME_OUTLINE static\n#endif\n");
+    if (c->frame_payload_helper || c->frame_require_payload_helper)
+        c_text(c, "XRL_FRAME_OUTLINE XrtManagedRoot *xrl_enter_payload(const XrtManagedFrameSpec *spec, "
+            "XrtManagedFrame **frame, void **payload, uint32_t source) {\n"
+            "    XrtManagedRoot *root = xrt_native_managed_root(source);\n"
+            "    XrtManagedStatus status = xrt_managed_frame_enter_payload(root, spec, frame, payload);\n"
+            "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);\n"
+            "    return root;\n}\n");
+    /* Keep the conditional itself out of large host control-flow graphs when
+     * no caller-local adoption or binding preparation is needed. */
+    if (c->frame_require_payload_helper)
+        c_text(c, "XRL_FRAME_OUTLINE void xrl_require_payload(XrtManagedRoot **root, const XrtManagedFrameSpec *spec, "
+            "XrtManagedFrame **frame, void **payload, uint32_t source) {\n"
+            "    if (!*frame) *root = xrl_enter_payload(spec, frame, payload, source);\n}\n");
+    if (c->frame_locations_helper)
+        c_text(c, "XRL_FRAME_OUTLINE XrtManagedRoot *xrl_enter_locations(const XrtManagedFrameSpec *spec, "
+            "XrtManagedFrameLocations *locations, uint32_t source) {\n"
+            "    XrtManagedRoot *root = xrt_native_managed_root(source);\n"
+            "    XrtManagedStatus status = xrt_managed_frame_enter_locations(root, spec, locations);\n"
+            "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);\n"
+            "    return root;\n}\n");
+    c_text(c, "#undef XRL_FRAME_OUTLINE\n");
+}
+/* The physical plan is immutable. Share its owner offsets across all
+ * replacement sites of this type while keeping their two Frame homes local. */
+static void c_value_replace_spec(LirC *c, size_t row) {
+    const XrtValuePlanSpec *spec = &c->value_types->rows[row].spec;
+    c_format(c, "static const size_t xrl_replace_offsets_%zu[] = {", row + 1);
+    for (size_t i = 0; i < spec->owned_count && c_request_poll(c); ++i) {
+        if (i) c_text(c, ", ");
+        c_format(c, "%zu", spec->owned_offsets[i]);
+    }
+    c_format(c, "};\nstatic const XrtInlineValueSpec xrl_replace_spec_%zu = "
+        "{%zu, %zu, xrl_replace_offsets_%zu, %zu};\n",
+        row + 1, spec->size, spec->alignment, row + 1, spec->owned_count);
+}
 /* Emits the used helpers in type order and moves them to the insertion
  * point recorded before the first frame spec. */
 static void c_value_helpers_splice(LirC *c) {
     if (c->status != XR_LIR_C_OK || !c->value_types) return;
     size_t appended = c->length;
+    c_frame_entry_helpers(c);
     bool homes = false;
     for (size_t i = 0; i < c->value_types->count && c_request_poll(c); ++i) {
         uint8_t uses = c->value_types->rows[i].helper_uses;
         homes |= (uses & LIR_C_VALUE_HOME) != 0;
         if (uses & LIR_C_VALUE_DROP) c_value_drop_helper(c, i);
         if (uses & LIR_C_VALUE_COPY) c_value_copy_helper(c, i);
+        if (uses & LIR_C_VALUE_REPLACE_SPEC) c_value_replace_spec(c, i);
     }
     if (homes) {
         c_text(c, "typedef struct XrlHomeDrop { void (*drop)(void *); } XrlHomeDrop;\n"

@@ -1,0 +1,22 @@
+import { Barrier } from sync
+
+const barrier = Barrier(2)
+const arrivals = Atomic<i64>(0)
+
+fn waitForBoth(ready: Sender<i64>) -> i64 {
+    arrivals.fetchAdd(1)
+    ready.send(1)
+    if (!barrier.wait()) { return -1 }
+    return arrivals.load()
+}
+
+fn verify() {
+    const (ready, started) = Channel<i64>(1)
+    const worker = go waitForBoth(ready)
+    started.recv()
+    print(arrivals.fetchAdd(1))
+    print(barrier.wait())
+    print(await worker)
+}
+
+verify()

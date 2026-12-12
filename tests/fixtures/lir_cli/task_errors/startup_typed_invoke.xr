@@ -1,0 +1,15 @@
+enum Lookup { Missing { name: string } }
+final class Reply {
+    name: string
+    init(name: string) { this.name = name }
+}
+fn open(which: i64) throws(Lookup) -> Reply {
+    if (which > 0) { Task.yieldNow() }
+    if (which == 2) { throw Lookup.Missing { name: "missing-" + string(which) } }
+    return Reply("reply-" + string(which))
+}
+print(open(0).name)
+print(open(1).name)
+try { print(open(2).name) } catch (e: Lookup) {
+    match (e) { Lookup.Missing { name } => print(name) }
+}

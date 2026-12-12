@@ -1,3 +1,99 @@
 export fn closeCaptureForProbe(read: i64, write: i64) -> bool {
     return __execPipeClose(read, write)
 }
+
+export fn closeCapturesInScopeForProbe(read: i64, write: i64, otherRead: i64, otherWrite: i64) {
+    var stdoutRead = -1
+    var stdoutWrite = -1
+    var stderrRead = -1
+    var stderrWrite = -1
+    defer { __execPipeClose(stdoutRead, stdoutWrite) }
+    defer { __execPipeClose(stderrRead, stderrWrite) }
+    stdoutRead = read
+    stdoutWrite = write
+    stderrRead = otherRead
+    stderrWrite = otherWrite
+}
+
+export fn closeDuplicateInScopeForProbe(token: i64) {
+    defer { __execPipeClose(token, token) }
+}
+
+export fn constructCaptureInScopeForProbe(read: i64, write: i64, retireRead: i64, retireWrite: i64) -> Pipe {
+    defer { __execPipeClose(retireRead, retireWrite) }
+    return Pipe(read, write)
+}
+
+export fn closeCaptureWriteForProbe(write: i64) -> bool {
+    defer { print("write close cleanup") }
+    return __execPipeCloseWrite(write)
+}
+
+export fn readCaptureInScopeForProbe(read: i64, write: i64, length: i64) -> Array<u8>? {
+    defer { __execPipeClose(read, write) }
+    const pipe = Pipe(read, write)
+    return pipe.read(length)
+}
+
+export fn readCaptureCountForProbe(read: i64, write: i64, length: i64) -> i64 {
+    defer { __execPipeClose(read, write) }
+    const pipe = Pipe(read, write)
+    const chunk = pipe.read(length)
+    if (chunk == null) { return -1 }
+    const bytes = chunk!
+    return len(bytes)
+}
+
+fn makeCaptureForProbe(read: i64, write: i64, bytes: Array<u8>, truncated: bool) -> _CapturedOutput {
+    defer { __execPipeClose(read, write) }
+    return _CapturedOutput(bytes, truncated)
+}
+
+fn wrapCaptureForProbe(read: i64, write: i64, bytes: Array<u8>) -> _CapturedOutput? {
+    defer { __execPipeClose(read, write) }
+    return _CapturedOutput(bytes, false)
+}
+
+export fn verifyCaptureConstructionForProbe() {
+    const filled = Pipe.open()!
+    const original = Array<u8>([0, 255, 128, 0])
+    const retained = makeCaptureForProbe(filled.readEnd(), filled.writeEnd(), original, true)
+    assert(retained.truncated)
+    assert(len(retained.bytes) == 4 && retained.bytes[0] == 0 as u8 && retained.bytes[1] == 255 as u8)
+    assert(len(original) == 4 && original[1] == 255 as u8)
+    assert(filled.read(1) == null)
+    assert(filled.write(Array<u8>([1])) == -1)
+    print(retained.bytes)
+
+    const closed = Pipe.open()!
+    assert(closed.closeWrite())
+    const eof = closed.read(1)
+    assert(eof != null && len(eof!) == 0)
+    const empty = wrapCaptureForProbe(closed.readEnd(), -1, eof!)!
+    assert(!empty.truncated && len(empty.bytes) == 0)
+    assert(closed.read(1) == null)
+    print("guarded capture result and EOF")
+}
+
+export fn captureByteInScopeForProbe(read: i64, write: i64, bytes: Array<u8>, index: i64) -> u8 {
+    defer { __execPipeClose(read, write) }
+    return bytes[index]
+}
+
+export fn captureByteThenReadForProbe(read: i64, write: i64) -> Array<u8>? {
+    const pipe = Pipe(read, write)
+    const bytes = Array<u8>([0])
+    defer { __execPipeClose(read, write) }
+    bytes[0]
+    return pipe.read(1)
+}
+
+export fn waitCaptureInScopeForProbe(read: i64, write: i64) {
+    var readEnd = -1
+    var writeEnd = -1
+    defer { __execPipeClose(readEnd, writeEnd) }
+    readEnd = read
+    writeEnd = write
+    const pipe = Pipe(read, write)
+    pipe.read(8)
+}

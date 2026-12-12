@@ -14,16 +14,17 @@ static bool lower_is_scalar_error_enum(const Lower *, XrXirType);
 /* An admitted error union's member keeps its canonical ordinal as its
  * variant, so a clause's tag test and binding name it directly. */
 static bool lower_error_union_member(const Lower *c,XrXirType type,XrXirType member,uint32_t *variant) {
-    const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
+    const XrXirTypeNode *node=lower_catch_node(c,type);
     uint32_t index=(uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE;
-    if (!node || node->kind!=XR_XIR_TYPE_UNION || !c->error_types || index>=c->source->types->count ||
-        c->error_types[index]!=LOWER_ERROR_UNION) return false;
+    if (!node || node->kind!=XR_XIR_TYPE_UNION) return false;
+    if (!lower_extra_catch_union(c, type) && (!c->error_types || index >= c->source->types->count ||
+        c->error_types[index] != LOWER_ERROR_UNION)) return false;
     for (uint32_t p=0;p<node->parameter_count;++p)
         if (node->parameters[p].type==member) { *variant=p; return true; }
     return false;
 }
 static bool lower_is_error_union(const Lower *c,XrXirType type) {
-    const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
+    const XrXirTypeNode *node=lower_catch_node(c,type);
     uint32_t variant=0;
     return node && node->kind==XR_XIR_TYPE_UNION && node->parameter_count &&
         lower_error_union_member(c,type,node->parameters[0].type,&variant);
@@ -163,13 +164,115 @@ static XrXirType lower_catch_input(const Lower *c,const XrXirFunction *f,uint32_
         return xr_xir_operand_type(f,producer->args[0]);
     if (producer->op==XR_XIR_PHI && index<f->blocks[block].first)
         return lower_catch_type(c,f,input[1]);
-    return XR_XIR_UNIT;
+    /* A TaskResult.Error projection already recovers its declared fieldless E. */
+    return lower_task_result_error(c,f,producer);
 }
 
-/* Closed Checked verifies exact incoming pairs and dominance on the edge.
- * A nested handler forwards its earlier, already proved PHI. Never-only
- * landings are absent from the executable graph before any selector folds. */
-static XrXirType lower_catch_join_type(const Lower *c,const XrXirFunction *f,uint32_t block,
+/* The physical union follows the same canonical ordering as a declared error
+ * bound. The immutable Checked type table may have no row for this local join. */
+static XrXirType lower_catch_union_type(Lower *c, const XrXirType *members, uint32_t count) {
+    XrXirErrorUnion set = {0};
+    const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
+    XrXirStatus status = xr_xir_compile_error_union(context, c->source->types, members, count, &set);
+    if (status != XR_XIR_OK) {
+        lower_error(c, status == XR_XIR_OUT_OF_MEMORY ? XR_LIR_OUT_OF_MEMORY : XR_LIR_VERIFY_ERROR,
+            "cannot normalize the Checked catch error set");
+        return XR_XIR_UNIT;
+    }
+    if (!set.count) return set.scalar;
+    void *storage = NULL;
+    if (xr_compile_resources_calloc(context->resources, set.count, sizeof(XrLirType), &storage) != XR_COMPILE_RESOURCE_OK) {
+        xr_compile_resources_free(set.members);
+        lower_error(c, XR_LIR_OUT_OF_MEMORY, "cannot allocate catch representation");
+        return XR_XIR_UNIT;
+    }
+    XrLirType *physical_members = storage;
+    bool good = true;
+    for (uint32_t p = 0; good && p < set.count; ++p) {
+        XrXirType member = set.members[p].type;
+        good = lower_is_reportable_error_enum(c, member) && lower_receive_type(c, member);
+        if (good) physical_members[p] = lower_type(c, member);
+    }
+    XrLirType physical = XR_LIR_TYPE_INVALID;
+    if (good) good = lower_build(c, xr_lir_error_union_type(c->module, physical_members, set.count, &physical));
+    xr_compile_resources_free(physical_members);
+    if (!good) { xr_compile_resources_free(set.members); return XR_XIR_UNIT; }
+    uint32_t first = XR_XIR_CONSTRUCTED_TYPE_BASE + c->source->types->count;
+    for (uint32_t i = 0; i < c->catch_union_count; ++i) {
+        if (c->catch_unions[i].physical != physical) continue;
+        xr_compile_resources_free(set.members);
+        return (XrXirType)(first + i);
+    }
+    if (c->catch_union_count >= XR_XIR_CONSTRUCTED_TYPE_LIMIT - first) {
+        xr_compile_resources_free(set.members);
+        lower_unsupported(c, "catch union type limit");
+        return XR_XIR_UNIT;
+    }
+    if (c->catch_union_count == c->catch_union_capacity) {
+        uint32_t capacity = c->catch_union_count ? c->catch_union_count * 2 : 4;
+        if (capacity > XR_XIR_CONSTRUCTED_TYPE_LIMIT - first) capacity = XR_XIR_CONSTRUCTED_TYPE_LIMIT - first;
+        void *rows = c->catch_unions;
+        if (xr_compile_resources_resize(context->resources, &rows, (size_t)capacity * sizeof(*c->catch_unions)) !=
+                XR_COMPILE_RESOURCE_OK) {
+            xr_compile_resources_free(set.members);
+            lower_error(c, XR_LIR_OUT_OF_MEMORY, "cannot allocate catch unions");
+            return XR_XIR_UNIT;
+        }
+        c->catch_unions = rows;
+        c->catch_union_capacity = capacity;
+    }
+    uint32_t index = c->catch_union_count++;
+    c->catch_unions[index] = (LowerCatchUnion){.physical=physical,
+        .node={.kind=XR_XIR_TYPE_UNION,.parameters=set.members,.parameter_count=set.count}};
+    return (XrXirType)(first + index);
+}
+/* At a heterogeneous PHI, collect each nominal error once, including members
+ * of an earlier PHI. Multiple incoming edges can carry the very same enum. */
+static XrXirType lower_mixed_catch_join(Lower *c, const XrXirFunction *f, uint32_t block,
+    const uint8_t *active, const uint8_t *uses) {
+    const XrXirInstruction *phi = &f->instructions[f->blocks[block].first];
+    const uint32_t type_count = c->source->types->count;
+    const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
+    void *marked = NULL;
+    if (!type_count || xr_compile_resources_calloc(context->resources, type_count, sizeof(uint8_t), &marked) !=
+            XR_COMPILE_RESOURCE_OK) {
+        lower_error(c, XR_LIR_OUT_OF_MEMORY, "cannot allocate catch member map");
+        return XR_XIR_UNIT;
+    }
+    uint8_t *seen = marked;
+    uint32_t count = 0;
+    bool good = true;
+    for (uint32_t a = 0; good && a < phi->args[1]; a += 2) {
+        const uint32_t *input = &f->operands[phi->args[0] + a];
+        if (!active[input[0]]) continue;
+        XrXirType error = lower_catch_input(c, f, block, input, uses);
+        const XrXirTypeNode *node = lower_catch_node(c, error);
+        const bool union_type = node && node->kind == XR_XIR_TYPE_UNION;
+        uint32_t length = union_type ? node->parameter_count : 1;
+        for (uint32_t n = 0; n < length; ++n) {
+            XrXirType member = union_type ? node->parameters[n].type : error;
+            uint32_t id = (uint32_t)member - XR_XIR_CONSTRUCTED_TYPE_BASE;
+            if (id >= type_count) { good = false; break; }
+            if (!seen[id]) { seen[id] = 1; ++count; }
+        }
+    }
+    XrXirType result = XR_XIR_UNIT;
+    void *storage = NULL;
+    if (good && count && count <= context->limits.parameters) {
+        if (xr_compile_resources_calloc(context->resources, count, sizeof(XrXirType), &storage) == XR_COMPILE_RESOURCE_OK) {
+            XrXirType *members = storage;
+            uint32_t n = 0;
+            for (uint32_t id = 0; id < type_count; ++id)
+                if (seen[id]) members[n++] = (XrXirType)(id + XR_XIR_CONSTRUCTED_TYPE_BASE);
+            result = lower_catch_union_type(c, members, count);
+        } else lower_error(c, XR_LIR_OUT_OF_MEMORY, "cannot allocate catch members");
+    }
+    xr_compile_resources_free(storage);
+    xr_compile_resources_free(marked);
+    return result;
+}
+
+static XrXirType lower_catch_join_type(Lower *c,const XrXirFunction *f,uint32_t block,
     const uint8_t *active,const uint8_t *uses) {
     const XrXirBlock *join = &f->blocks[block];
     const XrXirInstruction *phi = &f->instructions[join->first];
@@ -182,7 +285,7 @@ static XrXirType lower_catch_join_type(const Lower *c,const XrXirFunction *f,uin
         if (!active[input[0]]) continue;
         XrXirType error=lower_catch_input(c,f,block,input,uses);
         if (lower_empty_error(error)) return XR_XIR_UNIT;
-        if (exact != XR_XIR_NEVER && exact != error) return XR_XIR_UNIT;
+        if (exact != XR_XIR_NEVER && exact != error) return lower_mixed_catch_join(c, f, block, active, uses);
         exact = error;
     }
     return lower_is_reportable_error_enum(c,exact) || lower_is_error_union(c,exact) ? exact : XR_XIR_UNIT;
@@ -198,10 +301,11 @@ static void lower_catch_mark_join(LowerCatchPlan *plan,const XrXirFunction *f,ui
         const XrXirInstruction *producer=lower_place_definition(f,input[1]);
         if (producer && producer->op==XR_XIR_ERROR_ERASE) {
             uint32_t erased=(uint32_t)(producer-f->instructions);
-            plan->types[erased]=exact;
+            XrXirType original = xr_xir_operand_type(f, producer->args[0]);
+            plan->types[erased]=original;
             /* An active local throw proved the immediately preceding constructor. */
             if (f->blocks[input[0]].frontier && erased && f->instructions[erased-1].op==XR_XIR_ENUM_NEW)
-                plan->types[erased-1]=exact;
+                plan->types[erased-1]=original;
         }
     }
 }
@@ -270,7 +374,7 @@ static bool lower_catch_last_members(Lower *c,const XrXirFunction *f,LowerCatchP
         const XrXirInstruction *test=term->op==XR_XIR_BRANCH ? lower_place_definition(f,term->args[0]) : NULL;
         if (!test || test->op!=XR_XIR_ERROR_IS || plan->branches[b].op==XR_XIR_JUMP) continue;
         XrXirType exact=lower_catch_type(c,f,test->args[0]);
-        const XrXirTypeNode *node=exact ? xr_xir_type_node(c->source->types,exact) : NULL;
+        const XrXirTypeNode *node=exact ? lower_catch_node(c,exact) : NULL;
         uint32_t member=0;
         if (!node || node->parameter_count>64 ||
             !lower_error_union_member(c,exact,(XrXirType)test->immediate,&member)) continue;
@@ -425,6 +529,9 @@ static void lower_free_error_plans(Lower *c) {
     }
     xr_free(c->optional_errors);
     xr_free(c->catch_errors);
+    for (uint32_t n = 0; n < c->catch_union_count; ++n)
+        xr_compile_resources_free((void *)c->catch_unions[n].node.parameters);
+    xr_compile_resources_free(c->catch_unions);
 }
 
 /* A catch binding or a proved exit projects an active variant field. The

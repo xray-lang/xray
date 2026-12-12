@@ -1,0 +1,32 @@
+struct Record { id: i64 }
+
+@derive(JSON)
+class Entry {
+    const id: i64
+    init(id: i64) { this.id = id }
+}
+
+fn decodeText(body: Array<u8>) throws(JSON.ParseError) -> string {
+    const text = try? string.fromUtf8(body[:])
+    if (text == null) { throw JSON.ParseError.InvalidSyntax }
+    return text!
+}
+
+class Document {
+    body: Array<u8>
+    init(body: Array<u8>) { this.body = body }
+
+    read<T: JSON.Decodable>() throws(JSON.ParseError) -> JSON.WithRest<T> {
+        const text = decodeText(this.body)
+        return JSON.parseWithRest<T>(text)
+    }
+}
+
+const good = Document("{\"id\":7,\"extra\":true}".copyBytes())
+const record = try! good.read<Record>()
+const entry = try! good.read<Entry>()
+print(record.value.id)
+print(entry.value.id)
+print(try! JSON.stringify(entry.rest))
+const bad = Document(Array<u8>([255]))
+try { bad.read<Record>() } catch (e: JSON.ParseError) { print(e == JSON.ParseError.InvalidSyntax) }

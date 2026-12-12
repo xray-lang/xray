@@ -58,6 +58,8 @@ typedef struct XrLirFunctionSpec {
      * boundary: where none of its own handlers is active it may call code
      * that runs outside every boundary. */
     bool rooted;
+    /* Exact business error of each borrowed Task formal, or zero. */
+    const XrLirType *task_parameter_errors;
 } XrLirFunctionSpec;
 typedef struct XrLirEdge {
     XrLirBlock target;

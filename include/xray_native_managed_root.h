@@ -128,6 +128,9 @@ XRAY_API XrtManagedStatus xrt_managed_frame_payload(XrtManagedFrame *, void **em
 /* Only the active top frame may leave. Its borrowed handle expires on success.
  * Leaving and draining abort partial values before dropping committed owners. */
 XRAY_API XrtManagedStatus xrt_managed_frame_leave(XrtManagedRoot *, XrtManagedFrame *);
+/* Generated code releases the owner a local Class Cell binding holds in its
+ * frame slot when the binding leaves scope. The slot stays usable. */
+XRAY_API XrtManagedStatus xrt_managed_slot_drop(XrtManagedFrame *, size_t);
 
 #ifndef __cplusplus
 typedef struct XrtManagedFrameForward {

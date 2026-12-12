@@ -417,7 +417,7 @@ static XrLirModule *map_capture_fixture(unsigned mode,XrLirFunction *root) {
     XrLirFunctionSpec spec={.name="map_length",.name_length=10,.parameters=&map_type,
         .parameter_count=1,.result=XR_LIR_I64};
     OK(xr_lir_declare_function(c.module,&spec,&read));
-    OK(xr_lir_set_closure_target(c.module,read,(XrLirClosureTarget){reader,1,false}));
+    OK(xr_lir_set_closure_target(c.module,read,(XrLirClosureTarget){.callable=reader, .capture_count=1}));
     OK(xr_lir_define_function(c.module,read)); OK(xr_lir_add_block(c.module,read,NULL,0,&block));
     OK(xr_lir_set_entry(c.module,read,block)); XrLirValue map={0};
     OK(xr_lir_function_parameter(c.module,read,0,&map));
@@ -473,7 +473,7 @@ static XrLirModule *map_capture_fixture(unsigned mode,XrLirFunction *root) {
         spec=(XrLirFunctionSpec){.name="nested_map",.name_length=10,.parameters=&map_type,
             .parameter_count=1,.result=reader};
         OK(xr_lir_declare_function(c.module,&spec,&make));
-        OK(xr_lir_set_closure_target(c.module,make,(XrLirClosureTarget){factory,1,false}));
+        OK(xr_lir_set_closure_target(c.module,make,(XrLirClosureTarget){.callable=factory, .capture_count=1}));
         OK(xr_lir_define_function(c.module,make)); OK(xr_lir_add_block(c.module,make,NULL,0,&block));
         OK(xr_lir_set_entry(c.module,make,block)); OK(xr_lir_function_parameter(c.module,make,0,&map));
         map=ca_value(&c,block,XR_LIR_MAP_RETAIN,map_type,&map,1);

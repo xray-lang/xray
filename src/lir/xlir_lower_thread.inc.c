@@ -27,5 +27,5 @@ static bool lower_thread_instruction(LowerFunction *f, uint32_t block, uint32_t 
         .source = lower_call_point(c)};
     if (!lower_build(c, read.type == XR_LIR_UNIT ? xr_lir_emit_effect(c->module, f->blocks[block], &read) :
         xr_lir_emit_value(c->module, f->blocks[block], &read, &f->values[result]))) return false;
-    return !f->array_task_release || lower_array_task_release(f, block, f->array_task_release[index]);
+    return !f->array_task_release || lower_release_task_definition(f, block, f->array_task_release[index]);
 }

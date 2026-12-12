@@ -1,0 +1,14 @@
+import { Mutex } from sync
+
+final class Counter {
+    value: i64
+    init() { this.value = 0 }
+}
+
+fn constructLock() {
+    const counter = Counter()
+    const lock = Mutex<Counter>(counter)
+    print(typeName(lock))
+}
+
+constructLock()

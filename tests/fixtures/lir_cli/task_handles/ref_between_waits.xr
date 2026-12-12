@@ -1,0 +1,20 @@
+import time
+
+fn adjust(first: ref i64, second: ref i64) {
+    first += 3
+    second += 2
+}
+
+fn observe() {
+    var first = 36
+    var second = 38
+    var rounds = 0
+    while (rounds < 2) {
+        adjust(ref first, ref second)
+        time.sleep(1)
+        rounds += 1
+    }
+    print(first)
+    print(second)
+}
+observe()

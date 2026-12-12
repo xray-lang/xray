@@ -1,0 +1,37 @@
+final class Gate {
+    private const held: Atomic<bool>
+
+    init(held: Atomic<bool>) { this.held = held }
+
+    run(body: nosuspend fn()) {
+        this.held.store(true, Ordering.Release)
+        defer { this.held.store(false, Ordering.Release) }
+        body()
+    }
+}
+
+class Slot {
+    value: i64
+    init(value: i64) { this.value = value }
+    update() -> i64 { return advance(ref this.value) }
+}
+
+fn advance(value: ref i64) -> i64 {
+    value += 1
+    return 1 / (value - 11)
+}
+
+const held = Atomic<bool>(false)
+fn worker(n: i64) {
+    Gate(held).run(() => { print(Slot(n).update()) })
+}
+fn observe(n: i64) {
+    var t = go worker(n)
+    match (t.awaitResult()) {
+        TaskResult.Panic { info } => print(info.code),
+        _ => print(0),
+    }
+    print(held.load(Ordering.Acquire))
+}
+observe(10)
+observe(11)

@@ -169,6 +169,10 @@ XRAY_API void xrt_native_array_inline_aggregate_append(XrtPlace,
 XRAY_API void xrt_native_array_json_append(XrtPlace,
     const XrtValueImage *, uint32_t type, const void *row, uint32_t source_id);
 /* Replace one checked index through the same local binding transaction. */
+XRAY_API void xrt_native_array_inline_record_set(XrtPlace,
+    const XrtValueImage *, uint32_t type, int64_t index, const void *row, uint32_t source_id);
+XRAY_API void xrt_native_array_inline_nested_set(XrtPlace,
+    const XrtValueImage *, uint32_t type, int64_t index, XrtManagedHeader *item, uint32_t source_id);
 XRAY_API void xrt_native_array_json_set(XrtPlace,
     const XrtValueImage *, uint32_t type, int64_t index, const void *row, uint32_t source_id);
 XRAY_API const void *xrt_native_array_inline_at(const XrtManagedHeader *, const XrtValueImage *,
@@ -197,6 +201,7 @@ XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *
 /* String GET returns a synchronous borrow, not a new owner. */
 XRAY_API void xrt_native_array_get(const XrtManagedHeader *, XrtBackingArrayKind,
     int64_t index, XrtArrayItem *output, uint32_t source_id);
+XRAY_API XrtManagedStatus xrt_native_capture_byte_get(const XrtManagedHeader *, int64_t index, uint8_t *byte);
 XRAY_API void xrt_native_array_get_status(const XrtManagedHeader *, XrtBackingArrayKind,
     int64_t index, XrtArrayItem *output, uint32_t source_id);
 /* Keep the Array live while its String is borrowed and retained. Return the

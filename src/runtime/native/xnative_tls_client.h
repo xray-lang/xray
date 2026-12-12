@@ -24,7 +24,6 @@ typedef struct XrtTlsConnectInput {
     XrOsTlsClientOptions peer;
 } XrtTlsConnectInput;
 
-XR_FUNC XrtManagedStatus xrt_tls_context_bind(XrtBillingOwner *, const XrtValuePlan *, XrtManagedOps **);
 /* A configured context fills the empty output. A refused configuration
  * returns OK, leaves the output empty and reports its provider status. */
 XR_FUNC XrtManagedStatus xrt_tls_context_create(XrtManagedHeader **empty, XrtBoundClass,
@@ -47,6 +46,15 @@ XR_FUNC XrtManagedStatus xrt_tls_connect_publish(XrtTlsConnect *);
 XR_FUNC XrtManagedStatus xrt_tls_connect_step(XrtTlsConnect *, XrOsTlsStatus *);
 XR_FUNC xr_socket_t xrt_tls_connect_poll_socket(const XrtTlsConnect *);
 XR_FUNC void xrt_tls_connect_drop(XrtTlsConnect *);
+XR_FUNC void xrt_tls_connect_fail(XrtTlsConnect *, XrOsTlsStatus);
+XR_FUNC XrtManagedStatus xrt_tls_handshake_code(XrOsTlsStatus, XrNetErrorKind *);
+
+/* ALPN names have a one-byte length. The query copies an immutable snapshot
+ * while it owns a hold on the published TLS carrier. */
+typedef struct XrtTlsProtocol {
+    uint8_t bytes[UINT8_MAX], length;
+} XrtTlsProtocol;
+XR_FUNC XrtManagedStatus xrt_tls_negotiated_protocol(XrtManagedHeader *, const XrtValuePlan *, XrtTlsProtocol *);
 
 /* The caller retains the managed carrier and serializes provider operations.
  * The descriptor is only a readiness identity for the encrypted transport. */

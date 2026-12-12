@@ -20,6 +20,11 @@ typedef struct XrLirValueHome {
      * common value-layout enumeration and its receiving raw image. */
     uint32_t type, parameter;
     size_t offset, size, first_owner, owner_count;
+    /* Transitional staging for the ops that still publish through a frame
+     * slot pair (XrtNativeFileResult): a distinct true-empty temporary the
+     * runtime fills before the move into the real owner. SIZE_MAX when the
+     * value replaces in place. */
+    size_t temporary_offset, temporary_first_owner;
     size_t first_bytes, byte_count;
     /* Callable rows keep the same type id as their signature plan, while the
      * actual slot inventory follows this verified transport. Frame/formal
@@ -125,11 +130,17 @@ typedef enum XrLirHomeWorkspaceKind {
     XR_LIR_HOME_WORKSPACE_VIEW_BORROW_STAGE,
     /* A READ Set formal has natural Header bytes and no owning Place. Its
      * selected-edge COPY pins one Header here before the complete edge MOVE. */
-    XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE
+    XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE,
+    /* A hosted read into a caller-provided byte Array stages the provided
+     * owner here while the read is pending. */
+    XR_LIR_HOME_WORKSPACE_NET_READ_INTO
 } XrLirHomeWorkspaceKind;
 typedef struct XrLirHomeWorkspace {
     uint32_t block, instruction, type;
     size_t offset, first_owner;
+    /* Transitional staging pair for a workspace that still publishes through
+     * a frame slot pair; SIZE_MAX otherwise. */
+    size_t temporary_offset, temporary_first_owner;
     /* VIEW_HOLD uses the shared Slice bundle geometry, not type's owner leaves.
      * offset starts a complete bundle with one actual hold slot. Other
      * workspaces keep their existing VALUE interpretation. */

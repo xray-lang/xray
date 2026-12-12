@@ -14,6 +14,7 @@
 #define XRAY_NATIVE_VALUES_H
 #include "xray_native_runtime.h"
 #include "xray_native_managed_root.h"
+#include "xray_native_place.h"
 #include "xray_native_string_value.h"
 #include "xray_native_function.h"
 #include "xray_native_value_image.h"
@@ -55,6 +56,11 @@ XRAY_API uint8_t xrt_native_buffer_storage_resize(const XrtValueImage *, uint32_
  * The execution owns all frames before entering fallible generated code. */
 /* NULL when the Root cannot be prepared; the failure stays pending. */
 XRAY_API XrtManagedRoot *xrt_native_managed_root(uint32_t source_id);
+/* The caller lends one live local class slot until its synchronous or parked
+ * child activation finishes. Its registered frame owns the slot throughout.
+ * This descriptor can be copied within that activation, never to another task. */
+XRAY_API XrtManagedStatus xrt_native_local_class_ref(const XrtValueImage *, uint32_t type, XrtPlace, XrtScopedFrameSlot *empty);
+XRAY_API XrtManagedStatus xrt_native_local_class_ref_place(const XrtScopedFrameSlot *, XrtExternalOwner *turn, XrtPlace *output);
 /* Borrow the root of the active, explicit execution. Failure preserves the
  * null receiver and returns the original preparation status to its caller. */
 XRAY_API XrtManagedStatus xrt_native_managed_root_checked(XrtManagedRoot **empty);
@@ -83,13 +89,25 @@ _Noreturn XRAY_API void xrt_native_managed_call_failure(uint64_t, uint32_t call_
 /* Generated callers supply an exact type id from their own receiving image.
  * The constructor row is complete and borrowed until the call returns. A
  * field read is a synchronous borrow under the caller's live class owner. */
+XRAY_API void xrt_native_protected_owner_create(XrtManagedFrame *, size_t slot, const XrtValueImage *,
+    uint32_t type, XrtValueKind, XrtManagedHeader *initial, uint32_t source_id);
+XRAY_API void xrt_native_protected_owner_read(XrtManagedFrame *, size_t slot, XrtManagedHeader *,
+    XrtValueKind, uint32_t source_id);
+XRAY_API int64_t xrt_native_protected_i64_read(XrtManagedHeader *, uint32_t source_id);
+XRAY_API void xrt_native_protected_i64_create(XrtManagedFrame *, size_t slot, const XrtValueImage *,
+    uint32_t type, int64_t initial, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_class_create(const XrtValueImage *, uint32_t type, const void *row,
     uint32_t source_id);
+XRAY_API bool xrt_native_capture_class_create_checked(XrtManagedFrame *, size_t staged, size_t result,
+    const XrtValueImage *, uint32_t type, const void *row, uint32_t source);
+XRAY_API void xrt_native_pipe_managed_pending(XrtManagedStatus, uint32_t source);
 XRAY_API const void *xrt_native_class_field(const XrtManagedHeader *, const XrtValueImage *,
     uint32_t type, uint32_t field, uint32_t source_id);
 /* Uses the already-bound image and live receiver. A nonzero nested field
  * is one-based. The Atomic field is always zero-based. */
 XRAY_API void xrt_native_cleanup_class_bool_clear(const XrtManagedHeader *, const XrtValueImage *,
+    uint32_t type, uint32_t nested, uint32_t field, uint32_t source_id);
+XRAY_API void xrt_native_cleanup_class_read_release(const XrtManagedHeader *, const XrtValueImage *,
     uint32_t type, uint32_t nested, uint32_t field, uint32_t source_id);
 /* Tests one live class handle against the nominal identity named by `type` and
  * its Class ancestors. Identity is the header's immutable per-class Ops, not a
@@ -102,9 +120,15 @@ typedef struct XrtNativeClassField {
     uint32_t type, field;
 } XrtNativeClassField;
 /* The verified synchronous entry borrows its environment. If it fails, the
- * registered immutable Atomic field is cleared and the call returns true
- * with the original failure pending. The normal exit runs its ordinary
- * lexical cleanup. */
+ * registered atomic Boolean is cleared or the integer reader count is
+ * decremented; the unit call then returns true with the original failure
+ * pending. The normal exit runs its ordinary lexical cleanup. */
+XRAY_API void xrt_native_guarded_slot_owner_read(XrtManagedFrame *, size_t destination, XrtValueKind,
+    const XrtNativeClassField *, uint32_t release_field, uint32_t nested, bool counted, uint32_t source);
+XRAY_API int64_t xrt_native_guarded_slot_read(const XrtNativeClassField *, uint32_t release_field,
+    uint32_t nested, bool counted, uint32_t source);
+XRAY_API int64_t xrt_native_guarded_i64_call(int64_t (*entry)(uintptr_t, int64_t), uintptr_t environment,
+    int64_t argument, const XrtNativeClassField *release, uint32_t nested, uint32_t source_id, bool counted);
 XRAY_API bool xrt_native_guarded_unit_call(void (*entry)(uintptr_t), uintptr_t environment,
     const XrtNativeClassField *release, uint32_t nested, uint32_t source_id);
 XRAY_API int64_t xrt_native_class_atomic_i64_rmw(const XrtNativeClassField *,
@@ -147,6 +171,12 @@ XRAY_API void xrt_native_parallel_plan_map_into_scalar(const struct XrtPlace *,
     uintptr_t environment, uint32_t source_id);
 XRAY_API void xrt_native_class_scalar_field_write(const XrtNativeClassField *,
     const void *bytes, size_t size, uint32_t source_id);
+/* Copies an independently owned field snapshot into a slot in the active
+ * frame root. SIZE_MAX selects String. Otherwise offset names the start of
+ * the canonical Nullable containing that slot's owner. */
+XRAY_API void xrt_native_class_optional_reference_copy(const XrtNativeClassField *,
+    XrtManagedFrame *, size_t destination, size_t offset, uint32_t source_id);
+XRAY_API void xrt_native_class_reference_field_clear(const XrtNativeClassField *, uint32_t source_id);
 /* Returns a new reference to the field's String for the caller to store. A
  * NULL present selects String; otherwise the field is Nullable<String>,
  * *present receives its tag and an absent value returns NULL. */
@@ -172,12 +202,23 @@ XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *,
     const void *item_row, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_set_i64(const XrtNativeClassField *,
     int64_t index, int64_t item, uint32_t source_id);
+XRAY_API void xrt_native_class_array_field_set_f64(const XrtNativeClassField *,
+    int64_t index, double item, uint32_t source_id);
+XRAY_API void xrt_native_class_array_field_push_f64(const XrtNativeClassField *,
+    double item, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_set_string(const XrtNativeClassField *,
     int64_t index, const XrtStringBacking *item, uint32_t source_id);
 /* Executes a numbered synchronous path operation. The String is borrowed for
  * this call only. Host refusals return false, while execution faults retire
  * the active execution after the OS kernel releases its temporary state. */
 XRAY_API bool xrt_native_host_path_bool(uint32_t callable, const XrtStringBacking *, uint32_t source_id);
+/* Transitional result protocol of the hosted operations that still publish
+ * through a frame slot pair: temporary stages the new owner, destination
+ * receives it, offset names the value bytes. */
+typedef struct XrtNativeFileResult {
+    XrtManagedFrame *frame;
+    size_t destination, temporary, offset;
+} XrtNativeFileResult;
 typedef struct XrtNativeFileOpen {
     const XrtValueImage *image;
     uint32_t type;

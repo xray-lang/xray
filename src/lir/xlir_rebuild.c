@@ -93,6 +93,7 @@ static XrLirStatus rebuild_declarations(Rebuild *c, uint32_t count) {
         XrLirFunctionSpec spec = {.name = view.name, .name_length = view.name_length,
             .task_name_offset=view.task_name_offset, .task_name_length=view.task_name_length,
             .parameters = view.parameter_types, .parameter_count = view.parameter_count,
+            .task_parameter_errors = c->input->functions[function.id - 1].task_parameter_errors,
             .result = view.result, .kind = view.kind, .extern_kind = view.extern_kind, .error = view.error,
             .package_main_only = view.package_main_only,
             .package_pinned = view.package_pinned,

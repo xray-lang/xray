@@ -7,7 +7,7 @@ typedef struct SourceJsonDecodeEdge {
 
 typedef struct SourceJsonDecodeRecord {
     XrXirType object, record_array, record_map;
-    SourceValue reject;
+    SourceValue reject, map_row_policy;
     bool explicit_policy, nested_maps;
     SourceJsonDecodeEdge *failures;
     SourceJsonClassSchema *classes;
@@ -228,15 +228,12 @@ static bool source_json_decode_optional_value(SourceContext *ctx, AstNode *node,
     return source_guard_close(ctx, &guard) && source_json_decode_phi(ctx, empty, none, present, some, output);
 }
 
-static bool source_json_typed_array_element(XrXirType element) {
-    return element == XR_XIR_BOOL || element == XR_XIR_I64 || element == XR_XIR_F64 || element == XR_XIR_STRING;
-}
-
 static bool source_json_schema_decoding(const XrXirTypes *types, XrXirType type, bool class_arrays) {
     XrXirType element = xr_xir_array_element(types, type);
     return xr_xir_type_is_struct(types, type) || xr_xir_type_is_class(types, type) || xr_xir_type_is_nullable(types, type) ||
         xr_xir_json_scalar_map_element(types, type) || xir_json_record_map_element(types, type) ||
-        source_json_typed_array_element(element) || xr_xir_type_is_struct(types, element) ||
+        xr_xir_json_implicit_scalar(element) || xir_json_nullable_scalar_array_element(types, type) ||
+        xr_xir_type_is_struct(types, element) ||
         (class_arrays && xr_xir_type_is_class(types, element)) ||
         xr_xir_nested_i64_array_element(types, type);
 }
@@ -250,6 +247,36 @@ static bool source_json_decode_array_input(SourceContext *ctx, SourceJsonDecodeR
         source_json_decode_test(ctx, matches, decode) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_GET,.type=array,
             .args={input.id},.immediate=XR_XIR_JSON_ARRAY_ARM}, values);
+}
+
+static bool source_json_decode_scalar_map_row(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+    XrXirType type, SourceValue input, SourceValue *output) {
+    XrXirType scalar = xr_xir_json_scalar_map_element(&ctx->types, type);
+    const char *name = scalar == XR_XIR_I64 ? "jsonDecodeIntegerMapValue" :
+        scalar == XR_XIR_STRING ? "jsonDecodeStringMapValue" :
+        scalar == XR_XIR_BOOL ? "jsonDecodeBoolMapValue" : "jsonDecodeFloatMapValue";
+    SourceName *reader = ctx->module + 1 == ctx->json_parse_module ?
+        find_name(ctx, ctx->names[ctx->module], name) : source_json_declaration(ctx, ctx->json_parse_module, name);
+    if (!reader || reader->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, reader))
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON array decoding requires its scalar Map reader");
+
+    const uint32_t index = reader->index;
+    const XrXirFunction *function = &ctx->functions[index];
+    if (ctx->identities[index].module + 1 != ctx->json_parse_module || ctx->identities[index].nominal_owner ||
+        ctx->identities[index].native_callable || ctx->generics[index].parameter_count ||
+        function->error_type != XR_XIR_NEVER || function->parameter_count != 2 ||
+        function->consume_parameter_count || function->escaping_parameter_count ||
+        function->parameters[0] != XR_XIR_JSON_VALUE || function->parameters[1] != decode->map_row_policy.type ||
+        xr_xir_nullable_element(&ctx->types, function->result) != type)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON scalar Map reader has an invalid signature");
+
+    SourceValue arguments[2] = {input,decode->map_row_policy}, value, present;
+    return source_json_record_call(ctx, node, index, arguments, 2, &value, NULL) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_IS_SOME,.type=XR_XIR_BOOL,
+            .args={value.id}}, &present) &&
+        source_json_decode_test(ctx, present, decode) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_UNWRAP,.type=type,
+            .args={value.id}}, output);
 }
 
 /* Publish the array only after every input element has matched. The shared
@@ -270,7 +297,9 @@ static bool source_json_decode_array(SourceContext *ctx, AstNode *node, SourceJs
     SourceValue item, value;
     return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=XR_XIR_JSON_VALUE,
             .args={values.id,counter.index.id}}, &item) &&
-        source_json_decode_value(ctx, node, decode, element, item, depth, &value, NULL) &&
+        (decode->map_row_policy.type && xir_json_scalar_map_array_element(&ctx->types, type) ?
+            source_json_decode_scalar_map_row(ctx, node, decode, element, item, &value) :
+            source_json_decode_value(ctx, node, decode, element, item, depth, &value, NULL)) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
             .args={place.id,value.id}}, NULL) &&
         source_counter_close(ctx, &counter) &&
@@ -410,9 +439,10 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
                 .args={value.id}}, output);
     }
     element = xr_xir_array_element(&ctx->types, type);
-    if (source_json_typed_array_element(element))
+    if (xr_xir_json_implicit_scalar(element) || xir_json_nullable_scalar_array_element(&ctx->types, type))
         return source_json_decode_array(ctx, node, decode, type, element, input, depth, output);
-    if (xir_json_nested_scalar_array_element(&ctx->types, type))
+    if (xir_json_nested_scalar_array_element(&ctx->types, type) ||
+        xir_json_scalar_map_array_element(&ctx->types, type))
         return source_json_decode_array(ctx, node, decode, type, element, input, depth - 1, output);
     if (decode->record_array && type == decode->record_array) {
         /* This transaction owns the root array. Nested arrays cannot publish
@@ -451,16 +481,16 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
 }
 
 static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirType type, SourceValue input,
-    const SourceValue *policy, bool direct_matrix, SourceValue *output) {
+    const SourceValue *policy, bool direct_array, bool checked_reader, SourceValue *output) {
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx, &declarations);
     XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     SourceJsonDecodeRecord decode = {0};
     XrXirType payload = xr_xir_nullable_element(&ctx->types, type);
     const XrXirType root = payload ? payload : type;
-    if (direct_matrix) {
-        if (input.type != XR_XIR_JSON_VALUE || xir_json_direct_matrix_leaf(&ctx->types, root) == XR_XIR_UNIT)
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON matrix decoding requires a Value and exact target");
+    if (direct_array) {
+        if (input.type != XR_XIR_JSON_VALUE || !xir_json_direct_materialized_array(&ctx->types, type))
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON nested array decoding requires a Value and exact target");
     } else if (!source_json_concrete_schema(ctx, node, type, &proof, &decode.classes)) return false;
     XrXirType optional;
     if (!source_json_object_type(ctx, &decode.object) || !source_nullable_type(ctx, type, &optional)) return false;
@@ -474,7 +504,8 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     bool direct_map = input.type == decode.object &&
         (decode.record_map || xr_xir_json_scalar_map_element(&ctx->types, root));
     if (!direct_record && !direct_map && !source_json_carrier(ctx, node, &input)) return false;
-    if (policy && !direct_matrix) {
+    if (checked_reader && policy) decode.map_row_policy = *policy;
+    if (policy && !direct_array) {
         /* The governed UnknownFields enum assigns Reject ordinal zero. */
         SourceValue tag, reject;
         decode.explicit_policy = true;
@@ -541,10 +572,10 @@ static bool source_json_require_checked(SourceContext *ctx, AstNode *node, XrXir
     SourceName *reader, bool deferred, SourceValue *value) {
     SourceName *check = source_json_record_match_reader(ctx, node, error);
     SourceValue raw, decoded, matched, result;
-    const bool direct_matrix = xir_json_direct_matrix_leaf(&ctx->types, target) != XR_XIR_UNIT;
+    const bool direct_array = xir_json_direct_materialized_array(&ctx->types, target);
     if (!check || !source_function_call(ctx, node, reader, reader, (SourceExpectedType){0}, &raw) ||
         !(deferred ? source_json_deferred_projection(ctx, node, target, raw, NULL, &decoded) :
-            source_json_decode_checked(ctx, node, target, raw, NULL, direct_matrix, &decoded)) ||
+            source_json_decode_checked(ctx, node, target, raw, NULL, direct_array, false, &decoded)) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_IS_SOME,.type=XR_XIR_BOOL,
             .args={decoded.id}}, &matched) ||
         !source_json_record_call(ctx, node, check->index, &matched, 1, &result, NULL)) return false;

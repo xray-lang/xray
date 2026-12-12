@@ -23,9 +23,9 @@ class _SpinLock {
     unlock() { this._held.store(false, Ordering.Release) }
 }
 
-export class Semaphore {
-    private _available: Atomic<i64>
-    private _closed: Atomic<bool>
+export class Semaphore implements Sendable {
+    private const _available: Atomic<i64>
+    private const _closed: Atomic<bool>
 
     init(permits: i64) {
         this._available = Atomic<i64>(permits > 0 ? permits : 0)
@@ -63,65 +63,88 @@ export class Semaphore {
 }
 
 export class CountdownLatch implements Sendable {
-    private const _remaining: Atomic<i64>
-    private const _closed: Atomic<bool>
+    // Open counts are nonnegative. Closing complements the count so observers
+    // keep the final value and a concurrent reset or done cannot change it.
+    private const _state: Atomic<i64>
 
     init(count: i64) {
-        this._remaining = Atomic<i64>(count > 0 ? count : 0)
-        this._closed = Atomic<bool>(false)
+        this._state = Atomic<i64>(count > 0 ? count : 0)
     }
 
-    remaining() -> i64 { return this._remaining.load(Ordering.Acquire) }
-    isClosed() -> bool { return this._closed.load(Ordering.Acquire) }
+    remaining() -> i64 {
+        const state = this._state.load(Ordering.Acquire)
+        return state < 0 ? ~state : state
+    }
+    isClosed() -> bool { return this._state.load(Ordering.Acquire) < 0 }
 
     reset(count: i64) -> bool {
-        if (count < 0 || this.isClosed() || this.remaining() != 0) { return false }
-        this._remaining.store(count, Ordering.Release)
-        return true
+        if (count < 0) { return false }
+        const (_, changed) = this._state.compareExchange(0, count, Ordering.AcquireRelease)
+        return changed
     }
 
     done(count: i64 = 1) -> i64 {
-        if (count <= 0 || this.isClosed()) { return this.remaining() }
+        if (count <= 0) { return this.remaining() }
         while (true) {
-            var current = this.remaining()
+            const current = this._state.load(Ordering.Acquire)
+            if (current < 0) { return ~current }
             if (current == 0) { return 0 }
-            var next = current - count
-            if (next < 0) { next = 0 }
-            var (_, changed) = this._remaining.compareExchange(
-                current, next, Ordering.AcquireRelease)
+            const next = count < current ? current - count : 0
+            const (_, changed) = this._state.compareExchange(current, next, Ordering.AcquireRelease)
             if (changed) { return next }
         }
         return 0
     }
 
-    tryWait() -> bool { return this.remaining() == 0 && !this.isClosed() }
+    tryWait() -> bool { return this._state.load(Ordering.Acquire) == 0 }
 
     wait() -> bool {
-        while (!this.isClosed()) {
-            if (this.remaining() == 0) { return true }
+        while (true) {
+            const state = this._state.load(Ordering.Acquire)
+            if (state <= 0) { return state == 0 }
             time.sleep(1)
         }
         return false
     }
 
-    close() { this._closed.store(true, Ordering.Release) }
+    close() {
+        while (true) {
+            const current = this._state.load(Ordering.Acquire)
+            if (current < 0) { return }
+            const (_, changed) = this._state.compareExchange(current, ~current, Ordering.AcquireRelease)
+            if (changed) { return }
+        }
+    }
 }
 
-export class EventCount {
-    private _epoch: Atomic<i64>
-    private _closed: Atomic<bool>
+export class EventCount implements Sendable {
+    private const _epoch: Atomic<i64>
+    private const _closed: Atomic<bool>
+    private const _updating: Atomic<bool>
 
     init(epoch: i64) {
         this._epoch = Atomic<i64>(epoch)
         this._closed = Atomic<bool>(false)
+        this._updating = Atomic<bool>(false)
     }
 
     epoch() -> i64 { return this._epoch.load(Ordering.Acquire) }
     isClosed() -> bool { return this._closed.load(Ordering.Acquire) }
 
+    private _lockUpdate() {
+        while (true) {
+            const (_, acquired) = this._updating.compareExchange(false, true, Ordering.AcquireRelease)
+            if (acquired) { return }
+        }
+    }
+
     advance(step: i64 = 1) -> i64 {
-        if (step <= 0 || this.isClosed()) { return this.epoch() }
-        return this._epoch.fetchAdd(step, Ordering.AcquireRelease) + step
+        if (step <= 0) { return this.epoch() }
+        this._lockUpdate()
+        defer { this._updating.store(false, Ordering.Release) }
+        // Reading a closed epoch through the same atomic operation leaves it unchanged.
+        const delta = this._closed.load(Ordering.Acquire) ? 0 : step
+        return this._epoch.fetchAdd(delta, Ordering.AcquireRelease) + delta
     }
 
     wait(lastEpoch: i64, workerHint: i64 = -1) -> i64 {
@@ -129,7 +152,12 @@ export class EventCount {
         return this.epoch()
     }
 
-    close() { this._closed.store(true, Ordering.Release) }
+    close() {
+        // Publish the closed snapshot after any epoch update already in flight.
+        this._lockUpdate()
+        defer { this._updating.store(false, Ordering.Release) }
+        this._closed.store(true, Ordering.Release)
+    }
 }
 
 export class WorkQueue<T> {
@@ -287,7 +315,7 @@ export struct CachePadded<T> align(128) {
 
 // Mutex<T> — data guarded by a coroutine-aware lock; closure-scoped access
 // guarantees paired lock/unlock even on early return or panic.
-export class Mutex<T> {
+export class Mutex<T: Sendable> {
     _sem: Semaphore
     value: T
 
@@ -322,7 +350,7 @@ export class Mutex<T> {
 // a writer could slip in and a later reader could enter the body while the
 // writer still holds the gate. The reader count is guarded by a short
 // `Atomic<bool>` spinlock so the defer-side cleanup stays non-suspendable.
-export class RwLock<T> {
+export class RwLock<T: Sendable> {
     _entry: Semaphore
     _gate: Semaphore
     _rflag: Atomic<bool>
@@ -380,28 +408,33 @@ export class RwLock<T> {
 }
 
 // Once — run a body exactly once across repeated calls, even under contention.
-export class Once {
-    _sem: Semaphore
-    _done: bool
+export final class Once implements Sendable {
+    private const _busy: Atomic<bool>
+    private const _done: Atomic<bool>
 
     init() {
-        this._sem = Semaphore(1)
-        this._done = false
+        this._busy = Atomic<bool>(false)
+        this._done = Atomic<bool>(false)
     }
 
     call(body: fn()) {
-        this._sem.acquire()
-        defer { this._sem.release() }
-        if (!this._done) {
+        if (this._done.load(Ordering.Acquire)) { return }
+        while (true) {
+            const (_, acquired) = this._busy.compareExchange(false, true, Ordering.AcquireRelease)
+            if (acquired) { break }
+            time.sleep(1)
+        }
+        defer { this._busy.store(false, Ordering.Release) }
+        if (!this._done.load(Ordering.Acquire)) {
             body()
-            this._done = true
+            this._done.store(true, Ordering.Release)
         }
     }
 }
 
 // Barrier — N parties rendezvous; every party blocks until all have arrived.
-export class Barrier {
-    _latch: CountdownLatch
+export class Barrier implements Sendable {
+    private const _latch: CountdownLatch
 
     init(parties: i64) {
         this._latch = CountdownLatch(parties)

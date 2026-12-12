@@ -1,0 +1,3 @@
+class Sub extends Context {
+    init() { super(0) }
+}

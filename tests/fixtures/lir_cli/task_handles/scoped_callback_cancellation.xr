@@ -1,0 +1,35 @@
+import runtime
+import time
+fn call(ready: Sender<i64>, cb: escaping sendable fn() -> i64) {
+    ready.send(1)
+    print(cb())
+}
+fn group(ready: Sender<i64>, value: i64) {
+    const cb: sendable fn() -> i64 = fn() -> i64 {
+        time.sleep(10000)
+        return value
+    }
+    scope {
+        go call(ready, cb)
+        time.sleep(10000)
+    }
+}
+fn measure(n: i64) {
+    const (tx,rx) = Channel<i64>(1)
+    var parent = go group(tx,n)
+    rx.recv()
+    time.sleep(25)
+    parent.cancel()
+    print(parent.awaitResult().ordinal)
+}
+fn main() {
+    measure(42)
+    const bytes=runtime.liveBytes()
+    const objects=runtime.liveObjects()
+    measure(43)
+    const lastBytes=runtime.liveBytes()
+    const lastObjects=runtime.liveObjects()
+    print(lastBytes==bytes)
+    print(lastObjects==objects)
+}
+main()

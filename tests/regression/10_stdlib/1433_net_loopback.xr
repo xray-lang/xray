@@ -42,7 +42,7 @@ fn relayOnce(src: move NetConn, dst: move NetConn) {
 }
 
 @test
-fn test_loopback_echo() {
+fn test_loopback_echo() throws(NetError) {
     var maybeLst = tryListen(8)
     if (maybeLst == null) { return }
     var lst = maybeLst!
@@ -74,7 +74,7 @@ fn test_loopback_echo() {
 }
 
 @test
-fn test_loopback_binary_high_bytes() {
+fn test_loopback_binary_high_bytes() throws(NetError) {
     var maybeLst = tryListen(8)
     if (maybeLst == null) { return }
     var lst = maybeLst!
@@ -103,7 +103,7 @@ fn test_loopback_binary_high_bytes() {
 }
 
 @test
-fn test_native_copy_self_loopback() {
+fn test_native_copy_self_loopback() throws(NetError) {
     var maybeLst = tryListen(8)
     if (maybeLst == null) { return }
     var lst = maybeLst!
@@ -128,7 +128,7 @@ fn test_native_copy_self_loopback() {
 }
 
 @test
-fn test_native_copy_loopback() {
+fn test_native_copy_loopback() throws(NetError) {
     var maybeLst = tryListen(8)
     if (maybeLst == null) { return }
     var lst = maybeLst!

@@ -41,6 +41,10 @@ XR_FUNC XrtManagedStatus xrt_class_array_field_push_row(const XrtClassFieldAcces
     XrtBoundInlineArray, const void *row);
 XR_FUNC XrtManagedStatus xrt_class_array_field_set_i64(const XrtClassFieldAccess *,
     const XrtBackingTypes *, int64_t index, int64_t item);
+XR_FUNC XrtManagedStatus xrt_class_array_field_set_f64(const XrtClassFieldAccess *,
+    const XrtBackingTypes *, int64_t index, double item);
+XR_FUNC XrtManagedStatus xrt_class_array_field_push_f64(const XrtClassFieldAccess *,
+    const XrtBackingTypes *, double item);
 XR_FUNC XrtManagedStatus xrt_class_array_field_set_string(const XrtClassFieldAccess *,
     const XrtBackingTypes *, int64_t index, const XrtStringBacking *item);
 #endif // XNATIVE_CLASS_ARRAY_H

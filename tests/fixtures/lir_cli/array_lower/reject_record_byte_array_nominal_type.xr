@@ -1,0 +1,13 @@
+struct Datagram {
+    bytes: Array<u8>
+}
+
+struct OtherDatagram {
+    bytes: Array<u8>
+}
+
+fn returnOther(record: OtherDatagram) -> Datagram {
+    return record
+}
+
+print(returnOther(OtherDatagram{bytes: [255]}).bytes[0])

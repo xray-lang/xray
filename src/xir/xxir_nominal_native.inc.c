@@ -42,9 +42,15 @@ static XrXirStatus nominal_native_verify(
             !xr_native_declaration_validate(storage)) return XR_XIR_BAD_STRUCTURE;
         if(identity->kind!=XR_XIR_NOMINAL_CLASS || identity->exported || identity->arity ||
             identity->fields || identity->field_count || identity->variants || identity->variant_count ||
-            (identity->flags&~XR_XIR_NOMINAL_FINAL) ||
+            (xir_native_sendable_storage(record->native_id) ?
+                identity->flags != (XR_XIR_NOMINAL_FINAL | XR_XIR_NOMINAL_SENDABLE) :
+                (identity->flags & ~XR_XIR_NOMINAL_FINAL) != 0) ||
             memcmp(record->source_fingerprint,storage->source_fingerprint.bytes,
                 sizeof(record->source_fingerprint))) return XR_XIR_BAD_STRUCTURE;
+        if (record->native_id == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
+            (nominal_native_name(identity->module, XR_NATIVE_PROTECTED_SLOT_MODULE) != XR_XIR_OK ||
+             nominal_native_name(identity->name, XR_NATIVE_PROTECTED_SLOT_NAME) != XR_XIR_OK))
+            return XR_XIR_BAD_STRUCTURE;
         return XR_XIR_OK;
     }
     uint32_t arity=0, fields=0, variants=0;
@@ -87,4 +93,8 @@ static XrXirStatus nominal_native_verify(
         status=nominal_native_name(variant->name,native->members[i].name);
     }
     return status;
+}
+XR_FUNC bool xr_xir_nominal_native_utf8_error(const XrXirNominalIdentity *identity) {
+    return identity && identity->native.native_id == XR_NATIVE_DECLARATION_UTF8_ERROR &&
+        nominal_native_verify(identity) == XR_XIR_OK;
 }

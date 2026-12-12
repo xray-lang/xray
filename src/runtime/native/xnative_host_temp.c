@@ -114,8 +114,8 @@ static XrtManagedStatus temp_retry_prepare(XrtBillingOwner *billing, XrtHostTemp
 XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtManagedHeader *root, bool directory,
     const XrtBoundClass *path, bool (*current)(void *), void *context, uint32_t source_id,
     XrtHostTempRetry **retained, XrtManagedHeader **empty) {
-    XRT_PROVEN(retained && !*retained && empty && !*empty && xrt_backing_string_matches(root) &&
-        (!path || directory), "a temporary path is made under a String root into empty outputs");
+    XRT_PROVEN(retained && !*retained && empty && !*empty && xrt_backing_string_matches(root),
+        "a temporary path is made under a String root into empty outputs");
     XrOsFileTempMode mode = xr_os_io_temp_mode(directory);
     if (mode == XR_OS_TEMP_UNAVAILABLE) return (XrtHostTempResult){.host=XR_OS_IO_UNSUPPORTED};
     if (current && !current(context)) return (XrtHostTempResult){.host=XR_OS_IO_CANCELLED};
@@ -144,9 +144,9 @@ XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtManagedHeader *root, bo
     result.managed = preparation.status;
     if (mode == XR_OS_TEMP_COMMIT_ON_CREATE) {
         if (created) {
-            /* The result was made before mkdirat and handing it over cannot
-             * fail. No cancellation or other check can revoke the committed
-             * path. */
+            /* The result was made before exclusive creation and handing it
+             * over cannot fail. No cancellation or other check can revoke the
+             * committed path. */
             XRT_PROVEN(temp_owner_matches(preparation.made, path), "a committed path has its prepared result");
             *empty = preparation.made;
             result.present = true;

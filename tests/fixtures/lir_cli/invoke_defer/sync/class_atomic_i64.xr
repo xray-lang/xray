@@ -33,6 +33,14 @@ final class Counter {
         this._pending.fetchAdd(value, Ordering.AcquireRelease)
     }
 
+    acquireStore(value: i64) -> i64 {
+        this._lock.acquire()
+        defer { this._lock.release() }
+        const old = this._pending.load(Ordering.Acquire)
+        this._pending.store(value, Ordering.Release)
+        return old
+    }
+
     read() -> i64 { return this._pending.load(Ordering.Acquire) }
     locked() -> bool { return this._lock.held() }
 }
@@ -45,5 +53,8 @@ print(counter.relaxedAdd(-1))
 print(counter.read())
 print(counter.locked())
 counter.discardAdd(9)
+print(counter.read())
+print(counter.locked())
+print(counter.acquireStore(-41))
 print(counter.read())
 print(counter.locked())

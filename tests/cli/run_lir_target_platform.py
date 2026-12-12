@@ -164,10 +164,17 @@ def main() -> None:
         built = run([binary, "build", source, "-o", signal_binary], native_dir, "process-signal-build")
         assert built == (0, f"Built: {signal_binary}\n".encode(), b""), built
         for command, cwd in (([binary, "run", source], vm_cwd), ([signal_binary], native_cwd)):
-            with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.buffer.read(1)"],
+            ready = cwd / "signal-child.ready"
+            child_code = "import sys; from pathlib import Path; Path(sys.argv[1]).touch(); sys.stdin.buffer.read(1)"
+            with subprocess.Popen([sys.executable, "-c", child_code, str(ready)],
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL) as child:
                 try:
+                    deadline = time.monotonic() + 10
+                    while not ready.exists():
+                        if child.poll() is not None or time.monotonic() >= deadline:
+                            raise AssertionError(f"signal target did not reach its wait: {child.poll()}")
+                        time.sleep(0.01)
                     result = run(command, cwd.resolve(), "process-signal", XRAY_TEST_SIGNAL_PID=str(child.pid))
                     assert result == (0, b"true\nfalse\ntrue\ntrue\n", b""), result
                     exited = child.wait(timeout=10)

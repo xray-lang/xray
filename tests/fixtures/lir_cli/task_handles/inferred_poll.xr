@@ -1,0 +1,9 @@
+fn worker() -> i64 { return 42 }
+
+fn observe() {
+    var job = go worker()
+    const initial = job.poll()
+    if (initial != null) { assert(initial!.ordinal == 0) }
+    print(42)
+}
+observe()

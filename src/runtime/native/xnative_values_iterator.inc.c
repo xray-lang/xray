@@ -332,8 +332,10 @@ XRAY_API XrtManagedHeader *xrt_native_generator_arguments_new(bool rune,
     XRT_PROVEN(start && count && count <= XRT_GENERATOR_ARGUMENTS && arguments,
         "the LIR verifier bounds generator arguments");
     for (uint32_t a = 0; a < count; ++a)
-        XRT_PROVEN(arguments[a].kind == XRT_TASK_ARGUMENT_I64 || (arguments[a].kind == XRT_TASK_ARGUMENT_STRING &&
-            xrt_backing_string_matches(arguments[a].as.managed)), "a generator argument is an i64 or a String");
+        XRT_PROVEN(arguments[a].kind == XRT_TASK_ARGUMENT_I64 ||
+            (arguments[a].kind == XRT_TASK_ARGUMENT_BOOL && (uint64_t)arguments[a].as.scalar <= 1u) ||
+            (arguments[a].kind == XRT_TASK_ARGUMENT_STRING && xrt_backing_string_matches(arguments[a].as.managed)),
+            "a generator argument is an i64, a Boolean or a String");
     NativeStepProducer *producer = xrt_native_generator_frame_allocate(sizeof(*producer), source);
     if (!producer) return NULL;
     producer->start_arguments = start;

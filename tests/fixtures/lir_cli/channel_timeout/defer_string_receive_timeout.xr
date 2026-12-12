@@ -1,0 +1,87 @@
+fn haltOnResult(channel: Receiver<string>, started: Sender<i64>, output: Sender<string>, wait: i64) {
+    defer { output.close() }
+    started.send(1)
+    match (channel.recvTimeout(wait)) {
+        Recv.Value { value } => output.send(value),
+        Recv.Closed => output.send("closed"),
+        Recv.Timeout => output.send("timed out"),
+        Recv.Empty => output.send("unexpected empty"),
+    }
+}
+
+fn receive(mode: i64) {
+    const (tx, rx) = Channel<string>(1)
+    const (ready, started) = Channel<i64>(1)
+    const (output, reports) = Channel<string>(1)
+    var delay: i64 = 20000
+    if (mode == 0) { delay = 0 }
+    if (mode == 5) {
+        delay = -1
+        assert(tx.trySend("unconsumed") == SendResult.Sent)
+    }
+    var worker = go(main) haltOnResult(rx, ready, output, delay)
+    assert(started.recvOr(0) == 1)
+    if (mode == 2) { tx.send("delivered") }
+    if (mode == 3) { tx.close() }
+    if (mode == 4) { worker.cancel() }
+    match (worker.awaitResult()) {
+        TaskResult.Success { value: _ } => assert(mode < 4),
+        TaskResult.Cancelled => {
+            assert(mode == 4)
+            print("cancelled")
+        },
+        TaskResult.Panic { info } => {
+            assert(mode == 5)
+            print(info.message)
+        },
+        _ => assert(false),
+    }
+    if (mode == 5) {
+        match (rx.tryRecv()) {
+            Recv.Value { value } => print(value),
+            _ => assert(false),
+        }
+    }
+    if (mode < 4) {
+        match (reports.tryRecv()) {
+            Recv.Value { value } => print(value),
+            _ => assert(false),
+        }
+    }
+    match (reports.tryRecv()) {
+        Recv.Closed => print("notification channel closed"),
+        _ => assert(false),
+    }
+}
+
+fn positiveTimeout() {
+    const (tx, rx) = Channel<string>(1)
+    const (ready, started) = Channel<i64>(1)
+    const (output, reports) = Channel<string>(1)
+    const worker = go(main) haltOnResult(rx, ready, output, 2)
+    assert(started.recvOr(0) == 1)
+    await worker
+    match (reports.tryRecv()) {
+        Recv.Value { value } => {
+            assert(value == "timed out")
+            print(value)
+        },
+        _ => assert(false),
+    }
+    assert(tx.trySend("still active") == SendResult.Sent)
+    match (rx.tryRecv()) {
+        Recv.Value { value } => assert(value == "still active"),
+        _ => assert(false),
+    }
+    match (reports.tryRecv()) {
+        Recv.Closed => print("notification channel closed"),
+        _ => assert(false),
+    }
+}
+
+receive(0)
+positiveTimeout()
+receive(2)
+receive(3)
+receive(4)
+receive(5)

@@ -32,6 +32,8 @@ XR_FUNC void xrt_literal_registry_dispose(XrtLiteralRegistry *);
  * no managed frame, backing setup or guest value is created. Failure leaves
  * *empty unchanged. The caller drains this root if later setup fails. */
 XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *, XrtBillingOwner **empty);
+/* A non-allocating check for services shared with other task roots. */
+XR_FUNC bool xrt_native_values_has_billing(const XrtValueRoot *, const XrtBillingOwner *);
 /* Open a fresh budget attached to an existing live value domain. */
 XR_FUNC XrtManagedStatus xrt_native_values_prepare_in_domain(XrtValueRoot *, const XrtBillingOwner *);
 /* A monitored child opens a fresh budget but contributes to the same domain.
@@ -54,7 +56,12 @@ XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *, const XrtBac
  * live. This path does not allocate or leave the current recovery target. */
 XR_FUNC XrtManagedStatus xrt_native_values_bound_class_plan(const XrtValueRoot *,
     const XrtValueImage *, uint32_t type, const XrtValuePlan **empty);
+XR_FUNC XrtManagedStatus xrt_native_values_optional_element(const XrtValueRoot *,
+    const XrtValueImage *, uint32_t type, const XrtValuePlan **empty);
 /* Resolve the authenticated private NetConn row of the calling code image. */
+XR_FUNC struct XrtBoundClass xrt_native_tls_context_result_binding(const XrtValueImage *, uint32_t, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_native_tls_context_plan(const XrtValueImage *, uint32_t, const XrtManagedHeader *,
+    const XrtValuePlan **);
 XR_FUNC XrtManagedStatus xrt_native_net_conn_plan(const XrtValueImage *, uint32_t type, const XrtManagedHeader *,
     const XrtValuePlan **empty);
 /* Private generated-C and register entry points for a never-throwing String cursor. */
@@ -160,10 +167,17 @@ XR_FUNC XrtManagedStatus xrt_json_display_create(const XrtValueImage *, uint32_t
  * class locations and no backing, owner slot or activation is allocated. */
 XR_FUNC XrtManagedStatus xrt_class_atomic_i64_rmw(const XrtManagedHeader *, const XrtValuePlan *,
     uint32_t field, int64_t operand, bool subtract, uint32_t order, uint32_t source, int64_t *previous);
-XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_borrow(const XrtManagedHeader *,
-    const XrtValuePlan *, uint32_t nested, uint32_t field, XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_clear(const XrtManagedHeader *,
-    const XrtValuePlan *, uint32_t nested, uint32_t field, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_class_atomic_release_borrow(const XrtManagedHeader *,
+    const XrtValuePlan *, uint32_t nested, uint32_t field, bool counted, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_class_atomic_release(const XrtManagedHeader *,
+    const XrtValuePlan *, uint32_t nested, uint32_t field, bool counted, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_class_protected_slot_borrow(const XrtManagedHeader *, const XrtValuePlan *,
+    uint32_t field, XrtManagedHeader **slot);
+XR_FUNC XrtManagedStatus xrt_guarded_slot_owner_read(const XrtManagedHeader *, const XrtValuePlan *, uint32_t field, uint32_t release_field,
+    uint32_t nested, bool counted, uint32_t source, XrtManagedFrame *, size_t destination, XrtValueKind);
+XR_FUNC XrtManagedStatus xrt_guarded_slot_read(const XrtManagedHeader *, const XrtValuePlan *, uint32_t field,
+    uint32_t release_field, uint32_t nested, bool counted, uint32_t source, int64_t *output);
+XR_FUNC void xrt_atomic_guard_release(XrtManagedHeader *, uint32_t source);
 XR_FUNC bool xrt_native_atomic_matches(const XrtManagedHeader *, XrtValueKind);
 /* The scheduler calls this before publishing a retained scalar cell. */
 XR_FUNC void xrt_native_atomic_i64_publish(XrtManagedHeader *);

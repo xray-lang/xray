@@ -1,0 +1,15 @@
+export fn readRows<T: JSON.Decodable>(value: JSON.Value) -> T? {
+    return JSON.decode<T>(value)
+}
+
+export fn readObjectRows<T: JSON.Decodable>(value: JSON.Object) -> T? {
+    return JSON.decodeObject<T>(value)
+}
+
+export fn requireRows<T: JSON.Decodable>(value: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> T {
+    return JSON.require<T>(value, path)
+}
+
+export fn integerRows(value: JSON.Value) -> Array<Map<string, i64>>? {
+    return readRows<Array<Map<string, i64>>>(value)
+}

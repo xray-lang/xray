@@ -1,0 +1,13 @@
+import sys
+
+fn absent(passValue: bool) -> bool {
+    const opened = sys.Pipe.open()!
+    assert(opened.close())
+    const pending: sys.Pipe? = passValue ? opened : null
+    defer { print("pipe check cleanup") }
+    return pending == null
+}
+
+assert(!absent(true))
+assert(absent(false))
+print("pipe presence")

@@ -10,3 +10,9 @@ fn run()->i64 {
 print(run())
 const empty:Array<i64>=[]
 print(len(empty))
+print(empty.toString())
+fn bytes() -> Array<u8> {
+    print("receiver")
+    return Array<u8>([65, 66, 0, 255])
+}
+print(bytes().toString())

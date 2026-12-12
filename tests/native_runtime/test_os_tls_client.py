@@ -10,6 +10,7 @@ from time import monotonic, sleep
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc
+from xraytest.tls import alert_reason
 
 
 def run(command, workspace):
@@ -56,6 +57,9 @@ def check_case(binary, workspace, hostname, expected, *, ca="ca.pem", cert="serv
                     else:
                         with context.wrap_socket(peer, server_side=True) as tls:
                             server_observations.append(tls.selected_alpn_protocol())
+                            # Let both peers finish the handshake before the transport is retired.
+                            with tls.unwrap():
+                                pass
             except OSError as error:
                 server_observations.append(error)
 
@@ -218,7 +222,7 @@ def check_server(binary, workspace, *, require=False, identity=None, offer=("h2"
                         with tls.unwrap():
                             observations.append("both alerts")
             except ssl.SSLError as error:
-                observations.append(error.reason if alert else error)
+                observations.append(alert_reason(error) if alert else error)
             except Exception as error:
                 observations.append(error)
 
@@ -248,6 +252,9 @@ def check_server(binary, workspace, *, require=False, identity=None, offer=("h2"
 def check_managed(binary, workspace, mode, *, ordinary_workers=False):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
+    # A managed close can retire the transport as soon as the handshake succeeds.
+    # This peer verifies that handshake without sending resumption tickets afterward.
+    context.num_tickets = 0
     context.load_cert_chain(workspace / "server.pem", workspace / "key.pem")
     observations = []
     notice = workspace / "read-armed"
@@ -270,7 +277,8 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
                             assert tls.recv(1) == b""
                             with tls.unwrap():
                                 observations.append("close alert")
-                        elif mode in ("managed-async-read", "managed-async-eof", "managed-async-truncated"):
+                        elif mode in ("managed-async-read", "managed-async-eof", "managed-async-truncated",
+                                      "managed-async-read-into"):
                             deadline = monotonic() + 5
                             while not notice.is_file() and monotonic() < deadline:
                                 sleep(0.001)
@@ -280,6 +288,11 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
                                 observations.append(tls.recv(1))
                             elif mode == "managed-async-eof":
                                 observations.append("send close alert")
+                                with tls.unwrap():
+                                    observations.append("peer close alert")
+                            elif mode == "managed-async-read-into":
+                                tls.sendall(bytes([255, 128, 0, 65, 66, 0]))
+                                observations.append("payload before close alert")
                                 with tls.unwrap():
                                     observations.append("peer close alert")
                             else:
@@ -295,6 +308,8 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
                                             break
                                 observations.append("transport eof without alert")
                         elif mode == "managed-close" or mode.startswith("managed-async-"):
+                            if mode == "managed-async-register-oom":
+                                tls.sendall(b"R")
                             observations.append(tls.recv(1))
             except ssl.SSLEOFError:
                 observations.append("transport closed")
@@ -321,6 +336,7 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
             "managed-cancel": ["transport closed"],
             "managed-reject": ["verification failed"],
             "managed-async-read": ["verified", "transport closed"],
+            "managed-async-read-into": ["verified", "payload before close alert", "transport closed"],
             "managed-async-eof": ["verified", "send close alert", "transport closed"],
             "managed-async-truncated": ["verified", "transport eof without alert"],
             "managed-async-close": ["verified", "transport closed"],
@@ -333,13 +349,64 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
         assert not server.is_alive() and observations == expected[mode], (mode, ordinary_workers, observations)
 
 
+def check_managed_write(binary, workspace, mode, *, ordinary_workers):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.num_tickets = 0
+    context.load_cert_chain(workspace / "server.pem", workspace / "key.pem")
+    armed, settled = workspace / "write-armed", workspace / "write-settled"
+    armed.unlink(missing_ok=True)
+    settled.unlink(missing_ok=True)
+    received = bytearray()
+    errors = []
+    with socket.socket(socket.AF_INET) as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(8)
+
+        def serve():
+            try:
+                peer, _ = listener.accept()
+                with peer:
+                    peer.settimeout(6)
+                    with context.wrap_socket(peer, server_side=True, suppress_ragged_eofs=False) as tls:
+                        release = armed if mode == "managed-async-write" else settled
+                        deadline = monotonic() + 5
+                        while not release.is_file() and monotonic() < deadline:
+                            sleep(0.001)
+                        assert release.is_file()
+                        try:
+                            while chunk := tls.recv(65536):
+                                received.extend(chunk)
+                        except (ssl.SSLEOFError, ConnectionResetError):
+                            pass
+            except (AssertionError, OSError) as error:
+                errors.append(error)
+
+        server = Thread(target=serve)
+        server.start()
+        try:
+            port = listener.getsockname()[1]
+            assert run([binary, port, "tls.xray.test", "ca.pem", 5000, int(ordinary_workers), 0, mode], workspace) == (
+                mode.encode() + b"\n"
+            )
+        finally:
+            server.join(timeout=9)
+    assert not server.is_alive() and not errors and armed.is_file(), (mode, errors)
+    count = int(settled.read_text())
+    expected = bytes((i * 29 + 128) % 256 for i in range(256))
+    assert len(received) == count and received == (expected * ((count + 255) // 256))[:count], (mode, count, len(received))
+    print(f"{mode} (ordinary workers={ordinary_workers}): {count} verified peer bytes", flush=True)
+
+
 def check_managed_server(binary, workspace, mode, *, ordinary_workers=False):
     port_file = workspace / "server-port"
     armed_file = workspace / "server-armed"
     port_file.unlink(missing_ok=True)
     armed_file.unlink(missing_ok=True)
     observations = []
-    aborting = mode in ("server-close", "server-cancel", "server-timeout")
+    aborting = mode in ("server-close", "server-alias-close", "server-cancel", "server-timeout")
     context = ssl.create_default_context(cafile=str(workspace / "ca.pem"))
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.set_alpn_protocols(["h2", "http/1.1"])
@@ -380,7 +447,7 @@ def check_managed_server(binary, workspace, mode, *, ordinary_workers=False):
         except ConnectionResetError as error:
             observations.append("closed" if aborting else error)
         except ssl.SSLError as error:
-            observations.append(error.reason if mode == "server-reject" else error)
+            observations.append(alert_reason(error) if mode == "server-reject" else error)
         except Exception as error:
             observations.append(error)
 
@@ -393,8 +460,9 @@ def check_managed_server(binary, workspace, mode, *, ordinary_workers=False):
         client.join(timeout=12)
     expected = {
         "server-exchange": ["http/1.1", "both alerts"],
-        "server-reject": ["SSLV3_ALERT_HANDSHAKE_FAILURE"],
+        "server-reject": ["TLS_ALERT_HANDSHAKE_FAILURE"],
         "server-close": ["closed"],
+        "server-alias-close": ["closed"],
         "server-cancel": ["closed"],
         "server-timeout": ["closed"],
     }
@@ -417,7 +485,7 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
                 peer, _ = listener.accept()
                 with peer:
                     peer.settimeout(6)
-                    if mode in ("abi-cancel", "abi-abandon", "abi-platform-disabled"):
+                    if mode in ("abi-cancel", "abi-abandon", "abi-platform-disabled", "abi-missing-ca"):
                         first = peer.recv(8192)
                         observations.append(bool(first))
                         while first:
@@ -432,7 +500,7 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
                         with tls.unwrap():
                             observations.append("both alerts")
             except ssl.SSLError as error:
-                observations.append(error.reason if mode == "abi-reject" else error)
+                observations.append(alert_reason(error) if mode in ("abi-reject", "abi-wrong-ca") else error)
             except Exception as error:
                 observations.append(error)
 
@@ -440,7 +508,11 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
         server.start()
         try:
             env = os.environ.copy()
-            env["SSL_CERT_FILE"] = str(workspace / "ca.pem")
+            if mode == "abi-platform-disabled":
+                env.pop("SSL_CERT_FILE", None)
+            else:
+                ca = {"abi-wrong-ca": "other.pem", "abi-missing-ca": "missing.pem"}.get(mode, "ca.pem")
+                env["SSL_CERT_FILE"] = str(workspace / ca)
             host = "other.xray.test" if mode == "abi-reject" else "tls.xray.test"
             result = proc.run(
                 [binary, "--handshake-abi", listener.getsockname()[1], host, mode, int(ordinary_workers)],
@@ -451,10 +523,12 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
             server.join(timeout=9)
         expected = {
             "abi-exchange": ["h2", "both alerts"],
-            "abi-reject": ["SSLV3_ALERT_BAD_CERTIFICATE"],
+            "abi-reject": ["TLS_ALERT_BAD_CERTIFICATE"],
             "abi-cancel": [True, "closed"],
             "abi-abandon": [True, "closed"],
             "abi-platform-disabled": [False, "closed"],
+        "abi-missing-ca": [False, "closed"],
+        "abi-wrong-ca": ["TLS_ALERT_UNKNOWN_CA"],
         }
         assert not server.is_alive() and observations == expected[mode], observations
 
@@ -491,20 +565,23 @@ def main():
         check_server(binary, workspace, offer=())
         check_server(binary, workspace, offer=("xray-test",), alpn_mismatch=True)
         check_server(binary, workspace, require=True, identity="client.pem")
-        check_server(binary, workspace, require=True, alert="SSLV3_ALERT_HANDSHAKE_FAILURE")
-        check_server(binary, workspace, require=True, identity="untrusted-client.pem", alert="TLSV1_ALERT_UNKNOWN_CA")
+        check_server(binary, workspace, require=True, alert="TLS_ALERT_HANDSHAKE_FAILURE")
+        check_server(binary, workspace, require=True, identity="untrusted-client.pem", alert="TLS_ALERT_UNKNOWN_CA")
         for mode in ("managed-exchange", "managed-close", "managed-cancel", "managed-reject"):
             check_managed(binary, workspace, mode)
         for ordinary_workers in (False, True):
+            for mode in ("managed-async-write", "managed-async-write-timeout",
+                         "managed-async-write-close", "managed-async-write-cancel"):
+                check_managed_write(binary, workspace, mode, ordinary_workers=ordinary_workers)
             for mode in ("managed-async-read", "managed-async-close", "managed-async-alias-close",
                          "managed-async-abandon-read", "managed-async-register-oom", "managed-async-cancel", "managed-async-timeout",
-                         "managed-async-eof", "managed-async-truncated"):
+                         "managed-async-eof", "managed-async-truncated", "managed-async-read-into"):
                 check_managed(binary, workspace, mode, ordinary_workers=ordinary_workers)
-            for mode in ("server-exchange", "server-reject", "server-close", "server-cancel", "server-timeout"):
+            for mode in ("server-exchange", "server-reject", "server-close", "server-alias-close", "server-cancel", "server-timeout"):
                 check_managed_server(binary, workspace, mode, ordinary_workers=ordinary_workers)
-            abi_cases = ("abi-platform-disabled",) if os.name == "nt" else (
-                "abi-exchange", "abi-reject", "abi-cancel", "abi-abandon",
-            )
+            abi_cases = ("abi-exchange", "abi-reject", "abi-cancel", "abi-abandon", "abi-wrong-ca")
+            if os.name == "nt":
+                abi_cases += ("abi-missing-ca", "abi-platform-disabled")
             for mode in abi_cases:
                 check_handshake_abi(binary, workspace, mode, ordinary_workers=ordinary_workers)
 

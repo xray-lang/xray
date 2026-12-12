@@ -1,0 +1,28 @@
+import time
+
+enum Problem { Missing, Rejected }
+
+final class Receipt {
+    const number: i64
+
+    init(number: i64) { this.number = number }
+}
+
+fn classify(n: i64) throws(Problem) {
+    time.sleep(1)
+    if (n == 0) { throw Problem.Rejected }
+}
+
+fn read(n: i64) {
+    const live = Receipt(n + 15)
+    try {
+        classify(n)
+        print(live.number)
+    } catch (error: Problem) {
+        assert(error == Problem.Rejected)
+        print(live.number + 10)
+    }
+}
+
+read(7)
+read(0)

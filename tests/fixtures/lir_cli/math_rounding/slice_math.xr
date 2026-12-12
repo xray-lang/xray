@@ -1,0 +1,8 @@
+import math
+
+fn selectRoot(bytes: Slice<u8>, value: f64) -> f64 {
+    if (bytes[0] != 25) { return 0.0 }
+    return math.sqrt(value) + value.sqrt() + math.exp(0.0) + math.log10(100.0)
+}
+const values: Array<u8> = [25]
+print(selectRoot(values[:], 25.0))

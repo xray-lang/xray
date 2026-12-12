@@ -1,0 +1,226 @@
+fn capturedAfter(delay: i64, length: i64) -> _CapturedOutput? {
+    if (delay > 0) { time.sleep(delay) }
+    if (length < 0) { return null }
+    var bytes = Array<u8>(length, 255 as u8)
+    const result = _CapturedOutput(bytes, true)
+    if (length > 0) { bytes[0] = 0 as u8 }
+    return result
+}
+
+export fn verifyCaptures() {
+    assert(capturedAfter(0, -1) == null)
+    const ready = capturedAfter(0, 1)
+    assert(ready != null && ready!.truncated && ready!.bytes[0] == 255 as u8)
+    const pending = capturedAfter(1, 0)
+    assert(pending != null && len(pending!.bytes) == 0 && pending!.truncated)
+    assert(capturedAfter(1, -1) == null)
+    print("capture owners")
+}
+
+export fn verifyCaptureTasks() {
+    var first = go capturedAfter(1, 1)
+    var second = go capturedAfter(1, -1)
+    const some = await first
+    const absent = await second
+    assert(some != null && some!.truncated && len(some!.bytes) == 1 && some!.bytes[0] == 255 as u8)
+    assert(absent == null)
+    print("capture task owners")
+}
+
+fn scopedCapturePresence(delay: i64, length: i64) -> i64 {
+    var present = 0
+    scope {
+        const child = go capturedAfter(delay, length)
+        const result = await child
+        if (result != null) { present = 47 }
+    }
+    return present
+}
+
+fn scopedPipePresence(readEnd: i64) -> i64 {
+    var present = 0
+    scope {
+        const child = go _capturePipe(readEnd, -1, 2)
+        const result = await child
+        if (result != null) { present = 47 }
+    }
+    return present
+}
+
+fn scopedCapturePair(a: i64, b: i64) -> i64 {
+    var first: _CapturedOutput? = null
+    var second: _CapturedOutput? = null
+    var presence = 0
+    scope {
+        const left = go capturedAfter(2, a)
+        const right = go capturedAfter(10, b)
+        first = await left
+        second = await right
+    }
+    if (first != null) { presence = presence + 1 }
+    if (second != null) { presence = presence + 2 }
+    return presence
+}
+
+export fn verifyScopedCapture() {
+    assert(scopedCapturePresence(5, 3) == 47)
+    assert(scopedCapturePair(3, -1) == 1)
+    assert(scopedCapturePair(-1, 4) == 2)
+    assert(scopedCapturePair(3, 4) == 3)
+    assert(scopedCapturePresence(5, -1) == 0)
+    const pipe = sys.Pipe.open()!
+    assert(pipe.write(Array<u8>([0, 128, 255])) == 3)
+    assert(pipe.closeWrite())
+    assert(scopedPipePresence(pipe.readEnd()) == 47)
+    print("scoped capture owners")
+}
+
+fn pendingCaptureSibling(tx: Sender<i64>) -> _CapturedOutput? {
+    defer { print("capture sibling retired") }
+    tx.send(1)
+    time.sleep(10000)
+    return null
+}
+
+fn failedScopedCapture(rx: Receiver<i64>) -> _CapturedOutput? {
+    rx.recv()
+    assert(false, "scoped capture worker failed")
+    return null
+}
+
+fn failedCaptureScope() {
+    defer { print("capture scope retired") }
+    const (tx, rx) = Channel<i64>(1)
+    scope {
+        const sibling = go pendingCaptureSibling(tx)
+        const child = go failedScopedCapture(rx)
+        await child
+        await sibling
+    }
+}
+
+fn parkedScopedCapture(tx: Sender<i64>) -> _CapturedOutput? {
+    defer { print("capture worker retired") }
+    tx.send(1)
+    time.sleep(10000)
+    return null
+}
+
+fn cancelledCaptureScope(tx: Sender<i64>) {
+    defer { print("cancelled capture scope retired") }
+    scope {
+        const first = go parkedScopedCapture(tx)
+        const second = go parkedScopedCapture(tx)
+        await first
+        await second
+    }
+}
+
+export fn verifyCancelledCaptureScope() {
+    const (tx, rx) = Channel<i64>(1)
+    var cancelled = go cancelledCaptureScope(tx)
+    rx.recv()
+    rx.recv()
+    cancelled.cancel()
+    assert(cancelled.awaitResult().ordinal == 3)
+}
+
+// A failing scope child is fatal outside a recovery boundary, and the lowering
+// admits no boundary around a sleeping sibling yet: the program ends here.
+export fn verifyFailedCaptureScope() {
+    var failed = go failedCaptureScope()
+    await failed
+}
+
+fn cancelledCaptureWaiter() {
+    var pending = go capturedAfter(500, 1)
+    pending.cancel()
+    const result = await pending
+    assert(result != null)
+}
+
+fn brokenCapture() -> _CapturedOutput? {
+    time.sleep(1)
+    assert(false, "capture worker failed")
+    return null
+}
+
+fn failedCaptureWaiter() {
+    var pending = go brokenCapture()
+    const result = await pending
+    assert(result != null)
+}
+
+export fn verifyCancelledCaptureTask() {
+    var cancelled = go cancelledCaptureWaiter()
+    assert(cancelled.awaitResult().ordinal == 3)
+    print("capture task cancellation")
+}
+
+// A failing capture worker is fatal outside a recovery boundary, and the
+// lowering admits no boundary around a sleeping worker yet: the program ends here.
+export fn verifyFailedCaptureTask() {
+    var failed = go failedCaptureWaiter()
+    await failed
+}
+
+fn bufferedCapture(written: i64, keep: i64) -> _CapturedOutput? {
+    const pipe = sys.Pipe.open()!
+    if (written > 0) { assert(pipe.write(Array<u8>(written, 128 as u8)) == written) }
+    assert(pipe.closeWrite())
+    return _capturePipe(pipe.readEnd(), -1, keep)
+}
+
+export fn verifyOnePipe() {
+    const result = bufferedCapture(3, 2)
+    assert(result != null && result!.truncated)
+    const bytes = result!.bytes
+    assert(len(bytes) == 2 && bytes[0] == 128 as u8 && bytes[1] == 128 as u8)
+    const exact = bufferedCapture(2, 2)
+    assert(exact != null && !exact!.truncated && len(exact!.bytes) == 2)
+    assert(exact!.bytes[1] == 128 as u8)
+    const empty = bufferedCapture(0, 0)
+    assert(empty != null && !empty!.truncated && len(empty!.bytes) == 0)
+    print("one pipe retired")
+}
+
+fn drainReady(pid: i64, outRead: i64, errRead: i64) -> i64 {
+    const child = Process(pid, false)
+    const pendingOut = go _capturePipe(outRead, -1, 3)
+    const pendingErr = go _capturePipe(errRead, -1, 0)
+    const code = child.wait()
+    const stdout = await pendingOut
+    const stderr = await pendingErr
+    if (stdout == null || stderr == null || !stdout!.truncated || !stderr!.truncated) { return -1 }
+    const bytes = stdout!.bytes
+    if (code == 47 && len(stderr!.bytes) == 0 && len(bytes) == 3 &&
+        bytes[0] == 0 as u8 && bytes[1] == 128 as u8 && bytes[2] == 255 as u8) { return code }
+    return -4
+}
+
+fn drainScopedReady(pid: i64, outRead: i64, errRead: i64) -> i64 {
+    var presence = 0
+    scope {
+        const pendingOut = go _capturePipe(outRead, -1, 3)
+        const pendingErr = go _capturePipe(errRead, -1, 0)
+        const stdout = await pendingOut
+        const stderr = await pendingErr
+        if (stdout != null) { presence = presence + 1 }
+        if (stderr != null) { presence = presence + 2 }
+    }
+    if (presence != 3) { return -3 }
+    const child = Process(pid, false)
+    return child.wait()
+}
+
+export fn drainChild(program: string, script: string, scoped: i64 = 0) -> i64 {
+    const out = sys.Pipe.open()!
+    const err = sys.Pipe.open()!
+    var args = Array<string>()
+    args.push(script)
+    const child = sys.Process.spawn(program, args, ProcessOptions(null, null, null, out.writeEnd(), err.writeEnd()))!
+    assert(out.closeWrite())
+    assert(err.closeWrite())
+    if (scoped != 0) { return drainScopedReady(child.id(), out.readEnd(), err.readEnd()) }
+    return drainReady(child.id(), out.readEnd(), err.readEnd())
+}

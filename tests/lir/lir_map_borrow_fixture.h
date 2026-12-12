@@ -32,7 +32,7 @@ static XrLirModule *map_binding_formal_fixture(unsigned operation,bool retained,
     if (closure_target) {
         XrLirType callable=0;
         OK(xr_lir_callable_type(c.module,&(XrLirCallableType){.result=XR_LIR_I64},&callable));
-        OK(xr_lir_set_closure_target(c.module,*helper,(XrLirClosureTarget){callable,1,true}));
+        OK(xr_lir_set_closure_target(c.module,*helper,(XrLirClosureTarget){.callable=callable, .capture_count=1, .state_capture=true}));
     }
     OK(xr_lir_define_function(c.module,*helper));
     XrLirBlock block={0}; OK(xr_lir_add_block(c.module,*helper,NULL,0,&block)); OK(xr_lir_set_entry(c.module,*helper,block));

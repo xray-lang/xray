@@ -825,7 +825,7 @@ static void callable_targets_and_join(unsigned shape) {
     size_t allocation_count=attempts;
     if (mixed) CHECK(status==XR_LIR_VALUE_LAYOUT_UNSUPPORTED && !homes);
     else if (!branching) {
-        HOME(status); CHECK(homes->frame.slot_count==1 && homes->values[values[0].id].environment_type==first_id &&
+        HOME(status); CHECK(homes->frame.slot_count==2 && homes->values[values[0].id].environment_type==first_id &&
             homes->values[values[0].id].owner_count==1 && !homes->values[values[1].id].owner_count);
         bool materialize=false;
         for (size_t e=0;e<homes->event_count;++e) materialize|=homes->events[e].kind==XR_LIR_OWNERSHIP_CALLABLE_MATERIALIZE;

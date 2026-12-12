@@ -1,0 +1,26 @@
+enum Problem { Alone { message: string } }
+fn throwsAlone() throws(Problem) {
+    Task.yieldNow()
+    throw Problem.Alone { message: "zero" }
+}
+fn run() {
+    try { throwsAlone() }
+    catch (err: Problem) { match (err) { Problem.Alone { message } => { print(message) } } }
+}
+run()
+
+var rounds = 0
+enum Once { Detail { value: string } }
+fn tick() throws(Once) {
+    Task.yieldNow()
+    rounds = rounds + 1
+    throw Once.Detail { value: "round-" + rounds.toString() }
+}
+fn current() {
+    try { tick() }
+    catch (e: Once) {
+        match (e) { Once.Detail { value } => { print(value) } }
+    }
+}
+current()
+current()

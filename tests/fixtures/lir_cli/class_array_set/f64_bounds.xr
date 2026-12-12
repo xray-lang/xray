@@ -1,0 +1,8 @@
+class Holder {
+    items: Array<f64> = [1.25]
+}
+
+const holder = Holder()
+print(holder.items[0])
+holder.items[1] = 5.75
+print("after failed assignment")

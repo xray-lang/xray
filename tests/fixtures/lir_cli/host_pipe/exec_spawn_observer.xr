@@ -1,0 +1,85 @@
+import time
+
+export fn spawnExecChildForProbe(command: string, stdoutWrite: i64, stderrWrite: i64) -> Process? {
+    defer { print("spawn cleanup") }
+    return _spawnExecChild(command, stdoutWrite, stderrWrite)
+}
+
+export fn rejectSpawnAndClosePipesForProbe(command: string, stdoutRead: i64, stdoutWrite: i64,
+                                           stderrRead: i64, stderrWrite: i64) -> Process? {
+    defer { __execPipeClose(stdoutRead, stdoutWrite) }
+    defer { __execPipeClose(stderrRead, stderrWrite) }
+    return _spawnExecChild(command, stdoutRead, stderrWrite)
+}
+
+export fn spawnWithScalarCapturesForProbe(command: string) -> bool {
+    return _spawnWithScalarCaptures(command, _CapturedOutput(Array<u8>([17]), true))
+}
+
+fn _spawnWithScalarCaptures(command: string, initial: _CapturedOutput?) -> bool {
+    var stdoutRead = -1
+    var stdoutWrite = -1
+    var stderrRead = -1
+    var stderrWrite = -1
+    defer { __execPipeClose(stdoutRead, stdoutWrite) }
+    defer { __execPipeClose(stderrRead, stderrWrite) }
+
+    const stdoutEnds = __execPipeOpen()
+    if (stdoutEnds == null) { return false }
+    const stdout = stdoutEnds!
+    stdoutRead = stdout[0]
+    stdoutWrite = stdout[1]
+    const stderrEnds = __execPipeOpen()
+    if (stderrEnds == null) { return false }
+    const stderr = stderrEnds!
+    stderrRead = stderr[0]
+    stderrWrite = stderr[1]
+
+    const spawned = _spawnExecChild(command, stdoutWrite, stderrWrite)
+    if (spawned == null) { return false }
+    const process = spawned!
+    const stdoutClosed = __execPipeCloseWrite(stdoutWrite)
+    const stderrClosed = __execPipeCloseWrite(stderrWrite)
+    if (stdoutClosed) { stdoutWrite = -1 }
+    if (stderrClosed) { stderrWrite = -1 }
+    if (stdoutClosed == false) { return false }
+    var captured: _CapturedOutput? = null
+    if (stderrClosed) { captured = initial }
+    const ready = captured
+    if (ready == null) { return false }
+    const capture = ready!
+    return capture.truncated && len(capture.bytes) == 1
+}
+
+export fn waitWithCaptureClosesForProbe(process: Process, stdoutRead: i64, stdoutWrite: i64,
+                                       stderrRead: i64, stderrWrite: i64) -> i64 {
+    defer { __execPipeClose(stdoutRead, stdoutWrite) }
+    defer { __execPipeClose(stderrRead, stderrWrite) }
+    return process.wait()
+}
+
+fn _captureWaitWitness() {
+    time.sleep(10)
+}
+
+export fn waitWithScopedCaptureClosesForProbe(process: Process, stdoutRead: i64, stdoutWrite: i64,
+                                             stderrRead: i64, stderrWrite: i64) -> i64 {
+    defer { __execPipeClose(stdoutRead, stdoutWrite) }
+    defer { __execPipeClose(stderrRead, stderrWrite) }
+    var code = -1
+    scope {
+        go _captureWaitWitness()
+        go _captureWaitWitness()
+        code = process.wait()
+    }
+    return code
+}
+
+export fn finishExecResultForProbe(stdoutRead: i64, stdoutWrite: i64, stderrRead: i64, stderrWrite: i64,
+                                  stdout: Array<u8>, stderr: Array<u8>, exitCode: i64,
+                                  stdoutTruncated: bool, stderrTruncated: bool) -> ExecResult? {
+    defer { __execPipeClose(stdoutRead, stdoutWrite) }
+    defer { __execPipeClose(stderrRead, stderrWrite) }
+    if (exitCode < 0) { return null }
+    return ExecResult(stdout, stderr, exitCode, stdoutTruncated, stderrTruncated)
+}

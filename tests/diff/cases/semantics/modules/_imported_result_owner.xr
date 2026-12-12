@@ -1,0 +1,4 @@
+export final class Endpoint {
+    host: string
+    init(host: string) { this.host = host }
+}

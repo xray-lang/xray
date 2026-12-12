@@ -1,0 +1,31 @@
+import { AddressError, parseAddress } from cluster
+import { Endpoint } from net
+
+fn addressError(addr: string) -> string {
+    try {
+        parseAddress(addr)
+    } catch (e: AddressError) {
+        return match (e) {
+            AddressError.InvalidHost { host: value } => "host=" + value,
+            AddressError.MissingPort { address: value } => "missing=" + value,
+            AddressError.InvalidPort { port: value } => "port=" + value,
+        }
+    }
+    return "accepted"
+}
+
+const ipv6: Endpoint = try! parseAddress("[::1]:9001")
+assertEqual(ipv6.host, "::1")
+assertEqual(ipv6.port, 9001)
+assertEqual((try! parseAddress("example.com:80")).host, "example.com")
+assertEqual(addressError("[::1:80"), "host=[::1")
+assertEqual(addressError("::1]:80"), "host=::1]")
+assertEqual(addressError("[[::1]]:80"), "host=[[::1]]")
+assertEqual(addressError("a[b:80"), "host=a[b")
+assertEqual(addressError("a]b:80"), "host=a]b")
+assertEqual(addressError("[]:80"), "host=[]")
+assertEqual(addressError("[::1]"), "missing=[::1]")
+assertEqual(addressError("[::]"), "missing=[::]")
+assertEqual(addressError("[::1]:"), "missing=[::1]:")
+assertEqual(addressError("[::1]:80]"), "port=80]")
+assertEqual(addressError("[::1]:7:9"), "port=7:9")

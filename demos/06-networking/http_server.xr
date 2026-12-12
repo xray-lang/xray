@@ -12,7 +12,13 @@
 // `fn(req: HttpRequest) -> HttpResponse`.
 
 import http
+import { QueryParams } from url
 import { Headers, HttpRequest, HttpResponse, Server } from http
+
+struct EchoResponse {
+    echo: string
+    length: i64
+}
 
 var server = Server()
 
@@ -32,8 +38,9 @@ server.routeHandler("GET", "/api/hello", fn(req: HttpRequest) -> HttpResponse {
 
 // Echo back request body
 server.routeHandler("POST", "/api/echo", fn(req: HttpRequest) -> HttpResponse {
-    var body = req.text()
-    return try! http.jsonResponse({ "echo": body, "length": len(body) })
+    const body = try? req.text()
+    if (body == null) { return http.textResponse("Expected a UTF-8 request body", 400) }
+    return try! http.jsonResponse(EchoResponse{ echo: body!, length: len(body!) })
 })
 
 // Dynamic path (query params)
@@ -45,7 +52,7 @@ server.routeHandler("GET", "/api/greet", fn(req: HttpRequest) -> HttpResponse {
 // 302 redirect with Location header
 server.routeHandler("GET", "/api/redirect", fn(req: HttpRequest) -> HttpResponse {
     var headers = Headers()
-    headers.add("Location", "/api/hello")
+    try! headers.add("Location", "/api/hello")
     return http.textResponse("Redirecting...", 302, headers)
 })
 

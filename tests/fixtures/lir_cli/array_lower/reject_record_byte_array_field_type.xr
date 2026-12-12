@@ -1,0 +1,9 @@
+struct Datagram {
+    bytes: Array<u8>
+}
+
+fn supply(bytes: Array<i64>) -> Datagram {
+    return Datagram{bytes: bytes}
+}
+
+print(supply([255]).bytes[0])

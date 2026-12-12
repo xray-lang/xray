@@ -1,0 +1,13 @@
+class Box {
+    number: i64
+    init(number: i64) { this.number = number }
+}
+var moduleBox = Box(41)
+fn apply(callback: escaping sendable fn(ref Box)) {
+    callback(ref moduleBox)
+}
+fn run() {
+    const worker = go apply(fn(box: ref Box) { print(box.number) })
+    await worker
+}
+run()

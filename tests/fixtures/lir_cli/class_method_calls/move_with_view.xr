@@ -1,0 +1,19 @@
+final class Box {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+
+fn consume(box: move Box, bytes: Array<u8>) -> i64 {
+    const slice: Slice<u8> = bytes[:]
+    return box.value + len(slice)
+}
+
+fn exercise() -> i64 {
+    var box = Box(10)
+    const bytes: Array<u8> = [1, 2]
+    const slice: Slice<u8> = bytes[:]
+    const value = consume(move box, bytes)
+    return value + len(slice)
+}
+
+print(exercise())

@@ -37,7 +37,7 @@ set(FUZZ_LINK_OPTIONS
 )
 
 # ============================================================================
-# Lexer Fuzzer (links to xray_core for all dependencies)
+# Lexer Fuzzer (shares the compiler's request-owned lexer)
 # ============================================================================
 
 add_executable(fuzz_lexer
@@ -48,13 +48,12 @@ target_include_directories(fuzz_lexer PRIVATE
     ${XRAY_COMMON_INCLUDES}
 )
 
-# Link to xray_core (lexer depends on SIMD utilities and other modules)
-target_link_libraries(fuzz_lexer PRIVATE xray_core)
+target_link_libraries(fuzz_lexer PRIVATE xray_compiler_parser)
 target_compile_options(fuzz_lexer PRIVATE ${FUZZ_COMPILE_OPTIONS})
 target_link_options(fuzz_lexer PRIVATE ${FUZZ_LINK_OPTIONS})
 
 # ============================================================================
-# Parser Fuzzer (requires xray_core)
+# Parser Fuzzer (uses the compiler's recoverable parse)
 # ============================================================================
 
 add_executable(fuzz_parser
@@ -65,7 +64,7 @@ target_include_directories(fuzz_parser PRIVATE
     ${XRAY_COMMON_INCLUDES}
 )
 
-target_link_libraries(fuzz_parser PRIVATE xray_core)
+target_link_libraries(fuzz_parser PRIVATE xray_compiler_parser)
 target_compile_options(fuzz_parser PRIVATE ${FUZZ_COMPILE_OPTIONS})
 target_link_options(fuzz_parser PRIVATE ${FUZZ_LINK_OPTIONS})
 
@@ -98,37 +97,6 @@ target_link_libraries(fuzz_xtp_decode PRIVATE xray_core)
 target_compile_options(fuzz_xtp_decode PRIVATE ${FUZZ_COMPILE_OPTIONS})
 target_link_options(fuzz_xtp_decode PRIVATE ${FUZZ_LINK_OPTIONS})
 
-add_executable(fuzz_xr_program_decode
-    fuzz_xr_program_decode.c
-)
-
-target_include_directories(fuzz_xr_program_decode PRIVATE
-    ${XRAY_COMMON_INCLUDES}
-)
-
-# The artifact decoder is a security boundary and must remain independently
-# fuzzable.  Linking xray_core here would pull in the compiler, VM, AOT, and the
-# generated stdlib image before a single hostile byte can be tested.
-add_library(xr_program_fuzz_core STATIC
-    ../../src/base/xsha256.c
-    ../../src/core/xr_core_spec_gen.c
-    ../../src/program/xr_core_ir.c
-    ../../src/program/xr_program_decode.c
-    ../../src/program/xr_program_encode.c
-    ../../src/program/xr_program_verify.c
-    ../../src/program/xr_reference_evaluator.c
-)
-add_dependencies(xr_program_fuzz_core
-    gen-core-spec gen-xr-program-schema)
-target_include_directories(xr_program_fuzz_core PRIVATE
-    ${XRAY_COMMON_INCLUDES}
-)
-target_compile_options(xr_program_fuzz_core PRIVATE ${FUZZ_COMPILE_OPTIONS})
-
-target_link_libraries(fuzz_xr_program_decode PRIVATE xr_program_fuzz_core)
-target_compile_options(fuzz_xr_program_decode PRIVATE ${FUZZ_COMPILE_OPTIONS})
-target_link_options(fuzz_xr_program_decode PRIVATE ${FUZZ_LINK_OPTIONS})
-
 # ============================================================================
 # Standalone test versions (for debugging without libFuzzer)
 # ============================================================================
@@ -141,7 +109,7 @@ target_include_directories(fuzz_lexer_standalone PRIVATE
     ${XRAY_COMMON_INCLUDES}
 )
 
-target_link_libraries(fuzz_lexer_standalone PRIVATE xray_core)
+target_link_libraries(fuzz_lexer_standalone PRIVATE xray_compiler_parser)
 target_compile_definitions(fuzz_lexer_standalone PRIVATE FUZZ_STANDALONE)
 
 add_executable(fuzz_parser_standalone
@@ -152,7 +120,7 @@ target_include_directories(fuzz_parser_standalone PRIVATE
     ${XRAY_COMMON_INCLUDES}
 )
 
-target_link_libraries(fuzz_parser_standalone PRIVATE xray_core)
+target_link_libraries(fuzz_parser_standalone PRIVATE xray_compiler_parser)
 target_compile_definitions(fuzz_parser_standalone PRIVATE FUZZ_STANDALONE)
 
 add_executable(fuzz_stdlib_data_standalone
@@ -174,13 +142,11 @@ file(MAKE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/corpus/lexer)
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/corpus/parser)
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/corpus/stdlib_data)
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/corpus/xtp)
-file(MAKE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/corpus/xr_program)
 
 message(STATUS "  fuzz_lexer           - Lexer fuzzer")
 message(STATUS "  fuzz_parser          - Parser fuzzer")
 message(STATUS "  fuzz_stdlib_data     - Stdlib CSV/TOML/XML/YAML parser fuzzer")
 message(STATUS "  fuzz_xtp_decode      - Typed TargetPlan artifact fuzzer")
-message(STATUS "  fuzz_xr_program_decode - XrProgram decoder and semantic admission fuzzer")
 message(STATUS "  fuzz_lexer_standalone  - Lexer test (no libFuzzer)")
 message(STATUS "  fuzz_parser_standalone - Parser test (no libFuzzer)")
 message(STATUS "  fuzz_stdlib_data_standalone - Stdlib data parser test (no libFuzzer)")

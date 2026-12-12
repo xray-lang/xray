@@ -144,8 +144,25 @@ static bool lir_home_byte_spans(LirHomeBuilder *b, XrLirValueHome *home, const X
  * register VM stages a selected edge into it in a second row of its plan. */
 static bool lir_home_staging_row(LirHomeBuilder *b, XrLirValueHome *home) {
     if (!home->value_home || home->temporary_value_home) return true;
-    size_t offset = SIZE_MAX;
-    return lir_home_reserve_value(b, home->type, &offset, &home->temporary_value_home);
+    return lir_home_reserve_value(b, home->type, &home->temporary_offset, &home->temporary_value_home);
+}
+/* Transitional: the operations that still publish a result through a frame
+ * slot pair need a distinct true-empty staging temporary beside the owner.
+ * Borrowed formals never reserve it. */
+static bool lir_home_temporary(LirHomeBuilder *b, XrLirValueHome *home) {
+    if (home->temporary_offset != SIZE_MAX) return true;
+    if (home->value_home)
+        return lir_home_reserve_value(b, home->type, &home->temporary_offset, &home->temporary_value_home);
+    const XrtValuePlan *plan = NULL; XrLirValueLayoutKey key; XrtValuePlanSpec spec;
+    if (xr_lir_value_layouts_at(b->layouts, home->type - 1, &key, &plan) != XR_LIR_VALUE_LAYOUT_OK ||
+        xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK)
+        return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "owned temporary lost its receiving layout");
+    bool borrowed = home->transport == XR_LIR_CALLABLE_TRANSPORT_FRAME || home->transport == XR_LIR_CALLABLE_TRANSPORT_BORROW ||
+        home->cell_transport == XR_LIR_CELL_TRANSPORT_BORROW;
+    if (borrowed) { spec.owned_count = 0; spec.owned_offsets = NULL; }
+    if (!lir_home_reserve(b, &spec, &home->temporary_offset, &home->temporary_first_owner)) return false;
+    if (borrowed) home->temporary_first_owner = SIZE_MAX;
+    return true;
 }
 static bool lir_home_slice(LirHomeBuilder *b, XrLirValueHome *home, uint32_t value) {
     if (home->parameter) {
@@ -163,12 +180,14 @@ static bool lir_home_slice(LirHomeBuilder *b, XrLirValueHome *home, uint32_t val
     XrtValuePlanSpec spec = {.size=sizeof(XrtArraySliceBundle),.alignment=_Alignof(XrtArraySliceBundle),
         .owned_offsets=&leaf,.owned_count=1};
     XrLirHomeWorkspace workspace = {.kind=XR_LIR_HOME_WORKSPACE_VIEW_HOLD,.type=home->type,.value=value};
-    if (!lir_home_reserve(b, &spec, &workspace.offset, &workspace.first_owner)) return false;
+    if (!lir_home_reserve(b, &spec, &workspace.offset, &workspace.first_owner) ||
+        !lir_home_reserve(b, &spec, &workspace.temporary_offset, &workspace.temporary_first_owner)) return false;
     if (!lir_home_append(b, &b->workspaces, &workspace)) return false;
     home->view_workspace = (uint32_t)b->workspaces.count;
     home->view_storage = XR_LIR_SLICE_STORAGE_LOCAL_KEEPER;
     home->offset = workspace.offset + offsetof(XrtArraySliceBundle, value);
-    home->first_owner = SIZE_MAX;
+    home->temporary_offset = workspace.temporary_offset + offsetof(XrtArraySliceBundle, value);
+    home->first_owner = home->temporary_first_owner = SIZE_MAX;
     return true;
 }
 static bool lir_home_state_binding(LirHomeCompiler *c, uint32_t value, XrLirType type) {
@@ -334,7 +353,8 @@ static bool lir_home_workspace(LirHomeBuilder *b, XrLirOwnershipFact fact) {
         spec.kind != XRT_VALUE_MAP_STRING_STRING && spec.kind != XRT_VALUE_MAP_STRING_BOOL &&
         spec.kind != XRT_VALUE_MAP_STRING_F64 &&
         spec.kind != XRT_VALUE_SET_I64 && !xrt_value_kind_is_array(spec.kind)) return true;
-    XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,.type=type,.value=fact.value};
+    XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,.type=type,.value=fact.value,
+        .temporary_offset=SIZE_MAX,.temporary_first_owner=SIZE_MAX};
     if (b->homes->values[fact.target_value].type != workspace.type ||
         b->homes->values[fact.target_value].offset != SIZE_MAX || b->homes->values[fact.target_value].first_owner != SIZE_MAX)
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"borrowed binding copy lost its incoming formal");
@@ -1004,7 +1024,8 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
     if (!values) return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_OOM, "cannot own activation home directory");
     b->homes->values = values;
     for (size_t v = 0; v < count; ++v) values[v] = (XrLirValueHome){.type=0,
-        .offset=SIZE_MAX, .first_owner=SIZE_MAX, .view_parameter=UINT32_MAX};
+        .offset=SIZE_MAX, .first_owner=SIZE_MAX, .temporary_offset=SIZE_MAX, .temporary_first_owner=SIZE_MAX,
+        .view_parameter=UINT32_MAX};
     if (!lir_home_callable_rows(b,ownership,values) || !lir_home_stationary_owners(b, ownership, values, count)) return false;
     if (!lir_home_landing(b, values, count) || !lir_home_static_borrows(c, values, count)) return false;
     for (size_t index = 1; index <= c->view.value_count; ++index) {
@@ -1086,7 +1107,9 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         XrLirBlock id; XrLirBlockView view;
         xr_lir_block_at(c->input, c->function, block, &id); xr_lir_block_view(c->input, id, &view);
         for (uint32_t p = 0; p < view.parameter_count; ++p) {
-            if (!lir_home_staging_row(b, &values[view.parameters[p]])) return false;
+            XrLirValueHome *home = &values[view.parameters[p]];
+            if (!lir_home_staging_row(b, home)) return false;
+            if (home->type && !home->owner_count && !lir_home_temporary(b, home)) return false;
         }
     }
     for (uint32_t v = 1; b->homes->landing_parameter && v <= c->view.value_count; ++v)
@@ -1127,6 +1150,7 @@ static bool lir_home_cell_stage(LirHomeBuilder *b, const XrLirValueHome *source,
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"borrowed Cell stage lost its same-image identity plan");
     workspace.kind = XR_LIR_HOME_WORKSPACE_CELL_BORROW_STAGE;
     workspace.type = target->type; workspace.value = transfer->source;
+    workspace.temporary_offset = workspace.temporary_first_owner = SIZE_MAX;
     if (!lir_home_reserve(b,&spec,&workspace.offset,&workspace.first_owner)) return false;
     transfer->borrowed_owner_workspace = b->workspaces.count;
     return lir_home_append(b,&b->workspaces,&workspace);
@@ -1148,6 +1172,7 @@ static bool lir_home_header_stage(LirHomeBuilder *b, const XrLirValueHome *sourc
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"borrowed Set edge lost its actual formal COPY");
     workspace.kind = XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE;
     workspace.type = target->type; workspace.value = transfer->source;
+    workspace.temporary_offset = workspace.temporary_first_owner = SIZE_MAX;
     if (!lir_home_reserve(b,&spec,&workspace.offset,&workspace.first_owner)) return false;
     transfer->borrowed_owner_workspace = b->workspaces.count;
     return lir_home_append(b,&b->workspaces,&workspace);
@@ -1166,6 +1191,7 @@ static bool lir_home_slice_stage(LirHomeBuilder *b, const XrLirValueHome *source
         .owned_offsets=&leaf,.owned_count=1};
     workspace.kind = XR_LIR_HOME_WORKSPACE_VIEW_BORROW_STAGE;
     workspace.type = target->type; workspace.value = transfer->source;
+    workspace.temporary_offset = workspace.temporary_first_owner = SIZE_MAX;
     if (!lir_home_reserve(b,&spec,&workspace.offset,&workspace.first_owner)) return false;
     transfer->borrowed_owner_workspace = b->workspaces.count;
     return lir_home_append(b,&b->workspaces,&workspace);
@@ -1179,6 +1205,18 @@ static bool lir_home_positions(LirHomeBuilder *b, const XrLirHomeEvent *const *s
         xr_lir_block_at(c->input, c->function, block, &id); xr_lir_block_view(c->input, id, &view);
         for (uint32_t n = 0; n < view.instruction_count; ++n) {
             XrLirInstructionView instruction; xr_lir_instruction_view(c->input, id, n, &instruction);
+            if (instruction.op == XR_LIR_NET_READ_INTO) {
+                uint32_t value = instruction.operands[1];
+                const XrLirHomeBinding *binding = &b->homes->bindings[value];
+                XrtValuePlanSpec spec;
+                if (binding->kind != XR_LIR_HOME_BINDING_LOCAL || binding->first_owner == SIZE_MAX ||
+                    !lir_home_binding_spec(b, binding->type, &spec) || spec.kind != XRT_VALUE_ARRAY_U8)
+                    return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "Net readInto lost its local byte Array home");
+                XrLirHomeWorkspace stage = {.block=id.id,.instruction=n + 1,.type=binding->type,.value=value,
+                    .kind=XR_LIR_HOME_WORKSPACE_NET_READ_INTO,.temporary_offset=SIZE_MAX,.temporary_first_owner=SIZE_MAX};
+                if (!lir_home_reserve(b, &spec, &stage.offset, &stage.first_owner) ||
+                    !lir_home_append(b, &b->workspaces, &stage)) return false;
+            }
             if (instruction.op == XR_LIR_CALL) {
                 XrLirHomeCall call = {.block=id.id,.instruction=n + 1,.callee=instruction.callee,
                     .result=instruction.result,.first=b->arguments.count,.count=instruction.operand_count,
@@ -1337,6 +1375,18 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
             if (home->owner_count && home->parameter && !home->landing)
                 return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "borrowed parameter cannot become an implicit owner");
             if (!home->landing && !home->literal_borrow && !lir_home_staging_row(b, home)) return false;
+            /* Members of one stationary chain share its slot and never live
+             * at once, so they also share the producer's staging temporary.
+             * A landing member stages in the caller's landing instead. */
+            XrLirValueHome *producer = home->stationary_owner && home->stationary_owner != fact.value ?
+                &((XrLirValueHome *)b->homes->values)[home->stationary_owner] : NULL;
+            if (home->owner_count && !home->landing && !home->literal_borrow && producer) {
+                if (producer->type != home->type || !lir_home_temporary(b, producer)) return false;
+                home->temporary_offset = producer->temporary_offset;
+                home->temporary_first_owner = producer->temporary_first_owner;
+            } else if ((home->owner_count || home->value_home) && !home->landing && !home->literal_borrow &&
+                !lir_home_temporary(b, home))
+                return false;
         }
         XrLirHomeEvent row = {.kind=(uint32_t)fact.kind,.block=fact.block,.instruction=fact.instruction,.source=fact.value,
             .argument=fact.argument,.edge=fact.edge,.target_block=fact.target_block,.target=fact.target_value,

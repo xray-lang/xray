@@ -138,12 +138,12 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
     if (records && a.index != XR_LIR_MAP_OP_INDEX && a.index != XR_LIR_MAP_OP_KEYS) return false;
     if ((json || boolean || floating) && !read && !xr_lir_map_is_snapshot(a.index)) return false;
     if (strings && a.index != XR_LIR_MAP_OP_GET && a.index != XR_LIR_MAP_OP_INDEX &&
-        a.index != XR_LIR_MAP_OP_KEYS) return false;
+        !xr_lir_map_is_snapshot(a.index)) return false;
     if (a.index==XR_LIR_MAP_OP_DISPLAY) return a.count==1 && rbc_value_string(module,code,a.result,true);
     if (xr_lir_map_is_snapshot(a.index)) {
         XrtValueKind result = rbc_value_kind(module,code,a.result);
         if (a.count != 1 || !rbc_value_container(module,code,a.result,true)) return false;
-        if (a.index == XR_LIR_MAP_OP_KEYS) return result == XRT_VALUE_ARRAY_STRING;
+        if (a.index == XR_LIR_MAP_OP_KEYS || strings) return result == XRT_VALUE_ARRAY_STRING;
         if (!json) return result == (boolean ? XRT_VALUE_ARRAY_BOOL :
             floating ? XRT_VALUE_ARRAY_F64 : XRT_VALUE_ARRAY_I64);
         const XrtValueImage *image = xr_rbc_module_value_image(module);

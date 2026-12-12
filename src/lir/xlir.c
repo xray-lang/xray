@@ -173,6 +173,7 @@ static void lir_function_free(XrLirFunctionData *f) {
     xr_free(f->name);
     xr_free(f->parameters);
     xr_free(f->parameter_types);
+    xr_free(f->task_parameter_errors);
     xr_free(f->callable_parameters);
     xr_free(f->consumed_parameters);
     xr_lir_internal_block_multiplicity_free(f->block_multiplicity);
@@ -390,6 +391,20 @@ XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType 
     XrLirTypeView result = {0};
     if (xr_lir_type_view(m, type, &result) == XR_LIR_OK &&
         result.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(m, type)) return true;
+    if (result.kind == XR_LIR_TYPE_TUPLE) {
+        const XrLirRecordField *fields = NULL;
+        uint32_t count = 0;
+        if (xr_lir_aggregate_fields(m, type, &fields, &count) != XR_LIR_OK || !count) return false;
+        for (uint32_t i = 0; i < count; ++i) {
+            XrLirType element = fields[i].array_element;
+            if (element) {
+                if (fields[i].type != XR_LIR_ARRAY || !xr_lir_tuple_scalar_array_element(element)) return false;
+            } else if (fields[i].type == XR_LIR_UNIT || lir_pod_scalar(fields[i].type) >= XR_POD_SCALAR_COUNT) {
+                return false;
+            }
+        }
+        return true;
+    }
     /* A packed Nullable return needs a supported physical type at every level. */
     while (lir_pod_scalar(type) >= XR_POD_SCALAR_COUNT) {
         XrLirTypeView shape = {0};
@@ -433,6 +448,9 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
         spec->error || spec->initializer_module || spec->callable_parameter_count)) return false;
     if (!xr_lir_internal_callable_parameters_valid(m, spec->parameters, spec->parameter_count,
         spec->callable_parameters, spec->callable_parameter_count, true)) return false;
+    if (!xr_lir_internal_task_parameters_valid(m, spec->parameters, spec->task_parameter_errors,
+        spec->parameter_count, spec->kind == XR_LIR_FUNCTION_DEFINITION && !spec->error &&
+            !spec->initializer_module && !spec->cleanup_owner && !spec->generator)) return false;
     if (spec->consumed_parameter_count && (!spec->consumed_parameters || spec->kind != XR_LIR_FUNCTION_DEFINITION ||
         spec->error || spec->initializer_module || spec->cleanup_owner)) return false;
     for (uint32_t i = 0; i < spec->consumed_parameter_count; ++i) {
@@ -502,6 +520,11 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
         return true;
     f->parameter_types =
         lir_copy(m, spec->parameters, f->parameter_count, sizeof(*f->parameter_types));
+    if (spec->task_parameter_errors) {
+        f->task_parameter_errors = lir_copy(m, spec->task_parameter_errors, f->parameter_count,
+            sizeof(*f->task_parameter_errors));
+        if (!f->task_parameter_errors) return false;
+    }
     f->parameters = lir_allocate(m, f->parameter_count, sizeof(*f->parameters));
     f->values = lir_allocate(m, f->parameter_count, sizeof(*f->values));
     if (!f->parameter_types || !f->parameters || !f->values)
@@ -754,7 +777,8 @@ static bool lir_instruction_copy(XrLirModule *m, uint32_t function, const XrLirI
     }
     if (input->op == XR_LIR_GO || input->op == XR_LIR_SCOPED_GO || input->op == XR_LIR_CALL || input->op == XR_LIR_INVOKE ||
         input->op == XR_LIR_FUNCTION_REF || input->op == XR_LIR_GENERATOR_NEW ||
-        input->op == XR_LIR_CHECKED_DIRECT_CALL || input->op == XR_LIR_GUARDED_UNIT_CALL) {
+        input->op == XR_LIR_CHECKED_DIRECT_CALL || xr_lir_checked_sync_call(input->op) ||
+        xr_lir_guarded_call(input->op) || input->op == XR_LIR_GUARDED_CLASS_SLOT_READ || input->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE || input->op == XR_LIR_CLASS_I64_REF_CALL) {
         if (!lir_function(m, input->callee)) {
             lir_fail(m, XR_LIR_INVALID_ARGUMENT);
             return false;
@@ -853,6 +877,7 @@ static XrLirStatus lir_emit(XrLirModule *m, XrLirBlock handle, const XrLirInstru
         *output = (XrLirValue) {m, handle.function, f->value_count};
     }
     block->instructions[block->instruction_count++] = instruction;
+    if (input->op == XR_LIR_CLASS_I64_REF_CALL) m->functions[input->callee.id - 1].field_ref_target = true;
     if (input->op == XR_LIR_FUNCTION_SCOPE_ENTER) ++f->scope_count;
     block->terminated = terminal;
     XR_DCHECK(block->instruction_count <= block->instruction_capacity, "instruction capacity");

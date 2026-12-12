@@ -106,6 +106,9 @@ static bool source_lexical_function_needed(SourceLexicalNeed *need,uint32_t f) {
     }
     for (uint32_t i=0;i<function->instruction_count;++i) {
         if (!(i%256) && !source_request_poll(ctx,NULL)) return true;
+        /* Distinguish discarded Task results from unused lexical owners. */
+        XrXirOp op=function->instructions[i].op;
+        if (xr_xir_op_is_spawn(op) && !xr_xir_op_is_scoped_spawn(op)) return true;
         if (source_lexical_type_needed(need,function->instructions[i].type,0)) return true;
     }
     return false;

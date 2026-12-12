@@ -189,7 +189,15 @@
     X(UNWIND_BEGIN, NONE) \
     X(UNWIND_END, NONE) \
     X(PANIC_DISCARD, NONE) \
-    X(TASK_GUARDED_I64, AB)
+    X(TASK_GUARDED_I64, AB) \
+    X(CONTEXT_CAPTURE, A) \
+    X(SCOPE_WATCH_UNIT, AB) \
+    X(SCOPE_AWAIT_UNIT, AB) \
+    X(SCOPE_WATCH_RESULT, ABC) \
+    X(SCOPE_DRAIN_PENDING, A) \
+    X(SCOPE_CAPTURE_DRAINED, A) \
+    X(SCOPE_CAPTURE_OPEN, AB) \
+    X(SCOPE_PROPAGATE_PENDING, NONE)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -299,7 +307,8 @@ static inline bool xr_rbc_op_is_held(uint32_t op) {
 static inline bool xr_rbc_op_is_exit(uint32_t op) {
     return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC || op == XR_RBC_TASK_RAISE_CANCEL ||
         op == XR_RBC_CHANNEL_SEND_RAISE || op == XR_RBC_SLEEP_RAISE || op == XR_RBC_TASK_AWAIT_RAISE || op == XR_RBC_TASK_AWAIT_RAISE_BORROWED ||
-        op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN || op == XR_RBC_TEST_RAISE_DEADLINE ||
+        op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN ||
+        op == XR_RBC_SCOPE_PROPAGATE_PENDING || op == XR_RBC_TEST_RAISE_DEADLINE ||
         op == XR_RBC_FAIL_RETURN;
 }
 
@@ -341,11 +350,11 @@ typedef struct {
  * continuation consumes. THREAD_JOIN never takes XR_RBC_AWAIT_COMPLETION. */
 typedef enum XrRbcAwaitMode {
     XR_RBC_AWAIT_I64, XR_RBC_AWAIT_UNIT, XR_RBC_AWAIT_MANAGED, XR_RBC_AWAIT_COMPLETION,
-    XR_RBC_AWAIT_OWNED_I64, XR_RBC_AWAIT_OWNED_UNIT
+    XR_RBC_AWAIT_OWNED_I64, XR_RBC_AWAIT_OWNED_UNIT, XR_RBC_AWAIT_OWNED_CAPTURE
 } XrRbcAwaitMode;
 
 static inline bool xr_rbc_consuming_await(uint32_t mode) {
-    return mode == XR_RBC_AWAIT_OWNED_I64 || mode == XR_RBC_AWAIT_OWNED_UNIT;
+    return mode == XR_RBC_AWAIT_OWNED_I64 || mode == XR_RBC_AWAIT_OWNED_UNIT || mode == XR_RBC_AWAIT_OWNED_CAPTURE;
 }
 
 typedef enum XrRbcRegisterKind {
@@ -361,11 +370,13 @@ typedef enum XrRbcRegisterKind {
     XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY_I64,
     XR_RBC_ARRAY_BOOL, XR_RBC_ARRAY_BOOL_CELL, XR_RBC_ARRAY_BOOL_REF,
     XR_RBC_ARRAY_U32, XR_RBC_ARRAY_U32_CELL, XR_RBC_ARRAY_U32_REF,
+    XR_RBC_TASK_CAPTURE, XR_RBC_TASK_BOOL,
     XR_RBC_REGISTER_KIND_COUNT
 } XrRbcRegisterKind;
 
 static inline bool xr_rbc_task_kind(XrRbcRegisterKind kind) {
-    return kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT || kind == XR_RBC_TASK_STRING || kind == XR_RBC_TASK_ARRAY_I64;
+    return kind == XR_RBC_TASK_BOOL || kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT || kind == XR_RBC_TASK_STRING ||
+        kind == XR_RBC_TASK_ARRAY_I64 || kind == XR_RBC_TASK_CAPTURE;
 }
 /* A worker's business error is not part of the register kind: the typed flow
  * records it as the owned handle's origin. */
@@ -420,8 +431,12 @@ typedef enum XrRbcAggregateOperation {
     XR_RBC_BOXED_FIELD, XR_RBC_BOXED_PRESENT, XR_RBC_BOXED_TAKE,
     XR_RBC_BOXED_STATE_READ, XR_RBC_BOXED_STATE_WRITE,
     XR_RBC_BOXED_STATE_CONSTRUCT, XR_RBC_BOXED_STATE_INITIALIZE,
-    XR_RBC_AGGREGATE_UPDATE
+    XR_RBC_AGGREGATE_UPDATE, XR_RBC_NULLABLE_PROCESS_WAIT
 } XrRbcAggregateOperation;
+static inline bool xr_rbc_nullable_operation(XrRbcAggregateOperation operation) {
+    return (operation >= XR_RBC_NULLABLE_NONE && operation <= XR_RBC_NULLABLE_UNWRAP) ||
+        operation == XR_RBC_NULLABLE_PROCESS_WAIT;
+}
 typedef struct XrRbcAggregateAccess {
     XrRbcAggregateOperation operation;
     uint32_t destination, source;
@@ -502,7 +517,7 @@ typedef struct {
      * sole construction and retire with the owning activation's spill bank. */
     const struct XrRbcCallableValue *captures;
     uint32_t capture_count;
-    bool state_capture;
+    bool state_capture, scoped_class_ref;
     /* The sealed code owner authenticates compiler-generated cleanup bodies. */
     bool cleanup_only;
     const XrRbcEnvironment *environments;
@@ -512,6 +527,7 @@ typedef struct {
     /* A panic handler can be active while it runs: every failure point
      * continues at its landing, and a failed return resumes its caller. */
     bool recovered;
+    bool bool_result;
     /* A generator body runs only as an Iterator's producer, on a stack of
      * its own, and parks that stack at each yield. Nothing calls it. */
     XrtValueKind generator_element;
@@ -573,10 +589,11 @@ typedef struct {
 typedef enum XrRbcCallableValueKind {
     XR_RBC_CALLABLE_SCALAR, XR_RBC_CALLABLE_REFERENCE,
     XR_RBC_CALLABLE_AGGREGATE, XR_RBC_CALLABLE_FUNCTION, XR_RBC_CALLABLE_BINDING, XR_RBC_CALLABLE_CELL,
-    XR_RBC_CALLABLE_HOME
+    XR_RBC_CALLABLE_HOME, XR_RBC_CALLABLE_CLASS_REF, XR_RBC_CALLABLE_I64_REF
 } XrRbcCallableValueKind;
 /* Hidden CELL captures and typed HOME signatures name exact ValueImage rows.
- * HOME is used for inline-element Arrays with ordinary typed call homes. */
+ * HOME is used for inline-element Arrays with ordinary typed call homes.
+ * CLASS_REF names the class payload of a borrowed activation binding. */
 typedef struct XrRbcCallableValue { XrRbcCallableValueKind kind; uint32_t type; } XrRbcCallableValue;
 typedef struct XrRbcCallableParameter {
     XrRbcCallableValue value;
@@ -681,7 +698,8 @@ typedef enum {
     /* A generator body parked at a yield. Its own Iterator resumes it; this
      * is never the outcome of an execution. */
     XR_RBC_GENERATOR_YIELD,
-    XR_RBC_TEST_TIMEOUT
+    XR_RBC_TEST_TIMEOUT,
+    XR_RBC_CLEANUP_DOUBLE_FAILURE
 } XrRbcStatus;
 
 // Failure leaves the output untouched. Register 255 is reserved; every
@@ -768,6 +786,7 @@ XR_FUNC void xr_rbc_execution_enable_try_trace(XrRbcExecution *);
  * execution for another free attempt and cannot restart the guest. */
 XR_FUNC XrOsIoStatus xr_rbc_execution_free(XrRbcExecution **execution);
 XR_FUNC XrRbcStatus xr_rbc_outcome_status(const XrRbcOutcome *outcome);
+XR_FUNC const XrtExecutionFailure *xr_rbc_outcome_cleanup_failure(const XrRbcOutcome *, const XrtLocationOwner **);
 // Query handles must be live. False preserves every output; true copies bits
 // or scalar facts and borrows locations only through the outcome's lifetime.
 // Failure outcomes keep their owner independently of the executable. Retain

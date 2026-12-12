@@ -1,0 +1,8 @@
+fn appendWhileBorrowed() {
+    var entries = [1, 2, 3]
+    const borrowed: Slice<i64> = entries[0:1]
+    entries.push(4)
+    print(borrowed[0])
+}
+
+appendWhileBorrowed()

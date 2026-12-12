@@ -247,6 +247,29 @@ static inline int xr_socket_set_nonblocking(xr_socket_t fd) {
 #endif
 }
 
+/* Keep closed peer errors local to the stream. Embedded clients keep their
+ * process's signal policy even when a task sends on a reset socket. */
+static inline int xr_socket_prepare_stream_write(xr_socket_t fd) {
+#if defined(XR_OS_POSIX) && !defined(MSG_NOSIGNAL)
+#ifdef SO_NOSIGPIPE
+    const int enabled = 1;
+    if (setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled)) != 0) return -1;
+#else
+    (void)fd;
+    return -1;
+#endif
+#endif
+    return xr_socket_set_nonblocking(fd);
+}
+
+static inline ssize_t xr_socket_send_stream(xr_socket_t fd, const void *buf, size_t len) {
+#if defined(XR_OS_POSIX) && defined(MSG_NOSIGNAL)
+    return send(fd, buf, len, MSG_NOSIGNAL);
+#else
+    return xr_socket_send(fd, buf, len);
+#endif
+}
+
 static inline int xr_socket_set_blocking(xr_socket_t fd) {
 #ifdef XR_OS_WINDOWS
     u_long mode = 0;

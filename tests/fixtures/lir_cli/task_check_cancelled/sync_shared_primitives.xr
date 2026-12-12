@@ -1,0 +1,52 @@
+import { Once, Semaphore } from sync
+
+const permits = Semaphore(0)
+const started = Semaphore(0)
+const once = Once()
+const runs = Atomic<i64>(0)
+
+fn waitForPermit() -> i64 {
+    started.release()
+    return permits.acquire() ? 1 : 0
+}
+
+fn firstAttempt() {
+    once.call(() => {
+        runs.fetchAdd(1)
+        started.release()
+        while (true) { Task.yieldNow() }
+    })
+}
+
+fn finish() {
+    once.call(() => { runs.fetchAdd(1) })
+}
+
+fn run() {
+    var owner = go firstAttempt()
+    started.acquire()
+    owner.cancel()
+    print(match (owner.awaitResult()) { TaskResult.Cancelled => true, _ => false })
+    var retry = go finish()
+    await retry
+    finish()
+    print(runs.load())
+
+    var waiter = go waitForPermit()
+    started.acquire()
+    waiter.cancel()
+    print(match (waiter.awaitResult()) { TaskResult.Cancelled => true, _ => false })
+    var next = go waitForPermit()
+    started.acquire()
+    permits.release()
+    print(await next)
+    print(permits.available())
+
+    var last = go waitForPermit()
+    started.acquire()
+    permits.close()
+    print(await last)
+    print(permits.tryAcquire())
+}
+
+run()

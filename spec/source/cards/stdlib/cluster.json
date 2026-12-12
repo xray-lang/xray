@@ -6,7 +6,7 @@
   "sections": [
     {
       "heading": "Control plane",
-      "markdown": "`start`, `stop`, `join`, `self`, `nodes`, `info`, `discover`, and `monitor` own node lifecycle, membership observation, authenticated discovery, and node/coroutine exit monitoring."
+      "markdown": "`start`, `stop`, `join`, `self`, `nodes`, `info`, `discover`, and `monitor` own node lifecycle, membership observation, authenticated discovery, and node/coroutine exit monitoring. From the root execution stream of an active node, call `registerTask(name, task)` to publish a live Task for `monitor(node, name)`. Registration returns false for an invalid name, a completed Task, or a name already in use. Each node restart clears its registrations. The remote monitor receives `normal`, `error`, `panic`, or `cancelled` when its Task ends, and receives `noproc` for a name with no live registration."
     },
     {
       "heading": "Topic delivery",

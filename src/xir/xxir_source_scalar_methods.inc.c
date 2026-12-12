@@ -82,6 +82,13 @@ static bool source_scalar_call(SourceContext *ctx,AstNode *node,SourceValue rece
     case XR_NATIVE_OPERATION_RUNE_TO_U32:
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RUNE_TO_INTEGER,XR_XIR_U32,{receiver.id,0},{0},0,{0}},value);
     case XR_NATIVE_OPERATION_FLOAT_ABS: return source_float_abs(ctx,receiver,value);
+    case XR_NATIVE_OPERATION_FLOAT_SQRT: {
+        const XrNativeIntrinsicDeclaration *intrinsic = xr_native_intrinsic_for_member(native, member);
+        if (!intrinsic || xr_xir_intrinsic(intrinsic->id) != intrinsic)
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "f64.sqrt requires its exact intrinsic declaration");
+        return source_recipe_group(ctx, (XrXirInstruction){XR_XIR_CALL_INTRINSIC, XR_XIR_F64,
+            {0}, {0}, intrinsic->id, {0}}, &receiver, 1, value);
+    }
     case XR_NATIVE_OPERATION_FLOAT_TO_I64:
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_I64,{receiver.id,0},{0},0,{0}},value);
     case XR_NATIVE_OPERATION_FLOAT_IS_NAN:

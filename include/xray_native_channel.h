@@ -70,9 +70,10 @@ XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_finish_status(XrtCh
 typedef struct XrtChannelStringResult { uint32_t tag; XrtManagedHeader *value; } XrtChannelStringResult;
 XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin(XrtScheduler *, XrtManagedHeader *,
     XrtManagedHeader *, XrtChannelI64Wait *empty, uint32_t source);
-/* A lexical cleanup landing retains the precise reason before running guest
- * cleanups. Both terminal reasons are scalar and own no managed values. */
-typedef enum XrtChannelSendFailureKind { XRT_SEND_OK, XRT_SEND_CLOSED, XRT_SEND_CANCELLED } XrtChannelSendFailureKind;
+/* A lexical cleanup landing retains the scalar reason before running guest cleanups. */
+typedef enum XrtChannelSendFailureKind {
+    XRT_SEND_OK, XRT_SEND_CLOSED, XRT_SEND_CANCELLED, XRT_CHANNEL_GUARD_RANGE, XRT_CHANNEL_GUARD_CLOCK
+} XrtChannelSendFailureKind;
 typedef struct XrtChannelSendFailure {
     XrtChannelSendFailureKind kind;
     uint32_t source;
@@ -88,6 +89,16 @@ XRAY_API bool xrt_native_channel_i64_send_guard_resume(XrtChannelI64Wait *wait, 
     XrtChannelSendFailure *failure, uint32_t source);
 XRAY_API bool xrt_native_channel_i64_recv_discard_guard(XrtManagedHeader *receiver,
     XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source);
+XRAY_API bool xrt_native_channel_string_recv_discard_guard(XrtManagedHeader *receiver,
+    XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source);
+XRAY_API bool xrt_native_channel_string_recv_guard(XrtManagedHeader *receiver, XrtChannelI64Wait *empty,
+    XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source);
+XRAY_API bool xrt_native_channel_string_recv_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
+    XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source);
+XRAY_API bool xrt_native_channel_string_recv_timeout_guard(XrtManagedHeader *receiver, int64_t ms,
+    XrtChannelI64Wait *empty, XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source);
+XRAY_API bool xrt_native_channel_string_recv_timeout_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
+    XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source);
 XRAY_API void xrt_native_channel_send_fail(XrtChannelSendFailure failure);
 XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin(XrtScheduler *, XrtManagedHeader *,
     XrtChannelI64Wait *empty, uint32_t source);

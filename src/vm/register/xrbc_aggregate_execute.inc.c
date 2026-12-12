@@ -106,9 +106,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_step(const XrRbcModule *module, 
         return xr_rbc_aggregate_state_step(module, stack, frame, f, index, source);
     if (access.operation != XR_RBC_AGGREGATE_NEW && access.operation != XR_RBC_AGGREGATE_GET &&
         access.operation != XR_RBC_AGGREGATE_COPY && access.operation != XR_RBC_AGGREGATE_UPDATE &&
-        !(access.operation >= XR_RBC_NULLABLE_NONE && access.operation <= XR_RBC_NULLABLE_UNWRAP)) return XR_RBC_INVALID;
+        !xr_rbc_nullable_operation(access.operation)) return XR_RBC_INVALID;
     if (!xr_rbc_aggregate_reserve(stack, frame, f)) return XR_RBC_OUT_OF_MEMORY;
-    if (access.operation >= XR_RBC_NULLABLE_NONE && access.operation <= XR_RBC_NULLABLE_UNWRAP)
+    if (xr_rbc_nullable_operation(access.operation))
         return xr_rbc_nullable_step(module, stack, frame, f, access, source);
     XrRbcAggregateValue value = f->aggregate_values[access.operation == XR_RBC_AGGREGATE_GET ?
         access.source : access.destination];

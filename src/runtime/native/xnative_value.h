@@ -22,6 +22,7 @@ typedef struct XrtValueRoot {
     bool draining;
     bool track_live_values; /* Policy fixed before an execution begins preparing its owner. */
     bool implicit; /* The local embedded convenience wrapper cannot own pending host handles. */
+    int64_t worker_execution_id; /* Set by the scheduler when preparing a register worker. */
 } XrtValueRoot;
 struct XrtManagedRoot;
 struct XrOsFileMetadataOwner;

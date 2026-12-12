@@ -1,0 +1,44 @@
+import os
+import { Pipe, Process, ProcessOptions } from sys
+
+fn exercise() {
+    const stdout = Pipe.open()!
+    const stderr = Pipe.open()!
+    const args: Array<string> = ["-c",
+        "import os, sys; os.write(1, bytes((0, 255, 128, 17, 89))); os.write(2, bytes((255, 0, 128, 10))); sys.exit(47)"]
+    const child = Process.spawn(os.getenv("XRAY_PROCESS_PROBE_EXE")!, args,
+        ProcessOptions(null, null, null, stdout.writeEnd(), stderr.writeEnd()))!
+    assert(stdout.closeWrite() && stderr.closeWrite())
+
+    const out = stdout.read(4)!
+    const errors = stderr.read(4)!
+    const remainder = stdout.read(4)!
+    assert(len(remainder) == 1 && remainder[0] == 89)
+    assert(len(stdout.read(4)!) == 0 && len(stderr.read(4)!) == 0)
+    const exitCode = child.wait()
+    const result = os.finishExecResultForProbe(stdout.readEnd(), -1, stderr.readEnd(), -1,
+        out, errors, exitCode, len(remainder) > 0, false)!
+    assert(result.exitCode == 47 && result.stdoutTruncated && !result.stderrTruncated)
+    assert(len(result.stdout) == 4 && len(result.stderr) == 4)
+    assert(result.stdout[0] == 0 && result.stdout[1] == 255 && result.stdout[2] == 128 && result.stdout[3] == 17)
+    assert(result.stderr[0] == 255 && result.stderr[1] == 0 && result.stderr[2] == 128 && result.stderr[3] == 10)
+    assert(!stdout.closeRead() && !stderr.closeRead())
+
+    result.exitCode = 14
+    result.stdoutTruncated = false
+    result.stderrTruncated = true
+    result.stdout = Array<u8>([42])
+    assert(result.exitCode == 14 && !result.stdoutTruncated && result.stderrTruncated)
+    assert(len(result.stdout) == 1 && result.stdout[0] == 42)
+    assert(len(out) == 4 && out[1] == 255 && result.stderr[1] == 0)
+
+    const absentOut = Pipe.open()!
+    const absentErr = Pipe.open()!
+    assert(os.finishExecResultForProbe(absentOut.readEnd(), absentOut.writeEnd(),
+        absentErr.readEnd(), absentErr.writeEnd(), out, errors, -1, false, false) == null)
+    assert(!absentOut.closeRead() && !absentOut.closeWrite())
+    assert(!absentErr.closeRead() && !absentErr.closeWrite())
+    print("checked exec result and both pipe cleanups")
+}
+
+exercise()

@@ -1,0 +1,14 @@
+final class Box {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+final class Other {}
+
+fn observe(box: Box | Other, bytes: Array<u8>) -> i64 {
+    const view: Slice<u8> = bytes[:]
+    if (box is Box) { return box.value + len(view) }
+    return len(view)
+}
+
+print(observe(Box(41), Array<u8>(1)))
+print(observe(Other(), Array<u8>(2)))

@@ -1,0 +1,21 @@
+import time
+
+final class Marker {
+    base: i64
+    init(base: i64) { this.base = base }
+
+    waitForText(text: string, pause: i64) -> bool {
+        if (pause > 0) { time.sleep(pause) }
+        print(text)
+        return this.base == len(text)
+    }
+}
+
+fn exercise() {
+    const marker = Marker(7)
+    const value = "message"
+    print(marker.waitForText(value, 0))
+    print(marker.waitForText("go-" + value, 2))
+}
+
+exercise()

@@ -1,0 +1,8 @@
+const total = Atomic<i64>(7)
+
+fn run() {
+    var count = 2
+    go fn() { total.fetchAdd(count) }()
+}
+
+run()

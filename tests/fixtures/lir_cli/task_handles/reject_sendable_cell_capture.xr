@@ -1,0 +1,9 @@
+fn run(seed: i64) {
+    var value = seed
+    const cb: sendable fn() -> i64 = fn() -> i64 {
+        value = value + 1
+        return value
+    }
+    print(cb())
+}
+run(41)

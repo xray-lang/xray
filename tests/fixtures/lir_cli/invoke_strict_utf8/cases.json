@@ -7,6 +7,11 @@
     "stdout": "A\u0000é\n\na\nA\u0000é\n",
     "stderr": ""
   },
+  "imported_error_signature": {
+    "exit": 0,
+    "stdout": "A\n",
+    "stderr": ""
+  },
   "routing": {
     "exit": 0,
     "stdout": "C\u0000Z\nfallback\nC\u0000Z\n19\n17\n19\nDC\n",
@@ -36,6 +41,17 @@
     "stdout": "A\u0000é\nrejected\n",
     "stderr": ""
   },
+  "resumed_window": {
+    "exit": 0,
+    "stdout": "A\u0000é\n",
+    "stderr": ""
+  },
+  "live_window_across_suspend": {
+    "exit": 0,
+    "stdout": "A\u0000é\n",
+    "stderr": "",
+    "native_lowering_error": ":0:0: task continuation with managed or borrowed local storage"
+  },
   "ws_message": {
     "stdlib_class": [
       "ws",
@@ -44,5 +60,21 @@
     "exit": 0,
     "stdout": "true\nA\ntrue\n",
     "stderr": ""
+  },
+  "unwrapped_bytes": {
+    "exit": 0,
+    "stdout": "A\u0000é\nA\u0000é\n\ntrue\ntrue\ntrue\nZ\n1\n",
+    "stderr": ""
+  },
+  "unwrapped_wrong_element": {
+    "source_error": ":2:0: error: strict UTF-8 conversion requires Slice<u8>"
+  },
+  "unwrapped_stored_view": {
+    "source_error": ":2:0: error: projected view root has not completed Source admission"
+  },
+  "unwrapped_null": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:2:5-2:5\n"
   }
 }

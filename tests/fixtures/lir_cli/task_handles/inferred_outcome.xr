@@ -1,0 +1,7 @@
+fn worker() -> i64 { return 42 }
+
+fn observe() {
+    var job = go worker()
+    print(job.awaitResult().ordinal)
+}
+observe()

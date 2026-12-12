@@ -1,0 +1,3 @@
+const trace = ContextKey<string>("-")
+const c = Context.current()
+print(c.get(trace))

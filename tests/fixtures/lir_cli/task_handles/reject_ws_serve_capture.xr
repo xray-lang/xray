@@ -1,0 +1,11 @@
+import ws
+import { WsConn } from ws
+class Owner {
+    value: string
+    init(value: string) { this.value = value }
+}
+fn run() {
+    const owner = Owner("bad")
+    print(ws.serve(0, fn(conn: ref WsConn) { print(owner.value) }, Atomic(false)))
+}
+run()

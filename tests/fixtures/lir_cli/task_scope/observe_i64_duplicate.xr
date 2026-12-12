@@ -1,0 +1,13 @@
+fn worker(n: i64) -> i64 { return n }
+fn check() -> i64 {
+    var first = 0
+    var second = 0
+    scope {
+        var left = go worker(47)
+        var right = go worker(13)
+        first = await left
+        second = await left
+    }
+    return first * 100 + second
+}
+print(check())

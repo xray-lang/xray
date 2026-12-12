@@ -525,18 +525,19 @@ Hosted target 按 verified entry plan 选择 NONE / SINGLE / MULTI scheduler。F
 ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
              // provide is recognized at the start of a statement when '(' follows
              // and the matching ')' is followed by '{' on the same line.
-ProvideEntry ::= KeyPath ':' Expression
+ProvideEntry ::= KeyPath ':' Expression | '...' Expression
 KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
 
 - **声明**：`ContextKey<T>(默认值)` 以 `const` 命名，`T` 须是 Sendable。`ContextKey` 对象本身是身份（key），构造参数是没有提供值时 `get()` 返回的默认值，不是 key 的名字。
 - **识别**：`provide` 是上下文关键字，只在语句开头、后跟 `(`、且与之匹配的 `)` 后在同一行紧跟 `{` 时识别；其它位置的 `provide` 是普通标识符。
-- **条目**：key 路径必须解析到 `ContextKey<T>` 的 `const` 绑定，可以是本地、本模块、按名字导入或带模块限定的导出常量；参数、`var` 与表达式结果都不行。值的类型为 `T`。允许尾逗号，条目可以跨行；空列表、同一语句头中同一 key 出现两次都是编译错误。
-- **求值与生效**：条目从左到右在外层上下文中全部求值，任一项失败时照常传播，一个绑定都不生效；全部成功后一起生效，所以 `provide (a: 10, b: a.get())` 中 `b` 得到 `a` 在外层的值。
+- **条目**：key 路径必须解析到 `ContextKey<T>` 的 `const` 绑定，可以是本地、本模块、按名字导入或带模块限定的导出常量；参数、`var` 与表达式结果都不行。值的类型为 `T`。`...e` 条目展开一个 `Context` 快照，`e` 的类型须是 `Context`。允许尾逗号，条目可以跨行；空列表是编译错误。
+- **重复**：同一语句头中两个显式条目指向同一 key 是编译错误。展开与显式条目、展开与展开之间重叠时，后写的覆盖先写的。
+- **求值与生效**：条目从左到右在外层上下文中全部求值（含 `...` 的操作数），任一项失败时照常传播，一个绑定都不生效；全部成功后按书写顺序一起生效，所以 `provide (a: 10, b: a.get())` 中 `b` 得到 `a` 在外层的值。
 - **块内与离开**：块内的调用与块内启动的任务读到这些值；块内 `return`、`break`、`continue`、`try`、`defer` 照常，块内的 `go` 仍属于外层 `scope`。离开块（包括展开）时恢复进入前的上下文，嵌套的 `provide` 只影响内层块。
 - **读取**：`k.get()`，没有绑定时得到默认值。绑定不可修改，没有 `set`；按请求累计的可变状态，绑定一个可变的 Sendable 对象。`ContextKey` 没有字符串显示，读值须写 `k.get()`。
-- **继承**：`go`（含各选项）与 `scope` 成员在启动时复制当前绑定；之后父任务重新绑定不影响已经启动的子任务。
+- **继承**：`go`（含各选项）、`scope` 成员与 `sys.Thread.spawn` 在启动时复制当前绑定；之后父方重新绑定不影响已经启动的子方。
 - `sys.ThreadLocal` 跟着线程走，用于 `sys.Thread` 与运行时组件；跟着任务走的上下文用 `ContextKey`。
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
@@ -556,6 +557,46 @@ main()
 ```output
 7
 10
+```
+<!-- /xr-source -->
+**快照**：把一个任务的上下文交给另一个任务处理时，用 `Context` 快照。
+
+- **`Context`**：prelude 的 `final class`，实现 Sendable。不能构造，没有公开成员，也没有字符串显示。
+- **`Context.current()`**：捕获当前任务的整条绑定链，耗时为常数。快照只含被 `provide` 过的条目，不含默认值。
+- **展开**：`provide (...ctx) { }` 把快照中每个 key 的最内层条目叠加到当前上下文上；快照没有涉及的 key 保持当前值。
+- 快照是 Sendable 值，可以交给其他任务或线程，在那里展开。读值只有 `k.get()`，设值只有 `provide`；没有 `ctx.get(k)` 或 `ctx.with(k, v)`。
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-018 -->
+```xray @run
+const traceId = ContextKey<string>("-")
+const region = ContextKey<string>("-")
+
+fn show() {
+    print("${region.get()} ${traceId.get()}")
+}
+
+fn work(request: Context) {
+    provide (traceId: "idle", region: "eu") {
+        provide (...request) {
+            show()
+        }
+        show()
+    }
+}
+
+fn accept() {
+    const request = Context.current()
+    const handler = go work(request)
+    await handler
+}
+
+provide (traceId: "req-7") {
+    go accept()
+}
+```
+```output
+eu req-7
+eu idle
 ```
 <!-- /xr-source -->
 <!-- /xr-spec:cn -->
@@ -1082,18 +1123,19 @@ Values such as a request ID, a tracing span or log fields must reach through a w
 ProvideStmt ::= 'provide' '(' ProvideEntry (',' ProvideEntry)* ','? ')' Block
              // provide is recognized at the start of a statement when '(' follows
              // and the matching ')' is followed by '{' on the same line.
-ProvideEntry ::= KeyPath ':' Expression
+ProvideEntry ::= KeyPath ':' Expression | '...' Expression
 KeyPath ::= Identifier ('.' Identifier)?
 ```
 <!-- /xr-source -->
 
 - **Declaration**: `ContextKey<T>(default)` is named by a `const`; `T` must be Sendable. The `ContextKey` object itself is an identity (the key); the constructor argument is the default value `get()` returns when nothing is provided, not the key's name.
 - **Recognition**: `provide` is a contextual keyword recognized only at the start of a statement when `(` follows and the matching `)` is followed by `{` on the same line; elsewhere `provide` is an ordinary identifier.
-- **Entries**: a key path must resolve to a `const` binding of a `ContextKey<T>`: a local, a binding of the current module, a name-imported export or a module-qualified export. Parameters, `var` bindings and expression results are rejected. The value has type `T`. A trailing comma is allowed and entries may span lines; an empty list, or the same key twice in one statement header, is a compile error.
-- **Evaluation**: entries are evaluated left to right in the outer context. If any fails, the error propagates as usual and no binding takes effect; after all succeed they take effect together, so in `provide (a: 10, b: a.get())`, `b` receives the outer value of `a`.
+- **Entries**: a key path must resolve to a `const` binding of a `ContextKey<T>`: a local, a binding of the current module, a name-imported export or a module-qualified export. Parameters, `var` bindings and expression results are rejected. The value has type `T`. A `...e` entry spreads a `Context` snapshot; `e` must have type `Context`. A trailing comma is allowed and entries may span lines; an empty list is a compile error.
+- **Duplicates**: two explicit entries for the same key in one statement header are a compile error. Where a spread overlaps an explicit entry or another spread, the later entry overrides the earlier one.
+- **Evaluation**: entries, including the operands of `...`, are evaluated left to right in the outer context. If any fails, the error propagates as usual and no binding takes effect; after all succeed they take effect together in written order, so in `provide (a: 10, b: a.get())`, `b` receives the outer value of `a`.
 - **Inside and leaving the block**: calls inside the block and tasks started inside it read these values; `return`, `break`, `continue`, `try` and `defer` behave as usual, and a `go` in the block still belongs to the enclosing `scope`. Leaving the block, including by unwinding, restores the context in effect on entry, and a nested `provide` affects only its inner block.
 - **Reading**: `k.get()` gives the default when no binding is in effect. Bindings cannot be modified and there is no `set`; for mutable per-request state, bind a mutable Sendable object. A `ContextKey` has no string display; read the value with `k.get()`.
-- **Inheritance**: `go` (with any options) and `scope` members copy the current bindings when they start; a later rebinding in the parent does not affect children already started.
+- **Inheritance**: `go` (with any options), `scope` members and `sys.Thread.spawn` copy the current bindings when they start; a later rebinding in the parent does not affect children already started.
 - `sys.ThreadLocal` travels with the thread and serves `sys.Thread` and runtime components; context that travels with the task uses `ContextKey`.
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
@@ -1113,6 +1155,46 @@ main()
 ```output
 7
 10
+```
+<!-- /xr-source -->
+**Snapshots**: to hand one task's context to another task, use a `Context` snapshot.
+
+- **`Context`**: a prelude `final class` that implements Sendable. It cannot be constructed, has no public members and has no string display.
+- **`Context.current()`**: captures the current task's whole binding chain in constant time. A snapshot holds only entries bound by `provide`, never defaults.
+- **Spreading**: `provide (...ctx) { }` lays the innermost entry of each key in the snapshot over the current context; keys the snapshot does not mention keep their current values.
+- A snapshot is a Sendable value: it can be handed to another task or thread and spread there. Values are read only with `k.get()` and set only with `provide`; there is no `ctx.get(k)` or `ctx.with(k, v)`.
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-018 -->
+```xray @run
+const traceId = ContextKey<string>("-")
+const region = ContextKey<string>("-")
+
+fn show() {
+    print("${region.get()} ${traceId.get()}")
+}
+
+fn work(request: Context) {
+    provide (traceId: "idle", region: "eu") {
+        provide (...request) {
+            show()
+        }
+        show()
+    }
+}
+
+fn accept() {
+    const request = Context.current()
+    const handler = go work(request)
+    await handler
+}
+
+provide (traceId: "req-7") {
+    go accept()
+}
+```
+```output
+eu req-7
+eu idle
 ```
 <!-- /xr-source -->
 <!-- /xr-spec:en -->

@@ -19,5 +19,11 @@ fn exerciseLocalMap() {
     print(words["first"] == "new" && words["third"] == "last")
     const keys = words.keys()
     print(len(before) == 2 && len(words) == 3 && keys[0] == "first" && keys[2] == "third")
+    const oldValues = before.values()
+    const values = words.values()
+    words.set("second", "changed")
+    print(len(oldValues) == 2 && oldValues[0] == "雪" && oldValues[1] == "")
+    print(len(values) == 3 && keys[1] == "second" && values[0] == "new" && values[1] == "" && values[2] == "last")
+    print(len(Map<string, string>().values()) == 0)
 }
 exerciseLocalMap()

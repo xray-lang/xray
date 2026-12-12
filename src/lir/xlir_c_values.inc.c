@@ -247,6 +247,7 @@ static void c_values_emit_types(LirC *c) {
 }
 static void c_values_function(LirC *c) {
     c->homes = c->value_homes ? c->value_homes[c->function.id - 1] : NULL;
+    c->home_edge_block_start = 0;
     c->home_edge_cursor = 0;
     c->string_event_cursor = c->string_workspace_cursor = 0;
     c->array_stage_event_cursor = c->array_stage_workspace_cursor = 0;
@@ -367,6 +368,16 @@ static void c_values_ensure(LirC *c, uint32_t source) {
     XR_CHECK(c->homes && c->homes->owned_frame_needed, "owned production has a stable receiving frame");
     if (c->array_frame_block && c->array_frame_block == c->block) return;
     bool waiting = c->instruction && c_values_unadopted(c, c->instruction - 1, false);
+    bool string_binding = (c->seen[c->function.id - 1] & LIR_C_FUNCTION_STRING_BINDING) != 0;
+    /* Keep the ready check inline for ordinary loops. Large generated
+     * decoders can otherwise add thousands of cold branches to one C body. */
+    if (c->view.block_count >= 256 && !waiting && !c->binding_forwarding && !string_binding) {
+        c->frame_require_payload_helper = true;
+        c_format(c, "    xrl_require_payload(&xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload, ", c->function.id);
+        c_owned_source(c, source);
+        c_text(c, ");\n");
+        return;
+    }
     c_text(c, "    if (!xrl_frame) {\n");
     c_text(c, "        xrl_root = xrt_native_managed_root(");
     c_owned_source(c, source);
@@ -386,7 +397,7 @@ static void c_values_ensure(LirC *c, uint32_t source) {
         c_text(c, "        xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n");
     /* Preparing string bindings can fail; it waits until no formal is held
      * only by its C parameter. */
-    if (c->seen[c->function.id - 1] & LIR_C_FUNCTION_STRING_BINDING) {
+    if (string_binding) {
         if (waiting) c->binding_prepare_deferred = true;
         else {
             c_format(c, "        if (xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "))) {\n", source);
@@ -399,15 +410,10 @@ static void c_values_ensure(LirC *c, uint32_t source) {
 static void c_values_replace_arguments(LirC *c, uint32_t value) {
     const XrLirValueHome *home = &c->homes->values[value];
     XR_CHECK(home->owner_count && !home->parameter, "an inline replacement has its own real value owner homes");
-    const XrtValuePlanSpec *spec = &c->value_types->rows[home->type - 1].spec;
+    if (!c_value_helper_use(c, home->type, LIR_C_VALUE_REPLACE_SPEC)) return;
     c_text(c, "&(XrtInlineValueHome){xrl_frame, ");
     c_format(c, "(void *)((unsigned char *)xrl_payload + %zu), %zu},\n", home->offset, home->first_owner);
-    c_format(c, "        &(XrtInlineValueSpec){%zu, %zu, (const size_t[]){", spec->size, spec->alignment);
-    for (size_t i = 0; i < spec->owned_count && c_request_poll(c); ++i) {
-        if (i) c_text(c, ", ");
-        c_format(c, "%zu", spec->owned_offsets[i]);
-    }
-    c_format(c, "}, %zu}, ", spec->owned_count);
+    c_format(c, "        &xrl_replace_spec_%" PRIu32 ", ", home->type);
 }
 static void c_values_replace_begin(LirC *c, uint32_t value, uint32_t source) {
     c_values_ensure(c, source);
@@ -525,6 +531,11 @@ static void c_values_helpers(LirC *c) {
 static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     uint32_t source, uint32_t offset) {
     if (!c->homes) return false;
+    /* Blocks are emitted in order, but a typed error arm can precede the
+     * success arm within the same block. Keep both transfer rows available. */
+    while (c->home_edge_block_start < c->homes->edge_count &&
+        c->homes->edges[c->home_edge_block_start].block < c->block)
+        ++c->home_edge_block_start;
     const XrLirHomeEdge *home = NULL;
     /* Records are sorted by block and edge. A landed await emits its failure
      * edge before its ordinary ones, so step back within the block first. */
@@ -1141,11 +1152,53 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, ", %s, %u);\n", v->op == XR_LIR_BUFFER_PTR_MOVE ? "true" : "false", source);
         return true;
     }
-    if (v->op == XR_LIR_NET_LISTEN) {
+    if (v->op == XR_LIR_NET_TLS_SERVER_CONTEXT) {
         const XrLirValueHome *home = &c->homes->values[v->result];
         const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];
-        XR_CHECK(optional->kind == XRT_VALUE_NULLABLE, "verified listener result is nullable");
+        XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && home->temporary_offset != SIZE_MAX &&
+            optional->nullable_payload <= SIZE_MAX - home->temporary_offset, "verified TLS context result owner offset");
         c_values_ensure(c, source);
+        c_format(c, "    xrt_native_tls_server_context(&(XrtNativeTlsServerContextCall){.image=&xrl_value_image, "
+            ".result_type=%u, .frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu, .temporary_owner_offset=%zu",
+            home->type, home->first_owner, home->temporary_first_owner, home->offset, home->temporary_offset + optional->nullable_payload);
+        const char *fields[] = {"cert_file", "key_file", "ca_file", "require_client_certificate", "alpn"};
+        for (uint32_t i = 0; i < 5; ++i) {
+            c_format(c, ", .%s=%s", fields[i], i == 3 ? "" : "(const XrtManagedHeader *)");
+            c_value(c, v->operands[i]);
+        }
+        c_format(c, "}, %u);\n", source);
+        return true;
+    }
+    if (v->op == XR_LIR_NET_LISTEN || v->op == XR_LIR_NET_UDP_BIND || v->op == XR_LIR_NET_UDP_MULTICAST_BIND) {
+        const bool multicast = v->op == XR_LIR_NET_UDP_MULTICAST_BIND;
+        const bool datagram = v->op != XR_LIR_NET_LISTEN;
+        const XrLirValueHome *home = &c->homes->values[v->result];
+        const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];
+        XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && (!datagram || (home->temporary_offset != SIZE_MAX &&
+            optional->nullable_payload <= SIZE_MAX - home->temporary_offset)),
+            "verified socket result has a stable nullable owner offset");
+        c_values_ensure(c, source);
+        if (datagram) {
+            /* A datagram socket lands through the frame slots of its result. */
+            if (multicast) c_text(c, "    xrt_native_net_udp_multicast_bind(&(XrtNativeUdpMulticastBindCall){.bind={");
+            else c_text(c, "    xrt_native_net_udp_bind(&(XrtNativeUdpBindCall){");
+            c_format(c, ".image=&xrl_value_image,"
+                " .result_type=%u, .frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu,"
+                " .temporary_owner_offset=%zu, .port=",
+                home->type, home->first_owner, home->temporary_first_owner,
+                home->offset, home->temporary_offset + optional->nullable_payload);
+            c_value(c, v->operands[multicast ? 1 : 0]);
+            c_text(c, ", .address=(const struct XrtStringBacking *)");
+            c_value(c, v->operands[multicast ? 0 : 1]);
+            if (multicast) {
+                c_text(c, "}, .ttl=");
+                c_value(c, v->operands[2]);
+                c_text(c, ", .loopback=");
+                c_value(c, v->operands[3]);
+            }
+            c_format(c, "}, %u);\n", source);
+            return true;
+        }
         c_nullable_home_open(c);
         c_format(c, "xrt_native_net_listen(&(XrtNativeListenerCall){.image=&xrl_value_image,"
             " .result_type=%u, .port=", home->type);
@@ -1158,6 +1211,22 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_nullable_home_close(c, v->result);
         return true;
     }
+    if (v->op == XR_LIR_NET_UDP_PEER_HOST) {
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_net_udp_peer_host(&xrl_value_image, %u, ", c->homes->values[v->operands[0]].type);
+        c_value(c, v->operands[0]);
+        c_format(c, ", xrl_frame, %zu, %u);\n", c->homes->values[v->result].temporary_first_owner, source);
+        c_values_publish_leaf(c, v->result, source);
+        return true;
+    }
+    if (v->op == XR_LIR_NET_TLS_PROTOCOL) {
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_net_tls_negotiated_protocol(&xrl_value_image, %u, ",
+            c->homes->values[v->operands[0]].type);
+        c_value(c, v->operands[0]);
+        c_nullable_destination(c, v->result, source);
+        return true;
+    }
     if (v->op == XR_LIR_NET_CONN_CLOSE || v->op == XR_LIR_NET_LISTENER_CLOSE) {
         const char *operation = v->op == XR_LIR_NET_CONN_CLOSE ? "xrt_native_net_conn_close" : "xrt_native_net_listener_close";
         c_format(c, "    %s(&xrl_value_image, %u, ", operation,
@@ -1166,19 +1235,31 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, ", %u);\n", source);
         return true;
     }
-    if (v->op == XR_LIR_NET_CONN_CODE || v->op == XR_LIR_NET_LISTENER_PORT || v->op == XR_LIR_NET_CONN_IS_TLS) {
+    if (v->op == XR_LIR_NET_UDP_PEER_PORT || v->op == XR_LIR_NET_CONN_CODE || v->op == XR_LIR_NET_LISTENER_PORT ||
+        v->op == XR_LIR_NET_LISTENER_CODE || v->op == XR_LIR_NET_CONN_IS_TLS ||
+        v->op == XR_LIR_NET_SOCKET_FD || v->op == XR_LIR_NET_SOCKET_ERRNO) {
         const char *operation = "xrt_native_net_listener_port";
         if (v->op == XR_LIR_NET_CONN_CODE) operation = "xrt_native_net_conn_last_code";
+        if (v->op == XR_LIR_NET_LISTENER_CODE) operation = "xrt_native_net_listener_last_code";
+        if (v->op == XR_LIR_NET_UDP_PEER_PORT) operation = "xrt_native_net_udp_peer_port";
         if (v->op == XR_LIR_NET_CONN_IS_TLS) operation = "xrt_native_net_conn_is_tls";
+        if (v->op == XR_LIR_NET_SOCKET_FD)
+            operation = v->bits == XR_NATIVE_CALLABLE_NET_CONN_FD ?
+                "xrt_native_net_conn_fd" : "xrt_native_net_listener_fd";
+        if (v->op == XR_LIR_NET_SOCKET_ERRNO)
+            operation = v->bits == XR_NATIVE_CALLABLE_NET_CONN_ERRNO ?
+                "xrt_native_net_conn_last_errno" : "xrt_native_net_listener_last_errno";
         c_format(c, "    v%" PRIu32 " = %s(&xrl_value_image, %u, ", v->result, operation,
             c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);
         c_format(c, ", %u);\n", source);
         return true;
     }
-    if (v->op == XR_LIR_NET_ACCEPT_DEADLINE || v->op == XR_LIR_NET_CONN_SET_DEADLINE) {
+    if (v->op == XR_LIR_NET_ACCEPT_DEADLINE || v->op == XR_LIR_NET_CONN_SET_DEADLINE ||
+        v->op == XR_LIR_NET_CONN_SHUTDOWN) {
         const char *operation = v->op == XR_LIR_NET_ACCEPT_DEADLINE ?
-            "xrt_native_net_accept_deadline" : "xrt_native_net_conn_set_deadline";
+            "xrt_native_net_accept_deadline" : v->op == XR_LIR_NET_CONN_SET_DEADLINE ?
+                "xrt_native_net_conn_set_deadline" : "xrt_native_net_conn_shutdown";
         c_format(c, "    v%u = %s(&xrl_value_image, %u, ", v->result, operation,
             c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);

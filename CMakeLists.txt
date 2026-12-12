@@ -1040,6 +1040,7 @@ foreach(XRAY_SOURCELESS_MODULE ${XRAY_STDLIB_SOURCELESS_MODULES})
         "--native-only-module" "${XRAY_SOURCELESS_MODULE}")
 endforeach()
 set(XRAY_STDLIB_EMBEDDED_DEPENDENCIES
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/cluster/_task_watch.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/_lexical.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/syntax.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/inspection.xr"
@@ -1344,6 +1345,9 @@ message(STATUS "Main executable: xray (${MODULES_ENABLED})")
 
 add_subdirectory(src/base)
 add_subdirectory(src/lir)
+if(ENABLE_TLS)
+    find_package(OpenSSL 3.0 QUIET COMPONENTS SSL Crypto)
+endif()
 add_subdirectory(src/runtime/native)
 add_subdirectory(src/vm/register)
 target_link_libraries(xray PRIVATE xray_compile_resources)
@@ -1521,9 +1525,32 @@ if(TARGET xray_stdlib_scalar_export)
     set(_native_link_target xray_stdlib_scalar_export)
 endif()
 set(_native_link_archive "$<TARGET_FILE:${_native_link_target}>")
-if(APPLE AND ENABLE_TLS AND OPENSSL_USE_STATIC_LIBS)
-    if(NOT TARGET xray_native_tls_client OR NOT OPENSSL_SSL_LIBRARY MATCHES "[.]a$" OR
-        NOT OPENSSL_CRYPTO_LIBRARY MATCHES "[.]a$")
+if((APPLE OR MSVC) AND ENABLE_TLS AND OPENSSL_USE_STATIC_LIBS)
+    if(NOT TARGET xray_native_tls_client)
+        message(FATAL_ERROR "The static native SDK requires an OpenSSL TLS client")
+    endif()
+    if(MSVC)
+        string(TOUPPER "${CMAKE_BUILD_TYPE}" _tls_config)
+        if(NOT _tls_config STREQUAL "DEBUG")
+            set(_tls_config RELEASE)
+        endif()
+        foreach(_part IN ITEMS SSL Crypto)
+            get_target_property(_archive OpenSSL::${_part} IMPORTED_LOCATION_${_tls_config})
+            if(NOT _archive)
+                get_target_property(_archive OpenSSL::${_part} IMPORTED_LOCATION)
+            endif()
+            # An MSVC import library also ends in .lib. Check its members before
+            # advertising a standalone TLS provider in the installed SDK.
+            execute_process(COMMAND "${CMAKE_AR}" /NOLOGO /LIST "${_archive}"
+                RESULT_VARIABLE _list_status OUTPUT_VARIABLE _members)
+            string(TOLOWER "${_members}" _members)
+            if(NOT _list_status STREQUAL "0" OR NOT _members MATCHES "[.]obj" OR _members MATCHES "[.]dll")
+                message(FATAL_ERROR "Expected a static OpenSSL ${_part} object archive at ${_archive}")
+            endif()
+            string(TOUPPER "${_part}" _part_upper)
+            set(OPENSSL_${_part_upper}_LIBRARY "${_archive}")
+        endforeach()
+    elseif(NOT OPENSSL_SSL_LIBRARY MATCHES "[.]a$" OR NOT OPENSSL_CRYPTO_LIBRARY MATCHES "[.]a$")
         message(FATAL_ERROR "The static TLS SDK requires OpenSSL SSL and Crypto static archives")
     endif()
     file(REAL_PATH "${OPENSSL_SSL_LIBRARY}" _native_tls_ssl)
@@ -1533,14 +1560,20 @@ if(APPLE AND ENABLE_TLS AND OPENSSL_USE_STATIC_LIBS)
     if(NOT _native_tls_ssl_dir STREQUAL _native_tls_provider_dir)
         message(FATAL_ERROR "The static TLS SDK requires SSL and Crypto from the same provider")
     endif()
-    find_file(XRAY_NATIVE_TLS_LICENSE NAMES LICENSE.txt LICENSE
-        PATHS "${_native_tls_provider_dir}/.." NO_DEFAULT_PATH NO_CACHE REQUIRED)
-    find_program(XRAY_NATIVE_ARCHIVE_TOOL libtool PATHS /usr/bin NO_DEFAULT_PATH REQUIRED)
+    find_file(XRAY_NATIVE_TLS_LICENSE NAMES LICENSE.txt LICENSE copyright
+        PATHS "${_native_tls_provider_dir}/.." "${_native_tls_provider_dir}/../share/openssl"
+              "${_native_tls_provider_dir}/../../share/openssl" NO_DEFAULT_PATH NO_CACHE REQUIRED)
     set(_native_sdk_dir "${CMAKE_CURRENT_BINARY_DIR}/native-sdk")
     set(_native_link_archive "${_native_sdk_dir}/${CMAKE_STATIC_LIBRARY_PREFIX}xray_native_runtime${CMAKE_STATIC_LIBRARY_SUFFIX}")
+    if(MSVC)
+        set(_native_tls_merge "${CMAKE_AR}" /NOLOGO "/OUT:${_native_link_archive}.pending")
+    else()
+        find_program(XRAY_NATIVE_ARCHIVE_TOOL libtool PATHS /usr/bin NO_DEFAULT_PATH REQUIRED)
+        set(_native_tls_merge "${XRAY_NATIVE_ARCHIVE_TOOL}" -static -no_warning_for_no_symbols -o "${_native_link_archive}.pending")
+    endif()
     add_custom_command(OUTPUT "${_native_link_archive}"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${_native_sdk_dir}"
-        COMMAND "${XRAY_NATIVE_ARCHIVE_TOOL}" -static -no_warning_for_no_symbols -o "${_native_link_archive}.pending"
+        COMMAND ${_native_tls_merge}
             "$<TARGET_FILE:${_native_link_target}>" "$<TARGET_FILE:xray_native_tls_client>"
             "$<TARGET_FILE:xray_os_tls_client>" "${_native_tls_ssl}" "${_native_tls_crypto}"
         COMMAND ${CMAKE_COMMAND} -E rename "${_native_link_archive}.pending" "${_native_link_archive}"

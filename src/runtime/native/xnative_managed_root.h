@@ -33,7 +33,6 @@ XR_FUNC XrtManagedStatus xrt_managed_slot_take(XrtManagedFrame *, size_t,
     XrtManagedHeader **empty_owned);
 XR_FUNC XrtManagedStatus xrt_managed_slot_borrow(XrtManagedFrame *, size_t,
     XrtManagedHeader **borrowed);
-XR_FUNC XrtManagedStatus xrt_managed_slot_drop(XrtManagedFrame *, size_t);
 
 /* Internal location resolution for a bounded ownership transaction. The caller
  * borrows an active frame, acquires the returned domain before inspecting
@@ -96,6 +95,9 @@ static inline XrtManagedStatus xrt_managed_slot_deliver(XrtManagedFrame *frame, 
 /* Borrow the actual Root of a live frame for a nested ordinary temporary
  * frame. This neither extends its lifetime nor authorizes a guest operation. */
 XR_FUNC XrtManagedRoot *xrt_managed_frame_root(XrtManagedFrame *);
+/* Compare addresses on the current activation chain before touching a proposed
+ * caller frame. Another task may be parking its distinct frame concurrently. */
+XR_FUNC bool xrt_managed_root_has_active_frame(const XrtManagedRoot *, const XrtManagedFrame *);
 XR_FUNC bool xrt_managed_frame_uses_billing(const XrtManagedFrame *, const XrtBillingOwner *);
 /* Borrow one scalar byte in the frame after excluding every owner field. */
 XR_FUNC uint8_t *xrt_managed_frame_scalar_byte(XrtManagedFrame *, size_t offset);

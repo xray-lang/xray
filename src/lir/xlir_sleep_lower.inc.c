@@ -45,7 +45,7 @@ XR_FUNC const XrXirFunction *xr_lir_checked_sleep_wrapper(const XrXirModule *m, 
 
 static bool lower_guarded_sleep_wait(LowerFunction *f, uint32_t b, XrLirValue ms, XrLirSource source,
     bool forward) {
-    LowerGuardOwners owners = lower_class_cleanup_owners(f, b);
+    LowerGuardOwners owners = lower_class_cleanup_owners(f, b, true);
     XrLirInstruction probe={.op=XR_LIR_SLEEP_GUARD,.type=XR_LIR_I1,
         .operands=ms.id ? &ms : NULL,.operand_count=ms.id != 0,.source=source};
     bool ok=lower_guard_owners(f,f->blocks[b],&owners) && lower_guard_split(f,b,&probe,XR_LIR_SLEEP_RAISE,&owners,forward);
@@ -160,7 +160,7 @@ static bool lower_sleep_blocks(LowerFunction *f,uint32_t b,LowerSleepRegion *r,X
 
 static bool lower_guarded_sleep_call(LowerFunction *f,uint32_t b,const XrXirInstruction *call,const XrXirFunction *fn) {
     Lower *c=f->owner;
-    LowerSleepRegion r={.callee=fn, .owners=lower_class_cleanup_owners(f, b)};
+    LowerSleepRegion r={.callee=fn, .owners=lower_class_cleanup_owners(f, b, true)};
     r.blocks[0]=f->blocks[b];
     bool ok=lower_value(f,f->source->operands[call->args[0]],&r.values[0]) && lower_guard_owners(f,r.blocks[0],&r.owners);
     if (ok) {

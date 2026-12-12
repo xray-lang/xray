@@ -11,8 +11,7 @@ static bool lir_callable_result_matches(const XrLirCallableType *a, const XrLirC
         a->result_element != b->result_element || a->throws != b->throws ||
         a->error_type != b->error_type ||
         (a->flags & XR_LIR_CALLABLE_C_ABI) != (b->flags & XR_LIR_CALLABLE_C_ABI) ||
-        ((a->flags & XR_LIR_CALLABLE_NO_SUSPEND) && !(b->flags & XR_LIR_CALLABLE_NO_SUSPEND)) ||
-        ((a->flags & XR_LIR_CALLABLE_NO_FAIL) && !(b->flags & XR_LIR_CALLABLE_NO_FAIL)))
+        ((a->flags & (XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_SENDABLE | XR_LIR_CALLABLE_NO_FAIL)) & ~b->flags))
         return false;
     for (uint32_t p = 0; p < a->parameter_count; ++p) {
         XrLirCallableParameter expected = a->parameters[p], actual = b->parameters[p];
@@ -125,7 +124,8 @@ XR_FUNC bool xr_lir_internal_callable_instruction(const XrLirModule *m,
             return false;
         for (uint32_t p = 0; p < signature.parameter_count; ++p) {
             const XrLirValueData *argument = &f->values[v->operands[p + 1] - 1];
-            if ((argument->type != signature.parameters[p].type &&
+            bool local_integer = signature.parameters[p].type == XR_LIR_I64_REF && argument->type == XR_LIR_I64_CELL;
+            if ((argument->type != signature.parameters[p].type && !local_integer &&
                     !xr_lir_callable_accepts(m, signature.parameters[p].type, argument->type)) ||
                 (xr_lir_internal_array_type(argument->type) &&
                     argument->array_element != signature.parameters[p].array_element)) return false;

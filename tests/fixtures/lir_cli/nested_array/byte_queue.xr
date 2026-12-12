@@ -1,0 +1,41 @@
+struct Peer {
+    generation: i64
+    outbound: Array<Array<u8>>
+}
+
+fn enqueue(peer: Peer, wire: Array<u8>) -> Peer {
+    var changed = peer
+    var pending = changed.outbound
+    pending.push(wire)
+    changed.outbound = pending
+    return changed
+}
+
+fn exercise() {
+    var bytes: Array<u8> = [0, 128, 255]
+    var left = enqueue(Peer{generation:1, outbound:[]}, bytes)
+    var right = enqueue(Peer{generation:2, outbound:[]}, bytes)
+    bytes[1] = 99
+    left = enqueue(left, bytes)
+    const snapshot = left.outbound
+    var pending = left.outbound
+    var first = pending.shift()!
+    first[0] = 17
+    left.outbound = pending
+    print(first)
+    print(snapshot[0])
+    print(left.outbound[0])
+    print(right.outbound[0])
+    var peers: Array<Peer> = [left, right]
+    var retained: Array<Peer> = []
+    for (var i = 0; i < len(peers); i++) {
+        var peer = peers[i]
+        if (peer.generation != 1) { retained.push(peer) }
+    }
+    peers = retained
+    print(len(peers))
+    print(peers[0].outbound[0])
+    var layers: Array<Array<Array<u8>>> = [snapshot, peers[0].outbound]
+    print(layers[0][1])
+}
+exercise()

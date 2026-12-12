@@ -16,6 +16,21 @@ static bool source_register_cleanup(SourceContext *ctx,AstNode *node,AstNode *bl
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "defer requires an enclosing real block and a block body");
     SourceCaptureScan scan = {.ctx=ctx};
     if (!restore_binding && !capture_scan(block, &scan)) return false;
+    /* Preserve the method receiver's formal position in its lexical helper,
+     * independently of the order in which the defer mentions its captures. */
+    if (scan.count > 1 && ctx->identities[outer].method_kind == XR_XIR_READ_METHOD) {
+        SourceName *receiver = visible_name(ctx, "this");
+        SourceCapture *first = NULL, *self = NULL;
+        for (SourceCapture *p = scan.captures; p; p = p->next) {
+            if (p->source->kind == SOURCE_UNIT_LOCAL) continue;
+            if (!p->index) first = p;
+            if (p->source == receiver) self = p;
+        }
+        if (first && self) {
+            first->index = self->index;
+            self->index = 0;
+        }
+    }
     for (SourceCapture *p = scan.captures; p; p = p->next) if (p->source->construction) {
         uint32_t fields = xr_xir_type_node(&ctx->types, p->source->type)->nominal.field_count;
         if (fields > 65536 || scan.count - 1 > 65536 - fields)

@@ -205,7 +205,7 @@ static int test_panic_write(void *context, const void *bytes, size_t length) {
 }
 
 static void test_report_outcome(TestFile *file, XrRbcStatus status, XrRbcOutcome *outcome) {
-    const XrtLocationOwner *locations;
+    const XrtLocationOwner *locations = NULL;
     const XrtErrorSnapshot *error = xr_rbc_outcome_uncaught_error(outcome);
     const XrtTryAssertFailure *assertion = xr_rbc_outcome_try_assert(outcome);
     const char *message;
@@ -218,6 +218,11 @@ static void test_report_outcome(TestFile *file, XrRbcStatus status, XrRbcOutcome
     const XrtDeadlockReport *deadlock = xr_rbc_outcome_deadlock(outcome);
     if (status == XR_RBC_TEST_TIMEOUT) {
         (void)xrt_test_timeout_format(xr_rbc_outcome_test_timeout_location(outcome), &sink);
+        return;
+    }
+    if (status == XR_RBC_CLEANUP_DOUBLE_FAILURE) {
+        const XrtExecutionFailure *failure = xr_rbc_outcome_cleanup_failure(outcome, &locations);
+        (void)xrt_execution_cleanup_failure_format(locations, failure, &sink);
         return;
     }
     if (error) {
@@ -237,8 +242,10 @@ static void test_report_outcome(TestFile *file, XrRbcStatus status, XrRbcOutcome
         return;
     } else if (xr_rbc_outcome_host_clock_failure(outcome, &clock, &locations)) {
         const XrtSourceLocation *site = xrt_locations_get(locations, clock.source_id);
-        test_diagnostic_format(file, "host clock %u failed at %s:%u:%u\n", clock.kind,
-            site ? site->path : "unknown source", site ? site->line : 0, site ? site->column : 0);
+        test_diagnostic_format(file, "host clock %u failed at ", clock.kind);
+        if (site) test_diagnostic_write(file, site->path, site->path_length);
+        else test_diagnostic_write(file, "unknown source", sizeof("unknown source") - 1);
+        test_diagnostic_format(file, ":%u:%u\n", site ? site->line : 0, site ? site->column : 0);
         return;
     } else if (xr_rbc_outcome_value_failure(outcome, &value, &source, &locations)) {
         const XrtSourceLocation *site = xrt_locations_get(locations, source);
@@ -250,12 +257,17 @@ static void test_report_outcome(TestFile *file, XrRbcStatus status, XrRbcOutcome
     test_diagnostic_format(file, "register VM execution failed (%u)\n", (unsigned)status);
 }
 
+static bool test_report_location(TestReportBytes *out, const XrtSourceLocation *site) {
+    return test_report_write(out, site->path, site->path_length) &&
+        test_report_format(out, ":%u:%u", site->line, site->column);
+}
+
 static bool test_report_action_message(TestReportBytes *out, XrRbcStatus status,
     XrRbcOutcome *outcome) {
     uint32_t code, source;
     const char *message;
     size_t length;
-    const XrtLocationOwner *locations;
+    const XrtLocationOwner *locations = NULL;
     XrtArithmeticPanic panic;
     XrXirValueStatus value;
     XrtHostClockFailure clock;
@@ -266,6 +278,10 @@ static bool test_report_action_message(TestReportBytes *out, XrRbcStatus status,
     const XrtDeadlockReport *deadlock = xr_rbc_outcome_deadlock(outcome);
     if (status == XR_RBC_TEST_TIMEOUT)
         return xrt_test_timeout_format(xr_rbc_outcome_test_timeout_location(outcome), &sink);
+    if (status == XR_RBC_CLEANUP_DOUBLE_FAILURE) {
+        const XrtExecutionFailure *failure = xr_rbc_outcome_cleanup_failure(outcome, &locations);
+        return xrt_execution_cleanup_failure_format(locations, failure, &sink);
+    }
     if (error) return xrt_uncaught_error_format(error, &sink);
     if (deadlock) return xrt_deadlock_format(deadlock, &sink);
     if (assertion) return xrt_try_assert_format(assertion, &sink);
@@ -281,14 +297,14 @@ static bool test_report_action_message(TestReportBytes *out, XrRbcStatus status,
         if (value == XR_XIR_VALUE_UNSUPPORTED ? !test_report_text(out, "XR_RUN_6021: this execution has no receiving binding") :
             !test_report_format(out, "XR_RUN_6002: value operation rejected (status %u)", (unsigned)value))
             return false;
-        if (site && !test_report_format(out, " at %s:%u:%u", site->path, site->line, site->column)) return false;
-        return !close || test_report_format(out, "\nnote: directory cleanup rejected its token at %s:%u:%u",
-            close->path, close->line, close->column);
+        if (site && (!test_report_text(out, " at ") || !test_report_location(out, site))) return false;
+        return !close || (test_report_text(out, "\nnote: directory cleanup rejected its token at ") &&
+            test_report_location(out, close));
     }
     if (xr_rbc_outcome_host_clock_failure(outcome, &clock, &locations)) {
         const XrtSourceLocation *site = xrt_locations_get(locations, clock.source_id);
-        return test_report_format(out, "host clock %u failed at %s:%u:%u", clock.kind,
-            site ? site->path : "unknown source", site ? site->line : 0, site ? site->column : 0);
+        return test_report_format(out, "host clock %u failed at ", clock.kind) &&
+            (site ? test_report_location(out, site) : test_report_text(out, "unknown source:0:0"));
     }
     if (xr_rbc_outcome_output_failure(outcome, &output, &locations))
         return test_report_format(out, "test output failed (operation %u, host error %u)",
@@ -332,7 +348,8 @@ static bool test_run_action(TestFile *file, uint32_t action, const TestOptions *
             if (status == XR_RBC_TEST_TIMEOUT)
                 *case_status = TEST_REPORT_TIMEOUT;
             else if (status == XR_RBC_TYPED_PANIC || status == XR_RBC_MESSAGE_PANIC || status == XR_RBC_TRY_ASSERT ||
-                status == XR_RBC_NULL_UNWRAP || status == XR_RBC_UNCAUGHT_ERROR || status == XR_RBC_DEADLOCK)
+                status == XR_RBC_NULL_UNWRAP || status == XR_RBC_UNCAUGHT_ERROR || status == XR_RBC_DEADLOCK ||
+                status == XR_RBC_CLEANUP_DOUBLE_FAILURE)
                 *case_status = TEST_REPORT_FAILED;
         }
         test_report_action_failure(file, role, status, outcome, cause);

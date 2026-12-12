@@ -1,0 +1,22 @@
+// A thread body binds a key of its own on top of what it inherited and
+// restores the inherited value when the block ends.
+import sys
+
+const trace = ContextKey<i64>(7)
+const label = ContextKey<string>("none")
+
+fn show() {
+    print("${trace.get()} ${label.get()}")
+}
+
+fn body() {
+    provide (trace: 42) {
+        show()
+    }
+    show()
+}
+
+provide (trace: 19, label: "req-${trace.get()}") {
+    show()
+    sys.Thread.spawn(body())
+}

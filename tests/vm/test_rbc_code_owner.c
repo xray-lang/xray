@@ -12,6 +12,7 @@
  */
 #include "../lir/lir_test_programs.h"
 #include "../lir/lir_text_call_fixture.h"
+#include "lir/xlir_callable.h"
 #include "base/xmalloc.h"
 #include "vm/register/xrbc_lir.h"
 #include "xray_native_string_value.h"
@@ -690,7 +691,100 @@ static void failure_sweep(unsigned kind) {
     printf("Code owner fixture %u: compile/prepare/run OOM sites %zu/%zu/%zu refunded\n", kind, compile_calls, prepare_calls, run_calls);
 }
 #include "rbc_header_edge_cases.h"
+/* Two nominals deliberately share a physical payload. Validate each owned
+ * home against its exact image row even when swapping them preserves size. */
+static void class_callback_home_identity(void) {
+    CArrayFixture c = {0};
+    OK(xr_lir_module_create(NULL, &c.module));
+    XrLirType classes[2];
+    const char *names[] = {"Request", "Response"};
+    for (size_t i = 0; i < 2; ++i) {
+        XrLirRecordIdentity identity = {.module="tests", .module_length=5, .name=names[i], .name_length=strlen(names[i])};
+        XrLirRecordField field = {.name="value", .name_length=5, .type=XR_LIR_I64};
+        XrLirType row;
+        OK(xr_lir_record_type(c.module, &identity, &field, 1, &row));
+        OK(xr_lir_internal_class_type(c.module, row, 0, &classes[i]));
+    }
+    XrLirCallableParameter parameter = {.type=classes[0]};
+    XrLirCallableType signature = {.parameters=&parameter, .parameter_count=1, .result=classes[1]};
+    XrLirType callable;
+    signature.flags = XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND;
+    CHECK(!xr_lir_class_callback_signature(c.module, &signature));
+    signature.flags = 0;
+    parameter.mode = XR_PARAM_REF;
+    CHECK(!xr_lir_class_callback_signature(c.module, &signature));
+    parameter.mode = XR_PARAM_READ;
+    OK(xr_lir_callable_type(c.module, &signature, &callable));
+    XrLirFunction handle, root;
+    XrLirFunctionSpec spec = {.name="handle", .name_length=6, .parameters=classes, .parameter_count=1, .result=classes[1]};
+    OK(xr_lir_declare_function(c.module, &spec, &handle));
+    OK(xr_lir_set_closure_target(c.module, handle, (XrLirClosureTarget){.callable=callable}));
+    OK(xr_lir_define_function(c.module, handle));
+    XrLirBlock block;
+    OK(xr_lir_add_block(c.module, handle, NULL, 0, &block));
+    OK(xr_lir_set_entry(c.module, handle, block));
+    XrLirValue request;
+    OK(xr_lir_function_parameter(c.module, handle, 0, &request));
+    XrLirValue value = ca_value(&c, block, XR_LIR_CLASS_FIELD, XR_LIR_I64, &request, 1);
+    ca_return(&c, block, ca_value(&c, block, XR_LIR_CLASS_NEW, classes[1], &value, 1));
+
+    spec = (XrLirFunctionSpec){.name="root", .name_length=4, .result=XR_LIR_I64};
+    OK(xr_lir_declare_function(c.module, &spec, &root));
+    OK(xr_lir_define_function(c.module, root));
+    OK(xr_lir_add_block(c.module, root, NULL, 0, &block));
+    OK(xr_lir_set_entry(c.module, root, block));
+    XrLirValue inputs[2];
+    XrLirInstruction reference = {.op=XR_LIR_FUNCTION_REF, .type=callable, .callee=handle, .bits=XR_LIR_CLOSURE_OWNED};
+    OK(xr_lir_emit_value(c.module, block, &reference, &inputs[0]));
+    value = ca_constant(&c, block, 42);
+    inputs[1] = ca_value(&c, block, XR_LIR_CLASS_NEW, classes[0], &value, 1);
+    XrLirValue result = ca_value(&c, block, XR_LIR_CALL_INDIRECT, classes[1], inputs, 2);
+    value = ca_value(&c, block, XR_LIR_CLASS_FIELD, XR_LIR_I64, &result, 1);
+    ca_effect(&c, block, XR_LIR_VALUE_DROP, result);
+    ca_effect(&c, block, XR_LIR_VALUE_DROP, inputs[1]);
+    ca_return(&c, block, value);
+    XrLirDiagnostic diagnostic = {0};
+    XrLirStatus status = xr_lir_module_finish(c.module, &diagnostic);
+    if (status != XR_LIR_OK) fprintf(stderr, "class callback f%u b%u i%u: %s\n",
+        diagnostic.function, diagnostic.block, diagnostic.instruction, diagnostic.message);
+    OK(status);
+    XrRbcProgram *program = NULL;
+    CHECK(xr_rbc_compile(c.module, root, &program, NULL) == XR_RBC_COMPILE_OK);
+    xr_lir_module_destroy(c.module);
+    XrRbcModule view = *xr_rbc_program_view(program);
+    CHECK(view.callable_type_count == 1 && rbc_callable_signatures_valid(&view) && rbc_callable_image_valid(&view));
+    XrRbcCallableType received = view.callable_types[0];
+    XrRbcCallableParameter argument = received.parameters[0];
+    CHECK(argument.value.kind == XR_RBC_CALLABLE_HOME && received.result.kind == XR_RBC_CALLABLE_HOME &&
+        argument.value.type != received.result.type);
+    CHECK(rbc_callable_image_value(&view, received.result.type, received.result));
+    CHECK(!rbc_callable_image_value(&view, received.result.type, argument.value));
+    uint32_t target = 0;
+    while (target < view.function_count && !view.functions[target].callable) ++target;
+    CHECK(target < view.function_count);
+    const XrRbcValueCode *code = xr_rbc_module_value_code(&view, target);
+    CHECK(rbc_callable_home_parameter(&view, code, 0, argument.value.type));
+    CHECK(!rbc_callable_home_parameter(&view, code, 0, received.result.type));
+    /* Editing the directory also loses its producer authentication. */
+    view.callable_types = &received;
+    received.parameters = &argument;
+    XrRbcCallableValue swap = received.result;
+    received.result = argument.value;
+    argument.value = swap;
+    XrRbcExecution *execution = NULL;
+    CHECK(xr_rbc_module_prepare(&view, 0, NULL, 0, xr_rbc_program_locations(program), &execution) ==
+        XR_RBC_INVALID && !execution);
+    CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK && execution);
+    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+    uint64_t bits = 0;
+    CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK && xr_rbc_outcome_bits(outcome, &bits) && bits == 42);
+    xr_rbc_outcome_free(&outcome);
+    xr_rbc_execution_free(&execution);
+    xr_rbc_program_destroy(program);
+}
+
 int main(void) {
+    class_callback_home_identity();
     for (unsigned kind = 0; kind < 4; ++kind) { prepared_after_program(kind); failure_sweep(kind); }
     code_lease_is_leaf(); raw_borrow_and_refusal();
     prepared_after_program(4); prepared_after_program(5); owned_receiving_failures(); owned_outcome_take();

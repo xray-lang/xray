@@ -1,0 +1,56 @@
+import net
+import runtime
+import time
+
+fn exercise(conn: move net.NetConn) throws(net.NetError) -> i64 {
+    if (operation == "handshake") {
+        try {
+            net.upgradeTLS(conn, "127.0.0.1", 12000)
+        } catch (e: net.NetError) {
+            return e == net.NetError.Cancelled ? -42 : -43
+        }
+        return 5
+    }
+    if (operation == "write") {
+        var payload = Array<u8>(16777216)
+        return net.writeBytes(conn, payload)
+    }
+    const marker: Array<u8> = [88]
+    if (net.writeBytes(conn, marker) != 1) { return -2 }
+    var bytes = Array<u8>(1)
+    return net.readInto(conn, ref bytes, 1)
+}
+
+fn check() throws(net.NetError) {
+    var control = net.dial("127.0.0.1", controlPort)
+    var conn = net.dial("127.0.0.1", port, net.DialOptions(12000, operation != "handshake"))
+    const alias = conn
+    var pending = go exercise(move conn)
+    var ready = Array<u8>(1)
+    print(net.readInto(control, ref ready, 1) == 1 && ready[0] == 82)
+    print(pending.poll() == null)
+    print(runtime.finalizerCount())
+    const start = time.monotonic()
+    if (cancel) {
+        pending.cancel()
+    } else {
+        net.close(alias)
+        net.close(alias)
+    }
+    const result = pending.awaitResult()
+    if (cancel) { print(result.ordinal == 3) }
+    else {
+        match (result) {
+            TaskResult.Success { value } => {
+                if (operation == "write") { print(value >= 0 && value < 16777216) }
+                else { print(value == (operation == "handshake" ? -42 : -1)) }
+            },
+            _ => print(false),
+        }
+    }
+    print(time.monotonic() - start < 3000)
+    if (operation == "write") { net.writeBytes(control, Array<u8>([68])) }
+    net.close(alias)
+    net.close(control)
+    print(runtime.finalizerCount())
+}

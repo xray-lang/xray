@@ -242,9 +242,9 @@ def main() -> None:
             ("root_callable_main_worker_rejected", b"GO target requires the current instance root execution"),
             ("root_callable_main_parameter_rejected", b"GO target requires the current instance root execution"),
             ("root_callable_main_erasure_rejected", b"a main function value requires a main function type"),
-            ("root_callable_sendable_root_rejected", b"inferred value cannot satisfy its fixed or joined bound"),
+            ("root_callable_sendable_root_rejected", b"root execution effect exceeds its declared callable bound"),
             ("root_callable_sendable_array_rejected", b"root execution effect exceeds its declared callable bound"),
-            ("root_callable_sendable_suspend_rejected", b"declared no_suspend function may suspend"),
+            ("root_callable_explicit_nosuspend_suspend_rejected", b"declared no_suspend function may suspend"),
             ("root_generic_identity", b"GO target requires the current instance root execution"),
             ("root_generic_forward", b"GO target requires the current instance root execution"),
             ("root_generic_array", b"GO target requires the current instance root execution"),
@@ -270,6 +270,10 @@ def main() -> None:
             assert destination.read_bytes() == sentinel, name
 
         verify_nosuspend_declarations(effects)
+
+        handlers = effects / "stdlib_connection_callbacks.xr"
+        checked = run("stdlib-connection-callbacks-check", [binary, "check", handlers], 0)
+        assert not checked.stdout and not checked.stderr
 
         source = effects / "root_callable_domains.xr"
         checked = run("root-callable-domains-check", [binary, "check", source], 0)
@@ -511,17 +515,23 @@ def main() -> None:
             [binary, "build", fixtures / "invalid.xr", *flag, "-o", path], 1)
         assert path.read_bytes() == sentinel
 
-    for name, diagnostic in (
-        ("constant_div_zero", b"[Uncaught Panic] E0420: division by zero\n"),
-        ("constant_conversion_range", b"[Uncaught Panic] E0422: numeric conversion is out of range\n"),
-    ):
-        source = fixtures / (name + ".xr")
-        refused = run(name + "-vm", [binary, "run", source], 1)
-        assert not refused.stdout and refused.stderr == diagnostic
-        executable = work / (name + (".exe" if os.name == "nt" else ""))
-        run(name + "-build", [binary, "build", source, "-o", executable], 0)
-        native = run(name + "-native", [executable], 1)
-        assert (native.stdout, native.stderr) == (refused.stdout, refused.stderr)
+    source = fixtures / "constant_div_zero.xr"
+    executable = work / ("constant_div_zero.exe" if os.name == "nt" else "constant_div_zero")
+    executable.write_bytes(sentinel)
+    for command in ("check", "run", "build"):
+        options = ["-o", executable] if command == "build" else []
+        rejected = run("constant-div-zero-" + command, [binary, command, source, *options], 1)
+        expected_error = f"{source}:1:24: error: division by zero in constant initializer"
+        assert not rejected.stdout and rejected.stderr.decode("utf-8").splitlines() == [expected_error]
+    assert executable.read_bytes() == sentinel
+
+    source = fixtures / "constant_conversion_range.xr"
+    vm = run("constant-conversion-vm", [binary, "run", source], 1)
+    assert not vm.stdout and vm.stderr == b"[Uncaught Panic] E0422: numeric conversion is out of range\n"
+    executable = work / ("constant_conversion_range.exe" if os.name == "nt" else "constant_conversion_range")
+    run("constant-conversion-build", [binary, "build", source, "-o", executable], 0)
+    native = run("constant-conversion-native", [executable], 1)
+    assert (native.stdout, native.stderr) == (vm.stdout, vm.stderr)
 
     verify_effects()
 

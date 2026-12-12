@@ -1,0 +1,13 @@
+import time
+
+fn fail(divisor: i64) { print(42 / divisor) }
+fn noop() {}
+
+fn example() {
+    go fail(0)
+    for (i in 0..2) { go noop() }
+    time.sleep(35)
+    print(7)
+}
+
+example()

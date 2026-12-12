@@ -1,0 +1,23 @@
+enum Refusal { Invalid }
+
+fn checkedBytes(mode: i64) throws(Refusal) -> Array<u8>? {
+    if (mode < 0) { throw Refusal.Invalid }
+    if (mode == 0) { return null }
+    return Array<u8>([255, 0])
+}
+
+fn exercise() {
+    try {
+        const bytes = checkedBytes(1)!
+        print(bytes[0])
+        print(bytes[1])
+        print(checkedBytes(0) == null)
+        checkedBytes(-1)
+        assert(false)
+    } catch (error: Refusal) {
+        assert(error == Refusal.Invalid)
+        print("Invalid")
+    }
+}
+
+exercise()

@@ -106,7 +106,7 @@ static void real_compiler_and_root(void) {
     }
     CHECK(formal && local && callee->values[formal].offset == SIZE_MAX && callee->values[formal].first_owner == SIZE_MAX);
     CHECK(callee->values[formal].type == homes->values[actual].type && callee->result_type == callee->values[local].type);
-    CHECK(callee->owned_frame_needed && callee->frame.slot_count == 1 && callee->frame.payload_size == sizeof(Record));
+    CHECK(callee->owned_frame_needed && callee->frame.slot_count == 2 && callee->frame.payload_size == 2 * sizeof(Record));
     uint32_t record = homes->calls[0].result;
     const XrLirValueHome *home = &homes->values[record];
     CHECK(home->size == sizeof(Record) && home->owner_count == 1);

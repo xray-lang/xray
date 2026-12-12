@@ -1,0 +1,9 @@
+import time
+
+fn decodeAfterPause() {
+    time.sleep(2)
+    var stdout = Array<u8>([65, 0, 195, 169])
+    print(try! string.fromUtf8(stdout[:]))
+}
+
+decodeAfterPause()

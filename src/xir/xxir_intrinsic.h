@@ -21,6 +21,7 @@ static inline bool xr_xir_intrinsic_type(XrNativeTypeTerm term, XrXirType *type)
     switch (term) {
     case XR_NATIVE_TERM_BOOL: *type = XR_XIR_BOOL; return true;
     case XR_NATIVE_TERM_I64: *type = XR_XIR_I64; return true;
+    case XR_NATIVE_TERM_F64: *type = XR_XIR_F64; return true;
     case XR_NATIVE_TERM_STRING: *type = XR_XIR_STRING; return true;
     default: return false;
     }
@@ -29,7 +30,6 @@ static inline const XrNativeIntrinsicDeclaration *xr_xir_intrinsic(int64_t id) {
     if (id <= 0 || (uint64_t)id > UINT32_MAX) return NULL;
     const XrNativeIntrinsicDeclaration *call = xr_native_intrinsic_by_id((uint32_t)id);
     if (!call || call->effects != XR_NATIVE_INTRINSIC_READ ||
-        call->owner->id != XR_NATIVE_DECLARATION_STRING ||
         call->member->receiver != XR_NATIVE_RECEIVER_READ ||
         call->member->ownership != XR_NATIVE_RESULT_OWNERSHIP_OWNED ||
         call->member->is_static || !call->member->is_method)
@@ -38,11 +38,13 @@ static inline const XrNativeIntrinsicDeclaration *xr_xir_intrinsic(int64_t id) {
     case XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_CONTAINS:
     case XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_STARTS_WITH:
     case XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_ENDS_WITH:
-        if (call->member->allocation != XR_NATIVE_ALLOCATION_NO_HEAP ||
+        if (call->owner->id != XR_NATIVE_DECLARATION_STRING ||
+            call->member->allocation != XR_NATIVE_ALLOCATION_NO_HEAP ||
             strcmp(call->member->failures, "none")) return NULL;
         break;
     case XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_SLICE:
-        if (call->member->operation != XR_NATIVE_OPERATION_STRING_SLICE ||
+        if (call->owner->id != XR_NATIVE_DECLARATION_STRING ||
+            call->member->operation != XR_NATIVE_OPERATION_STRING_SLICE ||
             call->member->allocation != XR_NATIVE_ALLOCATION_MAY_HEAP ||
             strcmp(call->member->failures, "bounds,allocation,retain,limit") ||
             call->member->result != XR_NATIVE_TERM_STRING || call->member->parameter_count != 2 ||
@@ -52,6 +54,13 @@ static inline const XrNativeIntrinsicDeclaration *xr_xir_intrinsic(int64_t id) {
             call->member->parameters[0].optional || !call->member->parameters[1].optional ||
             call->member->parameters[0].variadic || call->member->parameters[1].variadic) return NULL;
         break;
+    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_SQRT:
+        if (call->owner->id != XR_NATIVE_DECLARATION_FLOAT ||
+            call->member->operation != XR_NATIVE_OPERATION_FLOAT_SQRT ||
+            call->member->result != XR_NATIVE_TERM_F64 || call->member->parameter_count ||
+            call->member->allocation != XR_NATIVE_ALLOCATION_NO_HEAP ||
+            strcmp(call->member->failures, "none")) return NULL;
+        break;
     default: return NULL;
     }
     return call;
@@ -60,9 +69,11 @@ static inline bool xr_xir_intrinsic_parameter(const XrNativeIntrinsicDeclaration
     uint32_t ordinal, XrXirType *type) {
     if (!call || !type) return false;
     if (!ordinal) {
-        if (call->owner->id != XR_NATIVE_DECLARATION_STRING) return false;
-        *type = XR_XIR_STRING;
-        return true;
+        switch (call->owner->id) {
+        case XR_NATIVE_DECLARATION_STRING: *type = XR_XIR_STRING; return true;
+        case XR_NATIVE_DECLARATION_FLOAT: *type = XR_XIR_F64; return true;
+        default: return false;
+        }
     }
     if (ordinal > call->member->parameter_count) return false;
     const XrNativeParameter *parameter = &call->member->parameters[ordinal - 1];

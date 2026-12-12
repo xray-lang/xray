@@ -776,7 +776,11 @@ XR_FUNC uint8_t xrt_sched_default_workers(unsigned available, unsigned limit) {
 XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *s) {
     XRT_PROVEN(s, "a scheduler is initialized in place");
     XrtSchedCore *m = s->core;
-    if (!m) return core_create(s);
+    if (!m) {
+        if (!s->execution_id) s->execution_id = xrt_host_token_reserve(1);
+        if (!s->execution_id) return XRT_MANAGED_OVERFLOW;
+        return core_create(s);
+    }
     unsigned quota = 0, count = sched_core_size(s, &quota);
     if (m->proc_count == count && m->proc_quota == quota) return XRT_MANAGED_OK;
     XR_CHECK(sched_pristine(s), "the processor count is fixed before the first task");

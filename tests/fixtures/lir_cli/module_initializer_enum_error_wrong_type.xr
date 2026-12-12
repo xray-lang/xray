@@ -1,0 +1,5 @@
+enum WireVersion { Http1, Http2 }
+enum OtherVersion { Http1, Http2 }
+enum Failure { Unsupported { version: WireVersion } }
+
+throw Failure.Unsupported { version: OtherVersion.Http2 }

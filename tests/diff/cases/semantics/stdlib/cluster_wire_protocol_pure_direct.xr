@@ -133,7 +133,7 @@ var heartbeatWire = cluster.encodeHeartbeat(FRAME_HEARTBEAT_PING, 72623859790382
 assertEqual(len(heartbeatWire!), 13)
 assertEqual(heartbeatWire![3], 9)
 assertEqual(heartbeatWire![4], 5)
-for (var i = 0; i < 8; i++) { assertEqual(heartbeatWire![5 + i], i + 1) }
+for (var i = 0; i < 8; i++) { assertEqual(heartbeatWire![5 + i] as i64, i + 1) }
 print(heartbeatWire)
 var heartbeatFrame = cluster.decodeFrame(heartbeatWire!)
 print(cluster.decodeHeartbeat(heartbeatFrame!.payload))
@@ -142,7 +142,7 @@ print(cluster.decodeHeartbeat(Array<u8>(7)) == null)
 var monitorWire = cluster.encodeCoroMonitor("worker.alpha")
 assertEqual(len(monitorWire!), 18)
 assertEqual(monitorWire![3], 14)
-assertEqual(monitorWire![4], FRAME_CORO_MONITOR)
+assertEqual(monitorWire![4] as i64, FRAME_CORO_MONITOR)
 assertEqual(monitorWire![5], 12)
 print(monitorWire)
 var monitorFrame = cluster.decodeFrame(monitorWire!)

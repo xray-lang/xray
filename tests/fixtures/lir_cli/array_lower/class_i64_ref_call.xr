@@ -1,0 +1,35 @@
+class Slot {
+    private pad: i64
+    private value: i64
+
+    init(value: i64) {
+        this.pad = 951
+        this.value = value
+    }
+
+    update() -> i64 { return advance(ref this.value) }
+    read() -> i64 { return this.value }
+    readPad() -> i64 { return this.pad }
+}
+
+fn advance(value: ref i64) -> i64 {
+    if (value >= 0) {
+        value += 1
+    } else {
+        value -= 2
+    }
+    return value
+}
+
+fn observe(value: i64) {
+    const slot = Slot(value)
+    const alias = slot
+    print(slot.update())
+    print(alias.read())
+    print(alias.update())
+    print(slot.read())
+    print(slot.readPad())
+}
+
+observe(10)
+observe(-4)

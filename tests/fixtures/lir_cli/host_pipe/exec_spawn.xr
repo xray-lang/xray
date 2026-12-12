@@ -1,0 +1,33 @@
+import os
+import sys
+
+fn observe() {
+    const command = os.platform() == "windows" ? "set /p =xray-spawn<nul&exit /b 19" : "printf xray-spawn; exit 19"
+    assert(os.spawnWithScalarCapturesForProbe(os.platform() == "windows" ? "exit /b 19" : "exit 19"))
+    const rejectedOutput = sys.Pipe.open()!
+    const rejectedErrors = sys.Pipe.open()!
+    assert(os.rejectSpawnAndClosePipesForProbe(command, rejectedOutput.readEnd(), rejectedOutput.writeEnd(),
+        rejectedErrors.readEnd(), rejectedErrors.writeEnd()) == null)
+    assert(rejectedOutput.read(1) == null && rejectedErrors.read(1) == null)
+    assert(!rejectedOutput.closeWrite() && !rejectedErrors.closeWrite())
+
+    const output = sys.Pipe.open()!
+    const errors = sys.Pipe.open()!
+    assert(os.spawnExecChildForProbe(command, output.readEnd(), errors.writeEnd()) == null)
+    const process = os.spawnExecChildForProbe(command, output.writeEnd(), errors.writeEnd())!
+    assert(!os.closeCaptureWriteForProbe(output.readEnd()))
+    assert(os.closeCaptureWriteForProbe(output.writeEnd()) && os.closeCaptureWriteForProbe(errors.writeEnd()))
+    assert(!os.closeCaptureWriteForProbe(output.writeEnd()))
+    const expected = Array<u8>([120, 114, 97, 121, 45, 115, 112, 97, 119, 110])
+    for (index in 0..len(expected)) {
+        const byte = output.read(1)!
+        assert(len(byte) == 1 && byte[0] == expected[index])
+    }
+    assert(len(output.read(1)!) == 0 && len(errors.read(1)!) == 0)
+    assert(os.waitWithCaptureClosesForProbe(process, output.readEnd(), -1, errors.readEnd(), -1) == 19)
+    assert(process.wait() == -1)
+    assert(!output.closeRead() && !errors.closeRead())
+    print("shell helper exit and capture")
+}
+
+observe()

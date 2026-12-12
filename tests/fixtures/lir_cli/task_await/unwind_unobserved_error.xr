@@ -1,0 +1,25 @@
+import time
+
+enum Failure { Unused }
+
+fn fail() throws(Failure) -> i64 {
+    throw Failure.Unused
+}
+
+fn zero() -> i64 { return 0 }
+
+fn example() {
+    const first = go fail()
+    const second = go fail()
+    time.sleep(100)
+    print(7)
+    print(42 / zero())
+}
+
+// The tasks start inside a recovery boundary, so the root panic unwinds and
+// reports their unobserved errors.
+try {
+    example()
+} catch panic (p) {
+    print(p.message)
+}

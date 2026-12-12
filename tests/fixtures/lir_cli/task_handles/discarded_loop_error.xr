@@ -1,0 +1,4 @@
+enum Failure { Bad }
+fn fail() throws(Failure) -> i64 { throw Failure.Bad }
+for (i in 0..1) { _ = go fail() }
+print("alive")

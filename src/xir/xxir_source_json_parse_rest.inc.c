@@ -1,35 +1,5 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Read a concrete record and preserve only unknown top-level members. */
-typedef struct SourceJsonRestReader {
-    const char *name;
-    XrXirType parameters[6];
-    uint32_t count;
-    XrXirType result;
-    uint32_t *selected;
-} SourceJsonRestReader;
-
-static bool source_json_rest_reader(SourceContext *ctx, AstNode *node, const SourceJsonRestReader *recipe) {
-    SourceName *target = source_json_declaration(ctx, ctx->json_rest_module, recipe->name);
-    if (target && target->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, target)) {
-        uint32_t index = target->index;
-        const XrXirFunction *function = &ctx->functions[index];
-        if (function->parameter_count == recipe->count && function->result == recipe->result &&
-            function->error_type == XR_XIR_NEVER && !function->consume_parameter_count &&
-            !function->escaping_parameter_count && !ctx->generics[index].parameter_count &&
-            !(ctx->identities[index].promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST))) {
-            for (uint32_t p = 0; p < recipe->count; ++p) {
-                const XrXirDefaultBinding *binding = NULL;
-                if (!source_default_binding_get(ctx, node, index, p, &binding)) return false;
-                if (binding || function->parameters[p] != recipe->parameters[p])
-                    return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON rest reader has a different parameter");
-            }
-            *recipe->selected = index;
-            return true;
-        }
-    }
-    return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parseWithRest requires its exported readers");
-}
-
 static bool source_json_rest_arguments(SourceContext *ctx, AstNode *node, XrXirType policy, SourceValue *arguments) {
     const CallExprNode *call = &node->as.call_expr;
     if (call->arg_count < 1 || call->arg_count > 2 || !call->arguments)
@@ -177,7 +147,7 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parseWithRest needs its WithRest and UnknownFields declarations");
     XrXirType record, result;
     if (!source_json_rest_type(ctx, node, context, wrapper->index, &record, &result)) return false;
-    if (record >= XR_XIR_TYPE_PARAMETER_BASE && record < XR_XIR_TYPE_PARAMETER_LIMIT) {
+    if (xr_xir_type_is_parameter(record)) {
         const XrXirGeneric *generic = &ctx->generics[ctx->function];
         uint32_t parameter = record - XR_XIR_TYPE_PARAMETER_BASE;
         if (parameter >= generic->parameter_count || xr_xir_binder_kind(generic, parameter) != XR_XIR_BINDER_TYPE ||

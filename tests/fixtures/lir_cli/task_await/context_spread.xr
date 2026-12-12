@@ -1,0 +1,40 @@
+// A snapshot spread into a provide binds every key it holds; an explicit
+// entry written after the spread wins, one written before it loses, and an
+// empty snapshot binds nothing.
+const trace = ContextKey<string>("-")
+const workerId = ContextKey<i64>(0)
+
+fn show(tag: string) {
+    print("${tag} ${workerId.get()} ${trace.get()}")
+}
+
+fn body() {
+    const c = Context.current()
+    const empty = emptyContext()
+    provide (trace: "local", workerId: 3) {
+        provide (...c) {
+            show("spread")
+        }
+        provide (...c, workerId: 5) {
+            show("explicit-after")
+        }
+        provide (workerId: 5, ...c) {
+            show("spread-after")
+        }
+        provide (...empty) {
+            show("empty")
+        }
+        show("restored")
+    }
+    show("outside")
+}
+
+fn emptyContext() -> Context {
+    return Context.current()
+}
+
+provide (trace: "outer") {
+    provide (trace: "req-8", workerId: 99) {
+        go body()
+    }
+}

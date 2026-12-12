@@ -21,7 +21,8 @@ static _Thread_local XrtManagedStatus slot_made;
 
 static inline XrtManagedStatus slot_store(XrtManagedFrame *frame, size_t slot, XrtManagedStatus status,
     XrtManagedHeader *made) {
-    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_replace(frame, slot, &made);
+    /* A producer that parked or produced None returns no owner; the slot is unchanged. */
+    if (status == XRT_MANAGED_OK && made) status = xrt_managed_slot_replace(frame, slot, &made);
     xrt_managed_drop(made);
     return status;
 }

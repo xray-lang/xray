@@ -12,6 +12,8 @@
  */
 
 #include "xxir_types.h"
+#include "xxir_result_access_internal.h"
+#include "xxir_internal.h"
 #include "xxir_native_opaque.h"
 #include "xxir_class_hierarchy_internal.h"
 #include "xxir_class_method_internal.h"
@@ -356,12 +358,13 @@ static XrXirStatus declaration_modules(const XrXirCompileContext *context,
 }
 #include "xxir_map_literal_declarations.inc.c"
 #include "xxir_parameter_names.inc.c"
-XrXirStatus xr_xir_compile_declarations_verify(const XrXirCompileContext *compile_context, const XrXirDeclarations *d, const XrXirTypes *types, uint32_t functions, XrXirLinkageKind kind, XrCompileRequestControl *control) {
+static XrXirStatus declarations_verify(const XrXirCompileContext *compile_context, const XrXirDeclarations *d, const XrXirTypes *types, const XrXirFunction *bodies, uint32_t functions, XrXirLinkageKind kind, XrCompileRequestControl *control) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;
     XrXirCompileContext *budget = &compile_state;
     if (kind != XR_XIR_PROGRAM && kind != XR_XIR_LIBRARY) return XR_XIR_BAD_STRUCTURE;
     if (!d) return kind == XR_XIR_PROGRAM ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
+    XirResultAccess search = {.control=control, .remaining=budget->limits.instructions};
     if (!budget) return XR_XIR_BAD_STRUCTURE;
     const XrXirCompileContext *work = budget;
     uint64_t fixed = sizeof(*d) + (uint64_t) d->module_count * sizeof(*d->modules) +
@@ -472,8 +475,11 @@ XrXirStatus xr_xir_compile_declarations_verify(const XrXirCompileContext *compil
             logical != XR_XIR_RUNE && !xr_xir_type_is_number(logical) &&
             !xr_xir_type_is_owned(types, logical))) return XR_XIR_BAD_TYPE;
         if (xr_xir_type_span(types, slot->type)) return XR_XIR_BAD_TYPE;
-        XrXirModule scope = {XR_XIR_BUILT, NULL, functions, d, NULL, types, NULL, kind, NULL};
-        status = xr_xir_compile_type_access(budget, &scope, d->modules[slot->module].initializer, slot->type);
+        XrXirModule scope = {XR_XIR_BUILT, bodies, functions, d, NULL, types, NULL, kind, NULL};
+        XirTypeScratch scratch = {.resources=budget->resources};
+        status = xir_type_result_access(budget, &scope, d->modules[slot->module].initializer,
+            slot->type, &scratch, bodies ? &search : NULL);
+        xir_type_scratch_free(&scratch);
         if (status != XR_XIR_OK) return status;
     }
     for (uint32_t i = 0; i < d->literal_count; ++i) {
@@ -484,6 +490,15 @@ XrXirStatus xr_xir_compile_declarations_verify(const XrXirCompileContext *compil
             return XR_XIR_BAD_STRUCTURE;
     }
     return declaration_module_order(work, d, NULL, control);
+}
+XrXirStatus xr_xir_compile_declarations_verify(const XrXirCompileContext *compile_context, const XrXirDeclarations *d, const XrXirTypes *types, uint32_t functions, XrXirLinkageKind kind, XrCompileRequestControl *control) {
+    return declarations_verify(compile_context, d, types, NULL, functions, kind, control);
+}
+XR_FUNC XrXirStatus xir_module_declarations_verify(const XrXirCompileContext *context,
+    const XrXirModule *module, XrCompileRequestControl *control) {
+    if (!module || !module->functions || !module->function_count) return XR_XIR_BAD_STRUCTURE;
+    return declarations_verify(context, module->declarations, module->types, module->functions,
+        module->function_count, module->linkage_kind, control);
 }
 static XrXirStatus declaration_poll(XrCompileRequestControl *control) {
     return control ? xir_compile_resource_status(xr_compile_request_control_poll(control)) : XR_XIR_OK;

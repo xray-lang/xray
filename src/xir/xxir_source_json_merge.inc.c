@@ -51,7 +51,7 @@ static bool source_json_merge_call(SourceContext *ctx, AstNode *node, SourceValu
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.merge requires a JSON.WithRest<T> value");
     XrXirType element = type->nominal.arguments[0], object;
     if (!source_json_object_type(ctx, &object)) return false;
-    bool deferred = element >= XR_XIR_TYPE_PARAMETER_BASE && element < XR_XIR_TYPE_PARAMETER_LIMIT;
+    bool deferred = xr_xir_type_is_parameter(element);
     if (!deferred && element != object && !xir_json_nominal_record(&ctx->types, element))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.merge requires a typed value that encodes as an object");
 

@@ -19,6 +19,8 @@ fn main() {
     print("second=" + string(second != null))
     if (second == null) { return }
     print("differs=" + string(path.basename(file) != path.basename(second!)))
+    assert(io.remove(file))
+    assert(io.remove(second!))
 }
 
 main()

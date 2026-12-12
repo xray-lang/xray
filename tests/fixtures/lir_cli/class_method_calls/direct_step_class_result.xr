@@ -1,0 +1,41 @@
+import runtime
+import time
+
+final class Mark {
+    value: i64
+    init(value: i64) { this.value = value }
+
+    sameAfter(pause: i64) -> Mark {
+        if (pause > 0) { time.sleep(pause) }
+        return this
+    }
+
+    nextAfter(value: i64, pause: i64) -> Mark? {
+        if (pause > 0) { time.sleep(pause) }
+        if (value < 0) { return null }
+        return Mark(this.value + value)
+    }
+}
+
+fn exercise() {
+    const original = Mark(2)
+    const first = original.sameAfter(0)
+    const second = original.sameAfter(3)
+    second.value = 5
+    print(first.value)
+    print(original.value)
+    print(original.nextAfter(37, 0)!.value)
+    print(original.nextAfter(38, 3)!.value)
+    print(original.nextAfter(-1, 0) == null)
+    print(original.nextAfter(-1, 3) == null)
+    original.nextAfter(9, 0)
+    original.nextAfter(10, 3)
+}
+
+const beforeBytes = runtime.liveBytes()
+const beforeObjects = runtime.liveObjects()
+exercise()
+const afterBytes = runtime.liveBytes()
+const afterObjects = runtime.liveObjects()
+print(afterBytes == beforeBytes)
+print(afterObjects == beforeObjects)

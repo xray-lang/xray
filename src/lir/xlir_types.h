@@ -166,17 +166,39 @@ XR_FUNC XrLirStatus xr_lir_record_identity(const XrLirModule *, XrLirType, XrLir
 /* A class owns one Header and uses a fixed nominal Field payload plan. The
  * payload type describes the allocation's fields, not the class value ABI. */
 /* Shared tuple-field admission for Checked lowering and raw LIR types. */
+static inline bool xr_lir_tuple_scalar_array_element(XrLirType element) {
+    return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_I1 ||
+        element == XR_LIR_F64 || element == XR_LIR_STRING;
+}
 XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
 XR_FUNC bool xr_lir_class_payload(const XrLirModule *, XrLirType, XrLirType *);
+XR_FUNC bool xr_lir_sys_process_class(const XrLirModule *, XrLirType);
+XR_FUNC bool xr_lir_sys_pipe_class(const XrLirModule *, XrLirType);
 /* A synchronous capability over the caller's original Class binding. */
 XR_FUNC XrLirStatus xr_lir_class_ref_type(XrLirModule *, XrLirType, XrLirType *);
 XR_FUNC XrLirType xr_lir_class_ref_payload(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_host_path_class(const XrLirModule *, XrLirType);
+XR_FUNC bool xr_lir_capture_result_type(const XrLirModule *, XrLirType);
+XR_FUNC bool xr_lir_capture_class(const XrLirModule *, XrLirType);
+XR_FUNC bool xr_lir_exec_result_class(const XrLirModule *, XrLirType);
+XR_FUNC bool xr_lir_exec_result_optional(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_class_storage(const XrLirModule *, XrLirType);
-XR_FUNC bool xr_lir_class_bool_clear_shape(const XrLirModule *, XrLirType receiver, uint64_t path);
+XR_FUNC bool xr_lir_class_protected_slot_field(const XrLirModule *, XrLirType receiver, uint64_t field);
+XR_FUNC bool xr_lir_class_release_shape(const XrLirModule *, XrLirType receiver, uint64_t path, bool counted);
 /* Zero means a root class. This fact grants no implicit upcast or dispatch. */
 XR_FUNC XrLirType xr_lir_class_parent(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_boxed_type(const XrLirModule *, XrLirType);
+
+/* Recv<String> has one owned value arm and three empty status arms. */
+static inline bool xr_lir_string_receive_layout(const XrLirModule *module, XrLirType type) {
+    const XrLirRecordField *fields;
+    const XrLirSumVariant *variants;
+    uint32_t field_count, variant_count;
+    return xr_lir_sum_variants(module, type, &fields, &field_count, &variants, &variant_count) &&
+        field_count == 1 && variant_count == 4 && fields[0].type == XR_LIR_STRING &&
+        variants[0].field_count == 1 && !variants[1].field_count &&
+        !variants[2].field_count && !variants[3].field_count;
+}
 /* Values of these types follow the block-local consuming edge protocol: an
  * owned value is released or passed as an edge argument on every successor.
  * A transformation that splits a block must treat each such value it finds
@@ -203,6 +225,20 @@ static inline bool xr_lir_array_window_element(XrLirType element) {
  * and have no ordinary storage layout or scalar-leaf projection here. */
 XR_FUNC XrLirStatus xr_lir_type_view(const XrLirModule *, XrLirType, XrLirTypeView *);
 XR_FUNC bool xr_lir_task_key_argument(const XrLirModule *, XrLirType);
+XR_FUNC bool xr_lir_context_class(const XrLirModule *, XrLirType);
+XR_FUNC uint32_t xr_lir_net_argument_storage(const XrLirModule *, XrLirType);
+static inline bool xr_lir_task_callable_argument(const XrLirModule *module, XrLirType type) {
+    XrLirTypeView shape;
+    return xr_lir_type_view(module, type, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_CALLABLE;
+}
+/* A class a task may take as an argument: a sealed prelude ContextKey or
+ * Context, each immutable after construction so the worker borrows a
+ * retained owner and nothing else, or a network handle wrapper whose
+ * storage family the runtime checks against the actual backing. */
+static inline bool xr_lir_task_class_argument(const XrLirModule *m, XrLirType type) {
+    return xr_lir_task_key_argument(m, type) || xr_lir_context_class(m, type) ||
+        xr_lir_net_argument_storage(m, type);
+}
 static inline bool xr_lir_task_atomic_argument(XrLirType type) {
     return type == XR_LIR_ATOMIC_I64 || type == XR_LIR_ATOMIC_BOOL;
 }
@@ -211,19 +247,19 @@ static inline bool xr_lir_task_atomic_argument(XrLirType type) {
 static inline bool xr_lir_task_mixed_parameters(const XrLirModule *module, uint32_t count, const XrLirType *types) {
     if (!count || !types) return false;
     if (count == 1) return types[0] == XR_LIR_STRING || xr_lir_task_atomic_argument(types[0]) || xr_lir_task_handle(types[0]) ||
-        xr_lir_task_key_argument(module,types[0]);
+        xr_lir_task_callable_argument(module, types[0]) || xr_lir_task_class_argument(module,types[0]);
     bool managed = false;
     for (uint32_t i = 0; i < count; ++i) {
         if (xr_lir_channel_endpoint(types[i]) || types[i] == XR_LIR_STRING || xr_lir_task_atomic_argument(types[i]) ||
-            xr_lir_task_handle(types[i]) || xr_lir_task_key_argument(module,types[i])) managed = true;
-        else if (types[i] != XR_LIR_I64) return false;
+            xr_lir_task_handle(types[i]) || xr_lir_task_callable_argument(module, types[i]) || xr_lir_task_class_argument(module,types[i])) managed = true;
+        else if (types[i] != XR_LIR_I64 && types[i] != XR_LIR_I1) return false;
     }
     return managed;
 }
 
 /* The continuation result ABI transports these exact success carriers. */
 static inline bool xr_lir_task_continuation_result(XrLirType type, XrLirType array_element) {
-    return type == XR_LIR_UNIT || type == XR_LIR_I64 || type == XR_LIR_U64 || type == XR_LIR_STRING ||
+    return type == XR_LIR_UNIT || type == XR_LIR_I1 || type == XR_LIR_I64 || type == XR_LIR_U64 || type == XR_LIR_STRING ||
         (type == XR_LIR_ARRAY && array_element == XR_LIR_I64);
 }
 

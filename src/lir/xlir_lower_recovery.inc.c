@@ -209,7 +209,8 @@ static bool lower_twin_eligible(const Lower *c, uint32_t f) {
     for (uint32_t p = 0; p < sizeof(parallel) / sizeof(parallel[0]); ++p)
         if (xir_parallel_declaration(c->source, f, parallel[p], strlen(parallel[p]), false)) return false;
     uint64_t path = 0;
-    if (lower_class_bool_cleanup(c, body, &path)) return false;
+    bool counted = false;
+    if (lower_class_guard_cleanup(c, body, &path, &counted)) return false;
     for (uint32_t i = 0; i < body->instruction_count; ++i)
         if (body->instructions[i].op == XR_XIR_CLEANUP_REGISTER || body->instructions[i].op == XR_XIR_PANIC_CATCH)
             return false;

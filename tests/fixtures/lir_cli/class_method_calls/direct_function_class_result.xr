@@ -1,0 +1,64 @@
+import time
+import runtime
+final class Options {
+    code: i64
+    init(code: i64) { this.code = code }
+}
+final class Reply {
+    name: string
+    code: i64
+    init(name: string, code: i64) { this.name = name; this.code = code }
+}
+fn open(name: string, options: Options?, pause: i64) -> Reply {
+    const before = name
+    if (pause > 0) { time.sleep(pause) }
+    return Reply(before, options == null ? 1 : options!.code)
+}
+fn noArguments() -> Reply {
+    Task.yieldNow()
+    return Reply("zero", 0)
+}
+
+fn trial() {
+    const a = open("ready-" + (41).toString(), null, 0)
+    const b = open("after-" + (42).toString(), Options(7), 2)
+    print(a.name)
+    print(a.code)
+    print(b.name)
+    print(b.code)
+}
+print(noArguments().name)
+trial()
+const before = runtime.liveObjects()
+trial()
+print(runtime.liveObjects() == before)
+fn openAfterSignal(name: string, ready: Sender<i64>) -> Reply {
+    const label = name
+    ready.send(1)
+    time.sleep(10000)
+    return Reply(label, 43)
+}
+fn waitForReply(ready: Sender<i64>) -> i64 {
+    return openAfterSignal("cancel-" + (43).toString(), ready).code
+}
+fn cancelOpen() {
+    const (tx, rx) = Channel<i64>(1)
+    var task = go waitForReply(tx)
+    rx.recv()
+    task.cancel()
+    match (task.awaitResult()) {
+        TaskResult.Cancelled => print("cancelled"),
+        _ => print("completed"),
+    }
+}
+fn compareCancellation() {
+    cancelOpen()
+    const warmObjects = runtime.liveObjects()
+    const warmBytes = runtime.liveBytes()
+    cancelOpen()
+    const finalObjects = runtime.liveObjects()
+    const finalBytes = runtime.liveBytes()
+    print(warmObjects == finalObjects)
+    print(warmBytes == finalBytes)
+}
+compareCancellation()

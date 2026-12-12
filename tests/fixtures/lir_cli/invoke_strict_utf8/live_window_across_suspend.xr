@@ -1,0 +1,10 @@
+import time
+
+fn decodeAcrossPause() {
+    var stdout = Array<u8>([65, 0, 195, 169])
+    const bytes: Slice<u8> = stdout[:]
+    time.sleep(2)
+    print(try! string.fromUtf8(bytes))
+}
+
+decodeAcrossPause()

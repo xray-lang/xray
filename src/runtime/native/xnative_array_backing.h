@@ -101,6 +101,12 @@ XR_FUNC XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace,
  * the Array lives in a guarded field. */
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace,
     XrtManagedOps *, const XrtValuePlan *element, const void *row);
+/* Replace one checked index with a record row or a nested collection owner
+ * through the same binding transaction. */
+XR_FUNC XrtManagedStatus xrt_array_backing_inline_record_set(XrtPlace,
+    XrtManagedOps *, const XrtValuePlan *element, int64_t index, const void *row);
+XR_FUNC XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace,
+    XrtManagedOps *, int64_t index, XrtManagedHeader *item);
 XR_FUNC XrtManagedStatus xrt_array_backing_growth_capacity(size_t prefix, size_t current,
     size_t required, size_t stride, size_t *output);
 

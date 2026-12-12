@@ -183,7 +183,7 @@ static void consume_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, cons
     if (alias_close || fail_registration) check_closed_tls_read(poller, owner, plan, deadline);
 }
 
-typedef enum TlsHandshakeAction { KEEP_HANDSHAKE, CLOSE_HANDSHAKE, CANCEL_HANDSHAKE } TlsHandshakeAction;
+typedef enum TlsHandshakeAction { KEEP_HANDSHAKE, CLOSE_HANDSHAKE, CLOSE_HANDSHAKE_ALIAS, CANCEL_HANDSHAKE } TlsHandshakeAction;
 
 typedef struct TlsHandshakeProbe {
     XrtTlsHandshakeTask operation;
@@ -237,7 +237,10 @@ static XrtTaskStep control_tls_handshake(void *context, XrtTaskResult wake) {
     CHECK(!xrt_connect_socket_borrow(probe->connection, probe->plan, &forbidden));
     CHECK(xrt_connect_secure_acquire(probe->connection, probe->plan, &secure) == XRT_MANAGED_CLOSED && !secure);
     if (probe->action == CLOSE_HANDSHAKE) CHECK(xrt_tls_handshake_task_request_close(&probe->operation));
-    else CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->consumer, 1) == XRT_MANAGED_OK);
+    else if (probe->action == CLOSE_HANDSHAKE_ALIAS) {
+        CHECK(xrt_connect_socket_close(probe->connection, probe->plan) == XRT_MANAGED_OK);
+        CHECK(xrt_connect_socket_close(probe->connection, probe->plan) == XRT_MANAGED_OK);
+    } else CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->consumer, 1) == XRT_MANAGED_OK);
     return (XrtTaskStep){0};
 }
 
@@ -287,12 +290,41 @@ static XrtValuePlan *tls_test_class(XrtBillingOwner *billing, const XrtValuePlan
     return plan;
 }
 
+static XrtValueImagePlans *tls_test_context_image(XrtBillingOwner *billing, XrtBoundClass *binding) {
+    const size_t owner = 0;
+    const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1,
+            .element=1,.class_storage=XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE},
+    };
+    const XrtValueImage image = {.types=types,.type_count=2,.owned_offsets=&owner,.owned_count=1};
+    XrtValueImagePlans *plans = NULL;
+    CHECK(xrt_value_image_bind(billing, &image, (XrtManagedLease){0}, &plans) == XRT_MANAGED_OK);
+    CHECK(xrt_value_image_class(plans, 2, binding) == XRT_MANAGED_OK);
+    return plans;
+}
+
 static XrOsTlsStatus drive_managed_stream(XrtTlsStream *stream, uint64_t deadline) {
     for (;;) {
         XrOsTlsStatus status = xrt_tls_stream_step(stream);
         if (!waiting(status)) return status;
         wait_ready(xrt_tls_stream_poll_socket(stream), status, deadline);
     }
+}
+
+/* Registration failure closes the transport immediately. Read a byte from
+ * the authenticated peer before injecting it so both handshake results are observable. */
+static void await_tls_registration_peer(XrtManagedHeader *owner, const XrtValuePlan *plan) {
+    XrtManagedHeader *carrier = NULL;
+    CHECK(xrt_connect_secure_acquire(owner, plan, &carrier) == XRT_MANAGED_OK);
+    XrtTlsStream *stream = xrt_tls_stream_borrow(carrier);
+    const uint64_t deadline = operation_deadline();
+    CHECK(xrt_tls_stream_read(stream, 1, deadline) == XR_OS_TLS_PREPARED);
+    CHECK(drive_managed_stream(stream, deadline) == XR_OS_TLS_READ);
+    const uint8_t *bytes = NULL;
+    size_t count = 0;
+    CHECK(xrt_tls_stream_record(stream, &bytes, &count) && count == 1 && bytes[0] == 'R');
+    xrt_managed_drop(carrier);
 }
 
 static void exchange_managed_stream(XrtTlsStream *stream) {
@@ -316,6 +348,18 @@ static void exchange_managed_stream(XrtTlsStream *stream) {
     CHECK(xrt_tls_stream_poll_socket(stream) == XR_INVALID_SOCKET);
 }
 
+#include "test_tls_native_write.inc.c"
+
+#define XR_TEST_NET_READ_INTO_TLS
+#include "test_native_read_into.inc.c"
+#undef XR_TEST_NET_READ_INTO_TLS
+
+static void publish_into_tls_peer(void *context) {
+    (void)context;
+    FILE *notice = fopen("read-armed", "wb");
+    CHECK(notice && fclose(notice) == 0);
+}
+
 static void managed_execution(void *userdata) {
     const TlsExecutionProbe *probe = userdata;
     XrtBillingOwner *billing = NULL;
@@ -323,11 +367,10 @@ static void managed_execution(void *userdata) {
     const XrtValuePlanSpec payload_spec = {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1};
     XrtValuePlan *payload = NULL;
     CHECK(xrt_value_plan_new(billing, &payload_spec, &payload) == XRT_MANAGED_OK);
-    XrtValuePlan *certificate_plan = tls_test_class(billing, payload, XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE);
     XrtValuePlan *connection_plan = tls_test_class(billing, payload, XR_NATIVE_DECLARATION_NET_CONN_STORAGE);
-    XrtBoundClass certificate = {.plan=certificate_plan}, connection = {.plan=connection_plan};
+    XrtBoundClass certificate = {0}, connection = {.plan=connection_plan};
+    XrtValueImagePlans *context_image = tls_test_context_image(billing, &certificate);
     xrt_value_plan_drop(payload);
-    CHECK(xrt_tls_context_bind(billing, certificate.plan, &certificate.ops) == XRT_MANAGED_OK);
     CHECK(xrt_class_backing_bind(billing, connection.plan, &connection.ops) == XRT_MANAGED_OK);
 
     XrtManagedRoot *root = xrt_native_managed_root(1);
@@ -368,12 +411,19 @@ static void managed_execution(void *userdata) {
     CHECK(xrt_managed_slot_borrow(frame, 1, &owner) == XRT_MANAGED_OK && owner);
     CHECK(xrt_managed_retain(owner));
     CHECK(xrt_billing_finalizer_count(billing) == 2);
+    const bool suspended = !strncmp(probe->mode, "managed-async-", sizeof("managed-async-") - 1);
+    if (suspended || !strcmp(probe->mode, "managed-exchange"))
+        CHECK(xrt_managed_publish(billing, owner) == XRT_MANAGED_OK);
 
     const uint64_t deadline = operation_deadline();
     XrtTlsConnectInput input = {.connection=owner,.connection_plan=connection.plan,.context=policy_owner,
         .context_plan=certificate.plan,.peer={.hostname=probe->host,.hostname_length=strlen(probe->host),.deadline_ms=deadline}};
     XrtTlsConnect pending = {0};
     xr_socket_t raw = XR_INVALID_SOCKET;
+    CHECK(xrt_connect_socket_borrow(owner, connection.plan, &raw) && raw != XR_INVALID_SOCKET);
+    XrtTlsConnectInput server_input = input;
+    server_input.peer = (XrOsTlsClientOptions){.deadline_ms=deadline};
+    CHECK(xrt_tls_accept_begin(&server_input, &pending, &tls_status) == XRT_MANAGED_ARGUMENT && !pending.stream);
     CHECK(xrt_connect_socket_borrow(owner, connection.plan, &raw) && raw != XR_INVALID_SOCKET);
     xrt_billing_owner_fail_after(billing, 0);
     CHECK(xrt_tls_connect_begin(&input, &pending, &tls_status) == XRT_MANAGED_OOM && !pending.stream);
@@ -386,7 +436,6 @@ static void managed_execution(void *userdata) {
     CHECK(xrt_managed_slot_drop(frame, 2) == XRT_MANAGED_OK && xrt_billing_finalizer_count(billing) == 2);
     CHECK(xrt_managed_slot_drop(frame, 3) == XRT_MANAGED_OK && xrt_billing_finalizer_count(billing) == 1);
 
-    const bool suspended = !strncmp(probe->mode, "managed-async-", sizeof("managed-async-") - 1);
     XrtNetPoller *poller = NULL;
     if (suspended) CHECK(xrt_net_poller_new(scheduler, billing, &poller) == XRT_MANAGED_OK);
     if (!strcmp(probe->mode, "managed-cancel"))
@@ -400,12 +449,23 @@ static void managed_execution(void *userdata) {
     CHECK(!xrt_connect_socket_borrow(owner, connection.plan, &raw));
     if (suspended) {
         CHECK(tls_status == XR_OS_TLS_CONNECTED && xrt_billing_finalizer_count(billing) == 1);
-        consume_tls_read(poller, owner, connection.plan, billing, probe->mode);
+        if (!strcmp(probe->mode, "managed-async-register-oom"))
+            await_tls_registration_peer(owner, connection.plan);
+        if (!strncmp(probe->mode, "managed-async-write", sizeof("managed-async-write") - 1))
+            consume_tls_write(poller, owner, connection.plan, billing, probe->mode);
+        else if (!strcmp(probe->mode, "managed-async-read-into"))
+            check_native_read_into(owner, connection.plan, publish_into_tls_peer, NULL);
+        else consume_tls_read(poller, owner, connection.plan, billing, probe->mode);
         xrt_net_poller_drop(&poller);
     } else
     if (!strcmp(probe->mode, "managed-exchange") || !strcmp(probe->mode, "managed-close")) {
         CHECK(tls_status == XR_OS_TLS_CONNECTED && xrt_billing_finalizer_count(billing) == 1);
         CHECK(xrt_connect_secure_acquire(owner, connection.plan, &alias) == XRT_MANAGED_OK);
+        if (!strcmp(probe->mode, "managed-close")) {
+            CHECK(xr_signed_rc_read(&owner->references) > 0 && xr_signed_rc_read(&alias->references) < 0);
+            CHECK(xrt_managed_publish(billing, owner) == XRT_MANAGED_OK);
+        }
+        CHECK(xr_signed_rc_read(&owner->references) < 0 && xr_signed_rc_read(&alias->references) < 0);
         XrtTlsStream *stream = xrt_tls_stream_borrow(alias);
         CHECK(stream && !xrt_tls_stream_borrow(owner));
         if (!strcmp(probe->mode, "managed-exchange")) exchange_managed_stream(stream);
@@ -423,9 +483,8 @@ static void managed_execution(void *userdata) {
     xrt_managed_drop(owner);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     CHECK(!xrt_billing_finalizer_count(billing));
-    xrt_managed_ops_drop(certificate.ops);
     xrt_managed_ops_drop(connection.ops);
-    xrt_value_plan_drop(certificate_plan);
+    xrt_value_image_drop(&context_image);
     xrt_value_plan_drop(connection_plan);
 }
 

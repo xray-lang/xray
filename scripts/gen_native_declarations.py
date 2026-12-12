@@ -233,6 +233,7 @@ def array_recipe_contracts(binder):
         'ARRAY_CONTAINS': ('contains', 'READ', f'(value: {binder}) -> bool', ordinary, 'owned'),
         'ARRAY_INDEX_OF': ('indexOf', 'READ', f'(value: {binder}) -> i64', ordinary, 'owned'),
         'ARRAY_JOIN': ('join', 'READ', '(separator?: string) -> string', ordinary, 'owned'),
+        'ARRAY_TO_STRING': ('toString', 'READ', '() -> string', ordinary, 'owned'),
         'ARRAY_CLEAR': ('clear', 'REF', '()', ordinary, 'unit'),
         'ARRAY_REVERSE': ('reverse', 'REF', f'() -> Array<{binder}>', ordinary, 'owned'),
         'ARRAY_SORT': ('sort', 'REF', f'(compareFn?: fn(a: {binder}, b: {binder}) -> i64) -> Array<{binder}>', ordinary, 'owned'),
@@ -386,6 +387,7 @@ def parse_source(source, prelude):
                 'FLOAT_FLOOR': ('floor', '() -> i64', 'no_heap', 'numeric_range'),
                 'FLOAT_CEIL': ('ceil', '() -> i64', 'no_heap', 'numeric_range'),
                 'FLOAT_ROUND': ('round', '() -> i64', 'no_heap', 'numeric_range'),
+                'FLOAT_SQRT': ('sqrt', '() -> f64', 'no_heap', 'none'),
                 'FLOAT_IS_NAN': ('isNaN', '() -> bool', 'no_heap', 'none')},
             14: {'BOOL_TO_STRING': ('toString', '() -> string', 'may_heap', 'allocation,retain,limit'),
                  'BOOL_TRY_PARSE': ('tryParse', '(text: string) -> bool?', 'may_heap', 'allocation,retain,limit')},
@@ -1126,6 +1128,7 @@ INTRINSICS = (
     (2, 'string', 'STRING_STARTS_WITH', 'READ', True, 'xr_xir_string_starts_with'),
     (3, 'string', 'STRING_ENDS_WITH', 'READ', True, 'xr_xir_string_ends_with'),
     (4, 'string', 'STRING_SLICE', 'READ', True, 'xr_xir_string_slice'),
+    (5, 'f64', 'FLOAT_SQRT', 'READ', True, 'xrt_f64_sqrt'),
 )
 
 
@@ -1344,15 +1347,48 @@ def render_net_connect(declarations):
         ('__connLastCode', 'NET_CONN_LAST_CODE', 'i64', 'I64',
          (('storage', '__NetConnStorage', 'NET_CONN_STORAGE'),),
          '', 'net_last_code', 'xrt_net_last_code', 'normal', ()),
+        ('__connIoCode', 'NET_CONN_IO_CODE', 'i64', 'I64',
+         (('conn', 'NetConn', 'NET_CONN'),),
+         '', '', '', 'normal', ()),
+        ('__connLastErrno', 'NET_CONN_ERRNO', 'i64', 'I64', (('conn', 'NetConn', 'NET_CONN'),),
+         '', 'net_last_errno', 'xrt_net_last_errno', 'normal', ()),
+        ('__listenerLastErrno', 'NET_LISTENER_ERRNO', 'i64', 'I64', (('listener', 'NetListener', 'NET_LISTENER'),),
+         '', 'net_last_errno', 'xrt_net_last_errno', 'normal', ()),
         ('__closeConn', 'NET_CONN_CLOSE', '()', 'UNIT',
          (('conn', 'NetConn', 'NET_CONN'),),
          '', 'net_close_handle', 'xrt_net_close', 'normal', ('netpoll',)),
         ('__listenFd', 'NET_LISTEN_FD', '__NetListenerStorage?', 'NULLABLE_NET_LISTENER_STORAGE',
          (('port', 'i64', 'I64'), ('backlog', 'i64', 'I64'), ('forceV4', 'bool', 'BOOL')),
          'fresh', 'net_listen_fd', 'xrt_net_listen_fd', 'normal', ()),
+        ('__udpBind', 'NET_UDP_BIND', '__NetConnStorage?', 'NULLABLE_NET_CONN_STORAGE',
+         (('port', 'i64', 'I64'), ('addr', 'string', 'STRING')),
+         'fresh', 'net_udp_bind_handle', 'xrt_net_udp_bind', 'normal', ()),
+        ('__udpMulticastBind', 'NET_UDP_MULTICAST_BIND', '__NetConnStorage?', 'NULLABLE_NET_CONN_STORAGE',
+         (('group', 'string', 'STRING'), ('port', 'i64', 'I64'), ('ttl', 'i64', 'I64'), ('loopback', 'bool', 'BOOL')),
+         'fresh', 'net_udp_multicast_bind_handle', 'xrt_net_udp_multicast_bind', 'normal', ()),
+        ('__udpRecvInto', 'NET_UDP_RECEIVE', 'i64', 'I64',
+         (('conn', 'NetConn', 'NET_CONN'), ('buffer', 'ref Array<u8>', 'ARRAY_U8'), ('deadlineMs', 'i64', 'I64')),
+         '', 'net_udp_recv_into_yieldable', 'xrt_net_udp_recv_into', 'yieldable', ()),
+        ('__udpFromHost', 'NET_UDP_PEER_HOST', 'string', 'STRING', (('conn', 'NetConn', 'NET_CONN'),),
+         'fresh', 'net_udp_from_host', 'xrt_net_udp_from_host', 'normal', ('coro', 'netpoll')),
+        ('__udpFromPort', 'NET_UDP_PEER_PORT', 'i64', 'I64', (('conn', 'NetConn', 'NET_CONN'),),
+         '', 'net_udp_from_port', 'xrt_net_udp_from_port', 'normal', ()),
+        ('__udpSendTo', 'NET_UDP_SEND', 'i64', 'I64',
+         (('conn', 'NetConn', 'NET_CONN'), ('data', 'Array<u8>', 'ARRAY_U8'), ('addr', 'string', 'STRING'),
+          ('port', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
+         '', 'net_udp_send_to_yieldable', 'xrt_net_udp_send_to', 'yieldable', ('coro', 'netpoll')),
         ('__listenerPort', 'NET_LISTENER_PORT', 'i64', 'I64',
          (('listener', 'NetListener', 'NET_LISTENER'),),
          '', 'net_listener_port', 'xrt_net_listener_port', 'normal', ()),
+        ('__connFd', 'NET_CONN_FD', 'i64', 'I64',
+         (('conn', 'NetConn', 'NET_CONN'),),
+         '', 'net_fd_handle', 'xrt_net_fd', 'normal', ()),
+        ('__listenerFd', 'NET_LISTENER_FD', 'i64', 'I64',
+         (('listener', 'NetListener', 'NET_LISTENER'),),
+         '', 'net_fd_handle', 'xrt_net_fd', 'normal', ()),
+        ('__listenerLastCode', 'NET_LISTENER_LAST_CODE', 'i64', 'I64',
+         (('listener', 'NetListener', 'NET_LISTENER'),),
+         '', 'net_last_code', 'xrt_net_last_code', 'normal', ()),
         ('__closeListener', 'NET_LISTENER_CLOSE', '()', 'UNIT',
          (('listener', 'NetListener', 'NET_LISTENER'),),
          '', 'net_close_handle', 'xrt_net_close', 'normal', ('netpoll',)),
@@ -1370,6 +1406,22 @@ def render_net_connect(declarations):
         ('__connIsTLS', 'NET_CONN_IS_TLS', 'bool', 'BOOL',
          (('conn', 'NetConn', 'NET_CONN'),),
          '', 'net_conn_is_tls', 'xrt_net_is_tls', 'normal', ()),
+        ('__newTlsClientContext', 'NET_TLS_CLIENT_CONTEXT', '__TlsContextStorage?', 'NULLABLE_TLS_CONTEXT_STORAGE',
+         (('caFile', 'string', 'STRING'), ('certFile', 'string', 'STRING'), ('keyFile', 'string', 'STRING'),
+          ('verifyPeer', 'bool', 'BOOL'), ('alpnWire', 'Array<u8>', 'ARRAY_U8')),
+         'fresh', 'net_tls_client_context_new', 'xrt_net_tls_client_context_new', 'normal', ()),
+        ('__newTlsServerContext', 'NET_TLS_SERVER_CONTEXT', '__TlsContextStorage?', 'NULLABLE_TLS_CONTEXT_STORAGE',
+         (('certFile', 'string', 'STRING'), ('keyFile', 'string', 'STRING'), ('caFile', 'string', 'STRING'),
+          ('requireClientCertificate', 'bool', 'BOOL'), ('alpnWire', 'Array<u8>', 'ARRAY_U8')),
+         'fresh', 'net_tls_server_context_new', 'xrt_net_tls_server_context_new', 'normal', ()),
+        ('__tlsClientHandshakeWithContext', 'NET_TLS_CLIENT_HANDSHAKE_CONTEXT', 'i64', 'I64',
+         (('context', '__TlsContextStorage', 'TLS_CONTEXT_STORAGE'), ('conn', 'NetConn', 'NET_CONN'),
+          ('hostname', 'string', 'STRING'), ('deadlineMs', 'i64', 'I64')),
+         '', 'net_tls_client_handshake_context_yieldable', 'xrt_net_tls_client_handshake_context', 'yieldable', ('coro', 'netpoll')),
+        ('__tlsServerHandshakeWithContext', 'NET_TLS_SERVER_HANDSHAKE_CONTEXT', 'i64', 'I64',
+         (('context', '__TlsContextStorage', 'TLS_CONTEXT_STORAGE'), ('conn', 'NetConn', 'NET_CONN'),
+          ('deadlineMs', 'i64', 'I64')),
+         '', 'net_tls_server_handshake_context_yieldable', 'xrt_net_tls_server_handshake_context', 'yieldable', ('coro', 'netpoll')),
         ('__tlsHandshake', 'NET_TLS_HANDSHAKE', 'i64', 'I64',
          (('conn', 'NetConn', 'NET_CONN'), ('hostname', 'string', 'STRING'),
           ('deadlineMs', 'i64', 'I64'), ('alpnWire', 'Array<u8>', 'ARRAY_U8')),
@@ -1380,6 +1432,24 @@ def render_net_connect(declarations):
         ('__tlsReadOwned', 'NET_TLS_READ_OWNED', 'Array<u8>?', 'NULLABLE_ARRAY_U8',
          (('conn', 'NetConn', 'NET_CONN'), ('maximum', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
          'fresh', '', '', 'yieldable', ('coro', 'netpoll')),
+        ('__streamReadOwned', 'NET_STREAM_READ_OWNED', 'Array<u8>?', 'NULLABLE_ARRAY_U8',
+         (('conn', 'NetConn', 'NET_CONN'), ('maximum', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
+         'fresh', '', '', 'yieldable', ('coro', 'netpoll')),
+        ('__tcpWrite', 'NET_TCP_WRITE', 'i64', 'I64',
+         (('conn', 'NetConn', 'NET_CONN'), ('data', 'Array<u8>', 'ARRAY_U8')),
+         '', '', '', 'yieldable', ('coro', 'netpoll')),
+        ('__writeBytes', 'NET_STREAM_WRITE', 'i64', 'I64',
+         (('conn', 'NetConn', 'NET_CONN'), ('data', 'Array<u8>', 'ARRAY_U8')),
+         '', 'net_write_bytes_yieldable', 'xrt_net_write_bytes', 'yieldable', ('coro', 'netpoll')),
+        ('__shutdownDirection', 'NET_CONN_SHUTDOWN', 'bool', 'BOOL',
+         (('conn', 'NetConn', 'NET_CONN'), ('direction', 'i64', 'I64')),
+         '', 'net_shutdown_direction', 'xrt_net_shutdown_direction', 'normal', ()),
+        ('__readInto', 'NET_READ_INTO', 'i64', 'I64',
+         (('conn', 'NetConn', 'NET_CONN'), ('buffer', 'ref Array<u8>', 'ARRAY_U8'), ('maxlen', 'i64', 'I64')),
+         '', 'net_read_into_yieldable', 'xrt_net_read_into', 'yieldable', ('coro', 'netpoll')),
+        ('__tlsNegotiatedProtocol', 'NET_TLS_PROTOCOL', 'string?', 'NULLABLE_STRING',
+         (('conn', 'NetConn', 'NET_CONN'),),
+         'fresh', 'net_tls_negotiated_protocol', 'xrt_net_tls_negotiated_protocol', 'normal', ()),
     )
     lines, rows = [], []
     for name, identity, result, result_term, params, owner, vm, aot, binding, caps in contracts:
@@ -1389,12 +1459,15 @@ def render_net_connect(declarations):
             raise ValueError('Net requires its sole governed declaration: ' + name)
         row = matches[0]
         vm_ifdef = 'XR_ENABLE_TLS' if name == '__tlsHandshake' else ''
-        define = 'XRT_ENABLE_TLS' if name in {'__tlsHandshake', '__hasTLS'} else ''
+        context_args = {'__newTlsClientContext': 'sssvv', '__newTlsServerContext': 'sssvv',
+                        '__tlsClientHandshakeWithContext': 'vvsv', '__tlsServerHandshakeWithContext': 'vvv'}
+        arg_spec = context_args.get(name, 'v' * len(params))
+        define = 'XRT_ENABLE_TLS' if name in context_args or name in {'__tlsHandshake', '__hasTLS'} else ''
         if (row.signature, row.argc, row.arg_spec, row.visibility, row.return_ownership,
             row.layer, row.vm, row.vm_binding, row.aot, row.aot_direct, row.caps, row.effect,
             row.allocation, row.suspension_kind, row.link_object, row.aot_kind, row.vm_ifdef,
             row.define, row.ret, row.semantic_intrinsic, row.provider_declaration) != (
-                signature, str(len(params)), 'v' * len(params), 'internal', owner, 'runtime',
+                signature, str(len(params)), arg_spec, 'internal', owner, 'runtime',
                 vm, binding, aot, bool(aot), caps, '', '', '', '', 'method' if aot else '',
                 vm_ifdef, define, 'value', False, None):
             raise ValueError('Net differs from its governed declaration: ' + name)
@@ -1577,29 +1650,44 @@ def render_os_exec_shell_spawn(declarations):
     ], ['    {XR_NATIVE_CALLABLE_OS_EXEC_SHELL_SPAWN, NULL, &xr_native_os_exec_shell_spawn, NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT}']
 
 
-def render_os_exec_pipe_close(declarations):
-    candidates = [r for r in declarations if r.module == 'os' and r.name == '__execPipeClose']
-    if len(candidates) != 1:
-        raise ValueError('Shell capture cleanup requires its sole governed declaration')
-    row = candidates[0]
-    if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
-            row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct, row.aot_kind,
-            row.link_object, row.vm_binding, row.vm_ifdef, row.define, row.ret,
-            row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
-            '(readToken: i64, writeToken: i64): bool', '2', 'ii', 'internal', '', '', 'fresh', 'system', '', '', False, '',
-            '', 'normal', '', '', 'value', False, None, (), ''):
-        raise ValueError('Shell capture cleanup differs from its complete source contract')
-    return [
-        'static const XrNativeParameter xr_native_os_exec_pipe_close_parameters[] = {',
-        '    {"readToken", "i64", XR_NATIVE_TERM_I64, false, false, false},',
-        '    {"writeToken", "i64", XR_NATIVE_TERM_I64, false, false, false},',
-        '};',
-        'static const XrNativeMemberDeclaration xr_native_os_exec_pipe_close = {',
-        '    1, "__execPipeClose", "(readToken: i64, writeToken: i64): bool", "bool", 0, 0, XR_NATIVE_RECEIVER_READ,',
-        '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-        '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_os_exec_pipe_close_parameters, 2, XR_NATIVE_TERM_BOOL,',
-        '};',
-    ], ['    {XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE, NULL, &xr_native_os_exec_pipe_close, NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT}']
+def render_os_exec_pipe_resources(declarations):
+    lines, rows = [], []
+    contracts = (
+        ('__execPipeClose', 'pipe_close', ('readToken', 'writeToken'), 'bool', 'BOOL'),
+        ('__execPipeCloseWrite', 'pipe_close_write', ('writeToken',), 'bool', 'BOOL'),
+        ('__execPipeOpen', 'pipe_open', (), '(i64, i64)?', 'NULLABLE_I64_PAIR'),
+    )
+    for name, operation, parameters, result, term in contracts:
+        symbol = 'xr_native_os_exec_' + operation
+        identity = 'OS_EXEC_' + operation.upper()
+        signature = '(' + ', '.join(parameter + ': i64' for parameter in parameters) + '): ' + result
+        count = len(parameters)
+        candidates = [r for r in declarations if r.module == 'os' and r.name == name]
+        if len(candidates) != 1:
+            raise ValueError('Shell capture cleanup requires its sole governed declaration: ' + name)
+        row = candidates[0]
+        if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
+                row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct, row.aot_kind,
+                row.link_object, row.vm_binding, row.vm_ifdef, row.define, row.ret,
+                row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
+                signature, str(count), 'i' * count, 'internal', '', '', 'fresh', 'system', '', '', False, '',
+                '', 'normal', '', '', 'value', False, None, (), ''):
+            raise ValueError('Shell capture cleanup differs from its complete source contract: ' + name)
+        operands = 'NULL'
+        if parameters:
+            operands = symbol + '_parameters'
+            lines += [f'static const XrNativeParameter {operands}[] = {{']
+            lines += [f'    {{"{parameter}", "i64", XR_NATIVE_TERM_I64, false, false, false}},' for parameter in parameters]
+            lines += ['};']
+        lines += [
+            f'static const XrNativeMemberDeclaration {symbol} = {{',
+            f'    1, "{name}", "{signature}", "{result}", 0, 0, XR_NATIVE_RECEIVER_READ,',
+            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
+            f'    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, {operands}, {count}, XR_NATIVE_TERM_{term},',
+            '};',
+        ]
+        rows += [f'    {{XR_NATIVE_CALLABLE_{identity}, NULL, &{symbol}, NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT}}']
+    return lines, rows
 
 
 def path_host_fact_declarations(declarations):
@@ -1811,6 +1899,7 @@ def render_internal_storage_table(root):
         '__NetListenerStorage': ('net', 'XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE'),
         '__TlsContextStorage': ('net', 'XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE'),
         '__FileStorage': ('io', 'XR_NATIVE_DECLARATION_FILE_STORAGE'),
+        '__ProtectedSlotStorage': ('sync', 'XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE'),
     }
     if set(entries) != set(expected):
         raise ValueError('Internal storage table differs from its governed class set')
@@ -1867,17 +1956,26 @@ def render_net_storage_identities(root):
     return lines
 
 
-def render_file_storage_identity(root):
+def render_host_storage_identities(root):
     from stdlibgen import parse_native_classes
-    entries = [row for row in parse_native_classes(root) if row.host_storage]
-    if [(row.module, row.name) for row in entries] != [('io', '__FileStorage')]:
-        raise ValueError('File storage requires its governed, fieldless host declaration')
+    governed = {
+        ('io', '__FileStorage'): 'file_storage',
+        ('sync', '__ProtectedSlotStorage'): 'protected_slot_storage',
+    }
+    entries = {(row.module, row.name) for row in parse_native_classes(root) if row.host_storage}
+    if entries != governed.keys():
+        raise ValueError('Host storage requires its governed, fieldless declaration')
     digest = hashlib.sha256((root / 'stdlib/defs/core.def').read_text(encoding='utf-8').encode('utf-8')).digest()
     fingerprint = '{{' + ','.join(str(byte) for byte in digest) + '}}'
-    return ['static const XrNativeTypeDeclaration xr_native_file_storage = {',
-            '    XR_NATIVE_DECLARATION_FILE_STORAGE, XR_NATIVE_DECLARATION_STORAGE, "__FileStorage", NULL, 0,',
-            '    "stdlib/defs/core.def", "xray.native-type.v1/io/__FileStorage", ' + fingerprint + ', 0, 0, NULL, 0',
-            '};']
+    lines = []
+    for (module, name), symbol in governed.items():
+        lines.extend([
+            f'static const XrNativeTypeDeclaration xr_native_{symbol} = {{',
+            f'    XR_NATIVE_DECLARATION_{symbol.upper()}, XR_NATIVE_DECLARATION_STORAGE, "{name}", NULL, 0,',
+            f'    "stdlib/defs/core.def", "xray.native-type.v1/{module}/{name}", {fingerprint}, 0, 0, NULL, 0',
+            '};',
+        ])
+    return lines
 
 
 def render_io_callables(declarations):
@@ -1894,7 +1992,7 @@ def render_io_callables(declarations):
         ('__readlink', '(path: Path): string?', 'p', 'io_readlink', 'xrt_io_readlink', 'IO_READLINK'),
         ('__realpath', '(path: Path): string?', 'p', 'io_realpath', 'xrt_io_realpath', 'IO_REALPATH'),
         ('__makeTempDir', '(root: string): Path?', 's', 'io_make_temp_dir', 'xrt_io_make_temp_dir', 'IO_MAKE_TEMP_DIR'),
-        ('__makeTempFile', '(root: string): string?', 's', 'io_make_temp_file', 'xrt_io_make_temp_file', 'IO_MAKE_TEMP_FILE'),
+        ('__makeTempFile', '(root: string): Path?', 's', 'io_make_temp_file', 'xrt_io_make_temp_file', 'IO_MAKE_TEMP_FILE'),
         ('__dirOpen', '(path: Path): i64', 'p', 'io_dirOpen', 'xrt_io_dir_open', 'IO_DIR_OPEN'),
         ('__dirNext', '(handle: i64): string?', 'i', 'io_dirNext', 'xrt_io_dir_next', 'IO_DIR_NEXT'),
         ('__dirClose', '(handle: i64): bool', 'i', 'io_dirClose', 'xrt_io_dir_close', 'IO_DIR_CLOSE'),
@@ -1916,7 +2014,7 @@ def render_io_callables(declarations):
             raise ValueError('Filesystem callable differs from its complete source contract: ' + name)
         symbol = 'xr_native_' + identity.lower()
         result, term = ('__FileStat?', 'NULLABLE_FILE_STAT') if stat else ('bool', 'BOOL')
-        if identity == 'IO_MAKE_TEMP_DIR':
+        if identity in ('IO_MAKE_TEMP_DIR', 'IO_MAKE_TEMP_FILE'):
             result, term = 'Path?', 'NULLABLE_PATH'
         elif text_result:
             result, term = 'string?', 'NULLABLE_STRING'
@@ -2331,7 +2429,7 @@ def render_unicode_callable(root, decoder, lossy, declarations):
     path_host_lines, path_host_rows = render_path_host_facts(declarations)
     buffer_lines += path_host_lines
     buffer_rows += path_host_rows
-    exec_lines, exec_rows = render_os_exec_pipe_close(declarations)
+    exec_lines, exec_rows = render_os_exec_pipe_resources(declarations)
     buffer_lines += exec_lines
     buffer_rows += exec_rows
     shell_lines, shell_rows = render_os_exec_shell_spawn(declarations)
@@ -2382,7 +2480,7 @@ def render(root):
     lines += array_lines + string_lines + integer_lines + scalar_lines + render_atomic_identities(root) + render_task_identity(root) + render_thread_identity(root) + render_channel_identity(root) + render_channel_result_identities(root) + render_iterator_identity(root) + render_type(root, 'map')[0] + render_type(root, 'set')[0]
     lines += render_file_stat_identity(root, stat_fields)
     lines += render_net_storage_identities(root)
-    lines += render_file_storage_identity(root)
+    lines += render_host_storage_identities(root)
     lines += render_internal_storage_table(root)
     lines += render_intrinsics(root)
     _, _, string_members = render_type(root, 'string')
