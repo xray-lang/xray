@@ -257,8 +257,12 @@ static void c_frame_entry_helpers(LirC *c) {
         c_text(c, "XRL_FRAME_OUTLINE XrtManagedRoot *xrl_enter_payload(const XrtManagedFrameSpec *spec, "
             "XrtManagedFrame **frame, void **payload, uint32_t source) {\n"
             "    XrtManagedRoot *root = xrt_native_managed_root(source);\n"
+            "    if (!root) xrt_exec_leave(xrt_exec_current());\n"
             "    XrtManagedStatus status = xrt_managed_frame_enter_payload(root, spec, frame, payload);\n"
-            "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);\n"
+            "    if (status != XRT_MANAGED_OK) {\n"
+            "        (void)xrt_fail_managed(xrt_exec_current(), status, source);\n"
+            "        xrt_exec_leave(xrt_exec_current());\n"
+            "    }\n"
             "    return root;\n}\n");
     /* Keep the conditional itself out of large host control-flow graphs when
      * no caller-local adoption or binding preparation is needed. */
@@ -270,8 +274,12 @@ static void c_frame_entry_helpers(LirC *c) {
         c_text(c, "XRL_FRAME_OUTLINE XrtManagedRoot *xrl_enter_locations(const XrtManagedFrameSpec *spec, "
             "XrtManagedFrameLocations *locations, uint32_t source) {\n"
             "    XrtManagedRoot *root = xrt_native_managed_root(source);\n"
+            "    if (!root) xrt_exec_leave(xrt_exec_current());\n"
             "    XrtManagedStatus status = xrt_managed_frame_enter_locations(root, spec, locations);\n"
-            "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);\n"
+            "    if (status != XRT_MANAGED_OK) {\n"
+            "        (void)xrt_fail_managed(xrt_exec_current(), status, source);\n"
+            "        xrt_exec_leave(xrt_exec_current());\n"
+            "    }\n"
             "    return root;\n}\n");
     c_text(c, "#undef XRL_FRAME_OUTLINE\n");
 }

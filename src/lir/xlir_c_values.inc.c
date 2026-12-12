@@ -369,9 +369,12 @@ static void c_values_ensure(LirC *c, uint32_t source) {
     if (c->array_frame_block && c->array_frame_block == c->block) return;
     bool waiting = c->instruction && c_values_unadopted(c, c->instruction - 1, false);
     bool string_binding = (c->seen[c->function.id - 1] & LIR_C_FUNCTION_STRING_BINDING) != 0;
-    /* Keep the ready check inline for ordinary loops. Large generated
-     * decoders can otherwise add thousands of cold branches to one C body. */
-    if (c->view.block_count >= 256 && !waiting && !c->binding_forwarding && !string_binding) {
+    /* A shared cold entry can leave directly only when there are no
+     * unadopted owners, step returns or caller-local failure labels.
+     * Keep the two-stage String binding setup together in its own guard. */
+    bool outline = !waiting && !string_binding && !c->leave_edge &&
+        (!c_task_step(c, c->function.id) || c_compact_task(c, c->function.id));
+    if (c->view.block_count >= 256 && outline && !c->binding_forwarding) {
         c->frame_require_payload_helper = true;
         c_format(c, "    xrl_require_payload(&xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload, ", c->function.id);
         c_owned_source(c, source);
@@ -379,20 +382,32 @@ static void c_values_ensure(LirC *c, uint32_t source) {
         return;
     }
     c_text(c, "    if (!xrl_frame) {\n");
-    c_text(c, "        xrl_root = xrt_native_managed_root(");
-    c_owned_source(c, source);
-    c_text(c, ");\n");
-    /* A Root that cannot be prepared has already recorded its failure. */
-    if (c->binding_forwarding)
-        c_format(c, "        XrtManagedStatus status = xrl_root ? xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame_locations) : XRT_MANAGED_OK;\n", c->function.id);
-    else c_format(c, "        XrtManagedStatus status = xrl_root ? xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload) : XRT_MANAGED_OK;\n", c->function.id);
-    c_text(c, "        if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, ");
-    c_owned_source(c, source);
-    c_text(c, ");\n        if (!xrl_root || status != XRT_MANAGED_OK) {");
-    if (waiting) c_values_unadopted(c, c->instruction - 1, true);
-    c_text(c, "\n");
-    c_leave_pending(c, "            ");
-    c_text(c, "        }\n");
+    if (outline) {
+        if (c->binding_forwarding) {
+            c->frame_locations_helper = true;
+            c_format(c, "        xrl_root = xrl_enter_locations(&xrl_frame_%" PRIu32 ", &xrl_frame_locations, ", c->function.id);
+        } else {
+            c->frame_payload_helper = true;
+            c_format(c, "        xrl_root = xrl_enter_payload(&xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload, ", c->function.id);
+        }
+        c_owned_source(c, source);
+        c_text(c, ");\n");
+    } else {
+        c_text(c, "        xrl_root = xrt_native_managed_root(");
+        c_owned_source(c, source);
+        c_text(c, ");\n");
+        /* A Root that cannot be prepared has already recorded its failure. */
+        if (c->binding_forwarding)
+            c_format(c, "        XrtManagedStatus status = xrl_root ? xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame_locations) : XRT_MANAGED_OK;\n", c->function.id);
+        else c_format(c, "        XrtManagedStatus status = xrl_root ? xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload) : XRT_MANAGED_OK;\n", c->function.id);
+        c_text(c, "        if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, ");
+        c_owned_source(c, source);
+        c_text(c, ");\n        if (!xrl_root || status != XRT_MANAGED_OK) {");
+        if (waiting) c_values_unadopted(c, c->instruction - 1, true);
+        c_text(c, "\n");
+        c_leave_pending(c, "            ");
+        c_text(c, "        }\n");
+    }
     if (c->binding_forwarding)
         c_text(c, "        xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n");
     /* Preparing string bindings can fail; it waits until no formal is held
