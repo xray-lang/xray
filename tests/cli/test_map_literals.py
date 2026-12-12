@@ -117,6 +117,44 @@ def dynamic_keys(binary: str, root: Path) -> None:
             assert not result.stdout, result
 
 
+def class_array_types(binary: str, root: Path) -> None:
+    source = '''interface Measure { read() -> i64 }
+class One implements Measure { init() {} read() -> i64 { return 1 } }
+class Two implements Measure { init() {} read() -> i64 { return 2 } }
+class Three { init() {} read() -> i64 { return 3 } }
+var values = [One(), Two(), One(), Three()]
+'''
+    path = root / 'class-array.xr'
+    native = root / ('class-array.exe' if os.name == 'nt' else 'class-array')
+    path.write_text(source, encoding='utf-8')
+    # A matching method on the third class supplies no explicit conformance.
+    # Preserve the first distinct pair and the positions of both expressions.
+    for args in (['check'], ['run'], ['build', '-o', str(native)]):
+        result = command([binary, args[0], str(path), *args[1:]], False)
+        lines = result.stderr.decode('utf-8').splitlines()
+        assert result.returncode == 1 and not result.stdout and len(lines) == 4, result
+        assert lines[0].endswith(':5:22: error: E0326: Array literal elements have different types: One and Two'), lines
+        assert lines[1].endswith(':5:15: note: the first element is One; without a declared Array type, every element must be One'), lines
+        assert lines[2].endswith(':5:14: note: for a fixed number of elements, use a tuple: (One(), Two(), One(), Three())'), lines
+        assert lines[3].endswith(':5:5: note: to keep both types in one Array, declare Array<One | Two | Three>'), lines
+    path.write_text(source.replace('var values =', 'var values: Array<One | Two | Three> ='), encoding='utf-8')
+    command([binary, 'check', str(path)])
+    path.write_text(source.replace('Three()]', 'Three(0)]'), encoding='utf-8')
+    result = command([binary, 'check', str(path)], False)
+    assert result.stderr.rstrip().endswith(b':5:36: error: too many call arguments'), result
+    # A complete class context still selects the ordinary virtual method.
+    path.write_text('''interface Measure { read() -> i64 }
+class Base implements Measure { init() {} read() -> i64 { return 1 } }
+class Child extends Base implements Measure { init() { super() } override read() -> i64 { return 2 } }
+var values=[Child(),Base()]
+for(v in values) { print(v.read()) }
+''', encoding='utf-8')
+    vm = command([binary, 'run', str(path)])
+    command([binary, 'build', str(path), '-o', str(native)])
+    actual = command([str(native)])
+    assert vm.stdout == actual.stdout == b'2\n1\n' and vm.stderr == actual.stderr == b'', (vm, actual)
+
+
 def collection_types(binary: str, root: Path) -> None:
     cases = [
         ('var user={"name":"A","age":30}\n', 'Map literal values have different types: string and i64',
@@ -364,6 +402,7 @@ def main() -> None:
         products(binary, root)
         dynamic_keys(binary, root)
         collection_types(binary, root)
+        class_array_types(binary, root)
         bare_keys(binary, root)
         adoptable_repairs(binary, root)
         constructor_visibility(binary, root)

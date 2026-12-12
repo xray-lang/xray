@@ -173,6 +173,9 @@ static bool source_array_class_context(SourceContext *ctx,ArrayLiteralNode *lite
         if(!i)common=type.type;
         else {
             XrXirStatus status=xir_compile_class_common_base(&ctx->types,common,type.type,&common,ctx->request);
+            /* A failed ancestry join supplies no context. Check every child
+             * before diagnosing the complete set of actual element types. */
+            if(status==XR_XIR_BAD_TYPE)return true;
             if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"Array class elements require one complete common ancestor");
         }
     }
@@ -262,8 +265,17 @@ static bool source_array_literal(SourceContext *ctx, AstNode *node, SourceExpect
         .entries=entries,.count=(uint32_t)literal->count};
     XrHirCollection checked={0};XrHirCollectionError error={0};
     XrXirStatus status=xr_hir_collection_check(&ctx->compile,&ctx->types,&input,ctx->request,&checked,&error);
-    if(status==XR_XIR_BAD_TYPE && (!expected.present || expected.inferred) && error.kind==XR_HIR_COLLECTION_VALUE_TYPE)
+    if(status==XR_XIR_BAD_TYPE && (!expected.present || expected.inferred) && error.kind==XR_HIR_COLLECTION_VALUE_TYPE) {
+        if(!expected.present && xr_xir_type_is_class(&ctx->types,error.expected) &&
+            xr_xir_type_is_class(&ctx->types,error.actual)) {
+            uint32_t shared=0;
+            status=xr_hir_array_shared_interface(&ctx->compile,&ctx->types,&ctx->implementations,&input,ctx->request,&shared);
+            if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"Array interface witness lookup failed");
+            if(shared)return source_fail(ctx,literal->elements[error.second],XR_XIR_UNSUPPORTED,
+                "Array class elements require one complete common ancestor");
+        }
         return source_collection_type_failure(ctx,node,&input,error);
+    }
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"Array literal elements require one exact type");
     element.type=checked.value;
     XrXirType array = XR_XIR_UNIT;

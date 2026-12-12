@@ -9,6 +9,7 @@
 #include "xhir_collection.h"
 #include "../xir/xxir_types.h"
 #include "../xir/xxir_nominal.h"
+#include "../xir/xxir_implementation.h"
 #include "../xir/xxir_key.h"
 #include "../xir/xxir_constant_key.h"
 #include "../xir/xxir_compile_memory.h"
@@ -17,6 +18,60 @@
 #include <string.h>
 static XrXirStatus collection_poll(XrCompileRequestControl *control) {
     return control?xir_compile_resource_status(xr_compile_request_control_poll(control)):XR_XIR_OK;
+}
+/* Verified implementations are unique per nominal and interface application.
+ * Count declarations, not occurrences: repeated values cannot compensate for
+ * a missing witness, and a third class may disambiguate the first pair. */
+XR_FUNC XrXirStatus xr_hir_array_shared_interface(const XrXirCompileContext *compile,const XrXirTypes *types,
+    const struct XrXirImplementationTable *implementations,const XrHirCollectionInput *input,
+    XrCompileRequestControl *control,uint32_t *output) {
+    if(!xir_compile_context_valid(compile) || !types || (types->count && !types->nodes) ||
+        !input || input->kind!=XR_HIR_COLLECTION_ARRAY || input->has_expected ||
+        input->count<2 || !input->entries || !implementations || !output)return XR_XIR_BAD_STRUCTURE;
+    if(input->count>compile->limits.parameters)return XR_XIR_BUDGET;
+    XrXirStatus status=collection_poll(control);
+    if(status!=XR_XIR_OK)return status;
+    if(!implementations->count){*output=0;return XR_XIR_OK;}
+    if(!implementations->records || !types->nominals || !types->nominals->count ||
+        !types->interfaces || !types->interfaces->count || !types->interfaces->declarations)
+        return XR_XIR_BAD_STRUCTURE;
+    uint32_t distinct=0,shared=0;
+    bool *seen=xir_compile_calloc(compile,types->nominals->count,sizeof(*seen),&status);
+    uint32_t *counts=xir_compile_calloc(compile,types->interfaces->count,sizeof(*counts),&status);
+    if(!seen || !counts)goto done;
+    for(uint32_t i=0;i<input->count;++i) {
+        status=collection_poll(control);
+        if(status!=XR_XIR_OK)goto done;
+        XrXirType type=input->entries[i].value;
+        if(input->entries[i].spread || !xr_xir_type_is_class(types,type))goto done;
+        const XrXirTypeNode *node=xr_xir_type_node(types,type);
+        if(node->nominal.argument_count)goto done;
+        uint32_t owner=node->nominal.declaration;
+        if(!seen[owner]){seen[owner]=true;++distinct;}
+    }
+    if(distinct<2)goto done;
+    for(uint32_t i=0;i<implementations->count;++i) {
+        status=collection_poll(control);
+        if(status!=XR_XIR_OK)goto done;
+        const XrXirImplementation *record=&implementations->records[i];
+        uint32_t id=record->interface.declaration;
+        if(record->nominal_declaration>=types->nominals->count || id>=types->interfaces->count) {
+            status=XR_XIR_BAD_STRUCTURE;
+            goto done;
+        }
+        if(!seen[record->nominal_declaration] || record->interface.argument_count ||
+            types->interfaces->declarations[id].parameter_count)continue;
+        if(++counts[id]==distinct) {
+            if(shared){shared=0;break;}
+            shared=id+1;
+        }
+    }
+done:
+    xr_compile_resources_free(counts);
+    xr_compile_resources_free(seen);
+    if(status==XR_XIR_OK)status=collection_poll(control);
+    if(status==XR_XIR_OK)*output=shared;
+    return status;
 }
 static XrXirStatus collection_error(XrHirCollectionError *out,XrHirCollectionErrorKind kind,
     XrXirType expected,XrXirType actual,uint32_t first,uint32_t second) {
