@@ -4,6 +4,22 @@
     "stdout": "\na\n\n\nb\n\n",
     "stderr": ""
   },
+  "function_display": {
+    "exit": 0,
+    "stdout": "made 40\nmade 1\nmade 2\nvalues <fn> <fn> end\nmade 3\nmade 4\ntemplate=<fn> text=<fn>\n<fn>\n<fn> <fn> 42\n43\n",
+    "stderr": ""
+  },
+  "function_display_failure": {
+    "exit": 1,
+    "stdout": "made 1\nmade 2\n",
+    "stderr": "[Uncaught Panic] E0445: function producer failed\n    at {raw_source}:3:5\n"
+  },
+  "function_display_c_abi": {
+    "source_error": ":4:5: error: value has no admitted builtin display"
+  },
+  "function_display_cast": {
+    "source_error": ":2:0: error: value has no admitted string conversion"
+  },
   "unit": {
     "exit": 0,
     "stdout": "1\n2\nbefore () between () after\n3\n4\n() () () null ()\n5\n6\npieces=()()() fold=() ()42()\n",

@@ -12,6 +12,7 @@
 #include "xxir_source.h"
 #include "xxir_json_codec_selection.h"
 #include "xxir_display.h"
+#include "xxir_format.h"
 #include "xxir_stringable_internal.h"
 #include "../hir/xhir_items.h"
 #include "../hir/xhir_body.h"
@@ -2613,11 +2614,34 @@ static bool source_cast_emit(SourceContext *ctx,AstNode *node,const XrHirCastTar
     }
     return source_recipe_record(ctx,xr_hir_cast_instruction(&typed,input.id),value);
 }
+/* A type alone does not establish evaluation. Require the current body's
+ * actual parameter or recorded producer before rendering a function. */
+static bool source_evaluated_function(const SourceContext *ctx,SourceValue input) {
+    if (!ctx->functions || !ctx->bodies || ctx->function>=ctx->function_count || input.id==UINT32_MAX) return false;
+    const XrXirFunction *function=&ctx->functions[ctx->function];
+    const SourceFunction *body=&ctx->bodies[ctx->function];
+    if (body->region_sealed) return false;
+    if (input.id<function->parameter_count)
+        return function->parameters && function->parameters[input.id]==input.type;
+    uint32_t index=input.id-function->parameter_count;
+    if (!body->recipes || index>=body->count) return false;
+    const SourceInstructionRecipe *producer=&body->recipes[index];
+    return producer->owner==ctx->function && producer->value==input.id &&
+        producer->instruction.type==input.type && producer->instruction.op>XR_XIR_INVALID &&
+        producer->instruction.op<XR_XIR_OP_COUNT;
+}
 static bool source_scalar_text(SourceContext *ctx,AstNode *node,SourceValue input,XrHirCastRole role,SourceValue *value) {
     if (xr_xir_type_is_class(&ctx->types,input.type) && source_range_is(ctx,input.type))
         return source_range_query(ctx,node,input,"toString",NULL,XR_XIR_STRING,value);
     if (xr_xir_type_is_enum(&ctx->types, input.type))
         return source_enum_text(ctx, node, input, SOURCE_ENUM_DISPLAY, value);
+    if ((role==XR_HIR_CAST_TEXT || role==XR_HIR_CAST_INTERPOLATION) &&
+        xr_xir_type_is_callable(&ctx->types,input.type) && !xr_xir_type_is_c_callable(&ctx->types,input.type)) {
+        if (!source_evaluated_function(ctx,input))
+            return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"function display requires an evaluated function value");
+        XrXirLiteral text=xr_xir_function_display();
+        return source_string_literal(ctx,node,text.bytes,text.length,value);
+    }
     if (input.type!=XR_XIR_UNIT && input.type!=XR_XIR_STRING && input.type!=XR_XIR_BOOL && input.type!=XR_XIR_RUNE &&
         !xr_xir_type_is_number(input.type)) {
         XrXirStatus status=xir_display_type(&ctx->compile,&ctx->types,input.type,ctx->request);
