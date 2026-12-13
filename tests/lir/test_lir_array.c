@@ -838,6 +838,47 @@ static void slice_c_reader_has_no_owners(const char *text) {
     const char *frame = strstr(reader, "xrl_frame"), *retain = strstr(reader, "xrt_managed_retain(");
     CHECK((!frame || frame > end) && (!retain || retain > end));
 }
+/* The local loop snapshots all incoming values before touching a destination.
+ * In particular the backedge must swap two integers and move one owner. */
+static void local_edge_structure(const char *text, XrLirModule *module, XrLirFunction function) {
+    const XrLirFunctionData *body = &module->functions[function.id-1];
+    CHECK(!strstr(text,"XrlScalars_") && !strstr(text,"xrl_phi_") && !strstr(text,"xrl_edge_"));
+    char marker[128];
+    snprintf(marker,sizeof(marker),"xrl_frame_%" PRIu32 " =",function.id);
+    CHECK(!strstr(text,marker));
+    const char *cursor = strstr(text,"bb1: ;\n");
+    CHECK(cursor);
+    for (unsigned e = 0; e < 3; ++e) {
+        const XrLirBlockData *block = &body->blocks[e ? 1 : 0];
+        const XrLirEdgeView *edge = &block->instructions[block->instruction_count-1].view.edges[e == 2];
+        XrLirBlockView target;
+        OK(xr_lir_block_view(module,(XrLirBlock){module,function.id,edge->target},&target));
+        snprintf(marker,sizeof(marker),"    goto bb%" PRIu32 ";\n",edge->target);
+        const char *jump = strstr(cursor,marker);
+        const char *take = strstr(cursor," = xrt_managed_home_take(&xrl_owner");
+        const char *snapshot = strstr(cursor,"XrtManagedHeader *xrl_old0 = xrl_owner");
+        const char *retire = strstr(cursor,"if (xrl_old0) xrt_managed_drop(xrl_old0);");
+        CHECK(jump && take && snapshot && retire && take < snapshot && snapshot < retire && retire < jump);
+        snprintf(marker,sizeof(marker)," = v%" PRIu32 ";\n",body->value_count+2);
+        const char *owner = strstr(snapshot,marker);
+        CHECK(owner && owner < retire);
+        /* At the exit the single-predecessor integer parameters may alias
+         * their incoming values. The two loop edges have to copy them. */
+        if (e < 2) {
+            for (uint32_t a = 1; a < edge->argument_count; ++a) {
+                snprintf(marker,sizeof(marker)," v%" PRIu32 " = v%" PRIu32 ";\n",
+                    body->value_count+2+a,edge->arguments[a]);
+                const char *copy = strstr(take,marker);
+                CHECK(copy && copy < snapshot);
+                snprintf(marker,sizeof(marker)," v%" PRIu32 " = v%" PRIu32 ";\n",
+                    target.parameters[a],body->value_count+2+a);
+                const char *store = strstr(cursor,marker);
+                CHECK(store && owner < store && store < retire);
+            }
+        }
+        cursor = strchr(jump,'\n')+1;
+    }
+}
 static void scalar_edge_structure(const char *text,XrLirModule *module,XrLirFunction function,bool mixed) {
     const char *cursor=strstr(text,"bb1: ;\n"); CHECK(cursor);
     CHECK((strstr(text,"XrlScalars_") != NULL)==mixed);
@@ -1129,8 +1170,10 @@ static void array_c_output(const char *name, const char *path) {
         while ((at=strstr(at,"xrt_array_slice_clear("))!=NULL) {++clear;++at;}
         CHECK(clear==((strstr(name,"-loop-") || strstr(name,"-bind-") || strstr(name,"-call-"))?2u:1u));
     }
-    if (!strncmp(name,"scalar-edge-",12))
-        scalar_edge_structure(output.bytes,m,root,strcmp(name,"scalar-edge-swap")!=0);
+    if (!strcmp(name,"scalar-edge-swap") || !strcmp(name,"scalar-edge-mixed"))
+        local_edge_structure(output.bytes,m,root);
+    else if (!strncmp(name,"scalar-edge-",12))
+        scalar_edge_structure(output.bytes,m,root,strcmp(name,"scalar-edge-swap-bound")!=0);
     if (path) {
         FILE *file = fopen(path, "wb");
         CHECK(file && fwrite(output.bytes, 1, output.length, file) == output.length && !fclose(file));
@@ -1276,6 +1319,8 @@ int main(int argc, char **argv) {
         "map-formal-state","map-formal-construct","map-formal-initialize"};
     for (size_t n=0;n<sizeof(map_formals)/sizeof(*map_formals);++n) array_c_output(map_formals[n],NULL);
     array_c_output("scalar-edge-swap",NULL);
+    array_c_output("scalar-edge-swap-bound",NULL);
+    array_c_output("scalar-edge-mixed-bound",NULL);
     array_c_output("scalar-edge-mixed",NULL);
     array_c_output("scalar-edge-pod",NULL);
     slice_cleanup_proofs();
@@ -1336,9 +1381,9 @@ int main(int argc, char **argv) {
         "state-uninitialized-read","state-uninitialized-write","state-uninitialized-ref-write","repeat-i64","repeat-string",
         "repeat-empty-i64","repeat-empty-string","repeat-negative-i64","repeat-negative-string",
         "u8","u64","phi-u8","phi-u64","state-u8","state-u64","return-u8","return-u64",
-        "unsigned-spills-u8","unsigned-spills-u64","scalar-edge-swap"};
+        "unsigned-spills-u8","unsigned-spills-u64","scalar-edge-swap","scalar-edge-swap-bound"};
     const int64_t expected[]={1202,511,1500,1202,511,9,13,7,44850,1500,1202,511,0,0,0,19,10,0,0,0,0,
-        264,8,262,6,264,8,258,2,33586,-45150,2011};
+        264,8,262,6,264,8,258,2,33586,-45150,2011,2011};
     for(size_t c=0;c<sizeof(cases)/sizeof(*cases);++c)array_vm_fixture(cases[c],expected[c]);
     puts("Closed Array shapes, dynamic constructors and receiving owners passed");
     return 0;

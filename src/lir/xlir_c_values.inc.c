@@ -570,7 +570,7 @@ static bool c_local_owner_slots(LirC *c) {
             case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_ARRAY_HELD_LEN:
             case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_LEN:
             case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_HELD_DROP: case XR_LIR_ARRAY_HELD_GET:
-            case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH:
+            case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_RETAIN:
             case XR_LIR_STRING_DROP: case XR_LIR_STRING_HELD_DROP: case XR_LIR_MAP_DROP: case XR_LIR_PRINT:
                 break;
             case XR_LIR_CALL_INTRINSIC: {
