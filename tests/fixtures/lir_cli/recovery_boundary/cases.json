@@ -1,4 +1,14 @@
 {
+  "aggregate_owner": {
+    "exit": 0,
+    "stdout": "a-2 2 b-2 6 a-3 3 b-3\ncaught 420\na-3 3 b-3 4 a-4 4 b-4\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_fail_arithmetic(": 1,
+      "XrtManagedHeader *xrl_move_": 0,
+      "static XrtManagedStatus xrl_edge_": 0
+    }
+  },
   "map_owner": {
     "exit": 0,
     "stdout": "caught 420\n6 false true\ntrue\ncaught 420\n4 true false\ntrue\n",

@@ -44,8 +44,8 @@ typedef struct XrLirValueHome {
     /* A scalar Array read from this one-based immutable module slot. The
      * result only feeds synchronous reads and never acquires an owner home. */
     uint32_t module_array_slot;
-    /* Verified single-owner MOVE chain. Every member uses the physical
-     * owner of this one-based producer. The selected edges do not move it. */
+    /* Verified MOVE chain. Disjoint members use the same complete layout
+     * as this one-based producer. The selected edges do not move it. */
     uint32_t stationary_owner;
     /* A member of the landing formal's chain. Its owner is the caller's
      * result landing, so it has no slot in this Frame;

@@ -656,26 +656,25 @@ static bool lir_home_chain_disjoint(LirHomeCompiler *c, const XrLirFunctionData 
     return true;
 }
 
-/* An i64 channel endpoint has identity, but a MOVE chain never duplicates
- * or replaces it: every member is the same endpoint reference, released by
- * the same instructions as before. Sharing one slot changes only where
- * failure drain finds it, which follows the producer like any frame slot. */
-static bool lir_home_container_chain_type(const XrLirModule *module, XrLirType type, XrLirType element) {
-    if (type == XR_LIR_ARRAY) return xr_lir_identity_free_owner(type, element) ||
-        xr_lir_invoke_array_owner_element(module, element);
-    return xr_lir_map_value_type(module, type) != XR_LIR_TYPE_INVALID;
-}
-
-/* A Nullable of a single Header moves its tag with that Header. Sharing
- * the whole home preserves the tag even on the empty arm. */
-static bool lir_home_chain_type(const XrLirModule *module, const XrLirValueData *value) {
-    if (value->type == XR_LIR_STRING || xr_lir_channel_endpoint(value->type) ||
-        lir_home_container_chain_type(module, value->type, value->array_element)) return true;
+/* A MOVE carries a whole value including its non-owner bytes. Fixed
+ * aggregates can share their exact layout as a unit. Dynamic sums,
+ * workspace loans and borrowed results have a different transport. */
+static bool lir_home_chain_type(const LirHomeBuilder *builder, const XrLirValueData *value) {
+    const XrLirModule *module = builder->compiler.input;
+    XrLirType type = value->type;
+    if (xr_lir_identity_free_owner(type, value->array_element) || xr_lir_channel_endpoint(type) ||
+        xr_lir_map_value_type(module, type)) return true;
+    if (type == XR_LIR_ARRAY) return xr_lir_invoke_array_owner_element(module, value->array_element);
     XrLirTypeView shape;
-    if (value->type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, value->type, &shape) != XR_LIR_OK ||
-        shape.kind != XR_LIR_TYPE_NULLABLE) return false;
-    return shape.element == XR_LIR_STRING || lir_home_container_chain_type(module, shape.element,
-        shape.element == XR_LIR_ARRAY ? xr_lir_nullable_array_element(module, value->type) : XR_LIR_TYPE_INVALID);
+    if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, type, &shape) != XR_LIR_OK ||
+        (shape.kind != XR_LIR_TYPE_NULLABLE && shape.kind != XR_LIR_TYPE_RECORD &&
+            shape.kind != XR_LIR_TYPE_TUPLE && shape.kind != XR_LIR_TYPE_CLASS)) return false;
+    const XrtValuePlan *plan = NULL;
+    XrtValuePlanSpec spec;
+    uint32_t ordinal;
+    return xr_lir_value_layouts_lookup(builder->layouts, (XrLirValueLayoutKey){type, 0, 0}, &plan, &ordinal) ==
+        XR_LIR_VALUE_LAYOUT_OK && xrt_value_plan_view(plan, &spec) == XRT_MANAGED_OK &&
+        spec.owned_count && !spec.dynamic_owners;
 }
 
 /* A String chain starts at an instruction that creates its own owner. String
@@ -717,13 +716,11 @@ static bool lir_home_endpoint_chain_start(const XrLirFunctionData *f, uint32_t i
 static bool lir_home_container_chain_start(const XrLirModule *module, const XrLirFunctionData *f, uint32_t id) {
     const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
     if (!definition) return false;
-    /* A direct call lands its owned result in this value's own home, so the
-     * result starts a chain there; a callee running a landing formal reaches
-     * the same home with its argument's owner. */
     /* Only complete owning results start chains. A SUM_GET borrow,
      * binding or caller parameter never supplies a home of its own. */
     switch (definition->op) {
     case XR_LIR_CALL: case XR_LIR_VALUE_RETAIN: case XR_LIR_RECORD_FIELD:
+    case XR_LIR_RECORD_NEW: case XR_LIR_ARRAY_REF_READ: case XR_LIR_MAP_REF_READ:
     case XR_LIR_CLASS_FIELD: case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
     case XR_LIR_NULLABLE_UNWRAP:
         return !xr_lir_channel_endpoint(definition->type);
@@ -756,10 +753,9 @@ static bool lir_home_container_chain_start(const XrLirModule *module, const XrLi
  * per block. A certified binding round trip continues that same owner, even
  * if the mutation replaces its backing. COPY edges and unrelated origins do
  * not share homes. Explicit releases and checked operations keep their sites.
- * The fixed container payloads contain only identity-free values, so failure
- * drain can release the one live owner from the shared physical slot. A split
- * hold or unhold result starts its own chain instead of continuing its
- * operand's. */
+ * Failure drain sees the producer's full set of owner slots exactly once.
+ * A split hold or unhold result starts its own chain instead of continuing
+ * its operand's. */
 static bool lir_home_chain_build(LirHomeBuilder *builder, const XrLirOwnershipPlan *plan,
     XrLirOwnershipFunction function, LirHomeChain *chains, const bool *split) {
     LirHomeCompiler *c = &builder->compiler;
@@ -768,7 +764,7 @@ static bool lir_home_chain_build(LirHomeBuilder *builder, const XrLirOwnershipPl
         return false;
     for (uint32_t v = 1; v <= f->value_count; ++v) {
         const XrLirValueData *value = &f->values[v - 1];
-        if (!lir_home_chain_type(c->input, value) || !value->block) continue;
+        if (!lir_home_chain_type(builder, value) || !value->block) continue;
         chains[v].parent = v;
         if (!value->parameter && !chains[v].handoff_source) {
             chains[v].producer = v;
@@ -811,7 +807,7 @@ static bool lir_home_stationary_owners(LirHomeBuilder *builder, const XrLirOwner
     const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
     bool needed = false;
     for (uint32_t v = 0; v < f->value_count && !needed; ++v)
-        needed = lir_home_chain_type(c->input, &f->values[v]) && ((f->values[v].parameter && f->values[v].block) ||
+        needed = lir_home_chain_type(builder, &f->values[v]) && ((f->values[v].parameter && f->values[v].block) ||
             f->values[v].held);
     if (!needed) return true;
     XrLirOwnershipFunction function;
@@ -1170,8 +1166,9 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         const XrLirValueHome *owner = &values[home->stationary_owner];
         if (home->literal_borrow && owner->literal_borrow && home->type == owner->type && owner->owner_count == 1)
             continue;
-        if (home->type != owner->type || owner->owner_count != 1 || owner->first_owner == SIZE_MAX)
-            return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "stationary owner lost its producer home");
+        if (home->type != owner->type || !owner->owner_count || owner->owner_count != home->owner_count ||
+            owner->size != home->size || owner->first_owner == SIZE_MAX || owner->offset == SIZE_MAX)
+            return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "stationary value lost its producer layout");
         home->offset = owner->offset;
         home->first_owner = owner->first_owner;
     }
