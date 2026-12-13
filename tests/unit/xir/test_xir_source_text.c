@@ -579,6 +579,34 @@ static void enum_join_facts(const XrXirSourceResult *result,const char *path) {
     }
     CHECK(reads==1 && tags==1 && appends==2);
 }
+static void map_capture_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    CHECK(path && module && result->snapshot);
+    unsigned bindings=0,views=0,queries=0;
+    for (uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *body=&module->functions[f];
+        for (uint32_t i=0;i<body->instruction_count;++i) {
+            const XrXirInstruction *op=&body->instructions[i];
+            if (op->op==XR_XIR_VIEW_NEW) ++views;
+            if (op->op!=XR_XIR_FUNCTION_REF || !op->args[1]) continue;
+            CHECK(op->args[1]==1 && op->args[0]<body->operand_count && (uint64_t)op->immediate<module->function_count);
+            uint32_t cell=body->operands[op->args[0]];
+            CHECK(cell>=body->parameter_count && cell-body->parameter_count<body->instruction_count);
+            CHECK(body->instructions[cell-body->parameter_count].op==XR_XIR_CELL_NEW);
+            ++bindings;
+            const XrXirFunction *target=&module->functions[op->immediate];
+            for (uint32_t n=0;n<target->instruction_count;++n) {
+                const XrXirInstruction *use=&target->instructions[n];
+                if (use->op!=XR_XIR_HASH_LEN) continue;
+                uint32_t read=use->args[0]-target->parameter_count;
+                CHECK(read<target->instruction_count && target->instructions[read].op==XR_XIR_CELL_READ);
+                CHECK(target->instructions[read].args[0]==0);
+                ++queries;
+            }
+        }
+    }
+    CHECK(bindings==1 && views==1 && queries==1);
+}
 static void string_iteration_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result->snapshot);
@@ -1145,6 +1173,10 @@ int main(int argc,char **argv) {
         static const char handles[] =
             "final class Item { tag:i64 init(v:i64){this.tag=v} }\n"
             "fn keep(item:Item,loan:Slice<i64>)->i64{const items=[item,item];return loan[0]+items[0].tag}\n";
+        static const char captured[] =
+            "fn make()->fn()->i64{var table={\"key\":4}\nvar data=[1,2]\nconst part:Slice<i64> = data[:]\n"
+            "const read=fn()->i64{return len(table)}\nprint(part[0]);return read}\n"
+            "const saved=make()\nprint(saved())\n";
         text_allocations(&request,entry_text,sizeof(entry_text)-1,text_facts);
         text_allocations(&request,ordered,sizeof(ordered)-1,rune_sort_facts);
         text_allocations(&request,joined,sizeof(joined)-1,enum_join_facts);
@@ -1152,6 +1184,7 @@ int main(int argc,char **argv) {
         text_allocations(&request,mixed,sizeof(mixed)-1,selective_lexical_facts);
         text_allocations(&request,fixed,sizeof(fixed)-1,fixed_facts);
         text_allocations(&request,handles,sizeof(handles)-1,class_array_view_facts);
+        text_allocations(&request,captured,sizeof(captured)-1,map_capture_facts);
         fixed_receiving(&request);
     }
     text_rejections(&request);text_null_descriptor(&request);

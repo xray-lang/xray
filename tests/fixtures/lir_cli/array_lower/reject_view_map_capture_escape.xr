@@ -1,0 +1,8 @@
+fn make() -> fn() -> i64 {
+    var table = {"key": 4}
+    var values = [1, 2]
+    const part: Slice<i64> = values[:]
+    return fn() -> i64 { return table["key"] + part[0] }
+}
+const read = make()
+print(read())

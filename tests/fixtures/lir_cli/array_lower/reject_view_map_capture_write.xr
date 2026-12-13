@@ -1,0 +1,12 @@
+fn make() -> fn(bool) -> i64 {
+    var table = {"key": 4}
+    var values = [1, 2]
+    const part: Slice<i64> = values[:]
+    print(part[1])
+    return fn(write: bool) -> i64 {
+        if (write) { table.set("key", 5) }
+        return table["key"]
+    }
+}
+const read = make()
+print(read(false))
