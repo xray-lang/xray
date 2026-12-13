@@ -36,6 +36,14 @@ def main():
             "sys_once_direct": b"1\n",
             "sys_rwlock_direct": b"true\ntrue\n",
         },
+        "embedded_formats": {
+            "encoding_hex_encode": None,
+            "toml_value_tree_direct": None,
+            "url_decode_invalid_utf8": None,
+            "url_parse_reference_forms": None,
+            "url_resolve_rfc_examples": None,
+            "xml_markup_positions": None,
+        },
         "portable": {
             "compress_gzip_members": None,
             "compress_output_limit": None,
@@ -60,9 +68,21 @@ def main():
     }[sys.argv[3]]
     with TemporaryDirectory(prefix="xray-stdlib-products-") as directory:
         work = Path(directory)
+        empty = work / "empty" if sys.argv[3] == "embedded_formats" else None
+        if empty is not None:
+            # Resolve the complete import graph from this binary's embedded sources.
+            empty.mkdir()
+            env["XRAY_STDLIB_PATH"] = str(empty)
         if sys.argv[3] == "temp":
             # Multipart creates upload fixtures under io.tempDir().
             env["TMPDIR"] = directory
+
+        def run(command):
+            result = proc.run(command, cwd=work, env=env, timeout=30)
+            if empty is not None and any(empty.iterdir()):
+                raise AssertionError(f"Standard library root populated by {command}")
+            return result
+
         for name, stdout in expected.items():
             source = cases / (name + ".xr")
             if stdout is None:
@@ -70,11 +90,11 @@ def main():
                 if not stdout:
                     raise AssertionError(f"Empty stdout oracle for {source}")
             native = work / (name + (".exe" if os.name == "nt" else ""))
-            build = proc.run([cli, "build", "--native", source, "-o", native], cwd=work, env=env, timeout=30)
+            build = run([cli, "build", "--native", source, "-o", native])
             if not build.ok or not native.is_file():
                 raise AssertionError((name, build.returncode, build.timed_out, build.stdout, build.stderr))
             for command in ([cli, "run", source], [native]):
-                result = proc.run(command, cwd=work, env=env, timeout=30)
+                result = run(command)
                 if not result.ok or result.stdout != stdout or result.stderr:
                     raise AssertionError((result.argv, result.returncode, result.timed_out,
                                           result.stdout, result.stderr, stdout))

@@ -509,6 +509,12 @@ set_tests_properties(test_lir_cli_sys_products PROPERTIES LABELS "lir;vm;native;
 add_test(NAME test_lir_cli_stdlib_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" portable)
 set_tests_properties(test_lir_cli_stdlib_products PROPERTIES LABELS "lir;vm;native;stdlib" TIMEOUT 180)
+# TOML and XML import io even when the original case only parses text.
+if(XR_STDLIB_FULL OR (XR_STDLIB_DATA AND XR_STDLIB_FILESYSTEM))
+    add_test(NAME test_lir_cli_embedded_formats COMMAND ${XRAY_PYTHON} "${stdlib_products}"
+        $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" embedded_formats)
+    set_tests_properties(test_lir_cli_embedded_formats PROPERTIES LABELS "lir;vm;native;stdlib;embed" TIMEOUT 120)
+endif()
 add_test(NAME test_lir_cli_standard_streams COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_standard_streams.py"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_standard_streams PROPERTIES LABELS "lir;vm;native;stdlib;host" TIMEOUT 120)
